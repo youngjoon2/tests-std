@@ -133,3 +133,33 @@ fn the_view_takes_focus_with_its_handle(cx: &mut TestAppContext) {
     assert!(harness.ui.part_focused());
     harness.finish();
 }
+
+#[gpui::test]
+fn gutter_and_caret_share_document_breakpoints_without_dirtying_the_saved_input(
+    cx: &mut TestAppContext,
+) {
+    let mut view = SourceHarness::open(cx, "gutter-toggle", b"test Sample\n  wait 1 ms\n");
+    view.ui.draw();
+    let before = view.snapshot();
+    let widget = view.widget();
+    view.ui.update(|_, _, cx| {
+        widget.update(cx, |e, cx| {
+            let g = e.generation();
+            assert!(!e.request_gutter_breakpoint(g + 1, 0, cx));
+            assert!(!e.request_gutter_breakpoint(g, 400, cx));
+            assert!(e.request_gutter_breakpoint(g, 0, cx));
+        })
+    });
+    view.ui.draw();
+    let rows = view.ui.read(|v, _| v.breakpoint_rows());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].row, Some(0));
+    assert_eq!(rows[0].target, hbs_workspace::BreakpointTarget::Pending);
+    view.ui
+        .update(|v, _, cx| v.toggle_current_breakpoint(cx).unwrap());
+    view.ui.draw();
+    assert!(view.ui.read(|v, _| v.breakpoint_rows()).is_empty());
+    let after = view.snapshot();
+    assert_eq!(before.revision, after.revision);
+    assert!(!after.dirty);
+}

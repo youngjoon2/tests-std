@@ -24,18 +24,31 @@ pub(crate) enum Signal {
     Stop,
     Lost(ControlLoss),
     Console(ConsoleSignal),
+    Debug,
 }
 
 impl Signal {
-    pub(crate) fn input(self, now: Nanos) -> Input {
-        match self {
+    pub(crate) fn apply(
+        self,
+        now: Nanos,
+        engine: &mut hbs_engine::Engine,
+        bridge: Option<&RunBridge>,
+    ) -> Result<Vec<hbs_engine::Effect>, hbs_engine::EngineError> {
+        let input = match self {
+            Self::Debug => {
+                let bridge = bridge.ok_or_else(|| hbs_engine::EngineError::UnexpectedInput {
+                    detail: "no debug run".into(),
+                })?;
+                return bridge.apply_debug(now, engine);
+            }
             Self::Stop => Input::Safety(Box::new(SafetyInput::Control {
                 now,
                 control: SessionControl::Stop,
             })),
             Self::Lost(reason) => Input::Safety(Box::new(SafetyInput::ControlLost { now, reason })),
             Self::Console(signal) => crate::stage_three::console_event(signal, now),
-        }
+        };
+        engine.handle(input)
     }
 }
 
@@ -46,6 +59,8 @@ pub(crate) enum Update {
     Finished(control::Finished),
     Diagnostic(Vec<u8>),
     DiagnosticFailed,
+    Debug(Box<control::DebugChanged>),
+    DebugReply(hbs_rpc::Id, Result<(), String>),
 }
 
 #[derive(Default)]
@@ -56,6 +71,7 @@ struct State {
     latest: Option<Vec<Frame>>,
     has_first: bool,
     finished: Option<control::Finished>,
+    debug: debug::State,
     signals: VecDeque<Signal>,
     overflow: bool,
     diagnostics: Vec<u8>,
@@ -67,6 +83,7 @@ struct State {
 
 #[derive(Default)]
 pub(crate) struct RunBridge {
+    debug_config: Option<(Vec<hbs_schema::StepRef>, bool)>,
     state: Mutex<State>,
     to_owner: AtomicWaker,
     to_run: AtomicWaker,
@@ -118,7 +135,10 @@ impl RunBridge {
     }
 
     pub(crate) fn finished(&self, finished: control::Finished) {
-        self.state().finished = Some(finished);
+        let mut state = self.state();
+        state.debug.close();
+        state.finished = Some(finished);
+        drop(state);
         self.complete();
         self.to_owner.wake();
     }
@@ -172,7 +192,11 @@ impl RunBridge {
             }
         }
         // An empty stack is not a new position; finished conveys the end.
-        if frames.is_empty() || frames == state.last_frames {
+        if frames.is_empty() {
+            state.last_frames.clear();
+            return;
+        }
+        if frames == state.last_frames {
             return;
         }
         state.last_frames = frames.clone();
@@ -203,6 +227,9 @@ impl RunBridge {
         }
         if !state.diagnostics.is_empty() {
             return Poll::Ready(Update::Diagnostic(std::mem::take(&mut state.diagnostics)));
+        }
+        if let Some(debug) = state.debug.next() {
+            return Poll::Ready(debug);
         }
         if credit {
             if let Some(frames) = state.first.take() {
@@ -241,3 +268,5 @@ impl io::Write for Diagnostics {
         Ok(())
     }
 }
+
+mod debug;

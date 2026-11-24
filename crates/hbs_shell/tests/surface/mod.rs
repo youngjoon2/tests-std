@@ -95,8 +95,15 @@ fn tab_info_command_context_and_availability_are_plain_values() {
     );
     let context = CommandContext {
         active_tab: Some(tab_id("doc-1")),
+        ..Default::default()
     };
-    assert_ne!(context, CommandContext { active_tab: None });
+    assert_ne!(
+        context,
+        CommandContext {
+            active_tab: None,
+            ..Default::default()
+        }
+    );
     assert_ne!(
         Availability::Available,
         Availability::Unavailable(one_line("이유"))

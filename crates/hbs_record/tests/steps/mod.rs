@@ -73,6 +73,7 @@ fn check(id: &str, lines: &[ScriptLine], event: &Event) {
                             && *in_window == (read.cause == ReadCause::Window)),
                 // The stage-1 records hold no read of a later cause.
                 ReadCause::SafeConfirm
+                | ReadCause::Manual
                 | ReadCause::Watch
                 | ReadCause::Let
                 | ReadCause::WaitUntil

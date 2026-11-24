@@ -230,7 +230,7 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
     Preflight {
         refusals: found.refusals,
         notes: found.notes,
-        selected: selected(plan.plan(), input.selection),
+        selected: selected_tests(plan.plan(), input.selection),
     }
 }
 
@@ -597,7 +597,10 @@ fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &
                 found.refuse(PreflightKind::DriverTypeMismatch, None, subject.clone());
                 continue;
             };
-            if !matches!(pack.state, PackState::Product | PackState::Enabled) {
+            if !matches!(
+                pack.state,
+                PackState::Product | PackState::Enabled | PackState::Development
+            ) {
                 found.refuse(
                     PreflightKind::DriverNotEnabled,
                     None,
@@ -809,7 +812,7 @@ fn image_fact(input: &PreflightInput<'_>, role: &Name, image: &Name, found: &mut
 /// The indices of the tests `selection` chooses, in plan order, skipped tests included: a
 /// test whose title or `id` is one of `tests` (any test when `tests` is empty) and that has
 /// one of `tags` (any test when `tags` is empty).
-fn selected(plan: &Plan, selection: &Selection) -> Vec<usize> {
+pub fn selected_tests(plan: &Plan, selection: &Selection) -> Vec<usize> {
     plan.tests()
         .iter()
         .enumerate()

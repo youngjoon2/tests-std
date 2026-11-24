@@ -116,7 +116,14 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     assert!(
         reply
             .send(Ok(DiscoveryResult {
-                issues: vec!["EXAMPLE_INVALID_PROPERTY".into()],
+                issues: vec![hbs_station::DiscoveryIssue {
+                    index: Some(2),
+                    code: Some(13),
+                    detail: Some("EXAMPLE original".into()),
+                    ..hbs_station::DiscoveryIssue::new(
+                        hbs_station::DiscoveryIssueKind::InterfaceOsError
+                    )
+                }],
                 candidates: vec![DiscoveryCandidate {
                     address: address.into(),
                     hint: DiscoveryHint {
@@ -130,7 +137,10 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     v.run_until_parked();
     v.update(|w, cx| {
         wizard.update(cx, |s, cx| {
-            assert!(s.status.contains("EXAMPLE_INVALID_PROPERTY"));
+            assert!(
+                s.status
+                    .contains("입출력 오류 · 인터페이스 2 · 코드 13 · EXAMPLE original")
+            );
             s.choose(Choice::Address, address, cx);
             assert!(
                 s.status.contains("EXAMPLE0001")
@@ -159,6 +169,18 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     v.update(|_, cx| {
         wizard.update(cx, |s, cx| {
             assert_eq!(s.roles.len(), 1, "{}", s.status);
+            let mut devices = s.devices.clone();
+            devices[0].address = "tcp:127.0.0.1:65536".into();
+            let invalid = hbs_workspace::BenchSetup {
+                dut: hbs_schema::Name::new("board").unwrap(),
+                bench: hbs_schema::Name::new("desk").unwrap(),
+                devices,
+                roles: s.roles.clone(),
+            };
+            assert_eq!(
+                invalid.compose(&s.ready(cx).unwrap()).unwrap_err(),
+                "장비 주소 · tcp:127.0.0.1:65536 · 포트 번호가 범위 밖"
+            );
             s.save(cx).unwrap();
         })
     });

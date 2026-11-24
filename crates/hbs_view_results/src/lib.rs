@@ -81,6 +81,7 @@ pub struct ShownRecord {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultsFrame {
+    pub position: Option<hbs_runs::debug::RecordedPoint>,
     pub history_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub visible_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub history: Option<HistoryState>,
@@ -102,6 +103,11 @@ impl fmt::Display for ResultsViewError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsEvent {
     Notice(SharedString),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemovalPrompt {
+    pub id: SharedString,
+    pub spec: hbs_ui::modal::ModalSpec,
 }
 mod record;
 mod view;

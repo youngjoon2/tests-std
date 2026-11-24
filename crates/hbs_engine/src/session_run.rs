@@ -670,7 +670,10 @@ impl Run {
                         .iter()
                         .find(|c| c.name == description.description.connection)
                         .ok_or_else(|| unexpected("health connection disappeared"))?;
-                    Some(after(*sent, connection.request_deadline_ms)?)
+                    Some((
+                        after(*sent, connection.request_deadline_ms)?,
+                        connection.name.clone(),
+                    ))
                 }
                 Some(ArmingPending::Call {
                     sent, operation, ..
@@ -691,15 +694,15 @@ impl Run {
                         .iter()
                         .find(|c| c.name == device.description.connection)
                         .ok_or_else(|| unexpected("arming connection disappeared"))?;
-                    Some(after(*sent, connection.request_deadline_ms)?)
+                    Some((
+                        after(*sent, connection.request_deadline_ms)?,
+                        connection.name.clone(),
+                    ))
                 }
                 None => None,
             };
-            if deadline.is_some_and(|at| now >= at) {
-                self.emergency = Some(reason(
-                    "protection_unconfirmed",
-                    "arming exchange deadline expired while its result remains unknown",
-                ));
+            if let Some((_, device)) = deadline.filter(|(at, _)| now >= *at) {
+                self.emergency = Some(reason("arming_deadline", device.as_str()));
             }
         }
         Ok(())

@@ -36,7 +36,7 @@ impl Station {
         let snapshot = Arc::make_mut(&mut self.snapshot);
         self.abandoned = false;
         snapshot.generation = generation;
-        snapshot.bench = BenchSnapshot::default();
+        snapshot.bench.start_generation(generation);
         snapshot.engine = Ok(place.clone());
         self.publish(SessionState::Starting, cx);
         let opening = cx.background_spawn(async move {
@@ -118,6 +118,16 @@ impl Station {
                 if this
                     .update(cx, |s, cx| {
                         if s.snapshot.generation == generation {
+                            if matches!(
+                                event,
+                                ClientEvent::Monitor(_)
+                                    | ClientEvent::Debug(_)
+                                    | ClientEvent::Finished(_)
+                                    | ClientEvent::Ended(_)
+                            ) && Arc::make_mut(&mut s.snapshot).bench.observe_monitor(&event)
+                            {
+                                cx.emit(StationEvent::Changed(s.snapshot()));
+                            }
                             if let ClientEvent::Bench(report) = &event
                                 && Arc::make_mut(&mut s.snapshot)
                                     .bench

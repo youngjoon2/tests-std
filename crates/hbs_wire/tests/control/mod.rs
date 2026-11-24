@@ -1,7 +1,9 @@
 //! Contract 33c: independent spellings, exact masks and explicit codec boundaries.
 
 mod bench;
+mod debug;
 mod masks;
+mod monitor;
 
 use crate::support::raw;
 use hbs_wire::control::*;
@@ -45,6 +47,13 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("bench.close", Down, Request, MessageClass::Urgent),
             ("bench.permit", Down, Request, MessageClass::Normal),
             ("bench.changed", Up, Notification, MessageClass::Normal),
+            ("run.debug_start", Down, Request, MessageClass::Normal),
+            ("run.debug_control", Down, Request, MessageClass::Normal),
+            ("run.debug_changed", Up, Notification, MessageClass::Normal),
+            ("bench.manual", Down, Request, MessageClass::Normal),
+            ("bench.monitor", Up, Notification, MessageClass::Normal),
+            ("bench.observe", Down, Request, MessageClass::Normal),
+            ("pack.manage", Down, Request, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {
@@ -126,12 +135,29 @@ fn response_and_frame_tables_preserve_their_distinctions() {
             "unsupported",
             "protocol_mismatch",
             "invalid_request",
-            "busy"
+            "busy",
+            "arm_authority_missing",
+            "identity_mismatch",
+            "permit_expired",
+            "permit_lifetime_exceeded",
+            "permit_binding_mismatch",
+            "permit_plan_unfit",
+            "fingerprint_mismatch",
+            "device_approval_missing",
+            "pack_not_allowed",
+            "safe_plan_unstored",
+            "kick_capacity",
+            "permit_watchdog_missing",
+            "safety_bound_unknown",
+            "protection_unconfirmed",
         ]
     );
     assert_eq!(
         ErrorKind::ALL.map(|kind| kind.code()),
-        [101, 102, 103, 104, 105, 106, 107]
+        [
+            101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117,
+            118, 119, 120, 121
+        ]
     );
     for (data, kind) in [
         (

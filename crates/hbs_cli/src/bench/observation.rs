@@ -14,6 +14,7 @@ fn evidence(
     observed: Option<V>,
 ) -> c::BenchEvidence {
     c::BenchEvidence {
+        unavailable: None,
         kind: Known::Known(kind),
         source: Known::Known(source),
         subject,
@@ -84,6 +85,21 @@ pub(super) fn preflight(
             limit.as_ref().map(quantity),
         ));
     }
+    for pack in selection
+        .registry
+        .snapshot
+        .registry
+        .packs()
+        .iter()
+        .filter(|p| p.selected && p.state == hbs_catalog::PackState::Development)
+    {
+        items.push(observed(
+            K::PackTrust,
+            S::Engine,
+            named(pack.id.as_str()),
+            Some(text(pack.state.as_str())),
+        ));
+    }
     let unguarded = dut
         .allow_unguarded
         .iter()
@@ -103,9 +119,18 @@ pub(super) fn preflight(
         Some(V::List(unguarded)),
     ));
     for role in &dut.roles {
+        let source = if selection.manual_role(&role.name) {
+            S::ManualSession
+        } else {
+            S::Profile
+        };
         let subject = Subject {
             role: Some(role.name.as_str().into()),
-            ..profile(&format!("role.{}", role.name.as_str()))
+            ..if source == S::ManualSession {
+                Subject::default()
+            } else {
+                profile(&format!("role.{}", role.name.as_str()))
+            }
         };
         for (kind, value) in [
             (K::RoleType, Some(role.type_name.as_str())),
@@ -119,12 +144,7 @@ pub(super) fn preflight(
                 role.safe.as_ref().map(|p| p.value.as_str()),
             ),
         ] {
-            items.push(requested(
-                kind,
-                S::Profile,
-                subject.clone(),
-                value.map(text),
-            ));
+            items.push(requested(kind, source, subject.clone(), value.map(text)));
         }
         for limit in &role.limits {
             let subject = Subject {
@@ -133,7 +153,7 @@ pub(super) fn preflight(
             };
             items.push(requested(
                 K::RoleLimit,
-                S::Profile,
+                source,
                 subject,
                 Some(text(limit.limit.as_str())),
             ));
@@ -141,7 +161,7 @@ pub(super) fn preflight(
         for region in &role.flash_regions {
             items.push(requested(
                 K::FlashRegion,
-                S::Profile,
+                source,
                 subject.clone(),
                 Some(V::Range {
                     first: region.first,
@@ -167,12 +187,17 @@ pub(super) fn preflight(
                 return Err(error("해석한 DUT 값의 원천 없음"));
             }
         };
+        let manual = matches!(parts.as_slice(),["limit",key,..] if selection.manual_limit(key));
         items.push(requested(
             K::ProfileValue,
-            S::Profile,
+            if manual { S::ManualSession } else { S::Profile },
             Subject {
                 path: Some(path),
-                ..profile(&layer)
+                ..if manual {
+                    Subject::default()
+                } else {
+                    profile(&layer)
+                }
             },
             Some(v),
         ));
@@ -195,10 +220,14 @@ pub(super) fn preflight(
             .ok_or_else(|| error(format!("이미지를 선언한 프로필 {source} 없음")))?
             .path;
         let state = crate::loader::image_state(layer, image);
-        let (actual, detail) = match state {
-            hbs_plan::ImageState::Present { digest, .. } => (Some(text(digest.as_str())), None),
-            hbs_plan::ImageState::Missing => (None, Some("file_missing".into())),
-            hbs_plan::ImageState::Unreadable { detail } => (None, Some(detail)),
+        let (actual, unavailable, detail) = match state {
+            hbs_plan::ImageState::Present { digest, .. } => {
+                (Some(text(digest.as_str())), None, None)
+            }
+            hbs_plan::ImageState::Missing => (None, Some(c::EvidenceAbsence::FileMissing), None),
+            hbs_plan::ImageState::Unreadable { detail } => {
+                (None, Some(c::EvidenceAbsence::FileUnreadable), Some(detail))
+            }
         };
         let subject = Subject {
             name: Some(image.name.as_str().into()),
@@ -212,6 +241,7 @@ pub(super) fn preflight(
             image.sha256.as_ref().map(|d| text(d.as_str())),
             actual,
         );
+        item.unavailable = unavailable.map(Known::Known);
         item.detail = detail;
         items.push(item);
     }
@@ -260,7 +290,7 @@ pub(super) fn preflight(
                     Some(text(format!("{}.{}.{}", v.major, v.minor, v.patch))),
                 ));
             }
-            Err(e) => effects.detail = Some(crate::text::bench_error(&e)),
+            Err(e) => effects.detail = super::service::control_error(&e).1,
         }
         facts.push(effects);
         facts.push(requested(
@@ -288,7 +318,11 @@ pub(super) fn preflight(
                 .join(".");
             facts.push(requested(
                 K::Wiring,
-                S::BenchFile,
+                if selection.manual_role(&w.role) {
+                    S::ManualSession
+                } else {
+                    S::BenchFile
+                },
                 Subject {
                     role: Some(w.role.as_str().into()),
                     ..Default::default()
@@ -337,11 +371,51 @@ pub(super) fn preflight(
     })
 }
 
-fn outcome_detail(detail: &hbs_schema::Detail) -> String {
-    match &detail.text {
-        Some(text) => format!("{} · {}", detail.kind, text),
-        None => detail.kind.clone(),
+// Keep one primary failure per device for this connection, even when recovery later fails.
+pub(super) fn first_failure(
+    report: &mut c::BenchObservation,
+    device: &str,
+    detail: &hbs_schema::Detail,
+    original: bool,
+) {
+    let Some(row) = report.devices.iter_mut().find(|row| row.device == device) else {
+        return;
+    };
+    if row
+        .evidence
+        .iter()
+        .any(|item| item.kind == Known::Known(K::FirstExchangeFailure))
+    {
+        return;
     }
+    let mut item = observed(
+        K::FirstExchangeFailure,
+        S::Engine,
+        Subject::default(),
+        Some(text(&detail.kind)),
+    );
+    if original {
+        item.detail = detail.text.clone();
+    }
+    row.evidence.push(item);
+}
+
+fn recorded_failure(
+    report: &mut c::BenchObservation,
+    role: &hbs_schema::Name,
+    detail: &hbs_schema::Detail,
+) {
+    if let Some(device) = report
+        .channels
+        .iter()
+        .find(|row| row.role.as_deref() == Some(role.as_str()))
+        .map(|row| row.device.clone())
+    {
+        first_failure(report, &device, detail, false);
+    }
+}
+fn outcome_detail(detail: &hbs_schema::Detail) -> String {
+    detail.kind.clone()
 }
 pub(super) fn opened(
     report: &mut c::BenchObservation,
@@ -790,7 +864,7 @@ pub(super) fn call(
     replace(&mut report.evidence, result);
     Ok(())
 }
-fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
+pub(super) fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
     use hbs_schema::Value;
     Ok(match value {
         Value::Quantity(q) => quantity(q),
@@ -886,6 +960,35 @@ fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::Eve
 
 pub(super) fn record(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
     use hbs_record::EventBody;
+    match body {
+        EventBody::Safe(s) => {
+            if let Some(detail) = &s.detail {
+                recorded_failure(report, &s.role, detail);
+            }
+        }
+        EventBody::Read(r) => {
+            if let Some(detail) = &r.detail {
+                recorded_failure(report, &r.role, detail);
+            }
+        }
+        EventBody::Arm(a) => {
+            if let Some(reason) = &a.reason
+                && reason.kind == "arming_deadline"
+                && let Some(device) = &reason.text
+            {
+                first_failure(
+                    report,
+                    device,
+                    &hbs_schema::Detail {
+                        kind: "deadline".into(),
+                        text: None,
+                    },
+                    false,
+                );
+            }
+        }
+        _ => {}
+    }
     let EventBody::SafePlan(plan) = body else {
         return apply_recorded_state(report, body);
     };

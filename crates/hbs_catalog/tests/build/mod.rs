@@ -472,9 +472,9 @@ fn a_part_without_a_manifest_gives_its_problems_only() {
     assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
 }
 
-/// Step 3: a part that declares code contributes nothing and has no entry.
+/// Static metadata from an executable driver remains visible before run admission.
 #[test]
-fn a_part_with_code_contributes_nothing() {
+fn an_executable_driver_pack_keeps_its_static_types_and_explicit_state() {
     let mut coded = with_types(
         part(PackPlace::Project, "acme", Some(fake('a'))),
         &[("types/fan.type.toml", FAN)],
@@ -482,16 +482,13 @@ fn a_part_with_code_contributes_nothing() {
     if let Some(manifest) = &mut coded.manifest {
         manifest.has_program_driver = true;
     }
+    let state = coded.state;
     let built = Registry::build(parts(vec![coded]), UnitTable::product());
-    assert!(built.packs().is_empty());
-    assert!(built.types().is_empty());
-    assert_eq!(
-        built.problems(),
-        [RegistryProblem::PackHasCode {
-            id: type_name("acme"),
-            place: PackPlace::Project
-        }]
-    );
+    assert_eq!(built.packs().len(), 1);
+    assert_eq!(built.packs()[0].state, state);
+    assert!(built.packs()[0].selected);
+    assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
+    assert!(built.problems().is_empty());
 }
 
 /// Step 2: one id in two places with equal digests is one pack, in both places, with the
@@ -573,28 +570,16 @@ fn one_id_with_other_bytes_in_two_places_is_a_conflict_and_neither_is_chosen() {
     assert_eq!(built.packs().len(), 1);
     assert!(!built.packs()[0].selected);
     assert!(built.types().is_empty());
-    // Code on one side: a conflict and the code; the other side stands unselected.
+    // Executable code does not mask a content conflict or select either provider.
     let mut coded = project(Some(fake('b')));
-    if let Some(manifest) = &mut coded.manifest {
-        manifest.has_program_driver = true;
-    }
+    coded.manifest.as_mut().unwrap().has_program_driver = true;
     let built = Registry::build(
         parts(vec![product(Some(fake('a'))), coded]),
         UnitTable::product(),
     );
-    assert_eq!(
-        built.problems(),
-        [
-            conflict,
-            RegistryProblem::PackHasCode {
-                id: type_name("acme"),
-                place: PackPlace::Project
-            }
-        ]
-    );
-    assert_eq!(built.packs().len(), 1);
-    assert_eq!(built.packs()[0].places, [PackPlace::Product]);
-    assert!(!built.packs()[0].selected);
+    assert_eq!(built.problems(), [conflict]);
+    assert_eq!(built.packs().len(), 2);
+    assert!(built.packs().iter().all(|p| !p.selected));
     assert!(built.types().is_empty());
 }
 

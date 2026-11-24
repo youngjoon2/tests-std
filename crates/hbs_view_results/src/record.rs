@@ -224,6 +224,15 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         ),
         Icon::Info,
     ));
+    if r.manual_intervention() {
+        builder.items.push(Item::new("수동 개입", Icon::Warning));
+    }
+    for (number, source, action) in r.manual_events() {
+        builder.items.push(Item::new(
+            words::manual(*number, *source, action),
+            Icon::Info,
+        ));
+    }
     for role in &h.roles {
         builder.items.push(Item::new(
             format!(

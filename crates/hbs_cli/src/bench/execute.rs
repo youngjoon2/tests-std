@@ -88,6 +88,18 @@ pub(crate) fn execute(
         plan,
         mut header,
     } = prepared;
+    if header
+        .flags
+        .iter()
+        .any(|f| f == hbs_record::RunFlag::DevelopmentPack.as_str())
+    {
+        return refused(
+            host,
+            header,
+            "pack-not-allowed",
+            "개발 중 팩으로 무인 허가 사용 불가".into(),
+        );
+    }
     super::before_lock(root, host.err)?;
     let registry = Arc::clone(&inputs.snapshot.registry);
     let fitted =
@@ -356,13 +368,44 @@ impl<'a> Declarations<'a> {
                         _ => None,
                     })
                     .collect::<Vec<_>>();
-                opened.push(equipment.open(
-                    driver,
-                    open.clone(),
-                    &explicit,
-                    self.registry.units(),
-                    err,
-                )?);
+                let intent = if driver.open_effect_names().contains(&"bus_on") {
+                    let target = targets
+                        .iter()
+                        .find(|(d, _)| *d == driver.device.name)
+                        .ok_or_else(|| error("열기 설정을 찾을 수 없음"))?;
+                    let roles = self
+                        .profile
+                        .roles
+                        .iter()
+                        .filter(|role| {
+                            fitted.contains(&role.name)
+                                && wires.iter().any(|w| {
+                                    w.role == role.name
+                                        && w.target.value.device == driver.device.name
+                                })
+                        })
+                        .map(|r| (r.name.clone(), r.safe.as_ref().map(|p| p.value.clone())))
+                        .collect();
+                    Some(super::bus_open::intend(
+                        root,
+                        &equipment.owner,
+                        self,
+                        driver,
+                        roles,
+                        &target.1,
+                        open,
+                    )?)
+                } else {
+                    None
+                };
+                let facts =
+                    equipment.open(driver, open.clone(), &explicit, self.registry.units(), err)?;
+                if let Some(intent) = intent {
+                    equipment
+                        .bus_opens
+                        .push(super::bus_open::Pending::opened(intent, &facts));
+                }
+                opened.push(facts);
             }
             bind(
                 &mut equipment,
@@ -437,7 +480,11 @@ pub(super) fn close_bound(
 ) -> Result<(), CliError> {
     let mut closed = Ok(());
     for (device, _) in bound.handles.iter().rev() {
-        if !eligible(device)
+        if equipment
+            .bus_opens
+            .iter()
+            .any(|pending| pending.device() == device)
+            || !eligible(device)
             || bound
                 .possibly_live
                 .iter()
@@ -664,7 +711,7 @@ fn bind(
                 },
             )
             .map_err(CliError::Link)?;
-        let declared = &d.descriptor.driver.groups;
+        let declared = &d.driver.groups;
         let readback = kind
             .verbs
             .iter()
@@ -678,11 +725,8 @@ fn bind(
             })
             .all(|v| {
                 v.confirmed_by.as_ref().is_some_and(|r| {
-                    d.descriptor
-                        .descriptor
-                        .readings
-                        .iter()
-                        .any(|t| t.name.value == *r)
+                    d.descriptor()
+                        .is_some_and(|desc| desc.readings.iter().any(|t| t.name.value == *r))
                 })
             });
         devices.push(SessionDevice {
@@ -694,7 +738,7 @@ fn bind(
             declared_groups: declared.clone(),
             pack_state: d.state,
             verification: Vec::new(),
-            health_declared: d.descriptor.descriptor.health.is_some(),
+            health_declared: d.descriptor().is_some_and(|desc| desc.health.is_some()),
             protection_readback: readback,
         });
         handles.push((name.clone(), f.device.clone()));
@@ -735,10 +779,7 @@ fn bind(
                         open: open.clone(),
                         declaration: d.declaration.clone(),
                         description: description.clone(),
-                        identity_query: !matches!(
-                            d.descriptor.descriptor.identify,
-                            hbs_bench::descriptor::IdentifyDecl::None { .. }
-                        ),
+                        identity_query: d.has_identity_query(),
                     }],
                 },
             )

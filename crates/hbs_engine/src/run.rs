@@ -154,6 +154,8 @@ pub(crate) fn lost_place() -> EngineError {
 pub(crate) struct Run {
     pub(crate) session: Option<Session>,
     pub(crate) command: Option<crate::command::Active>,
+    pub(crate) manual: Option<crate::manual::Active>,
+    pub(crate) debug: Option<crate::debug::Debugger>,
     pub(crate) commands_started: u64,
     pub(crate) authorization: Option<crate::journal::Authorization>,
     pub(crate) journal: crate::journal::Journal,
@@ -239,6 +241,7 @@ pub(crate) enum Pending {
 /// The record line a call gets when its result is known.
 #[derive(Clone, Debug)]
 pub(crate) enum CallLine {
+    Manual(Box<hbs_record::ManualEvent>),
     Action {
         step: StepRef,
         role: Name,
@@ -331,8 +334,30 @@ fn item_line(item: &ItemIn) -> StreamItemLine {
 }
 
 impl CallLine {
+    pub(crate) fn role(&self) -> &Name {
+        match self {
+            Self::Manual(e) => &e.role,
+            Self::Action { role, .. } | Self::Read { role, .. } => role,
+        }
+    }
+    fn verb(&self) -> Option<(&Name, &Name)> {
+        match self {
+            Self::Action { role, verb, .. } => Some((role, verb)),
+            Self::Manual(e) => match &e.member {
+                hbs_record::ManualMember::Verb(n) => Some((&e.role, n)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     /// The line of a call whose answer came.
-    pub(crate) fn answered(self, reply: &CallReply, at: TimeSpan, clock: ClockName) -> EventBody {
+    pub(crate) fn record_answer(
+        self,
+        reply: &CallReply,
+        at: TimeSpan,
+        clock: ClockName,
+        out: &mut Vec<Effect>,
+    ) {
         let (outcome, detail) = outcome_of(reply);
         let values = match reply {
             CallReply::Done { values } => values
@@ -347,23 +372,60 @@ impl CallLine {
                 .collect(),
             _ => Vec::new(),
         };
-        self.line(
-            Some(at),
-            clock,
-            ActionOutcome::Issued(outcome),
-            values,
-            detail,
-        )
+        if let Self::Manual(e) = &self
+            && let hbs_record::ManualMember::Read(reading) = &e.member
+        {
+            record(
+                out,
+                EventBody::Read(ReadEvent {
+                    step: None,
+                    role: e.role.clone(),
+                    reading: reading.clone(),
+                    cause: ReadCause::Manual,
+                    args: e.args.clone(),
+                    t: Some(at),
+                    clock: Some(clock),
+                    outcome: ActionOutcome::Issued(outcome),
+                    values,
+                    detail: detail.clone(),
+                }),
+            );
+            record(
+                out,
+                self.line(
+                    Some(at),
+                    clock,
+                    ActionOutcome::Issued(outcome),
+                    Vec::new(),
+                    detail,
+                ),
+            );
+            return;
+        }
+        record(
+            out,
+            self.line(
+                Some(at),
+                clock,
+                ActionOutcome::Issued(outcome),
+                values,
+                detail,
+            ),
+        );
     }
 
     /// The line of a call whose answer will not come: the port was lost.
     pub(crate) fn lost(
-        self,
+        mut self,
+        now: Nanos,
         t: Option<TimeSpan>,
         clock: ClockName,
         outcome: LineOutcome,
         detail: Detail,
     ) -> EventBody {
+        if let Self::Manual(e) = &mut self {
+            e.at = now;
+        }
         self.line(
             t,
             clock,
@@ -389,6 +451,18 @@ impl CallLine {
     ) -> EventBody {
         let clock = t.map(|_| clock);
         match self {
+            CallLine::Manual(mut e) => {
+                if let Some(span) = t {
+                    e.at = span.end;
+                }
+                e.outcome = match outcome {
+                    ActionOutcome::Issued(v) => {
+                        hbs_record::ManualOutcome::Issued { outcome: v, detail }
+                    }
+                    ActionOutcome::Refused(r) => hbs_record::ManualOutcome::Refused(r),
+                };
+                EventBody::Manual(*e)
+            }
             CallLine::Action {
                 step,
                 role,
@@ -440,6 +514,8 @@ impl Run {
     pub(crate) fn new(slots: usize) -> Run {
         Run {
             command: None,
+            manual: None,
+            debug: None,
             commands_started: 0,
             session: None,
             authorization: None,
@@ -483,6 +559,16 @@ impl Run {
         if let Input::Safety(input) = input {
             return self.safety_input(cx, *input);
         }
+        if let Input::Manual(request) = input {
+            let mut out = Vec::new();
+            self.start_manual(cx, *request, &mut out)?;
+            return Ok(out);
+        }
+        if let Input::Debug { now, token, action } = input {
+            let mut out = Vec::new();
+            self.debug_request(cx, now, token, *action, &mut out)?;
+            return Ok(out);
+        }
         if self.safety.is_some() {
             if let Input::Reply { serial, reply, at } = input {
                 return self.safety_reply(cx, serial, reply, at);
@@ -515,6 +601,13 @@ impl Run {
             return Err(unexpected("an arming exchange is outstanding"));
         }
         let mut out = Vec::new();
+        if self.manual.is_some()
+            && let Input::Reply { serial, reply, at } = input
+        {
+            self.reply(cx, serial, reply, at, &mut out)?;
+            self.advance(cx, &mut out)?;
+            return Ok(out);
+        }
         if matches!(self.stage, Stage::Unstarted) {
             let (now, opened) = match input {
                 Input::Started { now, opened } => (now, opened),
@@ -523,6 +616,9 @@ impl Run {
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
+                Input::Manual(_) | Input::Debug { .. } => {
+                    return Err(unexpected("interactive input was not dispatched"));
+                }
                 Input::Command(input) => self.command_input(cx, *input, &mut out)?,
                 Input::Safety(_) => return Err(unexpected("safety input was not dispatched")),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
@@ -605,6 +701,9 @@ impl Run {
             ));
         }
         self.now = now;
+        if let Some(debug) = &mut self.debug {
+            debug.instant = now;
+        }
         self.opened = opened;
         if cx.config.requires_arming() {
             let session = self
@@ -712,6 +811,13 @@ impl Run {
             if !resting {
                 return Ok(());
             }
+            if self.manual.is_some() {
+                self.manual_advance(cx, out)?;
+                if self.authorization.is_some() || self.emergency.is_some() {
+                    continue;
+                }
+                return Ok(());
+            }
             if self.command.is_some() {
                 self.command_advance(cx, out)?;
                 if self.command.is_some() {
@@ -763,7 +869,10 @@ impl Run {
         line: CallLine,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        if self.session.is_some() && matches!(&line, CallLine::Action { .. }) {
+        if let CallLine::Manual(intent) = &line {
+            record(out, EventBody::Manual(*intent.clone()));
+        }
+        if self.session.is_some() && line.verb().is_some() {
             return self.authorize(cx, cleared, line, out);
         }
         if let CallLine::Action { role, .. } = &line
@@ -940,6 +1049,7 @@ impl Run {
                         record(
                             out,
                             deferred.line.lost(
+                                self.now,
                                 None,
                                 cx.clock(),
                                 LineOutcome::NotSent,
@@ -1016,12 +1126,12 @@ impl Run {
         self.now = at.end;
         let done = matches!(reply, CallReply::Done { .. });
         self.journal.completed_image(serial, done);
-        if let CallLine::Action { role, verb, .. } = &line
+        if let Some((role, verb)) = line.verb()
             && done
         {
             self.ended_holding(cx, role, verb)?;
         }
-        if matches!(&line, CallLine::Action { .. })
+        if line.verb().is_some()
             && let Some(session) = &mut self.session
         {
             match session.refresh_plans(cx, &self.held, &self.energized, None) {
@@ -1036,7 +1146,10 @@ impl Run {
         {
             self.refresh_sim_plan(cx, role, out)?;
         }
-        record(out, line.answered(&reply, at, cx.clock()));
+        line.record_answer(&reply, at, cx.clock(), out);
+        if self.manual.is_some() {
+            return self.manual_answer(cx, &reply, out);
+        }
         if self.command.is_some() {
             return self.command_call_answer(cx, &reply, out);
         }
@@ -1572,6 +1685,7 @@ impl Run {
             }
         };
         let accepted = match (&pending, written) {
+            (Pending::Nothing, None) if self.debug.is_some() && self.control.paused => true,
             (Pending::Nothing, _) => false,
             (Pending::Wait { .. }, _) => true,
             (_, written) => written.is_some(),
@@ -1616,7 +1730,7 @@ impl Run {
                     confirming = Some((role.clone(), *done, channels.clone()));
                 }
                 let (t, outcome, lost_detail) = lost(*sent);
-                record(out, line.clone().lost(t, clock, outcome, lost_detail));
+                record(out, line.clone().lost(now, t, clock, outcome, lost_detail));
             }
             Pending::SafePlan {
                 role,

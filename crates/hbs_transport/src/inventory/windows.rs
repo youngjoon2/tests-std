@@ -48,7 +48,7 @@ fn invalid(why: &str) -> TransportError {
             code: None,
             detail: why.to_owned(),
         },
-        "discover interface properties",
+        "discover_interface_properties",
     )
 }
 fn texts(
@@ -64,12 +64,12 @@ fn texts(
     {
         Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(Vec::new()),
         Err(e) if e.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() => {}
-        Err(e) => return Err(error(e, "read property size")),
+        Err(e) => return Err(error(e, "read_property_size")),
         Ok(()) if size == 0 => return Ok(Vec::new()),
         Ok(()) => {}
     }
     if size as usize > MAX_PROPERTY_BYTES {
-        return Err(invalid("property exceeds byte limit"));
+        return Err(invalid("property_exceeds_byte_limit"));
     }
     let mut bytes = vec![0; size as usize];
     // SAFETY: the slice is exactly the size the first query reported.
@@ -84,9 +84,9 @@ fn texts(
             0,
         )
     }
-    .map_err(|e| error(e, "read interface property"))?;
+    .map_err(|e| error(e, "read_interface_property"))?;
     if kind != expected || size as usize > bytes.len() || !size.is_multiple_of(2) {
-        return Err(invalid("unexpected property type or length"));
+        return Err(invalid("unexpected_property_type_or_length"));
     }
     let wide: Vec<_> = bytes[..size as usize]
         .as_chunks::<2>()
@@ -96,11 +96,11 @@ fn texts(
         .collect();
     let content = wide
         .strip_suffix(&[0])
-        .ok_or_else(|| invalid("unterminated property"))?;
+        .ok_or_else(|| invalid("unterminated_property"))?;
     let fields = if expected == DEVPROP_TYPE_STRING_LIST && !content.is_empty() {
         content
             .strip_suffix(&[0])
-            .ok_or_else(|| invalid("unterminated property list"))?
+            .ok_or_else(|| invalid("unterminated_property_list"))?
     } else {
         content
     };
@@ -108,15 +108,15 @@ fn texts(
         return Ok(Vec::new());
     }
     if expected == DEVPROP_TYPE_STRING && fields.contains(&0) {
-        return Err(invalid("multiple values in a string property"));
+        return Err(invalid("multiple_values_in_a_string_property"));
     }
     fields
         .split(|v| *v == 0)
         .map(|field| {
             if field.is_empty() {
-                return Err(invalid("empty interior property"));
+                return Err(invalid("empty_interior_property"));
             }
-            String::from_utf16(field).map_err(|_| invalid("invalid UTF-16 property"))
+            String::from_utf16(field).map_err(|_| invalid("invalid_utf_16_property"))
         })
         .collect()
 }
@@ -143,9 +143,9 @@ fn interface_id(
         )
     } {
         Ok(()) if kind == DEVPROP_TYPE_UINT16 && count == 2 => Ok(Some(u16::from_le_bytes(bytes))),
-        Ok(()) => Err(invalid("unexpected USB identifier type or length")),
+        Ok(()) => Err(invalid("unexpected_usb_identifier_type_or_length")),
         Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => Ok(None),
-        Err(e) => Err(error(e, "read USB interface identifier")),
+        Err(e) => Err(error(e, "read_usb_interface_identifier")),
     }
 }
 
@@ -157,12 +157,12 @@ fn details(
     // SAFETY: null output requests the required byte count and does not access any storage.
     match unsafe { SetupDiGetDeviceInterfaceDetailW(set, item, None, 0, Some(&mut needed), None) } {
         Err(e) if e.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() => {}
-        Err(e) => return Err(error(e, "read interface detail size")),
+        Err(e) => return Err(error(e, "read_interface_detail_size")),
         Ok(()) => {}
     }
     let count = needed as usize;
     if !(size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>()..=MAX_PROPERTY_BYTES).contains(&count) {
-        return Err(invalid("interface detail length outside bounds"));
+        return Err(invalid("interface_detail_length_outside_bounds"));
     }
     let mut aligned = vec![0usize; count.div_ceil(size_of::<usize>())];
     let detail = aligned
@@ -184,11 +184,11 @@ fn details(
             Some(&mut needed),
             Some(&mut node),
         )
-        .map_err(|e| error(e, "read interface detail"))?;
+        .map_err(|e| error(e, "read_interface_detail"))?;
         let offset = offset_of!(SP_DEVICE_INTERFACE_DETAIL_DATA_W, DevicePath);
         let used = needed as usize;
         if used > count || used <= offset || !(used - offset).is_multiple_of(2) {
-            return Err(invalid("invalid returned path length"));
+            return Err(invalid("invalid_returned_path_length"));
         }
         let path = std::slice::from_raw_parts(
             std::ptr::addr_of!((*detail).DevicePath).cast::<u16>(),
@@ -197,9 +197,9 @@ fn details(
         let end = path
             .iter()
             .position(|v| *v == 0)
-            .ok_or_else(|| invalid("unterminated interface path"))?;
+            .ok_or_else(|| invalid("unterminated_interface_path"))?;
         if end == 0 {
-            return Err(invalid("empty interface path"));
+            return Err(invalid("empty_interface_path"));
         }
         Ok((PathBuf::from(OsString::from_wide(&path[..end])), node))
     }
@@ -223,7 +223,7 @@ pub(super) fn present(
                 DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
             )
         }
-        .map_err(|e| error(e, "enumerate interfaces"))?,
+        .map_err(|e| error(e, "enumerate_interfaces"))?,
     );
     let mut rows = Inventory::default();
     for index in 0..=MAX_INTERFACES {
@@ -235,7 +235,7 @@ pub(super) fn present(
         // SAFETY: the set, class GUID and sized output structure are live and initialized.
         match unsafe { SetupDiEnumDeviceInterfaces(set.0, None, &guid, index as u32, &mut item) } {
             Err(e) if e.code() == ERROR_NO_MORE_ITEMS.to_hresult() => break,
-            Err(e) => return Err(error(e, "enumerate interface")),
+            Err(e) => return Err(error(e, "enumerate_interface")),
             Ok(()) => {}
         }
         if index == MAX_INTERFACES {
@@ -247,7 +247,11 @@ pub(super) fn present(
             ));
         }
         let mut issues = Vec::new();
-        let result = read_interface(set.0, &item, transport, &mut issues);
+        let mut clues = SelectionClues::default();
+        let result = read_interface(set.0, &item, transport, &mut issues, &mut clues);
+        if !issues.is_empty() || result.is_err() {
+            rows.partial.push(clues);
+        }
         rows.collect(index, result, issues);
     }
     check_deadline(deadline, "enumerate interfaces")?;
@@ -259,6 +263,7 @@ fn read_interface(
     item: &SP_DEVICE_INTERFACE_DATA,
     transport: UsbTransport,
     issues: &mut Vec<TransportError>,
+    clues: &mut SelectionClues,
 ) -> Result<Interface, TransportError> {
     fn property<T>(
         result: Result<T, TransportError>,
@@ -282,15 +287,15 @@ fn read_interface(
         ),
         issues,
     );
-    let location = paths.into_iter().flatten().min();
+    clues.location = paths.map(|paths| paths.into_iter().min());
+    let location = clues.location.clone().flatten();
     let serial_key = DEVPROPKEY {
         fmtid: PKEY_Hardware_SerialNumber.fmtid,
         pid: PKEY_Hardware_SerialNumber.pid,
     };
-    let serial = property(texts(set, &node, &serial_key, DEVPROP_TYPE_STRING), issues)
-        .into_iter()
-        .flatten()
-        .next();
+    clues.serial = property(texts(set, &node, &serial_key, DEVPROP_TYPE_STRING), issues)
+        .map(|values| values.into_iter().next());
+    let serial = clues.serial.clone().flatten();
     let (vendor_key, product_key) = match transport {
         UsbTransport::Serial => (
             &DEVPKEY_DeviceInterface_Serial_UsbVendorId,
@@ -301,9 +306,9 @@ fn read_interface(
             &DEVPKEY_DeviceInterface_HID_ProductId,
         ),
     };
-    let ids = property(interface_id(set, item, vendor_key), issues)
-        .flatten()
-        .zip(property(interface_id(set, item, product_key), issues).flatten());
+    clues.vendor = property(interface_id(set, item, vendor_key), issues);
+    clues.product = property(interface_id(set, item, product_key), issues);
+    let ids = clues.vendor.flatten().zip(clues.product.flatten());
     let selection = reported_selection(ids, serial.as_deref(), location.as_deref())?;
     let vendor = property(
         texts(

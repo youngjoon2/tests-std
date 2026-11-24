@@ -2,6 +2,12 @@
 
 #[path = "bench_control.rs"]
 mod bench_control;
+#[path = "debug_control.rs"]
+mod debug_control;
+#[path = "monitor_control.rs"]
+mod monitor_control;
+#[path = "packs.rs"]
+mod packs;
 use super::*;
 use crate::control as c;
 

@@ -18,7 +18,7 @@ pub(crate) enum Data {
     Conformance(Vec<ConformanceResult>),
     Permits(Vec<Permit>),
     Locks(Vec<DeviceLock>),
-    Energize(Vec<Survivor>),
+    Energize(Vec<Survivor>, Vec<BusOpenIntent>),
 }
 
 impl Data {
@@ -30,7 +30,7 @@ impl Data {
             FileKind::Conformance => Self::Conformance(Vec::new()),
             FileKind::Permits => Self::Permits(Vec::new()),
             FileKind::Locks => Self::Locks(Vec::new()),
-            FileKind::Energize => Self::Energize(Vec::new()),
+            FileKind::Energize => Self::Energize(Vec::new(), Vec::new()),
         }
     }
 }
@@ -189,7 +189,18 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
                     |entry| (channel_key(&entry.channel), intent_text(entry.intent)),
                     "channel intention",
                 )?;
-                Data::Energize(entries)
+                let opens = root
+                    .0
+                    .remove("bus_opens")
+                    .map(|raw| list(raw, bus_open))
+                    .transpose()?
+                    .unwrap_or_default();
+                unique(
+                    &opens,
+                    |entry| (entry.address.clone(), entry.unit),
+                    "bus open intention",
+                )?;
+                Data::Energize(entries, opens)
             }
         };
         root.finish()?;
@@ -210,10 +221,26 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, String> {
             other => return Err(format!("unknown pack place {other}")),
         },
         digest: object.digest("listed_digest")?,
+        development_folder: object
+            .0
+            .remove("development_folder")
+            .map(parse::<String>)
+            .transpose()?
+            .map(PathBuf::from),
         interpreter: object
             .get::<Option<String>>("interpreter_path")?
             .map(PathBuf::from),
     };
+    if let Some(path) = &entry.development_folder
+        && (entry.place != PackPlace::Project
+            || !path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || path.file_name().and_then(|s| s.to_str()) != Some(entry.pack.as_str()))
+    {
+        return Err("development admission needs an absolute project pack directory".to_owned());
+    }
     if entry
         .interpreter
         .as_ref()
@@ -466,6 +493,54 @@ fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
     Ok(plan)
 }
 
+fn named_pairs(raw: &RawValue) -> Result<Vec<(Name, String)>, String> {
+    let pairs: Vec<(String, String)> = parse(raw)?;
+    let pairs = pairs
+        .into_iter()
+        .map(|(key, value)| {
+            Name::new(&key)
+                .map(|name| (name, value))
+                .ok_or_else(|| "invalid name in bus open".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    unique(&pairs, |(name, _)| name.clone(), "bus open property")?;
+    Ok(pairs)
+}
+fn bus_open(raw: &RawValue) -> Result<BusOpenIntent, String> {
+    let mut o = Object::read(raw)?;
+    let roles: Vec<(String, Option<String>)> = o.get("bound_positions")?;
+    let name =
+        |s: &str| Name::new(s).ok_or_else(|| "invalid role or position in bus open".to_owned());
+    let roles = roles
+        .into_iter()
+        .map(|(r, p)| Ok((name(&r)?, p.as_deref().map(name).transpose()?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    unique(&roles, |(role, _)| role.clone(), "bound role")?;
+    let entry = BusOpenIntent {
+        address: normalized_key(o.get("lock_address")?)?,
+        unit: o.get("bus_unit")?,
+        device: o.name("device_name")?,
+        bench: o.name("bench_name")?,
+        driver: o.type_name("driver_name")?,
+        pack_digest: o.digest("listed_digest")?,
+        type_pack_digest: o.digest("type_source_digest")?,
+        open_digest: o.digest("open_digest")?,
+        owner: owner(o.take("owner")?)?,
+        expected: named_pairs(o.take("expected_clues")?)?,
+        open_target: named_pairs(o.take("open_target_values")?)?,
+        roles,
+    };
+    o.finish()?;
+    Ok(entry)
+}
+fn bus_open_value(entry: &BusOpenIntent) -> Value {
+    let pairs = |list: &[(Name, String)]| {
+        list.iter()
+            .map(|(n, v)| json!([n.as_str(), v]))
+            .collect::<Vec<_>>()
+    };
+    json!({"lock_address":entry.address.as_str(),"bus_unit":entry.unit,"bench_name":entry.bench.as_str(),"device_name":entry.device.as_str(),"driver_name":entry.driver.as_str(),"listed_digest":entry.pack_digest.as_str(),"type_source_digest":entry.type_pack_digest.as_str(),"open_digest":entry.open_digest.as_str(),"owner":owner_value(&entry.owner),"expected_clues":pairs(&entry.expected),"open_target_values":pairs(&entry.open_target),"bound_positions":entry.roles.iter().map(|(r,p)|json!([r.as_str(),p.as_ref().map(Name::as_str)])).collect::<Vec<_>>()})
+}
 fn survivor(raw: &RawValue) -> Result<Survivor, String> {
     let mut object = Object::read(raw)?;
     let channel = ChannelKey {
@@ -577,7 +652,11 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
         Data::Trust(record) => {
             let entries: Result<Vec<_>, String> = record.entries.iter().map(|entry| {
                 let interpreter = entry.interpreter.as_ref().map(|path| path.to_str().ok_or_else(|| "interpreter path is not UTF-8".to_owned())).transpose()?;
-                Ok(json!({"pack_name":entry.pack.as_str(),"pack_version":version_text(entry.version),"pack_place":place_text(entry.place),"listed_digest":entry.digest.as_str(),"interpreter_path":interpreter}))
+                let mut value=json!({"pack_name":entry.pack.as_str(),"pack_version":version_text(entry.version),"pack_place":place_text(entry.place),"listed_digest":entry.digest.as_str(),"interpreter_path":interpreter});
+                if let Some(path)=&entry.development_folder{
+                    value["development_folder"]=json!(path.to_str().ok_or("development folder is not UTF-8")?);
+                }
+                Ok(value)
             }).collect();
             json!({"store_revision":FORMAT_REVISION,"admissions":entries?})
         }
@@ -597,8 +676,12 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
         Data::Locks(entries) => {
             json!({"store_revision":FORMAT_REVISION,"owners":entries.iter().map(|entry| json!({"lock_address":entry.key.as_str(),"owner":owner_value(&entry.owner)})).collect::<Vec<_>>()})
         }
-        Data::Energize(entries) => {
-            json!({"store_revision":FORMAT_REVISION,"intentions":entries.iter().map(survivor_value).collect::<Vec<_>>()})
+        Data::Energize(entries, opens) => {
+            let mut value = json!({"store_revision":FORMAT_REVISION,"intentions":entries.iter().map(survivor_value).collect::<Vec<_>>()});
+            if !opens.is_empty() {
+                value["bus_opens"] = json!(opens.iter().map(bus_open_value).collect::<Vec<_>>());
+            }
+            value
         }
     };
     let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| error.to_string())?;

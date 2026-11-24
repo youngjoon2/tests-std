@@ -240,6 +240,7 @@ pub fn probe(
                 crate::text::say(err, detail);
                 crate::text::say(out, "탐침 종료 코드 2");
                 Err(CliError::MachineHost {
+                    control: None,
                     detail: detail.into(),
                 })
             }

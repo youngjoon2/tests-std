@@ -94,6 +94,7 @@ pub fn spell(value: &Value, format: &ValueFormat) -> Result<String, String> {
             u128::try_from(*value).map_err(|_| "hex needs an unsigned value")?,
             *width,
         )?,
+        (ValueFormat::SlcanAutoId, Value::Int(id)) => crate::slcan::write_id(*id, *id > 0x7ff)?,
         (ValueFormat::SlcanId { extended }, Value::Int(id)) => {
             crate::slcan::write_id(*id, *extended)?
         }
@@ -181,6 +182,13 @@ pub fn parse(
             Value::Address(u64::from_str_radix(raw, 16).map_err(|_| "address reply overflow")?)
         }
         (ValueFormat::Hex { .. }, ValueType::Bytes) => Value::Bytes(unhex(raw)?),
+        (ValueFormat::SlcanAutoId, ValueType::Int) => {
+            let id = crate::slcan::id(raw)?;
+            if raw.starts_with('T') && id <= 0x7ff {
+                return Err("small extended identifier requires the extended member".into());
+            }
+            Value::Int(id)
+        }
         (ValueFormat::SlcanId { extended }, ValueType::Int) => {
             if !raw.starts_with(if *extended { 'T' } else { 't' }) {
                 return Err("unexpected SLCAN frame format".into());

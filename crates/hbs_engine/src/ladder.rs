@@ -172,6 +172,7 @@ impl Run {
             }
             return Ok(());
         }
+        self.interrupt_manual(cx, detail.as_ref(), out);
         if let Some(active) = self.command.take() {
             crate::command::send(
                 out,
@@ -190,10 +191,18 @@ impl Run {
         if arming.is_some() {
             out.push(Effect::Record(EventBody::Arm(hbs_record::ArmEvent {
                 state: hbs_record::ArmState::Refused,
-                reason: Some(reason(
-                    "arming_interrupted",
-                    "safety interrupted arming; outstanding results remain unknown",
-                )),
+                reason: Some(
+                    detail
+                        .as_ref()
+                        .filter(|d| d.kind == "arming_deadline")
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            reason(
+                                "arming_interrupted",
+                                "safety interrupted arming; outstanding results remain unknown",
+                            )
+                        }),
+                ),
                 at: self.now,
                 clock: cx.clock(),
             })));
@@ -205,7 +214,7 @@ impl Run {
                     "safety interrupted authorization before send",
                 )
             });
-            out.push(authorization.not_sent(cx, cause));
+            out.push(authorization.not_sent(cx, self.now, cause));
         }
         let mut pending = std::mem::replace(&mut self.pending, Pending::Nothing);
         let mut lanes = Vec::new();
@@ -223,9 +232,7 @@ impl Run {
             let names = devices.iter().map(|d| d.description.name.clone()).collect();
             let mut phase = Phase::Ready { at: self.now };
             if let Pending::Call { line, .. } = &pending {
-                let role = match line {
-                    CallLine::Action { role, .. } | CallLine::Read { role, .. } => role,
-                };
+                let role = line.role();
                 if session
                     .device(role)
                     .is_some_and(|d| d.description.connection == connection.name)
@@ -725,6 +732,7 @@ impl Run {
                         self.journal.completed_image(serial, false);
                         if let Some(line) = line {
                             out.push(Effect::Record(line.lost(
+                                self.now,
                                 Some(TimeSpan {
                                     start: sent,
                                     end: self.now,
@@ -793,6 +801,7 @@ impl Run {
                         line, sent, until, ..
                     } if self.now >= until => {
                         out.push(Effect::Record(line.lost(
+                            self.now,
                             Some(TimeSpan {
                                 start: sent,
                                 end: self.now,
@@ -1055,7 +1064,7 @@ impl Run {
                 self.journal
                     .completed_image(serial, matches!(reply, CallReply::Done { .. }));
                 if let Some(line) = line {
-                    out.push(Effect::Record(line.answered(&reply, at, cx.clock())));
+                    line.record_answer(&reply, at, cx.clock(), &mut out);
                 } else {
                     out.push(Effect::Record(EventBody::Arm(hbs_record::ArmEvent {
                         state: hbs_record::ArmState::Refused,
@@ -1080,7 +1089,7 @@ impl Run {
                 ..
             } => {
                 valid_span(self.now, sent, at)?;
-                out.push(Effect::Record(line.answered(&reply, at, cx.clock())));
+                line.record_answer(&reply, at, cx.clock(), &mut out);
                 let before = out.len();
                 self.end_states(
                     cx,
@@ -1266,9 +1275,7 @@ impl Run {
         }
         let pending_here = match &self.pending {
             Pending::Call { line, .. } => {
-                let role = match line {
-                    CallLine::Action { role, .. } | CallLine::Read { role, .. } => role,
-                };
+                let role = line.role();
                 session
                     .device(role)
                     .is_some_and(|d| d.description.connection == connection)
@@ -1488,7 +1495,13 @@ impl Run {
             self.journal.completed_image(serial, false);
             let (outcome, detail) = exchange_of(exchange);
             let detail = detail.ok_or_else(|| unexpected("lost exchange has no cause"))?;
-            out.push(Effect::Record(line.lost(at, cx.clock(), outcome, detail)));
+            out.push(Effect::Record(line.lost(
+                self.now,
+                at,
+                cx.clock(),
+                outcome,
+                detail,
+            )));
         } else {
             self.stream_exchange_end(cx, pending, exchange, None, at, out)?;
         }

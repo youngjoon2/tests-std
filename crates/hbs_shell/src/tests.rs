@@ -145,3 +145,14 @@ fn fixed_keymap_cannot_bind_reserved_keys() {
     }
     assert_eq!(KEYMAP.len(), 17);
 }
+
+#[test]
+fn reserved_debug_keys_dispatch_only_their_declared_operations() {
+    let mut fixture = include_str!("../../../fixtures/s5/ui/debug.keys").lines();
+    assert_eq!(fixture.next(), Some("hbs-debug-keys 1"));
+    assert!(
+        fixture.eq(crate::DEBUG_COMMANDS
+            .iter()
+            .map(|(key, id, title)| format!("{key} {id} {title}")))
+    );
+}

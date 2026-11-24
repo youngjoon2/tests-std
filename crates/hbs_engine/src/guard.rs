@@ -187,7 +187,7 @@ pub(crate) struct Admitted {
     verb: Name,
     effect: EffectClass,
     args: Vec<(Name, Value)>,
-    step: StepRef,
+    step: Option<StepRef>,
     /// The notes of the values below a minimum so far: the arguments, then the fields of the
     /// precondition reads that passed.
     below_min: Vec<LimitNote>,
@@ -449,6 +449,15 @@ fn declared_values<'a>(
     }
 }
 
+/// The same classification is used for permit eligibility and call admission.
+pub(crate) fn bench_effect(declared: EffectClass, untrusted: bool) -> EffectClass {
+    if untrusted && !crate::session::power_effect(declared) {
+        EffectClass::Energize
+    } else {
+        declared
+    }
+}
+
 /// Steps 1 to 5 of section 16.11 for a call of `verb` of the role's type with `args` (the
 /// values sent: as written, from the profile, the declared defaults, the run's names).
 ///
@@ -462,22 +471,17 @@ pub(crate) fn admit(
     verb: &Verb,
     vendor: Option<&Name>,
     args: &[(Name, Value)],
-    step: &StepRef,
+    step: Option<&StepRef>,
     verified: bool,
 ) -> Result<Admitted, Refusal> {
-    let mut effect = ask
+    let declared = ask
         .kind
         .effect_of(&verb.name, ask.position)
         .ok_or(Refusal::Undeclared)?;
-    if ask.access.requires_arming
-        && (!ask.access.product_type || vendor.is_some())
-        && !matches!(
-            effect,
-            EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
-        )
-    {
-        effect = EffectClass::Energize;
-    }
+    let effect = bench_effect(
+        declared,
+        ask.access.requires_arming && (!ask.access.product_type || vendor.is_some()),
+    );
     if !allowed(ask, effect, vendor, &verb.name) {
         return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
@@ -541,7 +545,7 @@ pub(crate) fn admit(
         verb: verb.name.clone(),
         effect,
         args: args.to_vec(),
-        step: step.clone(),
+        step: step.cloned(),
         below_min,
         fresh: verb.requires_fresh.clone(),
         passed: 0,
@@ -810,7 +814,7 @@ impl Admitted {
             self.identify = self.effect == EffectClass::Destructive;
         }
         if let Some(reading) = self.fresh.get(self.passed).cloned() {
-            let step = Some(self.step.clone());
+            let step = self.step.clone();
             return match read(ask, &reading, &[], CallCause::Precondition, step) {
                 Ok(cleared) => Ok(Next::Read(
                     cleared,
@@ -833,8 +837,12 @@ impl Admitted {
                 kind: CallKind::Verb,
                 args: self.args,
                 effect: self.effect,
-                cause: CallCause::Line,
-                step: Some(self.step),
+                cause: if self.step.is_some() {
+                    CallCause::Line
+                } else {
+                    CallCause::Manual
+                },
+                step: self.step,
             },
             self.below_min,
         ))
@@ -1207,6 +1215,39 @@ impl<'a> RecoveryConfirmation<'a> {
             SafeLookup::Reach(state) if targets.contains(&&state.verb) => state,
             SafeLookup::NoneDeclared | SafeLookup::Nothing => return Ok(None),
             _ => return Err(invalid()),
+        };
+        Self::from_condition(role, kind, safe, groups, units)
+    }
+
+    /// A bus-on open may fail before a plan exists. Only its declared confirmation reading
+    /// may be issued during recovery of that durable open intention.
+    pub fn for_open_position(
+        role: &Name,
+        kind: &'a DeviceType,
+        position: Option<&Name>,
+        groups: &[Name],
+        units: &hbs_schema::UnitTable,
+    ) -> Result<Option<Self>, crate::EngineError> {
+        match kind.safe_for(position) {
+            hbs_catalog::SafeLookup::Reach(safe) => {
+                Self::from_condition(role, kind, safe, groups, units)
+            }
+            hbs_catalog::SafeLookup::Nothing | hbs_catalog::SafeLookup::NoneDeclared => Ok(None),
+            _ => Err(crate::run::unexpected("unknown saved bus safe position")),
+        }
+    }
+
+    fn from_condition(
+        role: &Name,
+        kind: &'a DeviceType,
+        safe: &hbs_catalog::SafeState,
+        groups: &[Name],
+        units: &hbs_schema::UnitTable,
+    ) -> Result<Option<Self>, crate::EngineError> {
+        let invalid = || {
+            crate::run::unexpected(
+                "safe confirmation does not match the current endpoint declaration",
+            )
         };
         let hbs_script::Operand::Bare(member) = &safe.confirm.left else {
             return Err(invalid());

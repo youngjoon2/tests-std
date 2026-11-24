@@ -168,6 +168,7 @@ fn a_manifest_decodes_every_declaration() {
     });
     let manifest = clean(decode_manifest(&tree, Some("acme.tools")));
     let plain_driver = |id: &str, body: DriverBody| DriverDecl {
+        test_peer: None,
         id: type_name(id),
         implements: Vec::new(),
         groups: Vec::new(),

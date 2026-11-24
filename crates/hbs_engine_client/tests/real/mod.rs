@@ -3,7 +3,10 @@
 use super::support::*;
 use futures::executor::block_on;
 use hbs_engine_client::*;
-use hbs_wire::control as c;
+use hbs_wire::{
+    control as c,
+    record::{self, EventBody},
+};
 use std::{fs, path::Path, time::Duration};
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -19,13 +22,7 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// Catches protocol compatibility that succeeds only against the scripted engine. The
-/// actual executable runs the same fixture through its real simulator and produces a tail.
-#[test]
-fn real_client_runs_boot_through_the_real_engine_and_simulator() {
-    if supervised("real::real_client_runs_boot_through_the_real_engine_and_simulator") {
-        return;
-    }
+fn install_example() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -44,6 +41,17 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     for name in ["hbs.exe", "hbs-sim.exe"] {
         fs::copy(built.join(name), install.join(name)).unwrap();
     }
+    (case, project, install)
+}
+
+/// Catches protocol compatibility that succeeds only against the scripted engine. The
+/// actual executable runs the same fixture through its real simulator and produces a tail.
+#[test]
+fn real_client_runs_boot_through_the_real_engine_and_simulator() {
+    if supervised("real::real_client_runs_boot_through_the_real_engine_and_simulator") {
+        return;
+    }
+    let (case, project, install) = install_example();
     let (mut control, mut events) = launched(&install.join("hbs.exe"));
     let hello = block_on(control.handshake_bench(peer_info())).unwrap();
     assert_eq!(hello.protocol, c::CONTROL_PROTOCOL);
@@ -95,4 +103,189 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     );
     block_on(control.shutdown()).unwrap();
     ended(&mut events);
+}
+
+#[test]
+fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_evidence() {
+    if supervised(
+        "real::real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_evidence",
+    ) {
+        return;
+    }
+    let (mut client, mut events, run) = begin_cycle_debug();
+    let record = Path::new(&run.directory).join("run.jsonl");
+    let mut before = None;
+    let mut entered = false;
+    let mut ended_frame = false;
+    loop {
+        let event = match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500))
+        {
+            Ok(v) => v.unwrap().unwrap(),
+            Err(_) => {
+                block_on(client.heartbeat()).unwrap();
+                continue;
+            }
+        };
+        match event {
+            ClientEvent::Debug(d) => {
+                assert_eq!(d.run, run.run);
+                assert_eq!(d.target, Known::Known(Target::Simulated));
+                assert!(
+                    matches!(&d.at.as_ref().unwrap().0,Known::Known(clock) if clock.as_str()=="virtual")
+                );
+                let command = |token, op| DebugControl {
+                    run: run.run.clone(),
+                    token,
+                    operation: Known::Known(op),
+                    breakpoints: None,
+                };
+                match d.state {
+                    Known::Known(DebugState::Running | DebugState::StopRequested) => {}
+                    Known::Known(DebugState::AtBreakpoint) => {
+                        assert!(before.replace(d.token).is_none());
+                        assert_eq!(d.step.as_ref().unwrap().line, 24);
+                        assert_eq!(d.frames.last().unwrap().kind, Known::Known(FrameKind::Step));
+                        assert_eq!(d.frames.last().unwrap().iteration, [1]);
+                        block_on(client.debug_control(command(d.token, DebugOperation::StepIn)))
+                            .unwrap();
+                    }
+                    Known::Known(DebugState::Paused) => {
+                        let stale = before.unwrap();
+                        assert!(d.token > stale && !entered);
+                        let group = d.frames.last().unwrap();
+                        assert_eq!(group.kind, Known::Known(FrameKind::Group));
+                        assert_eq!((group.title.as_str(), group.step.line), ("power_cycle", 24));
+                        assert_eq!(d.step.as_ref().unwrap().line, 8);
+                        assert_eq!(d.at.as_ref().unwrap().1.0, 0);
+                        assert_eq!(
+                            block_on(
+                                client.debug_control(command(stale, DebugOperation::Continue))
+                            ),
+                            Err(ClientError::NotReady)
+                        );
+                        block_on(client.debug_control(command(d.token, DebugOperation::Stop)))
+                            .unwrap();
+                        entered = true;
+                    }
+                    Known::Known(DebugState::Ended) => {
+                        assert!(entered);
+                        assert!(d.step.is_none());
+                        ended_frame = true;
+                    }
+                    ref other => panic!("unexpected state {other:?}"),
+                }
+            }
+            ClientEvent::Progress(_) => {}
+            ClientEvent::Finished(f) => {
+                assert!(ended_frame && f.complete);
+                break;
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+    }
+    let rows = debug_record(&record);
+    assert_channel_ends(&rows);
+    block_on(client.shutdown()).unwrap();
+    ended(&mut events);
+}
+
+fn begin_cycle_debug() -> (EngineControl, ControlEvents, c::Started) {
+    let (case, project, install) = install_example();
+    let (mut client, events) = launched(&install.join("hbs.exe"));
+    handshake(&mut client);
+    let mut start: DebugStart = request(
+        include_str!("../../../../fixtures/s5/control/debug-cycle.transcript"),
+        c::Method::DebugStart,
+    );
+    start.start.tests[0].path = project
+        .join(&start.start.tests[0].path)
+        .to_str()
+        .unwrap()
+        .into();
+    start.start.profile_chain[0].path = project
+        .join(&start.start.profile_chain[0].path)
+        .to_str()
+        .unwrap()
+        .into();
+    start.start.output_parent = case.join("out").to_str().unwrap().into();
+    let StartOutcome::Started(run) = block_on(client.start_debug(start)).unwrap() else {
+        panic!("debug selection refused")
+    };
+    (client, events, run)
+}
+
+#[test]
+fn real_debug_eof_while_held_records_loss_and_end_state_before_process_exit() {
+    if supervised("real::real_debug_eof_while_held_records_loss_and_end_state_before_process_exit")
+    {
+        return;
+    }
+    let (client, mut events, run) = begin_cycle_debug();
+    loop {
+        match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500)) {
+            Err(_) => block_on(client.heartbeat()).unwrap(),
+            Ok(v) => match v.unwrap().unwrap() {
+                ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {
+                    assert_eq!(d.step.as_ref().unwrap().line, 24);
+                    break;
+                }
+                ClientEvent::Progress(_) | ClientEvent::Debug(_) => {}
+                other => panic!("ended before breakpoint: {other:?}"),
+            },
+        }
+    }
+    client.close();
+    assert!(block_on(client.process_exit()).unwrap().is_some());
+    let rows = debug_record(&Path::new(&run.directory).join("run.jsonl"));
+    let loss=rows.iter().position(|e|matches!(e,EventBody::ControlLost(l) if l.reason.as_str()=="eof" && l.clock.as_str()=="virtual")).unwrap();
+    assert!(rows[..loss].iter().any(
+        |e| matches!(e,EventBody::Pause(p) if p.action.as_str()=="paused" && p.until.is_none())
+    ));
+    assert_channel_ends(&rows[loss + 1..]);
+}
+
+fn debug_record(path: &Path) -> Vec<EventBody> {
+    let bytes = fs::read_to_string(path).unwrap();
+    assert!(bytes.ends_with('\n'));
+    let mut lines = bytes.lines();
+    let first = record::decode_line(lines.next().unwrap(), &record::pack_unit_table(&[]).0)
+        .unwrap()
+        .value;
+    assert_eq!(first.n, 0);
+    let EventBody::Header(header) = first.body else {
+        panic!("missing record header");
+    };
+    assert_eq!(header.flags, ["debug"]);
+    let (units, problems) = record::unit_table(&header);
+    assert!(problems.is_empty());
+    let rows: Vec<_> = lines
+        .enumerate()
+        .map(|(i, l)| {
+            let received = record::decode_line(l, &units).unwrap();
+            assert!(received.unknown_fields.is_empty());
+            assert_eq!(received.value.n, i as u64 + 1);
+            assert_eq!(received.value.source.as_str(), "simulated");
+            received.value.body
+        })
+        .collect();
+    assert!(
+        !rows
+            .iter()
+            .any(|e| matches!(e,EventBody::Action(a) if a.step.line==8))
+    );
+    assert!(matches!(rows.last(), Some(EventBody::Tail)));
+    rows
+}
+fn assert_channel_ends(rows: &[EventBody]) {
+    let ends: Vec<_> = rows
+        .iter()
+        .filter_map(|e| match e {
+            EventBody::EndState(c) => Some((c.role.as_str(), c.channel.as_str(), c.state.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ends,
+        [("main", "1", "confirmed"), ("bus", "twin", "confirmed")]
+    );
 }

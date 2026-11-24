@@ -9,11 +9,24 @@ impl Drive<'_, '_, '_> {
         };
         self.commands = super::commands::Host::new(Vec::new());
         let was_run = live.running.is_some();
+        if let Some(error) = &self.record_error {
+            if let Some(active) = live.manual.take() {
+                live.env.mail.reject(
+                    active.id,
+                    crate::bench::error(crate::text::bench_error(error)),
+                );
+            }
+        } else {
+            live.finish_manual(true)?;
+        }
         if was_run && (!self.streams.is_empty() || self.pending.iter().any(|p| p.stream.is_some()))
         {
             live.retired_stream_messages.get_or_insert(0);
         }
-        let failure = self.record_error.as_ref().map(crate::text::bench_error);
+        let failure = self
+            .record_error
+            .as_ref()
+            .map(|_| "record_failed".to_owned());
         live.finish_run(self.record_error.take())?;
         let result = crate::bench::observation::final_state(&live.report);
         live.report.state = Known::Known(result);
@@ -74,7 +87,7 @@ impl Drive<'_, '_, '_> {
         };
         let Request { id, command } = req;
         if command.session() != Some(live.report.session) {
-            let e = error("요청의 벤치 세대가 현재 연결과 다름");
+            let e = crate::bench::invalid("stale_session", "요청의 벤치 세대가 현재 연결과 다름");
             if let Command::Start { bridge, .. } = command {
                 live.env.mail.started_request(&id);
                 crate::engine_control::finish_run(&bridge, Err(e), &mut live.diagnostics);
@@ -84,14 +97,14 @@ impl Drive<'_, '_, '_> {
             return Ok(());
         }
         match command {
-            Command::Arm(_) | Command::Permit(_) | Command::Start { .. } => {
+            Command::Manual(_) | Command::Arm(_) | Command::Permit(_) | Command::Start { .. } => {
                 live.prepare(Request { id, command }, self.bound)
             }
             Command::Safe(_) | Command::Close(_) => {
                 if live.urgent.is_some() {
                     live.env.mail.reply(
                         id,
-                        Response::Error(c::ErrorKind::Busy, "안전 확인 중".into()),
+                        Response::Error(c::ErrorKind::Busy, Some("safety_pending".into())),
                     );
                     return Ok(());
                 }
@@ -103,9 +116,17 @@ impl Drive<'_, '_, '_> {
                     control: SessionControl::Safety,
                 }))
             }
+            Command::Observe(connection) => {
+                live.observing = true;
+                live.env.mail.reply(id, Response::Monitoring(connection));
+                Ok(())
+            }
             Command::Keep(_) => {
                 if live.busy() || !live.armed {
-                    live.env.mail.reject(id, error("유지할 유휴 무장 없음"));
+                    live.env.mail.reject(
+                        id,
+                        crate::bench::invalid("not_idle_armed", "유지할 유휴 무장 없음"),
+                    );
                     return Ok(());
                 }
                 live.normal = Some(id.clone());
@@ -122,7 +143,7 @@ impl Drive<'_, '_, '_> {
             _ => {
                 live.env.mail.reply(
                     id,
-                    Response::Error(c::ErrorKind::Busy, "이미 연결한 벤치가 있음".into()),
+                    Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
                 );
                 Ok(())
             }
@@ -138,7 +159,7 @@ impl Drive<'_, '_, '_> {
         if let Ok(Verified::SelectionChanged(e, next)) = outcome {
             // Replacing the opened configuration requires a new generation and a new saved plan.
             live.report.fingerprint = None;
-            live.report.detail = Some(crate::text::bench_error(&e));
+            live.report.detail = crate::bench::service::control_error(&e).1;
             live.publish()?;
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut live.diagnostics);
@@ -202,13 +223,80 @@ impl Drive<'_, '_, '_> {
             crate::engine_control::finish_run(&bridge, result, &mut live.diagnostics);
             return Ok(());
         }
+        if let Ok(Verified::Manual(mut prepared)) = outcome {
+            let admission = if cancelled {
+                Err(crate::bench::invalid(
+                    "preparation_cancelled",
+                    "입력 검사 중 안전 요청 또는 무장 해제",
+                ))
+            } else {
+                live.manual_position(&prepared.request)
+            };
+            if let Err(e) = admission {
+                prepared.cancel(
+                    hbs_record::BenchRefusalKind::SelectionRejected,
+                    &crate::text::bench_error(&e),
+                )?;
+                live.env.mail.reject(id, e);
+                return Ok(());
+            }
+            prepared.call.now = now;
+            let effects = match self
+                .engine
+                .handle(Input::Manual(Box::new(prepared.call.clone())))
+            {
+                Ok(effects) => effects,
+                Err(e) => {
+                    let e = CliError::Engine(e);
+                    prepared.cancel(
+                        hbs_record::BenchRefusalKind::SelectionRejected,
+                        &crate::text::bench_error(&e),
+                    )?;
+                    live.env.mail.reject(id, e);
+                    return Ok(());
+                }
+            };
+            let admitted = self.engine.manual_intervention_pending()
+                || effects.iter().any(
+                    |e| matches!(e,Effect::Record(EventBody::Manual(m)) if m.is_intervention()),
+                );
+            let has_manual = self.engine.manual_pending()
+                || effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::Record(EventBody::Manual(_))));
+            self.effects.extend(effects);
+            if !has_manual {
+                prepared.cancel(
+                    hbs_record::BenchRefusalKind::ArmLost,
+                    "수동 요청 전에 벤치 기한 만료",
+                )?;
+                live.env
+                    .mail
+                    .reject(id, error("수동 요청 전에 벤치 기한 만료"));
+                return Ok(());
+            }
+            match prepared.attach(live, id.clone(), admitted) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    live.env
+                        .mail
+                        .reject(id, error(crate::text::bench_error(&e)));
+                    return self.storage_failed(e);
+                }
+            }
+        }
         if cancelled {
-            live.env
-                .mail
-                .reject(id, error("입력 검사 중 안전 요청 또는 무장 해제"));
+            live.env.mail.reject(
+                id,
+                crate::bench::invalid(
+                    "preparation_cancelled",
+                    "입력 검사 중 안전 요청 또는 무장 해제",
+                ),
+            );
             return Ok(());
         }
         match outcome {
+            Ok(Verified::ManualDenied(e)) => live.env.mail.reject(id, e),
             Ok(Verified::Arm(data)) => {
                 let request = match crate::bench::interactive::approval(&data) {
                     Ok(req) => req,

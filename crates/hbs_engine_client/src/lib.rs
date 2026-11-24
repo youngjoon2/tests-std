@@ -22,13 +22,19 @@ pub use hbs_wire::Known;
 pub use hbs_wire::control::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
-    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery,
-    DiscoveryResult, EvidenceKind, EvidenceSource, EvidenceSubject, EvidenceValue, Finished, Frame,
-    FrameKind, Initialized, InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData,
-    Selection, Start as StartRequest, Started, StopRequested, Target, mask_transcript_line,
+    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue,
+    DiscoveryIssueKind, DiscoveryQuery, DiscoveryResult, EvidenceAbsence, EvidenceKind,
+    EvidenceSource, EvidenceSubject, EvidenceValue, Finished, Frame, FrameKind, Initialized,
+    InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData, Selection,
+    Start as StartRequest, Started, StopRequested, Target, mask_transcript_line,
 };
-pub use hbs_wire::device::PeerInfo;
-pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome};
+pub use hbs_wire::control::{ClockName, Nanos};
+pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
+pub use hbs_wire::control::{ManualCompletion, PackAction, PackOperation, PackPin, PackReport};
+pub use hbs_wire::device::{
+    ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
+};
+pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome, bench_reason};
 
 /// The model's foreground executor calls heartbeat at this interval. It is shorter than
 /// the engine's 3,000 ms limit; neither value claims a real-time scheduling guarantee.
@@ -136,4 +142,7 @@ impl Drop for EngineControl {
     }
 }
 
-pub use hbs_wire::control::MonitorReading;
+pub use hbs_wire::control::{
+    ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
+    MonitorReading, MonitorUpdate,
+};

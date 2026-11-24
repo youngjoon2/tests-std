@@ -3,7 +3,7 @@ use super::*;
 use crate::command::{Finished, Invoke as Callback, Record, Run, Wait};
 bodies!(Run, Finished, Callback, Wait, Record);
 
-fn write_named<T: Shape>(
+pub(super) fn write_named<T: Shape>(
     out: &mut Object<'_>,
     key: &'static str,
     pairs: &[(String, T)],
@@ -15,7 +15,7 @@ fn write_named<T: Shape>(
             .try_for_each(|(k, v)| out.object(k, |out| v.write(out)))
     })
 }
-fn read_named<T: Shape>(
+pub(super) fn read_named<T: Shape>(
     fields: &mut Fields<'_, '_>,
     key: &'static str,
 ) -> Result<Vec<(String, T)>, WireError> {

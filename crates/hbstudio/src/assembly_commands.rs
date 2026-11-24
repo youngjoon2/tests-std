@@ -70,6 +70,9 @@ impl Assembly {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.stage5_command(id, context, window, cx) {
+            return;
+        }
         match id {
             hbs_shell::RUN_START | hbs_shell::RUN_STOP | hbs_shell::RUN_RERUN => {
                 self.run_command(id, context, window, cx)

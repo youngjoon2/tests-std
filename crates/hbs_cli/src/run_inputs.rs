@@ -144,7 +144,7 @@ pub(crate) fn for_simulator(inputs: &Inputs, checked: bool) -> Result<ForSimulat
 /// The type file of `id`: in the pack folder of the pack `pack_of_type` names, at the first
 /// place that pack was found in (the places hold the same bytes), the `[[type]]` file that
 /// declares `id`. A type of a registry `build` made always comes from such a file.
-fn type_file(registry: &Registry, packs: &[PackFiles], id: &TypeId) -> InputFile {
+pub(crate) fn type_file(registry: &Registry, packs: &[PackFiles], id: &TypeId) -> InputFile {
     let Some(pack) = registry.pack_of_type(id) else {
         unreachable!("the registry `build` made holds {id}, so a pack contributed it")
     };
@@ -256,6 +256,16 @@ pub(crate) fn input_digest(inputs: &Inputs) -> Digest {
     run_inputs_digest(&digests.as_inputs())
 }
 
+/// Mark the execution when a selected pack has a project development admission.
+pub(crate) fn pack_flags(registry: &Registry) -> Vec<String> {
+    registry
+        .packs()
+        .iter()
+        .any(|p| p.selected && p.state == hbs_catalog::PackState::Development)
+        .then(|| hbs_record::RunFlag::DevelopmentPack.as_str().to_string())
+        .into_iter()
+        .collect()
+}
 /// The header's `packs` (20.8): every selected pack of the registry, in its order, with the
 /// state it was used in; then one entry for each place the run did not read, in the order of
 /// the problems. A pack that was not selected is in no entry: it was not used.

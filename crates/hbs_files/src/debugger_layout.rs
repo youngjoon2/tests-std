@@ -1,6 +1,7 @@
 //! Optional pack-listed target facts. No architecture, register number or word
 //! width follows from a debugger product name or the spelling of a register.
-use hbs_schema::{TreeKind, TreeTable};
+use hbs_bench::ParamSchema;
+use hbs_schema::{TreeKind, TreeTable, UnitTable, Value};
 #[derive(Debug, Default)]
 pub struct Layout {
     data: Vec<DataRegion>,
@@ -36,9 +37,14 @@ pub enum Server {
     JLink,
 }
 #[derive(Debug, Clone, Copy)]
-pub struct WritableScalar(pub(crate) Scalar);
+pub struct WritableScalar(Scalar);
+impl WritableScalar {
+    pub fn kind(&self) -> Scalar {
+        self.0
+    }
+}
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Scalar {
+pub enum Scalar {
     Data { address: u64, width: u8, big: bool },
     Register { number: u16, width: u8, big: bool },
 }
@@ -67,8 +73,7 @@ impl Layout {
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
-        let tree =
-            hbs_files::parse_toml(bytes).map_err(|e| format!("target layout syntax: {e:?}"))?;
+        let tree = crate::parse_toml(bytes).map_err(|e| format!("target layout syntax: {e:?}"))?;
         let root = &tree.root;
         keys(
             root,
@@ -204,6 +209,34 @@ fn text<'a>(t: &'a TreeTable, key: &str) -> Result<&'a str, String> {
     }
 }
 
+pub fn settings(
+    pairs: &[(String, TreeKind)],
+    schema: &[ParamSchema],
+) -> Result<Vec<(String, Value)>, String> {
+    if pairs
+        .iter()
+        .any(|(key, _)| !schema.iter().any(|p| p.name.as_str() == key))
+    {
+        return Err("undeclared debugger setting".into());
+    }
+    let units = UnitTable::product();
+    schema
+        .iter()
+        .map(|p| {
+            let ty = hbs_catalog::read_type_word(&p.type_word.value, &units)
+                .map_err(|e| format!("setting type: {e:?}"))?;
+            let raw = pairs
+                .iter()
+                .find(|(n, _)| n == p.name.as_str())
+                .map(|(_, v)| v.clone())
+                .or_else(|| p.default.as_ref().map(|v| TreeKind::Text(v.value.clone())))
+                .ok_or_else(|| format!("missing setting {}", p.name.as_str()))?;
+            let value = hbs_catalog::read_setting_value(&raw, &ty, &units)
+                .map_err(|e| format!("debugger setting {}: {e:?}", p.name.as_str()))?;
+            Ok((p.name.as_str().to_owned(), value))
+        })
+        .collect()
+}
 #[cfg(test)]
 mod tests {
     use super::*;

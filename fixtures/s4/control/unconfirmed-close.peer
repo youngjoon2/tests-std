@@ -1,0 +1,12 @@
+hbs-transcript 1 unconfirmed close with an unavailable confirmation group
+> initialize
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST","eof_deadline_ms":5000,"latency_bound_ms":100}}
+> device.open
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"ep1","type":"demo.fan@1","groups":[],"channels":["ep1"],"ratings":{}}],"sent":[]}}
+> device.safe_plan
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"stored":1}}
+> device.safe
+< {"jsonrpc":"2.0","id":"rpc:4","result":{"channels":[{"endpoint":"ep1","channel":"ep1","commanded":false}]}}
+> device.safe
+< {"jsonrpc":"2.0","id":"rpc:5","result":{"channels":[{"endpoint":"ep1","channel":"ep1","commanded":false}]}}
+! hold

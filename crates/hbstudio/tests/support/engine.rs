@@ -25,12 +25,13 @@ fn copy_folder(source: &Path, destination: &Path) -> io::Result<()> {
 }
 /// File copying only. No process is opened by this setup.
 pub fn install(scratch: &ScratchApp) -> AppInputs {
+    install_with_packs(scratch, &hbs_workspace::fixtures::product_place())
+}
+
+pub(crate) fn install_with_packs(scratch: &ScratchApp, packs: &Path) -> AppInputs {
     let install = scratch.root().join("install");
-    copy_folder(
-        &hbs_workspace::fixtures::product_place(),
-        &install.join("packs"),
-    )
-    .unwrap_or_else(|error| panic!("copying product packs into the scratch install: {error}"));
+    copy_folder(packs, &install.join("packs"))
+        .unwrap_or_else(|error| panic!("copying product packs into the scratch install: {error}"));
     copy_folder(
         &hbs_workspace::fixtures::example_project(),
         scratch.project_root(),

@@ -17,7 +17,7 @@ query = "O"
 reply = ""
 
 [verb.send]
-send = "{id:slcan_standard_id}{data:slcan_data}"
+send = "{id:slcan_id}{data:slcan_data}"
 reply = ""
 
 [verb.send_extended]
@@ -35,11 +35,11 @@ map = { O = "on", C = "off" }
 
 [stream.frame]
 passive = true
-reply = "{id:slcan_standard_id}{dlc:slcan_dlc}{data:slcan_octets}"
+reply = "{id:slcan_id}{dlc:slcan_dlc}{data:slcan_octets}"
 
 [stream.log]
 passive = true
-reply = "{id:slcan_standard_id}{dlc:slcan_dlc}{data:slcan_octets}"
+reply = "{id:slcan_id}{dlc:slcan_dlc}{data:slcan_octets}"
 
 [stream.extended_frame]
 passive = true

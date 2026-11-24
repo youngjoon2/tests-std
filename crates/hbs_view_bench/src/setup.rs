@@ -21,6 +21,52 @@ use std::{
     sync::Arc,
 };
 
+fn discovery_issue(issue: &hbs_station::DiscoveryIssue) -> String {
+    use hbs_station::{DiscoveryIssueKind as K, Known};
+    use hbs_workspace::AddressProblem as P;
+    let label = match &issue.kind {
+        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+        Known::Known(k) => match k {
+            K::TransportMissing => "전송 종류 없음",
+            K::TransportMismatch => "전송 불일치",
+            K::TransportUnknown => P::TransportUnknown.description(),
+            K::UsbIdentity => P::UsbIdentity.description(),
+            K::SerialForm => P::SerialForm.description(),
+            K::ComNumberRange => P::ComNumberRange.description(),
+            K::TcpForm => P::TcpForm.description(),
+            K::HostName => P::HostName.description(),
+            K::Ipv6Host => P::Ipv6Host.description(),
+            K::HostForm => P::HostForm.description(),
+            K::Ipv4Form => P::Ipv4Form.description(),
+            K::PortForm => P::PortForm.description(),
+            K::PortRange => P::PortRange.description(),
+            K::InterfaceOsError => "입출력 오류",
+            K::InterfaceProperty => "장비 속성 확인 불가",
+            K::InterfaceUnavailable => "주소 확인 불가",
+        }
+        .to_owned(),
+    };
+    let mut parts = vec![label];
+    if let Some(index) = issue.index {
+        parts.push(format!("인터페이스 {index}"));
+    }
+    if let Some(code) = issue.code {
+        parts.push(format!("코드 {code}"));
+    }
+    parts.extend(
+        [
+            &issue.transport,
+            &issue.address,
+            &issue.operation,
+            &issue.detail,
+        ]
+        .into_iter()
+        .flatten()
+        .cloned(),
+    );
+    parts.join(" · ")
+}
+
 #[derive(Clone, Debug)]
 pub enum SetupWizardEvent {
     Cancel,
@@ -398,7 +444,12 @@ impl BenchSetupWizard {
                     self.status = format!(
                         "{} · {}",
                         self.status,
-                        snap.bench.discovery_issues.join(" · ")
+                        snap.bench
+                            .discovery_issues
+                            .iter()
+                            .map(discovery_issue)
+                            .collect::<Vec<_>>()
+                            .join(" · ")
                     )
                     .into();
                 }

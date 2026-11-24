@@ -310,7 +310,8 @@ fn unavailable_readback_needs_its_own_approval_and_is_recorded_as_unchecked() {
 #[test]
 fn safety_during_arming_cancels_the_pending_call_before_sending_safe() {
     for timeout in [false, true] {
-        let mut engine = opened(description());
+        let (engine, plan) = interactive_wait();
+        let mut engine = opened_in(engine, description());
         let effects = arm(&mut engine, request());
         let effects = answer(&mut engine, effects, "protection_state", protection(30, 5));
         let call = match effects.into_iter().find_map(|e| match e {
@@ -352,6 +353,7 @@ fn safety_during_arming_cancels_the_pending_call_before_sending_safe() {
             })
             .unwrap();
         assert!(!armed(&effects));
+        assert!(engine.select_bench_run(plan).is_err());
         assert!(
             effects
                 .iter()
@@ -432,13 +434,11 @@ fn injected_deadlines_kick_and_expire_without_implicit_keep() {
     ));
 }
 
-fn delayed_arming() -> Engine {
-    let mut engine = opened_in(
-        engine_for("uses supply main\n\ntest Idle\n  wait 600s\n  main.off\n"),
-        description(),
-    );
+fn delayed_arming() -> (Engine, hbs_plan::RunnablePlan) {
+    let (engine, plan) = interactive_wait();
+    let mut engine = opened_in(engine, description());
     arm_with_readback(&mut engine, Nanos(500_000_000));
-    engine
+    (engine, plan)
 }
 
 fn start_test(engine: &mut Engine, now: Nanos) -> Vec<Effect> {
@@ -469,11 +469,17 @@ fn assert_idle_expiry(effects: &[Effect], at: Nanos) {
 /// N3: Started must honor the deadline measured from the arm event even before any Wake.
 #[test]
 fn first_test_start_observes_the_deadline_from_arm_completion() {
-    let before = start_test(&mut delayed_arming(), Nanos(300_499_999_999));
+    let (mut before_engine, plan) = delayed_arming();
+    before_engine.select_bench_run(plan).unwrap();
+    let before = start_test(&mut before_engine, Nanos(300_499_999_999));
     assert!(entered_test(&before));
     assert!(before.iter().any(|e| matches!(e, Effect::WaitUntil { .. })));
     let due = Nanos(300_500_000_000);
-    let expired = start_test(&mut delayed_arming(), due);
+    let (mut due_engine, plan) = delayed_arming();
+    due_engine.select_bench_run(plan.clone()).unwrap();
+    let expired = start_test(&mut due_engine, due);
+    assert!(due_engine.bench_idle_deadline().is_none());
+    assert!(due_engine.select_bench_run(plan).is_err());
     assert_idle_expiry(&expired, due);
 }
 
@@ -481,7 +487,7 @@ fn first_test_start_observes_the_deadline_from_arm_completion() {
 #[test]
 fn keep_armed_extends_the_pre_start_deadline_until_its_new_boundary() {
     for start_before in [true, false] {
-        let mut engine = delayed_arming();
+        let (mut engine, plan) = delayed_arming();
         let kept = Nanos(299_500_000_000);
         let effects = send(
             &mut engine,
@@ -498,12 +504,15 @@ fn keep_armed_extends_the_pre_start_deadline_until_its_new_boundary() {
             ));
         }
         if start_before {
+            engine.select_bench_run(plan).unwrap();
             let started = start_test(&mut engine, Nanos(599_499_999_999));
             assert!(entered_test(&started));
         } else {
             let due = Nanos(599_500_000_000);
             let effects = send(&mut engine, SafetyInput::Wake { now: due });
             assert_idle_expiry(&effects, due);
+            assert!(engine.bench_idle_deadline().is_none());
+            assert!(engine.select_bench_run(plan).is_err());
         }
     }
 }
@@ -542,6 +551,7 @@ fn identity_pack_and_permit_failures_cannot_start_protection_calls() {
         (1, "pack_not_allowed"),
         (2, "permit_expired"),
         (3, "permit_binding_mismatch"),
+        (4, "pack_not_allowed"),
     ] {
         let mut description = description();
         let mut request = request();
@@ -551,6 +561,9 @@ fn identity_pack_and_permit_failures_cannot_start_protection_calls() {
         }
         if change == 1 {
             description.devices[0].pack_state = PackState::ProductUnverified;
+        }
+        if change == 4 {
+            description.devices[0].pack_state = PackState::Development;
         }
         if change >= 2 {
             request.human_requested = false;
@@ -571,9 +584,12 @@ fn identity_pack_and_permit_failures_cannot_start_protection_calls() {
                 without_watchdog: false,
             });
         }
-        let mut engine = opened(description);
+        let (engine, plan) = interactive_wait();
+        let mut engine = opened_in(engine, description);
         let effects = arm(&mut engine, request);
         assert_eq!(refusal(&effects), Some(expected));
+        assert!(engine.select_bench_run(plan).is_err());
+        assert!(engine.bench_idle_deadline().is_none());
         assert!(!effects.iter().any(|e| matches!(
             e,
             Effect::Call { .. } | Effect::Safety(SafetyEffect::Health { .. })
@@ -584,7 +600,7 @@ fn identity_pack_and_permit_failures_cannot_start_protection_calls() {
 /// A7: catches an ack of an obsolete/future plan authorizing arming, and mutation on refusal.
 #[test]
 fn a_wrong_plan_revision_is_rejected_without_storing_anything() {
-    let mut engine = engine();
+    let (mut engine, plan) = interactive_wait();
     send(
         &mut engine,
         SafetyInput::SessionOpened {
@@ -605,6 +621,7 @@ fn a_wrong_plan_revision_is_rejected_without_storing_anything() {
         refusal(&arm(&mut engine, request())),
         Some("safe_plan_unstored")
     );
+    assert!(engine.select_bench_run(plan.clone()).is_err());
     send(
         &mut engine,
         SafetyInput::PlanStored {
@@ -614,11 +631,8 @@ fn a_wrong_plan_revision_is_rejected_without_storing_anything() {
             outcome: ExchangeOutcome::Done,
         },
     );
-    assert!(
-        arm(&mut engine, request())
-            .iter()
-            .any(|e| matches!(e, Effect::Call { .. }))
-    );
+    arm_with_readback(&mut engine, Nanos(1));
+    engine.select_bench_run(plan).unwrap();
 }
 
 /// A1/L6: catches accepting malformed routing or replacing missing/overflowing budgets by zero.
@@ -777,7 +791,8 @@ fn unreadable_protection_and_unverified_safety_need_independent_approvals() {
         if approved & 2 != 0 {
             request.approve_unverified_safety.push(name("psu"));
         }
-        let mut engine = opened(description);
+        let (engine, plan) = interactive_wait();
+        let mut engine = opened_in(engine, description);
         let out = arm(&mut engine, request);
         if approved != 3 {
             assert_eq!(refusal(&out), Some("device_approval_missing"));
@@ -788,6 +803,8 @@ fn unreadable_protection_and_unverified_safety_need_independent_approvals() {
             let out = answer(&mut engine, out, "arm", Vec::new());
             assert!(armed(&out));
         }
+        assert_eq!(engine.bench_idle_deadline().is_some(), approved == 3);
+        assert_eq!(engine.select_bench_run(plan).is_ok(), approved == 3);
     }
 }
 
@@ -1492,7 +1509,9 @@ fn two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_rol
         assert_eq!(confirmed, [(name("first"), "1".into())]);
     }
 }
+mod end_request;
 mod interactive_faults;
+mod manual;
 
 pub(super) fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
     let registry = std_registry();
@@ -1849,5 +1868,84 @@ fn a_confirmed_watchdog_only_covers_the_supply_on_its_own_device() {
                 .permit_binding(Nanos(0), &request(), 101, true, None)
                 .is_ok()
         );
+    }
+}
+
+#[test]
+fn interactive_debug_keep_replaces_the_deadline_and_a_step_at_expiry_only_starts_safety() {
+    use hbs_schema::{ScopeSeg, StepRef};
+    let (engine, plan) = interactive_wait();
+    let mut engine = opened_in(engine, description());
+    arm_with_readback(&mut engine, Nanos(0));
+    engine.select_bench_run(plan).unwrap();
+    let step = StepRef {
+        input: crate::stage_two::file(0),
+        line: 4,
+        path: vec![ScopeSeg::File, ScopeSeg::Test(1)],
+    };
+    engine.configure_debug(vec![step.clone()], false).unwrap();
+    let effects = start_test(&mut engine, Nanos(2));
+    let held = engine.debug_position().unwrap();
+    assert_eq!(
+        (held.state, held.clock, held.step.as_ref(), held.until),
+        (
+            DebugPhase::AtBreakpoint,
+            ClockName::Engine,
+            Some(&step),
+            Some(Nanos(60_000_000_002))
+        )
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Call { .. } | Effect::WaitUntil { .. }))
+    );
+    let command = |now, token, action| Input::Debug {
+        now: Nanos(now),
+        token,
+        action: Box::new(action),
+    };
+    let kept = engine
+        .handle(command(20, held.token, DebugAction::KeepPaused))
+        .unwrap();
+    let due = Nanos(60_000_000_020);
+    assert!(kept.iter().any(|e|matches!(e,Effect::Record(EventBody::Pause(p)) if p.action==hbs_record::PauseAction::Kept && p.clock==ClockName::Engine && p.until==Some(due))));
+    let fresh = engine.debug_position().unwrap();
+    assert!(fresh.token > held.token);
+    assert_eq!((fresh.at, fresh.until), (Nanos(20), Some(due)));
+    assert!(matches!(
+        engine.handle(command(21, held.token, DebugAction::StepIn)),
+        Err(EngineError::DebugRejected { .. })
+    ));
+    let expired = engine
+        .handle(command(due.0, fresh.token, DebugAction::StepIn))
+        .unwrap();
+    assert_eq!(expired.iter().filter(|e|matches!(e,Effect::Record(EventBody::Arm(a)) if a.state==ArmState::Disarmed && a.at==due && a.reason.as_ref().is_some_and(|r|r.kind=="pause_expired"))).count(),1);
+    assert!(expired.iter().any(
+        |e| matches!(e,Effect::Safety(SafetyEffect::Safe{device,..}) if *device==name("psu"))
+    ));
+    assert!(!expired.iter().any(|e| matches!(
+        e,
+        Effect::WaitUntil { .. } | Effect::Call { .. } | Effect::Record(EventBody::Wait(_))
+    )));
+    assert_eq!(
+        engine.debug_position().unwrap().state,
+        DebugPhase::StopRequested
+    );
+}
+
+#[test]
+fn a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it() {
+    let (engine, _) = interactive_wait();
+    let mut spec = description();
+    spec.devices[0].pack_state = PackState::Development;
+    let mut engine = opened_in(engine, spec);
+    arm_with_readback(&mut engine, Nanos(0));
+    for bypass_watchdog in [false, true] {
+        let refusal = engine
+            .permit_binding(Nanos(0), &request(), 101, bypass_watchdog, None)
+            .unwrap_err();
+        assert_eq!(refusal.kind, "pack_not_allowed");
+        assert!(refusal.text.unwrap().contains("개발 중"));
     }
 }

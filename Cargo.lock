@@ -2357,6 +2357,7 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "gpui",
+ "hbs_debug",
  "hbs_engine_client",
  "hbs_record",
  "hbs_run_store",
@@ -2527,6 +2528,7 @@ name = "hbs_view_monitor"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "hbs_catalog",
  "hbs_schema",
  "hbs_station",
  "hbs_testkit",
@@ -2540,6 +2542,7 @@ dependencies = [
  "gpui",
  "hbs_catalog",
  "hbs_schema",
+ "hbs_station",
  "hbs_testkit",
  "hbs_ui",
  "hbs_workspace",
@@ -2649,6 +2652,7 @@ dependencies = [
  "gpui",
  "hbs_bench",
  "hbs_catalog",
+ "hbs_debug",
  "hbs_files",
  "hbs_machine_store",
  "hbs_plan",

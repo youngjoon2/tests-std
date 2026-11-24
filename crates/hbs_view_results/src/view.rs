@@ -18,7 +18,7 @@ use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
 struct LineRequest {
     number: NavRequestId,
-    row: usize,
+    row: Option<usize>,
     path: Arc<Path>,
 }
 
@@ -37,6 +37,13 @@ pub struct ResultsView {
     displayed_history: Option<Arc<[RunEntry]>>,
     rows_data: Rc<Items>,
     base: Option<Items>,
+    cursor: Option<hbs_runs::debug::RecordedWalk>,
+    moving: bool,
+    removal: Option<(gpui::SharedString, hbs_runs::SelectedRemoval)>,
+    selecting_removal: bool,
+    next_prompt: u64,
+    position_label: Option<gpui::SharedString>,
+    actions: [FocusHandle; 7],
     record: Option<Arc<RunResults>>,
     wanted: Option<Arc<Path>>,
     cleared: bool,
@@ -77,6 +84,13 @@ pub fn create_results(
             displayed_history: None,
             rows_data: Rc::default(),
             base: None,
+            cursor: None,
+            moving: false,
+            position_label: None,
+            removal: None,
+            selecting_removal: false,
+            next_prompt: 0,
+            actions: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 2 + i as isize, cx)),
             record: None,
             wanted: None,
             cleared: false,
@@ -87,6 +101,7 @@ pub fn create_results(
             history_generation: 0,
             message_icon: Icon::Info,
             frame: ResultsFrame {
+                position: None,
                 history_rows: Arc::from([]),
                 visible_rows: Arc::from([]),
                 history: None,
@@ -162,9 +177,17 @@ impl ResultsView {
         self.set_rows(Items::default(), cx);
     }
     fn replace_record(&mut self, record: Option<Arc<RunResults>>, cx: &mut Context<Self>) {
+        self.moving = false;
+        self.removal = None;
+        self.selecting_removal = false;
+        let old_cursor = std::mem::replace(
+            &mut self.cursor,
+            record.as_deref().and_then(RunResults::recorded_walk),
+        );
+        self.update_position();
         let previous = std::mem::replace(&mut self.record, record);
         let base = self.base.take();
-        cx.background_spawn(async move { drop((previous, base)) })
+        cx.background_spawn(async move { drop((previous, base, old_cursor)) })
             .detach();
     }
     fn set_rows(&mut self, items: Items, cx: &mut Context<Self>) {
@@ -196,7 +219,7 @@ impl ResultsView {
         self.comparison += 1;
         let g = self.comparison;
         let aliases = self.aliases.clone();
-        let pending = self.pending.as_ref().map(|request| request.row);
+        let pending = self.pending.as_ref().and_then(|request| request.row);
         let task =
             cx.background_spawn(
                 async move { record::compare(base, &record, &docs, &aliases, pending) },
@@ -237,7 +260,7 @@ impl ResultsView {
             self.notice(words::link(&row.link), cx);
             return Ok(());
         }
-        if previous.as_ref().is_some_and(|p| p.row == n) {
+        if previous.as_ref().is_some_and(|p| p.row == Some(n)) {
             self.pending = previous;
             return Ok(());
         }
@@ -262,7 +285,7 @@ impl ResultsView {
         });
         self.pending = Some(LineRequest {
             number,
-            row: n,
+            row: Some(n),
             path,
         });
         self.frame.message = None;
@@ -332,9 +355,13 @@ impl ResultsView {
                                 if *complete { Icon::File } else { Icon::Warning },
                             ),
                         };
+                        let size = match &entry.owned_bytes {
+                            Ok(n) => format!("{n} B"),
+                            Err(reason) => format!("크기 알 수 없음({reason})"),
+                        };
                         Item::new(
                             format!(
-                                "기록 · {} UTC · {} · {} · {} · {word}",
+                                "기록 · {} UTC · {} · {} · {} · {word} · {size}",
                                 entry.started_utc,
                                 entry
                                     .target
@@ -451,6 +478,16 @@ impl ResultsView {
                     self.set_history(s.history.clone(), cx);
                 }
             }
+            RunsEvent::RemovalFinished { folder, result }
+                if self.wanted.as_ref() == Some(folder) =>
+            {
+                match result {
+                    Ok(()) => {
+                        self.show_unavailable("선택한 기록 삭제됨".into(), cx);
+                    }
+                    Err(e) => self.notice(e.to_string(), cx),
+                }
+            }
             RunsEvent::Opened { folder, results }
                 if self.wanted.as_ref().map_or(!self.cleared, |f| f == folder) =>
             {
@@ -507,6 +544,8 @@ impl Render for ResultsView {
         .min_h_0()
         .flex()
         .flex_col()
+        .children(self.remove_button(cx))
+        .children(self.record_toolbar(cx))
         .children(self.frame.message.clone().and_then(|msg| {
             let tone = if self.message_icon == Icon::Warning {
                 hbs_ui::StatusTone::Warning
@@ -545,3 +584,6 @@ impl Render for ResultsView {
 #[cfg(test)]
 #[path = "../tests/results/history_selection.rs"]
 mod history_selection;
+
+mod playback;
+mod remove;

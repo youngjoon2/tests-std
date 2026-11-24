@@ -124,6 +124,7 @@ fn faults(position: Position) {
                 Known::Known(c::BenchPhase::SafeUnconfirmed),
                 "{report:?}"
             );
+            super::opening::assert_first_failure(&report, fault, "fan");
             assert!(!report.closed && report.idle_time.is_none());
             assert_eq!(
                 report.channels[0].outcome,

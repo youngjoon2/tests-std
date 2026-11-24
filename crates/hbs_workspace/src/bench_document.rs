@@ -23,7 +23,10 @@ pub struct BenchDriverFields {
 
 impl BenchDriverFields {
     pub fn selectable(&self) -> bool {
-        matches!(self.state, PackState::Enabled | PackState::Product)
+        matches!(
+            self.state,
+            PackState::Enabled | PackState::Product | PackState::Development
+        )
     }
     pub fn pack_status(&self) -> &'static str {
         match self.state {

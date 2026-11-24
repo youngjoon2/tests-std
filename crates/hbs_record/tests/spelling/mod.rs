@@ -310,6 +310,7 @@ fn the_tables_contract_29c_widened_hold_each_spelling_once() {
             (InputKind::Import, "import"),
             (InputKind::Procedure, "procedure"),
             (InputKind::ListedDut, "listed_dut"),
+            (InputKind::ManualSession, "manual_session"),
         ],
         InputKind::as_str,
         InputKind::parse,

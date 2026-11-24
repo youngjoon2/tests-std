@@ -93,6 +93,22 @@ fn exercise(target: usize, fault: Fault) {
         .unwrap()
         .value;
         assert_eq!(report.session, open.session);
+        super::opening::assert_first_failure(&report, fault, "psu");
+        assert_eq!(report.channels.len(), 1);
+        let channel = &report.channels[0];
+        assert_eq!(
+            (
+                channel.device.as_str(),
+                channel.role.as_deref(),
+                channel.endpoint.as_str(),
+                channel.channel.as_str()
+            ),
+            ("psu", Some("main"), "ep1", "1")
+        );
+        assert!(
+            channel.outcome.is_none(),
+            "{fault:?}: refusal preceded the end-state check: {channel:?}"
+        );
         assert_ne!(
             report.state,
             Known::Known(c::BenchPhase::Armed),

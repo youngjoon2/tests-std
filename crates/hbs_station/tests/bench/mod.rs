@@ -9,6 +9,7 @@ use hbs_station::{
 
 fn files() -> BenchFiles {
     BenchFiles {
+        manual: None,
         bench: InputFile {
             path: "example.bench.toml".into(),
             sha256: "a".repeat(64),
@@ -155,4 +156,78 @@ fn a_late_safe_confirmation_after_host_replacement_cannot_close_the_new_connecti
     );
     assert!(snapshot.bench.pending.is_none() && snapshot.bench.error.is_none());
     assert!(port.next_call().is_none() && next.next_call().is_none());
+}
+
+#[gpui::test]
+fn a_manual_request_needs_a_current_position_and_a_lost_answer_never_changes_measurements(
+    cx: &mut TestAppContext,
+) {
+    use hbs_station::monitor::{ManualAt, ManualKind, ManualRequest, ManualTarget};
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 3, port.clone(), cx));
+    let send = |req, cx: &mut TestAppContext| station.update(cx, |s, cx| s.request_bench(req, cx));
+    send(BenchRequest::Connect(files()), cx).unwrap();
+    let Some(BenchCall::Connect(_, reply)) = port.next_call() else {
+        panic!("connect")
+    };
+    let mut observed = observation(7, BenchPhase::Disarmed);
+    observed.revision = Some(2);
+    reply.send(Ok(observed)).unwrap();
+    cx.run_until_parked();
+    let mut req = ManualRequest {
+        session: 7,
+        revision: 2,
+        at: ManualAt::Idle {
+            output_parent: "example/runs".into(),
+        },
+        target: ManualTarget::Role("main".into()),
+        kind: Known::Known(ManualKind::Invoke),
+        member: "set".into(),
+        args: vec![],
+    };
+    assert!(send(BenchRequest::Manual(Box::new(req.clone())), cx).is_err());
+    req.kind = Known::Known(ManualKind::Read);
+    req.member = "speed".into();
+    req.revision = 1;
+    assert_eq!(
+        send(BenchRequest::Manual(Box::new(req.clone())), cx),
+        Err(StationError::BenchDataStale)
+    );
+    req.revision = 2;
+    let idle = req.at.clone();
+    req.at = ManualAt::Halted {
+        run: "example".into(),
+        token: 4,
+    };
+    assert!(send(BenchRequest::Manual(Box::new(req.clone())), cx).is_err());
+    assert!(port.next_call().is_none());
+    send(BenchRequest::Observe, cx).unwrap();
+    let Some(BenchCall::Observe(id, reply)) = port.next_call() else {
+        panic!("monitor subscription")
+    };
+    assert_eq!(id.session, 7);
+    reply.send(Ok(id)).unwrap();
+    cx.run_until_parked();
+    send(BenchRequest::Observe, cx).unwrap();
+    assert!(port.next_call().is_none());
+    req.at = idle;
+    send(BenchRequest::Manual(Box::new(req.clone())), cx).unwrap();
+    let Some(BenchCall::Manual(actual, lost)) = port.next_call() else {
+        panic!("manual read")
+    };
+    assert_eq!(actual, req);
+    drop(lost);
+    cx.run_until_parked();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert!(
+        snapshot.bench.stale
+            && snapshot.bench.last_manual.is_none()
+            && snapshot.bench.monitor.batches.is_empty()
+    );
+    assert_eq!(
+        snapshot.bench.observation.as_ref().unwrap().state,
+        Known::Known(BenchPhase::Disarmed)
+    );
+    assert!(port.next_call().is_none());
 }

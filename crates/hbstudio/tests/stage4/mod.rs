@@ -213,7 +213,7 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
     };
     assert_eq!(c.session, 7);
     h.settle();
-    let pending = "bench-status-무장됨 · 안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.";
+    let pending = "bench-status-무장됨 · 안전 상태로 · 요청됨 · 엔진 응답 대기";
     for mut window in [h.main_window(), h.settings_window()] {
         window.draw();
         assert!(

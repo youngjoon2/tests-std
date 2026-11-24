@@ -38,7 +38,7 @@ use crate::utc;
 const RUN_ID_TRIES: u32 = 16;
 
 /// `tool.name` of the header (`hbs_record.md` 4.2).
-const TOOL_NAME: &str = "hbs";
+pub(crate) const TOOL_NAME: &str = "hbs";
 
 /// What a simulation run checks (design 7): `checked` of the header.
 const CHECKED: [&str; 3] = ["test", "plan", "engine"];
@@ -331,7 +331,7 @@ fn run_target(
             Err(error) => return Err(stop(err, &folder, error)),
         },
     };
-    let header = header(
+    let mut header = header(
         &HeaderOf {
             request,
             inputs: &inputs,
@@ -345,6 +345,9 @@ fn run_target(
         },
         store.run(),
     );
+    if let Some(bridge) = &bridge {
+        bridge.mark_debug(&mut header);
+    }
     let mut header = Some(header);
     let args = arguments(&files, &stored, units);
     drop(files);
@@ -675,7 +678,7 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
                 driver: None,
             })
             .collect(),
-        flags: Vec::new(),
+        flags: run_inputs::pack_flags(&of.inputs.snapshot.registry),
         packs: run_inputs::packs(&of.inputs.snapshot.registry),
         units: of.simulator.units.clone(),
         selection: run_inputs::selection(&of.request.selection),
@@ -835,7 +838,7 @@ fn stop(err: &mut dyn Write, folder: &Path, error: StoreError) -> CliError {
 
 /// The run folder in `parent`: run ids from `00000001` up, the next on `Exists`, at most
 /// [`RUN_ID_TRIES`]. `Err` holds the folder that was tried last.
-fn create_folder(
+pub(crate) fn create_folder(
     parent: &Path,
     started_utc: &str,
     source: Source,

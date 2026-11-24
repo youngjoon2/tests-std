@@ -1,0 +1,36 @@
+# hbs-template 1 · 템플릿(미검증)
+id = "example.python_relay"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "adapter.py"]
+
+[[driver]]
+id = "example.python_relay"
+implements = ["relay@1"]
+groups = ["readback"]
+transports = ["tcp"]
+identify = "none"
+run = { interpreter = "python", args = ["adapter.py"] }
+
+# Invented CRLF protocol and independent one-contact model for the memory tunnel.
+[driver.test_peer]
+framing = { kind = "ascii", terminator = "\r\n", reply_timeout = "200 ms" }
+channels = { first = 1, count = 1 }
+identify = "none"
+
+[driver.test_peer.verb.open]
+send = "relay off {channel}"
+[driver.test_peer.verb.close]
+send = "relay on {channel}"
+[driver.test_peer.reading.state]
+query = "relay read {channel}"
+reply = "{state:word}"
+map = { on = "closed", off = "open" }
+
+[driver.test_peer.sim]
+per_channel = true
+state = { contact = "open" }
+"relay on {channel}" = { set = { contact = "closed" } }
+"relay off {channel}" = { set = { contact = "open" } }
+"relay read {channel}" = { reply = "{contact:word}", map = { closed = "on", open = "off" } }

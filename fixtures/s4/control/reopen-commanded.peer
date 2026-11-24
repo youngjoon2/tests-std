@@ -1,0 +1,10 @@
+hbs-transcript 1 bench window close across engine generations
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"bench.connect","params":{"bench":{"path":"*","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"profile_chain":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"session":17,"revision":1,"closed":false,"state":"disarmed","devices":[],"channels":[],"evidence":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"bench.close","params":{"session":17}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"session":17,"revision":2,"closed":true,"state":"safe_commanded","devices":[],"channels":[{"device":"first","endpoint":"out","channel":"A","outcome":"commanded"},{"device":"first","endpoint":"out","channel":"B","outcome":"confirmed"}],"evidence":[]}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{}}

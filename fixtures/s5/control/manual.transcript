@@ -1,0 +1,7 @@
+hbs-transcript 1 control · manual monitor
+> {"id":"rpc:31","jsonrpc":"2.0","method":"bench.manual","params":{"session":7,"revision":4,"idle":{"output_parent":"example/runs"},"role":"main","kind":"read","member":"current","args":{}}}
+< {"jsonrpc":"2.0","method":"bench.monitor","params":{"session":7,"sequence":1,"at_ns":14,"clock":"engine","readings":[{"role":"main","reading":"current","field":"current","value":{"type":"quantity","value":2,"unit":"A"},"origin":"measured","source":"bench","clock":"engine","t":[11,13]}],"console":[],"lost":0}}
+< {"id":"rpc:31","jsonrpc":"2.0","result":{"session":7,"directory":"example/runs/20260101T000000Z-00000001","number":2,"outcome":"done"}}
+> {"id":"rpc:32","jsonrpc":"2.0","method":"bench.manual","params":{"session":7,"revision":9,"halted":{"run":"00000001","token":3},"role":"main","kind":"invoke","member":"set","args":{"voltage":{"value":"12","unit":"V"}}}}
+> {"id":"rpc:33","jsonrpc":"2.0","method":"bench.manual","params":{"session":7,"revision":9,"idle":{"output_parent":"example/runs"},"endpoint":{"device":"example_device","endpoint":"out","channel":"1","limits":[{"kind":"voltage","max":{"value":"12","unit":"V"}}]},"kind":"invoke","member":"off","args":{}}}
+< {"jsonrpc":"2.0","method":"bench.monitor","params":{"session":7,"sequence":3,"at_ns":30,"clock":"engine","readings":[{"role":"main","reading":"current","field":"current","origin":"unknown","source":"bench","clock":"device"}],"console":["example line"],"lost":1}}

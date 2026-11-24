@@ -52,4 +52,4 @@ pub fn release_registry(
 }
 
 /// Installation and project inputs of the assembled application scenario.
-pub use hbs_files::fixtures::{example_project, product_place};
+pub use hbs_files::fixtures::{example_project, frozen_product_place, product_place};

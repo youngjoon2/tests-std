@@ -124,6 +124,9 @@ impl CompletionPage {
         cx: &mut Context<Self>,
     ) {
         match event {
+            EditorEvent::ToggleBreakpoint { row, .. } => {
+                self.message = format!("{}행 중단점 요청", row + 1).into();
+            }
             EditorEvent::CompletionRequested {
                 generation, offset, ..
             } => {

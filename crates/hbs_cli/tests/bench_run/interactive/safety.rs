@@ -125,11 +125,8 @@ fn explicit_safety(position: Position) {
         test_bundle: None,
     };
     assert!(
-        client
-            .refused(c::Method::IssuePermit, &permit)
-            .data
-            .detail
-            .is_some()
+        client.refused(c::Method::IssuePermit, &permit).data.kind
+            == Known::Known(c::ErrorKind::ArmAuthorityMissing)
     );
     assert!(matches!(
         client.ok(c::Method::Start, &start),
@@ -273,7 +270,16 @@ fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes
     );
     assert_eq!(store.device_locks().unwrap(), locks);
     peer.release_reply();
-    assert_eq!(client.child.finish().exit_code, Some(0));
+    let finished = client.child.finish();
+    assert_eq!(finished.exit_code, Some(0));
+    assert_eq!(
+        std::str::from_utf8(&finished.stderr)
+            .unwrap()
+            .lines()
+            .filter(|s| s.starts_with("idle_control_loss="))
+            .collect::<Vec<_>>(),
+        ["idle_control_loss=eof"]
+    );
     peer.finish();
     assert_eq!(
         fs::read_to_string(journal).unwrap().strip_prefix(&before),
@@ -341,7 +347,7 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
         result
             .detail
             .as_deref()
-            .is_some_and(|s| s.contains("기록") || s.contains("run.jsonl")),
+            .is_some_and(|s| s == "record_failed" || s == "io"),
         "{result:?}"
     );
     drop(file);
@@ -358,7 +364,7 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
             .data
             .detail
             .as_deref(),
-        Some("no available bench session")
+        Some("no_open_bench")
     );
     assert!(client.notices.iter().any(|r| r.session == id.session
         && r.closed
@@ -372,5 +378,73 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
     assert_eq!(
         bytes.lines().skip(1).collect::<Vec<_>>(),
         ["ID?", "START", "STOP", "STATE?", "STOP"]
+    );
+}
+
+#[test]
+fn heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel() {
+    if support::supervised(
+        "bench_run::interactive::safety::heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("surviving.bytes", &[(23, b"RUNNING\n")]);
+    let req = case.request(peer.port(), START, "runs");
+    let files = inputs(&case, req.bench.clone());
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let mut client = Client::open(&case.folder);
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    let select = run_request(&case, &req, armed.session);
+    let c::StartReply::Started(started) = client.ok(c::Method::Start, &select) else {
+        panic!("selection refused")
+    };
+    while client.finished.is_empty()
+        || !client
+            .notices
+            .iter()
+            .any(|r| r.state == Known::Known(c::BenchPhase::SafeUnconfirmed))
+    {
+        client.read();
+    }
+    let previous = client
+        .notices
+        .iter()
+        .rev()
+        .find(|r| r.state == Known::Known(c::BenchPhase::SafeUnconfirmed))
+        .unwrap();
+    assert!(!previous.closed);
+    assert_eq!(
+        previous.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert_eq!(client.finished[0].run, started.run);
+    let before = store.survivors().unwrap();
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].channel.role.as_str(), "cooler");
+    assert_eq!(store.device_locks().unwrap().len(), 1);
+    // Leave stdin open and stop sending heartbeats. Wait for the supervised process exit.
+    let ended = client.child.finish_with_input_open();
+    assert_eq!(ended.exit_code, Some(0));
+    assert_eq!(
+        std::str::from_utf8(&ended.stderr)
+            .unwrap()
+            .lines()
+            .filter(|s| s.starts_with("idle_control_loss="))
+            .collect::<Vec<_>>(),
+        ["idle_control_loss=heartbeat_expired"]
+    );
+    assert!(store.device_locks().unwrap().is_empty());
+    assert_eq!(store.survivors().unwrap(), before);
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(case.folder.join("surviving.bytes"))
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        ["ID?", "START", "STOP", "STOP", "STATE?"]
     );
 }

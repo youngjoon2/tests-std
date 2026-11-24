@@ -19,8 +19,26 @@ pub struct Files {
     members: Vec<(String, InputFile)>,
     _guards: BTreeMap<PathBuf, File>,
 }
+mod install;
+pub use install::{INSTALL_BYTES_MAX, INSTALL_MEMBERS_MAX};
 impl Files {
     pub fn read(folder: &Path) -> Result<Self, String> {
+        Self::read_inner(folder, false)
+    }
+    pub fn for_install(folder: &Path) -> Result<Self, String> {
+        if folder
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+            && !folder.is_dir()
+        {
+            return Err("압축 입력은 지원하지 않음 · 팩 폴더 필요".into());
+        }
+        Self::read_inner(folder, true)
+    }
+    pub fn members(&self) -> &[(String, InputFile)] {
+        &self.members
+    }
+    fn read_inner(folder: &Path, installing: bool) -> Result<Self, String> {
         let mut guards = BTreeMap::new();
         pin_parents(folder, &mut guards)?;
         let manifest_path = folder.join("pack.toml");
@@ -32,14 +50,27 @@ impl Files {
         let manifest = decoded
             .value
             .ok_or_else(|| format!("pack declaration: {:?}", decoded.diagnostics))?;
+        if installing {
+            install::validate_manifest(&manifest)?;
+        }
+        let mut total = 0u64;
         for entry in &manifest.files {
             let member = relative(&entry.value)?;
             let absolute = folder.join(member);
             if let Some(parent) = absolute.parent() {
                 pin_parents(parent, &mut guards)?;
             }
-            if !guards.contains_key(&absolute) {
-                guards.insert(absolute.clone(), pin(&absolute, false)?);
+            let file = match guards.entry(absolute.clone()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(pin(&absolute, false)?)
+                }
+            };
+            if installing {
+                total = total
+                    .checked_add(file.metadata().map_err(|e| e.to_string())?.len())
+                    .filter(|n| *n <= INSTALL_BYTES_MAX)
+                    .ok_or("팩 설치 전체 바이트 상한 초과")?;
             }
         }
         let members = read_pack_files(
@@ -109,6 +140,35 @@ impl Interpreter {
         pin_parents(parent, &mut guards)?;
         guards.insert(exe.to_owned(), pin(exe, false)?);
         Ok(Self { _guards: guards })
+    }
+}
+/// Hold a vendor library and its path by handle, then verify the bytes against
+/// the digest declared in the admitted driver pack. Never search a DLL path.
+pub struct VendorLibrary {
+    path: PathBuf,
+    _guards: BTreeMap<PathBuf, File>,
+}
+impl VendorLibrary {
+    pub fn pin(path: &Path, expected: &Digest) -> Result<Self, String> {
+        if !path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("dll"))
+        {
+            return Err("expected an absolute DLL path".into());
+        }
+        let mut guards = BTreeMap::new();
+        pin_parents(path.parent().ok_or("library has no parent")?, &mut guards)?;
+        guards.insert(path.to_owned(), pin(path, false)?);
+        read_input_limited(path, Some(expected), crate::PACK_PAYLOAD_LIMITS)
+            .map_err(|e| format!("vendor DLL identity: {e:?}"))?;
+        Ok(Self {
+            path: path.to_owned(),
+            _guards: guards,
+        })
+    }
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 }
 fn relative(text: &str) -> Result<&Path, String> {

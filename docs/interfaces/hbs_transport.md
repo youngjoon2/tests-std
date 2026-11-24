@@ -144,3 +144,5 @@ Windows 열거는 현재 인터페이스의 SetupAPI 정보 집합과 devnode �
 HID의 0 ms 완료 관찰에서 Windows의 `ERROR_IO_INCOMPLETE`는 해당 IO가 아직 진행 중이라는 뜻이다. 사용 가능 여부 조회는 취소를 거두고, 취소 전에 완료한 경우 실제 바이트를 돌려준다. 마감 시각에 취소 요청과 완료가 겹치면 완료된 실제 보고서를 반환하고, 취소가 확인된 경우에만 기한 종료로 분류한다. [Microsoft GetOverlappedResultEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresultex)
 
 ID 한 바이트뿐인 HID 입력 배치는 보고서로 읽을 수 있다. 비어 있지 않은 버퍼에 대한 blocking 바이트 읽기는 이 배치에서 Unsupported이며 보고서를 소비하지 않는다.
+
+USB 열기에서 속성 없음과 읽기 실패를 구별한다. 읽지 못한 행이 요청한 식별자 또는 위치와 일치할 가능성이 남으면 다른 행 한 개가 일치해도 열지 않는다. 이미 읽은 속성이 요청과 다르면 그 행은 후보 수에서 제외한다. 탐색은 주소를 낼 수 있는 행과 원래 오류를 함께 돌려준다.

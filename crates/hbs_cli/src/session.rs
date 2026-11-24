@@ -546,6 +546,11 @@ pub(crate) fn run(
     profile: Arc<DutProfile>,
 ) -> Result<(), CliError> {
     let limits = host.limits;
+    if let Some(bridge) = &host.bridge
+        && let Err(e) = bridge.check_debug(&plan)
+    {
+        return Err(CliError::Engine(e));
+    }
     // 10: launch.
     let mut link = match Link::launch(
         launch.sim_host,
@@ -641,6 +646,11 @@ pub(crate) fn run(
             return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
         }
     };
+    if let Some(bridge) = &host.bridge
+        && let Err(e) = bridge.configure_debug(&mut engine)
+    {
+        return Err(host.abort(link, Failure::engine(e).into(), &safe_order));
+    }
     // Contract 29d: `ratings` and `groups` are what the endpoint reported, typed from the open
     // reply (`hbs_cli.md` 11.3, `reply::opened`): an empty list is an endpoint that reported
     // none (S2-C decisions 39 item 9).
@@ -792,11 +802,15 @@ fn items_reading<'r>(
 
 /// Under which exchange a stream message came (`hbs_cli.md` 21.2).
 enum Under {
+    Idle,
     /// A request other than `sim.advance`: the message's instant is the host's now.
     Other,
     /// A `sim.advance { to_ns: to }`: the message's instant is the one it carries, from the
     /// host's now to `to` (21.9 item 4), and the messages handed over under it are counted (V5).
-    Advance { streams: usize, to: Nanos },
+    Advance {
+        streams: usize,
+        to: Nanos,
+    },
 }
 
 /// Why serving a stream message did not go on.
@@ -867,13 +881,7 @@ impl Drive<'_, '_, '_> {
             .engine
             .handle(input)
             .map_err(|error| self.stop(Failure::engine(error)))?;
-        let mut terminal = match self.perform(effects) {
-            Ok(Some(terminal)) => terminal,
-            Ok(None) => unreachable!(
-                "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
-            ),
-            Err(failure) => return Err(self.stop(failure)),
-        };
+        let mut terminal = self.next_effect(effects)?;
         loop {
             let driven = match terminal {
                 Effect::Finished(end) => {
@@ -903,15 +911,87 @@ impl Drive<'_, '_, '_> {
                         .engine
                         .handle(input)
                         .map_err(|error| self.stop(Failure::engine(error)))?;
-                    match self.perform(effects) {
-                        Ok(Some(effect)) => effect,
-                        Ok(None) => {
-                            return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
-                                detail: "no device exchange after its reply".to_owned(),
-                            })));
-                        }
-                        Err(failure) => return Err(self.stop(failure)),
-                    }
+                    self.next_effect(effects)?
+                }
+            };
+        }
+    }
+
+    /// A debugger can suspend a run with no device request outstanding. Its
+    /// virtual clock stays at the last observed instant while both pipes are served.
+    fn next_effect(&mut self, mut effects: Vec<Effect>) -> Result<Effect, Stop> {
+        enum Idle {
+            Control(crate::run_bridge::Signal),
+            Device(Result<Message, Why>),
+        }
+        let mut ended = None;
+        loop {
+            if let Some(effect) = self.perform(effects).map_err(|f| self.stop(f))? {
+                return Ok(effect);
+            }
+            let suspended = self.engine.debug_position().is_some_and(|p| {
+                matches!(
+                    p.state,
+                    hbs_engine::DebugPhase::AtBreakpoint
+                        | hbs_engine::DebugPhase::Paused
+                        | hbs_engine::DebugPhase::AtFailure
+                )
+            });
+            let Some(bridge) = self.host.bridge.clone().filter(|_| suspended) else {
+                return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
+                    detail: "no exchange or debug pause after input".into(),
+                })));
+            };
+            let end = ended.get_or_insert_with(|| self.link.termination());
+            let event = futures::executor::block_on(futures::future::poll_fn(|cx| {
+                if let std::task::Poll::Ready(s) = bridge.poll_signal(cx) {
+                    return std::task::Poll::Ready(Idle::Control(s));
+                }
+                self.link
+                    .poll_idle(self.host.err, end, cx)
+                    .map(Idle::Device)
+            }));
+            effects = match event {
+                Idle::Control(signal) => signal
+                    .apply(self.now, self.engine, Some(&bridge))
+                    .map_err(|e| self.stop(Failure::engine(e)))?,
+                Idle::Device(result) => {
+                    let why = match result {
+                        Ok(message) => match self.stream(&message, &mut Under::Idle) {
+                            Ok(()) => {
+                                if let Some(effect) = self.interrupted.take() {
+                                    return Ok(effect);
+                                }
+                                effects = Vec::new();
+                                continue;
+                            }
+                            Err(Halt::Stop(failure, sub)) => {
+                                return Err(Stop(Box::new(Stopped {
+                                    failure: *failure,
+                                    credit: Some(sub),
+                                    pending: None,
+                                })));
+                            }
+                            Err(Halt::Lost(why, credit)) => {
+                                if let Some(sub) = credit
+                                    && let Err(failed) = self.link.credit(&sub)
+                                {
+                                    say(
+                                        self.host.err,
+                                        &text::port_lost(
+                                            &failed.reason(self.host.limits.sim_reply),
+                                        ),
+                                    );
+                                }
+                                why
+                            }
+                        },
+                        Err(why) => why,
+                    };
+                    let input = self.host.lost(&why, self.now, Outstanding::None);
+                    self.engine
+                        .handle(input)
+                        .map_err(|e| self.stop(Failure::engine(e)))?
                 }
             };
         }
@@ -1065,6 +1145,9 @@ impl Drive<'_, '_, '_> {
             let effects = self.engine.handle(input).map_err(Failure::engine)?;
             return self.perform(effects);
         }
+        if let Some(bridge) = &self.host.bridge {
+            bridge.observed(self.engine.debug_position());
+        }
         Ok(terminal)
     }
 
@@ -1151,9 +1234,8 @@ impl Drive<'_, '_, '_> {
                 match self.wait(started, &mut under)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
-                        let streams = match under {
-                            Under::Advance { streams, .. } => streams,
-                            Under::Other => 0,
+                        let Under::Advance { streams, .. } = under else {
+                            unreachable!("the wait only updates the advance stream count")
                         };
                         let advance = Advance {
                             from,
@@ -1283,9 +1365,8 @@ impl Drive<'_, '_, '_> {
                     {
                         Ok(Some(next)) => Some(next),
                         Err(signal) => {
-                            let effects = self
-                                .engine
-                                .handle(signal.input(self.now))
+                            let effects = signal
+                                .apply(self.now, self.engine, self.host.bridge.as_deref())
                                 .map_err(|error| self.stop(Failure::engine(error)))?;
                             if let Some(effect) = self
                                 .perform(effects)
@@ -1334,9 +1415,8 @@ impl Drive<'_, '_, '_> {
                             let std::task::Poll::Ready(signal) = bridge.poll_signal(&mut cx) else {
                                 break;
                             };
-                            let effects = self
-                                .engine
-                                .handle(signal.input(self.now))
+                            let effects = signal
+                                .apply(self.now, self.engine, self.host.bridge.as_deref())
                                 .map_err(|error| self.stop(Failure::engine(error)))?;
                             if let Some(effect) = self
                                 .perform(effects)
@@ -1397,7 +1477,7 @@ impl Drive<'_, '_, '_> {
                 Taken::Lost(why) => return Err(Halt::Lost(why, None)),
             };
         let at = match under {
-            Under::Other => self.now,
+            Under::Other | Under::Idle => self.now,
             Under::Advance { to, .. } => match instant {
                 Some(instant) if instant >= self.now && instant <= *to => instant,
                 Some(_) | None => {
@@ -1416,7 +1496,9 @@ impl Drive<'_, '_, '_> {
         }
         match self.perform(effects) {
             Ok(None) => {}
-            Ok(Some(other)) if self.record_failure.is_some() => self.interrupted = Some(other),
+            Ok(Some(other)) if self.record_failure.is_some() || matches!(under, Under::Idle) => {
+                self.interrupted = Some(other)
+            }
             Ok(Some(other)) => {
                 unreachable!("a stream message gives records and captures only: {other:?}")
             }

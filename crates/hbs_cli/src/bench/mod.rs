@@ -2,10 +2,14 @@
 use crate::{CliError, Install};
 use hbs_machine_store::read::StoreRoot;
 use std::{io::Write, path::Path};
+mod bus_open;
 mod connection;
 mod discovery;
 mod drive;
 mod interactive;
+mod manual;
+mod manual_scope;
+mod monitor;
 mod observation;
 mod selection;
 pub(crate) mod service;
@@ -23,8 +27,25 @@ pub(crate) use recovery::safe;
 
 pub(super) fn error(detail: impl Into<String>) -> CliError {
     CliError::MachineHost {
+        control: None,
         detail: detail.into(),
     }
+}
+
+/// Keep the CLI diagnostic and the control protocol's reason in their own domains.
+pub(super) fn reported(
+    kind: hbs_wire::control::ErrorKind,
+    raw: impl Into<String>,
+    display: impl Into<String>,
+) -> CliError {
+    CliError::MachineHost {
+        detail: display.into(),
+        control: Some((kind, raw.into())),
+    }
+}
+
+pub(super) fn invalid(token: &'static str, display: impl Into<String>) -> CliError {
+    reported(hbs_wire::control::ErrorKind::InvalidRequest, token, display)
 }
 
 pub(super) fn load_bench(
@@ -74,7 +95,21 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
     let survivors = store
         .survivors()
         .map_err(|e| CliError::Machine(Box::new(e)))?;
-    let mut suggest_safe = false;
+    let bus_opens = store
+        .bus_opens()
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    let mut suggest_safe = !bus_opens.is_empty();
+    for intent in bus_opens {
+        line(
+            err,
+            format!(
+                "{} {} · bus_on · 안전 미확인 · 세션 {}",
+                intent.bench.as_str(),
+                intent.device.as_str(),
+                intent.owner.session
+            ),
+        )?;
+    }
     for entry in survivors {
         let key = &entry.channel;
         let state = match entry.intent {
@@ -220,7 +255,7 @@ pub(crate) fn probe(
         )?;
         let target = d.target(&[], units)?;
         let mut open = d.open_request(&target, units)?;
-        if d.descriptor.descriptor.normal_open.is_some() {
+        if d.descriptor().is_none_or(|desc| desc.normal_open.is_some()) {
             open.mode = hbs_wire::Known::Known(hbs_wire::device::OpenMode::SafeOnly);
         }
         let mut host = DriverHost::start(

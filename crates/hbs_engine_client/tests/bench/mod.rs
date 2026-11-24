@@ -29,8 +29,10 @@ fn bench_updates_allow_revision_gaps_and_preserve_remote_refusal_and_lost_close(
     let Err(ClientError::Remote(refusal)) = block_on(control.keep(&id)) else {
         panic!("missing remote refusal")
     };
-    assert_eq!(refusal.message, "EXAMPLE_REFUSAL");
-    assert_eq!(refusal.data.kind, Known::Known(c::ErrorKind::NotSent));
+    assert_eq!(refusal.message, "busy");
+    assert_eq!(refusal.code, 107);
+    assert_eq!(refusal.data.detail.as_deref(), Some("EXAMPLE_REFUSAL"));
+    assert_eq!(refusal.data.kind, Known::Known(c::ErrorKind::Busy));
     for (revision, state) in [(2, c::BenchPhase::Armed), (7, c::BenchPhase::Disarmed)] {
         let ClientEvent::Bench(value) = event(&mut events) else {
             panic!("missing bench observation")
@@ -75,7 +77,7 @@ fn unnegotiated_bench_calls_never_reach_the_peer_and_notices_require_a_revision(
     check_journal(&exe, HANDSHAKE);
 
     let mut sample = include_str!("../../../../fixtures/s4/control/invalid-change.line").lines();
-    assert_eq!(sample.next(), Some("hbs-control-fault 1"));
+    assert_eq!(sample.next(), Some("hbs-lines 1 control"));
     let raw = sample.next().unwrap().to_owned();
     let script = head(SCRIPT, 4) + "< " + &raw + "\n! hold\n";
     let exe = install("no-revision", script);
@@ -165,6 +167,8 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
     let exe = install("reference", TRANSCRIPT);
     let (mut control, mut events) = launched(&exe);
     bench(&mut control);
+    let inspection = block_on(control.preflight(&request(TRANSCRIPT, c::Method::Inspect))).unwrap();
+    assert_eq!(inspection.session, 0);
     let candidates = block_on(control.discover(&request(TRANSCRIPT, c::Method::Discover))).unwrap();
     assert_eq!(
         candidates.candidates[0].hint.serial.as_deref(),
@@ -172,10 +176,10 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
     );
     let r = block_on(control.connect(&request(TRANSCRIPT, c::Method::Connect))).unwrap();
     let id = c::BenchConnection { session: r.session };
-    assert_eq!(id.session, 17);
+    assert_eq!(id.session, 1);
     let r = block_on(control.arm(&request(TRANSCRIPT, c::Method::Arm))).unwrap();
     assert_eq!(r.state, Known::Known(c::BenchPhase::Disarmed));
-    assert_eq!(r.detail.as_deref(), Some("보호 확인 없음"));
+    assert_eq!(r.detail.as_deref(), Some("device_approval_missing"));
     let safe = block_on(control.make_safe(&id)).unwrap();
     let ClientEvent::Bench(notice) = event(&mut events) else {
         panic!("missing change")
@@ -188,7 +192,10 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
         Some(Known::Known(c::ChannelOutcome::Unknown))
     );
     assert_eq!(close.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
-    block_on(control.shutdown()).unwrap();
+    assert!(
+        matches!(block_on(control.shutdown()),Err(ClientError::Remote(e)) if e.data.kind==Known::Known(c::ErrorKind::Busy))
+    );
+    control.close();
     check_journal(&exe, TRANSCRIPT);
 
     const COLD: &str = include_str!("../../../../fixtures/s4/control/lifetime.transcript");
@@ -200,7 +207,37 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
         panic!("{error:?}")
     };
     assert_eq!(e.data.kind, Known::Known(c::ErrorKind::InvalidRequest));
-    assert_eq!(e.data.detail.as_deref(), Some("열린 벤치가 없음"));
+    assert_eq!(e.data.detail.as_deref(), Some("no_open_bench"));
     block_on(control.shutdown()).unwrap();
     check_journal(&exe, COLD);
+}
+
+#[test]
+fn a_simulation_only_handshake_rejects_an_unsolicited_bench_target() {
+    if supervised("bench::a_simulation_only_handshake_rejects_an_unsolicited_bench_target") {
+        return;
+    }
+    let script = include_str!("../../../../fixtures/s4/control/unsolicited-bench.peer");
+    let answer = script
+        .lines()
+        .find_map(|line| line.strip_prefix("< "))
+        .unwrap();
+    let exe = install("unsolicited", script);
+    let (mut control, _events) = launched(&exe);
+    let error = block_on(control.handshake(peer_info())).unwrap_err();
+    assert!(
+        matches!(error,ClientError::Protocol(ProtocolFault::Unexpected{ref raw}) if raw == answer),
+        "{error:?}"
+    );
+    let refused = block_on(control.make_safe(&c::BenchConnection { session: 17 }));
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Ended(EngineEnd::Protocol(
+                ProtocolFault::Unexpected { .. }
+            )))
+        ),
+        "{refused:?}"
+    );
+    control.close();
 }

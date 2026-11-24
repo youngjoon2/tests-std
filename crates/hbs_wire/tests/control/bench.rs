@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::value::RawValue;
 
-const TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/bench.transcript");
+const TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/client-edge.peer");
 
 fn body<T: Body>(line: &str, part: &str) -> Result<T, String> {
     let object: std::collections::HashMap<String, Box<RawValue>> =
@@ -45,7 +45,7 @@ fn hand_bench_exchanges_preserve_approval_evidence_and_unconfirmed_channels() {
     assert_eq!(approval.fingerprint, "a".repeat(64));
     let denied = body::<BenchObservation>(lines[8], "result").unwrap();
     assert_eq!(denied.state, Known::Known(BenchPhase::Disarmed));
-    assert_eq!(denied.detail.as_deref(), Some("보호 확인 없음"));
+    assert_eq!(denied.detail.as_deref(), Some("device_approval_missing"));
     for n in [9, 12] {
         assert_eq!(
             body::<BenchConnection>(lines[n], "params").unwrap().session,
@@ -73,7 +73,7 @@ fn hand_bench_exchanges_preserve_approval_evidence_and_unconfirmed_channels() {
         result.channels[0].outcome,
         Some(Known::Known(ChannelOutcome::Unknown))
     );
-    assert_eq!(result.channels[0].detail.as_deref(), Some("응답 없음"));
+    assert_eq!(result.channels[0].detail.as_deref(), Some("deadline"));
 }
 
 #[test]
@@ -121,6 +121,7 @@ fn unknown_host_states_remain_raw_and_a_missing_observation_is_an_error() {
 #[test]
 fn bench_files_require_a_profile_for_both_directions() {
     let empty = BenchFiles {
+        manual: None,
         bench: InputFile {
             path: "demo.bench".into(),
             sha256: "b".repeat(64),
@@ -200,7 +201,7 @@ fn bench_file_order_and_optional_observation_values_match_hand_bytes() {
         path: name.into(),
         sha256: digest.clone(),
     };
-    check(BenchFiles{bench:file("station"), profile_chain: vec![file("dut"),file("parent")]},
+    check(BenchFiles{manual:None,bench:file("station"), profile_chain: vec![file("dut"),file("parent")]},
         &r#"{"bench":{"path":"station","sha256":"DIGEST"},"profile_chain":[{"path":"dut","sha256":"DIGEST"},{"path":"parent","sha256":"DIGEST"}]}"#.replace("DIGEST",&digest));
     check(BenchObservation {
         session: 17,revision:Some(8),idle_time:None,closed:false,state:Known::Known(BenchPhase::Armed),
@@ -210,7 +211,7 @@ fn bench_file_order_and_optional_observation_values_match_hand_bytes() {
             subject: EvidenceSubject{ endpoint: Some("ep1".into()), name:Some("voltage".into()), ..Default::default() },
             requested: Some(EvidenceValue::Quantity{value:hbs_schema::Decimal::parse("4").unwrap(),unit:"V".into()}),
             observed: Some(EvidenceValue::Quantity{value:hbs_schema::Decimal::parse("3").unwrap(),unit:"V".into()}),
-            origin: Some(Known::Known(hbs_schema::Origin::Measured)), clock:Some(Known::Known(hbs_schema::ClockName::Adapter)), detail:Some("EXAMPLE".into())
+            origin: Some(Known::Known(hbs_schema::Origin::Measured)), clock:Some(Known::Known(hbs_schema::ClockName::Adapter)), unavailable:None, detail:Some("EXAMPLE".into())
         }],
         detail:Some("example-note".into()),
     }, &r#"{"session":17,"revision":8,"closed":false,"state":"armed","fingerprint":"DIGEST","devices":[],"channels":[],"permit":"example-permit","evidence":[{"kind":"rating_max","source":"bench_driver","subject":{"endpoint":"ep1","name":"voltage"},"requested":{"type":"quantity","value":4,"unit":"V"},"observed":{"type":"quantity","value":3,"unit":"V"},"origin":"measured","clock":"adapter","detail":"EXAMPLE"}],"detail":"example-note"}"#.replace("DIGEST",&digest));
@@ -253,7 +254,7 @@ fn discovery_lists_accept_4096_and_refuse_4097_in_each_direction() {
             let result = if issues {
                 DiscoveryResult {
                     candidates: vec![],
-                    issues: vec!["EXAMPLE".into(); n],
+                    issues: vec![DiscoveryIssue::new(DiscoveryIssueKind::SerialForm); n],
                 }
             } else {
                 DiscoveryResult {
@@ -264,7 +265,7 @@ fn discovery_lists_accept_4096_and_refuse_4097_in_each_direction() {
             let text = if issues {
                 format!(
                     r#"{{"candidates":[],"issues":[{}]}}"#,
-                    vec![r#""EXAMPLE""#; n].join(",")
+                    vec![r#"{"kind":"serial_form"}"#; n].join(",")
                 )
             } else {
                 format!(r#"{{"candidates":[{}]}}"#, vec![hand; n].join(","))
@@ -325,4 +326,122 @@ fn future_evidence_retains_raw_value_source_and_clock_and_known_numbers_remain_n
         );
         assert!(BenchObservation::decode(&raw(&replace(bad))).is_err());
     }
+}
+
+#[test]
+fn every_frozen_evidence_spelling_decodes_to_its_own_variant_and_reencodes_byte_exactly() {
+    use hbs_wire::control::{EvidenceKind as K, EvidenceSource as S};
+    const FIXTURE: &str =
+        include_str!("../../../../fixtures/s4/control/evidence-vocabulary.transcript");
+    let mut lines = FIXTURE.lines();
+    assert_eq!(
+        lines.next(),
+        Some("hbs-transcript 1 stage 4 evidence vocabulary")
+    );
+    let files = body::<BenchFiles>(lines.next().unwrap(), "params").unwrap();
+    assert_eq!(files.bench.path, "example.bench.toml");
+    let report = body::<BenchObservation>(lines.next().unwrap(), "result").unwrap();
+    assert!(lines.next().is_none());
+    let kinds = [
+        K::BenchName,
+        K::ProfileName,
+        K::DeclaredIdle,
+        K::DeclaredPause,
+        K::Unguarded,
+        K::RoleType,
+        K::Feeds,
+        K::Switches,
+        K::SafePosition,
+        K::RoleLimit,
+        K::FlashRegion,
+        K::ProfileValue,
+        K::DeclaredOrder,
+        K::Image,
+        K::Driver,
+        K::PackVersion,
+        K::OpenEffects,
+        K::PackTrust,
+        K::Address,
+        K::IdentityField,
+        K::Wiring,
+        K::OpenSent,
+        K::OpenReceived,
+        K::ControlLine,
+        K::Groups,
+        K::IdentityRaw,
+        K::ProtectionReadback,
+        K::RatingMin,
+        K::RatingMax,
+        K::Verification,
+        K::DeadlineMs,
+        K::T1Ms,
+        K::T2Ms,
+        K::EofDeadlineMs,
+        K::LatencyMs,
+        K::InJob,
+        K::KillOnClose,
+        K::Breakaway,
+        K::EffectiveOrder,
+        K::PauseNs,
+        K::IdleNs,
+        K::PlanStored,
+        K::WorstSafeMs,
+        K::HardwareProtection,
+        K::SoftwareOnly,
+        K::ProtectionRequest,
+        K::ReadbackMember,
+        K::ArmingCall,
+        K::CallResult,
+        K::CallValue,
+        K::SafeRevision,
+        K::SafeOutcome,
+        K::SafeTarget,
+        K::DelayMs,
+        K::GraceMs,
+        K::ConnectionFact,
+        K::DeviceFact,
+        K::ChannelFact,
+        K::AdapterVersion,
+        K::FirstExchangeFailure,
+    ];
+    let sources = [
+        S::BenchFile,
+        S::Profile,
+        S::DriverDeclaration,
+        S::Engine,
+        S::BenchDriver,
+        S::File,
+        S::HostRecord,
+    ];
+    assert_eq!(report.evidence.len(), kinds.len());
+    for ((row, kind), source) in report
+        .evidence
+        .iter()
+        .zip(kinds)
+        .zip(sources.into_iter().cycle())
+    {
+        assert_eq!(row.kind, Known::Known(kind));
+        assert_eq!(row.source, Known::Known(source));
+    }
+}
+
+#[test]
+fn discovery_issue_keeps_original_metadata_and_an_unknown_future_kind() {
+    let line = r#"{"candidates":[],"issues":[{"kind":"interface_os_error","index":7,"operation":"read_property_size","code":13,"detail":"EXAMPLE original"},{"kind":"future_issue","address":"EXAMPLE:raw","transport":"serial"}]}"#;
+    let result = DiscoveryResult::decode(&raw(line)).unwrap().value;
+    assert_eq!(
+        result.issues[0],
+        DiscoveryIssue {
+            index: Some(7),
+            operation: Some("read_property_size".into()),
+            code: Some(13),
+            detail: Some("EXAMPLE original".into()),
+            ..DiscoveryIssue::new(DiscoveryIssueKind::InterfaceOsError)
+        }
+    );
+    assert_eq!(
+        result.issues[1].kind,
+        Known::Unrecognized("future_issue".into())
+    );
+    assert_eq!(result.encode().unwrap().get(), line);
 }

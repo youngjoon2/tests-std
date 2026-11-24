@@ -3,6 +3,7 @@
 mod classification;
 mod clock;
 mod codec;
+pub mod debugger;
 mod device;
 mod dispatch;
 mod plans;

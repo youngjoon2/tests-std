@@ -120,22 +120,32 @@ fn read_record(
     let mut end_states = Vec::new();
     let mut refusal = None;
     let mut attachments = Vec::new();
-    let folded = hbs_run_store::fold_run_with(folder, |event| match &event.body {
-        EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
-            number: event.n,
-            source: event.source,
-            judgement: value.clone(),
-        }),
-        EventBody::EndState(channel) => end_states.push(RecordedEndState {
-            number: event.n,
-            source: event.source,
-            channel: channel.clone(),
-        }),
-        EventBody::Refused(value) => refusal = Some(Arc::new(value.clone())),
-        EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
-            attachments.push(attachment(folder, event.n, event.source, resource));
+    let mut manual_intervention = false;
+    let mut manual = Vec::new();
+    let mut recorder = crate::debug::Recorder::default();
+    let folded = hbs_run_store::fold_run_with(folder, |event| {
+        recorder.observe(event);
+        match &event.body {
+            EventBody::Manual(e) => {
+                manual_intervention |= e.is_intervention();
+                manual.push((event.n, event.source, e.clone()));
+            }
+            EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
+                number: event.n,
+                source: event.source,
+                judgement: value.clone(),
+            }),
+            EventBody::EndState(channel) => end_states.push(RecordedEndState {
+                number: event.n,
+                source: event.source,
+                channel: channel.clone(),
+            }),
+            EventBody::Refused(value) => refusal = Some(Arc::new(value.clone())),
+            EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
+                attachments.push(attachment(folder, event.n, event.source, resource));
+            }
+            _ => {}
         }
-        _ => {}
     })
     .map_err(|e| failure(folder, e))?;
     let mut inputs = Vec::with_capacity(folded.header.inputs.len());
@@ -176,13 +186,18 @@ fn read_record(
         end_states: end_states.into(),
         refusal,
     };
-    Ok(Arc::new(RunResults::new(
+    let walk = recorder.finish(folded.header.target, folded.header.clock);
+    let mut results = RunResults::new(
         Arc::new(folded.header),
         Arc::new(folded.result),
         details,
         attachments.into(),
         inputs.into(),
-    )))
+    );
+    results.manual_intervention |= manual_intervention;
+    results.manual = manual.into();
+    results.walk = Some(walk);
+    Ok(Arc::new(results))
 }
 
 fn history(out: Arc<Path>) -> HistoryState {
@@ -213,7 +228,11 @@ fn history(out: Arc<Path>) -> HistoryState {
                         },
                         Err(error) => EntryState::Unreadable(failure(&entry.folder, error)),
                     };
+                    let owned_bytes = hbs_run_store::select_run(&out, &entry)
+                        .and_then(|s| s.owned_bytes())
+                        .map_err(|e| Arc::from(super::removal::failure(e).to_string()));
                     RunEntry {
+                        owned_bytes,
                         folder: entry.folder.into(),
                         started_utc: entry.started_utc.into(),
                         target,
@@ -234,6 +253,7 @@ impl Runs {
             .checked_add(1)
             .ok_or_else(|| RunError::InvalidInput("이력 읽기 번호를 모두 사용함".into()))?;
         let generation = self.history_generation;
+        self.history_root = Some(out.into());
         Arc::make_mut(&mut self.snapshot).history = HistoryState::Reading;
         self.changed(cx);
         let out = Arc::from(out);

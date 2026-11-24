@@ -246,6 +246,7 @@ enum LayerKind {
 }
 
 pub struct Shell {
+    focused_region: Option<Region>,
     appearance: Entity<UiAppearance>,
     state: LayoutState,
     layout: Layout,
@@ -378,6 +379,7 @@ impl Shell {
             state: prepared.state,
             layout,
             panels,
+            focused_region: None,
             active: [None; 5],
             tabs,
             center_strip,
@@ -499,6 +501,16 @@ impl Shell {
                 this.status_scroll.scroll_to_item(i);
                 cx.notify();
             })
+            .detach();
+        }
+        for region in Region::ALL {
+            cx.on_focus_in(
+                &this.regions[region.index()].focus_handle(),
+                window,
+                move |shell, _, _| {
+                    shell.focused_region = Some(region);
+                },
+            )
             .detach();
         }
         for (i, item) in this.status.iter().enumerate() {
@@ -1136,6 +1148,26 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.command_key(crate::SETTINGS_OPEN, window, cx)
+            }))
+            .on_action(cx.listener(|s, _: &crate::keymap::DebugContinue, w, cx| {
+                s.command_key(crate::DEBUG_COMMANDS[0].1, w, cx)
+            }))
+            .on_action(cx.listener(|s, _: &crate::keymap::DebugPause, w, cx| {
+                s.command_key(crate::DEBUG_COMMANDS[1].1, w, cx)
+            }))
+            .on_action(
+                cx.listener(|s, _: &crate::keymap::ToggleBreakpoint, w, cx| {
+                    s.command_key(crate::DEBUG_COMMANDS[2].1, w, cx)
+                }),
+            )
+            .on_action(cx.listener(|s, _: &crate::keymap::DebugOver, w, cx| {
+                s.command_key(crate::DEBUG_COMMANDS[3].1, w, cx)
+            }))
+            .on_action(cx.listener(|s, _: &crate::keymap::DebugIn, w, cx| {
+                s.command_key(crate::DEBUG_COMMANDS[4].1, w, cx)
+            }))
+            .on_action(cx.listener(|s, _: &crate::keymap::DebugOut, w, cx| {
+                s.command_key(crate::DEBUG_COMMANDS[5].1, w, cx)
             }))
             .child(self.title_bar(style));
         // Contract 55: four keys that run a registrant's command, as `ctrl-,` does (55.3).

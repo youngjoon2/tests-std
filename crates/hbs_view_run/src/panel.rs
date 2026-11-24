@@ -12,11 +12,13 @@ use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use std::sync::Arc;
 
 pub struct RunPanel {
-    services: RunServices,
-    appearance: Entity<UiAppearance>,
-    focus: [FocusHandle; 3],
-    frame: RunFrame,
-    snapshot: Arc<RunsSnapshot>,
+    pub(super) services: RunServices,
+    pub(super) appearance: Entity<UiAppearance>,
+    pub(super) focus: [FocusHandle; 9],
+    pub(super) tick: Option<gpui::Task<()>>,
+    pub(super) clock: Option<(std::time::Instant, std::time::Duration)>,
+    pub(super) frame: RunFrame,
+    pub(super) snapshot: Arc<RunsSnapshot>,
     launch: Entity<Launch>,
     positions: Arc<[gpui::SharedString]>,
     _subscriptions: Vec<Subscription>,
@@ -68,7 +70,10 @@ pub fn create_run_panel(
             launch,
             snapshot: snapshot.clone(),
             positions: Arc::from([]),
+            tick: None,
+            clock: None,
             frame: RunFrame {
+                debug: None,
                 stage: STAGE.into(),
                 phase: None,
                 status: None,
@@ -124,7 +129,10 @@ impl RunPanel {
             } else {
                 ActionState::Enabled
             };
-        let stop = if phase == Some(Phase::Running) {
+        let debug = current.and_then(crate::debug_controls::frame);
+        let stop = if let Some(frame) = &debug {
+            frame.stop.clone()
+        } else if phase == Some(Phase::Running) {
             ActionState::Enabled
         } else if phase == Some(Phase::StopRequested) {
             disabled("정지가 이미 요청됨")
@@ -138,7 +146,11 @@ impl RunPanel {
         };
         self.positions = current
             .map(|r| {
-                r.frames
+                let frames = debug
+                    .as_ref()
+                    .map(|d| d.observation.frames.as_slice())
+                    .unwrap_or(r.frames.as_ref());
+                frames
                     .iter()
                     .map(|f| {
                         let kind = match &f.kind {
@@ -172,7 +184,22 @@ impl RunPanel {
                 }
             },
         );
+        let frames = current.map(|r| {
+            debug.as_ref().map_or_else(
+                || r.frames.clone(),
+                |d| Arc::from(d.observation.frames.as_slice()),
+            )
+        });
+        let clock = current
+            .and_then(|r| {
+                debug
+                    .as_ref()
+                    .and_then(|d| d.hold_interval(r))
+                    .zip(r.debug_received)
+            })
+            .map(|(interval, received)| (received, interval));
         self.frame = RunFrame {
+            debug,
             stage,
             phase,
             status: status.map(Into::into),
@@ -180,17 +207,36 @@ impl RunPanel {
                 || self.services.context.read(cx).snapshot().dut.clone(),
                 |r| r.request.profile_chain.first().map(|f| f.path.clone()),
             ),
-            frames: current.map(|r| r.frames.clone()),
+            frames,
             start: Some(start),
             stop: Some(stop),
             rerun: Some(rerun),
             message: self.frame.message.clone(),
         };
         self.snapshot = snapshot;
+        if self.clock != clock {
+            self.clock = clock;
+            self.refresh_clock(std::time::Instant::now(), cx);
+        } else if let Some(d) = &mut self.frame.debug {
+            d.remaining = self.clock.map(|(at, span)| {
+                crate::debug_controls::remaining(
+                    span,
+                    std::time::Instant::now().saturating_duration_since(at),
+                )
+            });
+        }
         cx.notify();
         Ok(())
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        if let Some(d) = &self.frame.debug {
+            return self.send_debug(
+                d.id,
+                d.observation.token,
+                hbs_runs::DebugOperation::Stop,
+                cx,
+            );
+        }
         available(self.frame.stop.as_ref())?;
         let id = self
             .snapshot
@@ -212,7 +258,7 @@ impl RunPanel {
             .ok_or_else(|| error("마지막 실행 없음"))?;
         self.launch.update(cx, |l, cx| l.rerun(last, cx))
     }
-    fn notice(&mut self, s: String, cx: &mut Context<Self>) {
+    pub(super) fn notice(&mut self, s: String, cx: &mut Context<Self>) {
         self.frame.message = Some(s.clone().into());
         cx.emit(RunPanelEvent::Notice(s.into()));
         cx.notify();
@@ -244,7 +290,7 @@ impl Focusable for RunPanel {
 impl Render for RunPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let mut toolbar = div().flex();
+        let mut toolbar = div().flex().flex_wrap();
         let cells = [
             ("시작", self.frame.start.as_ref()),
             ("정지", self.frame.stop.as_ref()),
@@ -252,6 +298,11 @@ impl Render for RunPanel {
         ];
         for (i, (label, state)) in cells.into_iter().enumerate() {
             let this = cx.weak_entity();
+            let drawn = self
+                .frame
+                .debug
+                .as_ref()
+                .map(|d| (d.id, d.observation.token));
             toolbar = toolbar.child(
                 Button::new(
                     ["run-start", "run-stop", "run-rerun"][i],
@@ -267,7 +318,12 @@ impl Render for RunPanel {
                                 cx.emit(RunPanelEvent::Settings);
                                 Ok(())
                             }
-                            1 => v.stop(w, cx),
+                            1 => match drawn {
+                                Some((id, token)) => {
+                                    v.send_debug(id, token, hbs_runs::DebugOperation::Stop, cx)
+                                }
+                                None => v.stop(w, cx),
+                            },
                             _ => v.rerun(w, cx),
                         };
                         if let Err(e) = result {
@@ -315,6 +371,7 @@ impl Render for RunPanel {
             )
             .child(crate::label(status.to_owned(), icon, &self.appearance))
             .child(toolbar)
+            .children(self.debug_toolbar(cx))
             .children(
                 self.positions
                     .iter()

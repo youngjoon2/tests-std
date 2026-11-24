@@ -95,6 +95,7 @@ impl Arming {
         session.check_arm(&request)?;
         let mut arming = Self::prepare(cx, session, Some(&request.approve_unreadable_protection))?;
         if let Some(permit) = &request.permit {
+            Self::check_permit_packs(cx, session)?;
             let roles = crate::session::selected_power_roles(
                 cx,
                 cx.script()
@@ -352,6 +353,7 @@ impl Arming {
         roles: &[Name],
         without_watchdog: bool,
     ) -> Result<(), Detail> {
+        Self::check_permit_packs(cx, session)?;
         Self::prepare(cx, session, Some(&[]))?.check_unattended(
             cx,
             session,
@@ -359,6 +361,25 @@ impl Arming {
             without_watchdog,
             true,
         )
+    }
+
+    fn check_permit_packs(cx: &Context, session: &Session) -> Result<(), Detail> {
+        if cx
+            .registry
+            .packs()
+            .iter()
+            .any(|p| p.selected && p.state == hbs_catalog::PackState::Development)
+            || session
+                .devices
+                .iter()
+                .any(|d| d.description.pack_state == hbs_catalog::PackState::Development)
+        {
+            return Err(reason(
+                "pack_not_allowed",
+                "개발 중 팩은 무인 허가로 사용할 수 없음",
+            ));
+        }
+        Ok(())
     }
 
     fn check_unattended(

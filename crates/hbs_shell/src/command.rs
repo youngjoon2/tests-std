@@ -50,10 +50,14 @@ pub const PALETTE_PLACEHOLDER: &str = "명령 실행";
 pub const PALETTE_EMPTY: &str = "일치하는 명령 없음";
 
 /// What the shell knows when a command is listed or run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandContext {
     /// The active document tab; `None` while a registered panel or nothing is active.
     pub active_tab: Option<TabId>,
+    /// The selected document subview, when the active tab has a switch strip.
+    pub active_subview: Option<crate::SubviewId>,
+    /// The registered panel in the last focused content region. Overlays preserve its identity.
+    pub focused_panel: Option<SharedString>,
 }
 
 /// One line of text the palette can show: not empty, not only white space, and without a

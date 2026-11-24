@@ -67,6 +67,33 @@ impl Runs {
         request: RunRequest,
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
+        self.start_selection(generation, control, request, None, cx)
+    }
+    pub fn start_debug(
+        &mut self,
+        generation: u64,
+        control: Rc<RefCell<EngineControl>>,
+        request: RunRequest,
+        breakpoints: Vec<hbs_schema::StepRef>,
+        pause_on_failure: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<RunId, RunError> {
+        self.start_selection(
+            generation,
+            control,
+            request,
+            Some((breakpoints, pause_on_failure)),
+            cx,
+        )
+    }
+    fn start_selection(
+        &mut self,
+        generation: u64,
+        control: Rc<RefCell<EngineControl>>,
+        request: RunRequest,
+        debug: Option<(Vec<hbs_schema::StepRef>, bool)>,
+        cx: &mut Context<Self>,
+    ) -> Result<RunId, RunError> {
         if self.active.is_some() {
             return Err(RunError::Busy);
         }
@@ -77,7 +104,18 @@ impl Runs {
             .ok_or_else(|| RunError::InvalidInput("실행 번호를 모두 사용함".into()))?;
         let id = RunId(self.next_id);
         let request = Arc::new(request);
-        let reply = control.borrow_mut().start(message);
+        let reply = match debug {
+            Some((breakpoints, pause_on_failure)) => {
+                control
+                    .borrow_mut()
+                    .start_debug(hbs_engine_client::DebugStart {
+                        start: message,
+                        breakpoints,
+                        pause_on_failure,
+                    })
+            }
+            None => control.borrow_mut().start(message),
+        };
         self.active = Some(Active {
             id,
             generation,
@@ -91,6 +129,8 @@ impl Runs {
         let snapshot = Arc::make_mut(&mut self.snapshot);
         snapshot.last = Some(request.clone());
         snapshot.current = Some(Arc::new(RunView {
+            debug: None,
+            debug_received: None,
             id,
             request,
             phase: Phase::Starting,
@@ -149,6 +189,54 @@ impl Runs {
             ),
         }
     }
+    /// The view supplies the token it drew. A delayed click may never borrow a
+    /// newer token from the current snapshot.
+    pub fn debug_control(
+        &mut self,
+        id: RunId,
+        token: u64,
+        operation: DebugOperation,
+        breakpoints: Option<Vec<hbs_schema::StepRef>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunError> {
+        let active = self
+            .active
+            .as_ref()
+            .filter(|a| a.id == id && !a.finishing && !a.starting)
+            .ok_or(RunError::NoActiveRun)?;
+        let debug = self
+            .snapshot
+            .current
+            .as_ref()
+            .and_then(|v| v.debug.as_ref())
+            .ok_or(RunError::NoActiveRun)?;
+        if token != debug.token {
+            return Err(RunError::InvalidInput("디버그 상태가 바뀜".into()));
+        }
+        let reply = active
+            .control
+            .borrow_mut()
+            .debug_control(hbs_engine_client::DebugControl {
+                run: debug.run.clone(),
+                token,
+                operation: Known::Known(operation),
+                breakpoints,
+            });
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = reply.await {
+                let _ = this.update(cx, |s, cx| {
+                    if s.active.as_ref().is_some_and(|a| a.id == id) {
+                        cx.emit(RunsEvent::ControlError {
+                            id,
+                            detail: e.detail().into(),
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+        Ok(())
+    }
     pub fn stop(&mut self, id: RunId, cx: &mut Context<Self>) -> Result<(), RunError> {
         let active = self
             .active
@@ -204,7 +292,10 @@ impl Runs {
         // Diagnostics stay on the Station event and are not run progress.
         if !matches!(
             event,
-            ClientEvent::Progress(_) | ClientEvent::Finished(_) | ClientEvent::Ended(_)
+            ClientEvent::Progress(_)
+                | ClientEvent::Debug(_)
+                | ClientEvent::Finished(_)
+                | ClientEvent::Ended(_)
         ) {
             return Ok(());
         }
@@ -227,6 +318,23 @@ impl Runs {
             return;
         };
         match event {
+            ClientEvent::Debug(report)
+                if active.engine_run.as_ref() == Some(&report.run)
+                    && self.snapshot.current.as_ref().is_some_and(|r| {
+                        r.debug.as_ref().is_none_or(|d| d.token < report.token)
+                    }) =>
+            {
+                self.update_current(
+                    |r| {
+                        if report.state == Known::Known(DebugState::StopRequested) {
+                            r.phase = Phase::StopRequested;
+                        }
+                        r.debug = Some(report.clone());
+                        r.debug_received = Some(std::time::Instant::now());
+                    },
+                    cx,
+                );
+            }
             ClientEvent::Progress(progress)
                 if active.engine_run.as_ref() == Some(&progress.run) =>
             {

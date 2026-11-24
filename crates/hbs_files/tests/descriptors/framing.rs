@@ -200,6 +200,7 @@ fn slcan_and_transport_constraints_refuse_each_independently_invalid_declaration
         rejected(&format!("{passive}{k}='Z'\n"), "key-unknown");
     }
     for fmt in [
+        "slcan_id",
         "slcan_standard_id",
         "slcan_extended_id",
         "slcan_dlc",

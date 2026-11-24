@@ -222,24 +222,32 @@ impl Device for Driver {
                 },
             })
             .collect();
-        Ok(device::DiscoveryResult {
-            candidates,
-            issues: rows
-                .issues
-                .into_iter()
-                .map(|i| {
-                    format!(
-                        "interface {}: {}",
-                        i.index,
-                        i.errors
-                            .iter()
-                            .map(|e| format!("{} · {:?}", e.operation, e.kind))
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    )
-                })
-                .collect(),
-        })
+        let mut issues = Vec::new();
+        for interface in rows.issues {
+            for err in interface.errors {
+                use device::DiscoveryIssueKind as K;
+                use hbs_transport::TransportErrorKind as T;
+                let (kind, code, detail) = match err.kind {
+                    T::Io {
+                        code: Some(code),
+                        detail,
+                    } => (K::InterfaceOsError, Some(i64::from(code)), detail),
+                    T::Io { code: None, detail } => (K::InterfaceProperty, None, detail),
+                    T::AddressUnavailable { code, detail } => {
+                        (K::InterfaceUnavailable, code.map(i64::from), detail)
+                    }
+                    _ => return Err(io::error(ErrorKind::Io, "unexpected_interface_error")),
+                };
+                issues.push(device::DiscoveryIssue {
+                    index: Some(interface.index as u64),
+                    operation: Some(err.operation.into()),
+                    code,
+                    detail: Some(detail),
+                    ..device::DiscoveryIssue::new(kind)
+                });
+            }
+        }
+        Ok(device::DiscoveryResult { candidates, issues })
     }
     fn control(&self) -> Arc<dyn DeviceControl> {
         self.control.clone()

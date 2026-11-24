@@ -86,6 +86,7 @@ pub enum StationEvent {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StationError {
+    ManualUnavailable(Arc<str>),
     Unavailable(EngineUnavailable),
     SessionBusy,
     BenchPending,
@@ -98,6 +99,7 @@ impl fmt::Display for StationError {
         match self {
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
             Self::BenchDataStale => write!(f, "쓸 수 없음(현재 벤치 상태를 확인할 수 없음)"),
+            Self::ManualUnavailable(r) => write!(f, "쓸 수 없음({r})"),
             Self::BenchPending => write!(f, "쓸 수 없음(벤치 요청의 응답을 기다리는 중)"),
             Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
             Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
@@ -159,3 +161,5 @@ impl Station {
         self.snapshot.clone()
     }
 }
+
+pub use hbs_engine_client::{PackAction, PackOperation, PackPin, PackReport};

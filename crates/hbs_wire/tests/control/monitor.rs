@@ -1,0 +1,152 @@
+use super::*;
+use hbs_schema::{ClockName, Nanos, Origin, Source};
+const HAND: &str = include_str!("../../../../fixtures/s5/control/manual.transcript");
+fn body(line: &str) -> Option<&str> {
+    let (_, body) = line
+        .split_once("\"params\":")
+        .or_else(|| line.split_once("\"result\":"))?;
+    body.strip_suffix('}')
+}
+#[test]
+fn current_session_roles_explicit_limits_and_observation_clocks_match_the_hand_conversation() {
+    let rows: Vec<_> = HAND
+        .lines()
+        .skip(1)
+        .map(body)
+        .collect::<Option<_>>()
+        .unwrap();
+    assert_eq!(rows.len(), 6);
+    let idle = ManualRequest::decode(&raw(rows[0])).unwrap().value;
+    assert_eq!(
+        (idle.session, idle.revision, idle.kind.clone()),
+        (7, 4, Known::Known(ManualKind::Read))
+    );
+    assert!(matches!(&idle.target,ManualTarget::Role(r) if r=="main"));
+    check(idle, rows[0]);
+    let first = MonitorUpdate::decode(&raw(rows[1])).unwrap().value;
+    let r = &first.readings[0];
+    assert_eq!(
+        (r.origin.clone(), r.source.clone()),
+        (Known::Known(Origin::Measured), Known::Known(Source::Bench))
+    );
+    assert_eq!(r.age(ClockName::Engine, Nanos(14)), Some(Nanos(1)));
+    assert_eq!(r.age(ClockName::Device, Nanos(14)), None);
+    assert!(
+        matches!(&r.value,Some(EvidenceValue::Quantity{value,unit}) if value.to_string()=="2" && unit=="A")
+    );
+    check(first, rows[1]);
+    let reply = ManualResult::decode(&raw(rows[2])).unwrap().value;
+    assert_eq!((reply.session, reply.number), (7, 2));
+    check(reply, rows[2]);
+    let paused = ManualRequest::decode(&raw(rows[3])).unwrap().value;
+    assert!(matches!(&paused.at,ManualAt::Halted{run,token:3} if run=="00000001"));
+    assert_eq!(paused.args[0].1.unit.as_deref(), Some("V"));
+    check(paused, rows[3]);
+    let endpoint = ManualRequest::decode(&raw(rows[4])).unwrap().value;
+    assert!(
+        matches!(&endpoint.target,ManualTarget::Endpoint{limits,..} if limits.len()==1 && limits[0].kind=="voltage")
+    );
+    check(endpoint, rows[4]);
+    let gap = MonitorUpdate::decode(&raw(rows[5])).unwrap().value;
+    assert_eq!(gap.lost, 1);
+    assert_eq!(gap.console, ["example line"]);
+    assert!(gap.readings[0].value.is_none() && gap.readings[0].interval.is_none());
+    assert_eq!(gap.readings[0].age(ClockName::Device, Nanos(30)), None);
+    check(gap, rows[5]);
+    for bad in [
+        rows[0].replace("\"idle\":", "\"halted\":{},\"idle\":"),
+        rows[4].replace("\"endpoint\":{", "\"role\":\"main\",\"endpoint\":{"),
+        rows[4].replace(
+            "\"limits\":[{\"kind\":\"voltage\",\"max\":{\"value\":\"12\",\"unit\":\"V\"}}]",
+            "\"limits\":[]",
+        ),
+    ] {
+        assert!(ManualRequest::decode(&raw(&bad)).is_err());
+    }
+}
+
+#[test]
+fn monitor_subscription_correlates_the_current_generation_in_both_directions() {
+    let transcript = include_str!("../../../../fixtures/s5/control/observe.transcript");
+    let bodies: Vec<_> = transcript
+        .lines()
+        .skip(1)
+        .map(body)
+        .collect::<Option<_>>()
+        .unwrap();
+    assert_eq!(bodies.len(), 2);
+    for row in bodies {
+        check(BenchConnection { session: 7 }, row);
+    }
+}
+
+#[test]
+fn a_lost_answer_cannot_be_read_as_a_device_rejection_or_a_not_sent() {
+    let cases = include_str!("../../../../fixtures/s5/control/manual-results.cases");
+    let mut lines = cases.lines();
+    assert_eq!(lines.next(), Some("hbs-cases 1 manual-result"));
+    let rows: Vec<_> = lines.collect();
+    assert_eq!(rows, ManualCompletion::ALL.map(|v| v.as_str()));
+    for (word, kind) in rows.iter().zip(ManualCompletion::ALL) {
+        let bytes = format!(
+            r#"{{"session":7,"directory":"example/runs/one","number":2,"outcome":"{word}"}}"#
+        );
+        let read = ManualResult::decode(&raw(&bytes)).unwrap().value;
+        assert_eq!(read.outcome, Known::Known(kind));
+        check(read, &bytes);
+    }
+}
+
+#[test]
+fn explicit_manual_session_pins_the_same_device_type_channel_and_limits_for_inspection_and_open() {
+    let hand = include_str!("../../../../fixtures/s5/control/manual-scope.transcript");
+    let mut rows = hand.lines();
+    assert_eq!(rows.next(), Some("hbs-transcript 1 control"));
+    for verb in ["bench.preflight", "bench.connect"] {
+        let line = rows.next().unwrap();
+        assert!(line.contains(verb));
+        let bytes = body(line).unwrap();
+        let files = BenchFiles::decode(&raw(bytes)).unwrap().value;
+        let binding = files.manual.as_deref().unwrap();
+        assert_eq!(
+            (
+                &*binding.role,
+                &*binding.type_id,
+                binding.safe_position.as_deref()
+            ),
+            ("aux", "demo.fan@1", None)
+        );
+        assert!(
+            matches!(&binding.target,ManualTarget::Endpoint{device,endpoint,channel,limits} if device=="fan" && endpoint=="ep1" && channel=="ep1" && limits.len()==1 && limits[0].kind=="speed" && limits[0].max.unit.as_deref()==Some("rpm"))
+        );
+        assert!(BenchFiles::decode(&raw(&bytes.replace("demo.fan@1", "demo.fan"))).is_err());
+        check(files, bytes);
+    }
+    assert!(rows.next().is_none());
+}
+
+#[test]
+fn pack_inspection_returns_the_argv_boundaries_and_grants_match_exact_content() {
+    let mut lines = include_str!("../../../../fixtures/s5/control/pack-management.transcript")
+        .lines()
+        .skip(1);
+    let inspect = body(lines.next().unwrap()).unwrap();
+    let query = PackAction::decode(&raw(inspect)).unwrap().value;
+    assert_eq!(query.operation, Known::Known(PackOperation::Inspect));
+    assert!(query.expected.is_none());
+    check(query, inspect);
+    let report = body(lines.next().unwrap()).unwrap();
+    let seen = PackReport::decode(&raw(report)).unwrap().value;
+    assert_eq!(seen.argv, [["C:/example/runtime.exe", "entry.py"]]);
+    assert!(!seen.sandbox && seen.needs_interpreter);
+    assert_eq!(seen.license, "MIT");
+    let pin = seen.pin.clone();
+    check(seen, report);
+    let enable = body(lines.next().unwrap()).unwrap();
+    let req = PackAction::decode(&raw(enable)).unwrap().value;
+    assert_eq!(req.operation, Known::Known(PackOperation::Enable));
+    assert_eq!(req.expected, Some(pin));
+    assert_eq!(req.confirmation.as_deref(), Some("example"));
+    check(req, enable);
+    assert!(lines.next().is_none());
+}

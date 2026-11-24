@@ -24,12 +24,82 @@ pub struct InterfaceIssue {
     pub index: usize,
     pub errors: Vec<TransportError>,
 }
+/// None means the OS query failed. Some(None) is a successful query reporting no value.
+#[derive(Default)]
+struct SelectionClues {
+    vendor: Option<Option<u16>>,
+    product: Option<Option<u16>>,
+    serial: Option<Option<String>>,
+    location: Option<Option<String>>,
+}
+impl SelectionClues {
+    fn uncertain_match(&self, wanted: &UsbSelection) -> bool {
+        fn consistent<T: PartialEq>(seen: Option<Option<&T>>, value: &T) -> bool {
+            seen.is_none_or(|present| present == Some(value))
+        }
+        match wanted {
+            UsbSelection::Identity {
+                vendor,
+                product,
+                serial,
+            } => {
+                (self.vendor.is_none() || self.product.is_none() || self.serial.is_none())
+                    && consistent(self.vendor.as_ref().map(Option::as_ref), vendor)
+                    && consistent(self.product.as_ref().map(Option::as_ref), product)
+                    && consistent(self.serial.as_ref().map(Option::as_ref), serial)
+            }
+            UsbSelection::Location(_) => self.location.is_none(),
+        }
+    }
+}
 #[derive(Default)]
 struct Inventory {
+    partial: Vec<SelectionClues>,
     rows: Vec<Interface>,
     issues: Vec<InterfaceIssue>,
 }
 impl Inventory {
+    fn resolve(
+        self,
+        transport: UsbTransport,
+        selection: &UsbSelection,
+    ) -> Result<PathBuf, TransportError> {
+        // Each list is for one interface class. An unreadable selection property can
+        // prevent unique resolution even when another present row matches exactly.
+        let uncertain = self
+            .partial
+            .iter()
+            .filter(|r| r.uncertain_match(selection))
+            .count();
+        let found = select(self.rows, transport, selection);
+        if uncertain == 0 {
+            return found;
+        }
+        match found {
+            Ok(_) => Err(TransportError::new(
+                TransportErrorKind::AmbiguousAddress {
+                    matches: 1 + uncertain,
+                },
+                "resolve USB address",
+            )),
+            Err(TransportError {
+                kind: TransportErrorKind::AmbiguousAddress { matches },
+                ..
+            }) => Err(TransportError::new(
+                TransportErrorKind::AmbiguousAddress {
+                    matches: matches + uncertain,
+                },
+                "resolve USB address",
+            )),
+            Err(_) => Err(TransportError::new(
+                TransportErrorKind::AddressUnavailable {
+                    code: None,
+                    detail: "interface_identity_unconfirmed".into(),
+                },
+                "resolve USB address",
+            )),
+        }
+    }
     fn collect(
         &mut self,
         index: usize,
@@ -94,7 +164,7 @@ fn reported_selection(
             TransportError::new(
                 TransportErrorKind::AddressUnavailable {
                     code: None,
-                    detail: "interface has no representable identity or location".into(),
+                    detail: "interface_identity_unavailable".into(),
                 },
                 "discover",
             )
@@ -133,15 +203,7 @@ pub(crate) fn resolve(
     selection: &UsbSelection,
     deadline: Instant,
 ) -> Result<PathBuf, TransportError> {
-    let found = list(transport, deadline)?;
-    select(found.rows, transport, selection).map_err(|mut error| {
-        if let TransportErrorKind::AddressUnavailable { detail, .. } = &mut error.kind
-            && !found.issues.is_empty()
-        {
-            detail.push_str(&format!("; interface metadata: {:?}", found.issues));
-        }
-        error
-    })
+    list(transport, deadline)?.resolve(transport, selection)
 }
 
 #[cfg(test)]
@@ -244,6 +306,56 @@ mod tests {
                 ),
             }
         }
+    }
+    #[test]
+    fn an_unreadable_serial_can_block_identity_but_known_mismatches_and_absent_serials_cannot() {
+        let wanted = UsbSelection::Identity {
+            vendor: 0xffff,
+            product: 1,
+            serial: "EXAMPLE0001".into(),
+        };
+        let kind = UsbTransport::Serial;
+        for (vendor, serial, ambiguous) in [
+            (Some(Some(0xffff)), None, true),
+            (None, None, true),
+            (Some(Some(0xeeee)), None, false),
+            (Some(Some(0xffff)), Some(None), false),
+            (None, Some(Some("EXAMPLE0002".into())), false),
+        ] {
+            let mut first = row(kind, "EXAMPLE-A", "EXAMPLE-A");
+            first.candidate.address = TransportAddress::Usb {
+                transport: kind,
+                selection: wanted.clone(),
+            };
+            let partial = SelectionClues {
+                vendor,
+                product: Some(Some(1)),
+                serial,
+                location: Some(Some("EXAMPLE-B".into())),
+            };
+            let inventory = Inventory {
+                rows: vec![first, row(kind, "EXAMPLE-B", "EXAMPLE-B")],
+                partial: vec![partial],
+                issues: vec![],
+            };
+            let found = inventory.resolve(kind, &wanted);
+            if ambiguous {
+                assert_eq!(
+                    found.unwrap_err().kind,
+                    TransportErrorKind::AmbiguousAddress { matches: 2 }
+                );
+            } else {
+                assert_eq!(found.unwrap(), PathBuf::from("EXAMPLE-A"));
+            }
+        }
+        let partial = Inventory {
+            partial: vec![SelectionClues::default()],
+            ..Default::default()
+        };
+        assert!(matches!(
+            partial.resolve(kind, &wanted).unwrap_err().kind,
+            TransportErrorKind::AddressUnavailable { .. }
+        ));
     }
     #[test]
     fn exactly_one_matching_transport_and_location_is_required_before_open() {

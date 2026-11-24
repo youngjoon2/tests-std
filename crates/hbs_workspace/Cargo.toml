@@ -20,6 +20,7 @@ fixtures = [
 ]
 
 [dependencies]
+hbs_debug.workspace = true
 gpui.workspace = true
 hbs_text.workspace = true
 # Contract 27 row a (S2-CG plan 9): the stage-1 TOML tree and digest of hbs_files (settings

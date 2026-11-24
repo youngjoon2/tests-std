@@ -5,6 +5,8 @@ use hbs_wire::{control as c, device::Body};
 
 /// An asynchronous engine control port shared by the real client and the barrier fixture.
 pub trait BenchControl {
+    fn observe(&mut self, connection: &c::BenchConnection) -> Reply<c::BenchConnection>;
+    fn manual(&mut self, data: &c::ManualRequest) -> Reply<c::ManualResult>;
     fn discover(&mut self, data: &c::DiscoveryQuery) -> Reply<c::DiscoveryResult>;
     fn preflight(&mut self, data: &c::BenchFiles) -> Reply<c::BenchObservation>;
     fn connect(&mut self, data: &c::BenchFiles) -> Reply<c::BenchObservation>;
@@ -16,6 +18,10 @@ pub trait BenchControl {
 }
 
 impl EngineControl {
+    pub fn manage_pack(&self, data: &c::PackAction) -> Reply<c::PackReport> {
+        self.bench_reply(c::Method::ManagePack, data, Lane::Normal)
+    }
+
     fn bench_reply<T: Body + Send + 'static>(
         &self,
         method: c::Method,
@@ -38,6 +44,12 @@ impl EngineControl {
 }
 
 impl BenchControl for EngineControl {
+    fn observe(&mut self, connection: &c::BenchConnection) -> Reply<c::BenchConnection> {
+        self.bench_reply(c::Method::Observe, connection, Lane::Normal)
+    }
+    fn manual(&mut self, data: &c::ManualRequest) -> Reply<c::ManualResult> {
+        self.bench_reply(c::Method::Manual, data, Lane::Normal)
+    }
     fn discover(&mut self, data: &c::DiscoveryQuery) -> Reply<c::DiscoveryResult> {
         self.bench_reply(c::Method::Discover, data, Lane::Normal)
     }

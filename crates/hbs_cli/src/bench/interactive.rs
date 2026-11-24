@@ -43,6 +43,9 @@ pub(super) fn serve(
         };
         let Request { id, command } = *req;
         let result = match command {
+            Command::ManagePack(action) => {
+                crate::packs::management::apply(&action, install, root).map(Response::Pack)
+            }
             Command::Discover(query) => {
                 let current = selected
                     .as_ref()
@@ -93,12 +96,12 @@ pub(super) fn serve(
                 mail.started_request(&id);
                 crate::engine_control::finish_run(
                     &bridge,
-                    Err(error("열린 벤치가 없음")),
+                    Err(super::invalid("no_open_bench", "열린 벤치가 없음")),
                     &mut diagnostics,
                 );
                 continue;
             }
-            _ => Err(error("열린 벤치가 없음")),
+            _ => Err(super::invalid("no_open_bench", "열린 벤치가 없음")),
         };
         match result {
             Ok(response) => mail.reply(id, response),
@@ -176,6 +179,9 @@ fn connect(
     let mut live = Live {
         env,
         selection: &selection,
+        monitor: super::monitor::Monitor::new(generation),
+        observing: false,
+        manual: None,
         evidence: Arc::new(evidence),
         report,
         diagnostics,
@@ -223,6 +229,9 @@ pub(super) struct Running {
 pub(super) struct Live<'a> {
     pub env: Environment<'a>,
     pub selection: &'a Selection,
+    pub monitor: super::monitor::Monitor,
+    pub observing: bool,
+    pub manual: Option<super::manual::Active>,
     evidence: Arc<OpenEvidence>,
     pub report: c::BenchObservation,
     pub diagnostics: Diagnostics,
@@ -240,9 +249,11 @@ pub(super) struct Live<'a> {
     grant: u64,
     /// A remote subscription survives its selecting run until the device is closed.
     pub retired_stream_messages: Option<u64>,
-    idle_loss: Option<hbs_record::ControlLoss>,
+    pub(super) idle_loss: Option<hbs_record::ControlLoss>,
 }
 pub(super) enum Verified {
+    Manual(Box<super::manual::Prepared>),
+    ManualDenied(CliError),
     Arm(c::BenchApproval),
     Permit(c::BenchPermitRequest),
     Run(crate::run::RunOutcome),
@@ -262,6 +273,9 @@ pub(super) enum Activity {
     Verified(Box<Result<Verified, CliError>>),
 }
 impl Live<'_> {
+    pub fn manual_history(&self) -> &[EventBody] {
+        &self.history
+    }
     pub fn publish(&mut self) -> Result<(), CliError> {
         if self.report.closed || self.report.state != Known::Known(c::BenchPhase::Armed) {
             self.report.idle_time = None;
@@ -326,6 +340,7 @@ impl Live<'_> {
     pub fn busy(&self) -> bool {
         self.normal.is_some()
             || self.urgent.is_some()
+            || self.manual.is_some()
             || self.preparation.is_some()
             || self.running.is_some()
     }
@@ -341,21 +356,23 @@ impl Live<'_> {
         let available = self.preparation.is_none()
             && self.normal.is_none()
             && self.urgent.is_none()
-            && self.running.is_none()
+            && (self.running.is_none() || matches!(command, Command::Manual(_)))
+            && self.manual.is_none()
             && !self.shutdown
             && self.report.fingerprint.is_some()
             && self.report.state != Known::Known(c::BenchPhase::MakingSafe);
         let permitted = match command {
             Command::Arm(_) => !self.armed,
-            Command::Permit(_) => true, // The engine checks identity and current human authority.
-            Command::Start { .. } => self.armed,
+            Command::Manual(ref requested) => self.manual_position(requested).is_ok(),
+            Command::Permit(_) => self.selection.files.manual.is_none(), // The engine checks identity and current human authority.
+            Command::Start { .. } => self.armed && self.selection.files.manual.is_none(),
             _ => false,
         };
         if !available || !permitted {
             let e = if self.report.fingerprint.is_none() {
-                error("안전 조건이 달라져 벤치 재연결 필요")
+                super::invalid("reconnect_required", "안전 조건이 달라져 벤치 재연결 필요")
             } else {
-                error("현재 벤치 상태에서 요청할 수 없음")
+                super::invalid("bench_state_conflict", "현재 벤치 상태에서 요청할 수 없음")
             };
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut self.diagnostics);
@@ -365,6 +382,11 @@ impl Live<'_> {
             return Ok(());
         }
         let files = self.selection.files.clone();
+        let manual_binding = if matches!(command, Command::Manual(_)) {
+            Some(super::manual::Binding::from_opened(self.selection, bound)?)
+        } else {
+            None
+        };
         let evidence = self.evidence.clone();
         let binding = bound.session.fingerprint.clone();
         let names = (bound.session.bench.clone(), bound.session.profile.clone());
@@ -388,14 +410,14 @@ impl Live<'_> {
                         || current.dut.name != names.1
                     {
                         return Ok(Verified::SelectionChanged(
-                            error("연결한 팩·벤치·DUT가 달라짐"),
+                            super::invalid("inputs_changed", "연결한 팩·벤치·DUT가 달라짐"),
                             None,
                         ));
                     }
                     match evidence.fingerprint(&current.declarations(&install)) {
                         Ok(actual) if actual != binding => {
                             return Ok(Verified::SelectionChanged(
-                                error("연결한 안전 지문이 달라짐"),
+                                super::invalid("fingerprint_changed", "연결한 안전 지문이 달라짐"),
                                 Some(actual),
                             ));
                         }
@@ -403,6 +425,24 @@ impl Live<'_> {
                         Ok(_) => {}
                     }
                     match command {
+                        Command::Manual(req) => {
+                            if current.files != files {
+                                return Ok(Verified::SelectionChanged(
+                                    super::invalid(
+                                        "inputs_changed",
+                                        "수동 요청의 저장 입력이 바뀜",
+                                    ),
+                                    None,
+                                ));
+                            }
+                            let binding = manual_binding
+                                .ok_or_else(|| error("수동 요청의 배선 정보 없음"))?;
+                            match super::manual::Prepared::new(*req, &current, binding, &version) {
+                                Ok(prepared) => Ok(Verified::Manual(Box::new(prepared))),
+                                Err(e @ CliError::Store(_)) => Err(e),
+                                Err(e) => Ok(Verified::ManualDenied(e)),
+                            }
+                        }
                         Command::Arm(approval) => Ok(Verified::Arm(approval)),
                         Command::Permit(issue) => Ok(Verified::Permit(issue)),
                         Command::Start {
@@ -419,7 +459,10 @@ impl Live<'_> {
                                     .zip(&current.chain.files)
                                     .any(|(a, b)| a.path != b.path || a.digest != b.digest)
                             {
-                                return Err(error("연결한 DUT 사슬과 실행의 DUT 사슬이 다름"));
+                                return Err(super::invalid(
+                                    "profile_chain_mismatch",
+                                    "연결한 DUT 사슬과 실행의 DUT 사슬이 다름",
+                                ));
                             }
                             crate::run::prepare_session_run(
                                 &request,
@@ -463,12 +506,16 @@ impl Live<'_> {
             .take()
             .ok_or_else(|| error("걸린 입력 검사 요청 없음"))
     }
-    pub fn record(&mut self, body: &EventBody) -> Result<(), CliError> {
+    pub fn record(&mut self, body: &EventBody, now: Nanos) -> Result<(), CliError> {
         self.power.recorded(body)?;
+        let mut written = None;
         if let Some(run) = &mut self.running {
-            run.store.append(body).map_err(CliError::Store)?;
+            written = Some(run.store.append(body).map_err(CliError::Store)?);
             run.bridge.recorded(body);
         } else {
+            if let Some(store) = self.manual.as_mut().and_then(|m| m.store.as_mut()) {
+                written = Some(store.append(body).map_err(CliError::Store)?);
+            }
             match body {
                 EventBody::ControlLost(loss) => {
                     self.idle_loss = Some(loss.reason);
@@ -495,6 +542,19 @@ impl Live<'_> {
                 _ => {}
             }
         }
+        if let Some(batch) = self.monitor.record(body, now, self.observing)? {
+            self.env.mail.monitor(batch);
+        }
+        if let EventBody::Manual(m) = body
+            && !matches!(m.outcome, hbs_record::ManualOutcome::Requested)
+        {
+            let active = self
+                .manual
+                .as_mut()
+                .ok_or_else(|| error("요청 없는 수동 결과"))?;
+            let number = written.ok_or_else(|| error("수동 결과의 기록 없음"))?;
+            active.result = Some(super::manual::result(m, &active.directory, number)?);
+        }
         if observation::record(&mut self.report, body) {
             self.publish()?;
             if matches!(body, EventBody::Arm(_))
@@ -514,46 +574,7 @@ impl Live<'_> {
         cancelled: bool,
     ) -> Result<bool, CliError> {
         let data = &mut prepared.prepared;
-        let session = &bound.session;
-        let mut identities = Vec::new();
-        for device in &session.devices {
-            let record = super::execute::identity_of(
-                device.name.as_str(),
-                &device.expected,
-                &device.reported,
-            );
-            identities.push(record);
-            let driver = self
-                .selection
-                .bench
-                .devices
-                .iter()
-                .find(|d| d.name == device.name)
-                .ok_or_else(|| error("열린 장비의 드라이버 선언 없음"))?;
-            for route in bound.routes.iter().filter(|r| r.device == device.name) {
-                let role = hbs_record::RoleRef {
-                    role: route.role.clone(),
-                    type_id: route.type_id.clone(),
-                    source: hbs_schema::Source::Bench,
-                    driver: Some(driver.driver.value.as_str().into()),
-                    verification: device.verification.clone(),
-                };
-                if let Some(old) = data.header.roles.iter_mut().find(|r| r.role == role.role) {
-                    *old = role;
-                } else {
-                    data.header.roles.push(role);
-                }
-            }
-        }
-        data.header.bench = Some(Box::new(hbs_record::BenchHeader {
-            devices: identities,
-        }));
-        data.header.arming = Some(Box::new(hbs_record::ArmingHeader {
-            rehearsal: false,
-            permit: None,
-            fingerprint: session.fingerprint.clone(),
-            jobs: session.connections.iter().map(|c| c.job.clone()).collect(),
-        }));
+        super::manual::Binding::from_opened(self.selection, bound)?.stamp(&mut data.header);
         let hash = data.header.input_digest.clone();
         let crate::bench::BenchPlan {
             commands: _,
@@ -582,8 +603,12 @@ impl Live<'_> {
                 error("연결한 벤치와 실행 입력이 달라짐"),
             ))
         } else {
-            engine
-                .select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
+            bridge
+                .check_debug(&plan)
+                .and_then(|()| {
+                    engine.select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
+                })
+                .and_then(|()| bridge.configure_debug(engine))
                 .map_err(|e| (BenchRefusalKind::SelectionRejected, CliError::Engine(e)))
         };
         let mut store = prepared.store;
@@ -603,6 +628,7 @@ impl Live<'_> {
             store.append(event).map_err(CliError::Store)?;
             bridge.recorded(event);
         }
+        self.monitor.start_run();
         self.running = Some(Running { store, bridge });
         self.report.state = Known::Known(c::BenchPhase::Running);
         self.publish()?;
@@ -645,6 +671,12 @@ impl Live<'_> {
         Ok(())
     }
     fn teardown(&mut self, result: Result<(), CliError>) -> Result<(), CliError> {
+        if let Some(active) = self.manual.take() {
+            self.env.mail.reject(
+                active.id,
+                error("벤치 세션 종료 전에 수동 조작 결과를 확인할 수 없음"),
+            );
+        }
         self.finish_run(Some(error("벤치 세션 종료")))?;
         if let Some(worker) = self.folding.take() {
             worker
@@ -679,6 +711,9 @@ impl Live<'_> {
                     &mut self.diagnostics,
                 );
             } else {
+                if let Ok(Ok(Verified::Manual(prep))) = value {
+                    prep.cancel(BenchRefusalKind::SessionEnded, "수동 준비 중 세션 종료")?;
+                }
                 self.env.mail.reject(id, error("벤치 종료"));
             }
             if joined.is_err() {
@@ -693,7 +728,7 @@ impl Live<'_> {
         self.report.closed = true;
         if let Err(e) = &result {
             self.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
-            self.report.detail = Some(crate::text::bench_error(e));
+            self.report.detail = Some(super::service::control_error(e).0.as_str().into());
         }
         self.publish()?;
         for id in [self.normal.take(), self.urgent.take()]
@@ -713,7 +748,7 @@ impl Live<'_> {
         Ok(())
     }
 }
-fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
+pub(super) fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
     EventBody::Refused(hbs_record::Refused {
         stage: hbs_record::RefusalStage::BenchSession,
         session: Some(hbs_record::BenchRefusal { kind, detail }),
@@ -762,7 +797,19 @@ impl Live<'_> {
         let exception = data.without_watchdog == Some(true);
         let binding = engine
             .permit_binding(now, &request, data.expires_utc, exception, bundle.as_ref())
-            .map_err(|e| error(format!("{} · {:?}", e.kind, e.text)))?;
+            .map_err(|reason| {
+                // The engine's kind is declared separately from its diagnostic prose.
+                // For identity mismatch its text is exactly the device name in the bench file.
+                match c::ErrorKind::parse(&reason.kind) {
+                    Some(kind) => CliError::BenchRequest(
+                        kind,
+                        (kind == c::ErrorKind::IdentityMismatch)
+                            .then_some(reason.text)
+                            .flatten(),
+                    ),
+                    None => CliError::BenchRequest(c::ErrorKind::InvalidRequest, Some(reason.kind)),
+                }
+            })?;
         self.grant = self
             .grant
             .checked_add(1)

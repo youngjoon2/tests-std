@@ -136,6 +136,19 @@ impl EngineControl {
 
     /// Queue once; losing a valid start reply after admission never permits retransmission.
     pub fn start(&mut self, start: StartRequest) -> Reply<StartOutcome> {
+        self.start_with(start.target.clone(), c::Method::Start, &start)
+    }
+
+    pub fn start_debug(&mut self, start: c::DebugStart) -> Reply<StartOutcome> {
+        self.start_with(start.start.target.clone(), c::Method::DebugStart, &start)
+    }
+
+    fn start_with(
+        &mut self,
+        target: Known<c::Target>,
+        method: c::Method,
+        body: &impl Body,
+    ) -> Reply<StartOutcome> {
         {
             let state = self.session.lock();
             if let Err(error) = state.available() {
@@ -145,7 +158,7 @@ impl EngineControl {
                 return done(Err(ClientError::NotReady));
             }
         }
-        if !self.session.lock().targets.contains(&start.target) {
+        if !self.session.lock().targets.contains(&target) {
             return done(Err(ClientError::Protocol(ProtocolFault::Body {
                 error: hbs_wire::WireError::Unencodable {
                     detail: "target was not accepted in the handshake".into(),
@@ -153,7 +166,7 @@ impl EngineControl {
                 raw: String::new(),
             })));
         }
-        let pending = match request(&self.session, c::Method::Start, &start, Lane::Normal) {
+        let pending = match request(&self.session, method, body, Lane::Normal) {
             Ok(pending) => pending,
             Err(error) => return done(Err(error)),
         };
@@ -170,13 +183,16 @@ impl EngineControl {
                 let message = response(&session, pending).await?;
                 match codec::reply::<c::StartReply>(&message)? {
                     c::StartReply::Started(started) => {
-                        if started.target != start.target || session.lock().active.is_some() {
+                        let mut state = session.lock();
+                        if started.target != target || state.active.is_some() {
                             return Err(codec::unexpected(&message));
                         }
-                        session.lock().active = Some(started.clone());
+                        state.active = Some(started.clone());
+                        state.debug = method == c::Method::DebugStart;
+                        state.debug_token = None;
                         Ok(StartOutcome::Started(started))
                     }
-                    c::StartReply::NotStarted(value) if value.target == start.target => {
+                    c::StartReply::NotStarted(value) if value.target == target => {
                         Ok(StartOutcome::NotStarted(value))
                     }
                     _ => Err(codec::unexpected(&message)),
@@ -202,6 +218,25 @@ impl EngineControl {
         let shared = reply.shared();
         self.session.lock().transition = Some(Transition::Start(shared.clone()));
         Box::pin(shared)
+    }
+
+    pub fn debug_control(&mut self, control: c::DebugControl) -> Reply<StopRequested> {
+        {
+            let state = self.session.lock();
+            if let Err(e) = state.available() {
+                return done(Err(e));
+            }
+            if !state.debug
+                || state.debug_token != Some(control.token)
+                || state
+                    .active
+                    .as_ref()
+                    .is_none_or(|run| run.run != control.run)
+            {
+                return done(Err(ClientError::NotReady));
+            }
+        }
+        self.simple(c::Method::DebugControl, &control, Lane::Normal)
     }
 
     /// Urgent acceptance only. The Finished event, not this reply, ends the run.

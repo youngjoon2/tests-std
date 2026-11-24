@@ -205,6 +205,8 @@
 
 무장 중 기록 실패 열은 엔진에 저장 실패 사건을 넣고 이후 권한과 기록 효과를 검사한다. 유휴 제품 호스트에는 실행 파일이 없다. 실행 중 실제 파일 쓰기 실패는 `an_unwritable_live_record_drives_safety_without_a_tail_or_another_run`에서 통전 의도 기록 뒤에 파일을 잠가 재현한다. 살아 있는 호스트의 본문 거부·기한·종료·EOF는 `running_read_refused_silent_exited_or_interrupted_preserves_the_cause_and_disarms`가 원인, 끝 상태, 잠금, 후속 실행을 검사한다. 표준 드라이버의 건강·보호·워치독 바이트와 질의 순서는 `arming_queries_health_and_writes_then_reads_each_protection_and_watchdog`에서 확인한다.
 
+표준 드라이버의 열기에서 O가 이미 장비에 도달한 채 응답이 깨진 경우는 `bus_on_is_recorded_before_the_byte_reply_and_only_an_independent_off_read_clears_it`가 검사한다. 무장 중 `malformed_protection_and_watchdog_readback_frames_cannot_authorize_the_resident_bench`는 보호와 워치독 되읽기에 잘린 프레임과 필드가 하나 더 있는 프레임을 넣는다. `out_of_range_device_bytes_restore_each_protection_before_refusing_arm`은 정상 프레임에 실린 OVP·OCP·워치독의 허용 범위 초과를 확인한다. 프로세스 결함 표의 기한·종료·거부에는 장비별 첫 실패의 원인과 현재 세대의 채널 상태를 각각 단언한다.
+
 ### 호스트가 판단하는 위치와 수명 경계
 
 | 위치 | 입력·권한·소유권 결함 | 기한이나 늦은 관찰 | 저장·채널 확인 결함 |
@@ -214,8 +216,11 @@
 | 무장 결정 | `identity_pack_and_permit_failures_cannot_start_protection_calls` | `first_test_start_observes_the_deadline_from_arm_completion` | `unreadable_protection_and_unverified_safety_need_independent_approvals` |
 | 선택 세대·저장본 지문 | `only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end` | `idle_bench_binds_its_actual_roles_before_test_selection_and_deadline_fences_start` | `a_refused_bench_run_keeps_the_armed_connection_for_a_human_close` |
 | 무장 유지와 유휴 통로 유실 | `explicit_safety_while_idle_revokes_once` | `keep_armed_extends_the_pre_start_deadline_until_its_new_boundary` · `idle_heartbeat_loss_drives_the_full_saved_plan_before_releasing_the_lock` | `idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock` |
+| 무장 중 사용자 안전 요청 | `safety_during_arming_cancels_the_pending_call_before_sending_safe` · `safety_requested_while_arming_cancels_the_device_exchange_before_safing` | `safety_during_arming_cancels_the_pending_call_before_sending_safe` | 해당 없음(실행 전) |
+| 두 창의 안전 키 | `both_windows_route_safety_once_and_connected_close_waits_for_host_confirmation` | 해당 없음(키 전달은 시계와 독립) | 같은 시험에서 호스트의 확인 뒤 창 닫기를 검사 |
+| 같은 채널 번호를 쓰는 다른 끝점 | `two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence` | 해당 없음(배선 식별은 시계와 독립) | 같은 시험에서 끝점마다 직접 확인한 채널만 인정 |
 | 실행 중 사용자 안전 요청 | `explicit_safety_during_run_revokes_once` | `a_body_reply_delivered_after_cancel_cannot_confirm_safety_or_rearm_the_session` | `an_unwritable_live_record_drives_safety_without_a_tail_or_another_run` |
-| 끝 안전 중 사용자 요청 | `explicit_safety_during_end_readback_revokes_once` | `a_late_safe_confirmation_after_host_replacement_cannot_close_the_new_connection` | `cancel_reopen_and_restoring_the_plan_fail_on_the_affected_connection_only` |
+| 끝 안전 중 사용자 요청 | `explicit_safety_during_end_readback_revokes_once` | `a_request_during_end_readback_rejects_old_confirmation_and_checks_reopen_and_restored_plan` | `a_request_during_end_readback_rejects_old_confirmation_and_checks_reopen_and_restored_plan` |
 | 닫기·배선 변경 | `switching_wiring_requires_current_confirmation_of_each_wired_channel` | `a_late_safe_confirmation_after_host_replacement_cannot_close_the_new_connection` | `unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes` |
 | 무인 허가 발급 | `an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call` · `changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant` | `issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role` | `a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes` |
 | EOF 관찰 경합 | 해당 없음(EOF 뒤에 호스트가 새 장비 명령을 보내지 않음) | `delayed_eof_consumer_keeps_all_eight_frames_and_nine_diagnostic_lines_in_both_pipe_orders` | `ascii_and_hex_eof_finish_all_eight_channels_with_the_observer_paused_until_exit` |

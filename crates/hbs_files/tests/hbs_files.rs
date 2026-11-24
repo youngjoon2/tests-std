@@ -71,3 +71,6 @@ mod trees;
 #[cfg(feature = "fixtures")]
 mod user_place;
 mod values;
+
+#[cfg(windows)]
+mod install;

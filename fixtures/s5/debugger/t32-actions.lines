@@ -1,0 +1,11 @@
+hbs-debugger-operations 1 t32
+settings|{"api_library":"@DLL@"}
+write16|{"addr":{"as":"address","value":"4096"},"value":{"as":"int","value":"4660"}}
+write_outside|{"addr":{"as":"address","value":"4099"},"value":{"as":"int","value":"4660"}}
+address_wide|{"addr":{"as":"address","value":"4294967296"}}
+reg_read|{"name":{"as":"text","value":"counter"}}
+reg_write|{"name":{"as":"text","value":"counter"},"value":{"as":"int","value":"13330"}}
+forbidden_register|{"name":{"as":"text","value":"position"},"value":{"as":"int","value":"1"}}
+scalar|"value":"4660"
+eof_bound|"eof_deadline_ms"
+latency_bound|"latency_bound_ms"

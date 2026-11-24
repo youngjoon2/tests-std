@@ -107,6 +107,20 @@ impl ControlEvents {
         if let Some(end) = &state.end {
             return Err(ClientError::Ended(end.clone()));
         }
+        if c::Method::parse(method) == Some(c::Method::MonitorChanged) {
+            if !state.ready
+                || !state
+                    .targets
+                    .contains(&crate::Known::Known(crate::Target::Bench))
+            {
+                return Err(codec::unexpected(message));
+            }
+            let update: c::MonitorUpdate = codec::body(message, "params")?;
+            if update.session == 0 || update.sequence == 0 {
+                return Err(codec::unexpected(message));
+            }
+            return Ok(ClientEvent::Monitor(std::sync::Arc::new(update)));
+        }
         if c::Method::parse(method) == Some(c::Method::BenchChanged) {
             let observation: c::BenchObservation = codec::body(message, "params")?;
             if !state.ready
@@ -123,6 +137,18 @@ impl ControlEvents {
             return Err(codec::unexpected(message));
         };
         match c::Method::parse(method) {
+            Some(c::Method::DebugChanged) => {
+                let debug: c::DebugChanged = codec::body(message, "params")?;
+                if !state.debug
+                    || debug.run != active.run
+                    || debug.target != active.target
+                    || state.debug_token.is_some_and(|n| n >= debug.token)
+                {
+                    return Err(codec::unexpected(message));
+                }
+                state.debug_token = Some(debug.token);
+                Ok(ClientEvent::Debug(std::sync::Arc::new(debug)))
+            }
             Some(c::Method::Progress) => {
                 let progress: Progress = codec::body(message, "params")?;
                 if progress.run != active.run || progress.target != active.target {
@@ -139,6 +165,8 @@ impl ControlEvents {
                     return Err(codec::unexpected(message));
                 }
                 state.active = None;
+                state.debug = false;
+                state.debug_token = None;
                 Ok(ClientEvent::Finished(finished))
             }
             _ => Err(codec::unexpected(message)),

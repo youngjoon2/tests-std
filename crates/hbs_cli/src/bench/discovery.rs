@@ -39,7 +39,6 @@ pub(crate) fn discover(
         install,
     )?;
     if !package
-        .descriptor
         .driver
         .transports
         .iter()
@@ -51,7 +50,7 @@ pub(crate) fn discover(
         )));
     }
     let mut host = EndpointHost::new();
-    host.launch(package.launch).map_err(CliError::Link)?;
+    let _pinned = package.launch(root, &mut host)?;
     let answer = (|| {
         let init = connection::exchange(
             &mut host,
@@ -60,18 +59,27 @@ pub(crate) fn discover(
             err,
         )?;
         reply::initialization(&init, &package.initialize.manifest_sha256)
-            .map_err(|e| error(e.reason(HostLimits::PRODUCT.sim_reply)))?;
+            .map_err(|e| connection::exchange_failure(&name, &e))?;
         let message = connection::exchange(
             &mut host,
             &name,
             ControlRequest::Discover(query.clone()),
             err,
         )?;
-        let raw = message
-            .field("result")
-            .ok_or_else(|| error(message.raw()))?;
-        let body = device::DiscoveryResult::decode(raw)
-            .map_err(|e| error(format!("탐색 응답: {e:?} · {}", message.raw())))?;
+        let raw = message.field("result").ok_or_else(|| {
+            super::reported(
+                control::ErrorKind::InvalidRequest,
+                message.raw(),
+                message.raw(),
+            )
+        })?;
+        let body = device::DiscoveryResult::decode(raw).map_err(|_| {
+            super::reported(
+                control::ErrorKind::InvalidRequest,
+                message.raw(),
+                message.raw(),
+            )
+        })?;
         if !body.unknown_fields.is_empty() {
             return Err(error(format!(
                 "탐색 응답을 해석할 수 없음: {}",
@@ -83,9 +91,10 @@ pub(crate) fn discover(
             match candidate_address(&candidate.address, &query.transport) {
                 Ok(()) => true,
                 Err(reason) => {
-                    found
-                        .issues
-                        .push(format!("{} · {reason}", candidate.address));
+                    let mut issue = control::DiscoveryIssue::new(reason);
+                    issue.address = Some(candidate.address.clone());
+                    issue.transport = Some(query.transport.clone());
+                    found.issues.push(issue);
                     false
                 }
             }
@@ -96,31 +105,47 @@ pub(crate) fn discover(
         Ok(found)
     })();
     let states = host.finish(HostLimits::PRODUCT.reap, err);
-    if states.iter().any(|(_, state)| {
-        !matches!(
-            state,
-            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
-        )
-    }) {
-        return Err(error(format!(
-            "탐색 드라이버 종료: {states:?} · {answer:?}"
+    for (_, state) in states {
+        let detail = match state {
+            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) }) => continue,
+            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(code) }) => code.to_string(),
+            hbs_rpc::Reaped::Exited(_) => "driver_exit_unknown".into(),
+            hbs_rpc::Reaped::StillRunning => "driver_still_running".into(),
+            hbs_rpc::Reaped::Failed(e) => e.detail,
+        };
+        super::line(err, format!("탐색 드라이버 종료 · {detail}"))?;
+        return answer.and(Err(CliError::BenchRequest(
+            control::ErrorKind::Io,
+            Some(detail),
         )));
     }
     answer
 }
 
-fn candidate_address(text: &str, expected: &str) -> Result<(), String> {
-    let (kind, rest) = text
-        .split_once(':')
-        .ok_or_else(|| "주소에 전송 종류가 없음".to_owned())?;
+fn candidate_address(text: &str, expected: &str) -> Result<(), control::DiscoveryIssueKind> {
+    use control::DiscoveryIssueKind as K;
+    use hbs_bench::AddressProblem as P;
+    let (kind, rest) = text.split_once(':').ok_or(K::TransportMissing)?;
     if kind != expected {
-        return Err(format!("요청한 전송 {expected}와 다름"));
+        return Err(K::TransportMismatch);
     }
-    let transport = Name::new(kind).ok_or_else(|| format!("전송 이름 오류 · {kind}"))?;
+    let transport = Name::new(kind).ok_or(K::TransportUnknown)?;
     hbs_bench::TransportAddress::read(&hbs_bench::Address {
         transport,
-        rest: rest.to_owned(),
+        rest: rest.into(),
     })
     .map(|_| ())
-    .map_err(|why| format!("{why:?}"))
+    .map_err(|why| match why {
+        P::TransportUnknown => K::TransportUnknown,
+        P::UsbIdentity => K::UsbIdentity,
+        P::SerialForm => K::SerialForm,
+        P::ComNumberRange => K::ComNumberRange,
+        P::TcpForm => K::TcpForm,
+        P::HostName => K::HostName,
+        P::Ipv6Host => K::Ipv6Host,
+        P::HostForm => K::HostForm,
+        P::Ipv4Form => K::Ipv4Form,
+        P::PortForm => K::PortForm,
+        P::PortRange => K::PortRange,
+    })
 }

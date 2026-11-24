@@ -148,6 +148,17 @@ impl Shape for c::BenchEvidence {
                 spelling("clock", clock, ClockName::as_str, ClockName::parse)?,
             );
         }
+        if let Some(reason) = &self.unavailable {
+            out.string(
+                "unavailable",
+                spelling(
+                    "unavailable",
+                    reason,
+                    c::EvidenceAbsence::as_str,
+                    c::EvidenceAbsence::parse,
+                )?,
+            );
+        }
         if let Some(detail) = &self.detail {
             out.string("detail", detail);
         }
@@ -175,6 +186,10 @@ impl Shape for c::BenchEvidence {
             clock: f
                 .opt("clock")
                 .map(|v| known_of(v, "clock", ClockName::parse))
+                .transpose()?,
+            unavailable: f
+                .opt("unavailable")
+                .map(|v| known_of(v, "unavailable", c::EvidenceAbsence::parse))
                 .transpose()?,
             detail: f.opt_string("detail")?,
         })

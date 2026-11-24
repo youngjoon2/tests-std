@@ -30,10 +30,12 @@ struct Choices {
     dut: Option<Arc<Path>>,
     selected_target: Option<Target>,
     connected: bool,
+    debug: bool,
+    pause_on_failure: bool,
 }
 impl TreeSource for Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.profiles.len() + 2
+        self.scopes.len() + self.profiles.len() + 4
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
         let (label, detail, icon) = if let Some(c) = self.scopes.get(i) {
@@ -50,6 +52,21 @@ impl TreeSource for Choices {
                 format!("DUT 프로필 · {}", p.display()),
                 (self.dut.as_ref() == Some(p)).then(|| "선택됨".into()),
                 Icon::File,
+            )
+        } else if i >= self.scopes.len() + self.profiles.len() + 2 {
+            let (label, selected) = match i - self.scopes.len() - self.profiles.len() {
+                2 => ("디버그 실행", self.debug),
+                3 => ("실패나 오류가 나면 정리 전에 멈춤", self.pause_on_failure),
+                _ => return None,
+            };
+            (
+                label.to_owned(),
+                Some(if selected {
+                    "선택됨".into()
+                } else {
+                    "선택 안 됨".into()
+                }),
+                Icon::Info,
             )
         } else {
             let target = match i.checked_sub(self.scopes.len() + self.profiles.len())? {
@@ -326,6 +343,8 @@ pub fn create_run_settings(
                 focus_handle(tab_index + 2, cx),
             ],
             frame: RunSettingsFrame {
+                debug: false,
+                pause_on_failure: false,
                 choices: None,
                 scope: None,
                 profiles: None,
@@ -414,6 +433,8 @@ impl RunSettingsView {
                         profiles,
                         generation,
                         selected: this.frame.scope.clone(),
+                        debug: this.frame.debug,
+                        pause_on_failure: this.frame.pause_on_failure,
                         dut: this.frame.dut.clone(),
                         selected_target: selected,
                         connected,
@@ -471,6 +492,11 @@ impl RunSettingsView {
             .any(|c| c.scope.as_ref() == Some(&scope) && c.availability == ActionState::Enabled)
         {
             return Err(error("고를 수 없는 범위"));
+        }
+        if let Some(doc) = self.document {
+            self.services.documents.update(cx, |docs, cx| {
+                docs.select_debug_scope(doc, launch::debug_selection(&scope), cx)
+            });
         }
         self.frame.scope = Some(scope.clone());
         self.publish(
@@ -583,7 +609,14 @@ impl RunSettingsView {
             .clone()
             .ok_or_else(|| error("고른 범위 없음"))?;
         self.frame.message = None;
-        self.launch.update(cx, |l, cx| l.confirm(doc, scope, cx))
+        self.launch.update(cx, |l, cx| {
+            l.confirm(
+                doc,
+                scope,
+                self.frame.debug.then_some(self.frame.pause_on_failure),
+                cx,
+            )
+        })
     }
     fn traverse_controls(
         &mut self,
@@ -646,6 +679,31 @@ impl RunSettingsView {
             }
         } else if let Some(p) = self.choices.profiles.get(i - self.choices.scopes.len()) {
             self.select_dut(p.clone(), cx)
+        } else if i >= self.choices.scopes.len() + self.choices.profiles.len() + 2 {
+            if self.launch.read(cx).work.is_some() {
+                Err(error("실행 준비 중"))
+            } else {
+                if i == self.choices.scopes.len() + self.choices.profiles.len() + 2 {
+                    self.frame.debug = !self.frame.debug;
+                    if !self.frame.debug {
+                        self.frame.pause_on_failure = false;
+                    }
+                } else {
+                    self.frame.pause_on_failure = !self.frame.pause_on_failure;
+                    if self.frame.pause_on_failure {
+                        self.frame.debug = true;
+                    }
+                }
+                self.publish(
+                    Choices {
+                        debug: self.frame.debug,
+                        pause_on_failure: self.frame.pause_on_failure,
+                        ..(*self.choices).clone()
+                    },
+                    cx,
+                );
+                Ok(())
+            }
         } else {
             let target = if i == self.choices.scopes.len() + self.choices.profiles.len() {
                 Target::Simulation

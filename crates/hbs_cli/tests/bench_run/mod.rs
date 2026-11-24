@@ -132,9 +132,12 @@ cooler='fan'
             .unwrap();
     }
     fn permit(&self) {
+        self.permit_with_watchdog_exception(true);
+    }
+    fn permit_with_watchdog_exception(&self, without_watchdog: bool) {
         self.verify_safety();
         let mut permit = f::permit();
-        permit.without_watchdog = true;
+        permit.without_watchdog = without_watchdog;
         permit.binding = m::PermitBinding {
             safety_digest: hbs_files::digest(FINGERPRINT.as_bytes()),
             bench: name("example"),
@@ -834,4 +837,38 @@ fn a_preopen_effect_must_reach_the_output_before_identification_io() {
             .nth(1),
         Some("ID?")
     );
+}
+
+#[test]
+fn development_pack_refuses_the_unattended_bench_before_open_and_records_the_pin() {
+    use hbs_record::{EventBody, PackItem, RunFlag};
+    let folder = hbs_testkit::scratch_dir("development-unattended");
+    let case = Case::new(&folder);
+    let mut trust = f::trust_demo_v2();
+    trust.entries[0].development_folder =
+        Some(hbs_files::project_pack_place(&case.project).join("demo"));
+    let digest = trust.entries[0].digest.clone();
+    f::write_trust(&case.root, &trust).unwrap();
+    case.permit();
+    let req = case.request(1, START, "runs");
+    let (_, err) = case.run(&req, ExitCode::Errored);
+    assert!(err.contains("개발 중"), "{err}");
+    let directory = support::run_folder(&req.run.out);
+    let r = hbs_run_store::read_run(&directory).unwrap();
+    let EventBody::Header(header) = &r.events[0].body else {
+        panic!("missing header")
+    };
+    assert!(
+        header
+            .flags
+            .iter()
+            .any(|f| f == RunFlag::DevelopmentPack.as_str())
+    );
+    assert!(header.packs.iter().any(|p|matches!(p,PackItem::Pack(item) if item.id.as_str()=="demo" && item.state=="development" && item.digest==digest)));
+    assert!(r.events.iter().any(|e|matches!(&e.body,EventBody::Refused(r) if r.preflight.iter().any(|e|e.kind=="pack-not-allowed"))));
+    assert!(matches!(r.events.last().unwrap().body, EventBody::Tail));
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    assert!(store.device_locks().unwrap().is_empty());
+    assert!(store.survivors().unwrap().is_empty());
+    fs::remove_dir_all(folder).unwrap();
 }

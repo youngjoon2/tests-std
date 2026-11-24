@@ -1,0 +1,291 @@
+//! Prepare fixed-height observation rows and numeric levels on the background executor.
+use hbs_schema::{ClockName, Origin, Source};
+use hbs_station::{
+    EvidenceValue as V, Known,
+    monitor::{MonitorReading, MonitorSnapshot},
+};
+use hbs_ui::debug_display::{STRIP_SAMPLES_MAX, StripSample, StripSeries};
+use std::{
+    collections::{BTreeMap, HashSet, VecDeque},
+    sync::Arc,
+};
+
+pub type Levels = HashSet<(String, String)>;
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub label: String,
+    pub strip: Option<StripSeries>,
+}
+#[derive(Default)]
+struct Series {
+    label: String,
+    unit: Option<String>,
+    provenance: Option<(Known<Origin>, Known<Source>, Known<ClockName>)>,
+    samples: VecDeque<StripSample>,
+    trimmed: bool,
+    last_batch: u64,
+}
+impl Series {
+    fn add(&mut self, sample: StripSample) {
+        if self.samples.len() == STRIP_SAMPLES_MAX {
+            self.samples.pop_front();
+            self.trimmed = true;
+        }
+        self.samples.push_back(sample);
+    }
+    fn gap(&mut self) {
+        if self.samples.back().is_some_and(|s| *s != StripSample::Gap) {
+            self.add(StripSample::Gap);
+        }
+    }
+}
+fn known<T>(value: &Known<T>, word: impl FnOnce(&T) -> &'static str) -> String {
+    match value {
+        Known::Known(v) => word(v).to_string(),
+        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+    }
+}
+fn clock(c: &ClockName) -> &'static str {
+    match c {
+        ClockName::Engine => "엔진",
+        ClockName::Virtual => "가상",
+        ClockName::Adapter => "어댑터",
+        ClockName::Device => "장비",
+    }
+}
+fn value(value: Option<&V>) -> String {
+    match value {
+        None => "알 수 없음".into(),
+        Some(V::Text(s)) => s.clone(),
+        Some(V::Integer(n)) => n.to_string(),
+        Some(V::Quantity { value, unit }) => format!("{value} {unit}"),
+        Some(V::Bool(b)) => b.to_string(),
+        Some(V::List(items)) => items.join(" · "),
+        Some(V::Range { first, last }) => format!("{first}..{last}"),
+        Some(V::Unrecognized { kind, raw }) => {
+            format!("이 버전이 모르는 값 {kind} · {}", raw.get())
+        }
+    }
+}
+fn origin(o: &Origin) -> &'static str {
+    match o {
+        Origin::Measured => "측정",
+        Origin::Commanded => "지령",
+        Origin::CommandedUnconfirmed => "지령(미확인)",
+        Origin::Acknowledged => "응답 확인",
+        Origin::SetpointReadback => "설정값 되읽기",
+        Origin::Unknown => "알 수 없음",
+    }
+}
+fn level(r: &MonitorReading) -> Option<(String, f64)> {
+    match r.value.as_ref()? {
+        V::Integer(n) => Some((String::new(), *n as f64)),
+        V::Quantity { value, unit } => Some((
+            unit.clone(),
+            value.mantissa() as f64 / 10f64.powi(i32::from(value.scale())),
+        )),
+        _ => None,
+    }
+}
+pub fn rows(s: &MonitorSnapshot, levels: &Levels) -> Vec<Row> {
+    let mut series: BTreeMap<(String, String, String), Series> = BTreeMap::new();
+    let Some(latest) = s.batches.back() else {
+        return Vec::new();
+    };
+    let mut sequence: Option<u64> = None;
+    let mut lost_at = 0;
+    let mut failed_at = BTreeMap::new();
+    let mut console = Vec::new();
+    for batch in &s.batches {
+        if batch.lost != 0 || sequence.is_some_and(|n| n.checked_add(1) != Some(batch.sequence)) {
+            lost_at = batch.sequence;
+        }
+        sequence = Some(batch.sequence);
+        for r in &batch.readings {
+            let group = (r.role.clone(), r.reading.clone());
+            if r.value.is_none() && r.field.is_empty() {
+                failed_at.insert(group.clone(), batch.sequence);
+            }
+            let entry = series
+                .entry((group.0.clone(), group.1.clone(), r.field.clone()))
+                .or_default();
+            if entry.last_batch < lost_at
+                || failed_at
+                    .get(&group)
+                    .is_some_and(|&n| entry.last_batch <= n)
+            {
+                entry.gap();
+            }
+            entry.last_batch = batch.sequence;
+            let src = known(&r.source, |s| match s {
+                Source::Bench => "벤치 드라이버",
+                Source::Simulated => "시뮬레이션",
+            });
+            let age = match &latest.clock {
+                Known::Known(clock) => r.age(*clock, latest.at),
+                _ => None,
+            }
+            .map_or_else(|| "알 수 없음".into(), |n| format!("{} ns", n.0));
+            let interval = r.interval.map_or_else(
+                || "구간 없음".into(),
+                |t| {
+                    format!(
+                        "{}..{} ns",
+                        t.earliest
+                            .map_or_else(|| "알 수 없음".into(), |n| n.0.to_string()),
+                        t.latest.0
+                    )
+                },
+            );
+            entry.label = format!(
+                "{}.{}.{} · {} · {} · {} · {} 시계 {} · 나이 {} ({} 시계 {} ns 기준)",
+                r.role,
+                r.reading,
+                r.field,
+                value(r.value.as_ref()),
+                known(&r.origin, origin),
+                src,
+                known(&r.clock, clock),
+                interval,
+                age,
+                known(&latest.clock, clock),
+                latest.at.0
+            );
+            let provenance = (r.origin.clone(), r.source.clone(), r.clock.clone());
+            if entry.provenance.as_ref().is_some_and(|v| v != &provenance) {
+                entry.gap();
+            }
+            entry.provenance = Some(provenance);
+            if levels.contains(&group)
+                && let Some((unit, n)) = level(r)
+            {
+                if entry.unit.as_ref().is_some_and(|v| v != &unit) {
+                    entry.samples.clear();
+                    entry.trimmed = true;
+                }
+                entry.unit = Some(unit);
+                entry.add(StripSample::Level(n));
+            } else {
+                entry.gap();
+            }
+        }
+        for line in &batch.console {
+            console.push(Row {
+                label: format!(
+                    "콘솔 · {} 시계 {} ns · {line}",
+                    known(&batch.clock, clock),
+                    batch.at.0
+                ),
+                strip: None,
+            });
+        }
+    }
+    let mut out = Vec::new();
+    if s.evicted != 0 || s.missing_batches != 0 || s.reported_loss != 0 {
+        out.push(Row {
+            label: format!(
+                "모니터 · 유실된 배치 {} · 보고된 유실 {} · 보관 범위 밖 배치 {}",
+                s.missing_batches, s.reported_loss, s.evicted
+            ),
+            strip: None,
+        });
+    }
+    for ((role, reading, _), mut series) in series {
+        if series.last_batch < lost_at
+            || failed_at
+                .get(&(role, reading))
+                .is_some_and(|&n| series.last_batch <= n)
+        {
+            series.gap();
+        }
+        if series.trimmed {
+            series.label.push_str(" · 일부 표본은 띠의 보관 범위 밖");
+        }
+        let strip = if series.samples.is_empty() {
+            None
+        } else {
+            match StripSeries::new(Arc::from(series.samples.into_iter().collect::<Vec<_>>())) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    series.label.push_str(&format!(" · 띠를 쓸 수 없음({e:?})"));
+                    None
+                }
+            }
+        };
+        out.push(Row {
+            label: series.label,
+            strip,
+        });
+    }
+    out.extend(console);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_schema::{Nanos, TimeInterval};
+    use hbs_station::monitor::MonitorUpdate;
+    fn batch(seq: u64, at: u64, clock: ClockName, value: i128) -> Arc<MonitorUpdate> {
+        Arc::new(MonitorUpdate {
+            session: 2,
+            sequence: seq,
+            clock: Known::Known(ClockName::Engine),
+            at: Nanos(at),
+            lost: 0,
+            console: Vec::new(),
+            readings: vec![MonitorReading {
+                role: "cooler".into(),
+                reading: "speed".into(),
+                field: "level".into(),
+                value: Some(V::Integer(value)),
+                origin: Known::Known(Origin::Measured),
+                source: Known::Known(Source::Bench),
+                clock: Known::Known(clock),
+                interval: Some(TimeInterval {
+                    earliest: None,
+                    latest: Nanos(at - 2),
+                }),
+            }],
+        })
+    }
+    #[test]
+    fn missing_batch_breaks_the_strip_and_cross_clock_age_stays_unknown() {
+        let levels = Levels::from([("cooler".into(), "speed".into())]);
+        let mut snap = MonitorSnapshot {
+            session: Some(2),
+            missing_batches: 1,
+            ..Default::default()
+        };
+        snap.batches.extend([
+            batch(1, 10, ClockName::Engine, 8),
+            batch(3, 24, ClockName::Engine, 11),
+        ]);
+        let built = rows(&snap, &levels);
+        assert!(built[0].label.contains("유실된 배치 1"));
+        let row = &built[1];
+        assert!(
+            row.label.contains("측정 · 벤치 드라이버")
+                && row.label.contains("나이 2 ns")
+                && row.label.contains("알 수 없음..22 ns")
+        );
+        assert_eq!(
+            row.strip.as_ref().unwrap().samples(),
+            &[
+                StripSample::Level(8.),
+                StripSample::Gap,
+                StripSample::Level(11.)
+            ]
+        );
+        snap.batches.push_back(batch(4, 27, ClockName::Device, 22));
+        let changed = rows(&snap, &levels);
+        assert!(
+            changed[1].label.contains("장비 시계") && changed[1].label.contains("나이 알 수 없음")
+        );
+        assert_eq!(
+            &changed[1].strip.as_ref().unwrap().samples()[3..],
+            &[StripSample::Gap, StripSample::Level(22.)]
+        );
+        assert!(rows(&snap, &Levels::new())[1].strip.is_none());
+    }
+}

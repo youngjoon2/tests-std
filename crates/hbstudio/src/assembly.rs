@@ -21,6 +21,8 @@ mod bench;
 mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
+#[path = "assembly_live_line.rs"]
+mod live_line;
 #[path = "assembly_nav_line.rs"]
 mod nav_line;
 #[path = "assembly_quit.rs"]
@@ -31,6 +33,8 @@ mod register;
 mod run;
 #[path = "assembly_selection.rs"]
 mod selection;
+#[path = "assembly_stage5.rs"]
+mod stage5;
 #[path = "assembly_tabs.rs"]
 mod tabs;
 #[path = "assembly_welcome.rs"]
@@ -219,6 +223,7 @@ pub struct Assembly {
     tabs: HashMap<DocumentId, OpenTab>,
     /// The open requests that wait for their answer, with what to do with it.
     opens: HashMap<OpenRequest, Opening>,
+    live_line: live_line::LiveLine,
     line_navigation: nav_line::LineNavigation,
     /// Documents that opened before the main window, shown when it opens.
     early: Vec<(DocumentId, NavTarget)>,
@@ -255,6 +260,7 @@ impl Assembly {
     /// registration.
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
         hbs_shell::install_keymap(cx);
+        hbs_shell::install_debug_keymap(cx);
         hbs_view_settings::install_keymap(cx);
         hbs_ui::install_text_input_keymap(cx).map_err(|text| StartError::Keymap(text.into()))?;
         let folders = inputs.folders().clone();
@@ -414,6 +420,7 @@ impl Assembly {
             applied: None,
             tabs: HashMap::new(),
             opens: HashMap::new(),
+            live_line: Default::default(),
             line_navigation: nav_line::LineNavigation::default(),
             early: Vec::new(),
             restore: None,
@@ -551,6 +558,7 @@ impl Assembly {
     /// `NavigatorEvent::Requested` does. A refused or failed open is a notice and opens no
     /// tab.
     pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>) {
+        self.live_line.supersede();
         self.line_navigation.latest = None;
         self.open(path, target, Purpose::Navigate, cx);
     }

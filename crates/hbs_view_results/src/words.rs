@@ -147,3 +147,36 @@ pub(crate) fn link(l: &LinkState) -> String {
         LinkState::Unavailable(s) => format!("쓸 수 없음({s})"),
     }
 }
+
+pub(crate) fn manual(n: u64, src: Source, m: &hbs_record::ManualEvent) -> String {
+    use hbs_record::{ManualMember, ManualOutcome};
+    let (kind, name) = match &m.member {
+        ManualMember::Read(name) => ("읽기", name),
+        ManualMember::Verb(name) => ("동사", name),
+    };
+    let args = m
+        .args
+        .iter()
+        .map(|(n, v)| format!("{}={}", n.as_str(), value(v)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let outcome = match &m.outcome {
+        ManualOutcome::Requested => "요청".into(),
+        ManualOutcome::Issued { outcome, detail: d } => d.as_ref().map_or_else(
+            || outcome.as_str().to_owned(),
+            |d| format!("{} · {}", outcome.as_str(), detail(d)),
+        ),
+        ManualOutcome::Refused(e) => format!("거부 · {e:?}"),
+    };
+    let pos = m
+        .halted_token
+        .map_or_else(|| "유휴".into(), |t| format!("정지 토큰 {t}"));
+    format!(
+        "기록 · 사건 {n} · {} · {kind} {}.{}({args}) · {outcome} · {pos} · {} 시계 {} ns",
+        source(src),
+        m.role.as_str(),
+        name.as_str(),
+        clock(m.clock),
+        m.at.0
+    )
+}

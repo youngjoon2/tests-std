@@ -75,8 +75,8 @@ pub(crate) enum SafeFit {
 }
 
 /// Something a line asks of a role.
-enum Use<'p> {
-    Code(&'p hbs_catalog::CommandId),
+pub(crate) enum Use<'p> {
+    Code(&'p hbs_catalog::CommandId, &'p [(Name, Name)]),
     Invoke(&'p hbs_plan::Invoke),
     Observe(&'p ObservedReading),
     Start(&'p hbs_plan::PlanStart),
@@ -94,7 +94,7 @@ impl Use<'_> {
             Use::Observe(reading) => Some(&reading.role),
             Use::Start(start) => Some(&start.role),
             Use::Bound(role) => Some(role),
-            Use::Code(_) | Use::Unknown => None,
+            Use::Code(..) | Use::Unknown => None,
         }
     }
 }
@@ -120,7 +120,7 @@ pub(crate) fn fit(
         });
     }
     for used in &uses {
-        if let Use::Code(id) = used
+        if let Use::Code(id, _) = used
             && !matches!(registry.command(&id.name),hbs_catalog::CommandLookup::Found(def) if def.id==**id && matches!(def.kind,hbs_catalog::CommandKind::Code{..}))
         {
             return Err(crate::run::unexpected(
@@ -147,7 +147,7 @@ pub(crate) fn fit(
     let destructive = |invoke: &hbs_plan::Invoke| needs_identity(plan, registry, invoke);
     let identify = if uses.iter().any(|used| match used {
         Use::Invoke(invoke) => destructive(invoke),
-        Use::Code(id) => hbs_plan::code_needs_identity(registry, id),
+        Use::Code(id, _) => hbs_plan::code_needs_identity(registry, id),
         _ => false,
     }) {
         dut.identify
@@ -275,7 +275,7 @@ fn role_fit(
             Use::Start(start) => kind
                 .stream(&start.stream)
                 .is_some_and(|stream| args_fit(&start.args, &stream.params)),
-            Use::Code(_) | Use::Bound(_) | Use::Unknown => true,
+            Use::Code(..) | Use::Bound(_) | Use::Unknown => true,
         });
     fits.then_some(RoleFit {
         role: role.role.clone(),
@@ -513,6 +513,29 @@ fn bind_identity(
         }
     };
     let bound = identity_check(condition, plan, registry).ok_or_else(|| mismatch(role))?;
+    resolve_identity(role, bound)
+}
+pub(crate) fn manual_identity(cx: &crate::run::Context) -> Result<Vec<IdentityCheck>, EngineError> {
+    cx.dut
+        .identify
+        .iter()
+        .map(|condition| {
+            let Operand::Reading { role, .. } = &condition.left else {
+                return Err(crate::run::unexpected(
+                    "manual identity condition has no declared role",
+                ));
+            };
+            let kind = cx.kind(&role.value)?;
+            let bound = hbs_plan::identity_check_for_type(condition, kind, cx.registry.units())
+                .ok_or_else(|| mismatch(&role.value))?;
+            resolve_identity(&role.value, bound)
+        })
+        .collect()
+}
+fn resolve_identity(
+    role: &Name,
+    bound: hbs_plan::IdentityCheck,
+) -> Result<IdentityCheck, EngineError> {
     // Every value of the bound test is written: nothing of the run fills it.
     let (test, _) = value::resolve_test(&bound.test, &Slots::new(0)).map_err(|_| mismatch(role))?;
     Ok(IdentityCheck {
@@ -542,7 +565,7 @@ fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
             PlanNodeKind::Step(step) => node_uses(&step.nodes, out),
             PlanNodeKind::Call(call) => {
                 if let hbs_plan::CallOrigin::Code { id } = &call.origin {
-                    out.push(Use::Code(id));
+                    out.push(Use::Code(id, &call.roles));
                 }
                 call.args
                     .iter()
@@ -648,7 +671,7 @@ fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
         ObservedSource::Code {
             id, args, roles, ..
         } => {
-            out.push(Use::Code(id));
+            out.push(Use::Code(id, roles));
             for (_, value) in args {
                 value_uses(value, out);
             }
@@ -669,6 +692,32 @@ fn uses(plan: &Plan) -> Vec<Use<'_>> {
             test_uses(test, &mut out);
         }
         node_uses(&scope.teardown, &mut out);
+    }
+    out
+}
+
+/// Uses actually reachable from the selection, including commands in a reading,
+/// a test-head watch or a window and the setup/teardown of each active file.
+pub(crate) fn selected_uses(runnable: &RunnablePlan) -> Vec<Use<'_>> {
+    let plan = runnable.plan();
+    let mut out = Vec::new();
+    for scope in plan.scopes() {
+        let mut chosen = scope
+            .tests
+            .clone()
+            .filter_map(|index| {
+                plan.tests().get(index).filter(|test| {
+                    test.skip.is_none() && runnable.selected().binary_search(&index).is_ok()
+                })
+            })
+            .peekable();
+        if chosen.peek().is_some() {
+            node_uses(&scope.setup, &mut out);
+            for test in chosen {
+                test_uses(test, &mut out);
+            }
+            node_uses(&scope.teardown, &mut out);
+        }
     }
     out
 }
@@ -704,7 +753,7 @@ fn open_roles(
     let mut runs = |used: &[Use<'_>], run: &mut Vec<Name>| {
         identify |= used.iter().any(|used| match used {
             Use::Invoke(invoke) => destructive(invoke),
-            Use::Code(id) => hbs_plan::code_needs_identity(registry, id),
+            Use::Code(id, _) => hbs_plan::code_needs_identity(registry, id),
             _ => false,
         });
         run.extend(used.iter().filter_map(Use::role).cloned());

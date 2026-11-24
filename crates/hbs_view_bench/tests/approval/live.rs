@@ -249,7 +249,7 @@ async fn product_engine_evidence_is_painted_before_and_after_protection_readback
         ("보호 요청", vec!["16 V"]),
         ("보호 요청", vec!["3 A"]),
         ("보호 되읽기", vec!["protection_state"]),
-        ("안전 계획 저장", vec!["true"]),
+        ("안전 계획 저장", vec!["관찰 저장됨"]),
         ("최악의 안전화 시간", vec![" ms"]),
         ("안전 목표", vec!["off"]),
         ("안전 확인 기한", vec![" ms"]),

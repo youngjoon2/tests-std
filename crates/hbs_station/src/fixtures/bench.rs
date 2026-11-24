@@ -9,6 +9,11 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 pub type BenchAnswer<T> = oneshot::Sender<Result<T, ClientError>>;
 pub enum BenchCall {
+    Observe(BenchConnection, BenchAnswer<BenchConnection>),
+    Manual(
+        hbs_engine_client::ManualRequest,
+        BenchAnswer<hbs_engine_client::ManualResult>,
+    ),
     Discover(DiscoveryQuery, BenchAnswer<DiscoveryResult>),
     Inspect(BenchFiles, BenchAnswer<BenchObservation>),
     Connect(BenchFiles, BenchAnswer<BenchObservation>),
@@ -34,6 +39,15 @@ impl BenchBarrier {
     }
 }
 impl BenchControl for BenchBarrier {
+    fn observe(&mut self, connection: &BenchConnection) -> Reply<BenchConnection> {
+        self.send(|reply| BenchCall::Observe(connection.clone(), reply))
+    }
+    fn manual(
+        &mut self,
+        data: &hbs_engine_client::ManualRequest,
+    ) -> Reply<hbs_engine_client::ManualResult> {
+        self.send(|answer| BenchCall::Manual(data.clone(), answer))
+    }
     fn discover(&mut self, data: &DiscoveryQuery) -> Reply<DiscoveryResult> {
         self.send(|answer| BenchCall::Discover(data.clone(), answer))
     }

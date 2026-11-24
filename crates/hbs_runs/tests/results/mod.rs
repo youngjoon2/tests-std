@@ -60,6 +60,65 @@ async fn original_results_and_file_scopes_survive_reopening(cx: &mut TestAppCont
         fs::copy(repo.join(dir).join(format!("{stem}.run.jsonl")), &file)
             .unwrap_or_else(|error| panic!("{error:?}"));
         let first = open(&service, &scratch, &mut events, cx).await;
+        if stem == "s3_cycle" {
+            use hbs_runs::debug::{DebugCommand, RecordedLimit, RecordedPlace};
+            use std::collections::HashSet;
+            let mut walk = first.recorded_walk().unwrap();
+            let group = walk.points().iter().position(|p| p.number == 11).unwrap();
+            assert!(walk.select(group));
+            assert_eq!(walk.current().unwrap().place, RecordedPlace::ScopeStart);
+            let mut over = walk.clone();
+            let mut again = walk.clone();
+            assert_eq!(
+                walk.advance(DebugCommand::Pause, &HashSet::new()),
+                Err(RecordedLimit::NothingRunning)
+            );
+            let inner = walk.advance(DebugCommand::StepIn, &HashSet::new()).unwrap();
+            assert_eq!((inner.number, inner.step.as_ref().unwrap().line), (12, 8));
+            let mut bp = inner.step.clone().unwrap();
+            bp.path
+                .retain(|p| !matches!(p, hbs_schema::ScopeSeg::Iter(_)));
+            let stops = HashSet::from([bp]);
+            assert_eq!(
+                again
+                    .advance(DebugCommand::Continue, &stops)
+                    .unwrap()
+                    .number,
+                12
+            );
+            assert!(
+                again
+                    .advance(DebugCommand::Continue, &stops)
+                    .unwrap()
+                    .step
+                    .as_ref()
+                    .unwrap()
+                    .path
+                    .contains(&hbs_schema::ScopeSeg::Iter(2))
+            );
+            assert_eq!(
+                walk.advance(DebugCommand::StepOut, &HashSet::new())
+                    .unwrap()
+                    .number,
+                19
+            );
+            assert_eq!(
+                over.advance(DebugCommand::StepOver, &HashSet::new())
+                    .unwrap()
+                    .number,
+                19
+            );
+            assert_eq!(
+                walk.advance(DebugCommand::Stop, &HashSet::new())
+                    .unwrap()
+                    .place,
+                RecordedPlace::End
+            );
+            assert_eq!(
+                walk.advance(DebugCommand::StepIn, &stops),
+                Err(RecordedLimit::End)
+            );
+        }
         assert_eq!(first.result(), &expected(), "{name}");
         assert_eq!(first, open(&service, &scratch, &mut events, cx).await);
         for end in first.end_states() {
@@ -79,6 +138,21 @@ async fn original_results_and_file_scopes_survive_reopening(cx: &mut TestAppCont
         .unwrap_or_else(|error| panic!("{error:?}"));
     let incomplete = open(&service, &scratch, &mut events, cx).await;
     assert!(!incomplete.result().complete);
+    let mut walk = incomplete.recorded_walk().unwrap();
+    assert_eq!(
+        walk.advance(
+            hbs_runs::debug::DebugCommand::Stop,
+            &std::collections::HashSet::new()
+        ),
+        Err(hbs_runs::debug::RecordedLimit::Incomplete)
+    );
+    assert!(
+        !walk
+            .points()
+            .iter()
+            .any(|p| matches!(p.position, hbs_runs::debug::RecordedPosition::End))
+    );
+
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }
 
@@ -321,6 +395,50 @@ async fn file_setup_keeps_its_own_lines_and_called_group_apart_from_teardown(
     )
     .unwrap_or_else(|e| panic!("write file scopes: {e}"));
     let result = open(&service, &scratch, &mut events, cx).await;
+    use hbs_runs::debug::RecordedPosition;
+    use hbs_schema::{ClockName, Nanos, Source};
+    let mut walk = result.recorded_walk().unwrap();
+    let second = result.recorded_walk().unwrap();
+    assert!(std::ptr::eq(walk.points(), second.points()));
+    assert_eq!(
+        (walk.source, walk.clock),
+        (Source::Simulated, ClockName::Virtual)
+    );
+    assert_eq!(
+        walk.points().iter().map(|p| p.number).collect::<Vec<_>>(),
+        (1..=10).collect::<Vec<_>>()
+    );
+    assert!(walk.select(3));
+    let verdict = walk.current().unwrap();
+    assert_eq!(
+        (
+            verdict.step.as_ref().unwrap().line,
+            verdict.time,
+            verdict.clock
+        ),
+        (5, Some(Nanos(0)), Some(ClockName::Virtual))
+    );
+    let RecordedPosition::Frames(stack) = &verdict.position else {
+        panic!("verdict has no frames")
+    };
+    assert_eq!(stack.len(), 1);
+    assert_eq!(stack[0].title, "prepare");
+    assert_eq!(
+        stack[0].kind,
+        hbs_runs::Known::Known(hbs_runs::FrameKind::Group)
+    );
+    let RecordedPosition::Frames(leave) = &walk.points()[4].position else {
+        panic!("missing leave frame")
+    };
+    assert!(Arc::ptr_eq(stack, leave));
+    assert!(
+        matches!(&walk.points()[5].position,RecordedPosition::Frames(frames) if frames.is_empty())
+    );
+    assert!(walk.select(9));
+    assert!(!walk.select(10));
+    assert_eq!(walk.current().unwrap().position, RecordedPosition::End);
+    assert_eq!(walk.current().unwrap().time, None);
+    assert_eq!(second.current().unwrap().number, 1);
     assert_eq!(result.result().files.len(), 1);
     assert!(result.result().tests.is_empty());
     let file = &result.result().files[0];
@@ -416,4 +534,95 @@ async fn missing_lf_reports_the_real_tail_bytes_and_line_number_without_expandin
         }
     );
     fs::remove_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[gpui::test]
+async fn removal_requires_the_current_history_confirmation_and_keeps_the_neighbor(
+    cx: &mut TestAppContext,
+) {
+    use hbs_record::{EventBody, fixtures::events_pass};
+    let root = hbs_testkit::scratch_dir("selected-removal");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let other = cx.new(Runs::new);
+    let mut hand = include_str!("../../../../fixtures/s5/control/history-removal.cases").lines();
+    assert_eq!(hand.next(), Some("hbs-cases 1 history-removal"));
+    let mut folders = Vec::new();
+    for label in ["selected", "neighbor"] {
+        let row: Vec<_> = hand.next().unwrap().split_whitespace().collect();
+        assert_eq!(row.len(), 3);
+        assert_eq!(row[0], label);
+        let mut writer =
+            hbs_run_store::create_run(&root, row[1], row[2], hbs_schema::Source::Simulated)
+                .unwrap();
+        let EventBody::Header(mut header) = events_pass().remove(0).body else {
+            panic!("hand header")
+        };
+        header.started_utc = row[1].into();
+        header.run = row[2].into();
+        writer.append(&EventBody::Header(header)).unwrap();
+        writer.append(&EventBody::Tail).unwrap();
+        folders.push(writer.folder().to_owned());
+    }
+    let refresh = |service: &Entity<Runs>, cx: &mut TestAppContext| {
+        service
+            .update(cx, |s, cx| s.read_history(&root, cx))
+            .unwrap()
+    };
+    async fn ready(events: &mut UnboundedReceiver<RunsEvent>) {
+        while let Some(e) = events.next().await {
+            if matches!(&e,RunsEvent::Changed(s) if matches!(s.history,HistoryState::Ready(_))) {
+                return;
+            }
+        }
+        panic!("closed before history ready");
+    }
+    refresh(&service, cx);
+    ready(&mut events).await;
+    let prepare = |cx: &mut TestAppContext| {
+        service
+            .update(cx, |s, cx| s.select_removal(&folders[0], cx))
+            .unwrap()
+    };
+    let bytes = fs::read(folders[1].join("run.jsonl")).unwrap();
+    assert_eq!(hand.next(), Some("cancel both-present"));
+    drop(prepare(cx).await.unwrap());
+    assert!(folders.iter().all(|p| p.is_dir()));
+    assert_eq!(hand.next(), Some("history-reloaded old-confirm-refused"));
+    let old = prepare(cx).await.unwrap();
+    refresh(&service, cx);
+    ready(&mut events).await;
+    assert!(
+        service
+            .update(cx, |s, cx| s.confirm_removal(old, cx))
+            .is_err()
+    );
+    assert_eq!(hand.next(), Some("other-model confirm-refused"));
+    let wrong = prepare(cx).await.unwrap();
+    assert!(
+        other
+            .update(cx, |s, cx| s.confirm_removal(wrong, cx))
+            .is_err()
+    );
+    assert_eq!(
+        hand.next(),
+        Some("confirm selected-absent neighbor-byte-exact")
+    );
+    assert!(hand.next().is_none());
+    let confirmed = prepare(cx).await.unwrap();
+    assert_eq!(confirmed.folder(), folders[0]);
+    service
+        .update(cx, |s, cx| s.confirm_removal(confirmed, cx))
+        .unwrap();
+    loop {
+        if let RunsEvent::RemovalFinished { folder, result } = events.next().await.unwrap() {
+            assert_eq!(folder.as_ref(), folders[0]);
+            result.unwrap();
+            break;
+        }
+    }
+    assert!(!folders[0].exists());
+    assert_eq!(fs::read(folders[1].join("run.jsonl")).unwrap(), bytes);
+    ready(&mut events).await;
+    fs::remove_dir_all(root).unwrap();
 }

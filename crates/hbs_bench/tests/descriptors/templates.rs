@@ -22,6 +22,7 @@ fn write_parts(template: &Template) -> String {
             P::Literal(text) => text.replace('{', "{{").replace('}', "}}"),
             P::Placeholder { name, format } => match format {
                 F::Natural => format!("{{{}}}", name.as_str()),
+                F::SlcanAutoId => format!("{{{}:slcan_id}}", name.as_str()),
                 F::SlcanId { extended: false } => {
                     format!("{{{}:slcan_standard_id}}", name.as_str())
                 }
@@ -58,6 +59,7 @@ fn source() -> impl Strategy<Value = String> {
         "{i:dec(9,mA)}",
         "{n:hex(2)}",
         "{n:hex(16)}",
+        "{v:slcan_id}",
         "{v:slcan_standard_id}",
         "{v:slcan_extended_id}",
         "{v:slcan_data}",

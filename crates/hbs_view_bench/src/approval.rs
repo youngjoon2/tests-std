@@ -132,7 +132,7 @@ impl Rows {
                 let state = if needed.is_none() {
                     "승인 요건 알 수 없음"
                 } else if checks.is_none() {
-                    "사람의 승인 필요"
+                    "장비별 승인 필요"
                 } else if checks.is_some_and(|checks| checks.contains(&choice)) {
                     "☑ 승인"
                 } else {

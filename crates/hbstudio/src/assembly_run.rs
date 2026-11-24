@@ -110,6 +110,7 @@ impl Assembly {
         let Some(current) = &s.current else {
             return;
         };
+        self.track_live_line(current, cx);
         let observed = (current.id, current.phase);
         if self.runtime.last_phase == Some(observed) {
             return;

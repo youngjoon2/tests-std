@@ -205,7 +205,7 @@ impl DutView {
                 .input
                 .update(cx, |input, cx| input.set_value(&field.value, window, cx))
                 .err()
-                .map(|e| format!("편집 입력 · {e:?}").into());
+                .map(|e| format!("편집 입력 · {e}").into());
         }
         cx.notify();
     }

@@ -68,9 +68,6 @@ pub enum RegistryProblem {
         folder: String,
         problem: PartProblem,
     },
-    /// The part declares `run` somewhere: it contributes nothing in stage 2 and is not in
-    /// [`Registry::packs`] (plan OD-4 (b)). One per part.
-    PackHasCode { id: TypeName, place: PackPlace },
     /// One id in two places with different bytes, or with bytes that could not all be read,
     /// whether or not a part declares code. Neither is selected.
     PackConflict {

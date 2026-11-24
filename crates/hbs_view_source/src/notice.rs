@@ -47,6 +47,7 @@ impl std::error::Error for SourceViewError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SourceNotice {
+    Breakpoint(hbs_workspace::BreakpointError),
     /// The widget refused input that has no caller to answer (a key, the input method, the
     /// pointer, a paste) or the host refused a request (`EditorEvent::Rejected`). The text is
     /// the kit's.
@@ -73,6 +74,7 @@ pub enum SourceNotice {
 impl fmt::Display for SourceNotice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Breakpoint(reason) => write!(f, "중단점 · 쓸 수 없음({reason})"),
             Self::Rejected(error) => error.fmt(f),
             Self::RenderFailed(text) => f.write_str(text),
             Self::TargetGone => f.write_str(NOTICE_TARGET_GONE),

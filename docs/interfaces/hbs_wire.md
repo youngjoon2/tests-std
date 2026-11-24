@@ -1097,7 +1097,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 | journal_failure | device, detail, at, clock |
 | node_error | step, phase, cause, value? |
 
-철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
+철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. 5단계에서 시뮬레이션의 가상 시계에 걸린 paused는 기한 없이도 기록한다(아래 디버그 제어 절). arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
 
 신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. 새 종류·선택 멤버·철자는 encode/decode에서 검증한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
 
@@ -1154,6 +1154,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 |---|---|
 | 입력 | `bench`는 파일 한 개, `profile_chain`은 잎부터 부모로 가는 비지 않은 파일 배열. 파일은 `path, sha256`이며 다이제스트는 접두 없는 소문자 16진수 64자리 |
 | 승인 | `session, fingerprint, unreadable_protection, unverified_safety`. 뒤의 두 배열은 사람이 각각의 예외를 승인한 장비 이름 |
+| 증거를 읽지 못한 원인 | 선택 멤버 `unavailable`의 현 철자는 `file_missing`·`file_unreadable`다. 파일 오류 원문은 별도의 `detail`에 보존한다. |
 | 허가 | `approval`은 승인 몸, `expires_utc`는 1970-01-01 UTC부터의 정수 초(i64). `without_watchdog`는 명시적인 불리언 예외 신청, `test_bundle`은 검증할 테스트 묶음 SHA-256 |
 | 관찰 | `session, revision?, idle_observed_ns?, idle_deadline_ns?, closed, state, fingerprint?, devices, channels, permit?, evidence, detail?`. 세대·판·시각은 u64. 시간 둘은 함께 온다. `closed`는 이 세대가 실제 닫혔는지 나타낸다 |
 | 장비 | `device, connection, state, identity, unreadable_protection?, unverified_safety?, evidence`. 예외 확인값은 각각 독립인 불리언 |
@@ -1178,6 +1179,31 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 수신자는 이 표에서 모르는 상태 철자를 원문으로 보존한다. 오류 답은 25.2절의 `code, message, data:{kind,detail?}`다. 엔진이 제어 요청을 거부하면 message는 kind의 철자다. 닫힌 작업 통로는 103 `io`, 능력을 협상하지 않은 요청은 104 `unsupported`, 잘못된 몸·세대·없는 연결은 106 `invalid_request`, 이미 진행 중인 요청과 충돌하면 107 `busy`다. 엔진이 보낸 거부와 EOF 등 전송 종료는 독립이다. 어느 쪽도 채널 안전 확인을 공급하지 않는다.
 
+장비별 `first_exchange_failure`는 이 연결 세대에서 처음 실패한 교환의 원인 철자를 `observed`에 남긴다. 어댑터가 거부하며 돌려준 원문은 `detail`이다. 통로 종료와 기한 만료에는 확인한 원인만 싣는다. 안전 전용 재시작의 결과와 채널별 마지막 상태는 이 항목을 덮어쓰지 않는다.
+
+벤치 손 대화록은 격리된 머신 저장소를 사용하는 상주 엔진과 협상한 클라이언트에 양방향으로 적용한다. 사전 점검 세대는 0이고 첫 연결 세대는 1이다. 안전 확인 읽기를 제공하지 않는 장비가 지령 여부를 거짓으로 응답하면 채널 끝 상태는 unknown이다. 닫기는 열린 관찰을 반환하며 engine.shutdown은 busy로 거부된다. 이때 제어 EOF로 어댑터 소유권을 끝낸다. bench.changed의 중간 판은 합칠 수 있고 최종 안전 관찰 바이트는 응답과 같다.
+
+입력·연결 거부의 선택 `detail`에는 원문 장비 응답, 파일 파서나 OS의 원문, 또는 원인 철자가 온다. 없는 연결은 `no_open_bench`, 다른 세대는 `stale_session`, 동시 안전 요청은 `safety_pending`, 열린 상태에서 다시 연결하면 `bench_connected`, 유지할 권한이 없으면 `not_idle_armed`다. 배선 오류는 `wiring_missing, wiring_duplicate, wired_device_missing`, 입력 변경은 `inputs_changed, fingerprint_changed, digest_mismatch, reconnect_required`다. 시간 초과와 응답 전 통로 종료는 각각 `deadline, stdout_closed`다. 호스트의 설명은 진단 출력에 남긴다.
+
+허가 발급을 거부하면 오류 답의 `data.kind`와 `message`에는 아래 철자를 보낸다. 신원이 다른 경우 `detail`은 벤치 파일의 장비 이름이다. 나머지 엔진 판정의 설명은 오류 몸에 넣지 않는다. 무장 요청의 결정은 벤치 관찰로 돌아오고 관찰의 `detail`에는 엔진이 기록한 원인 철자가 온다.
+
+| code | kind |
+|---|---|
+| 108 | `arm_authority_missing` |
+| 109 | `identity_mismatch` |
+| 110 | `permit_expired` |
+| 111 | `permit_lifetime_exceeded` |
+| 112 | `permit_binding_mismatch` |
+| 113 | `permit_plan_unfit` |
+| 114 | `fingerprint_mismatch` |
+| 115 | `device_approval_missing` |
+| 116 | `pack_not_allowed` |
+| 117 | `safe_plan_unstored` |
+| 118 | `kick_capacity` |
+| 119 | `permit_watchdog_missing` |
+| 120 | `safety_bound_unknown` |
+| 121 | `protection_unconfirmed` |
+
 `run.start`는 25.1절의 `target` 바로 다음에 `bench_session`을 쓴다. 대상 `bench`에는 세대가 필요하고 `simulated`에는 세대를 실을 수 없다. 3단계 요청과 응답은 기존 바이트 그대로다.
 
 ## 30. 묶음 C 확장, 장비를 열지 않는 후보 조회
@@ -1201,6 +1227,12 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 ### 벤치 유휴 한계의 관찰
 
 무장한 벤치가 유휴이면 관찰은 같은 벤치 단조 시계의 관측 시각과 엔진이 집행하는 유휴 만료 시각을 나노초로 함께 보낼 수 있다. 두 값 중 하나만 있으면 관찰을 거부한다. 이전 호스트가 둘 다 주지 않으면 남은 시간은 알 수 없다. 시뮬레이션 시간이나 UTC 만료 시각과 변환하지 않는다. 승인·유지와 실행 뒤 유휴 복귀에서 새 시각을 얻는다. 같은 관찰을 다시 그려도 시간이 연장되지 않는다. 손 바이트는 `fixtures/s4/control/idle-observation.json`이다.
+
+### 탐색 후보의 행별 오류 (4단계 수정)
+
+`driver.discover`와 제어 통로의 탐색 답은 `candidates`와, 진단이 있을 때만 객체 배열 `issues`를 보낸다. 행의 필수 멤버는 `kind`다. 선택 멤버는 순서대로 `address, transport, index, operation, code, detail`이다. 거부한 후보는 원문 주소와 요청한 전송을, 플랫폼에서 실패한 속성은 인터페이스 번호와 연산 철자, 제공된 오류 번호·원문을 보존한다. 속성의 형식 결함에는 닫힌 원인 철자를 쓴다. 알려지지 않은 kind는 원문으로 보인다. 주소 원인은 `transport_missing`, `transport_mismatch`, `transport_unknown`, `usb_identity`, `serial_form`, `com_number_range`, `tcp_form`, `host_name`, `ipv6_host`, `host_form`, `ipv4_form`, `port_form`, `port_range`다. 플랫폼 원인은 `interface_os_error, interface_property, interface_unavailable`다. 배열 상한은 각각 4,096개다. 진단은 원래 플랫폼의 인터페이스 번호·오류 또는 드라이버가 낸 원래 주소·거부 이유다. 호스트는 요청한 전송과 주소 문법을 대조한다. 틀린 주소는 선택 후보에서 제외하고 진단을 남긴다. 다른 유효한 후보와 진단은 같이 반환한다.
+
+허가의 `expires_utc`는 Unix UTC 초다. 발급 시각 다음 초부터 86,400초까지이며 상한을 넘기면 `permit_lifetime_exceeded`로 거부한다(엔진 계약).
 
 ## 31. 4단계 끝에서 동결한 묶음 C의 추가분
 
@@ -1228,6 +1260,9 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 | `selection_rejected` | 엔진이 선택된 계획 또는 프로필을 거부함 |
 | `session_ended` | 준비 중 세션이 끝남 |
 
+
+
+
 ## 32. 계약 39 · 코드 명령의 묶음 D
 
 장비 연결과 별개의 코드 명령 팩 연결에서 JSON-RPC 요청과 응답으로 교환한다. 한 팩에는 활성 명령 하나가 있다. 양쪽이 요청 번호를 독립적으로 발급하여 같은 값일 수 있다. 응답은 받는 쪽의 보낸 요청에만 대응한다. 콜백의 필수 parent는 바깥 command.run의 문자열 요청 ID다. 이미 끝났거나 기한을 지난 부모 번호를 거부한다. 기한과 부모는 엔진이 관리하며 장비 주소·신원·핸들을 넘기지 않는다.
@@ -1243,8 +1278,37 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 [묶음 D 손 대화록](../../fixtures/s5/control/command.transcript)
 
-### 탐색 후보의 행별 오류 (4단계 수정)
+## 5단계 · 실행 디버그 제어
 
-`driver.discover`와 제어 통로의 탐색 답은 `candidates`와, 진단이 있을 때만 문자열 배열 `issues`를 보낸다. 배열 상한은 각각 4,096개다. 진단은 원래 플랫폼의 인터페이스 번호·오류 또는 드라이버가 낸 원래 주소·거부 이유다. 호스트는 요청한 전송과 주소 문법을 대조한다. 틀린 주소는 선택 후보에서 제외하고 진단을 남긴다. 다른 유효한 후보와 진단은 같이 반환한다.
+`run.debug_start`는 기존 `run.start`의 본문을 `start`에 넣고 계획에서 해석한 `breakpoints`와 `pause_on_failure`를 함께 준다. `breakpoints`는 기존 계획형 StepRef 배열이며 최대 4096개다. 같은 참조는 한 번만 준다. 입력 해시는 시작 전에 핀한 파일과 맞아야 한다. 일반 시작과 같은 시작 응답·실행 ID·진행·종료 통로를 쓴다. 별도의 다음 실행에 설정이 남지 않는다.
 
-허가의 `expires_utc`는 Unix UTC 초다. 발급 시각 다음 초부터 86,400초까지이며 상한을 넘기면 `permit_lifetime_exceeded`로 거부한다(엔진 계약).
+`run.debug_control`은 활성 `run`과 해당 엔진 관찰의 `token`, `operation`을 받는다. continue, step-over, step-in, step-out, pause, stop, keep-paused가 있다. replace-breakpoints만 `breakpoints`를 함께 받는다. 이미 끝난 실행·소비된 토큰·허용되지 않는 상태에서는 장비 동작을 보내지 않는다. 수락 응답은 기존 requested 모양이며 실제 상태와 위치는 엔진의 다음 관찰로 확인한다. 일반 정지와 연결 상실의 안전 경로는 디버그 세션에서도 열려 있다.
+
+`run.debug_changed`는 디버그 시작을 택한 클라이언트에게만 간다. `run`, `target`, `token`, `state`, `frames`는 필수다. `step`은 다음에 실행할 위치가 있을 때만, `at_ns`와 `clock`은 함께, `until_ns`는 그 엔진 시계의 정지 기한을 알 때만 온다. 프레임은 기존 진행 프레임 모양을 쓴다. 상태는 running, at-breakpoint, paused, at-failure, stop-requested, ended다. 위치를 만든 뒤 그 동작을 보내기 전에 정지한다. 정리·안전화는 디버그 조작을 기다리지 않는다. 토큰은 무장 허가가 아니다.
+
+손 기준은 `fixtures/s5/control/debug-session.transcript`다. 묶음 C의 기존 요청·응답 바이트는 그대로다.
+
+
+가상 시각을 유지하는 시뮬레이션은 실제 만료 시각을 만들지 않는다. 기록의 `pause`에서 `source=simulated`, `clock=virtual`, `action=paused`일 때만 정지 시작의 `until`을 생략할 수 있다. 벤치 원천, 가상 시계가 아닌 정지, 정지 유지는 기한을 요구한다. 손 기준은 `fixtures/s5/control/virtual-pause.lines`다.
+
+### 수동 호출과 모니터
+
+묶음 C에 bench.manual 요청·답과 bench.monitor 통지를 더한다. 수동 요청은 연결 세대와 사람이 본 벤치 관찰의 판, 역할 또는 세션 한계를 직접 입력한 장비·끝점·채널, 읽기 또는 동사와 이름·인자를 싣는다. 유휴 조작은 저장할 출력 뿌리를, 일시 정지에서의 조작은 사람이 본 실행과 디버그 토큰을 싣는다. 엔진은 현재 위치와 가드를 확인한다. 답에는 실제 기록 폴더·사건 번호·결과가 있다. 전송이 끊기면 재전송하지 않는다.
+
+모니터의 배치는 연결 세대와 증가하는 순번, 호스트가 붙인 관찰 시각과 시계, 읽기 필드·콘솔·손실 수를 가진다. 읽기 필드마다 관측값, 출처, 원천, 시계, 측정 구간이 있고 값이나 구간이 없으면 그 칸을 비운다. 장비나 어댑터 시각의 나이는 같은 시계의 현재 표본이 있어야 계산한다. 한 배치의 읽기·콘솔은 각각 128개까지다. 빠진 배치는 띠의 끊김으로 남긴다.
+
+[손 대화록](../../fixtures/s5/control/manual.transcript)
+
+벤치 모니터를 열 때 클라이언트가 정상 요청 `bench.observe`로 현재 연결의 세대를 보낸다. 엔진은 같은 `BenchConnection`으로 접수한 세대를 답하고 이후 그 연결에서 얻은 관측에만 `bench.monitor`를 보낸다. 이 요청은 장비 통신, 무장, 유지 시간 연장, 과거 자료의 재전송을 일으키지 않는다. 같은 세대에서 다시 열어도 순번이 계속되고 연결을 닫으면 구독도 끝난다. 이전 클라이언트가 요청하지 않은 통지는 보내지 않는다. [구독 손 대화록](../../fixtures/s5/control/observe.transcript)
+
+수동 답의 outcome은 기록 결과와 같은 뜻을 갖는다. done, refused(가드 거부), device_rejected, adapter_rejected, failed, unknown(응답 유실 포함), not_sent를 구분한다. 다음 판의 낱말은 원문을 유지한다. [수동 결과 손 기준](../../fixtures/s5/control/manual-results.cases)
+
+수동 동사의 허용된 하한 미달 값은 below_min에 한계 이름과 종류, 경계값, 요청값과 출처를 보존한다. 요청과 결과는 같은 주석을 갖는다.
+
+배선 밖 장비를 열 때는 사전 점검과 연결에 같은 선택 항목인 manual_session을 보낸다. 세션 안에서만 쓰는 역할 이름, 판을 포함한 타입, 장비·끝점·채널과 사람이 입력한 한계를 명시한다. 위치에 따라 안전 동작이 달라지는 타입은 안전 위치도 명시한다. 이 필드를 모르는 엔진은 알 수 없는 요청 멤버로 거부한다. [직접 선택 손 대화록](../../fixtures/s5/control/manual-scope.transcript)
+
+직접 선택한 끝점은 연결 때 저장한 안전 계획과 확인한 신원, 같은 지문에 대한 무장의 적용을 받는다. 조작마다 연결에서 승인한 끝점과 한계가 일치해야 한다. 유휴 조작 기록은 manual_session 종류로 선택 본문의 바이트를 보관한다. 전용 세션은 시험을 시작하거나 재사용 허가를 발급하지 않는다.
+
+### 팩 관리자
+
+pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript)

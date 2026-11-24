@@ -194,6 +194,10 @@ pub(crate) fn safe(
     let entries = store
         .survivors()
         .map_err(|e| CliError::Machine(Box::new(e)))?;
+    let opens = store
+        .bus_opens()
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    let mut pending_opens = Vec::new();
     let mut groups = Vec::new();
     let mut confirmed = true;
     for device in &bench.devices {
@@ -204,6 +208,12 @@ pub(crate) fn safe(
                 crate::text::address_error(e)
             ))
         })?;
+        let pending = opens
+            .iter()
+            .find(|o| o.address == key && o.unit == device.unit);
+        if let Some(entry) = pending {
+            pending_opens.push((device, entry));
+        }
         let matching: Vec<_> = entries
             .iter()
             .filter(|entry| {
@@ -215,18 +225,43 @@ pub(crate) fn safe(
             .collect();
         if !matching.is_empty() {
             groups.push((device, matching));
-        } else {
+        } else if pending.is_none() {
             line(
                 out,
                 format!("{}: 통전 기록부 항목 없음", device.name.as_str()),
             )?;
         }
     }
-    if groups.is_empty() {
+    for entry in opens.iter().filter(|entry| {
+        entry.bench == bench.name && !pending_opens.iter().any(|(_, found)| *found == *entry)
+    }) {
+        confirmed = false;
+        line(
+            out,
+            format!(
+                "{} · bus_on · 안전 미확인 · 저장한 주소와 unit에 해당하는 장비 없음",
+                entry.device.as_str()
+            ),
+        )?;
+    }
+    if groups.is_empty() && pending_opens.is_empty() {
+        if !confirmed {
+            return Ok(SafeCode::Unconfirmed);
+        }
         line(out, "이 벤치에 주소가 일치하는 통전 기록부 항목 없음")?;
         return Ok(SafeCode::Confirmed);
     }
-    if let Err(why) = super::distinct_ports(groups.iter().map(|(d, _)| *d)) {
+    let selected = bench.devices.iter().filter(|d| {
+        groups.iter().any(|(g, _)| g.name == d.name)
+            || pending_opens.iter().any(|(g, _)| g.name == d.name)
+    });
+    if let Err(why) = super::distinct_ports(selected) {
+        for (device, _) in &pending_opens {
+            line(
+                out,
+                format!("{} · bus_on · 안전 미확인 · {why}", device.name.as_str()),
+            )?;
+        }
         for (device, entries) in &groups {
             for entry in entries {
                 line(
@@ -245,6 +280,12 @@ pub(crate) fn safe(
         Ok(registry) => registry,
         Err(error) => {
             let cause = crate::text::bench_error(&error);
+            for (device, _) in &pending_opens {
+                line(
+                    out,
+                    format!("{} · bus_on · 안전 미확인 · {cause}", device.name.as_str()),
+                )?;
+            }
             for (device, entries) in &groups {
                 for entry in entries {
                     line(
@@ -337,6 +378,32 @@ pub(crate) fn safe(
             }
         }
     }
+    for (device, intent) in &pending_opens {
+        match super::bus_open::verify(intent, device, &registry, install, &store, root, err) {
+            Ok(state) => {
+                line(
+                    out,
+                    format!(
+                        "{} · bus_on · {}",
+                        device.name.as_str(),
+                        crate::output::end_state(state).unwrap_or("안전(확인됨)")
+                    ),
+                )?;
+                confirmed &= state == EndState::Confirmed;
+            }
+            Err(e) => {
+                confirmed = false;
+                line(
+                    out,
+                    format!(
+                        "{} · bus_on · 안전 미확인 · {}",
+                        device.name.as_str(),
+                        crate::text::bench_error(&e)
+                    ),
+                )?;
+            }
+        }
+    }
     Ok(if confirmed {
         SafeCode::Confirmed
     } else {
@@ -389,7 +456,7 @@ fn prepare<'a>(
         install,
     )?;
     let units = registry.snapshot.registry.units();
-    target::saved(target, &d.descriptor.descriptor.target, units)?;
+    target::saved(target, d.schema().target, units)?;
     if d.declaration.id != plan.type_id {
         return Err(error("기록된 장비 타입이 다름"));
     }

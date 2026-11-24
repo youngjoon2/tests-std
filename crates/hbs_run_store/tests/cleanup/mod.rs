@@ -33,6 +33,11 @@ fn only_the_confirmed_closed_folder_is_removed_and_input_and_neighbor_remain_byt
     assert!(select_run(&out, &entries[0]).is_err());
     drop(live);
     let chosen = select_run(&out, &entries[0]).unwrap();
+    let owned = fs::read(entries[0].folder.join(RECORD)).unwrap().len()
+        + fs::read(entries[0].folder.join("attachments/trace.jsonl"))
+            .unwrap()
+            .len();
+    assert_eq!(chosen.owned_bytes().unwrap(), owned as u64);
     assert!(entries[0].folder.is_dir());
     delete_selected(&chosen).unwrap();
     assert_eq!(list_runs(&out).unwrap(), entries[1..]);
@@ -73,5 +78,31 @@ fn replacement_or_unknown_contents_refuse_before_deleting_any_member() {
         select_run(&out, &wrong),
         Err(CleanupError::OutsideSelection)
     ));
+    remove(&root);
+}
+
+#[test]
+fn occupied_removal_destination_preserves_the_record_attachment_and_existing_marker() {
+    let root = scratch("cleanup-collision");
+    let out = out_in(&root);
+    drop(sample(&out, "00000001").unwrap());
+    let item = list_runs(&out).unwrap().remove(0);
+    let selection = select_run(&out, &item).unwrap();
+    let bin = out.join(".hbs-removed");
+    fs::create_dir(&bin).unwrap();
+    let occupied = bin.join(item.folder.file_name().unwrap());
+    fs::create_dir(&occupied).unwrap();
+    let file = occupied.join("marker");
+    fs::write(&file, b"independent destination").unwrap();
+    let before = fs::read(item.folder.join(RECORD)).unwrap();
+    let attachment = item.folder.join("attachments/trace.jsonl");
+    let trace = fs::read(&attachment).unwrap();
+    assert!(
+        matches!(delete_selected(&selection),Err(CleanupError::Access{path,..}) if path==occupied)
+    );
+    assert_eq!(fs::read(item.folder.join(RECORD)).unwrap(), before);
+    assert_eq!(fs::read(attachment).unwrap(), trace);
+    assert_eq!(fs::read(file).unwrap(), b"independent destination");
+    assert_eq!(list_runs(&out).unwrap(), [item]);
     remove(&root);
 }

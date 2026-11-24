@@ -1,0 +1,135 @@
+//! A history entry is inspected before the view asks for confirmation. The
+//! store rechecks the selected directory and each file before removing them.
+use super::*;
+use gpui::{AppContext, Task};
+use hbs_run_store::{CleanupError, RunSelection};
+
+#[derive(Debug)]
+pub struct SelectedRemoval {
+    store: RunSelection,
+    owner: Arc<()>,
+    generation: u64,
+    pub(crate) folder: Arc<Path>,
+}
+impl SelectedRemoval {
+    pub fn owned_bytes(&self) -> Result<u64, RunError> {
+        self.store.owned_bytes().map_err(failure)
+    }
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+    pub fn started_utc(&self) -> &str {
+        &self.store.entry().started_utc
+    }
+}
+fn invalid(msg: impl Into<Arc<str>>) -> RunError {
+    RunError::InvalidInput(msg.into())
+}
+pub(super) fn failure(e: CleanupError) -> RunError {
+    match e {
+        CleanupError::OutsideSelection => invalid("이력의 삭제 대상과 다름"),
+        CleanupError::UnexpectedEntry(p) => {
+            invalid(format!("실행 기록이 소유하지 않는 항목 · {}", p.display()))
+        }
+        CleanupError::IdentityChanged(p) => {
+            invalid(format!("삭제 대상을 고른 뒤 바뀜 · {}", p.display()))
+        }
+        CleanupError::Access { path, detail } => invalid(format!("{} · {detail}", path.display())),
+        CleanupError::Record(e) => invalid(format!("기록 확인 오류 · {e:?}")),
+    }
+}
+impl Runs {
+    fn removable(&self, folder: &Path) -> Result<&RunEntry, RunError> {
+        if self.removing.is_some() {
+            return Err(invalid("선택한 기록을 삭제하는 중"));
+        }
+        if let Some(r) = self
+            .snapshot
+            .current
+            .as_ref()
+            .filter(|r| r.phase != Phase::Ended)
+            && (r.folder.as_deref() == Some(folder)
+                || r.folder.is_none() && folder.parent() == Some(r.request.out.as_ref()))
+        {
+            return Err(invalid("진행 중인 실행 기록"));
+        }
+        let HistoryState::Ready(list) = &self.snapshot.history else {
+            return Err(invalid("실행 이력을 읽는 중"));
+        };
+        list.iter()
+            .find(|entry| entry.folder.as_ref() == folder)
+            .ok_or_else(|| invalid("현재 이력에 없는 실행 기록"))
+    }
+    pub fn select_removal(
+        &self,
+        folder: &Path,
+        cx: &Context<Self>,
+    ) -> Result<Task<Result<SelectedRemoval, RunError>>, RunError> {
+        let entry = self.removable(folder)?.clone();
+        let root: Arc<Path> = folder
+            .parent()
+            .ok_or_else(|| invalid("실행 기록 폴더의 상위 경로 없음"))?
+            .into();
+        let generation = self.history_generation;
+        let owner = self.removal_owner.clone();
+        Ok(cx.background_spawn(async move {
+            let list = hbs_run_store::list_runs(&root).map_err(|e| failure(e.into()))?;
+            let observed = list
+                .into_iter()
+                .find(|e| {
+                    e.folder == entry.folder.as_ref() && e.started_utc == entry.started_utc.as_ref()
+                })
+                .ok_or_else(|| invalid("목록을 읽은 뒤 실행 기록이 바뀜"))?;
+            let store = hbs_run_store::select_run(&root, &observed).map_err(failure)?;
+            Ok(SelectedRemoval {
+                folder: entry.folder,
+                generation,
+                owner,
+                store,
+            })
+        }))
+    }
+    /// Consumes the confirmation. A second viewer cannot start a second removal
+    /// while this one is reserved. The filesystem task continues if its viewer closes.
+    pub fn confirm_removal(
+        &mut self,
+        selected: SelectedRemoval,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunError> {
+        if !Arc::ptr_eq(&selected.owner, &self.removal_owner)
+            || selected.generation != self.history_generation
+        {
+            return Err(invalid("삭제 대상을 고른 뒤 이력이 바뀜"));
+        }
+        self.removable(&selected.folder)?;
+        let folder = selected.folder.clone();
+
+        self.removing = Some(folder.clone());
+        let work = cx.background_spawn(async move {
+            hbs_run_store::delete_selected(&selected.store).map_err(failure)
+        });
+        cx.spawn(async move |this, cx| {
+            let answer = work.await;
+            let _ = this.update(cx, |model, cx| {
+                model.removing = None;
+                if answer.is_ok()
+                    && let Some(parent) = folder.parent()
+                    && Some(parent) == model.history_root.as_deref()
+                    && let Err(e) = model.read_history(parent, cx)
+                {
+                    Arc::make_mut(&mut model.snapshot).history = HistoryState::Failed {
+                        out: parent.into(),
+                        detail: e.to_string().into(),
+                    };
+                    model.changed(cx);
+                }
+                cx.emit(RunsEvent::RemovalFinished {
+                    folder,
+                    result: answer,
+                });
+            });
+        })
+        .detach();
+        Ok(())
+    }
+}

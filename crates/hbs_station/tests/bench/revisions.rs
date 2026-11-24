@@ -162,3 +162,92 @@ fn window_close_requires_a_fresh_closed_observation_for_every_channel_including_
     bench.observation = Some(Arc::new(sample));
     assert!(!bench.close_confirmed(7));
 }
+
+#[test]
+fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_eviction() {
+    use hbs_engine_client::{ClientEvent, MonitorUpdate};
+    use hbs_engine_client::{ClockName, Nanos};
+    let mut state = BenchSnapshot::default();
+    state.answered(BenchOperation::Connect, None, report(5, Some(1), false));
+    let push = |s: &mut BenchSnapshot, session, sequence, lost| {
+        s.observe_monitor(&ClientEvent::Monitor(Arc::new(MonitorUpdate {
+            session,
+            sequence,
+            lost,
+            at: Nanos(sequence),
+            clock: Known::Known(ClockName::Engine),
+            readings: vec![],
+            console: vec![format!("example {sequence}")],
+        })))
+    };
+    assert!(!push(&mut state, 4, 40, 90));
+    assert!(push(&mut state, 5, 2, 7));
+    let old = state.monitor.clone();
+    assert!(!push(&mut state, 5, 2, 400));
+    for n in 4..=131 {
+        assert!(push(&mut state, 5, n, 0));
+    }
+    assert_eq!(
+        (
+            state.monitor.missing_batches,
+            state.monitor.reported_loss,
+            state.monitor.evicted
+        ),
+        (2, 7, 1)
+    );
+    assert_eq!(state.monitor.batches.len(), 128);
+    assert_eq!(state.monitor.batches.front().unwrap().sequence, 4);
+    assert_eq!(old.batches.len(), 1);
+    assert_eq!(old.batches[0].console, ["example 2"]);
+    state.answered(BenchOperation::Connect, None, report(6, Some(1), false));
+    assert!(!push(&mut state, 5, 140, 2));
+    assert_eq!(state.monitor.session, Some(6));
+    assert!(state.monitor.batches.is_empty());
+}
+
+#[test]
+fn changing_connections_in_one_engine_preserves_every_unconfirmed_close_without_extending_authority()
+ {
+    let mut b = BenchSnapshot::default();
+    b.start_generation(12);
+    for session in [7, 8, 9] {
+        b.answered(
+            BenchOperation::Connect,
+            None,
+            report(session, Some(1), false),
+        );
+        let mut end = (*report(session, Some(2), true)).clone();
+        let outcome = if session == 9 {
+            ChannelOutcome::Confirmed
+        } else {
+            ChannelOutcome::Failed
+        };
+        end.state = Known::Known(if session == 9 {
+            BenchPhase::SafeConfirmed
+        } else {
+            BenchPhase::SafeUnconfirmed
+        });
+        end.channels.push(BenchChannel {
+            device: format!("device{session}"),
+            endpoint: "relay".into(),
+            channel: "one".into(),
+            role: None,
+            outcome: Some(Known::Known(outcome)),
+            detail: Some(format!("last evidence {session}")),
+        });
+        b.answered(BenchOperation::Close, Some(session), Arc::new(end));
+    }
+    assert!(b.current_close_confirmed(9));
+    assert!(!b.close_confirmed(9));
+    assert_eq!(b.window_close_target(), Some((12, 9)));
+    assert!(b.connection.is_none() && !b.can_request_safety());
+    let evidence = b.close_review(9, "마지막 벤치 관찰");
+    for session in [7, 8] {
+        assert!(evidence.contains(&format!("device{session}.relay.one · 실패")));
+        assert!(evidence.contains(&format!("last evidence {session}")));
+    }
+    assert!(evidence.contains("device9.relay.one · 확인됨"));
+    b.start_generation(13);
+    assert_eq!(b.window_close_target(), Some((12, 8)));
+    assert!(b.observation.is_none() && b.files.is_none() && b.pending.is_none());
+}

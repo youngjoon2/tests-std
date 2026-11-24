@@ -47,8 +47,8 @@ fn prepare(form: &BenchForm) -> Fields {
             let origin = match &f.state {
                 BenchFieldState::Written => "벤치 파일".into(),
                 BenchFieldState::Default => "드라이버 기본값".into(),
-                BenchFieldState::Missing => "값 없음".into(),
-                BenchFieldState::Undeclared => "드라이버에 없는 설정".into(),
+                BenchFieldState::Missing => "설정 안 함".into(),
+                BenchFieldState::Undeclared => "선언 없음".into(),
                 BenchFieldState::Invalid(reason) => format!("쓸 수 없음({reason})"),
             };
             let mut detail = match &f.value {

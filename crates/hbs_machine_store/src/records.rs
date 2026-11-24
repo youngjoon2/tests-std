@@ -13,6 +13,8 @@ pub struct TrustEntry {
     pub place: PackPlace,
     pub digest: Digest,
     pub interpreter: Option<PathBuf>,
+    /// An explicit development admission for this exact project pack directory.
+    pub development_folder: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +199,22 @@ pub struct RecoveryAction {
     pub grace_ms: u64,
 }
 
+/// A declared bus-on open can reach the device before it publishes any endpoint or acknowledges a safe plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BusOpenIntent {
+    pub address: DeviceKey,
+    pub unit: Option<u32>,
+    pub device: Name,
+    pub bench: Name,
+    pub driver: TypeName,
+    pub pack_digest: Digest,
+    pub type_pack_digest: Digest,
+    pub open_digest: Digest,
+    pub owner: Owner,
+    pub expected: Vec<(Name, String)>,
+    pub open_target: Vec<(Name, String)>,
+    pub roles: Vec<(Name, Option<Name>)>,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Survivor {
     pub channel: ChannelKey,

@@ -104,3 +104,34 @@ pub fn install_keymap(cx: &mut App) {
         ShellAction::ShowProblems => KeyBinding::new(key, ShowProblems, Some("Shell")),
     }));
 }
+
+// The debugger owns these keys only when the registered command has a current target.
+actions!(
+    hbs_shell,
+    [
+        DebugContinue,
+        DebugPause,
+        ToggleBreakpoint,
+        DebugOver,
+        DebugIn,
+        DebugOut
+    ]
+);
+pub const DEBUG_COMMANDS: [(&str, &str, &str); 6] = [
+    ("f5", "shell.debug.continue", "계속"),
+    ("f6", "shell.debug.pause", "일시 정지"),
+    ("f9", "shell.debug.breakpoint", "중단점 켜고 끄기"),
+    ("f10", "shell.debug.over", "Step Over"),
+    ("f11", "shell.debug.in", "Step In"),
+    ("shift-f11", "shell.debug.out", "Step Out"),
+];
+pub fn install_debug_keymap(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new(DEBUG_COMMANDS[0].0, DebugContinue, Some("Shell")),
+        KeyBinding::new(DEBUG_COMMANDS[1].0, DebugPause, Some("Shell")),
+        KeyBinding::new(DEBUG_COMMANDS[2].0, ToggleBreakpoint, Some("Shell")),
+        KeyBinding::new(DEBUG_COMMANDS[3].0, DebugOver, Some("Shell")),
+        KeyBinding::new(DEBUG_COMMANDS[4].0, DebugIn, Some("Shell")),
+        KeyBinding::new(DEBUG_COMMANDS[5].0, DebugOut, Some("Shell")),
+    ]);
+}

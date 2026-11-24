@@ -677,3 +677,117 @@ fn a_viewport_of_zero_height_asks_for_no_frame_until_something_changes(cx: &mut 
     assert!(shown.text.unwrap().size.height > px(0.));
     assert!(text_painted(&mut editor));
 }
+
+#[gpui::test]
+fn debug_gutter_keeps_both_marks_and_never_applies_a_stale_row(cx: &mut TestAppContext) {
+    use hbs_ui::debug_display::{GutterError, GutterMark::*};
+    use std::{collections::BTreeMap, sync::Arc};
+    let mut editor = Editor::new(cx, many(50_000), &[]);
+    let width = frame(&mut editor).gutter.unwrap().size.width;
+    let breaks = Arc::new(BTreeMap::from([
+        (1, Breakpoint),
+        (2, Relocated),
+        (49999, Unresolved),
+    ]));
+    editor.harness.update(|widget, _, cx| {
+        assert_eq!(
+            widget.set_debug_gutter(0, breaks.clone(), Some(2), cx),
+            Ok(true)
+        );
+        assert_eq!(
+            widget.set_debug_gutter(0, Arc::default(), Some(50_000), cx),
+            Err(GutterError::RowOutsideDocument)
+        );
+        assert_eq!(
+            widget.set_debug_gutter(0, Arc::new(BTreeMap::from([(0, Position)])), None, cx),
+            Err(GutterError::InvalidBreakpoint)
+        );
+    });
+    editor.settle();
+    let shown = frame(&mut editor);
+    assert_eq!(shown.gutter.unwrap().size.width, width + px(2. * FONT));
+    assert_eq!(shown.rows[1].debug_marks, [Some(Breakpoint), None]);
+    assert_eq!(shown.rows[2].debug_marks, [Some(Relocated), Some(Position)]);
+    assert!(shown.rows.len() < 100);
+    editor.harness.key("ctrl-end");
+    let end = frame(&mut editor);
+    assert_eq!(
+        end.rows.last().unwrap().debug_marks,
+        [Some(Unresolved), None]
+    );
+    editor.harness.update(|widget, window, cx| {
+        widget
+            .set_source(Rc::new(many(3)), SourceChange::Reset, window, cx)
+            .unwrap();
+        assert_eq!(widget.set_debug_gutter(0, breaks, Some(2), cx), Ok(false));
+    });
+    editor.settle();
+    let reset = frame(&mut editor);
+    assert!(reset.rows.iter().all(|row| row.debug_marks == [None, None]));
+    assert_eq!(
+        reset.gutter.unwrap().size.width,
+        px(4. * ADVANCE + 2. * PADDING)
+    );
+}
+
+#[gpui::test]
+fn strip_paints_only_neighbors_and_keeps_an_isolated_measurement(cx: &mut TestAppContext) {
+    use gpui::{AppContext, Context, Entity, IntoElement, Render};
+    use hbs_ui::{
+        UiAppearance,
+        debug_display::{StripChart, StripSample::*, StripSeries, StripStroke},
+    };
+    struct Chart {
+        look: Entity<UiAppearance>,
+        trace: StripChart,
+    }
+    impl Render for Chart {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.trace.element(self.look.read(cx).snapshot())
+        }
+    }
+    let series =
+        StripSeries::new([Level(-f64::MAX), Level(f64::MAX), Gap, Level(0.), Gap].into()).unwrap();
+    let trace = StripChart::new(series);
+    let mut h = crate::support::Harness::new(cx, &[], |look, _, cx| {
+        cx.new(|_| Chart {
+            look,
+            trace: trace.clone(),
+        })
+    });
+    h.draw();
+    let shown = trace.frame().unwrap();
+    assert!(shown.bounds.size.width > px(0.) && shown.bounds.size.height > px(0.));
+    assert_eq!(shown.token, Token::IconAccent);
+    assert_eq!(
+        &*shown.strokes,
+        &[
+            StripStroke {
+                from: point(0., 1.),
+                to: point(0.25, 0.)
+            },
+            StripStroke {
+                from: point(0.75, 0.5),
+                to: point(0.75, 0.5)
+            },
+        ]
+    );
+    for (samples, expected) in [
+        (vec![Gap, Gap], vec![]),
+        (
+            vec![Level(7.)],
+            vec![StripStroke {
+                from: point(0.5, 0.5),
+                to: point(0.5, 0.5),
+            }],
+        ),
+    ] {
+        let trace = StripChart::new(StripSeries::new(samples.into()).unwrap());
+        h.update(|chart, _, cx| {
+            chart.trace = trace.clone();
+            cx.notify();
+        });
+        h.draw();
+        assert_eq!(&*trace.frame().unwrap().strokes, &expected);
+    }
+}

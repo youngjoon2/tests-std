@@ -371,7 +371,8 @@ impl Folder {
             EventBody::Arm(arm) => {
                 self.arm_refusal = (arm.state == crate::ArmState::Refused).then(|| arm.clone());
             }
-            EventBody::Pause(_)
+            EventBody::Manual(_)
+            | EventBody::Pause(_)
             | EventBody::Ladder(_)
             | EventBody::Connection(_)
             | EventBody::JournalFailure(_) => {}
@@ -487,8 +488,10 @@ impl Folder {
             }
             EventBody::Read(read) => match (&read.step, read.cause) {
                 // The confirm read of the safing has no step and belongs to no test.
-                (None, ReadCause::SafeConfirm) => {}
-                (Some(_), ReadCause::SafeConfirm) | (None, _) => return Err(Refusal::Misplaced),
+                (None, ReadCause::SafeConfirm | ReadCause::Manual) => {}
+                (Some(_), ReadCause::SafeConfirm | ReadCause::Manual) | (None, _) => {
+                    return Err(Refusal::Misplaced);
+                }
                 (Some(step), _) => {
                     let open = self.open()?;
                     let place = open.place(step)?;

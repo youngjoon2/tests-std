@@ -100,6 +100,9 @@ impl EditorPage {
         cx: &mut Context<Self>,
     ) {
         match event {
+            EditorEvent::ToggleBreakpoint { row, .. } => {
+                self.message = format!("{}행 중단점 요청", row + 1).into();
+            }
             EditorEvent::SelectionChanged(selection) => {
                 self.selection = if selection.is_empty() {
                     format!("선택 {}", selection.head)

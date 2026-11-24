@@ -586,7 +586,10 @@ impl Session {
         self.check_identities()?;
         for state in &self.devices {
             let device = &state.description;
-            if !matches!(device.pack_state, PackState::Product | PackState::Enabled) {
+            if !matches!(
+                device.pack_state,
+                PackState::Product | PackState::Enabled | PackState::Development
+            ) {
                 return Err(reason(
                     "pack_not_allowed",
                     format!("{}: {}", device.name.as_str(), device.pack_state.as_str()),
@@ -780,59 +783,45 @@ pub(crate) fn selected_power_roles(
     cx: &Context,
     script: &hbs_plan::RunnablePlan,
 ) -> Result<Vec<Name>, EngineError> {
-    let plan = script.plan();
-    let mut pending = Vec::new();
-    for scope in plan.scopes() {
-        if scope.tests.clone().any(|index| {
-            script.selected().contains(&index)
-                && plan.tests().get(index).is_some_and(|t| t.skip.is_none())
-        }) {
-            pending.extend(scope.setup.iter());
-            pending.extend(scope.teardown.iter());
-        }
-    }
-    for index in script.selected() {
-        let test = plan
-            .tests()
-            .get(*index)
-            .ok_or_else(|| unexpected("selected test missing"))?;
-        if test.skip.is_none() {
-            pending.extend(test.setup.iter());
-            pending.extend(test.body.iter());
-            pending.extend(test.teardown.iter());
-        }
-    }
+    use crate::fit::Use;
+    use hbs_catalog::{CommandKind, CommandLookup, Effects};
     let mut roles = Vec::new();
-    while let Some(node) = pending.pop() {
-        use hbs_plan::PlanNodeKind;
-        match &node.kind {
-            PlanNodeKind::Invoke(invoke) => {
+    for used in crate::fit::selected_uses(script) {
+        match used {
+            Use::Invoke(invoke) => {
                 let kind = cx.kind(&invoke.role)?;
-                let position = cx.role(&invoke.role)?.position.as_ref();
                 let verb = kind
                     .verb(&invoke.verb)
                     .ok_or_else(|| unexpected("selected verb missing"))?;
-                let effect = kind.effect_of(&invoke.verb, position);
-                let product = cx
-                    .registry
-                    .pack_of_type(&kind.id)
-                    .is_some_and(|pack| pack.state == PackState::Product);
-                let released = verb
-                    .released_by
-                    .as_ref()
-                    .and_then(|release| kind.effect_of(release, position));
-                if (!product
-                    || invoke.vendor.is_some()
-                    || [effect, released].into_iter().flatten().any(power_effect))
+                if power_verb(cx, &invoke.role, verb, invoke.vendor.is_some(), None)?
                     && !roles.contains(&invoke.role)
                 {
                     roles.push(invoke.role.clone());
                 }
             }
-            PlanNodeKind::Step(step) => pending.extend(step.nodes.iter()),
-            PlanNodeKind::Call(call) => pending.extend(call.nodes.iter()),
-            PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
-                pending.extend(nodes.iter())
+            Use::Code(id, bindings) => {
+                let CommandLookup::Found(def) = cx.registry.command(&id.name) else {
+                    return Err(unexpected("selected code command missing"));
+                };
+                let Effects::Declared(effects) = &def.effects else {
+                    return Err(unexpected("selected code command lacks declared effects"));
+                };
+                if def.id != *id || !matches!(def.kind, CommandKind::Code { .. }) {
+                    return Err(unexpected(
+                        "selected code command differs from its declaration",
+                    ));
+                }
+                for (_, role) in bindings {
+                    if roles.contains(role) {
+                        continue;
+                    }
+                    for verb in &cx.kind(role)?.verbs {
+                        if power_verb(cx, role, verb, false, Some(effects))? {
+                            roles.push(role.clone());
+                            break;
+                        }
+                    }
+                }
             }
             _ => {}
         }
@@ -849,6 +838,35 @@ pub(crate) fn selected_power_roles(
         }
     }
     Ok(roles)
+}
+
+/// Inspect the actual member, including the action taken when its holding is released.
+fn power_verb(
+    cx: &Context,
+    role: &Name,
+    verb: &hbs_catalog::Verb,
+    vendor: bool,
+    callback_effects: Option<&[EffectClass]>,
+) -> Result<bool, EngineError> {
+    let kind = cx.kind(role)?;
+    let position = cx.role(role)?.position.as_ref();
+    let trusted = cx
+        .registry
+        .pack_of_type(&kind.id)
+        .is_some_and(|pack| pack.state == PackState::Product);
+    let Some(declared) = kind.effect_of(&verb.name, position) else {
+        // No effect can be admitted as a callback. A direct invocation stays conservative.
+        return Ok(callback_effects.is_none());
+    };
+    let effect = crate::guard::bench_effect(declared, vendor || !trusted);
+    if callback_effects.is_some_and(|allowed| !allowed.contains(&effect)) {
+        return Ok(false);
+    }
+    let release = verb.released_by.as_ref().is_some_and(|name| {
+        kind.effect_of(name, position)
+            .is_none_or(|effect| power_effect(crate::guard::bench_effect(effect, !trusted)))
+    });
+    Ok(power_effect(effect) || release)
 }
 
 impl SessionDevice {

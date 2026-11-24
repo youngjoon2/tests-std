@@ -40,7 +40,7 @@ use crate::fit::SafeFit;
 use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
 use crate::judge::{self, Against, Judgement, Kind, Line, Sampled, Span, Valued};
 use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
-use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record};
+use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, unexpected};
 use crate::stream::{EventKind, EventLine, Outcome, Subscribed, Subscription};
 use crate::value::{self, Filled, Slot, Test, Unfilled};
 
@@ -51,6 +51,8 @@ use crate::value::{self, Filled, Slot, Test, Unfilled};
 pub(crate) enum Owner {
     Test(usize),
     File(usize),
+    /// Kept in the session safe plan across authored scope exits.
+    Manual,
 }
 
 /// One thing a scope holds (H1): a state pair on a role, or a started handle.
@@ -214,12 +216,16 @@ enum Stop {
 /// Judged observers in record order, each paired with the source line that may stop setup.
 type ObserverVerdicts = Vec<(Verdict, StepRef)>;
 
+type DebugFailure = (Stop, Option<Vec<(StepRef, Mode)>>);
+
 /// One part of a file scope or a test: the frames over its nodes, and what stops it.
 #[derive(Clone, Debug)]
 struct Section {
     part: Part,
     deadline: Option<Nanos>,
     frames: Vec<Frame>,
+    /// The original failed line, suspended before any unwind or cleanup.
+    debug_failure: Option<DebugFailure>,
     /// A stop that waits for the reads of the instant it came at.
     stopping: Option<(Stop, Nanos)>,
     /// First setup check that stopped the section, including a window or event observer.
@@ -405,13 +411,55 @@ struct Action {
 
 #[derive(Clone, Debug)]
 struct ActionLine {
-    step: StepRef,
+    site: ActionSite,
     role: Name,
     verb: Name,
     args: Vec<(Name, Value)>,
     release: bool,
 }
 
+#[derive(Clone, Debug)]
+enum ActionSite {
+    Script(StepRef),
+    Manual(Box<hbs_record::ManualEvent>, Vec<guard::IdentityCheck>),
+}
+impl ActionLine {
+    fn step(&self) -> Option<StepRef> {
+        match &self.site {
+            ActionSite::Script(step) => Some(step.clone()),
+            ActionSite::Manual(..) => None,
+        }
+    }
+    fn read_cause(&self, script: hbs_record::ReadCause) -> hbs_record::ReadCause {
+        if matches!(self.site, ActionSite::Manual(..)) {
+            hbs_record::ReadCause::Manual
+        } else {
+            script
+        }
+    }
+    fn record_line(
+        &self,
+        below_min: Vec<hbs_schema::LimitNote>,
+        now: hbs_schema::Nanos,
+    ) -> CallLine {
+        match &self.site {
+            ActionSite::Script(step) => CallLine::Action {
+                step: step.clone(),
+                role: self.role.clone(),
+                verb: self.verb.clone(),
+                args: self.args.clone(),
+                below_min,
+                release: self.release,
+            },
+            ActionSite::Manual(event, _) => {
+                let mut e = event.clone();
+                e.at = now;
+                e.below_min = below_min.into_iter().map(Into::into).collect();
+                CallLine::Manual(e)
+            }
+        }
+    }
+}
 #[derive(Clone, Debug)]
 enum Acting {
     Admitted(Admitted),
@@ -432,6 +480,36 @@ pub(crate) enum CommandProgress {
     Refused,
 }
 impl CommandAction {
+    pub(crate) fn manual(
+        cx: &Context,
+        event: hbs_record::ManualEvent,
+        args: Vec<(Name, Value)>,
+        admitted: Admitted,
+    ) -> Result<Self, EngineError> {
+        let hbs_record::ManualMember::Verb(verb) = &event.member else {
+            return Err(unexpected("manual action requires a verb"));
+        };
+        let identity = if event.effect == hbs_schema::EffectClass::Destructive {
+            crate::fit::manual_identity(cx)?
+        } else {
+            Vec::new()
+        };
+        if event.effect == hbs_schema::EffectClass::Destructive && identity.is_empty() {
+            return Err(unexpected(
+                "manual destructive request has no bound DUT identity conditions",
+            ));
+        }
+        Ok(Self(Action {
+            line: ActionLine {
+                role: event.role.clone(),
+                verb: verb.clone(),
+                site: ActionSite::Manual(Box::new(event), identity),
+                args,
+                release: false,
+            },
+            state: Acting::Admitted(admitted),
+        }))
+    }
     pub(crate) fn admit(
         run: &Run,
         cx: &Context,
@@ -450,14 +528,14 @@ impl CommandAction {
             .verb(member)
             .ok_or_else(|| why("undeclared callback verb"))?;
         let args = crate::command::prepare(&verb.params, &args)?;
-        let admitted = guard::admit(&ask, verb, None, &args, step, run.identified)
+        let admitted = guard::admit(&ask, verb, None, &args, Some(step), run.identified)
             .map_err(|e| crate::command::reason("rejected", &format!("{e:?}")))?;
         if !effects.contains(&admitted.effect()) {
             return Err(why("callback effect is outside the command declaration"));
         }
         Ok(Self(Action {
             line: ActionLine {
-                step: step.clone(),
+                site: ActionSite::Script(step.clone()),
                 role: role.clone(),
                 verb: member.clone(),
                 args,
@@ -492,7 +570,7 @@ impl CommandAction {
             Replied::Again => Ok(None),
             Replied::Sent => Ok(Some(reply.clone())),
             Replied::Refused(error) => {
-                refused_action(out, cx, &self.0.line, error);
+                refused_action(out, cx, run.now, &self.0.line, error);
                 Ok(Some(crate::command::rejected(
                     "callback precondition refused",
                 )))
@@ -585,6 +663,7 @@ impl Section {
                 armed: None,
             }],
             stopping: None,
+            debug_failure: None,
             setup_failure: None,
             halt: None,
             stopped: None,
@@ -662,6 +741,42 @@ fn children(node: &PlanNode) -> Option<&[PlanNode]> {
         PlanNodeKind::Call(call) => Some(&call.nodes),
         _ => None,
     }
+}
+
+pub(crate) fn debug_places(plan: &hbs_plan::RunnablePlan) -> std::collections::HashSet<StepRef> {
+    fn collect(nodes: &[PlanNode], out: &mut std::collections::HashSet<StepRef>) {
+        for node in nodes {
+            if !matches!(
+                node.kind,
+                PlanNodeKind::Repeat { .. } | PlanNodeKind::ForEach { .. }
+            ) {
+                out.insert(node.step.clone());
+            }
+            if let Some(nested) = children(node) {
+                collect(nested, out);
+            }
+        }
+    }
+    let mut places = std::collections::HashSet::new();
+    for scope in plan.plan().scopes() {
+        let mut active = false;
+        for index in scope
+            .tests
+            .clone()
+            .filter(|i| plan.selected().binary_search(i).is_ok())
+        {
+            let test = &plan.plan().tests()[index];
+            if test.skip.is_none() {
+                active = true;
+                collect(&test.setup, &mut places);
+                collect(&test.body, &mut places);
+            }
+        }
+        if active {
+            collect(&scope.setup, &mut places);
+        }
+    }
+    places
 }
 
 fn block<'c>(cx: &'c Context, path: &BlockPath) -> Result<&'c [PlanNode], EngineError> {
@@ -800,6 +915,7 @@ fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, Engin
         return Ok(scope.step.clone());
     }
     match ctx.owner {
+        Owner::Manual => Err(unexpected("a manual holding has no authored scope")),
         Owner::Test(index) => Ok(cx
             .script()?
             .plan()
@@ -948,6 +1064,18 @@ pub(crate) fn step(
         if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
             run.control.paused = false;
             run.control.pause_requested = false;
+        }
+        return Ok(Stepped::On);
+    }
+    if !run.control.paused
+        && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
+        && let Some((why, current)) = section.debug_failure.take()
+    {
+        if run.control.stops == 0
+            && !section.frames.is_empty()
+            && !run_stop(run, cx, section, ctx, why, current, out)?
+        {
+            done(section);
         }
         return Ok(Stepped::On);
     }
@@ -1657,6 +1785,19 @@ fn stop_now(
         Some(halt) => halt,
         None => first_stop(waiting, new),
     };
+    if run.control.stops == 0
+        && !section.part.goes_on()
+        && stop != Stop::Watch
+        && section.debug_failure.is_none()
+        && let Some(debug) = &mut run.debug
+        && debug.pause_on_failure
+        && !run.control.paused
+    {
+        debug.change(crate::DebugPhase::AtFailure, run.now)?;
+        run.control.pause_requested = true;
+        section.debug_failure = Some((stop, current));
+        return Ok(true);
+    }
     run_stop(run, cx, section, ctx, stop, current, out)
 }
 
@@ -2785,7 +2926,34 @@ fn part_step(
     let iters = iters(&section.frames);
     let work = std::mem::replace(&mut top(section)?.work, Work::Start);
     match work {
-        Work::Start => begin(run, cx, section, ctx, node, &iters, handles, out)?,
+        Work::Start => {
+            if run.control.stops == 0
+                && !section.part.goes_on()
+                && !matches!(
+                    node.kind,
+                    PlanNodeKind::Repeat { .. } | PlanNodeKind::ForEach { .. }
+                )
+                && let Some(debug) = &mut run.debug
+            {
+                let parents = section
+                    .frames
+                    .iter()
+                    .filter_map(|f| f.scope.as_ref())
+                    .filter(|s| matches!(s.kind, ScopeKind::Step | ScopeKind::Call))
+                    .map(|s| s.step.clone())
+                    .collect();
+                let site = crate::debug::Site {
+                    owner: ctx.owner,
+                    parents,
+                    step: rewrite(&node.step, &iters),
+                };
+                if debug.visit(&node.step, site, run.now)? {
+                    run.control.pause_requested = true;
+                    return Ok(false);
+                }
+            }
+            begin(run, cx, section, ctx, node, &iters, handles, out)?;
+        }
         Work::Acting(mut action) => match action_step(run, cx, &mut action, ctx.owner, out)? {
             Progress::Waiting | Progress::Again => top(section)?.work = Work::Acting(action),
             Progress::Refused => not_done(run, cx, section, ctx, node, &iters, out)?,
@@ -3262,7 +3430,7 @@ fn begin(
                 .verb(&invoke.verb)
                 .ok_or_else(|| mismatch(&invoke.role))?;
             let line = ActionLine {
-                step: step.clone(),
+                site: ActionSite::Script(step.clone()),
                 role: invoke.role.clone(),
                 verb: invoke.verb.clone(),
                 args: args.clone(),
@@ -3273,7 +3441,7 @@ fn begin(
                 verb,
                 invoke.vendor.as_ref(),
                 &args,
-                &step,
+                Some(&step),
                 run.identified,
             ) {
                 Ok(admitted) => {
@@ -3293,7 +3461,7 @@ fn begin(
                     }
                 }
                 Err(Refusal::Refused(error)) => {
-                    refused_action(out, cx, &line, error);
+                    refused_action(out, cx, run.now, &line, error);
                     not_done(run, cx, section, ctx, node, iters, out)?;
                 }
                 Err(Refusal::Undeclared) => return Err(mismatch(&invoke.role)),
@@ -4008,15 +4176,14 @@ enum Progress {
     Mismatch,
 }
 
-fn refused_action(out: &mut Vec<Effect>, cx: &Context, line: &ActionLine, error: RefusalError) {
-    let call = CallLine::Action {
-        step: line.step.clone(),
-        role: line.role.clone(),
-        verb: line.verb.clone(),
-        args: line.args.clone(),
-        below_min: Vec::new(),
-        release: line.release,
-    };
+fn refused_action(
+    out: &mut Vec<Effect>,
+    cx: &Context,
+    now: hbs_schema::Nanos,
+    line: &ActionLine,
+    error: RefusalError,
+) {
+    let call = line.record_line(Vec::new(), now);
     record(out, call.refused(error, cx.clock()));
 }
 
@@ -4039,10 +4206,10 @@ fn action_step(
             {
                 Next::Read(cleared, awaiting) => {
                     let line = CallLine::Read {
-                        step: Some(action.line.step.clone()),
+                        step: action.line.step(),
                         role: action.line.role.clone(),
                         reading: awaiting.reading().clone(),
-                        cause: ReadCause::Precondition,
+                        cause: action.line.read_cause(ReadCause::Precondition),
                         args: Vec::new(),
                     };
                     run.emit(cx, cleared, line, out)?;
@@ -4051,14 +4218,14 @@ fn action_step(
                 }
                 Next::ReadRefused(error, reading) => {
                     let line = CallLine::Read {
-                        step: Some(action.line.step.clone()),
+                        step: action.line.step(),
                         role: action.line.role.clone(),
                         reading: reading.clone(),
-                        cause: ReadCause::Precondition,
+                        cause: action.line.read_cause(ReadCause::Precondition),
                         args: Vec::new(),
                     };
                     record(out, line.refused(error, cx.clock()));
-                    refused_action(out, cx, &action.line, Awaiting::refused(reading));
+                    refused_action(out, cx, run.now, &action.line, Awaiting::refused(reading));
                     Ok(Progress::Refused)
                 }
                 Next::Identify(admitted) => {
@@ -4070,14 +4237,7 @@ fn action_step(
                 }
                 Next::Send(cleared, below_min) => {
                     take_holding(run, cx, &action.line, owner)?;
-                    let line = CallLine::Action {
-                        step: action.line.step.clone(),
-                        role: action.line.role.clone(),
-                        verb: action.line.verb.clone(),
-                        args: action.line.args.clone(),
-                        below_min,
-                        release: action.line.release,
-                    };
+                    let line = action.line.record_line(below_min, run.now);
                     run.emit(cx, cleared, line, out)?;
                     action.state = Acting::Sent;
                     Ok(Progress::Waiting)
@@ -4103,7 +4263,10 @@ fn identify(
     action: &mut Action,
     out: &mut Vec<Effect>,
 ) -> Result<Progress, EngineError> {
-    let checks = &cx.fitted.identify;
+    let checks = match &action.line.site {
+        ActionSite::Manual(_, checks) => checks,
+        ActionSite::Script(_) => &cx.fitted.identify,
+    };
     loop {
         let Acting::Identifying { reads, .. } = &action.state else {
             return Err(lost_place());
@@ -4117,9 +4280,9 @@ fn identify(
             &check.role,
             &check.reading,
             &check.args,
-            ReadCause::Identity,
+            action.line.read_cause(ReadCause::Identity),
             CallCause::Precondition,
-            Some(action.line.step.clone()),
+            action.line.step(),
             out,
         )?;
         if issued {
@@ -4144,9 +4307,16 @@ fn identify(
             Ok(Progress::Again)
         }
         Identity::Mismatch(note) => {
+            if matches!(action.line.site, ActionSite::Manual(..)) {
+                run.emergency = Some(crate::session::reason(
+                    "identity_mismatch",
+                    "manual action read a different DUT identity",
+                ));
+            }
             refused_action(
                 out,
                 cx,
+                run.now,
                 &action.line,
                 RefusalError::IdentityMismatch(Box::new(note)),
             );
@@ -4165,6 +4335,7 @@ fn identify(
             refused_action(
                 out,
                 cx,
+                run.now,
                 &action.line,
                 RefusalError::IdentityUnverified { check, cause },
             );
@@ -4322,7 +4493,7 @@ pub(crate) fn answered(
         let mut action = releasing.action.take().ok_or_else(lost_place)?;
         match action_reply(run, cx, &mut action, reply)? {
             Replied::Again => releasing.action = Some(action),
-            Replied::Refused(error) => refused_action(out, cx, &action.line, error),
+            Replied::Refused(error) => refused_action(out, cx, run.now, &action.line, error),
             // A release that did not end `done` is a cleanup failure; the fold tells it.
             Replied::Sent => {}
         }
@@ -4337,7 +4508,7 @@ pub(crate) fn answered(
         Work::Acting(mut action) => match action_reply(run, cx, &mut action, reply)? {
             Replied::Again => top(section)?.work = Work::Acting(action),
             Replied::Refused(error) => {
-                refused_action(out, cx, &action.line, error);
+                refused_action(out, cx, run.now, &action.line, error);
                 not_done(run, cx, section, ctx, node, &iters, out)?;
             }
             Replied::Sent => {
@@ -4803,20 +4974,27 @@ fn release_step(
             let ask = cx.ask(&run.opened, run.session.as_ref(), &role)?;
             let declared = ask.kind.verb(&verb).ok_or_else(|| mismatch(&role))?;
             let line = ActionLine {
-                step: releasing.step.clone(),
+                site: ActionSite::Script(releasing.step.clone()),
                 role: role.clone(),
                 verb: verb.clone(),
                 args: Vec::new(),
                 release: true,
             };
-            match guard::admit(&ask, declared, None, &[], &releasing.step, run.identified) {
+            match guard::admit(
+                &ask,
+                declared,
+                None,
+                &[],
+                Some(&releasing.step),
+                run.identified,
+            ) {
                 Ok(admitted) => {
                     releasing.action = Some(Box::new(Action {
                         line,
                         state: Acting::Admitted(admitted),
                     }));
                 }
-                Err(Refusal::Refused(error)) => refused_action(out, cx, &line, error),
+                Err(Refusal::Refused(error)) => refused_action(out, cx, run.now, &line, error),
                 Err(Refusal::Undeclared) => return Err(mismatch(&role)),
             }
         }

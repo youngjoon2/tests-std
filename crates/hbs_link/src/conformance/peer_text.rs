@@ -23,15 +23,19 @@ fn literal(text: &str, binary: bool) -> String {
 
 fn valid(text: &str, format: &ValueFormat) -> bool {
     match format {
-        ValueFormat::SlcanId { extended } => {
-            let (len, limit) = match text.as_bytes().first() {
-                Some(b't') if !*extended => (4, 2047),
-                Some(b'T') if *extended => (9, 536870911),
+        ValueFormat::SlcanAutoId | ValueFormat::SlcanId { .. } => {
+            let (len, min, limit) = match (text.as_bytes().first(), format) {
+                (
+                    Some(b't'),
+                    ValueFormat::SlcanAutoId | ValueFormat::SlcanId { extended: false },
+                ) => (4, 0, 2047),
+                (Some(b'T'), ValueFormat::SlcanAutoId) => (9, 2048, 536870911),
+                (Some(b'T'), ValueFormat::SlcanId { extended: true }) => (9, 0, 536870911),
                 _ => return false,
             };
             text.len() == len
                 && text[1..].bytes().all(|n| n.is_ascii_hexdigit())
-                && u32::from_str_radix(&text[1..], 16).is_ok_and(|v| v <= limit)
+                && u32::from_str_radix(&text[1..], 16).is_ok_and(|v| (min..=limit).contains(&v))
         }
         ValueFormat::SlcanDlc => matches!(text.as_bytes(), [b'0'..=b'8']),
         ValueFormat::SlcanOctets => {
@@ -198,11 +202,13 @@ pub(super) fn render(
                     None
                 };
                 let text = match format {
-                    ValueFormat::SlcanId { extended } => {
+                    ValueFormat::SlcanAutoId | ValueFormat::SlcanId { .. } => {
                         let id = raw
                             .parse::<u32>()
                             .map_err(|_| "peer: invalid CAN identifier")?;
-                        match (*extended, id) {
+                        let extended = matches!(format, ValueFormat::SlcanId { extended: true })
+                            || (*format == ValueFormat::SlcanAutoId && id > 2047);
+                        match (extended, id) {
                             (false, 0..=2047) => format!("t{id:03X}"),
                             (true, 0..=536870911) => format!("T{id:08X}"),
                             _ => return Err("peer: CAN identifier out of range".into()),

@@ -2,6 +2,8 @@
 mod control;
 pub mod debug;
 mod load;
+mod removal;
+pub use removal::SelectedRemoval;
 mod result;
 pub use result::*;
 #[cfg(feature = "fixtures")]
@@ -14,7 +16,7 @@ use hbs_schema::{Digest, Name, Source};
 use hbs_text::TextDocument;
 use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
 
-pub use hbs_engine_client::{Frame, FrameKind, Known};
+pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
 
 /// Within a saved test file. In the single-test case the engine selects by title.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +105,9 @@ pub enum EndCause {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunView {
+    pub debug: Option<Arc<DebugChanged>>,
+    /// Shared receipt time. A newly opened panel uses the original engine sample.
+    pub debug_received: Option<std::time::Instant>,
     pub id: RunId,
     pub request: Arc<RunRequest>,
     pub phase: Phase,
@@ -135,6 +140,7 @@ pub enum EntryState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunEntry {
+    pub owned_bytes: Result<u64, Arc<str>>,
     pub folder: Arc<Path>,
     pub started_utc: Arc<str>,
     pub target: Option<Source>,
@@ -157,6 +163,10 @@ pub struct RunsSnapshot {
 }
 #[derive(Clone, Debug)]
 pub enum RunsEvent {
+    RemovalFinished {
+        folder: Arc<Path>,
+        result: Result<(), RunError>,
+    },
     ControlError {
         id: RunId,
         detail: Arc<str>,
@@ -188,6 +198,9 @@ pub struct Runs {
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
+    history_root: Option<Arc<Path>>,
+    removal_owner: Arc<()>,
+    removing: Option<Arc<Path>>,
     snapshot: Arc<RunsSnapshot>,
 }
 impl EventEmitter<RunsEvent> for Runs {}
@@ -197,6 +210,9 @@ impl Runs {
             active: None,
             next_id: 0,
             history_generation: 0,
+            history_root: None,
+            removal_owner: Arc::new(()),
+            removing: None,
             snapshot: Arc::new(RunsSnapshot {
                 current: None,
                 last: None,

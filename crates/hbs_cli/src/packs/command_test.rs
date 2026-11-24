@@ -35,30 +35,7 @@ pub(super) fn run(
     reg: &Registry,
     out: &mut dyn Write,
 ) -> Result<bool, CliError> {
-    let place = trust::place(pack, install)?;
-    let record = TrustReader::open(root.clone())
-        .and_then(|r| r.read_trust())
-        .map_err(|e| CliError::Machine(Box::new(e)))?;
-    let entry = record
-        .entries
-        .iter()
-        .find(|t| {
-            t.pack == pack.manifest.id
-                && t.version == pack.manifest.version
-                && t.place == place
-                && t.digest == pack.digest
-        })
-        .ok_or_else(|| {
-            bad(
-                &pack.found.folder,
-                "코드 명령 적합성에는 현재 팩의 허용 기록이 필요함",
-            )
-        })?;
-    let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
-        .map_err(|e| bad(&pack.found.folder, e))?;
-    if pinned.digest != pack.digest {
-        return Err(bad(&pack.found.folder, "적합성 시작 전 팩이 바뀜"));
-    }
+    let (pinned, entry) = pinned_for_test(pack, install, root)?;
     let mut passed = true;
     for entry_def in &pinned.manifest.commands {
         let CommandEntry::Code(c) = entry_def else {
@@ -72,7 +49,7 @@ pub(super) fn run(
             if def.id.as_text() != c.id.value {
                 return Err("command major differs".into());
             }
-            let (spec, _pin) = command::launch(&pinned, Some(entry), &c.run)?;
+            let (spec, _pin) = command::launch(&pinned, Some(&entry), &c.run)?;
             let mut peer = hbs_rpc::wait_until(&mut Box::pin(PackProcess::open(spec)), LIMIT)
                 .map_err(|_| "command initialize deadline")??;
             let first = exercise(&mut peer, Invocation(1), def, reg, false)?;
@@ -102,6 +79,48 @@ pub(super) fn run(
         }
     }
     Ok(passed)
+}
+pub(super) fn pinned_for_test(
+    pack: &Pack,
+    install: &Install,
+    root: &StoreRoot,
+) -> Result<
+    (
+        hbs_files::executable_pack::Files,
+        hbs_machine_store::read::TrustEntry,
+    ),
+    CliError,
+> {
+    let place = trust::place(pack, install)?;
+    let record = TrustReader::open(root.clone())
+        .and_then(|r| r.read_trust())
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    let entry = record
+        .entries
+        .into_iter()
+        .find(|t| {
+            t.pack == pack.manifest.id
+                && t.version == pack.manifest.version
+                && t.place == place
+                && match &t.development_folder {
+                    Some(folder) => {
+                        place == hbs_catalog::PackPlace::Project && folder == &pack.found.folder
+                    }
+                    None => t.digest == pack.digest,
+                }
+        })
+        .ok_or_else(|| {
+            bad(
+                &pack.found.folder,
+                "실행 드라이버·코드 명령 적합성에는 현재 팩의 허용 기록이 필요함",
+            )
+        })?;
+    let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
+        .map_err(|e| bad(&pack.found.folder, e))?;
+    if pinned.digest != pack.digest {
+        return Err(bad(&pack.found.folder, "적합성 시작 전 팩이 바뀜"));
+    }
+    Ok((pinned, entry))
 }
 struct Vector<'a> {
     def: &'a CommandDef,

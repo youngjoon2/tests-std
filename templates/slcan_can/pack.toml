@@ -1,6 +1,6 @@
 # hbs-template 2 - 템플릿(미검증)
 id = "example.slcan_can"
-version = "0.3.0"
+version = "0.3.1"
 host_api = "^1"
 license = "MIT"
 files = ["pack.toml", "can.driver.toml"]

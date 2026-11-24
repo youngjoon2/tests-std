@@ -73,11 +73,13 @@ fn kind(k: &K) -> &'static str {
         K::ConnectionFact => "접속점",
         K::DeviceFact => "장비",
         K::ChannelFact => "채널",
+        K::FirstExchangeFailure => "첫 교환 실패",
         K::AdapterVersion => "어댑터 판",
     }
 }
 fn source(s: &S) -> &'static str {
     match s {
+        S::ManualSession => "수동 세션 한계",
         S::BenchFile => "벤치 파일",
         S::Profile => "DUT 프로필",
         S::DriverDeclaration => "드라이버 선언",
@@ -128,15 +130,17 @@ fn display(k: &Known<K>, v: Option<&V>) -> String {
     use Known::Known as Is;
     match (k, v) {
         (Is(K::InJob | K::Breakaway | K::KillOnClose), None) => "확인할 수 없음".into(),
-        (Is(K::ReadbackMember), None) => "설정값을 확인할 수 없음".into(),
         (_, None) => "알 수 없음".into(),
         (Is(K::CallResult | K::SafeOutcome), Some(V::Text(raw))) => match raw.as_str() {
             "done" => "응답 확인".into(),
             "failed" => "실패".into(),
             "unknown" => "알 수 없음".into(),
-            "device_rejected" | "adapter_rejected" | "not_sent" => format!("쓸 수 없음({raw})"),
+            "device_rejected" => "쓸 수 없음(장비 거부)".into(),
+            "adapter_rejected" => "쓸 수 없음(드라이버 거부)".into(),
+            "not_sent" => "쓸 수 없음(보내지 못함)".into(),
             other => unknown(other),
         },
+        (Is(K::FirstExchangeFailure), Some(V::Text(raw))) => hbs_station::bench_reason(raw),
         (Is(K::Verification), Some(V::Text(v))) => verification(v),
         (Is(K::PackTrust), Some(V::Text(v))) => pack(v),
         (k, Some(V::Bool(b))) => match (k, b) {
@@ -147,8 +151,14 @@ fn display(k: &Known<K>, v: Option<&V>) -> String {
             (Is(K::Breakaway), true) => "분리 가능",
             (Is(K::Breakaway), false) => "분리 불가",
             (Is(K::ProtectionReadback), false) => "설정값을 확인할 수 없음",
-            (_, true) => "true",
-            (_, false) => "false",
+            (Is(K::ProtectionReadback), true) => "선언됨",
+            (Is(K::PlanStored), true) => "저장됨",
+            (Is(K::PlanStored), false) => "저장 안 됨",
+            (Is(K::SoftwareOnly), true) => "소프트웨어 한계뿐",
+            (Is(K::ControlLine), true) => "켜짐",
+            (Is(K::ControlLine), false) => "꺼짐",
+            (_, true) => "예",
+            (_, false) => "아니요",
         }
         .into(),
         (
@@ -168,7 +178,7 @@ fn display(k: &Known<K>, v: Option<&V>) -> String {
         (_, Some(V::Integer(n))) => n.to_string(),
         (_, Some(V::Quantity { value, unit })) => format!("{value} {unit}"),
         (_, Some(V::Range { first, last })) => format!("0x{first:X}..0x{last:X}"),
-        (_, Some(V::List(items))) if items.is_empty() => "0개".into(),
+        (_, Some(V::List(items))) if items.is_empty() => "없음".into(),
         (Is(K::EffectiveOrder | K::DeclaredOrder), Some(V::List(items))) => items.join(" → "),
         (_, Some(V::List(items))) => items.join(", "),
         (_, Some(V::Text(v))) => v.clone(),
@@ -210,19 +220,34 @@ pub(super) fn describe(device: Option<&BenchDevice>, e: &BenchEvidence) -> (Stri
         detail.push(word(origin_value, origin).into_owned());
     }
     if let Some(clock_value) = &e.clock {
-        detail.push(word(clock_value, clock).into_owned());
+        detail.push(format!("시계 {}", word(clock_value, clock)));
     }
-    detail.push(format!(
-        "요청 {} · 관찰 {}",
-        display(&e.kind, e.requested.as_ref()),
-        display(&e.kind, e.observed.as_ref())
-    ));
+    if let Some(requested) = &e.requested {
+        detail.push(format!("요청 {}", display(&e.kind, Some(requested))));
+    }
+    detail.push(format!("관찰 {}", display(&e.kind, e.observed.as_ref())));
+    if let Some(reason) = &e.unavailable {
+        detail.push(
+            word(reason, |v| match v {
+                hbs_station::EvidenceAbsence::FileMissing => "쓸 수 없음(파일 없음)",
+                hbs_station::EvidenceAbsence::FileUnreadable => "쓸 수 없음(파일을 읽지 못함)",
+            })
+            .into_owned(),
+        );
+    }
     if let Some(raw) = &e.detail {
-        detail.push(if raw == "file_missing" {
-            "쓸 수 없음(파일 없음)".into()
-        } else {
-            raw.clone()
-        });
+        detail.push(
+            if matches!(
+                e.kind,
+                Known::Known(
+                    K::CallResult | K::SafeOutcome | K::WorstSafeMs | K::HardwareProtection
+                )
+            ) {
+                hbs_station::bench_reason(raw)
+            } else {
+                raw.clone()
+            },
+        );
     }
     (title.join(" · "), detail.join(" · "))
 }
@@ -294,6 +319,7 @@ mod tests {
             );
         }
         let evidence = BenchEvidence {
+            unavailable: None,
             kind: Known::Known(K::Breakaway),
             source: Known::Known(S::Engine),
             subject: Default::default(),
@@ -303,6 +329,29 @@ mod tests {
             clock: None,
             detail: Some("EXAMPLE_QUERY_FAILURE".into()),
         };
+        let image = |reason, detail| BenchEvidence {
+            kind: Known::Known(K::Image),
+            unavailable: Some(Known::Known(reason)),
+            detail,
+            ..evidence.clone()
+        };
+        let (_, missing) = describe(
+            None,
+            &image(hbs_station::EvidenceAbsence::FileMissing, None),
+        );
+        let (_, unreadable) = describe(
+            None,
+            &image(
+                hbs_station::EvidenceAbsence::FileUnreadable,
+                Some("file_missing".into()),
+            ),
+        );
+        assert!(missing.contains("쓸 수 없음(파일 없음)"));
+        assert!(
+            unreadable.contains("쓸 수 없음(파일을 읽지 못함)")
+                && unreadable.ends_with("file_missing")
+                && !unreadable.contains("파일 없음")
+        );
         let (_, value) = describe(None, &evidence);
         assert!(value.contains("관찰 확인할 수 없음") && value.contains("EXAMPLE_QUERY_FAILURE"));
         assert_eq!(
@@ -313,5 +362,68 @@ mod tests {
             display(&Known::Known(K::Breakaway), Some(&V::Bool(true))),
             "분리 가능"
         );
+    }
+}
+
+#[cfg(test)]
+mod vocabulary {
+    use super::*;
+    #[test]
+    fn an_unread_value_a_missing_request_and_an_unreadable_driver_remain_distinct() {
+        let mut e = BenchEvidence {
+            kind: Known::Known(K::ReadbackMember),
+            source: Known::Known(S::Engine),
+            subject: Default::default(),
+            requested: Some(V::Text("protection_state".into())),
+            observed: None,
+            origin: None,
+            clock: Some(Known::Known(ClockName::Engine)),
+            unavailable: None,
+            detail: None,
+        };
+        let (_, reading) = describe(None, &e);
+        assert_eq!(
+            reading,
+            "엔진 · 시계 엔진 · 요청 protection_state · 관찰 알 수 없음"
+        );
+        e.kind = Known::Known(K::ProtectionReadback);
+        e.requested = None;
+        e.observed = Some(V::Bool(false));
+        e.clock = None;
+        assert_eq!(describe(None, &e).1, "엔진 · 관찰 설정값을 확인할 수 없음");
+        e.kind = Known::Known(K::SoftwareOnly);
+        e.observed = Some(V::Bool(true));
+        assert_eq!(
+            describe(None, &e),
+            (
+                "소프트웨어 한계뿐".into(),
+                "엔진 · 관찰 소프트웨어 한계뿐".into()
+            )
+        );
+        for (source, expected) in [
+            (S::BenchFile, "벤치 파일"),
+            (S::Profile, "DUT 프로필"),
+            (S::DriverDeclaration, "드라이버 선언"),
+            (S::Engine, "엔진"),
+            (S::BenchDriver, "벤치 드라이버"),
+            (S::File, "파일"),
+            (S::HostRecord, "기록"),
+        ] {
+            e.source = Known::Known(source);
+            assert_eq!(describe(None, &e).1.split(" · ").next(), Some(expected));
+        }
+        for (clock, expected) in [
+            (ClockName::Engine, "엔진"),
+            (ClockName::Adapter, "어댑터"),
+            (ClockName::Device, "장비"),
+            (ClockName::Virtual, "가상"),
+        ] {
+            e.source = Known::Known(S::File);
+            e.clock = Some(Known::Known(clock));
+            assert_eq!(
+                describe(None, &e).1,
+                format!("파일 · 시계 {expected} · 관찰 소프트웨어 한계뿐")
+            );
+        }
     }
 }

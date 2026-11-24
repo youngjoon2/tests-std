@@ -80,7 +80,7 @@ pub struct BenchPanel {
     look: Entity<UiAppearance>,
     focus: [FocusHandle; 11],
     enabled: [bool; 11],
-    safe_reason: Option<SharedString>,
+    safe_label: SharedString,
     detail: Option<SharedString>,
     report: Option<Arc<BenchObservation>>,
     collapsed: Arc<HashSet<SharedString>>,
@@ -121,7 +121,7 @@ impl BenchPanel {
             look,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
             enabled: [false; 11],
-            safe_reason: None,
+            safe_label: "안전 상태로".into(),
             detail: None,
             report: None,
             collapsed: Arc::default(),
@@ -168,24 +168,26 @@ impl BenchPanel {
                 .filter(|r| !r.closed && r.state == Known::Known(BenchPhase::Armed))
                 .map(|_| "유휴 한계 · 남은 시간 알 수 없음".into());
         }
-        self.safe_reason = if snapshot.can_request_safety() {
-            None
-        } else if snapshot.connection.is_none() {
-            Some("연결 안 됨".into())
-        } else {
-            Some("벤치 요청의 응답을 기다리는 중".into())
-        };
+        self.safe_label = snapshot.safety_request_unavailable().map_or_else(
+            || "안전 상태로".into(),
+            |reason| format!("안전 상태로 · 쓸 수 없음({reason})").into(),
+        );
         self.enabled = BenchAction::ITEMS.map(|(action, _, _)| action.enabled(snapshot));
-        self.detail = snapshot
-            .error
-            .as_deref()
-            .map(|fault| fault.description().into());
         let report = snapshot
             .observation
             .as_ref()
             .filter(|r| !r.closed)
             .or(snapshot.preflight.as_ref())
             .or(snapshot.observation.as_ref());
+        self.detail = snapshot
+            .error
+            .as_deref()
+            .map(|fault| fault.description().into())
+            .or_else(|| {
+                report
+                    .and_then(|r| r.detail.as_deref())
+                    .map(|reason| hbs_station::bench_reason(reason).into())
+            });
         let changed = match (&self.report, report) {
             (Some(old), Some(new)) => !Arc::ptr_eq(old, new),
             (None, None) => false,
@@ -207,10 +209,10 @@ impl BenchPanel {
             std::time::Duration::from_nanos(sample.deadline_ns.saturating_sub(sample.observed_ns));
         let left = interval.saturating_sub(now.saturating_duration_since(received));
         self.countdown = Some(if left.is_zero() {
-            "유휴 한계 도달 · 엔진 관찰 대기".into()
+            "유휴 한계 도달 · 엔진 응답 대기".into()
         } else {
             format!(
-                "유휴 한계까지 약 {}초 · 엔진 시각 표본과 화면 경과 시간",
+                "유휴 한계까지 약 {}초 · 엔진 시각 기준",
                 left.as_secs() + u64::from(left.subsec_nanos() != 0)
             )
             .into()
@@ -256,11 +258,10 @@ impl Render for BenchPanel {
         let mut controls = div().flex().flex_wrap();
         for (i, (action, id, text)) in BenchAction::ITEMS.iter().copied().enumerate() {
             let this = cx.weak_entity();
-            let label = match (action, &self.safe_reason) {
-                (BenchAction::MakeSafe, Some(reason)) => {
-                    format!("{text} · 쓸 수 없음({reason})").into()
-                }
-                _ => SharedString::from(text),
+            let label = if action == BenchAction::MakeSafe {
+                self.safe_label.clone()
+            } else {
+                SharedString::from(text)
             };
             controls = controls.child(
                 hbs_ui::Button::new(id, label, &self.focus[i], self.look.clone())

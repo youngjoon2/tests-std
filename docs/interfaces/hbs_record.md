@@ -1074,7 +1074,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | EventBody | 본문 타입과 순서 | 접기에서의 뜻 |
 |---|---|---|
 | Arm | ArmEvent: state, reason?, at, clock | armed/refused/disarmed/kept. armed는 없는 이유를 만들지 않는다. 실제 무장 검사 상세가 있으면 reason의 kind=arming_checks와 text에 장비별 예산·검사 안 함·승인·without_watchdog 사실을 남긴다(32a 17.11, S3-C1b e의 작은 계약 변경). text는 상태를 해석하는 프로토콜이 아니다. refused/disarmed는 이유를 가진다. 거부/풀림의 논리는 32a |
-| Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 창 안 정지의 판정 이유는 기존 PausedInWindow |
+| Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 5단계의 가상 시계 시뮬레이션에서 paused는 기한 생략 가능(wire의 실행 디버그 제어 절). 창 안 정지의 판정 이유는 기존 PausedInWindow |
 | Ladder | LadderEvent: connection, step, at, deadline?, clock, detail? | 안전 사다리의 실제 걸음. wait_t1/wait_t2는 기한을 적고, 모르는 결과는 unknown 그대로 |
 | Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |
 | ControlLost | ControlLostEvent: reason, step?, engine_release?, at, clock | EOF/심장박동 만료/출력 실패. step은 중단된 실행 위치다. 본문은 Aborted, 준비는 setup_failed와 Error, 정리는 cleanup_failed로 접고 검사 개수와 판정 줄을 만들지 않는다. 실행 위치가 없으면 step을 적지 않는다. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
@@ -1148,3 +1148,13 @@ W-3: record의 fixture/builders와 기존 시험은 새 자리를 None/빈 목�
 command_value 줄은 step, command, label, value, 선택 사항 origin, at, clock을 담는다. at은 호스트가 받은 엔진 시각이다. host.record 주석은 팩이 준 값으로 origin이 없다. command.run의 출력은 선언의 이름과 타입, 단위, 출처 상한을 확인한 뒤 기록한다. 원천은 실행 기록 작성자가 붙인다. 이 줄 자체에는 판정이 없다.
 
 대화형 벤치 실행 준비에서 장비를 구동하기 전에 세션이 거부한 경우에는 `RefusalStage::BenchSession`과 `BenchRefusal { kind, detail }`을 보존한다. 이때 정적 진단과 사전 점검의 거절은 빈 목록이다. 기록의 바이트와 닫힌 이유 표는 `hbs_wire.md` 31.1절에 있다.
+
+### 수동 조작 기록
+
+수동 사건은 원래 실행 줄이 없고 역할·동사 또는 읽기·인자·호출 위치·결과와 시계를 가진다. 수동 동사의 지령 이전에 기록을 받아야 한다. 응답과 확인한 읽기는 실제 결과에 맞춰 뒤에 남긴다. 쓰기 실패는 장비 호출을 막고 안전 순서를 거친다. 진행 중인 실행에서 실제 수동 변경을 접수한 사실은 덧붙인 수동 사건에서 수동 개입으로 표시한다. 유휴 변경은 전용 실행 머리의 플래그에도 남긴다. 관측만 한 수동 읽기와 변경은 별개다.
+
+수동 기록의 종류는 `manual`이다. 순서대로 `session, revision, halted_token?, role, reading|verb, args?, effect, at, clock, outcome`을 적는다. 정지 토큰이 없으면 유휴 조작이다. 요청이 가드를 통과해 전송을 준비하면 `outcome=requested`를 먼저 저장한다. 결과는 같은 요청의 역할·멤버·위치와 실제 시각을 가진 뒤 사건이다. 가드 거부는 `outcome=refused`와 기존 action 거부 구조를, 링크의 결말은 기존 LineOutcome과 detail을 쓴다. 실제 읽은 값은 step 없는 read 사건의 `cause=manual`과 반환된 필드·출처·시계·시각에 남긴다. 수동 조작을 테스트 줄이나 판정 수로 세지 않는다. [수동 사건 손 기준](../../fixtures/s5/control/manual.lines)
+
+직접 선택한 끝점의 유휴 기록은 manual_session 종류의 공유 입력 하나에 연결 때 확정한 ManualBinding 본문을 UTF-8로 보존한다. 기록의 입력 이름은 manual-session.json이다. 입력 묶음 다이제스트에는 기존 유휴 묶음과 이 입력이 모두 들어간다. SHA-256에 넣는 글은 두 줄이며, 첫 줄은 base와 기존 묶음 다이제스트, 다음 줄은 manual_session과 이 입력 다이제스트다. 각 이름 뒤에는 공백 하나가 오고 각 줄은 LF로 끝난다. 수동 세션 한계와 DUT 파일의 한계는 서로 다른 출처로 표시한다.
+
+5단계의 머리 플래그 `development_pack`은 실행 입력에 선택된 개발 중 팩을 표시한다. 팩 id·판·내용 해시는 머리의 팩 목록에서 읽는다.

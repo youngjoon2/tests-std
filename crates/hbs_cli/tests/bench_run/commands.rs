@@ -20,14 +20,14 @@ effects = ["observe"]
 sim = "host_only"
 "#;
 
-fn install_pack(case: &Case, reported: &str) -> PathBuf {
+fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
     let folder = case.project.join(".hbstudio/packs/sample");
     fs::create_dir(&folder).unwrap();
-    fs::write(folder.join("pack.toml"), MANIFEST).unwrap();
+    fs::write(folder.join("pack.toml"), manifest).unwrap();
     let exe = folder.join("sample.exe");
     fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
     let digest = hbs_files::pack_digest(&[
-        ("pack.toml".into(), hbs_files::digest(MANIFEST.as_bytes())),
+        ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
         (
             "sample.exe".into(),
             hbs_files::digest(&fs::read(&exe).unwrap()),
@@ -43,6 +43,7 @@ fn install_pack(case: &Case, reported: &str) -> PathBuf {
         },
         place: PackPlace::Project,
         digest: digest.clone(),
+        development_folder: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();
@@ -68,8 +69,8 @@ fn install_pack(case: &Case, reported: &str) -> PathBuf {
 fn compare(reported: &str, expected: ExitCode) {
     let case = Case::new(&support::case_folder());
     case.driver();
-    case.permit();
-    let journal = install_pack(&case, reported);
+    case.permit_with_watchdog_exception(false);
+    let journal = install_pack(&case, MANIFEST, reported);
     let peer = case.peer("command.bytes", &[(7, b"1200\n"), (12, b"STOPPED\n")]);
     let req = case.request(peer.port(), COMMAND, "command-run");
     let (_, err) = case.run(&req, expected);
@@ -225,4 +226,233 @@ fn redacted_probe_keeps_results_and_removes_identifiers_from_every_output() {
         all.contains("탐침 종료 코드 2") && !all.contains("EXAMPLE_PRIVATE"),
         "{all}"
     );
+}
+
+#[test]
+fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode() {
+    use hbs_wire::device::{Method, OpenMode};
+    if support::supervised(
+        "bench_run::commands::native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    let manifest = include_bytes!("../../../../fixtures/s5/debugger/native-rsp/pack.toml");
+    let folder = case.project.join(".hbstudio/packs/example.rsp");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("pack.toml"), manifest).unwrap();
+    let exe = folder.join("debugger.exe");
+    fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
+    let bytes = fs::read(&exe).unwrap();
+    let digest = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(manifest)),
+        ("debugger.exe".into(), hbs_files::digest(&bytes)),
+    ]);
+    let proj = case.project.join("hbstudio.toml");
+    fs::write(
+        &proj,
+        fs::read_to_string(&proj)
+            .unwrap()
+            .replace("[pack]", "[pack]\n'example.rsp' = '=1.0.0'"),
+    )
+    .unwrap();
+    let bench = case.project.join("example.bench.toml");
+    fs::write(&bench,"schema=1\nname='example'\n[device.probe]\ndriver='example.rsp'\naddress='tcp:127.0.0.1:4308'\n[wiring]\nprobe='probe'\n").unwrap();
+    let script = include_str!("../../../../fixtures/s5/debugger/native-probe.transcript");
+    fs::write(
+        hbs_testkit::peer::script_path(&exe),
+        script.replace("@HASH@", digest.hex()),
+    )
+    .unwrap();
+    let journal = hbs_testkit::peer::journal_path(&exe);
+    let request = hbs_cli::ProbeRequest {
+        bench,
+        redacted: true,
+    };
+    let probe = || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let answer = hbs_cli::probe(&request, &case.install, &case.root, &mut out, &mut err);
+        let shown = format!(
+            "{} {}",
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap()
+        );
+        assert!(
+            !shown.contains("127.0.0.1") && !shown.contains("example.rsp"),
+            "{shown}"
+        );
+        (answer, shown)
+    };
+    let (refused, why) = probe();
+    assert!(refused.is_err() && !journal.exists(), "{refused:?} {why}");
+    let mut trust = f::trust_demo_v2();
+    trust.entries.push(TrustEntry {
+        pack: type_name("example.rsp"),
+        version: hbs_bench::Version::parse("1.0.0").unwrap(),
+        place: PackPlace::Project,
+        digest,
+        development_folder: None,
+        interpreter: None,
+    });
+    f::write_trust(&case.root, &trust).unwrap();
+    let (result, shown) = probe();
+    assert_eq!(result, Ok(ProbeCode::Answered), "{shown}");
+    assert!(shown.contains("탐침 종료 코드 0"), "{shown}");
+    let observed = fs::read_to_string(&journal).unwrap();
+    let lines = observed.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 3, "{observed}");
+    for (line, method) in
+        lines
+            .iter()
+            .zip([Method::Initialize, Method::DeviceOpen, Method::DeviceClose])
+    {
+        let msg = hbs_rpc::Message::parse(line.as_bytes()).unwrap();
+        assert!(
+            matches!(msg.kind,hbs_rpc::MessageKind::Request{method:ref got,..} if got==method.as_str()),
+            "{line}"
+        );
+    }
+    assert!(lines[1].contains(OpenMode::SafeOnly.as_str()), "{observed}");
+    let mut changed = bytes;
+    changed.push(0);
+    fs::write(&exe, changed).unwrap();
+    let (refused, why) = probe();
+    assert!(refused.is_err(), "{refused:?} {why}");
+    assert_eq!(fs::read_to_string(&journal).unwrap(), observed);
+}
+
+/// The output form of a command can invoke any bound role within its declared
+/// effects. Without its watchdog or explicit exception, stop before command.run.
+#[test]
+fn a_callback_capable_of_energizing_the_bound_role_requires_its_watchdog() {
+    if support::supervised(
+        "bench_run::commands::a_callback_capable_of_energizing_the_bound_role_requires_its_watchdog",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    case.permit_with_watchdog_exception(false);
+    let manifest = MANIFEST.replace(r#"["observe"]"#, r#"["observe", "energize"]"#);
+    let journal = install_pack(&case, &manifest, "1200");
+    let peer = case.peer("guarded-command.bytes", &[]);
+    let req = case.request(peer.port(), COMMAND, "guarded-command");
+    case.run(&req, ExitCode::Errored);
+    peer.finish();
+    let record = hbs_run_store::fold_run(&support::run_folder(&req.run.out)).unwrap();
+    let refusal = record.result.arm_refusal.unwrap();
+    let reason = refusal.reason.unwrap();
+    assert_eq!(reason.kind, "permit_watchdog_missing");
+    assert_eq!(reason.text.as_deref(), Some("cooler: fan"));
+    assert!(record.result.tests.is_empty());
+    assert!(
+        !journal.exists(),
+        "command subprocess received a request before arming"
+    );
+    let bytes = fs::read_to_string(case.folder.join("guarded-command.bytes")).unwrap();
+    assert!(
+        bytes
+            .lines()
+            .skip(1)
+            .all(|line| matches!(line, "ID?" | "STOP" | "STATE?")),
+        "{bytes}"
+    );
+}
+
+/// The template's normal open writes O. The CLI probe must select safe_only before the real driver is opened.
+#[test]
+fn descriptor_probe_selects_safe_only_and_writes_no_bus_on_bytes() {
+    if support::supervised(
+        "bench_run::commands::descriptor_probe_selects_safe_only_and_writes_no_bus_on_bytes",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    install_loopback_can(&case);
+    let journal = case.folder.join("can-probe.bytes");
+    let peer = hbs_testkit::loopback_peer(
+        vec![hbs_testkit::Exchange {
+            receive: 2,
+            reply: b"\r".to_vec(),
+        }],
+        &journal,
+        Duration::from_secs(15),
+    );
+    let bench = can_bench(&case, peer.port());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let result = hbs_cli::probe(
+        &hbs_cli::ProbeRequest {
+            bench,
+            redacted: false,
+        },
+        &case.install,
+        &case.root,
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(
+        result,
+        Ok(ProbeCode::Answered),
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    let header = format!("# port {}\n", peer.port());
+    peer.finish();
+    assert_eq!(fs::read(&journal).unwrap(), header.as_bytes());
+}
+
+pub(super) fn install_loopback_can(case: &Case) -> hbs_schema::Digest {
+    let source = support::in_repository("templates/slcan_can");
+    let folder = case.project.join(".hbstudio/packs/example.slcan_can");
+    let manifest = fs::read_to_string(source.join("pack.toml"))
+        .unwrap()
+        .replace("transports = [\"serial\"]", "transports = [\"tcp\"]");
+    let descriptor = fs::read_to_string(source.join("can.driver.toml")).unwrap();
+    let descriptor = descriptor
+        .lines()
+        .map(|l| {
+            if l.starts_with("transport = ") {
+                "transport = { kind = \"tcp\" }"
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("pack.toml"), &manifest).unwrap();
+    fs::write(folder.join("can.driver.toml"), &descriptor).unwrap();
+    let digest = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
+        (
+            "can.driver.toml".into(),
+            hbs_files::digest(descriptor.as_bytes()),
+        ),
+    ]);
+    let mut trust = f::trust_demo_v2();
+    trust.entries.push(TrustEntry {
+        pack: type_name("example.slcan_can"),
+        version: hbs_bench::Version::parse("0.3.1").unwrap(),
+        place: PackPlace::Project,
+        digest: digest.clone(),
+        development_folder: None,
+        interpreter: None,
+    });
+    f::write_trust(&case.root, &trust).unwrap();
+    let project = case.project.join("hbstudio.toml");
+    fs::write(
+        &project,
+        fs::read_to_string(&project)
+            .unwrap()
+            .replace("[pack]", "[pack]\n'example.slcan_can' = '=0.3.1'"),
+    )
+    .unwrap();
+    digest
+}
+pub(super) fn can_bench(case: &Case, port: u16) -> PathBuf {
+    let bench = case.project.join("example.bench.toml");
+    fs::write(&bench,format!("schema=1\nname='example'\n[device.controller]\ndriver='example.slcan_can'\naddress='tcp:127.0.0.1:{}'\n[wiring]\nbus='controller'\n",port)).unwrap();
+    bench
 }

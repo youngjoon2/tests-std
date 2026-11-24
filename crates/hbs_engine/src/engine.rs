@@ -40,6 +40,8 @@ pub enum EngineError {
     /// enumerations, which names no role: description document, section 16.2). `detail` is a
     /// text for people; its wording is not part of the contract.
     UnexpectedInput { detail: String },
+    /// A debugger request had no authority at the observed position.
+    DebugRejected { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
 }
@@ -88,6 +90,74 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Set breakpoints before this selection starts. Only executable positions of
+    /// the pinned selection are accepted, including distinct group expansions.
+    pub fn check_debug_plan(
+        plan: &RunnablePlan,
+        breaks: &[hbs_schema::StepRef],
+    ) -> Result<(), EngineError> {
+        crate::debug::Debugger::new(crate::walk::debug_places(plan), breaks.to_vec(), false)
+            .map(drop)
+    }
+
+    pub fn configure_debug(
+        &mut self,
+        breaks: Vec<hbs_schema::StepRef>,
+        pause_on_failure: bool,
+    ) -> Result<(), EngineError> {
+        if !matches!(self.run.stage, crate::run::Stage::Unstarted) || self.run.debug.is_some() {
+            return Err(crate::run::unexpected(
+                "debug configuration requires a fresh selection",
+            ));
+        }
+        let places = crate::walk::debug_places(self.context.script()?);
+        self.run.debug = Some(crate::debug::Debugger::new(
+            places,
+            breaks,
+            pause_on_failure,
+        )?);
+        Ok(())
+    }
+    /// The engine clock fence for an admitted manual exchange, including its precondition reads.
+    pub fn manual_deadline(&self) -> Option<hbs_schema::Nanos> {
+        self.run.manual.as_ref()?;
+        let session = self.run.session.as_ref()?;
+        [session.idle_at, session.pause_at]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+    pub fn manual_pending(&self) -> bool {
+        self.run.manual.is_some()
+    }
+    pub fn manual_intervention_pending(&self) -> bool {
+        self.run
+            .manual
+            .as_ref()
+            .is_some_and(|active| active.is_intervention())
+    }
+    pub fn debug_position(&self) -> Option<crate::DebugPosition> {
+        if matches!(self.run.stage, crate::run::Stage::Unstarted) {
+            return None;
+        }
+        let d = self.run.debug.as_ref()?;
+        let step = if self.run.control.paused {
+            d.site
+                .as_ref()
+                .filter(|_| d.before || d.phase == crate::DebugPhase::AtFailure)
+                .map(|s| s.step.clone())
+        } else {
+            None
+        };
+        Some(crate::DebugPosition {
+            token: d.token,
+            state: d.phase,
+            step,
+            at: d.instant,
+            clock: self.context.clock(),
+            until: self.run.session.as_ref().and_then(|s| s.pause_at),
+        })
+    }
     /// The deadline enforced by the current interactive session in the bench clock.
     pub fn bench_idle_deadline(&self) -> Option<hbs_schema::Nanos> {
         let session = self.run.session.as_ref()?;
@@ -163,6 +233,7 @@ impl Engine {
         if !session.armed()
             || !matches!(self.run.stage, crate::run::Stage::Unstarted)
             || self.context.plan.is_some()
+            || self.run.manual.is_some()
             || self.run.safety.is_some()
             || self.run.emergency.is_some()
             || self.run.record_failed
@@ -464,6 +535,11 @@ impl Engine {
     /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
+        if matches!(input, Input::Manual(_)) && self.bench_ends.is_none() {
+            return Err(crate::run::unexpected(
+                "manual control requires an interactive bench",
+            ));
+        }
         if matches!(input, Input::Started { .. })
             && self.bench_ends.is_some()
             && !self
@@ -478,6 +554,7 @@ impl Engine {
         }
         let mut next = self.run.clone();
         let mut effects = next.handle(&self.context, input)?;
+        next.observe_debug(self.run.control.paused)?;
         if let Some(active) = &next.command {
             let remaining = active
                 .launch

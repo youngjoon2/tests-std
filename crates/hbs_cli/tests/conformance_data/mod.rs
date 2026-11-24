@@ -351,3 +351,38 @@ fn verification_is_read_only_from_the_explicit_closed_declaration() {
     let rejected = decode_descriptor(&tree, &UnitTable::product());
     assert!(rejected.value.is_none() && !rejected.diagnostics.is_empty());
 }
+
+#[test]
+fn slcan_open_requires_a_nonempty_request_framing_and_both_declared_effects() {
+    let source = TEMPLATES[4].2;
+    for (changed, kind) in [
+        (
+            source.replace("query = \"O\"", "query = \"\""),
+            "value-out-of-range",
+        ),
+        (source.replace("\"bytes\", ", ""), "key-conflict"),
+        (source.replace(", \"bus_on\"", ""), "key-conflict"),
+        (
+            source.replace("[open]\nquery = \"O\"\nreply = \"\"\n", ""),
+            "key-conflict",
+        ),
+        (
+            source.replace("kind = \"slcan\"", "kind = \"ascii\""),
+            "key-conflict",
+        ),
+    ] {
+        assert_ne!(changed, source);
+        let tree = hbs_files::parse_toml(changed.as_bytes()).unwrap();
+        let decoded = decode_descriptor(&tree, &UnitTable::product());
+        assert!(
+            decoded.value.is_none() && decoded.diagnostics.iter().any(|d| d.kind.0 == kind),
+            "{:?}",
+            decoded.diagnostics
+        );
+    }
+    let desc = descriptor(source);
+    let sim = desc.sim.unwrap();
+    assert_eq!(sim.state.len(), 1);
+    assert_eq!(sim.state[0].0.value.as_str(), "mode");
+    assert_eq!(sim.state[0].1.value, SettingAtom::Text("off".into()));
+}

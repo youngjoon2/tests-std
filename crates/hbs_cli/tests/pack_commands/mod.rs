@@ -235,7 +235,7 @@ fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_n
             _ => {
                 assert!(matches!(
                     result,
-                    Err(hbs_cli::CliError::CodePackUnsupported { .. })
+                    Err(hbs_cli::CliError::Pack { ref detail,.. }) if detail.contains("독립 적합성 상대 선언 없음")
                 ));
                 assert!(!store.as_path().exists());
                 let run = hbs_testkit::run_bounded(
@@ -249,7 +249,7 @@ fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_n
                 assert!(
                     String::from_utf8(run.stderr)
                         .unwrap()
-                        .contains("3단계 적합성은 기술 파일 드라이버만 지원")
+                        .contains("독립 적합성 상대 선언 없음")
                 );
             }
         }

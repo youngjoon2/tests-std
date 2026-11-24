@@ -129,6 +129,25 @@ pub enum AddressProblem {
     PortRange,
 }
 
+impl AddressProblem {
+    pub fn description(self) -> &'static str {
+        use AddressProblem::*;
+        match self {
+            TransportUnknown => "지원하지 않는 전송",
+            UsbIdentity => "USB 신원 또는 위치 주소 형식이 아님",
+            SerialForm => "직렬 주소 형식이 아님",
+            ComNumberRange => "직렬 포트 번호가 범위 밖",
+            TcpForm => "TCP 주소 형식이 아님",
+            HostName => "호스트 이름을 사용할 수 없음",
+            Ipv6Host => "IPv6 주소를 사용할 수 없음",
+            HostForm => "호스트 주소 형식이 아님",
+            Ipv4Form => "IPv4 주소 형식이 아님",
+            PortForm => "포트 번호 형식이 아님",
+            PortRange => "포트 번호가 범위 밖",
+        }
+    }
+}
+
 impl TransportAddress {
     /// Reads the address of a bench device (`hbs_bench.md` 31.2). It does not look at the
     /// driver: whether the driver takes the transport is the plan's check.

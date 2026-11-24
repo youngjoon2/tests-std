@@ -351,7 +351,7 @@ impl Session {
         word: u64,
         end: Instant,
     ) -> Result<(), Error> {
-        let (query, width, big) = match location.0 {
+        let (query, width, big) = match location.kind() {
             crate::layout::Scalar::Data {
                 address,
                 width,

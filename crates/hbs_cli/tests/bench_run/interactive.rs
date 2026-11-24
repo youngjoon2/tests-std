@@ -2,11 +2,14 @@
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
 mod exchange_faults;
+mod manual;
 mod opening;
+mod packs;
 mod protection;
 mod protection_faults;
 mod safety;
 mod streams;
+mod transcript;
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_testkit::Started;
 use hbs_wire::{
@@ -34,15 +37,16 @@ fn control_owner() {
 struct Client {
     child: Started,
     notices: Vec<c::BenchObservation>,
+    monitor: Vec<c::MonitorUpdate>,
     finished: Vec<c::Finished>,
     sequence: u32,
     next_heartbeat: std::time::Instant,
 }
 impl Client {
-    fn open(folder: &Path) -> Self {
+    fn start(folder: &Path) -> Self {
         let args = ["--exact", ENTRY, "--nocapture", "--quiet", "--skip", MARK]
             .map(std::ffi::OsString::from);
-        let mut client = Self {
+        Self {
             child: hbs_testkit::start_bounded(
                 &std::env::current_exe().unwrap(),
                 &args,
@@ -51,10 +55,14 @@ impl Client {
                 support::PROGRAM,
             ),
             notices: Vec::new(),
+            monitor: Vec::new(),
             finished: Vec::new(),
             sequence: 0,
             next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
-        };
+        }
+    }
+    fn open(folder: &Path) -> Self {
+        let mut client = Self::start(folder);
         let hello: c::Initialized = client.ok(
             c::Method::Initialize,
             &c::Initialize {
@@ -95,6 +103,11 @@ impl Client {
                 match c::Method::parse(method).unwrap() {
                     c::Method::BenchChanged => self.notices.push(
                         c::BenchObservation::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value,
+                    ),
+                    c::Method::MonitorChanged => self.monitor.push(
+                        c::MonitorUpdate::decode(message.field("params").unwrap())
                             .unwrap()
                             .value,
                     ),
@@ -170,6 +183,7 @@ fn pin(path: &Path) -> c::InputFile {
 }
 fn inputs(case: &Case, bench: PathBuf) -> c::BenchFiles {
     c::BenchFiles {
+        manual: None,
         bench: pin(&bench),
         profile_chain: vec![pin(&case.project.join("duts/rig_a.dut.toml"))],
     }
@@ -319,7 +333,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     };
     assert_eq!(
         client.refused(c::Method::IssuePermit, &issue).data.kind,
-        Known::Known(c::ErrorKind::InvalidRequest)
+        Known::Known(c::ErrorKind::ArmAuthorityMissing)
     );
     let mut wrong = approval.clone();
     wrong.fingerprint = "b".repeat(64);
@@ -336,13 +350,28 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let kept: c::BenchObservation = client.ok(c::Method::Keep, &id);
     assert!(kept.revision > armed.revision);
     issue.without_watchdog = None;
-    assert!(
-        client
-            .refused(c::Method::IssuePermit, &issue)
-            .data
-            .detail
-            .unwrap()
-            .contains("permit_watchdog_missing")
+    let denied = client.refused(c::Method::IssuePermit, &issue);
+    assert_eq!(
+        denied.data.kind,
+        Known::Known(c::ErrorKind::PermitWatchdogMissing)
+    );
+    assert_eq!(denied.data.detail, None);
+    let mut too_long = issue.clone();
+    too_long.expires_utc = i64::MAX;
+    let denied = client.refused(c::Method::IssuePermit, &too_long);
+    assert_eq!(
+        (
+            denied.code,
+            denied.message.as_str(),
+            denied.data.kind,
+            denied.data.detail
+        ),
+        (
+            111,
+            "permit_lifetime_exceeded",
+            Known::Known(c::ErrorKind::PermitLifetimeExceeded),
+            None
+        )
     );
     issue.without_watchdog = Some(true);
     // Non-safety edits do change run input pins. They preserve the live safety binding.
@@ -561,7 +590,7 @@ fn changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant() {
             .data
             .detail
             .as_deref()
-            .is_some_and(|s| s.contains("안전 지문"))
+            .is_some_and(|s| s == "fingerprint_changed")
     );
     while !client
         .notices
@@ -588,7 +617,7 @@ fn changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant() {
             .data
             .detail
             .as_deref()
-            .is_some_and(|s| s.contains("재연결"))
+            .is_some_and(|s| s == "reconnect_required")
     );
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     assert!(
@@ -664,14 +693,23 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
             assert_eq!(result.candidates.len(), count);
             assert_eq!(result.issues.len(), problems, "{result:?}");
             if problems != 0 {
-                assert!(
-                    result.issues[0].contains("serial:EXAMPLE-INVALID")
-                        && result.issues[0].contains("SerialForm")
-                );
-                assert!(
-                    result.issues[1].contains("hid:location=EXAMPLE-HID")
-                        && result.issues[1].contains("serial")
-                );
+                for (issue, (kind, address)) in result.issues.iter().zip([
+                    (c::DiscoveryIssueKind::SerialForm, "serial:EXAMPLE-INVALID"),
+                    (
+                        c::DiscoveryIssueKind::TransportMismatch,
+                        "hid:location=EXAMPLE-HID",
+                    ),
+                ]) {
+                    assert_eq!(
+                        (
+                            &issue.kind,
+                            issue.address.as_deref(),
+                            issue.transport.as_deref(),
+                            &issue.detail
+                        ),
+                        (&Known::Known(kind), Some(address), Some("serial"), &None)
+                    );
+                }
             }
             if count == 1 {
                 assert_eq!(result.candidates[0].address, "serial:location=EXAMPLE-PORT");
@@ -797,14 +835,11 @@ fn an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call() {
         test_bundle: None,
     };
     let mismatch = client.refused(c::Method::IssuePermit, &permit);
-    assert!(
-        mismatch
-            .data
-            .detail
-            .as_deref()
-            .is_some_and(|why| why.contains("identity_mismatch") && why.contains("fan")),
-        "{mismatch:?}"
+    assert_eq!(
+        mismatch.data.kind,
+        Known::Known(c::ErrorKind::IdentityMismatch)
     );
+    assert_eq!(mismatch.data.detail.as_deref(), Some("fan"));
     let denied: c::BenchObservation = client.ok(c::Method::Arm, &permit.approval);
     assert_ne!(denied.state, Known::Known(c::BenchPhase::Armed));
     assert!(
@@ -844,7 +879,7 @@ fn an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call() {
                 .data
                 .detail
                 .as_ref()
-                .is_some_and(|v| v.contains("세대"))
+                .is_some_and(|v| v == "stale_session")
         );
     }
     assert_eq!(store.device_locks().unwrap().len(), 1);
@@ -991,12 +1026,13 @@ fn a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes() {
         test_bundle: None,
     };
     let refusal = client.refused(c::Method::IssuePermit, &issue);
+    assert_eq!(refusal.data.kind, Known::Known(c::ErrorKind::Busy));
     assert!(
         refusal
             .data
             .detail
             .as_deref()
-            .is_some_and(|s| s.contains(kind.filename())),
+            .is_some_and(|s| !s.is_empty()),
         "{refusal:?}"
     );
     assert!(!case.root.as_path().join(kind.filename()).exists());
@@ -1045,11 +1081,11 @@ fn incomplete_or_unresolvable_wiring_refuses_connect_before_launch_or_lock() {
     let bench = case.bench(1);
     let base = fs::read_to_string(&bench).unwrap();
     for (line, reason) in [
-        ("", "배선 없음"),
-        ("cooler='missing'", "배선에 장비 missing 없음"),
+        ("", "wiring_missing"),
+        ("cooler='missing'", "wired_device_missing"),
         (
             "cooler='fan'\n[dut.rig_a.wiring]\ncooler='fan'",
-            "중복 배선",
+            "wiring_duplicate",
         ),
     ] {
         fs::write(&bench, base.replace("cooler='fan'", line)).unwrap();

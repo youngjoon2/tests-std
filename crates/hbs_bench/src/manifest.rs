@@ -60,6 +60,8 @@ pub struct DriverDecl {
     pub open_effects: Vec<Name>,
     /// The identity query as written, or the word that says there is none.
     pub identify: Option<String>,
+    /// Independent byte-peer description for conformance of an executable driver.
+    pub test_peer: Option<hbs_schema::Tree>,
     pub body: DriverBody,
 }
 
@@ -364,6 +366,7 @@ fn driver(
     let mut open_effects = Some(Vec::new());
     let mut identify = Some(None);
     let mut body: Option<Option<DriverBody>> = None;
+    let mut test_peer = None;
     for entry in &table.entries {
         let at = place_of(place, &entry.key);
         let value = &entry.value;
@@ -385,6 +388,10 @@ fn driver(
             }
             "settings" => settings = params(found, value, &at),
             "target" => target = params(found, value, &at),
+            "test_peer" => {
+                test_peer =
+                    read::table(found, value, &at).map(|t| hbs_schema::Tree { root: t.clone() })
+            }
             "descriptor" | "run" if body.is_some() => {
                 found.add(BenchKind::KeyConflict, entry.key_range, &at);
             }
@@ -403,7 +410,15 @@ fn driver(
             &place_of(place, "descriptor"),
         );
     }
+    if test_peer.is_some() && matches!(&body, Some(Some(DriverBody::Descriptor(_)))) {
+        found.add(
+            BenchKind::KeyConflict,
+            table.range,
+            &place_of(place, "test_peer"),
+        );
+    }
     Some(DriverDecl {
+        test_peer,
         id: id?,
         implements: implements?,
         groups: groups?,

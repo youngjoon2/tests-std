@@ -43,6 +43,19 @@ pub(crate) fn pin(file: &c::InputFile, actual: &hbs_files::InputFile) -> Result<
 }
 
 impl Selection {
+    pub(super) fn manual_role(&self, role: &hbs_schema::Name) -> bool {
+        self.files
+            .manual
+            .as_ref()
+            .is_some_and(|m| m.role == role.as_str())
+    }
+    pub(super) fn manual_limit(&self, key: &str) -> bool {
+        self.dut
+            .roles
+            .iter()
+            .find(|r| self.manual_role(&r.name))
+            .is_some_and(|r| r.limits.iter().any(|l| l.limit.as_str() == key))
+    }
     pub(super) fn read(
         files: &c::BenchFiles,
         install: &Install,
@@ -85,15 +98,18 @@ impl Selection {
         if files.profile_chain.len() > hbs_files::PROFILE_CHAIN_MAX {
             return Err(error("프로필 사슬 길이 초과"));
         }
-        let (file, bench) = super::load_bench(Path::new(&files.bench.path))?;
+        let (file, mut bench) = super::load_bench(Path::new(&files.bench.path))?;
         let chain =
             hbs_files::read_profile_chain(Path::new(&leaf.path), &[]).map_err(CliError::Chain)?;
         let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
         let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
             .map_err(|e| error(format!("DUT 사슬: {e:?}")))?;
-        let dut = decoded
+        let mut dut = decoded
             .profile
             .ok_or_else(|| error(format!("DUT 프로필: {:?}", decoded.layers)))?;
+        if let Some(manual) = files.manual.as_deref() {
+            super::manual_scope::bind(manual, &mut bench, &mut dut, &registry, install)?;
+        }
         let pin = |input: &hbs_files::InputFile| -> Result<c::InputFile, CliError> {
             Ok(c::InputFile {
                 path: input
@@ -105,6 +121,7 @@ impl Selection {
             })
         };
         let files = c::BenchFiles {
+            manual: files.manual.clone(),
             bench: pin(&file)?,
             profile_chain: chain.files.iter().map(pin).collect::<Result<_, _>>()?,
         };
@@ -133,11 +150,17 @@ impl Selection {
         let wires = hbs_bench::wires_for(&self.bench, &self.dut.name);
         for role in &self.dut.roles {
             let mut entries = wires.iter().filter(|w| w.role == role.name);
-            let entry = entries
-                .next()
-                .ok_or_else(|| error(format!("역할 {} 배선 없음", role.name.as_str())))?;
+            let entry = entries.next().ok_or_else(|| {
+                super::invalid(
+                    "wiring_missing",
+                    format!("역할 {} 배선 없음", role.name.as_str()),
+                )
+            })?;
             if entries.next().is_some() {
-                return Err(error(format!("역할 {} 중복 배선", role.name.as_str())));
+                return Err(super::invalid(
+                    "wiring_duplicate",
+                    format!("역할 {} 중복 배선", role.name.as_str()),
+                ));
             }
             if !self
                 .bench
@@ -145,11 +168,14 @@ impl Selection {
                 .iter()
                 .any(|d| d.name == entry.target.value.device)
             {
-                return Err(error(format!(
-                    "역할 {}의 배선에 장비 {} 없음",
-                    role.name.as_str(),
-                    entry.target.value.device.as_str()
-                )));
+                return Err(super::invalid(
+                    "wired_device_missing",
+                    format!(
+                        "역할 {}의 배선에 장비 {} 없음",
+                        role.name.as_str(),
+                        entry.target.value.device.as_str()
+                    ),
+                ));
             }
         }
         let selected = self.bench.devices.iter().filter(|device| {
@@ -187,11 +213,8 @@ impl Selection {
                         role.name.as_str()
                     )));
                 };
-                if !driver.descriptor.driver.implements.contains(&kind.id)
-                    || !role
-                        .needs
-                        .iter()
-                        .all(|g| driver.descriptor.driver.groups.contains(g))
+                if !driver.driver.implements.contains(&kind.id)
+                    || !role.needs.iter().all(|g| driver.driver.groups.contains(g))
                 {
                     return Err(error(format!(
                         "역할 {}의 타입·그룹을 드라이버가 선언하지 않음",

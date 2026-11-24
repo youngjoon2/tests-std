@@ -18,6 +18,7 @@ use super::{
     FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Reveal,
     decorations, find_count_text, layout::RowLayout, menu_view, strip, text,
 };
+use crate::debug_display::GutterMark;
 use crate::{
     Tooltip, UiStyle, icons::Icon, input_focus, metrics::FONT_FAMILY, theme::Theme, theme::Token,
 };
@@ -129,19 +130,26 @@ struct PaintRow {
     top: Pixels,
     active: bool,
     number: ShapedLine,
+    marks: [Option<(Pixels, ShapedLine)>; 2],
     segments: Vec<(Pixels, ShapedLine)>,
 }
 
 /// The thickness of a mark's underline ([출발점], `hbs_ui.md` 28.4).
 const MARK_UNDERLINE: Pixels = px(2.);
 
+impl DocumentEditor {
+    fn gutter_width(&self, measures: &Metrics, rows: usize) -> Pixels {
+        let extra = if self.breakpoints.is_empty() && self.debug_position.is_none() {
+            px(0.)
+        } else {
+            measures.font_size * 2.
+        };
+        measures.digit * gutter_digits(rows) as f32 + measures.padding * 2. + extra
+    }
+}
+
 /// The gutter and the text viewport of a viewport.
-fn areas(
-    viewport: Bounds<Pixels>,
-    metrics: &Metrics,
-    rows: usize,
-) -> (Bounds<Pixels>, Bounds<Pixels>) {
-    let gutter_width = metrics.digit * gutter_digits(rows) as f32 + metrics.padding * 2.;
+fn areas(viewport: Bounds<Pixels>, gutter_width: Pixels) -> (Bounds<Pixels>, Bounds<Pixels>) {
     let gutter = Bounds::new(
         viewport.origin,
         size(gutter_width.min(viewport.size.width), viewport.size.height),
@@ -166,8 +174,8 @@ impl DocumentEditor {
         let source = source.as_ref();
         let rows = text::total_rows(source);
         let rh = metrics.row_height;
-        let gutter_width = metrics.digit * gutter_digits(rows) as f32 + metrics.padding * 2.;
-        let (gutter, text_bounds) = areas(viewport, &metrics, rows);
+        let gutter_width = self.gutter_width(&metrics, rows);
+        let (gutter, text_bounds) = areas(viewport, gutter_width);
         if self.view.generation != Some(self.generation) {
             self.view.rows.clear();
             self.view.generation = Some(self.generation);
@@ -289,8 +297,35 @@ impl DocumentEditor {
         let theme = metrics.theme;
         let mut paint_rows = Vec::with_capacity(self.view.rows.len());
         let mut frame_rows = Vec::with_capacity(self.view.rows.len());
+        let mut glyphs: [Option<ShapedLine>; 4] = Default::default();
         for cached in &mut self.view.rows {
             let row = cached.row;
+            let debug_marks = [
+                self.breakpoints.get(&row).copied(),
+                (self.debug_position == Some(row)).then_some(GutterMark::Position),
+            ];
+            let marks = std::array::from_fn(|column| {
+                debug_marks[column].map(|mark| {
+                    let glyph = glyphs[mark as usize].get_or_insert_with(|| {
+                        let label = mark.glyph();
+                        window.text_system().shape_line(
+                            label.into(),
+                            metrics.font_size,
+                            &[TextRun {
+                                len: label.len(),
+                                font: font(FONT_FAMILY),
+                                color: theme.color(mark.token()),
+                                ..Default::default()
+                            }],
+                            None,
+                        )
+                    });
+                    (
+                        gutter.left() + metrics.padding + metrics.font_size * column as f32,
+                        glyph.clone(),
+                    )
+                })
+            });
             let active = row == active_row;
             let token = if active {
                 Token::EditorActiveLineNumber
@@ -324,12 +359,14 @@ impl DocumentEditor {
                 bounds: Bounds::new(point(viewport.left(), top), size(viewport.size.width, rh)),
                 number: row + 1,
                 number_token: token,
+                debug_marks,
                 active,
             });
             paint_rows.push(PaintRow {
                 top,
                 active,
                 number,
+                marks,
                 segments: cached
                     .layout
                     .segments
@@ -438,6 +475,7 @@ impl DocumentEditor {
                 }
             }
         }
+        self.painted_gutter = Some(self.generation);
         self.frame = EditorFrame {
             bounds: self.view.root,
             gutter: Some(gutter),
@@ -625,12 +663,13 @@ impl DocumentEditor {
     ) {
         let metrics = self.metrics(window, cx);
         let rows = text::total_rows(self.source.as_ref());
-        let (gutter, text_bounds) = areas(viewport, &metrics, rows);
+        let (gutter, text_bounds) = areas(viewport, self.gutter_width(&metrics, rows));
         let offset = self.scroll.offset();
         let (stale, present) = match &self.held {
             Some(held) => (held.stale(), true),
             None => (false, false),
         };
+        self.painted_gutter = Some(self.generation);
         self.frame = EditorFrame {
             bounds: self.view.root,
             gutter: Some(gutter),
@@ -869,7 +908,11 @@ impl Element for EditorElement {
                 bounds: painting.viewport,
             }),
             |window| {
-                for row in painting.rows.iter().filter(|row| row.active) {
+                for row in painting
+                    .rows
+                    .iter()
+                    .filter(|row| row.active || row.marks[1].is_some())
+                {
                     window.paint_quad(fill(
                         Bounds::new(
                             point(painting.viewport.left(), row.top),
@@ -886,6 +929,13 @@ impl Element for EditorElement {
             }),
             |window| {
                 for row in &painting.rows {
+                    for (x, mark) in row.marks.iter().flatten() {
+                        if let Err(error) =
+                            mark.paint(point(*x, row.top), rh, TextAlign::Left, None, window, cx)
+                        {
+                            failure.get_or_insert(error.to_string());
+                        }
+                    }
                     let x = painting.gutter.right()
                         - px(self.style.metrics.padding())
                         - row.number.width();
@@ -1113,7 +1163,7 @@ pub(super) fn render(
         Some(measures) => (
             editor.view.content_right + measures.space * EDITOR_HSCROLL_MARGIN_COLUMNS as f32,
             measures.row_height,
-            measures.digit * gutter_digits(rows) as f32 + measures.padding * 2.,
+            editor.gutter_width(&measures, rows),
         ),
         None => (px(0.), px(metrics.content_font_size() * 1.5), px(0.)),
     };

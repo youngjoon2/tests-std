@@ -324,7 +324,7 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
 }
 
 /// The packs of one id (2 to 4): one pack for parts of equal digests, else a conflict and no
-/// selection; parts with code and parts without a digest have no entry; a pin the version
+/// selection; parts without a digest have no entry; a pin the version
 /// does not fit leaves the pack unselected. In the user place the pin chooses the version
 /// (stage 3, `hbs_catalog.md` 23.4 step 2): only a user part the pin fits is considered with
 /// the parts of the other places, the other versions are unselected entries, and a pin two
@@ -361,18 +361,6 @@ fn choose<'p>(
             places: considered.iter().map(|part| part.place).collect(),
         });
     }
-    let has_program_driver = |part: &PackPart| {
-        part.manifest
-            .as_ref()
-            .is_some_and(|manifest| manifest.has_program_driver)
-    };
-    for part in parts.iter().filter(|part| has_program_driver(part)) {
-        problems.push(RegistryProblem::PackHasCode {
-            id: id.clone(),
-            place: part.place,
-        });
-    }
-    let code = considered.iter().any(|part| has_program_driver(part));
     let mut chosen = Vec::new();
     if conflict {
         for part in &considered {
@@ -380,8 +368,7 @@ fn choose<'p>(
                 chosen.push(Chosen { entry, part });
             }
         }
-    } else if !code
-        && let Some(first) = considered.first()
+    } else if let Some(first) = considered.first()
         && let Some(mut entry) = entry_of(&considered, true)
     {
         if let PinFit::Unfit { wanted } = &first.pin {
@@ -435,13 +422,10 @@ fn choose<'p>(
 }
 
 /// The entry of a pack of these parts (one bytes, place order): the places of all, the rest
-/// of the first. `None` for a part with code or without a digest.
+/// of the first. `None` for a part without a digest.
 fn entry_of(parts: &[&PackPart], selected: bool) -> Option<PackEntry> {
     let first = parts.first()?;
     let manifest = first.manifest.as_ref()?;
-    if manifest.has_program_driver {
-        return None;
-    }
     let digest = first.digest.clone()?;
     Some(PackEntry {
         id: manifest.id.clone(),

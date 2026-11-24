@@ -1,9 +1,7 @@
 //! Each opened debugger owns one RSP session. Control can cancel an active read
 //! without acquiring the IO worker's session or writing a competing request.
 use crate::target::{self, Target};
-use hbs_adapter::{
-    CallOutput, Device, DeviceControl, DeviceError, OutputSender, ReturnedValue, SafeItemOutcome,
-};
+use hbs_adapter::{CallOutput, Device, DeviceControl, DeviceError, OutputSender, SafeItemOutcome};
 use hbs_bench::DriverDecl;
 use hbs_driver_gdb::session::{Error, Session, State, Stopped};
 use hbs_files::executable_pack::Files;
@@ -21,16 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn failure(kind: ErrorKind, detail: impl Into<String>) -> DeviceError {
-    DeviceError {
-        kind,
-        detail: Some(detail.into()),
-        received: None,
-    }
-}
-pub fn unsupported(detail: impl Into<String>) -> DeviceError {
-    failure(ErrorKind::Unsupported, detail)
-}
+use hbs_adapter::debugger::{endpoint, returned, validate_item, word};
+pub use hbs_adapter::debugger::{failure, unsupported};
 fn remote(error: Error) -> DeviceError {
     let mut detail = failure(
         match &error {
@@ -139,25 +129,6 @@ impl Backend {
             .get(id)
             .ok_or_else(|| failure(ErrorKind::Rejected, "unknown debugger handle"))
     }
-}
-fn endpoint(endpoint: &str, channel: Option<&str>) -> Result<(), DeviceError> {
-    if endpoint != "ep1" || channel.is_some_and(|c| c != "ep1") {
-        return Err(failure(
-            ErrorKind::Rejected,
-            "unknown debugger endpoint or channel",
-        ));
-    }
-    Ok(())
-}
-fn validate_item(item: &device::SafePlanEntry) -> Result<(), DeviceError> {
-    endpoint(&item.endpoint, Some(&item.channel))?;
-    if !matches!(item.target.as_str(), "halt" | "disconnect") {
-        return Err(failure(
-            ErrorKind::Rejected,
-            "verb outside debugger@1 safety positions",
-        ));
-    }
-    Ok(())
 }
 impl Device for Backend {
     fn control(&self) -> Arc<dyn DeviceControl> {
@@ -348,19 +319,6 @@ impl Device for Backend {
         self.devices.remove(id);
         Ok(())
     }
-}
-fn word(word: &str) -> Result<Value, DeviceError> {
-    Name::new(word)
-        .map(Value::Word)
-        .ok_or_else(|| failure(ErrorKind::Io, "invalid debugger enumeration"))
-}
-fn returned(name: &str, value: Value, origin: Origin) -> Result<ReturnedValue, DeviceError> {
-    Ok(ReturnedValue {
-        name: name.into(),
-        value: device::value_to_wire(&value)
-            .map_err(|e| failure(ErrorKind::Io, format!("debugger output: {e:?}")))?,
-        origin,
-    })
 }
 fn announce(
     opened: &Opened,

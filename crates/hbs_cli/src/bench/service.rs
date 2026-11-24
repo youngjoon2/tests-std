@@ -14,6 +14,9 @@ use std::{
 };
 
 pub(crate) enum Command {
+    ManagePack(Box<c::PackAction>),
+    Manual(Box<c::ManualRequest>),
+    Observe(c::BenchConnection),
     Discover(c::DiscoveryQuery),
     Inspect(c::BenchFiles),
     Connect(c::BenchFiles),
@@ -35,7 +38,8 @@ impl Command {
     pub(super) fn session(&self) -> Option<u64> {
         match self {
             Self::Arm(a) => Some(a.session),
-            Self::Keep(a) | Self::Safe(a) | Self::Close(a) => Some(a.session),
+            Self::Manual(m) => Some(m.session),
+            Self::Observe(a) | Self::Keep(a) | Self::Safe(a) | Self::Close(a) => Some(a.session),
             Self::Permit(a) => Some(a.approval.session),
             Self::Start { session, .. } => Some(*session),
             _ => None,
@@ -43,15 +47,66 @@ impl Command {
     }
 }
 pub(crate) enum Response {
+    Pack(c::PackReport),
+    Manual(c::ManualResult),
+    Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
     Observation(c::BenchObservation),
-    Error(c::ErrorKind, String),
+    Error(c::ErrorKind, Option<String>),
+}
+/// Only original input/OS/driver data and contract spellings cross this boundary.
+pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) {
+    use c::ErrorKind as K;
+    use hbs_machine_store::read::StoreError as Machine;
+    use hbs_run_store::StoreError as Record;
+    let (kind, raw) = match error {
+        CliError::BenchRequest(kind, raw) => return (*kind, raw.clone()),
+        CliError::MachineHost {
+            control: Some((kind, raw)),
+            ..
+        } => (*kind, raw.clone()),
+        CliError::Input(hbs_files::InputError::Read { detail, .. })
+        | CliError::Store(
+            Record::Create { detail, .. }
+            | Record::Write { detail, .. }
+            | Record::Read { detail, .. },
+        )
+        | CliError::AbsolutePath { detail, .. }
+        | CliError::OutPath { detail, .. }
+        | CliError::Output { detail, .. } => (K::Io, detail.clone()),
+        CliError::Input(hbs_files::InputError::DigestMismatch { .. })
+        | CliError::InputDigest { .. } => (K::InvalidRequest, "digest_mismatch".into()),
+        CliError::Machine(e) => match e.as_ref() {
+            Machine::Io { detail, .. } => (K::Io, detail.clone()),
+            Machine::WriteBusy { detail, .. } => (K::Busy, detail.clone()),
+            Machine::Format { .. } => (K::InvalidRequest, "store_format".into()),
+            Machine::VersionUnknown { found, .. } => (K::Unsupported, found.clone()),
+            _ => (K::Io, "machine_store_failed".into()),
+        },
+        CliError::Store(_) => (K::Io, "record_failed".into()),
+        CliError::IncompleteBench(cause) => return control_error(cause),
+        CliError::Engine(_) => (K::InvalidRequest, "engine_refused".into()),
+        CliError::Toml {
+            error: hbs_files::TomlError::Syntax { detail, .. },
+            ..
+        } => (K::InvalidRequest, detail.clone()),
+        CliError::Text { .. } | CliError::Toml { .. } => (K::InvalidRequest, "invalid_utf8".into()),
+        CliError::Link(e) => match e.kind {
+            hbs_link::LinkErrorKind::Launch | hbs_link::LinkErrorKind::Transport => {
+                (K::Io, e.detail.clone())
+            }
+            _ => (K::Io, "link_failed".into()),
+        },
+        _ => (K::InvalidRequest, "bench_request_refused".into()),
+    };
+    (kind, Some(raw))
 }
 pub(crate) enum Update {
     Diagnostic(Vec<u8>),
     DiagnosticFailed,
     Reply(Id, Box<Response>),
     Changed(Arc<c::BenchObservation>),
+    Monitor(Arc<c::MonitorUpdate>),
     Ended(Result<(), String>),
 }
 pub(crate) struct Request {
@@ -72,6 +127,7 @@ struct State {
     stopped: bool,
     replies: VecDeque<(Id, Box<Response>)>,
     changed: Option<Arc<c::BenchObservation>>,
+    monitor: VecDeque<Arc<c::MonitorUpdate>>,
     ended: Option<Result<(), String>>,
     connected: bool,
     normal_busy: Option<Id>,
@@ -153,13 +209,9 @@ impl Mailbox {
         }
     }
     pub fn reject(&self, id: Id, error: CliError) {
-        self.reply(
-            id,
-            Response::Error(
-                c::ErrorKind::InvalidRequest,
-                crate::text::bench_error(&error),
-            ),
-        );
+        let (kind, detail) = control_error(&error);
+        crate::text::say(&mut self.diagnostics(), &crate::text::bench_error(&error));
+        self.reply(id, Response::Error(kind, detail));
     }
     pub fn changed(&self, report: &c::BenchObservation) {
         let mut s = self.state();
@@ -168,6 +220,20 @@ impl Mailbox {
         }
         s.changed = Some(Arc::new(report.clone()));
         drop(s);
+        self.owner.wake();
+    }
+    /// The consumer sees evictions as gaps in the producer's per-session sequence.
+    pub fn monitor(&self, batch: c::MonitorUpdate) {
+        const QUEUED_BATCHES: usize = 8;
+        let mut state = self.state();
+        if state.lost {
+            return;
+        }
+        if state.monitor.len() == QUEUED_BATCHES {
+            state.monitor.pop_front();
+        }
+        state.monitor.push_back(Arc::new(batch));
+        drop(state);
         self.owner.wake();
     }
     pub fn connected(&self, active: bool) {
@@ -221,6 +287,9 @@ impl Mailbox {
                 return Poll::Ready(Update::DiagnosticFailed);
             }
             _ => {}
+        }
+        if let Some(update) = s.monitor.pop_front() {
+            return Poll::Ready(Update::Monitor(update));
         }
         if let Some(reason) = s.ended.take() {
             return Poll::Ready(Update::Ended(reason));

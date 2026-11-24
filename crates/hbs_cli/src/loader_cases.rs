@@ -1082,7 +1082,7 @@ fn each_registry_problem_row_shows_its_line() {
             }),
         ),
         (
-            "cli-problem-code",
+            "cli-static-driver",
             Box::new(|case: &Case| {
                 case.pack(
                     PROJECT_PACKS,
@@ -1090,9 +1090,8 @@ fn each_registry_problem_row_shows_its_line() {
                     &[("bin/x.exe", "not run")],
                     "\n[[driver]]\nid = \"coded.run\"\nimplements = [\"relay@1\"]\nrun = { program = \"bin/x.exe\" }\n",
                 );
-                vec![Want::Is(
-                    "hbs: 팩 coded(project): 쓸 수 없음(실행 드라이버 호스트가 없음)".to_owned(),
-                )]
+                // Registry inspection reads static declarations without launching or trusting the dummy executable.
+                Vec::new()
             }),
         ),
         (
