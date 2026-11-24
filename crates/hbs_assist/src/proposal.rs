@@ -1,7 +1,7 @@
 //! Prepare one review on a worker. The app supplies static binding for the
 //! project as it was attached. The result carries no run or device capability.
-use crate::bench_attachment::BenchAttachment;
 use crate::review::{ChangedOwners, Fragment, script_fragments, table_fragments};
+use crate::{bench_attachment::BenchAttachment, profile_attachment::ProfileAttachment};
 use hbs_agent::{AttachmentId, Proposal};
 use hbs_bench::{ProfileEditError, profile_edit};
 use hbs_files::{TomlError, parse_toml};
@@ -26,6 +26,7 @@ pub enum ReviewRefusal {
     Profile(ProfileEditError),
     ProtectedKey(Vec<String>),
     RedactedBench,
+    RedactedProfile,
     Unresolved(Vec<String>),
     NoAnalysis(String),
     NoSelection,
@@ -65,9 +66,40 @@ pub struct ReviewUnit {
     pub assessment: Result<Assessment, ReviewRefusal>,
 }
 #[derive(Clone, Debug)]
+pub enum RedactedAttachment {
+    Bench(BenchAttachment),
+    Profile(ProfileAttachment),
+}
+impl RedactedAttachment {
+    pub fn copy(&self) -> &Arc<TextDocument> {
+        match self {
+            Self::Bench(b) => &b.copy,
+            Self::Profile(p) => &p.copy,
+        }
+    }
+    fn original(&self) -> &Arc<TextDocument> {
+        match self {
+            Self::Bench(b) => &b.original,
+            Self::Profile(p) => &p.original,
+        }
+    }
+    fn merge(&self, text: &TextDocument) -> Result<Vec<Patch>, ReviewRefusal> {
+        match self {
+            Self::Bench(b) => b.merge(text),
+            Self::Profile(p) => p.merge(text),
+        }
+    }
+    fn kind(&self) -> ReviewKind {
+        match self {
+            Self::Bench(_) => ReviewKind::RedactedBench,
+            Self::Profile(_) => ReviewKind::DutProfile,
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct ReviewedDocument {
     proposal: Proposal,
-    bench: Option<BenchAttachment>,
+    projection: Option<RedactedAttachment>,
     pub kind: ReviewKind,
     pub units: Arc<[ReviewUnit]>,
 }
@@ -103,15 +135,22 @@ impl ReviewedDocument {
         bench: BenchAttachment,
         analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
     ) -> Result<Self, ReviewRefusal> {
-        if proposal.base.as_bytes() != bench.copy.as_bytes() {
+        Self::prepare_projected(proposal, RedactedAttachment::Bench(bench), analyze)
+    }
+    pub fn prepare_projected(
+        proposal: Proposal,
+        projection: RedactedAttachment,
+        analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+    ) -> Result<Self, ReviewRefusal> {
+        if proposal.base.as_bytes() != projection.copy().as_bytes() {
             return Err(ReviewRefusal::Stale);
         }
-        Self::build(proposal, ReviewKind::RedactedBench, Some(bench), analyze)
+        Self::build(proposal, projection.kind(), Some(projection), analyze)
     }
     fn build(
         proposal: Proposal,
         kind: ReviewKind,
-        bench: Option<BenchAttachment>,
+        projection: Option<RedactedAttachment>,
         mut analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
     ) -> Result<Self, ReviewRefusal> {
         let before = &proposal.base;
@@ -131,7 +170,8 @@ impl ReviewedDocument {
                 .patches(after)
                 .ok_or(ReviewRefusal::InvalidRange)
                 .and_then(|patches| {
-                    assess(before, &patches, kind, bench.as_ref(), &mut analyze).map(|(a, _)| a)
+                    assess(before, &patches, kind, projection.as_ref(), &mut analyze)
+                        .map(|(a, _)| a)
                 });
             units.push(ReviewUnit {
                 fragment,
@@ -140,7 +180,7 @@ impl ReviewedDocument {
         }
         Ok(Self {
             proposal,
-            bench,
+            projection,
             kind,
             units: units.into(),
         })
@@ -219,7 +259,7 @@ impl ReviewedDocument {
             &self.proposal.base,
             &patches,
             self.kind,
-            self.bench.as_ref(),
+            self.projection.as_ref(),
             &mut analyze,
         )?;
         let patches = mapped.unwrap_or(patches);
@@ -239,7 +279,7 @@ fn assess(
     base: &TextDocument,
     patches: &[Patch],
     kind: ReviewKind,
-    bench: Option<&BenchAttachment>,
+    projection: Option<&RedactedAttachment>,
     analyze: &mut impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
 ) -> Result<(Assessment, Option<Vec<Patch>>), ReviewRefusal> {
     let mut preview = TextBuffer::new(base.clone());
@@ -281,10 +321,10 @@ fn assess(
                 return Err(ReviewRefusal::Unresolved(failures));
             }
         }
-        ReviewKind::RedactedBench => {
-            let bench = bench.ok_or(ReviewRefusal::RedactedBench)?;
-            let patches = bench.merge(&doc)?;
-            let mut whole = TextBuffer::new((*bench.original).clone());
+        _ if projection.is_some() => {
+            let attachment = projection.ok_or(ReviewRefusal::InvalidRange)?;
+            let patches = attachment.merge(&doc)?;
+            let mut whole = TextBuffer::new((**attachment.original()).clone());
             whole.apply(&patches).map_err(ReviewRefusal::Patch)?;
             doc = whole.snapshot();
             hbs_files::parse_toml(doc.as_bytes()).map_err(ReviewRefusal::Toml)?;

@@ -39,6 +39,10 @@ fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
             Caption::new("Protected profile key", "보호된 프로필 키"),
             path.join("."),
         ),
+        R::RedactedProfile => (
+            Caption::new("Protected profile copy", "가린 프로필 사본"),
+            String::new(),
+        ),
         R::RedactedBench => (
             Caption::new("Protected bench data", "보호된 벤치 정보"),
             String::new(),

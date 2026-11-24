@@ -1,13 +1,93 @@
-use super::{Denial, Permission};
+use super::{Denial, Permission, ToolKind};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, Prefix};
 
-pub(super) fn denial(permission: &Permission, workspace: &Path) -> Option<Denial> {
-    if permission.kind.as_deref() == Some("execute") {
-        return Some(Denial::Execute);
+/// Security-relevant fields of one tool call. Absent fields retain their previous
+/// values. An explicitly empty list replaces the earlier list.
+#[derive(Default, Clone)]
+pub(super) struct Scope {
+    pub kind: Option<String>,
+    pub title: Option<String>,
+    pub locations: Option<Vec<String>>,
+}
+impl Scope {
+    fn update(&mut self, delta: Self) {
+        if delta.kind.is_some() {
+            self.kind = delta.kind;
+        }
+        if delta.title.is_some() {
+            self.title = delta.title;
+        }
+        if delta.locations.is_some() {
+            self.locations = delta.locations;
+        }
     }
-    if let Some(paths) = &permission.locations
-        && paths.iter().any(|path| !inside(Path::new(path), workspace))
-    {
+}
+/// The cache dies with the turn. Losing a call's location must never permit it.
+#[derive(Default)]
+pub(super) struct TurnScopes {
+    calls: BTreeMap<String, Scope>,
+    unavailable: bool,
+}
+impl TurnScopes {
+    pub fn remember(&mut self, delta: Result<(String, Scope), super::Invalid>) {
+        const CALL_LIMIT: usize = 128;
+        if self.unavailable {
+            return;
+        }
+        let Ok((id, delta)) = delta else {
+            self.unavailable = true;
+            return;
+        };
+        if self.calls.len() >= CALL_LIMIT && !self.calls.contains_key(&id) {
+            self.unavailable = true;
+            self.calls.clear();
+            return;
+        }
+        self.calls.entry(id).or_default().update(delta);
+    }
+    pub fn permission(&mut self, p: &mut Permission) -> Option<Denial> {
+        self.remember(Ok((
+            p.tool_call_id.clone(),
+            Scope {
+                kind: p.kind.take(),
+                title: p.title.take(),
+                locations: p.locations.take(),
+            },
+        )));
+        let Some(known) = self
+            .calls
+            .get(&p.tool_call_id)
+            .filter(|_| !self.unavailable)
+        else {
+            return Some(Denial::ScopeUnavailable);
+        };
+        p.kind.clone_from(&known.kind);
+        p.title.clone_from(&known.title);
+        p.locations.clone_from(&known.locations);
+        None
+    }
+    pub fn current_denial(&self, id: &str, workspace: &Path) -> Option<Denial> {
+        match self.calls.get(id).filter(|_| !self.unavailable) {
+            Some(s) => denied(s.kind.as_deref(), s.locations.as_deref(), workspace),
+            None => Some(Denial::ScopeUnavailable),
+        }
+    }
+}
+pub(super) fn denial(permission: &Permission, workspace: &Path) -> Option<Denial> {
+    denied(
+        permission.kind.as_deref(),
+        permission.locations.as_deref(),
+        workspace,
+    )
+}
+fn denied(kind: Option<&str>, locations: Option<&[String]>, workspace: &Path) -> Option<Denial> {
+    match kind.map(ToolKind::parse) {
+        Some(ToolKind::Execute) => return Some(Denial::Execute),
+        None | Some(ToolKind::Unknown(_)) => return Some(Denial::UnknownKind),
+        _ => {}
+    }
+    if locations.is_some_and(|p| p.iter().any(|path| !inside(Path::new(path), workspace))) {
         return Some(Denial::OutsideWorkspace);
     }
     None

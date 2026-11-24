@@ -169,6 +169,8 @@ pub struct Permission {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Denial {
+    UnknownKind,
+    ScopeUnavailable,
     Execute,
     OutsideWorkspace,
     PendingLimit,

@@ -278,22 +278,14 @@ pub(super) fn permission(message: &Message, token: PermissionToken) -> Result<Pe
         required(&fields, "toolCall", "params.toolCall")?,
         "params.toolCall",
     )?;
-    let tool_call_id = string(&tool, "toolCallId", "params.toolCall.toolCallId")?;
-    let kind = optional_string(&tool, "kind", "params.toolCall.kind")?;
-    let title = optional_string(&tool, "title", "params.toolCall.title")?;
-    let locations = tool
-        .get("locations")
-        .map(|raw| -> Result<Vec<String>, Invalid> {
-            let list: Vec<&RawValue> = serde_json::from_str(raw.get())
-                .map_err(|_| invalid("params.toolCall.locations", InvalidKind::WrongType))?;
-            list.into_iter()
-                .map(|raw| {
-                    let location = object(raw, "params.toolCall.locations[]")?;
-                    string(&location, "path", "params.toolCall.locations[].path")
-                })
-                .collect()
-        })
-        .transpose()?;
+    let (
+        tool_call_id,
+        super::policy::Scope {
+            kind,
+            title,
+            locations,
+        },
+    ) = scope(&tool)?;
     let list: Vec<&RawValue> =
         serde_json::from_str(required(&fields, "options", "params.options")?.get())
             .map_err(|_| invalid("params.options", InvalidKind::WrongType))?;
@@ -329,4 +321,39 @@ pub(super) fn permission(message: &Message, token: PermissionToken) -> Result<Pe
         locations,
         options,
     })
+}
+
+fn scope(tool: &Fields<'_>) -> Result<(String, super::policy::Scope), Invalid> {
+    let tool_call_id = string(tool, "toolCallId", "params.toolCall.toolCallId")?;
+    let kind = optional_string(tool, "kind", "params.toolCall.kind")?;
+    let title = optional_string(tool, "title", "params.toolCall.title")?;
+    let locations = tool
+        .get("locations")
+        .map(|raw| -> Result<Vec<String>, Invalid> {
+            let list: Vec<&RawValue> = serde_json::from_str(raw.get())
+                .map_err(|_| invalid("params.toolCall.locations", InvalidKind::WrongType))?;
+            list.into_iter()
+                .map(|raw| {
+                    let location = object(raw, "params.toolCall.locations[]")?;
+                    string(&location, "path", "params.toolCall.locations[].path")
+                })
+                .collect()
+        })
+        .transpose()?;
+    Ok((
+        tool_call_id,
+        super::policy::Scope {
+            kind,
+            title,
+            locations,
+        },
+    ))
+}
+pub(super) fn update_scope(message: &Message) -> Result<(String, super::policy::Scope), Invalid> {
+    let fields = params(message)?;
+    let update = object(
+        required(&fields, "update", "params.update")?,
+        "params.update",
+    )?;
+    scope(&update)
 }

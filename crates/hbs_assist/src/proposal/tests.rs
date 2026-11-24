@@ -191,3 +191,53 @@ fn an_unresolved_line_blocks_its_own_step_and_repairing_that_step_is_allowed() {
     let fixed = ReviewedDocument::prepare(p, ReviewKind::Script, checked).unwrap();
     assert!(fixed.units.iter().all(|unit| unit.assessment.is_ok()));
 }
+
+#[test]
+fn projected_profile_sends_only_public_values_and_maps_accepted_changes_to_original_bytes() {
+    let raw = include_str!("../../../../fixtures/s6/review/profile-private.dut.toml")
+        .replace("\n", "\r\n");
+    let hand = include_str!("../../../../fixtures/s6/review/profile-copy.dut.toml");
+    let base = TextBuffer::new(TextDocument::parse(raw.as_bytes()).unwrap());
+    let projection = ProfileAttachment::new(base.snapshot()).unwrap();
+    assert_eq!(projection.copy.as_bytes(), hand.as_bytes());
+    let target = hand.replace("= 7", "= 13");
+    let doc = |s: &str| Arc::new(TextDocument::parse(s.as_bytes()).unwrap());
+    let p = Proposal {
+        id: AttachmentId(8),
+        base_revision: base.revision(),
+        base: projection.copy.clone(),
+        target: doc(&target),
+    };
+    let review = ReviewedDocument::prepare_projected(
+        p,
+        RedactedAttachment::Profile(projection.clone()),
+        checked,
+    )
+    .unwrap();
+    let edit = review
+        .select(AttachmentId(8), base.revision(), Selection::All, checked)
+        .unwrap();
+    let mut original = base;
+    original.apply_at(edit.revision, &edit.patches).unwrap();
+    assert_eq!(
+        original.snapshot().as_bytes(),
+        raw.replace("amount = 7", "amount = 13").as_bytes()
+    );
+    let candidate = doc(&format!("{hand}extra = [1, 2]\n"));
+    let mut with_array = TextBuffer::new((*projection.original).clone());
+    with_array
+        .apply(&projection.merge(&candidate).unwrap())
+        .unwrap();
+    assert_eq!(
+        with_array.snapshot().as_bytes(),
+        format!("{raw}extra = [1, 2]\r\n").as_bytes()
+    );
+    assert!(matches!(
+        projection.merge(&doc(&hand.replace("[redacted]", "changed"))),
+        Err(ReviewRefusal::RedactedProfile)
+    ));
+    assert!(matches!(
+        projection.merge(&doc(&format!("{hand}[image]\napp = 'changed'\n"))),
+        Err(ReviewRefusal::ProtectedKey(_))
+    ));
+}

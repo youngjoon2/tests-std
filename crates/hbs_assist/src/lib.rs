@@ -4,6 +4,7 @@ mod review;
 mod review_state;
 pub use review_state::{ReviewFile, ReviewRow};
 pub mod bench_attachment;
+pub mod profile_attachment;
 pub mod proposal;
 pub use review::Fragment;
 mod session;

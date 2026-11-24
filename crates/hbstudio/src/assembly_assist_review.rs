@@ -65,8 +65,8 @@ impl Check {
         proposal: Proposal,
     ) -> Result<ReviewedDocument, ReviewRefusal> {
         let analyze = |text: &TextDocument| self.assess(attached, text);
-        if let Some(bench) = &attached.bench {
-            ReviewedDocument::prepare_bench(proposal, bench.clone(), analyze)
+        if let Some(projection) = &attached.projection {
+            ReviewedDocument::prepare_projected(proposal, projection.clone(), analyze)
         } else {
             ReviewedDocument::prepare(proposal, attached.target.kind, analyze)
         }
@@ -454,16 +454,11 @@ impl Assembly {
                 let mut a = old.clone();
                 a.base = snapshot.clone();
                 let comparison = check.as_ref().map_err(Clone::clone).and_then(|check| {
-                    a.bench = a
-                        .target
-                        .device
-                        .as_ref()
-                        .map(|d| BenchAttachment::selected(a.base.text.clone(), d))
-                        .transpose()?;
+                    a.projection = a.target.project(&a.base.text)?;
                     let base = a
-                        .bench
+                        .projection
                         .as_ref()
-                        .map_or_else(|| a.base.text.clone(), |b| b.copy.clone());
+                        .map_or_else(|| a.base.text.clone(), |p| p.copy().clone());
                     let target = if let Some(part) = prepared
                         .applied
                         .iter()

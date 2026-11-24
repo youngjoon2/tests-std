@@ -87,19 +87,7 @@ pub(in crate::acp) fn display(message: &Message) -> Result<DisplayContent, Inval
             } else {
                 optional("title")?
             },
-            kind: optional("kind")?.map(|v| match v.as_str() {
-                "read" => ToolKind::Read,
-                "edit" => ToolKind::Edit,
-                "delete" => ToolKind::Delete,
-                "move" => ToolKind::Move,
-                "search" => ToolKind::Search,
-                "execute" => ToolKind::Execute,
-                "think" => ToolKind::Think,
-                "fetch" => ToolKind::Fetch,
-                "switch_mode" => ToolKind::SwitchMode,
-                "other" => ToolKind::Other,
-                _ => ToolKind::Unknown(v),
-            }),
+            kind: optional("kind")?.map(|s| ToolKind::parse(&s)),
             status: optional("status")?.map(|v| match v.as_str() {
                 "pending" => ToolStatus::Pending,
                 "in_progress" => ToolStatus::InProgress,

@@ -24,6 +24,12 @@ async fn permission(events: &mut Events) -> (hbs_agent::acp::Permission, Resolut
                 permission,
                 resolution,
             } => return (permission, resolution),
+            Event::Update { .. } => {
+                let decoded = hbs_agent::acp::DisplayEvent::decode(std::sync::Arc::new(event));
+                assert!(
+                    matches!(decoded.content,hbs_agent::acp::DisplayContent::ToolCall(call) if call.id=="run")
+                );
+            }
             Event::Transport(_) => continue,
             other => panic!("unexpected session event: {other:?}"),
         }
@@ -109,7 +115,8 @@ fn scripted_session_reviews_only_the_copy_refuses_execute_and_cancels_once() {
             .unwrap()
             .await;
         assert!(matches!(decision,DecisionResult::Replied(reply) if reply.written.is_ok()));
-        let (_, resolution) = permission(&mut events).await;
+        let (merged, resolution) = permission(&mut events).await;
+        assert_eq!(merged.title.as_deref(), Some("Example operation"));
         assert!(
             matches!(resolution,Resolution::Rejected{reason:Denial::Execute,reply} if reply.written.is_ok())
         );

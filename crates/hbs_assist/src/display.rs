@@ -200,9 +200,31 @@ impl ConversationSnapshot {
                     .unwrap_or(&permission.tool_call_id);
                 let caption = match resolution {
                     acp::Resolution::AwaitingDecision => PERMISSION,
-                    acp::Resolution::Rejected { .. } => {
-                        Caption::new("Permission refused", "권한 거절")
-                    }
+                    acp::Resolution::Rejected { reason, .. }
+                    | acp::Resolution::NoRejectOption {
+                        reason: Some(reason),
+                        ..
+                    } => match reason {
+                        acp::Denial::Execute => {
+                            Caption::new("Permission refused (execute)", "권한 거절(실행 요청)")
+                        }
+                        acp::Denial::OutsideWorkspace => Caption::new(
+                            "Permission refused (outside copy folder)",
+                            "권한 거절(사본 폴더 밖)",
+                        ),
+                        acp::Denial::UnknownKind => Caption::new(
+                            "Permission refused (unknown tool kind)",
+                            "권한 거절(도구 종류 알 수 없음)",
+                        ),
+                        acp::Denial::ScopeUnavailable => Caption::new(
+                            "Permission refused (tool scope unavailable)",
+                            "권한 거절(도구 범위 확인 불가)",
+                        ),
+                        acp::Denial::PendingLimit => Caption::new(
+                            "Permission refused (pending request limit)",
+                            "권한 거절(대기 요청 한도)",
+                        ),
+                    },
                     acp::Resolution::NoRejectOption { .. } | acp::Resolution::TurnCancelled(_) => {
                         CANCEL_REQUESTED
                     }

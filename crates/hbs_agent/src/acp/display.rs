@@ -73,6 +73,23 @@ pub enum ToolKind {
     Other,
     Unknown(String),
 }
+impl ToolKind {
+    pub(super) fn parse(v: &str) -> Self {
+        match v {
+            "read" => ToolKind::Read,
+            "edit" => ToolKind::Edit,
+            "delete" => ToolKind::Delete,
+            "move" => ToolKind::Move,
+            "search" => ToolKind::Search,
+            "execute" => ToolKind::Execute,
+            "think" => ToolKind::Think,
+            "fetch" => ToolKind::Fetch,
+            "switch_mode" => ToolKind::SwitchMode,
+            "other" => ToolKind::Other,
+            _ => ToolKind::Unknown(v.to_owned()),
+        }
+    }
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ToolStatus {
     Pending,

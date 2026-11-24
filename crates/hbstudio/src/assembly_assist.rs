@@ -6,6 +6,8 @@ use hbs_assist::{
     AgentInputs, Assist, AttachmentId, Caption, CodexPaths, LaunchTicket, Phase, Turn,
     bench_attachment::{self, BenchAttachment},
     peer::{CopyAttachment, Peer, PeerCommand, PeerEvent},
+    profile_attachment::ProfileAttachment,
+    proposal::RedactedAttachment,
     proposal::ReviewKind,
 };
 use hbs_view_conversation::{AttachmentChoice, ConversationAction, ConversationPanel};
@@ -39,11 +41,33 @@ struct Target {
     chosen: bool,
 }
 impl Target {
+    fn project(
+        &self,
+        base: &Arc<hbs_text::TextDocument>,
+    ) -> Result<Option<RedactedAttachment>, hbs_assist::proposal::ReviewRefusal> {
+        match self.kind {
+            ReviewKind::DutProfile => ProfileAttachment::new(base.clone())
+                .map(RedactedAttachment::Profile)
+                .map(Some),
+            ReviewKind::RedactedBench => BenchAttachment::selected(
+                base.clone(),
+                self.device
+                    .as_deref()
+                    .ok_or(hbs_assist::proposal::ReviewRefusal::RedactedBench)?,
+            )
+            .map(RedactedAttachment::Bench)
+            .map(Some),
+            _ => Ok(None),
+        }
+    }
     fn choice(&self) -> AttachmentChoice {
         AttachmentChoice {
             id: self.id,
             name: self.name.clone(),
-            redacted: self.device.is_some(),
+            redacted: matches!(
+                self.kind,
+                ReviewKind::DutProfile | ReviewKind::RedactedBench
+            ),
             selected: self.chosen,
         }
     }
@@ -52,7 +76,7 @@ impl Target {
 struct Attached {
     target: Target,
     base: Arc<DocumentSnapshot>,
-    bench: Option<BenchAttachment>,
+    projection: Option<RedactedAttachment>,
 }
 #[derive(Default)]
 pub(super) struct Runtime {
@@ -458,21 +482,16 @@ impl Assembly {
             let mut files = Vec::new();
             let mut selected = Vec::new();
             for (t, base) in chosen {
-                let bench = t
-                    .device
+                let projection = t.project(&base.text).map_err(|e| format!("{e:?}"))?;
+                let document = projection
                     .as_ref()
-                    .map(|device| BenchAttachment::selected(base.text.clone(), device))
-                    .transpose()
-                    .map_err(|e| format!("{e:?}"))?;
-                let document = bench
-                    .as_ref()
-                    .map_or_else(|| base.text.clone(), |b| b.copy.clone());
+                    .map_or_else(|| base.text.clone(), |p| p.copy().clone());
                 let name = base
                     .path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .ok_or("Invalid attachment name")?;
-                let name = if bench.is_some() {
+                let name = if t.device.is_some() {
                     format!("device-{}.bench.toml", t.id.0)
                 } else {
                     name.to_string()
@@ -486,7 +505,7 @@ impl Assembly {
                 selected.push(Attached {
                     target: t,
                     base,
-                    bench,
+                    projection,
                 });
             }
             Ok::<_, String>((selected, files))

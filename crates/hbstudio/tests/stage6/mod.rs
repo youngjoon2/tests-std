@@ -70,6 +70,7 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
                 cx,
             )
         });
+        a.open_document(&dut, NavTarget::Start, cx);
         a.open_document(&path, NavTarget::Start, cx);
     });
     h.settle();
@@ -83,7 +84,13 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
             a.models().runs().unwrap().clone(),
         )
     });
-    let id = h.cx.read(|cx| docs.read(cx).ids()[0]);
+    let id = h.cx.read(|cx| {
+        let docs = docs.read(cx);
+        docs.ids()
+            .into_iter()
+            .find(|id| docs.snapshot(*id).is_some_and(|s| s.path.as_ref() == path))
+            .unwrap()
+    });
     assert!(!hbs_testkit::peer::journal_path(&agent).exists());
     send(&mut h, &panel, Chat::Choose(Agent::Copilot));
     let ticket = model.read_with(&h.cx, |m, _| match &m.conversation().phase {
@@ -104,6 +111,17 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
         .condition::<Chat>(&h.cx, |p, _| p.offered_attachments().is_some())
         .await;
     let file = panel.read_with(&h.cx, |p, _| {
+        let choices = p.offered_attachments().unwrap();
+        assert!(
+            choices
+                .iter()
+                .any(|c| c.name.ends_with(".dut.toml") && c.redacted)
+        );
+        assert!(
+            choices
+                .iter()
+                .any(|c| c.name == "example.hbt" && !c.redacted)
+        );
         p.offered_attachments()
             .unwrap()
             .iter()

@@ -42,6 +42,15 @@ impl Events {
                         _ => None,
                     };
                 }
+                if let Event::Update {
+                    kind: UpdateKind::Known(kind),
+                    message,
+                } = &event
+                    && matches!(kind.as_str(), "tool_call" | "tool_call_update")
+                    && let Some(active) = &mut state.active
+                {
+                    active.scopes.remember(wire::update_scope(message));
+                }
                 Ok(Some(event))
             }
             MessageKind::Notification { .. } => Ok(Some(Event::UnknownNotification(message))),
@@ -85,7 +94,7 @@ impl Events {
                     }
                     wire::permission(&message, token)
                 });
-                let permission = match read {
+                let mut permission = match read {
                     Ok(permission) => permission,
                     Err(problem) => {
                         let error = wire::value(hbs_wire::acp::failure(
@@ -107,7 +116,7 @@ impl Events {
                         return Ok(None);
                     }
                 };
-                let Some(active) = &state.active else {
+                let Some(active) = &mut state.active else {
                     // T046 decision 3: absence of a turn is an RPC failure,
                     // not the cancelled outcome reserved for turn cancellation.
                     let error = wire::value(hbs_wire::acp::failure(
@@ -128,10 +137,13 @@ impl Events {
                     return Ok(None);
                 };
                 let cancelled = active.cancelled;
-                let reason = policy::denial(&permission, &state.workspace).or_else(|| {
-                    (state.permissions.len() >= MAX_PENDING_PERMISSIONS)
-                        .then_some(Denial::PendingLimit)
-                });
+                let cached = active.scopes.permission(&mut permission);
+                let reason = cached
+                    .or_else(|| policy::denial(&permission, &state.workspace))
+                    .or_else(|| {
+                        (state.permissions.len() >= MAX_PENDING_PERMISSIONS)
+                            .then_some(Denial::PendingLimit)
+                    });
                 state.permissions.insert(
                     token,
                     PendingPermission {

@@ -49,6 +49,7 @@ enum Phase {
     Closed,
 }
 struct Active {
+    scopes: policy::TurnScopes,
     response: Response,
     cancelled: bool,
 }
@@ -383,6 +384,7 @@ impl Client {
             .boxed()
             .shared();
         state.active = Some(Active {
+            scopes: policy::TurnScopes::default(),
             response: pending.clone(),
             cancelled: false,
         });
@@ -424,7 +426,18 @@ impl Client {
                 if !matches!(option.kind, OptionKind::AllowOnce | OptionKind::RejectOnce) {
                     return Err(Error::new(ErrorKind::OptionNotSelectable));
                 }
-                Some(id)
+                if option.kind == OptionKind::AllowOnce
+                    && state.active.as_ref().is_none_or(|active| {
+                        active
+                            .scopes
+                            .current_denial(&permission.permission.tool_call_id, &state.workspace)
+                            .is_some()
+                    })
+                {
+                    reject_option(&permission.permission)
+                } else {
+                    Some(id)
+                }
             }
             Decision::Reject => reject_option(&permission.permission),
         };

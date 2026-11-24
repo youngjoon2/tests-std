@@ -58,6 +58,7 @@ fn duplicate_cancellation_depends_on_response_state_not_caller_polling() {
             config: None,
             config_stamp: Arc::new(()),
             active: Some(Active {
+                scopes: policy::TurnScopes::default(),
                 response: pending_response,
                 cancelled: true,
             }),
@@ -94,5 +95,46 @@ fn duplicate_cancellation_depends_on_response_state_not_caller_polling() {
             .unwrap()
             .stop_reason,
         StopReason::Cancelled
+    );
+}
+
+#[test]
+fn scope_updates_replace_only_present_fields_and_expire_with_the_turn() {
+    let raw = include_str!("../../../../fixtures/s6/acp/id-only-permission.json");
+    let permission =
+        || wire::permission(&Message::parse(raw.as_bytes()).unwrap(), PermissionToken(2)).unwrap();
+    let root = std::path::Path::new(r"C:\EXAMPLE\copies");
+    let mut scopes = policy::TurnScopes::default();
+    let mut p = permission();
+    assert_eq!(scopes.permission(&mut p), None);
+    assert_eq!(policy::denial(&p, root), Some(Denial::UnknownKind));
+    let update = |kind: Option<&str>, paths: Option<Vec<String>>| {
+        Ok((
+            "example".into(),
+            policy::Scope {
+                kind: kind.map(str::to_owned),
+                title: None,
+                locations: paths,
+            },
+        ))
+    };
+    scopes.remember(update(
+        Some("other"),
+        Some(vec![r"C:\EXAMPLE\elsewhere".into()]),
+    ));
+    scopes.remember(update(Some("read"), None));
+    let mut p = permission();
+    scopes.permission(&mut p);
+    assert_eq!(policy::denial(&p, root), Some(Denial::OutsideWorkspace));
+    scopes.remember(update(Some("other"), Some(Vec::new())));
+    assert_eq!(scopes.current_denial("example", root), None);
+    scopes.remember(update(Some("future"), None));
+    assert_eq!(
+        scopes.current_denial("example", root),
+        Some(Denial::UnknownKind)
+    );
+    assert_eq!(
+        policy::TurnScopes::default().current_denial("example", root),
+        Some(Denial::ScopeUnavailable)
     );
 }
