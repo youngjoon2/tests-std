@@ -9,10 +9,10 @@ use crate::codec::Data;
 use crate::format::FileKind;
 use crate::read::{StoreError, StoreRoot, TrustEntry};
 pub use crate::records::{
-    AdapterOwner, CapabilityLevel, ChannelKey, ConformanceKey, ConformanceLevel, ConformanceRead,
-    ConformanceResult, DeviceKey, DeviceLock, IntentKind, Owner, Permit, PermitBinding,
-    PermitIdentity, ProcessIdentity, ProcessLife, ProcessObservation, RecoveryAction, RecoveryPlan,
-    Settled, Survivor,
+    AdapterOwner, BusOpenIntent, CapabilityLevel, ChannelKey, ConformanceKey, ConformanceLevel,
+    ConformanceRead, ConformanceResult, DeviceKey, DeviceLock, IntentKind, Owner, Permit,
+    PermitBinding, PermitIdentity, ProcessIdentity, ProcessLife, ProcessObservation,
+    RecoveryAction, RecoveryPlan, Settled, Survivor,
 };
 use crate::storage::{conflict, load, transaction, wrong_kind};
 
@@ -208,6 +208,48 @@ impl MachineStore {
         })
     }
 
+    pub fn bus_opens(&self) -> Result<Vec<BusOpenIntent>, StoreError> {
+        let Data::Energize(_, opens) = load(&self.root, FileKind::Energize)? else {
+            return Err(wrong_kind(&self.root, FileKind::Energize));
+        };
+        Ok(opens)
+    }
+    pub fn intend_bus_open(&self, intent: BusOpenIntent) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Energize, |data| {
+            let Data::Energize(_, opens) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Energize));
+            };
+            if opens
+                .iter()
+                .any(|old| old.address == intent.address && old.unit == intent.unit)
+            {
+                return Err(conflict(
+                    &self.root,
+                    FileKind::Energize,
+                    "unconfirmed bus open at this address",
+                ));
+            }
+            opens.push(intent);
+            Ok(())
+        })
+    }
+    /// Requires independent readback of the declared safe state while the same address is locked.
+    pub fn settle_bus_open(&self, intent: &BusOpenIntent) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Energize, |data| {
+            let Data::Energize(_, opens) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Energize));
+            };
+            let index = opens.iter().position(|old| old == intent).ok_or_else(|| {
+                conflict(
+                    &self.root,
+                    FileKind::Energize,
+                    "unconfirmed bus open changed before settlement",
+                )
+            })?;
+            opens.remove(index);
+            Ok(())
+        })
+    }
     /// This must succeed before the host sends a command that can energize or change an image.
     pub fn record_intent(
         &self,
@@ -224,7 +266,7 @@ impl MachineStore {
             ));
         }
         transaction(&self.root, FileKind::Energize, |data| {
-            let Data::Energize(entries) = data else {
+            let Data::Energize(entries, _) = data else {
                 return Err(wrong_kind(&self.root, FileKind::Energize));
             };
             if let Some(existing) = entries
@@ -286,7 +328,7 @@ impl MachineStore {
     }
 
     pub fn survivors(&self) -> Result<Vec<Survivor>, StoreError> {
-        let Data::Energize(entries) = load(&self.root, FileKind::Energize)? else {
+        let Data::Energize(entries, _) = load(&self.root, FileKind::Energize)? else {
             return Err(wrong_kind(&self.root, FileKind::Energize));
         };
         Ok(entries)
@@ -299,7 +341,7 @@ impl MachineStore {
         intent: IntentKind,
     ) -> Result<(), StoreError> {
         transaction(&self.root, FileKind::Energize, |data| {
-            let Data::Energize(entries) = data else {
+            let Data::Energize(entries, _) = data else {
                 return Err(wrong_kind(&self.root, FileKind::Energize));
             };
             if entries.iter().any(|entry| {

@@ -7,7 +7,7 @@ pub use hbs_engine_client::{
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
     DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue,
     DiscoveryIssueKind, DiscoveryQuery, EvidenceAbsence, EvidenceKind, EvidenceSource,
-    EvidenceSubject, EvidenceValue, Known,
+    EvidenceSubject, EvidenceValue, Known, bench_reason,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 
@@ -56,7 +56,10 @@ impl BenchFault {
         match self {
             Self::Client(e) => e.detail(),
             Self::ReplySession { expected, reported } => {
-                format!("응답의 연결 세대 불일치 · {expected:?} · {reported}")
+                format!(
+                    "응답의 연결 세대 불일치 · {} · {reported}",
+                    expected.map_or_else(|| "없음".to_string(), |n| n.to_string())
+                )
             }
             Self::SessionMismatch { expected, reported } => format!(
                 "연결 세대 불일치 · {} · {}",
@@ -265,7 +268,7 @@ impl BenchSnapshot {
             super::status_text(&report.state)
         ));
         if let Some(detail) = &report.detail {
-            rows.push(detail.clone());
+            rows.push(bench_reason(detail));
         }
         if report.channels.is_empty() {
             rows.push("채널 · 알 수 없음".into());
@@ -286,7 +289,7 @@ impl BenchSnapshot {
                 ch.device, ch.endpoint, ch.channel
             ));
             if let Some(detail) = &ch.detail {
-                rows.push(detail.clone());
+                rows.push(bench_reason(detail));
             }
         }
     }

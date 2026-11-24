@@ -191,10 +191,18 @@ impl Run {
         if arming.is_some() {
             out.push(Effect::Record(EventBody::Arm(hbs_record::ArmEvent {
                 state: hbs_record::ArmState::Refused,
-                reason: Some(reason(
-                    "arming_interrupted",
-                    "safety interrupted arming; outstanding results remain unknown",
-                )),
+                reason: Some(
+                    detail
+                        .as_ref()
+                        .filter(|d| d.kind == "arming_deadline")
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            reason(
+                                "arming_interrupted",
+                                "safety interrupted arming; outstanding results remain unknown",
+                            )
+                        }),
+                ),
                 at: self.now,
                 clock: cx.clock(),
             })));

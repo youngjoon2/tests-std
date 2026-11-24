@@ -240,9 +240,15 @@ impl Started {
     /// Closes input, waits for the whole tree to end by itself, then reaps and collects it.
     pub fn finish(mut self) -> Bounded {
         self.close_input();
+        self.finish_with_input_open()
+    }
+
+    /// Waits under the original case deadline. The input pipe lives until the tree exits.
+    pub fn finish_with_input_open(mut self) -> Bounded {
         let ended = self
             .job
             .wait_by(job::deadline_after(self.start, self.limits.case));
+        self.close_input();
         let elapsed = self.start.elapsed();
         let reap_start = Instant::now();
         let deadline = job::deadline_after(reap_start, self.limits.reap);

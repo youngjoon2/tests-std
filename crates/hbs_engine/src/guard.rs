@@ -1216,6 +1216,39 @@ impl<'a> RecoveryConfirmation<'a> {
             SafeLookup::NoneDeclared | SafeLookup::Nothing => return Ok(None),
             _ => return Err(invalid()),
         };
+        Self::from_condition(role, kind, safe, groups, units)
+    }
+
+    /// A bus-on open may fail before a plan exists. Only its declared confirmation reading
+    /// may be issued during recovery of that durable open intention.
+    pub fn for_open_position(
+        role: &Name,
+        kind: &'a DeviceType,
+        position: Option<&Name>,
+        groups: &[Name],
+        units: &hbs_schema::UnitTable,
+    ) -> Result<Option<Self>, crate::EngineError> {
+        match kind.safe_for(position) {
+            hbs_catalog::SafeLookup::Reach(safe) => {
+                Self::from_condition(role, kind, safe, groups, units)
+            }
+            hbs_catalog::SafeLookup::Nothing | hbs_catalog::SafeLookup::NoneDeclared => Ok(None),
+            _ => Err(crate::run::unexpected("unknown saved bus safe position")),
+        }
+    }
+
+    fn from_condition(
+        role: &Name,
+        kind: &'a DeviceType,
+        safe: &hbs_catalog::SafeState,
+        groups: &[Name],
+        units: &hbs_schema::UnitTable,
+    ) -> Result<Option<Self>, crate::EngineError> {
+        let invalid = || {
+            crate::run::unexpected(
+                "safe confirmation does not match the current endpoint declaration",
+            )
+        };
         let hbs_script::Operand::Bare(member) = &safe.confirm.left else {
             return Err(invalid());
         };

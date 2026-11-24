@@ -167,6 +167,8 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
     let exe = install("reference", TRANSCRIPT);
     let (mut control, mut events) = launched(&exe);
     bench(&mut control);
+    let inspection = block_on(control.preflight(&request(TRANSCRIPT, c::Method::Inspect))).unwrap();
+    assert_eq!(inspection.session, 0);
     let candidates = block_on(control.discover(&request(TRANSCRIPT, c::Method::Discover))).unwrap();
     assert_eq!(
         candidates.candidates[0].hint.serial.as_deref(),
@@ -174,7 +176,7 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
     );
     let r = block_on(control.connect(&request(TRANSCRIPT, c::Method::Connect))).unwrap();
     let id = c::BenchConnection { session: r.session };
-    assert_eq!(id.session, 17);
+    assert_eq!(id.session, 1);
     let r = block_on(control.arm(&request(TRANSCRIPT, c::Method::Arm))).unwrap();
     assert_eq!(r.state, Known::Known(c::BenchPhase::Disarmed));
     assert_eq!(r.detail.as_deref(), Some("device_approval_missing"));
@@ -190,7 +192,10 @@ fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
         Some(Known::Known(c::ChannelOutcome::Unknown))
     );
     assert_eq!(close.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
-    block_on(control.shutdown()).unwrap();
+    assert!(
+        matches!(block_on(control.shutdown()),Err(ClientError::Remote(e)) if e.data.kind==Known::Known(c::ErrorKind::Busy))
+    );
+    control.close();
     check_journal(&exe, TRANSCRIPT);
 
     const COLD: &str = include_str!("../../../../fixtures/s4/control/lifetime.transcript");

@@ -9,6 +9,7 @@ mod protection;
 mod protection_faults;
 mod safety;
 mod streams;
+mod transcript;
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_testkit::Started;
 use hbs_wire::{
@@ -42,10 +43,10 @@ struct Client {
     next_heartbeat: std::time::Instant,
 }
 impl Client {
-    fn open(folder: &Path) -> Self {
+    fn start(folder: &Path) -> Self {
         let args = ["--exact", ENTRY, "--nocapture", "--quiet", "--skip", MARK]
             .map(std::ffi::OsString::from);
-        let mut client = Self {
+        Self {
             child: hbs_testkit::start_bounded(
                 &std::env::current_exe().unwrap(),
                 &args,
@@ -58,7 +59,10 @@ impl Client {
             finished: Vec::new(),
             sequence: 0,
             next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
-        };
+        }
+    }
+    fn open(folder: &Path) -> Self {
+        let mut client = Self::start(folder);
         let hello: c::Initialized = client.ok(
             c::Method::Initialize,
             &c::Initialize {

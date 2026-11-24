@@ -262,3 +262,144 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
         ["ID?", "HEALTH?", "PROT?", "OFF"]
     );
 }
+
+const ARM_BYTES: [(&str, &[u8]); 7] = [
+    ("HEALTH?\n", b"READY\n"),
+    ("PROT?\n", b"30 5\n"),
+    ("OVP 16\nPROT?\n", b"16 5\n"),
+    ("PROT?\n", b"16 5\n"),
+    ("OCP 3\nPROT?\n", b"16 3\n"),
+    ("WATCH?\n", b"disarmed 0\n"),
+    ("ARM 2\nWATCH?\n", b"armed 2\n"),
+];
+
+/// Each turn is a physical reply boundary, including a write followed by its independent
+/// read when the descriptor does not declare any reply to the write itself.
+fn device_read_fault(label: &str, at: usize, reply: &[u8], restoration: bool) {
+    let root = support::case_folder().join(label);
+    fs::create_dir(&root).unwrap();
+    let case = Case::new(&root);
+    case.driver();
+    let mut steps = ARM_BYTES[..=at].to_vec();
+    steps[at].1 = reply;
+    if restoration {
+        if at == 6 {
+            steps.push(("ARM 2\nWATCH?\n", b"armed 2\n"));
+        }
+        if at >= 4 {
+            steps.push(("OCP 3\nPROT?\n", b"16 3\n"));
+        }
+        steps.push(("OVP 16\nPROT?\n", b"16 3\n"));
+        steps.push(("OFF\nOUT?\n", b"OFF\n"));
+    }
+    let exchanges = steps
+        .iter()
+        .map(|(request, reply)| (request.len(), *reply))
+        .collect::<Vec<_>>();
+    let peer = case.peer("device.bytes", &exchanges);
+    let files = protected(&case, peer.port());
+    let mut client = Client::open(&case.folder);
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let mut approval = approve(&open);
+    approval.unverified_safety = vec!["psu".into()];
+    let result: c::BenchObservation = client.ok(c::Method::Arm, &approval);
+    assert_ne!(
+        result.state,
+        Known::Known(c::BenchPhase::Armed),
+        "{label}: {result:?}"
+    );
+    if restoration {
+        assert_eq!(
+            result.detail.as_deref(),
+            Some("protection_unconfirmed"),
+            "{label}: {result:?}"
+        );
+    }
+    assert!(result.idle_time.is_none() && result.permit.is_none());
+    assert!(
+        client
+            .notices
+            .iter()
+            .all(|r| r.state != Known::Known(c::BenchPhase::Armed))
+    );
+    let session = c::BenchConnection {
+        session: open.session,
+    };
+    client.refused(c::Method::Keep, &session);
+    assert!(
+        result
+            .channels
+            .iter()
+            .all(|ch| ch.outcome != Some(Known::Known(c::ChannelOutcome::Confirmed)))
+    );
+    client.child.close_input();
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    let bytes = fs::read_to_string(root.join("device.bytes")).unwrap();
+    let (_, data) = bytes.split_once('\n').unwrap();
+    let expected = "ID?\n".to_owned()
+        + &steps
+            .iter()
+            .map(|(request, _)| *request)
+            .collect::<String>();
+    if restoration {
+        assert_eq!(data, expected, "{label}");
+    } else {
+        assert!(data.starts_with(&expected), "{label}: {data}");
+    }
+    assert!(
+        !data.lines().any(|l| matches!(l, "ON" | "KICK")),
+        "{label}: {data}"
+    );
+}
+
+#[test]
+fn malformed_protection_and_watchdog_readback_frames_cannot_authorize_the_resident_bench() {
+    if support::supervised(
+        "bench_run::interactive::protection::malformed_protection_and_watchdog_readback_frames_cannot_authorize_the_resident_bench",
+    ) {
+        return;
+    }
+    for (label, at, bad) in [
+        ("ovp-short", 2, b"16 ".as_slice()),
+        ("ovp-extra", 2, b"16 5 EXTRA\n"),
+        ("ocp-short", 4, b"16 "),
+        ("ocp-extra", 4, b"16 3 EXTRA\n"),
+        ("watchdog-short", 6, b"armed "),
+        ("watchdog-extra", 6, b"armed 2 EXTRA\n"),
+    ] {
+        device_read_fault(label, at, bad, false);
+    }
+}
+#[test]
+fn malformed_initial_health_protection_and_watchdog_bytes_cannot_supply_previous_settings() {
+    if support::supervised(
+        "bench_run::interactive::protection::malformed_initial_health_protection_and_watchdog_bytes_cannot_supply_previous_settings",
+    ) {
+        return;
+    }
+    for (label, at, bad) in [
+        ("health-short", 0, b"REA".as_slice()),
+        ("health-extra", 0, b"READY EXTRA\n"),
+        ("ovp-prior", 1, b"30\n"),
+        ("ocp-prior", 3, b"16 EXTRA EXTRA\n"),
+        ("watchdog-prior", 5, b"disarmed\n"),
+    ] {
+        device_read_fault(label, at, bad, false);
+    }
+}
+#[test]
+fn out_of_range_device_bytes_restore_each_protection_before_refusing_arm() {
+    if support::supervised(
+        "bench_run::interactive::protection::out_of_range_device_bytes_restore_each_protection_before_refusing_arm",
+    ) {
+        return;
+    }
+    for (label, at, bad) in [
+        ("ovp-high", 2, b"17 5\n".as_slice()),
+        ("ocp-high", 4, b"16 4\n"),
+        ("watchdog-long", 6, b"armed 60\n"),
+    ] {
+        device_read_fault(label, at, bad, true);
+    }
+}

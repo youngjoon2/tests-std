@@ -205,6 +205,8 @@
 
 무장 중 기록 실패 열은 엔진에 저장 실패 사건을 넣고 이후 권한과 기록 효과를 검사한다. 유휴 제품 호스트에는 실행 파일이 없다. 실행 중 실제 파일 쓰기 실패는 `an_unwritable_live_record_drives_safety_without_a_tail_or_another_run`에서 통전 의도 기록 뒤에 파일을 잠가 재현한다. 살아 있는 호스트의 본문 거부·기한·종료·EOF는 `running_read_refused_silent_exited_or_interrupted_preserves_the_cause_and_disarms`가 원인, 끝 상태, 잠금, 후속 실행을 검사한다. 표준 드라이버의 건강·보호·워치독 바이트와 질의 순서는 `arming_queries_health_and_writes_then_reads_each_protection_and_watchdog`에서 확인한다.
 
+표준 드라이버의 열기에서 O가 이미 장비에 도달한 채 응답이 깨진 경우는 `bus_on_is_recorded_before_the_byte_reply_and_only_an_independent_off_read_clears_it`가 검사한다. 무장 중 `malformed_protection_and_watchdog_readback_frames_cannot_authorize_the_resident_bench`는 보호와 워치독 되읽기에 잘린 프레임과 필드가 하나 더 있는 프레임을 넣는다. `out_of_range_device_bytes_restore_each_protection_before_refusing_arm`은 정상 프레임에 실린 OVP·OCP·워치독의 허용 범위 초과를 확인한다. 프로세스 결함 표의 기한·종료·거부에는 장비별 첫 실패의 원인과 현재 세대의 채널 상태를 각각 단언한다.
+
 ### 호스트가 판단하는 위치와 수명 경계
 
 | 위치 | 입력·권한·소유권 결함 | 기한이나 늦은 관찰 | 저장·채널 확인 결함 |

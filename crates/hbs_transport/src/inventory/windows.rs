@@ -247,7 +247,11 @@ pub(super) fn present(
             ));
         }
         let mut issues = Vec::new();
-        let result = read_interface(set.0, &item, transport, &mut issues);
+        let mut clues = SelectionClues::default();
+        let result = read_interface(set.0, &item, transport, &mut issues, &mut clues);
+        if !issues.is_empty() || result.is_err() {
+            rows.partial.push(clues);
+        }
         rows.collect(index, result, issues);
     }
     check_deadline(deadline, "enumerate interfaces")?;
@@ -259,6 +263,7 @@ fn read_interface(
     item: &SP_DEVICE_INTERFACE_DATA,
     transport: UsbTransport,
     issues: &mut Vec<TransportError>,
+    clues: &mut SelectionClues,
 ) -> Result<Interface, TransportError> {
     fn property<T>(
         result: Result<T, TransportError>,
@@ -282,15 +287,15 @@ fn read_interface(
         ),
         issues,
     );
-    let location = paths.into_iter().flatten().min();
+    clues.location = paths.map(|paths| paths.into_iter().min());
+    let location = clues.location.clone().flatten();
     let serial_key = DEVPROPKEY {
         fmtid: PKEY_Hardware_SerialNumber.fmtid,
         pid: PKEY_Hardware_SerialNumber.pid,
     };
-    let serial = property(texts(set, &node, &serial_key, DEVPROP_TYPE_STRING), issues)
-        .into_iter()
-        .flatten()
-        .next();
+    clues.serial = property(texts(set, &node, &serial_key, DEVPROP_TYPE_STRING), issues)
+        .map(|values| values.into_iter().next());
+    let serial = clues.serial.clone().flatten();
     let (vendor_key, product_key) = match transport {
         UsbTransport::Serial => (
             &DEVPKEY_DeviceInterface_Serial_UsbVendorId,
@@ -301,9 +306,9 @@ fn read_interface(
             &DEVPKEY_DeviceInterface_HID_ProductId,
         ),
     };
-    let ids = property(interface_id(set, item, vendor_key), issues)
-        .flatten()
-        .zip(property(interface_id(set, item, product_key), issues).flatten());
+    clues.vendor = property(interface_id(set, item, vendor_key), issues);
+    clues.product = property(interface_id(set, item, product_key), issues);
+    let ids = clues.vendor.flatten().zip(clues.product.flatten());
     let selection = reported_selection(ids, serial.as_deref(), location.as_deref())?;
     let vendor = property(
         texts(

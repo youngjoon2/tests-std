@@ -301,6 +301,7 @@ pub(super) struct DriverHost {
     pub link: EndpointHost,
     pub owner: machine::Owner,
     pub bounds: Vec<(Name, device::Initialized)>,
+    pub(super) bus_opens: Vec<super::bus_open::Pending>,
     locks: MachineLocks,
     _programs: Vec<PinnedDriver>,
 }
@@ -317,6 +318,7 @@ impl DriverHost {
             owner,
             locks,
             bounds: Vec::new(),
+            bus_opens: Vec::new(),
             _programs: vec![],
         }
     }
@@ -374,6 +376,7 @@ impl DriverHost {
             owner,
             bounds,
             locks,
+            bus_opens: Vec::new(),
             _programs: programs,
         })
     }

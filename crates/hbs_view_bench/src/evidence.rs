@@ -73,6 +73,7 @@ fn kind(k: &K) -> &'static str {
         K::ConnectionFact => "접속점",
         K::DeviceFact => "장비",
         K::ChannelFact => "채널",
+        K::FirstExchangeFailure => "첫 교환 실패",
         K::AdapterVersion => "어댑터 판",
     }
 }
@@ -139,6 +140,7 @@ fn display(k: &Known<K>, v: Option<&V>) -> String {
             "not_sent" => "쓸 수 없음(보내지 못함)".into(),
             other => unknown(other),
         },
+        (Is(K::FirstExchangeFailure), Some(V::Text(raw))) => hbs_station::bench_reason(raw),
         (Is(K::Verification), Some(V::Text(v))) => verification(v),
         (Is(K::PackTrust), Some(V::Text(v))) => pack(v),
         (k, Some(V::Bool(b))) => match (k, b) {
@@ -234,7 +236,18 @@ pub(super) fn describe(device: Option<&BenchDevice>, e: &BenchEvidence) -> (Stri
         );
     }
     if let Some(raw) = &e.detail {
-        detail.push(raw.clone());
+        detail.push(
+            if matches!(
+                e.kind,
+                Known::Known(
+                    K::CallResult | K::SafeOutcome | K::WorstSafeMs | K::HardwareProtection
+                )
+            ) {
+                hbs_station::bench_reason(raw)
+            } else {
+                raw.clone()
+            },
+        );
     }
     (title.join(" · "), detail.join(" · "))
 }

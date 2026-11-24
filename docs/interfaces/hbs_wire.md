@@ -1179,6 +1179,10 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 수신자는 이 표에서 모르는 상태 철자를 원문으로 보존한다. 오류 답은 25.2절의 `code, message, data:{kind,detail?}`다. 엔진이 제어 요청을 거부하면 message는 kind의 철자다. 닫힌 작업 통로는 103 `io`, 능력을 협상하지 않은 요청은 104 `unsupported`, 잘못된 몸·세대·없는 연결은 106 `invalid_request`, 이미 진행 중인 요청과 충돌하면 107 `busy`다. 엔진이 보낸 거부와 EOF 등 전송 종료는 독립이다. 어느 쪽도 채널 안전 확인을 공급하지 않는다.
 
+장비별 `first_exchange_failure`는 이 연결 세대에서 처음 실패한 교환의 원인 철자를 `observed`에 남긴다. 어댑터가 거부하며 돌려준 원문은 `detail`이다. 통로 종료와 기한 만료에는 확인한 원인만 싣는다. 안전 전용 재시작의 결과와 채널별 마지막 상태는 이 항목을 덮어쓰지 않는다.
+
+벤치 손 대화록은 격리된 머신 저장소를 사용하는 상주 엔진과 협상한 클라이언트에 양방향으로 적용한다. 사전 점검 세대는 0이고 첫 연결 세대는 1이다. 안전 확인 읽기를 제공하지 않는 장비가 지령 여부를 거짓으로 응답하면 채널 끝 상태는 unknown이다. 닫기는 열린 관찰을 반환하며 engine.shutdown은 busy로 거부된다. 이때 제어 EOF로 어댑터 소유권을 끝낸다. bench.changed의 중간 판은 합칠 수 있고 최종 안전 관찰 바이트는 응답과 같다.
+
 입력·연결 거부의 선택 `detail`에는 원문 장비 응답, 파일 파서나 OS의 원문, 또는 원인 철자가 온다. 없는 연결은 `no_open_bench`, 다른 세대는 `stale_session`, 동시 안전 요청은 `safety_pending`, 열린 상태에서 다시 연결하면 `bench_connected`, 유지할 권한이 없으면 `not_idle_armed`다. 배선 오류는 `wiring_missing, wiring_duplicate, wired_device_missing`, 입력 변경은 `inputs_changed, fingerprint_changed, digest_mismatch, reconnect_required`다. 시간 초과와 응답 전 통로 종료는 각각 `deadline, stdout_closed`다. 호스트의 설명은 진단 출력에 남긴다.
 
 허가 발급을 거부하면 오류 답의 `data.kind`와 `message`에는 아래 철자를 보낸다. 신원이 다른 경우 `detail`은 벤치 파일의 장비 이름이다. 나머지 엔진 판정의 설명은 오류 몸에 넣지 않는다. 무장 요청의 결정은 벤치 관찰로 돌아오고 관찰의 `detail`에는 엔진이 기록한 원인 철자가 온다.
@@ -1255,6 +1259,9 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 | `stream_reconnect_required` | 앞 실행의 구독이 남은 채 다음 선택이 구독을 요청함 |
 | `selection_rejected` | 엔진이 선택된 계획 또는 프로필을 거부함 |
 | `session_ended` | 준비 중 세션이 끝남 |
+
+
+
 
 ## 32. 계약 39 · 코드 명령의 묶음 D
 

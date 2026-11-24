@@ -368,13 +368,44 @@ impl<'a> Declarations<'a> {
                         _ => None,
                     })
                     .collect::<Vec<_>>();
-                opened.push(equipment.open(
-                    driver,
-                    open.clone(),
-                    &explicit,
-                    self.registry.units(),
-                    err,
-                )?);
+                let intent = if driver.open_effect_names().contains(&"bus_on") {
+                    let target = targets
+                        .iter()
+                        .find(|(d, _)| *d == driver.device.name)
+                        .ok_or_else(|| error("열기 설정을 찾을 수 없음"))?;
+                    let roles = self
+                        .profile
+                        .roles
+                        .iter()
+                        .filter(|role| {
+                            fitted.contains(&role.name)
+                                && wires.iter().any(|w| {
+                                    w.role == role.name
+                                        && w.target.value.device == driver.device.name
+                                })
+                        })
+                        .map(|r| (r.name.clone(), r.safe.as_ref().map(|p| p.value.clone())))
+                        .collect();
+                    Some(super::bus_open::intend(
+                        root,
+                        &equipment.owner,
+                        self,
+                        driver,
+                        roles,
+                        &target.1,
+                        open,
+                    )?)
+                } else {
+                    None
+                };
+                let facts =
+                    equipment.open(driver, open.clone(), &explicit, self.registry.units(), err)?;
+                if let Some(intent) = intent {
+                    equipment
+                        .bus_opens
+                        .push(super::bus_open::Pending::opened(intent, &facts));
+                }
+                opened.push(facts);
             }
             bind(
                 &mut equipment,
@@ -449,7 +480,11 @@ pub(super) fn close_bound(
 ) -> Result<(), CliError> {
     let mut closed = Ok(());
     for (device, _) in bound.handles.iter().rev() {
-        if !eligible(device)
+        if equipment
+            .bus_opens
+            .iter()
+            .any(|pending| pending.device() == device)
+            || !eligible(device)
             || bound
                 .possibly_live
                 .iter()

@@ -2,6 +2,7 @@
 use crate::{CliError, Install};
 use hbs_machine_store::read::StoreRoot;
 use std::{io::Write, path::Path};
+mod bus_open;
 mod connection;
 mod discovery;
 mod drive;
@@ -94,7 +95,21 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
     let survivors = store
         .survivors()
         .map_err(|e| CliError::Machine(Box::new(e)))?;
-    let mut suggest_safe = false;
+    let bus_opens = store
+        .bus_opens()
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    let mut suggest_safe = !bus_opens.is_empty();
+    for intent in bus_opens {
+        line(
+            err,
+            format!(
+                "{} {} · bus_on · 안전 미확인 · 세션 {}",
+                intent.bench.as_str(),
+                intent.device.as_str(),
+                intent.owner.session
+            ),
+        )?;
+    }
     for entry in survivors {
         let key = &entry.channel;
         let state = match entry.intent {

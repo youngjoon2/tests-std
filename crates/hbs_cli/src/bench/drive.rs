@@ -302,11 +302,14 @@ impl Drive<'_, '_, '_> {
                     Err(Activity::Pack(w)) => self.command_event(*w, self.now()?)?,
                     // A completed but unconfirmed round already exhausted host safing.
                     // Preserve its evidence for close_bound and let adapter EOF run the saved plan.
-                    Err(Activity::Mail(Mail::Lost(_)))
+                    Err(Activity::Mail(Mail::Lost(reason)))
                         if matches!(&self.host, Output::Live(live)
                         if live.running.is_none() && !live.armed && matches!(live.report.state,
                             Known::Known(c::BenchPhase::SafeCommanded | c::BenchPhase::SafeUnconfirmed))) =>
                     {
+                        if let Output::Live(live) = &mut self.host {
+                            live.idle_loss = Some(reason);
+                        }
                         break;
                     }
                     Err(Activity::Mail(mail)) => self.mail(mail)?,
@@ -372,6 +375,17 @@ impl Drive<'_, '_, '_> {
         match effect {
             Effect::Command(c) => self.command_effect(*c, now)?,
             Effect::Record(body) => {
+                if let EventBody::EndState(end) = &body
+                    && !self.equipment.bus_opens.is_empty()
+                    && let Err(e) = super::bus_open::end_state(
+                        &mut self.equipment.bus_opens,
+                        self.store,
+                        &self.bound.routes,
+                        end,
+                    )
+                {
+                    return self.storage_failed(e);
+                }
                 if let EventBody::EndState(end) = &body
                     && matches!(
                         end.state,
@@ -527,6 +541,15 @@ impl Drive<'_, '_, '_> {
                 }))?;
             }
             Effect::Safety(other) => {
+                if let SafetyEffect::Safe { device, .. } = &other
+                    && let Some(pending) = self
+                        .equipment
+                        .bus_opens
+                        .iter_mut()
+                        .find(|p| p.device() == device)
+                {
+                    pending.begin_round();
+                }
                 if matches!(
                     &other,
                     SafetyEffect::Safe { .. } | SafetyEffect::EndAdapter { .. }
@@ -680,6 +703,9 @@ impl Drive<'_, '_, '_> {
         outstanding: Outstanding,
         detail: Detail,
     ) -> Result<(), CliError> {
+        if let Output::Live(live) = &mut self.host {
+            super::observation::first_failure(&mut live.report, name.as_str(), &detail, false);
+        }
         self.awaiting_loss.remove(&name);
         if !self.lost.insert(name.clone()) {
             return Ok(());
@@ -718,6 +744,26 @@ impl Drive<'_, '_, '_> {
                 self.input(input)?;
             }
             LinkEvent::Device { endpoint, input } => {
+                if let Output::Live(live) = &mut self.host
+                    && let Input::Safety(fact) = &input
+                    && let SafetyInput::HealthResult { outcome, .. }
+                    | SafetyInput::Safed { outcome, .. } = &**fact
+                {
+                    let failure = match outcome {
+                        ExchangeOutcome::Done => None,
+                        ExchangeOutcome::AdapterRejected { detail } => Some((detail, true)),
+                        ExchangeOutcome::NotSent { detail }
+                        | ExchangeOutcome::Unknown { detail, .. } => Some((detail, false)),
+                    };
+                    if let Some((detail, original)) = failure {
+                        super::observation::first_failure(
+                            &mut live.report,
+                            endpoint.as_str(),
+                            detail,
+                            original,
+                        );
+                    }
+                }
                 if let Input::Safety(fact) = &input {
                     match &**fact {
                         SafetyInput::Restarted {
@@ -826,6 +872,22 @@ impl Drive<'_, '_, '_> {
                             self.registry.units(),
                         );
                         if let Output::Live(live) = &mut self.host {
+                            let failure = match &value {
+                                CallReply::Done { .. } => None,
+                                CallReply::AdapterRejected { detail }
+                                | CallReply::DeviceRejected { detail }
+                                | CallReply::Failed { detail } => Some((detail, true)),
+                                CallReply::Unknown { detail, .. }
+                                | CallReply::NotSent { detail } => Some((detail, false)),
+                            };
+                            if let Some((detail, original)) = failure {
+                                super::observation::first_failure(
+                                    &mut live.report,
+                                    endpoint.as_str(),
+                                    detail,
+                                    original,
+                                );
+                            }
                             super::observation::call(&mut live.report, &call, Some(&value))?;
                         }
                         Input::Reply {

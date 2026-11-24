@@ -358,3 +358,101 @@ fn a_callback_capable_of_energizing_the_bound_role_requires_its_watchdog() {
         "{bytes}"
     );
 }
+
+/// The template's normal open writes O. The CLI probe must select safe_only before the real driver is opened.
+#[test]
+fn descriptor_probe_selects_safe_only_and_writes_no_bus_on_bytes() {
+    if support::supervised(
+        "bench_run::commands::descriptor_probe_selects_safe_only_and_writes_no_bus_on_bytes",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    install_loopback_can(&case);
+    let journal = case.folder.join("can-probe.bytes");
+    let peer = hbs_testkit::loopback_peer(
+        vec![hbs_testkit::Exchange {
+            receive: 2,
+            reply: b"\r".to_vec(),
+        }],
+        &journal,
+        Duration::from_secs(15),
+    );
+    let bench = can_bench(&case, peer.port());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let result = hbs_cli::probe(
+        &hbs_cli::ProbeRequest {
+            bench,
+            redacted: false,
+        },
+        &case.install,
+        &case.root,
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(
+        result,
+        Ok(ProbeCode::Answered),
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    let header = format!("# port {}\n", peer.port());
+    peer.finish();
+    assert_eq!(fs::read(&journal).unwrap(), header.as_bytes());
+}
+
+pub(super) fn install_loopback_can(case: &Case) -> hbs_schema::Digest {
+    let source = support::in_repository("templates/slcan_can");
+    let folder = case.project.join(".hbstudio/packs/example.slcan_can");
+    let manifest = fs::read_to_string(source.join("pack.toml"))
+        .unwrap()
+        .replace("transports = [\"serial\"]", "transports = [\"tcp\"]");
+    let descriptor = fs::read_to_string(source.join("can.driver.toml")).unwrap();
+    let descriptor = descriptor
+        .lines()
+        .map(|l| {
+            if l.starts_with("transport = ") {
+                "transport = { kind = \"tcp\" }"
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("pack.toml"), &manifest).unwrap();
+    fs::write(folder.join("can.driver.toml"), &descriptor).unwrap();
+    let digest = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
+        (
+            "can.driver.toml".into(),
+            hbs_files::digest(descriptor.as_bytes()),
+        ),
+    ]);
+    let mut trust = f::trust_demo_v2();
+    trust.entries.push(TrustEntry {
+        pack: type_name("example.slcan_can"),
+        version: hbs_bench::Version::parse("0.3.1").unwrap(),
+        place: PackPlace::Project,
+        digest: digest.clone(),
+        development_folder: None,
+        interpreter: None,
+    });
+    f::write_trust(&case.root, &trust).unwrap();
+    let project = case.project.join("hbstudio.toml");
+    fs::write(
+        &project,
+        fs::read_to_string(&project)
+            .unwrap()
+            .replace("[pack]", "[pack]\n'example.slcan_can' = '=0.3.1'"),
+    )
+    .unwrap();
+    digest
+}
+pub(super) fn can_bench(case: &Case, port: u16) -> PathBuf {
+    let bench = case.project.join("example.bench.toml");
+    fs::write(&bench,format!("schema=1\nname='example'\n[device.controller]\ndriver='example.slcan_can'\naddress='tcp:127.0.0.1:{}'\n[wiring]\nbus='controller'\n",port)).unwrap();
+    bench
+}

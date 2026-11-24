@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::value::RawValue;
 
-const TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/bench.transcript");
+const TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/client-edge.peer");
 
 fn body<T: Body>(line: &str, part: &str) -> Result<T, String> {
     let object: std::collections::HashMap<String, Box<RawValue>> =
@@ -402,6 +402,7 @@ fn every_frozen_evidence_spelling_decodes_to_its_own_variant_and_reencodes_byte_
         K::DeviceFact,
         K::ChannelFact,
         K::AdapterVersion,
+        K::FirstExchangeFailure,
     ];
     let sources = [
         S::BenchFile,

@@ -169,6 +169,18 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     v.update(|_, cx| {
         wizard.update(cx, |s, cx| {
             assert_eq!(s.roles.len(), 1, "{}", s.status);
+            let mut devices = s.devices.clone();
+            devices[0].address = "tcp:127.0.0.1:65536".into();
+            let invalid = hbs_workspace::BenchSetup {
+                dut: hbs_schema::Name::new("board").unwrap(),
+                bench: hbs_schema::Name::new("desk").unwrap(),
+                devices,
+                roles: s.roles.clone(),
+            };
+            assert_eq!(
+                invalid.compose(&s.ready(cx).unwrap()).unwrap_err(),
+                "장비 주소 · tcp:127.0.0.1:65536 · 포트 번호가 범위 밖"
+            );
             s.save(cx).unwrap();
         })
     });

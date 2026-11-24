@@ -1,0 +1,10 @@
+hbs-transcript 1 bus open recovery independent readback
+> initialize
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST","eof_deadline_ms":5000,"latency_bound_ms":100}}
+> device.open
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":null,"endpoints":[{"id":"ep1","type":"can@1","groups":["extended"],"channels":["ep1"],"ratings":{}}],"sent":[]}}
+> device.invoke
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"BUS_STATE","origin":"setpoint_readback","t":[0,0],"clock":"adapter"}}}}
+> device.close
+< {"id":"rpc:4","jsonrpc":"2.0","result":{}}
+! hold

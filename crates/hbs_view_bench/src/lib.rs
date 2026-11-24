@@ -173,16 +173,21 @@ impl BenchPanel {
             |reason| format!("안전 상태로 · 쓸 수 없음({reason})").into(),
         );
         self.enabled = BenchAction::ITEMS.map(|(action, _, _)| action.enabled(snapshot));
-        self.detail = snapshot
-            .error
-            .as_deref()
-            .map(|fault| fault.description().into());
         let report = snapshot
             .observation
             .as_ref()
             .filter(|r| !r.closed)
             .or(snapshot.preflight.as_ref())
             .or(snapshot.observation.as_ref());
+        self.detail = snapshot
+            .error
+            .as_deref()
+            .map(|fault| fault.description().into())
+            .or_else(|| {
+                report
+                    .and_then(|r| r.detail.as_deref())
+                    .map(|reason| hbs_station::bench_reason(reason).into())
+            });
         let changed = match (&self.report, report) {
             (Some(old), Some(new)) => !Arc::ptr_eq(old, new),
             (None, None) => false,

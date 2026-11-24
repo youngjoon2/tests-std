@@ -58,7 +58,7 @@ impl Rows {
         );
         if let Some(reason) = &c.detail {
             detail.push_str(" · ");
-            detail.push_str(reason);
+            detail.push_str(&hbs_station::bench_reason(reason));
         }
         detail.push_str(" · ");
         detail.push_str(&super::evidence::provenance(
@@ -207,7 +207,7 @@ mod tests {
             channel: "2".into(),
             role: None,
             outcome: Some(Known::Known(ChannelOutcome::Unknown)),
-            detail: Some("응답 없음".into()),
+            detail: Some("deadline".into()),
             ..first.clone()
         };
         let orphan = BenchChannel {

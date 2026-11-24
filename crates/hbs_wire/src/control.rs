@@ -106,7 +106,7 @@ mod packs;
 pub use packs::*;
 spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
 spelling_table!(EvidenceAbsence, 2, {FileMissing => "file_missing", FileUnreadable => "file_unreadable"});
-spelling_table!(EvidenceKind, 59, {
+spelling_table!(EvidenceKind, 60, {
     BenchName => "bench_name",
     ProfileName => "profile_name",
     DeclaredIdle => "declared_idle",
@@ -166,6 +166,7 @@ spelling_table!(EvidenceKind, 59, {
     DeviceFact => "device_fact",
     ChannelFact => "channel_fact",
     AdapterVersion => "adapter_version",
+    FirstExchangeFailure => "first_exchange_failure",
 });
 spelling_table!(EvidenceSource, 8, {
     ManualSession => "manual_session",

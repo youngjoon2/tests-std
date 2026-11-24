@@ -249,7 +249,7 @@ pub(super) struct Live<'a> {
     grant: u64,
     /// A remote subscription survives its selecting run until the device is closed.
     pub retired_stream_messages: Option<u64>,
-    idle_loss: Option<hbs_record::ControlLoss>,
+    pub(super) idle_loss: Option<hbs_record::ControlLoss>,
 }
 pub(super) enum Verified {
     Manual(Box<super::manual::Prepared>),

@@ -371,6 +371,49 @@ pub(super) fn preflight(
     })
 }
 
+// Keep one primary failure per device for this connection, even when recovery later fails.
+pub(super) fn first_failure(
+    report: &mut c::BenchObservation,
+    device: &str,
+    detail: &hbs_schema::Detail,
+    original: bool,
+) {
+    let Some(row) = report.devices.iter_mut().find(|row| row.device == device) else {
+        return;
+    };
+    if row
+        .evidence
+        .iter()
+        .any(|item| item.kind == Known::Known(K::FirstExchangeFailure))
+    {
+        return;
+    }
+    let mut item = observed(
+        K::FirstExchangeFailure,
+        S::Engine,
+        Subject::default(),
+        Some(text(&detail.kind)),
+    );
+    if original {
+        item.detail = detail.text.clone();
+    }
+    row.evidence.push(item);
+}
+
+fn recorded_failure(
+    report: &mut c::BenchObservation,
+    role: &hbs_schema::Name,
+    detail: &hbs_schema::Detail,
+) {
+    if let Some(device) = report
+        .channels
+        .iter()
+        .find(|row| row.role.as_deref() == Some(role.as_str()))
+        .map(|row| row.device.clone())
+    {
+        first_failure(report, &device, detail, false);
+    }
+}
 fn outcome_detail(detail: &hbs_schema::Detail) -> String {
     detail.kind.clone()
 }
@@ -917,6 +960,35 @@ fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::Eve
 
 pub(super) fn record(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
     use hbs_record::EventBody;
+    match body {
+        EventBody::Safe(s) => {
+            if let Some(detail) = &s.detail {
+                recorded_failure(report, &s.role, detail);
+            }
+        }
+        EventBody::Read(r) => {
+            if let Some(detail) = &r.detail {
+                recorded_failure(report, &r.role, detail);
+            }
+        }
+        EventBody::Arm(a) => {
+            if let Some(reason) = &a.reason
+                && reason.kind == "arming_deadline"
+                && let Some(device) = &reason.text
+            {
+                first_failure(
+                    report,
+                    device,
+                    &hbs_schema::Detail {
+                        kind: "deadline".into(),
+                        text: None,
+                    },
+                    false,
+                );
+            }
+        }
+        _ => {}
+    }
     let EventBody::SafePlan(plan) = body else {
         return apply_recorded_state(report, body);
     };

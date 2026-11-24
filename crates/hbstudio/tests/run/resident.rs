@@ -407,3 +407,125 @@ async fn a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_prev
     drop(h);
     scratch.finish();
 }
+
+#[gpui::test]
+async fn approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirmed_request(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::resident::approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirmed_request",
+    ) {
+        return;
+    }
+    let scratch = ScratchApp::new("approval-dialogs");
+    let inputs = crate::support::engine::install(&scratch);
+    let program = inputs.engine().unwrap().path().to_owned();
+    fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
+        &program,
+    )
+    .unwrap();
+    const SCRIPT: &str = include_str!("../../../../fixtures/s4/control/approval-dialog.peer");
+    fs::write(hbs_testkit::peer::script_path(&program), SCRIPT).unwrap();
+    let (mut h, _) = launch(cx, &scratch, inputs);
+    let (_, states) = events(&mut h);
+    let (station, panel) = h.read(|a, _| {
+        (
+            a.models().station().unwrap().clone(),
+            a.bench_panel().unwrap(),
+        )
+    });
+    station
+        .update(&mut h.cx, |s, cx| s.start_session(cx))
+        .unwrap();
+    while !matches!(states.next().await, StationEvent::SessionReady { .. }) {}
+    let b = scratch.project_path("example.bench.toml");
+    let d = scratch.project_path("example.dut.toml");
+    let files = Station::bench_files((&b, &"b".repeat(64)), &[(&d, &"a".repeat(64))]).unwrap();
+    station
+        .update(&mut h.cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(files), cx)
+        })
+        .unwrap();
+    observation(&states, 1).await;
+    let modal =
+        |h: &crate::support::AppHarness| h.read(|a, cx| a.shell().unwrap().read(cx).overlay());
+    for (action, revision) in [
+        (hbs_view_bench::BenchAction::Arm, 2),
+        (hbs_view_bench::BenchAction::IssuePermit, 3),
+    ] {
+        for cancel in [true, false] {
+            panel.update(&mut h.cx, |_, cx| cx.emit(action));
+            h.settle();
+            assert!(
+                matches!(modal(&h),Some(hbs_shell::ShellOverlay::Dialog{id}) if id.as_str()=="hbstudio.bench.approval")
+            );
+            if cancel {
+                scenario::press(&mut h, "escape");
+            } else {
+                if action == hbs_view_bench::BenchAction::Arm {
+                    scenario::press(&mut h, "shift-tab");
+                } else {
+                    for key in [
+                        "tab", "tab", "2", "0", "0", "0", "0", "0", "0", "0", "0", "0", "tab",
+                        "tab", "tab",
+                    ] {
+                        scenario::press(&mut h, key);
+                    }
+                }
+                scenario::press(&mut h, "enter");
+            }
+            h.settle();
+            assert!(
+                modal(&h).is_none(),
+                "approval-close subscription did not remove the overlay"
+            );
+            if cancel {
+                let journal =
+                    fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+                assert_eq!(
+                    journal
+                        .lines()
+                        .filter(|l| !l.starts_with("# ")
+                            && !l.contains(hbs_station::ControlMethod::Heartbeat.as_str()))
+                        .count(),
+                    revision as usize
+                );
+            } else {
+                observation(&states, revision).await;
+            }
+        }
+    }
+    assert_eq!(
+        station
+            .read_with(&h.cx, |s, _| s.snapshot())
+            .bench
+            .observation
+            .as_ref()
+            .unwrap()
+            .permit
+            .as_deref(),
+        Some("example")
+    );
+    station
+        .update(&mut h.cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
+        .unwrap();
+    assert_eq!(os_exit(&states).await, 0);
+    let actual = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+    let lines = actual
+        .lines()
+        .filter(|l| {
+            !l.starts_with("# ") && !l.contains(hbs_station::ControlMethod::Heartbeat.as_str())
+        })
+        .map(|l| hbs_station::fixtures::mask_transcript_line(l).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        SCRIPT
+            .lines()
+            .filter_map(|l| l.strip_prefix("> "))
+            .collect::<Vec<_>>()
+    );
+    drop(h);
+    scratch.finish();
+}
