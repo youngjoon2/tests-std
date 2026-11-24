@@ -112,6 +112,7 @@ pub enum Phase {
 pub enum EndCause {
     Finished,
     Stopped,
+    ControlLost(hbs_record::ControlLoss),
     EngineEnded(EngineEnd),
     ClientError(Arc<hbs_engine_client::ClientError>),
     Refused(NotStarted),
@@ -137,13 +138,33 @@ pub struct RunOutcome {
 }
 impl RunOutcome {
     pub fn message(&self) -> String {
+        self.message_in(hbs_schema::language::Language::Korean)
+    }
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
         match &self.cause {
-            EndCause::Finished => "끝남".into(),
-            EndCause::Stopped => "정지 완료".into(),
+            EndCause::Finished => lang.label("Ended", "끝남").into(),
+            EndCause::Stopped => lang.label("Stopped", "정지 완료").into(),
+            EndCause::ControlLost(reason) => format!(
+                "{} · {}",
+                lang.label("Control lost", "제어 상실"),
+                reason.as_str()
+            ),
             EndCause::Refused(reason) => reason.message.clone(),
-            EndCause::EngineEnded(reason) => format!("엔진 종료 · {}", reason.detail()),
-            EndCause::ClientError(error) => format!("제어 오류 · {}", error.detail()),
-            EndCause::OutcomeUnknown(reason) => format!("결과 불명 · {}", reason.detail()),
+            EndCause::EngineEnded(reason) => format!(
+                "{} · {}",
+                lang.label("Engine ended", "엔진 종료"),
+                reason.detail()
+            ),
+            EndCause::ClientError(error) => format!(
+                "{} · {}",
+                lang.label("Control error", "제어 오류"),
+                error.detail()
+            ),
+            EndCause::OutcomeUnknown(reason) => format!(
+                "{} · {}",
+                lang.label("Outcome unknown", "결과 불명"),
+                reason.detail()
+            ),
         }
     }
 }

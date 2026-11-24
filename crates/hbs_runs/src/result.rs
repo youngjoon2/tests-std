@@ -97,6 +97,7 @@ pub struct RunResults {
     attachments: Arc<[AttachmentView]>,
     inputs: Arc<[StoredText]>,
     first_input: Arc<HashMap<Digest, usize>>,
+    pub(crate) control_loss: Option<hbs_record::ControlLoss>,
     pub(crate) manual_intervention: bool,
     pub(crate) manual: Arc<[(u64, Source, hbs_record::ManualEvent)]>,
     pub(crate) walk: Option<crate::debug::RecordedWalk>,
@@ -118,6 +119,7 @@ impl RunResults {
             .iter()
             .any(|f| f == hbs_record::RunFlag::ManualIntervention.as_str());
         Self {
+            control_loss: None,
             manual_intervention,
             manual: Arc::from([]),
             header,

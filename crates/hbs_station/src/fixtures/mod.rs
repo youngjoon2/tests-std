@@ -24,3 +24,9 @@ pub fn attach_bench(
     snap.bench.start_generation(generation);
     cx.emit(StationEvent::Changed(station.snapshot()));
 }
+
+/// Model a stalled Studio foreground while leaving its two control pipes
+/// open. The real engine's own heartbeat deadline drives the next event.
+pub fn withhold_foreground_heartbeat(station: &mut crate::Station) {
+    station.heartbeat.take();
+}

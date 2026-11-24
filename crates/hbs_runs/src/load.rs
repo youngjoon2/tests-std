@@ -154,12 +154,16 @@ fn read_record(
     let mut end_states = Vec::new();
     let mut refusal = None;
     let mut attachments = Vec::new();
+    let mut control_loss = None;
     let mut manual_intervention = false;
     let mut manual = Vec::new();
     let mut recorder = crate::debug::Recorder::default();
     let folded = hbs_run_store::fold_run_with(folder, |event| {
         recorder.observe(event);
         match &event.body {
+            EventBody::ControlLost(loss) => {
+                control_loss.get_or_insert(loss.reason);
+            }
             EventBody::Manual(e) => {
                 manual_intervention |= e.is_intervention();
                 manual.push((event.n, event.source, e.clone()));
@@ -239,6 +243,7 @@ fn read_record(
         attachments.into(),
         inputs.into(),
     );
+    results.control_loss = control_loss;
     results.manual_intervention |= manual_intervention;
     results.manual = manual.into();
     results.walk = Some(walk);

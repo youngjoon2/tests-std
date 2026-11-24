@@ -11,6 +11,7 @@ pub(super) struct Active {
     engine_run: Option<String>,
     starting: bool,
     stopping: bool,
+    stop_acknowledged: bool,
     finishing: bool,
     waiting: Vec<ClientEvent>,
 }
@@ -128,6 +129,7 @@ impl Runs {
             engine_run: None,
             starting: true,
             stopping: false,
+            stop_acknowledged: false,
             finishing: false,
             waiting: Vec::new(),
         });
@@ -231,8 +233,8 @@ impl Runs {
     ) -> Result<gpui::Task<Result<(), RunError>>, RunError> {
         let active = self
             .active
-            .as_ref()
-            .filter(|a| a.id == id && !a.finishing && !a.starting)
+            .as_mut()
+            .filter(|a| a.id == id && !a.finishing && !a.starting && !a.stopping)
             .ok_or(RunError::NoActiveRun)?;
         let debug = self
             .snapshot
@@ -243,6 +245,7 @@ impl Runs {
         if token != debug.token {
             return Err(RunError::InvalidInput("디버그 상태가 바뀜".into()));
         }
+        let stop = operation == DebugOperation::Stop;
         let reply = active
             .control
             .borrow_mut()
@@ -252,12 +255,35 @@ impl Runs {
                 operation: Known::Known(operation),
                 breakpoints,
             });
-        Ok(cx.background_spawn(async move {
-            reply
+        if !stop {
+            return Ok(cx.background_spawn(async move {
+                reply
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| RunError::InvalidInput(e.detail().into()))
+            }));
+        }
+        active.stopping = true;
+        let (send, receive) = futures::channel::oneshot::channel();
+        cx.spawn(async move |this, cx| {
+            let result = reply
                 .await
                 .map(|_| ())
-                .map_err(|e| RunError::InvalidInput(e.detail().into()))
-        }))
+                .map_err(|e| RunError::InvalidInput(e.detail().into()));
+            let _ = this.update(cx, |s, cx| {
+                if let Some(active) = s.active.as_mut().filter(|a| a.id == id) {
+                    active.stopping = false;
+                    if result.is_ok() {
+                        active.stop_acknowledged = true;
+                        s.update_current(|r| r.phase = Phase::StopRequested, cx);
+                    }
+                    s.drain(cx);
+                }
+            });
+            let _ = send.send(result);
+        })
+        .detach();
+        Ok(cx.background_spawn(async move { receive.await.map_err(|_| RunError::NoActiveRun)? }))
     }
     pub fn stop(&mut self, id: RunId, cx: &mut Context<Self>) -> Result<(), RunError> {
         let active = self
@@ -285,7 +311,10 @@ impl Runs {
                 };
                 active.stopping = false;
                 match result {
-                    Ok(_) => s.update_current(|run| run.phase = Phase::StopRequested, cx),
+                    Ok(_) => {
+                        active.stop_acknowledged = true;
+                        s.update_current(|run| run.phase = Phase::StopRequested, cx);
+                    }
                     Err(error) => cx.emit(RunsEvent::ControlError {
                         id,
                         detail: error.detail().into(),
@@ -375,10 +404,10 @@ impl Runs {
         }
     }
     fn finished(&mut self, finished: &Finished, cx: &mut Context<Self>) {
-        let Some(run) = &self.snapshot.current else {
+        let Some(active) = self.active.as_ref() else {
             return;
         };
-        let cause = if run.phase == Phase::StopRequested {
+        let cause = if active.stop_acknowledged {
             EndCause::Stopped
         } else {
             EndCause::Finished
@@ -391,7 +420,7 @@ impl Runs {
             4 => Some(ExitCode::Unconfirmed),
             code => {
                 cx.emit(RunsEvent::ControlError {
-                    id: run.id,
+                    id: active.id,
                     detail: format!("알 수 없는 종료 코드 {code}").into(),
                 });
                 None
@@ -433,6 +462,10 @@ impl Runs {
         cx: &mut Context<Self>,
     ) {
         self.active.take();
+        let cause = match (&cause, results.as_ref().ok().and_then(|r| r.control_loss)) {
+            (EndCause::Finished | EndCause::Stopped, Some(reason)) => EndCause::ControlLost(reason),
+            _ => cause,
+        };
         self.update_current(
             |run| {
                 run.phase = Phase::Ended;

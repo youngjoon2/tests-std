@@ -130,7 +130,7 @@ impl RunPanel {
                     lang.label("Ended · Outcome unknown", "끝남 · 결과 알 수 없음")
                         .into()
                 },
-                |outcome| outcome.message(),
+                |outcome| outcome.message_in(crate::model_language(lang)),
             ),
         });
         let st = self.services.station.read(cx).snapshot();
@@ -409,7 +409,10 @@ impl Render for RunPanel {
                 match run.outcome.as_ref().map(|o| &o.cause) {
                     Some(EndCause::OutcomeUnknown(_)) => crate::OUTCOME_UNKNOWN_ICON,
                     Some(
-                        EndCause::ClientError(_) | EndCause::EngineEnded(_) | EndCause::Refused(_),
+                        EndCause::ControlLost(_)
+                        | EndCause::ClientError(_)
+                        | EndCause::EngineEnded(_)
+                        | EndCause::Refused(_),
                     ) => Icon::Error,
                     Some(EndCause::Stopped) => Icon::Warning,
                     _ => Icon::Info,

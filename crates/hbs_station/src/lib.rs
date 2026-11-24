@@ -8,8 +8,8 @@ pub mod fixtures;
 mod session;
 pub use bench::*;
 use gpui::{Context, EventEmitter, Task};
-pub use hbs_engine_client::ControlMethod;
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
+pub use hbs_engine_client::{ControlMethod, HEARTBEAT_INTERVAL_MS};
 use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
 
 /// Only the composition root resolves the executable beside the application.
