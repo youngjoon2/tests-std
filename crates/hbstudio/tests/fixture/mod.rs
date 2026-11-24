@@ -13,6 +13,9 @@ mod part4;
 
 use hbs_view_explorer::ExplorerRowKind;
 use hbs_workspace::{EntryKind, fixtures::snapshot_small};
+use hbstudio::fixtures::english::{
+    expected_changed_on_disk_english, expected_english_titles, expected_menu_english,
+};
 use hbstudio::fixtures::part1::{
     expected_changed_on_disk, expected_commands, expected_explorer_after_open, expected_menu,
     expected_status_items, expected_status_words,
@@ -49,7 +52,10 @@ const UX_11: &str = "## 11. 설정 화면";
 /// fixture.
 #[test]
 fn the_commands_are_the_fixture() {
-    assert_eq!(COMMANDS.to_vec(), expected_commands());
+    assert_eq!(
+        COMMANDS.map(|(id, title)| (id, title.korean)).to_vec(),
+        expected_commands()
+    );
     assert_eq!(
         expected_commands()[2].0,
         hbs_shell::FILE_FINDER,
@@ -66,7 +72,10 @@ fn the_commands_are_the_fixture() {
 /// entry that runs a command nobody registers.
 #[test]
 fn the_menu_is_the_fixture_and_runs_registered_commands() {
-    assert_eq!(MENU.to_vec(), expected_menu());
+    assert_eq!(
+        MENU.map(|(label, id)| (label.korean, id)).to_vec(),
+        expected_menu()
+    );
     for (label, command) in expected_menu() {
         let registered = expected_commands().iter().any(|(id, _)| *id == command)
             || hbs_shell::SHELL_COMMANDS
@@ -74,6 +83,29 @@ fn the_menu_is_the_fixture_and_runs_registered_commands() {
                 .any(|(id, _, _)| *id == command);
         assert!(registered, "{label}: {command}");
     }
+}
+
+/// Catches an English command title, menu label or changed-on-disk answer changed in the
+/// product but not in the English fixture (S7-LANG2), or a command added to parts 1 to 4
+/// without its English.
+#[test]
+fn the_english_words_are_the_fixture() {
+    let product: Vec<(&str, &str)> = COMMANDS
+        .into_iter()
+        .chain(hbstudio::COMMANDS_PART2)
+        .chain(hbstudio::COMMANDS_STAGE3)
+        .chain(hbstudio::COMMANDS_STAGE4)
+        .map(|(id, title)| (id, title.english))
+        .collect();
+    assert_eq!(product, expected_english_titles());
+    assert_eq!(
+        MENU.map(|(label, _)| label.english),
+        expected_menu_english()
+    );
+    assert_eq!(
+        CHANGED_ON_DISK_CHOICES.map(|[en, _]| en),
+        expected_changed_on_disk_english()
+    );
 }
 
 /// Catches a status item id or the order of the items changed in the product.
@@ -88,7 +120,7 @@ fn the_changed_on_disk_question_is_the_fixture() {
     let expected = expected_changed_on_disk();
     assert_eq!(CHANGED_ON_DISK_TITLE, expected.title);
     assert_eq!(CHANGED_ON_DISK_DETAIL, expected.detail);
-    assert_eq!(CHANGED_ON_DISK_CHOICES, expected.choices);
+    assert_eq!(CHANGED_ON_DISK_CHOICES.map(|[_, ko]| ko), expected.choices);
     assert_eq!(CHANGED_ON_DISK_RELOAD, expected.reload);
     assert_eq!(CHANGED_ON_DISK_OVERWRITE, expected.overwrite);
     assert_eq!(CHANGED_ON_DISK_CANCEL, expected.cancel);

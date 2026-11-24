@@ -87,7 +87,7 @@ fn the_table_of_items_is_settings_items() {
             let category = SETTINGS_CATEGORIES
                 .iter()
                 .find(|(category, _)| *category == item.category)
-                .map(|(_, word)| *word);
+                .map(|(_, word)| word.korean);
             assert_eq!(category, Some(row[1].as_str()), "{key}");
             assert_eq!(
                 code_spans(&row[2]),

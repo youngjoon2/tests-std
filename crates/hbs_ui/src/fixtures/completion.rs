@@ -54,12 +54,13 @@ pub struct LanguageKeyRow {
 /// `ux.md` 4.8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Contract28Strings {
-    /// The last line of a menu that left items out.
-    pub menu_left_out: &'static str,
-    /// The word before the label of a stale mark in the strip (`ux.md` 3, "신선도").
-    pub mark_stale_label: &'static str,
-    /// `(more, text)`: the words after the last shown line of a longer message.
-    pub more_lines: Vec<(usize, &'static str)>,
+    /// The last line of a menu that left items out, `[English, Korean]`.
+    pub menu_left_out: [&'static str; 2],
+    /// The word before the label of a stale mark in the strip (`ux.md` 3, "신선도"),
+    /// `[English, Korean]`.
+    pub mark_stale_label: [&'static str; 2],
+    /// `(more, [English, Korean])`: the words after the last shown line of a longer message.
+    pub more_lines: Vec<(usize, [&'static str; 2])>,
     pub decoration_spans_max: usize,
     pub decoration_pending_edits_max: usize,
     pub mark_message_lines_max: usize,
@@ -173,9 +174,13 @@ pub fn expected_language_keymap() -> Vec<LanguageKeyRow> {
 /// edits; the span bound is ours).
 pub fn expected_contract28_strings() -> Contract28Strings {
     Contract28Strings {
-        menu_left_out: "더 있음",
-        mark_stale_label: "낡음",
-        more_lines: vec![(1, "외 1줄"), (3, "외 3줄"), (12, "외 12줄")],
+        menu_left_out: ["More", "더 있음"],
+        mark_stale_label: ["Stale", "낡음"],
+        more_lines: vec![
+            (1, ["1 more line", "외 1줄"]),
+            (3, ["3 more lines", "외 3줄"]),
+            (12, ["12 more lines", "외 12줄"]),
+        ],
         decoration_spans_max: 1_048_576,
         decoration_pending_edits_max: 256,
         mark_message_lines_max: 4,

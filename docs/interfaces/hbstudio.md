@@ -52,7 +52,8 @@ impl AppInputs {
 }
 
 // 조립(assembly.rs)
-pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // + Display, Error
+pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // + Display(한국어), Error
+impl StartError { pub fn message_in(&self, lang: UiLanguage) -> String; }   // 실행 파일은 설정을 읽기 전이므로 영어로 쓴다(S7-LANG2)
 pub enum AssemblyEvent { WindowFailed(StartError), Quit }
 pub struct Models { /* 비공개 */ }                                // Clone
 impl Models {
@@ -82,11 +83,11 @@ impl Assembly {
 // 명령과 메뉴(commands.rs). id는 49.11의 표
 pub const COMMAND_OPEN_FOLDER, COMMAND_RESCAN, COMMAND_NEW_DOCUMENT, COMMAND_OPEN_SETTINGS_FILE,
     COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_CLOSE_WINDOW: &str;
-pub const COMMANDS: [(&str /* id */, &str /* 제목 */); 9];
-pub const MENU: [(&str /* 이름 */, &str /* 돌리는 명령의 id */); 5];
+pub const COMMANDS: [(&str /* id */, UiPhrase /* 두 언어의 제목 */); 9];
+pub const MENU: [(UiPhrase /* 두 언어의 이름 */, &str /* 돌리는 명령의 id */); 5];
 pub const UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_PENDING: &str;
 // 행 c2(commands_part2.rs): COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_QUICK_FIX, COMMAND_EDITOR_NEXT_DIAGNOSTIC,
-//     COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC: &str;  COMMANDS_PART2: [(&str, &str); 4]  (49.21)
+//     COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC: &str;  COMMANDS_PART2: [(&str, UiPhrase); 4]  (49.21)
 
 // 상태 항목(status.rs)
 pub const STATUS_DOCUMENT: &str = "hbstudio.status.document";  pub const STATUS_SETTINGS: &str = "hbstudio.status.settings";
@@ -115,7 +116,8 @@ impl NoticeLog {
 }
 
 // 물음과 실패의 낱말(text.rs). 글은 49.14
-pub const CHANGED_ON_DISK_TITLE, CHANGED_ON_DISK_DETAIL: &str;  pub const CHANGED_ON_DISK_CHOICES: [&str; 3];
+pub const CHANGED_ON_DISK_TITLE, CHANGED_ON_DISK_DETAIL: &str;  pub const CHANGED_ON_DISK_CHOICES: [[&str; 2]; 3];  // [영어, 한국어]
+pub fn changed_on_disk_message_in(lang: UiLanguage, title: &str) -> String;
 pub const CHANGED_ON_DISK_RELOAD: usize = 0;  pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;  pub const CHANGED_ON_DISK_CANCEL: usize = 2;
 pub const UNKNOWN_VALUE: &str;
 pub fn changed_on_disk_message(title: &str) -> String;
@@ -261,7 +263,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 ## 49.13 둘째 창과 안전 키 (계획 7.4의 15, OD-17)
 
-설정 화면은 둘째 창이다(OD-17 (a). 확인할 것 3이 그렇다고 답했다, 49.18). 조립이 연다: 그 창의 `UiAppearance`로 `SettingsView`를 짓고 뷰의 handle에 포커스를 준다. `SettingsViewEvent::CloseRequested`에 그 창을 닫고, `OpenFileRequested`에 `설정: 설정 파일 열기`와 같은 일을 한다(`hbs_view_settings.md` 49.10). `FieldRejected(글)`은 `Warning`, `RenderFailed(글)`은 `Error` 알림이고 글은 뷰가 준 그대로다(`hbs_view_settings.md` 49.16, 꾸러미 S2-RF-G).
+설정 화면은 둘째 창이다(OD-17 (a). 확인할 것 3이 그렇다고 답했다, 49.18). 조립이 연다: 그 창의 `UiAppearance`로 `SettingsView`를 짓고 뷰의 handle에 포커스를 준다. `SettingsViewEvent::CloseRequested`에 그 창을 닫고, `OpenFileRequested`에 `설정: 설정 파일 열기`와 같은 일을 한다(`hbs_view_settings.md` 49.10). `FieldRejected(글)`은 `Warning`, `RenderFailed(글)`은 `Error` 알림이고 글은 뷰가 준 두 언어 가운데 창의 언어의 것이다(`hbs_view_settings.md` 49.16, 꾸러미 S2-RF-G, S7-LANG2).
 
 설정 창의 글 칸은 주 창의 뿌리 바인딩이 닿지 않는 곳이다. 2단계에는 `ux.md` 2.2의 키가 없다. **4단계의 계약은 "안전 상태로" 키가 모든 창과 시스템 대화상자에서 동작하게 하거나 설정의 자리를 바꿔야 한다.** 시스템 경로 창(49.11)도 같은 기록이다(`ux.md` 2.1.1 "새 문서와 경로 창").
 
@@ -748,3 +750,13 @@ impl Models {
 대화와 검토는 같은 모델을 관찰한다. 새 대화는 설정된 에이전트 경로와 제품 형제 지식 실행 파일을 확인한 뒤 대화별 사본과 지식 입력을 준비한다. 검토 후에는 앱이 문서 ID와 기준 판을 다시 확인한 뒤 선택한 패치를 한 번 적용한다. 다음 실행에서 확인할 변경 줄은 실행 설정에 건넨다. 대화와 검토의 조작은 실행 버튼이나 벤치 조작을 대신하지 않는다.
 
 AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe와 앱의 Local AppData 아래 conversations 폴더를 돌려준다. 설치 위치 누락, Known Folder 조회 실패, 상대 위치에는 해당 오류를 돌려준다. 이 조회로 파일을 만들거나 에이전트를 시작하지 않는다. 대화별 하위 폴더의 소유와 정리는 계약 42를 따른다.
+
+## 7단계 · 두 언어의 화면 글 (S7-LANG2)
+
+조립이 그리거나 건네는 고정 글은 모두 영어와 한국어의 짝이고, 창의 언어로 고른다. 언어가 바뀌면 열린 창과 떠 있는 겹침 층(찾기 막대, 파일 찾기, 탭 띠의 툴팁, 설정 창의 단추)이 다시 열지 않아도 바뀐다(UI-14, ACC-7.5).
+
+- **표.** `COMMANDS`, `COMMANDS_PART2`, `COMMANDS_STAGE3`, `COMMANDS_STAGE4`의 제목과 `MENU`의 이름은 `UiPhrase`다. 등록은 두 언어를 함께 준다. `CHANGED_ON_DISK_CHOICES`는 `[영어, 한국어]`의 셋이다. 손으로 쓴 사본은 `fixtures::part1`~`part4`(한국어, 문서의 낱말)와 `fixtures::english`(영어)다.
+- **고정 칸.** 하위 보기 단추(`Source`/`원문`, `Steps`/`단계`, `Diagram`/`다이어그램`, `Settings fields`/`설정 항목`), 파일 찾기와 두 고르기의 자리 문구와 빈 줄과 잘림 이유, 팔레트의 디버그 명령이 꺼진 이유, 판정 행에서 원문으로 갈 때의 답, 팩 확인 창을 열지 못한 알림, 환영 쪽의 폴더 창 물음은 두 언어다.
+- **오류.** 알림은 오류를 그대로 받아 창의 언어로 쓴다(`translated_notice`, `error_notice`). 원문 탭을 보이지 못한 까닭(`ShowFailed`), 판정 행의 줄을 찾지 못한 까닭(`LineMiss`), 5단계 명령의 실패(`StageFailure`, `PromptFailure`)는 두 언어의 글을 가진 값이다. 고정 어휘(`쓸 수 없음(이유)`, `사라짐`, `진행 중인 실행 없음`)는 `hbs_schema::language`의 선언된 짝에서 읽는다.
+- **실행 파일.** 시작 오류(`StartError::message_in`)와 실행 파일의 경로를 모를 때의 글은 설정을 읽기 전이므로 기본 언어인 영어로 쓴다.
+- **시험.** `tests\lang`은 표의 자리를 조립을 지나 그린 글(`hbs_ui::text_selector`)로 두 언어에서 읽는다. `tests\surface\one_language.rs`는 이 꾸러미의 범위 크레이트의 제품 원문에서 영어 짝이 없는 한국어 글을 찾는 장치다: 한국어 글은 영어 글 뒤의 둘째 피연산자이거나, 그런 자리에만 쓰는 상수의 값이거나, `english_` 짝 필드를 가진 필드의 값이어야 한다.

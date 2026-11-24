@@ -324,6 +324,6 @@ fn left_out_row(style: UiStyle) -> AnyElement {
             window.prevent_default();
             cx.stop_propagation();
         })
-        .child(MENU_LEFT_OUT)
+        .child(crate::painted_text(MENU_LEFT_OUT.text(style.language)))
         .into_any_element()
 }

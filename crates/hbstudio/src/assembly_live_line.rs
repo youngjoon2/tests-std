@@ -124,7 +124,7 @@ impl Assembly {
                     .is_some_and(|doc| !doc.dirty && doc.revision == revision);
                 if let Some(line) = line.filter(|_| same) {
                     if let Err(e) = this.try_show_document(id, &NavTarget::Line(line), true, cx) {
-                        this.notice(NoticeLevel::Warning, e, cx);
+                        this.error_notice(NoticeLevel::Warning, &e, cx);
                     }
                 } else {
                     this.translated_notice(

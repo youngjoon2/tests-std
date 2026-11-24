@@ -30,7 +30,7 @@ use hbs_workspace::{
 
 use crate::SourceServices;
 use crate::language::text_current;
-use crate::strip::unknown_text;
+use crate::strip::unknown_text_in;
 
 /// The panel's title in the left region (`ux.md` 1; plan OD-7).
 pub const OUTLINE_TITLE: &str = "개요";
@@ -89,13 +89,19 @@ pub struct OutlineRow {
 /// untitled `step`). An entry of a kind this version does not know is labelled
 /// `이 버전이 모르는 값 {Debug}`.
 pub fn outline_rows(outline: &[OutlineEntry]) -> Vec<OutlineRow> {
+    outline_rows_in(hbs_ui::UiLanguage::Korean, outline)
+}
+
+/// [`outline_rows`] with the fixed phrase of an unknown entry in `lang`; every other label is
+/// the document's own words and is the same in both languages.
+pub fn outline_rows_in(lang: hbs_ui::UiLanguage, outline: &[OutlineEntry]) -> Vec<OutlineRow> {
     outline
         .iter()
         .enumerate()
         .map(|(entry, item)| OutlineRow {
             entry,
             depth: item.depth,
-            label: row_label(item),
+            label: row_label(lang, item),
             kind: item.kind,
             line: item.line,
         })
@@ -103,7 +109,7 @@ pub fn outline_rows(outline: &[OutlineEntry]) -> Vec<OutlineRow> {
 }
 
 /// The label of one entry.
-fn row_label(item: &OutlineEntry) -> SharedString {
+fn row_label(lang: hbs_ui::UiLanguage, item: &OutlineEntry) -> SharedString {
     use hbs_script::Keyword;
     if let Some(title) = &item.title {
         return title.to_string().into();
@@ -116,7 +122,7 @@ fn row_label(item: &OutlineEntry) -> SharedString {
         OutlineKind::Script(hbs_script::OutlineKind::Group) => Keyword::Group,
         // Contract 27 gives every table its key path (`hbs_workspace.md` 27.32 item 2); a
         // table without one is not a value this version knows.
-        OutlineKind::Table => return unknown_text(&item.kind).into(),
+        OutlineKind::Table => return unknown_text_in(lang, &item.kind).into(),
     };
     keyword.as_str().into()
 }
@@ -241,8 +247,8 @@ struct Shown {
 impl Shown {
     /// The rows, their ids, their parents and the line table of `analysis`: work proportional
     /// to the outline's entries, done off the foreground.
-    fn new(analysis: Arc<DocumentAnalysis>) -> Shown {
-        let rows: Arc<[OutlineRow]> = outline_rows(&analysis.outline).into();
+    fn new(analysis: Arc<DocumentAnalysis>, lang: hbs_ui::UiLanguage) -> Shown {
+        let rows: Arc<[OutlineRow]> = outline_rows_in(lang, &analysis.outline).into();
         let source = OutlineSource::new(analysis.key.revision, rows);
         let mut lines = HashMap::with_capacity(analysis.outline.len());
         for (index, entry) in analysis.outline.iter().enumerate() {
@@ -294,19 +300,20 @@ impl Render for OutlineView {
         let metrics = style.metrics;
         let theme = style.theme;
         self.drew_tree = self.state == OutlineState::Rows;
+        let stale_word = style.language.label("Stale", OUTLINE_STALE);
         let stale = self.stale.then(|| {
             match StatusLabel::new(
-                OUTLINE_STALE,
+                stale_word,
                 Icon::Refresh,
                 StatusTone::Hint,
                 self.appearance.clone(),
             ) {
                 Ok(label) => label.into_any_element(),
                 // Not reached: the label is a fixed word.
-                Err(_) => div().child(OUTLINE_STALE).into_any_element(),
+                Err(_) => div().child(stale_word).into_any_element(),
             }
         });
-        let message = state_message(self.state).map(|message| {
+        let message = state_message(style.language, self.state).map(|message| {
             let line = div()
                 .flex_shrink_0()
                 .text_color(theme.color(Token::TextMuted));
@@ -323,7 +330,7 @@ impl Render for OutlineView {
                     Err(_) => line.child(message),
                 }
             } else {
-                line.child(message)
+                line.child(hbs_ui::painted_text(message))
             }
         });
         div()
@@ -347,13 +354,17 @@ impl Render for OutlineView {
     }
 }
 
-/// The line of a state; `None` with rows.
-fn state_message(state: OutlineState) -> Option<&'static str> {
+/// The line of a state in `lang`; `None` with rows. The `OUTLINE_*` constants are the Korean
+/// halves.
+fn state_message(lang: hbs_ui::UiLanguage, state: OutlineState) -> Option<&'static str> {
     match state {
-        OutlineState::NoAnalysis => Some(OUTLINE_NO_ANALYSIS),
-        OutlineState::NoDocument => Some(OUTLINE_NO_DOCUMENT),
-        OutlineState::Pending => Some(OUTLINE_PENDING),
-        OutlineState::Empty => Some(OUTLINE_EMPTY),
+        OutlineState::NoAnalysis => Some(lang.label(
+            "Unavailable (Analysis is not connected)",
+            OUTLINE_NO_ANALYSIS,
+        )),
+        OutlineState::NoDocument => Some(lang.label("No open document", OUTLINE_NO_DOCUMENT)),
+        OutlineState::Pending => Some(lang.label("Searching", OUTLINE_PENDING)),
+        OutlineState::Empty => Some(lang.label("No outline", OUTLINE_EMPTY)),
         OutlineState::Rows => None,
     }
 }
@@ -369,7 +380,10 @@ impl OutlineView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tree = cx.new(|cx| Tree::new(OUTLINE_EMPTY, appearance.clone(), tab_index, cx));
+        // The tree is drawn only with rows; its empty line is the panel's own words.
+        let lang = appearance.read(cx).snapshot().language;
+        let empty = lang.label("No outline", OUTLINE_EMPTY);
+        let tree = cx.new(|cx| Tree::new(empty, appearance.clone(), tab_index, cx));
         // Events, not `observe` (OD-15).
         let mut subscriptions = vec![
             cx.subscribe(&tree, Self::tree_event),
@@ -406,7 +420,8 @@ impl OutlineView {
         OutlineFrame {
             state: self.state,
             document: self.document(),
-            message: state_message(self.state).map(SharedString::from),
+            message: state_message(self.appearance.read(cx).snapshot().language, self.state)
+                .map(SharedString::from),
             stale: self.stale,
             rows,
             caret_row: self.caret_row,
@@ -523,7 +538,8 @@ impl OutlineView {
     fn build(&mut self, analysis: Arc<DocumentAnalysis>, cx: &mut Context<Self>) {
         self.builds += 1;
         let number = self.builds;
-        let building = cx.background_spawn(async move { Shown::new(analysis) });
+        let lang = self.appearance.read(cx).snapshot().language;
+        let building = cx.background_spawn(async move { Shown::new(analysis, lang) });
         cx.spawn(async move |panel, cx| {
             let mut built = Some(building.await);
             // `update` fails when the panel was released; the outline is then released here.

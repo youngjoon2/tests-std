@@ -294,7 +294,7 @@ pub enum RegistrationError { EmptyName, DuplicateId(SharedString), StatusCapacit
 impl Registry { pub fn add_command(&mut self, command: Command) -> Result<(), RegistrationError>; }   // EmptyName, InvalidTitle, DuplicateId
 pub const COMMAND_TAB_SAVE: &str = "shell.tab.save";   pub const COMMAND_TAB_CLOSE: &str = "shell.tab.close";
 pub const COMMAND_TAB_NEXT: &str = "shell.tab.next";   pub const COMMAND_TAB_PREVIOUS: &str = "shell.tab.previous";
-pub const SHELL_COMMANDS: [(&str, &str, &str); 4];      // (id, 제목, 키 힌트), 팔레트의 차례
+pub const SHELL_COMMANDS: [(&str, UiPhrase, &str); 4];  // (id, 두 언어의 제목, 키 힌트), 팔레트의 차례
 pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 pub const UNAVAILABLE_NO_OTHER_TAB: &str = "옮겨 갈 탭 없음";
 pub const PALETTE_PLACEHOLDER: &str = "명령 실행";
@@ -313,9 +313,10 @@ impl DocumentTab {
 pub struct TabInfo { pub id: TabId, pub title: SharedString, pub dirty: bool }
 pub enum TabError { UnknownTab(TabId), DuplicateId(TabId), InvalidTitle, OverlayOpen }   // + Display, Error
 pub enum TabEvent { Opened { id: TabId }, Activated { id: TabId }, SaveRequested { id: TabId, then_close: bool }, Closed { id: TabId } }
-pub const UNSAVED_CONFIRM_TITLE: &str = "저장 안 된 변경";
-pub const UNSAVED_CONFIRM_DETAIL: &str = "저장하지 않으면 변경 내용이 사라집니다.";
-pub const UNSAVED_CONFIRM_CHOICES: [&str; 3] = ["저장", "저장 안 함", "취소"];
+pub const UNSAVED_CONFIRM_TITLE: UiPhrase;          // "Unsaved changes" / "저장 안 된 변경"
+pub const UNSAVED_CONFIRM_DETAIL: UiPhrase;
+pub const UNSAVED_CONFIRM_CHOICES: [UiPhrase; 3];   // Save, Discard, Cancel / 저장, 저장 안 함, 취소
+pub fn unsaved_confirm_message_in(language: UiLanguage, title: &str) -> String;
 pub const UNSAVED_CONFIRM_CANCEL: usize = 2;                         // 뜰 때의 포커스이자 escape의 답
 pub fn unsaved_confirm_message(title: &str) -> String;               // '{title}'의 변경 내용을 저장할까요?
 
@@ -857,7 +858,8 @@ pub const SETTINGS_OPEN: &str = "shell.settings.open";  // Ctrl+,가 돌리는 �
 // 찾기 (finder.rs)
 pub const FINDER_RESULTS_MAX: usize = 200;          // 검색어 하나에 picker가 받는 맞은 줄. [출발점], ux.md 2.1.2
 pub const FINDER_FOREGROUND_MAX: usize = 2_000;     // 이보다 많은 항목은 백그라운드에서 거른다. [출발점], ux.md 2.1.2
-pub const FINDER_MORE: &str = "더 있음";             // 고를 수 없는 마지막 줄의 제목
+pub const FINDER_MORE: UiPhrase;                    // "More" / "더 있음": 고를 수 없는 마지막 줄의 제목
+pub fn finder_more_reason(language: UiLanguage, more: usize) -> String; // "{more} more" / "외 {more}개"
 pub struct FinderId(/* 비공개: SharedString */);    // + Hash, Display
 impl FinderId { pub fn new(text: impl Into<SharedString>) -> Option<FinderId>; pub fn as_str(&self) -> &str; }
 pub struct FinderItem { pub id: SharedString, pub label: OneLine, pub detail: Option<OneLine> }
@@ -866,8 +868,9 @@ pub struct FinderSpec { pub id: FinderId, pub placeholder: OneLine, pub empty: O
 pub enum FinderEvent { Confirmed { finder: FinderId, item: SharedString }, Dismissed { finder: FinderId } }
 
 // 창 닫기 (window_close.rs)
-pub const CLOSE_WINDOW_TITLE: &str = "저장 안 된 변경";
-pub const CLOSE_WINDOW_CHOICES: [&str; 3] = ["모두 저장", "저장 안 함", "취소"];
+pub const CLOSE_WINDOW_TITLE: UiPhrase;             // "Unsaved changes" / "저장 안 된 변경"
+pub const CLOSE_WINDOW_CHOICES: [UiPhrase; 3];      // Save all, Discard, Cancel / 모두 저장, 저장 안 함, 취소
+pub fn close_window_message_in(titles: &[&str], language: UiLanguage) -> String;
 pub const CLOSE_WINDOW_CANCEL: usize = 2;           // 뜰 때의 포커스이자 escape의 답
 pub const CLOSE_WINDOW_NAMES_MAX: usize = 8;        // 글이 드는 제목. [출발점], ux.md 2.1.1
 pub fn close_window_message(titles: &[&str]) -> String;
@@ -876,7 +879,7 @@ pub enum CloseCancel { Answered, SaveFailed { tab: TabId }, Edited { tab: TabId 
 
 // 물음과 알림 (prompt.rs, notice.rs)
 pub enum PromptEvent { Answered { id: SharedString, choice: usize } }
-pub enum ShellNotice { QueryRejected(SharedString), RenderFailed(SharedString) }
+pub enum ShellNotice { QueryRejected(hbs_ui::InputError), RenderFailed(SharedString) }  // 거절은 키트의 오류 그대로: 받는 쪽이 창의 언어로 쓴다
 
 // 배치의 글 (layout_text.rs)
 pub const LAYOUT_TEXT_EXCERPT_MAX: usize = 32;      // [출발점]

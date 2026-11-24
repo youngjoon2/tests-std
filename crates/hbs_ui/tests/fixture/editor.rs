@@ -4,7 +4,7 @@
 use crate::support::{code_spans, spec_table};
 use gpui::Keystroke;
 use hbs_ui::{
-    InputError,
+    InputError, UiLanguage,
     editor::{
         EDITOR_KEYMAP, EditKind, EditRequest, EditorError, EditorSource, FIND_BAR_KEYMAP,
         FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
@@ -69,7 +69,8 @@ fn the_editor_strings_equal_their_hand_written_copy() {
         FIND_UNAVAILABLE_NO_QUERY,
         FIND_UNAVAILABLE_SEARCHING,
         FIND_UNAVAILABLE_NO_MATCH,
-    ];
+    ]
+    .map(|phrase| [phrase.english, phrase.korean]);
     let copy = [
         expected.query_placeholder,
         expected.replacement_placeholder,
@@ -86,8 +87,15 @@ fn the_editor_strings_equal_their_hand_written_copy() {
         expected.unavailable_no_match,
     ];
     assert_eq!(product, copy);
-    for (active, total, complete, text) in expected.counts {
-        assert_eq!(find_count_text(active, total, complete), text);
+    for (active, total, complete, [english, korean]) in expected.counts {
+        assert_eq!(
+            find_count_text(UiLanguage::English, active, total, complete),
+            english
+        );
+        assert_eq!(
+            find_count_text(UiLanguage::Korean, active, total, complete),
+            korean
+        );
     }
 }
 

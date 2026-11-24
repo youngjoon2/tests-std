@@ -6,6 +6,8 @@
 
 use crate::support::{code_spans, spec_table};
 use hbs_ui::{
+    UiPhrase,
+    combobox::{COMBOBOX_NO_CANDIDATES, COMBOBOX_SEARCHING},
     fixtures::{
         Evidence,
         picker::{MatchCase, expected_picker_keymap, match_cases, order_cases},
@@ -14,10 +16,13 @@ use hbs_ui::{
             table_columns_invalid, table_columns_valid, tree_rows_valid, tree_sources_invalid,
         },
     },
+    menu::MENU_EMPTY,
     modal::{MODAL_CHOICES_MAX, ModalError},
     picker::{MatchRank, PICKER_KEYMAP, PICKER_SEARCHING},
     table::{ColumnWidth, TableColumn, TableError},
-    tabs::{TAB_CLOSE_TOOLTIP, TAB_DIRTY_TOOLTIP},
+    tabs::{
+        TAB_CLOSE_TOOLTIP, TAB_DIRTY_TOOLTIP, TAB_EMPTY, TAB_NEXT_TOOLTIP, TAB_PREVIOUS_TOOLTIP,
+    },
     tree::{TreeError, TreeRow, TreeSource},
 };
 use std::collections::HashSet;
@@ -112,9 +117,16 @@ fn the_picker_keys_are_distinct() {
 #[test]
 fn the_fixed_strings_equal_their_hand_written_copies() {
     let copy = expected_kit_strings();
-    assert_eq!(TAB_DIRTY_TOOLTIP, copy.tab_dirty_tooltip);
-    assert_eq!(TAB_CLOSE_TOOLTIP, copy.tab_close_tooltip);
-    assert_eq!(PICKER_SEARCHING, copy.picker_searching);
+    let pair = |phrase: UiPhrase| [phrase.english, phrase.korean];
+    assert_eq!(pair(TAB_DIRTY_TOOLTIP), copy.tab_dirty_tooltip);
+    assert_eq!(pair(TAB_CLOSE_TOOLTIP), copy.tab_close_tooltip);
+    assert_eq!(pair(TAB_PREVIOUS_TOOLTIP), copy.tab_previous_tooltip);
+    assert_eq!(pair(TAB_NEXT_TOOLTIP), copy.tab_next_tooltip);
+    assert_eq!(pair(TAB_EMPTY), copy.tab_empty);
+    assert_eq!(pair(PICKER_SEARCHING), copy.picker_searching);
+    assert_eq!(pair(COMBOBOX_SEARCHING), copy.combobox_searching);
+    assert_eq!(pair(COMBOBOX_NO_CANDIDATES), copy.combobox_no_candidates);
+    assert_eq!(pair(MENU_EMPTY), copy.menu_empty);
 }
 
 #[test]
@@ -126,18 +138,22 @@ fn the_fixed_strings_are_the_words_of_ux_md() {
         .iter()
         .find(|row| row[0] == "문서")
         .expect("the axis 문서 of ux.md 3");
-    // The label cell lists the words of the axis as the other rows do, `a / b`.
+    // The label cell lists the words of the axis as the other rows do, `a / b`; the English
+    // cell lists their pairs at the same places.
     let labels: Vec<&str> = document[1].split(" / ").collect();
+    let english: Vec<&str> = document[2].split(" / ").collect();
+    let [dirty_english, dirty_korean] = copy.tab_dirty_tooltip;
+    let at = labels.iter().position(|word| *word == dirty_korean);
     assert!(
-        labels.contains(&copy.tab_dirty_tooltip),
-        "{:?} is not a word of the axis 문서 of ux.md 3: {labels:?}",
-        copy.tab_dirty_tooltip
+        at.is_some(),
+        "{dirty_korean:?} is not a word of the axis 문서 of ux.md 3: {labels:?}"
     );
+    assert_eq!(at.and_then(|at| english.get(at)), Some(&dirty_english));
     let tabs = section(UX, "#### 2.1.1 문서 탭과 가운데 영역 (1단계)");
-    assert!(tabs.contains(&format!("`{}` 줄이 더 붙는다", copy.tab_dirty_tooltip)));
-    assert!(tabs.contains(&format!("툴팁은 `{}`다", copy.tab_close_tooltip)));
+    assert!(tabs.contains(&format!("`{dirty_korean}` 줄이 더 붙는다")));
+    assert!(tabs.contains(&format!("툴팁은 `{}`다", copy.tab_close_tooltip[1])));
     let palette = section(UX, "#### 2.1.2 명령 팔레트 (1단계)");
-    assert!(palette.contains(&format!("`{}`", copy.picker_searching)));
+    assert!(palette.contains(&format!("`{}`", copy.picker_searching[1])));
 }
 
 // --- the matcher cases -----------------------------------------------------------------

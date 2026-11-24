@@ -276,7 +276,7 @@ fn add_command_refuses_a_blank_id_a_title_that_is_not_one_line_and_every_id_that
     );
     for (id, title, _) in SHELL_COMMANDS {
         assert_eq!(
-            registry.add_command(none(id, title)),
+            registry.add_command(none(id, title.korean)),
             Err(RegistrationError::DuplicateId(id.into())),
             "{id}"
         );

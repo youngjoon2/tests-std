@@ -11,6 +11,7 @@
 use crate::support::{SpecTable, code_spans, spec_table};
 use gpui::Keystroke;
 use hbs_ui::{
+    UiLanguage, UiPhrase,
     editor::{
         COMPLETION_KEYMAP, DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, EDITOR_KEYMAP,
         FIND_BAR_KEYMAP, LANGUAGE_KEYMAP, MARK_MESSAGE_LINES_MAX, MARK_STALE_LABEL, MENU_ITEMS_MAX,
@@ -49,10 +50,12 @@ fn the_language_keymap_equals_its_hand_written_copy() {
 #[test]
 fn the_strings_and_bounds_equal_their_hand_written_copy() {
     let expected = expected_contract28_strings();
-    assert_eq!(MENU_LEFT_OUT, expected.menu_left_out);
-    assert_eq!(MARK_STALE_LABEL, expected.mark_stale_label);
-    for (more, text) in expected.more_lines {
-        assert_eq!(mark_more_lines_text(more), text);
+    let pair = |phrase: UiPhrase| [phrase.english, phrase.korean];
+    assert_eq!(pair(MENU_LEFT_OUT), expected.menu_left_out);
+    assert_eq!(pair(MARK_STALE_LABEL), expected.mark_stale_label);
+    for (more, [english, korean]) in expected.more_lines {
+        assert_eq!(mark_more_lines_text(UiLanguage::English, more), english);
+        assert_eq!(mark_more_lines_text(UiLanguage::Korean, more), korean);
     }
     assert_eq!(DECORATION_SPANS_MAX, expected.decoration_spans_max);
     assert_eq!(
@@ -164,8 +167,18 @@ fn the_stale_word_is_the_word_of_the_freshness_axis_of_ux_3() {
         .iter()
         .find(|row| row[0] == "신선도")
         .expect("ux.md 3 has the axis 신선도");
-    let words: Vec<&str> = freshness[1].split(" / ").collect();
-    assert!(words.contains(&MARK_STALE_LABEL), "{words:?}");
+    // The Korean word and its English pair stand at the same place of the two columns.
+    let korean: Vec<&str> = freshness[1].split(" / ").collect();
+    let english: Vec<&str> = freshness[2].split(" / ").collect();
+    let at = korean
+        .iter()
+        .position(|word| *word == MARK_STALE_LABEL.korean)
+        .unwrap_or_else(|| panic!("{korean:?}"));
+    assert_eq!(
+        english.get(at),
+        Some(&MARK_STALE_LABEL.english),
+        "{english:?}"
+    );
 }
 
 // ---- the keys against the other tables ----

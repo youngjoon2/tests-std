@@ -8,7 +8,12 @@ use std::collections::HashSet;
 
 #[test]
 fn part_three_adds_the_declared_commands_and_panels_in_order() {
-    assert_eq!(COMMANDS_STAGE3.as_slice(), expected_commands_stage3());
+    assert_eq!(
+        COMMANDS_STAGE3
+            .map(|(id, title)| (id, title.korean))
+            .to_vec(),
+        expected_commands_stage3()
+    );
     assert_eq!([PANEL_COMMAND, PANEL_PROBLEMS], expected_panels_stage3());
     assert_eq!(COMMANDS_STAGE3[3].0, PROBLEMS_SHOW);
     let mut ids: HashSet<&str> = COMMANDS

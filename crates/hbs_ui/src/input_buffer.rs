@@ -18,35 +18,44 @@ pub enum InputError {
 
 impl InputError {
     pub fn message_in(&self, lang: crate::UiLanguage) -> String {
-        if lang == crate::UiLanguage::Korean {
-            return self.to_string();
-        }
         match self {
-            Self::InvalidRange => "Input range is reversed or out of bounds".into(),
-            Self::SplitSurrogate => "UTF-16 range splits a surrogate pair".into(),
-            Self::NotCharBoundary => "Input range splits a character".into(),
-            Self::Multiline => "Input requires a single line".into(),
-            Self::Disabled => "Input is disabled".into(),
-            Self::Composing => "Composition is active".into(),
-            Self::CompositionRange => "Invalid composition range".into(),
-            Self::TooLarge { limit } => format!("Input exceeds the limit of {limit}"),
+            Self::InvalidRange => lang.label(
+                "Input range is reversed or out of bounds",
+                "입력 범위가 뒤집혔거나 값 밖에 있습니다",
+            ),
+            Self::SplitSurrogate => lang.label(
+                "UTF-16 range splits a surrogate pair",
+                "UTF-16 범위가 surrogate 쌍을 나눕니다",
+            ),
+            Self::NotCharBoundary => lang.label(
+                "Input range splits a character",
+                "범위가 UTF-8 문자 경계가 아닙니다",
+            ),
+            Self::Multiline => lang.label("Input requires a single line", "줄바꿈은 넣을 수 없음"),
+            Self::Disabled => lang.label("Input is disabled", "비활성 입력창은 편집할 수 없습니다"),
+            Self::Composing => lang.label(
+                "Composition is active",
+                "조합 중에는 이 편집을 할 수 없습니다",
+            ),
+            Self::CompositionRange => lang.label(
+                "Invalid composition range",
+                "기존 조합과 다른 범위의 조합 요청입니다",
+            ),
+            Self::TooLarge { limit } => {
+                return crate::ui_format!(
+                    lang,
+                    "Input exceeds the limit of {limit}",
+                    "입력은 {limit}바이트를 넘을 수 없습니다"
+                );
+            }
         }
+        .into()
     }
 }
+/// The Korean message; [`InputError::message_in`] gives either language.
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidRange => "입력 범위가 뒤집혔거나 값 밖에 있습니다",
-            Self::SplitSurrogate => "UTF-16 범위가 surrogate 쌍을 나눕니다",
-            Self::NotCharBoundary => "범위가 UTF-8 문자 경계가 아닙니다",
-            Self::Multiline => "줄바꿈은 넣을 수 없음",
-            Self::Disabled => "비활성 입력창은 편집할 수 없습니다",
-            Self::Composing => "조합 중에는 이 편집을 할 수 없습니다",
-            Self::CompositionRange => "기존 조합과 다른 범위의 조합 요청입니다",
-            Self::TooLarge { limit } => {
-                return write!(f, "입력은 {limit}바이트를 넘을 수 없습니다");
-            }
-        })
+        f.write_str(&self.message_in(crate::UiLanguage::Korean))
     }
 }
 impl std::error::Error for InputError {}

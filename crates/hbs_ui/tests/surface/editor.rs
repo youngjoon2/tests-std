@@ -127,9 +127,14 @@ fn every_error_has_its_own_text() {
 
 #[test]
 fn count_text_shows_the_active_match_from_one_and_marks_a_lower_bound() {
-    assert_eq!(find_count_text(0, 1, true), "1/1");
-    assert_eq!(find_count_text(4, 7, true), "5/7");
-    assert_eq!(find_count_text(0, 10_000, false), "1/10000 이상");
+    use hbs_ui::UiLanguage::{English, Korean};
+    assert_eq!(find_count_text(English, 0, 1, true), "1/1");
+    assert_eq!(find_count_text(Korean, 4, 7, true), "5/7");
+    assert_eq!(
+        find_count_text(English, 0, 10_000, false),
+        "1/10000 or more"
+    );
+    assert_eq!(find_count_text(Korean, 0, 10_000, false), "1/10000 이상");
 }
 
 #[test]

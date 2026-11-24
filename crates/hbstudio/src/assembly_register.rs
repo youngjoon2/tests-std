@@ -34,13 +34,13 @@ use hbs_workspace::{
 use super::tabs::TabViews;
 use super::{Assembly, Models};
 use crate::commands::{
-    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN,
-    COMMANDS, MENU, UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE,
-    UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_PENDING,
+    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, MENU,
+    UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
+    UNAVAILABLE_PENDING,
 };
 use crate::commands_part2::{
     COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
-    COMMAND_EDITOR_QUICK_FIX, COMMANDS_PART2,
+    COMMAND_EDITOR_QUICK_FIX,
 };
 use crate::items::{Item, StatusItemView};
 use crate::status::STATUS_ITEMS;
@@ -54,11 +54,14 @@ pub(super) const EXPLORER_PANEL: &str = "hbstudio.panel.explorer";
 pub(super) const OUTLINE_PANEL: &str = "hbstudio.panel.outline";
 
 /// The placeholder of the file finder's query field [출발점]: the second half of the command
-/// title `파일: 파일 찾기`, as the settings window's search field says `설정 찾기`.
-pub(super) const FINDER_PLACEHOLDER: &str = "파일 찾기";
+/// title `파일: 파일 찾기` (`File: Find file`), as the settings window's search field says
+/// `설정 찾기`.
+pub(super) const FINDER_PLACEHOLDER: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Find file", "파일 찾기");
 /// The line of a file finder whose query matches no file [출발점], in the form of the palette's
 /// `일치하는 명령 없음` and the settings window's `일치하는 설정 없음`.
-pub(super) const FINDER_EMPTY: &str = "일치하는 파일 없음";
+pub(super) const FINDER_EMPTY: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("No matching files", "일치하는 파일 없음");
 
 /// The theme mode and the two font sizes a window is drawn with (49.9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +220,7 @@ pub(super) struct Fixed {
 impl Fixed {
     pub(super) fn new() -> Result<Fixed, RegistrationError> {
         let bilingual = |en, ko| OneLine::bilingual(en, ko).ok_or(RegistrationError::InvalidTitle);
+        let phrase = |words: hbs_ui::UiPhrase| bilingual(words.english, words.korean);
         let line = |text: &'static str| OneLine::new(text).ok_or(RegistrationError::InvalidTitle);
         let view_id = |text: &'static str| {
             hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
@@ -248,26 +252,30 @@ impl Fixed {
                 view_id(crate::SUBVIEW_STEPS)?,
                 view_id(crate::SUBVIEW_DIAGRAM)?,
             ],
-            view_labels: [line("원문")?, line("단계")?, line("다이어그램")?],
+            view_labels: [
+                bilingual("Source", "원문")?,
+                bilingual("Steps", "단계")?,
+                bilingual("Diagram", "다이어그램")?,
+            ],
             dut_finder: FinderId::new(crate::COMMAND_PICK_DUT)
                 .ok_or(RegistrationError::EmptyName)?,
             bench_finder: FinderId::new("hbstudio.pick-bench")
                 .ok_or(RegistrationError::EmptyName)?,
-            bench_placeholder: line("벤치 파일 고르기")?,
+            bench_placeholder: bilingual("Choose bench file", "벤치 파일 고르기")?,
             form_id: view_id("hbstudio.view.form")?,
-            form_label: line("설정 항목")?,
-            dut_placeholder: line("DUT 프로필 고르기")?,
+            form_label: bilingual("Settings fields", "설정 항목")?,
+            dut_placeholder: bilingual("Choose DUT profile", "DUT 프로필 고르기")?,
             finder: FinderId::new(FILE_FINDER).ok_or(RegistrationError::EmptyName)?,
-            finder_placeholder: line(FINDER_PLACEHOLDER)?,
-            finder_empty: line(FINDER_EMPTY)?,
-            truncated: line(EXPLORER_TRUNCATED)?,
+            finder_placeholder: phrase(FINDER_PLACEHOLDER)?,
+            finder_empty: phrase(FINDER_EMPTY)?,
+            truncated: bilingual("Too many entries; only some are shown", EXPLORER_TRUNCATED)?,
         })
     }
 }
 
 /// The registrations (49.3 item 1, 49.11, 49.21, 49.22). `services` are the source services
 /// of the run, the ones every source view gets (49.23 item 1); the outline panel gets them too.
-const INTERACTION_COMMANDS: [(&str, &str, &str); 6] = [
+pub(super) const INTERACTION_COMMANDS: [(&str, &str, &str); 6] = [
     (
         super::assist::CONVERSATION,
         "Conversation: Open",
@@ -547,48 +555,31 @@ pub(super) fn registry(
             view
         }))?;
     }
-    for (id, title) in COMMANDS
-        .into_iter()
-        .chain(COMMANDS_PART2)
-        .chain(crate::COMMANDS_STAGE3)
-        .chain(crate::COMMANDS_STAGE4)
-        .chain(super::stage5::commands())
-        .chain(INTERACTION_COMMANDS.map(|(id, en, _)| (id, en)))
-    {
+    for (id, title) in super::commands::command_titles() {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
         let check_models = models.clone();
         let check_fixed = Rc::clone(fixed);
         registry.add_command(
-            Command::new(id, title, move |context, window, cx| {
+            Command::new(id, title.korean, move |context, window, cx| {
                 // `Err` only when the assembly is gone: the app is ending.
                 let _ = run_assembly.update(cx, |assembly, cx| {
                     assembly.run_command_id(id, context, window, cx)
                 });
             })
-            .titles(Some(
-                INTERACTION_COMMANDS
-                    .iter()
-                    .find(|(key, _, _)| *key == id)
-                    .map(|(_, en, ko)| (*en, *ko))
-                    .unwrap_or_else(|| {
-                        (
-                            super::commands::command_title_in(id, hbs_ui::UiLanguage::English),
-                            title,
-                        )
-                    }),
-            ))
+            .titles(Some((title.english, title.korean)))
             .available_when(move |context, cx| {
                 availability(id, context, &check_models, &check_fixed, &check_parts, cx)
             }),
         )?;
     }
-    for ((label, id), english) in MENU.into_iter().zip(crate::commands::MENU_ENGLISH) {
+    for (label, id) in MENU {
         let menu_assembly = assembly.clone();
-        registry.add_translated_menu(english, label, move |window, cx| {
+        let (english, korean) = (label.english, label.korean);
+        registry.add_translated_menu(english, korean, move |window, cx| {
             // `Err` only when the assembly is gone: the app is ending.
             let _ = menu_assembly.update(cx, |assembly, cx| {
-                assembly.run_menu(english, label, id, window, cx)
+                assembly.run_menu(english, korean, id, window, cx)
             });
         })?;
     }
@@ -777,5 +768,53 @@ mod interaction_contract {
             assert_eq!(*ko, expected);
         }
         assert!(rows.next().is_none());
+    }
+}
+
+#[cfg(test)]
+mod fixed_words {
+    //! The fixed words the assembly gives the shell, in both languages (S7-LANG2, ACC-7.5).
+    //! Written by hand. The finder's cut list needs a scan of more than 50 000 entries, which
+    //! no windowless test of the assembly makes: its words are checked here, and the shell's
+    //! tests draw a cut list's reason.
+    use super::Fixed;
+    use hbs_ui::UiLanguage::{English, Korean};
+
+    /// Catches a fixed line of the finder, a picker or a subview button that has no English,
+    /// or whose English or Korean changed.
+    #[test]
+    fn the_finder_and_subview_words_are_in_both_languages() {
+        let fixed = Fixed::new().unwrap();
+        let cases = [
+            (&fixed.finder_placeholder, "Find file", "파일 찾기"),
+            (
+                &fixed.finder_empty,
+                "No matching files",
+                "일치하는 파일 없음",
+            ),
+            (
+                &fixed.truncated,
+                "Too many entries; only some are shown",
+                "항목이 너무 많아 일부만 보입니다",
+            ),
+            (
+                &fixed.dut_placeholder,
+                "Choose DUT profile",
+                "DUT 프로필 고르기",
+            ),
+            (
+                &fixed.bench_placeholder,
+                "Choose bench file",
+                "벤치 파일 고르기",
+            ),
+            (&fixed.form_label, "Settings fields", "설정 항목"),
+            (&fixed.view_labels[0], "Source", "원문"),
+            (&fixed.view_labels[1], "Steps", "단계"),
+            (&fixed.view_labels[2], "Diagram", "다이어그램"),
+        ];
+        for (line, english, korean) in cases {
+            assert_eq!(line.text_in(English), english);
+            assert_eq!(line.text_in(Korean), korean);
+        }
     }
 }

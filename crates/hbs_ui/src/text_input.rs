@@ -791,7 +791,12 @@ impl Element for InputElement {
         });
         let (schedule, invalidate) = self.input.update(cx, |input, cx| {
             if let Err(error) = result {
-                let message: SharedString = format!("입력창 글자 그리기 실패: {error}").into();
+                let message: SharedString = crate::ui_format!(
+                    self.style.language,
+                    "Input text could not be drawn: {error}",
+                    "입력창 글자 그리기 실패: {error}"
+                )
+                .into();
                 if input.paint_error.as_ref() != Some(&message) {
                     cx.emit(TextInputEvent::RenderFailed(message.clone()));
                     input.paint_error = Some(message);
@@ -828,8 +833,15 @@ impl Element for InputElement {
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        // The placeholder is drawn while the value is empty: its words carry the kit's text
+        // selector, as every fixed text the kit paints.
+        let placeholder = (self.buffer.text().is_empty() && !self.placeholder.is_empty())
+            .then(|| self.placeholder.clone());
         div()
             .id("text-input")
+            .when_some(placeholder, |input, words| {
+                input.debug_selector(move || crate::text_selector(&words))
+            })
             .track_focus(&self.focus)
             .w_full()
             .flex_shrink_0()

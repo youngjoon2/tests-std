@@ -15,7 +15,7 @@ use hbs_workspace::{
 };
 
 use super::Assembly;
-use super::commands::command_title;
+use super::commands::command_title_in;
 use crate::notices::NoticeLevel;
 use crate::status::one_line;
 use crate::text::{command_failed_text, folder_failed_text_in};
@@ -315,10 +315,11 @@ impl Assembly {
         };
         match shell.update(cx, |shell, cx| shell.open_finder(spec, window, cx)) {
             Ok(()) => self.finder.shown = Some(kind),
-            Err(error) => {
-                let text = command_failed_text(command_title(command), &error);
-                self.notice(NoticeLevel::Warning, text, cx);
-            }
+            Err(error) => self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| command_failed_text(command_title_in(command, lang), &error.text_in(lang)),
+                cx,
+            ),
         }
     }
 

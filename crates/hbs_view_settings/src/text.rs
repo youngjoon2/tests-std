@@ -201,9 +201,9 @@ pub fn refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> Stri
         WriteRefusal::ChangedOnDisk => lang
             .label("Settings file changed on disk", "디스크의 설정 파일이 바뀜")
             .to_owned(),
-        WriteRefusal::Patch(PatchError::NotAScalar | PatchError::NotATable) => {
-            NOT_EDITABLE_HERE.to_owned()
-        }
+        WriteRefusal::Patch(PatchError::NotAScalar | PatchError::NotATable) => lang
+            .label("Cannot be edited here", NOT_EDITABLE_HERE)
+            .to_owned(),
         other => hbs_ui::ui_format!(
             lang,
             "Value unknown to this version {other:?}",

@@ -94,13 +94,41 @@ pub enum StartError {
     Window(SharedString),
 }
 
+impl StartError {
+    /// The text in `lang`. The kit's, the shell's and gpui's own words are given once and stand
+    /// in both languages.
+    pub fn message_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            StartError::Keymap(text) => {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Could not register keys: {text}",
+                    "키를 등록하지 못함: {text}"
+                )
+            }
+            StartError::Registration(error) => {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Could not register: {error}",
+                    "등록하지 못함: {error}"
+                )
+            }
+            StartError::Window(text) => {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Could not open the window: {text}",
+                    "창을 열지 못함: {text}"
+                )
+            }
+        }
+    }
+}
+
+/// The Korean text; [`StartError::message_in`] gives either language. The executable writes
+/// the English one: it fails before the settings are read, so in the default language.
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            StartError::Keymap(text) => write!(f, "키를 등록하지 못함: {text}"),
-            StartError::Registration(error) => write!(f, "등록하지 못함: {error}"),
-            StartError::Window(text) => write!(f, "창을 열지 못함: {text}"),
-        }
+        f.write_str(&self.message_in(hbs_ui::UiLanguage::Korean))
     }
 }
 

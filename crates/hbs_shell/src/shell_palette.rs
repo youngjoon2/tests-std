@@ -56,15 +56,6 @@ const SHELL_ORDER: [ShellCommand; 4] = [
 ];
 
 impl ShellCommand {
-    fn english_title(self) -> &'static str {
-        match self {
-            Self::Save => "Tab: Save",
-            Self::Close => "Tab: Close",
-            Self::Next => "Tab: Next tab",
-            Self::Previous => "Tab: Previous tab",
-        }
-    }
-
     fn id(self) -> &'static str {
         match self {
             Self::Save => COMMAND_TAB_SAVE,
@@ -115,7 +106,10 @@ fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
     PickerItem {
         id: row.id.clone(),
         label: row.title.clone(),
-        detail: row.description.as_ref().map(OneLine::shared),
+        detail: row
+            .description
+            .as_ref()
+            .map(|description| description.text_in(row.language).to_owned().into()),
         hint: row.hint.clone(),
         matches,
         disabled_reason: row.reason.as_ref().map(|reason| {
@@ -309,7 +303,7 @@ impl Shell {
                 .map(|(command, (id, title, hint))| PaletteRow {
                     language,
                     id: SharedString::new_static(id),
-                    title: SharedString::new_static(language.label(command.english_title(), title)),
+                    title: SharedString::new_static(title.text(language)),
                     description: None,
                     hint: Some(SharedString::new_static(hint)),
                     reason: unavailable(self.availability(Target::Shell(command), cx)),
@@ -374,9 +368,7 @@ impl Shell {
             PickerEvent::Dismissed => self.close_layer(window, cx),
             // The query field refused input (a pasted line break) or could not shape its text:
             // a notice for the registrant to show (contract 48, `hbs_shell.md` 48.8).
-            PickerEvent::Rejected(error) => {
-                cx.emit(ShellNotice::QueryRejected(error.to_string().into()))
-            }
+            PickerEvent::Rejected(error) => cx.emit(ShellNotice::QueryRejected(*error)),
             PickerEvent::RenderFailed(text) => cx.emit(ShellNotice::RenderFailed(text.clone())),
         }
     }

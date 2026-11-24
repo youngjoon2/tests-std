@@ -26,24 +26,25 @@ pub struct FindBarKeyRow {
     pub evidence: Evidence,
 }
 
-/// The fixed strings of the editor (`ux.md` 4.4), with examples of the match count.
+/// The fixed strings of the editor (`ux.md` 4.4), with examples of the match count. Each is
+/// `[English, Korean]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorStrings {
-    pub query_placeholder: &'static str,
-    pub replacement_placeholder: &'static str,
-    pub searching: &'static str,
-    pub no_match: &'static str,
-    pub previous_tooltip: &'static str,
-    pub next_tooltip: &'static str,
-    pub case_tooltip: &'static str,
-    pub close_tooltip: &'static str,
-    pub replace_button: &'static str,
-    pub replace_all_button: &'static str,
-    pub unavailable_no_query: &'static str,
-    pub unavailable_searching: &'static str,
-    pub unavailable_no_match: &'static str,
-    /// `(active, total, complete, text)`: the status text of a match count.
-    pub counts: Vec<(usize, usize, bool, &'static str)>,
+    pub query_placeholder: [&'static str; 2],
+    pub replacement_placeholder: [&'static str; 2],
+    pub searching: [&'static str; 2],
+    pub no_match: [&'static str; 2],
+    pub previous_tooltip: [&'static str; 2],
+    pub next_tooltip: [&'static str; 2],
+    pub case_tooltip: [&'static str; 2],
+    pub close_tooltip: [&'static str; 2],
+    pub replace_button: [&'static str; 2],
+    pub replace_all_button: [&'static str; 2],
+    pub unavailable_no_query: [&'static str; 2],
+    pub unavailable_searching: [&'static str; 2],
+    pub unavailable_no_match: [&'static str; 2],
+    /// `(active, total, complete, [English, Korean])`: the status text of a match count.
+    pub counts: Vec<(usize, usize, bool, [&'static str; 2])>,
 }
 
 const EDITOR: &str = "Editor";
@@ -320,27 +321,27 @@ pub fn expected_find_bar_keymap() -> Vec<FindBarKeyRow> {
     ]
 }
 
-/// The strings of `ux.md` 4.4.
+/// The strings of `ux.md` 4.4, each as `[English, Korean]` (ADR 0037 A).
 pub fn expected_editor_strings() -> EditorStrings {
     EditorStrings {
-        query_placeholder: "찾기",
-        replacement_placeholder: "바꾸기",
-        searching: "찾는 중",
-        no_match: "일치 없음",
-        previous_tooltip: "이전 일치",
-        next_tooltip: "다음 일치",
-        case_tooltip: "대소문자 구분",
-        close_tooltip: "닫기",
-        replace_button: "바꾸기",
-        replace_all_button: "모두 바꾸기",
-        unavailable_no_query: "쓸 수 없음(검색어 없음)",
-        unavailable_searching: "쓸 수 없음(찾는 중)",
-        unavailable_no_match: "쓸 수 없음(일치 없음)",
+        query_placeholder: ["Find", "찾기"],
+        replacement_placeholder: ["Replace", "바꾸기"],
+        searching: ["Searching", "찾는 중"],
+        no_match: ["No matches", "일치 없음"],
+        previous_tooltip: ["Previous match", "이전 일치"],
+        next_tooltip: ["Next match", "다음 일치"],
+        case_tooltip: ["Match case", "대소문자 구분"],
+        close_tooltip: ["Close", "닫기"],
+        replace_button: ["Replace", "바꾸기"],
+        replace_all_button: ["Replace all", "모두 바꾸기"],
+        unavailable_no_query: ["Unavailable (No search text)", "쓸 수 없음(검색어 없음)"],
+        unavailable_searching: ["Unavailable (Searching)", "쓸 수 없음(찾는 중)"],
+        unavailable_no_match: ["Unavailable (No matches)", "쓸 수 없음(일치 없음)"],
         counts: vec![
-            (0, 1, true, "1/1"),
-            (2, 3, true, "3/3"),
-            (0, 10_000, false, "1/10000 이상"),
-            (41, 10_000, false, "42/10000 이상"),
+            (0, 1, true, ["1/1", "1/1"]),
+            (2, 3, true, ["3/3", "3/3"]),
+            (0, 10_000, false, ["1/10000 or more", "1/10000 이상"]),
+            (41, 10_000, false, ["42/10000 or more", "42/10000 이상"]),
         ],
     }
 }

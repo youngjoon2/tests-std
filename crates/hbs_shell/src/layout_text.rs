@@ -44,12 +44,10 @@ impl LayoutTextError {
         }
     }
 }
+/// The Korean text; [`LayoutTextError::text_in`] gives either language.
 impl fmt::Display for LayoutTextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Malformed { excerpt } => write!(f, "배치 글을 읽을 수 없습니다: {excerpt}"),
-            Self::Version { found } => write!(f, "모르는 배치 글의 판: {found}"),
-        }
+        f.write_str(&self.text_in(hbs_ui::UiLanguage::Korean))
     }
 }
 

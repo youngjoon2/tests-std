@@ -76,10 +76,10 @@ fn the_events_are_plain_values() {
         SettingsViewEvent::OpenFileRequested,
         SettingsViewEvent::CloseRequested,
         // Package S2-RF-G: the kit's refusal and failed paint, each with its text.
-        SettingsViewEvent::FieldRejected("설정 찾기: 줄바꿈은 넣을 수 없음".into()),
-        SettingsViewEvent::RenderFailed("설정 찾기: 줄바꿈은 넣을 수 없음".into()),
-        SettingsViewEvent::FieldRejected("테마 모드: 줄바꿈은 넣을 수 없음".into()),
-        SettingsViewEvent::FieldRejected("설정 찾기: 줄바꿈은 넣을 수 없음".into()),
+        SettingsViewEvent::FieldRejected(["a".into(), "설정 찾기: 줄바꿈은 넣을 수 없음".into()]),
+        SettingsViewEvent::RenderFailed(["a".into(), "설정 찾기: 줄바꿈은 넣을 수 없음".into()]),
+        SettingsViewEvent::FieldRejected(["b".into(), "테마 모드: 줄바꿈은 넣을 수 없음".into()]),
+        SettingsViewEvent::FieldRejected(["a".into(), "설정 찾기: 줄바꿈은 넣을 수 없음".into()]),
     ]
     .into_iter()
     .collect();

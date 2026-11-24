@@ -19,8 +19,9 @@ use gpui::Entity;
 use hbs_workspace::PackPlaceInputs;
 use hbstudio::{AppInputs, Assembly, AssemblyEvent};
 
-/// The head of the text of an executable whose own path cannot be found (49.3 item 5).
-const EXECUTABLE_UNKNOWN: &str = "실행 파일의 경로를 알 수 없음";
+/// The head of the text of an executable whose own path cannot be found (49.3 item 5). It is
+/// written before the settings are read, so in the default language, English (ADR 0037 A.2).
+const EXECUTABLE_UNKNOWN: &str = "The executable's path is unknown";
 
 fn main() -> ExitCode {
     let executable = match std::env::current_exe() {
@@ -53,7 +54,7 @@ fn main() -> ExitCode {
             Ok(assembly) => {
                 cx.subscribe(&assembly, move |_, event, _| {
                     if let AssemblyEvent::WindowFailed(error) = event {
-                        eprintln!("{error}");
+                        eprintln!("{}", error.message_in(hbs_ui::UiLanguage::English));
                         failed.set(true);
                     }
                 })
@@ -61,7 +62,7 @@ fn main() -> ExitCode {
                 *held.borrow_mut() = Some(assembly);
             }
             Err(error) => {
-                eprintln!("{error}");
+                eprintln!("{}", error.message_in(hbs_ui::UiLanguage::English));
                 failed.set(true);
                 cx.quit();
             }

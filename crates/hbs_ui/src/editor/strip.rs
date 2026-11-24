@@ -83,7 +83,7 @@ pub(super) fn strip(
         .stale
         .then(|| {
             StatusLabel::new(
-                MARK_STALE_LABEL,
+                MARK_STALE_LABEL.text(style.language),
                 Icon::Refresh,
                 StatusTone::Hint,
                 appearance.clone(),
@@ -110,7 +110,10 @@ pub(super) fn strip(
                     .debug_selector(|| "editor-mark-more".to_owned())
                     .flex_shrink_0()
                     .text_color(theme.color(Token::TextMuted))
-                    .child(mark_more_lines_text(more)),
+                    .child(crate::painted_text(mark_more_lines_text(
+                        style.language,
+                        more,
+                    ))),
             )
         } else {
             row

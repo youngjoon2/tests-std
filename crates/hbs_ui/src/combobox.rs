@@ -26,6 +26,12 @@ use std::{
 const ROW_REM: f32 = 3.5;
 const MAX_LIST_REM: f32 = 21.;
 
+/// What the open list shows while no candidates for the current text have arrived.
+pub const COMBOBOX_SEARCHING: crate::UiPhrase = crate::UiPhrase::new("Searching", "찾는 중");
+/// What the open list shows when the candidates for the current text are an empty set.
+pub const COMBOBOX_NO_CANDIDATES: crate::UiPhrase =
+    crate::UiPhrase::new("No candidates", "후보 없음");
+
 /// Caller-owned identity and display text; matches use UTF-8 byte boundaries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComboBoxCandidate {
@@ -738,11 +744,14 @@ impl Render for ComboBox {
                 .items_center()
                 .px(px(m.padding()))
                 .text_color(theme.color(Token::TextMuted))
-                .child(if content == ComboBoxContent::Searching {
-                    "찾는 중"
-                } else {
-                    "후보 없음"
-                })
+                .child(crate::painted_text(
+                    if content == ComboBoxContent::Searching {
+                        COMBOBOX_SEARCHING
+                    } else {
+                        COMBOBOX_NO_CANDIDATES
+                    }
+                    .text(style.language),
+                ))
         });
         let mut anchor = anchored()
             .anchor(Anchor::TopLeft)

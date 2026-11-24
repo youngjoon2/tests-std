@@ -10,7 +10,7 @@
 
 use super::{CenterItem, OpenBody, Probe, Shell, probe};
 use crate::{Subview, SubviewId, TabError, TabEvent, TabId};
-use gpui::{App, Context, Div, FocusHandle, WeakEntity, Window, div, prelude::*, px};
+use gpui::{App, Context, Div, FocusHandle, SharedString, WeakEntity, Window, div, prelude::*, px};
 use hbs_ui::{Button, UiStyle, focus_handle, theme::Token};
 
 /// The subviews of an open tab: every one kept alive until the tab closes (55.4 item 7), the
@@ -148,9 +148,11 @@ impl Shell {
         {
             let (shell, tab, id) = (shell.clone(), tab.clone(), subview.id.clone());
             strip = strip.child(
+                // The label in the language the shell draws with (a registrant's bilingual
+                // `OneLine`); a one-language label is the same in both.
                 Button::new(
                     ("subview-button", index),
-                    subview.label.shared(),
+                    SharedString::from(subview.label.text_in(style.language).to_owned()),
                     button,
                     self.appearance.clone(),
                 )

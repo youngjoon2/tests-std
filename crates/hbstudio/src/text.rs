@@ -38,8 +38,13 @@ use crate::status::STATUS_SAVE_FAILED;
 pub const CHANGED_ON_DISK_TITLE: &str = "디스크의 파일이 바뀌었습니다";
 /// The detail line of the changed-on-disk question (plan 7.4, OD-13).
 pub const CHANGED_ON_DISK_DETAIL: &str = "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.";
-/// The answers of the changed-on-disk question, in their order (plan 7.4).
-pub const CHANGED_ON_DISK_CHOICES: [&str; 3] = ["다시 읽기", "덮어쓰기", "취소"];
+/// The answers of the changed-on-disk question, in their order (plan 7.4), each
+/// `[English, Korean]`.
+pub const CHANGED_ON_DISK_CHOICES: [[&str; 2]; 3] = [
+    ["Reload", "다시 읽기"],
+    ["Overwrite", "덮어쓰기"],
+    ["Cancel", "취소"],
+];
 /// The index of `다시 읽기`: `Documents::reload`.
 pub const CHANGED_ON_DISK_RELOAD: usize = 0;
 /// The index of `덮어쓰기`: `Documents::save_with(Overwrite { seen })`.
@@ -51,7 +56,15 @@ pub const CHANGED_ON_DISK_CANCEL: usize = 2;
 /// The message of the changed-on-disk question for the tab title `title`:
 /// `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.` (plan 7.4).
 pub fn changed_on_disk_message(title: &str) -> String {
-    format!("'{title}'이(가) 다른 프로그램에서 바뀌었습니다.")
+    changed_on_disk_message_in(hbs_ui::UiLanguage::Korean, title)
+}
+/// [`changed_on_disk_message`] in `lang`: `Another program changed '{title}'.` in English.
+pub fn changed_on_disk_message_in(lang: hbs_ui::UiLanguage, title: &str) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Another program changed '{title}'.",
+        "'{title}'이(가) 다른 프로그램에서 바뀌었습니다."
+    )
 }
 
 /// The changed-on-disk question for the tab title `title`: the title, the message, the
@@ -60,10 +73,22 @@ pub fn changed_on_disk_message(title: &str) -> String {
 /// that is empty, so the box is always built for a file name.
 pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError> {
     ModalSpec::bilingual(
-    ["File changed on disk".into(),CHANGED_ON_DISK_TITLE.into()],
-    [format!("Another program changed '{title}'.").into(),changed_on_disk_message(title).into()],
-    Some(["After reloading, Undo can restore your edits until this document closes. Overwriting discards the changes on disk.".into(),CHANGED_ON_DISK_DETAIL.into()]),
-    ["Reload","Overwrite","Cancel"].into_iter().zip(CHANGED_ON_DISK_CHOICES).map(|(en,ko)|[SharedString::from(en),SharedString::from(ko)]).collect(),CHANGED_ON_DISK_CANCEL,CHANGED_ON_DISK_CANCEL,)
+        ["File changed on disk".into(), CHANGED_ON_DISK_TITLE.into()],
+        [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| changed_on_disk_message_in(lang, title).into()),
+        Some([
+            "After reloading, Undo can restore your edits until this document closes. \
+             Overwriting discards the changes on disk."
+                .into(),
+            CHANGED_ON_DISK_DETAIL.into(),
+        ]),
+        CHANGED_ON_DISK_CHOICES
+            .into_iter()
+            .map(|[en, ko]| [SharedString::from(en), SharedString::from(ko)])
+            .collect(),
+        CHANGED_ON_DISK_CANCEL,
+        CHANGED_ON_DISK_CANCEL,
+    )
 }
 
 /// The notice of a file that did not open: `열지 못함: {path}: {원인}` (plan 7.4 item 2).
@@ -457,13 +482,14 @@ pub(crate) fn reload_refused_text_in(
 pub(crate) fn tab_refused_text_in(
     lang: hbs_ui::UiLanguage,
     path: &Path,
-    error: &impl Display,
+    error: &hbs_shell::TabError,
 ) -> String {
     hbs_ui::ui_format!(
         lang,
-        "Could not open {}: {error}",
-        "열지 못함: {}: {error}",
-        path.display()
+        "Could not open {}: {}",
+        "열지 못함: {}: {}",
+        path.display(),
+        error.text_in(lang)
     )
 }
 

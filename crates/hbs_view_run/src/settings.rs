@@ -838,27 +838,50 @@ impl Focusable for RunSettingsView {
     }
 }
 impl RunSettingsFrame {
+    /// The words of the confirm button: the operation it runs (`Run`, `Save and run`), or why
+    /// it cannot run in the form `쓸 수 없음(이유)`. While the operation works, or before the
+    /// choices are known, the button is off and still names the operation; what it is doing
+    /// is [`RunSettingsFrame::confirm_status`] beside it. A state word never names the button
+    /// (ux.md 3: a button is an operation, a state word is a state).
     pub fn confirm_label(&self) -> String {
         let lang = self.language;
         match &self.confirm {
-            Some(ConfirmState::Run) => lang.label("Run", "실행").into(),
-            Some(ConfirmState::SaveAndRun) => lang.label("Save and run", "저장하고 실행").into(),
+            Some(ConfirmState::SaveAndRun | ConfirmState::Working(WorkStep::Saving)) => {
+                lang.label("Save and run", "저장하고 실행").into()
+            }
             Some(ConfirmState::Unavailable(r)) => {
                 hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})")
             }
-            Some(ConfirmState::Working(w)) => match w {
-                WorkStep::Review => lang.label("Review accepted lines", "수락한 변경 줄 확인"),
-                WorkStep::Saving => {
-                    hbs_schema::language::StatusWord::Saving.label_with(lang.labels())
-                }
-                WorkStep::Analysis | WorkStep::Inputs => lang.label("Searching", "찾는 중"),
-                WorkStep::Session => {
-                    hbs_schema::language::StatusWord::OpeningSession.label_with(lang.labels())
-                }
+            Some(ConfirmState::Run | ConfirmState::Working(_)) | None => {
+                lang.label("Run", "실행").into()
             }
-            .into(),
-            None => lang.label("Searching", "찾는 중").into(),
         }
+    }
+
+    /// What the confirm operation is doing, beside its button: the review it waits for, the
+    /// state words `저장 중` and `세션 시작 중` (ux.md 3, from their declared pairs), or the
+    /// message `찾는 중` while an answer has not come; `None` while it is not working.
+    pub fn confirm_status(&self) -> Option<String> {
+        let lang = self.language;
+        let model = crate::model_language(lang);
+        Some(match &self.confirm {
+            Some(ConfirmState::Working(w)) => match w {
+                WorkStep::Review => lang
+                    .label("Review accepted lines", "수락한 변경 줄 확인")
+                    .to_owned(),
+                WorkStep::Saving => hbs_schema::language::StatusWord::Saving
+                    .text(model)
+                    .to_owned(),
+                WorkStep::Analysis | WorkStep::Inputs => {
+                    lang.label("Searching", "찾는 중").to_owned()
+                }
+                WorkStep::Session => hbs_schema::language::StatusWord::OpeningSession
+                    .text(model)
+                    .to_owned(),
+            },
+            None => lang.label("Searching", "찾는 중").to_owned(),
+            Some(_) => return None,
+        })
     }
 }
 impl Render for RunSettingsView {
@@ -939,10 +962,71 @@ impl Render for RunSettingsView {
                     .clone()
                     .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
             )
-            .child(div().flex().child(confirm).child(close));
+            .child(
+                div().flex().child(confirm).child(close).children(
+                    self.frame
+                        .confirm_status()
+                        .map(|status| crate::label(lang, status, Icon::Refresh, &self.appearance)),
+                ),
+            );
         self.region
             .element("run-settings", style, body)
             .size_full()
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod confirm_words {
+    //! The confirm button's words while it works (S7-LANG2, ux.md 3 and 7.1): the button names
+    //! its operation and the state word beside it is the declared pair.
+    use super::*;
+    use hbs_schema::language::{Language, StatusWord};
+
+    fn frame(language: hbs_ui::UiLanguage, step: WorkStep) -> RunSettingsFrame {
+        RunSettingsFrame {
+            language,
+            debug: false,
+            pause_on_failure: false,
+            choices: None,
+            scope: None,
+            profiles: None,
+            dut: None,
+            target: "",
+            bench: "",
+            confirm: Some(ConfirmState::Working(step)),
+            message: None,
+        }
+    }
+
+    /// Catches a confirm button named `Saving` or `Opening session` (a state word) while it
+    /// saves or opens a session, or a state beside it that is not its declared pair.
+    #[test]
+    fn the_button_names_its_operation_and_the_state_stands_beside_it() {
+        for (kit, language) in [
+            (hbs_ui::UiLanguage::English, Language::English),
+            (hbs_ui::UiLanguage::Korean, Language::Korean),
+        ] {
+            for (step, operation, state) in [
+                (
+                    WorkStep::Saving,
+                    kit.label("Save and run", "저장하고 실행"),
+                    StatusWord::Saving,
+                ),
+                (
+                    WorkStep::Session,
+                    kit.label("Run", "실행"),
+                    StatusWord::OpeningSession,
+                ),
+            ] {
+                let words = frame(kit, step);
+                assert_eq!(words.confirm_label(), operation);
+                assert_ne!(words.confirm_label(), state.text(language));
+                assert_eq!(
+                    words.confirm_status().as_deref(),
+                    Some(state.text(language))
+                );
+            }
+        }
     }
 }

@@ -86,25 +86,45 @@ pub enum TreeError {
     UnknownId,
 }
 
-impl fmt::Display for TreeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl TreeError {
+    pub fn message_in(&self, lang: crate::UiLanguage) -> String {
         match self {
-            Self::DuplicateId { index } => write!(
-                f,
+            Self::DuplicateId { index } => crate::ui_format!(
+                lang,
+                "The id of row {index} does not name this row: another row has it, or the source answers differently",
                 "행 {index}의 식별이 이 행을 가리키지 않습니다: 다른 행과 식별이 같거나 원천의 답이 다릅니다"
             ),
-            Self::DepthJump { index } => write!(
-                f,
+            Self::DepthJump { index } => crate::ui_format!(
+                lang,
+                "The depth of row {index} is wrong: the first row is 0, and a row is at most one deeper than the row before",
                 "행 {index}의 깊이가 맞지 않습니다: 첫 행은 0이고, 다음 행은 앞 행보다 한 단계까지만 깊어집니다"
             ),
-            Self::EmptyLabel { index } => write!(f, "행 {index}의 이름이 비어 있습니다"),
-            Self::MissingRow { index } => write!(f, "행 {index}의 내용을 원천이 주지 않습니다"),
-            Self::WrongParent { index } => write!(
-                f,
+            Self::EmptyLabel { index } => crate::ui_format!(
+                lang,
+                "The label of row {index} is empty",
+                "행 {index}의 이름이 비어 있습니다"
+            ),
+            Self::MissingRow { index } => crate::ui_format!(
+                lang,
+                "The source does not give row {index}",
+                "행 {index}의 내용을 원천이 주지 않습니다"
+            ),
+            Self::WrongParent { index } => crate::ui_format!(
+                lang,
+                "The parent of row {index} is wrong: the parent is the nearest earlier row one level up",
                 "행 {index}의 부모가 맞지 않습니다: 부모는 한 단계 얕은 가장 가까운 앞 행입니다"
             ),
-            Self::UnknownId => f.write_str("그 식별의 행이 없습니다"),
+            Self::UnknownId => lang
+                .label("No row has that id", "그 식별의 행이 없습니다")
+                .into(),
         }
+    }
+}
+
+/// The Korean message; [`TreeError::message_in`] gives either language.
+impl fmt::Display for TreeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message_in(crate::UiLanguage::Korean))
     }
 }
 

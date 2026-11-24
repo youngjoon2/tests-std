@@ -6,30 +6,64 @@
 //!
 //! The widget knows no language and no severity (`hbs_ui.md` 28): these tables are the view's.
 
-use hbs_schema::Severity;
+use hbs_schema::{Severity, language::StatusWord};
+use hbs_ui::UiPhrase;
 use hbs_ui::editor::{Mark, MarkStyle, MenuItem, TokenKind};
 use hbs_workspace::{CompletionItem, Finding, FixState, TokenClass, TomlTokenClass};
 
 /// The words of the four diagnostic severities in counts and on marks (`ux.md` 3, the axis
 /// "진단" and the fixed phrase `풀리지 않음`; plan OD-40, ADR 0028). In the order the strip
 /// counts them. `오류` is a verdict word and is none of them.
-pub const SEVERITY_LABELS: [(Severity, &str); 4] = [
-    (Severity::Error, "문제"),
-    (Severity::Warning, "경고"),
-    (Severity::Unresolved, "풀리지 않음"),
-    (Severity::Hint, "힌트"),
+pub const SEVERITY_LABELS: [(Severity, StatusWord); 4] = [
+    (Severity::Error, StatusWord::Problem),
+    (Severity::Warning, StatusWord::Warning),
+    (Severity::Unresolved, StatusWord::Unresolved),
+    (Severity::Hint, StatusWord::Hint),
 ];
 
 /// The menu title of the quick fix of each diagnostic kind that has one (`hbs_script.md` 24),
-/// keyed by the kind's fixed spelling [출발점] (plan OD-32 (a)). A kind without a row is shown
-/// by its own spelling ([`quick_fix_title`]).
-pub const QUICK_FIX_TITLES: [(&str, &str); 6] = [
-    ("tab-in-indent", "줄 머리의 탭을 모두 공백으로 바꾸기"),
-    ("tab-in-line", "줄 안의 탭을 공백으로 바꾸기"),
-    ("space-not-ascii", "특수 공백을 ASCII 공백으로 바꾸기"),
-    ("quote-not-ascii", "따옴표를 ASCII 따옴표로 바꾸기"),
-    ("unit-not-ascii", "단위를 ASCII 글자로 쓰기"),
-    ("window-not-attached", "창을 한 단계 들여 쓰기"),
+/// keyed by the kind's fixed spelling [출발점] (plan OD-32 (a)), in both languages. A kind
+/// without a row is shown by its own spelling ([`quick_fix_title`]).
+pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 6] = [
+    (
+        "tab-in-indent",
+        UiPhrase::new(
+            "Replace leading tabs with spaces",
+            "줄 머리의 탭을 모두 공백으로 바꾸기",
+        ),
+    ),
+    (
+        "tab-in-line",
+        UiPhrase::new(
+            "Replace the tab with spaces",
+            "줄 안의 탭을 공백으로 바꾸기",
+        ),
+    ),
+    (
+        "space-not-ascii",
+        UiPhrase::new(
+            "Replace with an ASCII space",
+            "특수 공백을 ASCII 공백으로 바꾸기",
+        ),
+    ),
+    (
+        "quote-not-ascii",
+        UiPhrase::new(
+            "Replace with ASCII quotes",
+            "따옴표를 ASCII 따옴표로 바꾸기",
+        ),
+    ),
+    (
+        "unit-not-ascii",
+        UiPhrase::new(
+            "Use ASCII characters for the unit",
+            "단위를 ASCII 글자로 쓰기",
+        ),
+    ),
+    (
+        "window-not-attached",
+        UiPhrase::new("Indent the window one level", "창을 한 단계 들여 쓰기"),
+    ),
 ];
 
 /// The help of a completion item whose declaration gives none (`ux.md` 3 and 4.8, CMD-7).
@@ -98,22 +132,27 @@ pub fn severity_label(severity: Severity) -> &'static str {
     severity_label_in(hbs_ui::UiLanguage::Korean, severity)
 }
 pub fn severity_label_in(lang: hbs_ui::UiLanguage, severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => lang.label("Problem", SEVERITY_LABELS[0].1),
-        Severity::Warning => lang.label("Warning", SEVERITY_LABELS[1].1),
-        Severity::Unresolved => lang.label("Unresolved", SEVERITY_LABELS[2].1),
-        Severity::Hint => lang.label("Hint", SEVERITY_LABELS[3].1),
-    }
+    let place = match severity {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Unresolved => 2,
+        Severity::Hint => 3,
+    };
+    SEVERITY_LABELS[place].1.text(crate::model_language(lang))
 }
 
 /// The menu title of the quick fix of the diagnostic kind `kind`: its row of
 /// [`QUICK_FIX_TITLES`], or the kind's own spelling when it has no row (an unknown kind stays
 /// visible as its value, FB-2).
 pub fn quick_fix_title(kind: &str) -> &str {
+    quick_fix_title_in(hbs_ui::UiLanguage::Korean, kind)
+}
+/// [`quick_fix_title`] in `lang`.
+pub fn quick_fix_title_in(lang: hbs_ui::UiLanguage, kind: &str) -> &str {
     QUICK_FIX_TITLES
         .iter()
         .find(|(spelling, _)| *spelling == kind)
-        .map_or(kind, |(_, title)| title)
+        .map_or(kind, |(_, title)| title.text(lang))
 }
 
 /// Whether the mark of `finding` offers a quick fix to the widget (`Mark::has_fix`): it has
@@ -177,20 +216,7 @@ pub fn quick_fix_menu_item(kind: &str) -> MenuItem {
 }
 pub fn quick_fix_menu_item_in(lang: hbs_ui::UiLanguage, kind: &str) -> MenuItem {
     MenuItem {
-        label: match lang {
-            hbs_ui::UiLanguage::Korean => quick_fix_title(kind),
-            hbs_ui::UiLanguage::English => match kind {
-                "tab-in-indent" => "Replace leading tabs with spaces",
-                "tab-in-line" => "Replace the tab with spaces",
-                "space-not-ascii" => "Replace with an ASCII space",
-                "quote-not-ascii" => "Replace with ASCII quotes",
-                "unit-not-ascii" => "Use ASCII characters for the unit",
-                "window-not-attached" => "Indent the window one level",
-                other => other,
-            },
-        }
-        .to_owned()
-        .into(),
+        label: quick_fix_title_in(lang, kind).to_owned().into(),
         detail: None,
         help: None,
         note: None,

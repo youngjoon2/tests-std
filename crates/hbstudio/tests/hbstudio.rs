@@ -14,6 +14,8 @@
 //!   of plan 9 check 3.
 //! - `start`, `finder`: the case list of `hbstudio.md` 49.16, written by package S2-G7.
 //! - `scenario`: package S2-G10 writes the joined run of part 2 here.
+//! - `lang`: the screen text of package S7-LANG2's table in both languages, through the
+//!   assembly.
 //!
 //! A wave package writes only its own modules (plan 10.2).
 
@@ -25,6 +27,7 @@ compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-
 
 mod finder;
 mod fixture;
+mod lang;
 mod run;
 mod scenario;
 mod stage3;

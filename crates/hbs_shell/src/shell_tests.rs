@@ -499,7 +499,16 @@ fn rejected_state_stays_available_and_error_is_visible(cx: &mut TestAppContext) 
     let f = Fixture::new(cx, false, Some(bad.clone()));
     f.view.read_with(&f.cx, |s, _| {
         assert_eq!(s.rejected_state().unwrap().original, bad);
-        assert!(s.restore_message.as_ref().unwrap().contains("10"));
+        assert!(
+            s.restore_message(hbs_ui::UiLanguage::Korean)
+                .unwrap()
+                .contains("10")
+        );
+        assert!(
+            s.restore_message(hbs_ui::UiLanguage::English)
+                .unwrap()
+                .starts_with("Layout restore error: ")
+        );
         assert_eq!(s.state(), LayoutState::default());
     });
 }

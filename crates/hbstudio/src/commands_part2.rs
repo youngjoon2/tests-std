@@ -15,13 +15,25 @@ pub const COMMAND_EDITOR_NEXT_DIAGNOSTIC: &str = "hbstudio.editor.next_diagnosti
 /// `편집기: 이전 진단`: `perform(EditorAction::PreviousDiagnostic)` (key `shift-f8`).
 pub const COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC: &str = "hbstudio.editor.previous_diagnostic";
 
-/// The commands of part 2 as (id, title), in the order the assembly registers them after
-/// `COMMANDS` and the palette lists them (`ux.md` 4.8: "팔레트의 명령"). Each one is
-/// `쓸 수 없음(열린 문서 탭 없음)` while no document tab is active, like the part-1 editor
-/// commands.
-pub const COMMANDS_PART2: [(&str, &str); 4] = [
-    (COMMAND_EDITOR_COMPLETIONS, "편집기: 완성 보이기"),
-    (COMMAND_EDITOR_QUICK_FIX, "편집기: 빠른 수정"),
-    (COMMAND_EDITOR_NEXT_DIAGNOSTIC, "편집기: 다음 진단"),
-    (COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC, "편집기: 이전 진단"),
+/// The commands of part 2 as (id, title in both languages), in the order the assembly
+/// registers them after `COMMANDS` and the palette lists them (`ux.md` 4.8: "팔레트의 명령").
+/// Each one is `쓸 수 없음(열린 문서 탭 없음)` while no document tab is active, like the part-1
+/// editor commands.
+pub const COMMANDS_PART2: [(&str, hbs_ui::UiPhrase); 4] = [
+    (
+        COMMAND_EDITOR_COMPLETIONS,
+        hbs_ui::UiPhrase::new("Editor: Show completions", "편집기: 완성 보이기"),
+    ),
+    (
+        COMMAND_EDITOR_QUICK_FIX,
+        hbs_ui::UiPhrase::new("Editor: Quick fix", "편집기: 빠른 수정"),
+    ),
+    (
+        COMMAND_EDITOR_NEXT_DIAGNOSTIC,
+        hbs_ui::UiPhrase::new("Editor: Next diagnostic", "편집기: 다음 진단"),
+    ),
+    (
+        COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
+        hbs_ui::UiPhrase::new("Editor: Previous diagnostic", "편집기: 이전 진단"),
+    ),
 ];

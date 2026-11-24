@@ -38,14 +38,9 @@ impl Region {
             Self::Auxiliary => lang.label("Auxiliary", "보조"),
         }
     }
+    /// The Korean label; [`Region::label_in`] gives either language.
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::Left => "좌측",
-            Self::Center => "중앙",
-            Self::Right => "우측",
-            Self::Bottom => "하단",
-            Self::Auxiliary => "보조",
-        }
+        self.label_in(hbs_ui::UiLanguage::Korean)
     }
 }
 

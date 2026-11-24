@@ -9,8 +9,10 @@ pub struct Contract48Strings {
     /// The registrant's command that `ctrl-,` runs (`설정: 설정 열기`).
     pub settings_open: &'static str,
     /// The label of a last row of a finder that cannot be chosen and says that rows are left
-    /// out.
-    pub finder_more: &'static str,
+    /// out, `[English, Korean]`.
+    pub finder_more: [&'static str; 2],
+    /// `(more, [English, Korean])`: the reason of that row when `more` matches are left out.
+    pub finder_more_reasons: Vec<(usize, [&'static str; 2])>,
     /// The rows a finder's picker gets for one query.
     pub finder_results_max: usize,
     /// The most items filtered and ranked in the query handler.
@@ -23,7 +25,8 @@ pub fn expected_contract48_strings() -> Contract48Strings {
     Contract48Strings {
         file_finder: "shell.finder.file",
         settings_open: "shell.settings.open",
-        finder_more: "더 있음",
+        finder_more: ["More", "더 있음"],
+        finder_more_reasons: vec![(1, ["1 more", "외 1개"]), (52, ["52 more", "외 52개"])],
         finder_results_max: 200,
         finder_foreground_max: 2_000,
         layout_text_excerpt_max: 32,

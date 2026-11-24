@@ -14,12 +14,15 @@ use crate::support::{Recorder, SettingsHarness};
 /// The settings file of these tests: one key, so that a write would show.
 const FILE: &[u8] = b"ui_font_size = 16\n";
 
-fn rejected(text: &str) -> SettingsViewEvent {
-    SettingsViewEvent::FieldRejected(text.to_owned().into())
+/// The notice of a refused edit: `[English, Korean]` (ADR 0037 A), the field's name and the
+/// kit's text in each language.
+fn rejected(english: &str, korean: &str) -> SettingsViewEvent {
+    SettingsViewEvent::FieldRejected([english.to_owned().into(), korean.to_owned().into()])
 }
 
-fn render_failed(text: &str) -> SettingsViewEvent {
-    SettingsViewEvent::RenderFailed(text.to_owned().into())
+/// The notice of a failed paint: the field's name in each language before the kit's one text.
+fn render_failed(english: &str, korean: &str) -> SettingsViewEvent {
+    SettingsViewEvent::RenderFailed([english.to_owned().into(), korean.to_owned().into()])
 }
 
 /// Records the events of the harness's view from now on.
@@ -41,7 +44,10 @@ fn a_refused_paste_in_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &m
     put(&mut h, "글꼴\n");
     assert_eq!(
         events.take(),
-        [rejected("설정 찾기: 줄바꿈은 넣을 수 없음")]
+        [rejected(
+            "Search settings: Input requires a single line",
+            "설정 찾기: 줄바꿈은 넣을 수 없음"
+        )]
     );
     assert_eq!(h.frame().query.as_ref(), "");
     // A text field.
@@ -50,7 +56,10 @@ fn a_refused_paste_in_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &m
     put(&mut h, "C:\\hbs-fixture\\claude.exe\n");
     assert_eq!(
         events.take(),
-        [rejected("Claude의 실행 파일 경로: 줄바꿈은 넣을 수 없음")]
+        [rejected(
+            "Claude executable path: Input requires a single line",
+            "Claude의 실행 파일 경로: 줄바꿈은 넣을 수 없음"
+        )]
     );
     assert_eq!(item(&mut h, SettingKey::ClaudePath).field, empty(None));
     // `Enter` sends what the field holds: the refused text was never in it.
@@ -62,7 +71,10 @@ fn a_refused_paste_in_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &m
     put(&mut h, "dark\n");
     assert_eq!(
         events.take(),
-        [rejected("테마 모드: 줄바꿈은 넣을 수 없음")]
+        [rejected(
+            "Theme mode: Input requires a single line",
+            "테마 모드: 줄바꿈은 넣을 수 없음"
+        )]
     );
     assert_eq!(h.scratch().settings_bytes().as_deref(), Some(FILE));
     h.finish();
@@ -88,7 +100,10 @@ fn a_failed_paint_of_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &mu
     fail(&mut h, &search);
     assert_eq!(
         events.take(),
-        [render_failed("설정 찾기: EXAMPLE 글꼴 오류")]
+        [render_failed(
+            "Search settings: EXAMPLE 글꼴 오류",
+            "설정 찾기: EXAMPLE 글꼴 오류"
+        )]
     );
     focus_part(&mut h, SettingKey::CopilotPath, Part::Control);
     let field = widgets.focused(&mut h);
@@ -96,14 +111,20 @@ fn a_failed_paint_of_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &mu
     fail(&mut h, &field);
     assert_eq!(
         events.take(),
-        [render_failed("Copilot의 실행 파일 경로: EXAMPLE 글꼴 오류")]
+        [render_failed(
+            "Copilot executable path: EXAMPLE 글꼴 오류",
+            "Copilot의 실행 파일 경로: EXAMPLE 글꼴 오류"
+        )]
     );
     let combo = widgets.combo();
     let mode = h.read(|_, cx| combo.read(cx).input());
     fail(&mut h, &mode);
     assert_eq!(
         events.take(),
-        [render_failed("테마 모드: EXAMPLE 글꼴 오류")]
+        [render_failed(
+            "Theme mode: EXAMPLE 글꼴 오류",
+            "테마 모드: EXAMPLE 글꼴 오류"
+        )]
     );
     h.finish();
 }
@@ -145,7 +166,10 @@ fn a_value_the_view_cannot_place_is_said_by_its_control_and_is_no_notice(cx: &mu
     put(&mut h, "a\nb");
     assert_eq!(
         events.take(),
-        [rejected("Copilot의 실행 파일 경로: 줄바꿈은 넣을 수 없음")]
+        [rejected(
+            "Copilot executable path: Input requires a single line",
+            "Copilot의 실행 파일 경로: 줄바꿈은 넣을 수 없음"
+        )]
     );
     h.finish();
 }

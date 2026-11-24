@@ -72,6 +72,51 @@ pub(super) struct Question {
     path: Arc<Path>,
 }
 
+/// Why a document was not shown in its tab: the shell's or the view's refusal, or a part of
+/// the main window that is not there. Its notice is worded in either language (ADR 0037 A).
+pub(super) enum ShowFailed {
+    /// The shell refused to activate the tab or its source subview.
+    Tab(TabError),
+    /// The shell refused to open the tab for the document at `path`.
+    Refused { path: Arc<Path>, error: TabError },
+    /// The source view refused to reveal the target.
+    View(hbs_view_source::SourceViewError),
+    /// The main window, its shell or the source view is not there.
+    NoWindow,
+    /// The document or the main window's appearance is not there.
+    NoDocument,
+    /// No tab id could be made for the document.
+    NoTabId,
+}
+
+impl crate::notices::NoticeError for ShowFailed {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            ShowFailed::Tab(error) => error.text_in(lang),
+            ShowFailed::Refused { path, error } => tab_refused_text_in(lang, path, error),
+            ShowFailed::View(error) => error.text_in(lang),
+            ShowFailed::NoWindow => lang
+                .label(
+                    "The source window is unavailable",
+                    "원문 창을 사용할 수 없음",
+                )
+                .to_owned(),
+            ShowFailed::NoDocument => lang
+                .label(
+                    "The document or the source window is unavailable",
+                    "문서 또는 원문 창을 사용할 수 없음",
+                )
+                .to_owned(),
+            ShowFailed::NoTabId => lang
+                .label(
+                    "No document tab id can be made",
+                    "문서 탭 식별자를 만들 수 없음",
+                )
+                .to_owned(),
+        }
+    }
+}
+
 impl Assembly {
     /// What the documents service reports (49.4, 49.5, 49.11).
     pub(super) fn document_event(&mut self, event: &DocumentEvent, cx: &mut Context<Self>) {
@@ -197,7 +242,7 @@ impl Assembly {
             return;
         }
         if let Err(error) = self.try_show_document(id, target, false, cx) {
-            self.notice(NoticeLevel::Error, error, cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 
@@ -207,7 +252,7 @@ impl Assembly {
         target: &NavTarget,
         source: bool,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), ShowFailed> {
         // Shown again: a close that waited for its save no longer applies.
         self.close_after_save.remove(&id);
         if let Some(open) = self.tabs.get(&id) {
@@ -216,7 +261,7 @@ impl Assembly {
             let shown = self.in_main_window(cx, |shell, window, cx| {
                 shell
                     .update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
-                    .map_err(|error| error.to_string())?;
+                    .map_err(ShowFailed::Tab)?;
                 if source
                     && shell
                         .read(cx)
@@ -225,29 +270,29 @@ impl Assembly {
                 {
                     shell
                         .update(cx, |s, cx| s.set_subview(&tab, &source_id, window, cx))
-                        .map_err(|e| e.to_string())?;
+                        .map_err(ShowFailed::Tab)?;
                 }
                 view.update(cx, |view, cx| view.reveal(target, window, cx))
-                    .map_err(|error| error.to_string())
+                    .map_err(ShowFailed::View)
             });
             self.refresh_title(cx);
-            return shown.ok_or_else(|| "원문 창을 사용할 수 없음".to_owned())?;
+            return shown.ok_or(ShowFailed::NoWindow)?;
         }
         let (Some(snapshot), Some(appearance)) = (
             self.models.documents.read(cx).snapshot(id),
             self.main_appearance.clone(),
         ) else {
-            return Err("문서 또는 원문 창을 사용할 수 없음".to_owned());
+            return Err(ShowFailed::NoDocument);
         };
         let Some(tab) = TabId::new(format!("hbstudio.document.{id:?}")) else {
-            return Err("문서 탭 식별자를 만들 수 없음".to_owned());
+            return Err(ShowFailed::NoTabId);
         };
         // The run's one set of services, with the analysis when there is one (49.23 item 1).
         let services = self.services.clone();
         let Some(view) = self.in_main_window(cx, |_, window, cx| {
             cx.new(|cx| SourceView::new(services, id, appearance.clone(), 0, window, cx))
         }) else {
-            return Err("원문 창을 사용할 수 없음".to_owned());
+            return Err(ShowFailed::NoWindow);
         };
         // Subscribed before the tab opens and the view reveals, so that a notice of the
         // reveal reaches the log (a subscription is active from the next effect on).
@@ -509,18 +554,17 @@ impl Assembly {
                         _notices: subscriptions,
                     },
                 );
-                revealed.map_err(|e| e.to_string())
+                revealed.map_err(ShowFailed::View)
             }
             Some(Err(error)) => {
                 // No tab: the document would be open where nobody sees it.
                 self.close_document(id, cx);
-                Err(tab_refused_text_in(
-                    self.parts.look().language,
-                    &snapshot.path,
-                    &error,
-                ))
+                Err(ShowFailed::Refused {
+                    path: snapshot.path.clone(),
+                    error,
+                })
             }
-            None => Err("원문 창을 사용할 수 없음".to_owned()),
+            None => Err(ShowFailed::NoWindow),
         };
         self.refresh_title(cx);
         result

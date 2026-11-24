@@ -464,21 +464,40 @@ pub fn tab_items() -> Vec<TabItem> {
     ]
 }
 
-/// The hand-written copies of the fixed strings of the tab strip and the picker.
+/// The hand-written copies of the fixed strings of the tab strip, the picker, the combo box and
+/// the menu, each `[English, Korean]` (ADR 0037 A).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KitStrings {
     /// `tabs::TAB_DIRTY_TOOLTIP`.
-    pub tab_dirty_tooltip: &'static str,
+    pub tab_dirty_tooltip: [&'static str; 2],
     /// `tabs::TAB_CLOSE_TOOLTIP`.
-    pub tab_close_tooltip: &'static str,
+    pub tab_close_tooltip: [&'static str; 2],
+    /// `tabs::TAB_PREVIOUS_TOOLTIP`.
+    pub tab_previous_tooltip: [&'static str; 2],
+    /// `tabs::TAB_NEXT_TOOLTIP`.
+    pub tab_next_tooltip: [&'static str; 2],
+    /// `tabs::TAB_EMPTY`.
+    pub tab_empty: [&'static str; 2],
     /// `picker::PICKER_SEARCHING`.
-    pub picker_searching: &'static str,
+    pub picker_searching: [&'static str; 2],
+    /// `combobox::COMBOBOX_SEARCHING`.
+    pub combobox_searching: [&'static str; 2],
+    /// `combobox::COMBOBOX_NO_CANDIDATES`.
+    pub combobox_no_candidates: [&'static str; 2],
+    /// `menu::MENU_EMPTY`.
+    pub menu_empty: [&'static str; 2],
 }
 
 pub fn expected_kit_strings() -> KitStrings {
     KitStrings {
-        tab_dirty_tooltip: "저장 안 됨",
-        tab_close_tooltip: "닫기",
-        picker_searching: "찾는 중",
+        tab_dirty_tooltip: ["Unsaved", "저장 안 됨"],
+        tab_close_tooltip: ["Close", "닫기"],
+        tab_previous_tooltip: ["Previous tab", "이전 탭"],
+        tab_next_tooltip: ["Next tab", "다음 탭"],
+        tab_empty: ["No tabs", "탭 없음"],
+        picker_searching: ["Searching", "찾는 중"],
+        combobox_searching: ["Searching", "찾는 중"],
+        combobox_no_candidates: ["No candidates", "후보 없음"],
+        menu_empty: ["No items", "항목 없음"],
     }
 }

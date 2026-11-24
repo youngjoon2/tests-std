@@ -935,7 +935,7 @@ pub const EDITOR_TAB_COLUMNS: usize = 4;               // 참고서 §8.3 tab_si
 pub const EDITOR_INDENT_MAX: u8 = 8;                   // 받는 들여쓰기 폭의 상한(ST-3)
 pub const FIND_MATCHES_MAX: usize = 10_000;            // 답 하나가 싣는 일치 범위의 상한. 우리가 정함
 // 고정 문구 열넷(46.11의 표)과
-pub fn find_count_text(active: usize, total: usize, complete: bool) -> String;
+pub fn find_count_text(language: UiLanguage, active: usize, total: usize, complete: bool) -> String;
 
 pub struct SourceLine<'a> { pub start: usize, pub text: &'a str, pub ending: &'a str }   // + Copy
 pub trait EditorSource {
@@ -1438,19 +1438,25 @@ A1.1~A1.13과 6절의 a, d, e)으로 채웠다. 그 답도 [출발점]이다. �
   `Icon::Next`, `Icon::Close`)을 보인다. 키트의 아이콘 20개에 대소문자에 맞는 것이 없으므로
   대소문자 단추는 고정 문구 `대소문자 구분`(`FIND_CASE_TOOLTIP`)을 글로 보인다.
 
-| 상수 | 문구 | 쓰는 곳 |
-|---|---|---|
-| `FIND_QUERY_PLACEHOLDER` | `찾기` | 검색 칸의 자리 문구 |
-| `FIND_REPLACEMENT_PLACEHOLDER` | `바꾸기` | 바꾸기 칸의 자리 문구 |
-| `FIND_SEARCHING` | `찾는 중` | 상태 `Searching` |
-| `FIND_NO_MATCH` | `일치 없음` | 상태 `NoMatch` |
-| (`find_count_text`) | `{n}/{total}`, `{n}/{total} 이상` | 상태 `Matches`. `n`은 `active + 1` |
-| `FIND_LOWER_BOUND_SUFFIX` | ` 이상`(앞에 빈칸) | 하한인 개수의 뒤 |
-| `FIND_PREVIOUS_TOOLTIP`, `FIND_NEXT_TOOLTIP`, `FIND_CASE_TOOLTIP`, `FIND_CLOSE_TOOLTIP` | `이전 일치`, `다음 일치`, `대소문자 구분`, `닫기` | 단추의 툴팁 |
-| `REPLACE_BUTTON`, `REPLACE_ALL_BUTTON` | `바꾸기`, `모두 바꾸기` | 단추 |
-| `FIND_UNAVAILABLE_NO_QUERY` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
-| `FIND_UNAVAILABLE_SEARCHING` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
-| `FIND_UNAVAILABLE_NO_MATCH` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
+모든 상수는 `UiPhrase`(영어와 한국어의 짝)이고, 막대는 창의 언어(`UiStyle::language`)로 고른다.
+언어가 바뀌면 열린 막대의 글, 두 칸의 자리 문구, 열린 툴팁이 곧바로 바뀐다(S7-LANG2, UI-14).
+
+| 상수 | 영어 | 한국어 | 쓰는 곳 |
+|---|---|---|---|
+| `FIND_QUERY_PLACEHOLDER` | `Find` | `찾기` | 검색 칸의 자리 문구 |
+| `FIND_REPLACEMENT_PLACEHOLDER` | `Replace` | `바꾸기` | 바꾸기 칸의 자리 문구 |
+| `FIND_SEARCHING` | `Searching` | `찾는 중` | 상태 `Searching` |
+| `FIND_NO_MATCH` | `No matches` | `일치 없음` | 상태 `NoMatch` |
+| (`find_count_text`) | `{n}/{total}`, `{n}/{total} or more` | `{n}/{total}`, `{n}/{total} 이상` | 상태 `Matches`. `n`은 `active + 1` |
+| `FIND_LOWER_BOUND_SUFFIX` | ` or more` | ` 이상`(앞에 빈칸) | 하한인 개수의 뒤 |
+| `FIND_PREVIOUS_TOOLTIP`, `FIND_NEXT_TOOLTIP`, `FIND_CASE_TOOLTIP`, `FIND_CLOSE_TOOLTIP` | `Previous match`, `Next match`, `Match case`, `Close` | `이전 일치`, `다음 일치`, `대소문자 구분`, `닫기` | 단추의 툴팁 |
+| `REPLACE_BUTTON`, `REPLACE_ALL_BUTTON` | `Replace`, `Replace all` | `바꾸기`, `모두 바꾸기` | 단추 |
+| `FIND_UNAVAILABLE_NO_QUERY` | `Unavailable (No search text)` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
+| `FIND_UNAVAILABLE_SEARCHING` | `Unavailable (Searching)` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
+| `FIND_UNAVAILABLE_NO_MATCH` | `Unavailable (No matches)` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
+
+`쓸 수 없음(이유)`의 틀은 `ux.md` 3절의 선언된 짝이다. 키트는 `hbs_schema`를 모르므로 짝과 같은지는
+조립의 시험이 본다(`hbstudio` `tests\lang`).
 
 할 수 없는 단추는 숨기지 않고 이유와 함께 꺼 둔다(FB-3, `ux.md` 3절).
 
@@ -1591,7 +1597,7 @@ Windows의 그림과 같다. 임시 글꼴(`FONT_FAMILY`)이 고정 폭이거나
 
 ```rust
 pub const PICKER_MAX_ROWS: usize = 12;                 // 목록이 넘기기 전까지 보이는 행. 우리가 정함
-pub const PICKER_SEARCHING: &str = "찾는 중";
+pub const PICKER_SEARCHING: UiPhrase;                 // "Searching" / "찾는 중"
 pub struct PickerItem { pub id: SharedString, pub label: SharedString, pub detail: Option<SharedString>,
     pub hint: Option<SharedString>, pub matches: Vec<Range<usize>>, pub disabled_reason: Option<SharedString> }
 impl PickerItem { pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> PickerItem; }
@@ -1983,8 +1989,11 @@ pub struct TabFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub selected
     pub dirty_mark: Option<Bounds<Pixels>>, pub close_mark: Option<Bounds<Pixels>> }      // Some = 그 프레임에 그림
 pub struct TabStripFrame { pub tabs: Vec<TabFrame>, pub dirty_before: bool, pub dirty_after: bool }   // + Default
 pub enum TabItemError { EmptyLabel { index: usize } }                           // + Copy, Display, Error
-pub const TAB_DIRTY_TOOLTIP: &str = "저장 안 됨";
-pub const TAB_CLOSE_TOOLTIP: &str = "닫기";
+pub const TAB_DIRTY_TOOLTIP: UiPhrase;                // "Unsaved" / "저장 안 됨" (ux.md 3)
+pub const TAB_CLOSE_TOOLTIP: UiPhrase;                // "Close" / "닫기"
+pub const TAB_PREVIOUS_TOOLTIP: UiPhrase;             // "Previous tab" / "이전 탭"
+pub const TAB_NEXT_TOOLTIP: UiPhrase;                 // "Next tab" / "다음 탭"
+pub const TAB_EMPTY: UiPhrase;                        // "No tabs" / "탭 없음"
 impl EventEmitter<TabCloseRequested> for TabBar {}
 impl TabBar {
     pub fn items(&self) -> &[TabItem];
@@ -2282,9 +2291,9 @@ impl Decorations {
 
 // 메뉴와 키 (src/editor/completion.rs)
 pub const MENU_ITEMS_MAX: usize = 200;                  // ux.md 4.8
-pub const MENU_LEFT_OUT: &str = "더 있음";
-pub const MARK_STALE_LABEL: &str = "낡음";
-pub fn mark_more_lines_text(more: usize) -> String;     // "외 {more}줄"
+pub const MENU_LEFT_OUT: UiPhrase;                      // "More" / "더 있음"
+pub const MARK_STALE_LABEL: UiPhrase;                   // "Stale" / "낡음" (ux.md 3)
+pub fn mark_more_lines_text(language: UiLanguage, more: usize) -> String; // "{more} more lines" / "외 {more}줄"
 pub struct MenuItem { pub label: SharedString, pub detail: Option<SharedString>,
     pub help: Option<SharedString>, pub note: Option<SharedString> }
 pub enum MenuPurpose { Completion, QuickFix }                                    // + Copy
@@ -2812,3 +2821,29 @@ S2-G1이 본문을 쓰며 같은 폴더에 `held.rs`(쥔 장식과 기억한 편
 TextFrame은 뷰가 그리는 상태 글을 받아 같은 문자열을 표시 요소와 paint 기록에 쓴다. 뷰가 새 프레임을 만들면 기록도 새로 시작하며, 칠할 면적이 있는 요소만 기록한다. 대화의 사용량과 검토의 선택한 조각 메모를 머리 없는 창에서 대조한다.
 
 Picker::activate_index는 현재 목록 안의 활성 가능한 행을 강조한다. 번역 뒤에도 같은 항목이 남으면 부모가 그 위치를 보존한다.
+
+## 7단계 · 두 언어의 고정 문구와 그린 글 (S7-LANG2)
+
+키트가 그리는 고정 문구는 모두 영어와 한국어의 짝이고, 창의 언어(`UiStyle::language`)로 고른다. 언어가 바뀌면 열린 부품(찾기 막대, 자리 문구, 열린 툴팁, 콤보 상자와 고르기 목록의 상태 줄)이 다시 열지 않아도 바뀐다(UI-14, ACC-7.5).
+
+```rust
+pub struct UiPhrase { pub english: &'static str, pub korean: &'static str }  // + Copy, Eq, Hash
+impl UiPhrase {
+    pub const fn new(english: &'static str, korean: &'static str) -> Self; // 빈 낱말은 컴파일 오류
+    pub const fn text(self, language: UiLanguage) -> &'static str;
+}
+pub fn text_selector(text: &str) -> String;                       // "text:{text}"
+pub fn painted_text(text: impl Into<SharedString>) -> gpui::Div;  // 글과 그 선택자를 단 요소
+impl Tooltip {
+    pub fn localized(english: impl Into<SharedString>, korean: impl Into<SharedString>,
+                     appearance: Entity<UiAppearance>, cx: &mut Context<Self>) -> Self;
+    pub fn text_in(&self, language: UiLanguage) -> &str;
+}
+pub const COMBOBOX_SEARCHING: UiPhrase;      // "Searching" / "찾는 중"
+pub const COMBOBOX_NO_CANDIDATES: UiPhrase;  // "No candidates" / "후보 없음"
+pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
+```
+
+- **그린 글의 선택자.** 키트가 그리는 고정 문구, 툴팁의 글, 글 단추(아이콘만 있는 단추는 빼고), 비어 있는 입력 칸의 자리 문구, 고르기 목록의 행과 이유는 `text_selector(글)`을 디버그 선택자로 단다. 창 없는 시험은 `debug_bounds`로 그 글이 마지막 프레임에 그려졌는지 읽는다. 상태 표(`StatusLabel`)는 지금처럼 `status:{아이콘}:{글}`이다. 탭은 `tab:{라벨}`, 탭의 닫기 표시는 `tab-close:{라벨}`을 단다.
+- **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. `Display`는 한국어다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다.
+- **고정 어휘.** 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절에 든 것(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)이 선언된 짝과 같은지는 `hbstudio`의 시험이 본다.

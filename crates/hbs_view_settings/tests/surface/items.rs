@@ -134,14 +134,16 @@ fn settings_table() -> SpecTable {
 #[test]
 fn the_categories_equal_their_hand_written_copy_and_the_words_of_ux_11() {
     assert_eq!(
-        SETTINGS_CATEGORIES,
+        SETTINGS_CATEGORIES.map(|(category, word)| (category, [word.english, word.korean])),
         [
-            (SettingsCategory::Appearance, "모양"),
-            (SettingsCategory::Agents, "에이전트")
+            (SettingsCategory::Appearance, ["Appearance", "모양"]),
+            (SettingsCategory::Agents, ["Agents", "에이전트"])
         ]
     );
+    // ux.md is written in Korean: the Korean words are its words.
     let screen = section(UX, UX_11);
     for (_, word) in SETTINGS_CATEGORIES {
+        let word = word.korean;
         assert!(screen.contains(&format!("\"{word}\"(")), "{word}");
     }
 }

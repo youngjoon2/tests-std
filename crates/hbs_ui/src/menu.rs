@@ -17,6 +17,8 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 // A compact floating list shows eight rows before scrolling. This is a kit choice,
 // not an upstream measurement or a limit on the number of supplied entries.
 const VISIBLE_MENU_ROWS: usize = 8;
+/// What an open menu without entries shows.
+pub const MENU_EMPTY: crate::UiPhrase = crate::UiPhrase::new("No items", "항목 없음");
 
 #[derive(Clone, Debug)]
 pub struct MenuEntry {
@@ -431,7 +433,7 @@ impl Render for Menu {
                         .flex()
                         .items_center()
                         .text_color(theme.color(Token::TextMuted))
-                        .child("항목 없음"),
+                        .child(crate::painted_text(MENU_EMPTY.text(style.language))),
                 );
             } else {
                 popup = popup.child(

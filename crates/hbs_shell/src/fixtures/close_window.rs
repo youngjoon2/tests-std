@@ -9,23 +9,37 @@
 
 /// The window-close confirmation as plain parts, to compare with the `ModalSpec` the shell
 /// shows: `initial` is the index of the answer focused when it is shown and `cancel` the one
-/// `escape` chooses.
+/// `escape` chooses. The title and the answers are `[English, Korean]` (ADR 0037 A); the
+/// messages are the Korean ones, and `english_messages` the English ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CloseWindow {
-    pub title: &'static str,
-    pub choices: [&'static str; 3],
+    pub title: [&'static str; 2],
+    pub choices: [[&'static str; 2]; 3],
     pub initial: usize,
     pub cancel: usize,
     /// How many titles the message names before `외 {n}개`.
     pub names_max: usize,
     /// The titles of the dirty tabs in strip order, and the message for them.
     pub messages: Vec<(Vec<&'static str>, &'static str)>,
+    /// The English message for the titles of the same row of `messages`.
+    pub english_messages: Vec<&'static str>,
 }
 
 pub fn expected_close_window() -> CloseWindow {
     CloseWindow {
-        title: "저장 안 된 변경",
-        choices: ["모두 저장", "저장 안 함", "취소"],
+        title: ["Unsaved changes", "저장 안 된 변경"],
+        choices: [
+            ["Save all", "모두 저장"],
+            ["Discard", "저장 안 함"],
+            ["Cancel", "취소"],
+        ],
+        english_messages: vec![
+            "Save changes to '벤치 시험 1.hbt'?",
+            "Save changes to '가.hbt', '나.hbt', '다.hbt', '라.hbt', '마.hbt', '바.hbt', \
+             '사.hbt', 'settings.toml'?",
+            "Save changes to '가.hbt', '나.hbt', '다.hbt', '라.hbt', '마.hbt', '바.hbt', \
+             '사.hbt', '아.hbt' and 3 more?",
+        ],
         initial: 2,
         cancel: 2,
         names_max: 8,

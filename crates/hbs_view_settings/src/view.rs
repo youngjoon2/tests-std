@@ -63,11 +63,27 @@ pub enum SettingsViewEvent {
     /// A field of the window (the search field, a text field, the theme mode's combo box) did
     /// not take an edit of the user (the kit's `Rejected`; the field is as it was). The text
     /// says which field and why: [`field_failure_text`] of the field's name and the kit's text
-    /// (`hbs_view_settings.md` 49.16; package S2-RF-G). The assembly shows it as a notice.
-    FieldRejected(SharedString),
+    /// (`hbs_view_settings.md` 49.16; package S2-RF-G), `[English, Korean]` (ADR 0037 A), so
+    /// the assembly shows the notice in the language of the window and after a change of it.
+    FieldRejected([SharedString; 2]),
     /// A field of the window could not draw its text (the kit's `RenderFailed`), in the same
-    /// form. The assembly shows it as a notice.
-    RenderFailed(SharedString),
+    /// form. The kit's own text is given once and stands in both. The assembly shows it as a
+    /// notice.
+    RenderFailed([SharedString; 2]),
+}
+
+/// The name of the search field in notices: its placeholder in both languages.
+const SEARCH_FIELD: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Search settings", SETTINGS_SEARCH_PLACEHOLDER);
+
+/// `[English, Korean]` of [`field_failure_text`] for the field named `field` and the kit's
+/// words `kit` in each language.
+fn field_failure_texts(
+    field: hbs_ui::UiPhrase,
+    kit: impl Fn(hbs_ui::UiLanguage) -> String,
+) -> [SharedString; 2] {
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+        .map(|language| field_failure_text(field.text(language), &kit(language)).into())
 }
 
 // The Tab order of the window (49.3 item 4) [ours]: the search field, the two categories,
@@ -531,13 +547,7 @@ impl SettingsView {
                 .iter()
                 .map(|(category, label)| CategoryFrame {
                     category: *category,
-                    label: SharedString::from(language.label(
-                        match category {
-                            SettingsCategory::Appearance => "Appearance",
-                            SettingsCategory::Agents => "Agents",
-                        },
-                        label,
-                    )),
+                    label: SharedString::from(label.text(language)),
                     chosen: *category == self.category,
                 })
                 .collect(),
@@ -569,12 +579,13 @@ impl SettingsView {
             // A refused edit of the user, or the refused emptying of a category chosen while the
             // field composes (`choose`): a notice (49.16).
             TextInputEvent::Rejected(error) => {
-                let text = field_failure_text(SETTINGS_SEARCH_PLACEHOLDER, &error.to_string());
-                cx.emit(SettingsViewEvent::FieldRejected(text.into()));
+                let texts =
+                    field_failure_texts(SEARCH_FIELD, |language| error.message_in(language));
+                cx.emit(SettingsViewEvent::FieldRejected(texts));
             }
             TextInputEvent::RenderFailed(message) => {
-                let text = field_failure_text(SETTINGS_SEARCH_PLACEHOLDER, message);
-                cx.emit(SettingsViewEvent::RenderFailed(text.into()));
+                let texts = field_failure_texts(SEARCH_FIELD, |_| message.to_string());
+                cx.emit(SettingsViewEvent::RenderFailed(texts));
             }
             // `Enter` searches nothing more.
             TextInputEvent::Changed(_) | TextInputEvent::Confirmed(_) => {}
@@ -589,14 +600,14 @@ impl SettingsView {
             control.own_refusals -= 1;
             return;
         }
-        let text = field_failure_text(control.item.label, &error.to_string());
-        cx.emit(SettingsViewEvent::FieldRejected(text.into()));
+        let texts = field_failure_texts(control.item.name(), |language| error.message_in(language));
+        cx.emit(SettingsViewEvent::FieldRejected(texts));
     }
 
     /// The field of item `index` could not draw its text (49.16): a notice with the item's name.
     fn field_render_failed(&mut self, index: usize, message: &str, cx: &mut Context<Self>) {
-        let text = field_failure_text(self.controls[index].item.label, message);
-        cx.emit(SettingsViewEvent::RenderFailed(text.into()));
+        let texts = field_failure_texts(self.controls[index].item.name(), |_| message.to_owned());
+        cx.emit(SettingsViewEvent::RenderFailed(texts));
     }
 
     /// The user's change of a field's text: it is the user's edit unless it is what the view
@@ -1160,7 +1171,7 @@ impl Render for SettingsView {
                     .child(
                         Button::new(
                             "settings-bench-safe",
-                            "안전 상태로",
+                            style.language.label("Make safe", "안전 상태로"),
                             &self.bench_focus,
                             self.appearance.clone(),
                         )

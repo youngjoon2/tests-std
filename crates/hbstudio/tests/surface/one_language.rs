@@ -1,0 +1,762 @@
+//! The detector of screen text in one language only (S7-LANG2, ACC-7.5; decisions 84.5).
+//!
+//! It reads the product source (not the tests, not the `fixtures` feature) of the crates that
+//! draw this package's screens and lists every Korean literal that has no English beside it.
+//! A Korean literal stands beside its English when:
+//!
+//! - it is the second operand after an English literal: `("Find", "찾기")`,
+//!   `lang.label("Searching", "찾는 중")`, `ui_format!(lang, "{n} more", "외 {n}개")`. An
+//!   English operand is a non-empty literal without Hangul that is not an id such as
+//!   `hbstudio.panel.run`;
+//! - it initializes a constant (`const NAME: T = "…";`) whose every use is such a second
+//!   operand;
+//! - it is the value of a field `name:` in braces that also set `english_name:`.
+//!
+//! A Korean constant of any crate used without its English in a scanned crate is listed too.
+//! The detector is lexical: it does not know what is drawn. It errs towards listing, and a
+//! listed literal is made a pair, never excused.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// The crates whose screen text this package owns (`scope.txt`).
+const SCANNED: [&str; 9] = [
+    "hbs_ui",
+    "hbs_shell",
+    "hbs_view_settings",
+    "hbs_view_source",
+    "hbs_view_run",
+    "hbs_view_bench",
+    "hbs_view_monitor",
+    "hbs_view_welcome",
+    "hbstudio",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Str,
+    Char,
+    Ident,
+    Punct,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Token<'a> {
+    kind: Kind,
+    text: &'a str,
+    line: usize,
+    start: usize,
+    end: usize,
+}
+
+impl Token<'_> {
+    fn is(&self, punct: &str) -> bool {
+        self.kind == Kind::Punct && self.text == punct
+    }
+    fn ident(&self, name: &str) -> bool {
+        self.kind == Kind::Ident && self.text == name
+    }
+}
+
+fn hangul(text: &str) -> bool {
+    text.chars()
+        .any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c) || ('\u{3131}'..='\u{318E}').contains(&c))
+}
+
+/// The literals, identifiers and punctuation of `src`; comments and white space are dropped.
+fn tokens(src: &str) -> Vec<Token<'_>> {
+    let b = src.as_bytes();
+    let n = b.len();
+    let word_before = |k: usize| k > 0 && (b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_');
+    let mut out = Vec::new();
+    let (mut i, mut line) = (0, 1);
+    while i < n {
+        let c = b[i];
+        if c == b'\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
+        if c.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b[i..].starts_with(b"//") {
+            i = src[i..].find('\n').map_or(n, |k| i + k);
+            continue;
+        }
+        if b[i..].starts_with(b"/*") {
+            let (mut depth, mut j) = (1, i + 2);
+            while j < n && depth > 0 {
+                if b[j..].starts_with(b"/*") {
+                    depth += 1;
+                    j += 2;
+                } else if b[j..].starts_with(b"*/") {
+                    depth -= 1;
+                    j += 2;
+                } else {
+                    line += usize::from(b[j] == b'\n');
+                    j += 1;
+                }
+            }
+            i = j;
+            continue;
+        }
+        // A raw string: `r"…"`, `r#"…"#`, `br"…"`.
+        if !word_before(i) && (c == b'r' || (c == b'b' && b.get(i + 1) == Some(&b'r'))) {
+            let mut j = i + if c == b'b' { 2 } else { 1 };
+            let hashes = b[j..].iter().take_while(|&&h| h == b'#').count();
+            j += hashes;
+            if b.get(j) == Some(&b'"') {
+                let body = j + 1;
+                let mut k = body;
+                let close = loop {
+                    match src[k..].find('"') {
+                        Some(at)
+                            if b[k + at + 1..]
+                                .iter()
+                                .take(hashes)
+                                .filter(|&&h| h == b'#')
+                                .count()
+                                == hashes =>
+                        {
+                            break k + at;
+                        }
+                        Some(at) => k += at + 1,
+                        None => break n,
+                    }
+                };
+                let text = &src[body..close];
+                let end = (close + 1 + hashes).min(n);
+                out.push(Token {
+                    kind: Kind::Str,
+                    text,
+                    line,
+                    start: i,
+                    end,
+                });
+                line += text.matches('\n').count();
+                i = end;
+                continue;
+            }
+        }
+        // A string or a byte string.
+        if c == b'"' || (c == b'b' && b.get(i + 1) == Some(&b'"') && !word_before(i)) {
+            let body = i + if c == b'b' { 2 } else { 1 };
+            let mut j = body;
+            while j < n && b[j] != b'"' {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            let close = j.min(n);
+            let text = &src[body..close];
+            let end = (close + 1).min(n);
+            out.push(Token {
+                kind: Kind::Str,
+                text,
+                line,
+                start: i,
+                end,
+            });
+            line += text.matches('\n').count();
+            i = end;
+            continue;
+        }
+        // A character literal, or the quote of a lifetime.
+        if c == b'\'' {
+            let rest = &src[i + 1..];
+            let mut chars = rest.char_indices();
+            let literal = match chars.next() {
+                Some((_, '\\')) => chars
+                    .nth(1)
+                    .and_then(|(at, _)| rest[at..].find('\'').map(|k| at + k))
+                    .filter(|&k| k < 12),
+                Some((_, ch)) if ch != '\'' && rest[ch.len_utf8()..].starts_with('\'') => {
+                    Some(ch.len_utf8())
+                }
+                _ => None,
+            };
+            match literal {
+                Some(k) => {
+                    out.push(Token {
+                        kind: Kind::Char,
+                        text: &rest[..k],
+                        line,
+                        start: i,
+                        end: i + 1 + k + 1,
+                    });
+                    i += k + 2;
+                }
+                None => i += 1,
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == b'_' {
+            let len = b[i..]
+                .iter()
+                .take_while(|&&w| w.is_ascii_alphanumeric() || w == b'_')
+                .count();
+            out.push(Token {
+                kind: Kind::Ident,
+                text: &src[i..i + len],
+                line,
+                start: i,
+                end: i + len,
+            });
+            i += len;
+            continue;
+        }
+        let len = src[i..].chars().next().map_or(1, char::len_utf8);
+        out.push(Token {
+            kind: Kind::Punct,
+            text: &src[i..i + len],
+            line,
+            start: i,
+            end: i + len,
+        });
+        i += len;
+    }
+    out
+}
+
+/// The index of the token that closes the group `open` starts (`[`…`]`, `{`…`}`).
+fn group_end(toks: &[Token<'_>], open: usize, pair: (&str, &str)) -> usize {
+    let mut depth = 0usize;
+    for (k, t) in toks.iter().enumerate().skip(open) {
+        if t.is(pair.0) {
+            depth += 1;
+        } else if t.is(pair.1) {
+            depth -= 1;
+            if depth == 0 {
+                return k;
+            }
+        }
+    }
+    toks.len()
+}
+
+/// An item built only for tests or the `fixtures` feature: its byte range, and for a module
+/// declared with `;` its name and `#[path]`.
+struct Gated<'a> {
+    start: usize,
+    end: usize,
+    module: Option<&'a str>,
+    path: Option<&'a str>,
+}
+
+fn gated<'a>(toks: &[Token<'a>]) -> Vec<Gated<'a>> {
+    let n = toks.len();
+    let mut out = Vec::new();
+    for idx in 0..n {
+        if !(toks[idx].is("#") && toks.get(idx + 1).is_some_and(|t| t.is("["))) {
+            continue;
+        }
+        let close = group_end(toks, idx + 1, ("[", "]"));
+        let attr = &toks[idx + 1..close.min(n)];
+        if !attr.get(1).is_some_and(|t| t.ident("cfg")) {
+            continue;
+        }
+        let test = attr.iter().any(|t| t.ident("test"))
+            || attr
+                .iter()
+                .any(|t| t.kind == Kind::Str && t.text == "fixtures");
+        if !test || attr.iter().any(|t| t.ident("not")) {
+            continue;
+        }
+        let mut m = close + 1;
+        let mut path = None;
+        while m + 1 < n && toks[m].is("#") && toks[m + 1].is("[") {
+            let end = group_end(toks, m + 1, ("[", "]"));
+            if toks.get(m + 2).is_some_and(|t| t.ident("path")) {
+                path = toks[m + 2..end.min(n)]
+                    .iter()
+                    .find(|t| t.kind == Kind::Str)
+                    .map(|t| t.text);
+            }
+            m = end + 1;
+        }
+        let mut q = m;
+        while q < n && !(toks[q].is("{") || toks[q].is(";")) {
+            q += 1;
+        }
+        if q < n && toks[q].is(";") {
+            let module = toks[m.min(q)..q]
+                .iter()
+                .position(|t| t.ident("mod"))
+                .and_then(|p| toks.get(m + p + 1))
+                .map(|t| t.text);
+            out.push(Gated {
+                start: toks[idx].start,
+                end: toks[q].end,
+                module,
+                path,
+            });
+            continue;
+        }
+        let end = group_end(toks, q, ("{", "}"));
+        out.push(Gated {
+            start: toks[idx].start,
+            end: toks.get(end).map_or(usize::MAX, |t| t.end),
+            module: None,
+            path: None,
+        });
+    }
+    out
+}
+
+/// The byte ranges of `use` declarations.
+fn uses(toks: &[Token<'_>]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        let item_start = i == 0
+            || [";", "}", "{", "]", ")"].iter().any(|p| toks[i - 1].is(p))
+            || toks[i - 1].ident("pub");
+        if t.ident("use") && item_start {
+            let end = toks[i..]
+                .iter()
+                .position(|t| t.is(";"))
+                .map_or(usize::MAX, |k| toks[i + k].end);
+            out.push((t.start, end));
+        }
+    }
+    out
+}
+
+fn inside(pos: usize, ranges: &[(usize, usize)]) -> bool {
+    ranges.iter().any(|&(a, b)| a <= pos && pos < b)
+}
+
+/// The Korean constants `const NAME: T = "…";` outside the test ranges, as (name, the
+/// literal's start).
+fn korean_defs<'a>(toks: &[Token<'a>], tests: &[(usize, usize)]) -> Vec<(&'a str, usize)> {
+    let mut out = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        if !(t.ident("const") || t.ident("static")) || inside(t.start, tests) {
+            continue;
+        }
+        let Some(name) = toks.get(i + 1).filter(|t| t.kind == Kind::Ident) else {
+            continue;
+        };
+        let Some(j) = toks[i + 2..]
+            .iter()
+            .position(|t| t.is("=") || t.is(";") || t.is("{"))
+            .map(|k| i + 2 + k)
+        else {
+            continue;
+        };
+        if toks[j].is("=")
+            && toks
+                .get(j + 1)
+                .is_some_and(|t| t.kind == Kind::Str && hangul(t.text))
+            && toks.get(j + 2).is_some_and(|t| t.is(";"))
+        {
+            out.push((name.text, toks[j + 1].start));
+        }
+    }
+    out
+}
+
+/// The first token of the path `a::b::token` ends with.
+fn path_start(toks: &[Token<'_>], i: usize) -> usize {
+    let mut j = i;
+    while j >= 3 && toks[j - 1].is(":") && toks[j - 2].is(":") && toks[j - 3].kind == Kind::Ident {
+        j -= 3;
+    }
+    j
+}
+
+/// Words a person reads in English: not empty, no Hangul, not an id.
+fn english(text: &str) -> bool {
+    let id = text
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.:/-".contains(c))
+        && text.chars().any(|c| "_.:/-".contains(c));
+    !text.is_empty() && !hangul(text) && !id
+}
+
+/// The token is the operand after `, ` that follows an English literal (with any `.name()`
+/// calls on it).
+fn paired_before(toks: &[Token<'_>], i: usize) -> bool {
+    let j = path_start(toks, i);
+    if !(j >= 2 && toks[j - 1].is(",")) {
+        return false;
+    }
+    let mut k = j - 2;
+    while k >= 3
+        && toks[k].is(")")
+        && toks[k - 1].is("(")
+        && toks[k - 2].kind == Kind::Ident
+        && toks[k - 3].is(".")
+    {
+        k -= 4;
+    }
+    toks[k].kind == Kind::Str && english(toks[k].text)
+}
+
+/// The token is the value of `field:` in braces that also set `english_field:` to an English
+/// literal or a name.
+fn sibling_english(toks: &[Token<'_>], i: usize) -> bool {
+    let j = path_start(toks, i);
+    if !(j >= 2
+        && toks[j - 1].is(":")
+        && toks[j - 2].kind == Kind::Ident
+        && (j < 3 || !toks[j - 3].is(":")))
+    {
+        return false;
+    }
+    let field = format!("english_{}", toks[j - 2].text);
+    let mut depth = 0usize;
+    let mut k = j.saturating_sub(3);
+    let open = loop {
+        let t = toks[k];
+        if [")", "]", "}"].iter().any(|p| t.is(p)) {
+            depth += 1;
+        } else if ["(", "[", "{"].iter().any(|p| t.is(p)) {
+            if depth == 0 {
+                break Some(k);
+            }
+            depth -= 1;
+        }
+        if k == 0 {
+            break None;
+        }
+        k -= 1;
+    };
+    let Some(open) = open.filter(|&k| toks[k].is("{")) else {
+        return false;
+    };
+    let mut depth = 0usize;
+    for m in open + 1..toks.len() {
+        let t = toks[m];
+        if ["(", "[", "{"].iter().any(|p| t.is(p)) {
+            depth += 1;
+        } else if [")", "]", "}"].iter().any(|p| t.is(p)) {
+            if depth == 0 {
+                return false;
+            }
+            depth -= 1;
+        } else if depth == 0 && t.ident(&field) && toks.get(m + 1).is_some_and(|t| t.is(":")) {
+            return toks.get(m + 2).is_some_and(|v| {
+                (v.kind == Kind::Str && !hangul(v.text)) || v.kind == Kind::Ident
+            });
+        }
+    }
+    false
+}
+
+/// A product source file, read.
+struct Source {
+    path: PathBuf,
+    text: String,
+}
+
+fn crates_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crates folder")
+        .to_path_buf()
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .map(|entry| entry.expect("a folder entry").path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The files of `crate_name/src` that the product builds: those of modules gated on `test` or
+/// the `fixtures` feature are left out.
+fn product_sources(crate_name: &str) -> Vec<Source> {
+    let root = crates_dir().join(crate_name).join("src");
+    let mut paths = Vec::new();
+    rust_files(&root, &mut paths);
+    let read: Vec<Source> = paths
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            Source { path, text }
+        })
+        .collect();
+    let mut left_out: Vec<PathBuf> = Vec::new();
+    for source in &read {
+        let dir = source.path.parent().expect("a source folder");
+        let stem = source
+            .path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        let sub = if ["lib", "main", "mod"].contains(&stem) {
+            dir.to_path_buf()
+        } else {
+            dir.join(stem)
+        };
+        for gate in gated(&tokens(&source.text)) {
+            match (gate.path, gate.module) {
+                (Some(path), _) => left_out.push(dir.join(path)),
+                (None, Some(name)) => {
+                    left_out.push(sub.join(format!("{name}.rs")));
+                    left_out.push(sub.join(name));
+                }
+                (None, None) => {}
+            }
+        }
+    }
+    read.into_iter()
+        .filter(|source| !left_out.iter().any(|gone| source.path.starts_with(gone)))
+        .collect()
+}
+
+/// One literal or constant use with no English beside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Finding {
+    file: String,
+    line: usize,
+    text: String,
+}
+
+/// What `text` (the file `file`) shows in one language only; `korean` holds the names of the
+/// Korean constants of every crate.
+fn scan(file: &str, text: &str, korean: &HashSet<String>) -> Vec<Finding> {
+    let toks = tokens(text);
+    let tests: Vec<(usize, usize)> = gated(&toks).iter().map(|g| (g.start, g.end)).collect();
+    let used = uses(&toks);
+    let defs: HashSet<usize> = korean_defs(&toks, &tests)
+        .into_iter()
+        .map(|(_, at)| at)
+        .collect();
+    let mut out = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        if inside(t.start, &tests) {
+            continue;
+        }
+        let listed = match t.kind {
+            Kind::Str | Kind::Char if hangul(t.text) => {
+                !(paired_before(&toks, i) || sibling_english(&toks, i) || defs.contains(&t.start))
+            }
+            Kind::Ident if korean.contains(t.text) => {
+                !(inside(t.start, &used)
+                    || (i >= 1 && (toks[i - 1].ident("const") || toks[i - 1].ident("static")))
+                    || paired_before(&toks, i)
+                    || sibling_english(&toks, i))
+            }
+            _ => false,
+        };
+        if listed {
+            out.push(Finding {
+                file: file.to_owned(),
+                line: t.line,
+                text: t.text.chars().take(80).collect(),
+            });
+        }
+    }
+    out
+}
+
+/// The product sources of every crate, and the names of their Korean constants.
+struct Tree {
+    scanned: Vec<(String, Source)>,
+    korean: HashSet<String>,
+}
+
+fn tree() -> &'static Tree {
+    static TREE: OnceLock<Tree> = OnceLock::new();
+    TREE.get_or_init(|| {
+        let mut names: Vec<String> = std::fs::read_dir(crates_dir())
+            .expect("the crates folder")
+            .map(|entry| entry.expect("a crate folder").path())
+            .filter(|path| path.join("src").is_dir())
+            .filter_map(|path| path.file_name().and_then(|n| n.to_str()).map(str::to_owned))
+            .collect();
+        names.sort();
+        assert!(SCANNED.iter().all(|name| names.iter().any(|n| n == name)));
+        let mut korean = HashSet::new();
+        let mut scanned = Vec::new();
+        for name in names {
+            for source in product_sources(&name) {
+                let toks = tokens(&source.text);
+                let tests: Vec<(usize, usize)> =
+                    gated(&toks).iter().map(|g| (g.start, g.end)).collect();
+                korean.extend(
+                    korean_defs(&toks, &tests)
+                        .into_iter()
+                        .map(|(n, _)| n.to_owned()),
+                );
+                if SCANNED.contains(&name.as_str()) {
+                    scanned.push((name.clone(), source));
+                }
+            }
+        }
+        Tree { scanned, korean }
+    })
+}
+
+fn relative(source: &Source) -> String {
+    source
+        .path
+        .strip_prefix(crates_dir())
+        .unwrap_or(&source.path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Catches screen text in one language only in the scanned crates: a Korean literal or
+/// constant with no English beside it (ACC-7.5, the device of decisions 84.5).
+#[test]
+fn the_screen_crates_show_no_text_in_korean_only() {
+    let tree = tree();
+    assert!(tree.scanned.len() > 100, "{} files", tree.scanned.len());
+    let found: Vec<Finding> = tree
+        .scanned
+        .iter()
+        .flat_map(|(_, source)| scan(&relative(source), &source.text, &tree.korean))
+        .collect();
+    assert!(
+        found.is_empty(),
+        "text in Korean only:\n{}",
+        found
+            .iter()
+            .map(|f| format!("{}:{}: {}", f.file, f.line, f.text))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// One place of the brief's table put back to its Korean-only text: the file, the paired text
+/// as it stands and the Korean-only text it had.
+const REVERTED: [(&str, &str, &str); 9] = [
+    (
+        "hbstudio/src/assembly_register.rs",
+        r#"bilingual("Source", "원문")?"#,
+        r#"line("원문")?"#,
+    ),
+    (
+        "hbstudio/src/assembly_register.rs",
+        r#"hbs_ui::UiPhrase::new("No matching files", "일치하는 파일 없음")"#,
+        r#""일치하는 파일 없음""#,
+    ),
+    (
+        "hbs_ui/src/editor/mod.rs",
+        r#"UiPhrase::new("Searching", "찾는 중")"#,
+        r#""찾는 중""#,
+    ),
+    (
+        "hbs_ui/src/tabs.rs",
+        r#"UiPhrase::new("No tabs", "탭 없음")"#,
+        r#""탭 없음""#,
+    ),
+    (
+        "hbs_ui/src/combobox.rs",
+        r#"crate::UiPhrase::new("No candidates", "후보 없음")"#,
+        r#""후보 없음""#,
+    ),
+    (
+        "hbs_view_settings/src/view.rs",
+        r#"style.language.label("Make safe", "안전 상태로")"#,
+        r#""안전 상태로""#,
+    ),
+    (
+        "hbstudio/src/assembly_stage5.rs",
+        r#"unavailable("No source test tab", "원문 테스트 탭 없음")"#,
+        r#"unavailable("원문 테스트 탭 없음")"#,
+    ),
+    (
+        "hbstudio/src/assembly_welcome.rs",
+        r#"hbs_ui::UiPhrase::new(
+                "Choose a folder for the new example project",
+                "새 예제 프로젝트를 만들 폴더 선택",
+            )"#,
+        r#""새 예제 프로젝트를 만들 폴더 선택""#,
+    ),
+    (
+        "hbs_shell/src/shell.rs",
+        r#""Layout restore error: {} · Default layout","#,
+        "",
+    ),
+];
+
+/// Catches a detector that does not see a place of the brief's table put back to Korean only:
+/// with each reverted text alone in an otherwise unchanged tree, the crate of that file has a
+/// listed line (the literal itself, or a use of the constant it now initializes).
+#[test]
+fn the_detector_lists_a_table_place_put_back_to_korean_only() {
+    let tree = tree();
+    for (file, paired, reverted) in REVERTED {
+        let (crate_name, source) = tree
+            .scanned
+            .iter()
+            .find(|(_, source)| relative(source) == file)
+            .unwrap_or_else(|| panic!("{file} is not scanned"));
+        assert_eq!(source.text.matches(paired).count(), 1, "{file}: {paired}");
+        let mutated = source.text.replacen(paired, reverted, 1);
+        let mut korean = tree.korean.clone();
+        let toks = tokens(&mutated);
+        let tests: Vec<(usize, usize)> = gated(&toks).iter().map(|g| (g.start, g.end)).collect();
+        korean.extend(
+            korean_defs(&toks, &tests)
+                .into_iter()
+                .map(|(n, _)| n.to_owned()),
+        );
+        let found: Vec<Finding> = tree
+            .scanned
+            .iter()
+            .filter(|(name, _)| name == crate_name)
+            .flat_map(|(_, other)| {
+                let text = if other.path == source.path {
+                    mutated.as_str()
+                } else {
+                    other.text.as_str()
+                };
+                scan(&relative(other), text, &korean)
+            })
+            .collect();
+        assert!(!found.is_empty(), "{file}: {reverted} is not listed");
+    }
+}
+
+/// Catches a detector that lists a pair, leaves out a Korean-only literal, or reads an id as
+/// English, on hand-written lines.
+#[test]
+fn the_detector_reads_pairs_ids_tests_and_fields() {
+    let korean = HashSet::from(["NAME_KO".to_owned()]);
+    let cases: [(&str, usize); 12] = [
+        (r#"fn f() { label("Find", "찾기"); }"#, 0),
+        (r#"fn f() { label("찾기"); }"#, 1),
+        (
+            r#"fn f() { ui_format!(lang, "{n} more", "외 {n}개", n); }"#,
+            0,
+        ),
+        (r#"fn f() { pair("tab-in-indent", "들여쓰기"); }"#, 1),
+        (r#"fn f() { pair("", "들여쓰기"); }"#, 1),
+        (r#"fn f() { x("Done".into(), "끝".into()); }"#, 0),
+        (
+            r#"const NAME_KO: &str = "이름"; fn f() { show(NAME_KO); }"#,
+            1,
+        ),
+        (
+            r#"const NAME_KO: &str = "이름"; fn f() { label("Name", NAME_KO); }"#,
+            0,
+        ),
+        (
+            r#"use a::NAME_KO; fn f() { label("Name", a::NAME_KO); }"#,
+            0,
+        ),
+        (
+            r#"fn f() { S { english_title: "Run", title: "실행" }; }"#,
+            0,
+        ),
+        (r#"#[cfg(test)] mod tests { fn t() { show("시험"); } }"#, 0),
+        ("fn f() { let c = '가'; let s = r#\"원문\"#; }", 2),
+    ];
+    for (code, listed) in cases {
+        assert_eq!(scan("case.rs", code, &korean).len(), listed, "{code}");
+    }
+}

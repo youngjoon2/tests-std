@@ -136,7 +136,12 @@ fn the_mark_table_equals_its_copy() {
 
 #[test]
 fn the_severity_words_equal_their_copy_and_are_the_words_of_ux_3() {
-    assert_eq!(SEVERITY_LABELS.to_vec(), expected_severity_labels());
+    // The words are the declared pairs of the fixed vocabulary; ux.md and the copy are Korean.
+    let korean: Vec<(Severity, &str)> = SEVERITY_LABELS
+        .iter()
+        .map(|(severity, word)| (*severity, word.phrase().korean))
+        .collect();
+    assert_eq!(korean, expected_severity_labels());
     let axis = |name: &str| -> Vec<String> {
         let row = UX
             .lines()
@@ -151,6 +156,7 @@ fn the_severity_words_equal_their_copy_and_are_the_words_of_ux_3() {
     assert_eq!(diagnostics, ["문제", "경고", "힌트"]);
     let verdicts = axis("판정");
     for (severity, word) in SEVERITY_LABELS {
+        let word = word.phrase().korean;
         match severity {
             Severity::Unresolved => assert!(
                 UX.lines().any(|line| line.starts_with("| 풀리지 않음 |")),
@@ -170,7 +176,16 @@ fn the_severity_words_equal_their_copy_and_are_the_words_of_ux_3() {
 
 #[test]
 fn the_fix_titles_equal_their_copy_and_cover_the_kinds_with_a_fix() {
-    assert_eq!(QUICK_FIX_TITLES.to_vec(), expected_quick_fix_titles());
+    let korean: Vec<(&str, &str)> = QUICK_FIX_TITLES
+        .iter()
+        .map(|(kind, title)| (*kind, title.korean))
+        .collect();
+    assert_eq!(korean, expected_quick_fix_titles());
+    assert!(
+        QUICK_FIX_TITLES
+            .iter()
+            .all(|(_, title)| !title.english.is_empty() && title.english != title.korean)
+    );
     let kinds: Vec<&str> = table_rows(SCRIPT, "## 24. 빠른 수정")
         .iter()
         .map(|row| code(row[0]))
@@ -193,9 +208,9 @@ fn texts() -> Vec<(&'static str, String)> {
         ("UNKNOWN_VALUE", UNKNOWN_VALUE.to_owned()),
         ("ITEM_PACK_UNKNOWN", ITEM_PACK_UNKNOWN.to_owned()),
         ("SAVED_BYTES", SAVED_BYTES.to_owned()),
-        ("LAYER_NAMES[Text]", LAYER_NAMES[0].1.to_owned()),
-        ("LAYER_NAMES[Registry]", LAYER_NAMES[1].1.to_owned()),
-        ("LAYER_NAMES[Bench]", LAYER_NAMES[2].1.to_owned()),
+        ("LAYER_NAMES[Text]", LAYER_NAMES[0].1.korean.to_owned()),
+        ("LAYER_NAMES[Registry]", LAYER_NAMES[1].1.korean.to_owned()),
+        ("LAYER_NAMES[Bench]", LAYER_NAMES[2].1.korean.to_owned()),
         ("LayerReason::NotThisKind", reason(LayerReason::NotThisKind)),
         ("LayerReason::NotToml", reason(LayerReason::NotToml)),
         (

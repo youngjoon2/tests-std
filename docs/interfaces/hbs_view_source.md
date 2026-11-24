@@ -276,8 +276,9 @@ S2-G2의 시험이 단언하지 않는 것(계획 G-16, 10.2): 장식이 없음,
 impl SourceServices { pub fn with_analysis(self, analysis: Entity<Analysis>) -> Self; }       // 진짜
 
 // 표(tables.rs, 9.3). 모두 진짜이고 순수하다
-pub const SEVERITY_LABELS: [(Severity, &str); 4];
-pub const QUICK_FIX_TITLES: [(&str /* 진단 종류의 철자 */, &str /* 제목 */); 6];
+pub const SEVERITY_LABELS: [(Severity, StatusWord); 4];   // ux.md 3의 선언된 짝(S7-LANG2)
+pub const QUICK_FIX_TITLES: [(&str /* 진단 종류의 철자 */, UiPhrase /* 두 언어의 제목 */); 6];
+pub fn quick_fix_title_in(lang: UiLanguage, kind: &str) -> &str;
 pub const HELP_NOT_GIVEN: &str;                                          // "제공 안 됨"
 pub fn token_kind(class: &TokenClass) -> Option<TokenKind>;
 pub fn mark_style(severity: Severity) -> MarkStyle;
@@ -290,7 +291,7 @@ pub fn quick_fix_menu_item(kind: &str) -> MenuItem;
 
 // 진단 띠와 그 글(strip.rs, 9.4, 9.9). 모두 진짜이고 순수하다
 pub const STRIP_PENDING, NO_ANALYSIS, UNKNOWN_VALUE, ITEM_PACK_UNKNOWN, SAVED_BYTES: &str;
-pub const LAYER_NAMES: [(CheckLayer, &str); 3];
+pub const LAYER_NAMES: [(CheckLayer, UiPhrase); 3];       // Text / 텍스트, ...
 pub enum StripKind { Pending, Count(Severity), Unavailable(CheckLayer), Stale(CheckLayer), Pack, VerifiedPack,
     UnsavedInputs }   // + Copy. VerifiedPack: 계약 변경 S3-CS 수정 회차
 pub struct StripItem { pub kind: StripKind, pub text: SharedString }
