@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 승인 | 2026-11-19 | 소유자(D2), 주도 세션(형식의 세부) | 확정된 결정 D2. 설계 [6장](../design/06-script-format.md), [부록 B](../design/appendix-b-format-candidates.md) |
+| 승인. 결정 5는 [ADR 0038](0038-csv-format-view-convert-import-export.md)이 바꿨다(2026-11-24) | 2026-11-19 | 소유자(D2), 주도 세션(형식의 세부) | 확정된 결정 D2. 설계 [6장](../design/06-script-format.md), [부록 B](../design/appendix-b-format-candidates.md) |
 
 ## 맥락
 

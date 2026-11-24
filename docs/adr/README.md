@@ -30,6 +30,7 @@ hbstudio의 결정 기록이다. "왜 지금의 방식인가"를 확인할 때 �
 | 0035 | [`0035-stages-4-to-7-in-one-codex-session.md`](0035-stages-4-to-7-in-one-codex-session.md) | 정리 꾸러미의 코드 몫과 4~7단계를 Codex 세션 하나(초기화한 w1:p2, ultra, `g1`, 가지 `pkg/S47-X`)가 한다. 단계마다 계획을 먼저 쓰고, 단계 끝마다 주도 세션이 검토해 차단을 고친 뒤 병합한다. 결함 장치의 면제와 보완은 이어진다. 장비 목록이 필요한 S4-N4, S4-N5는 하지 않는다 | 소유자 | 2026-11-23 | 승인 |
 | 0036 | [`0036-codex-session-reset-after-stage-5.md`](0036-codex-session-reset-after-stage-5.md) | S47-X의 Codex 세션은 5단계(검토와 수정 회차, main 병합까지)를 마친 뒤 초기화하고, 새 세션이 같은 가지에서 6단계부터 한다 | 소유자 | 2026-11-24 | 승인 |
 | 0037 | [`0037-ui-language-and-typing-free-authoring.md`](0037-ui-language-and-typing-free-authoring.md) | 화면과 명령줄의 글을 영어·한국어 두 벌로 하고 기본은 영어다(설정 10 `language`, `hbs.exe --lang`). 명령을 치지 않고 블록과 명령을 골라 넣고 폼으로 채워 시나리오를 쓸 수 있다. 둘 다 S47-X가 7단계 끝까지 한다 | 소유자 | 2026-11-24 | 승인 |
+| 0038 | [`0038-csv-format-view-convert-import-export.md`](0038-csv-format-view-convert-import-export.md) | 테스트를 `.hbt`와 옛 CSV 형식 두 보기로 토글해서 보고, 두 형식을 가져오고 내보내고 서로 변환한다. CSV는 보기·변환·입출력의 형식이고 편집·저장·실행은 `.hbt`다. 변환은 정확할 때만 하고 옮길 수 없는 것은 이유와 함께 거부한다. 옛 명령은 팩이 선언한 대응표로만 풀린다. ADR 0019의 결정 5를 바꾼다. S47-X가 7단계에 한다 | 소유자 | 2026-11-24 | 승인 |
 
 ## 옛 기록 0001~0015의 지금 상태
 
