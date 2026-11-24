@@ -92,11 +92,15 @@ pub struct ResultsFrame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsViewError {
     Unavailable(Arc<str>),
+    Run(hbs_runs::RunError),
+    Record(hbs_runs::ResultsError),
 }
 impl fmt::Display for ResultsViewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+            Self::Run(error) => error.fmt(f),
+            Self::Record(error) => error.fmt(f),
         }
     }
 }

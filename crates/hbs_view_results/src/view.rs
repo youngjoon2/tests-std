@@ -278,7 +278,7 @@ impl ResultsView {
         }
         let recorded = record
             .input_text(&row.step.input)
-            .map_err(|e| ResultsViewError::Unavailable(e.to_string().into()))?
+            .map_err(ResultsViewError::Record)?
             .ok_or_else(|| ResultsViewError::Unavailable("실행한 바이트 없음".into()))?;
         let number = self.services.navigator.update(cx, |nav, cx| {
             nav.request_line(path.clone(), recorded, row.step.line, cx)

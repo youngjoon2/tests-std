@@ -22,6 +22,27 @@ fn id(parts: &[&str]) -> SharedString {
 }
 
 impl Rows {
+    pub(super) fn add_energize_channels(&mut self, channels: &[hbs_workspace::ChannelKey]) {
+        for key in channels {
+            let [bench, device, endpoint, channel, role] = [
+                key.bench.as_str(),
+                key.device.as_str(),
+                key.endpoint.as_str(),
+                &key.channel,
+                key.role.as_str(),
+            ];
+            self.push(
+                None,
+                id(&["energize", bench, device, endpoint, channel, role]),
+                "통전 가능성 남음",
+                format!(
+                    "벤치 {bench} · 장비 {device} · 끝점 {endpoint} · 채널 {channel} · 역할 {role}"
+                ),
+                None,
+                Icon::Warning,
+            );
+        }
+    }
     fn push(
         &mut self,
         parent: Option<usize>,

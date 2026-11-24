@@ -69,6 +69,10 @@ fn clicking_the_visible_history_row_while_its_replacement_is_being_built_opens_i
             };
             v.history_event(&tree, &current, w, cx);
             assert_eq!(v.wanted.as_deref(), Some(Path::new(b)));
+            assert_eq!(
+                v.ask_removal(cx).unwrap_err().to_string(),
+                "쓸 수 없음(실행 이력을 읽는 중)"
+            );
         });
     });
 }

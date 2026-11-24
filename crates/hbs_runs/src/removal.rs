@@ -26,24 +26,22 @@ fn invalid(msg: impl Into<Arc<str>>) -> RunError {
     RunError::InvalidInput(msg.into())
 }
 pub(super) fn failure(e: CleanupError) -> RunError {
+    invalid(failure_reason(e))
+}
+fn failure_reason(e: CleanupError) -> String {
     match e {
-        CleanupError::OutsideSelection => invalid("이력의 삭제 대상과 다름"),
+        CleanupError::OutsideSelection => "이력의 삭제 대상과 다름".into(),
         CleanupError::UnexpectedEntry(p) => {
-            invalid(format!("실행 기록이 소유하지 않는 항목 · {}", p.display()))
+            format!("실행 기록이 소유하지 않는 항목 · {}", p.display())
         }
-        CleanupError::IdentityChanged(p) => {
-            invalid(format!("삭제 대상을 고른 뒤 바뀜 · {}", p.display()))
-        }
-        CleanupError::Pending { folder, cause } => invalid(format!(
+        CleanupError::IdentityChanged(p) => format!("삭제 대상을 고른 뒤 바뀜 · {}", p.display()),
+        CleanupError::Pending { folder, cause } => format!(
             "정리 중단 · {} · {}",
             folder.display(),
-            failure(*cause)
-        )),
-        CleanupError::Access { path, detail } => invalid(format!("{} · {detail}", path.display())),
-        CleanupError::Record(e) => invalid(format!(
-            "기록 확인 오류 · {}",
-            super::load::store_reason(&e)
-        )),
+            failure_reason(*cause)
+        ),
+        CleanupError::Access { path, detail } => format!("{} · {detail}", path.display()),
+        CleanupError::Record(e) => format!("기록 확인 오류 · {}", super::load::store_reason(&e)),
     }
 }
 impl Runs {

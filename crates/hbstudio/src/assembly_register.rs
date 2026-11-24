@@ -343,13 +343,15 @@ pub(super) fn registry(
     }
     let parts_bench = Rc::clone(parts);
     let station = models.station.clone();
+    let machine_root = models.machine_root.clone();
     registry.add_panel(Panel::new(
         "hbstudio.panel.bench",
         "벤치",
         Region::Left,
         move |w, cx| {
             let look = parts_bench.appearance(w, cx);
-            let view = cx.new(|cx| hbs_view_bench::BenchPanel::new(station, look, 0, cx));
+            let view =
+                cx.new(|cx| hbs_view_bench::BenchPanel::new(station, machine_root, look, 0, cx));
             *parts_bench.bench.borrow_mut() = Some(view.clone());
             view
         },
@@ -373,7 +375,7 @@ pub(super) fn registry(
         let panel = Rc::clone(parts);
         registry.add_panel(Panel::new(
             crate::PANEL_RUN,
-            "실행",
+            "실행·디버그",
             Region::Bottom,
             move |window, cx| {
                 let view = hbs_view_run::create_run_panel(

@@ -34,7 +34,7 @@ fn state(s: PackState) -> &'static str {
         PackState::Development => "개발 중",
         PackState::Changed => "허용 뒤 바뀜",
         PackState::NotEnabled => "허용 안 됨",
-        PackState::Enabled => "허용 기록",
+        PackState::Enabled => "명시 허용",
     }
 }
 fn place_name(place: PackPlace) -> &'static str {

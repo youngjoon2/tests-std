@@ -241,6 +241,30 @@ impl Settings {
     }
 }
 #[gpui::test]
+fn disconnected_bench_keeps_one_unavailable_reason_on_confirmation(cx: &mut TestAppContext) {
+    let root = hbs_testkit::scratch_dir("run-confirm-refusal");
+    let mut s = Settings::open(cx, &root.join("missing.exe"));
+    s.v.update(|_, cx| {
+        s.svc.context().update(cx, |context, cx| {
+            let settings = context.snapshot();
+            context.set(
+                settings.dut.clone(),
+                settings.bench.clone(),
+                Some(Target::Bench),
+                cx,
+            );
+        });
+    });
+    draw(&mut s.v);
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert_eq!(
+        frame.confirm,
+        Some(ConfirmState::Unavailable("벤치 연결 없음".into()))
+    );
+    assert_eq!(frame.confirm_label(), "쓸 수 없음(벤치 연결 없음)");
+}
+
+#[gpui::test]
 fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut TestAppContext) {
     let temp = hbs_testkit::scratch_dir("run-choices");
     let mut s = Settings::open(cx, &temp.join("missing.exe"));

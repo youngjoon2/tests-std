@@ -100,7 +100,7 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
 fn selecting_a_driver_requires_a_product_or_an_exact_machine_approval() {
     for (state, enabled, word) in [
         (PackState::Product, true, "제품 자리(확인됨)"),
-        (PackState::Enabled, true, "허용 기록"),
+        (PackState::Enabled, true, "명시 허용"),
         (PackState::ProductUnverified, false, "제품 자리(미검증)"),
         (PackState::NotEnabled, false, "허용 안 됨"),
         (PackState::Development, true, "개발 중"),

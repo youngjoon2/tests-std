@@ -39,7 +39,7 @@ impl ResultsView {
             .services
             .runs
             .update(cx, |runs, cx| runs.select_removal(&folder, cx))
-            .map_err(|e| error(&e.to_string()))?;
+            .map_err(ResultsViewError::Run)?;
         self.selecting_removal = true;
         cx.spawn(async move |view, cx| {
             let selected = task.await;

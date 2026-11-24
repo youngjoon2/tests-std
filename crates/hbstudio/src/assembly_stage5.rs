@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub(super) const PACKS: &str = "hbstudio.panel.packs";
 pub(super) const MONITOR: &str = "hbstudio.panel.monitor";
 pub(super) fn commands() -> impl Iterator<Item = (&'static str, &'static str)> {
-    [(PACKS, "팩 관리자 열기"), (MONITOR, "모니터 열기")]
+    [(PACKS, "팩: 관리자 열기"), (MONITOR, "벤치: 모니터 열기")]
         .into_iter()
         .chain(
             hbs_shell::DEBUG_COMMANDS

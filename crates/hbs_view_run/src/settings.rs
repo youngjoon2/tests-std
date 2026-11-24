@@ -467,7 +467,7 @@ impl RunSettingsView {
                 &self.services.context.read(cx).snapshot(),
             ) {
                 Ok(_) => launch::confirm_state(self.services.analysis.read(cx).run_inputs(id)),
-                Err(e) => ConfirmState::Unavailable(e.to_string().into()),
+                Err(RunPanelError::Unavailable(reason)) => ConfirmState::Unavailable(reason),
             }
         } else {
             ConfirmState::Unavailable("고른 테스트 범위 없음".into())
@@ -625,6 +625,11 @@ impl RunSettingsView {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
+        if event.keystroke.key == "escape" && modifiers == gpui::Modifiers::default() {
+            cx.emit(RunSettingsEvent::Close);
+            cx.stop_propagation();
+            return;
+        }
         if event.keystroke.key != "tab"
             || modifiers.control
             || modifiers.alt
@@ -724,10 +729,9 @@ impl Focusable for RunSettingsView {
         self.tree.focus_handle(cx)
     }
 }
-impl Render for RunSettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let style = self.appearance.read(cx).snapshot();
-        let label = match &self.frame.confirm {
+impl RunSettingsFrame {
+    pub fn confirm_label(&self) -> String {
+        match &self.confirm {
             Some(ConfirmState::Run) => "실행".into(),
             Some(ConfirmState::SaveAndRun) => "저장하고 실행".into(),
             Some(ConfirmState::Unavailable(r)) => format!("쓸 수 없음({r})"),
@@ -738,11 +742,16 @@ impl Render for RunSettingsView {
             }
             .into(),
             None => "찾는 중".into(),
-        };
+        }
+    }
+}
+impl Render for RunSettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
         let weak = cx.weak_entity();
         let confirm = Button::new(
             "run-confirm",
-            label,
+            self.frame.confirm_label(),
             &self.focus[0],
             self.appearance.clone(),
         )

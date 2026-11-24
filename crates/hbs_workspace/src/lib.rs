@@ -112,7 +112,7 @@ pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
     TomlError, excerpt, kind_of,
 };
-pub use hbs_machine_store::read::{StoreError, StoreRoot};
+pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).

@@ -91,6 +91,7 @@ pub struct ShellFrame {
     pub title_drag: Option<Rect>,
     pub controls: [Option<Rect>; 3],
     pub status: Option<Rect>,
+    pub context_choices: Option<([SharedString; 3], bool)>,
     pub active_panels: [Option<SharedString>; 5],
     pub title_token: Token,
     pub too_small: bool,
@@ -123,6 +124,7 @@ impl Default for ShellFrame {
             title_drag: None,
             controls: [None; 3],
             status: None,
+            context_choices: None,
             active_panels: std::array::from_fn(|_| None),
             title_token: Token::TitleBarBackground,
             too_small: false,
@@ -936,7 +938,7 @@ impl Shell {
                     .child(item.view.clone()),
             );
         }
-        let mut content = div().flex().size_full();
+        let mut content = div().flex().size_full().child(row.min_w_0().flex_1());
         if self.connected_bench.is_some() {
             content = content.child(
                 Button::new(
@@ -982,7 +984,7 @@ impl Shell {
         }
         place(
             self.status_focus
-                .element("status", style, content.child(row.min_w_0()))
+                .element("status", style, content)
                 .bg(style.theme.color(Token::StatusBarBackground))
                 .child(probe(self.frame.clone(), Probe::Status))
                 .child(
@@ -1093,6 +1095,7 @@ impl Render for Shell {
                 Token::TitleBarInactiveBackground
             },
             too_small: self.layout.too_small,
+            context_choices: self.choice_labels.clone(),
             // While a document tab is active no registered panel is shown at the center.
             active_panels: std::array::from_fn(|i| {
                 if i == CENTER && self.active_tab.is_some() {

@@ -94,17 +94,22 @@ pub enum StationError {
     NoSession,
     GenerationExhausted,
 }
+impl StationError {
+    pub fn reason(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::Unavailable(reason) => reason.to_string().into(),
+            Self::BenchDataStale => "현재 벤치 상태를 확인할 수 없음".into(),
+            Self::ManualUnavailable(reason) => reason.as_ref().into(),
+            Self::BenchPending => "벤치 요청의 응답을 기다리는 중".into(),
+            Self::SessionBusy => "엔진 세션이 열려 있음".into(),
+            Self::GenerationExhausted => "세션 번호를 모두 사용함".into(),
+            Self::NoSession => "열린 엔진 세션 없음".into(),
+        }
+    }
+}
 impl fmt::Display for StationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
-            Self::BenchDataStale => write!(f, "쓸 수 없음(현재 벤치 상태를 확인할 수 없음)"),
-            Self::ManualUnavailable(r) => write!(f, "쓸 수 없음({r})"),
-            Self::BenchPending => write!(f, "쓸 수 없음(벤치 요청의 응답을 기다리는 중)"),
-            Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
-            Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
-            Self::NoSession => write!(f, "쓸 수 없음(열린 엔진 세션 없음)"),
-        }
+        write!(f, "쓸 수 없음({})", self.reason())
     }
 }
 impl fmt::Display for EngineUnavailable {

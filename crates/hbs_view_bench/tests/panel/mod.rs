@@ -5,13 +5,57 @@ use hbs_station::{BenchChannel, BenchDevice, ChannelOutcome, DeviceIdentity, Dev
 use hbs_workspace::{Documents, PackPlaceInputs, Project, Registries, ScanLimits};
 
 #[gpui::test]
+fn ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_visible(
+    cx: &mut TestAppContext,
+) {
+    let folder = hbs_testkit::scratch_dir("bench-ledger");
+    let path = folder.join("energize.json");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/s3/store/energize.json"),
+    )
+    .unwrap();
+    let root = hbs_workspace::StoreRoot::new(folder).unwrap();
+    let station = cx.new(|cx| Station::new(None, cx));
+    let (panel, visual) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        BenchPanel::new(station, Some(Ok(root)), look, 0, cx)
+    });
+    visual.run_until_parked();
+    visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let panel = panel.read(cx);
+        let frame = panel.frame(cx);
+        assert_eq!(frame.rows.len(), 1);
+        assert_eq!(frame.rows[0].label.as_deref(), Some("통전 가능성 남음"));
+        assert_eq!(
+            frame.rows[0].detail.as_deref(),
+            Some("벤치 example_bench · 장비 supply · 끝점 output · 채널 1 · 역할 main")
+        );
+        assert_eq!(
+            panel.ledger_status.as_ref(),
+            "통전 기록부 · 마지막 조회 1채널"
+        );
+    });
+    std::fs::write(&path, b"{").unwrap();
+    visual.update(|_, cx| panel.update(cx, |p, cx| p.read_ledger(cx)));
+    visual.run_until_parked();
+    visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let p = panel.read(cx);
+        assert!(p.frame(cx).rows.is_empty());
+        assert!(p.ledger_status.starts_with("통전 기록부 · 쓸 수 없음("));
+    });
+}
+
+#[gpui::test]
 fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authority(
     cx: &mut TestAppContext,
 ) {
     let station = cx.new(|cx| Station::new(None, cx));
     let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(window, cx));
-        BenchPanel::new(station.clone(), look, 0, cx)
+        BenchPanel::new(station.clone(), None, look, 0, cx)
     });
     let panel = window.root(cx).unwrap();
     let mut visual = VisualTestContext::from_window(window.into(), cx);
@@ -45,7 +89,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
                         ..Default::default()
                     },
                     origin: Some(Known::Known(hbs_schema::Origin::Acknowledged)),
-                    clock: None,
+                    clock: Some(Known::Known(hbs_schema::ClockName::Engine)),
                     requested: None,
                     observed: None,
                     detail: None,
@@ -105,7 +149,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
                 && known.contains("벤치 드라이버")
                 && known.contains("응답 확인")
                 && known.contains("자기 시뮬레이션과 일치")
-                && known.contains("나이")
+                && known.contains("나이 알 수 없음")
         );
         let unwired = frame.rows[3].detail.as_deref().unwrap();
         assert!(
@@ -305,7 +349,7 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
     let station = cx.new(|cx| Station::new(None, cx));
     let win = cx.open_window(gpui::size(gpui::px(700.), gpui::px(460.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
-        BenchPanel::new(station.clone(), look, 0, cx)
+        BenchPanel::new(station.clone(), None, look, 0, cx)
     });
     let panel = win.root(cx).unwrap();
     let start = std::time::Instant::now();

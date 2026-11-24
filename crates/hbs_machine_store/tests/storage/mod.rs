@@ -387,6 +387,10 @@ fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement(
     drop(store);
     let store = writer(&root);
     assert_eq!(store.survivors().unwrap().len(), 2);
+    assert_eq!(
+        hbs_machine_store::read::energize_channels(&root).unwrap(),
+        [fixtures::channel()]
+    );
     assert!(matches!(
         store.settle_channel(&fixtures::channel(), &other_owner(), Settled::Confirmed),
         Err(StoreError::Conflict { .. })
@@ -406,6 +410,11 @@ fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement(
             intent: IntentKind::ImageChange,
             recovery: None,
         }]
+    );
+    assert!(
+        hbs_machine_store::read::energize_channels(&root)
+            .unwrap()
+            .is_empty()
     );
     store
         .finish_image(&fixtures::channel(), &fixtures::owner())

@@ -99,6 +99,8 @@ settle_channel은 호스트가 가장 좋은 수준의 Settled::Confirmed 또는
 
 survivors는 남은 모든 의도를 이름·소유자·종류 그대로 준다. 엔진이 살아 있지 않다는 이유로 항목을 빼지 않는다. Energize는 `통전 가능성 남음`이며 실제 통전의 확인이나 측정이 아니다. 다음 시작은 벤치·장비·끝점·채널·역할을 보여 주고 `안전 상태로`를 제안한다. 자동으로 완료/안전으로 바꾸지 않는다.
 
+6단계의 읽기 표면에 `read::energize_channels(&StoreRoot) -> Result<Vec<ChannelKey>, StoreError>`를 더한다. 앱에는 저장된 Energize 의도의 채널 이름 다섯만 반환한다. 복구 계획·주소·세션 소유 정보와 변경 권한은 호스트에 있다. 기준 입력은 `fixtures/s3/store/energize.json`이다.
+
 ### 통전 의도의 복구 계획 (판정 43·45·46)
 
 통전 의도의 `recovery_plan`에는 `lock_address`(정규형 주소), `bus_unit`(선택), `driver_name`, `expected_clues`(각 `clue_name`, `expected_text`), `profile_name`, `device_type_id`, `role_safe_position`(선택), `plan_revision`을 적는다. 같은 항목의 채널 키가 역할·벤치·장비·끝점·채널을 식별한다. `safety_actions`의 각 동작은 장비 전체 순번 `sequence_number`, 목표 `target_verb`, 시작 지연 `start_delay_millis`, 유예 `grace_millis`를 지닌다. `open_target_values`는 열기에 실제 쓴 유효값의 배열로, 각 항목은 `setting_name`과 `setting_value`다. 빈 스키마는 빈 배열을 기록한다. 복구 계획이나 열기 target 배열이 빠진 통전 의도, 복구 계획을 덧붙인 이미지 변경 의도는 Format이다. 이때 기록부를 고치지 않는다. 새 통전 의도와 계획은 한 번의 원자적 쓰기로 남긴다. 판 갱신이 실패하면 다음 통전은 거부된다. 이미지 변경 의도는 통전 계획을 지니지 않는다.

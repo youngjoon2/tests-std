@@ -100,7 +100,7 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
         wizard.update(cx, |s, cx| {
             s.choose(Choice::Type, "demo.fan@1", cx);
             s.choose(Choice::Driver, "demo.fan_ascii", cx);
-            assert!(s.status.contains("허용 기록"));
+            assert!(s.status.contains("명시 허용"));
             s.choose(Choice::Transport, "serial", cx);
             s.discover(cx).unwrap();
         })

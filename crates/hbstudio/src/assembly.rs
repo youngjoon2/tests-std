@@ -115,6 +115,7 @@ pub enum AssemblyEvent {
 /// fields are private (plan G-14): part 2 added `registries()` and `analysis()` (49.20).
 #[derive(Clone)]
 pub struct Models {
+    machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
     station: Entity<hbs_station::Station>,
     runs: Entity<hbs_runs::Runs>,
     documents: Entity<Documents>,
@@ -291,6 +292,10 @@ impl Assembly {
             }
         });
         let models = Models {
+            machine_root: inputs
+                .pack_places()
+                .and_then(|places| places.trust_root())
+                .cloned(),
             documents,
             project,
             context,
