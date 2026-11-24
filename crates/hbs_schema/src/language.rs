@@ -17,6 +17,9 @@ impl Language {
     pub fn parse(code: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.code() == code)
     }
+    pub const fn label(self, english: &'static str, korean: &'static str) -> &'static str {
+        self.text(Phrase::new(english, korean))
+    }
     pub const fn text(self, phrase: Phrase) -> &'static str {
         match self {
             Self::English => phrase.english,
@@ -256,4 +259,15 @@ pub fn unavailable(language: Language, reason: &str) -> String {
     let pattern = StatusWord::Unavailable.text(language);
     let prefix = pattern.split_once('(').map_or(pattern, |(head, _)| head);
     format!("{prefix}({reason})")
+}
+
+/// Select the product-owned template before interpolating document or device values.
+#[macro_export]
+macro_rules! human_format {
+    ($language:expr,$english:literal,$korean:literal $(,$arg:expr)* $(,)?) => {
+        match $language {
+            $crate::language::Language::English => format!($english $(,$arg)*),
+            $crate::language::Language::Korean => format!($korean $(,$arg)*),
+        }
+    };
 }

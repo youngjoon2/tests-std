@@ -125,6 +125,7 @@ fn painted(
 ) {
     let w = cx.open_window(size(px(850.), px(680.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         let dialog = ApprovalDialog::open(station.clone(), purpose, look.clone(), w, cx)
             .unwrap_or_else(|e| panic!("{e:?}"));
         Host { dialog }

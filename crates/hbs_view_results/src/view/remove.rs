@@ -5,13 +5,14 @@ use gpui::SharedString;
 impl EventEmitter<RemovalPrompt> for ResultsView {}
 impl ResultsView {
     pub(super) fn remove_button(&self, cx: &mut Context<Self>) -> Option<hbs_ui::Button> {
+        let lang = self.language;
         let folder = self.wanted.clone()?;
         let generation = self.generation;
         let view = cx.weak_entity();
         Some(
             hbs_ui::Button::new(
                 "remove-record",
-                "선택한 기록 삭제",
+                lang.label("Delete selected record", "선택한 기록 삭제"),
                 &self.actions[6],
                 self.appearance.clone(),
             )
@@ -29,11 +30,17 @@ impl ResultsView {
         )
     }
     pub fn ask_removal(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+        let lang = self.language;
         let error = |s: &str| ResultsViewError::Unavailable(s.into());
         if self.selecting_removal || self.removal.is_some() {
-            return Err(error("삭제 확인 중"));
+            return Err(error(
+                lang.label("Awaiting deletion confirmation", "삭제 확인 중"),
+            ));
         }
-        let folder = self.wanted.clone().ok_or_else(|| error("고른 기록 없음"))?;
+        let folder = self
+            .wanted
+            .clone()
+            .ok_or_else(|| error(lang.label("No record selected", "고른 기록 없음")))?;
         let generation = self.generation;
         let task = self
             .services
@@ -62,17 +69,26 @@ impl ResultsView {
                         return;
                     }
                 };
-                let detail = format!(
+                let detail = hbs_ui::ui_format!(
+                    lang,
+                    "{} UTC · {} B when selected · {}",
                     "{} UTC · 선택 당시 {} B · {}",
                     selected.started_utc(),
                     size,
                     folder.display()
                 );
                 let spec = hbs_ui::modal::ModalSpec::new(
-                    "실행 기록 삭제".into(),
-                    "이 실행 기록과 그 첨부를 삭제할까요?".into(),
+                    lang.label("Delete run record", "실행 기록 삭제").into(),
+                    lang.label(
+                        "Delete this run record and its attachments?",
+                        "이 실행 기록과 그 첨부를 삭제할까요?",
+                    )
+                    .into(),
                     Some(detail.into()),
-                    vec!["취소".into(), "삭제".into()],
+                    vec![
+                        lang.label("Cancel", "취소").into(),
+                        lang.label("Delete", "삭제").into(),
+                    ],
                     0,
                     0,
                 );
@@ -84,7 +100,14 @@ impl ResultsView {
                     }
                 };
                 let Some(next) = v.next_prompt.checked_add(1) else {
-                    v.notice("삭제 확인 번호를 모두 사용함".into(), cx);
+                    v.notice(
+                        lang.label(
+                            "Deletion confirmation IDs exhausted",
+                            "삭제 확인 번호를 모두 사용함",
+                        )
+                        .into(),
+                        cx,
+                    );
                     return;
                 };
                 v.next_prompt = next;

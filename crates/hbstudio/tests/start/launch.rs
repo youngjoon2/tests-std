@@ -36,6 +36,7 @@ fn the_window_waits_for_the_ui_state_only_and_the_shell_is_drawn_while_the_folde
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-launch");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_project();
     let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
     assert_eq!(h.read(|assembly, _| assembly.main_window()), None);

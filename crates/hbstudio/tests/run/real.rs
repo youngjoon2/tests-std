@@ -278,6 +278,7 @@ async fn the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_by
         return;
     }
     let scratch = ScratchApp::new("joined-real-engine");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let trees = Trees::watch(cx);
     let (mut h, doc) = launch(cx, &scratch, inputs);
@@ -447,6 +448,7 @@ async fn welcome_creates_a_benchless_example_and_runs_it_to_a_simulated_result(
     }
     cx.executor().allow_parking();
     let scratch = ScratchApp::new("welcome-real-engine");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let mut h = AppHarness::start(cx, inputs).unwrap();
     h.settle();

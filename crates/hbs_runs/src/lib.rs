@@ -48,28 +48,41 @@ impl RunTarget {
 
 /// A recorded refusal stops at its own stage, even if the requested target was a bench.
 pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> gpui::SharedString {
+    stage_text_in(hbs_schema::language::Language::Korean, target, refusal)
+}
+pub fn stage_text_in(
+    lang: hbs_schema::language::Language,
+    target: Source,
+    refusal: Option<hbs_record::RefusalStage>,
+) -> gpui::SharedString {
     match refusal {
-        Some(stage) => refusal_stage_text(stage.as_str()),
+        Some(stage) => refusal_stage_text(lang, stage.as_str()),
         None => match target {
-            Source::Simulated => "시뮬레이션 실행".into(),
-            Source::Bench => "벤치 실행".into(),
+            Source::Simulated => lang.label("Simulation run", "시뮬레이션 실행").into(),
+            Source::Bench => lang.label("Bench run", "벤치 실행").into(),
         },
     }
 }
-fn refusal_stage_text(word: &str) -> gpui::SharedString {
+fn refusal_stage_text(lang: hbs_schema::language::Language, word: &str) -> gpui::SharedString {
     use hbs_record::RefusalStage;
     match RefusalStage::parse(word) {
-        Some(RefusalStage::StaticCheck) => "정적 검사".into(),
-        Some(RefusalStage::Preflight) => "사전 점검".into(),
-        Some(RefusalStage::BenchSession) => "벤치 실행".into(),
-        _ => format!("이 버전이 모르는 값 {word}").into(),
+        Some(RefusalStage::StaticCheck) => lang.label("Static check", "정적 검사").into(),
+        Some(RefusalStage::Preflight) => lang.label("Preflight", "사전 점검").into(),
+        Some(RefusalStage::BenchSession) => lang.label("Bench run", "벤치 실행").into(),
+        _ => match lang {
+            hbs_schema::language::Language::English => {
+                format!("Value unknown to this version · {word}")
+            }
+            hbs_schema::language::Language::Korean => format!("이 버전이 모르는 값 {word}"),
+        }
+        .into(),
     }
 }
 #[cfg(test)]
 #[test]
 fn an_unrecognized_refusal_stage_retains_the_original_word() {
     assert_eq!(
-        refusal_stage_text("future_review").as_ref(),
+        refusal_stage_text(hbs_schema::language::Language::Korean, "future_review").as_ref(),
         "이 버전이 모르는 값 future_review"
     );
 }

@@ -518,6 +518,7 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
     done.borrow_mut().0 = false;
     let panel = s.v.update(|w, cx| {
         let a = cx.new(|cx| hbs_ui::UiAppearance::defaults(w, cx));
+        a.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         create_run_panel(s.svc.clone(), a, 0, w, cx)
     });
     let engine_message = s.v.update(|_, cx| {

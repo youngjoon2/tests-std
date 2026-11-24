@@ -283,8 +283,9 @@ pub(super) fn registry(
 ) -> Result<Registry, RegistrationError> {
     let mut registry = Registry::default();
     let welcome_parts = Rc::clone(parts);
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         "hbstudio.panel.welcome",
+        "Welcome",
         "환영",
         Region::Center,
         move |w, cx| {
@@ -299,8 +300,9 @@ pub(super) fn registry(
         navigator: models.navigator.clone(),
     };
     let explorer_parts = Rc::clone(parts);
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         EXPLORER_PANEL,
+        "Explorer",
         EXPLORER_TITLE,
         Region::Left,
         move |window, cx| {
@@ -314,8 +316,9 @@ pub(super) fn registry(
     if models.analysis().is_some() {
         let outline_parts = Rc::clone(parts);
         let outline_services = services.clone();
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             OUTLINE_PANEL,
+            "Outline",
             OUTLINE_TITLE,
             Region::Left,
             move |window, cx| {
@@ -334,8 +337,9 @@ pub(super) fn registry(
             analysis.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             crate::PANEL_COMMAND,
+            "Command",
             "명령",
             Region::Right,
             move |window, cx| {
@@ -356,8 +360,9 @@ pub(super) fn registry(
             analysis.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             crate::PANEL_PROBLEMS,
+            "Problems",
             "문제",
             Region::Bottom,
             move |window, cx| {
@@ -376,8 +381,9 @@ pub(super) fn registry(
     let parts_bench = Rc::clone(parts);
     let station = models.station.clone();
     let machine_root = models.machine_root.clone();
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         "hbstudio.panel.bench",
+        "Bench",
         "벤치",
         Region::Left,
         move |w, cx| {
@@ -434,8 +440,9 @@ pub(super) fn registry(
             models.project.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             crate::PANEL_RUN,
+            "Run and debug",
             "실행·디버그",
             Region::Bottom,
             move |window, cx| {
@@ -451,8 +458,9 @@ pub(super) fn registry(
             },
         ))?;
     }
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         crate::PANEL_RESULTS,
+        "Results",
         "결과",
         Region::Bottom,
         move |window, cx| {
@@ -470,8 +478,9 @@ pub(super) fn registry(
     if let Some(registries) = models.registries().cloned() {
         let station = models.station.clone();
         let panel = parts.clone();
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             super::stage5::PACKS,
+            "Pack manager",
             "팩 관리자",
             Region::Center,
             move |w, cx| {
@@ -488,8 +497,9 @@ pub(super) fn registry(
     }
     let station = models.station.clone();
     let panel = parts.clone();
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         super::stage5::MONITOR,
+        "Monitor",
         "모니터",
         Region::Bottom,
         move |w, cx| {

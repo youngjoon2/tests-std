@@ -125,14 +125,22 @@ pub fn create_diagram(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<DiagramView> {
+    let lang = appearance.read(cx).snapshot().language;
     cx.new(|cx| {
-        let tree = cx.new(|cx| Tree::new("계획의 단계 없음", appearance.clone(), tab_index, cx));
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No steps in the plan", "계획의 단계 없음"),
+                appearance.clone(),
+                tab_index,
+                cx,
+            )
+        });
         let display = Rc::new(RefCell::new(Visible::default()));
         let painted = display.clone();
         let timeline = cx.new(|cx| {
             VirtualList::new(
                 0,
-                "계획의 타임라인 표지 없음",
+                lang.label("No plan timeline markers", "계획의 타임라인 표지 없음"),
                 appearance.clone(),
                 tab_index,
                 move |i, style, _, _| {
@@ -146,7 +154,34 @@ pub fn create_diagram(
             )
         });
         let tag = services.navigator.update(cx, |n, _| n.new_tag());
+        let mut prior = lang;
         let subscriptions = vec![
+            cx.observe_in(
+                &appearance,
+                window,
+                move |v: &mut DiagramView, appearance, window, cx| {
+                    let lang = appearance.read(cx).snapshot().language;
+                    if lang != prior {
+                        prior = lang;
+                        v.tree.update(cx, |tree, cx| {
+                            tree.set_empty_label(
+                                lang.label("No steps in the plan", "계획의 단계 없음"),
+                                cx,
+                            )
+                        });
+                        v.timeline.update(cx, |list, cx| {
+                            list.set_empty_label(
+                                lang.label("No plan timeline markers", "계획의 타임라인 표지 없음"),
+                                cx,
+                            )
+                        });
+                        let model = v.services.analysis.read(cx);
+                        let analysis = model.snapshot(v.document);
+                        let now = model.now(v.document);
+                        let _ = v.set_analysis(analysis, now, window, cx);
+                    }
+                },
+            ),
             cx.subscribe_in(&tree, window, DiagramView::tree_event),
             cx.subscribe_in(&timeline, window, DiagramView::mark_selected),
             cx.subscribe_in(&services.navigator, window, DiagramView::navigation),
@@ -177,7 +212,7 @@ pub fn create_diagram(
                 highlighted: None,
                 folded: None,
                 rows_built: None,
-                message: Some("찾는 중".into()),
+                message: Some(lang.label("Searching", "찾는 중").into()),
                 message_icon: hbs_ui::icons::Icon::Search,
                 dut_layer: None,
                 painted: Vec::new(),
@@ -228,17 +263,24 @@ impl DiagramView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), DiagramError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if analysis
             .as_ref()
             .is_some_and(|a| a.key.document != self.document)
         {
-            return Err(DiagramError::Unavailable("이 문서의 분석이 아님".into()));
+            return Err(DiagramError::Unavailable(
+                lang.label(
+                    "Analysis belongs to a different document",
+                    "이 문서의 분석이 아님",
+                )
+                .into(),
+            ));
         }
         self.generation += 1;
         self.drawing_generation += 1;
         let generation = self.generation;
-        let state = crate::state::state(analysis.as_deref(), now.as_ref());
-        self.frame.message = Some(state.label().into());
+        let state = crate::state::state(lang, analysis.as_deref(), now.as_ref());
+        self.frame.message = Some(state.label_in(crate::model_language(lang)).into());
         self.frame.state = state.clone();
         let snapshot = self.services.documents.read(cx).snapshot(self.document);
         let Some((analysis, snapshot)) = analysis.zip(snapshot) else {
@@ -249,7 +291,7 @@ impl DiagramView {
         };
         if analysis.key.revision != snapshot.revision {
             self.frame.state = DerivedState::Stale;
-            self.frame.message = Some("낡음".into());
+            self.frame.message = Some(lang.label("Stale", "낡음").into());
             cx.notify();
             return Ok(());
         }
@@ -262,9 +304,11 @@ impl DiagramView {
         let key = analysis.key;
         let dut_layer = match &analysis.layers[hbs_workspace::CheckLayer::Bench.index()] {
             hbs_workspace::LayerState::Unavailable(reason) => Some(
-                format!(
+                hbs_ui::ui_format!(
+                    lang,
+                    "DUT profile and bench: Unavailable ({})",
                     "DUT 프로필과 벤치: 쓸 수 없음({})",
-                    hbs_workspace::layer_reason_text(reason)
+                    hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
                 )
                 .into(),
             ),
@@ -273,10 +317,10 @@ impl DiagramView {
         self.reset(cx);
         self.frame.key = None;
         self.frame.state = DerivedState::Searching;
-        self.frame.message = Some("찾는 중".into());
+        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
         cx.notify();
         let task = cx.background_spawn(async move {
-            let layout = Arc::new(Layout::build(&projection, &snapshot.text, &analysis));
+            let layout = Arc::new(Layout::build(lang, &projection, &snapshot.text, &analysis));
             let closed = Arc::new(
                 layout
                     .nodes
@@ -298,7 +342,7 @@ impl DiagramView {
                 let (layout, closed, visible) = prepared;
                 let old = view.layout.replace(layout);
                 view.frame.key = Some(key);
-                view.frame.message = Some(state.label().into());
+                view.frame.message = Some(state.label_in(crate::model_language(lang)).into());
                 view.frame.state = state;
                 view.frame.dut_layer = dut_layer;
                 view.closed = closed;
@@ -408,19 +452,24 @@ impl DiagramView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), DiagramError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let doc = self
             .services
             .documents
             .read(cx)
             .snapshot(self.document)
-            .ok_or_else(|| DiagramError::Unavailable("문서가 닫힘".into()))?;
+            .ok_or_else(|| {
+                DiagramError::Unavailable(lang.label("Document closed", "문서가 닫힘").into())
+            })?;
         if doc.text.line(line).is_none()
             || !self
                 .layout
                 .as_ref()
                 .is_some_and(|layout| layout.lines.contains_key(&line))
         {
-            return Err(DiagramError::Unavailable("선택할 줄이 없음".into()));
+            return Err(DiagramError::Unavailable(
+                lang.label("No line to select", "선택할 줄이 없음").into(),
+            ));
         }
         self.services.navigator.update(cx, |n, cx| {
             n.select(
@@ -444,16 +493,18 @@ impl DiagramView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), DiagramError> {
-        let layout = self
-            .layout
-            .as_ref()
-            .ok_or_else(|| DiagramError::Unavailable("투영 없음".into()))?;
+        let lang = self.appearance.read(cx).snapshot().language;
+        let layout = self.layout.as_ref().ok_or_else(|| {
+            DiagramError::Unavailable(lang.label("No projection", "투영 없음").into())
+        })?;
         let i = layout
             .lines
             .get(&line)
             .copied()
             .filter(|i| layout.nodes[*i].chain.foldable)
-            .ok_or_else(|| DiagramError::Unavailable("접을 상자가 없음".into()))?;
+            .ok_or_else(|| {
+                DiagramError::Unavailable(lang.label("No block to fold", "접을 상자가 없음").into())
+            })?;
         self.fold_node(i, folded, cx);
         Ok(())
     }
@@ -535,6 +586,7 @@ impl DiagramView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         match event {
             AnalysisEvent::Updated { id, analysis } if *id == self.document => {
                 let now = self.services.analysis.read(cx).now(*id);
@@ -543,7 +595,7 @@ impl DiagramView {
             AnalysisEvent::Stale { id } if *id == self.document => {
                 self.generation += 1;
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some("낡음".into());
+                self.frame.message = Some(lang.label("Stale", "낡음").into());
                 cx.notify();
             }
             _ => {}
@@ -556,19 +608,25 @@ impl DiagramView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         match event {
             DocumentEvent::Changed { id, .. } if *id == self.document => {
                 self.generation += 1;
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some("낡음".into());
+                self.frame.message = Some(lang.label("Stale", "낡음").into());
                 cx.notify();
             }
             DocumentEvent::Closed { id } if *id == self.document => {
                 self.generation += 1;
                 self.reset(cx);
                 self.frame.key = None;
-                self.frame.state = DerivedState::Unavailable(Arc::from("문서가 닫힘"));
-                self.frame.message = Some("쓸 수 없음(문서가 닫힘)".into());
+                self.frame.state = DerivedState::Unavailable(Arc::from(
+                    lang.label("Document closed", "문서가 닫힘"),
+                ));
+                self.frame.message = Some(
+                    lang.label("Unavailable (document closed)", "쓸 수 없음(문서가 닫힘)")
+                        .into(),
+                );
                 cx.notify();
             }
             _ => {}

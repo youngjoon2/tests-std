@@ -41,11 +41,11 @@ impl RunServices {
             coordinator: Rc::default(),
         }
     }
-    fn launch(&self, cx: &mut App) -> Entity<launch::Launch> {
+    fn launch(&self, look: &Entity<hbs_ui::UiAppearance>, cx: &mut App) -> Entity<launch::Launch> {
         if let Some(value) = self.coordinator.borrow().as_ref() {
             return value.clone();
         }
-        let value = cx.new(|cx| launch::Launch::new(self, cx));
+        let value = cx.new(|cx| launch::Launch::new(self, look.clone(), cx));
         self.coordinator.replace(Some(value.clone()));
         value
     }
@@ -123,6 +123,7 @@ pub struct ScopeChoice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunSettingsFrame {
+    language: hbs_ui::UiLanguage,
     pub debug: bool,
     pub pause_on_failure: bool,
     pub choices: Option<Arc<[ScopeChoice]>>,
@@ -144,6 +145,7 @@ pub enum RunPanelEvent {
     Notice(SharedString),
 }
 fn label(
+    lang: hbs_ui::UiLanguage,
     text: impl Into<SharedString>,
     icon: hbs_ui::icons::Icon,
     appearance: &Entity<hbs_ui::UiAppearance>,
@@ -159,7 +161,11 @@ fn label(
     match StatusLabel::new(text, icon, tone, appearance.clone()) {
         Ok(label) => label.into_any_element(),
         Err(reason) => gpui::div()
-            .child(format!("쓸 수 없음({reason})"))
+            .child(hbs_ui::ui_format!(
+                lang,
+                "Unavailable ({reason})",
+                "쓸 수 없음({reason})"
+            ))
             .into_any_element(),
     }
 }
@@ -171,3 +177,16 @@ mod review;
 mod settings;
 pub use panel::{RunPanel, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};
+
+fn model_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
+    match lang {
+        hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
+    }
+}
+impl RunPanelError {
+    fn text(&self, lang: hbs_ui::UiLanguage) -> String {
+        let Self::Unavailable(reason) = self;
+        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+    }
+}

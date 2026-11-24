@@ -74,6 +74,7 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     };
     let win = cx.open_window(size(px(720.), px(680.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         BenchSetupWizard::new(services.clone(), Arc::from(folder.clone()), look, w, cx)
     });
     let wizard = win.root(cx).unwrap();

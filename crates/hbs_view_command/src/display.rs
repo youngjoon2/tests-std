@@ -1,53 +1,76 @@
 //! Human-readable declared values. No input parsing or limit calculation happens here.
 use hbs_schema::{Severity, UnitTable, ValueType};
 
-pub(crate) fn severity(value: Severity) -> &'static str {
+pub(crate) fn severity(lang: hbs_ui::UiLanguage, value: Severity) -> &'static str {
     match value {
-        Severity::Error => "문제",
-        Severity::Warning => "경고",
-        Severity::Hint => "힌트",
-        Severity::Unresolved => "풀리지 않음",
+        Severity::Error => lang.label("Problem", "문제"),
+        Severity::Warning => lang.label("Warning", "경고"),
+        Severity::Hint => lang.label("Hint", "힌트"),
+        Severity::Unresolved => lang.label("Unresolved", "풀리지 않음"),
     }
 }
-pub(crate) use hbs_workspace::value_text as value;
+pub(crate) fn value(lang: hbs_ui::UiLanguage, value: &hbs_schema::Value) -> String {
+    hbs_workspace::value_text_in(value, crate::model_language(lang))
+}
 pub(crate) fn value_type(value: &ValueType, units: &UnitTable) -> String {
     value.declaration(units)
 }
-fn bound(source: hbs_bench::BoundSource) -> &'static str {
+fn bound(lang: hbs_ui::UiLanguage, source: hbs_bench::BoundSource) -> &'static str {
     match source {
-        hbs_bench::BoundSource::Limit => "묶음",
-        hbs_bench::BoundSource::Rating => "정격",
+        hbs_bench::BoundSource::Limit => lang.label("Bound", "묶음"),
+        hbs_bench::BoundSource::Rating => lang.label("Rating", "정격"),
     }
 }
-pub(crate) fn limit(limit: &hbs_plan::FieldLimit) -> String {
+pub(crate) fn limit(lang: hbs_ui::UiLanguage, limit: &hbs_plan::FieldLimit) -> String {
     use hbs_plan::FieldLimit;
     match limit {
-        FieldLimit::Bound(limit) => format!(
+        FieldLimit::Bound(limit) => hbs_ui::ui_format!(
+            lang,
+            "{} · min {} ({}, {}) · max {} ({}, {}) · rated min {}",
             "{} · min {} ({}, {}) · max {} ({}, {}) · 정격 min {}",
             limit.kind.as_str(),
+            limit.min.as_ref().map_or_else(
+                || lang.label("Unknown", "알 수 없음").to_owned(),
+                ToString::to_string
+            ),
             limit
-                .min
-                .as_ref()
-                .map_or_else(|| "알 수 없음".to_owned(), ToString::to_string),
-            limit.min_from.map_or("알 수 없음", bound),
-            limit.min_origin.as_deref().unwrap_or("알 수 없음"),
+                .min_from
+                .map_or(lang.label("Unknown", "알 수 없음"), |v| bound(lang, v)),
+            limit
+                .min_origin
+                .as_deref()
+                .unwrap_or(lang.label("Unknown", "알 수 없음")),
             limit.max,
-            bound(limit.max_from),
+            bound(lang, limit.max_from),
             limit.origin,
-            limit
-                .rating_min
-                .as_ref()
-                .map_or_else(|| "알 수 없음".to_owned(), ToString::to_string)
+            limit.rating_min.as_ref().map_or_else(
+                || lang.label("Unknown", "알 수 없음").to_owned(),
+                ToString::to_string
+            )
         ),
-        FieldLimit::Unbound { kind } => format!("{} · 묶음 없음", kind.as_str()),
-        FieldLimit::NoProfile { kind } => format!("{} · DUT 프로필을 고르지 않음", kind.as_str()),
-        FieldLimit::AtCall { kind } => format!("{} · call에서 묶음", kind.as_str()),
+        FieldLimit::Unbound { kind } => {
+            hbs_ui::ui_format!(lang, "{} · Unbound", "{} · 묶음 없음", kind.as_str())
+        }
+        FieldLimit::NoProfile { kind } => hbs_ui::ui_format!(
+            lang,
+            "{} · No DUT profile selected",
+            "{} · DUT 프로필을 고르지 않음",
+            kind.as_str()
+        ),
+        FieldLimit::AtCall { kind } => hbs_ui::ui_format!(
+            lang,
+            "{} · Bound at call",
+            "{} · call에서 묶음",
+            kind.as_str()
+        ),
     }
 }
-pub(crate) fn effects(effects: &hbs_catalog::Effects) -> String {
+pub(crate) fn effects(lang: hbs_ui::UiLanguage, effects: &hbs_catalog::Effects) -> String {
     use hbs_catalog::Effects;
     match effects {
-        Effects::Declared(classes) => format!(
+        Effects::Declared(classes) => hbs_ui::ui_format!(
+            lang,
+            "Declared · {}",
             "선언 · {}",
             classes
                 .iter()
@@ -55,7 +78,9 @@ pub(crate) fn effects(effects: &hbs_catalog::Effects) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        Effects::Derived(classes) => format!(
+        Effects::Derived(classes) => hbs_ui::ui_format!(
+            lang,
+            "Derived · {}",
             "계산 · {}",
             classes
                 .iter()
@@ -63,7 +88,9 @@ pub(crate) fn effects(effects: &hbs_catalog::Effects) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        Effects::NotDerivable { lines } => format!(
+        Effects::NotDerivable { lines } => hbs_ui::ui_format!(
+            lang,
+            "Unresolved · Line {}",
             "풀리지 않음 · 줄 {}",
             lines
                 .iter()
@@ -88,12 +115,18 @@ mod tests {
                 Severity::Hint,
                 Severity::Unresolved
             ]
-            .map(severity),
+            .map(|v| severity(hbs_ui::UiLanguage::Korean, v)),
             ["문제", "경고", "힌트", "풀리지 않음"]
         );
-        assert_eq!(value(&Value::Int(3)), "3");
-        assert_eq!(value(&Value::Bool(false)), "false");
-        assert_eq!(value(&Value::Text("한글".to_owned())), "\"한글\"");
+        assert_eq!(value(hbs_ui::UiLanguage::Korean, &Value::Int(3)), "3");
+        assert_eq!(
+            value(hbs_ui::UiLanguage::Korean, &Value::Bool(false)),
+            "false"
+        );
+        assert_eq!(
+            value(hbs_ui::UiLanguage::Korean, &Value::Text("한글".to_owned())),
+            "\"한글\""
+        );
         let names = vec![
             hbs_schema::Name::new("halt").unwrap(),
             hbs_schema::Name::new("run").unwrap(),
@@ -103,9 +136,10 @@ mod tests {
             "halt | run"
         );
         assert_eq!(
-            effects(&hbs_catalog::Effects::Declared(vec![
-                hbs_schema::EffectClass::Observe
-            ])),
+            effects(
+                hbs_ui::UiLanguage::Korean,
+                &hbs_catalog::Effects::Declared(vec![hbs_schema::EffectClass::Observe])
+            ),
             "선언 · observe"
         );
     }

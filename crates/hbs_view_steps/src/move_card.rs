@@ -5,6 +5,7 @@ use hbs_text::{LineId, TextDocument};
 use std::collections::HashMap;
 
 pub(crate) fn plan(
+    lang: hbs_ui::UiLanguage,
     text: &TextDocument,
     script: &Script,
     cards: &[CardRecord],
@@ -14,17 +15,29 @@ pub(crate) fn plan(
     let index = cards
         .iter()
         .position(|card| card.source.file == 0 && card.source.line == line)
-        .ok_or_else(|| "이 문서의 카드가 아님".to_owned())?;
-    let block = block_of(text, script, line)
-        .map_err(|error| format!("구조 편집 · {}", hbs_workspace::structural_edit_text(error)))?;
+        .ok_or_else(|| {
+            lang.label(
+                "Card belongs to a different document",
+                "이 문서의 카드가 아님",
+            )
+            .to_owned()
+        })?;
+    let block = block_of(text, script, line).map_err(|error| {
+        hbs_ui::ui_format!(
+            lang,
+            "Structural edit · {}",
+            "구조 편집 · {}",
+            hbs_workspace::structural_edit_text_in(error, crate::model_language(lang))
+        )
+    })?;
     let first = text
         .line(block.first)
-        .ok_or_else(|| "옮길 줄이 없음".to_owned())?
+        .ok_or_else(|| lang.label("No line to move", "옮길 줄이 없음").to_owned())?
         .range
         .start;
     let last = text
         .line(block.last)
-        .ok_or_else(|| "옮길 줄이 없음".to_owned())?
+        .ok_or_else(|| lang.label("No line to move", "옮길 줄이 없음").to_owned())?
         .range
         .end;
     let outside = |card: &&CardRecord| {
@@ -35,22 +48,38 @@ pub(crate) fn plan(
         MoveDirection::Up => cards[..index].iter().rev().find(outside),
         MoveDirection::Down => cards[index + 1..].iter().find(outside),
     }
-    .ok_or_else(|| "옮길 이웃 카드가 없음".to_owned())?;
+    .ok_or_else(|| {
+        lang.label("No neighboring card to move", "옮길 이웃 카드가 없음")
+            .to_owned()
+    })?;
     let (parents, children) = hierarchy(script);
-    let parent = parents
-        .get(&neighbor.source.line)
-        .copied()
-        .ok_or_else(|| "이웃의 구조 위치가 없음".to_owned())?;
+    let parent = parents.get(&neighbor.source.line).copied().ok_or_else(|| {
+        lang.label(
+            "Neighbor has no structural position",
+            "이웃의 구조 위치가 없음",
+        )
+        .to_owned()
+    })?;
     let before = match direction {
         MoveDirection::Up => Some(neighbor.source.line),
         MoveDirection::Down => {
-            let siblings = children
-                .get(&parent)
-                .ok_or_else(|| "이웃의 구조 위치가 없음".to_owned())?;
+            let siblings = children.get(&parent).ok_or_else(|| {
+                lang.label(
+                    "Neighbor has no structural position",
+                    "이웃의 구조 위치가 없음",
+                )
+                .to_owned()
+            })?;
             let at = siblings
                 .iter()
                 .position(|&id| id == neighbor.source.line)
-                .ok_or_else(|| "이웃의 구조 위치가 없음".to_owned())?;
+                .ok_or_else(|| {
+                    lang.label(
+                        "Neighbor has no structural position",
+                        "이웃의 구조 위치가 없음",
+                    )
+                    .to_owned()
+                })?;
             siblings[at + 1..].iter().copied().find(|&id| id != line)
         }
     };
@@ -63,7 +92,14 @@ pub(crate) fn plan(
             before,
         },
     )
-    .map_err(|error| format!("구조 편집 · {}", hbs_workspace::structural_edit_text(error)))
+    .map_err(|error| {
+        hbs_ui::ui_format!(
+            lang,
+            "Structural edit · {}",
+            "구조 편집 · {}",
+            hbs_workspace::structural_edit_text_in(error, crate::model_language(lang))
+        )
+    })
 }
 type Parents = HashMap<LineId, Option<LineId>>;
 type Children = HashMap<Option<LineId>, Vec<LineId>>;

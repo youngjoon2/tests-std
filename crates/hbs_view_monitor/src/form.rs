@@ -14,13 +14,13 @@ mod direct;
 pub struct ScopeRequest(pub ManualBinding);
 impl EventEmitter<ScopeRequest> for MonitorPanel {}
 struct Field {
-    title: SharedString,
+    title: [SharedString; 2],
     edit: Entity<TextInput>,
     _sub: Subscription,
 }
 impl Field {
     fn new(
-        label: impl Into<SharedString>,
+        label: [SharedString; 2],
         look: &Entity<UiAppearance>,
         tab: isize,
         w: &mut Window,
@@ -33,7 +33,10 @@ impl Field {
             |p, _, event: &TextInputEvent, w, cx| match event {
                 TextInputEvent::Changed(_) => p.rebuild_form(w, cx),
                 TextInputEvent::Rejected(e) => {
-                    p.message = Some(format!("입력 오류 · {e}").into());
+                    let lang = p.look.read(cx).snapshot().language;
+                    p.message = Some(
+                        hbs_ui::ui_format!(lang, "Input error · {e}", "입력 오류 · {e}").into(),
+                    );
                     cx.notify();
                 }
                 TextInputEvent::RenderFailed(reason) => {
@@ -44,7 +47,7 @@ impl Field {
             },
         );
         Self {
-            title: label.into(),
+            title: label,
             edit,
             _sub: sub,
         }
@@ -52,13 +55,19 @@ impl Field {
     fn text<'a>(&self, cx: &'a App) -> &'a str {
         self.edit.read(cx).value()
     }
-    fn element(&self) -> AnyElement {
+    fn title(&self, lang: hbs_ui::UiLanguage) -> &SharedString {
+        match lang {
+            hbs_ui::UiLanguage::English => &self.title[0],
+            hbs_ui::UiLanguage::Korean => &self.title[1],
+        }
+    }
+    fn element(&self, lang: hbs_ui::UiLanguage) -> AnyElement {
         div()
             .flex()
             .flex_col()
             .min_w(gpui::px(100.))
             .max_w(gpui::px(240.))
-            .child(self.title.clone())
+            .child(self.title(lang).clone())
             .child(self.edit.clone())
             .into_any_element()
     }
@@ -86,9 +95,10 @@ impl Controls {
         w: &mut Window,
         cx: &mut Context<MonitorPanel>,
     ) -> Self {
+        let lang = look.read(cx).snapshot().language;
         Self {
-            role: Field::new("역할", &look, tab, w, cx),
-            member: Field::new("멤버", &look, tab + 1, w, cx),
+            role: Field::new(["Role".into(), "역할".into()], &look, tab, w, cx),
+            member: Field::new(["Member".into(), "멤버".into()], &look, tab + 1, w, cx),
             look,
             parameter_tab: tab + 8,
             bench_status: None,
@@ -96,7 +106,12 @@ impl Controls {
             kind: ManualKind::Read,
             parameter_key: None,
             params: Vec::new(),
-            request: Err("쓸 수 없음(현재 연결 없음)".into()),
+            request: Err(lang
+                .label(
+                    "Unavailable (no current connection)",
+                    "쓸 수 없음(현재 연결 없음)",
+                )
+                .into()),
             summary: None,
             last: None,
             direct: None,
@@ -105,6 +120,7 @@ impl Controls {
     }
 }
 fn role_type<'a>(
+    lang: hbs_ui::UiLanguage,
     report: &hbs_station::BenchObservation,
     role: &str,
     reg: &'a RegistrySnapshot,
@@ -117,31 +133,54 @@ fn role_type<'a>(
                 && e.subject.role.as_deref() == Some(role)
         })
         .and_then(|e| e.requested.as_ref())
-        .ok_or("이 연결에서 역할의 타입 선언을 찾을 수 없음")?;
+        .ok_or(lang.label(
+            "Role type declaration missing from this connection",
+            "이 연결에서 역할의 타입 선언을 찾을 수 없음",
+        ))?;
     let EvidenceValue::Text(id) = value else {
-        return Err("역할 타입의 값을 읽을 수 없음".into());
+        return Err(lang
+            .label("Cannot read the role type", "역할 타입의 값을 읽을 수 없음")
+            .into());
     };
-    let name = TypeName::new(id).ok_or("역할의 타입 이름 오류")?;
+    let name =
+        TypeName::new(id).ok_or(lang.label("Invalid role type name", "역할의 타입 이름 오류"))?;
     match reg.registry.lookup(&name) {
         TypeLookup::Found(t) => Ok(t),
-        _ => Err(format!("역할 타입의 판을 정할 수 없음 · {}", name.as_str())),
+        _ => Err(hbs_ui::ui_format!(
+            lang,
+            "Cannot resolve the role type version · {}",
+            "역할 타입의 판을 정할 수 없음 · {}",
+            name.as_str()
+        )),
     }
 }
-fn parameters<'a>(kind: ManualKind, name: &str, ty: &'a DeviceType) -> Result<&'a [Param], String> {
-    let name = Name::new(name).ok_or("멤버 이름 필요")?;
+fn parameters<'a>(
+    lang: hbs_ui::UiLanguage,
+    kind: ManualKind,
+    name: &str,
+    ty: &'a DeviceType,
+) -> Result<&'a [Param], String> {
+    let name = Name::new(name).ok_or(lang.label("Member name required", "멤버 이름 필요"))?;
     match kind {
         ManualKind::Read => ty
             .reading(&name)
             .filter(|r| r.class == ReadingClass::Level && r.derived.is_none())
             .map(|r| r.params.as_slice())
-            .ok_or_else(|| "직접 읽을 수 있는 레벨 읽기 없음".into()),
+            .ok_or_else(|| {
+                lang.label(
+                    "No level readings available for direct read",
+                    "직접 읽을 수 있는 레벨 읽기 없음",
+                )
+                .into()
+            }),
         ManualKind::Invoke => ty
             .verb(&name)
             .map(|v| v.params.as_slice())
-            .ok_or_else(|| "선언된 동사 없음".into()),
+            .ok_or_else(|| lang.label("No declared verb", "선언된 동사 없음").into()),
     }
 }
 fn draft(
+    lang: hbs_ui::UiLanguage,
     f: &mut Controls,
     bench: &BenchSnapshot,
     reg: &RegistrySnapshot,
@@ -154,10 +193,12 @@ fn draft(
     let role = scope
         .map(|s| s.role.clone())
         .unwrap_or_else(|| f.role.text(cx).to_owned());
-    let ty = role_type(obs, &role, reg)?;
+    let ty = role_type(lang, obs, &role, reg)?;
     let member = f.member.text(cx).to_owned();
     f.summary = Some(
-        format!(
+        hbs_ui::ui_format!(
+            lang,
+            "{} · {} · Read {} · Verb {}",
             "{} · {} · 읽기 {} · 동사 {}",
             role,
             ty.id,
@@ -175,7 +216,7 @@ fn draft(
         )
         .into(),
     );
-    let declared = parameters(f.kind, &member, ty).inspect_err(|_| {
+    let declared = parameters(lang, f.kind, &member, ty).inspect_err(|_| {
         f.parameter_key = None;
         f.params.clear();
     })?;
@@ -185,12 +226,19 @@ fn draft(
             .iter()
             .enumerate()
             .map(|(i, param)| {
-                let label = format!(
-                    "{} · {}{}",
-                    param.name.as_str(),
-                    param.value_type.declaration(reg.registry.units()),
-                    if param.required { " · 필수" } else { "" }
-                );
+                let label = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+                    format!(
+                        "{} · {}{}",
+                        param.name.as_str(),
+                        param.value_type.declaration(reg.registry.units()),
+                        if param.required {
+                            lang.label(" · Required", " · 필수")
+                        } else {
+                            ""
+                        }
+                    )
+                    .into()
+                });
                 (
                     param.clone(),
                     Field::new(label, &f.look, f.parameter_tab + i as isize, w, cx),
@@ -202,12 +250,17 @@ fn draft(
     let at = match bench.halted_position() {
         Some(p) => p,
         None => ManualAt::Idle {
-            output_parent: out.and_then(|p| p.to_str()).ok_or("기록 폴더 없음")?.into(),
+            output_parent: out
+                .and_then(|p| p.to_str())
+                .ok_or(lang.label("No record folder", "기록 폴더 없음"))?
+                .into(),
         },
     };
     let mut req = ManualRequest {
         session: obs.session,
-        revision: obs.revision.ok_or("관찰 판 없음")?,
+        revision: obs
+            .revision
+            .ok_or(lang.label("No observation revision", "관찰 판 없음"))?,
         at,
         target: scope.map_or_else(|| ManualTarget::Role(role), |s| s.target.clone()),
         kind: Known::Known(f.kind),
@@ -223,7 +276,12 @@ fn draft(
             continue;
         }
         if raw.is_empty() && param.value_type != ValueType::Text {
-            return Err(format!("{} 입력 필요", param.name.as_str()));
+            return Err(hbs_ui::ui_format!(
+                lang,
+                "Enter {}",
+                "{} 입력 필요",
+                param.name.as_str()
+            ));
         }
         let typed = hbs_catalog::read_setting_value(
             &TreeKind::Text(raw.to_string()),
@@ -240,8 +298,15 @@ fn draft(
 }
 impl MonitorPanel {
     fn submit(&mut self, req: &Arc<ManualRequest>, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         if self.form.as_ref().and_then(|f| f.request.as_ref().ok()) != Some(req) {
-            self.message = Some("수동 요청 입력 또는 연결 판이 바뀜".into());
+            self.message = Some(
+                lang.label(
+                    "Manual input or connection revision changed",
+                    "수동 요청 입력 또는 연결 판이 바뀜",
+                )
+                .into(),
+            );
             cx.notify();
             return;
         }
@@ -255,6 +320,7 @@ impl MonitorPanel {
         }
     }
     pub(super) fn rebuild_form(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let (Some(f), Some(station)) = (&mut self.form, &self.station) else {
             return;
         };
@@ -286,45 +352,63 @@ impl MonitorPanel {
                             format!(
                                 "{} {}",
                                 a.value.get(),
-                                a.unit.as_deref().unwrap_or("단위 없음")
+                                a.unit
+                                    .as_deref()
+                                    .unwrap_or(lang.label("No unit", "단위 없음"))
                             )
                         };
-                        format!(
+                        hbs_ui::ui_format!(
+                            lang,
+                            "{} · Min {} · Max {}",
                             "{} · 최소 {} · 최대 {}",
                             l.kind,
-                            l.min.as_ref().map_or_else(|| "없음".into(), amount),
+                            l.min
+                                .as_ref()
+                                .map_or_else(|| lang.label("None", "없음").into(), amount),
                             amount(&l.max)
                         )
                     })
                     .collect::<Vec<_>>()
                     .join(" · ");
                 Some(
-                    format!(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Manual session limit · {} ({}) · {device}.{endpoint}.{channel} · {limit}",
                         "수동 세션 한계 · {} ({}) · {device}.{endpoint}.{channel} · {limit}",
-                        s.role, s.type_id
+                        s.role,
+                        s.type_id
                     )
                     .into(),
                 )
             });
         let reg = self.registry.as_deref();
         let request = reg
-            .ok_or_else(|| "타입 레지스트리 없음".to_owned())
-            .and_then(|reg| draft(f, b, reg, self.out.as_deref(), w, cx));
-        f.request = request
-            .map(Arc::new)
-            .map_err(|why| format!("쓸 수 없음({why})").into());
+            .ok_or_else(|| {
+                lang.label("No type registry", "타입 레지스트리 없음")
+                    .to_owned()
+            })
+            .and_then(|reg| draft(lang, f, b, reg, self.out.as_deref(), w, cx));
+        f.request = request.map(Arc::new).map_err(|why| {
+            hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into()
+        });
         if f.summary.is_none() {
             f.parameter_key = None;
             f.params.clear();
         }
         f.last = b.last_manual.as_ref().map(|r| {
-            format!(
+            hbs_ui::ui_format!(
+                lang,
+                "Manual record · {} · Event {} · {}{}",
                 "수동 기록 · {} · 사건 {} · {}{}",
                 r.directory,
                 r.number,
                 match &r.outcome {
                     Known::Known(v) => hbs_ui::debug_display::manual_outcome(v.as_str()),
-                    Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+                    Known::Unrecognized(raw) => hbs_ui::ui_format!(
+                        lang,
+                        "Value unknown to this version · {raw}",
+                        "이 버전이 모르는 값 {raw}"
+                    ),
                 },
                 r.detail
                     .as_ref()
@@ -341,11 +425,16 @@ impl MonitorPanel {
         cx.notify();
     }
     pub(super) fn controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let lang = self.look.read(cx).snapshot().language;
         let f = self.form.as_ref()?;
         let mut toolbar = div().flex().flex_wrap();
         for (i, (key, title, kind)) in [
-            ("monitor-read", "읽기", ManualKind::Read),
-            ("monitor-verb", "동사", ManualKind::Invoke),
+            ("monitor-read", lang.label("Read", "읽기"), ManualKind::Read),
+            (
+                "monitor-verb",
+                lang.label("Verb", "동사"),
+                ManualKind::Invoke,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -369,21 +458,26 @@ impl MonitorPanel {
         let view = cx.weak_entity();
         let req = f.request.clone().ok();
         toolbar = toolbar.child(
-            Button::new("manual-send", "수동 요청", &f.focus[2], self.look.clone())
-                .disabled(req.is_none())
-                .on_activate(move |_, cx| {
-                    if let Some(req) = &req {
-                        let _ = view.update(cx, |p, cx| {
-                            p.submit(req, cx);
-                        });
-                    }
-                }),
+            Button::new(
+                "manual-send",
+                lang.label("Manual request", "수동 요청"),
+                &f.focus[2],
+                self.look.clone(),
+            )
+            .disabled(req.is_none())
+            .on_activate(move |_, cx| {
+                if let Some(req) = &req {
+                    let _ = view.update(cx, |p, cx| {
+                        p.submit(req, cx);
+                    });
+                }
+            }),
         );
         let view = cx.weak_entity();
         toolbar = toolbar.child(
             Button::new(
                 "manual-direct",
-                "수동 세션 한계",
+                lang.label("Manual session limit", "수동 세션 한계"),
                 &f.focus[3],
                 self.look.clone(),
             )
@@ -402,10 +496,10 @@ impl MonitorPanel {
         let mut fields = div()
             .flex()
             .flex_wrap()
-            .child(f.role.element())
-            .child(f.member.element());
+            .child(f.role.element(lang))
+            .child(f.member.element(lang));
         for (_, field) in &f.params {
-            fields = fields.child(field.element());
+            fields = fields.child(field.element(lang));
         }
         let mut body = div()
             .flex()

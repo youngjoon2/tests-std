@@ -34,7 +34,12 @@ fn expanded(paths: &[&str]) -> ExpandedSet {
 }
 
 fn rows(snapshot: &ProjectSnapshot, set: &ExpandedSet, filter: &str) -> Vec<ExplorerRow> {
-    visible_rows(snapshot, set, &TagFilter::new(filter))
+    visible_rows(
+        hbs_ui::UiLanguage::Korean,
+        snapshot,
+        set,
+        &TagFilter::new(filter),
+    )
 }
 
 /// The rows of the invented project with `tests`, `tests\전원 시험` and its test file

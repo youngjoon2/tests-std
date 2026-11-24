@@ -12,13 +12,23 @@ use std::{
     time::{Duration, Instant},
 };
 
-const COMMANDS: [(DebugCommand, &str, &str); 5] = [
-    (DebugCommand::Continue, "debug-continue", "계속"),
-    (DebugCommand::Pause, "debug-pause", "일시 정지"),
-    (DebugCommand::StepOver, "debug-over", "Step Over"),
-    (DebugCommand::StepIn, "debug-in", "Step In"),
-    (DebugCommand::StepOut, "debug-out", "Step Out"),
-];
+fn commands(lang: hbs_ui::UiLanguage) -> [(DebugCommand, &'static str, &'static str); 5] {
+    [
+        (
+            DebugCommand::Continue,
+            "debug-continue",
+            lang.label("Continue", "계속"),
+        ),
+        (
+            DebugCommand::Pause,
+            "debug-pause",
+            lang.label("Paused", "일시 정지"),
+        ),
+        (DebugCommand::StepOver, "debug-over", "Step Over"),
+        (DebugCommand::StepIn, "debug-in", "Step In"),
+        (DebugCommand::StepOut, "debug-out", "Step Out"),
+    ]
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DebugFrame {
@@ -54,45 +64,56 @@ impl DebugFrame {
         ))
     }
 }
-fn reason_text(reason: DebugUnavailable) -> &'static str {
+fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
     use DebugUnavailable::*;
     match reason {
-        NothingRunning => "진행 중인 실행 없음",
-        PlanEnd => "계획 끝",
-        Stale => "낡음",
-        RoundsUnknown => "반복 횟수 알 수 없음",
-        AlreadyEnded => "끝남",
-        NotHalted => "실행 중",
-        AlreadyHalted => "이미 멈춘 실행",
-        StopRequested => "정지 요청됨",
-        StateUnknown => "디버그 상태 알 수 없음",
+        NothingRunning => lang.label("No active run", "진행 중인 실행 없음"),
+        PlanEnd => lang.label("End of plan", "계획 끝"),
+        Stale => lang.label("Stale", "낡음"),
+        RoundsUnknown => lang.label("Iteration count unknown", "반복 횟수 알 수 없음"),
+        AlreadyEnded => lang.label("Finished", "끝남"),
+        NotHalted => lang.label("Running", "실행 중"),
+        AlreadyHalted => lang.label("Run already paused", "이미 멈춘 실행"),
+        StopRequested => lang.label("Stop requested", "정지 요청됨"),
+        StateUnknown => lang.label("Debug state unknown", "디버그 상태 알 수 없음"),
     }
 }
-fn action(run: &RunView, command: DebugCommand) -> ActionState {
+fn action(lang: hbs_ui::UiLanguage, run: &RunView, command: DebugCommand) -> ActionState {
     run.debug_action(command).map_or_else(
-        |r| ActionState::Unavailable(reason_text(r).into()),
+        |r| ActionState::Unavailable(reason_text(lang, r).into()),
         |_| ActionState::Enabled,
     )
 }
-pub(super) fn frame(run: &RunView) -> Option<DebugFrame> {
+pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFrame> {
     let d = run.debug.as_ref()?;
     let state = match &d.state {
-        _ if run.phase == Phase::Ended => "끝남".to_owned(),
+        _ if run.phase == Phase::Ended => lang.label("Finished", "끝남").to_owned(),
         Known::Known(x) => match x {
-            DebugState::Running => "실행 중",
-            DebugState::Paused => "일시 정지",
-            DebugState::AtBreakpoint => "일시 정지 · 중단점",
-            DebugState::AtFailure => "일시 정지 · 실패 또는 오류",
-            DebugState::StopRequested => "정지 요청됨",
-            DebugState::Ended => "끝남",
+            DebugState::Running => lang.label("Running", "실행 중"),
+            DebugState::Paused => lang.label("Paused", "일시 정지"),
+            DebugState::AtBreakpoint => lang.label("Paused · Breakpoint", "일시 정지 · 중단점"),
+            DebugState::AtFailure => {
+                lang.label("Paused · Failure or error", "일시 정지 · 실패 또는 오류")
+            }
+            DebugState::StopRequested => lang.label("Stop requested", "정지 요청됨"),
+            DebugState::Ended => lang.label("Finished", "끝남"),
         }
         .into(),
-        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+        Known::Unrecognized(raw) => hbs_ui::ui_format!(
+            lang,
+            "Value unknown to this version · {raw}",
+            "이 버전이 모르는 값 {raw}"
+        ),
     };
     let position = if run.phase == Phase::Ended {
         state
     } else if let Some(step) = &d.step {
-        format!("{state} · 실행 중 위치 · 줄 {}", step.line)
+        hbs_ui::ui_format!(
+            lang,
+            "{state} · Execution position · Line {}",
+            "{state} · 실행 중 위치 · 줄 {}",
+            step.line
+        )
     } else {
         state
     };
@@ -100,16 +121,27 @@ pub(super) fn frame(run: &RunView) -> Option<DebugFrame> {
         Some((clock, n)) => {
             let clock = match clock {
                 Known::Known(c) => match c {
-                    ClockName::Virtual => "가상".to_owned(),
-                    ClockName::Engine => "엔진".into(),
-                    ClockName::Adapter => "어댑터".into(),
-                    ClockName::Device => "장비".into(),
+                    ClockName::Virtual => lang.label("Virtual", "가상").to_owned(),
+                    ClockName::Engine => lang.label("Engine", "엔진").into(),
+                    ClockName::Adapter => lang.label("Adapter", "어댑터").into(),
+                    ClockName::Device => lang.label("Device", "장비").into(),
                 },
-                Known::Unrecognized(v) => format!("이 버전이 모르는 값 {v}"),
+                Known::Unrecognized(v) => hbs_ui::ui_format!(
+                    lang,
+                    "Value unknown to this version · {v}",
+                    "이 버전이 모르는 값 {v}"
+                ),
             };
-            format!("관찰 시각 · {} ns · {clock} 시계", n.0)
+            hbs_ui::ui_format!(
+                lang,
+                "Observation time · {} ns · {clock} clock",
+                "관찰 시각 · {} ns · {clock} 시계",
+                n.0
+            )
         }
-        None => "관찰 시각 알 수 없음".into(),
+        None => lang
+            .label("Observation time unknown", "관찰 시각 알 수 없음")
+            .into(),
     };
     let keep = if run.phase != Phase::Ended
         && held(d)
@@ -119,7 +151,10 @@ pub(super) fn frame(run: &RunView) -> Option<DebugFrame> {
     {
         ActionState::Enabled
     } else {
-        ActionState::Unavailable("기한 있는 벤치 일시 정지 없음".into())
+        ActionState::Unavailable(
+            lang.label("No timed bench pause", "기한 있는 벤치 일시 정지 없음")
+                .into(),
+        )
     };
     Some(DebugFrame {
         id: run.id,
@@ -129,19 +164,35 @@ pub(super) fn frame(run: &RunView) -> Option<DebugFrame> {
         bench_power: (run.phase != Phase::Ended
             && matches!(&run.request.target, RunTarget::Bench { .. })
             && held(d))
-        .then(|| "벤치 일시 정지 중 · 장비 전원 공급 중".into()),
+        .then(|| {
+            lang.label(
+                "Bench paused · Device powered",
+                "벤치 일시 정지 중 · 장비 전원 공급 중",
+            )
+            .into()
+        }),
         remaining: None,
-        actions: COMMANDS.map(|(op, _, _)| action(run, op)),
-        stop: action(run, DebugCommand::Stop),
+        actions: commands(lang).map(|(op, _, _)| action(lang, run, op)),
+        stop: action(lang, run, DebugCommand::Stop),
         keep,
     })
 }
-pub(super) fn remaining(span: Duration, elapsed: Duration) -> SharedString {
+pub(super) fn remaining(
+    lang: hbs_ui::UiLanguage,
+    span: Duration,
+    elapsed: Duration,
+) -> SharedString {
     let left = span.saturating_sub(elapsed);
     if left.is_zero() {
-        "일시 정지 한계 도달 · 엔진 관찰 대기".into()
+        lang.label(
+            "Pause limit reached · Awaiting engine observation",
+            "일시 정지 한계 도달 · 엔진 관찰 대기",
+        )
+        .into()
     } else {
-        format!(
+        hbs_ui::ui_format!(
+            lang,
+            "About {} s until pause limit · Engine clock",
             "일시 정지 한계까지 약 {}초 · 엔진 시계 기준",
             left.as_secs() + u64::from(left.subsec_nanos() != 0)
         )
@@ -150,6 +201,7 @@ pub(super) fn remaining(span: Duration, elapsed: Duration) -> SharedString {
 }
 impl RunPanel {
     pub fn refresh_clock(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let lang = self.appearance.read(cx).snapshot().language;
         self.tick = None;
         let Some((received, span)) = self.clock else {
             return;
@@ -158,7 +210,7 @@ impl RunPanel {
             return;
         };
         let elapsed = now.saturating_duration_since(received);
-        d.remaining = Some(remaining(span, elapsed));
+        d.remaining = Some(remaining(lang, span, elapsed));
         let delay = span.saturating_sub(elapsed).min(Duration::from_secs(1));
         if !delay.is_zero() {
             self.tick = Some(cx.spawn(async move |view, cx| {
@@ -175,19 +227,20 @@ impl RunPanel {
         command: DebugCommand,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let run = self
             .snapshot
             .current
             .as_ref()
-            .ok_or_else(|| error("진행 중인 실행 없음"))?;
+            .ok_or_else(|| error(lang.label("No active run", "진행 중인 실행 없음")))?;
         let d = self
             .frame
             .debug
             .as_ref()
-            .ok_or_else(|| error("디버그 관찰 없음"))?;
+            .ok_or_else(|| error(lang.label("No debug observation", "디버그 관찰 없음")))?;
         let op = run
             .debug_action(command)
-            .map_err(|reason| error(reason_text(reason)))?;
+            .map_err(|reason| error(reason_text(lang, reason)))?;
         self.send_debug(d.id, d.observation.token, op, cx)
     }
     pub(super) fn send_debug(
@@ -203,10 +256,11 @@ impl RunPanel {
             .map_err(|e| error(e.to_string()))
     }
     pub(super) fn debug_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let d = self.frame.debug.as_ref()?;
         let mut controls = div().flex().flex_wrap();
         let current = self.snapshot.current.as_ref()?;
-        for (i, (id, label, state, op)) in COMMANDS
+        for (i, (id, label, state, op)) in commands(lang)
             .iter()
             .enumerate()
             .map(|(i, (cmd, id, label))| {
@@ -214,7 +268,7 @@ impl RunPanel {
             })
             .chain(std::iter::once((
                 "debug-keep",
-                "정지 유지",
+                lang.label("Extend pause", "정지 유지"),
                 &d.keep,
                 Some(DebugOperation::KeepPaused),
             )))
@@ -225,7 +279,7 @@ impl RunPanel {
             controls = controls.child(
                 Button::new(
                     id,
-                    button_text(label, Some(state)),
+                    button_text(lang, label, Some(state)),
                     &self.focus[3 + i],
                     self.appearance.clone(),
                 )
@@ -234,7 +288,7 @@ impl RunPanel {
                     if let Some(op) = op {
                         let _ = this.update(cx, |v, cx| {
                             if let Err(e) = v.send_debug(run, token, op, cx) {
-                                v.notice(e.to_string(), cx);
+                                v.notice(e.text(v.appearance.read(cx).snapshot().language), cx);
                             }
                         });
                     }
@@ -246,6 +300,7 @@ impl RunPanel {
                 .flex()
                 .flex_col()
                 .child(crate::label(
+                    lang,
                     d.position.clone(),
                     Icon::Info,
                     &self.appearance,
@@ -265,10 +320,19 @@ mod tests {
     #[test]
     fn zero_local_time_still_waits_for_an_engine_observation() {
         let span = Duration::from_millis(1100);
-        assert!(remaining(span, Duration::from_millis(50)).contains("2초"));
-        assert!(remaining(span, Duration::from_millis(1099)).contains("1초"));
+        assert!(
+            remaining(hbs_ui::UiLanguage::Korean, span, Duration::from_millis(50)).contains("2초")
+        );
+        assert!(
+            remaining(
+                hbs_ui::UiLanguage::Korean,
+                span,
+                Duration::from_millis(1099)
+            )
+            .contains("1초")
+        );
         assert_eq!(
-            remaining(span, span),
+            remaining(hbs_ui::UiLanguage::Korean, span, span),
             "일시 정지 한계 도달 · 엔진 관찰 대기"
         );
     }

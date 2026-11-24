@@ -30,9 +30,18 @@ pub fn create_run_panel(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<RunPanel> {
-    let launch = s.launch(cx);
+    let lang = a.read(cx).snapshot().language;
+    let launch = s.launch(&a, cx);
     cx.new(|cx| {
+        let mut previous = lang;
         let subs = vec![
+            cx.observe(&a, move |v: &mut RunPanel, look, cx| {
+                let language = look.read(cx).snapshot().language;
+                if language != previous {
+                    previous = language;
+                    let _ = v.show(v.snapshot.clone(), cx);
+                }
+            }),
             cx.subscribe(
                 &s.runs,
                 |this: &mut RunPanel, _, e: &RunsEvent, cx| match e {
@@ -81,7 +90,7 @@ pub fn create_run_panel(
             clock: None,
             frame: RunFrame {
                 debug: None,
-                stage: STAGE.into(),
+                stage: lang.label("Simulation run", STAGE).into(),
                 phase: None,
                 status: None,
                 dut: None,
@@ -109,21 +118,25 @@ impl RunPanel {
         snapshot: Arc<RunsSnapshot>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let current = snapshot.current.as_deref();
         let phase = current.map(|r| r.phase);
         let status = current.map(|r| match r.phase {
-            Phase::Starting => "시작 중".to_owned(),
-            Phase::Running => "실행 중".to_owned(),
-            Phase::StopRequested => "정지 요청됨".to_owned(),
+            Phase::Starting => lang.label("Starting", "시작 중").to_owned(),
+            Phase::Running => lang.label("Running", "실행 중").to_owned(),
+            Phase::StopRequested => lang.label("Stop requested", "정지 요청됨").to_owned(),
             Phase::Ended => r.outcome.as_ref().map_or_else(
-                || "끝남 · 결과 알 수 없음".into(),
+                || {
+                    lang.label("Ended · Outcome unknown", "끝남 · 결과 알 수 없음")
+                        .into()
+                },
                 |outcome| outcome.message(),
             ),
         });
         let st = self.services.station.read(cx).snapshot();
         let start =
             if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
-                disabled("다른 실행이 진행 중임")
+                disabled(lang.label("Another run is in progress", "다른 실행이 진행 중임"))
             } else if !self.services.station.read(cx).can_attempt_launch()
                 && let Err(e) = &st.engine
             {
@@ -132,22 +145,22 @@ impl RunPanel {
                 st.session,
                 SessionState::Idle | SessionState::Ended(_) | SessionState::Ready
             ) {
-                disabled("엔진 세션이 열려 있음")
+                disabled(lang.label("Engine session open", "엔진 세션이 열려 있음"))
             } else {
                 ActionState::Enabled
             };
-        let debug = current.and_then(crate::debug_controls::frame);
+        let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
         let stop = if let Some(frame) = &debug {
             frame.stop.clone()
         } else if phase == Some(Phase::Running) {
             ActionState::Enabled
         } else if phase == Some(Phase::StopRequested) {
-            disabled("정지가 이미 요청됨")
+            disabled(lang.label("Stop already requested", "정지가 이미 요청됨"))
         } else {
-            disabled("정지할 실행 없음")
+            disabled(lang.label("No run to stop", "정지할 실행 없음"))
         };
         let rerun = if snapshot.last.is_none() {
-            disabled("마지막 실행 없음")
+            disabled(lang.label("No previous run", "마지막 실행 없음"))
         } else {
             start.clone()
         };
@@ -161,17 +174,32 @@ impl RunPanel {
                     .iter()
                     .map(|f| {
                         let kind = match &f.kind {
-                            Known::Known(FrameKind::Test) => "테스트",
-                            Known::Known(FrameKind::Group) => "그룹",
+                            Known::Known(FrameKind::Test) => lang.label("Test", "테스트"),
+                            Known::Known(FrameKind::Group) => lang.label("Group", "그룹"),
                             Known::Known(FrameKind::Step) => "step",
                             Known::Unrecognized(word) => {
-                                return format!("이 버전이 모르는 값 {word} · {}", f.title).into();
+                                return hbs_ui::ui_format!(
+                                    lang,
+                                    "Value unknown to this version · {word} · {}",
+                                    "이 버전이 모르는 값 {word} · {}",
+                                    f.title
+                                )
+                                .into();
                             }
                         };
-                        let mut label =
-                            format!("실행 중 · {kind} · {} · 줄 {}", f.title, f.step.line);
+                        let mut label = hbs_ui::ui_format!(
+                            lang,
+                            "Running · {kind} · {} · Line {}",
+                            "실행 중 · {kind} · {} · 줄 {}",
+                            f.title,
+                            f.step.line
+                        );
                         for n in &f.iteration {
-                            label.push_str(&format!(" · {n}회"));
+                            label.push_str(&hbs_ui::ui_format!(
+                                lang,
+                                " · {n} iterations",
+                                " · {n}회"
+                            ));
                         }
                         label.into()
                     })
@@ -179,15 +207,20 @@ impl RunPanel {
             })
             .unwrap_or_default();
         let stage = current.map_or_else(
-            || STAGE.into(),
+            || lang.label("Simulation run", STAGE).into(),
             |run| {
                 let recorded = run.outcome.as_ref().and_then(|o| o.results.as_ref().ok());
                 match recorded {
-                    Some(record) => hbs_runs::stage_text(
+                    Some(record) => hbs_runs::stage_text_in(
+                        crate::model_language(lang),
                         record.header().target,
                         record.refusal().map(|r| r.stage),
                     ),
-                    None => hbs_runs::stage_text(run.request.target.source(), None),
+                    None => hbs_runs::stage_text_in(
+                        crate::model_language(lang),
+                        run.request.target.source(),
+                        None,
+                    ),
                 }
             },
         );
@@ -227,6 +260,7 @@ impl RunPanel {
         } else if let Some(d) = &mut self.frame.debug {
             d.remaining = self.clock.map(|(at, span)| {
                 crate::debug_controls::remaining(
+                    lang,
                     span,
                     std::time::Instant::now().saturating_duration_since(at),
                 )
@@ -236,6 +270,7 @@ impl RunPanel {
         Ok(())
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if let Some(d) = &self.frame.debug {
             return self.send_debug(
                 d.id,
@@ -244,12 +279,12 @@ impl RunPanel {
                 cx,
             );
         }
-        available(self.frame.stop.as_ref())?;
+        available(lang, self.frame.stop.as_ref())?;
         let id = self
             .snapshot
             .current
             .as_ref()
-            .ok_or_else(|| error("정지할 실행 없음"))?
+            .ok_or_else(|| error(lang.label("No run to stop", "정지할 실행 없음")))?
             .id;
         self.services
             .runs
@@ -257,12 +292,13 @@ impl RunPanel {
             .map_err(|e| error(e.to_string()))
     }
     pub fn rerun(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
-        available(self.frame.rerun.as_ref())?;
+        let lang = self.appearance.read(cx).snapshot().language;
+        available(lang, self.frame.rerun.as_ref())?;
         let last = self
             .snapshot
             .last
             .as_ref()
-            .ok_or_else(|| error("마지막 실행 없음"))?;
+            .ok_or_else(|| error(lang.label("No previous run", "마지막 실행 없음")))?;
         self.launch.update(cx, |l, cx| l.rerun(last, cx))
     }
     pub(super) fn notice(&mut self, s: String, cx: &mut Context<Self>) {
@@ -274,18 +310,26 @@ impl RunPanel {
 fn disabled(s: &str) -> ActionState {
     ActionState::Unavailable(Arc::from(s))
 }
-fn available(s: Option<&ActionState>) -> Result<(), RunPanelError> {
+fn available(lang: hbs_ui::UiLanguage, s: Option<&ActionState>) -> Result<(), RunPanelError> {
     match s {
         Some(ActionState::Enabled) => Ok(()),
         Some(ActionState::Unavailable(r)) => Err(error(r.clone())),
-        None => Err(error("찾는 중")),
+        None => Err(error(lang.label("Searching", "찾는 중"))),
     }
 }
-pub(super) fn button_text(label: &str, s: Option<&ActionState>) -> String {
+pub(super) fn button_text(
+    lang: hbs_ui::UiLanguage,
+    label: &str,
+    s: Option<&ActionState>,
+) -> String {
     match s {
         Some(ActionState::Enabled) => label.into(),
-        Some(ActionState::Unavailable(r)) => format!("{label} · 쓸 수 없음({r})"),
-        None => format!("{label} · 찾는 중"),
+        Some(ActionState::Unavailable(r)) => hbs_ui::ui_format!(
+            lang,
+            "{label} · Unavailable ({r})",
+            "{label} · 쓸 수 없음({r})"
+        ),
+        None => hbs_ui::ui_format!(lang, "{label} · Searching", "{label} · 찾는 중"),
     }
 }
 impl EventEmitter<RunPanelEvent> for RunPanel {}
@@ -296,6 +340,7 @@ impl Focusable for RunPanel {
 }
 impl Render for RunPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.appearance.read(cx).snapshot().language;
         let style = self.appearance.read(cx).snapshot();
         if let Some(surface) = crate::review::surface(
             true,
@@ -309,9 +354,12 @@ impl Render for RunPanel {
         }
         let mut toolbar = div().flex().flex_wrap();
         let cells = [
-            ("시작", self.frame.start.as_ref()),
-            ("정지", self.frame.stop.as_ref()),
-            ("마지막 실행 다시", self.frame.rerun.as_ref()),
+            (lang.label("Start", "시작"), self.frame.start.as_ref()),
+            (lang.label("Stop", "정지"), self.frame.stop.as_ref()),
+            (
+                lang.label("Rerun last", "마지막 실행 다시"),
+                self.frame.rerun.as_ref(),
+            ),
         ];
         for (i, (label, state)) in cells.into_iter().enumerate() {
             let this = cx.weak_entity();
@@ -323,7 +371,7 @@ impl Render for RunPanel {
             toolbar = toolbar.child(
                 Button::new(
                     ["run-start", "run-stop", "run-rerun"][i],
-                    button_text(label, state),
+                    button_text(lang, label, state),
                     &self.focus[i],
                     self.appearance.clone(),
                 )
@@ -354,7 +402,7 @@ impl Render for RunPanel {
             .frame
             .status
             .as_deref()
-            .unwrap_or("진행 중인 실행 없음");
+            .unwrap_or(lang.label("No active run", "진행 중인 실행 없음"));
         let icon = match self.snapshot.current.as_deref() {
             Some(run) if run.phase == Phase::StopRequested => Icon::Warning,
             Some(run) if run.phase == Phase::Ended => {
@@ -375,6 +423,7 @@ impl Render for RunPanel {
             .flex()
             .flex_col()
             .child(crate::label(
+                lang,
                 self.frame.stage.clone(),
                 Icon::Info,
                 &self.appearance,
@@ -384,22 +433,30 @@ impl Render for RunPanel {
                     .dut
                     .as_ref()
                     .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "DUT 프로필을 고르지 않음".into()),
+                    .unwrap_or_else(|| {
+                        lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                            .into()
+                    }),
             )
-            .child(crate::label(status.to_owned(), icon, &self.appearance))
+            .child(crate::label(
+                lang,
+                status.to_owned(),
+                icon,
+                &self.appearance,
+            ))
             .child(toolbar)
             .children(self.debug_toolbar(cx))
             .children(
                 self.positions
                     .iter()
                     .cloned()
-                    .map(|text| crate::label(text, Icon::Info, &self.appearance)),
+                    .map(|text| crate::label(lang, text, Icon::Info, &self.appearance)),
             )
             .children(
                 self.frame
                     .message
                     .clone()
-                    .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
+                    .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
             )
             .into_any_element()
     }

@@ -20,7 +20,7 @@ use hbs_workspace::{
 };
 
 use crate::strip::{StripItem, StripKind};
-use crate::tables::{finding_mark, mark_style, token_kind};
+use crate::tables::{finding_mark_in, mark_style, token_kind};
 
 /// The part-2 state of one source view built with the analysis service.
 pub(crate) struct Language {
@@ -138,6 +138,7 @@ pub(crate) enum MenuShown {
 /// Pure: the view runs it on the background executor. With the decorations comes the finding
 /// of each mark.
 pub(crate) fn decorations_of(
+    lang: hbs_ui::UiLanguage,
     analysis: &DocumentAnalysis,
     text: &TextDocument,
     stale: bool,
@@ -163,7 +164,7 @@ pub(crate) fn decorations_of(
     let marks = order
         .iter()
         .filter_map(|&index| analysis.findings.get(index))
-        .map(finding_mark)
+        .map(|finding| finding_mark_in(lang, finding))
         .collect();
     let decorations = Decorations::new(text.as_str(), tokens, marks, stale)?;
     Ok((decorations, order.into()))

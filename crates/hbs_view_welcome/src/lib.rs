@@ -13,11 +13,14 @@ pub enum WelcomeAction {
 
 impl WelcomeAction {
     pub const ALL: [Self; 3] = [Self::OpenExample, Self::SetUpBench, Self::OpenFolder];
-    pub fn label(self) -> &'static str {
+    pub fn label(self, language: hbs_ui::UiLanguage) -> &'static str {
         match self {
-            Self::OpenExample => "시뮬레이션 벤치에서 예제 열기",
-            Self::SetUpBench => "내 벤치 설정",
-            Self::OpenFolder => "폴더 열기",
+            Self::OpenExample => language.label(
+                "Open example on the simulated bench",
+                "시뮬레이션 벤치에서 예제 열기",
+            ),
+            Self::SetUpBench => language.label("Set up my bench", "내 벤치 설정"),
+            Self::OpenFolder => language.label("Open folder", "폴더 열기"),
         }
     }
 }
@@ -55,7 +58,7 @@ impl Render for WelcomeView {
             actions = actions.child(
                 Button::new(
                     ("welcome-action", i),
-                    action.label(),
+                    action.label(style.language),
                     &self.buttons[i],
                     self.look.clone(),
                 )

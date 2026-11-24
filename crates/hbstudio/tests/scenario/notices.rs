@@ -24,6 +24,7 @@ use crate::support::ScratchApp;
 #[gpui::test]
 fn a_fix_of_a_stale_analysis_is_a_warning(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-notice-stale");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = start_scenario(cx, &scratch, None);
     let relative = "tests/analysis.hbt";
     scratch.write(&scratch.project_path(relative), ANALYSIS_TEXT.as_bytes());

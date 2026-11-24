@@ -59,7 +59,15 @@ impl DutView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tree = cx.new(|cx| Tree::new("프로필 항목 없음", look.clone(), tab, cx));
+        let lang = look.read(cx).snapshot().language;
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No profile fields", "프로필 항목 없음"),
+                look.clone(),
+                tab,
+                cx,
+            )
+        });
         let input =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
         cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
@@ -107,6 +115,21 @@ impl DutView {
             },
         )
         .detach();
+        let mut last = lang;
+        cx.observe(&look, move |view, look, cx| {
+            let language = look.read(cx).snapshot().language;
+            if language != last {
+                last = language;
+                view.tree.update(cx, |tree, cx| {
+                    tree.set_empty_label(
+                        language.label("No profile fields", "프로필 항목 없음"),
+                        cx,
+                    )
+                });
+                view.refresh_rows(true, cx);
+            }
+        })
+        .detach();
         let mut view = Self {
             services,
             id,
@@ -124,24 +147,33 @@ impl DutView {
         view
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_rows(false, cx);
+    }
+    fn refresh_rows(&mut self, keep_selection: bool, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         self.epoch = Rc::new(());
         let epoch = self.epoch.clone();
         self.fields = None;
-        self.selected = None;
+        if !keep_selection {
+            self.selected = None;
+        }
         self.registry = None;
         self.tree.update(cx, |tree, cx| {
             tree.set_source(Rc::new(Comparison::empty()), cx)
         });
         let docs = self.services.documents.read(cx);
         let Some(doc) = docs.snapshot(self.id) else {
-            self.message = Some("문서가 닫힘".into());
+            self.message = Some(lang.label("Document closed", "문서가 닫힘").into());
             cx.notify();
             return;
         };
         let saved = docs.saved_text(self.id);
         let registry = self.services.registries.read(cx).state();
         let RegistryState::Ready(ready) = registry.as_ref() else {
-            self.message = Some("레지스트리 준비 안 됨".into());
+            self.message = Some(
+                lang.label("Registry not ready", "레지스트리 준비 안 됨")
+                    .into(),
+            );
             cx.notify();
             return;
         };
@@ -157,16 +189,20 @@ impl DutView {
             let current = project(doc.text.as_bytes())?;
             let (rows, issue) = match saved {
                 Some(s) if Arc::ptr_eq(&s, &doc.text) => {
-                    (Comparison::new(&current, Some(&current)), None)
+                    (Comparison::new(lang, &current, Some(&current)), None)
                 }
                 Some(s) => match project(s.as_bytes()) {
-                    Ok(old) => (Comparison::new(&current, Some(&old)), None),
+                    Ok(old) => (Comparison::new(lang, &current, Some(&old)), None),
                     Err(why) => (
-                        Comparison::unavailable(&current),
-                        Some(format!("저장본 비교를 쓸 수 없음({why})")),
+                        Comparison::unavailable(lang, &current),
+                        Some(hbs_ui::ui_format!(
+                            lang,
+                            "Saved comparison unavailable ({why})",
+                            "저장본 비교를 쓸 수 없음({why})"
+                        )),
                     ),
                 },
-                None => (Comparison::new(&current, None), None),
+                None => (Comparison::new(lang, &current, None), None),
             };
             Ok::<_, String>((current, rows, issue))
         });
@@ -195,6 +231,7 @@ impl DutView {
         self.tree.read(cx).frame()
     }
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         self.selected = self
             .fields
             .as_ref()
@@ -205,7 +242,7 @@ impl DutView {
                 .input
                 .update(cx, |input, cx| input.set_value(&field.value, window, cx))
                 .err()
-                .map(|e| format!("편집 입력 · {e}").into());
+                .map(|e| hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into());
         }
         cx.notify();
     }
@@ -222,44 +259,61 @@ impl DutView {
         cx.notify();
     }
     fn edit(&mut self, value: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         if !self.writable(cx) {
-            return Err("안전 항목 읽기 전용".into());
+            return Err(lang
+                .label("Safety fields are read-only", "안전 항목 읽기 전용")
+                .into());
         }
-        let data = self.fields.as_ref().ok_or("문서가 낡음")?;
+        let data = self
+            .fields
+            .as_ref()
+            .ok_or(lang.label("Stale document", "문서가 낡음"))?;
         let field = self
             .selected
             .and_then(|i| data.rows.get(i))
-            .ok_or("편집할 항목 없음")?;
-        let range = field.local_value.ok_or("읽기 전용")?;
-        let registry = self.registry.as_ref().ok_or("레지스트리 준비 안 됨")?;
+            .ok_or(lang.label("No field to edit", "편집할 항목 없음"))?;
+        let range = field
+            .local_value
+            .ok_or(lang.label("Read-only", "읽기 전용"))?;
+        let registry = self
+            .registry
+            .as_ref()
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
         if !matches!(self.services.registries.read(cx).state().as_ref(),RegistryState::Ready(now) if now.snapshot().generation==registry.snapshot().generation)
         {
-            return Err("레지스트리가 낡음".into());
+            return Err(lang.label("Stale registry", "레지스트리가 낡음").into());
         }
         let new = match &field.kind {
             FieldKind::Quantity(q) => {
                 let next = Quantity::parse(value, registry.snapshot().registry.units())
-                    .map_err(quantity_error)?;
+                    .map_err(|e| quantity_error(lang, e))?;
                 if q.unit.dimension != next.unit.dimension {
-                    return Err("단위 차원이 다름".into());
+                    return Err(lang
+                        .label("Unit dimension mismatch", "단위 차원이 다름")
+                        .into());
                 }
                 next.to_string()
             }
             FieldKind::TypeName if TypeName::new(value).is_some() => value.into(),
             FieldKind::Name if Name::new(value).is_some() => value.into(),
-            FieldKind::Display => return Err("읽기 전용".into()),
-            _ => return Err("이름 형식 확인 필요".into()),
+            FieldKind::Display => return Err(lang.label("Read-only", "읽기 전용").into()),
+            _ => return Err(lang.label("Invalid name", "이름 형식 확인 필요").into()),
         };
         let doc = self
             .services
             .documents
             .read(cx)
             .snapshot(self.id)
-            .ok_or("문서가 닫힘")?;
+            .ok_or(lang.label("Document closed", "문서가 닫힘"))?;
         if doc.revision != data.revision {
-            return Err("문서가 낡음".into());
+            return Err(lang.label("Stale document", "문서가 낡음").into());
         }
-        let raw = doc.text.text(range).ok_or("원문 범위가 낡음")?.as_bytes();
+        let raw = doc
+            .text
+            .text(range)
+            .ok_or(lang.label("Stale source range", "원문 범위가 낡음"))?
+            .as_bytes();
         if raw.len() < 2
             || !matches!(raw[0], b'"' | b'\'')
             || raw.last() != raw.first()
@@ -267,7 +321,9 @@ impl DutView {
                 .chars()
                 .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\'))
         {
-            return Err("원문 범위 확인 필요".into());
+            return Err(lang
+                .label("Source range needs review", "원문 범위 확인 필요")
+                .into());
         }
         self.services
             .documents
@@ -287,11 +343,23 @@ impl DutView {
                 )
             })
             .map(|_| ())
-            .map_err(|e| hbs_workspace::edit_failure_text(&e).into())
+            .map_err(|e| {
+                hbs_workspace::edit_failure_text_in(
+                    &e,
+                    match lang {
+                        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
+                        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
+                    },
+                )
+                .into()
+            })
     }
     pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         if !self.writable(cx) {
-            return Err("안전 항목 읽기 전용".into());
+            return Err(lang
+                .label("Safety fields are read-only", "안전 항목 읽기 전용")
+                .into());
         }
         self.services
             .documents
@@ -300,39 +368,61 @@ impl DutView {
             .map_err(|e| hbs_workspace::document_words::save_cause_text(&e))
     }
 }
-fn quantity_error(e: hbs_schema::QuantityParseError) -> String {
+fn quantity_error(lang: hbs_ui::UiLanguage, e: hbs_schema::QuantityParseError) -> String {
     use hbs_schema::{DecimalError, QuantityParseError as E};
     match e {
-        E::UnitMissing => "단위가 없는 양".into(),
-        E::UnitUnknown { symbol } => format!("알 수 없는 단위 {symbol}"),
-        E::Trailing { at } => format!("단위 뒤에 남은 글자 · 바이트 {at}"),
-        E::Number(DecimalError::Syntax { at }) => format!("수 형식 확인 필요 · 바이트 {at}"),
-        E::Number(DecimalError::TooPrecise) => "소수 자릿수가 한도를 넘음".into(),
-        E::Number(DecimalError::Overflow) => "수 범위를 넘음".into(),
-        E::Number(DecimalError::Inexact) => "정확한 수로 나타낼 수 없음".into(),
-        E::Number(DecimalError::DivisionByZero) => "0으로 나눌 수 없음".into(),
+        E::UnitMissing => lang.label("Quantity has no unit", "단위가 없는 양").into(),
+        E::UnitUnknown { symbol } => {
+            hbs_ui::ui_format!(lang, "Unknown unit {symbol}", "알 수 없는 단위 {symbol}")
+        }
+        E::Trailing { at } => hbs_ui::ui_format!(
+            lang,
+            "Trailing text after unit · byte {at}",
+            "단위 뒤에 남은 글자 · 바이트 {at}"
+        ),
+        E::Number(DecimalError::Syntax { at }) => hbs_ui::ui_format!(
+            lang,
+            "Invalid number · byte {at}",
+            "수 형식 확인 필요 · 바이트 {at}"
+        ),
+        E::Number(DecimalError::TooPrecise) => lang
+            .label("Too many decimal places", "소수 자릿수가 한도를 넘음")
+            .into(),
+        E::Number(DecimalError::Overflow) => {
+            lang.label("Number out of range", "수 범위를 넘음").into()
+        }
+        E::Number(DecimalError::Inexact) => lang
+            .label(
+                "Number cannot be represented exactly",
+                "정확한 수로 나타낼 수 없음",
+            )
+            .into(),
+        E::Number(DecimalError::DivisionByZero) => lang
+            .label("Cannot divide by zero", "0으로 나눌 수 없음")
+            .into(),
     }
 }
 impl Render for DutView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.look.read(cx).snapshot().language;
         let writable = self.writable(cx);
         let doc = self.services.documents.read(cx).snapshot(self.id);
         let mut bar = div().flex().flex_wrap();
         for (i, (name, label, allowed)) in [
-            ("dut-file", "파일 열기", true),
+            ("dut-file", lang.label("Open file", "파일 열기"), true),
             (
                 "dut-undo",
-                "되돌리기",
+                lang.label("Undo", "되돌리기"),
                 writable && doc.as_ref().is_some_and(|d| d.can_undo),
             ),
             (
                 "dut-redo",
-                "다시 하기",
+                lang.label("Redo", "다시 하기"),
                 writable && doc.as_ref().is_some_and(|d| d.can_redo),
             ),
             (
                 "dut-save",
-                "저장",
+                lang.label("Save", "저장"),
                 writable && doc.as_ref().is_some_and(|d| d.dirty && d.saving.is_none()),
             ),
         ]
@@ -365,7 +455,20 @@ impl Render for DutView {
                                         }
                                     })
                                     .map(|_| ())
-                                    .map_err(|e| hbs_workspace::edit_failure_text(&e).to_owned())
+                                    .map_err(|e| {
+                                        hbs_workspace::edit_failure_text_in(
+                                            &e,
+                                            match lang {
+                                                hbs_ui::UiLanguage::English => {
+                                                    hbs_workspace::Language::English
+                                                }
+                                                hbs_ui::UiLanguage::Korean => {
+                                                    hbs_workspace::Language::Korean
+                                                }
+                                            },
+                                        )
+                                        .to_owned()
+                                    })
                             };
                             v.message = result.err().map(Into::into);
                             cx.notify();
@@ -378,7 +481,9 @@ impl Render for DutView {
             .flex_col()
             .size_full()
             .child(bar)
-            .when(!writable, |v| v.child("안전 항목 읽기 전용"))
+            .when(!writable, |v| {
+                v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
+            })
             .children(self.message.clone())
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
             .when(

@@ -40,6 +40,7 @@ fn clicking_the_visible_history_row_while_its_replacement_is_being_built_opens_i
             cx.new(Navigator::new),
         );
         let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         Host(create_results(services, appearance, 0, w, cx))
     });
     let view = visual.update(|_, cx| host.read(cx).0.clone());
@@ -92,6 +93,7 @@ fn walking_reaches_only_a_recorded_tail_and_a_replacement_discards_pending_motio
             cx.new(Navigator::new),
         );
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         Host(create_results(services, look, 0, w, cx))
     });
     let view = visual.update(|_, cx| host.read(cx).0.clone());

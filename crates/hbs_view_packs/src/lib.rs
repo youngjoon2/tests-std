@@ -27,21 +27,23 @@ struct Item {
     label: SharedString,
     pack: Option<(usize, PackPlace)>,
 }
-fn state(s: PackState) -> &'static str {
+fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
     match s {
-        PackState::Product => "제품 자리(확인됨)",
-        PackState::ProductUnverified => "제품 자리(미검증)",
-        PackState::Development => "개발 중",
-        PackState::Changed => "허용 뒤 바뀜",
-        PackState::NotEnabled => "허용 안 됨",
-        PackState::Enabled => "명시 허용",
+        PackState::Product => lang.label("Product location (verified)", "제품 자리(확인됨)"),
+        PackState::ProductUnverified => {
+            lang.label("Product location (unverified)", "제품 자리(미검증)")
+        }
+        PackState::Development => lang.label("In development", "개발 중"),
+        PackState::Changed => lang.label("Changed since approval", "허용 뒤 바뀜"),
+        PackState::NotEnabled => lang.label("Not permitted", "허용 안 됨"),
+        PackState::Enabled => lang.label("Explicitly permitted", "명시 허용"),
     }
 }
-fn place_name(place: PackPlace) -> &'static str {
+fn place_name(lang: hbs_ui::UiLanguage, place: PackPlace) -> &'static str {
     match place {
-        PackPlace::Product => "제품",
-        PackPlace::User => "사용자",
-        PackPlace::Project => "프로젝트",
+        PackPlace::Product => lang.label("Product", "제품"),
+        PackPlace::User => lang.label("User", "사용자"),
+        PackPlace::Project => lang.label("Project", "프로젝트"),
     }
 }
 pub struct PacksPanel {
@@ -70,12 +72,13 @@ pub struct PacksPanel {
 }
 impl PacksPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
+        let lang = look.read(cx).snapshot().language;
         let rows = Rc::new(RefCell::new(Arc::<[Item]>::default()));
         let visible = rows.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 0,
-                "표시할 팩 없음",
+                lang.label("No packs to display", "표시할 팩 없음"),
                 look.clone(),
                 tab,
                 move |i, _, _, _| {
@@ -91,7 +94,7 @@ impl PacksPanel {
         let details = cx.new(|cx| {
             VirtualList::new(
                 0,
-                "선택한 팩의 상세 없음",
+                lang.label("No details for the selected pack", "선택한 팩의 상세 없음"),
                 look.clone(),
                 tab + 12,
                 move |i, _, _, _| {
@@ -102,6 +105,34 @@ impl PacksPanel {
                 cx,
             )
         });
+        let mut last = lang;
+        cx.observe(&look, move |panel, look, cx| {
+            let language = look.read(cx).snapshot().language;
+            if language != last {
+                last = language;
+                panel.list.update(cx, |list, cx| {
+                    list.set_empty_label(
+                        language.label("No packs to display", "표시할 팩 없음"),
+                        cx,
+                    )
+                });
+                panel.details.update(cx, |list, cx| {
+                    list.set_empty_label(
+                        language.label("No details for the selected pack", "선택한 팩의 상세 없음"),
+                        cx,
+                    )
+                });
+                if let Some(reg) = panel.registry.clone() {
+                    panel.project_registry(reg, cx);
+                }
+                if let Some(report) = panel.report.clone() {
+                    panel.show_report((*report).clone(), cx);
+                }
+                panel.refresh_buttons(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             list,
             rows,
@@ -151,6 +182,7 @@ impl PacksPanel {
             &self.list,
             w,
             |v, _, e: &ListSelection, w, cx| {
+                let lang = v.look.read(cx).snapshot().language;
                 let item = v.rows.borrow().get(e.index).and_then(|r| r.pack);
                 let path = item.and_then(|(i, place)| {
                     let pack = v.registry.as_ref()?.registry.packs().get(i)?;
@@ -159,7 +191,10 @@ impl PacksPanel {
                 v.invalidate(cx);
                 if let (Some(path), Some(c)) = (path, &v.controls) {
                     let Some(path) = path.to_str() else {
-                        v.message = Some("UTF-8 팩 경로 필요".into());
+                        v.message = Some(
+                            lang.label("UTF-8 pack path required", "UTF-8 팩 경로 필요")
+                                .into(),
+                        );
                         cx.notify();
                         return;
                     };
@@ -172,6 +207,7 @@ impl PacksPanel {
         self.registry_event(&reg.read(cx).state(), w, cx);
     }
     fn registry_event(&mut self, s: &RegistryState, w: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         match s {
             RegistryState::Ready(r) => {
                 self.project = match r.project_file() {
@@ -206,7 +242,14 @@ impl PacksPanel {
                     });
                 }
                 if let Some(reason) = r.trust_problem() {
-                    self.message = Some(format!("허용 기록을 읽지 못함 · {reason}").into());
+                    self.message = Some(
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Cannot read the grant · {reason}",
+                            "허용 기록을 읽지 못함 · {reason}"
+                        )
+                        .into(),
+                    );
                     cx.notify();
                 }
             }
@@ -216,8 +259,10 @@ impl PacksPanel {
                 self.project = None;
                 self.list.update(cx, |l, cx| l.set_count(0, cx));
                 self.message = Some(match other {
-                    RegistryState::Loading { .. } => "찾는 중".into(),
-                    _ => "레지스트리 상태 알 수 없음".into(),
+                    RegistryState::Loading { .. } => lang.label("Searching", "찾는 중").into(),
+                    _ => lang
+                        .label("Unknown registry state", "레지스트리 상태 알 수 없음")
+                        .into(),
                 });
                 cx.notify();
             }
@@ -233,6 +278,10 @@ impl PacksPanel {
             l.set_count(0, cx)
         });
         self.registry = Some(reg.clone());
+        self.project_registry(reg, cx);
+    }
+    fn project_registry(&mut self, reg: Arc<RegistrySnapshot>, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let source = reg.clone();
         let work = cx.background_spawn(async move {
             let mut rows: Vec<_> = source
@@ -246,8 +295,8 @@ impl PacksPanel {
                             "{} {} · {} · {} · {} · {}",
                             p.id.as_str(),
                             p.version,
-                            place_name(*place),
-                            state(p.state),
+                            place_name(lang, *place),
+                            state(lang, p.state),
                             p.license,
                             p.digest.as_str()
                         )
@@ -256,16 +305,26 @@ impl PacksPanel {
                     })
                 })
                 .collect();
-            rows.extend(source.registry.problems().iter().map(|p| Item {
-                label: format!("레지스트리 · {}", problems::label(p)).into(),
-                pack: None,
+            rows.extend(source.registry.problems().iter().map(|p| {
+                Item {
+                    label: hbs_ui::ui_format!(
+                        lang,
+                        "Registry · {}",
+                        "레지스트리 · {}",
+                        problems::label(lang, p)
+                    )
+                    .into(),
+                    pack: None,
+                }
             }));
             Arc::<[Item]>::from(rows)
         });
         cx.spawn(async move |v, cx| {
             let rows = work.await;
             let _ = v.update(cx, |v, cx| {
-                if v.registry.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reg)) {
+                if v.look.read(cx).snapshot().language == lang
+                    && v.registry.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reg))
+                {
                     let n = rows.len();
                     *v.rows.borrow_mut() = rows;
                     v.list.update(cx, |l, cx| l.set_count(n, cx));

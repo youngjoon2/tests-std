@@ -170,6 +170,7 @@ fn a_pending_command_reissues_one_form_after_the_selected_analysis_is_published(
     use hbs_workspace::AnalysisEvent;
     use std::{cell::RefCell, rc::Rc, sync::Arc};
     let scratch = ScratchApp::new("stage3-command-pending");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_stage3_project();
     let mut h = start_scenario(cx, &scratch, None);
     let relative = "tests/pending.hbt";
@@ -238,6 +239,7 @@ fn the_profile_picker_preserves_the_bench_and_completion_adds_both_edits_togethe
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("stage3-profile");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_stage3_project();
     let mut h = start_scenario(cx, &scratch, None);
     let relative = "tests/role.hbt";

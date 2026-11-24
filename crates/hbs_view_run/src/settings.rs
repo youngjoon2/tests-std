@@ -23,6 +23,7 @@ use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
 
 #[derive(Default, Clone)]
 struct Choices {
+    lang: hbs_ui::UiLanguage,
     scopes: Arc<[ScopeChoice]>,
     profiles: Arc<[Arc<Path>]>,
     generation: u64,
@@ -38,33 +39,43 @@ impl TreeSource for Choices {
         self.scopes.len() + self.profiles.len() + 4
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
+        let lang = self.lang;
         let (label, detail, icon) = if let Some(c) = self.scopes.get(i) {
             let detail = match &c.availability {
-                ActionState::Unavailable(reason) => Some(format!("쓸 수 없음({reason})").into()),
+                ActionState::Unavailable(reason) => Some(
+                    hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+                        .into(),
+                ),
                 ActionState::Enabled if self.selected.is_some() && c.scope == self.selected => {
-                    Some("선택됨".into())
+                    Some(lang.label("Selected", "선택됨").into())
                 }
                 _ => None,
             };
             (c.title.to_string(), detail, Icon::File)
         } else if let Some(p) = self.profiles.get(i.checked_sub(self.scopes.len())?) {
             (
-                format!("DUT 프로필 · {}", p.display()),
-                (self.dut.as_ref() == Some(p)).then(|| "선택됨".into()),
+                hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
+                (self.dut.as_ref() == Some(p)).then(|| lang.label("Selected", "선택됨").into()),
                 Icon::File,
             )
         } else if i >= self.scopes.len() + self.profiles.len() + 2 {
             let (label, selected) = match i - self.scopes.len() - self.profiles.len() {
-                2 => ("디버그 실행", self.debug),
-                3 => ("실패나 오류가 나면 정리 전에 멈춤", self.pause_on_failure),
+                2 => (lang.label("Debug run", "디버그 실행"), self.debug),
+                3 => (
+                    lang.label(
+                        "Pause before cleanup on failure or error",
+                        "실패나 오류가 나면 정리 전에 멈춤",
+                    ),
+                    self.pause_on_failure,
+                ),
                 _ => return None,
             };
             (
                 label.to_owned(),
                 Some(if selected {
-                    "선택됨".into()
+                    lang.label("Selected", "선택됨").into()
                 } else {
-                    "선택 안 됨".into()
+                    lang.label("Not selected", "선택 안 됨").into()
                 }),
                 Icon::Info,
             )
@@ -75,14 +86,17 @@ impl TreeSource for Choices {
                 _ => return None,
             };
             let label = if target == Target::Bench {
-                "대상 · 벤치 실행"
+                lang.label("Target · Bench run", "대상 · 벤치 실행")
             } else {
-                "대상 · 시뮬레이션 실행"
+                lang.label("Target · Simulation run", "대상 · 시뮬레이션 실행")
             };
             let detail = if target == Target::Bench && !self.connected {
-                Some(BENCH_UNAVAILABLE.into())
+                Some(
+                    lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE)
+                        .into(),
+                )
             } else if self.selected_target == Some(target) {
-                Some("선택됨".into())
+                Some(lang.label("Selected", "선택됨").into())
             } else {
                 None
             };
@@ -123,6 +137,7 @@ fn no(title: &str, reason: &str) -> ScopeChoice {
     }
 }
 fn choices(
+    lang: hbs_ui::UiLanguage,
     project: &ProjectState,
     doc: Option<&DocumentSnapshot>,
     analysis: Option<&DocumentAnalysis>,
@@ -145,37 +160,47 @@ fn choices(
         }
     }
     let current = match (doc, analysis) {
-        (None, _) => Err("열린 테스트 문서 없음"),
-        (Some(_), Some(a)) if a.kind != FileKind::Test => Err("테스트 파일이 아님"),
+        (None, _) => Err(lang.label("No open test document", "열린 테스트 문서 없음")),
+        (Some(_), Some(a)) if a.kind != FileKind::Test => {
+            Err(lang.label("Not a test file", "테스트 파일이 아님"))
+        }
         (Some(d), Some(a)) if a.key.revision == d.revision => Ok((d, a)),
-        (Some(_), Some(_)) => Err("분석이 낡음"),
-        (Some(_), None) => Err("현재 분석이 없음"),
+        (Some(_), Some(_)) => Err(lang.label("Stale analysis", "분석이 낡음")),
+        (Some(_), None) => Err(lang.label("No current analysis", "현재 분석이 없음")),
     };
     let (doc, a) = match current {
         Ok(pair) => pair,
         Err(reason) => {
             return (
-                ["파일", "테스트", "태그", "커서 위치의 테스트"]
-                    .map(|title| no(title, reason))
-                    .into(),
+                [
+                    lang.label("File", "파일"),
+                    lang.label("Test", "테스트"),
+                    lang.label("Tag", "태그"),
+                    lang.label("Test at cursor", "커서 위치의 테스트"),
+                ]
+                .map(|title| no(title, reason))
+                .into(),
                 profiles.into(),
             );
         }
     };
     let mut items = vec![option(
-        format!("파일 · {}", doc.path.display()),
+        hbs_ui::ui_format!(lang, "File · {}", "파일 · {}", doc.path.display()),
         RunScope::File,
     )];
     for e in a.outline.iter().filter(|e| e.test.is_some()) {
         if let Some(title) = &e.title {
             items.push(option(
-                format!("테스트 · {title}"),
+                hbs_ui::ui_format!(lang, "Test · {title}", "테스트 · {title}"),
                 RunScope::Test(title.clone()),
             ));
         }
     }
     if items.len() == 1 {
-        items.push(no("테스트", "고를 테스트 없음"));
+        items.push(no(
+            lang.label("Test", "테스트"),
+            lang.label("No tests to select", "고를 테스트 없음"),
+        ));
     }
     let mut tags = Vec::new();
     let mut unique = HashSet::new();
@@ -208,16 +233,19 @@ fn choices(
     }
     if tags.is_empty() || unknown {
         items.push(no(
-            "태그",
+            lang.label("Tag", "태그"),
             if unknown {
-                "태그를 확인할 수 없음"
+                lang.label("Cannot verify the tag", "태그를 확인할 수 없음")
             } else {
-                "고를 태그 없음"
+                lang.label("No tags to select", "고를 태그 없음")
             },
         ));
     }
     for n in tags {
-        items.push(option(format!("태그 · {}", n.as_str()), RunScope::Tag(n)));
+        items.push(option(
+            hbs_ui::ui_format!(lang, "Tag · {}", "태그 · {}", n.as_str()),
+            RunScope::Tag(n),
+        ));
     }
     let cursor = selection
         .filter(|s| s.document == doc.id)
@@ -240,8 +268,14 @@ fn choices(
             (line.content.start <= last.range.end).then(|| title.clone())
         });
     items.push(match cursor {
-        Some(t) => option(format!("커서 위치의 테스트 · {t}"), RunScope::Test(t)),
-        None => no("커서 위치의 테스트", "커서가 테스트 밖에 있음"),
+        Some(t) => option(
+            hbs_ui::ui_format!(lang, "Test at cursor · {t}", "커서 위치의 테스트 · {t}"),
+            RunScope::Test(t),
+        ),
+        None => no(
+            lang.label("Test at cursor", "커서 위치의 테스트"),
+            lang.label("Cursor outside a test", "커서가 테스트 밖에 있음"),
+        ),
     });
     (items.into(), profiles.into())
 }
@@ -267,10 +301,21 @@ pub fn create_run_settings(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<RunSettingsView> {
-    let launch = s.launch(cx);
+    let lang = a.read(cx).snapshot().language;
+    let launch = s.launch(&a, cx);
     cx.new(|cx| {
-        let tree = cx.new(|cx| Tree::new("찾는 중", a.clone(), tab_index, cx));
+        let tree =
+            cx.new(|cx| Tree::new(lang.label("Searching", "찾는 중"), a.clone(), tab_index, cx));
         let subs = vec![
+            cx.observe(&a, |v: &mut RunSettingsView, look, cx| {
+                let lang = look.read(cx).snapshot().language;
+                if lang != v.frame.language {
+                    v.tree.update(cx, |tree, cx| {
+                        tree.set_empty_label(lang.label("Searching", "찾는 중"), cx)
+                    });
+                    v.refresh(cx);
+                }
+            }),
             cx.subscribe_in(&tree, window, RunSettingsView::tree_event),
             cx.subscribe(
                 &s.station,
@@ -347,14 +392,15 @@ pub fn create_run_settings(
                 focus_handle(tab_index + 2, cx),
             ],
             frame: RunSettingsFrame {
+                language: lang,
                 debug: false,
                 pause_on_failure: false,
                 choices: None,
                 scope: None,
                 profiles: None,
                 dut: None,
-                target: STAGE,
-                bench: BENCH_UNAVAILABLE,
+                target: lang.label("Simulation run", STAGE),
+                bench: lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE),
                 confirm: None,
                 message: None,
             },
@@ -377,6 +423,8 @@ impl RunSettingsView {
         self.document
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        let lang = self.appearance.read(cx).snapshot().language;
+        self.frame.language = lang;
         self.generation += 1;
         let generation = self.generation;
         let p = self.services.project.read(cx).state();
@@ -398,19 +446,20 @@ impl RunSettingsView {
             .is_some();
         let selected = context.target;
         self.frame.target = if selected == Some(Target::Bench) {
-            "벤치 실행"
+            lang.label("Bench run", "벤치 실행")
         } else {
-            STAGE
+            lang.label("Simulation run", STAGE)
         };
         self.frame.bench = if connected {
-            "벤치 연결"
+            lang.label("Bench connection", "벤치 연결")
         } else {
-            BENCH_UNAVAILABLE
+            lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE)
         };
         self.frame.dut = context.dut.clone();
         self.set_confirm(cx);
         let task = cx.background_spawn(async move {
             choices(
+                lang,
                 &p,
                 doc.as_deref(),
                 analysis.as_deref(),
@@ -433,6 +482,7 @@ impl RunSettingsView {
                 this.frame.profiles = Some(profiles.clone());
                 this.publish(
                     Choices {
+                        lang,
                         scopes,
                         profiles,
                         generation,
@@ -459,6 +509,7 @@ impl RunSettingsView {
         cx.notify();
     }
     fn set_confirm(&mut self, cx: &Context<Self>) {
+        let lang = self.appearance.read(cx).snapshot().language;
         let state = if let Some(w) = &self.launch.read(cx).work {
             ConfirmState::Working(w.clone())
         } else if self.choices.generation != self.generation {
@@ -467,14 +518,20 @@ impl RunSettingsView {
             && self.frame.scope.is_some()
         {
             match launch::authorized_target(
+                lang,
                 self.services.station.read(cx),
                 &self.services.context.read(cx).snapshot(),
             ) {
-                Ok(_) => launch::confirm_state(self.services.analysis.read(cx).run_inputs(id)),
+                Ok(_) => {
+                    launch::confirm_state(lang, self.services.analysis.read(cx).run_inputs(id))
+                }
                 Err(RunPanelError::Unavailable(reason)) => ConfirmState::Unavailable(reason),
             }
         } else {
-            ConfirmState::Unavailable("고른 테스트 범위 없음".into())
+            ConfirmState::Unavailable(
+                lang.label("No test scope selected", "고른 테스트 범위 없음")
+                    .into(),
+            )
         };
         self.frame.confirm = Some(state);
     }
@@ -483,11 +540,14 @@ impl RunSettingsView {
         scope: RunScope,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if self.launch.read(cx).work.is_some() {
-            return Err(error("실행 시작을 준비하는 중"));
+            return Err(error(
+                lang.label("Preparing to start the run", "실행 시작을 준비하는 중"),
+            ));
         }
         if self.generation != self.choices.generation {
-            return Err(error("찾는 중"));
+            return Err(error(lang.label("Searching", "찾는 중")));
         }
         if !self
             .choices
@@ -495,7 +555,7 @@ impl RunSettingsView {
             .iter()
             .any(|c| c.scope.as_ref() == Some(&scope) && c.availability == ActionState::Enabled)
         {
-            return Err(error("고를 수 없는 범위"));
+            return Err(error(lang.label("Scope unavailable", "고를 수 없는 범위")));
         }
         if let Some(doc) = self.document {
             self.services.documents.update(cx, |docs, cx| {
@@ -505,6 +565,7 @@ impl RunSettingsView {
         self.frame.scope = Some(scope.clone());
         self.publish(
             Choices {
+                lang,
                 selected: Some(scope),
                 ..self.choices.as_ref().clone()
             },
@@ -518,14 +579,20 @@ impl RunSettingsView {
         profile: Arc<Path>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if self.launch.read(cx).work.is_some() {
-            return Err(error("실행 시작을 준비하는 중"));
+            return Err(error(
+                lang.label("Preparing to start the run", "실행 시작을 준비하는 중"),
+            ));
         }
         if self.generation != self.choices.generation {
-            return Err(error("찾는 중"));
+            return Err(error(lang.label("Searching", "찾는 중")));
         }
         if !self.choices.profiles.contains(&profile) {
-            return Err(error("프로젝트에 없는 DUT 프로필"));
+            return Err(error(lang.label(
+                "DUT profile outside this project",
+                "프로젝트에 없는 DUT 프로필",
+            )));
         }
         if self
             .services
@@ -536,7 +603,7 @@ impl RunSettingsView {
             .as_ref()
             .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
         {
-            return Err(error("실행 중"));
+            return Err(error(lang.label("Running", "실행 중")));
         }
         let context = self.services.context.read(cx).snapshot();
         if context.dut.as_ref() != Some(&profile)
@@ -548,9 +615,10 @@ impl RunSettingsView {
                 .bench
                 .outgoing_wiring_confirmed()
         {
-            return Err(error(
+            return Err(error(lang.label(
+                "Outgoing wiring safety unconfirmed · Confirm the DUT change in the status bar",
                 "나가는 배선의 안전 미확인 · 상태 표시줄에서 DUT 변경을 확인하세요",
-            ));
+            )));
         }
         self.services.context.update(cx, |s, cx| {
             s.set(
@@ -567,6 +635,7 @@ impl RunSettingsView {
         target: Target,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if self.launch.read(cx).work.is_some()
             || self
                 .services
@@ -577,7 +646,7 @@ impl RunSettingsView {
                 .as_ref()
                 .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
         {
-            return Err(error("실행 중"));
+            return Err(error(lang.label("Running", "실행 중")));
         }
         let connected = self
             .services
@@ -589,9 +658,12 @@ impl RunSettingsView {
             .is_some();
         if (target == Target::Bench) != connected {
             return Err(error(if connected {
-                "시뮬레이션 전에 벤치 연결을 닫아야 함"
+                lang.label(
+                    "Close bench connection before simulation",
+                    "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                )
             } else {
-                "연결된 벤치 없음"
+                lang.label("No connected bench", "연결된 벤치 없음")
             }));
         }
         let current = self.services.context.read(cx).snapshot();
@@ -601,17 +673,18 @@ impl RunSettingsView {
         Ok(())
     }
     pub fn confirm(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if self.generation != self.choices.generation {
-            return Err(error("찾는 중"));
+            return Err(error(lang.label("Searching", "찾는 중")));
         }
         let doc = self
             .document
-            .ok_or_else(|| error("열린 테스트 문서 없음"))?;
+            .ok_or_else(|| error(lang.label("No open test document", "열린 테스트 문서 없음")))?;
         let scope = self
             .frame
             .scope
             .clone()
-            .ok_or_else(|| error("고른 범위 없음"))?;
+            .ok_or_else(|| error(lang.label("No scope selected", "고른 범위 없음")))?;
         self.frame.message = None;
         self.launch.update(cx, |l, cx| {
             l.confirm(
@@ -674,6 +747,7 @@ impl RunSettingsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         let TreeEvent::Activated { id } = e else {
             return;
         };
@@ -685,14 +759,14 @@ impl RunSettingsView {
                 Some(scope) => self.select_scope(scope.clone(), cx),
                 None => Err(error(match &c.availability {
                     ActionState::Unavailable(r) => r.clone(),
-                    _ => "고를 수 없는 범위".into(),
+                    _ => lang.label("Scope unavailable", "고를 수 없는 범위").into(),
                 })),
             }
         } else if let Some(p) = self.choices.profiles.get(i - self.choices.scopes.len()) {
             self.select_dut(p.clone(), cx)
         } else if i >= self.choices.scopes.len() + self.choices.profiles.len() + 2 {
             if self.launch.read(cx).work.is_some() {
-                Err(error("실행 준비 중"))
+                Err(error(lang.label("Preparing run", "실행 준비 중")))
             } else {
                 if i == self.choices.scopes.len() + self.choices.profiles.len() + 2 {
                     self.frame.debug = !self.frame.debug;
@@ -707,6 +781,7 @@ impl RunSettingsView {
                 }
                 self.publish(
                     Choices {
+                        lang,
                         debug: self.frame.debug,
                         pause_on_failure: self.frame.pause_on_failure,
                         ..(*self.choices).clone()
@@ -737,23 +812,27 @@ impl Focusable for RunSettingsView {
 }
 impl RunSettingsFrame {
     pub fn confirm_label(&self) -> String {
+        let lang = self.language;
         match &self.confirm {
-            Some(ConfirmState::Run) => "실행".into(),
-            Some(ConfirmState::SaveAndRun) => "저장하고 실행".into(),
-            Some(ConfirmState::Unavailable(r)) => format!("쓸 수 없음({r})"),
+            Some(ConfirmState::Run) => lang.label("Run", "실행").into(),
+            Some(ConfirmState::SaveAndRun) => lang.label("Save and run", "저장하고 실행").into(),
+            Some(ConfirmState::Unavailable(r)) => {
+                hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})")
+            }
             Some(ConfirmState::Working(w)) => match w {
-                WorkStep::Review => "수락한 변경 줄 확인",
-                WorkStep::Saving => "저장 중",
-                WorkStep::Analysis | WorkStep::Inputs => "찾는 중",
-                WorkStep::Session => "세션 시작 중",
+                WorkStep::Review => lang.label("Review accepted lines", "수락한 변경 줄 확인"),
+                WorkStep::Saving => lang.label("Saving", "저장 중"),
+                WorkStep::Analysis | WorkStep::Inputs => lang.label("Searching", "찾는 중"),
+                WorkStep::Session => lang.label("Opening session", "세션 시작 중"),
             }
             .into(),
-            None => "찾는 중".into(),
+            None => lang.label("Searching", "찾는 중").into(),
         }
     }
 }
 impl Render for RunSettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.appearance.read(cx).snapshot().language;
         let style = self.appearance.read(cx).snapshot();
         if let Some(surface) = crate::review::surface(
             false,
@@ -785,10 +864,15 @@ impl Render for RunSettingsView {
             });
         });
         let weak = cx.weak_entity();
-        let close = Button::new("run-close", "닫기", &self.focus[1], self.appearance.clone())
-            .on_activate(move |_, cx| {
-                let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
-            });
+        let close = Button::new(
+            "run-close",
+            lang.label("Close", "닫기"),
+            &self.focus[1],
+            self.appearance.clone(),
+        )
+        .on_activate(move |_, cx| {
+            let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
+        });
         let body = div()
             .on_key_down(cx.listener(Self::traverse_controls))
             .size_full()
@@ -796,11 +880,13 @@ impl Render for RunSettingsView {
             .flex()
             .flex_col()
             .child(crate::label(
+                lang,
                 self.frame.target,
                 Icon::Info,
                 &self.appearance,
             ))
             .child(crate::label(
+                lang,
                 self.frame.bench,
                 Icon::Warning,
                 &self.appearance,
@@ -810,14 +896,17 @@ impl Render for RunSettingsView {
                     .dut
                     .as_ref()
                     .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "DUT 프로필을 고르지 않음".into()),
+                    .unwrap_or_else(|| {
+                        lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                            .into()
+                    }),
             )
             .child(div().min_h_0().flex_1().child(self.tree.clone()))
             .children(
                 self.frame
                     .message
                     .clone()
-                    .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
+                    .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
             )
             .child(div().flex().child(confirm).child(close));
         self.region

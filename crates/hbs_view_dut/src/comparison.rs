@@ -24,7 +24,7 @@ impl Comparison {
     pub fn empty() -> Self {
         Self(Vec::new())
     }
-    pub fn unavailable(current: &ProfileFields) -> Self {
+    pub fn unavailable(lang: hbs_ui::UiLanguage, current: &ProfileFields) -> Self {
         Self(
             current
                 .rows
@@ -35,10 +35,14 @@ impl Comparison {
                     depth: 0,
                     label: f.path.clone(),
                     detail: Some(
-                        format!(
+                        hbs_ui::ui_format!(
+                            lang,
+                            "{} · {} · Saved comparison unavailable",
                             "{} · {} · 저장본 비교 불가",
                             f.value,
-                            f.inherited_from.as_deref().unwrap_or("현재 프로필")
+                            f.inherited_from
+                                .as_deref()
+                                .unwrap_or(lang.label("Current profile", "현재 프로필"))
                         )
                         .into(),
                     ),
@@ -48,7 +52,11 @@ impl Comparison {
                 .collect(),
         )
     }
-    pub fn new(current: &ProfileFields, saved: Option<&ProfileFields>) -> Self {
+    pub fn new(
+        lang: hbs_ui::UiLanguage,
+        current: &ProfileFields,
+        saved: Option<&ProfileFields>,
+    ) -> Self {
         let mut old: HashMap<_, _> = saved
             .into_iter()
             .flat_map(|f| &f.rows)
@@ -66,18 +74,30 @@ impl Comparison {
             });
         };
         for field in &current.rows {
-            let source = field.inherited_from.as_deref().unwrap_or("현재 프로필");
+            let source = field
+                .inherited_from
+                .as_deref()
+                .unwrap_or(lang.label("Current profile", "현재 프로필"));
             let previous = old.remove(field.path.as_str());
             let detail = match previous {
                 Some(p) if p.value != field.value || p.inherited_from != field.inherited_from => {
-                    format!(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Saved {} ({}) → editing {} ({source})",
                         "저장된 값 {} ({}) → 편집 중 {} ({source})",
                         p.value,
-                        p.inherited_from.as_deref().unwrap_or("현재 프로필"),
+                        p.inherited_from
+                            .as_deref()
+                            .unwrap_or(lang.label("Current profile", "현재 프로필")),
                         field.value
                     )
                 }
-                None => format!("저장된 값 없음 → 편집 중 {} ({source})", field.value),
+                None => hbs_ui::ui_format!(
+                    lang,
+                    "No saved value → editing {} ({source})",
+                    "저장된 값 없음 → 편집 중 {} ({source})",
+                    field.value
+                ),
                 _ => format!("{} · {source}", field.value),
             };
             push(field.path.clone(), detail);
@@ -87,10 +107,15 @@ impl Comparison {
                 if old.contains_key(field.path.as_str()) {
                     push(
                         field.path.clone(),
-                        format!(
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Saved {} ({}) → no edited value",
                             "저장된 값 {} ({}) → 편집 중 값 없음",
                             field.value,
-                            field.inherited_from.as_deref().unwrap_or("현재 프로필")
+                            field
+                                .inherited_from
+                                .as_deref()
+                                .unwrap_or(lang.label("Current profile", "현재 프로필"))
                         ),
                     );
                 }

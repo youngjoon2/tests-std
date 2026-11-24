@@ -35,12 +35,13 @@ pub struct MonitorPanel {
 }
 impl MonitorPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
+        let lang = look.read(cx).snapshot().language;
         let rows = Rc::new(RefCell::new(Arc::<[Row]>::default()));
         let visible = rows.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 0,
-                "표시할 관측 없음",
+                lang.label("No observations to display", "표시할 관측 없음"),
                 look.clone(),
                 tab,
                 move |i, style, _, _| {
@@ -62,6 +63,21 @@ impl MonitorPanel {
                 cx,
             )
         });
+        let mut prior = lang;
+        cx.observe(&look, move |panel, look, cx| {
+            let language = look.read(cx).snapshot().language;
+            if language != prior {
+                prior = language;
+                panel.list.update(cx, |l, cx| {
+                    l.set_empty_label(
+                        language.label("No observations to display", "표시할 관측 없음"),
+                        cx,
+                    )
+                });
+                panel.set_snapshot_inner(panel.snapshot.clone(), cx);
+            }
+        })
+        .detach();
         Self {
             list,
             rows,
@@ -82,6 +98,17 @@ impl MonitorPanel {
         }
     }
     pub fn bind(&mut self, station: Entity<Station>, w: &mut Window, cx: &mut Context<Self>) {
+        let mut previous = self.look.read(cx).snapshot().language;
+        cx.observe_in(&self.look, w, move |panel, look, w, cx| {
+            let next = look.read(cx).snapshot().language;
+            if next != previous {
+                previous = next;
+                panel.authority = None;
+                panel.station_changed(w, cx);
+                panel.rebuild_form(w, cx);
+            }
+        })
+        .detach();
         self.form = Some(form::Controls::new(self.look.clone(), self.tab + 1, w, cx));
         self.subscription = Some(
             cx.subscribe_in(&station, w, |v, _, e: &StationEvent, w, cx| {
@@ -122,6 +149,7 @@ impl MonitorPanel {
         self.station_changed(w, cx);
     }
     fn station_changed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         if !self.visible {
             return;
         }
@@ -160,7 +188,7 @@ impl MonitorPanel {
         let mut changed = false;
         if !same {
             let levels = match (&bench.observation, &self.registry) {
-                (Some(report), Some(registry)) => reading_levels(report, &registry.registry),
+                (Some(report), Some(registry)) => reading_levels(lang, report, &registry.registry),
                 _ => series::Levels::new(),
             };
             changed = *self.levels != levels;
@@ -191,6 +219,7 @@ impl MonitorPanel {
         }
     }
     fn set_snapshot_inner(&mut self, snapshot: Arc<MonitorSnapshot>, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         if self.snapshot.session != snapshot.session {
             *self.rows.borrow_mut() = Arc::from([]);
             self.list.update(cx, |l, cx| l.set_count(0, cx));
@@ -206,12 +235,15 @@ impl MonitorPanel {
         let source = snapshot.clone();
         let kinds = levels.clone();
         let task =
-            cx.background_spawn(async move { Arc::<[Row]>::from(series::rows(&source, &kinds)) });
+            cx.background_spawn(
+                async move { Arc::<[Row]>::from(series::rows(lang, &source, &kinds)) },
+            );
         cx.spawn(async move |view, cx| {
             let rows = task.await;
             let _ = view.update(cx, |v, cx| {
                 v.preparing = false;
-                if v.snapshot.session == snapshot.session
+                if v.look.read(cx).snapshot().language == lang
+                    && v.snapshot.session == snapshot.session
                     && generation == v.authority.as_ref().map(|s| s.generation)
                     && Arc::ptr_eq(&levels, &v.levels)
                 {
@@ -220,7 +252,10 @@ impl MonitorPanel {
                     cx.background_spawn(async move { drop(old) }).detach();
                     v.list.update(cx, |l, cx| l.set_count(count, cx));
                 }
-                if !Arc::ptr_eq(&snapshot, &v.snapshot) || !Arc::ptr_eq(&levels, &v.levels) {
+                if v.look.read(cx).snapshot().language != lang
+                    || !Arc::ptr_eq(&snapshot, &v.snapshot)
+                    || !Arc::ptr_eq(&levels, &v.levels)
+                {
                     v.set_snapshot_inner(v.snapshot.clone(), cx);
                 }
                 cx.notify();
@@ -254,6 +289,7 @@ impl Render for MonitorPanel {
 }
 
 fn reading_levels(
+    lang: hbs_ui::UiLanguage,
     report: &hbs_station::BenchObservation,
     registry: &hbs_catalog::Registry,
 ) -> series::Levels {
@@ -287,10 +323,18 @@ fn reading_levels(
                         }
                     });
                 let verification = match verification.map(String::as_str) {
-                    Some("declared") => "선언됨".into(),
-                    Some("self_simulated") => "자기 시뮬레이션과 일치".into(),
-                    Some(raw) => format!("이 버전이 모르는 값 {raw}"),
-                    None => "검증 수준 알 수 없음".into(),
+                    Some("declared") => lang.label("Declared", "선언됨").into(),
+                    Some("self_simulated") => lang
+                        .label("Matches own simulation", "자기 시뮬레이션과 일치")
+                        .into(),
+                    Some(raw) => hbs_ui::ui_format!(
+                        lang,
+                        "Value unknown to this version · {raw}",
+                        "이 버전이 모르는 값 {raw}"
+                    ),
+                    None => lang
+                        .label("Verification level unknown", "검증 수준 알 수 없음")
+                        .into(),
                 };
                 levels.insert(
                     (role.clone(), r.name.as_str().into()),

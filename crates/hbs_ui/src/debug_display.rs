@@ -203,15 +203,26 @@ impl StripChart {
 }
 /// Status wording for manual operations in the monitor, bench and recorded walk.
 pub fn manual_outcome(word: &str) -> String {
+    manual_outcome_in(crate::UiLanguage::Korean, word)
+}
+pub fn manual_outcome_in(lang: crate::UiLanguage, word: &str) -> String {
     match word {
-        "done" => "응답 확인",
-        "failed" => "실패",
-        "unknown" => "알 수 없음",
-        "not_sent" => "쓸 수 없음(보내지 못함)",
-        "device_rejected" => "쓸 수 없음(장비 거부)",
-        "adapter_rejected" => "쓸 수 없음(드라이버 거부)",
-        "refused" => "쓸 수 없음(가드 거부)",
-        raw => return format!("이 버전이 모르는 값 {raw}"),
+        "done" => lang.label("Acknowledged", "응답 확인"),
+        "failed" => lang.label("Failed", "실패"),
+        "unknown" => lang.label("Unknown", "알 수 없음"),
+        "not_sent" => lang.label("Unavailable (could not send)", "쓸 수 없음(보내지 못함)"),
+        "device_rejected" => lang.label("Unavailable (device refused)", "쓸 수 없음(장비 거부)"),
+        "adapter_rejected" => {
+            lang.label("Unavailable (driver refused)", "쓸 수 없음(드라이버 거부)")
+        }
+        "refused" => lang.label("Unavailable (guard refused)", "쓸 수 없음(가드 거부)"),
+        raw => {
+            return crate::ui_format!(
+                lang,
+                "Value unknown to this version {raw}",
+                "이 버전이 모르는 값 {raw}"
+            );
+        }
     }
     .into()
 }

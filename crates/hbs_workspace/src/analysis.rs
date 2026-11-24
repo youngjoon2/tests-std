@@ -1316,25 +1316,58 @@ impl Analysis {
 
 /// Shared words of the layers shown by the source, problems and run views.
 pub fn layer_reason_text(reason: &LayerReason) -> String {
+    layer_reason_text_in(reason, hbs_schema::language::Language::Korean)
+}
+
+pub fn layer_reason_text_in(
+    reason: &LayerReason,
+    language: hbs_schema::language::Language,
+) -> String {
+    let label = |en, ko| language.text(hbs_schema::language::Phrase::new(en, ko));
     match reason {
-        LayerReason::NotThisKind => "이 파일 종류에는 없음".into(),
-        LayerReason::NotToml => "TOML로 읽지 못함".into(),
-        LayerReason::RegistryLoading => "레지스트리를 읽는 중".into(),
-        LayerReason::ProjectFile => "프로젝트 파일에 문제가 있음".into(),
-        LayerReason::NoDutProfile => "DUT 프로필을 고르지 않음".into(),
+        LayerReason::NotThisKind => {
+            label("Unavailable for this file type", "이 파일 종류에는 없음").into()
+        }
+        LayerReason::NotToml => label("Could not read as TOML", "TOML로 읽지 못함").into(),
+        LayerReason::RegistryLoading => label("Loading registry", "레지스트리를 읽는 중").into(),
+        LayerReason::ProjectFile => label(
+            "Problem with the project file",
+            "프로젝트 파일에 문제가 있음",
+        )
+        .into(),
+        LayerReason::NoDutProfile => {
+            label("No DUT profile selected", "DUT 프로필을 고르지 않음").into()
+        }
         LayerReason::DutProfileNotLoaded(
             ProfileProblem::Chain(_) | ProfileProblem::Findings(_),
-        ) => "DUT 프로필을 읽지 못함".into(),
-        LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(_)) => {
-            "DUT 절차 파일을 읽지 못함".into()
-        }
-        LayerReason::ProfileNotLoaded { name, .. } => {
-            format!("프로필을 읽지 못함: {}", name.as_str())
-        }
-        LayerReason::PathNotUnicode => "들여올 파일을 읽지 못함: 경로가 유니코드가 아님".into(),
-        LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => {
-            format!("둘 이상의 파일이 같은 팩 그룹을 선언함 · {}", id.as_text())
-        }
+        ) => label("Could not read the DUT profile", "DUT 프로필을 읽지 못함").into(),
+        LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(_)) => label(
+            "Could not read the DUT procedure file",
+            "DUT 절차 파일을 읽지 못함",
+        )
+        .into(),
+        LayerReason::ProfileNotLoaded { name, .. } => match language {
+            hbs_schema::language::Language::English => {
+                format!("Could not read profile: {}", name.as_str())
+            }
+            hbs_schema::language::Language::Korean => {
+                format!("프로필을 읽지 못함: {}", name.as_str())
+            }
+        },
+        LayerReason::PathNotUnicode => label(
+            "Could not read imported file: path is not Unicode",
+            "들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
+        )
+        .into(),
+        LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => match language {
+            hbs_schema::language::Language::English => format!(
+                "Multiple files declare the same pack group · {}",
+                id.as_text()
+            ),
+            hbs_schema::language::Language::Korean => {
+                format!("둘 이상의 파일이 같은 팩 그룹을 선언함 · {}", id.as_text())
+            }
+        },
     }
 }
 

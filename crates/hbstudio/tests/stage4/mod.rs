@@ -33,6 +33,7 @@ fn dut_editor_compares_saved_values_and_rechecks_bench_authority_at_edit_and_sav
     let id = docs.read_with(cx, |d, _| d.ids()[0]);
     let win = cx.open_window(size(px(830.), px(550.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         DutView::new(
             DutServices {
                 documents: docs.clone(),

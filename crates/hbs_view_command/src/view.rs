@@ -127,6 +127,7 @@ pub enum CommandEvent {
 pub struct CommandView {
     pub(crate) services: CommandServices,
     pub(crate) appearance: Entity<UiAppearance>,
+    pub(crate) language: hbs_ui::UiLanguage,
     pub(crate) focus: FocusHandle,
     pub(crate) list: Entity<hbs_ui::list::VirtualList>,
     pub(crate) frame: CommandFrame,
@@ -153,6 +154,7 @@ pub fn create_command(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<CommandView> {
+    let lang = appearance.read(cx).snapshot().language;
     cx.new(|cx: &mut Context<CommandView>| {
         let weak = cx.entity().downgrade();
         let list = cx.new(|cx| {
@@ -171,12 +173,25 @@ pub fn create_command(
             list
         });
         let subscriptions = vec![
+            cx.observe(&appearance, |view: &mut CommandView, appearance, cx| {
+                let language = appearance.read(cx).snapshot().language;
+                if view.language != language {
+                    view.language = language;
+                    view.refresh_state();
+                    if view.answer.is_some() {
+                        view.pending.push_back(crate::interaction::Change::Findings);
+                        view.start_change(cx);
+                    }
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(&services.navigator, window, CommandView::navigator_event),
             cx.subscribe_in(&services.analysis, window, CommandView::analysis_event),
             cx.subscribe_in(&services.documents, window, CommandView::document_event),
         ];
         let mut view = CommandView {
             services,
+            language: lang,
             appearance,
             focus: focus_handle(tab_index, cx),
             list,
@@ -191,7 +206,7 @@ pub fn create_command(
                 rows_built: 0,
                 rows: Arc::from([]),
                 layer: None,
-                message: Some("선택 없음".into()),
+                message: Some(lang.label("No selection", "선택 없음").into()),
             },
             rows: Arc::from([]),
             painted: Default::default(),
@@ -236,6 +251,7 @@ impl CommandView {
         line: LineId,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
+        let lang = self.language;
         if self
             .services
             .documents
@@ -245,7 +261,13 @@ impl CommandView {
                 snapshot.revision != key.revision || snapshot.text.line(line).is_none()
             })
         {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         }
         self.invalidate(cx);
         self.frame.target = CommandTarget::Pending {
@@ -256,7 +278,7 @@ impl CommandView {
         self.frame.request = Some(request);
         self.frame.key = Some(key);
         self.frame.state = DerivedState::Searching;
-        self.frame.message = Some("찾는 중".into());
+        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
         cx.notify();
         Ok(())
     }
@@ -267,6 +289,7 @@ impl CommandView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
+        let lang = self.language;
         if self.expected != Some((answer.request, answer.key, answer.line))
             || freshness(&answer.key, &now).contains(&Freshness::Stale)
             || self
@@ -284,18 +307,32 @@ impl CommandView {
         self.invalidate(cx);
         self.now = Some(now);
         self.frame.state = DerivedState::Searching;
-        self.frame.message = Some("찾는 중".into());
+        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
         self.frame.key = Some(answer.key);
         self.frame.request = Some(answer.request);
         if let Err(error) = &answer.value {
             self.frame.state = DerivedState::Unavailable(Arc::from(match error {
-                hbs_plan::FormError::FileUnknown { file } => format!("계획에 파일 {file} 없음"),
-                hbs_plan::FormError::LineUnknown { .. } => "선택한 원문 줄이 없음".to_owned(),
-                hbs_plan::FormError::SourceMismatch { .. } => {
-                    "분석한 인자 범위와 원문이 다름".to_owned()
-                }
+                hbs_plan::FormError::FileUnknown { file } => hbs_ui::ui_format!(
+                    lang,
+                    "File {file} is missing from the plan",
+                    "계획에 파일 {file} 없음"
+                ),
+                hbs_plan::FormError::LineUnknown { .. } => lang
+                    .label("Selected source line missing", "선택한 원문 줄이 없음")
+                    .to_owned(),
+                hbs_plan::FormError::SourceMismatch { .. } => lang
+                    .label(
+                        "Argument range does not match the source",
+                        "분석한 인자 범위와 원문이 다름",
+                    )
+                    .to_owned(),
             }));
-            self.frame.message = Some(self.frame.state.label().into());
+            self.frame.message = Some(
+                self.frame
+                    .state
+                    .label_in(crate::model_language(lang))
+                    .into(),
+            );
             cx.notify();
             return Ok(());
         }
@@ -310,7 +347,7 @@ impl CommandView {
         let task = cx.background_spawn(async move {
             let (target, mut fields, vendor) = crate::rows::fields(&answer);
             crate::rows::diagnose(Arc::make_mut(&mut fields), analysis.as_deref());
-            let rows = crate::rows::build(&answer, &fields, analysis.as_deref());
+            let rows = crate::rows::build(lang, &answer, &fields, analysis.as_deref());
             (target, fields, vendor, rows)
         });
         cx.spawn(async move |view, cx| {
@@ -343,6 +380,7 @@ impl CommandView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
+        let lang = self.language;
         if let Some(analysis) = &analysis
             && (self
                 .selected
@@ -366,9 +404,11 @@ impl CommandView {
                     .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
             {
                 Some(
-                    format!(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "DUT profile and bench: Unavailable ({})",
                         "DUT 프로필과 벤치: 쓸 수 없음({})",
-                        hbs_workspace::layer_reason_text(reason)
+                        hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
                     )
                     .into(),
                 )
@@ -394,7 +434,8 @@ impl CommandView {
             .map(|mounted| mounted.input.clone())
     }
     pub(crate) fn refresh_state(&mut self) {
-        self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
+        let lang = self.language;
+        self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
         if self
             .answer
             .as_ref()
@@ -412,11 +453,13 @@ impl CommandView {
             self.frame.state = DerivedState::Searching;
         }
         self.frame.message = Some(match self.frame.target {
-            CommandTarget::NoSelection => "선택 없음".into(),
-            CommandTarget::NotACommand => "명령 줄 아님".into(),
-            CommandTarget::Pending { .. } | CommandTarget::Command { .. } => {
-                self.frame.state.label().into()
-            }
+            CommandTarget::NoSelection => lang.label("No selection", "선택 없음").into(),
+            CommandTarget::NotACommand => lang.label("Not a command line", "명령 줄 아님").into(),
+            CommandTarget::Pending { .. } | CommandTarget::Command { .. } => self
+                .frame
+                .state
+                .label_in(crate::model_language(lang))
+                .into(),
         });
     }
     pub(crate) fn invalidate(&mut self, cx: &mut Context<Self>) {
@@ -468,7 +511,10 @@ impl CommandView {
         Err(error)
     }
     pub(crate) fn notice(&mut self, error: CommandError, cx: &mut Context<Self>) {
-        let message: SharedString = error.to_string().into();
+        let lang = self.language;
+        let CommandError::Unavailable(reason) = error;
+        let message: SharedString =
+            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into();
         self.frame.message = Some(message.clone());
         cx.emit(CommandEvent::Notice(message));
         cx.notify();
@@ -497,6 +543,7 @@ impl CommandView {
         cx.notify();
     }
     fn request_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.language;
         let Some((document, line)) = self.selected else {
             return;
         };
@@ -528,15 +575,22 @@ impl CommandView {
                     hbs_workspace::AnalysisError::Unavailable(reason) => DerivedState::Unavailable(
                         Arc::from(hbs_workspace::layer_reason_text(&reason)),
                     ),
-                    hbs_workspace::AnalysisError::UnknownDocument => {
-                        DerivedState::Unavailable(Arc::from("문서가 닫힘"))
-                    }
+                    hbs_workspace::AnalysisError::UnknownDocument => DerivedState::Unavailable(
+                        Arc::from(lang.label("Document closed", "문서가 닫힘")),
+                    ),
                     hbs_workspace::AnalysisError::StaleBase { .. } => DerivedState::Stale,
-                    other => DerivedState::Unavailable(Arc::from(format!(
+                    other => DerivedState::Unavailable(Arc::from(hbs_ui::ui_format!(
+                        lang,
+                        "Value unknown to this version · {other:?}",
                         "이 버전이 모르는 값 {other:?}"
                     ))),
                 };
-                self.frame.message = Some(self.frame.state.label().into());
+                self.frame.message = Some(
+                    self.frame
+                        .state
+                        .label_in(crate::model_language(lang))
+                        .into(),
+                );
                 cx.notify();
             }
         }
@@ -587,6 +641,7 @@ impl CommandView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.language;
         match event {
             DocumentEvent::Changed { id, snapshot }
                 if self.frame.key.is_some_and(|key| key.document == *id) =>
@@ -596,7 +651,7 @@ impl CommandView {
                 }
                 self.patches.clear();
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some("낡음".into());
+                self.frame.message = Some(lang.label("Stale", "낡음").into());
                 cx.notify();
             }
             DocumentEvent::Closed { id }
@@ -613,8 +668,15 @@ impl CommandView {
                 self.frame.key = None;
                 self.frame.request = None;
                 self.frame.vendor_specific = false;
-                self.frame.state = DerivedState::Unavailable(Arc::from("문서가 닫힘"));
-                self.frame.message = Some(self.frame.state.label().into());
+                self.frame.state = DerivedState::Unavailable(Arc::from(
+                    lang.label("Document closed", "문서가 닫힘"),
+                ));
+                self.frame.message = Some(
+                    self.frame
+                        .state
+                        .label_in(crate::model_language(lang))
+                        .into(),
+                );
                 cx.notify();
             }
             _ => {}
@@ -629,20 +691,25 @@ impl Focusable for CommandView {
 }
 impl Render for CommandView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.language;
         let (label, icon, tone) = match &self.frame.target {
             CommandTarget::NoSelection if self.frame.state == DerivedState::Searching => (
-                "선택 없음".to_owned(),
+                lang.label("No selection", "선택 없음").to_owned(),
                 hbs_ui::icons::Icon::Info,
                 hbs_ui::StatusTone::Hint,
             ),
             CommandTarget::NotACommand if self.frame.state == DerivedState::Current => (
-                "명령 줄 아님".to_owned(),
+                lang.label("Not a command line", "명령 줄 아님").to_owned(),
                 hbs_ui::icons::Icon::Info,
                 hbs_ui::StatusTone::Hint,
             ),
             _ => {
                 let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
-                (self.frame.state.label(), icon, tone)
+                (
+                    self.frame.state.label_in(crate::model_language(lang)),
+                    icon,
+                    tone,
+                )
             }
         };
         let badge =

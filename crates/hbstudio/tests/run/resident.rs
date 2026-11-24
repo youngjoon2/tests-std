@@ -35,6 +35,7 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
         return;
     }
     let scratch = ScratchApp::new("resident-control");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install_with_packs(
         &scratch,
         &hbs_workspace::fixtures::frozen_product_place(),

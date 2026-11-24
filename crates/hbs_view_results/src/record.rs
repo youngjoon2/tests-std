@@ -36,6 +36,7 @@ impl Item {
 }
 #[derive(Clone, Default)]
 pub(crate) struct Items {
+    pub language: hbs_ui::UiLanguage,
     pub items: Arc<[Item]>,
     pub shown: Option<Arc<ShownRecord>>,
     pub generation: u64,
@@ -45,9 +46,12 @@ impl TreeSource for Items {
         self.items.len()
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
+        let lang = self.language;
         let item = self.items.get(i)?;
         let detail = match item.result.and_then(|n| self.shown.as_ref()?.rows.get(n)) {
-            Some(row) => Some(format!("{} · {}", row.step.line, words::link(&row.link)).into()),
+            Some(row) => {
+                Some(format!("{} · {}", row.step.line, words::link(lang, &row.link)).into())
+            }
             None => item.detail.clone(),
         };
         Some(TreeRow {
@@ -83,6 +87,7 @@ pub(crate) fn input_path<'a>(results: &'a RunResults, digest: &Digest) -> Option
         .then(|| Path::new(&first.path))
 }
 struct Builder<'a> {
+    lang: hbs_ui::UiLanguage,
     stage: gpui::SharedString,
     record: &'a RunResults,
     rows: Vec<ResultRowRecord>,
@@ -98,23 +103,30 @@ impl Builder<'_> {
         iterations: &[IterInfo],
         evidence: Option<RecordedVerdict>,
     ) {
-        let (word, icon) = words::verdict(verdict);
+        let lang = self.lang;
+        let (word, icon) = words::verdict(lang, verdict);
         let index = self.rows.len();
         let mut label = format!("{} · {word} · {title}", self.stage);
         for it in iterations {
-            label.push_str(&format!(" · {}회", it.index));
+            label.push_str(&hbs_ui::ui_format!(
+                lang,
+                " · iteration {}",
+                " · {}회",
+                it.index
+            ));
             if let Some(count) = it.count {
-                label.push_str(&format!(" / {count}회"));
+                label.push_str(&hbs_ui::ui_format!(lang, " / {count}", " / {count}회"));
             }
             for (name, val) in &it.vars {
-                label.push_str(&format!(" · {}={}", name.as_str(), words::value(val)));
+                label.push_str(&format!(" · {}={}", name.as_str(), words::value(lang, val)));
             }
         }
         let mut item = Item::new(label, icon);
         item.result = Some(index);
         self.items.push(item);
         if let Some(e) = &evidence {
-            self.items.push(Item::new(words::evidence(e), Icon::Info));
+            self.items
+                .push(Item::new(words::evidence(lang, e), Icon::Info));
         }
         self.rows.push(ResultRowRecord {
             stage: self.stage.clone(),
@@ -129,6 +141,7 @@ impl Builder<'_> {
         });
     }
     fn line(&mut self, line: &LineResult, it: &[IterInfo]) {
+        let lang = self.lang;
         let evidence = self
             .events
             .get_mut(&line.step)
@@ -145,7 +158,7 @@ impl Builder<'_> {
                     .map(str::trim)
                     .map(str::to_owned)
             })
-            .unwrap_or_else(|| format!("줄 {}", line.step.line));
+            .unwrap_or_else(|| hbs_ui::ui_format!(lang, "Line {}", "줄 {}", line.step.line));
         self.add(&line.step, title, line.verdict, it, evidence);
     }
     fn scope(&mut self, s: &ScopeResult, it: &mut Vec<IterInfo>, direct_lines: bool) {
@@ -191,9 +204,14 @@ fn collect_iterations(
         path.pop();
     }
 }
-pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items {
+pub(crate) fn read(
+    lang: hbs_ui::UiLanguage,
+    folder: Arc<Path>,
+    r: &RunResults,
+    generation: u64,
+) -> Items {
     let refusal = r.refusal().map(|r| r.stage);
-    let stage = hbs_runs::stage_text(r.header().target, refusal);
+    let stage = words::stage(lang, r.header().target, refusal);
     let mut events: HashMap<&StepRef, VecDeque<&RecordedVerdict>> = HashMap::new();
     for e in r.verdicts() {
         events
@@ -207,6 +225,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             .push_back(e);
     }
     let mut builder = Builder {
+        lang,
         stage: stage.clone(),
         record: r,
         events,
@@ -214,9 +233,11 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         items: Vec::new(),
     };
     let h = r.header();
-    let source = words::source(r.result().source);
+    let source = words::source(lang, r.result().source);
     builder.items.push(Item::new(
-        format!(
+        hbs_ui::ui_format!(
+            lang,
+            "{stage} · {} · Record · {} UTC · {source} · {}",
             "{stage} · {} · 기록 · {} UTC · {source} · {}",
             h.run,
             h.started_utc,
@@ -225,11 +246,14 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         Icon::Info,
     ));
     if r.manual_intervention() {
-        builder.items.push(Item::new("수동 개입", Icon::Warning));
+        builder.items.push(Item::new(
+            lang.label("Manual intervention", "수동 개입"),
+            Icon::Warning,
+        ));
     }
     for (number, source, action) in r.manual_events() {
         builder.items.push(Item::new(
-            words::manual(*number, *source, action),
+            words::manual(lang, *number, *source, action),
             Icon::Info,
         ));
     }
@@ -238,14 +262,21 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             format!(
                 "{} · {} · {}",
                 role.role.as_str(),
-                words::source(role.source),
-                role.driver.as_deref().unwrap_or("드라이버 알 수 없음")
+                words::source(lang, role.source),
+                role.driver
+                    .as_deref()
+                    .unwrap_or(lang.label("Unknown driver", "드라이버 알 수 없음"))
             ),
             Icon::Info,
         ));
         if role.source == hbs_schema::Source::Bench && role.verification.is_empty() {
             builder.items.push(Item::new(
-                format!("{} · 검증 수준 알 수 없음", role.role.as_str()),
+                hbs_ui::ui_format!(
+                    lang,
+                    "{} · Unknown verification level",
+                    "{} · 검증 수준 알 수 없음",
+                    role.role.as_str()
+                ),
                 Icon::Warning,
             ));
         }
@@ -255,19 +286,20 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
                     "{} · {} · {}",
                     role.role.as_str(),
                     words::capability(&c.capability),
-                    words::verification(c.level)
+                    words::verification(lang, c.level)
                 ),
                 Icon::Info,
             ));
         }
     }
     if let Some(r) = r.refusal() {
-        builder
-            .items
-            .push(Item::new(format!("{stage} · 거부"), Icon::Warning));
+        builder.items.push(Item::new(
+            hbs_ui::ui_format!(lang, "{stage} · Refused", "{stage} · 거부"),
+            Icon::Warning,
+        ));
         if let Some(reason) = &r.session {
             builder.items.push(Item::new(
-                format!("벤치 실행 · {}", reason.detail),
+                hbs_ui::ui_format!(lang, "Bench run · {}", "벤치 실행 · {}", reason.detail),
                 Icon::Warning,
             ));
         }
@@ -289,22 +321,27 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
     }
     let mut notices = Vec::new();
     if !r.result().complete {
-        notices.push(Arc::from(RECORD_INCOMPLETE));
-        builder
-            .items
-            .push(Item::new(RECORD_INCOMPLETE, Icon::Warning));
+        notices.push(Arc::from(
+            lang.label("Incomplete record", RECORD_INCOMPLETE),
+        ));
+        builder.items.push(Item::new(
+            lang.label("Incomplete record", RECORD_INCOMPLETE),
+            Icon::Warning,
+        ));
     }
     if let Some(arm) = &r.result().arm_refusal {
         let reason = arm
             .reason
             .as_ref()
             .map(words::detail)
-            .unwrap_or_else(|| "알 수 없음".into());
+            .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into());
         builder.items.push(Item::new(
-            format!(
+            hbs_ui::ui_format!(
+                lang,
+                "Arming refused · {reason} · Record · {} ns · {}",
                 "무장 거부 · {reason} · 기록 · {} ns · {}",
                 arm.at.0,
-                words::clock(arm.clock)
+                words::clock(lang, arm.clock)
             ),
             Icon::Warning,
         ));
@@ -343,10 +380,19 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
                 builder.line(l, rounds.get(&l.step).map(AsRef::as_ref).unwrap_or(&[]));
             }
             for (flag, word) in [
-                (test.setup_failed, "준비 실패"),
-                (test.cleanup_failed, "정리 실패"),
-                (test.engine_released, "엔진이 해제"),
-                (test.file_setup_failed, "파일 준비 실패"),
+                (test.setup_failed, lang.label("Setup failed", "준비 실패")),
+                (
+                    test.cleanup_failed,
+                    lang.label("Teardown failed", "정리 실패"),
+                ),
+                (
+                    test.engine_released,
+                    lang.label("Released by engine", "엔진이 해제"),
+                ),
+                (
+                    test.file_setup_failed,
+                    lang.label("File setup failed", "파일 준비 실패"),
+                ),
             ] {
                 if flag {
                     builder
@@ -360,9 +406,15 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
                 builder.scope(end, &mut Vec::new(), true);
             }
             for (flag, word) in [
-                (f.setup_failed, "파일 준비 실패"),
-                (f.cleanup_failed, "정리 실패"),
-                (f.engine_released, "엔진이 해제"),
+                (
+                    f.setup_failed,
+                    lang.label("File setup failed", "파일 준비 실패"),
+                ),
+                (f.cleanup_failed, lang.label("Teardown failed", "정리 실패")),
+                (
+                    f.engine_released,
+                    lang.label("Released by engine", "엔진이 해제"),
+                ),
             ] {
                 if flag {
                     builder.items.push(Item::new(
@@ -376,12 +428,14 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
     let mut channels = Vec::new();
     for state in r.end_states() {
         let c = &state.channel;
-        let mut text = format!(
+        let mut text = hbs_ui::ui_format!(
+            lang,
+            "{} · {} · {} · {} · event {}",
             "{} · {} · {} · {} · 사건 {}",
             c.role.as_str(),
             c.channel,
-            words::end(c.state),
-            words::source(state.source),
+            words::end(lang, c.state),
+            words::source(lang, state.source),
             state.number
         );
         if let Some(d) = &c.reason {
@@ -399,32 +453,39 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
     }
     for a in r.attachments() {
         let d = &a.declaration;
-        let mut label = format!(
+        let mut label = hbs_ui::ui_format!(
+            lang,
+            "{} · {} · {} · {} · event {} · {} · item {}",
             "{} · {} · {} · {} · 사건 {} · {} · 항목 {}",
             d.op.as_str(),
             d.handle.as_str(),
             d.outcome.as_str(),
-            words::source(a.source),
+            words::source(lang, a.source),
             a.record_line,
-            a.path.as_deref().unwrap_or("경로 알 수 없음"),
+            a.path
+                .as_deref()
+                .unwrap_or(lang.label("Path unknown", "경로 알 수 없음")),
             d.items
                 .map(|n| n.to_string())
                 .as_deref()
-                .unwrap_or("알 수 없음")
+                .unwrap_or(lang.label("Unknown", "알 수 없음"))
         );
         if let Some(detail) = &d.detail {
             label.push_str(&format!(" · {}", words::detail(detail)));
         }
         builder.items.push(Item::new(label, Icon::File));
         if !a.issues.is_empty() {
-            if !notices
-                .iter()
-                .any(|s: &Arc<str>| &**s == ATTACHMENT_MISMATCH)
-            {
-                notices.push(Arc::from(ATTACHMENT_MISMATCH));
+            if !notices.iter().any(|s: &Arc<str>| {
+                &**s == lang.label("Attachment does not match the record", ATTACHMENT_MISMATCH)
+            }) {
+                notices.push(Arc::from(
+                    lang.label("Attachment does not match the record", ATTACHMENT_MISMATCH),
+                ));
             }
             for issue in a.issues.iter() {
-                let text = format!("{ATTACHMENT_MISMATCH} · {issue}");
+                let mismatch =
+                    lang.label("Attachment does not match the record", ATTACHMENT_MISMATCH);
+                let text = format!("{mismatch} · {issue}");
                 notices.push(Arc::from(text.as_str()));
                 builder.items.push(Item::new(text, Icon::Warning));
             }
@@ -432,10 +493,12 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         for line in a.lines.iter() {
             let (label, icon) = match &line.event {
                 Ok(event) => (
-                    format!(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Event {} · {} · {}",
                         "사건 {} · {} · {}",
                         event.n,
-                        words::source(event.source),
+                        words::source(lang, event.source),
                         raw_text(&line.raw)
                     ),
                     Icon::Info,
@@ -459,6 +522,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         notices: notices.into(),
     };
     Items {
+        language: lang,
         items: builder.items.into(),
         shown: Some(Arc::new(shown)),
         generation,
@@ -482,6 +546,7 @@ pub(crate) fn compare(
     aliases: &HashMap<Arc<Path>, DocumentId>,
     pending: Option<usize>,
 ) -> Items {
+    let lang = items.language;
     let Some(shown) = &mut items.shown else {
         return items;
     };
@@ -493,7 +558,13 @@ pub(crate) fn compare(
         let (absent, links) = files.entry(row.step.input.clone()).or_insert_with(|| {
             let Some(path) = input_path(record, &row.step.input) else {
                 return (
-                    LinkState::Unavailable("기록의 입력 경로를 정할 수 없음".into()),
+                    LinkState::Unavailable(
+                        lang.label(
+                            "Recorded input path is undetermined",
+                            "기록의 입력 경로를 정할 수 없음",
+                        )
+                        .into(),
+                    ),
                     None,
                 );
             };
@@ -505,7 +576,13 @@ pub(crate) fn compare(
             };
             match record.input_text(&row.step.input) {
                 Err(e) => (LinkState::Unavailable(e.to_string().into()), None),
-                Ok(None) => (LinkState::Unavailable("실행한 바이트 없음".into()), None),
+                Ok(None) => (
+                    LinkState::Unavailable(
+                        lang.label("Executed bytes unavailable", "실행한 바이트 없음")
+                            .into(),
+                    ),
+                    None,
+                ),
                 Ok(Some(old)) => match compare_lines(&old, &doc.text) {
                     Ok(links) => (LinkState::Searching, Some(links)),
                     Err(e) => (LinkState::Limit(e), None),
@@ -521,7 +598,13 @@ pub(crate) fn compare(
                 Some(LineLink::Same(id)) => LinkState::Same(*id),
                 Some(LineLink::Moved(id)) => LinkState::Moved(*id),
                 Some(LineLink::Gone) => LinkState::Gone,
-                None => LinkState::Unavailable("기록의 줄이 실행한 바이트에 없음".into()),
+                None => LinkState::Unavailable(
+                    lang.label(
+                        "The recorded line is absent from the executed bytes",
+                        "기록의 줄이 실행한 바이트에 없음",
+                    )
+                    .into(),
+                ),
             },
             None if pending == Some(index) && *absent == LinkState::NotOpen => LinkState::Searching,
             None => absent.clone(),

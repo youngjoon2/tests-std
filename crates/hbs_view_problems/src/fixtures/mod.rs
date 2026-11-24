@@ -21,7 +21,7 @@ fn outdated_findings_are_not_located_in_a_shorter_revision() {
         analysis: Some(hand.done),
         now: None,
     }
-    .group()
+    .group(hbs_ui::UiLanguage::Korean)
     .unwrap();
     assert!(group.rows.is_empty());
     assert!(

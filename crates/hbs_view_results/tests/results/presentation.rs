@@ -50,10 +50,33 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
         Arc::from([]),
         Arc::from([]),
     );
-    let tree = read(Path::new("C:/example/run").into(), &record, 1);
+    let tree = read(
+        hbs_ui::UiLanguage::Korean,
+        Path::new("C:/example/run").into(),
+        &record,
+        1,
+    );
     let labels: Vec<_> = (0..tree.len())
         .map(|i| tree.row(i).unwrap().label.to_string())
         .collect();
+    let english = read(
+        hbs_ui::UiLanguage::English,
+        Path::new("C:/example/run").into(),
+        &record,
+        1,
+    );
+    let english: Vec<_> = (0..english.len())
+        .map(|i| english.row(i).unwrap().label.to_string())
+        .collect();
+    assert!(
+        english.iter().any(|l| l == "main · base · Declared"),
+        "{english:?}"
+    );
+    assert!(
+        english
+            .iter()
+            .any(|l| l.contains("BOOT OK") && l.contains("Event 21"))
+    );
     for exact in [
         "main · base · 선언됨",
         "main · safety_eof · 자기 시뮬레이션과 일치",
@@ -112,7 +135,12 @@ fn bench_stage_keeps_each_recorded_role_and_channel_source_and_verification() {
         Arc::from([]),
         Arc::from([]),
     );
-    let tree = read(Path::new("C:/example/bench-run").into(), &record, 1);
+    let tree = read(
+        hbs_ui::UiLanguage::Korean,
+        Path::new("C:/example/bench-run").into(),
+        &record,
+        1,
+    );
     let shown = tree.shown.as_ref().unwrap();
     assert!(!shown.rows.is_empty());
     assert!(shown.rows.iter().all(|row| row.stage == "벤치 실행"));

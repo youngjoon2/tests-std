@@ -141,3 +141,43 @@ pub enum SourceViewEvent {
     /// Something the user must see; nothing is swallowed (ER-4).
     Notice(SourceNotice),
 }
+
+impl SourceNotice {
+    pub fn text(&self, lang: hbs_ui::UiLanguage) -> String {
+        if lang == hbs_ui::UiLanguage::Korean {
+            return self.to_string();
+        }
+        match self {
+            Self::Breakpoint(reason) => format!("Breakpoint · Unavailable ({reason})"),
+            Self::Rejected(error) => error.to_string(),
+            Self::RenderFailed(text) => text.to_string(),
+            Self::TargetGone => "Navigation target missing from the document".into(),
+            Self::CompletionUnavailable(why) => {
+                let reason = match why {
+                    CompletionUnavailable::NoAnalysis => "Analysis is not connected".into(),
+                    CompletionUnavailable::Refused(AnalysisError::Unavailable(r)) => {
+                        hbs_workspace::layer_reason_text_in(r, crate::model_language(lang))
+                    }
+                    CompletionUnavailable::Refused(AnalysisError::StaleBase { .. }) => {
+                        "Text changed".into()
+                    }
+                    CompletionUnavailable::Refused(AnalysisError::UnknownDocument) => {
+                        "Document is not open".into()
+                    }
+                    CompletionUnavailable::Refused(other) => {
+                        format!("Value unknown to this version · {other:?}")
+                    }
+                };
+                format!("Completion: Unavailable ({reason})")
+            }
+            Self::FixRefused(reason) => format!(
+                "Quick fix: Unavailable ({})",
+                match reason {
+                    FixRefusal::NoFix => "No fix",
+                    FixRefusal::NotOfThisDocument => "Finding belongs to another document",
+                }
+            ),
+            Self::FixStale => "Quick fix: Unavailable (stale analysis)".into(),
+        }
+    }
+}

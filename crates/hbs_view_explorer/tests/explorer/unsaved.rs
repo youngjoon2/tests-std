@@ -79,7 +79,7 @@ fn a_test_file_with_unsaved_edits_and_its_tests_say_so(cx: &mut TestAppContext) 
     let set = power_expanded();
     let none = TagFilter::default();
     assert_eq!(
-        visible_rows(&first, &set, &none),
+        visible_rows(hbs_ui::UiLanguage::Korean, &first, &set, &none),
         power_rows(None, "smoke power")
     );
     let builds = h.frame().builds;
@@ -91,12 +91,17 @@ fn a_test_file_with_unsaved_edits_and_its_tests_say_so(cx: &mut TestAppContext) 
     assert_eq!(edited.unsaved(), [3]);
     let saved_bytes = "smoke power · 저장된 내용 기준";
     assert_eq!(
-        visible_rows(&edited, &set, &none),
+        visible_rows(hbs_ui::UiLanguage::Korean, &edited, &set, &none),
         power_rows(Some("저장 안 됨"), saved_bytes)
     );
     // While filtering too.
     assert_eq!(
-        visible_rows(&edited, &ExpandedSet::new(), &TagFilter::new("smoke")),
+        visible_rows(
+            hbs_ui::UiLanguage::Korean,
+            &edited,
+            &ExpandedSet::new(),
+            &TagFilter::new("smoke")
+        ),
         [
             folder(1, 0, "tests", true),
             folder(2, 1, "전원 시험", true),
@@ -115,7 +120,7 @@ fn a_test_file_with_unsaved_edits_and_its_tests_say_so(cx: &mut TestAppContext) 
     let both = ready(&mut h);
     assert_eq!(both.unsaved(), [3, 5]);
     assert_eq!(
-        visible_rows(&both, &set, &none),
+        visible_rows(hbs_ui::UiLanguage::Korean, &both, &set, &none),
         power_rows(Some("저장 안 됨"), saved_bytes)
     );
 
@@ -124,7 +129,7 @@ fn a_test_file_with_unsaved_edits_and_its_tests_say_so(cx: &mut TestAppContext) 
     let back = ready(&mut h);
     assert_eq!(back.unsaved(), [5]);
     assert_eq!(
-        visible_rows(&back, &set, &none),
+        visible_rows(hbs_ui::UiLanguage::Korean, &back, &set, &none),
         power_rows(None, "smoke power")
     );
     scratch.finish();

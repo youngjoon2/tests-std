@@ -63,6 +63,9 @@ fn quantity_failures_retain_the_absent_or_unrecognized_unit() {
         ("12 EXAMPLE", "알 수 없는 단위 EXAMPLE"),
     ] {
         let error = hbs_schema::Quantity::parse(raw, &units).unwrap_err();
-        assert_eq!(crate::quantity_error(error), message);
+        assert_eq!(
+            crate::quantity_error(hbs_ui::UiLanguage::Korean, error),
+            message
+        );
     }
 }

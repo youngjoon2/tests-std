@@ -90,6 +90,7 @@ impl<V: Render> Harness<V> {
         };
         let window = cx.open_window(size(px(800.), px(600.)), |window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
             Host {
                 view: build(ids[0], services.clone(), appearance, window, cx),
             }

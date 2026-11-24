@@ -462,7 +462,7 @@ impl Assembly {
             | SourceNotice::FixStale => NoticeLevel::Warning,
             _ => NoticeLevel::Error,
         };
-        self.notice(level, notice.to_string(), cx);
+        self.notice(level, notice.text(self.parts.look().language), cx);
     }
 
     /// The tab of `id` shows the document's dirty flag (49.4 item 5).

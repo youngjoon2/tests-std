@@ -81,13 +81,16 @@ pub use analysis::{
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
     ReviewContext, SourceToken, TokenClass, TomlTokenClass, freshness, layer_reason_text,
+    layer_reason_text_in,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
 pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
 pub use display_words::{
-    PLAN_CLOCK, PLAN_POSITION, PlanAnchor, edit_failure_text, plan_interval_text, plan_length_text,
-    plan_skip_text, structural_edit_text, value_text,
+    PLAN_CLOCK, PLAN_POSITION, PlanAnchor, edit_failure_text, edit_failure_text_in,
+    plan_interval_text, plan_interval_text_in, plan_length_text, plan_length_text_in,
+    plan_skip_text, plan_skip_text_in, structural_edit_text, structural_edit_text_in, value_text,
+    value_text_in,
 };
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{

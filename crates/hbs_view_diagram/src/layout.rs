@@ -21,17 +21,20 @@ pub(crate) struct Node {
     pub marks: Vec<MarkRecord>,
 }
 pub(crate) struct Layout {
+    lang: hbs_ui::UiLanguage,
     pub file: u32,
     pub nodes: Vec<Node>,
     pub lines: HashMap<LineId, usize>,
 }
 impl Layout {
     pub fn build(
+        lang: hbs_ui::UiLanguage,
         projection: &Projection,
         text: &TextDocument,
         analysis: &hbs_workspace::DocumentAnalysis,
     ) -> Self {
         let mut layout = Self {
+            lang,
             file: projection.file,
             nodes: Vec::new(),
             lines: HashMap::new(),
@@ -42,7 +45,7 @@ impl Layout {
                 Some(reason) => format!(
                     "{} · {}",
                     test.title,
-                    hbs_workspace::plan_skip_text(&reason)
+                    hbs_workspace::plan_skip_text_in(&reason, crate::model_language(lang))
                 ),
                 None => test.title.clone(),
             };
@@ -67,6 +70,7 @@ impl Layout {
         layout
     }
     fn add_unresolved(&mut self, analysis: &hbs_workspace::DocumentAnalysis, text: &TextDocument) {
+        let lang = self.lang;
         let unresolved = hbs_workspace::unresolved_plan_lines(analysis, text);
         if unresolved.is_empty() {
             return;
@@ -105,7 +109,8 @@ impl Layout {
         let mut added = 0;
         for line in unresolved {
             if let Some(&index) = self.lines.get(&line) {
-                self.nodes[index].chain.detail = Some("풀리지 않음".into());
+                self.nodes[index].chain.detail =
+                    Some(lang.label("Unresolved", "풀리지 않음").into());
                 self.nodes[index].chain.icon = Some(hbs_ui::icons::Icon::Error);
                 continue;
             }
@@ -136,7 +141,7 @@ impl Layout {
                     source,
                     step: None,
                     label: self.raw(&source, text).into(),
-                    detail: Some("풀리지 않음".into()),
+                    detail: Some(lang.label("Unresolved", "풀리지 않음").into()),
                     icon: Some(hbs_ui::icons::Icon::Error),
                     depth: parent.map_or(0, |i| self.nodes[i].chain.depth + 1),
                     foldable: false,
@@ -207,18 +212,24 @@ impl Layout {
         index
     }
     fn raw(&self, source: &SourceMap, text: &TextDocument) -> String {
+        let lang = self.lang;
         if source.file == self.file
             && let Some(s) = text.text(source.range)
             && !s.trim().is_empty()
         {
             return s.trim().to_owned();
         }
-        format!(
+        hbs_ui::ui_format!(
+            lang,
+            "Source · File {} · Bytes {}..{}",
             "원문 · 파일 {} · 바이트 {}..{}",
-            source.file, source.range.start, source.range.end
+            source.file,
+            source.range.start,
+            source.range.end
         )
     }
     fn parts(&mut self, parts: &[Projected], parent: Option<usize>, text: &TextDocument) {
+        let lang = self.lang;
         for p in parts {
             let mut label = self.raw(&p.source, text);
             let foldable = matches!(
@@ -229,14 +240,22 @@ impl Layout {
             );
             match &p.kind {
                 ProjectedKind::Repeat { count, .. } => match count {
-                    Count::Known(n) => label.push_str(&format!(" · 반복 {n}")),
-                    Count::Slot(slot) => {
-                        label.push_str(&format!(" · 반복 횟수 모름(슬롯 {})", slot.0))
+                    Count::Known(n) => {
+                        label.push_str(&hbs_ui::ui_format!(lang, " · Repeat {n}", " · 반복 {n}"))
                     }
+                    Count::Slot(slot) => label.push_str(&hbs_ui::ui_format!(
+                        lang,
+                        " · Repeat count unknown (slot {})",
+                        " · 반복 횟수 모름(슬롯 {})",
+                        slot.0
+                    )),
                 },
-                ProjectedKind::ForEach { values, .. } => {
-                    label.push_str(&format!(" · 값 {}개", values.len()))
-                }
+                ProjectedKind::ForEach { values, .. } => label.push_str(&hbs_ui::ui_format!(
+                    lang,
+                    " · {} values",
+                    " · 값 {}개",
+                    values.len()
+                )),
                 _ => {}
             }
             let i = self.push(p.source, &p.step, label, foldable, parent);
@@ -271,10 +290,13 @@ impl Layout {
                     self.nodes[i].chain.label = format!(
                         "{} · timeout · {}",
                         self.nodes[i].chain.label,
-                        crate::drawing::interval_text(PlanInterval {
-                            anchor: PlanAnchor::PreviousLine,
-                            length: *timeout
-                        })
+                        crate::drawing::interval_text(
+                            lang,
+                            PlanInterval {
+                                anchor: PlanAnchor::PreviousLine,
+                                length: *timeout
+                            }
+                        )
                     )
                     .into();
                 }
@@ -304,7 +326,12 @@ impl Layout {
                 ProjectedKind::Check | ProjectedKind::Let { .. } | ProjectedKind::Attach { .. } => {
                 }
                 other => {
-                    self.nodes[i].chain.label = format!("이 버전이 모르는 값 {other:?}").into()
+                    self.nodes[i].chain.label = hbs_ui::ui_format!(
+                        lang,
+                        "Value unknown to this version · {other:?}",
+                        "이 버전이 모르는 값 {other:?}"
+                    )
+                    .into()
                 }
             }
         }
@@ -432,7 +459,7 @@ impl Visible {
                     .and_then(|index| layout.nodes.get(index))
                     .and_then(|n| n.chain.step.as_ref())
                     .map(|s| s.line);
-                mark.label = crate::drawing::mark_label(&mark, stop_line).into();
+                mark.label = crate::drawing::mark_label(layout.lang, &mark, stop_line).into();
                 marks.push(mark);
             }
         }

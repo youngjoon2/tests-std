@@ -142,6 +142,7 @@ impl TagFilter {
 /// them, expanded, and every entry whose content is not known (a folder with an issue, a link,
 /// a test file not indexed yet or not readable), whatever `expanded` holds.
 pub fn visible_rows(
+    lang: hbs_ui::UiLanguage,
     snapshot: &ProjectSnapshot,
     expanded: &ExpandedSet,
     filter: &TagFilter,
@@ -149,14 +150,16 @@ pub fn visible_rows(
     let mut rows = Vec::new();
     if matches!(snapshot.scan(), ScanState::Truncated { .. }) {
         rows.push(issue_row(
-            SharedString::new_static(EXPLORER_TRUNCATED),
+            SharedString::new_static(
+                lang.label("Too many items to display them all", EXPLORER_TRUNCATED),
+            ),
             None,
         ));
     }
     if filter.is_empty() {
-        expanded_rows(snapshot, expanded, &mut rows);
+        expanded_rows(lang, snapshot, expanded, &mut rows);
     } else {
-        filtered_rows(snapshot, filter, &mut rows);
+        filtered_rows(lang, snapshot, filter, &mut rows);
     }
     rows
 }
@@ -186,7 +189,12 @@ pub(crate) fn last_segment(path: &Path) -> SharedString {
 }
 
 /// The rows while no filter is set (49.3).
-fn expanded_rows(snapshot: &ProjectSnapshot, expanded: &ExpandedSet, rows: &mut Vec<ExplorerRow>) {
+fn expanded_rows(
+    lang: hbs_ui::UiLanguage,
+    snapshot: &ProjectSnapshot,
+    expanded: &ExpandedSet,
+    rows: &mut Vec<ExplorerRow>,
+) {
     // While the entries of a collapsed folder go by, the depth of that folder.
     let mut collapsed: Option<u16> = None;
     // The snapshot refuses more entries than a `u32` names, so the numbers do not run out.
@@ -200,14 +208,14 @@ fn expanded_rows(snapshot: &ProjectSnapshot, expanded: &ExpandedSet, rows: &mut 
         match entry.kind {
             EntryKind::Folder => {
                 let open = expanded.contains(&entry.path);
-                rows.push(folder_row(number, entry, open));
+                rows.push(folder_row(lang, number, entry, open));
                 if !open {
                     collapsed = Some(entry.depth);
                 }
             }
-            EntryKind::Link => rows.push(link_row(number, entry)),
+            EntryKind::Link => rows.push(link_row(lang, number, entry)),
             EntryKind::File => {
-                let file = FileFacts::of(snapshot, number);
+                let file = FileFacts::of(lang, snapshot, number);
                 if file.tests.is_empty() {
                     rows.push(file.row(number, entry, None));
                 } else {
@@ -227,7 +235,12 @@ fn expanded_rows(snapshot: &ProjectSnapshot, expanded: &ExpandedSet, rows: &mut 
 }
 
 /// The rows while a filter is set (49.5 item 3).
-fn filtered_rows(snapshot: &ProjectSnapshot, filter: &TagFilter, rows: &mut Vec<ExplorerRow>) {
+fn filtered_rows(
+    lang: hbs_ui::UiLanguage,
+    snapshot: &ProjectSnapshot,
+    filter: &TagFilter,
+    rows: &mut Vec<ExplorerRow>,
+) {
     // The folders above the current entry, outermost first, each with whether its row is
     // already out: a folder's row goes out, expanded, before the first row that stays in it.
     let mut above: Vec<(u32, &ProjectEntry, bool)> = Vec::new();
@@ -243,15 +256,15 @@ fn filtered_rows(snapshot: &ProjectSnapshot, filter: &TagFilter, rows: &mut Vec<
             // What is inside is not known, so the folder stays (49.13 reading 3), collapsed:
             // nothing of it is shown (49.14 reading 1).
             EntryKind::Folder => {
-                open_above(&mut above, rows);
-                rows.push(folder_row(number, entry, false));
+                open_above(lang, &mut above, rows);
+                rows.push(folder_row(lang, number, entry, false));
             }
             EntryKind::Link => {
-                open_above(&mut above, rows);
-                rows.push(link_row(number, entry));
+                open_above(lang, &mut above, rows);
+                rows.push(link_row(lang, number, entry));
             }
             EntryKind::File => {
-                let file = FileFacts::of(snapshot, number);
+                let file = FileFacts::of(lang, snapshot, number);
                 match file.index {
                     Some(FileIndex::Tests(tests)) => {
                         let kept: Vec<(u32, &TestEntry)> = (0u32..)
@@ -259,7 +272,7 @@ fn filtered_rows(snapshot: &ProjectSnapshot, filter: &TagFilter, rows: &mut Vec<
                             .filter(|(_, test)| filter.keeps(test))
                             .collect();
                         if !kept.is_empty() {
-                            open_above(&mut above, rows);
+                            open_above(lang, &mut above, rows);
                             rows.push(file.row(number, entry, Some(true)));
                             rows.extend(
                                 kept.into_iter()
@@ -270,7 +283,7 @@ fn filtered_rows(snapshot: &ProjectSnapshot, filter: &TagFilter, rows: &mut Vec<
                     // Not listed yet or not readable: its tests are not known, so it stays as
                     // a leaf with its note (49.5 item 3).
                     Some(FileIndex::NotIndexed | FileIndex::Unreadable(_)) => {
-                        open_above(&mut above, rows);
+                        open_above(lang, &mut above, rows);
                         rows.push(file.row(number, entry, None));
                     }
                     Some(FileIndex::NotATest) | None => {}
@@ -281,16 +294,25 @@ fn filtered_rows(snapshot: &ProjectSnapshot, filter: &TagFilter, rows: &mut Vec<
 }
 
 /// Puts out, expanded, the rows of the folders above that are not out yet.
-fn open_above(above: &mut [(u32, &ProjectEntry, bool)], rows: &mut Vec<ExplorerRow>) {
+fn open_above(
+    lang: hbs_ui::UiLanguage,
+    above: &mut [(u32, &ProjectEntry, bool)],
+    rows: &mut Vec<ExplorerRow>,
+) {
     for (number, folder, out) in above.iter_mut() {
         if !*out {
-            rows.push(folder_row(*number, folder, true));
+            rows.push(folder_row(lang, *number, folder, true));
             *out = true;
         }
     }
 }
 
-fn folder_row(number: u32, entry: &ProjectEntry, expanded: bool) -> ExplorerRow {
+fn folder_row(
+    lang: hbs_ui::UiLanguage,
+    number: u32,
+    entry: &ProjectEntry,
+    expanded: bool,
+) -> ExplorerRow {
     let icon = match (&entry.issue, expanded) {
         (Some(_), _) => Icon::Warning,
         (None, true) => Icon::FolderOpen,
@@ -302,25 +324,26 @@ fn folder_row(number: u32, entry: &ProjectEntry, expanded: bool) -> ExplorerRow 
         depth: entry.depth,
         label: last_segment(&entry.path),
         kind: ExplorerRowKind::Folder { expanded },
-        note: entry.issue.as_ref().map(issue_note),
+        note: entry.issue.as_ref().map(|issue| issue_note(lang, issue)),
         icon: Some(icon),
     }
 }
 
-fn link_row(number: u32, entry: &ProjectEntry) -> ExplorerRow {
+fn link_row(lang: hbs_ui::UiLanguage, number: u32, entry: &ProjectEntry) -> ExplorerRow {
     ExplorerRow {
         entry: Some(number),
         test: None,
         depth: entry.depth,
         label: last_segment(&entry.path),
         kind: ExplorerRowKind::Link,
-        note: Some(SharedString::new_static(EXPLORER_LINK)),
+        note: Some(SharedString::new_static(lang.label("Link", EXPLORER_LINK))),
         icon: Some(Icon::Link),
     }
 }
 
 /// What a file row and its test rows need from the snapshot.
 struct FileFacts<'a> {
+    lang: hbs_ui::UiLanguage,
     /// The test index of a file of kind `FileKind::Test`; `None` for any other file.
     index: Option<&'a FileIndex>,
     /// The tests of the index; empty unless it is `Tests`.
@@ -330,9 +353,10 @@ struct FileFacts<'a> {
 }
 
 impl<'a> FileFacts<'a> {
-    fn of(snapshot: &'a ProjectSnapshot, number: u32) -> FileFacts<'a> {
+    fn of(lang: hbs_ui::UiLanguage, snapshot: &'a ProjectSnapshot, number: u32) -> FileFacts<'a> {
         if snapshot.kind(number) != Some(FileKind::Test) {
             return FileFacts {
+                lang,
                 index: None,
                 tests: &[],
                 unsaved: false,
@@ -344,6 +368,7 @@ impl<'a> FileFacts<'a> {
             _ => &[],
         };
         FileFacts {
+            lang,
             index,
             tests,
             unsaved: snapshot.unsaved().binary_search(&number).is_ok(),
@@ -353,15 +378,20 @@ impl<'a> FileFacts<'a> {
     /// The file's row. Only a test file has notes (S2-CG plan 7.2 item 2): unsaved, then not
     /// indexed yet or the reason it could not be read.
     fn row(&self, number: u32, entry: &ProjectEntry, expanded: Option<bool>) -> ExplorerRow {
+        let lang = self.lang;
         let mut notes = Vec::with_capacity(2);
         if self.unsaved {
-            notes.push(SharedString::new_static(EXPLORER_UNSAVED));
+            notes.push(SharedString::new_static(
+                lang.label("Unsaved", EXPLORER_UNSAVED),
+            ));
         }
         let mut icon = Icon::File;
         match self.index {
-            Some(FileIndex::NotIndexed) => notes.push(SharedString::new_static(EXPLORER_SCANNING)),
+            Some(FileIndex::NotIndexed) => notes.push(SharedString::new_static(
+                lang.label("Searching", EXPLORER_SCANNING),
+            )),
             Some(FileIndex::Unreadable(error)) => {
-                notes.push(open_error_note(error));
+                notes.push(open_error_note(lang, error));
                 icon = Icon::Warning;
             }
             Some(FileIndex::NotATest | FileIndex::Tests(_)) | None => {}
@@ -387,6 +417,7 @@ impl<'a> FileFacts<'a> {
         index: u32,
         test: &TestEntry,
     ) -> ExplorerRow {
+        let lang = self.lang;
         let mut notes = Vec::with_capacity(2);
         match &test.tags {
             Tags::Known(names) if !names.is_empty() => {
@@ -394,10 +425,14 @@ impl<'a> FileFacts<'a> {
                 notes.push(SharedString::from(names.join(" ")));
             }
             Tags::Known(_) => {}
-            Tags::Unknown => notes.push(SharedString::new_static(EXPLORER_TAGS_UNKNOWN)),
+            Tags::Unknown => notes.push(SharedString::new_static(
+                lang.label("Could not read tags", EXPLORER_TAGS_UNKNOWN),
+            )),
         }
         if self.unsaved {
-            notes.push(SharedString::new_static(EXPLORER_SAVED_BYTES));
+            notes.push(SharedString::new_static(
+                lang.label("Based on saved contents", EXPLORER_SAVED_BYTES),
+            ));
         }
         ExplorerRow {
             entry: Some(number),

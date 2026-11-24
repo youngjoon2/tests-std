@@ -86,6 +86,7 @@ fn an_explicit_request_while_the_registry_loads_gives_its_reason(cx: &mut TestAp
         let source = SourceServices::new(services.documents.clone(), services.navigator.clone())
             .with_analysis(analysis);
         let appearance = cx.new(|cx| hbs_ui::UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         cx.new(|cx| SourceView::new(source, id, appearance, 5, window, cx))
     });
     let recorder = harness.ui.record::<SourceView, SourceViewEvent>(&view);

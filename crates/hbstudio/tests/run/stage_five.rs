@@ -326,6 +326,7 @@ async fn deleting_the_selected_record_requires_the_second_choice_and_preserves_o
     }
     use std::fs;
     let scratch = ScratchApp::new("selected-history");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let (mut h, doc) = launch(cx, &scratch, inputs);
     choose_dut(&mut h, &scratch);

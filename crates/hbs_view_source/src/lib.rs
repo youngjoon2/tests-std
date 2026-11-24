@@ -56,3 +56,10 @@ pub const SOURCE_COMMENT_PREFIX: &str = "#";
 
 /// The line break the widget inserts into a text that has none (`ux.md` 4.2; plan OD-10).
 pub const SOURCE_DEFAULT_LINE_BREAK: LineBreak = LineBreak::Lf;
+
+fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
+    match lang {
+        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
+    }
+}

@@ -104,6 +104,7 @@ fn the_part2_commands_need_a_document_tab(cx: &mut TestAppContext) {
 #[gpui::test]
 fn without_the_analysis_the_completion_command_says_why(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-no-analysis");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_scenario();
     let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
     h.settle();

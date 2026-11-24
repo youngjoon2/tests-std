@@ -18,11 +18,16 @@ pub enum DerivedState {
 
 impl DerivedState {
     pub fn label(&self) -> String {
+        self.label_in(hbs_schema::language::Language::Korean)
+    }
+    pub fn label_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
-            DerivedState::Searching => "찾는 중".to_owned(),
-            DerivedState::Current => "현재".to_owned(),
-            DerivedState::Stale => "낡음".to_owned(),
-            DerivedState::Unavailable(reason) => format!("쓸 수 없음({reason})"),
+            DerivedState::Searching => lang.label("Searching", "찾는 중").to_owned(),
+            DerivedState::Current => lang.label("Current", "현재").to_owned(),
+            DerivedState::Stale => lang.label("Stale", "낡음").to_owned(),
+            DerivedState::Unavailable(reason) => {
+                hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+            }
         }
     }
 

@@ -3,40 +3,70 @@ use gpui::{AnyElement, Bounds, canvas, div, fill, point, prelude::*, px, size};
 use hbs_plan::Lane;
 use hbs_ui::{UiStyle, theme::Token};
 
-pub(crate) fn interval_text(span: PlanInterval) -> String {
-    let mut label = hbs_workspace::plan_interval_text(span.anchor.shared(), span.length);
+pub(crate) fn interval_text(lang: hbs_ui::UiLanguage, span: PlanInterval) -> String {
+    let mut label = hbs_workspace::plan_interval_text_in(
+        span.anchor.shared(),
+        span.length,
+        crate::model_language(lang),
+    );
     if span.anchor == crate::PlanAnchor::Window(hbs_plan::WindowAnchor::Action) {
-        label.push_str(" (동작 지령부터 응답까지)");
+        label.push_str(lang.label(" (from command to response)", " (동작 지령부터 응답까지)"));
     }
     label
 }
-pub(crate) fn mark_label(mark: &MarkRecord, stop_line: Option<u32>) -> String {
+pub(crate) fn mark_label(
+    lang: hbs_ui::UiLanguage,
+    mark: &MarkRecord,
+    stop_line: Option<u32>,
+) -> String {
     let kind = mark.kind;
-    let word = TIMELINE
-        .iter()
-        .find_map(|(k, name, _)| (*k == kind).then_some(name.trim_matches('`')))
-        .unwrap_or("이 버전이 모르는 값");
+    let word = match lang {
+        hbs_ui::UiLanguage::Korean => TIMELINE
+            .iter()
+            .find_map(|(k, name, _)| (*k == kind).then_some(name.trim_matches('`')))
+            .unwrap_or("이 버전이 모르는 값"),
+        hbs_ui::UiLanguage::English => match kind {
+            MarkKind::ActionTick => "Action",
+            MarkKind::WaitGap => "Wait",
+            MarkKind::WindowBar | MarkKind::Delay => "Window",
+            MarkKind::AlwaysBand => "always",
+            MarkKind::NeverHatch => "never",
+            MarkKind::HoldMark => "for",
+            MarkKind::ResourceLane => "Resource from start to stop",
+        },
+    };
     let mut label = match kind {
-        MarkKind::Delay => "창 시작 지연".to_owned(),
+        MarkKind::Delay => lang.label("Window start delay", "창 시작 지연").to_owned(),
         _ => word.to_owned(),
     };
     if let Some(i) = mark.interval {
-        label.push_str(&format!(" · {}", interval_text(i)));
+        label.push_str(&format!(" · {}", interval_text(lang, i)));
     }
     if let Some((slot, end)) = &mark.lane {
-        label.push_str(&format!(
+        label.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · {} · {} · Anchor {} (start) · Slot {} · {}",
             " · {} · {} · 기준 {} (start) · 슬롯 {} · {}",
-            crate::PLAN_POSITION,
-            crate::PLAN_CLOCK,
-            hbs_workspace::PlanAnchor::Action.label(),
+            lang.label("Plan", crate::PLAN_POSITION),
+            lang.label("Relative", crate::PLAN_CLOCK),
+            hbs_workspace::PlanAnchor::Action.label_in(crate::model_language(lang)),
             slot.0,
             match end {
-                Lane::Held => "엔진이 해제".into(),
+                Lane::Held => lang.label("Released by engine", "엔진이 해제").into(),
                 Lane::Stopped(at) => match stop_line {
-                    Some(line) => format!("stop · 파일 {} · 줄 {line}", at.file),
-                    None => format!(
+                    Some(line) => hbs_ui::ui_format!(
+                        lang,
+                        "stop · File {} · Line {line}",
+                        "stop · 파일 {} · 줄 {line}",
+                        at.file
+                    ),
+                    None => hbs_ui::ui_format!(
+                        lang,
+                        "stop · File {} · Bytes {}..{}",
                         "stop · 파일 {} · 바이트 {}..{}",
-                        at.file, at.range.start, at.range.end
+                        at.file,
+                        at.range.start,
+                        at.range.end
                     ),
                 },
             }

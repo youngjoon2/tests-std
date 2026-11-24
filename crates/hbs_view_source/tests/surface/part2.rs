@@ -522,11 +522,13 @@ fn services_with_the_analysis_build_both_views(cx: &mut TestAppContext) {
         .with_analysis(harness.services.analysis.clone());
     let view = harness.ui.cx.update(|window, cx| {
         let appearance = cx.new(|cx| hbs_ui::UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         cx.new(|cx| SourceView::new(again, id, appearance, 0, window, cx))
     });
     assert_eq!(harness.ui.cx.update(|_, cx| view.read(cx).document()), id);
     let outline = harness.ui.cx.update(|window, cx| {
         let appearance = cx.new(|cx| hbs_ui::UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         cx.new(|cx| OutlineView::new(SourceServices::clone(&services), appearance, 2, window, cx))
     });
     let handle = harness
