@@ -667,16 +667,19 @@ function Test-Scanner {
         }
     }
 
-    # Module sources of a crate in crates/x: #[path] and include! name .rs files inside the crate.
+    # Module sources of a crate in crates/x: #[path] and include! name .rs files inside the crate,
+    # so neither a file outside the repository nor one elsewhere in it.
     $sources = @(
-        ,@('#\[path\] names "\.\./\.\./\.\./legacy/old\.rs" \(legacy/old\.rs\)', "#[path = `"../../../legacy/old.rs`"]`npub mod old;")
+        ,@('#\[path\] names "\.\./\.\./\.\./\.\./beside/old\.rs" \(outside the repository\)', "#[path = `"../../../../beside/old.rs`"]`npub mod old;")
+        ,@('#\[path\] names "\.\./\.\./\.\./attic/old\.rs" \(attic/old\.rs\)', "#[path = `"../../../attic/old.rs`"]`npub mod old;")
         ,@('#\[path\] names "\.\./\.\./y\.rs" \(crates/y\.rs\)', "#[cfg_attr(test, path = `"../../y.rs`")]`nmod y;")
         ,@('#\[path\] names "hidden\.inc" \(crates/x/src/hidden\.inc\)', "#[path = `"hidden.inc`"]`nmod hidden;")
         ,@('#\[path\] value is not a string literal', "macro_rules! m { (`$p:literal) => { #[path = `$p] mod m; }; }")
-        ,@('attribute key \$k comes from a macro metavariable', "macro_rules! m { (`$k:ident) => { #[`$k = `"../../../legacy/old.rs`"] mod m; }; }")
+        ,@('attribute key \$k comes from a macro metavariable', "macro_rules! m { (`$k:ident) => { #[`$k = `"../../../../beside/old.rs`"] mod m; }; }")
         ,@('include! names "gen\.in"', 'include!("gen.in");')
-        ,@('include! argument is not a single string literal', 'include!(concat!("../../../leg", "acy/old.rs"));')
-        ,@('imports std::include as inc', "use std::include as inc;`ninc!(`"../../../legacy/old.rs`");")
+        ,@('include! names "\.\./\.\./\.\./\.\./beside/old\.rs" \(outside the repository\)', 'include!("../../../../beside/old.rs");')
+        ,@('include! argument is not a single string literal', 'include!(concat!("../../../../beside/", "old.rs"));')
+        ,@('imports std::include as inc', "use std::include as inc;`ninc!(`"../../../../beside/old.rs`");")
         ,@('', "#[cfg(test)]`n#[path = `"lib_tests.rs`"]`nmod tests;`n#[path = `"../tests/support/b.rs`"]`nmod b;`ninclude!(`"parts/table.rs`");`npub const DATA: &str = include_str!(`"../../../docs/x.md`");")
     )
     $index = 0
@@ -1459,10 +1462,9 @@ pub fn pairs() -> [(&'static str, u8); 1] {
         '5 wire name list problem\(s\)')
 
     # scans: paths are compared ordinally. U+00AD (soft hyphen) is ignored by culture-aware
-    # comparison, so these names would pass for legacy/, crates/hbs_wire/, names.json and .rs.
+    # comparison, so these names would pass for crates/hbs_wire/, names.json and .rs.
     $dir = New-Case 'ordinal'
     $soft = [string][char]0x00AD
-    Write-Text (Join-Path $dir ('leg' + $soft + 'acy\notes.md')) "Mentions $($names.Name) here.`n"
     Write-Text (Join-Path $dir ('crates\hbs_wi' + $soft + 're\src\lib.rs')) "pub const FIELD: &str = `"probe_field`";`n"
     Write-Text (Join-Path $dir ('tools\policy\na' + $soft + 'mes.json')) "{ `"note`": `"$($names.Name)`" }`n"
     Write-Text (Join-Path $dir ('docs\notes.r' + $soft + 's')) ("const F: &str = `"probe_field`"; // " + $names.Marker + "`n")
@@ -1470,12 +1472,46 @@ pub fn pairs() -> [(&'static str, u8); 1] {
     $scope = Write-Scope $dir @("base $script:Base", 'path **', ('protected tools/policy/na' + $soft + 'mes.json'))
     $result = Invoke-FixtureGate 'scans-ordinal' $dir @('-Mode', 'core', '-Scope', $scope)
     Assert-GateFail 'scans-ordinal-paths' $result 'scans' @(
-        'names: leg\u00ADacy/notes\.md:1: banned term',
         'wire: crates/hbs_wi\u00ADre/src/lib\.rs:1: wire field name "probe_field"',
         'names: tools/policy/na\u00ADmes\.json:1: banned term',
         'wire: crates/hbs_link/src/upper\.RS:1: wire field name "probe_field"')
     Record 'scans-ordinal-rs-extension' ($result.Text -notmatch 'docs/notes\.r' -and $result.Text -match "stage-stub marker $($names.Marker) found 0 time") (
         "docs/notes.r<U+00AD>s was read as Rust; $([regex]::Match($result.Text, '\[gate\] Scans: [^\r\n]*').Value)")
+
+    # No folder is excepted (ACC-7.1): a CR byte in a source file, a stray clippy configuration,
+    # and a banned term and a wire field name under legacy/ fail at the same stage, for the same
+    # reasons, as the same files under attic/, a folder that no rule names.
+    $folderCases = @(
+        [pscustomobject]@{ Stage = 'format'; Files = [ordered]@{ 'old.rs' = $script:Utf8.GetBytes("pub fn old() {}`r`n") }
+            Patterns = @('LF required; CR byte found: legacy/old\.rs', 'FAIL \[format\]: 1 source format problem\(s\)') }
+        [pscustomobject]@{ Stage = 'layers'; Files = [ordered]@{ 'clippy.toml' = $script:Utf8.GetBytes("# stray clippy configuration`n") }
+            Patterns = @('unexpected clippy configuration legacy/clippy\.toml', 'FAIL \[layers\]: 1 layer violation\(s\)') }
+        [pscustomobject]@{ Stage = 'scans'; Files = [ordered]@{
+                'notes.md' = $script:Utf8.GetBytes("Old $($names.Identifier) notes.`n")
+                'old.rs' = $script:Utf8.GetBytes("pub const FIELD: &str = `"probe_field`";`n") }
+            Patterns = @("names: legacy/notes\.md:1: banned term \($($names.IdentifierWhy)\)",
+                'wire: legacy/old\.rs:1: wire field name "probe_field" in a string literal outside crates/hbs_wire',
+                'FAIL \[scans\]: 1 banned name\(s\), 1 wire field\(s\) outside hbs_wire \(listed above\)') }
+    )
+    foreach ($case in $folderCases) {
+        $failures = @{}
+        foreach ($folder in @('legacy', 'attic')) {
+            $dir = New-Case "folder-$($case.Stage)-$folder"
+            foreach ($name in @($case.Files.Keys)) {
+                $path = Join-Path $dir "$folder\$name"
+                [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+                [IO.File]::WriteAllBytes($path, [byte[]]$case.Files[$name])
+            }
+            $scope = Write-Scope $dir @() -Permissive
+            $result = Invoke-FixtureGate "folder-$($case.Stage)-$folder" $dir @('-Mode', 'core', '-Scope', $scope)
+            if ($folder -eq 'legacy') { Assert-GateFail "no-folder-exception-$($case.Stage)" $result $case.Stage $case.Patterns }
+            # The failure line and the details above it, with the folder's name taken out.
+            $failures[$folder] = @($result.Text -split '\r?\n' | Where-Object { $_.StartsWith('[gate] FAIL [') -or $_.StartsWith('[gate]   ') } |
+                ForEach-Object { $_.Replace("$folder/", '<folder>/') }) -join "`n"
+        }
+        Record "no-folder-exception-$($case.Stage)-as-elsewhere" ($failures['legacy'].Length -gt 0 -and [string]::Equals($failures['legacy'], $failures['attic'], [StringComparison]::Ordinal)) (
+            "expected the same failure under legacy/ and attic/; legacy/: $($failures['legacy']) || attic/: $($failures['attic'])")
+    }
 
     # scans: the stage-stub marker fails at stage end (full-pass shows it passing otherwise), and
     # so does the subset marker outside its stage-end crates: in another crate and in a .rs file
@@ -1496,6 +1532,24 @@ pub fn pairs() -> [(&'static str, u8); 1] {
         "Subset marker $($names.Subset) found 3 time\(s\), 2 outside \[$($names.SubsetCrate)\] \(refused at stage end\)",
         "2 subset marker\(s\) outside \[$($names.SubsetCrate)\] at stage end, 1 stage-stub marker\(s\) at stage end")
     Record 'full-stage-end-subset-marker-allowed-crate' ($result.Text -notmatch "crates/$($names.SubsetCrate)/src/lib\.rs") 'the subset marker of the stage-end crate was refused'
+
+    # scans: with an empty stageEndCrates list (the repository's from the end of stage 7), the
+    # subset marker fails at stage end in every crate, also in the one the fixture's list names;
+    # the empty list itself is no names.json problem (the reason is the marker alone)
+    $dir = New-Case 'stage-end-empty'
+    $policy = Join-Path $dir 'tools\policy\names.json'
+    $json = [IO.File]::ReadAllText($policy)
+    $emptied = $json.Replace("`"stageEndCrates`": [`"$($names.SubsetCrate)`"]", '"stageEndCrates": []')
+    if ([string]::Equals($emptied, $json, [StringComparison]::Ordinal)) { throw 'the stage-end-empty case no longer finds stageEndCrates in the fixture names.json' }
+    Write-Text $policy $emptied
+    $lib = Join-Path $dir "crates\$($names.SubsetCrate)\src\lib.rs"
+    Add-Text $lib ("`n/// Subset boundary.`n#[derive(Debug)]`npub enum Subset {`n    " + $names.Subset + ",`n}`n")
+    Format-Case $dir
+    $result = Invoke-FixtureGate 'full-stage-end-empty-list' $dir @('-Mode', 'full', '-StageEnd')
+    Assert-GateFail 'full-stage-end-subset-marker-empty-list' $result 'scans' @(
+        "stage-end: crates/$($names.SubsetCrate)/src/lib\.rs:$(Get-LineOf $lib $names.Subset): subset marker $($names.Subset) in crate $($names.SubsetCrate); after this stage no crate may hold it",
+        "Subset marker $($names.Subset) found 1 time\(s\), 1 outside \[\] \(refused at stage end\)",
+        'FAIL \[scans\]: 1 subset marker\(s\) outside \[\] at stage end \(listed above\)')
 
     # scans: the proof pack's names (id, type, unit, command) in product source, in a file under
     # src/ that is not Rust, in the std pack's two places and in a fixtures folder written in
@@ -1643,46 +1697,57 @@ function Test-GateCases {
     Assert-GateFail 'paths-differ-only-in-case' (Invoke-FixtureGate 'paths-differ-only-in-case' $dir @('-Mode', 'core', '-Scope', $scope)) 'paths' @(
         '(?-i)outside scope: docs/Case\.md', '(?-i)outside scope: docs/case\.md', '2 changed path\(s\) not authorized')
 
-    # layers: a crate depends on a package under legacy/ (review case external-path-dep)
-    $dir = New-Case 'legacy-package'
-    Write-Text (Join-Path $dir 'legacy\crates\old_plan\Cargo.toml') "[package]`nname = `"old_plan`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
-    Write-Text (Join-Path $dir 'legacy\crates\old_plan\src\lib.rs') "//! Old crate.`npub struct $($names.Identifier);`n`npub fn old() -> usize {`n    0`n}`n"
+    # layers: a crate depends on a path package beside the tree, which no scan reads (review case
+    # external-path-dep; the layers case has one inside the tree, under vendor/)
+    $dir = New-Case 'outside-package'
+    $beside = 'beside-package' + $script:RunTag
+    Write-Text (Join-Path $script:Root "$beside\old_plan\Cargo.toml") "[package]`nname = `"old_plan`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
+    Write-Text (Join-Path $script:Root "$beside\old_plan\src\lib.rs") "//! Old crate.`npub struct $($names.Identifier);`n`npub fn old() -> usize {`n    0`n}`n"
     Write-CrateManifest $dir 'hbs_wire' @('hbs_text', 'old_plan')
     $manifest = Join-Path $dir 'crates\hbs_wire\Cargo.toml'
-    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('old_plan = { path = "../old_plan" }', 'old_plan = { path = "../../legacy/crates/old_plan" }'))
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('old_plan = { path = "../old_plan" }', "old_plan = { path = `"../../../$beside/old_plan`" }"))
     Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub use old_plan::old;`n"
-    $manifest = Join-Path $dir 'Cargo.toml'
-    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('exclude = ["vendor"]', 'exclude = ["vendor", "legacy"]'))
     Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
     Format-Case $dir
     $scope = Write-Scope $dir @() -Permissive
-    Assert-GateFail 'layers-legacy-package' (Invoke-FixtureGate 'layers-legacy-package' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
-        'path package old_plan \(legacy/crates/old_plan\) under legacy/ .*is not a workspace member; used by hbs_wire')
+    Assert-GateFail 'layers-outside-package' (Invoke-FixtureGate 'layers-outside-package' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        "path package old_plan \([^)]*\\$([regex]::Escape($beside))\\old_plan\) is not a workspace member; used by hbs_wire")
 
-    # sources: a workspace crate compiles a file under legacy/ through #[path] (review case
-    # legacy-leak), in core and in full stage-end mode
-    $dir = New-Case 'legacy-path'
-    Write-Text (Join-Path $dir 'legacy\old.rs') ("//! Old code kept under legacy.`npub struct $($names.Identifier);`n`npub const RUNNER: &str = `"" + $names.Name + "`";`n`npub const FIELD: &str = `"probe_field`";`n")
-    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`n#[path = `"../../../legacy/old.rs`"]`npub mod old;`n"
+    # sources: a workspace crate compiles a file outside the repository through #[path] (review
+    # case legacy-leak), in core and in full stage-end mode; the file holds a banned name and a
+    # wire field name that no scan reads
+    $dir = New-Case 'outside-path'
+    $beside = 'beside-path' + $script:RunTag
+    Write-Text (Join-Path $script:Root "$beside\old.rs") ("//! Old code beside the tree.`npub struct $($names.Identifier);`n`npub const RUNNER: &str = `"" + $names.Name + "`";`n`npub const FIELD: &str = `"probe_field`";`n")
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`n#[path = `"../../../../$beside/old.rs`"]`npub mod old;`n"
     Format-Case $dir
-    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_link/src/**', 'path legacy/**')
-    Assert-GateFail 'sources-legacy-path' (Invoke-FixtureGate 'sources-legacy-path' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
-        'hbs_link: crates/hbs_link/src/lib\.rs:\d+: \[sources\] #\[path\] names "\.\./\.\./\.\./legacy/old\.rs" \(legacy/old\.rs\)')
-    Assert-GateFail 'sources-legacy-path-full' (Invoke-FixtureGate 'sources-legacy-path-full' $dir @('-Mode', 'full', '-StageEnd')) 'layers' @(
-        '\[sources\] #\[path\] names "\.\./\.\./\.\./legacy/old\.rs"')
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_link/src/**')
+    $named = '#\[path\] names "\.\./\.\./\.\./\.\./' + [regex]::Escape($beside) + '/old\.rs" \(outside the repository\)'
+    Assert-GateFail 'sources-outside-path' (Invoke-FixtureGate 'sources-outside-path' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        ('hbs_link: crates/hbs_link/src/lib\.rs:\d+: \[sources\] ' + $named))
+    Assert-GateFail 'sources-outside-path-full' (Invoke-FixtureGate 'sources-outside-path-full' $dir @('-Mode', 'full', '-StageEnd')) 'layers' @(
+        ('\[sources\] ' + $named))
 
-    # compiled sources (dep-info): data from legacy/ through a computed include_str! path, and a
-    # module file that .gitignore hides from the scans
+    # compiled sources (dep-info): data from outside the repository through a computed
+    # include_str! path, a data file that .gitignore hides from the scans (read through a
+    # literal path in the crate's own folder), and a module file that .gitignore hides; the
+    # computed path makes hbs_wire an unresolved reader, which does not spare it this check
     $dir = New-Case 'compiled'
-    Write-Text (Join-Path $dir 'legacy\old.txt') "old data`n"
-    Write-Text (Join-Path $dir 'crates\hbs_wire\.gitignore') "secret.rs`n"
+    $beside = 'beside-data' + $script:RunTag
+    Write-Text (Join-Path $script:Root "$beside\old.txt") "old data`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\.gitignore') "secret.rs`nsecret.txt`n"
     Write-Text (Join-Path $dir 'crates\hbs_wire\src\secret.rs') "pub fn reach() -> bool {`n    std::net::TcpStream::connect(`"192.0.2.1:9`").is_ok()`n}`n"
-    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub const OLD: &str = include_str!(concat!(env!(`"CARGO_MANIFEST_DIR`"), `"/../../leg`", `"acy/old.txt`"));`n`npub mod secret;`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\src\secret.txt') "hidden data`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') ("`npub const OLD: &str = include_str!(concat!(env!(`"CARGO_MANIFEST_DIR`"), `"/../../../$beside/old.txt`"));`n" +
+        "`npub const HIDDEN: &str = include_str!(`"secret.txt`");`n`npub mod secret;`n")
     Format-Case $dir
     $scope = Write-Scope $dir @() -Permissive
-    Assert-GateFail 'compiled-legacy-and-unscanned' (Invoke-FixtureGate 'compiled-legacy-and-unscanned' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
-        '\[gate\] Layers: ', 'hbs_wire compiles legacy/old\.txt; legacy/ is outside the workspace',
-        'hbs_wire compiles crates/hbs_wire/src/secret\.rs, which its source scans do not read')
+    Assert-GateFail 'compiled-outside-and-unscanned' (Invoke-FixtureGate 'compiled-outside-and-unscanned' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        '\[gate\] Layers: ', 'Unresolved read: hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: include_str! argument is not one string literal',
+        ('hbs_wire compiles [^\r\n]*\\' + [regex]::Escape($beside) + '\\old\.txt, which is not among the files the scans cover \(outside the repository, ignored by git, or under target/\)'),
+        'hbs_wire compiles crates/hbs_wire/src/secret\.txt, which is not among the files the scans cover',
+        'hbs_wire compiles crates/hbs_wire/src/secret\.rs, which its source scans do not read',
+        'FAIL \[clippy\]: 3 compiled file\(s\) outside the scanned sources \(listed above\)')
 
     # clippy catches spawning through a function re-exported from hbs_rpc (the source scan cannot)
     $dir = New-Case 'clippy-spawn'
@@ -1882,7 +1947,7 @@ mod tests {
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_schema, hbs_wire\]; crate entries \[hbs_text\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
         'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --lib --bins --examples .*-F clippy::disallowed_methods .*-F clippy::unwrap_used',
         'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --all-targets .*-F clippy::disallowed_methods .*-D clippy::unwrap_used',
-        'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); none under legacy/',
+        'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); all among the files the scans cover, every \.rs file scanned with its crate;',
         'cargo test -j 2 -p hbs_schema -p hbs_wire -p hbs_text',
         "Proof pack $($names.Pack): \d+ text file\(s\) read in .*; 3 name\(s\) in test code allowed, 0 line\(s\) refused",
         'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests\)')
@@ -1966,7 +2031,7 @@ pub const I: &str = keep!(include_str!("../../../docs/i.md"));
         'Compile-time reads: 10 include_str!/include_bytes! call\(s\) in 4 crate\(s\); 0 unresolved',
         '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[hbs_link \(docs/spec/ux\.md\), hbs_shell \(docs/spec/ux\.md\), hbs_ui \(docs/spec/ux\.md\)\]; unresolved readers \[\]\r?$',
         'cargo test -j 2 -p hbs_link -p hbs_shell -p hbs_ui --all-features', 'test ui_reads_ux \.\.\. ok', 'test shell_reads_ux \.\.\. ok',
-        '(?m)^\[gate\] Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); none under legacy/, every \.rs file scanned; 8 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
+        '(?m)^\[gate\] Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); all among the files the scans cover, every \.rs file scanned with its crate; 8 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
     $commands = @(Get-CargoCommands $result.Text)
     Record 'reads-ux-others-not-selected' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(text|schema|script|catalog|rpc|wire)\b' }).Count -eq 0) (
         "expected three clippy and test commands without the crates that do not read docs/spec/ux.md, got: $($commands -join ' | ')")
@@ -1979,7 +2044,7 @@ pub const I: &str = keep!(include_str!("../../../docs/i.md"));
     Assert-GatePass 'reads-forms-and-crate-files' $result @(
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_ui\]; crate entries \[\]; readers of changed files \[hbs_shell \(crates/hbs_ui/assets/words\.txt\), hbs_wire \(docs/a\.md, docs/b\.md, docs/d\.md, docs/i\.md\)\]; unresolved readers \[\]\r?$',
         'cargo test -j 2 -p hbs_ui -p hbs_shell -p hbs_wire --all-features', 'test shell_reads_ux \.\.\. ok',
-        '(?m)every \.rs file scanned; 7 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
+        '(?m)every \.rs file scanned with its crate; 7 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
 
     # compile-time reads the scan cannot resolve (acceptance 3): an argument that is not one
     # string literal (concat!), a call in a macro_rules! body, a backslash, an absolute path and
@@ -2033,7 +2098,7 @@ pub const OUTSIDE: &str = include_str!("../../../../fixture-absent.md");
         '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[hbs_link, hbs_rpc\]\r?$',
         'Note: unresolved readers \[hbs_link, hbs_rpc\] selected: 1 changed file\(s\) are not \.rs files',
         'cargo test -j 2 -p hbs_link -p hbs_rpc --all-features',
-        '(?m)every \.rs file scanned; 0 compile-time read\(s\) of files outside their crate, each named in its source \(not checked for the unresolved readers \[hbs_link, hbs_rpc\]\)\r?$') +
+        '(?m)every \.rs file scanned with its crate; 0 compile-time read\(s\) of files outside their crate, each named in its source \(not checked for the unresolved readers \[hbs_link, hbs_rpc\]\)\r?$') +
         @($lines | ForEach-Object { '(?m)^\[gate\] Unresolved read: ' + [regex]::Escape($_) + '\r?$' }))
     Record 'reads-unresolved-each-printed' (@($result.Text -split '\r?\n' | Where-Object { $_ -match '^\[gate\] Unresolved read: ' }).Count -eq 5) 'expected exactly five unresolved reads'
     [void](Invoke-FixtureGit $dir @('checkout', '-q', '--', 'docs/other.md'))
@@ -2119,7 +2184,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
         "marker $($names.Marker) found 1 time", "Subset marker $($names.Subset) found 2 time\(s\), 1 outside \[$($names.SubsetCrate)\]",
         'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
         'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved', '(?m)^\[gate\] Selection: whole workspace\r?$',
-        '(?m)every \.rs file scanned; 0 compile-time read\(s\) of files outside their crate, each named in its source\r?$',
+        '(?m)every \.rs file scanned with its crate; 0 compile-time read\(s\) of files outside their crate, each named in its source\r?$',
         'cargo build -j 2 --workspace --bins --all-features --locked',
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)',
         '(?m)^> cargo build -j 2 --workspace --bins --locked --message-format=json\r?$',

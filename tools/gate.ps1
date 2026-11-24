@@ -9,11 +9,13 @@
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
 # source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
 # the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
-# entries; layers and scans always cover the whole tree. legacy\ is outside every stage
-# except paths, and no workspace crate may compile a file from it or depend on a package there
-# (layers: path packages and #[path]/include! targets; clippy: the compiler's dep-info). Clippy
-# runs twice: non-test targets with every relied-on lint forbidden (-F), then all targets with
-# the unwrap family denied (tests may allow it) and the disallowed-* lints still forbidden.
+# entries; layers and scans always cover the whole tree. No folder is excepted: every stage
+# reads every file of the tree by the same rules. No workspace crate may compile a file that the
+# scans do not cover (outside the repository, ignored by git, under target\) or depend on a path
+# package outside the workspace (layers: path packages and #[path]/include! targets; clippy:
+# the compiler's dep-info). Clippy runs twice: non-test targets with every relied-on lint
+# forbidden (-F), then all targets with the unwrap family denied (tests may allow it) and the
+# disallowed-* lints still forbidden.
 # Fixture code (feature "fixtures", src\fixtures\) is reached only from tests\ and src\fixtures\,
 # no default feature, normal or build dependency or bin turns it on (layers), and full mode also
 # builds the executables with default features, judged by cargo's report of what it built (tests).
@@ -49,10 +51,11 @@ $script:ProtectedPatterns = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-
 # Paths and policy text are compared ordinally (character by character). The culture-aware
 # comparison that String.StartsWith/EndsWith(string) and PowerShell's -eq, -ceq, -contains, -in,
 # switch, @{} keys and Select-Object -Unique use ignores characters such as U+00AD (soft hyphen):
-# under ko-KR, ('leg' + [char]0xAD + 'acy/x.md').StartsWith('legacy/') is True. So this script
-# uses the comparison arguments below, Test-In, Select-Distinct and ordinal hashtables for every
-# path, file content and package id. The extension .rs is matched in any letter case (Windows
-# opens Foo.RS for `mod foo;`); folder prefixes such as legacy/ only exactly.
+# under ko-KR, ('crates/hbs_wi' + [char]0xAD + 're/x.rs').StartsWith('crates/hbs_wire/') is
+# True. So this script uses the comparison arguments below, Test-In, Select-Distinct and ordinal
+# hashtables for every path, file content and package id. The extension .rs is matched in any
+# letter case (Windows opens Foo.RS for `mod foo;`); folder prefixes such as crates/hbs_wire/
+# only exactly.
 $script:Ordinal = [StringComparison]::Ordinal
 $script:OrdinalIgnoreCase = [StringComparison]::OrdinalIgnoreCase
 
@@ -234,11 +237,10 @@ function Test-ScopeGlob([string]$Value) {
 # ---- tree files -----------------------------------------------------------------------------
 
 function Get-TreeFiles {
-    # Tracked and untracked non-ignored files that exist on disk, outside legacy/.
+    # Tracked and untracked non-ignored files that exist on disk, in every folder of the tree:
+    # the files that format, layers and scans cover.
     $paths = @(Get-UniquePaths @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard')))
-    return @($paths | Where-Object {
-        -not $_.StartsWith('legacy/', $script:Ordinal) -and (Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf)
-    })
+    return @($paths | Where-Object { Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf })
 }
 
 # Text files the scans read (policy decision 27). A file that starts with one of these byte order
@@ -478,8 +480,9 @@ function Test-Layers($Metadata, $Policy, $Model) {
         if (@($zedCommits).Count -gt 1) { $errors += "Zed packages in Cargo.lock use more than one commit: $(@($zedCommits) -join ', ')" }
     }
 
-    # Path packages outside the workspace (legacy\ crates, vendored copies, anything beside the
-    # tree): clippy does not lint them and the scans do not read them, so no crate may use one.
+    # Path packages outside the workspace (vendored copies, crates in a folder the workspace
+    # excludes, anything beside the tree): clippy does not lint them and the source scans do not
+    # read them, so no crate may use one, wherever it lies.
     # A [patch] entry with a path shows up here too. External crates come from a registry or git.
     $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
     foreach ($package in $Metadata.packages) {
@@ -494,11 +497,9 @@ function Test-Layers($Metadata, $Policy, $Model) {
                     [string]::Equals([IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/'), $dir, $script:OrdinalIgnoreCase)) { $member.Name }
             }
         }))
-        $where = ''
-        if ($shown -match '^legacy(/|$)') { $where = ' under legacy/ (outside the workspace and every scan)' }
         $usedBy = 'a [patch] or another package'
         if (@($users).Count -gt 0) { $usedBy = (@($users) -join ', ') }
-        $errors += "path package $($package.name) ($shown)$where is not a workspace member; used by $usedBy. Only workspace members may be path dependencies: the gate neither lints nor scans other local packages"
+        $errors += "path package $($package.name) ($shown) is not a workspace member; used by $usedBy. Only workspace members may be path dependencies: the gate neither lints nor scans other local packages"
     }
 
     $edges = Get-Edges $Model
@@ -986,8 +987,8 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
         })
         $testCode = [HbsGate.RustApi]::TestModules([string[]]$own, $texts, [string[]]$roots)
         for ($k = 0; $k -lt $own.Count; $k++) { $script:TestCode[$own[$k]] = [pscustomobject]@{ Code = $testCode[$own[$k]]; Text = $texts[$k] } }
-        # Every crate: module files come from .rs files inside the crate (design 12 S0-2: legacy
-        # is outside the workspace; the scans must see all code a crate compiles).
+        # Every crate: module files come from .rs files inside the crate (the source scans must
+        # see all code a crate compiles).
         foreach ($finding in [HbsGate.RustApi]::Sources([string[]]$own, $texts, $member.Rel)) { $errors += "$($member.Name): $($finding.ToString())" }
         # Every crate: fixture code is reached only from tests/ and from inside src/fixtures/
         # (S1-C plan C-2, OD-24); #[cfg(test)] modules under src/ are not exempt.
@@ -1295,11 +1296,13 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
             if ($at -ge 0) {
                 $owner = Get-OwnerCrate $Model $path
                 $allowed = $owner -and (Test-In $owner $subset.Crates)
+                $holders = 'no crate may hold it'
+                if ($subset.Crates.Count -gt 0) { $holders = "only $($subset.Crates -join ', ') may hold it" }
                 while ($at -ge 0) {
                     $subsetCount++
                     if (-not $allowed) {
                         $crate = $(if ($owner) { "crate $owner" } else { 'no workspace crate' })
-                        $subsetHits += "${shown}:$(Get-LineNumber $text $at): subset marker $($subset.Name) in $crate; after this stage only $(if ($subset.Crates.Count) { $subset.Crates -join ', ' } else { 'no crate' }) may hold it"
+                        $subsetHits += "${shown}:$(Get-LineNumber $text $at): subset marker $($subset.Name) in $crate; after this stage $holders"
                     }
                     $at = $text.IndexOf($subset.Name, $at + $subset.Name.Length, [StringComparison]::Ordinal)
                 }
@@ -1308,7 +1311,7 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
     }
     $keyNote = ''
     if ($keyExcepts.Count -gt 0) { $keyNote = " (as keys also allowed in $($keyExcepts -join ', '))" }
-    Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names and $($wireKeys.Count) wire key names$keyNote; stage-stub marker $marker found $($stubHits.Count) time(s)"
+    Write-Host "[gate] Scans: $(@($Files).Count) files ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names and $($wireKeys.Count) wire key names$keyNote; stage-stub marker $marker found $($stubHits.Count) time(s)"
     Write-Host "[gate] Subset marker $($subset.Name) found $subsetCount time(s), $($subsetHits.Count) outside [$($subset.Crates -join ', ')] (refused at stage end)"
     Write-Host "[gate] Proof pack $($proof.Pack): $proofFiles text file(s) read in [$($proof.Places -join ', ')] outside [$($proof.Except -join ', ')]; $proofAllowed name(s) in test code allowed, $($proofErrors.Count) line(s) refused"
     $errors = @()
@@ -1408,16 +1411,17 @@ function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$Produc
 function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot, $Model, [string[]]$TreeFiles) {
     # The compiler's dep-info lists every file a crate compiled: modules, #[path] and include!
     # targets, include_str!/include_bytes! data (clippy adds the root Cargo.toml and the
-    # clippy.toml it reads). No file may come from legacy\, and every .rs file must be one the
-    # source scans of that crate read. Every other file of the tree (tracked or untracked, not
-    # ignored) outside the crate must be one that a compile-time read of the crate names, so
-    # that the core selection, which reads the source, sees the crate read it. Not checked:
-    # workspace-wide files (the selection notes them), and the crates with an unresolved read
-    # (core mode selects them whenever a file other than a .rs file changes).
+    # clippy.toml it reads). Every .rs file must be one the source scans of that crate read, and
+    # every other file one of the files the scans cover (the tracked and untracked, not ignored
+    # files of the tree): none from outside the repository, ignored by git or under target\, in
+    # every crate, also one with an unresolved read. Every such file outside the crate must be
+    # one that a compile-time read of the crate names, so that the core selection, which reads
+    # the source, sees the crate read it. Not checked for that: workspace-wide files (the
+    # selection notes them), and the crates with an unresolved read (core mode selects them
+    # whenever a file other than a .rs file changes).
     $errors = @()
     $readErrors = @()
     $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
-    $legacy = ($prefix + 'legacy' + [IO.Path]::DirectorySeparatorChar).ToLowerInvariant()
     # Without letter case: Windows opens docs\Spec\UX.md for docs/spec/ux.md.
     $tracked = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in $TreeFiles) { if (-not $tracked.ContainsKey($file)) { $tracked[$file] = $file } }
@@ -1444,17 +1448,19 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot, $Model, [string[
                 $seen[$key] = $true
                 $count++
                 $shown = $full
-                if ($full.StartsWith($prefix, $script:OrdinalIgnoreCase)) { $shown = $full.Substring($prefix.Length).Replace('\', '/') }
-                if ($key.StartsWith($legacy, $script:Ordinal)) {
-                    $errors += "$($entry.Package) compiles $shown; legacy/ is outside the workspace and every scan"
-                } elseif (Test-RustFile $key) {
+                $treePath = $null
+                if ($full.StartsWith($prefix, $script:OrdinalIgnoreCase)) {
+                    $shown = $full.Substring($prefix.Length).Replace('\', '/')
+                    [void]$tracked.TryGetValue($shown, [ref]$treePath)
+                }
+                if (Test-RustFile $key) {
                     if (-not $script:ScannedFiles[$entry.Package].Contains($key)) {
                         $errors += "$($entry.Package) compiles $shown, which its source scans do not read (outside the crate directory, ignored by git, or under target/)"
                     }
-                } elseif ($full.StartsWith($prefix, $script:OrdinalIgnoreCase)) {
-                    # A file ignored by git or under target/ is never a changed path.
-                    $treePath = $null
-                    if (-not $tracked.TryGetValue($full.Substring($prefix.Length).Replace('\', '/'), [ref]$treePath)) { continue }
+                } elseif ($null -eq $treePath) {
+                    # Outside the repository, ignored by git or under target/: no scan reads it.
+                    $errors += "$($entry.Package) compiles $shown, which is not among the files the scans cover (outside the repository, ignored by git, or under target/)"
+                } else {
                     if ((Test-WorkspaceWide $treePath) -or [string]::Equals((Get-SelectionOwner $Model $treePath), $entry.Package, $script:Ordinal)) { continue }
                     if (Test-Unresolved $entry.Package) { [void]$unchecked.Add($entry.Package); continue }
                     $named = @(@($script:CompileReads[$entry.Package]) | Where-Object { [string]::Equals($_.Target, $treePath, $script:OrdinalIgnoreCase) })
@@ -1724,7 +1730,7 @@ try {
         }
         $readNote = "$($compiled.Outside) compile-time read(s) of files outside their crate, each named in its source"
         if ($compiled.Unchecked.Count -gt 0) { $readNote += " (not checked for the unresolved readers [$($compiled.Unchecked -join ', ')])" }
-        Write-Host "[gate] Compiled sources: $($compiled.Files) file(s) from $($compiled.DepInfo) dep-info file(s); none under legacy/, every .rs file scanned; $readNote"
+        Write-Host "[gate] Compiled sources: $($compiled.Files) file(s) from $($compiled.DepInfo) dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; $readNote"
     }
 
     Start-Stage 'tests'

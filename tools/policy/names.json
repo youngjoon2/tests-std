@@ -1,12 +1,12 @@
 {
   "about": [
-    "Name scan for tools/gate.ps1 (stage 'scans'). Design chapter 12, stage 0, 'name scan targets'. The only exception is legacy/.",
-    "Every tracked and untracked non-ignored text file outside legacy/ is scanned, and so is every such file's path.",
+    "Name scan for tools/gate.ps1 (stage 'scans'). Design chapter 12, stage 0, 'name scan targets'. No folder is excepted (ACC-7.1).",
+    "Every tracked and untracked non-ignored text file of the tree is scanned, in every folder, and so is every such file's path.",
     "This file is the only file that may contain the terms, so the scan skips exactly this path ('exempt').",
     "A term is 'text' (exact string), 'hex' (exact string written as UTF-8 hex, used for the old runner's name so that the name itself is written nowhere in the tree) or 'regex' (.NET syntax).",
     "'case' is 'sensitive' or 'insensitive'.",
-    "'stageStubMarker' is the identifier of the typed 'not in this stage' error that skeleton code returns. 'gate.ps1 -Mode full -StageEnd' fails while it appears in any .rs file outside legacy/.",
-    "'subsetMarker' is the identifier of the subset boundary ('name'). It is counted in every .rs file outside legacy/ on every run; 'gate.ps1 -Mode full -StageEnd' fails while it appears in a .rs file of a crate other than 'stageEndCrates' (workspace crates; an empty list refuses it everywhere). The list is the one for the end of the current stage.",
+    "'stageStubMarker' is the identifier of the typed 'not in this stage' error that skeleton code returns. 'gate.ps1 -Mode full -StageEnd' fails while it appears in any .rs file.",
+    "'subsetMarker' is the identifier of the subset boundary ('name'). It is counted in every .rs file on every run; 'gate.ps1 -Mode full -StageEnd' fails while it appears in a .rs file of a crate other than 'stageEndCrates' (workspace crates; an empty list refuses it everywhere). The list is the one for the end of the current stage. It is empty: no crate may hold the marker after stage 7.",
     "'proofPack' is the outside pack whose names product source and the std pack never write ('pack'). On every run, every text file whose path matches a 'places' glob and no 'except' glob is searched for its 'terms' (as above: 'text', 'hex' or 'regex', 'case', 'why'). A hit fails the scans stage unless it lies in test code of a .rs file: an inline module marked #[cfg(test)] or #[cfg(all(.., test, ..))], or a file that the crate's targets reach only through module declarations so marked (tools/README.md, Scans)."
   ],
   "exempt": ["tools/policy/names.json"],
@@ -29,8 +29,8 @@
   "stageStubMarker": "NotInThisStage",
   "subsetMarker": {
     "name": "NotSupportedYet",
-    "stageEndCrates": ["hbs_plan"],
-    "why": "the subset boundary (S1-C plan C-7, OD-45). After stage 3 it stays only in hbs_plan (code commands, stage 5): S2-C plan 0 C-7 and 11 L-7; hbs_cli left the list when stage 3 closed (S3-C decisions 64)"
+    "stageEndCrates": [],
+    "why": "the subset boundary (S1-C plan C-7, OD-45). The list is empty: hbs_plan, the last crate on it (code commands, S2-C plan 11 L-7), no longer holds the marker, and no workspace .rs file does, so stage end refuses it in every crate (ACC-7.1, S3-C decisions 91.10)"
   },
   "proofPack": {
     "pack": "demo",
