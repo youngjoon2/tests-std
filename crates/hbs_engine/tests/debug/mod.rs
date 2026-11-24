@@ -167,3 +167,29 @@ fn hold_after_the_failed_read_precedes_any_cleanup_and_control_loss_escapes_the_
     );
     assert!(t.record.iter().any(|e| matches!(e, EventBody::EndState(_))));
 }
+
+#[test]
+fn resuming_a_failed_check_preserves_the_failed_scope_and_skips_its_remaining_body() {
+    for action in [A::Continue, A::StepIn, A::StepOver, A::StepOut, A::Stop] {
+        for text in [
+            PROGRAM.replace("== off","== on"),
+            "uses supply main\n\nsetup\n  expect main.output == on\n\nteardown\n  main.off\n\ntest Walk\n  main.set voltage=12V limit=2A\n".into(),
+        ] {
+            let (mut t,started,_) = Trial::open(&text,true);
+            let held = t.drive(started);
+            assert_eq!(held.state,P::AtFailure);
+            assert_eq!(t.calls,["output"]);
+            let mut pos=t.command(held.token,action.clone());
+            if pos.state!=P::Ended {
+                assert_eq!(pos.state,P::Paused,"{action:?}: {pos:?}");
+                pos=t.command(pos.token,A::Continue);
+            }
+            assert_eq!(pos.state,P::Ended,"{action:?}");
+            assert!(!t.calls.iter().any(|c|c=="set"));
+            assert!(!t.record.iter().any(|e|matches!(e,EventBody::Wait(w) if w.step.line==9)));
+            assert!(t.record.iter().any(|e|matches!(e,EventBody::Leave(l) if matches!(l.flow,hbs_record::Flow::StoppedOnFail|hbs_record::Flow::FileSetupFailed))), "{action:?} {text} {:?}", t.record.iter().filter_map(|e| if let EventBody::Leave(l)=e{Some((&l.scope,&l.flow))}else{None}).collect::<Vec<_>>());
+            assert!(t.record.iter().any(|e|matches!(e,EventBody::EndState(_))));
+            assert!(t.calls.iter().any(|c|c=="off"),"{action:?}: {:?}",t.calls);
+        }
+    }
+}

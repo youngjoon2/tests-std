@@ -90,7 +90,7 @@ fn exercise_boundary(
     boundary: Option<(Exchange, Fault)>,
     violations: &mut Vec<String>,
 ) -> (Vec<String>, Vec<Event>, hbs_record::RunResult) {
-    exercise_session(rehearsal, false, text, inject, boundary, violations)
+    exercise_session(rehearsal, false, text, inject, boundary, None, violations)
 }
 
 fn exercise_session(
@@ -99,6 +99,7 @@ fn exercise_session(
     text: &str,
     inject: Option<(usize, Fault)>,
     boundary: Option<(Exchange, Fault)>,
+    debug_resume: Option<DebugAction>,
     violations: &mut Vec<String>,
 ) -> (Vec<String>, Vec<Event>, hbs_record::RunResult) {
     let registry = hbs_catalog::fixtures::std_registry();
@@ -161,6 +162,17 @@ fn exercise_session(
             groups: Vec::new(),
         }]
     };
+    let debug_step = hbs_schema::StepRef {
+        input: crate::stage_two::file(0),
+        line: 4,
+        path: vec![hbs_schema::ScopeSeg::File, hbs_schema::ScopeSeg::Test(1)],
+    };
+    if debug_resume.is_some() {
+        engine
+            .configure_debug(vec![debug_step.clone()], false)
+            .unwrap();
+    }
+    let mut resumed = false;
     let mut queue: VecDeque<_> = engine
         .handle(Input::Started {
             now: Nanos(0),
@@ -208,6 +220,27 @@ fn exercise_session(
     let mut wake = None;
     for _ in 0..1000 {
         let Some(effect) = queue.pop_front() else {
+            if let Some(action) = &debug_resume
+                && !resumed
+            {
+                let held = engine.debug_position().unwrap();
+                assert_eq!(
+                    (held.state, held.step.as_ref()),
+                    (DebugPhase::AtBreakpoint, Some(&debug_step))
+                );
+                assert!(calls.is_empty());
+                resumed = true;
+                queue.extend(
+                    engine
+                        .handle(Input::Debug {
+                            now,
+                            token: held.token,
+                            action: Box::new(action.clone()),
+                        })
+                        .unwrap(),
+                );
+                continue;
+            }
             let Some(at) = wake.take() else { break };
             now = at;
             queue.extend(
@@ -475,6 +508,7 @@ fn exercise_session(
                 .unwrap_or_else(|error| panic!("{inject:?}, calls {calls:?}: {error:?}")),
         );
     }
+    assert_eq!(resumed, debug_resume.is_some());
     assert!(finished, "no finish: {inject:?}, calls {calls:?}");
     assert_eq!(injected, inject.is_some());
     assert_eq!(boundary_seen, boundary.is_some(), "{boundary:?}");
@@ -977,7 +1011,7 @@ fn initial_safe_plan_faults_preserve_the_exchange_and_never_arm_an_unstored_devi
 fn interactive_run_faults_at_each_setup_body_cleanup_and_confirmation_check_the_next_arming() {
     let script = "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\nteardown\n  main.off\n\ntest Run\n  main.set voltage=12V limit=2A\n  main.on\n  expect main.voltage == 12V +- 0.1V\n";
     let mut problems = vec![];
-    let (calls, _, _) = exercise_session(true, true, script, None, None, &mut problems);
+    let (calls, _, _) = exercise_session(true, true, script, None, None, None, &mut problems);
     assert!(calls.len() >= 6);
     for (index, member) in calls.iter().enumerate() {
         if matches!(member.as_str(), "setpoint" | "voltage" | "output") {
@@ -986,6 +1020,7 @@ fn interactive_run_faults_at_each_setup_body_cleanup_and_confirmation_check_the_
                 true,
                 script,
                 Some((index, Fault::OutOfLimit)),
+                None,
                 None,
                 &mut problems,
             );
@@ -1003,8 +1038,51 @@ fn interactive_run_faults_at_each_setup_body_cleanup_and_confirmation_check_the_
                 script,
                 Some((index, fault)),
                 None,
+                None,
                 &mut problems,
             );
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn resumed_bench_read_crosses_refusal_loss_control_recording_and_out_of_range_without_replay() {
+    let script = "uses supply main\n\ntest Debug\n  expect main.voltage == 12V +- 0.1V\n  main.set voltage=12V limit=2A\n";
+    let mut problems = Vec::new();
+    for resume in [
+        DebugAction::Continue,
+        DebugAction::StepIn,
+        DebugAction::StepOver,
+        DebugAction::StepOut,
+    ] {
+        for fault in [
+            Fault::Reject,
+            Fault::NoReply,
+            Fault::Exit,
+            Fault::ControlEof,
+            Fault::RecordFailed,
+            Fault::OutOfLimit,
+        ] {
+            let (calls, events, _) = exercise_session(
+                true,
+                true,
+                script,
+                Some((0, fault)),
+                None,
+                Some(resume.clone()),
+                &mut problems,
+            );
+            assert_eq!(
+                calls.iter().filter(|v| v.as_str() == "voltage").count(),
+                1,
+                "{resume:?}: {fault:?} {calls:?}"
+            );
+            assert!(
+                !calls.iter().any(|v| v == "set"),
+                "{resume:?}: {fault:?} {calls:?}"
+            );
+            assert!(events.iter().any(|e|matches!(&e.body,EventBody::Pause(p) if p.action==hbs_record::PauseAction::Resumed)));
         }
     }
     assert!(problems.is_empty(), "{problems:#?}");

@@ -16,7 +16,7 @@
 use crate::common::{Received, WireError};
 use crate::json::{self, Fields};
 use crate::{line_read, line_write, mask};
-pub use hbs_record::EventBody;
+pub use hbs_record::{ActionOutcome, EventBody, LineOutcome};
 use hbs_record::{Event, Header, PackUnit};
 use hbs_schema::{TypeName, UnitDecl, UnitProblem, UnitTable};
 

@@ -11,11 +11,27 @@ impl Drive<'_, '_, '_> {
         self.commands = super::commands::Host::new(Vec::new());
         let was_run = live.running.is_some();
         if let Some(error) = &self.record_error {
+            if !was_run {
+                for end in self.engine.bench_channel_ends() {
+                    crate::bench::observation::record(
+                        &mut live.report,
+                        &EventBody::EndState(end.clone()),
+                    );
+                    if matches!(
+                        end.state,
+                        hbs_record::EndState::Confirmed | hbs_record::EndState::Commanded
+                    ) {
+                        self.bound
+                            .possibly_live
+                            .retain(|c| c.role != end.role || c.channel != end.channel);
+                    }
+                }
+            }
             if let Some(active) = live.manual.take() {
-                live.env.mail.reject(
-                    active.id,
-                    crate::bench::error(crate::text::bench_error(error)),
-                );
+                let (kind, detail) = crate::bench::service::control_error(error);
+                live.env
+                    .mail
+                    .reply(active.id, Response::Error(kind, detail));
             }
         } else {
             live.finish_manual(true)?;
@@ -37,7 +53,9 @@ impl Drive<'_, '_, '_> {
         if !connected_after {
             if let Some(detail) = failure {
                 live.report.detail = Some(detail);
-                live.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
+                if was_run {
+                    live.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
+                }
             }
             return Ok(true);
         }
@@ -223,6 +241,11 @@ impl Drive<'_, '_, '_> {
             };
             crate::engine_control::finish_run(&bridge, result, &mut live.diagnostics);
             return Ok(());
+        }
+        if let Ok(Verified::ManualRecordFailed(error)) = outcome {
+            let (kind, detail) = crate::bench::service::control_error(&error);
+            live.env.mail.reply(id, Response::Error(kind, detail));
+            return self.storage_failed(error);
         }
         if let Ok(Verified::Manual(mut prepared)) = outcome {
             let admission = if cancelled {

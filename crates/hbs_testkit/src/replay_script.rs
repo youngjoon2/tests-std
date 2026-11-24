@@ -19,6 +19,8 @@ pub(crate) enum Grip {
 #[derive(Default)]
 pub(crate) struct Request {
     pub(crate) replies: Vec<Vec<u8>>,
+    pub(crate) before_reply: Option<String>,
+    pub(crate) after_reply: Option<String>,
     pub(crate) late: bool,
     pub(crate) fragment: bool,
 }
@@ -77,6 +79,23 @@ impl Script {
                 );
             }
             request.replies.push(reply.to_vec());
+        } else if let Some(argument) = operand(line, "! event") {
+            let (phase, name) = std::str::from_utf8(argument)
+                .ok()
+                .and_then(|s| s.split_once(' '))
+                .ok_or("event requires a phase and a test signal")?;
+            let request = self.requests.last_mut().ok_or("event requires a request")?;
+            let slot = match phase {
+                "before" => &mut request.before_reply,
+                "after" => &mut request.after_reply,
+                _ => return Err("event phase must be before or after"),
+            };
+            if name.is_empty()
+                || name.split_whitespace().count() != 1
+                || slot.replace(name.into()).is_some()
+            {
+                return Err("expected one named signal per reply phase");
+            }
         } else if line == b"! fragment" {
             let req = self
                 .requests

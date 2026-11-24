@@ -254,6 +254,7 @@ pub(super) struct Live<'a> {
 pub(super) enum Verified {
     Manual(Box<super::manual::Prepared>),
     ManualDenied(CliError),
+    ManualRecordFailed(CliError),
     Arm(c::BenchApproval),
     Permit(c::BenchPermitRequest),
     Run(crate::run::RunOutcome),
@@ -439,7 +440,7 @@ impl Live<'_> {
                                 .ok_or_else(|| error("수동 요청의 배선 정보 없음"))?;
                             match super::manual::Prepared::new(*req, &current, binding, &version) {
                                 Ok(prepared) => Ok(Verified::Manual(Box::new(prepared))),
-                                Err(e @ CliError::Store(_)) => Err(e),
+                                Err(e @ CliError::Store(_)) => Ok(Verified::ManualRecordFailed(e)),
                                 Err(e) => Ok(Verified::ManualDenied(e)),
                             }
                         }

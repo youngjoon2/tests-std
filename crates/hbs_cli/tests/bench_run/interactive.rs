@@ -1,6 +1,9 @@
 //! Session control over the real stdio owner and standard driver, with a scratch machine
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
+mod callback_faults;
+mod debug_faults;
+mod dll_fault;
 mod exchange_faults;
 mod manual;
 mod opening;
@@ -39,6 +42,7 @@ struct Client {
     notices: Vec<c::BenchObservation>,
     monitor: Vec<c::MonitorUpdate>,
     finished: Vec<c::Finished>,
+    debug: Vec<c::DebugChanged>,
     sequence: u32,
     next_heartbeat: std::time::Instant,
 }
@@ -57,6 +61,7 @@ impl Client {
             notices: Vec::new(),
             monitor: Vec::new(),
             finished: Vec::new(),
+            debug: Vec::new(),
             sequence: 0,
             next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
         }
@@ -108,6 +113,11 @@ impl Client {
                     ),
                     c::Method::MonitorChanged => self.monitor.push(
                         c::MonitorUpdate::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value,
+                    ),
+                    c::Method::DebugChanged => self.debug.push(
+                        c::DebugChanged::decode(message.field("params").unwrap())
                             .unwrap()
                             .value,
                     ),

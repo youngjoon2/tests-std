@@ -214,6 +214,7 @@ fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
 }
 
 fn write_reply(script: &Script, index: usize, output: &mut impl Write) -> Result<(), Failure> {
+    wait_for_event(script.requests[index].before_reply.as_deref())?;
     let replies = &script.requests[index].replies;
     let cut =
         script.requests[index].fragment || matches!(script.end_after(index + 1), Some(End::Cut(_)));
@@ -229,5 +230,18 @@ fn write_reply(script: &Script, index: usize, output: &mut impl Write) -> Result
     }
     output
         .flush()
-        .map_err(|error| io_failure("writing stdout", &error))
+        .map_err(|error| io_failure("writing stdout", &error))?;
+    wait_for_event(script.requests[index].after_reply.as_deref())
+}
+fn wait_for_event(name: Option<&str>) -> Result<(), Failure> {
+    let Some(name) = name else {
+        return Ok(());
+    };
+    match hbs_testkit::TestSignal::open(name)
+        .and_then(|s| s.wait(std::time::Duration::from_secs(30)))
+    {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(setup("test signal deadline elapsed".into())),
+        Err(e) => Err(io_failure("waiting for test signal", &e)),
+    }
 }

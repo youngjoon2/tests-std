@@ -67,7 +67,13 @@ pub enum Answer {
     Empty,
     Invoked(CallReply),
     Rejected(Detail),
+    Final(Terminal),
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Terminal {
     IdentityMismatch,
+    NotSent(Detail),
+    Unknown(Detail),
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Waiting {
@@ -163,6 +169,18 @@ pub(crate) struct Bound<'a> {
     pub(crate) id: &'a CommandId,
     pub(crate) args: Vec<(Name, Value)>,
     pub(crate) roles: &'a [(Name, Name)],
+}
+impl Active {
+    pub(crate) fn close_device_callback(
+        &mut self,
+        terminal: Terminal,
+        out: &mut Vec<crate::Effect>,
+    ) {
+        if let Waiting::Read { ticket } | Waiting::Action { ticket, .. } = self.waiting {
+            answer(out, self.launch.invocation, ticket, Answer::Final(terminal));
+            self.waiting = Waiting::Adapter;
+        }
+    }
 }
 impl Run {
     pub(crate) fn begin_command(
@@ -384,10 +402,17 @@ impl Run {
             Input::Finished { reply, .. } => {
                 if !matches!(active.waiting, Waiting::Adapter) {
                     self.command = Some(active);
-                    self.emergency = Some(reason(
-                        "command_ended",
-                        "command ended with an outstanding callback",
-                    ));
+                    self.emergency = Some(match reply {
+                        CallReply::Unknown { detail, .. }
+                        | CallReply::NotSent { detail }
+                        | CallReply::AdapterRejected { detail }
+                        | CallReply::DeviceRejected { detail }
+                        | CallReply::Failed { detail } => detail,
+                        CallReply::Done { .. } => reason(
+                            "command_ended",
+                            "command ended with an outstanding callback",
+                        ),
+                    });
                     return Ok(());
                 }
                 let reply = active.outputs(cx, reply);
@@ -564,7 +589,8 @@ impl Run {
                             kind: "identity_mismatch".into(),
                             text: None,
                         };
-                        answer(out, id, *ticket, Answer::IdentityMismatch);
+                        answer(out, id, *ticket, Answer::Final(Terminal::IdentityMismatch));
+                        active.waiting = Waiting::Adapter;
                         self.emergency = Some(cause);
                     }
                     crate::walk::CommandProgress::Refused => {

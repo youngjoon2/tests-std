@@ -86,7 +86,7 @@ pub struct Engine {
     verified_bundle: Option<(hbs_schema::Digest, Vec<Name>)>,
     /// The accounted final channel states of an interactive bench. One-shot runs keep no
     /// second account; the session needs this evidence before it can retain any authority.
-    bench_ends: Option<Vec<(Name, String, hbs_record::EndState)>>,
+    bench_ends: Option<Vec<hbs_record::EndStateEvent>>,
 }
 
 impl Engine {
@@ -157,6 +157,11 @@ impl Engine {
             clock: self.context.clock(),
             until: self.run.session.as_ref().and_then(|s| s.pause_at),
         })
+    }
+    /// Last actual end-state observation for each channel, including safety after a
+    /// recording error. A host can report this evidence even when the disk is unavailable.
+    pub fn bench_channel_ends(&self) -> &[hbs_record::EndStateEvent] {
+        self.bench_ends.as_deref().unwrap_or_default()
     }
     /// The deadline enforced by the current interactive session in the bench clock.
     pub fn bench_idle_deadline(&self) -> Option<hbs_schema::Nanos> {
@@ -487,10 +492,10 @@ impl Engine {
                             r.endpoint == entry.endpoint && r.channels.contains(&entry.channel)
                         })
                         .is_some_and(|r| {
-                            ends.iter().any(|(role, ch, state)| {
-                                role == &r.role
-                                    && ch == &entry.channel
-                                    && *state == hbs_record::EndState::Confirmed
+                            ends.iter().any(|end| {
+                                end.role == r.role
+                                    && end.channel == entry.channel
+                                    && end.state == hbs_record::EndState::Confirmed
                             })
                         })
                 })
@@ -573,22 +578,22 @@ impl Engine {
                 }
             }
         }
-        if next.record_failed {
-            effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
-        }
         if let Some(ends) = &mut self.bench_ends {
             for effect in &effects {
                 if let Effect::Record(hbs_record::EventBody::EndState(end)) = effect {
-                    if let Some((_, _, state)) = ends
+                    if let Some(old) = ends
                         .iter_mut()
-                        .find(|(role, ch, _)| role == &end.role && ch == &end.channel)
+                        .find(|old| old.role == end.role && old.channel == end.channel)
                     {
-                        *state = end.state;
+                        *old = end.clone();
                     } else {
-                        ends.push((end.role.clone(), end.channel.clone(), end.state));
+                        ends.push(end.clone());
                     }
                 }
             }
+        }
+        if next.record_failed {
+            effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
         }
         self.run = next;
         Ok(effects)

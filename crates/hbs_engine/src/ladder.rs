@@ -173,7 +173,16 @@ impl Run {
             return Ok(());
         }
         self.interrupt_manual(cx, detail.as_ref(), out);
-        if let Some(active) = self.command.take() {
+        if let Some(mut active) = self.command.take() {
+            let cause = detail
+                .clone()
+                .unwrap_or_else(|| reason("interrupted", "command interrupted by safety"));
+            let terminal = if matches!(self.pending, Pending::Call { .. }) {
+                crate::command::Terminal::Unknown(cause)
+            } else {
+                crate::command::Terminal::NotSent(cause)
+            };
+            active.close_device_callback(terminal, out);
             crate::command::send(
                 out,
                 crate::command::Effect::Cancel(active.launch.invocation),
@@ -1331,6 +1340,20 @@ impl Run {
             ));
         }
         if pending_here {
+            if let Some(active) = &mut self.command {
+                let terminal = match outstanding {
+                    crate::Outstanding::NotWritten => {
+                        crate::command::Terminal::NotSent(detail.clone())
+                    }
+                    crate::Outstanding::Written(_) => {
+                        crate::command::Terminal::Unknown(detail.clone())
+                    }
+                    crate::Outstanding::None => {
+                        return Err(unexpected("missing callback delivery status"));
+                    }
+                };
+                active.close_device_callback(terminal, out);
+            }
             let pending = std::mem::replace(&mut self.pending, Pending::Nothing);
             self.lost_exchange(cx, pending, outstanding, detail.clone(), out)?;
         }

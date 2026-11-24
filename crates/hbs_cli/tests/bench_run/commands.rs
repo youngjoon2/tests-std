@@ -3,8 +3,8 @@ use super::*;
 use hbs_catalog::PackPlace;
 use hbs_machine_store::read::TrustEntry;
 
-const COMMAND: &str = "uses demo.fan cooler\n\ntest External sample\n  expect call sample.spin_sample fan=cooler delay=2ms in 1100 rpm .. 1300 rpm\n";
-const MANIFEST: &str = r#"id = "sample"
+pub(super) const COMMAND: &str = "uses demo.fan cooler\n\ntest External sample\n  expect call sample.spin_sample fan=cooler delay=2ms in 1100 rpm .. 1300 rpm\n";
+pub(super) const MANIFEST: &str = r#"id = "sample"
 version = "1.0.0"
 host_api = "^1"
 license = "MIT"
@@ -20,7 +20,7 @@ effects = ["observe"]
 sim = "host_only"
 "#;
 
-fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
+pub(super) fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
     let folder = case.project.join(".hbstudio/packs/sample");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("pack.toml"), manifest).unwrap();

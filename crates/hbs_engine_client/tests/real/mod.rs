@@ -112,7 +112,7 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
     ) {
         return;
     }
-    let (mut client, mut events, run) = begin_cycle_debug();
+    let (mut client, mut events, run) = begin_cycle_debug(false);
     let record = Path::new(&run.directory).join("run.jsonl");
     let mut before = None;
     let mut entered = false;
@@ -189,8 +189,23 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
     ended(&mut events);
 }
 
-fn begin_cycle_debug() -> (EngineControl, ControlEvents, c::Started) {
+fn begin_cycle_debug(fault: bool) -> (EngineControl, ControlEvents, c::Started) {
     let (case, project, install) = install_example();
+    if fault {
+        let built = std::env::current_exe().unwrap();
+        let fault_peer = built
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("hbs-sim-faults.exe");
+        fs::copy(fault_peer, install.join("hbs-sim.exe")).unwrap();
+        fs::write(
+            install.join("hbs-sim.exe.faults"),
+            include_bytes!("../../../../fixtures/s5/debugger/resumed-call.faults.toml"),
+        )
+        .unwrap();
+    }
     let (mut client, events) = launched(&install.join("hbs.exe"));
     handshake(&mut client);
     let mut start: DebugStart = request(
@@ -220,7 +235,7 @@ fn real_debug_eof_while_held_records_loss_and_end_state_before_process_exit() {
     {
         return;
     }
-    let (client, mut events, run) = begin_cycle_debug();
+    let (client, mut events, run) = begin_cycle_debug(false);
     loop {
         match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500)) {
             Err(_) => block_on(client.heartbeat()).unwrap(),
@@ -245,6 +260,15 @@ fn real_debug_eof_while_held_records_loss_and_end_state_before_process_exit() {
 }
 
 fn debug_record(path: &Path) -> Vec<EventBody> {
+    let rows = debug_rows(path);
+    assert!(
+        !rows
+            .iter()
+            .any(|e| matches!(e,EventBody::Action(a) if a.step.line==8))
+    );
+    rows
+}
+fn debug_rows(path: &Path) -> Vec<EventBody> {
     let bytes = fs::read_to_string(path).unwrap();
     assert!(bytes.ends_with('\n'));
     let mut lines = bytes.lines();
@@ -268,11 +292,6 @@ fn debug_record(path: &Path) -> Vec<EventBody> {
             received.value.body
         })
         .collect();
-    assert!(
-        !rows
-            .iter()
-            .any(|e| matches!(e,EventBody::Action(a) if a.step.line==8))
-    );
     assert!(matches!(rows.last(), Some(EventBody::Tail)));
     rows
 }
@@ -288,4 +307,79 @@ fn assert_channel_ends(rows: &[EventBody]) {
         ends,
         [("main", "1", "confirmed"), ("bus", "twin", "confirmed")]
     );
+}
+
+#[test]
+fn the_fault_simulator_counts_the_second_real_on_after_a_debug_resume() {
+    if supervised("real::the_fault_simulator_counts_the_second_real_on_after_a_debug_resume") {
+        return;
+    }
+    let (mut client, mut events, run) = begin_cycle_debug(true);
+    let mut held = false;
+    loop {
+        let event = match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500))
+        {
+            Err(_) => {
+                block_on(client.heartbeat()).unwrap();
+                continue;
+            }
+            Ok(value) => value.unwrap().unwrap(),
+        };
+        match event {
+            ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {
+                assert!(!held);
+                held = true;
+                assert_eq!(d.step.as_ref().unwrap().line, 24);
+                block_on(client.debug_control(DebugControl {
+                    run: run.run.clone(),
+                    token: d.token,
+                    operation: Known::Known(DebugOperation::Continue),
+                    breakpoints: None,
+                }))
+                .unwrap();
+            }
+            ClientEvent::Finished(f) => {
+                assert!(f.complete && f.exit_code != 0, "{f:?}");
+                break;
+            }
+            ClientEvent::Progress(_) | ClientEvent::Debug(_) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(held);
+    let rows = debug_rows(&Path::new(&run.directory).join("run.jsonl"));
+    let calls: Vec<_> = rows
+        .iter()
+        .filter_map(|e| match e {
+            EventBody::Action(a) if a.verb.as_str() == "on" => Some((a.step.line, &a.outcome)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(
+        matches!(
+            calls[0],
+            (
+                19,
+                hbs_wire::record::ActionOutcome::Issued(hbs_wire::record::LineOutcome::Done)
+            )
+        ),
+        "{calls:?}"
+    );
+    assert!(
+        matches!(
+            calls[1],
+            (
+                10,
+                hbs_wire::record::ActionOutcome::Issued(
+                    hbs_wire::record::LineOutcome::DeviceRejected
+                        | hbs_wire::record::LineOutcome::AdapterRejected
+                )
+            )
+        ),
+        "{calls:?}"
+    );
+    assert_channel_ends(&rows);
+    block_on(client.shutdown()).unwrap();
+    ended(&mut events);
 }

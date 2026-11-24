@@ -1949,3 +1949,92 @@ fn a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it() {
         assert!(refusal.text.unwrap().contains("개발 중"));
     }
 }
+
+#[test]
+fn held_bench_position_expires_without_operator_input_and_all_loss_paths_start_safety() {
+    for fault in ["expiry", "heartbeat", "eof", "adapter", "record"] {
+        let (engine, plan) = interactive_wait();
+        let mut engine = opened_in(engine, description());
+        arm_with_readback(&mut engine, Nanos(0));
+        engine.select_bench_run(plan).unwrap();
+        let step = hbs_schema::StepRef {
+            input: crate::stage_two::file(0),
+            line: 4,
+            path: vec![hbs_schema::ScopeSeg::File, hbs_schema::ScopeSeg::Test(1)],
+        };
+        engine.configure_debug(vec![step.clone()], false).unwrap();
+        let begun = start_test(&mut engine, Nanos(2));
+        let held = engine.debug_position().unwrap();
+        assert_eq!(held.step.as_ref(), Some(&step));
+        let due = held.until.unwrap();
+        assert!(
+            begun
+                .iter()
+                .any(|e| matches!(e, Effect::Safety(SafetyEffect::WakeAt { at }) if *at==due)),
+            "{begun:?}"
+        );
+        let now = if fault == "expiry" { due } else { Nanos(3) };
+        let detail = hbs_schema::Detail {
+            kind: "injected".into(),
+            text: Some("EXAMPLE_FAULT".into()),
+        };
+        let signal = match fault {
+            "expiry" => SafetyInput::Wake { now },
+            "heartbeat" => SafetyInput::ControlLost {
+                now,
+                reason: hbs_record::ControlLoss::HeartbeatExpired,
+            },
+            "eof" => SafetyInput::ControlLost {
+                now,
+                reason: hbs_record::ControlLoss::Eof,
+            },
+            "adapter" => SafetyInput::ConnectionFailed {
+                now,
+                connection: name("c1"),
+                outstanding: Outstanding::None,
+                failure: ConnectionFailure::Closed,
+                detail: detail.clone(),
+            },
+            _ => SafetyInput::RecordFailed { now, detail },
+        };
+        assert!(
+            !begun
+                .iter()
+                .any(|e| matches!(e, Effect::Call { .. } | Effect::WaitUntil { .. }))
+        );
+        let effects = send(&mut engine, signal);
+        assert!(engine.bench_idle_deadline().is_none());
+        assert!(
+            !effects.iter().any(|e| matches!(
+                e,
+                Effect::Call { .. } | Effect::WaitUntil { .. } | Effect::Record(EventBody::Wait(_))
+            )),
+            "{fault}: {effects:?}"
+        );
+        if fault == "adapter" {
+            assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::Connection(c)) if c.action==hbs_record::ConnectionAction::Lost && c.detail.as_ref().is_some_and(|d|d.kind=="injected"))));
+            assert!(effects.iter().any(|e| matches!(
+                e,
+                Effect::Safety(SafetyEffect::EndAdapter { .. } | SafetyEffect::WakeAt { .. })
+            )));
+        } else {
+            assert!(effects.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::Safe{device,..}) if device==&name("psu"))),"{fault}: {effects:?}");
+        }
+        match fault {
+            "record"=>assert!(!effects.iter().any(|e|matches!(e,Effect::Record(_)))),
+            "expiry"=>assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::Arm(a)) if a.at==due && a.reason.as_ref().is_some_and(|d|d.kind=="pause_expired")))),
+            "heartbeat"|"eof"=>assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::ControlLost(loss)) if loss.at==now && loss.reason==if fault=="eof" {hbs_record::ControlLoss::Eof} else {hbs_record::ControlLoss::HeartbeatExpired}))),
+            _=>{}
+        }
+        assert!(
+            engine
+                .handle(Input::Debug {
+                    now,
+                    token: held.token,
+                    action: Box::new(DebugAction::Continue)
+                })
+                .is_err(),
+            "{fault}"
+        );
+    }
+}

@@ -1016,6 +1016,17 @@ pub(crate) fn step(
     walk: &mut Walk,
     out: &mut Vec<Effect>,
 ) -> Result<Stepped, EngineError> {
+    // A failure held at the debugger occurred before the operator's Stop. Unwind
+    // its scope with that verdict before applying Stop to any remaining work.
+    if !run.control.paused
+        && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
+        && let Some((why, current)) = section.debug_failure.take()
+    {
+        if !section.frames.is_empty() && !run_stop(run, cx, section, ctx, why, current, out)? {
+            done(section);
+        }
+        return Ok(Stepped::On);
+    }
     if run.control.stops != 0 {
         if matches!(walk.at, FileAt::Begin) {
             return Ok(Stepped::Over);
@@ -1027,7 +1038,7 @@ pub(crate) fn step(
             run_stop(run, cx, section, ctx, Stop::Error, None, out)?;
         }
         if let FileAt::Tests(tests) = &mut walk.at {
-            if tests.test.is_none() {
+            if tests.test.is_none() && !tests.failed {
                 tests.next = tests.chosen.len();
             }
             if let Some(test) = &mut tests.test
@@ -1066,18 +1077,6 @@ pub(crate) fn step(
         if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
             run.control.paused = false;
             run.control.pause_requested = false;
-        }
-        return Ok(Stepped::On);
-    }
-    if !run.control.paused
-        && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
-        && let Some((why, current)) = section.debug_failure.take()
-    {
-        if run.control.stops == 0
-            && !section.frames.is_empty()
-            && !run_stop(run, cx, section, ctx, why, current, out)?
-        {
-            done(section);
         }
         return Ok(Stepped::On);
     }

@@ -1,0 +1,7 @@
+hbs-manual-device-faults 1
+device_reject|< {"jsonrpc":"2.0","id":"rpc:4","result":{"outcome":"rejected","values":{}}}
+adapter_reject|< {"jsonrpc":"2.0","id":"rpc:4","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"EXAMPLE_REFUSAL"}}}
+device_fail|< {"jsonrpc":"2.0","id":"rpc:4","result":{"outcome":"failed","values":{}}}
+silent|! hold
+exit|! exit 19
+eof|! hold

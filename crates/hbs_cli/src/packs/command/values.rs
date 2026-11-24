@@ -88,7 +88,7 @@ pub(crate) fn lost(cause: UnknownCause, detail: String) -> CallReply {
     CallReply::Unknown {
         cause,
         detail: Detail {
-            kind: "command-unavailable".into(),
+            kind: cause.as_str().into(),
             text: Some(detail),
         },
     }
