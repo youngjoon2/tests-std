@@ -45,42 +45,40 @@ const USAGE_ERROR: u8 = 2;
 fn usage(error: &UsageError) -> String {
     match error {
         UsageError::NotUnicode { argument } => {
-            format!("hbs: 유니코드가 아닌 인자: {}", argument.to_string_lossy())
+            hbs_cli::console_format!("hbs: argument is not Unicode: {}", "hbs: 유니코드가 아닌 인자: {}", argument.to_string_lossy())
         }
         UsageError::Unknown { argument } => {
-            format!("hbs: 알 수 없는 인자: {}", argument.to_string_lossy())
+            hbs_cli::console_format!("hbs: unknown argument: {}", "hbs: 알 수 없는 인자: {}", argument.to_string_lossy())
         }
         // The commands of this stage, all four (S2-C decisions 22: the text is true at every
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다".to_owned(),
+        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, engine, pack, probe, safe","hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다").to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
-        } => "hbs: 빠진 인자: 테스트 파일".to_owned(),
-        UsageError::Missing { option } => format!("hbs: 빠진 인자: {option}"),
+        } => hbs_cli::presentation::label("hbs: missing argument: test file","hbs: 빠진 인자: 테스트 파일").to_owned(),
+        UsageError::Missing { option } => hbs_cli::console_format!("hbs: missing argument: {option}", "hbs: 빠진 인자: {option}"),
         // The second test file of `hbs plan` (contract 50, `hbs_cli.md` 20.3): `plan` takes
         // one by design, so it is no later form.
         UsageError::Repeated {
             option: "<test.hbt>",
-        } => "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다".to_owned(),
-        UsageError::Repeated { option } => format!("hbs: 두 번 쓴 인자: {option}"),
+        } => hbs_cli::presentation::label("hbs: two test files supplied. plan accepts one test file","hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다").to_owned(),
+        UsageError::Repeated { option } => hbs_cli::console_format!("hbs: argument specified twice: {option}", "hbs: 두 번 쓴 인자: {option}"),
         UsageError::Conflict { first, second } => {
-            format!("hbs: 함께 쓸 수 없는 인자: {first}, {second}")
+            hbs_cli::console_format!("hbs: conflicting arguments: {first}, {second}", "hbs: 함께 쓸 수 없는 인자: {first}, {second}")
         }
         UsageError::InvalidValue { option, argument } => {
-            format!(
-                "hbs: {option}의 값이 올바르지 않다: {}",
+            hbs_cli::console_format!("hbs: invalid value for {option}: {}", "hbs: {option}의 값이 올바르지 않다: {}",
                 argument.to_string_lossy()
             )
         }
-        UsageError::RepeatedImage { name } => format!("hbs: 두 번 쓴 이미지: {}", name.as_str()),
+        UsageError::RepeatedImage { name } => hbs_cli::console_format!("hbs: image specified twice: {}", "hbs: 두 번 쓴 이미지: {}", name.as_str()),
         UsageError::NotHbt { argument } => {
-            format!("hbs: .hbt 파일이 아니다: {}", argument.to_string_lossy())
+            hbs_cli::console_format!("hbs: expected an .hbt file: {}", "hbs: .hbt 파일이 아니다: {}", argument.to_string_lossy())
         }
         UsageError::NotAName { option, argument } => {
-            format!(
-                "hbs: {option}의 값이 이름이 아니다: {}",
+            hbs_cli::console_format!("hbs: {option} requires a name: {}", "hbs: {option}의 값이 이름이 아니다: {}",
                 argument.to_string_lossy()
             )
         }
@@ -92,26 +90,47 @@ fn usage(error: &UsageError) -> String {
 /// else the one of `run`.
 fn usage_line(args: &[OsString]) -> &'static str {
     match args.first().and_then(|command| command.to_str()) {
-        Some("fmt") => FMT_USAGE,
-        Some("check") => CHECK_USAGE,
-        Some("plan") => PLAN_USAGE,
-        Some("engine") => ENGINE_USAGE,
-        Some("pack") => PACK_USAGE,
-        Some("probe") => PROBE_USAGE,
-        Some("safe") => SAFE_USAGE,
-        _ => USAGE,
+        Some("fmt") => {
+            hbs_cli::presentation::label("Usage: hbs fmt <file.hbt>... [--check]", FMT_USAGE)
+        }
+        Some("check") => hbs_cli::presentation::label(
+            "Usage: hbs check <test.hbt>... --dut <file.dut.toml>",
+            CHECK_USAGE,
+        ),
+        Some("plan") => hbs_cli::presentation::label(
+            "Usage: hbs plan <test.hbt> --dut <file.dut.toml>",
+            PLAN_USAGE,
+        ),
+        Some("engine") => hbs_cli::presentation::label("Usage: hbs engine", ENGINE_USAGE),
+        Some("pack") => hbs_cli::presentation::label(
+            "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]",
+            PACK_USAGE,
+        ),
+        Some("probe") => hbs_cli::presentation::label(
+            "Usage: hbs probe --bench <file> [--redacted]",
+            PROBE_USAGE,
+        ),
+        Some("safe") => hbs_cli::presentation::label("Usage: hbs safe --bench <file>", SAFE_USAGE),
+        _ => hbs_cli::presentation::label(
+            "Usage: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <title>]... [--tag <tag>]...",
+            USAGE,
+        ),
     }
 }
 
 /// The message when this executable's own path is not known (`hbs_cli.md` 8.5).
-fn no_executable(text: &str) -> String {
-    format!("hbs: 실행 파일의 경로를 알 수 없다: {text}")
+fn no_executable(language: hbs_schema::language::Language, text: &str) -> String {
+    hbs_schema::human_format!(
+        language,
+        "hbs: executable path unknown: {text}",
+        "hbs: 실행 파일의 경로를 알 수 없다: {text}"
+    )
 }
 
 /// The message when the user pack place is not known (`hbs_cli.md` 8.5, contract change
 /// S3-CS): the known folder asked for and the system's code and text, or that this system has
 /// no known-folder call.
-fn no_user_place(error: &AppFolderError) -> String {
+fn no_user_place(language: hbs_schema::language::Language, error: &AppFolderError) -> String {
     let name = |folder: &KnownFolder| match folder {
         KnownFolder::RoamingAppData => "RoamingAppData",
         KnownFolder::LocalAppData => "LocalAppData",
@@ -121,11 +140,15 @@ fn no_user_place(error: &AppFolderError) -> String {
             folder,
             code,
             detail,
-        } => format!(
+        } => hbs_schema::human_format!(
+            language,
+            "hbs: user pack location unknown: could not obtain {} folder ({code:#010x}): {detail}",
             "hbs: 사용자 팩 자리를 알 수 없다: {} 폴더를 얻지 못했다({code:#010x}): {detail}",
             name(folder)
         ),
-        AppFolderError::NoCall { folder } => format!(
+        AppFolderError::NoCall { folder } => hbs_schema::human_format!(
+            language,
+            "hbs: user pack location unknown: this system cannot locate the {} folder",
             "hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 {} 폴더를 묻는 호출이 없다",
             name(folder)
         ),
@@ -143,7 +166,26 @@ fn tell(lines: &[&str]) {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let command = match parse_args(&args) {
+    let (language, args) = match hbs_cli::command_language(&args) {
+        Ok(selection) => selection,
+        Err(error) => {
+            tell(&[&usage(&error), "Usage: hbs [--lang en|ko] <command>"]);
+            return ExitCode::from(USAGE_ERROR);
+        }
+    };
+    let parsed = parse_args(args);
+    // Engine replies may carry recorded host detail. Preserve the original protocol
+    // wording, including pack-test transcripts, regardless of console presentation.
+    let worker_language = if matches!(&parsed, Ok(Command::Engine)) {
+        hbs_schema::language::Language::Korean
+    } else {
+        language
+    };
+    if hbs_cli::presentation::select(worker_language).is_err() {
+        tell(&["Console language already selected"]);
+        return ExitCode::from(USAGE_ERROR);
+    }
+    let command = match parsed {
         Ok(Command::Fmt(request)) => {
             let mut stdout = std::io::stdout().lock();
             let mut stderr = std::io::stderr().lock();
@@ -151,14 +193,14 @@ fn main() -> ExitCode {
         }
         Ok(command) => command,
         Err(error) => {
-            tell(&[&usage(&error), usage_line(&args)]);
+            tell(&[&usage(&error), usage_line(args)]);
             return ExitCode::from(USAGE_ERROR);
         }
     };
     let executable = match std::env::current_exe() {
         Ok(executable) => executable,
         Err(error) => {
-            tell(&[&no_executable(&error.to_string())]);
+            tell(&[&no_executable(language, &error.to_string())]);
             return ExitCode::from(USAGE_ERROR);
         }
     };
@@ -168,7 +210,7 @@ fn main() -> ExitCode {
     let folders = match hbs_files::app_places(&executable).folders {
         Ok(folders) => folders,
         Err(error) => {
-            tell(&[&no_user_place(&error)]);
+            tell(&[&no_user_place(language, &error)]);
             return ExitCode::from(USAGE_ERROR);
         }
     };
@@ -177,7 +219,11 @@ fn main() -> ExitCode {
         let mut stderr = match hbs_cli::EngineDiagnostics::open() {
             Ok(stderr) => stderr,
             Err(error) => {
-                tell(&[&format!("hbs: 엔진 제어: 쓸 수 없음({error:?})")]);
+                tell(&[&hbs_schema::human_format!(
+                    language,
+                    "hbs: Engine control: Unavailable ({error:?})",
+                    "hbs: 엔진 제어: 쓸 수 없음({error:?})"
+                )]);
                 return ExitCode::from(USAGE_ERROR);
             }
         };
@@ -194,7 +240,11 @@ fn main() -> ExitCode {
         }) {
             Ok(code) => code as u8,
             Err(error) => {
-                let _unreported = writeln!(stderr, "hbs: 엔진 제어: 쓸 수 없음({error:?})");
+                let _unreported = hbs_cli::console_writeln!(
+                    stderr,
+                    "hbs: Engine control: Unavailable ({error:?})",
+                    "hbs: 엔진 제어: 쓸 수 없음({error:?})"
+                );
                 error.exit_code() as u8
             }
         };
@@ -207,7 +257,11 @@ fn main() -> ExitCode {
     let mut stderr = std::io::stderr().lock();
     let mut machine_root = || {
         hbs_machine_store::read::product_root(Ok(&folders)).map_err(|error| {
-            let _unreported = writeln!(stderr, "hbs: PC 저장소: 쓸 수 없음({error:?})");
+            let _unreported = hbs_cli::console_writeln!(
+                stderr,
+                "hbs: Machine store: Unavailable ({error:?})",
+                "hbs: PC 저장소: 쓸 수 없음({error:?})"
+            );
             hbs_cli::CliError::Machine(Box::new(error))
         })
     };
@@ -239,7 +293,11 @@ fn main() -> ExitCode {
         ) {
             Ok(code) => code as u8,
             Err(error) => {
-                let _reported = writeln!(stderr, "hbs: 벤치 실행: 쓸 수 없음({error:?})");
+                let _reported = hbs_cli::console_writeln!(
+                    stderr,
+                    "hbs: Bench run: Unavailable ({error:?})",
+                    "hbs: 벤치 실행: 쓸 수 없음({error:?})"
+                );
                 error.exit_code() as u8
             }
         },
@@ -310,8 +368,9 @@ mod tests {
 
     #[test]
     fn an_unknown_own_path_has_the_words_of_8_5() {
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         assert_eq!(
-            no_executable("access denied"),
+            no_executable(hbs_schema::language::Language::Korean, "access denied"),
             "hbs: 실행 파일의 경로를 알 수 없다: access denied"
         );
     }
@@ -321,18 +380,25 @@ mod tests {
     /// or the code left out, another folder named.
     #[test]
     fn an_unknown_user_place_has_the_words_of_8_5() {
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         assert_eq!(
-            no_user_place(&AppFolderError::Call {
-                folder: KnownFolder::LocalAppData,
-                code: -2_147_467_259,
-                detail: "EXAMPLE 실패".to_owned(),
-            }),
+            no_user_place(
+                hbs_schema::language::Language::Korean,
+                &AppFolderError::Call {
+                    folder: KnownFolder::LocalAppData,
+                    code: -2_147_467_259,
+                    detail: "EXAMPLE 실패".to_owned(),
+                }
+            ),
             "hbs: 사용자 팩 자리를 알 수 없다: LocalAppData 폴더를 얻지 못했다(0x80004005): EXAMPLE 실패"
         );
         assert_eq!(
-            no_user_place(&AppFolderError::NoCall {
-                folder: KnownFolder::RoamingAppData,
-            }),
+            no_user_place(
+                hbs_schema::language::Language::Korean,
+                &AppFolderError::NoCall {
+                    folder: KnownFolder::RoamingAppData,
+                }
+            ),
             "hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 RoamingAppData 폴더를 묻는 호출이 없다"
         );
     }
@@ -342,6 +408,7 @@ mod tests {
     /// the stage named without `check` and `plan` (S2-C decisions 22).
     #[test]
     fn the_usage_errors_of_contract_50_have_the_words_of_8_1() {
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         assert_eq!(
             usage(&UsageError::Repeated {
                 option: "<test.hbt>"
@@ -373,6 +440,7 @@ mod tests {
     /// command chosen by another spelling (`Check`) or by a later argument.
     #[test]
     fn the_usage_line_is_the_one_of_the_first_argument() {
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         let line = |args: &[&str]| usage_line(&args.iter().map(OsString::from).collect::<Vec<_>>());
         assert_eq!(
             USAGE,
@@ -399,6 +467,7 @@ mod tests {
 
     #[test]
     fn stage_three_usage_names_the_conflicting_options_and_invalid_values() {
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         assert_eq!(
             usage(&UsageError::Conflict {
                 first: "--simulated",

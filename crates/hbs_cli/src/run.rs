@@ -245,7 +245,13 @@ fn run_target(
     };
     apply_images(request, &mut inputs).inspect_err(|error| {
         if let CliError::RunOption { option, detail } = error {
-            say(err, &format!("hbs: {option}: 쓸 수 없음({detail})"));
+            say(
+                err,
+                &crate::console_format!(
+                    "hbs: {option}: Unavailable ({detail})",
+                    "hbs: {option}: 쓸 수 없음({detail})"
+                ),
+            );
         }
     })?;
     // A11, A12 and the paths of the header: load errors, written after the diagnostics the
@@ -263,12 +269,17 @@ fn run_target(
         run_inputs::run_files(&inputs, &simulator.types).map_err(|stopped| said(err, stopped))?;
     let input_digest = run_inputs::input_digest(&inputs);
     verify_expected(request, &inputs, &input_digest).inspect_err(|error| match error {
-        CliError::ExpectedChain { detail } => {
-            say(err, &format!("hbs: 프로필 사슬: 쓸 수 없음({detail})"))
-        }
+        CliError::ExpectedChain { detail } => say(
+            err,
+            &crate::console_format!(
+                "hbs: profile chain: Unavailable ({detail})",
+                "hbs: 프로필 사슬: 쓸 수 없음({detail})"
+            ),
+        ),
         CliError::InputDigest { expected, actual } => say(
             err,
-            &format!(
+            &crate::console_format!(
+                "hbs: run input digest mismatch: expected {}, actual {}",
                 "hbs: 실행 입력 다이제스트가 다르다: 기대 {}, 실제 {}",
                 expected.as_str(),
                 actual.as_str()

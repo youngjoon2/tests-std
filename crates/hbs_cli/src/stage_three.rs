@@ -236,9 +236,15 @@ pub fn probe(
         return match result {
             Ok(code) => Ok(code),
             Err(_) => {
-                let detail = "탐침: 쓸 수 없음(연결 또는 입력 확인 실패)";
+                let detail = crate::presentation::label(
+                    "Probe: Unavailable (connection or input check failed)",
+                    "탐침: 쓸 수 없음(연결 또는 입력 확인 실패)",
+                );
                 crate::text::say(err, detail);
-                crate::text::say(out, "탐침 종료 코드 2");
+                crate::text::say(
+                    out,
+                    crate::presentation::label("Probe exit code 2", "탐침 종료 코드 2"),
+                );
                 Err(CliError::MachineHost {
                     control: None,
                     detail: detail.into(),
@@ -246,8 +252,15 @@ pub fn probe(
             }
         };
     }
-    crate::bench::probe(request, install, root, out, err)
-        .inspect_err(|e| crate::text::say(err, &format!("hbs: 탐침: 쓸 수 없음({e:?})")))
+    crate::bench::probe(request, install, root, out, err).inspect_err(|e| {
+        crate::text::say(
+            err,
+            &crate::console_format!(
+                "hbs: Probe: Unavailable ({e:?})",
+                "hbs: 탐침: 쓸 수 없음({e:?})"
+            ),
+        )
+    })
 }
 
 pub fn safe(
@@ -257,6 +270,13 @@ pub fn safe(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<SafeCode, CliError> {
-    crate::bench::safe(request, install, root, out, err)
-        .inspect_err(|e| crate::text::say(err, &format!("hbs: 안전화: 쓸 수 없음({e:?})")))
+    crate::bench::safe(request, install, root, out, err).inspect_err(|e| {
+        crate::text::say(
+            err,
+            &crate::console_format!(
+                "hbs: Safing: Unavailable ({e:?})",
+                "hbs: 안전화: 쓸 수 없음({e:?})"
+            ),
+        )
+    })
 }

@@ -32,8 +32,24 @@ fn handshake_alone_matches_the_hand_transcript() {
     if support::supervised("control::handshake_alone_matches_the_hand_transcript") {
         return;
     }
-    let (output, _) = exercise(FROZEN, "pass", "board_a", false, support::Simulator::Real);
-    assert!(!output.exists());
+    let mut baseline = None;
+    for language in [None, Some("en"), Some("ko")] {
+        let (output, _, messages) = exercise_in(
+            FROZEN,
+            "pass",
+            "board_a",
+            false,
+            support::Simulator::Real,
+            language,
+        );
+        assert!(!output.exists());
+        assert_eq!(messages.len(), 2);
+        if let Some(first) = &baseline {
+            assert_eq!(&messages, first);
+        } else {
+            baseline = Some(messages);
+        }
+    }
 }
 
 #[test]
@@ -303,8 +319,27 @@ fn exercise(
     example: bool,
     simulator: support::Simulator<'_>,
 ) -> (std::path::PathBuf, Vec<u8>) {
+    let (output, stderr, _) = exercise_in(script, test, dut, example, simulator, None);
+    (output, stderr)
+}
+fn exercise_in(
+    script: &str,
+    test: &str,
+    dut: &str,
+    example: bool,
+    simulator: support::Simulator<'_>,
+    language: Option<&str>,
+) -> (std::path::PathBuf, Vec<u8>, Vec<String>) {
     support::assert_user_place_holds_nothing();
-    let folder = support::case_folder();
+    let mut folder = support::case_folder();
+    let mut args = Vec::<OsString>::new();
+    if let Some(code) = language {
+        folder.push(code);
+        fs::create_dir(&folder).unwrap();
+        args.extend([OsString::from("--lang"), OsString::from(code)]);
+    }
+    args.push("engine".into());
+    let mut messages = Vec::new();
     let executable = support::frozen_install(&folder.join("install"), simulator);
     let project = folder.join("project");
     support::copy_tree(
@@ -319,7 +354,7 @@ fn exercise(
     let (mut connection, mut events) = block_on(hbs_rpc::connect_device(
         LaunchSpec {
             executable,
-            args: vec!["engine".into()],
+            args,
             cwd: project,
             environment: Environment::ExplicitOnly(Vec::new()),
             termination: Termination::SafeOnEof,
@@ -404,6 +439,7 @@ fn exercise(
                     }
                 }
             };
+            messages.push(actual.raw().to_owned());
             assert_eq!(c::mask_transcript_line(actual.raw()).unwrap(), expected);
         }
     }
@@ -412,7 +448,7 @@ fn exercise(
         connection.reap_within(LIMIT),
         hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
     ));
-    (output, stderr)
+    (output, stderr, messages)
 }
 
 #[test]

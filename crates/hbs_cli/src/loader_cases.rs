@@ -88,6 +88,7 @@ impl Load {
 
 impl Case {
     pub(crate) fn new(prefix: &str) -> Case {
+        crate::presentation::korean_transcript();
         let root = scratch_dir(prefix).join("적재 시험");
         let install = Install::beside(&root.join("설치 폴더").join("hbs.exe")).with_user_packs(
             USER.split('/')

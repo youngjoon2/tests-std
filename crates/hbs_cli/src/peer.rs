@@ -100,6 +100,7 @@ pub(crate) const LIMITS: Limits = Limits {
 /// Put this first in a test that starts a process; `name` is the test's full libtest name.
 /// True on the supervising side: the test returns at once.
 pub(crate) fn supervised(name: &str) -> bool {
+    crate::presentation::korean_transcript();
     supervise(name, LIMITS) == Role::Supervisor
 }
 

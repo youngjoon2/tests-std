@@ -9,22 +9,28 @@ use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Ver
 /// The stage label of a result's source.
 fn stage(source: Source) -> &'static str {
     match source {
-        Source::Simulated => "시뮬레이션 실행",
-        Source::Bench => "벤치 실행",
+        Source::Simulated => crate::presentation::label("Simulation run", "시뮬레이션 실행"),
+        Source::Bench => crate::presentation::label("Bench run", "벤치 실행"),
     }
 }
 
 /// The verdict word, with its reason when the word has one (7.2).
 fn verdict(verdict: Verdict) -> String {
     match verdict {
-        Verdict::Pass => "통과".to_owned(),
-        Verdict::Fail => "실패".to_owned(),
-        Verdict::Inconclusive(reason) => format!("판정 불가({})", inconclusive(reason)),
-        Verdict::NotEvaluated(reason) => format!("미평가({})", not_evaluated(reason)),
-        Verdict::Error => "오류".to_owned(),
-        Verdict::Skipped(reason) => format!("건너뜀({})", skipped(reason)),
-        Verdict::Aborted => "중단".to_owned(),
-        Verdict::NoVerdict => "판정 없음".to_owned(),
+        Verdict::Pass => crate::presentation::label("Passed", "통과").to_owned(),
+        Verdict::Fail => crate::presentation::label("Failed", "실패").to_owned(),
+        Verdict::Inconclusive(reason) => {
+            crate::console_format!("Indeterminate ({})", "판정 불가({})", inconclusive(reason))
+        }
+        Verdict::NotEvaluated(reason) => {
+            crate::console_format!("Not evaluated ({})", "미평가({})", not_evaluated(reason))
+        }
+        Verdict::Error => crate::presentation::label("Error", "오류").to_owned(),
+        Verdict::Skipped(reason) => {
+            crate::console_format!("Skipped ({})", "건너뜀({})", skipped(reason))
+        }
+        Verdict::Aborted => crate::presentation::label("Aborted", "중단").to_owned(),
+        Verdict::NoVerdict => crate::presentation::label("No verdict", "판정 없음").to_owned(),
     }
 }
 
@@ -35,20 +41,32 @@ fn verdict(verdict: Verdict) -> String {
 
 fn inconclusive(reason: InconclusiveReason) -> &'static str {
     match reason {
-        InconclusiveReason::PausedInWindow => "창 안에서 일시 정지",
-        InconclusiveReason::NoSample => "표본 없음",
-        InconclusiveReason::EdgeStraddle => "가장자리에 걸침",
-        InconclusiveReason::ObservationGap => "관측 공백",
-        InconclusiveReason::TooFewSamples => "표본 부족",
-        InconclusiveReason::WeakOrigin => "약한 근거",
+        InconclusiveReason::PausedInWindow => {
+            crate::presentation::label("Paused within window", "창 안에서 일시 정지")
+        }
+        InconclusiveReason::NoSample => crate::presentation::label("No samples", "표본 없음"),
+        InconclusiveReason::EdgeStraddle => {
+            crate::presentation::label("Straddled boundary", "가장자리에 걸침")
+        }
+        InconclusiveReason::ObservationGap => {
+            crate::presentation::label("Observation gap", "관측 공백")
+        }
+        InconclusiveReason::TooFewSamples => {
+            crate::presentation::label("Insufficient samples", "표본 부족")
+        }
+        InconclusiveReason::WeakOrigin => crate::presentation::label("Weak evidence", "약한 근거"),
         other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
     }
 }
 
 fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
     match reason {
-        NotEvaluatedReason::EarlierFailure => "앞의 실패",
-        NotEvaluatedReason::EarlierError => "앞의 오류",
+        NotEvaluatedReason::EarlierFailure => {
+            crate::presentation::label("Previous failure", "앞의 실패")
+        }
+        NotEvaluatedReason::EarlierError => {
+            crate::presentation::label("Previous error", "앞의 오류")
+        }
         other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
     }
 }
@@ -57,8 +75,10 @@ fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
 /// (20.5 item 3).
 pub(crate) fn skipped(reason: SkipReason) -> &'static str {
     match reason {
-        SkipReason::NotApplicable => "해당 없음",
-        SkipReason::FeatureMissing => "필요한 기능 없음",
+        SkipReason::NotApplicable => crate::presentation::label("Not applicable", "해당 없음"),
+        SkipReason::FeatureMissing => {
+            crate::presentation::label("Required feature missing", "필요한 기능 없음")
+        }
         other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
     }
 }
@@ -67,9 +87,12 @@ pub(crate) fn skipped(reason: SkipReason) -> &'static str {
 pub(super) fn end_state(state: EndState) -> Option<&'static str> {
     match state {
         EndState::Confirmed => None,
-        EndState::Commanded => Some("지령됨(확인 불가)"),
-        EndState::Failed => Some("실패"),
-        EndState::Unknown => Some("알 수 없음"),
+        EndState::Commanded => Some(crate::presentation::label(
+            "Commanded (unconfirmed)",
+            "지령됨(확인 불가)",
+        )),
+        EndState::Failed => Some(crate::presentation::label("Failed", "실패")),
+        EndState::Unknown => Some(crate::presentation::label("Unknown", "알 수 없음")),
     }
 }
 
@@ -78,13 +101,19 @@ pub(super) fn end_state(state: EndState) -> Option<&'static str> {
 fn test_line(label: &str, test: &TestResult) -> String {
     let mut words = verdict(test.verdict);
     if test.file_setup_failed {
-        words.push_str(", 파일 준비 실패");
+        words.push_str(crate::presentation::label(
+            ", File setup failed",
+            ", 파일 준비 실패",
+        ));
     }
     if test.setup_failed {
-        words.push_str(", 준비 실패");
+        words.push_str(crate::presentation::label(", Setup failed", ", 준비 실패"));
     }
     if test.cleanup_failed {
-        words.push_str(", 정리 실패");
+        words.push_str(crate::presentation::label(
+            ", Teardown failed",
+            ", 정리 실패",
+        ));
     }
     format!("[{label}] {words}: {}", test.title)
 }
@@ -96,8 +125,14 @@ fn test_line(label: &str, test: &TestResult) -> String {
 /// build did not write) is named by its digest, the name the record gives it.
 fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<String> {
     let words: Vec<&str> = [
-        (file.setup_failed, "파일 준비 실패"),
-        (file.cleanup_failed, "정리 실패"),
+        (
+            file.setup_failed,
+            crate::presentation::label("File setup failed", "파일 준비 실패"),
+        ),
+        (
+            file.cleanup_failed,
+            crate::presentation::label("Teardown failed", "정리 실패"),
+        ),
     ]
     .into_iter()
     .filter_map(|(failed, word)| failed.then_some(word))
@@ -109,7 +144,11 @@ fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<Stri
         .iter()
         .find(|input| input.kind == InputKind::Test && input.input == file.input)
         .map_or(file.input.as_str(), |input| input.path.as_str());
-    Some(format!("[{label}] 파일 {name}: {}", words.join(", ")))
+    Some(crate::console_format!(
+        "[{label}] File {name}: {}",
+        "[{label}] 파일 {name}: {}",
+        words.join(", ")
+    ))
 }
 
 /// The result lines of a folded record, without their line ends: `DUT 모델 없음` when the run
@@ -132,11 +171,17 @@ pub(crate) fn lines(
                 Some(text) => format!("{} ({text})", detail.kind),
                 None => detail.kind.clone(),
             })
-            .unwrap_or_else(|| "제공 안 됨".into());
-        lines.push(format!("[{label}] 무장 거부: {reason}"));
+            .unwrap_or_else(|| crate::presentation::label("Not provided", "제공 안 됨").into());
+        lines.push(crate::console_format!(
+            "[{label}] Arming refused: {reason}",
+            "[{label}] 무장 거부: {reason}"
+        ));
     }
     if !model && result.source == Source::Simulated {
-        lines.push(format!("[{label}] DUT 모델 없음"));
+        lines.push(crate::console_format!(
+            "[{label}] No DUT model",
+            "[{label}] DUT 모델 없음"
+        ));
     }
     for test in &result.tests {
         lines.push(test_line(label, test));
@@ -171,24 +216,30 @@ pub(crate) fn lines(
     );
     for failure in &result.cleanup_failures {
         let location = failure.step.as_ref().map_or_else(
-            || format!("기록 #{}", failure.n),
+            || crate::console_format!("Record #{}", "기록 #{}", failure.n),
             |step| position(step, inputs),
         );
-        lines.push(format!(
+        lines.push(crate::console_format!(
+            "[{label}] Teardown failed: {location} ({})",
             "[{label}] 정리 실패: {location} ({})",
             failure.kind
         ));
     }
     lines.extend(result.end_states.iter().filter_map(|end| {
         end_state(end.state).map(|word| {
-            format!(
+            crate::console_format!(
+                "[{label}] End state {} channel {}: {word}",
                 "[{label}] 끝 상태 {} 채널 {}: {word}",
                 end.role.as_str(),
                 end.channel
             )
         })
     }));
-    lines.push(format!("기록: {}", folder.display()));
+    lines.push(crate::console_format!(
+        "Record: {}",
+        "기록: {}",
+        folder.display()
+    ));
     lines
 }
 
@@ -209,7 +260,8 @@ fn position(step: &hbs_schema::StepRef, inputs: &[InputRef]) -> String {
 fn unrun_line(label: &str, line: &hbs_record::LineResult, inputs: &[InputRef]) -> Option<String> {
     let cause = line.blocked_by.as_ref()?;
 
-    Some(format!(
+    Some(crate::console_format!(
+        "[{label}] {}: planned {}; cause {}",
         "[{label}] {}: 계획 {}; 원인 {}",
         verdict(line.verdict),
         position(&line.step, inputs),

@@ -43,11 +43,17 @@ fn unlinked(path: &Path) -> Result<(), CliError> {
     {
         use std::os::windows::fs::MetadataExt;
         if metadata.file_attributes() & 0x400 != 0 {
-            return Err(bad(path, "링크한 팩 경로"));
+            return Err(bad(
+                path,
+                crate::presentation::label("Linked pack path", "링크한 팩 경로"),
+            ));
         }
     }
     if metadata.file_type().is_symlink() {
-        return Err(bad(path, "링크한 팩 경로"));
+        return Err(bad(
+            path,
+            crate::presentation::label("Linked pack path", "링크한 팩 경로"),
+        ));
     }
     Ok(())
 }
@@ -105,12 +111,28 @@ fn line(out: &mut dyn Write, text: impl AsRef<str>) -> Result<(), CliError> {
 fn report(error: &CliError, err: &mut dyn Write) {
     let text = match error {
         CliError::Pack { path, detail } => {
-            format!("hbs: 팩 {}: 쓸 수 없음({detail})", path.display())
+            crate::console_format!(
+                "hbs: Pack {}: Unavailable ({detail})",
+                "hbs: 팩 {}: 쓸 수 없음({detail})",
+                path.display()
+            )
         }
-        CliError::Machine(error) => format!("hbs: PC 저장소: 쓸 수 없음({error:?})"),
-        CliError::Link(error) => format!("hbs: 장비 연결: 쓸 수 없음({error:?})"),
-        CliError::Output { detail, .. } => format!("hbs: 출력: 쓸 수 없음({detail})"),
-        other => format!("hbs: 팩: 쓸 수 없음({other:?})"),
+        CliError::Machine(error) => crate::console_format!(
+            "hbs: Machine store: Unavailable ({error:?})",
+            "hbs: PC 저장소: 쓸 수 없음({error:?})"
+        ),
+        CliError::Link(error) => crate::console_format!(
+            "hbs: Device connection: Unavailable ({error:?})",
+            "hbs: 장비 연결: 쓸 수 없음({error:?})"
+        ),
+        CliError::Output { detail, .. } => crate::console_format!(
+            "hbs: Output: Unavailable ({detail})",
+            "hbs: 출력: 쓸 수 없음({detail})"
+        ),
+        other => crate::console_format!(
+            "hbs: Pack: Unavailable ({other:?})",
+            "hbs: 팩: 쓸 수 없음({other:?})"
+        ),
     };
     crate::text::say(err, &text);
 }

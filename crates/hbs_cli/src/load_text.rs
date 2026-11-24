@@ -25,13 +25,14 @@ use crate::text;
 /// The request holds no test file (`TestCount { count: 0 }`, A0). A request of the command line
 /// always holds one (`parse_args` says `Missing` first).
 pub(crate) fn no_test_files() -> &'static str {
-    "hbs: 테스트 파일이 없다"
+    crate::presentation::label("hbs: no test files", "hbs: 테스트 파일이 없다")
 }
 
 /// The roles of the run's profile use `count` types, more than the simulator is given
 /// (`TooManyTypes`, A11).
 pub(crate) fn too_many_types(count: usize) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: profile roles use {count} types. Simulator limit is {TYPE_INPUTS_MAX}",
         "hbs: 프로필의 역할이 쓰는 타입이 {count}개다. 시뮬레이터에 주는 것은 {TYPE_INPUTS_MAX}개까지다"
     )
 }
@@ -40,7 +41,8 @@ pub(crate) fn too_many_types(count: usize) -> String {
 /// `uses` line names it, and the simulator, which takes the type of every role of the profile,
 /// is not launched (S2-C decisions 51 C3).
 pub(crate) fn role_type_missing(role: &Name, type_name: &TypeName) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: profile role {} type {}: no available pack provides the type. Simulator was not started",
         "hbs: 프로필의 역할 {}의 타입 {}: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다",
         role.as_str(),
         type_name.as_str()
@@ -49,7 +51,8 @@ pub(crate) fn role_type_missing(role: &Name, type_name: &TypeName) -> String {
 
 /// The same for a type name two or more majors of the registry have (`RoleTypeAmbiguous`).
 pub(crate) fn role_type_ambiguous(role: &Name, type_name: &TypeName) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: profile role {} type {}: multiple registry majors. Simulator was not started",
         "hbs: 프로필의 역할 {}의 타입 {}: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다",
         role.as_str(),
         type_name.as_str()
@@ -59,7 +62,8 @@ pub(crate) fn role_type_ambiguous(role: &Name, type_name: &TypeName) -> String {
 /// The simulator's units input could not be written (`Units`, A11): the cause has the words
 /// the `Store(Line)` row of 8.3 gives each `WireError`.
 pub(crate) fn units(error: &WireError) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: could not build simulator unit input: {}",
         "hbs: 시뮬레이터의 단위 입력을 짓지 못했다: {}",
         text::line_fault(error)
     )
@@ -67,7 +71,8 @@ pub(crate) fn units(error: &WireError) -> String {
 
 /// A test file's path cannot be made absolute for the project search (`AbsolutePath`).
 pub(crate) fn absolute_path(path: &Path, detail: &str) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: {}: could not form an absolute path: {detail}",
         "hbs: {}: 절대 경로로 만들지 못했다: {detail}",
         path.display()
     )
@@ -77,15 +82,18 @@ pub(crate) fn absolute_path(path: &Path, detail: &str) -> String {
 /// (`Project`). The path of `Read` is the one `find_project` looked at.
 pub(crate) fn project(path: &Path, error: &FindProjectError) -> String {
     match error {
-        FindProjectError::NotAbsolute => format!(
+        FindProjectError::NotAbsolute => crate::console_format!(
+            "hbs: {}: project search requires an absolute path",
             "hbs: {}: 프로젝트를 찾지 않았다: 절대 경로가 아님",
             path.display()
         ),
-        FindProjectError::ParentSegment => format!(
+        FindProjectError::ParentSegment => crate::console_format!(
+            "hbs: {}: project search refused: path contains ..",
             "hbs: {}: 프로젝트를 찾지 않았다: ..가 든 경로",
             path.display()
         ),
-        FindProjectError::Read { path, detail } => format!(
+        FindProjectError::Read { path, detail } => crate::console_format!(
+            "hbs: {}: could not inspect project file: {detail}",
             "hbs: {}: 프로젝트 파일인지 보지 못했다: {detail}",
             path.display()
         ),
@@ -95,7 +103,8 @@ pub(crate) fn project(path: &Path, error: &FindProjectError) -> String {
 /// The test file at `other` is in another project than the first test file `first`, or one of
 /// the two is in none (`ProjectsDiffer`).
 pub(crate) fn projects_differ(first: &Path, other: &Path) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: {}: project differs from that of the first test file {}",
         "hbs: {}: 테스트 파일의 프로젝트가 첫 테스트 파일 {}의 것과 다르다",
         other.display(),
         first.display()
@@ -116,7 +125,7 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             excerpt.as_deref(),
-            &format!("TOML이 아니다: {detail}"),
+            &crate::console_format!("Invalid TOML: {detail}", "TOML이 아니다: {detail}"),
         ),
         // `read_profile_chain` gives a file that is not UTF-8 as `NotText`, so the error of
         // `Toml` is always `Syntax` (`hbs_files.md` 17). Were it not, these are the words of a
@@ -129,7 +138,8 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
             path,
             valid_up_to,
             excerpt: None,
-        } => format!(
+        } => crate::console_format!(
+            "hbs: {}: invalid UTF-8 (from byte {valid_up_to})",
             "hbs: {}: UTF-8이 아니다(바이트 {valid_up_to}부터)",
             path.display()
         ),
@@ -137,7 +147,11 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
             path,
             excerpt: Some(excerpt),
             ..
-        } => placed(path, Some(excerpt), "UTF-8이 아니다"),
+        } => placed(
+            path,
+            Some(excerpt),
+            crate::presentation::label("Invalid UTF-8", "UTF-8이 아니다"),
+        ),
         ChainError::Cycle {
             names,
             path,
@@ -146,7 +160,11 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             excerpt.as_deref(),
-            &format!("프로필 사슬이 돈다: {}", names.join(" → ")),
+            &crate::console_format!(
+                "Profile inheritance cycle: {}",
+                "프로필 사슬이 돈다: {}",
+                names.join(" → ")
+            ),
         ),
         ChainError::TooDeep {
             limit,
@@ -156,14 +174,21 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             excerpt.as_deref(),
-            &format!("프로필 사슬이 파일 {limit}개보다 길다"),
+            &crate::console_format!(
+                "Profile chain exceeds {limit} files",
+                "프로필 사슬이 파일 {limit}개보다 길다"
+            ),
         ),
         ChainError::ExtendsForm { path, excerpt, .. } => placed(
             path,
             excerpt.as_deref(),
-            "extends의 값이 프로필 이름이 아니다",
+            crate::presentation::label(
+                "extends does not name a profile",
+                "extends의 값이 프로필 이름이 아니다",
+            ),
         ),
-        ChainError::LengthMismatch { expected, read } => format!(
+        ChainError::LengthMismatch { expected, read } => crate::console_format!(
+            "hbs: {}: received {expected} digests for {read} files in the chain",
             "hbs: {}: 다이제스트 {expected}개를 받았는데 사슬의 파일은 {read}개다",
             dut.display()
         ),
@@ -173,7 +198,8 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
 /// The procedure file path `text` of the profile layer at `layer` is not a relative path the
 /// rule takes; `at` is the place of the value of `procedures` in that file.
 pub(crate) fn procedure_path(layer: &Path, at: &Position, text: &str) -> String {
-    format!(
+    crate::console_format!(
+        "hbs: {}:{}:{}: invalid procedure path {text}: expected a path relative to this file with / separators",
         "hbs: {}:{}:{}: 절차 파일 경로 {text}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
         layer.display(),
         at.line,
@@ -209,35 +235,49 @@ pub(crate) fn excerpt_line(excerpt: &Excerpt) -> String {
 
 /// The image could not be read for another reason than not being there.
 pub(crate) fn image_unread(detail: &str) -> String {
-    format!("읽지 못했다: {detail}")
+    crate::console_format!("Could not read: {detail}", "읽지 못했다: {detail}")
 }
 
 /// The image path `text` of the profile is not a relative path the rule takes.
 pub(crate) fn image_path(text: &str) -> String {
-    format!("경로 {text}를 쓸 수 없다")
+    crate::console_format!("Invalid path {text}", "경로 {text}를 쓸 수 없다")
 }
 
 /// `image_segments` refused the bytes of the image.
 pub(crate) fn image(error: &ImageError) -> String {
     match error {
-        ImageError::Empty => "빈 파일".to_owned(),
+        ImageError::Empty => crate::presentation::label("Empty file", "빈 파일").to_owned(),
         ImageError::Malformed {
             format, at, detail, ..
         } => {
             let format = format_word(*format);
-            format!("{format} 형식이 아니다(바이트 {at}): {detail}")
+            crate::console_format!(
+                "Invalid {format} (byte {at}): {detail}",
+                "{format} 형식이 아니다(바이트 {at}): {detail}"
+            )
         }
-        ImageError::BaseMissing => "이진 파일에 base가 없다".to_owned(),
-        ImageError::TooLarge { limit } => format!("{limit}바이트보다 크다"),
-        ImageError::FormatUnknown => {
-            "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다".to_owned()
+        ImageError::BaseMissing => {
+            crate::presentation::label("Binary image has no base", "이진 파일에 base가 없다")
+                .to_owned()
         }
+        ImageError::TooLarge { limit } => {
+            crate::console_format!("Exceeds {limit} bytes", "{limit}바이트보다 크다")
+        }
+        ImageError::FormatUnknown => crate::presentation::label(
+            "Unknown format: neither ELF nor Intel HEX, and the profile did not declare binary",
+            "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다",
+        )
+        .to_owned(),
         ImageError::FormatMismatch { declared, found } => {
             let found = match found {
                 Some(found) => format_word(*found),
-                None => "ELF도 Intel HEX도 아님",
+                None => crate::presentation::label(
+                    "Neither ELF nor Intel HEX",
+                    "ELF도 Intel HEX도 아님",
+                ),
             };
-            format!(
+            crate::console_format!(
+                "Declared format differs from contents (declared: {}, found: {found})",
                 "선언한 형식과 내용이 다르다(선언: {}, 내용: {found})",
                 format_word(*declared)
             )
@@ -250,7 +290,7 @@ fn format_word(format: ImageFormat) -> &'static str {
     match format {
         ImageFormat::Elf => "ELF",
         ImageFormat::IntelHex => "Intel HEX",
-        ImageFormat::Binary => "이진",
+        ImageFormat::Binary => crate::presentation::label("Binary", "이진"),
     }
 }
 
@@ -272,7 +312,8 @@ pub(crate) fn refusal(kind: PreflightKind, subject: &str, detail: Option<&str>) 
 }
 
 pub(crate) fn refusal_spelling(spelling: &str, subject: &str, detail: Option<&str>) -> String {
-    let mut line = format!("hbs: [{PREFLIGHT}] {spelling}: {subject}");
+    let stage = crate::presentation::label("Preflight", PREFLIGHT);
+    let mut line = format!("hbs: [{stage}] {spelling}: {subject}");
     if let Some(detail) = detail {
         line.push_str(&format!(" ({detail})"));
     }
@@ -301,12 +342,19 @@ pub(crate) fn registry_problem<'a>(
     folder_of: &dyn Fn(PackPlace, &str) -> PathBuf,
 ) -> ProblemLines<'a> {
     let line = match problem {
-        RegistryProblem::Vendor(error) => format!("hbs: 벤더 선언 색인: 쓸 수 없음({error:?})"),
+        RegistryProblem::Vendor(error) => crate::console_format!(
+            "hbs: vendor declaration index: Unavailable ({error:?})",
+            "hbs: 벤더 선언 색인: 쓸 수 없음({error:?})"
+        ),
         // A library caller that gives no user place (`Install::beside`); `hbs.exe` always gives
         // it or stops (`hbs_cli.md` 8.5). Contract change S3-CS: stage 2's reason "이 단계에서"
         // is no longer true.
         RegistryProblem::PlaceNotRead { place } => {
-            format!("hbs: 팩 자리 {}: 쓸 수 없음(읽지 않음)", place.as_str())
+            crate::console_format!(
+                "hbs: pack location {}: Unavailable (not read)",
+                "hbs: 팩 자리 {}: 쓸 수 없음(읽지 않음)",
+                place.as_str()
+            )
         }
         RegistryProblem::Place(problem) => place_problem(problem),
         RegistryProblem::Pack {
@@ -316,26 +364,34 @@ pub(crate) fn registry_problem<'a>(
         } => return pack_problem(&folder_of(*place, folder), problem),
         RegistryProblem::PackConflict { id, places } => {
             let places: Vec<&str> = places.iter().map(PackPlace::as_str).collect();
-            format!(
+            crate::console_format!(
+                "hbs: pack {}: contents differ at locations {}. No copy selected",
                 "hbs: 팩 {}: 자리 {}의 바이트가 같지 않다. 어느 쪽도 쓰지 않는다",
                 id.as_str(),
                 places.join(", ")
             )
         }
         RegistryProblem::PackPinUnsatisfied { id, wanted } => {
-            format!("hbs: 팩 {}: 고정 {wanted}에 맞는 팩이 없다", id.as_str())
+            crate::console_format!(
+                "hbs: pack {}: no version matches pin {wanted}",
+                "hbs: 팩 {}: 고정 {wanted}에 맞는 팩이 없다",
+                id.as_str()
+            )
         }
-        RegistryProblem::PackPinAmbiguous { id, versions } => format!(
+        RegistryProblem::PackPinAmbiguous { id, versions } => crate::console_format!(
+            "hbs: pack {}: multiple user versions match the pin ({}). No version selected",
             "hbs: 팩 {}: 고정에 맞는 사용자 자리의 판이 둘 이상이다({}). 어느 쪽도 쓰지 않는다",
             id.as_str(),
             versions.join(", ")
         ),
-        RegistryProblem::TypePinUnsatisfied { name, major } => format!(
+        RegistryProblem::TypePinUnsatisfied { name, major } => crate::console_format!(
+            "hbs: type {}: no pack provides pinned major {major}",
             "hbs: 타입 {}: 고정한 major {major}를 낸 팩이 없다",
             name.as_str()
         ),
         RegistryProblem::Unit(problem) => unit_problem(problem),
-        RegistryProblem::TwinNoneOutsideProduct { id, pack, file } => format!(
+        RegistryProblem::TwinNoneOutsideProduct { id, pack, file } => crate::console_format!(
+            "hbs: pack {}: {file}: type {id} has no twin. Only a product pack may omit it",
             "hbs: 팩 {}: {file}: 타입 {id}에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다",
             pack.as_str()
         ),
@@ -347,21 +403,29 @@ pub(crate) fn registry_problem<'a>(
         } => {
             let verb = fault.verb.as_str();
             let why = match &fault.cause {
-                ReleaseCause::Undeclared => format!(
+                ReleaseCause::Undeclared => crate::console_format!(
+                    "Unpaired energize action {verb} is missing released_by",
                     "동작 {verb}는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다"
                 ),
-                ReleaseCause::NotTaken { release } => format!(
+                ReleaseCause::NotTaken { release } => crate::console_format!(
+                    "Action {verb} is not an unpaired energize action and cannot declare release action {}",
                     "동작 {verb}는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 {}를 선언하지 않는다",
                     release.as_str()
                 ),
-                ReleaseCause::Unfit { release } => format!(
+                ReleaseCause::Unfit { release } => crate::console_format!(
+                    "Release action {} for {verb} must be a parameterless de_energize action in the same group",
                     "동작 {verb}의 놓는 동작 {}는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
                     release.as_str()
                 ),
             };
-            format!("hbs: 팩 {}: {file}: 타입 {id}: {why}", pack.as_str())
+            crate::console_format!(
+                "hbs: pack {}: {file}: type {id}: {why}",
+                "hbs: 팩 {}: {file}: 타입 {id}: {why}",
+                pack.as_str()
+            )
         }
-        RegistryProblem::DuplicateType { id, packs } => format!(
+        RegistryProblem::DuplicateType { id, packs } => crate::console_format!(
+            "hbs: type {id}: declared by multiple packs ({}). No declaration selected",
             "hbs: 타입 {id}: 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
             names(packs)
         ),
@@ -372,28 +436,38 @@ pub(crate) fn registry_problem<'a>(
             lines,
         } => {
             let lines = if lines.is_empty() {
-                "(없음)".to_owned()
+                crate::presentation::label("(none)", "(없음)").to_owned()
             } else {
                 let lines: Vec<String> = lines.iter().map(u32::to_string).collect();
-                format!("({}행)", lines.join(", "))
+                crate::console_format!("(line {})", "({}행)", lines.join(", "))
             };
-            format!(
+            crate::console_format!(
+                "hbs: pack {}: {file}: expected exactly one group line for {}{lines}",
                 "hbs: 팩 {}: {file}: 그룹 {}의 group 줄이 하나가 아니다{lines}",
                 pack.as_str(),
                 id.as_text()
             )
         }
-        RegistryProblem::DuplicateCommand { id, packs } => format!(
+        RegistryProblem::DuplicateCommand { id, packs } => crate::console_format!(
+            "hbs: command {}: declared by multiple packs ({}). No declaration selected",
             "hbs: 명령 {}: 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
             id.as_text(),
             names(packs)
         ),
         RegistryProblem::GroupRecursion { ids } => {
             let ids: Vec<String> = ids.iter().map(|id| id.as_text()).collect();
-            format!("hbs: 그룹이 서로를 부른다: {}", ids.join(" → "))
+            crate::console_format!(
+                "hbs: recursive group calls: {}",
+                "hbs: 그룹이 서로를 부른다: {}",
+                ids.join(" → ")
+            )
         }
         RegistryProblem::CallTooDeep { id, limit } => {
-            format!("hbs: 그룹 {}: 호출이 {limit}겹보다 깊다", id.as_text())
+            crate::console_format!(
+                "hbs: group {}: call depth exceeds {limit}",
+                "hbs: 그룹 {}: 호출이 {limit}겹보다 깊다",
+                id.as_text()
+            )
         }
         // `RegistryProblem` is `#[non_exhaustive]`: a problem a later contract adds is shown
         // as there, not dropped.
@@ -408,17 +482,20 @@ fn place_problem(problem: &PlaceProblem) -> String {
             place,
             path,
             detail,
-        } => format!(
+        } => crate::console_format!(
+            "hbs: pack location {}: {path}: could not read: {detail}",
             "hbs: 팩 자리 {}: {path}: 읽지 못했다: {detail}",
             place.as_str()
         ),
         PlaceProblem::ManifestMissing { place, folder } => {
-            format!(
+            crate::console_format!(
+                "hbs: pack location {}: {folder}: pack.toml missing",
                 "hbs: 팩 자리 {}: {folder}: pack.toml이 없다",
                 place.as_str()
             )
         }
-        PlaceProblem::TooMany { place, limit } => format!(
+        PlaceProblem::TooMany { place, limit } => crate::console_format!(
+            "hbs: pack location {}: more than {limit} pack folders. None were read",
             "hbs: 팩 자리 {}: 팩 폴더가 {limit}개보다 많다. 어느 것도 읽지 않았다",
             place.as_str()
         ),
@@ -426,29 +503,35 @@ fn place_problem(problem: &PlaceProblem) -> String {
             place,
             folder,
             limit,
-        } => format!(
+        } => crate::console_format!(
+            "hbs: pack location {}: {folder}: pack.toml exceeds {limit} bytes",
             "hbs: 팩 자리 {}: {folder}: pack.toml이 {limit}바이트보다 크다",
             place.as_str()
         ),
         // The words name no kind of link (it is not followed, so what it names is not read):
         // a link to a file is no folder (review F7). The place's own folder has no name in it.
-        PlaceProblem::Linked { place, folder } if folder.is_empty() => format!(
+        PlaceProblem::Linked { place, folder } if folder.is_empty() => crate::console_format!(
+            "hbs: pack location {}: Unavailable (links are not followed)",
             "hbs: 팩 자리 {}: 쓸 수 없음(링크는 따라가지 않음)",
             place.as_str()
         ),
-        PlaceProblem::Linked { place, folder } => format!(
+        PlaceProblem::Linked { place, folder } => crate::console_format!(
+            "hbs: pack location {}: {folder}: Unavailable (links are not followed)",
             "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(링크는 따라가지 않음)",
             place.as_str()
         ),
-        PlaceProblem::NotPinned { place, folder } => format!(
+        PlaceProblem::NotPinned { place, folder } => crate::console_format!(
+            "hbs: pack location {}: {folder}: Unavailable (pack is not pinned by project)",
             "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(프로젝트가 고정하지 않은 팩)",
             place.as_str()
         ),
-        PlaceProblem::NotPinnedTooMany { place, limit } => format!(
+        PlaceProblem::NotPinnedTooMany { place, limit } => crate::console_format!(
+            "hbs: pack location {}: more than {limit} unpinned entries. Individual entries omitted",
             "hbs: 팩 자리 {}: 프로젝트가 고정하지 않은 항목이 {limit}개보다 많다. 하나씩 적지 않았다",
             place.as_str()
         ),
-        PlaceProblem::PinFitUnknown { place, id, folders } => format!(
+        PlaceProblem::PinFitUnknown { place, id, folders } => crate::console_format!(
+            "hbs: pack location {}: {}: cannot check pin {} because the version could not be read. No version selected",
             "hbs: 팩 자리 {}: {}: 판을 읽지 못해 고정 {}에 맞는지 모른다. 어느 판도 쓰지 않는다",
             place.as_str(),
             folders.join(", "),
@@ -504,15 +587,18 @@ fn pack_problem<'a>(folder: &Path, problem: &'a PartProblem) -> ProblemLines<'a>
                 valid_up_to: *valid_up_to,
             },
         ),
-        PartProblem::Missing { file } => format!(
+        PartProblem::Missing { file } => crate::console_format!(
+            "hbs: {}: file listed by pack is missing",
             "hbs: {}: 팩이 나열한 파일이 없다",
             pack_file(folder, file).display()
         ),
-        PartProblem::Unreadable { file, detail } => format!(
+        PartProblem::Unreadable { file, detail } => crate::console_format!(
+            "hbs: {}: could not read file: {detail}",
             "hbs: {}: 파일을 읽지 못했다: {detail}",
             pack_file(folder, file).display()
         ),
-        PartProblem::Linked { file } => format!(
+        PartProblem::Linked { file } => crate::console_format!(
+            "hbs: {}: Unavailable (links are not followed)",
             "hbs: {}: 쓸 수 없음(링크는 따라가지 않음)",
             pack_file(folder, file).display()
         ),
@@ -532,11 +618,13 @@ pub(crate) fn pack_file(folder: &Path, file: &str) -> PathBuf {
 
 fn unit_problem(problem: &UnitProblem) -> String {
     match problem {
-        UnitProblem::SymbolInvalid { pack, symbol } => format!(
+        UnitProblem::SymbolInvalid { pack, symbol } => crate::console_format!(
+            "hbs: pack {}: unit {symbol}: invalid symbol name",
             "hbs: 팩 {}: 단위 {symbol}: 기호가 이름이 아니다",
             pack.as_str()
         ),
-        UnitProblem::FactorNotPositive { pack, symbol } => format!(
+        UnitProblem::FactorNotPositive { pack, symbol } => crate::console_format!(
+            "hbs: pack {}: unit {symbol}: factor must be positive",
             "hbs: 팩 {}: 단위 {symbol}: 배율이 0보다 크지 않다",
             pack.as_str()
         ),
@@ -544,20 +632,24 @@ fn unit_problem(problem: &UnitProblem) -> String {
             pack,
             symbol,
             dimension,
-        } => format!(
+        } => crate::console_format!(
+            "hbs: pack {}: unit {symbol}: unknown dimension {dimension}",
             "hbs: 팩 {}: 단위 {symbol}: 모르는 차원 {dimension}",
             pack.as_str()
         ),
-        UnitProblem::SymbolTaken { symbol, packs } => format!(
+        UnitProblem::SymbolTaken { symbol, packs } => crate::console_format!(
+            "hbs: unit {symbol}: already exists or was declared by multiple packs ({}). No declaration selected",
             "hbs: 단위 {symbol}: 이미 있거나 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
             names(packs)
         ),
-        UnitProblem::DimensionTaken { dimension, packs } => format!(
+        UnitProblem::DimensionTaken { dimension, packs } => crate::console_format!(
+            "hbs: dimension {}: already exists or was declared by multiple packs ({}). No declaration selected",
             "hbs: 차원 {}: 이미 있거나 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
             dimension.as_str(),
             names(packs)
         ),
-        UnitProblem::BaseMissing { pack, dimension } => format!(
+        UnitProblem::BaseMissing { pack, dimension } => crate::console_format!(
+            "hbs: pack {}: dimension {} has no unit with factor 1",
             "hbs: 팩 {}: 차원 {}에 배율이 1인 단위가 없다",
             pack.as_str(),
             dimension.as_str()
@@ -572,7 +664,10 @@ fn unit_problem(problem: &UnitProblem) -> String {
 /// 모르는 값`, a space and the value's `Debug` text (FB-2: the value is shown with it, not
 /// dropped; S2-CG decisions 13).
 fn unknown_problem(problem: &dyn std::fmt::Debug) -> String {
-    format!("hbs: 레지스트리 문제: 이 버전이 모르는 값 {problem:?}")
+    crate::console_format!(
+        "hbs: registry problem: Value unknown to this version {problem:?}",
+        "hbs: 레지스트리 문제: 이 버전이 모르는 값 {problem:?}"
+    )
 }
 
 /// Names joined with `, `.
@@ -649,6 +744,7 @@ mod tests {
 
     #[test]
     fn the_load_errors_have_the_words_of_20_9() {
+        crate::presentation::korean_transcript();
         let test = Path::new(TEST);
         assert_eq!(no_test_files(), "hbs: 테스트 파일이 없다");
         assert_eq!(
@@ -722,6 +818,7 @@ mod tests {
     // dropped or written without its brackets.
     #[test]
     fn the_refusals_of_preflight_have_the_words_of_20_9() {
+        crate::presentation::korean_transcript();
         for (kind, spelling, subject) in [
             (
                 PreflightKind::CannotSimulate,
@@ -789,6 +886,7 @@ mod tests {
 
     #[test]
     fn a_chain_error_names_its_file_and_shows_its_excerpt() {
+        crate::presentation::korean_transcript();
         let dut = Path::new(DUT);
         let ancestor = PathBuf::from(ANCESTOR);
         // The place is the excerpt's line and column, in the file the error names: an ancestor.
@@ -932,6 +1030,7 @@ mod tests {
 
     #[test]
     fn an_excerpt_line_marks_where_it_was_cut() {
+        crate::presentation::korean_transcript();
         let line = |cut_head, cut_tail| {
             let Some(excerpt) = excerpt("가 b", cut_head, cut_tail) else {
                 panic!("no excerpt");
@@ -945,6 +1044,7 @@ mod tests {
 
     #[test]
     fn the_facts_of_an_image_have_the_words_of_20_9() {
+        crate::presentation::korean_transcript();
         assert_eq!(image_unread("access denied"), "읽지 못했다: access denied");
         assert_eq!(image_path(r"..\a.elf"), r"경로 ..\a.elf를 쓸 수 없다");
         assert_eq!(image(&ImageError::Empty), "빈 파일");
@@ -1023,6 +1123,7 @@ mod tests {
 
     #[test]
     fn the_place_problems_have_the_words_of_20_9() {
+        crate::presentation::korean_transcript();
         assert_eq!(
             line_of(RegistryProblem::PlaceNotRead {
                 place: PackPlace::User
@@ -1117,6 +1218,7 @@ mod tests {
 
     #[test]
     fn the_problems_of_a_pack_s_files_name_the_file_in_its_folder() {
+        crate::presentation::korean_transcript();
         let finding = Diagnostic {
             severity: Severity::Error,
             layer: Layer::Structure,
@@ -1206,6 +1308,7 @@ mod tests {
 
     #[test]
     fn the_problems_of_packs_types_and_commands_have_the_words_of_20_9() {
+        crate::presentation::korean_transcript();
         let acme = type_name("acme");
         let other = type_name("acme2");
         let fan = TypeId {
@@ -1331,6 +1434,7 @@ mod tests {
 
     #[test]
     fn the_unit_problems_have_the_words_of_20_9() {
+        crate::presentation::korean_transcript();
         let acme = type_name("acme");
         let cases = [
             (
@@ -1390,6 +1494,7 @@ mod tests {
     /// than `Debug`.
     #[test]
     fn a_problem_this_build_does_not_know_is_shown_with_its_debug_text() {
+        crate::presentation::korean_transcript();
         assert_eq!(
             unknown_problem(&RegistryProblem::PlaceNotRead {
                 place: PackPlace::User

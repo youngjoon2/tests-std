@@ -74,8 +74,10 @@ pub fn check(
     let mut lines = Lines { out, failed: false };
     for test in loaded.plan.tests() {
         if let Some(reason) = test.skip {
-            let line = format!(
-                "[{STAGE}] 건너뜀({}): {}\n",
+            let stage = crate::presentation::label("Static check", STAGE);
+            let line = crate::console_format!(
+                "[{stage}] Skipped ({}): {}\n",
+                "[{stage}] 건너뜀({}): {}\n",
                 output::skipped(reason),
                 test.title
             );

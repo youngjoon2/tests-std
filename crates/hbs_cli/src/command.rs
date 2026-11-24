@@ -160,6 +160,28 @@ const HBT_SUFFIX: &str = ".hbt";
 const TEST: &str = "--test";
 const TAG: &str = "--tag";
 
+/// The global display option precedes the command. Command arguments stay byte-for-byte intact.
+pub fn command_language(
+    args: &[OsString],
+) -> Result<(hbs_schema::language::Language, &[OsString]), UsageError> {
+    if args.first().is_none_or(|a| a != "--lang") {
+        return Ok((hbs_schema::language::Language::English, args));
+    }
+    let raw = args
+        .get(1)
+        .ok_or(UsageError::Missing { option: "--lang" })?;
+    let selected = hbs_schema::language::Language::parse(text(raw)?).ok_or_else(|| {
+        UsageError::InvalidValue {
+            option: "--lang",
+            argument: raw.clone(),
+        }
+    })?;
+    if args.get(2).is_some_and(|a| a == "--lang") {
+        return Err(UsageError::Repeated { option: "--lang" });
+    }
+    Ok((selected, &args[2..]))
+}
+
 /// Reads the arguments after the program name (`std::env::args_os().skip(1)`) as a command
 /// (`hbs_cli.md` 3.3, 19.1 for `fmt`, 20.3 for `check` and `plan`). It reads no file and no
 /// environment variable. An argument that is not Unicode is refused with

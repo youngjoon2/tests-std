@@ -10,6 +10,7 @@ use std::{fs, io::Cursor};
 
 #[test]
 fn exact_confirmation_records_the_digest_and_a_changed_file_loses_admission() {
+    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
     let root = hbs_testkit::scratch_dir("n6-pack-trust");
     let project = root.join("project");
     support::copy_tree(&support::in_repository("fixtures/s3/demo"), &project);
@@ -81,6 +82,7 @@ fn exact_confirmation_records_the_digest_and_a_changed_file_loses_admission() {
 
 #[test]
 fn list_reads_versions_of_the_pinned_user_id_and_reports_each_place_without_writing() {
+    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
     let root = hbs_testkit::scratch_dir("n6-pack-places");
     let installed = root.join("installed");
     support::product_packs(&installed);
@@ -114,6 +116,7 @@ fn list_reads_versions_of_the_pinned_user_id_and_reports_each_place_without_writ
 
 #[test]
 fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator() {
+    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
     if support::supervised(
         "pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator",
     ) {
@@ -170,6 +173,7 @@ fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_si
 
 #[test]
 fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start() {
+    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
     if support::supervised(
         "pack_commands::bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start",
     ) {
@@ -188,6 +192,8 @@ fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_n
     let run = hbs_testkit::run_bounded(
         &executable,
         &[
+            "--lang".into(),
+            "ko".into(),
             "pack".into(),
             "enable".into(),
             project.join(".hbstudio/packs/demo").into_os_string(),
@@ -240,7 +246,13 @@ fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_n
                 assert!(!store.as_path().exists());
                 let run = hbs_testkit::run_bounded(
                     &executable,
-                    &["pack".into(), "test".into(), folder.into_os_string()],
+                    &[
+                        "--lang".into(),
+                        "ko".into(),
+                        "pack".into(),
+                        "test".into(),
+                        folder.into_os_string(),
+                    ],
                     &root,
                     b"",
                     support::PROGRAM,

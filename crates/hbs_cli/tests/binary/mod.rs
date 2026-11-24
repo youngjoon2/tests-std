@@ -155,7 +155,13 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
     ];
     let hbs = Path::new(env!("CARGO_BIN_EXE_hbs"));
     for (args, message, usage) in cases {
-        let ran = run_bounded(hbs, &args, &case, b"", PROGRAM);
+        let ran = run_bounded(
+            hbs,
+            &crate::support::korean_args(&args),
+            &case,
+            b"",
+            PROGRAM,
+        );
         assert_eq!(ran.exit_code, Some(2), "{args:?}");
         assert!(ran.stdout.is_empty(), "{args:?}: stdout {:?}", ran.stdout);
         assert_eq!(
@@ -178,7 +184,7 @@ fn a_load_error_of_the_run_ends_with_its_message_and_code_2() {
     let args = crate::support::arguments(&test, &case.join("board_a.dut.toml"), &out);
     let ran = run_bounded(
         Path::new(env!("CARGO_BIN_EXE_hbs")),
-        &args,
+        &crate::support::korean_args(&args),
         &case,
         b"",
         PROGRAM,
@@ -192,4 +198,44 @@ fn a_load_error_of_the_run_ends_with_its_message_and_code_2() {
     let read = format!("hbs: {}: 파일을 읽지 못했다: ", test.display());
     assert!(line.starts_with(&read), "{line}");
     assert!(!out.exists(), "{} was made", out.display());
+}
+
+#[test]
+fn console_language_selects_usage_and_preserves_argument_text() {
+    if supervised("binary::console_language_selects_usage_and_preserves_argument_text") {
+        return;
+    }
+    let case = case_folder();
+    let hbs = Path::new(env!("CARGO_BIN_EXE_hbs"));
+    for (args, diagnostic, usage) in [
+        (
+            vec!["원문"],
+            "hbs: unknown argument: 원문",
+            "Usage: hbs run ",
+        ),
+        (
+            vec!["--lang", "en", "원문"],
+            "hbs: unknown argument: 원문",
+            "Usage: hbs run ",
+        ),
+        (
+            vec!["--lang", "ko", "원문"],
+            "hbs: 알 수 없는 인자: 원문",
+            "사용법: hbs run ",
+        ),
+        (
+            vec!["--lang", "de", "원문"],
+            "hbs: invalid value for --lang: de",
+            "Usage: hbs [--lang en|ko]",
+        ),
+    ] {
+        let result = run_bounded(hbs, &words(&args), &case, b"", PROGRAM);
+        assert_eq!(result.exit_code, Some(2));
+        assert!(result.stdout.is_empty());
+        let text = String::from_utf8(result.stderr).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], diagnostic);
+        assert!(lines[1].starts_with(usage), "{text}");
+    }
 }
