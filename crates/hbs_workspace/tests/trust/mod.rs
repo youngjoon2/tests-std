@@ -67,7 +67,7 @@ fn exact_pin_and_machine_record_control_user_admission_without_changing_product_
     assert!(admission.trust_problem().is_none());
     assert_eq!(
         admission.snapshot().content.hex(),
-        "237a253d8e8267b4134aed97c35a123ddd6fa57204099786784b8c8e4198e147"
+        "68cab0fdbe2de5283597bcbf3fbdcbc5b3ce4d1b212efcb6ae84402fa93a16a7"
     );
     assert!(admission.snapshot().registry.problems().iter().any(|p|matches!(p,RegistryProblem::Place(PlaceProblem::NotPinned{place:PackPlace::User,folder}) if folder.contains("unlisted"))));
     let selected = admission

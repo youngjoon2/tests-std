@@ -252,6 +252,7 @@ vocabulary! {
     AgentWarning => ("Agent warning", "에이전트 경고"),
     AgentError => ("Agent error", "에이전트 오류"),
     ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
+    CannotConvert => ("Cannot convert", "변환할 수 없음"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

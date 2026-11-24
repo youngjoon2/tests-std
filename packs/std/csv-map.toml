@@ -1,0 +1,8 @@
+version = 1
+
+[[command]]
+names = ["Wait", "WaitTime"]
+kind = "wait"
+member = "wait"
+role = "none"
+params = { waitTime = "duration_ms" }

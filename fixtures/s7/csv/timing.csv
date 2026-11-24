@@ -1,0 +1,5 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+2,1,WaitTime,waitTime=50,100,
+1,2,Wait,waitTime=12,0,
+1,2,Wait,waitTime=8,0,
+2,2,Wait,,9,

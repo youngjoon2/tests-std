@@ -17,7 +17,7 @@ use hbs_schema::fixtures::type_name;
 use crate::support::{make, remove, scratch, write};
 
 /// The table holds the std pack once, with the version of `packs/std/pack.toml` and the pack
-/// digest `registry.txt` computed by hand (block `pack std 0.4.0`, `sha256sum` and
+/// digest `registry.txt` computed by hand (block `pack std 0.5.0`, `sha256sum` and
 /// `Get-FileHash`). Slips: a table digest of other bytes (std would be unverified), a version
 /// left behind by a revision of the manifest.
 #[test]
@@ -26,14 +26,14 @@ fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
         panic!("one product pack: {PRODUCT_PACK_TABLE:?}");
     };
     assert_eq!(std.id, "std");
-    assert_eq!(std.version, "0.4.0");
+    assert_eq!(std.version, "0.5.0");
     let manifest = std::fs::read_to_string(product_place().join("std/pack.toml")).unwrap();
     assert!(
         manifest
             .lines()
             .any(|line| line == format!("version = \"{}\"", std.version))
     );
-    let golden = include_str!("../../../../fixtures/s4/transport/std.digests");
+    let golden = include_str!("../../../../fixtures/s7/csv/std.digests");
     let mut lines = golden.lines();
     assert_eq!(lines.next(), Some("hbs-conformance-digests 1"));
     let mut files = 0;
@@ -52,7 +52,7 @@ fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
             other => panic!("{other:?}"),
         }
     }
-    assert_eq!(files, 7);
+    assert_eq!(files, 8);
     assert_eq!(
         product_state(&type_name("std"), "0.3.0", Some(&digest_std_pack())),
         PackState::ProductUnverified
@@ -70,15 +70,15 @@ fn only_the_id_the_version_and_the_digest_of_an_entry_are_product() {
     };
     let std = type_name("std");
     assert_eq!(
-        product_state(&std, "0.4.0", Some(&digest)),
+        product_state(&std, "0.5.0", Some(&digest)),
         PackState::Product
     );
     for (id, version, digest, why) in [
         ("std", "0.3.1", Some(&digest), "version"),
         ("std", "0.2.0", Some(&digest), "old version"),
-        ("std2", "0.4.0", Some(&digest), "id"),
-        ("std", "0.4.0", Some(&other), "digest"),
-        ("std", "0.4.0", None, "no digest"),
+        ("std2", "0.5.0", Some(&digest), "id"),
+        ("std", "0.5.0", Some(&other), "digest"),
+        ("std", "0.5.0", None, "no digest"),
     ] {
         assert_eq!(
             product_state(&type_name(id), version, digest),
@@ -120,6 +120,7 @@ fn copy_std(place: &Path, folder: &str) {
         "types/console.type.toml",
         "types/can.type.toml",
         "types/raw.type.toml",
+        "csv-map.toml",
     ] {
         write(&to.join(relative), read(&from.join(relative)));
     }
@@ -174,7 +175,7 @@ fn a_copy_of_the_std_pack_is_product_until_a_listed_byte_the_version_or_the_id_d
     copy_std(&place, "std");
     replace_once(
         &place.join("std").join("pack.toml"),
-        "version = \"0.4.0\"",
+        "version = \"0.5.0\"",
         "version = \"0.3.1\"",
     );
     assert_eq!(state_in(&place), PackState::ProductUnverified);

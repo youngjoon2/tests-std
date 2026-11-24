@@ -1741,3 +1741,7 @@ S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet�
 [손 탐침 대화록](../../fixtures/s5/debugger/native-probe.transcript) · [실행 선언](../../fixtures/s5/debugger/native-rsp/pack.toml)
 
 Registry::from_static_declarations는 장비 타입·단위·고정 주판·명령·벤더 선언과 충돌을 받아 정적 레지스트리를 조립한다. 지식 사본에 포함된 선언만 계산에 쓴다.
+
+## 테스트 문서의 CSV 형식
+
+선택한 팩이 선언한 CSV 명령 대응표를 순수 데이터로 제공한다. 별칭, 종류, 역할과 인자는 [CSV 형식 계약](scenario-csv.md)에 따른다.

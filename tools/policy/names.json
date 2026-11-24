@@ -13,9 +13,7 @@
   "terms": [
     { "hex": "68696c62656e6368", "case": "insensitive", "why": "the old external runner's name (design D1); also covers the two deleted crate names" },
     { "text": "SlotKey", "case": "sensitive", "why": "old vocabulary (design 12, stage 0)" },
-    { "text": "WindowTime", "case": "sensitive", "why": "old vocabulary (design 12, stage 0)" },
     { "text": "window_time", "case": "sensitive", "why": "old vocabulary (design 12, stage 0)" },
-    { "regex": "(?<![A-Za-z0-9_])Sequence(?![A-Za-z0-9_])", "case": "sensitive", "why": "old CSV column name (design 12, stage 0)" },
     { "regex": "(?<![A-Za-z0-9_])HC-[0-9]{3}(?![0-9])", "case": "sensitive", "why": "old assumption registry id (design 12, stage 0)" },
     { "regex": "문서 0[1-5] ?§", "case": "sensitive", "why": "old handover document citation form (design 12, stage 0)" },
     { "regex": "(?<![A-Za-z0-9_])doc(?:ument)?s? ?0[1-5](?![0-9])", "case": "insensitive", "why": "old handover document citation form, English (design 12, stage 0)" },
