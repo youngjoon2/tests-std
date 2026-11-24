@@ -1,5 +1,6 @@
 //! ACP v1 message bodies written by Studio (contract 42).
 pub mod config;
+pub mod names;
 use serde_json::{Value, json};
 pub fn initialize() -> Value {
     json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}})
@@ -57,4 +58,40 @@ pub fn permission_reply(selected: Option<&str>) -> Value {
 }
 pub fn cancel(id: &str) -> Value {
     json!({"sessionId":id})
+}
+
+/// These serializers retain raw vendor metadata and prompt blocks, including numeric spelling.
+pub fn new_session(
+    cwd: &str,
+    servers: &[Value],
+    meta: Option<&serde_json::value::RawValue>,
+) -> serde_json::Result<Box<serde_json::value::RawValue>> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct NewSession<'a> {
+        cwd: &'a str,
+        mcp_servers: &'a [Value],
+        #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+        meta: Option<&'a serde_json::value::RawValue>,
+    }
+    serde_json::value::to_raw_value(&NewSession {
+        cwd,
+        mcp_servers: servers,
+        meta,
+    })
+}
+pub fn prompt(
+    session: &str,
+    blocks: &[Box<serde_json::value::RawValue>],
+) -> serde_json::Result<Box<serde_json::value::RawValue>> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Prompt<'a> {
+        session_id: &'a str,
+        prompt: &'a [Box<serde_json::value::RawValue>],
+    }
+    serde_json::value::to_raw_value(&Prompt {
+        session_id: session,
+        prompt: blocks,
+    })
 }

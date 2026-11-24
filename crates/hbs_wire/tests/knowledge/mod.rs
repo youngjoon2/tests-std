@@ -95,3 +95,14 @@ fn structural_private_fields_a_duplicate_or_an_unknown_version_are_refused() {
         assert!(Snapshot::decode(bad.as_bytes()).is_err());
     }
 }
+
+#[test]
+fn each_declaration_value_and_nonempty_static_input_matches_the_hand_wire_bytes() {
+    let bytes = include_bytes!("../../../../fixtures/s6/knowledge/all-declarations-v2.json");
+    let snapshot = Snapshot::decode(bytes).unwrap();
+    assert_eq!(snapshot.encode().unwrap(), bytes);
+    assert_eq!(
+        serde_json::to_vec(&snapshot.page(0).unwrap()).unwrap(),
+        include_bytes!("../../../../fixtures/s6/knowledge/all-declarations-page-v2.json")
+    );
+}

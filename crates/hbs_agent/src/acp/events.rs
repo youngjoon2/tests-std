@@ -1,6 +1,7 @@
 use super::*;
 use futures::Stream;
 use hbs_rpc::{MessageKind, Outcome};
+use hbs_wire::acp::names as acp_names;
 use std::{
     pin::Pin,
     task::{Context, Poll},
@@ -28,7 +29,7 @@ impl Events {
         let mut state = lock(&shared);
         state.refresh_turn();
         match &message.kind {
-            MessageKind::Notification { method } if method == "session/update" => {
+            MessageKind::Notification { method } if method == acp_names::SESSION_UPDATE => {
                 let event = wire::update_event(message, state.expected_session());
                 if let Event::Update {
                     kind: UpdateKind::Known(kind),
@@ -46,7 +47,10 @@ impl Events {
                     kind: UpdateKind::Known(kind),
                     message,
                 } = &event
-                    && matches!(kind.as_str(), "tool_call" | "tool_call_update")
+                    && matches!(
+                        kind.as_str(),
+                        acp_names::TOOL_CALL_PATH | acp_names::TOOL_CALL_UPDATE
+                    )
                     && let Some(active) = &mut state.active
                 {
                     active.scopes.remember(wire::update_scope(message));
@@ -60,18 +64,18 @@ impl Events {
                 {
                     return Ok(Some(Event::InactiveMessage(message)));
                 }
-                if state.peer_ids.contains_key(id) {
-                    return Ok(Some(Event::DuplicateRequest(message)));
-                }
-                if state.peer_ids.len() >= MAX_PEER_REQUESTS || state.next_token == u64::MAX {
-                    state.phase = Phase::Failed;
-                    if let Some(connection) = &state.connection {
-                        connection.close_stdin();
+                let next_token = state.next_token;
+                if let Some(event) = register_request(&mut state.peer_ids, next_token, id, &message)
+                {
+                    if matches!(event, Event::RequestLimit(_)) {
+                        state.phase = Phase::Failed;
+                        if let Some(connection) = &state.connection {
+                            connection.close_stdin();
+                        }
                     }
-                    return Ok(Some(Event::RequestLimit(message)));
+                    return Ok(Some(event));
                 }
-                state.peer_ids.insert(id.clone(), None);
-                if method != "session/request_permission" {
+                if method != acp_names::SESSION_REQUEST_PERMISSION {
                     let error = wire::value(hbs_wire::acp::failure(-32601, "Method not found"))?;
                     let receipt = state.connection()?.respond(id, Outcome::Error(&error));
                     let receipt = state.track_reply(id.clone(), receipt);
@@ -90,7 +94,10 @@ impl Events {
                 state.next_token += 1;
                 let read = wire::session_id(&message).and_then(|received| {
                     if state.expected_session().as_ref() != Some(&received) {
-                        return Err(wire::invalid("params.sessionId", InvalidKind::InvalidValue));
+                        return Err(wire::invalid(
+                            acp_names::PARAMS_SESSION_ID,
+                            InvalidKind::InvalidValue,
+                        ));
                     }
                     wire::permission(&message, token)
                 });
@@ -232,5 +239,51 @@ impl Stream for Events {
                 Err(error) => return Poll::Ready(Some(Event::PolicyError { error, message })),
             }
         }
+    }
+}
+
+fn register_request(
+    ids: &mut BTreeMap<Id, Option<WriteReceipt>>,
+    next_token: u64,
+    id: &Id,
+    message: &Message,
+) -> Option<Event> {
+    if ids.contains_key(id) {
+        return Some(Event::DuplicateRequest(message.clone()));
+    }
+    if ids.len() >= MAX_PEER_REQUESTS || next_token == u64::MAX {
+        return Some(Event::RequestLimit(message.clone()));
+    }
+    ids.insert(id.clone(), None);
+    None
+}
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+    #[test]
+    fn duplicate_requests_and_capacity_refusals_do_not_displace_an_active_id() {
+        let message = Message::parse(include_bytes!(
+            "../../../../fixtures/s6/acp/id-only-permission.json"
+        ))
+        .unwrap();
+        let mut ids = BTreeMap::new();
+        for i in 0..MAX_PEER_REQUESTS {
+            assert!(register_request(&mut ids, 1, &Id::Number(i.to_string()), &message).is_none());
+        }
+        assert!(matches!(
+            register_request(&mut ids, 1, &Id::Number("0".into()), &message),
+            Some(Event::DuplicateRequest(_))
+        ));
+        assert!(matches!(
+            register_request(&mut ids, 1, &Id::Number("100".into()), &message),
+            Some(Event::RequestLimit(_))
+        ));
+        assert_eq!(ids.len(), MAX_PEER_REQUESTS);
+        ids.remove(&Id::Number("0".into()));
+        assert!(matches!(
+            register_request(&mut ids, u64::MAX, &Id::Number("0".into()), &message),
+            Some(Event::RequestLimit(_))
+        ));
+        assert!(register_request(&mut ids, 1, &Id::Number("0".into()), &message).is_none());
     }
 }

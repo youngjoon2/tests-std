@@ -2,6 +2,7 @@
 use crate::acp::{wire, *};
 use hbs_rpc::Message;
 use hbs_rpc::MessageKind;
+use hbs_wire::acp::names as acp_names;
 
 pub struct ReplayDecoder {
     session: String,
@@ -19,11 +20,13 @@ impl ReplayDecoder {
     pub fn event(&mut self, json: &str) -> Result<Event, hbs_rpc::Error> {
         let message = Message::parse(json.as_bytes())?;
         Ok(match &message.kind {
-            MessageKind::Notification { method } if method == "session/update" => {
+            MessageKind::Notification { method } if method == acp_names::SESSION_UPDATE => {
                 wire::update_event(message, Some(self.session.clone()))
             }
             MessageKind::Notification { .. } => Event::UnknownNotification(message),
-            MessageKind::Request { method, .. } if method == "session/request_permission" => {
+            MessageKind::Request { method, .. }
+                if method == acp_names::SESSION_REQUEST_PERMISSION =>
+            {
                 let token = PermissionToken(self.next_token);
                 let Some(next) = self.next_token.checked_add(1) else {
                     return Ok(Event::RequestLimit(message));
@@ -31,7 +34,10 @@ impl ReplayDecoder {
                 self.next_token = next;
                 let read = wire::session_id(&message).and_then(|id| {
                     if id != self.session {
-                        return Err(wire::invalid("params.sessionId", InvalidKind::InvalidValue));
+                        return Err(wire::invalid(
+                            acp_names::PARAMS_SESSION_ID,
+                            InvalidKind::InvalidValue,
+                        ));
                     }
                     wire::permission(&message, token)
                 });

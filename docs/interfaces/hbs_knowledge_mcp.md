@@ -21,3 +21,32 @@
 `check`와 `plan`은 받은 UTF-8 원문을 그대로 해시하고 같은 문서 파서·정적 계획기로 검사한다. `source_digest`는 BOM·줄 끝을 포함한 원문의 SHA-256이고, `registry_digest`와 `registry_generation`은 대화 시점 레지스트리의 값이다. 진단에는 종류·심각도·층·반열린 바이트 범위·원문 조각이 있다. `plan`은 여기에 표준 계획 텍스트와 파일 준비·테스트·정리별 시간선을 더한다. 동작 길이와 조건 성립 시각은 미정이며 반복은 펼치지 않는다.
 
 한 번에 테스트 한 파일만 받는다. 외부 import, 다른 프로필과 그룹 본문이 필요하면 계획기에 해당 입력이 없다는 진단이 보인다. RPC 프레임 한도와 원문 2,097,152바이트, 물리 줄 본문 65,536바이트 한도를 각각 적용한다. [stdio 기준 입력](../../fixtures/s6/knowledge/static-v2.jsonl)은 같은 CRLF 원문의 진단과 5 ms 계획을 읽는다.
+
+### 지식 판 2의 멤버
+
+스냅샷 머리는 순서대로 snapshot_version(2), registry_generation, registry_digest, selected_profile이다. entries와 선택적인 static_input이 따른다. 쪽 응답은 같은 머리에 offset, total, next_offset, entries가 붙는다. 끝의 next_offset은 null이다. 손 기준은 fixtures/s6/knowledge의 all-declarations-v2.json과 all-declarations-page-v2.json이다.
+
+| entries의 kind | 선언별 멤버 |
+|---|---|
+| device_type | id, title, help, groups |
+| command | id, category, title, help, parameters, outputs, needs_groups, effects, unresolved_effect_lines |
+| role | name, device_type, needs, bound(true·false·null) |
+| limit | name, minimum, maximum |
+| rail | name, nominal, minimum, maximum, max_current |
+| feature | name |
+| variable | name, value |
+
+parameters의 각 항목은 name, value_type, required, primary, limit, help, default, range를 담는다. range는 양 끝 값 둘 또는 null이다. outputs는 name, value_type, unit, origin, class다. 선언 값은 type과 value로 적는다. text·integer·quantity·word·unit·role의 value는 문자열, boolean은 참·거짓, bytes는 0~255 정수의 배열이다. withheld에는 value가 없다.
+
+| static_input의 멤버 | 값 |
+|---|---|
+| units | pack과 units를 담은 객체의 배열. 안쪽 원소는 [기호, 차원, 계수 문자열] |
+| pins | [타입 이름, 주판]의 배열 |
+| devices | id, per_channel, safe, limits, groups, verbs, readings, streams. safe는 none 또는 fixed·by_role 선언 |
+| commands | name, major, kind, source, params, groups, timing, typical, poll_period, effects, pair, outputs |
+| vendors | pack, driver, device_type, vendor, action, params |
+| conflicts | device_type, vendor, action, packs |
+| profile | 선택이 없으면 null. links의 각 항목은 role, feeds, switches, limits([이름, 한계] 쌍), safe를 갖는다. safe_order와 allow_unguarded([역할, 벤더 또는 null, 동작] 쌍의 배열)도 포함한다. |
+| unavailable | 정적 의미를 제공하지 못한 이름·이유의 배열 |
+
+check와 plan의 응답 본문은 source_digest, registry_digest, registry_generation, selected_profile, diagnostics, unavailable이다. diagnostics 원소는 severity, layer, kind, message, range([시작, 끝] 바이트), excerpt다. plan에는 원문 계획 문자열 plan과 timeline이 더 있다. timeline은 setup, tests, teardown이며 각 테스트에는 title, line, skipped, watches, setup, body, teardown이 있다. 각 단계는 line, range, item을 갖는다. item의 블록은 parts로 중첩되며 길이는 nanoseconds 또는 unknown(슬롯이면 slot 포함)이다. check-result-v2.json과 plan-result-v2.json은 같은 CRLF 입력의 손 기준이다. 미등록 도구의 프로토콜 오류는 unknown-tool-v2.json에 있다.

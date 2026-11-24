@@ -146,3 +146,45 @@ pub fn failure(id: Option<&RawValue>, fault: Fault) -> String {
     let body = json!({"code":fault.code,"message":fault.message,"data":fault.detail});
     format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{body}}}"#)
 }
+
+pub mod names {
+    pub const ARGUMENTS: &str = "arguments";
+    pub const BODY: &str = "body";
+    pub const BOUND: &str = "bound";
+    pub const CODE: &str = "code";
+    pub const CONTENT: &str = "content";
+    pub const DATA: &str = "data";
+    pub const DIAGNOSTICS: &str = "diagnostics";
+    pub const ENTRIES: &str = "entries";
+    pub const ERROR: &str = "error";
+    pub const EXCERPT: &str = "excerpt";
+    pub const INITIALIZE: &str = "initialize";
+    pub const ITEM: &str = "item";
+    pub const KIND: &str = "kind";
+    pub const LENGTH: &str = "length";
+    pub const LINE: &str = "line";
+    pub const NAME: &str = "name";
+    pub const NANOSECONDS: &str = "nanoseconds";
+    pub const NEXT_OFFSET: &str = "next_offset";
+    pub const NOTIFICATIONS_INITIALIZED: &str = "notifications/initialized";
+    pub const OFFSET: &str = "offset";
+    pub const PARAMS: &str = "params";
+    pub const PING: &str = "ping";
+    pub const PLAN: &str = "plan";
+    pub const PROTOCOL_VERSION: &str = "protocolVersion";
+    pub const RANGE: &str = "range";
+    pub const REGISTRY_DIGEST: &str = "registry_digest";
+    pub const REGISTRY_GENERATION: &str = "registry_generation";
+    pub const RESULT: &str = "result";
+    pub const SOURCE_DIGEST: &str = "source_digest";
+    pub const TESTS: &str = "tests";
+    pub const TEXT: &str = "text";
+    pub const TIMELINE: &str = "timeline";
+    pub const TOOLS: &str = "tools";
+    pub const TOOLS_CALL: &str = "tools/call";
+    pub const TOOLS_LIST: &str = "tools/list";
+    pub const TOTAL: &str = "total";
+    pub const UNKNOWN: &str = "unknown";
+    pub const VALUE: &str = "value";
+    pub const VERB: &str = "verb";
+}

@@ -1,0 +1,7 @@
+hbs-transcript 1
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocolVersion":1,"agentCapabilities":{}}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"session/new","params":{"cwd":%EDIT_DIR%,"mcpServers":[]}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"sessionId":"example"}}
+> {"jsonrpc":"2.0","id":"rpc:3","method":"session/prompt","params":{"sessionId":"example","prompt":[{"type":"text","text":"Review"}]}}
+! exit 7

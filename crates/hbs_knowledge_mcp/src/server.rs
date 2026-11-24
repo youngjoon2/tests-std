@@ -22,11 +22,11 @@ struct Session {
 }
 impl Session {
     fn request(&mut self, method: &str, p: mcp::Params) -> Result<Value, Fault> {
-        if method == "ping" {
+        if method == mcp::names::PING {
             mcp::empty(&p)?;
             return Ok(json!({}));
         }
-        if method == "initialize" {
+        if method == mcp::names::INITIALIZE {
             if self.phase != Phase::New {
                 return Err(Fault::new(-32010, "Initialization already attempted"));
             }
@@ -36,13 +36,13 @@ impl Session {
             self.phase = Phase::AwaitingInitialized;
             return Ok(reply);
         }
-        if !matches!(method, "tools/list" | "tools/call") {
+        if !matches!(method, mcp::names::TOOLS_LIST | mcp::names::TOOLS_CALL) {
             return Err(Fault::new(-32601, "Method not found"));
         }
         if self.phase != Phase::Ready {
             return Err(Fault::new(-32010, "Initialization incomplete"));
         }
-        if method == "tools/list" {
+        if method == mcp::names::TOOLS_LIST {
             mcp::empty(&p)?;
             return Ok(mcp::tool_list());
         }
@@ -96,9 +96,9 @@ impl Session {
         };
         match &message.kind {
             MessageKind::Notification { method } => {
-                match mcp::params(message.field("params")) {
+                match mcp::params(message.field(mcp::names::PARAMS)) {
                     Ok(p)
-                        if method == "notifications/initialized"
+                        if method == mcp::names::NOTIFICATIONS_INITIALIZED
                             && self.phase == Phase::AwaitingInitialized
                             && mcp::empty(&p).is_ok() =>
                     {
@@ -136,10 +136,10 @@ impl Session {
                         Fault::new(-32600, "Missing request id"),
                     )));
                 };
-                let result = match mcp::params(message.field("params")) {
+                let result = match mcp::params(message.field(mcp::names::PARAMS)) {
                     Ok(p) => self.request(method, p),
                     Err(fault) => {
-                        if method == "initialize" && self.phase == Phase::New {
+                        if method == mcp::names::INITIALIZE && self.phase == Phase::New {
                             self.phase = Phase::Failed;
                         }
                         Err(fault)

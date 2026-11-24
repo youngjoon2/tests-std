@@ -1,5 +1,6 @@
 //! ACP v1. Drive [`Events`] alongside all operation futures, even when idle.
 //! No executor, retry, timeout, credential access or filesystem IO is installed.
+use hbs_wire::acp::names as acp_names;
 mod display;
 mod events;
 pub use display::*;
@@ -194,7 +195,9 @@ impl Client {
         }
         let params = wire::initialize_params()?;
         state.phase = Phase::Initializing;
-        let pending = state.connection()?.request("initialize", Some(&params));
+        let pending = state
+            .connection()?
+            .request(acp_names::INITIALIZE, Some(&params));
         let observer = Arc::downgrade(&self.state);
         let guard = StartupGuard {
             observer: observer.clone(),
@@ -245,7 +248,7 @@ impl Client {
         let open_stamp = state.config_stamp.clone();
         let pending = state
             .connection()?
-            .request("session/new", Some(&params))
+            .request(acp_names::SESSION_NEW, Some(&params))
             .map(|p| p.boxed().shared());
         state.opening_response = pending.as_ref().ok().cloned();
         let observer = Arc::downgrade(&self.state);
@@ -380,7 +383,7 @@ impl Client {
         let params = wire::prompt(blocks, &session.id)?;
         let pending = state
             .connection()?
-            .request("session/prompt", Some(&params))?
+            .request(acp_names::SESSION_PROMPT, Some(&params))?
             .boxed()
             .shared();
         state.active = Some(Active {
@@ -562,7 +565,9 @@ fn cancel(state: &mut State) -> Result<BoxFuture<'static, Cancellation>, Error> 
         .as_ref()
         .ok_or_else(|| Error::new(ErrorKind::WrongPhase))?;
     let body = wire::value(hbs_wire::acp::cancel(&session.id))?;
-    let notification = state.connection()?.notify("session/cancel", Some(&body));
+    let notification = state
+        .connection()?
+        .notify(acp_names::SESSION_CANCEL, Some(&body));
     let tokens: Vec<_> = state.permissions.keys().copied().collect();
     let mut replies = Vec::new();
     for token in tokens {

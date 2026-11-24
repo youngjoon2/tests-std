@@ -1,6 +1,7 @@
 //! Read-only presentation values. Decode on the caller's background event path.
 use super::{Event, Invalid, UpdateKind};
 use hbs_rpc::RawValue;
+use hbs_wire::acp::names as acp_names;
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -76,16 +77,16 @@ pub enum ToolKind {
 impl ToolKind {
     pub(super) fn parse(v: &str) -> Self {
         match v {
-            "read" => ToolKind::Read,
-            "edit" => ToolKind::Edit,
-            "delete" => ToolKind::Delete,
-            "move" => ToolKind::Move,
-            "search" => ToolKind::Search,
-            "execute" => ToolKind::Execute,
-            "think" => ToolKind::Think,
-            "fetch" => ToolKind::Fetch,
-            "switch_mode" => ToolKind::SwitchMode,
-            "other" => ToolKind::Other,
+            acp_names::READ => ToolKind::Read,
+            acp_names::EDIT => ToolKind::Edit,
+            acp_names::DELETE => ToolKind::Delete,
+            acp_names::MOVE => ToolKind::Move,
+            acp_names::SEARCH => ToolKind::Search,
+            acp_names::EXECUTE => ToolKind::Execute,
+            acp_names::THINK => ToolKind::Think,
+            acp_names::FETCH => ToolKind::Fetch,
+            acp_names::SWITCH_MODE => ToolKind::SwitchMode,
+            acp_names::OTHER => ToolKind::Other,
             _ => ToolKind::Unknown(v.to_owned()),
         }
     }

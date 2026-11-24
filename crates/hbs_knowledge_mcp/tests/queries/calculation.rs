@@ -1,11 +1,12 @@
 use crate::exchange;
 use hbs_knowledge_mcp::{Snapshot, project};
+use hbs_wire::knowledge::mcp::names;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn payload(reply: &Value) -> Value {
     serde_json::from_str(
-        reply["result"]["content"][0]["text"]
+        reply[names::RESULT][names::CONTENT][0][names::TEXT]
             .as_str()
             .unwrap_or_else(|| panic!("{reply}")),
     )
@@ -22,7 +23,7 @@ fn conversation(snapshot: Snapshot, tool: &str, text: &str) -> Value {
     .unwrap_or_else(|| panic!("No hand request for {tool}"));
     let mut call: Value =
         serde_json::from_str(sample).unwrap_or_else(|e| panic!("Invalid hand request: {e}"));
-    call["params"]["arguments"]["text"] = json!(text);
+    call[names::PARAMS][names::ARGUMENTS][names::TEXT] = json!(text);
     let replies = exchange(Ok(snapshot), &format!("{handshake}\n{call}\n"))
         .unwrap_or_else(|e| panic!("Protocol exchange failed: {e}"));
     replies[1].clone()
@@ -35,12 +36,12 @@ fn typed_snapshot_binds_pack_units_and_dut_limits_after_roundtrip() {
     let snapshot = Snapshot::decode(&snapshot.encode().unwrap()).unwrap();
     let text = "uses demo.fan cooler\n\ntest Fan\n  cooler.set_speed speed=3500rpm\n";
     let invalid = payload(&conversation(snapshot.clone(), "check", text));
-    let trouble = invalid["diagnostics"].as_array().unwrap();
+    let trouble = invalid[names::DIAGNOSTICS].as_array().unwrap();
     assert!(
-        trouble.iter().any(
-            |d| d["excerpt"].as_str().is_some_and(|s| s.contains("3500"))
-                && d["kind"].as_str().is_some_and(|s| s.contains("limit"))
-        ),
+        trouble.iter().any(|d| d[names::EXCERPT]
+            .as_str()
+            .is_some_and(|s| s.contains("3500"))
+            && d[names::KIND].as_str().is_some_and(|s| s.contains("limit"))),
         "{invalid}"
     );
     let valid = payload(&conversation(
@@ -49,15 +50,17 @@ fn typed_snapshot_binds_pack_units_and_dut_limits_after_roundtrip() {
         &text.replace("3500", "1200"),
     ));
     assert_eq!(
-        valid["timeline"]["tests"][0]["body"][0]["item"]["verb"], "set_speed",
+        valid[names::TIMELINE][names::TESTS][0][names::BODY][0][names::ITEM][names::VERB],
+        "set_speed",
         "{valid}"
     );
     assert_eq!(
-        valid["timeline"]["tests"][0]["body"][0]["item"]["length"]["unknown"],
+        valid[names::TIMELINE][names::TESTS][0][names::BODY][0][names::ITEM][names::LENGTH]
+            [names::UNKNOWN],
         "action"
     );
-    assert_ne!(valid["source_digest"], invalid["source_digest"]);
-    assert_eq!(valid["registry_digest"], registry.content.as_str());
+    assert_ne!(valid[names::SOURCE_DIGEST], invalid[names::SOURCE_DIGEST]);
+    assert_eq!(valid[names::REGISTRY_DIGEST], registry.content.as_str());
 }
 #[test]
 fn line_budget_is_bytes_without_bom_or_crlf_and_missing_declarations_are_named() {
@@ -66,7 +69,7 @@ fn line_budget_is_bytes_without_bom_or_crlf_and_missing_declarations_are_named()
     ))
     .unwrap();
     assert_eq!(
-        conversation(old, "plan", "test Example\n")["error"]["code"],
+        conversation(old, "plan", "test Example\n")[names::ERROR][names::CODE],
         -32020
     );
     let current = Snapshot::decode(include_bytes!(
@@ -74,10 +77,10 @@ fn line_budget_is_bytes_without_bom_or_crlf_and_missing_declarations_are_named()
     ))
     .unwrap();
     let limit = format!("\u{feff}#{}\r\n", "a".repeat(65_535));
-    assert!(conversation(current.clone(), "check", &limit)["result"].is_object());
+    assert!(conversation(current.clone(), "check", &limit)[names::RESULT].is_object());
     let bad = conversation(current, "check", &limit.replace("#", "#가"));
-    assert_eq!(bad["error"]["code"], -32013);
-    assert_eq!(bad["error"]["data"], json!([1, 65_536]));
+    assert_eq!(bad[names::ERROR][names::CODE], -32013);
+    assert_eq!(bad[names::ERROR][names::DATA], json!([1, 65_536]));
 }
 
 #[test]
@@ -88,15 +91,15 @@ fn an_import_outside_the_snapshot_retains_its_exact_source_location() {
     .unwrap();
     let text = "import 'groups/power.hbt'\ntest Example\n  wait 1 ms\n";
     let body = payload(&conversation(snapshot, "plan", text));
-    let diagnostic = body["diagnostics"]
+    let diagnostic = body[names::DIAGNOSTICS]
         .as_array()
         .unwrap()
         .iter()
-        .find(|d| d["kind"] == "import-missing")
+        .find(|d| d[names::KIND] == "import-missing")
         .unwrap();
-    let range = diagnostic["range"].as_array().unwrap();
+    let range = diagnostic[names::RANGE].as_array().unwrap();
     let start = usize::try_from(range[0].as_u64().unwrap()).unwrap();
     let end = usize::try_from(range[1].as_u64().unwrap()).unwrap();
-    assert_eq!(diagnostic["excerpt"], &text[start..end]);
+    assert_eq!(diagnostic[names::EXCERPT], &text[start..end]);
     assert!(text[start..end].contains("groups/power.hbt"));
 }

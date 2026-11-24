@@ -1,6 +1,7 @@
 use super::types::*;
 use hbs_rpc::{Message, MessageKind, ObjectError, RawValue, object_fields};
 use hbs_wire::acp;
+use hbs_wire::acp::names as acp_names;
 use std::collections::{BTreeMap, BTreeSet};
 mod display;
 mod replay;
@@ -63,18 +64,18 @@ pub(super) fn session_params(cwd: &str, options: &SessionOptions) -> Result<Box<
     let mut servers = Vec::new();
     for server in &options.mcp_servers {
         if !server.command.is_absolute() {
-            return Err(option_error("mcpServers[].command"));
+            return Err(option_error(acp_names::MCP_SERVERS_COMMAND));
         }
         let command = server
             .command
             .to_str()
-            .ok_or_else(|| option_error("mcpServers[].command"))?;
+            .ok_or_else(|| option_error(acp_names::MCP_SERVERS_COMMAND))?;
         let args = server
             .args
             .iter()
             .map(|arg| {
                 arg.to_str()
-                    .ok_or_else(|| option_error("mcpServers[].args[]"))
+                    .ok_or_else(|| option_error(acp_names::MCP_SERVERS_ARGS))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let env: Vec<_> = server
@@ -84,22 +85,15 @@ pub(super) fn session_params(cwd: &str, options: &SessionOptions) -> Result<Box<
             .collect();
         servers.push(acp::server(&server.name, command, &args, &env));
     }
-    let cwd = serde_json::to_string(cwd).map_err(|_| option_error("cwd"))?;
-    let servers = serde_json::to_string(&servers).map_err(|_| option_error("mcpServers"))?;
-    let meta = options
-        .meta
-        .as_ref()
-        .map(|m| format!(r#", "_meta":{}"#, m.get()))
-        .unwrap_or_default();
-    RawValue::from_string(format!(r#"{{"cwd":{cwd},"mcpServers":{servers}{meta}}}"#))
-        .map_err(|_| option_error("session/new"))
+    acp::new_session(cwd, &servers, options.meta.as_deref())
+        .map_err(|_| option_error(acp_names::SESSION_NEW))
 }
 pub(super) fn result(message: &Message, operation: Operation) -> Result<Fields<'_>, Error> {
     if matches!(message.kind, MessageKind::Response { is_error: true, .. }) {
         let authentication_required = message
-            .field("error")
+            .field(acp_names::ERROR)
             .and_then(|e| object_fields(e).ok())
-            .and_then(|f| f.get("code").map(|v| v.get() == "-32000"))
+            .and_then(|f| f.get(acp_names::CODE).map(|v| v.get() == "-32000"))
             == Some(true);
         return Err(Error::new(ErrorKind::Rejected {
             operation,
@@ -107,38 +101,55 @@ pub(super) fn result(message: &Message, operation: Operation) -> Result<Fields<'
         })
         .at(message));
     }
-    let raw = message.field("result").ok_or_else(|| {
+    let raw = message.field(acp_names::RESULT).ok_or_else(|| {
         Error::new(ErrorKind::Invalid(invalid(
-            "result",
+            acp_names::RESULT,
             InvalidKind::MissingField,
         )))
         .at(message)
     })?;
-    object(raw, "result").map_err(|e| Error::new(ErrorKind::Invalid(e)).at(message))
+    object(raw, acp_names::RESULT).map_err(|e| Error::new(ErrorKind::Invalid(e)).at(message))
 }
 pub(super) fn initialization(message: Message) -> Result<Initialization, Error> {
     let fields = result(&message, Operation::Initialize)?;
     let read = || -> Result<Initialization, Invalid> {
-        let version = required(&fields, "protocolVersion", "result.protocolVersion")?;
+        let version = required(
+            &fields,
+            acp_names::PROTOCOL_VERSION,
+            acp_names::RESULT_PROTOCOL_VERSION,
+        )?;
         if !integer(version.get()) {
-            return Err(invalid("result.protocolVersion", InvalidKind::WrongType));
+            return Err(invalid(
+                acp_names::RESULT_PROTOCOL_VERSION,
+                InvalidKind::WrongType,
+            ));
         }
         // Mismatch is handled below without converting or dropping its raw token.
         if version.get() != "1" {
-            return Err(invalid("result.protocolVersion", InvalidKind::InvalidValue));
+            return Err(invalid(
+                acp_names::RESULT_PROTOCOL_VERSION,
+                InvalidKind::InvalidValue,
+            ));
         }
-        let capabilities = required(&fields, "agentCapabilities", "result.agentCapabilities")?;
+        let capabilities = required(
+            &fields,
+            acp_names::AGENT_CAPABILITIES,
+            acp_names::RESULT_AGENT_CAPABILITIES,
+        )?;
         if !capabilities.get().starts_with('{') {
-            return Err(invalid("result.agentCapabilities", InvalidKind::WrongType));
+            return Err(invalid(
+                acp_names::RESULT_AGENT_CAPABILITIES,
+                InvalidKind::WrongType,
+            ));
         }
         Ok(Initialization {
             response: message.clone(),
             capabilities: capabilities.to_owned(),
-            agent_info: fields.get("agentInfo").map(|v| (*v).to_owned()),
-            auth_methods: fields.get("authMethods").map(|v| (*v).to_owned()),
+            agent_info: fields.get(acp_names::AGENT_INFO).map(|v| (*v).to_owned()),
+            auth_methods: fields.get(acp_names::AUTH_METHODS).map(|v| (*v).to_owned()),
         })
     };
-    if let Some(version) = fields.get("protocolVersion")
+    if let Some(version) = fields.get(acp_names::PROTOCOL_VERSION)
         && integer(version.get())
         && version.get() != "1"
     {
@@ -155,7 +166,7 @@ fn integer(text: &str) -> bool {
 }
 pub(super) fn session(message: Message) -> Result<SessionInfo, Error> {
     let fields = result(&message, Operation::NewSession)?;
-    let id = string(&fields, "sessionId", "result.sessionId")
+    let id = string(&fields, acp_names::SESSION_ID, acp_names::RESULT_SESSION_ID)
         .map_err(|e| Error::new(ErrorKind::Invalid(e)).at(&message))?;
     let config = fields
         .get(acp::config::OPTIONS)
@@ -177,8 +188,12 @@ pub(super) fn session(message: Message) -> Result<SessionInfo, Error> {
 }
 pub(super) fn turn(message: Message) -> Result<TurnResult, Error> {
     let fields = result(&message, Operation::Prompt)?;
-    let name = string(&fields, "stopReason", "result.stopReason")
-        .map_err(|e| Error::new(ErrorKind::Invalid(e)).at(&message))?;
+    let name = string(
+        &fields,
+        acp_names::STOP_REASON,
+        acp_names::RESULT_STOP_REASON,
+    )
+    .map_err(|e| Error::new(ErrorKind::Invalid(e)).at(&message))?;
     let stop_reason = acp::stop_reason(name);
     Ok(TurnResult {
         stop_reason,
@@ -188,66 +203,70 @@ pub(super) fn turn(message: Message) -> Result<TurnResult, Error> {
 pub(super) fn prompt(blocks: &[Box<RawValue>], session: &str) -> Result<Box<RawValue>, Error> {
     for (index, block) in blocks.iter().enumerate() {
         let check = || -> Result<(), Invalid> {
-            let fields = object(block, "prompt[]")?;
-            match string(&fields, "type", "prompt[].type")?.as_str() {
-                "text" => {
-                    string(&fields, "text", "prompt[].text")?;
+            let fields = object(block, acp_names::PROMPT_ELEMENTS)?;
+            match string(&fields, acp_names::TYPE, acp_names::PROMPT_TYPE)?.as_str() {
+                acp_names::TEXT => {
+                    string(&fields, acp_names::TEXT, acp_names::PROMPT_TEXT)?;
                 }
-                "resource_link" => {
-                    string(&fields, "uri", "prompt[].uri")?;
-                    string(&fields, "name", "prompt[].name")?;
+                acp_names::RESOURCE_LINK => {
+                    string(&fields, acp_names::URI, acp_names::PROMPT_URI)?;
+                    string(&fields, acp_names::NAME, acp_names::PROMPT_NAME)?;
                 }
-                _ => return Err(invalid("prompt[].type", InvalidKind::InvalidValue)),
+                _ => return Err(invalid(acp_names::PROMPT_TYPE, InvalidKind::InvalidValue)),
             }
             Ok(())
         };
         check().map_err(|problem| Error::new(ErrorKind::InvalidPrompt { index, problem }))?;
     }
-    // RawValue serialization preserves opaque fields, number spelling and duplicates within them.
-    let id =
-        serde_json::to_string(session).map_err(|_| Error::new(ErrorKind::WorkspaceNotUnicode))?;
-    let body = blocks.iter().map(|b| b.get()).collect::<Vec<_>>().join(",");
-    RawValue::from_string(format!(r#"{{"sessionId":{id},"prompt":[{body}]}}"#)).map_err(|_| {
+    acp::prompt(session, blocks).map_err(|_| {
         Error::new(ErrorKind::Invalid(invalid(
-            "prompt",
+            acp_names::PROMPT,
             InvalidKind::InvalidValue,
         )))
     })
 }
 pub(super) fn params(message: &Message) -> Result<Fields<'_>, Invalid> {
     let raw = message
-        .field("params")
-        .ok_or_else(|| invalid("params", InvalidKind::MissingField))?;
-    object(raw, "params")
+        .field(acp_names::PARAMS)
+        .ok_or_else(|| invalid(acp_names::PARAMS, InvalidKind::MissingField))?;
+    object(raw, acp_names::PARAMS)
 }
 pub(super) fn session_id(message: &Message) -> Result<String, Invalid> {
-    string(&params(message)?, "sessionId", "params.sessionId")
+    string(
+        &params(message)?,
+        acp_names::SESSION_ID,
+        acp_names::PARAMS_SESSION_ID,
+    )
 }
 pub(super) fn update(message: &Message) -> Result<UpdateKind, Invalid> {
     let fields = params(message)?;
     let update = object(
-        required(&fields, "update", "params.update")?,
-        "params.update",
+        required(&fields, acp_names::UPDATE, acp_names::PARAMS_UPDATE)?,
+        acp_names::PARAMS_UPDATE,
     )?;
-    let name = string(&update, "sessionUpdate", "params.update.sessionUpdate")?;
+    let name = string(
+        &update,
+        acp_names::SESSION_UPDATE_PATH,
+        acp_names::PARAMS_UPDATE_SESSION_UPDATE,
+    )?;
     // ACP v1 prompt-turn, excerpt 4.1: fourteen known variants; future variants stay raw.
     Ok(
         if matches!(
             name.as_str(),
-            "user_message_chunk"
-                | "agent_message_chunk"
-                | "agent_thought_chunk"
-                | "tool_call"
-                | "tool_call_update"
-                | "plan"
-                | "available_commands_update"
-                | "current_mode_update"
-                | "config_option_update"
-                | "session_info_update"
-                | "usage_update"
-                | "notice"
-                | "compaction_update"
-                | "compaction_summary_chunk"
+            acp_names::USER_MESSAGE_CHUNK
+                | acp_names::AGENT_MESSAGE_CHUNK
+                | acp_names::AGENT_THOUGHT_CHUNK
+                | acp_names::TOOL_CALL_PATH
+                | acp_names::TOOL_CALL_UPDATE
+                | acp_names::PLAN
+                | acp_names::AVAILABLE_COMMANDS_UPDATE
+                | acp_names::CURRENT_MODE_UPDATE
+                | acp_names::CONFIG_OPTION_UPDATE
+                | acp_names::SESSION_INFO_UPDATE
+                | acp_names::USAGE_UPDATE
+                | acp_names::NOTICE
+                | acp_names::COMPACTION_UPDATE
+                | acp_names::COMPACTION_SUMMARY_CHUNK
         ) {
             UpdateKind::Known(name)
         } else {
@@ -275,8 +294,8 @@ pub(super) fn update_event(message: Message, expected: Option<String>) -> Event 
 pub(super) fn permission(message: &Message, token: PermissionToken) -> Result<Permission, Invalid> {
     let fields = params(message)?;
     let tool = object(
-        required(&fields, "toolCall", "params.toolCall")?,
-        "params.toolCall",
+        required(&fields, acp_names::TOOL_CALL, acp_names::PARAMS_TOOL_CALL)?,
+        acp_names::PARAMS_TOOL_CALL,
     )?;
     let (
         tool_call_id,
@@ -286,29 +305,35 @@ pub(super) fn permission(message: &Message, token: PermissionToken) -> Result<Pe
             locations,
         },
     ) = scope(&tool)?;
-    let list: Vec<&RawValue> =
-        serde_json::from_str(required(&fields, "options", "params.options")?.get())
-            .map_err(|_| invalid("params.options", InvalidKind::WrongType))?;
+    let list: Vec<&RawValue> = serde_json::from_str(
+        required(&fields, acp_names::OPTIONS, acp_names::PARAMS_OPTIONS)?.get(),
+    )
+    .map_err(|_| invalid(acp_names::PARAMS_OPTIONS, InvalidKind::WrongType))?;
     let mut ids = BTreeSet::new();
     let options = list
         .into_iter()
         .map(|raw| {
-            let option = object(raw, "params.options[]")?;
-            let id = string(&option, "optionId", "params.options[].optionId")?;
+            let option = object(raw, acp_names::PARAMS_OPTIONS_ELEMENTS)?;
+            let id = string(
+                &option,
+                acp_names::OPTION_ID,
+                acp_names::PARAMS_OPTIONS_OPTION_ID,
+            )?;
             if !ids.insert(id.clone()) {
                 return Err(invalid(
-                    "params.options[].optionId",
+                    acp_names::PARAMS_OPTIONS_OPTION_ID,
                     InvalidKind::InvalidValue,
                 ));
             }
-            let name = string(&option, "name", "params.options[].name")?;
-            let kind = match string(&option, "kind", "params.options[].kind")?.as_str() {
-                "allow_once" => OptionKind::AllowOnce,
-                "reject_once" => OptionKind::RejectOnce,
-                "allow_always" => OptionKind::AllowAlways,
-                "reject_always" => OptionKind::RejectAlways,
-                other => OptionKind::Unknown(other.into()),
-            };
+            let name = string(&option, acp_names::NAME, acp_names::PARAMS_OPTIONS_NAME)?;
+            let kind =
+                match string(&option, acp_names::KIND, acp_names::PARAMS_OPTIONS_KIND)?.as_str() {
+                    acp_names::ALLOW_ONCE => OptionKind::AllowOnce,
+                    acp_names::REJECT_ONCE => OptionKind::RejectOnce,
+                    acp_names::ALLOW_ALWAYS => OptionKind::AllowAlways,
+                    acp_names::REJECT_ALWAYS => OptionKind::RejectAlways,
+                    other => OptionKind::Unknown(other.into()),
+                };
             Ok(PermissionOption { id, name, kind })
         })
         .collect::<Result<_, _>>()?;
@@ -324,18 +349,30 @@ pub(super) fn permission(message: &Message, token: PermissionToken) -> Result<Pe
 }
 
 fn scope(tool: &Fields<'_>) -> Result<(String, super::policy::Scope), Invalid> {
-    let tool_call_id = string(tool, "toolCallId", "params.toolCall.toolCallId")?;
-    let kind = optional_string(tool, "kind", "params.toolCall.kind")?;
-    let title = optional_string(tool, "title", "params.toolCall.title")?;
+    let tool_call_id = string(
+        tool,
+        acp_names::TOOL_CALL_ID,
+        acp_names::PARAMS_TOOL_CALL_TOOL_CALL_ID,
+    )?;
+    let kind = optional_string(tool, acp_names::KIND, acp_names::PARAMS_TOOL_CALL_KIND)?;
+    let title = optional_string(tool, acp_names::TITLE, acp_names::PARAMS_TOOL_CALL_TITLE)?;
     let locations = tool
-        .get("locations")
+        .get(acp_names::LOCATIONS)
         .map(|raw| -> Result<Vec<String>, Invalid> {
-            let list: Vec<&RawValue> = serde_json::from_str(raw.get())
-                .map_err(|_| invalid("params.toolCall.locations", InvalidKind::WrongType))?;
+            let list: Vec<&RawValue> = serde_json::from_str(raw.get()).map_err(|_| {
+                invalid(
+                    acp_names::PARAMS_TOOL_CALL_LOCATIONS,
+                    InvalidKind::WrongType,
+                )
+            })?;
             list.into_iter()
                 .map(|raw| {
-                    let location = object(raw, "params.toolCall.locations[]")?;
-                    string(&location, "path", "params.toolCall.locations[].path")
+                    let location = object(raw, acp_names::PARAMS_TOOL_CALL_LOCATIONS_ELEMENTS)?;
+                    string(
+                        &location,
+                        acp_names::PATH,
+                        acp_names::PARAMS_TOOL_CALL_LOCATIONS_PATH,
+                    )
                 })
                 .collect()
         })
@@ -352,8 +389,8 @@ fn scope(tool: &Fields<'_>) -> Result<(String, super::policy::Scope), Invalid> {
 pub(super) fn update_scope(message: &Message) -> Result<(String, super::policy::Scope), Invalid> {
     let fields = params(message)?;
     let update = object(
-        required(&fields, "update", "params.update")?,
-        "params.update",
+        required(&fields, acp_names::UPDATE, acp_names::PARAMS_UPDATE)?,
+        acp_names::PARAMS_UPDATE,
     )?;
     scope(&update)
 }

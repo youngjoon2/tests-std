@@ -1,6 +1,7 @@
 //! ACP v1 excerpts 4.1 / 5; prompt-turn usage/notices and agent-plan schema.
 use super::*;
 use crate::acp::display::*;
+use hbs_wire::acp::names as acp_names;
 
 fn list<'a>(raw: &'a RawValue, path: &str) -> Result<Vec<&'a RawValue>, Invalid> {
     serde_json::from_str(raw.get()).map_err(|_| invalid(path, InvalidKind::WrongType))
@@ -10,9 +11,17 @@ fn count(raw: &RawValue, path: &str) -> Result<u64, Invalid> {
 }
 fn block(raw: &RawValue, path: &str) -> Result<ContentBlock, Invalid> {
     let fields = object(raw, path)?;
-    let kind = string(&fields, "type", &format!("{path}.type"))?;
-    Ok(if kind == "text" {
-        ContentBlock::Text(string(&fields, "text", &format!("{path}.text"))?)
+    let kind = string(
+        &fields,
+        acp_names::TYPE,
+        &acp_names::member(path, acp_names::TYPE),
+    )?;
+    Ok(if kind == acp_names::TEXT {
+        ContentBlock::Text(string(
+            &fields,
+            acp_names::TEXT,
+            &acp_names::member(path, acp_names::TEXT),
+        )?)
     } else {
         ContentBlock::Other {
             kind,
@@ -22,26 +31,54 @@ fn block(raw: &RawValue, path: &str) -> Result<ContentBlock, Invalid> {
 }
 fn tool_content(raw: &RawValue, path: &str) -> Result<ToolContent, Invalid> {
     let fields = object(raw, path)?;
-    let kind = string(&fields, "type", &format!("{path}.type"))?;
+    let kind = string(
+        &fields,
+        acp_names::TYPE,
+        &acp_names::member(path, acp_names::TYPE),
+    )?;
     Ok(match kind.as_str() {
-        "content" => ToolContent::Content(block(
-            required(&fields, "content", &format!("{path}.content"))?,
-            &format!("{path}.content"),
+        acp_names::CONTENT => ToolContent::Content(block(
+            required(
+                &fields,
+                acp_names::CONTENT,
+                &acp_names::member(path, acp_names::CONTENT),
+            )?,
+            &acp_names::member(path, acp_names::CONTENT),
         )?),
-        "diff" => {
-            let old = required(&fields, "oldText", &format!("{path}.oldText"))?;
+        acp_names::DIFF => {
+            let old = required(
+                &fields,
+                acp_names::OLD_TEXT,
+                &acp_names::member(path, acp_names::OLD_TEXT),
+            )?;
             ToolContent::Diff {
-                path: string(&fields, "path", &format!("{path}.path"))?,
+                path: string(
+                    &fields,
+                    acp_names::PATH,
+                    &acp_names::member(path, acp_names::PATH),
+                )?,
                 old_text: if old.get() == "null" {
                     OldText::NewFile
                 } else {
-                    OldText::Text(string(&fields, "oldText", &format!("{path}.oldText"))?)
+                    OldText::Text(string(
+                        &fields,
+                        acp_names::OLD_TEXT,
+                        &acp_names::member(path, acp_names::OLD_TEXT),
+                    )?)
                 },
-                new_text: string(&fields, "newText", &format!("{path}.newText"))?,
+                new_text: string(
+                    &fields,
+                    acp_names::NEW_TEXT,
+                    &acp_names::member(path, acp_names::NEW_TEXT),
+                )?,
             }
         }
-        "terminal" => ToolContent::Terminal {
-            id: string(&fields, "terminalId", &format!("{path}.terminalId"))?,
+        acp_names::TERMINAL => ToolContent::Terminal {
+            id: string(
+                &fields,
+                acp_names::TERMINAL_ID,
+                &acp_names::member(path, acp_names::TERMINAL_ID),
+            )?,
         },
         _ => ToolContent::Unknown {
             kind,
@@ -56,79 +93,117 @@ pub(in crate::acp) fn display(message: &Message) -> Result<DisplayContent, Inval
     };
     let params = params(message)?;
     let fields = object(
-        required(&params, "update", "params.update")?,
-        "params.update",
+        required(&params, acp_names::UPDATE, acp_names::PARAMS_UPDATE)?,
+        acp_names::PARAMS_UPDATE,
     )?;
-    let text = |key: &str| string(&fields, key, &format!("params.update.{key}"));
+    let text = |key: &str| {
+        string(
+            &fields,
+            key,
+            &acp_names::member(acp_names::PARAMS_UPDATE, key),
+        )
+    };
     let optional = |key: &str| match fields.get(key) {
-        Some(raw) if raw.get() != "null" => {
-            optional_string(&fields, key, &format!("params.update.{key}"))
-        }
+        Some(raw) if raw.get() != "null" => optional_string(
+            &fields,
+            key,
+            &acp_names::member(acp_names::PARAMS_UPDATE, key),
+        ),
         _ => Ok(None),
     };
-    let required = |key: &str| super::required(&fields, key, &format!("params.update.{key}"));
+    let required = |key: &str| {
+        super::required(
+            &fields,
+            key,
+            &acp_names::member(acp_names::PARAMS_UPDATE, key),
+        )
+    };
     Ok(match name.as_str() {
-        "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => {
-            DisplayContent::Chunk(MessageChunk {
-                speaker: match name.as_str() {
-                    "user_message_chunk" => Speaker::User,
-                    "agent_thought_chunk" => Speaker::Thought,
-                    _ => Speaker::Agent,
+        acp_names::USER_MESSAGE_CHUNK
+        | acp_names::AGENT_MESSAGE_CHUNK
+        | acp_names::AGENT_THOUGHT_CHUNK => DisplayContent::Chunk(MessageChunk {
+            speaker: match name.as_str() {
+                acp_names::USER_MESSAGE_CHUNK => Speaker::User,
+                acp_names::AGENT_THOUGHT_CHUNK => Speaker::Thought,
+                _ => Speaker::Agent,
+            },
+            message_id: optional(acp_names::MESSAGE_ID)?,
+            content: block(
+                required(acp_names::CONTENT)?,
+                acp_names::PARAMS_UPDATE_CONTENT,
+            )?,
+        }),
+        acp_names::TOOL_CALL_PATH | acp_names::TOOL_CALL_UPDATE => {
+            DisplayContent::ToolCall(ToolCall {
+                id: text(acp_names::TOOL_CALL_ID)?,
+                is_update: name == acp_names::TOOL_CALL_UPDATE,
+                title: if name == acp_names::TOOL_CALL_PATH {
+                    Some(text(acp_names::TITLE)?)
+                } else {
+                    optional(acp_names::TITLE)?
                 },
-                message_id: optional("messageId")?,
-                content: block(required("content")?, "params.update.content")?,
+                kind: optional(acp_names::KIND)?.map(|s| ToolKind::parse(&s)),
+                status: optional(acp_names::STATUS)?.map(|v| match v.as_str() {
+                    acp_names::PENDING => ToolStatus::Pending,
+                    acp_names::IN_PROGRESS => ToolStatus::InProgress,
+                    acp_names::COMPLETED => ToolStatus::Completed,
+                    acp_names::FAILED => ToolStatus::Failed,
+                    _ => ToolStatus::Unknown(v),
+                }),
+                content: fields
+                    .get(acp_names::CONTENT)
+                    .filter(|raw| raw.get() != "null")
+                    .map(|raw| {
+                        list(raw, acp_names::PARAMS_UPDATE_CONTENT)?
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, raw)| {
+                                tool_content(
+                                    raw,
+                                    &acp_names::indexed(
+                                        acp_names::PARAMS_UPDATE,
+                                        acp_names::CONTENT,
+                                        i,
+                                    ),
+                                )
+                            })
+                            .collect()
+                    })
+                    .transpose()?,
+                locations: fields
+                    .get(acp_names::LOCATIONS)
+                    .filter(|raw| raw.get() != "null")
+                    .map(|raw| {
+                        list(raw, acp_names::PARAMS_UPDATE_LOCATIONS)?
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, raw)| {
+                                let path = acp_names::indexed(
+                                    acp_names::PARAMS_UPDATE,
+                                    acp_names::LOCATIONS,
+                                    i,
+                                );
+                                let fields = object(raw, &path)?;
+                                Ok(ToolLocation {
+                                    path: string(
+                                        &fields,
+                                        acp_names::PATH,
+                                        &acp_names::member(&path, acp_names::PATH),
+                                    )?,
+                                    line: fields
+                                        .get(acp_names::LINE)
+                                        .filter(|raw| raw.get() != "null")
+                                        .map(|v| {
+                                            count(v, &acp_names::member(&path, acp_names::LINE))
+                                        })
+                                        .transpose()?,
+                                })
+                            })
+                            .collect::<Result<_, Invalid>>()
+                    })
+                    .transpose()?,
             })
         }
-        "tool_call" | "tool_call_update" => DisplayContent::ToolCall(ToolCall {
-            id: text("toolCallId")?,
-            is_update: name == "tool_call_update",
-            title: if name == "tool_call" {
-                Some(text("title")?)
-            } else {
-                optional("title")?
-            },
-            kind: optional("kind")?.map(|s| ToolKind::parse(&s)),
-            status: optional("status")?.map(|v| match v.as_str() {
-                "pending" => ToolStatus::Pending,
-                "in_progress" => ToolStatus::InProgress,
-                "completed" => ToolStatus::Completed,
-                "failed" => ToolStatus::Failed,
-                _ => ToolStatus::Unknown(v),
-            }),
-            content: fields
-                .get("content")
-                .filter(|raw| raw.get() != "null")
-                .map(|raw| {
-                    list(raw, "params.update.content")?
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, raw)| tool_content(raw, &format!("params.update.content[{i}]")))
-                        .collect()
-                })
-                .transpose()?,
-            locations: fields
-                .get("locations")
-                .filter(|raw| raw.get() != "null")
-                .map(|raw| {
-                    list(raw, "params.update.locations")?
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, raw)| {
-                            let path = format!("params.update.locations[{i}]");
-                            let fields = object(raw, &path)?;
-                            Ok(ToolLocation {
-                                path: string(&fields, "path", &format!("{path}.path"))?,
-                                line: fields
-                                    .get("line")
-                                    .filter(|raw| raw.get() != "null")
-                                    .map(|v| count(v, &format!("{path}.line")))
-                                    .transpose()?,
-                            })
-                        })
-                        .collect::<Result<_, Invalid>>()
-                })
-                .transpose()?,
-        }),
         acp::config::UPDATE => {
             let raw = required(acp::config::OPTIONS)?;
             DisplayContent::Configuration(
@@ -136,58 +211,87 @@ pub(in crate::acp) fn display(message: &Message) -> Result<DisplayContent, Inval
                     .map_err(|_| invalid(acp::config::OPTIONS, InvalidKind::InvalidValue))?,
             )
         }
-        "plan" => DisplayContent::Plan(
-            list(required("entries")?, "params.update.entries")?
-                .into_iter()
-                .enumerate()
-                .map(|(i, raw)| {
-                    let path = format!("params.update.entries[{i}]");
-                    let fields = object(raw, &path)?;
-                    Ok(PlanEntry {
-                        content: string(&fields, "content", &format!("{path}.content"))?,
-                        priority: string(&fields, "priority", &format!("{path}.priority"))?,
-                        status: string(&fields, "status", &format!("{path}.status"))?,
-                    })
+        acp_names::PLAN => DisplayContent::Plan(
+            list(
+                required(acp_names::ENTRIES)?,
+                acp_names::PARAMS_UPDATE_ENTRIES,
+            )?
+            .into_iter()
+            .enumerate()
+            .map(|(i, raw)| {
+                let path = acp_names::indexed(acp_names::PARAMS_UPDATE, acp_names::ENTRIES, i);
+                let fields = object(raw, &path)?;
+                Ok(PlanEntry {
+                    content: string(
+                        &fields,
+                        acp_names::CONTENT,
+                        &acp_names::member(&path, acp_names::CONTENT),
+                    )?,
+                    priority: string(
+                        &fields,
+                        acp_names::PRIORITY,
+                        &acp_names::member(&path, acp_names::PRIORITY),
+                    )?,
+                    status: string(
+                        &fields,
+                        acp_names::STATUS,
+                        &acp_names::member(&path, acp_names::STATUS),
+                    )?,
                 })
-                .collect::<Result<_, Invalid>>()?,
+            })
+            .collect::<Result<_, Invalid>>()?,
         ),
-        "usage_update" => DisplayContent::Usage(Usage {
-            used: count(required("used")?, "params.update.used")?,
-            size: count(required("size")?, "params.update.size")?,
+        acp_names::USAGE_UPDATE => DisplayContent::Usage(Usage {
+            used: count(required(acp_names::USED)?, acp_names::PARAMS_UPDATE_USED)?,
+            size: count(required(acp_names::SIZE)?, acp_names::PARAMS_UPDATE_SIZE)?,
             cost: fields
-                .get("cost")
+                .get(acp_names::COST)
                 .filter(|raw| raw.get() != "null")
                 .map(|raw| {
-                    let fields = object(raw, "params.update.cost")?;
-                    let amount = super::required(&fields, "amount", "params.update.cost.amount")?;
+                    let fields = object(raw, acp_names::PARAMS_UPDATE_COST)?;
+                    let amount = super::required(
+                        &fields,
+                        acp_names::AMOUNT,
+                        acp_names::PARAMS_UPDATE_COST_AMOUNT,
+                    )?;
                     if !amount
                         .get()
                         .starts_with(|c: char| c == '-' || c.is_ascii_digit())
                     {
-                        return Err(invalid("params.update.cost.amount", InvalidKind::WrongType));
+                        return Err(invalid(
+                            acp_names::PARAMS_UPDATE_COST_AMOUNT,
+                            InvalidKind::WrongType,
+                        ));
                     }
                     Ok(Cost {
                         amount: amount.to_owned(),
-                        currency: string(&fields, "currency", "params.update.cost.currency")?,
+                        currency: string(
+                            &fields,
+                            acp_names::CURRENCY,
+                            acp_names::PARAMS_UPDATE_COST_CURRENCY,
+                        )?,
                     })
                 })
                 .transpose()?,
         }),
-        "notice" => {
-            let title = text("title")?;
+        acp_names::NOTICE => {
+            let title = text(acp_names::TITLE)?;
             if title.is_empty() {
-                return Err(invalid("params.update.title", InvalidKind::InvalidValue));
+                return Err(invalid(
+                    acp_names::PARAMS_UPDATE_TITLE,
+                    InvalidKind::InvalidValue,
+                ));
             }
             DisplayContent::Notice(Notice {
-                severity: match text("severity")?.as_str() {
-                    "info" => Severity::Info,
-                    "warning" => Severity::Warning,
-                    "error" => Severity::Error,
+                severity: match text(acp_names::SEVERITY)?.as_str() {
+                    acp_names::INFO => Severity::Info,
+                    acp_names::WARNING => Severity::Warning,
+                    acp_names::ERROR => Severity::Error,
                     v => Severity::Unknown(v.into()),
                 },
                 title,
-                description: match fields.get("description") {
-                    Some(raw) if raw.get() != "null" => optional("description")?,
+                description: match fields.get(acp_names::DESCRIPTION) {
+                    Some(raw) if raw.get() != "null" => optional(acp_names::DESCRIPTION)?,
                     _ => None,
                 },
             })

@@ -139,7 +139,7 @@ fn read_choices(raw: Vec<Box<RawValue>>) -> Result<Vec<ConfigChoice>, String> {
 }
 
 pub const OPTIONS: &str = "configOptions";
-pub const UPDATE: &str = "config_option_update";
+pub const UPDATE: &str = super::names::CONFIG_OPTION_UPDATE;
 pub const SET: &str = "session/set_config_option";
 pub fn select(session: &str, config: &str, value: &str) -> serde_json::Value {
     serde_json::json!({"sessionId":session,"configId":config,"value":value})
