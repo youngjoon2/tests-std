@@ -17,8 +17,8 @@ use super::{Assembly, name_of};
 use crate::notices::NoticeLevel;
 use crate::text::{
     CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, changed_on_disk_prompt,
-    closed_save_failed_text, create_failed_text, open_failed_text, reload_failed_text,
-    reload_refused_text, save_error_text, tab_refused_text,
+    closed_save_failed_text_in, create_failed_text_in, open_failed_text_in, reload_failed_text_in,
+    reload_refused_text_in, save_error_text_in, tab_refused_text_in,
 };
 
 /// Named subviews offered by the two file formats in contract 49.31.
@@ -91,9 +91,11 @@ impl Assembly {
                 }
             }
             DocumentEvent::Created { id, .. } => self.show_document(*id, &NavTarget::Start, cx),
-            DocumentEvent::CreateFailed { path, failure, .. } => {
-                self.notice(NoticeLevel::Error, create_failed_text(path, failure), cx)
-            }
+            DocumentEvent::CreateFailed { path, failure, .. } => self.translated_notice(
+                NoticeLevel::Error,
+                |lang| create_failed_text_in(lang, path, failure),
+                cx,
+            ),
             DocumentEvent::ReloadFailed { id, error } => {
                 let path = self
                     .models
@@ -103,7 +105,11 @@ impl Assembly {
                     .map(|snapshot| Arc::clone(&snapshot.path));
                 // `Closed` is the last event of a document, so it is still open here.
                 let path = path.unwrap_or_else(|| Arc::from(Path::new("")));
-                self.notice(NoticeLevel::Error, reload_failed_text(&path, error), cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| reload_failed_text_in(lang, &path, error),
+                    cx,
+                );
             }
         }
         self.refresh_document_status(cx);
@@ -144,16 +150,28 @@ impl Assembly {
     ) {
         if let Some(place) = self.live_line.opening.remove(&request) {
             if self.live_line.current(&place) {
-                self.notice(NoticeLevel::Warning, open_failed_text(path, error), cx);
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| open_failed_text_in(lang, path, error),
+                    cx,
+                );
             }
             return;
         }
         if let Some(line) = self.line_navigation.opening.remove(&request) {
-            self.answer_line(line.number, Err(open_failed_text(path, error).into()), cx);
+            self.answer_line(
+                line.number,
+                Err(open_failed_text_in(self.parts.look().language, path, error).into()),
+                cx,
+            );
             return;
         }
         let opening = self.opens.remove(&request);
-        self.notice(NoticeLevel::Error, open_failed_text(path, error), cx);
+        self.translated_notice(
+            NoticeLevel::Error,
+            |lang| open_failed_text_in(lang, path, error),
+            cx,
+        );
         if let Some(Opening {
             purpose: Purpose::Session(_),
             ..
@@ -442,7 +460,11 @@ impl Assembly {
             Some(Err(error)) => {
                 // No tab: the document would be open where nobody sees it.
                 self.close_document(id, cx);
-                Err(tab_refused_text(&snapshot.path, &error))
+                Err(tab_refused_text_in(
+                    self.parts.look().language,
+                    &snapshot.path,
+                    &error,
+                ))
             }
             None => Err("원문 창을 사용할 수 없음".to_owned()),
         };
@@ -462,7 +484,7 @@ impl Assembly {
             | SourceNotice::FixStale => NoticeLevel::Warning,
             _ => NoticeLevel::Error,
         };
-        self.notice(level, notice.text(self.parts.look().language), cx);
+        self.translated_notice(level, |lang| notice.text(lang), cx);
     }
 
     /// The tab of `id` shows the document's dirty flag (49.4 item 5).
@@ -534,7 +556,11 @@ impl Assembly {
             }
             Err(error) => {
                 self.report(tab, false, cx);
-                self.notice(NoticeLevel::Error, save_error_text(&error), cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| save_error_text_in(lang, &error),
+                    cx,
+                );
             }
         }
     }
@@ -600,8 +626,10 @@ impl Assembly {
             // `Closed` is the last event of a document, so it is still open here and its path is
             // known; were it not, the cause is shown without one.
             let text = match self.models.documents.read(cx).snapshot(id) {
-                Some(snapshot) => closed_save_failed_text(&snapshot.path, error),
-                None => save_error_text(error),
+                Some(snapshot) => {
+                    closed_save_failed_text_in(self.parts.look().language, &snapshot.path, error)
+                }
+                None => save_error_text_in(self.parts.look().language, error),
             };
             self.notice(NoticeLevel::Error, text, cx);
             self.close_document(id, cx);
@@ -637,7 +665,11 @@ impl Assembly {
             return;
         };
         let Ok(spec) = changed_on_disk_prompt(&title) else {
-            self.notice(NoticeLevel::Error, save_error_text(error), cx);
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| save_error_text_in(lang, error),
+                cx,
+            );
             return;
         };
         let prompt: SharedString = format!("hbstudio.changed_on_disk.{}", self.next_prompt).into();
@@ -658,7 +690,11 @@ impl Assembly {
                     },
                 );
             }
-            Some(Err(_)) => self.notice(NoticeLevel::Error, save_error_text(error), cx),
+            Some(Err(_)) => self.translated_notice(
+                NoticeLevel::Error,
+                |lang| save_error_text_in(lang, error),
+                cx,
+            ),
             None => {}
         }
     }
@@ -691,7 +727,8 @@ impl Assembly {
                     .documents
                     .update(cx, |documents, cx| documents.reload(document, cx));
                 if let Err(error) = reloading {
-                    let text = reload_refused_text(&question.path, &error);
+                    let text =
+                        reload_refused_text_in(self.parts.look().language, &question.path, &error);
                     self.notice(NoticeLevel::Error, text, cx);
                 }
             }
@@ -705,7 +742,11 @@ impl Assembly {
                     .update(cx, |documents, cx| documents.save_with(document, mode, cx));
                 match saving {
                     Ok(_) => self.refresh_document_status(cx),
-                    Err(error) => self.notice(NoticeLevel::Error, save_error_text(&error), cx),
+                    Err(error) => self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| save_error_text_in(lang, &error),
+                        cx,
+                    ),
                 }
             }
             // `CHANGED_ON_DISK_CANCEL` (also `escape`): nothing; the document stays dirty.

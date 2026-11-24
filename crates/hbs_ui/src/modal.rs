@@ -25,6 +25,7 @@ pub const MODAL_CHOICES_MAX: usize = 3;
 /// The content of a box, checked by [`ModalSpec::new`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModalSpec {
+    english: Option<Box<ModalSpec>>,
     title: SharedString,
     message: SharedString,
     detail: Option<SharedString>,
@@ -64,6 +65,7 @@ impl ModalSpec {
             return Err(ModalError::IndexOutOfRange);
         }
         Ok(ModalSpec {
+            english: None,
             title,
             message,
             detail,
@@ -73,6 +75,30 @@ impl ModalSpec {
         })
     }
 
+    /// English and Korean text share one set of indices, focus and cancellation semantics.
+    pub fn bilingual(
+        title: [SharedString; 2],
+        message: [SharedString; 2],
+        detail: Option<[SharedString; 2]>,
+        choices: Vec<[SharedString; 2]>,
+        initial: usize,
+        cancel: usize,
+    ) -> Result<Self, ModalError> {
+        let [en_title, ko_title] = title;
+        let [en_message, ko_message] = message;
+        let (en_detail, ko_detail) = detail.map(|[en, ko]| (en, ko)).unzip();
+        let (en_choices, ko_choices) = choices.into_iter().map(|[en, ko]| (en, ko)).unzip();
+        let english = Self::new(en_title, en_message, en_detail, en_choices, initial, cancel)?;
+        let mut spec = Self::new(ko_title, ko_message, ko_detail, ko_choices, initial, cancel)?;
+        spec.english = Some(Box::new(english));
+        Ok(spec)
+    }
+    fn in_language(&self, language: crate::UiLanguage) -> &Self {
+        match (language, self.english.as_deref()) {
+            (crate::UiLanguage::English, Some(english)) => english,
+            _ => self,
+        }
+    }
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -140,6 +166,7 @@ const MODAL_WIDTH_REM: f32 = 24.;
 /// `enter` and `space` choose the marked answer, `escape` the cancel answer, a press on an
 /// answer chooses that answer. The box never closes itself.
 pub struct Modal {
+    language: crate::UiLanguage,
     spec: ModalSpec,
     content: Option<AnyView>,
     appearance: Entity<UiAppearance>,
@@ -167,8 +194,14 @@ impl Modal {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
+        let language = appearance.read(cx).snapshot().language;
+        cx.observe(&appearance, |view, look, cx| {
+            view.language = look.read(cx).snapshot().language;
+            cx.notify();
+        })
+        .detach();
         Self {
+            language,
             current: spec.initial,
             content: None,
             spec,
@@ -186,7 +219,7 @@ impl Modal {
     }
 
     pub fn spec(&self) -> &ModalSpec {
-        &self.spec
+        self.spec.in_language(self.language)
     }
 
     pub fn frame(&self) -> ModalFrame {
@@ -195,7 +228,7 @@ impl Modal {
 
     /// Moves the focus mark one answer on or back, wrapping at the ends.
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let count = self.spec.choices.len();
+        let count = self.spec().choices.len();
         self.current = if forward {
             (self.current + 1) % count
         } else {
@@ -241,7 +274,7 @@ impl Render for Modal {
         let focused = self.focus.is_focused(window);
         *self.frame.borrow_mut() = ModalFrame {
             bounds: None,
-            choices: Vec::with_capacity(self.spec.choices.len()),
+            choices: Vec::with_capacity(self.spec().choices.len()),
             focused: focused.then_some(self.current),
         };
         let mut answers = div()
@@ -250,7 +283,7 @@ impl Render for Modal {
             .justify_end()
             .gap(px(metrics.space()))
             .pt(px(metrics.space()));
-        for (index, choice) in self.spec.choices.iter().enumerate() {
+        for (index, choice) in self.spec().choices.iter().enumerate() {
             let marked = focused && index == self.current;
             let painted = self.frame.clone();
             answers = answers.child(
@@ -325,10 +358,10 @@ impl Render for Modal {
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
-                    .child(self.spec.title.clone()),
+                    .child(self.spec().title.clone()),
             )
-            .child(div().child(self.spec.message.clone()))
-            .children(self.spec.detail.clone().map(|detail| {
+            .child(div().child(self.spec().message.clone()))
+            .children(self.spec().detail.clone().map(|detail| {
                 div()
                     .text_color(theme.color(Token::TextMuted))
                     .child(detail)

@@ -161,11 +161,33 @@ impl Shell {
                 "안전 상태로 만들고 닫기",
             )
         };
-        let spec = ModalSpec::new(
-            "벤치 연결".into(),
-            message.into(),
-            unconfirmed.map(Into::into),
-            vec![accept.into(), "취소".into()],
+        let spec = ModalSpec::bilingual(
+            ["Bench connection".into(), "벤치 연결".into()],
+            [
+                (if review {
+                    "Review the last channel states and close this window?"
+                } else {
+                    "Make the bench safe and close this window?"
+                })
+                .into(),
+                message.into(),
+            ],
+            unconfirmed.map(|details| {
+                let text = SharedString::from(details);
+                [text.clone(), text]
+            }),
+            vec![
+                [
+                    (if review {
+                        "Close in this state"
+                    } else {
+                        "Make safe and close"
+                    })
+                    .into(),
+                    accept.into(),
+                ],
+                ["Cancel".into(), "취소".into()],
+            ],
             1,
             1,
         );
@@ -394,11 +416,19 @@ impl Shell {
             .filter(|tab| tab.info.dirty)
             .map(|tab| tab.info.title.as_ref())
             .collect();
-        let spec = ModalSpec::new(
-            CLOSE_WINDOW_TITLE.into(),
-            close_window_message(&titles).into(),
+        let spec = ModalSpec::bilingual(
+            ["Unsaved changes".into(), CLOSE_WINDOW_TITLE.into()],
+            [
+                crate::window_close::close_window_message_in(&titles, hbs_ui::UiLanguage::English)
+                    .into(),
+                close_window_message(&titles).into(),
+            ],
             None,
-            CLOSE_WINDOW_CHOICES.map(SharedString::new_static).to_vec(),
+            ["Save all", "Discard", "Cancel"]
+                .into_iter()
+                .zip(CLOSE_WINDOW_CHOICES)
+                .map(|(en, ko)| [SharedString::new_static(en), SharedString::new_static(ko)])
+                .collect(),
             CLOSE_WINDOW_CANCEL,
             CLOSE_WINDOW_CANCEL,
         );

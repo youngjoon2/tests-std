@@ -117,52 +117,91 @@ impl EngineEnd {
         }
     }
 }
+/// Select a pair of static labels in a presentation layer without importing its UI or settings model.
+pub type BenchLabels = fn(&'static str, &'static str) -> &'static str;
 fn control_label(kind: &hbs_wire::control::ErrorKind) -> &'static str {
+    control_label_in(|_, ko| ko, kind)
+}
+fn control_label_in(lang: BenchLabels, kind: &hbs_wire::control::ErrorKind) -> &'static str {
     match kind {
-        hbs_wire::control::ErrorKind::NotSent => "보내지 못함",
-        hbs_wire::control::ErrorKind::OutcomeUnknown => "결과 불명",
-        hbs_wire::control::ErrorKind::Io => "입출력 오류",
-        hbs_wire::control::ErrorKind::Unsupported => "지원하지 않음",
-        hbs_wire::control::ErrorKind::ProtocolMismatch => "프로토콜 판이 다름",
-        hbs_wire::control::ErrorKind::InvalidRequest => "요청이 올바르지 않음",
-        hbs_wire::control::ErrorKind::Busy => "다른 요청이 진행 중임",
-        hbs_wire::control::ErrorKind::ArmAuthorityMissing => "무장 안 됨",
-        hbs_wire::control::ErrorKind::IdentityMismatch => "신원 불일치",
-        hbs_wire::control::ErrorKind::PermitExpired => "허가 만료",
-        hbs_wire::control::ErrorKind::PermitLifetimeExceeded => "허가 수명 상한 초과",
-        hbs_wire::control::ErrorKind::PermitBindingMismatch => "허가와 벤치가 다름",
-        hbs_wire::control::ErrorKind::PermitPlanUnfit => "계획을 확인할 수 없음",
-        hbs_wire::control::ErrorKind::FingerprintMismatch => "안전 지문 불일치",
-        hbs_wire::control::ErrorKind::DeviceApprovalMissing => "장비별 승인 필요",
-        hbs_wire::control::ErrorKind::PackNotAllowed => "허용 안 됨",
-        hbs_wire::control::ErrorKind::SafePlanUnstored => "안전 계획 저장 안 됨",
-        hbs_wire::control::ErrorKind::KickCapacity => "워치독 수 상한 초과",
-        hbs_wire::control::ErrorKind::PermitWatchdogMissing => "워치독 확인 불가",
-        hbs_wire::control::ErrorKind::SafetyBoundUnknown => "안전 한계 확인 불가",
-        hbs_wire::control::ErrorKind::ProtectionUnconfirmed => "보호 확인 불가",
+        hbs_wire::control::ErrorKind::NotSent => lang("Not sent", "보내지 못함"),
+        hbs_wire::control::ErrorKind::OutcomeUnknown => lang("Outcome unknown", "결과 불명"),
+        hbs_wire::control::ErrorKind::Io => lang("I/O error", "입출력 오류"),
+        hbs_wire::control::ErrorKind::Unsupported => lang("Unsupported", "지원하지 않음"),
+        hbs_wire::control::ErrorKind::ProtocolMismatch => {
+            lang("Protocol version mismatch", "프로토콜 판이 다름")
+        }
+        hbs_wire::control::ErrorKind::InvalidRequest => {
+            lang("Invalid request", "요청이 올바르지 않음")
+        }
+        hbs_wire::control::ErrorKind::Busy => {
+            lang("Another request is in progress", "다른 요청이 진행 중임")
+        }
+        hbs_wire::control::ErrorKind::ArmAuthorityMissing => lang("Disarmed", "무장 안 됨"),
+        hbs_wire::control::ErrorKind::IdentityMismatch => lang("Identity mismatch", "신원 불일치"),
+        hbs_wire::control::ErrorKind::PermitExpired => lang("Permit expired", "허가 만료"),
+        hbs_wire::control::ErrorKind::PermitLifetimeExceeded => {
+            lang("Permit lifetime exceeded", "허가 수명 상한 초과")
+        }
+        hbs_wire::control::ErrorKind::PermitBindingMismatch => {
+            lang("Permit does not match the bench", "허가와 벤치가 다름")
+        }
+        hbs_wire::control::ErrorKind::PermitPlanUnfit => {
+            lang("Cannot verify the plan", "계획을 확인할 수 없음")
+        }
+        hbs_wire::control::ErrorKind::FingerprintMismatch => {
+            lang("Safety fingerprint mismatch", "안전 지문 불일치")
+        }
+        hbs_wire::control::ErrorKind::DeviceApprovalMissing => {
+            lang("Device-specific approval required", "장비별 승인 필요")
+        }
+        hbs_wire::control::ErrorKind::PackNotAllowed => lang("Not permitted", "허용 안 됨"),
+        hbs_wire::control::ErrorKind::SafePlanUnstored => {
+            lang("Safety plan not stored", "안전 계획 저장 안 됨")
+        }
+        hbs_wire::control::ErrorKind::KickCapacity => {
+            lang("Watchdog limit exceeded", "워치독 수 상한 초과")
+        }
+        hbs_wire::control::ErrorKind::PermitWatchdogMissing => {
+            lang("Cannot verify watchdog", "워치독 확인 불가")
+        }
+        hbs_wire::control::ErrorKind::SafetyBoundUnknown => {
+            lang("Cannot verify safety bound", "안전 한계 확인 불가")
+        }
+        hbs_wire::control::ErrorKind::ProtectionUnconfirmed => {
+            lang("Protection unconfirmed", "보호 확인 불가")
+        }
     }
 }
 /// Display a host reason spelling. Unrecognized spellings retain their original bytes.
 pub fn bench_reason(raw: &str) -> String {
+    bench_reason_in(|_, ko| ko, raw)
+}
+pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
     if let Some(kind) = hbs_wire::control::ErrorKind::parse(raw) {
-        return control_label(&kind).into();
+        return control_label_in(lang, &kind).into();
     }
     let text = match raw {
-        "deadline" | "arming_deadline" => "응답 없음",
-        "stdout_closed" => "표준 출력이 닫힘",
-        "health_unconfirmed" => "상태 알 수 없음",
-        "rejected" => "쓸 수 없음(거부)",
-        "out_of_range" => "쓸 수 없음(한계 초과)",
-        "not_understood" => "확인할 수 없음",
-        "arming_interrupted" => "무장 안 됨",
-        "safety_requested" => "안전 상태로 · 요청됨",
-        "restart_failed" => "재시작 실패",
-        "restoration_failed" => "안전 미확인",
-        "record_failed" => "저장 실패",
-        "fingerprint_changed" => "안전 지문 불일치",
-        "no_open_bench" => "연결 안 됨",
-        "not_idle_armed" => "무장 안 됨",
-        _ => return format!("이 버전이 모르는 값 {raw}"),
+        "deadline" | "arming_deadline" => lang("No response", "응답 없음"),
+        "stdout_closed" => lang("Standard output closed", "표준 출력이 닫힘"),
+        "health_unconfirmed" => lang("State unknown", "상태 알 수 없음"),
+        "rejected" => lang("Unavailable (rejected)", "쓸 수 없음(거부)"),
+        "out_of_range" => lang("Unavailable (limit exceeded)", "쓸 수 없음(한계 초과)"),
+        "not_understood" => lang("Cannot verify", "확인할 수 없음"),
+        "arming_interrupted" => lang("Disarmed", "무장 안 됨"),
+        "safety_requested" => lang("Make safe · Requested", "안전 상태로 · 요청됨"),
+        "restart_failed" => lang("Restart failed", "재시작 실패"),
+        "restoration_failed" => lang("Safety unconfirmed", "안전 미확인"),
+        "record_failed" => lang("Save failed", "저장 실패"),
+        "fingerprint_changed" => lang("Safety fingerprint mismatch", "안전 지문 불일치"),
+        "no_open_bench" => lang("Disconnected", "연결 안 됨"),
+        "not_idle_armed" => lang("Disarmed", "무장 안 됨"),
+        _ => {
+            return format!(
+                "{} {raw}",
+                lang("Value unknown to this version ·", "이 버전이 모르는 값")
+            );
+        }
     };
     text.to_owned()
 }

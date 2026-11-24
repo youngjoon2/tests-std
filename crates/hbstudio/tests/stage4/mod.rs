@@ -193,6 +193,7 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
         fixtures::{BenchBarrier, BenchCall, attach_bench},
     };
     let scratch = ScratchApp::new("bench-close-ui");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
     h.settle();
     let station = h.read(|a, _| a.models().station().unwrap().clone());
@@ -336,6 +337,7 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
     };
     use hbs_workspace::Target;
     let scratch = ScratchApp::new("inspect-wiring");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     for (name, bytes) in [
         (
             "parent.dut.toml",

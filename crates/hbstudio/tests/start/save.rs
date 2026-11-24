@@ -16,6 +16,7 @@ fn typing_marks_the_tab_and_the_item_and_ctrl_s_shows_saving_then_writes_the_byt
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-save");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let readme = scratch.project_path("README.md");
@@ -52,6 +53,7 @@ fn typing_marks_the_tab_and_the_item_and_ctrl_s_shows_saving_then_writes_the_byt
 #[gpui::test]
 fn a_failed_save_keeps_unsaved_and_shows_its_cause(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-save-failed");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let boot = scratch.project_path("tests/boot.hbt");
@@ -82,6 +84,7 @@ fn a_failed_save_keeps_unsaved_and_shows_its_cause(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_save_refused_at_once_is_a_notice(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-save-refused");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let readme = scratch.project_path("README.md");

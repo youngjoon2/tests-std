@@ -261,7 +261,10 @@ fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut 
         let look = dialog.read(cx).look.clone();
         let reviewed =
             ApprovalDialog::open(station.clone(), ApprovalPurpose::Permit, look, w, cx).unwrap();
-        let refusal = reviewed.read(cx).permit_refusal.as_deref().unwrap();
+        let refusal = reviewed
+            .read(cx)
+            .permit_reason(hbs_ui::UiLanguage::Korean)
+            .unwrap();
         assert!(refusal.contains("supply") && refusal.contains("보호 되읽기"));
         assert!(reviewed.update(cx, |d, cx| d.answer(1, cx)).is_err());
     });

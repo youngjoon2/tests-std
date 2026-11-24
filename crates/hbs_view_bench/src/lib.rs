@@ -34,19 +34,61 @@ pub enum BenchAction {
     IssuePermit,
 }
 impl BenchAction {
-    const ITEMS: [(Self, &'static str, &'static str); 11] = [
-        (Self::Setup, "bench-setup", "벤치 설정"),
-        (Self::PickDocument, "bench-choose", "벤치 파일 고르기"),
-        (Self::OpenDocument, "bench-page", "벤치 쪽"),
-        (Self::Discover, "bench-discover", "탐색"),
-        (Self::Preflight, "bench-inspect", "사전 점검"),
-        (Self::Connect, "bench-connect", "연결"),
-        (Self::Arm, "bench-arm", "무장"),
-        (Self::Keep, "bench-keep", "무장 유지"),
-        (Self::MakeSafe, "bench-safe", "안전 상태로"),
-        (Self::IssuePermit, "bench-permit", "무인 실행 허가"),
-        (Self::Close, "bench-close", "연결 닫기"),
-    ];
+    fn items(lang: hbs_ui::UiLanguage) -> [(Self, &'static str, &'static str); 11] {
+        [
+            (
+                Self::Setup,
+                "bench-setup",
+                lang.label("Bench setup", "벤치 설정"),
+            ),
+            (
+                Self::PickDocument,
+                "bench-choose",
+                lang.label("Choose bench file", "벤치 파일 고르기"),
+            ),
+            (
+                Self::OpenDocument,
+                "bench-page",
+                lang.label("Bench page", "벤치 쪽"),
+            ),
+            (
+                Self::Discover,
+                "bench-discover",
+                lang.label("Discover", "탐색"),
+            ),
+            (
+                Self::Preflight,
+                "bench-inspect",
+                lang.label("Preflight", "사전 점검"),
+            ),
+            (
+                Self::Connect,
+                "bench-connect",
+                lang.label("Connect", "연결"),
+            ),
+            (Self::Arm, "bench-arm", lang.label("Arm", "무장")),
+            (
+                Self::Keep,
+                "bench-keep",
+                lang.label("Keep armed", "무장 유지"),
+            ),
+            (
+                Self::MakeSafe,
+                "bench-safe",
+                lang.label("Make safe", "안전 상태로"),
+            ),
+            (
+                Self::IssuePermit,
+                "bench-permit",
+                lang.label("Unattended permit", "무인 실행 허가"),
+            ),
+            (
+                Self::Close,
+                "bench-close",
+                lang.label("Close connection", "연결 닫기"),
+            ),
+        ]
+    }
     pub fn enabled(self, s: &BenchSnapshot) -> bool {
         let fresh = s.fresh();
         let state = s.current_observation().map(|r| &r.state);
@@ -79,6 +121,7 @@ pub struct BenchPanel {
     machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
     ledger: Arc<[hbs_workspace::ChannelKey]>,
     ledger_status: SharedString,
+    ledger_state: LedgerState,
     ledger_read: Option<gpui::Task<()>>,
     ledger_focus: FocusHandle,
     tree: Entity<Tree>,
@@ -95,6 +138,12 @@ pub struct BenchPanel {
     clock: Option<(std::time::Instant, hbs_station::BenchIdleTime)>,
     tick: Option<gpui::Task<()>>,
 }
+enum LedgerState {
+    Searching,
+    Missing,
+    Failed(String),
+    Read,
+}
 impl EventEmitter<BenchAction> for BenchPanel {}
 impl Focusable for BenchPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -109,7 +158,15 @@ impl BenchPanel {
         tab_index: isize,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tree = cx.new(|cx| Tree::new("표시할 장비 없음", look.clone(), tab_index, cx));
+        let lang = look.read(cx).snapshot().language;
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No devices to display", "표시할 장비 없음"),
+                look.clone(),
+                tab_index,
+                cx,
+            )
+        });
         cx.subscribe(&tree, |panel, _, event: &TreeEvent, cx| {
             if let TreeEvent::ToggleRequested { id, expand } = event {
                 let collapsed = Arc::make_mut(&mut panel.collapsed);
@@ -122,17 +179,34 @@ impl BenchPanel {
             }
         })
         .detach();
+        let model = station.clone();
+        let mut last = lang;
+        cx.observe(&look, move |p, look, cx| {
+            let next = look.read(cx).snapshot().language;
+            if last != next {
+                last = next;
+                p.tree.update(cx, |t, cx| {
+                    t.set_empty_label(next.label("No devices to display", "표시할 장비 없음"), cx)
+                });
+                p.refresh(&model.read(cx).snapshot().bench, cx);
+                p.project(cx);
+                p.refresh_clock(std::time::Instant::now(), cx);
+                p.refresh_ledger_text(cx);
+            }
+        })
+        .detach();
         let mut panel = Self {
             machine_root,
             ledger: Arc::default(),
-            ledger_status: "찾는 중".into(),
+            ledger_state: LedgerState::Searching,
+            ledger_status: lang.label("Searching", "찾는 중").into(),
             ledger_read: None,
             ledger_focus: hbs_ui::focus_handle(tab_index + 12, cx),
             tree,
             look,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
             enabled: [false; 11],
-            safe_label: "안전 상태로".into(),
+            safe_label: lang.label("Make safe", "안전 상태로").into(),
             detail: None,
             report: None,
             collapsed: Arc::default(),
@@ -153,9 +227,16 @@ impl BenchPanel {
         panel
     }
     fn refresh(&mut self, snapshot: &BenchSnapshot, cx: &mut Context<Self>) {
-        self.status = snapshot.status().into();
+        let lang = self.look.read(cx).snapshot().language;
+        self.status = snapshot.status_in(crate::bench_labels(lang)).into();
         if snapshot.preflight_stale {
-            self.status = format!("{} · 사전 점검 · 낡음", self.status).into();
+            self.status = hbs_ui::ui_format!(
+                lang,
+                "{} · Preflight · Stale",
+                "{} · 사전 점검 · 낡음",
+                self.status
+            )
+            .into();
         }
         let clock = snapshot
             .observation
@@ -178,13 +259,28 @@ impl BenchPanel {
                 .observation
                 .as_ref()
                 .filter(|r| !r.closed && r.state == Known::Known(BenchPhase::Armed))
-                .map(|_| "유휴 한계 · 남은 시간 알 수 없음".into());
+                .map(|_| {
+                    lang.label(
+                        "Idle limit · Time remaining unknown",
+                        "유휴 한계 · 남은 시간 알 수 없음",
+                    )
+                    .into()
+                });
         }
-        self.safe_label = snapshot.safety_request_unavailable().map_or_else(
-            || "안전 상태로".into(),
-            |reason| format!("안전 상태로 · 쓸 수 없음({reason})").into(),
-        );
-        self.enabled = BenchAction::ITEMS.map(|(action, _, _)| action.enabled(snapshot));
+        self.safe_label = snapshot
+            .safety_request_unavailable_in(crate::bench_labels(lang))
+            .map_or_else(
+                || lang.label("Make safe", "안전 상태로").into(),
+                |reason| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Make safe · Unavailable ({reason})",
+                        "안전 상태로 · 쓸 수 없음({reason})"
+                    )
+                    .into()
+                },
+            );
+        self.enabled = BenchAction::items(lang).map(|(action, _, _)| action.enabled(snapshot));
         let report = snapshot
             .observation
             .as_ref()
@@ -196,9 +292,9 @@ impl BenchPanel {
             .as_deref()
             .map(|fault| fault.description().into())
             .or_else(|| {
-                report
-                    .and_then(|r| r.detail.as_deref())
-                    .map(|reason| hbs_station::bench_reason(reason).into())
+                report.and_then(|r| r.detail.as_deref()).map(|reason| {
+                    hbs_station::bench_reason_in(crate::bench_labels(lang), reason).into()
+                })
             });
         let changed = match (&self.report, report) {
             (Some(old), Some(new)) => !Arc::ptr_eq(old, new),
@@ -212,6 +308,7 @@ impl BenchPanel {
         cx.notify();
     }
     fn refresh_clock(&mut self, now: std::time::Instant, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         self.tick = None;
         self.countdown = None;
         let Some((received, sample)) = self.clock else {
@@ -221,9 +318,15 @@ impl BenchPanel {
             std::time::Duration::from_nanos(sample.deadline_ns.saturating_sub(sample.observed_ns));
         let left = interval.saturating_sub(now.saturating_duration_since(received));
         self.countdown = Some(if left.is_zero() {
-            "유휴 한계 도달 · 엔진 관찰 대기".into()
+            lang.label(
+                "Idle limit reached · Waiting for engine observation",
+                "유휴 한계 도달 · 엔진 관찰 대기",
+            )
+            .into()
         } else {
-            format!(
+            hbs_ui::ui_format!(
+                lang,
+                "About {} s until idle limit · Engine clock",
                 "유휴 한계까지 약 {}초 · 엔진 시계 기준",
                 left.as_secs() + u64::from(left.subsec_nanos() != 0)
             )
@@ -241,13 +344,14 @@ impl BenchPanel {
         }
     }
     fn project(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let stamp = Rc::new(());
         self.projection = stamp.clone();
         let report = self.report.clone();
         let collapsed = self.collapsed.clone();
         let ledger = self.ledger.clone();
         let work = cx.background_spawn(async move {
-            let mut rows = Rows::prepare(report.as_deref(), &collapsed);
+            let mut rows = Rows::prepare(lang, report.as_deref(), &collapsed);
             rows.add_energize_channels(&ledger);
             rows
         });
@@ -263,33 +367,63 @@ impl BenchPanel {
         })
         .detach();
     }
+    fn refresh_ledger_text(&mut self, cx: &App) {
+        let lang = self.look.read(cx).snapshot().language;
+        self.ledger_status = match &self.ledger_state {
+            LedgerState::Searching => lang
+                .label("Energization ledger · Searching", "통전 기록부 · 찾는 중")
+                .into(),
+            LedgerState::Missing => lang
+                .label(
+                    "Energization ledger · Unavailable (no store location)",
+                    "통전 기록부 · 쓸 수 없음(저장소 위치 없음)",
+                )
+                .into(),
+            LedgerState::Failed(error) => hbs_ui::ui_format!(
+                lang,
+                "Energization ledger · Unavailable ({error})",
+                "통전 기록부 · 쓸 수 없음({error})"
+            )
+            .into(),
+            LedgerState::Read => hbs_ui::ui_format!(
+                lang,
+                "Energization ledger · {} channels at last read",
+                "통전 기록부 · 마지막 조회 {}채널",
+                self.ledger.len()
+            )
+            .into(),
+        };
+    }
     fn read_ledger(&mut self, cx: &mut Context<Self>) {
-        let root = match self.machine_root.as_ref() {
+        let root = match &self.machine_root {
             Some(Ok(root)) => root.clone(),
             other => {
-                self.ledger_status = match other {
-                    Some(Err(e)) => format!("통전 기록부 · 쓸 수 없음({e})").into(),
-                    _ => "통전 기록부 · 쓸 수 없음(저장소 위치 없음)".into(),
+                self.ledger_state = match other {
+                    Some(Err(e)) => LedgerState::Failed(e.to_string()),
+                    _ => LedgerState::Missing,
                 };
+                self.refresh_ledger_text(cx);
+                cx.notify();
                 return;
             }
         };
-        self.ledger_status = "통전 기록부 · 찾는 중".into();
+        self.ledger_state = LedgerState::Searching;
+        self.refresh_ledger_text(cx);
         let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
         self.ledger_read = Some(cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |panel, cx| {
                 match result {
                     Ok(channels) => {
-                        panel.ledger_status =
-                            format!("통전 기록부 · 마지막 조회 {}채널", channels.len()).into();
                         panel.ledger = channels.into();
+                        panel.ledger_state = LedgerState::Read;
                     }
                     Err(error) => {
-                        panel.ledger_status = format!("통전 기록부 · 쓸 수 없음({error})").into();
                         panel.ledger = Arc::default();
+                        panel.ledger_state = LedgerState::Failed(error.to_string());
                     }
                 }
+                panel.refresh_ledger_text(cx);
                 panel.project(cx);
                 cx.notify();
             });
@@ -305,11 +439,12 @@ impl BenchPanel {
 }
 impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.look.read(cx).snapshot().language;
         let mut controls = div().flex().flex_wrap();
         let view = cx.weak_entity();
         let ledger_button = hbs_ui::Button::new(
             "bench-read-ledger",
-            "통전 기록부 다시 읽기",
+            lang.label("Reread energization ledger", "통전 기록부 다시 읽기"),
             &self.ledger_focus,
             self.look.clone(),
         )
@@ -317,7 +452,7 @@ impl Render for BenchPanel {
         .on_activate(move |_, cx| {
             let _ = view.update(cx, |panel, cx| panel.read_ledger(cx));
         });
-        for (i, (action, id, text)) in BenchAction::ITEMS.iter().copied().enumerate() {
+        for (i, (action, id, text)) in BenchAction::items(lang).iter().copied().enumerate() {
             let this = cx.weak_entity();
             let label = if action == BenchAction::MakeSafe {
                 self.safe_label.clone()
@@ -353,3 +488,10 @@ impl Render for BenchPanel {
 #[cfg(test)]
 #[path = "../tests/panel/mod.rs"]
 mod tests;
+
+fn bench_labels(lang: hbs_ui::UiLanguage) -> hbs_station::BenchLabels {
+    match lang {
+        hbs_ui::UiLanguage::English => |en, _| en,
+        hbs_ui::UiLanguage::Korean => |_, ko| ko,
+    }
+}

@@ -321,6 +321,7 @@ fn a_confirm_from_the_previous_profile_list_keeps_the_new_selection_and_names_th
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("stage3-profile-generation");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_stage3_project();
     let mut h = start_scenario(cx, &scratch, None);
     run_title(&mut h, "작업공간: DUT 프로필 고르기");

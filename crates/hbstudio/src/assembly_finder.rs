@@ -18,7 +18,7 @@ use super::Assembly;
 use super::commands::command_title;
 use crate::notices::NoticeLevel;
 use crate::status::one_line;
-use crate::text::{command_failed_text, folder_failed_text};
+use crate::text::{command_failed_text, folder_failed_text_in};
 
 /// The finder's list of one scan generation.
 pub(super) struct FileList {
@@ -127,7 +127,11 @@ impl Assembly {
         match event {
             ProjectEvent::Changed(state) => {
                 if let ProjectState::Failed { root, failure } = &**state {
-                    self.notice(NoticeLevel::Error, folder_failed_text(root, failure), cx);
+                    self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| folder_failed_text_in(lang, root, failure),
+                        cx,
+                    );
                 }
                 self.finder_follows(state, cx);
                 self.sync_history(false, cx);
@@ -351,17 +355,39 @@ impl Assembly {
                 .as_ref()
                 .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
         {
-            self.notice(NoticeLevel::Warning, "쓸 수 없음(실행 중)", cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| lang.label("Unavailable (running)", "쓸 수 없음(실행 중)"),
+                cx,
+            );
             return;
         }
         let Some(list) = self.finder.built.as_ref() else {
-            self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Unavailable (file list changed)",
+                        "쓸 수 없음(파일 목록이 바뀜)",
+                    )
+                },
+                cx,
+            );
             return;
         };
         let state = self.models.project.read(cx).state();
         if !matches!(state.as_ref(),ProjectState::Ready(snapshot) if snapshot.generation()==list.generation)
         {
-            self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Unavailable (file list changed)",
+                        "쓸 수 없음(파일 목록이 바뀜)",
+                    )
+                },
+                cx,
+            );
             return;
         }
         let Some((relative, file_kind)) = list.paths.get(item) else {

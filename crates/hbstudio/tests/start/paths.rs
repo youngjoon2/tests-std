@@ -59,6 +59,7 @@ fn the_folder_window_opens_the_chosen_folder_and_no_choice_does_nothing(cx: &mut
 #[gpui::test]
 fn the_new_path_window_makes_an_unsaved_document_in_a_tab(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-new-document");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let mut main = h.main_window();
@@ -108,6 +109,7 @@ fn both_system_path_windows_require_the_connected_bench_warning_and_default_to_c
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("connected-path-warning");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let station = h.read(|a, _| a.models().station().unwrap().clone());

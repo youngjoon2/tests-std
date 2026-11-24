@@ -25,8 +25,8 @@ use super::tabs::Purpose;
 use super::{Assembly, AssemblyEvent, StartError};
 use crate::items::{Item, ItemActivated};
 use crate::notices::NoticeLevel;
-use crate::status::settings_status;
-use crate::text::{folder_refused_text, layout_rejected_text, ui_state_load_notice};
+use crate::status::settings_status_in;
+use crate::text::{folder_refused_text_in, layout_rejected_text_in, ui_state_load_notice_in};
 
 /// A session being restored (49.10): the documents still to open, in tab order, the one to
 /// make active at the end, and the documents opened so far with the path the session named.
@@ -60,7 +60,9 @@ impl Assembly {
             UiStateLoad::NoFolder(_) => {}
             other => {
                 let kept_aside = self.models.ui_state.read(cx).kept_aside_failure().cloned();
-                if let Some(text) = ui_state_load_notice(other, kept_aside.as_ref()) {
+                if let Some(text) =
+                    ui_state_load_notice_in(self.parts.look().language, other, kept_aside.as_ref())
+                {
                     self.notice(NoticeLevel::Error, text, cx);
                 }
             }
@@ -85,7 +87,7 @@ impl Assembly {
                         self.layout_rejected = Some(text.clone());
                         self.notice(
                             NoticeLevel::Error,
-                            layout_rejected_text(&error.to_string()),
+                            layout_rejected_text_in(self.parts.look().language, &error.to_string()),
                             cx,
                         );
                     }
@@ -103,7 +105,7 @@ impl Assembly {
             self.layout_rejected = Some(text);
             self.notice(
                 NoticeLevel::Error,
-                layout_rejected_text(&rejected.reason.to_string()),
+                layout_rejected_text_in(self.parts.look().language, &rejected.reason.to_string()),
                 cx,
             );
         }
@@ -230,9 +232,14 @@ impl Assembly {
                     });
                     if !matches!(answer, Some(Ok(()))) {
                         view.update(cx, |v, cx| v.removal_answer(&e.id, 0, cx));
-                        this.notice(
+                        this.translated_notice(
                             NoticeLevel::Warning,
-                            "쓸 수 없음(기록 삭제 확인 창을 열 수 없음)",
+                            |lang| {
+                                lang.label(
+                                    "Unavailable (could not open record deletion confirmation)",
+                                    "쓸 수 없음(기록 삭제 확인 창을 열 수 없음)",
+                                )
+                            },
                             cx,
                         );
                     }
@@ -274,9 +281,9 @@ impl Assembly {
     /// tabs keep the session's order (49.10).
     fn restore_session(&mut self, session: SessionState, cx: &mut Context<Self>) {
         if let Err(error) = self.open_folder(&session.folder, cx) {
-            self.notice(
+            self.translated_notice(
                 NoticeLevel::Error,
-                folder_refused_text(&session.folder, &error),
+                |lang| folder_refused_text_in(lang, &session.folder, &error),
                 cx,
             );
         }
@@ -333,7 +340,7 @@ impl Assembly {
     /// 49.9); a settings write that ended may let the quit go on (49.6).
     pub(super) fn settings_event(&mut self, event: &SettingsEvent, cx: &mut Context<Self>) {
         let SettingsEvent::Changed(snapshot) = event;
-        let line = settings_status(snapshot);
+        let line = settings_status_in(Look::of(snapshot).language, snapshot);
         if line != self.status.settings {
             self.status.settings = line;
             self.show_item(Item::Settings, cx);
@@ -351,6 +358,10 @@ impl Assembly {
                     appearance.set_fonts(look.ui, look.content, cx);
                 });
             }
+            self.notices.set_language(look.language);
+            self.refresh_message(cx);
+            self.refresh_choices(cx);
+            self.refresh_document_status(cx);
             self.applied = Some(look);
         }
         self.check_quit(cx);

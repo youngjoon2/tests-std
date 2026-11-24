@@ -84,11 +84,18 @@ fn spec() -> ModalSpec {
 }
 
 fn open(cx: &mut TestAppContext, outer_keys: &[&'static str]) -> Fixture {
+    open_with(cx, outer_keys, spec())
+}
+fn open_with(
+    cx: &mut TestAppContext,
+    outer_keys: &[&'static str],
+    specification: ModalSpec,
+) -> Fixture {
     let mut harness = Harness::new(cx, outer_keys, |appearance, window, cx| {
         cx.new(|cx| ModalHost {
             modal: cx.new(|cx| {
                 let body = cx.new(|_| ReviewBody);
-                Modal::new(spec(), appearance.clone(), window, cx).with_content(body)
+                Modal::new(specification, appearance.clone(), window, cx).with_content(body)
             }),
             appearance,
             before: focus_handle(1, cx),
@@ -281,4 +288,47 @@ fn the_box_stays_inside_the_window_at_every_font(cx: &mut TestAppContext) {
         assert_eq!(frame.choices[0].size.height, px(2. * font as f32));
         assert_eq!(frame.focused, Some(1));
     }
+}
+
+#[gpui::test]
+fn switching_an_open_modal_keeps_focus_and_the_cancel_answer(cx: &mut TestAppContext) {
+    let spec = ModalSpec::bilingual(
+        ["Review".into(), "검토".into()],
+        ["Choose".into(), "고르기".into()],
+        Some(["원문".into(), "원문".into()]),
+        vec![
+            ["Accept".into(), "승인".into()],
+            ["Cancel".into(), "취소".into()],
+        ],
+        1,
+        1,
+    )
+    .unwrap();
+    let mut f = open_with(cx, &[], spec);
+    f.focus_box();
+    let modal = f.modal.clone();
+    let appearance = f.harness.appearance.clone();
+    assert_eq!(
+        f.harness
+            .cx
+            .update(|_, cx| modal.read(cx).spec().title().to_owned()),
+        "Review"
+    );
+    f.harness.key("left");
+    assert_eq!(f.frame().focused, Some(0));
+    f.harness.cx.update(|_, cx| {
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx))
+    });
+    f.harness.draw();
+    f.harness.cx.update(|_, cx| {
+        let spec = modal.read(cx).spec();
+        assert_eq!(spec.title(), "검토");
+        assert_eq!(spec.message(), "고르기");
+        assert_eq!(spec.detail(), Some("원문"));
+        assert_eq!(spec.choices()[0].as_ref(), "승인");
+    });
+    assert_eq!(f.frame().focused, Some(0));
+    assert!(f.events.take().is_empty());
+    f.harness.key("escape");
+    assert_eq!(f.events.take(), [chosen(1)]);
 }

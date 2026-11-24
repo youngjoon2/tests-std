@@ -141,6 +141,7 @@ fn an_unrelated_document_open_cannot_answer_the_recorded_request(cx: &mut TestAp
 #[gpui::test]
 fn recorded_navigation_answers_with_the_open_gone_and_comparison_causes(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("result-causes");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = start_scenario(cx, &scratch, None);
     let relative = Path::new("relative.hbt");
     assert_eq!(

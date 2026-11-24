@@ -51,13 +51,27 @@ impl Assembly {
             .chain(run.request.inputs.iter())
             .filter(|f| f.digest == step.input);
         let Some(file) = files.next() else {
-            self.notice(NoticeLevel::Warning, "실행 위치의 입력 파일 없음", cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "No input file for the current execution location",
+                        "실행 위치의 입력 파일 없음",
+                    )
+                },
+                cx,
+            );
             return;
         };
         if files.any(|f| f.path != file.path) {
-            self.notice(
+            self.translated_notice(
                 NoticeLevel::Warning,
-                "실행 위치의 입력 파일이 여러 개임",
+                |lang| {
+                    lang.label(
+                        "Multiple input files for the current execution location",
+                        "실행 위치의 입력 파일이 여러 개임",
+                    )
+                },
                 cx,
             );
             return;
@@ -76,9 +90,9 @@ impl Assembly {
                     },
                 );
             }
-            Err(e) => self.notice(
+            Err(e) => self.translated_notice(
                 NoticeLevel::Warning,
-                crate::text::open_failed_text(&file.path, &e),
+                |lang| crate::text::open_failed_text_in(lang, &file.path, &e),
                 cx,
             ),
         }
@@ -113,9 +127,14 @@ impl Assembly {
                         this.notice(NoticeLevel::Warning, e, cx);
                     }
                 } else {
-                    this.notice(
+                    this.translated_notice(
                         NoticeLevel::Warning,
-                        "실행 위치와 저장 원문이 일치하지 않음",
+                        |lang| {
+                            lang.label(
+                                "The execution location does not match the saved source",
+                                "실행 위치와 저장 원문이 일치하지 않음",
+                            )
+                        },
                         cx,
                     );
                 }

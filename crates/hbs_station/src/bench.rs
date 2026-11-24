@@ -4,10 +4,10 @@ use super::*;
 use futures::FutureExt;
 pub use hbs_engine_client::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
-    BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
+    BenchIdleTime, BenchLabels, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
     DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue,
     DiscoveryIssueKind, DiscoveryQuery, EvidenceAbsence, EvidenceKind, EvidenceSource,
-    EvidenceSubject, EvidenceValue, Known, bench_reason,
+    EvidenceSubject, EvidenceValue, Known, bench_reason, bench_reason_in,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 
@@ -152,44 +152,62 @@ impl BenchSnapshot {
         self.safety_request_unavailable().is_none()
     }
     pub fn safety_request_unavailable(&self) -> Option<&'static str> {
+        self.safety_request_unavailable_in(|_, ko| ko)
+    }
+    pub fn safety_request_unavailable_in(
+        &self,
+        lang: hbs_engine_client::BenchLabels,
+    ) -> Option<&'static str> {
         if self.control_lost {
-            Some("열린 엔진 세션 없음")
+            Some(lang("No open engine session", "열린 엔진 세션 없음"))
         } else if self.connection.is_none() {
-            Some("연결 안 됨")
+            Some(lang("Disconnected", "연결 안 됨"))
         } else if matches!(
             self.pending,
             Some(BenchOperation::MakeSafe | BenchOperation::Close)
         ) {
-            Some("엔진 응답 대기")
+            Some(lang("Awaiting engine response", "엔진 응답 대기"))
         } else {
             None
         }
     }
     pub fn status(&self) -> String {
+        self.status_in(|_, ko| ko)
+    }
+    pub fn status_in(&self, lang: hbs_engine_client::BenchLabels) -> String {
         let mut status = match self.observation.as_ref() {
-            Some(r) if !r.closed => super::status_text(&r.state).into_owned(),
+            Some(r) if !r.closed => super::status_text_in(lang, &r.state).into_owned(),
             Some(r) if self.stale || self.selection_changed || !self.close_confirmed(r.session) => {
-                format!("연결 안 됨 · {}", super::status_text(&r.state))
+                format!(
+                    "{} · {}",
+                    lang("Disconnected", "연결 안 됨"),
+                    super::status_text_in(lang, &r.state)
+                )
             }
-            _ => "연결 안 됨".into(),
+            _ => lang("Disconnected", "연결 안 됨").into(),
         };
         if self.stale || self.selection_changed {
-            status.push_str(" · 낡음");
+            status.push_str(lang(" · Stale", " · 낡음"));
         }
         if let Some((generation, r)) = self.unconfirmed.last() {
             status.push_str(&format!(
-                " · 엔진 {generation} · 벤치 {} · {} · 낡음",
+                " · {} {generation} · {} {} · {} · {}",
+                lang("Engine", "엔진"),
+                lang("Bench", "벤치"),
                 r.session,
-                super::status_text(&r.state)
+                super::status_text_in(lang, &r.state),
+                lang("Stale", "낡음")
             ));
         }
         match self.pending {
-            Some(BenchOperation::MakeSafe) => {
-                status.push_str(" · 안전 상태로 · 요청됨 · 엔진 응답 대기")
-            }
-            Some(BenchOperation::Close) => {
-                status.push_str(" · 연결 닫기 · 요청됨 · 엔진 응답 대기")
-            }
+            Some(BenchOperation::MakeSafe) => status.push_str(lang(
+                " · Make safe · Requested · Waiting for engine response",
+                " · 안전 상태로 · 요청됨 · 엔진 응답 대기",
+            )),
+            Some(BenchOperation::Close) => status.push_str(lang(
+                " · Close connection · Requested · Waiting for engine response",
+                " · 연결 닫기 · 요청됨 · 엔진 응답 대기",
+            )),
             _ => {}
         }
         status

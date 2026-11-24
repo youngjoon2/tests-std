@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 
 use gpui::SharedString;
 
-use crate::status::{StatusKind, StatusLine, more_text};
+use crate::status::{StatusKind, StatusLine, more_text_in};
 
 /// The most notices the log keeps [출발점]. A code constant (RS-5), not a setting.
 pub const NOTICES_MAX: usize = 100;
@@ -38,6 +38,7 @@ impl NoticeLevel {
 pub struct Notice {
     pub level: NoticeLevel,
     pub text: SharedString,
+    translations: Option<[SharedString; 2]>,
 }
 
 impl Notice {
@@ -46,6 +47,19 @@ impl Notice {
         Notice {
             level,
             text: text.into(),
+            translations: None,
+        }
+    }
+    pub(crate) fn localized(
+        level: NoticeLevel,
+        lang: hbs_ui::UiLanguage,
+        strings: [SharedString; 2],
+    ) -> Self {
+        let text = lang.select(&strings[0], &strings[1]).clone();
+        Self {
+            level,
+            text,
+            translations: Some(strings),
         }
     }
 }
@@ -67,6 +81,13 @@ impl NoticeLog {
         NoticeLog::default()
     }
 
+    pub(crate) fn set_language(&mut self, lang: hbs_ui::UiLanguage) {
+        for (notice, _) in &mut self.notices {
+            if let Some([en, ko]) = &notice.translations {
+                notice.text = lang.select(en, ko).clone();
+            }
+        }
+    }
     /// Adds `notice` as the newest, not seen. A full log first drops its oldest notice.
     pub fn push(&mut self, notice: Notice) {
         if self.notices.len() == NOTICES_MAX {
@@ -126,11 +147,19 @@ impl NoticeLog {
     /// more are not seen, and ` · 버린 알림 {d}건` when the log dropped `d`; the tooltip holds
     /// the notice's full text. `None` when no notice is shown: the item is empty.
     pub fn line(&self) -> Option<StatusLine> {
+        self.line_in(hbs_ui::UiLanguage::Korean)
+    }
+    pub fn line_in(&self, lang: hbs_ui::UiLanguage) -> Option<StatusLine> {
         let notice = self.shown()?;
         let mut text = notice.text.to_string();
-        text.push_str(&more_text(self.unseen() - 1));
+        text.push_str(&more_text_in(lang, self.unseen() - 1));
         if self.dropped > 0 {
-            text.push_str(&format!(" · 버린 알림 {}건", self.dropped));
+            text.push_str(&hbs_ui::ui_format!(
+                lang,
+                " · {} discarded notices",
+                " · 버린 알림 {}건",
+                self.dropped
+            ));
         }
         Some(StatusLine::new(
             notice.level.kind(),

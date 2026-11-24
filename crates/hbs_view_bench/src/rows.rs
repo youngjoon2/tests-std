@@ -1,5 +1,5 @@
 use gpui::SharedString;
-use hbs_station::{BenchChannel, BenchDevice, BenchObservation, EvidenceKind as K, status_text};
+use hbs_station::{BenchChannel, BenchDevice, BenchObservation, EvidenceKind as K, status_text_in};
 use hbs_ui::{
     icons::Icon,
     tree::{TreeRow, TreeSource},
@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Rows {
+    lang: hbs_ui::UiLanguage,
     items: Vec<(TreeRow, Option<usize>)>,
     positions: HashMap<SharedString, usize>,
 }
@@ -23,6 +24,7 @@ fn id(parts: &[&str]) -> SharedString {
 
 impl Rows {
     pub(super) fn add_energize_channels(&mut self, channels: &[hbs_workspace::ChannelKey]) {
+        let lang = self.lang;
         for key in channels {
             let [bench, device, endpoint, channel, role] = [
                 key.bench.as_str(),
@@ -34,9 +36,8 @@ impl Rows {
             self.push(
                 None,
                 id(&["energize", bench, device, endpoint, channel, role]),
-                "통전 가능성 남음",
-                format!(
-                    "벤치 {bench} · 장비 {device} · 끝점 {endpoint} · 채널 {channel} · 역할 {role}"
+                lang.label("May still be energized", "통전 가능성 남음"),
+                hbs_ui::ui_format!(lang, "Bench {bench} · Device {device} · Endpoint {endpoint} · Channel {channel} · Role {role}", "벤치 {bench} · 장비 {device} · 끝점 {endpoint} · 채널 {channel} · 역할 {role}"
                 ),
                 None,
                 Icon::Warning,
@@ -69,26 +70,34 @@ impl Rows {
         index
     }
     fn channel(&mut self, parent: Option<usize>, device: Option<&BenchDevice>, c: &BenchChannel) {
+        let lang = self.lang;
         let connection = device.map_or("", |d| d.connection.as_str());
         let mut detail = format!(
             "{} · {}",
-            c.role.as_deref().unwrap_or("배선 없음"),
-            c.outcome
-                .as_ref()
-                .map_or_else(|| "알 수 없음".into(), |o| status_text(o))
+            c.role
+                .as_deref()
+                .unwrap_or(lang.label("No wiring", "배선 없음")),
+            c.outcome.as_ref().map_or_else(
+                || lang.label("Unknown", "알 수 없음").into(),
+                |o| status_text_in(crate::bench_labels(lang), o)
+            )
         );
         if let Some(reason) = &c.detail {
             detail.push_str(" · ");
-            detail.push_str(&hbs_station::bench_reason(reason));
+            detail.push_str(&hbs_station::bench_reason_in(
+                crate::bench_labels(lang),
+                reason,
+            ));
         }
         detail.push_str(" · ");
         detail.push_str(&super::evidence::provenance(
+            lang,
             device,
             K::ChannelFact,
             Some(&c.endpoint),
             Some(&c.channel),
         ));
-        detail.push_str(" · 나이 알 수 없음");
+        detail.push_str(lang.label(" · Age unknown", " · 나이 알 수 없음"));
         let label = if parent.is_none() {
             format!("{} · {} · {}", c.device, c.endpoint, c.channel)
         } else {
@@ -108,10 +117,14 @@ impl Rows {
         );
     }
     pub(super) fn prepare(
+        lang: hbs_ui::UiLanguage,
         observation: Option<&BenchObservation>,
         collapsed: &HashSet<SharedString>,
     ) -> Self {
-        let mut rows = Self::default();
+        let mut rows = Self {
+            lang,
+            ..Self::default()
+        };
         let Some(report) = observation else {
             return rows;
         };
@@ -139,9 +152,12 @@ impl Rows {
                 None,
                 key,
                 connection,
-                format!(
+                hbs_ui::ui_format!(
+                    lang,
+                    "Endpoint · {} · Age unknown",
                     "접속점 · {} · 나이 알 수 없음",
                     super::evidence::provenance(
+                        lang,
                         devices[connection].first().copied(),
                         K::ConnectionFact,
                         None,
@@ -162,11 +178,13 @@ impl Rows {
                     Some(root),
                     key,
                     &device.device,
-                    format!(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "{} · {} · {} · Age unknown",
                         "{} · {} · {} · 나이 알 수 없음",
-                        status_text(&device.state),
-                        status_text(&device.identity),
-                        super::evidence::provenance(Some(device), K::DeviceFact, None, None)
+                        status_text_in(crate::bench_labels(lang), &device.state),
+                        status_text_in(crate::bench_labels(lang), &device.identity),
+                        super::evidence::provenance(lang, Some(device), K::DeviceFact, None, None)
                     ),
                     children.map(|_| open),
                     Icon::Info,
@@ -252,7 +270,7 @@ mod tests {
             evidence: vec![],
             detail: None,
         };
-        let rows = Rows::prepare(Some(&report), &HashSet::new());
+        let rows = Rows::prepare(hbs_ui::UiLanguage::Korean, Some(&report), &HashSet::new());
         let mut reference = include_str!("../../../fixtures/s4/bench/channel-rows.txt").lines();
         assert_eq!(reference.next(), Some("hbs-channel-rows 3"));
         let actual: Vec<_> = rows
@@ -272,7 +290,11 @@ mod tests {
                 ..device
             },
         );
-        let folded = Rows::prepare(Some(&report), &HashSet::from([key.clone()]));
+        let folded = Rows::prepare(
+            hbs_ui::UiLanguage::Korean,
+            Some(&report),
+            &HashSet::from([key.clone()]),
+        );
         assert_eq!(folded.position(&key), Some(3));
         assert_eq!(folded.row(3).unwrap().expanded, Some(false));
         assert_eq!(folded.row(4).unwrap().label.as_ref(), "spare · aux · 3");

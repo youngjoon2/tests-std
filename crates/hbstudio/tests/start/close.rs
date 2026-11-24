@@ -268,6 +268,7 @@ fn a_save_that_fails_after_its_tab_closed_is_a_notice_with_the_file_and_its_caus
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-close-tab-failed");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let boot = scratch.project_path("tests/boot.hbt");
@@ -370,6 +371,7 @@ fn save_all_with_a_file_changed_on_disk_keeps_the_window_whatever_the_answer(
 #[gpui::test]
 fn save_all_with_a_save_refused_at_once_ends_the_pending_close(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-close-refused");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     open(&mut h, &scratch.project_path("README.md"));
@@ -459,6 +461,7 @@ fn a_failed_ui_state_write_keeps_the_window_and_the_next_close_quits_without_wri
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-state-failed");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     // The local folder becomes a file: the write cannot make its temporary file there.
     let local = scratch.folders().local.to_path_buf();

@@ -92,6 +92,7 @@ fn a_session_file_that_is_gone_is_one_notice_and_the_others_open(
     cx_b: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-restart-file");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     drop(first_run(cx_a, &scratch, false));
     let readme = scratch.project_path("README.md");
     std::fs::remove_file(&readme).unwrap();
@@ -117,6 +118,7 @@ fn a_session_folder_that_is_gone_is_one_notice_and_each_file_one_more(
     cx_b: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-restart-folder");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     drop(first_run(cx_a, &scratch, false));
     std::fs::remove_dir_all(scratch.project_root()).unwrap();
     let b = launch(cx_b, &scratch);

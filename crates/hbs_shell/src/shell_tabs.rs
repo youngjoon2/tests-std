@@ -577,13 +577,21 @@ impl Shell {
     fn show_confirmation(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &self.documents[index];
         let id = tab.info.id.clone();
-        let spec = ModalSpec::new(
-            UNSAVED_CONFIRM_TITLE.into(),
-            unsaved_confirm_message(&tab.info.title).into(),
-            Some(UNSAVED_CONFIRM_DETAIL.into()),
-            UNSAVED_CONFIRM_CHOICES
-                .map(SharedString::new_static)
-                .to_vec(),
+        let spec = ModalSpec::bilingual(
+            ["Unsaved changes".into(), UNSAVED_CONFIRM_TITLE.into()],
+            [
+                format!("Save changes to '{}'?", tab.info.title).into(),
+                unsaved_confirm_message(&tab.info.title).into(),
+            ],
+            Some([
+                "Your changes will be lost if you discard them.".into(),
+                UNSAVED_CONFIRM_DETAIL.into(),
+            ]),
+            ["Save", "Discard", "Cancel"]
+                .into_iter()
+                .zip(UNSAVED_CONFIRM_CHOICES)
+                .map(|(en, ko)| [SharedString::new_static(en), SharedString::new_static(ko)])
+                .collect(),
             UNSAVED_CONFIRM_CANCEL,
             UNSAVED_CONFIRM_CANCEL,
         );

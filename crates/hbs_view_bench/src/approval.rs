@@ -5,7 +5,7 @@ use gpui::{
 };
 use hbs_station::{
     BenchApproval, BenchEvidence, BenchObservation, BenchPermitRequest, BenchPhase, BenchRequest,
-    Known, Station, status_text,
+    Known, Station, status_text_in,
 };
 use hbs_ui::{
     Button, InputTextStyle, TextInput, UiAppearance, focus_handle,
@@ -21,10 +21,10 @@ pub enum ApprovalPurpose {
     Permit,
 }
 impl ApprovalPurpose {
-    fn label(self) -> &'static str {
+    fn label(self, lang: hbs_ui::UiLanguage) -> &'static str {
         match self {
-            Self::Arm => "무장",
-            Self::Permit => "무인 실행 허가 발급",
+            Self::Arm => lang.label("Arm", "무장"),
+            Self::Permit => lang.label("Issue unattended permit", "무인 실행 허가 발급"),
         }
     }
     fn valid(self, state: &Known<BenchPhase>) -> bool {
@@ -80,11 +80,20 @@ impl Rows {
             action,
         ));
     }
-    fn evidence(&mut self, device: Option<&hbs_station::BenchDevice>, e: &BenchEvidence) {
-        let (label, value) = super::evidence::describe(device, e);
+    fn evidence(
+        &mut self,
+        lang: hbs_ui::UiLanguage,
+        device: Option<&hbs_station::BenchDevice>,
+        e: &BenchEvidence,
+    ) {
+        let (label, value) = super::evidence::describe(lang, device, e);
         self.push(label, value, None);
     }
-    fn build(report: &BenchObservation, checks: Option<&Decisions>) -> Self {
+    fn build(
+        lang: hbs_ui::UiLanguage,
+        report: &BenchObservation,
+        checks: Option<&Decisions>,
+    ) -> Self {
         let mut rows = Self { items: vec![] };
         for e in &report.evidence {
             let device = e
@@ -98,31 +107,31 @@ impl Rows {
                         .find(|ch| ch.role.as_ref() == Some(role))
                 })
                 .and_then(|ch| report.devices.iter().find(|d| d.device == ch.device));
-            rows.evidence(device, e);
+            rows.evidence(lang, device, e);
         }
         for device in &report.devices {
             rows.push(
                 device.device.clone(),
                 format!(
                     "{} · {}",
-                    status_text(&device.state),
-                    status_text(&device.identity)
+                    status_text_in(crate::bench_labels(lang), &device.state),
+                    status_text_in(crate::bench_labels(lang), &device.identity)
                 ),
                 None,
             );
             for e in &device.evidence {
-                rows.evidence(Some(device), e);
+                rows.evidence(lang, Some(device), e);
             }
             for (kind, needed, label) in [
                 (
                     Exception::Protection,
                     device.unreadable_protection,
-                    "설정값을 확인할 수 없음",
+                    lang.label("Cannot verify setpoint", "설정값을 확인할 수 없음"),
                 ),
                 (
                     Exception::Safety,
                     device.unverified_safety,
-                    "안전·EOF 검증 없음",
+                    lang.label("No safety or EOF verification", "안전·EOF 검증 없음"),
                 ),
             ] {
                 if needed == Some(false) {
@@ -130,13 +139,13 @@ impl Rows {
                 }
                 let choice = (kind, device.device.clone());
                 let state = if needed.is_none() {
-                    "승인 요건 알 수 없음"
+                    lang.label("Approval requirement unknown", "승인 요건 알 수 없음")
                 } else if checks.is_none() {
-                    "장비별 승인 필요"
+                    lang.label("Device-specific approval required", "장비별 승인 필요")
                 } else if checks.is_some_and(|checks| checks.contains(&choice)) {
-                    "☑ 승인"
+                    lang.label("☑ Approved", "☑ 승인")
                 } else {
-                    "☐ 승인 안 함"
+                    lang.label("☐ Not approved", "☐ 승인 안 함")
                 };
                 rows.push(
                     format!("{} · {label}", device.device),
@@ -150,10 +159,13 @@ impl Rows {
                 format!("{} · {} · {}", ch.device, ch.endpoint, ch.channel),
                 format!(
                     "{} · {}",
-                    ch.role.as_deref().unwrap_or("배선 없음"),
-                    ch.outcome
-                        .as_ref()
-                        .map_or_else(|| "알 수 없음".into(), |v| status_text(v).into_owned())
+                    ch.role
+                        .as_deref()
+                        .unwrap_or(lang.label("No wiring", "배선 없음")),
+                    ch.outcome.as_ref().map_or_else(
+                        || lang.label("Unknown", "알 수 없음").into(),
+                        |v| status_text_in(crate::bench_labels(lang), v).into_owned()
+                    )
                 ),
                 None,
             );
@@ -180,7 +192,7 @@ pub struct ApprovalDialog {
     cancel: FocusHandle,
     confirm: FocusHandle,
     message: Option<SharedString>,
-    permit_refusal: Option<SharedString>,
+    unverified_device: Option<SharedString>,
     look: Entity<UiAppearance>,
 }
 impl ApprovalDialog {
@@ -191,12 +203,16 @@ impl ApprovalDialog {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>, String> {
+        let lang = look.read(cx).snapshot().language;
         let bench = station.read(cx).snapshot().bench.clone();
         let report = bench
             .current_observation()
             .filter(|r| r.fingerprint.is_some() && purpose.valid(&r.state))
             .cloned()
-            .ok_or("현재 연결의 무장 관찰이 필요함")?;
+            .ok_or(lang.label(
+                "Current connection requires an arming observation",
+                "현재 연결의 무장 관찰이 필요함",
+            ))?;
         Ok(cx.new(|cx| Self::new(station, purpose, report, look, window, cx)))
     }
     fn new(
@@ -207,7 +223,15 @@ impl ApprovalDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tree = cx.new(|cx| Tree::new("표시할 근거 없음", look.clone(), 0, cx));
+        let lang = look.read(cx).snapshot().language;
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No evidence to display", "표시할 근거 없음"),
+                look.clone(),
+                0,
+                cx,
+            )
+        });
         let expiration =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, 1, window, cx));
         let bundle =
@@ -235,12 +259,37 @@ impl ApprovalDialog {
             }
         })
         .detach();
-        let permit_refusal = if purpose == ApprovalPurpose::Permit {
-            report.devices.iter().find(|d|report.channels.iter().any(|ch|ch.device==d.device && ch.role.is_some()) && (d.unverified_safety!=Some(false)||d.unreadable_protection!=Some(false)))
-                .map(|d|format!("{} · 쓸 수 없음(무인 실행 허가에는 안전·EOF 검증과 보호 되읽기 확인이 필요함)",d.device).into())
+        let unverified_device = if purpose == ApprovalPurpose::Permit {
+            report
+                .devices
+                .iter()
+                .find(|d| {
+                    report
+                        .channels
+                        .iter()
+                        .any(|ch| ch.device == d.device && ch.role.is_some())
+                        && (d.unverified_safety != Some(false)
+                            || d.unreadable_protection != Some(false))
+                })
+                .map(|d| SharedString::from(d.device.clone()))
         } else {
             None
         };
+        let mut previous = lang;
+        cx.observe(&look, move |dialog, look, cx| {
+            let language = look.read(cx).snapshot().language;
+            if language != previous {
+                previous = language;
+                dialog.tree.update(cx, |t, cx| {
+                    t.set_empty_label(
+                        language.label("No evidence to display", "표시할 근거 없음"),
+                        cx,
+                    )
+                });
+                dialog.project(cx);
+            }
+        })
+        .detach();
         let mut dialog = Self {
             station,
             purpose,
@@ -256,19 +305,23 @@ impl ApprovalDialog {
             cancel: focus_handle(5, cx),
             confirm: focus_handle(4, cx),
             message: None,
-            permit_refusal,
+            unverified_device,
             look,
         };
         dialog.project(cx);
         dialog
     }
+    fn permit_reason(&self, lang: hbs_ui::UiLanguage) -> Option<SharedString> {
+        self.unverified_device.as_ref().map(|device|hbs_ui::ui_format!(lang,"{} · Unavailable (unattended permits require safety and EOF verification and confirmed protection readback)","{} · 쓸 수 없음(무인 실행 허가에는 안전·EOF 검증과 보호 되읽기 확인이 필요함)",device).into())
+    }
     fn project(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         self.epoch = Rc::new(());
         let epoch = self.epoch.clone();
         let report = self.report.clone();
         let checks = (self.purpose == ApprovalPurpose::Arm).then(|| self.checks.clone());
         self.rows = None;
-        let job = cx.background_spawn(async move { Rows::build(&report, checks.as_ref()) });
+        let job = cx.background_spawn(async move { Rows::build(lang, &report, checks.as_ref()) });
         cx.spawn(async move |this, cx| {
             let rows = Rc::new(job.await);
             let _ = this.update(cx, |v, cx| {
@@ -322,7 +375,7 @@ impl ApprovalDialog {
                 self.toggle.clone(),
             ]);
         }
-        if self.permit_refusal.is_none() {
+        if self.unverified_device.is_none() {
             order.push(self.confirm.clone());
         }
         let current = order.iter().position(|f| f.is_focused(window)).unwrap_or(0);
@@ -336,11 +389,14 @@ impl ApprovalDialog {
     }
     /// Validate the exact observation and selected device exceptions at activation.
     pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         if choice == 0 {
             return Ok(());
         }
         if choice != 1 {
-            return Err("알 수 없는 무장 선택".into());
+            return Err(lang
+                .label("Unknown arming option", "알 수 없는 무장 선택")
+                .into());
         }
         let bench = self.station.read(cx).snapshot().bench.clone();
         let r = &self.report;
@@ -350,14 +406,22 @@ impl ApprovalDialog {
             || !self.purpose.valid(&r.state)
             || self.rows.is_none()
         {
-            return Err("무장 관찰이 낡아 새로 확인해야 함".into());
+            return Err(lang
+                .label(
+                    "Arming observation is stale. Check again.",
+                    "무장 관찰이 낡아 새로 확인해야 함",
+                )
+                .into());
         }
-        if let Some(reason) = &self.permit_refusal {
+        if let Some(reason) = self.permit_reason(lang) {
             return Err(reason.to_string());
         }
         let mut approval = BenchApproval {
             session: r.session,
-            fingerprint: r.fingerprint.clone().ok_or("안전 지문 없음")?,
+            fingerprint: r
+                .fingerprint
+                .clone()
+                .ok_or(lang.label("No safety fingerprint", "안전 지문 없음"))?,
             unreadable_protection: vec![],
             unverified_safety: vec![],
         };
@@ -382,9 +446,21 @@ impl ApprovalDialog {
                 ),
             ] {
                 match needed {
-                    None => return Err(format!("{} · 장비별 승인 요건 알 수 없음", d.device)),
+                    None => {
+                        return Err(hbs_ui::ui_format!(
+                            lang,
+                            "{} · Device-specific approval requirement unknown",
+                            "{} · 장비별 승인 요건 알 수 없음",
+                            d.device
+                        ));
+                    }
                     Some(true) if !self.checks.contains(&(kind, d.device.clone())) => {
-                        return Err(format!("{} · 장비별 승인 필요", d.device));
+                        return Err(hbs_ui::ui_format!(
+                            lang,
+                            "{} · Device-specific approval required",
+                            "{} · 장비별 승인 필요",
+                            d.device
+                        ));
                     }
                     Some(true) => approved.push(d.device.clone()),
                     Some(false) => {}
@@ -400,18 +476,24 @@ impl ApprovalDialog {
                     .value()
                     .trim()
                     .parse::<i64>()
-                    .map_err(|_| "만료 UTC 초 필요")?;
+                    .map_err(|_| {
+                        lang.label("UTC expiry in seconds required", "만료 UTC 초 필요")
+                    })?;
                 let value = self.bundle.read(cx).value().trim();
-                let test_bundle = if value.is_empty() {
-                    None
-                } else {
-                    Some(
-                        hbs_schema::Digest::new(&format!("sha256:{value}"))
-                            .ok_or("테스트 묶음 SHA-256 형식")?
-                            .hex()
-                            .into(),
-                    )
-                };
+                let test_bundle =
+                    if value.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            hbs_schema::Digest::new(&format!("sha256:{value}"))
+                                .ok_or(lang.label(
+                                    "Invalid test bundle SHA-256",
+                                    "테스트 묶음 SHA-256 형식",
+                                ))?
+                                .hex()
+                                .into(),
+                        )
+                    };
                 BenchRequest::IssuePermit(BenchPermitRequest {
                     approval,
                     expires_utc,
@@ -433,28 +515,38 @@ impl Focusable for ApprovalDialog {
 }
 impl Render for ApprovalDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.look.read(cx).snapshot().language;
         let mut view = div()
             .on_key_down(cx.listener(Self::form_key))
             .flex()
             .flex_col()
-            .child(self.purpose.label())
+            .child(self.purpose.label(lang))
             .children(
-                [SAFETY_NOTICE, HARDWARE_NOTICE]
+                [lang.label("Software cannot provide an emergency stop.",SAFETY_NOTICE),lang.label("If the host stops or the process tree is terminated, only the instrument watchdog and OVP/OCP remain active.",HARDWARE_NOTICE)]
                     .map(|notice| div().debug_selector(move || notice.into()).child(notice)),
             )
             .child(div().h(px(250.)).child(self.tree.clone()));
         if self.purpose == ApprovalPurpose::Permit {
             let label: SharedString = if self.without_watchdog {
-                "☑ 워치독 없는 무인 실행 허용"
+                lang.label(
+                    "☑ Allow unattended operation without a watchdog",
+                    "☑ 워치독 없는 무인 실행 허용",
+                )
             } else {
-                "☐ 워치독 없는 무인 실행 허용"
+                lang.label(
+                    "☐ Allow unattended operation without a watchdog",
+                    "☐ 워치독 없는 무인 실행 허용",
+                )
             }
             .into();
             let this = cx.weak_entity();
             view = view
-                .child("만료 시각 · UTC 초")
+                .child(lang.label("Expiry · UTC seconds", "만료 시각 · UTC 초"))
                 .child(self.expiration.clone())
-                .child("테스트 묶음 SHA-256 · 선택")
+                .child(lang.label(
+                    "Test bundle SHA-256 (optional)",
+                    "테스트 묶음 SHA-256 · 선택",
+                ))
                 .child(self.bundle.clone())
                 .child(
                     Button::new("permit-no-watchdog", label, &self.toggle, self.look.clone())
@@ -466,18 +558,28 @@ impl Render for ApprovalDialog {
                         }),
                 );
         }
-        if let Some(reason) = self.message.as_ref().or(self.permit_refusal.as_ref()) {
+        if let Some(reason) = self.message.clone().or_else(|| self.permit_reason(lang)) {
             view = view.child(reason.clone());
         }
         let mut buttons = div().flex();
         for (choice, id, label, focus) in [
-            (0, "approval-cancel", "취소", &self.cancel),
-            (1, "approval-confirm", self.purpose.label(), &self.confirm),
+            (
+                0,
+                "approval-cancel",
+                lang.label("Cancel", "취소"),
+                &self.cancel,
+            ),
+            (
+                1,
+                "approval-confirm",
+                self.purpose.label(lang),
+                &self.confirm,
+            ),
         ] {
             let dialog = cx.weak_entity();
             buttons = buttons.child(
                 Button::new(id, label, focus, self.look.clone())
-                    .disabled(choice == 1 && self.permit_refusal.is_some())
+                    .disabled(choice == 1 && self.unverified_device.is_some())
                     .on_activate(move |_, cx| {
                         let _ = dialog.update(cx, |d, cx| d.choose(choice, cx));
                     }),
@@ -489,6 +591,7 @@ impl Render for ApprovalDialog {
 
 /// Shows the successful inspection before opening any of its devices.
 pub struct ConnectionReview {
+    look: Entity<UiAppearance>,
     station: Entity<Station>,
     files: hbs_station::BenchFiles,
     context: Entity<hbs_workspace::WorkspaceContext>,
@@ -499,11 +602,17 @@ pub struct ConnectionReview {
 }
 impl ConnectionReview {
     pub fn spec() -> Result<ModalSpec, String> {
-        ModalSpec::new(
-            "벤치 연결".into(),
-            "장비별 열기 효과와 배선을 확인하세요.".into(),
+        ModalSpec::bilingual(
+            ["Bench connection".into(), "벤치 연결".into()],
+            [
+                "Review open effects and wiring for each device.".into(),
+                "장비별 열기 효과와 배선을 확인하세요.".into(),
+            ],
             None,
-            vec!["취소".into(), "연결".into()],
+            vec![
+                ["Cancel".into(), "취소".into()],
+                ["Connect".into(), "연결".into()],
+            ],
             0,
             0,
         )
@@ -517,20 +626,33 @@ impl ConnectionReview {
         look: Entity<UiAppearance>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tree = cx.new(|cx| Tree::new("표시할 장비 없음", look, 0, cx));
-        let source = report.clone();
-        let work = cx.background_spawn(async move { Rows::build(&source, None) });
-        cx.spawn(async move |this, cx| {
-            let rows = work.await;
-            let _ = this.update(cx, |s, cx| {
-                s.tree.update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
-                s.ready = true;
-                cx.notify();
-            });
+        let lang = look.read(cx).snapshot().language;
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No devices to display", "표시할 장비 없음"),
+                look.clone(),
+                0,
+                cx,
+            )
+        });
+        let mut previous = lang;
+        cx.observe(&look, move |review, appearance, cx| {
+            let language = appearance.read(cx).snapshot().language;
+            if language != previous {
+                previous = language;
+                review.tree.update(cx, |t, cx| {
+                    t.set_empty_label(
+                        language.label("No devices to display", "표시할 장비 없음"),
+                        cx,
+                    )
+                });
+                review.project(cx);
+            }
         })
         .detach();
         let generation = context.read(cx).snapshot().generation;
-        Self {
+        let mut review = Self {
+            look,
             station,
             context,
             generation,
@@ -538,9 +660,28 @@ impl ConnectionReview {
             report,
             tree,
             ready: false,
-        }
+        };
+        review.project(cx);
+        review
+    }
+    fn project(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        let source = self.report.clone();
+        let task = cx.background_spawn(async move { Rows::build(lang, &source, None) });
+        cx.spawn(async move |v, cx| {
+            let rows = task.await;
+            let _ = v.update(cx, |r, cx| {
+                if r.look.read(cx).snapshot().language == lang {
+                    r.tree.update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                    r.ready = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
     pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         if choice == 0 {
             return Ok(());
         }
@@ -558,7 +699,12 @@ impl ConnectionReview {
                 .as_ref()
                 .is_some_and(|r| Arc::ptr_eq(r, &self.report))
         {
-            return Err("사전 점검이 낡아 새로 확인해야 함".into());
+            return Err(lang
+                .label(
+                    "Preflight is stale. Check again.",
+                    "사전 점검이 낡아 새로 확인해야 함",
+                )
+                .into());
         }
         self.station
             .update(cx, |s, cx| {

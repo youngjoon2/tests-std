@@ -23,7 +23,7 @@ use crate::commands_part2::{
 };
 use crate::notices::NoticeLevel;
 use crate::text::{
-    command_failed_text, create_refused_text, folder_refused_text, menu_refused_text,
+    command_failed_text, create_refused_text_in, folder_refused_text_in, menu_refused_text_in,
 };
 
 /// What a system path window answered.
@@ -216,7 +216,11 @@ impl Assembly {
                 ShellError::Unavailable { .. } => NoticeLevel::Warning,
                 _ => NoticeLevel::Error,
             };
-            self.notice(level, menu_refused_text(label, &error), cx);
+            self.notice(
+                level,
+                menu_refused_text_in(self.parts.look().language, label, &error),
+                cx,
+            );
         }
     }
 
@@ -253,7 +257,11 @@ impl Assembly {
         match chosen {
             Chosen::Path(path) => {
                 if let Err(error) = self.open_folder(&path, cx) {
-                    self.notice(NoticeLevel::Error, folder_refused_text(&path, &error), cx);
+                    self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| folder_refused_text_in(lang, &path, &error),
+                        cx,
+                    );
                 }
             }
             Chosen::Nothing => {}
@@ -320,7 +328,11 @@ impl Assembly {
             .documents
             .update(cx, |documents, cx| documents.create(path, cx));
         if let Err(error) = created {
-            self.notice(NoticeLevel::Error, create_refused_text(path, &error), cx);
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| create_refused_text_in(lang, path, &error),
+                cx,
+            );
         }
     }
 

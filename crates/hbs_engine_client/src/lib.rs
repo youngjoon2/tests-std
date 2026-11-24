@@ -38,7 +38,10 @@ pub use hbs_wire::control::{
 pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };
-pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome, bench_reason};
+pub use types::{
+    BenchLabels, ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome, bench_reason,
+    bench_reason_in,
+};
 
 /// The model's foreground executor calls heartbeat at this interval. It is shorter than
 /// the engine's 3,000 ms limit; neither value claims a real-time scheduling guarantee.

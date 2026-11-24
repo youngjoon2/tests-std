@@ -20,9 +20,10 @@ use crate::items::{SETTINGS_ITEMS, SettingsCategory, SettingsControl, SettingsIt
 use crate::text::{
     EMPTY_REASON, FieldRefusal, SETTINGS_CHANGED_ON_DISK, SETTINGS_DRAWN_WITH_DEFAULT,
     SETTINGS_FILE_ERROR, SETTINGS_NEXT_AGENT, SETTINGS_PENDING, SETTINGS_SIZE_LARGEST,
-    SETTINGS_SIZE_SMALLEST, SETTINGS_WRITING, broken_text, excerpt_text, folder_detail_text,
-    invalid_banner_text, invalid_text, no_folder_text, not_stored_text, path_use_line,
-    refused_text, too_large_text, unavailable, unreadable_text, write_failure_text,
+    SETTINGS_SIZE_SMALLEST, SETTINGS_WRITING, broken_text_in, excerpt_text, folder_detail_text,
+    invalid_banner_text_in, invalid_text_in, no_folder_text_in, not_stored_text_in,
+    path_use_line_in, refused_text_in, too_large_text_in, unavailable_in, unreadable_text_in,
+    write_failure_text_in,
 };
 
 /// What the view holds for one item besides the snapshot: the user's text and why it was not
@@ -48,12 +49,17 @@ pub(crate) struct ItemState {
 /// Why every control is off (49.5 "꺼진 컨트롤"): `찾는 중` before the first read ends,
 /// `설정 파일 오류` for a file that cannot be used; `None` otherwise.
 pub(crate) fn file_reason(file: &SettingsFile) -> Option<&'static str> {
+    file_reason_in(hbs_ui::UiLanguage::Korean, file)
+}
+fn file_reason_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<&'static str> {
     match file {
-        SettingsFile::NotRead => Some(SETTINGS_PENDING),
+        SettingsFile::NotRead => Some(lang.label("Searching", SETTINGS_PENDING)),
         SettingsFile::NoFolder(_)
         | SettingsFile::Broken(_)
         | SettingsFile::Unreadable(_)
-        | SettingsFile::TooLarge { .. } => Some(SETTINGS_FILE_ERROR),
+        | SettingsFile::TooLarge { .. } => {
+            Some(lang.label("Settings file error", SETTINGS_FILE_ERROR))
+        }
         SettingsFile::Missing | SettingsFile::Read => None,
     }
 }
@@ -206,10 +212,14 @@ pub(crate) fn visible_items(
 
 /// The banners of a snapshot in their order (49.6): the file's, the changed-on-disk banner,
 /// the invalid values.
-pub(crate) fn banners(snapshot: &SettingsSnapshot) -> Vec<BannerFrame> {
+pub(crate) fn banners(lang: hbs_ui::UiLanguage, snapshot: &SettingsSnapshot) -> Vec<BannerFrame> {
     let mut banners = Vec::new();
     match &snapshot.file {
-        SettingsFile::NotRead => banners.push(banner(BannerKind::NotRead, SETTINGS_PENDING, None)),
+        SettingsFile::NotRead => banners.push(banner(
+            BannerKind::NotRead,
+            lang.label("Searching", SETTINGS_PENDING),
+            None,
+        )),
         SettingsFile::Broken(broken) => {
             // A settings file holds at most `SETTINGS_MAX_BYTES`, so its lines and columns are
             // far below `u32::MAX`: the conversion keeps every place an excerpt gives.
@@ -227,32 +237,39 @@ pub(crate) fn banners(snapshot: &SettingsSnapshot) -> Vec<BannerFrame> {
                     .map(|excerpt| SharedString::from(excerpt_text(excerpt))),
                 ..banner(
                     BannerKind::FileNotUsable,
-                    broken_text(position),
+                    broken_text_in(lang, position),
                     Some(BannerButton::OpenFile),
                 )
             });
         }
         SettingsFile::Unreadable(failure) => banners.push(banner(
             BannerKind::FileNotUsable,
-            unreadable_text(failure),
+            unreadable_text_in(lang, failure),
             Some(BannerButton::OpenFile),
         )),
         SettingsFile::TooLarge { size, limit } => banners.push(banner(
             BannerKind::FileNotUsable,
-            too_large_text(*size, *limit),
+            too_large_text_in(lang, *size, *limit),
             Some(BannerButton::OpenFile),
         )),
         SettingsFile::NoFolder(error) => banners.push(BannerFrame {
             detail: folder_detail_text(error).map(SharedString::from),
             // No file to open: the folder is not known.
-            ..banner(BannerKind::FileNotUsable, no_folder_text(error), None)
+            ..banner(
+                BannerKind::FileNotUsable,
+                no_folder_text_in(lang, error),
+                None,
+            )
         }),
         SettingsFile::Missing | SettingsFile::Read => {}
     }
     if snapshot.changed_on_disk {
         banners.push(banner(
             BannerKind::ChangedOnDisk,
-            SETTINGS_CHANGED_ON_DISK,
+            lang.label(
+                "The settings file changed on disk",
+                SETTINGS_CHANGED_ON_DISK,
+            ),
             Some(BannerButton::Reload),
         ));
     }
@@ -269,7 +286,7 @@ pub(crate) fn banners(snapshot: &SettingsSnapshot) -> Vec<BannerFrame> {
     if !invalid.is_empty() {
         banners.push(banner(
             BannerKind::InvalidValues,
-            invalid_banner_text(&invalid),
+            invalid_banner_text_in(lang, &invalid),
             None,
         ));
     }
@@ -294,6 +311,7 @@ fn banner(
 /// The record of one item (49.5): what its field holds (`text` is the field's text now), why
 /// its control and its buttons are off, and its lines in the order of `ItemLineKind`.
 pub(crate) fn item_frame(
+    lang: hbs_ui::UiLanguage,
     item: &SettingsItem,
     snapshot: &SettingsSnapshot,
     state: &ItemState,
@@ -301,7 +319,8 @@ pub(crate) fn item_frame(
 ) -> ItemFrame {
     let index = item.key.index();
     let value = &snapshot.values[index];
-    let off = file_reason(&snapshot.file).map(|reason| SharedString::from(unavailable(reason)));
+    let off = file_reason_in(lang, &snapshot.file)
+        .map(|reason| SharedString::from(unavailable_in(lang, reason)));
     let field = if !text.is_empty() {
         FieldFrame::Text(SharedString::from(text.to_owned()))
     } else if matches!(value, SettingState::Unknown) {
@@ -315,64 +334,75 @@ pub(crate) fn item_frame(
         state
             .unshowable
             .as_ref()
-            .map(|reason| SharedString::from(unavailable(reason)))
+            .map(|reason| SharedString::from(unavailable_in(lang, reason)))
     });
     let button = |button, reason: Option<&str>| ItemButtonFrame {
         button,
         disabled: off
             .clone()
-            .or_else(|| reason.map(|reason| SharedString::from(unavailable(reason)))),
+            .or_else(|| reason.map(|reason| SharedString::from(unavailable_in(lang, reason)))),
     };
     let mut buttons = Vec::new();
     if item.control == SettingsControl::FontSize {
         let in_use = font_in_use(item.key, value);
         buttons.push(button(
             ItemButton::StepDown,
-            (in_use == Some(FONT_PX_MIN)).then_some(SETTINGS_SIZE_SMALLEST),
+            (in_use == Some(FONT_PX_MIN))
+                .then_some(lang.label("Minimum size", SETTINGS_SIZE_SMALLEST)),
         ));
         buttons.push(button(
             ItemButton::StepUp,
-            (in_use == Some(FONT_PX_MAX)).then_some(SETTINGS_SIZE_LARGEST),
+            (in_use == Some(FONT_PX_MAX))
+                .then_some(lang.label("Maximum size", SETTINGS_SIZE_LARGEST)),
         ));
     }
     buttons.push(button(
         ItemButton::Reset,
-        matches!(value, SettingState::Unset).then_some(EMPTY_REASON),
+        matches!(value, SettingState::Unset).then_some(lang.label("Empty", EMPTY_REASON)),
     ));
     let mut lines = Vec::new();
     if let SettingState::Invalid { raw, fault } = value {
         lines.push(ItemLine::new(
             ItemLineKind::Invalid,
-            invalid_text(raw, fault),
+            invalid_text_in(lang, raw, fault),
         ));
         if item.control != SettingsControl::Path {
             lines.push(ItemLine::new(
                 ItemLineKind::DrawnWithDefault,
-                SETTINGS_DRAWN_WITH_DEFAULT,
+                lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
             ));
         }
     }
     if let Some((refusal, _)) = &state.refused {
-        lines.push(ItemLine::new(ItemLineKind::Refused, refused_text(refusal)));
+        lines.push(ItemLine::new(
+            ItemLineKind::Refused,
+            refused_text_in(lang, refusal),
+        ));
     }
     match &snapshot.stored[index] {
         Stored::Yes => {}
-        Stored::Writing => lines.push(ItemLine::new(ItemLineKind::Writing, SETTINGS_WRITING)),
+        Stored::Writing => lines.push(ItemLine::new(
+            ItemLineKind::Writing,
+            lang.label("Saving", SETTINGS_WRITING),
+        )),
         Stored::No(refusal) => {
             let text = match (refusal, &state.failure) {
                 (WriteRefusal::Io(failure), Some(full)) if full.failure == *failure => {
-                    write_failure_text(full)
+                    write_failure_text_in(lang, full)
                 }
-                _ => not_stored_text(refusal),
+                _ => not_stored_text_in(lang, refusal),
             };
             lines.push(ItemLine::new(ItemLineKind::NotStored, text));
         }
     }
     if item.control == SettingsControl::Path {
-        if let Some(line) = path_use_line(&snapshot.paths[index]) {
+        if let Some(line) = path_use_line_in(lang, &snapshot.paths[index]) {
             lines.push(line);
         }
-        lines.push(ItemLine::new(ItemLineKind::NextAgent, SETTINGS_NEXT_AGENT));
+        lines.push(ItemLine::new(
+            ItemLineKind::NextAgent,
+            lang.label("Applies to the next agent session", SETTINGS_NEXT_AGENT),
+        ));
     }
     ItemFrame {
         key: item.key,

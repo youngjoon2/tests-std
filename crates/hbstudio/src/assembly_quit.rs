@@ -15,7 +15,7 @@ use hbs_workspace::{
 
 use super::{Assembly, AssemblyEvent, folder_root};
 use crate::notices::NoticeLevel;
-use crate::text::ui_state_save_failed_notice;
+use crate::text::ui_state_save_failed_notice_in;
 
 /// Where the quit order is.
 pub(super) enum QuitStep {
@@ -127,7 +127,8 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         let write = self.models.ui_state.read(cx).write_failure().cloned();
-        let text = ui_state_save_failed_notice(failure, write.as_ref());
+        let text =
+            ui_state_save_failed_notice_in(self.parts.look().language, failure, write.as_ref());
         self.notice(NoticeLevel::Error, text, cx);
         if matches!(self.quit, QuitStep::Writing) {
             self.quit = QuitStep::Idle;

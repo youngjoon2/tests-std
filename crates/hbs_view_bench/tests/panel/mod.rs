@@ -158,7 +158,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
             unwired.contains("배선 없음") && unwired.contains("원천 알 수 없음 · 출처 알 수 없음")
         );
         let enabled = |action| {
-            p.enabled[BenchAction::ITEMS
+            p.enabled[BenchAction::items(hbs_ui::UiLanguage::Korean)
                 .iter()
                 .position(|(a, _, _)| *a == action)
                 .unwrap()]

@@ -212,6 +212,7 @@ async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_stat
         return;
     }
     let scratch = ScratchApp::new("bench-close-eof");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let program = inputs.engine().unwrap().path().to_owned();
     fs::copy(
@@ -294,6 +295,7 @@ async fn a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_prev
         return;
     }
     let scratch = ScratchApp::new("bench-reopen");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let program = inputs.engine().unwrap().path().to_owned();
     fs::copy(

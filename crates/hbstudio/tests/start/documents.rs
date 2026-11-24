@@ -89,6 +89,7 @@ fn the_same_file_by_another_spelling_activates_its_tab_and_opens_no_second_one(
 #[gpui::test]
 fn a_file_that_does_not_open_is_a_notice_and_opens_no_tab(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-not-open");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let missing = scratch.project_path("없는 파일.hbt");

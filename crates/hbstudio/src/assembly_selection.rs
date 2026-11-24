@@ -16,6 +16,7 @@ pub(super) struct WiringChange {
 }
 impl Assembly {
     fn choice_unavailable(&self, cx: &App) -> Option<&'static str> {
+        let lang = self.parts.look().language;
         let station = self.models.station.read(cx).snapshot();
         if self
             .models
@@ -26,16 +27,23 @@ impl Assembly {
             .as_ref()
             .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
         {
-            Some("실행 중")
+            Some(lang.label("Running", "실행 중"))
         } else if station.bench.stale {
-            Some("현재 벤치 상태를 확인할 수 없음")
+            Some(lang.label(
+                "The current bench state is unknown",
+                "현재 벤치 상태를 확인할 수 없음",
+            ))
         } else if station.bench.pending.is_some() {
-            Some("벤치 요청의 응답을 기다리는 중")
+            Some(lang.label(
+                "Waiting for a bench reply",
+                "벤치 요청의 응답을 기다리는 중",
+            ))
         } else {
             None
         }
     }
     pub(super) fn refresh_choices(&self, cx: &mut Context<Self>) {
+        let lang = self.parts.look().language;
         let context = self.models.context.read(cx).snapshot();
         let file = |title: &str, path: Option<&Path>| -> SharedString {
             format!(
@@ -43,23 +51,30 @@ impl Assembly {
                 path.and_then(Path::file_name)
                     .map(|s| s.to_string_lossy())
                     .as_deref()
-                    .unwrap_or("선택 안 됨")
+                    .unwrap_or(lang.label("Not selected", "선택 안 됨"))
             )
             .into()
         };
         let target = match context.target {
-            None => "대상 · 선택 안 됨",
-            Some(Target::Bench) => "대상 · 벤치",
-            Some(Target::Simulation) => "대상 · 시뮬레이션",
+            None => lang.label("Target · Not selected", "대상 · 선택 안 됨"),
+            Some(Target::Bench) => lang.label("Target · Bench", "대상 · 벤치"),
+            Some(Target::Simulation) => lang.label("Target · Simulation", "대상 · 시뮬레이션"),
         };
         let labels = [
             file("DUT", context.dut.as_deref()),
-            file("벤치", context.bench.as_deref()),
+            file(lang.label("Bench", "벤치"), context.bench.as_deref()),
             target.into(),
         ];
         let unavailable = self.choice_unavailable(cx);
         let labels = match unavailable {
-            Some(reason) => labels.map(|label| format!("{label} · 쓸 수 없음({reason})").into()),
+            Some(reason) => labels.map(|label| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "{label} · Unavailable ({reason})",
+                    "{label} · 쓸 수 없음({reason})"
+                )
+                .into()
+            }),
             None => labels,
         };
         self.in_main_window(cx, |shell, _, cx| {
@@ -78,9 +93,16 @@ impl Assembly {
             ContextChoice::Target => {
                 self.choice_prompt(
                     "hbstudio.choose-target",
-                    "대상 고르기",
-                    "다음 실행 대상을 고르세요.",
-                    &["취소", "시뮬레이션", "벤치"],
+                    ["Choose target", "대상 고르기"],
+                    [
+                        "Choose the target for the next run.",
+                        "다음 실행 대상을 고르세요.",
+                    ],
+                    &[
+                        ["Cancel", "취소"],
+                        ["Simulation", "시뮬레이션"],
+                        ["Bench", "벤치"],
+                    ],
                     cx,
                 );
             }
@@ -89,16 +111,16 @@ impl Assembly {
     fn choice_prompt(
         &mut self,
         id: &'static str,
-        title: &str,
-        body: &str,
-        choices: &[&str],
+        title: [&'static str; 2],
+        body: [&'static str; 2],
+        choices: &[[&'static str; 2]],
         cx: &mut Context<Self>,
     ) -> bool {
-        let result = ModalSpec::new(
-            title.to_owned().into(),
-            body.to_owned().into(),
+        let result = ModalSpec::bilingual(
+            title.map(Into::into),
+            body.map(Into::into),
             None,
-            choices.iter().map(|v| v.to_string().into()).collect(),
+            choices.iter().map(|v| v.map(Into::into)).collect(),
             0,
             0,
         )
@@ -107,7 +129,13 @@ impl Assembly {
             self.in_main_window(cx, |shell, w, cx| {
                 shell.update(cx, |s, cx| s.open_prompt(id, spec, w, cx))
             })
-            .ok_or_else(|| "창 없음".to_owned())?
+            .ok_or_else(|| {
+                self.parts
+                    .look()
+                    .language
+                    .label("No window", "창 없음")
+                    .to_owned()
+            })?
             .map_err(|e| e.to_string())
         });
         if let Err(e) = result {
@@ -126,7 +154,10 @@ impl Assembly {
         if self.choice_unavailable(cx).is_some() {
             self.notice(
                 NoticeLevel::Warning,
-                "현재 상태에서 배선을 바꿀 수 없음",
+                self.parts.look().language.label(
+                    "Wiring cannot change in the current state",
+                    "현재 상태에서 배선을 바꿀 수 없음",
+                ),
                 cx,
             );
             return;
@@ -151,9 +182,9 @@ impl Assembly {
         }
         if self.choice_prompt(
             "hbstudio.leave-wiring",
-            "배선 변경",
-            "나가는 배선의 모든 채널을 안전 확인하지 못했습니다. 해당 장비는 현재 연결에 남습니다.",
-            &["취소", "켜진 채 둠"],
+            ["Change wiring","배선 변경"],
+            ["Some channels on the outgoing wiring are not confirmed safe. Their devices remain connected.","나가는 배선의 모든 채널을 안전 확인하지 못했습니다. 해당 장비는 현재 연결에 남습니다."],
+            &[["Cancel","취소"],["Leave on","켜진 채 둠"]],
             cx,
         ) {
             self.bench.change = Some(change);
@@ -167,7 +198,16 @@ impl Assembly {
             || change.session != b.connection
             || change.revision != b.observation.as_ref().and_then(|r| r.revision)
         {
-            self.notice(NoticeLevel::Warning, "배선 변경 확인이 낡음", cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Wiring change confirmation is stale",
+                        "배선 변경 확인이 낡음",
+                    )
+                },
+                cx,
+            );
             return;
         }
         let (dut, bench, target) = match change.kind {
@@ -225,7 +265,10 @@ impl Assembly {
                 {
                     self.notice(
                         NoticeLevel::Warning,
-                        "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                        self.parts.look().language.label(
+                            "Close the bench connection before simulation",
+                            "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                        ),
                         cx,
                     );
                     return true;

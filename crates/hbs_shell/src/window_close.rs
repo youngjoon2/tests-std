@@ -23,6 +23,9 @@ pub const CLOSE_WINDOW_NAMES_MAX: usize = 8;
 /// and `외 {n}개` for the rest, then `의 변경 내용을 저장할까요?`. Titles are named as given.
 /// With no title the list part is empty; the shell asks only while a tab is dirty.
 pub fn close_window_message(titles: &[&str]) -> String {
+    close_window_message_in(titles, hbs_ui::UiLanguage::Korean)
+}
+pub(crate) fn close_window_message_in(titles: &[&str], language: hbs_ui::UiLanguage) -> String {
     let named = titles.len().min(CLOSE_WINDOW_NAMES_MAX);
     let mut message = titles[..named]
         .iter()
@@ -31,7 +34,14 @@ pub fn close_window_message(titles: &[&str]) -> String {
         .join(", ");
     let rest = titles.len() - named;
     if rest > 0 {
-        message.push_str(&format!(" 외 {rest}개"));
+        message.push_str(&hbs_ui::ui_format!(
+            language,
+            " and {rest} more",
+            " 외 {rest}개"
+        ));
+    }
+    if language == hbs_ui::UiLanguage::English {
+        return format!("Save changes to {message}?");
     }
     message.push_str("의 변경 내용을 저장할까요?");
     message
