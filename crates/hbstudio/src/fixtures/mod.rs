@@ -8,10 +8,14 @@
 //! - `part2` (contract row c2): the second copy of the four editor commands of part 2
 //!   (`hbstudio.md` 49.26).
 //!
+//! - `english` (S7-LANG2): the English of the command titles, the menu and the
+//!   changed-on-disk answers, beside the Korean of the copies above (ACC-7.5).
+//!
 //! The scenario of part 2 is `hbs_view_source::fixtures::scenario` (its files and its cases),
 //! which the joined run reads (plan 8.1). Each file is written by one contract row and never
 //! edited by a wave package (plan 8.1).
 
+pub mod english;
 pub mod part1;
 pub mod part2;
 pub mod part3;

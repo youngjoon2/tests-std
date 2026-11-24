@@ -368,9 +368,7 @@ impl Shell {
             PickerEvent::Dismissed => self.close_layer(window, cx),
             // The query field refused input (a pasted line break) or could not shape its text:
             // a notice for the registrant to show (contract 48, `hbs_shell.md` 48.8).
-            PickerEvent::Rejected(error) => {
-                cx.emit(ShellNotice::QueryRejected(*error))
-            }
+            PickerEvent::Rejected(error) => cx.emit(ShellNotice::QueryRejected(*error)),
             PickerEvent::RenderFailed(text) => cx.emit(ShellNotice::RenderFailed(text.clone())),
         }
     }

@@ -174,7 +174,11 @@ fn the_stale_word_is_the_word_of_the_freshness_axis_of_ux_3() {
         .iter()
         .position(|word| *word == MARK_STALE_LABEL.korean)
         .unwrap_or_else(|| panic!("{korean:?}"));
-    assert_eq!(english.get(at), Some(&MARK_STALE_LABEL.english), "{english:?}");
+    assert_eq!(
+        english.get(at),
+        Some(&MARK_STALE_LABEL.english),
+        "{english:?}"
+    );
 }
 
 // ---- the keys against the other tables ----

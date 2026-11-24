@@ -130,20 +130,22 @@ fn a_refused_edit_and_a_failed_paint_in_the_settings_window_are_notices(cx: &mut
     ));
     settings.key("ctrl-v");
     h.settle();
+    // In the default language, English (ADR 0037 A.2), from the kit's paired refusal.
     assert_eq!(
         notices(&h),
         [(
             NoticeLevel::Warning,
-            "설정 찾기: 줄바꿈은 넣을 수 없음".to_owned()
+            "Search settings: Input requires a single line".to_owned()
         )]
     );
     // A field that could not draw its text.
     let view = h.read(|assembly, _| assembly.settings_view()).unwrap();
     settings.update(|_, cx| {
         view.update(cx, |_, cx| {
-            cx.emit(SettingsViewEvent::RenderFailed(
+            cx.emit(SettingsViewEvent::RenderFailed([
+                "Search settings: EXAMPLE font error".into(),
                 "설정 찾기: EXAMPLE 글꼴 오류".into(),
-            ))
+            ]))
         })
     });
     h.settle();
@@ -151,7 +153,7 @@ fn a_refused_edit_and_a_failed_paint_in_the_settings_window_are_notices(cx: &mut
         notices(&h).last(),
         Some(&(
             NoticeLevel::Error,
-            "설정 찾기: EXAMPLE 글꼴 오류".to_owned()
+            "Search settings: EXAMPLE font error".to_owned()
         ))
     );
     drop(settings);

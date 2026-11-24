@@ -83,9 +83,10 @@ fn simultaneous_line_requests_keep_their_numbers_and_the_latest_caret(cx: &mut T
     h.settle();
     let answers = replies.take();
     assert_ne!(a, b);
+    // The window's language is the default, English (ADR 0037 A.2).
     assert_eq!(
         answer(&answers, a).unwrap_err().as_ref(),
-        "더 최근의 탐색 요청이 있음"
+        "A newer navigation request exists"
     );
     assert_eq!(
         answer(&answers, b),

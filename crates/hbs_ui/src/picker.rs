@@ -531,44 +531,40 @@ impl Picker {
                     .collect();
                 let batch = self.batch;
                 let frame = self.frame.clone();
-                let mut row =
-                    div()
-                        .id(index)
-                        .relative()
-                        .w_full()
-                        .h(px(metrics.row_height()))
-                        .overflow_hidden()
-                        .flex()
-                        .items_center()
-                        .gap(px(metrics.space()))
-                        .px(px(metrics.padding()))
-                        .bg(theme.color(if active {
-                            Token::GhostSelected
-                        } else {
-                            Token::GhostBackground
-                        }))
-                        .text_color(theme.color(if disabled {
-                            Token::TextDisabled
-                        } else {
-                            Token::Text
-                        }))
-                        // Rows take no focus: a press keeps the field's input handler.
-                        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        })
-                        .child({
-                            let words = item.label.clone();
-                            div()
-                                .debug_selector(move || crate::text_selector(&words))
-                                .flex_shrink_0()
-                                .max_w_full()
-                                .overflow_hidden()
-                                .child(
-                                    StyledText::new(item.label.clone())
-                                        .with_highlights(highlights),
-                                )
-                        });
+                let mut row = div()
+                    .id(index)
+                    .relative()
+                    .w_full()
+                    .h(px(metrics.row_height()))
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .gap(px(metrics.space()))
+                    .px(px(metrics.padding()))
+                    .bg(theme.color(if active {
+                        Token::GhostSelected
+                    } else {
+                        Token::GhostBackground
+                    }))
+                    .text_color(theme.color(if disabled {
+                        Token::TextDisabled
+                    } else {
+                        Token::Text
+                    }))
+                    // Rows take no focus: a press keeps the field's input handler.
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .child({
+                        let words = item.label.clone();
+                        div()
+                            .debug_selector(move || crate::text_selector(&words))
+                            .flex_shrink_0()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .child(StyledText::new(item.label.clone()).with_highlights(highlights))
+                    });
                 if !disabled {
                     row = row
                         .cursor_pointer()

@@ -161,12 +161,14 @@ impl Assembly {
             cx.subscribe(&shell, |this, _, event: &FinderEvent, cx| {
                 this.finder_event(event, cx)
             }),
-            cx.subscribe(&shell, |this, _, event: &ShellNotice, cx| {
-                let (level, text) = match event {
-                    ShellNotice::QueryRejected(text) => (NoticeLevel::Warning, text),
-                    ShellNotice::RenderFailed(text) => (NoticeLevel::Error, text),
-                };
-                this.notice(level, text.clone(), cx);
+            cx.subscribe(&shell, |this, _, event: &ShellNotice, cx| match event {
+                // The kit's refusal in both languages, so the notice follows the window's.
+                ShellNotice::QueryRejected(error) => {
+                    this.translated_notice(NoticeLevel::Warning, |lang| error.message_in(lang), cx)
+                }
+                ShellNotice::RenderFailed(text) => {
+                    this.notice(NoticeLevel::Error, text.clone(), cx)
+                }
             }),
         ];
         if let Some(welcome) = self.welcome_view() {
@@ -425,8 +427,8 @@ impl Assembly {
         let (handle, view) = match view {
             Ok(opened) => opened,
             Err(error) => {
-                let text = StartError::Window(error.to_string().into()).to_string();
-                self.notice(NoticeLevel::Error, text, cx);
+                let failure = StartError::Window(error.to_string().into());
+                self.translated_notice(NoticeLevel::Error, |lang| failure.message_in(lang), cx);
                 return;
             }
         };
@@ -436,11 +438,22 @@ impl Assembly {
             SettingsViewEvent::MakeSafe => this.make_safe(cx),
             SettingsViewEvent::CloseRequested => this.close_settings_window(cx),
             SettingsViewEvent::OpenFileRequested => this.open_settings_file(cx),
-            SettingsViewEvent::FieldRejected(text) => {
-                this.notice(NoticeLevel::Warning, text.clone(), cx)
+            // The view gives both languages (`[English, Korean]`).
+            SettingsViewEvent::FieldRejected(texts) => {
+                let texts = texts.clone();
+                this.translated_notice(
+                    NoticeLevel::Warning,
+                    move |lang| lang.select(&texts[0], &texts[1]).clone(),
+                    cx,
+                )
             }
-            SettingsViewEvent::RenderFailed(text) => {
-                this.notice(NoticeLevel::Error, text.clone(), cx)
+            SettingsViewEvent::RenderFailed(texts) => {
+                let texts = texts.clone();
+                this.translated_notice(
+                    NoticeLevel::Error,
+                    move |lang| lang.select(&texts[0], &texts[1]).clone(),
+                    cx,
+                )
             }
         }));
         self.settings_window = Some(handle.into());

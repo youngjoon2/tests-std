@@ -56,10 +56,11 @@ impl BenchAction {
                 "bench-discover",
                 lang.label("Discover", "탐색"),
             ),
+            // The operation's name; the stage word `사전 점검` (ux.md 3) labels its result.
             (
                 Self::Preflight,
                 "bench-inspect",
-                hbs_schema::language::StatusWord::Preflight.label_with(lang.labels()),
+                lang.label("Run preflight", "사전 점검 시작"),
             ),
             (
                 Self::Connect,

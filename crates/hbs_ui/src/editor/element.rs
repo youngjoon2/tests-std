@@ -1126,10 +1126,8 @@ fn bar_button(
             Token::Text
         }))
         .tooltip(move |_, cx| {
-            cx.new(|cx| {
-                Tooltip::localized(tooltip.english, tooltip.korean, appearance.clone(), cx)
-            })
-            .into()
+            cx.new(|cx| Tooltip::localized(tooltip.english, tooltip.korean, appearance.clone(), cx))
+                .into()
         })
         // A press keeps focus where it is: the buttons are no focus stops (46.6).
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())

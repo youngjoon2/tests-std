@@ -11,7 +11,12 @@ use crate::support::{code_spans, section};
 /// Catches a part-2 command whose id or title changed, or that moved in the order.
 #[test]
 fn the_part2_commands_are_the_fixture() {
-    assert_eq!(COMMANDS_PART2.to_vec(), expected_commands_part2());
+    assert_eq!(
+        COMMANDS_PART2
+            .map(|(id, title)| (id, title.korean))
+            .to_vec(),
+        expected_commands_part2()
+    );
 }
 
 /// Catches a part-2 command id that is also a part-1 id: two registrations of one command.

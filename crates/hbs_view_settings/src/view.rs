@@ -579,7 +579,8 @@ impl SettingsView {
             // A refused edit of the user, or the refused emptying of a category chosen while the
             // field composes (`choose`): a notice (49.16).
             TextInputEvent::Rejected(error) => {
-                let texts = field_failure_texts(SEARCH_FIELD, |language| error.message_in(language));
+                let texts =
+                    field_failure_texts(SEARCH_FIELD, |language| error.message_in(language));
                 cx.emit(SettingsViewEvent::FieldRejected(texts));
             }
             TextInputEvent::RenderFailed(message) => {

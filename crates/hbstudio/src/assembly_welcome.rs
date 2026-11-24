@@ -50,10 +50,19 @@ impl Assembly {
         if !self.workspace_available(cx) {
             return;
         }
+        // The OS window shows the prompt as given, so it is chosen in the window's language
+        // when the window opens.
         let prompt = match action {
-            WelcomeAction::OpenExample => "새 예제 프로젝트를 만들 폴더 선택",
-            _ => "벤치 설정 파일을 만들 폴더 선택",
-        };
+            WelcomeAction::OpenExample => hbs_ui::UiPhrase::new(
+                "Choose a folder for the new example project",
+                "새 예제 프로젝트를 만들 폴더 선택",
+            ),
+            _ => hbs_ui::UiPhrase::new(
+                "Choose a folder for the bench settings file",
+                "벤치 설정 파일을 만들 폴더 선택",
+            ),
+        }
+        .text(self.parts.look().language);
         let response = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,

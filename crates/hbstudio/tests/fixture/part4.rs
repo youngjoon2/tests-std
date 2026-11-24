@@ -8,7 +8,10 @@ use hbstudio::{
 use std::collections::HashSet;
 #[test]
 fn stage_four_uses_the_shell_keys_and_the_example_names() {
-    assert_eq!(COMMANDS_STAGE4, part4::expected_commands_stage4());
+    assert_eq!(
+        COMMANDS_STAGE4.map(|(id, title)| (id, title.korean)),
+        part4::expected_commands_stage4()
+    );
     assert_eq!([PANEL_RUN, PANEL_RESULTS], part4::PANELS);
     let mut ids = HashSet::new();
     for (id, _) in COMMANDS
@@ -32,7 +35,7 @@ fn stage_four_uses_the_shell_keys_and_the_example_names() {
     assert_eq!(table.rows.len(), 3);
     for ((id, title), row) in COMMANDS_STAGE4.into_iter().zip(table.rows) {
         assert_eq!(code_spans(&row[0]), [id]);
-        assert_eq!(code_spans(&row[1]), [title]);
+        assert_eq!(code_spans(&row[1]), [title.korean]);
     }
     let design = include_str!("../../../../docs/design/14-example.md");
     for name in part4::TEST_TITLES {

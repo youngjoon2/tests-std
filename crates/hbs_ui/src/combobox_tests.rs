@@ -474,6 +474,32 @@ fn pending_handoff_without_native_result_commits_once_and_closes() {
     handoff(false);
 }
 
+/// Catches the open list's `Searching` or `No candidates` drawn in Korean only, or an open
+/// list that keeps the old words after a change of language (S7-LANG2).
+#[test]
+fn the_list_states_are_drawn_in_the_window_language() {
+    let mut f = Fixture::new();
+    let painted = |f: &mut Fixture, text: &str| {
+        let selector: &'static str = Box::leak(crate::text_selector(text).into_boxed_str());
+        f.cx.debug_bounds(selector).is_some()
+    };
+    let appearance = f.root.read_with(&f.cx, |root, _| root.appearance.clone());
+    let set_language = |f: &mut Fixture, language| {
+        f.cx.update(|_, cx| appearance.update(cx, |look, cx| look.set_language(language, cx)));
+        f.draw();
+    };
+    f.set("A");
+    assert_eq!(f.frame().content, ComboBoxContent::Searching);
+    assert!(painted(&mut f, "Searching") && !painted(&mut f, "찾는 중"));
+    set_language(&mut f, crate::UiLanguage::Korean);
+    assert!(painted(&mut f, "찾는 중") && !painted(&mut f, "Searching"));
+    f.batch("A", Vec::new()).unwrap();
+    assert_eq!(f.frame().content, ComboBoxContent::Empty);
+    assert!(painted(&mut f, "후보 없음") && !painted(&mut f, "No candidates"));
+    set_language(&mut f, crate::UiLanguage::English);
+    assert!(painted(&mut f, "No candidates") && !painted(&mut f, "후보 없음"));
+}
+
 #[test]
 fn late_batches_never_appear_as_current_and_empty_is_distinct_from_searching() {
     // Decision 5: a response is bound to its exact committed value, not arrival order.

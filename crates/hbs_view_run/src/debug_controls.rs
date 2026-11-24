@@ -19,10 +19,12 @@ fn commands(lang: hbs_ui::UiLanguage) -> [(DebugCommand, &'static str, &'static 
             "debug-continue",
             lang.label("Continue", "계속"),
         ),
+        // The operation of `ux.md` 7.1 (`Continue, Pause, Stop`; the key table's F6 `일시 정지`),
+        // not the debug state word `Paused`.
         (
             DebugCommand::Pause,
             "debug-pause",
-            hbs_schema::language::StatusWord::Paused.label_with(lang.labels()),
+            lang.label("Pause", "일시 정지"),
         ),
         (DebugCommand::StepOver, "debug-over", "Step Over"),
         (DebugCommand::StepIn, "debug-in", "Step In"),

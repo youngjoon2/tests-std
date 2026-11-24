@@ -202,25 +202,25 @@ impl RenderOnce for Button {
             button
                 .debug_selector(move || crate::text_selector(&words))
                 .child(
-                div()
-                    .id("button-label")
-                    .debug_selector(move || label_selector.clone())
-                    .min_w_0()
-                    .flex()
-                    .overflow_hidden()
-                    .child(crate::label_text::elided_text(
-                        self.label,
-                        style,
-                        false,
-                        if disabled {
-                            Token::TextDisabled
-                        } else if self.selected {
-                            Token::TextAccent
-                        } else {
-                            Token::Text
-                        },
-                    )),
-            )
+                    div()
+                        .id("button-label")
+                        .debug_selector(move || label_selector.clone())
+                        .min_w_0()
+                        .flex()
+                        .overflow_hidden()
+                        .child(crate::label_text::elided_text(
+                            self.label,
+                            style,
+                            false,
+                            if disabled {
+                                Token::TextDisabled
+                            } else if self.selected {
+                                Token::TextAccent
+                            } else {
+                                Token::Text
+                            },
+                        )),
+                )
         }
     }
 }

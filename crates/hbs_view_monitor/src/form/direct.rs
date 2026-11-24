@@ -75,20 +75,34 @@ impl Direct {
                         (
                             n.clone(),
                             Field::new(
-                                [
-                                    format!("{} minimum (optional)", n.as_str()).into(),
-                                    format!("{} 최소 (선택)", n.as_str()).into(),
-                                ],
+                                [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(
+                                    |language| {
+                                        hbs_ui::ui_format!(
+                                            language,
+                                            "{} minimum (optional)",
+                                            "{} 최소 (선택)",
+                                            n.as_str()
+                                        )
+                                        .into()
+                                    },
+                                ),
                                 look,
                                 base,
                                 w,
                                 cx,
                             ),
                             Field::new(
-                                [
-                                    format!("{} maximum", n.as_str()).into(),
-                                    format!("{} 최대", n.as_str()).into(),
-                                ],
+                                [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(
+                                    |language| {
+                                        hbs_ui::ui_format!(
+                                            language,
+                                            "{} maximum",
+                                            "{} 최대",
+                                            n.as_str()
+                                        )
+                                        .into()
+                                    },
+                                ),
                                 look,
                                 base + 1,
                                 w,

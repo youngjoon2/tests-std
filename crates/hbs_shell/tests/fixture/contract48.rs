@@ -151,7 +151,10 @@ fn the_close_window_strings_equal_their_hand_written_copies() {
     assert_eq!(CLOSE_WINDOW_CHOICES.map(pair), copy.choices);
     for ((titles, korean), english) in copy.messages.iter().zip(&copy.english_messages) {
         assert_eq!(close_window_message_in(titles, UiLanguage::Korean), *korean);
-        assert_eq!(close_window_message_in(titles, UiLanguage::English), *english);
+        assert_eq!(
+            close_window_message_in(titles, UiLanguage::English),
+            *english
+        );
     }
     assert_eq!(
         (CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CANCEL),

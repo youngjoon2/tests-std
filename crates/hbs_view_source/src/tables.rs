@@ -34,7 +34,10 @@ pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 6] = [
     ),
     (
         "tab-in-line",
-        UiPhrase::new("Replace the tab with spaces", "줄 안의 탭을 공백으로 바꾸기"),
+        UiPhrase::new(
+            "Replace the tab with spaces",
+            "줄 안의 탭을 공백으로 바꾸기",
+        ),
     ),
     (
         "space-not-ascii",
@@ -45,7 +48,10 @@ pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 6] = [
     ),
     (
         "quote-not-ascii",
-        UiPhrase::new("Replace with ASCII quotes", "따옴표를 ASCII 따옴표로 바꾸기"),
+        UiPhrase::new(
+            "Replace with ASCII quotes",
+            "따옴표를 ASCII 따옴표로 바꾸기",
+        ),
     ),
     (
         "unit-not-ascii",

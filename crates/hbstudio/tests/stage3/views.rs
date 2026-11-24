@@ -147,6 +147,7 @@ fn all_registered_part_three_commands_show_the_missing_pack_input(
     let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
     h.settle();
     for (id, title) in COMMANDS_STAGE3 {
+        let title = title.korean;
         let picker = crate::scenario::palette_query(&mut h, title);
         let rows = h.cx.read(|cx| picker.read(cx).frame().rows);
         assert_eq!(rows.len(), 1, "{title}");

@@ -475,9 +475,11 @@ impl MonitorPanel {
         );
         let view = cx.weak_entity();
         toolbar = toolbar.child(
+            // The button names the operation, opening the form of a manual session limit; the
+            // fixed word `수동 세션 한계` names the limit's source in the fields (ux.md 3).
             Button::new(
                 "manual-direct",
-                hbs_schema::language::StatusWord::ManualSessionLimit.label_with(lang.labels()),
+                lang.label("Enter manual session limit", "수동 세션 한계 입력"),
                 &f.focus[3],
                 self.look.clone(),
             )

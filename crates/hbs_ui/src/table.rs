@@ -81,7 +81,9 @@ pub enum TableError {
 impl TableError {
     pub fn message_in(&self, lang: crate::UiLanguage) -> String {
         match self {
-            Self::NoColumns => lang.label("The table has no columns", "표에 열이 없습니다").into(),
+            Self::NoColumns => lang
+                .label("The table has no columns", "표에 열이 없습니다")
+                .into(),
             Self::EmptyTitle { index } => crate::ui_format!(
                 lang,
                 "The title of column {index} is empty",

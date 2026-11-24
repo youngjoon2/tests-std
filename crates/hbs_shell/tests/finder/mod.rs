@@ -375,6 +375,40 @@ fn no_match_shows_the_empty_text_and_a_cut_list_shows_its_last_row_instead(
     assert_eq!(overlay(&mut h), shown("test.finder"));
 }
 
+/// Catches a cut list whose last row or reason is drawn in one language only, or that keeps
+/// the old words after a change of language while the finder is open (S7-LANG2): the
+/// registrant's two-language reason (the assembly's `Too many entries; only some are shown`)
+/// and the shell's `More` follow the window.
+#[gpui::test]
+fn a_cut_list_draws_its_last_row_in_the_window_language(cx: &mut TestAppContext) {
+    let mut h = ShellHarness::new(cx, None, |_, _| {});
+    let reason = [
+        "Too many entries; only some are shown",
+        "항목이 너무 많아 일부만 보입니다",
+    ];
+    let mut cut = spec("test.finder", many(3));
+    cut.incomplete = Some(OneLine::bilingual(reason[0], reason[1]).unwrap());
+    let picker = show(&mut h, cut);
+    let painted = |h: &mut ShellHarness, text: &str| {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        h.bounds(selector).is_some()
+    };
+    // The harness draws in Korean; then the window turns to English with the finder open.
+    assert_eq!(listed(&mut h, &picker).last(), Some(&(3, true)));
+    assert!(painted(&mut h, "더 있음") && painted(&mut h, reason[1]));
+    assert!(!painted(&mut h, "More") && !painted(&mut h, reason[0]));
+    let appearance = h.appearance.clone();
+    h.cx.update(|_, cx| {
+        appearance.update(cx, |look, cx| {
+            look.set_language(hbs_ui::UiLanguage::English, cx)
+        })
+    });
+    h.draw();
+    assert_eq!(listed(&mut h, &picker).last(), Some(&(3, true)));
+    assert!(painted(&mut h, "More") && painted(&mut h, reason[0]));
+    assert!(!painted(&mut h, "더 있음") && !painted(&mut h, reason[1]));
+}
+
 #[gpui::test]
 fn more_matches_than_the_bound_give_two_hundred_rows_then_the_last_row(cx: &mut TestAppContext) {
     let mut h = ShellHarness::new(cx, None, |_, _| {});

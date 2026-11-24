@@ -257,7 +257,12 @@ fn the_confirmation_is_the_one_of_ux_2_1_1() {
 #[test]
 fn the_confirmation_names_its_tab_and_starts_on_the_answer_that_changes_nothing() {
     let confirm = expected_unsaved_confirm("벤치 시험 1.hbt");
-    assert!(confirm.message.iter().all(|message| message.contains("'벤치 시험 1.hbt'")));
+    assert!(
+        confirm
+            .message
+            .iter()
+            .all(|message| message.contains("'벤치 시험 1.hbt'"))
+    );
     assert_eq!(confirm.initial, confirm.cancel);
     assert_eq!(confirm.choices[confirm.cancel], ["Cancel", "취소"]);
     assert_eq!(confirm.choices.len(), 3);

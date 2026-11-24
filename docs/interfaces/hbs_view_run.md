@@ -34,3 +34,14 @@ RunFrame은 단계, 프로필, 실행 상태, 테스트 → 그룹 → step의 �
 실행 설정의 디버그 선택이 실행의 종류를 정한다. 중단점의 존재만으로 기록에 디버그 플래그를 붙이지 않는다. 벤치가 중단점·실패·일시 정지에 머무르면 엔진 시계로 정한 한계와 전원 공급 상태를 함께 보인다. 화면의 남은 시간이 0이 되어도 다음 엔진 관찰 전에는 기존 상태와 조작을 유지한다.
 
 RunPanelError::Unavailable와 RunPanelEvent::Notice는 원인을 LocalizedText로 보관한다. 패널은 프레임을 만들 때 화면 언어로 표시한다. 조립의 알림에는 두 글을 전달하므로 이미 기록된 알림도 언어 전환 뒤에 같은 원인을 읽을 수 있다.
+
+## 7단계 · 단추는 조작의 이름이다 (S7-LANG2)
+
+단추의 글은 조작의 이름이고 상태 낱말이 아니다(`ux.md` 3절, 7.1절의 `Continue, Pause, Stop`). 디버그 도구 막대의 일시 정지는 `Pause`/`일시 정지`다. 실행 설정의 확인 단추는 하는 일이 진행되는 동안에도 꺼진 채 그 조작(`Save and run`/`저장하고 실행`, `Run`/`실행`)을 보이고, 지금의 상태는 그 옆에 `RunSettingsFrame::confirm_status()`로 보인다: 검토 대기, `저장 중`·`세션 시작 중`(선언된 짝), 답을 기다리는 `찾는 중`.
+
+```rust
+impl RunSettingsFrame {
+    pub fn confirm_label(&self) -> String;            // 조작의 이름, 또는 쓸 수 없음(이유)
+    pub fn confirm_status(&self) -> Option<String>;   // 하는 일이 진행되는 동안의 상태, 아니면 None
+}
+```

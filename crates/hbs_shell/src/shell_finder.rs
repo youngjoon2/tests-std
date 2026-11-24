@@ -16,10 +16,10 @@ use crate::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
     FinderItem, FinderSpec, OneLine, ShellError, ShellNotice, finder_more_reason,
 };
-use hbs_ui::UiLanguage;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, Focusable, SharedString, Subscription, Task, Window,
 };
+use hbs_ui::UiLanguage;
 use hbs_ui::picker::{MatchRank, Picker, PickerContent, PickerEvent, PickerItem, match_label};
 use std::{ops::Range, sync::Arc};
 
@@ -424,9 +424,7 @@ impl Shell {
             }
             PickerEvent::Dismissed => self.dismiss_finder(window, cx),
             // The query field refused input or could not shape its text (48.8).
-            PickerEvent::Rejected(error) => {
-                cx.emit(ShellNotice::QueryRejected(*error))
-            }
+            PickerEvent::Rejected(error) => cx.emit(ShellNotice::QueryRejected(*error)),
             PickerEvent::RenderFailed(text) => cx.emit(ShellNotice::RenderFailed(text.clone())),
         }
     }
@@ -621,13 +619,19 @@ mod tests {
             item("latin", "abcd 저장.hbt", None),
             item("hangul", "한글 저장.hbt", None),
         ];
-        assert_eq!(ids(&finder_rows(&items, "저장", None, UiLanguage::Korean)), ["hangul", "latin"]);
+        assert_eq!(
+            ids(&finder_rows(&items, "저장", None, UiLanguage::Korean)),
+            ["hangul", "latin"]
+        );
         // The same in the detail group, where the detail's scalars count.
         let items = [
             item("latin", "x1.hbt", Some("abcd 저장")),
             item("hangul", "x2.hbt", Some("한글 저장")),
         ];
-        assert_eq!(ids(&finder_rows(&items, "저장", None, UiLanguage::Korean)), ["hangul", "latin"]);
+        assert_eq!(
+            ids(&finder_rows(&items, "저장", None, UiLanguage::Korean)),
+            ["hangul", "latin"]
+        );
     }
 
     #[test]
@@ -647,7 +651,10 @@ mod tests {
     #[test]
     fn case_does_not_matter_and_no_match_gives_no_row() {
         let items = [item("a", "Boot.HBT", None), item("b", "power.hbt", None)];
-        assert_eq!(ids(&finder_rows(&items, "bOOt.h", None, UiLanguage::Korean)), ["a"]);
+        assert_eq!(
+            ids(&finder_rows(&items, "bOOt.h", None, UiLanguage::Korean)),
+            ["a"]
+        );
         assert!(finder_rows(&items, "xyz", None, UiLanguage::Korean).is_empty());
     }
 

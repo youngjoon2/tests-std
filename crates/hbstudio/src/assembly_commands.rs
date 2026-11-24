@@ -36,54 +36,27 @@ enum Chosen<T> {
     Failed(String),
 }
 
-/// The title of the command `id` (`COMMANDS`, `COMMANDS_PART2`); the id itself for an id that
-/// is not there.
-pub(super) fn command_title(id: &'static str) -> &'static str {
+/// Every registered command of the assembly with its title in both languages, in
+/// registration order.
+pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::UiPhrase)> {
     COMMANDS
-        .iter()
-        .chain(COMMANDS_PART2.iter())
-        .chain(crate::COMMANDS_STAGE3.iter())
-        .chain(crate::COMMANDS_STAGE4.iter())
-        .copied()
+        .into_iter()
+        .chain(COMMANDS_PART2)
+        .chain(crate::COMMANDS_STAGE3)
+        .chain(crate::COMMANDS_STAGE4)
         .chain(super::stage5::commands())
-        .find(|(command, _)| *command == id)
-        .map_or(id, |(_, title)| title)
+        .chain(
+            super::register::INTERACTION_COMMANDS
+                .map(|(id, english, korean)| (id, hbs_ui::UiPhrase::new(english, korean))),
+        )
 }
 
+/// The title of the command `id` in `lang`; the id itself for an id that is not a registered
+/// command (it is shown as its value, never dropped).
 pub(super) fn command_title_in(id: &'static str, lang: hbs_ui::UiLanguage) -> &'static str {
-    let english = match id {
-        COMMAND_OPEN_FOLDER => "Project: Open folder",
-        COMMAND_RESCAN => "Project: Refresh",
-        hbs_shell::FILE_FINDER => "File: Find file",
-        COMMAND_NEW_DOCUMENT => "File: New document",
-        hbs_shell::SETTINGS_OPEN => "Settings: Open settings",
-        COMMAND_OPEN_SETTINGS_FILE => "Settings: Open settings file",
-        COMMAND_EDITOR_FIND => "Editor: Find",
-        COMMAND_EDITOR_REPLACE => "Editor: Replace",
-        COMMAND_CLOSE_WINDOW => "Window: Close",
-        COMMAND_EDITOR_COMPLETIONS => "Editor: Show completions",
-        COMMAND_EDITOR_QUICK_FIX => "Editor: Quick fix",
-        COMMAND_EDITOR_NEXT_DIAGNOSTIC => "Editor: Next diagnostic",
-        COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => "Editor: Previous diagnostic",
-        crate::COMMAND_VIEW_SOURCE => "View: Source",
-        crate::COMMAND_VIEW_STEPS => "View: Steps",
-        crate::COMMAND_VIEW_DIAGRAM => "View: Diagram",
-        hbs_shell::PROBLEMS_SHOW => "Problems: Show problems",
-        crate::COMMAND_PICK_DUT => "Workspace: Choose DUT profile",
-        hbs_shell::RUN_START => "Run: Start",
-        hbs_shell::RUN_STOP => "Run: Stop",
-        hbs_shell::RUN_RERUN => "Run: Rerun last run",
-        super::stage5::PACKS => "Packs: Open manager",
-        super::stage5::MONITOR => "Bench: Open monitor",
-        "shell.debug.continue" => "Debug: Continue",
-        "shell.debug.pause" => "Debug: Pause",
-        "shell.debug.breakpoint" => "Debug: Toggle breakpoint",
-        "shell.debug.over" => "Debug: Step Over",
-        "shell.debug.in" => "Debug: Step In",
-        "shell.debug.out" => "Debug: Step Out",
-        _ => id,
-    };
-    lang.label(english, command_title(id))
+    command_titles()
+        .find(|(command, _)| *command == id)
+        .map_or(id, |(_, title)| title.text(lang))
 }
 /// The level of a notice for the view's refusal of an editor command. Part 1 keeps package
 /// S2-G7's reading (every refusal a failure, `hbstudio.md` 49.19 reading 17). For the four
@@ -164,9 +137,14 @@ impl Assembly {
                         }
                     }
                     Ok(false) => {}
-                    Err(error) => self.notice(
+                    Err(error) => self.translated_notice(
                         NoticeLevel::Warning,
-                        command_failed_text(command_title(hbs_shell::PROBLEMS_SHOW), &error),
+                        |lang| {
+                            command_failed_text(
+                                command_title_in(hbs_shell::PROBLEMS_SHOW, lang),
+                                &error.text_in(lang),
+                            )
+                        },
                         cx,
                     ),
                 }

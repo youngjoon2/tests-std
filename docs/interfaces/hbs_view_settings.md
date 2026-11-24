@@ -38,7 +38,7 @@
 ```rust
 // 범주와 항목(items.rs)
 pub enum SettingsCategory { Appearance, Agents }                                   // + Copy, Hash
-pub const SETTINGS_CATEGORIES: [(SettingsCategory, &str); 2];                     // 모양, 에이전트
+pub const SETTINGS_CATEGORIES: [(SettingsCategory, UiPhrase); 2];                 // Appearance / 모양, Agents / 에이전트
 pub enum SettingsControl { Mode, FontSize, Path, Language }                                  // + Copy, Hash
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
     pub label: &'static str, pub note: &'static str }                             // + Copy
@@ -90,7 +90,7 @@ pub struct UnknownRowFrame { pub index: usize, pub key: SharedString, pub raw: S
 // 뷰(view.rs)
 pub struct SettingsServices { pub settings: Entity<Settings> }                     // Clone
 pub enum SettingsViewEvent { CloseRequested, OpenFileRequested,
-    FieldRejected(SharedString), RenderFailed(SharedString) }                      // + Hash. 뒤의 둘: S2-RF-G(49.16)
+    FieldRejected([SharedString; 2]), RenderFailed([SharedString; 2]) }            // + Hash. 뒤의 둘: S2-RF-G(49.16). [영어, 한국어](S7-LANG2)
 pub struct SettingsView { /* 비공개 */ }                                            // Render + Focusable + EventEmitter<SettingsViewEvent>
 impl SettingsView {
     pub fn new(services: SettingsServices, appearance: Entity<UiAppearance>, window: &mut Window, cx: &mut Context<Self>) -> Self;
@@ -281,7 +281,7 @@ impl SettingsView {
 - `install_keymap(cx)`를 한 번, 셸의 `install_keymap` 뒤와 `hbs_ui::install_text_input_keymap` 앞에 부른다. 계획 7.4의 1은 둘만 적었다(49.14의 7).
 - 설정 창을 열 때 그 창의 `UiAppearance`로 뷰를 만들고 뷰의 handle로 포커스를 준다. 설정의 사건으로 모양을 그 창에도 적용한다(계획 7.4의 8).
 - `CloseRequested`에 창을 닫는다. `OpenFileRequested`에 설정 파일을 주 창에 문서로 열고 그 문서가 저장되면 `Settings::reload`를 부른다(OD-38). 주 창이 닫히면 설정 창도 닫는다(계획 7.4의 6).
-- `FieldRejected(글)`과 `RenderFailed(글)`을 그 글 그대로 알림으로 보인다(49.16): 키트가 받지 않은 편집과 키트가 그리지 못한 글이다. 뷰는 그것을 스스로 그리지 않는다.
+- `FieldRejected([영어, 한국어])`와 `RenderFailed([영어, 한국어])`를 주 창의 언어의 글로 알림에 보인다(49.16, S7-LANG2): 키트가 받지 않은 편집과 키트가 그리지 못한 글이다. 뷰는 그것을 스스로 그리지 않는다.
 
 **가정하면 안 되는 것.**
 

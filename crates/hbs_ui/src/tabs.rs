@@ -401,7 +401,11 @@ impl TabBar {
                 ),
             );
         }
-        let mut close = slot().id(("tab-close", index)).relative();
+        let close_label = item.label.clone();
+        let mut close = slot()
+            .id(("tab-close", index))
+            .debug_selector(move || format!("tab-close:{close_label}"))
+            .relative();
         if item.closable && self.hovered == Some(index) {
             let marks = marks.clone();
             let appearance = self.appearance.clone();
@@ -684,8 +688,10 @@ impl Render for TabBar {
             // by the tab's recorder, which paints after them.
             let marks: Rc<Cell<MarkBounds>> = Rc::new(Cell::new((None, None)));
             let recorded = marks.clone();
+            let label = self.items[index].label.clone();
             let tab = div()
                 .id(("tab", index))
+                .debug_selector(move || format!("tab:{label}"))
                 .relative()
                 .w(px(tab_width))
                 .h_full()
@@ -985,6 +991,25 @@ mod tooltip_tests {
         (bar, cx)
     }
 
+    /// Catches the empty strip's line drawn in Korean only or not following a change of
+    /// language. The shell draws no empty strip (its center strip shows while an entry is
+    /// active), so the kit's own window is the place this line is drawn (S7-LANG2).
+    #[gpui::test]
+    fn the_empty_strip_line_is_in_the_window_language(cx: &mut TestAppContext) {
+        let (bar, cx) = strip(Vec::new(), 400., cx);
+        let painted = |cx: &mut VisualTestContext, text: &str| {
+            let selector: &'static str = Box::leak(crate::text_selector(text).into_boxed_str());
+            cx.debug_bounds(selector).is_some()
+        };
+        assert!(painted(cx, "No tabs") && !painted(cx, "탭 없음"));
+        let appearance = bar.read_with(cx, |bar, _| bar.appearance.clone());
+        cx.update(|_, cx| {
+            appearance.update(cx, |look, cx| look.set_language(UiLanguage::Korean, cx))
+        });
+        redraw(cx);
+        assert!(painted(cx, "탭 없음") && !painted(cx, "No tabs"));
+    }
+
     #[gpui::test]
     fn a_marked_tab_has_one_tooltip_and_its_close_mark_says_close(cx: &mut TestAppContext) {
         let items = vec![
@@ -1018,10 +1043,7 @@ mod tooltip_tests {
         // Without a tooltip of its own the first line is the whole label; the label shows no
         // tooltip of its own beside it.
         assert_eq!(tooltips_at(tabs[1].bounds.center(), cx), ["통신 시험.hbt"]);
-        assert_eq!(
-            tooltips_at(tabs[2].bounds.center(), cx),
-            ["설정\nUnsaved"]
-        );
+        assert_eq!(tooltips_at(tabs[2].bounds.center(), cx), ["설정\nUnsaved"]);
         // The open tooltip follows a change of language without the pointer moving.
         let appearance = bar.read_with(cx, |bar, _| bar.appearance.clone());
         cx.update(|_, cx| {
