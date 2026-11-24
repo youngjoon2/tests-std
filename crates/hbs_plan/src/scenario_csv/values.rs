@@ -1,0 +1,182 @@
+use hbs_catalog::{CsvCommand, CsvKind, Param, ReadingClass, Registry, TypeLookup};
+use hbs_schema::{Dimension, Name, Spanned, TypeId, Value, ValueType};
+use hbs_script::ValueExpr;
+use hbs_text::{ByteRange, TextDocument};
+
+use super::{Problem, Reason};
+
+pub(super) struct Member<'a> {
+    pub params: &'a [Param],
+    pub expected: Option<&'a ValueType>,
+}
+pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'a>, Problem> {
+    let id = map
+        .device
+        .as_ref()
+        .ok_or_else(|| (Reason::Declaration, map.member.as_str().into()))?;
+    let TypeLookup::Found(device) = reg.lookup(&id.name) else {
+        return Err((Reason::Unresolved, id.to_string()));
+    };
+    if device.id != *id {
+        return Err((Reason::Conflict, id.to_string()));
+    }
+    let unavailable = || {
+        (
+            Reason::Unresolved,
+            format!("{}.{}", id, map.member.as_str()),
+        )
+    };
+    let m = match map.kind {
+        CsvKind::Action => {
+            let v = device.verb(&map.member).ok_or_else(unavailable)?;
+            if let Some(g) = &v.group {
+                return Err((Reason::Structure, format!("needs {}", g.as_str())));
+            }
+            Member {
+                params: &v.params,
+                expected: None,
+            }
+        }
+        CsvKind::Event | CsvKind::LevelEnd => {
+            let r = device.reading(&map.member).ok_or_else(unavailable)?;
+            if let Some(g) = &r.group {
+                return Err((Reason::Structure, format!("needs {}", g.as_str())));
+            }
+            if (map.kind == CsvKind::Event) != (r.class == ReadingClass::Event) {
+                return Err((Reason::Declaration, map.member.as_str().into()));
+            }
+            let expected = match (&r.default_field, r.fields.as_slice()) {
+                (Some(name), fields) => Some(
+                    &fields
+                        .iter()
+                        .find(|f| f.name == *name)
+                        .ok_or_else(unavailable)?
+                        .value_type,
+                ),
+                (None, [field]) => Some(&field.value_type),
+                (None, []) if r.derived.is_some() => None,
+                _ => return Err((Reason::Declaration, map.member.as_str().into())),
+            };
+            Member {
+                params: &r.params,
+                expected,
+            }
+        }
+        CsvKind::Wait => return Err(unavailable()),
+    };
+    for (_, n) in &map.params {
+        if !m.params.iter().any(|p| p.name == *n)
+            && !(matches!(map.kind, CsvKind::Event | CsvKind::LevelEnd)
+                && n.as_str() == "expected"
+                && m.expected.is_some())
+        {
+            return Err((Reason::Declaration, n.as_str().into()));
+        }
+    }
+    Ok(m)
+}
+
+pub(super) fn expected_type<'a>(m: &Member<'a>, n: &Name) -> Option<&'a ValueType> {
+    if n.as_str() == "expected" && m.expected.is_some() {
+        m.expected
+    } else {
+        m.params
+            .iter()
+            .find(|p| &p.name == n)
+            .map(|p| &p.value_type)
+    }
+}
+pub(super) fn from_cell(raw: &str, ty: &ValueType, reg: &Registry) -> Result<String, Problem> {
+    let token = match ty {
+        ValueType::Text => format!(
+            "\"{}\"",
+            raw.replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('\n', "\\n")
+                .replace('\r', "\\r")
+                .replace('\t', "\\t")
+        ),
+        ValueType::Path | ValueType::Image => format!("'{}'", raw.replace('\'', "''")),
+        ValueType::Bytes => format!("hex\"{raw}\""),
+        _ => raw.to_owned(),
+    };
+    let invalid = || (Reason::Params, raw.to_owned());
+    if token.contains(['\n', '\r']) {
+        return Err(invalid());
+    }
+    let expr = hbs_catalog::hbt_value(&token).ok_or_else(invalid)?;
+    let bound = crate::value::literal(
+        &Spanned {
+            value: expr,
+            range: ByteRange {
+                start: 0,
+                end: token.len(),
+            },
+        },
+        ty,
+        reg.units(),
+    )
+    .map_err(|_| invalid())?;
+    if matches!(bound,Value::Text(ref s) | Value::Path(ref s) if s!=raw) {
+        return Err(invalid());
+    }
+    Ok(token)
+}
+pub(super) fn to_cell(
+    doc: &TextDocument,
+    expr: &Spanned<ValueExpr>,
+    ty: &ValueType,
+    reg: &Registry,
+) -> Result<String, Problem> {
+    let raw = doc.text(expr.range).unwrap_or("");
+    let invalid = || (Reason::Params, raw.to_string());
+    let value = crate::value::literal(expr, ty, reg.units()).map_err(|_| invalid())?;
+    match value {
+        Value::Text(s) | Value::Path(s) => Ok(s),
+        Value::Bytes(_) => raw
+            .strip_prefix("hex\"")
+            .and_then(|s| s.strip_suffix('"'))
+            .map(str::to_owned)
+            .ok_or_else(invalid),
+        _ => Ok(raw.into()),
+    }
+}
+pub(super) fn duration(expr: &Spanned<ValueExpr>, reg: &Registry) -> Result<u64, Problem> {
+    let bad = || (Reason::Timing, "ms".into());
+    let Value::Quantity(q) =
+        crate::value::literal(expr, &ValueType::Quantity(Dimension::Duration), reg.units())
+            .map_err(|_| bad())?
+    else {
+        return Err(bad());
+    };
+    let n = q.to_nanos().map_err(|_| bad())?.0;
+    if n % 1_000_000 != 0 {
+        return Err(bad());
+    }
+    Ok(n / 1_000_000)
+}
+
+pub(super) fn reverse_map<'a>(
+    reg: &'a Registry,
+    kind: CsvKind,
+    device: Option<&TypeId>,
+    role: &str,
+    member: &str,
+) -> Result<&'a CsvCommand, Problem> {
+    let mut candidates = reg.csv_commands().entries().iter().filter(|m| {
+        m.kind == kind
+            && m.device.as_ref() == device
+            && m.member.as_str() == member
+            && !matches!(&m.role,hbs_catalog::CsvRole::Fixed(n) if n.as_str()!=role)
+    });
+    let map = candidates
+        .next()
+        .ok_or_else(|| (Reason::Unresolved, member.to_owned()))?;
+    if candidates.next().is_some() {
+        return Err((Reason::Conflict, member.to_owned()));
+    }
+    reg.csv_commands()
+        .named(&map.names[0])
+        .map_err(|e| (e.into(), map.names[0].clone()))?;
+    Ok(map)
+}

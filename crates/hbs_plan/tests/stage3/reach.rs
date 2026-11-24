@@ -37,6 +37,7 @@ pub(super) fn registry() -> Registry {
                 types: vec![],
                 problems: vec![],
                 manifest: Some(ManifestPart {
+                    csv_map: None,
                     id: type_name("chain"),
                     version: "1.0.0".into(),
                     license: "MIT".into(),

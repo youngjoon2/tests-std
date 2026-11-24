@@ -103,6 +103,7 @@ fn a_whole_pack_gives_its_part() {
     assert_eq!(
         part.manifest,
         Some(ManifestPart {
+            csv_map: None,
             id: type_name("acme.x"),
             version: "1.2.3".to_owned(),
             license: "MIT".to_owned(),
@@ -377,6 +378,7 @@ fn a_manifest_with_code_preserves_its_program_driver_and_checks_its_descriptor()
     assert_eq!(
         part.manifest,
         Some(ManifestPart {
+            csv_map: None,
             id: type_name("acme.x"),
             version: "1.2.3".to_owned(),
             license: "MIT".to_owned(),
@@ -626,4 +628,49 @@ fn nothing_given_reads_nothing_and_says_the_user_place_was_not_read() {
             problems: Vec::new(),
         }
     );
+}
+
+#[test]
+fn only_a_listed_csv_map_contributes_verified_bytes_and_aliases_to_the_registry() {
+    let (root, place) = scratch("csv-pack-selection");
+    let folder = place.join("sample");
+    let text = include_str!("../../../../packs/std/csv-map.toml");
+    write(&folder.join("csv-map.toml"), text);
+    write(
+        &folder.join("pack.toml"),
+        manifest("sample", &["pack.toml"], ""),
+    );
+    let load = || load_registry(&places(None, Some(&place)), None, &[]);
+    let before = load();
+    assert!(before.packs[0].manifest.as_ref().unwrap().csv_map.is_none());
+    write(
+        &folder.join("pack.toml"),
+        manifest("sample", &["pack.toml", "csv-map.toml"], ""),
+    );
+    let parts = load();
+    let listed = parts.packs[0].digest.clone().unwrap();
+    let reg = Registry::build(parts, UnitTable::product());
+    let mapped = reg.csv_commands().named("wAiTtImE").unwrap();
+    assert_eq!(mapped.kind, hbs_catalog::CsvKind::Wait);
+    assert_eq!(mapped.params[0].1.as_str(), "duration_ms");
+    let invalid = text.replace("role = \"none\"", "role = \"fixed:invented\"");
+    write(&folder.join("csv-map.toml"), invalid);
+    let changed = load();
+    assert_ne!(changed.packs[0].digest.as_ref(), Some(&listed));
+    let reg = Registry::build(changed, UnitTable::product());
+    assert!(!reg.csv_commands().errors().is_empty());
+    assert!(reg.csv_commands().named("Wait").is_err());
+    let example = include_bytes!("../../../../fixtures/s7/csv/example-map.toml");
+    let hand = hbs_catalog::decode_csv_map(&parse_toml(example).unwrap()).unwrap();
+    assert_eq!(hand.len(), 2);
+    assert_eq!(hand[1].kind, hbs_catalog::CsvKind::LevelEnd);
+    assert_eq!(
+        hand[0]
+            .params
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect::<Vec<_>>(),
+        [("volts", "voltage"), ("amps", "limit")]
+    );
+    remove(&root);
 }

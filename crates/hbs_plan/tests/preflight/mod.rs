@@ -328,6 +328,7 @@ fn driver_pack(id: &str, state: PackState, drivers: Vec<DriverSummary>) -> PackP
         place: PackPlace::Project,
         folder: id.to_owned(),
         manifest: Some(ManifestPart {
+            csv_map: None,
             id: type_name(id),
             version: "0.1.0".to_owned(),
             license: "MIT".to_owned(),

@@ -27,6 +27,7 @@ use crate::support::tree_of;
 /// The manifest declarations of a pack without drivers.
 fn manifest(id: &str, version: &str, license: &str) -> ManifestPart {
     ManifestPart {
+        csv_map: None,
         id: type_name(id),
         version: version.to_owned(),
         license: license.to_owned(),

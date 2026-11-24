@@ -31,6 +31,7 @@ pub struct Registry {
     problems: Vec<RegistryProblem>,
     /// Validated extensions are separate from base type commands and twins.
     vendors: crate::VendorSet,
+    csv: crate::CsvCommands,
 }
 
 /// Why a set of types is not a registry.
@@ -161,7 +162,9 @@ impl Registry {
     /// files with that table, and makes the commands. It never fails: problems are content.
     pub fn build(mut parts: RegistryParts, product_units: UnitTable) -> Registry {
         let declarations = std::mem::take(&mut parts.vendor);
-        let mut registry = Registry::made(crate::build::build(parts, &product_units));
+        let (content, csv) = crate::build::build(parts, &product_units);
+        let mut registry = Registry::made(content);
+        registry.csv = csv;
         match crate::bind_vendor(&registry, &declarations) {
             Ok(vendors) => registry.vendors = vendors,
             Err(error) => registry.problems.push(RegistryProblem::Vendor(error)),
@@ -212,6 +215,7 @@ impl Registry {
             commands,
             problems,
             vendors: crate::VendorSet::default(),
+            csv: crate::CsvCommands::default(),
         }
     }
 
@@ -223,6 +227,10 @@ impl Registry {
     ) -> Result<Self, crate::VendorError> {
         self.vendors = crate::bind_vendor(&self, declarations)?;
         Ok(self)
+    }
+
+    pub fn csv_commands(&self) -> &crate::CsvCommands {
+        &self.csv
     }
 
     pub fn vendors(&self) -> &crate::VendorSet {

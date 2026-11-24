@@ -24,6 +24,7 @@ mod selected {
             place: PackPlace::Project,
             folder: id.into(),
             manifest: Some(ManifestPart {
+                csv_map: None,
                 id: type_name(id),
                 version: "1.0.0".into(),
                 license: "MIT".into(),

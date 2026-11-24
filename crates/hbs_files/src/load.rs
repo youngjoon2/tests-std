@@ -390,7 +390,13 @@ fn pack_part(
         &listed,
         descriptors,
     );
-    part.manifest = Some(manifest_part(manifest, &found.manifest.bytes));
+    let csv_map = bytes_of("csv-map.toml").map(|file| {
+        let tree = parse_toml(&file.bytes).map_err(|err| format!("csv-map.toml: {err:?}"))?;
+        hbs_catalog::decode_csv_map(&tree)
+    });
+    let mut declaration = manifest_part(manifest, &found.manifest.bytes);
+    declaration.csv_map = csv_map;
+    part.manifest = Some(declaration);
     part
 }
 
@@ -600,6 +606,7 @@ fn manifest_part(manifest: PackManifest, bytes: &[u8]) -> ManifestPart {
         .any(|driver| matches!(driver.body, DriverBody::Run(_)));
     let version = manifest.version;
     ManifestPart {
+        csv_map: None,
         id: manifest.id,
         version: format!("{}.{}.{}", version.major, version.minor, version.patch),
         license: manifest.license,

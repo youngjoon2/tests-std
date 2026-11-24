@@ -69,6 +69,7 @@ fn std_part() -> PackPart {
         place: PackPlace::Product,
         folder: "std".to_owned(),
         manifest: Some(ManifestPart {
+            csv_map: None,
             id: type_name("std"),
             version: "0.3.0".to_owned(),
             license: "LicenseRef-hbstudio".to_owned(),
@@ -167,6 +168,7 @@ fn the_example_project_gives_the_std_pack_and_acme_relay8() {
         place: PackPlace::Project,
         folder: "acme.relay8".to_owned(),
         manifest: Some(ManifestPart {
+            csv_map: None,
             id: type_name("acme.relay8"),
             version: "0.1.0".to_owned(),
             license: "MIT".to_owned(),
@@ -224,6 +226,7 @@ fn the_demo_project_gives_the_demo_pack_in_the_project_place() {
         place: PackPlace::Project,
         folder: "demo".to_owned(),
         manifest: Some(ManifestPart {
+            csv_map: None,
             id: type_name("demo"),
             version: "0.1.0".to_owned(),
             license: "MIT".to_owned(),
