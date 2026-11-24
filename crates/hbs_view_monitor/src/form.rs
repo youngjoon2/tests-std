@@ -33,7 +33,7 @@ impl Field {
             |p, _, event: &TextInputEvent, w, cx| match event {
                 TextInputEvent::Changed(_) => p.rebuild_form(w, cx),
                 TextInputEvent::Rejected(e) => {
-                    p.message = Some(format!("입력 오류 · {e:?}").into());
+                    p.message = Some(format!("입력 오류 · {e}").into());
                     cx.notify();
                 }
                 TextInputEvent::RenderFailed(reason) => {
@@ -96,7 +96,7 @@ impl Controls {
             kind: ManualKind::Read,
             parameter_key: None,
             params: Vec::new(),
-            request: Err("현재 연결 없음".into()),
+            request: Err("쓸 수 없음(현재 연결 없음)".into()),
             summary: None,
             last: None,
             direct: None,
@@ -186,9 +186,9 @@ fn draft(
             .enumerate()
             .map(|(i, param)| {
                 let label = format!(
-                    "{} · {:?}{}",
+                    "{} · {}{}",
                     param.name.as_str(),
-                    param.value_type,
+                    param.value_type.declaration(reg.registry.units()),
                     if param.required { " · 필수" } else { "" }
                 );
                 (
@@ -231,7 +231,7 @@ fn draft(
         .map_err(|e| format!("{} · {}", param.name.as_str(), e.as_str()))?;
         req.args.push((
             param.name.as_str().into(),
-            manual_argument(&typed).map_err(|e| format!("{} · {e:?}", param.name.as_str()))?,
+            manual_argument(&typed).map_err(|e| format!("{} · {e}", param.name.as_str()))?,
         ));
     }
     Ok(req)
@@ -308,30 +308,28 @@ impl MonitorPanel {
         let request = reg
             .ok_or_else(|| "타입 레지스트리 없음".to_owned())
             .and_then(|reg| draft(f, b, reg, self.out.as_deref(), w, cx));
-        f.request = request.map(Arc::new).map_err(Into::into);
+        f.request = request
+            .map(Arc::new)
+            .map_err(|why| format!("쓸 수 없음({why})").into());
         if f.summary.is_none() {
             f.parameter_key = None;
             f.params.clear();
         }
         f.last = b.last_manual.as_ref().map(|r| {
-            use hbs_station::monitor::ManualCompletion::*;
             format!(
                 "수동 기록 · {} · 사건 {} · {}{}",
                 r.directory,
                 r.number,
                 match &r.outcome {
-                    Known::Known(Done) => "완료".to_string(),
-                    Known::Known(GuardRefused) => "가드 거부".into(),
-                    Known::Known(DeviceRejected) => "장비 거부".into(),
-                    Known::Known(AdapterRejected) => "어댑터 거부".into(),
-                    Known::Known(Failed) => "실패".into(),
-                    Known::Known(Unknown) => "알 수 없음".into(),
-                    Known::Known(NotSent) => "보내지 않음".into(),
+                    Known::Known(v) => hbs_ui::debug_display::manual_outcome(v.as_str()),
                     Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
                 },
                 r.detail
-                    .as_deref()
-                    .map_or(String::new(), |v| format!(" · {v}"))
+                    .as_ref()
+                    .map_or_else(String::new, |d| match &d.text {
+                        Some(t) => format!(" · {} · {t}", d.kind),
+                        None => format!(" · {}", d.kind),
+                    })
             )
             .into()
         });
@@ -415,12 +413,7 @@ impl MonitorPanel {
             .child(toolbar)
             .child(fields)
             .children(f.summary.clone())
-            .children(
-                f.request
-                    .as_ref()
-                    .err()
-                    .map(|e| SharedString::from(format!("쓸 수 없음({e})"))),
-            )
+            .children(f.request.as_ref().err().cloned())
             .children(f.last.clone());
         if let Some(d) = &f.direct {
             body = body.child(d.element(&self.look, &f.focus[4], cx));

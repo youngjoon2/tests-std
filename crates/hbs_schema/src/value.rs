@@ -30,6 +30,33 @@ pub enum ValueType {
     Unit,
 }
 
+impl ValueType {
+    /// The declared parameter type as shown alongside its input.
+    pub fn declaration(&self, units: &crate::UnitTable) -> String {
+        match self {
+            Self::Quantity(d) => units
+                .dimension_name(d)
+                .map(str::to_owned)
+                .unwrap_or_else(|| match d {
+                    Dimension::Pack(n) => n.as_str().into(),
+                    Dimension::Data => "data".into(),
+                    Dimension::DataRate => "data-rate".into(),
+                    _ => "차원 알 수 없음".into(),
+                }),
+            Self::Int => "int".into(),
+            Self::Bool => "bool".into(),
+            Self::Text => "text".into(),
+            Self::Bytes => "bytes".into(),
+            Self::Address => "address".into(),
+            Self::Path => "path".into(),
+            Self::Image => "image".into(),
+            Self::Unit => "unit".into(),
+            Self::Role(n) => format!("role {}", n.as_str()),
+            Self::Enum(ns) => ns.iter().map(Name::as_str).collect::<Vec<_>>().join(" | "),
+        }
+    }
+}
+
 /// One value. A value alone does not carry its [`ValueType`]: it is checked against a
 /// declared type by the one who holds the declaration.
 #[non_exhaustive]

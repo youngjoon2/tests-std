@@ -390,9 +390,13 @@ impl Session {
             }
             ActiveKind::Safe { device, .. } => {
                 let complete = done.safe.as_ref().is_some_and(|devices| {
-                    devices
-                        .iter()
-                        .all(|(_, reply)| reply.channels.iter().all(|channel| channel.commanded))
+                    devices.iter().all(|(_, reply)| {
+                        reply.channels.iter().all(|channel| {
+                            // Plans::run produces these channels locally. An unissued item
+                            // has a reason unless a fresh read established its target.
+                            channel.commanded || channel.reason.is_none()
+                        })
+                    })
                 });
                 if let Some(ending) = &mut self.ending {
                     if !complete {

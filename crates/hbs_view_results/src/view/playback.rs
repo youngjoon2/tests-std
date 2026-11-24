@@ -8,9 +8,9 @@ use std::collections::HashSet;
 
 const ACTIONS: [(DebugCommand, &str, &str); 5] = [
     (DebugCommand::Continue, "record-continue", "계속"),
-    (DebugCommand::StepOver, "record-over", "넘기기"),
-    (DebugCommand::StepIn, "record-in", "들어가기"),
-    (DebugCommand::StepOut, "record-out", "나오기"),
+    (DebugCommand::StepOver, "record-over", "Step Over"),
+    (DebugCommand::StepIn, "record-in", "Step In"),
+    (DebugCommand::StepOut, "record-out", "Step Out"),
     (DebugCommand::Stop, "record-end", "기록 끝으로"),
 ];
 
@@ -36,8 +36,8 @@ fn marks(
                 .input_text(&input.digest)
                 .map_err(|e| e.to_string())?
                 .ok_or("기록 입력 바이트 없음")?;
-            let links =
-                compare_lines(&old, &doc.text).map_err(|e| format!("중단점 줄 비교 · {e:?}"))?;
+            let links = compare_lines(&old, &doc.text)
+                .map_err(|_| "쓸 수 없음(비교 한도를 넘음)".to_owned())?;
             for p in walk.points() {
                 let Some(step) = p
                     .step
@@ -76,7 +76,7 @@ impl ResultsView {
                 .time
                 .zip(p.clock)
                 .map(|(n, c)| format!("{} ns · {} 시계", n.0, words::clock(c)))
-                .unwrap_or_else(|| "시각 없음".into());
+                .unwrap_or_else(|| "시각 알 수 없음".into());
             let position = match &p.position {
                 RecordedPosition::End => "기록 끝".into(),
                 RecordedPosition::Frames(frames) => frames
@@ -85,7 +85,15 @@ impl ResultsView {
                         if f.iteration.is_empty() {
                             f.title.clone()
                         } else {
-                            format!("{} · 반복 {:?}", f.title, f.iteration)
+                            format!(
+                                "{} · 반복 {}",
+                                f.title,
+                                f.iteration
+                                    .iter()
+                                    .map(ToString::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(" › ")
+                            )
                         }
                     })
                     .collect::<Vec<_>>()

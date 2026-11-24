@@ -73,7 +73,13 @@ fn respond(
                 cause: UnknownCause::Deadline,
                 detail: why(),
             },
-            None => CallReply::Done { values: sample(i) },
+            None => CallReply::Done {
+                values: match i {
+                    1 => protection(12, 2),
+                    3 | 4 => protection(16, 2),
+                    _ => sample(i),
+                },
+            },
             _ => unreachable!(),
         };
         engine
@@ -100,6 +106,81 @@ fn respond(
             },
         )
     }
+}
+
+// Count device operations by their arguments and order; serials only deliver replies.
+fn restoration(engine: &mut Engine, effects: Vec<Effect>, target: usize) -> Vec<Effect> {
+    let mut effects = effects;
+    for (minimum, write, field, setting, reading, values) in [
+        (
+            8,
+            "arm",
+            "period",
+            seconds(2, 0),
+            "watchdog_state",
+            watchdog(2),
+        ),
+        (
+            5,
+            "set_ocp",
+            "current",
+            amps(2, 0),
+            "protection_state",
+            protection(16, 2),
+        ),
+        (
+            2,
+            "set_ovp",
+            "voltage",
+            volts(12, 0),
+            "protection_state",
+            protection(12, 2),
+        ),
+    ] {
+        if target < minimum {
+            continue;
+        }
+        for (member, args, values) in [
+            (
+                write,
+                vec![(name(field), Value::Quantity(setting))],
+                Vec::new(),
+            ),
+            (reading, Vec::new(), values),
+        ] {
+            let calls: Vec<_> = effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::Call { call, .. } => Some(call),
+                    _ => None,
+                })
+                .collect();
+            let [call] = calls.as_slice() else {
+                panic!("{member}: {effects:?}")
+            };
+            assert_eq!(call.cause(), CallCause::Arming);
+            assert_eq!(
+                (call.parts().member.as_str(), &call.parts().args),
+                (member, &args)
+            );
+            effects = engine
+                .handle(Input::Reply {
+                    serial: call.serial(),
+                    reply: CallReply::Done { values },
+                    at: TimeSpan {
+                        start: Nanos(0),
+                        end: Nanos(0),
+                    },
+                })
+                .unwrap_or_else(|e| panic!("restoring {member}: {e:?}"));
+        }
+    }
+    assert!(!effects.iter().any(|e| matches!(
+        e,
+        Effect::Call { .. }
+            | Effect::Safety(SafetyEffect::Health { .. } | SafetyEffect::Kick { .. })
+    )));
+    effects
 }
 
 #[test]
@@ -157,12 +238,16 @@ fn every_arming_health_protection_and_watchdog_position_refuses_authority_after_
                 assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::Connection(c)) if c.action == hbs_record::ConnectionAction::Lost)));
             }
             if matches!(fault, Fault::Reject | Fault::Deadline) {
-                if target == 0 {
-                    assert_eq!(refusal(&effects), Some("health_unconfirmed"));
-                } else {
-                    assert!(effects.iter().any(|e| matches!(e,Effect::Call{call,..} if call.cause()==CallCause::Arming)
-                        || matches!(e,Effect::Record(EventBody::Arm(a)) if a.state==ArmState::Refused)), "{written} {fault:?}: {effects:?}");
-                }
+                let final_effects = restoration(&mut engine, effects, target);
+                assert_eq!(
+                    refusal(&final_effects),
+                    Some(if target == 0 {
+                        "health_unconfirmed"
+                    } else {
+                        "protection_unconfirmed"
+                    }),
+                    "{written} {fault:?}: {final_effects:?}"
+                );
             } else if fault == Fault::Record {
                 assert!(!effects.iter().any(|e| matches!(e, Effect::Record(_))));
             } else {

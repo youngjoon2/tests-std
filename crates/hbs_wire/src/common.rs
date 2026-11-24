@@ -72,3 +72,15 @@ pub enum WireError {
     /// quantity or a unit value kept as written whose symbol the table holds).
     Unencodable { detail: String },
 }
+
+impl std::fmt::Display for WireError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotObject => f.write_str("JSON 객체를 읽을 수 없음"),
+            Self::DuplicateKey { key } => write!(f, "중복된 멤버 · {key}"),
+            Self::Missing { field } => write!(f, "필수 멤버 없음 · {field}"),
+            Self::WrongType { field } => write!(f, "멤버 값의 형식이 다름 · {field}"),
+            Self::Unencodable { detail } => f.write_str(detail),
+        }
+    }
+}

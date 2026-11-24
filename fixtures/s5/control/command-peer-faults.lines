@@ -1,0 +1,4 @@
+hbs-command-peer-faults 1
+read|< {"jsonrpc":"2.0","id":"inner","method":"host.invoke","params":{"parent":"rpc:2","role":"fan","member":"speed","args":{}}}
+record|< {"jsonrpc":"2.0","id":"annotation","method":"host.record","params":{"parent":"rpc:2","label":"fault_marker","value":{"value":"10","unit":"rpm"}}}
+late|< {"jsonrpc":"2.0","id":"late-next","method":"host.invoke","params":{"parent":"rpc:2","role":"fan","member":"speed","args":{}}}

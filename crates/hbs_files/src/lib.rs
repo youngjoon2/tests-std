@@ -39,6 +39,10 @@ mod patch;
 mod places;
 mod product;
 mod project;
+#[cfg(windows)]
+mod rename;
+#[cfg(windows)]
+pub use rename::rename_handle_no_replace;
 mod run_inputs;
 mod save;
 mod save_version;

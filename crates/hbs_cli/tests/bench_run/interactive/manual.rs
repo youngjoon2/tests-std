@@ -119,6 +119,13 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
         &request(&open, &root, c::ManualKind::Invoke, "start"),
     );
     assert_eq!(denied.outcome, Known::Known(Completion::GuardRefused));
+    assert_eq!(
+        denied.detail.as_ref().unwrap(),
+        &hbs_schema::Detail {
+            kind: "effect_refused".into(),
+            text: None
+        }
+    );
     let denials = evidence(&denied, "cooler", "start", false);
     assert!(
         !denials
@@ -292,6 +299,7 @@ fn direct_manual_scope_pins_the_approved_endpoint_limits_and_preserves_project_i
     client.refused(c::Method::Manual, &write(scope("999").target, "950"));
     let denied: c::ManualResult = client.ok(c::Method::Manual, &write(selected.clone(), "901"));
     assert_eq!(denied.outcome, Known::Known(Completion::GuardRefused));
+    assert_eq!(denied.detail.as_ref().unwrap().kind, "limit_refused");
     evidence(&denied, "aux", "set_speed", false);
     let issued: c::ManualResult = client.ok(c::Method::Manual, &write(selected, "850"));
     assert_eq!(issued.outcome, Known::Known(Completion::Done));
@@ -313,4 +321,223 @@ fn direct_manual_scope_pins_the_approved_endpoint_limits_and_preserves_project_i
         log.lines().skip(1).collect::<Vec<_>>(),
         ["ID?", "SPEED?", "SPEED 850", "STOP", "STATE?"]
     );
+}
+
+#[test]
+fn idle_manual_record_and_energize_store_failures_refuse_the_operation_and_safe_the_board() {
+    if support::supervised(
+        "bench_run::interactive::manual::idle_manual_record_and_energize_store_failures_refuse_the_operation_and_safe_the_board",
+    ) {
+        return;
+    }
+    for failure in ["record_disarmed", "record_armed", "intent"] {
+        let folder = support::case_folder().join(failure);
+        fs::create_dir(&folder).unwrap();
+        let case = Case::new(&folder);
+        case.driver();
+        let bytes = case.folder.join("manual-store.bytes");
+        let peer = case.peer(
+            "manual-store.bytes",
+            &[(12, b"STOPPED\n"), (12, b"STOPPED\n")],
+        );
+        let files = inputs(&case, case.bench(peer.port()));
+        let mut client = Client::open(&folder);
+        let opened: c::BenchObservation = client.ok(c::Method::Connect, &files);
+        let current = if failure == "record_disarmed" {
+            opened
+        } else {
+            client.ok(c::Method::Arm, &approve(&opened))
+        };
+        let parent = folder.join("request-record");
+        let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+        if failure == "intent" {
+            fs::create_dir(&parent).unwrap();
+            let file = case.root.as_path().join(format!(
+                "{}.write-lock",
+                hbs_machine_store::format::FileKind::Energize.filename()
+            ));
+            let guard = fs::File::options()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(file)
+                .unwrap();
+            guard.try_lock().unwrap();
+            let result: c::ManualResult = client.ok(
+                c::Method::Manual,
+                &request(&current, &parent, c::ManualKind::Invoke, "start"),
+            );
+            assert_eq!(
+                result.outcome,
+                Known::Known(Completion::NotSent),
+                "{result:?}"
+            );
+            let saved = evidence(&result, "cooler", "start", true);
+            assert!(
+                saved
+                    .events
+                    .iter()
+                    .any(|e| matches!(&e.body,EventBody::JournalFailure(f) if f.device=="fan"))
+            );
+            drop(guard);
+        } else {
+            fs::write(&parent, b"EXAMPLE occupied output").unwrap();
+            let why = client.refused(
+                c::Method::Manual,
+                &request(&current, &parent, c::ManualKind::Read, "speed"),
+            );
+            assert_eq!(why.data.kind, Known::Known(c::ErrorKind::Io), "{why:?}");
+            assert!(
+                why.data.detail.as_deref().is_some_and(|d| !d.is_empty()),
+                "{why:?}"
+            );
+        }
+        while !client.notices.iter().any(|n| {
+            n.session == current.session
+                && n.state == Known::Known(c::BenchPhase::SafeConfirmed)
+                && n.channels.iter().any(|ch| {
+                    ch.role.as_deref() == Some("cooler")
+                        && ch.outcome == Some(Known::Known(c::ChannelOutcome::Confirmed))
+                })
+        }) {
+            client.read();
+        }
+        assert_eq!(
+            fs::read_to_string(&bytes)
+                .unwrap()
+                .lines()
+                .skip(1)
+                .collect::<Vec<_>>(),
+            ["ID?", "STOP", "STATE?"],
+            "{failure}"
+        );
+        assert!(store.survivors().unwrap().is_empty());
+        client.child.close_input();
+        assert_eq!(client.child.finish().exit_code, Some(0));
+        peer.finish();
+        assert!(store.device_locks().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_original_outcome() {
+    if support::supervised(
+        "bench_run::interactive::manual::manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_original_outcome",
+    ) {
+        return;
+    }
+    let source = include_str!("../../../../../fixtures/s4/control/late-body.peer");
+    let failures = include_str!("../../../../../fixtures/s5/control/manual-device-faults.lines");
+    for fault in [
+        "device_reject",
+        "adapter_reject",
+        "device_fail",
+        "silent",
+        "exit",
+        "eof",
+    ] {
+        let folder = support::case_folder().join(fault);
+        fs::create_dir(&folder).unwrap();
+        let case = Case::new(&folder);
+        let exe = case.install.driver_std();
+        fs::copy(support::built("hbs-peer.exe"), exe).unwrap();
+        let mut script = source.lines().take(8).collect::<Vec<_>>().join("\n") + "\n";
+        let early = faults_line(failures, fault);
+        script.push_str(early);
+        script.push('\n');
+        if matches!(fault, "device_reject" | "adapter_reject" | "device_fail") {
+            script += &source.lines().skip(11).collect::<Vec<_>>().join("\n");
+            script.push('\n');
+        }
+        fs::write(
+            hbs_testkit::peer::script_path(exe),
+            script.replace("PACK_DIGEST", f::trust_demo_v2().entries[0].digest.hex()),
+        )
+        .unwrap();
+        let log = hbs_testkit::peer::journal_path(exe);
+        let root = folder.join("manual-runs");
+        fs::create_dir(&root).unwrap();
+        let mut client = Client::open(&folder);
+        let open: c::BenchObservation =
+            client.ok(c::Method::Connect, &inputs(&case, case.bench(1)));
+        let id = client.send(
+            c::Method::Manual,
+            &request(&open, &root, c::ManualKind::Read, "speed"),
+        );
+        hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(8), |l| l.contains("speed"))
+            .unwrap();
+        let expected = match fault {
+            "device_reject" => LineOutcome::DeviceRejected,
+            "adapter_reject" => LineOutcome::AdapterRejected,
+            "device_fail" => LineOutcome::Failed,
+            _ => LineOutcome::Unknown,
+        };
+        if fault == "eof" {
+            client.child.close_input();
+        } else {
+            let msg = client.response(id);
+            let result = c::ManualResult::decode(
+                msg.field("result")
+                    .unwrap_or_else(|| panic!("{fault}: {}", msg.raw())),
+            )
+            .unwrap()
+            .value;
+            let want = match expected {
+                LineOutcome::AdapterRejected => Completion::AdapterRejected,
+                LineOutcome::DeviceRejected => Completion::DeviceRejected,
+                LineOutcome::Failed => Completion::Failed,
+                _ => Completion::Unknown,
+            };
+            assert_eq!(result.outcome, Known::Known(want), "{fault}: {result:?}");
+            assert!(result.detail.is_some(), "{result:?}");
+        }
+        let ended = client.child.finish();
+        assert_eq!(
+            ended.exit_code,
+            Some(0),
+            "{fault}: {}",
+            String::from_utf8_lossy(&ended.stderr)
+        );
+        let records = hbs_run_store::read_run(&support::run_folder(&root)).unwrap();
+        let completed: Vec<_> = records
+            .events
+            .iter()
+            .filter_map(|e| match &e.body {
+                EventBody::Manual(m) if m.outcome != ManualOutcome::Requested => Some(m),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(completed.len(), 1, "{fault}: {records:?}");
+        assert!(
+            matches!(&completed[0].outcome,ManualOutcome::Issued{outcome,detail:Some(_)} if *outcome==expected),
+            "{fault}: {completed:?}"
+        );
+        let journal = fs::read_to_string(log).unwrap();
+        let calls:Vec<_>=journal.lines().filter_map(|l| {
+            let m=Message::parse(l.as_bytes()).ok()?;
+            if !matches!(m.kind,MessageKind::Request{ref method,..} if method == hbs_wire::device::Method::DeviceInvoke.as_str()){ return None; }
+            Some(hbs_wire::device::Invoke::decode(m.field("params").unwrap()).unwrap().value.verb)
+        }).collect();
+        assert_eq!(
+            calls.iter().filter(|v| v.as_str() == "speed").count(),
+            1,
+            "{fault}: {calls:?}"
+        );
+        assert!(
+            calls.iter().all(|v| v == "speed" || v == "state"),
+            "{calls:?}"
+        );
+        let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+        assert!(store.device_locks().unwrap().is_empty() && store.survivors().unwrap().is_empty());
+    }
+}
+fn faults_line<'a>(fixture: &'a str, key: &str) -> &'a str {
+    fixture
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once('|'))
+        .find(|(name, _)| *name == key)
+        .unwrap_or_else(|| panic!("missing fault {key}"))
+        .1
 }

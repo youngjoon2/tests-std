@@ -8,6 +8,7 @@ fn ask(path: &Path) -> PackAction {
         interpreter: None,
         expected: None,
         confirmation: None,
+        revoke: None,
     }
 }
 fn source(dir: &Path) {
@@ -26,9 +27,12 @@ fn installed_version_contains_only_pinned_files_and_explicit_permission_survives
     source(&dir);
     let mut act = ask(&dir);
     let inspected = apply(&act, &install, &root).unwrap();
-    assert_eq!(inspected.place, "input");
-    assert!(inspected.argv.is_empty() && !inspected.sandbox);
-    assert_eq!(inspected.files.len(), 2);
+    assert_eq!(inspected.place, Known::Known(ReportPlace::Input));
+    assert!(
+        inspected.inspection.as_ref().unwrap().commands.is_empty()
+            && !inspected.inspection.as_ref().unwrap().sandbox
+    );
+    assert_eq!(inspected.inspection.as_ref().unwrap().files.len(), 2);
     act.expected = Some(inspected.pin.clone());
     act.operation = Known::Known(Op::Install);
     fs::write(dir.join("notes.bin"), b"changed").unwrap();
@@ -38,7 +42,7 @@ fn installed_version_contains_only_pinned_files_and_explicit_permission_survives
     let installed = apply(&act, &install, &root).unwrap();
     let folder = Path::new(&installed.folder);
     assert_eq!(installed.pin, inspected.pin);
-    assert_eq!(installed.state, "not_enabled");
+    assert_eq!(installed.state, Known::Known(ReportState::NotEnabled));
     assert_eq!(fs::read(folder.join("notes.bin")).unwrap(), b"listed");
     assert!(!folder.join("outside.bin").exists());
     assert!(apply(&act, &install, &root).is_err());
@@ -56,17 +60,42 @@ fn installed_version_contains_only_pinned_files_and_explicit_permission_survives
             .is_empty()
     );
     act.confirmation = Some("example".into());
-    assert_eq!(apply(&act, &install, &root).unwrap().state, "enabled");
+    assert_eq!(
+        apply(&act, &install, &root).unwrap().state,
+        Known::Known(ReportState::Enabled)
+    );
     fs::write(folder.join("notes.bin"), b"edit").unwrap();
     let next = apply(&ask(folder), &install, &root).unwrap();
-    assert_eq!(next.state, "changed");
+    assert_eq!(next.state, Known::Known(ReportState::Changed));
     assert_ne!(next.pin, installed.pin);
     act.operation = Known::Known(Op::Disable);
     assert!(apply(&act, &install, &root).is_err());
     act.expected = Some(next.pin);
-    assert_eq!(apply(&act, &install, &root).unwrap().state, "not_enabled");
+    act.revoke = next.grant;
+    assert_eq!(
+        apply(&act, &install, &root).unwrap().state,
+        Known::Known(ReportState::NotEnabled)
+    );
     act.operation = Known::Known(Op::Develop);
     assert!(apply(&act, &install, &root).is_err());
+    let manifest = dir.join("pack.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("1.0.0", "1.1.0"),
+    )
+    .unwrap();
+    let next = apply(&ask(&dir), &install, &root).unwrap();
+    let install_next = PackAction {
+        operation: Known::Known(Op::Install),
+        expected: Some(next.pin),
+        ..ask(&dir)
+    };
+    let newer = apply(&install_next, &install, &root).unwrap();
+    assert_eq!(Path::new(&newer.folder), tmp.join("user/example/1.1.0"));
+    assert_eq!(fs::read(folder.join("notes.bin")).unwrap(), b"edit");
+    assert!(apply(&install_next, &install, &root).is_err());
     let zip = tmp.join("input.zip");
     fs::write(&zip, b"PK").unwrap();
     assert!(format!("{:?}", apply(&ask(&zip), &install, &root).unwrap_err()).contains("압축"));

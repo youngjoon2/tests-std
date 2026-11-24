@@ -57,7 +57,7 @@ impl Exchange {
         if self.active.is_some() || !matches!(id, Id::String(_)) {
             return Err(Refused {
                 method: Method::Run.as_str().into(),
-                detail: "command already active or parent id is not a string".into(),
+                detail: "invalid_parent".into(),
                 raw: None,
             });
         }
@@ -93,21 +93,23 @@ impl Exchange {
             detail,
             raw: raw.map(|r| r.get().to_owned()),
         };
-        let (id, method) = callback(message)
-            .ok_or_else(|| refuse("unknown callback method or message direction".into()))?;
+        let (id, method) = callback(message).ok_or_else(|| refuse("unknown_callback".into()))?;
         let (invocation, Id::String(parent)) = self
             .active
             .as_ref()
-            .ok_or_else(|| refuse("parent command is closed".into()))?
+            .ok_or_else(|| refuse("parent_closed".into()))?
         else {
-            return Err(refuse("parent id is not a string".into()));
+            return Err(refuse("invalid_parent".into()));
         };
-        let params = raw.ok_or_else(|| refuse("callback params missing".into()))?;
+        let params = raw.ok_or_else(|| refuse("invalid_body".into()))?;
         macro_rules! decode {
             ($t:ty,$variant:ident) => {{
-                let received = <$t>::decode(params).map_err(|e| refuse(format!("{e:?}")))?;
-                if !received.unknown_fields.is_empty() || received.value.parent != *parent {
-                    return Err(refuse("parent mismatch or unknown callback fields".into()));
+                let received = <$t>::decode(params).map_err(|_| refuse("invalid_body".into()))?;
+                if !received.unknown_fields.is_empty() {
+                    return Err(refuse("unknown_field".into()));
+                }
+                if received.value.parent != *parent {
+                    return Err(refuse("parent_mismatch".into()));
                 }
                 CallbackBody::$variant(received.value)
             }};
@@ -116,15 +118,15 @@ impl Exchange {
             Method::Invoke => decode!(hbs_wire::command::Invoke, Invoke),
             Method::Wait => decode!(hbs_wire::command::Wait, Wait),
             Method::Record => decode!(hbs_wire::command::Record, Record),
-            Method::Run => return Err(refuse("command request from adapter".into())),
+            Method::Run => return Err(refuse("unknown_callback".into())),
         };
         if self.pending.is_some() {
-            return Err(refuse("a callback is already outstanding".into()));
+            return Err(refuse("callback_pending".into()));
         }
         self.next = self
             .next
             .checked_add(1)
-            .ok_or_else(|| refuse("callback number exhausted".into()))?;
+            .ok_or_else(|| refuse("callback_limit".into()))?;
         self.pending = Some((self.next, id.clone()));
         Ok(Request {
             invocation: *invocation,
@@ -157,7 +159,7 @@ mod tests {
             .filter(|m| matches!(m.kind, MessageKind::Request { .. }))
             .collect::<Vec<_>>();
         let mut exchange = Exchange::default();
-        let parent = Id::String("rpc:1".into());
+        let parent = Id::String("rpc:2".into());
         let a = Invocation(1);
         let b = Invocation(2);
         assert!(exchange.receive(&requests[0]).is_err());
@@ -166,7 +168,10 @@ mod tests {
         assert!(matches!(first.body, CallbackBody::Invoke(_)));
         assert!(exchange.receive(&requests[1]).is_err());
         assert_eq!(exchange.take_reply(b, first.ticket), None);
-        assert_eq!(exchange.take_reply(a, first.ticket), Some(parent.clone()));
+        assert_eq!(
+            exchange.take_reply(a, first.ticket),
+            Some(Id::String("rpc:1".into()))
+        );
         assert_eq!(exchange.take_reply(a, first.ticket), None);
         assert!(matches!(
             exchange.receive(&requests[1]).unwrap().body,
@@ -174,7 +179,7 @@ mod tests {
         ));
         assert!(exchange.end(a));
         assert!(!exchange.end(a));
-        exchange.begin(b, &Id::String("rpc:2".into())).unwrap();
+        exchange.begin(b, &Id::String("rpc:3".into())).unwrap();
         assert!(!exchange.end(a));
         assert!(exchange.receive(&requests[0]).is_err());
         assert_eq!(exchange.take_reply(a, 2), None);

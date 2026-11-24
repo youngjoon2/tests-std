@@ -26,6 +26,19 @@ pub enum DebugPhase {
     Ended,
 }
 
+impl DebugPhase {
+    /// Phase admission precedes the token, session and outstanding-call checks.
+    pub fn allows(self, action: &DebugAction) -> bool {
+        use DebugAction as A;
+        match self {
+            Self::Ended => false,
+            Self::StopRequested => matches!(action, A::Stop),
+            Self::Running => matches!(action, A::Pause | A::Stop | A::ReplaceBreakpoints(_)),
+            Self::AtBreakpoint | Self::AtFailure | Self::Paused => !matches!(action, A::Pause),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DebugPosition {
     pub token: u64,
@@ -111,14 +124,12 @@ impl Debugger {
     }
     fn set_breaks(&mut self, breaks: Vec<StepRef>) -> Result<(), EngineError> {
         if breaks.len() > 4096 {
-            return Err(reject("too many resolved breakpoints"));
+            return Err(reject("breakpoint_limit"));
         }
         let mut valid = HashSet::new();
         for step in breaks {
             if !self.places.contains(&step) || !valid.insert(step) {
-                return Err(reject(
-                    "breakpoint not resolved uniquely in this selected plan",
-                ));
+                return Err(reject("breakpoint_unresolved"));
             }
         }
         self.breaks = Arc::new(valid);
@@ -178,34 +189,30 @@ impl Run {
             || matches!(&self.stage, Stage::Safing(_)))
             && action != DebugAction::Stop
         {
-            return Err(reject("cleanup or safety already started"));
+            return Err(reject("safety_in_progress"));
         }
-        let d = self
-            .debug
-            .as_mut()
-            .ok_or_else(|| reject("run has no debugger"))?;
+        let d = self.debug.as_mut().ok_or_else(|| reject("no_debug_run"))?;
         if token != d.token {
-            return Err(reject("stale debug token"));
+            return Err(reject("stale_debug_token"));
         }
         if now < self.now {
             return Err(unexpected("debug control time moved backwards"));
         }
         if matches!(self.stage, Stage::Unstarted | Stage::Finished) {
-            return Err(reject("debug run is not active"));
+            return Err(reject("debug_run_ended"));
         }
         let held = self.control.paused;
         let phase = d.phase;
+        if !phase.allows(&action) {
+            return Err(reject("invalid_debug_state"));
+        }
         let control = match action {
-            DebugAction::ReplaceBreakpoints(breaks)
-                if !matches!(phase, DebugPhase::Ended | DebugPhase::StopRequested) =>
-            {
+            DebugAction::ReplaceBreakpoints(breaks) => {
                 d.set_breaks(breaks)?;
                 None
             }
             DebugAction::Stop => Some(SessionControl::Stop),
-            DebugAction::Pause
-                if phase == DebugPhase::Running && !held && !self.control.pause_requested =>
-            {
+            DebugAction::Pause if !held && !self.control.pause_requested => {
                 Some(SessionControl::Pause)
             }
             DebugAction::KeepPaused
@@ -219,6 +226,9 @@ impl Run {
             | DebugAction::StepOut
                 if held =>
             {
+                if self.manual.is_some() {
+                    return Err(reject("manual_pending"));
+                }
                 let goal = match (&action, d.site.as_ref()) {
                     (DebugAction::Continue, _) => Goal::Continue,
                     (DebugAction::StepOver, Some(site)) => Goal::Over(site.clone()),
@@ -229,7 +239,7 @@ impl Run {
                 d.skip_once = d.before;
                 Some(SessionControl::Resume)
             }
-            _ => return Err(reject("operation unavailable in this debug state")),
+            _ => return Err(reject("invalid_debug_state")),
         };
         let next = match control {
             Some(SessionControl::Stop) => DebugPhase::StopRequested,

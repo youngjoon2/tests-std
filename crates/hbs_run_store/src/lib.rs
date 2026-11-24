@@ -16,8 +16,8 @@
 //! with the unit table of the record's own header. An attachment holds lines of the same shape,
 //! numbered within its file, in the same table. The store does not look at what a line says
 //! (the order of the kinds, and when reading `n` and the source: that is `hbs_record::fold`),
-//! never rewrites or deletes a run folder, an attachment or an input, and does not choose the
-//! run id or the start time (the caller does).
+//! never reuses an existing run and leaves shared inputs intact. Only explicit selected-run cleanup
+//! removes a run and its attachments. The caller chooses the run id and start time.
 
 mod cleanup;
 #[cfg(windows)]

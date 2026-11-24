@@ -3,8 +3,8 @@ use gpui::{AnyElement, EventEmitter};
 use hbs_station::{SessionState, StationEvent};
 pub(super) struct Controls {
     pub(super) folder: Entity<TextInput>,
-    interpreter: Entity<TextInput>,
-    id: Entity<TextInput>,
+    pub(super) interpreter: Entity<TextInput>,
+    pub(super) id: Entity<TextInput>,
     focus: [FocusHandle; 6],
     _subscriptions: Vec<Subscription>,
 }
@@ -39,6 +39,7 @@ impl Controls {
         subs.push(cx.subscribe(&id, |p, _, e: &TextInputEvent, cx| {
             if matches!(e, TextInputEvent::Changed(_)) {
                 p.confirmation = None;
+                p.refresh_buttons(cx);
                 cx.notify()
             }
         }));
@@ -51,20 +52,110 @@ impl Controls {
         }
     }
 }
-fn reported_state(raw: &str) -> String {
-    for s in [
-        PackState::Product,
-        PackState::ProductUnverified,
-        PackState::Development,
-        PackState::Changed,
-        PackState::NotEnabled,
-        PackState::Enabled,
-    ] {
-        if s.as_str() == raw {
-            return state(s).into();
+use hbs_station::{DigestExclusion, PackConflict, ReportPlace, ReportState, VerificationLevel};
+
+fn word<T>(value: &Known<T>, label: impl FnOnce(&T) -> &'static str) -> String {
+    match value {
+        Known::Known(v) => label(v).into(),
+        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 · {raw}"),
+    }
+}
+fn reported_state(value: &Known<ReportState>) -> String {
+    word(value, |s| match s {
+        ReportState::Product => state(PackState::Product),
+        ReportState::ProductUnverified => state(PackState::ProductUnverified),
+        ReportState::Enabled => state(PackState::Enabled),
+        ReportState::NotEnabled => state(PackState::NotEnabled),
+        ReportState::Development => state(PackState::Development),
+        ReportState::Changed => state(PackState::Changed),
+        ReportState::Unavailable => "팩 파일을 읽을 수 없음",
+    })
+}
+fn conflict(value: &Known<PackConflict>) -> String {
+    word(value, |v| match v {
+        PackConflict::Conflict => "팩 내용 충돌",
+        PackConflict::AmbiguousPin => "고정한 팩을 하나로 정할 수 없음",
+    })
+}
+fn report_lines(r: &PackReport) -> Vec<String> {
+    let mut lines = vec![
+        format!("{} {} · {}", r.pin.id, r.pin.version, r.pin.digest),
+        r.folder.clone(),
+        reported_state(&r.state),
+    ];
+    if let Some(g) = &r.grant {
+        lines.push(format!(
+            "{} · {}",
+            if g.development {
+                "이 폴더의 개발 중 허용"
+            } else {
+                "허용한 내용"
+            },
+            g.pin.digest
+        ));
+        if let Some(p) = &g.interpreter {
+            lines.push(format!("허용 기록의 인터프리터 · {p}"));
         }
     }
-    format!("이 버전이 모르는 값 {raw}")
+    if let Some(reason) = &r.conflict {
+        lines.push(conflict(reason));
+    }
+    let Some(d) = &r.inspection else {
+        return lines;
+    };
+    lines.push(format!("라이선스 · {}", d.license));
+    if d.commands.is_empty() {
+        lines.push("코드 없음".into());
+    }
+    for cmd in &d.commands {
+        lines.push(cmd.program.as_ref().map_or_else(
+            || "실행 파일 · 인터프리터 지정 필요".into(),
+            |p| format!("실행 파일 · {p}"),
+        ));
+        lines.extend(
+            cmd.args
+                .iter()
+                .enumerate()
+                .map(|(i, arg)| format!("인자 {} · {arg}", i + 1)),
+        );
+    }
+    lines.extend(
+        d.transports
+            .iter()
+            .map(|t| format!("통신 수단 · {} · {}", t.driver, t.transport)),
+    );
+    lines.extend(d.verification.iter().map(|v| {
+        format!(
+            "{}.{} · {}",
+            v.driver,
+            v.capability,
+            word(&v.level, |l| match l {
+                VerificationLevel::Declared => "선언됨",
+                VerificationLevel::SelfSimulation => "자기 시뮬레이션과 일치",
+            })
+        )
+    }));
+    lines.extend(
+        d.files
+            .iter()
+            .map(|f| format!("해시 범위 · {} · {}", f.path, f.digest)),
+    );
+    lines.extend(d.digest_exclusions.iter().map(|x| {
+        format!(
+            "해시 범위 밖 · {}",
+            word(x, |v| match v {
+                DigestExclusion::ExternalCode => "외부 코드",
+                DigestExclusion::SitePackages => "Python site-packages",
+                DigestExclusion::Interpreter => "인터프리터",
+                DigestExclusion::VendorDll => "벤더 DLL",
+                DigestExclusion::Equipment => "실제 장비",
+            })
+        )
+    }));
+    if !d.sandbox {
+        lines.push("샌드박스 없음".into());
+    }
+    lines
 }
 const OPS: [(Op, &str, &str); 5] = [
     (Op::Inspect, "pack-inspect", "폴더 검사"),
@@ -96,7 +187,22 @@ impl PacksPanel {
         self.detail.borrow_mut().clone_from(&Arc::from([]));
         self.details.update(cx, |l, cx| l.set_count(0, cx));
         self.message = None;
+        self.refresh_buttons(cx);
         cx.notify();
+    }
+    fn refresh_buttons(&mut self, cx: &App) {
+        let selected = if self.report.is_some() {
+            Op::Enable
+        } else {
+            Op::Inspect
+        };
+        let actions = OPS.map(|(op, _, _)| self.action(op, cx).err());
+        self.disabled_reason = OPS
+            .iter()
+            .position(|(op, _, _)| *op == selected)
+            .and_then(|i| actions[i].as_ref())
+            .map(|r| format!("쓸 수 없음({r})").into());
+        self.disabled = actions.map(|e| e.is_some());
     }
     fn action(&self, op: Op, cx: &App) -> Result<PackAction, String> {
         if self.busy {
@@ -120,6 +226,7 @@ impl PacksPanel {
             interpreter: (!interp.is_empty()).then(|| interp.to_owned()),
             expected: None,
             confirmation: None,
+            revoke: None,
         };
         if op != Op::Inspect {
             let r = self
@@ -127,27 +234,38 @@ impl PacksPanel {
                 .as_ref()
                 .filter(|r| r.folder == path)
                 .ok_or("선택한 폴더의 검사 결과 필요")?;
-            if op != Op::Disable
+            if matches!(op, Op::Enable | Op::Develop)
                 && let Some(reason) = &r.conflict
             {
-                return Err(reason.clone());
+                return Err(conflict(reason));
             }
             if matches!(op, Op::Enable | Op::Disable | Op::Develop)
-                && !matches!(r.place.as_str(), "user" | "project")
+                && !matches!(
+                    r.place,
+                    Known::Known(ReportPlace::User | ReportPlace::Project)
+                )
             {
                 return Err("사용자 또는 프로젝트 팩 자리 필요".into());
             }
-            if op == Op::Install && r.place == "user" {
+            if op == Op::Install && r.place == Known::Known(ReportPlace::User) {
                 return Err("이미 설치된 사용자 팩 판".into());
             }
-            if op == Op::Develop && r.place != "project" {
+            if op == Op::Develop && r.place != Known::Known(ReportPlace::Project) {
                 return Err("현재 프로젝트의 팩만 개발 중으로 지정할 수 있음".into());
+            }
+            if op == Op::Disable {
+                a.revoke = Some(r.grant.clone().ok_or("선택한 폴더의 허용 기록 없음")?);
+            }
+            if op != Op::Disable && r.inspection.is_none() {
+                return Err("팩 파일을 읽을 수 없음".into());
             }
             if matches!(op, Op::Enable | Op::Develop) {
                 if id != r.pin.id {
                     return Err("표시한 팩 id 입력 필요".into());
                 }
-                if r.needs_interpreter != a.interpreter.is_some() {
+                if r.inspection.as_ref().is_some_and(|i| i.needs_interpreter)
+                    != a.interpreter.is_some()
+                {
                     return Err("인터프리터 선언과 명시한 경로가 일치해야 함".into());
                 }
                 a.confirmation = Some(id.into());
@@ -195,37 +313,15 @@ impl PacksPanel {
             self.dispatch(action, cx);
             return;
         }
-        let Some(pin) = &action.expected else {
-            return;
-        };
         let Some((_, _, title)) = OPS.iter().find(|(candidate, _, _)| *candidate == op) else {
             return;
         };
         let Some(report) = &self.report else {
             return;
         };
-        let mut details = vec![
-            format!("{} {} · {}", pin.id, pin.version, pin.digest),
-            action.folder.clone(),
-            format!("라이선스 · {}", report.license),
-        ];
-        if report.argv.is_empty() {
-            details.push("코드 없음".into());
-        }
-        details.extend(report.argv.iter().map(|v| format!("실행 argv · {v:?}")));
-        if let Some(v) = &action.interpreter {
-            details.push(format!("인터프리터 · {v}"));
-        }
-        details.extend(report.transports.iter().map(|v| format!("통신 수단 · {v}")));
-        details.extend(report.verification.iter().cloned());
-        details.extend(
-            report
-                .digest_exclusions
-                .iter()
-                .map(|v| format!("해시 범위 밖 · {v}")),
-        );
-        if !report.sandbox {
-            details.push("샌드박스 없음".into());
+        let mut details = report_lines(report);
+        if let Some(path) = &action.interpreter {
+            details.push(format!("인터프리터 · {path}"));
         }
         let Some(next) = self.next_prompt.checked_add(1) else {
             self.message = Some("팩 확인 번호를 모두 사용함".into());
@@ -294,6 +390,7 @@ impl PacksPanel {
             self.invalidate(cx);
         }
         self.busy = true;
+        self.refresh_buttons(cx);
         let revision = self.revision;
         self.message = Some("응답 대기 중".into());
         cx.notify();
@@ -303,6 +400,7 @@ impl PacksPanel {
             let result = reply.await;
             let _ = panel.update(cx, |v, cx| {
                 v.busy = false;
+                v.refresh_buttons(cx);
                 let current = revision == v.revision
                     && v.station
                         .as_ref()
@@ -330,7 +428,7 @@ impl PacksPanel {
                     match result {
                         Err(e) => {
                             v.invalidate(cx);
-                            v.message = Some(format!("팩 작업 실패 · {e:?}").into());
+                            v.message = Some(format!("팩 작업 실패 · {}", e.detail()).into());
                         }
                         Ok(r) => {
                             v.show_report(r, cx);
@@ -348,37 +446,10 @@ impl PacksPanel {
     fn show_report(&mut self, r: PackReport, cx: &mut Context<Self>) {
         let report = Arc::new(r);
         self.report = Some(report.clone());
+        self.refresh_buttons(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
-            let mut lines = vec![
-                format!(
-                    "{} {} · {} · {}",
-                    data.pin.id, data.pin.version, data.pin.digest, data.license
-                ),
-                data.folder.clone(),
-                reported_state(&data.state),
-            ];
-            if data.argv.is_empty() {
-                lines.push("코드 없음".into());
-            }
-            for argv in &data.argv {
-                lines.push(format!("실행 argv · {argv:?}"));
-            }
-            lines.extend(data.transports.iter().map(|v| format!("통신 수단 · {v}")));
-            lines.extend(data.verification.iter().cloned());
-            lines.extend(data.files.iter().map(|s| format!("해시 범위 · {s}")));
-            lines.extend(
-                data.digest_exclusions
-                    .iter()
-                    .map(|s| format!("해시 범위 밖 · {s}")),
-            );
-            if !data.sandbox {
-                lines.push("샌드박스 없음".into());
-            }
-            if let Some(reason) = &data.conflict {
-                lines.push(reason.clone());
-            }
-            lines
+            report_lines(&data)
                 .into_iter()
                 .map(SharedString::from)
                 .collect::<Arc<[_]>>()
@@ -416,7 +487,7 @@ impl PacksPanel {
         let mut buttons = div().flex().flex_wrap();
         for (i, (op, key, title)) in OPS.iter().copied().enumerate() {
             let v = cx.weak_entity();
-            let disabled = self.action(op, cx).is_err();
+            let disabled = self.disabled[i];
             buttons = buttons.child(
                 Button::new(key, title, &c.focus[i], self.look.clone())
                     .disabled(disabled)
@@ -437,17 +508,7 @@ impl PacksPanel {
                 },
             ),
         );
-        let reason = self
-            .action(
-                if self.report.is_some() {
-                    Op::Enable
-                } else {
-                    Op::Inspect
-                },
-                cx,
-            )
-            .err()
-            .map(|r| SharedString::from(format!("쓸 수 없음({r})")));
+        let reason = self.disabled_reason.clone();
         Some(
             div()
                 .flex()

@@ -2,24 +2,27 @@ use super::opening::Fault;
 use super::*;
 use hbs_wire::device;
 
-fn requested(line: &str) -> Option<(String, String)> {
+// RPC ids route replies. A retry with a fresh id is still the same equipment operation.
+fn requested(line: &str) -> Option<String> {
     let msg = Message::parse(line.as_bytes()).ok()?;
-    let MessageKind::Request {
-        method,
-        id: Id::String(id),
-    } = &msg.kind
-    else {
+    let MessageKind::Request { method, .. } = &msg.kind else {
         return None;
     };
-    let member = if device::Method::parse(method) == Some(device::Method::DeviceInvoke) {
-        device::Invoke::decode(msg.field("params")?)
-            .ok()?
-            .value
-            .verb
-    } else {
-        method.clone()
-    };
-    Some((id.clone(), member))
+    if device::Method::parse(method) != Some(device::Method::DeviceInvoke) {
+        return Some(method.clone());
+    }
+    let call = device::Invoke::decode(msg.field("params").unwrap())
+        .unwrap()
+        .value;
+    let mut operation = call.verb;
+    for (field, value) in call.args {
+        operation.push_str(&format!(
+            " {field}={}{}",
+            value.value.get().trim_matches('"'),
+            value.unit.as_deref().unwrap_or("")
+        ));
+    }
+    Some(operation)
 }
 
 fn exercise(target: usize, fault: Fault) {
@@ -38,14 +41,23 @@ fn exercise(target: usize, fault: Fault) {
         .iter()
         .find(|entry| entry.pack == type_name("example.protected"))
         .unwrap();
-    let base = include_str!("../../../../../fixtures/s4/control/protection.peer")
+    let base = include_str!("../../../../../fixtures/s5/control/arming-recovery.peer")
         .replace("PACK_DIGEST", key.digest.hex());
-    let ordered: Vec<_> = base
-        .lines()
-        .skip(1)
-        .step_by(2)
-        .map(|m| m.strip_prefix("> ").unwrap())
-        .collect();
+    let ordered = [
+        "initialize",
+        "device.open",
+        "device.safe_plan",
+        device::Method::DeviceHealth.as_str(),
+        "protection_state",
+        "set_ovp voltage=16V",
+        "protection_state",
+        "protection_state",
+        "set_ocp current=3A",
+        "protection_state",
+        "watchdog_state",
+        "arm period=2s",
+        "watchdog_state",
+    ];
     let rpc = target + 4;
     let mut script = base.lines().take(2 * rpc).collect::<Vec<_>>().join("\n") + "\n";
     match fault {
@@ -78,9 +90,12 @@ fn exercise(target: usize, fault: Fault) {
     let mut approval = approve(&open);
     approval.unverified_safety = vec!["psu".into()];
     let id = client.send(c::Method::Arm, &approval);
-    let expected = (format!("rpc:{rpc}"), ordered[rpc - 1].to_owned());
+    let expected = ordered[rpc - 1];
+    let target_id = Id::String(format!("rpc:{rpc}"));
     hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(10), |line| {
-        requested(line).as_ref() == Some(&expected)
+        Message::parse(line.as_bytes())
+            .is_ok_and(|m| matches!(m.kind, MessageKind::Request { id, .. } if id == target_id))
+            && requested(line).as_deref() == Some(expected)
     })
     .unwrap();
     if fault != Fault::ControlEof {
@@ -88,7 +103,7 @@ fn exercise(target: usize, fault: Fault) {
         let report = c::BenchObservation::decode(
             message
                 .field("result")
-                .unwrap_or_else(|| panic!("{fault:?} {}: {}", expected.1, message.raw())),
+                .unwrap_or_else(|| panic!("{fault:?} {}: {}", expected, message.raw())),
         )
         .unwrap()
         .value;
@@ -119,15 +134,13 @@ fn exercise(target: usize, fault: Fault) {
             "{report:?}"
         );
         if fault == Fault::Refused {
-            assert!(
-                report
-                    .detail
-                    .as_deref()
-                    .is_some_and(|d| d.contains(if target == 0 {
-                        "health_unconfirmed"
-                    } else {
-                        "protection_unconfirmed"
-                    }) || d.contains("restoration_failed")),
+            assert_eq!(
+                report.detail.as_deref(),
+                Some(if target == 0 {
+                    "health_unconfirmed"
+                } else {
+                    "protection_unconfirmed"
+                }),
                 "{report:?}"
             );
         }
@@ -150,31 +163,32 @@ fn exercise(target: usize, fault: Fault) {
     let journal = fs::read_to_string(log).unwrap();
     let actual: Vec<_> = journal.lines().filter_map(requested).collect();
     assert_eq!(
-        actual[..rpc]
-            .iter()
-            .map(|x| x.1.as_str())
-            .collect::<Vec<_>>(),
-        ordered[..rpc]
+        actual[..rpc],
+        ordered[..rpc],
+        "{fault:?} {target}: {actual:?}"
     );
-    assert_eq!(actual.iter().filter(|p| *p == &expected).count(), 1);
-    assert!(!actual.iter().any(|(_, member)| member == "on"));
+    let equipment: Vec<_> = actual[rpc..]
+        .iter()
+        .map(String::as_str)
+        .filter(|m| {
+            ![
+                device::Method::DeviceSafe.as_str(),
+                device::Method::DeviceClose.as_str(),
+                device::Method::DeviceCancel.as_str(),
+            ]
+            .contains(m)
+        })
+        .collect();
+    let recovery = match (fault, target) {
+        (Fault::Refused, 2..=4) => vec!["set_ovp voltage=12V"],
+        (Fault::Refused, 5..=7) => vec!["set_ocp current=2A"],
+        (Fault::Refused, 8..=9) => vec!["arm period=2s"],
+        _ => Vec::new(),
+    };
+    assert_eq!(equipment, recovery, "{fault:?} {target}: {actual:?}");
     assert!(journal.lines().filter_map(|line| Message::parse(line.as_bytes()).ok()).all(|msg|
         !matches!(&msg.kind, MessageKind::Notification {method} if device::Method::parse(method)==Some(device::Method::DeviceKick))
     ));
-    if target >= 2 && fault == Fault::Refused {
-        // The first bounded restoration must address the last touched setting.
-        assert_eq!(
-            actual[rpc].1,
-            if target >= 8 {
-                "arm"
-            } else if target >= 5 {
-                "set_ocp"
-            } else {
-                "set_ovp"
-            },
-            "{actual:?}"
-        );
-    }
     assert!(store.device_locks().unwrap().is_empty() && store.survivors().unwrap().is_empty());
 }
 

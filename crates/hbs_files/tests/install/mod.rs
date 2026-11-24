@@ -28,11 +28,16 @@ fn install_rejects_count_and_size_before_reading_the_member_bodies() {
             .set_len(INSTALL_BYTES_MAX / 4)
             .unwrap();
     }
+    // Lock bytes while allowing metadata reads. Moving the total-size check after
+    // payload loading would return a read error instead of the installation limit.
+    let locked = fs::File::open(root.join(&names[0])).unwrap();
+    locked.try_lock().unwrap();
     assert!(
         Files::for_install(&root)
             .unwrap_err()
             .contains("전체 바이트 상한")
     );
+    drop(locked);
     manifest(&root, &names[..1]).unwrap();
     fs::OpenOptions::new()
         .write(true)
@@ -66,5 +71,63 @@ fn install_refuses_windows_aliases_and_directory_traversal_before_opening_the_me
     }
     manifest(&root, &["Part.txt".into(), "part.txt".into()]).unwrap();
     assert!(Files::for_install(&root).unwrap_err().contains("파일 경로"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn pack_publication_preserves_each_aligned_unicode_destination_and_refuses_collisions() {
+    let root = hbs_testkit::scratch_dir("install-unicode");
+    let source = root.join("example");
+    fs::create_dir(&source).unwrap();
+    manifest(&source, &["notes.bin".into()]).unwrap();
+    fs::write(source.join("notes.bin"), b"listed").unwrap();
+    let pack = Files::for_install(&source).unwrap();
+    for n in 0..4 {
+        let user = root.join(format!("사용자🧪{}", "x".repeat(n)));
+        let target = user.join("example").join("1.0.0");
+        assert_eq!(pack.install_to(&user).unwrap(), target);
+        let member = target.join("notes.bin");
+        assert_eq!(fs::read(&member).unwrap(), b"listed");
+        fs::write(&member, b"existing").unwrap();
+        assert!(pack.install_to(&user).is_err());
+        assert_eq!(fs::read(&member).unwrap(), b"existing");
+    }
+    drop(pack);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn inspection_pins_directory_names_and_refuses_links_at_the_pack_and_member_parents() {
+    use std::os::windows::fs::{OpenOptionsExt, symlink_dir};
+    let root = hbs_testkit::scratch_dir("install-guards");
+    let source = root.join("source");
+    let actual = root.join("files");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&actual).unwrap();
+    fs::write(actual.join("member.bin"), b"fixture").unwrap();
+    manifest(&source, &["sub/member.bin".into()]).unwrap();
+    let sub = source.join("sub");
+    symlink_dir(&actual, &sub).unwrap();
+    assert!(Files::for_install(&source).unwrap_err().contains("linked"));
+    fs::remove_dir(&sub).unwrap();
+    fs::rename(&actual, &sub).unwrap();
+    let alias = root.join("alias");
+    symlink_dir(&source, &alias).unwrap();
+    assert!(Files::for_install(&alias).unwrap_err().contains("linked"));
+    fs::remove_dir(&alias).unwrap();
+    let selection = Files::for_install(&source).unwrap();
+    for path in [&source, &sub] {
+        let error = fs::OpenOptions::new()
+            .access_mode(0x10000)
+            .share_mode(7)
+            .custom_flags(0x02000000)
+            .open(path)
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(32));
+    }
+    drop(selection);
+    assert_eq!(fs::read(sub.join("member.bin")).unwrap(), b"fixture");
     fs::remove_dir_all(root).unwrap();
 }

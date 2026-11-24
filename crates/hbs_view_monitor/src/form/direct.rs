@@ -167,6 +167,6 @@ impl Direct {
     }
 }
 fn amount(text: &str, units: &UnitTable) -> Result<ManualArgument, String> {
-    let value = Quantity::parse(text, units).map_err(|e| format!("한계 수량 {text} · {e:?}"))?;
-    manual_argument(&Value::Quantity(value)).map_err(|e| format!("한계 수량 {text} · {e:?}"))
+    let value = Quantity::parse(text, units).map_err(|e| format!("한계 수량 {text} · {e}"))?;
+    manual_argument(&Value::Quantity(value)).map_err(|e| format!("한계 수량 {text} · {e}"))
 }

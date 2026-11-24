@@ -77,7 +77,7 @@ fn repeated_digests_read_once_but_keep_their_header_positions_and_error_paths() 
     for i in [1, 4] {
         assert!(
             matches!(&found.inputs()[i].text, Err(ResultsError::Read { path, detail })
-            if path.as_ref() == Path::new(rows[i].0) && detail.contains("InvalidUtf8"))
+            if path.as_ref() == Path::new(rows[i].0) && detail.as_ref()=="UTF-8 오류 · 바이트 위치 0 · 길이 1")
         );
     }
     assert_eq!(
@@ -95,7 +95,7 @@ fn repeated_digests_read_once_but_keep_their_header_positions_and_error_paths() 
     let reopened = record(&folder).unwrap();
     assert!(
         matches!(reopened.input_text(&text), Err(ResultsError::Read { detail, .. })
-        if detail.contains("DigestMismatch"))
+        if detail.as_ref()==format!("입력 해시가 다름 · {} · sha256:d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed",text.as_str()))
     );
     assert_eq!(found.input_text(&text).unwrap().unwrap().as_bytes(), b"abc");
     fs::remove_dir_all(root).unwrap();

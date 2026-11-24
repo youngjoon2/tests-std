@@ -14,7 +14,14 @@ pub enum CleanupError {
     OutsideSelection,
     UnexpectedEntry(PathBuf),
     IdentityChanged(PathBuf),
-    Access { path: PathBuf, detail: String },
+    Access {
+        path: PathBuf,
+        detail: String,
+    },
+    Pending {
+        folder: PathBuf,
+        cause: Box<CleanupError>,
+    },
 }
 impl From<StoreError> for CleanupError {
     fn from(error: StoreError) -> Self {
@@ -78,7 +85,22 @@ pub fn delete_selected(selection: &RunSelection) -> Result<(), CleanupError> {
 
 fn check_header(folder: &Path, entry: &RunEntry) -> Result<(), CleanupError> {
     let mut lines = Lines::open(folder.join(RECORD_FILE))?;
-    let first = lines.next(crate::units::LineUnits::new().table())?;
-    if first.is_some_and(|event|matches!(event.body,EventBody::Header(ref h) if event.n==0 && h.run==entry.run && h.started_utc==entry.started_utc)) {Ok(())}
-    else {Err(CleanupError::IdentityChanged(folder.into()))}
+    let first =
+        lines
+            .next(crate::units::LineUnits::new().table())?
+            .ok_or(crate::StoreError::Fold {
+                error: hbs_record::FoldError::NoHeader,
+            })?;
+    if !matches!(first.body, EventBody::Header(_)) {
+        return Err(crate::StoreError::Fold {
+            error: hbs_record::FoldError::NoHeader,
+        }
+        .into());
+    }
+    if matches!(first.body,EventBody::Header(ref h) if first.n==0 && h.run==entry.run && h.started_utc==entry.started_utc)
+    {
+        Ok(())
+    } else {
+        Err(CleanupError::IdentityChanged(folder.into()))
+    }
 }

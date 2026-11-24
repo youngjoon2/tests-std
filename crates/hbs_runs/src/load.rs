@@ -5,7 +5,7 @@ use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
 use hbs_schema::Source;
 use std::collections::HashMap;
 
-fn store_reason(error: &hbs_run_store::StoreError) -> String {
+pub(super) fn store_reason(error: &hbs_run_store::StoreError) -> String {
     match error {
         hbs_run_store::StoreError::MissingLf { number, raw } => {
             format!("{number}행 · 끝 LF 없음 · {}바이트", raw.len())
@@ -13,7 +13,41 @@ fn store_reason(error: &hbs_run_store::StoreError) -> String {
         hbs_run_store::StoreError::LineTooLong { number, limit } => {
             format!("{number}행 · 기록 줄 {limit}바이트 초과")
         }
-        other => format!("{other:?}"),
+        hbs_run_store::StoreError::Fold { error } => {
+            use hbs_record::FoldError::*;
+            match error {
+                NoHeader => "기록 머리 없음".into(),
+                UnknownRecordVersion { record } => format!("이 버전이 모르는 기록 판 {record}"),
+                TooManyLines { n, limit } => format!("사건 {n} · 기록 줄 한도 {limit} 초과"),
+                OutOfOrder { n } => format!("사건 순번 불일치 · {n}"),
+                AfterTail { n } => format!("기록 끝 뒤의 사건 · {n}"),
+                MixedSource { n } => format!("기록 머리와 원천이 다른 사건 · {n}"),
+                Misplaced { n } => format!("잘못된 위치의 사건 · {n}"),
+                TooDeep { n } => format!("범위 깊이 한도 초과 · 사건 {n}"),
+            }
+        }
+        hbs_run_store::StoreError::Create { path, detail }
+        | hbs_run_store::StoreError::Read { path, detail }
+        | hbs_run_store::StoreError::Write { path, detail } => {
+            format!("{} · {detail}", path.display())
+        }
+        hbs_run_store::StoreError::TooManyLines { path, limit } => {
+            format!("{} · {limit}줄 한도 초과", path.display())
+        }
+        hbs_run_store::StoreError::Line { number, error } => format!("{number}행 · {error}"),
+        hbs_run_store::StoreError::Exists { path } => {
+            format!("이미 있는 경로 · {}", path.display())
+        }
+        hbs_run_store::StoreError::UnknownFields { number, fields } => {
+            format!("{number}행 · 이 버전이 모르는 멤버 {}", fields.join(", "))
+        }
+        hbs_run_store::StoreError::SourceMismatch => "기록 머리의 원천이 다름".into(),
+        hbs_run_store::StoreError::InvalidName { name } => format!("실행 기록 이름 오류 · {name}"),
+        hbs_run_store::StoreError::DigestMismatch { expected, actual } => format!(
+            "입력 해시가 다름 · {} · {}",
+            expected.as_str(),
+            actual.as_str()
+        ),
     }
 }
 fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
@@ -162,7 +196,18 @@ fn read_record(
             match read_input(out, &input.input) {
                 Ok(bytes) => match TextDocument::parse(&bytes) {
                     Ok(doc) => CachedInput::Text(Arc::new(doc)),
-                    Err(error) => CachedInput::InvalidText(format!("{error:?}").into()),
+                    Err(hbs_text::TextError::InvalidUtf8 {
+                        valid_up_to,
+                        error_len,
+                    }) => {
+                        let why = match error_len {
+                            Some(length) => {
+                                format!("UTF-8 오류 · 바이트 위치 {valid_up_to} · 길이 {length}")
+                            }
+                            None => format!("UTF-8 입력 끊김 · 바이트 위치 {valid_up_to}"),
+                        };
+                        CachedInput::InvalidText(why.into())
+                    }
                 },
                 Err(error) => CachedInput::Unreadable(failure(out, error)),
             }
@@ -262,7 +307,28 @@ impl Runs {
             let read = work.await;
             let _ = this.update(cx, |s, cx| {
                 if generation == s.history_generation {
-                    Arc::make_mut(&mut s.snapshot).history = read;
+                    let history = match read {
+                        HistoryState::Ready(list) if !s.interrupted_removals.is_empty() => {
+                            let mut entries = list.to_vec();
+                            for (folder, (pending, _)) in &s.interrupted_removals {
+                                if folder.parent() == s.history_root.as_deref() {
+                                    if let Some(entry) =
+                                        entries.iter_mut().find(|e| e.folder == *folder)
+                                    {
+                                        *entry = pending.clone();
+                                    } else {
+                                        entries.push(pending.clone());
+                                    }
+                                }
+                            }
+                            entries.sort_by(|a, b| {
+                                (&a.started_utc, &a.folder).cmp(&(&b.started_utc, &b.folder))
+                            });
+                            HistoryState::Ready(entries.into())
+                        }
+                        other => other,
+                    };
+                    Arc::make_mut(&mut s.snapshot).history = history;
                     s.changed(cx);
                 }
             });

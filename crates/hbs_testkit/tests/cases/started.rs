@@ -248,3 +248,36 @@ fn child_program() {
     eprintln!("CHILD EXIT 42");
     std::process::exit(42);
 }
+
+#[test]
+fn finishing_with_input_open_observes_spontaneous_exit_and_times_out_an_eof_reader() {
+    if supervise(
+        "cases::started::finishing_with_input_open_observes_spontaneous_exit_and_times_out_an_eof_reader",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let (folder, program) = placed(b"hbs-transcript 1\n> now\n< ready\n! exit 37\n");
+    let mut child = start_bounded(&program, &[], &folder, b"now\n", PROGRAM_LIMITS);
+    assert_eq!(child.read_line(), b"ready\n");
+    assert_eq!(child.finish_with_input_open().exit_code, Some(37));
+    let (folder, program) = placed(b"hbs-transcript 1\n! hold\n");
+    let child = start_bounded(
+        &program,
+        &[],
+        &folder,
+        b"",
+        Limits {
+            case: Duration::from_secs(2),
+            reap: PROGRAM_LIMITS.reap,
+        },
+    );
+    let message = panic_message(|| {
+        child.finish_with_input_open();
+    });
+    assert!(
+        message.contains("the case limit passed before the program's tree ended by itself"),
+        "{message}"
+    );
+}

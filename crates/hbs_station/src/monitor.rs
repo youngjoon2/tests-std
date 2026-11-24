@@ -4,7 +4,7 @@ use hbs_engine_client::{ClientEvent, DebugState, Known, Target};
 pub use hbs_engine_client::{ManualArgument, ManualCompletion, manual_argument};
 pub use hbs_engine_client::{
     ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
-    MonitorReading, MonitorUpdate,
+    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorUpdate,
 };
 use std::{collections::VecDeque, sync::Arc};
 const HISTORY_BATCHES: usize = 128;
@@ -87,6 +87,9 @@ impl BenchSnapshot {
             && limits.is_empty()
         {
             return Err(fail("수동 세션 한계 없음"));
+        }
+        if report.state == Known::Known(BenchPhase::Running) {
+            return Err(fail("실행 중"));
         }
         match &req.kind {
             Known::Unrecognized(word) => return Err(fail(&format!("이 버전이 모르는 값 {word}"))),

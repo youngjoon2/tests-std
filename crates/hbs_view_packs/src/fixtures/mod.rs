@@ -1,0 +1,35 @@
+//! Test entry points use the same inputs and actions as the rendered controls.
+use super::*;
+pub fn report(panel: &PacksPanel) -> Option<Arc<PackReport>> {
+    panel.report.clone()
+}
+pub fn choose(
+    panel: &mut PacksPanel,
+    folder: &str,
+    interpreter: &str,
+    w: &mut Window,
+    cx: &mut Context<PacksPanel>,
+) {
+    let c = panel
+        .controls
+        .as_ref()
+        .unwrap_or_else(|| panic!("pack panel controls not attached"));
+    c.folder
+        .update(cx, |e, cx| e.set_value(folder, w, cx))
+        .unwrap_or_else(|error| panic!("fixture input: {error:?}"));
+    c.interpreter
+        .update(cx, |e, cx| e.set_value(interpreter, w, cx))
+        .unwrap_or_else(|error| panic!("fixture input: {error:?}"));
+}
+pub fn identity(panel: &mut PacksPanel, id: &str, w: &mut Window, cx: &mut Context<PacksPanel>) {
+    panel
+        .controls
+        .as_ref()
+        .unwrap_or_else(|| panic!("pack panel controls not attached"))
+        .id
+        .update(cx, |e, cx| e.set_value(id, w, cx))
+        .unwrap_or_else(|error| panic!("fixture input: {error:?}"));
+}
+pub fn activate(panel: &mut PacksPanel, op: Op, cx: &mut Context<PacksPanel>) {
+    panel.request(op, cx);
+}

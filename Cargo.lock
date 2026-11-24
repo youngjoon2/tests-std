@@ -2165,6 +2165,7 @@ dependencies = [
  "futures",
  "hbs_bench",
  "hbs_catalog",
+ "hbs_debug",
  "hbs_engine",
  "hbs_files",
  "hbs_link",

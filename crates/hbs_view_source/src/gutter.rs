@@ -53,6 +53,7 @@ impl SourceView {
             return;
         };
         let position = docs.live_step();
+        let live = docs.live_breakpoints(id);
         let scope = docs.debug_scope(id).cloned().unwrap_or_default();
         self.gutter_work = None;
         let generation = self.editor.read(cx).generation();
@@ -80,11 +81,21 @@ impl SourceView {
             let row = position
                 .as_deref()
                 .and_then(|step| hbs_workspace::live_source_row(&doc, step));
-            let resolved = analysis.map(|(a, saved)| {
-                hbs_workspace::resolve_source_breakpoints(&doc, &a, &saved, entries.clone(), scope)
-            });
+            let resolved = match live {
+                Some(accepted) => accepted.map(Ok),
+                None => analysis.map(|(a, saved)| {
+                    hbs_workspace::resolve_source_breakpoints(
+                        &doc,
+                        &a,
+                        &saved,
+                        entries.clone(),
+                        scope,
+                    )
+                    .map(Arc::new)
+                }),
+            };
             let mut marks = BTreeMap::new();
-            let mut lost = 0;
+            let mut notes = Vec::new();
             let (rows, reason) = match resolved {
                 Some(Ok(r)) => {
                     for bp in r.rows.iter() {
@@ -95,14 +106,16 @@ impl SourceView {
                                     marks.entry(row).or_insert(GutterMark::Breakpoint);
                                     GutterMark::Relocated
                                 }
-                                _ => GutterMark::Unresolved,
+                                BreakpointTarget::Pending => GutterMark::Pending,
+                                BreakpointTarget::Cleanup | BreakpointTarget::Unavailable(_) => {
+                                    GutterMark::Unavailable
+                                }
+                                BreakpointTarget::Lost => GutterMark::Unresolved,
                             };
                             marks.insert(origin, mark);
-                        } else {
-                            lost += 1;
                         }
                     }
-                    (r.rows, None)
+                    (r.rows.clone(), None)
                 }
                 other => {
                     let physical: HashMap<_, _> = doc
@@ -122,10 +135,9 @@ impl SourceView {
                                 Breakpoint::Lost(_) => None,
                             };
                             let target = if let Some(r) = row {
-                                marks.insert(r, GutterMark::Unresolved);
+                                marks.insert(r, GutterMark::Pending);
                                 BreakpointTarget::Pending
                             } else {
-                                lost += 1;
                                 BreakpointTarget::Lost
                             };
                             BreakpointRow { entry, row, target }
@@ -134,11 +146,18 @@ impl SourceView {
                     (rows, other.and_then(Result::err))
                 }
             };
-            let note = if lost > 0 {
-                Some(format!("위치 잃음 · {lost}"))
-            } else {
-                reason.map(|r| format!("중단점 · 쓸 수 없음({r})"))
-            };
+            for bp in rows.iter() {
+                if let Some(why) = bp.target.reason() {
+                    notes.push(match bp.row {
+                        Some(r) => format!("줄 {} · {why}", r + 1),
+                        None => why.into(),
+                    });
+                }
+            }
+            if let Some(reason) = reason {
+                notes.push(reason.to_string());
+            }
+            let note = (!notes.is_empty()).then(|| notes.join(" · "));
             (Arc::new(marks), row, rows, note)
         });
         cx.spawn(async move |this, cx| {

@@ -160,3 +160,119 @@ fn finish_reports_the_original_deadline_and_the_observed_progress() {
     assert_eq!(client.read(&mut [0]).unwrap(), 0);
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn only_a_declared_and_reached_exchange_releases_its_exact_reply() {
+    if supervise(
+        "cases::loopback::only_a_declared_and_reached_exchange_releases_its_exact_reply",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let folder = scratch_dir("reply-boundaries");
+    for unsolicited in [true, false] {
+        let journal = folder.join(format!("{unsolicited}.bytes"));
+        let peer = loopback_peer(
+            vec![
+                Exchange {
+                    receive: 2,
+                    reply: b"a".to_vec(),
+                },
+                Exchange {
+                    receive: 0,
+                    reply: b"b".to_vec(),
+                },
+            ],
+            &journal,
+            LIMITS.case,
+        );
+        assert!(panic_message(|| peer.hold_reply(1)).contains("declared receive boundary"));
+        assert!(panic_message(|| peer.hold_exchange(2)).contains("no such loopback exchange"));
+        if unsolicited {
+            peer.hold_exchange(1);
+        } else {
+            peer.hold_reply(2);
+        }
+        assert!(panic_message(|| peer.release_reply()).contains("no connected reply barrier"));
+        let port = peer.port();
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        client.set_read_timeout(Some(LIMITS.case)).unwrap();
+        client.write_all(b"xy").unwrap();
+        peer.wait_received(2);
+        assert_eq!(
+            fs::read(&journal).unwrap(),
+            format!("# port {port}\nxy").as_bytes()
+        );
+        let mut byte = [0];
+        if unsolicited {
+            client.read_exact(&mut byte).unwrap();
+            assert_eq!(&byte, b"a");
+        }
+        client.set_nonblocking(true).unwrap();
+        assert_eq!(
+            client.read(&mut byte).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        client.set_nonblocking(false).unwrap();
+        peer.release_reply();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut rest = Vec::new();
+        client.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, if unsolicited { b"b".as_slice() } else { b"ab" });
+        peer.finish();
+    }
+}
+#[test]
+fn line_scripts_check_complete_commands_bound_length_and_journal_asides() {
+    if supervise(
+        "cases::loopback::line_scripts_check_complete_commands_bound_length_and_journal_asides",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let folder = scratch_dir("line-scripts");
+    for kind in ["complete", "mismatch", "too_long"] {
+        let journal = folder.join(kind);
+        let peer = hbs_testkit::loopback_lines(
+            vec![("get\n", "value\n")],
+            "kick\n",
+            &journal,
+            LIMITS.case,
+        );
+        let port = peer.port();
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        client.set_read_timeout(Some(LIMITS.case)).unwrap();
+        if kind == "complete" {
+            client.write_all(b"kick\nge").unwrap();
+            peer.wait_received(7);
+            client.write_all(b"t\nkick\n").unwrap();
+            client.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut bytes = Vec::new();
+            client.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, b"value\n");
+            peer.finish();
+            assert_eq!(
+                fs::read(journal).unwrap(),
+                format!("# port {port}\nkick\nget\nkick\n").as_bytes()
+            );
+        } else {
+            let bytes = if kind == "mismatch" {
+                b"get?\n".to_vec()
+            } else {
+                vec![b'x'; 65537]
+            };
+            client.write_all(&bytes).unwrap();
+            let error = panic_message(|| peer.finish());
+            assert!(
+                error.contains(if kind == "mismatch" {
+                    "received [103, 101, 116, 63, 10]"
+                } else {
+                    "exceeds 64 KiB"
+                }),
+                "{error}"
+            );
+        }
+    }
+}

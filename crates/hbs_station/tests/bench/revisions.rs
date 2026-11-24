@@ -177,6 +177,8 @@ fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_evicti
             at: Nanos(sequence),
             clock: Known::Known(ClockName::Engine),
             readings: vec![],
+            device: None,
+            issues: vec![],
             console: vec![format!("example {sequence}")],
         })))
     };

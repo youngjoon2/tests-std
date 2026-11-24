@@ -182,13 +182,7 @@ pub fn parse(
             Value::Address(u64::from_str_radix(raw, 16).map_err(|_| "address reply overflow")?)
         }
         (ValueFormat::Hex { .. }, ValueType::Bytes) => Value::Bytes(unhex(raw)?),
-        (ValueFormat::SlcanAutoId, ValueType::Int) => {
-            let id = crate::slcan::id(raw)?;
-            if raw.starts_with('T') && id <= 0x7ff {
-                return Err("small extended identifier requires the extended member".into());
-            }
-            Value::Int(id)
-        }
+        (ValueFormat::SlcanAutoId, ValueType::Int) => Value::Int(crate::slcan::id(raw)?),
         (ValueFormat::SlcanId { extended }, ValueType::Int) => {
             if !raw.starts_with(if *extended { 'T' } else { 't' }) {
                 return Err("unexpected SLCAN frame format".into());

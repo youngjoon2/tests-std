@@ -42,10 +42,17 @@ pub struct Session {
     channel: Box<dyn Channel>,
     state: State,
     desynchronized: bool,
+    peer_closed: bool,
     cancel: Option<Arc<AtomicBool>>,
     halts: u64,
     detaches: u64,
+    stop_features: Option<StopFeatures>,
     last_stop: Option<Vec<u8>>,
+}
+#[derive(Default)]
+struct StopFeatures {
+    software: bool,
+    hardware: bool,
 }
 impl Session {
     pub fn new(channel: Box<dyn Channel>) -> Self {
@@ -53,13 +60,18 @@ impl Session {
             channel,
             state: State::Unknown,
             desynchronized: false,
+            peer_closed: false,
             cancel: None,
             halts: 0,
             detaches: 0,
+            stop_features: None,
             last_stop: None,
         }
     }
     pub fn state(&self) -> State {
+        if self.peer_closed {
+            return State::Disconnected;
+        }
         self.state
     }
     pub fn cancellation(&mut self, flag: Option<Arc<AtomicBool>>) {
@@ -75,6 +87,12 @@ impl Session {
         self.cancel
             .as_ref()
             .is_some_and(|c| c.load(Ordering::Acquire))
+    }
+    fn transport(&mut self, error: TransportError) -> Error {
+        if error.kind == hbs_transport::TransportErrorKind::Closed {
+            self.peer_closed = true;
+        }
+        Error::Transport(error)
     }
     fn byte(&mut self, deadline: Instant) -> Result<u8, Error> {
         let mut bytes = [0; 1];
@@ -93,11 +111,14 @@ impl Session {
                     if e.kind == hbs_transport::TransportErrorKind::Timeout
                         && e.transferred == 0
                         && Instant::now() < deadline => {}
-                Err(e) => return Err(Error::Transport(e)),
+                Err(e) => return Err(self.transport(e)),
             }
         }
     }
     fn raw_write(&mut self, bytes: &[u8], end: Instant) -> Result<(), Error> {
+        if self.peer_closed {
+            return Err(Error::Disconnected);
+        }
         if self.cancelled() {
             return Err(Error::Cancelled);
         }
@@ -107,7 +128,7 @@ impl Session {
         if let Err(error) = self.channel.write_all(bytes, end) {
             self.state = State::Unknown;
             self.desynchronized = true;
-            return Err(Error::Transport(error));
+            return Err(self.transport(error));
         }
         if bytes == [3] {
             self.halts = self.halts.saturating_add(1);
@@ -220,6 +241,7 @@ impl Session {
     }
     fn observe_stop(&mut self, body: Vec<u8>) -> Result<Stopped, Error> {
         let Some(result) = stop_reply(&body) else {
+            self.desynchronized |= self.state == State::RunningUnconfirmed;
             self.state = State::Unknown;
             self.last_stop = None;
             return Err(Error::Received(body));
@@ -253,15 +275,40 @@ impl Session {
         }
         found
     }
+    pub fn negotiate_stop_reasons(&mut self, end: Instant) -> Result<(), Error> {
+        if self.stop_features.is_some() {
+            return Ok(());
+        }
+        let features = match self.ask(b"qSupported:swbreak+;hwbreak+", end) {
+            Ok(body) => {
+                let mut support = StopFeatures::default();
+                for feature in body.split(|b| *b == b';') {
+                    match feature {
+                        b"swbreak+" => support.software = true,
+                        b"hwbreak+" => support.hardware = true,
+                        _ => {}
+                    }
+                }
+                support
+            }
+            Err(Error::Unsupported) => StopFeatures::default(),
+            Err(error) => return Err(error),
+        };
+        self.stop_features = Some(features);
+        Ok(())
+    }
     pub fn stopped_at_breakpoint(&self) -> bool {
+        let Some(support) = &self.stop_features else {
+            return false;
+        };
         self.last_stop
             .as_deref()
             .and_then(|b| b.strip_prefix(b"T"))
             .and_then(|b| b.get(2..))
             .is_some_and(|fields| {
-                fields
-                    .split(|b| *b == b';')
-                    .any(|f| matches!(f, b"swbreak:" | b"hwbreak:"))
+                fields.split(|b| *b == b';').any(|f| {
+                    (f == b"swbreak:" && support.software) || (f == b"hwbreak:" && support.hardware)
+                })
             })
     }
     pub fn query_stop(&mut self, end: Instant) -> Result<Stopped, Error> {
@@ -280,8 +327,12 @@ impl Session {
         if self.state != State::RunningUnconfirmed {
             return self.query_stop(end);
         }
-        let body = self.response(end)?;
-        self.observe_stop(body)
+        loop {
+            let body = self.response(end)?;
+            if !console_output(&body) {
+                return self.observe_stop(body);
+            }
+        }
     }
     pub fn interrupt(&mut self, end: Instant) -> Result<Stopped, Error> {
         if self.state == State::RunningUnconfirmed {
@@ -302,7 +353,7 @@ impl Session {
         if self
             .channel
             .read_available(&mut one, end)
-            .map_err(Error::Transport)?
+            .map_err(|e| self.transport(e))?
             == 0
         {
             return Ok(None);
@@ -311,9 +362,15 @@ impl Session {
             self.desynchronized = true;
             self.state = State::Unknown;
         })?;
+        if console_output(&body) {
+            return Ok(None);
+        }
         self.observe_stop(body).map(Some)
     }
     pub fn halt(&mut self, end: Instant) -> Result<Stopped, Error> {
+        if self.peer_closed {
+            return Err(Error::Disconnected);
+        }
         if self.desynchronized {
             // A pending or truncated reply cannot confirm this safety action. The
             // all-stop interrupt is out of band and never consumes or replays that reply.
@@ -324,7 +381,13 @@ impl Session {
             self.state = State::Unknown;
             return Err(Error::Unknown);
         }
+        if self.state == State::Halted {
+            return self.query_stop(end);
+        }
         self.raw_write(&[3], end)?;
+        if self.state == State::RunningUnconfirmed {
+            return self.wait_for_stop(end);
+        }
         let body = self.response(end)?;
         self.observe_stop(body)
     }
@@ -520,6 +583,10 @@ fn pair(s: &[u8]) -> Option<u8> {
     let [a, b] = s else { return None };
     Some(digit(*a)? * 16 + digit(*b)?)
 }
+fn console_output(body: &[u8]) -> bool {
+    body.strip_prefix(b"O")
+        .is_some_and(|hex| hex.len().is_multiple_of(2) && hex.iter().all(u8::is_ascii_hexdigit))
+}
 fn stop_reply(payload: &[u8]) -> Option<Stopped> {
     let (&kind, tail) = payload.split_first()?;
     let code = pair(tail.get(..2)?)?;
@@ -566,7 +633,7 @@ mod tests {
         assert_eq!(integer(b"xx", 1, true), None);
     }
     #[test]
-    fn hand_packets_distinguish_acknowledgment_from_a_stop_and_never_replay_a_lost_exchange() {
+    fn hand_packets_distinguish_acknowledgment_from_a_stop() {
         use std::time::Duration;
         let (channel, mut peer) = hbs_transport::memory::pair();
         let end = Instant::now() + Duration::from_secs(3);
@@ -626,10 +693,12 @@ mod tests {
         let (channel, mut peer) = hbs_transport::memory::pair();
         let mut s = Session::new(Box::new(channel));
         peer.write_all(
-            b"+$T05hwbreak:;07:34120000;#78+$1234#ca+$OK#9a+$OK#9a+$OK#9a+$OK#9a",
+            b"+$hwbreak+;swbreak+#64+$T05hwbreak:;07:34120000;#78+$1234#ca+$OK#9a+$OK#9a+$OK#9a+$OK#9a",
             end,
         )
         .unwrap();
+        s.negotiate_stop_reasons(end).unwrap();
+        s.negotiate_stop_reasons(end).unwrap();
         s.query_stop(end).unwrap();
         assert!(s.stopped_at_breakpoint());
         assert_eq!(s.stop_register(7, 4, false), Some(0x1234));
@@ -644,8 +713,67 @@ mod tests {
         let n = peer.read_available(&mut bytes, end).unwrap();
         assert_eq!(
             &bytes[..n],
-            b"$?#3f+$p2#a2+$P2=3412#89+$M1000,2:3412#70+$Z1,1000,2#d6+$z1,1000,2#f6+"
+            b"$qSupported:swbreak+;hwbreak+#d5+$?#3f+$p2#a2+$P2=3412#89+$M1000,2:3412#70+$Z1,1000,2#d6+$z1,1000,2#f6+"
         );
+    }
+    #[test]
+    fn a_stop_extension_requires_agreement_for_that_exact_kind() {
+        for response in [b"+$#00".as_slice(), b"+$swbreak+#1a"] {
+            let (channel, mut peer) = hbs_transport::memory::pair();
+            let mut session = Session::new(Box::new(channel));
+            let end = Instant::now() + Duration::from_secs(3);
+            peer.write_all(response, end).unwrap();
+            session.negotiate_stop_reasons(end).unwrap();
+            peer.write_all(b"+$T05hwbreak:;07:34120000;#78", end)
+                .unwrap();
+            session.query_stop(end).unwrap();
+            assert!(!session.stopped_at_breakpoint());
+            assert_eq!(session.stop_register(7, 4, false), Some(0x1234));
+        }
+    }
+    #[test]
+    fn an_ack_without_the_write_result_never_replays_memory_register_or_breakpoint() {
+        let target = crate::layout::Layout::read(include_bytes!(
+            "../../../fixtures/s5/debugger/target-layout.toml"
+        ))
+        .unwrap();
+        for request in [
+            b"$M1000,2:3412#70".as_slice(),
+            b"$P2=3412#89",
+            b"$Z1,1000,2#d6",
+        ] {
+            let (channel, mut peer) = hbs_transport::memory::pair();
+            let mut session = Session::new(Box::new(channel));
+            let end = Instant::now() + Duration::from_secs(3);
+            peer.write_all(b"+$S05#b8+", end).unwrap();
+            session.query_stop(end).unwrap();
+            let reply_deadline = Instant::now() + Duration::from_millis(50);
+            let result = match request[1] {
+                b'M' => session.write_scalar(
+                    target.data_word(4096, 2, false).unwrap(),
+                    0x1234,
+                    reply_deadline,
+                ),
+                b'P' => session.write_scalar(
+                    target.register_word("counter", true).unwrap(),
+                    0x3412,
+                    reply_deadline,
+                ),
+                _ => session.breakpoint(true, true, 0x1000, 2, reply_deadline),
+            };
+            assert!(matches!(
+                result,
+                Err(Error::Transport(TransportError {
+                    kind: hbs_transport::TransportErrorKind::Timeout,
+                    ..
+                }))
+            ));
+            assert_eq!(session.state(), State::Unknown);
+            assert!(matches!(session.query_stop(end), Err(Error::Unknown)));
+            let mut journal = [0; 128];
+            let n = peer.read_available(&mut journal, end).unwrap();
+            assert_eq!(&journal[..n], [b"$?#3f+".as_slice(), request].concat());
+        }
     }
     #[test]
     fn a_reset_console_packet_is_diagnostic_and_the_result_does_not_confirm_target_state() {

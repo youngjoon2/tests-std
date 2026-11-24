@@ -6,9 +6,8 @@ use crate::{ATTACHMENTS_FOLDER, RECORD_FILE, attachment_path};
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    mem::{offset_of, size_of},
+    mem::size_of,
     os::windows::{
-        ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
         io::AsRawHandle,
     },
@@ -18,10 +17,9 @@ use windows::Win32::{
     Foundation::HANDLE,
     Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-        FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        FileDispositionInfo, FileRenameInfo, GetFileInformationByHandle,
-        SetFileInformationByHandle,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+        FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
     },
 };
 
@@ -50,9 +48,14 @@ fn opened(
     } else {
         FILE_READ_ATTRIBUTES.0
     };
-    // Request read-data for plain files so denying share-write detects a live record writer.
+    // Data/list access participates in Windows share-delete checks even for an empty directory.
+    let read_access = if directory {
+        FILE_LIST_DIRECTORY.0
+    } else {
+        FILE_READ_DATA.0
+    };
     options
-        .access_mode(access_mask | u32::from(!directory))
+        .access_mode(access_mask | read_access)
         .share_mode(share)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0);
     let file = options.open(path).map_err(|e| access(path, e))?;
@@ -143,26 +146,39 @@ impl Selected {
         }
         let (_bin, _) = opened(&bin, true, false, FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)?;
         let target = bin.join(&self.dir);
-        let (folder, stamp) = match fs::symlink_metadata(&original) {
+        let folder = match fs::symlink_metadata(&target) {
             Ok(_) => {
+                let (folder, stamp) = opened(&target, true, true, FILE_SHARE_READ.0)?;
+                if stamp.id != self.identity {
+                    return Err(access(
+                        &target,
+                        std::io::Error::from(std::io::ErrorKind::AlreadyExists),
+                    ));
+                }
+                folder
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let (folder, stamp) = opened(&original, true, true, FILE_SHARE_READ.0)?;
                 if stamp.id != self.identity || contents(&original)? != self.files {
                     return Err(CleanupError::IdentityChanged(original));
                 }
-                rename(&folder, &target)?;
-                (folder, stamp)
+                hbs_files::rename_handle_no_replace(&folder, &target)
+                    .map_err(|e| access(&target, e))?;
+                folder
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                opened(&target, true, true, FILE_SHARE_READ.0)?
-            }
-            Err(e) => return Err(access(&original, e)),
+            Err(e) => return Err(access(&target, e)),
         };
-        if stamp.id != self.identity {
-            return Err(CleanupError::IdentityChanged(target));
-        }
-        let remaining = contents(&target)?;
+        self.remove_remaining(folder, &target)
+            .map_err(|cause| CleanupError::Pending {
+                folder: target,
+                cause: Box::new(cause),
+            })
+    }
+
+    fn remove_remaining(&self, folder: File, target: &Path) -> Result<(), CleanupError> {
+        let remaining = contents(target)?;
         if remaining.iter().any(|(p, s)| self.files.get(p) != Some(s)) {
-            return Err(CleanupError::IdentityChanged(target));
+            return Err(CleanupError::IdentityChanged(target.into()));
         }
         // Open every member for delete before changing any. All path components are
         // held without share-delete; the exact handle validated is the one unlinked.
@@ -183,7 +199,7 @@ impl Selected {
         for (file, path) in leaves.into_iter().chain(attachments) {
             dispose(file, &path)?;
         }
-        dispose(folder, &target)
+        dispose(folder, target)
     }
 }
 fn contents(path: &Path) -> Result<BTreeMap<PathBuf, Stamp>, CleanupError> {
@@ -225,41 +241,6 @@ fn contents(path: &Path) -> Result<BTreeMap<PathBuf, Stamp>, CleanupError> {
     }
     Ok(entries)
 }
-fn rename_info(target: &Path) -> Result<(Vec<usize>, u32), CleanupError> {
-    let name: Vec<u16> = target.as_os_str().encode_wide().collect();
-    let name_bytes = name
-        .len()
-        .checked_mul(size_of::<u16>())
-        .and_then(|n| u32::try_from(n).ok())
-        .ok_or(CleanupError::OutsideSelection)?;
-    let bytes = offset_of!(FILE_RENAME_INFO, FileName)
-        .checked_add(name_bytes as usize)
-        .and_then(|n| n.checked_add(size_of::<u16>()))
-        .and_then(|n| u32::try_from(n.max(size_of::<FILE_RENAME_INFO>())).ok())
-        .ok_or(CleanupError::OutsideSelection)?;
-    let mut storage = vec![0usize; (bytes as usize).div_ceil(size_of::<usize>())];
-    let ptr = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    // SAFETY: storage is pointer-aligned, zero-initialized, and contains space
-    // for the fixed fields, the UTF-16 name and its trailing NUL. FileNameLength
-    // excludes the terminator. The replace and root-directory fields stay zero.
-    unsafe {
-        (*ptr).FileNameLength = name_bytes;
-        std::ptr::copy_nonoverlapping(
-            name.as_ptr(),
-            std::ptr::addr_of_mut!((*ptr).FileName).cast::<u16>(),
-            name.len(),
-        );
-    }
-    Ok((storage, bytes))
-}
-fn rename(file: &File, target: &Path) -> Result<(), CleanupError> {
-    let (storage, bytes) = rename_info(target)?;
-    // SAFETY: storage owns an aligned FILE_RENAME_INFO for the call and file owns the handle.
-    unsafe {
-        SetFileInformationByHandle(handle(file), FileRenameInfo, storage.as_ptr().cast(), bytes)
-    }
-    .map_err(|e| access(target, e.into()))
-}
 fn dispose(file: File, path: &Path) -> Result<(), CleanupError> {
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: the handle was opened for DELETE and the borrowed structure matches the class.
@@ -275,42 +256,24 @@ fn dispose(file: File, path: &Path) -> Result<(), CleanupError> {
 }
 
 #[cfg(test)]
-mod tests {
+mod parent_pin_tests {
     use super::*;
-
     #[test]
-    fn rename_buffer_owns_its_utf16_terminator_at_every_alignment() {
-        // The failed merge-gate target had 106 UTF-16 units. Its end was exactly
-        // on an allocation word boundary on x64. No filesystem timing is involved.
-        let prefix = "C:/example/기록🧪/";
-        for units in 106..110 {
-            let target = format!(
-                "{prefix}{}",
-                "x".repeat(units - prefix.encode_utf16().count())
-            );
-            let (words, supplied) = rename_info(Path::new(&target)).unwrap();
-            let bytes: Vec<_> = words.iter().flat_map(|w| w.to_ne_bytes()).collect();
-            let start = offset_of!(FILE_RENAME_INFO, FileName);
-            let name: Vec<_> = target.encode_utf16().flat_map(u16::to_ne_bytes).collect();
-            let end = start + name.len();
-            assert_eq!(
-                bytes.get(end..end + 2),
-                Some([0, 0].as_slice()),
-                "missing terminator in allocation for {units} UTF-16 units"
-            );
-            let supplied = &bytes[..supplied as usize];
-            assert_eq!(
-                supplied.get(end..end + 2),
-                Some([0, 0].as_slice()),
-                "terminator outside supplied buffer"
-            );
-            assert_eq!(&supplied[start..end], name);
-            let n = offset_of!(FILE_RENAME_INFO, FileNameLength);
-            assert!(
-                supplied[..n].iter().all(|&b| b == 0),
-                "must not replace an existing destination"
-            );
-            assert_eq!(&supplied[n..n + 4], (name.len() as u32).to_ne_bytes());
-        }
+    fn empty_quarantine_directory_denies_delete_access_until_the_move_finishes() {
+        let root = hbs_testkit::scratch_dir("empty-parent");
+        let folder = root.join(DELETED_FOLDER);
+        fs::create_dir(&folder).unwrap();
+        let (guard, _) =
+            opened(&folder, true, false, FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0).unwrap();
+        let deleting = || {
+            OpenOptions::new()
+                .access_mode(0x10000)
+                .share_mode(7)
+                .custom_flags(0x02000000)
+                .open(&folder)
+        };
+        assert_eq!(deleting().unwrap_err().raw_os_error(), Some(32));
+        drop(guard);
+        drop(deleting().unwrap());
     }
 }

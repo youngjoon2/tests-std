@@ -36,19 +36,30 @@ pub(super) struct Events<E> {
 }
 impl<E: Clone + 'static> Events<E> {
     pub fn watch<T: EventEmitter<E>>(h: &mut AppHarness, entity: &Entity<T>) -> Self {
+        Self::collect(h, |cx, push| {
+            cx.subscribe(entity, move |_, event: &E, _| push(event.clone()))
+        })
+    }
+    pub fn collect(
+        h: &mut AppHarness,
+        subscribe: impl FnOnce(&mut gpui::App, Box<dyn Fn(E)>) -> Subscription,
+    ) -> Self {
         let pending = Rc::new(RefCell::new(Pending {
             ready: VecDeque::new(),
             waker: None,
         }));
         let sink = pending.clone();
         let subscription = h.cx.update(|cx| {
-            cx.subscribe(entity, move |_, e: &E, _| {
-                let mut pending = sink.borrow_mut();
-                pending.ready.push_back(e.clone());
-                if let Some(waker) = pending.waker.take() {
-                    waker.wake();
-                }
-            })
+            subscribe(
+                cx,
+                Box::new(move |event| {
+                    let mut pending = sink.borrow_mut();
+                    pending.ready.push_back(event);
+                    if let Some(waker) = pending.waker.take() {
+                        waker.wake();
+                    }
+                }),
+            )
         });
         Self {
             pending,

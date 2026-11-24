@@ -1,0 +1,7 @@
+schema = 1
+[[fault]]
+role = "main"
+member = "on"
+occurrence = 2
+kind = "reject"
+detail = "EXAMPLE_SECOND_ON"

@@ -163,10 +163,20 @@ pub(crate) fn manual(n: u64, src: Source, m: &hbs_record::ManualEvent) -> String
     let outcome = match &m.outcome {
         ManualOutcome::Requested => "요청".into(),
         ManualOutcome::Issued { outcome, detail: d } => d.as_ref().map_or_else(
-            || outcome.as_str().to_owned(),
-            |d| format!("{} · {}", outcome.as_str(), detail(d)),
+            || hbs_ui::debug_display::manual_outcome(outcome.as_str()),
+            |d| {
+                format!(
+                    "{} · {}",
+                    hbs_ui::debug_display::manual_outcome(outcome.as_str()),
+                    detail(d)
+                )
+            },
         ),
-        ManualOutcome::Refused(e) => format!("거부 · {e:?}"),
+        ManualOutcome::Refused(e) => format!(
+            "{} · {}",
+            hbs_ui::debug_display::manual_outcome("refused"),
+            e.as_str()
+        ),
     };
     let pos = m
         .halted_token

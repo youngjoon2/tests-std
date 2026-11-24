@@ -198,7 +198,7 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
                 assert_eq!(
                     template::reply(wrong, body, &fields, &[], &UnitTable::product(), false)
                         .is_ok(),
-                    extended && id > 0x7ff
+                    extended
                 );
                 let result =
                     template::reply(positive, body, &fields, &[], &UnitTable::product(), false)
@@ -221,11 +221,10 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
                     .unwrap(),
                     raw
                 );
-                if id > 0x7ff {
-                    assert_eq!(template::send(send("send"), &args, false).unwrap(), body);
+                for member in ["frame", "log"] {
                     assert_eq!(
                         template::reply(
-                            capture("frame"),
+                            capture(member),
                             body,
                             &fields,
                             &[],
@@ -235,6 +234,9 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
                         .unwrap(),
                         result
                     );
+                }
+                if id > 0x7ff {
+                    assert_eq!(template::send(send("send"), &args, false).unwrap(), body);
                 }
             }
             [why, bad] => {

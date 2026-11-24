@@ -1,0 +1,7 @@
+hbs-transcript 1 command identity rejection
+> initialize
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"sample","version":"1"},"manifest_sha256":"@HASH@"}}
+> command.run
+< {"jsonrpc":"2.0","id":"check","method":"host.invoke","params":{"parent":"rpc:2","role":"fan","member":"set_speed","args":{"speed":{"value":"300","unit":"rpm"}}}}
+> callback refusal
+< {"jsonrpc":"2.0","id":"next","method":"host.invoke","params":{"parent":"rpc:2","role":"fan","member":"start","args":{}}}

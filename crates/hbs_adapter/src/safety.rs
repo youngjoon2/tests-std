@@ -63,6 +63,7 @@ pub(crate) fn line(trace: &Trace) -> String {
         crate::codec::clean(&trace.item.target)
     );
     match &trace.outcome {
+        SafeItemOutcome::AlreadyAtTarget => format!("{prefix} not commanded (already_at_target)"),
         SafeItemOutcome::Commanded => format!("{prefix} commanded"),
         SafeItemOutcome::CommandedWithReason(reason) | SafeItemOutcome::NotCommanded(reason) => {
             let sent = if matches!(trace.outcome, SafeItemOutcome::CommandedWithReason(_)) {

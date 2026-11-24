@@ -385,6 +385,7 @@ fn serve(
     root: Option<hbs_machine_store::read::StoreRoot>,
 ) -> Result<EngineCode, CliError> {
     let mut initialized = false;
+    let mut bench_control = false;
     let mut bench: Option<Service> = None;
     let mut active: Option<Active> = None;
     let mut last_heartbeat = Instant::now();
@@ -505,6 +506,7 @@ fn serve(
                                             version.into(),
                                         )?);
                                     }
+                                    bench_control = body.bench_control == Some(true);
                                     initialized = true;
                                     last_heartbeat = Instant::now();
                                     Some(respond(
@@ -604,6 +606,11 @@ fn serve(
                                 }
                             }
                         },
+                        (Some(c::Method::DebugStart | c::Method::DebugControl), Some(id))
+                            if !bench_control =>
+                        {
+                            Some(reject(&server, id, c::ErrorKind::Unsupported, None))
+                        }
                         (Some(method @ (c::Method::Start | c::Method::DebugStart)), Some(id)) => {
                             if let Some(active) = &active {
                                 Some(match &active.started {
@@ -731,15 +738,14 @@ fn serve(
                         }
                         (Some(c::Method::DebugControl), Some(id)) => {
                             let result = body::<c::DebugControl>(&message)
-                                .map_err(|e| (c::ErrorKind::InvalidRequest, error_message(&e)))
+                                .map_err(|_| {
+                                    (c::ErrorKind::InvalidRequest, "invalid_body".to_owned())
+                                })
                                 .and_then(|control| {
                                     active
                                         .as_ref()
                                         .ok_or_else(|| {
-                                            (
-                                                c::ErrorKind::InvalidRequest,
-                                                "no active debug run".into(),
-                                            )
+                                            (c::ErrorKind::InvalidRequest, "no_debug_run".into())
                                         })?
                                         .bridge
                                         .request_debug(id.clone(), control)
@@ -775,6 +781,15 @@ fn serve(
                                     err,
                                     &format!("hbs: 엔진 제어: 쓸 수 없음({})", message.raw()),
                                 );
+                            }
+                            None
+                        }
+                        (Some(c::Method::MonitorCredit), None) => {
+                            if let Some(service) = &bench {
+                                match body::<c::MonitorCredit>(&message) {
+                                    Ok(credit) => service.monitor_credit(credit),
+                                    Err(error) => crate::text::say(err, &error_message(&error)),
+                                }
                             }
                             None
                         }
@@ -927,7 +942,7 @@ fn serve(
             }
             Ready::Run(Update::DebugReply(id, result)) => Some(match result {
                 Ok(()) => respond(&server, &id, &c::StopRequested {}),
-                Err(detail) => reject(&server, &id, c::ErrorKind::InvalidRequest, Some(detail)),
+                Err((kind, detail)) => reject(&server, &id, kind, Some(detail)),
             }),
             Ready::Run(Update::Progress(frames)) => {
                 let active = active

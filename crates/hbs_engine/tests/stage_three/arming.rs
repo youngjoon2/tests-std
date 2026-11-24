@@ -1555,7 +1555,6 @@ fn idle_bench_binds_its_actual_roles_before_test_selection_and_deadline_fences_s
 
 #[test]
 fn continuing_on_the_same_open_bench_requires_a_direct_confirmed_channel_end() {
-    use std::collections::VecDeque;
     for (readback, expected) in [
         ("off", hbs_record::EndState::Confirmed),
         ("on", hbs_record::EndState::Unknown),
@@ -1572,104 +1571,8 @@ fn continuing_on_the_same_open_bench_requires_a_direct_confirmed_channel_end() {
                 .is_err()
         );
         assert!(engine.return_to_bench().is_err());
-        let mut effects: VecDeque<_> = start_test(&mut engine, Nanos(0)).into();
-        let mut now = Nanos(0);
-        let mut ends = Vec::new();
-        let mut confirmed_reads = 0;
-        let mut wake = None;
-        for _ in 0..100 {
-            let Some(effect) = effects.pop_front() else {
-                if engine.is_finished() {
-                    break;
-                }
-                now = wake.take().expect("waiting for the safety ladder");
-                effects.extend(send(&mut engine, SafetyInput::Wake { now }));
-                continue;
-            };
-            let at = TimeSpan {
-                start: now,
-                end: now,
-            };
-            let input = match effect {
-                Effect::WaitUntil { at } => {
-                    now = at;
-                    Input::TimeReached { now }
-                }
-                Effect::Safety(SafetyEffect::Safe { device, .. }) => {
-                    Input::Safety(Box::new(SafetyInput::Safed {
-                        device,
-                        outcome: ExchangeOutcome::Done,
-                        channels: vec![SessionSafeResult {
-                            endpoint: "out".into(),
-                            channel: "1".into(),
-                            commanded: Some(true),
-                            reason: None,
-                        }],
-                        at,
-                    }))
-                }
-                Effect::Call { call, .. } => {
-                    let call = call.into_parts();
-                    assert_eq!(call.member.as_str(), "output");
-                    assert_eq!(call.cause, CallCause::SafeConfirm);
-                    confirmed_reads += 1;
-                    let mut sample = field("output", Value::Word(name(readback)));
-                    sample.t = TimeInterval {
-                        earliest: Some(now),
-                        latest: now,
-                    };
-                    Input::Reply {
-                        serial: call.serial,
-                        reply: CallReply::Done {
-                            values: vec![sample],
-                        },
-                        at,
-                    }
-                }
-                Effect::Safety(SafetyEffect::Journal { serial, .. }) => {
-                    Input::Safety(Box::new(SafetyInput::JournalResult {
-                        now,
-                        serial,
-                        result: Ok(()),
-                    }))
-                }
-                Effect::Record(EventBody::EndState(end)) => {
-                    ends.push((end.role, end.channel, end.state));
-                    continue;
-                }
-                Effect::Safety(SafetyEffect::WakeAt { at }) => {
-                    wake = Some(at);
-                    continue;
-                }
-                Effect::Safety(SafetyEffect::EndAdapter { connection, .. }) => {
-                    Input::Safety(Box::new(SafetyInput::AdapterEnded {
-                        now,
-                        connection,
-                        outcome: ExchangeOutcome::Done,
-                    }))
-                }
-                Effect::Safety(SafetyEffect::RestartSafeOnly { connection }) => {
-                    Input::Safety(Box::new(SafetyInput::Restarted {
-                        now,
-                        connection,
-                        outcome: ExchangeOutcome::AdapterRejected {
-                            detail: hbs_schema::Detail {
-                                kind: "unavailable".into(),
-                                text: None,
-                            },
-                        },
-                        devices: Vec::new(),
-                    }))
-                }
-                Effect::Safety(SafetyEffect::Cancel { .. })
-                | Effect::Record(_)
-                | Effect::Safety(SafetyEffect::Kick { .. })
-                | Effect::Finished(_) => continue,
-                effect => panic!("unexpected effect: {effect:?}"),
-            };
-            effects.extend(engine.handle(input).unwrap());
-        }
-        assert_eq!(confirmed_reads, 1);
+        let initial = start_test(&mut engine, Nanos(0));
+        let (now, ends) = finish_and_read_each_role(&mut engine, initial, &["out"], |_| readback);
         assert_eq!(ends, vec![(name("main"), "1".into(), expected)]);
         assert!(engine.is_finished());
         let idle = engine.return_to_bench().unwrap();
@@ -1947,5 +1850,332 @@ fn a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it() {
             .unwrap_err();
         assert_eq!(refusal.kind, "pack_not_allowed");
         assert!(refusal.text.unwrap().contains("개발 중"));
+    }
+}
+
+#[test]
+fn held_bench_position_expires_without_operator_input_and_all_loss_paths_start_safety() {
+    for fault in ["expiry", "heartbeat", "eof", "adapter", "record"] {
+        let (engine, plan) = interactive_wait();
+        let mut engine = opened_in(engine, description());
+        arm_with_readback(&mut engine, Nanos(0));
+        engine.select_bench_run(plan).unwrap();
+        let step = hbs_schema::StepRef {
+            input: crate::stage_two::file(0),
+            line: 4,
+            path: vec![hbs_schema::ScopeSeg::File, hbs_schema::ScopeSeg::Test(1)],
+        };
+        engine.configure_debug(vec![step.clone()], false).unwrap();
+        let begun = start_test(&mut engine, Nanos(2));
+        let held = engine.debug_position().unwrap();
+        assert_eq!(held.step.as_ref(), Some(&step));
+        let due = held.until.unwrap();
+        assert!(
+            begun
+                .iter()
+                .any(|e| matches!(e, Effect::Safety(SafetyEffect::WakeAt { at }) if *at==due)),
+            "{begun:?}"
+        );
+        let now = if fault == "expiry" { due } else { Nanos(3) };
+        let detail = hbs_schema::Detail {
+            kind: "injected".into(),
+            text: Some("EXAMPLE_FAULT".into()),
+        };
+        let signal = match fault {
+            "expiry" => SafetyInput::Wake { now },
+            "heartbeat" => SafetyInput::ControlLost {
+                now,
+                reason: hbs_record::ControlLoss::HeartbeatExpired,
+            },
+            "eof" => SafetyInput::ControlLost {
+                now,
+                reason: hbs_record::ControlLoss::Eof,
+            },
+            "adapter" => SafetyInput::ConnectionFailed {
+                now,
+                connection: name("c1"),
+                outstanding: Outstanding::None,
+                failure: ConnectionFailure::Closed,
+                detail: detail.clone(),
+            },
+            _ => SafetyInput::RecordFailed { now, detail },
+        };
+        assert!(
+            !begun
+                .iter()
+                .any(|e| matches!(e, Effect::Call { .. } | Effect::WaitUntil { .. }))
+        );
+        let effects = send(&mut engine, signal);
+        assert!(engine.bench_idle_deadline().is_none());
+        assert!(
+            !effects.iter().any(|e| matches!(
+                e,
+                Effect::Call { .. } | Effect::WaitUntil { .. } | Effect::Record(EventBody::Wait(_))
+            )),
+            "{fault}: {effects:?}"
+        );
+        if fault == "adapter" {
+            assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::Connection(c)) if c.action==hbs_record::ConnectionAction::Lost && c.detail.as_ref().is_some_and(|d|d.kind=="injected"))));
+            assert!(effects.iter().any(|e| matches!(
+                e,
+                Effect::Safety(SafetyEffect::EndAdapter { .. } | SafetyEffect::WakeAt { .. })
+            )));
+        } else {
+            assert!(effects.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::Safe{device,..}) if device==&name("psu"))),"{fault}: {effects:?}");
+        }
+        match fault {
+            "record"=>assert!(!effects.iter().any(|e|matches!(e,Effect::Record(_)))),
+            "expiry"=>assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::Arm(a)) if a.at==due && a.reason.as_ref().is_some_and(|d|d.kind=="pause_expired")))),
+            "heartbeat"|"eof"=>assert!(effects.iter().any(|e|matches!(e,Effect::Record(EventBody::ControlLost(loss)) if loss.at==now && loss.reason==if fault=="eof" {hbs_record::ControlLoss::Eof} else {hbs_record::ControlLoss::HeartbeatExpired}))),
+            _=>{}
+        }
+        assert!(
+            engine
+                .handle(Input::Debug {
+                    now,
+                    token: held.token,
+                    action: Box::new(DebugAction::Continue)
+                })
+                .is_err(),
+            "{fault}"
+        );
+    }
+}
+
+fn finish_and_read_each_role(
+    engine: &mut Engine,
+    initial: Vec<Effect>,
+    endpoints: &[&str],
+    readback: impl Fn(&hbs_schema::Name) -> &'static str,
+) -> (Nanos, Vec<(hbs_schema::Name, String, hbs_record::EndState)>) {
+    let mut effects: std::collections::VecDeque<_> = initial.into();
+    let mut now = Nanos(0);
+    let mut ends = Vec::new();
+    let mut confirmed_reads = 0;
+    let mut wake = None;
+    for _ in 0..100 {
+        let Some(effect) = effects.pop_front() else {
+            if engine.is_finished() {
+                break;
+            }
+            now = wake
+                .take()
+                .unwrap_or_else(|| panic!("safety ladder has no scheduled wake"));
+            effects.extend(send(engine, SafetyInput::Wake { now }));
+            continue;
+        };
+        let at = TimeSpan {
+            start: now,
+            end: now,
+        };
+        let input = match effect {
+            Effect::WaitUntil { at } => {
+                now = at;
+                Input::TimeReached { now }
+            }
+            Effect::Safety(SafetyEffect::Safe { device, .. }) => {
+                Input::Safety(Box::new(SafetyInput::Safed {
+                    device,
+                    outcome: ExchangeOutcome::Done,
+                    channels: endpoints
+                        .iter()
+                        .map(|id| SessionSafeResult {
+                            endpoint: (*id).into(),
+                            channel: "1".into(),
+                            commanded: Some(true),
+                            reason: None,
+                        })
+                        .collect(),
+                    at,
+                }))
+            }
+            Effect::Call { call, .. } => {
+                let call = call.into_parts();
+                assert_eq!(call.member.as_str(), "output");
+                assert_eq!(call.cause, CallCause::SafeConfirm);
+                confirmed_reads += 1;
+                let mut sample = field("output", Value::Word(name(readback(&call.role))));
+                sample.t = TimeInterval {
+                    earliest: Some(now),
+                    latest: now,
+                };
+                Input::Reply {
+                    serial: call.serial,
+                    reply: CallReply::Done {
+                        values: vec![sample],
+                    },
+                    at,
+                }
+            }
+            Effect::Safety(SafetyEffect::Journal { serial, .. }) => {
+                Input::Safety(Box::new(SafetyInput::JournalResult {
+                    now,
+                    serial,
+                    result: Ok(()),
+                }))
+            }
+            Effect::Record(EventBody::EndState(end)) => {
+                ends.push((end.role, end.channel, end.state));
+                continue;
+            }
+            Effect::Safety(SafetyEffect::WakeAt { at }) => {
+                wake = Some(at);
+                continue;
+            }
+            Effect::Safety(SafetyEffect::EndAdapter { connection, .. }) => {
+                Input::Safety(Box::new(SafetyInput::AdapterEnded {
+                    now,
+                    connection,
+                    outcome: ExchangeOutcome::Done,
+                }))
+            }
+            Effect::Safety(SafetyEffect::RestartSafeOnly { connection }) => {
+                Input::Safety(Box::new(SafetyInput::Restarted {
+                    now,
+                    connection,
+                    outcome: ExchangeOutcome::AdapterRejected {
+                        detail: hbs_schema::Detail {
+                            kind: "unavailable".into(),
+                            text: None,
+                        },
+                    },
+                    devices: Vec::new(),
+                }))
+            }
+            Effect::Safety(SafetyEffect::Cancel { .. })
+            | Effect::Record(_)
+            | Effect::Safety(SafetyEffect::Kick { .. })
+            | Effect::Finished(_) => continue,
+            effect => panic!("unexpected effect: {effect:?}"),
+        };
+        effects.extend(
+            engine
+                .handle(input)
+                .unwrap_or_else(|e| panic!("safety readback: {e:?}")),
+        );
+    }
+    assert_eq!(confirmed_reads, endpoints.len());
+    (now, ends)
+}
+
+#[test]
+fn another_endpoints_readback_cannot_authorize_the_next_run_on_the_same_bench() {
+    for right in ["off", "on"] {
+        let registry = std_registry();
+        let mut profile = dut_ecu_a();
+        let mut first = profile
+            .roles
+            .iter()
+            .find(|r| r.name == name("main"))
+            .unwrap()
+            .clone();
+        first.name = name("first");
+        let mut second = first.clone();
+        second.name = name("second");
+        profile.roles = vec![first, second];
+        profile.identify.clear();
+        profile.safe_order = Some(vec![name("second"), name("first")]);
+        let plan = crate::stage_two::runnable(
+            &["uses supply first\nuses supply second\n\ntest Both\n  wait 1ms\n"],
+            &registry,
+            &profile,
+        );
+        let mut engine = Engine::bench_session(
+            Arc::new(registry),
+            Arc::new(profile),
+            fixtures::rehearsal_config(1000),
+        )
+        .unwrap();
+        let mut session = description();
+        let mut left = session.devices[0].roles[0].clone();
+        left.role = name("first");
+        left.endpoint = "left".into();
+        let mut other = left.clone();
+        other.role = name("second");
+        other.endpoint = "right".into();
+        let roles = vec![left, other];
+        session.devices[0].roles = roles.clone();
+        let effects = send(
+            &mut engine,
+            SafetyInput::SessionOpened {
+                now: Nanos(0),
+                session,
+            },
+        );
+        assert!(effects.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::StorePlan{entries,..}) if entries.iter().map(|e|(e.endpoint.as_str(),e.channel.as_str())).collect::<Vec<_>>()==[("right","1"),("left","1")])));
+        send(
+            &mut engine,
+            SafetyInput::PlanStored {
+                now: Nanos(0),
+                device: name("psu"),
+                revision: 1,
+                outcome: ExchangeOutcome::Done,
+            },
+        );
+        let mut effects = arm(&mut engine, request());
+        let mut watchdog_armed = false;
+        for _ in 0..32 {
+            if armed(&effects) {
+                break;
+            }
+            let member = effects
+                .iter()
+                .find_map(|e| {
+                    if let Effect::Call { call, .. } = e {
+                        Some(call.parts().member.clone())
+                    } else {
+                        None
+                    }
+                })
+                .expect("arming operation");
+            let values = match member.as_str() {
+                "protection_state" => protection(16, 3),
+                "watchdog_state" => watchdog(if watchdog_armed { 2 } else { 0 }),
+                "arm" => {
+                    watchdog_armed = true;
+                    vec![]
+                }
+                "set_ovp" | "set_ocp" => vec![],
+                verb => panic!("unexpected arming operation {verb}"),
+            };
+            effects = answer(&mut engine, effects, member.as_str(), values);
+        }
+        assert!(armed(&effects), "{effects:?}");
+        engine.select_bench_run(plan.clone()).unwrap();
+        let initial = engine
+            .handle(Input::Started {
+                now: Nanos(0),
+                opened: roles,
+            })
+            .unwrap();
+        assert!(entered_test(&initial));
+        let (_, ends) =
+            finish_and_read_each_role(&mut engine, initial, &["right", "left"], |role| {
+                if role.as_str() == "first" {
+                    "off"
+                } else {
+                    right
+                }
+            });
+        assert_eq!(ends.len(), 2);
+        for (role, expected) in [
+            ("first", hbs_record::EndState::Confirmed),
+            (
+                "second",
+                if right == "off" {
+                    hbs_record::EndState::Confirmed
+                } else {
+                    hbs_record::EndState::Unknown
+                },
+            ),
+        ] {
+            assert!(
+                ends.contains(&(name(role), "1".into(), expected)),
+                "{ends:?}"
+            );
+        }
+        assert!(engine.is_finished());
+        engine.return_to_bench().unwrap();
+        assert_eq!(engine.select_bench_run(plan).is_ok(), right == "off");
     }
 }

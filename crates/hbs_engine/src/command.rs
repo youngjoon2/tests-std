@@ -67,6 +67,13 @@ pub enum Answer {
     Empty,
     Invoked(CallReply),
     Rejected(Detail),
+    Final(Terminal),
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Terminal {
+    IdentityMismatch,
+    NotSent(Detail),
+    Unknown(Detail),
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Waiting {
@@ -163,6 +170,18 @@ pub(crate) struct Bound<'a> {
     pub(crate) args: Vec<(Name, Value)>,
     pub(crate) roles: &'a [(Name, Name)],
 }
+impl Active {
+    pub(crate) fn close_device_callback(
+        &mut self,
+        terminal: Terminal,
+        out: &mut Vec<crate::Effect>,
+    ) {
+        if let Waiting::Read { ticket } | Waiting::Action { ticket, .. } = self.waiting {
+            answer(out, self.launch.invocation, ticket, Answer::Final(terminal));
+            self.waiting = Waiting::Adapter;
+        }
+    }
+}
 impl Run {
     pub(crate) fn begin_command(
         &mut self,
@@ -253,6 +272,24 @@ impl Run {
 }
 /// Select callback arguments, preserving declared defaults and checking the signature.
 pub fn prepare(params: &[Param], provided: &[(Name, Value)]) -> Result<Vec<(Name, Value)>, Detail> {
+    let args = ordered_args(params, provided)?;
+    if args.iter().any(|(name, value)| {
+        params
+            .iter()
+            .any(|p| p.name == *name && !guard::in_range(value, p.range.as_ref()))
+    }) {
+        return Err(reason(
+            "out_of_range",
+            "callback argument outside its declared range",
+        ));
+    }
+    Ok(args)
+}
+
+pub(crate) fn ordered_args(
+    params: &[Param],
+    provided: &[(Name, Value)],
+) -> Result<Vec<(Name, Value)>, Detail> {
     if provided.iter().enumerate().any(|(i, (n, _))| {
         provided[..i].iter().any(|(other, _)| other == n) || !params.iter().any(|p| &p.name == n)
     }) {
@@ -267,10 +304,6 @@ pub fn prepare(params: &[Param], provided: &[(Name, Value)]) -> Result<Vec<(Name
                 .map(|(_, v)| v.clone())
                 .or_else(|| p.default.clone());
             match v {
-                Some(v) if !guard::in_range(&v, p.range.as_ref()) => Some(Err(reason(
-                    "out_of_range",
-                    "callback argument outside its declared range",
-                ))),
                 Some(v) => Some(Ok((p.name.clone(), v))),
                 None if p.required => Some(Err(reason(
                     "rejected",
@@ -383,17 +416,24 @@ impl Run {
             Input::Finished { reply, .. } => {
                 if !matches!(active.waiting, Waiting::Adapter) {
                     self.command = Some(active);
-                    self.emergency = Some(reason(
-                        "command_ended",
-                        "command ended with an outstanding callback",
-                    ));
+                    self.emergency = Some(match reply {
+                        CallReply::Unknown { detail, .. }
+                        | CallReply::NotSent { detail }
+                        | CallReply::AdapterRejected { detail }
+                        | CallReply::DeviceRejected { detail }
+                        | CallReply::Failed { detail } => detail,
+                        CallReply::Done { .. } => reason(
+                            "command_ended",
+                            "command ended with an outstanding callback",
+                        ),
+                    });
                     return Ok(());
                 }
                 let reply = active.outputs(cx, reply);
                 self.command_ended(cx, active, reply, out)
             }
             Input::Callback { ticket, body, .. } => {
-                if self.control.stops != 0 || self.control.paused || self.control.pause_requested {
+                if self.control.stops != 0 || self.control.paused {
                     reject(out, ticket, "script control prevents a new callback");
                 } else if ticket <= active.seen || !matches!(active.waiting, Waiting::Adapter) {
                     reject(
@@ -515,23 +555,17 @@ impl Run {
                     }
                 }
             }
-            (None, Some(_)) => match CommandAction::admit(
-                self,
-                cx,
-                role,
-                member,
-                args,
-                &active.step,
-                &active.effects,
-            ) {
-                Ok(action) => {
-                    active.waiting = Waiting::Action {
-                        ticket,
-                        action: Box::new(action),
+            (None, Some(_)) => {
+                match CommandAction::admit(self, cx, role, member, args, active, out) {
+                    Ok(action) => {
+                        active.waiting = Waiting::Action {
+                            ticket,
+                            action: Box::new(action),
+                        }
                     }
+                    Err(why) => return Ok(Err(why)),
                 }
-                Err(why) => return Ok(Err(why)),
-            },
+            }
             _ => {
                 return Ok(Err(reason(
                     "rejected",
@@ -558,6 +592,15 @@ impl Run {
             Waiting::Action { ticket, action } => {
                 match action.advance(self, cx, active.owner, out)? {
                     crate::walk::CommandProgress::Waiting => {}
+                    crate::walk::CommandProgress::IdentityMismatch => {
+                        let cause = Detail {
+                            kind: "identity_mismatch".into(),
+                            text: None,
+                        };
+                        answer(out, id, *ticket, Answer::Final(Terminal::IdentityMismatch));
+                        active.waiting = Waiting::Adapter;
+                        self.emergency = Some(cause);
+                    }
                     crate::walk::CommandProgress::Refused => {
                         answer(
                             out,

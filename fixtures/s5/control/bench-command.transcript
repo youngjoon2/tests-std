@@ -1,11 +1,11 @@
 hbs-transcript 1 command host callbacks
-> initialize
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
 < {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"sample","version":"1"},"manifest_sha256":"@HASH@"}}
-> command.run
+> {"id":"rpc:2","jsonrpc":"2.0","method":"command.run","params":{"command":"sample.spin_sample@1","args":{"delay":{"value":"2","unit":"ms"}},"roles":{"fan":"cooler"},"deadline_ms":@REMAINING_MS@}}
 < {"jsonrpc":"2.0","id":"rpc:1","method":"host.invoke","params":{"parent":"rpc:2","role":"fan","member":"speed","args":{}}}
-> invoke result
+> {"id":"rpc:1","jsonrpc":"2.0","result":{"outcome":"done","values":{"speed":{"value":"1200","unit":"rpm","origin":"measured","t":[@EARLIEST@,@LATEST@],"clock":"adapter"}}}}
 < {"jsonrpc":"2.0","id":"rpc:2","method":"host.wait","params":{"parent":"rpc:2","duration_ns":2000000}}
-> wait result
+> {"id":"rpc:2","jsonrpc":"2.0","result":{}}
 < {"jsonrpc":"2.0","id":"rpc:3","method":"host.record","params":{"parent":"rpc:2","label":"first_sample","value":{"value":"1200","unit":"rpm"}}}
-> record result
+> {"id":"rpc:3","jsonrpc":"2.0","result":{}}
 < {"jsonrpc":"2.0","id":"rpc:2","result":{"outcome":"done","outputs":{"speed":{"value":"@SPEED@","unit":"rpm","origin":"measured","t":[0,0],"clock":"engine"}}}}

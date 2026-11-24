@@ -49,8 +49,9 @@ mod display_words;
 pub mod document_words;
 mod documents;
 pub use breakpoints::{
-    BreakpointChange, BreakpointError, BreakpointRow, BreakpointTarget, LiveLineChanged,
-    SourceBreakpoints, live_source_row, resolve_source_breakpoints,
+    BreakpointBasis, BreakpointChange, BreakpointError, BreakpointRow, BreakpointTarget,
+    LiveLineChanged, MarkedSource, RunBreakpoints, SourceBreakpoints, live_source_row,
+    resolve_source_breakpoints,
 };
 pub use hbs_debug::{Breakpoint, Breakpoints, NotSettable};
 pub use hbs_plan::Selection as DebugSelection;

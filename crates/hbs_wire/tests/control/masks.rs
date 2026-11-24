@@ -19,10 +19,48 @@ fn only_the_listed_control_fields_change_and_all_other_bytes_stay() {
             "output_parent",
             "data.path",
             "data.run",
-            "bench.path"
+            "bench.path",
+            "start.tests[].path",
+            "start.profile_chain[].path",
+            "start.output_parent",
+            "idle.output_parent",
+            "halted.run",
+            "folder",
+            "project",
+            "interpreter",
+            "revoke.interpreter",
+            "grant.interpreter"
         ]
     );
     for (line, expected) in [
+        (
+            r#"{"method":"run.debug_start","params":{"start":{"tests":[{"path":"a","sha256":"stay"}],"profile_chain":[{"path":"b"}],"output_parent":"c"},"breakpoints":[{"path":["file"]}]}}"#,
+            r#"{"method":"run.debug_start","params":{"start":{"tests":[{"path":"*","sha256":"stay"}],"profile_chain":[{"path":"*"}],"output_parent":"*"},"breakpoints":[{"path":["file"]}]}}"#,
+        ),
+        (
+            r#"{"method":"run.debug_control","params":{"run":"one","token":7}}"#,
+            r#"{"method":"run.debug_control","params":{"run":"*","token":7}}"#,
+        ),
+        (
+            r#"{"method":"run.debug_changed","params":{"run":"one","token":7}}"#,
+            r#"{"method":"run.debug_changed","params":{"run":"*","token":7}}"#,
+        ),
+        (
+            r#"{"method":"bench.manual","params":{"halted":{"run":"a"},"idle":{"output_parent":"b"}}}"#,
+            r#"{"method":"bench.manual","params":{"halted":{"run":"*"},"idle":{"output_parent":"*"}}}"#,
+        ),
+        (
+            r#"{"result":{"session":1,"number":2,"outcome":"done","directory":"a"}}"#,
+            r#"{"result":{"session":1,"number":2,"outcome":"done","directory":"*"}}"#,
+        ),
+        (
+            r#"{"method":"pack.manage","params":{"folder":"a","project":"b","interpreter":"c","revoke":{"interpreter":"d"},"confirmation":"c"}}"#,
+            r#"{"method":"pack.manage","params":{"folder":"*","project":"*","interpreter":"*","revoke":{"interpreter":"*"},"confirmation":"c"}}"#,
+        ),
+        (
+            r#"{"result":{"folder":"a","grant":{"interpreter":"b"},"pin":{},"state":"enabled","place":"user"}}"#,
+            r#"{"result":{"folder":"*","grant":{"interpreter":"*"},"pin":{},"state":"enabled","place":"user"}}"#,
+        ),
         (
             r#"{"method":"bench.connect","params":{"bench":{"path":"bench.toml","sha256":"keep"},"profile_chain":[{"path":"base.toml","sha256":"keep2"}],"other":{"path":"keep3"}}}"#,
             r#"{"method":"bench.connect","params":{"bench":{"path":"*","sha256":"keep"},"profile_chain":[{"path":"*","sha256":"keep2"}],"other":{"path":"keep3"}}}"#,

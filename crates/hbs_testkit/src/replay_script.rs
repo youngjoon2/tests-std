@@ -19,6 +19,8 @@ pub(crate) enum Grip {
 #[derive(Default)]
 pub(crate) struct Request {
     pub(crate) replies: Vec<Vec<u8>>,
+    pub(crate) before_reply: Option<String>,
+    pub(crate) after_reply: Option<String>,
     pub(crate) late: bool,
     pub(crate) fragment: bool,
 }
@@ -77,12 +79,29 @@ impl Script {
                 );
             }
             request.replies.push(reply.to_vec());
+        } else if let Some(argument) = operand(line, "! event") {
+            let (phase, name) = std::str::from_utf8(argument)
+                .ok()
+                .and_then(|s| s.split_once(' '))
+                .ok_or("event requires a phase and a test signal")?;
+            let request = self.requests.last_mut().ok_or("event requires a request")?;
+            let slot = match phase {
+                "before" => &mut request.before_reply,
+                "after" => &mut request.after_reply,
+                _ => return Err("event phase must be before or after"),
+            };
+            if name.is_empty()
+                || name.split_whitespace().count() != 1
+                || slot.replace(name.into()).is_some()
+            {
+                return Err("expected one named signal per reply phase");
+            }
         } else if line == b"! fragment" {
             let req = self
                 .requests
                 .last_mut()
                 .ok_or("fragment requires a reply")?;
-            if req.fragment || req.replies.last().is_none_or(Vec::is_empty) {
+            if req.late || req.fragment || req.replies.last().is_none_or(Vec::is_empty) {
                 return Err("fragment requires a nonempty final reply");
             }
             req.fragment = true;
@@ -110,7 +129,7 @@ impl Script {
                 .requests
                 .last_mut()
                 .ok_or("late needs a request above it")?;
-            if request.late {
+            if request.fragment || request.late {
                 return Err("a request may have only one late directive");
             }
             request.late = true;
@@ -177,4 +196,30 @@ fn exit_code(text: &[u8]) -> Result<u8, &'static str> {
         .map_err(|_| ERROR)?
         .parse()
         .map_err(|_| ERROR)
+}
+
+#[cfg(test)]
+mod timing_directives {
+    use super::Script;
+    #[test]
+    fn fragment_requires_one_nonempty_final_reply_and_excludes_late() {
+        for body in [
+            "! fragment",
+            "> next\n! fragment",
+            "> next\n< \n! fragment",
+            "> next\n< part\n! fragment\n! fragment",
+            "> next\n< part\n! fragment\n< extra",
+            "> next\n< part\n! late\n! fragment",
+            "> next\n< part\n! fragment\n! late",
+        ] {
+            assert!(
+                Script::parse(format!("hbs-transcript 1\n{body}\n! hold\n").as_bytes()).is_err(),
+                "{body}"
+            );
+        }
+        assert!(
+            Script::parse(b"hbs-transcript 1\n> one\n< part\n! fragment\n> two\n< ial\n! hold\n")
+                .is_ok()
+        );
+    }
 }

@@ -98,7 +98,7 @@ pub(super) fn pinned_for_test(
     let entry = record
         .entries
         .into_iter()
-        .find(|t| {
+        .filter(|t| {
             t.pack == pack.manifest.id
                 && t.version == pack.manifest.version
                 && t.place == place
@@ -109,6 +109,7 @@ pub(super) fn pinned_for_test(
                     None => t.digest == pack.digest,
                 }
         })
+        .max_by_key(|t| t.development_folder.is_some())
         .ok_or_else(|| {
             bad(
                 &pack.found.folder,

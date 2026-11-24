@@ -52,6 +52,8 @@ impl Signal {
     }
 }
 
+pub(crate) type DebugReply = Result<(), (control::ErrorKind, String)>;
+
 pub(crate) enum Update {
     Started(control::Started),
     Rejected { error: CliError, message: String },
@@ -60,7 +62,7 @@ pub(crate) enum Update {
     Diagnostic(Vec<u8>),
     DiagnosticFailed,
     Debug(Box<control::DebugChanged>),
-    DebugReply(hbs_rpc::Id, Result<(), String>),
+    DebugReply(hbs_rpc::Id, DebugReply),
 }
 
 #[derive(Default)]

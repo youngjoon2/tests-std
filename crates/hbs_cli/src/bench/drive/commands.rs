@@ -28,6 +28,7 @@ pub(in crate::bench) enum Wake {
 pub(super) struct Host {
     programs: Vec<Program>,
     peers: Vec<Peer>,
+    final_reply: Option<PackProcess>,
     active: Option<Active>,
     opening: Option<(Invocation, BoxFuture<'static, Result<PackProcess, String>>)>,
 }
@@ -36,6 +37,7 @@ impl Host {
         Self {
             programs,
             peers: Vec::new(),
+            final_reply: None,
             active: None,
             opening: None,
         }
@@ -116,22 +118,36 @@ impl Host {
             .as_mut()
             .filter(|a| a.launch.invocation == id)
             .ok_or("command callback is closed")?;
-        let p = self
+        let index = self
             .peers
-            .iter_mut()
-            .find(|p| p.pack == active.launch.pack)
+            .iter()
+            .position(|p| p.pack == active.launch.pack)
             .ok_or("command process is closed")?;
+        let p = &mut self.peers[index];
         use hbs_wire::device::ErrorKind;
         let body = match answer {
+            Answer::Final(terminal) => {
+                use hbs_engine::command::Terminal;
+                let (kind, why) = match &terminal {
+                    Terminal::IdentityMismatch => (ErrorKind::Rejected, "identity_mismatch"),
+                    Terminal::NotSent(d) => (ErrorKind::NotSent, d.kind.as_str()),
+                    Terminal::Unknown(d) => (ErrorKind::OutcomeUnknown, d.kind.as_str()),
+                };
+                let result = p.process.answer(id, ticket, Err((kind, why)));
+                // Detach this parent before the next event can be dispatched. Its
+                // accepted refusal drains concurrently with equipment safing.
+                let mut process = self.peers.swap_remove(index).process;
+                process.close();
+                self.final_reply = Some(process);
+                return result;
+            }
             Answer::Empty => hbs_wire::device::Empty {}
                 .encode()
                 .map_err(|e| format!("{e:?}"))?,
             Answer::Rejected(d) => {
-                return p.process.answer(
-                    id,
-                    ticket,
-                    Err((ErrorKind::Rejected, &format!("{}: {:?}", d.kind, d.text))),
-                );
+                return p
+                    .process
+                    .answer(id, ticket, Err((ErrorKind::Rejected, &d.kind)));
             }
             Answer::Invoked(reply) => {
                 let failure = match &reply {
@@ -144,7 +160,7 @@ impl Host {
                     return p.process.answer(
                         id,
                         ticket,
-                        Err((kind, &format!("{}: {:?}", detail.kind, detail.text))),
+                        Err((kind, detail.text.as_deref().unwrap_or(&detail.kind))),
                     );
                 }
                 if let CallReply::Done { values } = &reply {
@@ -159,6 +175,11 @@ impl Host {
             }
         };
         p.process.answer(id, ticket, Ok(&body))
+    }
+    pub(super) fn finish_round(&mut self) {
+        if let Some(process) = self.final_reply.take() {
+            process.reap_closed(crate::HostLimits::PRODUCT.reap);
+        }
     }
     fn retire(&mut self, id: Invocation, close: bool) {
         if self
@@ -183,7 +204,34 @@ impl Host {
 }
 impl Drive<'_, '_, '_> {
     pub(super) fn command_effect(&mut self, effect: Effect, now: Nanos) -> Result<(), CliError> {
+        let terminal = matches!(
+            &effect,
+            Effect::Answer {
+                answer: Answer::Final(_),
+                ..
+            }
+        ) || (self.record_error.is_some()
+            && matches!(
+                &effect,
+                Effect::Answer {
+                    answer: Answer::Empty,
+                    ..
+                }
+            ));
         let (id, result) = match effect {
+            Effect::Launch(_) if self.record_error.is_some() => return Ok(()),
+            Effect::Answer {
+                invocation,
+                ticket,
+                answer: Answer::Empty,
+            } if self.record_error.is_some() => {
+                let answer =
+                    Answer::Final(hbs_engine::command::Terminal::NotSent(hbs_schema::Detail {
+                        kind: "record_failed".into(),
+                        text: None,
+                    }));
+                (invocation, self.commands.answer(invocation, ticket, answer))
+            }
             Effect::Launch(l) => {
                 let id = l.invocation;
                 (id, self.commands.start(l, now))
@@ -198,7 +246,9 @@ impl Drive<'_, '_, '_> {
                 return Ok(());
             }
         };
-        if let Err(detail) = result {
+        if let Err(detail) = result
+            && !terminal
+        {
             self.command_finished(id, values::lost(UnknownCause::Io, detail), true, now)?;
         }
         Ok(())
@@ -225,12 +275,13 @@ impl Drive<'_, '_, '_> {
             .ok_or_else(|| error("만료할 코드 명령 없음"))?
             .launch
             .invocation;
-        self.command_finished(
-            id,
-            values::lost(UnknownCause::Deadline, "command deadline elapsed".into()),
-            true,
+        // Let the engine settle the outstanding callback and enqueue its terminal
+        // reply before retiring the process that owns that request.
+        self.input(hbs_engine::Input::Command(Box::new(Input::Finished {
+            invocation: id,
+            reply: values::lost(UnknownCause::Deadline, "command deadline elapsed".into()),
             now,
-        )
+        })))
     }
     pub(super) fn command_event(&mut self, wake: Wake, now: Nanos) -> Result<(), CliError> {
         match wake {

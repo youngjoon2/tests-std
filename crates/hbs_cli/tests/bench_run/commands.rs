@@ -3,8 +3,8 @@ use super::*;
 use hbs_catalog::PackPlace;
 use hbs_machine_store::read::TrustEntry;
 
-const COMMAND: &str = "uses demo.fan cooler\n\ntest External sample\n  expect call sample.spin_sample fan=cooler delay=2ms in 1100 rpm .. 1300 rpm\n";
-const MANIFEST: &str = r#"id = "sample"
+pub(super) const COMMAND: &str = "uses demo.fan cooler\n\ntest External sample\n  expect call sample.spin_sample fan=cooler delay=2ms in 1100 rpm .. 1300 rpm\n";
+pub(super) const MANIFEST: &str = r#"id = "sample"
 version = "1.0.0"
 host_api = "^1"
 license = "MIT"
@@ -20,7 +20,7 @@ effects = ["observe"]
 sim = "host_only"
 "#;
 
-fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
+pub(super) fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
     let folder = case.project.join(".hbstudio/packs/sample");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("pack.toml"), manifest).unwrap();
@@ -116,36 +116,49 @@ fn compare(reported: &str, expected: ExitCode) {
             "{lines:?}"
         );
     }
-    let journal = fs::read_to_string(journal).unwrap();
-    let mut requests = journal.lines();
-    assert!(
-        requests
+    let received = fs::read_to_string(journal).unwrap();
+    let mut rows = received.lines();
+    let script = include_str!("../../../../fixtures/s5/control/bench-command.transcript");
+    let mut expected = script.lines().filter_map(|l| l.strip_prefix("> "));
+    let manifest = case.project.join(".hbstudio/packs/sample");
+    let digest = hbs_files::executable_pack::Files::for_install(&manifest)
+        .unwrap()
+        .digest;
+    let init = hbs_wire::device::mask_transcript_line(rows.next().unwrap()).unwrap();
+    assert_eq!(
+        init,
+        expected.next().unwrap().replace("@HASH@", digest.hex())
+    );
+    let run = rows.next().unwrap();
+    let msg = hbs_rpc::Message::parse(run.as_bytes()).unwrap();
+    let body =
+        <hbs_wire::command::Run as hbs_wire::device::Body>::decode(msg.field("params").unwrap())
+            .unwrap()
+            .value;
+    assert!((1..=hbs_cli::CALL_DEADLINE_MS).contains(&body.deadline_ms));
+    assert_eq!(
+        run,
+        expected
             .next()
             .unwrap()
-            .contains(support::command_sample("initialize"))
+            .replace("@REMAINING_MS@", &body.deadline_ms.to_string())
     );
-    let run = requests.next().unwrap();
-    assert!(
-        run.contains(support::command_sample("run"))
-            && run.contains(support::command_sample("roles"))
-            && run.contains(support::command_sample("command")),
-        "{run}"
-    );
-    let invoke = requests.next().unwrap();
-    assert!(
-        invoke.contains(support::command_sample("invoke-id"))
-            && invoke.contains(support::command_sample("speed"))
-            && invoke.contains(support::command_sample("measured")),
-        "{invoke}"
-    );
-    for id in ["rpc:2", "rpc:3"] {
-        let line = requests.next().unwrap();
-        assert!(
-            line.contains(id) && line.contains(support::command_sample("empty")),
-            "{line}"
-        );
-    }
-    assert!(requests.next().is_none(), "{journal}");
+    let invoke = rows.next().unwrap();
+    let msg = hbs_rpc::Message::parse(invoke.as_bytes()).unwrap();
+    let value =
+        <hbs_wire::device::Invoked as hbs_wire::device::Body>::decode(msg.field("result").unwrap())
+            .unwrap()
+            .value;
+    let sample = &value.values[0].1;
+    let lower = sample.t.earliest.unwrap();
+    assert!(lower <= sample.t.latest);
+    let wanted = expected
+        .next()
+        .unwrap()
+        .replace("@EARLIEST@", &lower.0.to_string())
+        .replace("@LATEST@", &sample.t.latest.0.to_string());
+    assert_eq!(invoke, wanted);
+    assert_eq!(rows.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
     let bytes = fs::read_to_string(case.folder.join("command.bytes")).unwrap();
     assert_eq!(
         bytes.lines().skip(1).collect::<Vec<_>>(),
@@ -244,9 +257,12 @@ fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode
     let exe = folder.join("debugger.exe");
     fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
     let bytes = fs::read(&exe).unwrap();
+    let layout = include_bytes!("../../../../fixtures/s5/debugger/target-layout.toml");
+    fs::write(folder.join("target.toml"), layout).unwrap();
     let digest = hbs_files::pack_digest(&[
         ("pack.toml".into(), hbs_files::digest(manifest)),
         ("debugger.exe".into(), hbs_files::digest(&bytes)),
+        ("target.toml".into(), hbs_files::digest(layout)),
     ]);
     let proj = case.project.join("hbstudio.toml");
     fs::write(
@@ -455,4 +471,140 @@ pub(super) fn can_bench(case: &Case, port: u16) -> PathBuf {
     let bench = case.project.join("example.bench.toml");
     fs::write(&bench,format!("schema=1\nname='example'\n[device.controller]\ndriver='example.slcan_can'\naddress='tcp:127.0.0.1:{}'\n[wiring]\nbus='controller'\n",port)).unwrap();
     bench
+}
+
+#[test]
+fn a_callback_identity_mismatch_refuses_the_pack_and_only_end_safety_reaches_the_board() {
+    if support::supervised(
+        "bench_run::commands::a_callback_identity_mismatch_refuses_the_pack_and_only_end_safety_reaches_the_board",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let device_pack = case.project.join(".hbstudio/packs/demo");
+    let kind = device_pack.join("types/fan.type.toml");
+    let input = fs::read_to_string(&kind).unwrap();
+    fs::write(
+        &kind,
+        input
+            .replace("effect = \"setpoint\"", "effect = \"destructive\"")
+            .replace("limit = \"speed\"\n", ""),
+    )
+    .unwrap();
+    let profile = case.project.join("duts/rig_a.dut.toml");
+    let mut dut = fs::read_to_string(&profile).unwrap();
+    dut.push_str("\n[identify]\ncheck = ['cooler.speed == 100 rpm']\n");
+    fs::write(&profile, dut).unwrap();
+    case.permit();
+    let manifest = MANIFEST.replace(
+        "effects = [\"observe\"]",
+        "effects = [\"destructive\", \"energize\", \"observe\"]",
+    );
+    let journal = install_pack(&case, &manifest, "1200");
+    let command_pack = journal.parent().unwrap();
+    let command_hash = hbs_files::executable_pack::Files::for_install(command_pack)
+        .unwrap()
+        .digest;
+    let device_hash = hbs_files::executable_pack::Files::for_install(&device_pack)
+        .unwrap()
+        .digest;
+    let mut trust = hbs_machine_store::read::TrustReader::open(case.root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap();
+    let entry = trust
+        .entries
+        .iter_mut()
+        .find(|e| e.pack == type_name("demo"))
+        .unwrap();
+    entry.digest = device_hash;
+    let evidence = m::ConformanceResult {
+        key: m::ConformanceKey {
+            pack: entry.pack.clone(),
+            version: entry.version,
+            pack_digest: entry.digest.clone(),
+            driver: type_name("demo.fan_ascii"),
+        },
+        capabilities: vec![m::CapabilityLevel {
+            capability: name("safety_eof"),
+            level: m::ConformanceLevel::SelfSimulation,
+        }],
+    };
+    f::write_trust(&case.root, &trust).unwrap();
+    m::MachineStore::open_writer(case.root.clone())
+        .unwrap()
+        .record_conformance(evidence)
+        .unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(&command_pack.join("sample.exe")),
+        include_str!("../../../../fixtures/s5/control/callback-identity.peer")
+            .replace("@HASH@", command_hash.hex()),
+    )
+    .unwrap();
+    let bytes = case.folder.join("callback-identity.bytes");
+    let peer = hbs_testkit::loopback_lines(
+        vec![
+            ("ID?\n", "DEMO,EXAMPLE0001\n"),
+            ("SPEED?\n", "200\n"),
+            ("STOP\n", ""),
+            ("STATE?\n", "STOPPED\n"),
+        ],
+        "KICK\n",
+        &bytes,
+        Duration::from_secs(30),
+    );
+    let req = case.request(
+        peer.port(),
+        &format!("{COMMAND}  cooler.start\n\ntest Next\n  cooler.start\n"),
+        "callback-identity",
+    );
+    let (_, err) = case.run(&req, ExitCode::Errored);
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(bytes)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        ["ID?", "SPEED?", "STOP", "STATE?"],
+        "{err}"
+    );
+    let lines = support::record_lines(&support::run_folder(&req.run.out));
+    assert!(
+        lines.iter().any(|l| l.contains("identity_mismatch")
+            && l.contains("set_speed")
+            && l.contains("100")
+            && l.contains("200")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("identity_mismatch") && l.contains("fault")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("end_state") && l.contains("cooler") && l.contains("confirmed")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("stopped_on_error")),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains("Next") && l.contains("enter")),
+        "{lines:#?}"
+    );
+    let peer_log = fs::read_to_string(journal).unwrap();
+    assert!(
+        peer_log.lines().any(|l| l.contains("check")
+            && l.contains("rejected")
+            && l.contains("identity_mismatch")),
+        "{peer_log}"
+    );
 }

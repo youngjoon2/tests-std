@@ -165,13 +165,18 @@ impl Run {
             .manual
             .take()
             .ok_or_else(|| unexpected("missing manual request"))?;
-        if let Some(action) = &mut active.action
-            && matches!(
-                action.advance(self, cx, Owner::Manual, out)?,
-                CommandProgress::Refused
-            )
-        {
-            return Ok(());
+        if let Some(action) = &mut active.action {
+            match action.advance(self, cx, Owner::Manual, out)? {
+                CommandProgress::Refused => return Ok(()),
+                CommandProgress::IdentityMismatch => {
+                    self.emergency = Some(Detail {
+                        kind: "identity_mismatch".into(),
+                        text: None,
+                    });
+                    return Ok(());
+                }
+                CommandProgress::Waiting => {}
+            }
         }
         self.manual = Some(active);
         Ok(())

@@ -11,27 +11,7 @@ pub(crate) fn severity(value: Severity) -> &'static str {
 }
 pub(crate) use hbs_workspace::value_text as value;
 pub(crate) fn value_type(value: &ValueType, units: &UnitTable) -> String {
-    match value {
-        ValueType::Quantity(dimension) => units
-            .dimension_name(dimension)
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("이 버전이 모르는 값 {dimension:?}")),
-        ValueType::Int => "int".to_owned(),
-        ValueType::Bool => "bool".to_owned(),
-        ValueType::Text => "text".to_owned(),
-        ValueType::Bytes => "bytes".to_owned(),
-        ValueType::Address => "address".to_owned(),
-        ValueType::Path => "path".to_owned(),
-        ValueType::Image => "image".to_owned(),
-        ValueType::Unit => "unit".to_owned(),
-        ValueType::Role(name) => format!("role {}", name.as_str()),
-        ValueType::Enum(names) => names
-            .iter()
-            .map(|name| name.as_str())
-            .collect::<Vec<_>>()
-            .join(" | "),
-        other => format!("이 버전이 모르는 값 {other:?}"),
-    }
+    value.declaration(units)
 }
 fn bound(source: hbs_bench::BoundSource) -> &'static str {
     match source {

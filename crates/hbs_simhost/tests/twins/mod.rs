@@ -873,3 +873,57 @@ fn a_reading_takes_the_arguments_its_parameters_declare() {
         crate::support::eof_without_plans(&["d1"]).as_bytes()
     );
 }
+
+#[test]
+fn debugger_state_vector_checks_both_readings_and_closes_the_twin() {
+    if supervised("twins::debugger_state_vector_checks_both_readings_and_closes_the_twin") {
+        return;
+    }
+    let case = case_folder();
+    let mut simulator = Simulator::on(&case, &ecu_a());
+    let opened = endpoints(&mut simulator, &["probe"]);
+    assert_eq!(opened[0].type_id, "debugger@1");
+    let stored: SafePlanStored =
+        result(&simulator.send(Method::DeviceSafePlan, &plan_on("d1", 1, &["halt"], "twin")));
+    assert_eq!(stored.stored, 1);
+    let vector = include_str!("../../../../conformance/debugger@1.vectors");
+    let body = vector
+        .trim_end()
+        .strip_prefix("hbs-vectors 1\nvector|debugger_state|debugger@1|base|*\nhandshake|1\nopen\ncheck-open\n")
+        .unwrap()
+        .strip_suffix("\nclose\nend")
+        .unwrap();
+    for check in body.lines().collect::<Vec<_>>().chunks(3) {
+        let [action, reading, "twin"] = check else {
+            panic!("incomplete vector checkpoint: {check:?}")
+        };
+        let verb = action.strip_prefix("invoke|verb|").unwrap();
+        let name = reading.strip_prefix("invoke|reading|").unwrap();
+        assert_eq!(name, "state");
+        done(
+            &simulator.send(Method::DeviceInvoke, &on_twin(call("d1", verb, &[]))),
+            verb,
+        );
+        let value: Invoked =
+            result(&simulator.send(Method::DeviceInvoke, &on_twin(call("d1", name, &[]))));
+        assert_eq!(value.outcome, Known::Known(Outcome::Done));
+        assert_eq!(value.values.len(), 1);
+        assert_eq!(value.values[0].0, name);
+        assert_eq!(
+            value.values[0].1.origin,
+            Known::Known(hbs_schema::Origin::Measured)
+        );
+        assert_eq!(value.values[0].1.clock, Known::Known(ClockName::Virtual));
+        assert_eq!(value.values[0].1.value.get(), "\"halted\"");
+    }
+    let _: hbs_wire::device::Empty = result(&simulator.send(
+        Method::DeviceClose,
+        &hbs_wire::device::Close {
+            device: "d1".into(),
+        },
+    ));
+    let finished = simulator.finish();
+    assert_eq!(finished.code, Some(0));
+    assert!(finished.unexpected().is_empty());
+    assert_eq!(finished.stderr(), b"hbs-sim: eof-safe end\n");
+}

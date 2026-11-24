@@ -52,6 +52,12 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("run.debug_changed", Up, Notification, MessageClass::Normal),
             ("bench.manual", Down, Request, MessageClass::Normal),
             ("bench.monitor", Up, Notification, MessageClass::Normal),
+            (
+                "bench.monitor_credit",
+                Down,
+                Notification,
+                MessageClass::Flow
+            ),
             ("bench.observe", Down, Request, MessageClass::Normal),
             ("pack.manage", Down, Request, MessageClass::Normal),
         ]
@@ -122,6 +128,103 @@ fn response_and_frame_tables_preserve_their_distinctions() {
     table!(
         ChannelOutcome,
         ["confirmed", "commanded", "failed", "unknown"]
+    );
+    table!(
+        DebugOperation,
+        [
+            "continue",
+            "step-over",
+            "step-in",
+            "step-out",
+            "pause",
+            "stop",
+            "keep-paused",
+            "replace-breakpoints"
+        ]
+    );
+    table!(
+        DebugState,
+        [
+            "running",
+            "at-breakpoint",
+            "paused",
+            "at-failure",
+            "stop-requested",
+            "ended"
+        ]
+    );
+    table!(
+        PackOperation,
+        ["inspect", "install", "enable", "disable", "develop"]
+    );
+    table!(ReportPlace, ["input", "product", "user", "project"]);
+    table!(
+        ReportState,
+        [
+            "product",
+            "product_unverified",
+            "enabled",
+            "not_enabled",
+            "changed",
+            "development",
+            "unavailable"
+        ]
+    );
+    table!(VerificationLevel, ["declared", "self_simulation"]);
+    table!(PackConflict, ["conflict", "ambiguous_pin"]);
+    table!(
+        DigestExclusion,
+        [
+            "external_code",
+            "site_packages",
+            "interpreter",
+            "vendor_dll",
+            "equipment"
+        ]
+    );
+    table!(
+        EvidenceSource,
+        [
+            "manual_session",
+            "bench_file",
+            "profile",
+            "driver_declaration",
+            "engine",
+            "bench_driver",
+            "file",
+            "host_record"
+        ]
+    );
+    table!(EvidenceAbsence, ["file_missing", "file_unreadable"]);
+    table!(
+        DiscoveryIssueKind,
+        [
+            "transport_missing",
+            "transport_mismatch",
+            "transport_unknown",
+            "usb_identity",
+            "serial_form",
+            "com_number_range",
+            "tcp_form",
+            "host_name",
+            "ipv6_host",
+            "host_form",
+            "ipv4_form",
+            "port_form",
+            "port_range",
+            "interface_os_error",
+            "interface_property",
+            "interface_unavailable"
+        ]
+    );
+    table!(
+        MonitorIssueKind,
+        [
+            "read_unavailable",
+            "unknown_stream",
+            "stream_order",
+            "raw_item"
+        ]
     );
     table!(FrameKind, ["test", "group", "step"]);
     table!(StartKind, ["started", "not_started"]);

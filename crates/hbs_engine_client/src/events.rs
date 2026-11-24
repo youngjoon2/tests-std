@@ -68,25 +68,33 @@ impl ControlEvents {
         if let Some(transition) = transition {
             transition.finish().await;
         }
-        let event = self.decode(&message);
-        match event {
-            Ok(ClientEvent::Progress(progress)) => {
-                let credit = requests::notify(
-                    &self.session,
-                    c::Method::Credit,
-                    &c::Credit {
-                        run: progress.run.clone(),
-                    },
-                );
-                match credit.await {
-                    Ok(()) => Ok(Some(ClientEvent::Progress(progress))),
-                    Err(ClientError::Transport(error)) => {
-                        self.end(EngineEnd::Transport(EndReason::Fault(error)))
-                    }
-                    Err(error) => self.protocol(error),
-                }
+        let event = match self.decode(&message) {
+            Ok(event) => event,
+            Err(error) => return self.protocol(error),
+        };
+        let credit = match &event {
+            ClientEvent::Progress(progress) => requests::notify(
+                &self.session,
+                c::Method::Credit,
+                &c::Credit {
+                    run: progress.run.clone(),
+                },
+            ),
+            ClientEvent::Monitor(batch) => requests::notify(
+                &self.session,
+                c::Method::MonitorCredit,
+                &c::MonitorCredit {
+                    session: batch.session,
+                    sequence: batch.sequence,
+                },
+            ),
+            _ => return Ok(Some(event)),
+        };
+        match credit.await {
+            Ok(()) => Ok(Some(event)),
+            Err(ClientError::Transport(error)) => {
+                self.end(EngineEnd::Transport(EndReason::Fault(error)))
             }
-            Ok(event) => Ok(Some(event)),
             Err(error) => self.protocol(error),
         }
     }

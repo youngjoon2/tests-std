@@ -1,0 +1,22 @@
+{
+  "store_revision": 1,
+  "intentions": [],
+  "bus_opens": [{
+    "lock_address": "tcp:192.0.2.1:1234",
+    "bus_unit": 7,
+    "bench_name": "example",
+    "device_name": "fan",
+    "driver_name": "example.fan",
+    "listed_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "type_source_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "open_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "owner": {
+      "session_label": "EXAMPLE_SESSION",
+      "engine_process": {"process_number": 100, "birth_marker": 1000},
+      "adapter_processes": [{"process_number": 101, "birth_marker": 1001, "eof_bound_millis": 5000}]
+    },
+    "expected_clues": [["serial","EXAMPLE0001"]],
+    "open_target_values": [["bus","3"]],
+    "bound_positions": [["aux","off"],["probe",null]]
+  }]
+}

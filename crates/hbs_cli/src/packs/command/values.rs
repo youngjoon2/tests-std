@@ -43,23 +43,21 @@ pub(crate) fn callback<'a>(
     role_type: impl Fn(&Name) -> Option<&'a hbs_schema::TypeId>,
 ) -> Result<Callback, String> {
     hbs_link::command::bind_callback(body, launch, reg.units(), |actual, member, raw_args| {
-        let actual_type = role_type(actual).ok_or("callback role is not open")?;
-        let kind = reg
-            .type_by_id(actual_type)
-            .ok_or("callback type not present")?;
+        let actual_type = role_type(actual).ok_or("role_not_open")?;
+        let kind = reg.type_by_id(actual_type).ok_or("unknown_type")?;
         let params = kind
             .verb(member)
             .map(|v| &v.params)
             .or_else(|| kind.reading(member).map(|r| &r.params))
-            .ok_or("unknown callback member")?;
+            .ok_or("unknown_member")?;
         let mut args = Vec::new();
         for (key, raw) in raw_args {
             let p = params
                 .iter()
                 .find(|p| p.name.as_str() == key)
-                .ok_or("undeclared callback parameter")?;
+                .ok_or("unknown_parameter")?;
             let v = device::arg_from_wire(&raw, &p.value_type, reg.units())
-                .map_err(|e| format!("{e:?}"))?;
+                .map_err(|_| "invalid_value")?;
             args.push((p.name.clone(), v));
         }
         Ok(args)
@@ -88,7 +86,7 @@ pub(crate) fn lost(cause: UnknownCause, detail: String) -> CallReply {
     CallReply::Unknown {
         cause,
         detail: Detail {
-            kind: "command-unavailable".into(),
+            kind: cause.as_str().into(),
             text: Some(detail),
         },
     }
@@ -112,7 +110,10 @@ pub(crate) fn finished(
         }
         let d = Detail {
             kind: "command-outcome".into(),
-            text: Some(format!("{:?}", done.outcome)),
+            text: Some(match &done.outcome {
+                Known::Known(k) => k.as_str().into(),
+                Known::Unrecognized(raw) => raw.clone(),
+            }),
         };
         return match done.outcome {
             Known::Known(Outcome::Rejected) => Ok(CallReply::AdapterRejected { detail: d }),
@@ -195,4 +196,27 @@ pub(crate) fn finished(
         });
     }
     Ok(CallReply::Done { values })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn command_timeout_is_the_remaining_positive_interval_rounded_up_in_milliseconds() {
+        let launch = Launch {
+            invocation: hbs_engine::command::Invocation(7),
+            pack: hbs_schema::TypeName::new("sample").unwrap(),
+            command: hbs_catalog::CommandId {
+                name: hbs_schema::TypeName::new("sample.spin_sample").unwrap(),
+                major: Some(1),
+            },
+            args: Vec::new(),
+            roles: Vec::new(),
+            deadline: Nanos(3_000_001),
+        };
+        for (now, ms) in [(0, 4), (1, 3), (1_000_000, 3), (3_000_000, 1)] {
+            assert_eq!(run(&launch, Nanos(now)).unwrap().deadline_ms, ms);
+        }
+        assert!(run(&launch, launch.deadline).is_err());
+    }
 }

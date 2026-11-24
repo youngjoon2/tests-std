@@ -478,6 +478,7 @@ pub(crate) struct CommandAction(Action);
 pub(crate) enum CommandProgress {
     Waiting,
     Refused,
+    IdentityMismatch,
 }
 impl CommandAction {
     pub(crate) fn manual(
@@ -516,33 +517,56 @@ impl CommandAction {
         role: &Name,
         member: &Name,
         args: Vec<(Name, Value)>,
-        step: &StepRef,
-        effects: &[hbs_schema::EffectClass],
+        active: &crate::command::Active,
+        out: &mut Vec<Effect>,
     ) -> Result<Self, hbs_schema::Detail> {
-        let why = |s| crate::command::reason("rejected", s);
+        let why = |kind: &str| hbs_schema::Detail {
+            kind: kind.into(),
+            text: None,
+        };
         let ask = cx
             .ask(&run.opened, run.session.as_ref(), role)
-            .map_err(|_| why("callback role is unavailable"))?;
+            .map_err(|_| why("role_unavailable"))?;
         let verb = ask
             .kind
             .verb(member)
-            .ok_or_else(|| why("undeclared callback verb"))?;
-        let args = crate::command::prepare(&verb.params, &args)?;
-        let admitted = guard::admit(&ask, verb, None, &args, Some(step), run.identified)
-            .map_err(|e| crate::command::reason("rejected", &format!("{e:?}")))?;
-        if !effects.contains(&admitted.effect()) {
-            return Err(why("callback effect is outside the command declaration"));
+            .ok_or_else(|| why("undeclared_member"))?;
+        let line = ActionLine {
+            site: ActionSite::Script(active.step.clone()),
+            role: role.clone(),
+            verb: member.clone(),
+            args: crate::command::ordered_args(&verb.params, &args)?,
+            release: false,
+        };
+        let result = guard::admit(
+            &ask,
+            verb,
+            None,
+            &line.args,
+            Some(&active.step),
+            run.identified,
+        )
+        .and_then(|admitted| {
+            if active.effects.contains(&admitted.effect()) {
+                Ok(admitted)
+            } else {
+                Err(guard::Refusal::Refused(RefusalError::EffectRefused {
+                    effect: admitted.effect(),
+                }))
+            }
+        });
+        match result {
+            Ok(admitted) => Ok(Self(Action {
+                line,
+                state: Acting::Admitted(admitted),
+            })),
+            Err(guard::Refusal::Refused(error)) => {
+                let detail = why(error.as_str());
+                refused_action(out, cx, run.now, &line, error);
+                Err(detail)
+            }
+            Err(guard::Refusal::Undeclared) => Err(why("undeclared_member")),
         }
-        Ok(Self(Action {
-            line: ActionLine {
-                site: ActionSite::Script(step.clone()),
-                role: role.clone(),
-                verb: member.clone(),
-                args,
-                release: false,
-            },
-            state: Acting::Admitted(admitted),
-        }))
     }
     pub(crate) fn advance(
         &mut self,
@@ -555,7 +579,8 @@ impl CommandAction {
             match action_step(run, cx, &mut self.0, owner, out)? {
                 Progress::Again => continue,
                 Progress::Waiting => return Ok(CommandProgress::Waiting),
-                Progress::Refused | Progress::Mismatch => return Ok(CommandProgress::Refused),
+                Progress::Refused => return Ok(CommandProgress::Refused),
+                Progress::Mismatch => return Ok(CommandProgress::IdentityMismatch),
             }
         }
     }
@@ -1014,6 +1039,17 @@ pub(crate) fn step(
     walk: &mut Walk,
     out: &mut Vec<Effect>,
 ) -> Result<Stepped, EngineError> {
+    // A failure held at the debugger occurred before the operator's Stop. Unwind
+    // its scope with that verdict before applying Stop to any remaining work.
+    if !run.control.paused
+        && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
+        && let Some((why, current)) = section.debug_failure.take()
+    {
+        if !section.frames.is_empty() && !run_stop(run, cx, section, ctx, why, current, out)? {
+            done(section);
+        }
+        return Ok(Stepped::On);
+    }
     if run.control.stops != 0 {
         if matches!(walk.at, FileAt::Begin) {
             return Ok(Stepped::Over);
@@ -1025,7 +1061,7 @@ pub(crate) fn step(
             run_stop(run, cx, section, ctx, Stop::Error, None, out)?;
         }
         if let FileAt::Tests(tests) = &mut walk.at {
-            if tests.test.is_none() {
+            if tests.test.is_none() && !tests.failed {
                 tests.next = tests.chosen.len();
             }
             if let Some(test) = &mut tests.test
@@ -1064,18 +1100,6 @@ pub(crate) fn step(
         if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
             run.control.paused = false;
             run.control.pause_requested = false;
-        }
-        return Ok(Stepped::On);
-    }
-    if !run.control.paused
-        && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
-        && let Some((why, current)) = section.debug_failure.take()
-    {
-        if run.control.stops == 0
-            && !section.frames.is_empty()
-            && !run_stop(run, cx, section, ctx, why, current, out)?
-        {
-            done(section);
         }
         return Ok(Stepped::On);
     }
@@ -4307,12 +4331,6 @@ fn identify(
             Ok(Progress::Again)
         }
         Identity::Mismatch(note) => {
-            if matches!(action.line.site, ActionSite::Manual(..)) {
-                run.emergency = Some(crate::session::reason(
-                    "identity_mismatch",
-                    "manual action read a different DUT identity",
-                ));
-            }
             refused_action(
                 out,
                 cx,
@@ -5063,7 +5081,7 @@ pub(crate) fn command_ended(
         let cause = match reply {
             CallReply::Unknown { cause, detail } => hbs_schema::Detail {
                 kind: cause.as_str().into(),
-                text: Some(format!("{} {:?}", detail.kind, detail.text)),
+                text: detail.text.clone().or_else(|| Some(detail.kind.clone())),
             },
             CallReply::DeviceRejected { detail }
             | CallReply::AdapterRejected { detail }

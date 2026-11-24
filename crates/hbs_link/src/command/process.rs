@@ -94,7 +94,7 @@ impl PackProcess {
                 reply=hello=>break reply.map_err(|e|format!("{e:?}"))?,
                 event=events.next().fuse()=>match event{
                     Some(Event::Message(message))=>{
-                        if let MessageKind::Request{id,..}=&message.kind {refusal(&connection,id,ErrorKind::Rejected,"command not active")?;}
+                        if let MessageKind::Request{id,..}=&message.kind {refusal(&connection,id,ErrorKind::Rejected,"parent_closed")?;}
                     }
                     Some(Event::Ended(reason))=>return Err(format!("{reason:?}")),
                     None=>return Err("command handshake stream closed".into()),
@@ -246,6 +246,11 @@ impl PackProcess {
             }
         }
         Ok(())
+    }
+    /// Keep the owned tree alive while the writer drains the final reply.
+    /// At the limit, dropping the connection terminates an uncooperative pack.
+    pub fn reap_closed(self, limit: std::time::Duration) {
+        self.connection.reap_within(limit);
     }
     pub fn close(&mut self) {
         if let Some((id, _)) = self.pending.take() {

@@ -307,3 +307,323 @@ fn manual_eof_cancels_the_actual_inflight_call_then_uses_the_saved_safe_plan() {
     ));
     assert!(!engine.manual_pending());
 }
+
+#[test]
+fn manual_device_and_adapter_refusals_preserve_the_distinct_result_and_release_the_request() {
+    use hbs_record::LineOutcome;
+    let detail = hbs_schema::Detail {
+        kind: "injected".into(),
+        text: Some("EXAMPLE_REFUSAL".into()),
+    };
+    for (reply, expected) in [
+        (
+            CallReply::DeviceRejected {
+                detail: detail.clone(),
+            },
+            LineOutcome::DeviceRejected,
+        ),
+        (
+            CallReply::AdapterRejected {
+                detail: detail.clone(),
+            },
+            LineOutcome::AdapterRejected,
+        ),
+        (
+            CallReply::Failed {
+                detail: detail.clone(),
+            },
+            LineOutcome::Failed,
+        ),
+    ] {
+        let (engine, _) = interactive_wait();
+        let mut engine = opened_in(engine, description());
+        arm_with_readback(&mut engine, Nanos(0));
+        let sent = engine
+            .handle(Input::Manual(Box::new(set(12, Nanos(1)))))
+            .unwrap();
+        let serial = only_call(&sent, "set");
+        let effects = engine
+            .handle(Input::Reply {
+                serial,
+                reply,
+                at: TimeSpan {
+                    start: Nanos(1),
+                    end: Nanos(2),
+                },
+            })
+            .unwrap();
+        let rows: Vec<_> = effects
+            .iter()
+            .filter_map(|e| {
+                if let Effect::Record(EventBody::Manual(m)) = e {
+                    Some(m)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let [row] = rows.as_slice() else {
+            panic!("{effects:?}")
+        };
+        assert!(
+            matches!(&row.outcome,ManualOutcome::Issued{outcome,detail:Some(d)} if *outcome == expected && d == &detail)
+        );
+        assert!(!engine.manual_pending());
+        assert!(!effects.iter().any(|e| matches!(e, Effect::Call { .. })));
+        assert_eq!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::Safety(SafetyEffect::Safe { .. }))),
+            expected == LineOutcome::Failed
+        );
+    }
+}
+
+#[test]
+fn manual_energize_journal_failure_never_dispatches_the_intended_call() {
+    let (engine, _) = interactive_wait();
+    let mut engine = opened_in(engine, description());
+    arm_with_readback(&mut engine, Nanos(0));
+    let req = hbs_engine::manual::Request {
+        member: ManualMember::Verb(name("on")),
+        args: vec![],
+        ..set(12, Nanos(1))
+    };
+    let effects = engine.handle(Input::Manual(Box::new(req))).unwrap();
+    let serial = only_call(&effects, "setpoint");
+    let pending = engine
+        .handle(Input::Reply {
+            serial,
+            reply: CallReply::Done {
+                values: vec![
+                    field("voltage", Value::Quantity(volts(12, 0))),
+                    field("limit", Value::Quantity(amps(2, 0))),
+                ],
+            },
+            at: TimeSpan {
+                start: Nanos(1),
+                end: Nanos(2),
+            },
+        })
+        .unwrap();
+    assert!(!pending.iter().any(|e| matches!(e, Effect::Call { .. })));
+    let serial = pending
+        .iter()
+        .find_map(|e| match e {
+            Effect::Safety(SafetyEffect::Journal {
+                change: JournalChange::Intend(_),
+                serial,
+                ..
+            }) => Some(*serial),
+            _ => None,
+        })
+        .unwrap();
+    let detail = hbs_schema::Detail {
+        kind: "io".into(),
+        text: Some("EXAMPLE_WRITE".into()),
+    };
+    let safety = send(
+        &mut engine,
+        SafetyInput::JournalResult {
+            serial,
+            now: Nanos(3),
+            result: Err(detail.clone()),
+        },
+    );
+    assert!(!safety.iter().any(|e| matches!(e, Effect::Call { .. })));
+    assert!(
+        safety.iter().any(
+            |e| matches!(e,Effect::Record(EventBody::JournalFailure(f)) if f.detail == detail)
+        )
+    );
+    assert!(safety.iter().any(|e| matches!(e,Effect::Record(EventBody::Manual(m)) if matches!(m.outcome,ManualOutcome::Issued{outcome:hbs_record::LineOutcome::NotSent,..}))));
+    assert!(safety.iter().any(
+        |e| matches!(e,Effect::Safety(SafetyEffect::Safe{device,..}) if device==&name("psu"))
+    ));
+    assert!(!engine.manual_pending());
+}
+
+#[test]
+fn manual_mutations_in_a_running_body_or_during_end_safety_cannot_reach_a_device() {
+    let (engine, plan) = interactive_wait();
+    let mut engine = opened_in(engine, description());
+    arm_with_readback(&mut engine, Nanos(0));
+    engine.select_bench_run(plan).unwrap();
+    let running = start_test(&mut engine, Nanos(1));
+    assert!(
+        running
+            .iter()
+            .any(|e| matches!(e, Effect::WaitUntil { .. }))
+    );
+    assert!(
+        engine
+            .handle(Input::Manual(Box::new(set(12, Nanos(2)))))
+            .is_err()
+    );
+    assert!(!engine.manual_pending());
+    let safing = send(
+        &mut engine,
+        SafetyInput::Control {
+            control: SessionControl::Safety,
+            now: Nanos(3),
+        },
+    );
+    assert!(
+        safing
+            .iter()
+            .any(|e| matches!(e, Effect::Safety(SafetyEffect::Safe { .. })))
+    );
+    assert!(
+        engine
+            .handle(Input::Manual(Box::new(set(12, Nanos(4)))))
+            .is_err()
+    );
+    assert!(!engine.manual_pending());
+}
+
+/// Each pass starts from a fresh interactive station. The manual read is the only
+/// authorized data exchange. A duplicate may neither settle a new call nor move a breakpoint.
+#[test]
+fn manual_reads_at_disarmed_armed_and_held_positions_preserve_each_delivery_outcome() {
+    use hbs_record::LineOutcome;
+    for position in ["disarmed", "armed", "held"] {
+        for fault in [
+            "rejected", "deadline", "late", "exit", "eof", "record", "limit",
+        ] {
+            let (engine, plan) = interactive_wait();
+            let mut engine = opened_in(engine, description());
+            if position != "disarmed" {
+                arm_with_readback(&mut engine, Nanos(0));
+            }
+            let held = if position == "held" {
+                engine.select_bench_run(plan).unwrap();
+                let step = hbs_schema::StepRef {
+                    input: crate::stage_two::file(0),
+                    line: 4,
+                    path: vec![hbs_schema::ScopeSeg::File, hbs_schema::ScopeSeg::Test(1)],
+                };
+                engine.configure_debug(vec![step], false).unwrap();
+                start_test(&mut engine, Nanos(1));
+                Some(engine.debug_position().unwrap())
+            } else {
+                None
+            };
+            let token = held.as_ref().map(|d| d.token);
+            if fault == "limit" {
+                let out = engine
+                    .handle(Input::Manual(Box::new(hbs_engine::manual::Request {
+                        halted_token: token,
+                        ..set(50, Nanos(2))
+                    })))
+                    .unwrap();
+                assert!(!out.iter().any(|e| matches!(e, Effect::Call { .. })));
+                assert!(out.iter().any(|e| matches!(e,Effect::Record(EventBody::Manual(m)) if m.halted_token==token && matches!(m.outcome,ManualOutcome::Refused(RefusalError::EffectRefused{..}|RefusalError::LimitRefused(_))))));
+                continue;
+            }
+            let request = hbs_engine::manual::Request {
+                halted_token: token,
+                member: ManualMember::Read(name("voltage")),
+                args: vec![],
+                ..set(12, Nanos(2))
+            };
+            let begun = engine.handle(Input::Manual(Box::new(request))).unwrap();
+            let serial = only_call(&begun, "voltage");
+            let at = TimeSpan {
+                start: Nanos(2),
+                end: Nanos(3),
+            };
+            let reason = hbs_schema::Detail {
+                kind: "fixture".into(),
+                text: Some("EXAMPLE_RESPONSE".into()),
+            };
+            let answer = |reply| Input::Reply { serial, reply, at };
+            let mut effects = match fault {
+                "rejected" => engine
+                    .handle(answer(CallReply::DeviceRejected { detail: reason }))
+                    .unwrap(),
+                "deadline" | "late" => engine
+                    .handle(answer(CallReply::Unknown {
+                        cause: UnknownCause::Deadline,
+                        detail: reason,
+                    }))
+                    .unwrap(),
+                "exit" => send(
+                    &mut engine,
+                    SafetyInput::ConnectionFailed {
+                        now: at.end,
+                        connection: name("c1"),
+                        failure: ConnectionFailure::Closed,
+                        outstanding: Outstanding::Written(UnknownCause::ReplyLost),
+                        detail: reason,
+                    },
+                ),
+                "eof" | "record" => {
+                    let signal = if fault == "eof" {
+                        SafetyInput::ControlLost {
+                            now: at.end,
+                            reason: hbs_record::ControlLoss::Eof,
+                        }
+                    } else {
+                        SafetyInput::RecordFailed {
+                            now: at.end,
+                            detail: reason.clone(),
+                        }
+                    };
+                    let mut stopped = send(&mut engine, signal);
+                    assert!(stopped.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::Cancel{serial:s,..}) if *s==serial)),"{position} {fault}: {stopped:?}");
+                    stopped.extend(
+                        engine
+                            .handle(answer(CallReply::Unknown {
+                                cause: UnknownCause::ReplyLost,
+                                detail: reason,
+                            }))
+                            .unwrap(),
+                    );
+                    stopped
+                }
+                _ => unreachable!(),
+            };
+            if fault == "late" {
+                let late = engine.handle(answer(CallReply::Done {
+                    values: vec![field("voltage", Value::Quantity(volts(12, 0)))],
+                }));
+                if let Ok(result) = late {
+                    effects.extend(result);
+                }
+                assert!(!effects.iter().any(
+                    |e| matches!(e,Effect::Record(EventBody::Read(r)) if !r.values.is_empty())
+                ));
+            }
+            assert!(!engine.manual_pending());
+            assert!(!effects.iter().any(
+                |e| matches!(e,Effect::Call{call,..} if call.parts().member==name("voltage"))
+            ));
+            let finished: Vec<_> = effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::Record(EventBody::Manual(m)) => Some(m),
+                    _ => None,
+                })
+                .collect();
+            if fault == "record" {
+                assert!(
+                    finished.is_empty()
+                        && effects
+                            .iter()
+                            .any(|e| matches!(e, Effect::Safety(SafetyEffect::Safe { .. }))),
+                    "{position}: {effects:?}"
+                );
+            } else {
+                let expected = if fault == "rejected" {
+                    LineOutcome::DeviceRejected
+                } else {
+                    LineOutcome::Unknown
+                };
+                assert!(
+                    matches!(finished.as_slice(),[m] if m.halted_token==token && matches!(m.outcome,ManualOutcome::Issued{outcome,..} if outcome==expected)),
+                    "{position} {fault}: {effects:?}"
+                );
+            }
+        }
+    }
+}

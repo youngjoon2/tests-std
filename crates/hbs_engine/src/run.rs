@@ -820,6 +820,9 @@ impl Run {
             }
             if self.command.is_some() {
                 self.command_advance(cx, out)?;
+                if self.authorization.is_some() || self.emergency.is_some() {
+                    continue;
+                }
                 if self.command.is_some() {
                     return Ok(());
                 }

@@ -611,6 +611,36 @@ async fn removal_requires_the_current_history_confirmation_and_keeps_the_neighbo
     assert!(hand.next().is_none());
     let confirmed = prepare(cx).await.unwrap();
     assert_eq!(confirmed.folder(), folders[0]);
+    // Resume a genuine partial cleanup with a reader still holding its last member.
+    let quarantine = root.join(".hbs-removed");
+    fs::create_dir(&quarantine).unwrap();
+    let moved = quarantine.join(folders[0].file_name().unwrap());
+    fs::rename(&folders[0], &moved).unwrap();
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(moved.join("run.jsonl"))
+            .unwrap()
+    };
+    service
+        .update(cx, |s, cx| s.confirm_removal(confirmed, cx))
+        .unwrap();
+    loop {
+        if let RunsEvent::RemovalFinished { folder, result } = events.next().await.unwrap() {
+            assert_eq!(folder.as_ref(), folders[0]);
+            assert!(result.unwrap_err().to_string().contains("정리 중단"));
+            break;
+        }
+    }
+    ready(&mut events).await;
+    let current = service.read_with(cx, |s, _| s.snapshot());
+    assert!(
+        matches!(&current.history,HistoryState::Ready(entries) if entries.iter().any(|e| e.folder.as_ref()==folders[0] && matches!(e.state,EntryState::Unreadable(_))))
+    );
+    drop(held);
+    let confirmed = prepare(cx).await.unwrap();
     service
         .update(cx, |s, cx| s.confirm_removal(confirmed, cx))
         .unwrap();

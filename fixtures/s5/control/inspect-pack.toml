@@ -1,0 +1,12 @@
+id = "example"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "entry.py"]
+[[driver]]
+id = "example.driver"
+implements = ["relay@1"]
+groups = []
+transports = ["tcp"]
+identify = "none"
+run = { interpreter = "python", args = ["entry.py", "one argument"] }

@@ -7,6 +7,8 @@ pub enum GutterMark {
     Breakpoint,
     Relocated,
     Unresolved,
+    Pending,
+    Unavailable,
     Position,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,8 @@ impl GutterMark {
             Self::Breakpoint => "●",
             Self::Relocated => "◈",
             Self::Unresolved => "○",
+            Self::Pending => "…",
+            Self::Unavailable => "×",
             Self::Position => "▶",
         }
     }
@@ -29,7 +33,7 @@ impl GutterMark {
         match self {
             Self::Breakpoint => Token::Error,
             Self::Relocated => Token::Warning,
-            Self::Unresolved => Token::Hint,
+            Self::Unresolved | Self::Pending | Self::Unavailable => Token::Hint,
             Self::Position => Token::IconAccent,
         }
     }
@@ -197,6 +201,21 @@ impl StripChart {
         .size_full()
     }
 }
+/// Status wording for manual operations in the monitor, bench and recorded walk.
+pub fn manual_outcome(word: &str) -> String {
+    match word {
+        "done" => "응답 확인",
+        "failed" => "실패",
+        "unknown" => "알 수 없음",
+        "not_sent" => "쓸 수 없음(보내지 못함)",
+        "device_rejected" => "쓸 수 없음(장비 거부)",
+        "adapter_rejected" => "쓸 수 없음(드라이버 거부)",
+        "refused" => "쓸 수 없음(가드 거부)",
+        raw => return format!("이 버전이 모르는 값 {raw}"),
+    }
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,9 +236,11 @@ mod tests {
             GutterMark::Breakpoint,
             GutterMark::Relocated,
             GutterMark::Unresolved,
+            GutterMark::Pending,
+            GutterMark::Unavailable,
             GutterMark::Position,
         ]
         .map(GutterMark::glyph);
-        assert_eq!(shapes, ["●", "◈", "○", "▶"]);
+        assert_eq!(shapes, ["●", "◈", "○", "…", "×", "▶"]);
     }
 }

@@ -59,6 +59,7 @@ impl MachineStore {
                 existing.pack == entry.pack
                     && existing.version == entry.version
                     && existing.place == entry.place
+                    && existing.development_folder == entry.development_folder
             }) {
                 *existing = entry;
             } else {
@@ -96,7 +97,10 @@ impl MachineStore {
                 return Err(wrong_kind(&self.root, FileKind::Trust));
             };
             record.entries.retain(|entry| {
-                entry.pack != *pack || entry.version != version || entry.place != place
+                entry.pack != *pack
+                    || entry.version != version
+                    || entry.place != place
+                    || entry.development_folder.is_some()
             });
             Ok(())
         })

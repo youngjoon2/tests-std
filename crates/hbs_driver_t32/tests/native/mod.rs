@@ -46,6 +46,12 @@ struct Pack {
 }
 const T32: &str = include_str!("../../../../fixtures/s5/debugger/t32-actions.lines");
 fn pack() -> Pack {
+    pack_image("standin")
+}
+fn pack_image(image: &str) -> Pack {
+    pack_with_symbols(image, None)
+}
+fn pack_with_symbols(image: &str, symbols: Option<(&str, u16)>) -> Pack {
     let dir = hbs_testkit::scratch_dir("trace32-process");
     let dll = dir.join("standin.dll");
     fs::copy(
@@ -55,27 +61,55 @@ fn pack() -> Pack {
         &dll,
     )
     .unwrap();
+    match image {
+        "wrong_arch" => {
+            let mut bytes = fs::read(&dll).unwrap();
+            let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+            assert_eq!(&bytes[pe..pe + 4], b"PE\0\0");
+            bytes[pe + 4..pe + 6].copy_from_slice(&0x01c4u16.to_le_bytes());
+            fs::write(&dll, bytes).unwrap();
+        }
+        "missing_export" => {
+            // Our local test executable has no Remote API exports.
+            fs::copy(env!("CARGO_BIN_EXE_hbs-driver-t32"), &dll).unwrap();
+        }
+        _ => {}
+    }
     let digest = hbs_files::digest(&fs::read(&dll).unwrap());
     let manifest = include_str!("../../../../fixtures/s5/debugger/native-t32/pack.toml")
         .replace("@LIBRARY_DIGEST@", digest.as_str());
+    let manifest = symbol_manifest(&manifest, symbols);
     let layout = include_bytes!("../../../../fixtures/s5/debugger/native-t32/target.toml");
     let program = dir.join("debugger.exe");
     fs::write(dir.join("pack.toml"), &manifest).unwrap();
     fs::write(dir.join("target.toml"), layout).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_hbs-driver-t32"), &program).unwrap();
-    let hash = hbs_files::pack_digest(&[
+    let mut members = vec![
         ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
         (
             "debugger.exe".into(),
             hbs_files::digest(&fs::read(&program).unwrap()),
         ),
         ("target.toml".into(), hbs_files::digest(layout)),
-    ])
-    .hex()
-    .to_owned();
+    ];
+    if symbols.is_some() {
+        let elf = include_bytes!("../../../../fixtures/s5/debugger/state-be64.elf");
+        fs::write(dir.join("state.elf"), elf).unwrap();
+        members.push(("state.elf".into(), hbs_files::digest(elf)));
+    }
+    let hash = hbs_files::pack_digest(&members).hex().to_owned();
+    if image == "wrong_digest" {
+        use std::io::Write;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&dll)
+            .unwrap()
+            .write_all(b"EXAMPLE")
+            .unwrap();
+    }
     Pack { dir, program, hash }
 }
-fn start(pack: &Pack) -> Started {
+fn opening(pack: &Pack, relative: bool) -> Started {
     let mut peer = hbs_testkit::start_bounded(&pack.program, &[], &pack.dir, &[], LIMITS);
     send(
         &mut peer,
@@ -96,7 +130,8 @@ fn start(pack: &Pack) -> Started {
         .to_str()
         .unwrap()
         .replace(char::from(92), "/");
-    let settings = item(T32, "settings").replace("@DLL@", &path);
+    let settings =
+        item(T32, "settings").replace("@DLL@", if relative { "standin.dll" } else { &path });
     send(
         &mut peer,
         2,
@@ -107,6 +142,10 @@ fn start(pack: &Pack) -> Started {
             .replace("@EXTRA@", "")
             .replace("{}", &settings),
     );
+    peer
+}
+fn start(pack: &Pack) -> Started {
+    let mut peer = opening(pack, false);
     reply(&mut peer, 2, item(OPS, "debugger_type"));
     send(
         &mut peer,
@@ -209,10 +248,309 @@ fn the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof() {
         );
         let lines = fs::read_to_string(&journal).unwrap();
         if case == "idle" {
-            assert!(lines.contains("break set\nbreak clear\n"), "{lines}");
+            for op in [
+                "read_memory 0x1000 0 2",
+                "write_memory 0x1000 0 2",
+                "read_register counter",
+                "write_register counter 0x3412 0x0",
+                "step",
+                "break set",
+                "break clear",
+            ] {
+                assert_eq!(
+                    lines.lines().filter(|s| *s == op).count(),
+                    1,
+                    "{op}: {lines}"
+                );
+            }
+        } else if case == "refused" {
+            assert!(
+                !lines.lines().any(|s| s.starts_with("read_memory ")
+                    || s.starts_with("write_memory ")
+                    || s.starts_with("write_register ")),
+                "{lines}"
+            );
         }
-        assert!(lines.ends_with("halt\nexit\n"), "{lines}");
+        assert!(lines.ends_with("halt\nexit\nrelease_channel\n"), "{lines}");
         assert_eq!(lines.lines().filter(|l| *l == "halt").count(), 1, "{lines}");
+        assert_eq!(
+            lines.lines().filter(|l| *l == "attach 1").count(),
+            1,
+            "{lines}"
+        );
+        assert!(!lines.lines().any(|l| l == "reset"), "{lines}");
         assert_eq!(lines.lines().filter(|l| *l == "init").count(), 1, "{lines}");
+    }
+}
+
+#[test]
+fn debugger_state_vector_checks_both_readings_and_closes_dll() {
+    if hbs_testkit::supervise(
+        "native::debugger_state_vector_checks_both_readings_and_closes_dll",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("trace32-test.events");
+    fs::write(&journal, []).unwrap();
+    let mut peer = start(&pack);
+    let vector = include_str!("../../../../conformance/debugger@1.vectors");
+    let body = vector
+        .trim_end()
+        .strip_prefix("hbs-vectors 1\nvector|debugger_state|debugger@1|base|*\nhandshake|1\nopen\ncheck-open\n")
+        .unwrap()
+        .strip_suffix("\nclose\nend")
+        .unwrap();
+    for (index, check) in body.lines().collect::<Vec<_>>().chunks(3).enumerate() {
+        let [action, reading, "twin"] = check else {
+            panic!("incomplete vector checkpoint: {check:?}")
+        };
+        let verb = action.strip_prefix("invoke|verb|").unwrap();
+        let name = reading.strip_prefix("invoke|reading|").unwrap();
+        assert_eq!(name, "state");
+        let id = 4 + 2 * index as u32;
+        invoke(&mut peer, id, verb, "{}");
+        reply(&mut peer, id, item(RPC, "invoke_done"));
+        invoke(&mut peer, id + 1, name, "{}");
+        reply(&mut peer, id + 1, item(OPS, "base_state"));
+    }
+    send(&mut peer, 20, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 20, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    assert_eq!(
+        fs::read_to_string(journal).unwrap(),
+        "request_channel\nconfig NODE=127.0.0.1\nconfig PORT=32123\ninit\nattach 1\nstate 2\nstate 2\nstate 2\nhalt\nstate 2\nstate 2\nexit\nrelease_channel\n"
+    );
+}
+
+#[test]
+fn dll_admission_fails_before_any_target_operation() {
+    if hbs_testkit::supervise(
+        "native::dll_admission_fails_before_any_target_operation",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    for (image, evidence) in [
+        ("wrong_digest", "vendor DLL identity"),
+        ("relative", "must be absolute"),
+        ("missing_export", "Missing"),
+        ("wrong_arch", "Load"),
+    ] {
+        let pack = pack_image(image);
+        let journal = pack.dir.join("trace32-test.events");
+        fs::write(&journal, []).unwrap();
+        let mut p = opening(&pack, image == "relative");
+        reply(&mut p, 2, evidence);
+        let outcome = p.finish();
+        assert_eq!(
+            outcome.exit_code,
+            Some(0),
+            "{image}: {}",
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        assert!(fs::read(journal).unwrap().is_empty(), "{image}");
+    }
+}
+#[test]
+fn selected_dll_errors_preserve_the_status_and_no_operation_is_retried() {
+    if hbs_testkit::supervise(
+        "native::selected_dll_errors_preserve_the_status_and_no_operation_is_retried",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("trace32-test.events");
+    let faults = pack.dir.join("trace32-test.fault");
+    for (selected, verb, args, entered) in [
+        ("attach", "connect", "{}", "attach 1"),
+        ("state", "state", "{}", "state 2"),
+        (
+            "read_memory",
+            "read8",
+            item(OPS, "addr"),
+            "read_memory 0x1000 0 1",
+        ),
+        ("halt", "halt", "{}", "halt"),
+    ] {
+        fs::write(&journal, []).unwrap();
+        if selected == "attach" {
+            fs::write(&faults, "attach return -23").unwrap();
+            let mut p = opening(&pack, false);
+            reply(&mut p, 2, "-23");
+            assert_eq!(p.finish().exit_code, Some(0));
+        } else {
+            let mut p = start(&pack);
+            fs::write(&faults, format!("{selected} return -23")).unwrap();
+            invoke(&mut p, 4, verb, args);
+            reply(&mut p, 4, "-23");
+            let ended = p.finish();
+            let diag = String::from_utf8(ended.stderr).unwrap();
+            if selected == "halt" {
+                assert!(
+                    diag.lines()
+                        .any(|l| l.contains("halt commanded (io)") && l.contains("-23")),
+                    "{diag}"
+                );
+            } else {
+                assert!(
+                    diag.lines()
+                        .any(|l| l == "hbs-adapter: eof-safe d1 1 halt commanded"),
+                    "{diag}"
+                );
+            }
+        }
+        let lines = fs::read_to_string(&journal).unwrap();
+        let count = match selected {
+            "state" | "halt" => 2,
+            _ => 1,
+        };
+        assert_eq!(
+            lines.lines().filter(|l| *l == entered).count(),
+            count,
+            "{selected}: {lines}"
+        );
+        fs::remove_file(&faults).unwrap();
+    }
+}
+#[test]
+fn eof_while_a_vendor_read_remains_blocked_cannot_confirm_the_saved_halt() {
+    if hbs_testkit::supervise(
+        "native::eof_while_a_vendor_read_remains_blocked_cannot_confirm_the_saved_halt",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("trace32-test.events");
+    fs::write(&journal, []).unwrap();
+    let mut p = start(&pack);
+    let blocked = hbs_testkit::TestSignal::new().unwrap();
+    fs::write(
+        pack.dir.join("trace32-test.fault"),
+        format!("read_memory hold {}", blocked.name()),
+    )
+    .unwrap();
+    invoke(&mut p, 4, "read8", item(OPS, "addr"));
+    hbs_testkit::wait_for_journal_line(&journal, LIMITS.case, |l| l == "read_memory 0x1000 0 1")
+        .unwrap();
+    p.close_input();
+    let ended = p.finish();
+    let stderr = String::from_utf8(ended.stderr).unwrap();
+    assert_ne!(ended.exit_code, Some(0), "{stderr}");
+    assert!(
+        !stderr
+            .lines()
+            .any(|l| l == "hbs-adapter: eof-safe d1 1 halt commanded"),
+        "{stderr}"
+    );
+    let lines = fs::read_to_string(journal).unwrap();
+    assert!(
+        !lines.lines().any(|l| l == "halt" || l == "reset"),
+        "{lines}"
+    );
+}
+
+fn symbol_manifest(base: &str, symbols: Option<(&str, u16)>) -> String {
+    let Some((order, machine)) = symbols else {
+        return base.to_owned();
+    };
+    let mut manifest = base
+        .replace("groups = []", "groups = [\"symbols\"]")
+        .replace("\"target.toml\"]", "\"target.toml\", \"state.elf\"]")
+        .replace(
+            "type = \"(little|big)\", default = \"big\"",
+            &format!("type = \"(little|big)\", default = \"{order}\""),
+        );
+    manifest.push_str(&format!("\nsymbol_file = {{ type = \"path\", default = \"'state.elf'\" }}\nelf_machine = {{ type = \"int\", default = \"{machine}\" }}\n"));
+    manifest
+}
+fn halted_event_and_reply(peer: &mut Started, id: u32, hand: &str) {
+    let frames = [
+        String::from_utf8(peer.read_line()).unwrap(),
+        String::from_utf8(peer.read_line()).unwrap(),
+    ];
+    let events = frames
+        .iter()
+        .filter(|l| l.contains(item(OPS, "event_method")))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 1, "{frames:?}");
+    assert!(
+        events[0].contains(hand)
+            && events[0].contains(item(OPS, "origin_measured"))
+            && events[0].contains(item(RPC, "subscription_one")),
+        "{frames:?}"
+    );
+    let reply_id = item(RPC, "reply_id").replace("@ID@", &id.to_string());
+    assert!(
+        frames
+            .iter()
+            .any(|l| l.contains(&reply_id) && l.contains(item(RPC, "invoke_done"))),
+        "{frames:?}"
+    );
+}
+
+#[test]
+fn native_symbols_and_halted_pc_use_the_selected_elf_and_named_register() {
+    if hbs_testkit::supervise(
+        "native::native_symbols_and_halted_pc_use_the_selected_elf_and_named_register",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    for (order, machine) in [("big", 40), ("little", 40), ("big", 62)] {
+        let pack = pack_with_symbols("standin", Some((order, machine)));
+        let journal = pack.dir.join("trace32-test.events");
+        fs::write(&journal, b"").unwrap();
+        let mut peer = start(&pack);
+        invoke(&mut peer, 4, "connect", "{}");
+        reply(&mut peer, 4, item(RPC, "invoke_done"));
+        let valid = order == "big" && machine == 40;
+        invoke(&mut peer, 5, "var", item(OPS, "var_state"));
+        reply(
+            &mut peer,
+            5,
+            if valid {
+                item(OPS, "var_measured")
+            } else {
+                "ELF differs from declared target"
+            },
+        );
+        if valid {
+            send(
+                &mut peer,
+                6,
+                "device.subscribe",
+                &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
+            );
+            reply(&mut peer, 6, item(RPC, "subscription_one"));
+            invoke(&mut peer, 7, "go", "{}");
+            reply(&mut peer, 7, item(RPC, "invoke_done"));
+            invoke(&mut peer, 8, "halt", "{}");
+            halted_event_and_reply(&mut peer, 8, item(OPS, "dll_stop"));
+        }
+        send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
+        reply(&mut peer, 9, item(RPC, "empty_result"));
+        assert_eq!(peer.finish().exit_code, Some(0));
+        let trace = fs::read_to_string(journal).unwrap();
+        let data = trace
+            .lines()
+            .filter(|l| l.starts_with("read_memory") || l.starts_with("read_register"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            data,
+            if valid {
+                vec!["read_memory 0x1000 0 2", "read_register position"]
+            } else {
+                vec![]
+            }
+        );
     }
 }

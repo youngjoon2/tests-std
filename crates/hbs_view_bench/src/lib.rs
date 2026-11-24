@@ -209,10 +209,10 @@ impl BenchPanel {
             std::time::Duration::from_nanos(sample.deadline_ns.saturating_sub(sample.observed_ns));
         let left = interval.saturating_sub(now.saturating_duration_since(received));
         self.countdown = Some(if left.is_zero() {
-            "유휴 한계 도달 · 엔진 응답 대기".into()
+            "유휴 한계 도달 · 엔진 관찰 대기".into()
         } else {
             format!(
-                "유휴 한계까지 약 {}초 · 엔진 시각 기준",
+                "유휴 한계까지 약 {}초 · 엔진 시계 기준",
                 left.as_secs() + u64::from(left.subsec_nanos() != 0)
             )
             .into()

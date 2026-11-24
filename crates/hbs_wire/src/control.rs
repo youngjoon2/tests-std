@@ -41,7 +41,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 24, {
+spelling_table!(Method, 25, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -64,6 +64,7 @@ spelling_table!(Method, 24, {
     DebugChanged => "run.debug_changed",
     Manual => "bench.manual",
     MonitorChanged => "bench.monitor",
+    MonitorCredit => "bench.monitor_credit",
     Observe => "bench.observe",
     ManagePack => "pack.manage",
 });
@@ -85,6 +86,7 @@ impl Method {
             Self::Heartbeat
             | Self::Progress
             | Self::Credit
+            | Self::MonitorCredit
             | Self::Finished
             | Self::BenchChanged
             | Self::DebugChanged
@@ -96,7 +98,7 @@ impl Method {
     pub fn class(&self) -> MessageClass {
         match self {
             Self::Stop | Self::MakeSafe | Self::CloseBench => MessageClass::Urgent,
-            Self::Heartbeat | Self::Credit => MessageClass::Flow,
+            Self::Heartbeat | Self::Credit | Self::MonitorCredit => MessageClass::Flow,
             _ => MessageClass::Normal,
         }
     }
@@ -285,7 +287,7 @@ impl ErrorKind {
 }
 
 /// Exact mask paths, relative to the message body. Only the listed message shapes apply.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 11] = [
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 21] = [
     "client.version",
     "engine.version",
     "run",
@@ -297,6 +299,16 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 11] = [
     "data.path",
     "data.run",
     "bench.path",
+    "start.tests[].path",
+    "start.profile_chain[].path",
+    "start.output_parent",
+    "idle.output_parent",
+    "halted.run",
+    "folder",
+    "project",
+    "interpreter",
+    "revoke.interpreter",
+    "grant.interpreter",
 ];
 
 /// Replaces only the named variable values with `*`, preserving all remaining bytes.

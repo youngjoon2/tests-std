@@ -297,7 +297,8 @@ impl DocumentEditor {
         let theme = metrics.theme;
         let mut paint_rows = Vec::with_capacity(self.view.rows.len());
         let mut frame_rows = Vec::with_capacity(self.view.rows.len());
-        let mut glyphs: [Option<ShapedLine>; 4] = Default::default();
+        let mut glyphs: [Option<ShapedLine>; GutterMark::Position as usize + 1] =
+            Default::default();
         for cached in &mut self.view.rows {
             let row = cached.row;
             let debug_marks = [
