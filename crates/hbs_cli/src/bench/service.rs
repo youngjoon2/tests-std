@@ -78,7 +78,7 @@ pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) 
         | CliError::InputDigest { .. } => (K::InvalidRequest, "digest_mismatch".into()),
         CliError::Machine(e) => match e.as_ref() {
             Machine::Io { detail, .. } => (K::Io, detail.clone()),
-            Machine::WriteBusy { detail, .. } => (K::Busy, detail.clone()),
+            Machine::WriteBusy { .. } => (K::Busy, "store_busy".into()),
             Machine::Format { .. } => (K::InvalidRequest, "store_format".into()),
             Machine::VersionUnknown { found, .. } => (K::Unsupported, found.clone()),
             _ => (K::Io, "machine_store_failed".into()),
@@ -92,9 +92,7 @@ pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) 
         } => (K::InvalidRequest, detail.clone()),
         CliError::Text { .. } | CliError::Toml { .. } => (K::InvalidRequest, "invalid_utf8".into()),
         CliError::Link(e) => match e.kind {
-            hbs_link::LinkErrorKind::Launch | hbs_link::LinkErrorKind::Transport => {
-                (K::Io, e.detail.clone())
-            }
+            hbs_link::LinkErrorKind::Transport => (K::Io, e.detail.clone()),
             _ => (K::Io, "link_failed".into()),
         },
         _ => (K::InvalidRequest, "bench_request_refused".into()),

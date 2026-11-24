@@ -62,7 +62,7 @@ pub struct ManualResult {
     pub directory: String,
     pub number: u64,
     pub outcome: Known<ManualCompletion>,
-    pub detail: Option<String>,
+    pub detail: Option<hbs_schema::Detail>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorReading {
@@ -82,6 +82,17 @@ impl MonitorReading {
         now.0.checked_sub(self.interval?.latest.0).map(Nanos)
     }
 }
+spelling_table!(MonitorIssueKind,4,{ReadUnavailable=>"read_unavailable",UnknownStream=>"unknown_stream",StreamOrder=>"stream_order",RawItem=>"raw_item"});
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorIssue {
+    pub kind: Known<MonitorIssueKind>,
+    pub role: Option<String>,
+    pub reading: Option<String>,
+    pub stream: Option<String>,
+    pub sequence: Option<u64>,
+    pub previous: Option<u64>,
+    pub detail: Option<hbs_schema::Detail>,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorUpdate {
     pub session: u64,
@@ -89,7 +100,9 @@ pub struct MonitorUpdate {
     pub at: Nanos,
     pub clock: Known<ClockName>,
     pub readings: Vec<MonitorReading>,
+    pub device: Option<String>,
     pub console: Vec<String>,
+    pub issues: Vec<MonitorIssue>,
     pub lost: u64,
 }
 pub const MONITOR_BATCH_MAX: usize = 128;

@@ -495,10 +495,7 @@ impl ResultsView {
                     Ok(r) => {
                         let _ = self.show(folder.clone(), r.clone(), w, cx);
                     }
-                    Err(e) => {
-                        self.wanted = None;
-                        self.notice(e.to_string(), cx);
-                    }
+                    Err(e) => self.notice(e.to_string(), cx),
                 }
             }
             _ => {}

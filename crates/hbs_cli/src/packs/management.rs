@@ -11,7 +11,11 @@ use hbs_machine_store::{
 };
 use hbs_wire::{
     Known,
-    control::{PackAction, PackOperation as Op, PackPin, PackReport},
+    control::{
+        DigestExclusion, PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
+        PackOperation as Op, PackPin, PackReport, PackTransport, PackVerification, ReportPlace,
+        ReportState, VerificationLevel,
+    },
     device::Body,
 };
 use std::path::{Path, PathBuf};
@@ -64,18 +68,18 @@ fn describe_execution(
     files: &Files,
     interpreter: Option<&Path>,
     store: &MachineStore,
-    report: &mut PackReport,
+    report: &mut PackInspection,
 ) -> Result<(), CliError> {
     let path = files.folder();
     let manifest = &files.manifest;
     let v = manifest.version;
     for driver in &manifest.drivers {
-        report.transports.extend(
-            driver
-                .transports
-                .iter()
-                .map(|t| format!("{} · {}", driver.id.as_str(), t.as_str())),
-        );
+        report
+            .transports
+            .extend(driver.transports.iter().map(|t| PackTransport {
+                driver: driver.id.as_str().into(),
+                transport: t.as_str().into(),
+            }));
         let current = store
             .read_conformance(&ConformanceKey {
                 pack: manifest.id.clone(),
@@ -97,12 +101,14 @@ fn describe_execution(
                     .find(|c| c.capability.as_str() == capability)
             });
             let level = match level.map(|e| e.level) {
-                Some(ConformanceLevel::SelfSimulation) => "자기 시뮬레이션과 일치",
-                _ => "선언됨",
+                Some(ConformanceLevel::SelfSimulation) => VerificationLevel::SelfSimulation,
+                _ => VerificationLevel::Declared,
             };
-            report
-                .verification
-                .push(format!("{}.{capability} · {level}", driver.id.as_str()));
+            report.verification.push(PackVerification {
+                driver: driver.id.as_str().into(),
+                capability,
+                level: Known::Known(level),
+            });
         }
     }
     for run in manifest
@@ -126,23 +132,128 @@ fn describe_execution(
         let (exe, args) =
             super::command::declared_argv(files, run, interpreter).map_err(|e| bad(path, e))?;
         report.needs_interpreter |= matches!(run, RunSpec::Interpreter { .. });
-        let mut argv = vec![
-            exe.as_deref()
-                .map(path_text)
-                .transpose()?
-                .unwrap_or_else(|| "Python 절대 경로 필요".into()),
-        ];
-        for arg in args {
-            argv.push(
-                arg.into_string()
-                    .map_err(|_| bad(path, "UTF-8 실행 인자 필요"))?,
-            );
-        }
-        report.argv.push(argv);
+        let program = exe.as_deref().map(path_text).transpose()?;
+        let args = args
+            .into_iter()
+            .map(|a| {
+                a.into_string()
+                    .map_err(|_| bad(path, "UTF-8 실행 인자 필요"))
+            })
+            .collect::<Result<_, _>>()?;
+        report.commands.push(PackArgv { program, args });
     }
     Ok(())
 }
 
+fn state_word(state: PackState) -> Known<ReportState> {
+    Known::Known(match state {
+        PackState::Product => ReportState::Product,
+        PackState::ProductUnverified => ReportState::ProductUnverified,
+        PackState::Enabled => ReportState::Enabled,
+        PackState::NotEnabled => ReportState::NotEnabled,
+        PackState::Changed => ReportState::Changed,
+        PackState::Development => ReportState::Development,
+    })
+}
+fn place_word(place: Option<PackPlace>) -> Known<ReportPlace> {
+    Known::Known(match place {
+        Some(PackPlace::Product) => ReportPlace::Product,
+        Some(PackPlace::User) => ReportPlace::User,
+        Some(PackPlace::Project) => ReportPlace::Project,
+        None => ReportPlace::Input,
+    })
+}
+fn grant(entry: &TrustEntry) -> Result<PackGrant, CliError> {
+    let v = entry.version;
+    Ok(PackGrant {
+        pin: PackPin {
+            id: entry.pack.as_str().into(),
+            version: format!("{}.{}.{}", v.major, v.minor, v.patch),
+            digest: entry.digest.as_str().into(),
+        },
+        development: entry.development_folder.is_some(),
+        interpreter: entry.interpreter.as_deref().map(path_text).transpose()?,
+    })
+}
+fn inspect_after(
+    action: &PackAction,
+    install: &Install,
+    root: &StoreRoot,
+) -> Result<PackReport, CliError> {
+    apply(
+        &PackAction {
+            operation: Known::Known(Op::Inspect),
+            expected: None,
+            revoke: None,
+            ..action.clone()
+        },
+        install,
+        root,
+    )
+}
+/// A grant is revocable even when there are no readable pack bytes. Folder and identity
+/// come from the persisted grant and its authorized installation place.
+fn unreadable(
+    action: &PackAction,
+    install: &Install,
+    root: &StoreRoot,
+    why: String,
+) -> Result<PackReport, CliError> {
+    let path = Path::new(&action.folder);
+    if !matches!(action.operation, Known::Known(Op::Inspect | Op::Disable)) {
+        return Err(bad(path, why));
+    }
+    let trust = TrustReader::open(root.clone())
+        .and_then(|r| r.read_trust())
+        .map_err(machine)?;
+    let project = action
+        .project
+        .as_deref()
+        .map(Path::new)
+        .filter(|p| p.is_absolute())
+        .map(hbs_files::project_pack_place);
+    let mut choice = None;
+    for e in &trust.entries {
+        let g = grant(e)?;
+        let same = match (e.place, &e.development_folder) {
+            (PackPlace::User, None) => install
+                .user_packs()
+                .is_some_and(|p| p.join(&g.pin.id).join(&g.pin.version) == path),
+            (PackPlace::Project, Some(dir)) => dir == path,
+            (PackPlace::Project, None) => {
+                project.as_ref().is_some_and(|p| p.join(&g.pin.id) == path)
+            }
+            _ => false,
+        };
+        if same
+            && action.revoke.as_ref().is_none_or(|v| v == &g)
+            && (choice.is_none() || g.development)
+        {
+            choice = Some((e, g));
+        }
+    }
+    let (entry, g) = choice.ok_or_else(|| bad(path, why))?;
+    let mut report = PackReport {
+        pin: g.pin.clone(),
+        folder: action.folder.clone(),
+        place: place_word(Some(entry.place)),
+        state: Known::Known(ReportState::Unavailable),
+        grant: Some(g.clone()),
+        inspection: None,
+        conflict: None,
+    };
+    if action.operation == Known::Known(Op::Disable) {
+        if action.expected.as_ref() != Some(&g.pin) || action.revoke.as_ref() != Some(&g) {
+            return Err(bad(path, "검사한 허용 기록이 바뀜"));
+        }
+        MachineStore::open_writer(root.clone())
+            .map_err(machine)?
+            .disable_current_pack(entry)
+            .map_err(machine)?;
+        report.grant = None;
+    }
+    Ok(report)
+}
 pub(crate) fn apply(
     action: &PackAction,
     install: &Install,
@@ -155,7 +266,10 @@ pub(crate) fn apply(
     if !path.is_absolute() {
         return Err(bad(path, "팩 폴더의 절대 경로 필요"));
     }
-    let files = Files::for_install(path).map_err(|e| bad(path, e))?;
+    let files = match Files::for_install(path) {
+        Ok(files) => files,
+        Err(why) => return unreadable(action, install, root, why),
+    };
     let manifest = &files.manifest;
     let v = manifest.version;
     let pin = PackPin {
@@ -174,12 +288,16 @@ pub(crate) fn apply(
     let record = TrustReader::open(root.clone())
         .and_then(|r| r.read_trust())
         .map_err(machine)?;
-    let admission = record.entries.iter().find(|e| {
-        Some(e.place) == place
-            && e.pack == manifest.id
-            && e.version == manifest.version
-            && e.development_folder.as_deref().is_none_or(|p| p == path)
-    });
+    let admission = record
+        .entries
+        .iter()
+        .filter(|e| {
+            Some(e.place) == place
+                && e.pack == manifest.id
+                && e.version == manifest.version
+                && e.development_folder.as_deref().is_none_or(|p| p == path)
+        })
+        .max_by_key(|e| e.development_folder.is_some());
     let interpreter = action
         .interpreter
         .as_deref()
@@ -210,29 +328,35 @@ pub(crate) fn apply(
         }
         None => PackState::NotEnabled,
     };
-    let mut report = PackReport {
-        pin,
-        folder: path_text(path)?,
-        place: place.map_or("input", |p| p.as_str()).into(),
-        state: state.as_str().into(),
+    let mut inspection = PackInspection {
         license: manifest.license.clone(),
-        argv: vec![],
+        commands: vec![],
         transports: vec![],
         files: files
             .members()
             .iter()
-            .map(|(n, f)| format!("{n} · {}", f.digest.as_str()))
+            .map(|(n, f)| PackMember {
+                path: n.to_string(),
+                digest: f.digest.as_str().into(),
+            })
             .collect(),
-        digest_exclusions: vec![
-            "외부 코드·Python site-packages·인터프리터·벤더 DLL·실제 장비".into(),
-        ],
+        digest_exclusions: DigestExclusion::ALL.map(Known::Known).into(),
         verification: vec![],
         sandbox: false,
         needs_interpreter: false,
-        conflict: None,
     };
     let store = MachineStore::open_writer(root.clone()).map_err(machine)?;
-    describe_execution(&files, interpreter, &store, &mut report)?;
+    describe_execution(&files, interpreter, &store, &mut inspection)?;
+    let needs_interpreter = inspection.needs_interpreter;
+    let mut report = PackReport {
+        pin,
+        folder: path_text(path)?,
+        place: place_word(place),
+        state: state_word(state),
+        inspection: Some(inspection),
+        grant: admission.map(grant).transpose()?,
+        conflict: None,
+    };
     let places = hbs_files::PackPlaces {
         product: Some(install.packs().into()),
         user: install.user_packs().map(Path::to_path_buf),
@@ -243,10 +367,11 @@ pub(crate) fn apply(
         hbs_schema::UnitTable::product(),
     );
     report.conflict = reg.problems().iter().find_map(|e| match e {
-        RegistryProblem::PackConflict { id, .. } | RegistryProblem::PackPinAmbiguous { id, .. }
-            if id == &manifest.id =>
-        {
-            Some(format!("팩 충돌 · {e:?}"))
+        RegistryProblem::PackConflict { id, .. } if id == &manifest.id => {
+            Some(Known::Known(PackConflict::Conflict))
+        }
+        RegistryProblem::PackPinAmbiguous { id, .. } if id == &manifest.id => {
+            Some(Known::Known(PackConflict::AmbiguousPin))
         }
         _ => None,
     });
@@ -264,19 +389,10 @@ pub(crate) fn apply(
     if op == Op::Inspect {
         return Ok(report);
     }
-    if op != Op::Disable
-        && let Some(conflict) = &report.conflict
-    {
-        return Err(bad(path, conflict.clone()));
+    if matches!(op, Op::Develop | Op::Enable) && report.conflict.is_some() {
+        return Err(bad(path, "현재 레지스트리에서 팩 선택이 모호함"));
     }
     if op == Op::Install {
-        if reg
-            .packs()
-            .iter()
-            .any(|p| p.id == manifest.id && p.digest != files.digest)
-        {
-            return Err(bad(path, "같은 id의 다른 내용과 팩 설치 충돌"));
-        }
         let dest = files
             .install_to(
                 install
@@ -290,7 +406,10 @@ pub(crate) fn apply(
         let published = apply(&inspected, install, root).map_err(|e| {
             bad(
                 &dest,
-                format!("팩 판 설치됨 · 설치한 폴더를 다시 검사하지 못함 · {e:?}"),
+                format!(
+                    "팩 판 설치됨 · 설치한 폴더를 다시 검사하지 못함 · {}",
+                    crate::text::bench_error(&e)
+                ),
             )
         })?;
         if published.pin != report.pin {
@@ -303,9 +422,11 @@ pub(crate) fn apply(
         .ok_or_else(|| bad(path, "사용자 또는 프로젝트 팩 자리 필요"))?;
     if op == Op::Disable {
         let expected = admission.ok_or_else(|| bad(path, "이 팩 위치의 허용 기록 없음"))?;
+        if action.revoke.is_none() || action.revoke != report.grant {
+            return Err(bad(path, "검사한 허용 기록이 바뀜"));
+        }
         store.disable_current_pack(expected).map_err(machine)?;
-        report.state = PackState::NotEnabled.as_str().into();
-        return Ok(report);
+        return inspect_after(action, install, root);
     }
     if action.confirmation.as_deref() != Some(manifest.id.as_str()) {
         return Err(bad(path, "허용할 팩 id를 그대로 입력해야 함"));
@@ -314,7 +435,7 @@ pub(crate) fn apply(
         return Err(bad(path, "개발 중 지정에는 현재 프로젝트의 팩 폴더 필요"));
     }
     let explicit = action.interpreter.as_deref().map(Path::new);
-    if report.needs_interpreter != explicit.is_some() {
+    if needs_interpreter != explicit.is_some() {
         return Err(bad(
             path,
             "인터프리터 선언과 명시한 절대 경로가 일치해야 함",
@@ -334,14 +455,7 @@ pub(crate) fn apply(
             development_folder: (op == Op::Develop).then(|| path.to_path_buf()),
         })
         .map_err(machine)?;
-    report.state = if op == Op::Develop {
-        PackState::Development
-    } else {
-        PackState::Enabled
-    }
-    .as_str()
-    .into();
-    Ok(report)
+    inspect_after(action, install, root)
 }
 
 #[cfg(test)]

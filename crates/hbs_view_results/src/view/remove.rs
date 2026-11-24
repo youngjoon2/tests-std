@@ -63,7 +63,7 @@ impl ResultsView {
                     }
                 };
                 let detail = format!(
-                    "{} UTC · {} B · {}",
+                    "{} UTC · 선택 당시 {} B · {}",
                     selected.started_utc(),
                     size,
                     folder.display()

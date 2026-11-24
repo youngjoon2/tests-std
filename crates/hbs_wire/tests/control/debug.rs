@@ -19,7 +19,7 @@ fn debug_start_step_inside_and_a_group_frame_use_the_hand_transcript() {
     assert_eq!(lines.len(), 9);
     let start = DebugStart::decode(&raw(body(lines[1]))).unwrap().value;
     assert!(start.pause_on_failure);
-    assert_eq!(start.start.tests[0].path, "tests/example.hbt");
+    assert_eq!(start.start.tests[0].path, "*");
     assert_eq!(start.breakpoints[0].line, 7);
     check(start, body(lines[1]));
     for (line, state, token, last, line_no) in [
@@ -28,7 +28,7 @@ fn debug_start_step_inside_and_a_group_frame_use_the_hand_transcript() {
     ] {
         let data = body(lines[line]);
         let observed = DebugChanged::decode(&raw(data)).unwrap().value;
-        assert_eq!(observed.run, "example-run");
+        assert_eq!(observed.run, "*");
         assert_eq!(observed.state, Known::Known(state));
         assert_eq!(observed.token, token);
         assert_eq!(observed.target, Known::Known(Target::Simulated));
@@ -49,7 +49,7 @@ fn debug_start_step_inside_and_a_group_frame_use_the_hand_transcript() {
     for (i, op) in [(4, DebugOperation::StepIn), (7, DebugOperation::Continue)] {
         check(
             DebugControl {
-                run: "example-run".into(),
+                run: "*".into(),
                 token: 3,
                 operation: Known::Known(op),
                 breakpoints: None,
@@ -90,4 +90,20 @@ fn invalid_debug_controls_and_unclocked_deadlines_are_not_admitted() {
         ..start
     };
     assert!(many.encode().is_err());
+}
+
+#[test]
+fn replacement_and_a_clocked_pause_deadline_use_the_declared_members() {
+    let ctl = r#"{"run":"*","token":7,"operation":"replace-breakpoints","breakpoints":[]}"#;
+    let update = DebugControl::decode(&raw(ctl)).unwrap().value;
+    assert_eq!(
+        update.operation,
+        Known::Known(DebugOperation::ReplaceBreakpoints)
+    );
+    assert_eq!(update.breakpoints, Some(Vec::new()));
+    check(update, ctl);
+    let held = r#"{"run":"*","target":"bench","token":8,"state":"paused","frames":[],"at_ns":12,"clock":"engine","until_ns":99}"#;
+    let state = DebugChanged::decode(&raw(held)).unwrap().value;
+    assert_eq!(state.until, Some(Nanos(99)));
+    check(state, held);
 }

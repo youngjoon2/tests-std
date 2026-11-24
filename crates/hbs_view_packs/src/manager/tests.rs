@@ -10,16 +10,40 @@ fn report() -> PackReport {
             digest: format!("sha256:{}", "a".repeat(64)),
         },
         folder: FOLDER.into(),
-        place: "project".into(),
-        state: "not_enabled".into(),
-        license: "MIT".into(),
-        argv: vec![vec!["C:/example/runtime.exe".into(), "entry.py".into()]],
-        files: vec!["entry.py".into()],
-        transports: vec!["loopback".into()],
-        verification: vec!["base · 선언됨".into()],
-        digest_exclusions: vec!["외부 인터프리터".into()],
-        needs_interpreter: true,
-        sandbox: false,
+        place: Known::Known(ReportPlace::Project),
+        state: Known::Known(ReportState::Enabled),
+        grant: Some(hbs_station::PackGrant {
+            pin: PackPin {
+                id: "example".into(),
+                version: "1.0.0".into(),
+                digest: format!("sha256:{}", "a".repeat(64)),
+            },
+            development: false,
+            interpreter: Some("C:/example/runtime.exe".into()),
+        }),
+        inspection: Some(hbs_station::PackInspection {
+            license: "MIT".into(),
+            commands: vec![hbs_station::PackArgv {
+                program: Some("C:/example/runtime.exe".into()),
+                args: vec!["entry.py".into(), "with space".into()],
+            }],
+            files: vec![hbs_station::PackMember {
+                path: "listed notes.bin".into(),
+                digest: format!("sha256:{}", "b".repeat(64)),
+            }],
+            transports: vec![hbs_station::PackTransport {
+                driver: "example".into(),
+                transport: "loopback".into(),
+            }],
+            verification: vec![hbs_station::PackVerification {
+                driver: "example".into(),
+                capability: "base".into(),
+                level: Known::Known(VerificationLevel::Declared),
+            }],
+            digest_exclusions: vec![Known::Known(DigestExclusion::Interpreter)],
+            needs_interpreter: true,
+            sandbox: false,
+        }),
         conflict: None,
     }
 }
@@ -73,7 +97,9 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
                 "sha256:",
                 "MIT",
                 "runtime.exe",
-                "entry.py",
+                "인자 1 · entry.py",
+                "인자 2 · with space",
+                "해시 범위 · listed notes.bin · sha256:bbbbbbbb",
                 "loopback",
                 "선언됨",
                 "해시 범위 밖",
@@ -97,10 +123,10 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
             assert!(p.report.is_none());
             assert!(!p.busy);
             let mut conflict = report();
-            conflict.conflict = Some("팩 충돌".into());
+            conflict.conflict = Some(Known::Known(PackConflict::Conflict));
             p.show_report(conflict, cx);
             assert!(p.action(Op::Enable, cx).is_err());
-            assert!(p.action(Op::Install, cx).is_err());
+            assert!(p.action(Op::Install, cx).is_ok());
             assert!(p.action(Op::Disable, cx).is_ok());
         })
     });

@@ -48,6 +48,27 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     scratch.write(&scratch.project_path(part4::TEST_PATH), SCRIPT.as_bytes());
     let (mut h, doc) = launch(cx, &scratch, inputs);
     choose_dut(&mut h, &scratch);
+    let group_doc = editor::open(
+        &mut h,
+        &scratch,
+        "commands/power.hbt",
+        hbs_workspace::NavTarget::Start,
+    );
+    let group_text = editor::text(&h, group_doc);
+    let marker = group_text.as_str().find("psu.on").unwrap();
+    editor::focus_view(&mut h, group_doc);
+    editor::caret_at(&mut h, group_doc, marker);
+    editor::press(&mut h, "f9");
+    h.settle();
+    assert_eq!(
+        editor::open(
+            &mut h,
+            &scratch,
+            part4::TEST_PATH,
+            hbs_workspace::NavTarget::Start
+        ),
+        doc
+    );
     editor::focus_view(&mut h, doc);
     editor::caret_at(&mut h, doc, SCRIPT.find("call power_up").unwrap());
     editor::press(&mut h, "f9");
@@ -88,6 +109,21 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     assert_eq!(clock.as_str(), "virtual");
     assert_eq!(time.0, 0);
     assert!(at.until.is_none());
+    h.settle();
+    h.main_window().draw();
+    assert_eq!(
+        editor::frame(&h, doc)
+            .editor()
+            .rows
+            .iter()
+            .find(|r| r.row + 1 == at.step.as_ref().unwrap().line as usize)
+            .unwrap()
+            .debug_marks,
+        [
+            Some(hbs_ui::debug_display::GutterMark::Breakpoint),
+            Some(hbs_ui::debug_display::GutterMark::Position)
+        ]
+    );
     editor::press(&mut h, "f11");
     let inside = paused(&run, DebugState::Paused, at.token).await;
     assert_ne!(inside.step, at.step);
@@ -129,6 +165,55 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     let source = editor::text(&h, group);
     let row = &source.lines()[inside.step.as_ref().unwrap().line as usize - 1];
     assert!((row.content.start..=row.content.end).contains(&actual));
+    h.main_window().draw();
+    assert_eq!(group, group_doc);
+    assert_eq!(
+        editor::frame(&h, group)
+            .editor()
+            .rows
+            .iter()
+            .find(|r| r.row == inside.step.as_ref().unwrap().line as usize - 1)
+            .unwrap()
+            .debug_marks[1],
+        Some(hbs_ui::debug_display::GutterMark::Position)
+    );
+    editor::press(&mut h, "f5");
+    let imported = paused(&run, DebugState::AtBreakpoint, inside.token).await;
+    assert_eq!(imported.step.as_ref().unwrap().line, 7);
+    assert_eq!(
+        imported.step.as_ref().unwrap().input,
+        inside.step.as_ref().unwrap().input
+    );
+    h.settle();
+    let documents = h.read(|a, _| a.models().documents().clone());
+    let marks = Events::<hbs_workspace::LiveLineChanged>::watch(&mut h, &documents);
+    editor::focus_view(&mut h, group);
+    editor::caret_at(&mut h, group, group_text.as_str().find("sw.close").unwrap());
+    editor::press(&mut h, "f9");
+    assert!(h.cx.read(|cx| matches!(documents.read(cx).live_breakpoints(group), Some(None))));
+    loop {
+        marks.next().await;
+        if h.cx.read(|cx| {
+            documents
+                .read(cx)
+                .live_breakpoints(group)
+                .flatten()
+                .is_some_and(|r| r.steps.iter().any(|s| s.line == 8))
+        }) {
+            break;
+        }
+    }
+    h.settle();
+    // Replacing the set publishes the same paused position at a new token.
+    let accepted = paused(&run, DebugState::AtBreakpoint, imported.token).await;
+    assert_eq!(accepted.step, imported.step);
+    editor::press(&mut h, "f5");
+    let changed = paused(&run, DebugState::AtBreakpoint, accepted.token).await;
+    assert_eq!(changed.step.as_ref().unwrap().line, 8);
+    assert_eq!(
+        changed.step.as_ref().unwrap().input,
+        imported.step.as_ref().unwrap().input
+    );
     editor::press(&mut h, "shift-f5");
     let end = phase(&run, Phase::Ended).await;
     let exit = os_exit(&session).await;

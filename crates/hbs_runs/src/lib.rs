@@ -201,6 +201,8 @@ pub struct Runs {
     history_root: Option<Arc<Path>>,
     removal_owner: Arc<()>,
     removing: Option<Arc<Path>>,
+    interrupted_removals:
+        std::collections::BTreeMap<Arc<Path>, (RunEntry, Arc<hbs_run_store::RunSelection>)>,
     snapshot: Arc<RunsSnapshot>,
 }
 impl EventEmitter<RunsEvent> for Runs {}
@@ -213,6 +215,7 @@ impl Runs {
             history_root: None,
             removal_owner: Arc::new(()),
             removing: None,
+            interrupted_removals: Default::default(),
             snapshot: Arc::new(RunsSnapshot {
                 current: None,
                 last: None,

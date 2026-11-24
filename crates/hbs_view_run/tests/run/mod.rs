@@ -537,7 +537,9 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
 ) {
     let (mut v, p, s) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
     for bench in [false, true] {
-        let observation = fixtures::paused_debug(bench);
+        let received = std::time::Instant::now();
+        let mut observation = fixtures::paused_debug(bench);
+        Arc::make_mut(observation.current.as_mut().unwrap()).debug_received = Some(received);
         v.update(|_, cx| {
             s.runs()
                 .update(cx, |r, cx| fixtures::publish(r, observation, cx))
@@ -569,9 +571,33 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
         for a in &debug.actions[2..] {
             assert_eq!(*a, ActionState::Enabled);
         }
-        assert!(
-            debug.remaining.is_none(),
-            "no host receipt instant in this fixture"
+        assert_eq!(
+            debug.bench_power.as_deref(),
+            bench.then_some("벤치 일시 정지 중 · 장비 전원 공급 중")
         );
+        if bench {
+            assert_eq!(
+                debug.remaining.as_deref(),
+                Some("일시 정지 한계까지 약 2초 · 엔진 시계 기준")
+            );
+            for (elapsed, expected) in [
+                (1, "일시 정지 한계까지 약 1초 · 엔진 시계 기준"),
+                (2, "일시 정지 한계 도달 · 엔진 관찰 대기"),
+            ] {
+                v.update(|_, cx| {
+                    p.update(cx, |v, cx| {
+                        v.refresh_clock(received + Duration::from_secs(elapsed), cx)
+                    })
+                });
+                let shown = v.update(|_, cx| p.read(cx).frame());
+                let d = shown.debug.unwrap();
+                assert_eq!(d.remaining.as_deref(), Some(expected));
+                assert_eq!(d.observation, debug.observation);
+                assert_eq!(d.keep, ActionState::Enabled);
+                assert_eq!(d.stop, ActionState::Enabled);
+            }
+        } else {
+            assert!(debug.remaining.is_none());
+        }
     }
 }

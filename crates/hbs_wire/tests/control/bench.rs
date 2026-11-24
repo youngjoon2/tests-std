@@ -445,3 +445,20 @@ fn discovery_issue_keeps_original_metadata_and_an_unknown_future_kind() {
     );
     assert_eq!(result.encode().unwrap().get(), line);
 }
+
+#[test]
+fn missing_and_unreadable_files_remain_distinct_from_a_manual_observation() {
+    for (word, reason) in [
+        ("file_missing", EvidenceAbsence::FileMissing),
+        ("file_unreadable", EvidenceAbsence::FileUnreadable),
+    ] {
+        let line = r#"{"session":1,"closed":false,"state":"disarmed","devices":[],"channels":[],"evidence":[{"kind":"bench_name","source":"manual_session","subject":{},"unavailable":"REASON"}]}"#.replace("REASON",word);
+        let notice = BenchObservation::decode(&raw(&line)).unwrap().value;
+        assert_eq!(notice.evidence[0].unavailable, Some(Known::Known(reason)));
+        assert_eq!(
+            notice.evidence[0].source,
+            Known::Known(EvidenceSource::ManualSession)
+        );
+        check(notice, &line);
+    }
+}

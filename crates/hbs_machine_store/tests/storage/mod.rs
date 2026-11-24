@@ -539,3 +539,54 @@ fn development_spelling_is_optional_in_existing_records_and_cannot_escape_the_pr
     }
     fs::remove_dir_all(temp).unwrap();
 }
+
+#[test]
+fn two_development_folders_and_the_ordinary_content_grant_can_be_revoked_independently() {
+    use hbs_machine_store::read::pack_states_in_project;
+    let (temp, root) = scratch();
+    let store = writer(&root);
+    let ordinary = fixtures::trust_record().entries.remove(0);
+    let a = temp.join("a/packs");
+    let b = temp.join("b/packs");
+    let grant = |p: &std::path::Path| {
+        let mut e = ordinary.clone();
+        e.development_folder = Some(p.join(e.pack.as_str()));
+        e
+    };
+    let first = grant(&a);
+    let second = grant(&b);
+    for entry in [&ordinary, &first, &second] {
+        store.enable_pack(entry.clone()).unwrap();
+    }
+    let state = |p: &std::path::Path| {
+        let read = TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap();
+        pack_states_in_project(
+            &read,
+            &[PackCandidate {
+                pack: ordinary.pack.clone(),
+                version: ordinary.version,
+                place: ordinary.place,
+                digest: ordinary.digest.clone(),
+            }],
+            Some(p),
+        )
+        .unwrap()[0]
+            .state
+    };
+    assert_eq!(state(&a), PackState::Development);
+    assert_eq!(state(&b), PackState::Development);
+    store.disable_current_pack(&first).unwrap();
+    assert_eq!(state(&a), PackState::Enabled);
+    store
+        .disable_pack(&ordinary.pack, ordinary.version, ordinary.place)
+        .unwrap();
+    assert_eq!(state(&a), PackState::NotEnabled);
+    assert_eq!(state(&b), PackState::Development);
+    assert!(store.disable_current_pack(&first).is_err());
+    store.disable_current_pack(&second).unwrap();
+    assert_eq!(state(&b), PackState::NotEnabled);
+    fs::remove_dir_all(temp).unwrap();
+}

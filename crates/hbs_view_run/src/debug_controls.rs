@@ -26,6 +26,7 @@ pub struct DebugFrame {
     pub observation: Arc<DebugChanged>,
     pub position: SharedString,
     pub timestamp: SharedString,
+    pub bench_power: Option<SharedString>,
     pub remaining: Option<SharedString>,
     pub actions: [ActionState; 5],
     pub stop: ActionState,
@@ -62,9 +63,9 @@ fn reason_text(reason: DebugUnavailable) -> &'static str {
         RoundsUnknown => "반복 횟수 알 수 없음",
         AlreadyEnded => "끝남",
         NotHalted => "실행 중",
-        AlreadyHalted => "일시 정지",
+        AlreadyHalted => "이미 멈춘 실행",
         StopRequested => "정지 요청됨",
-        StateUnknown => "상태 알 수 없음",
+        StateUnknown => "디버그 상태 알 수 없음",
     }
 }
 fn action(run: &RunView, command: DebugCommand) -> ActionState {
@@ -125,6 +126,10 @@ pub(super) fn frame(run: &RunView) -> Option<DebugFrame> {
         observation: d.clone(),
         position: position.into(),
         timestamp: timestamp.into(),
+        bench_power: (run.phase != Phase::Ended
+            && matches!(&run.request.target, RunTarget::Bench { .. })
+            && held(d))
+        .then(|| "벤치 일시 정지 중 · 장비 전원 공급 중".into()),
         remaining: None,
         actions: COMMANDS.map(|(op, _, _)| action(run, op)),
         stop: action(run, DebugCommand::Stop),
@@ -137,14 +142,14 @@ pub(super) fn remaining(span: Duration, elapsed: Duration) -> SharedString {
         "일시 정지 한계 도달 · 엔진 관찰 대기".into()
     } else {
         format!(
-            "일시 정지 한계까지 약 {}초 · 엔진 시각 표본과 화면 경과 시간",
+            "일시 정지 한계까지 약 {}초 · 엔진 시계 기준",
             left.as_secs() + u64::from(left.subsec_nanos() != 0)
         )
         .into()
     }
 }
 impl RunPanel {
-    pub(super) fn refresh_clock(&mut self, now: Instant, cx: &mut Context<Self>) {
+    pub fn refresh_clock(&mut self, now: Instant, cx: &mut Context<Self>) {
         self.tick = None;
         let Some((received, span)) = self.clock else {
             return;
@@ -209,7 +214,7 @@ impl RunPanel {
             })
             .chain(std::iter::once((
                 "debug-keep",
-                "일시 정지 유지",
+                "정지 유지",
                 &d.keep,
                 Some(DebugOperation::KeepPaused),
             )))
@@ -245,6 +250,7 @@ impl RunPanel {
                     Icon::Info,
                     &self.appearance,
                 ))
+                .children(d.bench_power.clone())
                 .child(d.timestamp.clone())
                 .children(d.remaining.clone())
                 .child(controls)

@@ -152,7 +152,14 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
                 let entries = list(root.take("admissions")?, trust)?;
                 unique(
                     &entries,
-                    |entry| (entry.pack.clone(), entry.version, place_text(entry.place)),
+                    |entry| {
+                        (
+                            entry.pack.clone(),
+                            entry.version,
+                            place_text(entry.place),
+                            entry.development_folder.clone(),
+                        )
+                    },
                     "trust key",
                 )?;
                 Data::Trust(TrustRecord { entries })

@@ -198,10 +198,10 @@ fn pin_parents(folder: &Path, guards: &mut BTreeMap<PathBuf, File>) -> Result<()
 #[cfg(windows)]
 fn pin(path: &Path, directory: bool) -> Result<File, String> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-    // FILE_READ_ATTRIBUTES, FILE_SHARE_READ/WRITE, FILE_FLAG_OPEN_REPARSE_POINT
+    // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ/WRITE, FILE_FLAG_OPEN_REPARSE_POINT
     // and FILE_FLAG_BACKUP_SEMANTICS. Files retain read access and deny writers.
     let file = std::fs::OpenOptions::new()
-        .access_mode(if directory { 0x80 } else { 0x8000_0000 })
+        .access_mode(if directory { 0x81 } else { 0x8000_0000 })
         .share_mode(if directory { 3 } else { 1 })
         .custom_flags(0x0020_0000 | 0x0200_0000)
         .open(path)

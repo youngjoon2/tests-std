@@ -160,7 +160,7 @@ impl Host {
                     return p.process.answer(
                         id,
                         ticket,
-                        Err((kind, &format!("{}: {:?}", detail.kind, detail.text))),
+                        Err((kind, detail.text.as_deref().unwrap_or(&detail.kind))),
                     );
                 }
                 if let CallReply::Done { values } = &reply {

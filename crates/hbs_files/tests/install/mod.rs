@@ -91,3 +91,38 @@ fn pack_publication_preserves_each_aligned_unicode_destination_and_refuses_colli
     drop(pack);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn inspection_pins_directory_names_and_refuses_links_at_the_pack_and_member_parents() {
+    use std::os::windows::fs::{OpenOptionsExt, symlink_dir};
+    let root = hbs_testkit::scratch_dir("install-guards");
+    let source = root.join("source");
+    let actual = root.join("files");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&actual).unwrap();
+    fs::write(actual.join("member.bin"), b"fixture").unwrap();
+    manifest(&source, &["sub/member.bin".into()]).unwrap();
+    let sub = source.join("sub");
+    symlink_dir(&actual, &sub).unwrap();
+    assert!(Files::for_install(&source).unwrap_err().contains("linked"));
+    fs::remove_dir(&sub).unwrap();
+    fs::rename(&actual, &sub).unwrap();
+    let alias = root.join("alias");
+    symlink_dir(&source, &alias).unwrap();
+    assert!(Files::for_install(&alias).unwrap_err().contains("linked"));
+    fs::remove_dir(&alias).unwrap();
+    let selection = Files::for_install(&source).unwrap();
+    for path in [&source, &sub] {
+        let error = fs::OpenOptions::new()
+            .access_mode(0x10000)
+            .share_mode(7)
+            .custom_flags(0x02000000)
+            .open(path)
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(32));
+    }
+    drop(selection);
+    assert_eq!(fs::read(sub.join("member.bin")).unwrap(), b"fixture");
+    fs::remove_dir_all(root).unwrap();
+}

@@ -130,7 +130,7 @@ impl Shape for c::ManualResult {
             )?,
         );
         if let Some(detail) = &self.detail {
-            o.string("detail", detail);
+            o.object("detail", |o| detail.write(o))?;
         }
         Ok(())
     }
@@ -140,10 +140,69 @@ impl Shape for c::ManualResult {
             directory: f.string("directory")?,
             number: f.u64("number")?,
             outcome: known(f, "outcome", c::ManualCompletion::parse)?,
-            detail: f.opt_string("detail")?,
+            detail: optional(f, "detail")?,
         })
     }
 }
+impl Shape for hbs_schema::Detail {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("kind", &self.kind);
+        if let Some(text) = &self.text {
+            o.string("text", text);
+        }
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            kind: f.string("kind")?,
+            text: f.opt_string("text")?,
+        })
+    }
+}
+impl Shape for c::MonitorIssue {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string(
+            "kind",
+            spelling(
+                "kind",
+                &self.kind,
+                c::MonitorIssueKind::as_str,
+                c::MonitorIssueKind::parse,
+            )?,
+        );
+        for (key, value) in [
+            ("role", &self.role),
+            ("reading", &self.reading),
+            ("stream", &self.stream),
+        ] {
+            if let Some(v) = value {
+                o.string(key, v);
+            }
+        }
+        if let Some(v) = self.sequence {
+            o.number("sequence", v);
+        }
+        if let Some(v) = self.previous {
+            o.number("previous", v);
+        }
+        if let Some(d) = &self.detail {
+            o.object("detail", |o| d.write(o))?;
+        }
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            kind: known(f, "kind", c::MonitorIssueKind::parse)?,
+            role: f.opt_string("role")?,
+            reading: f.opt_string("reading")?,
+            stream: f.opt_string("stream")?,
+            sequence: f.opt("sequence").map(|n| n.u64("sequence")).transpose()?,
+            previous: f.opt("previous").map(|n| n.u64("previous")).transpose()?,
+            detail: optional(f, "detail")?,
+        })
+    }
+}
+
 impl Shape for c::MonitorReading {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
         o.string("role", &self.role);
@@ -201,7 +260,18 @@ impl Shape for c::MonitorUpdate {
                 .iter()
                 .try_for_each(|r| a.object(|o| r.write(o)))
         })?;
+        if let Some(device) = &self.device {
+            o.string("device", device);
+        }
         o.strings("console", &self.console);
+        if !self.issues.is_empty() {
+            bounded(self.issues.len())?;
+            o.array("issues", |a| {
+                self.issues
+                    .iter()
+                    .try_for_each(|v| a.object(|o| v.write(o)))
+            })?;
+        }
         o.number("lost", self.lost);
         Ok(())
     }
@@ -215,7 +285,14 @@ impl Shape for c::MonitorUpdate {
             at: Nanos(f.u64("at_ns")?),
             clock: known(f, "clock", ClockName::parse)?,
             readings: f.objects("readings", c::MonitorReading::read)?,
+            device: f.opt_string("device")?,
             console: f.strings("console")?,
+            issues: if let Some(node) = f.opt("issues") {
+                bounded(node.items("issues")?.len())?;
+                f.objects("issues", c::MonitorIssue::read)?
+            } else {
+                Vec::new()
+            },
             lost: f.u64("lost")?,
         })
     }

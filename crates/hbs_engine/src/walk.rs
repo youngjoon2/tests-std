@@ -5081,7 +5081,7 @@ pub(crate) fn command_ended(
         let cause = match reply {
             CallReply::Unknown { cause, detail } => hbs_schema::Detail {
                 kind: cause.as_str().into(),
-                text: Some(format!("{} {:?}", detail.kind, detail.text)),
+                text: detail.text.clone().or_else(|| Some(detail.kind.clone())),
             },
             CallReply::DeviceRejected { detail }
             | CallReply::AdapterRejected { detail }

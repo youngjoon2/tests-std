@@ -9,6 +9,8 @@ pub struct RunInputs {
     /// Leaf first, followed by each parent of the selected DUT.
     pub profile_chain: Arc<[AnalysisInput]>,
     pub files: Arc<[AnalysisInput]>,
+    /// Canonical paths in the same closure order as the root and imports of Plan::files.
+    pub script_paths: Arc<[Option<Arc<Path>>]>,
     pub dut: Arc<Path>,
     pub digest: Digest,
     pub out: Arc<Path>,
@@ -205,6 +207,10 @@ pub(crate) fn saved(
         .collect();
     Ok(Arc::new(RunInputs {
         key,
+        script_paths: std::iter::once(&test)
+            .chain(&imports)
+            .map(|f| reader.canonical(&f.path))
+            .collect(),
         test: from_file(&test),
         profile_chain: chain.files.iter().map(from_file).collect(),
         files,

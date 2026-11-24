@@ -7,6 +7,8 @@ pub enum GutterMark {
     Breakpoint,
     Relocated,
     Unresolved,
+    Pending,
+    Unavailable,
     Position,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,8 @@ impl GutterMark {
             Self::Breakpoint => "●",
             Self::Relocated => "◈",
             Self::Unresolved => "○",
+            Self::Pending => "…",
+            Self::Unavailable => "×",
             Self::Position => "▶",
         }
     }
@@ -29,7 +33,7 @@ impl GutterMark {
         match self {
             Self::Breakpoint => Token::Error,
             Self::Relocated => Token::Warning,
-            Self::Unresolved => Token::Hint,
+            Self::Unresolved | Self::Pending | Self::Unavailable => Token::Hint,
             Self::Position => Token::IconAccent,
         }
     }
@@ -217,9 +221,11 @@ mod tests {
             GutterMark::Breakpoint,
             GutterMark::Relocated,
             GutterMark::Unresolved,
+            GutterMark::Pending,
+            GutterMark::Unavailable,
             GutterMark::Position,
         ]
         .map(GutterMark::glyph);
-        assert_eq!(shapes, ["●", "◈", "○", "▶"]);
+        assert_eq!(shapes, ["●", "◈", "○", "…", "×", "▶"]);
     }
 }

@@ -262,7 +262,28 @@ impl Runs {
             let read = work.await;
             let _ = this.update(cx, |s, cx| {
                 if generation == s.history_generation {
-                    Arc::make_mut(&mut s.snapshot).history = read;
+                    let history = match read {
+                        HistoryState::Ready(list) if !s.interrupted_removals.is_empty() => {
+                            let mut entries = list.to_vec();
+                            for (folder, (pending, _)) in &s.interrupted_removals {
+                                if folder.parent() == s.history_root.as_deref() {
+                                    if let Some(entry) =
+                                        entries.iter_mut().find(|e| e.folder == *folder)
+                                    {
+                                        *entry = pending.clone();
+                                    } else {
+                                        entries.push(pending.clone());
+                                    }
+                                }
+                            }
+                            entries.sort_by(|a, b| {
+                                (&a.started_utc, &a.folder).cmp(&(&b.started_utc, &b.folder))
+                            });
+                            HistoryState::Ready(entries.into())
+                        }
+                        other => other,
+                    };
+                    Arc::make_mut(&mut s.snapshot).history = history;
                     s.changed(cx);
                 }
             });

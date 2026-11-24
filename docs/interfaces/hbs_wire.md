@@ -1028,9 +1028,9 @@ NotStarted의 `RefusalKind`와 타입 있는 `RefusalData`:
 
 ### 25.4 가림과 손 기준의 꼴
 
-`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 상대 경로 열한 개는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `data.path`, `data.run`, `bench.path`다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
+`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 기본 상대 경로는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `data.path`, `data.run`, `bench.path`다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
 
-악수 요청의 client.version, 악수 결과의 engine.version, 시작 요청의 파일 경로와 output_parent, started 답의 run·directory·started_utc, stop·credit·progress의 run, finished의 run·directory만 가린다. not_started의 data.path는 digest_mismatch와 load에만, data.run은 busy에만 가린다. 사전 점검과 연결 요청에서는 `bench.path`와 `profile_chain[].path`만 가린다. 모르는 메시지나 모르는 status/kind의 필드를 재귀로 가리지 않는다. 중복 키나 객체가 아닌 줄은 기존 JSON 오류로 거부한다. 모르는 멤버의 이름이 path나 run이어도 가림 대상이 아니다.
+악수 요청의 client.version, 악수 결과의 engine.version, 시작 요청의 파일 경로와 output_parent, started 답의 run·directory·started_utc, stop·credit·progress의 run, finished의 run·directory만 가린다. not_started의 data.path는 digest_mismatch와 load에만, data.run은 busy에만 가린다. 사전 점검과 연결 요청에서는 `bench.path`와 `profile_chain[].path`만 가린다. 디버그 시작의 안쪽 start에도 같은 가림을 적용한다. 디버그 제어와 관찰의 run, 수동 조작의 idle.output_parent·halted.run과 결과 directory, 팩 관리 요청의 folder·project·interpreter·revoke.interpreter와 결과 folder·grant.interpreter도 가린다. 팩 명령 인자·문서 안의 상대 경로는 그대로 대조한다. 모르는 메시지나 모르는 status/kind의 필드를 재귀로 가리지 않는다. 중복 키나 객체가 아닌 줄은 기존 JSON 오류로 거부한다. 모르는 멤버의 이름이 path나 run이어도 가림 대상이 아니다.
 
 S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 않는다. UTF-8 LF, BOM 없음. 대화록 첫 줄은 `hbs-transcript 1 control`, 제어 변형은 `hbs-lines 1 control`, 장비 변형은 `hbs-lines 1 bundle C`다. `> ` 뒤는 클라이언트의 한 JSON-RPC 줄, `< ` 뒤는 엔진의 한 줄이며 끝에 LF 하나다. 가변 자리만 위 함수대로 `*`다. 대화록에 심장박동 줄을 적지 않는다. 재생 대본의 `! aside`가 심장박동을 받는다(S3-C 판정 26절, testkit 12절).
 
@@ -1161,7 +1161,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 | 채널 | `device, endpoint, channel, role?, outcome?, detail?`. 배선되지 않은 채널에는 역할이 없다. 끝 상태를 받지 못하면 outcome을 생략한다 |
 | 근거 | `kind, source, subject, requested?, observed?, origin?, clock?, detail?`. 요청·관찰은 각각 타입이 붙은 값이며, 없는 쪽은 생략한다 |
 
-활동 근거의 `subject`는 해당하는 `role, endpoint, channel, member, name, profile, path`만 담는다. `source`는 `bench_file, profile, driver_declaration, engine, bench_driver, file, host_record` 중 하나다. `origin`과 `clock`은 기존 값 출처와 시계 표를 따른다. 사전 점검의 세대 0은 연결 없음이다.
+활동 근거의 `subject`는 해당하는 `role, endpoint, channel, member, name, profile, path`만 담는다. `source`는 `manual_session, bench_file, profile, driver_declaration, engine, bench_driver, file, host_record` 중 하나다. 선택 멤버 `unavailable`는 `clock` 뒤, `detail` 앞에 오며 `file_missing` 또는 `file_unreadable`다. `origin`과 `clock`은 기존 값 출처와 시계 표를 따른다. 사전 점검의 세대 0은 연결 없음이다.
 
 `kind`의 철자는 다음과 같다.
 
@@ -1183,7 +1183,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 벤치 손 대화록은 격리된 머신 저장소를 사용하는 상주 엔진과 협상한 클라이언트에 양방향으로 적용한다. 사전 점검 세대는 0이고 첫 연결 세대는 1이다. 안전 확인 읽기를 제공하지 않는 장비가 지령 여부를 거짓으로 응답하면 채널 끝 상태는 unknown이다. 닫기는 열린 관찰을 반환하며 engine.shutdown은 busy로 거부된다. 이때 제어 EOF로 어댑터 소유권을 끝낸다. bench.changed의 중간 판은 합칠 수 있고 최종 안전 관찰 바이트는 응답과 같다.
 
-입력·연결 거부의 선택 `detail`에는 원문 장비 응답, 파일 파서나 OS의 원문, 또는 원인 철자가 온다. 없는 연결은 `no_open_bench`, 다른 세대는 `stale_session`, 동시 안전 요청은 `safety_pending`, 열린 상태에서 다시 연결하면 `bench_connected`, 유지할 권한이 없으면 `not_idle_armed`다. 배선 오류는 `wiring_missing, wiring_duplicate, wired_device_missing`, 입력 변경은 `inputs_changed, fingerprint_changed, digest_mismatch, reconnect_required`다. 시간 초과와 응답 전 통로 종료는 각각 `deadline, stdout_closed`다. 호스트의 설명은 진단 출력에 남긴다.
+입력·연결 거부의 선택 `detail`에는 원문 장비 응답, 파일 파서나 OS의 원문, 또는 원인 철자가 온다. 없는 연결은 `no_open_bench`, 다른 세대는 `stale_session`, 동시 안전 요청은 `safety_pending`, 열린 상태에서 다시 연결하면 `bench_connected`, 유지할 권한이 없으면 `not_idle_armed`다. 배선 오류는 `wiring_missing, wiring_duplicate, wired_device_missing`, 입력 변경은 `inputs_changed, fingerprint_changed, digest_mismatch, reconnect_required`다. 시간 초과와 응답 전 통로 종료는 각각 `deadline, stdout_closed`다. 호스트의 설명은 진단 출력에 남긴다. 요청·저장·연결 실패의 철자는 `invalid_body, bench_request_refused, engine_refused, store_busy, store_format, machine_store_failed, record_failed, link_failed, invalid_utf8, driver_exit_unknown, driver_still_running`이다. 열린 벤치에서 세대가 없는 탐색·점검·팩 요청은 `busy / bench_connected`다.
 
 허가 발급을 거부하면 오류 답의 `data.kind`와 `message`에는 아래 철자를 보낸다. 신원이 다른 경우 `detail`은 벤치 파일의 장비 이름이다. 나머지 엔진 판정의 설명은 오류 몸에 넣지 않는다. 무장 요청의 결정은 벤치 관찰로 돌아오고 관찰의 `detail`에는 엔진이 기록한 원인 철자가 온다.
 
@@ -1313,6 +1313,26 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript)
 
+수동 결과의 멤버는 순서대로 `session, directory, number, outcome, detail?`이다. detail은 `kind, text?` 객체다. 가드 거부의 kind는 기록의 RefusalError 철자이고 교환 결과에는 받은 종류와 원문을 보존한다. 나머지 세부 근거는 directory와 사건 번호로 찾는다.
+모니터 배치는 `session, sequence, at_ns, clock, readings, device?, console, issues?, lost` 순서다. console은 device에서 받은 줄이다. issues의 각 행은 `kind, role?, reading?, stream?, sequence?, previous?, detail?` 순서다. 빈 읽기는 read_unavailable과 역할·읽기·결과를 보낸다. unknown_stream은 모르는 구독, stream_order는 앞선 순번과 같거나 작은 순번, raw_item은 해석되지 않은 구독 항목 원문이다. 관측되지 않은 필드와 시각을 만들지 않는다.
+
+팩 검사와 변경에는 다음 멤버 순서를 쓴다. 물음표 붙은 멤버는 해당 정보가 있을 때만 보낸다.
+
+| 객체 | 멤버 순서와 값 |
+|---|---|
+| pack.manage | operation, folder, project?, interpreter?, expected?, confirmation?, revoke?. operation은 inspect, install, enable, disable, develop 중 하나다. |
+| 검사 결과 | pin, folder, place, state, inspection?, grant?, conflict?. place는 input, product, user, project다. state는 product, product_unverified, enabled, not_enabled, changed, development, unavailable이다. conflict는 conflict 또는 ambiguous_pin이다. |
+| pin | id, version, digest |
+| inspection | license, commands, transports, files, digest_exclusions, verification, sandbox, needs_interpreter |
+| commands 원소 | program?, args. 인터프리터를 고르지 않았으면 program을 생략하고 각 인자를 따로 보존한다. |
+| transports 원소 | driver, transport |
+| files 원소 | path, digest. 선언한 파일 순서로 보낸다. |
+| digest_exclusions 원소 | external_code, site_packages, interpreter, vendor_dll, equipment |
+| verification 원소 | driver, capability, level. level은 declared 또는 self_simulation이다. |
+| grant와 revoke | pin, development, interpreter?. 해제할 때는 화면이 본 grant 전체를 revoke로 돌려보낸다. |
+
+팩 파일을 읽을 수 없는 경우 해당 폴더의 허용 기록이 있으면 state는 unavailable이고 inspection을 생략한다. 같은 폴더와 같은 허용인지 확인해 거둘 수 있다.
+
 ## 33. 5단계 끝에서 동결한 묶음 D와 제어 통로 추가분
 
 묶음 D의 기준은 32절의 네 요청과 그 답이다. 기존 묶음 A~C의 판과 손 대화록은 그대로다. 아래 확인 범위는 각 통로에서 직접 관찰한 내용이다.
@@ -1329,3 +1349,5 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 ### 모니터 배치의 흐름 제어 (33절, 판정 80.11)
 
 벤치 제어를 요청한 연결에서 엔진은 확인되지 않은 bench.monitor 알림 하나만 보낸다. 소비자는 배치를 읽으면 흐름 차선의 알림 bench.monitor_credit에 session, sequence 순으로 받은 두 정수를 돌려준다. 다른 세대나 순번의 확인은 효력이 없다. 실행 진행 위치의 run.credit는 별개다. 엔진은 아직 보내지 않은 배치 여덟 개를 보관한다. 넘친 배치는 오래된 것부터 버리고 같은 세대의 다음 배치 lost에 그 배치와 앞서 누적한 유실 수를 더한다. 제어 응답과 끝 사건은 확인을 기다리지 않는다.
+
+묶음 D에서 닫힌 부모의 콜백은 `rejected / parent_closed`다. 방향·몸·상관·용량 오류의 까닭은 `unknown_callback, invalid_parent, invalid_body, unknown_field, parent_mismatch, callback_pending, callback_limit`이다. 가드와 장비의 거부는 분류 철자나 장비가 보낸 원문으로 전한다. 실행 연결에서 initialize 다음의 첫 command.run은 rpc:2다. 손 기준의 남은 기한은 양의 ns를 ms로 올림하며, 측정 시간 구간은 실제 어댑터 시계를 쓴다.

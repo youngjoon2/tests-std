@@ -37,8 +37,18 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
     if let Some(params) = member(&node, "params") {
         match method {
             Some(Method::Initialize) => targets.extend(within(params, &["client", "version"])),
-            Some(which @ (Method::Start | Method::Connect | Method::Inspect)) => {
-                let keys: &[&str] = if which == Method::Start {
+            Some(
+                which @ (Method::Start | Method::DebugStart | Method::Connect | Method::Inspect),
+            ) => {
+                let params = if which == Method::DebugStart {
+                    member(params, "start")
+                } else {
+                    Some(params)
+                };
+                let Some(params) = params else {
+                    return splice(line, &targets);
+                };
+                let keys: &[&str] = if matches!(which, Method::Start | Method::DebugStart) {
                     targets.extend(member(params, "output_parent"));
                     &["tests", "profile_chain"]
                 } else {
@@ -55,7 +65,9 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                     }
                 }
             }
-            Some(Method::Stop | Method::Credit) => targets.extend(member(params, "run")),
+            Some(Method::Stop | Method::Credit | Method::DebugControl | Method::DebugChanged) => {
+                targets.extend(member(params, "run"))
+            }
             Some(Method::Progress) => {
                 targets.extend(member(params, "run"));
             }
@@ -63,11 +75,34 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                 targets.extend(member(params, "run"));
                 targets.extend(member(params, "directory"));
             }
+            Some(Method::Manual) => {
+                targets.extend(within(params, &["idle", "output_parent"]));
+                targets.extend(within(params, &["halted", "run"]));
+            }
+            Some(Method::ManagePack) => {
+                for key in ["folder", "project", "interpreter"] {
+                    targets.extend(member(params, key));
+                }
+                targets.extend(within(params, &["revoke", "interpreter"]));
+            }
             _ => {}
         }
     }
     if let Some(result) = member(&node, "result") {
         targets.extend(within(result, &["engine", "version"]));
+        if ["session", "number", "outcome"]
+            .iter()
+            .all(|key| member(result, key).is_some())
+        {
+            targets.extend(member(result, "directory"));
+        }
+        if ["pin", "state", "place"]
+            .iter()
+            .all(|key| member(result, key).is_some())
+        {
+            targets.extend(member(result, "folder"));
+            targets.extend(within(result, &["grant", "interpreter"]));
+        }
         let status = member(result, "status").and_then(|value| value.string("status").ok());
         match status.as_deref() {
             Some("started") => {

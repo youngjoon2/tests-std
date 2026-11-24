@@ -116,36 +116,49 @@ fn compare(reported: &str, expected: ExitCode) {
             "{lines:?}"
         );
     }
-    let journal = fs::read_to_string(journal).unwrap();
-    let mut requests = journal.lines();
-    assert!(
-        requests
+    let received = fs::read_to_string(journal).unwrap();
+    let mut rows = received.lines();
+    let script = include_str!("../../../../fixtures/s5/control/bench-command.transcript");
+    let mut expected = script.lines().filter_map(|l| l.strip_prefix("> "));
+    let manifest = case.project.join(".hbstudio/packs/sample");
+    let digest = hbs_files::executable_pack::Files::for_install(&manifest)
+        .unwrap()
+        .digest;
+    let init = hbs_wire::device::mask_transcript_line(rows.next().unwrap()).unwrap();
+    assert_eq!(
+        init,
+        expected.next().unwrap().replace("@HASH@", digest.hex())
+    );
+    let run = rows.next().unwrap();
+    let msg = hbs_rpc::Message::parse(run.as_bytes()).unwrap();
+    let body =
+        <hbs_wire::command::Run as hbs_wire::device::Body>::decode(msg.field("params").unwrap())
+            .unwrap()
+            .value;
+    assert!((1..=hbs_cli::CALL_DEADLINE_MS).contains(&body.deadline_ms));
+    assert_eq!(
+        run,
+        expected
             .next()
             .unwrap()
-            .contains(support::command_sample("initialize"))
+            .replace("@REMAINING_MS@", &body.deadline_ms.to_string())
     );
-    let run = requests.next().unwrap();
-    assert!(
-        run.contains(support::command_sample("run"))
-            && run.contains(support::command_sample("roles"))
-            && run.contains(support::command_sample("command")),
-        "{run}"
-    );
-    let invoke = requests.next().unwrap();
-    assert!(
-        invoke.contains(support::command_sample("invoke-id"))
-            && invoke.contains(support::command_sample("speed"))
-            && invoke.contains(support::command_sample("measured")),
-        "{invoke}"
-    );
-    for id in ["rpc:2", "rpc:3"] {
-        let line = requests.next().unwrap();
-        assert!(
-            line.contains(id) && line.contains(support::command_sample("empty")),
-            "{line}"
-        );
-    }
-    assert!(requests.next().is_none(), "{journal}");
+    let invoke = rows.next().unwrap();
+    let msg = hbs_rpc::Message::parse(invoke.as_bytes()).unwrap();
+    let value =
+        <hbs_wire::device::Invoked as hbs_wire::device::Body>::decode(msg.field("result").unwrap())
+            .unwrap()
+            .value;
+    let sample = &value.values[0].1;
+    let lower = sample.t.earliest.unwrap();
+    assert!(lower <= sample.t.latest);
+    let wanted = expected
+        .next()
+        .unwrap()
+        .replace("@EARLIEST@", &lower.0.to_string())
+        .replace("@LATEST@", &sample.t.latest.0.to_string());
+    assert_eq!(invoke, wanted);
+    assert_eq!(rows.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
     let bytes = fs::read_to_string(case.folder.join("command.bytes")).unwrap();
     assert_eq!(
         bytes.lines().skip(1).collect::<Vec<_>>(),

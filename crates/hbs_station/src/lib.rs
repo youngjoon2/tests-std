@@ -162,4 +162,8 @@ impl Station {
     }
 }
 
-pub use hbs_engine_client::{PackAction, PackOperation, PackPin, PackReport};
+pub use hbs_engine_client::{
+    DigestExclusion, PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
+    PackOperation, PackPin, PackReport, PackTransport, PackVerification, ReportPlace, ReportState,
+    VerificationLevel,
+};

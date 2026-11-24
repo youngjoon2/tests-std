@@ -40,7 +40,7 @@ fn opposite_request_ids_can_overlap_and_every_callback_names_its_enclosing_comma
             assert_eq!(frame["id"], frames[i + 1].1["id"]);
         }
     }
-    assert_eq!(frames[0].1["id"], frames[1].1["id"]);
+    assert_eq!(frames[0].1["id"], frames[3].1["id"]);
     assert_eq!(frames[0].1["id"], frames[7].1["id"]);
     assert_eq!(frames[0].1["params"]["roles"]["fan"], "cooler");
     assert_eq!(

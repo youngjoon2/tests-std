@@ -124,7 +124,8 @@ pub fn pack_states_in_project(
         let key = (
             &entry.pack,
             entry.version,
-            crate::codec::place_text(entry.place),
+            entry.place,
+            entry.development_folder.as_deref(),
         );
         if entries.insert(key, entry).is_some() {
             return Err(StoreError::Format {
@@ -137,25 +138,21 @@ pub fn pack_states_in_project(
     Ok(found
         .iter()
         .map(|candidate| {
-            let key = (
-                &candidate.pack,
-                candidate.version,
-                crate::codec::place_text(candidate.place),
-            );
-            let state = match entries.get(&key) {
-                None => PackState::NotEnabled,
-                Some(entry) => match &entry.development_folder {
-                    Some(folder)
-                        if candidate.place == hbs_catalog::PackPlace::Project
-                            && project_place
-                                .is_some_and(|p| p.join(candidate.pack.as_str()) == *folder) =>
-                    {
-                        PackState::Development
-                    }
-                    Some(_) => PackState::NotEnabled,
-                    None if entry.digest == candidate.digest => PackState::Enabled,
-                    None => PackState::Changed,
-                },
+            let folder = project_place.map(|path| path.join(candidate.pack.as_str()));
+            let ordinary = (&candidate.pack, candidate.version, candidate.place, None);
+            let development = folder.as_deref().and_then(|dir| {
+                entries.get(&(
+                    &candidate.pack,
+                    candidate.version,
+                    candidate.place,
+                    Some(dir),
+                ))
+            });
+            let state = match (development, entries.get(&ordinary)) {
+                (Some(_), _) => PackState::Development,
+                (None, None) => PackState::NotEnabled,
+                (None, Some(entry)) if entry.digest == candidate.digest => PackState::Enabled,
+                (None, Some(_)) => PackState::Changed,
             };
             PackTrustState {
                 candidate: candidate.clone(),

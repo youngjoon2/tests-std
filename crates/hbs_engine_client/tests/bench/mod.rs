@@ -241,3 +241,95 @@ fn a_simulation_only_handshake_rejects_an_unsolicited_bench_target() {
     );
     control.close();
 }
+
+#[test]
+fn monitor_requires_a_bench_handshake_and_positive_session_and_sequence() {
+    if supervised("bench::monitor_requires_a_bench_handshake_and_positive_session_and_sequence") {
+        return;
+    }
+    let row = include_str!("../../../../fixtures/s5/control/manual.transcript")
+        .lines()
+        .nth(2)
+        .unwrap()
+        .strip_prefix("< ")
+        .unwrap();
+    for (n, offered, raw) in [
+        (1, false, row.to_owned()),
+        (2, true, row.replace(r#""session":7"#, r#""session":0"#)),
+        (3, true, row.replace(r#""sequence":1"#, r#""sequence":0"#)),
+    ] {
+        let script = head(if offered { SCRIPT } else { HANDSHAKE }, 3)
+            + "> trigger\n< "
+            + &raw
+            + "\n! hold\n";
+        let exe = install(&format!("monitor-mismatch-{n}"), script);
+        let (mut ctrl, mut notices) = launched(&exe);
+        if offered {
+            bench(&mut ctrl)
+        } else {
+            handshake(&mut ctrl)
+        }
+        let trigger = ctrl.shutdown();
+        let end = ended(&mut notices);
+        assert_eq!(end, EngineEnd::Protocol(ProtocolFault::Unexpected { raw }));
+        assert_eq!(block_on(trigger), Err(ClientError::Ended(end)));
+    }
+}
+#[test]
+fn debug_observations_require_the_started_debug_run_target_and_a_strictly_newer_token() {
+    if supervised(
+        "bench::debug_observations_require_the_started_debug_run_target_and_a_strictly_newer_token",
+    ) {
+        return;
+    }
+    const DEBUG: &str = include_str!("../../../../fixtures/s5/control/debug-session.transcript");
+    let notify = DEBUG.lines().nth(3).unwrap().strip_prefix("< ").unwrap();
+    let start_reply = BOOT.lines().nth(4).unwrap();
+    for (n, debug, prior, raw) in [
+        (1, false, false, notify.to_owned()),
+        (
+            2,
+            true,
+            false,
+            include_str!("../../../../fixtures/s5/control/wrong-run.notification")
+                .trim_end()
+                .to_owned(),
+        ),
+        (3, true, false, notify.replace("simulated", "bench")),
+        (4, true, true, notify.to_owned()),
+        (
+            5,
+            true,
+            true,
+            notify.replace(r#""token":3"#, r#""token":2"#),
+        ),
+    ] {
+        let mut script = head(HANDSHAKE, 3) + "> start\n" + start_reply + "\n";
+        if prior {
+            script += "< ";
+            script += notify;
+            script += "\n";
+        }
+        script += "< ";
+        script += &raw;
+        script += "\n! hold\n";
+        let exe = install(&format!("bad-debug-{n}"), script);
+        let (mut ctrl, mut notices) = launched(&exe);
+        handshake(&mut ctrl);
+        if debug {
+            assert!(matches!(
+                block_on(ctrl.start_debug(request(DEBUG, c::Method::DebugStart))).unwrap(),
+                StartOutcome::Started(_)
+            ));
+        } else {
+            started(&mut ctrl);
+        }
+        if prior {
+            assert!(matches!(event(&mut notices),ClientEvent::Debug(d) if d.token==3));
+        }
+        assert_eq!(
+            ended(&mut notices),
+            EngineEnd::Protocol(ProtocolFault::Unexpected { raw })
+        );
+    }
+}

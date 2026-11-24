@@ -4,7 +4,7 @@ use hbs_engine_client::{ClientEvent, DebugState, Known, Target};
 pub use hbs_engine_client::{ManualArgument, ManualCompletion, manual_argument};
 pub use hbs_engine_client::{
     ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
-    MonitorReading, MonitorUpdate,
+    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorUpdate,
 };
 use std::{collections::VecDeque, sync::Arc};
 const HISTORY_BATCHES: usize = 128;

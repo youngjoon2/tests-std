@@ -14,7 +14,14 @@ pub enum CleanupError {
     OutsideSelection,
     UnexpectedEntry(PathBuf),
     IdentityChanged(PathBuf),
-    Access { path: PathBuf, detail: String },
+    Access {
+        path: PathBuf,
+        detail: String,
+    },
+    Pending {
+        folder: PathBuf,
+        cause: Box<CleanupError>,
+    },
 }
 impl From<StoreError> for CleanupError {
     fn from(error: StoreError) -> Self {

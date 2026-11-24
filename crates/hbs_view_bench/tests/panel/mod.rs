@@ -320,13 +320,13 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
         v.refresh_clock(start + std::time::Duration::from_millis(2010), cx);
         assert_eq!(
             v.countdown.as_deref(),
-            Some("유휴 한계까지 약 5초 · 엔진 시각 기준")
+            Some("유휴 한계까지 약 5초 · 엔진 시계 기준")
         );
         assert!(v.tick.is_some());
         v.refresh_clock(start + std::time::Duration::from_secs(7), cx);
         assert_eq!(
             v.countdown.as_deref(),
-            Some("유휴 한계 도달 · 엔진 응답 대기")
+            Some("유휴 한계 도달 · 엔진 관찰 대기")
         );
         assert!(v.tick.is_none());
         v.clock = None;

@@ -287,7 +287,7 @@ impl ErrorKind {
 }
 
 /// Exact mask paths, relative to the message body. Only the listed message shapes apply.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 11] = [
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 21] = [
     "client.version",
     "engine.version",
     "run",
@@ -299,6 +299,16 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 11] = [
     "data.path",
     "data.run",
     "bench.path",
+    "start.tests[].path",
+    "start.profile_chain[].path",
+    "start.output_parent",
+    "idle.output_parent",
+    "halted.run",
+    "folder",
+    "project",
+    "interpreter",
+    "revoke.interpreter",
+    "grant.interpreter",
 ];
 
 /// Replaces only the named variable values with `*`, preserving all remaining bytes.

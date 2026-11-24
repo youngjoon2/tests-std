@@ -105,6 +105,13 @@ impl Drive<'_, '_, '_> {
             Mail::Request(req) => *req,
         };
         let Request { id, command } = req;
+        if command.session().is_none() {
+            live.env.mail.reply(
+                id,
+                Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
+            );
+            return Ok(());
+        }
         if command.session() != Some(live.report.session) {
             let e = crate::bench::invalid("stale_session", "요청의 벤치 세대가 현재 연결과 다름");
             if let Command::Start { bridge, .. } = command {

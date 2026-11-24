@@ -425,7 +425,13 @@ pub(super) fn result(
     use c::ManualCompletion as M;
     let (outcome, detail) = match &event.outcome {
         ManualOutcome::Requested => return Err(error("수동 요청에 아직 결과가 없음")),
-        ManualOutcome::Refused(r) => (M::GuardRefused, Some(format!("{r:?}"))),
+        ManualOutcome::Refused(r) => (
+            M::GuardRefused,
+            Some(hbs_schema::Detail {
+                kind: r.as_str().into(),
+                text: None,
+            }),
+        ),
         ManualOutcome::Issued { outcome, detail } => (
             match outcome {
                 LineOutcome::Done => M::Done,
@@ -435,10 +441,7 @@ pub(super) fn result(
                 LineOutcome::Failed => M::Failed,
                 LineOutcome::Unknown => M::Unknown,
             },
-            detail.as_ref().map(|d| match &d.text {
-                Some(text) => format!("{} · {text}", d.kind),
-                None => d.kind.clone(),
-            }),
+            detail.clone(),
         ),
     };
     Ok(c::ManualResult {

@@ -34,6 +34,7 @@ const FIRST_DOCUMENT: u64 = 2;
 
 /// The open documents of one workspace, as a gpui entity (RS-1).
 pub struct Documents {
+    live_breakpoints: Option<Arc<crate::RunBreakpoints>>,
     live_step: Option<Arc<hbs_schema::StepRef>>,
     /// The open documents, in the order of their first `Opened` or `Created` event.
     entries: Vec<Entry>,
@@ -86,6 +87,7 @@ impl Documents {
     /// A service with no open document.
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Documents {
+            live_breakpoints: None,
             live_step: None,
             entries: Vec::new(),
             next_document: FIRST_DOCUMENT,
@@ -107,6 +109,37 @@ impl Documents {
 
     /// The active engine position. A different file with the same line number
     /// does not acquire an execution marker.
+    pub fn set_live_breakpoints(
+        &mut self,
+        accepted: Option<Arc<crate::RunBreakpoints>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.live_breakpoints = accepted;
+        cx.emit(crate::LiveLineChanged);
+    }
+    /// Outer None means this file is outside the debug run. Inner None means the
+    /// current marks or source revision have yet to be acknowledged by the engine.
+    pub fn live_breakpoints(
+        &self,
+        id: DocumentId,
+    ) -> Option<Option<Arc<crate::SourceBreakpoints>>> {
+        let run = self.live_breakpoints.as_ref()?;
+        if !run.basis.participates(self, id) {
+            return None;
+        }
+        let i = self.index(id)?;
+        let doc = &self.entries[i];
+        Some(
+            run.sources
+                .get(&id)
+                .filter(|r| {
+                    r.revision == doc.snapshot.revision
+                        && !doc.snapshot.dirty
+                        && Arc::ptr_eq(&r.entries, &doc.breakpoints)
+                })
+                .cloned(),
+        )
+    }
     pub fn live_step(&self) -> Option<Arc<hbs_schema::StepRef>> {
         self.live_step.clone()
     }

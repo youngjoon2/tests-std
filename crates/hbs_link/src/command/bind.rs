@@ -8,17 +8,13 @@ use hbs_wire::{
 };
 
 fn name(word: &str) -> Result<Name, String> {
-    Name::new(word).ok_or_else(|| format!("invalid name {word}"))
+    Name::new(word).ok_or_else(|| "invalid_name".to_owned())
 }
 fn annotation(raw: &ArgValue, units: &UnitTable) -> Result<Value, String> {
     let ty = match (&raw.kind, &raw.unit) {
-        (None, Some(unit)) => ValueType::Quantity(
-            units
-                .lookup(unit)
-                .ok_or("unknown annotation unit")?
-                .dimension
-                .clone(),
-        ),
+        (None, Some(unit)) => {
+            ValueType::Quantity(units.lookup(unit).ok_or("unknown_unit")?.dimension.clone())
+        }
         (None, None) => ValueType::Text,
         (Some(Known::Known(kind)), None) => match kind {
             ValueKind::Bool => ValueType::Bool,
@@ -28,11 +24,11 @@ fn annotation(raw: &ArgValue, units: &UnitTable) -> Result<Value, String> {
             ValueKind::Bytes => ValueType::Bytes,
             ValueKind::Path => ValueType::Path,
             ValueKind::Unit => ValueType::Unit,
-            ValueKind::Role => return Err("annotation role lacks a declared device type".into()),
+            ValueKind::Role => return Err("invalid_annotation_type".into()),
         },
-        _ => return Err("unknown annotation kind or conflicting unit".into()),
+        _ => return Err("invalid_annotation_type".into()),
     };
-    device::arg_from_wire(raw, &ty, units).map_err(|e| format!("{e:?}"))
+    device::arg_from_wire(raw, &ty, units).map_err(|_| "invalid_value".to_owned())
 }
 pub fn bind_callback(
     body: CallbackBody,
@@ -55,7 +51,7 @@ pub fn bind_callback(
                 .iter()
                 .find(|(f, _)| *f == formal)
                 .map(|(_, role)| role)
-                .ok_or("undeclared callback role")?;
+                .ok_or("undeclared_role")?;
             let member = name(&c.member)?;
             let args = arguments(actual, &member, c.args)?;
             Callback::Invoke {
@@ -94,11 +90,7 @@ impl PackProcess {
             } => match vector.sample(&formal, &member, &args)? {
                 Some(reply) => reply.encode(),
                 None => {
-                    return self.answer(
-                        id,
-                        ticket,
-                        Err((ErrorKind::OutcomeUnknown, "conformance: device reply lost")),
-                    );
+                    return self.answer(id, ticket, Err((ErrorKind::OutcomeUnknown, "reply_lost")));
                 }
             },
             Callback::Record { .. } => device::Empty {}.encode(),
@@ -107,7 +99,7 @@ impl PackProcess {
                 device::Empty {}.encode()
             }
         }
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(|_| "invalid_value".to_owned())?;
         self.answer(id, ticket, Ok(&raw))
     }
 }

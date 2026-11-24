@@ -36,7 +36,16 @@ impl std::fmt::Display for BreakpointError {
             Self::NoLine => f.write_str("줄 없음"),
             Self::Limit => f.write_str("중단점 한도를 넘음"),
             Self::NoPlan => f.write_str("실행 가능한 계획 없음"),
-            Self::Resolution(error) => write!(f, "중단점 해석 오류 · {error:?}"),
+            Self::Resolution(error) => match error {
+                hbs_debug::DebugError::NoSuchFile { file } => {
+                    write!(f, "계획에 없는 파일 · {file}")
+                }
+                hbs_debug::DebugError::FileTwice { file } => write!(f, "중복된 파일 · {file}"),
+                hbs_debug::DebugError::LineTwice { .. } => f.write_str("같은 줄에 중단점이 겹침"),
+                hbs_debug::DebugError::UnknownNode { node } => {
+                    write!(f, "이 버전이 모르는 계획 노드 · 줄 {}", node.line)
+                }
+            },
         }
     }
 }
@@ -49,6 +58,22 @@ pub enum BreakpointTarget {
     Cleanup,
     Lost,
 }
+impl BreakpointTarget {
+    pub fn reason(&self) -> Option<&'static str> {
+        match self {
+            Self::Pending => Some("중단점 확인 대기"),
+            Self::Cleanup => Some("정리 줄에서는 멈출 수 없음"),
+            Self::Lost => Some("중단점 위치 잃음"),
+            Self::Unavailable(why) => Some(match why {
+                NotSettable::NotInPlan => "계획에 없는 줄",
+                NotSettable::NotSelected => "선택한 실행 범위 밖",
+                NotSettable::Watch => "관측자 선언 줄",
+                NotSettable::EmptyBlock => "실행할 줄이 없는 블록",
+            }),
+            Self::Here | Self::Moved { .. } => None,
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BreakpointRow {
     pub entry: Breakpoint,
@@ -57,6 +82,7 @@ pub struct BreakpointRow {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceBreakpoints {
+    pub revision: Revision,
     pub key: AnalysisKey,
     pub selection: hbs_plan::Selection,
     pub entries: Arc<Breakpoints>,
@@ -100,19 +126,52 @@ pub fn resolve_source_breakpoints(
     entries: Arc<Breakpoints>,
     selection: hbs_plan::Selection,
 ) -> Result<SourceBreakpoints, BreakpointError> {
+    if doc.id != analysis.key.document || saved.test.path != doc.path {
+        return Err(BreakpointError::Stale);
+    }
+    resolve_file(doc, analysis, saved, 0, entries, selection)
+}
+fn resolve_file(
+    doc: &DocumentSnapshot,
+    analysis: &DocumentAnalysis,
+    saved: &RunInputs,
+    file: u32,
+    entries: Arc<Breakpoints>,
+    selection: hbs_plan::Selection,
+) -> Result<SourceBreakpoints, BreakpointError> {
+    let plan = analysis.plan.as_deref().ok_or(BreakpointError::NoPlan)?;
     if saved.key != analysis.key
-        || doc.id != analysis.key.document
-        || doc.revision != analysis.key.revision
         || doc.dirty
-        || saved.test.path != doc.path
+        || (file == 0 && doc.revision != analysis.key.revision)
+        || plan.files().get(file as usize) != Some(&hbs_files::digest(doc.text.as_bytes()))
     {
         return Err(BreakpointError::Stale);
     }
-    let plan = analysis.plan.as_deref().ok_or(BreakpointError::NoPlan)?;
-    if plan.files().first() != Some(&saved.test.digest) {
-        return Err(BreakpointError::Stale);
-    }
-    let script = analysis.script.as_deref().ok_or(BreakpointError::NoPlan)?;
+    // Imported sources were parsed from their saved bytes by close_imports. Translate
+    // stable editor IDs by physical row only after verifying those very bytes.
+    let imported;
+    let parsed;
+    let translated;
+    let (basis, script, marks) = if file == 0 {
+        (
+            doc.text.as_ref(),
+            analysis.script.as_deref().ok_or(BreakpointError::NoPlan)?,
+            entries.as_ref(),
+        )
+    } else {
+        imported = TextDocument::parse(doc.text.as_bytes()).map_err(|_| BreakpointError::Stale)?;
+        parsed = hbs_script::parse(&imported);
+        let links = doc
+            .text
+            .lines()
+            .iter()
+            .zip(imported.lines())
+            .map(|(old, new)| (old.id, Some(new.id)))
+            .collect();
+        translated = hbs_debug::reattach(&entries, &LineMapping { links })
+            .map_err(BreakpointError::Resolution)?;
+        (&imported, &parsed, &translated)
+    };
     let selected = hbs_plan::selected_tests(plan, &selection);
     let run = plan
         .clone()
@@ -123,14 +182,13 @@ pub fn resolve_source_breakpoints(
     let resolved = hbs_debug::resolve_breakpoints(
         &run,
         &DebugDocument {
-            file: 0,
-            breakpoints: &entries,
+            file,
+            breakpoints: marks,
             heads: &heads(script),
         },
     )
     .map_err(BreakpointError::Resolution)?;
-    let physical: HashMap<_, _> = doc
-        .text
+    let physical: HashMap<_, _> = basis
         .lines()
         .iter()
         .enumerate()
@@ -139,8 +197,8 @@ pub fn resolve_source_breakpoints(
     let mut steps = Vec::new();
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
-    for (entry, resolution) in resolved {
-        let row = match entry {
+    for (&entry, (mapped, resolution)) in entries.entries().iter().zip(resolved) {
+        let row = match mapped {
             Breakpoint::Set(line) => physical.get(&line).copied(),
             Breakpoint::Lost(_) => None,
         };
@@ -181,6 +239,7 @@ pub fn resolve_source_breakpoints(
         rows.push(BreakpointRow { entry, row, target });
     }
     Ok(SourceBreakpoints {
+        revision: doc.revision,
         key: analysis.key,
         selection,
         entries,
@@ -189,6 +248,103 @@ pub fn resolve_source_breakpoints(
     })
 }
 
+/// One immutable debug run basis. Each source is matched by its canonical file and
+/// its bytes are checked on the background executor before acquiring any engine positions.
+#[derive(Clone)]
+pub struct BreakpointBasis {
+    pub analysis: Arc<DocumentAnalysis>,
+    pub saved: Arc<RunInputs>,
+    pub selection: hbs_plan::Selection,
+}
+pub struct MarkedSource {
+    file: u32,
+    document: Arc<DocumentSnapshot>,
+    marks: Arc<Breakpoints>,
+}
+#[derive(Clone)]
+pub struct RunBreakpoints {
+    pub basis: Arc<BreakpointBasis>,
+    pub sources: HashMap<DocumentId, Arc<SourceBreakpoints>>,
+    pub steps: Vec<StepRef>,
+}
+impl BreakpointBasis {
+    fn file_index(&self, docs: &crate::Documents, id: DocumentId) -> Option<u32> {
+        if id == self.analysis.key.document {
+            return Some(0);
+        }
+        let path = docs.file(id)?;
+        self.saved
+            .script_paths
+            .iter()
+            .position(|p| p.as_deref() == Some(path))
+            .and_then(|i| u32::try_from(i).ok())
+    }
+    pub fn participates(&self, docs: &crate::Documents, id: DocumentId) -> bool {
+        self.file_index(docs, id).is_some()
+    }
+    pub fn capture(&self, docs: &crate::Documents) -> Vec<MarkedSource> {
+        docs.ids()
+            .into_iter()
+            .filter_map(|id| {
+                let file = self.file_index(docs, id)?;
+                let marks = docs.breakpoints(id)?;
+                if file != 0 && marks.entries().is_empty() {
+                    return None;
+                }
+                Some(MarkedSource {
+                    file,
+                    document: docs.snapshot(id)?,
+                    marks,
+                })
+            })
+            .collect()
+    }
+    pub fn resolve(
+        self: Arc<Self>,
+        sources: Vec<MarkedSource>,
+    ) -> Result<RunBreakpoints, BreakpointError> {
+        let mut steps = Vec::new();
+        let mut seen = HashSet::new();
+        let mut rows = HashMap::new();
+        for s in sources {
+            let r = resolve_file(
+                &s.document,
+                &self.analysis,
+                &self.saved,
+                s.file,
+                s.marks,
+                self.selection.clone(),
+            )?;
+            for step in r.steps.iter() {
+                if seen.insert(step.clone()) {
+                    if steps.len() >= 4096 {
+                        return Err(BreakpointError::Limit);
+                    }
+                    steps.push(step.clone());
+                }
+            }
+            rows.insert(s.document.id, Arc::new(r));
+        }
+        Ok(RunBreakpoints {
+            basis: self,
+            sources: rows,
+            steps,
+        })
+    }
+}
+impl RunBreakpoints {
+    pub fn current(&self, docs: &crate::Documents) -> bool {
+        let current = self.basis.capture(docs);
+        current.len() == self.sources.len()
+            && current.iter().all(|s| {
+                self.sources.get(&s.document.id).is_some_and(|r| {
+                    r.revision == s.document.revision
+                        && !s.document.dirty
+                        && Arc::ptr_eq(&r.entries, &s.marks)
+                })
+            })
+    }
+}
 // A surviving ID with identical bytes precedes a content match. A repeated
 // spelling alone cannot identify an old line. Ignore the BOM and line ending.
 pub(crate) fn reload_marks(

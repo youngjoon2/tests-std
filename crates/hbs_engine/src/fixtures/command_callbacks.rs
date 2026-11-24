@@ -230,3 +230,15 @@ fn output_requires_the_declared_unit_origin_ceiling_and_callback_evidence() {
     active.outputs[0].origin = Some(Origin::Acknowledged);
     assert!(unknown(active.outputs(&cx, reply(vec![observed]))));
 }
+
+#[test]
+fn pending_pause_allows_the_current_command_to_complete_its_checked_callback() {
+    let (cx, mut run) = rig();
+    run.control.pause_requested = true;
+    let outputs = deliver(&cx, &mut run, 1, 1, invoke("fan", "speed"), 1);
+    assert!(
+        matches!(&outputs[..],[crate::Effect::Call{call,..}] if call.parts().member==name("speed"))
+    );
+    assert!(run.control.pause_requested);
+    assert_eq!(run.calls, 1);
+}

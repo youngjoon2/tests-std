@@ -231,6 +231,48 @@ fn exercise(scenario: &str) {
             let _: c::StopRequested =
                 client.ok(c::Method::DebugControl, &ctl(c::DebugOperation::Stop));
         }
+        "protocol" => {
+            let mut stale = ctl(c::DebugOperation::Continue);
+            stale.token = held.token - 1;
+            let id = client.send(c::Method::DebugControl, &stale);
+            let line = client.response(id);
+            let expected =
+                include_str!("../../../../../fixtures/s5/control/debug-session.transcript")
+                    .lines()
+                    .last()
+                    .unwrap()
+                    .strip_prefix("< ")
+                    .unwrap()
+                    .replace(r#""rpc:3""#, &id.to_string());
+            assert_eq!(line.raw(), format!("{expected}\n"));
+            let mut wrong = ctl(c::DebugOperation::StepOver);
+            wrong.run.push_str("-other");
+            assert_eq!(
+                client
+                    .refused(c::Method::DebugControl, &wrong)
+                    .data
+                    .detail
+                    .as_deref(),
+                Some("no_debug_run")
+            );
+            assert_eq!(
+                client
+                    .refused(c::Method::DebugControl, &ctl(c::DebugOperation::Pause))
+                    .data
+                    .detail
+                    .as_deref(),
+                Some("invalid_debug_state")
+            );
+            let mut replace = ctl(c::DebugOperation::ReplaceBreakpoints);
+            replace.breakpoints = Some(vec![step.clone()]);
+            let _: c::StopRequested = client.ok(c::Method::DebugControl, &replace);
+            while !client.debug.iter().any(|d| d.token > held.token) {
+                client.read();
+            }
+            let mut stop = ctl(c::DebugOperation::Stop);
+            stop.token = client.debug.last().unwrap().token;
+            let _: c::StopRequested = client.ok(c::Method::DebugControl, &stop);
+        }
         "expiry" => {}
         _ => panic!("{fault}"),
     }
@@ -415,3 +457,8 @@ fn every_live_button_agrees_with_the_engine_phase_admission() {
         );
     }
 }
+
+case!(
+    debug_engine_refuses_wrong_run_stale_token_and_unavailable_operation_before_replacing_the_set,
+    "protocol"
+);

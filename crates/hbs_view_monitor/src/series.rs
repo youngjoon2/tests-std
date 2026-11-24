@@ -103,9 +103,6 @@ pub fn rows(s: &MonitorSnapshot, levels: &Levels) -> Vec<Row> {
         sequence = Some(batch.sequence);
         for r in &batch.readings {
             let group = (r.role.clone(), r.reading.clone());
-            if r.value.is_none() && r.field.is_empty() {
-                failed_at.insert(group.clone(), batch.sequence);
-            }
             let entry = series
                 .entry((group.0.clone(), group.1.clone(), r.field.clone()))
                 .or_default();
@@ -169,10 +166,47 @@ pub fn rows(s: &MonitorSnapshot, levels: &Levels) -> Vec<Row> {
                 entry.gap();
             }
         }
+        for issue in &batch.issues {
+            use hbs_station::monitor::MonitorIssueKind as I;
+            let title = known(&issue.kind, |k| match k {
+                I::ReadUnavailable => "읽기 결과 없음",
+                I::RawItem => "이 버전이 모르는 값",
+                I::UnknownStream => "구독의 역할·읽기 알 수 없음",
+                I::StreamOrder => "구독 순번 역전 또는 중복",
+            });
+            let mut parts = vec![title];
+            if let (Some(role), Some(reading)) = (&issue.role, &issue.reading) {
+                parts.push(format!("{role}.{reading}"));
+                if issue.kind == Known::Known(I::ReadUnavailable) {
+                    failed_at.insert((role.clone(), reading.clone()), batch.sequence);
+                }
+            }
+            if let Some(stream) = &issue.stream {
+                parts.push(stream.clone());
+            }
+            if let Some(seq) = issue.sequence {
+                parts.push(format!("수신 순번 {seq}"));
+            }
+            if let Some(seq) = issue.previous {
+                parts.push(format!("앞선 순번 {seq}"));
+            }
+            if let Some(d) = &issue.detail {
+                parts.push(d.kind.clone());
+                parts.extend(d.text.iter().cloned());
+            }
+            console.push(Row {
+                label: parts.join(" · "),
+                strip: None,
+            });
+        }
         for line in &batch.console {
+            let device = batch
+                .device
+                .as_deref()
+                .map_or_else(String::new, |d| format!("{d} · "));
             console.push(Row {
                 label: format!(
-                    "콘솔 · {} 시계 {} ns · {line}",
+                    "콘솔 · {device}{} 시계 {} ns · {line}",
                     known(&batch.clock, clock),
                     batch.at.0
                 ),
@@ -233,6 +267,8 @@ mod tests {
             clock: Known::Known(ClockName::Engine),
             at: Nanos(at),
             lost: 0,
+            device: None,
+            issues: Vec::new(),
             console: Vec::new(),
             readings: vec![MonitorReading {
                 role: "cooler".into(),

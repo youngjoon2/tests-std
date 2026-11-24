@@ -29,6 +29,8 @@ impl Monitor {
             at: now,
             clock: Known::Known(ClockName::Engine),
             readings: Vec::new(),
+            device: None,
+            issues: Vec::new(),
             console: Vec::new(),
             lost: 0,
         }
@@ -51,8 +53,9 @@ impl Monitor {
         let content = std::str::from_utf8(bytes)
             .map(str::to_owned)
             .unwrap_or_else(|_| bytes.escape_ascii().to_string());
+        batch.device = Some(device.as_str().into());
         for line in content.lines() {
-            console(&mut batch, format!("{} · {line}", device.as_str()));
+            console(&mut batch, line.into());
         }
         self.number(batch)
     }
@@ -80,19 +83,18 @@ impl Monitor {
                     );
                 }
                 if read.values.is_empty() {
-                    rows.field("", None, Origin::Unknown, ClockName::Engine, None);
-                    let detail = read.detail.as_ref().map_or_else(
-                        || read.outcome.as_str().to_owned(),
-                        |d| format!("{} · {}", d.kind, d.text.as_deref().unwrap_or("")),
-                    );
-                    console(
-                        &mut batch,
-                        format!(
-                            "{}.{} · {detail}",
-                            read.role.as_str(),
-                            read.reading.as_str()
-                        ),
-                    );
+                    batch.issues.push(c::MonitorIssue {
+                        kind: Known::Known(c::MonitorIssueKind::ReadUnavailable),
+                        role: Some(read.role.as_str().into()),
+                        reading: Some(read.reading.as_str().into()),
+                        stream: None,
+                        sequence: None,
+                        previous: None,
+                        detail: Some(read.detail.clone().unwrap_or_else(|| hbs_schema::Detail {
+                            kind: read.outcome.as_str().into(),
+                            text: None,
+                        })),
+                    });
                 }
             }
             EventBody::Subscribe(s) if s.outcome == LineOutcome::Done => {
@@ -105,14 +107,12 @@ impl Monitor {
                     if !observing {
                         return Ok(None);
                     }
-                    console(
-                        &mut batch,
-                        format!(
-                            "{} · 구독의 역할·읽기 알 수 없음 · {}",
-                            event.stream.as_text(),
-                            event.seq
-                        ),
-                    );
+                    batch.issues.push(stream_issue(
+                        c::MonitorIssueKind::UnknownStream,
+                        event,
+                        None,
+                        None,
+                    ));
                     return self.number(batch).map(Some);
                 };
                 if !observing {
@@ -123,15 +123,12 @@ impl Monitor {
                     batch.lost = (event.seq - *last) - 1;
                     *last = event.seq;
                 } else {
-                    console(
-                        &mut batch,
-                        format!(
-                            "{} · 수신 순번 {} · 앞선 순번 {}",
-                            event.stream.as_text(),
-                            event.seq,
-                            last
-                        ),
-                    );
+                    batch.issues.push(stream_issue(
+                        c::MonitorIssueKind::StreamOrder,
+                        event,
+                        Some(*last),
+                        None,
+                    ));
                 }
                 for item in &event.items {
                     match item {
@@ -151,17 +148,45 @@ impl Monitor {
                             }
                         }
                         StreamItemLine::Raw(raw) => {
-                            console(&mut batch, format!("이 버전이 모르는 값 · {raw}"))
+                            if batch.issues.len() < c::MONITOR_BATCH_MAX {
+                                batch.issues.push(stream_issue(
+                                    c::MonitorIssueKind::RawItem,
+                                    event,
+                                    None,
+                                    Some(hbs_schema::Detail {
+                                        kind: "raw".into(),
+                                        text: Some(raw.clone()),
+                                    }),
+                                ));
+                            } else {
+                                batch.lost = batch.lost.saturating_add(1);
+                            }
                         }
                     }
                 }
-                if batch.readings.is_empty() && batch.console.is_empty() && batch.lost == 0 {
+                if batch.readings.is_empty() && batch.issues.is_empty() && batch.lost == 0 {
                     return Ok(None);
                 }
             }
             _ => return Ok(None),
         }
         self.number(batch).map(Some)
+    }
+}
+fn stream_issue(
+    kind: c::MonitorIssueKind,
+    event: &hbs_record::StreamEvent,
+    previous: Option<u64>,
+    detail: Option<hbs_schema::Detail>,
+) -> c::MonitorIssue {
+    c::MonitorIssue {
+        kind: Known::Known(kind),
+        role: None,
+        reading: None,
+        stream: Some(event.stream.as_text()),
+        sequence: Some(event.seq),
+        previous,
+        detail,
     }
 }
 fn console(batch: &mut c::MonitorUpdate, line: String) {
@@ -192,12 +217,11 @@ impl Readings<'_> {
         let value = value.map(|v| match v {
             LineValue::Known(value) => observation::domain_value(value)
                 .unwrap_or_else(|e| c::EvidenceValue::Text(crate::text::bench_error(&e))),
-            LineValue::UnknownUnit(q) => {
-                c::EvidenceValue::Text(format!("이 버전이 모르는 값 · {} {}", q.value, q.symbol))
-            }
-            LineValue::UnknownUnitValue { symbol } => {
-                c::EvidenceValue::Text(format!("이 버전이 모르는 값 · {symbol}"))
-            }
+            LineValue::UnknownUnit(q) => c::EvidenceValue::Quantity {
+                value: q.value,
+                unit: q.symbol.clone(),
+            },
+            LineValue::UnknownUnitValue { symbol } => c::EvidenceValue::Text(symbol.clone()),
         });
         self.batch.readings.push(c::MonitorReading {
             role: self.role.as_str().into(),
@@ -209,5 +233,89 @@ impl Readings<'_> {
             clock: Known::Known(clock),
             interval,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_record::{ActionOutcome, ReadCause, ReadEvent, StreamEvent, SubscribeEvent};
+    use hbs_schema::Detail;
+
+    #[test]
+    fn read_failures_and_stream_anomalies_are_structured_and_only_device_lines_enter_the_console() {
+        let mut monitor = Monitor::new(7);
+        let now = Nanos(30);
+        let (role, reading) = (Name::new("main").unwrap(), Name::new("current").unwrap());
+        let reason = Detail {
+            kind: "device_rejected".into(),
+            text: Some("example line".into()),
+        };
+        let read = EventBody::Read(ReadEvent {
+            step: None,
+            role: role.clone(),
+            reading: reading.clone(),
+            cause: ReadCause::Manual,
+            t: None,
+            clock: None,
+            outcome: ActionOutcome::Issued(LineOutcome::DeviceRejected),
+            values: vec![],
+            detail: Some(reason.clone()),
+            args: vec![],
+        });
+        let failed = monitor.record(&read, now, true).unwrap().unwrap();
+        assert!(failed.console.is_empty() && failed.readings.is_empty());
+        assert_eq!(failed.issues[0].detail.as_ref(), Some(&reason));
+        let stream = StreamRef(3);
+        let sample = EventBody::Stream(StreamEvent {
+            stream,
+            seq: 1,
+            at: now,
+            clock: ClockName::Engine,
+            items: vec![StreamItemLine::Raw("42".into())],
+            through: None,
+            unknown_fields: vec![],
+        });
+        let unknown = monitor.record(&sample, now, true).unwrap().unwrap();
+        assert!(unknown.console.is_empty());
+        assert_eq!(
+            unknown.issues[0].kind,
+            Known::Known(c::MonitorIssueKind::UnknownStream)
+        );
+        let subscription = EventBody::Subscribe(SubscribeEvent {
+            stream,
+            role: role.clone(),
+            reading,
+            t: None,
+            clock: None,
+            outcome: LineOutcome::Done,
+            detail: None,
+        });
+        assert!(monitor.record(&subscription, now, true).unwrap().is_none());
+        let first = monitor.record(&sample, now, true).unwrap().unwrap();
+        assert_eq!(
+            first.issues[0].kind,
+            Known::Known(c::MonitorIssueKind::RawItem)
+        );
+        assert_eq!(
+            first.issues[0].detail.as_ref().unwrap().text.as_deref(),
+            Some("42")
+        );
+        let duplicate = monitor.record(&sample, now, true).unwrap().unwrap();
+        assert!(duplicate.console.is_empty());
+        assert_eq!(
+            duplicate.issues[0].kind,
+            Known::Known(c::MonitorIssueKind::StreamOrder)
+        );
+        assert_eq!(
+            (duplicate.issues[0].previous, duplicate.issues[0].sequence),
+            (Some(1), Some(1))
+        );
+        let bytes = monitor
+            .diagnostic(&role, b"example original\n", now)
+            .unwrap();
+        assert_eq!(bytes.device.as_deref(), Some("main"));
+        assert_eq!(bytes.console, ["example original"]);
+        assert!(bytes.issues.is_empty());
     }
 }

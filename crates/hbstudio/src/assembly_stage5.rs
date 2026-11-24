@@ -144,7 +144,7 @@ impl Assembly {
                 .ok_or_else(|| "원문 편집기 없음".to_string())
                 .and_then(|view| {
                     view.update(cx, |v, cx| v.toggle_current_breakpoint(cx))
-                        .map_err(|e| format!("{e:?}"))
+                        .map_err(|e| e.to_string())
                 })
         } else if let Some(cmd) = operation(id) {
             if context.focused_panel.as_deref() == Some(crate::PANEL_RESULTS) {

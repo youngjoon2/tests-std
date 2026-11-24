@@ -106,3 +106,80 @@ fn occupied_removal_destination_preserves_the_record_attachment_and_existing_mar
     assert_eq!(list_runs(&out).unwrap(), [item]);
     remove(&root);
 }
+
+#[test]
+fn resumed_partial_cleanup_accepts_only_a_subset_of_the_original_file_identities() {
+    let root = scratch("partial-cleanup");
+    let out = out_in(&root);
+    drop(sample(&out, "00000001").unwrap());
+    let entry = list_runs(&out).unwrap().remove(0);
+    let selection = select_run(&out, &entry).unwrap();
+    let bin = out.join(".hbs-removed");
+    fs::create_dir(&bin).unwrap();
+    let moved = bin.join(entry.folder.file_name().unwrap());
+    fs::rename(&entry.folder, &moved).unwrap();
+    let trace = moved.join("attachments/trace.jsonl");
+    let original = root.join("original-trace");
+    fs::rename(&trace, &original).unwrap();
+    fs::write(&trace, b"new trace").unwrap();
+    assert!(
+        matches!(delete_selected(&selection),Err(CleanupError::Pending{cause,..}) if matches!(*cause,CleanupError::IdentityChanged(_)))
+    );
+    assert!(moved.join(RECORD).exists());
+    assert_eq!(fs::read(&trace).unwrap(), b"new trace");
+    fs::remove_file(&trace).unwrap();
+    fs::create_dir(&entry.folder).unwrap();
+    let neighbor = entry.folder.join("neighbor.txt");
+    fs::write(&neighbor, b"other record").unwrap();
+    delete_selected(&selection).unwrap();
+    assert!(!moved.exists());
+    assert!(original.exists());
+    assert_eq!(fs::read(neighbor).unwrap(), b"other record");
+    remove(&root);
+}
+
+#[test]
+fn a_different_run_or_start_in_the_header_preserves_every_selected_byte() {
+    let root = scratch("cleanup-ownership");
+    let out = out_in(&root);
+    drop(sample(&out, "00000001").unwrap());
+    let item = list_runs(&out).unwrap().remove(0);
+    let path = item.folder.join(RECORD);
+    let header = fs::read_to_string(&path).unwrap();
+    for mismatch in [
+        header.replace("00000001", "00000009"),
+        header.replace(STARTED, "2000-01-01T01:02:03Z"),
+    ] {
+        assert_ne!(mismatch, header);
+        fs::write(&path, &mismatch).unwrap();
+        assert!(matches!(
+            select_run(&out, &item),
+            Err(CleanupError::IdentityChanged(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), mismatch);
+        assert!(item.folder.join("attachments/trace.jsonl").is_file());
+    }
+    remove(&root);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_linked_attachment_directory_is_refused_at_selection() {
+    use std::os::windows::fs::symlink_dir;
+    let root = scratch("cleanup-link");
+    let out = out_in(&root);
+    drop(sample(&out, "00000001").unwrap());
+    let entry = list_runs(&out).unwrap().remove(0);
+    let dir = entry.folder.join("attachments");
+    let original = root.join("own-attachments");
+    fs::rename(&dir, &original).unwrap();
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    symlink_dir(&empty, &dir).unwrap();
+    assert!(matches!(select_run(&out,&entry),Err(CleanupError::UnexpectedEntry(p)) if p==dir));
+    assert!(empty.is_dir());
+    fs::remove_dir(&dir).unwrap();
+    fs::rename(original, dir).unwrap();
+    assert!(select_run(&out, &entry).is_ok());
+    remove(&root);
+}

@@ -159,7 +159,13 @@ fn exercise(fault: &str) {
         }
         "late" => {
             hbs_testkit::wait_for_journal_line(&pack_log, Duration::from_secs(10), |l| {
-                l.contains("late-next") && l.contains("rejected")
+                let hand = include_str!("../../../../../fixtures/s5/control/command.transcript")
+                    .lines()
+                    .last()
+                    .unwrap()
+                    .strip_prefix("> ")
+                    .unwrap();
+                l == hand.replace("rpc:4", "late-next")
             })
             .unwrap();
             let _: c::BenchObservation = client.ok(

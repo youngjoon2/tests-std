@@ -17,9 +17,9 @@ use windows::Win32::{
     Foundation::HANDLE,
     Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo,
-        GetFileInformationByHandle, SetFileInformationByHandle,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+        FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
     },
 };
 
@@ -48,9 +48,14 @@ fn opened(
     } else {
         FILE_READ_ATTRIBUTES.0
     };
-    // Request read-data for plain files so denying share-write detects a live record writer.
+    // Data/list access participates in Windows share-delete checks even for an empty directory.
+    let read_access = if directory {
+        FILE_LIST_DIRECTORY.0
+    } else {
+        FILE_READ_DATA.0
+    };
     options
-        .access_mode(access_mask | u32::from(!directory))
+        .access_mode(access_mask | read_access)
         .share_mode(share)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0);
     let file = options.open(path).map_err(|e| access(path, e))?;
@@ -141,27 +146,39 @@ impl Selected {
         }
         let (_bin, _) = opened(&bin, true, false, FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)?;
         let target = bin.join(&self.dir);
-        let (folder, stamp) = match fs::symlink_metadata(&original) {
+        let folder = match fs::symlink_metadata(&target) {
             Ok(_) => {
+                let (folder, stamp) = opened(&target, true, true, FILE_SHARE_READ.0)?;
+                if stamp.id != self.identity {
+                    return Err(access(
+                        &target,
+                        std::io::Error::from(std::io::ErrorKind::AlreadyExists),
+                    ));
+                }
+                folder
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let (folder, stamp) = opened(&original, true, true, FILE_SHARE_READ.0)?;
                 if stamp.id != self.identity || contents(&original)? != self.files {
                     return Err(CleanupError::IdentityChanged(original));
                 }
                 hbs_files::rename_handle_no_replace(&folder, &target)
                     .map_err(|e| access(&target, e))?;
-                (folder, stamp)
+                folder
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                opened(&target, true, true, FILE_SHARE_READ.0)?
-            }
-            Err(e) => return Err(access(&original, e)),
+            Err(e) => return Err(access(&target, e)),
         };
-        if stamp.id != self.identity {
-            return Err(CleanupError::IdentityChanged(target));
-        }
-        let remaining = contents(&target)?;
+        self.remove_remaining(folder, &target)
+            .map_err(|cause| CleanupError::Pending {
+                folder: target,
+                cause: Box::new(cause),
+            })
+    }
+
+    fn remove_remaining(&self, folder: File, target: &Path) -> Result<(), CleanupError> {
+        let remaining = contents(target)?;
         if remaining.iter().any(|(p, s)| self.files.get(p) != Some(s)) {
-            return Err(CleanupError::IdentityChanged(target));
+            return Err(CleanupError::IdentityChanged(target.into()));
         }
         // Open every member for delete before changing any. All path components are
         // held without share-delete; the exact handle validated is the one unlinked.
@@ -182,7 +199,7 @@ impl Selected {
         for (file, path) in leaves.into_iter().chain(attachments) {
             dispose(file, &path)?;
         }
-        dispose(folder, &target)
+        dispose(folder, target)
     }
 }
 fn contents(path: &Path) -> Result<BTreeMap<PathBuf, Stamp>, CleanupError> {

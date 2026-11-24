@@ -73,14 +73,22 @@ pub(super) enum LaunchEvent {
 struct Pending {
     mode: Option<bool>,
     resolving: Option<Arc<()>>,
-    resolved: Option<Arc<hbs_workspace::SourceBreakpoints>>,
+    resolved: Option<Arc<hbs_workspace::RunBreakpoints>>,
     document: DocumentId,
     scope: RunScope,
     saving: HashMap<DocumentId, Revision>,
     saved: bool,
     request: Option<(AnalysisKey, RunRequest)>,
 }
+struct LiveMarks {
+    run: hbs_runs::RunId,
+    accepted: Arc<hbs_workspace::RunBreakpoints>,
+    busy: bool,
+    changed: bool,
+    started: bool,
+}
 pub(super) struct Launch {
+    live: Option<LiveMarks>,
     last_mode: Option<bool>,
     station: Entity<Station>,
     runs: Entity<Runs>,
@@ -102,9 +110,11 @@ impl Launch {
             cx.subscribe(&s.station, Self::station_event),
             cx.subscribe(&s.runs, Self::runs_event),
             cx.subscribe(&s.documents, Self::doc_event),
+            cx.subscribe(&s.documents, Self::breakpoint_event),
             cx.subscribe(&s.analysis, Self::analysis_event),
         ];
         Self {
+            live: None,
             last_mode: None,
             station: s.station.clone(),
             runs: s.runs.clone(),
@@ -308,39 +318,32 @@ impl Launch {
                     self.set_work(WorkStep::Analysis, cx);
                     return Ok(());
                 }
-                let Some(entries) = self.documents.read(cx).breakpoints(id) else {
-                    self.fail("입력 문서가 닫힘", cx);
-                    return Err(error("입력 문서가 닫힘"));
-                };
-                let mode = p
-                    .mode
-                    .or_else(|| (!entries.entries().is_empty()).then_some(false));
+                let mode = p.mode;
                 let resolved = p.resolved.clone();
                 if mode.is_some() {
                     if let Some(r) = &resolved {
-                        if r.key != ready.key || !Arc::ptr_eq(&r.entries, &entries) {
+                        if r.basis.saved.key != ready.key || !r.current(self.documents.read(cx)) {
                             self.fail("중단점 또는 실행 입력이 바뀜", cx);
                             return Err(error("중단점 또는 실행 입력이 바뀜"));
                         }
                     } else {
-                        let Some(doc) = self.documents.read(cx).snapshot(id) else {
-                            return Err(error("입력 문서가 닫힘"));
-                        };
                         let Some(analysis) = self.analysis.read(cx).snapshot(id) else {
+                            self.fail("실행 가능한 분석 없음", cx);
                             return Err(error("실행 가능한 분석 없음"));
                         };
-                        let selection = debug_selection(&scope);
+                        let basis = Arc::new(hbs_workspace::BreakpointBasis {
+                            analysis,
+                            saved: ready.clone(),
+                            selection: debug_selection(&scope),
+                        });
+                        let marks = basis.capture(self.documents.read(cx));
                         let ticket = Arc::new(());
                         if let Some(p) = &mut self.pending {
                             p.resolving = Some(ticket.clone());
                             p.mode = mode;
                         }
                         self.set_work(WorkStep::Analysis, cx);
-                        let task = cx.background_spawn(async move {
-                            hbs_workspace::resolve_source_breakpoints(
-                                &doc, &analysis, &ready, entries, selection,
-                            )
-                        });
+                        let task = cx.background_spawn(async move { basis.resolve(marks) });
                         cx.spawn(async move |this, cx| {
                             let result = task.await;
                             let _ = this.update(cx, |this, cx| {
@@ -392,7 +395,8 @@ impl Launch {
                         _ => s.start(generation, control, request, cx),
                     });
                     match result {
-                        Ok(_) => {
+                        Ok(id) => {
+                            self.begin_live(id, resolved, cx);
                             self.last_mode = mode;
                             self.work = None;
                             cx.emit(LaunchEvent::Started);
@@ -533,12 +537,9 @@ impl Launch {
                     self.fail("실행 입력이 바뀜", cx);
                     return;
                 }
-                let marks = self.documents.read(cx).breakpoints(p.document);
-                let still_same = match (&p.resolved, marks.as_ref()) {
-                    (Some(r), Some(now)) => Arc::ptr_eq(&r.entries, now) && r.key == key,
-                    (None, Some(now)) => now.entries().is_empty(),
-                    _ => false,
-                };
+                let still_same = p.resolved.as_ref().map_or(p.mode.is_none(), |r| {
+                    r.basis.saved.key == key && r.current(self.documents.read(cx))
+                });
                 if !still_same
                     || authorized_target(self.station.read(cx), &self.context.read(cx).snapshot())
                         != Ok(request.target.clone())
@@ -546,7 +547,7 @@ impl Launch {
                     self.fail("중단점 또는 실행 대상이 바뀜", cx);
                     return;
                 }
-                match self.runs.update(cx, |s, cx| match (p.mode, p.resolved) {
+                match self.runs.update(cx, |s, cx| match (p.mode, &p.resolved) {
                     (Some(pause), Some(r)) => s.start_debug(
                         *generation,
                         control.clone(),
@@ -557,7 +558,8 @@ impl Launch {
                     ),
                     _ => s.start(*generation, control.clone(), request, cx),
                 }) {
-                    Ok(_) => {
+                    Ok(id) => {
+                        self.begin_live(id, p.resolved, cx);
                         self.last_mode = p.mode;
                         self.work = None;
                         cx.emit(LaunchEvent::Started);
@@ -599,8 +601,158 @@ impl Launch {
             _ => {}
         }
     }
+    fn begin_live(
+        &mut self,
+        id: hbs_runs::RunId,
+        resolved: Option<Arc<hbs_workspace::RunBreakpoints>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.live = resolved.map(|accepted| LiveMarks {
+            run: id,
+            accepted,
+            busy: false,
+            changed: false,
+            started: false,
+        });
+        // Until the start is accepted the marks in participating files remain pending.
+        if let Some(l) = &self.live {
+            let pending = Arc::new(hbs_workspace::RunBreakpoints {
+                sources: Default::default(),
+                steps: Vec::new(),
+                basis: l.accepted.basis.clone(),
+            });
+            self.documents
+                .update(cx, |d, cx| d.set_live_breakpoints(Some(pending), cx));
+        }
+    }
+    fn breakpoint_event(
+        &mut self,
+        _: Entity<Documents>,
+        change: &hbs_workspace::BreakpointChange,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(l) = &mut self.live
+            && l.accepted
+                .basis
+                .participates(self.documents.read(cx), change.document)
+        {
+            l.changed = true;
+            self.replace_live(cx);
+        }
+    }
+    fn replace_live(&mut self, cx: &mut Context<Self>) {
+        let Some(l) = &mut self.live else { return };
+        if l.busy || !l.changed || !l.started {
+            return;
+        }
+        let run = l.run;
+        let Some(token) = self
+            .runs
+            .read(cx)
+            .snapshot()
+            .current
+            .as_ref()
+            .filter(|r| r.id == run && r.phase != Phase::Ended)
+            .and_then(|r| r.debug.as_ref())
+            .map(|d| d.token)
+        else {
+            return;
+        };
+        l.busy = true;
+        l.changed = false;
+        let basis = l.accepted.basis.clone();
+        let capture = basis.capture(self.documents.read(cx));
+        let work = cx.background_spawn(async move { basis.resolve(capture) });
+        cx.spawn(async move |this, cx| {
+            let resolved = work.await;
+            let dispatch = this.update(cx, |owner, cx| {
+                if owner.live.as_ref().is_none_or(|s| s.run != run) {
+                    return None;
+                }
+                let set = match resolved {
+                    Ok(r) if r.current(owner.documents.read(cx)) => Arc::new(r),
+                    Ok(_) => {
+                        owner.finish_marks(run, None, cx);
+                        return None;
+                    }
+                    Err(e) => {
+                        cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                        owner.finish_marks(run, None, cx);
+                        return None;
+                    }
+                };
+                let ack = owner.runs.update(cx, |r, cx| {
+                    r.request_debug_control(
+                        run,
+                        token,
+                        hbs_runs::DebugOperation::ReplaceBreakpoints,
+                        Some(set.steps.clone()),
+                        cx,
+                    )
+                });
+                match ack {
+                    Ok(task) => Some((set, task)),
+                    Err(e) => {
+                        cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                        owner.finish_marks(run, None, cx);
+                        None
+                    }
+                }
+            });
+            if let Ok(Some((set, task))) = dispatch {
+                let reply = task.await;
+                let _ = this.update(cx, |owner, cx| {
+                    if owner.live.as_ref().is_none_or(|s| s.run != run) {
+                        return;
+                    }
+                    let accepted = match reply {
+                        Ok(()) => Some(set),
+                        Err(e) => {
+                            cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                            None
+                        }
+                    };
+                    owner.finish_marks(run, accepted, cx);
+                });
+            }
+        })
+        .detach();
+    }
+    fn finish_marks(
+        &mut self,
+        run: hbs_runs::RunId,
+        accepted: Option<Arc<hbs_workspace::RunBreakpoints>>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(l) = &mut self.live
+            && l.run == run
+        {
+            l.busy = false;
+            if let Some(set) = accepted {
+                l.accepted = set.clone();
+                self.documents
+                    .update(cx, |d, cx| d.set_live_breakpoints(Some(set), cx));
+            }
+            self.replace_live(cx);
+        }
+    }
     fn runs_event(&mut self, _: Entity<Runs>, e: &RunsEvent, cx: &mut Context<Self>) {
         if let RunsEvent::Changed(s) = e {
+            if let Some(l) = &mut self.live
+                && let Some(r) = s.current.as_ref().filter(|r| r.id == l.run)
+            {
+                if r.phase == Phase::Ended {
+                    self.live = None;
+                    self.documents
+                        .update(cx, |d, cx| d.set_live_breakpoints(None, cx));
+                } else if !l.started && r.debug.is_some() {
+                    l.started = true;
+                    let accepted = l.accepted.clone();
+                    self.documents
+                        .update(cx, |d, cx| d.set_live_breakpoints(Some(accepted), cx));
+                    self.replace_live(cx);
+                }
+            }
             let step = s
                 .current
                 .as_ref()

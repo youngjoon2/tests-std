@@ -1,5 +1,9 @@
 use super::*;
-use crate::control::{PackAction, PackOperation, PackPin, PackReport};
+use crate::control::{
+    DigestExclusion, PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
+    PackOperation, PackPin, PackReport, PackTransport, PackVerification, ReportPlace, ReportState,
+    VerificationLevel,
+};
 bodies!(PackAction, PackReport);
 
 impl Shape for PackPin {
@@ -54,6 +58,9 @@ impl Shape for PackAction {
         if let Some(v) = &self.confirmation {
             o.string("confirmation", v);
         }
+        if let Some(v) = &self.revoke {
+            o.object("revoke", |o| v.write(o))?;
+        }
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -67,6 +74,147 @@ impl Shape for PackAction {
                 .map(|v| f.open(v, "expected", f.path_of("expected"), PackPin::read))
                 .transpose()?,
             confirmation: f.opt_string("confirmation")?,
+            revoke: opt_shape(f, "revoke")?,
+        })
+    }
+}
+fn opt_shape<T: Shape>(f: &mut Fields<'_, '_>, key: &'static str) -> Result<Option<T>, WireError> {
+    f.opt(key)
+        .map(|node| f.open(node, key, f.path_of(key), T::read))
+        .transpose()
+}
+impl Shape for PackArgv {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        if let Some(value) = &self.program {
+            o.string("program", value);
+        }
+        o.strings("args", &self.args);
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            program: f.opt_string("program")?,
+            args: f.strings("args")?,
+        })
+    }
+}
+impl Shape for PackMember {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("path", &self.path);
+        o.string("digest", &self.digest);
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            path: f.string("path")?,
+            digest: f.string("digest")?,
+        })
+    }
+}
+impl Shape for PackTransport {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("driver", &self.driver);
+        o.string("transport", &self.transport);
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            driver: f.string("driver")?,
+            transport: f.string("transport")?,
+        })
+    }
+}
+impl Shape for PackVerification {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("driver", &self.driver);
+        o.string("capability", &self.capability);
+        o.string(
+            "level",
+            spelling(
+                "level",
+                &self.level,
+                VerificationLevel::as_str,
+                VerificationLevel::parse,
+            )?,
+        );
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            driver: f.string("driver")?,
+            capability: f.string("capability")?,
+            level: known(f, "level", VerificationLevel::parse)?,
+        })
+    }
+}
+impl Shape for PackGrant {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.object("pin", |o| self.pin.write(o))?;
+        o.bool("development", self.development);
+        if let Some(value) = &self.interpreter {
+            o.string("interpreter", value);
+        }
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            pin: f.object("pin", PackPin::read)?,
+            development: f.bool("development")?,
+            interpreter: f.opt_string("interpreter")?,
+        })
+    }
+}
+impl Shape for PackInspection {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("license", &self.license);
+        o.array("commands", |a| {
+            self.commands
+                .iter()
+                .try_for_each(|v| a.object(|o| v.write(o)))
+        })?;
+        o.array("transports", |a| {
+            self.transports
+                .iter()
+                .try_for_each(|v| a.object(|o| v.write(o)))
+        })?;
+        o.array("files", |a| {
+            self.files.iter().try_for_each(|v| a.object(|o| v.write(o)))
+        })?;
+        o.array("digest_exclusions", |a| {
+            self.digest_exclusions.iter().try_for_each(|v| {
+                a.string(spelling(
+                    "digest_exclusions",
+                    v,
+                    DigestExclusion::as_str,
+                    DigestExclusion::parse,
+                )?);
+                Ok(())
+            })
+        })?;
+        o.array("verification", |a| {
+            self.verification
+                .iter()
+                .try_for_each(|v| a.object(|o| v.write(o)))
+        })?;
+        o.bool("sandbox", self.sandbox);
+        o.bool("needs_interpreter", self.needs_interpreter);
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            license: f.string("license")?,
+            commands: f.objects("commands", PackArgv::read)?,
+            transports: f.objects("transports", PackTransport::read)?,
+            files: f.objects("files", PackMember::read)?,
+            digest_exclusions: f
+                .req("digest_exclusions")?
+                .items("digest_exclusions")?
+                .iter()
+                .map(|v| known_of(v, "digest_exclusions", DigestExclusion::parse))
+                .collect::<Result<_, _>>()?,
+            verification: f.objects("verification", PackVerification::read)?,
+            sandbox: f.bool("sandbox")?,
+            needs_interpreter: f.bool("needs_interpreter")?,
         })
     }
 }
@@ -74,25 +222,35 @@ impl Shape for PackReport {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
         o.object("pin", |o| self.pin.write(o))?;
         o.string("folder", &self.folder);
-        o.string("place", &self.place);
-        o.string("state", &self.state);
-        o.string("license", &self.license);
-        o.array("commands", |a| {
-            self.argv.iter().try_for_each(|argv| {
-                a.object(|o| {
-                    o.strings("argv", argv);
-                    Ok(())
-                })
-            })
-        })?;
-        o.strings("transports", &self.transports);
-        o.strings("files", &self.files);
-        o.strings("digest_exclusions", &self.digest_exclusions);
-        o.strings("verification", &self.verification);
-        o.bool("sandbox", self.sandbox);
-        o.bool("needs_interpreter", self.needs_interpreter);
+        o.string(
+            "place",
+            spelling(
+                "place",
+                &self.place,
+                ReportPlace::as_str,
+                ReportPlace::parse,
+            )?,
+        );
+        o.string(
+            "state",
+            spelling(
+                "state",
+                &self.state,
+                ReportState::as_str,
+                ReportState::parse,
+            )?,
+        );
+        if let Some(v) = &self.inspection {
+            o.object("inspection", |o| v.write(o))?;
+        }
+        if let Some(v) = &self.grant {
+            o.object("grant", |o| v.write(o))?;
+        }
         if let Some(v) = &self.conflict {
-            o.string("conflict", v);
+            o.string(
+                "conflict",
+                spelling("conflict", v, PackConflict::as_str, PackConflict::parse)?,
+            );
         }
         Ok(())
     }
@@ -100,17 +258,14 @@ impl Shape for PackReport {
         Ok(Self {
             pin: f.object("pin", PackPin::read)?,
             folder: f.string("folder")?,
-            place: f.string("place")?,
-            state: f.string("state")?,
-            license: f.string("license")?,
-            argv: f.objects("commands", |f| f.strings("argv"))?,
-            transports: f.strings("transports")?,
-            files: f.strings("files")?,
-            digest_exclusions: f.strings("digest_exclusions")?,
-            verification: f.strings("verification")?,
-            sandbox: f.bool("sandbox")?,
-            needs_interpreter: f.bool("needs_interpreter")?,
-            conflict: f.opt_string("conflict")?,
+            place: known(f, "place", ReportPlace::parse)?,
+            state: known(f, "state", ReportState::parse)?,
+            inspection: opt_shape(f, "inspection")?,
+            grant: opt_shape(f, "grant")?,
+            conflict: f
+                .opt("conflict")
+                .map(|v| known_of(v, "conflict", PackConflict::parse))
+                .transpose()?,
         })
     }
 }

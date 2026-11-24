@@ -119,6 +119,13 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
         &request(&open, &root, c::ManualKind::Invoke, "start"),
     );
     assert_eq!(denied.outcome, Known::Known(Completion::GuardRefused));
+    assert_eq!(
+        denied.detail.as_ref().unwrap(),
+        &hbs_schema::Detail {
+            kind: "effect_refused".into(),
+            text: None
+        }
+    );
     let denials = evidence(&denied, "cooler", "start", false);
     assert!(
         !denials
@@ -292,6 +299,7 @@ fn direct_manual_scope_pins_the_approved_endpoint_limits_and_preserves_project_i
     client.refused(c::Method::Manual, &write(scope("999").target, "950"));
     let denied: c::ManualResult = client.ok(c::Method::Manual, &write(selected.clone(), "901"));
     assert_eq!(denied.outcome, Known::Known(Completion::GuardRefused));
+    assert_eq!(denied.detail.as_ref().unwrap().kind, "limit_refused");
     evidence(&denied, "aux", "set_speed", false);
     let issued: c::ManualResult = client.ok(c::Method::Manual, &write(selected, "850"));
     assert_eq!(issued.outcome, Known::Known(Completion::Done));

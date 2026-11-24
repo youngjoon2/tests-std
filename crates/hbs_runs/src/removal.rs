@@ -6,7 +6,7 @@ use hbs_run_store::{CleanupError, RunSelection};
 
 #[derive(Debug)]
 pub struct SelectedRemoval {
-    store: RunSelection,
+    store: Arc<RunSelection>,
     owner: Arc<()>,
     generation: u64,
     pub(crate) folder: Arc<Path>,
@@ -34,6 +34,11 @@ pub(super) fn failure(e: CleanupError) -> RunError {
         CleanupError::IdentityChanged(p) => {
             invalid(format!("삭제 대상을 고른 뒤 바뀜 · {}", p.display()))
         }
+        CleanupError::Pending { folder, cause } => invalid(format!(
+            "정리 중단 · {} · {}",
+            folder.display(),
+            failure(*cause)
+        )),
         CleanupError::Access { path, detail } => invalid(format!("{} · {detail}", path.display())),
         CleanupError::Record(e) => invalid(format!("기록 확인 오류 · {e:?}")),
     }
@@ -72,6 +77,15 @@ impl Runs {
             .into();
         let generation = self.history_generation;
         let owner = self.removal_owner.clone();
+        if let Some((_, store)) = self.interrupted_removals.get(folder) {
+            let selected = SelectedRemoval {
+                store: store.clone(),
+                owner,
+                generation,
+                folder: entry.folder,
+            };
+            return Ok(Task::ready(Ok(selected)));
+        }
         Ok(cx.background_spawn(async move {
             let list = hbs_run_store::list_runs(&root).map_err(|e| failure(e.into()))?;
             let observed = list
@@ -85,7 +99,7 @@ impl Runs {
                 folder: entry.folder,
                 generation,
                 owner,
-                store,
+                store: Arc::new(store),
             })
         }))
     }
@@ -101,18 +115,33 @@ impl Runs {
         {
             return Err(invalid("삭제 대상을 고른 뒤 이력이 바뀜"));
         }
-        self.removable(&selected.folder)?;
+        let mut entry = self.removable(&selected.folder)?.clone();
         let folder = selected.folder.clone();
 
         self.removing = Some(folder.clone());
+        let store = selected.store;
         let work = cx.background_spawn(async move {
-            hbs_run_store::delete_selected(&selected.store).map_err(failure)
+            let answer = hbs_run_store::delete_selected(&store);
+            (store, answer)
         });
         cx.spawn(async move |this, cx| {
-            let answer = work.await;
+            let (store, result) = work.await;
             let _ = this.update(cx, |model, cx| {
                 model.removing = None;
-                if answer.is_ok()
+                let interrupted = matches!(result, Err(CleanupError::Pending { .. }));
+                let answer = result.map_err(failure);
+                if interrupted && let Err(cause) = &answer {
+                    entry.state = EntryState::Unreadable(ResultsError::Read {
+                        path: folder.clone(),
+                        detail: cause.to_string().into(),
+                    });
+                    model
+                        .interrupted_removals
+                        .insert(folder.clone(), (entry, store));
+                } else if answer.is_ok() {
+                    model.interrupted_removals.remove(&folder);
+                }
+                if (answer.is_ok() || interrupted)
                     && let Some(parent) = folder.parent()
                     && Some(parent) == model.history_root.as_deref()
                     && let Err(e) = model.read_history(parent, cx)

@@ -330,8 +330,11 @@ impl MonitorPanel {
                     Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
                 },
                 r.detail
-                    .as_deref()
-                    .map_or(String::new(), |v| format!(" · {v}"))
+                    .as_ref()
+                    .map_or_else(String::new, |d| match &d.text {
+                        Some(t) => format!(" · {} · {t}", d.kind),
+                        None => format!(" · {}", d.kind),
+                    })
             )
             .into()
         });

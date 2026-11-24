@@ -30,7 +30,11 @@ pub use hbs_wire::control::{
 };
 pub use hbs_wire::control::{ClockName, Nanos};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
-pub use hbs_wire::control::{ManualCompletion, PackAction, PackOperation, PackPin, PackReport};
+pub use hbs_wire::control::{
+    DigestExclusion, ManualCompletion, PackAction, PackArgv, PackConflict, PackGrant,
+    PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,
+    PackVerification, ReportPlace, ReportState, VerificationLevel,
+};
 pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };
@@ -144,5 +148,5 @@ impl Drop for EngineControl {
 
 pub use hbs_wire::control::{
     ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
-    MonitorReading, MonitorUpdate,
+    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorUpdate,
 };

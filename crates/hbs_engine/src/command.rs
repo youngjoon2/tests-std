@@ -433,7 +433,7 @@ impl Run {
                 self.command_ended(cx, active, reply, out)
             }
             Input::Callback { ticket, body, .. } => {
-                if self.control.stops != 0 || self.control.paused || self.control.pause_requested {
+                if self.control.stops != 0 || self.control.paused {
                     reject(out, ticket, "script control prevents a new callback");
                 } else if ticket <= active.seen || !matches!(active.waiting, Waiting::Adapter) {
                     reject(

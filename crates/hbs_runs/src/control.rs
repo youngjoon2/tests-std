@@ -199,6 +199,31 @@ impl Runs {
         breakpoints: Option<Vec<hbs_schema::StepRef>>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunError> {
+        let reply = self.request_debug_control(id, token, operation, breakpoints, cx)?;
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = reply.await {
+                let _ = this.update(cx, |s, cx| {
+                    if s.active.as_ref().is_some_and(|a| a.id == id) {
+                        cx.emit(RunsEvent::ControlError {
+                            id,
+                            detail: e.to_string().into(),
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+        Ok(())
+    }
+    /// The caller that owns gutter marks observes acceptance of this exact request.
+    pub fn request_debug_control(
+        &mut self,
+        id: RunId,
+        token: u64,
+        operation: DebugOperation,
+        breakpoints: Option<Vec<hbs_schema::StepRef>>,
+        cx: &mut Context<Self>,
+    ) -> Result<gpui::Task<Result<(), RunError>>, RunError> {
         let active = self
             .active
             .as_ref()
@@ -222,20 +247,12 @@ impl Runs {
                 operation: Known::Known(operation),
                 breakpoints,
             });
-        cx.spawn(async move |this, cx| {
-            if let Err(e) = reply.await {
-                let _ = this.update(cx, |s, cx| {
-                    if s.active.as_ref().is_some_and(|a| a.id == id) {
-                        cx.emit(RunsEvent::ControlError {
-                            id,
-                            detail: e.detail().into(),
-                        });
-                    }
-                });
-            }
-        })
-        .detach();
-        Ok(())
+        Ok(cx.background_spawn(async move {
+            reply
+                .await
+                .map(|_| ())
+                .map_err(|e| RunError::InvalidInput(e.detail().into()))
+        }))
     }
     pub fn stop(&mut self, id: RunId, cx: &mut Context<Self>) -> Result<(), RunError> {
         let active = self

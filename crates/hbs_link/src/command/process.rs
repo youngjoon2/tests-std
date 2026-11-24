@@ -94,7 +94,7 @@ impl PackProcess {
                 reply=hello=>break reply.map_err(|e|format!("{e:?}"))?,
                 event=events.next().fuse()=>match event{
                     Some(Event::Message(message))=>{
-                        if let MessageKind::Request{id,..}=&message.kind {refusal(&connection,id,ErrorKind::Rejected,"command not active")?;}
+                        if let MessageKind::Request{id,..}=&message.kind {refusal(&connection,id,ErrorKind::Rejected,"parent_closed")?;}
                     }
                     Some(Event::Ended(reason))=>return Err(format!("{reason:?}")),
                     None=>return Err("command handshake stream closed".into()),
