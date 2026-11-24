@@ -135,6 +135,8 @@ impl SourceViewFrame {
 
 /// The view of one open document: the kit's document editor over the text of the documents
 /// service. `Render`, `Focusable`, `EventEmitter<SourceViewEvent>`.
+pub struct AuthorLine(pub Option<LineId>);
+impl gpui::EventEmitter<AuthorLine> for SourceView {}
 pub struct SourceView {
     gutter_work: Option<Arc<()>>,
     debug_note: Option<gpui::SharedString>,
@@ -311,6 +313,32 @@ impl SourceView {
         // Events, not `observe` (3.3 item 1, OD-15; 9.2).
         let mut events = vec![
             cx.subscribe_in(&editor, window, Self::on_editor_event),
+            cx.subscribe(
+                &editor,
+                |view: &mut Self, e, menu: &hbs_ui::editor::LineMenuRequest, cx| {
+                    let Some(doc) = view.services.documents().read(cx).snapshot(view.document)
+                    else {
+                        return;
+                    };
+                    if menu.generation != e.read(cx).generation()
+                        || hbs_workspace::kind_of(&doc.path) != hbs_workspace::FileKind::Test
+                    {
+                        return;
+                    }
+                    let lines = doc.text.lines();
+                    let index = lines.partition_point(|l| l.range.end <= menu.offset);
+                    cx.emit(AuthorLine(
+                        lines
+                            .get(index)
+                            .or_else(|| {
+                                lines
+                                    .last()
+                                    .filter(|l| l.ending == hbs_text::LineEnding::None)
+                            })
+                            .map(|l| l.id),
+                    ));
+                },
+            ),
             cx.subscribe_in(&documents, window, Self::on_document_event),
             cx.subscribe(
                 &documents,

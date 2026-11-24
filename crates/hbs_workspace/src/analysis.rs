@@ -916,6 +916,24 @@ impl Analysis {
     }
 
     /// Asks for the form of `line` at `base`. A refusal emits no event.
+    pub fn author_source(&self, id: DocumentId) -> Result<crate::AuthorSource, AnalysisError> {
+        let open = self.find(id).ok_or(AnalysisError::UnknownDocument)?;
+        if open.kind != FileKind::Test {
+            return Err(AnalysisError::Unavailable(LayerReason::NotThisKind));
+        }
+        let analysis = open
+            .published
+            .as_ref()
+            .filter(|a| {
+                a.key == open.wanted.key
+                    && open.running.is_none()
+                    && self.schedule.waiting(id).is_none()
+            })
+            .ok_or(AnalysisError::AnalysisPending)?;
+        let inputs = open.forms.clone().ok_or(AnalysisError::AnalysisPending)?;
+        Ok(crate::AuthorSource::new(analysis.key, inputs))
+    }
+
     pub fn form(
         &mut self,
         id: DocumentId,

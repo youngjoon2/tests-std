@@ -917,6 +917,11 @@ impl Find {
     }
 }
 
+pub struct LineMenuRequest {
+    pub generation: u64,
+    pub offset: usize,
+}
+impl EventEmitter<LineMenuRequest> for DocumentEditor {}
 impl EventEmitter<EditorEvent> for DocumentEditor {}
 
 impl Focusable for DocumentEditor {
@@ -2352,6 +2357,18 @@ impl DocumentEditor {
         input_focus::register_input(window, cx.weak_entity(), cx);
     }
 
+    fn line_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composition.is_some() || self.pending.is_some() {
+            return;
+        }
+        if let Some(offset) = self.offset_at(event.position, window, cx) {
+            window.prevent_default();
+            cx.emit(LineMenuRequest {
+                generation: self.generation,
+                offset,
+            });
+        }
+    }
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Defeat track_focus's immediate focus, so that a composition elsewhere is committed
         // first (T004 G10).

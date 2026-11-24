@@ -125,13 +125,31 @@ pub fn insert_at(
     view.check_with_draft(change, draft_line)
 }
 /// Parent at the insertion point, resolved once for an entire list of candidates.
-pub struct InsertionRules<'a>(Option<&'a NodeKind>);
+pub struct InsertionRules<'a> {
+    parent: Option<&'a NodeKind>,
+    low: Option<u8>,
+    high: Option<u8>,
+    first: bool,
+    version: bool,
+    setup: bool,
+    teardown: bool,
+}
 impl InsertionRules<'_> {
     pub fn accepts(&self, word: Option<crate::Keyword>) -> bool {
-        crate::parse::accepts(
-            self.0,
-            word.map_or(crate::form::Head::Action, crate::form::Head::Keyword),
-        )
+        use crate::Keyword::*;
+        let head = word.map_or(crate::form::Head::Action, crate::form::Head::Keyword);
+        if !crate::parse::accepts(self.parent, head) {
+            return false;
+        }
+        match word {
+            Some(Hbt) if !self.first || self.version => return false,
+            Some(Setup) if self.setup => return false,
+            Some(Teardown) if self.teardown => return false,
+            _ => {}
+        }
+        crate::parse::section_number(self.parent, head).is_none_or(|n| {
+            self.low.is_none_or(|low| n >= low) && self.high.is_none_or(|high| n <= high)
+        })
     }
 }
 pub fn insertion_rules<'a>(
@@ -140,15 +158,48 @@ pub fn insertion_rules<'a>(
     place: WritePlace,
 ) -> Result<InsertionRules<'a>, EditRefusal> {
     let view = View::new(document, script);
-    let parent = match place {
-        WritePlace::Root => None,
-        WritePlace::Inside(id) => Some(&view.entries[view.typed_entry(id)?].node.kind),
+    let (parent, boundary) = match place {
+        WritePlace::Root => (None, usize::MAX),
+        WritePlace::Inside(id) => (Some(view.typed_entry(id)?), usize::MAX),
         WritePlace::Before(id) | WritePlace::After(id) => {
             let i = view.typed_entry(id)?;
-            view.entries[i].parent.map(|i| &view.entries[i].node.kind)
+            (
+                view.entries[i].parent,
+                i + usize::from(matches!(place, WritePlace::After(_))),
+            )
         }
     };
-    Ok(InsertionRules(parent))
+    let mut rules = InsertionRules {
+        parent: parent.map(|i| &view.entries[i].node.kind),
+        low: None,
+        high: None,
+        first: true,
+        version: false,
+        setup: false,
+        teardown: false,
+    };
+    for (i, e) in view
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.parent == parent)
+    {
+        let kind = &e.node.kind;
+        rules.first &= i >= boundary;
+        rules.version |= matches!(kind, NodeKind::Version(_));
+        rules.setup |= matches!(kind, NodeKind::Setup);
+        rules.teardown |= matches!(kind, NodeKind::Teardown);
+        if let Some(n) = crate::parse::typed_head(kind)
+            .and_then(|head| crate::parse::section_number(rules.parent, head))
+        {
+            if i < boundary {
+                rules.low = Some(rules.low.map_or(n, |v| v.max(n)));
+            } else {
+                rules.high = Some(rules.high.map_or(n, |v| v.min(n)));
+            }
+        }
+    }
+    Ok(rules)
 }
 /// Move a block across its previous or next sibling, keeping the same parent.
 pub fn move_sibling(

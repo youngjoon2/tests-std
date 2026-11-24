@@ -17,6 +17,8 @@
 
 #[path = "assembly_assist.rs"]
 mod assist;
+#[path = "assembly_author.rs"]
+mod author;
 #[path = "assembly_bench.rs"]
 mod bench;
 #[path = "assembly_commands.rs"]
@@ -198,6 +200,7 @@ impl Models {
 /// map, the settings window, the status items and the notice log. An entity: it emits
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
+    author: Option<(Entity<hbs_view_command::AuthorDialog>, gpui::Subscription)>,
     assist: assist::Runtime,
     runtime: run::Runtime,
     bench: bench::BenchRuntime,
@@ -451,6 +454,7 @@ impl Assembly {
             layout_rejected: None,
             recent_folders: Vec::new(),
             finder: FinderState::default(),
+            author: None,
             assist: Default::default(),
             runtime: run::Runtime::default(),
             bench: Default::default(),

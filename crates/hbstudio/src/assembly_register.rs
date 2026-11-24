@@ -184,6 +184,7 @@ impl WindowParts {
 /// at the start. A constant the shell would refuse is a registration refusal (49.3 item 1:
 /// this crate's defect, which the start tests catch).
 pub(super) struct Fixed {
+    pub(super) author_dialog: hbs_shell::DialogId,
     pub(super) run_dialog: hbs_shell::DialogId,
     no_engine: OneLine,
     running: OneLine,
@@ -217,6 +218,8 @@ impl Fixed {
             hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
         };
         Ok(Fixed {
+            author_dialog: hbs_shell::DialogId::new(super::author::COMMAND)
+                .ok_or(RegistrationError::EmptyName)?,
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
             no_engine: line("엔진 자리를 모름")?,
@@ -499,6 +502,7 @@ pub(super) fn registry(
         .chain(crate::COMMANDS_STAGE4)
         .chain(super::stage5::commands())
         .chain(super::assist::COMMANDS)
+        .chain([(super::author::COMMAND, "Scenario: Edit structure")])
     {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
@@ -512,6 +516,7 @@ pub(super) fn registry(
                 });
             })
             .titles(match id {
+                super::author::COMMAND => Some((title, "시나리오: 구조 편집")),
                 super::assist::CONVERSATION => Some((title, "대화: 열기")),
                 super::assist::REVIEW => Some((title, "검토: 변경 열기")),
                 _ => None,
@@ -542,6 +547,17 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if id == super::author::COMMAND {
+        return match context
+            .active_tab
+            .as_ref()
+            .and_then(|t| parts.subviews.borrow().get(t).copied())
+        {
+            Some(TabViews::Script) if models.analysis().is_some() => Availability::Available,
+            Some(_) => Availability::Unavailable(fixed.no_such_view.clone()),
+            None => Availability::Unavailable(fixed.no_document_tab.clone()),
+        };
+    }
     if super::assist::COMMANDS.iter().any(|(key, _)| *key == id) {
         return Availability::Available;
     }

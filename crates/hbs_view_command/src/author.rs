@@ -1,0 +1,617 @@
+//! A keyboard-accessible structural editor shared by the source, cards and command palette.
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
+    Window, div, prelude::*,
+};
+use hbs_script::{EditPlan, WritePlace};
+use hbs_text::LineId;
+use hbs_ui::{
+    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, UiLanguage, focus_handle,
+    picker::{Picker, PickerEvent, PickerItem, match_label},
+};
+use hbs_workspace::{Analysis, AuthorChoice, AuthorOp, AuthorSource, Documents, EditMerge};
+use std::sync::Arc;
+
+pub struct AuthorClosed;
+pub struct AuthorDialog {
+    source: AuthorSource,
+    docs: Entity<Documents>,
+    analysis: Entity<Analysis>,
+    look: Entity<UiAppearance>,
+    line: Option<LineId>,
+    op: Option<AuthorOp>,
+    choices: Arc<[AuthorChoice]>,
+    selected: Option<usize>,
+    values: Vec<String>,
+    field_index: usize,
+    screen: Screen,
+    picker: Option<Entity<Picker>>,
+    input: Option<Entity<TextInput>>,
+    rows: Vec<Row>,
+    visible: Vec<usize>,
+    plan: Option<EditPlan>,
+    preview: String,
+    error: Option<String>,
+    focus: [FocusHandle; 3],
+    subscription: Option<Subscription>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Operations,
+    Declarations,
+    Field,
+    Preparing,
+    Preview,
+}
+struct Row {
+    label: String,
+    reason: Option<String>,
+}
+impl EventEmitter<AuthorClosed> for AuthorDialog {}
+impl Focusable for AuthorDialog {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        if let Some(p) = &self.picker {
+            return p.focus_handle(cx);
+        }
+        if let Some(i) = &self.input {
+            return i.focus_handle(cx);
+        }
+        self.focus[0].clone()
+    }
+}
+impl AuthorDialog {
+    /// Currently offered presentation rows, also used by keyboard conformance tests.
+    pub fn offered(&self) -> impl Iterator<Item = &str> {
+        self.visible.iter().map(|&i| self.rows[i].label.as_str())
+    }
+    pub fn picker(&self) -> Option<Entity<Picker>> {
+        self.picker.clone()
+    }
+    pub fn preview(&self) -> Option<&str> {
+        (self.screen == Screen::Preview).then_some(&self.preview)
+    }
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+    pub fn new(
+        source: AuthorSource,
+        line: Option<LineId>,
+        docs: Entity<Documents>,
+        analysis: Entity<Analysis>,
+        look: Entity<UiAppearance>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut dialog = Self {
+            source,
+            line,
+            docs,
+            analysis,
+            look: look.clone(),
+            op: None,
+            choices: Arc::default(),
+            selected: None,
+            values: vec![],
+            field_index: 0,
+            screen: Screen::Operations,
+            picker: None,
+            input: None,
+            rows: vec![],
+            visible: vec![],
+            plan: None,
+            preview: String::new(),
+            error: None,
+            focus: std::array::from_fn(|i| focus_handle(4 + i as isize, cx)),
+            subscription: None,
+        };
+        dialog.operations(w, cx);
+        cx.observe_in(&look, w, |s, _, w, cx| match s.screen {
+            Screen::Operations => s.operations(w, cx),
+            Screen::Declarations => s.declarations(w, cx),
+            _ => cx.notify(),
+        })
+        .detach();
+        dialog
+    }
+    fn lang(&self, cx: &App) -> UiLanguage {
+        self.look.read(cx).snapshot().language
+    }
+    fn operations(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.screen = Screen::Operations;
+        let lang = self.lang(cx);
+        let words = [
+            ("Add at file level", "파일에 추가"),
+            ("Insert before", "앞에 추가"),
+            ("Insert after", "뒤에 추가"),
+            ("Insert inside", "블록 안에 추가"),
+            ("Duplicate", "복제"),
+            ("Delete", "삭제"),
+            ("Move up", "위로 이동"),
+            ("Move down", "아래로 이동"),
+        ];
+        let rows = words
+            .iter()
+            .enumerate()
+            .map(|(i, (en, ko))| Row {
+                label: lang.label(en, ko).into(),
+                reason: (i > 0 && self.line.is_none())
+                    .then(|| lang.label("No selected line", "선택한 줄 없음").into()),
+            })
+            .collect();
+        self.show_picker(rows, w, cx);
+    }
+    fn declarations(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.screen = Screen::Declarations;
+        let lang = self.lang(cx);
+        let rows = self
+            .choices
+            .iter()
+            .map(|c| Row {
+                label: c.label.clone(),
+                reason: c.disabled.as_deref().map(|r| match r {
+                    "Invalid position" => lang
+                        .label("Invalid position", "이 위치에 넣을 수 없음")
+                        .into(),
+                    "No declared choices" | "No matching declarations" => lang
+                        .label("No matching declarations", "맞는 선언 없음")
+                        .into(),
+                    _ => r.to_owned(),
+                }),
+            })
+            .collect();
+        self.show_picker(rows, w, cx);
+    }
+    fn show_picker(&mut self, rows: Vec<Row>, w: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.lang(cx);
+        let look = self.look.clone();
+        let picker = cx.new(|cx| {
+            Picker::new(
+                look,
+                lang.label("Choose", "선택"),
+                lang.label("No matches", "일치 없음"),
+                0,
+                w,
+                cx,
+            )
+        });
+        self.rows = rows;
+        self.input = None;
+        self.picker = Some(picker.clone());
+        self.subscription = Some(cx.subscribe_in(&picker, w, |s, _, e, w, cx| match e {
+            PickerEvent::QueryChanged(q) => s.filter(q, cx),
+            PickerEvent::Confirmed { index, .. } => {
+                if let Some(i) = s.visible.get(*index).copied() {
+                    s.pick(i, w, cx);
+                }
+            }
+            PickerEvent::Dismissed => cx.emit(AuthorClosed),
+            PickerEvent::Rejected(e) => {
+                s.error = Some(format!("{e:?}"));
+                cx.notify();
+            }
+            PickerEvent::RenderFailed(e) => {
+                s.error = Some(e.to_string());
+                cx.notify();
+            }
+        }));
+        self.filter("", cx);
+        picker.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+    fn filter(&mut self, query: &str, cx: &mut Context<Self>) {
+        let Some(p) = &self.picker else {
+            return;
+        };
+        let mut visible = Vec::new();
+        let items = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| {
+                let m = match_label(query, &row.label)?;
+                visible.push(i);
+                Some(PickerItem {
+                    id: i.to_string().into(),
+                    label: row.label.clone().into(),
+                    detail: None,
+                    hint: None,
+                    matches: m.ranges,
+                    disabled_reason: row.reason.clone().map(Into::into),
+                })
+            })
+            .collect();
+        match p.update(cx, |p, cx| p.set_items(query, items, cx)) {
+            Ok(true) => self.visible = visible,
+            Ok(false) => {}
+            Err(e) => {
+                self.error = Some(e.to_string());
+                self.visible.clear();
+            }
+        }
+    }
+    fn pick(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.rows.get(i).is_none_or(|r| r.reason.is_some()) {
+            return;
+        }
+        self.error = None;
+        match self.screen {
+            Screen::Operations => {
+                let op = match (i, self.line) {
+                    (0, _) => AuthorOp::Insert(WritePlace::Root),
+                    (1, Some(l)) => AuthorOp::Insert(WritePlace::Before(l)),
+                    (2, Some(l)) => AuthorOp::Insert(WritePlace::After(l)),
+                    (3, Some(l)) => AuthorOp::Insert(WritePlace::Inside(l)),
+                    (4, Some(l)) => AuthorOp::Duplicate(l),
+                    (5, Some(l)) => AuthorOp::Remove(l),
+                    (6 | 7, Some(line)) => AuthorOp::Move { line, up: i == 6 },
+                    _ => return,
+                };
+                self.op = Some(op);
+                self.selected = None;
+                self.values.clear();
+                if let AuthorOp::Insert(place) = op {
+                    self.waiting(cx);
+                    let src = self.source.clone();
+                    let work = cx.background_spawn(async move { src.choices(place) });
+                    cx.spawn_in(w, async move |this, cx| {
+                        let res = work.await;
+                        let _ = this.update_in(cx, |s, w, cx| match res {
+                            Ok(rows) => {
+                                s.choices = rows.into();
+                                s.declarations(w, cx);
+                            }
+                            Err(e) => {
+                                s.operations(w, cx);
+                                s.error = Some(e);
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                } else if let AuthorOp::Duplicate(node) = op
+                    && let Some(choice) = self.source.duplicate_fields(node)
+                {
+                    self.values = vec![String::new(); choice.fields.len()];
+                    self.selected = Some(0);
+                    self.choices = vec![choice].into();
+                    self.field_index = 0;
+                    self.field(w, cx);
+                } else {
+                    self.prepare(w, cx);
+                }
+            }
+            Screen::Declarations => {
+                self.selected = Some(i);
+                self.field_index = 0;
+                self.values = vec![String::new(); self.choices[i].fields.len()];
+                self.field(w, cx);
+            }
+            Screen::Field => {
+                self.values[self.field_index] = self.rows[i].label.clone();
+                self.advance(w, cx);
+            }
+            _ => {}
+        }
+    }
+    fn waiting(&mut self, cx: &mut Context<Self>) {
+        self.screen = Screen::Preparing;
+        self.input = None;
+        self.picker = None;
+        self.subscription = None;
+        cx.notify();
+    }
+    fn field(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(choice) = self.selected.and_then(|i| self.choices.get(i)) else {
+            return;
+        };
+        let Some(f) = choice.fields.get(self.field_index) else {
+            self.prepare(w, cx);
+            return;
+        };
+        self.screen = Screen::Field;
+        if !f.choices.is_empty() {
+            let rows = f
+                .choices
+                .iter()
+                .map(|v| Row {
+                    label: v.clone(),
+                    reason: None,
+                })
+                .collect();
+            self.show_picker(rows, w, cx);
+        } else {
+            let look = self.look.clone();
+            let input = cx.new(|cx| TextInput::new(look, InputTextStyle::Content, 0, w, cx));
+            if let Err(e) = input.update(cx, |i, cx| {
+                i.set_value(&self.values[self.field_index], w, cx)
+            }) {
+                self.error = Some(format!("{e:?}"));
+            }
+            self.picker = None;
+            self.input = Some(input.clone());
+            self.subscription = Some(cx.subscribe_in(&input, w, |s, _, e, w, cx| match e {
+                TextInputEvent::Changed(v) => {
+                    s.values[s.field_index] = v.to_string();
+                }
+                TextInputEvent::Confirmed(v) => {
+                    s.values[s.field_index] = v.to_string();
+                    s.advance(w, cx);
+                }
+                TextInputEvent::Cancelled => cx.emit(AuthorClosed),
+                TextInputEvent::Rejected(e) => {
+                    s.error = Some(format!("{e:?}"));
+                    cx.notify();
+                }
+                TextInputEvent::RenderFailed(e) => {
+                    s.error = Some(e.to_string());
+                    cx.notify();
+                }
+            }));
+            input.focus_handle(cx).focus(w, cx);
+            cx.notify();
+        }
+    }
+    fn advance(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = self
+            .selected
+            .and_then(|i| self.choices.get(i))
+            .and_then(|c| c.fields.get(self.field_index))
+        else {
+            return;
+        };
+        if let Err(e) = f.validate(&self.values[self.field_index], self.source.units()) {
+            self.error = Some(e);
+            cx.notify();
+            return;
+        }
+        self.error = None;
+        self.field_index += 1;
+        self.field(w, cx);
+    }
+    fn prepare(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(op) = self.op else {
+            return;
+        };
+        self.waiting(cx);
+        let source = self.source.clone();
+        let all = self.choices.clone();
+        let selected = self.selected;
+        let vals = self.values.clone();
+        let work = cx.background_spawn(async move {
+            let plan = source.prepare(op, selected.and_then(|i| all.get(i)), &vals)?;
+            let preview = source.preview(&plan)?;
+            Ok::<_, String>((plan, preview))
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let answer = work.await;
+            let _ = this.update_in(cx, |s, w, cx| {
+                match answer {
+                    Ok((plan, preview)) => {
+                        s.preview = preview;
+                        s.plan = Some(plan);
+                        s.screen = Screen::Preview;
+                        s.focus[0].focus(w, cx);
+                    }
+                    Err(e) => {
+                        if !s.values.is_empty() {
+                            s.field_index = 0;
+                            s.field(w, cx);
+                        } else if s.selected.is_some() {
+                            s.declarations(w, cx);
+                        } else {
+                            s.operations(w, cx);
+                        }
+                        s.error = Some(e);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn commit(&mut self, cx: &mut Context<Self>) {
+        let Some(plan) = self.plan.as_ref() else {
+            return;
+        };
+        let key = self.source.key;
+        if !self
+            .analysis
+            .read(cx)
+            .author_source(key.document)
+            .is_ok_and(|s| s.key == key)
+        {
+            self.error = Some(
+                self.lang(cx)
+                    .label(
+                        "Source changed. Reopen the editor.",
+                        "원문 또는 문맥이 바뀜. 다시 열어 주세요.",
+                    )
+                    .into(),
+            );
+            cx.notify();
+            return;
+        }
+        match self.docs.update(cx, |d, cx| {
+            d.edit(
+                key.document,
+                key.revision,
+                &plan.patches,
+                EditMerge::NewStep,
+                cx,
+            )
+        }) {
+            Ok(_) => cx.emit(AuthorClosed),
+            Err(e) => {
+                self.error = Some(format!("{e:?}"));
+                cx.notify();
+            }
+        }
+    }
+    fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        match self.screen {
+            Screen::Field if self.field_index > 0 => {
+                self.field_index -= 1;
+                self.field(w, cx);
+            }
+            Screen::Field if matches!(self.op, Some(AuthorOp::Duplicate(_))) => {
+                self.operations(w, cx)
+            }
+            Screen::Field => self.declarations(w, cx),
+            Screen::Preview if !self.values.is_empty() => {
+                self.field_index = self.values.len() - 1;
+                self.field(w, cx);
+            }
+            Screen::Preview if self.selected.is_some() => self.declarations(w, cx),
+            Screen::Preview | Screen::Declarations => self.operations(w, cx),
+            _ => {}
+        }
+    }
+}
+impl Render for AuthorDialog {
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.lang(cx);
+        let mut ui = div()
+            .id("author-dialog")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .p_3()
+            .gap_2()
+            .child(lang.label("Edit scenario structure", "시나리오 구조 편집"));
+        if let Some(c) = self.selected.and_then(|i| self.choices.get(i)) {
+            ui = ui.child(c.label.clone());
+            if self.screen == Screen::Field
+                && let Some(f) = c.fields.get(self.field_index)
+            {
+                let title = if f.declared_name {
+                    f.name.clone()
+                } else {
+                    field_name(&f.name, lang)
+                };
+                ui = ui.child(if f.required {
+                    title
+                } else {
+                    format!("{title} ({})", lang.label("optional", "선택"))
+                });
+                if let hbs_workspace::AuthorValue::Typed(ty) = &f.kind {
+                    ui = ui.child(ty.declaration(self.source.units()));
+                }
+                for (label, value) in [
+                    (lang.label("Units", "단위"), f.units.as_ref()),
+                    (lang.label("Range", "범위"), f.range.as_ref()),
+                ] {
+                    if let Some(value) = value {
+                        ui = ui.child(format!("{label} · {value}"));
+                    }
+                }
+                if let Some((kind, max)) = &f.limit {
+                    ui = ui.child(format!(
+                        "{} · {kind} · {}",
+                        lang.label("DUT limit", "DUT 한계"),
+                        max.as_deref()
+                            .unwrap_or(lang.label("Unknown", "알 수 없음"))
+                    ));
+                }
+                if let Some(help) = &f.help {
+                    ui = ui.child(help.clone());
+                }
+            }
+        }
+        ui = ui
+            .children(self.picker.clone())
+            .children(self.input.clone());
+        if self.screen == Screen::Preparing {
+            ui = ui.child(lang.label("Checking", "검사 중"));
+        }
+        if self.screen == Screen::Preview {
+            ui = ui.child(self.preview.clone());
+        }
+        if let Some(e) = &self.error {
+            ui = ui.child(e.clone());
+        }
+        let mut buttons = div().flex().gap_2();
+        if self.screen == Screen::Preview || self.screen == Screen::Field {
+            let weak = cx.weak_entity();
+            let label = if self.screen == Screen::Preview {
+                lang.label("Apply", "적용")
+            } else {
+                lang.label("Next", "다음")
+            };
+            buttons = buttons.child(
+                Button::new("author-next", label, &self.focus[0], self.look.clone()).on_activate(
+                    move |w, cx| {
+                        let _ = weak.update(cx, |s, cx| {
+                            if s.screen == Screen::Preview {
+                                s.commit(cx);
+                            } else {
+                                s.advance(w, cx);
+                            }
+                        });
+                    },
+                ),
+            );
+        }
+        if matches!(
+            self.screen,
+            Screen::Field | Screen::Preview | Screen::Declarations
+        ) {
+            let weak = cx.weak_entity();
+            buttons = buttons.child(
+                Button::new(
+                    "author-back",
+                    lang.label("Back", "이전"),
+                    &self.focus[1],
+                    self.look.clone(),
+                )
+                .on_activate(move |w, cx| {
+                    let _ = weak.update(cx, |s, cx| s.back(w, cx));
+                }),
+            );
+        }
+        let weak = cx.weak_entity();
+        ui.child(
+            buttons.child(
+                Button::new(
+                    "author-cancel",
+                    lang.label("Cancel", "취소"),
+                    &self.focus[2],
+                    self.look.clone(),
+                )
+                .on_activate(move |_, cx| {
+                    let _ = weak.update(cx, |_, cx| cx.emit(AuthorClosed));
+                }),
+            ),
+        )
+        .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape"
+                && event.keystroke.modifiers == gpui::Modifiers::default()
+            {
+                cx.emit(AuthorClosed);
+                cx.stop_propagation();
+            }
+        }))
+    }
+}
+fn field_name(raw: &str, lang: UiLanguage) -> String {
+    match raw {
+        "Name" => lang.label("Name", "이름"),
+        "Names" => lang.label("Names", "이름 목록"),
+        "Role" => lang.label("Role", "역할"),
+        "Title" => lang.label("Title", "제목"),
+        "Duration" => lang.label("Duration", "시간"),
+        "Count" => lang.label("Count", "횟수"),
+        "Variable" => lang.label("Variable", "변수"),
+        "Values" => lang.label("Values", "값 목록"),
+        "Value" => lang.label("Value", "값"),
+        "Action" => lang.label("Action", "동작"),
+        "Type" => lang.label("Type", "타입"),
+        "Operator" => lang.label("Operator", "비교 연산자"),
+        "Tolerance" => lang.label("Tolerance", "허용 오차"),
+        "Timeout" => lang.label("Timeout", "시간 한계"),
+        "Handle" => lang.label("Handle", "핸들"),
+        "Path" => lang.label("Path", "경로"),
+        other => other,
+    }
+    .to_owned()
+}

@@ -64,6 +64,7 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 2 // Pack manager and monitor. All debug commands stay listed when unavailable.
         + include_str!("../../../../fixtures/s5/ui/debug.keys").lines().skip(1).count()
         + include_str!("../../../../fixtures/s6/scenario/commands.tsv").lines().skip(1).count()
+        + 1 // The structural editor is available from all three editing views.
         + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");
