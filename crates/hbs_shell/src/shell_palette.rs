@@ -32,7 +32,7 @@ pub(super) struct PaletteRow {
     pub(super) id: SharedString,
     pub(super) title: SharedString,
     pub(super) description: Option<OneLine>,
-    /// The key of a shell command; registered commands have none.
+    /// Shortcut in the context from which the user opened this palette.
     pub(super) hint: Option<SharedString>,
     /// `Some` when the command's check answered `Unavailable(reason)`.
     pub(super) reason: Option<OneLine>,
@@ -280,20 +280,30 @@ impl Shell {
 
     /// The rows of the palette, every check asked now: the registered commands in
     /// registration order, then the shell's four.
-    fn palette_rows(&self, cx: &App) -> Vec<PaletteRow> {
+    fn palette_rows(&self, window: &Window, cx: &App) -> Vec<PaletteRow> {
         let language = self.appearance.read(cx).snapshot().language;
-        let registered = self
-            .commands
-            .iter()
-            .enumerate()
-            .map(|(index, command)| PaletteRow {
+        let focus = match &self.layer {
+            Some(layer) => layer.return_focus.clone(),
+            None => window.focused(cx),
+        };
+        let registered = self.commands.iter().enumerate().map(|(index, command)| {
+            let reason = unavailable(self.availability(Target::Registered(index), cx));
+            let hint = if reason.is_none() {
+                focus
+                    .as_ref()
+                    .and_then(|f| debug_hint(&command.id, f, window, cx))
+            } else {
+                None
+            };
+            PaletteRow {
                 language,
                 id: command.id.clone(),
                 title: command.title.clone(),
                 description: command.description.clone(),
-                hint: None,
-                reason: unavailable(self.availability(Target::Registered(index), cx)),
-            });
+                hint,
+                reason,
+            }
+        });
         let shell =
             SHELL_ORDER
                 .into_iter()
@@ -310,7 +320,7 @@ impl Shell {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = self.palette_rows(cx);
+        let rows = self.palette_rows(window, cx);
         let items = palette_items(&rows, "");
         let appearance = self.appearance.clone();
         let language = appearance.read(cx).snapshot().language;
@@ -381,7 +391,7 @@ impl Shell {
             return;
         };
         if let Availability::Unavailable(_) = self.availability(target, cx) {
-            self.rebuild_palette(cx);
+            self.rebuild_palette(window, cx);
             return;
         }
         self.close_layer(window, cx);
@@ -403,12 +413,12 @@ impl Shell {
                     cx,
                 )
             });
-            self.rebuild_palette(cx);
+            self.rebuild_palette(window, cx);
         }
     }
 
-    fn rebuild_palette(&mut self, cx: &mut Context<Self>) {
-        let rows = self.palette_rows(cx);
+    fn rebuild_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let rows = self.palette_rows(window, cx);
         let Some(Layer {
             kind: LayerKind::Palette { picker, rows: kept },
             ..
@@ -475,6 +485,51 @@ impl Shell {
             ShellCommand::Previous => self.step(false, window, cx),
         }
     }
+}
+
+fn debug_hint(
+    id: &str,
+    focus: &gpui::FocusHandle,
+    window: &Window,
+    cx: &App,
+) -> Option<SharedString> {
+    use crate::keymap::{
+        DebugContinue, DebugIn, DebugOut, DebugOver, DebugPause, ToggleBreakpoint,
+    };
+    let actions: [&dyn gpui::Action; 6] = [
+        &DebugContinue,
+        &DebugPause,
+        &ToggleBreakpoint,
+        &DebugOver,
+        &DebugIn,
+        &DebugOut,
+    ];
+    let (_, action) = crate::DEBUG_COMMANDS
+        .iter()
+        .zip(actions)
+        .find(|((_, command, _), _)| *command == id)?;
+    let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
+    Some(
+        binding
+            .keystrokes()
+            .iter()
+            .map(|key| {
+                key.unparse(cx.platform_info().os)
+                    .split('-')
+                    .map(|part| {
+                        if part == "shift" {
+                            "Shift".to_owned()
+                        } else {
+                            part.to_ascii_uppercase()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("+")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into(),
+    )
 }
 
 fn unavailable(availability: Availability) -> Option<OneLine> {
@@ -624,6 +679,35 @@ mod tests {
         }
     }
 
+    #[gpui::test]
+    fn debug_shortcuts_follow_the_originating_focus_context(cx: &mut TestAppContext) {
+        struct Fields([FocusHandle; 2]);
+        impl Render for Fields {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(div().key_context("Shell").track_focus(&self.0[0]))
+                    .child(div().key_context("Unrelated").track_focus(&self.0[1]))
+            }
+        }
+        cx.update(crate::install_debug_keymap);
+        let handle = cx.open_window(size(px(300.), px(300.)), |_, cx| {
+            Fields([cx.focus_handle(), cx.focus_handle()])
+        });
+        let fields = handle.root(cx).unwrap();
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let [shell, other] = &fields.read(cx).0;
+            assert_eq!(
+                debug_hint("shell.debug.out", shell, window, cx).as_deref(),
+                Some("Shift+F11")
+            );
+            assert_eq!(debug_hint("shell.debug.out", other, window, cx), None);
+            assert_eq!(debug_hint("hbstudio.panel.packs", shell, window, cx), None);
+        });
+    }
+
     /// A shell with the two center panels `one` and `two` whose restored state names
     /// `active` as the active center panel.
     fn two_panels(
@@ -681,7 +765,7 @@ mod tests {
                     .map(|command| shell.availability(Target::Shell(command), cx))
                     .to_vec();
                 let reasons = shell
-                    .palette_rows(cx)
+                    .palette_rows(window, cx)
                     .into_iter()
                     .filter(|row| row.id == COMMAND_TAB_NEXT || row.id == COMMAND_TAB_PREVIOUS)
                     .map(|row| row.reason.map(|reason| reason.as_str().to_owned()))

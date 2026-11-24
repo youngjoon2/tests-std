@@ -449,7 +449,46 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
         })
     });
     cx.executor().allow_parking();
+    // A reviewed edit on this document survives cancelling the first prompt.
+    let change = hbs_runs::reviewed_input::ReviewedRunInput {
+        file: hbs_runs::RunInputFile {
+            path: s.path.as_path().into(),
+            digest: fixtures::request().file.digest,
+        },
+        lines: Arc::from([hbs_runs::reviewed_input::ReviewedLine {
+            line: std::num::NonZeroU32::new(4).unwrap(),
+            text: "  fixture line".into(),
+            impact: hbs_runs::reviewed_input::RunImpact::IncreasedSetpoint,
+        }]),
+    };
+    s.svc.runs().update(cx, |r, cx| r.note_reviewed(change, cx));
     s.confirm();
+    draw(&mut s.v);
+    assert_eq!(
+        s.v.update(|_, cx| s.view.read(cx).frame().confirm),
+        Some(ConfirmState::Working(hbs_view_run::WorkStep::Review))
+    );
+    assert_eq!(
+        s.v.update(|_, cx| station.read(cx).snapshot().session.clone()),
+        SessionState::Idle
+    );
+    assert!(!hbs_testkit::peer::journal_path(&program).exists());
+    s.v.simulate_keystrokes("escape");
+    draw(&mut s.v);
+    assert_eq!(
+        s.v.update(|_, cx| s.view.read(cx).frame().confirm),
+        Some(ConfirmState::Run)
+    );
+    assert!(s.v.update(|_, cx| s.svc.runs().read(cx).snapshot().last.is_none()));
+    s.v.update(|w, cx| s.view.update(cx, |v, cx| v.confirm(w, cx)))
+        .unwrap();
+    draw(&mut s.v);
+    assert_eq!(
+        s.v.update(|_, cx| s.view.read(cx).frame().confirm),
+        Some(ConfirmState::Working(hbs_view_run::WorkStep::Review))
+    );
+    assert!(started.borrow().is_empty());
+    s.v.simulate_keystrokes("tab enter");
     std::future::poll_fn(|ctx| {
         let mut latch = done.borrow_mut();
         if latch.0 {

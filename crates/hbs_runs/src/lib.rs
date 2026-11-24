@@ -180,6 +180,7 @@ pub enum RunsEvent {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunError {
+    ReviewRequired(reviewed_input::RunReview),
     Busy,
     NoActiveRun,
     StopAlreadyRequested,
@@ -188,6 +189,7 @@ pub enum RunError {
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ReviewRequired(_) => write!(f, "수락한 변경 줄 확인 필요"),
             Self::Busy => write!(f, "쓸 수 없음(실행 중인 테스트가 있음)"),
             Self::NoActiveRun => write!(f, "쓸 수 없음(진행 중인 실행 없음)"),
             Self::StopAlreadyRequested => write!(f, "쓸 수 없음(정지가 이미 요청됨)"),
@@ -196,6 +198,7 @@ impl fmt::Display for RunError {
     }
 }
 pub struct Runs {
+    reviewed: reviewed_input::ReviewLedger,
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
@@ -210,6 +213,7 @@ impl EventEmitter<RunsEvent> for Runs {}
 impl Runs {
     pub fn new(_: &mut Context<Self>) -> Self {
         Self {
+            reviewed: Default::default(),
             active: None,
             next_id: 0,
             history_generation: 0,

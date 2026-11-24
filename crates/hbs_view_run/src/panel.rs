@@ -27,7 +27,7 @@ pub fn create_run_panel(
     s: RunServices,
     a: Entity<UiAppearance>,
     tab_index: isize,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> Entity<RunPanel> {
     let launch = s.launch(cx);
@@ -52,9 +52,16 @@ pub fn create_run_panel(
                     let _ = this.show(this.snapshot.clone(), cx);
                 },
             ),
-            cx.subscribe(
+            cx.subscribe_in(
                 &launch,
-                |this: &mut RunPanel, _, e: &LaunchEvent, cx| match e {
+                window,
+                |this: &mut RunPanel, _, e: &LaunchEvent, window, cx| match e {
+                    LaunchEvent::State(crate::WorkStep::Review)
+                        if this.launch.read(cx).review_for_rerun =>
+                    {
+                        this.focus[1].focus(window, cx);
+                        cx.notify();
+                    }
                     LaunchEvent::Failed(msg) => this.notice(msg.to_string(), cx),
                     _ => {
                         let _ = this.show(this.snapshot.clone(), cx);
@@ -290,6 +297,16 @@ impl Focusable for RunPanel {
 impl Render for RunPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        if let Some(surface) = crate::review::surface(
+            true,
+            &self.launch,
+            &self.appearance,
+            &self.focus[0],
+            &self.focus[1],
+            cx,
+        ) {
+            return surface;
+        }
         let mut toolbar = div().flex().flex_wrap();
         let cells = [
             ("시작", self.frame.start.as_ref()),
@@ -384,5 +401,6 @@ impl Render for RunPanel {
                     .clone()
                     .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
             )
+            .into_any_element()
     }
 }
