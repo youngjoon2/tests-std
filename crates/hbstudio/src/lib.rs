@@ -52,7 +52,7 @@ pub use commands_part3::{
 };
 pub use commands_part4::{COMMANDS_STAGE4, PANEL_RESULTS, PANEL_RUN, RUN_SETTINGS_DIALOG};
 pub use hbs_station::EnginePlace;
-pub use inputs::AppInputs;
+pub use inputs::{AppInputs, ConversationPlaceError, ConversationPlaces};
 pub use notices::{NOTICES_MAX, Notice, NoticeLevel, NoticeLog};
 pub use status::{
     STATUS_DOCUMENT, STATUS_ITEMS, STATUS_MESSAGE, STATUS_SAVE_FAILED, STATUS_SAVING,

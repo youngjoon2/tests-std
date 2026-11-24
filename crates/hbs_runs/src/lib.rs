@@ -3,6 +3,7 @@ mod control;
 pub mod debug;
 mod load;
 mod removal;
+pub mod reviewed_input;
 pub use removal::SelectedRemoval;
 mod result;
 pub use result::*;

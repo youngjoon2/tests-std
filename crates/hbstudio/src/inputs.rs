@@ -1,6 +1,22 @@
 //! What the executable gives the assembly (`hbstudio.md` 49.2, 49.3, 49.20; S2-CG plan 7.4).
 
 use hbs_workspace::{AppFolders, FolderError, PackPlaceInputs};
+use std::path::PathBuf;
+
+/// The two independent roots supplied to a conversation. Resolving these paths
+/// neither starts a server nor creates a workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConversationPlaces {
+    pub knowledge_executable: PathBuf,
+    pub conversations: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConversationPlaceError {
+    UnknownInstallation,
+    AppFolders(FolderError),
+    RelativeLocalFolder(PathBuf),
+}
 
 /// The inputs of one start: the app folders of the running user, or why they are not known
 /// (`hbs_workspace.md` 27.7), and from contract row c2 the pack places the registry supply
@@ -47,6 +63,27 @@ impl AppInputs {
         self.engine.as_ref()
     }
 
+    /// Contract 49. Product binaries share one installation. Conversation
+    /// copies and knowledge snapshots share only their per-conversation parent.
+    pub fn conversation_places(&self) -> Result<ConversationPlaces, ConversationPlaceError> {
+        let engine = self
+            .engine()
+            .ok_or(ConversationPlaceError::UnknownInstallation)?;
+        let folders = self
+            .folders()
+            .as_ref()
+            .map_err(|error| ConversationPlaceError::AppFolders(error.clone()))?;
+        if !folders.local.is_absolute() {
+            return Err(ConversationPlaceError::RelativeLocalFolder(
+                folders.local.to_path_buf(),
+            ));
+        }
+        Ok(ConversationPlaces {
+            knowledge_executable: engine.path().with_file_name("hbs_knowledge_mcp.exe"),
+            conversations: folders.local.join("conversations"),
+        })
+    }
+
     /// The app folders, or why they are not known, as given.
     pub fn folders(&self) -> &Result<AppFolders, FolderError> {
         &self.folders
@@ -55,5 +92,55 @@ impl AppInputs {
     /// The pack places, as given; `None` when the inputs name none (49.20).
     pub fn pack_places(&self) -> Option<&PackPlaceInputs> {
         self.packs.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_station::EnginePlace;
+    use std::{path::Path, sync::Arc};
+
+    #[test]
+    fn the_knowledge_server_follows_the_installed_engine_and_copies_follow_local_app_data() {
+        let folders = AppFolders {
+            local: Path::new(r"C:\EXAMPLE\Local\hbstudio").into(),
+            roaming: Path::new(r"C:\EXAMPLE\Roaming\hbstudio").into(),
+        };
+        let engine = EnginePlace::new(Arc::<Path>::from(Path::new(
+            r"C:\EXAMPLE\Product With Spaces\hbs.exe",
+        )))
+        .unwrap();
+        let inputs = AppInputs::new(Ok(folders.clone()));
+        assert_eq!(
+            inputs.conversation_places(),
+            Err(ConversationPlaceError::UnknownInstallation)
+        );
+        let expected = ConversationPlaces {
+            knowledge_executable: PathBuf::from(
+                r"C:\EXAMPLE\Product With Spaces\hbs_knowledge_mcp.exe",
+            ),
+            conversations: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio\conversations"),
+        };
+        assert_eq!(
+            inputs.with_engine(engine.clone()).conversation_places(),
+            Ok(expected)
+        );
+        let missing = AppInputs::new(Err(FolderError::NoCall)).with_engine(engine.clone());
+        assert_eq!(
+            missing.conversation_places(),
+            Err(ConversationPlaceError::AppFolders(FolderError::NoCall))
+        );
+        let relative = AppInputs::new(Ok(AppFolders {
+            local: Path::new("relative").into(),
+            ..folders
+        }))
+        .with_engine(engine);
+        assert_eq!(
+            relative.conversation_places(),
+            Err(ConversationPlaceError::RelativeLocalFolder(
+                "relative".into()
+            ))
+        );
     }
 }

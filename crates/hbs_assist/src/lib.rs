@@ -1,0 +1,189 @@
+//! Conversation and review state shared by the two panels (contract 42).
+use gpui::{Context, EventEmitter, SharedString};
+pub use hbs_agent::launch_line::{Agent, Line};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub struct LaunchPreview {
+    line: Arc<Line>,
+    pub agent_name: &'static str,
+    pub executable: SharedString,
+    pub arguments: Arc<[SharedString]>,
+    pub options: Arc<[SharedString]>,
+}
+impl From<Line> for LaunchPreview {
+    fn from(line: Line) -> Self {
+        Self {
+            agent_name: line.details.agent_name,
+            executable: line.executable.display().to_string().into(),
+            arguments: line
+                .args
+                .iter()
+                .map(|arg| SharedString::from(arg.to_string_lossy().into_owned()))
+                .collect(),
+            options: line
+                .isolation_options
+                .iter()
+                .cloned()
+                .map(SharedString::from)
+                .collect(),
+            line: Arc::new(line),
+        }
+    }
+}
+/// An approval belongs to one showing of the pre-launch dialog.
+#[derive(Clone, Debug)]
+pub struct LaunchTicket(Arc<()>);
+#[derive(Clone, Debug)]
+pub enum Phase {
+    Closed,
+    Confirm {
+        ticket: LaunchTicket,
+        preview: LaunchPreview,
+    },
+    Opening(Agent),
+    Ready(Agent),
+    Prompt(Agent),
+    Cancelling(Agent),
+    Unavailable(SharedString),
+}
+#[derive(Clone, Debug)]
+pub struct ConversationSnapshot {
+    pub phase: Phase,
+    pub rows: Arc<Vec<SharedString>>,
+    pub usage: Option<SharedString>,
+}
+#[derive(Clone, Debug, Default)]
+pub struct ReviewSnapshot {
+    pub rows: Arc<Vec<SharedString>>,
+}
+#[derive(Clone, Debug)]
+pub enum AssistEvent {
+    ConversationChanged,
+    ReviewChanged,
+}
+
+pub struct Assist {
+    conversation: Arc<ConversationSnapshot>,
+    review: Arc<ReviewSnapshot>,
+}
+impl EventEmitter<AssistEvent> for Assist {}
+impl Assist {
+    pub fn new(_: &mut Context<Self>) -> Self {
+        Self {
+            conversation: Arc::new(ConversationSnapshot {
+                phase: Phase::Closed,
+                rows: Arc::default(),
+                usage: None,
+            }),
+            review: Arc::default(),
+        }
+    }
+    pub fn conversation(&self) -> Arc<ConversationSnapshot> {
+        self.conversation.clone()
+    }
+    pub fn review(&self) -> Arc<ReviewSnapshot> {
+        self.review.clone()
+    }
+    fn phase(&mut self, phase: Phase, cx: &mut Context<Self>) {
+        Arc::make_mut(&mut self.conversation).phase = phase;
+        cx.emit(AssistEvent::ConversationChanged);
+        cx.notify();
+    }
+    pub fn ask_to_launch(&mut self, line: Line, cx: &mut Context<Self>) -> Option<LaunchTicket> {
+        if !matches!(
+            self.conversation.phase,
+            Phase::Closed | Phase::Unavailable(_) | Phase::Confirm { .. }
+        ) {
+            return None;
+        }
+        let ticket = LaunchTicket(Arc::new(()));
+        self.phase(
+            Phase::Confirm {
+                ticket: ticket.clone(),
+                preview: line.into(),
+            },
+            cx,
+        );
+        Some(ticket)
+    }
+    pub fn accept_launch(
+        &mut self,
+        ticket: &LaunchTicket,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<Line>> {
+        let Phase::Confirm {
+            ticket: shown,
+            preview,
+        } = &self.conversation.phase
+        else {
+            return None;
+        };
+        if !Arc::ptr_eq(&shown.0, &ticket.0) {
+            return None;
+        }
+        let line = preview.line.clone();
+        self.phase(Phase::Opening(line.details.agent), cx);
+        Some(line)
+    }
+    pub fn dismiss_launch(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.conversation.phase, Phase::Confirm { .. }) {
+            self.phase(Phase::Closed, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, TestAppContext};
+
+    fn preview(agent: Agent) -> Line {
+        use hbs_agent::launch_line::{CodexPaths, Inputs};
+        let root = std::path::Path::new(r"C:\EXAMPLE");
+        agent
+            .resolve(Inputs::<()> {
+                claude: Ok(root.join("claude-adapter.exe")),
+                copilot: Ok(root.join("copilot.exe")),
+                codex: Ok(CodexPaths {
+                    node: root.join("node.exe"),
+                    entry: root.join("codex-acp.js"),
+                    cli: root.join("codex.exe"),
+                }),
+                local_app_data: Ok(root.join("local")),
+            })
+            .unwrap()
+    }
+
+    #[gpui::test]
+    fn a_replaced_dismissed_or_consumed_launch_ticket_cannot_open_a_session(
+        cx: &mut TestAppContext,
+    ) {
+        let assist = cx.new(Assist::new);
+        assist.update(cx, |model, cx| {
+            let first = model.ask_to_launch(preview(Agent::Claude), cx).unwrap();
+            let second = model.ask_to_launch(preview(Agent::Copilot), cx).unwrap();
+            assert!(model.accept_launch(&first, cx).is_none());
+            model.dismiss_launch(cx);
+            assert!(model.accept_launch(&second, cx).is_none());
+            let third = model.ask_to_launch(preview(Agent::Codex), cx).unwrap();
+            let before = model.conversation();
+            let approved = model.accept_launch(&third, cx).unwrap();
+            let Phase::Confirm {
+                preview: display, ..
+            } = &before.phase
+            else {
+                panic!("expected launch confirmation");
+            };
+            assert!(Arc::ptr_eq(&approved, &display.line));
+            assert_eq!(approved.details.agent, Agent::Codex);
+            assert!(matches!(before.phase, Phase::Confirm { .. }));
+            assert!(matches!(
+                model.conversation().phase,
+                Phase::Opening(Agent::Codex)
+            ));
+            assert!(model.accept_launch(&third, cx).is_none());
+            assert!(model.ask_to_launch(preview(Agent::Claude), cx).is_none());
+        });
+    }
+}

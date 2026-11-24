@@ -2149,6 +2149,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_assist"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_agent",
+]
+
+[[package]]
 name = "hbs_bench"
 version = "0.1.0"
 dependencies = [
@@ -2509,6 +2517,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_conversation"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_assist",
+ "hbs_ui",
+]
+
+[[package]]
 name = "hbs_view_diagram"
 version = "0.1.0"
 dependencies = [
@@ -2591,6 +2608,15 @@ dependencies = [
  "hbs_text",
  "hbs_ui",
  "hbs_workspace",
+]
+
+[[package]]
+name = "hbs_view_review"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_assist",
+ "hbs_ui",
 ]
 
 [[package]]

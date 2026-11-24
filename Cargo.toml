@@ -4,6 +4,9 @@ members = [
     "crates/hbs_rpc",
     "crates/hbs_knowledge_mcp",
     "crates/hbs_agent",
+    "crates/hbs_assist",
+    "crates/hbs_view_conversation",
+    "crates/hbs_view_review",
     "crates/hbs_ui",
     "crates/hbs_shell",
     "crates/hbs_workspace",
@@ -62,6 +65,9 @@ publish = false
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 hbs_rpc = { path = "crates/hbs_rpc" }
+hbs_assist = { path = "crates/hbs_assist" }
+hbs_view_conversation = { path = "crates/hbs_view_conversation" }
+hbs_view_review = { path = "crates/hbs_view_review" }
 hbs_agent = { path = "crates/hbs_agent" }
 hbs_knowledge_mcp = { path = "crates/hbs_knowledge_mcp" }
 hbs_text = { path = "crates/hbs_text" }

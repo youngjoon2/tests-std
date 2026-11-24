@@ -3,6 +3,8 @@
 #[cfg(feature = "fixtures")]
 mod fixture;
 mod results;
+#[cfg(feature = "fixtures")]
+mod reviewed_input;
 mod runs;
 mod support;
 mod surface;
