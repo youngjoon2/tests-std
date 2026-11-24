@@ -28,5 +28,6 @@ pub use started::{Started, start_bounded};
 pub use stderr::StreamedStderr;
 pub use supervisor::{Limits, Role, supervise};
 
+pub mod measurement;
 #[cfg(windows)]
 mod t32_standin;

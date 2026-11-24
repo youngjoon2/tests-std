@@ -76,3 +76,8 @@ hbs_testkit.workspace = true
 
 [lints]
 workspace = true
+
+[[example]]
+name = "studio_measure"
+path = "examples/studio_measure/main.rs"
+test = true

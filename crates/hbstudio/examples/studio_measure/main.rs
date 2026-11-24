@@ -1,0 +1,38 @@
+//! Headless development measurement for the assembled Studio.
+#[path = "../../tests/measurements/mod.rs"]
+mod measurements;
+fn main() -> std::process::ExitCode {
+    match measurements::measure(24) {
+        Ok(report) => {
+            print!("{report}");
+            std::process::ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("studio_measure: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sample_reports_all_views_and_each_latency_boundary() {
+        let report = super::measurements::measure(2).unwrap();
+        for label in [
+            "R1 source scroll",
+            "R1 diagram scroll",
+            "R1 step cards scroll",
+            "R2 key",
+            "R2 Korean composition",
+            "R3 edit",
+            "R4 start",
+            "R4 open",
+            "R5 resize",
+        ] {
+            let line = report.lines().find(|line| line.starts_with(label)).unwrap();
+            for column in ["n=", "median=", "p95=", "p99=", "max="] {
+                assert!(line.contains(column), "{line}");
+            }
+        }
+    }
+}

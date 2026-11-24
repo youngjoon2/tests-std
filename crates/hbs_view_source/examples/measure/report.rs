@@ -22,34 +22,7 @@ pub const TEXT_SYSTEM: &str = "글자 체계: gpui 시험 플랫폼의 것이다
 pub const CLOCK: &str = "잰 시간: 이 프로세스 안의 CPU 쪽 벽시계 시간(std::time::Instant)이다. \
     GPU의 실행과 화면에 보인 시각은 재지 않는다";
 
-/// Median and percentiles of one set of samples.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stats {
-    pub samples: usize,
-    pub median: Duration,
-    pub p95: Duration,
-    pub p99: Duration,
-    pub max: Duration,
-}
-
-impl Stats {
-    /// The statistics of `samples` by nearest rank: the value at rank `ceil(p / 100 * n)` of
-    /// the sorted samples.
-    pub fn of(mut samples: Vec<Duration>) -> Stats {
-        samples.sort_unstable();
-        let Some(max) = samples.last().copied() else {
-            panic!("a measurement without samples has no statistics");
-        };
-        let rank = |percent: usize| samples[(percent * samples.len()).div_ceil(100) - 1];
-        Stats {
-            samples: samples.len(),
-            median: rank(50),
-            p95: rank(95),
-            p99: rank(99),
-            max,
-        }
-    }
-}
+pub use hbs_testkit::measurement::Stats;
 
 /// The size of the window and of the text area the editor laid out in it.
 #[derive(Clone, Copy, Debug)]
