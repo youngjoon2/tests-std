@@ -1,0 +1,10 @@
+version	1
+verdict	reason	checks	export_word	junit
+pass		1	pass	case
+fail		1	fail	failure
+inconclusive	no_sample	1	inconclusive	error
+error		1	error	error
+aborted		0	aborted	error
+not_evaluated	earlier_failure	0	not_evaluated	skipped
+skipped	not_applicable	0	skipped	skipped
+no_verdict		0	no_verdict	skipped

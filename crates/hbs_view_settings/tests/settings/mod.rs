@@ -129,11 +129,11 @@ impl Widgets {
         .unwrap_or_else(|| panic!("no text input has the view's handle"))
     }
 
-    /// The one combo box (the theme mode's).
+    /// The theme control follows the language control in Appearance.
     pub fn combo(&self) -> Entity<ComboBox> {
         let combos = self.combos.borrow();
-        assert_eq!(combos.len(), 1, "the settings view has one combo box");
-        combos[0].clone()
+        assert_eq!(combos.len(), 2, "language and theme use combo boxes");
+        combos[1].clone()
     }
 
     /// Whether the theme mode's list is open.
@@ -228,7 +228,7 @@ pub enum Part {
 fn stops_of(control: SettingsControl) -> usize {
     match control {
         SettingsControl::FontSize => 4,
-        SettingsControl::Mode | SettingsControl::Path => 2,
+        SettingsControl::Mode | SettingsControl::Language | SettingsControl::Path => 2,
     }
 }
 
@@ -328,6 +328,22 @@ fn button(button: ItemButton, disabled: Option<&str>) -> ItemButtonFrame {
 }
 
 /// The theme mode's item.
+pub fn language_item(
+    field: FieldFrame,
+    disabled: Option<&str>,
+    reset: Option<&str>,
+    lines: Vec<ItemLine>,
+) -> ItemFrame {
+    ItemFrame {
+        key: SettingKey::Language,
+        control: SettingsControl::Language,
+        field,
+        disabled: disabled.map(|text| text.to_owned().into()),
+        buttons: vec![button(ItemButton::Reset, reset)],
+        lines,
+    }
+}
+
 pub fn mode_item(
     field: FieldFrame,
     disabled: Option<&str>,
@@ -415,6 +431,7 @@ pub fn unusable_items() -> Vec<ItemFrame> {
         ]
     };
     let mut items = vec![
+        language_item(FieldFrame::Hidden, Some(OFF_FILE), Some(OFF_FILE), vec![]),
         mode_item(FieldFrame::Hidden, Some(OFF_FILE), Some(OFF_FILE), vec![]),
         size_item(
             SettingKey::UiFontSize,

@@ -71,6 +71,7 @@ pub fn fault_text(fault: &SettingFault) -> String {
     match fault {
         SettingFault::WrongType => "값의 종류가 맞지 않음".to_owned(),
         SettingFault::OutOfRange { min, max } => format!("{min}~{max} 밖"),
+        SettingFault::UnknownLanguage => "en, ko 가운데 하나가 아님".into(),
         SettingFault::UnknownWord => {
             let words: Vec<&str> = THEME_MODE_WORDS.iter().map(|(_, word)| *word).collect();
             format!("{} 가운데 하나가 아님", words.join(", "))

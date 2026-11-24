@@ -2,7 +2,7 @@
 
 계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 꾸러미 S2-C3 행 j0이 기록 줄의 새 꼴과 시뮬레이터의 단위 입력을 더했다(19절). 꾸러미 S2-C3 행 j2가 묶음 B의 기준 대화록과 메시지 변형 줄을 썼다(20절). 꾸러미 S2-C3 행 j3이 1단계 시나리오를 2단계의 적재와 팩으로 다시 낸 대화록 `a_<id>`를 썼다(21절). 구현 꾸러미 S2-N12가 그 넓힘의 본문을 채웠다(22절). 꾸러미 S2-RF-N이 호스트가 받은 `device.event`의 항목을 받은 글과 함께 주는 표면을 더했다(23절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`(1단계)와 `fixtures/s2/transcripts/`, `fixtures/s2/demo/transcripts/`(2단계)에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
 
-- 크레이트: `hbs_wire`. IO 계층이다. `hbs_text`, `hbs_schema`, `hbs_record`에 의존한다. 외부 크레이트는 `serde`와 `serde_json`(기능 `preserve_order`, `raw_value`)이다. `hbs_rpc`에도 `hbs_engine`에도 의존하지 않는다(정책 결정 11): 타입 있는 본문을 원문 JSON으로 바꾸고 되돌릴 뿐이고, 호스트가 그 JSON을 `hbs_rpc`에 넘긴다.
+- 크레이트: `hbs_wire`. IO 계층이다. `hbs_text`, `hbs_schema`, `hbs_record`와 hbs_plan, hbs_script, hbs_catalog, hbs_bench에 의존한다. 외부 크레이트는 `serde`(derive)와 `serde_json`(기능 `preserve_order`, `raw_value`)이다. `hbs_rpc`에도 `hbs_engine`에도 의존하지 않는다(정책 결정 11): 타입 있는 본문을 원문 JSON으로 바꾸고 되돌릴 뿐이고, 호스트가 그 JSON을 `hbs_rpc`에 넘긴다.
 - 하는 일: 전송 필드 이름을 아는 유일한 곳이다(설계 11장 규칙 5). 묶음 A의 요청과 응답 본문, 묶음 B의 요청, 응답, 알림 본문, JSON-RPC 오류 객체, 기록 줄을 쓰고 읽는다. 받은 값을 선언된 타입에 대 본다. 기록의 단위 표를 그 기록 자기 머리에서 짓는다. 기준 파일과 견줄 때 가리는 자리를 가린다.
 - 하지 않는 일: 프로세스를 띄우거나 줄을 주고받지 않는다(`hbs_rpc`). envelope(`id`, `jsonrpc`, `method`)를 쓰지 않는다(`hbs_rpc`). 받은 것의 뜻을 정하지 않는다: 알아듣지 못한 응답을 무엇으로 기록하는지는 계약 21(`hbs_cli.md`)이 정한다. 기록 줄의 순서와 판정을 보지 않는다(`hbs_record`의 fold).
 - 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-12, 별도 검토 PASS). 계약 29b와 29c가 넓힌 표면(2절의 `// 29b`, `// 29c` 표시)은 구현 꾸러미 S2-N12가 본문을 채워 모두 진짜다(22절). 이 크레이트에 골격 갈래(`NotInThisStage`)는 없다.
@@ -1351,3 +1351,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 벤치 제어를 요청한 연결에서 엔진은 확인되지 않은 bench.monitor 알림 하나만 보낸다. 소비자는 배치를 읽으면 흐름 차선의 알림 bench.monitor_credit에 session, sequence 순으로 받은 두 정수를 돌려준다. 다른 세대나 순번의 확인은 효력이 없다. 실행 진행 위치의 run.credit는 별개다. 엔진은 아직 보내지 않은 배치 여덟 개를 보관한다. 넘친 배치는 오래된 것부터 버리고 같은 세대의 다음 배치 lost에 그 배치와 앞서 누적한 유실 수를 더한다. 제어 응답과 끝 사건은 확인을 기다리지 않는다.
 
 묶음 D에서 닫힌 부모의 콜백은 `rejected / parent_closed`다. 방향·몸·상관·용량 오류의 까닭은 `unknown_callback, invalid_parent, invalid_body, unknown_field, parent_mismatch, callback_pending, callback_limit`이다. 가드와 장비의 거부는 분류 철자나 장비가 보낸 원문으로 전한다. 실행 연결에서 initialize 다음의 첫 command.run은 rpc:2다. 손 기준의 남은 기한은 양의 ns를 ms로 올림하며, 측정 시간 구간은 실제 어댑터 시계를 쓴다.
+
+계약 41 스냅샷 판 2의 정적 선언과 계산 응답 형식은 [지식 통로](hbs_knowledge_mcp.md)에 있다. 쪽 응답에는 정적 선언을 되풀이하지 않는다.
+
+계약 41·42의 전송 멤버도 소유한다. knowledge::project는 대화의 논리 선언을 뽑고 static_input은 정적 검사의 선언을 복원한다. calculation은 계획 투영과 진단을 도구 결과로 쓴다. acp 모듈은 메시지의 메서드·필드와 확장 메타를 소유한다.

@@ -106,6 +106,7 @@ fn the_three_writers_number_their_temporary_files_in_one_sequence(cx: &mut TestA
         [UiStateEvent::Loaded(Arc::new(UiStateLoad::Missing))]
     );
     let state = UiState {
+        conversation_choices: Default::default(),
         layout: None,
         layout_rejected: None,
         recent_folders: Vec::new(),

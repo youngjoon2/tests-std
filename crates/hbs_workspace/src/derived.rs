@@ -484,15 +484,15 @@ pub(crate) fn script_layers(
 /// The binding of the bench layer, or why it does not run: no profile in the context, the
 /// context's profile or its procedure file cannot be used, a listed profile cannot be found or
 /// used (27.32 item 1). The files it reads are added to `inputs` as they are read.
-fn bench_plan(
+fn bench_plan<T>(
     closed: &[SourceFile<'_>],
     script: &Script,
     ready: &RegistryReady,
     dut: Option<&Path>,
     inputs: &mut Inputs,
     reader: &mut Reader<'_>,
-    capture: impl FnOnce(&PlanInput<'_>) -> Arc<crate::form::FormSources>,
-) -> Result<(Plan, Arc<crate::form::FormSources>), LayerReason> {
+    capture: impl FnOnce(&PlanInput<'_>) -> T,
+) -> Result<(Plan, T), LayerReason> {
     let Some(leaf) = dut else {
         return Err(LayerReason::NoDutProfile);
     };
@@ -654,4 +654,43 @@ pub(crate) fn pack_notes(script: &Script, registry: &Registry) -> Vec<PackNote> 
             state: pack.state,
         })
         .collect()
+}
+
+/// Bind the current root and its dependencies using the same two binding paths as the editor.
+pub(crate) fn review_plan(
+    path: &Path,
+    document: &TextDocument,
+    ready: &RegistryReady,
+    dut: Option<&Path>,
+    reader: &mut Reader<'_>,
+) -> Result<(Plan, Option<DutProfile>), LayerReason> {
+    let script = hbs_script::parse(document);
+    if imports_unreadable(path, &script) {
+        return Err(LayerReason::PathNotUnicode);
+    }
+    let digest = hbs_files::digest(document.as_bytes());
+    let closure = closure(path, document, &script, &digest, reader);
+    let closed = files_of(closure.as_ref(), document, &script, &digest);
+    if dut.is_some() {
+        return bench_plan(
+            &closed,
+            &script,
+            ready,
+            dut,
+            &mut Inputs::default(),
+            reader,
+            |input| input.dut.as_ref().map(|d| d.profile.clone()),
+        );
+    }
+    let groups = with_pack_groups(closed, None, ready).map_err(LayerReason::PackGroups)?;
+    Ok((
+        build(&PlanInput {
+            files: &groups.files,
+            pack_groups: &groups.groups,
+            registry: &ready.snapshot().registry,
+            dut: None,
+            listed: &[],
+        }),
+        None,
+    ))
 }

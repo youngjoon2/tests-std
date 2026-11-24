@@ -1,7 +1,7 @@
-hbs-debug-keys 1
-f5 shell.debug.continue 계속
-f6 shell.debug.pause 일시 정지
-f9 shell.debug.breakpoint 중단점 켜고 끄기
-f10 shell.debug.over Step Over
-f11 shell.debug.in Step In
-shift-f11 shell.debug.out Step Out
+hbs-debug-keys 2
+f5 shell.debug.continue 디버그: 계속
+f6 shell.debug.pause 디버그: 일시 정지
+f9 shell.debug.breakpoint 디버그: 중단점 켜고 끄기
+f10 shell.debug.over 디버그: Step Over
+f11 shell.debug.in 디버그: Step In
+shift-f11 shell.debug.out 디버그: Step Out

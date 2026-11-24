@@ -15,6 +15,10 @@
 //! - `finder` (`assembly_finder.rs`): the file finder's list and its flow (49.12).
 //! - `commands` (`assembly_commands.rs`): what the commands and the menu entries do (49.11).
 
+#[path = "assembly_assist.rs"]
+mod assist;
+#[path = "assembly_author.rs"]
+mod author;
 #[path = "assembly_bench.rs"]
 mod bench;
 #[path = "assembly_commands.rs"]
@@ -115,6 +119,9 @@ pub enum AssemblyEvent {
 /// fields are private (plan G-14): part 2 added `registries()` and `analysis()` (49.20).
 #[derive(Clone)]
 pub struct Models {
+    assist: Entity<hbs_assist::Assist>,
+    conversation_places: Result<crate::ConversationPlaces, crate::ConversationPlaceError>,
+    machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
     station: Entity<hbs_station::Station>,
     runs: Entity<hbs_runs::Runs>,
     documents: Entity<Documents>,
@@ -135,6 +142,9 @@ struct Language {
 }
 
 impl Models {
+    pub fn assist(&self) -> &Entity<hbs_assist::Assist> {
+        &self.assist
+    }
     /// Session service of part 4, when it has been installed.
     pub fn station(&self) -> Option<&Entity<hbs_station::Station>> {
         Some(&self.station)
@@ -190,6 +200,8 @@ impl Models {
 /// map, the settings window, the status items and the notice log. An entity: it emits
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
+    author: Option<(Entity<hbs_view_command::AuthorDialog>, gpui::Subscription)>,
+    assist: assist::Runtime,
     runtime: run::Runtime,
     bench: bench::BenchRuntime,
     models: Models,
@@ -261,6 +273,8 @@ impl Assembly {
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
         hbs_shell::install_keymap(cx);
         hbs_shell::install_debug_keymap(cx);
+        hbs_view_review::install_keymap(cx);
+        hbs_view_conversation::install_keymap(cx);
         hbs_view_settings::install_keymap(cx);
         hbs_ui::install_text_input_keymap(cx).map_err(|text| StartError::Keymap(text.into()))?;
         let folders = inputs.folders().clone();
@@ -291,6 +305,12 @@ impl Assembly {
             }
         });
         let models = Models {
+            assist: cx.new(hbs_assist::Assist::new),
+            conversation_places: inputs.conversation_places(),
+            machine_root: inputs
+                .pack_places()
+                .and_then(|places| places.trust_root())
+                .cloned(),
             documents,
             project,
             context,
@@ -434,6 +454,8 @@ impl Assembly {
             layout_rejected: None,
             recent_folders: Vec::new(),
             finder: FinderState::default(),
+            author: None,
+            assist: Default::default(),
             runtime: run::Runtime::default(),
             bench: Default::default(),
             status: StatusFrame::default(),

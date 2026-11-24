@@ -1089,3 +1089,137 @@ fn every_edit_keeps_the_mark_and_the_crlf_endings_of_the_full_case() {
         assert!(parse(&after).diagnostics.is_empty(), "{op:?}\n{text}");
     }
 }
+
+#[test]
+fn root_positions_and_duplication_preserve_comments_bom_endings_and_one_undo() {
+    use hbs_text::TextBuffer;
+    let original = "\u{feff}# block\r\ntest First\n  step S\r\n    wait 1 ms";
+    let mut text = TextBuffer::new(TextDocument::parse(original.as_bytes()).unwrap());
+    let source = text.snapshot();
+    let first = id(&source, 2);
+    let add = edit(
+        &source,
+        &parse(&source),
+        &EditOp::InsertRoot {
+            at: ChildPlace::Before(first),
+            text: "test Before".into(),
+        },
+    )
+    .unwrap();
+    text.apply(&add.patches).unwrap();
+    assert_eq!(
+        text.snapshot().as_str(),
+        "\u{feff}test Before\r\n# block\r\ntest First\n  step S\r\n    wait 1 ms"
+    );
+    text.undo().unwrap();
+    assert_eq!(text.snapshot().as_str(), original);
+    assert_eq!(
+        edit(
+            &source,
+            &parse(&source),
+            &EditOp::DuplicateBlock { node: first }
+        ),
+        Err(EditRefusal::PlaceNotAllowed)
+    );
+    let copy = edit(
+        &source,
+        &parse(&source),
+        &EditOp::DuplicateNamed {
+            node: first,
+            name: "Second".into(),
+            id: None,
+        },
+    )
+    .unwrap();
+    text.apply(&copy.patches).unwrap();
+    assert_eq!(
+        text.snapshot().as_str(),
+        concat!(
+            "\u{feff}# block\r\ntest First\n  step S\r\n    wait 1 ms",
+            "\r\n# block\r\ntest Second\n  step S\r\n    wait 1 ms"
+        )
+    );
+    text.undo().unwrap();
+    assert_eq!(text.snapshot().as_str(), original);
+    assert_eq!(
+        edit(
+            &source,
+            &parse(&source),
+            &EditOp::InsertRoot {
+                at: ChildPlace::Before(id(&source, 3)),
+                text: "test Invalid".into()
+            }
+        ),
+        Err(EditRefusal::PlaceNotAllowed)
+    );
+}
+
+#[test]
+fn an_authored_empty_step_keeps_its_diagnostic_until_its_first_child() {
+    use hbs_script::{WritePlace, insert_at};
+    let a = TextDocument::parse(b"test Draft\n").unwrap();
+    let patch = insert_at(
+        &a,
+        &parse(&a),
+        WritePlace::Inside(id(&a, 1)),
+        "step Add".into(),
+    )
+    .unwrap();
+    let b = patched(&a, &patch.patches);
+    assert_eq!(
+        parse(&b)
+            .diagnostics
+            .iter()
+            .map(|d| d.kind.0)
+            .collect::<Vec<_>>(),
+        ["empty-block"]
+    );
+    let patch = insert_at(
+        &b,
+        &parse(&b),
+        WritePlace::Inside(id(&b, 2)),
+        "wait 5 ms".into(),
+    )
+    .unwrap();
+    let c = patched(&b, &patch.patches);
+    assert!(parse(&c).diagnostics.is_empty());
+    assert_eq!(c.as_bytes(), b"test Draft\n  step Add\n    wait 5 ms\n");
+}
+
+#[test]
+fn a_bom_only_root_has_the_same_inserted_line_and_undo_as_an_empty_document() {
+    for position in [ChildPlace::First, ChildPlace::Last] {
+        let source = TextDocument::parse(b"\xef\xbb\xbf").unwrap();
+        let addition = edit(
+            &source,
+            &parse(&source),
+            &EditOp::InsertRoot {
+                at: position,
+                text: "uses supply main".into(),
+            },
+        )
+        .unwrap();
+        let mut buffer = hbs_text::TextBuffer::new(source);
+        buffer.apply(&addition.patches).unwrap();
+        assert_eq!(
+            buffer.snapshot().as_bytes(),
+            b"\xef\xbb\xbfuses supply main\n"
+        );
+        buffer.undo().unwrap();
+        assert_eq!(buffer.snapshot().as_bytes(), b"\xef\xbb\xbf");
+    }
+}
+#[test]
+fn moving_a_middle_sibling_down_preserves_every_other_byte() {
+    let doc = TextDocument::parse(
+        b"test T\r\n  wait 1 ms\r\n  wait 2 ms\r\n  wait 3 ms\r\n  wait 4 ms\r\n",
+    )
+    .unwrap();
+    let change = hbs_script::move_sibling(&doc, &parse(&doc), id(&doc, 3), false).unwrap();
+    let mut buffer = hbs_text::TextBuffer::new(doc);
+    buffer.apply(&change.patches).unwrap();
+    assert_eq!(
+        buffer.snapshot().as_bytes(),
+        b"test T\r\n  wait 1 ms\r\n  wait 3 ms\r\n  wait 2 ms\r\n  wait 4 ms\r\n"
+    );
+}

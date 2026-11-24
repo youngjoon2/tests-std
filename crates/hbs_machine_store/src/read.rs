@@ -5,7 +5,21 @@ use std::path::{Path, PathBuf};
 
 use hbs_files::{AppFolderError, AppFolders, SaveFailure};
 
-pub use crate::records::{PackCandidate, PackTrustState, TrustEntry, TrustRecord};
+pub use crate::records::{ChannelKey, PackCandidate, PackTrustState, TrustEntry, TrustRecord};
+
+/// Names with a durable energize intent at the time of this read.
+/// Neither device addresses nor authority to recover an intent leave the store.
+pub fn energize_channels(root: &StoreRoot) -> Result<Vec<ChannelKey>, StoreError> {
+    use crate::{codec::Data, format::FileKind, records::IntentKind, storage};
+    match storage::load(root, FileKind::Energize)? {
+        Data::Energize(entries, _) => Ok(entries
+            .into_iter()
+            .filter(|entry| entry.intent == IntentKind::Energize)
+            .map(|entry| entry.channel)
+            .collect()),
+        _ => Err(storage::wrong_kind(root, FileKind::Energize)),
+    }
+}
 
 /// A value supplied by the product's one root builder or by a test under target/.
 #[derive(Clone, Debug, PartialEq, Eq)]

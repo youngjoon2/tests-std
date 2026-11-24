@@ -74,3 +74,4 @@ mod values;
 
 #[cfg(windows)]
 mod install;
+mod review_profile;

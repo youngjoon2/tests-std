@@ -303,7 +303,7 @@ impl Shell {
     }
 
     /// Gives the center strip its items and its selection.
-    fn sync_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let items = self.strip_items();
         let selected = self.active_item().and_then(|item| self.strip_index(&item));
         self.center_strip.update(cx, |strip, cx| {

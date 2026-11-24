@@ -214,7 +214,9 @@ fn draft(
         member,
         args: vec![],
     };
-    bench.manual_available(&req).map_err(|e| e.to_string())?;
+    bench
+        .manual_available(&req)
+        .map_err(|e| e.reason().into_owned())?;
     for (param, field) in &f.params {
         let raw = field.text(cx);
         if raw.is_empty() && !param.required {

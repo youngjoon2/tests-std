@@ -97,6 +97,10 @@ impl Runs {
         if self.active.is_some() {
             return Err(RunError::Busy);
         }
+        let debugging = debug.is_some();
+        if let Some(review) = self.run_review(&request, debugging) {
+            return Err(RunError::ReviewRequired(review));
+        }
         let message = message(&request)?;
         self.next_id = self
             .next_id
@@ -116,6 +120,7 @@ impl Runs {
             }
             None => control.borrow_mut().start(message),
         };
+        self.reviewed.dispatched(request.as_ref(), debugging);
         self.active = Some(Active {
             id,
             generation,

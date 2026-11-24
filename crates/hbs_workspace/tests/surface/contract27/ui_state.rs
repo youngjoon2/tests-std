@@ -39,6 +39,7 @@ fn state_v1() -> UiState {
     let project = r"C:\hbs-fixture\프로젝트 폴더";
     let cycle = r"C:\hbs-fixture\프로젝트 폴더\tests\전원 시험\power cycle.hbt";
     UiState {
+        conversation_choices: Default::default(),
         layout: Some(r#"레이아웃 "글" \ 그대로"#.to_owned()),
         layout_rejected: None,
         recent_folders: vec![path(project), path(r"C:\hbs-fixture\다른 폴더")],
@@ -56,6 +57,7 @@ fn state_v1() -> UiState {
 /// The state of `ui_state/v1_minimal.json`.
 fn state_minimal() -> UiState {
     UiState {
+        conversation_choices: Default::default(),
         layout: None,
         layout_rejected: Some("거절된 배치 글".to_owned()),
         recent_folders: Vec::new(),

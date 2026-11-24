@@ -38,6 +38,7 @@ fn path(text: &str) -> Arc<Path> {
 fn v1_state() -> UiState {
     let folder = r"C:\hbs-fixture\프로젝트 폴더";
     UiState {
+        conversation_choices: Default::default(),
         layout: Some(r#"배치 "글" \ 그대로"#.to_owned()),
         layout_rejected: Some("거절된 배치 글".to_owned()),
         recent_folders: vec![path(folder), path(r"C:\hbs-fixture\다른 폴더")],
@@ -55,6 +56,7 @@ fn v1_state() -> UiState {
 /// A small state that differs by `n`.
 fn state(n: usize) -> UiState {
     UiState {
+        conversation_choices: Default::default(),
         layout: Some(format!("배치 {n}")),
         layout_rejected: None,
         recent_folders: vec![path(&format!(r"C:\hbs-fixture\폴더 {n}"))],
@@ -391,4 +393,33 @@ fn a_path_that_is_not_unicode_fails_the_save_and_writes_nothing(cx: &mut TestApp
     assert!(names(&folders.local).is_empty());
     assert_eq!(save(&store, &events, state(2), cx), [UiStateEvent::Saved]);
     scratch.finish();
+}
+
+#[test]
+fn remembered_model_and_mode_round_trip_and_old_ui_state_keeps_empty_choices() {
+    let mut old = UiState {
+        conversation_choices: Default::default(),
+        layout: None,
+        layout_rejected: None,
+        recent_folders: vec![],
+        session: None,
+    };
+    let bytes = hbs_workspace::ui_state_to_text(&old).unwrap();
+    assert!(!bytes.contains("conversation_choices"));
+    assert_eq!(
+        hbs_workspace::ui_state_from_text(bytes.as_bytes()).unwrap(),
+        old
+    );
+    old.conversation_choices.codex.model = Some(("model-id".into(), "example".into()));
+    old.conversation_choices.copilot.mode = Some(("mode-id".into(), "review".into()));
+    let text = hbs_workspace::ui_state_to_text(&old).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        saved["conversation_choices"]["codex"]["model"],
+        serde_json::json!(["model-id", "example"])
+    );
+    assert_eq!(
+        hbs_workspace::ui_state_from_text(text.as_bytes()).unwrap(),
+        old
+    );
 }

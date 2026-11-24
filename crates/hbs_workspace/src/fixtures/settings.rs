@@ -38,6 +38,7 @@ pub const SETTINGS_ALL_KEYS: &[u8] = concat!(
     "content_font_size = 14\n",
     r"codex_cli_path = 'C:\hbs-fixture\agents\codex.exe'",
     "\n",
+    "language = \"ko\"\n",
 )
 .as_bytes();
 
@@ -105,6 +106,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Set(SettingValue::Px(18)),
                     SettingState::Set(SettingValue::Px(14)),
                     path(r"C:\hbs-fixture\agents\codex.exe"),
+                    SettingState::Set(SettingValue::Language(crate::Language::Korean)),
                 ],
                 [
                     PathUse::NotChecked,
@@ -115,6 +117,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                     PathUse::NotChecked,
+                    PathUse::NotAPathKey,
                 ],
                 &[],
             ),
@@ -130,6 +133,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Unset,
                     SettingState::Set(SettingValue::Mode(ThemeModeSetting::Light)),
                     SettingState::Set(SettingValue::Px(16)),
+                    SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
                 ],
@@ -150,6 +154,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Set(SettingValue::Px(16)),
                     SettingState::Unset,
                     SettingState::Unset,
+                    SettingState::Unset,
                 ],
                 EMPTY_PATHS,
                 &[],
@@ -167,6 +172,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Unset,
                     invalid("40", FONT_RANGE),
                     invalid("11", FONT_RANGE),
+                    SettingState::Unset,
                     SettingState::Unset,
                 ],
                 EMPTY_PATHS,
@@ -186,6 +192,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     invalid("\"16\"", SettingFault::WrongType),
                     invalid("15.5", SettingFault::WrongType),
                     SettingState::Unset,
+                    SettingState::Unset,
                 ],
                 [
                     PathUse::Unavailable(PathReason::SettingError),
@@ -196,6 +203,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                     PathUse::Unavailable(PathReason::Empty),
+                    PathUse::NotAPathKey,
                 ],
                 &[],
             ),
@@ -228,6 +236,7 @@ pub fn snapshot_not_read() -> SettingsSnapshot {
             SettingState::Unknown,
             SettingState::Unknown,
             SettingState::Unknown,
+            SettingState::Unknown,
         ],
         stored: ALL_STORED,
         paths: [
@@ -239,6 +248,7 @@ pub fn snapshot_not_read() -> SettingsSnapshot {
             PathUse::NotAPathKey,
             PathUse::NotAPathKey,
             PathUse::NotChecked,
+            PathUse::NotAPathKey,
         ],
         unknown: Arc::from([]),
     }
@@ -247,7 +257,8 @@ pub fn snapshot_not_read() -> SettingsSnapshot {
 /// The range of both font sizes.
 const FONT_RANGE: SettingFault = SettingFault::OutOfRange { min: 12, max: 24 };
 
-const ALL_STORED: [Stored; 8] = [
+const ALL_STORED: [Stored; 9] = [
+    Stored::Yes,
     Stored::Yes,
     Stored::Yes,
     Stored::Yes,
@@ -259,7 +270,7 @@ const ALL_STORED: [Stored; 8] = [
 ];
 
 /// The path uses of a text that sets no path key.
-const EMPTY_PATHS: [PathUse; 8] = [
+const EMPTY_PATHS: [PathUse; 9] = [
     PathUse::Unavailable(PathReason::Empty),
     PathUse::Unavailable(PathReason::Empty),
     PathUse::Unavailable(PathReason::Empty),
@@ -268,6 +279,7 @@ const EMPTY_PATHS: [PathUse; 8] = [
     PathUse::NotAPathKey,
     PathUse::NotAPathKey,
     PathUse::Unavailable(PathReason::Empty),
+    PathUse::NotAPathKey,
 ];
 
 fn path(text: &str) -> SettingState {
@@ -283,8 +295,8 @@ fn invalid(raw: &str, fault: SettingFault) -> SettingState {
 
 /// A file that was read and decoded.
 fn read(
-    values: [SettingState; 8],
-    paths: [PathUse; 8],
+    values: [SettingState; 9],
+    paths: [PathUse; 9],
     unknown: &[(&str, &str)],
 ) -> SettingsSnapshot {
     SettingsSnapshot {
@@ -318,6 +330,7 @@ fn broken() -> SettingsSnapshot {
             SettingState::Unknown,
             SettingState::Unknown,
             SettingState::Unknown,
+            SettingState::Unknown,
         ],
         stored: ALL_STORED,
         paths: [
@@ -329,6 +342,7 @@ fn broken() -> SettingsSnapshot {
             PathUse::NotAPathKey,
             PathUse::NotAPathKey,
             PathUse::Unavailable(PathReason::SettingError),
+            PathUse::NotAPathKey,
         ],
         unknown: Arc::from([]),
     }

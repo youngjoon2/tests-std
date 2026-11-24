@@ -1,0 +1,145 @@
+//! Presentation of the source lines which triggered the next-run confirmation.
+use crate::launch::Launch;
+use gpui::{AnyElement, App, Entity, FocusHandle, SharedString, div, prelude::*, uniform_list};
+use hbs_runs::reviewed_input::{InputMatch, RunImpact, RunReview};
+use hbs_ui::{Button, UiAppearance};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(super) struct Prompt {
+    review: RunReview,
+    lines: Arc<[Line]>,
+}
+#[derive(Clone)]
+struct Line {
+    location: SharedString,
+    text: SharedString,
+    impact: RunImpact,
+    changed: bool,
+}
+impl Prompt {
+    pub(super) fn new(review: RunReview) -> Arc<Self> {
+        let mut lines = Vec::new();
+        for (entry, state) in review.entries.iter() {
+            for line in entry.lines.iter() {
+                lines.push(Line {
+                    location: format!("{} · {}", entry.file.path.display(), line.line).into(),
+                    text: line.text.to_string().into(),
+                    impact: line.impact,
+                    changed: *state == InputMatch::Changed,
+                });
+            }
+        }
+        Arc::new(Self {
+            review,
+            lines: lines.into(),
+        })
+    }
+    pub(super) fn review(&self) -> &RunReview {
+        &self.review
+    }
+}
+pub(super) fn surface(
+    rerun: bool,
+    launch: &Entity<Launch>,
+    appearance: &Entity<UiAppearance>,
+    accept: &FocusHandle,
+    cancel: &FocusHandle,
+    cx: &App,
+) -> Option<AnyElement> {
+    if launch.read(cx).review_for_rerun != rerun {
+        return None;
+    }
+    let prompt = launch.read(cx).review.clone()?;
+    let language = appearance.read(cx).snapshot().language;
+    let lines = prompt.lines.clone();
+    let list = uniform_list("reviewed-run-lines", lines.len(), move |range, _, _| {
+        range
+            .map(|i| {
+                let line = &lines[i];
+                let reason = match line.impact {
+                    RunImpact::Energize => {
+                        language.label("More energizing actions", "전원 넣는 동작 증가")
+                    }
+                    RunImpact::IncreasedSetpoint => {
+                        language.label("Higher setpoint", "최고 설정값 증가")
+                    }
+                };
+                let mut row = div()
+                    .child(line.location.clone())
+                    .child(reason)
+                    .child(line.text.clone());
+                if line.changed {
+                    row = row.child(language.label(
+                        "Input changed since this line was accepted",
+                        "수락한 줄의 입력이 다시 바뀜",
+                    ));
+                }
+                row
+            })
+            .collect()
+    })
+    .h(gpui::px(180.))
+    .min_h_0();
+    let yes = launch.clone();
+    let no = launch.clone();
+    let accept_prompt = prompt.clone();
+    let key_launch = launch.clone();
+    let key_prompt = prompt.clone();
+    let yes_focus = accept.clone();
+    let no_focus = cancel.clone();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if key.key == "escape" && key.modifiers == gpui::Modifiers::default() {
+                    key_launch.update(cx, |owner, cx| owner.answer_review(&key_prompt, false, cx));
+                    cx.stop_propagation();
+                } else if key.key == "tab"
+                    && !key.modifiers.alt
+                    && !key.modifiers.control
+                    && !key.modifiers.platform
+                    && !key.modifiers.function
+                {
+                    if no_focus.is_focused(window) {
+                        yes_focus.focus(window, cx);
+                    } else {
+                        no_focus.focus(window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
+            .child(language.label(
+                "Review accepted changes before running",
+                "실행 전 수락한 변경 줄 확인",
+            ))
+            .child(list)
+            .child(
+                Button::new(
+                    "approve-reviewed-run",
+                    language.label("Confirm and run", "확인하고 실행"),
+                    accept,
+                    appearance.clone(),
+                )
+                .on_activate(move |_, cx| {
+                    yes.update(cx, |launch, cx| {
+                        launch.answer_review(&accept_prompt, true, cx)
+                    });
+                }),
+            )
+            .child(
+                Button::new(
+                    "cancel-reviewed-run",
+                    language.label("Cancel", "취소"),
+                    cancel,
+                    appearance.clone(),
+                )
+                .on_activate(move |_, cx| {
+                    no.update(cx, |launch, cx| launch.answer_review(&prompt, false, cx));
+                }),
+            )
+            .into_any_element(),
+    )
+}

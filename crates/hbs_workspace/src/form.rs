@@ -155,12 +155,7 @@ impl FormSources {
         })
     }
 
-    pub(crate) fn answer(
-        &self,
-        request: FormRequest,
-        key: AnalysisKey,
-        line: LineId,
-    ) -> FormAnswer {
+    fn with_plan_input<R>(&self, f: impl FnOnce(&hbs_plan::PlanInput<'_>) -> R) -> R {
         let files = self
             .files
             .iter()
@@ -198,7 +193,15 @@ impl FormSources {
                 }),
             listed: &listed,
         };
-        let value = hbs_plan::form(&input, 0, line);
+        f(&input)
+    }
+    pub(crate) fn answer(
+        &self,
+        request: FormRequest,
+        key: AnalysisKey,
+        line: LineId,
+    ) -> FormAnswer {
+        let value = self.with_plan_input(|input| hbs_plan::form(input, 0, line));
         let (help, help_error) = match &value {
             Ok(hbs_plan::FormAnswer::Resolved(form)) => match self.help(&form.command) {
                 Ok(help) => (Some(Arc::new(help)), None),
@@ -331,3 +334,5 @@ impl FormHelp {
         }
     }
 }
+
+pub mod author;

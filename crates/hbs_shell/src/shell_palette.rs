@@ -16,6 +16,7 @@ use crate::{
     ShellNotice, TabEvent, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
 };
 use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
+use hbs_ui::UiLanguage;
 use hbs_ui::picker::{Picker, PickerEvent, PickerItem, match_label};
 
 /// The width of the box of a picker layer, the palette's and a finder's (ours; where the
@@ -27,10 +28,11 @@ pub(super) const PICKER_BOX_WIDTH_REM: f32 = 32.;
 /// is the order of an empty query (registered commands, then the shell's four).
 #[derive(Clone, Debug)]
 pub(super) struct PaletteRow {
+    language: UiLanguage,
     pub(super) id: SharedString,
     pub(super) title: SharedString,
     pub(super) description: Option<OneLine>,
-    /// The key of a shell command; registered commands have none.
+    /// Shortcut in the context from which the user opened this palette.
     pub(super) hint: Option<SharedString>,
     /// `Some` when the command's check answered `Unavailable(reason)`.
     pub(super) reason: Option<OneLine>,
@@ -54,6 +56,15 @@ const SHELL_ORDER: [ShellCommand; 4] = [
 ];
 
 impl ShellCommand {
+    fn english_title(self) -> &'static str {
+        match self {
+            Self::Save => "Tab: Save",
+            Self::Close => "Tab: Close",
+            Self::Next => "Tab: Next tab",
+            Self::Previous => "Tab: Previous tab",
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             Self::Save => COMMAND_TAB_SAVE,
@@ -107,10 +118,14 @@ fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
         detail: row.description.as_ref().map(OneLine::shared),
         hint: row.hint.clone(),
         matches,
-        disabled_reason: row
-            .reason
-            .as_ref()
-            .map(|reason| format!("쓸 수 없음({})", reason.as_str()).into()),
+        disabled_reason: row.reason.as_ref().map(|reason| {
+            format!(
+                "{}({})",
+                row.language.label("Unavailable ", "쓸 수 없음"),
+                reason.as_str()
+            )
+            .into()
+        }),
     }
 }
 
@@ -236,6 +251,7 @@ impl Shell {
     /// previous need two entries in the strip and an active one to move from, which a restored
     /// state that names a missing panel leaves without (48.13).
     fn availability(&self, target: Target, cx: &App) -> Availability {
+        let language = self.appearance.read(cx).snapshot().language;
         match target {
             Target::Registered(index) => self.commands[index]
                 .availability
@@ -245,14 +261,18 @@ impl Shell {
                 if self.active_tab.is_some() {
                     Availability::Available
                 } else {
-                    Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_DOCUMENT_TAB))
+                    Availability::Unavailable(OneLine::fixed(
+                        language.label("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB),
+                    ))
                 }
             }
             Target::Shell(ShellCommand::Next | ShellCommand::Previous) => {
                 if self.strip_len() >= 2 && self.active_item().is_some() {
                     Availability::Available
                 } else {
-                    Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB))
+                    Availability::Unavailable(OneLine::fixed(
+                        language.label("No other tab", UNAVAILABLE_NO_OTHER_TAB),
+                    ))
                 }
             }
         }
@@ -260,25 +280,41 @@ impl Shell {
 
     /// The rows of the palette, every check asked now: the registered commands in
     /// registration order, then the shell's four.
-    fn palette_rows(&self, cx: &App) -> Vec<PaletteRow> {
-        let registered = self
-            .commands
-            .iter()
-            .enumerate()
-            .map(|(index, command)| PaletteRow {
+    fn palette_rows(&self, window: &Window, cx: &App) -> Vec<PaletteRow> {
+        let language = self.appearance.read(cx).snapshot().language;
+        let focus = match &self.layer {
+            Some(layer) => layer.return_focus.clone(),
+            None => window.focused(cx),
+        };
+        let registered = self.commands.iter().enumerate().map(|(index, command)| {
+            let reason = unavailable(self.availability(Target::Registered(index), cx));
+            let hint = if reason.is_none() {
+                focus
+                    .as_ref()
+                    .and_then(|f| debug_hint(&command.id, f, window, cx))
+            } else {
+                None
+            };
+            PaletteRow {
+                language,
                 id: command.id.clone(),
-                title: command.title.clone(),
+                title: command.titles.map_or_else(
+                    || command.title.clone(),
+                    |(en, ko)| language.label(en, ko).into(),
+                ),
                 description: command.description.clone(),
-                hint: None,
-                reason: unavailable(self.availability(Target::Registered(index), cx)),
-            });
+                hint,
+                reason,
+            }
+        });
         let shell =
             SHELL_ORDER
                 .into_iter()
                 .zip(SHELL_COMMANDS)
                 .map(|(command, (id, title, hint))| PaletteRow {
+                    language,
                     id: SharedString::new_static(id),
-                    title: SharedString::new_static(title),
+                    title: SharedString::new_static(language.label(command.english_title(), title)),
                     description: None,
                     hint: Some(SharedString::new_static(hint)),
                     reason: unavailable(self.availability(Target::Shell(command), cx)),
@@ -287,14 +323,15 @@ impl Shell {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = self.palette_rows(cx);
+        let rows = self.palette_rows(window, cx);
         let items = palette_items(&rows, "");
         let appearance = self.appearance.clone();
+        let language = appearance.read(cx).snapshot().language;
         let picker = cx.new(|cx| {
             Picker::new(
                 appearance,
-                PALETTE_PLACEHOLDER,
-                PALETTE_EMPTY,
+                language.label("Run command", PALETTE_PLACEHOLDER),
+                language.label("No matching commands", PALETTE_EMPTY),
                 0,
                 window,
                 cx,
@@ -357,15 +394,34 @@ impl Shell {
             return;
         };
         if let Availability::Unavailable(_) = self.availability(target, cx) {
-            self.rebuild_palette(cx);
+            self.rebuild_palette(window, cx);
             return;
         }
         self.close_layer(window, cx);
         self.schedule(target, window, cx);
     }
 
-    fn rebuild_palette(&mut self, cx: &mut Context<Self>) {
-        let rows = self.palette_rows(cx);
+    pub(super) fn relabel_palette(
+        &mut self,
+        language: UiLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(picker) = self.palette() {
+            picker.update(cx, |picker, cx| {
+                picker.set_labels(
+                    language.label("Run command", PALETTE_PLACEHOLDER),
+                    language.label("No matching commands", PALETTE_EMPTY),
+                    window,
+                    cx,
+                )
+            });
+            self.rebuild_palette(window, cx);
+        }
+    }
+
+    fn rebuild_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let rows = self.palette_rows(window, cx);
         let Some(Layer {
             kind: LayerKind::Palette { picker, rows: kept },
             ..
@@ -434,6 +490,51 @@ impl Shell {
     }
 }
 
+fn debug_hint(
+    id: &str,
+    focus: &gpui::FocusHandle,
+    window: &Window,
+    cx: &App,
+) -> Option<SharedString> {
+    use crate::keymap::{
+        DebugContinue, DebugIn, DebugOut, DebugOver, DebugPause, ToggleBreakpoint,
+    };
+    let actions: [&dyn gpui::Action; 6] = [
+        &DebugContinue,
+        &DebugPause,
+        &ToggleBreakpoint,
+        &DebugOver,
+        &DebugIn,
+        &DebugOut,
+    ];
+    let (_, action) = crate::DEBUG_COMMANDS
+        .iter()
+        .zip(actions)
+        .find(|((_, command, _), _)| *command == id)?;
+    let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
+    Some(
+        binding
+            .keystrokes()
+            .iter()
+            .map(|key| {
+                key.unparse(cx.platform_info().os)
+                    .split('-')
+                    .map(|part| {
+                        if part == "shift" {
+                            "Shift".to_owned()
+                        } else {
+                            part.to_ascii_uppercase()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("+")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into(),
+    )
+}
+
 fn unavailable(availability: Availability) -> Option<OneLine> {
     match availability {
         Availability::Available => None,
@@ -452,6 +553,7 @@ mod tests {
 
     fn row(id: &'static str, title: &'static str) -> PaletteRow {
         PaletteRow {
+            language: UiLanguage::Korean,
             id: id.into(),
             title: title.into(),
             description: None,
@@ -580,6 +682,35 @@ mod tests {
         }
     }
 
+    #[gpui::test]
+    fn debug_shortcuts_follow_the_originating_focus_context(cx: &mut TestAppContext) {
+        struct Fields([FocusHandle; 2]);
+        impl Render for Fields {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(div().key_context("Shell").track_focus(&self.0[0]))
+                    .child(div().key_context("Unrelated").track_focus(&self.0[1]))
+            }
+        }
+        cx.update(crate::install_debug_keymap);
+        let handle = cx.open_window(size(px(300.), px(300.)), |_, cx| {
+            Fields([cx.focus_handle(), cx.focus_handle()])
+        });
+        let fields = handle.root(cx).unwrap();
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let [shell, other] = &fields.read(cx).0;
+            assert_eq!(
+                debug_hint("shell.debug.out", shell, window, cx).as_deref(),
+                Some("Shift+F11")
+            );
+            assert_eq!(debug_hint("shell.debug.out", other, window, cx), None);
+            assert_eq!(debug_hint("hbstudio.panel.packs", shell, window, cx), None);
+        });
+    }
+
     /// A shell with the two center panels `one` and `two` whose restored state names
     /// `active` as the active center panel.
     fn two_panels(
@@ -596,7 +727,11 @@ mod tests {
             PreparedLayout::prepare(Some(state), &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
         assert_eq!(prepared.rejected, None);
         let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
-            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let appearance = cx.new(|cx| {
+                let mut look = UiAppearance::defaults(window, cx);
+                look.set_language(UiLanguage::Korean, cx);
+                look
+            });
             let mut registry = Registry::default();
             for (id, title) in [("one", "하나"), ("two", "둘")] {
                 registry
@@ -633,7 +768,7 @@ mod tests {
                     .map(|command| shell.availability(Target::Shell(command), cx))
                     .to_vec();
                 let reasons = shell
-                    .palette_rows(cx)
+                    .palette_rows(window, cx)
                     .into_iter()
                     .filter(|row| row.id == COMMAND_TAB_NEXT || row.id == COMMAND_TAB_PREVIOUS)
                     .map(|row| row.reason.map(|reason| reason.as_str().to_owned()))

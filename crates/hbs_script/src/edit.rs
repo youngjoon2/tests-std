@@ -48,6 +48,194 @@ pub fn block_of(
     }
 }
 
+/// Semantic review blocks in source order. Byte ranges include owned leading
+/// comments and the last line ending. Nested steps occur after their parents.
+pub fn review_blocks(document: &TextDocument, script: &Script) -> Vec<(LineId, ByteRange)> {
+    let view = View::new(document, script);
+    let lines = document.lines();
+    view.entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            if !matches!(
+                e.node.kind,
+                NodeKind::Test(_)
+                    | NodeKind::Setup
+                    | NodeKind::Teardown
+                    | NodeKind::Group(_)
+                    | NodeKind::Step(_)
+            ) {
+                return None;
+            }
+            let (first, last) = view.block(i);
+            Some((
+                e.node.line,
+                ByteRange {
+                    start: lines.get(first)?.content.start,
+                    end: lines.get(last)?.range.end,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Current line for a structural command. Empty files use Root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WritePlace {
+    Root,
+    Before(LineId),
+    After(LineId),
+    Inside(LineId),
+}
+
+/// Resolve a selected line to its actual parent and insert one parser-checked line.
+pub fn insert_at(
+    document: &TextDocument,
+    script: &Script,
+    place: WritePlace,
+    text: String,
+) -> Result<EditPlan, EditRefusal> {
+    let view = View::new(document, script);
+    let (parent, at) = match place {
+        WritePlace::Root => (None, ChildPlace::Last),
+        WritePlace::Inside(line) => (Some(line), ChildPlace::Last),
+        WritePlace::Before(line) | WritePlace::After(line) => {
+            let entry = view.typed_entry(line)?;
+            let parent = view.entries[entry]
+                .parent
+                .map(|i| view.entries[i].node.line);
+            (
+                parent,
+                if matches!(place, WritePlace::Before(_)) {
+                    ChildPlace::Before(line)
+                } else {
+                    ChildPlace::After(line)
+                },
+            )
+        }
+    };
+    let change = match parent {
+        Some(id) => view.insert_child(id, at, &text)?,
+        None => view.insert_root(at, &text)?,
+    };
+    let draft_line = match change.expect {
+        Expect::Placed { line, .. } => Some(line),
+        _ => None,
+    };
+    view.check_with_draft(change, draft_line)
+}
+/// Parent at the insertion point, resolved once for an entire list of candidates.
+pub struct InsertionRules<'a> {
+    parent: Option<&'a NodeKind>,
+    low: Option<u8>,
+    high: Option<u8>,
+    first: bool,
+    version: bool,
+    setup: bool,
+    teardown: bool,
+}
+impl InsertionRules<'_> {
+    pub fn accepts(&self, word: Option<crate::Keyword>) -> bool {
+        use crate::Keyword::*;
+        let head = word.map_or(crate::form::Head::Action, crate::form::Head::Keyword);
+        if !crate::parse::accepts(self.parent, head) {
+            return false;
+        }
+        match word {
+            Some(Hbt) if !self.first || self.version => return false,
+            Some(Setup) if self.setup => return false,
+            Some(Teardown) if self.teardown => return false,
+            _ => {}
+        }
+        crate::parse::section_number(self.parent, head).is_none_or(|n| {
+            self.low.is_none_or(|low| n >= low) && self.high.is_none_or(|high| n <= high)
+        })
+    }
+}
+pub fn insertion_rules<'a>(
+    document: &'a TextDocument,
+    script: &'a Script,
+    place: WritePlace,
+) -> Result<InsertionRules<'a>, EditRefusal> {
+    let view = View::new(document, script);
+    let (parent, boundary) = match place {
+        WritePlace::Root => (None, usize::MAX),
+        WritePlace::Inside(id) => (Some(view.typed_entry(id)?), usize::MAX),
+        WritePlace::Before(id) | WritePlace::After(id) => {
+            let i = view.typed_entry(id)?;
+            (
+                view.entries[i].parent,
+                i + usize::from(matches!(place, WritePlace::After(_))),
+            )
+        }
+    };
+    let mut rules = InsertionRules {
+        parent: parent.map(|i| &view.entries[i].node.kind),
+        low: None,
+        high: None,
+        first: true,
+        version: false,
+        setup: false,
+        teardown: false,
+    };
+    for (i, e) in view
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.parent == parent)
+    {
+        let kind = &e.node.kind;
+        rules.first &= i >= boundary;
+        rules.version |= matches!(kind, NodeKind::Version(_));
+        rules.setup |= matches!(kind, NodeKind::Setup);
+        rules.teardown |= matches!(kind, NodeKind::Teardown);
+        if let Some(n) = crate::parse::typed_head(kind)
+            .and_then(|head| crate::parse::section_number(rules.parent, head))
+        {
+            if i < boundary {
+                rules.low = Some(rules.low.map_or(n, |v| v.max(n)));
+            } else {
+                rules.high = Some(rules.high.map_or(n, |v| v.min(n)));
+            }
+        }
+    }
+    Ok(rules)
+}
+/// Move a block across its previous or next sibling, keeping the same parent.
+pub fn move_sibling(
+    document: &TextDocument,
+    script: &Script,
+    id: LineId,
+    up: bool,
+) -> Result<EditPlan, EditRefusal> {
+    let view = View::new(document, script);
+    let index = view.typed_entry(id)?;
+    let parent = view.entries[index].parent;
+    let siblings: Vec<_> = view
+        .entries
+        .iter()
+        .filter(|entry| entry.parent == parent)
+        .map(|e| e.node.line)
+        .collect();
+    let at = siblings
+        .iter()
+        .position(|line| *line == id)
+        .ok_or(EditRefusal::UnknownLine)?;
+    let before = if up {
+        Some(
+            *siblings
+                .get(at.checked_sub(1).ok_or(EditRefusal::PlaceNotAllowed)?)
+                .ok_or(EditRefusal::PlaceNotAllowed)?,
+        )
+    } else if at + 1 < siblings.len() {
+        siblings.get(at + 2).copied()
+    } else {
+        return Err(EditRefusal::PlaceNotAllowed);
+    };
+    let change = view.move_block(id, parent.map(|i| view.entries[i].node.line), before)?;
+    view.check(change)
+}
+
 /// One structure edit (design 6.10).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +248,16 @@ pub enum EditOp {
         line: LineId,
         name: Name,
         value: String,
+    },
+    /// One file-level line before or after a root block, or at either end.
+    InsertRoot { at: ChildPlace, text: String },
+    /// Copy the node with its owned comments and children immediately after it.
+    DuplicateBlock { node: LineId },
+    /// A test or group can be copied under a distinct title/name and test id.
+    DuplicateNamed {
+        node: LineId,
+        name: String,
+        id: Option<Name>,
     },
     /// One new line under `parent`: `text` without indentation and line ending.
     InsertChild {
@@ -136,6 +334,11 @@ pub fn edit(
     let change = match op {
         EditOp::ReplaceToken { range, text } => view.replace_token(*range, text)?,
         EditOp::AddArgument { line, name, value } => view.add_argument(*line, name, value)?,
+        EditOp::InsertRoot { at, text } => view.insert_root(*at, text)?,
+        EditOp::DuplicateBlock { node } => view.duplicate_block(*node, None, None)?,
+        EditOp::DuplicateNamed { node, name, id } => {
+            view.duplicate_block(*node, Some(name), id.as_ref())?
+        }
         EditOp::InsertChild { parent, at, text } => view.insert_child(*parent, *at, text)?,
         EditOp::InsertUses { type_name, role } => view.insert_uses(type_name, role)?,
         EditOp::RemoveBlock { node } => view.remove_block(*node)?,
@@ -408,6 +611,117 @@ impl<'a> View<'a> {
         format!("{indentation}{}", " ".repeat(self.unit))
     }
 
+    fn insert_root(&self, at: ChildPlace, text: &str) -> Result<Change, EditRefusal> {
+        if text.contains(['\r', '\n']) {
+            return Err(EditRefusal::NotOneLine);
+        }
+        let place = match at {
+            ChildPlace::First | ChildPlace::Last if self.document.as_str() == "\u{feff}" => 0,
+            ChildPlace::First => self
+                .entries
+                .iter()
+                .position(|e| e.parent.is_none())
+                .map(|index| self.block(index).0)
+                .unwrap_or(self.line_count()),
+            ChildPlace::Last => self.move_place(None, None)?,
+            ChildPlace::Before(id) | ChildPlace::After(id) => {
+                let entry = self.typed_entry(id)?;
+                if self.entries[entry].parent.is_some() {
+                    return Err(EditRefusal::PlaceNotAllowed);
+                }
+                let (first, last) = self.block(entry);
+                if at == ChildPlace::Before(id) {
+                    first
+                } else {
+                    last + 1
+                }
+            }
+        };
+        Ok(self.inserted(
+            place,
+            text.to_owned(),
+            Expect::Placed {
+                line: place,
+                parent: None,
+                uses: false,
+            },
+        ))
+    }
+
+    fn duplicate_block(
+        &self,
+        node: LineId,
+        name: Option<&str>,
+        id: Option<&Name>,
+    ) -> Result<Change, EditRefusal> {
+        let entry = self.typed_entry(node)?;
+        if self.subtree_is_broken(entry) {
+            return Err(EditRefusal::BrokenContext);
+        }
+        let (first, last) = self.block(entry);
+        let place = last + 1;
+        let lines = self.document.lines();
+        let mut text = String::new();
+        // At an unterminated EOF the boundary needs an ending. Keep the copy
+        // unterminated too. Mixed endings inside the block stay byte-exact.
+        if lines[last].ending == LineEnding::None {
+            text.push_str(self.neighbour_ending(place));
+        }
+        let slice = ByteRange {
+            start: lines[first].content.start,
+            end: lines[last].range.end,
+        };
+        let mut copy = self
+            .document
+            .text(slice)
+            .ok_or(EditRefusal::UnknownLine)?
+            .to_owned();
+        let node = self.entries[entry].node;
+        if let Some(name) = name {
+            if name.trim().is_empty() || name.contains(['\r', '\n']) {
+                return Err(EditRefusal::NotOneLine);
+            }
+            let range = match &node.kind {
+                NodeKind::Test(title) => title.range,
+                NodeKind::Group(group) if Name::new(name).is_some() => group.range,
+                _ => return Err(EditRefusal::PlaceNotAllowed),
+            };
+            if let Some(id) = id {
+                let old = node
+                    .children
+                    .iter()
+                    .find_map(|n| match &n.kind {
+                        NodeKind::Id(old) => Some(old.range),
+                        _ => None,
+                    })
+                    .ok_or(EditRefusal::PlaceNotAllowed)?;
+                copy.replace_range(old.start - slice.start..old.end - slice.start, id.as_str());
+            }
+            copy.replace_range(range.start - slice.start..range.end - slice.start, name);
+        }
+        text.push_str(&copy);
+        let at = lines[last].range.end;
+        let mut origin = self.identity();
+        origin.splice(place..place, std::iter::repeat_n(None, place - first));
+        let parent = self.entries[entry]
+            .parent
+            .map(|p| self.line_of(p))
+            .transpose()?;
+        Ok(Change {
+            patches: vec![Patch {
+                range: ByteRange { start: at, end: at },
+                text,
+            }],
+            origin,
+            reindented: Vec::new(),
+            expect: Expect::Placed {
+                line: place + self.line_of(entry)? - first,
+                parent,
+                uses: false,
+            },
+        })
+    }
+
     fn insert_child(
         &self,
         parent: LineId,
@@ -649,6 +963,13 @@ impl<'a> View<'a> {
     /// Checks a planned edit on the document it gives, and finds the comment lines whose
     /// owner changes.
     fn check(&self, change: Change) -> Result<EditPlan, EditRefusal> {
+        self.check_with_draft(change, None)
+    }
+    fn check_with_draft(
+        &self,
+        change: Change,
+        draft_line: Option<usize>,
+    ) -> Result<EditPlan, EditRefusal> {
         let mut patches = change.patches;
         patches.sort_by_key(|patch| (patch.range.start, patch.range.end));
         let text = applied(self.document.as_str(), &patches);
@@ -662,7 +983,7 @@ impl<'a> View<'a> {
         let after_view = View::new(&after, &script);
         self.check_lines(&after_view, &origin)?;
         self.check_expected(&after_view, &origin, &change.expect)?;
-        self.check_findings(&after_view, &origin)?;
+        self.check_findings(&after_view, &origin, draft_line)?;
         let reparented = self.reparented(&after_view, &origin);
         let ids = |lines: Vec<usize>| -> Vec<LineId> {
             lines.into_iter().filter_map(|line| self.id(line)).collect()
@@ -755,7 +1076,12 @@ impl<'a> View<'a> {
 
     /// Every finding of the edited document stands on a line that comes from the snapshot
     /// and had a finding of that kind there, counted per line and kind.
-    fn check_findings(&self, after: &View, origin: &[Option<usize>]) -> Result<(), EditRefusal> {
+    fn check_findings(
+        &self,
+        after: &View,
+        origin: &[Option<usize>],
+        draft_line: Option<usize>,
+    ) -> Result<(), EditRefusal> {
         let mut had: HashMap<(usize, &str), usize> = HashMap::new();
         for diagnostic in &self.script.diagnostics {
             if let Some(line) = line_at(self.document, diagnostic.range.start) {
@@ -763,8 +1089,15 @@ impl<'a> View<'a> {
             }
         }
         for diagnostic in &after.script.diagnostics {
-            let from = line_at(after.document, diagnostic.range.start)
-                .and_then(|line| origin.get(line).copied().flatten());
+            // Authoring an empty body is a visible draft until its first child is added.
+            let location = line_at(after.document, diagnostic.range.start);
+            if location.is_some()
+                && location == draft_line
+                && matches!(diagnostic.kind.0, "empty-block" | "empty-window")
+            {
+                continue;
+            }
+            let from = location.and_then(|line| origin.get(line).copied().flatten());
             let left = from.and_then(|from| had.get_mut(&(from, diagnostic.kind.0)));
             match left {
                 Some(count) if *count > 0 => *count -= 1,

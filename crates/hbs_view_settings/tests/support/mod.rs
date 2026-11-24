@@ -148,7 +148,11 @@ impl SettingsHarness {
         };
         let mut built = None;
         let window = cx.open_window(WINDOW, |window, cx| {
-            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let appearance = cx.new(|cx| {
+                let mut appearance = UiAppearance::defaults(window, cx);
+                appearance.set_language(hbs_ui::UiLanguage::Korean, cx);
+                appearance
+            });
             built = Some(appearance.clone());
             SettingsView::new(services, appearance, window, cx)
         });

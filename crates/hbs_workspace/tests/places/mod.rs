@@ -151,6 +151,7 @@ fn the_settings_write_makes_its_folder(cx: &mut TestAppContext) {
 
 fn empty_state() -> UiState {
     UiState {
+        conversation_choices: Default::default(),
         layout: None,
         layout_rejected: None,
         recent_folders: Vec::new(),

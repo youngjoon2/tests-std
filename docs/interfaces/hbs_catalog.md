@@ -1739,3 +1739,5 @@ S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet�
 선택·충돌·다이제스트 규칙을 통과한 팩은 실행 드라이버 선언을 포함할 수 있다. 타입·드라이버·명령을 등록할 때 프로세스를 시작하지 않는다. 23절에 적힌 2단계의 코드 팩 제외와 `PackHasCode` 진단은 이 단계에서 끝난다. 선택된 팩의 자리와 현재 허용 상태를 함께 보존한다.
 
 [손 탐침 대화록](../../fixtures/s5/debugger/native-probe.transcript) · [실행 선언](../../fixtures/s5/debugger/native-rsp/pack.toml)
+
+Registry::from_static_declarations는 장비 타입·단위·고정 주판·명령·벤더 선언과 충돌을 받아 정적 레지스트리를 조립한다. 지식 사본에 포함된 선언만 계산에 쓴다.

@@ -53,6 +53,7 @@ pub(crate) fn write_left_panel(scratch: &ScratchApp, left: &str) {
     let mut layout = LayoutState::default();
     layout.regions[Region::Left.index()].active_panel = Some(left.to_owned());
     let state = UiState {
+        conversation_choices: Default::default(),
         layout: Some(layout_to_text(&layout)),
         layout_rejected: None,
         recent_folders: Vec::new(),

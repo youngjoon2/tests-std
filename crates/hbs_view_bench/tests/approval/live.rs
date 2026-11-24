@@ -241,7 +241,7 @@ async fn product_engine_evidence_is_painted_before_and_after_protection_readback
         ("Job 소속", vec!["Job 안"]),
         ("Job 닫기 종료", vec!["닫힐 때 종료"]),
         ("Job 이탈", vec!["분리 불가"]),
-        ("팩 상태", vec!["허용 기록"]),
+        ("팩 상태", vec!["명시 허용"]),
         ("열기 효과", vec!["bytes"]),
         ("실제 안전 순서", vec!["main"]),
         ("유휴 한계", vec!["40000000000 ns"]),

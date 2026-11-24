@@ -9,6 +9,8 @@
 //! its lines and stored nowhere else. This crate does not depend on the planner: a step
 //! reference is a name from `hbs_schema`, so a record is read and folded without a plan.
 
+mod export;
+pub use export::{EXPORT_VERSION, ExportError, ExportFormat, ExportSource, export};
 mod event;
 mod fold;
 mod spelling;

@@ -241,6 +241,30 @@ impl Settings {
     }
 }
 #[gpui::test]
+fn disconnected_bench_keeps_one_unavailable_reason_on_confirmation(cx: &mut TestAppContext) {
+    let root = hbs_testkit::scratch_dir("run-confirm-refusal");
+    let mut s = Settings::open(cx, &root.join("missing.exe"));
+    s.v.update(|_, cx| {
+        s.svc.context().update(cx, |context, cx| {
+            let settings = context.snapshot();
+            context.set(
+                settings.dut.clone(),
+                settings.bench.clone(),
+                Some(Target::Bench),
+                cx,
+            );
+        });
+    });
+    draw(&mut s.v);
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert_eq!(
+        frame.confirm,
+        Some(ConfirmState::Unavailable("벤치 연결 없음".into()))
+    );
+    assert_eq!(frame.confirm_label(), "쓸 수 없음(벤치 연결 없음)");
+}
+
+#[gpui::test]
 fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut TestAppContext) {
     let temp = hbs_testkit::scratch_dir("run-choices");
     let mut s = Settings::open(cx, &temp.join("missing.exe"));
@@ -425,7 +449,46 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
         })
     });
     cx.executor().allow_parking();
+    // A reviewed edit on this document survives cancelling the first prompt.
+    let change = hbs_runs::reviewed_input::ReviewedRunInput {
+        file: hbs_runs::RunInputFile {
+            path: s.path.as_path().into(),
+            digest: fixtures::request().file.digest,
+        },
+        lines: Arc::from([hbs_runs::reviewed_input::ReviewedLine {
+            line: std::num::NonZeroU32::new(4).unwrap(),
+            text: "  fixture line".into(),
+            impact: hbs_runs::reviewed_input::RunImpact::IncreasedSetpoint,
+        }]),
+    };
+    s.svc.runs().update(cx, |r, cx| r.note_reviewed(change, cx));
     s.confirm();
+    draw(&mut s.v);
+    assert_eq!(
+        s.v.update(|_, cx| s.view.read(cx).frame().confirm),
+        Some(ConfirmState::Working(hbs_view_run::WorkStep::Review))
+    );
+    assert_eq!(
+        s.v.update(|_, cx| station.read(cx).snapshot().session.clone()),
+        SessionState::Idle
+    );
+    assert!(!hbs_testkit::peer::journal_path(&program).exists());
+    s.v.simulate_keystrokes("escape");
+    draw(&mut s.v);
+    assert_eq!(
+        s.v.update(|_, cx| s.view.read(cx).frame().confirm),
+        Some(ConfirmState::Run)
+    );
+    assert!(s.v.update(|_, cx| s.svc.runs().read(cx).snapshot().last.is_none()));
+    s.v.update(|w, cx| s.view.update(cx, |v, cx| v.confirm(w, cx)))
+        .unwrap();
+    draw(&mut s.v);
+    assert_eq!(
+        s.v.update(|_, cx| s.view.read(cx).frame().confirm),
+        Some(ConfirmState::Working(hbs_view_run::WorkStep::Review))
+    );
+    assert!(started.borrow().is_empty());
+    s.v.simulate_keystrokes("tab enter");
     std::future::poll_fn(|ctx| {
         let mut latch = done.borrow_mut();
         if latch.0 {

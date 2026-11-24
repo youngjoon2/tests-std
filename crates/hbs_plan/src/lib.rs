@@ -29,6 +29,7 @@ mod expand;
 mod form;
 mod head;
 mod identity;
+pub mod impact;
 mod input;
 mod kind;
 mod limits;

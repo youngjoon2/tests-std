@@ -71,6 +71,7 @@ pub(crate) fn mode_word(mode: ThemeModeSetting) -> SharedString {
 /// The field's text for a value: the word, the number, or the path as it is.
 fn value_text(value: &SettingValue) -> SharedString {
     match value {
+        SettingValue::Language(language) => language.code().into(),
         SettingValue::Mode(mode) => mode_word(*mode),
         SettingValue::Px(px) => SharedString::from(px.to_string()),
         SettingValue::Path(path) => SharedString::from(path.to_string()),
@@ -92,6 +93,7 @@ pub(crate) fn shown_text(state: &SettingState) -> Option<SharedString> {
 /// (`system`, `16`, `15`); a path item has none (49.5).
 pub(crate) fn placeholder(item: &SettingsItem) -> Option<SharedString> {
     match item.key {
+        SettingKey::Language => Some(hbs_workspace::Language::default().code().into()),
         SettingKey::ThemeMode => Some(mode_word(THEME_MODE_DEFAULT)),
         SettingKey::UiFontSize => Some(SharedString::from(UI_FONT_DEFAULT.to_string())),
         SettingKey::ContentFontSize => Some(SharedString::from(CONTENT_FONT_DEFAULT.to_string())),
@@ -134,6 +136,9 @@ pub(crate) fn parse_text(control: SettingsControl, text: &str) -> Result<Send, F
         return Ok(Send::Reset);
     }
     match control {
+        SettingsControl::Language => hbs_workspace::Language::parse(text)
+            .map(|l| Send::Set(SettingValue::Language(l)))
+            .ok_or(FieldRefusal::Invalid(SettingFault::UnknownLanguage)),
         SettingsControl::Mode => THEME_MODE_WORDS
             .iter()
             .find(|(_, word)| *word == text)
@@ -168,14 +173,23 @@ pub(crate) fn field_refusal(error: &SettingsError) -> FieldRefusal {
 
 /// Whether an item is shown for `query` (49.8): its label or its note matches by the kit's
 /// `match_label`.
-pub(crate) fn matches_query(query: &str, item: &SettingsItem) -> bool {
-    match_label(query, item.label).is_some() || match_label(query, item.note).is_some()
+pub(crate) fn matches_query(
+    query: &str,
+    item: &SettingsItem,
+    language: hbs_ui::UiLanguage,
+) -> bool {
+    match_label(query, item.label_in(language)).is_some()
+        || match_label(query, item.note_in(language)).is_some()
 }
 
 /// The indices into `SETTINGS_ITEMS` of the items the right column shows, in its order: those
 /// of the chosen category, or with a query those of both categories that match it (49.5,
 /// 49.8).
-pub(crate) fn visible_items(category: SettingsCategory, query: &str) -> Vec<usize> {
+pub(crate) fn visible_items(
+    category: SettingsCategory,
+    query: &str,
+    language: hbs_ui::UiLanguage,
+) -> Vec<usize> {
     SETTINGS_ITEMS
         .iter()
         .enumerate()
@@ -183,7 +197,7 @@ pub(crate) fn visible_items(category: SettingsCategory, query: &str) -> Vec<usiz
             if query.is_empty() {
                 item.category == category
             } else {
-                matches_query(query, item)
+                matches_query(query, item, language)
             }
         })
         .map(|(index, _)| index)

@@ -70,6 +70,20 @@ impl Assembly {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if id == super::author::COMMAND {
+            if let Some(doc) = context
+                .active_tab
+                .as_ref()
+                .and_then(|tab| self.document_of(tab))
+            {
+                self.open_author(doc, self.author_focus_line(doc, cx), window, cx);
+            }
+            return;
+        }
+        if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
+            self.show_assist(id, window, cx);
+            return;
+        }
         if self.stage5_command(id, context, window, cx) {
             return;
         }

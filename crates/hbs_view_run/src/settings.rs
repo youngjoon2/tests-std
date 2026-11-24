@@ -313,11 +313,15 @@ pub fn create_run_settings(
                     }
                 },
             ),
-            cx.subscribe(
+            cx.subscribe_in(
                 &launch,
-                |this: &mut RunSettingsView, _, e: &LaunchEvent, cx| {
+                window,
+                |this: &mut RunSettingsView, _, e: &LaunchEvent, window, cx| {
                     match e {
                         LaunchEvent::State(w) => {
+                            if *w == WorkStep::Review && !this.launch.read(cx).review_for_rerun {
+                                this.focus[1].focus(window, cx);
+                            }
                             this.frame.confirm = Some(ConfirmState::Working(w.clone()))
                         }
                         LaunchEvent::Started => cx.emit(RunSettingsEvent::Close),
@@ -467,7 +471,7 @@ impl RunSettingsView {
                 &self.services.context.read(cx).snapshot(),
             ) {
                 Ok(_) => launch::confirm_state(self.services.analysis.read(cx).run_inputs(id)),
-                Err(e) => ConfirmState::Unavailable(e.to_string().into()),
+                Err(RunPanelError::Unavailable(reason)) => ConfirmState::Unavailable(reason),
             }
         } else {
             ConfirmState::Unavailable("고른 테스트 범위 없음".into())
@@ -625,6 +629,13 @@ impl RunSettingsView {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
+        if event.keystroke.key == "escape" && modifiers == gpui::Modifiers::default() {
+            self.launch
+                .update(cx, |launch, cx| launch.dismiss_review(cx));
+            cx.emit(RunSettingsEvent::Close);
+            cx.stop_propagation();
+            return;
+        }
         if event.keystroke.key != "tab"
             || modifiers.control
             || modifiers.alt
@@ -724,25 +735,40 @@ impl Focusable for RunSettingsView {
         self.tree.focus_handle(cx)
     }
 }
-impl Render for RunSettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let style = self.appearance.read(cx).snapshot();
-        let label = match &self.frame.confirm {
+impl RunSettingsFrame {
+    pub fn confirm_label(&self) -> String {
+        match &self.confirm {
             Some(ConfirmState::Run) => "실행".into(),
             Some(ConfirmState::SaveAndRun) => "저장하고 실행".into(),
             Some(ConfirmState::Unavailable(r)) => format!("쓸 수 없음({r})"),
             Some(ConfirmState::Working(w)) => match w {
+                WorkStep::Review => "수락한 변경 줄 확인",
                 WorkStep::Saving => "저장 중",
                 WorkStep::Analysis | WorkStep::Inputs => "찾는 중",
                 WorkStep::Session => "세션 시작 중",
             }
             .into(),
             None => "찾는 중".into(),
-        };
+        }
+    }
+}
+impl Render for RunSettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        if let Some(surface) = crate::review::surface(
+            false,
+            &self.launch,
+            &self.appearance,
+            &self.focus[0],
+            &self.focus[1],
+            cx,
+        ) {
+            return surface;
+        }
         let weak = cx.weak_entity();
         let confirm = Button::new(
             "run-confirm",
-            label,
+            self.frame.confirm_label(),
             &self.focus[0],
             self.appearance.clone(),
         )
@@ -794,6 +820,9 @@ impl Render for RunSettingsView {
                     .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
             )
             .child(div().flex().child(confirm).child(close));
-        self.region.element("run-settings", style, body).size_full()
+        self.region
+            .element("run-settings", style, body)
+            .size_full()
+            .into_any_element()
     }
 }

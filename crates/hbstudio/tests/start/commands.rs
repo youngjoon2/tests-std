@@ -160,6 +160,7 @@ fn the_settings_file_cannot_be_opened_without_its_folder(cx: &mut TestAppContext
 #[gpui::test]
 fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-menu");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     let mut main = h.main_window();
     main.draw();

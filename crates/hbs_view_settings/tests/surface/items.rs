@@ -22,10 +22,17 @@ fn expected_items() -> [(
     SettingsControl,
     &'static str,
     &'static str,
-); 8] {
+); 9] {
     use SettingsCategory::{Agents, Appearance};
     use SettingsControl::{FontSize, Mode, Path};
     [
+        (
+            SettingKey::Language,
+            Appearance,
+            SettingsControl::Language,
+            "화면 언어",
+            "비었으면 en. 영어로 표시한다.",
+        ),
         (
             SettingKey::ThemeMode,
             Appearance,
@@ -156,6 +163,7 @@ fn every_setting_has_one_item_with_the_control_of_its_kind() {
         let item = settings_item(key);
         assert_eq!(item.key, key);
         let (category, control) = match key {
+            SettingKey::Language => (SettingsCategory::Appearance, SettingsControl::Language),
             SettingKey::ThemeMode => (SettingsCategory::Appearance, SettingsControl::Mode),
             SettingKey::UiFontSize | SettingKey::ContentFontSize => {
                 (SettingsCategory::Appearance, SettingsControl::FontSize)
@@ -276,6 +284,7 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
             continue;
         }
         let default = match key {
+            SettingKey::Language => "en".to_owned(),
             SettingKey::ThemeMode => {
                 let (_, word) = THEME_MODE_WORDS
                     .iter()

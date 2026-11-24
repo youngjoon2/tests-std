@@ -467,24 +467,18 @@ impl<'d> Reader<'d> {
     /// siblings. A line out of place does not move the largest number.
     fn in_section_order(&mut self, parent: Option<usize>, kind: &NodeKind) -> bool {
         let first_line = self.node_lines == 0;
-        let (order, number) = match parent {
-            None => {
-                let number = match kind {
-                    NodeKind::Version(_) => return first_line,
-                    NodeKind::Uses(_) | NodeKind::Import(_) => 1,
-                    NodeKind::Setup => 2,
-                    NodeKind::Teardown => 3,
-                    NodeKind::Group(_) | NodeKind::Test(_) => 4,
-                    _ => return true,
-                };
-                (&mut self.file_order, number)
-            }
-            Some(node) => {
-                let Some(number) = section_number(&self.pending[node].kind, kind) else {
-                    return true;
-                };
-                (&mut self.pending[node].order, number)
-            }
+        let Some(head) = typed_head(kind) else {
+            return true;
+        };
+        if head == Head::Keyword(Keyword::Hbt) {
+            return first_line;
+        }
+        let Some(number) = section_number(parent.map(|i| &self.pending[i].kind), head) else {
+            return true;
+        };
+        let order = match parent {
+            None => &mut self.file_order,
+            Some(i) => &mut self.pending[i].order,
         };
         let repeated = match kind {
             NodeKind::Setup => order.setup,
@@ -621,7 +615,7 @@ fn is_body(head: Head) -> bool {
 
 /// Section 19.1: whether the parent takes a line with this head. A line under no line stands
 /// in the file. A line that is not typed takes no line.
-fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
+pub(crate) fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
     let keyword = |words: &[Keyword]| matches!(head, Head::Keyword(word) if words.contains(&word));
     let Some(parent) = parent else {
         return keyword(&[
@@ -669,51 +663,74 @@ fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
     }
 }
 
-/// Section 19.2: the number of a typed line among the children of its parent, when that
-/// parent orders its children.
-fn section_number(parent: &NodeKind, kind: &NodeKind) -> Option<u8> {
-    let body = matches!(
-        kind,
-        NodeKind::Action(_)
-            | NodeKind::Call(_)
-            | NodeKind::Start(_)
-            | NodeKind::Within(_)
-            | NodeKind::Wait(_)
-            | NodeKind::WaitUntil { .. }
-            | NodeKind::Expect(_)
-            | NodeKind::Always(_)
-            | NodeKind::Never(_)
-            | NodeKind::Let { .. }
-            | NodeKind::Stop(_)
-            | NodeKind::Attach(_)
-            | NodeKind::Repeat(_)
-            | NodeKind::ForEach { .. }
-            | NodeKind::Step(_)
-    );
+pub(crate) fn typed_head(kind: &NodeKind) -> Option<Head> {
+    use NodeKind::*;
+    Some(Head::Keyword(match kind {
+        Broken | Uninterpreted => return None,
+        Action(_) => return Some(Head::Action),
+        ArgumentLine(_) => return Some(Head::ArgumentLine),
+        Version(_) => Keyword::Hbt,
+        Uses(_) => Keyword::Uses,
+        Test(_) => Keyword::Test,
+        Group(_) => Keyword::Group,
+        About(_) => Keyword::About,
+        Setup => Keyword::Setup,
+        Teardown => Keyword::Teardown,
+        Within(_) => Keyword::Within,
+        Expect(_) => Keyword::Expect,
+        Always(_) => Keyword::Always,
+        Never(_) => Keyword::Never,
+        Wait(_) | WaitUntil { .. } => Keyword::Wait,
+        Import(_) => Keyword::Import,
+        Param(_) => Keyword::Param,
+        Id(_) => Keyword::Id,
+        Tags(_) => Keyword::Tags,
+        Duts(_) => Keyword::Duts,
+        Needs(_) => Keyword::Needs,
+        OnFail(_) => Keyword::On,
+        Watch { .. } => Keyword::Watch,
+        Step(_) => Keyword::Step,
+        Let { .. } => Keyword::Let,
+        Call(_) => Keyword::Call,
+        Start(_) => Keyword::Start,
+        Stop(_) => Keyword::Stop,
+        Attach(_) => Keyword::Attach,
+        Repeat(_) => Keyword::Repeat,
+        ForEach { .. } => Keyword::For,
+        In(_) => Keyword::In,
+    }))
+}
+/// Section 19.2. The parser and insertion menus use the same ordered sections.
+pub(crate) fn section_number(parent: Option<&NodeKind>, head: Head) -> Option<u8> {
+    use Head::Keyword as K;
+    use Keyword::*;
+    let body = is_item(head) || head == K(Step);
     match parent {
-        NodeKind::Test(_) => match kind {
-            NodeKind::About(_)
-            | NodeKind::Id(_)
-            | NodeKind::Tags(_)
-            | NodeKind::Duts(_)
-            | NodeKind::Needs(_)
-            | NodeKind::OnFail(_)
-            | NodeKind::Watch { .. } => Some(0),
-            NodeKind::Setup => Some(1),
-            NodeKind::Teardown => Some(3),
+        None => match head {
+            K(Hbt) => Some(0),
+            K(Uses | Import) => Some(1),
+            K(Setup) => Some(2),
+            K(Teardown) => Some(3),
+            K(Group | Test) => Some(4),
+            _ => None,
+        },
+        Some(NodeKind::Test(_)) => match head {
+            K(About | Id | Tags | Duts | Needs | On | Watch) => Some(0),
+            K(Setup) => Some(1),
+            K(Teardown) => Some(3),
             _ => body.then_some(2),
         },
-        NodeKind::Group(_) => match kind {
-            NodeKind::About(_) | NodeKind::Param(_) => Some(0),
+        Some(NodeKind::Group(_)) => match head {
+            K(About | Param) => Some(0),
             _ => body.then_some(1),
         },
-        NodeKind::ForEach { .. } => match kind {
-            NodeKind::In(_) => Some(0),
+        Some(NodeKind::ForEach { .. }) => match head {
+            K(In) => Some(0),
             _ => body.then_some(1),
         },
-        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => match kind {
-            NodeKind::ArgumentLine(_) => Some(0),
-            NodeKind::Within(_) => Some(1),
+        Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_)) => match head {
+            Head::ArgumentLine => Some(0),
+            K(Within) => Some(1),
             _ => None,
         },
         _ => None,

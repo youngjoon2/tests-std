@@ -47,6 +47,16 @@ fn report() -> PackReport {
         conflict: None,
     }
 }
+#[test]
+fn known_grant_and_unknown_pack_state_have_separate_labels() {
+    let mut inspected = report();
+    assert_eq!(report_lines(&inspected)[2], "명시 허용");
+    inspected.state = Known::Unrecognized("EXAMPLE_STATE".into());
+    assert_eq!(
+        report_lines(&inspected)[2],
+        "이 버전이 모르는 값 EXAMPLE_STATE"
+    );
+}
 #[gpui::test]
 fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmation(
     cx: &mut TestAppContext,

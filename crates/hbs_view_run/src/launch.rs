@@ -88,6 +88,8 @@ struct LiveMarks {
     started: bool,
 }
 pub(super) struct Launch {
+    pub(super) review_for_rerun: bool,
+    pub(super) review: Option<Arc<crate::review::Prompt>>,
     live: Option<LiveMarks>,
     last_mode: Option<bool>,
     station: Entity<Station>,
@@ -116,6 +118,8 @@ impl Launch {
         Self {
             live: None,
             last_mode: None,
+            review: None,
+            review_for_rerun: false,
             station: s.station.clone(),
             runs: s.runs.clone(),
             analysis: s.analysis.clone(),
@@ -130,6 +134,32 @@ impl Launch {
             _subscriptions: subscriptions,
         }
     }
+    pub(super) fn answer_review(
+        &mut self,
+        shown: &Arc<crate::review::Prompt>,
+        accepted: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.review.as_ref().is_some_and(|p| Arc::ptr_eq(p, shown)) {
+            return;
+        }
+        self.review = None;
+        if !accepted {
+            self.runs.update(cx, |runs, _| runs.cancel_review());
+            self.pending = None;
+            self.work = None;
+            cx.emit(LaunchEvent::Idle);
+            return;
+        }
+        self.runs
+            .update(cx, |runs, _| runs.confirm_review(shown.review()));
+        let _outcome = self.advance(true, cx);
+    }
+    pub(super) fn dismiss_review(&mut self, cx: &mut Context<Self>) {
+        if let Some(review) = self.review.clone() {
+            self.answer_review(&review, false, cx);
+        }
+    }
     fn set_work(&mut self, w: WorkStep, cx: &mut Context<Self>) {
         self.work = Some(w.clone());
         cx.emit(LaunchEvent::State(w));
@@ -138,6 +168,8 @@ impl Launch {
         self.work = None;
         self.pending = None;
         self.opening = None;
+        self.review = None;
+        self.runs.update(cx, |runs, _| runs.cancel_review());
         let owned = std::mem::take(&mut self.owns_session);
         if self.generation.take().is_some()
             && owned
@@ -174,6 +206,7 @@ impl Launch {
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
+        self.review_for_rerun = false;
         self.documents.update(cx, |docs, cx| {
             docs.select_debug_scope(doc, debug_selection(&scope), cx)
         });
@@ -195,6 +228,7 @@ impl Launch {
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
+        self.review_for_rerun = true;
         let profile = request
             .profile_chain
             .first()
@@ -258,7 +292,11 @@ impl Launch {
         let Some(p) = &self.pending else {
             return Ok(());
         };
-        if p.request.is_some() || p.resolving.is_some() || !p.saving.is_empty() {
+        if self.review.is_some()
+            || p.request.is_some()
+            || p.resolving.is_some()
+            || !p.saving.is_empty()
+        {
             return Ok(());
         }
         let id = p.document;
@@ -378,6 +416,14 @@ impl Launch {
                 };
                 let mut request = make_request(&ready, scope);
                 request.target = target;
+                if let Some(review) = self
+                    .runs
+                    .update(cx, |r, _| r.run_review(&request, mode.is_some()))
+                {
+                    self.review = Some(crate::review::Prompt::new(review));
+                    self.set_work(WorkStep::Review, cx);
+                    return Ok(());
+                }
                 let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
                 if bench_run || self.station.read(cx).snapshot().session == SessionState::Ready {
                     let Some((generation, control)) = self.station.read(cx).ready_control() else {

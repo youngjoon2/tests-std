@@ -29,6 +29,7 @@ fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
         ),
     ];
     let mut items = vec![
+        language_item(text("ko"), None, None, vec![]),
         mode_item(text("dark"), None, None, vec![]),
         size_item(SettingKey::UiFontSize, text("18"), None, [None; 3], vec![]),
         size_item(
@@ -76,6 +77,7 @@ fn empty_paths() -> Vec<ItemFrame> {
 /// `SETTINGS_COMMENTS_UNKNOWN`: two set values, the rest unset.
 fn comments_unknown() -> Vec<ItemFrame> {
     let mut items = vec![
+        language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(text("light"), None, None, vec![]),
         size_item(SettingKey::UiFontSize, text("16"), None, [None; 3], vec![]),
         size_item(
@@ -93,6 +95,7 @@ fn comments_unknown() -> Vec<ItemFrame> {
 /// `SETTINGS_INVALID_MODE`: the mode is drawn with its default and says so.
 fn invalid_mode() -> Vec<ItemFrame> {
     let mut items = vec![
+        language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(
             empty(Some("system")),
             None,
@@ -121,6 +124,7 @@ fn invalid_mode() -> Vec<ItemFrame> {
 /// `SETTINGS_FONT_OUT_OF_RANGE`: both sizes out of range, drawn with their defaults.
 fn font_out_of_range() -> Vec<ItemFrame> {
     let mut items = vec![
+        language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(empty(Some("system")), None, Some(OFF_EMPTY), vec![]),
         size_item(
             SettingKey::UiFontSize,
@@ -166,6 +170,7 @@ fn wrong_types() -> Vec<ItemFrame> {
         )
     };
     vec![
+        language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(
             empty(Some("system")),
             None,
@@ -251,13 +256,13 @@ fn each_fixture_text_is_drawn_after_its_read(cx: &mut TestAppContext) {
     read_ended(&mut h);
     let expected = all_keys((ItemLineKind::PathChecking, "찾는 중"));
     let frame = h.frame();
-    assert_eq!(frame.items, expected[..3], "all_keys before the answers");
+    assert_eq!(frame.items, expected[..4], "all_keys before the answers");
     assert_eq!(frame.banners, []);
     assert_eq!(frame.unknown, None);
     choose_with(&mut h, SettingsCategory::Agents, key_now);
     assert_eq!(
         h.frame().items,
-        expected[3..],
+        expected[4..],
         "all_keys before the answers"
     );
     h.draw();
@@ -380,6 +385,7 @@ fn a_missing_file_shows_every_setting_empty(cx: &mut TestAppContext) {
     h.draw();
     assert_eq!(h.snapshot().file, SettingsFile::Missing);
     let mut expected = vec![
+        language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(empty(Some("system")), None, Some(OFF_EMPTY), vec![]),
         size_item(
             SettingKey::UiFontSize,
@@ -421,6 +427,7 @@ fn before_the_first_read_nothing_is_shown_and_every_control_is_off(cx: &mut Test
     assert_eq!(
         frame.items,
         [
+            language_item(FieldFrame::Hidden, off, off, vec![]),
             mode_item(FieldFrame::Hidden, off, off, vec![]),
             size_item(
                 SettingKey::UiFontSize,

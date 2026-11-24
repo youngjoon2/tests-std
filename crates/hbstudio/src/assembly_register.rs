@@ -64,6 +64,7 @@ pub(super) const FINDER_EMPTY: &str = "일치하는 파일 없음";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Look {
     pub(super) mode: ThemeMode,
+    pub(super) language: hbs_ui::UiLanguage,
     pub(super) ui: FontSize,
     pub(super) content: FontSize,
 }
@@ -85,6 +86,10 @@ impl Look {
             _ => default,
         };
         Look {
+            language: match snapshot.language() {
+                hbs_workspace::Language::English => hbs_ui::UiLanguage::English,
+                hbs_workspace::Language::Korean => hbs_ui::UiLanguage::Korean,
+            },
             mode: match mode {
                 ThemeModeSetting::System => ThemeMode::System,
                 ThemeModeSetting::Light => ThemeMode::Light,
@@ -98,6 +103,8 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) conversation: RefCell<Option<Entity<hbs_view_conversation::ConversationPanel>>>,
+    pub(super) review: RefCell<Option<Entity<hbs_view_review::ReviewPanel>>>,
     pub(super) monitor: RefCell<Option<Entity<hbs_view_monitor::MonitorPanel>>>,
     pub(super) packs: RefCell<Option<Entity<hbs_view_packs::PacksPanel>>>,
 
@@ -123,6 +130,8 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            conversation: Default::default(),
+            review: Default::default(),
             monitor: RefCell::default(),
             packs: RefCell::default(),
             bench: RefCell::default(),
@@ -161,8 +170,11 @@ impl WindowParts {
             return appearance.clone();
         }
         let look = self.look.get();
-        let appearance =
-            cx.new(|cx| UiAppearance::new(look.mode, look.ui, look.content, window, cx));
+        let appearance = cx.new(|cx| {
+            let mut appearance = UiAppearance::new(look.mode, look.ui, look.content, window, cx);
+            appearance.set_language(look.language, cx);
+            appearance
+        });
         *self.appearance.borrow_mut() = Some(appearance.clone());
         appearance
     }
@@ -172,6 +184,7 @@ impl WindowParts {
 /// at the start. A constant the shell would refuse is a registration refusal (49.3 item 1:
 /// this crate's defect, which the start tests catch).
 pub(super) struct Fixed {
+    pub(super) author_dialog: hbs_shell::DialogId,
     pub(super) run_dialog: hbs_shell::DialogId,
     no_engine: OneLine,
     running: OneLine,
@@ -205,6 +218,8 @@ impl Fixed {
             hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
         };
         Ok(Fixed {
+            author_dialog: hbs_shell::DialogId::new(super::author::COMMAND)
+                .ok_or(RegistrationError::EmptyName)?,
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
             no_engine: line("엔진 자리를 모름")?,
@@ -242,6 +257,23 @@ impl Fixed {
 
 /// The registrations (49.3 item 1, 49.11, 49.21, 49.22). `services` are the source services
 /// of the run, the ones every source view gets (49.23 item 1); the outline panel gets them too.
+const INTERACTION_COMMANDS: [(&str, &str, &str); 3] = [
+    (
+        super::assist::CONVERSATION,
+        "Conversation: Open",
+        "대화: 열기",
+    ),
+    (
+        super::assist::REVIEW,
+        "Review: Open changes",
+        "검토: 변경 열기",
+    ),
+    (
+        super::author::COMMAND,
+        "Scenario: Edit structure",
+        "시나리오: 구조 편집",
+    ),
+];
 pub(super) fn registry(
     models: &Models,
     services: &SourceServices,
@@ -343,14 +375,45 @@ pub(super) fn registry(
     }
     let parts_bench = Rc::clone(parts);
     let station = models.station.clone();
+    let machine_root = models.machine_root.clone();
     registry.add_panel(Panel::new(
         "hbstudio.panel.bench",
         "벤치",
         Region::Left,
         move |w, cx| {
             let look = parts_bench.appearance(w, cx);
-            let view = cx.new(|cx| hbs_view_bench::BenchPanel::new(station, look, 0, cx));
+            let view =
+                cx.new(|cx| hbs_view_bench::BenchPanel::new(station, machine_root, look, 0, cx));
             *parts_bench.bench.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
+    let panel = parts.clone();
+    let assist = models.assist.clone();
+    registry.add_panel(Panel::localized(
+        super::assist::CONVERSATION,
+        "Conversation",
+        "대화",
+        Region::Right,
+        move |w, cx| {
+            let style = panel.appearance(w, cx);
+            let view =
+                cx.new(|cx| hbs_view_conversation::ConversationPanel::new(assist, style, w, cx));
+            *panel.conversation.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
+    let panel = parts.clone();
+    let assist = models.assist.clone();
+    registry.add_panel(Panel::localized(
+        super::assist::REVIEW,
+        "Review",
+        "검토",
+        Region::Right,
+        move |w, cx| {
+            let style = panel.appearance(w, cx);
+            let view = cx.new(|cx| hbs_view_review::ReviewPanel::new(assist, style, cx));
+            *panel.review.borrow_mut() = Some(view.clone());
             view
         },
     ))?;
@@ -373,7 +436,7 @@ pub(super) fn registry(
         let panel = Rc::clone(parts);
         registry.add_panel(Panel::new(
             crate::PANEL_RUN,
-            "실행",
+            "실행·디버그",
             Region::Bottom,
             move |window, cx| {
                 let view = hbs_view_run::create_run_panel(
@@ -455,6 +518,7 @@ pub(super) fn registry(
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
         .chain(super::stage5::commands())
+        .chain(INTERACTION_COMMANDS.map(|(id, en, _)| (id, en)))
     {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
@@ -467,6 +531,12 @@ pub(super) fn registry(
                     assembly.run_command_id(id, context, window, cx)
                 });
             })
+            .titles(
+                INTERACTION_COMMANDS
+                    .iter()
+                    .find(|(key, _, _)| *key == id)
+                    .map(|(_, en, ko)| (*en, *ko)),
+            )
             .available_when(move |context, cx| {
                 availability(id, context, &check_models, &check_fixed, &check_parts, cx)
             }),
@@ -493,6 +563,20 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if id == super::author::COMMAND {
+        return match context
+            .active_tab
+            .as_ref()
+            .and_then(|t| parts.subviews.borrow().get(t).copied())
+        {
+            Some(TabViews::Script) if models.analysis().is_some() => Availability::Available,
+            Some(_) => Availability::Unavailable(fixed.no_such_view.clone()),
+            None => Availability::Unavailable(fixed.no_document_tab.clone()),
+        };
+    }
+    if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
+        return Availability::Available;
+    }
     if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {
         return available;
     }
@@ -591,5 +675,38 @@ fn availability(
         // `SETTINGS_OPEN`, `COMMAND_OPEN_FOLDER`, `COMMAND_NEW_DOCUMENT`, `COMMAND_CLOSE_WINDOW`:
         // always (49.11, 49.19 reading 4).
         _ => Availability::Available,
+    }
+}
+
+#[cfg(test)]
+mod interaction_contract {
+    use super::INTERACTION_COMMANDS;
+    #[test]
+    fn editor_and_panel_command_ids_and_both_titles_match_the_hand_rows() {
+        let source = include_str!("../../../fixtures/s6/author/interaction.tsv");
+        let mut values = source.lines();
+        assert_eq!(values.next(), Some("version\t1"));
+        let cells = values
+            .map(|row| row.split_once('\t').unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            cells.iter().map(|cell| cell.0).collect::<Vec<_>>(),
+            ["command", "english", "korean"]
+        );
+        assert_eq!(
+            INTERACTION_COMMANDS[2],
+            (cells[0].1, cells[1].1, cells[2].1)
+        );
+        let mut rows = include_str!("../../../fixtures/s6/scenario/commands.tsv")
+            .lines()
+            .skip(1);
+        for ((id, en, ko), expected) in INTERACTION_COMMANDS[..2]
+            .iter()
+            .zip(["대화: 열기", "검토: 변경 열기"])
+        {
+            assert_eq!(rows.next().unwrap().split_once('\t'), Some((*id, *en)));
+            assert_eq!(*ko, expected);
+        }
+        assert!(rows.next().is_none());
     }
 }

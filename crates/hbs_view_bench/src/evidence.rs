@@ -122,7 +122,7 @@ fn pack(raw: &str) -> String {
         "not_enabled" => "허용 안 됨".into(),
         "changed" => "허용 뒤 바뀜".into(),
         "development" => "개발 중".into(),
-        "enabled" => "허용 기록".into(),
+        "enabled" => "명시 허용".into(),
         _ => unknown(raw),
     }
 }

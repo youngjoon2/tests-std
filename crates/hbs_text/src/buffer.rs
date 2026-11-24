@@ -15,6 +15,21 @@ use crate::document::{
 /// in another buffer or process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Revision(u64);
+impl std::fmt::Display for Revision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// A reviewed edit either lost its basis or failed ordinary patch validation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewedEditError {
+    Stale {
+        expected: Revision,
+        current: Revision,
+    },
+    Patch(EditError),
+}
 
 /// One replacement: the bytes of `range` in the current snapshot become `text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +125,21 @@ impl TextBuffer {
 
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
+    }
+
+    /// Apply the user's selected changes as one edit on the original revision.
+    pub fn apply_at(
+        &mut self,
+        expected: Revision,
+        patches: &[Patch],
+    ) -> Result<EditOutcome, ReviewedEditError> {
+        if self.revision != expected {
+            return Err(ReviewedEditError::Stale {
+                expected,
+                current: self.revision,
+            });
+        }
+        self.apply(patches).map_err(ReviewedEditError::Patch)
     }
 
     /// Applies all patches as one history step. The ranges refer to the current snapshot.

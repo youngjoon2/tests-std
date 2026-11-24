@@ -15,18 +15,25 @@ pub(super) struct WiringChange {
     revision: Option<u64>,
 }
 impl Assembly {
-    fn can_choose(&self, cx: &App) -> bool {
+    fn choice_unavailable(&self, cx: &App) -> Option<&'static str> {
         let station = self.models.station.read(cx).snapshot();
-        !station.bench.stale
-            && station.bench.pending.is_none()
-            && self
-                .models
-                .runs
-                .read(cx)
-                .snapshot()
-                .current
-                .as_ref()
-                .is_none_or(|r| r.phase == hbs_runs::Phase::Ended)
+        if self
+            .models
+            .runs
+            .read(cx)
+            .snapshot()
+            .current
+            .as_ref()
+            .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+        {
+            Some("실행 중")
+        } else if station.bench.stale {
+            Some("현재 벤치 상태를 확인할 수 없음")
+        } else if station.bench.pending.is_some() {
+            Some("벤치 요청의 응답을 기다리는 중")
+        } else {
+            None
+        }
     }
     pub(super) fn refresh_choices(&self, cx: &mut Context<Self>) {
         let context = self.models.context.read(cx).snapshot();
@@ -50,13 +57,19 @@ impl Assembly {
             file("벤치", context.bench.as_deref()),
             target.into(),
         ];
-        let enabled = self.can_choose(cx);
+        let unavailable = self.choice_unavailable(cx);
+        let labels = match unavailable {
+            Some(reason) => labels.map(|label| format!("{label} · 쓸 수 없음({reason})").into()),
+            None => labels,
+        };
         self.in_main_window(cx, |shell, _, cx| {
-            shell.update(cx, |s, cx| s.set_context_choices(labels, enabled, cx))
+            shell.update(cx, |s, cx| {
+                s.set_context_choices(labels, unavailable.is_none(), cx)
+            })
         });
     }
     pub(super) fn pick_context(&mut self, pick: ContextChoice, cx: &mut Context<Self>) {
-        if !self.can_choose(cx) {
+        if self.choice_unavailable(cx).is_some() {
             return;
         }
         match pick {
@@ -110,7 +123,7 @@ impl Assembly {
         path: Arc<Path>,
         cx: &mut Context<Self>,
     ) {
-        if !self.can_choose(cx) {
+        if self.choice_unavailable(cx).is_some() {
             self.notice(
                 NoticeLevel::Warning,
                 "현재 상태에서 배선을 바꿀 수 없음",
@@ -149,7 +162,7 @@ impl Assembly {
     fn apply_wiring(&mut self, change: WiringChange, cx: &mut Context<Self>) {
         let context = self.models.context.read(cx).snapshot();
         let b = &self.models.station.read(cx).snapshot().bench;
-        if !self.can_choose(cx)
+        if self.choice_unavailable(cx).is_some()
             || context.generation != change.generation
             || change.session != b.connection
             || change.revision != b.observation.as_ref().and_then(|r| r.revision)
@@ -192,7 +205,7 @@ impl Assembly {
                 }
             }
             "hbstudio.choose-target" => {
-                if !self.can_choose(cx) {
+                if self.choice_unavailable(cx).is_some() {
                     return true;
                 }
                 let next = match choice {

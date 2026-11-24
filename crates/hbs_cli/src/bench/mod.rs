@@ -115,7 +115,7 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
         let state = match entry.intent {
             IntentKind::Energize => {
                 suggest_safe = true;
-                "통전 의도 남음"
+                "통전 가능성 남음"
             }
             IntentKind::ImageChange => "이미지 상태 알 수 없음",
         };

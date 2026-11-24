@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":10,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"one","kind":"edit"},"options":[{"optionId":"yes","kind":"allow_once","name":"Yes"}]}}
+{"jsonrpc":"2.0","id":11,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"two","kind":"edit"},"options":[{"optionId":"yes","kind":"allow_once","name":"Yes"}]}}

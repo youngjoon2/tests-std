@@ -405,9 +405,23 @@ impl Assembly {
                 if let Some(kind) = kind {
                     self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
                 }
-                let mut subscriptions = vec![notices];
+                let mut subscriptions = vec![
+                    notices,
+                    cx.subscribe(
+                        &view,
+                        move |this, _, e: &hbs_view_source::AuthorLine, cx| {
+                            this.schedule_author(id, e.0, cx)
+                        },
+                    ),
+                ];
                 subscriptions.extend(form_events);
                 if let Some(view) = &steps {
+                    subscriptions.push(cx.subscribe(
+                        view,
+                        move |this, _, e: &hbs_view_steps::AuthorCard, cx| {
+                            this.schedule_author(id, e.0, cx)
+                        },
+                    ));
                     subscriptions.push(cx.subscribe(view, |this, _, event, cx| {
                         let hbs_view_steps::StepsEvent::Notice(message) = event;
                         this.notice(NoticeLevel::Warning, message.clone(), cx);

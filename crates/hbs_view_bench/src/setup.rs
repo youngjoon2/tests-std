@@ -710,6 +710,14 @@ impl Render for BenchSetupWizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div()
             .id("bench-setup-form")
+            .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape"
+                    && event.keystroke.modifiers == gpui::Modifiers::default()
+                {
+                    cx.emit(SetupWizardEvent::Cancel);
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .overflow_y_scroll()
             .flex()

@@ -1,0 +1,19 @@
+hbs-transcript 1
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocolVersion":1,"agentCapabilities":{}}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"session/new","params":{"cwd":%EDIT_DIR%,"mcpServers":[{"name":"hbstudio-knowledge","command":%SERVER%,"args":["--snapshot",%SNAPSHOT%],"env":[]}]}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"sessionId":"example"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"session/prompt","params":{"sessionId":"example","prompt":[{"type":"text","text":"review"}]}}
+< {"jsonrpc":"2.0","id":81,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"edit","kind":"edit"},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"}]}}
+> {"id":81,"jsonrpc":"2.0","result":{"outcome":{"outcome":"selected","optionId":"once"}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"example","update":{"sessionUpdate":"tool_call","toolCallId":"run","title":"Example operation","kind":"other"}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"example","update":{"sessionUpdate":"tool_call_update","toolCallId":"run","kind":"execute"}}}
+< {"jsonrpc":"2.0","id":82,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"run"},"options":[{"optionId":"no","kind":"reject_once","name":"Reject once"}]}}
+> {"id":82,"jsonrpc":"2.0","result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"stopReason":"end_turn"}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"session/prompt","params":{"sessionId":"example","prompt":[{"type":"text","text":"review"}]}}
+< {"jsonrpc":"2.0","id":83,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"second-edit","kind":"edit"},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"}]}}
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"example"}}
+> {"id":83,"jsonrpc":"2.0","result":{"outcome":{"outcome":"cancelled"}}}
+< {"jsonrpc":"2.0","id":"rpc:4","result":{"stopReason":"cancelled"}}
+! hold

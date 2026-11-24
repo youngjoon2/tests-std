@@ -181,3 +181,199 @@ fn overwrite(path: &Path, bytes: &[u8]) {
         panic!("writing {} failed: {error}", path.display());
     }
 }
+
+#[gpui::test]
+fn review_binding_attributes_an_existing_unresolved_line_only_to_its_own_step(
+    cx: &mut TestAppContext,
+) {
+    use crate::support::{Scratch, Services, product_place};
+    let scratch = Scratch::new("review-binding-delta");
+    let services = Services::new(&product_place(&scratch), cx);
+    cx.run_until_parked();
+    let bytes =
+        b"hbt 1\ntest Example\n  step broken\n    wait\n    wait 1 s\n  step clear\n    wait 1 s\n";
+    let path = scratch.write(&["example.hbt"], bytes);
+    open(&services, &path, cx);
+    let context = services
+        .analysis
+        .read_with(cx, |a, cx| a.review_context(cx))
+        .unwrap();
+    let base = hbs_text::TextDocument::parse(bytes).unwrap();
+    let clear = hbs_text::TextDocument::parse(
+        b"hbt 1\ntest Example\n  step broken\n    wait\n    wait 1 s\n  step clear\n    wait 2 s\n",
+    )
+    .unwrap();
+    let accepted = context.compare(&path, &base, &path, &base, &clear).unwrap();
+    assert!(!accepted.unknown_before.is_empty());
+    assert!(accepted.unknown_after.is_empty(), "{accepted:?}");
+    let broken = hbs_text::TextDocument::parse(
+        b"hbt 1\ntest Example\n  step broken\n    wait\n    wait 2 s\n  step clear\n    wait 1 s\n",
+    )
+    .unwrap();
+    assert!(
+        !context
+            .compare(&path, &base, &path, &base, &broken)
+            .unwrap()
+            .unknown_after
+            .is_empty()
+    );
+}
+
+#[gpui::test]
+fn structural_authoring_checks_selected_dut_limits_group_ranges_and_reading_types(
+    cx: &mut TestAppContext,
+) {
+    use crate::support::{Scratch, Services, example_project, product_place};
+    use hbs_script::WritePlace;
+    use hbs_workspace::{AuthorOp, Language};
+    let scratch = Scratch::new("author-profile-limits");
+    let example = example_project(&scratch);
+    let services = Services::new(&product_place(&scratch), cx);
+    cx.run_until_parked();
+    open_folder(&services, &example, cx);
+    set_profile(&services, Some(&example.join("duts/ecu_a.dut.toml")), cx);
+    let path = example.join("tests/reviewed.hbt");
+    let bytes=b"uses supply main\ngroup bounded\n  param level voltage in 1 V .. 15 V\n  wait 1 ms\ntest Example\n  step Apply\n    wait 1 ms\n";
+    std::fs::write(&path, bytes).unwrap();
+    let id = open(&services, &path, cx);
+    let text = text_of(&services, id, cx);
+    let place = WritePlace::Inside(text.lines()[5].id);
+    let source = services
+        .analysis
+        .read_with(cx, |a, _| a.author_source(id))
+        .unwrap();
+    let rows = source.choices(place).unwrap();
+    let prepare = |name: &str, values: &[&str]| {
+        let row = rows
+            .iter()
+            .find(|r| r.label == name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        source.prepare(
+            AuthorOp::Insert(place),
+            Some(row),
+            &values.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        )
+    };
+    for (name, values, phrase) in [
+        ("main.set", vec!["17 V", "2 A"], ("DUT limit", "DUT 한계")),
+        (
+            "call bounded",
+            vec!["16 V"],
+            ("declared range", "선언 범위"),
+        ),
+    ] {
+        let refusal = prepare(name, &values).unwrap_err();
+        assert!(
+            refusal.text(Language::English).contains(phrase.0),
+            "{refusal:?}"
+        );
+        assert!(
+            refusal.text(Language::Korean).contains(phrase.1),
+            "{refusal:?}"
+        );
+        assert_eq!(text_of(&services, id, cx).as_bytes(), bytes);
+    }
+    for (name, values, written) in [
+        (
+            "main.set",
+            vec!["12 V", "2 A"],
+            "main.set voltage=12 V limit=2 A",
+        ),
+        ("call bounded", vec!["12 V"], "call bounded level=12 V"),
+        (
+            "wait until main.voltage",
+            vec![">", "1 V", "2 s"],
+            "wait until main.voltage > 1 V timeout 2 s",
+        ),
+        (
+            "expect main.voltage",
+            vec!["<", "13 V"],
+            "expect main.voltage < 13 V",
+        ),
+    ] {
+        let preview = prepare(name, &values).unwrap_or_else(|reason| panic!("{name}: {reason:?}"));
+        assert!(
+            preview.patches.iter().any(|p| p.text.contains(written)),
+            "{name}: {preview:?}"
+        );
+    }
+    let misplaced = source.choices(WritePlace::Root).unwrap();
+    let why = misplaced
+        .iter()
+        .find(|r| r.label == "main.set")
+        .unwrap()
+        .disabled
+        .as_ref()
+        .unwrap();
+    assert!(why.text(Language::Korean).contains("위치"));
+    let fresh = example.join("tests/from_profile.hbt");
+    let original = b"test T\n  step S\n    wait 1 ms\n";
+    std::fs::write(&fresh, original).unwrap();
+    let document = open(&services, &fresh, cx);
+    let initial = text_of(&services, document, cx);
+    let place = WritePlace::Inside(initial.lines()[1].id);
+    let author = services
+        .analysis
+        .read_with(cx, |a, _| a.author_source(document))
+        .unwrap();
+    let insert = author.choices(place).unwrap();
+    let row = insert.iter().find(|r| r.label == "main.set").unwrap();
+    let change = author
+        .prepare(
+            AuthorOp::Insert(place),
+            Some(row),
+            &["5 V".into(), "2 A".into()],
+        )
+        .unwrap();
+    assert_eq!(change.patches.len(), 2);
+    let mut buffer = hbs_text::TextBuffer::new((*initial).clone());
+    buffer.apply(&change.patches).unwrap();
+    assert_eq!(
+        buffer.snapshot().as_bytes(),
+        b"uses supply main\ntest T\n  step S\n    wait 1 ms\n    main.set voltage=5 V limit=2 A\n"
+    );
+    buffer.undo().unwrap();
+    assert_eq!(buffer.snapshot().as_bytes(), original);
+    scratch.finish();
+}
+
+#[gpui::test]
+fn the_authoring_list_keeps_an_unpermitted_code_command_its_role_argument_and_bilingual_reason(
+    cx: &mut TestAppContext,
+) {
+    use crate::support::{Scratch, Services, copy_folder, product_place};
+    use hbs_script::WritePlace;
+    use hbs_workspace::Language;
+    let scratch = Scratch::new("author-declared-code");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/s5/demo");
+    let folder = copy_folder(&scratch, &fixture, "project");
+    let services = Services::new(&product_place(&scratch), cx);
+    cx.run_until_parked();
+    open_folder(&services, &folder, cx);
+    let path = folder.join("tests/author.hbt");
+    let bytes = b"uses demo.fan cooler\ntest Example\n  wait 1 ms\n";
+    std::fs::write(&path, bytes).unwrap();
+    let id = open(&services, &path, cx);
+    let text = text_of(&services, id, cx);
+    let source = services
+        .analysis
+        .read_with(cx, |a, _| a.author_source(id))
+        .unwrap();
+    let choices = source
+        .choices(WritePlace::Inside(text.lines()[1].id))
+        .unwrap();
+    let row = choices
+        .iter()
+        .find(|c| c.label == "call demo.spin_sample")
+        .unwrap();
+    assert!(
+        row.fields
+            .iter()
+            .any(|f| f.name == "fan" && f.choices.iter().any(|s| s == "cooler"))
+    );
+    let why = row.disabled.as_ref().unwrap();
+    assert_eq!(why.text(Language::English), "Not permitted · demo");
+    assert_eq!(why.text(Language::Korean), "허용 안 됨 · demo");
+    assert_eq!(text_of(&services, id, cx).as_bytes(), bytes);
+    scratch.finish();
+}

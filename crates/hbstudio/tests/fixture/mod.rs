@@ -211,7 +211,7 @@ fn the_changed_on_disk_question_is_the_table_of_ux_4_7() {
 #[test]
 fn the_words_with_a_source_stand_in_ux_md() {
     let words = expected_status_words();
-    let document_row = spec_table(section(UX, UX_3), &["축", "라벨", "근거"])
+    let document_row = spec_table(section(UX, UX_3), &["축", "라벨", "English", "근거"])
         .unwrap()
         .rows
         .into_iter()

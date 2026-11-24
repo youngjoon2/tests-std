@@ -1,4 +1,4 @@
-//! The app settings: the eight of `quality-rules.md` 2, read from one TOML file (contract 27
+//! The app settings: the nine of `quality-rules.md` 2, read from one TOML file (contract 27
 //! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16) and written one key at a time
 //! (row a2; 4.3 item 34, `hbs_workspace.md` 27.20; package S2-G3b).
 //!
@@ -22,6 +22,7 @@ use hbs_files::{
     Excerpt, PatchError, TomlError, TomlScalar, excerpt, parse_toml, patch_insert_key,
     patch_remove_key, patch_set_value,
 };
+pub use hbs_schema::language::Language;
 use hbs_schema::{TreeKind, TreeValue};
 use hbs_text::ByteRange;
 
@@ -35,7 +36,7 @@ pub const SETTINGS_FILE: &str = "settings.toml";
 /// `SettingsFile::TooLarge` and is not parsed ([ours]).
 pub const SETTINGS_MAX_BYTES: usize = 1 << 20;
 
-/// One of the eight settings, in the order of the rows of `quality-rules.md` 2 (rows 2 to 9).
+/// One of the nine settings, in the order of the rows of `quality-rules.md` 2 (rows 2 to 10).
 /// `index` is the position in `SETTING_KEYS` and in the arrays of `SettingsSnapshot`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingKey {
@@ -55,6 +56,8 @@ pub enum SettingKey {
     ContentFontSize = 6,
     /// Row 9.
     CodexCliPath = 7,
+    /// Row 10. Human-facing display language.
+    Language = 8,
 }
 
 impl SettingKey {
@@ -78,7 +81,7 @@ impl SettingKey {
 
 /// Each setting with its key in the file and its row in `quality-rules.md` 2. The file keys
 /// are this contract's names ([ours]); everything else is the table's.
-pub const SETTING_KEYS: [(SettingKey, &str, u8); 8] = [
+pub const SETTING_KEYS: [(SettingKey, &str, u8); 9] = [
     (SettingKey::ClaudePath, "claude_path", 2),
     (SettingKey::CodexNodePath, "codex_node_path", 3),
     (SettingKey::CodexEntryPath, "codex_entry_path", 4),
@@ -87,6 +90,7 @@ pub const SETTING_KEYS: [(SettingKey, &str, u8); 8] = [
     (SettingKey::UiFontSize, "ui_font_size", 7),
     (SettingKey::ContentFontSize, "content_font_size", 8),
     (SettingKey::CodexCliPath, "codex_cli_path", 9),
+    (SettingKey::Language, "language", 10),
 ];
 
 /// The UI font size when the setting is unset or invalid (row 7).
@@ -122,6 +126,7 @@ pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::System;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingValue {
     Mode(ThemeModeSetting),
+    Language(Language),
     /// A font size in pixels, within `FONT_PX_MIN..=FONT_PX_MAX`.
     Px(u32),
     /// An absolute path, as written (escapes resolved).
@@ -135,9 +140,13 @@ pub enum SettingFault {
     /// integer for sizes).
     WrongType,
     /// An integer outside `min..=max`.
-    OutOfRange { min: u32, max: u32 },
+    OutOfRange {
+        min: u32,
+        max: u32,
+    },
     /// A mode word that is not one of `THEME_MODE_WORDS`.
     UnknownWord,
+    UnknownLanguage,
     /// A path that is not absolute (an empty string too).
     NotAbsolutePath,
 }
@@ -337,7 +346,7 @@ pub enum SettingsFile {
     },
 }
 
-/// A key of the file that is not one of the eight, kept and shown as
+/// A key of the file that is not one of the nine, kept and shown as
 /// `이 버전이 모르는 설정`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownSetting {
@@ -353,11 +362,21 @@ pub struct SettingsSnapshot {
     /// The file on disk differs from the bytes this service last read or wrote (row a2's
     /// writes find it).
     pub changed_on_disk: bool,
-    pub values: [SettingState; 8],
-    pub stored: [Stored; 8],
-    pub paths: [PathUse; 8],
-    /// The keys that are not one of the eight, in file order.
+    pub values: [SettingState; 9],
+    pub stored: [Stored; 9],
+    pub paths: [PathUse; 9],
+    /// The keys that are not one of the nine, in file order.
     pub unknown: Arc<[UnknownSetting]>,
+}
+
+impl SettingsSnapshot {
+    /// The appearance default from ST-6 is separate from the raw setting and its fault.
+    pub fn language(&self) -> Language {
+        match &self.values[SettingKey::Language.index()] {
+            SettingState::Set(SettingValue::Language(language)) => *language,
+            _ => Language::default(),
+        }
+    }
 }
 
 /// What the settings service reports.
@@ -380,11 +399,11 @@ pub struct Settings {
     running: bool,
     /// The token of the newest question about each key's path: an answer with another token
     /// is not placed (G-10).
-    asked: [u64; 8],
+    asked: [u64; 9],
     /// The token of the next question.
     next_token: u64,
     /// The failed write of each key whose `stored` is `No(WriteRefusal::Io(..))` (ER-4).
-    write_failures: [Option<SettingsWriteFailure>; 8],
+    write_failures: [Option<SettingsWriteFailure>; 9],
 }
 
 /// What the service knows of the file's bytes.
@@ -458,7 +477,7 @@ impl Settings {
             known: Known::Unusable,
             queue: VecDeque::new(),
             running: false,
-            asked: [0; 8],
+            asked: [0; 9],
             next_token: 1,
             write_failures: SETTING_KEYS.map(|_| None),
         };
@@ -599,7 +618,7 @@ impl Settings {
         // The answers of the questions asked before this read are not placed (G-10): the read
         // asks about what it finds.
         let token = self.new_token();
-        self.asked = [token; 8];
+        self.asked = [token; 9];
         let reading = cx.background_spawn(async move { read_settings(&path) });
         // `update` answers `None` when the service was released before the read ended.
         cx.spawn(async move |this, cx| -> Option<()> {
@@ -626,7 +645,7 @@ impl Settings {
             }
         }
         let token = self.new_token();
-        self.asked = [token; 8];
+        self.asked = [token; 9];
         let mut questions = Vec::new();
         let paths = SETTING_KEYS.map(|(key, _, _)| {
             if !key.is_path() {
@@ -784,6 +803,7 @@ impl Settings {
 /// `WrongKind` for a value of another setting's kind (27.20 item 1.1).
 fn refuse_kind(key: SettingKey, value: &SettingValue) -> Result<(), SettingsError> {
     let fits = match value {
+        SettingValue::Language(_) => key == SettingKey::Language,
         SettingValue::Mode(_) => key == SettingKey::ThemeMode,
         SettingValue::Px(_) => matches!(key, SettingKey::UiFontSize | SettingKey::ContentFontSize),
         SettingValue::Path(_) => key.is_path(),
@@ -808,7 +828,10 @@ fn refuse_value(value: &SettingValue) -> Result<(), SettingsError> {
         SettingValue::Path(path) if !Path::new(&**path).is_absolute() => {
             Err(SettingsError::Invalid(SettingFault::NotAbsolutePath))
         }
-        SettingValue::Mode(_) | SettingValue::Px(_) | SettingValue::Path(_) => Ok(()),
+        SettingValue::Language(_)
+        | SettingValue::Mode(_)
+        | SettingValue::Px(_)
+        | SettingValue::Path(_) => Ok(()),
     }
 }
 
@@ -938,6 +961,7 @@ fn compare(target: &Path, known: Option<&[u8]>) -> Result<Option<Vec<u8>>, IoFai
 /// string, the font size as an integer.
 fn scalar(value: &SettingValue) -> TomlScalar {
     match value {
+        SettingValue::Language(language) => TomlScalar::Text(language.code().into()),
         SettingValue::Mode(mode) => {
             match THEME_MODE_WORDS.iter().find(|(listed, _)| listed == mode) {
                 Some((_, word)) => TomlScalar::Text((*word).to_owned()),
@@ -953,7 +977,7 @@ fn scalar(value: &SettingValue) -> TomlScalar {
 struct FileRead {
     file: SettingsFile,
     known: Known,
-    values: [SettingState; 8],
+    values: [SettingState; 9],
     unknown: Arc<[UnknownSetting]>,
 }
 
@@ -1061,6 +1085,10 @@ fn decode_value(key: SettingKey, value: &TreeValue, text: &str) -> SettingState 
         fault,
     };
     match (key, &value.kind) {
+        (SettingKey::Language, TreeKind::Text(word)) => match Language::parse(word) {
+            Some(language) => SettingState::Set(SettingValue::Language(language)),
+            None => invalid(SettingFault::UnknownLanguage),
+        },
         (SettingKey::ThemeMode, TreeKind::Text(word)) => match THEME_MODE_WORDS
             .iter()
             .find(|(_, listed)| *listed == word.as_str())

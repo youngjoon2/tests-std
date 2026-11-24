@@ -78,6 +78,31 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     });
     let wizard = win.root(cx).unwrap();
     let mut v = VisualTestContext::from_window(win.into(), cx);
+    let cancelled = std::rc::Rc::new(std::cell::Cell::new(0));
+    v.update(|w, cx| {
+        let count = cancelled.clone();
+        wizard.update(cx, |s, cx| {
+            cx.subscribe(&wizard, move |_, _, e: &SetupWizardEvent, _| {
+                if matches!(e, SetupWizardEvent::Cancel) {
+                    count.set(count.get() + 1)
+                }
+            })
+            .detach();
+            if let Some(menu) = s.menus.iter().flatten().next() {
+                menu.read(cx).focus_handle().focus(w, cx);
+            }
+        });
+        w.dispatch_event(
+            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("escape").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+    });
+    v.run_until_parked();
+    assert_eq!(cancelled.get(), 1);
     v.update(|w, cx| {
         wizard.update(cx, |s, cx| {
             s.choose(Choice::Type, "demo.fan@1", cx);
@@ -100,7 +125,7 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
         wizard.update(cx, |s, cx| {
             s.choose(Choice::Type, "demo.fan@1", cx);
             s.choose(Choice::Driver, "demo.fan_ascii", cx);
-            assert!(s.status.contains("허용 기록"));
+            assert!(s.status.contains("명시 허용"));
             s.choose(Choice::Transport, "serial", cx);
             s.discover(cx).unwrap();
         })

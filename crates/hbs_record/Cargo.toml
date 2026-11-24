@@ -8,9 +8,9 @@ publish.workspace = true
 [dependencies]
 hbs_text.workspace = true
 hbs_schema.workspace = true
+hbs_script.workspace = true
 # Used only by the fixture module: switched on by the feature `fixtures`, which is the only
 # feature (`dep:` keeps cargo from adding one feature per optional dependency).
-hbs_script = { workspace = true, optional = true }
 hbs_catalog = { workspace = true, optional = true }
 hbs_bench = { workspace = true, optional = true }
 
@@ -18,7 +18,6 @@ hbs_bench = { workspace = true, optional = true }
 fixtures = [
     "hbs_text/fixtures",
     "hbs_schema/fixtures",
-    "dep:hbs_script",
     "hbs_script/fixtures",
     "dep:hbs_catalog",
     "hbs_catalog/fixtures",

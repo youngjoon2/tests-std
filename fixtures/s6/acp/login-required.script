@@ -1,0 +1,6 @@
+hbs-transcript 1
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[{"id":"login","name":"Example login"}]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"session/new","params":{"cwd":%EDIT_DIR%,"mcpServers":[]}}
+< {"jsonrpc":"2.0","id":"rpc:2","error":{"code":-32000,"message":"Example login required"}}
+! hold

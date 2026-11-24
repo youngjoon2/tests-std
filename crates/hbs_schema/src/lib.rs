@@ -10,6 +10,7 @@
 mod decimal;
 mod diagnostic;
 mod label;
+pub mod language;
 mod name;
 mod note;
 mod rating;

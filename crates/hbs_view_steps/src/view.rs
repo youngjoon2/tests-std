@@ -96,6 +96,8 @@ pub enum StepsEvent {
     Notice(SharedString),
 }
 
+pub struct AuthorCard(pub Option<LineId>);
+impl EventEmitter<AuthorCard> for StepsView {}
 enum FoldChange {
     Set(Vec<FoldKey>, bool),
 }
@@ -135,6 +137,7 @@ pub struct StepsView {
     generation: u64,
     reveal_selection: bool,
     moved_revision: Option<hbs_text::Revision>,
+    author: FocusHandle,
     up: FocusHandle,
     down: FocusHandle,
     frame: StepsFrame,
@@ -179,8 +182,9 @@ pub fn create_steps(
             generation: 0,
             reveal_selection: false,
             moved_revision: None,
-            up: focus_handle(tab_index + 1, cx),
-            down: focus_handle(tab_index + 2, cx),
+            author: focus_handle(tab_index + 1, cx),
+            up: focus_handle(tab_index + 2, cx),
+            down: focus_handle(tab_index + 3, cx),
             frame: StepsFrame {
                 state: DerivedState::Searching,
                 key: None,
@@ -795,6 +799,16 @@ impl Render for StepsView {
             hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
         };
         let weak = cx.entity().downgrade();
+        let author = Button::new(
+            "author-card",
+            style.language.label("Edit structure", "구조 편집"),
+            &self.author,
+            self.appearance.clone(),
+        )
+        .on_activate(move |_, cx| {
+            let _ = weak.update(cx, |s, cx| cx.emit(AuthorCard(s.selected_card())));
+        });
+        let weak = cx.weak_entity();
         let up = Button::new("move-up", "위로 옮기기", &self.up, self.appearance.clone())
             .on_activate(move |window, cx| {
                 let _ = weak.update(cx, |view, cx| {
@@ -833,6 +847,7 @@ impl Render for StepsView {
                     .flex_shrink_0()
                     .gap(px(style.metrics.space()))
                     .children(badge)
+                    .child(author)
                     .child(up)
                     .child(down),
             )

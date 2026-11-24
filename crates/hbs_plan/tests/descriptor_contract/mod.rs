@@ -14,6 +14,7 @@ use hbs_schema::{
 use hbs_text::ByteRange;
 
 mod binding;
+pub(crate) use binding::vendor_impacts;
 
 fn template(text: &str, at: usize, context: TemplateContext) -> Template {
     parse_template(

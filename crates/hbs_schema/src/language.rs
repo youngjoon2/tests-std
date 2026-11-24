@@ -1,0 +1,259 @@
+//! Language of human-readable presentation. Wire, record and document values use their
+//! own vocabulary regardless of this selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Language {
+    #[default]
+    English,
+    Korean,
+}
+impl Language {
+    pub const ALL: [Self; 2] = [Self::English, Self::Korean];
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Korean => "ko",
+        }
+    }
+    pub fn parse(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.code() == code)
+    }
+    pub const fn text(self, phrase: Phrase) -> &'static str {
+        match self {
+            Self::English => phrase.english,
+            Self::Korean => phrase.korean,
+        }
+    }
+}
+
+/// Static labels and templates must supply both languages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Phrase {
+    pub english: &'static str,
+    pub korean: &'static str,
+}
+impl Phrase {
+    pub const fn new(english: &'static str, korean: &'static str) -> Self {
+        assert!(!english.is_empty() && !korean.is_empty());
+        assert!(
+            matching_arguments(english, korean),
+            "translations require the same substitution arguments"
+        );
+        Self { english, korean }
+    }
+}
+// Braced names are substitution arguments. Compare their multiplicities, allowing a
+// translation to reorder arguments. Braces in source values are never inspected.
+pub const fn matching_arguments(a: &str, b: &str) -> bool {
+    const fn count(hay: &[u8], key: &[u8], start: usize, end: usize) -> usize {
+        let mut found = 0;
+        let mut i = 0;
+        while i < hay.len() {
+            if hay[i] == b'{' {
+                let mut j = 0;
+                while start + j < end && i + j < hay.len() && hay[i + j] == key[start + j] {
+                    j += 1;
+                }
+                if j == end - start {
+                    found += 1;
+                }
+            }
+            i += 1;
+        }
+        found
+    }
+    const fn valid(a: &[u8], b: &[u8]) -> bool {
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] == b'}' {
+                return false;
+            }
+            if a[i] == b'{' {
+                let start = i;
+                i += 1;
+                while i < a.len() && a[i] != b'}' {
+                    if a[i] == b'{' {
+                        return false;
+                    }
+                    i += 1;
+                }
+                if i == a.len() || count(a, a, start, i + 1) != count(b, a, start, i + 1) {
+                    return false;
+                }
+            }
+            i += 1;
+        }
+        true
+    }
+    valid(a.as_bytes(), b.as_bytes()) && valid(b.as_bytes(), a.as_bytes())
+}
+
+macro_rules! vocabulary {
+    ($($id:ident => ($en:literal, $ko:literal),)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum StatusWord { $($id,)* }
+        impl StatusWord {
+            pub const ALL: &'static [Self] = &[$(Self::$id,)*];
+            pub const fn phrase(self) -> Phrase {
+                match self { $(Self::$id => Phrase::new($en, $ko),)* }
+            }
+            pub const fn text(self, language: Language) -> &'static str {
+                language.text(self.phrase())
+            }
+        }
+    }
+}
+vocabulary! {
+    Saved => ("Saved", "저장됨"),
+    StaticCheck => ("Static check", "정적 검사"),
+    Preflight => ("Preflight", "사전 점검"),
+    SimulationRun => ("Simulation run", "시뮬레이션 실행"),
+    BenchRun => ("Bench run", "벤치 실행"),
+    Plan => ("Plan", "계획"),
+    Running => ("Running", "실행 중"),
+    Measurement => ("Measurement", "측정"),
+    Record => ("Record", "기록"),
+    Commanded => ("Commanded", "지령"),
+    Acknowledged => ("Acknowledged", "응답 확인"),
+    CommandedUnconfirmed => ("Commanded (unconfirmed)", "지령(미확인)"),
+    SetpointReadback => ("Setpoint readback", "설정값 되읽기"),
+    Unknown => ("Unknown", "알 수 없음"),
+    Simulation => ("Simulation", "시뮬레이션"),
+    BenchDriver => ("Bench driver", "벤치 드라이버"),
+    Disconnected => ("Disconnected", "연결 안 됨"),
+    Connecting => ("Connecting", "연결 중"),
+    Connected => ("Connected", "연결됨"),
+    IdentityMismatch => ("Identity mismatch", "신원 불일치"),
+    IdentityUnverifiable => ("Identity unverifiable", "신원 확인 불가"),
+    NoResponse => ("No response", "응답 없음"),
+    StateUnknown => ("State unknown", "상태 알 수 없음"),
+    Match => ("Match", "일치"),
+    NoDeclaration => ("No declaration", "선언 없음"),
+    CannotVerify => ("Cannot verify", "확인할 수 없음"),
+    Mismatch => ("Mismatch", "불일치"),
+    InUseBySession => ("In use by session X", "세션 X가 사용 중"),
+    MayStillBeEnergized => ("May still be energized", "통전 가능성 남음"),
+    InJob => ("In Job", "Job 안"),
+    OutsideJob => ("Outside Job", "Job 밖"),
+    TerminateOnClose => ("Terminate on close", "닫힐 때 종료"),
+    KeepRunningOnClose => ("Keep running on close", "닫힐 때 종료 안 함"),
+    BreakawayAllowed => ("Breakaway allowed", "분리 가능"),
+    BreakawayProhibited => ("Breakaway prohibited", "분리 불가"),
+    Disarmed => ("Disarmed", "무장 안 됨"),
+    Armed => ("Armed", "무장됨"),
+    Paused => ("Paused", "일시 정지"),
+    MakingSafe => ("Making safe", "안전화 중"),
+    SafeConfirmed => ("Safe (confirmed)", "안전(확인됨)"),
+    SafeStateCommandedUnverifiable => ("Safe state commanded (unverifiable)", "안전 지령됨(확인 불가)"),
+    SafetyUnconfirmed => ("Safety unconfirmed", "안전 미확인"),
+    Confirmed => ("Confirmed", "확인됨"),
+    CommandedUnverifiable => ("Commanded (unverifiable)", "지령됨(확인 불가)"),
+    Failed => ("Failed", "실패"),
+    Declared => ("Declared", "선언됨"),
+    MatchesOwnSimulation => ("Matches own simulation", "자기 시뮬레이션과 일치"),
+    ReadVerifiedOnThisDevice => ("Read verified on this device", "이 장비에서 읽기 검증"),
+    OperationAndSafetyVerifiedOnThisDevice => ("Operation and safety verified on this device", "이 장비에서 동작·안전 검증"),
+    Passed => ("Passed", "통과"),
+    Indeterminate => ("Indeterminate (reason)", "판정 불가(이유)"),
+    NotEvaluated => ("Not evaluated (reason)", "미평가(이유)"),
+    Error => ("Error", "오류"),
+    Skipped => ("Skipped (reason)", "건너뜀(이유)"),
+    Aborted => ("Aborted", "중단"),
+    NoVerdict => ("No verdict", "판정 없음"),
+    Current => ("Current", "현재"),
+    Stale => ("Stale", "낡음"),
+    Unavailable => ("Unavailable (reason)", "쓸 수 없음(이유)"),
+    Unchanged => ("Unchanged", "같음"),
+    Moved => ("Moved", "옮겨짐"),
+    Gone => ("Gone", "사라짐"),
+    DocumentIsNotOpen => ("Document is not open", "문서가 열려 있지 않음"),
+    Requested => ("Requested", "요청됨"),
+    AwaitingEngineResponse => ("Awaiting engine response", "엔진 응답 대기"),
+    OpeningSession => ("Opening session", "세션 시작 중"),
+    Starting => ("Starting", "시작 중"),
+    StopRequested => ("Stop requested", "정지 요청됨"),
+    Stopped => ("Stopped", "정지 완료"),
+    Finished => ("Finished", "끝남"),
+    NoActiveRun => ("No active run", "진행 중인 실행 없음"),
+    ActionCommand => ("Action command", "동작 지령"),
+    EndOfPreviousLine => ("End of previous line", "앞 줄 끝"),
+    EndOfCall => ("End of call", "call 끝"),
+    ConditionMet => ("Condition met", "조건 성립"),
+    WindowStart => ("Window start", "창 시작"),
+    PausedBreakpoint => ("Paused · Breakpoint", "일시 정지 · 중단점"),
+    PausedFailureOrError => ("Paused · Failure or error", "일시 정지 · 실패 또는 오류"),
+    PauseLimitReachedAwaitingEngineObservation => ("Pause limit reached · Awaiting engine observation", "일시 정지 한계 도달 · 엔진 관찰 대기"),
+    BreakpointAwaitingConfirmation => ("Breakpoint awaiting confirmation", "중단점 확인 대기"),
+    BreakpointLocationLost => ("Breakpoint location lost", "중단점 위치 잃음"),
+    CannotPauseOnATeardownLine => ("Cannot pause on a teardown line", "정리 줄에서는 멈출 수 없음"),
+    LineOutsideThePlan => ("Line outside the plan", "계획에 없는 줄"),
+    OutsideSelectedRunScope => ("Outside selected run scope", "선택한 실행 범위 밖"),
+    ObserverDeclaration => ("Observer declaration", "관측자 선언 줄"),
+    BlockHasNoExecutableLine => ("Block has no executable line", "실행할 줄이 없는 블록"),
+    UnavailableCouldNotSend => ("Unavailable (could not send)", "쓸 수 없음(보내지 못함)"),
+    UnavailableGuardRefused => ("Unavailable (guard refused)", "쓸 수 없음(가드 거부)"),
+    UnavailableDeviceRefused => ("Unavailable (device refused)", "쓸 수 없음(장비 거부)"),
+    UnavailableDriverRefused => ("Unavailable (driver refused)", "쓸 수 없음(드라이버 거부)"),
+    ManualSessionLimit => ("Manual session limit", "수동 세션 한계"),
+    BenchFile => ("Bench file", "벤치 파일"),
+    DutProfile => ("DUT profile", "DUT 프로필"),
+    DriverDeclaration => ("Driver declaration", "드라이버 선언"),
+    Engine => ("Engine", "엔진"),
+    File => ("File", "파일"),
+    Unsaved => ("Unsaved", "저장 안 됨"),
+    Saving => ("Saving", "저장 중"),
+    Problem => ("Problem", "문제"),
+    Warning => ("Warning", "경고"),
+    Hint => ("Hint", "힌트"),
+    OutcomeUnknown => ("Outcome unknown", "결과 불명"),
+    IncompleteRecord => ("Incomplete record", "기록 미완"),
+    AttachmentDoesNotMatchTheRecord => ("Attachment does not match the record", "첨부가 기록과 맞지 않음"),
+    Unresolved => ("Unresolved", "풀리지 않음"),
+    NotPermitted => ("Not permitted", "허용 안 됨"),
+    NotProvided => ("Not provided", "제공 안 됨"),
+    Unset => ("Unset", "설정 안 함"),
+    BeforeWindow => ("Before window", "창 이전"),
+    StimulusUnconfirmed => ("Stimulus unconfirmed", "자극 미확인"),
+    SoftwareLimitOnly => ("Software limit only", "소프트웨어 한계뿐"),
+    CannotVerifySetpoint => ("Cannot verify setpoint", "설정값을 확인할 수 없음"),
+    BelowRatedMinimum => ("Below rated minimum", "정격 하한 미만"),
+    VendorSpecific => ("Vendor-specific", "벤더 고유"),
+    ManualIntervention => ("Manual intervention", "수동 개입"),
+    ReleasedByEngine => ("Released by engine", "엔진이 해제"),
+    SetupFailed => ("Setup failed", "준비 실패"),
+    FileSetupFailed => ("File setup failed", "파일 준비 실패"),
+    TeardownFailed => ("Teardown failed", "정리 실패"),
+    ExtendPause => ("Extend pause", "정지 유지"),
+    StepOver => ("Step Over", "Step Over"),
+    StepIn => ("Step In", "Step In"),
+    StepOut => ("Step Out", "Step Out"),
+    OnlyIndentationChanged => ("Only indentation changed", "들여쓰기만 바뀜"),
+    ParentChanged => ("Parent changed", "소속 바뀜"),
+    UnknownDurationOrCount => ("Unknown duration or count", "모름"),
+    NoSelection => ("No selection", "선택 없음"),
+    NotACommandLine => ("Not a command line", "명령 줄 아님"),
+    NoDutModel => ("No DUT model", "DUT 모델 없음"),
+    CannotSimulate => ("Cannot simulate", "시뮬레이션할 수 없음"),
+    ImageStateUnknown => ("Image state unknown", "이미지 상태 알 수 없음"),
+    NoCode => ("No code", "코드 없음"),
+    InDevelopment => ("In development", "개발 중"),
+    ChangedSinceApproval => ("Changed since approval", "허용 뒤 바뀜"),
+    TemplateUnverified => ("Template (unverified)", "템플릿(미검증)"),
+    NoSandbox => ("No sandbox", "샌드박스 없음"),
+    ProductLocationUnverified => ("Product location (unverified)", "제품 자리(미검증)"),
+    ProductLocationVerified => ("Product location (verified)", "제품 자리(확인됨)"),
+    ValueUnknownToThisVersion => ("Value unknown to this version", "이 버전이 모르는 값"),
+    AgentOpening => ("Opening agent session", "에이전트 세션 여는 중"),
+    AgentClosing => ("Closing agent session", "에이전트 세션 닫는 중"),
+    AgentClosed => ("Agent session closed", "에이전트 세션 닫힘"),
+    AgentInfo => ("Agent info", "에이전트 정보"),
+    AgentWarning => ("Agent warning", "에이전트 경고"),
+    AgentError => ("Agent error", "에이전트 오류"),
+    ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
+}
+
+/// Render the reason inside the fixed two-language availability label.
+pub fn unavailable(language: Language, reason: &str) -> String {
+    let pattern = StatusWord::Unavailable.text(language);
+    let prefix = pattern.split_once('(').map_or(pattern, |(head, _)| head);
+    format!("{prefix}({reason})")
+}

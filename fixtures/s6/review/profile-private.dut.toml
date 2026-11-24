@@ -1,0 +1,14 @@
+schema = 1
+name = "example"
+features = ["test"]
+sim = "example-private.sim.toml"
+[role.probe.target]
+address = "192.0.2.42"
+serial = "EXAMPLE0001"
+host = "example-host.invalid"
+[identify]
+check = ["example identity query"]
+[image]
+app = "../build/example/app.elf"
+[var]
+amount = 7 # EXAMPLE0001

@@ -124,4 +124,21 @@ fn typed_verb_uses_the_current_revision_and_an_old_button_cannot_send(cx: &mut T
     assert_eq!(sent.member, "set_speed");
     assert_eq!(sent.args, old.args);
     assert!(peer.next_call().is_none());
+    window.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.bench.pending = None;
+            Arc::make_mut(state.bench.observation.as_mut().unwrap()).state =
+                Known::Known(BenchPhase::Disarmed);
+            hbs_station::fixtures::publish(s, state, cx);
+        });
+    });
+    window.run_until_parked();
+    window.update(|_, cx| {
+        let form = panel.read(cx).form.as_ref().unwrap();
+        assert_eq!(
+            form.request.as_ref().unwrap_err().as_ref(),
+            "쓸 수 없음(무장 또는 일시 정지 확인 필요)"
+        );
+    });
 }

@@ -501,6 +501,14 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
         assert!(shell.read_with(&h.cx, |s, _| s.finder().is_none()
             && s.confirmation().is_none()));
     }
+    let (labels, enabled) = shell.read_with(&h.cx, |s, _| s.frame().context_choices.unwrap());
+    assert!(!enabled);
+    for (label, field) in labels.iter().zip(["DUT", "벤치", "대상"]) {
+        assert!(
+            label.starts_with(field) && label.ends_with(" · 쓸 수 없음(실행 중)"),
+            "{label}"
+        );
+    }
     assert_eq!(
         context.read_with(&h.cx, |s, _| s.snapshot().generation),
         before

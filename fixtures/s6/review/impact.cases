@@ -1,0 +1,6 @@
+hbs-plan-impact 1
+energize|group gains a declared energize invocation|same expanded invocation
+setpoint|DUT variable increases a voltage maximum from 10 V to 12 V|12 V and 12000 mV
+observer|watch removed, observation window or tolerance widened, discharge wait removed|watch kept, window or tolerance narrowed
+held|stream start loses its stop|stream stopped within its scope
+unguarded_or_vendor|new declared unguarded or vendor invocation|same ordinary invocation

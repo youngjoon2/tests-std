@@ -112,6 +112,7 @@ pub(crate) type AvailabilityCheck = Rc<dyn Fn(&CommandContext, &App) -> Availabi
 pub struct Command {
     pub(crate) id: SharedString,
     pub(crate) title: SharedString,
+    pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) description: Option<OneLine>,
     pub(crate) run: CommandRun,
     pub(crate) availability: Option<AvailabilityCheck>,
@@ -130,12 +131,17 @@ impl Command {
         Command {
             id: id.into(),
             title: title.into(),
+            titles: None,
             description: None,
             run: Rc::new(run),
             availability: None,
         }
     }
 
+    pub fn titles(mut self, labels: Option<(&'static str, &'static str)>) -> Self {
+        self.titles = labels;
+        self
+    }
     /// Gives the command a description, in place of any earlier one. The palette row shows
     /// it as the row's description (the kit picker's `detail`, `ux.md` 2.1.2); a command
     /// without one shows none. Building calls nothing.

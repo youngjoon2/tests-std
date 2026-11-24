@@ -57,7 +57,7 @@ use hbs_station::{DigestExclusion, PackConflict, ReportPlace, ReportState, Verif
 fn word<T>(value: &Known<T>, label: impl FnOnce(&T) -> &'static str) -> String {
     match value {
         Known::Known(v) => label(v).into(),
-        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 · {raw}"),
+        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
     }
 }
 fn reported_state(value: &Known<ReportState>) -> String {

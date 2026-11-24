@@ -33,7 +33,10 @@ mod view;
 pub mod fixtures;
 
 pub use condition::{CompareOp, Condition, ConditionTest, Operand, parse_condition};
-pub use edit::{Block, ChildPlace, EditOp, EditPlan, EditRefusal, block_of, edit};
+pub use edit::{
+    Block, ChildPlace, EditOp, EditPlan, EditRefusal, InsertionRules, WritePlace, block_of, edit,
+    insert_at, insertion_rules, move_sibling, review_blocks,
+};
 pub use fix::{FixRefusal, quick_fix};
 pub use kind::ScriptKind;
 pub use node::{

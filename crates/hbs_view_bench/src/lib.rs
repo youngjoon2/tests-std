@@ -76,6 +76,11 @@ impl BenchAction {
     }
 }
 pub struct BenchPanel {
+    machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
+    ledger: Arc<[hbs_workspace::ChannelKey]>,
+    ledger_status: SharedString,
+    ledger_read: Option<gpui::Task<()>>,
+    ledger_focus: FocusHandle,
     tree: Entity<Tree>,
     look: Entity<UiAppearance>,
     focus: [FocusHandle; 11],
@@ -99,6 +104,7 @@ impl Focusable for BenchPanel {
 impl BenchPanel {
     pub fn new(
         station: Entity<Station>,
+        machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
         look: Entity<UiAppearance>,
         tab_index: isize,
         cx: &mut Context<Self>,
@@ -117,6 +123,11 @@ impl BenchPanel {
         })
         .detach();
         let mut panel = Self {
+            machine_root,
+            ledger: Arc::default(),
+            ledger_status: "찾는 중".into(),
+            ledger_read: None,
+            ledger_focus: hbs_ui::focus_handle(tab_index + 12, cx),
             tree,
             look,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
@@ -132,6 +143,7 @@ impl BenchPanel {
             status: "".into(),
         };
         panel.refresh(&station.read(cx).snapshot().bench, cx);
+        panel.read_ledger(cx);
         cx.subscribe(&station, |panel, _, event: &StationEvent, cx| {
             if let StationEvent::Changed(snapshot) = event {
                 panel.refresh(&snapshot.bench, cx);
@@ -233,7 +245,12 @@ impl BenchPanel {
         self.projection = stamp.clone();
         let report = self.report.clone();
         let collapsed = self.collapsed.clone();
-        let work = cx.background_spawn(async move { Rows::prepare(report.as_deref(), &collapsed) });
+        let ledger = self.ledger.clone();
+        let work = cx.background_spawn(async move {
+            let mut rows = Rows::prepare(report.as_deref(), &collapsed);
+            rows.add_energize_channels(&ledger);
+            rows
+        });
         cx.spawn(async move |this, cx| {
             let rows = work.await;
             let _ = this.update(cx, |panel, cx| {
@@ -246,6 +263,39 @@ impl BenchPanel {
         })
         .detach();
     }
+    fn read_ledger(&mut self, cx: &mut Context<Self>) {
+        let root = match self.machine_root.as_ref() {
+            Some(Ok(root)) => root.clone(),
+            other => {
+                self.ledger_status = match other {
+                    Some(Err(e)) => format!("통전 기록부 · 쓸 수 없음({e})").into(),
+                    _ => "통전 기록부 · 쓸 수 없음(저장소 위치 없음)".into(),
+                };
+                return;
+            }
+        };
+        self.ledger_status = "통전 기록부 · 찾는 중".into();
+        let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
+        self.ledger_read = Some(cx.spawn(async move |view, cx| {
+            let result = read.await;
+            let _ = view.update(cx, |panel, cx| {
+                match result {
+                    Ok(channels) => {
+                        panel.ledger_status =
+                            format!("통전 기록부 · 마지막 조회 {}채널", channels.len()).into();
+                        panel.ledger = channels.into();
+                    }
+                    Err(error) => {
+                        panel.ledger_status = format!("통전 기록부 · 쓸 수 없음({error})").into();
+                        panel.ledger = Arc::default();
+                    }
+                }
+                panel.project(cx);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()
     }
@@ -256,6 +306,17 @@ impl BenchPanel {
 impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut controls = div().flex().flex_wrap();
+        let view = cx.weak_entity();
+        let ledger_button = hbs_ui::Button::new(
+            "bench-read-ledger",
+            "통전 기록부 다시 읽기",
+            &self.ledger_focus,
+            self.look.clone(),
+        )
+        .disabled(!matches!(self.machine_root, Some(Ok(_))))
+        .on_activate(move |_, cx| {
+            let _ = view.update(cx, |panel, cx| panel.read_ledger(cx));
+        });
         for (i, (action, id, text)) in BenchAction::ITEMS.iter().copied().enumerate() {
             let this = cx.weak_entity();
             let label = if action == BenchAction::MakeSafe {
@@ -282,6 +343,8 @@ impl Render for BenchPanel {
             .child(self.status.clone())
             .children(self.countdown.clone())
             .children(self.detail.clone())
+            .child(self.ledger_status.clone())
+            .child(ledger_button)
             .child(controls)
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }

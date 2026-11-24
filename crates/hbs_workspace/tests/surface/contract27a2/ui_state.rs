@@ -43,6 +43,7 @@ fn start(
 
 fn empty_state() -> UiState {
     UiState {
+        conversation_choices: Default::default(),
         layout: None,
         layout_rejected: None,
         recent_folders: Vec::new(),

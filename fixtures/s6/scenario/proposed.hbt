@@ -1,0 +1,10 @@
+uses supply main
+
+test Review
+  step Delay
+    wait 2 ms
+  step Power
+    main.set voltage=12V limit=1A
+    main.on
+  teardown
+    main.off

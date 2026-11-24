@@ -102,6 +102,7 @@ pub struct RunFrame {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkStep {
+    Review,
     Saving,
     Analysis,
     Inputs,
@@ -166,6 +167,7 @@ mod debug_controls;
 pub use debug_controls::DebugFrame;
 mod launch;
 mod panel;
+mod review;
 mod settings;
 pub use panel::{RunPanel, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};

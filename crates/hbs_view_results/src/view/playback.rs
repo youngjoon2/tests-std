@@ -193,7 +193,7 @@ impl ResultsView {
             .into();
         let bytes = record
             .input_text(&step.input)
-            .map_err(|e| ResultsViewError::Unavailable(e.to_string().into()))?
+            .map_err(ResultsViewError::Record)?
             .ok_or_else(|| reason("기록의 원본 바이트 없음"))?;
         let number = self.services.navigator.update(cx, |nav, cx| {
             nav.request_line(path.clone(), bytes, step.line, cx)

@@ -14,7 +14,7 @@
 |---|---|
 | 설정 화면의 규칙 전부(범주, 항목, 검색, 컨트롤, 배너, 바로 저장, 경로 항목, 깨진 파일, 모르는 키). 이 계약은 그것이 열어 둔 것만 더한다 | `ux.md` 11절(계획 7.3의 1) |
 | 둘째 창, 왼쪽 범주와 오른쪽 항목, 검색 칸, 컨트롤 종류, 키, 기본값으로 | 참고서 §3.2, §3.5 |
-| 설정 여덟과 이름, 비었을 때, 적용 | `quality-rules.md` 2장(ST 표, ST-6), 3장 FB의 예외 |
+| 설정 아홉과 이름, 비었을 때, 적용 | `quality-rules.md` 2장(ST 표, ST-6), 3장 FB의 예외 |
 | 표면의 꼴, 동작, 사례 목록 | 계획 7.1절, 7.3절, 0절의 G-1~G-16, 8절, 10.1~10.2절, 11절의 OD-17, OD-38, OD-42 |
 | 설정 서비스의 스냅샷, 상태, 읽기, 쓰기 | `hbs_workspace.md` 27.7절(행 a), 계획 4.3절의 29~34(행 a2의 쓰기) |
 | 상태 낱말, 메시지, `쓸 수 없음(이유)`, `이 버전이 모르는 값` | `ux.md` 3절, `quality-rules.md` FB-2, FB-5 |
@@ -39,10 +39,11 @@
 // 범주와 항목(items.rs)
 pub enum SettingsCategory { Appearance, Agents }                                   // + Copy, Hash
 pub const SETTINGS_CATEGORIES: [(SettingsCategory, &str); 2];                     // 모양, 에이전트
-pub enum SettingsControl { Mode, FontSize, Path }                                  // + Copy, Hash
+pub enum SettingsControl { Mode, FontSize, Path, Language }                                  // + Copy, Hash
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
     pub label: &'static str, pub note: &'static str }                             // + Copy
-pub const SETTINGS_ITEMS: [SettingsItem; 8];                                       // 창의 차례
+pub const SETTINGS_ITEMS: [SettingsItem; 9];                                       // 창의 차례
+impl SettingsItem { pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str; pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str; }
 pub fn settings_item(key: SettingKey) -> &'static SettingsItem;
 
 // 키(keymap.rs)
@@ -133,6 +134,7 @@ impl SettingsView {
 
 | 항목(창의 차례) | 범주 | 컨트롤 | 이름(`label`) | 설명(`note`) [출발점: 글] |
 |---|---|---|---|---|
+| `Language` | 모양 | `Language` | 화면 언어 | 비었으면 en. 영어로 표시한다. |
 | `ThemeMode` | 모양 | `Mode` | 테마 모드 | 비었으면 system: OS의 밝기 모드를 따른다. |
 | `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 비었으면 16. 간격도 이 크기에 비례한다. |
 | `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 비었으면 15. |
@@ -246,7 +248,7 @@ impl SettingsView {
 
 ## 49.8 검색
 
-- `ctrl-f`가 검색 칸으로 포커스를 옮긴다(`FocusSearch`). 칸의 확정 값이 비지 않으면 오른쪽 열은 두 범주의 항목 가운데 이름이나 설명이 맞는 것을 `SETTINGS_ITEMS`의 차례로 보인다(`ux.md` 11: "치면 맞는 항목이 설명·컨트롤과 함께 나온다"). 맞추기는 키트의 `hbs_ui::picker::match_label`이다(`ux.md` 2.1.2의 "맞추기"). 순위는 매기지 않는다 [출발점]: 항목이 여덟뿐이다.
+- `ctrl-f`가 검색 칸으로 포커스를 옮긴다(`FocusSearch`). 칸의 확정 값이 비지 않으면 오른쪽 열은 두 범주의 항목 가운데 이름이나 설명이 맞는 것을 `SETTINGS_ITEMS`의 차례로 보인다(`ux.md` 11: "치면 맞는 항목이 설명·컨트롤과 함께 나온다"). 맞추기는 키트의 `hbs_ui::picker::match_label`이다(`ux.md` 2.1.2의 "맞추기"). 순위는 매기지 않는다 [출발점]: 항목이 아홉이다.
 - 맞는 항목이 없으면 항목 대신 `일치하는 설정 없음`(`SettingsFrame::empty`).
 - 조합 중의 글자는 확정 값이 아니므로 거르지 않는다(키트의 `TextInput`).
 
@@ -342,7 +344,7 @@ impl SettingsView {
 **계획의 글자와 다른 곳**(행 c1이 정했다).
 
 1. `SETTINGS_CATEGORIES`는 `[(SettingsCategory, &str); 2]`다(계획: `[&str; 2]`). 항목이 범주를 값으로 가리키게 했다.
-2. `SETTINGS_ITEMS`는 `[SettingsItem; 8]`이다(계획: `[(SettingKey, &str, &str); 8]`). 범주와 컨트롤을 함께 둔다. "note"는 ST 표의 "비었을 때"를 옮긴 설명이다. 경로 항목의 메모 `다음에 띄우는 에이전트부터 적용`(계획 7.3의 4가 "note"라 부른 것)은 상수 `SETTINGS_NEXT_AGENT` 하나다.
+2. `SETTINGS_ITEMS`는 `[SettingsItem; 9]`이다(계획: `[(SettingKey, &str, &str); 8]`). 범주와 컨트롤을 함께 둔다. "note"는 ST 표의 "비었을 때"를 옮긴 설명이다. 경로 항목의 메모 `다음에 띄우는 에이전트부터 적용`(계획 7.3의 4가 "note"라 부른 것)은 상수 `SETTINGS_NEXT_AGENT` 하나다.
 3. 키 둘(`FocusSearch`, `Close`)은 앱의 키 묶음이고 `install_keymap`과 `SETTINGS_CONTEXT`가 있다. 키트 부품처럼 뷰의 키 리스너로 받으면 `hbs_ui.md` T058의 의무(앞으로의 뷰는 문맥 있는 묶음을 보호 앞에 등록한다)와 조합 보호를 벗어난다.
 4. `SettingsFrame`과 그 부분(49.2)을 정했다. 계획은 "categories, items, each item's control kind, state words, banner"만 적었다.
 5. 단계 표지 `SettingsViewError`는 비공개다. 결과를 돌려주는 공개 메서드가 없어 표지는 render에만 있다. S2-G6이 그것을 지우면 공개 표면은 그대로다.
@@ -403,3 +405,7 @@ impl SettingsView {
 S3-G5a는 `render`가 사용한 치수와 테마를 함께 기록하고 `prepare.rs`의 모르는 모드도 원문과 함께 보인다(판정 7.1). `tests/fonts/`에서는 빈 프레임의 치수, UI와 콘텐츠 크기가 다른 설정, 변경을 실제로 그린 뒤 두 값이 뒤바뀌지 않는 경우를 검사한다. 조립 49.31에서는 설정 창에서 UI 글꼴 크기를 바꾸고 쓰기를 마친 뒤 주 창과 설정 창을 각각 다시 그려 기록 둘을 대조한다. 근거는 설계 10장, UX 11·12절, 참고서 24·25절과 S2-CG 결정 34.3이다. 실제 Windows 글꼴의 모양은 소유자의 화면 확인 대상이다.
 
 S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 프레임에 기록한다. 창 없는 시험은 설정 창의 UI 글꼴 칸을 키보드로 고쳐 저장한 바이트를 읽고, 주 창과 설정 창에서 각각 새 UI 크기와 원래의 콘텐츠 크기를 확인한다.
+
+## 6단계의 화면 언어
+
+모양의 첫 항목은 화면 언어이며 영어와 한국어를 고를 수 있다. 파일 값은 `en`과 `ko`다. 후보 선택으로 즉시 설정 서비스에 요청하고 두 창이 같은 설정 스냅샷을 관찰한다. 빈 값의 표시 기본값은 영어다. 잘못된 값이면 원문과 허용 값을 표시한다.

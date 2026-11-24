@@ -80,7 +80,7 @@ pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
-    SourceToken, TokenClass, TomlTokenClass, freshness, layer_reason_text,
+    ReviewContext, SourceToken, TokenClass, TomlTokenClass, freshness, layer_reason_text,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
@@ -95,6 +95,9 @@ pub use errors::{
     ReloadError, SaveError, SaveStep,
 };
 pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
+pub use form::author::{
+    AuthorChoice, AuthorField, AuthorIssue, AuthorLimit, AuthorOp, AuthorSource, AuthorValue,
+};
 pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
@@ -112,7 +115,7 @@ pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
     TomlError, excerpt, kind_of,
 };
-pub use hbs_machine_store::read::{StoreError, StoreRoot};
+pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).
@@ -133,17 +136,18 @@ pub use registry::{
 };
 pub use run_inputs::{RunInputs, RunInputsReason, RunInputsState, run_folder};
 pub use settings::{
-    BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,
-    SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,
-    Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot, SettingsWriteFailure,
-    Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT,
-    UnknownSetting, WriteRefusal,
+    BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, Language, PathReason, PathUse,
+    SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState,
+    SettingValue, Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot,
+    SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting,
+    UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{
-    RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState, UI_STATE_FILE, UI_STATE_MAX_BYTES,
-    UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure,
-    UiStateStore, UiStateTextError, UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
+    AgentChoices, ConversationChoices, RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState,
+    UI_STATE_FILE, UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault,
+    UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError, UiStateWriteFailure,
+    ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};
 

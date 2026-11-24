@@ -13,8 +13,9 @@ use crate::{
 };
 use crate::{
     keymap::{
-        CloseTab, NextRegion, NextTab, OpenMenu, OpenSettings, PreviousRegion, PreviousTab,
-        RunRerun, RunStart, RunStop, SaveTab, ShowProblems, ToggleFileFinder, TogglePalette,
+        CloseTab, NextRegion, NextTab, OpenMenu, OpenReview, OpenSettings, PreviousRegion,
+        PreviousTab, RunRerun, RunStart, RunStop, SaveTab, ShowProblems, ToggleFileFinder,
+        TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::MenuCallback,
@@ -64,6 +65,7 @@ use window::PendingClose;
 const CENTER: usize = 1;
 
 struct Content {
+    titles: Option<(&'static str, &'static str)>,
     id: SharedString,
     title: SharedString,
     view: AnyView,
@@ -91,6 +93,7 @@ pub struct ShellFrame {
     pub title_drag: Option<Rect>,
     pub controls: [Option<Rect>; 3],
     pub status: Option<Rect>,
+    pub context_choices: Option<([SharedString; 3], bool)>,
     pub active_panels: [Option<SharedString>; 5],
     pub title_token: Token,
     pub too_small: bool,
@@ -123,6 +126,7 @@ impl Default for ShellFrame {
             title_drag: None,
             controls: [None; 3],
             status: None,
+            context_choices: None,
             active_panels: std::array::from_fn(|_| None),
             title_token: Token::TitleBarBackground,
             too_small: false,
@@ -309,10 +313,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut panels: [Vec<Content>; 5] = std::array::from_fn(|_| Vec::new());
+        let language = appearance.read(cx).snapshot().language;
         for p in registry.panels {
             panels[p.region.index()].push(Content {
                 id: p.id,
-                title: p.title,
+                title: p
+                    .titles
+                    .map_or(p.title, |(en, ko)| language.label(en, ko).into()),
+                titles: p.titles,
                 view: (p.factory)(window, cx),
             });
         }
@@ -520,7 +528,32 @@ impl Shell {
             })
             .detach();
         }
-        cx.observe_in(&appearance, window, |this, _, window, cx| {
+        let mut last_language = appearance.read(cx).snapshot().language;
+        cx.observe_in(&appearance, window, move |this, appearance, window, cx| {
+            let language = appearance.read(cx).snapshot().language;
+            if last_language != language {
+                last_language = language;
+                for (i, panels) in this.panels.iter_mut().enumerate() {
+                    if !panels.iter().any(|p| p.titles.is_some()) {
+                        continue;
+                    }
+                    for p in panels.iter_mut() {
+                        if let Some((en, ko)) = p.titles {
+                            p.title = language.label(en, ko).into();
+                        }
+                    }
+                    if let Some(tabs) = &this.tabs[i] {
+                        let items = panels
+                            .iter()
+                            .map(|p| hbs_ui::tabs::TabItem::new(p.title.clone()))
+                            .collect();
+                        tabs.update(cx, |tab, cx| tab.set_items(items, window, cx))
+                            .unwrap_or_else(|e| panic!("registered panel title: {e}"));
+                    }
+                }
+                this.sync_strip(window, cx);
+                this.relabel_palette(language, window, cx);
+            }
             this.refresh(window, cx, None);
         })
         .detach();
@@ -936,7 +969,7 @@ impl Shell {
                     .child(item.view.clone()),
             );
         }
-        let mut content = div().flex().size_full();
+        let mut content = div().flex().size_full().child(row.min_w_0().flex_1());
         if self.connected_bench.is_some() {
             content = content.child(
                 Button::new(
@@ -982,7 +1015,7 @@ impl Shell {
         }
         place(
             self.status_focus
-                .element("status", style, content.child(row.min_w_0()))
+                .element("status", style, content)
                 .bg(style.theme.color(Token::StatusBarBackground))
                 .child(probe(self.frame.clone(), Probe::Status))
                 .child(
@@ -1093,6 +1126,7 @@ impl Render for Shell {
                 Token::TitleBarInactiveBackground
             },
             too_small: self.layout.too_small,
+            context_choices: self.choice_labels.clone(),
             // While a document tab is active no registered panel is shown at the center.
             active_panels: std::array::from_fn(|i| {
                 if i == CENTER && self.active_tab.is_some() {
@@ -1183,6 +1217,9 @@ impl Render for Shell {
                     this.command_key(RUN_RERUN, window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &OpenReview, window, cx| {
+                this.command_key("hbstudio.panel.review", window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
                 this.command_key(PROBLEMS_SHOW, window, cx)
             }));

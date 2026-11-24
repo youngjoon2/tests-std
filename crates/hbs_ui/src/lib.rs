@@ -8,6 +8,8 @@ pub mod editor;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod focus;
+mod text_frame;
+pub use text_frame::TextFrame;
 pub mod icons;
 mod input_buffer;
 mod input_focus;
@@ -28,7 +30,7 @@ pub mod theme;
 mod tooltip;
 pub mod tree;
 
-pub use appearance::{UiAppearance, UiStyle};
+pub use appearance::{UiAppearance, UiLanguage, UiStyle};
 pub use button::{Button, DERIVED_STYLES, StatusLabel, StatusTone};
 pub use focus::{FocusRegion, focus_handle, focus_scope, restore_hidden_focus};
 pub use input_keymap::TEXT_AREA_CONTEXT;

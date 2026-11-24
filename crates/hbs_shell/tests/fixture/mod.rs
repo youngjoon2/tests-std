@@ -77,6 +77,7 @@ fn the_keymap_equals_its_hand_written_copy() {
     let copy: Vec<_> = expected_keymap_stage4()
         .into_iter()
         .map(|(key, action, _)| (key, action))
+        .chain([("ctrl-shift-r", hbs_shell::ShellAction::OpenReview)])
         .collect();
     assert_eq!(KEYMAP.to_vec(), copy);
 }
