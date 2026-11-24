@@ -54,7 +54,7 @@ fn usage(error: &UsageError) -> String {
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, engine, pack, probe, safe","hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다").to_owned(),
+        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe","hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다").to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => hbs_cli::presentation::label("hbs: missing argument: test file","hbs: 빠진 인자: 테스트 파일").to_owned(),
@@ -90,6 +90,10 @@ fn usage(error: &UsageError) -> String {
 /// else the one of `run`.
 fn usage_line(args: &[OsString]) -> &'static str {
     match args.first().and_then(|command| command.to_str()) {
+        Some("export") => hbs_cli::presentation::label(
+            "Usage: hbs export <run-folder> --format junit|csv",
+            "사용법: hbs export <실행 폴더> --format junit|csv",
+        ),
         Some("fmt") => {
             hbs_cli::presentation::label("Usage: hbs fmt <file.hbt>... [--check]", FMT_USAGE)
         }
@@ -186,6 +190,17 @@ fn main() -> ExitCode {
         return ExitCode::from(USAGE_ERROR);
     }
     let command = match parsed {
+        Ok(Command::Export { folder, format }) => {
+            let mut out = std::io::stdout().lock();
+            let result = hbs_cli::export_record(&folder, format, &mut out);
+            return match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    tell(&[&format!("hbs export · {} · {error}", folder.display())]);
+                    ExitCode::from(2)
+                }
+            };
+        }
         Ok(Command::Fmt(request)) => {
             let mut stdout = std::io::stdout().lock();
             let mut stderr = std::io::stderr().lock();
@@ -430,7 +445,7 @@ mod tests {
             usage(&UsageError::Missing {
                 option: "<command>"
             }),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다"
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다"
         );
     }
 

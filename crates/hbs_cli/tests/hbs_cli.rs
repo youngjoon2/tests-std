@@ -24,6 +24,7 @@ mod conformance_data;
 mod control;
 mod demo_v2;
 mod exit;
+mod export;
 mod fmt;
 mod gate;
 mod headers;

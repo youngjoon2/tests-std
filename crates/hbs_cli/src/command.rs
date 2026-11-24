@@ -82,6 +82,10 @@ pub enum Command {
     Check(CheckRequest),
     Plan(PlanRequest),
     Engine,
+    Export {
+        folder: PathBuf,
+        format: hbs_record::ExportFormat,
+    },
     PackTest(crate::PackTestRequest),
     PackEnable(crate::PackEnableRequest),
     PackList(crate::PackListRequest),
@@ -207,6 +211,9 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         }
         return Ok(Command::Engine);
     }
+    if word == "export" {
+        return export_args(rest);
+    }
     if word == FMT {
         return fmt_args(rest);
     }
@@ -247,6 +254,45 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
 /// rule and as often as given, a `--tag` value a name; stage-three values follow contract 52;
 /// any other argument that starts with `-` and the empty one unknown; every
 /// other argument a test file, in the order given.
+fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let mut folder = None;
+    let mut format = None;
+    while let Some(arg) = args.next() {
+        let word = text(arg)?;
+        if word == "--format" {
+            let raw = value("--format", format.is_some(), args.next())?;
+            format = Some(match text(&raw)? {
+                "junit" => hbs_record::ExportFormat::Junit,
+                "csv" => hbs_record::ExportFormat::Csv,
+                _ => {
+                    return Err(UsageError::InvalidValue {
+                        option: "--format",
+                        argument: raw,
+                    });
+                }
+            });
+        } else if word.starts_with('-') {
+            return Err(UsageError::Unknown {
+                argument: arg.clone(),
+            });
+        } else if word.is_empty() {
+            return Err(UsageError::Missing {
+                option: "<run-folder>",
+            });
+        } else if folder.replace(PathBuf::from(arg)).is_some() {
+            return Err(UsageError::Repeated {
+                option: "<run-folder>",
+            });
+        }
+    }
+    Ok(Command::Export {
+        folder: folder.ok_or(UsageError::Missing {
+            option: "<run-folder>",
+        })?,
+        format: format.ok_or(UsageError::Missing { option: "--format" })?,
+    })
+}
+
 fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
     let mut tests = Vec::new();
     let mut dut = None;

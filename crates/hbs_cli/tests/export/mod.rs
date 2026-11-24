@@ -1,0 +1,76 @@
+use crate::support::{PROGRAM, case_folder, supervised};
+use hbs_testkit::run_bounded;
+use std::{ffi::OsString, fs, path::Path};
+#[test]
+fn export_uses_only_the_named_record_and_writes_exact_bytes_to_stdout() {
+    if supervised("export::export_uses_only_the_named_record_and_writes_exact_bytes_to_stdout") {
+        return;
+    }
+    let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
+    let cwd = case_folder();
+    let folder = cwd.join("실행 폴더");
+    fs::create_dir(&folder).unwrap();
+    fs::write(
+        folder.join("run.jsonl"),
+        include_bytes!("../../../../fixtures/s1/runs/no_verdict.run.jsonl"),
+    )
+    .unwrap();
+    let inputs = cwd.join("inputs");
+    fs::create_dir(&inputs).unwrap();
+    let input = inputs.join("f58db699d50e4b9772a7039229f28206b4c6e326d81ffbf209bfc9053270b755");
+    fs::write(
+        &input,
+        include_bytes!("../../../../fixtures/s1/project/tests/no_verdict.hbt"),
+    )
+    .unwrap();
+    for (format, expected) in [
+        (
+            "csv",
+            include_bytes!("../../../../fixtures/s7/export/no-verdict.csv").as_slice(),
+        ),
+        (
+            "junit",
+            include_bytes!("../../../../fixtures/s7/export/no-verdict.xml").as_slice(),
+        ),
+    ] {
+        for selection in [None, Some("en"), Some("ko")] {
+            let mut args = Vec::<OsString>::new();
+            if let Some(code) = selection {
+                args.extend(["--lang".into(), code.into()]);
+            }
+            args.extend([
+                OsString::from("export"),
+                folder.as_os_str().into(),
+                "--format".into(),
+                format.into(),
+            ]);
+            let output = run_bounded(exe, &args, &cwd, b"", PROGRAM);
+            assert_eq!(output.exit_code, Some(0), "{:?}", output.stderr);
+            assert_eq!(output.stdout, expected);
+            assert!(output.stderr.is_empty());
+        }
+    }
+    for missing in [false, true] {
+        if missing {
+            fs::remove_file(&input).unwrap();
+        } else {
+            fs::write(&input, b"wrong bytes").unwrap();
+        }
+        let args = ["export", "실행 폴더", "--format", "csv"].map(OsString::from);
+        let result = run_bounded(exe, &args, &cwd, b"", PROGRAM);
+        assert_eq!(result.exit_code, Some(2));
+        assert!(result.stdout.is_empty());
+        let message = String::from_utf8(result.stderr).unwrap();
+        assert!(message.contains("f58db699"), "{message}");
+        if !missing {
+            assert!(message.contains("digest mismatch"), "{message}");
+        }
+    }
+    for (dir, format) in [("missing", "csv"), ("실행 폴더", "xml")] {
+        let args = ["export", dir, "--format", format].map(OsString::from);
+        let output = run_bounded(exe, &args, &cwd, b"", PROGRAM);
+        assert_eq!(output.exit_code, Some(2));
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+}

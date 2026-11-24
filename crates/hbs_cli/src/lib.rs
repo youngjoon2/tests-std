@@ -74,4 +74,6 @@ pub use stage_three::{
     RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_at,
     engine_stdio, pack_enable, pack_list, pack_test, probe, run_console, safe,
 };
+mod export;
 pub mod presentation;
+pub use export::export_record;
