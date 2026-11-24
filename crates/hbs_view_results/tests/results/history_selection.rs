@@ -14,14 +14,17 @@ impl Render for Host {
 fn history(folder: &str) -> HistoryState {
     let folder: Arc<Path> = Path::new(folder).into();
     HistoryState::Ready(Arc::from([RunEntry {
-        owned_bytes: Err("기록 크기 없음".into()),
+        owned_bytes: Err(hbs_schema::human_text!(
+            "Record size unavailable",
+            "기록 크기 없음"
+        )),
         started_utc: "20260101T000000Z".into(),
         target: None,
         refusal: None,
         source: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.clone(),
-            detail: "기록을 읽지 못함".into(),
+            detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),
         }),
         folder,
     }]))
@@ -40,6 +43,7 @@ fn clicking_the_visible_history_row_while_its_replacement_is_being_built_opens_i
             cx.new(Navigator::new),
         );
         let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         Host(create_results(services, appearance, 0, w, cx))
     });
     let view = visual.update(|_, cx| host.read(cx).0.clone());
@@ -92,6 +96,7 @@ fn walking_reaches_only_a_recorded_tail_and_a_replacement_discards_pending_motio
             cx.new(Navigator::new),
         );
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         Host(create_results(services, look, 0, w, cx))
     });
     let view = visual.update(|_, cx| host.read(cx).0.clone());

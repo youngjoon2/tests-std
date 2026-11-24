@@ -213,14 +213,30 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
     let arm = client.send(c::Method::Arm, &approval);
     peer.wait_received(awaiting);
     let safe = client.send(c::Method::MakeSafe, &id);
-    while !client
-        .notices
-        .iter()
-        .any(|r| r.state == Known::Known(c::BenchPhase::MakingSafe))
-    {
-        client.read();
+    // The interrupted arm and the safety request are outstanding together.
+    // A response may also arrive while we are observing the phase transition.
+    let mut replies = std::collections::BTreeMap::new();
+    while replies.len() < 2 {
+        let message = client.read();
+        if let MessageKind::Response { id, .. } = &message.kind {
+            let Id::Number(number) = id else {
+                panic!("unexpected response id {id:?}")
+            };
+            let id = number.parse::<u32>().unwrap();
+            assert!(id == arm || id == safe, "unexpected reply {id}");
+            assert!(
+                replies.insert(id, message).is_none(),
+                "duplicate reply {id}"
+            );
+        }
     }
-    let interrupted = client.response(arm);
+    assert!(
+        client
+            .notices
+            .iter()
+            .any(|r| r.state == Known::Known(c::BenchPhase::MakingSafe))
+    );
+    let interrupted = replies.remove(&arm).unwrap();
     let rejected = c::BenchObservation::decode(interrupted.field("result").unwrap())
         .unwrap()
         .value;
@@ -232,7 +248,7 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
             .is_some_and(|why| why.contains("arming_interrupted")),
         "{rejected:?}"
     );
-    let answer = client.response(safe);
+    let answer = replies.remove(&safe).unwrap();
     let ended = c::BenchObservation::decode(answer.field("result").unwrap())
         .unwrap()
         .value;

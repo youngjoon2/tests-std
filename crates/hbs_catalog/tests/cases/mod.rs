@@ -341,6 +341,7 @@ impl Case {
 /// and no data. The message is not compared.
 pub fn found(kind: CatalogKind, range: ByteRange) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: layer_of(kind),
         kind: DiagnosticKind(kind.as_str()),

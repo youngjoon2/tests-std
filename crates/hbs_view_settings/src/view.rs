@@ -501,6 +501,7 @@ impl SettingsView {
             .map(|&index| {
                 let control = &self.controls[index];
                 item_frame(
+                    language,
                     control.item,
                     &self.snapshot,
                     &control.state,
@@ -510,7 +511,7 @@ impl SettingsView {
             .collect();
         let empty = (!self.query.is_empty() && items.is_empty())
             .then(|| SharedString::from(language.label("No matching settings", SETTINGS_NO_MATCH)));
-        let banners = banners(&self.snapshot);
+        let banners = banners(language, &self.snapshot);
         let unknown = (!self.snapshot.unknown.is_empty()).then(|| UnknownListFrame {
             count: self.snapshot.unknown.len(),
             constructed: 0,

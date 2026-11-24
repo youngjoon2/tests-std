@@ -45,6 +45,7 @@ fn the_document_item_shows_the_active_tabs_document_and_follows_a_change_of_tab(
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-document-item");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     // A: `README.md`, unsaved. B: `boot.hbt`, clean and active.
@@ -195,6 +196,7 @@ fn the_last_tab_closed_while_its_save_runs_empties_the_item_at_once(cx: &mut Tes
 #[gpui::test]
 fn pressing_the_message_item_marks_its_notice_seen_and_shows_the_next(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-message");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     for name in ["가.hbt", "나.hbt"] {
         let path = scratch.project_path(name);
@@ -248,7 +250,10 @@ fn the_settings_item_shows_the_snapshots_problem_and_its_press_opens_the_setting
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-settings-item");
-    scratch.write(&scratch.settings_file(), b"theme_mode = \"purple\"\n");
+    scratch.write(
+        &scratch.settings_file(),
+        b"language = 'ko'\ntheme_mode = \"purple\"\n",
+    );
     let mut h = launch(cx, &scratch);
     let snapshot = h.read(|assembly, cx| assembly.models().settings().read(cx).snapshot());
     let line = h.status().settings.unwrap();

@@ -1,0 +1,20 @@
+type = "example.pulse@1"
+per_channel = false
+safe = "none"
+[verb.write]
+effect = "stimulate"
+[verb.write.param.text]
+type = "text"
+default = '"unset"'
+[verb.write.param.count]
+type = "int"
+default = "7"
+[verb.write.param.flag]
+type = "bool"
+default = "true"
+[reading.edge]
+class = "event"
+origin = "measured"
+[reading.edge.field.text]
+type = "text"
+[twin]

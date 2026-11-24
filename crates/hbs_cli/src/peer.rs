@@ -100,6 +100,7 @@ pub(crate) const LIMITS: Limits = Limits {
 /// Put this first in a test that starts a process; `name` is the test's full libtest name.
 /// True on the supervising side: the test returns at once.
 pub(crate) fn supervised(name: &str) -> bool {
+    crate::presentation::korean_transcript();
     supervise(name, LIMITS) == Role::Supervisor
 }
 
@@ -395,6 +396,7 @@ mod tests {
 
     #[test]
     fn a_reply_is_taken_after_the_simulator_wrote_past_the_receive_queue() {
+        crate::presentation::korean_transcript();
         if supervised(
             "peer::tests::a_reply_is_taken_after_the_simulator_wrote_past_the_receive_queue",
         ) {
@@ -436,6 +438,7 @@ mod tests {
 
     #[test]
     fn without_a_reply_a_simulator_that_writes_without_pause_is_given_up_at_the_limit() {
+        crate::presentation::korean_transcript();
         if supervised(
             "peer::tests::without_a_reply_a_simulator_that_writes_without_pause_is_given_up_at_the_limit",
         ) {
@@ -461,6 +464,7 @@ mod tests {
 
     #[test]
     fn what_a_simulator_writes_besides_its_replies_is_on_the_error_stream() {
+        crate::presentation::korean_transcript();
         if supervised(
             "peer::tests::what_a_simulator_writes_besides_its_replies_is_on_the_error_stream",
         ) {
@@ -501,6 +505,7 @@ mod tests {
 
     #[test]
     fn raw_stderr_without_overflow_is_forwarded_byte_for_byte() {
+        crate::presentation::korean_transcript();
         if supervised("peer::tests::raw_stderr_without_overflow_is_forwarded_byte_for_byte") {
             return;
         }

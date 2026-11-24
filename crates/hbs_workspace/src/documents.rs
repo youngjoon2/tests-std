@@ -304,6 +304,9 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
+        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
+            return Err(EditFailure::ReadOnlyCsv);
+        }
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
         let before = entry.buffer.snapshot();
@@ -361,6 +364,9 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
+        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
+            return Err(EditFailure::ReadOnlyCsv);
+        }
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
         if base != current {
@@ -421,6 +427,9 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Revision, SaveError> {
         let index = self.index(id).ok_or(SaveError::UnknownDocument)?;
+        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
+            return Err(SaveError::ReadOnlyCsv);
+        }
         if self.entries[index].snapshot.saving.is_some() {
             return Err(SaveError::InProgress);
         }
@@ -553,6 +562,9 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
+        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
+            return Err(EditFailure::ReadOnlyCsv);
+        }
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
         let before = entry.buffer.snapshot();

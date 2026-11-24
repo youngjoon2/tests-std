@@ -60,7 +60,16 @@ impl Assembly {
         let source = match analysis.read(cx).author_source(id) {
             Ok(v) => v,
             Err(e) => {
-                self.notice(crate::NoticeLevel::Warning, format!("{e:?}"), cx);
+                self.translated_notice(
+                    crate::NoticeLevel::Warning,
+                    |lang| {
+                        hbs_workspace::document_words::analysis_error_in(
+                            crate::text::model_language(lang),
+                            &e,
+                        )
+                    },
+                    cx,
+                );
                 return;
             }
         };
@@ -71,7 +80,7 @@ impl Assembly {
             if let Some(shell) = s.shell.clone()
                 && let Err(e) = shell.update(cx, |shell, cx| shell.close_dialog(&key, w, cx))
             {
-                s.notice(crate::NoticeLevel::Warning, e.to_string(), cx);
+                s.translated_notice(crate::NoticeLevel::Warning, |lang| e.text_in(lang), cx);
             }
             s.author = None;
         });
@@ -79,7 +88,7 @@ impl Assembly {
             s.open_dialog(self.fixed.author_dialog.clone(), view.clone(), w, cx)
         }) {
             Ok(()) => self.author = Some((view, subscription)),
-            Err(e) => self.notice(crate::NoticeLevel::Warning, e.to_string(), cx),
+            Err(e) => self.error_notice(crate::NoticeLevel::Warning, &e, cx),
         }
     }
 }

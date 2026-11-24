@@ -184,7 +184,7 @@ async fn malformed_and_mismatched_attachment_rows_keep_original_bytes(cx: &mut T
             .as_ref()
             .err()
             .unwrap_or_else(|| panic!("attachment should report missing LF"))
-            .as_ref(),
+            .text(hbs_schema::language::Language::Korean),
         "8행 · 끝 LF 없음 · 4194304바이트"
     );
     assert_eq!(
@@ -263,7 +263,7 @@ async fn history_keeps_read_errors_targets_and_the_stage_that_refused_each_run(
             match &snapshot.history {
                 HistoryState::Ready(entries) => break entries.clone(),
                 HistoryState::Failed { out, detail } => {
-                    panic!("could not read history {}: {detail}", out.display())
+                    panic!("could not read history {}: {detail:?}", out.display())
                 }
                 _ => {}
             }

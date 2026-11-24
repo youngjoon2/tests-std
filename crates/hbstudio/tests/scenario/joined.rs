@@ -36,6 +36,7 @@ fn case(name: &str) -> ScenarioCase {
 /// Runs `case` from its first step to its last, through the assembly.
 fn run(cx: &mut TestAppContext, case: &ScenarioCase) {
     let scratch = ScratchApp::new(&format!("hbstudio-scenario-{}", case.name));
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     // The outline is the left region's panel, as a run that showed it last leaves the layout.
     let mut h = start_scenario(cx, &scratch, Some(OUTLINE_PANEL));
     let mut steps = case.steps.iter().peekable();

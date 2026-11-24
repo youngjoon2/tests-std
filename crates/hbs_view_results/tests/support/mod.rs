@@ -13,6 +13,7 @@ pub fn open(cx: &mut TestAppContext) -> (VisualTestContext, Entity<ResultsView>,
     );
     let window = cx.open_window(size(px(800.), px(600.)), |window, cx| {
         let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         Host(create_results(services.clone(), appearance, 0, window, cx))
     });
     let root = window.root(cx).unwrap_or_else(|e| panic!("{e}"));

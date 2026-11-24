@@ -55,3 +55,11 @@ RunRequest의 대상은 시뮬레이션이거나 엔진이 발급한 벤치 세�
 사람이 수락한 통전 추가·최고 설정 증가의 문서와 변경 줄을 실행 설정에 전달한다. 해당 변경을 사용하는 다음 실행은 줄 목록을 한 번 보여 주고 확인한 뒤 시작한다. 취소·거절·다른 문서 또는 다시 바뀐 입력에는 그 확인의 효력이 없다. 시뮬레이션과 벤치 모두 사용자가 선택한 기존 실행 진입점을 거친다. 벤치의 신원·무장과 장비 가드는 별도의 확인이다.
 
 ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이다. 각 줄은 저장 뒤 물리 줄과 원문, RunImpact의 Energize 또는 IncreasedSetpoint를 가진다. match_request의 InputMatch는 NotSelected, SameBytes, Changed다. RunReview는 사용자가 확인할 입력과 이 일치 상태를 전달한다. 삭제뿐인 원래 줄을 새 파일의 위치로 기록하지 않는다.
+
+### 정지 요청, 실행의 끝과 그 원인
+
+사람의 정지 요청을 엔진이 승인한 뒤에만 EndCause::Stopped(정지 완료 / Stopped)다. 엔진이 알린 StopRequested는 실행 중 상태로만 반영한다. 기기에 안전 동작이 있었거나 엔진이 실행을 끝낸 경우에는 끝남 / Finished와 기록에서 확인되는 원인을 표시한다. 기록의 control_lost가 있으면 EndCause::ControlLost(ControlLoss)가 Finished와 Stopped보다 우선한다. RunOutcome::message_in(Language)는 끝남, 제어 상실 / Control lost, 기록된 원인 철자를 함께 돌려준다. 정지 응답을 기다리는 중 다시 제어하면 RunError::StopAlreadyRequested다.
+
+ResultsError::Read의 detail, HistoryState::Failed의 detail, RunError::InvalidInput의 이유와 RunEntry::owned_bytes의 오류는 LocalizedText다. AttachmentLine의 event 오류와 AttachmentView의 issues도 두 언어를 보관한다. 경로, 시스템의 원문과 기록 철자는 표시할 때 보존한다. Finished에 기록된 fault가 있으면 Recorded fault / 기록된 결함과 그 종류를 기록 순서로 표시한다.
+
+RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두 보관한다. 읽기·삭제의 경합과 정지 뒤 디버그 조작의 거절도 해당 원인을 두 언어로 전달한다.

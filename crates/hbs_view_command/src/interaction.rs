@@ -26,8 +26,9 @@ impl CommandView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
+        let lang = self.language;
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse("인자 칸이 없음", cx);
+            return self.refuse(lang.label("Argument field missing", "인자 칸이 없음"), cx);
         };
         if field.text.as_ref() == text
             && field.preview.is_some()
@@ -38,7 +39,7 @@ impl CommandView {
         }
         if let Some(input) = self.input(index) {
             if input.read(cx).composition().is_some() {
-                return self.refuse("입력 조합 중", cx);
+                return self.refuse(lang.label("Composing input", "입력 조합 중"), cx);
             }
             if input.read(cx).value() != text
                 && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
@@ -55,6 +56,7 @@ impl CommandView {
         Ok(())
     }
     pub(crate) fn start_change(&mut self, cx: &mut Context<Self>) {
+        let lang = self.language;
         if self.busy {
             return;
         }
@@ -86,6 +88,7 @@ impl CommandView {
                     (
                         index,
                         crate::editing::preview(
+                            lang,
                             field,
                             &text,
                             &snapshot.text,
@@ -99,7 +102,7 @@ impl CommandView {
                     None
                 }
             };
-            let rows = crate::rows::build(&answer, &fields, analysis.as_deref());
+            let rows = crate::rows::build(lang, &answer, &fields, analysis.as_deref());
             (fields, rows, result)
         });
         cx.spawn(async move |view, cx| {
@@ -137,14 +140,21 @@ impl CommandView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
+        let lang = self.language;
         if self
             .input(index)
             .is_some_and(|input| input.read(cx).composition().is_some())
         {
-            return self.refuse("입력 조합 중", cx);
+            return self.refuse(lang.label("Composing input", "입력 조합 중"), cx);
         }
         let Some(answer) = self.answer.clone() else {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         };
         let current =
             self.analysis
@@ -162,20 +172,26 @@ impl CommandView {
                     .is_some_and(|snapshot| snapshot.revision == answer.key.revision)
                 && self.expected == Some((answer.request, answer.key, answer.line));
         if !current {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         }
         if self.busy || !self.pending.is_empty() {
-            return self.refuse("미리보기 준비 중", cx);
+            return self.refuse(lang.label("Preparing preview", "미리보기 준비 중"), cx);
         }
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse("인자 칸이 없음", cx);
+            return self.refuse(lang.label("Argument field missing", "인자 칸이 없음"), cx);
         };
         if let FieldState::Refused(reason) = &field.state {
             let reason = reason.clone();
             return self.refuse(&reason, cx);
         }
         let Some(patches) = self.patches.get(&index).cloned() else {
-            return self.refuse("미리보기 없음", cx);
+            return self.refuse(lang.label("No preview", "미리보기 없음"), cx);
         };
         match self.services.documents().update(cx, |documents, cx| {
             documents.edit(
@@ -189,12 +205,21 @@ impl CommandView {
             Ok(_) => {
                 self.patches.clear();
                 self.frame.state = hbs_workspace::DerivedState::Stale;
-                self.frame.message = Some("낡음".into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
                 Ok(())
             }
             Err(error) => self.refuse(
-                &format!("문서 편집 · {}", hbs_workspace::edit_failure_text(&error)),
+                &hbs_ui::ui_format!(
+                    lang,
+                    "Document edit · {}",
+                    "문서 편집 · {}",
+                    hbs_workspace::edit_failure_text_in(&error, crate::model_language(lang))
+                ),
                 cx,
             ),
         }
@@ -206,6 +231,7 @@ impl CommandView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let lang = self.language;
         if !self.cleanup_scheduled {
             self.cleanup_scheduled = true;
             cx.defer_in(window, |view, _, cx| {
@@ -301,7 +327,7 @@ impl CommandView {
                 let weak = cx.entity().downgrade();
                 let button = Button::new(
                     SharedString::from(format!("apply-{field}")),
-                    "적용",
+                    lang.label("Apply", "적용"),
                     &mounted.apply,
                     self.appearance.clone(),
                 )

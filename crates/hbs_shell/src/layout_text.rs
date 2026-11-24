@@ -28,6 +28,22 @@ pub enum LayoutTextError {
     Version { found: SharedString },
 }
 
+impl LayoutTextError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::Malformed { excerpt } => hbs_ui::ui_format!(
+                lang,
+                "Could not read layout text: {excerpt}",
+                "배치 글을 읽을 수 없습니다: {excerpt}"
+            ),
+            Self::Version { found } => hbs_ui::ui_format!(
+                lang,
+                "Unknown layout text version: {found}",
+                "모르는 배치 글의 판: {found}"
+            ),
+        }
+    }
+}
 impl fmt::Display for LayoutTextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -17,6 +17,18 @@ pub enum UiLanguage {
 }
 
 impl UiLanguage {
+    pub const fn labels(self) -> fn(&'static str, &'static str) -> &'static str {
+        match self {
+            Self::English => |en, _| en,
+            Self::Korean => |_, ko| ko,
+        }
+    }
+    pub fn select<T>(self, english: T, korean: T) -> T {
+        match self {
+            Self::English => english,
+            Self::Korean => korean,
+        }
+    }
     pub const fn label(self, english: &'static str, korean: &'static str) -> &'static str {
         assert!(!english.is_empty() && !korean.is_empty());
         match self {
@@ -105,4 +117,15 @@ impl UiAppearance {
         cx.notify();
         cx.refresh_windows();
     }
+}
+
+/// Select a compile-time checked format string. Dynamic arguments retain their original bytes.
+#[macro_export]
+macro_rules! ui_format {
+    ($language:expr, $en:literal, $ko:literal $(, $arg:expr)* $(,)?) => {
+        match $language {
+            $crate::UiLanguage::English => format!($en $(, $arg)*),
+            $crate::UiLanguage::Korean => format!($ko $(, $arg)*),
+        }
+    };
 }

@@ -65,7 +65,11 @@ fn each_reading_uses_its_bound_device_and_its_own_capability() {
         });
     }
     report.devices.reverse();
-    let levels = reading_levels(&report, &hbs_catalog::fixtures::std_registry());
+    let levels = reading_levels(
+        hbs_ui::UiLanguage::Korean,
+        &report,
+        &hbs_catalog::fixtures::std_registry(),
+    );
     for (role, reading, expected) in [
         ("first", "output", "선언됨"),
         ("first", "watchdog_state", "자기 시뮬레이션과 일치"),

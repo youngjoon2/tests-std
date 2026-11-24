@@ -649,6 +649,7 @@ mod tests {
     #[test]
     fn an_earlier_file_the_plan_does_not_list_is_written_by_its_digest() {
         let conflict = |input: Digest| Diagnostic {
+            translation: None,
             severity: Severity::Error,
             layer: Layer::Binding,
             kind: DiagnosticKind("role-conflict"),

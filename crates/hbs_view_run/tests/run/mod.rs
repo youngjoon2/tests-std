@@ -123,18 +123,36 @@ fn bench_progress_paints_only_its_own_stage(cx: &mut TestAppContext) {
 }
 #[gpui::test]
 fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut TestAppContext) {
-    let (mut v, _, svc) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
-    for (snapshot, selector) in fixtures::unsuccessful_ends().into_iter().zip([
-        "status:circle-alert.svg:엔진이 시작 요청을 거부함 · 선택이 없음",
-        "status:circle-alert.svg:엔진 종료 · 알 수 없음",
-        "status:circle-alert.svg:제어 오류 · 제어 통로가 준비되지 않음",
-    ]) {
-        v.update(|_, cx| {
-            svc.runs()
-                .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+    for (lang, labels) in [
+        (
+            hbs_ui::UiLanguage::English,
+            [
+                "status:circle-alert.svg:Engine detail · 선택이 없음 · Engine text · 엔진이 시작 요청을 거부함 · 선택이 없음",
+                "status:circle-alert.svg:Engine ended · Unknown",
+                "status:circle-alert.svg:Control error · Control channel not ready",
+            ],
+        ),
+        (
+            hbs_ui::UiLanguage::Korean,
+            [
+                "status:circle-alert.svg:엔진 세부 원문 · 선택이 없음 · 엔진 원문 · 엔진이 시작 요청을 거부함 · 선택이 없음",
+                "status:circle-alert.svg:엔진 종료 · 알 수 없음",
+                "status:circle-alert.svg:제어 오류 · 제어 통로가 준비되지 않음",
+            ],
+        ),
+    ] {
+        let (mut v, _, svc) = crate::support::open(cx, |_, s, a, w, c| {
+            a.update(c, |a, c| a.set_language(lang, c));
+            create_run_panel(s, a, 0, w, c)
         });
-        draw(&mut v);
-        assert!(v.debug_bounds(selector).is_some(), "{selector}");
+        for (snapshot, selector) in fixtures::unsuccessful_ends().into_iter().zip(labels) {
+            v.update(|_, cx| {
+                svc.runs()
+                    .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+            });
+            draw(&mut v);
+            assert!(v.debug_bounds(selector).is_some(), "{selector}");
+        }
     }
 }
 const EDITED: &str =
@@ -518,6 +536,7 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
     done.borrow_mut().0 = false;
     let panel = s.v.update(|w, cx| {
         let a = cx.new(|cx| hbs_ui::UiAppearance::defaults(w, cx));
+        a.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         create_run_panel(s.svc.clone(), a, 0, w, cx)
     });
     let engine_message = s.v.update(|_, cx| {
@@ -527,7 +546,12 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
             panic!("expected recorded start refusal")
         };
         assert!(outcome.exit.is_none());
-        reason.message.clone()
+        let expected = "a".repeat(64);
+        let actual = "5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc";
+        format!(
+            "입력 해시 불일치 · * · {expected} / {actual} · 엔진 원문 · {}",
+            reason.message
+        )
     });
     assert_eq!(
         s.v.update(|_, cx| panel.read(cx).frame().status.unwrap().to_string()),

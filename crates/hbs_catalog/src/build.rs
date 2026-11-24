@@ -28,7 +28,10 @@ struct Chosen<'p> {
 }
 
 /// The registry content of what the loader found.
-pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content {
+pub(crate) fn build(
+    parts: RegistryParts,
+    product_units: &UnitTable,
+) -> (Content, crate::CsvCommands) {
     let RegistryParts {
         packs,
         type_pins,
@@ -303,24 +306,34 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
         }
     }
 
-    Content {
-        types,
-        units,
-        pack_units,
-        packs: chosen.into_iter().map(|pack| pack.entry).collect(),
-        pins: type_pins,
-        groups: defined
-            .into_iter()
-            .map(|defined| defined.def)
-            .chain(
-                code.into_iter()
-                    .filter(|(def, _)| !dropped.contains(&def.id))
-                    .map(|(def, _)| def),
-            )
-            .collect(),
-        problems,
-        dropped,
-    }
+    let maps = crate::CsvCommands::from_maps(
+        chosen
+            .iter()
+            .filter(|p| p.entry.selected)
+            .map(|p| (p.part, p.entry.types.as_slice())),
+        &mut problems,
+    );
+    (
+        Content {
+            types,
+            units,
+            pack_units,
+            packs: chosen.into_iter().map(|pack| pack.entry).collect(),
+            pins: type_pins,
+            groups: defined
+                .into_iter()
+                .map(|defined| defined.def)
+                .chain(
+                    code.into_iter()
+                        .filter(|(def, _)| !dropped.contains(&def.id))
+                        .map(|(def, _)| def),
+                )
+                .collect(),
+            problems,
+            dropped,
+        },
+        maps,
+    )
 }
 
 /// The packs of one id (2 to 4): one pack for parts of equal digests, else a conflict and no

@@ -9,6 +9,8 @@ use std::path::Path;
 pub enum FileKind {
     /// `*.hbt`
     Test,
+    /// Read-only CSV test document.
+    TestCsv,
     /// `*.dut.toml`
     DutProfile,
     /// `*.sim.toml`
@@ -19,6 +21,8 @@ pub enum FileKind {
     Project,
     /// `pack.toml`
     PackManifest,
+    /// Correspondence declarations for test CSV.
+    CsvMap,
     /// `*.type.toml`
     TypeFile,
     /// `*.driver.toml`
@@ -28,8 +32,9 @@ pub enum FileKind {
 }
 
 /// The suffixes of the kinds a file name ends with, each with a name in front of it.
-const SUFFIXES: [(&str, FileKind); 6] = [
+const SUFFIXES: [(&str, FileKind); 7] = [
     (".hbt", FileKind::Test),
+    (".csv", FileKind::TestCsv),
     (".dut.toml", FileKind::DutProfile),
     (".sim.toml", FileKind::SimModel),
     (".bench.toml", FileKind::Bench),
@@ -38,7 +43,7 @@ const SUFFIXES: [(&str, FileKind); 6] = [
 ];
 
 /// The kind of the document at `path`, from the last path component only. The two whole
-/// names `hbstudio.toml` and `pack.toml` and the suffixes `.hbt`, `.dut.toml`, `.sim.toml`,
+/// names `hbstudio.toml` and `pack.toml` and the suffixes `.hbt`, `.csv`, `.dut.toml`, `.sim.toml`,
 /// `.bench.toml`, `.type.toml` and `.driver.toml` (with a non-empty name in front) match exactly, letter
 /// case included. Every other name, a path without a file name and a name that is not Unicode
 /// are `Other`. Nothing is read from the disk.
@@ -48,6 +53,7 @@ pub fn kind_of(path: &Path) -> FileKind {
     };
     match file_name {
         "hbstudio.toml" => return FileKind::Project,
+        "csv-map.toml" => return FileKind::CsvMap,
         "pack.toml" => return FileKind::PackManifest,
         _ => {}
     }

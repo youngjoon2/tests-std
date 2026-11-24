@@ -33,6 +33,7 @@ fn dut_editor_compares_saved_values_and_rechecks_bench_authority_at_edit_and_sav
     let id = docs.read_with(cx, |d, _| d.ids()[0]);
     let win = cx.open_window(size(px(830.), px(550.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         DutView::new(
             DutServices {
                 documents: docs.clone(),
@@ -192,6 +193,7 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
         fixtures::{BenchBarrier, BenchCall, attach_bench},
     };
     let scratch = ScratchApp::new("bench-close-ui");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
     h.settle();
     let station = h.read(|a, _| a.models().station().unwrap().clone());
@@ -222,6 +224,29 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
         );
     }
 
+    let settings = h.read(|a, _| a.models().settings().clone());
+    for (language, label) in [
+        (
+            hbs_workspace::Language::English,
+            "bench-status-Armed · Make safe · Requested · Awaiting engine response",
+        ),
+        (hbs_workspace::Language::Korean, pending),
+    ] {
+        settings
+            .update(&mut h.cx, |s, cx| {
+                s.set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(language),
+                    cx,
+                )
+            })
+            .unwrap();
+        h.settle();
+        for mut window in [h.main_window(), h.settings_window()] {
+            window.draw();
+            assert!(window.cx.debug_bounds(label).is_some(), "{label}");
+        }
+    }
     h.settings_window().key("ctrl-shift-f12");
     assert!(peer.next_call().is_none());
     assert!(
@@ -335,6 +360,7 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
     };
     use hbs_workspace::Target;
     let scratch = ScratchApp::new("inspect-wiring");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     for (name, bytes) in [
         (
             "parent.dut.toml",

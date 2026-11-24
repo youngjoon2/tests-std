@@ -48,6 +48,11 @@ pub struct Case {
 
 impl Case {
     pub fn new(prefix: &str) -> Case {
+        assert_eq!(
+            hbs_cli::presentation::select(hbs_schema::language::Language::Korean),
+            Ok(()),
+            "Korean loader transcript"
+        );
         let root = scratch_dir(prefix).join("실행 시험");
         let installed = root.join("설치 폴더");
         frozen_packs(&installed);

@@ -21,37 +21,79 @@ use std::{
     sync::Arc,
 };
 
-fn discovery_issue(issue: &hbs_station::DiscoveryIssue) -> String {
+fn discovery_issue(lang: hbs_ui::UiLanguage, issue: &hbs_station::DiscoveryIssue) -> String {
     use hbs_station::{DiscoveryIssueKind as K, Known};
     use hbs_workspace::AddressProblem as P;
     let label = match &issue.kind {
-        Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+        Known::Unrecognized(raw) => format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
+        ),
         Known::Known(k) => match k {
-            K::TransportMissing => "전송 종류 없음",
-            K::TransportMismatch => "전송 불일치",
-            K::TransportUnknown => P::TransportUnknown.description(),
-            K::UsbIdentity => P::UsbIdentity.description(),
-            K::SerialForm => P::SerialForm.description(),
-            K::ComNumberRange => P::ComNumberRange.description(),
-            K::TcpForm => P::TcpForm.description(),
-            K::HostName => P::HostName.description(),
-            K::Ipv6Host => P::Ipv6Host.description(),
-            K::HostForm => P::HostForm.description(),
-            K::Ipv4Form => P::Ipv4Form.description(),
-            K::PortForm => P::PortForm.description(),
-            K::PortRange => P::PortRange.description(),
-            K::InterfaceOsError => "입출력 오류",
-            K::InterfaceProperty => "장비 속성 확인 불가",
-            K::InterfaceUnavailable => "주소 확인 불가",
+            K::TransportMissing => lang.label("No transport kind", "전송 종류 없음"),
+            K::TransportMismatch => lang.label("Transport mismatch", "전송 불일치"),
+            K::TransportUnknown => P::TransportUnknown.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::UsbIdentity => P::UsbIdentity.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::SerialForm => P::SerialForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::ComNumberRange => P::ComNumberRange.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::TcpForm => P::TcpForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::HostName => P::HostName.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::Ipv6Host => P::Ipv6Host.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::HostForm => P::HostForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::Ipv4Form => P::Ipv4Form.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::PortForm => P::PortForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::PortRange => P::PortRange.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::InterfaceOsError => lang.label("I/O error", "입출력 오류"),
+            K::InterfaceProperty => {
+                lang.label("Cannot verify device properties", "장비 속성 확인 불가")
+            }
+            K::InterfaceUnavailable => lang.label("Cannot verify address", "주소 확인 불가"),
         }
         .to_owned(),
     };
     let mut parts = vec![label];
     if let Some(index) = issue.index {
-        parts.push(format!("인터페이스 {index}"));
+        parts.push(hbs_ui::ui_format!(
+            lang,
+            "Interface {index}",
+            "인터페이스 {index}"
+        ));
     }
     if let Some(code) = issue.code {
-        parts.push(format!("코드 {code}"));
+        parts.push(hbs_ui::ui_format!(lang, "Code {code}", "코드 {code}"));
     }
     parts.extend(
         [
@@ -97,29 +139,64 @@ enum Field {
     Current,
 }
 impl Field {
-    const ALL: [(Self, &'static str); 21] = [
-        (Self::Dut, "DUT 프로필 이름"),
-        (Self::Bench, "벤치 이름"),
-        (Self::Instance, "장비 이름"),
-        (Self::Tcp, "TCP 주소"),
-        (Self::IdentityKey, "기대 신원 항목"),
-        (Self::IdentityValue, "기대 신원 값"),
-        (Self::Role, "역할 이름"),
-        (Self::Route, "끝점·채널 · 선택"),
-        (Self::Groups, "필요한 그룹 · 쉼표 구분"),
-        (Self::Safe, "안전 위치 · 선택"),
-        (Self::LimitKind, "한계 종류 · 선택"),
-        (Self::LimitName, "한계 이름"),
-        (Self::Min, "최소값과 단위 · 선택"),
-        (Self::Max, "최대값과 단위"),
-        (Self::Feeds, "전원을 공급하는 레일"),
-        (Self::Switches, "전환하는 레일"),
-        (Self::Rail, "레일 선언 · 이름"),
-        (Self::Nominal, "정격 전압"),
-        (Self::Low, "최소 전압"),
-        (Self::High, "최대 전압"),
-        (Self::Current, "최대 전류"),
-    ];
+    fn fields(lang: hbs_ui::UiLanguage) -> [(Self, &'static str); 21] {
+        [
+            (Self::Dut, lang.label("DUT profile name", "DUT 프로필 이름")),
+            (Self::Bench, lang.label("Bench name", "벤치 이름")),
+            (Self::Instance, lang.label("Device name", "장비 이름")),
+            (Self::Tcp, lang.label("TCP address", "TCP 주소")),
+            (
+                Self::IdentityKey,
+                lang.label("Expected identity field", "기대 신원 항목"),
+            ),
+            (
+                Self::IdentityValue,
+                lang.label("Expected identity value", "기대 신원 값"),
+            ),
+            (Self::Role, lang.label("Role name", "역할 이름")),
+            (
+                Self::Route,
+                lang.label("Endpoint/channel (optional)", "끝점·채널 · 선택"),
+            ),
+            (
+                Self::Groups,
+                lang.label(
+                    "Required groups, comma-separated",
+                    "필요한 그룹 · 쉼표 구분",
+                ),
+            ),
+            (
+                Self::Safe,
+                lang.label("Safe position (optional)", "안전 위치 · 선택"),
+            ),
+            (
+                Self::LimitKind,
+                lang.label("Limit kind (optional)", "한계 종류 · 선택"),
+            ),
+            (Self::LimitName, lang.label("Limit name", "한계 이름")),
+            (
+                Self::Min,
+                lang.label("Minimum value and unit (optional)", "최소값과 단위 · 선택"),
+            ),
+            (
+                Self::Max,
+                lang.label("Maximum value and unit", "최대값과 단위"),
+            ),
+            (
+                Self::Feeds,
+                lang.label("Supplied rail", "전원을 공급하는 레일"),
+            ),
+            (Self::Switches, lang.label("Switched rail", "전환하는 레일")),
+            (
+                Self::Rail,
+                lang.label("Rail declaration · Name", "레일 선언 · 이름"),
+            ),
+            (Self::Nominal, lang.label("Rated voltage", "정격 전압")),
+            (Self::Low, lang.label("Minimum voltage", "최소 전압")),
+            (Self::High, lang.label("Maximum voltage", "최대 전압")),
+            (Self::Current, lang.label("Maximum current", "최대 전류")),
+        ]
+    }
 }
 #[derive(Clone, Copy)]
 enum Choice {
@@ -166,7 +243,8 @@ impl BenchSetupWizard {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let inputs = Field::ALL
+        let lang = look.read(cx).snapshot().language;
+        let inputs = Field::fields(lang)
             .iter()
             .map(|(key, _)| {
                 cx.new(|cx| {
@@ -261,10 +339,11 @@ impl BenchSetupWizard {
         self.menus[i] = Some(menu);
     }
     fn types(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         if let Some(r) = self.ready(cx) {
             self.menu(
                 Choice::Type,
-                "장비 타입 선택".into(),
+                lang.label("Select device type", "장비 타입 선택").into(),
                 r.snapshot()
                     .registry
                     .types()
@@ -276,6 +355,7 @@ impl BenchSetupWizard {
         }
     }
     fn choose(&mut self, choice: Choice, value: &str, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let Some(ready) = self.ready(cx) else {
             return;
         };
@@ -290,10 +370,19 @@ impl BenchSetupWizard {
                 for driver in drivers.iter().filter(|d| d.implements.contains(&kind)) {
                     choices.push(driver.driver.as_str().to_owned());
                     let entry = if driver.selectable() {
-                        MenuEntry::new(driver.description())
+                        MenuEntry::new(driver.description(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        )))
                     } else {
-                        match MenuEntry::new(driver.identity_label()).disabled(driver.pack_status())
-                        {
+                        match MenuEntry::new(driver.identity_label(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        )))
+                        .disabled(driver.pack_status(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        ))) {
                             Ok(entry) => entry,
                             Err(e) => {
                                 self.status = e.into();
@@ -312,7 +401,13 @@ impl BenchSetupWizard {
                 };
                 self.menus[2] = None;
                 self.menus[3] = None;
-                self.menu_entries(Choice::Driver, "드라이버 선택".into(), choices, entries, cx);
+                self.menu_entries(
+                    Choice::Driver,
+                    lang.label("Select driver", "드라이버 선택").into(),
+                    choices,
+                    entries,
+                    cx,
+                );
             }
             Choice::Driver => {
                 let Some(d) = drivers.iter().find(|d| {
@@ -332,7 +427,7 @@ impl BenchSetupWizard {
                 self.menus[3] = None;
                 self.menu(
                     Choice::Transport,
-                    "전송 선택".into(),
+                    lang.label("Select transport", "전송 선택").into(),
                     d.transports.iter().map(|n| n.as_str().to_owned()).collect(),
                     cx,
                 );
@@ -352,23 +447,45 @@ impl BenchSetupWizard {
         self.status = if let Some(c) = &self.selection.address {
             let usb_limit =
                 if c.address.starts_with("serial:usb=") || c.address.starts_with("hid:usb=") {
-                    " · USB 시리얼 주소 · 실장비 미검증"
+                    lang.label(
+                        " · USB serial address · Unverified on hardware",
+                        " · USB 시리얼 주소 · 실장비 미검증",
+                    )
                 } else {
                     ""
                 };
-            format!(
+            hbs_ui::ui_format!(
+                lang,
+                "Discovery clue · Manufacturer {} · Model {} · Serial {} · Location {}{usb_limit}",
                 "탐색 단서 · 제조사 {} · 모델 {} · 시리얼 {} · 위치 {}{usb_limit}",
-                c.hint.vendor.as_deref().unwrap_or("없음"),
-                c.hint.model.as_deref().unwrap_or("없음"),
-                c.hint.serial.as_deref().unwrap_or("없음"),
-                c.hint.location.as_deref().unwrap_or("없음")
+                c.hint
+                    .vendor
+                    .as_deref()
+                    .unwrap_or(lang.label("None", "없음")),
+                c.hint
+                    .model
+                    .as_deref()
+                    .unwrap_or(lang.label("None", "없음")),
+                c.hint
+                    .serial
+                    .as_deref()
+                    .unwrap_or(lang.label("None", "없음")),
+                c.hint
+                    .location
+                    .as_deref()
+                    .unwrap_or(lang.label("None", "없음"))
             )
             .into()
         } else if matches!(choice, Choice::Driver) {
             drivers
                 .iter()
                 .find(|d| d.driver.as_str() == value)
-                .map(|d| d.description())
+                .map(|d| {
+                    d.description(lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ))
+                })
                 .unwrap_or_else(|| value.into())
                 .into()
         } else {
@@ -377,14 +494,19 @@ impl BenchSetupWizard {
         cx.notify();
     }
     fn discover(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         let driver = self
             .selection
             .driver
             .as_ref()
-            .ok_or("드라이버 선택 필요")?
+            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?
             .as_str()
             .to_owned();
-        let transport = self.selection.transport.clone().ok_or("전송 선택 필요")?;
+        let transport = self
+            .selection
+            .transport
+            .clone()
+            .ok_or(lang.label("Transport selection required", "전송 선택 필요"))?;
         self.candidates = Arc::from([]);
         self.waiting = Some((driver, transport));
         self.sent = false;
@@ -403,12 +525,14 @@ impl BenchSetupWizard {
         Ok(())
     }
     fn inventory_event(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let Some((driver, transport)) = self.waiting.clone() else {
             return;
         };
         let snap = self.services.station.read(cx).snapshot();
         if let SessionState::Ended(end) = &snap.session {
-            self.status = format!("쓸 수 없음({end})").into();
+            self.status =
+                hbs_ui::ui_format!(lang, "Unavailable ({end})", "쓸 수 없음({end})").into();
             self.waiting = None;
             cx.notify();
             return;
@@ -427,18 +551,27 @@ impl BenchSetupWizard {
                 self.waiting = None;
                 self.status = e.to_string().into();
             } else {
-                self.status = "찾는 중".into();
+                self.status = lang.label("Searching", "찾는 중").into();
             }
         } else if snap.bench.pending.is_none() {
             self.waiting = None;
             if let Some(err) = &snap.bench.error {
-                self.status = format!("탐색 · {}", err.description()).into();
+                self.status =
+                    hbs_ui::ui_format!(lang, "Discovery · {}", "탐색 · {}", err.description())
+                        .into();
             } else if let Some(found) = &snap.bench.candidates {
                 self.candidates = found.clone();
                 self.status = if found.is_empty() {
-                    "탐색된 주소 없음".into()
+                    lang.label("No discovered addresses", "탐색된 주소 없음")
+                        .into()
                 } else {
-                    format!("탐색된 주소 {}개", found.len()).into()
+                    hbs_ui::ui_format!(
+                        lang,
+                        "{} addresses discovered",
+                        "탐색된 주소 {}개",
+                        found.len()
+                    )
+                    .into()
                 };
                 if !snap.bench.discovery_issues.is_empty() {
                     self.status = format!(
@@ -447,7 +580,7 @@ impl BenchSetupWizard {
                         snap.bench
                             .discovery_issues
                             .iter()
-                            .map(discovery_issue)
+                            .map(|issue| discovery_issue(lang, issue))
                             .collect::<Vec<_>>()
                             .join(" · ")
                     )
@@ -455,7 +588,8 @@ impl BenchSetupWizard {
                 }
                 self.menu(
                     Choice::Address,
-                    "탐색한 주소 선택".into(),
+                    lang.label("Select discovered address", "탐색한 주소 선택")
+                        .into(),
                     found.iter().map(|a| a.address.clone()).collect(),
                     cx,
                 );
@@ -467,31 +601,54 @@ impl BenchSetupWizard {
         self.inputs[field as usize].read(cx).value().trim()
     }
     fn add(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         let name = |key| {
-            Name::new(self.value(key, cx))
-                .ok_or_else(|| format!("이름 형식 · {}", Field::ALL[key as usize].1))
+            Name::new(self.value(key, cx)).ok_or_else(|| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Invalid name · {}",
+                    "이름 형식 · {}",
+                    Field::fields(lang)[key as usize].1
+                )
+            })
         };
         let device = name(Field::Instance)?;
         let role = name(Field::Role)?;
-        let kind = self.selection.kind.clone().ok_or("장비 타입 선택 필요")?;
-        let driver = self.selection.driver.clone().ok_or("드라이버 선택 필요")?;
+        let kind = self
+            .selection
+            .kind
+            .clone()
+            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
+        let driver = self
+            .selection
+            .driver
+            .clone()
+            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
         let transport = self
             .selection
             .transport
             .as_deref()
-            .ok_or("전송 선택 필요")?;
+            .ok_or(lang.label("Transport selection required", "전송 선택 필요"))?;
         let address = if transport == "tcp" {
             self.value(Field::Tcp, cx).to_owned()
         } else {
             self.selection
                 .address
                 .as_ref()
-                .ok_or("탐색한 주소 선택 필요")?
+                .ok_or(lang.label(
+                    "Discovered address selection required",
+                    "탐색한 주소 선택 필요",
+                ))?
                 .address
                 .clone()
         };
         if address.split_once(':').map(|(t, _)| t) != Some(transport) {
-            return Err("선택한 전송과 주소가 다름".into());
+            return Err(lang
+                .label(
+                    "Selected transport and address disagree",
+                    "선택한 전송과 주소가 다름",
+                )
+                .into());
         }
         let mut expect = vec![];
         if !self.value(Field::IdentityKey, cx).is_empty()
@@ -499,7 +656,9 @@ impl BenchSetupWizard {
         {
             let value = self.value(Field::IdentityValue, cx);
             if value.is_empty() {
-                return Err("기대 신원 값 필요".into());
+                return Err(lang
+                    .label("Expected identity value required", "기대 신원 값 필요")
+                    .into());
             }
             expect.push((name(Field::IdentityKey)?, value.into()));
         }
@@ -562,7 +721,7 @@ impl BenchSetupWizard {
                 .split(',')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|s| Name::new(s).ok_or("그룹 이름 형식"))
+                .map(|s| Name::new(s).ok_or(lang.label("Invalid group name", "그룹 이름 형식")))
                 .collect::<Result<Vec<_>, _>>()?,
             safe: if self.value(Field::Safe, cx).is_empty() {
                 None
@@ -581,7 +740,12 @@ impl BenchSetupWizard {
         let mut roles = self.roles.clone();
         if let Some(existing) = devices.iter().find(|d| d.name == device) {
             if *existing != declaration {
-                return Err("같은 장비에 서로 다른 연결 또는 신원".into());
+                return Err(lang
+                    .label(
+                        "Conflicting connections or identities for the same device",
+                        "같은 장비에 서로 다른 연결 또는 신원",
+                    )
+                    .into());
             }
         } else {
             devices.push(declaration);
@@ -591,7 +755,9 @@ impl BenchSetupWizard {
         } else {
             roles.push(binding);
         }
-        let ready = self.ready(cx).ok_or("레지스트리 준비 안 됨")?;
+        let ready = self
+            .ready(cx)
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
         let candidate = BenchSetup {
             dut: name(Field::Dut)?,
             bench: name(Field::Bench)?,
@@ -599,7 +765,17 @@ impl BenchSetupWizard {
             roles,
         };
         let generation = ready.snapshot().generation;
-        let job = cx.background_spawn(async move { candidate.compose(&ready).map(|_| candidate) });
+        let job = cx.background_spawn(async move {
+            candidate
+                .compose(
+                    &ready,
+                    lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ),
+                )
+                .map(|_| candidate)
+        });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         cx.spawn(async move |this, cx| {
@@ -612,7 +788,7 @@ impl BenchSetupWizard {
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = "레지스트리가 낡음".into();
+                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
                     cx.notify();
                     return;
                 }
@@ -627,7 +803,7 @@ impl BenchSetupWizard {
                             .collect::<Vec<_>>()
                             .join(", ")
                             .into();
-                        this.status = "저장 전".into();
+                        this.status = lang.label("Before save", "저장 전").into();
                     }
                     Err(e) => this.status = e.into(),
                 }
@@ -638,18 +814,33 @@ impl BenchSetupWizard {
         Ok(())
     }
     fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.look.read(cx).snapshot().language;
         if self.writer.is_some() {
-            return Err("문서 저장 상태를 확인해야 함".into());
+            return Err(lang
+                .label("Check document save state", "문서 저장 상태를 확인해야 함")
+                .into());
         }
-        let ready = self.ready(cx).ok_or("레지스트리 준비 안 됨")?;
+        let ready = self
+            .ready(cx)
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
         let draft = BenchSetup {
-            dut: Name::new(self.value(Field::Dut, cx)).ok_or("DUT 이름 형식")?,
-            bench: Name::new(self.value(Field::Bench, cx)).ok_or("벤치 이름 형식")?,
+            dut: Name::new(self.value(Field::Dut, cx))
+                .ok_or(lang.label("Invalid DUT name", "DUT 이름 형식"))?,
+            bench: Name::new(self.value(Field::Bench, cx))
+                .ok_or(lang.label("Invalid bench name", "벤치 이름 형식"))?,
             devices: self.devices.clone(),
             roles: self.roles.clone(),
         };
         let generation = ready.snapshot().generation;
-        let job = cx.background_spawn(async move { draft.compose(&ready) });
+        let job = cx.background_spawn(async move {
+            draft.compose(
+                &ready,
+                lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                ),
+            )
+        });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         cx.spawn(async move |this, cx| {
@@ -662,7 +853,7 @@ impl BenchSetupWizard {
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = "레지스트리가 낡음".into();
+                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
                     cx.notify();
                     return;
                 }
@@ -708,6 +899,7 @@ impl BenchSetupWizard {
 }
 impl Render for BenchSetupWizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.look.read(cx).snapshot().language;
         let mut root = div()
             .id("bench-setup-form")
             .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
@@ -722,11 +914,11 @@ impl Render for BenchSetupWizard {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .child("벤치 설정");
+            .child(lang.label("Bench setup", "벤치 설정"));
         for m in self.menus.iter().flatten() {
             root = root.child(m.clone());
         }
-        for (key, label) in Field::ALL {
+        for (key, label) in Field::fields(lang) {
             if matches!(key, Field::Tcp) && self.selection.transport.as_deref() != Some("tcp") {
                 continue;
             }
@@ -734,14 +926,17 @@ impl Render for BenchSetupWizard {
         }
         let mut buttons = div().flex();
         for (i, (id, label)) in [
-            ("setup-discover", "주소 탐색"),
-            ("setup-add", "역할 적용"),
+            (
+                "setup-discover",
+                lang.label("Discover addresses", "주소 탐색"),
+            ),
+            ("setup-add", lang.label("Apply role", "역할 적용")),
             (
                 "setup-save",
                 if self.writer.as_ref().is_some_and(|w| w.read(cx).can_retry()) {
-                    "저장 다시 시도"
+                    lang.label("Retry save", "저장 다시 시도")
                 } else {
-                    "두 문서 저장"
+                    lang.label("Save both documents", "두 문서 저장")
                 },
             ),
         ]
@@ -779,11 +974,15 @@ impl Render for BenchSetupWizard {
         }
         let view = cx.weak_entity();
         buttons = buttons.child(
-            Button::new("setup-cancel", "닫기", &self.focus[3], self.look.clone()).on_activate(
-                move |_, cx| {
-                    let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
-                },
-            ),
+            Button::new(
+                "setup-cancel",
+                lang.label("Close", "닫기"),
+                &self.focus[3],
+                self.look.clone(),
+            )
+            .on_activate(move |_, cx| {
+                let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
+            }),
         );
         root.child(buttons)
             .child(self.added.clone())

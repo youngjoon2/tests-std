@@ -7,10 +7,10 @@
 
 use gpui::SharedString;
 use hbs_ui::{StatusTone, icons::Icon};
-use hbs_view_settings::{SETTINGS_ITEMS, no_folder_text, unavailable};
+use hbs_view_settings::{SETTINGS_ITEMS, no_folder_text_in};
 use hbs_workspace::{DocumentSnapshot, SettingState, SettingsFile, SettingsSnapshot, Stored};
 
-use crate::text::save_error_text;
+use crate::text::save_error_text_in;
 
 /// The status item of the active document tab.
 pub const STATUS_DOCUMENT: &str = "hbstudio.status.document";
@@ -141,6 +141,12 @@ pub struct StatusFrame {
 /// save runs, both when both, and then `저장하지 못함: {원인}` when its last save failed. No
 /// line when none of these holds.
 pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine> {
+    document_status_in(hbs_ui::UiLanguage::Korean, snapshot)
+}
+pub fn document_status_in(
+    lang: hbs_ui::UiLanguage,
+    snapshot: Option<&DocumentSnapshot>,
+) -> Vec<StatusLine> {
     let Some(snapshot) = snapshot else {
         return Vec::new();
     };
@@ -148,19 +154,19 @@ pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine> {
     if snapshot.dirty {
         lines.push(StatusLine::new(
             StatusKind::Unsaved,
-            STATUS_UNSAVED,
-            STATUS_UNSAVED,
+            lang.label("Unsaved", STATUS_UNSAVED),
+            lang.label("Unsaved", STATUS_UNSAVED),
         ));
     }
     if snapshot.saving.is_some() {
         lines.push(StatusLine::new(
             StatusKind::Saving,
-            STATUS_SAVING,
-            STATUS_SAVING,
+            lang.label("Saving", STATUS_SAVING),
+            lang.label("Saving", STATUS_SAVING),
         ));
     }
     if let Some(error) = &snapshot.save_error {
-        let text = save_error_text(error);
+        let text = save_error_text_in(lang, error);
         lines.push(StatusLine::new(StatusKind::SaveFailed, &text, text.clone()));
     }
     lines
@@ -173,16 +179,28 @@ pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine> {
 /// written, in the same order. The line names the first and adds ` 외 {n}건` for the others;
 /// the tooltip names all, joined by ` · `. A file not read yet is no problem.
 pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine> {
+    settings_status_in(hbs_ui::UiLanguage::Korean, snapshot)
+}
+pub fn settings_status_in(
+    lang: hbs_ui::UiLanguage,
+    snapshot: &SettingsSnapshot,
+) -> Option<StatusLine> {
     let mut problems: Vec<(StatusKind, String)> = Vec::new();
     match &snapshot.file {
         SettingsFile::NoFolder(error) => problems.push((
             StatusKind::SettingsUnavailable,
-            unavailable(&no_folder_text(error)),
+            hbs_ui::ui_format!(
+                lang,
+                "Unavailable ({})",
+                "쓸 수 없음({})",
+                no_folder_text_in(lang, error)
+            ),
         )),
         SettingsFile::Broken(_) | SettingsFile::Unreadable(_) | SettingsFile::TooLarge { .. } => {
             problems.push((
                 StatusKind::SettingsFileError,
-                STATUS_SETTINGS_FILE_ERROR.to_owned(),
+                lang.label("Settings file error", STATUS_SETTINGS_FILE_ERROR)
+                    .to_owned(),
             ))
         }
         SettingsFile::NotRead | SettingsFile::Missing | SettingsFile::Read => {}
@@ -191,27 +209,39 @@ pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine> {
         if let Some(SettingState::Invalid { .. }) = snapshot.values.get(item.key.index()) {
             problems.push((
                 StatusKind::SettingsInvalid,
-                format!("{STATUS_SETTINGS_INVALID}: {}", item.label),
+                format!(
+                    "{}: {}",
+                    lang.label("Invalid setting", STATUS_SETTINGS_INVALID),
+                    item.label_in(lang)
+                ),
             ));
         }
     }
     if snapshot.changed_on_disk {
         problems.push((
             StatusKind::SettingsChangedOnDisk,
-            STATUS_SETTINGS_CHANGED_ON_DISK.to_owned(),
+            lang.label(
+                "Settings file changed on disk",
+                STATUS_SETTINGS_CHANGED_ON_DISK,
+            )
+            .to_owned(),
         ));
     }
     for item in &SETTINGS_ITEMS {
         if let Some(Stored::No(_)) = snapshot.stored.get(item.key.index()) {
             problems.push((
                 StatusKind::SettingsNotStored,
-                format!("{STATUS_SETTINGS_NOT_STORED}: {}", item.label),
+                format!(
+                    "{}: {}",
+                    lang.label("Setting was not saved", STATUS_SETTINGS_NOT_STORED),
+                    item.label_in(lang)
+                ),
             ));
         }
     }
     let (kind, first) = problems.first()?;
     let mut text = first.clone();
-    text.push_str(&more_text(problems.len() - 1));
+    text.push_str(&more_text_in(lang, problems.len() - 1));
     let tooltip = problems
         .iter()
         .map(|(_, text)| text.as_str())
@@ -222,10 +252,13 @@ pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine> {
 
 /// ` 외 {n}건` for `n` more, the empty text for none [출발점] (`ux.md` 1: "더 있으면 그 수").
 pub fn more_text(more: usize) -> String {
+    more_text_in(hbs_ui::UiLanguage::Korean, more)
+}
+pub fn more_text_in(lang: hbs_ui::UiLanguage, more: usize) -> String {
     if more == 0 {
         String::new()
     } else {
-        format!(" 외 {more}건")
+        hbs_ui::ui_format!(lang, " and {more} more", " 외 {more}건")
     }
 }
 

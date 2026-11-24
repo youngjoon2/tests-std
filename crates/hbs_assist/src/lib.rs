@@ -2,7 +2,7 @@
 mod display;
 mod review;
 mod review_state;
-pub use review_state::{ReviewFile, ReviewRow};
+pub use review_state::{ReviewFile, ReviewRow, refusal_message};
 pub mod bench_attachment;
 pub mod profile_attachment;
 pub mod proposal;

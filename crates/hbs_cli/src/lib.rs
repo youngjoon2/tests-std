@@ -26,6 +26,7 @@ mod engine_output;
 mod error;
 mod fmt;
 
+pub use engine_control::error_message_in;
 pub use engine_output::EngineDiagnostics;
 mod install;
 mod intake;
@@ -59,7 +60,7 @@ mod why;
 pub use check::{CheckCode, check, plan};
 pub use command::{
     BenchRunRequest, CheckRequest, Command, FmtRequest, InputRef, PlanRequest, RunRequest,
-    UsageError, parse_args,
+    UsageError, command_language, parse_args,
 };
 pub use error::CliError;
 pub use fmt::{FmtCode, fmt};
@@ -74,3 +75,6 @@ pub use stage_three::{
     RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_at,
     engine_stdio, pack_enable, pack_list, pack_test, probe, run_console, safe,
 };
+mod export;
+pub mod presentation;
+pub use export::export_record;

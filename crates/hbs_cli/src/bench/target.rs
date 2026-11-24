@@ -14,10 +14,16 @@ fn effective(
     let checked =
         hbs_plan::check_table(table, schema, units).map_err(|e| error(format!("target: {e:?}")))?;
     let TableCheck::Checked { keys, unknown } = checked else {
-        return Err(error("target 스키마 없음"));
+        return Err(error(hbs_schema::human_text!(
+            "Missing target schema",
+            "target 스키마 없음"
+        )));
     };
     if !unknown.is_empty() {
-        return Err(error(format!("선언되지 않은 target 키: {unknown:?}")));
+        return Err(error(hbs_schema::human_text!(
+            "Undeclared target key: {unknown:?}",
+            "선언되지 않은 target 키: {unknown:?}"
+        )));
     }
     let mut values = Vec::new();
     let mut text = Vec::new();
@@ -32,7 +38,8 @@ fn effective(
                     TreeKind::Integer(i) => i.to_string(),
                     TreeKind::Text(s) => s.clone(),
                     _ => {
-                        return Err(error(format!(
+                        return Err(error(hbs_schema::human_text!(
+                            "The value of target {} must be a scalar",
                             "target {}의 값은 스칼라여야 함",
                             key.name.as_str()
                         )));
@@ -66,11 +73,18 @@ pub(super) fn opening_target(
     let Some((first, others)) = roles.split_first() else {
         return effective(None, schema, units)
             .map(|(text, _)| text)
-            .map_err(|e| error(format!("장비 {}: {e:?}", device.as_str())));
+            .map_err(|e| {
+                error(hbs_schema::human_text!(
+                    "Device {}: {e:?}",
+                    "장비 {}: {e:?}",
+                    device.as_str()
+                ))
+            });
     };
     let check = |role: &Role| {
         effective(role.target.as_ref(), schema, units).map_err(|e| {
-            error(format!(
+            error(hbs_schema::human_text!(
+                "Device {}, role {}: {e:?}",
                 "장비 {}의 역할 {}: {e:?}",
                 device.as_str(),
                 role.name.as_str()
@@ -96,7 +110,8 @@ pub(super) fn opening_target(
         .collect::<Vec<_>>();
     if !keys.is_empty() {
         let names = roles.iter().map(|r| r.name.as_str()).collect::<Vec<_>>();
-        return Err(error(format!(
+        return Err(error(hbs_schema::human_text!(
+            "Device {}: target differs across roles [{}]: {}",
             "장비 {}의 역할 [{}]에서 target이 다름: {}",
             device.as_str(),
             names.join(", "),
@@ -116,7 +131,11 @@ pub(super) fn device_settings(
     if check.transport != TransportCheck::Offered
         || !matches!(&check.settings, TableCheck::Checked {keys,unknown} if unknown.is_empty() && keys.iter().all(|key| matches!(key.state,KeyState::Written {..}|KeyState::Filled {..})))
     {
-        return Err(error(format!("장비 {}: {check:?}", device.name.as_str())));
+        return Err(error(hbs_schema::human_text!(
+            "Device {}: {check:?}",
+            "장비 {}: {check:?}",
+            device.name.as_str()
+        )));
     }
     let settings = device
         .settings
@@ -145,7 +164,10 @@ pub(super) fn saved(
             .iter()
             .any(|key| !target.iter().any(|(name, _)| *name == key.name))
     {
-        return Err(error("기록된 열기 target 키와 현재 드라이버가 다름"));
+        return Err(error(hbs_schema::human_text!(
+            "Stored open target keys differ from the current driver",
+            "기록된 열기 target 키와 현재 드라이버가 다름"
+        )));
     }
     // These values come from machine storage. They have no source-file span.
     let range = hbs_text::ByteRange { start: 0, end: 0 };

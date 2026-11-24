@@ -174,6 +174,8 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
     let copy = session.join("edits/example.hbt");
     assert_eq!(fs::read(&copy).unwrap(), BEFORE);
     fs::write(&copy, PROPOSED).unwrap();
+    let extra = copy.with_file_name("extra-example.txt");
+    fs::write(&extra, b"").unwrap();
     assert_eq!(fs::read(&path).unwrap(), BEFORE);
     let token = model.read_with(&h.cx, |m, _| m.conversation().permissions[0].token);
     send(&mut h, &panel, Chat::Select(token, "once".into()));
@@ -182,6 +184,24 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
             !m.review().rows.is_empty() || matches!(m.conversation().phase, Phase::Unavailable(_))
         })
         .await;
+    model.read_with(&h.cx, |m, _| {
+        let state = m.conversation();
+        let row = state
+            .rows
+            .iter()
+            .find(|row| {
+                row.caption.english == "Copy collection" && row.body.contains("extra-example.txt")
+            })
+            .expect("collected extra file");
+        assert_eq!(
+            row.body_in(hbs_assist::Language::English).as_ref(),
+            format!("File · {} · 0 B", extra.display())
+        );
+        assert_eq!(
+            row.body_in(hbs_assist::Language::Korean).as_ref(),
+            format!("파일 · {} · 0 B", extra.display())
+        );
+    });
     let basis = model.read_with(&h.cx, |m, _| m.review());
     assert_eq!(
         basis
@@ -198,6 +218,43 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
             .as_bytes(),
         BEFORE
     );
+    if selected == Agent::Copilot {
+        let before = model.read_with(&h.cx, |m, _| m.conversation().rows.len());
+        review.update(&mut h.cx, |_, cx| {
+            cx.emit(ReviewAction::Accept {
+                basis: basis.clone(),
+                row: 1,
+                confirmed: false,
+            })
+        });
+        model
+            .condition::<AssistEvent>(&h.cx, |m, _| {
+                m.conversation()
+                    .rows
+                    .iter()
+                    .skip(before)
+                    .any(|row| row.caption.english == "Conversation notice")
+            })
+            .await;
+        model.read_with(&h.cx, |m, _| {
+            let state = m.conversation();
+            let row = state
+                .rows
+                .iter()
+                .skip(before)
+                .find(|row| row.caption.english == "Conversation notice")
+                .unwrap();
+            assert_eq!(
+                row.body_in(hbs_assist::Language::English).as_ref(),
+                "Individual confirmation required"
+            );
+            assert_eq!(
+                row.body_in(hbs_assist::Language::Korean).as_ref(),
+                "개별 확인 필요"
+            );
+            assert!(Arc::ptr_eq(&basis, &m.review()));
+        });
+    }
     review.update(&mut h.cx, |_, cx| {
         cx.emit(ReviewAction::AcceptAll {
             basis: basis.clone(),
@@ -214,6 +271,7 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
     let next = model.read_with(&h.cx, |m, _| m.review());
     assert_eq!(next.rows.len(), 1);
     assert!(next.rows[0].individual);
+
     review.update(&mut h.cx, |_, cx| {
         cx.emit(ReviewAction::Accept {
             basis: next.clone(),

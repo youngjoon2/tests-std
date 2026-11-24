@@ -6,7 +6,7 @@ use hbs_record::{Capability, CapabilityVerification, VerificationLevel};
 use hbs_schema::{Name, Nanos};
 use std::time::Duration;
 
-fn error(detail: impl Into<String>) -> CliError {
+fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> CliError {
     CliError::MachineHost {
         control: None,
         detail: detail.into(),
@@ -236,9 +236,25 @@ fn lock_error(failure: m::LockError) -> CliError {
         m::LockError::Busy { owner } => crate::bench::reported(
             hbs_wire::control::ErrorKind::Busy,
             owner.session.clone(),
-            format!("세션 {}가 사용 중", owner.session),
+            hbs_schema::language::LocalizedText::render(|lang| {
+                hbs_schema::language::StatusWord::InUseBySession
+                    .text(lang)
+                    .replace("X", &owner.session)
+            }),
         ),
-        other => error(format!("장비 잠금: {other:?}")),
+        m::LockError::Store(e) => CliError::Machine(Box::new(e)),
+        m::LockError::LifeUnknown { owner, .. } => error(hbs_schema::human_text!(
+            "Cannot verify the lock owner · {}",
+            "잠금 소유자를 확인할 수 없음 · {}",
+            owner.session
+        )),
+        m::LockError::OwnerChanged { current } => {
+            let session = current.map(|o| o.session).unwrap_or_default();
+            error(hbs_schema::human_text!(
+                "Device lock owner changed · {session}",
+                "장비 잠금 소유자가 바뀜 · {session}"
+            ))
+        }
     }
 }
 

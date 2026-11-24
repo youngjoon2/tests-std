@@ -56,6 +56,11 @@ pub const PROGRAM: Limits = Limits {
 /// Put this first in a test that starts a process; `name` is the test's full libtest name.
 /// True on the supervising side: the test returns at once.
 pub fn supervised(name: &str) -> bool {
+    assert_eq!(
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean),
+        Ok(()),
+        "Korean library transcript"
+    );
     supervise(name, LIMITS) == Role::Supervisor
 }
 
@@ -68,7 +73,7 @@ pub fn supervised(name: &str) -> bool {
 /// form `%LOCALAPPDATA%\hbstudio\packs` and prints no path of this PC (AGENTS 4).
 pub fn run_hbs(hbs: &Path, args: &[OsString], cwd: &Path) -> Bounded {
     assert_user_place_holds_nothing();
-    run_bounded(hbs, args, cwd, b"", PROGRAM)
+    run_bounded(hbs, &korean_args(args), cwd, b"", PROGRAM)
 }
 
 /// The user pack place of this PC (`hbs_files::app_places`, the one `hbs.exe` reads) holds no
@@ -395,4 +400,12 @@ pub fn archived_header(header: &str) -> String {
         "expected exactly the historical std pack"
     );
     header.replacen(then, now, 1)
+}
+
+/// Select the language used by the original hand-written console transcripts.
+pub(crate) fn korean_args(args: &[OsString]) -> Vec<OsString> {
+    [OsString::from("--lang"), OsString::from("ko")]
+        .into_iter()
+        .chain(args.iter().cloned())
+        .collect()
 }

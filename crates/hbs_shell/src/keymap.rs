@@ -113,6 +113,7 @@ pub fn install_keymap(cx: &mut App) {
 actions!(
     hbs_shell,
     [
+        SwitchTestFormat,
         DebugContinue,
         DebugPause,
         ToggleBreakpoint,
@@ -121,6 +122,7 @@ actions!(
         DebugOut
     ]
 );
+pub const TEST_FORMAT_KEY: &str = "ctrl-alt-v";
 pub const DEBUG_COMMANDS: [(&str, &str, &str); 6] = [
     ("f5", "shell.debug.continue", "디버그: 계속"),
     ("f6", "shell.debug.pause", "디버그: 일시 정지"),
@@ -131,6 +133,7 @@ pub const DEBUG_COMMANDS: [(&str, &str, &str); 6] = [
 ];
 pub fn install_debug_keymap(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new(TEST_FORMAT_KEY, SwitchTestFormat, Some("Shell")),
         KeyBinding::new(DEBUG_COMMANDS[0].0, DebugContinue, Some("Shell")),
         KeyBinding::new(DEBUG_COMMANDS[1].0, DebugPause, Some("Shell")),
         KeyBinding::new(DEBUG_COMMANDS[2].0, ToggleBreakpoint, Some("Shell")),

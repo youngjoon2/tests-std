@@ -44,6 +44,7 @@ impl SourceView {
         self.debug_rows.clone()
     }
     pub(super) fn refresh_debug_gutter(&mut self, cx: &mut Context<Self>) {
+        let lang = crate::model_language(self.appearance.read(cx).snapshot().language);
         let id = self.document;
         let docs = self.services.documents().read(cx);
         let Some(doc) = docs.snapshot(id) else {
@@ -147,15 +148,20 @@ impl SourceView {
                 }
             };
             for bp in rows.iter() {
-                if let Some(why) = bp.target.reason() {
+                if let Some(why) = bp.target.reason_in(lang) {
                     notes.push(match bp.row {
-                        Some(r) => format!("줄 {} · {why}", r + 1),
+                        Some(r) => hbs_schema::human_format!(
+                            lang,
+                            "Line {} · {why}",
+                            "줄 {} · {why}",
+                            r + 1
+                        ),
                         None => why.into(),
                     });
                 }
             }
             if let Some(reason) = reason {
-                notes.push(reason.to_string());
+                notes.push(reason.message_in(lang));
             }
             let note = (!notes.is_empty()).then(|| notes.join(" · "));
             (Arc::new(marks), row, rows, note)

@@ -22,6 +22,10 @@ impl Fault {
         self.detail = detail;
         self
     }
+    /// Preserve the original, bounded JSON-RPC parser excerpt as bytes.
+    pub fn with_excerpt(self, excerpt: &[u8]) -> Self {
+        self.detail(json!({"excerpt":excerpt}))
+    }
     pub fn invalid() -> Self {
         Self::new(-32602, "invalid_params")
     }

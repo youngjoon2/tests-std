@@ -36,6 +36,7 @@ fn the_window_waits_for_the_ui_state_only_and_the_shell_is_drawn_while_the_folde
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-launch");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_project();
     let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
     assert_eq!(h.read(|assembly, _| assembly.main_window()), None);
@@ -92,7 +93,7 @@ fn unknown_app_folders_open_the_window_with_one_notice_and_the_settings_item_una
         notices(&h),
         [(
             NoticeLevel::Error,
-            "앱 폴더를 알 수 없음: 시스템 오류 5 · Roaming AppData: EXAMPLE 거부".to_owned()
+            "App folder unavailable: system error 5 · Roaming AppData: EXAMPLE 거부".to_owned()
         )]
     );
     let status = h.status();
@@ -100,7 +101,7 @@ fn unknown_app_folders_open_the_window_with_one_notice_and_the_settings_item_una
     assert_eq!(settings.kind, StatusKind::SettingsUnavailable);
     assert_eq!(
         settings.text,
-        "쓸 수 없음(설정 폴더를 알 수 없음: 시스템 오류 5)"
+        "Unavailable (Settings folder unavailable: system error 5)"
     );
     assert_eq!(status.message.unwrap().kind, StatusKind::NoticeError);
     assert_eq!(
@@ -118,7 +119,7 @@ fn a_system_without_the_known_folder_call_is_named(cx: &mut TestAppContext) {
         notices(&h),
         [(
             NoticeLevel::Error,
-            "앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음".to_owned()
+            "App folder unavailable: the system does not provide an app folder location".to_owned()
         )]
     );
 }
@@ -128,6 +129,7 @@ fn a_system_without_the_known_folder_call_is_named(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_rejected_ui_state_file_opens_the_default_layout_and_is_one_notice(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-rejected");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write(&scratch.ui_state_file(), include_bytes!("data/broken.json"));
     let h = launch(cx, &scratch);
     let kept = scratch.folders().local.join("ui-state.rejected-1.json");
@@ -156,6 +158,7 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-layout");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write(
         &scratch.ui_state_file(),
         include_bytes!("data/refused_layout.json"),

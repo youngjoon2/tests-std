@@ -38,8 +38,8 @@ pub use finder::{
     FinderItem, FinderSpec,
 };
 pub use keymap::{
-    DEBUG_COMMANDS, KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, install_debug_keymap,
-    install_keymap,
+    DEBUG_COMMANDS, KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, TEST_FORMAT_KEY,
+    install_debug_keymap, install_keymap,
 };
 pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};

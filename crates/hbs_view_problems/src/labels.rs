@@ -15,3 +15,16 @@ pub const SEVERITIES: [(Severity, &str, Icon); 4] = [
     (Severity::Unresolved, "풀리지 않음", Icon::Error),
     (Severity::Hint, "힌트", Icon::Info),
 ];
+
+pub(crate) fn layer_name(index: usize, lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label(
+        ["Text", "Registry", "DUT profile and bench"][index],
+        LAYERS[index].1,
+    )
+}
+pub(crate) fn severity_name(index: usize, lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label(
+        ["Problem", "Warning", "Unresolved", "Hint"][index],
+        SEVERITIES[index].1,
+    )
+}

@@ -21,6 +21,7 @@ use crate::support::{moved, moved_condition, range, unheld};
 /// The finding `parse_condition` gives: every one is a syntax error without data.
 fn finding(kind: ScriptKind, start: usize, end: usize) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Syntax,
         kind: DiagnosticKind(kind.as_str()),

@@ -20,12 +20,27 @@ pub struct ReviewRow {
     pub name: SharedString,
     pub before: SharedString,
     pub after: SharedString,
-    pub notes: Arc<[(Caption, SharedString)]>,
+    pub notes: Arc<[(Caption, [SharedString; 2])]>,
     pub selectable: bool,
     pub stale: bool,
     pub individual: bool,
 }
-fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
+pub fn refusal_message(reason: &ReviewRefusal) -> crate::HostMessage {
+    crate::HostMessage::render(|lang| {
+        let (caption, raw) = refusal_in(reason, lang);
+        if raw.is_empty() {
+            lang.text(caption).to_owned()
+        } else {
+            format!("{} · {raw}", lang.text(caption))
+        }
+    })
+}
+fn refusal(reason: &ReviewRefusal) -> (Caption, [SharedString; 2]) {
+    let (caption, en) = refusal_in(reason, crate::Language::English);
+    let (_, ko) = refusal_in(reason, crate::Language::Korean);
+    (caption, [en.into(), ko.into()])
+}
+fn refusal_in(reason: &ReviewRefusal, lang: crate::Language) -> (Caption, String) {
     use ReviewRefusal as R;
     let (caption, raw) = match reason {
         R::Comparison(_) => (
@@ -52,17 +67,29 @@ fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
             Caption::new("Protected bench data", "보호된 벤치 정보"),
             String::new(),
         ),
-        R::Unresolved(failures) => (StatusWord::Unresolved.phrase(), failures.join("\n")),
+        R::Unresolved(failures) => (
+            StatusWord::Unresolved.phrase(),
+            failures
+                .iter()
+                .map(|m| m.text(lang))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         R::Syntax(failures) => (
             Caption::new("Invalid script syntax", "스크립트 문법 오류"),
-            failures.join("\n"),
+            failures
+                .iter()
+                .map(|m| m.text(lang))
+                .collect::<Vec<_>>()
+                .join("\n"),
         ),
+        R::Explained(caption, raw) => (*caption, raw.clone()),
         R::NoAnalysis(raw) => (
             Caption::new(
                 "Unavailable (analysis unavailable)",
                 "쓸 수 없음(검사할 수 없음)",
             ),
-            raw.clone(),
+            raw.text(lang).to_owned(),
         ),
         R::DifferentParent => (
             Caption::new("Different parent in the proposal", "사본과 소속이 다름"),
@@ -82,7 +109,7 @@ fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
             String::new(),
         ),
     };
-    (caption, raw.into())
+    (caption, raw)
 }
 fn risk(kind: ImpactKind) -> Caption {
     match kind {
@@ -134,7 +161,7 @@ impl ReviewSnapshot {
             let row = |unit,
                        before: SharedString,
                        after: SharedString,
-                       notes: Vec<(Caption, SharedString)>,
+                       notes: Vec<(Caption, [SharedString; 2])>,
                        selectable,
                        individual| ReviewRow {
                 file,
@@ -202,18 +229,19 @@ impl ReviewSnapshot {
                             "Changes what simulation proves",
                             "시뮬레이션 실행이 증명하는 것을 바꾼다",
                         ),
-                        "".into(),
+                        ["".into(), "".into()],
                     ));
                 }
                 match &fragment.assessment {
                     Err(error) => notes.push(refusal(error)),
                     Ok(a) => {
                         individual = !a.risks.is_empty();
-                        notes.extend(
-                            a.risks
-                                .iter()
-                                .map(|r| (risk(r.kind), r.subject.clone().into())),
-                        );
+                        notes.extend(a.risks.iter().map(|r| {
+                            (
+                                risk(r.kind),
+                                std::array::from_fn(|_| r.subject.clone().into()),
+                            )
+                        }));
                     }
                 }
                 rows.push(row(

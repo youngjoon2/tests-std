@@ -112,6 +112,15 @@ impl Shell {
         }
     }
 
+    /// The opaque active body for headless frame inspection.
+    #[cfg(feature = "fixtures")]
+    pub fn subview_body_for_test(&self, tab: &TabId) -> Option<gpui::AnyView> {
+        match &self.documents[self.position(tab)?].body {
+            OpenBody::Subviews(views) => Some(views.active().view.clone()),
+            OpenBody::View { .. } => None,
+        }
+    }
+
     /// The body of the active tab `tab` with subviews (55.4 item 3): the switch strip at the
     /// top, one kit button per subview in strip order, the shown one selected; below it the
     /// shown subview alone. The hidden subviews are not drawn. Both parts carry the probes of

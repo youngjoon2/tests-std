@@ -11,6 +11,7 @@ fn the_form_edits_the_same_source_and_only_the_written_value_changes_on_disk(
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("stage3-form");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_stage3_project();
     let mut h = start_scenario(cx, &scratch, None);
     let file = "tests/form.hbt";

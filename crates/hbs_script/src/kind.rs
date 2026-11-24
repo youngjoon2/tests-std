@@ -245,38 +245,111 @@ impl PlainKind {
     ///
     /// Every plain kind has one sentence. The match is exhaustive, so a plain kind added to the
     /// type gets its sentence here.
-    fn message(self) -> &'static str {
+    fn phrase(self) -> hbs_schema::language::Phrase {
+        use hbs_schema::language::Phrase;
         match self {
-            PlainKind::VersionUnknown => "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
-            PlainKind::TitleDuplicate => "파일의 앞선 테스트와 제목이 같다",
-            PlainKind::SectionOrder => "이 줄은 형제 줄 사이에서 놓일 순서가 아니다",
-            PlainKind::UnknownKeyword => "줄 머리가 키워드도 `역할.동작`도 아니다",
-            PlainKind::NumberInvalid => "형식이 받지 않는 수다",
-            PlainKind::LineInvalid => "줄이 그 머리의 꼴에 맞지 않는다",
-            PlainKind::TabInIndent => "들여쓰기에 탭이 있다. 들여쓰기는 공백으로만 쓴다",
-            PlainKind::TabInLine => "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)",
-            PlainKind::SpaceNotAscii => "ASCII가 아닌 공백이 따옴표 밖에 있다",
-            PlainKind::QuoteNotAscii => "ASCII가 아닌 따옴표가 따옴표 밖에 있다",
-            PlainKind::ConflictMarker => "병합 충돌 표식이 남아 있다",
-            PlainKind::IndentNotMultiple => "들여쓰기가 파일의 들여쓰기 단위의 배수가 아니다",
-            PlainKind::IndentJump => "들여쓰기가 윗줄보다 두 단계 이상 깊다",
-            PlainKind::OrphanIndent => {
-                "이 줄이 속할 윗줄이 없다(윗줄이 주석이거나 오류다). 다른 블록에 붙이지 않았다."
+            PlainKind::VersionUnknown => Phrase::new(
+                "Unknown HBT version. Supported version: 1.",
+                "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
+            ),
+            PlainKind::TitleDuplicate => Phrase::new(
+                "A previous test in this file has the same title.",
+                "파일의 앞선 테스트와 제목이 같다",
+            ),
+            PlainKind::SectionOrder => Phrase::new(
+                "This line is out of order among its siblings.",
+                "이 줄은 형제 줄 사이에서 놓일 순서가 아니다",
+            ),
+            PlainKind::UnknownKeyword => Phrase::new(
+                "Expected a keyword or role.action at the start of the line.",
+                "줄 머리가 키워드도 `역할.동작`도 아니다",
+            ),
+            PlainKind::NumberInvalid => Phrase::new("Invalid number.", "형식이 받지 않는 수다"),
+            PlainKind::LineInvalid => Phrase::new(
+                "The line does not match the syntax of its keyword.",
+                "줄이 그 머리의 꼴에 맞지 않는다",
+            ),
+            PlainKind::TabInIndent => Phrase::new(
+                "Use spaces for indentation.",
+                "들여쓰기에 탭이 있다. 들여쓰기는 공백으로만 쓴다",
+            ),
+            PlainKind::TabInLine => Phrase::new(
+                "Replace the tab between tokens with a space. (Quick fix)",
+                "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)",
+            ),
+            PlainKind::SpaceNotAscii => Phrase::new(
+                "Non-ASCII whitespace outside a quoted string.",
+                "ASCII가 아닌 공백이 따옴표 밖에 있다",
+            ),
+            PlainKind::QuoteNotAscii => Phrase::new(
+                "Non-ASCII quotation mark outside a quoted string.",
+                "ASCII가 아닌 따옴표가 따옴표 밖에 있다",
+            ),
+            PlainKind::ConflictMarker => Phrase::new(
+                "An unresolved merge marker remains.",
+                "병합 충돌 표식이 남아 있다",
+            ),
+            PlainKind::IndentNotMultiple => Phrase::new(
+                "Indentation must be a multiple of the file's indentation width.",
+                "들여쓰기가 파일의 들여쓰기 단위의 배수가 아니다",
+            ),
+            PlainKind::IndentJump => Phrase::new(
+                "Indentation increases by more than one level.",
+                "들여쓰기가 윗줄보다 두 단계 이상 깊다",
+            ),
+            PlainKind::OrphanIndent => Phrase::new(
+                "The parent line is a comment or has an error. This line has no parent.",
+                "이 줄이 속할 윗줄이 없다(윗줄이 주석이거나 오류다). 다른 블록에 붙이지 않았다.",
+            ),
+            PlainKind::ChildNotAllowed => Phrase::new(
+                "This line is not allowed here.",
+                "이 자리는 이 줄을 받지 않는다",
+            ),
+            PlainKind::AlwaysNeedsWindow => {
+                Phrase::new("Use always inside a window.", "`always`는 창 안에만 쓴다")
             }
-            PlainKind::ChildNotAllowed => "이 자리는 이 줄을 받지 않는다",
-            PlainKind::AlwaysNeedsWindow => "`always`는 창 안에만 쓴다",
-            PlainKind::EmptyWindow => "창 아래에 줄이 없다",
-            PlainKind::UnitNotAscii => "단위에 ASCII가 아닌 글자가 있다",
-            PlainKind::UnitOnRadix => "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
-            PlainKind::EscapeInvalid => "글의 탈출이 형식에 없다",
-            PlainKind::ThenReserved => "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
-            PlainKind::NeverNeedsWindow => "`never`는 창 안에만 쓴다",
-            PlainKind::HoldNeedsWindow => "`for`로 머무름을 보는 `expect`는 창 안에만 쓴다",
-            PlainKind::HoldNotAllowed => "`always`와 `never`에는 `for`를 쓰지 않는다",
-            PlainKind::EmptyBlock => "본문이 비었다",
-            PlainKind::StepInStep => "`step` 안에 `step`을 쓰지 않는다",
-            PlainKind::IdDuplicate => "파일의 앞선 테스트와 `id`가 같다",
-            PlainKind::DepthLimit => "줄이 너무 깊다. 이 줄과 그 아래의 줄은 읽지 않았다",
+            PlainKind::EmptyWindow => {
+                Phrase::new("The window has no child lines.", "창 아래에 줄이 없다")
+            }
+            PlainKind::UnitNotAscii => Phrase::new(
+                "A unit contains a non-ASCII character.",
+                "단위에 ASCII가 아닌 글자가 있다",
+            ),
+            PlainKind::UnitOnRadix => Phrase::new(
+                "Hexadecimal and binary numbers cannot carry units.",
+                "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
+            ),
+            PlainKind::EscapeInvalid => {
+                Phrase::new("Unknown string escape.", "글의 탈출이 형식에 없다")
+            }
+            PlainKind::ThenReserved => Phrase::new(
+                "The word then is reserved for ordered expectations.",
+                "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
+            ),
+            PlainKind::NeverNeedsWindow => {
+                Phrase::new("Use never inside a window.", "`never`는 창 안에만 쓴다")
+            }
+            PlainKind::HoldNeedsWindow => Phrase::new(
+                "An expect with a hold duration requires a window.",
+                "`for`로 머무름을 보는 `expect`는 창 안에만 쓴다",
+            ),
+            PlainKind::HoldNotAllowed => Phrase::new(
+                "A for duration is not supported on always or never.",
+                "`always`와 `never`에는 `for`를 쓰지 않는다",
+            ),
+            PlainKind::EmptyBlock => Phrase::new("The block has no body.", "본문이 비었다"),
+            PlainKind::StepInStep => Phrase::new(
+                "A step cannot contain another step.",
+                "`step` 안에 `step`을 쓰지 않는다",
+            ),
+            PlainKind::IdDuplicate => Phrase::new(
+                "A previous test in this file has the same id.",
+                "파일의 앞선 테스트와 `id`가 같다",
+            ),
+            PlainKind::DepthLimit => Phrase::new(
+                "Nesting limit exceeded. This line and its children could not be read.",
+                "줄이 너무 깊다. 이 줄과 그 아래의 줄은 읽지 않았다",
+            ),
         }
     }
 }
@@ -286,11 +359,15 @@ impl PlainKind {
 pub(crate) fn diagnostic(plain: PlainKind, range: ByteRange) -> Diagnostic {
     let kind = plain.kind();
     Diagnostic {
+        translation: Some((
+            hbs_schema::language::Language::English,
+            plain.phrase().english.into(),
+        )),
         severity: kind.severity(),
         layer: kind.layer(),
         kind: DiagnosticKind(kind.as_str()),
         range,
-        message: plain.message().to_owned(),
+        message: plain.phrase().korean.to_owned(),
         data: DiagnosticData::None,
     }
 }
@@ -301,6 +378,7 @@ pub(crate) fn diagnostic(plain: PlainKind, range: ByteRange) -> Diagnostic {
 pub(crate) fn window_not_attached(range: ByteRange, above: &str) -> Diagnostic {
     let kind = ScriptKind::WindowNotAttached;
     Diagnostic {
+        translation: Some((hbs_schema::language::Language::English, format!("This within opens after `{above}` finishes. Intervening events are excluded. Indent the window to observe from `{above}`. (Quick fix)").into())),
         severity: kind.severity(),
         layer: kind.layer(),
         kind: DiagnosticKind(kind.as_str()),

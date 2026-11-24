@@ -73,12 +73,12 @@ impl RunServices {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunPanelError {
-    Unavailable(Arc<str>),
+    Unavailable(hbs_schema::language::LocalizedText),
 }
 impl fmt::Display for RunPanelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+            Self::Unavailable(_) => f.write_str(&self.text(hbs_ui::UiLanguage::Korean)),
         }
     }
 }
@@ -123,6 +123,7 @@ pub struct ScopeChoice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunSettingsFrame {
+    language: hbs_ui::UiLanguage,
     pub debug: bool,
     pub pause_on_failure: bool,
     pub choices: Option<Arc<[ScopeChoice]>>,
@@ -141,9 +142,10 @@ pub enum RunSettingsEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunPanelEvent {
     Settings,
-    Notice(SharedString),
+    Notice(hbs_schema::language::LocalizedText),
 }
 fn label(
+    lang: hbs_ui::UiLanguage,
     text: impl Into<SharedString>,
     icon: hbs_ui::icons::Icon,
     appearance: &Entity<hbs_ui::UiAppearance>,
@@ -159,7 +161,11 @@ fn label(
     match StatusLabel::new(text, icon, tone, appearance.clone()) {
         Ok(label) => label.into_any_element(),
         Err(reason) => gpui::div()
-            .child(format!("쓸 수 없음({reason})"))
+            .child(hbs_ui::ui_format!(
+                lang,
+                "Unavailable ({reason})",
+                "쓸 수 없음({reason})"
+            ))
             .into_any_element(),
     }
 }
@@ -171,3 +177,25 @@ mod review;
 mod settings;
 pub use panel::{RunPanel, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};
+
+fn words<T: AsRef<str>>(
+    render: impl Fn(hbs_ui::UiLanguage) -> T,
+) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText {
+        english: render(hbs_ui::UiLanguage::English).as_ref().to_owned(),
+        korean: render(hbs_ui::UiLanguage::Korean).as_ref().to_owned(),
+    }
+}
+fn model_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
+    match lang {
+        hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
+    }
+}
+impl RunPanelError {
+    pub fn text(&self, lang: hbs_ui::UiLanguage) -> String {
+        let Self::Unavailable(value) = self;
+        let reason = value.text(model_language(lang));
+        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+    }
+}

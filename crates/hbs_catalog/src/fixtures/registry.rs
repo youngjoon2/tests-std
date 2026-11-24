@@ -419,6 +419,7 @@ pub fn registry_unit_conflict() -> Registry {
         problem: PartProblem::Findings {
             file: TYPE_FILE.to_owned(),
             diagnostics: vec![Diagnostic {
+                translation: None,
                 severity: Severity::Error,
                 layer: Layer::Syntax,
                 kind: DiagnosticKind("unit-unknown"),
@@ -599,6 +600,7 @@ fn unit_pack_part(
         place: PackPlace::Project,
         folder: id.to_owned(),
         manifest: Some(ManifestPart {
+            csv_map: None,
             id: type_name(id),
             version: "1.0.0".to_owned(),
             license: "LicenseRef-example".to_owned(),

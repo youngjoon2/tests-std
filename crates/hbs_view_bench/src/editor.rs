@@ -38,18 +38,26 @@ impl TreeSource for Fields {
         (i < self.len()).then_some(i)
     }
 }
-fn prepare(form: &BenchForm) -> Fields {
+fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm) -> Fields {
     let mut rows: Vec<TreeRow> = form
         .fields
         .iter()
         .enumerate()
         .map(|(i, f)| {
             let origin = match &f.state {
-                BenchFieldState::Written => "벤치 파일".into(),
-                BenchFieldState::Default => "드라이버 기본값".into(),
-                BenchFieldState::Missing => "설정 안 함".into(),
-                BenchFieldState::Undeclared => "선언 없음".into(),
-                BenchFieldState::Invalid(reason) => format!("쓸 수 없음({reason})"),
+                BenchFieldState::Written => hbs_schema::language::StatusWord::BenchFile
+                    .label_with(lang.labels())
+                    .into(),
+                BenchFieldState::Default => lang.label("Driver default", "드라이버 기본값").into(),
+                BenchFieldState::Missing => hbs_schema::language::StatusWord::Unset
+                    .label_with(lang.labels())
+                    .into(),
+                BenchFieldState::Undeclared => hbs_schema::language::StatusWord::NoDeclaration
+                    .label_with(lang.labels())
+                    .into(),
+                BenchFieldState::Invalid(reason) => {
+                    hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+                }
             };
             let mut detail = match &f.value {
                 Some(value) => format!("{value} · {origin}"),
@@ -84,7 +92,7 @@ fn prepare(form: &BenchForm) -> Fields {
         rows.push(TreeRow {
             id: rows.len().to_string().into(),
             depth: 0,
-            label: format!("{} · 드라이버", device.as_str()).into(),
+            label: hbs_ui::ui_format!(lang, "{} · Driver", "{} · 드라이버", device.as_str()).into(),
             detail: Some(driver.clone().into()),
             expanded: None,
             icon: Some(Icon::Info),
@@ -130,12 +138,20 @@ impl BenchEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let lang = look.read(cx).snapshot().language;
         let BenchEditorServices {
             documents,
             registries,
             station,
         } = services;
-        let tree = cx.new(|cx| Tree::new("설정 항목 없음", look.clone(), tab, cx));
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No settings", "설정 항목 없음"),
+                look.clone(),
+                tab,
+                cx,
+            )
+        });
         let input =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
         cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
@@ -179,6 +195,34 @@ impl BenchEditor {
             }
         })
         .detach();
+        let mut last = look.read(cx).snapshot().language;
+        cx.observe(&look, move |editor, look, cx| {
+            let lang = look.read(cx).snapshot().language;
+            if lang != last {
+                last = lang;
+                editor.tree.update(cx, |t, cx| {
+                    t.set_empty_label(lang.label("No settings", "설정 항목 없음"), cx)
+                });
+                if let Some(form) = editor.form.clone() {
+                    let epoch = editor.epoch.clone();
+                    let task = cx.background_spawn(async move { prepare(lang, &form) });
+                    cx.spawn(async move |v, cx| {
+                        let rows = task.await;
+                        let _ = v.update(cx, |v, cx| {
+                            if Rc::ptr_eq(&epoch, &v.epoch)
+                                && v.look.read(cx).snapshot().language == lang
+                            {
+                                v.tree.update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                            }
+                        });
+                    })
+                    .detach();
+                } else {
+                    editor.refresh(cx);
+                }
+            }
+        })
+        .detach();
         let mut editor = Self {
             documents,
             id,
@@ -207,24 +251,33 @@ impl BenchEditor {
         });
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let epoch = Rc::new(());
         self.epoch = epoch.clone();
         self.clear(cx);
         let Some(doc) = self.documents.read(cx).snapshot(self.id) else {
-            self.message = Some("문서가 닫힘".into());
+            self.message = Some(lang.label("Document closed", "문서가 닫힘").into());
             cx.notify();
             return;
         };
         let state = self.registries.read(cx).state();
         let RegistryState::Ready(ready) = state.as_ref() else {
-            self.message = Some("찾는 중".into());
+            self.message = Some(lang.label("Searching", "찾는 중").into());
             cx.notify();
             return;
         };
         let ready = ready.clone();
         let work = cx.background_spawn(async move {
-            BenchForm::read(doc, &ready).map(|form| {
-                let rows = prepare(&form);
+            BenchForm::read(
+                doc,
+                &ready,
+                lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                ),
+            )
+            .map(|form| {
+                let rows = prepare(lang, &form);
                 (form, rows)
             })
         });
@@ -264,6 +317,7 @@ impl BenchEditor {
         self.tree.read(cx).frame()
     }
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let Some(form) = &self.form else { return };
         if !self.current(form, cx) {
             return;
@@ -287,7 +341,9 @@ impl BenchEditor {
                 .collect();
             let menu = cx.new(|cx| {
                 hbs_ui::menu::Menu::new(
-                    f.value.clone().unwrap_or_else(|| "값 선택".into()),
+                    f.value
+                        .clone()
+                        .unwrap_or_else(|| lang.label("Select value", "값 선택").into()),
                     entries,
                     self.look.clone(),
                     self.menu_tab,
@@ -309,15 +365,24 @@ impl BenchEditor {
         let result = self.input.update(cx, |input, cx| {
             input.set_value(f.value.as_deref().unwrap_or(""), window, cx)
         });
-        self.message = result.err().map(|e| format!("편집 입력 · {e}").into());
+        self.message = result
+            .err()
+            .map(|e| hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into());
         cx.notify();
     }
     pub fn apply(&mut self, value: String, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
         let Some((form, index)) = self.form.clone().zip(self.selected) else {
             return;
         };
         if !self.writable(cx) || !self.current(&form, cx) {
-            self.message = Some("쓸 수 없음(안전 항목 읽기 전용 또는 문서가 낡음)".into());
+            self.message = Some(
+                lang.label(
+                    "Unavailable (safety fields are read-only or the document is stale)",
+                    "쓸 수 없음(안전 항목 읽기 전용 또는 문서가 낡음)",
+                )
+                .into(),
+            );
             cx.notify();
             return;
         }
@@ -327,7 +392,13 @@ impl BenchEditor {
             let patch = work.await;
             let _ = this.update(cx, |this, cx| {
                 if !this.writable(cx) || !this.current(&form, cx) {
-                    this.message = Some("쓸 수 없음(편집 중 벤치 또는 문서가 바뀜)".into());
+                    this.message = Some(
+                        lang.label(
+                            "Unavailable (the edited bench or document changed)",
+                            "쓸 수 없음(편집 중 벤치 또는 문서가 바뀜)",
+                        )
+                        .into(),
+                    );
                     cx.notify();
                     return;
                 }
@@ -343,7 +414,16 @@ impl BenchEditor {
                             )
                         })
                         .map(|_| ())
-                        .map_err(|e| hbs_workspace::edit_failure_text(&e).to_owned())
+                        .map_err(|e| {
+                            hbs_workspace::edit_failure_text_in(
+                                &e,
+                                lang.select(
+                                    hbs_workspace::Language::English,
+                                    hbs_workspace::Language::Korean,
+                                ),
+                            )
+                            .to_owned()
+                        })
                 });
                 this.message = result.err().map(Into::into);
                 cx.notify();
@@ -354,24 +434,25 @@ impl BenchEditor {
 }
 impl Render for BenchEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.look.read(cx).snapshot().language;
         let writable = self.writable(cx);
         let doc = self.documents.read(cx).snapshot(self.id);
         let mut controls = div().flex().flex_wrap();
         for (i, (id, label, enabled)) in [
-            ("bench-file", "파일 열기", true),
+            ("bench-file", lang.label("Open file", "파일 열기"), true),
             (
                 "bench-undo",
-                "되돌리기",
+                lang.label("Undo", "되돌리기"),
                 writable && doc.as_ref().is_some_and(|s| s.can_undo),
             ),
             (
                 "bench-redo",
-                "다시 하기",
+                lang.label("Redo", "다시 하기"),
                 writable && doc.as_ref().is_some_and(|s| s.can_redo),
             ),
             (
                 "bench-save",
-                "저장",
+                lang.label("Save", "저장"),
                 writable && doc.as_ref().is_some_and(|s| s.dirty && s.saving.is_none()),
             ),
         ]
@@ -391,18 +472,31 @@ impl Render for BenchEditor {
                             if !this.writable(cx) {
                                 return;
                             }
-                            let result =
-                                this.documents.update(cx, |d, cx| match i {
-                                    1 => d.undo(this.id, cx).map(|_| ()).map_err(|e| {
-                                        hbs_workspace::edit_failure_text(&e).to_owned()
-                                    }),
-                                    2 => d.redo(this.id, cx).map(|_| ()).map_err(|e| {
-                                        hbs_workspace::edit_failure_text(&e).to_owned()
-                                    }),
-                                    _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
-                                        hbs_workspace::document_words::save_cause_text(&e)
-                                    }),
-                                });
+                            let result = this.documents.update(cx, |d, cx| match i {
+                                1 => d.undo(this.id, cx).map(|_| ()).map_err(|e| {
+                                    hbs_workspace::edit_failure_text_in(
+                                        &e,
+                                        lang.select(
+                                            hbs_workspace::Language::English,
+                                            hbs_workspace::Language::Korean,
+                                        ),
+                                    )
+                                    .to_owned()
+                                }),
+                                2 => d.redo(this.id, cx).map(|_| ()).map_err(|e| {
+                                    hbs_workspace::edit_failure_text_in(
+                                        &e,
+                                        lang.select(
+                                            hbs_workspace::Language::English,
+                                            hbs_workspace::Language::Korean,
+                                        ),
+                                    )
+                                    .to_owned()
+                                }),
+                                _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
+                                    hbs_workspace::document_words::save_cause_text(&e)
+                                }),
+                            });
                             this.message = result.err().map(Into::into);
                             cx.notify();
                         });
@@ -428,7 +522,7 @@ impl Render for BenchEditor {
                     root.child(self.input.clone())
                 };
             } else {
-                root = root.child("읽기 전용");
+                root = root.child(lang.label("Read-only", "읽기 전용"));
             }
         }
         root

@@ -41,7 +41,13 @@ pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Projec
 pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliError> {
     let folder = &pack.found.folder;
     if folder == &absolute(install.packs())?.join(pack.manifest.id.as_str()) {
-        return Err(bad(folder, "제품 팩은 설치 확인 표로만 확인한다"));
+        return Err(bad(
+            folder,
+            crate::presentation::label(
+                "Product packs are verified against the installation manifest",
+                "제품 팩은 설치 확인 표로만 확인한다",
+            ),
+        ));
     }
     if let Some(user) = install.user_packs()
         && folder
@@ -58,7 +64,10 @@ pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliErro
     }
     Err(bad(
         folder,
-        "사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님",
+        crate::presentation::label(
+            "Folder is outside the user and project pack locations",
+            "사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님",
+        ),
     ))
 }
 
@@ -115,31 +124,45 @@ fn enable_inner(
     {
         return Err(bad(
             &request.folder,
-            "인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 선언이 없으면 경로를 받지 않음",
+            crate::presentation::label(
+                "A declared interpreter requires one explicit absolute path. A pack without an interpreter declaration accepts no path",
+                "인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 선언이 없으면 경로를 받지 않음",
+            ),
         ));
     }
     line(
         out,
-        format!(
+        crate::console_format!(
+            "Pack {} {}",
             "팩 {} {}",
             pack.manifest.id.as_str(),
             version(pack.manifest.version)
         ),
     )?;
-    line(out, format!("라이선스: {}", pack.manifest.license))?;
+    line(
+        out,
+        crate::console_format!("License: {}", "라이선스: {}", pack.manifest.license),
+    )?;
     if runs.is_empty() {
-        line(out, "코드 없음")?;
+        line(out, crate::presentation::label("No code", "코드 없음"))?;
     }
     for run in &runs {
-        line(out, format!("실행 선언: {run:?}"))?;
+        line(
+            out,
+            crate::console_format!("Execution declaration: {run:?}", "실행 선언: {run:?}"),
+        )?;
     }
     if let Some(path) = &request.interpreter {
-        line(out, format!("인터프리터: {}", path.display()))?;
+        line(
+            out,
+            crate::console_format!("Interpreter: {}", "인터프리터: {}", path.display()),
+        )?;
     }
     for driver in &pack.manifest.drivers {
         line(
             out,
-            format!(
+            crate::console_format!(
+                "Driver {} transports: {}",
                 "드라이버 {} 통신 수단: {}",
                 driver.id.as_str(),
                 driver
@@ -154,22 +177,41 @@ fn enable_inner(
     for (name, file) in &pack.files {
         line(out, format!("file {name} {}", file.digest.as_str()))?;
     }
-    line(out, format!("팩 해시: {}", pack.digest.as_str()))?;
     line(
         out,
-        "해시 범위 밖: 외부 코드, 인터프리터, 실제 장비. 샌드박스 없음",
+        crate::console_format!("Pack digest: {}", "팩 해시: {}", pack.digest.as_str()),
     )?;
     line(
         out,
-        format!("허용할 팩 id를 그대로 입력: {}", pack.manifest.id.as_str()),
+        crate::presentation::label(
+            "The digest excludes external code, the interpreter and physical equipment. No sandbox",
+            "해시 범위 밖: 외부 코드, 인터프리터, 실제 장비. 샌드박스 없음",
+        ),
     )?;
-    out.flush()
-        .map_err(|error| bad(&request.folder, format!("출력: {error}")))?;
+    line(
+        out,
+        crate::console_format!(
+            "Enter the exact pack ID to permit: {}",
+            "허용할 팩 id를 그대로 입력: {}",
+            pack.manifest.id.as_str()
+        ),
+    )?;
+    out.flush().map_err(|error| {
+        bad(
+            &request.folder,
+            crate::console_format!("Output: {error}", "출력: {error}"),
+        )
+    })?;
     let mut confirmation = Vec::new();
     input
         .take(4097)
         .read_until(b'\n', &mut confirmation)
-        .map_err(|error| bad(&request.folder, format!("확인 입력: {error}")))?;
+        .map_err(|error| {
+            bad(
+                &request.folder,
+                crate::console_format!("Confirmation input: {error}", "확인 입력: {error}"),
+            )
+        })?;
     if confirmation.len() > 4096 || confirmation.last() != Some(&b'\n') {
         return Ok(PackEnableCode::IdMismatch);
     }
@@ -184,7 +226,13 @@ fn enable_inner(
     }
     let current = read(&request.folder)?;
     if current.digest != pack.digest {
-        return Err(bad(&request.folder, "확인하는 동안 팩 바이트가 바뀜"));
+        return Err(bad(
+            &request.folder,
+            crate::presentation::label(
+                "Pack bytes changed during confirmation",
+                "확인하는 동안 팩 바이트가 바뀜",
+            ),
+        ));
     }
     MachineStore::open_writer(root.clone())
         .map_err(machine)?
@@ -197,7 +245,14 @@ fn enable_inner(
             interpreter: request.interpreter.clone(),
         })
         .map_err(machine)?;
-    line(out, format!("허용 기록: {}", pack.digest.as_str()))?;
+    line(
+        out,
+        crate::console_format!(
+            "Permission recorded: {}",
+            "허용 기록: {}",
+            pack.digest.as_str()
+        ),
+    )?;
     Ok(PackEnableCode::Enabled)
 }
 
@@ -230,7 +285,10 @@ fn list_inner(
     if let Some(folder) = &request.project
         && project.is_none()
     {
-        return Err(bad(folder, "프로젝트 파일 없음"));
+        return Err(bad(
+            folder,
+            crate::presentation::label("No project file", "프로젝트 파일 없음"),
+        ));
     }
     let places = hbs_files::PackPlaces {
         product: Some(absolute(install.packs())?),
@@ -245,13 +303,20 @@ fn list_inner(
     for part in &parts.packs {
         if let Some(manifest) = &part.manifest {
             let status = match part.state {
-                PackState::Product => "제품 자리(확인됨)",
-                PackState::ProductUnverified => "제품 자리(미검증)",
-                PackState::NotEnabled => "허용 안 됨",
-                PackState::Changed => "허용 뒤 바뀜",
-                PackState::Development => "개발 중",
+                PackState::Product => hbs_schema::language::StatusWord::ProductLocationVerified
+                    .text(crate::presentation::language()),
+                PackState::ProductUnverified => {
+                    hbs_schema::language::StatusWord::ProductLocationUnverified
+                        .text(crate::presentation::language())
+                }
+                PackState::NotEnabled => hbs_schema::language::StatusWord::NotPermitted
+                    .text(crate::presentation::language()),
+                PackState::Changed => hbs_schema::language::StatusWord::ChangedSinceApproval
+                    .text(crate::presentation::language()),
+                PackState::Development => hbs_schema::language::StatusWord::InDevelopment
+                    .text(crate::presentation::language()),
                 PackState::Enabled => hbs_schema::language::StatusWord::ExplicitlyPermitted
-                    .text(hbs_schema::language::Language::Korean),
+                    .text(crate::presentation::language()),
             };
             line(
                 out,
@@ -260,9 +325,11 @@ fn list_inner(
                     part.place.as_str(),
                     manifest.id.as_str(),
                     manifest.version,
-                    part.digest
-                        .as_ref()
-                        .map_or("제공 안 됨", |digest| digest.as_str())
+                    part.digest.as_ref().map_or(
+                        hbs_schema::language::StatusWord::NotProvided
+                            .text(crate::presentation::language()),
+                        |digest| digest.as_str()
+                    )
                 ),
             )?;
         }
@@ -271,7 +338,13 @@ fn list_inner(
     let mut failed = false;
     for problem in registry.problems() {
         failed |= !matches!(problem, hbs_catalog::RegistryProblem::PlaceNotRead { .. });
-        line(out, format!("hbs: 레지스트리 문제: {problem:?}"))?;
+        line(
+            out,
+            crate::console_format!(
+                "hbs: registry problem: {problem:?}",
+                "hbs: 레지스트리 문제: {problem:?}"
+            ),
+        )?;
     }
     Ok(if failed {
         PackListCode::Errored

@@ -1,0 +1,17 @@
+version = 1
+[[command]]
+names = ["SetExample"]
+kind = "action"
+type = "supply@1"
+member = "set"
+role = "param:device"
+params = { volts = "voltage", amps = "limit" }
+
+[[command]]
+names = ["ReadExample"]
+kind = "expect"
+type = "supply@1"
+member = "voltage"
+role = "fixed:main"
+observe = "level-end"
+params = { value = "expected" }

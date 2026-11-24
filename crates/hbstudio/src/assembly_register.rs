@@ -197,6 +197,9 @@ pub(super) struct Fixed {
     pub(super) no_packs: OneLine,
     pub(super) no_subviews: OneLine,
     pub(super) no_such_view: OneLine,
+    pub(super) format_id: hbs_shell::SubviewId,
+    pub(super) csv_label: OneLine,
+    pub(super) hbt_label: OneLine,
     pub(super) view_ids: [hbs_shell::SubviewId; 3],
     pub(super) view_labels: [OneLine; 3],
     pub(super) dut_finder: FinderId,
@@ -213,6 +216,7 @@ pub(super) struct Fixed {
 
 impl Fixed {
     pub(super) fn new() -> Result<Fixed, RegistrationError> {
+        let bilingual = |en, ko| OneLine::bilingual(en, ko).ok_or(RegistrationError::InvalidTitle);
         let line = |text: &'static str| OneLine::new(text).ok_or(RegistrationError::InvalidTitle);
         let view_id = |text: &'static str| {
             hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
@@ -222,17 +226,23 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
-            no_engine: line("엔진 자리를 모름")?,
-            running: line("실행 중")?,
-            no_folder: line(UNAVAILABLE_NO_FOLDER)?,
-            unreadable: line(EXPLORER_UNREADABLE)?,
-            no_settings_folder: line(UNAVAILABLE_NO_SETTINGS_FOLDER)?,
-            no_settings_file: line(UNAVAILABLE_NO_SETTINGS_FILE)?,
-            pending: line(UNAVAILABLE_PENDING)?,
-            no_document_tab: line(UNAVAILABLE_NO_DOCUMENT_TAB)?,
-            no_packs: line("팩 자리를 받지 않음")?,
-            no_subviews: line("탭에 하위 보기가 없음")?,
-            no_such_view: line("이 탭에 해당 보기가 없음")?,
+            no_engine: bilingual("Engine location unknown", "엔진 자리를 모름")?,
+            running: bilingual("Running", "실행 중")?,
+            no_folder: bilingual("No open folder", UNAVAILABLE_NO_FOLDER)?,
+            unreadable: bilingual("Cannot read folder", EXPLORER_UNREADABLE)?,
+            no_settings_folder: bilingual(
+                "Settings folder unknown",
+                UNAVAILABLE_NO_SETTINGS_FOLDER,
+            )?,
+            no_settings_file: bilingual("No settings file", UNAVAILABLE_NO_SETTINGS_FILE)?,
+            pending: bilingual("Searching", UNAVAILABLE_PENDING)?,
+            no_document_tab: bilingual("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)?,
+            no_packs: bilingual("Pack location unavailable", "팩 자리를 받지 않음")?,
+            no_subviews: bilingual("No subviews for this tab", "탭에 하위 보기가 없음")?,
+            no_such_view: bilingual("View unavailable for this tab", "이 탭에 해당 보기가 없음")?,
+            format_id: view_id("hbstudio.view.test-format")?,
+            csv_label: line("CSV")?,
+            hbt_label: line(".hbt")?,
             view_ids: [
                 view_id(crate::SUBVIEW_SOURCE)?,
                 view_id(crate::SUBVIEW_STEPS)?,
@@ -257,7 +267,7 @@ impl Fixed {
 
 /// The registrations (49.3 item 1, 49.11, 49.21, 49.22). `services` are the source services
 /// of the run, the ones every source view gets (49.23 item 1); the outline panel gets them too.
-const INTERACTION_COMMANDS: [(&str, &str, &str); 3] = [
+const INTERACTION_COMMANDS: [(&str, &str, &str); 6] = [
     (
         super::assist::CONVERSATION,
         "Conversation: Open",
@@ -273,6 +283,21 @@ const INTERACTION_COMMANDS: [(&str, &str, &str); 3] = [
         "Scenario: Edit structure",
         "시나리오: 구조 편집",
     ),
+    (
+        super::test_file::SWITCH,
+        "Switch test format",
+        "테스트 형식 전환",
+    ),
+    (
+        super::test_file::IMPORT,
+        "Import test file",
+        "테스트 파일 가져오기",
+    ),
+    (
+        super::test_file::EXPORT,
+        "Export test file",
+        "테스트 파일 내보내기",
+    ),
 ];
 pub(super) fn registry(
     models: &Models,
@@ -283,8 +308,9 @@ pub(super) fn registry(
 ) -> Result<Registry, RegistrationError> {
     let mut registry = Registry::default();
     let welcome_parts = Rc::clone(parts);
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         "hbstudio.panel.welcome",
+        "Welcome",
         "환영",
         Region::Center,
         move |w, cx| {
@@ -299,8 +325,9 @@ pub(super) fn registry(
         navigator: models.navigator.clone(),
     };
     let explorer_parts = Rc::clone(parts);
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         EXPLORER_PANEL,
+        "Explorer",
         EXPLORER_TITLE,
         Region::Left,
         move |window, cx| {
@@ -314,8 +341,9 @@ pub(super) fn registry(
     if models.analysis().is_some() {
         let outline_parts = Rc::clone(parts);
         let outline_services = services.clone();
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             OUTLINE_PANEL,
+            "Outline",
             OUTLINE_TITLE,
             Region::Left,
             move |window, cx| {
@@ -334,8 +362,9 @@ pub(super) fn registry(
             analysis.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             crate::PANEL_COMMAND,
+            "Command",
             "명령",
             Region::Right,
             move |window, cx| {
@@ -356,8 +385,9 @@ pub(super) fn registry(
             analysis.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             crate::PANEL_PROBLEMS,
+            "Problems",
             "문제",
             Region::Bottom,
             move |window, cx| {
@@ -376,8 +406,9 @@ pub(super) fn registry(
     let parts_bench = Rc::clone(parts);
     let station = models.station.clone();
     let machine_root = models.machine_root.clone();
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         "hbstudio.panel.bench",
+        "Bench",
         "벤치",
         Region::Left,
         move |w, cx| {
@@ -434,8 +465,9 @@ pub(super) fn registry(
             models.project.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             crate::PANEL_RUN,
+            "Run and debug",
             "실행·디버그",
             Region::Bottom,
             move |window, cx| {
@@ -451,8 +483,9 @@ pub(super) fn registry(
             },
         ))?;
     }
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         crate::PANEL_RESULTS,
+        "Results",
         "결과",
         Region::Bottom,
         move |window, cx| {
@@ -470,8 +503,9 @@ pub(super) fn registry(
     if let Some(registries) = models.registries().cloned() {
         let station = models.station.clone();
         let panel = parts.clone();
-        registry.add_panel(Panel::new(
+        registry.add_panel(Panel::localized(
             super::stage5::PACKS,
+            "Pack manager",
             "팩 관리자",
             Region::Center,
             move |w, cx| {
@@ -488,8 +522,9 @@ pub(super) fn registry(
     }
     let station = models.station.clone();
     let panel = parts.clone();
-    registry.add_panel(Panel::new(
+    registry.add_panel(Panel::localized(
         super::stage5::MONITOR,
+        "Monitor",
         "모니터",
         Region::Bottom,
         move |w, cx| {
@@ -531,23 +566,30 @@ pub(super) fn registry(
                     assembly.run_command_id(id, context, window, cx)
                 });
             })
-            .titles(
+            .titles(Some(
                 INTERACTION_COMMANDS
                     .iter()
                     .find(|(key, _, _)| *key == id)
-                    .map(|(_, en, ko)| (*en, *ko)),
-            )
+                    .map(|(_, en, ko)| (*en, *ko))
+                    .unwrap_or_else(|| {
+                        (
+                            super::commands::command_title_in(id, hbs_ui::UiLanguage::English),
+                            title,
+                        )
+                    }),
+            ))
             .available_when(move |context, cx| {
                 availability(id, context, &check_models, &check_fixed, &check_parts, cx)
             }),
         )?;
     }
-    for (label, id) in MENU {
+    for ((label, id), english) in MENU.into_iter().zip(crate::commands::MENU_ENGLISH) {
         let menu_assembly = assembly.clone();
-        registry.add_menu(label, move |window, cx| {
+        registry.add_translated_menu(english, label, move |window, cx| {
             // `Err` only when the assembly is gone: the app is ending.
-            let _ =
-                menu_assembly.update(cx, |assembly, cx| assembly.run_menu(label, id, window, cx));
+            let _ = menu_assembly.update(cx, |assembly, cx| {
+                assembly.run_menu(english, label, id, window, cx)
+            });
         })?;
     }
     Ok(registry)
@@ -563,6 +605,27 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    let tab_kind = context
+        .active_tab
+        .as_ref()
+        .and_then(|tab| parts.subviews.borrow().get(tab).copied());
+    if matches!(id, super::test_file::SWITCH | super::test_file::EXPORT) {
+        return if matches!(tab_kind, Some(TabViews::Script | TabViews::Csv)) {
+            Availability::Available
+        } else {
+            Availability::Unavailable(fixed.no_such_view.clone())
+        };
+    }
+    let readonly = context.active_subview.as_ref() == Some(&fixed.format_id)
+        || tab_kind == Some(TabViews::Csv);
+    if readonly
+        && (id == super::author::COMMAND
+            || id.starts_with("hbstudio.editor.")
+            || id == crate::COMMAND_VIEW_STEPS
+            || id == crate::COMMAND_VIEW_DIAGRAM)
+    {
+        return Availability::Unavailable(fixed.no_such_view.clone());
+    }
     if id == super::author::COMMAND {
         return match context
             .active_tab
@@ -588,7 +651,9 @@ fn availability(
         if !models.station.read(cx).can_attempt_launch()
             && let Err(reason) = &st.engine
         {
-            let words = crate::status::one_line(&reason.to_string());
+            let words = crate::status::one_line(
+                &reason.message_in(crate::text::model_language(parts.look().language)),
+            );
             return Availability::Unavailable(
                 OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),
             );
@@ -625,8 +690,12 @@ fn availability(
             };
             match parts.subviews.borrow().get(tab) {
                 Some(TabViews::Script) => Availability::Available,
-                Some(TabViews::Toml) if id == crate::COMMAND_VIEW_SOURCE => Availability::Available,
-                Some(TabViews::Toml) => Availability::Unavailable(fixed.no_such_view.clone()),
+                Some(TabViews::Toml | TabViews::Csv) if id == crate::COMMAND_VIEW_SOURCE => {
+                    Availability::Available
+                }
+                Some(TabViews::Toml | TabViews::Csv) => {
+                    Availability::Unavailable(fixed.no_such_view.clone())
+                }
                 None => Availability::Unavailable(fixed.no_subviews.clone()),
             }
         }

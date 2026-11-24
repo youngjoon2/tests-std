@@ -1,9 +1,10 @@
 id = "std"
-version = "0.4.0"
+version = "0.5.0"
 host_api = "^1"
 license = "LicenseRef-hbstudio"
 files = [
     "pack.toml",
+    "csv-map.toml",
     "types/supply.type.toml",
     "types/relay.type.toml",
     "types/debugger.type.toml",

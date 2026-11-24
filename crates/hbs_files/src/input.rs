@@ -139,3 +139,31 @@ pub fn profile_name_of(path: &Path) -> Result<String, InputError> {
         }),
     }
 }
+
+impl InputError {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::Read { path, detail } => hbs_schema::human_format!(
+                lang,
+                "{} · OS message: {detail}",
+                "{} · 운영체제 원문: {detail}",
+                path.display()
+            ),
+            Self::DigestMismatch {
+                path,
+                expected,
+                actual,
+            } => hbs_schema::human_format!(
+                lang,
+                "{} · digest mismatch: expected {}, read {}",
+                "{} · 해시 불일치: 기대 {}, 읽은 값 {}",
+                path.display(),
+                expected.hex(),
+                actual.hex()
+            ),
+            Self::PathForm { text } => {
+                hbs_schema::human_format!(lang, "Invalid path · {text}", "잘못된 경로 · {text}")
+            }
+        }
+    }
+}

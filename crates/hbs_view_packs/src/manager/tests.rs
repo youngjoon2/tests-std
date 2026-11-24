@@ -50,10 +50,13 @@ fn report() -> PackReport {
 #[test]
 fn known_grant_and_unknown_pack_state_have_separate_labels() {
     let mut inspected = report();
-    assert_eq!(report_lines(&inspected)[2], "명시 허용");
+    assert_eq!(
+        report_lines(hbs_ui::UiLanguage::Korean, &inspected)[2],
+        "명시 허용"
+    );
     inspected.state = Known::Unrecognized("EXAMPLE_STATE".into());
     assert_eq!(
-        report_lines(&inspected)[2],
+        report_lines(hbs_ui::UiLanguage::Korean, &inspected)[2],
         "이 버전이 모르는 값 EXAMPLE_STATE"
     );
 }
@@ -63,6 +66,7 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
 ) {
     let (panel, w) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         let mut p = PacksPanel::new(look.clone(), 0, cx);
         p.controls = Some(Controls::new(&look, 2, w, cx));
         p

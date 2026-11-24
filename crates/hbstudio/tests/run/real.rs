@@ -37,7 +37,13 @@ pub(super) fn launch(
     (h, doc)
 }
 pub(super) fn choose_dut(h: &mut AppHarness, scratch: &ScratchApp) {
-    editor::run_title(h, "작업공간: DUT 프로필 고르기");
+    let title = h.read(
+        |a, cx| match a.models().settings().read(cx).snapshot().language() {
+            hbs_workspace::Language::English => "Workspace: Choose DUT profile",
+            hbs_workspace::Language::Korean => "작업공간: DUT 프로필 고르기",
+        },
+    );
+    editor::run_title(h, title);
     h.main_window().draw();
     let shell = editor::shell(h);
     let picker = h.cx.read(|cx| {
@@ -278,6 +284,7 @@ async fn the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_by
         return;
     }
     let scratch = ScratchApp::new("joined-real-engine");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let trees = Trees::watch(cx);
     let (mut h, doc) = launch(cx, &scratch, inputs);
@@ -289,7 +296,7 @@ async fn the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_by
     let _unexpected_notice = h.cx.update(|cx| {
         cx.subscribe(&panel, |_, event: &RunPanelEvent, _| {
             if let RunPanelEvent::Notice(detail) = event {
-                panic!("run panel reported a failure: {detail}");
+                panic!("run panel reported a failure: {detail:?}");
             }
         })
     });
@@ -447,6 +454,7 @@ async fn welcome_creates_a_benchless_example_and_runs_it_to_a_simulated_result(
     }
     cx.executor().allow_parking();
     let scratch = ScratchApp::new("welcome-real-engine");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let mut h = AppHarness::start(cx, inputs).unwrap();
     h.settle();

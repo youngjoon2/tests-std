@@ -19,7 +19,10 @@ use std::path::Path;
 use gpui::SharedString;
 use hbs_shell::ShellError;
 use hbs_ui::modal::{ModalError, ModalSpec};
-use hbs_workspace::document_words::{NOT_OPEN, SAVE_RUNNING, step_cause_text};
+use hbs_workspace::document_words::{
+    NOT_OPEN, SAVE_RUNNING, io_text_in, open_error_text_in, save_cause_text_in, step_cause_text_in,
+    unknown_text_in,
+};
 pub use hbs_workspace::document_words::{
     UNKNOWN_VALUE, io_text, open_error_text, save_cause_text, unknown_text,
 };
@@ -56,30 +59,38 @@ pub fn changed_on_disk_message(title: &str) -> String {
 /// `ModalSpec::new` refuses: a title that is empty or only white space makes no message
 /// that is empty, so the box is always built for a file name.
 pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError> {
-    ModalSpec::new(
-        CHANGED_ON_DISK_TITLE.into(),
-        changed_on_disk_message(title).into(),
-        Some(CHANGED_ON_DISK_DETAIL.into()),
-        CHANGED_ON_DISK_CHOICES
-            .iter()
-            .map(|choice| SharedString::from(*choice))
-            .collect(),
-        CHANGED_ON_DISK_CANCEL,
-        CHANGED_ON_DISK_CANCEL,
-    )
+    ModalSpec::bilingual(
+    ["File changed on disk".into(),CHANGED_ON_DISK_TITLE.into()],
+    [format!("Another program changed '{title}'.").into(),changed_on_disk_message(title).into()],
+    Some(["After reloading, Undo can restore your edits until this document closes. Overwriting discards the changes on disk.".into(),CHANGED_ON_DISK_DETAIL.into()]),
+    ["Reload","Overwrite","Cancel"].into_iter().zip(CHANGED_ON_DISK_CHOICES).map(|(en,ko)|[SharedString::from(en),SharedString::from(ko)]).collect(),CHANGED_ON_DISK_CANCEL,CHANGED_ON_DISK_CANCEL,)
 }
 
 /// The notice of a file that did not open: `열지 못함: {path}: {원인}` (plan 7.4 item 2).
 pub fn open_failed_text(path: &Path, error: &OpenError) -> String {
-    format!("열지 못함: {}: {}", path.display(), open_error_text(error))
+    open_failed_text_in(hbs_ui::UiLanguage::Korean, path, error)
+}
+pub fn open_failed_text_in(lang: hbs_ui::UiLanguage, path: &Path, error: &OpenError) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not open {}: {}",
+        "열지 못함: {}: {}",
+        path.display(),
+        open_error_text_in(model_language(lang), error)
+    )
 }
 
 /// The notice of a reload that failed: `다시 읽지 못함: {path}: {원인}`.
 pub fn reload_failed_text(path: &Path, error: &OpenError) -> String {
-    format!(
+    reload_failed_text_in(hbs_ui::UiLanguage::Korean, path, error)
+}
+pub fn reload_failed_text_in(lang: hbs_ui::UiLanguage, path: &Path, error: &OpenError) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not reload {}: {}",
         "다시 읽지 못함: {}: {}",
         path.display(),
-        open_error_text(error)
+        open_error_text_in(model_language(lang), error)
     )
 }
 
@@ -87,47 +98,112 @@ pub fn reload_failed_text(path: &Path, error: &OpenError) -> String {
 /// item 12). The causes: `그 자리에 파일이나 폴더가 있음`, `부모 폴더가 없음`,
 /// `이미 열린 문서`, the system's cause.
 pub fn create_failed_text(path: &Path, failure: &CreateFailure) -> String {
-    let cause = hbs_workspace::document_words::create_failed_cause(failure);
-    format!("만들지 못함: {}: {cause}", path.display())
+    create_failed_text_in(hbs_ui::UiLanguage::Korean, path, failure)
+}
+pub fn create_failed_text_in(
+    lang: hbs_ui::UiLanguage,
+    path: &Path,
+    failure: &CreateFailure,
+) -> String {
+    let cause =
+        hbs_workspace::document_words::create_failed_cause_in(model_language(lang), failure);
+    hbs_ui::ui_format!(
+        lang,
+        "Could not create {}: {cause}",
+        "만들지 못함: {}: {cause}",
+        path.display()
+    )
 }
 
 /// The notice of a `Documents::create` call that was refused: `만들지 못함: {path}: {원인}`.
 pub fn create_refused_text(path: &Path, error: &CreateError) -> String {
-    let cause = hbs_workspace::document_words::create_refused_cause(error);
-    format!("만들지 못함: {}: {cause}", path.display())
+    create_refused_text_in(hbs_ui::UiLanguage::Korean, path, error)
+}
+pub fn create_refused_text_in(
+    lang: hbs_ui::UiLanguage,
+    path: &Path,
+    error: &CreateError,
+) -> String {
+    let cause = hbs_workspace::document_words::create_refused_cause_in(model_language(lang), error);
+    hbs_ui::ui_format!(
+        lang,
+        "Could not create {}: {cause}",
+        "만들지 못함: {}: {cause}",
+        path.display()
+    )
 }
 
 /// `저장하지 못함: {원인}`: the message of a failed save (`ux.md` 1).
 pub fn save_error_text(error: &SaveError) -> String {
-    format!("{STATUS_SAVE_FAILED}: {}", save_cause_text(error))
+    save_error_text_in(hbs_ui::UiLanguage::Korean, error)
+}
+pub fn save_error_text_in(lang: hbs_ui::UiLanguage, error: &SaveError) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not save: {}",
+        "{STATUS_SAVE_FAILED}: {}",
+        save_cause_text_in(model_language(lang), error)
+    )
 }
 
 /// `저장하지 못함: {path}: {원인}` [출발점]: the notice of a failed save of a document whose tab
 /// was closed while it was written (`hbstudio.md` 49.5 item 7; package S2-RF-G). No document
 /// item shows it, so it names the file, in the form of `열지 못함: {path}: {원인}`.
 pub fn closed_save_failed_text(path: &Path, error: &SaveError) -> String {
-    format!(
+    closed_save_failed_text_in(hbs_ui::UiLanguage::Korean, path, error)
+}
+pub fn closed_save_failed_text_in(
+    lang: hbs_ui::UiLanguage,
+    path: &Path,
+    error: &SaveError,
+) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not save {}: {}",
         "{STATUS_SAVE_FAILED}: {}: {}",
         path.display(),
-        save_cause_text(error)
+        save_cause_text_in(model_language(lang), error)
     )
 }
 
 /// The notice of a folder that did not open: `폴더를 열지 못함: {path}: {원인}` (plan 7.4
 /// item 9). The causes: `절대 경로가 아님`, `연 폴더 없음`.
 pub fn folder_refused_text(path: &Path, error: &ProjectError) -> String {
+    folder_refused_text_in(hbs_ui::UiLanguage::Korean, path, error)
+}
+pub fn folder_refused_text_in(
+    lang: hbs_ui::UiLanguage,
+    path: &Path,
+    error: &ProjectError,
+) -> String {
     let cause = match error {
-        ProjectError::NotAbsolute => "절대 경로가 아님".to_owned(),
-        ProjectError::NoFolder => "연 폴더 없음".to_owned(),
-        other => unknown_text(other),
+        ProjectError::NotAbsolute => lang
+            .label("Path is not absolute", "절대 경로가 아님")
+            .to_owned(),
+        ProjectError::NoFolder => lang.label("No open folder", "연 폴더 없음").to_owned(),
+        other => unknown_text_in(model_language(lang), other),
     };
-    format!("폴더를 열지 못함: {}: {cause}", path.display())
+    hbs_ui::ui_format!(
+        lang,
+        "Could not open folder {}: {cause}",
+        "폴더를 열지 못함: {}: {cause}",
+        path.display()
+    )
 }
 
 /// The notice of a folder whose root could not be listed (`ProjectState::Failed`):
 /// `폴더를 열지 못함: {path}: {원인}`.
 pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String {
-    format!("폴더를 열지 못함: {}: {}", path.display(), io_text(failure))
+    folder_failed_text_in(hbs_ui::UiLanguage::Korean, path, failure)
+}
+pub fn folder_failed_text_in(lang: hbs_ui::UiLanguage, path: &Path, failure: &IoFailure) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not open folder {}: {}",
+        "폴더를 열지 못함: {}: {}",
+        path.display(),
+        io_text_in(model_language(lang), failure)
+    )
 }
 
 /// The words of app folders that are not known (plan 7.4 item 1):
@@ -135,26 +211,54 @@ pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String {
 /// `앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음` (S2-CG decisions 22). The start
 /// notice adds the folder asked for and the system's text (49.14).
 pub fn app_folders_text(error: &FolderError) -> String {
+    app_folders_text_in(hbs_ui::UiLanguage::Korean, error)
+}
+pub fn app_folders_text_in(lang: hbs_ui::UiLanguage, error: &FolderError) -> String {
     match error {
         FolderError::Unavailable { os_code, .. } => {
-            format!("앱 폴더를 알 수 없음: 시스템 오류 {os_code}")
+            hbs_ui::ui_format!(
+                lang,
+                "App folder unavailable: system error {os_code}",
+                "앱 폴더를 알 수 없음: 시스템 오류 {os_code}"
+            )
         }
-        FolderError::NoCall => {
-            "앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음".to_owned()
-        }
-        other => format!("앱 폴더를 알 수 없음: {}", unknown_text(other)),
+        FolderError::NoCall => lang
+            .label(
+                "App folder unavailable: the system does not provide an app folder location",
+                "앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음",
+            )
+            .to_owned(),
+        other => hbs_ui::ui_format!(
+            lang,
+            "App folder unavailable: {}",
+            "앱 폴더를 알 수 없음: {}",
+            unknown_text_in(model_language(lang), other)
+        ),
     }
 }
 
 /// Why a UI-state text was not taken: `너무 큼: {size}바이트, 한도 {limit}바이트`,
 /// `모르는 판 {found}`, `{line}줄 {column}칸에서 읽지 못함`.
 pub fn ui_state_fault_text(fault: &UiStateFault) -> String {
+    ui_state_fault_text_in(hbs_ui::UiLanguage::Korean, fault)
+}
+pub fn ui_state_fault_text_in(lang: hbs_ui::UiLanguage, fault: &UiStateFault) -> String {
     match fault {
         UiStateFault::TooLarge { size, limit } => {
-            format!("너무 큼: {size}바이트, 한도 {limit}바이트")
+            hbs_ui::ui_format!(
+                lang,
+                "Too large: {size} bytes, limit {limit} bytes",
+                "너무 큼: {size}바이트, 한도 {limit}바이트"
+            )
         }
-        UiStateFault::Version { found } => format!("모르는 판 {found}"),
-        UiStateFault::Malformed { line, column } => format!("{line}줄 {column}칸에서 읽지 못함"),
+        UiStateFault::Version { found } => {
+            hbs_ui::ui_format!(lang, "Unknown version {found}", "모르는 판 {found}")
+        }
+        UiStateFault::Malformed { line, column } => hbs_ui::ui_format!(
+            lang,
+            "Could not read line {line}, column {column}",
+            "{line}줄 {column}칸에서 읽지 못함"
+        ),
     }
 }
 
@@ -162,29 +266,41 @@ pub fn ui_state_fault_text(fault: &UiStateFault) -> String {
 /// item 7). A rejected file names where it was kept, or that it stays in place and nothing is
 /// written in this run.
 pub fn ui_state_load_text(load: &UiStateLoad) -> Option<String> {
+    ui_state_load_text_in(hbs_ui::UiLanguage::Korean, load)
+}
+pub fn ui_state_load_text_in(lang: hbs_ui::UiLanguage, load: &UiStateLoad) -> Option<String> {
     match load {
         UiStateLoad::Missing | UiStateLoad::Loaded(_) => None,
-        UiStateLoad::NoFolder(error) => Some(format!(
+        UiStateLoad::NoFolder(error) => Some(hbs_ui::ui_format!(
+            lang,
+            "Could not read window state: {}",
             "화면 상태를 읽지 못함: {}",
-            app_folders_text(error)
+            app_folders_text_in(lang, error)
         )),
-        UiStateLoad::Unreadable(failure) => {
-            Some(format!("화면 상태를 읽지 못함: {}", io_text(failure)))
-        }
+        UiStateLoad::Unreadable(failure) => Some(hbs_ui::ui_format!(
+            lang,
+            "Could not read window state: {}",
+            "화면 상태를 읽지 못함: {}",
+            io_text_in(model_language(lang), failure)
+        )),
         UiStateLoad::Rejected {
             kept_as: Some(kept_as),
             reason,
-        } => Some(format!(
+        } => Some(hbs_ui::ui_format!(
+            lang,
+            "Window state file rejected: {}. Moved to {}",
             "화면 상태 파일을 쓰지 않음: {}: {}(으)로 옮김",
-            ui_state_fault_text(reason),
+            ui_state_fault_text_in(lang, reason),
             kept_as.display()
         )),
         UiStateLoad::Rejected {
             kept_as: None,
             reason,
-        } => Some(format!(
+        } => Some(hbs_ui::ui_format!(
+            lang,
+            "Window state file rejected: {}. Could not move it, so window state will not be saved this time",
             "화면 상태 파일을 쓰지 않음: {}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음",
-            ui_state_fault_text(reason)
+            ui_state_fault_text_in(lang, reason)
         )),
     }
 }
@@ -192,29 +308,59 @@ pub fn ui_state_load_text(load: &UiStateLoad) -> Option<String> {
 /// The notice of a UI-state write that failed (plan 7.4 item 6):
 /// `화면 상태를 저장하지 못함: {원인}`.
 pub fn ui_state_save_failed_text(failure: &UiStateSaveFailure) -> String {
+    ui_state_save_failed_text_in(hbs_ui::UiLanguage::Korean, failure)
+}
+pub fn ui_state_save_failed_text_in(
+    lang: hbs_ui::UiLanguage,
+    failure: &UiStateSaveFailure,
+) -> String {
     let cause = match failure {
-        UiStateSaveFailure::Io(failure) => io_text(failure),
+        UiStateSaveFailure::Io(failure) => io_text_in(model_language(lang), failure),
         UiStateSaveFailure::Text(UiStateTextError::PathNotUnicode(path)) => {
-            format!("유니코드가 아닌 경로 {}", path.display())
+            hbs_ui::ui_format!(
+                lang,
+                "Path is not Unicode: {}",
+                "유니코드가 아닌 경로 {}",
+                path.display()
+            )
         }
     };
-    format!("화면 상태를 저장하지 못함: {cause}")
+    hbs_ui::ui_format!(
+        lang,
+        "Could not save window state: {cause}",
+        "화면 상태를 저장하지 못함: {cause}"
+    )
 }
 
 /// The notice of a layout text the shell did not take (plan 7.4 item 1, `hbs_shell.md`
 /// 48.11): `창 배치를 되살리지 못함: {원인}`, the cause being the shell's text.
 pub fn layout_rejected_text(cause: &str) -> String {
-    format!("창 배치를 되살리지 못함: {cause}")
+    layout_rejected_text_in(hbs_ui::UiLanguage::Korean, cause)
+}
+pub fn layout_rejected_text_in(lang: hbs_ui::UiLanguage, cause: &str) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not restore window layout: {cause}",
+        "창 배치를 되살리지 못함: {cause}"
+    )
 }
 
 /// The notice of a menu entry whose command did not run: `{label}: 쓸 수 없음({이유})` for a
 /// command that cannot run now, else `{label}: {the shell's text}`.
 pub fn menu_refused_text(label: &str, error: &ShellError) -> String {
+    menu_refused_text_in(hbs_ui::UiLanguage::Korean, label, error)
+}
+pub fn menu_refused_text_in(lang: hbs_ui::UiLanguage, label: &str, error: &ShellError) -> String {
     match error {
         ShellError::Unavailable { reason, .. } => {
-            format!("{label}: 쓸 수 없음({})", reason.as_str())
+            hbs_ui::ui_format!(
+                lang,
+                "{label}: Unavailable ({})",
+                "{label}: 쓸 수 없음({})",
+                reason.text_in(lang)
+            )
         }
-        other => format!("{label}: {other}"),
+        other => format!("{label}: {}", other.text_in(lang)),
     }
 }
 
@@ -223,8 +369,8 @@ pub fn menu_refused_text(label: &str, error: &ShellError) -> String {
 /// the second-cause form of `ux.md` 1): `{폴더}: {시스템의 글}`, the folder by the name
 /// `quality-rules.md` 2 gives it (`Roaming AppData`, `Local AppData`) and the system's text
 /// without the white space around it. With no system text the folder stands alone.
-pub(crate) fn app_folders_notice(error: &FolderError) -> String {
-    let mut text = app_folders_text(error);
+pub(crate) fn app_folders_notice_in(lang: hbs_ui::UiLanguage, error: &FolderError) -> String {
+    let mut text = app_folders_text_in(lang, error);
     if let FolderError::Unavailable {
         folder, message, ..
     } = error
@@ -246,13 +392,14 @@ pub(crate) fn app_folders_notice(error: &FolderError) -> String {
 /// The notice of a UI-state load with the store's second cause (`hbs_workspace.md` 27.22,
 /// 27.23): a rejected file that could not be moved aside adds what the system answered,
 /// ` · {원인}`. `None` exactly when `ui_state_load_text` is `None`.
-pub(crate) fn ui_state_load_notice(
+pub(crate) fn ui_state_load_notice_in(
+    lang: hbs_ui::UiLanguage,
     load: &UiStateLoad,
     kept_aside: Option<&IoFailure>,
 ) -> Option<String> {
-    let mut text = ui_state_load_text(load)?;
+    let mut text = ui_state_load_text_in(lang, load)?;
     if let (UiStateLoad::Rejected { kept_as: None, .. }, Some(failure)) = (load, kept_aside) {
-        text.push_str(&format!(" · {}", io_text(failure)));
+        text.push_str(&format!(" · {}", io_text_in(model_language(lang), failure)));
     }
     Some(text)
 }
@@ -261,39 +408,74 @@ pub(crate) fn ui_state_load_notice(
 /// failed file operation whose full record the store keeps, the failed step and a temporary
 /// file left behind in the form of a failed save (`ux.md` 1): `화면 상태를 저장하지 못함:
 /// {걸음}: {원인}`, and ` · 남은 임시 파일 {경로}: {원인}`. Otherwise `ui_state_save_failed_text`.
-pub(crate) fn ui_state_save_failed_notice(
+pub(crate) fn ui_state_save_failed_notice_in(
+    lang: hbs_ui::UiLanguage,
     failure: &UiStateSaveFailure,
     write: Option<&UiStateWriteFailure>,
 ) -> String {
     match (failure, write) {
-        (UiStateSaveFailure::Io(_), Some(write)) => format!(
+        (UiStateSaveFailure::Io(_), Some(write)) => hbs_ui::ui_format!(
+            lang,
+            "Could not save window state: {}",
             "화면 상태를 저장하지 못함: {}",
-            step_cause_text(write.step, &write.failure, write.leftover.as_ref())
+            step_cause_text_in(
+                model_language(lang),
+                write.step,
+                &write.failure,
+                write.leftover.as_ref()
+            )
         ),
-        _ => ui_state_save_failed_text(failure),
+        _ => ui_state_save_failed_text_in(lang, failure),
     }
 }
 
 /// The notice of a `Documents::reload` call refused at once: `다시 읽지 못함: {path}: {원인}`
 /// with the save words of `ux.md` 1 for its two causes (`열려 있지 않은 문서`,
 /// `저장이 이미 도는 중`).
-pub(crate) fn reload_refused_text(path: &Path, error: &ReloadError) -> String {
+pub(crate) fn reload_refused_text_in(
+    lang: hbs_ui::UiLanguage,
+    path: &Path,
+    error: &ReloadError,
+) -> String {
     let cause = match error {
-        ReloadError::UnknownDocument => NOT_OPEN.to_owned(),
-        ReloadError::Saving => SAVE_RUNNING.to_owned(),
-        other => unknown_text(other),
+        ReloadError::UnknownDocument => lang.label("Document is not open", NOT_OPEN).to_owned(),
+        ReloadError::Saving => lang
+            .label("A save is already running", SAVE_RUNNING)
+            .to_owned(),
+        other => unknown_text_in(model_language(lang), other),
     };
-    format!("다시 읽지 못함: {}: {cause}", path.display())
+    hbs_ui::ui_format!(
+        lang,
+        "Could not reload {}: {cause}",
+        "다시 읽지 못함: {}: {cause}",
+        path.display()
+    )
 }
 
 /// The notice of a document whose tab the shell refused: `열지 못함: {path}: {the shell's
 /// text}`, in the form of `open_failed_text`.
-pub(crate) fn tab_refused_text(path: &Path, error: &impl Display) -> String {
-    format!("열지 못함: {}: {error}", path.display())
+pub(crate) fn tab_refused_text_in(
+    lang: hbs_ui::UiLanguage,
+    path: &Path,
+    error: &impl Display,
+) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Could not open {}: {error}",
+        "열지 못함: {}: {error}",
+        path.display()
+    )
 }
 
 /// The notice of a command whose work failed after it ran: `{title}: {원인}`, in the form of
 /// `menu_refused_text` (a system path window that failed, a view that refused a request).
 pub(crate) fn command_failed_text(title: &str, cause: &impl Display) -> String {
     format!("{title}: {cause}")
+}
+
+pub(super) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
+    lang.select(
+        hbs_workspace::Language::English,
+        hbs_workspace::Language::Korean,
+    )
 }

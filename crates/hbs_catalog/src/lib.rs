@@ -35,7 +35,12 @@
 mod build;
 mod code_command;
 mod command;
+mod csv;
 pub use code_command::{CodeDeclaration, CodeOutput, CodeParameter};
+pub use csv::{
+    CsvCommand, CsvCommands, CsvKind, CsvLookup, CsvMap, CsvMapFile, CsvRole, csv_diagnostic,
+    decode_csv_map,
+};
 mod declared;
 mod decode;
 mod findings;

@@ -1499,3 +1499,11 @@ PreflightKind::VerificationUnavailable의 철자는 verification-unavailable이�
 | unguarded·벤더 동작 | 선언 효과와 벤더 호출 위치에서 새로 생긴 호출 |
 
 검토 모델은 표시된 조각을 모두 수락에서 제외한다. 통전·최고 설정 증가의 뒤쪽 줄은 사람이 해당 조각을 수락한 뒤 다음 실행 확인으로 간다. 다섯 갈래의 손 사례는 fixtures/s6/review/impact.cases다.
+
+## 테스트 문서의 CSV 형식
+
+두 테스트 형식 간 변환은 [CSV 형식 계약](scenario-csv.md)에 따른다. 변환기는 원본, 대응표와 진단을 사용하며 파일을 열지 않는다.
+
+### 테스트 CSV 변환의 Rust 표면
+
+scenario_csv::convert(document, from, registry)는 Format::Csv 또는 Format::Hbt에서 반대 형식의 String, 혹은 Vec<Refusal>을 준다. Refusal의 line은 1부터인 원문 줄이고 original은 원문이다. reason은 Reason의 Syntax, Params, Unresolved, Conflict, Structure, Timing, Limit, Declaration 중 하나다. label(Language)는 detail과 해당 언어의 translated가 있으면 그 번역을 써서 줄·이유·원문을 낸다. HEADER, MAX_BYTES, MAX_ROWS는 형식 계약의 표준 머리와 8 MiB·100,000행 상한이다.

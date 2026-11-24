@@ -89,6 +89,7 @@ impl ExplorerHarness {
         };
         let window = cx.open_window(WINDOW, |window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
             cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
             let view = create_explorer(services, appearance.clone(), TAB_INDEX, window, cx);
             Host {
@@ -247,6 +248,7 @@ impl TreeHarness {
     pub fn new(cx: &mut TestAppContext) -> Self {
         let window = cx.open_window(WINDOW, |window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
             Tree::new(EXPLORER_NO_ROWS, appearance, 0, cx)
         });
         let tree = window.root(cx).unwrap();

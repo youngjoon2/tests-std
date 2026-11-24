@@ -1952,3 +1952,5 @@ hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르�
 명령 문맥은 활성 문서 탭과 하위 보기를 담는다. 마지막으로 초점을 받은 내용 영역이 등록 패널을 보이고 있으면 그 패널 id도 담는다. 결과 패널을 보고 걷는 키는 고른 기록에, 그 밖의 실행 디버그 키는 현재 엔진 관찰의 세대에 묶인다.
 
 Ctrl+Shift+R은 Shell 문맥에서 등록된 hbstudio.panel.review 명령을 실행한다.
+
+TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in과 StateError::text_in은 실패 위치, 판 또는 영역이 있는 배치 오류를 선택한 언어로 돌려준다.

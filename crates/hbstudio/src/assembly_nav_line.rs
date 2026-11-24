@@ -68,7 +68,7 @@ impl Assembly {
             }
             Err(e) => self.answer_line(
                 number,
-                Err(crate::text::open_failed_text(path, &e).into()),
+                Err(crate::text::open_failed_text_in(self.parts.look().language, path, &e).into()),
                 cx,
             ),
         }

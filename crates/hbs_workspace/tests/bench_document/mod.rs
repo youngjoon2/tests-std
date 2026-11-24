@@ -36,6 +36,7 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
     let doc = crate::fixtures::snapshot_lf(bytes);
     let drivers = [driver()];
     let form = BenchForm::from_schemas(
+        crate::Language::Korean,
         doc.clone(),
         hbs_catalog::Generation(5),
         &drivers,
@@ -84,9 +85,14 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
         text.undo().unwrap();
         assert_eq!(text.snapshot().as_bytes(), bytes.as_bytes());
     }
-    let unresolved =
-        BenchForm::from_schemas(doc, hbs_catalog::Generation(6), &[], &UnitTable::product())
-            .unwrap();
+    let unresolved = BenchForm::from_schemas(
+        crate::Language::Korean,
+        doc,
+        hbs_catalog::Generation(6),
+        &[],
+        &UnitTable::product(),
+    )
+    .unwrap();
     assert_eq!(unresolved.issues.len(), 1);
     assert!(
         unresolved
@@ -109,9 +115,15 @@ fn selecting_a_driver_requires_a_product_or_an_exact_machine_approval() {
         let mut d = driver();
         d.state = state;
         assert_eq!(d.selectable(), enabled);
-        assert_eq!(d.pack_status(), word);
-        assert!(d.description().contains("템플릿(미검증)"));
+        assert_eq!(d.pack_status(crate::Language::Korean), word);
+        assert!(
+            d.description(crate::Language::Korean)
+                .contains("템플릿(미검증)")
+        );
         d.unverified_template = false;
-        assert!(!d.description().contains("템플릿(미검증)"));
+        assert!(
+            !d.description(crate::Language::Korean)
+                .contains("템플릿(미검증)")
+        );
     }
 }

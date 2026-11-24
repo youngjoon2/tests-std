@@ -35,6 +35,7 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
         return;
     }
     let scratch = ScratchApp::new("resident-control");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install_with_packs(
         &scratch,
         &hbs_workspace::fixtures::frozen_product_place(),
@@ -211,6 +212,7 @@ async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_stat
         return;
     }
     let scratch = ScratchApp::new("bench-close-eof");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let program = inputs.engine().unwrap().path().to_owned();
     fs::copy(
@@ -293,6 +295,7 @@ async fn a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_prev
         return;
     }
     let scratch = ScratchApp::new("bench-reopen");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let program = inputs.engine().unwrap().path().to_owned();
     fs::copy(

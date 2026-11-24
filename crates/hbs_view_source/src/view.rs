@@ -43,8 +43,8 @@ use crate::language::{
     test_line, text_current,
 };
 use crate::source::{DocumentText, NoText};
-use crate::strip::{StripItem, strip_items};
-use crate::tables::{completion_menu_item, quick_fix_menu_item};
+use crate::strip::{StripItem, strip_items_in};
+use crate::tables::{completion_menu_item_in, quick_fix_menu_item_in};
 use crate::{
     CompletionUnavailable, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK, SOURCE_INDENT_DEFAULT,
     SourceNotice, SourceServices, SourceViewError, SourceViewEvent,
@@ -311,7 +311,23 @@ impl SourceView {
             .navigator()
             .update(cx, |navigator, _| navigator.new_tag());
         // Events, not `observe` (3.3 item 1, OD-15; 9.2).
+        let mut previous = appearance.read(cx).snapshot().language;
         let mut events = vec![
+            cx.observe(&appearance, move |v: &mut Self, appearance, cx| {
+                let lang = appearance.read(cx).snapshot().language;
+                if previous != lang {
+                    previous = lang;
+                    v.refresh_strip(cx);
+                    let current = v
+                        .language
+                        .as_ref()
+                        .and_then(|x| x.analysis.clone())
+                        .zip(v.held.borrow().clone());
+                    if let Some((analysis, held)) = current {
+                        v.decorate(analysis, held, cx);
+                    }
+                }
+            }),
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             cx.subscribe(
                 &editor,
@@ -870,6 +886,7 @@ impl SourceView {
 
     /// Asks `now` again and makes the strip (9.4 item 4).
     fn refresh_strip(&mut self, cx: &mut Context<Self>) {
+        let lang = self.appearance.read(cx).snapshot().language;
         let id = self.document;
         let Some(language) = &mut self.language else {
             return;
@@ -879,7 +896,12 @@ impl SourceView {
             Some(analysis) => language.freshness_of(&analysis.key),
             None => [Freshness::Stale; 3],
         };
-        let items = strip_items(language.analysis.as_deref(), freshness, &language.unsaved);
+        let items = strip_items_in(
+            lang,
+            language.analysis.as_deref(),
+            freshness,
+            &language.unsaved,
+        );
         language.set_strip(items);
         cx.notify();
     }
@@ -887,6 +909,7 @@ impl SourceView {
     /// Builds the decorations of `analysis` over the held text on the background executor and
     /// gives them to the widget if it still holds that text (9.4 item 2).
     fn decorate(&mut self, analysis: Arc<DocumentAnalysis>, held: Held, cx: &mut Context<Self>) {
+        let lang = self.appearance.read(cx).snapshot().language;
         let generation = self.editor.read(cx).generation();
         let Some(language) = &mut self.language else {
             return;
@@ -896,7 +919,7 @@ impl SourceView {
         let build = language.builds;
         let made = {
             let analysis = Arc::clone(&analysis);
-            cx.background_spawn(async move { decorations_of(&analysis, &held.text, stale) })
+            cx.background_spawn(async move { decorations_of(lang, &analysis, &held.text, stale) })
         };
         // `None` when the view was released before the build ended: nobody is left to draw.
         cx.spawn(async move |this, cx| -> Option<()> {
@@ -1041,6 +1064,7 @@ impl SourceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         let id = self.document;
         let held = self.held.borrow().as_ref().map(|held| held.revision);
         let generation = self.editor.read(cx).generation();
@@ -1082,7 +1106,11 @@ impl SourceView {
         let menu = EditorMenu {
             purpose: MenuPurpose::Completion,
             anchor: list.offset,
-            items: list.items.iter().map(completion_menu_item).collect(),
+            items: list
+                .items
+                .iter()
+                .map(|item| completion_menu_item_in(lang, item))
+                .collect(),
             left_out: list.left_out,
         };
         let shown = self.editor.update(cx, |editor, cx| {
@@ -1111,6 +1139,7 @@ impl SourceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         let id = self.document;
         let Some(language) = &self.language else {
             return;
@@ -1137,7 +1166,7 @@ impl SourceView {
                 let menu = EditorMenu {
                     purpose: MenuPurpose::QuickFix,
                     anchor: finding.diagnostic.range.start,
-                    items: Arc::from([quick_fix_menu_item(finding.diagnostic.kind.0)]),
+                    items: Arc::from([quick_fix_menu_item_in(lang, finding.diagnostic.kind.0)]),
                     left_out: 0,
                 };
                 let shown = self.editor.update(cx, |editor, cx| {

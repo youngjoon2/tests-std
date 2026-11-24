@@ -151,7 +151,7 @@ pub struct DiagnosticKind(pub &'static str);                                // +
 #[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote), Profile { profile: Name, limit: Option<LimitNote> },
     SafeOrder { profile: Name, role: Name }, File { input: Digest } }       // 뒤의 둘: 꾸러미 S2-C3의 수정 회차(14.3절)
 pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
-    pub message: String, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
+    pub message: String, pub translation: Option<(Language, Cow<'static, str>)>, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
 pub struct Decoded<T> { pub value: Option<T>, pub diagnostics: Vec<Diagnostic> }
 pub struct Spanned<T> { pub value: T, pub range: ByteRange }
 
@@ -873,3 +873,9 @@ TreeBuilder::new("tree_example", TEXT)
 ## 화면과 명령줄의 언어
 
 `language::Language`는 `en`과 `ko`를 해석하고 기본값은 영어다. `Phrase`는 영어와 한국어의 비지 않은 문구 한 쌍을 담는다. `StatusWord`는 UX 3절 두 표의 낱말을 의미별로 식별하고, 두 언어에서 같은 의미를 표시한다. 이 표시 선택은 문서·계획·전송·기록의 값에 들어가지 않는다.
+
+### 진단의 두 언어 (ADR 0037)
+
+지적을 만든 계층은 기존 `message`와 같은 원인·범위·자료를 쓰는 다른 언어의 문장을 `translation`에 제공할 수 있다. 화면과 CLI는 `message_in(language)`으로 문장을 선택한다. 번역은 지적의 동등성이나 전송·기록 필드에 들어가지 않는다. 외부 원문은 원래 철자를 사용한다. 구문·계획의 기본 문장, 동적 단위·프로필·제안, 벤치 설정 키의 진단은 발생한 곳에서 인자를 보존해 두 문장을 만든다. 영어와 한국어의 손 기준은 `fixtures/s7/diagnostics/boot.en.messages`와 `fixtures/s2/errors/boot.messages`다.
+
+Language::label(english, korean)은 정적 두 언어 문구를 선택한다. LocalizedText는 english와 korean을 보관하고 text(Language)로 빌린다. render는 양 언어로 만들고 same은 원문 하나를 보존한다. human_format!은 주어진 Language로 치환하고 human_text!은 두 글을 함께 만든다. StatusWord의 phrase와 text(Language), label_with는 상태 낱말 표의 같은 한 쌍을 읽는다.

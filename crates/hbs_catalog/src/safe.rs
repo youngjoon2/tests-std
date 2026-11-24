@@ -2,6 +2,7 @@
 //! state), `safe = "none"`, or the positions a role chooses (`[safe.position.<word>]` and
 //! `safe.default`).
 
+use crate::findings::wording;
 use hbs_schema::{Name, TreeEntry, TreeKind, TreeTable, TreeValue};
 
 use crate::declared::{Lookup, SafeShape, Written, safe_shape};
@@ -30,9 +31,10 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    format!(
+                    wording!(
+                        |lang| "Expected a safe table or \"none\", found {}.",
                         "이 자리는 안전 표나 `\"none\"`을 받는다. 쓴 값: {}",
-                        written(other)
+                        written(other, lang)
                     ),
                 );
                 None
@@ -85,7 +87,11 @@ impl Decoder<'_, '_> {
                 decoder.findings.report(
                     CatalogKind::SafeWordUnknown,
                     value.range,
-                    format!("`{}`는 이 타입의 안전 위치가 아니다", word.as_str()),
+                    wording!(
+                        "Unknown safe state of this type: {}",
+                        "`{}`는 이 타입의 안전 위치가 아니다",
+                        word.as_str()
+                    ),
                 );
             }
             Some(word)
@@ -170,7 +176,11 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::MemberUnknown,
                 value.range,
-                format!("안전 동작 `{}`는 이 타입의 동작이 아니다", verb.as_str()),
+                wording!(
+                    "Unknown safe action of this type: {}",
+                    "안전 동작 `{}`는 이 타입의 동작이 아니다",
+                    verb.as_str()
+                ),
             );
         }
         Some(verb)

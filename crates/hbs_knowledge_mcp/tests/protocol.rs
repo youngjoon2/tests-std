@@ -122,9 +122,7 @@ fn handshake_boundaries_negotiation_schemas_and_page_end_match_the_hand_transcri
     .unwrap();
     assert_eq!(replies.len(), 6);
     let result = &replies[0][names::RESULT];
-    assert_eq!(result["protocolVersion"], "2025-11-25");
-    assert_eq!(result["capabilities"], serde_json::json!({"tools":{}}));
-    assert_eq!(result["serverInfo"], expected_reply("server"));
+    assert_eq!(result, &expected_reply("initialized"));
     assert_eq!(replies[1][names::ERROR][names::CODE], -32010);
     assert_eq!(replies[2][names::ERROR][names::CODE], -32010);
     let tools = replies[3][names::RESULT][names::TOOLS].as_array().unwrap();
@@ -158,11 +156,8 @@ fn pages_fit_the_actual_escaped_frame_and_a_single_large_entry_reports_its_name(
     let page = include_str!("../../../fixtures/s6/knowledge/handshake-v2.jsonl");
     let prefix = page.lines().take(4).collect::<Vec<_>>().join("\n");
     let read = |snap: Snapshot, offset: usize| {
-        let request = page
-            .lines()
-            .nth(5)
-            .unwrap()
-            .replace("\"offset\":3", &format!("\"offset\":{offset}"));
+        let mut request: Value = serde_json::from_str(page.lines().nth(5).unwrap()).unwrap();
+        request[names::PARAMS][names::ARGUMENTS][names::OFFSET] = Value::from(offset);
         let replies = exchange(Ok(snap), &format!("{prefix}\n{request}\n")).unwrap();
         let reply = replies.last().unwrap();
         assert!(reply.to_string().len() <= hbs_rpc::MAX_LINE_BYTES);
@@ -212,4 +207,22 @@ fn expected_reply(key: &str) -> Value {
     ))
     .unwrap_or_else(|error| panic!("invalid handshake fixture: {error}"));
     reference[key].clone()
+}
+
+#[test]
+fn malformed_lines_have_exact_error_codes_and_original_excerpt_bytes() {
+    let mut out = Vec::new();
+    serve(
+        Ok(Snapshot::decode(SNAPSHOT).unwrap()),
+        Cursor::new(include_bytes!(
+            "../../../fixtures/s6/knowledge/parser-errors-v2.input.jsonl"
+        )),
+        &mut out,
+        io::sink(),
+    )
+    .unwrap();
+    assert_eq!(
+        out.as_slice(),
+        include_bytes!("../../../fixtures/s6/knowledge/parser-errors-v2.output.jsonl")
+    );
 }

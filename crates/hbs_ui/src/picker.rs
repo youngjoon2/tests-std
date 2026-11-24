@@ -65,14 +65,30 @@ pub enum PickerItemFault {
 }
 
 impl PickerItemFault {
-    fn message(self) -> &'static str {
+    fn message(self, lang: crate::UiLanguage) -> &'static str {
         match self {
-            Self::Multiline => "글자에 줄바꿈이 있습니다",
-            Self::MissingDisabledReason => "꺼 둔 항목에 이유가 없습니다",
-            Self::ReversedRange => "일치 범위가 뒤집혔습니다",
-            Self::OutsideLabel => "일치 범위가 제목 밖에 있습니다",
-            Self::CharacterBoundary => "일치 범위가 UTF-8 문자를 나눕니다",
-            Self::RangeOrder => "일치 범위가 겹치거나 순서가 어긋났습니다",
+            Self::Multiline => {
+                lang.label("The text contains a line break", "글자에 줄바꿈이 있습니다")
+            }
+            Self::MissingDisabledReason => lang.label(
+                "Disabled item has no reason",
+                "꺼 둔 항목에 이유가 없습니다",
+            ),
+            Self::ReversedRange => {
+                lang.label("Match range is reversed", "일치 범위가 뒤집혔습니다")
+            }
+            Self::OutsideLabel => lang.label(
+                "Match falls outside the label",
+                "일치 범위가 제목 밖에 있습니다",
+            ),
+            Self::CharacterBoundary => lang.label(
+                "Match splits a UTF-8 character",
+                "일치 범위가 UTF-8 문자를 나눕니다",
+            ),
+            Self::RangeOrder => lang.label(
+                "Match ranges overlap or are out of order",
+                "일치 범위가 겹치거나 순서가 어긋났습니다",
+            ),
         }
     }
 }
@@ -86,14 +102,23 @@ pub enum PickerError {
     },
 }
 
-impl fmt::Display for PickerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl PickerError {
+    pub fn text_in(&self, lang: crate::UiLanguage) -> String {
         match self {
-            Self::Item { index, fault } => write!(f, "항목 {index}: {}", fault.message()),
+            Self::Item { index, fault } => crate::ui_format!(
+                lang,
+                "Item {index}: {}",
+                "항목 {index}: {}",
+                fault.message(lang)
+            ),
         }
     }
 }
-
+impl fmt::Display for PickerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text_in(crate::UiLanguage::Korean))
+    }
+}
 impl std::error::Error for PickerError {}
 
 /// What a key of [`PICKER_KEYMAP`] does.

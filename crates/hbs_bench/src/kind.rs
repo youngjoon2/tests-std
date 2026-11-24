@@ -192,51 +192,143 @@ impl BenchKind {
     }
 
     /// The sentence a person reads. It is not part of the contract: nothing depends on it.
-    pub(crate) fn message(self) -> &'static str {
+    pub(crate) fn phrase(self) -> hbs_schema::language::Phrase {
+        use hbs_schema::language::Phrase;
         match self {
-            BenchKind::KeyUnknown => "이 자리의 스키마가 모르는 키다",
-            BenchKind::KeyMissing => "필수 키가 없다",
-            BenchKind::ValueType => "이 키가 받는 종류의 값이 아니다",
-            BenchKind::SchemaUnknown => "이 판이 모르는 스키마 번호다. 아는 번호는 1이다",
-            BenchKind::NameInvalid => "이름의 꼴이 아니다",
-            BenchKind::NameMismatch => "이름이 파일이나 폴더의 이름과 다르다",
-            BenchKind::UnitMissing => "양에 단위가 없다",
-            BenchKind::UnitUnknown => "단위 표에 없는 단위다",
-            BenchKind::DimensionMismatch => "이 키가 받는 차원의 양이 아니다",
-            BenchKind::RailUnknown => "이 프로필에 그 이름의 레일이 없다",
-            BenchKind::RailOrder => "레일의 전압이 `min <= nominal <= max`가 아니다",
-            BenchKind::ConditionInvalid => "조건 문법에 맞지 않는다",
-            BenchKind::OperandNotAllowed => "이 자리의 조건은 왼쪽에 `역할.읽기[.필드]`만 받는다",
-            BenchKind::EffectMissing => "효과가 없다",
-            BenchKind::SimModelMissing => "DUT 모델 없음: 프로필에 `sim`이 없다",
-            BenchKind::MemberDuplicate => "한 번만 적어야 하는 이름이 두 번 있다",
-            BenchKind::RoleUnknown => "프로필에 그 이름의 역할이 없다",
-            BenchKind::SafeOrderEmpty => {
-                "`safe_order`가 비어 있다. 순서를 정하지 않으려면 키를 쓰지 않는다"
+            BenchKind::KeyUnknown => Phrase::new(
+                "Unknown key at this location.",
+                "이 자리의 스키마가 모르는 키다",
+            ),
+            BenchKind::KeyMissing => Phrase::new("Missing required key.", "필수 키가 없다"),
+            BenchKind::ValueType => Phrase::new(
+                "Invalid value type for this key.",
+                "이 키가 받는 종류의 값이 아니다",
+            ),
+            BenchKind::SchemaUnknown => Phrase::new(
+                "Unknown schema version. Supported version: 1.",
+                "이 판이 모르는 스키마 번호다. 아는 번호는 1이다",
+            ),
+            BenchKind::NameInvalid => Phrase::new("Invalid name.", "이름의 꼴이 아니다"),
+            BenchKind::NameMismatch => Phrase::new(
+                "The name differs from the file or folder name.",
+                "이름이 파일이나 폴더의 이름과 다르다",
+            ),
+            BenchKind::UnitMissing => {
+                Phrase::new("The quantity requires a unit.", "양에 단위가 없다")
             }
-            BenchKind::LimitUnknown => "프로필에 그 이름의 한계가 없다",
-            BenchKind::LimitBindingConflict => "한계 종류 하나를 두 곳에서 묶는다",
-            BenchKind::LimitOrder => "한계의 `min`이 `max`보다 크다",
-            BenchKind::ExtendsInvalid => "물려받은 프로필의 키가 이 프로필에서 맞지 않는다",
-            BenchKind::ExtendsNeedsChain => {
-                "`extends`가 있는 프로필은 물려받는 사슬과 함께 읽어야 한다"
+            BenchKind::UnitUnknown => Phrase::new("Unknown unit.", "단위 표에 없는 단위다"),
+            BenchKind::DimensionMismatch => Phrase::new(
+                "The quantity has the wrong dimension for this key.",
+                "이 키가 받는 차원의 양이 아니다",
+            ),
+            BenchKind::RailUnknown => Phrase::new(
+                "The profile does not declare this rail.",
+                "이 프로필에 그 이름의 레일이 없다",
+            ),
+            BenchKind::RailOrder => Phrase::new(
+                "Rail voltage must satisfy min <= nominal <= max.",
+                "레일의 전압이 `min <= nominal <= max`가 아니다",
+            ),
+            BenchKind::ConditionInvalid => {
+                Phrase::new("Invalid condition syntax.", "조건 문법에 맞지 않는다")
             }
-            BenchKind::ChainEmpty => "풀 프로필 사슬이 비어 있다: 층이 하나도 없다",
-            BenchKind::ValueOutOfRange => "이 키가 받는 범위 밖의 값이다",
-            BenchKind::DigestInvalid => "다이제스트의 꼴(`sha256:`과 소문자 16진수 64자)이 아니다",
-            BenchKind::AddressRangeInvalid => "주소 범위의 꼴(`0x<16진수> .. 0x<16진수>`)이 아니다",
-            BenchKind::AddressRangeOrder => "주소 범위의 처음이 끝보다 크다",
-            BenchKind::AddressInvalid => "주소의 꼴(`<전송>:<나머지>`)이 아니다",
-            BenchKind::WireInvalid => "배선의 꼴(`인스턴스[.끝점][.채널]`)이 아니다",
-            BenchKind::PathForm => "팩 폴더 안에서 `/`로 나눈 상대 경로가 아니다",
-            BenchKind::FileNotListed => "`files`에 나열되지 않은 파일이다",
-            BenchKind::IdNamespace => "팩 id의 첫 마디로 시작하지 않는 id다",
-            BenchKind::VersionInvalid => "이 판이 읽는 버전이나 버전 범위의 꼴이 아니다",
-            BenchKind::KeyConflict => "둘 가운데 하나만 쓸 수 있는 키가 둘 다 있다",
-            BenchKind::UnitInManifest => {
-                "2단계에는 팩 단위를 타입 파일에 선언한다. 매니페스트의 `[[unit]]`은 받지 않는다"
-            }
-            BenchKind::WordUnknown => "이 키가 받는 낱말이 아니다",
+            BenchKind::OperandNotAllowed => Phrase::new(
+                "The left operand must be role.reading or role.reading.field.",
+                "이 자리의 조건은 왼쪽에 `역할.읽기[.필드]`만 받는다",
+            ),
+            BenchKind::EffectMissing => Phrase::new("Missing effect.", "효과가 없다"),
+            BenchKind::SimModelMissing => Phrase::new(
+                "DUT model missing. The profile does not declare sim.",
+                "DUT 모델 없음: 프로필에 `sim`이 없다",
+            ),
+            BenchKind::MemberDuplicate => Phrase::new(
+                "This name must occur only once.",
+                "한 번만 적어야 하는 이름이 두 번 있다",
+            ),
+            BenchKind::RoleUnknown => Phrase::new(
+                "The profile does not declare this role.",
+                "프로필에 그 이름의 역할이 없다",
+            ),
+            BenchKind::SafeOrderEmpty => Phrase::new(
+                "The safe_order list is empty. Omit the key for an unspecified order.",
+                "`safe_order`가 비어 있다. 순서를 정하지 않으려면 키를 쓰지 않는다",
+            ),
+            BenchKind::LimitUnknown => Phrase::new(
+                "The profile does not declare this limit.",
+                "프로필에 그 이름의 한계가 없다",
+            ),
+            BenchKind::LimitBindingConflict => Phrase::new(
+                "Two bindings select the same type of limit.",
+                "한계 종류 하나를 두 곳에서 묶는다",
+            ),
+            BenchKind::LimitOrder => Phrase::new(
+                "The minimum exceeds the maximum.",
+                "한계의 `min`이 `max`보다 크다",
+            ),
+            BenchKind::ExtendsInvalid => Phrase::new(
+                "An inherited profile key is incompatible with this profile.",
+                "물려받은 프로필의 키가 이 프로필에서 맞지 않는다",
+            ),
+            BenchKind::ExtendsNeedsChain => Phrase::new(
+                "Read a profile with extends together with its inheritance chain.",
+                "`extends`가 있는 프로필은 물려받는 사슬과 함께 읽어야 한다",
+            ),
+            BenchKind::ChainEmpty => Phrase::new(
+                "The profile chain contains no layers.",
+                "풀 프로필 사슬이 비어 있다: 층이 하나도 없다",
+            ),
+            BenchKind::ValueOutOfRange => Phrase::new(
+                "The value is outside the range for this key.",
+                "이 키가 받는 범위 밖의 값이다",
+            ),
+            BenchKind::DigestInvalid => Phrase::new(
+                "Expected sha256: followed by 64 lowercase hexadecimal digits.",
+                "다이제스트의 꼴(`sha256:`과 소문자 16진수 64자)이 아니다",
+            ),
+            BenchKind::AddressRangeInvalid => Phrase::new(
+                "Expected an address range of the form 0x<hex> .. 0x<hex>.",
+                "주소 범위의 꼴(`0x<16진수> .. 0x<16진수>`)이 아니다",
+            ),
+            BenchKind::AddressRangeOrder => Phrase::new(
+                "The start of the address range exceeds its end.",
+                "주소 범위의 처음이 끝보다 크다",
+            ),
+            BenchKind::AddressInvalid => Phrase::new(
+                "Expected an address of the form <transport>:<address>.",
+                "주소의 꼴(`<전송>:<나머지>`)이 아니다",
+            ),
+            BenchKind::WireInvalid => Phrase::new(
+                "Expected instance[.endpoint][.channel].",
+                "배선의 꼴(`인스턴스[.끝점][.채널]`)이 아니다",
+            ),
+            BenchKind::PathForm => Phrase::new(
+                "Expected a relative path inside the pack using forward slashes.",
+                "팩 폴더 안에서 `/`로 나눈 상대 경로가 아니다",
+            ),
+            BenchKind::FileNotListed => Phrase::new(
+                "The file is absent from files.",
+                "`files`에 나열되지 않은 파일이다",
+            ),
+            BenchKind::IdNamespace => Phrase::new(
+                "The ID must start with the pack ID's first component.",
+                "팩 id의 첫 마디로 시작하지 않는 id다",
+            ),
+            BenchKind::VersionInvalid => Phrase::new(
+                "Unsupported version or version range syntax.",
+                "이 판이 읽는 버전이나 버전 범위의 꼴이 아니다",
+            ),
+            BenchKind::KeyConflict => Phrase::new(
+                "These keys are mutually exclusive.",
+                "둘 가운데 하나만 쓸 수 있는 키가 둘 다 있다",
+            ),
+            BenchKind::UnitInManifest => Phrase::new(
+                "Declare pack units in the type file. The manifest does not accept [[unit]].",
+                "2단계에는 팩 단위를 타입 파일에 선언한다. 매니페스트의 `[[unit]]`은 받지 않는다",
+            ),
+            BenchKind::WordUnknown => Phrase::new(
+                "This value is not a recognized word for the key.",
+                "이 키가 받는 낱말이 아니다",
+            ),
         }
     }
 }

@@ -86,6 +86,7 @@ fn an_explicit_request_while_the_registry_loads_gives_its_reason(cx: &mut TestAp
         let source = SourceServices::new(services.documents.clone(), services.navigator.clone())
             .with_analysis(analysis);
         let appearance = cx.new(|cx| hbs_ui::UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         cx.new(|cx| SourceView::new(source, id, appearance, 5, window, cx))
     });
     let recorder = harness.ui.record::<SourceView, SourceViewEvent>(&view);
@@ -259,8 +260,14 @@ fn the_items_carry_their_pack_notes(cx: &mut TestAppContext) {
     // This case checks admission of the currently shipped product, independently of the
     // stage-2 editor scenario's frozen file bytes.
     let packs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
-    for file in hbs_view_source::fixtures::scenario::scenario_product_files() {
-        std::fs::copy(packs.join(file.path), harness.product_place.join(file.path)).unwrap();
+    let inventory = include_str!("../../../../fixtures/s7/csv/std.digests");
+    for line in inventory.lines() {
+        if let Some(path) = line
+            .strip_prefix("file|packs/")
+            .and_then(|entry| entry.split('|').next())
+        {
+            std::fs::copy(packs.join(path), harness.product_place.join(path)).unwrap();
+        }
     }
     let registries = harness.services.registries.clone();
     harness

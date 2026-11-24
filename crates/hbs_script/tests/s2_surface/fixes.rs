@@ -197,6 +197,7 @@ fn a_finding_without_a_fix_and_a_finding_of_another_script_are_refused() {
         Err(FixRefusal::NotOfThisDocument)
     );
     let tab = Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Syntax,
         kind: DiagnosticKind("tab-in-line"),

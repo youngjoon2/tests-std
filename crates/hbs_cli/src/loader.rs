@@ -1383,6 +1383,7 @@ mod tests {
     /// `ParentSegment` (`hbs_cli.md` 20.4).
     #[test]
     fn a_parent_segment_the_absolute_path_keeps_is_refused() {
+        crate::presentation::korean_transcript();
         let path = Path::new(r"\\?\C:\프로젝트 폴더\tests\..\t 1.hbt");
         assert_eq!(
             refused(path),
@@ -1402,6 +1403,7 @@ mod tests {
     /// there to read; the look fails at once.
     #[test]
     fn a_failed_look_for_the_project_file_is_a_read_error_of_that_path() {
+        crate::presentation::korean_transcript();
         let folder = scratch_dir("cli-loader-look").join("a<b");
         let (message, error) = refused(&folder.join("t 1.hbt"));
         let looked = folder.join("hbstudio.toml");
@@ -1427,6 +1429,7 @@ mod tests {
     /// `std::path::absolute` refuses the empty path: `AbsolutePath` with its detail.
     #[test]
     fn a_path_that_cannot_be_made_absolute_is_absolute_path() {
+        crate::presentation::korean_transcript();
         let (message, error) = refused(Path::new(""));
         let CliError::AbsolutePath { path, detail } = error else {
             panic!("{error:?}");

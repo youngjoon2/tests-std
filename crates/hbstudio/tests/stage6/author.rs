@@ -76,7 +76,20 @@ fn apply(h: &mut AppHarness) {
     assert!(h.read(|a, _| a.author_dialog().is_none()));
 }
 #[gpui::test]
-fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(cx: &mut TestAppContext) {
+async fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(
+    cx: &mut TestAppContext,
+) {
+    if hbs_testkit::supervise(
+        "stage6::author::keyboard_authoring_from_empty_project_matches_the_handwritten_scenario",
+        hbs_testkit::Limits {
+            case: std::time::Duration::from_secs(65),
+            reap: std::time::Duration::from_secs(15),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    cx.executor().allow_parking();
     let scratch = ScratchApp::new("empty-author");
     let inputs = crate::support::engine::install(&scratch);
     scratch.write(&scratch.settings_file(), b"language = 'en'\n");
@@ -207,6 +220,82 @@ fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(cx: &m
     key(&mut h, "ctrl-z");
     assert_eq!(bytes(&h), expected);
     assert_eq!(fs::read(&path).unwrap(), expected);
+    // The project was empty when the author created the test. Select the fixture DUT
+    // only for the user's run, after the source has been saved.
+    let dut = empty.join("example.dut.toml");
+    scratch.write(
+        &dut,
+        include_bytes!("../../../../fixtures/s7/author/example.dut.toml"),
+    );
+    scratch.write(
+        &empty.join("example.sim.toml"),
+        include_bytes!("../../../../fixtures/s7/author/example.sim.toml"),
+    );
+    h.update(|a, cx| {
+        a.models().context().update(cx, |c, cx| {
+            c.set(
+                Some(dut.as_path().into()),
+                None,
+                Some(hbs_workspace::Target::Simulation),
+                cx,
+            )
+        })
+    });
+    h.settle();
+    let runs = h.read(|a, _| a.models().runs().unwrap().clone());
+    assert!(runs.read_with(&h.cx, |r, _| r.snapshot().last.is_none()));
+    scenario::focus_view(&mut h, doc);
+    key(&mut h, "f4");
+    h.settle();
+    let dialog = h.read(|a, _| a.run_settings().unwrap());
+    key(&mut h, "home");
+    key(&mut h, "enter");
+    assert_eq!(
+        dialog.read_with(&h.cx, |d, _| d.frame().scope),
+        Some(hbs_runs::RunScope::File)
+    );
+    assert_eq!(
+        dialog.read_with(&h.cx, |d, _| d.frame().confirm),
+        Some(hbs_view_run::ConfirmState::Run)
+    );
+    key(&mut h, "tab");
+    key(&mut h, "enter");
+    runs.condition::<hbs_runs::RunsEvent>(&h.cx, |r, _| {
+        r.snapshot()
+            .current
+            .as_ref()
+            .is_some_and(|c| c.phase == hbs_runs::Phase::Ended)
+    })
+    .await;
+    let done = runs.read_with(&h.cx, |r, _| r.snapshot().current.clone().unwrap());
+    assert_eq!(done.request.target, hbs_runs::RunTarget::Simulated);
+    assert!(done.folder.as_ref().unwrap().join("run.jsonl").is_file());
+    let record = done.outcome.as_ref().unwrap().results.as_ref().unwrap();
+    assert_eq!(record.header().target, hbs_schema::Source::Simulated);
+    assert_eq!(record.result().tests.len(), 1);
+    let test = &record.result().tests[0];
+    assert_eq!(test.title, "Example");
+    assert_eq!(test.verdict, hbs_schema::Verdict::NoVerdict);
+    assert_eq!(test.checks, 0);
+    assert_eq!(
+        record
+            .input_text(&test.step.input)
+            .unwrap()
+            .unwrap()
+            .as_bytes(),
+        expected
+    );
+    assert_eq!(fs::read(&path).unwrap(), expected);
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station
+        .condition::<hbs_station::StationEvent>(&h.cx, |s, _| {
+            matches!(&s.snapshot().session, hbs_station::SessionState::Ended(_))
+        })
+        .await;
+    assert!(station.read_with(&h.cx, |s, _| matches!(
+        &s.snapshot().session,
+        hbs_station::SessionState::Ended(hbs_station::SessionEnd::Exited { code: 0 })
+    )));
     drop(h);
     scratch.finish();
 }

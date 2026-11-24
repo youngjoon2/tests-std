@@ -103,3 +103,5 @@ EOF 안전화는 자식이 쓴 바이트를 [RPC의 유한 stderr 수집](hbs_rp
 ## 5단계 계약 39 · 코드 명령
 
 활성 명령 하나에 대한 팩 연결이 host.invoke·host.wait·host.record 요청을 상단에 전달한다. 결과가 오거나 연결이 끝나면 해당 ID의 콜백 수명을 닫는다. 링크는 팩이 보내는 장비 핸들을 받지 않으며 장비에는 기존 CheckedCall만 보낸다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
+
+console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링크 진단이 공유하는 프로세스별 선택이다. 선택 전 영어이고, 같은 값은 다시 선택할 수 있다. Why::reason_in(sim_reply, language)은 기한과 원문이 있는 연결 이유를 선택한 언어로 표시한다. 기존 reason과 detail은 기록용 표현을 유지한다.

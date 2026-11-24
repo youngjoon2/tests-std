@@ -322,6 +322,10 @@ impl Tree {
     /// the tree asks the source for the selected id's row and nothing else. The selection
     /// survives by id when that id leads to a row that passes its checks; otherwise it
     /// becomes `None` without an event.
+    pub fn set_empty_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.empty_label = label.into();
+        cx.notify();
+    }
     pub fn set_source(&mut self, source: Rc<dyn TreeSource>, cx: &mut Context<Self>) {
         self.source = source;
         self.generation += 1;

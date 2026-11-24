@@ -427,6 +427,7 @@ pub(crate) fn wait(
 /// A diagnostic of the binding layer of `kind`, with its severity, on `range`.
 pub(crate) fn binding(kind: PlanKind, range: ByteRange, data: DiagnosticData) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: kind.severity(),
         layer: Layer::Binding,
         kind: DiagnosticKind(kind.as_str()),
@@ -439,6 +440,7 @@ pub(crate) fn binding(kind: PlanKind, range: ByteRange, data: DiagnosticData) ->
 /// The warning `window-from-send` on the keyword of the `always` line `line`.
 pub(crate) fn window_from_send(file: &File, line: usize) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Warning,
         layer: Layer::Binding,
         kind: DiagnosticKind(PlanKind::WindowFromSend.as_str()),
@@ -451,6 +453,7 @@ pub(crate) fn window_from_send(file: &File, line: usize) -> Diagnostic {
 /// The error `limit-exceeded` on the first `text` of line `line`, with its note.
 pub(crate) fn limit_exceeded(file: &File, line: usize, text: &str, note: LimitNote) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Binding,
         kind: DiagnosticKind(PlanKind::LimitExceeded.as_str()),

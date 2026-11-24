@@ -10,9 +10,18 @@ use hbs_runs::{
 use hbstudio::fixtures::part4;
 use std::sync::Arc;
 async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Arc<DebugChanged> {
+    paused_on(events, state, after, || {}).await
+}
+async fn paused_on(
+    events: &Events<RunsEvent>,
+    state: DebugState,
+    after: u64,
+    mut pulse: impl FnMut(),
+) -> Arc<DebugChanged> {
     loop {
         match events.next().await {
             RunsEvent::Changed(s) => {
+                pulse();
                 if let Some(run) = &s.current {
                     assert_ne!(
                         run.phase,
@@ -28,10 +37,27 @@ async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Ar
                     }
                 }
             }
-            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail}"),
+            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail:?}"),
             _ => {}
         }
     }
+}
+// GPUI advances virtual timers while parked. Run updates also drive the
+// real child's heartbeat before the test performs further foreground work.
+fn heartbeat(h: &mut crate::support::AppHarness) {
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_millis(
+            hbs_station::HEARTBEAT_INTERVAL_MS,
+        ));
+    h.settle();
+}
+async fn paused_real(
+    h: &mut crate::support::AppHarness,
+    events: &Events<RunsEvent>,
+    state: DebugState,
+    after: u64,
+) -> Arc<DebugChanged> {
+    paused_on(events, state, after, || heartbeat(h)).await
 }
 fn start_debug(h: &mut crate::support::AppHarness) {
     editor::press(h, "f4");
@@ -99,7 +125,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     );
     let (run, session) = events(&mut h);
     start_debug(&mut h);
-    let at = paused(&run, DebugState::AtBreakpoint, 0).await;
+    let at = paused_real(&mut h, &run, DebugState::AtBreakpoint, 0).await;
     let runs_model = h.read(|a, _| a.models().runs().unwrap().clone());
     let refused = h.cx.update(|cx| {
         runs_model.update(cx, |runs, cx| {
@@ -143,7 +169,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         ]
     );
     editor::press(&mut h, "f11");
-    let inside = paused(&run, DebugState::Paused, at.token).await;
+    let inside = paused_real(&mut h, &run, DebugState::Paused, at.token).await;
     assert_ne!(inside.step, at.step);
     assert!(
         inside
@@ -196,7 +222,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         Some(hbs_ui::debug_display::GutterMark::Position)
     );
     editor::press(&mut h, "f5");
-    let imported = paused(&run, DebugState::AtBreakpoint, inside.token).await;
+    let imported = paused_real(&mut h, &run, DebugState::AtBreakpoint, inside.token).await;
     assert_eq!(imported.step.as_ref().unwrap().line, 7);
     assert_eq!(
         imported.step.as_ref().unwrap().input,
@@ -223,17 +249,17 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     }
     h.settle();
     // Replacing the set publishes the same paused position at a new token.
-    let accepted = paused(&run, DebugState::AtBreakpoint, imported.token).await;
+    let accepted = paused_real(&mut h, &run, DebugState::AtBreakpoint, imported.token).await;
     assert_eq!(accepted.step, imported.step);
     editor::press(&mut h, "f5");
-    let changed = paused(&run, DebugState::AtBreakpoint, accepted.token).await;
+    let changed = paused_real(&mut h, &run, DebugState::AtBreakpoint, accepted.token).await;
     assert_eq!(changed.step.as_ref().unwrap().line, 8);
     assert_eq!(
         changed.step.as_ref().unwrap().input,
         imported.step.as_ref().unwrap().input
     );
     editor::press(&mut h, "shift-f11");
-    let outside = paused(&run, DebugState::Paused, changed.token).await;
+    let outside = paused_real(&mut h, &run, DebugState::Paused, changed.token).await;
     assert_eq!(outside.step.as_ref().unwrap().line, 7);
     assert_eq!(
         outside.step.as_ref().unwrap().input,
@@ -247,7 +273,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     );
     h.settle();
     editor::press(&mut h, "f10");
-    let over = paused(&run, DebugState::Paused, outside.token).await;
+    let over = paused_real(&mut h, &run, DebugState::Paused, outside.token).await;
     assert_eq!(over.step.as_ref().unwrap().line, 8);
     assert_eq!(
         over.step.as_ref().unwrap().input,
@@ -255,7 +281,20 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     );
     h.settle();
     editor::press(&mut h, "shift-f5");
-    let end = phase(&run, Phase::Ended).await;
+    let end = loop {
+        match run.next().await {
+            RunsEvent::Changed(snapshot) => {
+                if let Some(current) = &snapshot.current
+                    && current.phase == Phase::Ended
+                {
+                    break current.clone();
+                }
+                heartbeat(&mut h);
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("stop failed: {detail:?}"),
+            _ => {}
+        }
+    };
     let exit = os_exit(&session).await;
     h.settle();
     let outcome = end.outcome.as_ref().unwrap();
@@ -326,6 +365,7 @@ async fn deleting_the_selected_record_requires_the_second_choice_and_preserves_o
     }
     use std::fs;
     let scratch = ScratchApp::new("selected-history");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let (mut h, doc) = launch(cx, &scratch, inputs);
     choose_dut(&mut h, &scratch);
@@ -591,6 +631,42 @@ async fn pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confi
                 .filter(|r| r.contains(hbs_station::ControlMethod::ManagePack.as_str())))
             .unwrap()
     );
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut TestAppContext) {
+    if supervisor("run::stage_five::losing_control_at_a_breakpoint_preserves_the_recorded_cause") {
+        return;
+    }
+    let scratch = ScratchApp::new("debug-control-loss");
+    let inputs = crate::support::engine::install(&scratch);
+    let script = "uses supply main\ntest Loss\n  main.off\n";
+    scratch.write(&scratch.project_path(part4::TEST_PATH), script.as_bytes());
+    let (mut h, doc) = launch(cx, &scratch, inputs);
+    choose_dut(&mut h, &scratch);
+    editor::focus_view(&mut h, doc);
+    editor::caret_at(&mut h, doc, script.find("main.off").unwrap());
+    editor::press(&mut h, "f9");
+    h.settle();
+    let (run, session) = events(&mut h);
+    start_debug(&mut h);
+    let first = paused(&run, DebugState::AtBreakpoint, 0).await;
+    assert_eq!(first.step.as_ref().unwrap().line, 3);
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station.update(&mut h.cx, |s, _| {
+        hbs_station::fixtures::withhold_foreground_heartbeat(s)
+    });
+    // With foreground heartbeats withheld, the real engine must report its own loss,
+    // without issuing any stop or debugger command in this test.
+    let end = phase(&run, Phase::Ended).await;
+    let outcome = end.outcome.as_ref().unwrap();
+    assert!(
+        matches!(outcome.cause, EndCause::ControlLost(reason) if reason.as_str()=="heartbeat_expired")
+    );
+    assert!(outcome.results.as_ref().unwrap().result().control_lost);
+    os_exit(&session).await;
     drop(h);
     scratch.finish();
 }

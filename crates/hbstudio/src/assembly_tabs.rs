@@ -17,19 +17,21 @@ use super::{Assembly, name_of};
 use crate::notices::NoticeLevel;
 use crate::text::{
     CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, changed_on_disk_prompt,
-    closed_save_failed_text, create_failed_text, open_failed_text, reload_failed_text,
-    reload_refused_text, save_error_text, tab_refused_text,
+    closed_save_failed_text_in, create_failed_text_in, open_failed_text_in, reload_failed_text_in,
+    reload_refused_text_in, save_error_text_in, tab_refused_text_in,
 };
 
 /// Named subviews offered by the two file formats in contract 49.31.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TabViews {
     Script,
+    Csv,
     Toml,
 }
 impl TabViews {
     fn of(path: &Path) -> Option<Self> {
         match path.extension().and_then(|value| value.to_str()) {
+            Some("csv") => Some(Self::Csv),
             Some("hbt") => Some(Self::Script),
             Some("toml") => Some(Self::Toml),
             _ => None,
@@ -91,9 +93,11 @@ impl Assembly {
                 }
             }
             DocumentEvent::Created { id, .. } => self.show_document(*id, &NavTarget::Start, cx),
-            DocumentEvent::CreateFailed { path, failure, .. } => {
-                self.notice(NoticeLevel::Error, create_failed_text(path, failure), cx)
-            }
+            DocumentEvent::CreateFailed { path, failure, .. } => self.translated_notice(
+                NoticeLevel::Error,
+                |lang| create_failed_text_in(lang, path, failure),
+                cx,
+            ),
             DocumentEvent::ReloadFailed { id, error } => {
                 let path = self
                     .models
@@ -103,7 +107,11 @@ impl Assembly {
                     .map(|snapshot| Arc::clone(&snapshot.path));
                 // `Closed` is the last event of a document, so it is still open here.
                 let path = path.unwrap_or_else(|| Arc::from(Path::new("")));
-                self.notice(NoticeLevel::Error, reload_failed_text(&path, error), cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| reload_failed_text_in(lang, &path, error),
+                    cx,
+                );
             }
         }
         self.refresh_document_status(cx);
@@ -144,16 +152,28 @@ impl Assembly {
     ) {
         if let Some(place) = self.live_line.opening.remove(&request) {
             if self.live_line.current(&place) {
-                self.notice(NoticeLevel::Warning, open_failed_text(path, error), cx);
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| open_failed_text_in(lang, path, error),
+                    cx,
+                );
             }
             return;
         }
         if let Some(line) = self.line_navigation.opening.remove(&request) {
-            self.answer_line(line.number, Err(open_failed_text(path, error).into()), cx);
+            self.answer_line(
+                line.number,
+                Err(open_failed_text_in(self.parts.look().language, path, error).into()),
+                cx,
+            );
             return;
         }
         let opening = self.opens.remove(&request);
-        self.notice(NoticeLevel::Error, open_failed_text(path, error), cx);
+        self.translated_notice(
+            NoticeLevel::Error,
+            |lang| open_failed_text_in(lang, path, error),
+            cx,
+        );
         if let Some(Opening {
             purpose: Purpose::Session(_),
             ..
@@ -240,7 +260,9 @@ impl Assembly {
         let analysis = self.models.analysis().cloned();
         let documents = self.models.documents.clone();
         let navigator = self.models.navigator.clone();
-        let kind = analysis.as_ref().and_then(|_| TabViews::of(&snapshot.path));
+        let kind =
+            TabViews::of(&snapshot.path).filter(|k| *k != TabViews::Toml || analysis.is_some());
+        let registries = self.models.registries().cloned();
         let fixed = self.fixed.clone();
         let form_kind = snapshot
             .path
@@ -264,16 +286,64 @@ impl Assembly {
         let mut form_events = Vec::new();
         let self_weak = cx.weak_entity();
         let opened = self.in_main_window(cx, |shell, window, cx| {
-            let (document_tab, steps, diagram) = if let (Some(analysis), Some(kind)) =
-                (analysis, kind)
-            {
-                let source = hbs_shell::Subview::new(
-                    fixed.view_ids[0].clone(),
-                    fixed.view_labels[0].clone(),
-                    view.clone(),
-                    cx,
-                );
+            let (document_tab, steps, diagram) = if let Some(kind) = kind {
+                use hbs_workspace::scenario_file::Format;
+                let format = match kind {
+                    TabViews::Script => Some(Format::Hbt),
+                    TabViews::Csv => Some(Format::Csv),
+                    TabViews::Toml => None,
+                };
+                let source = if kind == TabViews::Csv {
+                    let raw = cx.new(|cx| {
+                        hbs_view_source::TestFormatView::new(
+                            id,
+                            Format::Csv,
+                            true,
+                            documents.clone(),
+                            registries.clone(),
+                            appearance.clone(),
+                            cx,
+                        )
+                    });
+                    hbs_shell::Subview::new(
+                        fixed.view_ids[0].clone(),
+                        fixed.csv_label.clone(),
+                        raw,
+                        cx,
+                    )
+                } else {
+                    let label = if kind == TabViews::Script {
+                        fixed.hbt_label.clone()
+                    } else {
+                        fixed.view_labels[0].clone()
+                    };
+                    hbs_shell::Subview::new(fixed.view_ids[0].clone(), label, view.clone(), cx)
+                };
                 let mut rest = Vec::new();
+                if let Some(format) = format {
+                    let derived = cx.new(|cx| {
+                        hbs_view_source::TestFormatView::new(
+                            id,
+                            format,
+                            false,
+                            documents.clone(),
+                            registries.clone(),
+                            appearance.clone(),
+                            cx,
+                        )
+                    });
+                    let label = if format == Format::Hbt {
+                        fixed.csv_label.clone()
+                    } else {
+                        fixed.hbt_label.clone()
+                    };
+                    rest.push(hbs_shell::Subview::new(
+                        fixed.format_id.clone(),
+                        label,
+                        derived,
+                        cx,
+                    ));
+                }
                 if let Some(is_dut) = form_kind
                     && let Some((registries, station)) = form_services
                 {
@@ -340,7 +410,9 @@ impl Assembly {
                         ));
                     }
                 }
-                let (steps, diagram) = if kind == TabViews::Script {
+                let (steps, diagram) = if let Some(analysis) =
+                    analysis.filter(|_| kind == TabViews::Script)
+                {
                     let service = hbs_view_steps::StepsServices::new(
                         documents.clone(),
                         navigator.clone(),
@@ -442,7 +514,11 @@ impl Assembly {
             Some(Err(error)) => {
                 // No tab: the document would be open where nobody sees it.
                 self.close_document(id, cx);
-                Err(tab_refused_text(&snapshot.path, &error))
+                Err(tab_refused_text_in(
+                    self.parts.look().language,
+                    &snapshot.path,
+                    &error,
+                ))
             }
             None => Err("원문 창을 사용할 수 없음".to_owned()),
         };
@@ -462,7 +538,7 @@ impl Assembly {
             | SourceNotice::FixStale => NoticeLevel::Warning,
             _ => NoticeLevel::Error,
         };
-        self.notice(level, notice.to_string(), cx);
+        self.translated_notice(level, |lang| notice.text(lang), cx);
     }
 
     /// The tab of `id` shows the document's dirty flag (49.4 item 5).
@@ -477,7 +553,7 @@ impl Assembly {
             shell.set_tab_dirty(&tab, snapshot.dirty, cx)
         });
         if let Err(error) = marked {
-            self.notice(NoticeLevel::Error, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 
@@ -499,6 +575,22 @@ impl Assembly {
     /// `SaveRequested`: the document's save (49.5 item 1). A save refused at once is a failed
     /// save first and a notice (49.5 item 3).
     fn save_requested(&mut self, tab: &TabId, then_close: bool, cx: &mut Context<Self>) {
+        if !then_close
+            && self
+                .shell
+                .as_ref()
+                .and_then(|shell| shell.read(cx).subview(tab))
+                .as_ref()
+                == Some(&self.fixed.format_id)
+        {
+            self.report(tab, false, cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |l| l.label("Read-only", "읽기 전용"),
+                cx,
+            );
+            return;
+        }
         let Some(id) = self.document_of(tab) else {
             self.report(tab, false, cx);
             return;
@@ -511,7 +603,7 @@ impl Assembly {
                 Some(Ok(())) => {}
                 Some(Err(error)) => {
                     self.report(tab, false, cx);
-                    self.notice(NoticeLevel::Error, error.to_string(), cx);
+                    self.error_notice(NoticeLevel::Error, &error, cx);
                     return;
                 }
                 None => {
@@ -534,7 +626,11 @@ impl Assembly {
             }
             Err(error) => {
                 self.report(tab, false, cx);
-                self.notice(NoticeLevel::Error, save_error_text(&error), cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| save_error_text_in(lang, &error),
+                    cx,
+                );
             }
         }
     }
@@ -553,7 +649,7 @@ impl Assembly {
             }
         });
         if let Err(error) = reported {
-            self.notice(NoticeLevel::Error, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 
@@ -569,7 +665,7 @@ impl Assembly {
                     shell.update(cx, |shell, cx| shell.request_close_tab(&tab, window, cx))
                 });
                 if let Some(Err(error)) = closed {
-                    self.notice(NoticeLevel::Warning, error.to_string(), cx);
+                    self.error_notice(NoticeLevel::Warning, &error, cx);
                 }
             }
         }
@@ -600,8 +696,10 @@ impl Assembly {
             // `Closed` is the last event of a document, so it is still open here and its path is
             // known; were it not, the cause is shown without one.
             let text = match self.models.documents.read(cx).snapshot(id) {
-                Some(snapshot) => closed_save_failed_text(&snapshot.path, error),
-                None => save_error_text(error),
+                Some(snapshot) => {
+                    closed_save_failed_text_in(self.parts.look().language, &snapshot.path, error)
+                }
+                None => save_error_text_in(self.parts.look().language, error),
             };
             self.notice(NoticeLevel::Error, text, cx);
             self.close_document(id, cx);
@@ -637,7 +735,11 @@ impl Assembly {
             return;
         };
         let Ok(spec) = changed_on_disk_prompt(&title) else {
-            self.notice(NoticeLevel::Error, save_error_text(error), cx);
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| save_error_text_in(lang, error),
+                cx,
+            );
             return;
         };
         let prompt: SharedString = format!("hbstudio.changed_on_disk.{}", self.next_prompt).into();
@@ -658,7 +760,11 @@ impl Assembly {
                     },
                 );
             }
-            Some(Err(_)) => self.notice(NoticeLevel::Error, save_error_text(error), cx),
+            Some(Err(_)) => self.translated_notice(
+                NoticeLevel::Error,
+                |lang| save_error_text_in(lang, error),
+                cx,
+            ),
             None => {}
         }
     }
@@ -691,7 +797,8 @@ impl Assembly {
                     .documents
                     .update(cx, |documents, cx| documents.reload(document, cx));
                 if let Err(error) = reloading {
-                    let text = reload_refused_text(&question.path, &error);
+                    let text =
+                        reload_refused_text_in(self.parts.look().language, &question.path, &error);
                     self.notice(NoticeLevel::Error, text, cx);
                 }
             }
@@ -705,7 +812,11 @@ impl Assembly {
                     .update(cx, |documents, cx| documents.save_with(document, mode, cx));
                 match saving {
                     Ok(_) => self.refresh_document_status(cx),
-                    Err(error) => self.notice(NoticeLevel::Error, save_error_text(&error), cx),
+                    Err(error) => self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| save_error_text_in(lang, &error),
+                        cx,
+                    ),
                 }
             }
             // `CHANGED_ON_DISK_CANCEL` (also `escape`): nothing; the document stays dirty.

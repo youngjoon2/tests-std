@@ -131,8 +131,14 @@ impl VirtualList {
         self.selected
     }
 
-    /// Invalidates the rows and forgets a selection removed by the new length.
+    /// Replaces the message shown when the list is empty.
+    pub fn set_empty_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.empty_label = label.into();
+        cx.notify();
+    }
+
     /// The caller owns row identities and should clear selection before reordering.
+    /// Invalidates the rows and forgets a selection removed by the new length.
     pub fn set_count(&mut self, count: usize, cx: &mut Context<Self>) {
         self.count = count;
         if count == 0

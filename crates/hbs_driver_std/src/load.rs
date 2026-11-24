@@ -158,6 +158,7 @@ fn part(pack: &Pack, place: PackPlace) -> Result<PackPart, String> {
         place,
         folder: pack.manifest.id.as_str().into(),
         manifest: Some(ManifestPart {
+            csv_map: None,
             id: pack.manifest.id.clone(),
             version: format!("{}.{}.{}", version.major, version.minor, version.patch),
             license: pack.manifest.license.clone(),

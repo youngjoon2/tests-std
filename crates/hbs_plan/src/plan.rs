@@ -339,6 +339,7 @@ mod tests {
 
     fn diagnostic(severity: Severity) -> Diagnostic {
         Diagnostic {
+            translation: None,
             severity,
             layer: Layer::Binding,
             kind: DiagnosticKind("unresolved"),

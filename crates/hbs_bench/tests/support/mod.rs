@@ -54,6 +54,7 @@ pub fn nth(text: &str, needle: &str, nth: usize) -> ByteRange {
 /// its severity, its layer, its range. The message is not compared.
 pub fn finding(kind: &'static str, severity: Severity, layer: Layer, at: ByteRange) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity,
         layer,
         kind: DiagnosticKind(kind),

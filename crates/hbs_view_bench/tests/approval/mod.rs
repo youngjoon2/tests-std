@@ -100,6 +100,7 @@ fn show(
     });
     let w = cx.open_window(size(px(850.), px(680.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         let dialog = ApprovalDialog::open(station.clone(), mode, look.clone(), w, cx)
             .unwrap_or_else(|e| panic!("{e}"));
         w.focus(&dialog.focus_handle(cx), cx);
@@ -260,7 +261,10 @@ fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut 
         let look = dialog.read(cx).look.clone();
         let reviewed =
             ApprovalDialog::open(station.clone(), ApprovalPurpose::Permit, look, w, cx).unwrap();
-        let refusal = reviewed.read(cx).permit_refusal.as_deref().unwrap();
+        let refusal = reviewed
+            .read(cx)
+            .permit_reason(hbs_ui::UiLanguage::Korean)
+            .unwrap();
         assert!(refusal.contains("supply") && refusal.contains("보호 되읽기"));
         assert!(reviewed.update(cx, |d, cx| d.answer(1, cx)).is_err());
     });

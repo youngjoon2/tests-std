@@ -20,17 +20,26 @@ pub(super) struct Check {
 }
 
 impl Check {
-    pub(super) fn bad(&mut self, range: ByteRange, message: &str) {
+    pub(super) fn bad(&mut self, range: ByteRange, message: hbs_schema::language::LocalizedText) {
         self.add(DescriptorKind::TemplateType, range, message);
     }
 
-    fn add(&mut self, kind: DescriptorKind, range: ByteRange, message: &str) {
+    fn add(
+        &mut self,
+        kind: DescriptorKind,
+        range: ByteRange,
+        message: hbs_schema::language::LocalizedText,
+    ) {
         self.diagnostics.push(Diagnostic {
+            translation: Some((
+                hbs_schema::language::Language::Korean,
+                message.korean.into(),
+            )),
             severity: Severity::Error,
             layer: kind.layer(),
             kind: DiagnosticKind(kind.as_str()),
             range,
-            message: message.into(),
+            message: message.english,
             data: DiagnosticData::None,
         });
     }
@@ -42,21 +51,39 @@ impl Check {
         groups: &[Name],
     ) -> Option<(Vec<Param>, Fields)> {
         let Some(first) = candidates.first() else {
-            self.bad(at, "member is not declared by an implemented type");
+            self.bad(
+                at,
+                hbs_schema::human_text!(
+                    "member is not declared by an implemented type",
+                    "구현한 타입에 선언되지 않은 멤버"
+                ),
+            );
             return None;
         };
         if candidates
             .iter()
             .any(|member| member.group.is_some_and(|group| !groups.contains(group)))
         {
-            self.bad(at, "member belongs to a group the driver does not provide");
+            self.bad(
+                at,
+                hbs_schema::human_text!(
+                    "member belongs to a group the driver does not provide",
+                    "멤버가 드라이버가 제공하지 않는 그룹에 속함"
+                ),
+            );
             return None;
         }
         if candidates
             .iter()
             .any(|member| member.params != first.params || member.fields != first.fields)
         {
-            self.bad(at, "implemented types have incompatible member schemas");
+            self.bad(
+                at,
+                hbs_schema::human_text!(
+                    "implemented types have incompatible member schemas",
+                    "구현한 타입의 멤버 스키마가 서로 다름"
+                ),
+            );
             return None;
         }
         Some((first.params.to_vec(), templates::outputs(first.fields)))
@@ -91,14 +118,21 @@ pub(super) fn validate(
     if descriptor.channels.is_some() {
         match Name::new("channel") {
             Some(name) => common.push((name, ValueType::Int)),
-            None => check.bad(descriptor.range, "channel name is invalid"),
+            None => check.bad(
+                descriptor.range,
+                hbs_schema::human_text!("channel name is invalid", "채널 이름 형식 오류"),
+            ),
         }
     }
     for group in groups {
         if !types.iter().any(|kind| kind.groups.contains(group)) {
             check.bad(
                 descriptor.range,
-                &format!("unknown provided group {}", group.as_str()),
+                hbs_schema::human_text!(
+                    "unknown provided group {}",
+                    "선언에서 찾을 수 없는 제공 그룹 {}",
+                    group.as_str()
+                ),
             );
         }
     }
@@ -116,9 +150,13 @@ pub(super) fn validate(
             check.send(&verb.send, &common, &params);
             match &verb.reply {
                 Some(reply) => check.reply(reply, &fields, &verb.map),
-                None if !fields.is_empty() => {
-                    check.bad(verb.send.range, "declared outputs have no reply template")
-                }
+                None if !fields.is_empty() => check.bad(
+                    verb.send.range,
+                    hbs_schema::human_text!(
+                        "declared outputs have no reply template",
+                        "선언한 출력에 응답 템플릿이 없음"
+                    ),
+                ),
                 None => {}
             }
         }
@@ -159,7 +197,13 @@ pub(super) fn validate(
                         fields: &fields.fields,
                     });
                 } else {
-                    check.bad(stream.name.range, "stream has no declared record reading");
+                    check.bad(
+                        stream.name.range,
+                        hbs_schema::human_text!(
+                            "stream has no declared record reading",
+                            "스트림에 선언된 기록 읽기가 없음"
+                        ),
+                    );
                 }
             }
         }
@@ -172,7 +216,10 @@ pub(super) fn validate(
             } else if params.iter().any(|p| p.required) {
                 check.bad(
                     stream.name.range,
-                    "passive subscription cannot supply required command parameters",
+                    hbs_schema::human_text!(
+                        "passive subscription cannot supply required command parameters",
+                        "수동 구독은 필수 명령 매개변수를 제공할 수 없음"
+                    ),
                 );
             }
             check.reply(&stream.reply, &fields, &stream.map);
@@ -182,7 +229,10 @@ pub(super) fn validate(
         if pack.as_str().split('.').next() != Some(vendor.vendor.value.as_str()) {
             check.bad(
                 vendor.vendor.range,
-                "vendor is not the first segment of the pack id",
+                hbs_schema::human_text!(
+                    "vendor is not the first segment of the pack id",
+                    "벤더가 팩 ID의 첫 구간과 다름"
+                ),
             );
         }
         let params = check.parameters(&vendor.params, units, false);
@@ -234,7 +284,10 @@ pub(super) fn validate(
                 &health.exchange.map,
             );
         } else {
-            check.bad(descriptor.range, "health vocabulary is invalid");
+            check.bad(
+                descriptor.range,
+                hbs_schema::human_text!("health vocabulary is invalid", "상태 어휘가 잘못됨"),
+            );
         }
     }
     if let Some(exchange) = &descriptor.framing.error_drain {
@@ -315,7 +368,11 @@ fn safety(check: &mut Check, descriptor: &Descriptor, types: &[DeviceType]) {
         check.add(
             DescriptorKind::SafeVerbMissing,
             descriptor.range,
-            &format!("missing safety verbs: {}", missing.join(", ")),
+            hbs_schema::human_text!(
+                "missing safety verbs: {}",
+                "안전 명령이 빠짐: {}",
+                missing.join(", ")
+            ),
         );
     } else if let Some(safe) = &descriptor.safe {
         let matches = check.result.safety.iter().any(|(_, name)| {
@@ -327,7 +384,10 @@ fn safety(check: &mut Check, descriptor: &Descriptor, types: &[DeviceType]) {
             check.add(
                 DescriptorKind::SafeSendMismatch,
                 safe.send.range,
-                "safe.send does not equal a type-declared safety verb send",
+                hbs_schema::human_text!(
+                    "safe.send does not equal a type-declared safety verb send",
+                    "safe.send가 타입이 선언한 안전 명령의 송신과 다름"
+                ),
             );
         }
     }

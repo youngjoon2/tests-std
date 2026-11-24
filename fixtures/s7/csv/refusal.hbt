@@ -1,0 +1,7 @@
+test 1
+  setup
+    wait 1 ms
+  step 1
+    wait 2 ms
+  teardown
+    wait 3 ms

@@ -46,19 +46,22 @@ impl RedactedDevice {
 impl fmt::Display for RedactedDevice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = match self.result {
-            IdentityResult::Matched => "일치",
-            IdentityResult::Mismatched => "불일치",
-            IdentityResult::Undeclared => "선언 없음",
-            IdentityResult::Unverifiable => "확인할 수 없음",
+            IdentityResult::Matched => crate::presentation::label("Match", "일치"),
+            IdentityResult::Mismatched => crate::presentation::label("Mismatch", "불일치"),
+            IdentityResult::Undeclared => crate::presentation::label("No declaration", "선언 없음"),
+            IdentityResult::Unverifiable => {
+                crate::presentation::label("Cannot verify", "확인할 수 없음")
+            }
         };
         let reply = match self.reply {
-            IdentityReply::Fields => "필드 수신",
-            IdentityReply::Unreadable => "읽을 수 없음",
-            IdentityReply::Missing => "제공 안 됨",
-            IdentityReply::NoQuery => "질의 없음",
+            IdentityReply::Fields => crate::presentation::label("Fields received", "필드 수신"),
+            IdentityReply::Unreadable => crate::presentation::label("Unreadable", "읽을 수 없음"),
+            IdentityReply::Missing => crate::presentation::label("Not provided", "제공 안 됨"),
+            IdentityReply::NoQuery => crate::presentation::label("No query", "질의 없음"),
         };
-        write!(
+        crate::console_write!(
             f,
+            "Device {} · Identity {state} · Reply {reply} · Raw data redacted",
             "장비 {} · 신원 {state} · 응답 {reply} · 원문 가림",
             self.ordinal
         )

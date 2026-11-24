@@ -81,6 +81,7 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
         let receiving = service.clone();
         let latest = Rc::new(RefCell::new(None));
         let observed = latest.clone();
+        let engine_stop = *key == "refused";
         let pump = cx.spawn(move |mut app| async move {
             while let Some(event) = events
                 .next_event()
@@ -89,6 +90,23 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
             {
                 if let ClientEvent::Progress(progress) = &event {
                     *observed.borrow_mut() = Some(progress.clone());
+                }
+                if engine_stop && let ClientEvent::Finished(end) = &event {
+                    let debug = DebugChanged {
+                        run: end.run.clone(),
+                        target: Known::Known(hbs_engine_client::Target::Simulated),
+                        token: 1,
+                        state: Known::Known(DebugState::StopRequested),
+                        frames: vec![],
+                        step: None,
+                        at: None,
+                        until: None,
+                    };
+                    receiving
+                        .update(&mut app, |s, cx| {
+                            s.receive(4, &ClientEvent::Debug(Arc::new(debug)), cx)
+                        })
+                        .unwrap();
                 }
                 receiving
                     .update(&mut app, |s, cx| s.receive(4, &event, cx))
@@ -182,6 +200,18 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
                         .update(cx, |s, cx| s.stop(id, cx))
                         .unwrap_or_else(|error| panic!("{error:?}"));
                     assert_eq!(
+                        service
+                            .update(cx, |s, cx| s.request_debug_control(
+                                id,
+                                0,
+                                hbs_engine_client::DebugOperation::StepOver,
+                                None,
+                                cx
+                            ))
+                            .err(),
+                        Some(RunError::StopAlreadyRequested)
+                    );
+                    assert_eq!(
                         service.update(cx, |s, cx| s.stop(id, cx)),
                         Err(RunError::StopAlreadyRequested)
                     );
@@ -200,6 +230,7 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
                 assert_eq!(seen_frames[0][0].title, "Power-on boot check");
             }
             "refused" => {
+                assert!(phases.contains(&Phase::StopRequested));
                 assert_eq!(outcome.cause, EndCause::Finished);
                 assert_eq!(outcome.exit, Some(hbs_record::ExitCode::Errored));
                 assert!(phases.contains(&Phase::Running));
@@ -247,7 +278,7 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
                         HistoryState::Ready(entries) => entries,
                         HistoryState::Failed { out, detail } => {
                             panic!(
-                                "could not read recovery history {}: {detail}",
+                                "could not read recovery history {}: {detail:?}",
                                 out.display()
                             )
                         }

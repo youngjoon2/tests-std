@@ -109,7 +109,17 @@ impl fmt::Display for ProblemsError {
     }
 }
 
+impl ProblemsError {
+    fn label(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::Unavailable(reason) => {
+                hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+            }
+        }
+    }
+}
 pub struct ProblemsView {
+    lang: hbs_ui::UiLanguage,
     services: ProblemsServices,
     appearance: Entity<UiAppearance>,
     tree: Entity<Tree>,
@@ -128,8 +138,26 @@ pub fn create_problems(
     cx: &mut App,
 ) -> Entity<ProblemsView> {
     cx.new(|cx| {
-        let tree = cx.new(|cx| Tree::new("열린 문서 없음", appearance.clone(), tab_index, cx));
+        let lang = appearance.read(cx).snapshot().language;
+        let tree = cx.new(|cx| {
+            Tree::new(
+                lang.label("No open documents", "열린 문서 없음"),
+                appearance.clone(),
+                tab_index,
+                cx,
+            )
+        });
         let subscriptions = vec![
+            cx.observe_in(&appearance, window, |v: &mut ProblemsView, a, _, cx| {
+                let lang = a.read(cx).snapshot().language;
+                if lang != v.lang {
+                    v.lang = lang;
+                    v.tree.update(cx, |t, cx| {
+                        t.set_empty_label(lang.label("No open documents", "열린 문서 없음"), cx)
+                    });
+                    v.prepare(cx);
+                }
+            }),
             cx.subscribe_in(&tree, window, ProblemsView::tree_event),
             cx.subscribe_in(&services.analysis, window, ProblemsView::analysis_event),
             cx.subscribe_in(&services.documents, window, ProblemsView::document_event),
@@ -154,6 +182,7 @@ pub fn create_problems(
             })
             .collect();
         let mut view = ProblemsView {
+            lang,
             services,
             appearance,
             tree,
@@ -164,7 +193,7 @@ pub fn create_problems(
                 scope: ProblemsScope::OpenDocuments,
                 files: None,
                 rows_built: None,
-                message: Some("찾는 중".into()),
+                message: Some(lang.label("Searching", "찾는 중").into()),
                 message_icon: None,
                 painted: Vec::new(),
             },
@@ -200,14 +229,25 @@ impl ProblemsView {
             .as_ref()
             .is_some_and(|a| a.key.document != document)
         {
-            return Err(ProblemsError::Unavailable("이 문서의 분석이 아님".into()));
+            return Err(ProblemsError::Unavailable(
+                self.lang
+                    .label(
+                        "Analysis belongs to another document",
+                        "이 문서의 분석이 아님",
+                    )
+                    .into(),
+            ));
         }
         let snapshot = self
             .services
             .documents
             .read(cx)
             .snapshot(document)
-            .ok_or_else(|| ProblemsError::Unavailable("문서가 닫힘".into()))?;
+            .ok_or_else(|| {
+                ProblemsError::Unavailable(
+                    self.lang.label("Document is closed", "문서가 닫힘").into(),
+                )
+            })?;
         let previous = self.inputs.iter_mut().find(|i| i.document.id == document);
         if analysis
             .as_ref()
@@ -242,18 +282,19 @@ impl ProblemsView {
     fn prepare(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
+        let lang = self.lang;
         let had_files = self.frame.files.take().is_some();
         self.frame.message = Some(
-            if had_files || self.frame.message.as_deref() == Some("낡음") {
-                "낡음"
+            if had_files || matches!(self.frame.message.as_deref(), Some("낡음" | "Stale")) {
+                hbs_schema::language::StatusWord::Stale.label_with(lang.labels())
             } else {
-                "찾는 중"
+                lang.label("Searching", "찾는 중")
             }
             .into(),
         );
         cx.notify();
         let inputs = self.inputs.clone();
-        let task = cx.background_spawn(async move { Rows::new(&inputs) });
+        let task = cx.background_spawn(async move { Rows::new(&inputs, lang) });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -275,7 +316,7 @@ impl ProblemsView {
                         view.frame.message = None;
                     }
                     Err(reason) => {
-                        view.frame.message = Some(reason.to_string().into());
+                        view.frame.message = Some(reason.label(view.lang).into());
                         view.frame.files = None;
                         view.rows = Rc::new(Rows::default());
                         view.tree
@@ -303,7 +344,11 @@ impl ProblemsView {
             AnalysisEvent::Stale { id } => {
                 if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
                     input.now = self.services.analysis.read(cx).now(*id);
-                    self.frame.message = Some("낡음".into());
+                    self.frame.message = Some(
+                        hbs_schema::language::StatusWord::Stale
+                            .label_with(self.lang.labels())
+                            .into(),
+                    );
                     cx.notify();
                     self.prepare(cx);
                 }
@@ -350,7 +395,7 @@ impl ProblemsView {
             && let Some((document, row)) = self.rows.finding(id)
             && let Err(e) = self.go_to(document, row, cx)
         {
-            self.frame.message = Some(e.to_string().into());
+            self.frame.message = Some(e.label(self.lang).into());
             cx.notify();
         }
     }
@@ -365,11 +410,20 @@ impl ProblemsView {
             .files
             .iter()
             .find(|f| f.document == document)
-            .ok_or_else(|| ProblemsError::Unavailable("파일을 찾을 수 없음".into()))?;
-        let finding = file
-            .rows
-            .get(row)
-            .ok_or_else(|| ProblemsError::Unavailable("발견을 찾을 수 없음".into()))?;
+            .ok_or_else(|| {
+                ProblemsError::Unavailable(
+                    self.lang
+                        .label("File could not be found", "파일을 찾을 수 없음")
+                        .into(),
+                )
+            })?;
+        let finding = file.rows.get(row).ok_or_else(|| {
+            ProblemsError::Unavailable(
+                self.lang
+                    .label("Finding could not be found", "발견을 찾을 수 없음")
+                    .into(),
+            )
+        })?;
         let request = NavRequest {
             path: file.path.clone(),
             target: NavTarget::Range {
@@ -396,7 +450,7 @@ impl Render for ProblemsView {
             .flex()
             .flex_col()
             .min_h_0()
-            .child(OPEN_DOCUMENTS)
+            .child(style.language.label("Open documents", OPEN_DOCUMENTS))
             .children(self.frame.message.clone().and_then(|label| {
                 let (icon, tone) = message_style(&label);
                 hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
@@ -410,8 +464,8 @@ impl Render for ProblemsView {
 fn message_style(message: &str) -> (hbs_ui::icons::Icon, hbs_ui::StatusTone) {
     use hbs_ui::{StatusTone, icons::Icon};
     match message {
-        "찾는 중" => (Icon::Search, StatusTone::Info),
-        "낡음" => (Icon::Refresh, StatusTone::Warning),
+        "Searching" | "찾는 중" => (Icon::Search, StatusTone::Info),
+        "Stale" | "낡음" => (Icon::Refresh, StatusTone::Warning),
         _ => (Icon::Warning, StatusTone::Warning),
     }
 }

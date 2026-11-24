@@ -14,13 +14,16 @@ impl Check {
         let mut params: Vec<Param> = Vec::new();
         for schema in schemas {
             if params.iter().any(|param| param.name == schema.name) {
-                self.bad(schema.type_word.range, "duplicate parameter name");
+                self.bad(
+                    schema.type_word.range,
+                    hbs_schema::human_text!("duplicate parameter name", "중복 매개변수 이름"),
+                );
                 continue;
             }
             let value_type = match read_type_word(&schema.type_word.value, units) {
                 Ok(value) => value,
                 Err(kind) => {
-                    self.bad(schema.type_word.range, kind.as_str());
+                    self.bad(schema.type_word.range, kind.as_str().into());
                     continue;
                 }
             };
@@ -33,7 +36,7 @@ impl Check {
                 Ok(value) => value,
                 Err(kind) => {
                     if let Some(value) = &schema.range {
-                        self.bad(value.range, kind.as_str());
+                        self.bad(value.range, kind.as_str().into());
                     }
                     continue;
                 }
@@ -52,7 +55,7 @@ impl Check {
                 Ok(value) => value,
                 Err(kind) => {
                     if let Some(value) = &schema.default {
-                        self.bad(value.range, kind.as_str());
+                        self.bad(value.range, kind.as_str().into());
                     }
                     continue;
                 }
@@ -61,7 +64,13 @@ impl Check {
                 && crate::value::range_fault(default, low, high).is_some()
             {
                 if let Some(value) = &schema.default {
-                    self.bad(value.range, "default is outside declared range");
+                    self.bad(
+                        value.range,
+                        hbs_schema::human_text!(
+                            "default is outside declared range",
+                            "기본값이 선언 범위를 벗어남"
+                        ),
+                    );
                 }
                 continue;
             }

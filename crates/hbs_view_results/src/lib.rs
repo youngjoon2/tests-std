@@ -95,6 +95,21 @@ pub enum ResultsViewError {
     Run(hbs_runs::RunError),
     Record(hbs_runs::ResultsError),
 }
+impl ResultsViewError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        let model = lang.select(
+            hbs_workspace::Language::English,
+            hbs_workspace::Language::Korean,
+        );
+        match self {
+            Self::Unavailable(reason) => {
+                hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+            }
+            Self::Run(e) => e.message_in(model),
+            Self::Record(e) => e.message_in(model),
+        }
+    }
+}
 impl fmt::Display for ResultsViewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -46,6 +46,7 @@ pub(crate) enum Decoder {
     Project,
     /// `hbs_bench::decode_manifest`.
     Manifest,
+    CsvMap,
     /// `hbs_catalog::decode_type`.
     TypeFile,
 }
@@ -58,6 +59,7 @@ pub(crate) fn language(kind: FileKind) -> Language {
         FileKind::SimModel => Language::Toml(Decoder::SimModel),
         FileKind::Bench => Language::Toml(Decoder::Bench),
         FileKind::Project => Language::Toml(Decoder::Project),
+        FileKind::CsvMap => Language::Toml(Decoder::CsvMap),
         FileKind::PackManifest => Language::Toml(Decoder::Manifest),
         FileKind::TypeFile => Language::Toml(Decoder::TypeFile),
         // `FileKind` is `#[non_exhaustive]`: a kind this crate has no reading of is analysed as

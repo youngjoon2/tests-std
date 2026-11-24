@@ -60,6 +60,8 @@ mod runnable;
 #[cfg(feature = "fixtures")]
 mod safe_forms;
 #[cfg(feature = "fixtures")]
+mod scenario_csv;
+#[cfg(feature = "fixtures")]
 mod scenarios;
 #[cfg(feature = "fixtures")]
 mod selection;

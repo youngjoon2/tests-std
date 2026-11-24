@@ -2284,6 +2284,7 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "hbs_rpc",
+ "hbs_schema",
  "hbs_testkit",
  "hbs_wire",
 ]
@@ -2476,6 +2477,7 @@ dependencies = [
  "futures",
  "gpui",
  "hbs_engine_client",
+ "hbs_schema",
  "hbs_testkit",
 ]
 

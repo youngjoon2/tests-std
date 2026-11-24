@@ -29,6 +29,7 @@ struct Painted {
     rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
 }
 pub struct ResultsView {
+    language: hbs_ui::UiLanguage,
     services: ResultsServices,
     appearance: Entity<UiAppearance>,
     history: Entity<Tree>,
@@ -64,10 +65,46 @@ pub fn create_results(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ResultsView> {
+    let lang = appearance.read(cx).snapshot().language;
     cx.new(|cx| {
-        let history = cx.new(|cx| Tree::new("실행 이력 없음", appearance.clone(), tab_index, cx));
-        let rows = cx.new(|cx| Tree::new("고른 기록 없음", appearance.clone(), tab_index + 1, cx));
+        let history = cx.new(|cx| {
+            Tree::new(
+                lang.label("No run history", "실행 이력 없음"),
+                appearance.clone(),
+                tab_index,
+                cx,
+            )
+        });
+        let rows = cx.new(|cx| {
+            Tree::new(
+                lang.label("No record selected", "고른 기록 없음"),
+                appearance.clone(),
+                tab_index + 1,
+                cx,
+            )
+        });
         let subs = vec![
+            cx.observe(&appearance, |v: &mut ResultsView, appearance, cx| {
+                let lang = appearance.read(cx).snapshot().language;
+                if lang == v.language {
+                    return;
+                }
+                v.language = lang;
+                v.history.update(cx, |tree, cx| {
+                    tree.set_empty_label(lang.label("No run history", "실행 이력 없음"), cx)
+                });
+                v.rows.update(cx, |tree, cx| {
+                    tree.set_empty_label(lang.label("No record selected", "고른 기록 없음"), cx)
+                });
+                if let Some(history) = v.frame.history.clone() {
+                    v.set_history(history, cx);
+                }
+                v.update_position();
+                if let (Some(folder), Some(record)) = (v.wanted.clone(), v.record.clone()) {
+                    v.project_record(folder, record, cx);
+                }
+                cx.notify();
+            }),
             cx.subscribe_in(&history, window, ResultsView::history_event),
             cx.subscribe_in(&rows, window, ResultsView::row_event),
             cx.subscribe_in(&services.runs, window, ResultsView::run_event),
@@ -76,6 +113,7 @@ pub fn create_results(
         ];
         let state = services.runs.read(cx).snapshot().history.clone();
         let mut view = ResultsView {
+            language: lang,
             services,
             appearance,
             history,
@@ -142,14 +180,25 @@ impl ResultsView {
         self.aliases = Arc::default();
         self.replace_record(Some(record.clone()), cx);
         self.set_rows(Items::default(), cx);
+        self.project_record(folder, record, cx);
+        Ok(())
+    }
+    fn project_record(
+        &mut self,
+        folder: Arc<Path>,
+        record: Arc<RunResults>,
+        cx: &mut Context<Self>,
+    ) {
+        let lang = self.language;
+        self.comparison += 1;
         self.message_icon = Icon::Search;
-        self.frame.message = Some("찾는 중".into());
+        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
         let g = self.generation;
-        let task = cx.background_spawn(async move { record::read(folder, &record, g) });
+        let task = cx.background_spawn(async move { record::read(lang, folder, &record, g) });
         cx.spawn(async move |this, cx| {
             let base = task.await;
             this.update(cx, |this, cx| {
-                if this.generation != g {
+                if this.generation != g || this.language != lang {
                     cx.background_spawn(async move { drop(base) }).detach();
                     return;
                 }
@@ -161,7 +210,6 @@ impl ResultsView {
             .ok();
         })
         .detach();
-        Ok(())
     }
     /// A current run without a record replaces the previous result, leaving history navigable.
     pub fn show_unavailable(&mut self, reason: gpui::SharedString, cx: &mut Context<Self>) {
@@ -246,40 +294,59 @@ impl ResultsView {
         self.follow(row, cx)
     }
     fn follow(&mut self, n: usize, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+        let lang = self.language;
         let previous = self.pending.take();
         let row = self
             .frame
             .shown
             .as_ref()
             .and_then(|r| r.rows.get(n))
-            .ok_or_else(|| ResultsViewError::Unavailable("결과 행 없음".into()))?;
+            .ok_or_else(|| {
+                ResultsViewError::Unavailable(lang.label("No result rows", "결과 행 없음").into())
+            })?;
         if !matches!(
             row.link,
             LinkState::Same(_) | LinkState::Moved(_) | LinkState::Searching | LinkState::NotOpen
         ) {
-            self.notice(words::link(&row.link), cx);
+            self.notice(words::link(lang, &row.link), cx);
             return Ok(());
         }
         if previous.as_ref().is_some_and(|p| p.row == Some(n)) {
             self.pending = previous;
             return Ok(());
         }
-        let record = self
-            .record
-            .as_ref()
-            .ok_or_else(|| ResultsViewError::Unavailable("고른 기록 없음".into()))?;
+        let record = self.record.as_ref().ok_or_else(|| {
+            ResultsViewError::Unavailable(lang.label("No record selected", "고른 기록 없음").into())
+        })?;
         let path: Arc<Path> = record::input_path(record, &row.step.input)
-            .ok_or_else(|| ResultsViewError::Unavailable("기록의 입력 경로를 정할 수 없음".into()))?
+            .ok_or_else(|| {
+                ResultsViewError::Unavailable(
+                    lang.label(
+                        "Recorded input path is undetermined",
+                        "기록의 입력 경로를 정할 수 없음",
+                    )
+                    .into(),
+                )
+            })?
             .into();
         if !path.is_absolute() {
             return Err(ResultsViewError::Unavailable(
-                "기록의 입력 경로가 절대 경로가 아님".into(),
+                lang.label(
+                    "The recorded input path is relative",
+                    "기록의 입력 경로가 절대 경로가 아님",
+                )
+                .into(),
             ));
         }
         let recorded = record
             .input_text(&row.step.input)
             .map_err(ResultsViewError::Record)?
-            .ok_or_else(|| ResultsViewError::Unavailable("실행한 바이트 없음".into()))?;
+            .ok_or_else(|| {
+                ResultsViewError::Unavailable(
+                    lang.label("Executed bytes unavailable", "실행한 바이트 없음")
+                        .into(),
+                )
+            })?;
         let number = self.services.navigator.update(cx, |nav, cx| {
             nav.request_line(path.clone(), recorded, row.step.line, cx)
         });
@@ -294,6 +361,7 @@ impl ResultsView {
         Ok(())
     }
     fn line_event(&mut self, _: Entity<Navigator>, e: &NavLineEvent, cx: &mut Context<Self>) {
+        let lang = self.language;
         let NavLineEvent::Answered { number, result } = e else {
             return;
         };
@@ -303,7 +371,11 @@ impl ResultsView {
         match result {
             Ok((id, _line)) => {
                 if self.services.documents.read(cx).snapshot(*id).is_none() {
-                    self.notice("쓸 수 없음(문서가 닫힘)".into(), cx);
+                    self.notice(
+                        lang.label("Unavailable (document closed)", "쓸 수 없음(문서가 닫힘)")
+                            .into(),
+                        cx,
+                    );
                     return;
                 }
                 Arc::make_mut(&mut self.aliases).insert(pending.path, *id);
@@ -322,6 +394,7 @@ impl ResultsView {
         cx.notify();
     }
     fn set_history(&mut self, state: HistoryState, cx: &mut Context<Self>) {
+        let lang = self.language;
         self.history_generation += 1;
         let generation = self.history_generation;
         self.frame.history = Some(state.clone());
@@ -331,24 +404,51 @@ impl ResultsView {
         };
         let task = cx.background_spawn(async move {
             let rows: Vec<_> = match state {
-                HistoryState::NotRead => vec![Item::new("실행 이력 읽지 않음", Icon::Info)],
-                HistoryState::Reading => vec![Item::new("찾는 중", Icon::Search)],
+                HistoryState::NotRead => vec![Item::new(
+                    lang.label("Run history has not been read", "실행 이력 읽지 않음"),
+                    Icon::Info,
+                )],
+                HistoryState::Reading => {
+                    vec![Item::new(lang.label("Searching", "찾는 중"), Icon::Search)]
+                }
                 HistoryState::Failed { out, detail } => vec![Item::new(
-                    format!("쓸 수 없음({}: {detail})", out.display()),
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({}: {})",
+                        "쓸 수 없음({}: {})",
+                        out.display(),
+                        detail.text(lang.select(
+                            hbs_schema::language::Language::English,
+                            hbs_schema::language::Language::Korean
+                        ))
+                    ),
                     Icon::Warning,
                 )],
                 HistoryState::Ready(entries) => entries
                     .iter()
                     .map(|entry| {
                         let (word, icon) = match &entry.state {
-                            EntryState::Unreadable(e) => (e.to_string(), Icon::Warning),
+                            EntryState::Unreadable(e) => (
+                                e.message_in(lang.select(
+                                    hbs_workspace::Language::English,
+                                    hbs_workspace::Language::Korean,
+                                )),
+                                Icon::Warning,
+                            ),
                             EntryState::Recorded { complete, exit } => (
                                 if *complete {
-                                    format!("종료 코드 {}", *exit as i32)
+                                    hbs_ui::ui_format!(
+                                        lang,
+                                        "Exit code {}",
+                                        "종료 코드 {}",
+                                        *exit as i32
+                                    )
                                 } else {
-                                    format!(
+                                    hbs_ui::ui_format!(
+                                        lang,
+                                        "{} · Exit code {}",
                                         "{} · 종료 코드 {}",
-                                        crate::RECORD_INCOMPLETE,
+                                        lang.label("Incomplete record", crate::RECORD_INCOMPLETE),
                                         *exit as i32
                                     )
                                 },
@@ -357,17 +457,32 @@ impl ResultsView {
                         };
                         let size = match &entry.owned_bytes {
                             Ok(n) => format!("{n} B"),
-                            Err(reason) => format!("크기 알 수 없음({reason})"),
+                            Err(reason) => hbs_ui::ui_format!(
+                                lang,
+                                "Unknown size ({})",
+                                "크기 알 수 없음({})",
+                                reason.text(lang.select(
+                                    hbs_schema::language::Language::English,
+                                    hbs_schema::language::Language::Korean
+                                ))
+                            ),
                         };
                         Item::new(
-                            format!(
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Record · {} UTC · {} · {} · {} · {word} · {size}",
                                 "기록 · {} UTC · {} · {} · {} · {word} · {size}",
                                 entry.started_utc,
                                 entry
                                     .target
-                                    .map(|s| hbs_runs::stage_text(s, entry.refusal))
-                                    .unwrap_or_else(|| "알 수 없음".into()),
-                                entry.source.map(words::source).unwrap_or("알 수 없음"),
+                                    .map(|s| words::stage(lang, s, entry.refusal))
+                                    .unwrap_or_else(|| hbs_schema::language::StatusWord::Unknown
+                                        .label_with(lang.labels())
+                                        .into()),
+                                entry.source.map(|v| words::source(lang, v)).unwrap_or(
+                                    hbs_schema::language::StatusWord::Unknown
+                                        .label_with(lang.labels())
+                                ),
                                 entry.folder.display()
                             ),
                             icon,
@@ -376,6 +491,7 @@ impl ResultsView {
                     .collect(),
             };
             Items {
+                language: lang,
                 items: rows.into(),
                 shown: None,
                 generation,
@@ -405,6 +521,7 @@ impl ResultsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.language;
         let TreeEvent::Selected { id } = e else {
             return;
         };
@@ -416,7 +533,10 @@ impl ResultsView {
         };
         let folder = entry.folder.clone();
         let unreadable = match &entry.state {
-            EntryState::Unreadable(e) => Some(e.to_string()),
+            EntryState::Unreadable(e) => Some(e.message_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            ))),
             EntryState::Recorded { .. } => None,
         };
         self.generation += 1;
@@ -432,14 +552,20 @@ impl ResultsView {
         }
         self.wanted = Some(folder.clone());
         self.message_icon = Icon::Search;
-        self.frame.message = Some("찾는 중".into());
+        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
         if let Err(e) = self
             .services
             .runs
             .update(cx, |r, cx| r.open_record(&folder, cx))
         {
             self.wanted = None;
-            self.notice(e.to_string(), cx);
+            self.notice(
+                e.message_in(lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                )),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -457,7 +583,7 @@ impl ResultsView {
                 .and_then(|p| self.rows_data.items.get(p)?.result)
             && let Err(e) = self.go_to(i, w, cx)
         {
-            self.notice(e.to_string(), cx);
+            self.notice(e.text_in(self.language), cx);
         }
     }
     fn run_event(
@@ -467,6 +593,7 @@ impl ResultsView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.language;
         match e {
             RunsEvent::Changed(s) => {
                 let unchanged = match (self.frame.history.as_ref(), &s.history) {
@@ -483,7 +610,11 @@ impl ResultsView {
             {
                 match result {
                     Ok(()) => {
-                        self.show_unavailable("선택한 기록 삭제됨".into(), cx);
+                        self.show_unavailable(
+                            lang.label("Selected record deleted", "선택한 기록 삭제됨")
+                                .into(),
+                            cx,
+                        );
                     }
                     Err(e) => self.notice(e.to_string(), cx),
                 }
@@ -495,7 +626,13 @@ impl ResultsView {
                     Ok(r) => {
                         let _ = self.show(folder.clone(), r.clone(), w, cx);
                     }
-                    Err(e) => self.notice(e.to_string(), cx),
+                    Err(e) => self.notice(
+                        e.message_in(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        )),
+                        cx,
+                    ),
                 }
             }
             _ => {}

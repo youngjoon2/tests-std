@@ -1,6 +1,6 @@
 use crate::{
     FileGroupRecord, LAYERS, LayerRecord, ProblemRecord, ProblemsError, SEVERITIES,
-    layer_reason_text,
+    labels::{layer_name, severity_name},
 };
 use gpui::SharedString;
 use hbs_ui::{
@@ -20,7 +20,7 @@ pub(crate) struct Input {
     pub now: Option<Now>,
 }
 impl Input {
-    pub fn group(&self) -> Result<FileGroupRecord, ProblemsError> {
+    pub fn group(&self, lang: hbs_ui::UiLanguage) -> Result<FileGroupRecord, ProblemsError> {
         let mut rows = Vec::new();
         let mut layers = [
             LayerRecord::Searching,
@@ -44,22 +44,57 @@ impl Input {
                     .document
                     .text
                     .position(diagnostic.range.start)
-                    .ok_or_else(|| ProblemsError::Unavailable("분석 위치를 읽지 못함".into()))?;
+                    .ok_or_else(|| {
+                        ProblemsError::Unavailable(
+                            lang.label(
+                                "Could not read the finding position",
+                                "분석 위치를 읽지 못함",
+                            )
+                            .into(),
+                        )
+                    })?;
                 let severity = SEVERITIES
                     .iter()
                     .position(|(s, _, _)| *s == diagnostic.severity)
-                    .ok_or_else(|| ProblemsError::Unavailable("이 버전이 모르는 값".into()))?;
+                    .ok_or_else(|| {
+                        ProblemsError::Unavailable(
+                            hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                                .label_with(lang.labels())
+                                .into(),
+                        )
+                    })?;
                 counts[f.layer.index()][severity] += 1;
                 rows.push(ProblemRecord {
                     line_id: self.document.text.lines()[pos.line - 1].id,
                     severity: diagnostic.severity,
                     layer: f.layer,
                     kind: Arc::from(diagnostic.kind.0),
-                    message: Arc::from(diagnostic.message.lines().next().unwrap_or("")),
-                    line: u32::try_from(pos.line)
-                        .map_err(|_| ProblemsError::Unavailable("줄 번호가 너무 큼".into()))?,
-                    column: u32::try_from(pos.column)
-                        .map_err(|_| ProblemsError::Unavailable("칸 번호가 너무 큼".into()))?,
+                    message: Arc::from(
+                        diagnostic
+                            .message_in(match lang {
+                                hbs_ui::UiLanguage::English => {
+                                    hbs_schema::language::Language::English
+                                }
+                                hbs_ui::UiLanguage::Korean => {
+                                    hbs_schema::language::Language::Korean
+                                }
+                            })
+                            .lines()
+                            .next()
+                            .unwrap_or(""),
+                    ),
+                    line: u32::try_from(pos.line).map_err(|_| {
+                        ProblemsError::Unavailable(
+                            lang.label("Line number is too large", "줄 번호가 너무 큼")
+                                .into(),
+                        )
+                    })?,
+                    column: u32::try_from(pos.column).map_err(|_| {
+                        ProblemsError::Unavailable(
+                            lang.label("Column number is too large", "칸 번호가 너무 큼")
+                                .into(),
+                        )
+                    })?,
                     range: diagnostic.range,
                     revision: analysis.key.revision,
                     freshness: age[f.layer.index()],
@@ -95,6 +130,7 @@ impl Input {
 
 #[derive(Clone, Default)]
 pub(crate) struct Rows {
+    lang: hbs_ui::UiLanguage,
     pub files: Arc<[FileGroupRecord]>,
     // A file header, three layer summaries, then its findings in source order.
     starts: Arc<[usize]>,
@@ -103,10 +139,10 @@ pub(crate) struct Rows {
     positions: Arc<std::collections::HashMap<String, usize>>,
 }
 impl Rows {
-    pub fn new(inputs: &[Input]) -> Result<Self, ProblemsError> {
+    pub fn new(inputs: &[Input], lang: hbs_ui::UiLanguage) -> Result<Self, ProblemsError> {
         let mut files = inputs
             .iter()
-            .map(Input::group)
+            .map(|input| input.group(lang))
             .collect::<Result<Vec<_>, _>>()?;
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let mut len = 0;
@@ -147,6 +183,7 @@ impl Rows {
             .map(|(i, id)| (id.to_string(), i))
             .collect();
         Ok(Self {
+            lang,
             files: files.into(),
             starts,
             len,
@@ -173,17 +210,30 @@ impl Rows {
         Some((file.document, offset.checked_sub(4)?))
     }
 }
-fn layer_text(layer: CheckLayer, record: &LayerRecord) -> String {
-    let label = LAYERS[layer.index()].1;
+fn layer_text(lang: hbs_ui::UiLanguage, layer: CheckLayer, record: &LayerRecord) -> String {
+    let label = layer_name(layer.index(), lang);
     match record {
-        LayerRecord::Searching => format!("{label}: 찾는 중"),
+        LayerRecord::Searching => {
+            hbs_ui::ui_format!(lang, "{label}: Searching", "{label}: 찾는 중")
+        }
         LayerRecord::Unavailable { reason, freshness } => {
             let stale = if *freshness == Freshness::Stale {
-                " · 낡음"
+                lang.label(" · Stale", " · 낡음")
             } else {
                 ""
             };
-            format!("{label}: 쓸 수 없음({}){stale}", layer_reason_text(reason))
+            hbs_ui::ui_format!(
+                lang,
+                "{label}: Unavailable ({}){stale}",
+                "{label}: 쓸 수 없음({}){stale}",
+                hbs_workspace::layer_reason_text_in(
+                    reason,
+                    match lang {
+                        hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
+                        hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
+                    }
+                )
+            )
         }
         LayerRecord::Counts {
             by_severity,
@@ -191,18 +241,18 @@ fn layer_text(layer: CheckLayer, record: &LayerRecord) -> String {
         } => {
             let counts = by_severity
                 .iter()
-                .zip(SEVERITIES)
-                .map(|((_, n), (_, label, _))| format!("{label} {n}"))
+                .enumerate()
+                .map(|(index, (_, n))| format!("{} {n}", severity_name(index, lang)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("{label}: {counts} · {}", age(*freshness))
+            format!("{label}: {counts} · {}", age(lang, *freshness))
         }
     }
 }
-fn age(f: Freshness) -> &'static str {
+fn age(lang: hbs_ui::UiLanguage, f: Freshness) -> &'static str {
     match f {
-        Freshness::Current => "현재",
-        Freshness::Stale => "낡음",
+        Freshness::Current => hbs_schema::language::StatusWord::Current.label_with(lang.labels()),
+        Freshness::Stale => hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
     }
 }
 impl TreeSource for Rows {
@@ -214,7 +264,7 @@ impl TreeSource for Rows {
         let (label, detail, icon) = match offset {
             0 => (file.path.display().to_string(), None, Icon::File),
             1..=3 => (
-                layer_text(LAYERS[offset - 1].0, &file.layers[offset - 1]),
+                layer_text(self.lang, LAYERS[offset - 1].0, &file.layers[offset - 1]),
                 None,
                 match &file.layers[offset - 1] {
                     LayerRecord::Searching => Icon::Search,
@@ -232,11 +282,13 @@ impl TreeSource for Rows {
             ),
             _ => {
                 let r = &file.rows[offset - 4];
-                let (_, word, icon) = SEVERITIES.iter().find(|(s, _, _)| *s == r.severity)?;
+                let index = SEVERITIES.iter().position(|(s, _, _)| *s == r.severity)?;
+                let word = severity_name(index, self.lang);
+                let icon = SEVERITIES[index].2;
                 (
                     format!(
                         "{word} · {} · {} · {}:{}",
-                        LAYERS[r.layer.index()].1,
+                        layer_name(r.layer.index(), self.lang),
                         r.kind,
                         r.line,
                         r.column
@@ -244,9 +296,9 @@ impl TreeSource for Rows {
                     Some(SharedString::from(format!(
                         "{} · {}",
                         r.message,
-                        age(r.freshness)
+                        age(self.lang, r.freshness)
                     ))),
-                    *icon,
+                    icon,
                 )
             }
         };

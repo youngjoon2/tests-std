@@ -18,15 +18,21 @@ pub enum ResultsError {
     },
     Read {
         path: Arc<Path>,
-        detail: Arc<str>,
+        detail: hbs_schema::language::LocalizedText,
     },
 }
-impl fmt::Display for ResultsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ResultsError {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
-            Self::NoRecord => write!(f, "쓸 수 없음(알려진 실행 기록 없음)"),
-            Self::MissingLf { path, number, raw } => write!(
-                f,
+            Self::NoRecord => lang
+                .label(
+                    "Unavailable (no known run record)",
+                    "쓸 수 없음(알려진 실행 기록 없음)",
+                )
+                .into(),
+            Self::MissingLf { path, number, raw } => hbs_schema::human_format!(
+                lang,
+                "Unavailable ({} · line {number} · missing final LF · {} bytes)",
                 "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
                 path.display(),
                 raw.len()
@@ -35,13 +41,25 @@ impl fmt::Display for ResultsError {
                 path,
                 number,
                 limit,
-            } => write!(
-                f,
+            } => hbs_schema::human_format!(
+                lang,
+                "Unavailable ({} · line {number} exceeds {limit} bytes)",
                 "쓸 수 없음({} · {number}행 · 기록 줄 {limit}바이트 초과)",
                 path.display()
             ),
-            Self::Read { path, detail } => write!(f, "쓸 수 없음({}: {detail})", path.display()),
+            Self::Read { path, detail } => hbs_schema::human_format!(
+                lang,
+                "Unavailable ({}: {})",
+                "쓸 수 없음({}: {})",
+                path.display(),
+                detail.text(lang)
+            ),
         }
+    }
+}
+impl fmt::Display for ResultsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
     }
 }
 // Debug is also bounded. The exact bytes are available through MissingLf::raw.
@@ -65,7 +83,7 @@ pub struct StoredText {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttachmentLine {
     pub raw: Arc<[u8]>,
-    pub event: Result<Event, Arc<str>>,
+    pub event: Result<Event, hbs_schema::language::LocalizedText>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttachmentView {
@@ -74,7 +92,7 @@ pub struct AttachmentView {
     pub declaration: hbs_record::ResourceEvent,
     pub record_line: u64,
     pub lines: Arc<[AttachmentLine]>,
-    pub issues: Arc<[Arc<str>]>,
+    pub issues: Arc<[hbs_schema::language::LocalizedText]>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedEndState {
@@ -97,6 +115,7 @@ pub struct RunResults {
     attachments: Arc<[AttachmentView]>,
     inputs: Arc<[StoredText]>,
     first_input: Arc<HashMap<Digest, usize>>,
+    pub(crate) control_loss: Option<hbs_record::ControlLoss>,
     pub(crate) manual_intervention: bool,
     pub(crate) manual: Arc<[(u64, Source, hbs_record::ManualEvent)]>,
     pub(crate) walk: Option<crate::debug::RecordedWalk>,
@@ -118,6 +137,7 @@ impl RunResults {
             .iter()
             .any(|f| f == hbs_record::RunFlag::ManualIntervention.as_str());
         Self {
+            control_loss: None,
             manual_intervention,
             manual: Arc::from([]),
             header,

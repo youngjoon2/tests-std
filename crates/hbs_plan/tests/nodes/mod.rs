@@ -337,6 +337,7 @@ fn the_diagnostics_are_the_warnings_of_always_and_the_limit_of_limit_static() {
                 };
                 assert_eq!(document.text(keyword), Some("always"));
                 Diagnostic {
+                    translation: None,
                     severity: Severity::Warning,
                     layer: Layer::Binding,
                     kind: DiagnosticKind(PlanKind::WindowFromSend.as_str()),
@@ -350,6 +351,7 @@ fn the_diagnostics_are_the_warnings_of_always_and_the_limit_of_limit_static() {
             // Plan 1.3: `20V` is above `rail.vbat.max`.
             let (got, range) = argument(&lines, 5, "voltage");
             expected.push(Diagnostic {
+                translation: None,
                 severity: Severity::Error,
                 layer: Layer::Binding,
                 kind: DiagnosticKind(PlanKind::LimitExceeded.as_str()),

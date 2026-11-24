@@ -41,6 +41,8 @@ mod selection;
 mod stage5;
 #[path = "assembly_tabs.rs"]
 mod tabs;
+#[path = "assembly_test_file.rs"]
+mod test_file;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]
@@ -70,8 +72,8 @@ use hbs_workspace::{
 use crate::inputs::AppInputs;
 use crate::items::{Item, StatusItemView};
 use crate::notices::{Notice, NoticeLevel, NoticeLog};
-use crate::status::{StatusFrame, StatusLine, document_status, settings_status};
-use crate::text::{app_folders_notice, open_failed_text};
+use crate::status::{StatusFrame, StatusLine, document_status_in, settings_status_in};
+use crate::text::{app_folders_notice_in, open_failed_text_in};
 
 use self::finder::FinderState;
 use self::quit::QuitStep;
@@ -233,6 +235,7 @@ pub struct Assembly {
     applied: Option<Look>,
     /// The tab map (49.4): per document, the shell's id of its one tab and the view it holds.
     tabs: HashMap<DocumentId, OpenTab>,
+    export_document: Option<DocumentId>,
     /// The open requests that wait for their answer, with what to do with it.
     opens: HashMap<OpenRequest, Opening>,
     live_line: live_line::LiveLine,
@@ -439,6 +442,7 @@ impl Assembly {
             settings_events: None,
             applied: None,
             tabs: HashMap::new(),
+            export_document: None,
             opens: HashMap::new(),
             live_line: Default::default(),
             line_navigation: nav_line::LineNavigation::default(),
@@ -463,11 +467,11 @@ impl Assembly {
             _subscriptions: subscriptions,
         };
         if let Err(error) = &assembly.folders {
-            let text = app_folders_notice(error);
+            let text = app_folders_notice_in(assembly.parts.look().language, error);
             assembly.notice(NoticeLevel::Error, text, cx);
         }
         let snapshot = assembly.models.settings.read(cx).snapshot();
-        assembly.status.settings = settings_status(&snapshot);
+        assembly.status.settings = settings_status_in(assembly.parts.look().language, &snapshot);
         assembly
     }
 
@@ -604,7 +608,11 @@ impl Assembly {
                 true
             }
             Err(error) => {
-                self.notice(NoticeLevel::Error, open_failed_text(path, &error), cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| open_failed_text_in(lang, path, &error),
+                    cx,
+                );
                 false
             }
         }
@@ -616,9 +624,33 @@ impl Assembly {
         self.refresh_message(cx);
     }
 
+    fn error_notice(
+        &mut self,
+        level: NoticeLevel,
+        error: &impl crate::notices::NoticeError,
+        cx: &mut App,
+    ) {
+        self.translated_notice(level, |lang| error.notice_text(lang), cx)
+    }
+    fn translated_notice<T: Into<SharedString>>(
+        &mut self,
+        level: NoticeLevel,
+        render: impl Fn(hbs_ui::UiLanguage) -> T,
+        cx: &mut App,
+    ) {
+        let strings = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| render(lang).into());
+        self.notices.push(Notice::localized(
+            level,
+            self.parts.look().language,
+            strings,
+        ));
+        self.refresh_message(cx);
+    }
+
     /// The message item's line from the log.
     fn refresh_message(&mut self, cx: &mut App) {
-        self.status.message = self.notices.line();
+        self.status.message = self.notices.line_in(self.parts.look().language);
         self.show_item(Item::Message, cx);
     }
 
@@ -627,7 +659,7 @@ impl Assembly {
         let snapshot = self
             .active_document(cx)
             .and_then(|id| self.models.documents.read(cx).snapshot(id));
-        let lines = document_status(snapshot.as_deref());
+        let lines = document_status_in(self.parts.look().language, snapshot.as_deref());
         if lines != self.status.document {
             self.status.document = lines;
             self.show_item(Item::Document, cx);

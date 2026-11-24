@@ -19,7 +19,7 @@ fn with_registry(case: &Case, run: &BenchRunRequest, session: u64) -> c::Start {
     let mut req = super::safety::run_request(case, run, session);
     let project = case.project.join(".hbstudio/packs");
     let selected = [
-        ("std", "0.4.0", case.install.packs().join("std")),
+        ("std", "0.5.0", case.install.packs().join("std")),
         ("demo", "0.2.0", project.join("demo")),
         ("sample", "1.0.0", project.join("sample")),
     ]

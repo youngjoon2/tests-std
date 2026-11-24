@@ -82,6 +82,10 @@ pub enum Command {
     Check(CheckRequest),
     Plan(PlanRequest),
     Engine,
+    Export {
+        folder: PathBuf,
+        format: hbs_record::ExportFormat,
+    },
     PackTest(crate::PackTestRequest),
     PackEnable(crate::PackEnableRequest),
     PackList(crate::PackListRequest),
@@ -160,6 +164,33 @@ const HBT_SUFFIX: &str = ".hbt";
 const TEST: &str = "--test";
 const TAG: &str = "--tag";
 
+/// The global display option precedes the command. Command arguments stay byte-for-byte intact.
+pub fn command_language(
+    args: &[OsString],
+) -> Result<(hbs_schema::language::Language, &[OsString]), UsageError> {
+    if args.first().is_none_or(|a| a != "--lang") {
+        if args.iter().any(|a| a == "--lang") {
+            return Err(UsageError::Unknown {
+                argument: "--lang".into(),
+            });
+        }
+        return Ok((hbs_schema::language::Language::English, args));
+    }
+    let raw = args
+        .get(1)
+        .ok_or(UsageError::Missing { option: "--lang" })?;
+    let selected = hbs_schema::language::Language::parse(text(raw)?).ok_or_else(|| {
+        UsageError::InvalidValue {
+            option: "--lang",
+            argument: raw.clone(),
+        }
+    })?;
+    if args[2..].iter().any(|a| a == "--lang") {
+        return Err(UsageError::Repeated { option: "--lang" });
+    }
+    Ok((selected, &args[2..]))
+}
+
 /// Reads the arguments after the program name (`std::env::args_os().skip(1)`) as a command
 /// (`hbs_cli.md` 3.3, 19.1 for `fmt`, 20.3 for `check` and `plan`). It reads no file and no
 /// environment variable. An argument that is not Unicode is refused with
@@ -184,6 +215,9 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
             });
         }
         return Ok(Command::Engine);
+    }
+    if word == "export" {
+        return export_args(rest);
     }
     if word == FMT {
         return fmt_args(rest);
@@ -218,6 +252,46 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         });
     }
     run_args(rest)
+}
+
+/// One run folder and a requested report encoding.
+fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let mut folder = None;
+    let mut format = None;
+    while let Some(arg) = args.next() {
+        let word = text(arg)?;
+        if word == "--format" {
+            let raw = value("--format", format.is_some(), args.next())?;
+            format = Some(match text(&raw)? {
+                "junit" => hbs_record::ExportFormat::Junit,
+                "csv" => hbs_record::ExportFormat::Csv,
+                _ => {
+                    return Err(UsageError::InvalidValue {
+                        option: "--format",
+                        argument: raw,
+                    });
+                }
+            });
+        } else if word.starts_with('-') {
+            return Err(UsageError::Unknown {
+                argument: arg.clone(),
+            });
+        } else if word.is_empty() {
+            return Err(UsageError::Missing {
+                option: "<run-folder>",
+            });
+        } else if folder.replace(PathBuf::from(arg)).is_some() {
+            return Err(UsageError::Repeated {
+                option: "<run-folder>",
+            });
+        }
+    }
+    Ok(Command::Export {
+        folder: folder.ok_or(UsageError::Missing {
+            option: "<run-folder>",
+        })?,
+        format: format.ok_or(UsageError::Missing { option: "--format" })?,
+    })
 }
 
 /// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` and `--out` with the

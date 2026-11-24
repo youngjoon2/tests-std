@@ -28,9 +28,14 @@ impl Assembly {
                 .as_ref()
                 .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
         {
-            self.notice(
+            self.translated_notice(
                 NoticeLevel::Warning,
-                "쓸 수 없음(벤치 연결 또는 실행 중)",
+                |lang| {
+                    lang.label(
+                        "Unavailable (bench connected or run in progress)",
+                        "쓸 수 없음(벤치 연결 또는 실행 중)",
+                    )
+                },
                 cx,
             );
             return false;
@@ -85,7 +90,11 @@ impl Assembly {
                         return;
                     }
                     if let Err(e) = this.open_folder(&p.root, cx) {
-                        this.notice(NoticeLevel::Error, format!("예제 폴더 · {e}"), cx);
+                        this.translated_notice(
+                            NoticeLevel::Error,
+                            |lang| crate::text::folder_refused_text_in(lang, &p.root, &e),
+                            cx,
+                        );
                         return;
                     }
                     this.models.context.update(cx, |c, cx| {
@@ -103,11 +112,19 @@ impl Assembly {
             return;
         }
         let Some(registries) = self.models.registries().cloned() else {
-            self.notice(NoticeLevel::Warning, "쓸 수 없음(레지스트리 없음)", cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| lang.label("Unavailable (no registry)", "쓸 수 없음(레지스트리 없음)"),
+                cx,
+            );
             return;
         };
         if let Err(e) = self.open_folder(path, cx) {
-            self.notice(NoticeLevel::Error, format!("벤치 설정 폴더 · {e}"), cx);
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| crate::text::folder_refused_text_in(lang, path, &e),
+                cx,
+            );
             return;
         }
         let Some(id) = hbs_shell::DialogId::new("hbstudio.setup") else {
@@ -135,7 +152,7 @@ impl Assembly {
                         s.update(cx, |s, cx| s.close_dialog(&id, w, cx))
                     });
                     if let Some(Err(e)) = closed {
-                        this.notice(NoticeLevel::Warning, e.to_string(), cx);
+                        this.error_notice(NoticeLevel::Warning, &e, cx);
                         return;
                     }
                     if let SetupWizardEvent::Saved { dut, bench } = e {
@@ -151,7 +168,7 @@ impl Assembly {
                     }
                 })
                 .detach(),
-            Some(Err(e)) => self.notice(NoticeLevel::Error, e.to_string(), cx),
+            Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
             None => (),
         }
     }

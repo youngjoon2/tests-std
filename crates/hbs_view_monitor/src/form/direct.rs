@@ -20,17 +20,22 @@ impl Direct {
         w: &mut Window,
         cx: &mut Context<MonitorPanel>,
     ) -> Self {
-        let mut field = |name: &'static str, i| Field::new(name, look, tab + i, w, cx);
+        let lang = look.read(cx).snapshot().language;
+        let mut field = |en: &'static str, ko: &'static str, i| {
+            Field::new([en.into(), ko.into()], look, tab + i, w, cx)
+        };
         Self {
-            device: field("벤치 파일의 장비", 0),
-            endpoint: field("끝점", 1),
-            channel: field("채널", 2),
-            role: field("세션 역할", 3),
-            type_id: field("타입@판", 4),
-            safe: field("안전 위치", 5),
+            device: field("Device in bench file", "벤치 파일의 장비", 0),
+            endpoint: field("Endpoint", "끝점", 1),
+            channel: field("Channel", "채널", 2),
+            role: field("Session role", "세션 역할", 3),
+            type_id: field("Type@version", "타입@판", 4),
+            safe: field("Safe position", "안전 위치", 5),
             type_key: None,
             limits: vec![],
-            selected: Err("직접 선택 입력 필요".into()),
+            selected: Err(lang
+                .label("Direct selection requires input", "직접 선택 입력 필요")
+                .into()),
         }
     }
     pub fn refresh(
@@ -42,16 +47,23 @@ impl Direct {
         w: &mut Window,
         cx: &mut Context<MonitorPanel>,
     ) {
+        let lang = look.read(cx).snapshot().language;
         let result: Result<Arc<ManualBinding>, String> = (|| {
             if b.connection.is_some() {
-                return Err("기존 연결을 닫은 뒤 새 수동 세션을 열 수 있음".into());
+                return Err(lang
+                    .label(
+                        "Close the current connection before opening a new manual session",
+                        "기존 연결을 닫은 뒤 새 수동 세션을 열 수 있음",
+                    )
+                    .into());
             }
-            let reg = reg.ok_or("타입 레지스트리 없음")?;
-            let id = TypeId::parse(self.type_id.text(cx)).ok_or("판이 있는 장비 타입 필요")?;
+            let reg = reg.ok_or(lang.label("No type registry", "타입 레지스트리 없음"))?;
+            let id = TypeId::parse(self.type_id.text(cx))
+                .ok_or(lang.label("Versioned device type required", "판이 있는 장비 타입 필요"))?;
             let ty = reg
                 .registry
                 .type_by_id(&id)
-                .ok_or("등록되지 않은 타입 판")?;
+                .ok_or(lang.label("Unregistered type version", "등록되지 않은 타입 판"))?;
             let key = (id, reg.content.clone());
             if self.type_key.as_ref() != Some(&key) {
                 self.limits = ty
@@ -62,8 +74,26 @@ impl Direct {
                         let base = tab + 2 * i as isize;
                         (
                             n.clone(),
-                            Field::new(format!("{} 최소 (선택)", n.as_str()), look, base, w, cx),
-                            Field::new(format!("{} 최대", n.as_str()), look, base + 1, w, cx),
+                            Field::new(
+                                [
+                                    format!("{} minimum (optional)", n.as_str()).into(),
+                                    format!("{} 최소 (선택)", n.as_str()).into(),
+                                ],
+                                look,
+                                base,
+                                w,
+                                cx,
+                            ),
+                            Field::new(
+                                [
+                                    format!("{} maximum", n.as_str()).into(),
+                                    format!("{} 최대", n.as_str()).into(),
+                                ],
+                                look,
+                                base + 1,
+                                w,
+                                cx,
+                            ),
                         )
                     })
                     .collect();
@@ -72,7 +102,12 @@ impl Direct {
             let need = |f: &Field| {
                 let s = f.text(cx);
                 if s.trim().is_empty() {
-                    Err(format!("{} 입력 필요", f.title))
+                    Err(hbs_ui::ui_format!(
+                        lang,
+                        "Enter {}",
+                        "{} 입력 필요",
+                        f.title(lang)
+                    ))
                 } else {
                     Ok(s.to_owned())
                 }
@@ -83,21 +118,26 @@ impl Direct {
                 .map(|(n, min, max)| {
                     Ok(ManualLimit {
                         kind: n.as_str().into(),
-                        max: amount(&need(max)?, reg.registry.units())?,
+                        max: amount(lang, &need(max)?, reg.registry.units())?,
                         min: if min.text(cx).is_empty() {
                             None
                         } else {
-                            Some(amount(min.text(cx), reg.registry.units())?)
+                            Some(amount(lang, min.text(cx), reg.registry.units())?)
                         },
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             if limits.is_empty() {
-                return Err("타입에서 선언한 수동 세션 한계 없음".into());
+                return Err(lang
+                    .label(
+                        "No manual session limit declared by the type",
+                        "타입에서 선언한 수동 세션 한계 없음",
+                    )
+                    .into());
             }
             let role = need(&self.role)?;
             if Name::new(&role).is_none() {
-                return Err("역할 이름 오류".into());
+                return Err(lang.label("Invalid role name", "역할 이름 오류").into());
             }
             Ok(Arc::new(ManualBinding {
                 role,
@@ -119,6 +159,7 @@ impl Direct {
         focus: &FocusHandle,
         cx: &mut Context<MonitorPanel>,
     ) -> AnyElement {
+        let lang = look.read(cx).snapshot().language;
         let mut fields = div().flex().flex_wrap();
         for field in [
             &self.device,
@@ -128,10 +169,10 @@ impl Direct {
             &self.type_id,
             &self.safe,
         ] {
-            fields = fields.child(field.element());
+            fields = fields.child(field.element(lang));
         }
         for (_, min, max) in &self.limits {
-            fields = fields.child(min.element()).child(max.element());
+            fields = fields.child(min.element(lang)).child(max.element(lang));
         }
         let choice = self.selected.as_ref().ok().cloned();
         let view = cx.weak_entity();
@@ -143,7 +184,10 @@ impl Direct {
             .child(
                 Button::new(
                     "scope-preflight",
-                    "직접 선택 사전 점검·연결",
+                    lang.label(
+                        "Preflight and connect direct selection",
+                        "직접 선택 사전 점검·연결",
+                    ),
                     focus,
                     look.clone(),
                 )
@@ -166,7 +210,23 @@ impl Direct {
             .into_any_element()
     }
 }
-fn amount(text: &str, units: &UnitTable) -> Result<ManualArgument, String> {
-    let value = Quantity::parse(text, units).map_err(|e| format!("한계 수량 {text} · {e}"))?;
-    manual_argument(&Value::Quantity(value)).map_err(|e| format!("한계 수량 {text} · {e}"))
+fn amount(
+    lang: hbs_ui::UiLanguage,
+    text: &str,
+    units: &UnitTable,
+) -> Result<ManualArgument, String> {
+    let value = Quantity::parse(text, units).map_err(|e| {
+        hbs_ui::ui_format!(
+            lang,
+            "Limit quantity {text} · {e}",
+            "한계 수량 {text} · {e}"
+        )
+    })?;
+    manual_argument(&Value::Quantity(value)).map_err(|e| {
+        hbs_ui::ui_format!(
+            lang,
+            "Limit quantity {text} · {e}",
+            "한계 수량 {text} · {e}"
+        )
+    })
 }

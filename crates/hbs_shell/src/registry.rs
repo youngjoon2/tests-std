@@ -58,6 +58,7 @@ impl StatusItem {
     }
 }
 pub(crate) struct MenuItem {
+    pub english: Option<SharedString>,
     pub label: SharedString,
     pub callback: MenuCallback,
 }
@@ -122,11 +123,27 @@ impl Registry {
         label: impl Into<SharedString>,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
-        let label = label.into();
-        if label.trim().is_empty() {
+        self.add_menu_labels(None, label.into(), callback)
+    }
+    pub fn add_translated_menu(
+        &mut self,
+        english: &'static str,
+        korean: &'static str,
+        callback: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Result<(), RegistrationError> {
+        self.add_menu_labels(Some(english.into()), korean.into(), callback)
+    }
+    fn add_menu_labels(
+        &mut self,
+        english: Option<SharedString>,
+        label: SharedString,
+        callback: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Result<(), RegistrationError> {
+        if label.trim().is_empty() || english.as_ref().is_some_and(|s| s.trim().is_empty()) {
             return Err(RegistrationError::EmptyName);
         }
         self.menu.push(MenuItem {
+            english,
             label,
             callback: Rc::new(callback),
         });

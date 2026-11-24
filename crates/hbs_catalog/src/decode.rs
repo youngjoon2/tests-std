@@ -5,6 +5,7 @@
 //! end, and every finding is kept. A value is built only when nothing was found: no type is
 //! read with a part left out.
 
+use crate::findings::wording;
 use hbs_schema::{
     Decimal, Decoded, Name, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitDecl, UnitTable,
 };
@@ -196,12 +197,19 @@ impl Decoder<'_, '_> {
             TreeKind::Integer(other) => self.findings.report(
                 CatalogKind::SchemaUnknown,
                 value.range,
-                format!("이 판이 모르는 형식 판이다: `{other}`. 아는 판은 1이다"),
+                wording!(
+                    "Unsupported schema version {other}. Supported version: 1.",
+                    "이 판이 모르는 형식 판이다: `{other}`. 아는 판은 1이다"
+                ),
             ),
             other => self.findings.report(
                 CatalogKind::ValueType,
                 value.range,
-                format!("이 자리는 정수를 받는다. 쓴 값: {}", written(other)),
+                wording!(
+                    |lang| "Expected an integer, found {}.",
+                    "이 자리는 정수를 받는다. 쓴 값: {}",
+                    written(other, lang)
+                ),
             ),
         }
     }
@@ -214,7 +222,11 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    format!("이 자리는 참거짓을 받는다. 쓴 값: {}", written(other)),
+                    wording!(
+                        |lang| "Expected a Boolean, found {}.",
+                        "이 자리는 참거짓을 받는다. 쓴 값: {}",
+                        written(other, lang)
+                    ),
                 );
                 None
             }
@@ -249,7 +261,10 @@ impl Decoder<'_, '_> {
                             self.findings.report(
                                 CatalogKind::ValueType,
                                 entry.value.range,
-                                format!("배율이 정확한 십진수가 아니다: `{text}`"),
+                                wording!(
+                                    "Scale factor is not an exact decimal: {text}",
+                                    "배율이 정확한 십진수가 아니다: `{text}`"
+                                ),
                             );
                         }
                         factor
@@ -335,8 +350,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::MemberDuplicate,
                     entry.key_range,
-                    format!(
-                        "`{}`는 이 타입에 앞서 선언된 멤버의 이름이다. 동작, 읽기, 스트림은 그룹까지 이름공간 하나다",
+                    wording!("{} duplicates an earlier member name. Actions, readings and streams share a namespace across groups.", "`{}`는 이 타입에 앞서 선언된 멤버의 이름이다. 동작, 읽기, 스트림은 그룹까지 이름공간 하나다",
                         entry.key
                     ),
                 );
@@ -345,7 +359,13 @@ impl Decoder<'_, '_> {
     }
 
     /// `member-duplicate` on the later key of each name that is a valid name in both tables.
-    pub(crate) fn apart(&mut self, first: &TreeTable, second: &TreeTable, one: &str, other: &str) {
+    pub(crate) fn apart(
+        &mut self,
+        first: &TreeTable,
+        second: &TreeTable,
+        one: crate::findings::Wording,
+        other: crate::findings::Wording,
+    ) {
         for entry in &first.entries {
             if Name::new(&entry.key).is_none() {
                 continue;
@@ -361,7 +381,13 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::MemberDuplicate,
                 later.key_range,
-                format!("`{}`는 {one}이자 {other}의 이름이다", entry.key),
+                wording!(
+                    |lang| "{0} names both {1} and {2}.",
+                    "`{0}`는 {1}이자 {2}의 이름이다",
+                    entry.key,
+                    one.text(lang),
+                    other.text(lang)
+                ),
             );
         }
     }
@@ -397,19 +423,29 @@ impl Decoder<'_, '_> {
         }
         for (pair, verbs, first) in pairs {
             let fault = match &declared.safe {
-                SafeForm::None => {
-                    Some("`safe = \"none\"`인 타입에는 보유를 놓을 안전 동작이 없다".to_owned())
-                }
-                SafeForm::Positions { nothing: true, .. } => {
-                    Some("아무것도 보내지 않는 안전 위치가 있는 타입에는 상태 쌍이 없다".to_owned())
-                }
-                _ if verbs.len() < 2 => Some(format!("쌍 `{pair}`에 동작이 하나뿐이다")),
+                SafeForm::None => Some(wording!(
+                    "A type with safe = \"none\" has no safe action to release held resources.",
+                    "`safe = \"none\"`인 타입에는 보유를 놓을 안전 동작이 없다"
+                )),
+                SafeForm::Positions { nothing: true, .. } => Some(wording!(
+                    "A type with a safe state that sends nothing cannot declare state pairs.",
+                    "아무것도 보내지 않는 안전 위치가 있는 타입에는 상태 쌍이 없다"
+                )),
+                _ if verbs.len() < 2 => Some(wording!(
+                    "Pair {pair} declares only one action.",
+                    "쌍 `{pair}`에 동작이 하나뿐이다"
+                )),
                 SafeForm::Positions {
                     verbs: safe_verbs, ..
                 } => safe_verbs
                     .iter()
                     .find(|safe| !verbs.contains(safe))
-                    .map(|safe| format!("안전 동작 `{safe}`가 쌍 `{pair}`에 없다")),
+                    .map(|safe| {
+                        wording!(
+                            "Pair {pair} lacks the safe action {safe}.",
+                            "안전 동작 `{safe}`가 쌍 `{pair}`에 없다"
+                        )
+                    }),
                 SafeForm::Unknown => None,
             };
             if let Some(fault) = fault {
@@ -432,7 +468,11 @@ impl Decoder<'_, '_> {
                 .unwrap_or(root.range);
             let mut why = Vec::new();
             if let Some(effect) = fault.effect {
-                why.push(format!("안전 쪽 효과가 `{}`다", effect.as_str()));
+                why.push(wording!(
+                    "Safe-side effect: {}",
+                    "안전 쪽 효과가 `{}`다",
+                    effect.as_str()
+                ));
             }
             if !fault.params.is_empty() {
                 let params: Vec<String> = fault
@@ -440,15 +480,18 @@ impl Decoder<'_, '_> {
                     .iter()
                     .map(|param| format!("`{}`", param.as_str()))
                     .collect();
-                why.push(format!("매개변수 {}를 받는다", params.join(", ")));
+                why.push(wording!(
+                    "Accepts parameters: {}",
+                    "매개변수 {}를 받는다",
+                    params.join(", ")
+                ));
             }
             self.findings.report(
                 CatalogKind::SafeVerbInvalid,
                 range,
-                format!(
-                    "안전 동작 `{}`는 안전 쪽으로 `de_energize`이고 매개변수가 없어야 한다: {}",
+                wording!(|lang| "Safe action {} must de_energize on the safe side and take no parameters: {}", "안전 동작 `{}`는 안전 쪽으로 `de_energize`이고 매개변수가 없어야 한다: {}",
                     fault.verb.as_str(),
-                    why.join(", ")
+                    why.iter().map(|entry|entry.text(lang)).collect::<Vec<_>>().join(", ")
                 ),
             );
         }
@@ -505,7 +548,11 @@ impl Decoder<'_, '_> {
         self.findings.report(
             CatalogKind::TwinIncomplete,
             entry.key_range,
-            format!("쌍둥이에 항목이 없다: {}", missing.join(", ")),
+            wording!(
+                "Missing twin entries: {}",
+                "쌍둥이에 항목이 없다: {}",
+                missing.join(", ")
+            ),
         );
     }
 
@@ -517,7 +564,7 @@ impl Decoder<'_, '_> {
         &mut self,
         value: &TreeValue,
         one_or_more: bool,
-        refer: impl Fn(&str) -> Option<(CatalogKind, String)>,
+        refer: impl Fn(&str) -> Option<(CatalogKind, crate::findings::Wording)>,
     ) -> Option<Vec<Name>> {
         let items = self.findings.array(value)?;
         if items.is_empty() && one_or_more {
@@ -537,7 +584,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::MemberDuplicate,
                     item.range,
-                    format!("`{}`가 두 번 나온다", name.as_str()),
+                    wording!("Duplicate name: {}", "`{}`가 두 번 나온다", name.as_str()),
                 );
             } else {
                 seen.push(name.clone());

@@ -265,6 +265,7 @@ mod tests {
 
     fn finding(severity: Severity, kind: &'static str) -> Diagnostic {
         Diagnostic {
+            translation: None,
             severity,
             layer: Layer::Structure,
             kind: DiagnosticKind(kind),

@@ -71,6 +71,44 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
             );
         });
     }
+    // Submit a multiline edit to the actual attachment picker's text input.
+    let refused = Rc::new(RefCell::new(Vec::new()));
+    let seen_refusal = refused.clone();
+    cx.update(|w, cx| {
+        let watched = panel.clone();
+        panel.update(cx, |p, cx| {
+            cx.subscribe(&watched, move |_, _, event: &ConversationAction, _| {
+                if let ConversationAction::Rejected(reason) = event {
+                    seen_refusal.borrow_mut().push(reason.host_message());
+                }
+            })
+            .detach();
+            p.attachment_choices(Arc::from([]), w, cx);
+        });
+        let picker = panel
+            .read(cx)
+            .attachment_picker
+            .as_ref()
+            .unwrap()
+            .picker
+            .clone();
+        let query = picker.read(cx).input();
+        query.update(cx, |v, cx| {
+            v.replace_text_in_range(None, "two\nlines", w, cx)
+        });
+    });
+    cx.run_until_parked();
+    let reasons = refused.borrow();
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(
+        reasons[0].text(hbs_assist::Language::English),
+        "Input requires a single line"
+    );
+    assert_eq!(
+        reasons[0].text(hbs_assist::Language::Korean),
+        "줄바꿈은 넣을 수 없음"
+    );
+    key(&mut cx, "escape");
     let sent = Rc::new(RefCell::new(Vec::<SharedString>::new()));
     let seen = sent.clone();
     let input = cx.update(|window, cx| {

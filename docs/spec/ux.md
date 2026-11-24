@@ -435,6 +435,7 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 | 벤치 요청 | 요청됨 / 엔진 응답 대기 | Requested / Awaiting engine response | 4단계(S3-C 판정 77절의 7, S47-X D-F13). 사용자가 "안전 상태로"나 닫기를 보냈고 엔진의 첫 관찰이 아직 오지 않은 동안 벤치 낱말 옆에 쓴다. 안내문은 `안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.`다. 이 낱말은 안전 상태를 뜻하지 않는다 |
 | 실행 상태 | 세션 시작 중 / 시작 중 / 실행 중 / 정지 요청됨 / 정지 완료 / 끝남 / 진행 중인 실행 없음 | Opening session / Starting / Running / Stop requested / Stopped / Finished / No active run | 계약 36·58. 세션을 여는 동안, 시작 답 대기, 실행, 정지 요청 확인, 정지 후 종료, 일반 종료, 실행이 없는 상태에 각각 쓴다 |
 | 계획 구간의 기준 | 동작 지령 / 앞 줄 끝 / call 끝 / 조건 성립 / 창 시작 | Action command / End of previous line / End of call / Condition met / Window start | 단계 카드와 다이어그램은 `계획 · 상대 · 기준 <기준> · 길이 <값>`을 쓴다(계약 56). 알려진 길이에는 시간 단위가 붙고, 모르는 길이는 `모름(이유)`이다. 동작 아래의 창에는 `(동작 지령부터 응답까지)`를 함께 보인다 |
+| 실행 종료 원인 (제안) | 제어 상실 | Control lost | 엔진이 기록한 control_lost의 reason 철자를 함께 표시한다. 실행 상태는 끝남이다. |
 | 디버그 정지 | 일시 정지 / 일시 정지 · 중단점 / 일시 정지 · 실패 또는 오류 / 일시 정지 한계 도달 · 엔진 관찰 대기 | Paused / Paused · Breakpoint / Paused · Failure or error / Pause limit reached · Awaiting engine observation | 5단계(S3-C 판정 80절의 16). 실행 패널의 디버그 띠에 쓴다. 마지막 낱말은 일시 정지 기한이 지났지만 엔진의 안전 관찰이 아직 오지 않은 동안이고, 안전 완료를 뜻하지 않는다 |
 | 중단점 | 중단점 확인 대기 / 중단점 위치 잃음 / 정리 줄에서는 멈출 수 없음 / 계획에 없는 줄 / 선택한 실행 범위 밖 / 관측자 선언 줄 / 실행할 줄이 없는 블록 | Breakpoint awaiting confirmation / Breakpoint location lost / Cannot pause on a teardown line / Line outside the plan / Outside selected run scope / Observer declaration / Block has no executable line | 5단계(판정 80절의 16·17·19). 원문 gutter와 툴팁에 쓴다. 확인 대기는 실행 중 F9로 바꾼 중단점이 엔진의 확인을 받기 전, 위치 잃음은 다시 붙이지 못한 중단점, 나머지 다섯은 걸 수 없는 이유다 |
 | 수동 조작 결과 | 응답 확인 / 실패 / 알 수 없음 / 쓸 수 없음(보내지 못함) / 쓸 수 없음(가드 거부) / 쓸 수 없음(장비 거부) / 쓸 수 없음(드라이버 거부) | Acknowledged / Failed / Unknown / Unavailable (could not send) / Unavailable (guard refused) / Unavailable (device refused) / Unavailable (driver refused) | 5단계(판정 80절의 5·16). 모니터의 수동 폼, 결과, 벤치 패널이 같은 낱말을 쓴다. `알 수 없음`은 보냈지만 답을 잃은 호출이고 다시 보내지 않는다 |
@@ -472,7 +473,7 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 | DUT 모델 없음 / 시뮬레이션할 수 없음 | No DUT model / Cannot simulate | 시뮬레이션 모델이 없는 세션 / 쌍둥이가 없는 역할이나 `host_only`가 아닌 코드 명령 |
 | 이미지 상태 알 수 없음 | Image state unknown | 중간에 끊긴 굽기 |
 | 코드 없음 / 개발 중 / 허용 뒤 바뀜 / 템플릿(미검증) / 샌드박스 없음 / 제품 자리(미검증) / 제품 자리(확인됨) | No code / In development / Changed since approval / Template (unverified) / No sandbox / Product location (unverified) / Product location (verified) | 팩 관리자와 팩 허용 대화상자. `제품 자리(확인됨)`은 제품 자리의 팩이 이 판의 std 확인 표(기대 id와 다이제스트)와 맞는 상태다(`hbs_catalog::PackState::Product`, 3단계 S3-CS, ADR 0032와 S3-C 계획의 OD-84 (a)). `hbs pack list`와, `제품 자리(미검증)`이 보이던 자리(원문 뷰의 진단 띠)에 같은 꼴로 보인다. 허용이 필요 없는 상태라서 완성 항목에는 붙지 않는다. `제품 자리(미검증)`은 제품 자리에 있지만 아무것도 확인하지 않은 팩의 상태다(`hbs_catalog::PackState::ProductUnverified`, `hbs_catalog.md` 23.3절. 2단계에는 설치 목록이 없어서 제품 자리의 모든 팩이 이 상태다). 허용이 필요 없는 상태가 아니므로, `허용 안 됨`처럼 그 팩의 선언을 보이는 곳(완성 항목, 원문 뷰의 진단 띠)에도 그 팩의 이름과 함께 붙는다(S2-CG 계획 4.3절의 16). 근거는 꾸러미 S2-C의 결정 23절의 12 |
-| 이 버전이 모르는 값 | Value unknown to this version | 모르는 enum 값. 원문 값을 함께 보인다(`quality-rules.md` FB-2). 꼴은 하나다: `이 버전이 모르는 값 {값의 철자}`. 낱말과 철자 사이에 빈칸 하나가 있고 쌍점이 없다. 다른 크레이트의 `#[non_exhaustive]` 열거의 모르는 갈래이면 철자는 그 값의 `Debug` 글이다. 근거는 꾸러미 S2-CG의 결정 13절이다 |
+| 이 버전이 모르는 값 | Value unknown to this version | 모르는 enum 값. 원문 값을 함께 보인다(`quality-rules.md` FB-2). 한국어 꼴은 `이 버전이 모르는 값 {값}`, 영어 꼴은 `Value unknown to this version {value}`. 낱말과 철자 사이에 빈칸 하나가 있고 쌍점이 없다. 다른 크레이트의 `#[non_exhaustive]` 열거의 모르는 갈래이면 철자는 그 값의 `Debug` 글이다. 근거는 꾸러미 S2-CG의 결정 13절이다 |
 | 에이전트 세션 여는 중 | Opening agent session | 에이전트 세션의 상태 |
 | 에이전트 세션 닫는 중 | Closing agent session | 에이전트 세션의 상태 |
 | 에이전트 세션 닫힘 | Agent session closed | 에이전트 세션의 상태 |
@@ -480,6 +481,7 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 | 에이전트 경고 | Agent warning | 에이전트가 보고한 알림의 심각도 |
 | 에이전트 오류 | Agent error | 에이전트가 보고한 알림의 심각도 |
 | 명시 허용 | Explicitly permitted | 팩의 현재 해시에 대한 허용 상태 |
+| 변환할 수 없음 | Cannot convert | 해당 줄의 뜻을 다른 테스트 형식에 그대로 옮길 수 없는 이유와 함께 표시 |
 
 규칙 [요구]
 
@@ -925,6 +927,7 @@ Zed의 문서가 말하지 않는 곳(참고서 §6.1의 8.2~8.6절 항목)에�
 | Ctrl-Shift-P / F1 | 명령 팔레트 열기 | 설계 10장, 참고서 §10.7 |
 | Ctrl-P | 파일 찾기 | 설계 10장, 참고서 §9.9의 `file_finder::Toggle`(문맥 `Workspace`), §16.1과 §16.6 |
 | Ctrl-S | 활성 문서 탭 저장 | 설계 10장, 참고서 §9.9 |
+| Ctrl+Alt+V | 테스트 원문과 변환한 형식 보기 전환 | 자체 키. ADR 0038, `hbs_shell.md` |
 | Ctrl-W / Ctrl-F4 | 활성 문서 탭 닫기 | 설계 10장, 참고서 §9.9 |
 | Ctrl-PageDown / Ctrl-PageUp | 다음 / 이전 탭 | 설계 10장, 참고서 §9.9 |
 | Ctrl-Shift-M | 문제 패널 보이기 | 참고서 §19.5의 `diagnostics::Deploy`(문맥 `Workspace`, 키맵 698행 [키맵]). §13.6과 §13.7은 문서 사이트에서 같은 키를 읽었다([W]) |

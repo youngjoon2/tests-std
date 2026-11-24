@@ -261,6 +261,7 @@ fn findings(document: &TextDocument) -> Vec<Finding> {
     vec![
         Finding {
             diagnostic: Diagnostic {
+                translation: None,
                 severity: Severity::Warning,
                 layer: Layer::Structure,
                 kind: DiagnosticKind("window-not-attached"),
@@ -273,6 +274,7 @@ fn findings(document: &TextDocument) -> Vec<Finding> {
         },
         Finding {
             diagnostic: Diagnostic {
+                translation: None,
                 severity: Severity::Error,
                 layer: Layer::Structure,
                 kind: DiagnosticKind("empty-block"),

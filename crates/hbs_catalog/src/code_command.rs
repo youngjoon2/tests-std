@@ -36,6 +36,7 @@ pub struct CodeDeclaration {
 }
 fn finding(range: ByteRange, kind: &'static str, text: &str) -> Box<Diagnostic> {
     Box::new(Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Binding,
         kind: DiagnosticKind(kind),

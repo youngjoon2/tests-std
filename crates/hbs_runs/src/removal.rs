@@ -22,32 +22,53 @@ impl SelectedRemoval {
         &self.store.entry().started_utc
     }
 }
-fn invalid(msg: impl Into<Arc<str>>) -> RunError {
-    RunError::InvalidInput(msg.into())
-}
 pub(super) fn failure(e: CleanupError) -> RunError {
-    invalid(failure_reason(e))
+    RunError::InvalidInput(failure_reason(&e))
 }
-fn failure_reason(e: CleanupError) -> String {
+fn failure_reason(e: &CleanupError) -> hbs_schema::language::LocalizedText {
     match e {
-        CleanupError::OutsideSelection => "이력의 삭제 대상과 다름".into(),
-        CleanupError::UnexpectedEntry(p) => {
-            format!("실행 기록이 소유하지 않는 항목 · {}", p.display())
+        CleanupError::OutsideSelection => {
+            hbs_schema::human_text!("Entry outside selected history", "이력의 삭제 대상과 다름")
         }
-        CleanupError::IdentityChanged(p) => format!("삭제 대상을 고른 뒤 바뀜 · {}", p.display()),
-        CleanupError::Pending { folder, cause } => format!(
-            "정리 중단 · {} · {}",
-            folder.display(),
-            failure_reason(*cause)
+        CleanupError::UnexpectedEntry(p) => hbs_schema::human_text!(
+            "Entry is not owned by the run · {}",
+            "실행 기록이 소유하지 않는 항목 · {}",
+            p.display()
         ),
-        CleanupError::Access { path, detail } => format!("{} · {detail}", path.display()),
-        CleanupError::Record(e) => format!("기록 확인 오류 · {}", super::load::store_reason(&e)),
+        CleanupError::IdentityChanged(p) => hbs_schema::human_text!(
+            "Selected entry changed · {}",
+            "삭제 대상을 고른 뒤 바뀜 · {}",
+            p.display()
+        ),
+        CleanupError::Pending { folder, cause } => {
+            let why = failure_reason(cause);
+            hbs_schema::human_text!(
+                |lang| "Cleanup interrupted · {} · {}",
+                "정리 중단 · {} · {}",
+                folder.display(),
+                why.text(lang)
+            )
+        }
+        CleanupError::Access { path, detail } => {
+            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", path.display()))
+        }
+        CleanupError::Record(e) => {
+            let why = super::load::store_reason(e);
+            hbs_schema::human_text!(
+                |lang| "Record verification error · {}",
+                "기록 확인 오류 · {}",
+                why.text(lang)
+            )
+        }
     }
 }
 impl Runs {
     fn removable(&self, folder: &Path) -> Result<&RunEntry, RunError> {
         if self.removing.is_some() {
-            return Err(invalid("선택한 기록을 삭제하는 중"));
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "Deleting the selected record",
+                "선택한 기록을 삭제하는 중"
+            )));
         }
         if let Some(r) = self
             .snapshot
@@ -57,14 +78,25 @@ impl Runs {
             && (r.folder.as_deref() == Some(folder)
                 || r.folder.is_none() && folder.parent() == Some(r.request.out.as_ref()))
         {
-            return Err(invalid("진행 중인 실행 기록"));
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "Active run record",
+                "진행 중인 실행 기록"
+            )));
         }
         let HistoryState::Ready(list) = &self.snapshot.history else {
-            return Err(invalid("실행 이력을 읽는 중"));
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "Reading run history",
+                "실행 이력을 읽는 중"
+            )));
         };
         list.iter()
             .find(|entry| entry.folder.as_ref() == folder)
-            .ok_or_else(|| invalid("현재 이력에 없는 실행 기록"))
+            .ok_or_else(|| {
+                RunError::InvalidInput(hbs_schema::human_text!(
+                    "Run missing from current history",
+                    "현재 이력에 없는 실행 기록"
+                ))
+            })
     }
     pub fn select_removal(
         &self,
@@ -74,7 +106,12 @@ impl Runs {
         let entry = self.removable(folder)?.clone();
         let root: Arc<Path> = folder
             .parent()
-            .ok_or_else(|| invalid("실행 기록 폴더의 상위 경로 없음"))?
+            .ok_or_else(|| {
+                RunError::InvalidInput(hbs_schema::human_text!(
+                    "Run record folder has no parent",
+                    "실행 기록 폴더의 상위 경로 없음"
+                ))
+            })?
             .into();
         let generation = self.history_generation;
         let owner = self.removal_owner.clone();
@@ -94,7 +131,12 @@ impl Runs {
                 .find(|e| {
                     e.folder == entry.folder.as_ref() && e.started_utc == entry.started_utc.as_ref()
                 })
-                .ok_or_else(|| invalid("목록을 읽은 뒤 실행 기록이 바뀜"))?;
+                .ok_or_else(|| {
+                    RunError::InvalidInput(hbs_schema::human_text!(
+                        "Run record changed after listing",
+                        "목록을 읽은 뒤 실행 기록이 바뀜"
+                    ))
+                })?;
             let store = hbs_run_store::select_run(&root, &observed).map_err(failure)?;
             Ok(SelectedRemoval {
                 folder: entry.folder,
@@ -114,7 +156,10 @@ impl Runs {
         if !Arc::ptr_eq(&selected.owner, &self.removal_owner)
             || selected.generation != self.history_generation
         {
-            return Err(invalid("삭제 대상을 고른 뒤 이력이 바뀜"));
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "History changed after selection",
+                "삭제 대상을 고른 뒤 이력이 바뀜"
+            )));
         }
         let mut entry = self.removable(&selected.folder)?.clone();
         let folder = selected.folder.clone();
@@ -134,7 +179,9 @@ impl Runs {
                 if interrupted && let Err(cause) = &answer {
                     entry.state = EntryState::Unreadable(ResultsError::Read {
                         path: folder.clone(),
-                        detail: cause.to_string().into(),
+                        detail: hbs_schema::language::LocalizedText::render(|lang| {
+                            cause.message_in(lang)
+                        }),
                     });
                     model
                         .interrupted_removals
@@ -149,7 +196,9 @@ impl Runs {
                 {
                     Arc::make_mut(&mut model.snapshot).history = HistoryState::Failed {
                         out: parent.into(),
-                        detail: e.to_string().into(),
+                        detail: hbs_schema::language::LocalizedText::render(|lang| {
+                            e.message_in(lang)
+                        }),
                     };
                     model.changed(cx);
                 }

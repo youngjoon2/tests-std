@@ -36,7 +36,10 @@ fn unavailable(id: &str, reason: &str) -> Result<(), ShellError> {
 #[gpui::test]
 fn every_command_is_registered_with_its_title(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-commands");
-    scratch.write(&scratch.settings_file(), b"ui_font_size = 16\n");
+    scratch.write(
+        &scratch.settings_file(),
+        b"language = 'ko'\nui_font_size = 16\n",
+    );
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     open(&mut h, &scratch.project_path("README.md"));
@@ -189,6 +192,60 @@ fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppConte
     }
     main.key("enter");
     assert!(h.read(|assembly, _| assembly.settings_window()).is_some());
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
+    cx: &mut TestAppContext,
+) {
+    use hbs_workspace::{Language, SettingKey, SettingValue};
+    let scratch = ScratchApp::new("menu-save-language");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    main.key("ctrl-alt-m");
+    main.key("down");
+    main.key("down");
+    main.key("enter");
+    assert_eq!(
+        notices(&h),
+        [(
+            NoticeLevel::Warning,
+            "Save: Unavailable (No open document tab)".into()
+        )]
+    );
+    let settings = h.read(|a, _| a.models().settings().clone());
+    h.cx.update(|cx| {
+        settings.update(cx, |model, cx| {
+            model
+                .set(
+                    SettingKey::Language,
+                    SettingValue::Language(Language::Korean),
+                    cx,
+                )
+                .unwrap()
+        })
+    });
+    h.settle();
+    main.draw();
+    assert_eq!(
+        notices(&h),
+        [(
+            NoticeLevel::Warning,
+            "저장: 쓸 수 없음(열린 문서 탭 없음)".into()
+        )]
+    );
+    main.key("ctrl-alt-m");
+    main.key("down");
+    main.key("down");
+    main.key("enter");
+    assert_eq!(
+        notices(&h).last().unwrap().1,
+        "저장: 쓸 수 없음(열린 문서 탭 없음)"
+    );
     drop(main);
     drop(h);
     scratch.finish();

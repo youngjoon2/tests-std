@@ -64,8 +64,22 @@ pub struct CommandContext {
 /// line break (CR or LF), because the kit's picker refuses a row with one. Checked when made
 /// (plan G-7). The reason of an unavailable command and the description of a command are of
 /// this type (the lead's answer to row 2, requests 1 and 3).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct OneLine(SharedString);
+#[derive(Clone, Debug)]
+pub struct OneLine(SharedString, Option<&'static str>);
+
+// The one-line contract identifies a value by its source spelling. Its optional
+// presentation is selected independently, as with diagnostic messages.
+impl PartialEq for OneLine {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+impl Eq for OneLine {}
+impl std::hash::Hash for OneLine {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&self.0, state)
+    }
+}
 
 impl OneLine {
     /// `None` when `text` is empty, only white space, or holds a CR or an LF.
@@ -74,7 +88,7 @@ impl OneLine {
         if text.trim().is_empty() || text.contains(['\r', '\n']) {
             None
         } else {
-            Some(OneLine(text))
+            Some(OneLine(text, None))
         }
     }
 
@@ -82,13 +96,24 @@ impl OneLine {
         &self.0
     }
 
-    /// One of the shell's own fixed texts, which are one line by construction: the two
-    /// reasons of the shell commands (the copy test keeps them equal to their hand-written
-    /// one-line copies).
-    pub(crate) fn fixed(text: &'static str) -> OneLine {
-        OneLine(SharedString::new_static(text))
+    pub fn bilingual(english: &'static str, korean: &'static str) -> Option<Self> {
+        let ko = Self::new(korean)?;
+        Self::new(english)?;
+        Some(Self(ko.0, Some(english)))
+    }
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> &str {
+        lang.select(self.1.unwrap_or(&self.0), &self.0)
     }
 
+    pub(crate) fn no_tab() -> Self {
+        Self(
+            UNAVAILABLE_NO_DOCUMENT_TAB.into(),
+            Some("No open document tab"),
+        )
+    }
+    pub(crate) fn no_other_tab() -> Self {
+        Self(UNAVAILABLE_NO_OTHER_TAB.into(), Some("No other tab"))
+    }
     /// The text as a shared string, for a picker row.
     pub(crate) fn shared(&self) -> SharedString {
         self.0.clone()
@@ -188,21 +213,50 @@ pub enum ShellError {
     UnknownPanel(SharedString),
 }
 
-impl fmt::Display for ShellError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ShellError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
-            Self::OverlayOpen => f.write_str("다른 겹침 층이 떠 있습니다"),
-            Self::UnknownCommand(id) => write!(f, "등록되지 않은 명령: {id}"),
-            Self::Unavailable { id, reason } => {
-                write!(f, "{id}: 쓸 수 없음({})", reason.as_str())
+            Self::OverlayOpen => lang
+                .label("Another overlay is open", "다른 겹침 층이 떠 있습니다")
+                .into(),
+            Self::UnknownCommand(id) => {
+                hbs_ui::ui_format!(lang, "Unknown command: {id}", "등록되지 않은 명령: {id}")
             }
-            Self::EmptyBenchReview => f.write_str("창 닫기에 필요한 채널 상태가 비어 있습니다"),
-            Self::ClosePending => f.write_str("창 닫기가 저장을 기다리는 중입니다"),
-            Self::FinderNotShown(id) => write!(f, "떠 있지 않은 찾기: {id}"),
-            Self::DialogNotShown(id) => write!(f, "떠 있지 않은 대화 상자: {id}"),
-            Self::UnknownPanel(id) => write!(f, "등록되지 않은 패널: {id}"),
+            Self::Unavailable { id, reason } => hbs_ui::ui_format!(
+                lang,
+                "{id}: Unavailable ({})",
+                "{id}: 쓸 수 없음({})",
+                reason.text_in(lang)
+            ),
+            Self::EmptyBenchReview => lang
+                .label(
+                    "No channel state for closing the window",
+                    "창 닫기에 필요한 채널 상태가 비어 있습니다",
+                )
+                .into(),
+            Self::ClosePending => lang
+                .label(
+                    "Window close is waiting for save",
+                    "창 닫기가 저장을 기다리는 중입니다",
+                )
+                .into(),
+            Self::FinderNotShown(id) => {
+                hbs_ui::ui_format!(lang, "Finder is not open: {id}", "떠 있지 않은 찾기: {id}")
+            }
+            Self::DialogNotShown(id) => hbs_ui::ui_format!(
+                lang,
+                "Dialog is not open: {id}",
+                "떠 있지 않은 대화 상자: {id}"
+            ),
+            Self::UnknownPanel(id) => {
+                hbs_ui::ui_format!(lang, "Unknown panel: {id}", "등록되지 않은 패널: {id}")
+            }
         }
     }
 }
-
+impl fmt::Display for ShellError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text_in(hbs_ui::UiLanguage::Korean))
+    }
+}
 impl std::error::Error for ShellError {}

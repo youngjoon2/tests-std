@@ -109,6 +109,7 @@ struct Shown {
 
 /// The three values one build is made from (49.6 item 5).
 struct Inputs {
+    lang: hbs_ui::UiLanguage,
     snapshot: Arc<ProjectSnapshot>,
     expanded: Arc<ExpandedSet>,
     tags: TagFilter,
@@ -122,6 +123,7 @@ struct Built {
 
 /// The explorer panel (49.2): the tag filter field, the state line and the tree.
 pub struct ExplorerView {
+    lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
     appearance: Entity<UiAppearance>,
     filter_input: Entity<TextInput>,
@@ -137,7 +139,7 @@ pub struct ExplorerView {
     dropped: u64,
     /// Whether the last `render` drew the tree.
     tree_drawn: bool,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<ExplorerEvent> for ExplorerView {}
@@ -155,6 +157,7 @@ impl ExplorerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let lang = appearance.read(cx).snapshot().language;
         let filter_input = cx.new(|cx| {
             TextInput::new(
                 appearance.clone(),
@@ -165,25 +168,57 @@ impl ExplorerView {
             )
         });
         if let Err(error) = filter_input.update(cx, |input, cx| {
-            input.set_placeholder(EXPLORER_FILTER_PLACEHOLDER, window, cx)
+            input.set_placeholder(
+                lang.label("Filter by tag", EXPLORER_FILTER_PLACEHOLDER),
+                window,
+                cx,
+            )
         }) {
             cx.emit(ExplorerEvent::FilterRejected(error.to_string().into()));
         }
         let tree = cx.new(|cx| {
             Tree::new(
-                EXPLORER_NO_ROWS,
+                lang.label("No items to display", EXPLORER_NO_ROWS),
                 appearance.clone(),
                 tab_index.saturating_add(1),
                 cx,
             )
         });
         let subscriptions = [
+            cx.observe_in(
+                &appearance,
+                window,
+                |v: &mut Self, appearance, window, cx| {
+                    let lang = appearance.read(cx).snapshot().language;
+                    if v.lang != lang {
+                        v.lang = lang;
+                        if let Err(e) = v.filter_input.update(cx, |f, cx| {
+                            f.set_placeholder(
+                                lang.label("Filter by tag", EXPLORER_FILTER_PLACEHOLDER),
+                                window,
+                                cx,
+                            )
+                        }) {
+                            cx.emit(ExplorerEvent::FilterRejected(e.to_string().into()));
+                        }
+                        v.tree.update(cx, |t, cx| {
+                            t.set_empty_label(
+                                lang.label("No items to display", EXPLORER_NO_ROWS),
+                                cx,
+                            )
+                        });
+                        v.show_state(true, cx);
+                        cx.notify();
+                    }
+                },
+            ),
             cx.subscribe(&services.project, Self::project_event),
             cx.subscribe(&filter_input, Self::filter_event),
             cx.subscribe(&tree, Self::tree_event),
         ];
         let state = services.project.read(cx).state();
         let mut view = ExplorerView {
+            lang,
             services,
             appearance,
             filter_input,
@@ -239,7 +274,7 @@ impl ExplorerView {
     pub fn frame(&self, cx: &App) -> ExplorerFrame {
         ExplorerFrame {
             state: ExplorerState::of(&self.state),
-            message: state_message(&self.state),
+            message: state_message(self.lang, &self.state),
             filter: self.filter.clone(),
             generation: self.shown.source.generation(),
             rows: Arc::clone(self.shown.source.rows()),
@@ -269,9 +304,10 @@ impl ExplorerView {
                 return;
             }
             ProjectState::NoFolder | ProjectState::Scanning { previous: None, .. } => Arc::from([]),
-            ProjectState::Failed { root, failure } => {
-                Arc::from([issue_row(last_segment(root), Some(failure_note(failure)))])
-            }
+            ProjectState::Failed { root, failure } => Arc::from([issue_row(
+                last_segment(root),
+                Some(failure_note(self.lang, failure)),
+            )]),
         };
         self.show(ExplorerSource::new(None, rows), None, cx);
     }
@@ -283,13 +319,19 @@ impl ExplorerView {
             return;
         };
         let inputs = Inputs {
+            lang: self.lang,
             snapshot: Arc::clone(snapshot),
             expanded: Arc::clone(&self.expanded),
             tags: self.tags.clone(),
         };
         self.builds += 1;
         let building = cx.background_spawn(async move {
-            let rows = visible_rows(&inputs.snapshot, &inputs.expanded, &inputs.tags);
+            let rows = visible_rows(
+                inputs.lang,
+                &inputs.snapshot,
+                &inputs.expanded,
+                &inputs.tags,
+            );
             let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into());
             Built { inputs, source }
         });
@@ -314,7 +356,8 @@ impl ExplorerView {
     fn finish_build(&mut self, built: Built, cx: &mut Context<Self>) {
         let Built { inputs, source } = built;
         let current = shown_snapshot(&self.state).is_some_and(|snapshot| {
-            Arc::ptr_eq(snapshot, &inputs.snapshot)
+            self.lang == inputs.lang
+                && Arc::ptr_eq(snapshot, &inputs.snapshot)
                 && (Arc::ptr_eq(&self.expanded, &inputs.expanded)
                     || *self.expanded == *inputs.expanded)
                 && self.tags == inputs.tags
@@ -473,10 +516,14 @@ fn shown_snapshot(state: &ProjectState) -> Option<&Arc<ProjectSnapshot>> {
 }
 
 /// The state line of a state (49.7 item 1).
-fn state_message(state: &ProjectState) -> Option<SharedString> {
+fn state_message(lang: hbs_ui::UiLanguage, state: &ProjectState) -> Option<SharedString> {
     match state {
-        ProjectState::NoFolder => Some(SharedString::new_static(EXPLORER_NO_FOLDER)),
-        ProjectState::Scanning { .. } => Some(SharedString::new_static(EXPLORER_SCANNING)),
+        ProjectState::NoFolder => Some(SharedString::new_static(
+            lang.label("No folder open", EXPLORER_NO_FOLDER),
+        )),
+        ProjectState::Scanning { .. } => Some(SharedString::new_static(
+            lang.label("Searching", EXPLORER_SCANNING),
+        )),
         ProjectState::Ready(_) | ProjectState::Failed { .. } => None,
     }
 }
@@ -527,7 +574,7 @@ impl Render for ExplorerView {
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
             .child(div().flex_shrink_0().child(self.filter_input.clone()))
-            .when_some(state_message(&self.state), |panel, message| {
+            .when_some(state_message(self.lang, &self.state), |panel, message| {
                 panel.child(
                     div()
                         .flex_shrink_0()

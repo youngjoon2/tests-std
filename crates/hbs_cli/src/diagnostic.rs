@@ -64,7 +64,7 @@ pub(crate) fn line(
         path.display(),
         at.line,
         at.column,
-        diagnostic.message
+        diagnostic.message_in(crate::presentation::language())
     );
     line.push_str(&data(&diagnostic.data, files));
     line
@@ -82,10 +82,17 @@ fn data(data: &DiagnosticData, files: &[(Digest, PathBuf)]) -> String {
             limit: Some(note), ..
         } => limit(note),
         DiagnosticData::SafeOrder { profile, role } => {
-            format!(" (프로필 {}, 역할 {})", profile.as_str(), role.as_str())
+            crate::console_format!(
+                " (profile {}, role {})",
+                " (프로필 {}, 역할 {})",
+                profile.as_str(),
+                role.as_str()
+            )
         }
         DiagnosticData::File { input } => match files.iter().find(|(digest, _)| digest == input) {
-            Some((_, path)) => format!(" (앞 파일 {})", path.display()),
+            Some((_, path)) => {
+                crate::console_format!(" (previous file {})", " (앞 파일 {})", path.display())
+            }
             None => unreachable!(
                 "the data of a diagnostic names {}, no file that was read",
                 input.as_str()
@@ -100,14 +107,21 @@ fn data(data: &DiagnosticData, files: &[(Digest, PathBuf)]) -> String {
 /// Data of a variant this build does not know, in the one form of `ux.md` 3: ` (이 버전이 모르는
 /// 값 <its Debug text>)` (FB-2: the value is shown with it; S2-CG decisions 13).
 fn unknown_data(data: &dyn std::fmt::Debug) -> String {
-    format!(" (이 버전이 모르는 값 {data:?})")
+    crate::console_format!(
+        " (Value unknown to this version {data:?})",
+        " (이 버전이 모르는 값 {data:?})"
+    )
 }
 
 /// ` (한계 <limit> <bound>, <from> <got>)`.
 fn limit(note: &LimitNote) -> String {
-    format!(
+    crate::console_format!(
+        " (limit {} {}, {} {})",
         " (한계 {} {}, {} {})",
-        note.limit, note.bound, note.from, note.got
+        note.limit,
+        note.bound,
+        note.from,
+        note.got
     )
 }
 
@@ -148,6 +162,7 @@ mod tests {
 
     fn finding(severity: Severity, kind: &'static str, start: usize) -> Diagnostic {
         Diagnostic {
+            translation: None,
             severity,
             layer: Layer::Binding,
             kind: DiagnosticKind(kind),
@@ -162,6 +177,7 @@ mod tests {
 
     #[test]
     fn a_line_has_the_place_the_severity_the_kind_and_the_message() {
+        crate::presentation::korean_transcript();
         // Line 2 starts at byte 7 ("전원\n" is two three-byte scalars and LF); byte 9 is its
         // third scalar: column 3. Counted in bytes from the file's start it would be 10.
         let document = TextDocument::parse("전원\nab가c".as_bytes()).unwrap();
@@ -187,6 +203,7 @@ mod tests {
 
     #[test]
     fn a_limit_note_ends_the_line_with_the_limit_and_the_origin_of_the_value() {
+        crate::presentation::korean_transcript();
         let document = TextDocument::parse(b"main.set voltage=20V limit=2A\n").unwrap();
         let mut diagnostic = finding(Severity::Error, "limit-exceeded", 17);
         diagnostic.data = DiagnosticData::Limit(note());
@@ -202,6 +219,7 @@ mod tests {
     // the first file's path whatever its digest, or by the digest instead of the path.
     #[test]
     fn the_data_of_a_finding_ends_its_line_as_section_7_3_writes_it() {
+        crate::presentation::korean_transcript();
         let document = TextDocument::parse(b"uses supply main\n").unwrap();
         let files = [
             (fake_digest('a'), PathBuf::from(r"시험 폴더\a.hbt")),
@@ -253,6 +271,7 @@ mod tests {
 
     #[test]
     fn the_first_byte_that_is_not_utf8_is_placed_after_the_text_before_it() {
+        crate::presentation::korean_transcript();
         assert_eq!(
             utf8_place(b"uses supply main\n\xC3\x28", 17),
             Position { line: 2, column: 1 }
@@ -271,6 +290,7 @@ mod tests {
     /// between the words and the value, the bracket without its space.
     #[test]
     fn data_this_build_does_not_know_is_shown_with_its_debug_text() {
+        crate::presentation::korean_transcript();
         assert_eq!(
             unknown_data(&DiagnosticData::None),
             " (이 버전이 모르는 값 None)"

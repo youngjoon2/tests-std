@@ -57,11 +57,19 @@ impl Ready<'_> {
     ) -> Result<Settlement, CliError> {
         let until = Instant::now()
             .checked_add(Duration::from_millis(self.deadline_ms))
-            .ok_or_else(|| error("안전 응답 기한 초과"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "Safety response deadline exceeded",
+                    "안전 응답 기한 초과"
+                ))
+            })?;
         let answers = loop {
             let remain = until.saturating_duration_since(Instant::now());
             if remain.is_zero() {
-                return Err(error("안전 응답 기한"));
+                return Err(error(hbs_schema::human_text!(
+                    "Safety response deadline",
+                    "안전 응답 기한"
+                )));
             }
             match self.host.link.next(remain).map_err(CliError::Link)? {
                 Some(LinkEvent::Diagnostic { bytes, .. }) => {
@@ -79,7 +87,12 @@ impl Ready<'_> {
                     SafetyInput::Safed { outcome, .. } => {
                         return Err(error(crate::text::exchange_error(&outcome)));
                     }
-                    _ => return Err(error("안전 요청과 다른 장비 사건")),
+                    _ => {
+                        return Err(error(hbs_schema::human_text!(
+                            "Device event does not match the safety request",
+                            "안전 요청과 다른 장비 사건"
+                        )));
+                    }
                 },
                 other => return Err(error(connection::event_error(other))),
             }
@@ -115,7 +128,8 @@ impl Ready<'_> {
                     Err(e) => {
                         line(
                             out,
-                            format!(
+                            crate::console_format!(
+                                "{} {} {}: readback failed ({})",
                                 "{} {} {}: 확인 읽기 실패({})",
                                 self.name.as_str(),
                                 key.endpoint.as_str(),
@@ -167,7 +181,8 @@ impl Ready<'_> {
                 settlement.may_close = false;
                 line(
                     out,
-                    format!(
+                    crate::console_format!(
+                        "{} {}: ledger update failed ({})",
                         "{} {}: 기록부 갱신 실패({})",
                         self.name.as_str(),
                         key.channel,
@@ -228,7 +243,11 @@ pub(crate) fn safe(
         } else if pending.is_none() {
             line(
                 out,
-                format!("{}: 통전 기록부 항목 없음", device.name.as_str()),
+                crate::console_format!(
+                    "{}: no energization ledger entry",
+                    "{}: 통전 기록부 항목 없음",
+                    device.name.as_str()
+                ),
             )?;
         }
     }
@@ -238,7 +257,8 @@ pub(crate) fn safe(
         confirmed = false;
         line(
             out,
-            format!(
+            crate::console_format!(
+                "{} · bus_on · Safety unconfirmed · no device matches the stored address and unit",
                 "{} · bus_on · 안전 미확인 · 저장한 주소와 unit에 해당하는 장비 없음",
                 entry.device.as_str()
             ),
@@ -248,7 +268,13 @@ pub(crate) fn safe(
         if !confirmed {
             return Ok(SafeCode::Unconfirmed);
         }
-        line(out, "이 벤치에 주소가 일치하는 통전 기록부 항목 없음")?;
+        line(
+            out,
+            crate::presentation::label(
+                "No energization entry matches an address in this bench",
+                "이 벤치에 주소가 일치하는 통전 기록부 항목 없음",
+            ),
+        )?;
         return Ok(SafeCode::Confirmed);
     }
     let selected = bench.devices.iter().filter(|d| {
@@ -259,14 +285,19 @@ pub(crate) fn safe(
         for (device, _) in &pending_opens {
             line(
                 out,
-                format!("{} · bus_on · 안전 미확인 · {why}", device.name.as_str()),
+                crate::console_format!(
+                    "{} · bus_on · Safety unconfirmed · {why}",
+                    "{} · bus_on · 안전 미확인 · {why}",
+                    device.name.as_str()
+                ),
             )?;
         }
         for (device, entries) in &groups {
             for entry in entries {
                 line(
                     out,
-                    format!(
+                    crate::console_format!(
+                        "{} {}: Unavailable ({why})",
                         "{} {}: 쓸 수 없음({why})",
                         device.name.as_str(),
                         entry.channel.channel
@@ -283,14 +314,19 @@ pub(crate) fn safe(
             for (device, _) in &pending_opens {
                 line(
                     out,
-                    format!("{} · bus_on · 안전 미확인 · {cause}", device.name.as_str()),
+                    crate::console_format!(
+                        "{} · bus_on · Safety unconfirmed · {cause}",
+                        "{} · bus_on · 안전 미확인 · {cause}",
+                        device.name.as_str()
+                    ),
                 )?;
             }
             for (device, entries) in &groups {
                 for entry in entries {
                     line(
                         out,
-                        format!(
+                        crate::console_format!(
+                            "{} {} {}: Unavailable ({cause})",
                             "{} {} {}: 쓸 수 없음({cause})",
                             device.name.as_str(),
                             entry.channel.endpoint.as_str(),
@@ -321,7 +357,8 @@ pub(crate) fn safe(
                 confirmed = false;
                 line(
                     out,
-                    format!(
+                    crate::console_format!(
+                        "{} [{}]: Unavailable ({})",
                         "{} [{}]: 쓸 수 없음({})",
                         device.name.as_str(),
                         names,
@@ -341,12 +378,17 @@ pub(crate) fn safe(
                 let label = device.label();
                 line(
                     out,
-                    format!("{label}: 쓸 수 없음({})", crate::text::bench_error(&e)),
+                    crate::console_format!(
+                        "{label}: Unavailable ({})",
+                        "{label}: 쓸 수 없음({})",
+                        crate::text::bench_error(&e)
+                    ),
                 )?;
                 if let Err(failure) = device.host.finish(Ok(()), err) {
                     line(
                         out,
-                        format!(
+                        crate::console_format!(
+                            "{label}: could not confirm termination ({})",
                             "{label}: 종료 확인 실패({})",
                             crate::text::bench_error(&failure)
                         ),
@@ -372,7 +414,11 @@ pub(crate) fn safe(
                     confirmed = false;
                     line(
                         out,
-                        format!("{label}: 쓸 수 없음({})", crate::text::bench_error(&e)),
+                        crate::console_format!(
+                            "{label}: Unavailable ({})",
+                            "{label}: 쓸 수 없음({})",
+                            crate::text::bench_error(&e)
+                        ),
                     )?;
                 }
             }
@@ -395,7 +441,8 @@ pub(crate) fn safe(
                 confirmed = false;
                 line(
                     out,
-                    format!(
+                    crate::console_format!(
+                        "{} · bus_on · Safety unconfirmed · {}",
                         "{} · bus_on · 안전 미확인 · {}",
                         device.name.as_str(),
                         crate::text::bench_error(&e)
@@ -423,15 +470,16 @@ fn prepare<'a>(
     let plan = entries
         .first()
         .and_then(|e| e.recovery.as_ref())
-        .ok_or_else(|| error("안전 계획 없음"))?;
+        .ok_or_else(|| error(hbs_schema::human_text!("No safety plan", "안전 계획 없음")))?;
     let target = &plan.open_target;
     for entry in entries {
         let p = entry
             .recovery
             .as_ref()
-            .ok_or_else(|| error("안전 계획 없음"))?;
+            .ok_or_else(|| error(hbs_schema::human_text!("No safety plan", "안전 계획 없음")))?;
         if p.driver != device.driver.value {
-            return Err(error(format!(
+            return Err(error(hbs_schema::human_text!(
+                "Driver mismatch: {}, {}",
                 "드라이버가 다름: {}, {}",
                 p.driver.as_str(),
                 device.driver.value.as_str()
@@ -443,9 +491,10 @@ fn prepare<'a>(
             || p.expected != plan.expected
             || entry.owner != entries[0].owner
         {
-            return Err(error(
-                "장비의 기록부 항목들이 서로 다른 실행이나 계획을 가리킴",
-            ));
+            return Err(error(hbs_schema::human_text!(
+                "Device ledger entries refer to different runs or plans",
+                "장비의 기록부 항목들이 서로 다른 실행이나 계획을 가리킴"
+            )));
         }
     }
     let d = BenchDriver::select(
@@ -458,7 +507,10 @@ fn prepare<'a>(
     let units = registry.snapshot.registry.units();
     target::saved(target, d.schema().target, units)?;
     if d.declaration.id != plan.type_id {
-        return Err(error("기록된 장비 타입이 다름"));
+        return Err(error(hbs_schema::human_text!(
+            "Recorded device type differs",
+            "기록된 장비 타입이 다름"
+        )));
     }
     let mut open = d.open_request(target, units)?;
     open.mode = hbs_wire::Known::Known(device::OpenMode::SafeOnly);
@@ -482,7 +534,10 @@ fn prepare<'a>(
             })
             .collect();
         if current != entries {
-            return Err(error("잠금을 받는 동안 통전 기록부가 바뀜"));
+            return Err(error(hbs_schema::human_text!(
+                "The energization ledger changed while acquiring the lock",
+                "잠금을 받는 동안 통전 기록부가 바뀜"
+            )));
         }
         let endpoints = entries
             .iter()
@@ -493,7 +548,8 @@ fn prepare<'a>(
             if let IdentityState::Mismatched { gaps } =
                 hbs_bench::identity_state(expected, &facts.reported)
             {
-                return Err(error(format!(
+                return Err(error(hbs_schema::human_text!(
+                    "Identity mismatch: {}",
                     "신원 불일치: {}",
                     crate::text::identity_gaps(&gaps)
                 )));
@@ -503,25 +559,40 @@ fn prepare<'a>(
             .snapshot
             .registry
             .type_by_id(&plan.type_id)
-            .ok_or_else(|| error("기록된 타입 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "Missing recorded type",
+                    "기록된 타입 없음"
+                ))
+            })?;
         let mut channels = Vec::new();
         let mut actions = Vec::new();
         let mut skipped = Vec::new();
         for entry in entries {
             let key = &entry.channel;
-            let p = entry
-                .recovery
-                .as_ref()
-                .ok_or_else(|| error("안전 계획 없음"))?;
+            let p = entry.recovery.as_ref().ok_or_else(|| {
+                error(hbs_schema::human_text!("No safety plan", "안전 계획 없음"))
+            })?;
             let check = (|| {
-                let ep = facts
-                    .endpoint(&key.endpoint)
-                    .ok_or_else(|| error("기록된 끝점 없음"))?;
+                let ep = facts.endpoint(&key.endpoint).ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Missing recorded endpoint",
+                        "기록된 끝점 없음"
+                    ))
+                })?;
                 if !ep.channels.contains(&key.channel) {
-                    return Err(error(format!("{}: 보고된 채널이 아님", key.channel)));
+                    return Err(error(hbs_schema::human_text!(
+                        "{}: channel was not reported",
+                        "{}: 보고된 채널이 아님",
+                        key.channel
+                    )));
                 }
                 if p.actions.is_empty() {
-                    return Err(error(format!("{}: 목표 동작 없는 위치", key.channel)));
+                    return Err(error(hbs_schema::human_text!(
+                        "{}: position has no target action",
+                        "{}: 목표 동작 없는 위치",
+                        key.channel
+                    )));
                 }
                 let targets = p.actions.iter().map(|a| &a.target).collect::<Vec<_>>();
                 RecoveryConfirmation::for_plan(
@@ -547,9 +618,12 @@ fn prepare<'a>(
                     continue;
                 }
             };
-            let ep = facts
-                .endpoint(&key.endpoint)
-                .ok_or_else(|| error("기록된 끝점 없음"))?;
+            let ep = facts.endpoint(&key.endpoint).ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "Missing recorded endpoint",
+                    "기록된 끝점 없음"
+                ))
+            })?;
             channels.push(Channel { entry, confirm });
             host.link
                 .bind_role(
@@ -582,7 +656,10 @@ fn prepare<'a>(
         }
         actions.sort_by_key(|(order, _)| *order);
         if actions.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            return Err(error("기록부에 중복된 안전 순번"));
+            return Err(error(hbs_schema::human_text!(
+                "Duplicate safety order in the ledger",
+                "기록부에 중복된 안전 순번"
+            )));
         }
         let deadline_ms = actions
             .iter()
@@ -592,7 +669,12 @@ fn prepare<'a>(
                     .checked_add(crate::CALL_DEADLINE_MS)
                     .map(|ms| limit.max(ms))
             })
-            .ok_or_else(|| error("안전 계획 기한 초과"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "Safety plan deadline exceeded",
+                    "안전 계획 기한 초과"
+                ))
+            })?;
         let message = connection::exchange(
             &mut host.link,
             &device.name,
@@ -605,7 +687,8 @@ fn prepare<'a>(
         )?;
         let stored = reply::stored(&message, plan.revision);
         if stored != ExchangeOutcome::Done {
-            return Err(error(format!(
+            return Err(error(hbs_schema::human_text!(
+                "Store safety plan: {}",
                 "안전 계획 저장: {}",
                 crate::text::exchange_error(&stored)
             )));

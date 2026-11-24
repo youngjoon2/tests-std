@@ -60,7 +60,10 @@ impl<'a> DriverPackage<'a> {
                 continue;
             }
             if places.next().is_some() {
-                return Err(error("같은 드라이버 팩의 실행 위치가 둘 이상"));
+                return Err(error(hbs_schema::human_text!(
+                    "The driver pack declares multiple executable locations",
+                    "같은 드라이버 팩의 실행 위치가 둘 이상"
+                )));
             }
             let descriptor = drivers
                 .iter()
@@ -84,12 +87,17 @@ impl<'a> DriverPackage<'a> {
                 });
             for (driver, code) in descriptor.chain(programs) {
                 if candidate.replace((pack, place, driver, code)).is_some() {
-                    return Err(error(format!("드라이버 {}의 선언이 둘 이상", id.as_str())));
+                    return Err(error(hbs_schema::human_text!(
+                        "Multiple declarations for driver {}",
+                        "드라이버 {}의 선언이 둘 이상",
+                        id.as_str()
+                    )));
                 }
             }
         }
         let (pack, place, driver, code) = candidate.ok_or_else(|| {
-            error(format!(
+            error(hbs_schema::human_text!(
+                "{}: no checked driver {}",
                 "{}: 검사된 드라이버 {} 없음",
                 name.as_str(),
                 id.as_str()
@@ -99,7 +107,13 @@ impl<'a> DriverPackage<'a> {
             .implements
             .first()
             .and_then(|ty| registry.type_by_id(ty))
-            .ok_or_else(|| error(format!("{}: 드라이버의 타입 선언 없음", name.as_str())))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "{}: no driver type declaration",
+                    "{}: 드라이버의 타입 선언 없음",
+                    name.as_str()
+                ))
+            })?;
         let initialize = device::Initialize {
             protocol: hbs_wire::PROTOCOL,
             host: device::PeerInfo {
@@ -112,8 +126,12 @@ impl<'a> DriverPackage<'a> {
             device: name.clone(),
             key: machine::ConformanceKey {
                 pack: pack.id.clone(),
-                version: hbs_bench::Version::parse(&pack.version)
-                    .ok_or_else(|| error("팩 판이 올바르지 않음"))?,
+                version: hbs_bench::Version::parse(&pack.version).ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Invalid pack version",
+                        "팩 판이 올바르지 않음"
+                    ))
+                })?,
                 pack_digest: pack.digest.clone(),
                 driver: driver.id.clone(),
             },
@@ -162,7 +180,10 @@ impl<'a> DriverPackage<'a> {
                     || files.digest != key.pack_digest
                     || files.manifest.version != key.version
                 {
-                    return Err(error("실행할 드라이버 팩의 신원 또는 다이제스트가 달라짐"));
+                    return Err(error(hbs_schema::human_text!(
+                        "Driver pack identity or digest changed before launch",
+                        "실행할 드라이버 팩의 신원 또는 다이제스트가 달라짐"
+                    )));
                 }
                 let trust =
                     crate::packs::command::launch_trust(&files, self.place, root).map_err(error)?;
@@ -337,7 +358,8 @@ impl DriverHost {
         for d in devices {
             let name = &d.device.name;
             keys.push(machine::DeviceKey::for_device(d.device).map_err(|e| {
-                error(format!(
+                error(hbs_schema::human_text!(
+                    "Device {}: {}",
                     "장비 {}: {}",
                     name.as_str(),
                     crate::text::address_error(e)
@@ -391,7 +413,12 @@ impl DriverHost {
     ) -> Result<reply::DeviceFacts, CliError> {
         super::line(
             err,
-            format!("{} 열기 효과: {}", d.device.name.as_str(), d.open_effects()),
+            crate::console_format!(
+                "{} open effect: {}",
+                "{} 열기 효과: {}",
+                d.device.name.as_str(),
+                d.open_effects()
+            ),
         )?;
         err.flush().map_err(|e| error(e.to_string()))?;
         let message = exchange(
@@ -434,7 +461,8 @@ impl DriverHost {
             if let Err(cause) = result {
                 failures.push(crate::text::bench_error(&cause));
             }
-            return Err(error(format!(
+            return Err(error(hbs_schema::human_text!(
+                "Could not confirm device process termination: {}",
                 "장비 프로세스 종료 확인 못 함: {}",
                 failures.join(" · ")
             )));
@@ -442,7 +470,8 @@ impl DriverHost {
         match (result, self.locks.release()) {
             (Ok(value), Ok(())) => Ok(value),
             (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
-            (Err(e), Err(cleanup)) => Err(error(format!(
+            (Err(e), Err(cleanup)) => Err(error(hbs_schema::human_text!(
+                "{}, unlock: {}",
                 "{}, 잠금 해제: {}",
                 crate::text::bench_error(&e),
                 crate::text::bench_error(&cleanup)
@@ -460,7 +489,12 @@ pub(super) fn exchange(
     let ticket = link
         .control(name, request)
         .map_err(CliError::Link)?
-        .ok_or_else(|| error("답이 없는 제어 요청"))?;
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Unanswered control request",
+                "답이 없는 제어 요청"
+            ))
+        })?;
     answer(link, name, ticket, err)
 }
 

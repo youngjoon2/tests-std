@@ -13,6 +13,7 @@ use hbstudio::fixtures::part3::publish_refused_fix;
 #[gpui::test]
 fn refused_fix_from_the_assembled_analysis_is_an_error(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("stage3-quick-fix");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_stage3_project();
     let mut harness = start_scenario(cx, &scratch, None);
     let relative = "tests/refused.hbt";

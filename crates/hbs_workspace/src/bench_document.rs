@@ -28,19 +28,21 @@ impl BenchDriverFields {
             PackState::Enabled | PackState::Product | PackState::Development
         )
     }
-    pub fn pack_status(&self) -> &'static str {
+    pub fn pack_status(&self, lang: crate::Language) -> &'static str {
         match self.state {
-            PackState::Product => "제품 자리(확인됨)",
-            PackState::ProductUnverified => "제품 자리(미검증)",
-            PackState::NotEnabled => "허용 안 됨",
-            PackState::Development => "개발 중",
-            PackState::Changed => "허용 뒤 바뀜",
-            PackState::Enabled => "명시 허용",
+            PackState::Product => lang.label("Product place (verified)", "제품 자리(확인됨)"),
+            PackState::ProductUnverified => {
+                lang.label("Product place (unverified)", "제품 자리(미검증)")
+            }
+            PackState::NotEnabled => lang.label("Not enabled", "허용 안 됨"),
+            PackState::Development => hbs_schema::language::StatusWord::InDevelopment.text(lang),
+            PackState::Changed => hbs_schema::language::StatusWord::ChangedSinceApproval.text(lang),
+            PackState::Enabled => lang.label("Explicitly enabled", "명시 허용"),
         }
     }
-    pub fn identity_label(&self) -> String {
+    pub fn identity_label(&self, lang: crate::Language) -> String {
         let template = if self.unverified_template {
-            " · 템플릿(미검증)"
+            lang.label(" · Template (unverified)", " · 템플릿(미검증)")
         } else {
             ""
         };
@@ -50,8 +52,8 @@ impl BenchDriverFields {
             self.pack.as_str()
         )
     }
-    pub fn description(&self) -> String {
-        format!("{} · {}", self.identity_label(), self.pack_status())
+    pub fn description(&self, lang: crate::Language) -> String {
+        format!("{} · {}", self.identity_label(lang), self.pack_status(lang))
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +78,7 @@ pub struct BenchField {
 /// Construct and prepare patches on a background executor. Applying the patch still checks
 /// the same revision on Documents; saving uses the document's conflict-checked write.
 pub struct BenchForm {
+    language: crate::Language,
     pub document: Arc<DocumentSnapshot>,
     pub fields: Vec<BenchField>,
     pub issues: Vec<String>,
@@ -86,8 +89,13 @@ pub struct BenchForm {
 }
 
 impl BenchForm {
-    pub fn read(document: Arc<DocumentSnapshot>, ready: &RegistryReady) -> Result<Self, String> {
+    pub fn read(
+        document: Arc<DocumentSnapshot>,
+        ready: &RegistryReady,
+        lang: crate::Language,
+    ) -> Result<Self, String> {
         Self::from_schemas(
+            lang,
             document,
             ready.snapshot().generation,
             ready.bench_drivers(),
@@ -95,25 +103,24 @@ impl BenchForm {
         )
     }
     fn from_schemas(
+        lang: crate::Language,
         document: Arc<DocumentSnapshot>,
         generation: hbs_catalog::Generation,
         drivers: &[BenchDriverFields],
         units: &UnitTable,
     ) -> Result<Self, String> {
-        let tree = hbs_files::parse_toml(document.text.as_bytes()).map_err(|e| match e {
-            hbs_files::TomlError::InvalidUtf8 { valid_up_to } => {
-                format!("벤치 TOML · UTF-8이 아님 · 바이트 {valid_up_to}")
-            }
-            hbs_files::TomlError::Syntax { detail, .. } => format!("벤치 TOML · {detail}"),
-        })?;
+        let tree =
+            hbs_files::parse_toml(document.text.as_bytes()).map_err(|e| e.message_in(lang))?;
         let decoded = hbs_bench::decode_bench(&tree, None);
         let bench = decoded.value.ok_or_else(|| {
-            format!(
+            hbs_schema::human_format!(
+                lang,
+                "Bench file · {}",
                 "벤치 파일 · {}",
                 decoded
                     .diagnostics
                     .iter()
-                    .map(|d| format!("{} · {}", d.kind.0, d.message))
+                    .map(|d| format!("{} · {}", d.kind.0, d.message_in(lang)))
                     .collect::<Vec<_>>()
                     .join("\n")
             )
@@ -125,14 +132,14 @@ impl BenchForm {
             let mut found = drivers.iter().filter(|d| d.driver == device.driver.value);
             let schema = match (found.next(), found.next()) {
                 (Some(driver), None) => {
-                    shown.push((device.name.clone(), driver.description()));
+                    shown.push((device.name.clone(), driver.description(lang)));
                     driver.settings.as_slice()
                 }
                 (first, _) => {
                     let reason = if first.is_some() {
-                        "드라이버 선언이 둘 이상"
+                        lang.label("Multiple driver declarations", "드라이버 선언이 둘 이상")
                     } else {
-                        "설정 스키마 없음"
+                        lang.label("No settings schema", "설정 스키마 없음")
                     };
                     issues.push(format!(
                         "{} · {} · {reason}",
@@ -144,9 +151,14 @@ impl BenchForm {
             };
             let TableCheck::Checked { keys, unknown } =
                 hbs_plan::check_table(device.settings.as_ref(), schema, units)
-                    .map_err(settings_error)?
+                    .map_err(|e| settings_error(lang, e))?
             else {
-                return Err(format!("{} · 설정 스키마 없음", device.name.as_str()));
+                return Err(hbs_schema::human_format!(
+                    lang,
+                    "{} · No settings schema",
+                    "{} · 설정 스키마 없음",
+                    device.name.as_str()
+                ));
             };
             let written = |key: &str| device.settings.as_ref()?.get(key).map(|e| &e.value);
             for (param, checked) in schema.iter().zip(keys) {
@@ -162,12 +174,14 @@ impl BenchForm {
                         param.default.as_ref().map(|d| d.value.clone()),
                     ),
                     KeyState::Missing => (BenchFieldState::Missing, None),
-                    KeyState::Refused { refusal, .. } => {
-                        (BenchFieldState::Invalid(refusal_text(&refusal)), value)
-                    }
-                    KeyState::SchemaFault { part, kind } => {
-                        (BenchFieldState::Invalid(schema_text(part, kind)), value)
-                    }
+                    KeyState::Refused { refusal, .. } => (
+                        BenchFieldState::Invalid(refusal_text(lang, &refusal)),
+                        value,
+                    ),
+                    KeyState::SchemaFault { part, kind } => (
+                        BenchFieldState::Invalid(schema_text(lang, part, kind)),
+                        value,
+                    ),
                 };
                 fields.push(BenchField {
                     device: device.name.clone(),
@@ -197,6 +211,7 @@ impl BenchForm {
             }
         }
         Ok(Self {
+            language: lang,
             document,
             fields,
             issues,
@@ -208,14 +223,30 @@ impl BenchForm {
     }
 
     pub fn edit(&self, index: usize, input: &str) -> Result<Patch, String> {
-        let field = self.fields.get(index).ok_or("선택한 설정 없음")?;
-        let param = field
-            .schema
+        let lang = self.language;
+        let field = self
+            .fields
+            .get(index)
+            .ok_or(lang.label("No setting selected", "선택한 설정 없음"))?;
+        let param = field.schema.as_ref().ok_or(lang.label(
+            "Edit undeclared settings in the file",
+            "선언되지 않은 설정은 파일에서 편집",
+        ))?;
+        let scalar = match field
+            .kind
             .as_ref()
-            .ok_or("선언되지 않은 설정은 파일에서 편집")?;
-        let scalar = match field.kind.as_ref().ok_or("설정 타입을 확인할 수 없음")? {
-            ValueType::Bool => TomlScalar::Bool(input.parse().map_err(|_| "true 또는 false 필요")?),
-            ValueType::Int => TomlScalar::Integer(input.parse().map_err(|_| "정수 필요")?),
+            .ok_or(lang.label("Setting type unavailable", "설정 타입을 확인할 수 없음"))?
+        {
+            ValueType::Bool => TomlScalar::Bool(
+                input
+                    .parse()
+                    .map_err(|_| lang.label("Enter true or false", "true 또는 false 필요"))?,
+            ),
+            ValueType::Int => TomlScalar::Integer(
+                input
+                    .parse()
+                    .map_err(|_| lang.label("Enter an integer", "정수 필요"))?,
+            ),
             _ => TomlScalar::Text(input.into()),
         };
         let kind = match &scalar {
@@ -233,7 +264,7 @@ impl BenchForm {
             }],
         };
         let check = hbs_plan::check_table(Some(&value), std::slice::from_ref(param), &self.units)
-            .map_err(settings_error)?;
+            .map_err(|e| settings_error(lang, e))?;
         let state = match &check {
             TableCheck::Checked { keys, .. } => keys.first().map(|key| &key.state),
             TableCheck::SchemaNotGiven => None,
@@ -241,13 +272,24 @@ impl BenchForm {
         match state {
             Some(KeyState::Written { .. }) => {}
             Some(KeyState::Refused { refusal, .. }) => {
-                return Err(format!(
+                return Err(hbs_schema::human_format!(
+                    lang,
+                    "Setting rejected · {input} · {}",
                     "설정 값 거부 · {input} · {}",
-                    refusal_text(refusal)
+                    refusal_text(lang, refusal)
                 ));
             }
-            Some(KeyState::SchemaFault { part, kind }) => return Err(schema_text(*part, *kind)),
-            _ => return Err("쓴 설정 값을 확인할 수 없음".into()),
+            Some(KeyState::SchemaFault { part, kind }) => {
+                return Err(schema_text(lang, *part, *kind));
+            }
+            _ => {
+                return Err(lang
+                    .label(
+                        "Could not verify the written setting",
+                        "쓴 설정 값을 확인할 수 없음",
+                    )
+                    .into());
+            }
         }
         let source = self.document.text.as_bytes();
         let path = [
@@ -281,50 +323,96 @@ impl BenchForm {
         };
         result.map_err(|e| {
             let cause = match e {
-                hbs_files::PatchError::NoSuchPath => "키가 없음",
-                hbs_files::PatchError::NotAScalar => "여기서 고칠 수 없는 값",
-                hbs_files::PatchError::KeyExists => "키가 이미 있음",
-                hbs_files::PatchError::NotATable => "설정을 넣을 표가 없음",
-                hbs_files::PatchError::StaleTree => "문서가 낡음",
+                hbs_files::PatchError::NoSuchPath => lang.label("Key missing", "키가 없음"),
+                hbs_files::PatchError::NotAScalar => {
+                    lang.label("Value cannot be edited here", "여기서 고칠 수 없는 값")
+                }
+                hbs_files::PatchError::KeyExists => {
+                    lang.label("Key already exists", "키가 이미 있음")
+                }
+                hbs_files::PatchError::NotATable => {
+                    lang.label("No table for this setting", "설정을 넣을 표가 없음")
+                }
+                hbs_files::PatchError::StaleTree => lang.label("Document is stale", "문서가 낡음"),
             };
             format!("{} · {} · {cause}", field.device.as_str(), field.key)
         })
     }
 }
-fn settings_error(e: hbs_plan::SettingsError) -> String {
+fn settings_error(lang: crate::Language, e: hbs_plan::SettingsError) -> String {
     let hbs_plan::SettingsError::NameTwice { name } = e;
-    format!("설정 이름이 중복됨 · {}", name.as_str())
+    hbs_schema::human_format!(
+        lang,
+        "Duplicate setting name · {}",
+        "설정 이름이 중복됨 · {}",
+        name.as_str()
+    )
 }
-fn setting_kind(kind: hbs_catalog::CatalogKind) -> String {
+fn setting_kind(lang: crate::Language, kind: hbs_catalog::CatalogKind) -> String {
     use hbs_catalog::CatalogKind as K;
     match kind {
-        K::UnitMissing => "단위가 없는 양".into(),
-        K::UnitUnknown => "단위 표에 없는 철자".into(),
-        K::DimensionMismatch => "선언과 다른 차원의 양".into(),
-        K::ValueType => "선언된 타입의 값이 아님".into(),
-        K::RangeInvalid => "범위 형식이 잘못됨".into(),
-        K::RangeOrder => "범위의 아래 끝이 위 끝보다 큼".into(),
-        other => format!("설정 진단 · {}", other.as_str()),
+        K::UnitMissing => lang.label("Quantity has no unit", "단위가 없는 양").into(),
+        K::UnitUnknown => lang
+            .label("Unknown unit spelling", "단위 표에 없는 철자")
+            .into(),
+        K::DimensionMismatch => lang
+            .label(
+                "Quantity has a different dimension",
+                "선언과 다른 차원의 양",
+            )
+            .into(),
+        K::ValueType => lang
+            .label("Value has a different type", "선언된 타입의 값이 아님")
+            .into(),
+        K::RangeInvalid => lang.label("Invalid range", "범위 형식이 잘못됨").into(),
+        K::RangeOrder => lang
+            .label(
+                "Lower bound exceeds upper bound",
+                "범위의 아래 끝이 위 끝보다 큼",
+            )
+            .into(),
+        other => hbs_schema::human_format!(
+            lang,
+            "Setting diagnostic · {}",
+            "설정 진단 · {}",
+            other.as_str()
+        ),
     }
 }
-fn refusal_text(reason: &hbs_plan::ValueRefusal) -> String {
+fn refusal_text(lang: crate::Language, reason: &hbs_plan::ValueRefusal) -> String {
     match reason {
-        hbs_plan::ValueRefusal::Type(kind) => setting_kind(*kind),
-        hbs_plan::ValueRefusal::OutOfRange { range } => format!(
+        hbs_plan::ValueRefusal::Type(kind) => setting_kind(lang, *kind),
+        hbs_plan::ValueRefusal::OutOfRange { range } => hbs_schema::human_format!(
+            lang,
+            "Outside range · {} .. {}",
             "범위 밖 · {} .. {}",
             crate::value_text(&range.0),
             crate::value_text(&range.1)
         ),
-        hbs_plan::ValueRefusal::Incomparable => "설정 범위와 견줄 수 없음".into(),
+        hbs_plan::ValueRefusal::Incomparable => lang
+            .label(
+                "Cannot compare to the setting range",
+                "설정 범위와 견줄 수 없음",
+            )
+            .into(),
     }
 }
-fn schema_text(part: hbs_plan::SchemaPart, kind: hbs_catalog::CatalogKind) -> String {
+fn schema_text(
+    lang: crate::Language,
+    part: hbs_plan::SchemaPart,
+    kind: hbs_catalog::CatalogKind,
+) -> String {
     let what = match part {
-        hbs_plan::SchemaPart::Type => "타입",
-        hbs_plan::SchemaPart::Range => "범위",
-        hbs_plan::SchemaPart::Default => "기본값",
+        hbs_plan::SchemaPart::Type => lang.label("Type", "타입"),
+        hbs_plan::SchemaPart::Range => lang.label("Range", "범위"),
+        hbs_plan::SchemaPart::Default => lang.label("Default", "기본값"),
     };
-    format!("설정 스키마 · {what} · {}", setting_kind(kind))
+    hbs_schema::human_format!(
+        lang,
+        "Settings schema · {what} · {}",
+        "설정 스키마 · {what} · {}",
+        setting_kind(lang, kind)
+    )
 }
 fn table(value: &hbs_schema::TreeValue) -> Option<&hbs_schema::TreeTable> {
     match &value.kind {

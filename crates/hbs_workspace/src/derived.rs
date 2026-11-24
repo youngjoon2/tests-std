@@ -577,6 +577,11 @@ pub(crate) fn toml_findings(
                 .and_then(OsStr::to_str);
             decode_manifest(tree, folder).diagnostics
         }
+        Decoder::CsvMap => hbs_catalog::decode_csv_map(tree)
+            .err()
+            .map(|d| *d)
+            .into_iter()
+            .collect(),
         Decoder::TypeFile => decode_type(tree, units).diagnostics,
     };
     found(diagnostics, CheckLayer::Registry).collect()

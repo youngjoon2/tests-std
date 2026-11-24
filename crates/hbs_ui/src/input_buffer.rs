@@ -16,6 +16,23 @@ pub enum InputError {
     TooLarge { limit: usize },
 }
 
+impl InputError {
+    pub fn message_in(&self, lang: crate::UiLanguage) -> String {
+        if lang == crate::UiLanguage::Korean {
+            return self.to_string();
+        }
+        match self {
+            Self::InvalidRange => "Input range is reversed or out of bounds".into(),
+            Self::SplitSurrogate => "UTF-16 range splits a surrogate pair".into(),
+            Self::NotCharBoundary => "Input range splits a character".into(),
+            Self::Multiline => "Input requires a single line".into(),
+            Self::Disabled => "Input is disabled".into(),
+            Self::Composing => "Composition is active".into(),
+            Self::CompositionRange => "Invalid composition range".into(),
+            Self::TooLarge { limit } => format!("Input exceeds the limit of {limit}"),
+        }
+    }
+}
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

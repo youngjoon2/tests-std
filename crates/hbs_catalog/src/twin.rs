@@ -2,6 +2,7 @@
 //! inputs, tables, groups, streams, ratings, verbs, readings and rules (sections 4.2, 4.4,
 //! 5.3, 16.5 and 16.6). The twin is only described here; `hbs_sim` runs it.
 
+use crate::findings::wording;
 use hbs_schema::{Name, Quantity, Rating, TreeEntry, TreeKind, TreeTable, TreeValue, Value};
 use hbs_script::Condition;
 
@@ -36,9 +37,10 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    format!(
+                    wording!(
+                        |lang| "Expected a twin table or \"none\", found {}.",
                         "이 자리는 쌍둥이 표나 `\"none\"`을 받는다. 쓴 값: {}",
-                        crate::findings::written(other)
+                        crate::findings::written(other, lang)
                     ),
                 );
                 return None;
@@ -58,7 +60,12 @@ impl Decoder<'_, '_> {
             rule,
         ] = keys.found;
         if let (Some(state), Some(input)) = (table_of(state), table_of(input)) {
-            self.apart(state, input, "상태 변수", "입력");
+            self.apart(
+                state,
+                input,
+                wording!("state variable", "상태 변수"),
+                wording!("input", "입력"),
+            );
         }
         let state = self.vars(state);
         let inputs = self.vars(input);
@@ -72,7 +79,10 @@ impl Decoder<'_, '_> {
                 (declared.groups.lookup(name) == Lookup::Undeclared).then(|| {
                     (
                         CatalogKind::TwinNameUnknown,
-                        format!("`{name}`는 이 타입의 그룹이 아니다"),
+                        wording!(
+                            "Unknown group of this type: {name}",
+                            "`{name}`는 이 타입의 그룹이 아니다"
+                        ),
                     )
                 })
             })
@@ -82,7 +92,10 @@ impl Decoder<'_, '_> {
                 (declared.streams.lookup(name) == Lookup::Undeclared).then(|| {
                     (
                         CatalogKind::TwinNameUnknown,
-                        format!("`{name}`는 이 타입의 스트림이 아니다"),
+                        wording!(
+                            "Unknown stream of this type: {name}",
+                            "`{name}`는 이 타입의 스트림이 아니다"
+                        ),
                     )
                 })
             })
@@ -181,7 +194,8 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::LimitKindUndeclared,
                         entry.key_range,
-                        format!(
+                        wording!(
+                            "Undeclared limit kind in limit_kinds: {}",
                             "한계 종류 `{}`는 `limit_kinds`에 선언되지 않았다",
                             entry.key
                         ),
@@ -214,7 +228,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    "정격의 끝은 양이다".to_owned(),
+                    wording!("Rating endpoints must be quantities.", "정격의 끝은 양이다"),
                 );
                 None
             }
@@ -238,7 +252,13 @@ impl Decoder<'_, '_> {
         // The parameters `{p}` may name are those of a declared verb only: under a key that
         // names no verb they are not looked at.
         let params = match &verb {
-            Some(verb) if self.refer_key(entry, declared.verbs.lookup(verb.as_str()), "동작이") => {
+            Some(verb)
+                if self.refer_key(
+                    entry,
+                    declared.verbs.lookup(verb.as_str()),
+                    wording!("action", "동작이"),
+                ) =>
+            {
                 declared.params(verb.as_str())
             }
             _ => Written::broken(),
@@ -288,7 +308,11 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::TwinNameUnknown,
                         target.key_range,
-                        format!("`{}`는 쌍둥이의 상태 변수가 아니다", name.as_str()),
+                        wording!(
+                            "Unknown twin state variable: {}",
+                            "`{}`는 쌍둥이의 상태 변수가 아니다",
+                            name.as_str()
+                        ),
                     );
                 }
                 let expr = self.expression(&target.value, params);
@@ -318,7 +342,11 @@ impl Decoder<'_, '_> {
                             self.findings.report(
                                 CatalogKind::TwinNameUnknown,
                                 entry.value.range,
-                                format!("`{}`는 쌍둥이의 표가 아니다", name.as_str()),
+                                wording!(
+                                    "{} does not name a twin table.",
+                                    "`{}`는 쌍둥이의 표가 아니다",
+                                    name.as_str()
+                                ),
                             );
                         }
                         Some(name)
@@ -352,7 +380,11 @@ impl Decoder<'_, '_> {
             .map(|entry| {
                 let reading = self.findings.key_name(entry);
                 let resolved = reading.is_some()
-                    && self.refer_key(entry, declared.emitted(&entry.key), "사건 읽기가");
+                    && self.refer_key(
+                        entry,
+                        declared.emitted(&entry.key),
+                        wording!("event reading", "사건 읽기가"),
+                    );
                 let shape = if resolved {
                     declared.shape(&entry.key)
                 } else {
@@ -371,7 +403,11 @@ impl Decoder<'_, '_> {
                                     self.findings.report(
                                         CatalogKind::TwinNameUnknown,
                                         field.key_range,
-                                        format!("`{}`는 이 사건의 필드가 아니다", field.key),
+                                        wording!(
+                                            "Unknown field of this event: {}",
+                                            "`{}`는 이 사건의 필드가 아니다",
+                                            field.key
+                                        ),
                                     );
                                 }
                                 let expr = self.field_expression(
@@ -461,8 +497,14 @@ impl Decoder<'_, '_> {
                     .required(table, when, 0, "when")
                     .and_then(|entry| self.when(&entry.value));
                 if set.is_none() && emit.is_none() {
-                    self.findings
-                        .missing(table, 1, "`set`, `emit` 가운데 하나 이상");
+                    self.findings.missing(
+                        table,
+                        1,
+                        wording!(
+                            "at least one of set or emit",
+                            "`set`, `emit` 가운데 하나 이상"
+                        ),
+                    );
                 }
                 let set = match set {
                     None => Some(Vec::new()),
@@ -500,7 +542,11 @@ impl Decoder<'_, '_> {
         // names a reading.
         let (shape, params) = match &reading {
             Some(reading)
-                if self.refer_key(entry, declared.readings.lookup(reading.as_str()), "읽기가") =>
+                if self.refer_key(
+                    entry,
+                    declared.readings.lookup(reading.as_str()),
+                    wording!("reading", "읽기가"),
+                ) =>
             {
                 (
                     declared.shape(reading.as_str()),
@@ -517,8 +563,11 @@ impl Decoder<'_, '_> {
         // `value` or `fields`, exactly one; the later of two is the conflict.
         let kept = match (value, fields) {
             (None, None) => {
-                self.findings
-                    .missing(table, VALUE_GROUP_PLACE, "`value`, `fields` 가운데 하나");
+                self.findings.missing(
+                    table,
+                    VALUE_GROUP_PLACE,
+                    wording!("one of value or fields", "`value`, `fields` 가운데 하나"),
+                );
                 None
             }
             (Some(value), Some(fields)) => {
@@ -540,8 +589,16 @@ impl Decoder<'_, '_> {
             }
         } else {
             match (when, otherwise) {
-                (Some(_), None) => self.findings.missing(table, OTHERWISE_PLACE, "`otherwise`"),
-                (None, Some(_)) => self.findings.missing(table, WHEN_PLACE, "`when`"),
+                (Some(_), None) => self.findings.missing(
+                    table,
+                    OTHERWISE_PLACE,
+                    crate::findings::Wording::same("`otherwise`".into()),
+                ),
+                (None, Some(_)) => self.findings.missing(
+                    table,
+                    WHEN_PLACE,
+                    crate::findings::Wording::same("`when`".into()),
+                ),
                 _ => {}
             }
         }
@@ -556,7 +613,10 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::TwinNameUnknown,
                     written.key_range,
-                    "필드가 여럿인 읽기에는 `value`를 쓸 수 없다. `fields`로 쓴다".to_owned(),
+                    wording!(
+                        "For a reading with multiple fields, use fields.",
+                        "필드가 여럿인 읽기에는 `value`를 쓸 수 없다. `fields`로 쓴다"
+                    ),
                 );
             }
             // The field of a single-valued reading has the reading's name (section 3), so a
@@ -617,7 +677,11 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::TwinNameUnknown,
                         field.key_range,
-                        format!("`{}`는 이 읽기의 필드가 아니다", field.key),
+                        wording!(
+                            "Unknown field of this reading: {}",
+                            "`{}`는 이 읽기의 필드가 아니다",
+                            field.key
+                        ),
                     );
                 }
                 let expr =
@@ -630,12 +694,22 @@ impl Decoder<'_, '_> {
 
     /// Whether a twin key names a declared member; `twin-name-unknown` on the key when it
     /// names none. `false` also when that is not known.
-    fn refer_key(&mut self, entry: &TreeEntry, lookup: Lookup, what: &str) -> bool {
+    fn refer_key(
+        &mut self,
+        entry: &TreeEntry,
+        lookup: Lookup,
+        what: crate::findings::Wording,
+    ) -> bool {
         if lookup == Lookup::Undeclared {
             self.findings.report(
                 CatalogKind::TwinNameUnknown,
                 entry.key_range,
-                format!("`{}`는 이 타입의 {what} 아니다", entry.key),
+                wording!(
+                    |lang| "{0} is not a declared {1} of this type.",
+                    "`{0}`는 이 타입의 {1} 아니다",
+                    entry.key,
+                    what.text(lang)
+                ),
             );
         }
         lookup == Lookup::Declared

@@ -9,14 +9,16 @@ use hbs_workspace::{
 };
 use std::{collections::HashMap, path::Path, sync::Arc};
 
-pub(super) fn error(s: impl Into<Arc<str>>) -> RunPanelError {
-    RunPanelError::Unavailable(s.into())
+pub(super) fn error(s: hbs_schema::language::LocalizedText) -> RunPanelError {
+    RunPanelError::Unavailable(s)
 }
-pub(super) fn reason(r: &RunInputsReason) -> String {
+pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
     match r {
-        RunInputsReason::NotATest => "테스트 파일이 아님".into(),
-        RunInputsReason::Stale => "분석이 낡음".into(),
-        RunInputsReason::Unsaved(paths) => format!(
+        RunInputsReason::NotATest => lang.label("Not a test file", "테스트 파일이 아님").into(),
+        RunInputsReason::Stale => lang.label("Stale analysis", "분석이 낡음").into(),
+        RunInputsReason::Unsaved(paths) => hbs_ui::ui_format!(
+            lang,
+            "Unsaved · {}",
             "저장 안 됨 · {}",
             paths
                 .iter()
@@ -24,11 +26,21 @@ pub(super) fn reason(r: &RunInputsReason) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        RunInputsReason::NoDutProfile => "DUT 프로필을 고르지 않음".into(),
-        RunInputsReason::NoRunFolder => "실행 기록 폴더가 없음".into(),
-        RunInputsReason::Layer(r) => hbs_workspace::layer_reason_text(r),
-        RunInputsReason::Input(s) => s.to_string(),
-        other => format!("이 버전이 모르는 값 {other:?}"),
+        RunInputsReason::NoDutProfile => lang
+            .label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+            .into(),
+        RunInputsReason::NoRunFolder => lang
+            .label("No run record folder", "실행 기록 폴더가 없음")
+            .into(),
+        RunInputsReason::Layer(r) => {
+            hbs_workspace::layer_reason_text_in(r, crate::model_language(lang))
+        }
+        RunInputsReason::Input(s) => s.text(crate::model_language(lang)).to_owned(),
+        other => hbs_ui::ui_format!(
+            lang,
+            "Value unknown to this version {other:?}",
+            "이 버전이 모르는 값 {other:?}"
+        ),
     }
 }
 /// The host observation and the selected paths must refer to the same open session.
@@ -39,26 +51,49 @@ pub(super) fn authorized_target(
     let snap = station.snapshot();
     if context.target != Some(Target::Bench) {
         if snap.bench.connection.is_some() || snap.bench.pending.is_some() || snap.bench.stale {
-            return Err(error("시뮬레이션 전에 벤치 연결 상태를 확인해야 함"));
+            return Err(error(crate::words(|lang| {
+                lang.label(
+                    "Check bench connection before simulation",
+                    "시뮬레이션 전에 벤치 연결 상태를 확인해야 함",
+                )
+            })));
         }
         return Ok(hbs_runs::RunTarget::Simulated);
     }
     let bench = &snap.bench;
-    let id = bench.connection.ok_or_else(|| error("벤치 연결 없음"))?;
-    let files = bench
-        .files
-        .as_deref()
-        .ok_or_else(|| error("연결 파일을 확인할 수 없음"))?;
+    let id = bench.connection.ok_or_else(|| {
+        error(crate::words(|lang| {
+            lang.label("No bench connection", "벤치 연결 없음")
+        }))
+    })?;
+    let files = bench.files.as_deref().ok_or_else(|| {
+        error(crate::words(|lang| {
+            lang.label(
+                "Cannot verify connection files",
+                "연결 파일을 확인할 수 없음",
+            )
+        }))
+    })?;
     if context.bench.as_deref() != Some(Path::new(&files.bench.path))
         || context.dut.as_deref() != files.profile_chain.first().map(|f| Path::new(&f.path))
     {
-        return Err(error("선택한 DUT 또는 벤치가 연결과 다름"));
+        return Err(error(crate::words(|lang| {
+            lang.label(
+                "Selected DUT or bench differs from the connection",
+                "선택한 DUT 또는 벤치가 연결과 다름",
+            )
+        })));
     }
     if !bench.current_observation().is_some_and(|r| {
         r.fingerprint.is_some()
             && r.state == hbs_station::Known::Known(hbs_station::BenchPhase::Armed)
     }) {
-        return Err(error("현재 벤치의 무장을 확인할 수 없음"));
+        return Err(error(crate::words(|lang| {
+            lang.label(
+                "Cannot verify the current bench is armed",
+                "현재 벤치의 무장을 확인할 수 없음",
+            )
+        })));
     }
     Ok(hbs_runs::RunTarget::Bench { session: id })
 }
@@ -67,7 +102,7 @@ pub(super) fn authorized_target(
 pub(super) enum LaunchEvent {
     State(WorkStep),
     Started,
-    Failed(Arc<str>),
+    Failed(hbs_schema::language::LocalizedText),
     Idle,
 }
 struct Pending {
@@ -164,7 +199,7 @@ impl Launch {
         self.work = Some(w.clone());
         cx.emit(LaunchEvent::State(w));
     }
-    fn fail(&mut self, detail: impl Into<Arc<str>>, cx: &mut Context<Self>) {
+    fn fail(&mut self, detail: hbs_schema::language::LocalizedText, cx: &mut Context<Self>) {
         self.work = None;
         self.pending = None;
         self.opening = None;
@@ -180,7 +215,7 @@ impl Launch {
         {
             let _ = self.station.update(cx, |s, cx| s.end_session(cx));
         }
-        cx.emit(LaunchEvent::Failed(detail.into()));
+        cx.emit(LaunchEvent::Failed(detail));
     }
     fn available(&self, cx: &Context<Self>) -> Result<(), RunPanelError> {
         if self.pending.is_some()
@@ -194,7 +229,9 @@ impl Launch {
                 .as_ref()
                 .is_some_and(|r| r.phase != Phase::Ended)
         {
-            return Err(error("다른 실행이 진행 중임"));
+            return Err(error(crate::words(|lang| {
+                lang.label("Another run is in progress", "다른 실행이 진행 중임")
+            })));
         }
         Ok(())
     }
@@ -229,22 +266,36 @@ impl Launch {
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
         self.review_for_rerun = true;
-        let profile = request
-            .profile_chain
-            .first()
-            .ok_or_else(|| error("마지막 실행의 DUT 프로필 없음"))?;
+        let profile = request.profile_chain.first().ok_or_else(|| {
+            error(crate::words(|lang| {
+                lang.label(
+                    "Previous run has no DUT profile",
+                    "마지막 실행의 DUT 프로필 없음",
+                )
+            }))
+        })?;
         let context = self.context.read(cx).snapshot();
         if let hbs_runs::RunTarget::Bench { .. } = request.target {
             let current = authorized_target(self.station.read(cx), &context)?;
             if current != request.target || context.dut.as_ref() != Some(&profile.path) {
-                return Err(error("다시 실행할 벤치 세션 또는 DUT가 달라짐"));
+                return Err(error(crate::words(|lang| {
+                    lang.label(
+                        "Bench session or DUT changed since the last run",
+                        "다시 실행할 벤치 세션 또는 DUT가 달라짐",
+                    )
+                })));
             }
         } else if context.dut.as_ref() != Some(&profile.path)
             || context.target != Some(Target::Simulation)
         {
             let b = &self.station.read(cx).snapshot().bench;
             if b.connection.is_some() || b.stale || b.pending.is_some() {
-                return Err(error("시뮬레이션 전에 벤치 연결 상태를 확인해야 함"));
+                return Err(error(crate::words(|lang| {
+                    lang.label(
+                        "Check bench connection before simulation",
+                        "시뮬레이션 전에 벤치 연결 상태를 확인해야 함",
+                    )
+                })));
             }
             self.context.update(cx, |s, cx| {
                 s.set(
@@ -272,11 +323,16 @@ impl Launch {
             .documents
             .update(cx, |d, cx| d.open(&request.file.path, cx))
             .map_err(|e| {
-                error(format!(
-                    "{} · {}",
-                    request.file.path.display(),
-                    hbs_workspace::document_words::open_error_text(&e)
-                ))
+                error(crate::words(|lang| {
+                    format!(
+                        "{} · {}",
+                        request.file.path.display(),
+                        hbs_workspace::document_words::open_error_text_in(
+                            crate::model_language(lang),
+                            &e
+                        )
+                    )
+                }))
             })?;
         self.opening = Some((opening, request.scope.clone()));
         self.set_work(WorkStep::Analysis, cx);
@@ -311,8 +367,15 @@ impl Launch {
                 let mut saving = HashMap::new();
                 for path in paths.iter() {
                     let Some(id) = self.id(path, cx) else {
-                        let r = error(format!("저장할 문서가 닫힘 · {}", path.display()));
-                        self.fail(r.to_string(), cx);
+                        let r = error(crate::words(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Document to save closed · {}",
+                                "저장할 문서가 닫힘 · {}",
+                                path.display()
+                            )
+                        }));
+                        self.fail(crate::words(|lang| r.text(lang)), cx);
                         return Err(r);
                     };
                     if saving.contains_key(&id) {
@@ -323,19 +386,26 @@ impl Launch {
                             saving.insert(id, revision);
                         }
                         Err(e) => {
-                            let r = error(format!(
-                                "{} · {}",
-                                path.display(),
-                                hbs_workspace::document_words::save_cause_text(&e)
-                            ));
-                            self.fail(r.to_string(), cx);
+                            let r = error(crate::words(|lang| {
+                                format!(
+                                    "{} · {}",
+                                    path.display(),
+                                    hbs_workspace::document_words::save_cause_text_in(
+                                        crate::model_language(lang),
+                                        &e
+                                    )
+                                )
+                            }));
+                            self.fail(crate::words(|lang| r.text(lang)), cx);
                             return Err(r);
                         }
                     }
                 }
                 if saving.is_empty() {
-                    let r = error("저장할 입력 목록이 비어 있음");
-                    self.fail(r.to_string(), cx);
+                    let r = error(crate::words(|lang| {
+                        lang.label("No inputs to save", "저장할 입력 목록이 비어 있음")
+                    }));
+                    self.fail(crate::words(|lang| r.text(lang)), cx);
                     return Err(r);
                 }
                 if let Some(p) = &mut self.pending {
@@ -346,8 +416,8 @@ impl Launch {
                 Ok(())
             }
             RunInputsState::Unavailable(r) => {
-                let r = error(reason(&r));
-                self.fail(r.to_string(), cx);
+                let r = error(crate::words(|lang| reason(lang, &r)));
+                self.fail(crate::words(|lang| r.text(lang)), cx);
                 Err(r)
             }
             RunInputsState::Ready(ready) => {
@@ -361,13 +431,33 @@ impl Launch {
                 if mode.is_some() {
                     if let Some(r) = &resolved {
                         if r.basis.saved.key != ready.key || !r.current(self.documents.read(cx)) {
-                            self.fail("중단점 또는 실행 입력이 바뀜", cx);
-                            return Err(error("중단점 또는 실행 입력이 바뀜"));
+                            self.fail(
+                                crate::words(|lang| {
+                                    lang.label(
+                                        "Breakpoints or run inputs changed",
+                                        "중단점 또는 실행 입력이 바뀜",
+                                    )
+                                }),
+                                cx,
+                            );
+                            return Err(error(crate::words(|lang| {
+                                lang.label(
+                                    "Breakpoints or run inputs changed",
+                                    "중단점 또는 실행 입력이 바뀜",
+                                )
+                            })));
                         }
                     } else {
                         let Some(analysis) = self.analysis.read(cx).snapshot(id) else {
-                            self.fail("실행 가능한 분석 없음", cx);
-                            return Err(error("실행 가능한 분석 없음"));
+                            self.fail(
+                                crate::words(|lang| {
+                                    lang.label("No runnable analysis", "실행 가능한 분석 없음")
+                                }),
+                                cx,
+                            );
+                            return Err(error(crate::words(|lang| {
+                                lang.label("No runnable analysis", "실행 가능한 분석 없음")
+                            })));
                         };
                         let basis = Arc::new(hbs_workspace::BreakpointBasis {
                             analysis,
@@ -398,7 +488,12 @@ impl Launch {
                                         p.resolved = Some(Arc::new(resolved));
                                         let _ = this.advance(true, cx);
                                     }
-                                    Err(e) => this.fail(e.to_string(), cx),
+                                    Err(e) => this.fail(
+                                        crate::words(|lang| {
+                                            e.message_in(crate::model_language(lang))
+                                        }),
+                                        cx,
+                                    ),
                                 }
                             });
                         })
@@ -410,7 +505,7 @@ impl Launch {
                 let target = match authorized_target(self.station.read(cx), &context) {
                     Ok(t) => t,
                     Err(e) => {
-                        self.fail(e.to_string(), cx);
+                        self.fail(crate::words(|lang| e.text(lang)), cx);
                         return Err(e);
                     }
                 };
@@ -427,8 +522,10 @@ impl Launch {
                 let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
                 if bench_run || self.station.read(cx).snapshot().session == SessionState::Ready {
                     let Some((generation, control)) = self.station.read(cx).ready_control() else {
-                        let e = error("열린 벤치 제어 통로 없음");
-                        self.fail(e.to_string(), cx);
+                        let e = error(crate::words(|lang| {
+                            lang.label("No open bench control channel", "열린 벤치 제어 통로 없음")
+                        }));
+                        self.fail(crate::words(|lang| e.text(lang)), cx);
                         return Err(e);
                     };
                     self.owns_session = !bench_run;
@@ -449,8 +546,10 @@ impl Launch {
                             return Ok(());
                         }
                         Err(e) => {
-                            let e = error(e.to_string());
-                            self.fail(e.to_string(), cx);
+                            let e = error(crate::words(|lang| {
+                                e.reason_in(crate::model_language(lang))
+                            }));
+                            self.fail(crate::words(|lang| e.text(lang)), cx);
                             return Err(e);
                         }
                     }
@@ -466,8 +565,10 @@ impl Launch {
                         Ok(())
                     }
                     Err(e) => {
-                        let r = error(e.to_string());
-                        self.fail(r.to_string(), cx);
+                        let r = error(crate::words(|lang| {
+                            e.message_in(crate::model_language(lang))
+                        }));
+                        self.fail(crate::words(|lang| r.text(lang)), cx);
                         Err(r)
                     }
                 }
@@ -507,11 +608,16 @@ impl Launch {
                 path,
                 error,
             } if self.opening.as_ref().is_some_and(|(r, _)| r == request) => self.fail(
-                format!(
-                    "{} · {}",
-                    path.display(),
-                    hbs_workspace::document_words::open_error_text(error)
-                ),
+                crate::words(|lang| {
+                    format!(
+                        "{} · {}",
+                        path.display(),
+                        hbs_workspace::document_words::open_error_text_in(
+                            crate::model_language(lang),
+                            error
+                        )
+                    )
+                }),
                 cx,
             ),
             DocumentEvent::Saved { id, revision }
@@ -535,10 +641,17 @@ impl Launch {
                 .is_some_and(|p| p.saving.get(id) == Some(revision)) =>
             {
                 self.fail(
-                    format!(
-                        "저장하지 못함 · {}",
-                        hbs_workspace::document_words::save_cause_text(error)
-                    ),
+                    crate::words(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Save failed · {}",
+                            "저장하지 못함 · {}",
+                            hbs_workspace::document_words::save_cause_text_in(
+                                crate::model_language(lang),
+                                error
+                            )
+                        )
+                    }),
                     cx,
                 )
             }
@@ -548,7 +661,10 @@ impl Launch {
                     .as_ref()
                     .is_some_and(|p| p.document == *id || p.saving.contains_key(id)) =>
             {
-                self.fail("입력 문서가 닫힘", cx)
+                self.fail(
+                    crate::words(|lang| lang.label("Input document closed", "입력 문서가 닫힘")),
+                    cx,
+                )
             }
             _ => {}
         }
@@ -575,12 +691,20 @@ impl Launch {
                     return;
                 };
                 let Some((key, request)) = p.request else {
-                    self.fail("준비한 실행 입력 없음", cx);
+                    self.fail(
+                        crate::words(|lang| {
+                            lang.label("No prepared run inputs", "준비한 실행 입력 없음")
+                        }),
+                        cx,
+                    );
                     return;
                 };
                 if !matches!(self.analysis.read(cx).run_inputs(p.document),RunInputsState::Ready(now) if now.key==key && now.digest==request.input_digest && self.current_inputs(p.document, &now, cx))
                 {
-                    self.fail("실행 입력이 바뀜", cx);
+                    self.fail(
+                        crate::words(|lang| lang.label("Run inputs changed", "실행 입력이 바뀜")),
+                        cx,
+                    );
                     return;
                 }
                 let still_same = p.resolved.as_ref().map_or(p.mode.is_none(), |r| {
@@ -590,7 +714,15 @@ impl Launch {
                     || authorized_target(self.station.read(cx), &self.context.read(cx).snapshot())
                         != Ok(request.target.clone())
                 {
-                    self.fail("중단점 또는 실행 대상이 바뀜", cx);
+                    self.fail(
+                        crate::words(|lang| {
+                            lang.label(
+                                "Breakpoints or run target changed",
+                                "중단점 또는 실행 대상이 바뀜",
+                            )
+                        }),
+                        cx,
+                    );
                     return;
                 }
                 match self.runs.update(cx, |s, cx| match (p.mode, &p.resolved) {
@@ -610,7 +742,10 @@ impl Launch {
                         self.work = None;
                         cx.emit(LaunchEvent::Started);
                     }
-                    Err(e) => self.fail(e.to_string(), cx),
+                    Err(e) => self.fail(
+                        crate::words(|lang| e.message_in(crate::model_language(lang))),
+                        cx,
+                    ),
                 }
             }
             StationEvent::Control { generation, event } if self.generation == Some(*generation) => {
@@ -618,20 +753,41 @@ impl Launch {
                     .runs
                     .update(cx, |r, cx| r.receive(*generation, event, cx))
                 {
-                    cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                    cx.emit(LaunchEvent::Failed(crate::words(|lang| {
+                        e.message_in(crate::model_language(lang))
+                    })));
                 }
             }
             StationEvent::Changed(s)
                 if self.generation == Some(s.generation) && self.pending.is_some() =>
             {
                 match &s.session {
-                    SessionState::Ended(SessionEnd::Unavailable(reason)) => {
-                        self.fail(reason.to_string(), cx)
-                    }
-                    SessionState::Ended(end) => self.fail(format!("엔진 종료 · {end}"), cx),
-                    SessionState::ControlEnded(reason) => {
-                        self.fail(format!("제어 통로 끝남 · {}", reason.detail()), cx)
-                    }
+                    SessionState::Ended(SessionEnd::Unavailable(reason)) => self.fail(
+                        crate::words(|lang| reason.message_in(crate::model_language(lang))),
+                        cx,
+                    ),
+                    SessionState::Ended(end) => self.fail(
+                        crate::words(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Engine ended · {}",
+                                "엔진 종료 · {}",
+                                end.message_in(crate::model_language(lang))
+                            )
+                        }),
+                        cx,
+                    ),
+                    SessionState::ControlEnded(reason) => self.fail(
+                        crate::words(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Control channel ended · {}",
+                                "제어 통로 끝남 · {}",
+                                reason.detail_in(crate::model_language(lang))
+                            )
+                        }),
+                        cx,
+                    ),
                     _ => {}
                 }
             }
@@ -639,9 +795,14 @@ impl Launch {
                 if self.generation == Some(*generation) =>
             {
                 if self.pending.is_some() {
-                    self.fail(error.detail(), cx);
+                    self.fail(
+                        crate::words(|lang| error.detail_in(crate::model_language(lang))),
+                        cx,
+                    );
                 } else {
-                    cx.emit(LaunchEvent::Failed(error.detail().into()));
+                    cx.emit(LaunchEvent::Failed(crate::words(|lang| {
+                        error.detail_in(crate::model_language(lang))
+                    })));
                 }
             }
             _ => {}
@@ -722,7 +883,9 @@ impl Launch {
                         return None;
                     }
                     Err(e) => {
-                        cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                        cx.emit(LaunchEvent::Failed(crate::words(|lang| {
+                            e.message_in(crate::model_language(lang))
+                        })));
                         owner.finish_marks(run, None, cx);
                         return None;
                     }
@@ -739,7 +902,9 @@ impl Launch {
                 match ack {
                     Ok(task) => Some((set, task)),
                     Err(e) => {
-                        cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                        cx.emit(LaunchEvent::Failed(crate::words(|lang| {
+                            e.message_in(crate::model_language(lang))
+                        })));
                         owner.finish_marks(run, None, cx);
                         None
                     }
@@ -754,7 +919,9 @@ impl Launch {
                     let accepted = match reply {
                         Ok(()) => Some(set),
                         Err(e) => {
-                            cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                            cx.emit(LaunchEvent::Failed(crate::words(|lang| {
+                                e.message_in(crate::model_language(lang))
+                            })));
                             None
                         }
                     };
@@ -821,7 +988,9 @@ impl Launch {
                 )
                 && let Err(e) = self.station.update(cx, |s, cx| s.end_session(cx))
             {
-                cx.emit(LaunchEvent::Failed(e.to_string().into()));
+                cx.emit(LaunchEvent::Failed(crate::words(|lang| {
+                    e.message_in(crate::model_language(lang))
+                })));
             }
             cx.emit(LaunchEvent::Idle);
         }
@@ -844,11 +1013,11 @@ fn make_request(i: &RunInputs, scope: RunScope) -> RunRequest {
         out: i.out.clone(),
     }
 }
-pub(super) fn confirm_state(state: RunInputsState) -> ConfirmState {
+pub(super) fn confirm_state(lang: hbs_ui::UiLanguage, state: RunInputsState) -> ConfirmState {
     match state {
         RunInputsState::Ready(_) => ConfirmState::Run,
         RunInputsState::Unavailable(RunInputsReason::Unsaved(_)) => ConfirmState::SaveAndRun,
-        RunInputsState::Unavailable(r) => ConfirmState::Unavailable(reason(&r).into()),
+        RunInputsState::Unavailable(r) => ConfirmState::Unavailable(reason(lang, &r).into()),
     }
 }
 

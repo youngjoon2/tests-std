@@ -8,6 +8,12 @@ pub enum Language {
 }
 impl Language {
     pub const ALL: [Self; 2] = [Self::English, Self::Korean];
+    pub const fn labels(self) -> fn(&'static str, &'static str) -> &'static str {
+        match self {
+            Self::English => |en, _| en,
+            Self::Korean => |_, ko| ko,
+        }
+    }
     pub const fn code(self) -> &'static str {
         match self {
             Self::English => "en",
@@ -16,6 +22,9 @@ impl Language {
     }
     pub fn parse(code: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.code() == code)
+    }
+    pub const fn label(self, english: &'static str, korean: &'static str) -> &'static str {
+        self.text(Phrase::new(english, korean))
     }
     pub const fn text(self, phrase: Phrase) -> &'static str {
         match self {
@@ -93,6 +102,9 @@ macro_rules! vocabulary {
         pub enum StatusWord { $($id,)* }
         impl StatusWord {
             pub const ALL: &'static [Self] = &[$(Self::$id,)*];
+            pub fn label_with(self, select: fn(&'static str,&'static str)->&'static str)->&'static str {
+                let p=self.phrase();select(p.english,p.korean)
+            }
             pub const fn phrase(self) -> Phrase {
                 match self { $(Self::$id => Phrase::new($en, $ko),)* }
             }
@@ -179,6 +191,7 @@ vocabulary! {
     EndOfCall => ("End of call", "call 끝"),
     ConditionMet => ("Condition met", "조건 성립"),
     WindowStart => ("Window start", "창 시작"),
+    ControlLost => ("Control lost", "제어 상실"),
     PausedBreakpoint => ("Paused · Breakpoint", "일시 정지 · 중단점"),
     PausedFailureOrError => ("Paused · Failure or error", "일시 정지 · 실패 또는 오류"),
     PauseLimitReachedAwaitingEngineObservation => ("Pause limit reached · Awaiting engine observation", "일시 정지 한계 도달 · 엔진 관찰 대기"),
@@ -249,6 +262,7 @@ vocabulary! {
     AgentWarning => ("Agent warning", "에이전트 경고"),
     AgentError => ("Agent error", "에이전트 오류"),
     ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
+    CannotConvert => ("Cannot convert", "변환할 수 없음"),
 }
 
 /// Render the reason inside the fixed two-language availability label.
@@ -256,4 +270,70 @@ pub fn unavailable(language: Language, reason: &str) -> String {
     let pattern = StatusWord::Unavailable.text(language);
     let prefix = pattern.split_once('(').map_or(pattern, |(head, _)| head);
     format!("{prefix}({reason})")
+}
+
+/// Select the product-owned template before interpolating document or device values.
+#[macro_export]
+macro_rules! human_format {
+    ($language:expr,$english:literal,$korean:literal $(,$arg:expr)* $(,)?) => {
+        match $language {
+            $crate::language::Language::English => format!($english $(,$arg)*),
+            $crate::language::Language::Korean => format!($korean $(,$arg)*),
+        }
+    };
+}
+
+/// Both presentations of a generated diagnostic. User and pack data are interpolated unchanged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalizedText {
+    pub english: String,
+    pub korean: String,
+}
+impl LocalizedText {
+    pub fn same(text: String) -> Self {
+        Self {
+            english: text.clone(),
+            korean: text,
+        }
+    }
+    pub fn text(&self, lang: Language) -> &str {
+        match lang {
+            Language::English => &self.english,
+            Language::Korean => &self.korean,
+        }
+    }
+}
+/// Format product text in each language before interpolating source values.
+#[macro_export]
+macro_rules! human_text {
+    (|$lang:ident| $en:literal, $ko:literal $(, $arg:expr)* $(,)?) => {
+        $crate::language::LocalizedText::render(|$lang| {
+            $crate::human_format!($lang, $en, $ko $(, $arg)*)
+        })
+    };
+    ($en:literal, $ko:literal $(, $arg:expr)* $(,)?) => {
+        $crate::language::LocalizedText {
+            english: format!($en $(, $arg)*),
+            korean: format!($ko $(, $arg)*),
+        }
+    };
+}
+
+impl From<String> for LocalizedText {
+    fn from(value: String) -> Self {
+        Self::same(value)
+    }
+}
+impl From<&str> for LocalizedText {
+    fn from(value: &str) -> Self {
+        Self::same(value.to_owned())
+    }
+}
+impl LocalizedText {
+    pub fn render(make: impl Fn(Language) -> String) -> Self {
+        Self {
+            english: make(Language::English),
+            korean: make(Language::Korean),
+        }
+    }
 }

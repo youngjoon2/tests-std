@@ -107,18 +107,7 @@ pub enum InputLimitExceeded {
 
 impl fmt::Display for InputLimitExceeded {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Bytes { size, limit } => {
-                write!(
-                    f,
-                    "쓸 수 없음(입력 한도): 크기 {size}바이트, 한도 {limit}바이트"
-                )
-            }
-            Self::Line { line, size, limit } => write!(
-                f,
-                "쓸 수 없음(입력 한도): {line}행 길이 {size}바이트, 한도 {limit}바이트"
-            ),
-        }
+        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
     }
 }
 
@@ -176,7 +165,7 @@ pub fn read_input_limited(
     check_digest(file, expected)
 }
 
-pub(crate) fn read_limited_exact(path: &Path, limits: InputLimits) -> io::Result<InputFile> {
+pub fn read_limited_exact(path: &Path, limits: InputLimits) -> io::Result<InputFile> {
     let file = File::open(path)?;
     check_size(file.metadata()?.len(), limits.bytes).map_err(io::Error::other)?;
     let mut bytes = Vec::new();
@@ -188,4 +177,21 @@ pub(crate) fn read_limited_exact(path: &Path, limits: InputLimits) -> io::Result
         digest: digest(&bytes),
         bytes,
     })
+}
+
+impl InputLimitExceeded {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::Bytes { size, limit } => hbs_schema::human_format!(
+                lang,
+                "Unavailable (input limit): size {size} bytes, limit {limit} bytes",
+                "쓸 수 없음(입력 한도): 크기 {size}바이트, 한도 {limit}바이트"
+            ),
+            Self::Line { line, size, limit } => hbs_schema::human_format!(
+                lang,
+                "Unavailable (input limit): line {line} is {size} bytes, limit {limit} bytes",
+                "쓸 수 없음(입력 한도): {line}행 길이 {size}바이트, 한도 {limit}바이트"
+            ),
+        }
+    }
 }

@@ -42,6 +42,7 @@ mod projection;
 mod reach;
 mod render;
 mod roles;
+pub mod scenario_csv;
 mod sequence;
 mod settings;
 mod value;

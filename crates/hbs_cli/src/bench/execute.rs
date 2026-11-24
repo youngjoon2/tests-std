@@ -44,12 +44,16 @@ fn refused(
     host: &mut Host<'_, '_>,
     header: Header,
     kind: &str,
-    reason: String,
+    reason: hbs_schema::language::LocalizedText,
 ) -> Result<(), CliError> {
     record(host, EventBody::Header(header))?;
     line(
         host.err,
-        crate::load_text::refusal_spelling(kind, &reason, None),
+        crate::load_text::refusal_spelling(
+            kind,
+            reason.text(crate::presentation::language()),
+            None,
+        ),
     )?;
     record(
         host,
@@ -59,7 +63,7 @@ fn refused(
             diagnostics: Vec::new(),
             preflight: vec![PreflightRefusal {
                 kind: kind.into(),
-                subject: reason,
+                subject: reason.korean,
                 place: None,
             }],
         }),
@@ -97,7 +101,10 @@ pub(crate) fn execute(
             host,
             header,
             "pack-not-allowed",
-            "개발 중 팩으로 무인 허가 사용 불가".into(),
+            hbs_schema::human_text!(
+                "Unattended permits cannot be used with a development pack",
+                "개발 중 팩으로 무인 허가 사용 불가"
+            ),
         );
     }
     super::before_lock(root, host.err)?;
@@ -109,7 +116,10 @@ pub(crate) fn execute(
             host,
             header,
             "no-bench-devices",
-            "이 선택이 벤치에서 열 장비가 없음".into(),
+            hbs_schema::human_text!(
+                "No bench devices to open for this selection",
+                "이 선택이 벤치에서 열 장비가 없음"
+            ),
         );
     }
     let wires = hbs_bench::wires_for(&bench, &inputs.profile.name);
@@ -118,7 +128,7 @@ pub(crate) fn execute(
     let mut routing = Vec::new();
     for role in &fitted {
         let Some(wire) = wires.iter().find(|wire| wire.role == *role) else {
-            return refused(host, header, "role-not-wired", role.as_str().to_owned());
+            return refused(host, header, "role-not-wired", role.as_str().into());
         };
         let device = wire.target.value.device.as_str();
         routing.push(hbs_engine::SafeOrderBinding {
@@ -133,7 +143,7 @@ pub(crate) fn execute(
     ) {
         Ok(()) => {}
         Err(hbs_engine::EngineError::SafeOrderRefused(item)) => {
-            return refused(host, header, &item.kind, item.subject);
+            return refused(host, header, &item.kind, item.subject.into());
         }
         Err(error) => return Err(CliError::Engine(error)),
     }
@@ -152,7 +162,7 @@ pub(crate) fn execute(
                 host,
                 header,
                 "device-configuration",
-                crate::text::bench_error(&e),
+                hbs_schema::language::LocalizedText::render(|l| crate::text::bench_error_in(l, &e)),
             );
         }
     };
@@ -246,19 +256,22 @@ impl OpenEvidence {
                     .any(|(name, clues)| *name == d.device.name && *clues == d.device.expect)
             })
         {
-            return Err(error("장비의 연결 주소·열기 설정·기대 신원이 달라짐"));
+            return Err(error(hbs_schema::human_text!(
+                "Device address, open settings or expected identity changed",
+                "장비의 연결 주소·열기 설정·기대 신원이 달라짐"
+            )));
         }
         let wiring =
             hbs_bench::resolve_wiring(declarations.bench, profile, &self.types, &self.devices);
         if !wiring.problems.is_empty() {
-            return Err(error(
+            return Err(error(hbs_schema::language::LocalizedText::render(|lang| {
                 wiring
                     .problems
                     .iter()
-                    .map(crate::text::wiring_error)
+                    .map(|p| crate::text::wiring_error_in(lang, p))
                     .collect::<Vec<_>>()
-                    .join(" · "),
-            ));
+                    .join(" · ")
+            })));
         }
         safety_digest(profile, &wiring.roles, &self.identities)
     }
@@ -272,7 +285,10 @@ fn safety_digest(
     hbs_bench::safety_fingerprint_text(profile, wiring, notes)
         .map(|s| hbs_files::digest(s.as_bytes()))
         .map_err(|hbs_bench::FingerprintError::ControlCharacter { item }| {
-            error(format!("안전 지문: {item}에 제어 문자"))
+            error(hbs_schema::human_text!(
+                "Control character in safety fingerprint component {item}",
+                "안전 지문: {item}에 제어 문자"
+            ))
         })
 }
 
@@ -357,7 +373,10 @@ impl<'a> Declarations<'a> {
             let mut opened = Vec::new();
             for (driver, open) in drivers.iter().zip(&opens) {
                 if !available() {
-                    return Err(error("장비 열기 전 제어 통로 종료"));
+                    return Err(error(hbs_schema::human_text!(
+                        "Control channel closed before opening the device",
+                        "장비 열기 전 제어 통로 종료"
+                    )));
                 }
                 let explicit = wires
                     .iter()
@@ -372,7 +391,12 @@ impl<'a> Declarations<'a> {
                     let target = targets
                         .iter()
                         .find(|(d, _)| *d == driver.device.name)
-                        .ok_or_else(|| error("열기 설정을 찾을 수 없음"))?;
+                        .ok_or_else(|| {
+                            error(hbs_schema::human_text!(
+                                "Open settings missing",
+                                "열기 설정을 찾을 수 없음"
+                            ))
+                        })?;
                     let roles = self
                         .profile
                         .roles
@@ -464,7 +488,11 @@ pub(super) fn run_bound(
     if let Err(cause) = equipment.finish(outcome.and(closed), host.err) {
         crate::text::say(
             host.err,
-            &format!("hbs: 벤치 실행 중단: {}", crate::text::bench_error(&cause)),
+            &crate::console_format!(
+                "hbs: bench run stopped: {}",
+                "hbs: 벤치 실행 중단: {}",
+                crate::text::bench_error(&cause)
+            ),
         );
         crate::text::say(host.err, &crate::text::incomplete(host.store.folder()));
         return Err(CliError::IncompleteBench(Box::new(cause)));
@@ -499,7 +527,8 @@ pub(super) fn close_bound(
         if let Err(e) = connection::close(&mut equipment.link, &name, &handle, err) {
             crate::text::say(
                 err,
-                &format!(
+                &crate::console_format!(
+                    "Close device {}: {}",
                     "장비 {} 닫기: {}",
                     name.as_str(),
                     crate::text::bench_error(&e)
@@ -512,16 +541,24 @@ pub(super) fn close_bound(
 }
 
 fn open_failed(host: &mut Host<'_, '_>, header: Header, e: CliError) -> Result<(), CliError> {
-    let reason = crate::text::bench_error(&e);
+    let message =
+        hbs_schema::language::LocalizedText::render(|lang| crate::text::bench_error_in(lang, &e));
+    let reason = message.text(crate::presentation::language());
     record(host, EventBody::Header(header))?;
-    line(host.err, format!("hbs: 장비 열기: 쓸 수 없음({reason})"))?;
+    line(
+        host.err,
+        crate::console_format!(
+            "hbs: open device: Unavailable ({reason})",
+            "hbs: 장비 열기: 쓸 수 없음({reason})"
+        ),
+    )?;
     record(
         host,
         EventBody::Fault(hbs_record::FaultEvent {
             kind: hbs_record::FaultKind::OpenFailed,
             detail: Some(hbs_schema::Detail {
                 kind: "open_failed".into(),
-                text: Some(reason),
+                text: Some(message.korean),
             }),
             at: None,
             clock: None,
@@ -589,7 +626,11 @@ fn bind(
                 role: r.name.clone(),
                 type_id: kind.id.clone(),
             }),
-            _ => Err(error(format!("역할 {} 타입을 풀 수 없음", r.name.as_str()))),
+            _ => Err(error(hbs_schema::human_text!(
+                "Cannot resolve the type of role {}",
+                "역할 {} 타입을 풀 수 없음",
+                r.name.as_str()
+            ))),
         })
         .collect::<Result<Vec<_>, _>>()?;
     let decls = drivers
@@ -616,12 +657,13 @@ fn bind(
         .collect::<Vec<_>>();
     let wiring = hbs_bench::resolve_wiring(bench, &selected_profile, &types, &decls);
     if !wiring.problems.is_empty() {
-        return Err(error(format!(
+        return Err(error(hbs_schema::human_text!(
+            |lang| "Wiring: {}",
             "배선: {}",
             wiring
                 .problems
                 .iter()
-                .map(crate::text::wiring_error)
+                .map(|p| crate::text::wiring_error_in(lang, p))
                 .collect::<Vec<_>>()
                 .join(" · ")
         )));
@@ -639,7 +681,12 @@ fn bind(
             .bounds
             .iter()
             .find(|(n, _)| n == name)
-            .ok_or_else(|| error("연결 초기화 답 없음"))?
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No initialization reply",
+                    "연결 초기화 답 없음"
+                ))
+            })?
             .1;
         let job = JobCheck {
             connection: name.as_str().into(),
@@ -663,9 +710,12 @@ fn bind(
         });
         identities.push(id);
         let mut roles = Vec::new();
-        let kind = registry
-            .type_by_id(&d.declaration.id)
-            .ok_or_else(|| error("장비 타입 없음"))?;
+        let kind = registry.type_by_id(&d.declaration.id).ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Device type missing",
+                "장비 타입 없음"
+            ))
+        })?;
         for wire in wiring.roles.iter().filter(|w| w.device == *name) {
             let channel = wire
                 .channel

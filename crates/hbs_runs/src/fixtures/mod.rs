@@ -215,7 +215,10 @@ pub fn history() -> RunsSnapshot {
     let missing: Arc<Path> = Path::new("C:/example/records/20260102T000000Z-example").into();
     result.history = HistoryState::Ready(Arc::from([
         RunEntry {
-            owned_bytes: Err("기록 크기 없음".into()),
+            owned_bytes: Err(hbs_schema::human_text!(
+                "Record size unavailable",
+                "기록 크기 없음"
+            )),
             folder: Path::new("C:/example/records/20260101T000000Z-example").into(),
             started_utc: "20260101T000000Z".into(),
             target: Some(hbs_schema::Source::Simulated),
@@ -227,7 +230,10 @@ pub fn history() -> RunsSnapshot {
             },
         },
         RunEntry {
-            owned_bytes: Err("기록 크기 없음".into()),
+            owned_bytes: Err(hbs_schema::human_text!(
+                "Record size unavailable",
+                "기록 크기 없음"
+            )),
             folder: missing.clone(),
             started_utc: "20260102T000000Z".into(),
             target: None,
@@ -235,7 +241,7 @@ pub fn history() -> RunsSnapshot {
             source: None,
             state: EntryState::Unreadable(ResultsError::Read {
                 path: missing,
-                detail: "기록을 읽지 못함".into(),
+                detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),
             }),
         },
     ]));

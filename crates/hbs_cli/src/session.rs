@@ -176,7 +176,9 @@ impl Host<'_, '_> {
     fn lost(&mut self, why: &Why, now: Nanos, outstanding: Outstanding) -> Input {
         say(
             self.err,
-            &text::port_lost(&why.reason(self.limits.sim_reply)),
+            &text::port_lost(
+                &why.reason_in(self.limits.sim_reply, crate::presentation::language()),
+            ),
         );
         Input::PortLost {
             detail: why.detail(),
@@ -279,7 +281,9 @@ impl Host<'_, '_> {
             Answer::NotWritten(why) | Answer::Lost(why) => {
                 say(
                     self.err,
-                    &text::closing_lost(&why.reason(self.limits.sim_reply)),
+                    &text::closing_lost(
+                        &why.reason_in(self.limits.sim_reply, crate::presentation::language()),
+                    ),
                 );
                 None
             }
@@ -394,7 +398,10 @@ impl Host<'_, '_> {
             && let Some(subscription) = credit
             && let Err(why) = link.credit(&subscription)
         {
-            say(self.err, &text::closing_lost(&why.reason(sim_reply)));
+            say(
+                self.err,
+                &text::closing_lost(&why.reason_in(sim_reply, crate::presentation::language())),
+            );
             going = false;
         }
         if going && let Some(exchange) = pending {
@@ -405,7 +412,12 @@ impl Host<'_, '_> {
                     going = false;
                 }
                 Answer::NotWritten(why) | Answer::Lost(why) => {
-                    say(self.err, &text::closing_lost(&why.reason(sim_reply)));
+                    say(
+                        self.err,
+                        &text::closing_lost(
+                            &why.reason_in(sim_reply, crate::presentation::language()),
+                        ),
+                    );
                     going = false;
                 }
             }
@@ -486,7 +498,10 @@ impl Host<'_, '_> {
     /// message and the line that says the record is incomplete (`hbs_cli.md` 6.1).
     fn give_up(&mut self, link: Link, failure: Failure) -> CliError {
         if let Err(error) = self.power.changed(false) {
-            say(self.err, &format!("hbs: 엔진 제어: 쓸 수 없음({error:?})"));
+            say(
+                self.err,
+                &crate::engine_control::error_message_in(crate::presentation::language(), &error),
+            );
         }
         // Nothing more is recorded, so the end of the wait has nothing to add to the record.
         let _nothing = self.finish(link, false);
@@ -562,7 +577,10 @@ pub(crate) fn run(
         Err(why) => {
             say(
                 host.err,
-                &text::launch_failed(launch.sim_host, &why.reason(limits.sim_reply)),
+                &text::launch_failed(
+                    launch.sim_host,
+                    &why.reason_in(limits.sim_reply, crate::presentation::language()),
+                ),
             );
             host.fault(FaultKind::LaunchFailed, Some(why.detail()))
                 .map_err(|error| host.store_failed(error))?;
@@ -572,7 +590,7 @@ pub(crate) fn run(
 
     // 11: greet, then open the roles the run opens (20.7). A greeting that does not come within
     // the limit means the simulator did not start serving: `launch_failed` (`hbs_cli.md` 5).
-    let reason = |why: &Why| why.reason(limits.sim_reply);
+    let reason = |why: &Why| why.reason_in(limits.sim_reply, crate::presentation::language());
     let started = link.initialize(launch.manifest, launch.tool_version);
     let failed = match host.settled(&mut link, started, Phase::NotRunning) {
         Answer::Reply(message) => reply::initialized(&message, launch.manifest)
@@ -627,7 +645,10 @@ pub(crate) fn run(
             Err(why) => {
                 say(
                     host.err,
-                    &text::open_failed(role.role.as_str(), &why.reason(limits.sim_reply)),
+                    &text::open_failed(
+                        role.role.as_str(),
+                        &why.reason_in(limits.sim_reply, crate::presentation::language()),
+                    ),
                 );
                 return end_early(host, link, FaultKind::OpenFailed, why, true, &safe_order);
             }
@@ -978,9 +999,10 @@ impl Drive<'_, '_, '_> {
                                 {
                                     say(
                                         self.host.err,
-                                        &text::port_lost(
-                                            &failed.reason(self.host.limits.sim_reply),
-                                        ),
+                                        &text::port_lost(&failed.reason_in(
+                                            self.host.limits.sim_reply,
+                                            crate::presentation::language(),
+                                        )),
                                     );
                                 }
                                 why
@@ -1043,7 +1065,10 @@ impl Drive<'_, '_, '_> {
                         continue;
                     }
                     self.host.power.recorded(&body).map_err(|error| Failure {
-                        said: format!("hbs: 엔진 제어: 쓸 수 없음({error:?})"),
+                        said: crate::engine_control::error_message_in(
+                            crate::presentation::language(),
+                            &error,
+                        ),
                         error,
                     })?;
                     if let Err(error) = self.host.append(&body) {
@@ -1061,7 +1086,10 @@ impl Drive<'_, '_, '_> {
                     if let Err(why) = self.link.cancel(serial) {
                         say(
                             self.host.err,
-                            &text::port_lost(&why.reason(self.host.limits.sim_reply)),
+                            &text::port_lost(&why.reason_in(
+                                self.host.limits.sim_reply,
+                                crate::presentation::language(),
+                            )),
                         );
                     }
                 }
@@ -1083,7 +1111,10 @@ impl Drive<'_, '_, '_> {
         }
         if !was_failed && self.record_failure.is_some() && !self.engine.is_finished() {
             self.host.power.changed(false).map_err(|error| Failure {
-                said: format!("hbs: 엔진 제어: 쓸 수 없음({error:?})"),
+                said: crate::engine_control::error_message_in(
+                    crate::presentation::language(),
+                    &error,
+                ),
                 error,
             })?;
             self.unconfirmed = self
@@ -1536,6 +1567,7 @@ mod tests {
 
     #[test]
     fn a_simulator_that_does_not_exit_is_sim_not_exited_and_is_left_running() {
+        crate::presentation::korean_transcript();
         if supervised(
             "session::tests::a_simulator_that_does_not_exit_is_sim_not_exited_and_is_left_running",
         ) {
@@ -1727,6 +1759,7 @@ effect = \"energize\"
 
     #[test]
     fn an_engine_error_before_a_role_is_opened_ends_the_session_without_safing() {
+        crate::presentation::korean_transcript();
         if supervised(
             "session::aborted::an_engine_error_before_a_role_is_opened_ends_the_session_without_safing",
         ) {
@@ -1814,6 +1847,7 @@ effect = \"energize\"
 
     #[test]
     fn the_safing_of_an_aborted_run_follows_the_stored_safe_plan() {
+        crate::presentation::korean_transcript();
         if supervised("session::aborted::the_safing_of_an_aborted_run_follows_the_stored_safe_plan")
         {
             return;
@@ -1910,6 +1944,7 @@ effect = \"energize\"
     /// said in open order.
     #[test]
     fn an_outstanding_exchange_that_is_not_answered_stops_the_safing() {
+        crate::presentation::korean_transcript();
         if supervised(
             "session::aborted::an_outstanding_exchange_that_is_not_answered_stops_the_safing",
         ) {
@@ -2013,6 +2048,7 @@ effect = \"energize\"
     /// end state not said.
     #[test]
     fn a_credit_refused_on_the_abort_path_sends_nothing_more() {
+        crate::presentation::korean_transcript();
         if supervised("session::aborted::a_credit_refused_on_the_abort_path_sends_nothing_more") {
             return;
         }
@@ -2128,6 +2164,7 @@ mod budget {
 
     #[test]
     fn a_subscription_past_the_budget_is_not_sent() {
+        crate::presentation::korean_transcript();
         if supervised("session::budget::a_subscription_past_the_budget_is_not_sent") {
             return;
         }
@@ -2242,6 +2279,7 @@ mod budget {
     /// taken as written (the stream would stop for good, unsaid), another reason, a write tried.
     #[test]
     fn a_credit_refused_on_an_ended_connection_is_the_end_s_reason() {
+        crate::presentation::korean_transcript();
         if supervised(
             "session::budget::a_credit_refused_on_an_ended_connection_is_the_end_s_reason",
         ) {

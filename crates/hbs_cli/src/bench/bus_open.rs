@@ -16,7 +16,12 @@ fn stored(e: StoreError) -> CliError {
 fn open_digest(open: &hbs_wire::device::DeviceOpen) -> Result<hbs_schema::Digest, CliError> {
     Ok(hbs_files::digest(
         open.encode()
-            .map_err(|_| error("버스 열기 바이트를 고정할 수 없음"))?
+            .map_err(|_| {
+                error(hbs_schema::human_text!(
+                    "Cannot pin the bus-open input bytes",
+                    "버스 열기 바이트를 고정할 수 없음"
+                ))
+            })?
             .get()
             .as_bytes(),
     ))
@@ -28,7 +33,12 @@ fn type_digest(
     registry
         .pack_of_type(&driver.declaration.id)
         .map(|p| p.digest.clone())
-        .ok_or_else(|| error("버스 장비 타입의 팩 바이트를 확인할 수 없음"))
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Cannot verify pack bytes for the bus device type",
+                "버스 장비 타입의 팩 바이트를 확인할 수 없음"
+            ))
+        })
 }
 pub(super) fn intend(
     root: &StoreRoot,
@@ -124,7 +134,10 @@ pub(super) fn verify(
     err: &mut dyn Write,
 ) -> Result<hbs_record::EndState, CliError> {
     if device.driver.value != entry.driver || device.expect != entry.expected {
-        return Err(error("저장된 버스 열기와 신원 단서 또는 드라이버가 다름"));
+        return Err(error(hbs_schema::human_text!(
+            "Saved bus-open identity or driver differs",
+            "저장된 버스 열기와 신원 단서 또는 드라이버가 다름"
+        )));
     }
     let driver = BenchDriver::select(
         device,
@@ -136,7 +149,10 @@ pub(super) fn verify(
     if driver.evidence.key.pack_digest != entry.pack_digest
         || !driver.open_effect_names().contains(&"bus_on")
     {
-        return Err(error("저장된 버스 열기와 팩 바이트가 다름"));
+        return Err(error(hbs_schema::human_text!(
+            "Saved bus-open pack bytes differ",
+            "저장된 버스 열기와 팩 바이트가 다름"
+        )));
     }
     let units = registry.snapshot.registry.units();
     target::saved(&entry.open_target, driver.schema().target, units)?;
@@ -144,7 +160,10 @@ pub(super) fn verify(
     if open_digest(&open)? != entry.open_digest
         || type_digest(&driver, &registry.snapshot.registry)? != entry.type_pack_digest
     {
-        return Err(error("저장된 버스 열기의 설정 또는 장비 타입 팩이 다름"));
+        return Err(error(hbs_schema::human_text!(
+            "Saved bus-open settings or device-type pack differs",
+            "저장된 버스 열기의 설정 또는 장비 타입 팩이 다름"
+        )));
     }
     open.mode = hbs_wire::Known::Known(hbs_wire::device::OpenMode::SafeOnly);
     let mut host = DriverHost::start(
@@ -155,31 +174,49 @@ pub(super) fn verify(
     )?;
     let result = (|| {
         if !store.bus_opens().map_err(stored)?.contains(entry) {
-            return Err(error("잠금을 받는 동안 버스 열기 기록이 바뀜"));
+            return Err(error(hbs_schema::human_text!(
+                "The bus-open record changed while acquiring the lock",
+                "잠금을 받는 동안 버스 열기 기록이 바뀜"
+            )));
         }
         let facts = host.open(&driver, open, &[], units, err)?;
         if !matches!(
             hbs_bench::identity_state(&entry.expected, &facts.reported),
             hbs_bench::IdentityState::Matched | hbs_bench::IdentityState::NotDeclared
         ) {
-            return Err(error("버스 열기의 장비 신원을 확인할 수 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "Cannot verify the identity of the device for this bus open",
+                "버스 열기의 장비 신원을 확인할 수 없음"
+            )));
         }
         let [(role, position)] = entry.roles.as_slice() else {
-            return Err(error(
-                "저장된 계획 없이 버스 채널과 역할을 하나로 확인할 수 없음",
-            ));
+            return Err(error(hbs_schema::human_text!(
+                "Cannot identify a single bus channel and role without the saved plan",
+                "저장된 계획 없이 버스 채널과 역할을 하나로 확인할 수 없음"
+            )));
         };
         let [endpoint] = facts.endpoints.as_slice() else {
-            return Err(error("저장된 계획 없이 버스 끝점을 하나로 확인할 수 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "Cannot identify a single bus endpoint without the saved plan",
+                "저장된 계획 없이 버스 끝점을 하나로 확인할 수 없음"
+            )));
         };
         let [channel] = endpoint.channels.as_slice() else {
-            return Err(error("저장된 계획 없이 버스 채널을 하나로 확인할 수 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "Cannot identify a single bus channel without the saved plan",
+                "저장된 계획 없이 버스 채널을 하나로 확인할 수 없음"
+            )));
         };
         let kind = registry
             .snapshot
             .registry
             .type_by_id(&driver.declaration.id)
-            .ok_or_else(|| error("버스 열기의 장비 타입 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "Missing device type for bus open",
+                    "버스 열기의 장비 타입 없음"
+                ))
+            })?;
         let confirm = hbs_engine::RecoveryConfirmation::for_open_position(
             role,
             kind,
@@ -188,7 +225,12 @@ pub(super) fn verify(
             units,
         )
         .map_err(CliError::Engine)?
-        .ok_or_else(|| error("선언된 버스 안전 되읽기 없음"))?;
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "No declared bus safety readback",
+                "선언된 버스 안전 되읽기 없음"
+            ))
+        })?;
         host.link
             .bind_role(
                 &device.name,

@@ -1,8 +1,10 @@
 {
   "fixture": 2,
-  "server": {
-    "name": "hbs_knowledge_mcp",
-    "version": "0.1.0"
+  "initialized": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {"tools": {}},
+    "serverInfo": {"name": "hbs_knowledge_mcp", "version": "0.1.0"},
+    "instructions": "Read-only Studio knowledge for this conversation."
   },
   "offset": {
     "reason": "offset_range",

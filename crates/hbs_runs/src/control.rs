@@ -11,13 +11,17 @@ pub(super) struct Active {
     engine_run: Option<String>,
     starting: bool,
     stopping: bool,
+    stop_acknowledged: bool,
     finishing: bool,
     waiting: Vec<ClientEvent>,
 }
 fn wire_path(path: &Path) -> Result<String, RunError> {
-    path.to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| RunError::InvalidInput("경로를 제어 통로에 보낼 수 없음".into()))
+    path.to_str().map(str::to_owned).ok_or_else(|| {
+        RunError::InvalidInput(hbs_schema::human_text!(
+            "Path cannot be sent on the control channel",
+            "경로를 제어 통로에 보낼 수 없음"
+        ))
+    })
 }
 fn input(file: &RunInputFile) -> Result<InputFile, RunError> {
     Ok(InputFile {
@@ -102,10 +106,12 @@ impl Runs {
             return Err(RunError::ReviewRequired(review));
         }
         let message = message(&request)?;
-        self.next_id = self
-            .next_id
-            .checked_add(1)
-            .ok_or_else(|| RunError::InvalidInput("실행 번호를 모두 사용함".into()))?;
+        self.next_id = self.next_id.checked_add(1).ok_or_else(|| {
+            RunError::InvalidInput(hbs_schema::human_text!(
+                "Run identifiers exhausted",
+                "실행 번호를 모두 사용함"
+            ))
+        })?;
         let id = RunId(self.next_id);
         let request = Arc::new(request);
         let reply = match debug {
@@ -128,6 +134,7 @@ impl Runs {
             engine_run: None,
             starting: true,
             stopping: false,
+            stop_acknowledged: false,
             finishing: false,
             waiting: Vec::new(),
         });
@@ -211,7 +218,9 @@ impl Runs {
                     if s.active.as_ref().is_some_and(|a| a.id == id) {
                         cx.emit(RunsEvent::ControlError {
                             id,
-                            detail: e.to_string().into(),
+                            detail: hbs_schema::language::LocalizedText::render(|lang| {
+                                e.message_in(lang)
+                            }),
                         });
                     }
                 });
@@ -231,9 +240,12 @@ impl Runs {
     ) -> Result<gpui::Task<Result<(), RunError>>, RunError> {
         let active = self
             .active
-            .as_ref()
+            .as_mut()
             .filter(|a| a.id == id && !a.finishing && !a.starting)
             .ok_or(RunError::NoActiveRun)?;
+        if active.stopping || active.stop_acknowledged {
+            return Err(RunError::StopAlreadyRequested);
+        }
         let debug = self
             .snapshot
             .current
@@ -241,8 +253,12 @@ impl Runs {
             .and_then(|v| v.debug.as_ref())
             .ok_or(RunError::NoActiveRun)?;
         if token != debug.token {
-            return Err(RunError::InvalidInput("디버그 상태가 바뀜".into()));
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "Debug state changed",
+                "디버그 상태가 바뀜"
+            )));
         }
+        let stop = operation == DebugOperation::Stop;
         let reply = active
             .control
             .borrow_mut()
@@ -252,12 +268,37 @@ impl Runs {
                 operation: Known::Known(operation),
                 breakpoints,
             });
-        Ok(cx.background_spawn(async move {
-            reply
-                .await
-                .map(|_| ())
-                .map_err(|e| RunError::InvalidInput(e.detail().into()))
-        }))
+        if !stop {
+            return Ok(cx.background_spawn(async move {
+                reply.await.map(|_| ()).map_err(|e| {
+                    RunError::InvalidInput(hbs_schema::language::LocalizedText::render(|lang| {
+                        e.detail_in(lang)
+                    }))
+                })
+            }));
+        }
+        active.stopping = true;
+        let (send, receive) = futures::channel::oneshot::channel();
+        cx.spawn(async move |this, cx| {
+            let result = reply.await.map(|_| ()).map_err(|e| {
+                RunError::InvalidInput(hbs_schema::language::LocalizedText::render(|lang| {
+                    e.detail_in(lang)
+                }))
+            });
+            let _ = this.update(cx, |s, cx| {
+                if let Some(active) = s.active.as_mut().filter(|a| a.id == id) {
+                    active.stopping = false;
+                    if result.is_ok() {
+                        active.stop_acknowledged = true;
+                        s.update_current(|r| r.phase = Phase::StopRequested, cx);
+                    }
+                    s.drain(cx);
+                }
+            });
+            let _ = send.send(result);
+        })
+        .detach();
+        Ok(cx.background_spawn(async move { receive.await.map_err(|_| RunError::NoActiveRun)? }))
     }
     pub fn stop(&mut self, id: RunId, cx: &mut Context<Self>) -> Result<(), RunError> {
         let active = self
@@ -285,10 +326,15 @@ impl Runs {
                 };
                 active.stopping = false;
                 match result {
-                    Ok(_) => s.update_current(|run| run.phase = Phase::StopRequested, cx),
+                    Ok(_) => {
+                        active.stop_acknowledged = true;
+                        s.update_current(|run| run.phase = Phase::StopRequested, cx);
+                    }
                     Err(error) => cx.emit(RunsEvent::ControlError {
                         id,
-                        detail: error.detail().into(),
+                        detail: hbs_schema::language::LocalizedText::render(|lang| {
+                            error.detail_in(lang)
+                        }),
                     }),
                 }
                 s.drain(cx);
@@ -375,10 +421,10 @@ impl Runs {
         }
     }
     fn finished(&mut self, finished: &Finished, cx: &mut Context<Self>) {
-        let Some(run) = &self.snapshot.current else {
+        let Some(active) = self.active.as_ref() else {
             return;
         };
-        let cause = if run.phase == Phase::StopRequested {
+        let cause = if active.stop_acknowledged {
             EndCause::Stopped
         } else {
             EndCause::Finished
@@ -391,8 +437,11 @@ impl Runs {
             4 => Some(ExitCode::Unconfirmed),
             code => {
                 cx.emit(RunsEvent::ControlError {
-                    id: run.id,
-                    detail: format!("알 수 없는 종료 코드 {code}").into(),
+                    id: active.id,
+                    detail: hbs_schema::human_text!(
+                        "Unknown exit code {code}",
+                        "알 수 없는 종료 코드 {code}"
+                    ),
                 });
                 None
             }
@@ -433,6 +482,10 @@ impl Runs {
         cx: &mut Context<Self>,
     ) {
         self.active.take();
+        let cause = match (&cause, results.as_ref().ok().and_then(|r| r.control_loss)) {
+            (EndCause::Finished | EndCause::Stopped, Some(reason)) => EndCause::ControlLost(reason),
+            _ => cause,
+        };
         self.update_current(
             |run| {
                 run.phase = Phase::Ended;

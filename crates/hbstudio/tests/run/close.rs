@@ -48,6 +48,7 @@ async fn closing_a_running_window_safes_and_leaves_an_aborted_record_for_the_nex
         return;
     }
     let scratch = ScratchApp::new("joined-eof-history");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = held_install(&scratch);
     let (mut h, _) = launch(first, &scratch, inputs.clone());
     choose_dut(&mut h, &scratch);
@@ -162,6 +163,7 @@ async fn both_stop_commands_send_one_request_and_show_acknowledgement_then_compl
         return;
     }
     let scratch = ScratchApp::new("joined-stop");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::install(&scratch);
     let program = inputs.engine().unwrap().path().to_owned();
     fs::copy(

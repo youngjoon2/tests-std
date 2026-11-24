@@ -55,34 +55,48 @@ pub const EXPLORER_NO_ROWS: &str = "보일 항목 없음";
 /// Between two notes of one row [출발점] (as the shell writes two facts on one line).
 pub const EXPLORER_NOTE_SEPARATOR: &str = " · ";
 
+const LINE_TOO_LONG: &str = "줄이 너무 긺";
+
 /// `쓸 수 없음(이유)` with a reason and, when there is one, its detail after `: `.
-fn unavailable(reason: &str, detail: Option<&str>) -> SharedString {
+fn unavailable(lang: hbs_ui::UiLanguage, reason: &str, detail: Option<&str>) -> SharedString {
     match detail {
-        Some(detail) => format!("{EXPLORER_UNAVAILABLE}({reason}: {detail})").into(),
-        None => format!("{EXPLORER_UNAVAILABLE}({reason})").into(),
+        Some(detail) => format!(
+            "{}({reason}: {detail})",
+            lang.label("Unavailable", EXPLORER_UNAVAILABLE)
+        )
+        .into(),
+        None => format!(
+            "{}({reason})",
+            lang.label("Unavailable", EXPLORER_UNAVAILABLE)
+        )
+        .into(),
     }
 }
 
 /// The note of a root or a file that could not be read: `쓸 수 없음(읽지 못함: <the system's
 /// text>)`, or `쓸 수 없음(읽지 못함)` when the system gave no text. The text is shown, never
 /// read for meaning (`hbs_workspace.md` 2).
-pub fn failure_note(failure: &IoFailure) -> SharedString {
+pub fn failure_note(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> SharedString {
     let text = failure.message.trim();
-    unavailable(EXPLORER_UNREADABLE, (!text.is_empty()).then_some(text))
+    unavailable(
+        lang,
+        lang.label("Could not read", EXPLORER_UNREADABLE),
+        (!text.is_empty()).then_some(text),
+    )
 }
 
 /// The note of a folder entry with an issue: `쓸 수 없음(읽지 못함: …)` as `failure_note`,
 /// or `쓸 수 없음(깊이 한도를 넘음: <bound>)`.
-pub fn issue_note(issue: &EntryIssue) -> SharedString {
+pub fn issue_note(lang: hbs_ui::UiLanguage, issue: &EntryIssue) -> SharedString {
     match issue {
-        EntryIssue::Unreadable(failure) => failure_note(failure),
-        EntryIssue::TooDeep { limit } => unavailable(EXPLORER_TOO_DEEP, Some(&limit.to_string())),
+        EntryIssue::Unreadable(failure) => failure_note(lang, failure),
+        EntryIssue::TooDeep { limit } => unavailable(
+            lang,
+            lang.label("Depth limit exceeded", EXPLORER_TOO_DEEP),
+            Some(&limit.to_string()),
+        ),
     }
 }
-
-/// The cause word of `OpenError::LineTooLong` (S2-CG decisions 21 item 5, in the form of
-/// `ux.md` 1's "문서를 열지 못함"); the line, its length and the bound follow it.
-const LINE_TOO_LONG: &str = "줄이 너무 긺";
 
 /// The note of a test file whose saved bytes could not be read into the test index:
 /// `쓸 수 없음(읽지 못함: …)`, `쓸 수 없음(UTF-8이 아님)`,
@@ -90,21 +104,42 @@ const LINE_TOO_LONG: &str = "줄이 너무 긺";
 /// `쓸 수 없음(줄이 너무 긺: <line>줄 <length>바이트, 한도 <bound>바이트)`,
 /// `쓸 수 없음(절대 경로가 아님)`, and for a value this version does not know
 /// `쓸 수 없음(이 버전이 모르는 값 <its Debug text>)` (FB-2, the one form of `ux.md` 3).
-pub fn open_error_note(error: &OpenError) -> SharedString {
+pub fn open_error_note(lang: hbs_ui::UiLanguage, error: &OpenError) -> SharedString {
     match error {
-        OpenError::Io(failure) => failure_note(failure),
-        OpenError::InvalidUtf8 { .. } => unavailable(EXPLORER_NOT_UTF8, None),
+        OpenError::Io(failure) => failure_note(lang, failure),
+        OpenError::InvalidUtf8 { .. } => {
+            unavailable(lang, lang.label("Invalid UTF-8", EXPLORER_NOT_UTF8), None)
+        }
         OpenError::TooLarge { bytes, limit } => unavailable(
-            EXPLORER_TOO_LARGE,
-            Some(&format!("{bytes}바이트, 한도 {limit}바이트")),
+            lang,
+            lang.label("Limit exceeded", EXPLORER_TOO_LARGE),
+            Some(&hbs_ui::ui_format!(
+                lang,
+                "{bytes} bytes, limit {limit} bytes",
+                "{bytes}바이트, 한도 {limit}바이트"
+            )),
         ),
         OpenError::LineTooLong { line, bytes, limit } => unavailable(
-            LINE_TOO_LONG,
-            Some(&format!("{line}줄 {bytes}바이트, 한도 {limit}바이트")),
+            lang,
+            lang.label("Line is too long", LINE_TOO_LONG),
+            Some(&hbs_ui::ui_format!(
+                lang,
+                "Line {line}: {bytes} bytes, limit {limit} bytes",
+                "{line}줄 {bytes}바이트, 한도 {limit}바이트"
+            )),
         ),
-        OpenError::NotAbsolute => unavailable(EXPLORER_NOT_ABSOLUTE, None),
+        OpenError::NotAbsolute => unavailable(
+            lang,
+            lang.label("Path is not absolute", EXPLORER_NOT_ABSOLUTE),
+            None,
+        ),
         // `OpenError::Buffer` is here too: this crate cannot name `hbs_text::EditError`, so it
         // cannot tell `Exhausted` from the other refusals (49.14 reading 2).
-        other => format!("{EXPLORER_UNAVAILABLE}({EXPLORER_UNKNOWN_VALUE} {other:?})").into(),
+        other => format!(
+            "{}({} {other:?})",
+            lang.label("Unavailable", EXPLORER_UNAVAILABLE),
+            lang.label("Value unknown to this version", EXPLORER_UNKNOWN_VALUE)
+        )
+        .into(),
     }
 }

@@ -44,6 +44,7 @@ fn typed_verb_uses_the_current_revision_and_an_old_button_cannot_send(cx: &mut T
     });
     let (panel, window) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         let mut p = MonitorPanel::new(look, 0, cx);
         p.bind(station.clone(), w, cx);
         p.set_inputs(

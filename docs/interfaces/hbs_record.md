@@ -514,7 +514,6 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 없는 것 | 어디서 오나 |
 |---|---|
 | 무장·일시 정지·안전 사다리 사건의 발생, 벤치 머리 채움 | 뜻은 계약 32a(S3-C1b e), 실행은 S3-N2와 관문 뒤 S3-ON. 기록 타입은 무장을 허가하지 않는다 |
-| JUnit, CSV 내보내기 | 7단계의 내보내기 절과 기준 파일에 대응을 고정한다 |
 | "기록 정리" | 5단계 |
 
 2단계의 구현 꾸러미가 닫은 행은 표에서 뺐다: 계약 29c의 줄과 멤버, `as`가 붙은 값과 `UnknownUnit`, 머리의 `selection`과 `images`, 단위 기호 값 `as: "unit"`, 행 j0의 멤버, `refused` 줄의 진단 데이터의 바이트는 S2-N12(`hbs_wire`, 4.2절, 4.5절, 18절, 19.2절), 첨부 파일 `attachments\<handle>.jsonl`은 S2-N13(`hbs_run_store`), 머리의 `selection`과 `images`를 채우는 것은 계약 50의 규칙과 S2-N16b, 넘기지 않은 워터마크(`LineThrough::Raw`)를 엔진에 주고 `event` 줄에 쓰는 것은 S2-N16b와 S2-N14(결정 39절, `fix.md`의 C10)가 닫았다. S2-N12 전에는 데이터를 지닌 `refused` 줄이 쓰이지 않았다(`Unencodable`): 거부된 실행의 기록이 그 데이터를 소리 없이 잃지 않게 하려는 것이었다.
@@ -1171,3 +1170,5 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 - 문서 속 사용자 글의 XML 유효 문자는 이스케이프하며 속성의 탭·LF·CR도 문자 참조로 보존한다. XML 1.0에서 표현할 수 없는 문자는 그 코드값을 가진 오류다. CSV의 원문은 그대로 남긴다. 결과의 원천이 머리와 다르면 두 형식 모두 거부한다.
 
 손 기준은 `fixtures/s7/export/`에 있다. 별표는 기존 손 기록이 경로와 실행 이름에 사용한 실제 값이다. 기존 1단계 기록 `no_verdict.run.jsonl`과 함께 읽는다.
+
+실행 단위 [run]의 이유는 incomplete, control_lost, refused, arm.<상태>, 기록 순서의 fault 종류, 확인되지 않은 끝 상태의 <역할>/<채널>=<상태> 순으로 적는다. 여러 이유는 세미콜론과 공백 하나로 잇는다. confirmed는 오류를 더하지 않는다. 완료되고 테스트가 없으며 다른 오류가 없으면 no_tests로 건너뛴다. 한 입력 digest가 여러 경로에 있으면 테스트 행의 file에는 그 digest를 쓴다.

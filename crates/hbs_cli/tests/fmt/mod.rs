@@ -26,7 +26,7 @@ pub fn hbs() -> &'static Path {
 
 /// Runs `hbs.exe` with `args` in `cwd`, inside the worker of a supervised test.
 pub fn ran(args: &[OsString], cwd: &Path) -> Bounded {
-    run_bounded(hbs(), args, cwd, b"", PROGRAM)
+    run_bounded(hbs(), &crate::support::korean_args(args), cwd, b"", PROGRAM)
 }
 
 /// The surface of section 19: the signature of `fmt` and the exit codes of 19.3 in the order

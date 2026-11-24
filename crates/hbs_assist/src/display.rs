@@ -9,8 +9,20 @@ use hbs_schema::language::StatusWord;
 pub struct ConversationRow {
     pub caption: Caption,
     pub body: SharedString,
+    pub(super) korean: Option<SharedString>,
     pub(super) stream: Option<MessageSource>,
     pub(super) turn: u64,
+}
+impl ConversationRow {
+    pub fn body_in(&self, lang: super::Language) -> &SharedString {
+        match lang {
+            super::Language::Korean => self.korean.as_ref().unwrap_or(&self.body),
+            super::Language::English => &self.body,
+        }
+    }
+    fn bytes(&self) -> usize {
+        self.body.len() + self.korean.as_ref().map_or(0, |text| text.len())
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MessageSource {
@@ -42,23 +54,31 @@ const MAX_ROWS: usize = 256;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 impl ConversationSnapshot {
     pub(super) fn row(&mut self, caption: Caption, body: impl Into<SharedString>) {
-        let body = body.into();
-        if body.len() > MAX_BYTES {
+        self.store_row(caption, body.into(), None);
+    }
+    pub(super) fn host_row(&mut self, caption: Caption, message: super::HostMessage) {
+        let (body, korean) = message.into_bodies();
+        self.store_row(caption, body, korean);
+    }
+    fn store_row(&mut self, caption: Caption, body: SharedString, korean: Option<SharedString>) {
+        let bytes = body.len() + korean.as_ref().map_or(0, |text| text.len());
+        if bytes > MAX_BYTES {
             self.dropped_rows = self.dropped_rows.saturating_add(1);
             return;
         }
         let rows = std::sync::Arc::make_mut(&mut self.rows);
-        while rows.len() >= MAX_ROWS || self.retained_bytes + body.len() > MAX_BYTES {
+        while rows.len() >= MAX_ROWS || self.retained_bytes + bytes > MAX_BYTES {
             let Some(previous) = rows.pop_front() else {
                 break;
             };
-            self.retained_bytes -= previous.body.len();
+            self.retained_bytes -= previous.bytes();
             self.dropped_rows = self.dropped_rows.saturating_add(1);
         }
-        self.retained_bytes += body.len();
+        self.retained_bytes += bytes;
         rows.push_back(ConversationRow {
             caption,
             body,
+            korean,
             stream: None,
             turn: self.message_turn,
         });
@@ -95,7 +115,7 @@ impl ConversationSnapshot {
                 .is_some_and(|r| r.turn != self.message_turn)
         {
             if let Some(previous) = std::sync::Arc::make_mut(&mut self.rows).pop_front() {
-                self.retained_bytes -= previous.body.len();
+                self.retained_bytes -= previous.bytes();
                 self.dropped_rows = self.dropped_rows.saturating_add(1);
             }
         }
@@ -318,9 +338,25 @@ impl ConversationSnapshot {
                     Caption::new("Transport error", "통신 오류"),
                     error.to_string(),
                 ),
-                acp::TransportEvent::Ended(reason) => self.row(
+                acp::TransportEvent::Ended(reason) => self.host_row(
                     Caption::new("Connection closed", "연결 종료"),
-                    format!("{reason:?}"),
+                    match reason {
+                        acp::EndReason::StdoutClosed => super::HostMessage::new(Caption::new(
+                            "Agent output closed",
+                            "에이전트 출력 닫힘",
+                        )),
+                        acp::EndReason::InputClosed => {
+                            super::HostMessage::new(Caption::new("Input closed", "입력 닫힘"))
+                        }
+                        acp::EndReason::OwnerDropped => super::HostMessage::new(Caption::new(
+                            "Connection owner closed",
+                            "연결 소유자가 닫음",
+                        )),
+                        acp::EndReason::Fault(e) => super::HostMessage::detail(
+                            Caption::new("Transport message", "통신 원문"),
+                            &format!("{} · {}", e.operation, e.detail),
+                        ),
+                    },
                 ),
                 acp::TransportEvent::StderrDropped(loss) => self.row(
                     Caption::new("Omitted stderr bytes", "생략된 표준 오류 바이트"),

@@ -38,11 +38,15 @@ impl Findings {
     /// min`, `rule[1].when[2]`); it goes into the message only.
     pub(crate) fn add(&mut self, kind: BenchKind, range: ByteRange, place: &str) {
         self.found.push(Diagnostic {
+            translation: Some((
+                hbs_schema::language::Language::English,
+                format!("{place}: {}", kind.phrase().english).into(),
+            )),
             severity: kind.severity(),
             layer: kind.layer(),
             kind: DiagnosticKind(kind.as_str()),
             range,
-            message: format!("{place}: {}", kind.message()),
+            message: format!("{place}: {}", kind.phrase().korean),
             data: DiagnosticData::None,
         });
     }

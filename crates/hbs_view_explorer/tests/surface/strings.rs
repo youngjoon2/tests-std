@@ -228,17 +228,24 @@ fn failure(message: &str) -> IoFailure {
 #[test]
 fn failure_note_names_the_reason_and_the_system_text() {
     assert_eq!(
-        failure_note(&failure("Access is denied. (os error 5)")).as_ref(),
+        failure_note(
+            hbs_ui::UiLanguage::Korean,
+            &failure("Access is denied. (os error 5)")
+        )
+        .as_ref(),
         "쓸 수 없음(읽지 못함: Access is denied. (os error 5))"
     );
     // Spaces around the system's text are not shown; without a text only the reason stays.
     assert_eq!(
-        failure_note(&failure("  잠긴 파일  ")).as_ref(),
+        failure_note(hbs_ui::UiLanguage::Korean, &failure("  잠긴 파일  ")).as_ref(),
         "쓸 수 없음(읽지 못함: 잠긴 파일)"
     );
-    assert_eq!(failure_note(&failure("")).as_ref(), "쓸 수 없음(읽지 못함)");
     assert_eq!(
-        failure_note(&failure(" \t ")).as_ref(),
+        failure_note(hbs_ui::UiLanguage::Korean, &failure("")).as_ref(),
+        "쓸 수 없음(읽지 못함)"
+    );
+    assert_eq!(
+        failure_note(hbs_ui::UiLanguage::Korean, &failure(" \t ")).as_ref(),
         "쓸 수 없음(읽지 못함)"
     );
 }
@@ -246,15 +253,27 @@ fn failure_note_names_the_reason_and_the_system_text() {
 #[test]
 fn issue_note_gives_each_entry_issue_its_words() {
     assert_eq!(
-        issue_note(&EntryIssue::Unreadable(failure("denied"))).as_ref(),
+        issue_note(
+            hbs_ui::UiLanguage::Korean,
+            &EntryIssue::Unreadable(failure("denied"))
+        )
+        .as_ref(),
         "쓸 수 없음(읽지 못함: denied)"
     );
     assert_eq!(
-        issue_note(&EntryIssue::TooDeep { limit: 64 }).as_ref(),
+        issue_note(
+            hbs_ui::UiLanguage::Korean,
+            &EntryIssue::TooDeep { limit: 64 }
+        )
+        .as_ref(),
         "쓸 수 없음(깊이 한도를 넘음: 64)"
     );
     assert_eq!(
-        issue_note(&EntryIssue::TooDeep { limit: 0 }).as_ref(),
+        issue_note(
+            hbs_ui::UiLanguage::Korean,
+            &EntryIssue::TooDeep { limit: 0 }
+        )
+        .as_ref(),
         "쓸 수 없음(깊이 한도를 넘음: 0)"
     );
 }
@@ -262,27 +281,33 @@ fn issue_note_gives_each_entry_issue_its_words() {
 #[test]
 fn open_error_note_gives_each_open_error_its_words() {
     assert_eq!(
-        open_error_note(&OpenError::Io(failure("gone"))).as_ref(),
+        open_error_note(hbs_ui::UiLanguage::Korean, &OpenError::Io(failure("gone"))).as_ref(),
         "쓸 수 없음(읽지 못함: gone)"
     );
     assert_eq!(
-        open_error_note(&OpenError::InvalidUtf8 {
-            valid_up_to: 3,
-            error_len: Some(1)
-        })
+        open_error_note(
+            hbs_ui::UiLanguage::Korean,
+            &OpenError::InvalidUtf8 {
+                valid_up_to: 3,
+                error_len: Some(1)
+            }
+        )
         .as_ref(),
         "쓸 수 없음(UTF-8이 아님)"
     );
     assert_eq!(
-        open_error_note(&OpenError::TooLarge {
-            bytes: 2_097_153,
-            limit: 2_097_152
-        })
+        open_error_note(
+            hbs_ui::UiLanguage::Korean,
+            &OpenError::TooLarge {
+                bytes: 2_097_153,
+                limit: 2_097_152
+            }
+        )
         .as_ref(),
         "쓸 수 없음(한도를 넘음: 2097153바이트, 한도 2097152바이트)"
     );
     assert_eq!(
-        open_error_note(&OpenError::NotAbsolute).as_ref(),
+        open_error_note(hbs_ui::UiLanguage::Korean, &OpenError::NotAbsolute).as_ref(),
         "쓸 수 없음(절대 경로가 아님)"
     );
 }

@@ -698,12 +698,17 @@ fn accepting_unconfirmed_channel_states_requires_a_second_answer_before_document
         h.key("enter");
         let q = requests.take().pop().unwrap();
         assert_eq!(
-            h.update(|s, w, cx| s.review_bench_close(&q, " ".into(), w, cx)),
+            h.update(|s, w, cx| s.review_bench_close(&q, [" ".into(), " ".into()], w, cx)),
             Err(ShellError::EmptyBenchReview)
         );
         assert!(
-            h.update(|s, w, cx| s.review_bench_close(&q, evidence.into(), w, cx))
-                .unwrap()
+            h.update(|s, w, cx| s.review_bench_close(
+                &q,
+                ["Last bench observation".into(), evidence.into()],
+                w,
+                cx
+            ))
+            .unwrap()
         );
         h.draw();
         let (spec, focused) = h.read(|s, cx| {

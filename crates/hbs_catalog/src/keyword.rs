@@ -19,6 +19,115 @@ pub struct KeywordEntry {
     pub help: &'static str,
 }
 
+impl KeywordEntry {
+    /// Product-authored keyword title and help. Pack help remains author-supplied text.
+    pub fn words_in(
+        &self,
+        language: hbs_schema::language::Language,
+    ) -> (&'static str, &'static str) {
+        if language == hbs_schema::language::Language::Korean {
+            return (self.title, self.help);
+        }
+        match self.keyword {
+            Keyword::Hbt => (
+                "Format version",
+                "Specify the HBT version on the first line. The default is 1.",
+            ),
+            Keyword::Uses => (
+                "Role declaration",
+                "Declare the type and name of a role used in this file.",
+            ),
+            Keyword::Import => (
+                "Import groups",
+                "Import groups from another file. Its tests stay in that file.",
+            ),
+            Keyword::Group => (
+                "Group",
+                "Define a parameterized group of lines to expand at a call.",
+            ),
+            Keyword::Param => (
+                "Group parameter",
+                "Declare the name and type of a group parameter.",
+            ),
+            Keyword::Test => ("Test", "Start a test. The rest of the line is its title."),
+            Keyword::About => (
+                "Description",
+                "The rest of the line is description text. Repeat for multiple lines.",
+            ),
+            Keyword::Id => (
+                "Test ID",
+                "Give the test a stable ID so its history survives title changes.",
+            ),
+            Keyword::Tags => ("Tags", "Name tags for run selection and explorer filters."),
+            Keyword::Duts => (
+                "DUT profiles",
+                "List applicable DUT profiles. Other profiles skip the test.",
+            ),
+            Keyword::Needs => (
+                "Required features",
+                "List the DUT features required by the test.",
+            ),
+            Keyword::On => (
+                "Failure policy",
+                "Use on fail continue to run the next step after a failure.",
+            ),
+            Keyword::Watch => (
+                "Watch",
+                "Observe a condition in the background between setup and teardown.",
+            ),
+            Keyword::Setup => (
+                "Setup",
+                "Run the preparation lines. A failure produces a setup error.",
+            ),
+            Keyword::Teardown => ("Teardown", "Run cleanup even if an earlier line failed."),
+            Keyword::Step => (
+                "Step",
+                "Group lines in the test body. A step cannot contain another step.",
+            ),
+            Keyword::Within => (
+                "Window",
+                "Open an observation interval relative to the attached line.",
+            ),
+            Keyword::Expect => (
+                "Expectation",
+                "Check a condition. Inside a window it must be true at least once.",
+            ),
+            Keyword::Always => (
+                "Always",
+                "Require a condition to remain true throughout the window.",
+            ),
+            Keyword::Never => (
+                "Never",
+                "Require a condition to remain false throughout the window.",
+            ),
+            Keyword::Wait => (
+                "Wait",
+                "Wait for a duration, or use wait until to read until a condition is true.",
+            ),
+            Keyword::Let => (
+                "Bind a value",
+                "Give a reading a name and record its value.",
+            ),
+            Keyword::Call => ("Call", "Expand a group here or execute a code command."),
+            Keyword::Start => (
+                "Start resource",
+                "Acquire a resource and name its handle after as.",
+            ),
+            Keyword::Stop => (
+                "Release resource",
+                "Release the resource acquired by start.",
+            ),
+            Keyword::Attach => (
+                "Attach artifact",
+                "Attach a handle's artifact to the result.",
+            ),
+            Keyword::Repeat => ("Repeat", "Repeat the body a specified number of times."),
+            Keyword::For => ("For each", "Repeat the body for each listed value."),
+            Keyword::In => ("Values", "Continue the value list of a for each loop."),
+        }
+    }
+}
+
 /// The 29 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
 /// each once.
 pub const KEYWORD_ENTRIES: [KeywordEntry; 29] = [

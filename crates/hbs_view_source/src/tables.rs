@@ -10,8 +10,6 @@ use hbs_schema::Severity;
 use hbs_ui::editor::{Mark, MarkStyle, MenuItem, TokenKind};
 use hbs_workspace::{CompletionItem, Finding, FixState, TokenClass, TomlTokenClass};
 
-use crate::strip::item_note;
-
 /// The words of the four diagnostic severities in counts and on marks (`ux.md` 3, the axis
 /// "진단" and the fixed phrase `풀리지 않음`; plan OD-40, ADR 0028). In the order the strip
 /// counts them. `오류` is a verdict word and is none of them.
@@ -97,11 +95,14 @@ pub fn mark_style(severity: Severity) -> MarkStyle {
 
 /// The word of `severity` in [`SEVERITY_LABELS`].
 pub fn severity_label(severity: Severity) -> &'static str {
+    severity_label_in(hbs_ui::UiLanguage::Korean, severity)
+}
+pub fn severity_label_in(lang: hbs_ui::UiLanguage, severity: Severity) -> &'static str {
     match severity {
-        Severity::Error => SEVERITY_LABELS[0].1,
-        Severity::Warning => SEVERITY_LABELS[1].1,
-        Severity::Unresolved => SEVERITY_LABELS[2].1,
-        Severity::Hint => SEVERITY_LABELS[3].1,
+        Severity::Error => lang.label("Problem", SEVERITY_LABELS[0].1),
+        Severity::Warning => lang.label("Warning", SEVERITY_LABELS[1].1),
+        Severity::Unresolved => lang.label("Unresolved", SEVERITY_LABELS[2].1),
+        Severity::Hint => lang.label("Hint", SEVERITY_LABELS[3].1),
     }
 }
 
@@ -127,38 +128,100 @@ pub fn offers_fix(finding: &Finding) -> bool {
 /// and with the word of its severity ([`mark_style`], [`severity_label`]), with the
 /// diagnostic's message as written (it may hold line breaks), and [`offers_fix`].
 pub fn finding_mark(finding: &Finding) -> Mark {
+    finding_mark_in(hbs_ui::UiLanguage::Korean, finding)
+}
+pub fn finding_mark_in(lang: hbs_ui::UiLanguage, finding: &Finding) -> Mark {
     let diagnostic = &finding.diagnostic;
     Mark {
         range: diagnostic.range.start..diagnostic.range.end,
         style: mark_style(diagnostic.severity),
-        label: severity_label(diagnostic.severity).into(),
-        message: diagnostic.message.clone().into(),
+        label: severity_label_in(lang, diagnostic.severity).into(),
+        message: diagnostic
+            .message_in(super::model_language(lang))
+            .to_owned()
+            .into(),
         has_fix: offers_fix(finding),
     }
 }
 
 /// The menu row of a completion item (`hbs_view_source.md` 9.5): its label, its help or
-/// [`HELP_NOT_GIVEN`], and the note of its pack ([`item_note`]). No detail: contract 25's
+/// [`HELP_NOT_GIVEN`], and the note of its pack ([`crate::item_note`]). No detail: contract 25's
 /// candidate carries no second text.
 pub fn completion_menu_item(item: &CompletionItem) -> MenuItem {
+    completion_menu_item_in(hbs_ui::UiLanguage::Korean, item)
+}
+pub fn completion_menu_item_in(lang: hbs_ui::UiLanguage, item: &CompletionItem) -> MenuItem {
+    let keyword_help = (item.kind == hbs_workspace::CandidateKind::Keyword)
+        .then(|| {
+            hbs_catalog::KEYWORD_ENTRIES
+                .iter()
+                .find(|entry| entry.keyword.as_str() == item.label.as_ref())
+        })
+        .flatten()
+        .map(|entry| entry.words_in(super::model_language(lang)).1);
     MenuItem {
         label: item.label.to_string().into(),
         detail: None,
-        help: Some(match &item.help {
-            Some(help) => help.to_string().into(),
-            None => HELP_NOT_GIVEN.into(),
+        help: Some(match keyword_help.or(item.help.as_deref()) {
+            Some(help) => help.to_owned().into(),
+            None => lang.label("Not provided", HELP_NOT_GIVEN).into(),
         }),
-        note: item_note(&item.pack).map(Into::into),
+        note: crate::strip::item_note_in(lang, &item.pack).map(Into::into),
     }
 }
 
 /// The menu row of the quick fix of a diagnostic of kind `kind`: its title
 /// ([`quick_fix_title`]) and nothing else.
 pub fn quick_fix_menu_item(kind: &str) -> MenuItem {
+    quick_fix_menu_item_in(hbs_ui::UiLanguage::Korean, kind)
+}
+pub fn quick_fix_menu_item_in(lang: hbs_ui::UiLanguage, kind: &str) -> MenuItem {
     MenuItem {
-        label: quick_fix_title(kind).to_owned().into(),
+        label: match lang {
+            hbs_ui::UiLanguage::Korean => quick_fix_title(kind),
+            hbs_ui::UiLanguage::English => match kind {
+                "tab-in-indent" => "Replace leading tabs with spaces",
+                "tab-in-line" => "Replace the tab with spaces",
+                "space-not-ascii" => "Replace with an ASCII space",
+                "quote-not-ascii" => "Replace with ASCII quotes",
+                "unit-not-ascii" => "Use ASCII characters for the unit",
+                "window-not-attached" => "Indent the window one level",
+                other => other,
+            },
+        }
+        .to_owned()
+        .into(),
         detail: None,
         help: None,
         note: None,
+    }
+}
+
+#[cfg(test)]
+mod translated_mark {
+    #[test]
+    fn a_parsed_finding_keeps_its_range_and_changes_its_explanation() {
+        let doc = hbs_text::TextDocument::parse(b"test Example\n  strange.command\t1\n").unwrap();
+        let diagnostic = hbs_script::parse(&doc)
+            .diagnostics
+            .into_iter()
+            .find(|d| d.kind.0 == "tab-in-line")
+            .unwrap();
+        let finding = hbs_workspace::Finding {
+            diagnostic,
+            layer: hbs_workspace::CheckLayer::Text,
+            fix: hbs_workspace::FixState::NoFix,
+        };
+        let en = super::finding_mark_in(hbs_ui::UiLanguage::English, &finding);
+        let ko = super::finding_mark_in(hbs_ui::UiLanguage::Korean, &finding);
+        assert_eq!(en.range, ko.range);
+        assert_eq!(
+            en.message.as_ref(),
+            "Replace the tab between tokens with a space. (Quick fix)"
+        );
+        assert_eq!(
+            ko.message.as_ref(),
+            "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)"
+        );
     }
 }

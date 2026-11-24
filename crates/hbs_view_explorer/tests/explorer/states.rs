@@ -328,6 +328,7 @@ fn a_new_explorer_shows_a_project_that_is_already_ready(cx: &mut TestAppContext)
     };
     let late = h.cx.update(|window, cx| {
         let appearance = gpui::AppContext::new(cx, |cx| hbs_ui::UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         hbs_view_explorer::create_explorer(services, appearance, 20, window, cx)
     });
     h.draw();

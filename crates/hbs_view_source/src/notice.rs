@@ -31,6 +31,14 @@ pub enum SourceViewError {
     Editor(EditorError),
 }
 
+impl SourceViewError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::UnknownDocument => lang.label("Document closed", ERROR_UNKNOWN_DOCUMENT).into(),
+            Self::Editor(e) => e.message_in(lang),
+        }
+    }
+}
 impl fmt::Display for SourceViewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -140,4 +148,47 @@ const COMPLETION_UNKNOWN_DOCUMENT: &str = "문서가 열려 있지 않음";
 pub enum SourceViewEvent {
     /// Something the user must see; nothing is swallowed (ER-4).
     Notice(SourceNotice),
+}
+
+impl SourceNotice {
+    pub fn text(&self, lang: hbs_ui::UiLanguage) -> String {
+        if lang == hbs_ui::UiLanguage::Korean {
+            return self.to_string();
+        }
+        match self {
+            Self::Breakpoint(reason) => format!(
+                "Breakpoint · Unavailable ({})",
+                reason.message_in(crate::model_language(lang))
+            ),
+            Self::Rejected(error) => error.message_in(lang),
+            Self::RenderFailed(text) => text.to_string(),
+            Self::TargetGone => "Navigation target missing from the document".into(),
+            Self::CompletionUnavailable(why) => {
+                let reason = match why {
+                    CompletionUnavailable::NoAnalysis => "Analysis is not connected".into(),
+                    CompletionUnavailable::Refused(AnalysisError::Unavailable(r)) => {
+                        hbs_workspace::layer_reason_text_in(r, crate::model_language(lang))
+                    }
+                    CompletionUnavailable::Refused(AnalysisError::StaleBase { .. }) => {
+                        "Text changed".into()
+                    }
+                    CompletionUnavailable::Refused(AnalysisError::UnknownDocument) => {
+                        "Document is not open".into()
+                    }
+                    CompletionUnavailable::Refused(other) => {
+                        format!("Value unknown to this version {other:?}")
+                    }
+                };
+                format!("Completion: Unavailable ({reason})")
+            }
+            Self::FixRefused(reason) => format!(
+                "Quick fix: Unavailable ({})",
+                match reason {
+                    FixRefusal::NoFix => "No fix",
+                    FixRefusal::NotOfThisDocument => "Finding belongs to another document",
+                }
+            ),
+            Self::FixStale => "Quick fix: Unavailable (stale analysis)".into(),
+        }
+    }
 }

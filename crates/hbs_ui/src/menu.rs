@@ -20,6 +20,7 @@ const VISIBLE_MENU_ROWS: usize = 8;
 
 #[derive(Clone, Debug)]
 pub struct MenuEntry {
+    english: Option<SharedString>,
     label: SharedString,
     enabled: bool,
 }
@@ -29,7 +30,16 @@ impl MenuEntry {
         Self {
             label: label.into(),
             enabled: true,
+            english: None,
         }
+    }
+
+    pub fn with_english(mut self, english: Option<SharedString>) -> Self {
+        self.english = english;
+        self
+    }
+    pub fn label_in(&self, lang: crate::UiLanguage) -> &SharedString {
+        lang.select(self.english.as_ref().unwrap_or(&self.label), &self.label)
     }
 
     /// Keeps the item visible, with its explanation appended to the displayed label.
@@ -37,6 +47,9 @@ impl MenuEntry {
         let reason = reason.into();
         if reason.trim().is_empty() {
             return Err("disabled menu entry requires an explanation");
+        }
+        if let Some(en) = &mut self.english {
+            *en = format!("{en} — {reason}").into();
         }
         self.label = format!("{} — {}", self.label, reason).into();
         self.enabled = false;
@@ -55,6 +68,7 @@ pub struct MenuSelected {
 
 /// A trigger button and a floating, fixed-height list with a single roving focus.
 pub struct Menu {
+    english: Option<SharedString>,
     label: SharedString,
     entries: Vec<MenuEntry>,
     enabled_indices: Vec<usize>,
@@ -73,6 +87,10 @@ pub struct Menu {
 impl EventEmitter<MenuSelected> for Menu {}
 
 impl Menu {
+    pub fn with_english(mut self, english: &'static str) -> Self {
+        self.english = Some(english.into());
+        self
+    }
     pub fn new(
         label: impl Into<SharedString>,
         entries: Vec<MenuEntry>,
@@ -96,6 +114,7 @@ impl Menu {
             .collect();
         Self {
             label: label.into(),
+            english: None,
             entries,
             enabled_indices,
             appearance,
@@ -250,7 +269,7 @@ impl Menu {
                     .child(
                         TruncatedLabel::new(
                             ("menu-entry-label", index),
-                            entry.label.clone(),
+                            entry.label_in(style.language).clone(),
                             self.appearance.clone(),
                         )
                         .color(if enabled {
@@ -306,7 +325,10 @@ impl Render for Menu {
         let weak = cx.entity().downgrade();
         let trigger = Button::new(
             "menu-button",
-            self.label.clone(),
+            style
+                .language
+                .select(self.english.as_ref().unwrap_or(&self.label), &self.label)
+                .clone(),
             &self.trigger_focus,
             self.appearance.clone(),
         )

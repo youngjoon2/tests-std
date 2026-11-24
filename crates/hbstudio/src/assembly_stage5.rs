@@ -126,7 +126,7 @@ impl Assembly {
             if let Some(shell) = self.shell.clone()
                 && let Err(e) = shell.update(cx, |s, cx| s.activate_panel(id, true, w, cx))
             {
-                self.notice(NoticeLevel::Warning, e.to_string(), cx);
+                self.error_notice(NoticeLevel::Warning, &e, cx);
             }
             return true;
         }
@@ -201,11 +201,17 @@ impl Assembly {
         if let Some(panel) = self.packs_panel() {
             subs.push(
                 cx.subscribe(&panel, |v, p, e: &hbs_view_packs::PackConfirmation, cx| {
-                    let spec = hbs_ui::modal::ModalSpec::new(
-                        e.title.clone(),
-                        "이 팩에 적용할까요?".into(),
-                        Some(e.text.clone()),
-                        vec!["취소".into(), e.title.clone()],
+                    let spec = hbs_ui::modal::ModalSpec::bilingual(
+                        [e.title.clone(), e.title.clone()],
+                        [
+                            "Apply this change to the pack?".into(),
+                            "이 팩에 적용할까요?".into(),
+                        ],
+                        Some([e.text.clone(), e.text.clone()]),
+                        vec![
+                            ["Cancel".into(), "취소".into()],
+                            [e.title.clone(), e.title.clone()],
+                        ],
                         0,
                         0,
                     );

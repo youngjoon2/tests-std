@@ -207,7 +207,13 @@ impl Shell {
             waiting: None,
             composing: None,
         };
-        self.open_layer(LayerKind::Finder(finder), Some(events), focus, window, cx);
+        self.open_layer(
+            LayerKind::Finder(Box::new(finder)),
+            Some(events),
+            focus,
+            window,
+            cx,
+        );
         self.answer_finder(SharedString::default(), cx);
         Ok(())
     }

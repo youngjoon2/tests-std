@@ -57,44 +57,77 @@ pub struct SetupTexts {
     pub bench: String,
 }
 impl BenchSetup {
-    pub fn compose(&self, ready: &RegistryReady) -> Result<SetupTexts, String> {
+    pub fn compose(
+        &self,
+        ready: &RegistryReady,
+        lang: crate::Language,
+    ) -> Result<SetupTexts, String> {
         if self.roles.is_empty() {
-            return Err("DUT 역할과 배선 필요".into());
+            return Err(lang
+                .label("A DUT role and wiring are required", "DUT 역할과 배선 필요")
+                .into());
         }
         let mut dut = format!("schema = 1\nname = {}\n", quote(self.dut.as_str()));
         let mut bench = format!("schema = 1\nname = {}\n", quote(self.bench.as_str()));
         let mut devices = BTreeSet::new();
         for d in &self.devices {
             if !devices.insert(&d.name) {
-                return Err(format!("장비 {} 중복", d.name.as_str()));
+                return Err(hbs_schema::human_format!(
+                    lang,
+                    "Duplicate device {}",
+                    "장비 {} 중복",
+                    d.name.as_str()
+                ));
             }
-            let (transport, _) = d.address.split_once(':').ok_or("전송과 주소 필요")?;
+            let (transport, _) = d
+                .address
+                .split_once(':')
+                .ok_or(lang.label("Transport and address required", "전송과 주소 필요"))?;
             let mut drivers = ready
                 .bench_drivers()
                 .iter()
                 .filter(|driver| driver.driver == d.driver);
-            let driver = drivers.next().ok_or("선택된 드라이버 선언 없음")?;
+            let driver = drivers.next().ok_or(lang.label(
+                "No selected driver declaration",
+                "선택된 드라이버 선언 없음",
+            ))?;
             if drivers.next().is_some() {
-                return Err("드라이버 선언이 둘 이상".into());
+                return Err(lang
+                    .label("Multiple driver declarations", "드라이버 선언이 둘 이상")
+                    .into());
             }
             if !driver.selectable() {
-                return Err(format!("쓸 수 없음({})", driver.description()));
+                return Err(hbs_schema::human_format!(
+                    lang,
+                    "Unavailable ({})",
+                    "쓸 수 없음({})",
+                    driver.description(lang)
+                ));
             }
             if !driver.transports.iter().any(|n| n.as_str() == transport) {
-                return Err("드라이버에 선언되지 않은 전송".into());
+                return Err(lang
+                    .label(
+                        "Transport not declared by the driver",
+                        "드라이버에 선언되지 않은 전송",
+                    )
+                    .into());
             }
             for r in self.roles.iter().filter(|r| r.device == d.name) {
                 if !driver.implements.contains(&r.kind)
                     || !r.needs.iter().all(|g| driver.groups.contains(g))
                 {
-                    return Err(format!(
+                    return Err(hbs_schema::human_format!(
+                        lang,
+                        "Driver does not declare the type or group of role {}",
                         "{} 역할의 타입 또는 그룹을 드라이버가 선언하지 않음",
                         r.role.as_str()
                     ));
                 }
                 if !matches!(ready.snapshot().registry.lookup(&r.kind.name),hbs_catalog::TypeLookup::Found(found) if found.id==r.kind)
                 {
-                    return Err(format!(
+                    return Err(hbs_schema::human_format!(
+                        lang,
+                        "Cannot pin the type version of role {}",
                         "역할 {}의 타입 판을 고정할 수 없음",
                         r.role.as_str()
                     ));
@@ -124,7 +157,9 @@ impl BenchSetup {
         bench.push_str("\n[wiring]\n");
         for role in &self.roles {
             if !roles.insert(&role.role) || !devices.contains(&role.device) {
-                return Err(format!(
+                return Err(hbs_schema::human_format!(
+                    lang,
+                    "Duplicate role {} or missing wired device",
                     "{} 역할 중복 또는 배선 장비 없음",
                     role.role.as_str()
                 ));
@@ -132,7 +167,12 @@ impl BenchSetup {
             let mut target = role.device.as_str().to_owned();
             for part in &role.route {
                 if part.is_empty() || part.contains('.') {
-                    return Err("배선 끝점 또는 채널 형식".into());
+                    return Err(lang
+                        .label(
+                            "Invalid wiring endpoint or channel",
+                            "배선 끝점 또는 채널 형식",
+                        )
+                        .into());
                 }
                 target.push('.');
                 target.push_str(part);
@@ -170,7 +210,12 @@ impl BenchSetup {
                 && let Some(prior) = rails.insert(&rail.name, rail)
                 && prior != rail
             {
-                return Err("같은 레일 이름에 다른 값".into());
+                return Err(lang
+                    .label(
+                        "Different values for the same rail",
+                        "같은 레일 이름에 다른 값",
+                    )
+                    .into());
             }
             if !role.limits.is_empty() {
                 writeln!(dut, "[role.{}.limits]", role.role.as_str()).map_err(|e| e.to_string())?;
@@ -179,7 +224,12 @@ impl BenchSetup {
                 if let Some(previous) = limits.insert(&limit.name, (&limit.min, &limit.max))
                     && previous != (&limit.min, &limit.max)
                 {
-                    return Err("같은 한계 이름에 다른 값".into());
+                    return Err(lang
+                        .label(
+                            "Different values for the same limit",
+                            "같은 한계 이름에 다른 값",
+                        )
+                        .into());
                 }
                 writeln!(
                     dut,
@@ -208,18 +258,11 @@ impl BenchSetup {
             }
             writeln!(dut, "max = {}", quote(max)).map_err(|e| e.to_string())?;
         }
-        let parse = |s: &str| {
-            hbs_files::parse_toml(s.as_bytes()).map_err(|e| match e {
-                hbs_files::TomlError::InvalidUtf8 { valid_up_to } => {
-                    format!("설정 TOML · UTF-8이 아님 · {valid_up_to}바이트")
-                }
-                hbs_files::TomlError::Syntax { detail, .. } => format!("설정 TOML · {detail}"),
-            })
-        };
+        let parse = |s: &str| hbs_files::parse_toml(s.as_bytes()).map_err(|e| e.message_in(lang));
         let diagnostic_text = |diagnostics: &[hbs_schema::Diagnostic]| {
             diagnostics
                 .iter()
-                .map(|d| d.message.as_str())
+                .map(|d| d.message_in(lang))
                 .collect::<Vec<_>>()
                 .join("\n")
         };
@@ -229,19 +272,31 @@ impl BenchSetup {
             Some(self.dut.as_str()),
         );
         if a.value.is_none() {
-            return Err(format!("DUT 프로필 · {}", diagnostic_text(&a.diagnostics)));
+            return Err(hbs_schema::human_format!(
+                lang,
+                "DUT profile · {}",
+                "DUT 프로필 · {}",
+                diagnostic_text(&a.diagnostics)
+            ));
         }
         let b = hbs_bench::decode_bench(&parse(&bench)?, Some(self.bench.as_str()));
-        let value = b
-            .value
-            .ok_or_else(|| format!("벤치 · {}", diagnostic_text(&b.diagnostics)))?;
+        let value = b.value.ok_or_else(|| {
+            hbs_schema::human_format!(
+                lang,
+                "Bench · {}",
+                "벤치 · {}",
+                diagnostic_text(&b.diagnostics)
+            )
+        })?;
         for dev in value.devices {
             hbs_bench::TransportAddress::read(&dev.address.value).map_err(|e| {
-                format!(
+                hbs_schema::human_format!(
+                    lang,
+                    "Device address · {}:{} · {}",
                     "장비 주소 · {}:{} · {}",
                     dev.address.value.transport.as_str(),
                     dev.address.value.rest,
-                    e.description()
+                    e.description_in(lang)
                 )
             })?;
         }

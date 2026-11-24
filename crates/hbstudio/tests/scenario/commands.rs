@@ -32,6 +32,7 @@ fn run(h: &mut AppHarness, id: &str) -> Result<(), ShellError> {
 #[gpui::test]
 fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-commands");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = start_scenario(cx, &scratch, None);
     // Two document tabs: the shell's `previous tab`, the palette's last row, can run.
     open(&mut h, &scratch, COMPLETE_PATH, NavTarget::Start);
@@ -65,6 +66,7 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + include_str!("../../../../fixtures/s5/ui/debug.keys").lines().skip(1).count()
         + include_str!("../../../../fixtures/s6/scenario/commands.tsv").lines().skip(1).count()
         + 1 // The structural editor is available from all three editing views.
+        + 3 // Switch test format, import test file and export test file (ADR 0038).
         + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");
@@ -104,6 +106,7 @@ fn the_part2_commands_need_a_document_tab(cx: &mut TestAppContext) {
 #[gpui::test]
 fn without_the_analysis_the_completion_command_says_why(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-no-analysis");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     scratch.write_scenario();
     let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
     h.settle();

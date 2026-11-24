@@ -1595,3 +1595,22 @@ fn a_start_with_arguments_is_not_run_and_one_without_runs() {
     let plan = runnable(&[&text], &std_registry(), &dut_ecu_a());
     assert_eq!(answer(plan, std_registry(), dut_ecu_a()), Ok(()));
 }
+
+#[test]
+fn one_received_item_passes_two_hbt_observers_but_only_one_consuming_csv_expectation() {
+    let hbt = "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line == \"ok\"\n      expect uart.line\n";
+    let case = Case::ecu(&[hbt]).feed(script(vec![cue(
+        On::Wait(1000),
+        vec![message(1, 1, 1000, vec![line("ok", 1000)], through(1000))],
+        reached(1000),
+    )]));
+    let lines = test_lines(case);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.starts_with("verdict expect") && l.contains(" pass "))
+            .count(),
+        2,
+        "{lines:?}"
+    );
+}

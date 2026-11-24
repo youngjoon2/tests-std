@@ -17,13 +17,19 @@ pub(super) struct Selection {
 
 fn digest(file: &c::InputFile) -> Result<Digest, CliError> {
     if !Path::new(&file.path).is_absolute() {
-        return Err(error(format!(
+        return Err(error(hbs_schema::human_text!(
+            "Saved input requires an absolute path: {}",
             "저장한 입력의 절대 경로가 필요함: {}",
             file.path
         )));
     }
-    Digest::new(&format!("sha256:{}", file.sha256))
-        .ok_or_else(|| error(format!("입력 다이제스트: {}", file.sha256)))
+    Digest::new(&format!("sha256:{}", file.sha256)).ok_or_else(|| {
+        error(hbs_schema::human_text!(
+            "Input digest: {}",
+            "입력 다이제스트: {}",
+            file.sha256
+        ))
+    })
 }
 pub(crate) fn pin(file: &c::InputFile, actual: &hbs_files::InputFile) -> Result<(), CliError> {
     let expected = digest(file)?;
@@ -64,7 +70,10 @@ impl Selection {
     ) -> Result<Self, CliError> {
         let opened = Self::current(files, install, root, err)?;
         if files.profile_chain.len() != opened.chain.files.len() {
-            return Err(error("기대 DUT 사슬과 읽은 사슬의 길이가 다름"));
+            return Err(error(hbs_schema::human_text!(
+                "Expected and observed DUT chains differ in length",
+                "기대 DUT 사슬과 읽은 사슬의 길이가 다름"
+            )));
         }
         let expected = digest(&files.bench)?;
         let actual = digest(&opened.files.bench)?;
@@ -90,23 +99,37 @@ impl Selection {
         err: &mut dyn Write,
     ) -> Result<Self, CliError> {
         digest(&files.bench)?;
-        let leaf = files
-            .profile_chain
-            .first()
-            .ok_or_else(|| error("프로필 사슬이 비어 있음"))?;
+        let leaf = files.profile_chain.first().ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Empty profile chain",
+                "프로필 사슬이 비어 있음"
+            ))
+        })?;
         digest(leaf)?;
         if files.profile_chain.len() > hbs_files::PROFILE_CHAIN_MAX {
-            return Err(error("프로필 사슬 길이 초과"));
+            return Err(error(hbs_schema::human_text!(
+                "Profile chain exceeds its length limit",
+                "프로필 사슬 길이 초과"
+            )));
         }
         let (file, mut bench) = super::load_bench(Path::new(&files.bench.path))?;
         let chain =
             hbs_files::read_profile_chain(Path::new(&leaf.path), &[]).map_err(CliError::Chain)?;
         let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
         let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
-            .map_err(|e| error(format!("DUT 사슬: {e:?}")))?;
-        let mut dut = decoded
-            .profile
-            .ok_or_else(|| error(format!("DUT 프로필: {:?}", decoded.layers)))?;
+            .map_err(|e| {
+            error(hbs_schema::human_text!(
+                "DUT chain: {e:?}",
+                "DUT 사슬: {e:?}"
+            ))
+        })?;
+        let mut dut = decoded.profile.ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "DUT profile: {:?}",
+                "DUT 프로필: {:?}",
+                decoded.layers
+            ))
+        })?;
         if let Some(manual) = files.manual.as_deref() {
             super::manual_scope::bind(manual, &mut bench, &mut dut, &registry, install)?;
         }
@@ -115,7 +138,12 @@ impl Selection {
                 path: input
                     .path
                     .to_str()
-                    .ok_or_else(|| error("입력 경로를 표시할 수 없음"))?
+                    .ok_or_else(|| {
+                        error(hbs_schema::human_text!(
+                            "Cannot display the input path",
+                            "입력 경로를 표시할 수 없음"
+                        ))
+                    })?
                     .to_owned(),
                 sha256: input.digest.hex().into(),
             })
@@ -185,7 +213,10 @@ impl Selection {
             })
         });
         if self.dut.roles.is_empty() {
-            return Err(error("DUT에 열린 역할이 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "No open role in the DUT profile",
+                "DUT에 열린 역할이 없음"
+            )));
         }
         let registry = &self.registry.snapshot.registry;
         for device in selected {
@@ -208,7 +239,8 @@ impl Selection {
                 .collect::<Vec<_>>();
             for role in &roles {
                 let hbs_catalog::TypeLookup::Found(kind) = registry.lookup(&role.type_name) else {
-                    return Err(error(format!(
+                    return Err(error(hbs_schema::human_text!(
+                        "Cannot resolve the type of role {}",
                         "역할 {}의 타입을 풀 수 없음",
                         role.name.as_str()
                     )));
@@ -216,7 +248,8 @@ impl Selection {
                 if !driver.driver.implements.contains(&kind.id)
                     || !role.needs.iter().all(|g| driver.driver.groups.contains(g))
                 {
-                    return Err(error(format!(
+                    return Err(error(hbs_schema::human_text!(
+                        "The driver does not declare the type or groups of role {}",
                         "역할 {}의 타입·그룹을 드라이버가 선언하지 않음",
                         role.name.as_str()
                     )));

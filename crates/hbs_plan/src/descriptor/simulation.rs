@@ -35,7 +35,10 @@ pub(super) fn check(check: &mut Check, descriptor: &Descriptor) {
         {
             check.bad(
                 sample.range,
-                "spontaneous sample needs a declared passive stream and a nonempty line body",
+                hbs_schema::human_text!(
+                    "spontaneous sample needs a declared passive stream and a nonempty line body",
+                    "자발 표본에는 선언된 수동 스트림과 비어 있지 않은 본문 줄이 필요함"
+                ),
             );
         }
     }
@@ -95,7 +98,10 @@ pub(super) fn check(check: &mut Check, descriptor: &Descriptor) {
             Some(_) => {
                 check.bad(
                     rule.request.range,
-                    "sim request matches incompatible parameter schemas",
+                    hbs_schema::human_text!(
+                        "sim request matches incompatible parameter schemas",
+                        "시뮬레이션 요청이 서로 다른 매개변수 스키마에 일치함"
+                    ),
                 );
                 continue;
             }
@@ -117,7 +123,13 @@ pub(super) fn check(check: &mut Check, descriptor: &Descriptor) {
                 || (!matches!((destination, source), (Some(ValueType::Text), Some(_)))
                     && destination != source)
             {
-                check.bad(capture.range, "capture changes the declared sim state kind");
+                check.bad(
+                    capture.range,
+                    hbs_schema::human_text!(
+                        "capture changes the declared sim state kind",
+                        "캡처가 선언된 시뮬레이션 상태 종류를 바꿈"
+                    ),
+                );
             }
         }
         if let Some(reply) = &rule.reply {

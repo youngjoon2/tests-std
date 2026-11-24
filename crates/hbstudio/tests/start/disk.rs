@@ -38,6 +38,7 @@ fn the_question_has_its_words_and_reload_takes_the_disk_text_that_undo_takes_bac
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-disk-reload");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
     let boot = scratch.project_path("tests/boot.hbt");

@@ -243,6 +243,7 @@ pub fn decode_descriptor(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> 
 
 pub(crate) fn diagnostic(kind: DescriptorKind, range: ByteRange, message: &str) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: kind.layer(),
         kind: DiagnosticKind(kind.as_str()),

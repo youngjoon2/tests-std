@@ -37,6 +37,9 @@ pub const COMMANDS: [(&str, &str); 9] = [
     (COMMAND_CLOSE_WINDOW, "창: 닫기"),
 ];
 
+pub(crate) const MENU_ENGLISH: [&str; 5] =
+    ["Open folder", "New document", "Save", "Settings", "Quit"];
+
 /// The app menu as (label, the id of the command it runs), in its order (plan 7.4 item 11,
 /// OD-26; `ux.md` 1). An entry runs its command as the palette would (`Shell::run_command`),
 /// so it is available exactly when that command is; `저장` runs the shell's own

@@ -157,7 +157,19 @@ pub fn create_steps(
         let tag = services
             .navigator
             .update(cx, |navigator, _| navigator.new_tag());
+        let mut prior = appearance.read(cx).snapshot().language;
         let subscriptions = vec![
+            cx.observe_in(
+                &appearance,
+                window,
+                move |v: &mut StepsView, appearance, window, cx| {
+                    let lang = appearance.read(cx).snapshot().language;
+                    if lang != prior {
+                        prior = lang;
+                        let _ = v.set_analysis(v.analysis.clone(), v.now, window, cx);
+                    }
+                },
+            ),
             cx.subscribe_in(&tree, window, StepsView::tree_event),
             cx.subscribe_in(&services.navigator, window, StepsView::navigator_event),
             cx.subscribe_in(&services.analysis, window, StepsView::analysis_event),
@@ -248,11 +260,18 @@ impl StepsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), StepsError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         if analysis
             .as_ref()
             .is_some_and(|analysis| analysis.key.document != self.document)
         {
-            return self.refuse("이 문서의 분석이 아님", cx);
+            return self.refuse(
+                lang.label(
+                    "Analysis belongs to a different document",
+                    "이 문서의 분석이 아님",
+                ),
+                cx,
+            );
         }
         self.generation += 1;
         self.now = now;
@@ -261,7 +280,12 @@ impl StepsView {
         } else {
             DerivedState::Stale
         };
-        self.frame.message = Some(self.frame.state.label().into());
+        self.frame.message = Some(
+            self.frame
+                .state
+                .label_in(crate::model_language(lang))
+                .into(),
+        );
         self.frame.layer = analysis.as_ref().and_then(|a| match &a.layers[2] {
             hbs_workspace::LayerState::Unavailable(reason)
                 if a.layers[..2]
@@ -269,9 +293,11 @@ impl StepsView {
                     .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
             {
                 Some(
-                    format!(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "DUT profile and bench: Unavailable ({})",
                         "DUT 프로필과 벤치: 쓸 수 없음({})",
-                        hbs_workspace::layer_reason_text(reason)
+                        hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
                     )
                     .into(),
                 )
@@ -293,7 +319,11 @@ impl StepsView {
         let Some(snapshot) = snapshot.filter(|snapshot| snapshot.revision == analysis.key.revision)
         else {
             self.frame.state = DerivedState::Stale;
-            self.frame.message = Some("낡음".into());
+            self.frame.message = Some(
+                hbs_schema::language::StatusWord::Stale
+                    .label_with(lang.labels())
+                    .into(),
+            );
             cx.notify();
             return Ok(());
         };
@@ -301,7 +331,7 @@ impl StepsView {
         let initial = self.built.is_none();
         let mut folded = self.folded.clone();
         let task = cx.background_spawn(async move {
-            let built = Arc::new(Built::new(&analysis, &snapshot.text));
+            let built = Arc::new(Built::new(lang, &analysis, &snapshot.text));
             let set = Arc::make_mut(&mut folded);
             if initial {
                 *set = built.initial_folds();
@@ -338,6 +368,7 @@ impl StepsView {
     }
 
     fn finish(&mut self, generation: u64, prepared: Prepared, cx: &mut Context<Self>) {
+        let lang = self.appearance.read(cx).snapshot().language;
         if generation != self.generation {
             cx.background_spawn(async move { drop(prepared) }).detach();
             return;
@@ -350,8 +381,13 @@ impl StepsView {
         self.moved_revision = None;
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
-        self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
-        self.frame.message = Some(self.frame.state.label().into());
+        self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
+        self.frame.message = Some(
+            self.frame
+                .state
+                .label_in(crate::model_language(lang))
+                .into(),
+        );
         self.frame.highlighted = None;
         let old = (
             self.built.replace(prepared.built),
@@ -481,11 +517,12 @@ impl StepsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), StepsError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let Some(snapshot) = self.services.documents.read(cx).snapshot(self.document) else {
-            return self.refuse("문서가 닫힘", cx);
+            return self.refuse(lang.label("Document closed", "문서가 닫힘"), cx);
         };
         if snapshot.text.line(line).is_none() {
-            return self.refuse("선택할 줄이 없음", cx);
+            return self.refuse(lang.label("No line to select", "선택할 줄이 없음"), cx);
         }
         self.frame.highlighted = Some(line);
         self.services.navigator.update(cx, |navigator, cx| {
@@ -511,6 +548,7 @@ impl StepsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), StepsError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let valid = self
             .built
             .as_ref()
@@ -522,7 +560,7 @@ impl StepsView {
             })
             .unwrap_or(false);
         if !valid {
-            return self.refuse("접을 단계가 없음", cx);
+            return self.refuse(lang.label("No step to fold", "접을 단계가 없음"), cx);
         }
         self.fold_changes
             .push_back(FoldChange::Set(vec![FoldKey::Line(line)], folded));
@@ -537,6 +575,7 @@ impl StepsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), StepsError> {
+        let lang = self.appearance.read(cx).snapshot().language;
         let current =
             self.analysis
                 .as_ref()
@@ -546,13 +585,31 @@ impl StepsView {
                         && freshness(&analysis.key, now)[0] == Freshness::Current
                 });
         if !current {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         }
         let Some(analysis) = self.analysis.clone() else {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         };
         let Some(script) = analysis.script.clone() else {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         };
         let Some(snapshot) = self
             .services
@@ -561,12 +618,18 @@ impl StepsView {
             .snapshot(self.document)
             .filter(|snapshot| snapshot.revision == analysis.key.revision)
         else {
-            return self.refuse("현재 텍스트 분석이 필요함", cx);
+            return self.refuse(
+                lang.label(
+                    "Current text analysis required",
+                    "현재 텍스트 분석이 필요함",
+                ),
+                cx,
+            );
         };
         let cards = self.frame.cards.clone();
         let base = snapshot.revision;
         let task = cx.background_spawn(async move {
-            crate::move_card::plan(&snapshot.text, &script, &cards, line, direction)
+            crate::move_card::plan(lang, &snapshot.text, &script, &cards, line, direction)
         });
         cx.spawn(async move |view, cx| {
             let result = task.await;
@@ -581,13 +644,25 @@ impl StepsView {
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
                             view.frame.state = DerivedState::Stale;
-                            view.frame.message = Some("낡음".into());
+                            view.frame.message = Some(
+                                hbs_schema::language::StatusWord::Stale
+                                    .label_with(lang.labels())
+                                    .into(),
+                            );
                             cx.notify();
                         }
                         Err(error) => view.notice(
                             StepsError::Unavailable(
-                                format!("문서 편집 · {}", hbs_workspace::edit_failure_text(&error))
-                                    .into(),
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Document edit · {}",
+                                    "문서 편집 · {}",
+                                    hbs_workspace::edit_failure_text_in(
+                                        &error,
+                                        crate::model_language(lang)
+                                    )
+                                )
+                                .into(),
                             ),
                             cx,
                         ),
@@ -601,7 +676,10 @@ impl StepsView {
         Ok(())
     }
     fn notice(&mut self, error: StepsError, cx: &mut Context<Self>) {
-        let message: SharedString = error.to_string().into();
+        let lang = self.appearance.read(cx).snapshot().language;
+        let StepsError::Unavailable(reason) = error;
+        let message: SharedString =
+            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into();
         self.frame.message = Some(message.clone());
         cx.emit(StepsEvent::Notice(message));
         cx.notify();
@@ -728,6 +806,7 @@ impl StepsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         match event {
             AnalysisEvent::Updated { id, analysis } if *id == self.document => {
                 let now = self.services.analysis.read(cx).now(*id);
@@ -735,8 +814,14 @@ impl StepsView {
             }
             AnalysisEvent::Stale { id } if *id == self.document => {
                 self.now = self.services.analysis.read(cx).now(*id);
-                self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
-                self.frame.message = Some(self.frame.state.label().into());
+                self.frame.state =
+                    crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
+                self.frame.message = Some(
+                    self.frame
+                        .state
+                        .label_in(crate::model_language(lang))
+                        .into(),
+                );
                 cx.notify();
             }
             _ => {}
@@ -749,6 +834,7 @@ impl StepsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let lang = self.appearance.read(cx).snapshot().language;
         match event {
             DocumentEvent::Changed { id, snapshot } if *id == self.document => {
                 if self.moved_revision != Some(snapshot.revision) {
@@ -760,7 +846,11 @@ impl StepsView {
                     now.revision = snapshot.revision;
                 }
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some("낡음".into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
             }
             DocumentEvent::Closed { id } if *id == self.document => {
@@ -768,8 +858,15 @@ impl StepsView {
                 self.analysis = None;
                 self.now = None;
                 self.clear(cx);
-                self.frame.state = DerivedState::Unavailable(Arc::from("문서가 닫힘"));
-                self.frame.message = Some(self.frame.state.label().into());
+                self.frame.state = DerivedState::Unavailable(Arc::from(
+                    lang.label("Document closed", "문서가 닫힘"),
+                ));
+                self.frame.message = Some(
+                    self.frame
+                        .state
+                        .label_in(crate::model_language(lang))
+                        .into(),
+                );
                 cx.notify();
             }
             _ => {}
@@ -784,9 +881,14 @@ impl Focusable for StepsView {
 }
 impl Render for StepsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.appearance.read(cx).snapshot().language;
         let style = self.appearance.read(cx).snapshot();
         let focus = self.tree.focus_handle(cx);
-        let status: SharedString = self.frame.state.label().into();
+        let status: SharedString = self
+            .frame
+            .state
+            .label_in(crate::model_language(lang))
+            .into();
         let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
         let badge =
             hbs_ui::StatusLabel::new(status.clone(), icon, tone, self.appearance.clone()).ok();
@@ -809,18 +911,23 @@ impl Render for StepsView {
             let _ = weak.update(cx, |s, cx| cx.emit(AuthorCard(s.selected_card())));
         });
         let weak = cx.weak_entity();
-        let up = Button::new("move-up", "위로 옮기기", &self.up, self.appearance.clone())
-            .on_activate(move |window, cx| {
-                let _ = weak.update(cx, |view, cx| {
-                    if let Some(line) = view.selected_card() {
-                        let _ = view.move_card(line, MoveDirection::Up, window, cx);
-                    }
-                });
+        let up = Button::new(
+            "move-up",
+            lang.label("Move up", "위로 옮기기"),
+            &self.up,
+            self.appearance.clone(),
+        )
+        .on_activate(move |window, cx| {
+            let _ = weak.update(cx, |view, cx| {
+                if let Some(line) = view.selected_card() {
+                    let _ = view.move_card(line, MoveDirection::Up, window, cx);
+                }
             });
+        });
         let weak = cx.entity().downgrade();
         let down = Button::new(
             "move-down",
-            "아래로 옮기기",
+            lang.label("Move down", "아래로 옮기기"),
             &self.down,
             self.appearance.clone(),
         )
@@ -831,10 +938,22 @@ impl Render for StepsView {
                 }
             });
         });
-        let moved = (!self.frame.reparented.is_empty())
-            .then(|| format!("소속 바뀜: {}줄", self.frame.reparented.len()));
-        let indented = (!self.frame.reindented.is_empty())
-            .then(|| format!("들여쓰기만 바뀜: {}줄", self.frame.reindented.len()));
+        let moved = (!self.frame.reparented.is_empty()).then(|| {
+            hbs_ui::ui_format!(
+                lang,
+                "Parent changed: {} lines",
+                "소속 바뀜: {}줄",
+                self.frame.reparented.len()
+            )
+        });
+        let indented = (!self.frame.reindented.is_empty()).then(|| {
+            hbs_ui::ui_format!(
+                lang,
+                "Indentation only: {} lines",
+                "들여쓰기만 바뀜: {}줄",
+                self.frame.reindented.len()
+            )
+        });
         focus_scope("steps", &focus, style)
             .size_full()
             .flex()
@@ -877,7 +996,7 @@ impl Render for StepsView {
             }))
             .when(
                 self.source.rows.is_empty() && self.frame.state == DerivedState::Current,
-                |root| root.child("표시할 단계 없음"),
+                |root| root.child(lang.label("No steps to display", "표시할 단계 없음")),
             )
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }

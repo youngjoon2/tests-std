@@ -13,10 +13,10 @@ fn every_timeline_mark_matches_its_hand_written_representation() {
             (WaitGap, "대기", "간격"),
             (WindowBar, "창", "막대. 시작 지연을 함께 그린다"),
             (Delay, "창", "막대. 시작 지연을 함께 그린다"),
-            (AlwaysBand, "`always`", "띠"),
-            (NeverHatch, "`never`", "빗금"),
-            (HoldMark, "`for`", "유지 표식"),
-            (ResourceLane, "`start`부터 `stop`까지의 자원", "레인")
+            (AlwaysBand, "always", "띠"),
+            (NeverHatch, "never", "빗금"),
+            (HoldMark, "for", "유지 표식"),
+            (ResourceLane, "start부터 stop까지의 자원", "레인")
         ]
     );
 }
@@ -31,7 +31,9 @@ fn marker_rows_and_plan_clock_are_grounded_in_ux() {
         .unwrap_or_default();
     for (_, target, form) in TIMELINE {
         assert!(
-            timeline.contains(&format!("| {target} | {form} |")),
+            timeline
+                .replace('`', "")
+                .contains(&format!("| {target} | {form} |")),
             "{target}"
         );
     }

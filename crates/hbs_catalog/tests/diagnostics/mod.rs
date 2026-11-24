@@ -38,6 +38,16 @@ fn a_key_no_table_takes_is_key_unknown_on_the_key() {
             vec![text("help", "x")],
         )
         .build("key_unknown");
+    let decoded = case.decode();
+    let first = &decoded.diagnostics[0];
+    assert_eq!(
+        first.message_in(hbs_schema::language::Language::English),
+        "Unknown key in this table: rating"
+    );
+    assert_eq!(
+        first.message_in(hbs_schema::language::Language::Korean),
+        "이 표가 받지 않는 키다: `rating`"
+    );
     assert_found(
         &case,
         &[

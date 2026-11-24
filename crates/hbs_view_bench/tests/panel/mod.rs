@@ -19,6 +19,7 @@ fn ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_v
     let station = cx.new(|cx| Station::new(None, cx));
     let (panel, visual) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         BenchPanel::new(station, Some(Ok(root)), look, 0, cx)
     });
     visual.run_until_parked();
@@ -55,6 +56,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
     let station = cx.new(|cx| Station::new(None, cx));
     let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         BenchPanel::new(station.clone(), None, look, 0, cx)
     });
     let panel = window.root(cx).unwrap();
@@ -156,7 +158,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
             unwired.contains("배선 없음") && unwired.contains("원천 알 수 없음 · 출처 알 수 없음")
         );
         let enabled = |action| {
-            p.enabled[BenchAction::ITEMS
+            p.enabled[BenchAction::items(hbs_ui::UiLanguage::Korean)
                 .iter()
                 .position(|(a, _, _)| *a == action)
                 .unwrap()]
@@ -239,6 +241,7 @@ fn bench_editor_changes_one_declared_value_and_only_save_changes_disk(cx: &mut T
     let id = docs.read_with(cx, |d, _| d.ids()[0]);
     let window = cx.open_window(size(px(780.), px(520.)), |window, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         BenchEditor::new(
             BenchEditorServices {
                 documents: docs.clone(),
@@ -349,6 +352,7 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
     let station = cx.new(|cx| Station::new(None, cx));
     let win = cx.open_window(gpui::size(gpui::px(700.), gpui::px(460.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         BenchPanel::new(station.clone(), None, look, 0, cx)
     });
     let panel = win.root(cx).unwrap();

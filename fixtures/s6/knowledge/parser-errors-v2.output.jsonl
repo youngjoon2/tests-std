@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse_error","data":{"excerpt":[123]}}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32011,"message":"duplicate_key","data":{"excerpt":[123,34,105,100,34,58,49,44,34,105,100,34,58,50,125]}}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid_request","data":{"excerpt":[123,125]}}}
