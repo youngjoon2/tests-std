@@ -10,6 +10,8 @@
 mod buffer;
 mod compare;
 mod document;
+mod review;
+pub use review::{ChangedLines, changed_lines};
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

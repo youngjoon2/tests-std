@@ -26,6 +26,8 @@ mod line_move;
 #[cfg(feature = "fixtures")]
 mod parse;
 #[cfg(feature = "fixtures")]
+mod review;
+#[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]
 mod surface;
