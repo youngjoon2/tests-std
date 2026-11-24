@@ -38,10 +38,6 @@ impl Region {
             Self::Auxiliary => lang.label("Auxiliary", "보조"),
         }
     }
-    /// The Korean label; [`Region::label_in`] gives either language.
-    pub const fn label(self) -> &'static str {
-        self.label_in(hbs_ui::UiLanguage::Korean)
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

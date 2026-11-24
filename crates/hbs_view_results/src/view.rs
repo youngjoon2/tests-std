@@ -616,7 +616,7 @@ impl ResultsView {
                             cx,
                         );
                     }
-                    Err(e) => self.notice(e.to_string(), cx),
+                    Err(e) => self.notice(e.message_in(crate::model_language(lang)), cx),
                 }
             }
             RunsEvent::Opened { folder, results }

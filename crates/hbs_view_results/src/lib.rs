@@ -95,12 +95,16 @@ pub enum ResultsViewError {
     Run(hbs_runs::RunError),
     Record(hbs_runs::ResultsError),
 }
+/// The language of the models' words for the view's language.
+pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
+    lang.select(
+        hbs_workspace::Language::English,
+        hbs_workspace::Language::Korean,
+    )
+}
 impl ResultsViewError {
     pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
-        let model = lang.select(
-            hbs_workspace::Language::English,
-            hbs_workspace::Language::Korean,
-        );
+        let model = model_language(lang);
         match self {
             Self::Unavailable(reason) => hbs_schema::language::unavailable(model, reason),
             Self::Run(e) => e.message_in(model),

@@ -16,7 +16,7 @@ fn the_models_hold_the_registry_supply_and_the_analysis_only_with_pack_places(
     let scratch = ScratchApp::new("hbstudio-surface-part2");
     let harness = match AppHarness::start(cx, scratch.inputs()) {
         Ok(harness) => harness,
-        Err(error) => panic!("the start was refused: {error}"),
+        Err(error) => panic!("the start was refused: {error:?}"),
     };
     let (registries, analysis) = harness.read(|assembly, _| {
         (
@@ -36,7 +36,7 @@ fn pack_places_give_the_models_both_services(cx: &mut TestAppContext) {
     scratch.write_scenario();
     let mut harness = match AppHarness::start(cx, scratch.inputs_with_packs()) {
         Ok(harness) => harness,
-        Err(error) => panic!("the start was refused: {error}"),
+        Err(error) => panic!("the start was refused: {error:?}"),
     };
     let (registries, analysis) = harness.read(|assembly, _| {
         (

@@ -94,7 +94,7 @@ impl PickerPage {
             .picker
             .update(cx, |picker, cx| picker.set_items(query, items, cx));
         if let Err(error) = answer {
-            self.status = format!("거절: {error}").into();
+            self.status = format!("거절: {}", error.text_in(crate::PAGE_LANGUAGE)).into();
         }
         cx.notify();
     }
@@ -106,7 +106,9 @@ impl PickerPage {
             PickerEvent::Dismissed => {
                 self.status = "Escape: 닫기를 요청함(견본은 닫지 않음)".into()
             }
-            PickerEvent::Rejected(error) => self.status = format!("거절: {error}").into(),
+            PickerEvent::Rejected(error) => {
+                self.status = format!("거절: {}", error.message_in(crate::PAGE_LANGUAGE)).into()
+            }
             PickerEvent::RenderFailed(error) => {
                 self.status = format!("그리기 오류: {error}").into()
             }

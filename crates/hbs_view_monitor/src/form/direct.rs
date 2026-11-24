@@ -230,10 +230,11 @@ fn amount(
     units: &UnitTable,
 ) -> Result<ManualArgument, String> {
     let value = Quantity::parse(text, units).map_err(|e| {
+        let cause = e.message_in(crate::schema_language(lang));
         hbs_ui::ui_format!(
             lang,
-            "Limit quantity {text} · {e}",
-            "한계 수량 {text} · {e}"
+            "Limit quantity {text} · {cause}",
+            "한계 수량 {text} · {cause}"
         )
     })?;
     manual_argument(&Value::Quantity(value)).map_err(|e| {

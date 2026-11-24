@@ -110,19 +110,21 @@ fn every_error_has_its_own_text() {
         EditorError::InvalidMatch { index: 7 },
         EditorError::PositionOutOfRange,
     ];
-    let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
-    for (error, text) in errors.iter().zip(&texts) {
-        assert!(!text.is_empty(), "{error:?}");
-        assert_eq!(
-            texts.iter().filter(|other| *other == text).count(),
-            1,
-            "{text}"
-        );
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let texts: Vec<String> = errors.iter().map(|error| error.message_in(lang)).collect();
+        for (error, text) in errors.iter().zip(&texts) {
+            assert!(!text.is_empty(), "{error:?}");
+            assert_eq!(
+                texts.iter().filter(|other| *other == text).count(),
+                1,
+                "{text}"
+            );
+        }
+        assert_eq!(texts[0], InputError::InvalidRange.message_in(lang));
+        assert_eq!(texts[1], InputError::Multiline.message_in(lang));
+        assert!(texts[8].contains("10000"), "{}", texts[8]);
+        assert!(texts[10].contains('7'), "{}", texts[10]);
     }
-    assert_eq!(texts[0], InputError::InvalidRange.to_string());
-    assert_eq!(texts[1], InputError::Multiline.to_string());
-    assert!(texts[8].contains("10000"), "{}", texts[8]);
-    assert!(texts[10].contains('7'), "{}", texts[10]);
 }
 
 #[test]

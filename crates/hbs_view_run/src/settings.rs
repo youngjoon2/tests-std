@@ -826,7 +826,8 @@ impl RunSettingsView {
             self.select_target(target, cx)
         };
         if let Err(e) = result {
-            self.frame.message = Some(e.to_string().into());
+            let lang = self.appearance.read(cx).snapshot().language;
+            self.frame.message = Some(e.text(lang).into());
             cx.notify();
         }
     }
@@ -912,7 +913,8 @@ impl Render for RunSettingsView {
         .on_activate(move |w, cx| {
             let _ = weak.update(cx, |v, cx| {
                 if let Err(e) = v.confirm(w, cx) {
-                    v.frame.message = Some(e.to_string().into());
+                    let lang = v.appearance.read(cx).snapshot().language;
+                    v.frame.message = Some(e.text(lang).into());
                     cx.notify();
                 }
             });

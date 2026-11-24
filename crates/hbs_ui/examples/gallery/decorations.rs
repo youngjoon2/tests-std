@@ -356,7 +356,7 @@ impl DecorationsPage {
                     .detach();
                 (Some(editor), SharedString::default())
             }
-            Err(error) => (None, error.to_string().into()),
+            Err(error) => (None, error.message_in(crate::PAGE_LANGUAGE).into()),
         };
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         let mut page = Self {
@@ -390,7 +390,7 @@ impl DecorationsPage {
                 self.stale = stale;
                 self.message = SharedString::default();
             }
-            Err(error) => self.message = error.to_string().into(),
+            Err(error) => self.message = error.message_in(crate::PAGE_LANGUAGE).into(),
         }
         cx.notify();
     }
@@ -406,7 +406,9 @@ impl DecorationsPage {
             EditorEvent::ToggleBreakpoint { row, .. } => {
                 self.message = format!("{}행 중단점 요청", row + 1).into();
             }
-            EditorEvent::Rejected(error) => self.message = error.to_string().into(),
+            EditorEvent::Rejected(error) => {
+                self.message = error.message_in(crate::PAGE_LANGUAGE).into()
+            }
             EditorEvent::RenderFailed(message) => self.message = message.clone(),
             EditorEvent::QuickFixRequested { mark, .. } => {
                 self.message =

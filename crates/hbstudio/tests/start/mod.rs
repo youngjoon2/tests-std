@@ -242,7 +242,7 @@ impl Log {
                 cx.subscribe(&assembly, move |_, event: &AssemblyEvent, _| {
                     quit_sink.borrow_mut().push(match event {
                         AssemblyEvent::Quit => "quit".to_owned(),
-                        AssemblyEvent::WindowFailed(error) => format!("window failed: {error}"),
+                        AssemblyEvent::WindowFailed(error) => format!("window failed: {error:?}"),
                     })
                 }),
                 cx.subscribe(&ui_state, move |_, event: &UiStateEvent, _| {

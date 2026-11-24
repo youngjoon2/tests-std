@@ -3,7 +3,7 @@
 //! kit tree. A second view of this crate (one crate, two views: the written exception of
 //! OD-7 (a)); like the source view it registers nothing.
 //!
-//! Row c2 wrote the surface, the strings and the rows of an outline ([`outline_rows`]);
+//! Row c2 wrote the surface, the strings and the rows of an outline ([`outline_rows_in`]);
 //! package S2-G9 wrote the panel: it follows the shared selection and the analysis of the
 //! document it names, gives the kit tree a source of the rows, marks the row of the caret, and
 //! turns an activated row into a navigation request. Package S2-RF-G moved the making of the
@@ -76,7 +76,7 @@ pub struct OutlineRow {
     pub entry: usize,
     /// How many entries hold this one (`OutlineEntry::depth`).
     pub depth: u32,
-    /// What the row shows ([`outline_rows`]).
+    /// What the row shows ([`outline_rows_in`]).
     pub label: SharedString,
     pub kind: OutlineKind,
     /// The entry's line, the target of `Navigator::go_to(Line(id))`.
@@ -87,13 +87,8 @@ pub struct OutlineRow {
 /// the entry's title when it has one (a test's, a titled step's, a group's name, a table's key
 /// path), else the keyword of its line as contract 22 spells it (`setup`, `teardown`, an
 /// untitled `step`). An entry of a kind this version does not know is labelled
-/// `이 버전이 모르는 값 {Debug}`.
-pub fn outline_rows(outline: &[OutlineEntry]) -> Vec<OutlineRow> {
-    outline_rows_in(hbs_ui::UiLanguage::Korean, outline)
-}
-
-/// [`outline_rows`] with the fixed phrase of an unknown entry in `lang`; every other label is
-/// the document's own words and is the same in both languages.
+/// `이 버전이 모르는 값 {Debug}`, that fixed phrase in `lang`; every other label is the
+/// document's own words and is the same in both languages.
 pub fn outline_rows_in(lang: hbs_ui::UiLanguage, outline: &[OutlineEntry]) -> Vec<OutlineRow> {
     outline
         .iter()
@@ -632,7 +627,8 @@ impl OutlineView {
         };
         let selected = self.tree.update(cx, |tree, cx| tree.select(&id, cx));
         if let Err(error) = selected {
-            cx.emit(OutlineEvent::Refused(error.to_string().into()));
+            let lang = self.appearance.read(cx).snapshot().language;
+            cx.emit(OutlineEvent::Refused(error.message_in(lang).into()));
         }
     }
 

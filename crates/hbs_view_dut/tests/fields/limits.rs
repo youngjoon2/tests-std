@@ -57,15 +57,18 @@ fn inherited_limits_name_the_parent_and_only_the_leaf_limit_has_an_edit_span() {
 
 #[test]
 fn quantity_failures_retain_the_absent_or_unrecognized_unit() {
+    use hbs_schema::language::Language::{English, Korean};
     let units = UnitTable::product();
-    for (raw, message) in [
-        ("12", "단위가 없는 양"),
-        ("12 EXAMPLE", "알 수 없는 단위 EXAMPLE"),
+    for (raw, english, korean) in [
+        ("12", "Quantity has no unit", "단위가 없는 양"),
+        (
+            "12 EXAMPLE",
+            "Unknown unit EXAMPLE",
+            "알 수 없는 단위 EXAMPLE",
+        ),
     ] {
         let error = hbs_schema::Quantity::parse(raw, &units).unwrap_err();
-        assert_eq!(
-            crate::quantity_error(hbs_ui::UiLanguage::Korean, error),
-            message
-        );
+        assert_eq!(error.message_in(English), english);
+        assert_eq!(error.message_in(Korean), korean);
     }
 }

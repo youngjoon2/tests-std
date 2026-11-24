@@ -4,7 +4,7 @@ use hbs_runs::{Frame, Phase, RunScope, Runs};
 use hbs_station::Station;
 use hbs_workspace::{Analysis, Documents, Navigator, Project, WorkspaceContext};
 use std::{cell::RefCell, rc::Rc};
-use std::{fmt, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 pub const STAGE: &str = "시뮬레이션 실행";
 pub const BENCH_UNAVAILABLE: &str = "쓸 수 없음(연결된 벤치 없음)";
@@ -74,13 +74,6 @@ impl RunServices {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunPanelError {
     Unavailable(hbs_schema::language::LocalizedText),
-}
-impl fmt::Display for RunPanelError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(_) => f.write_str(&self.text(hbs_ui::UiLanguage::Korean)),
-        }
-    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActionState {
@@ -181,10 +174,9 @@ pub use settings::{RunSettingsView, create_run_settings};
 fn words<T: AsRef<str>>(
     render: impl Fn(hbs_ui::UiLanguage) -> T,
 ) -> hbs_schema::language::LocalizedText {
-    hbs_schema::language::LocalizedText {
-        english: render(hbs_ui::UiLanguage::English).as_ref().to_owned(),
-        korean: render(hbs_ui::UiLanguage::Korean).as_ref().to_owned(),
-    }
+    let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+        .map(|lang| render(lang).as_ref().to_owned());
+    hbs_schema::language::LocalizedText { english, korean }
 }
 fn model_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
     match lang {

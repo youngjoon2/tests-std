@@ -129,10 +129,8 @@ fn rpc_detail(error: &hbs_rpc::Error) -> String {
     detail
 }
 impl EngineEnd {
-    /// The observed cause, independently of any run outcome.
-    pub fn detail(&self) -> String {
-        self.detail_in(hbs_schema::language::Language::Korean)
-    }
+    /// The observed cause in `lang`, independently of any run outcome. There is no default
+    /// language: the displaying layer passes its window's (S7-LANG4).
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             Self::Unknown => hbs_schema::language::StatusWord::Unknown.text(lang).into(),
@@ -206,10 +204,8 @@ fn control_label_in(lang: BenchLabels, kind: &hbs_wire::control::ErrorKind) -> &
         }
     }
 }
-/// Display a host reason spelling. Unrecognized spellings retain their original bytes.
-pub fn bench_reason(raw: &str) -> String {
-    bench_reason_in(|_, ko| ko, raw)
-}
+/// Display a host reason spelling with the labels of the displaying layer's language.
+/// Unrecognized spellings retain their original bytes.
 pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
     if let Some(kind) = hbs_wire::control::ErrorKind::parse(raw) {
         return control_label_in(lang, &kind).into();
@@ -268,10 +264,8 @@ fn remote_detail(lang: hbs_schema::language::Language, error: &ErrorObject) -> S
     text
 }
 impl ClientError {
-    /// Preserve the underlying cause and any original remote text for the displaying layer.
-    pub fn detail(&self) -> String {
-        self.detail_in(hbs_schema::language::Language::Korean)
-    }
+    /// The underlying cause and any original remote text, in `lang`. There is no default
+    /// language: the displaying layer passes its window's (S7-LANG4).
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             Self::Launch(error) | Self::Transport(error) => rpc_detail(error),

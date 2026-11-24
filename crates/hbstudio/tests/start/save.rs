@@ -2,8 +2,9 @@
 //! the document item, `ctrl-s` shows `저장 중` and then neither, the bytes on disk, a failed
 //! save, a save refused at once.
 
+use crate::support::korean::save_error_text;
 use gpui::TestAppContext;
-use hbstudio::{NoticeLevel, STATUS_SAVING, STATUS_UNSAVED, StatusKind, save_error_text};
+use hbstudio::{NoticeLevel, STATUS_SAVING, STATUS_UNSAVED, StatusKind};
 
 use super::{document_kinds, launch, notices, open, open_project, press, snapshot, titles};
 use crate::support::ScratchApp;

@@ -17,7 +17,7 @@ use gpui::{
     KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render, SharedString, Window, canvas, div,
     prelude::*, px,
 };
-use std::{cell::RefCell, fmt, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 /// The most answers a box offers.
 pub const MODAL_CHOICES_MAX: usize = 3;
@@ -140,12 +140,6 @@ impl ModalError {
         }
     }
 }
-/// The Korean message with the kit's detail; [`ModalError::text_in`] is the short screen text.
-impl fmt::Display for ModalError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.detail_in(crate::UiLanguage::Korean))
-    }
-}
 
 impl ModalError {
     /// The kit's detailed message in `lang`.
@@ -172,8 +166,6 @@ impl ModalError {
         }
     }
 }
-
-impl std::error::Error for ModalError {}
 
 /// The answer chosen, an index of [`ModalSpec::choices`].
 #[derive(Clone, Debug, PartialEq, Eq)]

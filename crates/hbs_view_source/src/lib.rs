@@ -34,19 +34,20 @@ pub use notice::{
 };
 pub use outline::{
     OUTLINE_EMPTY, OUTLINE_NO_ANALYSIS, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE,
-    OUTLINE_TITLE, OutlineEvent, OutlineFrame, OutlineRow, OutlineState, OutlineView, outline_rows,
+    OUTLINE_TITLE, OutlineEvent, OutlineFrame, OutlineRow, OutlineState, OutlineView,
     outline_rows_in,
 };
 pub use services::SourceServices;
 pub use strip::{
     ITEM_PACK_UNKNOWN, LAYER_NAMES, NO_ANALYSIS, SAVED_BYTES, STRIP_PENDING, StripItem, StripKind,
-    UNKNOWN_VALUE, count_text, item_note, layer_name, layer_reason_text, pack_note_text,
-    pack_state_word, stale_text, strip_items, unavailable_text, unsaved_inputs_text,
+    UNKNOWN_VALUE, count_text_in, item_note_in, layer_name_in, layer_reason_text_in,
+    pack_note_text_in, pack_state_word_in, stale_text_in, strip_items_in, unavailable_text_in,
+    unsaved_inputs_text_in,
 };
 pub use tables::{
-    HELP_NOT_GIVEN, QUICK_FIX_TITLES, SEVERITY_LABELS, completion_menu_item, finding_mark,
-    mark_style, offers_fix, quick_fix_menu_item, quick_fix_title, quick_fix_title_in,
-    severity_label, token_kind,
+    HELP_NOT_GIVEN, QUICK_FIX_TITLES, SEVERITY_LABELS, completion_menu_item_in, finding_mark_in,
+    mark_style, offers_fix, quick_fix_menu_item_in, quick_fix_title_in, severity_label_in,
+    token_kind,
 };
 pub use view::{AuthorLine, SourceView, SourceViewFrame};
 

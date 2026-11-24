@@ -630,17 +630,45 @@ impl fmt::Display for Quantity {
     }
 }
 
-impl std::fmt::Display for QuantityParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl QuantityParseError {
+    /// Why the text is not a quantity, in `language` for a person to read. The symbol is shown
+    /// as written. There is no `Display`: the error reaches a screen only through the language
+    /// its reader passes (S7-LANG4).
+    pub fn message_in(&self, language: crate::language::Language) -> String {
         match self {
-            Self::Number(DecimalError::Syntax { at }) => write!(f, "숫자 형식 오류 · {at}바이트째"),
-            Self::Number(DecimalError::TooPrecise) => f.write_str("소수 자릿수 한도 초과"),
-            Self::Number(DecimalError::Overflow) => f.write_str("수의 범위 초과"),
-            Self::Number(DecimalError::Inexact) => f.write_str("정확한 십진수로 표현할 수 없음"),
-            Self::Number(DecimalError::DivisionByZero) => f.write_str("0으로 나눌 수 없음"),
-            Self::UnitMissing => f.write_str("단위 없음"),
-            Self::UnitUnknown { symbol } => write!(f, "알 수 없는 단위 · {symbol}"),
-            Self::Trailing { at } => write!(f, "단위 뒤에 입력이 남음 · {at}바이트째"),
+            Self::UnitMissing => language
+                .label("Quantity has no unit", "단위가 없는 양")
+                .into(),
+            Self::UnitUnknown { symbol } => crate::human_format!(
+                language,
+                "Unknown unit {symbol}",
+                "알 수 없는 단위 {symbol}"
+            ),
+            Self::Trailing { at } => crate::human_format!(
+                language,
+                "Trailing text after unit · byte {at}",
+                "단위 뒤에 남은 글자 · 바이트 {at}"
+            ),
+            Self::Number(DecimalError::Syntax { at }) => crate::human_format!(
+                language,
+                "Invalid number · byte {at}",
+                "수 형식 확인 필요 · 바이트 {at}"
+            ),
+            Self::Number(DecimalError::TooPrecise) => language
+                .label("Too many decimal places", "소수 자릿수가 한도를 넘음")
+                .into(),
+            Self::Number(DecimalError::Overflow) => language
+                .label("Number out of range", "수 범위를 넘음")
+                .into(),
+            Self::Number(DecimalError::Inexact) => language
+                .label(
+                    "Number cannot be represented exactly",
+                    "정확한 수로 나타낼 수 없음",
+                )
+                .into(),
+            Self::Number(DecimalError::DivisionByZero) => language
+                .label("Cannot divide by zero", "0으로 나눌 수 없음")
+                .into(),
         }
     }
 }

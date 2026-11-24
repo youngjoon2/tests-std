@@ -102,34 +102,36 @@ fn the_contract_55_values_are_plain_values() {
 fn every_new_error_has_its_own_message() {
     // The stage marker is left out: package S3-GS removes it (`subviews`, `dialog` and
     // `panels` see it).
-    let texts = [
-        ShellError::DialogNotShown(DialogId::new("run.settings").unwrap()).to_string(),
-        ShellError::UnknownPanel("hbstudio.panel.problems".into()).to_string(),
-        TabError::UnknownSubview {
-            tab: tab_id("doc-1"),
-            subview: subview_id("diagram"),
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let texts = [
+            ShellError::DialogNotShown(DialogId::new("run.settings").unwrap()).text_in(lang),
+            ShellError::UnknownPanel("hbstudio.panel.problems".into()).text_in(lang),
+            TabError::UnknownSubview {
+                tab: tab_id("doc-1"),
+                subview: subview_id("diagram"),
+            }
+            .text_in(lang),
+            TabError::DuplicateSubview(subview_id("steps")).text_in(lang),
+        ];
+        let distinct: HashSet<_> = texts.iter().collect();
+        assert_eq!(distinct.len(), texts.len(), "{texts:?}");
+        assert!(texts[0].contains("run.settings"), "{}", texts[0]);
+        assert!(texts[1].contains("hbstudio.panel.problems"), "{}", texts[1]);
+        assert!(
+            texts[2].contains("doc-1") && texts[2].contains("diagram"),
+            "{}",
+            texts[2]
+        );
+        assert!(texts[3].contains("steps"), "{}", texts[3]);
+        // The old texts do not say the new ones.
+        let old = [
+            ShellError::OverlayOpen.text_in(lang),
+            TabError::UnknownTab(tab_id("doc-1")).text_in(lang),
+            TabError::DuplicateId(tab_id("doc-1")).text_in(lang),
+        ];
+        for text in &texts {
+            assert!(!old.contains(text), "{text}");
         }
-        .to_string(),
-        TabError::DuplicateSubview(subview_id("steps")).to_string(),
-    ];
-    let distinct: HashSet<_> = texts.iter().collect();
-    assert_eq!(distinct.len(), texts.len(), "{texts:?}");
-    assert!(texts[0].contains("run.settings"), "{}", texts[0]);
-    assert!(texts[1].contains("hbstudio.panel.problems"), "{}", texts[1]);
-    assert!(
-        texts[2].contains("doc-1") && texts[2].contains("diagram"),
-        "{}",
-        texts[2]
-    );
-    assert!(texts[3].contains("steps"), "{}", texts[3]);
-    // The old texts do not say the new ones.
-    let old = [
-        ShellError::OverlayOpen.to_string(),
-        TabError::UnknownTab(tab_id("doc-1")).to_string(),
-        TabError::DuplicateId(tab_id("doc-1")).to_string(),
-    ];
-    for text in &texts {
-        assert!(!old.contains(text), "{text}");
     }
 }
 

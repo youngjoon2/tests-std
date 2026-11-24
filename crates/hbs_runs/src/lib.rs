@@ -15,7 +15,7 @@ use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd, NotStarted};
 use hbs_record::ExitCode;
 use hbs_schema::{Digest, Name, Source};
 use hbs_text::TextDocument;
-use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
+use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
 pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
 
@@ -46,10 +46,8 @@ impl RunTarget {
     }
 }
 
-/// A recorded refusal stops at its own stage, even if the requested target was a bench.
-pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> gpui::SharedString {
-    stage_text_in(hbs_schema::language::Language::Korean, target, refusal)
-}
+/// A recorded refusal stops at its own stage, even if the requested target was a bench. The
+/// word is in the window's language `lang`.
 pub fn stage_text_in(
     lang: hbs_schema::language::Language,
     target: Source,
@@ -306,11 +304,6 @@ impl RunError {
         } else {
             hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
         }
-    }
-}
-impl fmt::Display for RunError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
     }
 }
 pub struct Runs {

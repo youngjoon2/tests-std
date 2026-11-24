@@ -27,10 +27,9 @@ pub const CLOSE_WINDOW_NAMES_MAX: usize = 8;
 /// order: each title in quotes, separated by `, `, at most [`CLOSE_WINDOW_NAMES_MAX`] of them
 /// and `외 {n}개` for the rest, then `의 변경 내용을 저장할까요?`. Titles are named as given.
 /// With no title the list part is empty; the shell asks only while a tab is dirty.
-pub fn close_window_message(titles: &[&str]) -> String {
-    close_window_message_in(titles, UiLanguage::Korean)
-}
-/// [`close_window_message`] in `language`: `Save changes to 'a', 'b' and {n} more?` in English.
+///
+/// In English: `Save changes to 'a', 'b' and {n} more?`. There is no default language: the
+/// shell passes its window's (S7-LANG4).
 pub fn close_window_message_in(titles: &[&str], language: UiLanguage) -> String {
     let named = titles.len().min(CLOSE_WINDOW_NAMES_MAX);
     let mut list = titles[..named]

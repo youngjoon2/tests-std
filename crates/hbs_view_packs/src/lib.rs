@@ -209,7 +209,7 @@ impl PacksPanel {
                         return;
                     };
                     if let Err(e) = c.folder.update(cx, |f, cx| f.set_value(path, w, cx)) {
-                        v.message = Some(e.to_string().into());
+                        v.message = Some(e.message_in(lang).into());
                     }
                 }
             },
@@ -236,7 +236,7 @@ impl PacksPanel {
                             .folder
                             .update(cx, |edit, cx| edit.set_value(&folder, w, cx))
                     {
-                        self.message = Some(e.to_string().into());
+                        self.message = Some(e.message_in(lang).into());
                         cx.notify();
                         return;
                     }
@@ -251,7 +251,11 @@ impl PacksPanel {
                         }
                     });
                 }
-                if let Some(reason) = r.trust_problem() {
+                if let Some(problem) = r.trust_problem() {
+                    let reason = problem.message_in(lang.select(
+                        hbs_schema::language::Language::English,
+                        hbs_schema::language::Language::Korean,
+                    ));
                     self.message = Some(
                         hbs_ui::ui_format!(
                             lang,

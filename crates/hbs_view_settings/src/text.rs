@@ -52,9 +52,6 @@ pub const SETTINGS_SIZE_SMALLEST: &str = "가장 작은 크기";
 pub const SETTINGS_SIZE_LARGEST: &str = "가장 큰 크기";
 
 /// `쓸 수 없음(reason)`, the fixed phrase of `ux.md` 3 for whatever cannot be used now.
-pub fn unavailable(reason: &str) -> String {
-    unavailable_in(hbs_ui::UiLanguage::Korean, reason)
-}
 pub fn unavailable_in(lang: hbs_ui::UiLanguage, reason: &str) -> String {
     hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
 }
@@ -70,9 +67,6 @@ pub fn field_failure_text(field: &str, kit: &str) -> String {
 /// Why a value is not a value of its setting [ours]: `값의 종류가 맞지 않음`,
 /// `{min}~{max} 밖`, `system, light, dark 가운데 하나가 아님` (the words of
 /// `THEME_MODE_WORDS`), `절대 경로가 아님`.
-pub fn fault_text(fault: &SettingFault) -> String {
-    fault_text_in(hbs_ui::UiLanguage::Korean, fault)
-}
 pub fn fault_text_in(lang: hbs_ui::UiLanguage, fault: &SettingFault) -> String {
     match fault {
         SettingFault::WrongType => lang
@@ -101,9 +95,6 @@ pub fn fault_text_in(lang: hbs_ui::UiLanguage, fault: &SettingFault) -> String {
 
 /// The line of a value the file holds and the setting does not take [ours]:
 /// `잘못된 값 {raw}: {reason}`. `raw` is the value as written in the file, quotes included.
-pub fn invalid_text(raw: &str, fault: &SettingFault) -> String {
-    invalid_text_in(hbs_ui::UiLanguage::Korean, raw, fault)
-}
 pub fn invalid_text_in(lang: hbs_ui::UiLanguage, raw: &str, fault: &SettingFault) -> String {
     hbs_ui::ui_format!(
         lang,
@@ -129,9 +120,6 @@ pub enum FieldRefusal {
 
 /// The line of a refused value [ours]: `받지 않는 값: {reason}`. The reason is
 /// [`fault_text`], [`SETTINGS_FILE_ERROR`], or `이 버전이 모르는 값 {spelling}` (`ux.md` 3).
-pub fn refused_text(refusal: &FieldRefusal) -> String {
-    refused_text_in(hbs_ui::UiLanguage::Korean, refusal)
-}
 pub fn refused_text_in(lang: hbs_ui::UiLanguage, refusal: &FieldRefusal) -> String {
     let reason = match refusal {
         FieldRefusal::Invalid(fault) => fault_text_in(lang, fault),
@@ -149,9 +137,6 @@ pub fn refused_text_in(lang: hbs_ui::UiLanguage, refusal: &FieldRefusal) -> Stri
 
 /// The reason of a path that cannot be used: `비었음` and `설정 오류` (`ux.md` 11), `파일 없음`,
 /// `파일이 아님`, `확인하지 못함: {system's text}` [ours].
-pub fn path_reason_text(reason: &PathReason) -> String {
-    path_reason_text_in(hbs_ui::UiLanguage::Korean, reason)
-}
 pub fn path_reason_text_in(lang: hbs_ui::UiLanguage, reason: &PathReason) -> String {
     match reason {
         PathReason::Empty => lang.label("Empty", EMPTY_REASON).to_owned(),
@@ -169,9 +154,6 @@ pub fn path_reason_text_in(lang: hbs_ui::UiLanguage, reason: &PathReason) -> Str
 
 /// The line a path's use adds to its item: `찾는 중` while it was not checked,
 /// `쓸 수 없음(이유)` when it cannot be used, nothing when it can or the key is no path.
-pub fn path_use_line(path: &PathUse) -> Option<ItemLine> {
-    path_use_line_in(hbs_ui::UiLanguage::Korean, path)
-}
 pub fn path_use_line_in(lang: hbs_ui::UiLanguage, path: &PathUse) -> Option<ItemLine> {
     match path {
         PathUse::NotAPathKey | PathUse::Usable => None,
@@ -192,9 +174,6 @@ pub fn path_use_line_in(lang: hbs_ui::UiLanguage, path: &PathUse) -> Option<Item
 /// "부르는 쪽은 '여기서는 고칠 수 없음'을 보인다"); a cause this version has no row for (the
 /// other patch refusals too, which the settings write never meets) is
 /// `이 버전이 모르는 값 {spelling}` (FB-2).
-pub fn refusal_text(refusal: &WriteRefusal) -> String {
-    refusal_text_in(hbs_ui::UiLanguage::Korean, refusal)
-}
 pub fn refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> String {
     match refusal {
         WriteRefusal::Io(failure) => failure.message.clone(),
@@ -213,9 +192,6 @@ pub fn refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> Stri
 }
 
 /// The message of a key that was not stored: `저장하지 못함: {원인}` (`ux.md` 11).
-pub fn not_stored_text(refusal: &WriteRefusal) -> String {
-    not_stored_text_in(hbs_ui::UiLanguage::Korean, refusal)
-}
 pub fn not_stored_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> String {
     hbs_ui::ui_format!(
         lang,
@@ -270,9 +246,6 @@ pub(crate) fn write_failure_text_in(
 /// The banner of a broken file: `설정 파일 오류`, and with the line and column of the fault
 /// (one-based, from the excerpt rule of contract 23 that `hbs_workspace` row a2 adds)
 /// `설정 파일 오류: {line}줄 {column}칸` [ours].
-pub fn broken_text(position: Option<(u32, u32)>) -> String {
-    broken_text_in(hbs_ui::UiLanguage::Korean, position)
-}
 pub fn broken_text_in(lang: hbs_ui::UiLanguage, position: Option<(u32, u32)>) -> String {
     match position {
         None => lang
@@ -288,9 +261,6 @@ pub fn broken_text_in(lang: hbs_ui::UiLanguage, position: Option<(u32, u32)>) ->
 
 /// The banner of a file that exists and could not be read [ours]:
 /// `설정 파일을 읽지 못함: {system's text}`.
-pub fn unreadable_text(failure: &IoFailure) -> String {
-    unreadable_text_in(hbs_ui::UiLanguage::Korean, failure)
-}
 pub fn unreadable_text_in(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> String {
     hbs_ui::ui_format!(
         lang,
@@ -302,9 +272,6 @@ pub fn unreadable_text_in(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> Stri
 
 /// The banner of a file over the size limit [ours]:
 /// `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트`.
-pub fn too_large_text(size: u64, limit: u64) -> String {
-    too_large_text_in(hbs_ui::UiLanguage::Korean, size, limit)
-}
 pub fn too_large_text_in(lang: hbs_ui::UiLanguage, size: u64, limit: u64) -> String {
     hbs_ui::ui_format!(
         lang,
@@ -318,9 +285,6 @@ pub fn too_large_text_in(lang: hbs_ui::UiLanguage, size: u64, limit: u64) -> Str
 /// `이 시스템에서 앱 폴더를 물을 수 없음` (S2-CG decisions 22); a cause this version has no row
 /// for is `이 버전이 모르는 값 {spelling}` (FB-2). The folder asked for and the system's text
 /// that `Unavailable` also carries are the banner's second line (`folder_detail_text`).
-pub fn no_folder_text(error: &FolderError) -> String {
-    no_folder_text_in(hbs_ui::UiLanguage::Korean, error)
-}
 pub fn no_folder_text_in(lang: hbs_ui::UiLanguage, error: &FolderError) -> String {
     match error {
         FolderError::Unavailable { os_code, .. } => {
@@ -376,9 +340,6 @@ pub(crate) fn excerpt_text(excerpt: &Excerpt) -> String {
 /// The banner of the invalid values of a file [ours, after the assembly's status item
 /// `잘못된 설정: {키}`]: `잘못된 설정: {label}, {label}`, the labels of the items of `keys` in
 /// the order given.
-pub fn invalid_banner_text(keys: &[SettingKey]) -> String {
-    invalid_banner_text_in(hbs_ui::UiLanguage::Korean, keys)
-}
 pub fn invalid_banner_text_in(lang: hbs_ui::UiLanguage, keys: &[SettingKey]) -> String {
     let labels: Vec<&str> = keys
         .iter()

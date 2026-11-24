@@ -3,10 +3,11 @@
 //! settings item's problem and its activation, the message item's activation (the rules of
 //! the notice log itself are `surface/notices.rs`, the words of the lines `surface/status.rs`).
 
+use crate::support::korean::settings_status;
 use gpui::{Modifiers, TestAppContext};
 use hbs_shell::ShellOverlay;
 use hbs_workspace::NavTarget;
-use hbstudio::{NoticeLevel, STATUS_UNSAVED, StatusKind, settings_status};
+use hbstudio::{NoticeLevel, STATUS_UNSAVED, StatusKind};
 
 use super::{
     active_tab, active_title, document_at, document_kinds, launch, notices, open, open_project,

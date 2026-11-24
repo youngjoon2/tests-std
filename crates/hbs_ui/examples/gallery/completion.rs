@@ -104,7 +104,7 @@ impl CompletionPage {
                     .detach();
                 (Some(editor), SharedString::default())
             }
-            Err(error) => (None, error.to_string().into()),
+            Err(error) => (None, error.message_in(crate::PAGE_LANGUAGE).into()),
         };
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         Self {
@@ -143,7 +143,7 @@ impl CompletionPage {
                     editor.set_menu(generation, Some(menu), window, cx)
                 }) {
                     Ok(_) => self.anchor = *offset,
-                    Err(error) => self.message = error.to_string().into(),
+                    Err(error) => self.message = error.message_in(crate::PAGE_LANGUAGE).into(),
                 }
             }
             EditorEvent::MenuAccepted {
@@ -163,11 +163,13 @@ impl CompletionPage {
                 self.message = match answer {
                     Ok(_) => format!("넣은 항목: {}", item.label).into(),
                     // The list was made for an older text: nothing is put in.
-                    Err(error) => error.to_string().into(),
+                    Err(error) => error.message_in(crate::PAGE_LANGUAGE).into(),
                 };
             }
             EditorEvent::MenuDismissed => self.message = "목록을 닫음".into(),
-            EditorEvent::Rejected(error) => self.message = error.to_string().into(),
+            EditorEvent::Rejected(error) => {
+                self.message = error.message_in(crate::PAGE_LANGUAGE).into()
+            }
             EditorEvent::RenderFailed(message) => self.message = message.clone(),
             // The page has no marks and searches nothing.
             EditorEvent::SelectionChanged(_)

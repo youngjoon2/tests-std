@@ -145,3 +145,41 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
         })
     });
 }
+
+/// Catches the pack manager's grant problem worded in Korean whatever the window's language
+/// (S7-LANG4, ACC-7.5): a registry whose machine store cannot be read (here its root is not
+/// absolute) gives the panel the store's error, and the message reads in the panel's
+/// language, the store's own words included.
+#[gpui::test]
+fn the_grant_problem_is_worded_in_the_window_language(cx: &mut TestAppContext) {
+    use hbs_workspace::{Documents, PackPlaceInputs, Project, ScanLimits, StoreRoot};
+    let product = hbs_testkit::scratch_dir("packs-grant-problem");
+    for (lang, expected) in [
+        (
+            hbs_ui::UiLanguage::English,
+            "Cannot read the grant · Path is not absolute · relative-station",
+        ),
+        (
+            hbs_ui::UiLanguage::Korean,
+            "허용 기록을 읽지 못함 · 절대 경로가 아님 · relative-station",
+        ),
+    ] {
+        let documents = cx.new(Documents::new);
+        let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+        let places = PackPlaceInputs::new(Arc::from(product.as_path()))
+            .with_trust_root(StoreRoot::new(PathBuf::from("relative-station")));
+        let registries = cx.new(|cx| Registries::new(places, project, documents, cx));
+        let station = cx.new(|cx| Station::new(None, cx));
+        let (panel, w) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| a.set_language(lang, cx));
+            let mut p = PacksPanel::new(look, 0, cx);
+            p.bind(station, registries, w, cx);
+            p
+        });
+        w.run_until_parked();
+        let message = w.update(|_, cx| panel.read(cx).message.clone());
+        assert_eq!(message.as_deref(), Some(expected), "{lang:?}");
+    }
+    std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
+}

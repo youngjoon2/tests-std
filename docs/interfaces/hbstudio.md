@@ -52,7 +52,7 @@ impl AppInputs {
 }
 
 // 조립(assembly.rs)
-pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // + Display(한국어), Error
+pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // 글은 message_in(언어)(S7-LANG4)
 impl StartError { pub fn message_in(&self, lang: UiLanguage) -> String; }   // 실행 파일은 설정을 읽기 전이므로 영어로 쓴다(S7-LANG2)
 pub enum AssemblyEvent { WindowFailed(StartError), Quit }
 pub struct Models { /* 비공개 */ }                                // Clone
@@ -99,9 +99,9 @@ pub enum StatusKind { Unsaved, Saving, SaveFailed, SettingsUnavailable, Settings
 pub struct StatusLine { pub kind: StatusKind, pub text: SharedString, pub tooltip: SharedString }
 impl StatusLine { pub fn new(kind: StatusKind, text: &str, tooltip: impl Into<SharedString>) -> StatusLine; pub const fn icon(&self) -> Icon; }
 pub struct StatusFrame { pub document: Vec<StatusLine>, pub settings: Option<StatusLine>, pub message: Option<StatusLine> }   // + Default
-pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine>;
-pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine>;
-pub fn more_text(more: usize) -> String;
+pub fn document_status_in(lang: UiLanguage, snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine>;
+pub fn settings_status_in(lang: UiLanguage, snapshot: &SettingsSnapshot) -> Option<StatusLine>;
+pub fn more_text_in(lang: UiLanguage, more: usize) -> String;
 
 // 알림(notices.rs)
 pub const NOTICES_MAX: usize = 100;                                // [출발점]
@@ -112,7 +112,7 @@ impl NoticeLog {
     pub fn new() -> NoticeLog;  pub fn push(&mut self, notice: Notice);
     pub fn len(&self) -> usize;  pub fn is_empty(&self) -> bool;  pub fn unseen(&self) -> usize;  pub fn dropped(&self) -> u64;
     pub fn notices(&self) -> impl Iterator<Item = (&Notice, bool)>;
-    pub fn shown(&self) -> Option<&Notice>;  pub fn mark_shown_seen(&mut self) -> bool;  pub fn line(&self) -> Option<StatusLine>;
+    pub fn shown(&self) -> Option<&Notice>;  pub fn mark_shown_seen(&mut self) -> bool;  pub fn line_in(&self, lang: UiLanguage) -> Option<StatusLine>;
 }
 
 // 물음과 실패의 낱말(text.rs). 글은 49.14
@@ -120,18 +120,17 @@ pub const CHANGED_ON_DISK_TITLE, CHANGED_ON_DISK_DETAIL: &str;  pub const CHANGE
 pub fn changed_on_disk_message_in(lang: UiLanguage, title: &str) -> String;
 pub const CHANGED_ON_DISK_RELOAD: usize = 0;  pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;  pub const CHANGED_ON_DISK_CANCEL: usize = 2;
 pub const UNKNOWN_VALUE: &str;
-pub fn changed_on_disk_message(title: &str) -> String;
 pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError>;
-pub fn io_text(failure: &IoFailure) -> String;  pub fn unknown_text(value: &impl Debug) -> String;
-pub fn open_error_text(error: &OpenError) -> String;
-pub fn open_failed_text(path: &Path, error: &OpenError) -> String;  pub fn reload_failed_text(path: &Path, error: &OpenError) -> String;
-pub fn create_failed_text(path: &Path, failure: &CreateFailure) -> String;  pub fn create_refused_text(path: &Path, error: &CreateError) -> String;
-pub fn save_cause_text(error: &SaveError) -> String;  pub fn save_error_text(error: &SaveError) -> String;
-pub fn folder_refused_text(path: &Path, error: &ProjectError) -> String;  pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String;
-pub fn app_folders_text(error: &FolderError) -> String;
-pub fn ui_state_fault_text(fault: &UiStateFault) -> String;  pub fn ui_state_load_text(load: &UiStateLoad) -> Option<String>;
-pub fn ui_state_save_failed_text(failure: &UiStateSaveFailure) -> String;
-pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(label: &str, error: &ShellError) -> String;
+pub fn io_text_in(lang: Language, failure: &IoFailure) -> String;  pub fn unknown_text_in(lang: Language, value: &impl Debug) -> String;   // Language: hbs_workspace의 다시 내보내기
+pub fn open_error_text_in(lang: Language, error: &OpenError) -> String;
+pub fn open_failed_text_in(lang: UiLanguage, path: &Path, error: &OpenError) -> String;  pub fn reload_failed_text_in(lang: UiLanguage, path: &Path, error: &OpenError) -> String;
+pub fn create_failed_text_in(lang: UiLanguage, path: &Path, failure: &CreateFailure) -> String;  pub fn create_refused_text_in(lang: UiLanguage, path: &Path, error: &CreateError) -> String;
+pub fn save_cause_text_in(lang: Language, error: &SaveError) -> String;  pub fn save_error_text_in(lang: UiLanguage, error: &SaveError) -> String;
+pub fn folder_refused_text_in(lang: UiLanguage, path: &Path, error: &ProjectError) -> String;  pub fn folder_failed_text_in(lang: UiLanguage, path: &Path, failure: &IoFailure) -> String;
+pub fn app_folders_text_in(lang: UiLanguage, error: &FolderError) -> String;
+pub fn ui_state_fault_text_in(lang: UiLanguage, fault: &UiStateFault) -> String;  pub fn ui_state_load_text_in(lang: UiLanguage, load: &UiStateLoad) -> Option<String>;
+pub fn ui_state_save_failed_text_in(lang: UiLanguage, failure: &UiStateSaveFailure) -> String;
+pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn menu_refused_text_in(lang: UiLanguage, label: &str, error: &ShellError) -> String;
 ```
 
 - **넓힘의 자리**(계획 G-14). `AppInputs`와 `Models`는 비공개 필드와 생성자, 접근자를 갖는다. 행 c2가 `with_pack_places`, `pack_places`, `registries()`, `analysis()`를 더해도 쓰는 쪽의 코드가 깨지지 않았다. `Assembly`의 상태는 비공개이고 접근자로만 읽는다.
@@ -300,29 +299,29 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 | 함수 | 글 |
 |---|---|
-| `io_text(f)` | 시스템의 글에서 앞뒤 공백을 지운 것. 비었으면 `시스템 오류 {code}`, 코드도 없으면 `ErrorKind`의 철자. 뜻을 읽지 않는다(ER-2) |
-| `unknown_text(v)` | `이 버전이 모르는 값 {v의 Debug}`(FB-2) |
-| `open_error_text` | `NotAbsolute` → `절대 경로가 아님`, `Io(f)` → `io_text(f)`, `InvalidUtf8 { valid_up_to }` → `UTF-8이 아님: {valid_up_to + 1}바이트째`, `TooLarge { bytes, limit }` → `한도를 넘음: {bytes}바이트, 한도 {limit}바이트`(ER-6), `LineTooLong { line, bytes, limit }` → `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트`(GD-21, 결정 21절의 5, S2-G7), `Buffer(EditError::Exhausted)` → `버퍼에 남은 번호가 없음`(다시 읽기에만 온다, 같은 결정, S2-G7), 그 밖의 `Buffer`와 모르는 갈래 → `unknown_text`(FB-2) |
-| `open_failed_text(p, e)` | `열지 못함: {p}: {open_error_text(e)}` |
-| `reload_failed_text(p, e)` | `다시 읽지 못함: {p}: {open_error_text(e)}` |
-| `create_failed_text(p, f)` | `만들지 못함: {p}: {원인}`. `Exists` → `그 자리에 파일이나 폴더가 있음`, `ParentMissing` → `부모 폴더가 없음`, `AlreadyOpen` → `이미 열린 문서`, `Io(f)` → `io_text(f)` |
-| `create_refused_text(p, e)` | `만들지 못함: {p}: 절대 경로가 아님` |
-| `save_cause_text` | `UnknownDocument` → `열려 있지 않은 문서`, `InProgress` → `저장이 이미 도는 중`, `ChangedOnDisk` → `디스크의 파일이 바뀜`, `Io { step, failure, leftover }` → 걸음(`Compare` → `파일을 견주지 못함`, `WriteTemporary` → `임시 파일을 쓰지 못함`, `Replace` → `파일을 바꾸지 못함`)`: {io_text}`, 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {io_text}`(`ux.md` 1, 4.7) |
-| `save_error_text` | `저장하지 못함: {save_cause_text}` |
-| `closed_save_failed_text(p, e)` | `저장하지 못함: {p}: {save_cause_text(e)}`. 쓰는 중에 닫힌 탭의 실패한 저장의 알림이다(49.5의 7, 꾸러미 S2-RF-G). 문서 항목이 보일 수 없으므로 `열지 못함: {p}: {원인}`의 꼴로 파일을 든다 [출발점] |
-| `folder_refused_text(p, e)` | `폴더를 열지 못함: {p}: {원인}`. `NotAbsolute` → `절대 경로가 아님`, `NoFolder` → `연 폴더 없음` |
-| `folder_failed_text(p, f)` | `폴더를 열지 못함: {p}: {io_text(f)}`(뿌리를 나열하지 못함) |
-| `app_folders_text` | `Unavailable` → `앱 폴더를 알 수 없음: 시스템 오류 {code}`, `NoCall` → `앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G7) |
-| 시작의 앱 폴더 알림(비공개 `app_folders_notice`, S2-G7) | `app_folders_text` 뒤에 `ux.md` 1의 둘째 원인의 꼴로 ` · {폴더}: {시스템의 글}`(`Unavailable`만. 폴더는 `Roaming AppData`, `Local AppData`. 시스템의 글이 비었으면 ` · {폴더}`). 설정 창의 배너의 둘째 줄과 같은 내용이다(결정 25절의 3) |
-| UI 상태의 둘째 원인(비공개, S2-G7) | 옮기지 못한 파일(`Rejected { kept_as: None }`)의 알림은 `ui_state_load_text` 뒤에 ` · {io_text(kept_aside_failure)}`. 실패한 쓰기(`SaveFailed(Io)`)의 알림은 `write_failure`가 있으면 `화면 상태를 저장하지 못함: {걸음}: {io_text}`와 남은 임시 파일의 ` · 남은 임시 파일 {경로}: {io_text}`(`save_cause_text`의 `Io`와 같은 꼴), 없으면 `ui_state_save_failed_text`(`hbs_workspace.md` 27.22, 27.23의 호출자의 의무) |
-| 조립이 거절을 받은 때(비공개, S2-G7) | 곧바로 거절된 다시 읽기 → `다시 읽지 못함: {경로}: {원인}`(원인은 `저장이 이미 도는 중`, `열려 있지 않은 문서`). 셸이 탭을 거절함 → `열지 못함: {경로}: {셸의 글}`. 명령이 돈 뒤의 실패(경로 창의 실패, 뷰의 거절, 창 닫기의 거절, 연 폴더가 없는 새로 고침) → `{명령 제목}: {원인}`(`menu_refused_text`의 꼴) |
-| `ui_state_fault_text` | `TooLarge` → `너무 큼: {size}바이트, 한도 {limit}바이트`, `Version` → `모르는 판 {found}`, `Malformed` → `{line}줄 {column}칸에서 읽지 못함` |
-| `ui_state_load_text` | `Missing`, `Loaded` → 없음. `NoFolder(e)` → `화면 상태를 읽지 못함: {app_folders_text(e)}`, `Unreadable(f)` → `화면 상태를 읽지 못함: {io_text(f)}`, `Rejected { kept_as: Some(p) }` → `화면 상태 파일을 쓰지 않음: {까닭}: {p}(으)로 옮김`, `kept_as: None` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음` |
-| `ui_state_save_failed_text` | `화면 상태를 저장하지 못함: {원인}`(계획 7.4의 6). `Io(f)` → `io_text(f)`, `PathNotUnicode(p)` → `유니코드가 아닌 경로 {p}` |
-| `layout_rejected_text(c)` | `창 배치를 되살리지 못함: {c}`. `c`는 셸의 글(`LayoutTextError`나 `StateError`의 `Display`) |
-| `menu_refused_text(l, e)` | `Unavailable { reason }` → `{l}: 쓸 수 없음({reason})`, 그 밖 → `{l}: {e의 Display}` |
-| `more_text(n)` | 0이면 빈 글, 아니면 ` 외 {n}건`(`ux.md` 1: "더 있으면 그 수") |
-| `StartError`의 `Display` | `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일이 표준 오류에 쓴다(49.3의 5). 설정 창이 열리지 않을 때의 알림도 `Window(t)`의 글이다(S2-G7) |
+| `io_text_in(lang, f)` | 시스템의 글에서 앞뒤 공백을 지운 것. 비었으면 `시스템 오류 {code}`, 코드도 없으면 `ErrorKind`의 철자. 뜻을 읽지 않는다(ER-2) |
+| `unknown_text_in(lang, v)` | `이 버전이 모르는 값 {v의 Debug}`(FB-2) |
+| `open_error_text_in` | `NotAbsolute` → `절대 경로가 아님`, `Io(f)` → `io_text_in(lang, f)`, `InvalidUtf8 { valid_up_to }` → `UTF-8이 아님: {valid_up_to + 1}바이트째`, `TooLarge { bytes, limit }` → `한도를 넘음: {bytes}바이트, 한도 {limit}바이트`(ER-6), `LineTooLong { line, bytes, limit }` → `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트`(GD-21, 결정 21절의 5, S2-G7), `Buffer(EditError::Exhausted)` → `버퍼에 남은 번호가 없음`(다시 읽기에만 온다, 같은 결정, S2-G7), 그 밖의 `Buffer`와 모르는 갈래 → `unknown_text_in`(FB-2) |
+| `open_failed_text_in(lang, p, e)` | `열지 못함: {p}: {open_error_text_in(lang, e)}` |
+| `reload_failed_text_in(lang, p, e)` | `다시 읽지 못함: {p}: {open_error_text_in(lang, e)}` |
+| `create_failed_text_in(lang, p, f)` | `만들지 못함: {p}: {원인}`. `Exists` → `그 자리에 파일이나 폴더가 있음`, `ParentMissing` → `부모 폴더가 없음`, `AlreadyOpen` → `이미 열린 문서`, `Io(f)` → `io_text_in(lang, f)` |
+| `create_refused_text_in(lang, p, e)` | `만들지 못함: {p}: 절대 경로가 아님` |
+| `save_cause_text_in` | `UnknownDocument` → `열려 있지 않은 문서`, `InProgress` → `저장이 이미 도는 중`, `ChangedOnDisk` → `디스크의 파일이 바뀜`, `Io { step, failure, leftover }` → 걸음(`Compare` → `파일을 견주지 못함`, `WriteTemporary` → `임시 파일을 쓰지 못함`, `Replace` → `파일을 바꾸지 못함`)`: {io_text_in}`, 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {io_text_in}`(`ux.md` 1, 4.7) |
+| `save_error_text_in` | `저장하지 못함: {save_cause_text_in}` |
+| `closed_save_failed_text_in(lang, p, e)` | `저장하지 못함: {p}: {save_cause_text_in(lang, e)}`. 쓰는 중에 닫힌 탭의 실패한 저장의 알림이다(49.5의 7, 꾸러미 S2-RF-G). 문서 항목이 보일 수 없으므로 `열지 못함: {p}: {원인}`의 꼴로 파일을 든다 [출발점] |
+| `folder_refused_text_in(lang, p, e)` | `폴더를 열지 못함: {p}: {원인}`. `NotAbsolute` → `절대 경로가 아님`, `NoFolder` → `연 폴더 없음` |
+| `folder_failed_text_in(lang, p, f)` | `폴더를 열지 못함: {p}: {io_text_in(lang, f)}`(뿌리를 나열하지 못함) |
+| `app_folders_text_in` | `Unavailable` → `앱 폴더를 알 수 없음: 시스템 오류 {code}`, `NoCall` → `앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G7) |
+| 시작의 앱 폴더 알림(비공개 `app_folders_notice`, S2-G7) | `app_folders_text_in` 뒤에 `ux.md` 1의 둘째 원인의 꼴로 ` · {폴더}: {시스템의 글}`(`Unavailable`만. 폴더는 `Roaming AppData`, `Local AppData`. 시스템의 글이 비었으면 ` · {폴더}`). 설정 창의 배너의 둘째 줄과 같은 내용이다(결정 25절의 3) |
+| UI 상태의 둘째 원인(비공개, S2-G7) | 옮기지 못한 파일(`Rejected { kept_as: None }`)의 알림은 `ui_state_load_text_in` 뒤에 ` · {io_text_in(lang, kept_aside_failure)}`. 실패한 쓰기(`SaveFailed(Io)`)의 알림은 `write_failure`가 있으면 `화면 상태를 저장하지 못함: {걸음}: {io_text_in}`와 남은 임시 파일의 ` · 남은 임시 파일 {경로}: {io_text_in}`(`save_cause_text_in`의 `Io`와 같은 꼴), 없으면 `ui_state_save_failed_text_in`(`hbs_workspace.md` 27.22, 27.23의 호출자의 의무) |
+| 조립이 거절을 받은 때(비공개, S2-G7) | 곧바로 거절된 다시 읽기 → `다시 읽지 못함: {경로}: {원인}`(원인은 `저장이 이미 도는 중`, `열려 있지 않은 문서`). 셸이 탭을 거절함 → `열지 못함: {경로}: {셸의 글}`. 명령이 돈 뒤의 실패(경로 창의 실패, 뷰의 거절, 창 닫기의 거절, 연 폴더가 없는 새로 고침) → `{명령 제목}: {원인}`(`menu_refused_text_in`의 꼴) |
+| `ui_state_fault_text_in` | `TooLarge` → `너무 큼: {size}바이트, 한도 {limit}바이트`, `Version` → `모르는 판 {found}`, `Malformed` → `{line}줄 {column}칸에서 읽지 못함` |
+| `ui_state_load_text_in` | `Missing`, `Loaded` → 없음. `NoFolder(e)` → `화면 상태를 읽지 못함: {app_folders_text_in(lang, e)}`, `Unreadable(f)` → `화면 상태를 읽지 못함: {io_text_in(lang, f)}`, `Rejected { kept_as: Some(p) }` → `화면 상태 파일을 쓰지 않음: {까닭}: {p}(으)로 옮김`, `kept_as: None` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음` |
+| `ui_state_save_failed_text_in` | `화면 상태를 저장하지 못함: {원인}`(계획 7.4의 6). `Io(f)` → `io_text_in(lang, f)`, `PathNotUnicode(p)` → `유니코드가 아닌 경로 {p}` |
+| `layout_rejected_text_in(lang, c)` | `창 배치를 되살리지 못함: {c}`. `c`는 셸의 글(같은 언어의 `LayoutTextError::text_in`, 또는 `StateError`의 `Display`) |
+| `menu_refused_text_in(lang, l, e)` | `Unavailable { reason }` → `{l}: 쓸 수 없음({reason})`, 그 밖 → `{l}: {e.text_in(lang)}` |
+| `more_text_in(lang, n)` | 0이면 빈 글, 아니면 ` 외 {n}건`(`ux.md` 1: "더 있으면 그 수") |
+| `StartError::message_in(lang)` | `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일이 표준 오류에 쓴다(49.3의 5). 설정 창이 열리지 않을 때의 알림도 `Window(t)`의 글이다(S2-G7) |
 | 실행 파일의 경로를 모름(`main.rs`의 비공개 상수, S2-G7) | `실행 파일의 경로를 알 수 없음: {오류의 글}`(49.3의 5) [출발점] |
 
 ## 49.15 보장, 호출자의 의무, 가정하면 안 되는 것
@@ -760,3 +759,9 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 - **오류.** 알림은 오류를 그대로 받아 창의 언어로 쓴다(`translated_notice`, `error_notice`). 원문 탭을 보이지 못한 까닭(`ShowFailed`), 판정 행의 줄을 찾지 못한 까닭(`LineMiss`), 5단계 명령의 실패(`StageFailure`, `PromptFailure`)는 두 언어의 글을 가진 값이다. 고정 어휘(`쓸 수 없음(이유)`, `사라짐`, `진행 중인 실행 없음`)는 `hbs_schema::language`의 선언된 짝에서 읽는다.
 - **실행 파일.** 시작 오류(`StartError::message_in`)와 실행 파일의 경로를 모를 때의 글은 설정을 읽기 전이므로 기본 언어인 영어로 쓴다.
 - **시험.** `tests\lang`은 표의 자리를 조립을 지나 그린 글(`hbs_ui::text_selector`)로 두 언어에서 읽는다. `tests\surface\one_language.rs`는 이 꾸러미의 범위 크레이트의 제품 원문에서 영어 짝이 없는 한국어 글을 찾는 장치다: 한국어 글은 영어 글 뒤의 둘째 피연산자이거나, 그런 자리에만 쓰는 상수의 값이거나, `english_` 짝 필드를 가진 필드의 값이어야 한다.
+
+### 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
+
+조립의 글은 그리는 창의 언어로 짓는다. 한국어를 고르던 언어 없는 함수(`document_status`, `settings_status`, `more_text`, `NoticeLog::line`, `changed_on_disk_message`, `open_failed_text` 같은 49.14의 문구 함수 모두)와 `StartError`의 한국어 `Display`(그래서 `std::error::Error`도)를 지웠다. 공개 표면은 `_in(UiLanguage, …)` 짝이고(작업공간에서 다시 내보내는 `io_text_in`, `unknown_text_in`, `open_error_text_in`, `save_cause_text_in`은 `hbs_workspace::Language`를 받는다), 49.14의 표는 그 한국어 판이다.
+
+컴파일러가 찾은, 한국어를 고르던 기본을 부르던 화면 경로는 이제 창의 언어를 준다: 벤치 닫기 검토의 두 언어 근거(`|_, ko| ko`를 쓰던 자리), 승인 대화상자와 연결 검토를 열지 못한 알림(셸과 모달 오류), 고르기 물음을 열지 못한 알림. 시험의 기대값은 한국어 판을 `tests/support`의 `korean` 모듈로 이름 붙여 읽는다.

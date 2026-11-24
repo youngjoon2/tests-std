@@ -133,7 +133,7 @@ fn the_log_shows_the_newest_unseen_notice_and_activation_shows_the_next() {
             "step {index}"
         );
         let line = log
-            .line()
+            .line_in(hbs_ui::UiLanguage::Korean)
             .map(|line| (line.kind, line.text.to_string(), line.tooltip.to_string()));
         let want = step
             .line
@@ -179,7 +179,7 @@ fn a_full_log_drops_the_oldest_notice_and_the_line_says_how_many_were_dropped() 
     );
     assert_eq!(log.unseen(), NOTICES_MAX - 1);
     assert_eq!(
-        log.line(),
+        log.line_in(hbs_ui::UiLanguage::Korean),
         Some(StatusLine::new(
             StatusKind::NoticeWarning,
             &format!("더 새 알림 외 {}건 · 버린 알림 2건", NOTICES_MAX - 2),

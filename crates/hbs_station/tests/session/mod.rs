@@ -69,6 +69,73 @@ async fn absent_engine_is_reported_with_the_configured_path(cx: &mut TestAppCont
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }
 
+/// Catches an engine start failure whose detail does not follow the screen's language
+/// (S7-LANG4, ACC-7.5): a file that is there and is no program does not start; the session
+/// ends with the client's error, worded in the language the screen passes, and a cause the
+/// client words itself (not the system's text of a launch) is in that language too.
+#[gpui::test]
+async fn a_failed_engine_start_is_worded_in_the_language_asked_for(cx: &mut TestAppContext) {
+    use hbs_engine_client::ClientError;
+    use hbs_schema::language::Language::{English, Korean};
+    let scratch = hbs_testkit::scratch_dir("station-spawn-failed");
+    let path = scratch.join("not-a-program.exe");
+    fs::write(&path, b"EXAMPLE: these bytes are no program.")
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let service = station(path.clone(), cx);
+    cx.executor().allow_parking();
+    let mut events = cx.events(&service);
+    service
+        .update(cx, |s, cx| s.start_session(cx))
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let reason = loop {
+        if let StationEvent::Changed(state) = events
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("model event stream closed"))
+            && let SessionState::Ended(SessionEnd::Unavailable(reason)) = &state.session
+        {
+            break reason.clone();
+        }
+    };
+    let EngineUnavailable::SpawnFailed {
+        path: observed,
+        error,
+    } = &reason
+    else {
+        panic!("{reason:?}")
+    };
+    assert_eq!(&**observed, path);
+    assert!(matches!(**error, ClientError::Launch(_)), "{error:?}");
+    for (lang, head) in [
+        (English, "Could not start engine: "),
+        (Korean, "엔진을 띄울 수 없음: "),
+    ] {
+        assert_eq!(
+            SessionEnd::Unavailable(reason.clone()).message_in(lang),
+            format!("{head}{}: {}", path.display(), error.detail_in(lang))
+        );
+    }
+    let worded = EngineUnavailable::SpawnFailed {
+        path: observed.clone(),
+        error: Arc::new(ClientError::NotReady),
+    };
+    assert_eq!(
+        worded.message_in(English),
+        format!(
+            "Could not start engine: {}: Control channel not ready",
+            path.display()
+        )
+    );
+    assert_eq!(
+        worded.message_in(Korean),
+        format!(
+            "엔진을 띄울 수 없음: {}: 제어 통로가 준비되지 않음",
+            path.display()
+        )
+    );
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
 #[gpui::test]
 async fn shutdown_crosses_ready_and_ending_before_observed_exit(cx: &mut TestAppContext) {
     if supervised("session::shutdown_crosses_ready_and_ending_before_observed_exit") {

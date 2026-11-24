@@ -58,14 +58,15 @@ pub use status::{
     STATUS_DOCUMENT, STATUS_ITEMS, STATUS_MESSAGE, STATUS_SAVE_FAILED, STATUS_SAVING,
     STATUS_SETTINGS, STATUS_SETTINGS_CHANGED_ON_DISK, STATUS_SETTINGS_FILE_ERROR,
     STATUS_SETTINGS_INVALID, STATUS_SETTINGS_NOT_STORED, STATUS_UNSAVED, StatusFrame, StatusKind,
-    StatusLine, document_status, more_text, settings_status,
+    StatusLine, document_status_in, more_text_in, settings_status_in,
 };
 pub use text::{
     CHANGED_ON_DISK_CANCEL, CHANGED_ON_DISK_CHOICES, CHANGED_ON_DISK_DETAIL,
     CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, CHANGED_ON_DISK_TITLE, UNKNOWN_VALUE,
-    app_folders_text, changed_on_disk_message, changed_on_disk_prompt, closed_save_failed_text,
-    create_failed_text, create_refused_text, folder_failed_text, folder_refused_text, io_text,
-    layout_rejected_text, menu_refused_text, open_error_text, open_failed_text, reload_failed_text,
-    save_cause_text, save_error_text, ui_state_fault_text, ui_state_load_text,
-    ui_state_save_failed_text, unknown_text,
+    app_folders_text_in, changed_on_disk_message_in, changed_on_disk_prompt,
+    closed_save_failed_text_in, create_failed_text_in, create_refused_text_in,
+    folder_failed_text_in, folder_refused_text_in, io_text_in, layout_rejected_text_in,
+    menu_refused_text_in, open_error_text_in, open_failed_text_in, reload_failed_text_in,
+    save_cause_text_in, save_error_text_in, ui_state_fault_text_in, ui_state_load_text_in,
+    ui_state_save_failed_text_in, unknown_text_in,
 };

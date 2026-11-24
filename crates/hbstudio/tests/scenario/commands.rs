@@ -131,7 +131,10 @@ fn without_the_analysis_the_completion_command_says_why(cx: &mut TestAppContext)
             ),
             (
                 NoticeLevel::Warning,
-                format!("편집기: 빠른 수정: {}", EditorError::NoFixUnderCaret)
+                format!(
+                    "편집기: 빠른 수정: {}",
+                    EditorError::NoFixUnderCaret.message_in(hbs_ui::UiLanguage::Korean)
+                )
             ),
         ]
     );

@@ -6,8 +6,8 @@
 mod part2;
 
 use gpui::{AppContext, EventEmitter, Focusable, Render, SharedString, TestAppContext};
-use hbs_ui::InputError;
 use hbs_ui::editor::{EditorError, EditorOptions, LineBreak};
+use hbs_ui::{InputError, UiLanguage};
 use hbs_view_source::{
     ERROR_UNKNOWN_DOCUMENT, NOTICE_TARGET_GONE, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK,
     SOURCE_INDENT_DEFAULT, SourceNotice, SourceServices, SourceView, SourceViewError,
@@ -16,7 +16,7 @@ use hbs_view_source::{
 use hbs_workspace::fixtures::{DOC_CRLF_BOM, DOC_LF, FILE_NAMES};
 use hbs_workspace::{DocumentEvent, Documents};
 
-use crate::support::{Scratch, SourceHarness};
+use crate::support::{InKorean, Scratch, SourceHarness};
 
 /// The kit errors the text tests run over: a refusal of the host, an input-core error and one
 /// with a value in its text.
@@ -44,15 +44,20 @@ fn the_three_options_are_values_the_kit_accepts() {
 
 #[test]
 fn a_notice_shows_the_kit_text_or_its_own() {
-    for error in KIT_ERRORS {
-        assert_eq!(SourceNotice::Rejected(error).to_string(), error.to_string());
+    for lang in [UiLanguage::English, UiLanguage::Korean] {
+        for error in KIT_ERRORS {
+            assert_eq!(
+                SourceNotice::Rejected(error).text(lang),
+                error.message_in(lang)
+            );
+        }
     }
     let kit_text = SharedString::from("글꼴이 이 글자를 그리지 못했습니다\r\n둘째 줄");
     assert_eq!(
-        SourceNotice::RenderFailed(kit_text.clone()).to_string(),
+        SourceNotice::RenderFailed(kit_text.clone()).korean(),
         kit_text.as_ref()
     );
-    assert_eq!(SourceNotice::TargetGone.to_string(), NOTICE_TARGET_GONE);
+    assert_eq!(SourceNotice::TargetGone.korean(), NOTICE_TARGET_GONE);
     assert_eq!(
         SourceViewEvent::Notice(SourceNotice::TargetGone),
         SourceViewEvent::Notice(SourceNotice::TargetGone)
@@ -62,17 +67,17 @@ fn a_notice_shows_the_kit_text_or_its_own() {
 #[test]
 fn an_error_shows_the_kit_text_or_its_own() {
     assert_eq!(
-        SourceViewError::UnknownDocument.to_string(),
+        SourceViewError::UnknownDocument.korean(),
         ERROR_UNKNOWN_DOCUMENT
     );
-    for error in KIT_ERRORS {
-        assert_eq!(
-            SourceViewError::Editor(error).to_string(),
-            error.to_string()
-        );
+    for lang in [UiLanguage::English, UiLanguage::Korean] {
+        for error in KIT_ERRORS {
+            assert_eq!(
+                SourceViewError::Editor(error).text_in(lang),
+                error.message_in(lang)
+            );
+        }
     }
-    fn is_error<T: std::error::Error>(_: &T) {}
-    is_error(&SourceViewError::UnknownDocument);
 }
 
 #[test]

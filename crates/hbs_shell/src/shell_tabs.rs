@@ -308,7 +308,7 @@ impl Shell {
         let selected = self.active_item().and_then(|item| self.strip_index(&item));
         self.center_strip.update(cx, |strip, cx| {
             if let Err(error) = strip.set_items(items, window, cx) {
-                panic!("checked center strip labels: {error}");
+                panic!("checked center strip labels: {error:?}");
             }
             if let Some(index) = selected
                 && let Err(error) = strip.set_selected(index, cx)
@@ -594,7 +594,7 @@ impl Shell {
         );
         let spec = match spec {
             Ok(spec) => spec,
-            Err(error) => panic!("the fixed confirmation for a checked title: {error}"),
+            Err(error) => panic!("the fixed confirmation for a checked title: {error:?}"),
         };
         let appearance = self.appearance.clone();
         let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));

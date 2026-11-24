@@ -45,7 +45,7 @@ fn marks(
             }
             let old = record
                 .input_text(&input.digest)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.message_in(crate::model_language(lang)))?
                 .ok_or(lang.label("Recorded input bytes unavailable", "기록 입력 바이트 없음"))?;
             let links = compare_lines(&old, &doc.text).map_err(|_| {
                 lang.label(

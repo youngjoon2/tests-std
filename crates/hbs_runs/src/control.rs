@@ -565,7 +565,7 @@ mod tests {
             (RunScope::Tag(tag), vec![], vec!["fast"]),
         ] {
             request.scope = scope;
-            let header = message(&request).unwrap_or_else(|error| panic!("request: {error}"));
+            let header = message(&request).unwrap_or_else(|error| panic!("request: {error:?}"));
             assert_eq!(header.selection.tests, tests);
             assert_eq!(header.selection.tags, tags);
             assert_eq!(header.tests.len(), 1);

@@ -77,7 +77,10 @@ fn a_pasted_line_break_is_refused_and_reported(cx: &mut TestAppContext) {
     assert_eq!(
         events.take(),
         [ExplorerEvent::FilterRejected(
-            InputError::Multiline.to_string().into()
+            // The harness draws in Korean: the field's refusal is in its window's language.
+            InputError::Multiline
+                .message_in(hbs_ui::UiLanguage::Korean)
+                .into()
         )]
     );
     let frame = h.frame();

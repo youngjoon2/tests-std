@@ -109,7 +109,7 @@ fn every_row_of_the_editor_keymap_does_what_its_action_does() {
         by_action
             .harness
             .update(|widget, window, cx| widget.perform(action, window, cx))
-            .unwrap_or_else(|error| panic!("{key}: perform({action:?}) returned {error}"));
+            .unwrap_or_else(|error| panic!("{key}: perform({action:?}) returned {error:?}"));
         let after_action = outcome(&mut by_action, &action_events);
         assert_eq!(after_key, after_action, "{key} and perform({action:?})");
         assert_ne!(

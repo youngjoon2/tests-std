@@ -984,7 +984,7 @@ pub struct ReplaceRequest { pub find: FindRequest, pub replacement: SharedString
 pub enum FindStatus { Hidden, EmptyQuery, Searching, NoMatch,
     Matches { active: usize, total: usize, complete: bool } }                   // + Copy, Default = Hidden
 pub enum EditorError { Input(InputError), Overlap, InvalidMatch { index: usize }, PositionOutOfRange,
-    Stale, Options, NoCommentPrefix, Refused, SourceChanged, TooManyMatches, ClipboardNul }   // + Copy, Display, Error
+    Stale, Options, NoCommentPrefix, Refused, SourceChanged, TooManyMatches, ClipboardNul }   // + Copy. 글은 message_in(언어)(S7-LANG4)
 pub enum EditorEvent { SelectionChanged(Selection), FindRequested(FindRequest), FindClosed,
     ReplaceRequested(ReplaceRequest), Rejected(EditorError), RenderFailed(SharedString) }
 
@@ -1602,7 +1602,7 @@ pub struct PickerItem { pub id: SharedString, pub label: SharedString, pub detai
     pub hint: Option<SharedString>, pub matches: Vec<Range<usize>>, pub disabled_reason: Option<SharedString> }
 impl PickerItem { pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> PickerItem; }
 pub enum PickerItemFault { Multiline, MissingDisabledReason, ReversedRange, OutsideLabel, CharacterBoundary, RangeOrder }   // + Copy
-pub enum PickerError { Item { index: usize, fault: PickerItemFault } }                       // + Copy, Display, Error
+pub enum PickerError { Item { index: usize, fault: PickerItemFault } }                       // + Copy. 글은 text_in(언어)(S7-LANG4)
 pub enum PickerAction { Next, Previous, PageDown, PageUp, Confirm, Dismiss }                 // + Copy
 pub const PICKER_KEYMAP: [(&str, PickerAction); 6];
 pub enum PickerEvent { QueryChanged(SharedString), Confirmed { index: usize, id: SharedString }, Dismissed,
@@ -1727,7 +1727,7 @@ pub struct TableColumn { pub id: SharedString, pub title: SharedString, pub widt
 pub struct TableColumns { /* 비공개: 검사한 열 */ }                              // Clone, Debug, PartialEq만
 impl TableColumns { pub fn new(columns: Vec<TableColumn>) -> Result<TableColumns, TableError>; pub fn as_slice(&self) -> &[TableColumn]; }
 pub enum TableError { NoColumns, EmptyTitle { index: usize }, DuplicateColumn { index: usize }, Width { index: usize },
-    RowOutOfRange { row: usize, count: usize } }                                // + Copy, Display, Error
+    RowOutOfRange { row: usize, count: usize } }                                // + Copy. 글은 message_in(언어)(S7-LANG4)
 pub enum TableEvent { Selected { row: usize }, Activated { row: usize } }
 pub struct TableFrame { pub constructed_rows: usize, pub header: Option<Bounds<Pixels>>, pub columns: Vec<Bounds<Pixels>>,
     pub rows: Vec<(usize, Bounds<Pixels>)>, pub selected: Option<usize>, pub viewport: Option<Bounds<Pixels>>, pub empty: bool }   // + Default
@@ -1787,7 +1787,7 @@ pub trait TreeSource {                                                          
     fn parent(&self, index: usize) -> Option<usize>;                            // 한 단계 얕은 가장 가까운 앞 행. 깊이 0은 None
 }
 pub enum TreeError { DuplicateId { index: usize }, DepthJump { index: usize }, EmptyLabel { index: usize },
-    MissingRow { index: usize }, WrongParent { index: usize }, UnknownId }      // + Copy, Display, Error
+    MissingRow { index: usize }, WrongParent { index: usize }, UnknownId }      // + Copy. 글은 message_in(언어)(S7-LANG4)
 pub enum TreeEvent { Selected { id: SharedString }, ToggleRequested { id: SharedString, expand: bool }, Activated { id: SharedString } }
 pub struct TreeRowFrame { pub index: usize, pub label: Option<SharedString>, pub detail: Option<SharedString>, pub icon: Option<Icon>, pub bounds: Bounds<Pixels>, pub depth: u16, pub expanded: Option<bool>, pub selected: bool,
     pub fault: Option<TreeError> }
@@ -1835,7 +1835,7 @@ impl Tree {
   5. `EmptyLabel { index }`: 이름이 비었거나 공백뿐이다(1단계와 같다).
 - **걸린 행.** 검사에 걸린 행은 **숨기지도 고쳐 그리지도 않는다**(AGENTS 2절). 원천이 준 그 자리에,
   원천이 준 깊이, 갈매기 표시, 아이콘, 이름(비었어도 그대로)으로 그리고, 이름 뒤에 결함의 글
-  (`TreeError`의 `Display`)을 `Icon::Error`와 `error` 토큰으로 붙인다. 색만이 신호가 아니다. 행이
+  (창의 언어의 `TreeError::message_in`, S7-LANG4)을 `Icon::Error`와 `error` 토큰으로 붙인다. 색만이 신호가 아니다. 행이
   없는 자리(`MissingRow`)는 깊이 0의 잎으로 그리고 결함의 글만 있다. `frame().rows`의 그 행에
   `fault`가 있다.
   - 걸린 행은 **누구에게도 이름으로 알리지 않는다**: 그 행의 식별은 그 행을 가리키지 않을 수 있다.
@@ -1933,7 +1933,7 @@ impl ModalSpec {
     pub fn title(&self) -> &str; pub fn message(&self) -> &str; pub fn detail(&self) -> Option<&str>;
     pub fn choices(&self) -> &[SharedString]; pub fn initial(&self) -> usize; pub fn cancel(&self) -> usize;
 }
-pub enum ModalError { NoChoices, TooManyChoices, EmptyText, IndexOutOfRange }   // + Copy, Display, Error
+pub enum ModalError { NoChoices, TooManyChoices, EmptyText, IndexOutOfRange }   // + Copy. 글은 text_in·detail_in(언어)(S7-LANG4)
 pub struct ModalChosen { pub index: usize }
 pub struct ModalFrame { pub bounds: Option<Bounds<Pixels>>, pub choices: Vec<Bounds<Pixels>>, pub focused: Option<usize> }   // + Default
 pub struct Modal { /* 비공개 */ }   // EventEmitter<ModalChosen>, Focusable, Render
@@ -1988,7 +1988,7 @@ pub struct TabCloseRequested { pub index: usize }
 pub struct TabFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub selected: bool,
     pub dirty_mark: Option<Bounds<Pixels>>, pub close_mark: Option<Bounds<Pixels>> }      // Some = 그 프레임에 그림
 pub struct TabStripFrame { pub tabs: Vec<TabFrame>, pub dirty_before: bool, pub dirty_after: bool }   // + Default
-pub enum TabItemError { EmptyLabel { index: usize } }                           // + Copy, Display, Error
+pub enum TabItemError { EmptyLabel { index: usize } }                           // + Copy. 글은 message_in(언어)(S7-LANG4)
 pub const TAB_DIRTY_TOOLTIP: UiPhrase;                // "Unsaved" / "저장 안 됨" (ux.md 3)
 pub const TAB_CLOSE_TOOLTIP: UiPhrase;                // "Close" / "닫기"
 pub const TAB_PREVIOUS_TOOLTIP: UiPhrase;             // "Previous tab" / "이전 탭"
@@ -2845,5 +2845,5 @@ pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 ```
 
 - **그린 글의 선택자.** 키트가 그리는 고정 문구, 툴팁의 글, 글 단추(아이콘만 있는 단추는 빼고), 비어 있는 입력 칸의 자리 문구, 고르기 목록의 행과 이유는 `text_selector(글)`을 디버그 선택자로 단다. 창 없는 시험은 `debug_bounds`로 그 글이 마지막 프레임에 그려졌는지 읽는다. 상태 표(`StatusLabel`)는 지금처럼 `status:{아이콘}:{글}`이다. 탭은 `tab:{라벨}`, 탭의 닫기 표시는 `tab-close:{라벨}`을 단다.
-- **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. `Display`는 한국어다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다.
+- **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, `PickerError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다. 한국어를 고르던 이들의 `Display`(그래서 `std::error::Error`도)와 `debug_display::manual_outcome(word)`를 지웠다(S7-LANG4): 기본 언어는 없고 부르는 쪽이 `manual_outcome_in(언어, word)`처럼 창의 언어를 준다. 트리의 걸린 행이 그리는 결함의 글도 창의 언어다. 견본 창(`examples/gallery`)은 제품 화면이 아니고 자기 글이 한국어라 `PAGE_LANGUAGE`(한국어)를 이름 붙여 준다.
 - **고정 어휘.** 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절에 든 것(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)이 선언된 짝과 같은지는 `hbstudio`의 시험이 본다.

@@ -76,11 +76,6 @@ impl BreakpointError {
         }
     }
 }
-impl std::fmt::Display for BreakpointError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message_in(crate::Language::Korean))
-    }
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BreakpointTarget {
     Pending,
@@ -91,9 +86,6 @@ pub enum BreakpointTarget {
     Lost,
 }
 impl BreakpointTarget {
-    pub fn reason(&self) -> Option<&'static str> {
-        self.reason_in(crate::Language::Korean)
-    }
     pub fn reason_in(&self, lang: crate::Language) -> Option<&'static str> {
         match self {
             Self::Pending => {

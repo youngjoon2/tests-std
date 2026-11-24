@@ -46,22 +46,30 @@ pub(crate) struct ItemState {
     pub unshowable: Option<SharedString>,
 }
 
-/// Why every control is off (49.5 "꺼진 컨트롤"): `찾는 중` before the first read ends,
-/// `설정 파일 오류` for a file that cannot be used; `None` otherwise.
-pub(crate) fn file_reason(file: &SettingsFile) -> Option<&'static str> {
-    file_reason_in(hbs_ui::UiLanguage::Korean, file)
+/// Why every control is off (49.5 "꺼진 컨트롤"), in no language: the first read has not
+/// ended, or the file cannot be used; `None` otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileOff {
+    NotRead,
+    Unusable,
 }
-fn file_reason_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<&'static str> {
+pub(crate) fn file_off(file: &SettingsFile) -> Option<FileOff> {
     match file {
-        SettingsFile::NotRead => Some(lang.label("Searching", SETTINGS_PENDING)),
+        SettingsFile::NotRead => Some(FileOff::NotRead),
         SettingsFile::NoFolder(_)
         | SettingsFile::Broken(_)
         | SettingsFile::Unreadable(_)
-        | SettingsFile::TooLarge { .. } => {
-            Some(lang.label("Settings file error", SETTINGS_FILE_ERROR))
-        }
+        | SettingsFile::TooLarge { .. } => Some(FileOff::Unusable),
         SettingsFile::Missing | SettingsFile::Read => None,
     }
+}
+/// The reason of [`file_off`] in the window's language: `찾는 중` before the first read ends,
+/// `설정 파일 오류` for a file that cannot be used.
+fn file_reason_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<&'static str> {
+    file_off(file).map(|off| match off {
+        FileOff::NotRead => lang.label("Searching", SETTINGS_PENDING),
+        FileOff::Unusable => lang.label("Settings file error", SETTINGS_FILE_ERROR),
+    })
 }
 
 /// The word of a theme mode in the file (`THEME_MODE_WORDS`). The match is exhaustive: the

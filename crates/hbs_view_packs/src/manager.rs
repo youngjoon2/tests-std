@@ -30,7 +30,8 @@ impl Controls {
                         && !c.id.read(cx).value().is_empty()
                         && let Err(e) = c.id.update(cx, |f, cx| f.set_value("", w, cx))
                     {
-                        p.message = Some(e.to_string().into());
+                        let lang = p.look.read(cx).snapshot().language;
+                        p.message = Some(e.message_in(lang).into());
                         cx.notify();
                     }
                 }

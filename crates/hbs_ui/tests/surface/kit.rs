@@ -45,6 +45,10 @@ fn blank(cx: &mut TestAppContext) -> Harness<Blank> {
 }
 
 /// Each text is not empty, contains `index` and differs from the others.
+/// The two screen languages, for the kit's errors that have no default language (S7-LANG4).
+const LANGUAGES: [hbs_ui::UiLanguage; 2] =
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+
 fn assert_messages(texts: &[String], index: &str) {
     for text in texts {
         assert!(!text.is_empty() && text.contains(index), "{text:?}");
@@ -81,7 +85,7 @@ fn a_picker_item_error_names_the_item_and_its_fault() {
         PickerItemFault::RangeOrder,
     ]
     .into_iter()
-    .map(|fault| PickerError::Item { index: 7, fault }.to_string())
+    .flat_map(|fault| LANGUAGES.map(|lang| PickerError::Item { index: 7, fault }.text_in(lang)))
     .collect();
     assert_messages(&texts, "7");
 }
@@ -196,15 +200,17 @@ fn a_table_error_names_its_column_or_row() {
         TableError::RowOutOfRange { row: 4, count: 3 },
     ]
     .iter()
-    .map(ToString::to_string)
+    .flat_map(|error| LANGUAGES.map(|lang| error.message_in(lang)))
     .collect();
     assert_messages(&columns, "4");
-    assert!(
-        TableError::RowOutOfRange { row: 4, count: 3 }
-            .to_string()
-            .contains('3')
-    );
-    assert!(!TableError::NoColumns.to_string().is_empty());
+    for lang in LANGUAGES {
+        assert!(
+            TableError::RowOutOfRange { row: 4, count: 3 }
+                .message_in(lang)
+                .contains('3')
+        );
+        assert!(!TableError::NoColumns.message_in(lang).is_empty());
+    }
 }
 
 #[gpui::test]
@@ -245,10 +251,12 @@ fn a_tree_error_names_its_row() {
         TreeError::WrongParent { index: 5 },
     ]
     .iter()
-    .map(ToString::to_string)
+    .flat_map(|error| LANGUAGES.map(|lang| error.message_in(lang)))
     .collect();
     assert_messages(&rows, "5");
-    assert!(!TreeError::UnknownId.to_string().is_empty());
+    for lang in LANGUAGES {
+        assert!(!TreeError::UnknownId.message_in(lang).is_empty());
+    }
 }
 
 #[gpui::test]
@@ -319,7 +327,7 @@ fn every_modal_error_has_its_own_text() {
         ModalError::IndexOutOfRange,
     ]
     .iter()
-    .map(ToString::to_string)
+    .flat_map(|error| LANGUAGES.map(|lang| error.detail_in(lang)))
     .collect();
     assert_messages(&texts, "");
 }
@@ -494,11 +502,13 @@ fn a_new_tab_item_is_clean_not_closable_and_without_a_tooltip() {
 
 #[test]
 fn a_tab_item_error_names_the_item() {
-    assert!(
-        TabItemError::EmptyLabel { index: 6 }
-            .to_string()
-            .contains('6')
-    );
+    for lang in LANGUAGES {
+        assert!(
+            TabItemError::EmptyLabel { index: 6 }
+                .message_in(lang)
+                .contains('6')
+        );
+    }
 }
 
 #[gpui::test]

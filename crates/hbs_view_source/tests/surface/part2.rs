@@ -8,6 +8,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::support::InKorean;
+use crate::support::korean::{
+    completion_menu_item, count_text, finding_mark, item_note, layer_name, layer_reason_text,
+    outline_rows, pack_note_text, pack_state_word, quick_fix_menu_item, quick_fix_title,
+    severity_label, stale_text, strip_items, unavailable_text, unsaved_inputs_text,
+};
 use gpui::{AppContext, Focusable, TestAppContext};
 use hbs_catalog::PackState;
 use hbs_schema::Severity;
@@ -18,10 +24,7 @@ use hbs_view_source::fixtures::scenario::expected_token_table;
 use hbs_view_source::{
     CompletionUnavailable, HELP_NOT_GIVEN, ITEM_PACK_UNKNOWN, NO_ANALYSIS, OUTLINE_NO_ANALYSIS,
     OutlineView, SEVERITY_LABELS, STRIP_PENDING, SourceNotice, SourceServices, SourceView,
-    StripItem, StripKind, completion_menu_item, count_text, finding_mark, item_note, layer_name,
-    layer_reason_text, mark_style, offers_fix, outline_rows, pack_note_text, pack_state_word,
-    quick_fix_menu_item, quick_fix_title, severity_label, stale_text, strip_items, token_kind,
-    unavailable_text, unsaved_inputs_text,
+    StripItem, StripKind, mark_style, offers_fix, token_kind,
 };
 use hbs_workspace::fixtures::{AnalysisExample, analysis_example};
 use hbs_workspace::{
@@ -287,7 +290,7 @@ fn a_profile_that_cannot_be_used_reads_by_its_cause() {
         SourceNotice::CompletionUnavailable(CompletionUnavailable::Refused(
             AnalysisError::Unavailable(reason),
         ))
-        .to_string()
+        .korean()
     };
     assert_eq!(
         refused(not_text),
@@ -447,7 +450,7 @@ fn the_outline_rows_are_the_entries_with_their_labels() {
 /// Catches a part-2 notice whose text is not the contract's.
 #[test]
 fn the_part2_notices_have_their_text() {
-    let unavailable = |why| SourceNotice::CompletionUnavailable(why).to_string();
+    let unavailable = |why| SourceNotice::CompletionUnavailable(why).korean();
     assert_eq!(
         unavailable(CompletionUnavailable::NoAnalysis),
         "완성: 쓸 수 없음(분석이 이어지지 않음)"
@@ -474,15 +477,15 @@ fn the_part2_notices_have_their_text() {
         "완성: 쓸 수 없음(문서가 열려 있지 않음)"
     );
     assert_eq!(
-        SourceNotice::FixRefused(FixRefusal::NotOfThisDocument).to_string(),
+        SourceNotice::FixRefused(FixRefusal::NotOfThisDocument).korean(),
         "빠른 수정: 쓸 수 없음(이 문서의 진단이 아님)"
     );
     assert_eq!(
-        SourceNotice::FixRefused(FixRefusal::NoFix).to_string(),
+        SourceNotice::FixRefused(FixRefusal::NoFix).korean(),
         "빠른 수정: 쓸 수 없음(수정 없음)"
     );
     assert_eq!(
-        SourceNotice::FixStale.to_string(),
+        SourceNotice::FixStale.korean(),
         "빠른 수정: 쓸 수 없음(분석이 낡음)"
     );
 }

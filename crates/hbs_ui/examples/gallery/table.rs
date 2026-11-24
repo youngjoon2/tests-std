@@ -30,7 +30,9 @@ pub(crate) fn build(
         Ok(columns) => cx
             .new(|cx| TablePage::new(columns, appearance, tab_base, cx))
             .into(),
-        Err(error) => cx.new(|_| Refused(error.to_string().into())).into(),
+        Err(error) => cx
+            .new(|_| Refused(error.message_in(crate::PAGE_LANGUAGE).into()))
+            .into(),
     }
 }
 

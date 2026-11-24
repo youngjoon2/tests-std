@@ -37,7 +37,7 @@ use crate::items::{
 };
 use crate::keymap::{Close, FocusSearch, SETTINGS_CONTEXT};
 use crate::prepare::{
-    ItemState, Send, banners, field_refusal, file_reason, font_in_use, item_frame, parse_text,
+    ItemState, Send, banners, field_refusal, file_off, font_in_use, item_frame, parse_text,
     placeholder, shown_text, visible_items,
 };
 use crate::text::{
@@ -187,10 +187,10 @@ fn word_candidates(control: SettingsControl) -> Vec<ComboBoxCandidate> {
 /// A kit call with a fixed text of this crate (a placeholder, the mode words): the kit refuses
 /// only a text with a line break, which these have none of (the settings tests draw every
 /// one of them).
-fn fixed<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
+fn fixed<T, E: std::fmt::Debug>(result: Result<T, E>, what: &str) -> T {
     match result {
         Ok(value) => value,
-        Err(error) => panic!("the kit refused the settings view's fixed {what}: {error}"),
+        Err(error) => panic!("the kit refused the settings view's fixed {what}: {error:?}"),
     }
 }
 
@@ -423,6 +423,7 @@ impl SettingsView {
     ) {
         let snapshot = Arc::clone(&self.snapshot);
         let settings = self.services.settings.clone();
+        let language = self.appearance.read(cx).snapshot().language;
         let control = &mut self.controls[index];
         let key = control.item.key;
         let value = &snapshot.values[key.index()];
@@ -439,7 +440,7 @@ impl SettingsView {
                 .cloned(),
             _ => None,
         };
-        let off = file_reason(&snapshot.file).is_some();
+        let off = file_off(&snapshot.file).is_some();
         let input = control.input.clone();
         let shown = shown_text(value);
         let (focused, composing) = {
@@ -474,13 +475,14 @@ impl SettingsView {
                     // break): the field is emptied and the control says why it is off. The
                     // kit's `Rejected` of this call is the view's, not the user's.
                     control.own_refusals += 1;
-                    control.state.unshowable = Some(SharedString::from(error.to_string()));
+                    control.state.unshowable = Some(SharedString::from(error.message_in(language)));
                     control.placed = SharedString::default();
                     if let Err(error) =
                         input.update(cx, |field, cx| field.set_value("", window, cx))
                     {
                         control.own_refusals += 1;
-                        control.state.unshowable = Some(SharedString::from(error.to_string()));
+                        control.state.unshowable =
+                            Some(SharedString::from(error.message_in(language)));
                     }
                 }
             }
@@ -712,7 +714,7 @@ impl SettingsView {
     ) {
         let item = self.controls[index].item;
         let key = item.key;
-        if file_reason(&self.snapshot.file).is_some()
+        if file_off(&self.snapshot.file).is_some()
             || self.controls[index].state.unshowable.is_some()
         {
             // The control is off.
@@ -778,7 +780,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if file_reason(&self.snapshot.file).is_some() {
+        if file_off(&self.snapshot.file).is_some() {
             return;
         }
         let control = self.controls[index].item.control;
@@ -793,7 +795,7 @@ impl SettingsView {
     /// `-` or `+`: one less or one more than the size in use (49.5).
     fn step(&mut self, index: usize, up: bool, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.controls[index].item.key;
-        if file_reason(&self.snapshot.file).is_some() {
+        if file_off(&self.snapshot.file).is_some() {
             return;
         }
         let Some(size) = font_in_use(key, &self.snapshot.values[key.index()]) else {
@@ -813,7 +815,7 @@ impl SettingsView {
     /// `기본값으로`: the key is reset; it ends a refusal (49.5).
     fn reset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.controls[index].item.key;
-        if file_reason(&self.snapshot.file).is_some()
+        if file_off(&self.snapshot.file).is_some()
             || matches!(self.snapshot.values[key.index()], SettingState::Unset)
         {
             return;

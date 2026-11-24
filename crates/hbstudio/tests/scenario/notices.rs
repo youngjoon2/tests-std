@@ -61,8 +61,9 @@ fn a_fix_of_a_stale_analysis_is_a_warning(cx: &mut TestAppContext) {
     scratch.finish();
 }
 
-/// Catches an outline refusal that is not a notice, or not a warning: an analysis whose outline
-/// the kit's tree refuses at the caret's row (a depth jump) is told in the log.
+/// Catches an outline refusal that is not a notice, not a warning, or not in the window's
+/// language (the tree's refusal was Korean in an English window before S7-LANG4): an analysis
+/// whose outline the kit's tree refuses at the caret's row (a depth jump) is told in the log.
 #[gpui::test]
 fn the_outline_panels_refusal_is_a_warning(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-notice-outline");
@@ -100,7 +101,9 @@ fn the_outline_panels_refusal_is_a_warning(cx: &mut TestAppContext) {
         notices(&h),
         vec![(
             NoticeLevel::Warning,
-            TreeError::DepthJump { index: 3 }.to_string()
+            // The window draws in English (the default): the panel's refusal is in that
+            // language, not in Korean (S7-LANG4).
+            TreeError::DepthJump { index: 3 }.message_in(hbs_ui::UiLanguage::English)
         )]
     );
     drop(h);
