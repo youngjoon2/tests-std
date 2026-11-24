@@ -303,7 +303,7 @@ pub enum ImportRead { File { path: PathBuf, file: InputFile }, Missing, CaseMism
     NotText { path: PathBuf, valid_up_to: usize, excerpt: Option<Box<Excerpt>> },
     PathForm { text: String }, Unreadable { path: PathBuf, detail: String } }
 pub fn read_import(importing_file: &Path, written: &str) -> ImportRead;                           // 23절
-#[non_exhaustive] pub enum FileKind { Test, DutProfile, SimModel, Bench, Project, PackManifest, TypeFile, Other }
+#[non_exhaustive] pub enum FileKind { Test, TestCsv, DutProfile, SimModel, Bench, Project, PackManifest, CsvMap, TypeFile, DriverDescriptor, Other }
 pub fn kind_of(path: &Path) -> FileKind;                                                          // 진짜. 24절
 
 // ---- 앱 자리 (계약 변경 S2-C4) ----
@@ -528,6 +528,8 @@ ELF와 Intel HEX는 내용으로 알아본다. 파일 이름은 보지 않는다
 | `hbstudio.toml` | `Project` |
 | `pack.toml` | `PackManifest` |
 | `*.hbt` | `Test` |
+| `*.csv` | `TestCsv` |
+| `csv-map.toml` | `CsvMap` |
 | `*.dut.toml` | `DutProfile` |
 | `*.sim.toml` | `SimModel` |
 | `*.bench.toml` | `Bench` |
@@ -862,12 +864,12 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 
 3단계 안전 관문의 I4다(N 계획 OD-36 (a), 부록 1 1.7절 CS-b의 2, 설계 4장 "신뢰와 안전"). 2단계에는 제품 자리의 팩을 확인하는 길이 없어 std가 언제나 `ProductUnverified`였다(`hbs_catalog.md` 23.3절). 이 절이 그 길이다. 표면은 14절의 "제품 팩 확인"이다. 진짜 본문이다.
 
-- **기대 표.** 이 판의 제품이 싣는 `std 0.4.0` 한 줄이다. 팩 지문은 `sha256:ac5f4157d97700a071b3e2e0928c4d31295f23a64acd58c48f620ddd34f98f87`다. 파일별 원문과 팩 지문은 `fixtures/s4/transport/std.digests`에 있다. 동결 입력 `std 0.3.0`은 `fixtures/s4/frozen-product/packs`에 보존한다. 그 판과 지문은 현재 제품의 확인을 받지 않는다.
+- **기대 표.** 이 판의 제품이 싣는 `std 0.5.0` 한 줄이다. 팩 지문은 `sha256:1fd7237f25d2a529642e707bd1bc27d499e847a994996ea5ea6f2cccccfddfbc`다. 파일별 원문과 팩 지문은 `fixtures/s7/csv/std.digests`에 있다. 동결 입력 `std 0.3.0`은 `fixtures/s4/frozen-product/packs`에 보존한다. 그 판과 지문은 현재 제품의 확인을 받지 않는다.
 - **함수 하나.** `product_state(id, version, digest)`는 표의 한 줄이 그 id, 판(`major.minor.patch`), 팩 다이제스트를 바이트로 모두 가질 때만 `Product`이고, 그 밖은 `ProductUnverified`다. `digest`가 `None`(나열된 파일 가운데 읽지 못한 것이 있다)이면 `ProductUnverified`다. 자리의 경로, 폴더와 파일의 이름, 서명은 보지 않는다.
 - **부르는 곳.** `load_registry`가 제품 자리의 팩마다 부르고, 그 답이 그 팩의 상태다(29.1절의 4). `states`는 제품 자리의 팩에 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 명령줄(`hbs_cli`의 적재)과 앱(`hbs_workspace`의 레지스트리 공급)이 그 적재기로 레지스트리를 지으므로 같은 std에 같은 상태다(HB-20, views R-8, T-7). 둘째 구현은 없다. 사용자 자리와 프로젝트 자리의 팩에는 부르지 않는다: 그 팩은 제품이 아니다.
 - **상태가 뜻하는 것.** `Product`는 허용이 필요 없는 상태다(`hbs_catalog.md` 23.3절). `ProductUnverified`를 프로세스 시작(그 팩의 드라이버)과 무장에서 받지 않는 것은 엔진과 호스트의 몫이다(S3-N2, S3-N4l. N 계획 OD-36 (a)): 시뮬레이션 실행은 2단계처럼 받는다(팩 프로세스가 없다).
 
-**시험**(`tests/product_check`). 손 파일 일곱의 지문, 현재 제품 판·팩 지문, 이전 제품 판의 거부를 검사한다. 함수: 표의 값이면 `Product`, 판(`0.3.1`, `0.2.0`), id(`std2`), 다이제스트가 다르거나 다이제스트가 없으면 `ProductUnverified`. 적재기: 저장소의 제품 자리의 std가 `Product`, 한글과 빈칸이 든 스크래치 자리에 둔 사본도 `Product`이고, 나열된 파일 하나에 한 바이트를 더하거나, 매니페스트의 판을 바꾸거나, 다른 id로 두면 `ProductUnverified`다. 수정 회차: 한 바이트를 바꾼 사본은 `states`가 `std`를 `Product`, `Enabled`, `Changed`, `Development`로 이름 지어도 `ProductUnverified`이고, 바꾸지 않은 사본은 `states`가 `NotEnabled`로 이름 지어도 `Product`다(`no_state_given_stands_in_for_the_check_of_a_product_pack`).
+**시험**(`tests/product_check`). 손 파일 여덟의 지문, 현재 제품 판·팩 지문, 이전 제품 판의 거부를 검사한다. 함수: 표의 값이면 `Product`, 판(`0.3.1`, `0.2.0`), id(`std2`), 다이제스트가 다르거나 다이제스트가 없으면 `ProductUnverified`. 적재기: 저장소의 제품 자리의 std가 `Product`, 한글과 빈칸이 든 스크래치 자리에 둔 사본도 `Product`이고, 나열된 파일 하나에 한 바이트를 더하거나, 매니페스트의 판을 바꾸거나, 다른 id로 두면 `ProductUnverified`다. 수정 회차: 한 바이트를 바꾼 사본은 `states`가 `std`를 `Product`, `Enabled`, `Changed`, `Development`로 이름 지어도 `ProductUnverified`이고, 바꾸지 않은 사본은 `states`가 `NotEnabled`로 이름 지어도 `Product`다(`no_state_given_stands_in_for_the_check_of_a_product_pack`).
 
 **보장.** 표에 없는 팩, 표와 한 바이트라도 다른 팩은 `Product`가 되지 않고, `states`가 무엇을 말하든 그렇다(`Enabled`도 되지 않는다). 같은 바이트는 어느 PC의 어느 제품 자리에서도 같은 답이다.
 
@@ -978,7 +980,7 @@ pub enum SaveFailure {
 |---|---|---|---|
 | fmt | Unchanged { 읽은 바이트, Refuse } | ChangedOnDisk(missing), 다시 만들지 않음 | 바이트가 같을 때만 저장 |
 | 편집기 IfUnchanged | Unchanged { 마지막 읽거나 쓴 바이트, Create } | 새로 저장 | 바이트가 같을 때만 저장 |
-| 새 문서 첫 저장 | Absent | 새로 저장 | ChangedOnDisk(그 판) |
+| 새 문서 첫 저장·새 파일 가져오기·내보내기 | Absent | 새로 게시. 비교 뒤 게시 전에 생긴 대상은 Step(Replace, AlreadyExists) | ChangedOnDisk(그 판) |
 | 편집기 덮어쓰기 | Seen(사용자가 본 판) | 본 판도 missing일 때만 저장 | 전체 판이 같을 때만 저장 |
 | PC 저장, 설정·UI 상태의 명시적인 전체 쓰기 | Replace | 새로 저장 | 비교 없이 의도한 전체 바이트 교체 |
 
@@ -988,9 +990,9 @@ Replace는 자동 선택/실패 대체가 아니다. 호출자가 전체 교체�
 
 `SaveVersion`은 Clone/Eq/Hash인 불투명한 판이다. `of(bytes)`, `missing()`, `is_missing()`을 제공한다. 판의 알고리즘은 기존 작업공간 DiskVersion과 같다: 빈 바이트의 digest로 시작해 앞 digest의 글과 64 KiB 조각을 이은 바이트를 차례로 digest한다. 마지막 조각만 짧을 수 있다. 읽기 조각의 경계에 기대지 않고 전체 파일을 메모리에 올리지 않는다. 파일 없음과 빈 파일은 다르다. 실행 입력 digest와 이 판은 다른 값이다. GW2에서 G의 판 구현도 이 표면을 채택한다.
 
-비교 뒤에는 임시 파일을 create_new로 만들고 모든 바이트를 쓰고 sync_all한 뒤 닫아 rename으로 대상을 바꾼다. 부분 바이트를 대상에 쓰지 않는다. 실패하면 자신이 만든 임시 파일을 지우며, 지우기도 실패하면 primary step/failure와 남은 경로·둘째 failure를 함께 돌려준다. 만든 적 없는 파일은 지우지 않는다. 새 파일의 권한·속성으로 교체하며 원래 속성을 옮기지 않는다(기존 계약 그대로).
+비교 뒤에는 임시 파일을 create_new로 만들고 모든 바이트를 쓰고 sync_all한다. 존재하는 대상의 교체는 임시 파일을 닫고 rename한다. Windows의 Absent 기준은 임시 파일의 열린 핸들로 덮어쓰기 없는 이름 바꾸기를 한다. 비교할 때 있던 대상은 ChangedOnDisk로, 비교 뒤 게시 전에 생긴 대상은 Step(Replace, AlreadyExists)로 알린다. 두 경우 모두 기존 바이트를 보존한다. 부분 바이트를 대상에 쓰지 않는다. 실패하면 자신이 만든 임시 파일을 지우며, 지우기도 실패하면 primary step/failure와 남은 경로·둘째 failure를 함께 돌려준다. 만든 적 없는 파일은 지우지 않는다. 새 파일의 권한·속성으로 교체하며 원래 속성을 옮기지 않는다(기존 계약 그대로).
 
-보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 비교와 교체 사이를 잠그지 않으므로 그 사이의 바깥 변경을 막는다고 가정하지 않는다. 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
+보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 기존 대상을 교체할 때 비교와 교체 사이의 바깥 변경까지 잠그지는 않는다. 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
 
 시험은 실제 Windows 공유 모드로 비교 불가/교체 불가, 읽기 전용 속성, 같은 바이트·바뀜·없어짐·다른 판, 선점된 임시 파일, 스레드별 이름을 검사한다. 실패한 교체의 cleanup도 실패하도록 완성된 임시 파일을 공유 모드로 잡아, 두 원인과 남은 바이트 및 다음 저장의 다른 이름을 본다. 이 경우는 저장의 공통 마지막 걸음 `replace`를 직접 부른다. 임시 쓰기 도중의 장치 오류는 실제 디스크로 강제하지 않았다. CLI는 같은 다섯 대상 상태를 공통 함수와 대조하고 기존 fmt 시나리오를 유지한다. 번호 1의 충돌 시험은 다른 fmt 시험의 프로세스 번호 흐름과 섞이지 않게 한도 있는 감독기 안의 독립 작업자에서 돈다.
 
@@ -1129,3 +1131,5 @@ Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸
 ## 테스트 문서의 CSV 형식
 
 팩의 files에 선언되어 해시에 들어간 csv-map.toml을 일반 팩 입력으로 읽는다. [CSV 형식 계약](scenario-csv.md).
+
+입력 오류 InputError, TomlError, ChainError, InputLimitExceeded의 message_in(Language)은 파일, 위치와 원문을 보존한다. read_limited_exact(path, limits)는 읽기 실패와 InputLimitExceeded를 구별할 수 있는 io::Result<InputFile>을 준다.

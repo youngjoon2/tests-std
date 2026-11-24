@@ -46,7 +46,18 @@ impl FileError {
                 .map(|e| e.label(lang))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Self::Write(crate::SaveError::ChangedOnDisk { .. }) => lang
+            Self::Write(
+                crate::SaveError::ChangedOnDisk { .. }
+                | crate::SaveError::Io {
+                    step: hbs_files::SaveStep::Replace,
+                    failure:
+                        crate::IoFailure {
+                            kind: std::io::ErrorKind::AlreadyExists,
+                            ..
+                        },
+                    leftover: None,
+                },
+            ) => lang
                 .label("Destination already exists", "대상 파일이 이미 있음")
                 .into(),
             Self::Write(e) => crate::document_words::save_cause_text_in(lang, e),

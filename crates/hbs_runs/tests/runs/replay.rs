@@ -200,6 +200,18 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
                         .update(cx, |s, cx| s.stop(id, cx))
                         .unwrap_or_else(|error| panic!("{error:?}"));
                     assert_eq!(
+                        service
+                            .update(cx, |s, cx| s.request_debug_control(
+                                id,
+                                0,
+                                hbs_engine_client::DebugOperation::StepOver,
+                                None,
+                                cx
+                            ))
+                            .err(),
+                        Some(RunError::StopAlreadyRequested)
+                    );
+                    assert_eq!(
                         service.update(cx, |s, cx| s.stop(id, cx)),
                         Err(RunError::StopAlreadyRequested)
                     );

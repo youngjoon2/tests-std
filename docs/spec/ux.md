@@ -927,6 +927,7 @@ Zed의 문서가 말하지 않는 곳(참고서 §6.1의 8.2~8.6절 항목)에�
 | Ctrl-Shift-P / F1 | 명령 팔레트 열기 | 설계 10장, 참고서 §10.7 |
 | Ctrl-P | 파일 찾기 | 설계 10장, 참고서 §9.9의 `file_finder::Toggle`(문맥 `Workspace`), §16.1과 §16.6 |
 | Ctrl-S | 활성 문서 탭 저장 | 설계 10장, 참고서 §9.9 |
+| Ctrl+Alt+V | 테스트 원문과 변환한 형식 보기 전환 | 자체 키. ADR 0038, `hbs_shell.md` |
 | Ctrl-W / Ctrl-F4 | 활성 문서 탭 닫기 | 설계 10장, 참고서 §9.9 |
 | Ctrl-PageDown / Ctrl-PageUp | 다음 / 이전 탭 | 설계 10장, 참고서 §9.9 |
 | Ctrl-Shift-M | 문제 패널 보이기 | 참고서 §19.5의 `diagnostics::Deploy`(문맥 `Workspace`, 키맵 698행 [키맵]). §13.6과 §13.7은 문서 사이트에서 같은 키를 읽었다([W]) |

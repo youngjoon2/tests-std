@@ -10,9 +10,18 @@ use hbs_runs::{
 use hbstudio::fixtures::part4;
 use std::sync::Arc;
 async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Arc<DebugChanged> {
+    paused_on(events, state, after, || {}).await
+}
+async fn paused_on(
+    events: &Events<RunsEvent>,
+    state: DebugState,
+    after: u64,
+    mut pulse: impl FnMut(),
+) -> Arc<DebugChanged> {
     loop {
         match events.next().await {
             RunsEvent::Changed(s) => {
+                pulse();
                 if let Some(run) = &s.current {
                     assert_ne!(
                         run.phase,
@@ -33,21 +42,22 @@ async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Ar
         }
     }
 }
-// The child checks wall time. GPUI's test dispatcher only advances its
-// foreground heartbeat timer when the test moves the virtual clock.
+// GPUI advances virtual timers while parked. Run updates also drive the
+// real child's heartbeat before the test performs further foreground work.
+fn heartbeat(h: &mut crate::support::AppHarness) {
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_millis(
+            hbs_station::HEARTBEAT_INTERVAL_MS,
+        ));
+    h.settle();
+}
 async fn paused_real(
     h: &mut crate::support::AppHarness,
     events: &Events<RunsEvent>,
     state: DebugState,
     after: u64,
 ) -> Arc<DebugChanged> {
-    let at = paused(events, state, after).await;
-    h.cx.executor()
-        .advance_clock(std::time::Duration::from_millis(
-            hbs_station::HEARTBEAT_INTERVAL_MS,
-        ));
-    h.settle();
-    at
+    paused_on(events, state, after, || heartbeat(h)).await
 }
 fn start_debug(h: &mut crate::support::AppHarness) {
     editor::press(h, "f4");
@@ -271,7 +281,20 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     );
     h.settle();
     editor::press(&mut h, "shift-f5");
-    let end = phase(&run, Phase::Ended).await;
+    let end = loop {
+        match run.next().await {
+            RunsEvent::Changed(snapshot) => {
+                if let Some(current) = &snapshot.current
+                    && current.phase == Phase::Ended
+                {
+                    break current.clone();
+                }
+                heartbeat(&mut h);
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("stop failed: {detail:?}"),
+            _ => {}
+        }
+    };
     let exit = os_exit(&session).await;
     h.settle();
     let outcome = end.outcome.as_ref().unwrap();

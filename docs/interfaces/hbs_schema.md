@@ -877,3 +877,5 @@ TreeBuilder::new("tree_example", TEXT)
 ### 진단의 두 언어 (ADR 0037)
 
 지적을 만든 계층은 기존 `message`와 같은 원인·범위·자료를 쓰는 다른 언어의 문장을 `translation`에 제공할 수 있다. 화면과 CLI는 `message_in(language)`으로 문장을 선택한다. 번역은 지적의 동등성이나 전송·기록 필드에 들어가지 않는다. 외부 원문은 원래 철자를 사용한다. 구문·계획의 기본 문장, 동적 단위·프로필·제안, 벤치 설정 키의 진단은 발생한 곳에서 인자를 보존해 두 문장을 만든다. 영어와 한국어의 손 기준은 `fixtures/s7/diagnostics/boot.en.messages`와 `fixtures/s2/errors/boot.messages`다.
+
+Language::label(english, korean)은 정적 두 언어 문구를 선택한다. LocalizedText는 english와 korean을 보관하고 text(Language)로 빌린다. render는 양 언어로 만들고 same은 원문 하나를 보존한다. human_format!은 주어진 Language로 치환하고 human_text!은 두 글을 함께 만든다. StatusWord의 phrase와 text(Language), label_with는 상태 낱말 표의 같은 한 쌍을 읽는다.

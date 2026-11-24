@@ -388,41 +388,40 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 `<경로>`는 `Path::display`의 글, `<인자>`는 `OsStr::to_string_lossy`의 글(유니코드가 아닌 부분은 U+FFFD), `<다이제스트>`는 `Digest::as_str()`, `<id>`는 타입 id의 글(`supply@1`)이다. 줄 끝은 LF다. 아래 글이 바이트로 계약이다. S1-15의 시험은 행마다 한 사례로 견준다.
 
+영어 열의 중괄호는 출력할 인자 자리다. 이름 없는 자리에는 같은 행에 적힌 경로·위치·값을 그 차례로 넣는다. 오류가 보존한 발췌와 시스템이 준 세부 원문은 언어를 골라도 그대로 보인다.
+
 ### 8.1 사용법 오류 (종료 2. 메시지 뒤에 사용법 줄: 첫 인자가 `fmt`면 19.1절의 줄, `check`나 `plan`이면 20.3절의 그 줄, 그 밖은 3.1절의 줄)
 
-| 오류 | 메시지 |
-|---|---|
-| `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` |
-| `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` |
-| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`(20.9절. S2-N16a가 `check`와 `plan`을 명령으로 만들며 `run과 fmt다`의 글을 바꿨다) |
-| `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` |
-| `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) |
-| `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` |
-| `Repeated { option }` (그 밖) | `hbs: 두 번 쓴 인자: <option>` |
-| `NotSupportedYet { option }` (그 밖) | `hbs: <option>: 쓸 수 없음(이 단계에 없음)` |
-| `NotHbt { argument }` (`hbs fmt`의 파일, 19.1절) | `hbs: .hbt 파일이 아니다: <인자>` |
-| `NotAName { option, argument }` (`--tag`의 값, 20.3절) | `hbs: <option>의 값이 이름이 아니다: <인자>` |
+| 오류 | 메시지 | English |
+|---|---|---|
+| `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` | `hbs: argument is not Unicode: {}` |
+| `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` | `hbs: unknown argument: {}` |
+| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다`(20.9절. S2-N16a가 `check`와 `plan`을 명령으로 만들며 `run과 fmt다`의 글을 바꿨다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
+| `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` | `hbs: missing argument: test file` |
+| `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) | `hbs: missing argument: {option}` |
+| `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` | `hbs: two test files supplied. plan accepts one test file` |
+| `Repeated { option }` (그 밖) | `hbs: 두 번 쓴 인자: <option>` | `hbs: argument specified twice: {option}` |
+| `NotHbt { argument }` (`hbs fmt`의 파일, 19.1절) | `hbs: .hbt 파일이 아니다: <인자>` | `hbs: expected an .hbt file: {}` |
+| `NotAName { option, argument }` (`--tag`의 값, 20.3절) | `hbs: <option>의 값이 이름이 아니다: <인자>` | `hbs: {option} requires a name: {}` |
 
 - `Repeated { option: "<test.hbt>" }`은 `plan`의 둘째 테스트 파일이고 S2-N16a부터 `parse_args`가 낸다(20.3절, `tests/args`, `tests/binary`). `NotAName`은 `--tag`의 값이 이름이 아닐 때 S2-N16b부터 `parse_args`가 낸다(20.3절, `tests/args`, `tests/binary`, `src/main.rs`의 단위 시험).
 - `NotSupportedYet { option: "<test.hbt>" }`(`run`의 둘째 테스트 파일)의 행 `hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)`은 S2-N16b가 없앴다: `run`이 테스트 파일 여럿을 받아 그 갈래를 내는 곳이 없다.
 
 ### 8.2 적재 오류 (종료 2, 실행 폴더 없음)
 
-| 오류 | 메시지 |
-|---|---|
-| `TestCount { count }`(S2-N16b 앞. 그 뒤는 `count`가 0일 때만이고 글은 20.9절) | `hbs: 테스트 파일은 하나여야 한다(받은 것 <count>개)` |
-| `NotUnicode { path }` | `hbs: <path>: 경로가 유니코드가 아니다` |
-| `OutPath { path, detail }` | `hbs: --out <path>: 절대 경로로 만들지 못했다: <detail>` |
-| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>`. S3-CX a의 입력 한도 초과는 `<detail>`이 `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트` 또는 `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`다 |
-| `Input(PathForm { text })`, 프로필의 파일 이름(`profile_name_of`) | `hbs: <text>: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다`. `<이름>.dut.toml`은 글자 그대로다: 이름을 얻지 못한 오류이므로 채울 이름이 없다 |
-| `Input(PathForm { text })`, 모델 경로(`resolve_sibling`) | `hbs: <프로필 경로>:<줄>:<칸>: 모델 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 프로필에서 `sim` 값의 범위 시작이다 |
-| `Input(DigestMismatch { path, expected, actual })` | `hbs: <path>: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>` |
-| `Text { path, error: InvalidUtf8 { valid_up_to, error_len } }` | `hbs: <path>:<줄>:<칸>: UTF-8이 아니다: <바이트>`. 위치는 바이트 `valid_up_to`의 위치(그 앞까지의 글에서), `<바이트>`는 거기서부터 `error_len` 바이트(없으면 끝까지, 많아야 4)를 `\xNN`으로 쓴 것(16진수 대문자) |
-| `Toml { path, error: InvalidUtf8 { valid_up_to } }` | 위와 같은 꼴. `<바이트>`는 `valid_up_to`부터 많아야 4바이트 |
-| `Toml { path, error: Syntax { range: Some(r), detail } }` | 두 줄. `hbs: <path>:<줄>:<칸>: TOML이 아니다: <detail>`, 그다음 발췌 줄 `  <줄> \| <그 줄의 글>`. 위치는 `r.start`, 그 줄의 글은 줄 끝을 뺀 내용이고 160 스칼라를 넘으면 앞의 160 스칼라와 `…`다. `r.start`가 그 파일 글의 자리가 아니면(문자 경계가 아니면) 아래 `range: None`의 꼴이다 |
-| `Toml { path, error: Syntax { range: None, detail } }` | `hbs: <path>: TOML이 아니다: <detail>` |
-| `Decode { path }` | `hbs: <path>: 내용을 쓸 수 없다(문제 진단 <n>개, 위에 적었다)`. `<n>`은 그 파일의 심각도 `error`인 진단의 수. 프로필 사슬은 모든 층의 진단을 쓴 뒤, 잎부터 처음 error가 있는 파일을 이름 짓는다(S3-CX c). 풀이 오류는 잎에 붙으므로 잎을 이름 짓는다 |
-| `Registry(DuplicateType(id))`(1단계. S2-N16b가 1단계의 적재 길과 함께 그 갈래를 없앴다: 2단계의 같은 타입 둘은 레지스트리 문제 `DuplicateType`이고 20.9절의 줄이다) | `hbs: 같은 타입이 둘이다: <id>` |
+| 오류 | 메시지 | English |
+|---|---|---|
+| `NotUnicode { path }` | `hbs: <path>: 경로가 유니코드가 아니다` | `hbs: {}: path is not Unicode` |
+| `OutPath { path, detail }` | `hbs: --out <path>: 절대 경로로 만들지 못했다: <detail>` | `hbs: --out {}: could not form an absolute path: {detail}` |
+| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>`. S3-CX a의 입력 한도 초과는 `<detail>`이 `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트` 또는 `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`다 | `hbs: {}: could not read file: {detail}` |
+| `Input(PathForm { text })`, 프로필의 파일 이름(`profile_name_of`) | `hbs: <text>: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다`. `<이름>.dut.toml`은 글자 그대로다: 이름을 얻지 못한 오류이므로 채울 이름이 없다 | `hbs: {text}: DUT profile file name must be <name>.dut.toml` |
+| `Input(PathForm { text })`, 모델 경로(`resolve_sibling`) | `hbs: <프로필 경로>:<줄>:<칸>: 모델 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 프로필에서 `sim` 값의 범위 시작이다 | `hbs: {}:{}:{}: invalid model path {text}: expected a path relative to this file with / separators` |
+| `Input(DigestMismatch { path, expected, actual })` | `hbs: <path>: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>` | `hbs: {}: digest mismatch: expected {}, read {}` |
+| `Text { path, error: InvalidUtf8 { valid_up_to, error_len } }` | `hbs: <path>:<줄>:<칸>: UTF-8이 아니다: <바이트>`. 위치는 바이트 `valid_up_to`의 위치(그 앞까지의 글에서), `<바이트>`는 거기서부터 `error_len` 바이트(없으면 끝까지, 많아야 4)를 `\xNN`으로 쓴 것(16진수 대문자) | `hbs: {}:{}:{}: invalid UTF-8: {shown}` |
+| `Toml { path, error: InvalidUtf8 { valid_up_to } }` | 위와 같은 꼴. `<바이트>`는 `valid_up_to`부터 많아야 4바이트 | invalid UTF-8 · §8.2 |
+| `Toml { path, error: Syntax { range: Some(r), detail } }` | 두 줄. `hbs: <path>:<줄>:<칸>: TOML이 아니다: <detail>`, 그다음 발췌 줄 `  <줄> \| <그 줄의 글>`. 위치는 `r.start`, 그 줄의 글은 줄 끝을 뺀 내용이고 160 스칼라를 넘으면 앞의 160 스칼라와 `…`다. `r.start`가 그 파일 글의 자리가 아니면(문자 경계가 아니면) 아래 `range: None`의 꼴이다 | hbs: <path>:<line>:<column>: invalid TOML: <detail> |
+| `Toml { path, error: Syntax { range: None, detail } }` | `hbs: <path>: TOML이 아니다: <detail>` | `hbs: {}: invalid TOML: {detail}` |
+| `Decode { path }` | `hbs: <path>: 내용을 쓸 수 없다(문제 진단 <n>개, 위에 적었다)`. `<n>`은 그 파일의 심각도 `error`인 진단의 수. 프로필 사슬은 모든 층의 진단을 쓴 뒤, 잎부터 처음 error가 있는 파일을 이름 짓는다(S3-CX c). 풀이 오류는 잎에 붙으므로 잎을 이름 짓는다 | `hbs: {}: cannot use contents ({errors} errors listed above)` |
 
 - `Read::detail`, `Syntax::detail`, `OutPath::detail`은 시스템과 해석기의 글 그대로이고 계약이 아니다. 앞의 글이 계약이다. `Syntax::detail`에 줄바꿈이 들어 있으면 바꾸지 않고 그대로 쓴다. 그래서 TOML 오류의 메시지는 두 줄보다 길 수 있다.
 - `read_input`은 `PathForm`을 주지 않는다. `Input(PathForm)`의 글은 프로필 파일 이름의 행(`profile_name_of`)이다. 모델 경로의 행은 프로필에서 `sim` 값의 자리를 아는 적재 단계(6.1절 3번)가 짓는다.
@@ -432,40 +431,40 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 `<기록>`은 실행 폴더의 `run.jsonl` 경로다.
 
-| 오류 | 메시지 |
-|---|---|
-| `Store(Create { path, detail })` | `hbs: <path>: 만들지 못했다: <detail>` |
-| `Store(Exists { path })` | `hbs: <path>: 이미 있다. 덮지 않는다` (실행 폴더면 16번 시도한 마지막 이름) |
-| `Store(Write { path, detail })` | `hbs: <path>: 쓰지 못했다: <detail>` |
-| `Store(Read { path, detail })` | `hbs: <path>: 읽지 못했다: <detail>` |
-| `Store(Line { number, error })` | `hbs: <기록>:<number>: 기록 줄이 아니다: <까닭>`. `<까닭>`: `NotObject` → `JSON 객체가 아니다`, `DuplicateKey { key }` → `같은 키가 둘이다: <key>`, `Missing { field }` → `멤버가 없다: <field>`, `WrongType { field }` → `멤버의 꼴이 다르다: <field>`, `Unencodable { detail }` → `쓸 수 없는 값: <detail>` |
-| `Store(UnknownFields { number, fields })` | `hbs: <기록>:<number>: 이 버전이 모르는 멤버: <fields를 ", "로 이은 것>` |
-| `Store(SourceMismatch)` | `hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다` |
-| `Store(InvalidName { name })` | `hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: <name>` |
-| `Store(InvalidName { name })`, 첨부(21.2절의 `Capture`. 잡기의 이름이 Windows가 장치에 쓰는 이름이다, `hbs_run_store.md` 13절의 19) | `hbs: 잡기 <name>의 첨부 파일 이름을 쓸 수 없다: Windows가 장치에 쓰는 이름이다` (S2-N16b, 꾸러미 S2-C 결정 46절의 2. 내부 결함이 아니다: 이름은 테스트 파일이 지었다) |
-| `Store(DigestMismatch { expected, actual })` | `hbs: 내부 결함: 저장할 입력의 다이제스트가 다르다: 기대 <expected>, 실제 <actual>` |
-| 다시 읽은 기록 끝의 찢긴 바이트(6.1절) | `hbs: <기록>: 마지막 줄이 찢겼다. 기록이 미완이다` |
+| 오류 | 메시지 | English |
+|---|---|---|
+| `Store(Create { path, detail })` | `hbs: <path>: 만들지 못했다: <detail>` | `hbs: {}: could not create: {detail}` |
+| `Store(Exists { path })` | `hbs: <path>: 이미 있다. 덮지 않는다` (실행 폴더면 16번 시도한 마지막 이름) | `hbs: {}: already exists. Overwrite refused` |
+| `Store(Write { path, detail })` | `hbs: <path>: 쓰지 못했다: <detail>` | `hbs: {}: could not write: {detail}` |
+| `Store(Read { path, detail })` | `hbs: <path>: 읽지 못했다: <detail>` | `hbs: {}: could not read: {detail}` |
+| `Store(Line { number, error })` | `hbs: <기록>:<number>: 기록 줄이 아니다: <까닭>`. `<까닭>`: `NotObject` → `JSON 객체가 아니다`, `DuplicateKey { key }` → `같은 키가 둘이다: <key>`, `Missing { field }` → `멤버가 없다: <field>`, `WrongType { field }` → `멤버의 꼴이 다르다: <field>`, `Unencodable { detail }` → `쓸 수 없는 값: <detail>` | `hbs: {}:{number}: invalid record line: {}` |
+| `Store(UnknownFields { number, fields })` | `hbs: <기록>:<number>: 이 버전이 모르는 멤버: <fields를 ", "로 이은 것>` | `hbs: {}:{number}: member unknown to this version: {}` |
+| `Store(SourceMismatch)` | `hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다` | `hbs: internal error: record header target differs from store source` |
+| `Store(InvalidName { name })` | `hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: <name>` | `hbs: internal error: invalid run folder name: {name}` |
+| `Store(InvalidName { name })`, 첨부(21.2절의 `Capture`. 잡기의 이름이 Windows가 장치에 쓰는 이름이다, `hbs_run_store.md` 13절의 19) | `hbs: 잡기 <name>의 첨부 파일 이름을 쓸 수 없다: Windows가 장치에 쓰는 이름이다` (S2-N16b, 꾸러미 S2-C 결정 46절의 2. 내부 결함이 아니다: 이름은 테스트 파일이 지었다) | `hbs: invalid attachment name for capture {handle}: reserved Windows device name` |
+| `Store(DigestMismatch { expected, actual })` | `hbs: 내부 결함: 저장할 입력의 다이제스트가 다르다: 기대 <expected>, 실제 <actual>` | `hbs: internal error: input digest mismatch: expected {}, actual {}` |
+| 다시 읽은 기록 끝의 찢긴 바이트(6.1절) | `hbs: <기록>: 마지막 줄이 찢겼다. 기록이 미완이다` | `hbs: {}: truncated final line. Incomplete record` |
 
 - 실행 폴더가 생긴 뒤의 저장 오류면 그다음 줄에 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다. `create_run` 자체의 실패에는 이 줄이 없다: 호스트는 그 폴더를 받지 못했다(6.1절).
 - 첨부(21.2절의 `Capture`)의 저장 오류에서 `<기록>`은 그 첨부 파일 `<실행 폴더>\attachments\<잡기>.jsonl`이다(`hbs_run_store.md` 2절): 코덱이 거절한 첨부 줄의 번호는 그 파일의 것이다(`hbs_run_store.md` 13절의 17). 경로를 지닌 오류(`Create`, `Exists`, `Write`)는 그 경로다. 첨부의 저장 오류는 기록 줄의 저장 오류처럼 실행을 멈춘다(6.1절, 21.3절의 "중단 길").
 
 ### 8.4 엔진과 fold (종료 4)
 
-| 오류 | 메시지 |
-|---|---|
-| `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` |
-| `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 파생 읽기를 읽지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진에는 파생 읽기의 추출기가 없다, `hbs_engine.md` 3절) |
-| `Engine(Unsupported { role, member, cause: SafeVerbRule })` | `hbs: 쓸 수 없음(<role>.<member>: 안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다)` (계약 변경 S3-CS 행 CS-a, 2단계의 `SafeVerbParams`와 그 글 `이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다`를 대신한다. 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3)을 어긴다: 팩 자리의 타입은 복호기가 이미 거부하므로 이 줄은 손으로 지은 타입에만 선다, `hbs_engine.md` 3절) |
-| `Engine(Unsupported { role, member, cause: StartArguments })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 start의 인자를 보내지 않는다)` (계약 변경 S3-CS 행 CS-a, 묶음 B의 이름 붙은 한계 7, 꾸러미 S2-C 결정 57절의 3. `<member>`는 그 `start`의 스트림이다. 계획기가 채운 기본값도 인자다, `hbs_engine.md` 3절) |
-| `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` |
-| `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` |
-| `Fold(NoHeader)` | `hbs: <기록>: 기록이 아니다: 머리가 없다` |
-| `Fold(UnknownRecordVersion { record })` | `hbs: <기록>: 기록이 아니다: 모르는 기록 판 <record>` |
-| `Fold(OutOfOrder { n })` | `hbs: <기록>: 기록이 아니다: 줄 번호가 어긋난다(n <n>)` |
-| `Fold(AfterTail { n })` | `hbs: <기록>: 기록이 아니다: 꼬리 뒤에 줄이 있다(n <n>)` |
-| `Fold(MixedSource { n })` | `hbs: <기록>: 기록이 아니다: 원천이 머리와 다른 줄(n <n>)` |
-| `Fold(Misplaced { n })` | `hbs: <기록>: 기록이 아니다: 자리가 없는 줄(n <n>)` |
-| `Fold(TooDeep { n })` | `hbs: <기록>: 기록이 아니다: 범위가 64겹보다 깊은 줄(n <n>)` (64는 `hbs_record::MAX_SCOPE_DEPTH`, `hbs_record.md` 6.1절) |
+| 오류 | 메시지 | English |
+|---|---|---|
+| `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` | `hbs: internal error: planned role {} does not match the declaration` |
+| `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 파생 읽기를 읽지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진에는 파생 읽기의 추출기가 없다, `hbs_engine.md` 3절) | `hbs: Unavailable (<role>.<member>: This engine version cannot read derived readings)` |
+| `Engine(Unsupported { role, member, cause: SafeVerbRule })` | `hbs: 쓸 수 없음(<role>.<member>: 안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다)` (계약 변경 S3-CS 행 CS-a, 2단계의 `SafeVerbParams`와 그 글 `이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다`를 대신한다. 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3)을 어긴다: 팩 자리의 타입은 복호기가 이미 거부하므로 이 줄은 손으로 지은 타입에만 선다, `hbs_engine.md` 3절) | `hbs: Unavailable (<role>.<member>: A safe action must de_energize toward safety and take no parameters)` |
+| `Engine(Unsupported { role, member, cause: StartArguments })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 start의 인자를 보내지 않는다)` (계약 변경 S3-CS 행 CS-a, 묶음 B의 이름 붙은 한계 7, 꾸러미 S2-C 결정 57절의 3. `<member>`는 그 `start`의 스트림이다. 계획기가 채운 기본값도 인자다, `hbs_engine.md` 3절) | `hbs: Unavailable (<role>.<member>: This engine version cannot send start arguments)` |
+| `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` | `hbs: internal error: engine refused host input: {detail}` |
+| `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` | `hbs: internal error: input after engine finished` |
+| `Fold(NoHeader)` | `hbs: <기록>: 기록이 아니다: 머리가 없다` | `hbs: {record}: invalid record: header missing` |
+| `Fold(UnknownRecordVersion { record })` | `hbs: <기록>: 기록이 아니다: 모르는 기록 판 <record>` | `hbs: {record}: unsupported record version {version}` |
+| `Fold(OutOfOrder { n })` | `hbs: <기록>: 기록이 아니다: 줄 번호가 어긋난다(n <n>)` | `hbs: {record}: invalid record: line number out of sequence (n {n})` |
+| `Fold(AfterTail { n })` | `hbs: <기록>: 기록이 아니다: 꼬리 뒤에 줄이 있다(n <n>)` | `hbs: {record}: invalid record: line after trailer (n {n})` |
+| `Fold(MixedSource { n })` | `hbs: <기록>: 기록이 아니다: 원천이 머리와 다른 줄(n <n>)` | `hbs: {record}: invalid record: line source differs from header (n {n})` |
+| `Fold(Misplaced { n })` | `hbs: <기록>: 기록이 아니다: 자리가 없는 줄(n <n>)` | `hbs: {record}: invalid record: line has no position (n {n})` |
+| `Fold(TooDeep { n })` | `hbs: <기록>: 기록이 아니다: 범위가 64겹보다 깊은 줄(n <n>)` (64는 `hbs_record::MAX_SCOPE_DEPTH`, `hbs_record.md` 6.1절) | `hbs: <record>: invalid record: scope exceeds 64 levels (n <n>)` |
 
 - 엔진 오류 뒤에는 8.3절의 끝 줄 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다. `UnexpectedInput::detail`은 계약이 아니다.
 - 단계 골격의 행은 남지 않았다. 이 절의 `Engine(NotInThisStage)`, `Fold(NotInThisStage)`, 8.3절의 `Store(NotInThisStage)`와 `NotInThisStage`의 `<까닭>`은 그 골격의 갈래를 없앤 꾸러미(S2-N14, S2-N11, S2-N13, S2-N12)가 그 갈래와 함께 없앴고, `CliError::NotInThisStage`와 20.9절의 그 행은 S2-N16b가 없앴다. 이 크레이트에 `NotInThisStage`는 없다. 글은 `src/text.rs`의 단위 시험(`the_engine_and_fold_errors_have_the_words_of_8_4`, `the_fold_errors_of_contract_29c_name_their_line`)이 본다.
@@ -473,53 +472,53 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 ### 8.5 고장과 그 밖의 호스트 메시지 (종료 코드는 fold가 정한다)
 
-| 때 | 메시지 |
-|---|---|
-| `fault` `launch_failed` | `hbs: 시뮬레이터를 띄우지 못했다: <sim_host 경로>: <까닭>` (6.4절, 11.2절) |
-| `fault` `handshake_failed` | `hbs: 시뮬레이터와 첫 요청이 맞지 않았다: <까닭>` (11.2절) |
-| `fault` `open_failed` | `hbs: 역할 <역할>의 장비를 열지 못했다: <까닭>` (11.2절) |
-| `fault` `port_lost` | `hbs: 시뮬레이터와의 연결을 잃었다: <까닭>` (6.5절, 11절) |
-| `fault` `sim_not_exited` | `hbs: 시뮬레이터가 <reap> 안에 끝나지 않았다. 끝내지 않는다` (`<reap>`은 ms 정수와 ` ms`), `Failed`면 `hbs: 시뮬레이터가 끝났는지 알 수 없다: <글>` |
-| 사전 점검이 계획을 거부함(6.1절 8번) | `hbs: 사전 점검이 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`. `<n>`은 `refused` 줄의 진단 수. 계약 25의 사전 점검(`preflight`)이 거절한 실행은 이 줄 대신 거절마다 20.9절의 줄이다(20.7절의 8, 20.19절의 8) |
-| 테스트가 없음(6.1절 9번) | `hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다` |
-| 선택(`--test`, `--tag`)이 테스트가 있는 계획의 어느 테스트도 고르지 않음(`Preflight::selected`가 빔, 20.7절의 9) | `hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다`. 거절이 아니다: 실행은 그대로 돌고 아무 테스트도 돌지 않아 종료 3이다. 시뮬레이터를 띄우기 전에 쓴다(꾸러미 S2-RF-N 행 r2, 단계 전체 검토의 계약의 문제 4: 이 줄이 없으면 제목을 잘못 쓴 `--test`가 말없이 "돈 테스트 없음"이 된다) |
-| `device.close`나 `shutdown`의 오류 응답 | `hbs: 끝내는 요청에 오류 답: <종류의 철자> <detail>` (`detail`이 없으면 종류만) |
-| `device.close`나 `shutdown`의 알아듣지 못한 응답 | `hbs: 끝내는 요청에 알아듣지 못한 답: <원문>` |
-| `device.close`나 `shutdown`, 또는 6.1절의 안전화의 `device.safe`의 응답이 한도 안에 없음 | `hbs: 끝내는 요청에 <sim_reply> 안에 답이 없다` |
-| `device.close`나 `shutdown`, 또는 6.1절의 안전화의 `device.safe`가 쓰기 전에 거절되거나 응답 전에 연결이 끝남. 21.3절의 중단 길이 걸린 교환의 답을 기다리는 동안 연결이 끝나거나 `device.credit`이 쓰기 전에 거절됨도 같다 | `hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: <까닭>` (6.6절. `fault` 줄이 아니고 기록에 들지 않는다. `<까닭>`은 아래 표의 글이고 6.5절의 규칙대로 그 순간의 실제 이유다) |
-| 21.3절의 중단 길이 기다린 걸린 교환의 응답이 한도 안에 없음 | `hbs: 실행을 멈추는 중에 걸린 요청에 <sim_reply> 안에 답이 없다. 안전화 요청을 보내지 않았다` (S2-N16b. 그 뒤 연 채널마다 아래의 `알 수 없음` 줄) |
-| 6.1절의 안전화의 `device.safe`에 오류 응답 | `hbs: 역할 <역할>의 안전화 요청에 오류 답: <종류의 철자> <detail>` (`detail`이 없으면 종류만) |
-| 6.1절의 안전화의 `device.safe`에 알아듣지 못한 응답 | `hbs: 역할 <역할>의 안전화 요청에 알아듣지 못한 답: <원문>` |
-| 6.1절의 안전화의 `device.safe`에 `done`이지만 그 역할의 연 채널을 지령했다고 하지 않은 응답 | `hbs: 역할 <역할>의 안전화 요청에 지령했다고 하지 않은 답: <원문>` |
-| 6.1절의 안전화가 지령되었다고 확인하지 못한 연 채널 | `hbs: 끝 상태 <역할> 채널 <채널>: 알 수 없음` (ux.md 3절의 채널의 끝 상태. 기록에 들지 않는다) |
-| 받은 `Message`(묶음 A 밖) | `hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: <원문의 앞 512바이트를 UTF-8로 읽은 글>` |
-| 엔진이 돌지 않는 동안(시작 전, `Finished(Completed)` 뒤의 닫기) 받은 `device.event` 가운데 21.3절의 1~3을 지나지 못한 것이 있음. 세션의 끝(6.6절의 4 뒤) | `hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: <까닭마다 "<까닭> <n>개">`. `<까닭>`은 검사의 차례로 `읽히지 않는 메시지`(1), `모르는 구독의 메시지`(2), `credit 없이 보낸 메시지`(3)이고 `, `로 잇는다. 0개인 까닭은 쓰지 않는다. 기록에 들지 않는다(21.9절의 5, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C7) |
-| 어댑터의 요청에 답하는 `unsupported`가 연결이 살아 있는데 쓰기 전에 거절됨(`Closed`가 아닌 거절). 세션의 끝(6.6절의 4 뒤) | `hbs: 어댑터의 요청 <n>개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다` (21.9절의 6, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C12) |
-| `Event::Fault(오류)` | `hbs: 시뮬레이터의 줄을 읽지 못했다: <오류의 글>` |
-| `Event::Dropped(count)` | `hbs: 시뮬레이터의 메시지 <messages>개와 형식 위반 <faults>개를 버렸다` |
-| `Event::StderrDropped(loss)` | `hbs: 시뮬레이터의 stderr <bytes>바이트를 버렸다` |
-| 실행 파일 경로를 모름(2.1절의 2) | `hbs: 실행 파일의 경로를 알 수 없다: <오류의 글>` |
-| 사용자 팩 자리를 모름(2.1절의 2, known-folder 호출의 실패. 계약 변경 S3-CS) | `hbs: 사용자 팩 자리를 알 수 없다: <폴더> 폴더를 얻지 못했다(<코드>): <글>`. `<폴더>`는 물은 known folder(`RoamingAppData`, `LocalAppData`), `<코드>`는 `HRESULT`의 16진(`0x`와 8자리), `<글>`은 시스템의 글(계약이 아니다). 호출이 없는 시스템은 `hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 <폴더> 폴더를 묻는 호출이 없다`. 종료 코드 2, 아무것도 읽지 않았다 |
-| `Output { detail, code }` | `hbs: 결과를 쓰지 못했다: <detail>`. 종료 코드는 `code`(기록의 fold)다(6.2절) |
+| 때 | 메시지 | English |
+|---|---|---|
+| `fault` `launch_failed` | `hbs: 시뮬레이터를 띄우지 못했다: <sim_host 경로>: <까닭>` (6.4절, 11.2절) | `hbs: could not start simulator: {}: {reason}` |
+| `fault` `handshake_failed` | `hbs: 시뮬레이터와 첫 요청이 맞지 않았다: <까닭>` (11.2절) | `hbs: simulator handshake failed: {reason}` |
+| `fault` `open_failed` | `hbs: 역할 <역할>의 장비를 열지 못했다: <까닭>` (11.2절) | `hbs: could not open device for role {role}: {reason}` |
+| `fault` `port_lost` | `hbs: 시뮬레이터와의 연결을 잃었다: <까닭>` (6.5절, 11절) | `hbs: simulator connection lost: {reason}` |
+| `fault` `sim_not_exited` | `hbs: 시뮬레이터가 <reap> 안에 끝나지 않았다. 끝내지 않는다` (`<reap>`은 ms 정수와 ` ms`), `Failed`면 `hbs: 시뮬레이터가 끝났는지 알 수 없다: <글>` | `hbs: simulator did not exit within {}. Termination withheld` |
+| 사전 점검이 계획을 거부함(6.1절 8번) | `hbs: 사전 점검이 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`. `<n>`은 `refused` 줄의 진단 수. 계약 25의 사전 점검(`preflight`)이 거절한 실행은 이 줄 대신 거절마다 20.9절의 줄이다(20.7절의 8, 20.19절의 8) | `hbs: preflight refused the plan ({diagnostics} diagnostics). Tests did not run` |
+| 테스트가 없음(6.1절 9번) | `hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다` | `hbs: no tests. Simulator was not started` |
+| 선택(`--test`, `--tag`)이 테스트가 있는 계획의 어느 테스트도 고르지 않음(`Preflight::selected`가 빔, 20.7절의 9) | `hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다`. 거절이 아니다: 실행은 그대로 돌고 아무 테스트도 돌지 않아 종료 3이다. 시뮬레이터를 띄우기 전에 쓴다(꾸러미 S2-RF-N 행 r2, 단계 전체 검토의 계약의 문제 4: 이 줄이 없으면 제목을 잘못 쓴 `--test`가 말없이 "돈 테스트 없음"이 된다) | `hbs: no tests matched the selection (--test, --tag)` |
+| `device.close`나 `shutdown`의 오류 응답 | `hbs: 끝내는 요청에 오류 답: <종류의 철자> <detail>` (`detail`이 없으면 종류만) | `hbs: shutdown error: {kind} {detail}` |
+| `device.close`나 `shutdown`의 알아듣지 못한 응답 | `hbs: 끝내는 요청에 알아듣지 못한 답: <원문>` | `hbs: unrecognized shutdown response: {raw}` |
+| `device.close`나 `shutdown`, 또는 6.1절의 안전화의 `device.safe`의 응답이 한도 안에 없음 | `hbs: 끝내는 요청에 <sim_reply> 안에 답이 없다` | `hbs: no shutdown response within {}` |
+| `device.close`나 `shutdown`, 또는 6.1절의 안전화의 `device.safe`가 쓰기 전에 거절되거나 응답 전에 연결이 끝남. 21.3절의 중단 길이 걸린 교환의 답을 기다리는 동안 연결이 끝나거나 `device.credit`이 쓰기 전에 거절됨도 같다 | `hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: <까닭>` (6.6절. `fault` 줄이 아니고 기록에 들지 않는다. `<까닭>`은 아래 표의 글이고 6.5절의 규칙대로 그 순간의 실제 이유다) | `hbs: connection lost during simulator shutdown: {reason}` |
+| 21.3절의 중단 길이 기다린 걸린 교환의 응답이 한도 안에 없음 | `hbs: 실행을 멈추는 중에 걸린 요청에 <sim_reply> 안에 답이 없다. 안전화 요청을 보내지 않았다` (S2-N16b. 그 뒤 연 채널마다 아래의 `알 수 없음` 줄) | `hbs: pending request timed out after {} during stop. No safety request was sent` |
+| 6.1절의 안전화의 `device.safe`에 오류 응답 | `hbs: 역할 <역할>의 안전화 요청에 오류 답: <종류의 철자> <detail>` (`detail`이 없으면 종류만) | `hbs: safety request error for role {role}: {kind} {detail}` |
+| 6.1절의 안전화의 `device.safe`에 알아듣지 못한 응답 | `hbs: 역할 <역할>의 안전화 요청에 알아듣지 못한 답: <원문>` | `hbs: unrecognized safety response for role {role}: {raw}` |
+| 6.1절의 안전화의 `device.safe`에 `done`이지만 그 역할의 연 채널을 지령했다고 하지 않은 응답 | `hbs: 역할 <역할>의 안전화 요청에 지령했다고 하지 않은 답: <원문>` | `hbs: safety response for role {role} did not confirm a command: {raw}` |
+| 6.1절의 안전화가 지령되었다고 확인하지 못한 연 채널 | `hbs: 끝 상태 <역할> 채널 <채널>: 알 수 없음` (ux.md 3절의 채널의 끝 상태. 기록에 들지 않는다) | `hbs: end state of {role} channel {channel}: Unknown` |
+| 받은 `Message`(묶음 A 밖) | `hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: <원문의 앞 512바이트를 UTF-8로 읽은 글>` | `hbs: unrecognized simulator message: <excerpt>` |
+| 엔진이 돌지 않는 동안(시작 전, `Finished(Completed)` 뒤의 닫기) 받은 `device.event` 가운데 21.3절의 1~3을 지나지 못한 것이 있음. 세션의 끝(6.6절의 4 뒤) | `hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: <까닭마다 "<까닭> <n>개">`. `<까닭>`은 검사의 차례로 `읽히지 않는 메시지`(1), `모르는 구독의 메시지`(2), `credit 없이 보낸 메시지`(3)이고 `, `로 잇는다. 0개인 까닭은 쓰지 않는다. 기록에 들지 않는다(21.9절의 5, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C7) | `hbs: discarded device.event received while the engine was idle: <counts>` |
+| 어댑터의 요청에 답하는 `unsupported`가 연결이 살아 있는데 쓰기 전에 거절됨(`Closed`가 아닌 거절). 세션의 끝(6.6절의 4 뒤) | `hbs: 어댑터의 요청 <n>개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다` (21.9절의 6, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C12) | `hbs: could not send unsupported responses to {count} adapter requests: refused before write` |
+| `Event::Fault(오류)` | `hbs: 시뮬레이터의 줄을 읽지 못했다: <오류의 글>` | `hbs: could not read simulator line: <detail>` |
+| `Event::Dropped(count)` | `hbs: 시뮬레이터의 메시지 <messages>개와 형식 위반 <faults>개를 버렸다` | `hbs: discarded <messages> simulator messages and <faults> protocol faults` |
+| `Event::StderrDropped(loss)` | `hbs: 시뮬레이터의 stderr <bytes>바이트를 버렸다` | `hbs: discarded <bytes> simulator stderr bytes` |
+| 실행 파일 경로를 모름(2.1절의 2) | `hbs: 실행 파일의 경로를 알 수 없다: <오류의 글>` | `hbs: executable path unknown: {text}` |
+| 사용자 팩 자리를 모름(2.1절의 2, known-folder 호출의 실패. 계약 변경 S3-CS) | `hbs: 사용자 팩 자리를 알 수 없다: <폴더> 폴더를 얻지 못했다(<코드>): <글>`. `<폴더>`는 물은 known folder(`RoamingAppData`, `LocalAppData`), `<코드>`는 `HRESULT`의 16진(`0x`와 8자리), `<글>`은 시스템의 글(계약이 아니다). 호출이 없는 시스템은 `hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 <폴더> 폴더를 묻는 호출이 없다`. 종료 코드 2, 아무것도 읽지 않았다 | `hbs: user pack location unknown: could not obtain {} folder ({code:#010x}): {detail}` |
+| `Output { detail, code }` | `hbs: 결과를 쓰지 못했다: <detail>`. 종료 코드는 `code`(기록의 fold)다(6.2절) | `hbs: could not write results: {detail}` |
 
 고장 줄의 `<까닭>`은 그 `fault` 줄의 자세한 것(`kind`와 `text`)에서 짓는다. `<text>`는 자세한 것의 `text` 그대로다.
 
-| 자세한 것의 `kind` | `<까닭>` |
-|---|---|
-| `stdout_closed` | `출력이 닫혔다` |
-| `pipe_read_failed` | `출력을 읽지 못했다: <text>` |
-| `pipe_write_failed` | `입력에 쓰지 못했다: <text>` |
-| `connection_fault` | `연결이 고장으로 끝났다: <text>` |
-| `owner_dropped` | `호스트가 연결을 놓았다` |
-| `input_closed` | `입력이 닫혔다` |
-| `deadline` | `<sim_reply> 안에 답이 없다` (`<sim_reply>`는 ms 정수와 ` ms`) |
-| `not_understood` | `알아듣지 못한 답: <text>` |
-| `transport` | `요청을 보내지 못했다: <text>` |
-| `unencodable` | `보낼 수 없는 인자: <text>` |
-| `launch` | `<text>` |
-| `protocol` | `다른 프로토콜 <text>` |
-| `manifest` | `다른 타입 목록 다이제스트 <text>` |
-| 오류 종류의 철자(`rejected`, `unsupported` 같은 것, 11.2절) | `오류 답 <kind>`, `text`가 있으면 그 뒤에 ` <text>` |
+| 자세한 것의 `kind` | `<까닭>` | `Reason` |
+|---|---|---|
+| `stdout_closed` | `출력이 닫혔다` | `Output closed` |
+| `pipe_read_failed` | `출력을 읽지 못했다: <text>` | `Could not read output: <text>` |
+| `pipe_write_failed` | `입력에 쓰지 못했다: <text>` | `Could not write input: <text>` |
+| `connection_fault` | `연결이 고장으로 끝났다: <text>` | `Connection failed: <text>` |
+| `owner_dropped` | `호스트가 연결을 놓았다` | `Host released the connection` |
+| `input_closed` | `입력이 닫혔다` | `Input closed` |
+| `deadline` | `<sim_reply> 안에 답이 없다` (`<sim_reply>`는 ms 정수와 ` ms`) | `No response within <sim_reply>` |
+| `not_understood` | `알아듣지 못한 답: <text>` | `Unrecognized response: <text>` |
+| `transport` | `요청을 보내지 못했다: <text>` | `Could not send request: <text>` |
+| `unencodable` | `보낼 수 없는 인자: <text>` | `Unencodable argument: <text>` |
+| `launch` | `<text>` | `<text>` |
+| `protocol` | `다른 프로토콜 <text>` | `Different protocol <text>` |
+| `manifest` | `다른 타입 목록 다이제스트 <text>` | `Different type manifest digest <text>` |
+| 오류 종류의 철자(`rejected`, `unsupported` 같은 것, 11.2절) | `오류 답 <kind>`, `text`가 있으면 그 뒤에 ` <text>` | `Error response <kind> [<text>]` |
 
 - 앞의 열 행은 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 목록 그대로다(같은 낱말, 같은 순서). 뒤의 넷은 연결의 끝이 아닌 고장의 자세한 것이고 이 문서가 정한다(18절 9).
 - `<원문>`과 `not_understood`의 `<text>`는 받은 JSON 글 그대로다. 그 원문은 기록의 자세한 것(`text`)과 같은 글이다.
@@ -661,7 +660,6 @@ S3-N4l 뒤 연결·구독·응답 판정의 구현은 hbs_link에 있다(계약 
 | 호스트 고리를 `hbs_link`가 맡는 것 | 3단계 |
 | 팩 매니페스트로 타입 파일을 찾는 것 | 계약 50의 적재(20.4절). 구현은 S2-N16a, `run`은 S2-N16b(20.19절) |
 | 프로젝트 안의 `.hbstudio\runs\` | 정해지지 않았다(`hbs_run_store.md` 11절). 1단계는 `--out`을 쓴다 |
-| JUnit, CSV 내보내기 | 7단계(EXE-6) |
 | 시뮬레이터가 끝나지 않을 때 실제 시간 한도 뒤에 끝내는 것 | 계약 31(`SafeOnEof`)이 정한다(결정 2절 2번) |
 
 ## 16. 구현 꾸러미가 닫은 것 (S1-15, ACC-1.6)
@@ -870,16 +868,16 @@ S2-N5가 이 절을 구현했다. 별도 검토 뒤 수정 회차가 하나 있�
 
 8절의 규칙(`hbs: `로 시작, 줄 끝 LF, 아래 글이 바이트로 계약, `<경로>`는 `Path::display`의 글)을 따르는 `hbs fmt`의 메시지다. 시스템의 글(`<detail>`)은 계약이 아니다.
 
-| 때 | 메시지 |
-|---|---|
-| 입력 한도 초과(S3-CX a) | 8.2절 Input(Read)의 고정 한도 글. 종료 2이고 바이트를 쓰지 않는다 |
-| 읽지 못한 파일 | 8.2절의 `Input(Read { path, detail })` 행: `hbs: <경로>: 파일을 읽지 못했다: <detail>` |
-| UTF-8이 아닌 파일 | 8.2절의 `Text { path, error: InvalidUtf8 { .. } }` 행: `hbs: <경로>:<줄>:<칸>: UTF-8이 아니다: <바이트>` |
-| `format`이 거절한 파일(진단 줄 뒤) | `hbs: <경로>: 정리하지 않았다(문제 진단 <n>개, 위에 적었다)`. `<n>`은 위에 쓴 진단 가운데 심각도 `error`인 것의 수 |
-| 읽은 뒤 디스크에서 바뀌어 쓰지 않은 파일(바이트가 다르거나 없어짐) | `hbs: <경로>: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다` |
-| 저장 실패 | `hbs: <경로>: 저장하지 못했다(<걸음>): <detail>`. `<걸음>`은 `비교`(대상을 열고 읽기), `임시 파일 쓰기`(임시 파일을 만들고 쓰고 flush하기), `바꾸기`(임시 파일로 대상을 바꾸기) |
-| 실패한 저장의 임시 파일을 지우지 못함(저장 실패 줄 뒤) | `hbs: <임시 파일>: 임시 파일을 지우지 못해 남았다: <detail>` |
-| `--check`의 경로 줄을 stdout에 쓰지 못함 | 8.5절의 `Output` 행: `hbs: 결과를 쓰지 못했다: <detail>` |
+| 때 | 메시지 | English |
+|---|---|---|
+| 입력 한도 초과(S3-CX a) | 8.2절 Input(Read)의 고정 한도 글. 종료 2이고 바이트를 쓰지 않는다 | §8.2 Input(Read) |
+| 읽지 못한 파일 | 8.2절의 `Input(Read { path, detail })` 행: `hbs: <경로>: 파일을 읽지 못했다: <detail>` | hbs: <path>: could not read file: <detail> |
+| UTF-8이 아닌 파일 | 8.2절의 `Text { path, error: InvalidUtf8 { .. } }` 행: `hbs: <경로>:<줄>:<칸>: UTF-8이 아니다: <바이트>` | §8.2 invalid UTF-8 |
+| `format`이 거절한 파일(진단 줄 뒤) | `hbs: <경로>: 정리하지 않았다(문제 진단 <n>개, 위에 적었다)`. `<n>`은 위에 쓴 진단 가운데 심각도 `error`인 것의 수 | `hbs: {}: formatting refused ({errors} errors listed above)` |
+| 읽은 뒤 디스크에서 바뀌어 쓰지 않은 파일(바이트가 다르거나 없어짐) | `hbs: <경로>: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다` | `hbs: {}: changed on disk after reading. Write refused` |
+| 저장 실패 | `hbs: <경로>: 저장하지 못했다(<걸음>): <detail>`. `<걸음>`은 `비교`(대상을 열고 읽기), `임시 파일 쓰기`(임시 파일을 만들고 쓰고 flush하기), `바꾸기`(임시 파일로 대상을 바꾸기) | `hbs: {}: could not save ({step}): {detail}` |
+| 실패한 저장의 임시 파일을 지우지 못함(저장 실패 줄 뒤) | `hbs: <임시 파일>: 임시 파일을 지우지 못해 남았다: <detail>` | `hbs: {}: temporary file remains: {detail}` |
+| `--check`의 경로 줄을 stdout에 쓰지 못함 | 8.5절의 `Output` 행: `hbs: 결과를 쓰지 못했다: <detail>` | hbs: could not write results: <detail> |
 
 ## 20. 계약 50: 2단계의 명령줄과 적재 (`fmt` 밖)
 
@@ -1087,36 +1085,34 @@ S3-CX d의 A12는 공통 `collect_run_inputs`로 아래 차례대로 다이제�
 
 **사용법 오류(종료 2)**
 
-| 오류 | 메시지 |
-|---|---|
-| `Repeated { option: "<test.hbt>" }`(`plan`의 둘째 테스트 파일) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` |
-| `NotAName { option, argument }` | `hbs: <option>의 값이 이름이 아니다: <인자>` |
-| `Missing { option: "<command>" }`(S2-N16a부터) | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다` |
+| 오류 | 메시지 | English |
+|---|---|---|
+| `Repeated { option: "<test.hbt>" }`(`plan`의 둘째 테스트 파일) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` | `hbs: two test files supplied. plan accepts one test file` |
+| `NotAName { option, argument }` | `hbs: <option>의 값이 이름이 아니다: <인자>` | `hbs: {option} requires a name: {}` |
+| `Missing { option: "<command>" }`(S2-N16a부터) | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다` | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
 
 **적재 오류(종료 2, 실행 폴더 없음)**
 
-| 오류 | 메시지 |
-|---|---|
-| `TestCount { count: 0 }`(S2-N16b부터. 그 전의 글은 8.2절) | `hbs: 테스트 파일이 없다` |
-| `AbsolutePath { path, detail }` | `hbs: <path>: 절대 경로로 만들지 못했다: <detail>` |
-| `Project { path, error: NotAbsolute }` | `hbs: <path>: 프로젝트를 찾지 않았다: 절대 경로가 아님` |
-| `Project { path, error: ParentSegment }` | `hbs: <path>: 프로젝트를 찾지 않았다: ..가 든 경로` |
-| `Project { error: Read { path, detail }, .. }` | `hbs: <path>: 프로젝트 파일인지 보지 못했다: <detail>`(`path`는 `find_project`가 본 경로) |
-| `ProjectsDiffer { first, other }` | `hbs: <other>: 테스트 파일의 프로젝트가 첫 테스트 파일 <first>의 것과 다르다` |
-| `Chain(Input(e))` | 8.2절의 `Input` 행 |
-| `Chain(Toml { path, error })` | 8.2절의 `Toml` 행. `Syntax`의 발췌 줄은 그 오류가 실은 발췌로 쓴다(아래 발췌 줄) |
-| `Chain(NotText { path, valid_up_to, excerpt })` | 발췌가 있으면 두 줄: `hbs: <path>:<줄>:<칸>: UTF-8이 아니다`, 발췌 줄. 없으면 `hbs: <path>: UTF-8이 아니다(바이트 <valid_up_to>부터)` |
-| `Chain(Cycle { names, path, excerpt, .. })` | `hbs: <path>:<줄>:<칸>: 프로필 사슬이 돈다: <names를 " → "로 이은 것>`, 발췌 줄 |
-| `Chain(TooDeep { limit, path, excerpt, .. })` | `hbs: <path>:<줄>:<칸>: 프로필 사슬이 파일 <limit>개보다 길다`, 발췌 줄 |
-| `Chain(ExtendsForm { path, excerpt, .. })` | `hbs: <path>:<줄>:<칸>: extends의 값이 프로필 이름이 아니다`, 발췌 줄 |
-| `Chain(LengthMismatch { expected, read })` | `hbs: <dut 경로>: 다이제스트 <expected>개를 받았는데 사슬의 파일은 <read>개다` |
-| `Chain(NotInThisStage)`(S2-N8이 그 갈래를 없애기까지) | `hbs: <dut 경로>: 쓸 수 없음(이 단계에 없음): 프로필 사슬` |
-| 절차 파일 경로가 규칙 밖(`resolve_sibling`의 `PathForm`) | `hbs: <층의 파일 경로>:<줄>:<칸>: 절차 파일 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 그 층의 파일에서 `procedures` 값의 시작 |
-| `TooManyTypes { count }` | `hbs: 프로필의 역할이 쓰는 타입이 <count>개다. 시뮬레이터에 주는 것은 32개까지다`(32는 `TYPE_INPUTS_MAX`) |
-| `RoleTypeMissing { role, type_name }`(A11, S2-N16b 수정 회차) | `hbs: 프로필의 역할 <role>의 타입 <type_name>: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다` |
-| `RoleTypeAmbiguous { role, type_name }`(A11, S2-N16b 수정 회차) | `hbs: 프로필의 역할 <role>의 타입 <type_name>: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다` |
-| `Units(error)`(A11) | `hbs: 시뮬레이터의 단위 입력을 짓지 못했다: <까닭>`. `<까닭>`은 8.3절의 `Store(Line)` 행이 `WireError`마다 쓰는 `<까닭>`이다(`Unencodable { detail }` → `쓸 수 없는 값: <detail>`) |
-| `NotInThisStage { what }`(단계 골격, 20.11절. S2-N16b가 그 갈래와 함께 없앴다) | `hbs: <what>: 쓸 수 없음(이 단계에 없음)` |
+| 오류 | 메시지 | English |
+|---|---|---|
+| `TestCount { count: 0 }`(S2-N16b부터. 그 전의 글은 8.2절) | `hbs: 테스트 파일이 없다` | `hbs: no test files` |
+| `AbsolutePath { path, detail }` | `hbs: <path>: 절대 경로로 만들지 못했다: <detail>` | `hbs: {}: could not form an absolute path: {detail}` |
+| `Project { path, error: NotAbsolute }` | `hbs: <path>: 프로젝트를 찾지 않았다: 절대 경로가 아님` | `hbs: {}: project search requires an absolute path` |
+| `Project { path, error: ParentSegment }` | `hbs: <path>: 프로젝트를 찾지 않았다: ..가 든 경로` | `hbs: {}: project search refused: path contains ..` |
+| `Project { error: Read { path, detail }, .. }` | `hbs: <path>: 프로젝트 파일인지 보지 못했다: <detail>`(`path`는 `find_project`가 본 경로) | `hbs: {}: could not inspect project file: {detail}` |
+| `ProjectsDiffer { first, other }` | `hbs: <other>: 테스트 파일의 프로젝트가 첫 테스트 파일 <first>의 것과 다르다` | `hbs: {}: project differs from that of the first test file {}` |
+| `Chain(Input(e))` | 8.2절의 `Input` 행 | §8.2 Input |
+| `Chain(Toml { path, error })` | 8.2절의 `Toml` 행. `Syntax`의 발췌 줄은 그 오류가 실은 발췌로 쓴다(아래 발췌 줄) | §8.2 invalid TOML |
+| `Chain(NotText { path, valid_up_to, excerpt })` | 발췌가 있으면 두 줄: `hbs: <path>:<줄>:<칸>: UTF-8이 아니다`, 발췌 줄. 없으면 `hbs: <path>: UTF-8이 아니다(바이트 <valid_up_to>부터)` | §8.2 invalid UTF-8 |
+| `Chain(Cycle { names, path, excerpt, .. })` | `hbs: <path>:<줄>:<칸>: 프로필 사슬이 돈다: <names를 " → "로 이은 것>`, 발췌 줄 | `hbs: <path>:<line>:<column>: Profile inheritance cycle: <names>` |
+| `Chain(TooDeep { limit, path, excerpt, .. })` | `hbs: <path>:<줄>:<칸>: 프로필 사슬이 파일 <limit>개보다 길다`, 발췌 줄 | `hbs: <path>:<line>:<column>: Profile chain exceeds <limit> files` |
+| `Chain(ExtendsForm { path, excerpt, .. })` | `hbs: <path>:<줄>:<칸>: extends의 값이 프로필 이름이 아니다`, 발췌 줄 | `hbs: <path>:<line>:<column>: extends does not name a profile` |
+| `Chain(LengthMismatch { expected, read })` | `hbs: <dut 경로>: 다이제스트 <expected>개를 받았는데 사슬의 파일은 <read>개다` | `hbs: {}: received {expected} digests for {read} files in the chain` |
+| 절차 파일 경로가 규칙 밖(`resolve_sibling`의 `PathForm`) | `hbs: <층의 파일 경로>:<줄>:<칸>: 절차 파일 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 그 층의 파일에서 `procedures` 값의 시작 | `hbs: {}:{}:{}: invalid procedure path {text}: expected a path relative to this file with / separators` |
+| `TooManyTypes { count }` | `hbs: 프로필의 역할이 쓰는 타입이 <count>개다. 시뮬레이터에 주는 것은 32개까지다`(32는 `TYPE_INPUTS_MAX`) | `hbs: profile roles use <count> types. Simulator limit is 32` |
+| `RoleTypeMissing { role, type_name }`(A11, S2-N16b 수정 회차) | `hbs: 프로필의 역할 <role>의 타입 <type_name>: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다` | `hbs: profile role {} type {}: no available pack provides the type. Simulator was not started` |
+| `RoleTypeAmbiguous { role, type_name }`(A11, S2-N16b 수정 회차) | `hbs: 프로필의 역할 <role>의 타입 <type_name>: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다` | `hbs: profile role {} type {}: multiple registry majors. Simulator was not started` |
+| `Units(error)`(A11) | `hbs: 시뮬레이터의 단위 입력을 짓지 못했다: <까닭>`. `<까닭>`은 8.3절의 `Store(Line)` 행이 `WireError`마다 쓰는 `<까닭>`이다(`Unencodable { detail }` → `쓸 수 없는 값: <detail>`) | `hbs: could not build simulator unit input: {}` |
 
 - 발췌가 있는 행의 `<줄>:<칸>`은 `Excerpt`의 `line`과 `column`이다(`hbs_files.md` 16절의 규칙: 7.3절과 같은 셈). 발췌가 `None`이면 그 행은 `<줄>:<칸>`과 발췌 줄 없이 `hbs: <path>: <글>` 한 줄이다.
 - **발췌 줄**은 `  <줄> | <글>`이다(8.2절의 TOML 발췌 줄과 같은 꼴). `<글>`은 `Excerpt::text`이고, 앞을 잘랐으면(`cut_head`) 앞에, 뒤를 잘랐으면(`cut_tail`) 뒤에 `…`을 붙인다. UTF-8이 아닌 바이트는 `Excerpt::text`에 이미 `\xNN`으로 있다.
@@ -1140,45 +1136,44 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 
 `<자리>`는 `PackPlace`의 철자(`product`, `user`, `project`), `<팩 폴더 경로>`는 그 자리의 폴더 경로와 팩 폴더 이름을 이은 것이다. 이름의 목록은 `, `로 잇는다.
 
-| 문제 | 줄 |
-|---|---|
-| `PlaceNotRead { place }` | `hbs: 팩 자리 <자리>: 쓸 수 없음(읽지 않음)`(`ux.md` 3절의 고정 어휘 `쓸 수 없음(<이유>)`, 꾸러미 S2-C 결정 39절의 4, `fix.md`의 C9). 2단계의 글은 `쓸 수 없음(이 단계에서 읽지 않음)`이었다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 언제나 읽으므로 이 줄은 사용자 자리가 없는 배치(`Install::beside`, 4절)를 받은 라이브러리 호출에만 서고, "이 단계에서"는 맞지 않아 뺐다 |
-| `Place(Unreadable { place, path, detail })` | `hbs: 팩 자리 <자리>: <path>: 읽지 못했다: <detail>` |
-| `Place(ManifestMissing { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 없다` |
-| `Place(TooMany { place, limit })` | `hbs: 팩 자리 <자리>: 팩 폴더가 <limit>개보다 많다. 어느 것도 읽지 않았다` |
-| `Place(TooLarge { place, folder, limit })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 <limit>바이트보다 크다` |
-| `Place(Linked { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(링크는 따라가지 않음)`(계약 변경 S3-CS, 꾸러미 S2-C 결정 55절의 2. `<folder>`는 그 자리 안의 이름: `<id>`, `<id>\pack.toml`, 사용자 자리는 `<id>\<판>`과 `<id>\<판>\pack.toml`도). 글은 링크의 종류를 말하지 않는다: 파일을 가리키는 링크도 있고, 따라가지 않으므로 무엇을 가리키는지 읽지 않는다(수정 회차, 검토 F7. 처음의 글은 `링크한 폴더는 따라가지 않음`이었다) |
-| `Place(Linked { place, folder: "" })` | `hbs: 팩 자리 <자리>: 쓸 수 없음(링크는 따라가지 않음)`: 자리의 폴더 자체가 링크다(수정 회차, 검토 F2) |
-| `Place(NotPinned { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(프로젝트가 고정하지 않은 팩)`(계약 변경 S3-CS, ADR 0032 H. `<folder>`는 `<id>\<판>`. 그 팩은 레지스트리에 없다) |
-| `Place(NotPinnedTooMany { place, limit })` | `hbs: 팩 자리 <자리>: 프로젝트가 고정하지 않은 항목이 <limit>개보다 많다. 하나씩 적지 않았다`(수정 회차, 검토 F3·F4. 고정한 팩은 그대로 쓰인다) |
-| `Place(PinFitUnknown { place, id, folders })` | `hbs: 팩 자리 <자리>: <folders>: 판을 읽지 못해 고정 <id>에 맞는지 모른다. 어느 판도 쓰지 않는다`. `<folders>`는 자리 안 이름(`<id>\<판>`이나 `<id>`)을 `, `로 이은 것(수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절. 그 폴더 자체의 문제는 다른 줄이 말한다) |
-| `Pack { problem: Manifest { diagnostics, .. }, .. }`, `Pack { problem: Findings { file, diagnostics, .. }, .. }` | 진단마다 7.3절의 줄. 경로는 `<팩 폴더 경로>\<file의 /를 \로>`(`Manifest`는 `pack.toml`), 위치는 조각이 실은 그 파일의 글에서 |
-| `Pack { problem: NotToml { file, range, detail, .. }, .. }` | 8.2절의 `Syntax` 행의 꼴(같은 경로, 조각이 실은 글에서 위치와 발췌) |
-| `Pack { problem: NotText { file, valid_up_to, .. }, .. }` | 8.2절의 UTF-8 행의 꼴(같은 경로, 조각이 실은 바이트에서) |
-| `Pack { problem: Missing { file }, .. }` | `hbs: <경로>: 팩이 나열한 파일이 없다` |
-| `Pack { problem: Unreadable { file, detail }, .. }` | `hbs: <경로>: 파일을 읽지 못했다: <detail>` |
-| `Pack { problem: Linked { file }, .. }` | `hbs: <경로>: 쓸 수 없음(링크는 따라가지 않음)`: 나열된 파일이나 그 경로의 폴더가 링크다(수정 회차, 검토 F2. 그 파일은 읽지 않았다) |
-| `PackHasCode { id, place }` | `hbs: 팩 <id>(<자리>): 코드를 선언한 팩이다. 이 단계에는 쓰지 않는다` |
-| `PackConflict { id, places }` | `hbs: 팩 <id>: 자리 <places>의 바이트가 같지 않다. 어느 쪽도 쓰지 않는다` |
-| `PackPinUnsatisfied { id, wanted }` | `hbs: 팩 <id>: 고정 <wanted>에 맞는 팩이 없다` |
-| `PackPinAmbiguous { id, versions }` | `hbs: 팩 <id>: 고정에 맞는 사용자 자리의 판이 둘 이상이다(<versions>). 어느 쪽도 쓰지 않는다`. `<versions>`는 판을 `, `로 이은 것(계약 변경 S3-CS, FB-8) |
-| `TypePinUnsatisfied { name, major }` | `hbs: 타입 <name>: 고정한 major <major>를 낸 팩이 없다` |
-| `Unit(SymbolInvalid { pack, symbol })` | `hbs: 팩 <pack>: 단위 <symbol>: 기호가 이름이 아니다` |
-| `Unit(FactorNotPositive { pack, symbol })` | `hbs: 팩 <pack>: 단위 <symbol>: 배율이 0보다 크지 않다` |
-| `Unit(DimensionUnknown { pack, symbol, dimension })` | `hbs: 팩 <pack>: 단위 <symbol>: 모르는 차원 <dimension>` |
-| `Unit(SymbolTaken { symbol, packs })` | `hbs: 단위 <symbol>: 이미 있거나 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
-| `Unit(DimensionTaken { dimension, packs })` | `hbs: 차원 <dimension>: 이미 있거나 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
-| `Unit(BaseMissing { pack, dimension })` | `hbs: 팩 <pack>: 차원 <dimension>에 배율이 1인 단위가 없다` |
-| `TwinNoneOutsideProduct { id, pack, file }` | `hbs: 팩 <pack>: <file>: 타입 <id>에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다` |
-| `ReleaseUnfit { id, pack, file, fault: { verb, cause: Undeclared } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a, `hbs_catalog.md` 26.2절. 아래 두 행도) |
-| `ReleaseUnfit { .., fault: { verb, cause: NotTaken { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 <release>를 선언하지 않는다` |
-| `ReleaseUnfit { .., fault: { verb, cause: Unfit { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>의 놓는 동작 <release>는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다` |
-| `DuplicateType { id, packs }` | `hbs: 타입 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
-| `GroupNotDefinedOnce { id, pack, file, lines }` | `hbs: 팩 <pack>: <file>: 그룹 <id>의 group 줄이 하나가 아니다(<lines>행)`. `lines`가 비면 `(없음)` |
-| `DuplicateCommand { id, packs }` | `hbs: 명령 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
-| `GroupRecursion { ids }` | `hbs: 그룹이 서로를 부른다: <ids를 " → "로 이은 것>` |
-| `CallTooDeep { id, limit }` | `hbs: 그룹 <id>: 호출이 <limit>겹보다 깊다` |
-| 이 판이 모르는 갈래(`RegistryProblem`과 `UnitProblem`은 `#[non_exhaustive]`) | `hbs: 레지스트리 문제: 이 버전이 모르는 값 <그 값의 Debug 글>`(`ux.md` 3절의 한 꼴, `Unit`의 모르는 갈래는 그 `UnitProblem`의 값. S2-RF-N 행 r2 앞의 판은 값 없이 `hbs: 이 판이 모르는 레지스트리 문제가 있다`였다, 단계 전체 검토의 계약의 문제 2) |
+| 문제 | 줄 | English |
+|---|---|---|
+| `PlaceNotRead { place }` | `hbs: 팩 자리 <자리>: 쓸 수 없음(읽지 않음)`(`ux.md` 3절의 고정 어휘 `쓸 수 없음(<이유>)`, 꾸러미 S2-C 결정 39절의 4, `fix.md`의 C9). 2단계의 글은 `쓸 수 없음(이 단계에서 읽지 않음)`이었다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 언제나 읽으므로 이 줄은 사용자 자리가 없는 배치(`Install::beside`, 4절)를 받은 라이브러리 호출에만 서고, "이 단계에서"는 맞지 않아 뺐다 | `hbs: pack location {}: Unavailable (not read)` |
+| `Place(Unreadable { place, path, detail })` | `hbs: 팩 자리 <자리>: <path>: 읽지 못했다: <detail>` | `hbs: pack location {}: {path}: could not read: {detail}` |
+| `Place(ManifestMissing { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 없다` | `hbs: pack location {}: {folder}: pack.toml missing` |
+| `Place(TooMany { place, limit })` | `hbs: 팩 자리 <자리>: 팩 폴더가 <limit>개보다 많다. 어느 것도 읽지 않았다` | `hbs: pack location {}: more than {limit} pack folders. None were read` |
+| `Place(TooLarge { place, folder, limit })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 <limit>바이트보다 크다` | `hbs: pack location {}: {folder}: pack.toml exceeds {limit} bytes` |
+| `Place(Linked { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(링크는 따라가지 않음)`(계약 변경 S3-CS, 꾸러미 S2-C 결정 55절의 2. `<folder>`는 그 자리 안의 이름: `<id>`, `<id>\pack.toml`, 사용자 자리는 `<id>\<판>`과 `<id>\<판>\pack.toml`도). 글은 링크의 종류를 말하지 않는다: 파일을 가리키는 링크도 있고, 따라가지 않으므로 무엇을 가리키는지 읽지 않는다(수정 회차, 검토 F7. 처음의 글은 `링크한 폴더는 따라가지 않음`이었다) | `hbs: pack location {}: {folder}: Unavailable (links are not followed)` |
+| `Place(Linked { place, folder: "" })` | `hbs: 팩 자리 <자리>: 쓸 수 없음(링크는 따라가지 않음)`: 자리의 폴더 자체가 링크다(수정 회차, 검토 F2) | `hbs: pack location {}: Unavailable (links are not followed)` |
+| `Place(NotPinned { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(프로젝트가 고정하지 않은 팩)`(계약 변경 S3-CS, ADR 0032 H. `<folder>`는 `<id>\<판>`. 그 팩은 레지스트리에 없다) | `hbs: pack location {}: {folder}: Unavailable (pack is not pinned by project)` |
+| `Place(NotPinnedTooMany { place, limit })` | `hbs: 팩 자리 <자리>: 프로젝트가 고정하지 않은 항목이 <limit>개보다 많다. 하나씩 적지 않았다`(수정 회차, 검토 F3·F4. 고정한 팩은 그대로 쓰인다) | `hbs: pack location {}: more than {limit} unpinned entries. Individual entries omitted` |
+| `Place(PinFitUnknown { place, id, folders })` | `hbs: 팩 자리 <자리>: <folders>: 판을 읽지 못해 고정 <id>에 맞는지 모른다. 어느 판도 쓰지 않는다`. `<folders>`는 자리 안 이름(`<id>\<판>`이나 `<id>`)을 `, `로 이은 것(수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절. 그 폴더 자체의 문제는 다른 줄이 말한다) | `hbs: pack location {}: {}: cannot check pin {} because the version could not be read. No version selected` |
+| `Pack { problem: Manifest { diagnostics, .. }, .. }`, `Pack { problem: Findings { file, diagnostics, .. }, .. }` | 진단마다 7.3절의 줄. 경로는 `<팩 폴더 경로>\<file의 /를 \로>`(`Manifest`는 `pack.toml`), 위치는 조각이 실은 그 파일의 글에서 | §20.9 diagnostic with file, excerpt and location |
+| `Pack { problem: NotToml { file, range, detail, .. }, .. }` | 8.2절의 `Syntax` 행의 꼴(같은 경로, 조각이 실은 글에서 위치와 발췌) | §8.2 invalid TOML |
+| `Pack { problem: NotText { file, valid_up_to, .. }, .. }` | 8.2절의 UTF-8 행의 꼴(같은 경로, 조각이 실은 바이트에서) | §8.2 invalid UTF-8 |
+| `Pack { problem: Missing { file }, .. }` | `hbs: <경로>: 팩이 나열한 파일이 없다` | `hbs: {}: file listed by pack is missing` |
+| `Pack { problem: Unreadable { file, detail }, .. }` | `hbs: <경로>: 파일을 읽지 못했다: <detail>` | `hbs: {}: could not read file: {detail}` |
+| `Pack { problem: Linked { file }, .. }` | `hbs: <경로>: 쓸 수 없음(링크는 따라가지 않음)`: 나열된 파일이나 그 경로의 폴더가 링크다(수정 회차, 검토 F2. 그 파일은 읽지 않았다) | `hbs: {}: Unavailable (links are not followed)` |
+| `PackConflict { id, places }` | `hbs: 팩 <id>: 자리 <places>의 바이트가 같지 않다. 어느 쪽도 쓰지 않는다` | `hbs: pack {}: contents differ at locations {}. No copy selected` |
+| `PackPinUnsatisfied { id, wanted }` | `hbs: 팩 <id>: 고정 <wanted>에 맞는 팩이 없다` | `hbs: pack {}: no version matches pin {wanted}` |
+| `PackPinAmbiguous { id, versions }` | `hbs: 팩 <id>: 고정에 맞는 사용자 자리의 판이 둘 이상이다(<versions>). 어느 쪽도 쓰지 않는다`. `<versions>`는 판을 `, `로 이은 것(계약 변경 S3-CS, FB-8) | `hbs: pack {}: multiple user versions match the pin ({}). No version selected` |
+| `TypePinUnsatisfied { name, major }` | `hbs: 타입 <name>: 고정한 major <major>를 낸 팩이 없다` | `hbs: type {}: no pack provides pinned major {major}` |
+| `Unit(SymbolInvalid { pack, symbol })` | `hbs: 팩 <pack>: 단위 <symbol>: 기호가 이름이 아니다` | `hbs: pack {}: unit {symbol}: invalid symbol name` |
+| `Unit(FactorNotPositive { pack, symbol })` | `hbs: 팩 <pack>: 단위 <symbol>: 배율이 0보다 크지 않다` | `hbs: pack {}: unit {symbol}: factor must be positive` |
+| `Unit(DimensionUnknown { pack, symbol, dimension })` | `hbs: 팩 <pack>: 단위 <symbol>: 모르는 차원 <dimension>` | `hbs: pack {}: unit {symbol}: unknown dimension {dimension}` |
+| `Unit(SymbolTaken { symbol, packs })` | `hbs: 단위 <symbol>: 이미 있거나 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` | `hbs: unit {symbol}: already exists or was declared by multiple packs ({}). No declaration selected` |
+| `Unit(DimensionTaken { dimension, packs })` | `hbs: 차원 <dimension>: 이미 있거나 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` | `hbs: dimension {}: already exists or was declared by multiple packs ({}). No declaration selected` |
+| `Unit(BaseMissing { pack, dimension })` | `hbs: 팩 <pack>: 차원 <dimension>에 배율이 1인 단위가 없다` | `hbs: pack {}: dimension {} has no unit with factor 1` |
+| `TwinNoneOutsideProduct { id, pack, file }` | `hbs: 팩 <pack>: <file>: 타입 <id>에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다` | `hbs: pack {}: {file}: type {id} has no twin. Only a product pack may omit it` |
+| `ReleaseUnfit { id, pack, file, fault: { verb, cause: Undeclared } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a, `hbs_catalog.md` 26.2절. 아래 두 행도) | `hbs: pack <pack>: <file>: type <id>: Unpaired energize action <verb> is missing released_by` |
+| `ReleaseUnfit { .., fault: { verb, cause: NotTaken { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 <release>를 선언하지 않는다` | `hbs: pack <pack>: <file>: type <id>: Action <verb> is not an unpaired energize action and cannot declare release action <release>` |
+| `ReleaseUnfit { .., fault: { verb, cause: Unfit { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>의 놓는 동작 <release>는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다` | `hbs: pack <pack>: <file>: type <id>: Release action <release> for <verb> must be a parameterless de_energize action in the same group` |
+| `DuplicateType { id, packs }` | `hbs: 타입 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` | `hbs: type {id}: declared by multiple packs ({}). No declaration selected` |
+| `GroupNotDefinedOnce { id, pack, file, lines }` | `hbs: 팩 <pack>: <file>: 그룹 <id>의 group 줄이 하나가 아니다(<lines>행)`. `lines`가 비면 `(없음)` | `hbs: pack <pack>: <file>: expected exactly one group line for <id><lines>` |
+| `DuplicateCommand { id, packs }` | `hbs: 명령 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` | `hbs: command {}: declared by multiple packs ({}). No declaration selected` |
+| `GroupRecursion { ids }` | `hbs: 그룹이 서로를 부른다: <ids를 " → "로 이은 것>` | `hbs: recursive group calls: {}` |
+| `CallTooDeep { id, limit }` | `hbs: 그룹 <id>: 호출이 <limit>겹보다 깊다` | `hbs: group {}: call depth exceeds {limit}` |
+| 이 판이 모르는 갈래(`RegistryProblem`과 `UnitProblem`은 `#[non_exhaustive]`) | `hbs: 레지스트리 문제: 이 버전이 모르는 값 <그 값의 Debug 글>`(`ux.md` 3절의 한 꼴, `Unit`의 모르는 갈래는 그 `UnitProblem`의 값. S2-RF-N 행 r2 앞의 판은 값 없이 `hbs: 이 판이 모르는 레지스트리 문제가 있다`였다, 단계 전체 검토의 계약의 문제 2) | `hbs: registry problem: Value unknown to this version {problem:?}` |
 
 - `<id>`는 `TypeName`, `TypeId`(`supply@1`), `CommandId`의 글이다. 진단의 줄과 TOML, UTF-8의 행은 실행 프로필의 파일과 같은 꼴이다: 같은 잘못은 어느 파일에서든 같은 글로 보인다.
 
@@ -1186,16 +1181,16 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 
 적재(A9)가 짓는 이미지 사실의 글이다. 사전 점검이 거절의 `subject`에 싣는 것은 이미지 이름이고(`hbs_plan.md` 6.2절), 이 글은 그 이미지의 `image-unreadable` 줄 끝에 괄호로 붙는다(위의 "사전 점검의 거절", 결정 51절의 C2). 시스템의 글이 아닌 부분이 계약이다.
 
-| 까닭 | `detail` |
-|---|---|
-| 읽기 실패(없음 밖) | `읽지 못했다: <파일 경로>: <시스템의 글 또는 고정 한도 글>`(S3-CX a). 같은 이미지 이름만으로 원본 파일을 숨기지 않는다 |
-| 경로 규칙(`resolve_sibling`의 `PathForm`) | `경로 <text>를 쓸 수 없다` |
-| `ImageError::Empty` | `빈 파일` |
-| `ImageError::Malformed { format, at, detail, .. }` | `<형식> 형식이 아니다(바이트 <at>): <detail>`. `<형식>`은 `ELF`, `Intel HEX`, `이진` |
-| `ImageError::BaseMissing` | `이진 파일에 base가 없다`(이진을 선언하고 `base`가 없다) |
-| `ImageError::TooLarge { limit }` | `<limit>바이트보다 크다` |
-| `ImageError::FormatUnknown` | `형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a. 설계 7장의 이유 `format_unknown`) |
-| `ImageError::FormatMismatch { declared, found }` | `선언한 형식과 내용이 다르다(선언: <형식>, 내용: <형식>)`. `<형식>`은 `ELF`, `Intel HEX`, `이진`이고, 내용이 ELF도 Intel HEX도 아니면(`found`가 `None`) 내용 칸은 `ELF도 Intel HEX도 아님`이다(계약 변경 S3-CS 행 CS-a) |
+| 까닭 | `detail` | `Detail` |
+|---|---|---|
+| 읽기 실패(없음 밖) | `읽지 못했다: <파일 경로>: <시스템의 글 또는 고정 한도 글>`(S3-CX a). 같은 이미지 이름만으로 원본 파일을 숨기지 않는다 | `Could not read: <path>: <detail>` |
+| 경로 규칙(`resolve_sibling`의 `PathForm`) | `경로 <text>를 쓸 수 없다` | `Invalid path {text}` |
+| `ImageError::Empty` | `빈 파일` | `Empty file` |
+| `ImageError::Malformed { format, at, detail, .. }` | `<형식> 형식이 아니다(바이트 <at>): <detail>`. `<형식>`은 `ELF`, `Intel HEX`, `이진` | `Invalid {format} (byte {at}): {detail}` |
+| `ImageError::BaseMissing` | `이진 파일에 base가 없다`(이진을 선언하고 `base`가 없다) | `Binary image has no base` |
+| `ImageError::TooLarge { limit }` | `<limit>바이트보다 크다` | `Exceeds {limit} bytes` |
+| `ImageError::FormatUnknown` | `형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a. 설계 7장의 이유 `format_unknown`) | `Unknown format: neither ELF nor Intel HEX, and the profile did not declare binary` |
+| `ImageError::FormatMismatch { declared, found }` | `선언한 형식과 내용이 다르다(선언: <형식>, 내용: <형식>)`. `<형식>`은 `ELF`, `Intel HEX`, `이진`이고, 내용이 ELF도 Intel HEX도 아니면(`found`가 `None`) 내용 칸은 `ELF도 Intel HEX도 아님`이다(계약 변경 S3-CS 행 CS-a) | `Declared format differs from contents (declared: {}, found: {found})` |
 
 ### 20.10 상한 (ST-3, RS-5)
 
@@ -1893,3 +1888,5 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 `hbs export <실행 폴더> --format junit|csv`는 그 폴더의 run.jsonl을 계약 19의 fold로 읽고 보관한 테스트 입력 사본의 해시와 id를 확인해 내보내기 판 1의 바이트를 stdout에 쓴다. 현재 프로젝트·팩·설치 디렉터리·장비가 필요하지 않다. 성공은 0이다. 인자·읽기·기록·출력 오류는 stderr에 원인이 있고 종료 코드는 2다. 내보내기 성공과 원래 실행의 판정은 독립이다. 전역 옵션 `--lang en|ko`는 사람이 읽는 진단과 사용법에만 적용한다.
 
 작성부터 시뮬레이션과 내보내기까지의 예는 [시나리오 작성에서 실행 기록 내보내기까지](../spec/scenario-and-export.md)에 있다.
+
+전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, ExportFormat과 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.

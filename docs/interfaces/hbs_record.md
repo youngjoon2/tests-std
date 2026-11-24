@@ -514,7 +514,6 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 없는 것 | 어디서 오나 |
 |---|---|
 | 무장·일시 정지·안전 사다리 사건의 발생, 벤치 머리 채움 | 뜻은 계약 32a(S3-C1b e), 실행은 S3-N2와 관문 뒤 S3-ON. 기록 타입은 무장을 허가하지 않는다 |
-| JUnit, CSV 내보내기 | 7단계의 내보내기 절과 기준 파일에 대응을 고정한다 |
 | "기록 정리" | 5단계 |
 
 2단계의 구현 꾸러미가 닫은 행은 표에서 뺐다: 계약 29c의 줄과 멤버, `as`가 붙은 값과 `UnknownUnit`, 머리의 `selection`과 `images`, 단위 기호 값 `as: "unit"`, 행 j0의 멤버, `refused` 줄의 진단 데이터의 바이트는 S2-N12(`hbs_wire`, 4.2절, 4.5절, 18절, 19.2절), 첨부 파일 `attachments\<handle>.jsonl`은 S2-N13(`hbs_run_store`), 머리의 `selection`과 `images`를 채우는 것은 계약 50의 규칙과 S2-N16b, 넘기지 않은 워터마크(`LineThrough::Raw`)를 엔진에 주고 `event` 줄에 쓰는 것은 S2-N16b와 S2-N14(결정 39절, `fix.md`의 C10)가 닫았다. S2-N12 전에는 데이터를 지닌 `refused` 줄이 쓰이지 않았다(`Unencodable`): 거부된 실행의 기록이 그 데이터를 소리 없이 잃지 않게 하려는 것이었다.

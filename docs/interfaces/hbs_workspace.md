@@ -1731,3 +1731,9 @@ ST-6의 기존 읽기·저장 경로가 뿌리 키 `language`를 처리한다. �
 작성 후보와 미리보기는 활성 문서 식별자·판과 정적 분석의 레지스트리·프로젝트 입력·DUT 문맥을 기준으로 한다. 선언한 타입·역할·명령·인자의 정보와 팩의 상태를 함께 사용한다. 쓸 수 없는 선언에는 이유를 보존한다. 블록의 앞·뒤·안은 원문 줄 식별자로 찾는다. 적용 직전 같은 입력인지 확인해 `Documents::edit`와 `EditMerge::NewStep`으로 반영한다. 쓰기·저장·실행은 작성 동작에 없다.
 
 UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존 파일은 빈 선택으로 읽는다. claude·codex·copilot의 model·mode에는 사용자가 선택하고 상대가 확인한 선택지 id와 원래 값의 쌍을 둔다. 대화 원문과 인증값은 이 파일에 쓰지 않는다.
+
+### 테스트 파일의 보기·가져오기·내보내기
+
+scenario_file은 Format, convert와 RegistrySnapshot을 다시 내보낸다. format(path)은 알려진 테스트 형식만 돌려준다. read(path, to, registry)는 제한을 검사하고 원본과 같은 형식이면 바이트를 그대로 읽는다. prepare(from, document, to, registry)는 편집 중인 문서의 현재 바이트에 같은 규칙을 적용한다. 두 함수가 돌려주는 (bytes, converted)의 bool은 변환 여부다. publish(path, to, input)은 형식과 한도를 확인한 뒤 Absent 기준으로 게시한다. FileError::message(Language)는 형식·레지스트리·읽기·텍스트·한도·줄별 변환·쓰기 실패를 설명한다. 경쟁으로 이미 생긴 파일의 바이트도 보존한다.
+
+BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 폼의 검증, 프로필 사슬 오류는 그 언어로 표시한다. saved_bench_files와 RunInputsReason::Input은 다시 표시할 수 있는 LocalizedText를 전달한다.

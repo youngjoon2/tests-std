@@ -7,15 +7,27 @@ fn export_uses_only_the_named_record_and_writes_exact_bytes_to_stdout() {
         return;
     }
     let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
-    let cwd = case_folder();
-    let folder = cwd.join("실행 폴더");
+    let root = case_folder();
+    let records = root.join("records");
+    let cwd = root.join("caller");
+    for dir in [&records, &cwd] {
+        fs::create_dir(dir).unwrap();
+    }
+    let other = records.join("zz-other-run");
+    fs::create_dir(&other).unwrap();
+    fs::write(
+        other.join("run.jsonl"),
+        include_bytes!("../../../../fixtures/s7/export/bench-end.run.jsonl"),
+    )
+    .unwrap();
+    let folder = records.join("실행 폴더");
     fs::create_dir(&folder).unwrap();
     fs::write(
         folder.join("run.jsonl"),
         include_bytes!("../../../../fixtures/s1/runs/no_verdict.run.jsonl"),
     )
     .unwrap();
-    let inputs = cwd.join("inputs");
+    let inputs = records.join("inputs");
     fs::create_dir(&inputs).unwrap();
     let input = inputs.join("f58db699d50e4b9772a7039229f28206b4c6e326d81ffbf209bfc9053270b755");
     fs::write(
@@ -56,7 +68,12 @@ fn export_uses_only_the_named_record_and_writes_exact_bytes_to_stdout() {
         } else {
             fs::write(&input, b"wrong bytes").unwrap();
         }
-        let args = ["export", "실행 폴더", "--format", "csv"].map(OsString::from);
+        let args = [
+            OsString::from("export"),
+            folder.as_os_str().into(),
+            "--format".into(),
+            "csv".into(),
+        ];
         let result = run_bounded(exe, &args, &cwd, b"", PROGRAM);
         assert_eq!(result.exit_code, Some(2));
         assert!(result.stdout.is_empty());

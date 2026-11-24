@@ -208,3 +208,21 @@ fn expected_reply(key: &str) -> Value {
     .unwrap_or_else(|error| panic!("invalid handshake fixture: {error}"));
     reference[key].clone()
 }
+
+#[test]
+fn malformed_lines_have_exact_error_codes_and_original_excerpt_bytes() {
+    let mut out = Vec::new();
+    serve(
+        Ok(Snapshot::decode(SNAPSHOT).unwrap()),
+        Cursor::new(include_bytes!(
+            "../../../fixtures/s6/knowledge/parser-errors-v2.input.jsonl"
+        )),
+        &mut out,
+        io::sink(),
+    )
+    .unwrap();
+    assert_eq!(
+        out.as_slice(),
+        include_bytes!("../../../fixtures/s6/knowledge/parser-errors-v2.output.jsonl")
+    );
+}

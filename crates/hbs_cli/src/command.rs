@@ -254,11 +254,7 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     run_args(rest)
 }
 
-/// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` and `--out` with the
-/// value rule of 3.3 and once each; `--simulated` once; `--test` and `--tag` with the value
-/// rule and as often as given, a `--tag` value a name; stage-three values follow contract 52;
-/// any other argument that starts with `-` and the empty one unknown; every
-/// other argument a test file, in the order given.
+/// One run folder and a requested report encoding.
 fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
     let mut folder = None;
     let mut format = None;
@@ -298,6 +294,11 @@ fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, Usag
     })
 }
 
+/// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` and `--out` with the
+/// value rule of 3.3 and once each; `--simulated` once; `--test` and `--tag` with the value
+/// rule and as often as given, a `--tag` value a name; stage-three values follow contract 52;
+/// any other argument that starts with `-` and the empty one unknown; every
+/// other argument a test file, in the order given.
 fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
     let mut tests = Vec::new();
     let mut dut = None;

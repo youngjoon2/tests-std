@@ -241,8 +241,11 @@ impl Runs {
         let active = self
             .active
             .as_mut()
-            .filter(|a| a.id == id && !a.finishing && !a.starting && !a.stopping)
+            .filter(|a| a.id == id && !a.finishing && !a.starting)
             .ok_or(RunError::NoActiveRun)?;
+        if active.stopping || active.stop_acknowledged {
+            return Err(RunError::StopAlreadyRequested);
+        }
         let debug = self
             .snapshot
             .current

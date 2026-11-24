@@ -144,7 +144,6 @@ fn hand_pair_and_planner_agree_in_both_directions() {
     assert_eq!(convert(&doc(HBT), Format::Hbt, &reg).unwrap(), CSV);
     let converted = convert(&doc(CSV), Format::Csv, &reg).unwrap();
     assert_eq!(converted, HBT);
-    assert_eq!(timeline(HBT, &reg), timeline(&converted, &reg));
     let mut start = 0;
     let mut written = String::from("hbs-csv-timeline 1\n");
     for (tc, slot, waits) in timeline(&convert(&doc(TIMING), Format::Csv, &reg).unwrap(), &reg) {
@@ -310,5 +309,181 @@ fn events_that_consume_shared_evidence_cannot_be_converted() {
     assert_eq!(
         convert(&doc(&projected), Format::Hbt, &reg).unwrap(),
         single
+    );
+}
+
+#[test]
+fn structural_line_comments_have_no_csv_description_cell() {
+    let reg = registry(false);
+    for (doc_text, comment) in [
+        (
+            "hbt 1 # version\ntest 1\n  step 1\n    wait 3 ms\n",
+            "# version",
+        ),
+        (
+            "test 1 # test note\n  step 1\n    wait 3 ms\n",
+            "# test note",
+        ),
+        ("test 1\n  step 1 # slot\n    wait 3 ms\n", "# slot"),
+        (
+            "uses alpha.fan main # wiring\ntest 1\n  step 1\n    wait 3 ms\n",
+            "# wiring",
+        ),
+        (
+            "test 1\n  step 1\n    within 4 ms full # timing\n      expect main.speed\n",
+            "# timing",
+        ),
+    ] {
+        let row = doc_text.lines().position(|l| l.contains(comment)).unwrap() + 1;
+        assert!(
+            convert(&doc(doc_text), Format::Hbt, &reg)
+                .unwrap_err()
+                .iter()
+                .any(|r| r.line == row
+                    && r.original.contains(comment)
+                    && r.reason == Reason::Structure)
+        );
+    }
+}
+
+#[test]
+fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
+    use hbs_schema::fixtures::{TreeBuilder, TreeItem};
+    const TYPE: &str = include_str!("../../../../fixtures/s7/csv/pulse.type.toml");
+    const CSV: &str = include_str!("../../../../fixtures/s7/csv/action-event.csv");
+    const HBT: &str = include_str!("../../../../fixtures/s7/csv/action-event.hbt");
+    let mut t = TreeBuilder::new("pulse", TYPE)
+        .pair("type", TreeItem::text("example.pulse@1"))
+        .pair("per_channel", TreeItem::boolean(false))
+        .pair("safe", TreeItem::text("none"))
+        .header(&["verb", "write"])
+        .pair("effect", TreeItem::text("stimulate"));
+    for (name, kind, default) in [
+        (
+            "text",
+            "text",
+            TreeItem::text_as(r#"'"unset"'"#, r#""unset""#),
+        ),
+        ("count", "int", TreeItem::text("7")),
+        ("flag", "bool", TreeItem::text("true")),
+    ] {
+        t = t
+            .header(&["verb", "write", "param", name])
+            .pair("type", TreeItem::text(kind))
+            .pair("default", default);
+    }
+    let tree = t
+        .header(&["reading", "edge"])
+        .pair("class", TreeItem::text("event"))
+        .pair("origin", TreeItem::text("measured"))
+        .header(&["reading", "edge", "field", "text"])
+        .pair("type", TreeItem::text("text"))
+        .header(&["twin"])
+        .finish();
+    let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
+    let pack = &mut parts.packs[0];
+    pack.types.push(hbs_catalog::TypeFilePart {
+        file: "pulse.type.toml".into(),
+        digest: digest('f'),
+        tree,
+        text: TYPE.into(),
+    });
+    let mapped =
+        |alias: &str, kind, member: &str, args: &[(&str, &str)], omit: &[&str]| CsvCommand {
+            range: hbs_text::ByteRange { start: 0, end: 0 },
+            names: vec![alias.into()],
+            kind,
+            device: hbs_schema::TypeId::parse("example.pulse@1"),
+            member: Name::new(member).unwrap(),
+            role: CsvRole::Fixed(Name::new("input").unwrap()),
+            params: args
+                .iter()
+                .map(|(c, h)| ((*c).to_owned(), Name::new(h).unwrap()))
+                .collect(),
+            omit: omit.iter().map(|s| (*s).to_owned()).collect(),
+        };
+    pack.manifest.as_mut().unwrap().csv_map = Some(map(vec![
+        wait_map(),
+        mapped(
+            "Send",
+            CsvKind::Action,
+            "write",
+            &[("text", "text"), ("count", "count"), ("flag", "flag")],
+            &["text", "count", "flag"],
+        ),
+        mapped(
+            "Receive",
+            CsvKind::Event,
+            "edge",
+            &[("text", "expected")],
+            &[],
+        ),
+    ]));
+    let reg = Registry::build(parts, UnitTable::product());
+    assert!(
+        reg.csv_commands().errors().is_empty(),
+        "{:?}",
+        reg.problems()
+    );
+    let converted = convert(&doc(CSV), Format::Csv, &reg).unwrap();
+    assert_eq!(convert(&doc(HBT), Format::Hbt, &reg).unwrap(), CSV);
+    assert_eq!(converted, HBT);
+    let document = doc(&converted);
+    let script = hbs_script::parse(&document);
+    let mut profile = hbs_bench::fixtures::dut_board_a();
+    profile.roles.truncate(1);
+    let role = &mut profile.roles[0];
+    role.name = Name::new("input").unwrap();
+    role.type_name = hbs_schema::TypeName::new("example.pulse").unwrap();
+    role.needs.clear();
+    role.feeds = None;
+    profile.safe_order = None;
+    let plan = build(&PlanInput {
+        files: &[SourceFile::new(&document, &script, &digest('a'))],
+        registry: &reg,
+        dut: Some(DutInput {
+            profile: &profile,
+            procedures: None,
+        }),
+        pack_groups: &[],
+        listed: &[],
+    });
+    let p = project(&plan, 0).unwrap();
+    let actual: Vec<_> = p.tests[0]
+        .body
+        .iter()
+        .map(|step| {
+            let ProjectedKind::Step { title, parts } = &step.kind else {
+                panic!("slot missing")
+            };
+            let [part] = parts.as_slice() else {
+                panic!("unexpected slot size")
+            };
+            let kind = match &part.kind {
+                ProjectedKind::Action(a) => format!("{}.{}", a.role.as_str(), a.verb.as_str()),
+                ProjectedKind::Wait {
+                    length: Length::Known(Nanos(n)),
+                } => format!("wait {n}"),
+                ProjectedKind::Window(w) => {
+                    assert!(w.full);
+                    assert_eq!(w.marks.len(), 1);
+                    let Length::Known(Nanos(n)) = w.length else {
+                        panic!("window length absent")
+                    };
+                    format!("observe {n}")
+                }
+                other => panic!("unexpected slot {other:?}"),
+            };
+            (title.as_deref().unwrap(), kind)
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("1", "input.write".into()),
+            ("2", "wait 3000000".into()),
+            ("3", "input.write".into()),
+            ("4", "observe 7000000".into())
+        ]
     );
 }

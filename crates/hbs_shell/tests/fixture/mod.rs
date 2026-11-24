@@ -118,6 +118,15 @@ fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_10_7_or_19_5() {
 #[test]
 fn every_key_is_a_row_of_ux_7_1_with_its_source() {
     let table = spec_table(UX, "### 7.1 키 [요구]").unwrap();
+    assert!(
+        table
+            .rows
+            .iter()
+            .any(
+                |r| r[0].replace('+', "-").to_ascii_lowercase() == hbs_shell::TEST_FORMAT_KEY
+                    && r[1].contains("형식 보기 전환")
+            )
+    );
     for (key, _, evidence) in expected_keymap_stage4() {
         let row = table
             .rows

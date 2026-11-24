@@ -256,3 +256,34 @@ fn confirmed_end_is_clear_and_each_other_run_outcome_has_its_record_spelling() {
             .contains(&format!(",error,{reason},,"))
     );
 }
+
+#[test]
+fn duplicate_test_ids_fail_both_formats_and_user_characters_follow_each_encoding() {
+    let (h, mut run) = no_verdict();
+    for format in [ExportFormat::Csv, ExportFormat::Junit] {
+        assert!(matches!(
+            export(&h, &run, format, |d| input(
+                d,
+                b"\n\ntest Example\n  id one\n  id two\n"
+            )),
+            Err(ExportError::AmbiguousId { line: 3, .. })
+        ));
+    }
+    for (title, csv, xml) in [
+        ("one\rtwo", "\"one\rtwo\"", "one&#13;two"),
+        ("one\ntwo", "\"one\ntwo\"", "one&#10;two"),
+        ("<source>", "<source>", "&lt;source&gt;"),
+    ] {
+        run.tests[0].title = title.into();
+        assert!(
+            export(&h, &run, ExportFormat::Csv, sample)
+                .unwrap()
+                .contains(&format!(",{csv},"))
+        );
+        assert!(
+            export(&h, &run, ExportFormat::Junit, sample)
+                .unwrap()
+                .contains(&format!("name=\"{xml}\""))
+        );
+    }
+}

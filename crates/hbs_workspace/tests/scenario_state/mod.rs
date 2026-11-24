@@ -68,3 +68,22 @@ fn a_test_case_must_release_each_role_before_its_boundary_in_both_formats() {
     }
     scratch.finish();
 }
+
+#[test]
+fn an_existing_destination_at_publication_has_the_same_two_language_reason() {
+    use hbs_workspace::{IoFailure, Language, SaveError, SaveStep, scenario_file::FileError};
+    let error = FileError::Write(SaveError::Io {
+        step: SaveStep::Replace,
+        failure: IoFailure {
+            kind: std::io::ErrorKind::AlreadyExists,
+            os_code: None,
+            message: "example".into(),
+        },
+        leftover: None,
+    });
+    assert_eq!(
+        error.message(Language::English),
+        "Destination already exists"
+    );
+    assert_eq!(error.message(Language::Korean), "대상 파일이 이미 있음");
+}

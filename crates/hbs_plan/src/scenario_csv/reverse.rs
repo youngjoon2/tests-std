@@ -48,6 +48,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
     }
     let mut previous = None;
     for n in &script.nodes {
+        w.structural_comment(n);
         match &n.kind {
             NodeKind::Version(v) if v.value == 1 => (),
             NodeKind::Uses(u) if u.needs.is_empty() => {
@@ -75,6 +76,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
                 }
                 let mut last = None;
                 for step in &n.children {
+                    w.structural_comment(step);
                     let NodeKind::Step(Some(title)) = &step.kind else {
                         w.reject(step, Reason::Structure);
                         continue;
@@ -152,6 +154,7 @@ impl Writer<'_> {
         }
         for n in &step.children {
             if let NodeKind::Within(w) = &n.kind {
+                self.structural_comment(n);
                 if w.full.is_none() || step.children.len() != 1 || n.children.len() != 1 {
                     self.reject(n, Reason::Timing);
                     continue;
@@ -185,6 +188,25 @@ impl Writer<'_> {
             } else {
                 self.row(tc, slot, n, None)
             }
+        }
+    }
+    fn structural_comment(&mut self, n: &Node) {
+        let line = self.line(n.range.start);
+        if self
+            .doc
+            .lines()
+            .get(line - 1)
+            .and_then(|l| self.doc.as_str().get(n.range.end..l.content.end))
+            .is_some_and(|tail| tail.trim_start().starts_with('#'))
+        {
+            self.fail(
+                line,
+                Reason::Structure,
+                hbs_schema::human_text!(
+                    "No CSV description cell for this comment",
+                    "이 주석을 담을 CSV 설명 셀이 없음"
+                ),
+            );
         }
     }
     fn description(&mut self, n: &Node) -> Result<String, Problem> {

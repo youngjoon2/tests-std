@@ -1,0 +1,5 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,Send,,0,
+1,2,Wait,waitTime=3,0,
+1,3,Send,text=;count=0;flag=false,0,
+1,4,Receive,text=pulse,7,
