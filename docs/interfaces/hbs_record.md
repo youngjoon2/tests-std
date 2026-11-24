@@ -1094,6 +1094,8 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | NodePhase | wait, repeat, for_each |
 | StageThreeDetail | received_message_lost, empty_subscription |
 | RefusalStage의 추가 | static_check |
+
+**이름 붙은 한계 · 실장비 검증 수준(판정 83.1).** 현재 생산하는 능력별 수준은 위 표의 두 값이다. 다른 철자를 받은 화면은 FB-2에 따라 `이 버전이 모르는 값 {철자}`를 표시한다. `이 장비에서 읽기 검증`과 `이 장비에서 동작·안전 검증`을 기록하는 생산자가 생기는 단계에서 각 수준의 계약 철자, 실제 기록, 화면 대응을 같은 커밋으로 추가한다.
 | FaultKind의 추가 | journal_write_failed |
 
 철자 표의 parse는 모르는 글에 None을 준다. Detail의 kind는 기존 열린 문자열이므로 원문을 잃지 않는다. received_message_lost는 **쓴 요청의 답을 기다리다가 받은 메시지 때문에** 포트를 잃은 경우다. 답 자체가 오지 않은 reply_lost와 다르다(R6). empty_subscription은 빈 subscription을 받았다는 원인이고 `text: ""`를 지어 넣지 않는다(R7). 유효하지 않은 다른 구독 문자열은 기존 subscription_unknown과 원문을 쓴다.

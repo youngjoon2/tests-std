@@ -26,6 +26,7 @@ mod bundle_c;
 mod codec_c;
 mod control;
 mod generated;
+mod knowledge;
 mod line_values;
 mod lines;
 mod masks;
