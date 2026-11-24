@@ -42,6 +42,8 @@ mod descriptor_contract;
 #[cfg(feature = "fixtures")]
 mod handover;
 #[cfg(feature = "fixtures")]
+mod impact;
+#[cfg(feature = "fixtures")]
 mod kind;
 #[cfg(feature = "fixtures")]
 mod nodes;
