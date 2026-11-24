@@ -1,8 +1,8 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 7단계 진행 중
-- branch: pkg/S47-X | 지금 단계: 7 | 마지막 커밋: 11129e4afea301368286d5584d5e26541688cc48 | gate: PASS
+- rev: 15 | package: S47-X | status: 6단계 진행 중
+- branch: pkg/S47-X | 지금 단계: 6 | 마지막 커밋: 6d48d88de32ced0732d5c2db74c4c1759ead17cb | gate: PASS
 
-6단계 작성 UI까지 핵심 gate가 통과했다. 지식 서버의 정적 계산은 의존 경로 판정 대기다. 지시서 차례 4에 따라 독립된 7단계 행을 시작한다.
+6단계 구현과 S6-END 핵심 gate를 마쳤다. 판정 85절대로 7단계의 남은 행을 진행한다.
 
 ## 변경 요약
 
@@ -128,3 +128,6 @@
 | S6-G6 | 80cdf18c8caab5e7a3c87812368e8fbdb2e12003 | PASS | 각본 상대의 두 조각과 통전 확인, 한 번 되돌리기, 사용자 시뮬레이션 기록과 사본 정리를 검증했다. | 실제 에이전트와 Windows 화면은 소유자 확인 필요. N4 정적 계산은 판정 대기. |
 | S6-C-AUTHOR | 6325ea04f42bfde254a7049dd7ee7425d699e47d | PASS | 루트 삽입, 블록 복제의 BOM·혼합 줄 끝·되돌리기, 빈 블록의 진단을 대조했다. | 빈 프로젝트의 창 없는 시나리오는 S6-G-AUTHOR에서 연결한다. |
 | S6-G-AUTHOR | 11129e4afea301368286d5584d5e26541688cc48 | PASS | ACC-7.6 키보드 작성·값 검증·원문 저장·실행 취소·복제·이동·삭제, 손 기준 대조 | 실행 시나리오의 시뮬레이션은 S7-AUTHOR-E2E, 시각과 IME 실물은 소유자 확인 필요 |
+| S7-CX | 8208bbab743d45cef14fd9cc5e43e2bda28f30fb | PASS | ACC-7.2의 XML·CSV 형식, 실제 기록의 판정 없음과 벤치 판정 여덟 가지 기준 | 본문과 실제 CLI는 S7-N1·N2, 공개 안정은 가린 실장비 확인 뒤 |
+| S6-N4 | b01492801dafab628e82d7488cf9b7023f56b5c5 | PASS | ACC-6.2·6.3 · stdio 계산, 범위·시간선, digest API 경계 | S6-END |
+| S6-END | 6d48d88de32ced0732d5c2db74c4c1759ead17cb | PASS | ACC-6.1~6.5 자동 검증 · 6.6 소유자 확인표 | 7단계 언어·내보내기·실물 확인 |

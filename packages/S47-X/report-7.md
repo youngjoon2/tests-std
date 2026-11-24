@@ -1,11 +1,13 @@
 # S47-X 7단계 보고
 
 - rev: 15 | package: S47-X | status: 진행 중
-- branch: pkg/S47-X | commit: 11129e4afea301368286d5584d5e26541688cc48 | gate: PASS (직전 6단계 구현 커밋)
+- branch: pkg/S47-X | commit: 8208bbab743d45cef14fd9cc5e43e2bda28f30fb | gate: PASS
 
 ## 변경 요약
 
 판정 84절의 언어와 구조 작성 행을 포함한 plan-7.md를 작성했다. 6단계 지식 서버의 정적 계산 판정은 report-6.md에 있다.
+
+S7-CX에서 내보내기 판과 JUnit·CSV 기준을 커밋했다. 판정 85.4에 따라 6단계 병합에 포함되고 7단계 검토에서 본다.
 
 ## 수용 기준별 근거
 
@@ -22,7 +24,7 @@
 
 ## gate 출력
 
-7단계 커밋 전.
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 
 ## 계약과 다른 점, 남은 것
 

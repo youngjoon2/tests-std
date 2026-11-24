@@ -146,3 +146,5 @@ C2는 거둔다. 현 계약에 없는 실장비 검증 수준은 hbs_record.md�
 | 이미지 상태 알 수 없음 | Image state unknown |
 | 코드 없음 / 개발 중 / 허용 뒤 바뀜 / 템플릿(미검증) / 샌드박스 없음 / 제품 자리(미검증) / 제품 자리(확인됨) | No code / In development / Changed since approval / Template (unverified) / No sandbox / Product location (unverified) / Product location (verified) |
 | 이 버전이 모르는 값 | Value unknown to this version |
+
+판정 85.1·2. 정적 검사와 계획은 받은 원문의 SHA-256을 hbs_files::digest로 계산한다. 두 표의 영어 열은 확정했다.
