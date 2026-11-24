@@ -25,6 +25,19 @@ pub enum StopReason {
     Cancelled,
     Unknown(String),
 }
+impl StopReason {
+    /// The peer's spelling, including a value unknown to this client.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::EndTurn => "end_turn",
+            Self::MaxTokens => "max_tokens",
+            Self::MaxTurnRequests => "max_turn_requests",
+            Self::Refusal => "refusal",
+            Self::Cancelled => "cancelled",
+            Self::Unknown(raw) => raw,
+        }
+    }
+}
 pub fn stop_reason(name: String) -> StopReason {
     match name.as_str() {
         "end_turn" => StopReason::EndTurn,

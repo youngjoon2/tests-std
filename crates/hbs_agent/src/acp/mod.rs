@@ -3,6 +3,7 @@
 mod display;
 mod events;
 pub use display::*;
+pub use hbs_rpc::Event as TransportEvent;
 pub use wire::ReplayDecoder;
 mod policy;
 #[cfg(test)]

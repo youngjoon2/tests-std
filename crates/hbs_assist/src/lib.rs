@@ -1,6 +1,12 @@
 //! Conversation and review state shared by the two panels (contract 42).
+mod display;
+mod session;
+pub use display::{Caption, ConversationRow};
 use gpui::{Context, EventEmitter, SharedString};
+pub use hbs_agent::acp;
 pub use hbs_agent::launch_line::{Agent, Line};
+pub use session::{Choice, PermissionCard, Turn};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -50,7 +56,10 @@ pub enum Phase {
 #[derive(Clone, Debug)]
 pub struct ConversationSnapshot {
     pub phase: Phase,
-    pub rows: Arc<Vec<SharedString>>,
+    pub rows: Arc<VecDeque<ConversationRow>>,
+    pub permissions: Arc<Vec<PermissionCard>>,
+    pub dropped_rows: u64,
+    retained_bytes: usize,
     pub usage: Option<SharedString>,
 }
 #[derive(Clone, Debug, Default)]
@@ -64,6 +73,8 @@ pub enum AssistEvent {
 }
 
 pub struct Assist {
+    session: Option<LaunchTicket>,
+    turn: Option<Turn>,
     conversation: Arc<ConversationSnapshot>,
     review: Arc<ReviewSnapshot>,
 }
@@ -71,11 +82,9 @@ impl EventEmitter<AssistEvent> for Assist {}
 impl Assist {
     pub fn new(_: &mut Context<Self>) -> Self {
         Self {
-            conversation: Arc::new(ConversationSnapshot {
-                phase: Phase::Closed,
-                rows: Arc::default(),
-                usage: None,
-            }),
+            session: None,
+            turn: None,
+            conversation: Arc::new(ConversationSnapshot::closed()),
             review: Arc::default(),
         }
     }
@@ -123,6 +132,8 @@ impl Assist {
             return None;
         }
         let line = preview.line.clone();
+        self.session = Some(ticket.clone());
+        self.conversation = Arc::new(ConversationSnapshot::closed());
         self.phase(Phase::Opening(line.details.agent), cx);
         Some(line)
     }
@@ -138,7 +149,7 @@ mod tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
 
-    fn preview(agent: Agent) -> Line {
+    pub(super) fn preview(agent: Agent) -> Line {
         use hbs_agent::launch_line::{CodexPaths, Inputs};
         let root = std::path::Path::new(r"C:\EXAMPLE");
         agent

@@ -1,0 +1,290 @@
+//! Caller-driven conversation state. Only the owner of an opening or turn can finish it.
+use super::*;
+use crate::display::{CANCEL_REQUESTED, UNKNOWN, USER, stop};
+
+#[derive(Clone, Debug)]
+pub struct Turn(Arc<()>);
+
+#[derive(Clone, Debug)]
+pub struct Choice {
+    pub name: SharedString,
+    pub id: String,
+    pub kind: acp::OptionKind,
+    pub disabled: Option<ConversationRow>,
+}
+#[derive(Clone, Debug)]
+pub struct PermissionCard {
+    pub token: acp::PermissionToken,
+    pub tool: SharedString,
+    pub choices: Vec<Choice>,
+}
+
+impl LaunchTicket {
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Assist {
+    fn is_session(&self, ticket: &LaunchTicket) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|current| current.same(ticket))
+    }
+    pub fn opened(&mut self, ticket: &LaunchTicket, cx: &mut Context<Self>) -> bool {
+        let Phase::Opening(agent) = self.conversation.phase else {
+            return false;
+        };
+        if !self.is_session(ticket) {
+            return false;
+        }
+        self.phase(Phase::Ready(agent), cx);
+        true
+    }
+    pub fn unavailable(&mut self, reason: SharedString, cx: &mut Context<Self>) {
+        self.session = None;
+        self.turn = None;
+        Arc::make_mut(&mut self.conversation).permissions = Arc::default();
+        self.phase(Phase::Unavailable(reason), cx);
+    }
+    pub fn opening_failed(
+        &mut self,
+        ticket: &LaunchTicket,
+        reason: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_session(ticket) {
+            self.unavailable(reason, cx);
+        }
+    }
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.session = None;
+        self.turn = None;
+        self.conversation = Arc::new(ConversationSnapshot::closed());
+        self.phase(Phase::Closed, cx);
+    }
+    pub fn begin_prompt(&mut self, text: SharedString, cx: &mut Context<Self>) -> Option<Turn> {
+        let Phase::Ready(agent) = self.conversation.phase else {
+            return None;
+        };
+        if text.trim().is_empty() {
+            return None;
+        }
+        let turn = Turn(Arc::new(()));
+        self.turn = Some(turn.clone());
+        let snapshot = Arc::make_mut(&mut self.conversation);
+        snapshot.row(USER, text);
+        snapshot.usage = None;
+        self.phase(Phase::Prompt(agent), cx);
+        Some(turn)
+    }
+    fn is_turn(&self, turn: &Turn) -> bool {
+        self.turn
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(&active.0, &turn.0))
+    }
+    pub fn request_cancel(&mut self, turn: &Turn, cx: &mut Context<Self>) -> bool {
+        let Phase::Prompt(agent) = self.conversation.phase else {
+            return false;
+        };
+        if !self.is_turn(turn) {
+            return false;
+        }
+        let snapshot = Arc::make_mut(&mut self.conversation);
+        snapshot.row(CANCEL_REQUESTED, "");
+        snapshot.permissions = Arc::default();
+        self.phase(Phase::Cancelling(agent), cx);
+        true
+    }
+    pub fn finish_turn(
+        &mut self,
+        turn: &Turn,
+        reason: &acp::StopReason,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_turn(turn) {
+            return false;
+        }
+        let (Phase::Prompt(agent) | Phase::Cancelling(agent)) = self.conversation.phase else {
+            return false;
+        };
+        let caption = stop(reason);
+        self.turn = None;
+        let snapshot = Arc::make_mut(&mut self.conversation);
+        snapshot.permissions = Arc::default();
+        snapshot.row(caption, reason.as_str().to_owned());
+        self.phase(Phase::Ready(agent), cx);
+        true
+    }
+    pub fn observe_turn(
+        &mut self,
+        turn: &Turn,
+        decoded: &acp::DisplayEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_turn(turn) {
+            return false;
+        }
+        let pending = matches!(self.conversation.phase, Phase::Prompt(_));
+        let snapshot = Arc::make_mut(&mut self.conversation);
+        snapshot.update_display(decoded);
+        if let acp::Event::Permission {
+            permission,
+            resolution: acp::Resolution::AwaitingDecision,
+        } = decoded.event.as_ref()
+            && pending
+            && permission.kind.as_deref() != Some("execute")
+            && !snapshot
+                .permissions
+                .iter()
+                .any(|card| card.token == permission.token)
+            && snapshot.permissions.len() < acp::MAX_PENDING_PERMISSIONS
+        {
+            let choices = permission
+                .options
+                .iter()
+                .map(|o| {
+                    let disabled = match &o.kind {
+                        acp::OptionKind::AllowOnce | acp::OptionKind::RejectOnce => None,
+                        acp::OptionKind::AllowAlways | acp::OptionKind::RejectAlways => {
+                            Some(ConversationRow {
+                                caption: Caption::new(
+                                    "Studio cannot undo choices remembered by the agent",
+                                    "에이전트가 기억한 선택을 Studio에서 되돌릴 수 없음",
+                                ),
+                                body: "".into(),
+                            })
+                        }
+                        acp::OptionKind::Unknown(raw) => Some(ConversationRow {
+                            caption: UNKNOWN,
+                            body: raw.clone().into(),
+                        }),
+                    };
+                    Choice {
+                        name: o.name.clone().into(),
+                        id: o.id.clone(),
+                        kind: o.kind.clone(),
+                        disabled,
+                    }
+                })
+                .collect();
+            Arc::make_mut(&mut snapshot.permissions).push(PermissionCard {
+                token: permission.token,
+                tool: permission.tool_call_id.clone().into(),
+                choices,
+            });
+        }
+        cx.emit(AssistEvent::ConversationChanged);
+        cx.notify();
+        true
+    }
+    pub fn decide(
+        &mut self,
+        turn: &Turn,
+        token: acp::PermissionToken,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<acp::Decision> {
+        self.take_permission(turn, token, cx, |card| {
+            let choice = card
+                .choices
+                .iter()
+                .find(|o| o.id == id && o.disabled.is_none())?;
+            Some(acp::Decision::Select(choice.id.clone()))
+        })
+    }
+    /// Reject uses the protocol's cancel-turn behavior when the peer offered no reject-once.
+    pub fn reject(
+        &mut self,
+        turn: &Turn,
+        token: acp::PermissionToken,
+        cx: &mut Context<Self>,
+    ) -> Option<acp::Decision> {
+        self.take_permission(turn, token, cx, |_| Some(acp::Decision::Reject))
+    }
+    fn take_permission(
+        &mut self,
+        turn: &Turn,
+        token: acp::PermissionToken,
+        cx: &mut Context<Self>,
+        choice: impl FnOnce(&PermissionCard) -> Option<acp::Decision>,
+    ) -> Option<acp::Decision> {
+        if !self.is_turn(turn) || !matches!(self.conversation.phase, Phase::Prompt(_)) {
+            return None;
+        }
+        let cards = Arc::make_mut(&mut Arc::make_mut(&mut self.conversation).permissions);
+        let pos = cards.iter().position(|card| card.token == token)?;
+        let decision = choice(&cards[pos])?;
+        cards.remove(pos);
+        cx.emit(AssistEvent::ConversationChanged);
+        cx.notify();
+        Some(decision)
+    }
+}
+
+impl ConversationSnapshot {
+    pub(super) fn closed() -> Self {
+        Self {
+            phase: Phase::Closed,
+            rows: Arc::new(VecDeque::new()),
+            usage: None,
+            permissions: Arc::default(),
+            dropped_rows: 0,
+            retained_bytes: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, TestAppContext};
+
+    #[gpui::test]
+    fn only_the_current_turn_can_update_usage_answer_permissions_or_confirm_cancellation(
+        cx: &mut TestAppContext,
+    ) {
+        let assist = cx.new(Assist::new);
+        let mut decoder = acp::ReplayDecoder::new("example".into());
+        let permission = decoder
+            .event(include_str!(
+                "../../../fixtures/s6/acp/permission-model.json"
+            ))
+            .unwrap();
+        let usage = decoder
+            .event(include_str!("../../../fixtures/s6/acp/usage-model.json"))
+            .unwrap();
+        assist.update(cx,|model,cx|{
+            let ticket=model.ask_to_launch(crate::tests::preview(Agent::Claude),cx).unwrap();
+            model.accept_launch(&ticket,cx).unwrap();
+            assert!(model.opened(&ticket,cx));
+            let t=model.begin_prompt("첫 글".into(),cx).unwrap();
+            assert!(model.conversation().usage.is_none());
+            assert!(model.observe_turn(&t,&acp::DisplayEvent::decode(Arc::new(usage)),cx));
+            assert_eq!(model.conversation().usage.as_deref(),Some("11 / 100"));
+            model.observe_turn(&t,&acp::DisplayEvent::decode(Arc::new(permission)),cx);
+            let card=model.conversation().permissions[0].clone();
+            assert_eq!(card.choices[1].name.as_ref(),"항상");
+            assert!(card.choices[1].disabled.is_some());
+            assert!(model.decide(&t,card.token,"b",cx).is_none());
+            assert!(matches!(model.decide(&t,card.token,"a",cx),Some(acp::Decision::Select(id)) if id=="a"));
+            assert!(model.decide(&t,card.token,"a",cx).is_none());
+            let again=decoder.event(include_str!("../../../fixtures/s6/acp/no-reject-model.json")).unwrap();
+            model.observe_turn(&t,&acp::DisplayEvent::decode(Arc::new(again)),cx);
+            let next_card=model.conversation().permissions[0].clone();
+            assert!(matches!(model.reject(&t,next_card.token,cx),Some(acp::Decision::Reject)));
+            assert!(model.reject(&t,next_card.token,cx).is_none());
+            assert!(model.request_cancel(&t,cx));
+            assert!(!model.request_cancel(&t,cx));
+            assert!(matches!(model.conversation().phase,Phase::Cancelling(_)));
+            assert!(model.finish_turn(&t,&acp::StopReason::Cancelled,cx));
+            let snapshot=model.conversation();let row=snapshot.rows.back().unwrap();
+            assert_eq!((row.caption.english,row.caption.korean,row.body.as_ref()),("Cancelled","취소됨","cancelled"));
+            let next=model.begin_prompt("다음".into(),cx).unwrap();
+            assert!(model.conversation().usage.is_none());
+            assert!(!model.finish_turn(&t,&acp::StopReason::Cancelled,cx));
+            model.close(cx);
+            assert!(!model.finish_turn(&next,&acp::StopReason::EndTurn,cx));
+            assert!(!model.opened(&ticket,cx));
+        });
+    }
+}
