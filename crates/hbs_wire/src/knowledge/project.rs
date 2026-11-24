@@ -73,12 +73,13 @@ pub fn project(
         registry_digest: registry.content.as_str().into(),
         selected_profile: dut.map(|p| p.name.as_str().into()),
         entries,
+        static_input: Some(super::StaticInput::capture(&registry.registry, dut)),
     }
 }
 fn names(values: &[Name]) -> Vec<String> {
     values.iter().map(|n| n.as_str().into()).collect()
 }
-fn declared(value: &Value) -> DeclaredValue {
+pub(super) fn declared(value: &Value) -> DeclaredValue {
     match value {
         Value::Quantity(q) => DeclaredValue::Quantity(q.to_string()),
         Value::Int(i) => DeclaredValue::Integer(i.to_string()),

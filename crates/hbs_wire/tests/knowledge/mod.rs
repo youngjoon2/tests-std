@@ -9,6 +9,7 @@ fn the_hand_snapshot_has_one_encoding_and_exact_typed_values() {
         registry_generation: 7,
         registry_digest: format!("sha256:{}", "b".repeat(64)),
         selected_profile: Some("example".into()),
+        static_input: None,
         entries: vec![
             Entry::DeviceType {
                 id: "example.fan@1".into(),

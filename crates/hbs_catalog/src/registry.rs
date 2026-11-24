@@ -139,6 +139,23 @@ impl Registry {
         Ok(Registry::made(Content::plain(types, units)))
     }
 
+    /// Reconstitute the logical declarations of a frozen knowledge snapshot.
+    /// It supplies no pack entries, executable paths or access to a device.
+    pub fn from_static_declarations(
+        types: Vec<DeviceType>,
+        units: UnitTable,
+        pins: Vec<(TypeName, u32)>,
+        commands: Vec<CommandDef>,
+        vendors: crate::VendorSet,
+    ) -> Result<Self, RegistryError> {
+        let mut registry = Self::new(types, units)?;
+        registry.pins = pins;
+        registry.commands.extend(commands);
+        registry.commands.sort_by(|a, b| a.id.cmp(&b.id));
+        registry.vendors = vendors;
+        Ok(registry)
+    }
+
     /// The registry of what the loader found (`hbs_catalog.md` 23.4): selects the packs,
     /// merges the unit declarations of every selected pack into one table, decodes the type
     /// files with that table, and makes the commands. It never fails: problems are content.

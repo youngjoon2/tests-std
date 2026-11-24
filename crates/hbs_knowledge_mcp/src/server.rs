@@ -18,6 +18,7 @@ enum Phase {
 struct Session {
     snapshot: io::Result<Snapshot>,
     phase: Phase,
+    bindings: std::cell::OnceCell<Result<hbs_wire::knowledge::Bindings, String>>,
 }
 impl Session {
     fn request(&mut self, method: &str, p: mcp::Params) -> Result<Value, Fault> {
@@ -54,8 +55,21 @@ impl Session {
                 serde_json::to_string(&page)
                     .map_err(|_| Fault::new(-32603, "Page encoding failed"))?
             }
-            ToolCall::Check(_) | ToolCall::Plan(_) => {
-                return Err(Fault::new(-32021, "NotInThisStage"));
+            call @ (ToolCall::Check(text) | ToolCall::Plan(text)) => {
+                let snapshot = self.available()?;
+                let bindings = self
+                    .bindings
+                    .get_or_init(|| snapshot.bindings())
+                    .as_ref()
+                    .map_err(|why| {
+                        Fault::new(-32020, "Static declarations unavailable").detail(json!(why))
+                    })?;
+                super::calculate::query(
+                    snapshot,
+                    bindings,
+                    text,
+                    matches!(call, ToolCall::Plan(_)),
+                )?
             }
         };
         Ok(mcp::content(payload))
@@ -200,6 +214,7 @@ pub fn serve(
     let mut session = Session {
         snapshot,
         phase: Phase::New,
+        bindings: std::cell::OnceCell::new(),
     };
     while let Some(frame) = frame(&mut input)? {
         let reply = match frame {

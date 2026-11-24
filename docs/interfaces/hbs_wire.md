@@ -1351,3 +1351,5 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 벤치 제어를 요청한 연결에서 엔진은 확인되지 않은 bench.monitor 알림 하나만 보낸다. 소비자는 배치를 읽으면 흐름 차선의 알림 bench.monitor_credit에 session, sequence 순으로 받은 두 정수를 돌려준다. 다른 세대나 순번의 확인은 효력이 없다. 실행 진행 위치의 run.credit는 별개다. 엔진은 아직 보내지 않은 배치 여덟 개를 보관한다. 넘친 배치는 오래된 것부터 버리고 같은 세대의 다음 배치 lost에 그 배치와 앞서 누적한 유실 수를 더한다. 제어 응답과 끝 사건은 확인을 기다리지 않는다.
 
 묶음 D에서 닫힌 부모의 콜백은 `rejected / parent_closed`다. 방향·몸·상관·용량 오류의 까닭은 `unknown_callback, invalid_parent, invalid_body, unknown_field, parent_mismatch, callback_pending, callback_limit`이다. 가드와 장비의 거부는 분류 철자나 장비가 보낸 원문으로 전한다. 실행 연결에서 initialize 다음의 첫 command.run은 rpc:2다. 손 기준의 남은 기한은 양의 ns를 ms로 올림하며, 측정 시간 구간은 실제 어댑터 시계를 쓴다.
+
+계약 41 스냅샷 판 2의 정적 선언과 계산 응답 형식은 [지식 통로](hbs_knowledge_mcp.md)에 있다. 쪽 응답에는 정적 선언을 되풀이하지 않는다.

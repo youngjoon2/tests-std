@@ -1,5 +1,8 @@
 //! Immutable read-only knowledge exported for one conversation (contract 41).
+pub mod calculation;
 pub mod mcp;
+mod static_input;
+pub use static_input::{Bindings, StaticInput};
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -16,6 +19,8 @@ pub struct Snapshot {
     pub registry_digest: String,
     pub selected_profile: Option<String>,
     pub entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_input: Option<StaticInput>,
 }
 
 /// Only the logical declarations needed to discuss a test cross this boundary.
