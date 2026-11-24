@@ -236,3 +236,91 @@ fn debugger_state_vector_checks_both_readings_and_closes_rsp() {
     remote.finish();
     check_peer(&journal, b"$?#3f+$?#3f+\x03+$?#3f+");
 }
+
+#[test]
+fn refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_and_bytes() {
+    if hbs_testkit::supervise(
+        "native::refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_and_bytes",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    for fault in ["remote_error", "deadline", "cancel", "disconnect"] {
+        let journal = pack.dir.join(format!("{fault}.bytes"));
+        let mut script = vec![exchange(b"$?#3f", b"+$S05#b8")];
+        let (op, args, request) = if fault == "cancel" {
+            ("wait_halt", item(RSP, "wait"), b"+$?#3f".as_slice())
+        } else {
+            ("read8", item(RSP, "addr"), b"+$m1000,1#8b".as_slice())
+        };
+        let reply_bytes: &[u8] = match fault {
+            "remote_error" => b"+$E01#a6",
+            "disconnect" => b"",
+            _ => b"+",
+        };
+        script.push(exchange(request, reply_bytes));
+        if fault == "cancel" {
+            script.push(exchange(b"", b"$S02#b5"));
+        } else if fault == "remote_error" {
+            script.push(exchange(b"+$c#63", b"+"));
+            script.push(exchange(b"\x03", b"$S02#b5"));
+        }
+        let remote = if fault == "disconnect" {
+            hbs_testkit::loopback_disconnect(script, &journal, LIMITS.case)
+        } else {
+            hbs_testkit::loopback_peer(script, &journal, LIMITS.case)
+        };
+        if fault == "cancel" {
+            remote.hold_exchange(2);
+        }
+        let mut p = start(&pack, remote.port());
+        invoke(&mut p, 4, "connect", "{}");
+        reply(&mut p, 4, item(RPC, "invoke_done"));
+        let mut body = item(RPC, "invoke")
+            .replace("@CHANNEL@", "ep1")
+            .replace("@VERB@", op)
+            .replace("@ARGS@", args)
+            .replace("@ID@", "20");
+        if fault == "deadline" {
+            body = body.replace("5000", "150");
+        }
+        send(&mut p, 20, "device.invoke", &body);
+        remote.wait_received(5 + request.len());
+        if fault == "cancel" {
+            p.write(format!("{}\n", item(RPC, "cancel")).as_bytes());
+        }
+        if fault == "remote_error" {
+            reply(&mut p, 20, "rejected");
+            invoke(&mut p, 21, "go", "{}");
+            reply(&mut p, 21, item(RPC, "invoke_done"));
+        } else {
+            reply(&mut p, 20, "outcome_unknown");
+            if fault == "cancel" {
+                remote.release_reply();
+                invoke(&mut p, 21, "read8", item(RSP, "addr"));
+                reply(&mut p, 21, "RSP: State");
+            }
+        }
+        let ended = p.finish();
+        remote.finish();
+        let trace = String::from_utf8(ended.stderr).unwrap();
+        let (bytes, line): (&[u8], &str) = match fault {
+            "remote_error" => (b"$?#3f+$m1000,1#8b+$c#63\x03+", "halt commanded"),
+            "deadline" => (b"$?#3f+$m1000,1#8b\x03", "halt commanded (io)"),
+            "cancel" => (b"$?#3f+$?#3f\x03", "halt commanded (io)"),
+            _ => (b"$?#3f+$m1000,1#8b", "halt not commanded (rejected)"),
+        };
+        check_peer(&journal, bytes);
+        let outcomes: Vec<_> = trace
+            .lines()
+            .filter(|l| l.starts_with("hbs-adapter: eof-safe d1 1 "))
+            .collect();
+        assert_eq!(outcomes.len(), 1, "{fault}: {trace}");
+        assert!(
+            outcomes[0].starts_with(&format!("hbs-adapter: eof-safe d1 1 {line}")),
+            "{fault}: {trace}"
+        );
+    }
+}

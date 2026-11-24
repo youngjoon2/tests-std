@@ -19,30 +19,72 @@ fn note(line: &str) -> bool {
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
+// An independent case supplies one selected ABI operation and either a return
+// code or a test event. No target state or out parameter changes on failure.
+fn arrival(operation: &str, event: &str) -> i32 {
+    if !note(event) {
+        return -9;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return -9;
+    };
+    let Some(dir) = exe.parent() else {
+        return -9;
+    };
+    let spec = match std::fs::read_to_string(dir.join("trace32-test.fault")) {
+        Ok(spec) => spec,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return 0,
+        Err(_) => return -9,
+    };
+    let mut fields = spec.split_whitespace();
+    let (Some(selected), Some(mode), Some(value), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return -9;
+    };
+    if selected != operation {
+        return 0;
+    }
+    match mode {
+        "return" => value.parse().unwrap_or(-9),
+        "hold" => match crate::TestSignal::open(value)
+            .and_then(|s| s.wait(std::time::Duration::from_secs(30)))
+        {
+            Ok(true) => 0,
+            _ => -9,
+        },
+        _ => -9,
+    }
+}
+macro_rules! entered {
+    ($key:literal) => {
+        entered!($key, $key)
+    };
+    ($key:literal, $event:expr) => {{
+        let code = arrival($key, $event);
+        if code != 0 {
+            return code;
+        }
+    }};
+}
 static RUN_READS: AtomicI32 = AtomicI32::new(0);
 static STATE: AtomicI32 = AtomicI32::new(0);
 
 #[unsafe(export_name = "T32_Init")]
 pub extern "C" fn initialize() -> i32 {
-    if !note("init") {
-        return -9;
-    }
+    entered!("init");
     STATE.store(2, Ordering::SeqCst);
     0
 }
 #[unsafe(export_name = "T32_Exit")]
 pub extern "C" fn exit() -> i32 {
-    if !note("exit") {
-        return -9;
-    }
+    entered!("exit");
     STATE.store(0, Ordering::SeqCst);
     0
 }
 #[unsafe(export_name = "T32_Go")]
 pub extern "C" fn go() -> i32 {
-    if !note("go") {
-        return -9;
-    }
+    entered!("go");
     if STATE.load(Ordering::SeqCst) == 0 {
         return -1;
     }
@@ -52,9 +94,7 @@ pub extern "C" fn go() -> i32 {
 }
 #[unsafe(export_name = "T32_Break")]
 pub extern "C" fn halt() -> i32 {
-    if !note("halt") {
-        return -9;
-    }
+    entered!("halt");
     if STATE.load(Ordering::SeqCst) == 0 {
         return -1;
     }
@@ -70,9 +110,7 @@ pub unsafe extern "C" fn state(out: *mut i32) -> i32 {
     }
     // SAFETY: the caller provides storage for exactly the documented output type.
     let value = STATE.load(Ordering::SeqCst);
-    if !note(&format!("state {value}")) {
-        return -9;
-    }
+    entered!("state", &format!("state {value}"));
     if value == 3 && RUN_READS.fetch_add(1, Ordering::SeqCst) == 1 && !note("wait running") {
         return -9;
     }
@@ -83,6 +121,7 @@ pub unsafe extern "C" fn state(out: *mut i32) -> i32 {
 
 #[unsafe(export_name = "T32_Config")]
 pub extern "C" fn configure(key: *const i8, value: *const i8) -> i32 {
+    entered!("config");
     if key.is_null() || value.is_null() {
         -1
     } else {
@@ -91,6 +130,7 @@ pub extern "C" fn configure(key: *const i8, value: *const i8) -> i32 {
 }
 #[unsafe(export_name = "T32_Attach")]
 pub extern "C" fn attach(device: i32) -> i32 {
+    entered!("attach", &format!("attach {device}"));
     if device == 1 && STATE.load(Ordering::SeqCst) != 0 {
         0
     } else {
@@ -100,6 +140,7 @@ pub extern "C" fn attach(device: i32) -> i32 {
 
 #[unsafe(export_name = "T32_Step")]
 pub extern "C" fn step() -> i32 {
+    entered!("step");
     if STATE.load(Ordering::SeqCst) == 2 {
         0
     } else {
@@ -108,12 +149,21 @@ pub extern "C" fn step() -> i32 {
 }
 #[unsafe(export_name = "T32_ResetCPU")]
 pub extern "C" fn reset() -> i32 {
-    halt()
+    entered!("reset");
+    if STATE.load(Ordering::SeqCst) == 0 {
+        return -1;
+    }
+    STATE.store(2, Ordering::SeqCst);
+    0
 }
 /// # Safety
 /// A nonnull output pointer must hold the requested number of bytes.
 #[unsafe(export_name = "T32_ReadMemory")]
 pub unsafe extern "C" fn read_data(address: u32, space: i32, out: *mut u8, size: i32) -> i32 {
+    entered!(
+        "read_memory",
+        &format!("read_memory {address:#x} {space} {size}")
+    );
     let Ok(n) = usize::try_from(size) else {
         return -2;
     };
@@ -135,6 +185,7 @@ pub unsafe extern "C" fn read_data(address: u32, space: i32, out: *mut u8, size:
 /// out must point to one writable channel pointer.
 #[unsafe(export_name = "T32_RequestChannelNetTcp")]
 pub unsafe extern "C" fn request_tcp(out: *mut *mut std::ffi::c_void) -> i32 {
+    entered!("request_channel");
     if out.is_null() {
         return -1;
     }
@@ -148,6 +199,7 @@ pub extern "C" fn set_channel(_channel: *mut std::ffi::c_void) {}
 /// out owns the single pointer allocated by request_tcp.
 #[unsafe(export_name = "T32_ReleaseChannel")]
 pub unsafe extern "C" fn release_channel(out: *mut *mut std::ffi::c_void) -> i32 {
+    entered!("release_channel");
     if out.is_null() {
         return -1;
     }
@@ -164,6 +216,10 @@ pub unsafe extern "C" fn release_channel(out: *mut *mut std::ffi::c_void) -> i32
 /// bytes must point to size readable bytes.
 #[unsafe(export_name = "T32_WriteMemory")]
 pub unsafe extern "C" fn write_data(address: u32, space: i32, bytes: *mut u8, size: i32) -> i32 {
+    entered!(
+        "write_memory",
+        &format!("write_memory {address:#x} {space} {size}")
+    );
     if STATE.load(Ordering::SeqCst) != 2
         || address != 0x1000
         || space != 0
@@ -186,9 +242,14 @@ pub unsafe extern "C" fn read_reg(name: *const i8, lo: *mut u32, hi: *mut u32) -
     if STATE.load(Ordering::SeqCst) != 2 || name.is_null() || lo.is_null() || hi.is_null() {
         return -1;
     }
-    // SAFETY: the caller supplies the named input and two outputs.
+    // SAFETY: the caller supplies a terminated input and two writable outputs.
+    let register = unsafe { std::ffi::CStr::from_ptr(name) };
+    entered!(
+        "read_register",
+        &format!("read_register {}", register.to_string_lossy())
+    );
     unsafe {
-        match std::ffi::CStr::from_ptr(name).to_bytes() {
+        match register.to_bytes() {
             b"counter" => {
                 lo.write(0x1234);
                 hi.write(0);
@@ -210,8 +271,15 @@ pub unsafe extern "C" fn write_reg(name: *const i8, lo: u32, hi: u32) -> i32 {
         return -1;
     }
     // SAFETY: the caller supplies one C string.
-    if unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes() == b"counter" && lo == 0x3412 && hi == 0
-    {
+    let register = unsafe { std::ffi::CStr::from_ptr(name) };
+    entered!(
+        "write_register",
+        &format!(
+            "write_register {} {lo:#x} {hi:#x}",
+            register.to_string_lossy()
+        )
+    );
+    if register.to_bytes() == b"counter" && lo == 0x3412 && hi == 0 {
         0
     } else {
         3
@@ -223,8 +291,8 @@ pub extern "C" fn breakpoint(address: u32, space: i32, mask: i32, size: i32) -> 
         return 4;
     }
     match mask {
-        1 if note("break set") => 0,
-        0x101 if note("break clear") => 0,
+        1 => arrival("break_set", "break set"),
+        0x101 => arrival("break_clear", "break clear"),
         _ => 4,
     }
 }

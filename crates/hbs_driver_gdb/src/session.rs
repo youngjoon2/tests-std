@@ -42,6 +42,7 @@ pub struct Session {
     channel: Box<dyn Channel>,
     state: State,
     desynchronized: bool,
+    peer_closed: bool,
     cancel: Option<Arc<AtomicBool>>,
     halts: u64,
     detaches: u64,
@@ -53,6 +54,7 @@ impl Session {
             channel,
             state: State::Unknown,
             desynchronized: false,
+            peer_closed: false,
             cancel: None,
             halts: 0,
             detaches: 0,
@@ -60,6 +62,9 @@ impl Session {
         }
     }
     pub fn state(&self) -> State {
+        if self.peer_closed {
+            return State::Disconnected;
+        }
         self.state
     }
     pub fn cancellation(&mut self, flag: Option<Arc<AtomicBool>>) {
@@ -75,6 +80,12 @@ impl Session {
         self.cancel
             .as_ref()
             .is_some_and(|c| c.load(Ordering::Acquire))
+    }
+    fn transport(&mut self, error: TransportError) -> Error {
+        if error.kind == hbs_transport::TransportErrorKind::Closed {
+            self.peer_closed = true;
+        }
+        Error::Transport(error)
     }
     fn byte(&mut self, deadline: Instant) -> Result<u8, Error> {
         let mut bytes = [0; 1];
@@ -93,11 +104,14 @@ impl Session {
                     if e.kind == hbs_transport::TransportErrorKind::Timeout
                         && e.transferred == 0
                         && Instant::now() < deadline => {}
-                Err(e) => return Err(Error::Transport(e)),
+                Err(e) => return Err(self.transport(e)),
             }
         }
     }
     fn raw_write(&mut self, bytes: &[u8], end: Instant) -> Result<(), Error> {
+        if self.peer_closed {
+            return Err(Error::Disconnected);
+        }
         if self.cancelled() {
             return Err(Error::Cancelled);
         }
@@ -107,7 +121,7 @@ impl Session {
         if let Err(error) = self.channel.write_all(bytes, end) {
             self.state = State::Unknown;
             self.desynchronized = true;
-            return Err(Error::Transport(error));
+            return Err(self.transport(error));
         }
         if bytes == [3] {
             self.halts = self.halts.saturating_add(1);
@@ -302,7 +316,7 @@ impl Session {
         if self
             .channel
             .read_available(&mut one, end)
-            .map_err(Error::Transport)?
+            .map_err(|e| self.transport(e))?
             == 0
         {
             return Ok(None);
@@ -314,6 +328,9 @@ impl Session {
         self.observe_stop(body).map(Some)
     }
     pub fn halt(&mut self, end: Instant) -> Result<Stopped, Error> {
+        if self.peer_closed {
+            return Err(Error::Disconnected);
+        }
         if self.desynchronized {
             // A pending or truncated reply cannot confirm this safety action. The
             // all-stop interrupt is out of band and never consumes or replays that reply.
@@ -566,7 +583,7 @@ mod tests {
         assert_eq!(integer(b"xx", 1, true), None);
     }
     #[test]
-    fn hand_packets_distinguish_acknowledgment_from_a_stop_and_never_replay_a_lost_exchange() {
+    fn hand_packets_distinguish_acknowledgment_from_a_stop() {
         use std::time::Duration;
         let (channel, mut peer) = hbs_transport::memory::pair();
         let end = Instant::now() + Duration::from_secs(3);

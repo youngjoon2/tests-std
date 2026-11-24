@@ -282,14 +282,20 @@ fn device_read_fault(label: &str, at: usize, reply: &[u8], restoration: bool) {
     case.driver();
     let mut steps = ARM_BYTES[..=at].to_vec();
     steps[at].1 = reply;
-    if restoration {
+    // A complete bad frame has an exchange boundary. Respond to each bounded
+    // rollback and to the independent end-state check on that same connection.
+    // A truncated reply times out and only the saved EOF off is writable there.
+    let framed = reply.ends_with(b"\n");
+    if framed {
         if at == 6 {
             steps.push(("ARM 2\nWATCH?\n", b"armed 2\n"));
         }
         if at >= 4 {
             steps.push(("OCP 3\nPROT?\n", b"16 3\n"));
         }
-        steps.push(("OVP 16\nPROT?\n", b"16 3\n"));
+        if at >= 2 {
+            steps.push(("OVP 16\nPROT?\n", b"16 3\n"));
+        }
         steps.push(("OFF\nOUT?\n", b"OFF\n"));
     }
     let exchanges = steps
@@ -342,11 +348,8 @@ fn device_read_fault(label: &str, at: usize, reply: &[u8], restoration: bool) {
             .iter()
             .map(|(request, _)| *request)
             .collect::<String>();
-    if restoration {
-        assert_eq!(data, expected, "{label}");
-    } else {
-        assert!(data.starts_with(&expected), "{label}: {data}");
-    }
+    let expected = if framed { expected } else { expected + "OFF\n" };
+    assert_eq!(data, expected, "{label}");
     assert!(
         !data.lines().any(|l| matches!(l, "ON" | "KICK")),
         "{label}: {data}"

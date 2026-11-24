@@ -66,11 +66,20 @@ pub struct LoopbackPeer {
 /// Binds only 127.0.0.1, creates a new journal and serves one connection in a worker.
 /// Panics before binding outside a supervised worker, and on setup or completion failure.
 pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) -> LoopbackPeer {
-    start_script(Script::Counts(exchanges), journal, limit)
+    start_script(Script::Counts(exchanges, false), journal, limit)
+}
+
+/// Close the remote socket as soon as its last declared exchange is journalled.
+pub fn loopback_disconnect(
+    exchanges: Vec<Exchange>,
+    journal: &Path,
+    limit: Duration,
+) -> LoopbackPeer {
+    start_script(Script::Counts(exchanges, true), journal, limit)
 }
 
 enum Script {
-    Counts(Vec<Exchange>),
+    Counts(Vec<Exchange>, bool),
     Lines {
         turns: Vec<(&'static str, &'static str)>,
         aside: &'static str,
@@ -118,7 +127,7 @@ fn start_script(script: Script, journal: &Path, limit: Duration) -> LoopbackPeer
         });
     let progress = Arc::new(Mutex::new(Progress {
         exchanges: match &script {
-            Script::Counts(rows) => rows.len(),
+            Script::Counts(rows, _) => rows.len(),
             Script::Lines { turns, .. } => turns.len(),
         },
         ..Progress::default()
@@ -242,8 +251,8 @@ fn serve(
         .lock()
         .map_err(|_| io::Error::other("progress lock poisoned"))?
         .connected = true;
-    let exchanges = match script {
-        Script::Counts(rows) => rows,
+    let (exchanges, disconnect) = match script {
+        Script::Counts(rows, disconnect) => (rows, disconnect),
         Script::Lines { turns, aside } => {
             return serve_lines(socket, turns, aside, journal, progress, changed, deadline);
         }
@@ -295,6 +304,9 @@ fn serve(
                 .lock()
                 .map_err(|_| io::Error::other("progress lock poisoned"))?
                 .written = index;
+        }
+        if disconnect && index == exchanges.len() {
+            return Ok(());
         }
         match socket.read(&mut buffer) {
             Ok(0) => return Ok(()),

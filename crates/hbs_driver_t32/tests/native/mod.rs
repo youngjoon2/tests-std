@@ -46,6 +46,9 @@ struct Pack {
 }
 const T32: &str = include_str!("../../../../fixtures/s5/debugger/t32-actions.lines");
 fn pack() -> Pack {
+    pack_image("standin")
+}
+fn pack_image(image: &str) -> Pack {
     let dir = hbs_testkit::scratch_dir("trace32-process");
     let dll = dir.join("standin.dll");
     fs::copy(
@@ -55,6 +58,20 @@ fn pack() -> Pack {
         &dll,
     )
     .unwrap();
+    match image {
+        "wrong_arch" => {
+            let mut bytes = fs::read(&dll).unwrap();
+            let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+            assert_eq!(&bytes[pe..pe + 4], b"PE\0\0");
+            bytes[pe + 4..pe + 6].copy_from_slice(&0x01c4u16.to_le_bytes());
+            fs::write(&dll, bytes).unwrap();
+        }
+        "missing_export" => {
+            // Our local test executable has no Remote API exports.
+            fs::copy(env!("CARGO_BIN_EXE_hbs-driver-t32"), &dll).unwrap();
+        }
+        _ => {}
+    }
     let digest = hbs_files::digest(&fs::read(&dll).unwrap());
     let manifest = include_str!("../../../../fixtures/s5/debugger/native-t32/pack.toml")
         .replace("@LIBRARY_DIGEST@", digest.as_str());
@@ -73,9 +90,18 @@ fn pack() -> Pack {
     ])
     .hex()
     .to_owned();
+    if image == "wrong_digest" {
+        use std::io::Write;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&dll)
+            .unwrap()
+            .write_all(b"EXAMPLE")
+            .unwrap();
+    }
     Pack { dir, program, hash }
 }
-fn start(pack: &Pack) -> Started {
+fn opening(pack: &Pack, relative: bool) -> Started {
     let mut peer = hbs_testkit::start_bounded(&pack.program, &[], &pack.dir, &[], LIMITS);
     send(
         &mut peer,
@@ -96,7 +122,8 @@ fn start(pack: &Pack) -> Started {
         .to_str()
         .unwrap()
         .replace(char::from(92), "/");
-    let settings = item(T32, "settings").replace("@DLL@", &path);
+    let settings =
+        item(T32, "settings").replace("@DLL@", if relative { "standin.dll" } else { &path });
     send(
         &mut peer,
         2,
@@ -107,6 +134,10 @@ fn start(pack: &Pack) -> Started {
             .replace("@EXTRA@", "")
             .replace("{}", &settings),
     );
+    peer
+}
+fn start(pack: &Pack) -> Started {
+    let mut peer = opening(pack, false);
     reply(&mut peer, 2, item(OPS, "debugger_type"));
     send(
         &mut peer,
@@ -209,10 +240,37 @@ fn the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof() {
         );
         let lines = fs::read_to_string(&journal).unwrap();
         if case == "idle" {
-            assert!(lines.contains("break set\nbreak clear\n"), "{lines}");
+            for op in [
+                "read_memory 0x1000 0 2",
+                "write_memory 0x1000 0 2",
+                "read_register counter",
+                "write_register counter 0x3412 0x0",
+                "step",
+                "break set",
+                "break clear",
+            ] {
+                assert_eq!(
+                    lines.lines().filter(|s| *s == op).count(),
+                    1,
+                    "{op}: {lines}"
+                );
+            }
+        } else if case == "refused" {
+            assert!(
+                !lines.lines().any(|s| s.starts_with("read_memory ")
+                    || s.starts_with("write_memory ")
+                    || s.starts_with("write_register ")),
+                "{lines}"
+            );
         }
-        assert!(lines.ends_with("halt\nexit\n"), "{lines}");
+        assert!(lines.ends_with("halt\nexit\nrelease_channel\n"), "{lines}");
         assert_eq!(lines.lines().filter(|l| *l == "halt").count(), 1, "{lines}");
+        assert_eq!(
+            lines.lines().filter(|l| *l == "attach 1").count(),
+            1,
+            "{lines}"
+        );
+        assert!(!lines.lines().any(|l| l == "reset"), "{lines}");
         assert_eq!(lines.lines().filter(|l| *l == "init").count(), 1, "{lines}");
     }
 }
@@ -255,6 +313,138 @@ fn debugger_state_vector_checks_both_readings_and_closes_dll() {
     assert_eq!(peer.finish().exit_code, Some(0));
     assert_eq!(
         fs::read_to_string(journal).unwrap(),
-        "init\nstate 2\nstate 2\nstate 2\nhalt\nstate 2\nstate 2\nexit\n"
+        "request_channel\nconfig\nconfig\ninit\nattach 1\nstate 2\nstate 2\nstate 2\nhalt\nstate 2\nstate 2\nexit\nrelease_channel\n"
+    );
+}
+
+#[test]
+fn dll_admission_fails_before_any_target_operation() {
+    if hbs_testkit::supervise(
+        "native::dll_admission_fails_before_any_target_operation",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    for (image, evidence) in [
+        ("wrong_digest", "vendor DLL identity"),
+        ("relative", "must be absolute"),
+        ("missing_export", "Missing"),
+        ("wrong_arch", "Load"),
+    ] {
+        let pack = pack_image(image);
+        let journal = pack.dir.join("trace32-test.events");
+        fs::write(&journal, []).unwrap();
+        let mut p = opening(&pack, image == "relative");
+        reply(&mut p, 2, evidence);
+        let outcome = p.finish();
+        assert_eq!(
+            outcome.exit_code,
+            Some(0),
+            "{image}: {}",
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        assert!(fs::read(journal).unwrap().is_empty(), "{image}");
+    }
+}
+#[test]
+fn selected_dll_errors_preserve_the_status_and_no_operation_is_retried() {
+    if hbs_testkit::supervise(
+        "native::selected_dll_errors_preserve_the_status_and_no_operation_is_retried",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("trace32-test.events");
+    let faults = pack.dir.join("trace32-test.fault");
+    for (selected, verb, args, entered) in [
+        ("attach", "connect", "{}", "attach 1"),
+        ("state", "state", "{}", "state 2"),
+        (
+            "read_memory",
+            "read8",
+            item(OPS, "addr"),
+            "read_memory 0x1000 0 1",
+        ),
+        ("halt", "halt", "{}", "halt"),
+    ] {
+        fs::write(&journal, []).unwrap();
+        if selected == "attach" {
+            fs::write(&faults, "attach return -23").unwrap();
+            let mut p = opening(&pack, false);
+            reply(&mut p, 2, "-23");
+            assert_eq!(p.finish().exit_code, Some(0));
+        } else {
+            let mut p = start(&pack);
+            fs::write(&faults, format!("{selected} return -23")).unwrap();
+            invoke(&mut p, 4, verb, args);
+            reply(&mut p, 4, "-23");
+            let ended = p.finish();
+            let diag = String::from_utf8(ended.stderr).unwrap();
+            if selected == "halt" {
+                assert!(
+                    diag.lines()
+                        .any(|l| l.contains("halt commanded (io)") && l.contains("-23")),
+                    "{diag}"
+                );
+            } else {
+                assert!(
+                    diag.lines()
+                        .any(|l| l == "hbs-adapter: eof-safe d1 1 halt commanded"),
+                    "{diag}"
+                );
+            }
+        }
+        let lines = fs::read_to_string(&journal).unwrap();
+        let count = match selected {
+            "state" | "halt" => 2,
+            _ => 1,
+        };
+        assert_eq!(
+            lines.lines().filter(|l| *l == entered).count(),
+            count,
+            "{selected}: {lines}"
+        );
+        fs::remove_file(&faults).unwrap();
+    }
+}
+#[test]
+fn eof_while_a_vendor_read_remains_blocked_cannot_confirm_the_saved_halt() {
+    if hbs_testkit::supervise(
+        "native::eof_while_a_vendor_read_remains_blocked_cannot_confirm_the_saved_halt",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("trace32-test.events");
+    fs::write(&journal, []).unwrap();
+    let mut p = start(&pack);
+    let blocked = hbs_testkit::TestSignal::new().unwrap();
+    fs::write(
+        pack.dir.join("trace32-test.fault"),
+        format!("read_memory hold {}", blocked.name()),
+    )
+    .unwrap();
+    invoke(&mut p, 4, "read8", item(OPS, "addr"));
+    hbs_testkit::wait_for_journal_line(&journal, LIMITS.case, |l| l == "read_memory 0x1000 0 1")
+        .unwrap();
+    p.close_input();
+    let ended = p.finish();
+    let stderr = String::from_utf8(ended.stderr).unwrap();
+    assert_ne!(ended.exit_code, Some(0), "{stderr}");
+    assert!(
+        !stderr
+            .lines()
+            .any(|l| l == "hbs-adapter: eof-safe d1 1 halt commanded"),
+        "{stderr}"
+    );
+    let lines = fs::read_to_string(journal).unwrap();
+    assert!(
+        !lines.lines().any(|l| l == "halt" || l == "reset"),
+        "{lines}"
     );
 }
