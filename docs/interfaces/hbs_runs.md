@@ -60,6 +60,13 @@ ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이
 
 사람의 정지 요청을 엔진이 승인한 뒤에만 EndCause::Stopped(정지 완료 / Stopped)다. 엔진이 알린 StopRequested는 실행 중 상태로만 반영한다. 기기에 안전 동작이 있었거나 엔진이 실행을 끝낸 경우에는 끝남 / Finished와 기록에서 확인되는 원인을 표시한다. 기록의 control_lost가 있으면 EndCause::ControlLost(ControlLoss)가 Finished와 Stopped보다 우선한다. RunOutcome::message_in(Language)는 끝남, 제어 상실 / Control lost, 기록된 원인 철자를 함께 돌려준다. 정지 응답을 기다리는 중 다시 제어하면 RunError::StopAlreadyRequested다.
 
+디버그 실행의 정지는 `request_debug_control`(`debug_control`)의 Stop이고 정지는 한 번에 하나다(같은 정지를 두 번 보내지 않는다).
+
+- 정지 응답을 기다리는 동안에는 Stop을 포함한 어떤 디버그 조작도 엔진에 보내지 않고 RunError::StopAlreadyRequested다.
+- 엔진이 사람의 정지를 받아들인 뒤에는 Stop 밖의 조작(계속, step 셋, 일시 정지, 정지 유지, 중단점 바꾸기)이 StopAlreadyRequested다. 요청된 정지는 거두지 않는다.
+- 그때의 두 번째 Stop은 엔진에 한 번 간다. 전송의 조작은 `stop` 그대로이고, 받아들인 정지 뒤에 온 정지를 엔진이 정리를 건너뛰고 안전 순서로 가는 정지로 다룬다(ux 7절, 계약 54 5.5절의 `stop-requested` 행 `stop-skipping-cleanup`).
+- 두 번째 정지가 받아들여진 뒤의 Stop도 StopAlreadyRequested다. 오류로 답한 정지는 받아들여진 것이 아니므로 다음 Stop이 다시 간다.
+
 ResultsError::Read의 detail, HistoryState::Failed의 detail, RunError::InvalidInput의 이유와 RunEntry::owned_bytes의 오류는 LocalizedText다. AttachmentLine의 event 오류와 AttachmentView의 issues도 두 언어를 보관한다. 경로, 시스템의 원문과 기록 철자는 표시할 때 보존한다. Finished에 기록된 fault가 있으면 Recorded fault / 기록된 결함과 그 종류를 기록 순서로 표시한다.
 
 RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두 보관한다. 읽기·삭제의 경합과 정지 뒤 디버그 조작의 거절도 해당 원인을 두 언어로 전달한다.

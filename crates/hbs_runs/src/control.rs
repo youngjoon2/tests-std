@@ -10,10 +10,28 @@ pub(super) struct Active {
     control: Rc<RefCell<EngineControl>>,
     engine_run: Option<String>,
     starting: bool,
+    /// A stop was sent and its reply has not been applied yet.
     stopping: bool,
-    stop_acknowledged: bool,
+    stops: Stops,
     finishing: bool,
     waiting: Vec<ClientEvent>,
+}
+/// The person's stops the engine has accepted for this run. The first goes through cleanup;
+/// the second skips cleanup and goes to the safe sequence (ux 7, `hbs_debug.md` 5.5). Neither
+/// is sent twice (contract 36).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stops {
+    None,
+    Cleanup,
+    SkippingCleanup,
+}
+impl Stops {
+    fn accepted(self) -> Self {
+        match self {
+            Self::None => Self::Cleanup,
+            Self::Cleanup | Self::SkippingCleanup => Self::SkippingCleanup,
+        }
+    }
 }
 fn wire_path(path: &Path) -> Result<String, RunError> {
     path.to_str().map(str::to_owned).ok_or_else(|| {
@@ -134,7 +152,7 @@ impl Runs {
             engine_run: None,
             starting: true,
             stopping: false,
-            stop_acknowledged: false,
+            stops: Stops::None,
             finishing: false,
             waiting: Vec::new(),
         });
@@ -243,7 +261,13 @@ impl Runs {
             .as_mut()
             .filter(|a| a.id == id && !a.finishing && !a.starting)
             .ok_or(RunError::NoActiveRun)?;
-        if active.stopping || active.stop_acknowledged {
+        let stop = operation == DebugOperation::Stop;
+        // While a stop awaits its reply nothing is sent. Once the engine accepted a stop, only
+        // the second stop may still go, and only once; no other operation takes a stop back.
+        if active.stopping
+            || (active.stops != Stops::None && !stop)
+            || active.stops == Stops::SkippingCleanup
+        {
             return Err(RunError::StopAlreadyRequested);
         }
         let debug = self
@@ -258,7 +282,6 @@ impl Runs {
                 "디버그 상태가 바뀜"
             )));
         }
-        let stop = operation == DebugOperation::Stop;
         let reply = active
             .control
             .borrow_mut()
@@ -289,7 +312,7 @@ impl Runs {
                 if let Some(active) = s.active.as_mut().filter(|a| a.id == id) {
                     active.stopping = false;
                     if result.is_ok() {
-                        active.stop_acknowledged = true;
+                        active.stops = active.stops.accepted();
                         s.update_current(|r| r.phase = Phase::StopRequested, cx);
                     }
                     s.drain(cx);
@@ -327,7 +350,7 @@ impl Runs {
                 active.stopping = false;
                 match result {
                     Ok(_) => {
-                        active.stop_acknowledged = true;
+                        active.stops = active.stops.accepted();
                         s.update_current(|run| run.phase = Phase::StopRequested, cx);
                     }
                     Err(error) => cx.emit(RunsEvent::ControlError {
@@ -424,7 +447,7 @@ impl Runs {
         let Some(active) = self.active.as_ref() else {
             return;
         };
-        let cause = if active.stop_acknowledged {
+        let cause = if active.stops != Stops::None {
             EndCause::Stopped
         } else {
             EndCause::Finished
