@@ -70,6 +70,10 @@ impl Assembly {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if super::assist::COMMANDS.iter().any(|(key, _)| *key == id) {
+            self.show_assist(id, window, cx);
+            return;
+        }
         if self.stage5_command(id, context, window, cx) {
             return;
         }

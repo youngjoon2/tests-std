@@ -20,6 +20,7 @@ fixtures = [
 ]
 
 [dependencies]
+hbs_wire.workspace = true
 hbs_debug.workspace = true
 gpui.workspace = true
 hbs_text.workspace = true

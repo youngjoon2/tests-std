@@ -2155,6 +2155,7 @@ dependencies = [
 name = "hbs_assist"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui",
  "hbs_agent",
  "hbs_bench",
@@ -2163,6 +2164,7 @@ dependencies = [
  "hbs_schema",
  "hbs_script",
  "hbs_text",
+ "hbs_wire",
 ]
 
 [[package]]
@@ -2700,6 +2702,8 @@ dependencies = [
 name = "hbs_wire"
 version = "0.1.0"
 dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
  "hbs_record",
  "hbs_schema",
  "hbs_text",
@@ -2722,6 +2726,7 @@ dependencies = [
  "hbs_script",
  "hbs_testkit",
  "hbs_text",
+ "hbs_wire",
  "serde",
  "serde_json",
 ]
@@ -2732,7 +2737,10 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "hbs_assist",
+ "hbs_plan",
  "hbs_runs",
+ "hbs_schema",
  "hbs_shell",
  "hbs_station",
  "hbs_testkit",
@@ -2740,6 +2748,7 @@ dependencies = [
  "hbs_ui",
  "hbs_view_bench",
  "hbs_view_command",
+ "hbs_view_conversation",
  "hbs_view_diagram",
  "hbs_view_dut",
  "hbs_view_explorer",
@@ -2747,6 +2756,7 @@ dependencies = [
  "hbs_view_packs",
  "hbs_view_problems",
  "hbs_view_results",
+ "hbs_view_review",
  "hbs_view_run",
  "hbs_view_settings",
  "hbs_view_source",

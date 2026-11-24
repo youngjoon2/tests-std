@@ -9,10 +9,24 @@ pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Panel {
     pub(crate) id: SharedString,
     pub(crate) title: SharedString,
+    pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) region: Region,
     pub(crate) factory: Factory,
 }
 impl Panel {
+    /// A product panel supplies both display titles. The registration id is stable.
+    pub fn localized<V: Render + 'static>(
+        id: impl Into<SharedString>,
+        english: &'static str,
+        korean: &'static str,
+        region: Region,
+        make: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> Self {
+        Self {
+            titles: Some((english, korean)),
+            ..Self::new(id, english, region, make)
+        }
+    }
     pub fn new<V: Render + 'static>(
         id: impl Into<SharedString>,
         title: impl Into<SharedString>,
@@ -22,6 +36,7 @@ impl Panel {
         Self {
             id: id.into(),
             title: title.into(),
+            titles: None,
             region,
             factory: Box::new(move |w, cx| make(w, cx).into()),
         }

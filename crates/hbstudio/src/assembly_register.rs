@@ -103,6 +103,8 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) conversation: RefCell<Option<Entity<hbs_view_conversation::ConversationPanel>>>,
+    pub(super) review: RefCell<Option<Entity<hbs_view_review::ReviewPanel>>>,
     pub(super) monitor: RefCell<Option<Entity<hbs_view_monitor::MonitorPanel>>>,
     pub(super) packs: RefCell<Option<Entity<hbs_view_packs::PacksPanel>>>,
 
@@ -128,6 +130,8 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            conversation: Default::default(),
+            review: Default::default(),
             monitor: RefCell::default(),
             packs: RefCell::default(),
             bench: RefCell::default(),
@@ -364,6 +368,35 @@ pub(super) fn registry(
             view
         },
     ))?;
+    let panel = parts.clone();
+    let assist = models.assist.clone();
+    registry.add_panel(Panel::localized(
+        super::assist::CONVERSATION,
+        "Conversation",
+        "대화",
+        Region::Right,
+        move |w, cx| {
+            let style = panel.appearance(w, cx);
+            let view =
+                cx.new(|cx| hbs_view_conversation::ConversationPanel::new(assist, style, w, cx));
+            *panel.conversation.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
+    let panel = parts.clone();
+    let assist = models.assist.clone();
+    registry.add_panel(Panel::localized(
+        super::assist::REVIEW,
+        "Review",
+        "검토",
+        Region::Right,
+        move |w, cx| {
+            let style = panel.appearance(w, cx);
+            let view = cx.new(|cx| hbs_view_review::ReviewPanel::new(assist, style, cx));
+            *panel.review.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
     let results_services = hbs_view_results::ResultsServices::new(
         models.runs.clone(),
         models.documents.clone(),
@@ -465,6 +498,7 @@ pub(super) fn registry(
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
         .chain(super::stage5::commands())
+        .chain(super::assist::COMMANDS)
     {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
@@ -476,6 +510,11 @@ pub(super) fn registry(
                 let _ = run_assembly.update(cx, |assembly, cx| {
                     assembly.run_command_id(id, context, window, cx)
                 });
+            })
+            .titles(match id {
+                super::assist::CONVERSATION => Some((title, "대화: 열기")),
+                super::assist::REVIEW => Some((title, "검토: 변경 열기")),
+                _ => None,
             })
             .available_when(move |context, cx| {
                 availability(id, context, &check_models, &check_fixed, &check_parts, cx)
@@ -503,6 +542,9 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if super::assist::COMMANDS.iter().any(|(key, _)| *key == id) {
+        return Availability::Available;
+    }
     if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {
         return available;
     }

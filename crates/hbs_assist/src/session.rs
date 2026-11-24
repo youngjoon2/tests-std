@@ -70,6 +70,11 @@ impl Assist {
             self.unavailable(reason, cx);
         }
     }
+    pub fn closing(&mut self, cx: &mut Context<Self>) {
+        self.turn = None;
+        Arc::make_mut(&mut self.conversation).permissions = Arc::default();
+        self.phase(Phase::Closing, cx);
+    }
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.session = None;
         self.turn = None;
@@ -85,13 +90,15 @@ impl Assist {
         }
         let turn = Turn(Arc::new(()));
         self.turn = Some(turn.clone());
+        self.review = Arc::default();
+        cx.emit(AssistEvent::ReviewChanged);
         let snapshot = Arc::make_mut(&mut self.conversation);
         snapshot.row(USER, text);
         snapshot.usage = None;
         self.phase(Phase::Prompt(agent), cx);
         Some(turn)
     }
-    fn is_turn(&self, turn: &Turn) -> bool {
+    pub fn has_turn(&self, turn: &Turn) -> bool {
         self.turn
             .as_ref()
             .is_some_and(|active| Arc::ptr_eq(&active.0, &turn.0))
@@ -100,7 +107,7 @@ impl Assist {
         let Phase::Prompt(agent) = self.conversation.phase else {
             return false;
         };
-        if !self.is_turn(turn) {
+        if !self.has_turn(turn) {
             return false;
         }
         let snapshot = Arc::make_mut(&mut self.conversation);
@@ -115,7 +122,7 @@ impl Assist {
         reason: &acp::StopReason,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.is_turn(turn) {
+        if !self.has_turn(turn) {
             return false;
         }
         let (Phase::Prompt(agent) | Phase::Cancelling(agent)) = self.conversation.phase else {
@@ -135,7 +142,7 @@ impl Assist {
         decoded: &acp::DisplayEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.is_turn(turn) {
+        if !self.has_turn(turn) {
             return false;
         }
         let pending = matches!(self.conversation.phase, Phase::Prompt(_));
@@ -222,7 +229,7 @@ impl Assist {
         cx: &mut Context<Self>,
         choice: impl FnOnce(&PermissionCard) -> Option<acp::Decision>,
     ) -> Option<acp::Decision> {
-        if !self.is_turn(turn) || !matches!(self.conversation.phase, Phase::Prompt(_)) {
+        if !self.has_turn(turn) || !matches!(self.conversation.phase, Phase::Prompt(_)) {
             return None;
         }
         let cards = Arc::make_mut(&mut Arc::make_mut(&mut self.conversation).permissions);
@@ -246,6 +253,64 @@ impl ConversationSnapshot {
             dropped_rows: 0,
             retained_bytes: 0,
         }
+    }
+}
+
+impl Turn {
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Assist {
+    pub fn active_turn(&self) -> Option<Turn> {
+        self.turn.clone()
+    }
+    pub fn owns_session(&self, ticket: &LaunchTicket) -> bool {
+        self.is_session(ticket)
+    }
+    pub fn session_display(
+        &mut self,
+        ticket: &LaunchTicket,
+        event: &acp::DisplayEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_session(ticket) {
+            Arc::make_mut(&mut self.conversation).update_display(event);
+            cx.emit(AssistEvent::ConversationChanged);
+            cx.notify();
+        }
+    }
+    pub fn note(&mut self, caption: Caption, text: String, cx: &mut Context<Self>) {
+        Arc::make_mut(&mut self.conversation).row(caption, text);
+        cx.emit(AssistEvent::ConversationChanged);
+        cx.notify();
+    }
+    pub fn failed_turn(&mut self, turn: &Turn, why: String, cx: &mut Context<Self>) {
+        if !self.has_turn(turn) {
+            return;
+        }
+        let agent = match self.conversation.phase {
+            Phase::Prompt(a) | Phase::Cancelling(a) => a,
+            _ => return,
+        };
+        self.turn = None;
+        Arc::make_mut(&mut self.conversation).permissions = Arc::default();
+        self.note(Caption::new("Turn failed", "턴 실패"), why, cx);
+        self.phase(Phase::Ready(agent), cx);
+    }
+    pub fn publish_review(
+        &mut self,
+        shown: &Arc<ReviewSnapshot>,
+        review: ReviewSnapshot,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !Arc::ptr_eq(&self.review, shown) {
+            return false;
+        }
+        self.review = Arc::new(review);
+        cx.emit(AssistEvent::ReviewChanged);
+        cx.notify();
+        true
     }
 }
 

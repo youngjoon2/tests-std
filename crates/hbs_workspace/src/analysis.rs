@@ -1319,3 +1319,226 @@ pub fn layer_reason_text(reason: &LayerReason) -> String {
         }
     }
 }
+
+/// Fixed editor inputs for isolated before/after bindings on a worker.
+#[derive(Clone)]
+pub struct ReviewContext {
+    registry: Arc<RegistryState>,
+    ready: RegistryReady,
+    context: Arc<ContextSnapshot>,
+    beside: Beside,
+    project: Arc<ProjectState>,
+    open: Vec<Arc<DocumentSnapshot>>,
+}
+impl Analysis {
+    pub fn review_context(&self, cx: &gpui::App) -> Result<ReviewContext, LayerReason> {
+        let RegistryState::Ready(ready) = self.registry.as_ref() else {
+            return Err(LayerReason::RegistryLoading);
+        };
+        if matches!(
+            ready.project_file(),
+            crate::ProjectFileState::Problem { .. } | crate::ProjectFileState::SearchFailed(_)
+        ) {
+            return Err(LayerReason::ProjectFile);
+        }
+        Ok(ReviewContext {
+            registry: self.registry.clone(),
+            ready: ready.clone(),
+            context: self.context.clone(),
+            beside: self.beside.clone(),
+            project: self._project.read(cx).state(),
+            open: {
+                let docs = self.documents.read(cx);
+                docs.ids()
+                    .into_iter()
+                    .filter_map(|id| docs.snapshot(id))
+                    .collect()
+            },
+        })
+    }
+}
+impl ReviewContext {
+    /// Revalidate the identities used by a background comparison on the UI thread.
+    pub fn is_current(&self, analysis: &Analysis, cx: &gpui::App) -> bool {
+        let docs = analysis.documents.read(cx);
+        Arc::ptr_eq(&self.registry, &analysis._registries.read(cx).state())
+            && Arc::ptr_eq(&self.context, &analysis._context.read(cx).snapshot())
+            && Arc::ptr_eq(&self.project, &analysis._project.read(cx).state())
+            && self.beside.generation() == analysis.beside.generation()
+            && docs.ids().len() == self.open.len()
+            && self.open.iter().all(|doc| {
+                docs.snapshot(doc.id)
+                    .is_some_and(|now| now.revision == doc.revision)
+            })
+    }
+    pub fn knowledge(
+        &self,
+        bindings: &std::collections::BTreeMap<hbs_schema::Name, bool>,
+    ) -> Result<hbs_wire::knowledge::Snapshot, LayerReason> {
+        let profile = self
+            .context
+            .dut
+            .as_deref()
+            .map(|path| {
+                crate::derived::load_profile(
+                    path,
+                    self.ready.snapshot().registry.units(),
+                    &mut self.beside.reader(),
+                )
+            })
+            .transpose()
+            .map_err(LayerReason::DutProfileNotLoaded)?;
+        Ok(hbs_wire::knowledge::project(
+            self.ready.snapshot(),
+            profile.as_ref().map(|p| &p.profile),
+            bindings,
+        ))
+    }
+    /// Substitute another selected source only for a private, combined review.
+    pub fn with_edit(&mut self, id: DocumentId, text: Arc<TextDocument>) {
+        if let Some(doc) = self.open.iter_mut().find(|doc| doc.id == id) {
+            let changed = Arc::make_mut(doc);
+            changed.text = text;
+            changed.dirty = true;
+        }
+    }
+    fn dirty_inputs(&self, except: &Path) -> Vec<hbs_files::InputFile> {
+        self.open
+            .iter()
+            .filter(|d| d.dirty && d.path.as_ref() != except)
+            .filter(|d| matches!(kind_of(&d.path), FileKind::Test | FileKind::DutProfile))
+            .map(|d| hbs_files::InputFile {
+                path: d.path.to_path_buf(),
+                bytes: d.text.as_bytes().to_vec(),
+                digest: hbs_files::digest(d.text.as_bytes()),
+            })
+            .collect()
+    }
+    /// Never changes a document or the shared input cache.
+    pub fn compare(
+        &self,
+        root: &Path,
+        root_document: &hbs_text::TextDocument,
+        path: &Path,
+        before: &hbs_text::TextDocument,
+        after: &hbs_text::TextDocument,
+    ) -> Result<hbs_plan::impact::PlanImpact, LayerReason> {
+        let other = self.dirty_inputs(path);
+        let bind = |candidate: &hbs_text::TextDocument| {
+            let mut reader = self.beside.reader();
+            let overlay = hbs_files::InputFile {
+                path: path.to_owned(),
+                bytes: candidate.as_bytes().to_vec(),
+                digest: hbs_files::digest(candidate.as_bytes()),
+            };
+            for input in &other {
+                reader.substitute(input);
+            }
+            reader.substitute(&overlay);
+            crate::derived::review_plan(
+                root,
+                if root == path {
+                    candidate
+                } else {
+                    root_document
+                },
+                &self.ready,
+                self.context.dut.as_deref(),
+                &mut reader,
+            )
+        };
+        let (before, before_profile) = bind(before)?;
+        let (after, after_profile) = bind(after)?;
+        if root != path && before == after {
+            return Ok(hbs_plan::impact::PlanImpact::default());
+        }
+        let registry = &self.ready.snapshot().registry;
+        Ok(hbs_plan::impact::compare_plans(
+            hbs_plan::impact::ImpactInput {
+                plan: &before,
+                registry,
+                profile: before_profile.as_ref(),
+            },
+            hbs_plan::impact::ImpactInput {
+                plan: &after,
+                registry,
+                profile: after_profile.as_ref(),
+            },
+        ))
+    }
+}
+
+pub type ReviewRoots = Vec<(Arc<Path>, Arc<TextDocument>)>;
+impl ReviewContext {
+    /// A private set of executable test roots for resolving group and profile changes.
+    /// File contents never enter the conversation snapshot through this path.
+    pub fn roots(&self) -> Result<ReviewRoots, String> {
+        let mut roots = std::collections::BTreeMap::new();
+        for doc in &self.open {
+            if kind_of(&doc.path) == FileKind::Test {
+                roots.insert(doc.path.clone(), doc.text.clone());
+            }
+        }
+        match self.project.as_ref() {
+            ProjectState::Ready(snapshot) => {
+                if snapshot.scan() != crate::ScanState::Complete {
+                    return Err("Project scan is incomplete".into());
+                }
+                for file in snapshot
+                    .files()
+                    .iter()
+                    .filter(|f| snapshot.kind(f.entry) == Some(FileKind::Test))
+                {
+                    let entry = &snapshot.entries()[file.entry as usize];
+                    let path: Arc<Path> = snapshot.root().join(&entry.path).into();
+                    if let std::collections::btree_map::Entry::Vacant(entry) = roots.entry(path) {
+                        let input = hbs_files::read_input_limited(
+                            entry.key(),
+                            None,
+                            hbs_files::InputClass::Test.limits(),
+                        )
+                        .map_err(|e| format!("{e:?}"))?;
+                        let text =
+                            TextDocument::parse(&input.bytes).map_err(|e| format!("{e:?}"))?;
+                        entry.insert(Arc::new(text));
+                    }
+                }
+            }
+            ProjectState::NoFolder => {}
+            _ => return Err("Project scan unavailable".into()),
+        }
+        Ok(roots.into_iter().collect())
+    }
+    pub fn check_review_data(
+        &self,
+        path: &Path,
+        text: &TextDocument,
+    ) -> Result<Vec<String>, String> {
+        let kind = kind_of(path);
+        if kind == FileKind::Test {
+            return Ok(Vec::new());
+        }
+        let tree = parse_toml(text.as_bytes()).map_err(|e| format!("{e:?}"))?;
+        let ds = if kind == FileKind::DriverDescriptor {
+            hbs_bench::descriptor::decode_descriptor(&tree, self.ready.snapshot().registry.units())
+                .diagnostics
+        } else if let Language::Toml(decoder) = language(kind) {
+            crate::derived::toml_findings(decoder, path, &tree, &self.ready.snapshot().registry)
+                .into_iter()
+                .map(|f| f.diagnostic)
+                .collect()
+        } else {
+            return Err("Unknown source type".into());
+        };
+        Ok(ds
+            .into_iter()
+            .filter(|d| {
+                matches!(
+                    d.severity,
+                    hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
+                )
+            })
+            .map(|d| d.message)
+            .collect())
+    }
+}

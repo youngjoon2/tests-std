@@ -245,6 +245,7 @@ impl Assembly {
         subscriptions.extend(self.register_bench_events(&shell, cx));
         subscriptions.extend(self.register_run_events(cx));
         subscriptions.extend(self.stage5_events(&shell, cx));
+        subscriptions.extend(self.assist_events(cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
         self.monitor_inputs(cx);

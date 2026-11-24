@@ -9,7 +9,9 @@ use hbs_ui::{
 };
 use std::sync::Arc;
 
+mod chips;
 mod config;
+pub use chips::AttachmentChoice;
 pub const CONTEXT: &str = "HbsConversation";
 actions!(hbs_conversation, [AllowOnce, RejectOnce]);
 pub fn install_keymap(cx: &mut App) {
@@ -21,6 +23,10 @@ pub fn install_keymap(cx: &mut App) {
 #[derive(Clone, Debug)]
 pub enum ConversationAction {
     Choose(Agent),
+    ChooseAttachments,
+    ToggleAttachment(hbs_assist::AttachmentId),
+    Review,
+    Close,
     Confirm(LaunchTicket),
     Dismiss,
     Submit(SharedString),
@@ -34,7 +40,9 @@ pub struct ConversationPanel {
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
-    buttons: [FocusHandle; 3],
+    buttons: [FocusHandle; 6],
+    chips: Arc<[AttachmentChoice]>,
+    attachment_picker: Option<chips::AttachPicker>,
     input: Entity<TextArea>,
     options: Option<config::Options>,
     permission_focus:
@@ -140,6 +148,8 @@ impl ConversationPanel {
             model,
             input,
             options: None,
+            chips: Arc::default(),
+            attachment_picker: None,
             permission_focus,
             appearance,
             focus: focus_handle(0, cx),
@@ -227,6 +237,11 @@ impl Render for ConversationPanel {
                     ui = ui.child(arg.clone());
                 }
                 ui = ui.child(style.language.label("The agent may launch MCP servers from its own settings. Studio cannot control those tools.","에이전트가 사용자 설정의 MCP 서버를 함께 띄울 수 있습니다. Studio는 그 도구를 제어할 수 없습니다."));
+                if preview.agent() == hbs_assist::Agent::Claude {
+                    ui = ui.child(style.language.label(
+                        "The adapter chooses its CLI using CLAUDE_CODE_EXECUTABLE or the adjacent claude.exe.",
+                        "어댑터는 CLAUDE_CODE_EXECUTABLE 또는 같은 폴더의 claude.exe로 CLI를 정합니다."));
+                }
                 if preview.options.is_empty() {
                     ui = ui.child(style.language.label(
                         "Studio supplies no isolation options",
@@ -267,8 +282,24 @@ impl Render for ConversationPanel {
                     );
                 }
             }
+            Phase::Closing => {
+                ui = ui.child(style.language.label("Closing conversation", "대화 닫는 중"));
+            }
             Phase::Opening(_) => {
-                ui = ui.child(style.language.label("Opening session", "세션 시작 중"))
+                let weak = cx.weak_entity();
+                ui = ui
+                    .child(style.language.label("Opening session", "세션 시작 중"))
+                    .child(
+                        Button::new(
+                            "close-opening",
+                            style.language.label("Close conversation", "대화 닫기"),
+                            &self.buttons[5],
+                            self.appearance.clone(),
+                        )
+                        .on_activate(move |_, cx| {
+                            let _ = weak.update(cx, |_, cx| cx.emit(ConversationAction::Close));
+                        }),
+                    )
             }
             Phase::Ready(_) | Phase::Prompt(_) | Phase::Cancelling(_) => {
                 let language = style.language;
@@ -345,6 +376,65 @@ impl Render for ConversationPanel {
                 }
                 if let Some(options) = &self.options {
                     ui = ui.child(options.picker.clone());
+                }
+                let controls = [
+                    (
+                        3,
+                        language.label("Attachments", "첨부"),
+                        ConversationAction::ChooseAttachments,
+                        matches!(frame.phase, Phase::Ready(_)),
+                    ),
+                    (
+                        4,
+                        language.label("Review changes", "변경 검토"),
+                        ConversationAction::Review,
+                        !self.model.read(cx).review().rows.is_empty(),
+                    ),
+                    (
+                        5,
+                        language.label("Close conversation", "대화 닫기"),
+                        ConversationAction::Close,
+                        true,
+                    ),
+                ];
+                for (i, title, action, enabled) in controls {
+                    let weak = cx.weak_entity();
+                    ui = ui.child(
+                        Button::new(
+                            ("conversation-control", i),
+                            title,
+                            &self.buttons[i],
+                            self.appearance.clone(),
+                        )
+                        .disabled(!enabled)
+                        .on_activate(move |_, cx| {
+                            let _ = weak.update(cx, |_, cx| cx.emit(action.clone()));
+                        }),
+                    );
+                }
+                let chips = self.chips.clone();
+                if !chips.is_empty() {
+                    ui = ui.child(
+                        uniform_list("attached-copies", chips.len(), move |range, _, _| {
+                            range
+                                .map(|i| {
+                                    let c = &chips[i];
+                                    let mut row = div().child(c.name.clone());
+                                    if c.redacted {
+                                        row = row.child(language.label(
+                                            "Driver only · address, identity and wiring omitted",
+                                            "드라이버만 · 주소·신원·배선 생략",
+                                        ));
+                                    }
+                                    row
+                                })
+                                .collect()
+                        })
+                        .h(gpui::px(60.)),
+                    );
+                }
+                if let Some(p) = &self.attachment_picker {
+                    ui = ui.child(p.picker.clone());
                 }
                 ui = ui.child(self.input.clone());
                 ui = ui.child(

@@ -64,6 +64,7 @@ use window::PendingClose;
 const CENTER: usize = 1;
 
 struct Content {
+    titles: Option<(&'static str, &'static str)>,
     id: SharedString,
     title: SharedString,
     view: AnyView,
@@ -311,10 +312,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut panels: [Vec<Content>; 5] = std::array::from_fn(|_| Vec::new());
+        let language = appearance.read(cx).snapshot().language;
         for p in registry.panels {
             panels[p.region.index()].push(Content {
                 id: p.id,
-                title: p.title,
+                title: p
+                    .titles
+                    .map_or(p.title, |(en, ko)| language.label(en, ko).into()),
+                titles: p.titles,
                 view: (p.factory)(window, cx),
             });
         }
@@ -527,6 +532,25 @@ impl Shell {
             let language = appearance.read(cx).snapshot().language;
             if last_language != language {
                 last_language = language;
+                for (i, panels) in this.panels.iter_mut().enumerate() {
+                    if !panels.iter().any(|p| p.titles.is_some()) {
+                        continue;
+                    }
+                    for p in panels.iter_mut() {
+                        if let Some((en, ko)) = p.titles {
+                            p.title = language.label(en, ko).into();
+                        }
+                    }
+                    if let Some(tabs) = &this.tabs[i] {
+                        let items = panels
+                            .iter()
+                            .map(|p| hbs_ui::tabs::TabItem::new(p.title.clone()))
+                            .collect();
+                        tabs.update(cx, |tab, cx| tab.set_items(items, window, cx))
+                            .unwrap_or_else(|e| panic!("registered panel title: {e}"));
+                    }
+                }
+                this.sync_strip(window, cx);
                 this.relabel_palette(language, window, cx);
             }
             this.refresh(window, cx, None);

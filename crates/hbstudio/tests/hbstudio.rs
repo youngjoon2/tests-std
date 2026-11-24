@@ -32,3 +32,5 @@ mod stage4;
 mod start;
 mod support;
 mod surface;
+
+mod stage6;

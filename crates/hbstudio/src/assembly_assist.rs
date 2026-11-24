@@ -1,0 +1,580 @@
+//! User-facing session assembly. The sole document mutation is the explicit review action.
+use super::Assembly;
+use crate::{ConversationPlaces, NoticeLevel};
+use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window};
+use hbs_assist::{
+    AgentInputs, Assist, AttachmentId, Caption, CodexPaths, LaunchTicket, Phase, Turn,
+    bench_attachment::{self, BenchAttachment},
+    peer::{CopyAttachment, Peer, PeerCommand, PeerEvent},
+    proposal::ReviewKind,
+};
+use hbs_view_conversation::{AttachmentChoice, ConversationAction, ConversationPanel};
+use hbs_view_review::ReviewPanel;
+use hbs_workspace::{
+    DocumentId, DocumentSnapshot, FileKind, PathUse, ReviewContext, SettingKey, SettingState,
+    SettingValue, kind_of,
+};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[path = "assembly_assist_review.rs"]
+mod review;
+pub(super) const CONVERSATION: &str = "hbstudio.panel.conversation";
+pub(super) const REVIEW: &str = "hbstudio.panel.review";
+pub(super) const COMMANDS: [(&str, &str); 2] = [
+    (CONVERSATION, "Conversation: Open"),
+    (REVIEW, "Review: Open changes"),
+];
+
+#[derive(Clone)]
+struct Target {
+    id: AttachmentId,
+    doc: DocumentId,
+    name: SharedString,
+    device: Option<String>,
+    kind: ReviewKind,
+    chosen: bool,
+}
+impl Target {
+    fn choice(&self) -> AttachmentChoice {
+        AttachmentChoice {
+            id: self.id,
+            name: self.name.clone(),
+            redacted: self.device.is_some(),
+            selected: self.chosen,
+        }
+    }
+}
+#[derive(Clone)]
+struct Attached {
+    target: Target,
+    base: Arc<DocumentSnapshot>,
+    bench: Option<BenchAttachment>,
+}
+#[derive(Default)]
+pub(super) struct Runtime {
+    peer: Option<Peer>,
+    targets: Vec<Target>,
+    next: u64,
+    selected: Vec<Attached>,
+    context: Option<ReviewContext>,
+    editing: bool,
+}
+fn attach_kind(path: &Path) -> Option<ReviewKind> {
+    Some(match kind_of(path) {
+        FileKind::Test => ReviewKind::Script,
+        FileKind::DutProfile => ReviewKind::DutProfile,
+        FileKind::SimModel => ReviewKind::Simulation,
+        FileKind::PackManifest => ReviewKind::PackManifest,
+        FileKind::TypeFile | FileKind::DriverDescriptor => ReviewKind::Descriptor,
+        FileKind::Bench => ReviewKind::RedactedBench,
+        _ => return None,
+    })
+}
+impl Assembly {
+    pub fn conversation_panel(&self) -> Option<Entity<ConversationPanel>> {
+        self.parts.conversation.borrow().clone()
+    }
+    pub fn review_panel(&self) -> Option<Entity<ReviewPanel>> {
+        self.parts.review.borrow().clone()
+    }
+    pub(super) fn show_assist(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(shell) = self.shell.clone()
+            && let Err(e) = shell.update(cx, |s, cx| s.activate_panel(id, true, w, cx))
+        {
+            self.notice(NoticeLevel::Warning, e.to_string(), cx);
+        }
+    }
+    pub(super) fn assist_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
+        let mut subs = Vec::new();
+        if let Some(p) = self.conversation_panel() {
+            subs.push(cx.subscribe(&p, |s, _, e: &ConversationAction, cx| {
+                if let Err(e) = s.chat(e, cx) {
+                    s.chat_notice(e, cx);
+                }
+            }));
+        }
+        if let Some(p) = self.review_panel() {
+            subs.push(
+                cx.subscribe(&p, |s, _, e: &hbs_view_review::ReviewAction, cx| {
+                    s.review_action(e, cx)
+                }),
+            );
+        }
+        subs
+    }
+    fn chat_notice(&mut self, detail: String, cx: &mut Context<Self>) {
+        self.models.assist.update(cx, |m, cx| {
+            m.note(
+                Caption::new("Conversation notice", "대화 알림"),
+                detail.clone(),
+                cx,
+            )
+        });
+        self.notice(NoticeLevel::Warning, detail, cx);
+    }
+    fn agent_inputs(&self, cx: &App) -> AgentInputs<String> {
+        let settings = self.models.settings.read(cx).snapshot();
+        let get = |key: SettingKey| {
+            let i = key.index();
+            match (&settings.values[i], &settings.paths[i]) {
+                (SettingState::Set(SettingValue::Path(path)), PathUse::Usable) => {
+                    Ok(PathBuf::from(path.as_ref()))
+                }
+                (state, availability) => Err(format!("{key:?} · {state:?} · {availability:?}")),
+            }
+        };
+        AgentInputs {
+            claude: get(SettingKey::ClaudePath),
+            copilot: get(SettingKey::CopilotPath),
+            codex: (|| {
+                Ok(CodexPaths {
+                    node: get(SettingKey::CodexNodePath)?,
+                    entry: get(SettingKey::CodexEntryPath)?,
+                    cli: get(SettingKey::CodexCliPath)?,
+                })
+            })(),
+            local_app_data: self
+                .folders
+                .as_ref()
+                .map_err(|e| format!("{e:?}"))
+                .and_then(|f| {
+                    f.local
+                        .parent()
+                        .map(Path::to_owned)
+                        .ok_or_else(|| "Missing parent application folder".into())
+                }),
+        }
+    }
+    fn review_context(&self, cx: &App) -> Result<ReviewContext, String> {
+        self.models
+            .analysis()
+            .ok_or("Registry unavailable")?
+            .read(cx)
+            .review_context(cx)
+            .map_err(|r| hbs_workspace::layer_reason_text(&r))
+    }
+    fn send_chat(&mut self, cmd: PeerCommand) -> Result<(), String> {
+        self.assist
+            .peer
+            .as_mut()
+            .ok_or("Conversation unavailable")?
+            .send(cmd)
+    }
+    fn chat(&mut self, action: &ConversationAction, cx: &mut Context<Self>) -> Result<(), String> {
+        let model = self.models.assist.clone();
+        match action {
+            ConversationAction::Choose(agent) => match agent.resolve(self.agent_inputs(cx)) {
+                Ok(line) => {
+                    model.update(cx, |m, cx| m.ask_to_launch(line, cx));
+                }
+                Err(e) => model.update(cx, |m, cx| m.unavailable(format!("{e:?}").into(), cx)),
+            },
+            ConversationAction::Dismiss => model.update(cx, Assist::dismiss_launch),
+            ConversationAction::Confirm(t) => self.open_chat(t, cx)?,
+            ConversationAction::Close => {
+                self.close_chat(cx);
+            }
+            ConversationAction::Review => {
+                if let Some(shell) = self.shell.clone() {
+                    let result = self.in_main_window(cx, |_, w, cx| {
+                        shell.update(cx, |s, cx| s.activate_panel(REVIEW, true, w, cx))
+                    });
+                    if let Some(Err(e)) = result {
+                        return Err(e.to_string());
+                    }
+                }
+            }
+            ConversationAction::ChooseAttachments => self.choose_attachments(cx),
+            ConversationAction::ToggleAttachment(id) => {
+                let entry = self
+                    .assist
+                    .targets
+                    .iter_mut()
+                    .find(|t| t.id == *id)
+                    .ok_or("Attachment expired")?;
+                entry.chosen = !entry.chosen;
+                self.refresh_chips(cx);
+            }
+            ConversationAction::Submit(text) => self.submit_chat(text.clone(), cx)?,
+            ConversationAction::SetOption(id, value) => {
+                self.send_chat(PeerCommand::Configure(id.clone(), value.clone()))?
+            }
+            ConversationAction::CancelTurn => {
+                if let Some(turn) = model.read(cx).active_turn() {
+                    self.send_chat(PeerCommand::Cancel(turn.clone()))?;
+                    model.update(cx, |m, cx| m.request_cancel(&turn, cx));
+                }
+            }
+            ConversationAction::Select(token, id) => {
+                self.assist
+                    .peer
+                    .as_mut()
+                    .ok_or("Conversation unavailable")?
+                    .ready()?;
+                if let Some(t) = model.read(cx).active_turn()
+                    && let Some(d) = model.update(cx, |m, cx| m.decide(&t, *token, id, cx))
+                {
+                    self.send_chat(PeerCommand::Decide {
+                        turn: t,
+                        token: *token,
+                        decision: d,
+                    })?;
+                }
+            }
+            ConversationAction::Reject(token) => {
+                self.assist
+                    .peer
+                    .as_mut()
+                    .ok_or("Conversation unavailable")?
+                    .ready()?;
+                if let Some(t) = model.read(cx).active_turn()
+                    && let Some(d) = model.update(cx, |m, cx| m.reject(&t, *token, cx))
+                {
+                    self.send_chat(PeerCommand::Decide {
+                        turn: t,
+                        token: *token,
+                        decision: d,
+                    })?;
+                }
+            }
+            ConversationAction::InputRefused(e) => return Err(e.to_string()),
+        }
+        Ok(())
+    }
+    pub(super) fn close_chat(&mut self, cx: &mut Context<Self>) {
+        let model = self.models.assist.clone();
+        if self.assist.peer.take().is_some() {
+            model.update(cx, Assist::closing);
+        } else if !matches!(model.read(cx).conversation().phase, Phase::Closing) {
+            model.update(cx, Assist::close);
+        }
+    }
+    fn open_chat(&mut self, t: &LaunchTicket, cx: &mut Context<Self>) -> Result<(), String> {
+        let model = self.models.assist.clone();
+        let context = self.review_context(cx)?;
+        let ConversationPlaces {
+            knowledge_executable,
+            conversations,
+        } = self
+            .models
+            .conversation_places
+            .clone()
+            .map_err(|e| format!("{e:?}"))?;
+        let shown = model.read(cx).conversation();
+        let Phase::Confirm { preview, .. } = &shown.phase else {
+            return Ok(());
+        };
+        let resolved = preview
+            .agent()
+            .resolve(self.agent_inputs(cx))
+            .map_err(|e| format!("{e:?}"))?;
+        if !preview.matches_launch(&resolved) {
+            model.update(cx, |m, cx| m.ask_to_launch(resolved, cx));
+            return Err("Launch settings changed".into());
+        }
+        let Some(line) = model.update(cx, |m, cx| m.accept_launch(t, cx)) else {
+            return Ok(());
+        };
+        let mut bound = BTreeMap::new();
+        let station = self.models.station.read(cx).snapshot();
+        let selection = self.models.context.read(cx).snapshot();
+        let matching = station.bench.files.as_ref().is_some_and(|f| {
+            selection.bench.as_deref() == Some(Path::new(&f.bench.path))
+                && selection.dut.as_deref() == f.profile_chain.first().map(|p| Path::new(&p.path))
+        });
+        if matching && let Some(obs) = station.bench.current_observation() {
+            for ch in &obs.channels {
+                if let Some(name) = ch.role.as_deref().and_then(hbs_schema::Name::new) {
+                    bound.insert(name, true);
+                }
+            }
+        }
+        self.assist.targets.clear();
+        self.assist.selected.clear();
+        self.assist.context = None;
+        self.refresh_chips(cx);
+        let t = t.clone();
+        let work = cx.background_spawn(async move {
+            context
+                .knowledge(&bound)
+                .map_err(|r| hbs_workspace::layer_reason_text(&r))
+        });
+        cx.spawn(async move |this, cx| {
+            let snapshot = work.await;
+            let _ = this.update(cx, |s, cx| {
+                if !model.read(cx).owns_session(&t) {
+                    return;
+                }
+                let snapshot = match snapshot {
+                    Ok(x) => x,
+                    Err(e) => {
+                        model.update(cx, |m, cx| m.opening_failed(&t, e.into(), cx));
+                        return;
+                    }
+                };
+                let (peer, mut events, work) = Peer::start(
+                    t.clone(),
+                    line,
+                    conversations,
+                    knowledge_executable,
+                    snapshot,
+                );
+                s.assist.peer = Some(peer);
+                cx.background_spawn(work).detach();
+                cx.spawn(async move |this, cx| {
+                    while let Some(e) = events.recv().await {
+                        if this.update(cx, |s, cx| s.peer_event(&t, e, cx)).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+    fn choose_attachments(&mut self, cx: &mut Context<Self>) {
+        let Some(ticket) = self.assist.peer.as_ref().map(|p| p.ticket.clone()) else {
+            return;
+        };
+        let docs = self.models.documents.read(cx);
+        let entries: Vec<_> = docs
+            .ids()
+            .into_iter()
+            .filter_map(|id| docs.snapshot(id))
+            .filter_map(|doc| attach_kind(&doc.path).map(|k| (doc, k)))
+            .collect();
+        let work = cx.background_spawn(async move {
+            let mut choices = Vec::new();
+            let mut errors = Vec::new();
+            for (doc, k) in entries {
+                let Some(name) = doc.path.file_name().and_then(|n| n.to_str()) else {
+                    errors.push(format!("{} · invalid attachment name", doc.path.display()));
+                    continue;
+                };
+                if k == ReviewKind::RedactedBench {
+                    match bench_attachment::devices(&doc.text) {
+                        Ok(devices) => {
+                            for d in devices {
+                                choices.push((doc.id, k, format!("{name} · {d}"), Some(d)));
+                            }
+                        }
+                        Err(e) => errors.push(format!("{name} · {e:?}")),
+                    }
+                } else {
+                    choices.push((doc.id, k, name.to_owned(), None));
+                }
+            }
+            (choices, errors)
+        });
+        cx.spawn(async move |this, cx| {
+            let (choices, errors) = work.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.models.assist.read(cx).owns_session(&ticket) {
+                    return;
+                }
+                for e in errors {
+                    s.chat_notice(e, cx);
+                }
+                let mut targets = Vec::new();
+                for (doc, kind, name, device) in choices {
+                    if let Some(old) = s
+                        .assist
+                        .targets
+                        .iter()
+                        .find(|t| t.doc == doc && t.device == device)
+                    {
+                        targets.push(old.clone());
+                        continue;
+                    }
+                    let Some(next) = s.assist.next.checked_add(1) else {
+                        s.chat_notice("Attachment numbers exhausted".into(), cx);
+                        return;
+                    };
+                    s.assist.next = next;
+                    targets.push(Target {
+                        id: AttachmentId(next),
+                        doc,
+                        kind,
+                        device,
+                        name: name.into(),
+                        chosen: false,
+                    });
+                }
+                s.assist.targets = targets;
+                s.refresh_chips(cx);
+                if let Some(panel) = s.conversation_panel() {
+                    let rows = s
+                        .assist
+                        .targets
+                        .iter()
+                        .map(Target::choice)
+                        .collect::<Vec<_>>()
+                        .into();
+                    s.in_main_window(cx, |_, w, cx| {
+                        panel.update(cx, |p, cx| p.attachment_choices(rows, w, cx))
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+    fn refresh_chips(&self, cx: &mut App) {
+        if let Some(panel) = self.conversation_panel() {
+            let list = self
+                .assist
+                .targets
+                .iter()
+                .filter(|t| t.chosen)
+                .map(Target::choice)
+                .collect();
+            panel.update(cx, |p, cx| p.attachment_labels(list, cx));
+        }
+    }
+    fn submit_chat(&mut self, text: SharedString, cx: &mut Context<Self>) -> Result<(), String> {
+        let context = self.review_context(cx)?;
+        let model = self.models.assist.clone();
+        let docs = self.models.documents.read(cx);
+        let chosen = self
+            .assist
+            .targets
+            .iter()
+            .filter(|t| t.chosen)
+            .map(|t| {
+                docs.snapshot(t.doc)
+                    .map(|d| (t.clone(), d))
+                    .ok_or_else(|| format!("{} · document closed", t.name))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(turn) = model.update(cx, |m, cx| m.begin_prompt(text.clone(), cx)) else {
+            return Ok(());
+        };
+        let work = cx.background_spawn(async move {
+            let mut files = Vec::new();
+            let mut selected = Vec::new();
+            for (t, base) in chosen {
+                let bench = t
+                    .device
+                    .as_ref()
+                    .map(|device| BenchAttachment::selected(base.text.clone(), device))
+                    .transpose()
+                    .map_err(|e| format!("{e:?}"))?;
+                let document = bench
+                    .as_ref()
+                    .map_or_else(|| base.text.clone(), |b| b.copy.clone());
+                let name = base
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("Invalid attachment name")?;
+                let name = if bench.is_some() {
+                    format!("device-{}.bench.toml", t.id.0)
+                } else {
+                    name.to_string()
+                };
+                files.push(CopyAttachment {
+                    id: t.id,
+                    name,
+                    revision: base.revision,
+                    document,
+                });
+                selected.push(Attached {
+                    target: t,
+                    base,
+                    bench,
+                });
+            }
+            Ok::<_, String>((selected, files))
+        });
+        cx.spawn(async move |this, cx| {
+            let prepared = work.await;
+            let _ = this.update(cx, |s, cx| {
+                let m = s.models.assist.clone();
+                if !m.read(cx).has_turn(&turn) {
+                    return;
+                }
+                if matches!(m.read(cx).conversation().phase, Phase::Cancelling(_)) {
+                    m.update(cx, |m, cx| {
+                        m.finish_turn(&turn, &hbs_assist::acp::StopReason::Cancelled, cx)
+                    });
+                    return;
+                }
+                let result = prepared.and_then(|(selected, files)| {
+                    s.send_chat(PeerCommand::Submit {
+                        turn: turn.clone(),
+                        text: text.to_string(),
+                        files,
+                    })?;
+                    s.assist.selected = selected;
+                    s.assist.context = Some(context);
+                    Ok(())
+                });
+                match result {
+                    Ok(()) => {
+                        if let Some(p) = s.conversation_panel() {
+                            s.in_main_window(cx, |_, w, cx| {
+                                p.update(cx, |p, cx| p.sent(&text, w, cx))
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        m.update(cx, |m, cx| m.failed_turn(&turn, e, cx));
+                    }
+                }
+            });
+        })
+        .detach();
+        Ok(())
+    }
+    fn peer_event(&mut self, t: &LaunchTicket, event: PeerEvent, cx: &mut Context<Self>) {
+        let m = self.models.assist.clone();
+        if !m.read(cx).owns_session(t) {
+            if let PeerEvent::Closed(errors) = event {
+                for e in errors {
+                    self.notice(NoticeLevel::Warning, e, cx);
+                }
+            }
+            return;
+        }
+        match event {
+            PeerEvent::Opened { session, options } => m.update(cx, |m, cx| {
+                m.opened(t, cx);
+                m.configuration(t, options, cx);
+                m.note(Caption::new("Session", "세션"), session, cx);
+            }),
+            PeerEvent::Config(options) => {
+                m.update(cx, |m, cx| m.configuration(t, options, cx));
+            }
+            PeerEvent::Display(turn, event) => m.update(cx, |m, cx| {
+                if let Some(turn) = turn {
+                    m.observe_turn(&turn, &event, cx);
+                } else {
+                    m.session_display(t, &event, cx);
+                }
+            }),
+            PeerEvent::TurnFailed(turn, e) => m.update(cx, |m, cx| m.failed_turn(&turn, e, cx)),
+            PeerEvent::Notice(e) => self.chat_notice(e, cx),
+            PeerEvent::Finished(turn, report) => self.finish_chat(turn, *report, cx),
+            PeerEvent::Closed(errors) => {
+                self.assist.peer = None;
+                if errors.is_empty() && matches!(m.read(cx).conversation().phase, Phase::Closing) {
+                    m.update(cx, Assist::close);
+                } else {
+                    let reason = if errors.is_empty() {
+                        "Agent output ended".into()
+                    } else {
+                        errors.join(" · ")
+                    };
+                    self.notice(NoticeLevel::Warning, reason.clone(), cx);
+                    m.update(cx, |m, cx| m.unavailable(reason.into(), cx));
+                }
+                self.check_quit(cx);
+            }
+        }
+    }
+}

@@ -96,6 +96,7 @@ impl Beside {
     /// A reader over this table.
     pub(crate) fn reader(&self) -> Reader<'_> {
         Reader {
+            overlays: Vec::new(),
             beside: self,
             learned: Read::default(),
         }
@@ -105,6 +106,7 @@ impl Beside {
 /// Reads beside a document. An answer the table holds, or that this reader read already, is not
 /// read again. Blocking: run it on the background executor.
 pub(crate) struct Reader<'b> {
+    overlays: Vec<(&'b InputFile, Option<PathBuf>)>,
     beside: &'b Beside,
     learned: Read,
 }
@@ -125,7 +127,22 @@ fn answer<K: Clone + Eq + Hash, V: Clone>(
     value
 }
 
-impl Reader<'_> {
+impl<'b> Reader<'b> {
+    pub(crate) fn substitute(&mut self, input: &'b InputFile) {
+        self.overlays
+            .push((input, std::fs::canonicalize(&input.path).ok()));
+    }
+    fn overlay_for(&self, path: &Path) -> Option<&InputFile> {
+        if self.overlays.is_empty() {
+            return None;
+        }
+        let canonical = std::fs::canonicalize(path).ok();
+        self.overlays.iter().rev().find_map(|(input, key)| {
+            (input.path == path || key.as_ref().is_some_and(|p| Some(p) == canonical.as_ref()))
+                .then_some(*input)
+        })
+    }
+
     /// What `hbs_files::read_import` answers for the import `written` of the file `importing`,
     /// as the reader of `hbs_plan::close_imports` answers it.
     pub(crate) fn import(&mut self, importing: &str, written: &str) -> ImportSource {
@@ -140,18 +157,44 @@ impl Reader<'_> {
                 )))
             },
         );
+        if let ImportSource::File { path, .. } = source.as_ref()
+            && let Some(input) = self.overlay_for(Path::new(path))
+        {
+            return ImportSource::File {
+                path: path.clone(),
+                bytes: input.bytes.clone(),
+                digest: input.digest.clone(),
+            };
+        }
         (*source).clone()
     }
 
     /// The chain of the DUT profile at `leaf` (`hbs_files::read_profile_chain`, no expected
     /// digests).
     pub(crate) fn chain(&mut self, leaf: &Path) -> Arc<Result<ProfileChain, ChainError>> {
-        answer(
+        let chain = answer(
             &self.beside.read.chains,
             &mut self.learned.chains,
             leaf.to_path_buf(),
             || Arc::new(read_profile_chain(leaf, &[])),
-        )
+        );
+        if !self.overlays.is_empty()
+            && let Ok(chain) = chain.as_ref()
+            && chain
+                .files
+                .iter()
+                .any(|f| self.overlay_for(&f.path).is_some())
+        {
+            let mut updated = chain.clone();
+            for f in &mut updated.files {
+                if let Some(input) = self.overlay_for(&f.path) {
+                    f.bytes.clone_from(&input.bytes);
+                    f.digest = input.digest.clone();
+                }
+            }
+            return Arc::new(Ok(updated));
+        }
+        chain
     }
 
     /// The bytes of the file at `path` (`hbs_files::read_input`, no expected digest).
@@ -160,6 +203,9 @@ impl Reader<'_> {
         path: &Path,
         class: InputClass,
     ) -> Arc<Result<InputFile, InputError>> {
+        if let Some(input) = self.overlay_for(path) {
+            return Arc::new(Ok(input.clone()));
+        }
         let limits = class.limits();
         answer(
             &self.beside.read.files,

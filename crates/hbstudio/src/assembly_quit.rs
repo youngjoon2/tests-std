@@ -58,6 +58,7 @@ impl Assembly {
             })
             .collect();
         self.quit = QuitStep::Waiting(seen);
+        self.close_chat(cx);
         self.check_quit(cx);
     }
 
@@ -70,7 +71,12 @@ impl Assembly {
             return;
         };
         let documents = self.models.documents.read(cx);
-        if documents.writes_running() > 0 || !self.models.ui_state.read(cx).idle() {
+        if matches!(
+            self.models.assist.read(cx).conversation().phase,
+            hbs_assist::Phase::Closing
+        ) || documents.writes_running() > 0
+            || !self.models.ui_state.read(cx).idle()
+        {
             return;
         }
         let settings = self.models.settings.read(cx).snapshot();

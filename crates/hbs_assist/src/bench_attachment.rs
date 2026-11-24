@@ -78,3 +78,19 @@ impl BenchAttachment {
         }])
     }
 }
+
+/// Only declared device keys are offered for explicit attachment.
+pub fn devices(document: &TextDocument) -> Result<Vec<String>, ReviewRefusal> {
+    let tree = hbs_files::parse_toml(document.as_bytes()).map_err(ReviewRefusal::Toml)?;
+    let Some(devices) = tree.root.get("device") else {
+        return Ok(Vec::new());
+    };
+    let TreeKind::Table(table) = &devices.value.kind else {
+        return Err(ReviewRefusal::RedactedBench);
+    };
+    Ok(table
+        .entries
+        .iter()
+        .map(|entry| entry.key.clone())
+        .collect())
+}

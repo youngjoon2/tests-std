@@ -21,6 +21,11 @@ path = "src/main.rs"
 fixtures = []
 
 [dependencies]
+hbs_assist.workspace = true
+hbs_schema.workspace = true
+hbs_plan.workspace = true
+hbs_view_conversation.workspace = true
+hbs_view_review.workspace = true
 gpui.workspace = true
 # The real platform of the running executable: a normal dependency of a crate with
 # `layer: exe, gpui: all` (S2-CG plan 9, check 1).

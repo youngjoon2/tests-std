@@ -271,7 +271,25 @@ pub(super) fn create_owned_file(parent: &File, name: &OsStr) -> io::Result<File>
     )
 }
 
+pub(super) fn create_directory(parent: &File, name: &OsStr) -> io::Result<File> {
+    create_relative(
+        parent,
+        name,
+        FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        0x0001,
+    ) // FILE_DIRECTORY_FILE
+}
 fn create_relative_file(parent: &File, name: &OsStr, access: u32, share: u32) -> io::Result<File> {
+    create_relative(parent, name, access, share, FILE_NON_DIRECTORY_FILE)
+}
+fn create_relative(
+    parent: &File,
+    name: &OsStr,
+    access: u32,
+    share: u32,
+    kind: u32,
+) -> io::Result<File> {
     relative_name(parent, name, |attributes| {
         let mut handle = HANDLE::default();
         let mut io_status = IO_STATUS_BLOCK::default();
@@ -290,9 +308,7 @@ fn create_relative_file(parent: &File, name: &OsStr, access: u32, share: u32) ->
                 FILE_SHARE_MODE(share),
                 NTCREATEFILE_CREATE_DISPOSITION(FILE_CREATE),
                 NTCREATEFILE_CREATE_OPTIONS(
-                    FILE_NON_DIRECTORY_FILE
-                        | FILE_OPEN_REPARSE_POINT
-                        | FILE_SYNCHRONOUS_IO_NONALERT,
+                    kind | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT,
                 ),
                 None,
                 0,

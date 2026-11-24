@@ -836,3 +836,6 @@ mod tests {
         fs::remove_dir(base).unwrap();
     }
 }
+
+mod places;
+pub use places::SessionPlaces;

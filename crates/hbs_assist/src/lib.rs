@@ -23,6 +23,17 @@ pub struct LaunchPreview {
     pub arguments: Arc<[SharedString]>,
     pub options: Arc<[SharedString]>,
 }
+impl LaunchPreview {
+    pub fn agent(&self) -> Agent {
+        self.line.details.agent
+    }
+    pub fn matches_launch(&self, line: &Line) -> bool {
+        self.line.executable == line.executable
+            && self.line.args == line.args
+            && self.line.environment == line.environment
+            && self.line.details.agent == line.details.agent
+    }
+}
 impl From<Line> for LaunchPreview {
     fn from(line: Line) -> Self {
         Self {
@@ -54,6 +65,7 @@ pub enum Phase {
         preview: LaunchPreview,
     },
     Opening(Agent),
+    Closing,
     Ready(Agent),
     Prompt(Agent),
     Cancelling(Agent),
@@ -209,3 +221,5 @@ mod tests {
         });
     }
 }
+
+pub mod peer;

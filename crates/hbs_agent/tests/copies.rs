@@ -54,3 +54,24 @@ fn collection_compares_only_the_copies_with_their_attached_revision() {
     fs::remove_file(original).unwrap();
     fs::remove_dir(sandbox).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn closing_one_session_keeps_another_and_refuses_a_replaced_directory() {
+    let scratch = hbs_testkit::scratch_dir("session-ownership");
+    let root = scratch.join("local/conversations");
+    let a = hbs_agent::SessionPlaces::allocate(&root).unwrap();
+    let b = hbs_agent::SessionPlaces::allocate(&root).unwrap();
+    let replaced = a.edits.clone();
+    fs::rename(&replaced, replaced.with_file_name("moved")).unwrap();
+    fs::create_dir(&replaced).unwrap();
+    fs::write(replaced.join("unrelated"), b"preserve").unwrap();
+    let errors = a.cleanup();
+    assert!(errors.iter().any(|e| e.path == replaced), "{errors:?}");
+    assert_eq!(fs::read(replaced.join("unrelated")).unwrap(), b"preserve");
+    assert!(b.edits.is_dir());
+    let home = b.edits.parent().unwrap().to_owned();
+    assert!(b.cleanup().is_empty());
+    assert!(!home.exists());
+    fs::remove_dir_all(scratch).unwrap();
+}

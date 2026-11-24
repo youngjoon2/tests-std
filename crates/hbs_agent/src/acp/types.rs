@@ -90,7 +90,7 @@ pub struct Error {
     pub cleanup: Option<Result<Exit, Box<hbs_rpc::Error>>>,
 }
 impl Error {
-    pub(super) fn new(kind: ErrorKind) -> Self {
+    pub(crate) fn new(kind: ErrorKind) -> Self {
         Self {
             kind,
             message: None,

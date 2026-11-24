@@ -309,5 +309,31 @@ fn assess(
     Ok((report, mapped))
 }
 
+impl ReviewedDocument {
+    /// Recreate the proposed result of only the visible fragments on the old base.
+    /// It is a comparison target, never an edit applied to the user's document.
+    pub fn target_for(&self, visible: &[usize]) -> Result<Arc<TextDocument>, ReviewRefusal> {
+        let mut changes = Vec::new();
+        for i in visible {
+            let unit = self.units.get(*i).ok_or(ReviewRefusal::UnknownFragment)?;
+            changes.extend_from_slice(&unit.fragment.changes);
+        }
+        changes.sort_by_key(|c| (c.before.start, c.after.start));
+        let patches = changes
+            .iter()
+            .map(|c| {
+                c.patch(&self.proposal.target)
+                    .ok_or(ReviewRefusal::InvalidRange)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut buffer = TextBuffer::new((*self.proposal.base).clone());
+        buffer.apply(&patches).map_err(ReviewRefusal::Patch)?;
+        Ok(buffer.snapshot())
+    }
+}
+pub fn digest(document: &TextDocument) -> hbs_schema::Digest {
+    hbs_files::digest(document.as_bytes())
+}
+
 #[cfg(test)]
 mod tests;

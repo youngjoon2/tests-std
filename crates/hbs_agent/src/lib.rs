@@ -6,3 +6,5 @@ pub mod launch_line;
 mod workspace;
 pub use workspace::*;
 pub const KNOWLEDGE_SERVER_NAME: &str = "hbstudio-knowledge";
+
+pub use filesystem::SessionPlaces;

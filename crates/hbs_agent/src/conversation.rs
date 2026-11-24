@@ -26,6 +26,7 @@ pub struct Open {
 
 /// Drive completion AND events, including during initialize/session/new.
 pub struct Opening {
+    pub abort: futures::channel::oneshot::Sender<()>,
     pub completion: BoxFuture<'static, Result<Conversation, OpenError>>,
     pub events: acp::Events,
 }
@@ -52,6 +53,7 @@ pub struct CloseReport {
 
 #[derive(Debug)]
 pub enum OpenFailure {
+    Closed,
     ConfirmationRequired,
     KnowledgeExecutable(WorkspaceError),
     SnapshotEncoding(SnapshotError),
@@ -203,36 +205,31 @@ impl Conversation {
                 return Err(failure(OpenFailure::Acp(error), cleanup));
             }
         };
+        let (abort, cancelled) = futures::channel::oneshot::channel();
         let completion = async move {
-            let initialization = match client.initialize() {
-                Ok(pending) => pending.await,
-                Err(error) => Err(error),
+            let stop=async move {if cancelled.await.is_err(){futures::future::pending::<()>().await;}}.fuse();
+            futures::pin_mut!(stop);
+            // Keep the pending response guard alive until close has reaped the process.
+            macro_rules! handshake {
+                ($request:expr)=>{{
+                    let mut pending=match $request {
+                        Ok(response)=>response.fuse(),Err(error)=>return Err(startup_failure(client,workspace,snapshot,cleanup,error).await),
+                    };
+                    futures::select_biased!{
+                        ()=stop=>{
+                            let mut report=startup_failure(client,workspace,snapshot,cleanup,acp::Error::new(acp::ErrorKind::WrongPhase)).await;
+                            report.cause=OpenFailure::Closed;return Err(report);
+                        },
+                        result=pending=>match result{Ok(value)=>value,Err(error)=>return Err(startup_failure(client,workspace,snapshot,cleanup,error).await)},
+                    }
+                }};
+            }
+            let initialization=handshake!(client.initialize());
+            let session_options=acp::SessionOptions{
+                mcp_servers:vec![acp::StdioMcpServer{name:KNOWLEDGE_SERVER_NAME.into(),command:options.knowledge_executable,args,env:vec![]}],
+                meta:options.meta,
             };
-            let initialization = match initialization {
-                Ok(info) => info,
-                Err(error) => {
-                    return Err(startup_failure(client, workspace, snapshot, cleanup, error).await);
-                }
-            };
-            let session_options = acp::SessionOptions {
-                mcp_servers: vec![acp::StdioMcpServer {
-                    name: KNOWLEDGE_SERVER_NAME.into(),
-                    command: options.knowledge_executable,
-                    args,
-                    env: vec![],
-                }],
-                meta: options.meta,
-            };
-            let session = match client.new_session(session_options) {
-                Ok(pending) => pending.await,
-                Err(error) => Err(error),
-            };
-            let session = match session {
-                Ok(info) => info,
-                Err(error) => {
-                    return Err(startup_failure(client, workspace, snapshot, cleanup, error).await);
-                }
-            };
+            let session=handshake!(client.new_session(session_options));
             Ok(Self {
                 client,
                 workspace,
@@ -246,7 +243,11 @@ impl Conversation {
             })
         }
         .boxed();
-        Ok(Opening { completion, events })
+        Ok(Opening {
+            abort,
+            completion,
+            events,
+        })
     }
 
     pub fn configuration(&self) -> Option<Vec<acp::ConfigOption>> {
@@ -550,6 +551,11 @@ fn validate_executable(path: &Path) -> Result<(), WorkspaceError> {
         return Err(WorkspaceError::new(path, WorkspaceErrorKind::NotFile));
     }
     Ok(())
+}
+
+/// Construct one protocol content block from user text.
+pub fn text_block(text: &str) -> Result<Box<RawValue>, String> {
+    RawValue::from_string(hbs_wire::acp::prompt_text(text).to_string()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

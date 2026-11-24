@@ -1,8 +1,8 @@
 //! Copy only public declarations into the conversation snapshot.
+use super::{DeclaredValue, Entry, Output, Parameter, Snapshot, VERSION};
 use hbs_bench::{DutProfile, VarValue};
 use hbs_catalog::{CommandDef, CommandKind, Effects, ReadingClass, RegistrySnapshot};
 use hbs_schema::{Name, UnitTable, Value};
-use hbs_wire::knowledge::{DeclaredValue, Entry, Output, Parameter, Snapshot, VERSION};
 use std::collections::BTreeMap;
 
 /// The caller supplies the result of resolving each role, never the bench or

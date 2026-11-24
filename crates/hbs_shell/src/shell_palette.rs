@@ -298,7 +298,10 @@ impl Shell {
             PaletteRow {
                 language,
                 id: command.id.clone(),
-                title: command.title.clone(),
+                title: command.titles.map_or_else(
+                    || command.title.clone(),
+                    |(en, ko)| language.label(en, ko).into(),
+                ),
                 description: command.description.clone(),
                 hint,
                 reason,

@@ -8,7 +8,7 @@ pub struct Caption {
     pub korean: &'static str,
 }
 impl Caption {
-    pub(super) const fn new(english: &'static str, korean: &'static str) -> Self {
+    pub const fn new(english: &'static str, korean: &'static str) -> Self {
         assert!(!english.is_empty() && !korean.is_empty());
         Self { english, korean }
     }
