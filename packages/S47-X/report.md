@@ -1,12 +1,10 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 7단계 진행 중
-- branch: pkg/S47-X | 지금 단계: 7 | 마지막 커밋: c108e684d62dcf863d114deb39eb333940edc9b9 | gate: PASS
-
-6단계 구현과 S6-END 핵심 gate를 마쳤다. 판정 85절대로 7단계의 남은 행을 진행한다.
+- rev: 15 | package: S47-X | status: done
+- branch: pkg/S47-X | 지금 단계: 7 마감 | 마지막 커밋: 499ca9d4d84fb9c24916591a08711396f6484f89 | gate: PASS
 
 ## 변경 요약
 
-5단계 마감 근거는 report-5.md에 있다. 6단계에서 계약 41·42와 조립 계약 49를 구현한다.
+정리 회차와 4~7단계의 구현·수정 이력은 아래 커밋 표에 있다. 단계별 근거는 report-CLN.md와 report-4.md~report-7.md에 있다.
 
 ## 진행
 
@@ -141,3 +139,23 @@
 | S6-RF A-F5~8 B-F5~12 C-F6~8 C-F10~12 D-F9~16 E-F6~17 | d793800fff2bdeccba120ab2bcb9df92dc0ce0ef | PASS | ACC-6.2~6.8, 판정 86의 모든 경미 지적, 실제 stdio와 창 없는 키·표시 검증 | 7단계 언어와 내보내기, 실제 화면 넘침 소유자 확인 |
 | S7-G-LANG | 4df7aa94aba723dd7936d4cf3cdfef8807614772 | PASS | ACC-7.5 기록 투영, 상태·빠른 수정·폼과 가상화 행의 언어 전환 | 벤치 화면·셸 알림과 CLI 인간 출력 |
 | S7-G-LANG 벤치·셸 | c108e684d62dcf863d114deb39eb333940edc9b9 | PASS | ACC-7.5 벤치 근거·시계·원문·폼과 셸 확인창의 취소·초점, 상태 및 알림 갱신 | CLI 진단과 언어별 기계 출력, 소유자 화면 확인 |
+| S7-C-CSV | fe4ae5329649febad8670461b1381ed6ea29969b | PASS | 판정 88의 두 이름과 어휘, std 0.5.0 독립 해시 및 두 문법의 손 짝 | 구현 및 ACC-7.7 측정 |
+| S7-N-KNOW | a45e9f0f66aa1a321048c61a32f81ff860ad9b4d | PASS | 87.4의 협상·쪽 입력·전송 오류 | 리드 이름 정책 반영 |
+| S7-DEBUG | 33a7db1dffc484d4b9acf2f7d993013902c3160e | PASS | 89절 기록의 다섯 정지와 심박 만료, 종료 원인 구분 | 실제 화면은 소유자 확인 |
+| S7-N-LANG | 3c3d81c9e91b29e04963dec46eda4480f49d17ff | PASS | CLI 기본 영어·명시 언어와 고정 전송 형식 | 기록 내보내기와 시나리오 수용 |
+| S7-N2 | d134b8c2a4210372e4646666dd40f975cdc0f17e | PASS | ACC-7.2 실제 hbs의 표준 출력과 오류 | release 성능 측정 |
+| S7-AUTHOR-E2E | ddb8fe55ab90c2f01e499b62bbbda932e8cf1bec | PASS | ACC-7.6 작성·저장·실제 시뮬레이션 | 소유자 화면 확인 |
+| S7-N-CSV | 39178f055b0c14f2b65ac03d1b374bc467fb078f | PASS | ACC-7.7 순수 변환·거부·팩 해시 | 보기·경로 선택·측정 |
+| S7-G-CSV | c5536398dfae477c09363cd9323cd26c2ccc3404 | PASS | ACC-7.7 실제 문서·경로·변환과 두 보기의 개발 측정 | 소유자 화면·release 측정 |
+| S7-G-LANG 진단 | 416de225e4e642d7770f0a68069e6ebc750eccb1 | PASS | ACC-7.5 실제 check의 두 언어와 원자료·기록의 보존 | 소유자 화면과 실물 표시 확인 |
+| S7-D | 2e27aab163f2658e941e4506f93b06ca904d2d0e | PASS | ACC-7.2·7.5·7.6·7.7 사용 경로 | 소유자 실장비·표시 확인 |
+| S7-G-UX90 | daf8208beb2f135cc1ae8832bca131aad9be5417 | PASS | 판정 90.1~4, ACC-7.5 | 실물 화면은 소유자 확인 |
+| S7-END | 499ca9d4d84fb9c24916591a08711396f6484f89 | PASS | 7단계 구현 마감 | 병합·release와 소유자 확인 |
+
+## 전체 마감
+
+6단계 수정 마감은 d793800f이고 판정 87로 main 4863b65에 병합됐다. 7단계는 499ca9d4에서 핵심 gate를 통과했다. 저장한 실행의 JUnit·CSV, 기본 영어·한국어 화면과 콘솔, 명령을 치지 않는 작성에서 시뮬레이션과 입력 사본까지의 흐름, CSV 테스트 파일의 보기·변환·가져오기·내보내기, 89절의 제어 상실 회귀와 90절의 화면 결함 네 건이 자동 검증에 포함됐다. 실패 기록의 사건 번호, 반복 시험, 개발 측정과 소유자 확인표는 report-7.md에 있다.
+
+주도 세션의 병합·전체 gate·release 측정, 소유자의 실제 화면·장비 확인과 가린 탐침 뒤의 공개 선언은 별도 상태다.
+
+REPORT S47-X 499ca9d4d84fb9c24916591a08711396f6484f89 gate=PASS stage=7

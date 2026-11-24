@@ -1,0 +1,20 @@
+# S47-X 7단계 검토의 초점 (단계 검토, ADR 0035 결정 5)
+
+- 검토할 범위는 둘이다.
+  1. `git diff 6d48d88de32ced0732d5c2db74c4c1759ead17cb...38271668`: S7-N1, S7-L, S7-GP. 6단계 병합(main `4863b65`)에 함께 들어갔지만 6단계 검토 범위 뒤라서 아무도 보지 않았다.
+  2. `git diff d793800fff2bdeccba120ab2bcb9df92dc0ce0ef...499ca9d4d84fb9c24916591a08711396f6484f89`: 6단계 수정 회차 뒤의 7단계 전부. 커밋 차례는 `report.md`의 진행 표와 `report-7.md`의 변경 요약에 있다.
+- 읽을 것: `brief.md`, `scope.txt`, `plan-7.md`, `report-7.md`, 판정 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 85·87~90절, 설계 16장 7절(끝 조건, 기능, 사용 사례, 넘겨받은 일), 12장 7단계, `docs/adr/0037-ui-language-and-typing-free-authoring.md`, `docs/adr/0038-csv-format-view-convert-import-export.md`, `docs/spec/requirements.md`의 ACC-7.x와 UI-14·UI-15·UI-16, `docs/spec/ux.md` 1절(배치)·3절(두 언어 표)·5.1절, `docs/architecture/quality-rules.md` 1.2(성능 목표)·2장, 그 렌즈가 보는 크레이트의 계약 문서. main에만 있는 것은 `git -C D:\hbstudio show main:<경로>`로 읽는다(ADR 0038, 판정 82ea30c의 정책 몫).
+- 형식과 판정의 규칙은 `AGENTS.md` 9절이다. 결함에는 실패 방식을 적고 고치는 방법은 쓰지 않는다. 새 시험마다 그것이 잡는 변이를 이름 붙일 수 없으면 결함이다. 결함 번호는 F1부터 새로 매긴다.
+- 아무 파일도 고치지 않는다. cargo는 돌리지 않는다. 실제 Claude, Codex, Copilot, 장비, 포트, GUI를 띄우거나 열지 않는다.
+
+## 렌즈
+
+| 렌즈 | 보는 것 | 파일 |
+|---|---|---|
+| A CSV 형식 | ADR 0038 전부와 ACC-7.7, UI-16. 계약 문서가 `pre-pivot`의 CSV 문법과 슬롯 시간 규칙을 옮겼는가(`git show pre-pivot:<경로>`로 대조. 옛 도구 이름과 인계 문서 인용 꼴이 없어야 한다). 변환은 같은 뜻일 때만인가: 명령, 인자, 슬롯과 step, 계획의 시간선. 손으로 쓴 짝 fixture(시험 대상 코드가 만든 것이 아님)와 계획기의 같은 시간선 시험. 옮길 수 없는 것은 줄마다 `변환할 수 없음(이유)`이고 그 방향의 파일을 쓰지 않는가(깎거나 주석으로 바꿔 쓰지 않음, teardown 빠진 CSV가 생기지 않음). 옛 명령은 팩이 선언한 대응표(데이터, 코드 없음)로만 풀리고 없으면 원문과 `풀리지 않음`인가. std 팩은 뜻이 같은 것만 싣는가. 대응이 겹치면 오류인가. 가져오기는 새 `.hbt`를 만들고 덮어쓰지 않는가(경쟁 포함), 내보내기는 고른 경로에만 쓰는가, 어느 쪽도 실행하지 않는가. CSV 읽기·쓰기의 인용, BOM, 빈 행과 `#` 주석, `Timeout`과 `WindowTime`, `WaitTime` 별칭, `-` 셀, Params의 생략·빈 글·0·false | `crates/hbs_catalog`, `hbs_script`·`hbs_plan`의 CSV 몫, 변환 크레이트, `packs/std`, `fixtures/`의 CSV 짝, `docs/interfaces/`의 CSV 계약, `hbs_files`의 가져오기·내보내기 |
+| B 기록 내보내기와 바이트 | S7-N1(범위 1)과 S7-N2: JUnit·CSV의 바이트(손 기준), 판정 여덟 가지, 미완 기록, 연습·시뮬레이션·벤치의 라벨, 알 수 없는 검증 철자를 통과로 바꾸지 않음, XML 특수문자와 CSV 인용, 입력 사본에서 읽는 id와 해시 불일치·누락의 실패, CLI `hbs export`의 표준 출력·종료 코드·화면 언어와 무관한 바이트. S7-AUTHOR-E2E의 저장 바이트와 기록의 입력 사본. 데이터 손실(원문의 BOM, 혼합 개행, 끝 개행), 새 파일 게시 때 기존 파일 보존 | `crates/hbs_record`, `hbs_cli`의 export, `hbs_workspace`·`hbs_files`의 저장·게시, 그 시험과 기준 파일 |
+| C 화면과 언어 | S7-G-LANG, S7-N-LANG, S7-G-CSV, S7-G-UX90. ACC-7.5: 기본 영어, 두 창과 열린 대화·팔레트의 즉시 전환, ux 3절 두 표의 영어와 화면 글의 대조, 번역하지 않는 것(사용자·팩·장비·OS의 글, 전송·기록·파일 철자)이 언어에 따라 바뀌지 않음, 기록과 기계 출력에 언어가 없음, 글을 보는 시험이 언어를 밝힘, 한 줄에 두 언어가 섞이지 않음, 화면에 Rust 내부 표기(`{:?}`)가 남지 않음. 판정 90의 넷이 고쳐졌고 그것을 잡는 시험이 있는가(안전 상태로의 첫 자리 고정은 ux 1절 [요구]). CSV 화면: 하위 보기 띠의 토글, 팔레트·키, 읽기 전용, 경로 대화, 거부 이유 목록, 탐색의 CSV 파일. 정직성 낱말(고정 어휘 밖의 문구, 새 낱말 `변환할 수 없음`), render 안의 일(변환·해석을 render에서 하지 않음), 스냅샷 비용, 가상화, 유휴 폴링, 계층 | `crates/hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbs_workspace`, `hbs_runs`, `hbs_station`, `hbs_assist`, `hbstudio`, `hbs_cli`의 사람용 출력 |
+| D 엔진, 디버그, 지식 통로 | S7-DEBUG(판정 89): 원인 분석이 맞는가, 제품의 경쟁이 남지 않았는가(정지 요청 승인과 엔진 상태의 구분, `control_lost`의 기록 원인 복원, 심박 만료), 시험이 sleep 없이 사건으로 촉발되는가(AGENTS.md 12절). S7-N2 중 고친 무장·안전 동시 요청 시험(요청 ID로 수집)이 안전 순서의 회귀를 숨기지 않는가. S7-N-KNOW: 오류 발췌의 전송 키가 `hbs_wire`에만 있는가, 손 대화록. `hbs_runs`가 `futures`를 일반 의존성으로 쓰게 된 것. 장비 안전(AGENTS.md 3절): 실장비 경로를 여는 스위치나 우회로가 없음 | `crates/hbs_engine`, `hbs_engine_client`, `hbs_runs`, `hbs_station`, `hbs_debug`, `hbs_link`, `hbs_knowledge_mcp`, `hbs_wire`, `hbs_rpc`, 그 시험 |
+| E 계약, 범위, 단계 끝 | S7-L(범위 1): `legacy\`가 비고 옛 자료가 남지 않음, 옮긴 세 크레이트에 옛 어휘 없음(ACC-7.1). S7-GP(범위 1)와 S7-END의 측정(ACC-7.2): 표본 수, 분위, 빌드 종류의 표시, 측정이 실제 조립을 쓰는가. 계약 문서(CSV 계약, 새 `docs/spec/scenario-and-export.md`, CLI 계약, 설정 10)가 코드와 맞는가. `plan-7.md`와 `report-7.md`가 말한 시험과 동작이 코드에 있는가, ACC-7.1·7.2·7.5·7.6·7.7마다 그것을 닫는 시험이 있는가. 의존성(새 외부 패키지 없음, `Cargo.lock`), `layers.json`, 이름 훑기(`tools/policy/names.json`은 판정 88.5의 두 항목만 바뀌어야 한다), `NotInThisStage`가 남지 않음. 범위(`scope.txt`), private 값 | 범위 전체, `docs/interfaces/`, `docs/spec/`, `tools/policy/`, 각 `Cargo.toml`, `Cargo.lock` |
+
+모든 렌즈가 함께 본다: 범위(`scope.txt`), private 값, `AGENTS.md` 3·4절, 계약 문서가 코드와 맞는가, 계획과 보고가 말한 것이 코드에 있는가. 두 렌즈에 걸친 파일은 둘 다 본다.
