@@ -1,5 +1,5 @@
 # S47-X the code part of the cleanup and stages 4-7, one Codex session (owner instruction, ADR 0035, S3-C decisions 73, 74).
-base 9061586a8048f7abb0148f63d9e81a86b40c5da9
+base ed4d3360181a265e3e1293c4e2dab4e354cfe306
 # every crate: sources, tests, fixtures; the crates that stages 4-7 bring in (design 11, 16) included
 path crates/**
 # contract documents, fixed phrases, requirement rows, Zed reference (status cells and the contract register stay with the lead)
