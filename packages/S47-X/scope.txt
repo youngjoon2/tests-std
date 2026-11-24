@@ -17,6 +17,8 @@ path legacy/**
 protected Cargo.toml
 protected Cargo.lock
 protected tools/policy/layers.json
+# decision 88.5: only the two old CSV column names leave the banned terms (ADR 0038)
+protected tools/policy/names.json
 protected crates/hbs_adapter/Cargo.toml
 protected crates/hbs_bench/Cargo.toml
 protected crates/hbs_catalog/Cargo.toml
