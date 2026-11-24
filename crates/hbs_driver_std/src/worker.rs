@@ -93,7 +93,7 @@ impl Worker {
                     Ok(job) => job,
                     Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {
-                        if let Err(error) = self.idle_stream() {
+                        if let Err(error) = self.idle_stream(None) {
                             self.log(error);
                             self.tainted = true;
                             self.streams.clear();
@@ -335,7 +335,7 @@ impl Worker {
             ));
         }
         if !safety {
-            self.pending_bytes()?;
+            self.pending_bytes(absolute)?;
         }
         let deadline = absolute.min(
             Instant::now()
@@ -731,16 +731,23 @@ impl Worker {
             Ok(())
         })())
     }
-    fn idle_stream(&mut self) -> Result<(), DeviceError> {
+    fn idle_stream(&mut self, deadline: Option<Instant>) -> Result<(), DeviceError> {
         for _ in 0..template::MAX_BYTES {
             let mut byte = [0];
-            match self
-                .port
-                .channel
-                .read_available(&mut byte, Instant::now() + io::SLICE)
-            {
+            match self.port.channel.read_available(
+                &mut byte,
+                deadline.unwrap_or_else(|| Instant::now() + io::SLICE),
+            ) {
                 Ok(0) => return Ok(()),
                 Ok(_) => self.idle_raw.push(byte[0]),
+                Err(e)
+                    if deadline.is_none()
+                        && e.kind == TransportErrorKind::Timeout
+                        && e.transferred == 0
+                        && !e.header_sent =>
+                {
+                    return Ok(());
+                }
                 Err(e) => return Err(io::transport(e, true, std::mem::take(&mut self.idle_raw))),
             }
             if self.loaded.descriptor.framing.kind == FramingKind::Slcan
@@ -787,10 +794,10 @@ impl Worker {
         }
         Ok(())
     }
-    fn pending_bytes(&mut self) -> Result<(), DeviceError> {
+    fn pending_bytes(&mut self, deadline: Instant) -> Result<(), DeviceError> {
         let can = self.loaded.descriptor.framing.kind == FramingKind::Slcan;
         if can || !self.streams.is_empty() {
-            if let Err(mut error) = self.idle_stream() {
+            if let Err(mut error) = self.idle_stream(Some(deadline)) {
                 self.tainted = true;
                 error.kind = ErrorKind::NotSent;
                 return Err(error);
@@ -805,15 +812,10 @@ impl Worker {
             return Ok(());
         }
         if self.port.channel.report_layouts().is_some() {
-            if let Some(packet) = self
-                .port
-                .channel
-                .read_report(Instant::now() + io::SLICE, true)
-                .map_err(|e| {
-                    self.tainted = true;
-                    io::transport(e, false, Vec::new())
-                })?
-            {
+            if let Some(packet) = self.port.channel.read_report(deadline, true).map_err(|e| {
+                self.tainted = true;
+                io::transport(e, false, Vec::new())
+            })? {
                 self.tainted = true;
                 return Err(DeviceError {
                     kind: ErrorKind::NotSent,
@@ -827,7 +829,7 @@ impl Worker {
         let count = self
             .port
             .channel
-            .read_available(&mut raw, Instant::now() + io::SLICE)
+            .read_available(&mut raw, deadline)
             .map_err(|e| io::transport(e, false, Vec::new()))?;
         if count == 0 {
             return Ok(());

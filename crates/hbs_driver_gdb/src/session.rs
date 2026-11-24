@@ -234,6 +234,7 @@ impl Session {
     }
     fn observe_stop(&mut self, body: Vec<u8>) -> Result<Stopped, Error> {
         let Some(result) = stop_reply(&body) else {
+            self.desynchronized |= self.state == State::RunningUnconfirmed;
             self.state = State::Unknown;
             self.last_stop = None;
             return Err(Error::Received(body));
@@ -294,8 +295,12 @@ impl Session {
         if self.state != State::RunningUnconfirmed {
             return self.query_stop(end);
         }
-        let body = self.response(end)?;
-        self.observe_stop(body)
+        loop {
+            let body = self.response(end)?;
+            if !console_output(&body) {
+                return self.observe_stop(body);
+            }
+        }
     }
     pub fn interrupt(&mut self, end: Instant) -> Result<Stopped, Error> {
         if self.state == State::RunningUnconfirmed {
@@ -325,6 +330,9 @@ impl Session {
             self.desynchronized = true;
             self.state = State::Unknown;
         })?;
+        if console_output(&body) {
+            return Ok(None);
+        }
         self.observe_stop(body).map(Some)
     }
     pub fn halt(&mut self, end: Instant) -> Result<Stopped, Error> {
@@ -341,7 +349,13 @@ impl Session {
             self.state = State::Unknown;
             return Err(Error::Unknown);
         }
+        if self.state == State::Halted {
+            return self.query_stop(end);
+        }
         self.raw_write(&[3], end)?;
+        if self.state == State::RunningUnconfirmed {
+            return self.wait_for_stop(end);
+        }
         let body = self.response(end)?;
         self.observe_stop(body)
     }
@@ -536,6 +550,10 @@ fn digit(b: u8) -> Option<u8> {
 fn pair(s: &[u8]) -> Option<u8> {
     let [a, b] = s else { return None };
     Some(digit(*a)? * 16 + digit(*b)?)
+}
+fn console_output(body: &[u8]) -> bool {
+    body.strip_prefix(b"O")
+        .is_some_and(|hex| hex.len().is_multiple_of(2) && hex.iter().all(u8::is_ascii_hexdigit))
 }
 fn stop_reply(payload: &[u8]) -> Option<Stopped> {
     let (&kind, tail) = payload.split_first()?;

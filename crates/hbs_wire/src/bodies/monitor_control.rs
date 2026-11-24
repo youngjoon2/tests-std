@@ -1,7 +1,12 @@
 use super::*;
 use crate::bodies::command::{read_named, write_named};
 use hbs_schema::{Nanos, Source};
-bodies!(c::ManualRequest, c::ManualResult, c::MonitorUpdate);
+bodies!(
+    c::ManualRequest,
+    c::ManualResult,
+    c::MonitorUpdate,
+    c::MonitorCredit
+);
 
 fn optional<T: Shape>(f: &mut Fields<'_, '_>, key: &'static str) -> Result<Option<T>, WireError> {
     f.opt(key)
@@ -322,5 +327,19 @@ impl Shape for c::ManualBinding {
         };
         value.check()?;
         Ok(value)
+    }
+}
+
+impl Shape for c::MonitorCredit {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.number("session", self.session);
+        o.number("sequence", self.sequence);
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            session: f.u64("session")?,
+            sequence: f.u64("sequence")?,
+        })
     }
 }

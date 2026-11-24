@@ -249,6 +249,7 @@ impl Device for Backend {
         end: Instant,
     ) -> SafeItemOutcome {
         let mut sent = false;
+        let mut already_halted = false;
         let result = (|| {
             validate_item(item)?;
             let o = self
@@ -257,8 +258,15 @@ impl Device for Backend {
                 .ok_or_else(|| failure(ErrorKind::Rejected, "unknown debugger handle"))?;
             let r = if item.target == "halt" {
                 let before = o.session.issued_halts();
-                let result = o.session.halt(end).map(|_| ());
+                let result = o.session.halt(end).and_then(|stop| {
+                    if matches!(stop, Stopped::Signal(_)) {
+                        Ok(())
+                    } else {
+                        Err(Error::Disconnected)
+                    }
+                });
                 sent = o.session.issued_halts() != before;
+                already_halted = !sent && result.is_ok();
                 result
             } else {
                 let before = o.session.issued_detaches();
@@ -269,6 +277,7 @@ impl Device for Backend {
             r.map_err(remote)
         })();
         match result {
+            Ok(()) if already_halted => SafeItemOutcome::AlreadyAtTarget,
             Ok(()) => SafeItemOutcome::Commanded,
             Err(e) => {
                 let why = device::SafeReason {
@@ -381,6 +390,7 @@ fn perform(
                     announce(o, stop, sender)?;
                 }
                 match o.session.state() {
+                    State::RunningUnconfirmed => "running",
                     State::Halted => "halted",
                     State::Disconnected => "disconnected",
                     _ => "unknown",
@@ -389,10 +399,10 @@ fn perform(
             values.push(returned(
                 "state",
                 word(state)?,
-                if state == "unknown" {
-                    Origin::Unknown
-                } else {
-                    Origin::Measured
+                match state {
+                    "running" => Origin::Commanded,
+                    "unknown" => Origin::Unknown,
+                    _ => Origin::Measured,
                 },
             )?);
         }
@@ -403,8 +413,11 @@ fn perform(
                     o.session.query_stop(end).map_err(remote)?;
                 }
                 "halt" => {
+                    let previously_halted = o.session.state() == State::Halted;
                     let observed = o.session.halt(end).map_err(remote)?;
-                    announce(o, &observed, sender)?;
+                    if !previously_halted {
+                        announce(o, &observed, sender)?;
+                    }
                 }
                 "go" | "step" => o.session.resume(call.verb == "step", end).map_err(remote)?,
                 _ => o.session.detach(end).map_err(remote)?,

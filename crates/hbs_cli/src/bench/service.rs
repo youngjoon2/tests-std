@@ -127,7 +127,8 @@ struct State {
     stopped: bool,
     replies: VecDeque<(Id, Box<Response>)>,
     changed: Option<Arc<c::BenchObservation>>,
-    monitor: VecDeque<Arc<c::MonitorUpdate>>,
+    monitor: VecDeque<c::MonitorUpdate>,
+    monitor_in_flight: Option<(u64, u64)>,
     ended: Option<Result<(), String>>,
     connected: bool,
     normal_busy: Option<Id>,
@@ -229,10 +230,20 @@ impl Mailbox {
         if state.lost {
             return;
         }
-        if state.monitor.len() == QUEUED_BATCHES {
-            state.monitor.pop_front();
+        if state
+            .monitor
+            .back()
+            .is_some_and(|last| last.session != batch.session)
+        {
+            state.monitor.clear();
         }
-        state.monitor.push_back(Arc::new(batch));
+        if state.monitor.len() == QUEUED_BATCHES
+            && let Some(evicted) = state.monitor.pop_front()
+            && let Some(next) = state.monitor.front_mut()
+        {
+            next.lost = next.lost.saturating_add(evicted.lost).saturating_add(1);
+        }
+        state.monitor.push_back(batch);
         drop(state);
         self.owner.wake();
     }
@@ -288,11 +299,14 @@ impl Mailbox {
             }
             _ => {}
         }
-        if let Some(update) = s.monitor.pop_front() {
-            return Poll::Ready(Update::Monitor(update));
-        }
         if let Some(reason) = s.ended.take() {
             return Poll::Ready(Update::Ended(reason));
+        }
+        if s.monitor_in_flight.is_none()
+            && let Some(batch) = s.monitor.pop_front()
+        {
+            s.monitor_in_flight = Some((batch.session, batch.sequence));
+            return Poll::Ready(Update::Monitor(Arc::new(batch)));
         }
         Poll::Pending
     }
@@ -328,6 +342,14 @@ impl Service {
             mail,
             worker: Some(worker),
         })
+    }
+    pub fn monitor_credit(&self, credit: c::MonitorCredit) {
+        let mut s = self.mail.state();
+        if s.monitor_in_flight == Some((credit.session, credit.sequence)) {
+            s.monitor_in_flight = None;
+            drop(s);
+            self.mail.owner.wake();
+        }
     }
     pub fn dispatch(&self, id: &Id, command: Command) -> Result<(), c::ErrorKind> {
         self.mail.submit(id.clone(), command)

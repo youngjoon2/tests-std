@@ -45,6 +45,7 @@ struct Client {
     debug: Vec<c::DebugChanged>,
     sequence: u32,
     next_heartbeat: std::time::Instant,
+    credit_monitor: bool,
 }
 impl Client {
     fn start(folder: &Path) -> Self {
@@ -60,6 +61,7 @@ impl Client {
             ),
             notices: Vec::new(),
             monitor: Vec::new(),
+            credit_monitor: true,
             finished: Vec::new(),
             debug: Vec::new(),
             sequence: 0,
@@ -111,11 +113,15 @@ impl Client {
                             .unwrap()
                             .value,
                     ),
-                    c::Method::MonitorChanged => self.monitor.push(
-                        c::MonitorUpdate::decode(message.field("params").unwrap())
+                    c::Method::MonitorChanged => {
+                        let update = c::MonitorUpdate::decode(message.field("params").unwrap())
                             .unwrap()
-                            .value,
-                    ),
+                            .value;
+                        if self.credit_monitor {
+                            self.monitor_credit(update.session, update.sequence);
+                        }
+                        self.monitor.push(update);
+                    }
                     c::Method::DebugChanged => self.debug.push(
                         c::DebugChanged::decode(message.field("params").unwrap())
                             .unwrap()
@@ -140,6 +146,12 @@ impl Client {
             }
             return message;
         }
+    }
+    fn monitor_credit(&mut self, session: u64, sequence: u64) {
+        let hand = include_str!("../../../../fixtures/s5/control/monitor-credit.notification")
+            .replace("SESSION", &session.to_string())
+            .replace("SEQUENCE", &sequence.to_string());
+        self.child.write(hand.as_bytes());
     }
     fn send(&mut self, method: c::Method, body: &impl Body) -> u32 {
         self.sequence += 1;

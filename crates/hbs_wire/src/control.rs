@@ -41,7 +41,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 24, {
+spelling_table!(Method, 25, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -64,6 +64,7 @@ spelling_table!(Method, 24, {
     DebugChanged => "run.debug_changed",
     Manual => "bench.manual",
     MonitorChanged => "bench.monitor",
+    MonitorCredit => "bench.monitor_credit",
     Observe => "bench.observe",
     ManagePack => "pack.manage",
 });
@@ -85,6 +86,7 @@ impl Method {
             Self::Heartbeat
             | Self::Progress
             | Self::Credit
+            | Self::MonitorCredit
             | Self::Finished
             | Self::BenchChanged
             | Self::DebugChanged
@@ -96,7 +98,7 @@ impl Method {
     pub fn class(&self) -> MessageClass {
         match self {
             Self::Stop | Self::MakeSafe | Self::CloseBench => MessageClass::Urgent,
-            Self::Heartbeat | Self::Credit => MessageClass::Flow,
+            Self::Heartbeat | Self::Credit | Self::MonitorCredit => MessageClass::Flow,
             _ => MessageClass::Normal,
         }
     }

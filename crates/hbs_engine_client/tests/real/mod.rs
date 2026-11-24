@@ -207,7 +207,7 @@ fn begin_cycle_debug(fault: bool) -> (EngineControl, ControlEvents, c::Started) 
         .unwrap();
     }
     let (mut client, events) = launched(&install.join("hbs.exe"));
-    handshake(&mut client);
+    block_on(client.handshake_bench(peer_info())).unwrap();
     let mut start: DebugStart = request(
         include_str!("../../../../fixtures/s5/control/debug-cycle.transcript"),
         c::Method::DebugStart,

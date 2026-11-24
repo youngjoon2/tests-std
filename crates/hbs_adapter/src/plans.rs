@@ -297,6 +297,7 @@ impl SavedPlans {
                 outcome: outcome.clone(),
             });
             let (commanded, reason) = match outcome {
+                SafeItemOutcome::AlreadyAtTarget => (false, None),
                 SafeItemOutcome::Commanded => (true, None),
                 SafeItemOutcome::CommandedWithReason(reason) => (true, Some(reason)),
                 SafeItemOutcome::NotCommanded(reason) => (false, Some(reason)),

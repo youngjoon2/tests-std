@@ -244,9 +244,12 @@ fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode
     let exe = folder.join("debugger.exe");
     fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
     let bytes = fs::read(&exe).unwrap();
+    let layout = include_bytes!("../../../../fixtures/s5/debugger/target-layout.toml");
+    fs::write(folder.join("target.toml"), layout).unwrap();
     let digest = hbs_files::pack_digest(&[
         ("pack.toml".into(), hbs_files::digest(manifest)),
         ("debugger.exe".into(), hbs_files::digest(&bytes)),
+        ("target.toml".into(), hbs_files::digest(layout)),
     ]);
     let proj = case.project.join("hbstudio.toml");
     fs::write(

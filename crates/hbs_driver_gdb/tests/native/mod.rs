@@ -50,7 +50,10 @@ fn pack() -> Pack {
     fs::copy(env!("CARGO_BIN_EXE_hbs-driver-gdb"), &program).unwrap();
     // Fixture bytes for the executable depend on this build. Only its identity is
     // computed here. Every request, reply and expected RSP write is hand-authored.
+    let layout = include_bytes!("../../../../fixtures/s5/debugger/target-layout.toml");
+    fs::write(dir.join("target.toml"), layout).unwrap();
     let hash = hbs_files::pack_digest(&[
+        ("target.toml".into(), hbs_files::digest(layout)),
         ("pack.toml".into(), hbs_files::digest(manifest)),
         (
             "debugger.exe".into(),
@@ -131,7 +134,7 @@ fn adapter_uses_hand_rsp_for_state_and_runs_only_its_saved_halt_on_idle_or_pendi
         let (expected, safety) = match case {
             "idle" => {
                 script.push(exchange(b"+$?#3f", b"+$S05#b8"));
-                (b"$?#3f+$?#3f+\x03+".as_slice(), b"+\x03".as_slice())
+                (b"$?#3f+$?#3f+$?#3f+".as_slice(), b"+$?#3f".as_slice())
             }
             "active" => {
                 script.push(exchange(b"+$?#3f", b"+"));
@@ -144,7 +147,7 @@ fn adapter_uses_hand_rsp_for_state_and_runs_only_its_saved_halt_on_idle_or_pendi
         };
         script.push(exchange(
             safety,
-            if case == "idle" { b"$S02#b5" } else { b"" },
+            if case == "idle" { b"+$S05#b8" } else { b"" },
         ));
         let peer = hbs_testkit::loopback_peer(script, &journal, LIMITS.case);
         let mut p = start(&pack, peer.port());
@@ -183,7 +186,10 @@ fn adapter_uses_hand_rsp_for_state_and_runs_only_its_saved_halt_on_idle_or_pendi
                 "{trace}"
             );
         } else {
-            assert_eq!(lines[0], "hbs-adapter: eof-safe d1 1 halt commanded");
+            assert_eq!(
+                lines[0],
+                "hbs-adapter: eof-safe d1 1 halt not commanded (already_at_target)"
+            );
         }
     }
 }
@@ -203,7 +209,7 @@ fn debugger_state_vector_checks_both_readings_and_closes_rsp() {
         vec![
             exchange(b"$?#3f", b"+$S05#b8"),
             exchange(b"+$?#3f", b"+$S05#b8"),
-            exchange(b"+\x03", b"$S02#b5"),
+            exchange(b"+$?#3f", b"+$S05#b8"),
             exchange(b"+$?#3f", b"+$S02#b5"),
         ],
         &journal,
@@ -234,7 +240,7 @@ fn debugger_state_vector_checks_both_readings_and_closes_rsp() {
     reply(&mut peer, 20, item(RPC, "empty_result"));
     assert_eq!(peer.finish().exit_code, Some(0));
     remote.finish();
-    check_peer(&journal, b"$?#3f+$?#3f+\x03+$?#3f+");
+    check_peer(&journal, b"$?#3f+$?#3f+$?#3f+$?#3f+");
 }
 
 #[test]
@@ -323,4 +329,82 @@ fn refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_
             "{fault}: {trace}"
         );
     }
+}
+
+#[test]
+fn running_state_retains_its_command_origin_across_console_output_until_a_real_stop() {
+    if hbs_testkit::supervise(
+        "native::running_state_retains_its_command_origin_across_console_output_until_a_real_stop",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("running.bytes");
+    let remote = hbs_testkit::loopback_peer(
+        vec![
+            exchange(b"$?#3f", b"+$S05#b8"),
+            exchange(b"+$c#63", b"+$O41#b4"),
+            exchange(b"+", b""),
+            exchange(b"", b"$O42#b5$S02#b5"),
+        ],
+        &journal,
+        LIMITS.case,
+    );
+    remote.hold_exchange(3);
+    let mut peer = start(&pack, remote.port());
+    invoke(&mut peer, 4, "connect", "{}");
+    reply(&mut peer, 4, item(RPC, "invoke_done"));
+    invoke(&mut peer, 5, "go", "{}");
+    reply(&mut peer, 5, item(RPC, "invoke_done"));
+    invoke(&mut peer, 6, "state", "{}");
+    reply(&mut peer, 6, item(RSP, "state_running"));
+    remote.wait_received(b"$?#3f+$c#63+".len());
+    invoke(&mut peer, 7, "state", "{}");
+    reply(&mut peer, 7, item(RSP, "state_running"));
+    remote.release_reply();
+    invoke(&mut peer, 8, "wait_halt", item(RSP, "wait"));
+    reply(&mut peer, 8, item(RPC, "invoke_done"));
+    send(&mut peer, 20, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 20, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    remote.finish();
+    check_peer(&journal, b"$?#3f+$c#63+++");
+}
+
+#[test]
+fn target_write_guards_refuse_the_crossing_span_and_pc_before_any_rsp_write() {
+    if hbs_testkit::supervise(
+        "native::target_write_guards_refuse_the_crossing_span_and_pc_before_any_rsp_write",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("guard.bytes");
+    let remote = hbs_testkit::loopback_peer(
+        vec![
+            exchange(b"$?#3f", b"+$S05#b8"),
+            exchange(b"+$M1000,2:3412#70", b"+$OK#9a"),
+        ],
+        &journal,
+        LIMITS.case,
+    );
+    let mut peer = start(&pack, remote.port());
+    invoke(&mut peer, 4, "connect", "{}");
+    reply(&mut peer, 4, item(RPC, "invoke_done"));
+    let args = include_str!("../../../../fixtures/s5/debugger/t32-actions.lines");
+    invoke(&mut peer, 5, "write16", item(args, "write_outside"));
+    reply(&mut peer, 5, "out_of_range");
+    invoke(&mut peer, 6, "write_reg", item(args, "forbidden_register"));
+    reply(&mut peer, 6, "rejected");
+    invoke(&mut peer, 7, "write16", item(args, "write16"));
+    reply(&mut peer, 7, item(RPC, "invoke_done"));
+    send(&mut peer, 20, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 20, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    remote.finish();
+    check_peer(&journal, b"$?#3f+$M1000,2:3412#70+");
 }

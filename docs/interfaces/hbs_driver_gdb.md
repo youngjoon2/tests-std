@@ -17,3 +17,5 @@ hbs-driver-gdb는 사용자가 선택한 디버거 역할을 GDB Remote Serial P
 타깃 표현은 벤치에서 명시한 바이트 순서와 팩 목록의 target_layout 파일에서 온다. 1판은 레지스터 이름·번호·바이트 폭·쓰기 허용·PC 여부, 스칼라 자료 구간, 중단점 방식·크기, 단일 타깃의 reset 서버를 선언한다. 엔진의 DUT 식별·주소 구간 검사 뒤에도 드라이버가 스칼라 전체 구간과 자료 레지스터 쓰기 권한을 확인한다. PC의 직접 쓰기를 거부한다. T 응답에 실제 번호의 레지스터가 있을 때만 정지 사건에 PC를 적는다. [손 타깃 선언](../../fixtures/s5/debugger/target-layout.toml)
 
 reset은 전용 타깃으로 선언된 서버에 맞는 고정 동작을 선택한다. 확인이 필요한 정지는 별도 정지 응답을 읽는다. [OpenOCD](https://openocd.org/doc/html/General-Commands.html) · [pyOCD](https://pyocd.io/docs/command_reference.html) · [SEGGER](https://kb.segger.com/J-Link_GDB_Server)
+
+멈췄다고 확인한 타깃의 halt는 정지 이유를 새로 문의한다. 멈춘 타깃에 인터럽트를 쌓지 않는다. 저장 계획에서도 이미 멈췄으면 안전 지령을 쓰지 않았다는 결과를 내고 호스트가 도달 상태를 독립적으로 읽는다. 계속 실행을 보낸 뒤에는 유효한 정지 패킷이 올 때까지 상태가 지령 출처의 running이다. 실행 중의 콘솔 출력 패킷은 ACK하고 정지 대기를 계속한다. 인터럽트 뒤 정지를 확인한 다음에만 detach를 보낸다.

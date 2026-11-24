@@ -52,6 +52,12 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("run.debug_changed", Up, Notification, MessageClass::Normal),
             ("bench.manual", Down, Request, MessageClass::Normal),
             ("bench.monitor", Up, Notification, MessageClass::Normal),
+            (
+                "bench.monitor_credit",
+                Down,
+                Notification,
+                MessageClass::Flow
+            ),
             ("bench.observe", Down, Request, MessageClass::Normal),
             ("pack.manage", Down, Request, MessageClass::Normal),
         ]

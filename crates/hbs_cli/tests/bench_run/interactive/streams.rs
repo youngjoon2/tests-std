@@ -162,3 +162,53 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
         ]
     );
 }
+
+#[test]
+fn uncredited_monitor_batches_leave_a_gap_while_the_bench_finishes_and_accepts_control() {
+    if support::supervised(
+        "bench_run::interactive::streams::uncredited_monitor_batches_leave_a_gap_while_the_bench_finishes_and_accepts_control",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let mut exchanges = vec![(7, b"10\n".as_slice()); 32];
+    exchanges.extend([(12, b"STOPPED\n".as_slice()); 2]);
+    let peer = case.peer("slow-monitor.bytes", &exchanges);
+    let script = format!(
+        "uses demo.fan cooler\n\ntest Monitor\n{}",
+        "  expect cooler.speed == 10rpm +- 1rpm\n".repeat(32)
+    );
+    let req = case.request(peer.port(), &script, "runs");
+    let mut client = Client::open(&case.folder);
+    client.credit_monitor = false;
+    let open: c::BenchObservation =
+        client.ok(c::Method::Connect, &inputs(&case, req.bench.clone()));
+    let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    let id = c::BenchConnection {
+        session: armed.session,
+    };
+    let _: c::BenchConnection = client.ok(c::Method::Observe, &id);
+    let record = run(
+        &mut client,
+        &super::safety::run_request(&case, &req, id.session),
+    );
+    assert_eq!(record.events.iter().filter(|e|matches!(&e.body,EventBody::Read(r) if r.reading.as_str()=="speed" && !r.values.is_empty())).count(),32);
+    assert_eq!(client.monitor.len(), 1);
+    let first = client.monitor[0].sequence;
+    client.monitor_credit(id.session, first + 1);
+    let _: c::BenchObservation = client.ok(c::Method::Keep, &id);
+    assert_eq!(client.monitor.len(), 1);
+    client.monitor_credit(id.session, first);
+    while client.monitor.len() == 1 {
+        client.read();
+    }
+    let next = &client.monitor[1];
+    assert!(next.sequence > first + 1);
+    assert_eq!(next.lost, next.sequence - first - 1);
+    let closed: c::BenchObservation = client.ok(c::Method::CloseBench, &id);
+    assert!(closed.closed);
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+}

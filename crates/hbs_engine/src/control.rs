@@ -27,9 +27,6 @@ impl Run {
         }
         match request {
             SessionControl::Stop => {
-                if self.command.is_some() || self.manual.is_some() {
-                    self.emergency = Some(reason("stop_requested", "external command interrupted"));
-                }
                 if let Some(arming) = self.session.as_mut().and_then(|s| s.arming.as_mut()) {
                     arming.fail(reason("arming_interrupted", "stop requested during arming"));
                 }

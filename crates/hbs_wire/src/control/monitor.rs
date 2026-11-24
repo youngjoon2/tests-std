@@ -93,3 +93,9 @@ pub struct MonitorUpdate {
     pub lost: u64,
 }
 pub const MONITOR_BATCH_MAX: usize = 128;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorCredit {
+    pub session: u64,
+    pub sequence: u64,
+}

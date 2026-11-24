@@ -9,7 +9,7 @@ pub(super) struct State {
     latest: Option<Box<DebugChanged>>,
     token: Option<u64>,
     pending: Option<(Id, u64, DebugAction)>,
-    reply: Option<(Id, Result<(), String>)>,
+    reply: Option<(Id, super::DebugReply)>,
 }
 impl State {
     pub(super) fn next(&mut self) -> Option<Update> {
@@ -20,7 +20,10 @@ impl State {
     }
     pub(super) fn close(&mut self) {
         if let Some((id, _, _)) = self.pending.take() {
-            self.reply = Some((id, Err("debug run ended".into())));
+            self.reply = Some((
+                id,
+                Err((control::ErrorKind::InvalidRequest, "debug_run_ended".into())),
+            ));
         }
     }
 }
@@ -64,13 +67,13 @@ impl RunBridge {
                 .as_ref()
                 .is_none_or(|started| started.run != request.run)
         {
-            return Err((InvalidRequest, "no matching active debug run".into()));
+            return Err((InvalidRequest, "no_debug_run".into()));
         }
         if s.debug.token != Some(request.token) {
-            return Err((InvalidRequest, "stale debug token".into()));
+            return Err((InvalidRequest, "stale_debug_token".into()));
         }
         if s.debug.pending.is_some() || s.debug.reply.is_some() || s.signals.len() >= SIGNALS_MAX {
-            return Err((Busy, "debug control pending".into()));
+            return Err((Busy, "debug_control_pending".into()));
         }
         let action = match request.operation {
             Known::Known(op) => match op {
@@ -84,10 +87,10 @@ impl RunBridge {
                 Op::ReplaceBreakpoints => DebugAction::ReplaceBreakpoints(
                     request
                         .breakpoints
-                        .ok_or_else(|| (InvalidRequest, "missing breakpoints".into()))?,
+                        .ok_or_else(|| (InvalidRequest, "missing_breakpoints".into()))?,
                 ),
             },
-            Known::Unrecognized(raw) => return Err((InvalidRequest, raw)),
+            Known::Unrecognized(raw) => return Err((control::ErrorKind::Unsupported, raw)),
         };
         s.debug.pending = Some((id, request.token, action));
         s.signals.push_back(Signal::Debug);
@@ -109,8 +112,14 @@ impl RunBridge {
             action: Box::new(action),
         }) {
             Ok(effects) => (Ok(()), Ok(effects)),
-            Err(EngineError::DebugRejected { detail }) => (Err(detail), Ok(Vec::new())),
-            Err(error) => (Err(format!("{error:?}")), Err(error)),
+            Err(EngineError::DebugRejected { detail }) => (
+                Err((control::ErrorKind::InvalidRequest, detail)),
+                Ok(Vec::new()),
+            ),
+            Err(error) => (
+                Err((control::ErrorKind::OutcomeUnknown, "engine_error".into())),
+                Err(error),
+            ),
         };
         self.state().debug.reply = Some((id, reply));
         self.to_owner.wake();

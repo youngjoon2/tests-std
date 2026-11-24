@@ -517,33 +517,56 @@ impl CommandAction {
         role: &Name,
         member: &Name,
         args: Vec<(Name, Value)>,
-        step: &StepRef,
-        effects: &[hbs_schema::EffectClass],
+        active: &crate::command::Active,
+        out: &mut Vec<Effect>,
     ) -> Result<Self, hbs_schema::Detail> {
-        let why = |s| crate::command::reason("rejected", s);
+        let why = |kind: &str| hbs_schema::Detail {
+            kind: kind.into(),
+            text: None,
+        };
         let ask = cx
             .ask(&run.opened, run.session.as_ref(), role)
-            .map_err(|_| why("callback role is unavailable"))?;
+            .map_err(|_| why("role_unavailable"))?;
         let verb = ask
             .kind
             .verb(member)
-            .ok_or_else(|| why("undeclared callback verb"))?;
-        let args = crate::command::prepare(&verb.params, &args)?;
-        let admitted = guard::admit(&ask, verb, None, &args, Some(step), run.identified)
-            .map_err(|e| crate::command::reason("rejected", &format!("{e:?}")))?;
-        if !effects.contains(&admitted.effect()) {
-            return Err(why("callback effect is outside the command declaration"));
+            .ok_or_else(|| why("undeclared_member"))?;
+        let line = ActionLine {
+            site: ActionSite::Script(active.step.clone()),
+            role: role.clone(),
+            verb: member.clone(),
+            args: crate::command::ordered_args(&verb.params, &args)?,
+            release: false,
+        };
+        let result = guard::admit(
+            &ask,
+            verb,
+            None,
+            &line.args,
+            Some(&active.step),
+            run.identified,
+        )
+        .and_then(|admitted| {
+            if active.effects.contains(&admitted.effect()) {
+                Ok(admitted)
+            } else {
+                Err(guard::Refusal::Refused(RefusalError::EffectRefused {
+                    effect: admitted.effect(),
+                }))
+            }
+        });
+        match result {
+            Ok(admitted) => Ok(Self(Action {
+                line,
+                state: Acting::Admitted(admitted),
+            })),
+            Err(guard::Refusal::Refused(error)) => {
+                let detail = why(error.as_str());
+                refused_action(out, cx, run.now, &line, error);
+                Err(detail)
+            }
+            Err(guard::Refusal::Undeclared) => Err(why("undeclared_member")),
         }
-        Ok(Self(Action {
-            line: ActionLine {
-                site: ActionSite::Script(step.clone()),
-                role: role.clone(),
-                verb: member.clone(),
-                args,
-                release: false,
-            },
-            state: Acting::Admitted(admitted),
-        }))
     }
     pub(crate) fn advance(
         &mut self,

@@ -2,7 +2,7 @@ id = "example.rsp"
 version = "1.0.0"
 host_api = "^1"
 license = "MIT"
-files = ["pack.toml", "debugger.exe"]
+files = ["pack.toml", "debugger.exe", "target.toml"]
 
 [[driver]]
 id = "example.rsp"
@@ -11,3 +11,7 @@ groups = []
 transports = ["tcp"]
 identify = "none"
 run = { program = "debugger.exe" }
+
+[driver.settings]
+byte_order = { type = "(little|big)", default = "little" }
+target_layout = { type = "path", default = "'target.toml'" }

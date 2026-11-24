@@ -95,7 +95,6 @@ fn only_the_bound_role_and_declared_effect_can_make_a_checked_call() {
     for (id, ticket, body) in [
         (2, 1, invoke("fan", "speed")),
         (1, 1, invoke("cooler", "speed")),
-        (1, 2, invoke("fan", "start")),
         (1, 3, invoke("fan", "unlisted")),
         (
             1,
@@ -111,16 +110,24 @@ fn only_the_bound_role_and_declared_effect_can_make_a_checked_call() {
         );
         assert_eq!(run.calls, 0);
     }
-    let sent = deliver(&cx, &mut run, 1, 5, invoke("fan", "speed"), 2);
+    let refused = deliver(&cx, &mut run, 1, 5, invoke("fan", "start"), 2);
+    assert!(
+        matches!(&refused[..],[crate::Effect::Record(hbs_record::EventBody::Action(line)),crate::Effect::Command(e)]
+        if line.role==name("cooler") && line.verb==name("start") && line.step==step(&digest('1'),4,&[])
+        && line.args.is_empty() && line.t.is_none() && matches!(line.outcome,hbs_record::ActionOutcome::Refused(hbs_record::RefusalError::EffectRefused{..}))
+        && matches!(&**e,Effect::Answer{answer:Answer::Rejected(d),..} if d.kind=="effect_refused"))
+    );
+    assert_eq!(run.calls, 0);
+    let sent = deliver(&cx, &mut run, 1, 6, invoke("fan", "speed"), 2);
     assert!(
         matches!(sent.as_slice(),[crate::Effect::Call{call,..}] if call.parts().role==name("cooler") && call.parts().member==name("speed") && call.parts().effect==EffectClass::Observe)
     );
-    let repeated = deliver(&cx, &mut run, 1, 6, invoke("fan", "speed"), 3);
+    let repeated = deliver(&cx, &mut run, 1, 7, invoke("fan", "speed"), 3);
     assert!(
         matches!(repeated.as_slice(),[crate::Effect::Command(e)] if matches!(**e,Effect::Answer{answer:Answer::Rejected(_),..}))
     );
     assert_eq!(run.calls, 1);
-    let at_deadline = deliver(&cx, &mut run, 1, 7, invoke("fan", "speed"), 50);
+    let at_deadline = deliver(&cx, &mut run, 1, 8, invoke("fan", "speed"), 50);
     assert!(
         at_deadline
             .iter()

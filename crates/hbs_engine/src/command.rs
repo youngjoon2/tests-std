@@ -272,6 +272,24 @@ impl Run {
 }
 /// Select callback arguments, preserving declared defaults and checking the signature.
 pub fn prepare(params: &[Param], provided: &[(Name, Value)]) -> Result<Vec<(Name, Value)>, Detail> {
+    let args = ordered_args(params, provided)?;
+    if args.iter().any(|(name, value)| {
+        params
+            .iter()
+            .any(|p| p.name == *name && !guard::in_range(value, p.range.as_ref()))
+    }) {
+        return Err(reason(
+            "out_of_range",
+            "callback argument outside its declared range",
+        ));
+    }
+    Ok(args)
+}
+
+pub(crate) fn ordered_args(
+    params: &[Param],
+    provided: &[(Name, Value)],
+) -> Result<Vec<(Name, Value)>, Detail> {
     if provided.iter().enumerate().any(|(i, (n, _))| {
         provided[..i].iter().any(|(other, _)| other == n) || !params.iter().any(|p| &p.name == n)
     }) {
@@ -286,10 +304,6 @@ pub fn prepare(params: &[Param], provided: &[(Name, Value)]) -> Result<Vec<(Name
                 .map(|(_, v)| v.clone())
                 .or_else(|| p.default.clone());
             match v {
-                Some(v) if !guard::in_range(&v, p.range.as_ref()) => Some(Err(reason(
-                    "out_of_range",
-                    "callback argument outside its declared range",
-                ))),
                 Some(v) => Some(Ok((p.name.clone(), v))),
                 None if p.required => Some(Err(reason(
                     "rejected",
@@ -541,23 +555,17 @@ impl Run {
                     }
                 }
             }
-            (None, Some(_)) => match CommandAction::admit(
-                self,
-                cx,
-                role,
-                member,
-                args,
-                &active.step,
-                &active.effects,
-            ) {
-                Ok(action) => {
-                    active.waiting = Waiting::Action {
-                        ticket,
-                        action: Box::new(action),
+            (None, Some(_)) => {
+                match CommandAction::admit(self, cx, role, member, args, active, out) {
+                    Ok(action) => {
+                        active.waiting = Waiting::Action {
+                            ticket,
+                            action: Box::new(action),
+                        }
                     }
+                    Err(why) => return Ok(Err(why)),
                 }
-                Err(why) => return Ok(Err(why)),
-            },
+            }
             _ => {
                 return Ok(Err(reason(
                     "rejected",

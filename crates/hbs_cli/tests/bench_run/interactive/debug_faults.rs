@@ -46,7 +46,7 @@ fn exercise(scenario: &str) {
             &[(7, b"10\n"), (12, b"STOPPED\n"), (12, b"STOPPED\n")];
         let peer = case.peer(
             "debug-equipment.bytes",
-            if failed {
+            if failed || fault == "manual_overlap" {
                 WRONG_MEASUREMENT
             } else if fault == "resume" {
                 FAILED_READ
@@ -54,6 +54,9 @@ fn exercise(scenario: &str) {
                 END
             },
         );
+        if fault == "manual_overlap" {
+            peer.hold_reply(11);
+        }
         Some(peer)
     };
     if fault == "expiry" {
@@ -183,6 +186,51 @@ fn exercise(scenario: &str) {
                 );
             }
         }
+        "manual_overlap" => {
+            while !client
+                .notices
+                .iter()
+                .any(|n| n.state == Known::Known(c::BenchPhase::Paused))
+            {
+                client.read();
+            }
+            let at = client.notices.last().unwrap();
+            let manual = client.send(
+                c::Method::Manual,
+                &c::ManualRequest {
+                    session: at.session,
+                    revision: at.revision.unwrap(),
+                    at: c::ManualAt::Halted {
+                        run: run.run.clone(),
+                        token: held.token,
+                    },
+                    target: c::ManualTarget::Role("cooler".into()),
+                    kind: Known::Known(c::ManualKind::Read),
+                    member: "speed".into(),
+                    args: Vec::new(),
+                },
+            );
+            let peer = peer.as_ref().unwrap();
+            peer.wait_received(11);
+            for op in [
+                c::DebugOperation::Continue,
+                c::DebugOperation::StepIn,
+                c::DebugOperation::StepOver,
+                c::DebugOperation::StepOut,
+            ] {
+                let reply = client.refused(c::Method::DebugControl, &ctl(op));
+                assert_eq!(reply.data.kind, Known::Known(c::ErrorKind::InvalidRequest));
+                assert_eq!(reply.data.detail.as_deref(), Some("manual_pending"));
+            }
+            peer.release_reply();
+            let reply = client.response(manual);
+            let manual = c::ManualResult::decode(reply.field("result").unwrap())
+                .unwrap()
+                .value;
+            assert_eq!(manual.outcome, Known::Known(c::ManualCompletion::Done));
+            let _: c::StopRequested =
+                client.ok(c::Method::DebugControl, &ctl(c::DebugOperation::Stop));
+        }
         "expiry" => {}
         _ => panic!("{fault}"),
     }
@@ -251,7 +299,7 @@ fn exercise(scenario: &str) {
         let calls: Vec<_> = bytes.lines().skip(1).collect();
         assert_eq!(
             calls.iter().filter(|s| **s == "SPEED?").count(),
-            usize::from(failed || fault == "resume"),
+            usize::from(failed || matches!(fault, "resume" | "manual_overlap")),
             "{bytes}"
         );
         assert!(
@@ -326,3 +374,44 @@ case!(
     late_reply_to_the_resumed_bench_read_cannot_authorize_the_next_line,
     "resumed_late"
 );
+
+case!(
+    pending_manual_read_refuses_four_resume_operations_without_closing_the_debug_session,
+    "manual_overlap"
+);
+
+#[test]
+fn every_live_button_agrees_with_the_engine_phase_admission() {
+    use hbs_debug::{LiveCell, LiveState as S, Operation as O};
+    use hbs_engine::{DebugAction as A, DebugPhase as P};
+    for entry in hbs_debug::LIVE_TABLE {
+        let phase = match entry.state {
+            S::Running => P::Running,
+            S::AtBreakpoint => P::AtBreakpoint,
+            S::Paused => P::Paused,
+            S::AtFailure => P::AtFailure,
+            S::StopRequested => P::StopRequested,
+            S::Ended => P::Ended,
+            S::Unknown => {
+                assert_eq!(
+                    matches!(entry.cell, LiveCell::Send(_)),
+                    entry.operation == O::Stop
+                );
+                continue;
+            }
+        };
+        let action = match entry.operation {
+            O::Continue => A::Continue,
+            O::StepIn => A::StepIn,
+            O::StepOver => A::StepOver,
+            O::StepOut => A::StepOut,
+            O::Pause => A::Pause,
+            O::Stop => A::Stop,
+        };
+        assert_eq!(
+            phase.allows(&action),
+            matches!(entry.cell, LiveCell::Send(_)),
+            "{entry:?}"
+        );
+    }
+}

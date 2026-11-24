@@ -35,6 +35,8 @@ pub struct CallOutput {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SafeItemOutcome {
+    /// Fresh readback established the target before any safety command was needed.
+    AlreadyAtTarget,
     Commanded,
     CommandedWithReason(SafeReason),
     NotCommanded(SafeReason),

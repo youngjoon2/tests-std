@@ -149,7 +149,30 @@ fn the_two_file_python_template_binds_only_the_approved_interpreter_and_reports_
     names.sort();
     assert_eq!(names, ["adapter.py", "pack.toml"]);
     let src = fs::read_to_string(folder.join("adapter.py")).unwrap();
-    assert_eq!(src.lines().count(), 385);
+    // Resolve every qualified standard-library module used by this two-file template
+    // without running a Python interpreter or importing the adapter.
+    let imports: std::collections::HashSet<_> = src
+        .lines()
+        .filter_map(|line| line.strip_prefix("import "))
+        .collect();
+    for module in [
+        "hashlib",
+        "ipaddress",
+        "json",
+        "os",
+        "queue",
+        "select",
+        "socket",
+        "sys",
+        "threading",
+        "time",
+    ] {
+        assert!(
+            src.contains(&format!("{module}.")),
+            "missing reference to {module}"
+        );
+        assert!(imports.contains(module), "unbound template module {module}");
+    }
     let bytes = fs::read(folder.join("pack.toml")).unwrap();
     assert_eq!(
         bytes.as_slice(),

@@ -120,7 +120,7 @@ fn suspend_before_dispatch_step_into_the_group_then_leave_it_and_refuse_the_old_
         action: Box::new(A::Continue),
     };
     assert!(
-        matches!(t.engine.handle(stale),Err(EngineError::DebugRejected{detail}) if detail=="stale debug token")
+        matches!(t.engine.handle(stale),Err(EngineError::DebugRejected{detail}) if detail=="stale_debug_token")
     );
     assert_eq!(t.engine.debug_position().unwrap(), inner);
     let outside = t.command(inner.token, A::StepOut);
