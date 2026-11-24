@@ -157,12 +157,39 @@ impl ReviewSnapshot {
             }
         }
         Self {
+            bulk_available: rows.iter().any(|r| r.selectable && !r.individual),
             files: files.into(),
             rows: rows.into(),
         }
     }
 }
 impl Assist {
+    /// Rejecting a visible row makes it ineligible for later batch selection.
+    /// A late UI action cannot target a newer turn's snapshot.
+    pub fn reject_review(
+        &mut self,
+        basis: &Arc<ReviewSnapshot>,
+        row: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !Arc::ptr_eq(&self.review, basis) || row.is_some_and(|i| i >= basis.rows.len()) {
+            return false;
+        }
+        let snapshot = Arc::make_mut(&mut self.review);
+        let rows: Vec<_> = snapshot
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| row.is_some_and(|reject| reject != *i))
+            .map(|(_, r)| r.clone())
+            .collect();
+        snapshot.bulk_available = rows.iter().any(|r| r.selectable && !r.individual);
+        snapshot.rows = rows.into();
+        cx.emit(AssistEvent::ReviewChanged);
+        cx.notify();
+        true
+    }
+
     /// Only a completed, still-current turn may publish its proposed changes.
     pub fn finish_reviewed_turn(
         &mut self,

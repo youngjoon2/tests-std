@@ -1,0 +1,120 @@
+use super::*;
+use gpui::{TestAppContext, VisualTestContext, px, size};
+use hbs_assist::{
+    Agent, AgentInputs, AttachmentId, Proposal, ReviewFile, acp,
+    proposal::{Assessment, ReviewKind, ReviewedDocument},
+};
+use hbs_plan::impact::{Impact, ImpactKind};
+use hbs_text::{TextBuffer, TextDocument};
+use std::{cell::RefCell, path::Path, rc::Rc};
+
+#[test]
+fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bulk() {
+    let mut app = TestAppContext::single();
+    let model = app.new(Assist::new);
+    let base = TextBuffer::new(
+        TextDocument::parse(b"test Example\n  step A\n    wait 1 s\n  step B\n    wait 2 s\n")
+            .unwrap(),
+    );
+    let doc = ReviewedDocument::prepare(
+        Proposal {
+            id: AttachmentId(1),
+            base_revision: base.revision(),
+            base: base.snapshot(),
+            target: Arc::new(
+                TextDocument::parse(
+                    b"test Example\n  step A\n    wait 5 s\n  step B\n    wait 6 s\n",
+                )
+                .unwrap(),
+            ),
+        },
+        ReviewKind::Script,
+        |text| {
+            let mut result = Assessment::default();
+            if text.as_bytes().windows(8).any(|s| s == b"wait 6 s") {
+                result.risks.push(Impact {
+                    kind: ImpactKind::Observer,
+                    subject: "example".into(),
+                    before: None,
+                    after: None,
+                });
+            }
+            Ok(result)
+        },
+    )
+    .unwrap();
+    let review = ReviewSnapshot::prepare(vec![ReviewFile {
+        id: AttachmentId(1),
+        name: "example.hbt".into(),
+        comparison: Ok(doc),
+    }]);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE\peer.exe").into()),
+            codex: Err(()),
+            copilot: Err(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+        a.opened(&t, cx);
+        let turn = a.begin_prompt("review".into(), cx).unwrap();
+        assert!(a.finish_reviewed_turn(&turn, &acp::StopReason::EndTurn, review, cx));
+    });
+    let m = model.clone();
+    let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        ReviewPanel::new(m, appearance, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    cx.update(|_, cx| {
+        let seen = actions.clone();
+        panel.update(cx, |_, cx| {
+            cx.subscribe(&panel, move |_, _, e: &ReviewAction, _| {
+                seen.borrow_mut().push(e.clone())
+            })
+            .detach()
+        });
+        panel
+            .read(cx)
+            .list
+            .clone()
+            .update(cx, |l, cx| l.select(1, cx).unwrap());
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| panel.update(cx, |v, cx| v.accept(w, cx)));
+    assert!(actions.borrow().is_empty());
+    cx.update(|w, cx| panel.update(cx, |v, cx| v.cancel(w, cx)));
+    cx.update(|w, cx| {
+        panel.update(cx, |v, cx| {
+            v.accept(w, cx);
+            v.confirm(w, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert!(matches!(
+        actions.borrow().as_slice(),
+        [ReviewAction::Accept {
+            row: 1,
+            confirmed: true,
+            ..
+        }]
+    ));
+    let basis = cx.update(|_, cx| model.read(cx).review());
+    cx.update(|_, cx| model.update(cx, |m, cx| assert!(m.reject_review(&basis, Some(0), cx))));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        panel.update(cx, |v, cx| v.bulk(cx));
+        let remaining = model.read(cx).review();
+        assert!(!remaining.bulk_available);
+        assert_eq!(remaining.rows.len(), 1);
+        assert_eq!(remaining.rows[0].unit, Some(1));
+        model.update(cx, |m, cx| assert!(!m.reject_review(&basis, None, cx)));
+    });
+    cx.run_until_parked();
+    assert_eq!(actions.borrow().len(), 1);
+}

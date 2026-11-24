@@ -11,6 +11,8 @@ hbs_assist.workspace = true
 hbs_ui.workspace = true
 
 [dev-dependencies]
+hbs_plan.workspace = true
+hbs_text.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 
 [lints]

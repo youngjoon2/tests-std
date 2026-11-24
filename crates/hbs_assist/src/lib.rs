@@ -9,8 +9,8 @@ pub use review::Fragment;
 mod session;
 pub use display::{Caption, ConversationRow};
 use gpui::{Context, EventEmitter, SharedString};
-pub use hbs_agent::acp;
 pub use hbs_agent::launch_line::{Agent, CodexPaths, Inputs as AgentInputs, Line};
+pub use hbs_agent::{AttachmentId, Proposal, acp};
 pub use session::{Choice, PermissionCard, Turn};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -71,6 +71,7 @@ pub struct ConversationSnapshot {
 }
 #[derive(Clone, Debug, Default)]
 pub struct ReviewSnapshot {
+    pub bulk_available: bool,
     pub files: Arc<[ReviewFile]>,
     pub rows: Arc<[ReviewRow]>,
 }

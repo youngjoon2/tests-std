@@ -72,7 +72,8 @@ pub struct ReviewedDocument {
     pub units: Arc<[ReviewUnit]>,
 }
 #[derive(Clone, Copy, Debug)]
-pub enum Selection {
+pub enum Selection<'a> {
+    Remaining(&'a [usize]),
     One { index: usize, confirmed: bool },
     All,
 }
@@ -151,7 +152,7 @@ impl ReviewedDocument {
         &self,
         id: AttachmentId,
         current: Revision,
-        selection: Selection,
+        selection: Selection<'_>,
         mut analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
     ) -> Result<SelectedEdit, ReviewRefusal> {
         if id != self.proposal.id || current != self.proposal.base_revision {
@@ -165,6 +166,22 @@ impl ReviewedDocument {
             }
         );
         let selected = match selection {
+            Selection::Remaining(indices) => {
+                let mut selected = Vec::new();
+                let mut visited = std::collections::BTreeSet::new();
+                for &index in indices {
+                    let unit = self
+                        .units
+                        .get(index)
+                        .ok_or(ReviewRefusal::UnknownFragment)?;
+                    if visited.insert(index)
+                        && unit.assessment.as_ref().is_ok_and(|a| a.risks.is_empty())
+                    {
+                        selected.push(unit);
+                    }
+                }
+                selected
+            }
             Selection::All => self
                 .units
                 .iter()
