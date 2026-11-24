@@ -28,6 +28,7 @@ pub(in crate::bench) enum Wake {
 pub(super) struct Host {
     programs: Vec<Program>,
     peers: Vec<Peer>,
+    final_reply: Option<PackProcess>,
     active: Option<Active>,
     opening: Option<(Invocation, BoxFuture<'static, Result<PackProcess, String>>)>,
 }
@@ -36,6 +37,7 @@ impl Host {
         Self {
             programs,
             peers: Vec::new(),
+            final_reply: None,
             active: None,
             opening: None,
         }
@@ -116,22 +118,32 @@ impl Host {
             .as_mut()
             .filter(|a| a.launch.invocation == id)
             .ok_or("command callback is closed")?;
-        let p = self
+        let index = self
             .peers
-            .iter_mut()
-            .find(|p| p.pack == active.launch.pack)
+            .iter()
+            .position(|p| p.pack == active.launch.pack)
             .ok_or("command process is closed")?;
+        let p = &mut self.peers[index];
         use hbs_wire::device::ErrorKind;
         let body = match answer {
+            Answer::IdentityMismatch => {
+                let result =
+                    p.process
+                        .answer(id, ticket, Err((ErrorKind::Rejected, "identity_mismatch")));
+                // Detach this parent before the next event can be dispatched. Its
+                // accepted refusal drains concurrently with equipment safing.
+                let mut process = self.peers.swap_remove(index).process;
+                process.close();
+                self.final_reply = Some(process);
+                return result;
+            }
             Answer::Empty => hbs_wire::device::Empty {}
                 .encode()
                 .map_err(|e| format!("{e:?}"))?,
             Answer::Rejected(d) => {
-                return p.process.answer(
-                    id,
-                    ticket,
-                    Err((ErrorKind::Rejected, &format!("{}: {:?}", d.kind, d.text))),
-                );
+                return p
+                    .process
+                    .answer(id, ticket, Err((ErrorKind::Rejected, &d.kind)));
             }
             Answer::Invoked(reply) => {
                 let failure = match &reply {
@@ -159,6 +171,11 @@ impl Host {
             }
         };
         p.process.answer(id, ticket, Ok(&body))
+    }
+    pub(super) fn finish_round(&mut self) {
+        if let Some(process) = self.final_reply.take() {
+            process.reap_closed(crate::HostLimits::PRODUCT.reap);
+        }
     }
     fn retire(&mut self, id: Invocation, close: bool) {
         if self

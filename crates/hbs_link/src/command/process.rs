@@ -247,6 +247,11 @@ impl PackProcess {
         }
         Ok(())
     }
+    /// Keep the owned tree alive while the writer drains the final reply.
+    /// At the limit, dropping the connection terminates an uncooperative pack.
+    pub fn reap_closed(self, limit: std::time::Duration) {
+        self.connection.reap_within(limit);
+    }
     pub fn close(&mut self) {
         if let Some((id, _)) = self.pending.take() {
             self.exchange.end(id);

@@ -67,6 +67,7 @@ pub enum Answer {
     Empty,
     Invoked(CallReply),
     Rejected(Detail),
+    IdentityMismatch,
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Waiting {
@@ -558,6 +559,14 @@ impl Run {
             Waiting::Action { ticket, action } => {
                 match action.advance(self, cx, active.owner, out)? {
                     crate::walk::CommandProgress::Waiting => {}
+                    crate::walk::CommandProgress::IdentityMismatch => {
+                        let cause = Detail {
+                            kind: "identity_mismatch".into(),
+                            text: None,
+                        };
+                        answer(out, id, *ticket, Answer::IdentityMismatch);
+                        self.emergency = Some(cause);
+                    }
                     crate::walk::CommandProgress::Refused => {
                         answer(
                             out,

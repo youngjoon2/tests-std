@@ -456,3 +456,139 @@ pub(super) fn can_bench(case: &Case, port: u16) -> PathBuf {
     fs::write(&bench,format!("schema=1\nname='example'\n[device.controller]\ndriver='example.slcan_can'\naddress='tcp:127.0.0.1:{}'\n[wiring]\nbus='controller'\n",port)).unwrap();
     bench
 }
+
+#[test]
+fn a_callback_identity_mismatch_refuses_the_pack_and_only_end_safety_reaches_the_board() {
+    if support::supervised(
+        "bench_run::commands::a_callback_identity_mismatch_refuses_the_pack_and_only_end_safety_reaches_the_board",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let device_pack = case.project.join(".hbstudio/packs/demo");
+    let kind = device_pack.join("types/fan.type.toml");
+    let input = fs::read_to_string(&kind).unwrap();
+    fs::write(
+        &kind,
+        input
+            .replace("effect = \"setpoint\"", "effect = \"destructive\"")
+            .replace("limit = \"speed\"\n", ""),
+    )
+    .unwrap();
+    let profile = case.project.join("duts/rig_a.dut.toml");
+    let mut dut = fs::read_to_string(&profile).unwrap();
+    dut.push_str("\n[identify]\ncheck = ['cooler.speed == 100 rpm']\n");
+    fs::write(&profile, dut).unwrap();
+    case.permit();
+    let manifest = MANIFEST.replace(
+        "effects = [\"observe\"]",
+        "effects = [\"destructive\", \"energize\", \"observe\"]",
+    );
+    let journal = install_pack(&case, &manifest, "1200");
+    let command_pack = journal.parent().unwrap();
+    let command_hash = hbs_files::executable_pack::Files::for_install(command_pack)
+        .unwrap()
+        .digest;
+    let device_hash = hbs_files::executable_pack::Files::for_install(&device_pack)
+        .unwrap()
+        .digest;
+    let mut trust = hbs_machine_store::read::TrustReader::open(case.root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap();
+    let entry = trust
+        .entries
+        .iter_mut()
+        .find(|e| e.pack == type_name("demo"))
+        .unwrap();
+    entry.digest = device_hash;
+    let evidence = m::ConformanceResult {
+        key: m::ConformanceKey {
+            pack: entry.pack.clone(),
+            version: entry.version,
+            pack_digest: entry.digest.clone(),
+            driver: type_name("demo.fan_ascii"),
+        },
+        capabilities: vec![m::CapabilityLevel {
+            capability: name("safety_eof"),
+            level: m::ConformanceLevel::SelfSimulation,
+        }],
+    };
+    f::write_trust(&case.root, &trust).unwrap();
+    m::MachineStore::open_writer(case.root.clone())
+        .unwrap()
+        .record_conformance(evidence)
+        .unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(&command_pack.join("sample.exe")),
+        include_str!("../../../../fixtures/s5/control/callback-identity.peer")
+            .replace("@HASH@", command_hash.hex()),
+    )
+    .unwrap();
+    let bytes = case.folder.join("callback-identity.bytes");
+    let peer = hbs_testkit::loopback_lines(
+        vec![
+            ("ID?\n", "DEMO,EXAMPLE0001\n"),
+            ("SPEED?\n", "200\n"),
+            ("STOP\n", ""),
+            ("STATE?\n", "STOPPED\n"),
+        ],
+        "KICK\n",
+        &bytes,
+        Duration::from_secs(30),
+    );
+    let req = case.request(
+        peer.port(),
+        &format!("{COMMAND}  cooler.start\n\ntest Next\n  cooler.start\n"),
+        "callback-identity",
+    );
+    let (_, err) = case.run(&req, ExitCode::Errored);
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(bytes)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        ["ID?", "SPEED?", "STOP", "STATE?"],
+        "{err}"
+    );
+    let lines = support::record_lines(&support::run_folder(&req.run.out));
+    assert!(
+        lines.iter().any(|l| l.contains("identity_mismatch")
+            && l.contains("set_speed")
+            && l.contains("100")
+            && l.contains("200")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("identity_mismatch") && l.contains("fault")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("end_state") && l.contains("cooler") && l.contains("confirmed")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("stopped_on_error")),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains("Next") && l.contains("enter")),
+        "{lines:#?}"
+    );
+    let peer_log = fs::read_to_string(journal).unwrap();
+    assert!(
+        peer_log.lines().any(|l| l.contains("check")
+            && l.contains("rejected")
+            && l.contains("identity_mismatch")),
+        "{peer_log}"
+    );
+}

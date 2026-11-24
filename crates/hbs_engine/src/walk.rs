@@ -478,6 +478,7 @@ pub(crate) struct CommandAction(Action);
 pub(crate) enum CommandProgress {
     Waiting,
     Refused,
+    IdentityMismatch,
 }
 impl CommandAction {
     pub(crate) fn manual(
@@ -555,7 +556,8 @@ impl CommandAction {
             match action_step(run, cx, &mut self.0, owner, out)? {
                 Progress::Again => continue,
                 Progress::Waiting => return Ok(CommandProgress::Waiting),
-                Progress::Refused | Progress::Mismatch => return Ok(CommandProgress::Refused),
+                Progress::Refused => return Ok(CommandProgress::Refused),
+                Progress::Mismatch => return Ok(CommandProgress::IdentityMismatch),
             }
         }
     }
@@ -4307,12 +4309,6 @@ fn identify(
             Ok(Progress::Again)
         }
         Identity::Mismatch(note) => {
-            if matches!(action.line.site, ActionSite::Manual(..)) {
-                run.emergency = Some(crate::session::reason(
-                    "identity_mismatch",
-                    "manual action read a different DUT identity",
-                ));
-            }
             refused_action(
                 out,
                 cx,

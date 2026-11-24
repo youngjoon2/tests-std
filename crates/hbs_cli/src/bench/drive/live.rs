@@ -4,6 +4,7 @@ use hbs_engine::SessionControl;
 
 impl Drive<'_, '_, '_> {
     pub(super) fn finish_round(&mut self) -> Result<bool, CliError> {
+        self.commands.finish_round();
         let Output::Live(live) = &mut self.host else {
             return Ok(true);
         };
