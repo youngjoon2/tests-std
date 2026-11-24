@@ -41,6 +41,8 @@ mod selection;
 mod stage5;
 #[path = "assembly_tabs.rs"]
 mod tabs;
+#[path = "assembly_test_file.rs"]
+mod test_file;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]
@@ -233,6 +235,7 @@ pub struct Assembly {
     applied: Option<Look>,
     /// The tab map (49.4): per document, the shell's id of its one tab and the view it holds.
     tabs: HashMap<DocumentId, OpenTab>,
+    export_document: Option<DocumentId>,
     /// The open requests that wait for their answer, with what to do with it.
     opens: HashMap<OpenRequest, Opening>,
     live_line: live_line::LiveLine,
@@ -439,6 +442,7 @@ impl Assembly {
             settings_events: None,
             applied: None,
             tabs: HashMap::new(),
+            export_document: None,
             opens: HashMap::new(),
             live_line: Default::default(),
             line_navigation: nav_line::LineNavigation::default(),

@@ -29,6 +29,15 @@ impl Region {
     pub const fn index(self) -> usize {
         self as usize
     }
+    pub const fn label_in(self, lang: hbs_ui::UiLanguage) -> &'static str {
+        match self {
+            Self::Left => lang.label("Left", "좌측"),
+            Self::Center => lang.label("Center", "중앙"),
+            Self::Right => lang.label("Right", "우측"),
+            Self::Bottom => lang.label("Bottom", "하단"),
+            Self::Auxiliary => lang.label("Auxiliary", "보조"),
+        }
+    }
     pub const fn label(self) -> &'static str {
         match self {
             Self::Left => "좌측",

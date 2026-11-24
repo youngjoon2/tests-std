@@ -53,10 +53,14 @@ pub enum OpenError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EditFailure {
+    ReadOnlyCsv,
     /// No open document has this id.
     UnknownDocument,
     /// The patches or the line move were made for `base`, but the document is at `current`.
-    StaleBase { base: Revision, current: Revision },
+    StaleBase {
+        base: Revision,
+        current: Revision,
+    },
     /// The text core refused the patches (`hbs_text.md` 4.2) or the line move (4.8).
     Text(EditError),
     /// There is no history step to undo.
@@ -72,6 +76,7 @@ pub use hbs_files::SaveStep;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SaveError {
+    ReadOnlyCsv,
     /// No open document has this id.
     UnknownDocument,
     /// A save of this document is running.
@@ -79,7 +84,9 @@ pub enum SaveError {
     /// The file's bytes are not the ones this service last read or wrote (for an overwrite:
     /// not the version the user was shown). Nothing was written. `disk` is the version the
     /// save found at the target (contract 27, S2-CG plan OD-13).
-    ChangedOnDisk { disk: DiskVersion },
+    ChangedOnDisk {
+        disk: DiskVersion,
+    },
     /// A file operation failed at `step`. `leftover` is the temporary file the save made and
     /// could not remove, with the cause of that second failure; `None` when the temporary file
     /// was removed or never made (contract 27, S2-CG plan OD-14).

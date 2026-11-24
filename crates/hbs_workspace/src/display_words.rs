@@ -125,6 +125,7 @@ pub fn edit_failure_text_in(
 ) -> &'static str {
     use crate::EditFailure::*;
     match error {
+        ReadOnlyCsv => lang.label("CSV source is read-only", "CSV 원문은 읽기 전용"),
         UnknownDocument => lang.label("Document is closed", "문서가 닫힘"),
         StaleBase { .. } => lang.label(
             "Current text analysis required",

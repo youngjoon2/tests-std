@@ -617,6 +617,33 @@ impl fmt::Display for EditorError {
     }
 }
 
+impl EditorError {
+    pub fn message_in(&self, lang: crate::UiLanguage) -> String {
+        if lang == crate::UiLanguage::Korean {
+            return self.to_string();
+        }
+        match self {
+            Self::Input(e) => e.message_in(lang),
+            Self::Overlap => "Edits overlap or are out of order".into(),
+            Self::InvalidMatch { index } => format!("Invalid match range {index}"),
+            Self::PositionOutOfRange => "Position is outside the text or splits a character".into(),
+            Self::Stale => "The document has changed".into(),
+            Self::Options => "Invalid indentation or comment prefix".into(),
+            Self::NoCommentPrefix => "No comment prefix is set".into(),
+            Self::Refused => "The document refused the edit".into(),
+            Self::SourceChanged => "Composition ended because the document changed".into(),
+            Self::TooManyMatches => format!("More than {FIND_MATCHES_MAX} matches"),
+            Self::ClipboardNul => "The Windows clipboard cannot store U+0000".into(),
+            Self::InvalidSpan { index } => format!("Invalid token range {index}"),
+            Self::InvalidMark { index } => format!("Invalid mark range {index}"),
+            Self::TooManySpans => format!("More than {DECORATION_SPANS_MAX} decorations"),
+            Self::TooManyItems => format!("More than {MENU_ITEMS_MAX} menu items"),
+            Self::EmptyMenu => "The menu has no items".into(),
+            Self::MenuAnchor => "The menu anchor is outside the text or splits a character".into(),
+            Self::NoFixUnderCaret => "No fix is available at the caret".into(),
+        }
+    }
+}
 impl std::error::Error for EditorError {}
 
 /// Notifications that need no answer (plan 2.2).

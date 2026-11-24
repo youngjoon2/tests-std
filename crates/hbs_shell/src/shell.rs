@@ -644,7 +644,9 @@ impl Shell {
         cx.notify();
     }
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>, keep_split: Option<usize>) {
-        let metrics = self.appearance.read(cx).snapshot().metrics;
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let lang = style.language;
         let rem = metrics.ui_font_size();
         window.set_rem_size(px(rem));
         let size = window.viewport_size();
@@ -660,11 +662,11 @@ impl Shell {
             }
             self.toggle_labels[i] = format!(
                 "{} · {}",
-                Region::ALL[i].label(),
+                Region::ALL[i].label_in(lang),
                 match next.visibility[i] {
-                    Visibility::Open => "열림",
-                    Visibility::Closed => "닫힘",
-                    Visibility::SpaceLimited => "공간 부족",
+                    Visibility::Open => lang.label("Open", "열림"),
+                    Visibility::Closed => lang.label("Closed", "닫힘"),
+                    Visibility::SpaceLimited => lang.label("Limited space", "공간 부족"),
                 }
             )
             .into();
@@ -855,7 +857,7 @@ impl Shell {
         } else if let Some(index) = self.active[i] {
             body.child(self.panels[i][index].view.clone())
         } else {
-            body.child("패널 없음")
+            body.child(style.language.label("No panels", "패널 없음"))
         };
         content = content.child(body);
         for index in 0..4 {
@@ -1183,6 +1185,11 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.command_key(crate::SETTINGS_OPEN, window, cx)
             }))
+            .on_action(
+                cx.listener(|s, _: &crate::keymap::SwitchTestFormat, w, cx| {
+                    s.command_key("hbstudio.test.switch-format", w, cx)
+                }),
+            )
             .on_action(cx.listener(|s, _: &crate::keymap::DebugContinue, w, cx| {
                 s.command_key(crate::DEBUG_COMMANDS[0].1, w, cx)
             }))
@@ -1234,7 +1241,7 @@ impl Render for Shell {
                         .text_color(style.theme.color(Token::Text)),
                     self.layout.body,
                 )
-                .child("창이 너무 작음"),
+                .child(style.language.label("Window too small", "창이 너무 작음")),
             );
         } else {
             for region in Region::ALL {

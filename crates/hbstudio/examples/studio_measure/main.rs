@@ -28,6 +28,10 @@ mod tests {
             "R4 start",
             "R4 open",
             "R5 resize",
+            "ACC-7.7 CSV to HBT",
+            "ACC-7.7 HBT to CSV",
+            "ACC-7.7 converted HBT view",
+            "ACC-7.7 original CSV view",
         ] {
             let line = report.lines().find(|line| line.starts_with(label)).unwrap();
             for column in ["n=", "median=", "p95=", "p99=", "max="] {

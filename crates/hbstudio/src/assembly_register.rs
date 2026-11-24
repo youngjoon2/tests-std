@@ -197,6 +197,9 @@ pub(super) struct Fixed {
     pub(super) no_packs: OneLine,
     pub(super) no_subviews: OneLine,
     pub(super) no_such_view: OneLine,
+    pub(super) format_id: hbs_shell::SubviewId,
+    pub(super) csv_label: OneLine,
+    pub(super) hbt_label: OneLine,
     pub(super) view_ids: [hbs_shell::SubviewId; 3],
     pub(super) view_labels: [OneLine; 3],
     pub(super) dut_finder: FinderId,
@@ -233,6 +236,9 @@ impl Fixed {
             no_packs: line("팩 자리를 받지 않음")?,
             no_subviews: line("탭에 하위 보기가 없음")?,
             no_such_view: line("이 탭에 해당 보기가 없음")?,
+            format_id: view_id("hbstudio.view.test-format")?,
+            csv_label: line("CSV")?,
+            hbt_label: line(".hbt")?,
             view_ids: [
                 view_id(crate::SUBVIEW_SOURCE)?,
                 view_id(crate::SUBVIEW_STEPS)?,
@@ -257,7 +263,7 @@ impl Fixed {
 
 /// The registrations (49.3 item 1, 49.11, 49.21, 49.22). `services` are the source services
 /// of the run, the ones every source view gets (49.23 item 1); the outline panel gets them too.
-const INTERACTION_COMMANDS: [(&str, &str, &str); 3] = [
+const INTERACTION_COMMANDS: [(&str, &str, &str); 6] = [
     (
         super::assist::CONVERSATION,
         "Conversation: Open",
@@ -272,6 +278,21 @@ const INTERACTION_COMMANDS: [(&str, &str, &str); 3] = [
         super::author::COMMAND,
         "Scenario: Edit structure",
         "시나리오: 구조 편집",
+    ),
+    (
+        super::test_file::SWITCH,
+        "Switch test format",
+        "테스트 형식 전환",
+    ),
+    (
+        super::test_file::IMPORT,
+        "Import test file",
+        "테스트 파일 가져오기",
+    ),
+    (
+        super::test_file::EXPORT,
+        "Export test file",
+        "테스트 파일 내보내기",
     ),
 ];
 pub(super) fn registry(
@@ -573,6 +594,27 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    let tab_kind = context
+        .active_tab
+        .as_ref()
+        .and_then(|tab| parts.subviews.borrow().get(tab).copied());
+    if matches!(id, super::test_file::SWITCH | super::test_file::EXPORT) {
+        return if matches!(tab_kind, Some(TabViews::Script | TabViews::Csv)) {
+            Availability::Available
+        } else {
+            Availability::Unavailable(fixed.no_such_view.clone())
+        };
+    }
+    let readonly = context.active_subview.as_ref() == Some(&fixed.format_id)
+        || tab_kind == Some(TabViews::Csv);
+    if readonly
+        && (id == super::author::COMMAND
+            || id.starts_with("hbstudio.editor.")
+            || id == crate::COMMAND_VIEW_STEPS
+            || id == crate::COMMAND_VIEW_DIAGRAM)
+    {
+        return Availability::Unavailable(fixed.no_such_view.clone());
+    }
     if id == super::author::COMMAND {
         return match context
             .active_tab
@@ -635,8 +677,12 @@ fn availability(
             };
             match parts.subviews.borrow().get(tab) {
                 Some(TabViews::Script) => Availability::Available,
-                Some(TabViews::Toml) if id == crate::COMMAND_VIEW_SOURCE => Availability::Available,
-                Some(TabViews::Toml) => Availability::Unavailable(fixed.no_such_view.clone()),
+                Some(TabViews::Toml | TabViews::Csv) if id == crate::COMMAND_VIEW_SOURCE => {
+                    Availability::Available
+                }
+                Some(TabViews::Toml | TabViews::Csv) => {
+                    Availability::Unavailable(fixed.no_such_view.clone())
+                }
                 None => Availability::Unavailable(fixed.no_subviews.clone()),
             }
         }

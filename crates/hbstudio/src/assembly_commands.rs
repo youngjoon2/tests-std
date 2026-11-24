@@ -70,6 +70,9 @@ impl Assembly {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.test_file_command(id, context, window, cx) {
+            return;
+        }
         if id == super::author::COMMAND {
             if let Some(doc) = context
                 .active_tab

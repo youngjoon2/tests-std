@@ -88,6 +88,9 @@ pub fn save_cause_text(error: &SaveError) -> String {
 }
 pub fn save_cause_text_in(lang: crate::Language, error: &SaveError) -> String {
     match error {
+        SaveError::ReadOnlyCsv => lang
+            .label("CSV source is read-only", "CSV 원문은 읽기 전용")
+            .into(),
         SaveError::UnknownDocument => lang.label("Document is not open", NOT_OPEN).to_owned(),
         SaveError::InProgress => lang
             .label("A save is already running", SAVE_RUNNING)

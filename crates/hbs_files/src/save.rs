@@ -115,19 +115,48 @@ pub fn save_file(
     baseline: SaveBaseline<'_>,
 ) -> Result<(), SaveFailure> {
     compare(&target.target, baseline)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    write_and_publish(target, bytes, matches!(baseline, SaveBaseline::Absent))
+}
+
+fn write_and_publish(
+    target: SaveTarget,
+    bytes: &[u8],
+    require_absent: bool,
+) -> Result<(), SaveFailure> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    if require_absent {
+        use std::os::windows::fs::OpenOptionsExt;
+        // GENERIC_WRITE and DELETE let the same handle publish the fully synced file.
+        options.access_mode(0x4001_0000).share_mode(0);
+    }
+    let mut file = options
         .open(&target.temporary)
         .map_err(|error| failed(SaveStep::WriteTemporary, error, None))?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
     if let Err(error) = written {
+        drop(file);
         return Err(failed(
             SaveStep::WriteTemporary,
             error,
             discard(&target.temporary),
         ));
+    }
+    #[cfg(windows)]
+    if require_absent {
+        let publish = std::path::absolute(&target.target)
+            .and_then(|path| crate::rename_handle_no_replace(&file, &path));
+        drop(file);
+        return publish
+            .map_err(|error| failed(SaveStep::Replace, error, discard(&target.temporary)));
+    }
+    drop(file);
+    #[cfg(not(windows))]
+    if require_absent {
+        fs::hard_link(&target.temporary, &target.target)
+            .map_err(|e| failed(SaveStep::Replace, e, discard(&target.temporary)))?;
+        return fs::remove_file(&target.temporary).map_err(|e| failed(SaveStep::Replace, e, None));
     }
     replace(&target)
 }
@@ -208,6 +237,27 @@ fn discard(temporary: &Path) -> Option<SaveLeftover> {
 mod tests {
     use super::*;
     use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn destination_created_after_the_initial_comparison_survives_publication() {
+        let root = hbs_testkit::scratch_dir("file-appeared");
+        let path = root.join("created.hbt");
+        let target = prepare_save(&path).unwrap();
+        let temporary = target.temporary().to_path_buf();
+        compare(&path, SaveBaseline::Absent).unwrap();
+        fs::write(&path, b"other writer").unwrap();
+        assert!(matches!(
+            write_and_publish(target, b"imported", true),
+            Err(SaveFailure::Step {
+                step: SaveStep::Replace,
+                leftover: None,
+                ..
+            })
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"other writer");
+        assert!(!temporary.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn failed_cleanup_keeps_both_causes_and_the_next_save_gets_another_name() {

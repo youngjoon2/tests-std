@@ -48,7 +48,9 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
         roaming: Arc::from(dirs[0].as_path()),
         local: Arc::from(dirs[1].as_path()),
     }))
-    .with_pack_places(PackPlaceInputs::new(Arc::from(dirs[3].as_path())));
+    .with_pack_places(PackPlaceInputs::new(Arc::from(
+        hbs_workspace::fixtures::product_place().as_path(),
+    )));
     let first = Instant::now();
     let assembly = app
         .update(|cx| Assembly::start(inputs, cx))
@@ -264,10 +266,89 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
         visual.update(|w, cx| editor.update(cx, |e, cx| e.unmark_text(w, cx)));
         visual.run_until_parked();
     }
+    // Measure successful conversions on a second, representable 10k-line input.
+    // Source editing timings above use their original document and editor.
+    use hbs_workspace::scenario_file::{Format, convert};
+    let mut csv = String::from(hbs_plan::scenario_csv::HEADER);
+    let mut hbt = String::from("test 1\n");
+    for i in 1..=4_999 {
+        csv.push_str(&format!("\n1,{i},Wait,waitTime=1,0,"));
+        hbt.push_str(&format!("  step {i}\n    wait 1 ms\n"));
+    }
+    csv.push('\n');
+    let cd = hbs_text::TextDocument::parse(csv.as_bytes()).map_err(|e| format!("{e:?}"))?;
+    let hd = hbs_text::TextDocument::parse(hbt.as_bytes()).map_err(|e| format!("{e:?}"))?;
+    let reg = assembly
+        .read_with(&app, |a, cx| {
+            match &*a.models().registries()?.read(cx).state() {
+                hbs_workspace::RegistryState::Ready(r) => Some(r.snapshot().clone()),
+                _ => None,
+            }
+        })
+        .ok_or("No selected pack registry")?;
+    for (d, from, expected, label) in [
+        (&cd, Format::Csv, &hbt, "ACC-7.7 CSV to HBT"),
+        (&hd, Format::Hbt, &csv, "ACC-7.7 HBT to CSV"),
+    ] {
+        for i in 0..=samples {
+            let start = Instant::now();
+            let converted =
+                convert(d, from, &reg.registry).map_err(|e| format!("{:?}", e.first()))?;
+            let elapsed = start.elapsed();
+            if converted != *expected {
+                return Err(format!("Changed test document in {label}"));
+            }
+            if i > 0 {
+                times.entry(label).or_default().push(elapsed)
+            }
+        }
+    }
+    let csv_path = project.join("format.csv");
+    fs::write(&csv_path, csv.as_bytes()).map_err(|e| e.to_string())?;
+    app.update(|cx| assembly.update(cx, |a, cx| a.open_document(&csv_path, NavTarget::Start, cx)));
+    app.run_until_parked();
+    let csv_tab = assembly
+        .read_with(&app, |a, cx| {
+            let d = documents.read(cx);
+            let id = d
+                .ids()
+                .into_iter()
+                .find(|id| d.snapshot(*id).is_some_and(|s| s.path.as_ref() == csv_path))?;
+            a.tab_of(id)
+        })
+        .ok_or("CSV tab did not open")?;
+    for i in 0..=samples {
+        for (label, expected) in [
+            ("ACC-7.7 converted HBT view", "hbstudio.view.test-format"),
+            ("ACC-7.7 original CSV view", hbstudio::SUBVIEW_SOURCE),
+        ] {
+            let start = Instant::now();
+            visual
+                .update(|w, cx| {
+                    shell.update(cx, |s, cx| {
+                        s.run_command("hbstudio.test.switch-format", w, cx)
+                    })
+                })
+                .map_err(|e| format!("{e:?}"))?;
+            visual.run_until_parked();
+            visual.update(|w, cx| w.draw(cx).clear(cx));
+            visual.run_until_parked();
+            visual.update(|w, cx| w.draw(cx).clear(cx));
+            let elapsed = start.elapsed();
+            if !shell.read_with(&app, |s, _| {
+                s.subview(&csv_tab).is_some_and(|v| v.as_str() == expected)
+            }) {
+                return Err(format!("Expected {expected} after switching the CSV tab"));
+            }
+            if i > 0 {
+                times.entry(label).or_default().push(elapsed)
+            }
+        }
+    }
     drop(visual);
     app.quit();
     let mut report = format!(
-        "Build {} · commit {}\n10000 lines, {} bytes · 1280x800 and 1120x720 · CPU-side wall time, GPUI test platform, consecutive frames, one warmup per repeated measurement.\n",
+        "Build {} · commit {}\n10000 lines, {} bytes · 1280x800 and 1120x720 · 4999 CSV slots (both directions and views) · CPU-side wall time, GPUI test platform, consecutive frames, one warmup per repeated measurement.\n",
         if cfg!(debug_assertions) {
             "debug assertions on"
         } else {

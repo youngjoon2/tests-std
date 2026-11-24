@@ -19,6 +19,8 @@ mod services;
 mod source;
 mod strip;
 mod tables;
+mod test_format;
+pub use test_format::TestFormatView;
 mod view;
 
 #[cfg(feature = "fixtures")]

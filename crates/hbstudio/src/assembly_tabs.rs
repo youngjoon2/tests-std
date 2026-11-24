@@ -25,11 +25,13 @@ use crate::text::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TabViews {
     Script,
+    Csv,
     Toml,
 }
 impl TabViews {
     fn of(path: &Path) -> Option<Self> {
         match path.extension().and_then(|value| value.to_str()) {
+            Some("csv") => Some(Self::Csv),
             Some("hbt") => Some(Self::Script),
             Some("toml") => Some(Self::Toml),
             _ => None,
@@ -258,7 +260,9 @@ impl Assembly {
         let analysis = self.models.analysis().cloned();
         let documents = self.models.documents.clone();
         let navigator = self.models.navigator.clone();
-        let kind = analysis.as_ref().and_then(|_| TabViews::of(&snapshot.path));
+        let kind =
+            TabViews::of(&snapshot.path).filter(|k| *k != TabViews::Toml || analysis.is_some());
+        let registries = self.models.registries().cloned();
         let fixed = self.fixed.clone();
         let form_kind = snapshot
             .path
@@ -282,16 +286,64 @@ impl Assembly {
         let mut form_events = Vec::new();
         let self_weak = cx.weak_entity();
         let opened = self.in_main_window(cx, |shell, window, cx| {
-            let (document_tab, steps, diagram) = if let (Some(analysis), Some(kind)) =
-                (analysis, kind)
-            {
-                let source = hbs_shell::Subview::new(
-                    fixed.view_ids[0].clone(),
-                    fixed.view_labels[0].clone(),
-                    view.clone(),
-                    cx,
-                );
+            let (document_tab, steps, diagram) = if let Some(kind) = kind {
+                use hbs_workspace::scenario_file::Format;
+                let format = match kind {
+                    TabViews::Script => Some(Format::Hbt),
+                    TabViews::Csv => Some(Format::Csv),
+                    TabViews::Toml => None,
+                };
+                let source = if kind == TabViews::Csv {
+                    let raw = cx.new(|cx| {
+                        hbs_view_source::TestFormatView::new(
+                            id,
+                            Format::Csv,
+                            true,
+                            documents.clone(),
+                            registries.clone(),
+                            appearance.clone(),
+                            cx,
+                        )
+                    });
+                    hbs_shell::Subview::new(
+                        fixed.view_ids[0].clone(),
+                        fixed.csv_label.clone(),
+                        raw,
+                        cx,
+                    )
+                } else {
+                    let label = if kind == TabViews::Script {
+                        fixed.hbt_label.clone()
+                    } else {
+                        fixed.view_labels[0].clone()
+                    };
+                    hbs_shell::Subview::new(fixed.view_ids[0].clone(), label, view.clone(), cx)
+                };
                 let mut rest = Vec::new();
+                if let Some(format) = format {
+                    let derived = cx.new(|cx| {
+                        hbs_view_source::TestFormatView::new(
+                            id,
+                            format,
+                            false,
+                            documents.clone(),
+                            registries.clone(),
+                            appearance.clone(),
+                            cx,
+                        )
+                    });
+                    let label = if format == Format::Hbt {
+                        fixed.csv_label.clone()
+                    } else {
+                        fixed.hbt_label.clone()
+                    };
+                    rest.push(hbs_shell::Subview::new(
+                        fixed.format_id.clone(),
+                        label,
+                        derived,
+                        cx,
+                    ));
+                }
                 if let Some(is_dut) = form_kind
                     && let Some((registries, station)) = form_services
                 {
@@ -358,7 +410,9 @@ impl Assembly {
                         ));
                     }
                 }
-                let (steps, diagram) = if kind == TabViews::Script {
+                let (steps, diagram) = if let Some(analysis) =
+                    analysis.filter(|_| kind == TabViews::Script)
+                {
                     let service = hbs_view_steps::StepsServices::new(
                         documents.clone(),
                         navigator.clone(),
@@ -521,6 +575,22 @@ impl Assembly {
     /// `SaveRequested`: the document's save (49.5 item 1). A save refused at once is a failed
     /// save first and a notice (49.5 item 3).
     fn save_requested(&mut self, tab: &TabId, then_close: bool, cx: &mut Context<Self>) {
+        if !then_close
+            && self
+                .shell
+                .as_ref()
+                .and_then(|shell| shell.read(cx).subview(tab))
+                .as_ref()
+                == Some(&self.fixed.format_id)
+        {
+            self.report(tab, false, cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |l| l.label("Read-only", "읽기 전용"),
+                cx,
+            );
+            return;
+        }
         let Some(id) = self.document_of(tab) else {
             self.report(tab, false, cx);
             return;

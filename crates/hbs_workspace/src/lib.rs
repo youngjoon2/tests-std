@@ -65,6 +65,7 @@ mod project;
 mod registry;
 mod run_inputs;
 mod scan;
+pub mod scenario_file;
 mod schedule;
 mod settings;
 mod snapshot;

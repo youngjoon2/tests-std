@@ -1,0 +1,207 @@
+use crate::{
+    scenario,
+    support::{AppHarness, ScratchApp},
+};
+use gpui::TestAppContext;
+use hbs_workspace::{DocumentId, EditFailure, NavTarget, SaveError};
+use std::{fs, path::Path};
+const CSV: &str = include_str!("../../../../fixtures/s7/csv/wait.csv");
+const HBT: &str = include_str!("../../../../fixtures/s7/csv/wait.hbt");
+
+fn command(h: &mut AppHarness, id: &str) {
+    let shell = scenario::shell(h);
+    h.main_window()
+        .update(|w, cx| shell.update(cx, |s, cx| s.run_command(id, w, cx)))
+        .unwrap();
+    h.settle();
+}
+fn subview(h: &AppHarness, doc: DocumentId) -> String {
+    h.read(|a, cx| {
+        a.shell()
+            .unwrap()
+            .read(cx)
+            .subview(&a.tab_of(doc).unwrap())
+            .unwrap()
+            .as_str()
+            .to_owned()
+    })
+}
+fn destination(h: &mut AppHarness, path: &Path) {
+    assert!(h.cx.did_prompt_for_new_path());
+    h.cx.simulate_new_path_selection(|_| Some(path.to_path_buf()));
+    h.settle();
+}
+fn import(h: &mut AppHarness, source: &Path, dest: &Path) {
+    command(h, "hbstudio.test.import");
+    h.cx.simulate_path_prompt_response(|opt| {
+        assert!(opt.files && !opt.directories && !opt.multiple);
+        Some(vec![source.to_owned()])
+    });
+    h.settle();
+    destination(h, dest);
+}
+fn export(h: &mut AppHarness, to_csv: bool, dest: &Path) {
+    command(h, "hbstudio.test.export");
+    h.main_window().draw();
+    for key in if to_csv {
+        &["right", "right", "enter"][..]
+    } else {
+        &["right", "enter"][..]
+    } {
+        scenario::press(h, key);
+        h.settle()
+    }
+    destination(h, dest);
+}
+#[gpui::test]
+fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("test-formats");
+    let inputs = crate::support::engine::install(&scratch);
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    let src = scratch.project_path("document.csv");
+    scratch.write(&src, CSV.as_bytes());
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
+        .unwrap();
+    h.settle();
+    let doc = scenario::open(&mut h, &scratch, "document.csv", NavTarget::Start);
+    let docs = h.read(|a, _| a.models().documents().clone());
+    assert_eq!(subview(&h, doc), hbstudio::SUBVIEW_SOURCE);
+    scenario::press(&mut h, "ctrl-alt-v");
+    h.settle();
+    assert_eq!(subview(&h, doc), "hbstudio.view.test-format");
+    command(&mut h, "hbstudio.test.switch-format");
+    assert_eq!(subview(&h, doc), hbstudio::SUBVIEW_SOURCE);
+    assert_eq!(
+        docs.update(&mut h.cx, |d, cx| d.undo(doc, cx)).unwrap_err(),
+        EditFailure::ReadOnlyCsv
+    );
+    assert_eq!(
+        docs.update(&mut h.cx, |d, cx| d.save(doc, cx)).unwrap_err(),
+        SaveError::ReadOnlyCsv
+    );
+    let native = scratch.project_path("imported.hbt");
+    import(&mut h, &src, &native);
+    assert_eq!(fs::read(&native).unwrap(), HBT.as_bytes());
+    let out = scratch.root().join("export.csv");
+    export(&mut h, true, &out);
+    assert_eq!(fs::read(&out).unwrap(), CSV.as_bytes());
+    let imported = docs.read_with(&h.cx, |d, _| {
+        d.ids()
+            .into_iter()
+            .find(|id| d.snapshot(*id).is_some_and(|s| s.path.as_ref() == native))
+            .unwrap()
+    });
+    let rev = docs.read_with(&h.cx, |d, _| d.snapshot(imported).unwrap().revision);
+    let pos = HBT.find("12 ms").unwrap();
+    docs.update(&mut h.cx, |d, cx| {
+        d.edit(
+            imported,
+            rev,
+            &[hbs_text::Patch {
+                range: hbs_text::ByteRange {
+                    start: pos,
+                    end: pos + 2,
+                },
+                text: "18".into(),
+            }],
+            hbs_workspace::EditMerge::NewStep,
+            cx,
+        )
+    })
+    .unwrap();
+    h.settle();
+    command(&mut h, "hbstudio.test.switch-format");
+    scenario::press(&mut h, "ctrl-s");
+    h.settle();
+    assert_eq!(fs::read(&native).unwrap(), HBT.as_bytes());
+    let edited = scratch.root().join("edited.csv");
+    export(&mut h, true, &edited);
+    assert_eq!(
+        fs::read(&edited).unwrap(),
+        CSV.replace("waitTime=12", "waitTime=18").as_bytes()
+    );
+    assert_eq!(fs::read(&native).unwrap(), HBT.as_bytes());
+    assert!(docs.read_with(&h.cx, |d, _| d.snapshot(imported).unwrap().dirty));
+    let restored = docs
+        .update(&mut h.cx, |d, cx| d.undo(imported, cx))
+        .unwrap();
+    assert_eq!(restored.text.as_bytes(), HBT.as_bytes());
+    assert!(!restored.dirty);
+    let copy = scratch.project_path("copy.hbt");
+    let original = b"\xef\xbb\xbftest Literal\r\n  wait 3 ms\r\n";
+    scratch.write(&native, original);
+    import(&mut h, &native, &copy);
+    assert_eq!(fs::read(&copy).unwrap(), original);
+    let refused = scratch.root().join("refused.csv");
+    export(&mut h, true, &refused);
+    assert!(!refused.exists());
+    let same = scratch.root().join("same.hbt");
+    export(&mut h, false, &same);
+    assert_eq!(fs::read(&same).unwrap(), original);
+    scratch.write(&same, b"owned");
+    export(&mut h, false, &same);
+    assert_eq!(fs::read(&same).unwrap(), b"owned");
+    command(&mut h, "hbstudio.test.import");
+    h.cx.simulate_path_prompt_response(|_| None);
+    h.settle();
+    assert!(!h.cx.did_prompt_for_new_path());
+    assert!(h.read(|a, cx| {
+        a.models()
+            .runs()
+            .unwrap()
+            .read(cx)
+            .snapshot()
+            .current
+            .is_none()
+    }));
+    let invalid = scratch.root().join("outside.csv");
+    let input = include_str!("../../../../fixtures/s7/csv/refusal.csv");
+    scratch.write(&invalid, input.as_bytes());
+    let declined = scratch.project_path("declined.hbt");
+    import(&mut h, &invalid, &declined);
+    assert!(!declined.exists());
+    let settings = h.read(|a, _| a.models().settings().clone());
+    for (language, word) in [
+        (hbs_workspace::Language::English, "Cannot convert"),
+        (hbs_workspace::Language::Korean, "변환할 수 없음"),
+    ] {
+        h.cx.update(|cx| {
+            settings.update(cx, |s, cx| {
+                s.set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(language),
+                    cx,
+                )
+                .unwrap()
+            })
+        });
+        h.settle();
+        let reason = h.read(|a, _| {
+            a.notices()
+                .notices()
+                .filter(|(n, _)| n.text.contains("UnknownExample"))
+                .last()
+                .unwrap()
+                .0
+                .text
+                .clone()
+        });
+        assert!(reason.contains(word), "{reason}");
+        for raw in input.lines().skip(1) {
+            assert!(reason.contains(raw), "{reason}");
+        }
+    }
+    assert_eq!(fs::read(invalid).unwrap(), input.as_bytes());
+    let bytes = scratch.root().join("unreadable.hbt");
+    let unchanged = scratch.project_path("unreadable-copy.hbt");
+    scratch.write(&bytes, b"test X\n#\xff");
+    import(&mut h, &bytes, &unchanged);
+    assert_eq!(fs::read(&unchanged).unwrap(), b"test X\n#\xff");
+    assert_eq!(fs::read(src).unwrap(), CSV.as_bytes());
+    drop(h);
+    scratch.finish();
+}

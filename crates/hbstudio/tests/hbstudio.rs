@@ -34,3 +34,4 @@ mod support;
 mod surface;
 
 mod stage6;
+mod test_formats;

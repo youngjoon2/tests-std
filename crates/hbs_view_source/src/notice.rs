@@ -149,7 +149,7 @@ impl SourceNotice {
         }
         match self {
             Self::Breakpoint(reason) => format!("Breakpoint · Unavailable ({reason})"),
-            Self::Rejected(error) => error.to_string(),
+            Self::Rejected(error) => error.message_in(lang),
             Self::RenderFailed(text) => text.to_string(),
             Self::TargetGone => "Navigation target missing from the document".into(),
             Self::CompletionUnavailable(why) => {

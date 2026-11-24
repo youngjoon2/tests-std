@@ -113,6 +113,7 @@ pub fn install_keymap(cx: &mut App) {
 actions!(
     hbs_shell,
     [
+        SwitchTestFormat,
         DebugContinue,
         DebugPause,
         ToggleBreakpoint,
@@ -131,6 +132,7 @@ pub const DEBUG_COMMANDS: [(&str, &str, &str); 6] = [
 ];
 pub fn install_debug_keymap(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-alt-v", SwitchTestFormat, Some("Shell")),
         KeyBinding::new(DEBUG_COMMANDS[0].0, DebugContinue, Some("Shell")),
         KeyBinding::new(DEBUG_COMMANDS[1].0, DebugPause, Some("Shell")),
         KeyBinding::new(DEBUG_COMMANDS[2].0, ToggleBreakpoint, Some("Shell")),

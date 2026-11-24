@@ -8,10 +8,16 @@ use hbs_ui::modal::Modal;
 use hbs_view_bench::{ApprovalDialog, ApprovalPurpose, BenchAction, BenchPanel, ConnectionReview};
 use hbs_workspace::{ContextEvent, NavTarget};
 use std::{path::Path, sync::Arc};
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum PathPurpose {
     Folder,
     Document,
+    Import,
+    ImportDestination(std::path::PathBuf, Option<std::path::PathBuf>),
+    Export(
+        hbs_workspace::DocumentId,
+        hbs_workspace::scenario_file::Format,
+    ),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InspectStep {
@@ -524,6 +530,9 @@ impl Assembly {
         }
     }
     pub(super) fn bench_answer(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
+        if self.format_answer(id, choice, cx) {
+            return true;
+        }
         if self.selection_answer(id, choice, cx) {
             return true;
         }
@@ -532,6 +541,9 @@ impl Assembly {
                 && choice == 1
             {
                 match kind {
+                    PathPurpose::Import
+                    | PathPurpose::ImportDestination(..)
+                    | PathPurpose::Export(..) => self.file_path(kind, cx),
                     PathPurpose::Folder => self.system_folder(cx),
                     PathPurpose::Document => self.system_new_document(cx),
                 }
