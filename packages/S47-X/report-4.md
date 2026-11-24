@@ -1,8 +1,32 @@
 # S47-X 4단계 보고
 - rev: 15 | package: S47-X | status: done
-- branch: pkg/S47-X | commit: f0f2c3d7f60a6d65f1a90c4fa1ff03b92fd68ff4 | gate: PASS
+- branch: pkg/S47-X | commit: 33642a96125d4af4c916aa7ed7b6938a6c1ffca7 | gate: PASS
 
 ## 변경 요약
+
+### 둘째 수정 회차(판정 78절)
+
+| 지적 | 고친 동작과 검출하는 변이 |
+|---|---|
+| D-N1 | `a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_previous_channels`는 이전 벤치의 미확인 채널이 새 엔진과 새 연결의 확인으로 지워지거나 창의 둘째 확인을 생략하면 실패한다. 기본 취소와 세대별 채널 표시도 확인한다. |
+| D-N4, D-N6, D-N7, D-N9 | 닫기 물음에 채널의 끝 상태와 이전 관찰의 낡음을 보인다. 엔진 상실 이유를 미리 준비하고 연결이 없을 때 안전 요청을 비활성화한다. 셸 계약과 헤드리스 창의 닫기·취소 시험이 기준이다. |
+| N1, N5 | safety-gate 6절에 대화형 세션의 끝 안전, 사용자 요청 중 재열기·계획 복원 실패, 이전 확인 도착, 무장 기한·다음 실행 거부를 실제 위치별로 연결했다. `a_request_during_end_readback_rejects_old_confirmation_and_checks_reopen_and_restored_plan`은 교체 전 확인을 소비하거나 실패 후 권한을 유지하는 변이를 잡는다. `safety_requested_while_arming_cancels_the_device_exchange_before_safing`은 진행 중인 보호 읽기의 취소와 장비 바이트 순서를 본다. 두 창의 안전 키와 동일 채널 번호를 쓰는 다른 끝점 행도 복구했다. |
+| C-N1, C-N2 | 증거 종류 60개와 출처 일곱의 손 바이트가 enum의 개별 값과 재인코딩 바이트를 고정한다. 파일 없음과 읽기 실패의 원인을 형식화하여 파일·OS 원문과 구분했다. `an_unread_value_a_missing_request_and_an_unreadable_driver_remain_distinct`는 오류의 글을 바꾸면 뜻까지 바뀌는 변이를 잡는다. |
+| C-N3, C-N6, C-N7 | 발견 진단의 주소·전송·원래 인터페이스 번호·OS 원인과 코드를 각각 보존한다. `discovery_issue_keeps_original_metadata_and_an_unknown_future_kind`는 원문이나 모르는 철자가 사라지는 변이를 잡는다. 손 오류 봉투와 제어 통로 계약의 절 위치를 정정했다. |
+| C-N4, C-N5 | `an_explicit_false_bench_flag_offers_only_the_simulation_target`와 `a_simulation_only_handshake_rejects_an_unsolicited_bench_target`가 협상 방향을 각각 검사한다. 기존 상주 앱 대화록에는 동결 팩 복사본을 사용해 배포 팩 변경이 입력 해시 기준을 바꾸는 일을 막았다. |
+| D-F1, D-F2, D-F6, D-F13, D-F14, D-F16, D-N2, D-N3, D-N5, B-N5 | 판정 78.3~4의 거부 철자와 숫자를 손 기준에 고정했다. 요청된 값 없음, 되읽기 불가, 소프트웨어 한계, 측정 출처와 시계, 승인·요청·엔진 응답 대기를 각 상태에 맞게 표시한다. 모르는 철자와 파일·장비 원문을 보존한다. 잘못된 포트 65536을 지닌 마법사 입력도 실제 주소와 사유를 표시하는지 확인한다. |
+| B-N1 | 표준과 확장 식별자를 모두 취급하던 기본 send·frame·log의 뜻을 복구했다. 작은 식별자의 명시적 확장은 선택 그룹이다. 실제 드라이버와 독립 쌍둥이에 정상 열기·최초 되읽기·0x800 송수신·bus_off 이후의 손 벡터를 적용했다. |
+| C-F3 | `reference_bench_answers_match_the_resident_engine_bytes`와 `reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close`가 같은 bench.transcript를 사용한다. 표준입출력 엔진 서비스와 실제 클라이언트의 악수·사전 점검·탐색·연결·무장 거부·안전·미확인 닫기·종료 거부의 바이트를 대조한다. 확인되지 않은 닫기를 성공으로 바꾸거나 호스트가 증거·원인·판을 지우면 실패한다. 엔진 시험은 별도 시험 프로세스에서 제품의 engine_at 진입점을 실행해 머신 저장소를 격리하고 장비 자리에는 각본 자식을 쓴다. |
+| N2 | 표준 드라이버와 루프백에서 건강·이전 설정·OVP·OCP·워치독의 잘린 프레임, 추가 필드, 허용치를 넘는 정상 프레임을 넣는다. `out_of_range_device_bytes_restore_each_protection_before_refusing_arm`은 17 V, 4 A, 60 s를 각각 주고 설정의 역순 복원·되읽기와 무장 거부를 확인한다. 쓰기 자체의 응답이 없는 기술 파일에서는 그 다음 독립 읽기가 결함 위치다. |
+| N3, N4 | `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`은 통전 기록이 실제로 남은 유휴 벤치에서 심장박동 만료, 채널·소유자 보존 및 잠금 해제를 확인한다. 유휴 안전·닫기·실행 중 읽기와 무장 열 위치에서는 장비별 첫 거부 원문, 기한, 자식 종료를 구별한다. 재시작 실패가 원래 원인을 덮거나 권한을 계속 주면 실패한다. |
+| D-N8 | `approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirmed_request`는 조립한 주 창에서 무장과 허가 각각에 취소·승인을 수행한다. 닫기 구독을 제거하거나 취소에도 요청을 보내거나 승인에 잘못된 내용을 보내면 실패한다. |
+| B-N2, B-N3 | `slcan_open_requires_a_nonempty_request_framing_and_both_declared_effects`가 열기 바이트·선언한 효과·프레이밍 각각의 잘못된 변형을 거부한다. `descriptor_probe_selects_safe_only_and_writes_no_bus_on_bytes`는 제품 CLI 탐침과 표준 드라이버의 루프백 일지에 O가 없는 것을 검사한다. |
+| B-N4 | 정상 열기 전에 머신 기록부에 버스 열기 의도를 쓴다. 손상된 O 답에서 기록이 남고, 다시 시작한 복구가 SafeOnly와 독립 상태 읽기만 보낸다. 켜짐·오래된 소유자·바뀐 주소에서는 기록이 남고 꺼짐을 확인해야만 정산된다. `accepted_bus_open_stays_recorded_until_the_live_bus_off_readback`는 정상 연결에서 O, C, f의 실제 순서와 확인 후 정산을 검증한다. |
+| B-N6 | `an_unreadable_serial_can_block_identity_but_known_mismatches_and_absent_serials_cannot`가 확인 못한 시리얼을 제외해 보이는 후보 하나를 여는 변이와, 실제로 다른 장비를 모호한 후보로 세는 변이를 잡는다. |
+
+4단계 병합 관문의 M1은 `e8d0a0cb810d37bab627c4e2e9d624fe297b38a2`에서 따로 고쳤다. Windows 이름 변경 요청의 UTF-16 종단이 버퍼 경계 밖에 놓이는 실패를 경로 길이와 정렬로 재현하고 원본 기록·첨부·충돌 대상의 보존을 검사했다. 실장비 안전 도달 및 실제 화면은 소유자 확인 필요다. 저장 계획 전 버스 열기에서 역할·끝점·채널을 하나로 식별할 수 없으면 미확인 상태를 유지한다.
+
+
 
 ### 수정 회차(판정 77절)
 
@@ -244,7 +268,8 @@ a05ed187에서 엔진이 실제 보유한 유휴 기한과 같은 벤치 시계�
 
 ## 리드에게 요청
 
-- **D-F13 · 판정 77.7** 엔진의 상태가 유지되고 로컬 요청이 대기 중일 때의 안내문은 `안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.`다. 제안하는 고정 어휘는 `요청됨`과 `엔진 응답 대기`다. 거부된 벤치·장비 호출은 알려진 오류 이유와 함께 `쓸 수 없음(이유)`로 보인다.
+- 판정 78.4의 4단계 추가분 동결 기준은 이번 커밋이다. 발견 진단과 첫 장비 교환 실패(`first_exchange_failure`), 개별 출처의 철자와 기준 대화록을 정책 등록부에 대조한다. 장비가 실제로 제공하는 독립 상태 읽기와 버스 차단의 물리 결과는 소유자 확인 필요다.
+- D-F13의 요청 상태는 판정 78.4에서 수락된 고정 어휘인 `요청됨`과 `엔진 응답 대기`를 사용한다. 거부 사유의 닫힌 철자와 장비 원문은 별도 필드다.
 
 - **B-F11 · 판정 77.13** `dependencies.md`를 병합 때 갱신해 달라. S4-N1에서 추가한 windows 0.62.2 기능 일곱과 소비 위치는 다음과 같다.
 
@@ -289,5 +314,11 @@ a05ed187에서 엔진이 실제 보유한 유휴 기한과 같은 벤치 시계�
 | S4-RF B-F4 B-F5 B-F6 B-F7 B-F8 B-F10 B-F11 B-F12 B-F13 | 74e1b767bf828dfa744358b71f664daba1d4a49d | PASS | ACC-4.3 · 판정 77.11, 77.13 | 나머지 4단계 경미 항목과 5~7단계 남음. |
 | S4-RF C-F12 E-F4 E-F5 E-F6 E-F7 E-F8 | c7e88c50c1c04d1ec67965bd3661de20f439b2f4 | PASS | ACC-4.1, ACC-4.2 / 판정 77.2~3, 77.14 | 4단계 나머지 경미 항목과 5~7단계 남음. |
 | S4-RF D-F12 D-F13 D-F14 D-F15 D-F16 D-F17 D-F18 | f0f2c3d7f60a6d65f1a90c4fa1ff03b92fd68ff4 | PASS | ACC-4.1, ACC-4.5 / 판정 77.7, 77.12 | 4단계 수정 결과 취합과 5~7단계 남음. |
+| S5-RF M1 | e8d0a0cb810d37bab627c4e2e9d624fe297b38a2 | PASS | 106 UTF-16 단위 경로에서 이름 뒤 NUL 두 바이트가 없음을 수정 전 결정적으로 재현. FileNameLength는 이름 바이트만, 호출 버퍼는 NUL까지 포함. 네 정렬과 격리 대상 충돌 때 기록·첨부·기존 대상의 바이트 보존을 검사 | S4-RF2 D-N1. 병합 때 원본과 첨부가 남고 격리 대상이 없었음. 이전의 잘못된 이름 처리와 격리 뒤 개별 삭제까지 모든 실패가 무변경임을 보장할 수 없음 |
+| S4-RF2 D-N1 D-N4 D-N6 D-N7 D-N9 | ea2a17970dc6713ca16eead7be233fd4be0293ee | PASS | 판정 78.1 · 세대와 연결별 미확인 채널 보존, 다음 엔진과 다음 벤치에서도 둘째 확인 · D-N4/6/7/9 | N1 관문과 판정 78.3~5 |
+| S4-RF2 N1 N5 | 82af7852c00ffa25e1c7edbec223612465c780b7 | PASS | 판정 78.2 · N1/N5 | 제어 통로 거부·화면 어휘 이후 남음 |
+| S4-RF2 C-N1 C-N2 C-N3 C-N4 C-N5 C-N6 C-N7 D-N2 D-N3 D-N5 B-N5 | f1d8923d033f45cfa5efd556fb53ed1bd14bebf7 | PASS | 판정 78.3~4 · ACC-4.1/4.5 | can@1 보존과 제품 대화록·결함 행 등 남음 |
+| S4-RF2 B-N1 | 1c2e3e350b5a674ad69fc880054a0aade020492d | PASS | 판정 78.5 · ACC-4.4 | 제품 벤치 대화록·장비 바이트 결함과 열기 효과 추적 |
+| S4-RF2 C-F3 N2 N3 N4 B-N2 B-N3 B-N4 B-N6 D-N8 | 33642a96125d4af4c916aa7ed7b6938a6c1ffca7 | PASS | 판정 78.6 · ACC-4.1/4.3/4.4 · 엔진과 클라이언트 기준 바이트 | 5단계 마감과 판정 79절의 검토 대기 |
 
-REPORT S47-X f0f2c3d7f60a6d65f1a90c4fa1ff03b92fd68ff4 gate=PASS stage=4-RF
+REPORT S47-X 33642a96125d4af4c916aa7ed7b6938a6c1ffca7 gate=PASS stage=4-RF2
