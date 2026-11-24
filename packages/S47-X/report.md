@@ -1,6 +1,6 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 7단계 진행 중
-- branch: pkg/S47-X | 지금 단계: 7 | 마지막 커밋: 9ef49e28161cfeee454c267d57e0fef02bddb85a | gate: PASS
+- rev: 15 | package: S47-X | status: 6-RF단계 진행 중
+- branch: pkg/S47-X | 지금 단계: 6-RF | 마지막 커밋: d793800fff2bdeccba120ab2bcb9df92dc0ce0ef | gate: PASS
 
 6단계 구현과 S6-END 핵심 gate를 마쳤다. 판정 85절대로 7단계의 남은 행을 진행한다.
 
@@ -133,3 +133,9 @@
 | S6-END | 6d48d88de32ced0732d5c2db74c4c1759ead17cb | PASS | ACC-6.1~6.5 자동 검증 · 6.6 소유자 확인표 | 7단계 언어·내보내기·실물 확인 |
 | S7-N1 | 05fe809f87ad3bafd450a37f5f835a09ea5b1fc5 | PASS | ACC-7.2 · 여덟 판정·판정 없음, 특수문자, 미완·연습의 XML·CSV 손 기준 | CLI, 성능, 문서 |
 | S7-L | 9ef49e28161cfeee454c267d57e0fef02bddb85a | PASS | ACC-7.1 · 옛 문서 19개와 작업공간 제외 행 제거 | tools 예외와 원격 태그는 병합 시 주도 세션 확인 |
+| S7-GP | 382716689b62e01854bcc95dc101fd75de7974bd | PASS | 실제 표시 위치 변화, 원문 판과 계획 도착, 조합 활성 및 R1~R5의 표본과 분위수 | release 측정과 GPU·실물 IME는 소유자 확인 |
+| S6-RF A-F1 B-F2 A-F3 | cb86a789e0a8c8be0ef1d2327a4e69efda6f4d73 | PASS | ID만 있는 권한 요청 거절 대화록, 범위·종류 누적, 프로필 사본 손 바이트·칩·원본 보존·보호 키 거절 | fix-6 2·3절 남음 |
+| S6-RF A-F4 B-F1 B-F3 B-F4 E-F2 E-F3 | dc2eedc92ef1914f2779d29d0cb5ec426677f711 | PASS | 인증, EOF, 판 불일치, 거절·한도·중복·취소·늦은 권한·미지원 요청, 선언과 쪽·계산·오류 손 기준 | fix-6 2·3절의 다른 지적 남음 |
+| S6-RF A-F2 E-F4 C-F1 C-F2 C-F3 C-F4 D-F5 | f191f551f04d8b786830e9a02b7110781fb51ad4 | PASS | 재분석 표지·하드 링크·회수, TOML 배열과 새 블록, 실제 분석의 기존 오류, 낡은 행과 수락 비활성 | fix-6 2·3절의 다른 지적 남음 |
+| S6-RF C-F5 C-F9 D-F1 D-F2 D-F3 D-F4 D-F6 D-F7 D-F8 E-F1 E-F5 C-F13 | 5f851212788ecc527f86205ff1cc40d7da42b9c9 | PASS | 실제 방전 구간·관측·벤더 영향, DUT 한계와 그룹 범위, 코드 역할·읽기 작성, 두 언어 paint·권한·스트림 시험, 명시 id·무판정·실행 오류·다중 경로 내보내기 손 기준 | fix-6 3절 지적 남음 |
+| S6-RF A-F5~8 B-F5~12 C-F6~8 C-F10~12 D-F9~16 E-F6~17 | d793800fff2bdeccba120ab2bcb9df92dc0ce0ef | PASS | ACC-6.2~6.8, 판정 86의 모든 경미 지적, 실제 stdio와 창 없는 키·표시 검증 | 7단계 언어와 내보내기, 실제 화면 넘침 소유자 확인 |

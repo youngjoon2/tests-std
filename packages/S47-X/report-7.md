@@ -1,7 +1,7 @@
 # S47-X 7단계 보고
 
 - rev: 15 | package: S47-X | status: 진행 중
-- branch: pkg/S47-X | commit: 9ef49e28161cfeee454c267d57e0fef02bddb85a | gate: PASS
+- branch: pkg/S47-X | commit: 382716689b62e01854bcc95dc101fd75de7974bd | gate: PASS
 
 ## 변경 요약
 
@@ -12,6 +12,8 @@ S7-CX에서 내보내기 판과 JUnit·CSV 기준을 커밋했다. 판정 85.4�
 S7-N1. completed_simulation_without_judging_lines_is_skipped_and_preserves_zero_checks와 every_bench_verdict_keeps_source_checks_reason_and_reported_capability가 여덟 판정, JUnit·CSV 바이트와 검증 수준을 손 기준과 대조했다. record_failures_are_run_level_and_raw_values_are_never_sanitized_into_another_title은 미완·제어 상실, XML 제어 문자와 줄바꿈 보존을 검증했다.
 
 S7-L. 로컬 pre-pivot의 세 크레이트, 현재 위치와 이력을 확인했다. 옛 문서 19개와 작업공간 제외 줄을 제거했다. 작업 트리에 legacy 경로가 없으며 원격 태그와 tools 정책의 병합 정리는 주도 세션 몫이다.
+
+S7-GP. 1만 줄 153896바이트, 1280×800·1120×720, 창 없는 디버그 빌드. R1 p95 원문 12.870 ms, 단계 카드 17.735 ms, 다이어그램 15.579 ms(각 24). R2 키 28.415 ms, 한글 조합 30.340 ms(각 24). R3 현재 계획 303.275 ms(24). R4 첫 프레임 42.158 ms·첫 계획 209.099 ms(각 1). R5 크기 변경 33.353 ms(72). release·GPU·실물 IME는 별도 확인 대상이다.
 
 ## 수용 기준별 근거
 

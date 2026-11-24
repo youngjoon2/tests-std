@@ -1,9 +1,64 @@
 # S47-X 6단계 보고
 
 - rev: 15 | package: S47-X | status: done
-- branch: pkg/S47-X | commit: 6d48d88de32ced0732d5c2db74c4c1759ead17cb | gate: PASS
+- branch: pkg/S47-X | commit: d793800fff2bdeccba120ab2bcb9df92dc0ce0ef | gate: PASS
 
 ## 변경 요약
+
+### 판정 86절 수정 회차
+
+- A-F1·B-F2 고침, cb86a789. 같은 턴의 도구 종류·위치·제목을 권한 요청까지 누적한다. 요청에 ID만 보내는 손 대화에서 앞선 실행 종류가 한 번 허용으로 바뀌면 실제 거절 응답 대조가 실패한다. 별도 시험은 위치를 빠뜨린 갱신, 명시적으로 비운 위치, 처음 보는 종류와 새 턴을 구별한다.
+- A-F3 고침, cb86a789. DUT 사본의 허용 목록은 features와 var의 값이다. 원본과 사본의 손 바이트, 새 변수·보호 키·가림 줄의 편집, 가림 칩을 검증했다. 실장비 표지, 경로 또는 주석을 사본에 쓰거나 수락 뒤 원본의 CRLF·비공개 값을 바꾸면 시험이 실패한다.
+
+- **A-F4, B-F1, E-F3** · dc2eedc9. 손 대화록을 실제 각본 상대와 주고받아 판 불일치, 인증 필요, 열린 턴의 EOF와 자식 회수, 미지원 메서드, 중복 요청, 거절 없는 선택지, 취소·종료 뒤 권한, 영구 허용 선택 거부와 바깥 위치 거부의 응답을 대조했다. 요청 등록 한도 경계와 중복의 우선순위를 단언한다.
+- **B-F3** · dc2eedc9. 지식 v2의 일곱 선언 종류와 아홉 값 종류, 비지 않은 정적 입력, 쪽·검사·계획·도구 오류를 손 바이트로 고정했다. 계산 결과나 응답 형식이 바뀌면 서로 다른 손 기준에서 실패한다.
+- **B-F4, E-F2** · dc2eedc9. ACP 필드·메서드와 지식 MCP 필드의 소유권을 wire에 뒀다. 세션과 프롬프트 직렬화는 원시 확장값을 보존하며, 감독 시험의 기대 바이트는 fixture에서 온다. 이 커밋의 핵심 gate는 통과했다.
+
+- **A-F2, E-F4** · f191f551. 비어 있는 시험 폴더의 재분석 지점을 열린 핸들·경로·결과 읽기의 세 입구에서 거부한다. 같은 파일에 붙인 두 이름에서는 제안 바이트를 읽지 않는다. 길이가 같은 다른 폴더의 온전한 표지를 복사하면 정리가 거부되고 증거 파일도 남는다. 미회수·회수 실패와 회수된 비정상 종료를 따로 검증했다. 기존 시험 수를 13개로 정정했다.
+- **C-F1, C-F2** · f191f551. 표 배열 원소와 여러 줄 값의 범위, 새 TOML·스크립트 블록 소속을 양쪽에서 결정한다. 부분 수락 결과를 다시 읽어 사본과 의미 경로를 대조한다. 새 머리 없이 자식만 고른 경우, 새 원소의 자식과 인접한 기존 배열 편집을 분리한 경우, DUT의 둘째 원소 안에서 값만 바뀐 경우가 각각 회귀 시험이다.
+- **C-F3** · f191f551. 실제 앱 분석기를 망가진 step과 정상 step에 적용했다. 그대로인 기준 진단과 바뀐 소속의 진단을 구분하여 정상 조각을 수락하고 오류 줄을 포함하는 조각은 막는다. TOML도 기준 파일의 같은 범위와 진단을 대조한다.
+- **C-F4, D-F5** · f191f551. 문서 변경·닫기와 비동기 비교 완료 때 기준 판을 검사한다. 낡은 행은 앞뒤 바이트를 유지하고 두 언어의 상태를 보이며 개별·전체 수락이 꺼진다. 바로 수락한 편집의 새 판은 따로 추적해 남은 위험 조각을 다시 비교한다. 실제 각본 상대 → 일괄 수락 → 남은 한 조각 확인 → 되돌리기까지 핵심 gate에서 검증했다.
+
+- **C-F5, E-F1** · 5f851212. 역할을 끈 뒤 다음 호출까지 step과 그룹, 반복을 지나 누적한 대기를 비교한다. 조건 대기는 모름으로 남긴다. 손 사례 다섯 행을 읽어 벤더 호출 증가, 관측 약화와 일반 대기 변경을 구별했다.
+- **C-F9, D-F3, D-F8** · 5f851212. 실제 선택한 DUT의 17 V와 그룹 매개변수 16 V를 거부하고 원본을 보존한다. 읽기·그룹·코드 명령의 선언과 차단 이유를 검증했다. 팩 상태와 호스트가 만든 작성 오류에는 두 언어의 표시가 있다.
+- **D-F1, D-F2, D-F6, E-F5** · 5f851212. 경로를 읽었을 때와 검사 결과가 왔을 때 단추 상태를 바꾸고 인증 요청에는 재시도할 이유를 표시한다. 거부·낡음·위험 상태와 꺼진 단추 사유를 두 언어로 대조한다. 번역 쌍의 치환 인자가 어긋난 경우를 거부한다.
+- **D-F4, D-F7** · 5f851212. 창 없는 대화·검토 패널이 실제로 그린 사용량·위험·사용 불가 글을 한국어·영어에서 수집했다. 같은 턴·화자의 연속 조각을 합치고, 한도를 넘는 응답에서도 요청과 상대 구분을 보존한다.
+- **C-F13** · 5f851212. 검사된 저장 입력의 물리 테스트 줄에서 명시 id를 읽고 사본 누락·해시 불일치·위치 오류를 보고한다. JUnit·CSV의 영문 기계 철자, 연습 및 실행 수준 오류를 포함한 수, 같은 해시의 경로 여럿, 탭·CR·LF와 빈 판정을 손 기준과 비교했다. 핵심 gate 통과.
+
+3절 수정 커밋은 d793800fff2bdeccba120ab2bcb9df92dc0ce0ef이다.
+
+- **A-F5** · Codex CLI에 네이티브 exe만 허용한다. 설정과 띄우기의 두 입구에서 다른 확장자를 거부한다.
+- **A-F6, E-F15** · 강제 종료로 회수·정리를 거치지 못하면 가린 스냅샷과 사본이 남을 수 있다는 한계를 두 계약에 적었다.
+- **A-F7** · 창 없는 Studio 확인 창의 프로그램, 인수와 Codex 환경값을 실제 각본 상대의 일지와 대조했다.
+- **A-F8, B-F5** · 실행 중인 지식 서버의 원본을 교체한 뒤에도 처음 응답 바이트를 돌려준다. 두 권한 카드의 선택 응답과 Claude 전용 메타를 손 fixture로 검증했다.
+- **B-F6, B-F7** · 초기화 응답의 판·능력·서버 정보, 완료 알림 전 질의 거부, 도구 목록의 이름·입력 스키마, 정상 빈 쪽과 범위 밖 도구 오류를 손 대화로 대조했다.
+- **B-F8** · 실제 이스케이프된 프레임 한도에 맞춰 목록을 항목 경계에서 나눈다. 단일 항목도 들어가지 않으면 이름과 entry_frame_limit을 보낸다.
+- **B-F9** · 절대 스냅샷 경로 하나만 받는다. 중복·추가·누락 및 상대 경로를 시험한다.
+- **B-F10, B-F11, B-F12** · 판만 선언한 ACP 응답을 받고 지식 스냅샷 판을 본문보다 먼저 검사한다. wire가 소유하는 프로토콜과 정적 입력을 계약에 적었다.
+- **C-F6, D-F11** · 다음 실행에서 새로 위험해진 줄의 수락 뒤 위치와 확인한 입력 해시를 쓴다. 위험과 무관한 조각과 같은 줄 번호의 다른 파일을 구별한다.
+- **C-F7, C-F8, E-F9** · CR·LF만 바뀐 조각도 보인다. profile.cases의 보호된 이름 바꾸기·삭제·추가를 실제 시험에 넣었다. interaction.tsv의 양쪽 언어와 명령 ID도 검증했다.
+- **C-F10, C-F11, C-F12** · 아래로 이동과 역할 선언 추가가 각각 한 걸음으로 되돌아간다. 단위 공백, BOM만 있는 문서의 뿌리, 표시 후 바뀐 문서판을 시험했다.
+- **D-F9, D-F10** · 첨부와 권한 칩 언어를 다시 그린다. 작성 검색어와 유효한 선택은 전환 뒤에도 남고 글꼴 변경만으로 선택기를 다시 만들지 않는다. 다섯 검토 키와 취소, 두 카드의 선택 및 셸의 검토 명령을 창 없는 시험에서 보냈다.
+- **D-F12, D-F13** · 붙임 범위·현재판과 붙인 판, 여러 줄 입력을 연결했다. 상대가 확인한 모델과 모드만 에이전트별로 저장·복구한다. DUT 미선택·역할 미선언·한계 없음과 선언된 한계를 구별한다.
+- **D-F14, D-F15, D-F16** · 대화 행을 고정 높이로 가상화했다. 구조 작성 메뉴의 영어·한국어 레이블과 카드에서 Tab으로 작성 단추에 이르는 초점 순서를 검증했다. 글꼴·DPI별 넘침은 소유자 확인 필요다.
+- **E-F6, E-F7, E-F8** · 구현한 순수 내보내기와 뒤 단계 CLI 행을 구별했다. 설정 번호 10과 아홉 키, 카탈로그·wire·텍스트·실행·기록 공개 표면과 소유권을 명세에 맞췄다.
+- **E-F10, E-F11** · 각본 실행 파일과 지식 서버를 testBins에 넣고 층 도달 규칙을 보강했다. wire의 serde derive 승인은 판정 86절에 기록됐다.
+- **E-F12, E-F13** · 옛 꾸러미 주석을 없앴다. 고정 인수·환경값의 근거와 실행 확인 범위를 적고 지식 서버 인자 소유권을 한 곳에 뒀다.
+- **E-F14** · CLI 목록과 화면의 팩 상태가 함께 명시 허용을 쓴다. CLI 기준도 같은 낱말을 검사한다.
+- **E-F16** · 스냅샷 16 MiB, 프레임에서 받는 원문 바이트·물리 줄 한도와 unavailable의 구체적 이유를 시험한다.
+- **E-F17** · 다음 일곱 시험이 검출하는 변이를 기록했다.
+
+| 시험 | 검출하는 변이 |
+|---|---|
+| a_watch_that_forbids_excess_current_gets_weaker_only_as_its_threshold_increases | 과전류 문턱 비교 방향을 뒤집음 |
+| an_authored_empty_step_keeps_its_diagnostic_until_its_first_child | 빈 step의 진단을 미리 지움 |
+| configuration_sends_only_the_current_peer_choice_and_replaces_its_list | 상대가 교체한 선택지를 계속 보냄 |
+| duplicate_cancellation_depends_on_response_state_not_caller_polling | 호출자의 폴링 여부로 중복 취소 가능 상태가 바뀜 |
+| only_the_two_declared_language_codes_select_a_language | 대소문자를 무시하고 언어 코드를 받음 |
+| root_positions_and_duplication_preserve_comments_bom_endings_and_one_undo | 뿌리 삽입·복제 때 BOM·주석·줄끝을 잃거나 따로 되돌림 |
+| unparsable_target_and_protected_table_rename_cannot_be_applied | 해석할 수 없는 대상이나 보호 표 이름 변경을 수락함 |
+
+### 처음 보고
 
 S6-D1에서 AST와 수용 기준의 관계, Claude와 Copilot 실행 파일의 대상, Codex 전용 로그인 안내를 정리했다. 사용량이 없을 때의 문구를 판정 64절 K22와 ux 8.1절에 맞췄다.
 
@@ -106,6 +161,10 @@ carry-5.md의 화면 결함은 판정 82·83절에서 결정한 코드 변경과
 
 ## gate 출력
 
+판정 86절 수정 최종 커밋 직전의 핵심 gate 요약이다.
+
+    [gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+
 ```text
 [gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 ```
@@ -130,6 +189,13 @@ S6-N5의 hbs_agent는 83.2의 Windows 기능 일곱과 기존 hbs_text를 사용
 
 ## 리드에게 요청
 
+wire 필드 원장의 병합 정리 때 strictMcpConfig, claudeCode, options, isError, inputSchema, reason, detail을 현재 소유 목록과 대조한다.
+
+- 판정 86.3의 전송 이름 목록 반영은 주도 세션 몫이다. 아래에는 분할 멤버·메서드·판별값과 기준 파일에 나온 중첩 키를 함께 적었다.
+  - ACP · agentCapabilities, agentInfo, agent_message_chunk, agent_thought_chunk, allow_always, allow_once, amount, authMethods, available_commands_update, code, compaction_summary_chunk, compaction_update, completed, config_option_update, content, cost, currency, current_mode_update, delete, description, diff, edit, entries, error, execute, failed, fetch, in_progress, info, initialize, kind, line, locations, mcpServers[].args[], mcpServers[].command, messageId, move, name, newText, notice, oldText, optionId, options, other, params, params.options, params.options[], params.options[].kind, params.options[].name, params.options[].optionId, params.sessionId, params.toolCall, params.toolCall.kind, params.toolCall.locations, params.toolCall.locations[], params.toolCall.locations[].path, params.toolCall.title, params.toolCall.toolCallId, params.update, params.update.content, params.update.cost, params.update.cost.amount, params.update.cost.currency, params.update.entries, params.update.locations, params.update.sessionUpdate, params.update.size, params.update.title, params.update.used, path, pending, plan, priority, prompt, prompt[], prompt[].name, prompt[].text, prompt[].type, prompt[].uri, protocolVersion, read, reject_always, reject_once, resource_link, result, result.agentCapabilities, result.protocolVersion, result.sessionId, result.stopReason, search, session/cancel, session/new, session/prompt, session/request_permission, session/update, sessionId, sessionUpdate, session_info_update, severity, size, status, stopReason, switch_mode, terminal, terminalId, text, think, title, toolCall, toolCallId, tool_call, tool_call_update, type, update, uri, usage_update, used, user_message_chunk, warning
+  - 지식 MCP · arguments, body, bound, code, content, data, diagnostics, entries, error, excerpt, initialize, item, kind, length, line, name, nanoseconds, next_offset, notifications/initialized, offset, params, ping, plan, protocolVersion, range, registry_digest, registry_generation, result, source_digest, tests, text, timeline, tools, tools/call, tools/list, total, unknown, value, verb
+  - 지식 v2 기준의 멤버 · action, allow_unguarded, body, bound, category, class, code, commands, conflicts, data, declared, default, device_type, devices, diagnostics, driver, effects, entries, error, feeds, groups, help, host_only, id, item, jsonrpc, kind, length, limit, limits, line, links, major, max_current, maximum, message, minimum, name, nanoseconds, needs, needs_groups, next_offset, nominal, offset, origin, outputs, pack, packs, pair, parameters, params, per_channel, pins, plan, poll_period, primary, profile, range, readings, registry_digest, registry_generation, required, role, roles, safe, safe_order, selected_profile, setup, skipped, snapshot_version, source, source_digest, static_input, streams, switches, teardown, tests, timeline, timing, title, total, type, typical, unavailable, unit, units, unresolved_effect_lines, value, value_type, vendor, vendors, verbs, watches
+
 판정 85.1에서 hbs_files::digest 의존을 승인했다. 새 뿌리 표면을 추가할 때 knowledge-files-digest의 금지 목록도 함께 늘린다.
 
 아래 UX 제안은 83.3에서 판정했다. 실행·디버그 이름, 오른쪽 선택기와 꺼진 이유, 여덟 팔레트 이름과 문맥에 맞는 키, 두 모달의 Escape 및 명시 허용은 코드 몫이다. 나머지 UX 글과 설계 16장의 사용량은 병합 때 주도 세션 몫이다.
@@ -149,7 +215,7 @@ S6-N5의 hbs_agent는 83.2의 Windows 기능 일곱과 기존 hbs_text를 사용
 
 ### 계약 42의 승인된 Windows 기능 (83.2)
 
-- 대상은 hbs_agent의 Windows 대상 의존 windows =0.62.2(MIT OR Apache-2.0)이다. 복귀한 사본 소유·정리 코드와 시험에 직접 extern/link 선언이 다섯 곳 있다. 핵심 gate가 ffi 규칙으로 이를 거부했고, 사본과 ACP의 별도 크레이트 시험 58개는 통과했다.
+- 대상은 hbs_agent의 Windows 대상 의존 windows =0.62.2(MIT OR Apache-2.0)이다. 복귀한 사본 소유·정리 코드와 시험에 직접 extern/link 선언이 다섯 곳 있다. 핵심 gate가 ffi 규칙으로 이를 거부했고, 6단계 검토 기준 6d48d88d에서 hbs_agent 시험은 13개였다. 처음 보고의 58개 계수는 잘못되어 바로잡았다(A-F2, E-F4).
 - Wdk_Storage_FileSystem 및 Wdk_Foundation은 부모 디렉터리의 열린 핸들에 상대적으로 NtOpenFile·NtCreateFile을 호출하는 데 필요하다. windows 크레이트의 두 함수에 Win32_Security, Win32_Storage_FileSystem, Win32_System_IO가 기능 전제로 적혀 있다. Win32_Foundation은 핸들과 NTSTATUS 변환, Win32_Globalization은 Windows 이름의 ordinal 대소문자 비교에 사용한다. 시험의 재분석 지점 제어도 Win32_System_IO를 사용한다.
 - windows 크레이트의 이미 고정된 판을 쓰므로 Windows 그래프에 새 외부 패키지는 없다. 열린 객체의 신원을 고정한 채 생성·조회·정리하는 기존 보장을 지키기 위해 판정 83.2에서 이 일곱 기능을 승인했다. 의존성 대장 반영은 병합 때 주도 세션이 한다.
 
@@ -157,4 +223,4 @@ S6-N5의 hbs_agent는 83.2의 Windows 기능 일곱과 기존 hbs_text를 사용
 
 S6-END 핵심 gate의 단계 오류 표지는 두 종류 모두 0건이었다. 실제 에이전트의 계정·MCP 상속, 실물 창과 장비를 통한 확인은 수행하지 않았다. 85.4대로 S7-CX는 이 단계의 병합에 포함되고 7단계에서 검토한다. 전체 gate와 프로토콜·AI 경계 검토, UX 문서 몫은 주도 세션에 남긴다.
 
-REPORT S47-X 6d48d88de32ced0732d5c2db74c4c1759ead17cb gate=PASS stage=6
+REPORT S47-X d793800fff2bdeccba120ab2bcb9df92dc0ce0ef gate=PASS stage=6-RF
