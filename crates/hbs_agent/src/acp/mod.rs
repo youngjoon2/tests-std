@@ -20,7 +20,6 @@ use hbs_rpc::{
     Connection, EndReason, Environment, Exit, Id, LaunchSpec, Message, Outcome, RawValue, Receipt,
     RequestError, Termination,
 };
-use serde_json::json;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, MutexGuard, Weak},
@@ -423,8 +422,8 @@ fn reply_permission(
     outcome: PermissionOutcome,
 ) -> Result<BoxFuture<'static, PermissionReply>, Error> {
     let body = match &outcome {
-        PermissionOutcome::Selected(id) => json!({"outcome":{"outcome":"selected","optionId":id}}),
-        PermissionOutcome::Cancelled => json!({"outcome":{"outcome":"cancelled"}}),
+        PermissionOutcome::Selected(id) => hbs_wire::acp::permission_reply(Some(id)),
+        PermissionOutcome::Cancelled => hbs_wire::acp::permission_reply(None),
     };
     let body = wire::value(body)?;
     let pending = state
@@ -465,7 +464,7 @@ fn cancel(state: &mut State) -> Result<BoxFuture<'static, Cancellation>, Error> 
         .session
         .as_ref()
         .ok_or_else(|| Error::new(ErrorKind::WrongPhase))?;
-    let body = wire::value(json!({"sessionId":session.id}))?;
+    let body = wire::value(hbs_wire::acp::cancel(&session.id))?;
     let notification = state.connection()?.notify("session/cancel", Some(&body));
     let tokens: Vec<_> = state.permissions.keys().copied().collect();
     let mut replies = Vec::new();

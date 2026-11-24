@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"example-session"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"example-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"예시 답"}}}}
+{"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"example-session","toolCall":{"toolCallId":"example-call","kind":"execute","title":"예시 실행"},"options":[{"optionId":"reject","name":"거절","kind":"reject_once"}]}}
+{"jsonrpc":"2.0","id":8,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}

@@ -126,15 +126,7 @@ pub struct SessionInfo {
     pub response: Message,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum StopReason {
-    EndTurn,
-    MaxTokens,
-    MaxTurnRequests,
-    Refusal,
-    Cancelled,
-    Unknown(String),
-}
+pub use hbs_wire::acp::StopReason;
 #[derive(Clone, Debug)]
 pub struct TurnResult {
     pub stop_reason: StopReason,

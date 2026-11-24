@@ -14,6 +14,7 @@
 //! The crate turns typed bodies into raw JSON and back. It does not depend on `hbs_rpc` or on
 //! `hbs_engine`: the hosts hand the raw JSON to `hbs_rpc` and the typed values to the engine.
 
+pub mod acp;
 mod bodies;
 pub mod command;
 mod common;

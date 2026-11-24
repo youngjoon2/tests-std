@@ -50,7 +50,7 @@ impl Events {
                 }
                 state.peer_ids.insert(id.clone(), None);
                 if method != "session/request_permission" {
-                    let error = wire::value(json!({"code":-32601,"message":"Method not found"}))?;
+                    let error = wire::value(hbs_wire::acp::failure(-32601, "Method not found"))?;
                     let receipt = state.connection()?.respond(id, Outcome::Error(&error));
                     let receipt = state.track_reply(id.clone(), receipt);
                     self.replying = Some(
@@ -75,9 +75,10 @@ impl Events {
                 let permission = match read {
                     Ok(permission) => permission,
                     Err(problem) => {
-                        let error = wire::value(
-                            json!({"code":-32602,"message":"Invalid permission parameters"}),
-                        )?;
+                        let error = wire::value(hbs_wire::acp::failure(
+                            -32602,
+                            "Invalid permission parameters",
+                        ))?;
                         let receipt = state.connection()?.respond(id, Outcome::Error(&error));
                         let receipt = state.track_reply(id.clone(), receipt);
                         self.replying = Some(
@@ -96,9 +97,10 @@ impl Events {
                 let Some(active) = &state.active else {
                     // T046 decision 3: absence of a turn is an RPC failure,
                     // not the cancelled outcome reserved for turn cancellation.
-                    let error = wire::value(
-                        json!({"code":-32600,"message":"Permission request requires an active prompt turn"}),
-                    )?;
+                    let error = wire::value(hbs_wire::acp::failure(
+                        -32600,
+                        "Permission request requires an active prompt turn",
+                    ))?;
                     let receipt = state.connection()?.respond(id, Outcome::Error(&error));
                     let receipt = state.track_reply(id.clone(), receipt);
                     self.replying = Some(

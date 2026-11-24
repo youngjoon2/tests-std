@@ -1,6 +1,6 @@
 use super::types::*;
 use hbs_rpc::{Message, MessageKind, ObjectError, RawValue, object_fields};
-use serde_json::json;
+use hbs_wire::acp;
 use std::collections::{BTreeMap, BTreeSet};
 mod display;
 mod replay;
@@ -51,9 +51,7 @@ pub(super) fn value(value: serde_json::Value) -> Result<Box<RawValue>, Error> {
 }
 pub(super) fn initialize_params() -> Result<Box<RawValue>, Error> {
     // ACP v1 initialization; T032 decisions 1, 6. ST-3 constants.
-    value(
-        json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}),
-    )
+    value(acp::initialize())
 }
 pub(super) fn session_params(cwd: &str, options: &SessionOptions) -> Result<Box<RawValue>, Error> {
     let option_error = |field: &str| {
@@ -82,9 +80,9 @@ pub(super) fn session_params(cwd: &str, options: &SessionOptions) -> Result<Box<
         let env: Vec<_> = server
             .env
             .iter()
-            .map(|(name, value)| json!({"name":name,"value":value}))
+            .map(|(name, value)| acp::variable(name, value))
             .collect();
-        servers.push(json!({"name":server.name,"command":command,"args":args,"env":env}));
+        servers.push(acp::server(&server.name, command, &args, &env));
     }
     let cwd = serde_json::to_string(cwd).map_err(|_| option_error("cwd"))?;
     let servers = serde_json::to_string(&servers).map_err(|_| option_error("mcpServers"))?;
@@ -168,14 +166,7 @@ pub(super) fn turn(message: Message) -> Result<TurnResult, Error> {
     let fields = result(&message, Operation::Prompt)?;
     let name = string(&fields, "stopReason", "result.stopReason")
         .map_err(|e| Error::new(ErrorKind::Invalid(e)).at(&message))?;
-    let stop_reason = match name.as_str() {
-        "end_turn" => StopReason::EndTurn,
-        "max_tokens" => StopReason::MaxTokens,
-        "max_turn_requests" => StopReason::MaxTurnRequests,
-        "refusal" => StopReason::Refusal,
-        "cancelled" => StopReason::Cancelled,
-        _ => StopReason::Unknown(name),
-    };
+    let stop_reason = acp::stop_reason(name);
     Ok(TurnResult {
         stop_reason,
         response: message,
