@@ -37,7 +37,7 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 | UI | 그린다 | `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`(조립만) |
 | 개발 전용 | 시험 도구. 제품에 들어가지 않는다 | `hbs_testkit` |
 
-지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다. 나머지는 단계마다 계약과 함께 들어온다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 일부(6단계가 가져올 셋)만 `legacy\`에 남았고 작업공간과 gate 밖이다. 나머지는 3단계 끝에 지웠다(원천은 태그 `pre-pivot`).
+지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다. 나머지는 단계마다 계약과 함께 들어온다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 3단계 끝에 지웠고, 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔다. `legacy\` 폴더는 7단계에 없어졌다(원천은 태그 `pre-pivot`).
 
 ## 3. 의존 규칙
 
