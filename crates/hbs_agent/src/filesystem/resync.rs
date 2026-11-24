@@ -1,4 +1,4 @@
-//! T047: no existing file is ever opened for data writes. Removal and creation
+//! Copy resynchronization: no existing file is ever opened for data writes. Removal and creation
 //! are separate, handle-anchored operations; a collision between them fails.
 use super::*;
 use crate::workspace::ManagedAttachment;

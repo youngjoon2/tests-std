@@ -172,7 +172,24 @@ impl ReviewSnapshot {
                             (&proposal.base, c.before)
                         };
                         if let Some(raw) = document.text(range) {
-                            text.push_str(raw);
+                            let paired = if side {
+                                proposal.base.text(c.before)
+                            } else {
+                                proposal.target.text(c.after)
+                            };
+                            if paired
+                                .is_some_and(|other| other != raw && other.lines().eq(raw.lines()))
+                            {
+                                for ch in raw.chars() {
+                                    match ch {
+                                        '\r' => text.push('␍'),
+                                        '\n' => text.push_str("␊\n"),
+                                        _ => text.push(ch),
+                                    }
+                                }
+                            } else {
+                                text.push_str(raw);
+                            }
                         }
                     }
                     SharedString::from(text)

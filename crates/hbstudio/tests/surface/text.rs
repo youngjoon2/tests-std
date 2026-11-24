@@ -212,6 +212,7 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
     assert_eq!(ui_state_load_text(&UiStateLoad::Missing), None);
     assert_eq!(
         ui_state_load_text(&UiStateLoad::Loaded(hbs_workspace::UiState {
+            conversation_choices: Default::default(),
             layout: None,
             layout_rejected: None,
             recent_folders: Vec::new(),

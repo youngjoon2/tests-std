@@ -96,7 +96,7 @@ pub use errors::{
 };
 pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
 pub use form::author::{
-    AuthorChoice, AuthorField, AuthorIssue, AuthorOp, AuthorSource, AuthorValue,
+    AuthorChoice, AuthorField, AuthorIssue, AuthorLimit, AuthorOp, AuthorSource, AuthorValue,
 };
 pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
@@ -144,9 +144,10 @@ pub use settings::{
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{
-    RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState, UI_STATE_FILE, UI_STATE_MAX_BYTES,
-    UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure,
-    UiStateStore, UiStateTextError, UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
+    AgentChoices, ConversationChoices, RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState,
+    UI_STATE_FILE, UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault,
+    UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError, UiStateWriteFailure,
+    ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};
 

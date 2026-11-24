@@ -12,7 +12,7 @@ pub fn load_snapshot(path: &Path) -> io::Result<Snapshot> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "snapshot path must be absolute",
+            "absolute_snapshot_path_required",
         ));
     }
     let file = File::open(path)?;
@@ -20,7 +20,7 @@ pub fn load_snapshot(path: &Path) -> io::Result<Snapshot> {
     if !metadata.is_file() || metadata.len() > SNAPSHOT_BYTES as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "snapshot is not a regular file within the size bound",
+            "snapshot_file_type_or_size",
         ));
     }
     let mut bytes = Vec::new();
@@ -37,19 +37,18 @@ pub enum LaunchArgsError {
 impl fmt::Display for LaunchArgsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Shape => "expected exactly: --snapshot <absolute-path>",
-            Self::AbsolutePathRequired => "snapshot path must be absolute",
+            Self::Shape => {
+                return write!(
+                    f,
+                    "expected exactly: {} <absolute-path>",
+                    hbs_wire::knowledge::SNAPSHOT_ARG
+                );
+            }
+            Self::AbsolutePathRequired => "absolute_snapshot_path_required",
         })
     }
 }
 impl std::error::Error for LaunchArgsError {}
-
-pub fn server_args(path: &Path) -> Result<Vec<OsString>, LaunchArgsError> {
-    if !path.is_absolute() {
-        return Err(LaunchArgsError::AbsolutePathRequired);
-    }
-    Ok(vec!["--snapshot".into(), path.as_os_str().to_owned()])
-}
 
 /// Arguments excluding argv[0]; the executable location is the caller's job.
 pub fn parse_server_args(
@@ -58,10 +57,14 @@ pub fn parse_server_args(
     let mut args = args.into_iter();
     let flag = args.next();
     let path = args.next().ok_or(LaunchArgsError::Shape)?;
-    if flag.as_deref() != Some(std::ffi::OsStr::new("--snapshot")) || args.next().is_some() {
+    if flag.as_deref() != Some(std::ffi::OsStr::new(hbs_wire::knowledge::SNAPSHOT_ARG))
+        || args.next().is_some()
+    {
         return Err(LaunchArgsError::Shape);
     }
     let path = PathBuf::from(path);
-    server_args(&path)?;
+    if !path.is_absolute() {
+        return Err(LaunchArgsError::AbsolutePathRequired);
+    }
     Ok(path)
 }

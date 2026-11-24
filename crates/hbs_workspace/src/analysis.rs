@@ -1441,6 +1441,18 @@ impl ReviewContext {
         before: &hbs_text::TextDocument,
         after: &hbs_text::TextDocument,
     ) -> Result<hbs_plan::impact::PlanImpact, LayerReason> {
+        self.compare_inputs(root, root_document, path, before, after)
+            .map(|(impact, _)| impact)
+    }
+    /// Comparison and the ordered digests to which its after-side file indices refer.
+    pub fn compare_inputs(
+        &self,
+        root: &Path,
+        root_document: &hbs_text::TextDocument,
+        path: &Path,
+        before: &hbs_text::TextDocument,
+        after: &hbs_text::TextDocument,
+    ) -> Result<(hbs_plan::impact::PlanImpact, Vec<hbs_schema::Digest>), LayerReason> {
         let other = self.dirty_inputs(path);
         let bind = |candidate: &hbs_text::TextDocument| {
             let mut reader = self.beside.reader();
@@ -1468,7 +1480,7 @@ impl ReviewContext {
         let (old, before_profile) = bind(before)?;
         let (new, after_profile) = bind(after)?;
         if root != path && old == new {
-            return Ok(hbs_plan::impact::PlanImpact::default());
+            return Ok((hbs_plan::impact::PlanImpact::default(), vec![]));
         }
         let registry = &self.ready.snapshot().registry;
         let mut impact = hbs_plan::impact::compare_plans(
@@ -1491,7 +1503,7 @@ impl ReviewContext {
             after,
             kind_of(path) == FileKind::Test,
         );
-        Ok(impact)
+        Ok((impact, new.files().to_vec()))
     }
 }
 

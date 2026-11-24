@@ -154,6 +154,7 @@ fn closing_during_a_prior_layout_write_waits_for_the_final_session(cx: &mut Test
         store.update(cx, |store, cx| {
             store.save(
                 hbs_workspace::UiState {
+                    conversation_choices: Default::default(),
                     layout: None,
                     layout_rejected: None,
                     recent_folders: Vec::new(),

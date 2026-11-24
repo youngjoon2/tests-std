@@ -306,22 +306,29 @@ impl Documents {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
-        if base != current {
-            return Err(EditFailure::StaleBase { base, current });
-        }
-        // An empty list changes no byte (`hbs_text.md` 4.2, 5).
-        let Some((first, rest)) = patches.split_first() else {
-            return Ok(Arc::clone(&entry.snapshot));
-        };
         let before = entry.buffer.snapshot();
         let outcome = if merge == EditMerge::WithPrevious && entry.joinable {
-            entry.buffer.apply_merged(patches)
+            if base != current {
+                return Err(EditFailure::StaleBase { base, current });
+            }
+            entry
+                .buffer
+                .apply_merged(patches)
+                .map_err(EditFailure::Text)?
         } else {
-            entry.buffer.apply(patches)
+            entry.buffer.apply_at(base, patches).map_err(|e| match e {
+                hbs_text::ReviewedEditError::Stale { expected, current } => {
+                    EditFailure::StaleBase {
+                        base: expected,
+                        current,
+                    }
+                }
+                hbs_text::ReviewedEditError::Patch(cause) => EditFailure::Text(cause),
+            })?
         };
-        if !changed(outcome)? {
-            return Ok(Arc::clone(&entry.snapshot));
-        }
+        let Some((first, rest)) = patches.split_first().filter(|_| outcome.changed) else {
+            return Ok(entry.snapshot.clone());
+        };
         let after = entry.buffer.snapshot();
         let span = edit_span(first, rest, before.as_bytes().len(), after.as_bytes().len());
         entry.joinable = true;

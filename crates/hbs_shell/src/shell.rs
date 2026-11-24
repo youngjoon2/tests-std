@@ -13,8 +13,9 @@ use crate::{
 };
 use crate::{
     keymap::{
-        CloseTab, NextRegion, NextTab, OpenMenu, OpenSettings, PreviousRegion, PreviousTab,
-        RunRerun, RunStart, RunStop, SaveTab, ShowProblems, ToggleFileFinder, TogglePalette,
+        CloseTab, NextRegion, NextTab, OpenMenu, OpenReview, OpenSettings, PreviousRegion,
+        PreviousTab, RunRerun, RunStart, RunStop, SaveTab, ShowProblems, ToggleFileFinder,
+        TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::MenuCallback,
@@ -1216,6 +1217,9 @@ impl Render for Shell {
                     this.command_key(RUN_RERUN, window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &OpenReview, window, cx| {
+                this.command_key("hbstudio.panel.review", window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
                 this.command_key(PROBLEMS_SHOW, window, cx)
             }));

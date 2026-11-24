@@ -26,10 +26,6 @@ use std::{
 mod review;
 pub(super) const CONVERSATION: &str = "hbstudio.panel.conversation";
 pub(super) const REVIEW: &str = "hbstudio.panel.review";
-pub(super) const COMMANDS: [(&str, &str); 2] = [
-    (CONVERSATION, "Conversation: Open"),
-    (REVIEW, "Review: Open changes"),
-];
 
 #[derive(Clone)]
 struct Target {
@@ -60,7 +56,7 @@ impl Target {
             _ => Ok(None),
         }
     }
-    fn choice(&self) -> AttachmentChoice {
+    fn choice(&self, revision: Option<hbs_text::Revision>) -> AttachmentChoice {
         AttachmentChoice {
             id: self.id,
             name: self.name.clone(),
@@ -69,6 +65,7 @@ impl Target {
                 ReviewKind::DutProfile | ReviewKind::RedactedBench
             ),
             selected: self.chosen,
+            revision: revision.map(|rev| rev.to_string().into()),
         }
     }
 }
@@ -80,6 +77,10 @@ struct Attached {
 }
 #[derive(Default)]
 pub(super) struct Runtime {
+    pub(super) choices: hbs_workspace::ConversationChoices,
+    provider: Option<hbs_assist::Agent>,
+    pending_option: Option<(String, String)>,
+    restore: std::collections::VecDeque<(&'static str, (String, String))>,
     peer: Option<Peer>,
     targets: Vec<Target>,
     next: u64,
@@ -87,6 +88,53 @@ pub(super) struct Runtime {
     context: Option<ReviewContext>,
     editing: bool,
     rebasing: Vec<(DocumentId, hbs_text::Revision)>,
+}
+impl Runtime {
+    fn choices_for(&mut self, agent: hbs_assist::Agent) -> &mut hbs_workspace::AgentChoices {
+        match agent {
+            hbs_assist::Agent::Claude => &mut self.choices.claude,
+            hbs_assist::Agent::Codex => &mut self.choices.codex,
+            hbs_assist::Agent::Copilot => &mut self.choices.copilot,
+        }
+    }
+    fn start_config(&mut self, agent: hbs_assist::Agent) {
+        let saved = self.choices_for(agent).clone();
+        self.restore = [("model", saved.model), ("mode", saved.mode)]
+            .into_iter()
+            .filter_map(|(category, item)| item.map(|item| (category, item)))
+            .collect();
+        self.provider = Some(agent);
+        self.pending_option = None;
+    }
+    fn acknowledged_config(&mut self, options: &[hbs_assist::acp::ConfigOption]) {
+        let Some((id, value)) = self.pending_option.take() else {
+            return;
+        };
+        let Some(agent) = self.provider else {
+            return;
+        };
+        if let Some(option) = options.iter().find(|o| o.id == id)
+            && let hbs_assist::acp::ConfigControl::Select { current, .. } = &option.control
+            && current == &value
+        {
+            let saved = self.choices_for(agent);
+            match option.category.as_deref() {
+                Some("model") => saved.model = Some((id, value)),
+                Some("mode") => saved.mode = Some((id, value)),
+                _ => (),
+            }
+        }
+    }
+    fn next_restore(
+        &mut self,
+        options: &[hbs_assist::acp::ConfigOption],
+    ) -> Option<(String, String)> {
+        while let Some((category, (id, value))) = self.restore.pop_front() {
+            if options.iter().any(|o|o.id==id && o.category.as_deref()==Some(category) &&
+                matches!(&o.control,hbs_assist::acp::ConfigControl::Select{current,choices} if current!=&value && choices.iter().any(|c|c.value==value))) {return Some((id,value));}
+        }
+        None
+    }
 }
 fn attach_kind(path: &Path) -> Option<ReviewKind> {
     Some(match kind_of(path) {
@@ -230,6 +278,10 @@ impl Assembly {
     ) -> Result<hbs_assist::Line, HostMessage> {
         agent.resolve(self.agent_inputs(cx)).map_err(|e| match e {
             hbs_assist::LaunchUnavailable::Input(why) => why,
+            hbs_assist::LaunchUnavailable::CodexCliExtension => HostMessage::new(Caption::new(
+                "Codex CLI requires an .exe file",
+                "Codex CLI에는 .exe 파일이 필요함",
+            )),
             hbs_assist::LaunchUnavailable::InvalidMeta(raw) => HostMessage::detail(
                 Caption::new("invalid agent session options", "에이전트 세션 선택지 오류"),
                 &raw,
@@ -313,7 +365,9 @@ impl Assembly {
             }
             ConversationAction::Submit(text) => self.submit_chat(text.clone(), cx)?,
             ConversationAction::SetOption(id, value) => {
-                self.send_chat(cx, PeerCommand::Configure(id.clone(), value.clone()))?
+                self.send_chat(cx, PeerCommand::Configure(id.clone(), value.clone()))?;
+                self.assist.restore.clear();
+                self.assist.pending_option = Some((id.clone(), value.clone()));
             }
             ConversationAction::CancelTurn => {
                 if let Some(turn) = model.read(cx).active_turn() {
@@ -415,6 +469,7 @@ impl Assembly {
         let Some(line) = model.update(cx, |m, cx| m.accept_launch(t, cx)) else {
             return Ok(());
         };
+        self.assist.start_config(line.details.agent);
         let mut bound = BTreeMap::new();
         let station = self.models.station.read(cx).snapshot();
         let selection = self.models.context.read(cx).snapshot();
@@ -561,7 +616,15 @@ impl Assembly {
                         .assist
                         .targets
                         .iter()
-                        .map(Target::choice)
+                        .map(|t| {
+                            t.choice(
+                                s.models
+                                    .documents
+                                    .read(cx)
+                                    .snapshot(t.doc)
+                                    .map(|d| d.revision),
+                            )
+                        })
                         .collect::<Vec<_>>()
                         .into();
                     s.in_main_window(cx, |_, w, cx| {
@@ -579,7 +642,22 @@ impl Assembly {
                 .targets
                 .iter()
                 .filter(|t| t.chosen)
-                .map(Target::choice)
+                .map(|t| {
+                    let captured = self
+                        .assist
+                        .selected
+                        .iter()
+                        .find(|a| a.target.id == t.id)
+                        .map(|a| a.base.revision);
+                    let revision = captured.or_else(|| {
+                        self.models
+                            .documents
+                            .read(cx)
+                            .snapshot(t.doc)
+                            .map(|d| d.revision)
+                    });
+                    t.choice(revision)
+                })
                 .collect();
             panel.update(cx, |p, cx| p.attachment_labels(list, cx));
         }
@@ -657,6 +735,7 @@ impl Assembly {
                         },
                     )?;
                     s.assist.selected = selected;
+                    s.refresh_chips(cx);
                     s.assist.context = Some(context);
                     Ok(())
                 });
@@ -677,6 +756,13 @@ impl Assembly {
         .detach();
         Ok(())
     }
+    fn restore_chat_option(&mut self, choice: Option<(String, String)>, cx: &mut Context<Self>) {
+        if let Some((id, value)) = choice
+            && let Err(reason) = self.send_chat(cx, PeerCommand::Configure(id, value))
+        {
+            self.chat_notice(reason, cx);
+        }
+    }
     fn peer_event(&mut self, t: &LaunchTicket, event: PeerEvent, cx: &mut Context<Self>) {
         let m = self.models.assist.clone();
         if !m.read(cx).owns_session(t) {
@@ -693,13 +779,23 @@ impl Assembly {
             return;
         }
         match event {
-            PeerEvent::Opened { session, options } => m.update(cx, |m, cx| {
-                m.opened(t, cx);
-                m.configuration(t, options, cx);
-                m.note(Caption::new("Session", "세션"), session, cx);
-            }),
+            PeerEvent::Opened { session, options } => {
+                let restore = self
+                    .assist
+                    .next_restore(options.as_deref().unwrap_or_default());
+                m.update(cx, |m, cx| {
+                    m.opened(t, cx);
+                    m.configuration(t, options, cx);
+                    m.note(Caption::new("Session", "세션"), session, cx);
+                });
+                self.restore_chat_option(restore, cx);
+            }
             PeerEvent::Config(options) => {
+                let declared = options.as_deref().unwrap_or_default();
+                self.assist.acknowledged_config(declared);
+                let restore = self.assist.next_restore(declared);
                 m.update(cx, |m, cx| m.configuration(t, options, cx));
+                self.restore_chat_option(restore, cx);
             }
             PeerEvent::Display(turn, event) => m.update(cx, |m, cx| {
                 if let Some(turn) = turn {
@@ -709,7 +805,10 @@ impl Assembly {
                 }
             }),
             PeerEvent::TurnFailed(turn, e) => m.update(cx, |m, cx| m.failed_turn(&turn, e, cx)),
-            PeerEvent::Notice(e) => self.chat_notice(e, cx),
+            PeerEvent::Notice(e) => {
+                self.assist.pending_option = None;
+                self.chat_notice(e, cx);
+            }
             PeerEvent::Finished(turn, report) => self.finish_chat(turn, *report, cx),
             PeerEvent::Closed(errors) => {
                 self.assist.peer = None;
@@ -729,5 +828,54 @@ impl Assembly {
                 self.check_quit(cx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod remembered_tests {
+    use super::*;
+    use hbs_assist::acp::{ConfigChoice, ConfigControl, ConfigOption};
+    #[test]
+    fn reopening_an_agent_offers_only_still_declared_acknowledged_model_and_mode_choices() {
+        let option = |id: &str, kind: &str, current: &str| ConfigOption {
+            id: id.into(),
+            category: Some(kind.into()),
+            name: id.into(),
+            description: None,
+            control: ConfigControl::Select {
+                current: current.into(),
+                choices: ["a", "b"]
+                    .into_iter()
+                    .map(|v| ConfigChoice {
+                        value: v.into(),
+                        name: v.into(),
+                        description: None,
+                        group: None,
+                    })
+                    .collect(),
+            },
+        };
+        let mut state = Runtime::default();
+        state.start_config(hbs_assist::Agent::Codex);
+        let ack = [option("m", "model", "b"), option("s", "mode", "a")];
+        state.pending_option = Some(("m".into(), "b".into()));
+        state.acknowledged_config(&ack);
+        state.pending_option = Some(("s".into(), "a".into()));
+        state.acknowledged_config(&ack);
+        state.pending_option = Some(("m".into(), "a".into()));
+        state.acknowledged_config(&ack);
+        state.start_config(hbs_assist::Agent::Claude);
+        assert!(state.next_restore(&ack).is_none());
+        state.start_config(hbs_assist::Agent::Codex);
+        assert_eq!(
+            state.next_restore(&[option("m", "model", "a"), option("s", "mode", "b")]),
+            Some(("m".into(), "b".into()))
+        );
+        assert!(state.next_restore(&[]).is_none());
+        state.start_config(hbs_assist::Agent::Codex);
+        assert_eq!(
+            state.next_restore(&[option("m", "other", "a"), option("s", "mode", "b")]),
+            Some(("s".into(), "a".into()))
+        );
     }
 }

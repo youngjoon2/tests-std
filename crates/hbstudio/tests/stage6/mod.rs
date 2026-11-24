@@ -17,8 +17,27 @@ fn send(h: &mut AppHarness, p: &Entity<ConversationPanel>, e: Chat) {
 async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     cx: &mut TestAppContext,
 ) {
-    if hbs_testkit::supervise(
+    review_scenario(
+        cx,
+        Agent::Copilot,
         "stage6::a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation",
+    )
+    .await;
+}
+#[gpui::test]
+async fn codex_confirmation_matches_the_actual_child_arguments_and_environment(
+    cx: &mut TestAppContext,
+) {
+    review_scenario(
+        cx,
+        Agent::Codex,
+        "stage6::codex_confirmation_matches_the_actual_child_arguments_and_environment",
+    )
+    .await;
+}
+async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
+    if hbs_testkit::supervise(
+        case,
         hbs_testkit::Limits {
             case: Duration::from_secs(65),
             reap: Duration::from_secs(15),
@@ -35,13 +54,21 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     fs::copy(built.join("hbs-peer.exe"), &agent).unwrap();
     fs::copy(
         built.join("hbs_knowledge_mcp.exe"),
-        scratch.root().join("install/hbs_knowledge_mcp.exe"),
+        scratch.root().join("install").join("hbs_knowledge_mcp.exe"),
     )
     .unwrap();
-    scratch.write(
-        &scratch.settings_file(),
-        format!("copilot_path = '{}'\n", agent.display()).as_bytes(),
+    let entry = scratch.root().join("example-env-probe.js");
+    let cli = scratch.root().join("example-cli.exe");
+    scratch.write(&entry, b"test-only argument");
+    scratch.write(&cli, b"test-only path");
+    let settings = format!(
+        "copilot_path = '{}'\ncodex_node_path = '{}'\ncodex_entry_path = '{}'\ncodex_cli_path = '{}'\n",
+        agent.display(),
+        agent.display(),
+        entry.display(),
+        cli.display()
     );
+    scratch.write(&scratch.settings_file(), settings.as_bytes());
     scratch.write(
         &hbs_testkit::peer::script_path(&agent),
         include_bytes!("../../../../fixtures/s6/scenario/review.script"),
@@ -100,9 +127,9 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
             .unwrap()
     });
     assert!(!hbs_testkit::peer::journal_path(&agent).exists());
-    send(&mut h, &panel, Chat::Choose(Agent::Copilot));
-    let ticket = model.read_with(&h.cx, |m, _| match &m.conversation().phase {
-        Phase::Confirm { ticket, .. } => ticket.clone(),
+    send(&mut h, &panel, Chat::Choose(selected));
+    let (ticket, preview) = model.read_with(&h.cx, |m, _| match &m.conversation().phase {
+        Phase::Confirm { ticket, preview } => (ticket.clone(), preview.clone()),
         other => panic!("{other:?}"),
     });
     assert!(!hbs_testkit::peer::journal_path(&agent).exists());
@@ -142,7 +169,7 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     model
         .condition::<AssistEvent>(&h.cx, |m, _| !m.conversation().permissions.is_empty())
         .await;
-    let root = scratch.root().join("local/conversations");
+    let root = scratch.root().join("local").join("conversations");
     let session = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
     let copy = session.join("edits/example.hbt");
     assert_eq!(fs::read(&copy).unwrap(), BEFORE);
@@ -223,6 +250,12 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     crate::scenario::focus_view(&mut h, id);
     crate::scenario::press(&mut h, "f4");
     h.settle();
+    crate::scenario::press(&mut h, "escape");
+    h.settle();
+    assert!(h.read(|a, _| a.run_settings().is_none()));
+    crate::scenario::focus_view(&mut h, id);
+    crate::scenario::press(&mut h, "f4");
+    h.settle();
     let dialog = h.read(|a, _| a.run_settings().unwrap());
     dialog
         .update(&mut h.cx, |v, cx| {
@@ -267,11 +300,112 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
         "session directories must be reaped"
     );
     let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&agent)).unwrap();
-    assert!(journal.contains("session/prompt"));
-    assert!(journal.contains("selected"));
-    assert!(journal.contains("hbs_knowledge_mcp.exe"));
+    assert_eq!(Path::new(preview.executable.as_ref()), agent);
+    let args: Vec<_> = journal
+        .lines()
+        .filter_map(|l| l.strip_prefix(hbs_testkit::peer::JOURNAL_ARG_PREFIX))
+        .collect();
+    assert_eq!(
+        args,
+        preview
+            .arguments
+            .iter()
+            .map(|a| a.as_str())
+            .collect::<Vec<_>>()
+    );
+    let vars: Vec<_> = journal
+        .lines()
+        .filter_map(|l| l.strip_prefix("# env "))
+        .collect();
+    assert_eq!(
+        vars,
+        preview
+            .options
+            .iter()
+            .map(|a| a.as_str())
+            .collect::<Vec<_>>()
+    );
+    if selected == Agent::Codex {
+        assert_eq!(args, [entry.to_str().unwrap()]);
+        assert_eq!(vars.len(), 2);
+    } else {
+        assert_eq!(args, ["--acp"]);
+    }
+    // Windows paths cannot contain a quote or a control character in these fixtures.
+    let quoted = |p: &Path| format!("\"{}\"", p.to_str().unwrap().replace('\\', "\\\\"));
+    let expected = include_str!("../../../../fixtures/s6/scenario/review.script")
+        .replace("%EDIT_DIR%", &quoted(&session.join("edits")))
+        .replace(
+            "%SNAPSHOT%",
+            &quoted(&session.join("knowledge").join("snapshot.json")),
+        )
+        .replace(
+            "%SERVER%",
+            &quoted(&scratch.root().join("install").join("hbs_knowledge_mcp.exe")),
+        );
+    assert_eq!(
+        journal
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .collect::<Vec<_>>(),
+        expected
+            .lines()
+            .filter_map(|l| l.strip_prefix("> "))
+            .collect::<Vec<_>>()
+    );
     drop(h);
     scratch.finish();
 }
 
 mod author;
+
+#[test]
+fn a_conversation_keeps_its_first_knowledge_snapshot_after_disk_replacement() {
+    let limits = hbs_testkit::Limits {
+        case: Duration::from_secs(30),
+        reap: Duration::from_secs(5),
+    };
+    if hbs_testkit::supervise(
+        "stage6::a_conversation_keeps_its_first_knowledge_snapshot_after_disk_replacement",
+        limits,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let scratch = ScratchApp::new("knowledge-snapshot");
+    let snapshot = scratch.root().join("conversation-snapshot.json");
+    scratch.write(
+        &snapshot,
+        include_bytes!("../../../../fixtures/s6/knowledge/snapshot-v2.json"),
+    );
+    let exe = std::env::current_exe().unwrap();
+    let server = exe
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .join("hbs_knowledge_mcp.exe");
+    let mut child = hbs_testkit::start_bounded(
+        &server,
+        &["--snapshot".into(), snapshot.as_os_str().into()],
+        scratch.root(),
+        b"",
+        limits,
+    );
+    let script = include_str!("../../../../fixtures/s6/knowledge/read-only-v2.jsonl");
+    for (i, line) in script.lines().take(5).enumerate() {
+        let request = format!("{line}\n");
+        child.write(request.as_bytes());
+        if i == 2 {
+            continue;
+        }
+        let first = child.read_line();
+        if i == 4 {
+            assert!(String::from_utf8_lossy(&first).contains("850 rpm"));
+            scratch.write(&snapshot, b"changed after initialization");
+            child.write(request.as_bytes());
+            assert_eq!(child.read_line(), first);
+        }
+    }
+    child.close_input();
+    assert_eq!(child.finish().exit_code, Some(0));
+}

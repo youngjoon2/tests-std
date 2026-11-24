@@ -44,9 +44,32 @@ pub struct SessionState {
     pub active: Option<Arc<Path>>,
 }
 
+/// Last acknowledged ACP choices for a provider. Identifiers and values are opaque peer text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentChoices {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<(String, String)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<(String, String)>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConversationChoices {
+    #[serde(skip_serializing_if = "is_default")]
+    pub claude: AgentChoices,
+    #[serde(skip_serializing_if = "is_default")]
+    pub codex: AgentChoices,
+    #[serde(skip_serializing_if = "is_default")]
+    pub copilot: AgentChoices,
+}
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    v == &T::default()
+}
 /// What the app keeps between starts. Never unsaved text ([ux 2.1.1]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiState {
+    pub conversation_choices: Box<ConversationChoices>,
     /// The shell's layout text (`hbs_shell::layout_to_text`), opaque here.
     pub layout: Option<String>,
     /// A layout text the shell refused at the start, kept unchanged and written back with
@@ -420,6 +443,7 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
         }),
     };
     let text = TextV1 {
+        conversation_choices: (*state.conversation_choices).clone(),
         version: UI_STATE_VERSION,
         layout: state.layout.clone(),
         layout_rejected: state.layout_rejected.clone(),
@@ -456,6 +480,7 @@ pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
     }
     let text: TextV1 = serde_json::from_slice(bytes).map_err(|error| malformed(&error))?;
     Ok(UiState {
+        conversation_choices: Box::new(text.conversation_choices),
         layout: text.layout,
         layout_rejected: text.layout_rejected,
         recent_folders: text.recent_folders.into_iter().map(path_of).collect(),
@@ -495,6 +520,8 @@ struct VersionProbe {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TextV1 {
+    #[serde(default, skip_serializing_if = "is_default")]
+    conversation_choices: ConversationChoices,
     version: u32,
     #[serde(deserialize_with = "present")]
     layout: Option<String>,

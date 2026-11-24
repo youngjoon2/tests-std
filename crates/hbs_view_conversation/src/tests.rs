@@ -161,3 +161,73 @@ fn unavailable_paths_and_vendor_login_have_a_painted_reason_in_both_languages() 
         });
     }
 }
+
+#[test]
+fn permission_keys_use_the_focused_card_when_two_requests_are_pending() {
+    let mut app = TestAppContext::single();
+    app.update(install_keymap);
+    let model = app.new(Assist::new);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE\example.exe").into()),
+            codex: Err(()),
+            copilot: Err(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    let (first, second) = model.update(&mut app, |m, cx| {
+        let ticket = m.ask_to_launch(line, cx).unwrap();
+        m.accept_launch(&ticket, cx).unwrap();
+        m.opened(&ticket, cx);
+        let turn = m.begin_prompt("example".into(), cx).unwrap();
+        let mut decoder = hbs_assist::acp::ReplayDecoder::new("example".into());
+        let requests = include_str!("../../../fixtures/s6/acp/two-cards.jsonl");
+        for request in requests.lines() {
+            let event = decoder.event(request).unwrap();
+            m.observe_turn(
+                &turn,
+                &hbs_assist::acp::DisplayEvent::decode(Arc::new(event)),
+                cx,
+            );
+        }
+        let frame = m.conversation();
+        (frame.permissions[0].token, frame.permissions[1].token)
+    });
+    let window = app.open_window(size(px(640.), px(720.)), move |w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        ConversationPanel::new(model, look, w, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    let decisions = Rc::new(RefCell::new(Vec::new()));
+    cx.update(|w, cx| {
+        let out = decisions.clone();
+        panel.update(cx, |_, cx| {
+            cx.subscribe(
+                &panel,
+                move |_, _, event: &ConversationAction, _| match event {
+                    ConversationAction::Reject(token) => out.borrow_mut().push((*token, None)),
+                    ConversationAction::Select(token, id) => {
+                        out.borrow_mut().push((*token, Some(id.clone())))
+                    }
+                    _ => (),
+                },
+            )
+            .detach()
+        });
+        panel.read(cx).permission_focus[&second][0]
+            .clone()
+            .focus(w, cx);
+    });
+    key(&mut cx, "shift-alt-a");
+    cx.update(|w, cx| {
+        panel.read(cx).permission_focus[&first][0]
+            .clone()
+            .focus(w, cx)
+    });
+    key(&mut cx, "shift-alt-x");
+    assert_eq!(
+        *decisions.borrow(),
+        [(second, Some("yes".into())), (first, None)]
+    );
+}

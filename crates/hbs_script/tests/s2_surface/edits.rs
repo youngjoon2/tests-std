@@ -1185,3 +1185,41 @@ fn an_authored_empty_step_keeps_its_diagnostic_until_its_first_child() {
     assert!(parse(&c).diagnostics.is_empty());
     assert_eq!(c.as_bytes(), b"test Draft\n  step Add\n    wait 5 ms\n");
 }
+
+#[test]
+fn a_bom_only_root_has_the_same_inserted_line_and_undo_as_an_empty_document() {
+    for position in [ChildPlace::First, ChildPlace::Last] {
+        let source = TextDocument::parse(b"\xef\xbb\xbf").unwrap();
+        let addition = edit(
+            &source,
+            &parse(&source),
+            &EditOp::InsertRoot {
+                at: position,
+                text: "uses supply main".into(),
+            },
+        )
+        .unwrap();
+        let mut buffer = hbs_text::TextBuffer::new(source);
+        buffer.apply(&addition.patches).unwrap();
+        assert_eq!(
+            buffer.snapshot().as_bytes(),
+            b"\xef\xbb\xbfuses supply main\n"
+        );
+        buffer.undo().unwrap();
+        assert_eq!(buffer.snapshot().as_bytes(), b"\xef\xbb\xbf");
+    }
+}
+#[test]
+fn moving_a_middle_sibling_down_preserves_every_other_byte() {
+    let doc = TextDocument::parse(
+        b"test T\r\n  wait 1 ms\r\n  wait 2 ms\r\n  wait 3 ms\r\n  wait 4 ms\r\n",
+    )
+    .unwrap();
+    let change = hbs_script::move_sibling(&doc, &parse(&doc), id(&doc, 3), false).unwrap();
+    let mut buffer = hbs_text::TextBuffer::new(doc);
+    buffer.apply(&change.patches).unwrap();
+    assert_eq!(
+        buffer.snapshot().as_bytes(),
+        b"test T\r\n  wait 1 ms\r\n  wait 3 ms\r\n  wait 2 ms\r\n  wait 4 ms\r\n"
+    );
+}

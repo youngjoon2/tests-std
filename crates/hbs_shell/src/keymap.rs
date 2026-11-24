@@ -19,6 +19,7 @@ actions!(
         RunStop,
         RunRerun,
         ShowProblems,
+        OpenReview,
         MakeSafe
     ]
 );
@@ -51,6 +52,7 @@ pub enum ShellAction {
     RunRerun,
     /// Runs the registrant's command `PROBLEMS_SHOW` (contract 55).
     ShowProblems,
+    OpenReview,
     /// Requests the connected bench safety sequence from either application window.
     MakeSafe,
 }
@@ -61,7 +63,7 @@ pub enum ShellAction {
 /// last four: start, stop and the last run again (the key table of reference 2.11) and the
 /// problems (reference 19.5); each runs a registrant's command. Adding a key is a contract
 /// change.
-pub const KEYMAP: [(&str, ShellAction); 17] = [
+pub const KEYMAP: [(&str, ShellAction); 18] = [
     ("ctrl-alt-right", ShellAction::NextRegion),
     ("ctrl-alt-left", ShellAction::PreviousRegion),
     ("ctrl-alt-m", ShellAction::OpenMenu),
@@ -79,6 +81,7 @@ pub const KEYMAP: [(&str, ShellAction); 17] = [
     ("ctrl-shift-f5", ShellAction::RunRerun),
     ("ctrl-shift-m", ShellAction::ShowProblems),
     ("ctrl-shift-f12", ShellAction::MakeSafe),
+    ("ctrl-shift-r", ShellAction::OpenReview),
 ];
 /// The unmodified keys the shell keeps for the debugger: a key here is the whole key, so
 /// `shift-f5` and `ctrl-shift-f5` are not reserved (contract 55, `hbs_shell.md` 55.3).
@@ -101,6 +104,7 @@ pub fn install_keymap(cx: &mut App) {
         ShellAction::RunStop => KeyBinding::new(key, RunStop, Some("Shell")),
         ShellAction::RunRerun => KeyBinding::new(key, RunRerun, Some("Shell")),
         ShellAction::MakeSafe => KeyBinding::new(key, MakeSafe, Some("Shell || HbsSettings")),
+        ShellAction::OpenReview => KeyBinding::new(key, OpenReview, Some("Shell")),
         ShellAction::ShowProblems => KeyBinding::new(key, ShowProblems, Some("Shell")),
     }));
 }

@@ -3,27 +3,43 @@ use hbs_text::TextDocument;
 use hbs_wire::knowledge::{Bindings, Snapshot, calculation, mcp::Fault};
 use serde_json::json;
 
-const TEXT_BYTES: usize = 2_097_152;
-const LINE_BYTES: usize = 65_536;
-
+// Limit for one decoded tool argument inside a contract-10 frame.
+const TEXT_BYTES: usize = hbs_rpc::MAX_LINE_BYTES / 2;
+use hbs_files::TEXT_INPUT_LINE_MAX;
+use hbs_wire::knowledge::mcp;
 pub(super) fn query(
     s: &Snapshot,
     b: &Bindings,
     text: &str,
     include_plan: bool,
-) -> Result<String, Fault> {
+) -> Result<serde_json::Value, Fault> {
     if text.len() > TEXT_BYTES {
-        return Err(Fault::new(-32013, "Test text exceeds byte limit").detail(json!(TEXT_BYTES)));
+        return Ok(mcp::tool_error(
+            "text_byte_limit",
+            json!([text.len(), TEXT_BYTES]),
+        ));
     }
-    let doc = TextDocument::parse(text.as_bytes())
-        .map_err(|e| Fault::invalid().detail(json!(format!("{e:?}"))))?;
+    let doc = match TextDocument::parse(text.as_bytes()) {
+        Ok(doc) => doc,
+        Err(hbs_text::TextError::InvalidUtf8 {
+            valid_up_to,
+            error_len,
+        }) => {
+            return Ok(mcp::tool_error(
+                "invalid_utf8",
+                json!([valid_up_to, error_len]),
+            ));
+        }
+    };
     if let Some(line) = doc
         .lines()
         .iter()
-        .find(|l| l.content.end - l.content.start > LINE_BYTES)
+        .find(|l| l.content.end - l.content.start > TEXT_INPUT_LINE_MAX)
     {
-        return Err(Fault::new(-32013, "Test line exceeds byte limit")
-            .detail(json!([line.number, LINE_BYTES])));
+        return Ok(mcp::tool_error(
+            "line_byte_limit",
+            json!([line.number, TEXT_INPUT_LINE_MAX]),
+        ));
     }
     let source = hbs_files::digest(text.as_bytes());
     let script = hbs_script::parse(&doc);
@@ -37,7 +53,7 @@ pub(super) fn query(
         .filter(|name| b.profile.as_ref().is_none_or(|p| p.name != *name))
         .map(|name| Listed::NotLoaded {
             name,
-            reason: "Profile outside this conversation snapshot".into(),
+            reason: "profile_outside_snapshot".into(),
         })
         .collect::<Vec<_>>();
     let plan = hbs_plan::build(&PlanInput {
@@ -47,5 +63,10 @@ pub(super) fn query(
         listed: &listed,
         pack_groups: &[],
     });
-    calculation::response(s, &b.unavailable, &doc, &plan, &source, include_plan)
+    Ok(
+        match calculation::response(s, &b.unavailable, &doc, &plan, &source, include_plan) {
+            Ok(text) => mcp::content(text),
+            Err(fault) => mcp::tool_error(fault.message, fault.detail),
+        },
+    )
 }

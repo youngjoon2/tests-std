@@ -4,7 +4,7 @@ use super::*;
 use hbs_rpc::Message;
 
 #[test]
-fn hand_turn_retains_speaker_content_and_rejects_execute_even_with_a_permission_card() {
+fn hand_turn_retains_speaker_content_and_serializes_the_named_execute_refusal() {
     let mut lines = include_str!("../../../../fixtures/s6/acp/turn-v1.jsonl").lines();
     let init_request = Message::parse(lines.next().unwrap().as_bytes()).unwrap();
     assert_eq!(
@@ -30,7 +30,10 @@ fn hand_turn_retains_speaker_content_and_rejects_execute_even_with_a_permission_
     let refusal = Message::parse(lines.next().unwrap().as_bytes()).unwrap();
     let body: serde_json::Value =
         serde_json::from_str(refusal.field("result").unwrap().get()).unwrap();
-    assert_eq!(body["outcome"]["optionId"], "reject");
+    assert_eq!(
+        hbs_wire::acp::permission_reply(reject_option(&permission).as_deref()),
+        body
+    );
     assert_eq!(
         ReplayDecoder::turn(lines.next().unwrap())
             .unwrap()
@@ -136,5 +139,23 @@ fn scope_updates_replace_only_present_fields_and_expire_with_the_turn() {
     assert_eq!(
         policy::TurnScopes::default().current_denial("example", root),
         Some(Denial::ScopeUnavailable)
+    );
+}
+
+#[test]
+fn a_minimal_initialize_response_has_empty_capabilities_and_claude_strict_meta_is_transmitted() {
+    let minimal = include_str!("../../../../fixtures/s6/acp/minimal-init.json");
+    let init = ReplayDecoder::initialization(minimal).unwrap();
+    assert_eq!(init.capabilities.get(), "{}");
+    let options = SessionOptions {
+        mcp_servers: vec![],
+        meta: Some(
+            hbs_rpc::RawValue::from_string(hbs_wire::acp::CLAUDE_STRICT_META.into()).unwrap(),
+        ),
+    };
+    let body = wire::session_params("example-copy", &options).unwrap();
+    assert_eq!(
+        body.get(),
+        include_str!("../../../../fixtures/s6/acp/claude-session.json")
     );
 }

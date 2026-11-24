@@ -80,7 +80,7 @@ impl Assembly {
             }
             return;
         }
-        if super::assist::COMMANDS.iter().any(|(key, _)| *key == id) {
+        if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
             self.show_assist(id, window, cx);
             return;
         }

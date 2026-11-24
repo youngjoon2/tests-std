@@ -51,7 +51,7 @@ pub(super) fn value(value: serde_json::Value) -> Result<Box<RawValue>, Error> {
     })
 }
 pub(super) fn initialize_params() -> Result<Box<RawValue>, Error> {
-    // ACP v1 initialization; T032 decisions 1, 6. ST-3 constants.
+    // ACP v1 initialization; ST-3 constants.
     value(acp::initialize())
 }
 pub(super) fn session_params(cwd: &str, options: &SessionOptions) -> Result<Box<RawValue>, Error> {
@@ -131,20 +131,24 @@ pub(super) fn initialization(message: Message) -> Result<Initialization, Error> 
                 InvalidKind::InvalidValue,
             ));
         }
-        let capabilities = required(
-            &fields,
-            acp_names::AGENT_CAPABILITIES,
-            acp_names::RESULT_AGENT_CAPABILITIES,
-        )?;
-        if !capabilities.get().starts_with('{') {
-            return Err(invalid(
-                acp_names::RESULT_AGENT_CAPABILITIES,
-                InvalidKind::WrongType,
-            ));
-        }
+        let capabilities = match fields.get(acp_names::AGENT_CAPABILITIES) {
+            Some(raw) if raw.get().starts_with('{') => (*raw).to_owned(),
+            Some(_) => {
+                return Err(invalid(
+                    acp_names::RESULT_AGENT_CAPABILITIES,
+                    InvalidKind::WrongType,
+                ));
+            }
+            None => serde_json::value::to_raw_value(&serde_json::json!({})).map_err(|_| {
+                invalid(
+                    acp_names::RESULT_AGENT_CAPABILITIES,
+                    InvalidKind::InvalidValue,
+                )
+            })?,
+        };
         Ok(Initialization {
             response: message.clone(),
-            capabilities: capabilities.to_owned(),
+            capabilities,
             agent_info: fields.get(acp_names::AGENT_INFO).map(|v| (*v).to_owned()),
             auth_methods: fields.get(acp_names::AUTH_METHODS).map(|v| (*v).to_owned()),
         })

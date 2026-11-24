@@ -616,6 +616,7 @@ impl<'a> View<'a> {
             return Err(EditRefusal::NotOneLine);
         }
         let place = match at {
+            ChildPlace::First | ChildPlace::Last if self.document.as_str() == "\u{feff}" => 0,
             ChildPlace::First => self
                 .entries
                 .iter()

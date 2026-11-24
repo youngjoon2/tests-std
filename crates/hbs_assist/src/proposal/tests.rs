@@ -358,3 +358,21 @@ fn selecting_only_a_child_of_an_omitted_header_fails_the_reparsed_membership_che
         Err(ReviewRefusal::DifferentParent)
     ));
 }
+
+#[test]
+fn a_line_ending_only_review_row_distinguishes_crlf_from_lf_before_acceptance() {
+    let (_, proposal) = input(b"test T\r\n  wait 1 ms\r\n", b"test T\n  wait 1 ms\n");
+    let id = proposal.id;
+    let doc = ReviewedDocument::prepare(proposal, ReviewKind::Script, checked).unwrap();
+    let review = crate::ReviewSnapshot::prepare(vec![crate::ReviewFile {
+        id,
+        name: "sample.hbt".into(),
+        comparison: Ok(doc),
+    }]);
+    assert!(
+        review
+            .rows
+            .iter()
+            .any(|r| r.before.contains("␍␊") && r.after.contains("␊") && !r.after.contains("␍"))
+    );
+}

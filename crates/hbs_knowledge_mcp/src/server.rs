@@ -5,8 +5,7 @@ use std::io::{self, BufRead, Write};
 use hbs_wire::knowledge::Snapshot;
 use hbs_wire::knowledge::mcp::{self, Fault, ToolCall};
 
-/// The MCP transport admits one contract-10 frame per request.
-pub const MAX_REQUEST_BYTES: usize = hbs_rpc::MAX_LINE_BYTES;
+use hbs_rpc::MAX_LINE_BYTES;
 
 #[derive(PartialEq, Eq)]
 enum Phase {
@@ -21,14 +20,19 @@ struct Session {
     bindings: std::cell::OnceCell<Result<hbs_wire::knowledge::Bindings, String>>,
 }
 impl Session {
-    fn request(&mut self, method: &str, p: mcp::Params) -> Result<Value, Fault> {
+    fn request(
+        &mut self,
+        id: &hbs_rpc::RawValue,
+        method: &str,
+        p: mcp::Params,
+    ) -> Result<Value, Fault> {
         if method == mcp::names::PING {
             mcp::empty(&p)?;
             return Ok(json!({}));
         }
         if method == mcp::names::INITIALIZE {
             if self.phase != Phase::New {
-                return Err(Fault::new(-32010, "Initialization already attempted"));
+                return Err(Fault::new(-32010, "initialize_repeated"));
             }
             self.phase = Phase::Failed;
             let reply = mcp::initialize(&p)?;
@@ -37,33 +41,24 @@ impl Session {
             return Ok(reply);
         }
         if !matches!(method, mcp::names::TOOLS_LIST | mcp::names::TOOLS_CALL) {
-            return Err(Fault::new(-32601, "Method not found"));
+            return Err(Fault::new(-32601, "method_not_found"));
         }
         if self.phase != Phase::Ready {
-            return Err(Fault::new(-32010, "Initialization incomplete"));
+            return Err(Fault::new(-32010, "initialize_incomplete"));
         }
         if method == mcp::names::TOOLS_LIST {
             mcp::empty(&p)?;
             return Ok(mcp::tool_list());
         }
         let payload = match mcp::tool_call(&p)? {
-            ToolCall::Page(offset) => {
-                let page = self
-                    .available()?
-                    .page(offset)
-                    .map_err(|e| Fault::invalid().detail(json!(e.to_string())))?;
-                serde_json::to_string(&page)
-                    .map_err(|_| Fault::new(-32603, "Page encoding failed"))?
-            }
+            ToolCall::Page(offset) => return page(self.available()?, offset, id),
             call @ (ToolCall::Check(text) | ToolCall::Plan(text)) => {
                 let snapshot = self.available()?;
-                let bindings = self
-                    .bindings
-                    .get_or_init(|| snapshot.bindings())
-                    .as_ref()
-                    .map_err(|why| {
-                        Fault::new(-32020, "Static declarations unavailable").detail(json!(why))
-                    })?;
+                let bindings = self.bindings.get_or_init(|| snapshot.bindings()).as_ref();
+                let bindings = match bindings {
+                    Ok(b) => b,
+                    Err(why) => return Ok(mcp::tool_error("static_unavailable", json!(why))),
+                };
                 super::calculate::query(
                     snapshot,
                     bindings,
@@ -72,11 +67,11 @@ impl Session {
                 )?
             }
         };
-        Ok(mcp::content(payload))
+        Ok(payload)
     }
     fn available(&self) -> Result<&Snapshot, Fault> {
         self.snapshot.as_ref().map_err(|error| {
-            Fault::new(-32020, "Snapshot unavailable").detail(json!(error.to_string()))
+            Fault::new(-32020, "snapshot_unavailable").detail(json!(error.to_string()))
         })
     }
     fn line(&mut self, bytes: &[u8], diagnostics: &mut impl Write) -> io::Result<Option<String>> {
@@ -84,9 +79,9 @@ impl Session {
             Ok(message) => message,
             Err(error) => {
                 let (code, title) = match error.kind {
-                    ErrorKind::DuplicateKey => (-32011, "Duplicate object key"),
-                    ErrorKind::InvalidJson | ErrorKind::InvalidUtf8 => (-32700, "Parse error"),
-                    _ => (-32600, "Invalid request"),
+                    ErrorKind::DuplicateKey => (-32011, "duplicate_key"),
+                    ErrorKind::InvalidJson | ErrorKind::InvalidUtf8 => (-32700, "parse_error"),
+                    _ => (-32600, "invalid_request"),
                 };
                 return Ok(Some(mcp::failure(
                     None,
@@ -125,19 +120,13 @@ impl Session {
                     Id::Null => false,
                 };
                 if !valid {
-                    return Ok(Some(mcp::failure(
-                        None,
-                        Fault::new(-32600, "Invalid request id"),
-                    )));
+                    return Ok(Some(mcp::failure(None, Fault::new(-32600, "invalid_id"))));
                 }
                 let Some(id) = message.field("id") else {
-                    return Ok(Some(mcp::failure(
-                        None,
-                        Fault::new(-32600, "Missing request id"),
-                    )));
+                    return Ok(Some(mcp::failure(None, Fault::new(-32600, "missing_id"))));
                 };
                 let result = match mcp::params(message.field(mcp::names::PARAMS)) {
-                    Ok(p) => self.request(method, p),
+                    Ok(p) => self.request(id, method, p),
                     Err(fault) => {
                         if method == mcp::names::INITIALIZE && self.phase == Phase::New {
                             self.phase = Phase::Failed;
@@ -150,9 +139,16 @@ impl Session {
                     Err(fault) => mcp::failure(Some(id), fault),
                 };
                 if reply.len() > hbs_rpc::MAX_LINE_BYTES {
+                    let compact = mcp::success(
+                        id,
+                        &mcp::tool_error("response_frame_limit", json!(MAX_LINE_BYTES)),
+                    );
+                    if compact.len() <= MAX_LINE_BYTES {
+                        return Ok(Some(compact));
+                    }
                     return Ok(Some(mcp::failure(
-                        Some(id),
-                        Fault::new(-32014, "Response exceeds frame limit"),
+                        None,
+                        Fault::new(-32014, "response_id_limit"),
                     )));
                 }
                 Ok(Some(reply))
@@ -161,6 +157,43 @@ impl Session {
     }
 }
 
+/// The wire budget includes the request identifier and the escaped nested JSON.
+fn page(snapshot: &Snapshot, offset: usize, id: &hbs_rpc::RawValue) -> Result<Value, Fault> {
+    let Ok(mut page) = snapshot.page(offset) else {
+        return Ok(mcp::tool_error(
+            "offset_range",
+            json!([offset, snapshot.entries.len()]),
+        ));
+    };
+    let entries = page.entries;
+    let mut lower = 0;
+    let mut upper = entries.len();
+    let mut fit = None;
+    while lower <= upper {
+        let count = lower + (upper - lower) / 2;
+        page.entries = &entries[..count];
+        let end = offset + count;
+        page.next_offset = (end < page.total).then_some(end);
+        let body = mcp::content(
+            serde_json::to_string(&page).map_err(|_| Fault::new(-32603, "page_encoding"))?,
+        );
+        if mcp::success(id, &body).len() <= MAX_LINE_BYTES {
+            fit = Some((count, body));
+            lower = count + 1;
+        } else if count == 0 {
+            break;
+        } else {
+            upper = count - 1;
+        }
+    }
+    match fit {
+        Some((count, body)) if count > 0 || entries.is_empty() => Ok(body),
+        _ => Ok(mcp::tool_error(
+            "entry_frame_limit",
+            json!(entries.first().map(|e| e.name())),
+        )),
+    }
+}
 enum Frame {
     Line(Vec<u8>),
     Oversized,
@@ -184,10 +217,10 @@ fn frame(input: &mut impl BufRead) -> io::Result<Option<Frame>> {
         let count = lf.unwrap_or(available.len());
         if !oversized {
             // One extra byte admits CRLF without reducing the payload limit.
-            let keep = count.min(MAX_REQUEST_BYTES + 1 - bytes.len());
+            let keep = count.min(MAX_LINE_BYTES + 1 - bytes.len());
             bytes.extend_from_slice(&available[..keep]);
             oversized =
-                keep < count || (bytes.len() > MAX_REQUEST_BYTES && bytes.last() != Some(&b'\r'));
+                keep < count || (bytes.len() > MAX_LINE_BYTES && bytes.last() != Some(&b'\r'));
         }
         input.consume(count + usize::from(lf.is_some()));
         if lf.is_some() {
@@ -221,10 +254,10 @@ pub fn serve(
             Frame::Line(bytes) => session.line(&bytes, &mut diagnostics)?,
             Frame::Oversized => Some(mcp::failure(
                 None,
-                Fault::new(-32013, "Input line exceeds limit"),
+                Fault::new(-32013, "request_frame_limit"),
             )),
             Frame::Unterminated => {
-                Some(mcp::failure(None, Fault::new(-32600, "EOF before newline")))
+                Some(mcp::failure(None, Fault::new(-32600, "unterminated_frame")))
             }
         };
         if let Some(reply) = reply {

@@ -106,3 +106,15 @@ fn each_declaration_value_and_nonempty_static_input_matches_the_hand_wire_bytes(
         include_bytes!("../../../../fixtures/s6/knowledge/all-declarations-page-v2.json")
     );
 }
+
+#[test]
+fn a_future_shape_reports_its_revision_before_decoding_entries_and_oversize_is_named() {
+    assert!(matches!(
+        Snapshot::decode(br#"{"snapshot_version":3,"future_entry":true}"#),
+        Err(hbs_wire::knowledge::Error::Version(3))
+    ));
+    let bytes = vec![b' '; hbs_wire::knowledge::SNAPSHOT_BYTES + 1];
+    assert!(
+        matches!(Snapshot::decode(&bytes),Err(hbs_wire::knowledge::Error::Bytes{size}) if size==bytes.len())
+    );
+}

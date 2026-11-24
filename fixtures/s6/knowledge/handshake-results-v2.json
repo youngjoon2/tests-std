@@ -1,0 +1,29 @@
+{
+  "fixture": 2,
+  "server": {
+    "name": "hbs_knowledge_mcp",
+    "version": "0.1.0"
+  },
+  "offset": {
+    "reason": "offset_range",
+    "detail": [
+      4,
+      3
+    ]
+  },
+  "oversize": {
+    "reason": "entry_frame_limit",
+    "detail": "big"
+  },
+  "missing": {
+    "reason": "static_unavailable",
+    "detail": "static_input_missing"
+  },
+  "line": {
+    "reason": "line_byte_limit",
+    "detail": [
+      1,
+      65536
+    ]
+  }
+}

@@ -15,6 +15,11 @@ use crate::document::{
 /// in another buffer or process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Revision(u64);
+impl std::fmt::Display for Revision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
 
 /// A reviewed edit either lost its basis or failed ordinary patch validation.
 #[derive(Clone, Debug, PartialEq, Eq)]

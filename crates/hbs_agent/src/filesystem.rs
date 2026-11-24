@@ -77,7 +77,7 @@ fn open_entry(path: &Path, directory: bool, delete: bool) -> Result<File, Worksp
         use std::os::windows::fs::OpenOptionsExt;
         // OPEN_REPARSE_POINT inspects the entry itself. BACKUP_SEMANTICS is required
         // only for directories: applying backup intent to result/marker file reads can
-        // bypass another handle's sharing denial with an elevated Windows token (T033 F1).
+        // bypass another handle's sharing denial with an elevated Windows token.
         // Share only READ: hold this name against writes/deletion during inspection/use.
         options
             .custom_flags(0x0020_0000 | if directory { 0x0200_0000 } else { 0 })
@@ -168,7 +168,7 @@ impl DirectoryGuard {
             let file = if let Some((parent_path, parent)) = handles.last() {
                 check_directory(parent, parent_path)?;
                 // Resolve ONE component from the live parent object, never an absolute
-                // path through previously inspected ancestors (T033 r3 transient junction).
+                // path through previously inspected ancestors.
                 let opened = windows::open_directory(
                     parent,
                     component.as_os_str(),
@@ -835,14 +835,14 @@ mod tests {
         let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         let base = fs::canonicalize(parent)
             .unwrap()
-            .join(format!("t033-pin-{}", std::process::id()));
+            .join(format!("copy-pin-{}", std::process::id()));
         fs::create_dir(&base).unwrap();
         let ancestor = base.join("ancestor");
         let root = ancestor.join("workspace");
         fs::create_dir(&ancestor).unwrap();
         fs::create_dir(&root).unwrap();
         let guard = DirectoryGuard::acquire(&root, false).unwrap();
-        // T033 path safety: actual Win32 sharing restrictions, not metadata-only assertions.
+        // Contract 42 sharing: actual Win32 sharing restrictions, not metadata-only assertions.
         assert!(fs::rename(&root, ancestor.join("moved")).is_err());
         assert!(fs::rename(&ancestor, base.join("moved ancestor")).is_err());
         fs::write(root.join("fake.csv"), b"fake").unwrap();

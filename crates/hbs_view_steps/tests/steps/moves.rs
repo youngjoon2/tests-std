@@ -173,7 +173,17 @@ fn keyboard_card_selection_and_move_button_apply_one_reversible_edit(cx: &mut Te
         ]),
     );
     h.update(|v, w, cx| w.focus(&v.focus_handle(cx), cx));
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let received = opened.clone();
+    let _subscription = h.cx.update(|_, cx| {
+        cx.subscribe(&h.view, move |_, event: &hbs_view_steps::AuthorCard, _| {
+            received.borrow_mut().push(event.0)
+        })
+    });
     h.cx.simulate_keystrokes("home down tab enter");
+    assert_eq!(&*opened.borrow(), &[Some(before.text.lines()[2].id)]);
+    assert_eq!(h.snapshot().text.as_bytes(), before.text.as_bytes());
+    h.cx.simulate_keystrokes("tab enter");
     h.draw();
     assert_eq!(
         h.snapshot().text.as_bytes(),

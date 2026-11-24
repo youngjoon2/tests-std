@@ -180,6 +180,7 @@ impl Assembly {
             active: active.as_ref().and_then(path_of),
         });
         UiState {
+            conversation_choices: Box::new(self.assist.choices.clone()),
             layout,
             layout_rejected: self.layout_rejected.clone(),
             recent_folders: self.recent_folders.clone(),

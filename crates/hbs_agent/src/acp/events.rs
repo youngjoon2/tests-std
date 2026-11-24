@@ -124,7 +124,7 @@ impl Events {
                     }
                 };
                 let Some(active) = &mut state.active else {
-                    // T046 decision 3: absence of a turn is an RPC failure,
+                    // absence of a turn is an RPC failure,
                     // not the cancelled outcome reserved for turn cancellation.
                     let error = wire::value(hbs_wire::acp::failure(
                         -32600,

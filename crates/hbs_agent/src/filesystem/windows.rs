@@ -555,7 +555,7 @@ mod directory_record_tests {
 
     #[test]
     fn directory_records_preserve_names_and_stop_at_the_last_entry() {
-        // T033 r4 criteria 4/11/19: no lossy name conversion, traversal references,
+        // no lossy name conversion, traversal references,
         // or parsing of zero-filled unused query-buffer bytes as another entry.
         let mut page = record(&[46], FILE_ATTRIBUTE_DIRECTORY, 0, false);
         page.extend(record(&[46, 46], FILE_ATTRIBUTE_DIRECTORY, 0, false));
@@ -588,7 +588,7 @@ mod directory_record_tests {
 
     #[test]
     fn directory_records_reject_invalid_bounds_and_components() {
-        // T033 r4 criterion 11 and ER-5: every malformed record is an explicit
+        // ER-5: every malformed record is an explicit
         // InvalidData error, including forged paths and signed-size corruption.
         let valid = record(&[97], FILE_ATTRIBUTE_NORMAL, 3, true);
         let mut bad_pages = vec![vec![], valid[..60].to_vec(), vec![0; 200]];

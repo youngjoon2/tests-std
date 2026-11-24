@@ -72,6 +72,7 @@ impl Assembly {
         let mut layout = None;
         let mut layout_text = None;
         if let Some(state) = &state {
+            self.assist.choices = (*state.conversation_choices).clone();
             self.recent_folders = state.recent_folders.clone();
             self.layout_rejected = state.layout_rejected.clone();
             if let Some(text) = &state.layout {

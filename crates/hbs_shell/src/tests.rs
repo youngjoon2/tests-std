@@ -143,7 +143,7 @@ fn fixed_keymap_cannot_bind_reserved_keys() {
     for (key, _) in KEYMAP {
         assert!(!RESERVED_KEYS.contains(&key), "{key}");
     }
-    assert_eq!(KEYMAP.len(), 17);
+    assert_eq!(KEYMAP.len(), 18);
 }
 
 #[test]

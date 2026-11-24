@@ -557,3 +557,5 @@ pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineL
 ## 제안의 기준 판과 편집 묶음 (6단계, 계약 13)
 
 검토는 문서 식별자와 기준 Revision을 함께 보관한다. 문서 모델이 식별자를 확인하고 TextBuffer::apply_at이 판을 확인한 다음 선택된 패치 전체를 기존 apply로 한 번 반영한다. 판이 달라지면 요청한 판과 현재 판을 오류로 돌려준다. 패치의 UTF-8 경계·겹침·범위 검사는 apply와 같다. 하나라도 거절되면 원문·판·되돌리기 이력이 그대로다. 한 번 수락한 조각들은 사용자의 되돌리기 한 번으로 복원된다. BOM·혼합 개행과 선택하지 않은 조각의 바이트도 편집 국소성의 일부다.
+
+changed_lines(before, after)는 두 문서의 단조 증가하는 반열린 범위 쌍 ChangedLines { before, after }를 돌려준다. 줄 끝 변경도 범위에 든다. 같은 본문의 줄 끝만 바뀐 검토 행은 CR과 LF를 기호로 표시한다. Documents::edit가 문서 식별자를 확인하고 독립 편집을 TextBuffer::apply_at으로 적용한다. 이어 쓰기 편집은 합치기 전에 같은 기준 판을 확인한다.

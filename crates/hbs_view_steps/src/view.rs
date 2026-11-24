@@ -182,9 +182,9 @@ pub fn create_steps(
             generation: 0,
             reveal_selection: false,
             moved_revision: None,
-            author: focus_handle(tab_index + 3, cx),
-            up: focus_handle(tab_index + 1, cx),
-            down: focus_handle(tab_index + 2, cx),
+            author: focus_handle(tab_index + 1, cx),
+            up: focus_handle(tab_index + 2, cx),
+            down: focus_handle(tab_index + 3, cx),
             frame: StepsFrame {
                 state: DerivedState::Searching,
                 key: None,

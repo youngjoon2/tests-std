@@ -102,6 +102,7 @@
     { "rule": "design 11 rule 4: hbs_link is linked only by hbs_cli", "to": ["hbs_link"], "onlyFrom": ["hbs_cli"] },
     { "rule": "design 11 rule 4: model crates reach the engine only through hbs_engine_client", "from": ["@model"], "to": ["hbs_engine"], "via": ["hbs_engine_client"] },
     { "rule": "design 11 rule 6: hbs_sim and hbs_simhost do not depend on driver crates", "from": ["hbs_sim", "hbs_simhost"], "to": ["@drivers"] },
+    { "rule": "conversation and review cannot reach run control", "from": ["hbs_view_conversation", "hbs_view_review"], "to": ["hbs_runs", "hbs_station", "hbs_engine_client"] },
     { "rule": "design 11 rule 7 (brief): hbs_knowledge_mcp does not depend on hbs_agent, model or UI crates", "from": ["hbs_knowledge_mcp"], "to": ["hbs_agent", "@model", "@ui"] },
     { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] }
   ],
@@ -247,7 +248,6 @@
         "hbs_files::SaveTarget",
         "hbs_files::SaveVersion",
         "hbs_files::TEXT_INPUT_BYTES_MAX",
-        "hbs_files::TEXT_INPUT_LINE_MAX",
         "hbs_files::TomlError",
         "hbs_files::TomlScalar",
         "hbs_files::USER_PACKS",
@@ -306,7 +306,7 @@
       "moduleImports": "resolve",
       "ffi": "allow",
       "paths": [
-        "std::process", "hbs_rpc::LaunchSpec", "hbs_rpc::run", "hbs_rpc::connect", "hbs_rpc::connect_device",
+        "std::process", "hbs_rpc::LaunchSpec", "hbs_rpc::run", "hbs_rpc::connect", "hbs_rpc::connect_device", "hbs_rpc::connect_device_capturing_stderr", "hbs_rpc::end_recorded",
         "std::net", "std::os::windows::fs", "std::fs::write", "std::fs::OpenOptions",
         "std::fs::File::create", "std::fs::File::create_new", "std::fs::File::options",
         "std::fs::create_dir", "std::fs::create_dir_all", "std::fs::remove_file", "std::fs::remove_dir",
@@ -379,7 +379,8 @@
       "hbs_adapter": ["hbs_adapter"],
       "hbs_station": ["hbs_testkit"],
       "hbs_runs": ["hbs_testkit"],
-      "hbstudio": ["hbs_cli", "hbs_simhost", "hbs_testkit"]
+      "hbs_agent": ["hbs_testkit"],
+      "hbstudio": ["hbs_cli", "hbs_simhost", "hbs_testkit", "hbs_knowledge_mcp"]
     }
   }
 }

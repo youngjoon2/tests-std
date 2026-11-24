@@ -727,6 +727,7 @@ fn every_row_of_the_key_table_does_its_action(cx: &mut TestAppContext) {
             | ShellAction::RunStart
             | ShellAction::RunStop
             | ShellAction::RunRerun
+            | ShellAction::OpenReview
             | ShellAction::MakeSafe
             | ShellAction::ShowProblems => {
                 assert!(!h.key(key), "{key}");

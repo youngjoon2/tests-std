@@ -10,7 +10,7 @@ use hbs_ui::{
     picker::{Picker, PickerEvent, PickerItem, match_label},
 };
 use hbs_workspace::{
-    Analysis, AuthorChoice, AuthorIssue, AuthorOp, AuthorSource, Documents, EditMerge,
+    Analysis, AuthorChoice, AuthorIssue, AuthorLimit, AuthorOp, AuthorSource, Documents, EditMerge,
 };
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ pub struct AuthorDialog {
     field_index: usize,
     screen: Screen,
     picker: Option<Entity<Picker>>,
+    translating: bool,
     input: Option<Entity<TextInput>>,
     rows: Vec<Row>,
     visible: Vec<usize>,
@@ -97,6 +98,7 @@ impl AuthorDialog {
             field_index: 0,
             screen: Screen::Operations,
             picker: None,
+            translating: false,
             input: None,
             rows: vec![],
             visible: vec![],
@@ -107,10 +109,20 @@ impl AuthorDialog {
             subscription: None,
         };
         dialog.operations(w, cx);
-        cx.observe_in(&look, w, |s, _, w, cx| match s.screen {
-            Screen::Operations => s.operations(w, cx),
-            Screen::Declarations => s.declarations(w, cx),
-            _ => cx.notify(),
+        let mut language = dialog.lang(cx);
+        cx.observe_in(&look, w, move |s, _, w, cx| {
+            let next = s.lang(cx);
+            if next != language {
+                language = next;
+                s.translating = true;
+                match s.screen {
+                    Screen::Operations => s.operations(w, cx),
+                    Screen::Declarations => s.declarations(w, cx),
+                    _ => (),
+                }
+                s.translating = false;
+            }
+            cx.notify();
         })
         .detach();
         dialog
@@ -163,6 +175,31 @@ impl AuthorDialog {
     }
     fn show_picker(&mut self, rows: Vec<Row>, w: &mut Window, cx: &mut Context<Self>) {
         let lang = self.lang(cx);
+        if self.translating
+            && let Some(p) = self.picker.clone()
+        {
+            let q = p.read(cx).input().read(cx).value().to_owned();
+            let active = p
+                .read(cx)
+                .active_index()
+                .and_then(|i| self.visible.get(i))
+                .copied();
+            p.update(cx, |p, cx| {
+                p.set_labels(
+                    lang.label("Choose", "선택"),
+                    lang.label("No matches", "일치 없음"),
+                    w,
+                    cx,
+                )
+            });
+            self.rows = rows;
+            self.filter(&q, cx);
+            if let Some(index) = active.and_then(|old| self.visible.iter().position(|i| *i == old))
+            {
+                p.update(cx, |p, cx| p.activate_index(index, cx));
+            }
+            return;
+        }
         let look = self.look.clone();
         let picker = cx.new(|cx| {
             Picker::new(
@@ -513,8 +550,17 @@ impl Render for AuthorDialog {
                     ui = ui.child(format!(
                         "{} · {kind} · {}",
                         lang.label("DUT limit", "DUT 한계"),
-                        max.as_deref()
-                            .unwrap_or(lang.label("Unknown", "알 수 없음"))
+                        match max {
+                            AuthorLimit::Bound(max) => max.as_str(),
+                            AuthorLimit::Unbound =>
+                                lang.label("No declared limit", "선언된 한계 없음"),
+                            AuthorLimit::MissingRole =>
+                                lang.label("Role absent from profile", "프로필에 역할 없음"),
+                            AuthorLimit::NoProfile =>
+                                lang.label("No selected profile", "선택한 프로필 없음"),
+                            AuthorLimit::Group =>
+                                lang.label("Depends on the calling role", "호출 역할에 따라 정함"),
+                        }
                     ));
                 }
                 if let Some(help) = &f.help {

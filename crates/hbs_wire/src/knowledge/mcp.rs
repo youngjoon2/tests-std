@@ -23,7 +23,7 @@ impl Fault {
         self
     }
     pub fn invalid() -> Self {
-        Self::new(-32602, "Invalid parameters")
+        Self::new(-32602, "invalid_params")
     }
 }
 
@@ -33,7 +33,7 @@ pub fn params(raw: Option<&RawValue>) -> Result<Params, Fault> {
     };
     crate::json::read(raw.get()).map_err(|error| match error {
         crate::WireError::DuplicateKey { key } => {
-            Fault::new(-32011, "Duplicate object key").detail(json!({"reason":key}))
+            Fault::new(-32011, "duplicate_key").detail(json!({"reason":key}))
         }
         _ => Fault::invalid(),
     })?;
@@ -130,12 +130,16 @@ pub fn tool_call(params: &Params) -> Result<ToolCall<'_>, Fault> {
         "check" if args.len() == 1 => string(args, "text").map(ToolCall::Check),
         "plan" if args.len() == 1 => string(args, "text").map(ToolCall::Plan),
         "knowledge_page" | "check" | "plan" => Err(Fault::invalid()),
-        _ => Err(Fault::new(-32601, "Unknown tool")),
+        _ => Err(Fault::new(-32602, "unknown_tool").detail(json!(name))),
     }
 }
 
 pub fn content(text: String) -> Value {
     json!({"content":[{"type":"text","text":text}],"isError":false})
+}
+pub fn tool_error(code: &str, detail: Value) -> Value {
+    let text = json!({"reason":code,"detail":detail}).to_string();
+    json!({"content":[{"type":"text","text":text}],"isError":true})
 }
 pub fn success(id: &RawValue, body: &Value) -> String {
     let id = id.get();

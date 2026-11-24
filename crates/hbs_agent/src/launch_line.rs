@@ -9,10 +9,13 @@ pub enum Agent {
     Copilot,
 }
 
-const STRICT_META: &str = r#"{"claudeCode":{"options":{"strictMcpConfig":true}}}"#;
+// codex-acp 2.6.0 adapter documentation (reference 4.5); no live agent verification.
 const CODEX_PATH: &str = "CODEX_PATH";
+// Codex home isolation (quality rules ST-7); verified using the scripted child only.
 const CODEX_HOME: &str = "CODEX_HOME";
-// Studio-owned location policy, T097 decision 4 / ADR 0015 decision 3.
+// GitHub Copilot CLI 1.0.112, reference 4.5. Verified using the scripted child only.
+const COPILOT_ACP: &str = "--acp";
+// Studio-owned location under Local AppData (contract 42).
 // Persistent across conversations; login data is never read, renamed or removed.
 const HOME_PARTS: &[&str] = &["hbstudio", "codex-home"];
 /// The model supplies its existing path verdicts; this module does not repeat
@@ -33,13 +36,13 @@ pub struct CodexPaths {
 pub enum Unavailable<E> {
     Input(E),
     InvalidMeta(String),
+    CodexCliExtension,
 }
 
 #[derive(Clone, Debug)]
 pub struct LaunchDetails {
     pub agent: Agent,
     pub agent_name: &'static str,
-    pub cli_rule: Option<&'static str>,
     pub login: LoginContext,
 }
 /// Display context, not a prediction of authentication state. The model exposes
@@ -75,24 +78,28 @@ impl Agent {
     pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Copilot];
 
     pub fn resolve<E>(self, inputs: Inputs<E>) -> Result<Line, Unavailable<E>> {
-        let (name, executable, args, environment, meta, options, cli_rule, base) = match self {
+        let (name, executable, args, environment, meta, options, base) = match self {
             Self::Claude => (
                 "Claude",
                 inputs.claude.map_err(Unavailable::Input)?,
                 vec![],
                 vec![],
                 Some(
-                    RawValue::from_string(STRICT_META.into())
+                    RawValue::from_string(hbs_wire::acp::CLAUDE_STRICT_META.into())
                         .map_err(|e| Unavailable::InvalidMeta(e.to_string()))?,
                 ),
                 vec!["strictMcpConfig=true".into()],
-                Some(
-                    "어댑터는 CLAUDE_CODE_EXECUTABLE, 없으면 같은 폴더의 claude.exe를 사용함. Studio는 해당 변수나 CLI를 조회하지 않음",
-                ),
                 None,
             ),
             Self::Codex => {
                 let paths = inputs.codex.map_err(Unavailable::Input)?;
+                if !paths
+                    .cli
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                {
+                    return Err(Unavailable::CodexCliExtension);
+                }
                 let base = inputs.local_app_data.map_err(Unavailable::Input)?;
                 let home = HOME_PARTS.iter().fold(base.clone(), |p, name| p.join(name));
                 let options = vec![
@@ -109,18 +116,16 @@ impl Agent {
                     ],
                     None,
                     options,
-                    None,
                     Some(base),
                 )
             }
             Self::Copilot => (
                 "Copilot",
                 inputs.copilot.map_err(Unavailable::Input)?,
-                vec!["--acp".into()],
+                vec![COPILOT_ACP.into()],
                 vec![],
                 None,
                 vec![],
-                None,
                 None,
             ),
         };
@@ -136,7 +141,6 @@ impl Agent {
             details: LaunchDetails {
                 agent: self,
                 agent_name: name,
-                cli_rule,
                 login: LoginContext {
                     agent_name: name,
                     separate_login: home.is_some(),
@@ -145,5 +149,30 @@ impl Agent {
             },
             home_base: base,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn codex_cli_requires_an_executable_extension_before_any_launch() {
+        let inputs = |name: &str| Inputs::<()> {
+            codex: Ok(CodexPaths {
+                node: "example-node.exe".into(),
+                entry: "example.js".into(),
+                cli: PathBuf::from(name),
+            }),
+            local_app_data: Ok(PathBuf::from(r"C:\EXAMPLE")),
+            claude: Err(()),
+            copilot: Err(()),
+        };
+        for rejected in ["sample.cmd", "sample.bat", "sample", "sample.exe.js"] {
+            assert!(matches!(
+                Agent::Codex.resolve(inputs(rejected)),
+                Err(Unavailable::CodexCliExtension)
+            ));
+        }
+        assert!(Agent::Codex.resolve(inputs("sample.EXE")).is_ok());
     }
 }

@@ -475,16 +475,16 @@ pub struct AppFolders { pub roaming: Arc<Path>, pub local: Arc<Path> }
 #[non_exhaustive] pub enum FolderError { Unavailable { folder: KnownFolder, os_code: i32, message: String }, NoCall }   // folder, message, NoCall은 S2-G3b(27.27)
 pub const SETTINGS_FILE: &str = "settings.toml";
 pub const SETTINGS_MAX_BYTES: usize = 1 << 20;                  // [출발점]
-pub enum SettingKey { ClaudePath, CodexNodePath, CodexEntryPath, CopilotPath, ThemeMode, UiFontSize, ContentFontSize, CodexCliPath } // + Copy, Hash
+pub enum SettingKey { ClaudePath, CodexNodePath, CodexEntryPath, CopilotPath, ThemeMode, UiFontSize, ContentFontSize, CodexCliPath, Language } // + Copy, Hash
 impl SettingKey { pub const fn index(self) -> usize; pub const fn is_path(self) -> bool; }
-pub const SETTING_KEYS: [(SettingKey, &str, u8); 8];           // (설정, 파일의 키, quality-rules.md 2의 번호)
+pub const SETTING_KEYS: [(SettingKey, &str, u8); 9];           // (설정, 파일의 키, quality-rules.md 2의 번호)
 pub const UI_FONT_DEFAULT: u32 = 16;  pub const CONTENT_FONT_DEFAULT: u32 = 15;
 pub const FONT_PX_MIN: u32 = 12;  pub const FONT_PX_MAX: u32 = 24;
 pub enum ThemeModeSetting { System, Light, Dark }               // + Copy, Hash
 pub const THEME_MODE_WORDS: [(ThemeModeSetting, &str); 3];     // system, light, dark
 pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::System;
-pub enum SettingValue { Mode(ThemeModeSetting), Px(u32), Path(Arc<str>) }
-pub enum SettingFault { WrongType, OutOfRange { min: u32, max: u32 }, UnknownWord, NotAbsolutePath }
+pub enum SettingValue { Mode(ThemeModeSetting), Px(u32), Path(Arc<str>), Language(Language) }
+pub enum SettingFault { WrongType, OutOfRange { min: u32, max: u32 }, UnknownWord, UnknownLanguage, NotAbsolutePath }
 pub enum SettingState { Unset, Set(SettingValue), Invalid { raw: Arc<str>, fault: SettingFault }, Unknown }
 #[non_exhaustive] pub enum WriteRefusal { Io(IoFailure), ChangedOnDisk, Patch(PatchError) }   // Patch는 행 a2(27.20)
 pub enum Stored { Yes, Writing, No(WriteRefusal) }
@@ -498,8 +498,8 @@ impl BrokenFile {
 }
 pub enum SettingsFile { NoFolder(FolderError), NotRead, Missing, Read, Broken(BrokenFile), Unreadable(IoFailure), TooLarge { size: u64, limit: u64 } }
 pub struct UnknownSetting { pub key: Arc<str>, pub raw: Arc<str> }
-pub struct SettingsSnapshot { pub file: SettingsFile, pub changed_on_disk: bool, pub values: [SettingState; 8],
-    pub stored: [Stored; 8], pub paths: [PathUse; 8], pub unknown: Arc<[UnknownSetting]> }   // + Send, Sync
+pub struct SettingsSnapshot { pub file: SettingsFile, pub changed_on_disk: bool, pub values: [SettingState; 9],
+    pub stored: [Stored; 9], pub paths: [PathUse; 9], pub unknown: Arc<[UnknownSetting]> }   // + Send, Sync
 pub enum SettingsEvent { Changed(Arc<SettingsSnapshot>) }
 pub struct Settings { /* 비공개 */ }                            // impl EventEmitter<SettingsEvent>
 impl Settings {
@@ -603,10 +603,11 @@ impl UiStateStore {
    | 경로 다섯(번호 2~5, 9) | 글 | 절대 경로(`Path::is_absolute`)이면 `Path(글)`. 글은 탈출을 푼 것이다 | 절대 경로가 아니면(빈 글도) `NotAbsolutePath`, 글이 아니면 `WrongType` |
    | 테마 모드(6) | 글 | `THEME_MODE_WORDS`의 낱말과 글자 그대로 같으면 `Mode` | 다른 낱말이면(`Dark`도) `UnknownWord`, 글이 아니면 `WrongType` |
    | 글꼴 크기 둘(7, 8) | 정수 | `FONT_PX_MIN..=FONT_PX_MAX`(12~24)이면 `Px` | 범위 밖이면 `OutOfRange { min: 12, max: 24 }`, 정수가 아니면(부동소수 `15.5`, 글 `"16"`) `WrongType` |
+   | 화면 언어(10) | 글 | en과 ko를 각각 English와 Korean으로 읽는다 | 다른 철자는 UnknownLanguage, 글이 아니면 WrongType |
 
    - 키가 없으면 `Unset`이다. `Invalid`의 `raw`는 파일에 쓴 그 값의 글이다: 트리가 준 값의 범위의 바이트(따옴표를 포함한다. 머리 표 `[theme_mode]`이면 그 머리).
    - 잘못된 모양 값(6, 7, 8)은 쓰는 쪽이 `quality-rules.md` 2장의 기본값(`THEME_MODE_DEFAULT`, `UI_FONT_DEFAULT`, `CONTENT_FONT_DEFAULT`)으로 그리고, 원문 값과 까닭과 기본값으로 그린다는 것을 고쳐질 때까지 보인다(3장 FB의 예외 하나). 경로 설정에는 적용하지 않는다: 그 쓰임은 `Unavailable(SettingError)`다. 서비스는 잘못된 값을 스스로 고쳐 쓰지 않는다.
-8. **모르는 키.** 여덟 밖의 뿌리 키는 지우지 않고 파일의 차례로 `unknown`에 든다(`key`와 `raw`, 위와 같은 원문). 쓰는 쪽은 `이 버전이 모르는 설정`으로 보인다(`ux.md` 11절).
+8. **모르는 키.** 아홉 밖의 뿌리 키는 지우지 않고 파일의 차례로 `unknown`에 든다(`key`와 `raw`, 위와 같은 원문). 쓰는 쪽은 `이 버전이 모르는 설정`으로 보인다(`ux.md` 11절).
 9. **경로의 쓰임(`paths`).** 모양 키는 언제나 `NotAPathKey`다. 경로 키는 값이 `Set`이면 그 경로에 대한 물음 하나(배경 실행기의 `std::fs::metadata`. 읽기마다 한 번, 폴링 없음)가 답하기 전까지 `NotChecked`이고, 답한 뒤 파일이면 `Usable`, 없으면 `Unavailable(Missing)`, 파일이 아니면 `Unavailable(NotAFile)`, 물음이 실패하면 `Unavailable(Io(failure))`다. 값이 `Unset`이면 `Unavailable(Empty)`, `Invalid`이면 `Unavailable(SettingError)`이고, 둘 다 물음이 필요 없어 읽기의 스냅샷에 바로 든다. 답이 오면 `Changed`가 다시 나온다. PATH를 찾지 않고 아무것도 띄우지 않는다. 그 파일이 맞는 프로그램인지는 모르고 주장하지 않는다(ST 표, `ux.md` 11절).
 10. **`stored`와 `changed_on_disk`.** 읽기만 하는 행 a에서 `stored`는 모두 `Yes`이고 `changed_on_disk`는 거짓이다. 쓰기(행 a2, 27.20)가 이것을 바꾼다: 쓰는 동안 `Writing`, 쓰지 못하면 `No(WriteRefusal)`, 디스크의 파일이 바뀌었으면 `changed_on_disk`. 다시 읽기는 둘을 처음으로 돌린다.
 11. **두 쓰는 쪽**(OD-38). 이 파일은 설정 창(`Settings::set`, 행 a2)과 문서로 연 편집기 둘이 쓴다. 둘 다 쓰기 전에 견준다: 설정의 쓰기는 마지막으로 읽었거나 쓴 바이트와 다르면 쓰지 않고(`changed_on_disk`), 문서의 저장은 `ChangedOnDisk`다. 문서가 저장되면 조립이 `Settings::reload`를 부른다.
@@ -679,7 +680,7 @@ impl UiStateStore {
 |---|---|---|---|
 | `PROJECT_FILES`, `PROJECT_EMPTY_FOLDERS`(`project.rs`) | 지어낸 작은 프로젝트: 상대 경로(조각 사이 `/`)와 바이트 여섯. 뿌리의 `README.md`, `id`와 `tags` 줄이 없는 `tests/boot.hbt`, 한글과 공백이 든 폴더의 `tests/전원 시험/power cycle.hbt`(`id`와 `tags` 줄이 있다), 나열하지 않는 폴더 셋(`.hbstudio`, `target`, 깊이 1의 `runs`)에 하나씩, 빈 폴더 `drafts` | `hbs_workspace`(S2-G3, S2-G3b), `hbs_view_explorer`(S2-G5), `hbstudio`(S2-G7) | 경로의 꼴, 한글과 공백의 폴더, 점 폴더와 `target`과 `runs`, `.hbt` 둘 가운데 하나만 `id`와 `tags`를 가짐, LF 글, 빈 폴더가 비었음 |
 | `snapshot_small()`, `PROJECT_ROOT`(`project.rs`) | 위 프로젝트를 다 훑은 스냅샷을 손으로 쓴 것: 뿌리 `C:\hbs-fixture\프로젝트 폴더`(아무도 열지 않는다), 세대 1, `Complete`, 항목 여섯(`drafts`, `tests`, `tests\전원 시험`, 그 안의 `power cycle.hbt`, `tests\boot.hbt`, `README.md`), 파일 셋 | 같다 | 항목의 집합이 나열 규칙(27.4의 4)의 작은 모형과 같음, 차례는 `new`가 받음, 파일 목록 |
-| `SETTINGS_*` 일곱과 `SettingsCase`, `settings_cases()`(`settings.rs`) | 설정 글(LF, TOML)과 그 읽기가 주는 스냅샷: 키 여덟 모두(`all_keys`), 주석과 모르는 키(`comments_unknown`), 모르는 모드 낱말(`invalid_mode`), 범위 밖의 글꼴 크기 둘(`font_out_of_range`), 틀린 타입 넷과 상대 경로(`wrong_types`), 같은 키 둘(`duplicate_key`), 닫히지 않은 글(`syntax_error`). 스냅샷은 읽기 뒤 첫 `Changed`의 것이다: 값이 있는 경로 키는 `NotChecked` | `hbs_workspace`(S2-G3), `hbs_view_settings`(S2-G6), `hbstudio`(S2-G7) | LF 글, 이름 붙은 성질(키 여덟의 차례, 주석, 모르는 키, 겹친 키, 거절됨), 스냅샷이 1단계 TOML 트리 위에서 27.7 규칙의 작은 모형과 같음, 모든 잘못의 까닭이 나옴 |
+| `SETTINGS_*` 일곱과 `SettingsCase`, `settings_cases()`(`settings.rs`) | 설정 글(LF, TOML)과 그 읽기가 주는 스냅샷: 키 아홉 모두(`all_keys`), 주석과 모르는 키(`comments_unknown`), 모르는 모드 낱말(`invalid_mode`), 범위 밖의 글꼴 크기 둘(`font_out_of_range`), 틀린 타입 넷과 상대 경로(`wrong_types`), 같은 키 둘(`duplicate_key`), 닫히지 않은 글(`syntax_error`). 스냅샷은 읽기 뒤 첫 `Changed`의 것이다: 값이 있는 경로 키는 `NotChecked` | `hbs_workspace`(S2-G3), `hbs_view_settings`(S2-G6), `hbstudio`(S2-G7) | LF 글, 이름 붙은 성질(키 아홉의 차례, 주석, 모르는 키, 겹친 키, 거절됨), 스냅샷이 1단계 TOML 트리 위에서 27.7 규칙의 작은 모형과 같음, 모든 잘못의 까닭이 나옴 |
 | `snapshot_not_read()`(`settings.rs`) | 폴더가 있는 서비스의 첫 읽기 전 스냅샷 | 같다 | 모든 값 `Unknown`, 경로 키 `NotChecked` |
 
 - 깨진 두 글의 기대 스냅샷의 `BrokenFile`은 `BrokenFile::new`로 지어 발췌가 없다. 행 a에서는 같음이 언제나 참이라 비교에 들었다. 행 a2부터 같음은 발췌의 줄과 칸을 견주므로(27.21), 읽은 스냅샷과 견줄 때는 `file`을 빼고 견준다(S2-G3의 시험이 그렇게 한다). 계약 23의 규칙으로 기대하는 줄, 칸, 발췌는 행 a2의 `settings_write.rs`의 `broken_cases()`다(27.24).
@@ -1728,3 +1729,5 @@ ST-6의 기존 읽기·저장 경로가 뿌리 키 `language`를 처리한다. �
 ## 시나리오 작성 (계약 27 확장)
 
 작성 후보와 미리보기는 활성 문서 식별자·판과 정적 분석의 레지스트리·프로젝트 입력·DUT 문맥을 기준으로 한다. 선언한 타입·역할·명령·인자의 정보와 팩의 상태를 함께 사용한다. 쓸 수 없는 선언에는 이유를 보존한다. 블록의 앞·뒤·안은 원문 줄 식별자로 찾는다. 적용 직전 같은 입력인지 확인해 `Documents::edit`와 `EditMerge::NewStep`으로 반영한다. 쓰기·저장·실행은 작성 동작에 없다.
+
+UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존 파일은 빈 선택으로 읽는다. claude·codex·copilot의 model·mode에는 사용자가 선택하고 상대가 확인한 선택지 id와 원래 값의 쌍을 둔다. 대화 원문과 인증값은 이 파일에 쓰지 않는다.

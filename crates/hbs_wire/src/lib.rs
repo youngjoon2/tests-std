@@ -1,3 +1,4 @@
+//! Typed ACP and knowledge snapshots, static projections and MCP reply shapes (contracts 41–42).
 //! Typed shapes of protocol bundles A and B and of the record lines; the only home of the
 //! wire field names (contract 18, widened by contract 29b and contract 29c).
 //!

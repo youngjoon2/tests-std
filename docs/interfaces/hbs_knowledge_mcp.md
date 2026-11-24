@@ -20,7 +20,7 @@
 
 `check`와 `plan`은 받은 UTF-8 원문을 그대로 해시하고 같은 문서 파서·정적 계획기로 검사한다. `source_digest`는 BOM·줄 끝을 포함한 원문의 SHA-256이고, `registry_digest`와 `registry_generation`은 대화 시점 레지스트리의 값이다. 진단에는 종류·심각도·층·반열린 바이트 범위·원문 조각이 있다. `plan`은 여기에 표준 계획 텍스트와 파일 준비·테스트·정리별 시간선을 더한다. 동작 길이와 조건 성립 시각은 미정이며 반복은 펼치지 않는다.
 
-한 번에 테스트 한 파일만 받는다. 외부 import, 다른 프로필과 그룹 본문이 필요하면 계획기에 해당 입력이 없다는 진단이 보인다. RPC 프레임 한도와 원문 2,097,152바이트, 물리 줄 본문 65,536바이트 한도를 각각 적용한다. [stdio 기준 입력](../../fixtures/s6/knowledge/static-v2.jsonl)은 같은 CRLF 원문의 진단과 5 ms 계획을 읽는다.
+한 번에 테스트 한 파일만 받는다. 외부 import, 다른 프로필과 그룹 본문이 필요하면 계획기에 해당 입력이 없다는 진단이 보인다. RPC 프레임 한도와 원문 131,072바이트, 물리 줄 본문 65,536바이트 한도를 각각 적용한다. [stdio 기준 입력](../../fixtures/s6/knowledge/static-v2.jsonl)은 같은 CRLF 원문의 진단과 5 ms 계획을 읽는다.
 
 ### 지식 판 2의 멤버
 
@@ -49,4 +49,20 @@ parameters의 각 항목은 name, value_type, required, primary, limit, help, de
 | profile | 선택이 없으면 null. links의 각 항목은 role, feeds, switches, limits([이름, 한계] 쌍), safe를 갖는다. safe_order와 allow_unguarded([역할, 벤더 또는 null, 동작] 쌍의 배열)도 포함한다. |
 | unavailable | 정적 의미를 제공하지 못한 이름·이유의 배열 |
 
-check와 plan의 응답 본문은 source_digest, registry_digest, registry_generation, selected_profile, diagnostics, unavailable이다. diagnostics 원소는 severity, layer, kind, message, range([시작, 끝] 바이트), excerpt다. plan에는 원문 계획 문자열 plan과 timeline이 더 있다. timeline은 setup, tests, teardown이며 각 테스트에는 title, line, skipped, watches, setup, body, teardown이 있다. 각 단계는 line, range, item을 갖는다. item의 블록은 parts로 중첩되며 길이는 nanoseconds 또는 unknown(슬롯이면 slot 포함)이다. check-result-v2.json과 plan-result-v2.json은 같은 CRLF 입력의 손 기준이다. 미등록 도구의 프로토콜 오류는 unknown-tool-v2.json에 있다.
+check와 plan의 응답 본문은 source_digest, registry_digest, registry_generation, selected_profile, diagnostics, unavailable이다. diagnostics 원소는 severity, layer, kind, range([시작, 끝] 바이트), excerpt다. plan에는 원문 계획 문자열 plan과 timeline이 더 있다. timeline은 setup, tests, teardown이며 각 테스트에는 title, line, skipped, watches, setup, body, teardown이 있다. 각 단계는 line, range, item을 갖는다. item의 블록은 parts로 중첩되며 길이는 nanoseconds 또는 unknown(슬롯이면 slot 포함)이다. check-result-v2.json과 plan-result-v2.json은 같은 CRLF 입력의 손 기준이다. 미등록 도구의 프로토콜 오류는 unknown-tool-v2.json에 있다.
+
+## 프레임, 수명과 오류 (판정 86)
+
+호스트는 작업 디렉터리 밖에서 만든 사본과 상위 폴더의 핸들을 대화가 끝날 때까지 보유한다. 지식 서버는 시작할 때 스냅샷을 한 번 읽는다. 초기화 뒤 원본 경로의 바이트가 달라져도 처음 읽은 선언을 사용한다.
+
+요청과 응답 각각은 LF를 제외하고 262,144바이트까지다. 쪽당 64개 안에서 요청 id와 이스케이프한 content를 포함해 응답 한도에 드는 연속된 항목을 돌려준다. 한 항목도 들어가지 않으면 이름을 담은 entry_frame_limit 결과다. 위치가 끝과 같으면 빈 쪽이고, 끝을 넘으면 offset_range다. check와 plan의 디코딩한 원문은 131,072바이트까지이며 물리 줄의 내용은 공유 한도 65,536바이트까지다. JSON 이스케이프를 포함한 요청 프레임 한도도 적용한다.
+
+도구 이름·요청 구조 오류는 -32602다. 도구의 입력 검사, 계산, 응답 크기 오류는 isError가 true인 결과다. content의 text에는 reason의 닫힌 철자와 detail의 값이 있다.
+
+| 서버 코드 | 뜻 |
+|---|---|
+| -32010 | 초기화 순서 또는 중복 |
+| -32011 | 중복 객체 키 |
+| -32013 | 요청 프레임 한도 |
+| -32014 | 식별자를 포함한 최소 응답도 한도 초과 |
+| -32020 | 스냅샷 읽기 또는 판 검사 실패 |

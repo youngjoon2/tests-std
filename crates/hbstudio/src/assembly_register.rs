@@ -257,6 +257,23 @@ impl Fixed {
 
 /// The registrations (49.3 item 1, 49.11, 49.21, 49.22). `services` are the source services
 /// of the run, the ones every source view gets (49.23 item 1); the outline panel gets them too.
+const INTERACTION_COMMANDS: [(&str, &str, &str); 3] = [
+    (
+        super::assist::CONVERSATION,
+        "Conversation: Open",
+        "대화: 열기",
+    ),
+    (
+        super::assist::REVIEW,
+        "Review: Open changes",
+        "검토: 변경 열기",
+    ),
+    (
+        super::author::COMMAND,
+        "Scenario: Edit structure",
+        "시나리오: 구조 편집",
+    ),
+];
 pub(super) fn registry(
     models: &Models,
     services: &SourceServices,
@@ -501,8 +518,7 @@ pub(super) fn registry(
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
         .chain(super::stage5::commands())
-        .chain(super::assist::COMMANDS)
-        .chain([(super::author::COMMAND, "Scenario: Edit structure")])
+        .chain(INTERACTION_COMMANDS.map(|(id, en, _)| (id, en)))
     {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
@@ -515,12 +531,12 @@ pub(super) fn registry(
                     assembly.run_command_id(id, context, window, cx)
                 });
             })
-            .titles(match id {
-                super::author::COMMAND => Some((title, "시나리오: 구조 편집")),
-                super::assist::CONVERSATION => Some((title, "대화: 열기")),
-                super::assist::REVIEW => Some((title, "검토: 변경 열기")),
-                _ => None,
-            })
+            .titles(
+                INTERACTION_COMMANDS
+                    .iter()
+                    .find(|(key, _, _)| *key == id)
+                    .map(|(_, en, ko)| (*en, *ko)),
+            )
             .available_when(move |context, cx| {
                 availability(id, context, &check_models, &check_fixed, &check_parts, cx)
             }),
@@ -558,7 +574,7 @@ fn availability(
             None => Availability::Unavailable(fixed.no_document_tab.clone()),
         };
     }
-    if super::assist::COMMANDS.iter().any(|(key, _)| *key == id) {
+    if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
         return Availability::Available;
     }
     if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {
@@ -659,5 +675,38 @@ fn availability(
         // `SETTINGS_OPEN`, `COMMAND_OPEN_FOLDER`, `COMMAND_NEW_DOCUMENT`, `COMMAND_CLOSE_WINDOW`:
         // always (49.11, 49.19 reading 4).
         _ => Availability::Available,
+    }
+}
+
+#[cfg(test)]
+mod interaction_contract {
+    use super::INTERACTION_COMMANDS;
+    #[test]
+    fn editor_and_panel_command_ids_and_both_titles_match_the_hand_rows() {
+        let source = include_str!("../../../fixtures/s6/author/interaction.tsv");
+        let mut values = source.lines();
+        assert_eq!(values.next(), Some("version\t1"));
+        let cells = values
+            .map(|row| row.split_once('\t').unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            cells.iter().map(|cell| cell.0).collect::<Vec<_>>(),
+            ["command", "english", "korean"]
+        );
+        assert_eq!(
+            INTERACTION_COMMANDS[2],
+            (cells[0].1, cells[1].1, cells[2].1)
+        );
+        let mut rows = include_str!("../../../fixtures/s6/scenario/commands.tsv")
+            .lines()
+            .skip(1);
+        for ((id, en, ko), expected) in INTERACTION_COMMANDS[..2]
+            .iter()
+            .zip(["대화: 열기", "검토: 변경 열기"])
+        {
+            assert_eq!(rows.next().unwrap().split_once('\t'), Some((*id, *en)));
+            assert_eq!(*ko, expected);
+        }
+        assert!(rows.next().is_none());
     }
 }

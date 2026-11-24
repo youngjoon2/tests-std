@@ -283,6 +283,14 @@ impl Picker {
         self.active
     }
 
+    /// Preserve a still-enabled choice when its parent translates the same list.
+    pub fn activate_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.enabled.binary_search(&index).is_ok() {
+            self.active = Some(index);
+            self.scroll.scroll_to_item(index, ScrollStrategy::Top);
+            cx.notify();
+        }
+    }
     pub fn frame(&self) -> PickerFrame {
         PickerFrame {
             content: self.content,

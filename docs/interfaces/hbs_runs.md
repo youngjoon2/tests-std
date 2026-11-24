@@ -53,3 +53,5 @@ RunRequest의 대상은 시뮬레이션이거나 엔진이 발급한 벤치 세�
 ## 6단계의 다음 실행 확인 (계약 36)
 
 사람이 수락한 통전 추가·최고 설정 증가의 문서와 변경 줄을 실행 설정에 전달한다. 해당 변경을 사용하는 다음 실행은 줄 목록을 한 번 보여 주고 확인한 뒤 시작한다. 취소·거절·다른 문서 또는 다시 바뀐 입력에는 그 확인의 효력이 없다. 시뮬레이션과 벤치 모두 사용자가 선택한 기존 실행 진입점을 거친다. 벤치의 신원·무장과 장비 가드는 별도의 확인이다.
+
+ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이다. 각 줄은 저장 뒤 물리 줄과 원문, RunImpact의 Energize 또는 IncreasedSetpoint를 가진다. match_request의 InputMatch는 NotSelected, SameBytes, Changed다. RunReview는 사용자가 확인할 입력과 이 일치 상태를 전달한다. 삭제뿐인 원래 줄을 새 파일의 위치로 기록하지 않는다.

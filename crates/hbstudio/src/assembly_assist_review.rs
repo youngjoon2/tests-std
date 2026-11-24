@@ -24,6 +24,14 @@ impl Check {
         attachment: &Attached,
         text: &TextDocument,
     ) -> Result<Assessment, ReviewRefusal> {
+        self.assess_sites(attachment, text, None)
+    }
+    fn assess_sites(
+        &self,
+        attachment: &Attached,
+        text: &TextDocument,
+        mut sites: Option<&mut Vec<(u32, RunImpact)>>,
+    ) -> Result<Assessment, ReviewRefusal> {
         let path = &attachment.base.path;
         let mut assessment = Assessment {
             unresolved: self
@@ -38,13 +46,29 @@ impl Check {
         ) {
             return Ok(assessment);
         }
+        let digest = sites.as_ref().map(|_| hbs_assist::proposal::digest(text));
         for (root, source) in &self.roots {
-            let delta = self
+            let (delta, files) = self
                 .context
-                .compare(root, source, path, &attachment.base.text, text)
+                .compare_inputs(root, source, path, &attachment.base.text, text)
                 .map_err(|reason| {
                     ReviewRefusal::NoAnalysis(hbs_workspace::layer_reason_text(&reason))
                 })?;
+            if let (Some(lines), Some(digest)) = (sites.as_deref_mut(), digest.as_ref()) {
+                for finding in &delta.findings {
+                    let kind = match finding.kind {
+                        ImpactKind::Energize => RunImpact::Energize,
+                        ImpactKind::Peak => RunImpact::IncreasedSetpoint,
+                        _ => continue,
+                    };
+                    if let Some(site) = &finding.after
+                        && files.get(site.file as usize) == Some(digest)
+                        && let Some(line) = site.line
+                    {
+                        lines.push((line, kind));
+                    }
+                }
+            }
             let found = Assessment::from_plan(delta);
             assessment.risks.extend(found.risks);
             assessment.unresolved.extend(found.unresolved);
@@ -153,47 +177,33 @@ struct Applied {
 fn reviewed_lines(
     before: &TextDocument,
     after: &TextDocument,
-    risks: &[hbs_plan::impact::Impact],
+    sites: &[(u32, RunImpact)],
     path: Arc<Path>,
 ) -> Result<Option<ReviewedRunInput>, ReviewRefusal> {
     let mut lines = Vec::new();
     let changes = hbs_text::changed_lines(before, after).map_err(ReviewRefusal::Comparison)?;
-    for kind in [RunImpact::Energize, RunImpact::IncreasedSetpoint] {
-        if !risks.iter().any(|r| {
-            matches!(
-                (r.kind, kind),
-                (ImpactKind::Energize, RunImpact::Energize)
-                    | (ImpactKind::Peak, RunImpact::IncreasedSetpoint)
-            )
+    let mut sites = sites.to_vec();
+    sites.sort_by_key(|(n, k)| (*n, matches!(k, RunImpact::IncreasedSetpoint)));
+    sites.dedup();
+    for (number, kind) in sites {
+        let line = std::num::NonZeroU32::new(number).ok_or(ReviewRefusal::InvalidRange)?;
+        let physical = after
+            .lines()
+            .get((number - 1) as usize)
+            .ok_or(ReviewRefusal::InvalidRange)?;
+        if changes.iter().any(|c| {
+            c.after.start < c.after.end
+                && c.after.start < physical.range.end
+                && physical.range.start < c.after.end
         }) {
-            continue;
-        }
-        for change in &changes {
-            let (document, range) = if change.after.start == change.after.end {
-                (before, change.before)
-            } else {
-                (after, change.after)
-            };
-            let start = document
-                .lines()
-                .partition_point(|l| l.range.end <= range.start);
-            for l in document.lines()[start..]
-                .iter()
-                .take_while(|l| l.range.start < range.end)
-            {
-                let number = u32::try_from(l.number)
-                    .ok()
-                    .and_then(std::num::NonZeroU32::new)
-                    .ok_or(ReviewRefusal::InvalidRange)?;
-                lines.push(ReviewedLine {
-                    line: number,
-                    text: document
-                        .text(l.content)
-                        .ok_or(ReviewRefusal::InvalidRange)?
-                        .into(),
-                    impact: kind,
-                });
-            }
+            lines.push(ReviewedLine {
+                line,
+                text: after
+                    .text(physical.content)
+                    .ok_or(ReviewRefusal::InvalidRange)?
+                    .into(),
+                impact: kind,
+            });
         }
     }
     if lines.is_empty() {
@@ -212,6 +222,7 @@ fn selection(
     action: &ReviewAction,
     attached: &[Attached],
     check: &Check,
+    revisions: &[(DocumentId, hbs_text::Revision)],
 ) -> Result<Edits, ReviewRefusal> {
     let mut chosen = Vec::new();
     for (i, file) in basis.files.iter().enumerate() {
@@ -249,9 +260,12 @@ fn selection(
             .iter()
             .find(|a| a.target.id == file.id)
             .ok_or(ReviewRefusal::Stale)?;
-        let selected = doc.select(file.id, a.base.revision, choice, |text| {
-            check.assess(a, text)
-        })?;
+        let now = revisions
+            .iter()
+            .find(|(id, _)| *id == a.target.doc)
+            .map(|(_, rev)| *rev)
+            .ok_or(ReviewRefusal::Stale)?;
+        let selected = doc.select(file.id, now, choice, |text| check.assess(a, text))?;
         chosen.push(Applied {
             attached: a.clone(),
             edit: selected,
@@ -282,7 +296,8 @@ fn selection(
     }
     let full = Check::new(combined)?;
     for d in &mut documents {
-        let assessment = full.assess(&d.attached, &d.result)?;
+        let mut sites = vec![];
+        let assessment = full.assess_sites(&d.attached, &d.result, Some(&mut sites))?;
         if !assessment.unresolved.is_empty() {
             return Err(ReviewRefusal::Unresolved(assessment.unresolved));
         }
@@ -300,7 +315,7 @@ fn selection(
         d.change = reviewed_lines(
             &d.attached.base.text,
             &d.result,
-            &assessment.risks,
+            &sites,
             d.attached.base.path.clone(),
         )?;
     }
@@ -381,11 +396,16 @@ impl Assembly {
         let captured = context.clone();
         let action = action.clone();
         let selected = self.assist.selected.clone();
+        let docs = self.models.documents.read(cx);
+        let revisions = selected
+            .iter()
+            .filter_map(|a| docs.snapshot(a.target.doc).map(|s| (s.id, s.revision)))
+            .collect::<Vec<_>>();
         let shown = basis.clone();
         self.assist.editing = true;
         let work = cx.background_spawn(async move {
             let check = Check::new(context)?;
-            selection(&shown, &action, &selected, &check)
+            selection(&shown, &action, &selected, &check, &revisions)
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
@@ -566,5 +586,44 @@ impl Assembly {
         })
         .detach();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod reviewed_line_tests {
+    use super::*;
+    #[test]
+    fn only_the_changed_source_of_each_increase_is_listed_once_on_the_saved_revision() {
+        let before = TextDocument::parse(
+            b"test Supply\n  main.off\n  wait 1 ms\n  main.set 2 V\n  wait 1 ms\n",
+        )
+        .unwrap();
+        let after =
+            TextDocument::parse(b"test Supply\n  main.on\n  wait 2 ms\n  main.set 4 V\n").unwrap();
+        let rows = reviewed_lines(
+            &before,
+            &after,
+            &[
+                (4, RunImpact::IncreasedSetpoint),
+                (2, RunImpact::Energize),
+                (2, RunImpact::Energize),
+                (1, RunImpact::Energize),
+            ],
+            Path::new("example.hbt").into(),
+        )
+        .unwrap()
+        .unwrap();
+        let labels = rows
+            .lines
+            .iter()
+            .map(|l| (l.line.get(), l.text.as_ref(), l.impact))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            labels,
+            [
+                (2, "  main.on", RunImpact::Energize),
+                (4, "  main.set 4 V", RunImpact::IncreasedSetpoint)
+            ]
+        );
     }
 }

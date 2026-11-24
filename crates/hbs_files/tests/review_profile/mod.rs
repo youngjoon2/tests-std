@@ -61,3 +61,85 @@ max = "12 V"
         );
     }
 }
+
+#[test]
+fn every_hand_profile_case_exercises_its_named_edit() {
+    let cases = include_str!("../../../../fixtures/s6/review/profile.cases");
+    let examples = [
+        (
+            "features",
+            "replace element of array",
+            "features=[\"a\"]",
+            "features=[\"b\"]",
+        ),
+        (
+            "var.speed",
+            "add, delete, rename within var",
+            "[var]\nspeed=1",
+            "[var]\nchanged=2",
+        ),
+        ("#", "edit descriptive comment only", "# old", "# new"),
+        (
+            "var.speed -> role.speed",
+            "rename across tables",
+            "[var]\nspeed=1",
+            "[role]\nspeed=1",
+        ),
+        (
+            "limit.voltage.max",
+            "increase, decrease, delete",
+            "[limit.voltage]\nmax=2",
+            "[limit.voltage]\nmax=3",
+        ),
+        (
+            "role.supply.type",
+            "rename",
+            "[role.supply]\ntype=\"a\"",
+            "[role.other]\ntype=\"a\"",
+        ),
+        (
+            "features + safe_order",
+            "mixed selection",
+            "features=[]\nsafe_order=[]",
+            "features=[\"a\"]\nsafe_order=[\"b\"]",
+        ),
+        (
+            "image.app",
+            "delete",
+            "[image]\napp=\"example.bin\"",
+            "[image]",
+        ),
+        ("allow_unguarded", "add", "", "allow_unguarded=[]"),
+        (
+            "pause_limit",
+            "edit",
+            "pause_limit=\"1 s\"",
+            "pause_limit=\"2 s\"",
+        ),
+        (
+            "var.speed",
+            "invalid TOML",
+            "[var]\nspeed=1",
+            "[var]\nspeed=[",
+        ),
+    ];
+    let mut lines = cases.lines();
+    assert_eq!(lines.next(), Some("hbs-profile-review 1"));
+    for (name, operation, before, after) in examples {
+        let line = lines.next().unwrap();
+        let cells: Vec<_> = line.split('|').collect();
+        assert_eq!(&cells[1..], [name, operation]);
+        let granted = parse_toml(after.as_bytes())
+            .ok()
+            .and_then(|new| {
+                profile_edit(
+                    (&parse_toml(before.as_bytes()).unwrap(), before.as_bytes()),
+                    (&new, after.as_bytes()),
+                )
+                .ok()
+            })
+            .is_some_and(|changes| changes.iter().all(|c| c.permitted));
+        assert_eq!(cells[0], if granted { "allow" } else { "reject" }, "{line}");
+    }
+    assert!(lines.next().is_none());
+}

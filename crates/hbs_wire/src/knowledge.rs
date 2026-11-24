@@ -7,6 +7,8 @@ pub use static_input::{Bindings, StaticInput};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+/// Contract 41 startup argument shared by Studio and the standalone server.
+pub const SNAPSHOT_ARG: &str = "--snapshot";
 pub const VERSION: u32 = 2;
 pub const PAGE_ITEMS: usize = 64;
 pub const SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
@@ -71,6 +73,18 @@ pub enum Entry {
         value: DeclaredValue,
     },
 }
+impl Entry {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::DeviceType { id, .. } | Self::Command { id, .. } => id,
+            Self::Role { name, .. }
+            | Self::Limit { name, .. }
+            | Self::Rail { name, .. }
+            | Self::Feature { name }
+            | Self::Variable { name, .. } => name,
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Parameter {
@@ -123,12 +137,12 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Bytes { size } => {
-                write!(f, "스냅샷 크기 {size}바이트 · 한도 {SNAPSHOT_BYTES}바이트")
+                write!(f, "snapshot_bytes:{size}:{SNAPSHOT_BYTES}")
             }
-            Self::Version(v) => write!(f, "이 버전이 모르는 판 {v}"),
-            Self::Digest(raw) => write!(f, "레지스트리 다이제스트 형식 오류 · {raw}"),
+            Self::Version(v) => write!(f, "snapshot_version:{v}"),
+            Self::Digest(raw) => write!(f, "registry_digest:{raw}"),
             Self::Cursor { supplied, total } => {
-                write!(f, "스냅샷 위치 {supplied} · 항목 수 {total}")
+                write!(f, "offset:{supplied}:{total}")
             }
             Self::Json(reason) => f.write_str(reason),
         }
@@ -146,6 +160,9 @@ pub struct Page<'a> {
     pub total: usize,
     pub next_offset: Option<usize>,
     pub entries: &'a [Entry],
+}
+fn json_shape(e: serde_json::Error) -> Error {
+    Error::Json(format!("snapshot_shape:{}:{}", e.line(), e.column()))
 }
 impl Snapshot {
     fn validate(&self) -> Result<(), Error> {
@@ -169,10 +186,23 @@ impl Snapshot {
         if bytes.len() > SNAPSHOT_BYTES {
             return Err(Error::Bytes { size: bytes.len() });
         }
-        let text = std::str::from_utf8(bytes).map_err(|error| Error::Json(error.to_string()))?;
-        crate::json::read(text).map_err(|error| Error::Json(error.to_string()))?;
-        let value: Self =
-            serde_json::from_str(text).map_err(|error| Error::Json(error.to_string()))?;
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| Error::Json(format!("invalid_utf8:{}", e.valid_up_to())))?;
+        crate::json::read(text).map_err(|e| {
+            Error::Json(match e {
+                crate::WireError::DuplicateKey { key } => format!("duplicate_key:{key}"),
+                _ => "invalid_object".into(),
+            })
+        })?;
+        #[derive(Deserialize)]
+        struct Version {
+            snapshot_version: u32,
+        }
+        let version: Version = serde_json::from_str(text).map_err(json_shape)?;
+        if version.snapshot_version != VERSION {
+            return Err(Error::Version(version.snapshot_version));
+        }
+        let value: Self = serde_json::from_str(text).map_err(json_shape)?;
         value.validate()?;
         Ok(value)
     }

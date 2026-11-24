@@ -6,6 +6,7 @@ pub struct AttachmentChoice {
     pub name: gpui::SharedString,
     pub redacted: bool,
     pub selected: bool,
+    pub revision: Option<SharedString>,
 }
 pub(super) struct AttachPicker {
     pub picker: Entity<Picker>,
@@ -86,6 +87,26 @@ impl ConversationPanel {
         picker.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
+    pub(super) fn translate_attachments(
+        &mut self,
+        lang: hbs_ui::UiLanguage,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = &self.attachment_picker else {
+            return;
+        };
+        let q = p.picker.read(cx).input().read(cx).value().to_owned();
+        p.picker.update(cx, |picker, cx| {
+            picker.set_labels(
+                lang.label("Choose an attachment", "첨부 선택"),
+                lang.label("No matching documents", "일치하는 문서 없음"),
+                w,
+                cx,
+            )
+        });
+        self.filter_attachments(&q, cx);
+    }
     fn filter_attachments(&mut self, q: &str, cx: &mut Context<Self>) {
         let Some(p) = &mut self.attachment_picker else {
             return;
@@ -101,7 +122,7 @@ impl ConversationPanel {
                 let note = if c.selected {
                     Some(lang.label("Attached · select to remove", "첨부됨 · 선택하여 제거"))
                 } else if c.redacted {
-                    Some(lang.label("Driver declaration only", "드라이버 선언만 첨부"))
+                    Some(lang.label("Protected fields omitted", "보호 필드 가림"))
                 } else {
                     None
                 };

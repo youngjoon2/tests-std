@@ -306,6 +306,34 @@ fn structural_authoring_checks_selected_dut_limits_group_ranges_and_reading_type
         .as_ref()
         .unwrap();
     assert!(why.text(Language::Korean).contains("위치"));
+    let fresh = example.join("tests/from_profile.hbt");
+    let original = b"test T\n  step S\n    wait 1 ms\n";
+    std::fs::write(&fresh, original).unwrap();
+    let document = open(&services, &fresh, cx);
+    let initial = text_of(&services, document, cx);
+    let place = WritePlace::Inside(initial.lines()[1].id);
+    let author = services
+        .analysis
+        .read_with(cx, |a, _| a.author_source(document))
+        .unwrap();
+    let insert = author.choices(place).unwrap();
+    let row = insert.iter().find(|r| r.label == "main.set").unwrap();
+    let change = author
+        .prepare(
+            AuthorOp::Insert(place),
+            Some(row),
+            &["5 V".into(), "2 A".into()],
+        )
+        .unwrap();
+    assert_eq!(change.patches.len(), 2);
+    let mut buffer = hbs_text::TextBuffer::new((*initial).clone());
+    buffer.apply(&change.patches).unwrap();
+    assert_eq!(
+        buffer.snapshot().as_bytes(),
+        b"uses supply main\ntest T\n  step S\n    wait 1 ms\n    main.set voltage=5 V limit=2 A\n"
+    );
+    buffer.undo().unwrap();
+    assert_eq!(buffer.snapshot().as_bytes(), original);
     scratch.finish();
 }
 

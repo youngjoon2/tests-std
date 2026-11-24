@@ -16,13 +16,13 @@ use profile::ProfileBindings;
 
 type Result<T> = std::result::Result<T, String>;
 fn name(s: &str) -> Result<Name> {
-    Name::new(s).ok_or_else(|| format!("Invalid name: {s}"))
+    Name::new(s).ok_or_else(|| format!("invalid_name: {s}"))
 }
 fn tyname(s: &str) -> Result<TypeName> {
-    TypeName::new(s).ok_or_else(|| format!("Invalid type name: {s}"))
+    TypeName::new(s).ok_or_else(|| format!("invalid_type_name: {s}"))
 }
 fn type_id(s: &str) -> Result<TypeId> {
-    TypeId::parse(s).ok_or_else(|| format!("Invalid type id: {s}"))
+    TypeId::parse(s).ok_or_else(|| format!("invalid_type_id: {s}"))
 }
 fn names(values: &[String]) -> Result<Vec<Name>> {
     values.iter().map(|s| name(s)).collect()
@@ -40,22 +40,22 @@ fn unit(s: &str, units: &UnitTable) -> Result<Unit> {
     units
         .lookup(s)
         .cloned()
-        .ok_or_else(|| format!("Unknown unit: {s}"))
+        .ok_or_else(|| format!("unknown_unit: {s}"))
 }
 fn quantity(s: &str, units: &UnitTable) -> Result<Quantity> {
-    Quantity::parse(s, units).map_err(|e| e.to_string())
+    Quantity::parse(s, units).map_err(|_| format!("invalid_quantity:{s}"))
 }
 fn origin(s: &str) -> Result<Origin> {
-    Origin::parse(s).ok_or_else(|| format!("Unknown origin: {s}"))
+    Origin::parse(s).ok_or_else(|| format!("unknown_origin: {s}"))
 }
 fn effect(s: &str) -> Result<EffectClass> {
-    EffectClass::parse(s).ok_or_else(|| format!("Unknown effect: {s}"))
+    EffectClass::parse(s).ok_or_else(|| format!("unknown_effect: {s}"))
 }
 fn class(s: &str) -> Result<cat::ReadingClass> {
     match s {
         "event" => Ok(cat::ReadingClass::Event),
         "level" => Ok(cat::ReadingClass::Level),
-        _ => Err(format!("Unknown reading class: {s}")),
+        _ => Err(format!("unknown_reading_class: {s}")),
     }
 }
 fn class_word(c: cat::ReadingClass) -> String {
@@ -92,10 +92,7 @@ pub struct Bindings {
 }
 impl Snapshot {
     pub fn bindings(&self) -> Result<Bindings> {
-        let data = self
-            .static_input
-            .as_ref()
-            .ok_or("Static declarations were not supplied with this snapshot")?;
+        let data = self.static_input.as_ref().ok_or("static_input_missing")?;
         let mut declared = Vec::new();
         for set in &data.units {
             let units = set
@@ -105,7 +102,7 @@ impl Snapshot {
                     Ok(UnitDecl {
                         symbol: s.clone(),
                         dimension: d.clone(),
-                        factor: Decimal::parse(f).map_err(|e| format!("{e:?}"))?,
+                        factor: Decimal::parse(f).map_err(|_| format!("invalid_factor:{f}"))?,
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -117,7 +114,7 @@ impl Snapshot {
             .collect::<Vec<_>>();
         let (units, problems) = UnitTable::product().with_units(&refs);
         if !problems.is_empty() {
-            return Err(format!("Invalid unit declarations: {problems:?}"));
+            return Err("invalid_unit_declarations".into());
         }
         let profile = data
             .profile
@@ -125,7 +122,7 @@ impl Snapshot {
             .map(|p| p.restore(self, &units))
             .transpose()?;
         if self.selected_profile.is_some() != profile.is_some() {
-            return Err("Selected profile does not match static declarations".into());
+            return Err("selected_profile_mismatch".into());
         }
         let types = data
             .devices
@@ -155,7 +152,7 @@ impl Snapshot {
                 .collect::<Result<Vec<_>>>()?,
         };
         let reg = cat::Registry::from_static_declarations(types, units, pins, cmd, vendors)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|_| "invalid_static_registry")?;
         Ok(Bindings {
             registry: reg,
             profile,
@@ -262,7 +259,7 @@ impl FieldType {
             ValueType::Quantity(Dimension::Data) => Self::Data,
             ValueType::Quantity(Dimension::DataRate) => Self::DataRate,
             ValueType::Quantity(d) => {
-                Self::Quantity(units.dimension_name(d).ok_or("Unknown dimension")?.into())
+                Self::Quantity(units.dimension_name(d).ok_or("unknown_dimension")?.into())
             }
             ValueType::Enum(v) => Self::Enum(raw_names(v)),
             ValueType::Role(n) => Self::Role(n.as_str().into()),
@@ -274,7 +271,7 @@ impl FieldType {
             | ValueType::Address
             | ValueType::Path
             | ValueType::Image => Self::Scalar(t.declaration(units)),
-            _ => return Err("Unknown declared type".into()),
+            _ => return Err("unknown_declared_type".into()),
         })
     }
     fn restore(&self, units: &UnitTable) -> Result<ValueType> {
@@ -284,12 +281,12 @@ impl FieldType {
             Self::Quantity(d) => units
                 .dimension_named(d)
                 .map(ValueType::Quantity)
-                .ok_or_else(|| format!("Unknown dimension: {d}")),
+                .ok_or_else(|| format!("unknown_dimension: {d}")),
             Self::Enum(v) => Ok(ValueType::Enum(names(v)?)),
             Self::Role(n) => Ok(ValueType::Role(tyname(n)?)),
             Self::Scalar(s) if s == "unit" => Ok(ValueType::Unit),
             Self::Scalar(s) => {
-                cat::read_type_word(s, units).map_err(|e| format!("Invalid type {s}: {e:?}"))
+                cat::read_type_word(s, units).map_err(|_| format!("invalid_type:{s}"))
             }
         }
     }
@@ -297,21 +294,21 @@ impl FieldType {
 impl DeclaredValue {
     fn static_value(v: &Value) -> Result<Self> {
         match super::project::declared(v) {
-            Self::Withheld => Err("Protected default or range withheld".into()),
+            Self::Withheld => Err("default_or_range_withheld".into()),
             v => Ok(v),
         }
     }
     fn restore(&self, units: &UnitTable) -> Result<Value> {
         Ok(match self {
             Self::Text(s) => Value::Text(s.clone()),
-            Self::Integer(n) => Value::Int(n.parse().map_err(|_| "Invalid integer")?),
+            Self::Integer(n) => Value::Int(n.parse().map_err(|_| "invalid_integer")?),
             Self::Boolean(b) => Value::Bool(*b),
             Self::Quantity(s) => Value::Quantity(quantity(s, units)?),
             Self::Word(s) => Value::Word(name(s)?),
             Self::Unit(s) => Value::Unit(unit(s, units)?),
             Self::Role(s) => Value::Role(name(s)?),
             Self::Bytes(b) => Value::Bytes(b.clone()),
-            Self::Withheld => return Err("Protected declaration withheld".into()),
+            Self::Withheld => return Err("declaration_withheld".into()),
         })
     }
 }

@@ -63,7 +63,7 @@ impl ConversationPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let input =
-            cx.new(|cx| TextArea::new(appearance.clone(), InputTextStyle::Content, 5, window, cx));
+            cx.new(|cx| TextArea::new(appearance.clone(), InputTextStyle::Content, 4, window, cx));
         cx.subscribe_in(
             &input,
             window,
@@ -112,10 +112,18 @@ impl ConversationPanel {
             cx.notify();
         })
         .detach();
+        let mut language = appearance.read(cx).snapshot().language;
         cx.observe_in(
             &appearance,
             window,
-            |this: &mut Self, appearance, window, cx| {
+            move |this: &mut Self, appearance, window, cx| {
+                let next = appearance.read(cx).snapshot().language;
+                if next == language {
+                    cx.notify();
+                    return;
+                }
+                language = next;
+                this.translate_attachments(next, window, cx);
                 if let Some(options) = &this.options {
                     let lang = appearance.read(cx).snapshot().language;
                     options.picker.update(cx, |p, cx| {
@@ -387,6 +395,8 @@ impl Render for ConversationPanel {
                             .map(|i| {
                                 let row = &history[i];
                                 div()
+                                    .h(gpui::px(64.))
+                                    .overflow_hidden()
                                     .child(language.label(row.caption.english, row.caption.korean))
                                     .child(row.body.clone())
                             })
@@ -503,7 +513,18 @@ impl Render for ConversationPanel {
                             range
                                 .map(|i| {
                                     let c = &chips[i];
-                                    let mut row = div().child(c.name.clone());
+                                    let scope = if c.redacted {
+                                        language.label("Projected fields", "가림 사본의 필드")
+                                    } else {
+                                        language.label("Whole file", "파일 전체")
+                                    };
+                                    let mut row = div().child(c.name.clone()).child(scope);
+                                    if let Some(rev) = &c.revision {
+                                        row = row.child(format!(
+                                            "{} {rev}",
+                                            language.label("Base revision", "기준 판")
+                                        ));
+                                    }
                                     if c.redacted {
                                         row =
                                             row.child(language.label(

@@ -8,9 +8,26 @@ use hbs_plan::impact::{Impact, ImpactKind};
 use hbs_text::{TextBuffer, TextDocument};
 use std::{cell::RefCell, path::Path, rc::Rc};
 
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+}
 #[test]
 fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bulk() {
     let mut app = TestAppContext::single();
+    app.update(|cx| {
+        install_keymap(cx);
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+    });
     let model = app.new(Assist::new);
     let base = TextBuffer::new(
         TextDocument::parse(b"test Example\n  step A\n    wait 1 s\n  step B\n    wait 2 s\n")
@@ -108,15 +125,14 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
             );
         });
     }
-    cx.update(|w, cx| panel.update(cx, |v, cx| v.accept(w, cx)));
+    cx.update(|w, cx| panel.read(cx).focus_handle(cx).focus(w, cx));
+    press(&mut cx, "alt-y");
     assert!(actions.borrow().is_empty());
-    cx.update(|w, cx| panel.update(cx, |v, cx| v.cancel(w, cx)));
-    cx.update(|w, cx| {
-        panel.update(cx, |v, cx| {
-            v.accept(w, cx);
-            v.confirm(w, cx);
-        })
-    });
+    assert!(cx.update(|_, cx| panel.read(cx).confirmation.is_some()));
+    press(&mut cx, "escape");
+    assert!(cx.update(|_, cx| panel.read(cx).confirmation.is_none()));
+    press(&mut cx, "alt-y");
+    cx.update(|w, cx| panel.update(cx, |v, cx| v.confirm(w, cx)));
     cx.run_until_parked();
     assert!(matches!(
         actions.borrow().as_slice(),
@@ -127,7 +143,17 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
         }]
     ));
     let basis = cx.update(|_, cx| model.read(cx).review());
-    cx.update(|_, cx| model.update(cx, |m, cx| assert!(m.reject_review(&basis, Some(0), cx))));
+    press(&mut cx, "shift-alt-y");
+    assert!(matches!(
+        actions.borrow().last(),
+        Some(ReviewAction::AcceptAll { .. })
+    ));
+    cx.update(|w, cx| {
+        let list = panel.read(cx).list.clone();
+        list.update(cx, |l, cx| l.select(0, cx).unwrap());
+        list.read(cx).focus_handle(cx).focus(w, cx);
+    });
+    press(&mut cx, "ctrl-alt-z");
     cx.run_until_parked();
     cx.update(|_, cx| {
         panel.update(cx, |v, cx| v.bulk(cx));
@@ -138,5 +164,7 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
         model.update(cx, |m, cx| assert!(!m.reject_review(&basis, None, cx)));
     });
     cx.run_until_parked();
-    assert_eq!(actions.borrow().len(), 1);
+    assert_eq!(actions.borrow().len(), 2);
+    press(&mut cx, "shift-alt-z");
+    assert!(cx.update(|_, cx| model.read(cx).review().rows.is_empty()));
 }

@@ -108,6 +108,29 @@ fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(cx: &m
         })
     };
     assert!(bytes(&h).is_empty());
+    menu(&mut h, doc, 0);
+    let dialog = h.read(|a, _| a.author_dialog().unwrap());
+    let picker = dialog.read_with(&h.cx, |d, _| d.picker().unwrap());
+    scenario::set_clipboard(&h, "file");
+    key(&mut h, "ctrl-v");
+    let settings = h.read(|a, _| a.models().settings().clone());
+    h.cx.update(|cx| {
+        settings.update(cx, |s, cx| {
+            s.set(
+                hbs_workspace::SettingKey::UiFontSize,
+                hbs_workspace::SettingValue::Px(19),
+                cx,
+            )
+            .unwrap()
+        })
+    });
+    h.settle();
+    assert_eq!(dialog.read_with(&h.cx, |d, _| d.picker().unwrap()), picker);
+    assert_eq!(
+        picker.read_with(&h.cx, |p, cx| p.input().read(cx).value().to_owned()),
+        "file"
+    );
+    key(&mut h, "escape");
     begin(&mut h, doc, 0, "Add at file level", "uses");
     select(&mut h, "supply");
     input(&mut h, "main");
@@ -156,12 +179,16 @@ fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(cx: &m
     menu(&mut h, doc, 6);
     select(&mut h, "Move up");
     apply(&mut h);
-    let moved = String::from_utf8(bytes(&h)).unwrap();
-    assert!(moved.contains("    wait 2 ms\n    main.set voltage=5V limit=1A\n"));
+    let written = std::str::from_utf8(expected).unwrap();
+    let moved = written.replace(
+        "    main.set voltage=5V limit=1A\n    wait 2 ms\n",
+        "    wait 2 ms\n    main.set voltage=5V limit=1A\n",
+    );
+    assert_eq!(bytes(&h), moved.as_bytes());
     menu(&mut h, doc, 5);
     select(&mut h, "Delete");
     apply(&mut h);
-    assert!(!String::from_utf8(bytes(&h)).unwrap().contains("wait 2 ms"));
+    assert_eq!(bytes(&h), written.replace("    wait 2 ms\n", "").as_bytes());
     scenario::focus_view(&mut h, doc);
     key(&mut h, "ctrl-z");
     assert_eq!(bytes(&h), moved.as_bytes());
@@ -170,10 +197,11 @@ fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(cx: &m
     menu(&mut h, doc, 6);
     select(&mut h, "Duplicate");
     apply(&mut h);
-    assert!(
-        String::from_utf8(bytes(&h))
-            .unwrap()
-            .contains("    wait 2 ms\n    wait 2 ms\n")
+    assert_eq!(
+        bytes(&h),
+        written
+            .replace("    wait 2 ms\n", "    wait 2 ms\n    wait 2 ms\n")
+            .as_bytes()
     );
     scenario::focus_view(&mut h, doc);
     key(&mut h, "ctrl-z");

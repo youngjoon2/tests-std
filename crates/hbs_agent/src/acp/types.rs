@@ -11,7 +11,7 @@ pub struct Launch {
     pub confirmation: Option<LaunchConfirmation>,
 }
 
-/// The caller obtained this confirmation for this launch (ADR 0012).
+/// The caller obtained this confirmation for this launch.
 /// This is neither an isolation claim nor a remembered preference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaunchConfirmation {

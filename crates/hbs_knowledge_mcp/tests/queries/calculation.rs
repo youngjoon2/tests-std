@@ -68,19 +68,32 @@ fn line_budget_is_bytes_without_bom_or_crlf_and_missing_declarations_are_named()
         "../../../../fixtures/s6/knowledge/snapshot-v2.json"
     ))
     .unwrap();
-    assert_eq!(
-        conversation(old, "plan", "test Example\n")[names::ERROR][names::CODE],
-        -32020
-    );
+    let missing = conversation(old, "plan", "test Example\n");
+    assert_eq!(missing[names::RESULT]["isError"], true);
+    assert_eq!(payload(&missing), expected_reply("missing"));
     let current = Snapshot::decode(include_bytes!(
         "../../../../fixtures/s6/knowledge/static-v2.json"
     ))
     .unwrap();
     let limit = format!("\u{feff}#{}\r\n", "a".repeat(65_535));
     assert!(conversation(current.clone(), "check", &limit)[names::RESULT].is_object());
-    let bad = conversation(current, "check", &limit.replace("#", "#가"));
-    assert_eq!(bad[names::ERROR][names::CODE], -32013);
-    assert_eq!(bad[names::ERROR][names::DATA], json!([1, 65_536]));
+    let bad = conversation(current.clone(), "check", &limit.replace("#", "#가"));
+    assert_eq!(bad[names::RESULT]["isError"], true);
+    assert_eq!(payload(&bad), expected_reply("line"));
+    let long = "#\n".repeat(hbs_rpc::MAX_LINE_BYTES / 4 + 1);
+    let over = conversation(current.clone(), "check", &long.replace("\n", " "));
+    assert_eq!(payload(&over)["reason"], "text_byte_limit");
+    let mut selective = current;
+    selective
+        .static_input
+        .as_mut()
+        .unwrap()
+        .unavailable
+        .push("sample:withheld".into());
+    assert_eq!(
+        payload(&conversation(selective, "check", "test Example\n"))["unavailable"],
+        json!(["sample:withheld"])
+    );
 }
 
 #[test]
@@ -102,4 +115,12 @@ fn an_import_outside_the_snapshot_retains_its_exact_source_location() {
     let end = usize::try_from(range[1].as_u64().unwrap()).unwrap();
     assert_eq!(diagnostic[names::EXCERPT], &text[start..end]);
     assert!(text[start..end].contains("groups/power.hbt"));
+}
+
+fn expected_reply(key: &str) -> Value {
+    let reference: Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/s6/knowledge/handshake-results-v2.json"
+    ))
+    .unwrap_or_else(|error| panic!("invalid handshake fixture: {error}"));
+    reference[key].clone()
 }

@@ -170,7 +170,7 @@ impl Conversation {
             ));
         }
         let args = vec![
-            "--snapshot".into(),
+            hbs_wire::knowledge::SNAPSHOT_ARG.into(),
             options.snapshot_path.as_os_str().to_owned(),
         ];
         let bytes = options
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn only_directory_retirement_failure_can_proceed() {
-        // T046 decision 10: Directory has no previous document bytes; every
+        // Directory has no previous document bytes; every
         // other retirement failure blocks the prompt, preserving its cause.
         for kind in [
             ResyncErrorKind::Directory,
@@ -616,7 +616,7 @@ mod tests {
         let failures = BTreeMap::from([(failure.path.clone(), failure.clone())]);
         let original = listing.clone();
         let grouped = group_extras(root, &listing, &failures);
-        // T046 decision 13 / T033 r4 observation 1: one path retains BOTH
+        // one path retains BOTH
         // observations, and the Studio write failure is not agent authorship.
         assert_eq!(grouped.len(), 1);
         assert_eq!(grouped[0].entries, original.entries);

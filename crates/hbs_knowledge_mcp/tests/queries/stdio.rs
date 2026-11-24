@@ -20,19 +20,24 @@ fn child_serves_the_immutable_page_and_refuses_an_execution_tool() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/s6/knowledge/snapshot-v2.json");
     let cwd = std::env::current_dir().unwrap();
-    let result = run_bounded(
+    let script = include_str!("../../../../fixtures/s6/knowledge/read-only-v2.jsonl");
+    let mut child = hbs_testkit::start_bounded(
         Path::new(env!("CARGO_BIN_EXE_hbs_knowledge_mcp")),
-        &hbs_knowledge_mcp::server_args(&source).unwrap(),
+        &["--snapshot".into(), source.into_os_string()],
         &cwd,
-        include_bytes!("../../../../fixtures/s6/knowledge/read-only-v2.jsonl"),
+        b"",
         LIMITS,
     );
+    let mut replies = Vec::new();
+    for (i, line) in script.lines().enumerate() {
+        child.write(format!("{line}\n").as_bytes());
+        if i != 2 {
+            replies.push(serde_json::from_slice::<Value>(&child.read_line()).unwrap());
+        }
+    }
+    child.close_input();
+    let result = child.finish();
     assert_eq!(result.exit_code, Some(0), "{:?}", result.stderr);
-    let replies: Vec<Value> = std::str::from_utf8(&result.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
     assert_eq!(replies.len(), 5);
     assert_eq!(replies[0][names::ERROR][names::CODE], -32010);
     let page: Value = serde_json::from_str(
@@ -50,7 +55,7 @@ fn child_serves_the_immutable_page_and_refuses_an_execution_tool() {
         page[names::ENTRIES][1][names::VALUE][names::VALUE],
         "850 rpm"
     );
-    assert_eq!(replies[4][names::ERROR][names::CODE], -32601);
+    assert_eq!(replies[4][names::ERROR][names::CODE], -32602);
 }
 
 #[test]
@@ -66,7 +71,7 @@ fn child_checks_and_projects_the_exact_submitted_text() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/s6/knowledge/static-v2.json");
     let result = run_bounded(
         Path::new(env!("CARGO_BIN_EXE_hbs_knowledge_mcp")),
-        &hbs_knowledge_mcp::server_args(&source).unwrap(),
+        &["--snapshot".into(), source.as_os_str().to_owned()],
         &std::env::current_dir().unwrap(),
         include_bytes!("../../../../fixtures/s6/knowledge/static-v2.jsonl"),
         LIMITS,

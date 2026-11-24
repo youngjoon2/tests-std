@@ -51,6 +51,14 @@ impl From<hbs_script::EditRefusal> for AuthorIssue {
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Debug)]
+pub enum AuthorLimit {
+    Bound(String),
+    Unbound,
+    MissingRole,
+    NoProfile,
+    Group,
+}
+#[derive(Clone, Debug)]
 pub struct AuthorField {
     pub name: String,
     pub choices: Vec<String>,
@@ -59,7 +67,7 @@ pub struct AuthorField {
     pub kind: AuthorValue,
     pub units: Option<String>,
     pub range: Option<String>,
-    pub limit: Option<(String, Option<String>)>,
+    pub limit: Option<(String, AuthorLimit)>,
     pub help: Option<String>,
     prefix: String,
     suffix: String,
@@ -474,14 +482,18 @@ impl Declared<'_> {
             .iter()
             .map(|p| {
                 let limit = p.limit.as_ref().map(|kind| {
-                    let bound = role
-                        .filter(|_| !self.in_group)
-                        .and_then(|r| self.sources.profile.as_ref().map(|(d, _)| d.limit(r, kind)));
-                    let maximum = match bound {
-                        Some(hbs_bench::LimitLookup::Bound(b)) => {
-                            Some(format!("{} ({})", b.max, b.origin))
+                    let maximum = if self.in_group {
+                        AuthorLimit::Group
+                    } else if let Some((profile, _)) = self.sources.profile.as_ref() {
+                        match role.map(|r| profile.limit(r, kind)) {
+                            Some(hbs_bench::LimitLookup::Bound(b)) => {
+                                AuthorLimit::Bound(format!("{} ({})", b.max, b.origin))
+                            }
+                            Some(hbs_bench::LimitLookup::Unbound) => AuthorLimit::Unbound,
+                            _ => AuthorLimit::MissingRole,
                         }
-                        _ => None,
+                    } else {
+                        AuthorLimit::NoProfile
                     };
                     (kind.as_str().into(), maximum)
                 });

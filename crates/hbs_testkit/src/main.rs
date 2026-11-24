@@ -75,6 +75,18 @@ fn run() -> Result<u8, Failure> {
             .write_all(line.as_bytes())
             .map_err(|error| io_failure("writing the journal", &error))?;
     }
+    // Only the dedicated test entry asks for these two injected child values.
+    let probe = std::env::args_os().nth(1).is_some_and(|arg| {
+        Path::new(&arg).file_name() == Some(std::ffi::OsStr::new("example-env-probe.js"))
+    });
+    if probe {
+        for key in ["CODEX_HOME", "CODEX_PATH"] {
+            let value =
+                std::env::var(key).map_err(|_| setup(format!("missing fixture value {key}")))?;
+            writeln!(journal, "# env {key}={value}")
+                .map_err(|e| io_failure("writing probe", &e))?;
+        }
+    }
     let script = load(&peer::script_path(&program))?;
     let _grip = grip(&script, &program, &mut journal)?;
     serve(&script, &mut journal)

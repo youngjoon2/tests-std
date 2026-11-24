@@ -61,15 +61,24 @@ pub fn response(
     source: &hbs_schema::Digest,
     include_plan: bool,
 ) -> Result<String, Fault> {
-    let diagnostics:Vec<_>=plan.diagnostics().iter().map(|d|json!({"severity":d.severity.as_str(),"layer":d.layer.as_str(),"kind":d.kind.0,"message":d.message,"range":[d.range.start,d.range.end],"excerpt":doc.text(d.range)})).collect();
+    let diagnostics:Vec<_>=plan.diagnostics().iter().map(|d|json!({"severity":d.severity.as_str(),"layer":d.layer.as_str(),"kind":d.kind.0,"range":[d.range.start,d.range.end],"excerpt":doc.text(d.range)})).collect();
     let mut body = json!({"source_digest":source.as_str(),"registry_digest":s.registry_digest,"registry_generation":s.registry_generation,"selected_profile":s.selected_profile,"diagnostics":diagnostics,"unavailable":unavailable});
     if include_plan {
-        let projection = hbs_plan::project(plan, 0).map_err(|e| {
-            Fault::new(-32603, "Plan projection failed").detail(json!(format!("{e:?}")))
+        let projection = hbs_plan::project(plan, 0).map_err(|e| match e {
+            hbs_plan::ProjectionError::FileUnknown { file } => {
+                Fault::new(-32603, "unknown_file").detail(json!(file))
+            }
+            hbs_plan::ProjectionError::InvalidValue { source } => {
+                Fault::new(-32603, "invalid_plan_value").detail(json!([
+                    source.file,
+                    source.range.start,
+                    source.range.end
+                ]))
+            }
         })?;
         let tests:Vec<_>=projection.tests.iter().map(|t|json!({"title":t.title,"line":t.step.line,"skipped":t.skip.as_ref().map(|s|s.as_str()),"watches":t.watches.iter().map(mark).collect::<Vec<_>>(),"setup":parts(&t.setup),"body":parts(&t.body),"teardown":parts(&t.teardown)})).collect();
         body["plan"] = json!(hbs_plan::render(plan));
         body["timeline"] = json!({"setup":parts(&projection.setup),"tests":tests,"teardown":parts(&projection.teardown)});
     }
-    serde_json::to_string(&body).map_err(|_| Fault::new(-32603, "Calculation encoding failed"))
+    serde_json::to_string(&body).map_err(|_| Fault::new(-32603, "calculation_encoding"))
 }

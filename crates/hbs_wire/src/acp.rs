@@ -2,6 +2,8 @@
 pub mod config;
 pub mod names;
 use serde_json::{Value, json};
+/// claude-agent-acp v0.107.2 session/new extension (reference 4.5), checked against source only.
+pub const CLAUDE_STRICT_META: &str = r#"{"claudeCode":{"options":{"strictMcpConfig":true}}}"#;
 pub fn initialize() -> Value {
     json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}})
 }
