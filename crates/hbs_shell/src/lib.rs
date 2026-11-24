@@ -31,11 +31,11 @@ pub use dialog::DialogId;
 pub use document_tab::{
     DocumentTab, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
     UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE,
-    unsaved_confirm_message,
+    unsaved_confirm_message, unsaved_confirm_message_in,
 };
 pub use finder::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
-    FinderItem, FinderSpec,
+    FinderItem, FinderSpec, finder_more_reason,
 };
 pub use keymap::{
     DEBUG_COMMANDS, KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, TEST_FORMAT_KEY,
@@ -54,7 +54,7 @@ pub use state::{
 pub use subview::{Subview, SubviewFrame, SubviewId};
 pub use window_close::{
     BenchCloseRequest, CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_NAMES_MAX,
-    CLOSE_WINDOW_TITLE, CloseCancel, WindowEvent, close_window_message,
+    CLOSE_WINDOW_TITLE, CloseCancel, WindowEvent, close_window_message, close_window_message_in,
 };
 
 #[cfg(test)]

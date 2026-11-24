@@ -64,14 +64,28 @@ fn file_reason_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<&'sta
     }
 }
 
-/// The word of a theme mode in the file (`THEME_MODE_WORDS`).
+/// The word of a theme mode in the file (`THEME_MODE_WORDS`). The match is exhaustive: the
+/// enum has the three modes of the table, so a word is never missing and a fourth mode does not
+/// compile. The test `every_theme_mode_has_its_own_word_of_the_table` checks the places.
 pub(crate) fn mode_word(mode: ThemeModeSetting) -> SharedString {
-    for (listed, word) in THEME_MODE_WORDS {
-        if listed == mode {
-            return word.into();
+    let place = match mode {
+        ThemeModeSetting::System => 0,
+        ThemeModeSetting::Light => 1,
+        ThemeModeSetting::Dark => 2,
+    };
+    THEME_MODE_WORDS[place].1.into()
+}
+
+#[cfg(test)]
+mod mode_word_tests {
+    use super::*;
+
+    #[test]
+    fn every_theme_mode_has_its_own_word_of_the_table() {
+        for (mode, word) in THEME_MODE_WORDS {
+            assert_eq!(mode_word(mode), word);
         }
     }
-    format!("이 버전이 모르는 값 {mode:?}").into()
 }
 
 /// The field's text for a value: the word, the number, or the path as it is.

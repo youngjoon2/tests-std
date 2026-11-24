@@ -7,11 +7,16 @@
 //! `WindowEvent::CloseConfirmed`.
 
 use crate::TabId;
+use hbs_ui::{UiLanguage, UiPhrase};
 
 /// The title of the window-close confirmation.
-pub const CLOSE_WINDOW_TITLE: &str = "저장 안 된 변경";
+pub const CLOSE_WINDOW_TITLE: UiPhrase = UiPhrase::new("Unsaved changes", "저장 안 된 변경");
 /// The answers of the window-close confirmation, in this order.
-pub const CLOSE_WINDOW_CHOICES: [&str; 3] = ["모두 저장", "저장 안 함", "취소"];
+pub const CLOSE_WINDOW_CHOICES: [UiPhrase; 3] = [
+    UiPhrase::new("Save all", "모두 저장"),
+    UiPhrase::new("Discard", "저장 안 함"),
+    UiPhrase::new("Cancel", "취소"),
+];
 /// The answer focused when the confirmation is shown, which is also the one `escape`
 /// chooses: `취소`, the answer that changes nothing.
 pub const CLOSE_WINDOW_CANCEL: usize = 2;
@@ -23,28 +28,29 @@ pub const CLOSE_WINDOW_NAMES_MAX: usize = 8;
 /// and `외 {n}개` for the rest, then `의 변경 내용을 저장할까요?`. Titles are named as given.
 /// With no title the list part is empty; the shell asks only while a tab is dirty.
 pub fn close_window_message(titles: &[&str]) -> String {
-    close_window_message_in(titles, hbs_ui::UiLanguage::Korean)
+    close_window_message_in(titles, UiLanguage::Korean)
 }
-pub(crate) fn close_window_message_in(titles: &[&str], language: hbs_ui::UiLanguage) -> String {
+/// [`close_window_message`] in `language`: `Save changes to 'a', 'b' and {n} more?` in English.
+pub fn close_window_message_in(titles: &[&str], language: UiLanguage) -> String {
     let named = titles.len().min(CLOSE_WINDOW_NAMES_MAX);
-    let mut message = titles[..named]
+    let mut list = titles[..named]
         .iter()
         .map(|title| format!("'{title}'"))
         .collect::<Vec<_>>()
         .join(", ");
     let rest = titles.len() - named;
     if rest > 0 {
-        message.push_str(&hbs_ui::ui_format!(
+        list.push_str(&hbs_ui::ui_format!(
             language,
             " and {rest} more",
             " 외 {rest}개"
         ));
     }
-    if language == hbs_ui::UiLanguage::English {
-        return format!("Save changes to {message}?");
-    }
-    message.push_str("의 변경 내용을 저장할까요?");
-    message
+    hbs_ui::ui_format!(
+        language,
+        "Save changes to {list}?",
+        "{list}의 변경 내용을 저장할까요?"
+    )
 }
 
 /// What happened to a request to close the window.

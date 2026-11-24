@@ -8,21 +8,39 @@
 
 use crate::{Subview, SubviewId};
 use gpui::{AnyView, App, Entity, FocusHandle, Focusable, Render, SharedString};
+use hbs_ui::{UiLanguage, UiPhrase};
 use std::fmt;
 
 /// The title of the unsaved-changes confirmation.
-pub const UNSAVED_CONFIRM_TITLE: &str = "저장 안 된 변경";
+pub const UNSAVED_CONFIRM_TITLE: UiPhrase = UiPhrase::new("Unsaved changes", "저장 안 된 변경");
 /// The detail line of the unsaved-changes confirmation.
-pub const UNSAVED_CONFIRM_DETAIL: &str = "저장하지 않으면 변경 내용이 사라집니다.";
+pub const UNSAVED_CONFIRM_DETAIL: UiPhrase = UiPhrase::new(
+    "Your changes will be lost if you discard them.",
+    "저장하지 않으면 변경 내용이 사라집니다.",
+);
 /// The answers of the unsaved-changes confirmation, in this order.
-pub const UNSAVED_CONFIRM_CHOICES: [&str; 3] = ["저장", "저장 안 함", "취소"];
+pub const UNSAVED_CONFIRM_CHOICES: [UiPhrase; 3] = [
+    UiPhrase::new("Save", "저장"),
+    UiPhrase::new("Discard", "저장 안 함"),
+    UiPhrase::new("Cancel", "취소"),
+];
 /// The answer focused when the confirmation is shown, which is also the one `escape`
 /// chooses: `취소`, the answer that changes nothing.
 pub const UNSAVED_CONFIRM_CANCEL: usize = 2;
 
-/// The message of the unsaved-changes confirmation for the tab titled `title`.
+/// The message of the unsaved-changes confirmation for the tab titled `title`, in Korean.
 pub fn unsaved_confirm_message(title: &str) -> String {
-    format!("'{title}'의 변경 내용을 저장할까요?")
+    unsaved_confirm_message_in(UiLanguage::Korean, title)
+}
+
+/// The message of the unsaved-changes confirmation for the tab titled `title` in `language`.
+/// The title is named as given.
+pub fn unsaved_confirm_message_in(language: UiLanguage, title: &str) -> String {
+    hbs_ui::ui_format!(
+        language,
+        "Save changes to '{title}'?",
+        "'{title}'의 변경 내용을 저장할까요?"
+    )
 }
 
 /// The id of a document tab, chosen by its registrant. Opaque text; it is not a path.
@@ -190,20 +208,10 @@ impl TabError {
         }
     }
 }
+/// The Korean text; [`TabError::text_in`] gives either language.
 impl fmt::Display for TabError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownTab(id) => write!(f, "열려 있지 않은 탭: {}", id.as_str()),
-            Self::DuplicateId(id) => write!(f, "이미 열린 탭: {}", id.as_str()),
-            Self::InvalidTitle => {
-                f.write_str("탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다")
-            }
-            Self::OverlayOpen => f.write_str("겹침 층이 떠 있습니다"),
-            Self::UnknownSubview { tab, subview } => {
-                write!(f, "탭 {}에 없는 하위 보기: {subview}", tab.as_str())
-            }
-            Self::DuplicateSubview(id) => write!(f, "하위 보기 id가 겹칩니다: {id}"),
-        }
+        f.write_str(&self.text_in(UiLanguage::Korean))
     }
 }
 

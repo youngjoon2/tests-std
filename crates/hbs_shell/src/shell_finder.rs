@@ -14,8 +14,9 @@
 use super::{Layer, LayerKind, Shell, palette::offer};
 use crate::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
-    FinderItem, FinderSpec, OneLine, ShellError, ShellNotice,
+    FinderItem, FinderSpec, OneLine, ShellError, ShellNotice, finder_more_reason,
 };
+use hbs_ui::UiLanguage;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, Focusable, SharedString, Subscription, Task, Window,
 };
@@ -70,6 +71,7 @@ pub(super) fn finder_rows(
     items: &[FinderItem],
     query: &str,
     incomplete: Option<&OneLine>,
+    language: UiLanguage,
 ) -> Vec<PickerItem> {
     let (mut rows, more) = if query.is_empty() {
         let rows: Vec<PickerItem> = items
@@ -99,10 +101,18 @@ pub(super) fn finder_rows(
         (rows, more)
     };
     if more > 0 {
-        rows.push(last_row(MORE_ROW, format!("외 {more}개").into()));
+        rows.push(last_row(
+            MORE_ROW,
+            finder_more_reason(language, more).into(),
+            language,
+        ));
     }
     if let Some(reason) = incomplete {
-        rows.push(last_row(INCOMPLETE_ROW, reason.shared()));
+        rows.push(last_row(
+            INCOMPLETE_ROW,
+            reason.text_in(language).to_owned().into(),
+            language,
+        ));
     }
     rows
 }
@@ -140,24 +150,30 @@ fn row(item: &FinderItem, matches: Vec<Range<usize>>) -> PickerItem {
     }
 }
 
-/// A last row that cannot be chosen: the label `더 있음` and a reason that is not empty.
-fn last_row(id: &'static str, reason: SharedString) -> PickerItem {
+/// A last row that cannot be chosen: the label [`FINDER_MORE`] in `language` and a reason that
+/// is not empty.
+fn last_row(id: &'static str, reason: SharedString, language: UiLanguage) -> PickerItem {
     PickerItem {
         disabled_reason: Some(reason),
-        ..PickerItem::new(SharedString::new_static(id), FINDER_MORE)
+        ..PickerItem::new(SharedString::new_static(id), FINDER_MORE.text(language))
     }
 }
 
 /// Starts the background run of `finder` for `query`; its result comes back to
 /// `Shell::finder_ran` with the list and the picker it was made for.
-fn run_in_background(finder: &mut FinderLayer, query: SharedString, cx: &mut Context<Shell>) {
+fn run_in_background(
+    finder: &mut FinderLayer,
+    query: SharedString,
+    language: UiLanguage,
+    cx: &mut Context<Shell>,
+) {
     let items = finder.items.clone();
     let incomplete = finder.incomplete.clone();
     let list = finder.list;
     let picker = finder.picker.clone();
     let work = cx.background_spawn({
         let query = query.clone();
-        async move { finder_rows(&items, &query, incomplete.as_ref()) }
+        async move { finder_rows(&items, &query, incomplete.as_ref(), language) }
     });
     finder.running = Some(cx.spawn(async move |shell, cx| {
         let rows = work.await;
@@ -305,22 +321,40 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Entity<Picker> {
         let appearance = self.appearance.clone();
-        cx.new(|cx| {
-            Picker::new(
-                appearance,
-                placeholder.shared(),
-                empty.shared(),
-                0,
-                window,
-                cx,
-            )
-        })
+        let language = appearance.read(cx).snapshot().language;
+        let placeholder = SharedString::from(placeholder.text_in(language).to_owned());
+        let empty = SharedString::from(empty.text_in(language).to_owned());
+        cx.new(|cx| Picker::new(appearance, placeholder, empty, 0, window, cx))
+    }
+
+    /// The shown finder in a new language (UI-14): the placeholder and the empty line of its
+    /// picker, and its rows again for the query it holds; the query and the list stay. A
+    /// background run for the old language answers nothing.
+    pub(super) fn relabel_finder(
+        &mut self,
+        language: UiLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(finder) = self.shown_finder() else {
+            return;
+        };
+        finder.list += 1;
+        let picker = finder.picker.clone();
+        let placeholder = SharedString::from(finder.placeholder.text_in(language).to_owned());
+        let empty = SharedString::from(finder.empty.text_in(language).to_owned());
+        picker.update(cx, |picker, cx| {
+            picker.set_labels(placeholder, empty, window, cx)
+        });
+        let query = SharedString::from(picker.read(cx).input().read(cx).value().to_owned());
+        self.answer_finder(query, cx);
     }
 
     /// Answers `query` from the shown finder's list (48.4, 2 to 7): nothing while the list is
     /// pending; the rows now for up to `FINDER_FOREGROUND_MAX` items; else a background run,
     /// or, while one is in flight, `query` waits in place of any query that waited before.
     fn answer_finder(&mut self, query: SharedString, cx: &mut Context<Self>) {
+        let language = self.appearance.read(cx).snapshot().language;
         let Some(finder) = self.shown_finder() else {
             return;
         };
@@ -328,12 +362,12 @@ impl Shell {
             return;
         }
         if finder.items.len() <= FINDER_FOREGROUND_MAX {
-            let rows = finder_rows(&finder.items, &query, finder.incomplete.as_ref());
+            let rows = finder_rows(&finder.items, &query, finder.incomplete.as_ref(), language);
             offer(&finder.picker, &query, rows, cx);
         } else if finder.running.is_some() {
             finder.waiting = Some(query);
         } else {
-            run_in_background(finder, query, cx);
+            run_in_background(finder, query, language, cx);
         }
     }
 
@@ -349,6 +383,7 @@ impl Shell {
         rows: Vec<PickerItem>,
         cx: &mut Context<Self>,
     ) {
+        let language = self.appearance.read(cx).snapshot().language;
         let Some(finder) = self.shown_finder() else {
             return;
         };
@@ -362,7 +397,7 @@ impl Shell {
             offer(&finder.picker, &query, rows, cx);
         }
         if let Some(next) = finder.waiting.take() {
-            run_in_background(finder, next, cx);
+            run_in_background(finder, next, language, cx);
         }
     }
 
@@ -390,7 +425,7 @@ impl Shell {
             PickerEvent::Dismissed => self.dismiss_finder(window, cx),
             // The query field refused input or could not shape its text (48.8).
             PickerEvent::Rejected(error) => {
-                cx.emit(ShellNotice::QueryRejected(error.to_string().into()))
+                cx.emit(ShellNotice::QueryRejected(*error))
             }
             PickerEvent::RenderFailed(text) => cx.emit(ShellNotice::RenderFailed(text.clone())),
         }
@@ -526,7 +561,7 @@ mod tests {
             item("a", "a.hbt", None),
             item("b", "b.hbt", Some("tests")),
         ];
-        let rows = finder_rows(&items, "", None);
+        let rows = finder_rows(&items, "", None, UiLanguage::Korean);
         assert_eq!(ids(&rows), ["c", "a", "b"]);
         assert!(rows.iter().all(|row| row.matches.is_empty()));
         assert!(rows.iter().all(|row| row.disabled_reason.is_none()));
@@ -556,7 +591,7 @@ mod tests {
             // No match anywhere.
             item("none", "power.hbt", Some("tests")),
         ];
-        let rows = finder_rows(&items, "boot", None);
+        let rows = finder_rows(&items, "boot", None, UiLanguage::Korean);
         assert_eq!(
             ids(&rows),
             [
@@ -586,13 +621,13 @@ mod tests {
             item("latin", "abcd 저장.hbt", None),
             item("hangul", "한글 저장.hbt", None),
         ];
-        assert_eq!(ids(&finder_rows(&items, "저장", None)), ["hangul", "latin"]);
+        assert_eq!(ids(&finder_rows(&items, "저장", None, UiLanguage::Korean)), ["hangul", "latin"]);
         // The same in the detail group, where the detail's scalars count.
         let items = [
             item("latin", "x1.hbt", Some("abcd 저장")),
             item("hangul", "x2.hbt", Some("한글 저장")),
         ];
-        assert_eq!(ids(&finder_rows(&items, "저장", None)), ["hangul", "latin"]);
+        assert_eq!(ids(&finder_rows(&items, "저장", None, UiLanguage::Korean)), ["hangul", "latin"]);
     }
 
     #[test]
@@ -604,7 +639,7 @@ mod tests {
             item("scalars-short", "가나다.hbt", Some("tests")),
         ];
         assert_eq!(
-            ids(&finder_rows(&items, "tests", None)),
+            ids(&finder_rows(&items, "tests", None, UiLanguage::Korean)),
             ["scalars-short", "bytes-short"]
         );
     }
@@ -612,24 +647,31 @@ mod tests {
     #[test]
     fn case_does_not_matter_and_no_match_gives_no_row() {
         let items = [item("a", "Boot.HBT", None), item("b", "power.hbt", None)];
-        assert_eq!(ids(&finder_rows(&items, "bOOt.h", None)), ["a"]);
-        assert!(finder_rows(&items, "xyz", None).is_empty());
+        assert_eq!(ids(&finder_rows(&items, "bOOt.h", None, UiLanguage::Korean)), ["a"]);
+        assert!(finder_rows(&items, "xyz", None, UiLanguage::Korean).is_empty());
     }
 
     #[test]
     fn more_matches_than_the_cap_give_the_first_rows_and_a_last_row_with_the_count() {
         let items = many(FINDER_RESULTS_MAX + 3);
-        let rows = finder_rows(&items, "", None);
+        let rows = finder_rows(&items, "", None, UiLanguage::Korean);
         assert_eq!(rows.len(), FINDER_RESULTS_MAX + 1);
         assert_eq!(rows[0].id.as_ref(), "i0");
         assert_eq!(rows[FINDER_RESULTS_MAX - 1].id.as_ref(), "i199");
         let last = &rows[FINDER_RESULTS_MAX];
         assert_eq!(last.label.as_ref(), "더 있음");
         assert_eq!(last.disabled_reason.as_deref(), Some("외 3개"));
+        // The same rows in English (ADR 0037 A).
+        let english = finder_rows(&items, "", None, UiLanguage::English);
+        assert_eq!(english[FINDER_RESULTS_MAX].label.as_ref(), "More");
+        assert_eq!(
+            english[FINDER_RESULTS_MAX].disabled_reason.as_deref(),
+            Some("3 more")
+        );
         assert!(last.matches.is_empty());
         assert_eq!(last.detail, None);
         // Exactly the cap: no last row.
-        let rows = finder_rows(&many(FINDER_RESULTS_MAX), "", None);
+        let rows = finder_rows(&many(FINDER_RESULTS_MAX), "", None, UiLanguage::Korean);
         assert_eq!(rows.len(), FINDER_RESULTS_MAX);
         assert!(rows.iter().all(|row| row.disabled_reason.is_none()));
     }
@@ -646,7 +688,7 @@ mod tests {
             .collect();
         items.push(item("long", "boot-sequence.hbt", None));
         items.push(item("short", "boot.hbt", None));
-        let rows = finder_rows(&items, "boot", None);
+        let rows = finder_rows(&items, "boot", None, UiLanguage::Korean);
         assert_eq!(rows.len(), FINDER_RESULTS_MAX + 1);
         assert_eq!(ids(&rows[..3]), ["short", "long", "s0"]);
         assert_eq!(rows[FINDER_RESULTS_MAX - 1].id.as_ref(), "s197");
@@ -661,12 +703,12 @@ mod tests {
         let cut = OneLine::new("폴더의 항목이 너무 많아 일부만 훑었습니다").unwrap();
         let items = many(FINDER_RESULTS_MAX + 1);
         // Nothing matches: the row is there, so the list never says that nothing matches.
-        let rows = finder_rows(&items, "xyz", Some(&cut));
+        let rows = finder_rows(&items, "xyz", Some(&cut), UiLanguage::Korean);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].label.as_ref(), "더 있음");
         assert_eq!(rows[0].disabled_reason.as_deref(), Some(cut.as_str()));
         // Both last rows: the count first.
-        let rows = finder_rows(&items, "", Some(&cut));
+        let rows = finder_rows(&items, "", Some(&cut), UiLanguage::Korean);
         assert_eq!(rows.len(), FINDER_RESULTS_MAX + 2);
         assert_eq!(
             rows[FINDER_RESULTS_MAX].disabled_reason.as_deref(),

@@ -449,9 +449,7 @@ fn a_refused_query_of_the_palette_is_a_notice(cx: &mut TestAppContext) {
     h.draw();
     assert_eq!(
         notices.take(),
-        [ShellNotice::QueryRejected(
-            InputError::Multiline.to_string().into()
-        )]
+        [ShellNotice::QueryRejected(InputError::Multiline)]
     );
     // The palette stays, with its query unchanged.
     assert_eq!(

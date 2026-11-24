@@ -82,7 +82,8 @@ fn assert_confirmation(h: &mut ShellHarness, message: &str) {
         (modal.spec().clone(), modal.frame().focused)
     });
     assert_eq!(overlay(h), Some(ShellOverlay::CloseWindowConfirm));
-    assert_eq!(spec.title(), expected.title);
+    // The harness draws in Korean: the Korean halves are shown.
+    assert_eq!(spec.title(), expected.title[1]);
     assert_eq!(spec.message(), message);
     assert_eq!(spec.detail(), None);
     assert_eq!(
@@ -90,7 +91,7 @@ fn assert_confirmation(h: &mut ShellHarness, message: &str) {
             .iter()
             .map(|choice| choice.as_ref())
             .collect::<Vec<&str>>(),
-        expected.choices
+        expected.choices.map(|[_, korean]| korean)
     );
     assert_eq!(
         (spec.initial(), spec.cancel()),

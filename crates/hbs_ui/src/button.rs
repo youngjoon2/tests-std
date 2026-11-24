@@ -198,7 +198,10 @@ impl RenderOnce for Button {
         if self.icon_only {
             button.w(px(metrics.button_height()))
         } else {
-            button.child(
+            let words = self.label.clone();
+            button
+                .debug_selector(move || crate::text_selector(&words))
+                .child(
                 div()
                     .id("button-label")
                     .debug_selector(move || label_selector.clone())

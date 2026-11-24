@@ -611,15 +611,16 @@ fn assert_confirmation_for(h: &mut ShellHarness, title: &str) {
         let modal = modal.read(cx);
         (modal.spec().clone(), modal.frame().focused)
     });
-    assert_eq!(spec.title(), expected.title);
-    assert_eq!(spec.message(), expected.message);
-    assert_eq!(spec.detail(), Some(expected.detail));
+    // The harness draws in Korean: the Korean halves are shown.
+    assert_eq!(spec.title(), expected.title[1]);
+    assert_eq!(spec.message(), expected.message[1]);
+    assert_eq!(spec.detail(), Some(expected.detail[1]));
     assert_eq!(
         spec.choices()
             .iter()
             .map(|choice| choice.as_ref())
             .collect::<Vec<&str>>(),
-        expected.choices
+        expected.choices.map(|[_, korean]| korean)
     );
     assert_eq!(
         (spec.initial(), spec.cancel()),

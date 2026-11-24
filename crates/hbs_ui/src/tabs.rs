@@ -9,8 +9,8 @@
 // and a frame record. Items with marks come through `set_items`; the hover listener and the
 // nested tooltips use the API of the same commit, crates/gpui/src/elements/div.rs.
 use crate::{
-    Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle, icons::Icon,
-    label_text::elided_text, metrics::FONT_FAMILY, theme::Token,
+    Tooltip, TruncatedLabel, UiAppearance, UiLanguage, UiPhrase, UiStyle, focus_handle,
+    icons::Icon, label_text::elided_text, metrics::FONT_FAMILY, painted_text, theme::Token,
 };
 use gpui::{
     Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Pixels, Render, SharedString,
@@ -24,10 +24,16 @@ use std::{
 };
 
 /// The tooltip line of a dirty item and of a paging control with a dirty item on its side
-/// (`ux.md` 3, the state word of a document).
-pub const TAB_DIRTY_TOOLTIP: &str = "저장 안 됨";
+/// (`ux.md` 3, the state word of a document; both halves are its declared pair).
+pub const TAB_DIRTY_TOOLTIP: UiPhrase = UiPhrase::new("Unsaved", "저장 안 됨");
 /// The tooltip of the close mark.
-pub const TAB_CLOSE_TOOLTIP: &str = "닫기";
+pub const TAB_CLOSE_TOOLTIP: UiPhrase = UiPhrase::new("Close", "닫기");
+/// The tooltip of the paging control before the visible page.
+pub const TAB_PREVIOUS_TOOLTIP: UiPhrase = UiPhrase::new("Previous tab", "이전 탭");
+/// The tooltip of the paging control after the visible page.
+pub const TAB_NEXT_TOOLTIP: UiPhrase = UiPhrase::new("Next tab", "다음 탭");
+/// What an empty strip shows.
+pub const TAB_EMPTY: UiPhrase = UiPhrase::new("No tabs", "탭 없음");
 
 /// Why the selection changed, so that a host can tell a click from strip navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,11 +113,22 @@ pub enum TabItemError {
     EmptyLabel { index: usize },
 }
 
+impl TabItemError {
+    pub fn message_in(&self, language: UiLanguage) -> String {
+        match self {
+            Self::EmptyLabel { index } => crate::ui_format!(
+                language,
+                "The label of tab {index} is empty",
+                "탭 {index}의 제목이 비어 있습니다"
+            ),
+        }
+    }
+}
+
+/// The Korean message; [`TabItemError::message_in`] gives either language.
 impl fmt::Display for TabItemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyLabel { index } => write!(f, "탭 {index}의 제목이 비어 있습니다"),
-        }
+        f.write_str(&self.message_in(UiLanguage::Korean))
     }
 }
 
@@ -393,8 +410,15 @@ impl TabBar {
                 .cursor_pointer()
                 .hover(move |s| s.bg(theme.color(Token::GhostHover)))
                 .tooltip(move |_, cx| {
-                    cx.new(|cx| Tooltip::new(TAB_CLOSE_TOOLTIP, appearance.clone(), cx))
-                        .into()
+                    cx.new(|cx| {
+                        Tooltip::localized(
+                            TAB_CLOSE_TOOLTIP.english,
+                            TAB_CLOSE_TOOLTIP.korean,
+                            appearance.clone(),
+                            cx,
+                        )
+                    })
+                    .into()
                 })
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(TabCloseRequested { index });
@@ -424,8 +448,8 @@ impl TabBar {
             cx.notify();
         }))
         .tooltip(move |_, cx| {
-            let text = with_dirty_line(first.clone(), item_dirty);
-            cx.new(|cx| Tooltip::new(text, appearance.clone(), cx))
+            let [english, korean] = with_dirty_line([first.clone(), first.clone()], item_dirty);
+            cx.new(|cx| Tooltip::localized(english, korean, appearance.clone(), cx))
                 .into()
         })
         .child(dirty)
@@ -441,13 +465,30 @@ impl TabBar {
     }
 }
 
-/// `first`, and the line `저장 안 됨` under it when `dirty`.
-fn with_dirty_line(first: SharedString, dirty: bool) -> SharedString {
+/// `first` in English and in Korean, and under each the line of [`TAB_DIRTY_TOOLTIP`] in that
+/// language when `dirty`.
+fn with_dirty_line(first: [SharedString; 2], dirty: bool) -> [SharedString; 2] {
+    let [english, korean] = first;
     if dirty {
-        format!("{first}\n{TAB_DIRTY_TOOLTIP}").into()
+        [
+            format!("{english}\n{}", TAB_DIRTY_TOOLTIP.english).into(),
+            format!("{korean}\n{}", TAB_DIRTY_TOOLTIP.korean).into(),
+        ]
     } else {
-        first
+        [english, korean]
     }
+}
+
+/// A paging control's tooltip, with the dirty line when a dirty item lies on its side.
+fn paging_tooltip(
+    phrase: UiPhrase,
+    dirty: bool,
+    appearance: Entity<UiAppearance>,
+    cx: &mut gpui::App,
+) -> gpui::AnyView {
+    let [english, korean] = with_dirty_line([phrase.english.into(), phrase.korean.into()], dirty);
+    cx.new(|cx| Tooltip::localized(english, korean, appearance, cx))
+        .into()
 }
 
 /// The dirty mark: a filled circle in the `icon` token, drawn by the kit (no icon file).
@@ -587,9 +628,7 @@ impl Render for TabBar {
                     .border_color(theme.color(Token::BorderTransparent))
                     .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
                     .tooltip(move |_, cx| {
-                        let text = with_dirty_line("이전 탭".into(), dirty_before);
-                        cx.new(|cx| Tooltip::new(text, appearance.clone(), cx))
-                            .into()
+                        paging_tooltip(TAB_PREVIOUS_TOOLTIP, dirty_before, appearance.clone(), cx)
                     })
                     .when(dirty_before, |control| {
                         control.child(
@@ -719,7 +758,7 @@ impl Render for TabBar {
                         Token::BorderTransparent
                     }))
                     .text_color(theme.color(Token::TextMuted))
-                    .child("탭 없음"),
+                    .child(painted_text(TAB_EMPTY.text(style.language))),
             );
         }
         if overflow {
@@ -742,9 +781,7 @@ impl Render for TabBar {
                     .border_color(theme.color(Token::BorderTransparent))
                     .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
                     .tooltip(move |_, cx| {
-                        let text = with_dirty_line("다음 탭".into(), dirty_after);
-                        cx.new(|cx| Tooltip::new(text, appearance.clone(), cx))
-                            .into()
+                        paging_tooltip(TAB_NEXT_TOOLTIP, dirty_after, appearance.clone(), cx)
                     })
                     .when(dirty_after, |control| {
                         control.child(
@@ -969,26 +1006,36 @@ mod tooltip_tests {
         let (bar, cx) = strip(items, 800., cx);
         let tabs = bar.read_with(cx, |bar, _| bar.frame().tabs);
         assert_eq!(tabs.len(), 3);
-        // The first line is the item's tooltip; a dirty item adds the line of the state word.
+        // The first line is the item's tooltip; a dirty item adds the line of the state word,
+        // in the window's language (English by default). The item's own words are not
+        // translated.
         assert_eq!(
             tooltips_at(tabs[0].bounds.center(), cx),
-            [SharedString::from(format!(
-                "견본 폴더/전원 시험.hbt
-{TAB_DIRTY_TOOLTIP}"
-            ))]
+            ["견본 폴더/전원 시험.hbt\nUnsaved"]
         );
         let close = bar.read_with(cx, |bar, _| bar.frame().tabs[0].close_mark.unwrap());
-        assert_eq!(tooltips_at(close.center(), cx), [TAB_CLOSE_TOOLTIP]);
+        assert_eq!(tooltips_at(close.center(), cx), ["Close"]);
         // Without a tooltip of its own the first line is the whole label; the label shows no
         // tooltip of its own beside it.
         assert_eq!(tooltips_at(tabs[1].bounds.center(), cx), ["통신 시험.hbt"]);
         assert_eq!(
             tooltips_at(tabs[2].bounds.center(), cx),
-            [SharedString::from(format!(
-                "설정
-{TAB_DIRTY_TOOLTIP}"
-            ))]
+            ["설정\nUnsaved"]
         );
+        // The open tooltip follows a change of language without the pointer moving.
+        let appearance = bar.read_with(cx, |bar, _| bar.appearance.clone());
+        cx.update(|_, cx| {
+            appearance.update(cx, |look, cx| look.set_language(UiLanguage::Korean, cx))
+        });
+        take_rendered_tooltips();
+        redraw(cx);
+        assert_eq!(take_rendered_tooltips(), ["설정\n저장 안 됨"]);
+        // The close mark shows while its tab is hovered.
+        assert_eq!(
+            tooltips_at(tabs[0].bounds.center(), cx),
+            ["견본 폴더/전원 시험.hbt\n저장 안 됨"]
+        );
+        assert_eq!(tooltips_at(close.center(), cx), ["닫기"]);
     }
 
     #[gpui::test]
@@ -1004,14 +1051,14 @@ mod tooltip_tests {
         let frame = bar.read_with(cx, |bar, _| bar.frame());
         assert!(frame.dirty_after && !frame.dirty_before);
         let next = cx.debug_bounds("tabs-next").unwrap();
-        assert_eq!(
-            tooltips_at(next.center(), cx),
-            [SharedString::from(format!(
-                "다음 탭
-{TAB_DIRTY_TOOLTIP}"
-            ))]
-        );
+        assert_eq!(tooltips_at(next.center(), cx), ["Next tab\nUnsaved"]);
         let previous = cx.debug_bounds("tabs-previous").unwrap();
+        assert_eq!(tooltips_at(previous.center(), cx), ["Previous tab"]);
+        let appearance = bar.read_with(cx, |bar, _| bar.appearance.clone());
+        cx.update(|_, cx| {
+            appearance.update(cx, |look, cx| look.set_language(UiLanguage::Korean, cx))
+        });
+        assert_eq!(tooltips_at(next.center(), cx), ["다음 탭\n저장 안 됨"]);
         assert_eq!(tooltips_at(previous.center(), cx), ["이전 탭"]);
     }
 }

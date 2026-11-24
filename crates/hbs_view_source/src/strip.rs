@@ -43,11 +43,17 @@ pub const ITEM_PACK_UNKNOWN: &str = "팩: 알 수 없음";
 pub const SAVED_BYTES: &str = "저장된 내용 기준";
 
 /// The names of the three check layers in the strip (`ux.md` 4.8: "텍스트, 레지스트리, DUT
-/// 프로필과 벤치", CHK-1) [출발점], in the order of `CHECK_LAYERS`.
-pub const LAYER_NAMES: [(CheckLayer, &str); 3] = [
-    (CheckLayer::Text, "텍스트"),
-    (CheckLayer::Registry, "레지스트리"),
-    (CheckLayer::Bench, "DUT 프로필과 벤치"),
+/// 프로필과 벤치", CHK-1) [출발점], in the order of `CHECK_LAYERS`, in both languages.
+pub const LAYER_NAMES: [(CheckLayer, hbs_ui::UiPhrase); 3] = [
+    (CheckLayer::Text, hbs_ui::UiPhrase::new("Text", "텍스트")),
+    (
+        CheckLayer::Registry,
+        hbs_ui::UiPhrase::new("Registry", "레지스트리"),
+    ),
+    (
+        CheckLayer::Bench,
+        hbs_ui::UiPhrase::new("DUT profile and bench", "DUT 프로필과 벤치"),
+    ),
 ];
 
 /// What one item of the strip says.
@@ -174,11 +180,12 @@ pub fn layer_name(layer: CheckLayer) -> &'static str {
     layer_name_in(hbs_ui::UiLanguage::Korean, layer)
 }
 pub fn layer_name_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> &'static str {
-    match layer {
-        CheckLayer::Text => lang.label("Text", "텍스트"),
-        CheckLayer::Registry => lang.label("Registry", "레지스트리"),
-        CheckLayer::Bench => lang.label("DUT profile and bench", "DUT 프로필과 벤치"),
-    }
+    let place = match layer {
+        CheckLayer::Text => 0,
+        CheckLayer::Registry => 1,
+        CheckLayer::Bench => 2,
+    };
+    LAYER_NAMES[place].1.text(lang)
 }
 
 /// The reason of a layer that did not run, the `이유` of `쓸 수 없음(이유)` [출발점]. The
@@ -307,7 +314,12 @@ fn file_name(path: &Path) -> String {
     }
 }
 
-/// `이 버전이 모르는 값 {Debug}` (FB-2).
-pub(crate) fn unknown_text(value: &impl Debug) -> String {
-    format!("{UNKNOWN_VALUE} {value:?}")
+/// `이 버전이 모르는 값 {Debug}` (FB-2), the one form of `ux.md` 3 in `lang`: the fixed phrase
+/// from its declared pair, one space and the value's spelling.
+pub(crate) fn unknown_text_in(lang: hbs_ui::UiLanguage, value: &impl Debug) -> String {
+    format!(
+        "{} {value:?}",
+        hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+            .text(crate::model_language(lang))
+    )
 }

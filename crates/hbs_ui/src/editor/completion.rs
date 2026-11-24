@@ -7,6 +7,7 @@
 //! menu and of the mark strip. The keys and their evidence are in `hbs_ui.md` 28.6; the
 //! hand-written copies with their evidence are `fixtures::completion`.
 use super::EditorAction;
+use crate::{UiLanguage, UiPhrase};
 use gpui::SharedString;
 use std::sync::Arc;
 
@@ -15,15 +16,19 @@ use std::sync::Arc;
 /// ([`EditorMenu::left_out`]).
 pub const MENU_ITEMS_MAX: usize = 200;
 /// The last line of a menu that left items out (`ux.md` 4.8). It cannot be chosen.
-pub const MENU_LEFT_OUT: &str = "더 있음";
+pub const MENU_LEFT_OUT: UiPhrase = UiPhrase::new("More", "더 있음");
 /// The word the mark strip puts before the label of a stale mark, with its icon (`ux.md` 3,
-/// the axis "신선도"; `ux.md` 4.8 "낡은 표시").
-pub const MARK_STALE_LABEL: &str = "낡음";
+/// the axis "신선도"; `ux.md` 4.8 "낡은 표시"). Both halves are the declared pair of the fixed
+/// vocabulary; the assembly's surface test compares them.
+pub const MARK_STALE_LABEL: UiPhrase = UiPhrase::new("Stale", "낡음");
 
 /// The words that follow the last shown line of a mark message that has `more` lines than the
-/// strip shows (`ux.md` 4.8): `외 {more}줄`.
-pub fn mark_more_lines_text(more: usize) -> String {
-    format!("외 {more}줄")
+/// strip shows (`ux.md` 4.8): `{more} more lines` (`1 more line`), `외 {more}줄`.
+pub fn mark_more_lines_text(language: UiLanguage, more: usize) -> String {
+    match (language, more) {
+        (UiLanguage::English, 1) => "1 more line".to_owned(),
+        _ => crate::ui_format!(language, "{more} more lines", "외 {more}줄"),
+    }
 }
 
 /// One row of the menu. The widget neither filters nor orders the items.

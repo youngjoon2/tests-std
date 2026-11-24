@@ -24,7 +24,7 @@ use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
 pub const PICKER_MAX_ROWS: usize = 12;
 /// What the list shows while no items for the current query have arrived (`ux.md` 2.1.2,
 /// "문구").
-pub const PICKER_SEARCHING: &str = "찾는 중";
+pub const PICKER_SEARCHING: crate::UiPhrase = crate::UiPhrase::new("Searching", "찾는 중");
 
 /// One row of the list. `matches` are UTF-8 byte ranges of `label`, ascending and not
 /// overlapping, each on character boundaries. An item with `disabled_reason` is shown with
@@ -114,6 +114,7 @@ impl PickerError {
         }
     }
 }
+/// The Korean message; [`PickerError::text_in`] gives either language.
 impl fmt::Display for PickerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.text_in(crate::UiLanguage::Korean))
@@ -281,11 +282,12 @@ impl Picker {
     /// Replaces display text in an open picker while preserving its query and focus.
     pub fn set_labels(
         &mut self,
-        placeholder: &'static str,
-        empty_label: &'static str,
+        placeholder: impl Into<SharedString>,
+        empty_label: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let placeholder = placeholder.into();
         if self
             .input
             .update(cx, |input, cx| {
@@ -555,9 +557,18 @@ impl Picker {
                             window.prevent_default();
                             cx.stop_propagation();
                         })
-                        .child(div().flex_shrink_0().max_w_full().overflow_hidden().child(
-                            StyledText::new(item.label.clone()).with_highlights(highlights),
-                        ));
+                        .child({
+                            let words = item.label.clone();
+                            div()
+                                .debug_selector(move || crate::text_selector(&words))
+                                .flex_shrink_0()
+                                .max_w_full()
+                                .overflow_hidden()
+                                .child(
+                                    StyledText::new(item.label.clone())
+                                        .with_highlights(highlights),
+                                )
+                        });
                 if !disabled {
                     row = row
                         .cursor_pointer()
@@ -580,11 +591,10 @@ impl Picker {
                 }
                 if let Some(reason) = &item.disabled_reason {
                     row = row.child(
-                        div()
+                        crate::painted_text(reason.clone())
                             .min_w_0()
                             .overflow_hidden()
-                            .text_color(theme.color(Token::TextDisabled))
-                            .child(reason.clone()),
+                            .text_color(theme.color(Token::TextDisabled)),
                     );
                 }
                 row = row.child(div().flex_1().min_w_0());
@@ -714,11 +724,13 @@ impl Render for Picker {
                 .items_center()
                 .px(px(metrics.padding()))
                 .text_color(theme.color(Token::TextMuted))
-                .child(if self.content == PickerContent::Searching {
-                    SharedString::new_static(PICKER_SEARCHING)
-                } else {
-                    self.empty_label.clone()
-                }),
+                .child(crate::painted_text(
+                    if self.content == PickerContent::Searching {
+                        SharedString::new_static(PICKER_SEARCHING.text(style.language))
+                    } else {
+                        self.empty_label.clone()
+                    },
+                )),
         };
         div()
             .id("picker")

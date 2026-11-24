@@ -65,7 +65,7 @@ fn a_severity_has_its_style_and_its_word() {
     assert_eq!(mark_style(Severity::Unresolved), MarkStyle::Error);
     assert_eq!(mark_style(Severity::Hint), MarkStyle::Hint);
     for (severity, word) in SEVERITY_LABELS {
-        assert_eq!(severity_label(severity), word);
+        assert_eq!(severity_label(severity), word.phrase().korean);
     }
 }
 

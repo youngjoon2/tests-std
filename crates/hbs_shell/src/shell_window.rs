@@ -13,10 +13,13 @@
 use super::{Layer, LayerKind, Shell};
 use crate::{
     CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_TITLE, CloseCancel, ShellError,
-    TabError, TabEvent, TabId, WindowEvent, close_window_message,
+    TabError, TabEvent, TabId, WindowEvent, close_window_message_in,
 };
 use gpui::{AppContext, Context, Entity, EventEmitter, Focusable, SharedString, Window};
-use hbs_ui::modal::{Modal, ModalChosen, ModalSpec};
+use hbs_ui::{
+    UiLanguage, UiPhrase,
+    modal::{Modal, ModalChosen, ModalSpec},
+};
 
 /// The answer `모두 저장` of the window-close confirmation: its index in
 /// `CLOSE_WINDOW_CHOICES`.
@@ -152,39 +155,32 @@ impl Shell {
         let review = unconfirmed.is_some();
         let (message, accept) = if review {
             (
-                "마지막 채널 상태를 확인하고 창을 닫을까요?",
-                "이 상태로 창 닫기",
+                UiPhrase::new(
+                    "Review the last channel states and close this window?",
+                    "마지막 채널 상태를 확인하고 창을 닫을까요?",
+                ),
+                UiPhrase::new("Close in this state", "이 상태로 창 닫기"),
             )
         } else {
             (
-                "벤치를 안전 상태로 만들고 닫을까요?",
-                "안전 상태로 만들고 닫기",
+                UiPhrase::new(
+                    "Make the bench safe and close this window?",
+                    "벤치를 안전 상태로 만들고 닫을까요?",
+                ),
+                UiPhrase::new("Make safe and close", "안전 상태로 만들고 닫기"),
             )
         };
-        let spec = ModalSpec::bilingual(
-            ["Bench connection".into(), "벤치 연결".into()],
+        let pair = |phrase: UiPhrase| {
             [
-                (if review {
-                    "Review the last channel states and close this window?"
-                } else {
-                    "Make the bench safe and close this window?"
-                })
-                .into(),
-                message.into(),
-            ],
+                SharedString::new_static(phrase.english),
+                SharedString::new_static(phrase.korean),
+            ]
+        };
+        let spec = ModalSpec::bilingual(
+            pair(UiPhrase::new("Bench connection", "벤치 연결")),
+            pair(message),
             unconfirmed.map(|pair| pair.map(SharedString::from)),
-            vec![
-                [
-                    (if review {
-                        "Close in this state"
-                    } else {
-                        "Make safe and close"
-                    })
-                    .into(),
-                    accept.into(),
-                ],
-                ["Cancel".into(), "취소".into()],
-            ],
+            vec![pair(accept), pair(UiPhrase::new("Cancel", "취소"))],
             1,
             1,
         );
@@ -413,19 +409,18 @@ impl Shell {
             .filter(|tab| tab.info.dirty)
             .map(|tab| tab.info.title.as_ref())
             .collect();
-        let spec = ModalSpec::bilingual(
-            ["Unsaved changes".into(), CLOSE_WINDOW_TITLE.into()],
+        let pair = |phrase: UiPhrase| {
             [
-                crate::window_close::close_window_message_in(&titles, hbs_ui::UiLanguage::English)
-                    .into(),
-                close_window_message(&titles).into(),
-            ],
+                SharedString::new_static(phrase.english),
+                SharedString::new_static(phrase.korean),
+            ]
+        };
+        let spec = ModalSpec::bilingual(
+            pair(CLOSE_WINDOW_TITLE),
+            [UiLanguage::English, UiLanguage::Korean]
+                .map(|language| close_window_message_in(&titles, language).into()),
             None,
-            ["Save all", "Discard", "Cancel"]
-                .into_iter()
-                .zip(CLOSE_WINDOW_CHOICES)
-                .map(|(en, ko)| [SharedString::new_static(en), SharedString::new_static(ko)])
-                .collect(),
+            CLOSE_WINDOW_CHOICES.into_iter().map(pair).collect(),
             CLOSE_WINDOW_CANCEL,
             CLOSE_WINDOW_CANCEL,
         );

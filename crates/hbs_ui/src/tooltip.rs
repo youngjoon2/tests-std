@@ -11,10 +11,14 @@ use gpui::{
 
 pub struct Tooltip {
     text: SharedString,
+    /// The English text of a product tooltip; `None` when the text is the same in both
+    /// languages (a file name, a user's label).
+    english: Option<SharedString>,
     appearance: Entity<UiAppearance>,
 }
 
 impl Tooltip {
+    /// A tooltip whose text is the same in both languages: a user's or a pack's words.
     pub fn new(
         text: impl Into<SharedString>,
         appearance: Entity<UiAppearance>,
@@ -23,20 +27,42 @@ impl Tooltip {
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         Self {
             text: text.into(),
+            english: None,
             appearance,
         }
     }
 
-    pub fn text(&self) -> &str {
-        &self.text
+    /// A product tooltip in both languages. An open tooltip follows a change of the window's
+    /// language, since it renders the half of the language it draws with.
+    pub fn localized(
+        english: impl Into<SharedString>,
+        korean: impl Into<SharedString>,
+        appearance: Entity<UiAppearance>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut tooltip = Self::new(korean, appearance, cx);
+        tooltip.english = Some(english.into());
+        tooltip
+    }
+
+    /// The text drawn in `language`.
+    pub fn text_in(&self, language: crate::UiLanguage) -> &str {
+        match (language, &self.english) {
+            (crate::UiLanguage::English, Some(english)) => english,
+            _ => &self.text,
+        }
     }
 }
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        let text = match (style.language, &self.english) {
+            (crate::UiLanguage::English, Some(english)) => english.clone(),
+            _ => self.text.clone(),
+        };
         #[cfg(test)]
-        RENDERED_TOOLTIPS.with(|texts| texts.borrow_mut().push(self.text.clone()));
+        RENDERED_TOOLTIPS.with(|texts| texts.borrow_mut().push(text.clone()));
         div()
             .id("tooltip")
             .debug_selector(|| "tooltip".into())
@@ -49,7 +75,7 @@ impl Render for Tooltip {
             .font_family(FONT_FAMILY)
             .text_size(px(style.metrics.ui_font_size()))
             .text_color(style.theme.color(Token::Text))
-            .child(self.text.clone())
+            .child(crate::painted_text(text))
     }
 }
 

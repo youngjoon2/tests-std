@@ -13,7 +13,7 @@ use super::{CENTER, CenterItem, Layer, LayerKind, OpenBody, OpenTab, Shell, Shel
 use crate::{
     DocumentTab, OneLine, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
     UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE, document_tab::TabBody,
-    unsaved_confirm_message,
+    unsaved_confirm_message_in,
 };
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Window,
@@ -577,21 +577,18 @@ impl Shell {
     fn show_confirmation(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &self.documents[index];
         let id = tab.info.id.clone();
-        let spec = ModalSpec::bilingual(
-            ["Unsaved changes".into(), UNSAVED_CONFIRM_TITLE.into()],
+        let pair = |phrase: hbs_ui::UiPhrase| {
             [
-                format!("Save changes to '{}'?", tab.info.title).into(),
-                unsaved_confirm_message(&tab.info.title).into(),
-            ],
-            Some([
-                "Your changes will be lost if you discard them.".into(),
-                UNSAVED_CONFIRM_DETAIL.into(),
-            ]),
-            ["Save", "Discard", "Cancel"]
-                .into_iter()
-                .zip(UNSAVED_CONFIRM_CHOICES)
-                .map(|(en, ko)| [SharedString::new_static(en), SharedString::new_static(ko)])
-                .collect(),
+                SharedString::new_static(phrase.english),
+                SharedString::new_static(phrase.korean),
+            ]
+        };
+        let spec = ModalSpec::bilingual(
+            pair(UNSAVED_CONFIRM_TITLE),
+            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                .map(|language| unsaved_confirm_message_in(language, &tab.info.title).into()),
+            Some(pair(UNSAVED_CONFIRM_DETAIL)),
+            UNSAVED_CONFIRM_CHOICES.into_iter().map(pair).collect(),
             UNSAVED_CONFIRM_CANCEL,
             UNSAVED_CONFIRM_CANCEL,
         );

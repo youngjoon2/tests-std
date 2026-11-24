@@ -8,6 +8,7 @@
 
 use crate::{DialogId, FinderId, TabId};
 use gpui::{App, SharedString, Window};
+use hbs_ui::UiPhrase;
 use std::{fmt, rc::Rc};
 
 /// The id of the shell command that asks to save the active document tab (`ctrl-s`).
@@ -18,13 +19,29 @@ pub const COMMAND_TAB_CLOSE: &str = "shell.tab.close";
 pub const COMMAND_TAB_NEXT: &str = "shell.tab.next";
 /// The id of the shell command that activates the previous entry (`ctrl-pageup`).
 pub const COMMAND_TAB_PREVIOUS: &str = "shell.tab.previous";
-/// The four shell commands as `(id, title, key hint)`, in the order the palette lists them
-/// after the registered commands (`ux.md` 2.1.2).
-pub const SHELL_COMMANDS: [(&str, &str, &str); 4] = [
-    (COMMAND_TAB_SAVE, "탭: 저장", "Ctrl+S"),
-    (COMMAND_TAB_CLOSE, "탭: 닫기", "Ctrl+W"),
-    (COMMAND_TAB_NEXT, "탭: 다음 탭", "Ctrl+PageDown"),
-    (COMMAND_TAB_PREVIOUS, "탭: 이전 탭", "Ctrl+PageUp"),
+/// The four shell commands as `(id, title in both languages, key hint)`, in the order the
+/// palette lists them after the registered commands (`ux.md` 2.1.2).
+pub const SHELL_COMMANDS: [(&str, UiPhrase, &str); 4] = [
+    (
+        COMMAND_TAB_SAVE,
+        UiPhrase::new("Tab: Save", "탭: 저장"),
+        "Ctrl+S",
+    ),
+    (
+        COMMAND_TAB_CLOSE,
+        UiPhrase::new("Tab: Close", "탭: 닫기"),
+        "Ctrl+W",
+    ),
+    (
+        COMMAND_TAB_NEXT,
+        UiPhrase::new("Tab: Next tab", "탭: 다음 탭"),
+        "Ctrl+PageDown",
+    ),
+    (
+        COMMAND_TAB_PREVIOUS,
+        UiPhrase::new("Tab: Previous tab", "탭: 이전 탭"),
+        "Ctrl+PageUp",
+    ),
 ];
 /// The id of the registrant's command that `ctrl-,` runs: `설정: 설정 열기`, registered by the
 /// assembly (contract 48). The shell owns the key, not the screen.
@@ -105,14 +122,15 @@ impl OneLine {
         lang.select(self.1.unwrap_or(&self.0), &self.0)
     }
 
+    /// A checked pair of the shell's own one-line words.
+    fn pair(english: &'static str, korean: &'static str) -> Self {
+        Self(korean.into(), Some(english))
+    }
     pub(crate) fn no_tab() -> Self {
-        Self(
-            UNAVAILABLE_NO_DOCUMENT_TAB.into(),
-            Some("No open document tab"),
-        )
+        Self::pair("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)
     }
     pub(crate) fn no_other_tab() -> Self {
-        Self(UNAVAILABLE_NO_OTHER_TAB.into(), Some("No other tab"))
+        Self::pair("No other tab", UNAVAILABLE_NO_OTHER_TAB)
     }
     /// The text as a shared string, for a picker row.
     pub(crate) fn shared(&self) -> SharedString {

@@ -123,13 +123,40 @@ actions!(
     ]
 );
 pub const TEST_FORMAT_KEY: &str = "ctrl-alt-v";
-pub const DEBUG_COMMANDS: [(&str, &str, &str); 6] = [
-    ("f5", "shell.debug.continue", "디버그: 계속"),
-    ("f6", "shell.debug.pause", "디버그: 일시 정지"),
-    ("f9", "shell.debug.breakpoint", "디버그: 중단점 켜고 끄기"),
-    ("f10", "shell.debug.over", "디버그: Step Over"),
-    ("f11", "shell.debug.in", "디버그: Step In"),
-    ("shift-f11", "shell.debug.out", "디버그: Step Out"),
+/// The debugger's commands as `(key, id, title in both languages)`. The titles name the
+/// operations (`ux.md` 7.1: Continue, Pause; `Step Over`, `Step In`, `Step Out` are not
+/// translated).
+pub const DEBUG_COMMANDS: [(&str, &str, hbs_ui::UiPhrase); 6] = [
+    (
+        "f5",
+        "shell.debug.continue",
+        hbs_ui::UiPhrase::new("Debug: Continue", "디버그: 계속"),
+    ),
+    (
+        "f6",
+        "shell.debug.pause",
+        hbs_ui::UiPhrase::new("Debug: Pause", "디버그: 일시 정지"),
+    ),
+    (
+        "f9",
+        "shell.debug.breakpoint",
+        hbs_ui::UiPhrase::new("Debug: Toggle breakpoint", "디버그: 중단점 켜고 끄기"),
+    ),
+    (
+        "f10",
+        "shell.debug.over",
+        hbs_ui::UiPhrase::new("Debug: Step Over", "디버그: Step Over"),
+    ),
+    (
+        "f11",
+        "shell.debug.in",
+        hbs_ui::UiPhrase::new("Debug: Step In", "디버그: Step In"),
+    ),
+    (
+        "shift-f11",
+        "shell.debug.out",
+        hbs_ui::UiPhrase::new("Debug: Step Out", "디버그: Step Out"),
+    ),
 ];
 pub fn install_debug_keymap(cx: &mut App) {
     cx.bind_keys([

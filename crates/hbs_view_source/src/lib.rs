@@ -35,6 +35,7 @@ pub use notice::{
 pub use outline::{
     OUTLINE_EMPTY, OUTLINE_NO_ANALYSIS, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE,
     OUTLINE_TITLE, OutlineEvent, OutlineFrame, OutlineRow, OutlineState, OutlineView, outline_rows,
+    outline_rows_in,
 };
 pub use services::SourceServices;
 pub use strip::{
@@ -44,7 +45,8 @@ pub use strip::{
 };
 pub use tables::{
     HELP_NOT_GIVEN, QUICK_FIX_TITLES, SEVERITY_LABELS, completion_menu_item, finding_mark,
-    mark_style, offers_fix, quick_fix_menu_item, quick_fix_title, severity_label, token_kind,
+    mark_style, offers_fix, quick_fix_menu_item, quick_fix_title, quick_fix_title_in,
+    severity_label, token_kind,
 };
 pub use view::{AuthorLine, SourceView, SourceViewFrame};
 

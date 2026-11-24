@@ -153,6 +153,6 @@ fn reserved_debug_keys_dispatch_only_their_declared_operations() {
     assert!(
         fixture.eq(crate::DEBUG_COMMANDS
             .iter()
-            .map(|(key, id, title)| format!("{key} {id} {title}")))
+            .map(|(key, id, title)| format!("{key} {id} {}", title.korean)))
     );
 }

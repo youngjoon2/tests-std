@@ -20,8 +20,9 @@ use hbs_shell::{
         Evidence, PaletteCase, expected_keymap_stage4, expected_strings, expected_unsaved_confirm,
         palette_cases,
     },
-    unsaved_confirm_message,
+    unsaved_confirm_message, unsaved_confirm_message_in,
 };
+use hbs_ui::{UiLanguage, UiPhrase};
 use std::collections::HashSet;
 
 const REFERENCE: &str = include_str!("../../../../docs/spec/zed-reference.md");
@@ -182,7 +183,10 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
     let copy = expected_strings();
     assert_eq!(PALETTE_PLACEHOLDER, copy.palette_placeholder);
     assert_eq!(PALETTE_EMPTY, copy.palette_empty);
-    assert_eq!(SHELL_COMMANDS, copy.commands);
+    assert_eq!(
+        SHELL_COMMANDS.map(|(id, title, hint)| (id, [title.english, title.korean], hint)),
+        copy.commands
+    );
     assert_eq!(
         [
             COMMAND_TAB_SAVE,
@@ -195,10 +199,16 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
     assert_eq!(UNAVAILABLE_NO_DOCUMENT_TAB, copy.no_document_tab);
     assert_eq!(UNAVAILABLE_NO_OTHER_TAB, copy.no_other_tab);
     let confirm = expected_unsaved_confirm("견본 시험.hbt");
-    assert_eq!(UNSAVED_CONFIRM_TITLE, confirm.title);
-    assert_eq!(unsaved_confirm_message("견본 시험.hbt"), confirm.message);
-    assert_eq!(UNSAVED_CONFIRM_DETAIL, confirm.detail);
-    assert_eq!(UNSAVED_CONFIRM_CHOICES, confirm.choices);
+    let pair = |phrase: UiPhrase| [phrase.english, phrase.korean];
+    assert_eq!(pair(UNSAVED_CONFIRM_TITLE), confirm.title);
+    assert_eq!(
+        [UiLanguage::English, UiLanguage::Korean]
+            .map(|language| unsaved_confirm_message_in(language, "견본 시험.hbt")),
+        confirm.message
+    );
+    assert_eq!(unsaved_confirm_message("견본 시험.hbt"), confirm.message[1]);
+    assert_eq!(pair(UNSAVED_CONFIRM_DETAIL), confirm.detail);
+    assert_eq!(UNSAVED_CONFIRM_CHOICES.map(pair), confirm.choices);
     assert_eq!(
         (UNSAVED_CONFIRM_CANCEL, UNSAVED_CONFIRM_CANCEL),
         (confirm.initial, confirm.cancel)
@@ -211,7 +221,7 @@ fn the_palette_strings_are_the_words_of_ux_2_1_2() {
     let palette = section(UX, "#### 2.1.2 명령 팔레트 (1단계)");
     assert!(palette.contains(&format!("자리 문구는 `{}`", copy.palette_placeholder)));
     assert!(palette.contains(&format!("없을 때의 문구는 `{}`", copy.palette_empty)));
-    for (_, title, hint) in copy.commands {
+    for (_, [_, title], hint) in copy.commands {
         assert!(
             palette.contains(&format!("`{title}`(`{hint}`)")),
             "{title} ({hint})"
@@ -229,12 +239,16 @@ fn the_palette_strings_are_the_words_of_ux_2_1_2() {
 fn the_confirmation_is_the_one_of_ux_2_1_1() {
     let copy = expected_unsaved_confirm("{title}");
     let tabs = section(UX, "#### 2.1.1 문서 탭과 가운데 영역 (1단계)");
-    assert!(tabs.contains(&format!("| 제목 | `{}` |", copy.title)));
-    assert!(tabs.contains(&format!("| 글 | `{}`.", copy.message)));
-    assert!(tabs.contains(&format!("| 덧붙임 | `{}` |", copy.detail)));
-    let choices = copy.choices.map(|choice| format!("`{choice}`")).join(" / ");
+    // ux.md is written in Korean: the Korean halves are its words.
+    assert!(tabs.contains(&format!("| 제목 | `{}` |", copy.title[1])));
+    assert!(tabs.contains(&format!("| 글 | `{}`.", copy.message[1])));
+    assert!(tabs.contains(&format!("| 덧붙임 | `{}` |", copy.detail[1])));
+    let choices = copy
+        .choices
+        .map(|[_, choice]| format!("`{choice}`"))
+        .join(" / ");
     assert!(tabs.contains(&format!("| 단추(이 순서) | {choices} |")));
-    let cancel = copy.choices[copy.cancel];
+    let cancel = copy.choices[copy.cancel][1];
     assert!(tabs.contains(&format!(
         "포커스는 `{cancel}`에 있고 `Escape`도 `{cancel}`를 고른다"
     )));
@@ -243,9 +257,9 @@ fn the_confirmation_is_the_one_of_ux_2_1_1() {
 #[test]
 fn the_confirmation_names_its_tab_and_starts_on_the_answer_that_changes_nothing() {
     let confirm = expected_unsaved_confirm("벤치 시험 1.hbt");
-    assert!(confirm.message.contains("'벤치 시험 1.hbt'"));
+    assert!(confirm.message.iter().all(|message| message.contains("'벤치 시험 1.hbt'")));
     assert_eq!(confirm.initial, confirm.cancel);
-    assert_eq!(confirm.choices[confirm.cancel], "취소");
+    assert_eq!(confirm.choices[confirm.cancel], ["Cancel", "취소"]);
     assert_eq!(confirm.choices.len(), 3);
 }
 
@@ -269,7 +283,7 @@ fn title_of(case: &PaletteCase, id: &str) -> &'static str {
                 .commands
                 .iter()
                 .find(|(shell, _, _)| *shell == id)
-                .map(|(_, title, _)| *title)
+                .map(|(_, [_, title], _)| *title)
         })
         .unwrap_or_else(|| {
             panic!(

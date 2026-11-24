@@ -20,7 +20,8 @@ use super::{
 };
 use crate::debug_display::GutterMark;
 use crate::{
-    Tooltip, UiStyle, icons::Icon, input_focus, metrics::FONT_FAMILY, theme::Theme, theme::Token,
+    Tooltip, UiPhrase, UiStyle, icons::Icon, input_focus, metrics::FONT_FAMILY, painted_text,
+    theme::Theme, theme::Token,
 };
 use gpui::{
     App, Bounds, ContentMask, Context, CursorStyle, DispatchPhase, Element, ElementId,
@@ -1037,7 +1038,12 @@ impl Element for EditorElement {
             editor.view.ime_geometry = Some(geometry);
             match failure {
                 Some(error) => {
-                    let message: SharedString = format!("편집기 글자 그리기 실패: {error}").into();
+                    let message: SharedString = crate::ui_format!(
+                        self.style.language,
+                        "Editor text could not be drawn: {error}",
+                        "편집기 글자 그리기 실패: {error}"
+                    )
+                    .into();
                     if editor.paint_error.as_ref() != Some(&message) {
                         cx.emit(super::EditorEvent::RenderFailed(message.clone()));
                         editor.paint_error = Some(message);
@@ -1066,11 +1072,12 @@ impl Element for EditorElement {
     }
 }
 
-/// A pointer-only button of the find bar: no tab stop, a tooltip, the kit's ghost colours.
+/// A pointer-only button of the find bar: no tab stop, a tooltip, the kit's ghost colours. The
+/// tooltip is given in both languages, so an open tooltip follows a change of language.
 struct BarButton {
     id: &'static str,
     content: gpui::AnyElement,
-    tooltip: SharedString,
+    tooltip: UiPhrase,
     enabled: bool,
     selected: bool,
     action: EditorAction,
@@ -1119,8 +1126,10 @@ fn bar_button(
             Token::Text
         }))
         .tooltip(move |_, cx| {
-            cx.new(|cx| Tooltip::new(tooltip.clone(), appearance.clone(), cx))
-                .into()
+            cx.new(|cx| {
+                Tooltip::localized(tooltip.english, tooltip.korean, appearance.clone(), cx)
+            })
+            .into()
         })
         // A press keeps focus where it is: the buttons are no focus stops (46.6).
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
@@ -1140,7 +1149,7 @@ fn bar_button(
 }
 
 /// The reason a replace button cannot act, in the form `쓸 수 없음(이유)` (FB-3).
-fn replace_reason(status: FindStatus) -> Option<&'static str> {
+fn replace_reason(status: FindStatus) -> Option<UiPhrase> {
     match status {
         FindStatus::EmptyQuery => Some(FIND_UNAVAILABLE_NO_QUERY),
         FindStatus::Searching => Some(FIND_UNAVAILABLE_SEARCHING),
@@ -1256,15 +1265,16 @@ fn find_bar(
 ) -> impl IntoElement {
     let theme = style.theme;
     let metrics = style.metrics;
+    let language = style.language;
     let status = editor.find.status();
     let status_text: Option<SharedString> = match status {
-        FindStatus::Searching => Some(FIND_SEARCHING.into()),
-        FindStatus::NoMatch => Some(FIND_NO_MATCH.into()),
+        FindStatus::Searching => Some(FIND_SEARCHING.text(language).into()),
+        FindStatus::NoMatch => Some(FIND_NO_MATCH.text(language).into()),
         FindStatus::Matches {
             active,
             total,
             complete,
-        } => Some(find_count_text(active, total, complete).into()),
+        } => Some(find_count_text(language, active, total, complete).into()),
         FindStatus::Hidden | FindStatus::EmptyQuery => None,
     };
     let icon = |icon: Icon| icon.draw(theme, Token::Icon, metrics).into_any_element();
@@ -1282,7 +1292,7 @@ fn find_bar(
                 .debug_selector(|| "editor-find-status".to_owned())
                 .flex_shrink_0()
                 .text_color(theme.color(Token::TextMuted))
-                .child(text),
+                .child(painted_text(text)),
         );
     }
     first = first
@@ -1290,7 +1300,7 @@ fn find_bar(
             BarButton {
                 id: "editor-find-previous",
                 content: icon(Icon::Prev),
-                tooltip: FIND_PREVIOUS_TOOLTIP.into(),
+                tooltip: FIND_PREVIOUS_TOOLTIP,
                 enabled: true,
                 selected: false,
                 action: EditorAction::FindPrevious,
@@ -1303,7 +1313,7 @@ fn find_bar(
             BarButton {
                 id: "editor-find-next",
                 content: icon(Icon::Next),
-                tooltip: FIND_NEXT_TOOLTIP.into(),
+                tooltip: FIND_NEXT_TOOLTIP,
                 enabled: true,
                 selected: false,
                 action: EditorAction::FindNext,
@@ -1315,8 +1325,8 @@ fn find_bar(
         .child(bar_button(
             BarButton {
                 id: "editor-find-case",
-                content: FIND_CASE_TOOLTIP.into_any_element(),
-                tooltip: FIND_CASE_TOOLTIP.into(),
+                content: painted_text(FIND_CASE_TOOLTIP.text(language)).into_any_element(),
+                tooltip: FIND_CASE_TOOLTIP,
                 enabled: true,
                 selected: editor.find.case_sensitive,
                 action: EditorAction::ToggleFindCase,
@@ -1329,7 +1339,7 @@ fn find_bar(
             BarButton {
                 id: "editor-find-close",
                 content: icon(Icon::Close),
-                tooltip: FIND_CLOSE_TOOLTIP.into(),
+                tooltip: FIND_CLOSE_TOOLTIP,
                 enabled: true,
                 selected: false,
                 action: EditorAction::CloseFind,
@@ -1367,7 +1377,7 @@ fn find_bar(
     if editor.find.replace {
         let reason = replace_reason(status);
         let enabled = reason.is_none();
-        let tooltip = |label: &'static str| -> SharedString { reason.unwrap_or(label).into() };
+        let tooltip = |label: UiPhrase| reason.unwrap_or(label);
         let mut second = div()
             .flex()
             .items_center()
@@ -1381,7 +1391,7 @@ fn find_bar(
             .child(bar_button(
                 BarButton {
                     id: "editor-replace",
-                    content: REPLACE_BUTTON.into_any_element(),
+                    content: painted_text(REPLACE_BUTTON.text(language)).into_any_element(),
                     tooltip: tooltip(REPLACE_BUTTON),
                     enabled,
                     selected: false,
@@ -1394,7 +1404,7 @@ fn find_bar(
             .child(bar_button(
                 BarButton {
                     id: "editor-replace-all",
-                    content: REPLACE_ALL_BUTTON.into_any_element(),
+                    content: painted_text(REPLACE_ALL_BUTTON.text(language)).into_any_element(),
                     tooltip: tooltip(REPLACE_ALL_BUTTON),
                     enabled,
                     selected: false,
@@ -1411,7 +1421,7 @@ fn find_bar(
                     .debug_selector(|| "editor-replace-reason".to_owned())
                     .flex_shrink_0()
                     .text_color(theme.color(Token::TextMuted))
-                    .child(reason),
+                    .child(painted_text(reason.text(language))),
             );
         }
         bar = bar.child(second);

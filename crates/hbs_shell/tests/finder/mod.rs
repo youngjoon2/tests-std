@@ -922,9 +922,7 @@ fn a_refused_query_of_the_finder_is_a_notice(cx: &mut TestAppContext) {
     type_text(&mut h, "줄\n바꿈");
     assert_eq!(
         notices.take(),
-        [ShellNotice::QueryRejected(
-            InputError::Multiline.to_string().into()
-        )]
+        [ShellNotice::QueryRejected(InputError::Multiline)]
     );
     // The finder stays, with its query unchanged.
     assert_eq!(overlay(&mut h), shown("test.finder"));

@@ -38,6 +38,29 @@ impl UiLanguage {
     }
 }
 
+/// A fixed text of the kit in both screen languages (ADR 0037 A). The widget chooses the half
+/// of the window's language when it draws, so an open widget follows a change of language.
+/// User and pack values are interpolated after the choice and are never translated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UiPhrase {
+    pub english: &'static str,
+    pub korean: &'static str,
+}
+
+impl UiPhrase {
+    pub const fn new(english: &'static str, korean: &'static str) -> Self {
+        assert!(!english.is_empty() && !korean.is_empty());
+        Self { english, korean }
+    }
+
+    pub const fn text(self, language: UiLanguage) -> &'static str {
+        match language {
+            UiLanguage::English => self.english,
+            UiLanguage::Korean => self.korean,
+        }
+    }
+}
+
 /// One immutable set of colors and dimensions for a render pass.
 #[derive(Clone, Copy, Debug)]
 pub struct UiStyle {

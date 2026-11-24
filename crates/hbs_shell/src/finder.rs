@@ -7,6 +7,7 @@
 
 use crate::OneLine;
 use gpui::SharedString;
+use hbs_ui::{UiLanguage, UiPhrase};
 use std::{fmt, sync::Arc};
 
 /// The id of the registrant's command that `ctrl-p` runs, and the id of the finder that
@@ -20,7 +21,13 @@ pub const FINDER_RESULTS_MAX: usize = 200;
 pub const FINDER_FOREGROUND_MAX: usize = 2_000;
 /// The label of a last row that cannot be chosen and says that rows are left out: more
 /// matches than [`FINDER_RESULTS_MAX`], or a list the registrant cut (`ux.md` 2.1.2).
-pub const FINDER_MORE: &str = "더 있음";
+pub const FINDER_MORE: UiPhrase = UiPhrase::new("More", "더 있음");
+
+/// The reason of the last row [`FINDER_MORE`] when `more` matches are left out:
+/// `{more} more`, `외 {more}개`.
+pub fn finder_more_reason(language: UiLanguage, more: usize) -> String {
+    hbs_ui::ui_format!(language, "{more} more", "외 {more}개")
+}
 
 /// The id of a finder, chosen by its registrant: not blank. Opaque text.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

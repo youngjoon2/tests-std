@@ -25,7 +25,8 @@ mod text;
 
 use crate::debug_display::{GutterError, GutterMark};
 use crate::{
-    InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
+    InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, UiLanguage, UiPhrase,
+    focus_handle,
     input_buffer::InputBuffer,
     input_focus::{self, AfterComposition, CompositionInput},
     metrics::FONT_FAMILY,
@@ -78,42 +79,52 @@ pub const EDITOR_INDENT_MAX: u8 = 8;
 pub const FIND_MATCHES_MAX: usize = 10_000;
 
 /// Placeholder of the query field.
-pub const FIND_QUERY_PLACEHOLDER: &str = "찾기";
+pub const FIND_QUERY_PLACEHOLDER: UiPhrase = UiPhrase::new("Find", "찾기");
 /// Placeholder of the replacement field.
-pub const FIND_REPLACEMENT_PLACEHOLDER: &str = "바꾸기";
+pub const FIND_REPLACEMENT_PLACEHOLDER: UiPhrase = UiPhrase::new("Replace", "바꾸기");
 /// Find status while no complete answer for the current query and text has arrived.
-pub const FIND_SEARCHING: &str = "찾는 중";
+pub const FIND_SEARCHING: UiPhrase = UiPhrase::new("Searching", "찾는 중");
 /// Find status of a complete answer without a match.
-pub const FIND_NO_MATCH: &str = "일치 없음";
+pub const FIND_NO_MATCH: UiPhrase = UiPhrase::new("No matches", "일치 없음");
 /// Tooltip of the previous-match button.
-pub const FIND_PREVIOUS_TOOLTIP: &str = "이전 일치";
+pub const FIND_PREVIOUS_TOOLTIP: UiPhrase = UiPhrase::new("Previous match", "이전 일치");
 /// Tooltip of the next-match button.
-pub const FIND_NEXT_TOOLTIP: &str = "다음 일치";
-/// Tooltip of the case option.
-pub const FIND_CASE_TOOLTIP: &str = "대소문자 구분";
+pub const FIND_NEXT_TOOLTIP: UiPhrase = UiPhrase::new("Next match", "다음 일치");
+/// Tooltip and label of the case option.
+pub const FIND_CASE_TOOLTIP: UiPhrase = UiPhrase::new("Match case", "대소문자 구분");
 /// Tooltip of the close button of the bar.
-pub const FIND_CLOSE_TOOLTIP: &str = "닫기";
+pub const FIND_CLOSE_TOOLTIP: UiPhrase = UiPhrase::new("Close", "닫기");
 /// Label of the button that replaces the active match.
-pub const REPLACE_BUTTON: &str = "바꾸기";
+pub const REPLACE_BUTTON: UiPhrase = UiPhrase::new("Replace", "바꾸기");
 /// Label of the button that replaces every match.
-pub const REPLACE_ALL_BUTTON: &str = "모두 바꾸기";
+pub const REPLACE_ALL_BUTTON: UiPhrase = UiPhrase::new("Replace all", "모두 바꾸기");
 /// Reason of a disabled replace button: the query is empty.
-pub const FIND_UNAVAILABLE_NO_QUERY: &str = "쓸 수 없음(검색어 없음)";
+pub const FIND_UNAVAILABLE_NO_QUERY: UiPhrase =
+    UiPhrase::new("Unavailable (No search text)", "쓸 수 없음(검색어 없음)");
 /// Reason of a disabled replace button: no answer for the current query and text yet.
-pub const FIND_UNAVAILABLE_SEARCHING: &str = "쓸 수 없음(찾는 중)";
+pub const FIND_UNAVAILABLE_SEARCHING: UiPhrase =
+    UiPhrase::new("Unavailable (Searching)", "쓸 수 없음(찾는 중)");
 /// Reason of a disabled replace button: a complete answer without a match.
-pub const FIND_UNAVAILABLE_NO_MATCH: &str = "쓸 수 없음(일치 없음)";
+pub const FIND_UNAVAILABLE_NO_MATCH: UiPhrase =
+    UiPhrase::new("Unavailable (No matches)", "쓸 수 없음(일치 없음)");
 /// The words appended to a count that is a lower bound (an answer with `complete: false`).
-pub const FIND_LOWER_BOUND_SUFFIX: &str = " 이상";
+pub const FIND_LOWER_BOUND_SUFFIX: UiPhrase = UiPhrase::new(" or more", " 이상");
+/// The placeholders of the query field and of the replacement field, in that order.
+const FIND_PLACEHOLDERS: [UiPhrase; 2] = [FIND_QUERY_PLACEHOLDER, FIND_REPLACEMENT_PLACEHOLDER];
 
-/// The status text of [`FindStatus::Matches`]: `{active + 1}/{total}`, followed by
-/// [`FIND_LOWER_BOUND_SUFFIX`] when the answer was not complete (`ux.md` 4.4).
-pub fn find_count_text(active: usize, total: usize, complete: bool) -> String {
+/// The status text of [`FindStatus::Matches`] in `language`: `{active + 1}/{total}`, followed
+/// by [`FIND_LOWER_BOUND_SUFFIX`] when the answer was not complete (`ux.md` 4.4).
+pub fn find_count_text(
+    language: UiLanguage,
+    active: usize,
+    total: usize,
+    complete: bool,
+) -> String {
     let count = format!("{}/{}", active + 1, total);
     if complete {
         count
     } else {
-        count + FIND_LOWER_BOUND_SUFFIX
+        count + FIND_LOWER_BOUND_SUFFIX.text(language)
     }
 }
 
@@ -583,64 +594,107 @@ pub enum EditorError {
     NoFixUnderCaret,
 }
 
+/// The Korean message; [`EditorError::message_in`] gives either language.
 impl fmt::Display for EditorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Input(error) => error.fmt(f),
-            Self::Overlap => f.write_str("편집 범위가 겹치거나 차례대로 있지 않습니다"),
-            Self::InvalidMatch { index } => write!(
-                f,
-                "일치 범위 {index}: 비었거나 글 밖에 있거나 문자를 나눕니다"
-            ),
-            Self::PositionOutOfRange => f.write_str("위치가 글의 캐럿 자리가 아닙니다"),
-            Self::Stale => f.write_str("지난 글에 대해 만든 요청입니다"),
-            Self::Options => f.write_str("들여쓰기 폭이나 주석 글머리가 올바르지 않습니다"),
-            Self::NoCommentPrefix => f.write_str("주석 글머리가 없어 주석을 켜고 끌 수 없습니다"),
-            Self::Refused => f.write_str("글의 주인이 편집을 거부했습니다"),
-            Self::SourceChanged => f.write_str("글이 바뀌어 조합 중인 글자를 버렸습니다"),
-            Self::TooManyMatches => write!(f, "일치 범위가 {FIND_MATCHES_MAX}개를 넘습니다"),
-            Self::ClipboardNul => f.write_str("U+0000이 든 글은 클립보드에 넣을 수 없습니다"),
-            Self::InvalidSpan { index } => write!(
-                f,
-                "토큰 범위 {index}: 비었거나 글 밖에 있거나 문자를 나누거나 앞 범위와 겹칩니다"
-            ),
-            Self::InvalidMark { index } => write!(
-                f,
-                "표시 {index}: 뒤집혔거나 글 밖에 있거나 문자를 나누거나 차례대로 있지 않습니다"
-            ),
-            Self::TooManySpans => write!(f, "장식이 {DECORATION_SPANS_MAX}개를 넘습니다"),
-            Self::TooManyItems => write!(f, "메뉴 항목이 {MENU_ITEMS_MAX}개를 넘습니다"),
-            Self::EmptyMenu => f.write_str("메뉴에 항목이 없습니다"),
-            Self::MenuAnchor => f.write_str("메뉴의 자리가 글의 캐럿 자리가 아닙니다"),
-            Self::NoFixUnderCaret => f.write_str("캐럿 아래에 고칠 수 있는 진단이 없습니다"),
-        }
+        f.write_str(&self.message_in(UiLanguage::Korean))
     }
 }
 
 impl EditorError {
-    pub fn message_in(&self, lang: crate::UiLanguage) -> String {
-        if lang == crate::UiLanguage::Korean {
-            return self.to_string();
-        }
+    pub fn message_in(&self, lang: UiLanguage) -> String {
         match self {
             Self::Input(e) => e.message_in(lang),
-            Self::Overlap => "Edits overlap or are out of order".into(),
-            Self::InvalidMatch { index } => format!("Invalid match range {index}"),
-            Self::PositionOutOfRange => "Position is outside the text or splits a character".into(),
-            Self::Stale => "The document has changed".into(),
-            Self::Options => "Invalid indentation or comment prefix".into(),
-            Self::NoCommentPrefix => "No comment prefix is set".into(),
-            Self::Refused => "The document refused the edit".into(),
-            Self::SourceChanged => "Composition ended because the document changed".into(),
-            Self::TooManyMatches => format!("More than {FIND_MATCHES_MAX} matches"),
-            Self::ClipboardNul => "The Windows clipboard cannot store U+0000".into(),
-            Self::InvalidSpan { index } => format!("Invalid token range {index}"),
-            Self::InvalidMark { index } => format!("Invalid mark range {index}"),
-            Self::TooManySpans => format!("More than {DECORATION_SPANS_MAX} decorations"),
-            Self::TooManyItems => format!("More than {MENU_ITEMS_MAX} menu items"),
-            Self::EmptyMenu => "The menu has no items".into(),
-            Self::MenuAnchor => "The menu anchor is outside the text or splits a character".into(),
-            Self::NoFixUnderCaret => "No fix is available at the caret".into(),
+            Self::Overlap => lang
+                .label(
+                    "Edits overlap or are out of order",
+                    "편집 범위가 겹치거나 차례대로 있지 않습니다",
+                )
+                .into(),
+            Self::InvalidMatch { index } => crate::ui_format!(
+                lang,
+                "Invalid match range {index}",
+                "일치 범위 {index}: 비었거나 글 밖에 있거나 문자를 나눕니다"
+            ),
+            Self::PositionOutOfRange => lang
+                .label(
+                    "Position is outside the text or splits a character",
+                    "위치가 글의 캐럿 자리가 아닙니다",
+                )
+                .into(),
+            Self::Stale => lang
+                .label("The document has changed", "지난 글에 대해 만든 요청입니다")
+                .into(),
+            Self::Options => lang
+                .label(
+                    "Invalid indentation or comment prefix",
+                    "들여쓰기 폭이나 주석 글머리가 올바르지 않습니다",
+                )
+                .into(),
+            Self::NoCommentPrefix => lang
+                .label(
+                    "No comment prefix is set",
+                    "주석 글머리가 없어 주석을 켜고 끌 수 없습니다",
+                )
+                .into(),
+            Self::Refused => lang
+                .label(
+                    "The document refused the edit",
+                    "글의 주인이 편집을 거부했습니다",
+                )
+                .into(),
+            Self::SourceChanged => lang
+                .label(
+                    "Composition ended because the document changed",
+                    "글이 바뀌어 조합 중인 글자를 버렸습니다",
+                )
+                .into(),
+            Self::TooManyMatches => crate::ui_format!(
+                lang,
+                "More than {FIND_MATCHES_MAX} matches",
+                "일치 범위가 {FIND_MATCHES_MAX}개를 넘습니다"
+            ),
+            Self::ClipboardNul => lang
+                .label(
+                    "The Windows clipboard cannot store U+0000",
+                    "U+0000이 든 글은 클립보드에 넣을 수 없습니다",
+                )
+                .into(),
+            Self::InvalidSpan { index } => crate::ui_format!(
+                lang,
+                "Invalid token range {index}",
+                "토큰 범위 {index}: 비었거나 글 밖에 있거나 문자를 나누거나 앞 범위와 겹칩니다"
+            ),
+            Self::InvalidMark { index } => crate::ui_format!(
+                lang,
+                "Invalid mark range {index}",
+                "표시 {index}: 뒤집혔거나 글 밖에 있거나 문자를 나누거나 차례대로 있지 않습니다"
+            ),
+            Self::TooManySpans => crate::ui_format!(
+                lang,
+                "More than {DECORATION_SPANS_MAX} decorations",
+                "장식이 {DECORATION_SPANS_MAX}개를 넘습니다"
+            ),
+            Self::TooManyItems => crate::ui_format!(
+                lang,
+                "More than {MENU_ITEMS_MAX} menu items",
+                "메뉴 항목이 {MENU_ITEMS_MAX}개를 넘습니다"
+            ),
+            Self::EmptyMenu => lang
+                .label("The menu has no items", "메뉴에 항목이 없습니다")
+                .into(),
+            Self::MenuAnchor => lang
+                .label(
+                    "The menu anchor is outside the text or splits a character",
+                    "메뉴의 자리가 글의 캐럿 자리가 아닙니다",
+                )
+                .into(),
+            Self::NoFixUnderCaret => lang
+                .label(
+                    "No fix is available at the caret",
+                    "캐럿 아래에 고칠 수 있는 진단이 없습니다",
+                )
+                .into(),
         }
     }
 }
@@ -1022,26 +1076,34 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = focus_handle(tab_index, cx);
-        let find_inputs =
-            [FIND_QUERY_PLACEHOLDER, FIND_REPLACEMENT_PLACEHOLDER].map(|placeholder| {
-                cx.new(|cx| {
-                    let mut input = TextInput::new(
-                        appearance.clone(),
-                        InputTextStyle::Ui,
-                        tab_index,
-                        window,
-                        cx,
-                    );
-                    // `set_placeholder` refuses only text with a line break, and reports that
-                    // itself as `Rejected`; these are fixed one-line strings whose text the
-                    // fixture copy test pins.
-                    let _ = input.set_placeholder(placeholder, window, cx);
-                    input
-                })
-            });
-        cx.observe_in(&appearance, window, |this, _, _, cx| {
+        let language = appearance.read(cx).snapshot().language;
+        let find_inputs = FIND_PLACEHOLDERS.map(|placeholder| {
+            cx.new(|cx| {
+                let mut input = TextInput::new(
+                    appearance.clone(),
+                    InputTextStyle::Ui,
+                    tab_index,
+                    window,
+                    cx,
+                );
+                // `set_placeholder` refuses only text with a line break, and reports that
+                // itself as `Rejected`; these are fixed one-line strings whose text the
+                // fixture copy test pins.
+                let _ = input.set_placeholder(placeholder.text(language), window, cx);
+                input
+            })
+        });
+        cx.observe_in(&appearance, window, |this, appearance, window, cx| {
             this.view.metrics = None;
             this.reveal = Some(Reveal::Caret);
+            // The two fields keep their values; only their placeholders follow the language.
+            let language = appearance.read(cx).snapshot().language;
+            for (input, placeholder) in this.find_inputs.clone().into_iter().zip(FIND_PLACEHOLDERS)
+            {
+                input.update(cx, |input, cx| {
+                    let _ = input.set_placeholder(placeholder.text(language), window, cx);
+                });
+            }
             cx.notify();
         })
         .detach();

@@ -8,12 +8,14 @@ use crate::support::{code_spans, spec_table};
 use hbs_shell::{
     CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_NAMES_MAX, CLOSE_WINDOW_TITLE,
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, LAYOUT_TEXT_EXCERPT_MAX,
-    LayoutState, PreferredSize, Region, SETTINGS_OPEN, ShellAction,
+    LayoutState, PreferredSize, Region, SETTINGS_OPEN, ShellAction, close_window_message_in,
+    finder_more_reason,
     fixtures::{
         Evidence, expected_close_window, expected_contract48_strings, expected_keymap,
         layout_text_v1,
     },
 };
+use hbs_ui::{UiLanguage, UiPhrase};
 
 /// The paragraph "창을 닫을 때" of `ux.md` 2.1.1, up to the next bold paragraph title.
 fn close_paragraph() -> &'static str {
@@ -144,8 +146,13 @@ fn the_zed_keys_not_taken_are_rows_of_reference_9_9_and_not_in_the_keymap() {
 #[test]
 fn the_close_window_strings_equal_their_hand_written_copies() {
     let copy = expected_close_window();
-    assert_eq!(CLOSE_WINDOW_TITLE, copy.title);
-    assert_eq!(CLOSE_WINDOW_CHOICES, copy.choices);
+    let pair = |phrase: UiPhrase| [phrase.english, phrase.korean];
+    assert_eq!(pair(CLOSE_WINDOW_TITLE), copy.title);
+    assert_eq!(CLOSE_WINDOW_CHOICES.map(pair), copy.choices);
+    for ((titles, korean), english) in copy.messages.iter().zip(&copy.english_messages) {
+        assert_eq!(close_window_message_in(titles, UiLanguage::Korean), *korean);
+        assert_eq!(close_window_message_in(titles, UiLanguage::English), *english);
+    }
     assert_eq!(
         (CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CANCEL),
         (copy.initial, copy.cancel)
@@ -157,11 +164,15 @@ fn the_close_window_strings_equal_their_hand_written_copies() {
 fn the_close_window_confirmation_is_the_one_of_ux_2_1_1() {
     let copy = expected_close_window();
     let paragraph = close_paragraph();
-    assert!(paragraph.contains(&format!("| 제목 | `{}` |", copy.title)));
-    let choices = copy.choices.map(|choice| format!("`{choice}`")).join(" / ");
+    // ux.md is written in Korean: the Korean halves are its words.
+    assert!(paragraph.contains(&format!("| 제목 | `{}` |", copy.title[1])));
+    let choices = copy
+        .choices
+        .map(|[_, choice]| format!("`{choice}`"))
+        .join(" / ");
     assert!(paragraph.contains(&format!("| 단추(이 순서) | {choices} |")));
     assert!(paragraph.contains("나머지는 `외 {n}개`다"));
-    let cancel = copy.choices[copy.cancel];
+    let cancel = copy.choices[copy.cancel][1];
     assert!(paragraph.contains(&format!("뜰 때의 포커스와 `Escape`는 `{cancel}`다")));
     assert_eq!(copy.names_max, 8);
     assert!(paragraph.contains("글에 드는 제목은 여덟 개까지다"));
@@ -170,7 +181,7 @@ fn the_close_window_confirmation_is_the_one_of_ux_2_1_1() {
 #[test]
 fn the_close_window_messages_name_the_titles_in_order_and_count_the_rest() {
     let copy = expected_close_window();
-    assert_eq!(copy.choices[copy.cancel], "취소");
+    assert_eq!(copy.choices[copy.cancel], ["Cancel", "취소"]);
     assert_eq!(copy.initial, copy.cancel);
     let counts: Vec<_> = copy
         .messages
@@ -208,7 +219,11 @@ fn the_contract_48_strings_equal_their_hand_written_copies() {
     let copy = expected_contract48_strings();
     assert_eq!(FILE_FINDER, copy.file_finder);
     assert_eq!(SETTINGS_OPEN, copy.settings_open);
-    assert_eq!(FINDER_MORE, copy.finder_more);
+    assert_eq!([FINDER_MORE.english, FINDER_MORE.korean], copy.finder_more);
+    for (more, [english, korean]) in copy.finder_more_reasons {
+        assert_eq!(finder_more_reason(UiLanguage::English, more), english);
+        assert_eq!(finder_more_reason(UiLanguage::Korean, more), korean);
+    }
     assert_eq!(FINDER_RESULTS_MAX, copy.finder_results_max);
     assert_eq!(FINDER_FOREGROUND_MAX, copy.finder_foreground_max);
     assert_eq!(LAYOUT_TEXT_EXCERPT_MAX, copy.layout_text_excerpt_max);
@@ -222,7 +237,7 @@ fn the_finder_strings_and_bounds_are_the_ones_of_ux_2_1_2() {
         "고르기 목록이 받는 줄은 {}개까지다",
         copy.finder_results_max
     )));
-    assert!(finder.contains(&format!("마지막 줄 `{}`", copy.finder_more)));
+    assert!(finder.contains(&format!("마지막 줄 `{}`", copy.finder_more[1])));
     assert!(finder.contains(&format!(
         "목록이 {}개를 넘으면",
         grouped(copy.finder_foreground_max)

@@ -140,13 +140,35 @@ impl ModalError {
         }
     }
 }
+/// The Korean message with the kit's detail; [`ModalError::text_in`] is the short screen text.
 impl fmt::Display for ModalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail_in(crate::UiLanguage::Korean))
+    }
+}
+
+impl ModalError {
+    /// The kit's detailed message in `lang`.
+    pub fn detail_in(&self, lang: crate::UiLanguage) -> String {
         match self {
-            Self::NoChoices => f.write_str("답이 없습니다"),
-            Self::TooManyChoices => write!(f, "답은 {MODAL_CHOICES_MAX}개까지입니다"),
-            Self::EmptyText => f.write_str("제목, 글, 덧붙임, 답 가운데 빈 글이 있습니다"),
-            Self::IndexOutOfRange => f.write_str("처음 포커스나 취소의 번호가 답의 밖에 있습니다"),
+            Self::NoChoices => lang.label("The box has no answer", "답이 없습니다").into(),
+            Self::TooManyChoices => crate::ui_format!(
+                lang,
+                "A box has at most {MODAL_CHOICES_MAX} answers",
+                "답은 {MODAL_CHOICES_MAX}개까지입니다"
+            ),
+            Self::EmptyText => lang
+                .label(
+                    "A title, message, detail or answer is empty",
+                    "제목, 글, 덧붙임, 답 가운데 빈 글이 있습니다",
+                )
+                .into(),
+            Self::IndexOutOfRange => lang
+                .label(
+                    "The initial or cancel answer is outside the answers",
+                    "처음 포커스나 취소의 번호가 답의 밖에 있습니다",
+                )
+                .into(),
         }
     }
 }

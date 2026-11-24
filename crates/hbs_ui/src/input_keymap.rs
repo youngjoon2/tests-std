@@ -58,7 +58,11 @@ pub fn install_text_input_keymap(cx: &mut App) -> Result<(), String> {
         .bindings()
         .any(|binding| binding.predicate().is_none())
     {
-        return Err("입력 보호 등록 전 앱 키 바인딩에 문맥이 필요합니다".to_owned());
+        // The text of a start that fails before any window and before the settings are read,
+        // so it is in the default language, English (ADR 0037 A.2).
+        return Err(
+            "Every application key binding needs a context before the input protection".to_owned(),
+        );
     }
     let mut protected = BTreeSet::new();
     for binding in existing.bindings() {
@@ -86,7 +90,7 @@ pub fn install_text_input_keymap(cx: &mut App) -> Result<(), String> {
             None,
             cx,
         )
-        .map_err(|error| format!("입력 보호 키 등록 실패 ({keys}): {error}"))?;
+        .map_err(|error| format!("Input protection key not registered ({keys}): {error}"))?;
         bindings.push(binding);
     }
     // Local editing belongs to the widget in both states; while marked its

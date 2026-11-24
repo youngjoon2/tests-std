@@ -1029,7 +1029,12 @@ impl Element for AreaElement {
         );
         let (schedule, invalidate) = self.input.update(cx, |input, cx| {
             if let Err(error) = result {
-                let message: SharedString = format!("입력창 글자 그리기 실패: {error}").into();
+                let message: SharedString = crate::ui_format!(
+                    self.style.language,
+                    "Input text could not be drawn: {error}",
+                    "입력창 글자 그리기 실패: {error}"
+                )
+                .into();
                 if input.paint_error.as_ref() != Some(&message) {
                     cx.emit(TextAreaEvent::RenderFailed(message.clone()));
                     input.paint_error = Some(message);
@@ -1066,8 +1071,13 @@ impl Render for TextArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let line_height = self.font_size * 1.5;
+        let placeholder = (self.buffer.text().is_empty() && !self.placeholder.is_empty())
+            .then(|| self.placeholder.clone());
         div()
             .id("text-area")
+            .when_some(placeholder, |area, words| {
+                area.debug_selector(move || crate::text_selector(&words))
+            })
             .track_focus(&self.focus)
             .w_full()
             .flex_shrink_0()

@@ -12,10 +12,17 @@ pub enum SettingsCategory {
     Agents,
 }
 
-/// The categories in the order of the left column, with their words (`ux.md` 11).
-pub const SETTINGS_CATEGORIES: [(SettingsCategory, &str); 2] = [
-    (SettingsCategory::Appearance, "모양"),
-    (SettingsCategory::Agents, "에이전트"),
+/// The categories in the order of the left column, with their words in both languages
+/// (`ux.md` 11; ADR 0037 A).
+pub const SETTINGS_CATEGORIES: [(SettingsCategory, hbs_ui::UiPhrase); 2] = [
+    (
+        SettingsCategory::Appearance,
+        hbs_ui::UiPhrase::new("Appearance", "모양"),
+    ),
+    (
+        SettingsCategory::Agents,
+        hbs_ui::UiPhrase::new("Agents", "에이전트"),
+    ),
 ];
 
 /// The control of an item (`ux.md` 11: the kinds of Zed's settings editor, reference 3.2).
@@ -51,6 +58,10 @@ pub struct SettingsItem {
 impl SettingsItem {
     pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str {
         language.label(self.english_label, self.label)
+    }
+    /// The item's name in both languages.
+    pub const fn name(&self) -> hbs_ui::UiPhrase {
+        hbs_ui::UiPhrase::new(self.english_label, self.label)
     }
     pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str {
         language.label(self.english_note, self.note)

@@ -276,7 +276,6 @@ pub struct Shell {
     status_scroll: ScrollHandle,
     title: SharedString,
     rejected: Option<RejectedState>,
-    restore_message: Option<SharedString>,
     frame: Rc<RefCell<ShellFrame>>,
     /// The window the shell fills, for the strip updates of the calls that get no window.
     window: AnyWindowHandle,
@@ -331,8 +330,10 @@ impl Shell {
             .into_iter()
             .map(|m| MenuEntry::new(m.label).with_english(m.english))
             .collect();
-        let menu =
-            cx.new(|cx| Menu::new("메뉴", entries, appearance.clone(), 0, cx).with_english("Menu"));
+        let [menu_english, menu_korean] = ["Menu", "메뉴"];
+        let menu = cx.new(|cx| {
+            Menu::new(menu_korean, entries, appearance.clone(), 0, cx).with_english(menu_english)
+        });
         let tabs = std::array::from_fn(|i| {
             if i == CENTER || panels[i].is_empty() {
                 None
@@ -379,10 +380,6 @@ impl Shell {
             appearance.read(cx).snapshot().metrics.ui_font_size(),
             &prepared.state,
         );
-        let restore_message = prepared
-            .rejected
-            .as_ref()
-            .map(|r| format!("배치 복원 오류: {} · 기본 배치", r.reason).into());
         let mut this = Self {
             appearance: appearance.clone(),
             state: prepared.state,
@@ -405,7 +402,6 @@ impl Shell {
             status_scroll: ScrollHandle::new(),
             title: "".into(),
             rejected: prepared.rejected,
-            restore_message,
             frame: Rc::new(RefCell::new(ShellFrame::default())),
             window: window.window_handle(),
             documents: Vec::new(),
@@ -554,6 +550,7 @@ impl Shell {
                 }
                 this.sync_strip(window, cx);
                 this.relabel_palette(language, window, cx);
+                this.relabel_finder(language, window, cx);
             }
             this.refresh(window, cx, None);
         })
@@ -594,6 +591,19 @@ impl Shell {
     }
     pub fn rejected_state(&self) -> Option<&RejectedState> {
         self.rejected.as_ref()
+    }
+    /// The center's line after a rejected layout state, in `language`: the reason, then the
+    /// words that the default layout is shown (contract 4).
+    pub fn restore_message(&self, language: hbs_ui::UiLanguage) -> Option<SharedString> {
+        self.rejected.as_ref().map(|rejected| {
+            hbs_ui::ui_format!(
+                language,
+                "Layout restore error: {} · Default layout",
+                "배치 복원 오류: {} · 기본 배치",
+                rejected.reason.text_in(language)
+            )
+            .into()
+        })
     }
     pub fn set_title(
         &mut self,
@@ -852,13 +862,18 @@ impl Shell {
                     body.child(self.subview_body(&tab.info.id, subviews, style, shell))
                 }
             }
-        } else if region == Region::Center && self.restore_message.is_some() {
+        } else if let Some(message) = (region == Region::Center)
+            .then(|| self.restore_message(style.language))
+            .flatten()
+        {
             body.child(Icon::Error.draw(style.theme, Token::Error, style.metrics))
-                .children(self.restore_message.clone())
+                .child(hbs_ui::painted_text(message))
         } else if let Some(index) = self.active[i] {
             body.child(self.panels[i][index].view.clone())
         } else {
-            body.child(style.language.label("No panels", "패널 없음"))
+            body.child(hbs_ui::painted_text(
+                style.language.label("No panels", "패널 없음"),
+            ))
         };
         content = content.child(body);
         for index in 0..4 {
