@@ -1,0 +1,10 @@
+version	1
+verdict	reason	checks	word	junit
+pass		1	통과	case
+fail		1	실패	failure
+inconclusive	no_sample	1	판정 불가	error
+error		1	오류	error
+aborted		0	중단	error
+not_evaluated	earlier_failure	0	미평가	skipped
+skipped	not_applicable	0	건너뜀	skipped
+no_verdict		0	판정 없음	skipped

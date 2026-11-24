@@ -514,7 +514,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 없는 것 | 어디서 오나 |
 |---|---|
 | 무장·일시 정지·안전 사다리 사건의 발생, 벤치 머리 채움 | 뜻은 계약 32a(S3-C1b e), 실행은 S3-N2와 관문 뒤 S3-ON. 기록 타입은 무장을 허가하지 않는다 |
-| JUnit, CSV 내보내기 | 7단계(EXE-6). ADR 0024 C의 `NoVerdict` 규칙은 이미 fold에 있다 |
+| JUnit, CSV 내보내기 | 7단계의 내보내기 절과 기준 파일에 대응을 고정한다 |
 | "기록 정리" | 5단계 |
 
 2단계의 구현 꾸러미가 닫은 행은 표에서 뺐다: 계약 29c의 줄과 멤버, `as`가 붙은 값과 `UnknownUnit`, 머리의 `selection`과 `images`, 단위 기호 값 `as: "unit"`, 행 j0의 멤버, `refused` 줄의 진단 데이터의 바이트는 S2-N12(`hbs_wire`, 4.2절, 4.5절, 18절, 19.2절), 첨부 파일 `attachments\<handle>.jsonl`은 S2-N13(`hbs_run_store`), 머리의 `selection`과 `images`를 채우는 것은 계약 50의 규칙과 S2-N16b, 넘기지 않은 워터마크(`LineThrough::Raw`)를 엔진에 주고 `event` 줄에 쓰는 것은 S2-N16b와 S2-N14(결정 39절, `fix.md`의 C10)가 닫았다. S2-N12 전에는 데이터를 지닌 `refused` 줄이 쓰이지 않았다(`Unencodable`): 거부된 실행의 기록이 그 데이터를 소리 없이 잃지 않게 하려는 것이었다.
@@ -1160,3 +1160,14 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 직접 선택한 끝점의 유휴 기록은 manual_session 종류의 공유 입력 하나에 연결 때 확정한 ManualBinding 본문을 UTF-8로 보존한다. 기록의 입력 이름은 manual-session.json이다. 입력 묶음 다이제스트에는 기존 유휴 묶음과 이 입력이 모두 들어간다. SHA-256에 넣는 글은 두 줄이며, 첫 줄은 base와 기존 묶음 다이제스트, 다음 줄은 manual_session과 이 입력 다이제스트다. 각 이름 뒤에는 공백 하나가 오고 각 줄은 LF로 끝난다. 수동 세션 한계와 DUT 파일의 한계는 서로 다른 출처로 표시한다.
 
 5단계의 머리 플래그 `development_pack`은 실행 입력에 선택된 개발 중 팩을 표시한다. 팩 id·판·내용 해시는 머리의 팩 목록에서 읽는다.
+
+## 내보내기 판 1 (S7-CX, 기존 계약 19)
+
+`export(&Header, &RunResult, ExportFormat)`은 같은 기록의 머리와 접은 결과를 받아 UTF-8 문자열 또는 표현할 수 없는 이유를 돌려준다. `ExportFormat::Junit`과 `ExportFormat::Csv`가 있다. 파일을 열거나 현재 레지스트리를 읽지 않는다. 시각과 검증을 추정하지 않는다. 언어 옵션은 이 형식의 바이트에 영향을 주지 않는다. 역할별 능력 검증은 머리에 있는 순서와 철자로 싣는다. 없으면 빈 칸이다. 연습은 원천과 함께 별도 표시한다.
+
+- JUnit은 LF를 쓰고 XML 선언 뒤에 testsuite 하나를 둔다. 묶음 이름은 `hbs [simulated]` 또는 `hbs [bench]`이며 연습 표지가 있으면 ` [rehearsal]`을 붙인다. properties에 export_version, 기록의 run과 clock, 역할·능력별 검증을 넣는다. testcase의 classname은 해당 입력의 경로, 같은 다이제스트로 경로가 여럿이거나 경로가 없으면 원천 digest다. 원문 제목은 name, 물리 줄은 line, 실제 판정 줄 수는 checks다.
+- 통과는 빈 testcase, 실패는 failure, 오류·중단·판정 불가는 error, 미평가·건너뜀·판정 없음은 skipped다. message에 원래 사유 철자를 싣고, 판정 없음은 “판정 줄 없음”과 checks=0이다. 종료되지 않은 기록, 제어 상실, 거부·사고, 확인되지 않은 끝 상태는 실행 수준의 별도 testcase `[run]`에 error로 싣는다. 완료했으나 테스트가 하나도 없으면 같은 자리에 skipped를 쓴다. 실행 수준 항목은 실제 테스트 수나 판정 줄 수를 만들지 않는다.
+- CSV는 UTF-8, BOM 없음, CRLF, 표 머리와 테스트별 행이다. 열은 `export_version,kind,source,rehearsal,file,line,title,verdict,reason,checks,verification`이다. kind는 test 또는 run이다. verdict의 한국어 고정 낱말과 reason의 원철자를 나눠 보존한다. 쉼표, 인용 부호, CR 또는 LF가 있는 셀은 큰따옴표로 감싸며 안의 큰따옴표는 두 번 쓴다. run 행은 파일·줄·제목·판정 줄 수가 빈다.
+- 문서 속 사용자 글의 XML 유효 문자는 이스케이프하며 속성의 탭·LF·CR도 문자 참조로 보존한다. XML 1.0에서 표현할 수 없는 문자는 그 코드값을 가진 오류다. CSV의 원문은 그대로 남긴다. 결과의 원천이 머리와 다르면 두 형식 모두 거부한다.
+
+손 기준은 `fixtures/s7/export/`에 있다. 기존 1단계 기록 `no_verdict.run.jsonl`과 함께 읽는다.

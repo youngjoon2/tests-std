@@ -1,0 +1,2 @@
+export_version,kind,source,rehearsal,file,line,title,verdict,reason,checks,verification
+1,test,simulated,false,*,3,Output switches without a check,판정 없음,판정 줄 없음,0,

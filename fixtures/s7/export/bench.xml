@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="hbs [bench]" tests="8" failures="1" errors="3" skipped="3">
+  <properties>
+    <property name="export_version" value="1"/>
+    <property name="run" value="example"/>
+    <property name="clock" value="engine"/>
+    <property name="verification.main.base" value="declared"/>
+  </properties>
+  <testcase classname="samples.hbt" name="A &amp; &quot;B&quot;, C" line="1" checks="1"/>
+  <testcase classname="samples.hbt" name="fail" line="2" checks="1">
+    <failure type="실패"/>
+  </testcase>
+  <testcase classname="samples.hbt" name="inconclusive" line="3" checks="1">
+    <error type="판정 불가" message="no_sample"/>
+  </testcase>
+  <testcase classname="samples.hbt" name="error" line="4" checks="1">
+    <error type="오류"/>
+  </testcase>
+  <testcase classname="samples.hbt" name="aborted" line="5" checks="0">
+    <error type="중단"/>
+  </testcase>
+  <testcase classname="samples.hbt" name="not_evaluated" line="6" checks="0">
+    <skipped type="미평가" message="earlier_failure"/>
+  </testcase>
+  <testcase classname="samples.hbt" name="skipped" line="7" checks="0">
+    <skipped type="건너뜀" message="not_applicable"/>
+  </testcase>
+  <testcase classname="samples.hbt" name="no_verdict" line="8" checks="0">
+    <skipped type="판정 없음" message="판정 줄 없음"/>
+  </testcase>
+</testsuite>
