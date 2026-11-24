@@ -1,0 +1,14 @@
+schema = 1
+name = "example"
+sim = "example.sim.toml"
+safe_order = ["main"]
+
+[rail.output]
+nominal = "5 V"
+min = "0 V"
+max = "6 V"
+max_current = "2 A"
+
+[role.main]
+type = "supply"
+feeds = "output"
