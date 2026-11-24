@@ -158,3 +158,91 @@ fn scripted_session_reviews_only_the_copy_refuses_execute_and_cancels_once() {
         .collect();
     assert_eq!(observed, expected);
 }
+
+#[test]
+fn configuration_sends_only_the_current_peer_choice_and_replaces_its_list() {
+    use hbs_agent::acp::{Client, ConfigControl, ErrorKind, SessionOptions};
+    if supervise(
+        "session::configuration_sends_only_the_current_peer_choice_and_replaces_its_list",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let cwd = std::env::current_dir().unwrap();
+    let executable = cwd.join("scripted-config.exe");
+    let binary = std::env::current_exe().unwrap();
+    fs::copy(
+        binary
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .join("hbs-peer.exe"),
+        &executable,
+    )
+    .unwrap();
+    let script = include_str!("../../../../fixtures/s6/acp/config.script").replace(
+        "%EDIT_DIR%",
+        &serde_json::to_string(cwd.to_str().unwrap()).unwrap(),
+    );
+    fs::write(peer::script_path(&executable), &script).unwrap();
+    block_on(async {
+        let (mut client, mut events) = Client::launch(Launch {
+            executable: executable.clone(),
+            args: vec![],
+            environment: vec![],
+            workspace: cwd,
+            confirmation: Some(LaunchConfirmation::UserConfirmedMcpInheritance),
+        })
+        .await
+        .unwrap();
+        client.initialize().unwrap().await.unwrap();
+        let session = client
+            .new_session(SessionOptions::default())
+            .unwrap()
+            .await
+            .unwrap();
+        let options = session.config.unwrap();
+        assert_eq!(options.len(), 2);
+        assert!(
+            matches!(&options[0].control,ConfigControl::Select{choices,..} if choices.len()==2 && choices[1].group.as_deref()==Some("Example group"))
+        );
+        assert!(
+            matches!(&options[1].control,ConfigControl::Unknown{raw,..} if raw.contains("\"custom\":12"))
+        );
+        assert!(matches!(
+            client
+                .set_config("engine", "unreported")
+                .await
+                .unwrap_err()
+                .kind,
+            ErrorKind::OptionNotSelectable
+        ));
+        let replacement = client.set_config("engine", "large").await.unwrap().unwrap();
+        assert_eq!(replacement.len(), 1);
+        assert!(replacement[0].offers("large"));
+        assert!(!replacement[0].offers("light"));
+        while let Some(event) = events.next().await {
+            if matches!(event, Event::Update { .. }) {
+                break;
+            }
+        }
+        assert_eq!(client.configuration(), Some(vec![]));
+        assert!(matches!(
+            client.set_config("engine", "large").await.unwrap_err().kind,
+            ErrorKind::OptionNotSelectable
+        ));
+        client.close().await.unwrap();
+    });
+    let actual: Vec<serde_json::Value> = fs::read_to_string(peer::journal_path(&executable))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let expected: Vec<serde_json::Value> = script
+        .lines()
+        .filter_map(|l| l.strip_prefix("> "))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(actual, expected);
+}

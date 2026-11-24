@@ -29,7 +29,20 @@ impl Events {
         state.refresh_turn();
         match &message.kind {
             MessageKind::Notification { method } if method == "session/update" => {
-                Ok(Some(wire::update_event(message, state.expected_session())))
+                let event = wire::update_event(message, state.expected_session());
+                if let Event::Update {
+                    kind: UpdateKind::Known(kind),
+                    message,
+                } = &event
+                    && kind == hbs_wire::acp::config::UPDATE
+                {
+                    state.config_stamp = Arc::new(());
+                    state.config = match wire::display(message) {
+                        Ok(DisplayContent::Configuration(options)) => Some(options),
+                        _ => None,
+                    };
+                }
+                Ok(Some(event))
             }
             MessageKind::Notification { .. } => Ok(Some(Event::UnknownNotification(message))),
             MessageKind::Request { id, method } => {

@@ -1,4 +1,5 @@
 //! ACP v1 message bodies written by Studio (contract 42).
+pub mod config;
 use serde_json::{Value, json};
 pub fn initialize() -> Value {
     json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}})

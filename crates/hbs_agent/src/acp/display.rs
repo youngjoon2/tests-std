@@ -12,6 +12,12 @@ impl DisplayEvent {
     /// The original event is retained even when a known payload is malformed.
     pub fn decode(event: Arc<Event>) -> Self {
         let content = match event.as_ref() {
+            Event::Update {
+                kind: UpdateKind::Known(kind),
+                message,
+            } if kind == hbs_wire::acp::config::UPDATE => {
+                super::wire::display(message).unwrap_or_else(DisplayContent::MalformedConfiguration)
+            }
             Event::Update { message, .. } => {
                 super::wire::display(message).unwrap_or_else(DisplayContent::Malformed)
             }
@@ -23,6 +29,8 @@ impl DisplayEvent {
 }
 #[derive(Clone, Debug)]
 pub enum DisplayContent {
+    MalformedConfiguration(Invalid),
+    Configuration(Vec<super::ConfigOption>),
     Chunk(MessageChunk),
     ToolCall(ToolCall),
     Plan(Vec<PlanEntry>),

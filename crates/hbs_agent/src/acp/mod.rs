@@ -4,6 +4,7 @@ mod display;
 mod events;
 pub use display::*;
 pub use hbs_rpc::Event as TransportEvent;
+pub use hbs_wire::acp::config::{ConfigChoice, ConfigControl, ConfigOption};
 pub use wire::ReplayDecoder;
 mod policy;
 #[cfg(test)]
@@ -57,6 +58,8 @@ struct State {
     workspace: std::path::PathBuf,
     session: Option<SessionInfo>,
     opening_response: Option<Response>,
+    config: Option<Vec<ConfigOption>>,
+    config_stamp: Arc<()>,
     active: Option<Active>,
     turn_cancelled: bool,
     permissions: BTreeMap<PermissionToken, PendingPermission>,
@@ -146,6 +149,8 @@ impl Client {
             workspace: launch.workspace,
             session: None,
             opening_response: None,
+            config: None,
+            config_stamp: Arc::new(()),
             active: None,
             turn_cancelled: false,
             permissions: BTreeMap::new(),
@@ -236,6 +241,7 @@ impl Client {
             .ok_or_else(|| Error::new(ErrorKind::WorkspaceNotUnicode))?;
         let params = wire::session_params(cwd, &options)?;
         state.phase = Phase::Opening;
+        let open_stamp = state.config_stamp.clone();
         let pending = state
             .connection()?
             .request("session/new", Some(&params))
@@ -260,6 +266,9 @@ impl Client {
                     if state.phase != Phase::Opening {
                         return Err(Error::new(ErrorKind::WrongPhase));
                     }
+                    if Arc::ptr_eq(&state.config_stamp, &open_stamp) {
+                        state.config = info.config.clone();
+                    }
                     state.session = Some(info.clone());
                     state.opening_response = None;
                     state.phase = Phase::Ready;
@@ -273,6 +282,80 @@ impl Client {
             }
         }
         .boxed())
+    }
+
+    /// A session/update which arrived while the request was pending supersedes its result.
+    pub async fn set_config(
+        &mut self,
+        id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<ConfigOption>>, Error> {
+        let (stamp, pending, offered) = {
+            let mut state = lock(&self.state);
+            state.refresh_turn();
+            if state.phase != Phase::Ready || state.active.is_some() {
+                return Err(Error::new(ErrorKind::WrongPhase));
+            }
+            if !state
+                .config
+                .as_ref()
+                .is_some_and(|list| list.iter().any(|o| o.id == id && o.offers(value)))
+            {
+                return Err(Error::new(ErrorKind::OptionNotSelectable));
+            }
+            let session = state
+                .session
+                .as_ref()
+                .ok_or_else(|| Error::new(ErrorKind::WrongPhase))?;
+            let body = wire::value(hbs_wire::acp::config::select(&session.id, id, value))?;
+            let stamp = Arc::new(());
+            let pending = state
+                .connection()?
+                .request(hbs_wire::acp::config::SET, Some(&body))?
+                .boxed()
+                .shared();
+            state.config_stamp = stamp.clone();
+            // While the peer owns the request, old choices have no authority. Dropping
+            // the future cannot revive them. A subsequent update supplies current choices.
+            let offered = state.config.take();
+            (stamp, pending, offered)
+        };
+        let message = receive(pending).await?;
+        let fields = match wire::result(&message, Operation::SetConfig) {
+            Err(error) => {
+                if matches!(error.kind, ErrorKind::Rejected { .. }) {
+                    let mut state = lock(&self.state);
+                    if Arc::ptr_eq(&state.config_stamp, &stamp) {
+                        state.config = offered;
+                    }
+                }
+                return Err(error);
+            }
+            Ok(fields) => fields,
+        };
+        let raw = fields.get(hbs_wire::acp::config::OPTIONS).ok_or_else(|| {
+            Error::new(ErrorKind::Invalid(wire::invalid(
+                hbs_wire::acp::config::OPTIONS,
+                InvalidKind::MissingField,
+            )))
+            .at(&message)
+        })?;
+        let options = hbs_wire::acp::config::decode(raw.get()).map_err(|_| {
+            Error::new(ErrorKind::Invalid(wire::invalid(
+                hbs_wire::acp::config::OPTIONS,
+                InvalidKind::InvalidValue,
+            )))
+            .at(&message)
+        })?;
+        let mut state = lock(&self.state);
+        if Arc::ptr_eq(&state.config_stamp, &stamp) {
+            state.config = Some(options);
+        }
+        Ok(state.config.clone())
+    }
+
+    pub fn configuration(&self) -> Option<Vec<ConfigOption>> {
+        lock(&self.state).config.clone()
     }
     pub fn session(&self) -> Option<SessionInfo> {
         lock(&self.state).session.clone()

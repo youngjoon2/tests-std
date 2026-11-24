@@ -40,6 +40,20 @@ impl Assist {
         self.phase(Phase::Ready(agent), cx);
         true
     }
+    pub fn configuration(
+        &mut self,
+        ticket: &LaunchTicket,
+        options: Option<Vec<acp::ConfigOption>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_session(ticket) {
+            return false;
+        }
+        Arc::make_mut(&mut self.conversation).config = options.map(Into::into);
+        cx.emit(AssistEvent::ConversationChanged);
+        cx.notify();
+        true
+    }
     pub fn unavailable(&mut self, reason: SharedString, cx: &mut Context<Self>) {
         self.session = None;
         self.turn = None;
@@ -228,6 +242,7 @@ impl ConversationSnapshot {
             rows: Arc::new(VecDeque::new()),
             usage: None,
             permissions: Arc::default(),
+            config: None,
             dropped_rows: 0,
             retained_bytes: 0,
         }

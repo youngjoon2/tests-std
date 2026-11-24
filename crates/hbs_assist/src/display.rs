@@ -67,6 +67,22 @@ impl ConversationSnapshot {
     }
     pub(super) fn update_display(&mut self, decoded: &acp::DisplayEvent) {
         match &decoded.content {
+            acp::DisplayContent::MalformedConfiguration(_) => {
+                self.config = None;
+                self.event(decoded.event.as_ref());
+            }
+            acp::DisplayContent::Configuration(options) => {
+                self.config = Some(options.clone().into());
+                for option in options {
+                    match &option.control {
+                        acp::ConfigControl::Unknown { raw, .. } => self.row(UNKNOWN, raw.clone()),
+                        acp::ConfigControl::Select { current, .. } => self.row(
+                            Caption::new("Session option", "세션 선택지"),
+                            format!("{} · {}", option.name, current),
+                        ),
+                    }
+                }
+            }
             acp::DisplayContent::Chunk(chunk) => self.block(
                 match chunk.speaker {
                     acp::Speaker::User => USER,

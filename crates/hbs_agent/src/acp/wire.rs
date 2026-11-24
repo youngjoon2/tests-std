@@ -157,7 +157,20 @@ pub(super) fn session(message: Message) -> Result<SessionInfo, Error> {
     let fields = result(&message, Operation::NewSession)?;
     let id = string(&fields, "sessionId", "result.sessionId")
         .map_err(|e| Error::new(ErrorKind::Invalid(e)).at(&message))?;
+    let config = fields
+        .get(acp::config::OPTIONS)
+        .map(|raw| {
+            acp::config::decode(raw.get()).map_err(|_| {
+                Error::new(ErrorKind::Invalid(invalid(
+                    acp::config::OPTIONS,
+                    InvalidKind::InvalidValue,
+                )))
+                .at(&message)
+            })
+        })
+        .transpose()?;
     Ok(SessionInfo {
+        config,
         id,
         response: message,
     })

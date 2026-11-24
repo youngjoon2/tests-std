@@ -37,6 +37,7 @@ pub struct SessionOptions {
 pub enum Operation {
     Initialize,
     NewSession,
+    SetConfig,
     Prompt,
 }
 
@@ -123,6 +124,7 @@ pub struct Initialization {
 #[derive(Clone, Debug)]
 pub struct SessionInfo {
     pub id: String,
+    pub config: Option<Vec<hbs_wire::acp::config::ConfigOption>>,
     pub response: Message,
 }
 

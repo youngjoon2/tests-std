@@ -141,6 +141,13 @@ pub(in crate::acp) fn display(message: &Message) -> Result<DisplayContent, Inval
                 })
                 .transpose()?,
         }),
+        acp::config::UPDATE => {
+            let raw = required(acp::config::OPTIONS)?;
+            DisplayContent::Configuration(
+                acp::config::decode(raw.get())
+                    .map_err(|_| invalid(acp::config::OPTIONS, InvalidKind::InvalidValue))?,
+            )
+        }
         "plan" => DisplayContent::Plan(
             list(required("entries")?, "params.update.entries")?
                 .into_iter()

@@ -249,6 +249,16 @@ impl Conversation {
         Ok(Opening { completion, events })
     }
 
+    pub fn configuration(&self) -> Option<Vec<acp::ConfigOption>> {
+        self.client.configuration()
+    }
+    pub async fn set_config(
+        &mut self,
+        id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<acp::ConfigOption>>, acp::Error> {
+        self.client.set_config(id, value).await
+    }
     pub fn workspace(&self) -> &Path {
         self.workspace.root()
     }

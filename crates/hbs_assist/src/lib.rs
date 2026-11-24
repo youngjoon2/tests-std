@@ -10,7 +10,7 @@ mod session;
 pub use display::{Caption, ConversationRow};
 use gpui::{Context, EventEmitter, SharedString};
 pub use hbs_agent::acp;
-pub use hbs_agent::launch_line::{Agent, Line};
+pub use hbs_agent::launch_line::{Agent, CodexPaths, Inputs as AgentInputs, Line};
 pub use session::{Choice, PermissionCard, Turn};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -64,6 +64,7 @@ pub struct ConversationSnapshot {
     pub phase: Phase,
     pub rows: Arc<VecDeque<ConversationRow>>,
     pub permissions: Arc<Vec<PermissionCard>>,
+    pub config: Option<Arc<[acp::ConfigOption]>>,
     pub dropped_rows: u64,
     retained_bytes: usize,
     pub usage: Option<SharedString>,

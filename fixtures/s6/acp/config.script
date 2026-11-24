@@ -1,0 +1,9 @@
+hbs-transcript 1
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocolVersion":1,"agentCapabilities":{}}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"session/new","params":{"cwd":%EDIT_DIR%,"mcpServers":[]}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"sessionId":"opts","configOptions":[{"id":"engine","name":"Model","type":"select","category":"model","currentValue":"light","options":[{"group":"family","name":"Example group","options":[{"value":"light","name":"Small"},{"value":"large","name":"Large"}]}]},{"id":"future","name":"Extension","type":"future","custom":12}]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"session/set_config_option","params":{"sessionId":"opts","configId":"engine","value":"large"}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"configOptions":[{"id":"engine","name":"Updated model","type":"select","currentValue":"large","options":[{"value":"large","name":"Large"}]}]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"opts","update":{"sessionUpdate":"config_option_update","configOptions":[]}}}
+! hold

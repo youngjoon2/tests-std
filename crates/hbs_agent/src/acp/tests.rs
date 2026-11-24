@@ -55,6 +55,8 @@ fn duplicate_cancellation_depends_on_response_state_not_caller_polling() {
             workspace: "synthetic-workspace".into(),
             session: None,
             opening_response: None,
+            config: None,
+            config_stamp: Arc::new(()),
             active: Some(Active {
                 response: pending_response,
                 cancelled: true,
