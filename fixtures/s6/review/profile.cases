@@ -1,0 +1,12 @@
+hbs-profile-review 1
+allow|features|replace element of array
+allow|var.speed|add, delete, rename within var
+allow|#|edit descriptive comment only
+reject|var.speed -> role.speed|rename across tables
+reject|limit.voltage.max|increase, decrease, delete
+reject|role.supply.type|rename
+reject|features + safe_order|mixed selection
+reject|image.app|delete
+reject|allow_unguarded|add
+reject|pause_limit|edit
+reject|var.speed|invalid TOML

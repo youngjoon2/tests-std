@@ -20,6 +20,9 @@
 //! of an intersected limit came from ([`EffectiveLimit::min_from`]) and the declared format of
 //! an image ([`ImageFormat`]).
 
+mod profile_edit;
+pub use profile_edit::{ProfileEditError, ProfileKeyChange, profile_edit};
+
 mod address;
 mod bench;
 mod decode_model;

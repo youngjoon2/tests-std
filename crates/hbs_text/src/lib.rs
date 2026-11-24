@@ -15,7 +15,8 @@ mod document;
 pub mod fixtures;
 
 pub use buffer::{
-    EditError, EditOutcome, HISTORY_BYTES, HISTORY_LIMIT, Patch, Revision, TextBuffer,
+    EditError, EditOutcome, HISTORY_BYTES, HISTORY_LIMIT, Patch, ReviewedEditError, Revision,
+    TextBuffer,
 };
 pub use compare::{COMPARE_CELLS, CompareError, LineLink, compare_lines};
 pub use document::{ByteRange, Line, LineEnding, LineId, Position, TextDocument, TextError};
