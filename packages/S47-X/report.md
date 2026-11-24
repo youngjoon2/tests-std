@@ -1,12 +1,12 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 5단계 수정 완료
-- branch: pkg/S47-X | 지금 단계: 5-RF | 마지막 커밋: c388fe3a40abaafa56f25212c4f20999ab0aef0c | gate: PASS
+- rev: 15 | package: S47-X | status: blocked (6단계 물결 1 전, S6-F5 C2)
+- branch: pkg/S47-X | 지금 단계: 6 | 마지막 커밋: ff64aed5b66b8f02bbcb8331872bca5e3c1410df | gate: PASS
 
-5단계 계획은 판정 76절을 반영했다. HB-23을 유지하고, Python 참조본의 줄 수·구조와 시험 산출물의 실행을 자동 검사한다. 실제 Python 및 GDB·TRACE32 장비 확인은 소유자 몫이다. 팩 설치는 폴더부터 다루고 압축은 명시적으로 거부한다.
+6단계는 판정 82절에 따라 물결 1 앞의 독립 계약까지 진행했다. C2의 두 실장비 수준에 대한 전송 계약 판정을 기다린다. 마지막 커밋의 핵심 gate는 PASS이고 단계는 미마감이다. 사본 저장소의 Windows 기능 요청은 별도다. 단계 계획은 plan-6.md, 5단계 화면 결함 C1~C6의 근거와 배치·흐름 열 행의 처리는 report-6.md에 기록한다.
 
 ## 변경 요약
 
-판정 80절의 차단·주요·경미 수정과 핵심 gate를 마쳤다. 묶음 D와 5단계 제어 추가분의 손 기준과 화면 낱말 제안, 자동 확인의 경계는 report-5.md에 있다.
+5단계 마감 근거는 report-5.md에 있다. 6단계에서 계약 41·42와 조립 계약 49를 구현한다.
 
 ## 진행
 
@@ -107,3 +107,9 @@
 | S5-RF A-F1 A-F2 B-F1 B-F2 B-F3 B-F4 B-F6 C-F6 | dd2be42534f0632a0326fb173d61efa175c48173 | PASS | ACC-5.1~5.5 | 주요·경미 수정 중 |
 | S5-RF A-F6 A-F7 A-F8 C-F1 C-F2 C-F3 C-F4 C-F5 C-F7 C-F8 C-F9 C-F10 D-F1 D-F2 D-F3 D-F4 D-F5 D-F10 F-F1 F-F2 F-F7 | b100aa30d386594a1afbe1ad50a54a9d89a095b0 | PASS | 제어·화면·기록·팩 | 화면·장비·결함 장치의 남은 수정 |
 | S5-RF D-F6 D-F7 D-F8 D-F9 D-F11 D-F12 D-F13 D-F14 D-F15 D-F16 D-F17 D-F18 B-F7 B-F8 B-F9 B-F10 B-F11 B-F12 B-F13 C-F11 E-F7 E-F8 E-F9 E-F11 F-F3 F-F4 F-F5 F-F6 F-F8 | c388fe3a40abaafa56f25212c4f20999ab0aef0c | PASS | ACC-5.1~5.6 | 주도 세션 수락·병합, 소유자 확인 |
+| S6-D1 | a8bd90f8bcddb616aea70e295f8033a332774b3f | PASS | ACC-6.1~6.5의 요구 대응과 경로 명세 | 각본 ACP·제품 구현, ACC-6.6 소유자 확인 필요 |
+| S6-F5 C1 C3 C4 C5 C6 | e5ed8bb128f869381fb9176cbc3f8cf936b638b2 | PASS | C1·C3~C6, 화면과 기록부 시험 및 핵심 gate | C2 실장비 두 수준의 전송 철자는 판정 요청. 화면 배치 확인은 소유자 몫 |
+| S6-C 41 | a5d546fadb6263fdae598e02f073e32bf2b1490b | PASS | 계약 41의 손 기준, MCP 초기화·쪽 조회·미등록 도구 거부 | ACC-6.2는 생산자와 계산 도구 및 프로세스 시험까지 열림 |
+| S6-C 42 | 0005516e1a5f571eb8c729afaf5620cdd3ccca34 | PASS | ACP 손 대화록의 발화자·원문·execute 거부·취소, 매번 확인하는 시작 표면 | ACC-6.1·6.3의 프로세스 경로는 S6-N5. 사본 저장의 windows 기능 판정 요청 |
+| S6-C 13·23·25 | c32bfa17891107b8ad06ab413470c9cf1a992a06 | PASS | ACC-6.1·4·5 계약, 혼합 프로필 편집 시험 | 조각 선택과 계획 비교 구현은 물결 1 |
+| S6-CG 42·49·36 | ff64aed5b66b8f02bbcb8331872bca5e3c1410df | PASS | ACC-6.1·3 계약, 띄우기 단회 확인·설치 위치·가져온 파일 변경 검출 | 패널 동작·조립·실행 차단의 구현은 물결 1~4 |
