@@ -5,45 +5,93 @@ use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
 use hbs_schema::Source;
 use std::collections::HashMap;
 
-pub(super) fn store_reason(error: &hbs_run_store::StoreError) -> String {
+pub(super) fn store_reason(
+    error: &hbs_run_store::StoreError,
+) -> hbs_schema::language::LocalizedText {
     match error {
         hbs_run_store::StoreError::MissingLf { number, raw } => {
-            format!("{number}행 · 끝 LF 없음 · {}바이트", raw.len())
+            hbs_schema::human_text!(
+                "Line {number} · missing final LF · {} bytes",
+                "{number}행 · 끝 LF 없음 · {}바이트",
+                raw.len()
+            )
         }
         hbs_run_store::StoreError::LineTooLong { number, limit } => {
-            format!("{number}행 · 기록 줄 {limit}바이트 초과")
+            hbs_schema::human_text!(
+                "Line {number} · exceeds {limit} bytes",
+                "{number}행 · 기록 줄 {limit}바이트 초과"
+            )
         }
         hbs_run_store::StoreError::Fold { error } => {
             use hbs_record::FoldError::*;
             match error {
-                NoHeader => "기록 머리 없음".into(),
-                UnknownRecordVersion { record } => format!("이 버전이 모르는 기록 판 {record}"),
-                TooManyLines { n, limit } => format!("사건 {n} · 기록 줄 한도 {limit} 초과"),
-                OutOfOrder { n } => format!("사건 순번 불일치 · {n}"),
-                AfterTail { n } => format!("기록 끝 뒤의 사건 · {n}"),
-                MixedSource { n } => format!("기록 머리와 원천이 다른 사건 · {n}"),
-                Misplaced { n } => format!("잘못된 위치의 사건 · {n}"),
-                TooDeep { n } => format!("범위 깊이 한도 초과 · 사건 {n}"),
+                NoHeader => hbs_schema::human_text!("No record header", "기록 머리 없음"),
+                UnknownRecordVersion { record } => hbs_schema::human_text!(
+                    "Record version unknown to this version {record}",
+                    "이 버전이 모르는 기록 판 {record}"
+                ),
+                TooManyLines { n, limit } => hbs_schema::human_text!(
+                    "Event {n} · record exceeds {limit} lines",
+                    "사건 {n} · 기록 줄 한도 {limit} 초과"
+                ),
+                OutOfOrder { n } => {
+                    hbs_schema::human_text!("Event out of order · {n}", "사건 순번 불일치 · {n}")
+                }
+                AfterTail { n } => hbs_schema::human_text!(
+                    "Event after record tail · {n}",
+                    "기록 끝 뒤의 사건 · {n}"
+                ),
+                MixedSource { n } => hbs_schema::human_text!(
+                    "Event source differs from header · {n}",
+                    "기록 머리와 원천이 다른 사건 · {n}"
+                ),
+                Misplaced { n } => {
+                    hbs_schema::human_text!("Misplaced event · {n}", "잘못된 위치의 사건 · {n}")
+                }
+                TooDeep { n } => hbs_schema::human_text!(
+                    "Scope depth exceeded · event {n}",
+                    "범위 깊이 한도 초과 · 사건 {n}"
+                ),
             }
         }
         hbs_run_store::StoreError::Create { path, detail }
         | hbs_run_store::StoreError::Read { path, detail }
         | hbs_run_store::StoreError::Write { path, detail } => {
-            format!("{} · {detail}", path.display())
+            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", path.display()))
         }
         hbs_run_store::StoreError::TooManyLines { path, limit } => {
-            format!("{} · {limit}줄 한도 초과", path.display())
+            hbs_schema::human_text!(
+                "{} · exceeds {limit} lines",
+                "{} · {limit}줄 한도 초과",
+                path.display()
+            )
         }
-        hbs_run_store::StoreError::Line { number, error } => format!("{number}행 · {error}"),
+        hbs_run_store::StoreError::Line { number, error } => {
+            hbs_schema::human_text!("Line {number} · {error}", "{number}행 · {error}")
+        }
         hbs_run_store::StoreError::Exists { path } => {
-            format!("이미 있는 경로 · {}", path.display())
+            hbs_schema::human_text!(
+                "Path already exists · {}",
+                "이미 있는 경로 · {}",
+                path.display()
+            )
         }
         hbs_run_store::StoreError::UnknownFields { number, fields } => {
-            format!("{number}행 · 이 버전이 모르는 멤버 {}", fields.join(", "))
+            hbs_schema::human_text!(
+                "Line {number} · unrecognized members {}",
+                "{number}행 · 이 버전이 모르는 멤버 {}",
+                fields.join(", ")
+            )
         }
-        hbs_run_store::StoreError::SourceMismatch => "기록 머리의 원천이 다름".into(),
-        hbs_run_store::StoreError::InvalidName { name } => format!("실행 기록 이름 오류 · {name}"),
-        hbs_run_store::StoreError::DigestMismatch { expected, actual } => format!(
+        hbs_run_store::StoreError::SourceMismatch => {
+            hbs_schema::human_text!("Record header source mismatch", "기록 머리의 원천이 다름")
+        }
+        hbs_run_store::StoreError::InvalidName { name } => hbs_schema::human_text!(
+            "Invalid run record name · {name}",
+            "실행 기록 이름 오류 · {name}"
+        ),
+        hbs_run_store::StoreError::DigestMismatch { expected, actual } => hbs_schema::human_text!(
+            "Input digest mismatch · {} · {}",
             "입력 해시가 다름 · {} · {}",
             expected.as_str(),
             actual.as_str()
@@ -64,56 +112,65 @@ fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
         },
         other => ResultsError::Read {
             path: path.into(),
-            detail: store_reason(&other).into(),
+            detail: store_reason(&other),
         },
     }
 }
 
 fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -> AttachmentView {
-    let mut issues = Vec::<Arc<str>>::new();
+    let mut issues = Vec::<hbs_schema::language::LocalizedText>::new();
     let mut lines = Vec::new();
     let expected_path = format!("attachments/{}.jsonl", resource.handle.as_str());
     let path = resource.path.as_deref();
     if resource.outcome != ResourceOutcome::Done {
-        issues.push(format!("첨부 결과 {}", resource.outcome.as_str()).into());
+        issues.push(hbs_schema::human_text!(
+            "Attachment outcome {}",
+            "첨부 결과 {}",
+            resource.outcome.as_str()
+        ));
     } else if path.is_none() {
-        issues.push("기록에 첨부 경로 없음".into());
+        issues.push(hbs_schema::human_text!(
+            "No attachment path recorded",
+            "기록에 첨부 경로 없음"
+        ));
     } else if path != Some(expected_path.as_str()) {
-        issues.push(format!("기록의 첨부 경로가 핸들의 경로 {expected_path}와 다름").into());
+        issues.push(hbs_schema::human_text!(
+            "Recorded attachment path differs from handle path {expected_path}",
+            "기록의 첨부 경로가 핸들의 경로 {expected_path}와 다름"
+        ));
     } else {
         match hbs_run_store::read_attachment_lines(folder, &resource.handle) {
-            Err(error) => issues.push(store_reason(&error).into()),
+            Err(error) => issues.push(store_reason(&error)),
             Ok(items) => {
                 if let Some(count) = resource.items
                     && count != items.len() as u64
                 {
-                    issues
-                        .push(format!("기록의 첨부 줄 수 {count}, 읽은 수 {}", items.len()).into());
+                    issues.push(hbs_schema::human_text!(
+                        "Record declares {count} attachment lines, read {}",
+                        "기록의 첨부 줄 수 {count}, 읽은 수 {}",
+                        items.len()
+                    ));
                 }
                 for (index, line) in items.into_iter().enumerate() {
-                    let event = line.event.map_err(|e| Arc::<str>::from(store_reason(&e)));
+                    let event = line.event.map_err(|e| store_reason(&e));
                     match &event {
                         Ok(value) => {
                             if value.n != index as u64 {
-                                issues.push(
-                                    format!(
-                                        "첨부 {}번째 줄의 번호 {}, 기대 {index}",
-                                        index + 1,
-                                        value.n
-                                    )
-                                    .into(),
-                                );
+                                issues.push(hbs_schema::human_text!(
+                                    "Attachment line {} has number {}, expected {index}",
+                                    "첨부 {}번째 줄의 번호 {}, 기대 {index}",
+                                    index + 1,
+                                    value.n
+                                ));
                             }
                             if value.source != source {
-                                issues.push(
-                                    format!(
-                                        "첨부 {}번째 줄의 원천 {}, 기록 원천 {}",
-                                        index + 1,
-                                        value.source.as_str(),
-                                        source.as_str()
-                                    )
-                                    .into(),
-                                );
+                                issues.push(hbs_schema::human_text!(
+                                    "Attachment line {} has source {}, recorded source {}",
+                                    "첨부 {}번째 줄의 원천 {}, 기록 원천 {}",
+                                    index + 1,
+                                    value.source.as_str(),
+                                    source.as_str()
+                                ));
                             }
                         }
                         Err(reason) => issues.push(reason.clone()),
@@ -142,7 +199,7 @@ pub(super) fn record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
 
 enum CachedInput {
     Text(Arc<TextDocument>),
-    InvalidText(Arc<str>),
+    InvalidText(hbs_schema::language::LocalizedText),
     Unreadable(ResultsError),
 }
 
@@ -194,7 +251,10 @@ fn read_record(
             let Some(out) = out else {
                 return CachedInput::Unreadable(ResultsError::Read {
                     path: folder.into(),
-                    detail: "기록의 출력 부모가 없음".into(),
+                    detail: hbs_schema::human_text!(
+                        "Record has no output parent",
+                        "기록의 출력 부모가 없음"
+                    ),
                 });
             };
             match read_input(out, &input.input) {
@@ -206,11 +266,17 @@ fn read_record(
                     }) => {
                         let why = match error_len {
                             Some(length) => {
-                                format!("UTF-8 오류 · 바이트 위치 {valid_up_to} · 길이 {length}")
+                                hbs_schema::human_text!(
+                                    "Invalid UTF-8 · byte offset {valid_up_to} · length {length}",
+                                    "UTF-8 오류 · 바이트 위치 {valid_up_to} · 길이 {length}"
+                                )
                             }
-                            None => format!("UTF-8 입력 끊김 · 바이트 위치 {valid_up_to}"),
+                            None => hbs_schema::human_text!(
+                                "Truncated UTF-8 · byte offset {valid_up_to}",
+                                "UTF-8 입력 끊김 · 바이트 위치 {valid_up_to}"
+                            ),
                         };
-                        CachedInput::InvalidText(why.into())
+                        CachedInput::InvalidText(why)
                     }
                 },
                 Err(error) => CachedInput::Unreadable(failure(out, error)),
@@ -254,7 +320,7 @@ fn history(out: Arc<Path>) -> HistoryState {
     match hbs_run_store::list_runs(&out) {
         Err(error) => HistoryState::Failed {
             out,
-            detail: format!("{error:?}").into(),
+            detail: store_reason(&error),
         },
         Ok(entries) => HistoryState::Ready(
             entries
@@ -280,7 +346,12 @@ fn history(out: Arc<Path>) -> HistoryState {
                     };
                     let owned_bytes = hbs_run_store::select_run(&out, &entry)
                         .and_then(|s| s.owned_bytes())
-                        .map_err(|e| Arc::from(super::removal::failure(e).to_string()));
+                        .map_err(|e| {
+                            let cause = super::removal::failure(e);
+                            hbs_schema::language::LocalizedText::render(|lang| {
+                                cause.message_in(lang)
+                            })
+                        });
                     RunEntry {
                         owned_bytes,
                         folder: entry.folder.into(),
@@ -298,10 +369,12 @@ fn history(out: Arc<Path>) -> HistoryState {
 }
 impl Runs {
     pub fn read_history(&mut self, out: &Path, cx: &mut Context<Self>) -> Result<(), RunError> {
-        self.history_generation = self
-            .history_generation
-            .checked_add(1)
-            .ok_or_else(|| RunError::InvalidInput("이력 읽기 번호를 모두 사용함".into()))?;
+        self.history_generation = self.history_generation.checked_add(1).ok_or_else(|| {
+            RunError::InvalidInput(hbs_schema::human_text!(
+                "History read identifiers exhausted",
+                "이력 읽기 번호를 모두 사용함"
+            ))
+        })?;
         let generation = self.history_generation;
         self.history_root = Some(out.into());
         Arc::make_mut(&mut self.snapshot).history = HistoryState::Reading;

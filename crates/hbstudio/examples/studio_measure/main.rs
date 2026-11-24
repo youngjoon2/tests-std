@@ -2,7 +2,7 @@
 #[path = "../../tests/measurements/mod.rs"]
 mod measurements;
 fn main() -> std::process::ExitCode {
-    match measurements::measure(24) {
+    match measurements::measure(200) {
         Ok(report) => {
             print!("{report}");
             std::process::ExitCode::SUCCESS
@@ -24,7 +24,16 @@ mod tests {
             "R1 step cards scroll",
             "R2 key",
             "R2 Korean composition",
-            "R3 edit",
+            "R1 source keyboard frame",
+            "R1 diagram keyboard frame",
+            "R1 step cards keyboard frame",
+            "R2 source navigation",
+            "R2 diagram navigation",
+            "R2 step cards navigation",
+            "R3 edit to current plan",
+            "R3 edit to current check",
+            "R3 edit to current diagram",
+            "R3 edit to current step cards",
             "R4 start",
             "R4 open",
             "R5 resize",

@@ -26,6 +26,52 @@ fn subview(h: &AppHarness, doc: DocumentId) -> String {
             .to_owned()
     })
 }
+fn painted(h: &mut AppHarness, doc: DocumentId, badge: &str) -> Vec<(String, Option<String>)> {
+    let mut w = h.main_window();
+    w.draw();
+    w.draw();
+    assert!(
+        w.cx.debug_bounds(match badge {
+            "Read-only" => "format-badge-Read-only",
+            "읽기 전용" => "format-badge-읽기 전용",
+            _ => panic!("unexpected badge {badge}"),
+        })
+        .is_some(),
+        "{badge}"
+    );
+    h.read(|a, cx| {
+        let tab = a.tab_of(doc).unwrap();
+        let body = a
+            .shell()
+            .unwrap()
+            .read(cx)
+            .subview_body_for_test(&tab)
+            .unwrap()
+            .downcast::<hbs_view_source::TestFormatView>()
+            .ok()
+            .unwrap();
+        body.read(cx)
+            .painted_lines(cx)
+            .into_iter()
+            .map(|r| {
+                (
+                    r.label.unwrap().to_string(),
+                    r.detail.map(|d| d.to_string()),
+                )
+            })
+            .collect()
+    })
+}
+fn text_rows(lines: Vec<(String, Option<String>)>) -> Vec<String> {
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, (n, v))| {
+            assert_eq!(n, (i + 1).to_string());
+            v.unwrap()
+        })
+        .collect()
+}
 fn destination(h: &mut AppHarness, path: &Path) {
     assert!(h.cx.did_prompt_for_new_path());
     h.cx.simulate_new_path_selection(|_| Some(path.to_path_buf()));
@@ -70,9 +116,19 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     let doc = scenario::open(&mut h, &scratch, "document.csv", NavTarget::Start);
     let docs = h.read(|a, _| a.models().documents().clone());
     assert_eq!(subview(&h, doc), hbstudio::SUBVIEW_SOURCE);
+    assert_eq!(
+        text_rows(painted(&mut h, doc, "Read-only")),
+        CSV.lines()
+            .map(|l| format!("{l}  ⟨LF⟩"))
+            .collect::<Vec<_>>()
+    );
     scenario::press(&mut h, "ctrl-alt-v");
     h.settle();
     assert_eq!(subview(&h, doc), "hbstudio.view.test-format");
+    assert_eq!(
+        text_rows(painted(&mut h, doc, "Read-only")),
+        HBT.lines().collect::<Vec<_>>()
+    );
     command(&mut h, "hbstudio.test.switch-format");
     assert_eq!(subview(&h, doc), hbstudio::SUBVIEW_SOURCE);
     assert_eq!(
@@ -115,6 +171,12 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     .unwrap();
     h.settle();
     command(&mut h, "hbstudio.test.switch-format");
+    assert_eq!(
+        text_rows(painted(&mut h, imported, "Read-only")),
+        CSV.replace("waitTime=12", "waitTime=18")
+            .lines()
+            .collect::<Vec<_>>()
+    );
     scenario::press(&mut h, "ctrl-s");
     h.settle();
     assert_eq!(fs::read(&native).unwrap(), HBT.as_bytes());
@@ -196,6 +258,42 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
         }
     }
     assert_eq!(fs::read(invalid).unwrap(), input.as_bytes());
+    scratch.write(&scratch.project_path("bad.csv"), input.as_bytes());
+    let bad = scenario::open(&mut h, &scratch, "bad.csv", NavTarget::Start);
+    command(&mut h, "hbstudio.test.switch-format");
+    for (language, badge, leading) in [
+        (
+            hbs_workspace::Language::English,
+            "Read-only",
+            "2 · Cannot convert (Unresolved: UnknownExample)",
+        ),
+        (
+            hbs_workspace::Language::Korean,
+            "읽기 전용",
+            "2 · 변환할 수 없음(풀리지 않음: UnknownExample)",
+        ),
+    ] {
+        settings
+            .update(&mut h.cx, |s, cx| {
+                s.set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(language),
+                    cx,
+                )
+            })
+            .unwrap();
+        h.settle();
+        let rows = painted(&mut h, bad, badge);
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        assert_eq!(
+            rows[0].0,
+            format!("{leading} · {}", input.lines().nth(1).unwrap())
+        );
+        for ((label, detail), raw) in rows.iter().zip(input.lines().skip(1)) {
+            assert!(label.ends_with(raw));
+            assert!(detail.is_none());
+        }
+    }
     let bytes = scratch.root().join("unreadable.hbt");
     let unchanged = scratch.project_path("unreadable-copy.hbt");
     scratch.write(&bytes, b"test X\n#\xff");

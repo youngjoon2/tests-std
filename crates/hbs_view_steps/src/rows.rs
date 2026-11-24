@@ -213,8 +213,11 @@ impl Built {
             {
                 card.unresolved = true;
                 if let Some(&index) = builder.lines.get(&line.id) {
-                    builder.rows[index].detail =
-                        Some(lang.label("Unresolved", "풀리지 않음").into());
+                    builder.rows[index].detail = Some(
+                        hbs_schema::language::StatusWord::Unresolved
+                            .label_with(lang.labels())
+                            .into(),
+                    );
                     builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 }
                 continue;
@@ -263,7 +266,11 @@ impl Built {
                         &step_source,
                         parent,
                         step_raw,
-                        Some(lang.label("Unresolved", "풀리지 않음").to_owned()),
+                        Some(
+                            hbs_schema::language::StatusWord::Unresolved
+                                .label_with(lang.labels())
+                                .to_owned(),
+                        ),
                         true,
                         false,
                     );
@@ -280,7 +287,11 @@ impl Built {
                 });
             }
             if let Some(&index) = builder.lines.get(&line.id) {
-                builder.rows[index].detail = Some(lang.label("Unresolved", "풀리지 않음").into());
+                builder.rows[index].detail = Some(
+                    hbs_schema::language::StatusWord::Unresolved
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 continue;
             }
@@ -289,7 +300,11 @@ impl Built {
                 line: Some(line.id),
                 parent,
                 label: raw.into(),
-                detail: Some(lang.label("Unresolved", "풀리지 않음").into()),
+                detail: Some(
+                    hbs_schema::language::StatusWord::Unresolved
+                        .label_with(lang.labels())
+                        .into(),
+                ),
                 icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
                 initially_folded: false,
@@ -505,8 +520,20 @@ impl Builder<'_> {
                 true,
                 true,
             ),
-            ProjectedKind::Call(_) => (lang.label("Plan", "계획").to_owned(), true, true),
-            ProjectedKind::Step { .. } => (lang.label("Plan", "계획").to_owned(), true, false),
+            ProjectedKind::Call(_) => (
+                hbs_schema::language::StatusWord::Plan
+                    .label_with(lang.labels())
+                    .to_owned(),
+                true,
+                true,
+            ),
+            ProjectedKind::Step { .. } => (
+                hbs_schema::language::StatusWord::Plan
+                    .label_with(lang.labels())
+                    .to_owned(),
+                true,
+                false,
+            ),
             ProjectedKind::Window(window) => (window_detail(lang, window), true, false),
             ProjectedKind::Start(start) => (
                 match start.lane {
@@ -540,11 +567,17 @@ impl Builder<'_> {
             ProjectedKind::Check
             | ProjectedKind::Let { .. }
             | ProjectedKind::Stop { .. }
-            | ProjectedKind::Attach { .. } => (lang.label("Plan", "계획").to_owned(), false, false),
+            | ProjectedKind::Attach { .. } => (
+                hbs_schema::language::StatusWord::Plan
+                    .label_with(lang.labels())
+                    .to_owned(),
+                false,
+                false,
+            ),
             other => (
                 hbs_ui::ui_format!(
                     lang,
-                    "Value unknown to this version · {other:?}",
+                    "Value unknown to this version {other:?}",
                     "이 버전이 모르는 값 {other:?}"
                 ),
                 false,
@@ -679,7 +712,7 @@ fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
         }
         other => hbs_ui::ui_format!(
             lang,
-            "Value unknown to this version · {other:?}",
+            "Value unknown to this version {other:?}",
             "이 버전이 모르는 값 {other:?}"
         ),
     }

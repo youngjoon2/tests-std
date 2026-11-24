@@ -66,7 +66,7 @@ fn write_slot(
         let result = reg
             .csv_commands()
             .named(&row.command)
-            .map_err(|e| (e.into(), row.command.clone()))
+            .map_err(|e| (e.into(), row.command.clone().into()))
             .and_then(|map| operation(row, map, reg, roles, holdings));
         match result {
             Ok(op) => ops.push((row, op)),
@@ -93,30 +93,33 @@ fn write_slot(
             rows[0].line,
             rows[0].original,
             Reason::Limit,
-            "duration",
+            hbs_schema::human_text!("Duration overflow", "대기 시간 범위 초과"),
         ));
         return;
     };
     let hardware = ops.iter().any(|(_, o)| o.kind == CsvKind::Action);
     let end_only = ops.iter().any(|(_, o)| o.kind == CsvKind::LevelEnd);
-    let events = ops.iter().any(|(_, o)| o.kind == CsvKind::Event);
-    if (action && expect) || (hardware && window > waits) || (end_only && events && window != 0) {
+    // A level read is a request/answer interval. A point window cannot reproduce
+    // the CSV end sample. HBT also broadcasts an event to every matching observer.
+    let shared_evidence = ops.iter().filter(|(_, o)| o.kind == CsvKind::Event).count() > 1;
+    if (action && expect) || (hardware && window > waits) || end_only || shared_evidence {
         for (r, _) in ops {
             errors.push(Refusal::new(
                 r.line,
                 r.original,
                 Reason::Timing,
-                format!("slot {} / {} · {window} ms", r.tc, r.slot),
+                hbs_schema::human_text!(
+                    "Slot {} / {} · {window} ms",
+                    "슬롯 {} / {} · {window} ms",
+                    r.tc,
+                    r.slot
+                ),
             ))
         }
         return;
     }
     if expect {
-        if end_only && window > 0 {
-            body.push_str(&format!("    within {window} ms .. {window} ms full\n"))
-        } else {
-            body.push_str(&format!("    within {window} ms full\n"))
-        }
+        body.push_str(&format!("    within {window} ms full\n"))
     }
     let indent = if expect { "      " } else { "    " };
     for (r, op) in ops {
@@ -144,7 +147,7 @@ fn operation(
     roles: &mut Roles,
     holdings: &mut super::state::Holdings,
 ) -> Result<Operation, Problem> {
-    let invalid = |s: &str| (Reason::Params, s.to_owned());
+    let invalid = |s: &str| (Reason::Params, s.into());
     if map.kind == CsvKind::Wait {
         let duration = match row.params.as_slice() {
             [] => row.window,
@@ -178,12 +181,12 @@ fn operation(
             .find(|(k, _)| k == key.as_str())
             .and_then(|(_, s)| Name::new(s))
             .ok_or_else(|| invalid(key.as_str()))?,
-        CsvRole::None => return Err((Reason::Declaration, row.command.clone())),
+        CsvRole::None => return Err((Reason::Declaration, row.command.clone().into())),
     };
     let device = map
         .device
         .as_ref()
-        .ok_or_else(|| (Reason::Declaration, row.command.clone()))?;
+        .ok_or_else(|| (Reason::Declaration, row.command.clone().into()))?;
     if roles
         .insert(role.as_str().into(), device.name.as_str().into())
         .is_some_and(|prev| prev != device.name.as_str())
@@ -214,6 +217,9 @@ fn operation(
             return Err(invalid(p.name.as_str()));
         }
     }
+    values::omissions(map, |key| {
+        args.iter().any(|(n, _)| *n == key) || (key.as_str() == "expected" && expected.is_some())
+    })?;
     let mut code = format!("{}.{}", role.as_str(), map.member.as_str());
     for (name, val) in args {
         code.push_str(&format!(" {}={val}", name.as_str()))

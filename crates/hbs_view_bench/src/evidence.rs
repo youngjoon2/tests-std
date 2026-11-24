@@ -5,10 +5,9 @@ use hbs_station::{
 use std::borrow::Cow;
 
 fn unknown(lang: hbs_ui::UiLanguage, raw: &str) -> String {
-    hbs_ui::ui_format!(
-        lang,
-        "Value unknown to this version · {raw}",
-        "이 버전이 모르는 값 {raw}"
+    format!(
+        "{} {raw}",
+        hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
     )
 }
 fn word<T>(
@@ -24,7 +23,7 @@ fn word<T>(
 fn kind(lang: hbs_ui::UiLanguage, k: &K) -> &'static str {
     match k {
         K::BenchName => lang.label("Bench", "벤치"),
-        K::ProfileName => lang.label("DUT profile", "DUT 프로필"),
+        K::ProfileName => hbs_schema::language::StatusWord::DutProfile.label_with(lang.labels()),
         K::DeclaredIdle => lang.label("Declared idle limit", "선언한 유휴 한계"),
         K::DeclaredPause => lang.label("Declared pause limit", "선언한 일시 정지 한계"),
         K::Unguarded => lang.label("Permitted unguarded operation", "허용한 unguarded 동작"),
@@ -67,7 +66,9 @@ fn kind(lang: hbs_ui::UiLanguage, k: &K) -> &'static str {
         K::PlanStored => lang.label("Save safety plan", "안전 계획 저장"),
         K::WorstSafeMs => lang.label("Worst-case time to safety", "최악의 안전화 시간"),
         K::HardwareProtection => lang.label("Hardware protection", "하드웨어 보호"),
-        K::SoftwareOnly => lang.label("Software limit only", "소프트웨어 한계뿐"),
+        K::SoftwareOnly => {
+            hbs_schema::language::StatusWord::SoftwareLimitOnly.label_with(lang.labels())
+        }
         K::ProtectionRequest => lang.label("Protection request", "보호 요청"),
         K::ReadbackMember => lang.label("Protection readback", "보호 되읽기"),
         K::ArmingCall => lang.label("Arm check", "무장 검사"),
@@ -87,29 +88,39 @@ fn kind(lang: hbs_ui::UiLanguage, k: &K) -> &'static str {
 }
 fn source(lang: hbs_ui::UiLanguage, s: &S) -> &'static str {
     match s {
-        S::ManualSession => lang.label("Manual session limit", "수동 세션 한계"),
-        S::BenchFile => lang.label("Bench file", "벤치 파일"),
-        S::Profile => lang.label("DUT profile", "DUT 프로필"),
-        S::DriverDeclaration => lang.label("Driver declaration", "드라이버 선언"),
-        S::Engine => lang.label("Engine", "엔진"),
-        S::BenchDriver => lang.label("Bench driver", "벤치 드라이버"),
-        S::File => lang.label("File", "파일"),
-        S::HostRecord => lang.label("Record", "기록"),
+        S::ManualSession => {
+            hbs_schema::language::StatusWord::ManualSessionLimit.label_with(lang.labels())
+        }
+        S::BenchFile => hbs_schema::language::StatusWord::BenchFile.label_with(lang.labels()),
+        S::Profile => hbs_schema::language::StatusWord::DutProfile.label_with(lang.labels()),
+        S::DriverDeclaration => {
+            hbs_schema::language::StatusWord::DriverDeclaration.label_with(lang.labels())
+        }
+        S::Engine => hbs_schema::language::StatusWord::Engine.label_with(lang.labels()),
+        S::BenchDriver => hbs_schema::language::StatusWord::BenchDriver.label_with(lang.labels()),
+        S::File => hbs_schema::language::StatusWord::File.label_with(lang.labels()),
+        S::HostRecord => hbs_schema::language::StatusWord::Record.label_with(lang.labels()),
     }
 }
 fn origin(lang: hbs_ui::UiLanguage, o: &Origin) -> &'static str {
     match o {
-        Origin::Commanded => lang.label("Commanded", "지령"),
-        Origin::Acknowledged => lang.label("Acknowledged", "응답 확인"),
-        Origin::CommandedUnconfirmed => lang.label("Commanded (unconfirmed)", "지령(미확인)"),
-        Origin::SetpointReadback => lang.label("Setpoint readback", "설정값 되읽기"),
-        Origin::Measured => lang.label("Measurement", "측정"),
-        Origin::Unknown => lang.label("Unknown", "알 수 없음"),
+        Origin::Commanded => hbs_schema::language::StatusWord::Commanded.label_with(lang.labels()),
+        Origin::Acknowledged => {
+            hbs_schema::language::StatusWord::Acknowledged.label_with(lang.labels())
+        }
+        Origin::CommandedUnconfirmed => {
+            hbs_schema::language::StatusWord::CommandedUnconfirmed.label_with(lang.labels())
+        }
+        Origin::SetpointReadback => {
+            hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
+        }
+        Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
+        Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
 }
 fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
     match c {
-        ClockName::Engine => lang.label("Engine", "엔진"),
+        ClockName::Engine => hbs_schema::language::StatusWord::Engine.label_with(lang.labels()),
         ClockName::Adapter => lang.label("Adapter", "어댑터"),
         ClockName::Device => lang.label("Device", "장비"),
         ClockName::Virtual => lang.label("Virtual", "가상"),
@@ -118,7 +129,9 @@ fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
 
 fn verification(lang: hbs_ui::UiLanguage, raw: &str) -> String {
     match raw {
-        "declared" => lang.label("Declared", "선언됨").into(),
+        "declared" => hbs_schema::language::StatusWord::Declared
+            .label_with(lang.labels())
+            .into(),
         "self_simulated" => lang
             .label("Matches own simulation", "자기 시뮬레이션과 일치")
             .into(),
@@ -133,10 +146,18 @@ fn pack(lang: hbs_ui::UiLanguage, raw: &str) -> String {
         "product_unverified" => lang
             .label("Product location (unverified)", "제품 자리(미검증)")
             .into(),
-        "not_enabled" => lang.label("Not permitted", "허용 안 됨").into(),
-        "changed" => lang.label("Changed since approval", "허용 뒤 바뀜").into(),
-        "development" => lang.label("In development", "개발 중").into(),
-        "enabled" => lang.label("Explicitly permitted", "명시 허용").into(),
+        "not_enabled" => hbs_schema::language::StatusWord::NotPermitted
+            .label_with(lang.labels())
+            .into(),
+        "changed" => hbs_schema::language::StatusWord::ChangedSinceApproval
+            .label_with(lang.labels())
+            .into(),
+        "development" => hbs_schema::language::StatusWord::InDevelopment
+            .label_with(lang.labels())
+            .into(),
+        "enabled" => hbs_schema::language::StatusWord::ExplicitlyPermitted
+            .label_with(lang.labels())
+            .into(),
         _ => unknown(lang, raw),
     }
 }
@@ -144,9 +165,13 @@ fn display(lang: hbs_ui::UiLanguage, k: &Known<K>, v: Option<&V>) -> String {
     use Known::Known as Is;
     match (k, v) {
         (Is(K::InJob | K::Breakaway | K::KillOnClose), None) => {
-            lang.label("Cannot verify", "확인할 수 없음").into()
+            hbs_schema::language::StatusWord::CannotVerify
+                .label_with(lang.labels())
+                .into()
         }
-        (_, None) => lang.label("Unknown", "알 수 없음").into(),
+        (_, None) => hbs_schema::language::StatusWord::Unknown
+            .label_with(lang.labels())
+            .into(),
         (Is(K::CallResult | K::SafeOutcome), Some(V::Text(raw))) => {
             hbs_ui::debug_display::manual_outcome_in(lang, raw)
         }
@@ -156,21 +181,39 @@ fn display(lang: hbs_ui::UiLanguage, k: &Known<K>, v: Option<&V>) -> String {
         (Is(K::Verification), Some(V::Text(v))) => verification(lang, v),
         (Is(K::PackTrust), Some(V::Text(v))) => pack(lang, v),
         (k, Some(V::Bool(b))) => match (k, b) {
-            (Is(K::InJob), true) => lang.label("In Job", "Job 안"),
-            (Is(K::InJob), false) => lang.label("Outside Job", "Job 밖"),
-            (Is(K::KillOnClose), true) => lang.label("Terminate on close", "닫힐 때 종료"),
+            (Is(K::InJob), true) => {
+                hbs_schema::language::StatusWord::InJob.label_with(lang.labels())
+            }
+            (Is(K::InJob), false) => {
+                hbs_schema::language::StatusWord::OutsideJob.label_with(lang.labels())
+            }
+            (Is(K::KillOnClose), true) => {
+                hbs_schema::language::StatusWord::TerminateOnClose.label_with(lang.labels())
+            }
             (Is(K::KillOnClose), false) => {
-                lang.label("Keep running on close", "닫힐 때 종료 안 함")
+                hbs_schema::language::StatusWord::KeepRunningOnClose.label_with(lang.labels())
             }
-            (Is(K::Breakaway), true) => lang.label("Breakaway allowed", "분리 가능"),
-            (Is(K::Breakaway), false) => lang.label("Breakaway prohibited", "분리 불가"),
+            (Is(K::Breakaway), true) => {
+                hbs_schema::language::StatusWord::BreakawayAllowed.label_with(lang.labels())
+            }
+            (Is(K::Breakaway), false) => {
+                hbs_schema::language::StatusWord::BreakawayProhibited.label_with(lang.labels())
+            }
             (Is(K::ProtectionReadback), false) => {
-                lang.label("Cannot verify setpoint", "설정값을 확인할 수 없음")
+                hbs_schema::language::StatusWord::CannotVerifySetpoint.label_with(lang.labels())
             }
-            (Is(K::ProtectionReadback), true) => lang.label("Declared", "선언됨"),
-            (Is(K::PlanStored), true) => lang.label("Saved", "저장됨"),
-            (Is(K::PlanStored), false) => lang.label("Unsaved", "저장 안 됨"),
-            (Is(K::SoftwareOnly), true) => lang.label("Software limit only", "소프트웨어 한계뿐"),
+            (Is(K::ProtectionReadback), true) => {
+                hbs_schema::language::StatusWord::Declared.label_with(lang.labels())
+            }
+            (Is(K::PlanStored), true) => {
+                hbs_schema::language::StatusWord::Saved.label_with(lang.labels())
+            }
+            (Is(K::PlanStored), false) => {
+                hbs_schema::language::StatusWord::Unsaved.label_with(lang.labels())
+            }
+            (Is(K::SoftwareOnly), true) => {
+                hbs_schema::language::StatusWord::SoftwareLimitOnly.label_with(lang.labels())
+            }
             (Is(K::ControlLine), true) => lang.label("On", "켜짐"),
             (Is(K::ControlLine), false) => lang.label("Off", "꺼짐"),
             (_, true) => lang.label("Yes", "예"),
@@ -301,7 +344,11 @@ fn level(lang: hbs_ui::UiLanguage, device: Option<&BenchDevice>, cap: &str) -> S
             })
         })
         .map_or_else(
-            || lang.label("Unknown", "알 수 없음").into(),
+            || {
+                hbs_schema::language::StatusWord::Unknown
+                    .label_with(lang.labels())
+                    .into()
+            },
             |e| display(lang, &e.kind, e.observed.as_ref()),
         )
 }
@@ -328,7 +375,11 @@ pub(super) fn provenance(
             .into();
     };
     let origin = proof.origin.as_ref().map_or_else(
-        || lang.label("Unknown", "알 수 없음").into(),
+        || {
+            hbs_schema::language::StatusWord::Unknown
+                .label_with(lang.labels())
+                .into()
+        },
         |v| word(lang, v, |v| origin(lang, v)).into_owned(),
     );
     if proof.source == Known::Known(S::BenchDriver) {

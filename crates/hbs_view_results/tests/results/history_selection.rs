@@ -14,14 +14,17 @@ impl Render for Host {
 fn history(folder: &str) -> HistoryState {
     let folder: Arc<Path> = Path::new(folder).into();
     HistoryState::Ready(Arc::from([RunEntry {
-        owned_bytes: Err("기록 크기 없음".into()),
+        owned_bytes: Err(hbs_schema::human_text!(
+            "Record size unavailable",
+            "기록 크기 없음"
+        )),
         started_utc: "20260101T000000Z".into(),
         target: None,
         refusal: None,
         source: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.clone(),
-            detail: "기록을 읽지 못함".into(),
+            detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),
         }),
         folder,
     }]))

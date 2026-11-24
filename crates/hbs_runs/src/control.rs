@@ -16,9 +16,12 @@ pub(super) struct Active {
     waiting: Vec<ClientEvent>,
 }
 fn wire_path(path: &Path) -> Result<String, RunError> {
-    path.to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| RunError::InvalidInput("경로를 제어 통로에 보낼 수 없음".into()))
+    path.to_str().map(str::to_owned).ok_or_else(|| {
+        RunError::InvalidInput(hbs_schema::human_text!(
+            "Path cannot be sent on the control channel",
+            "경로를 제어 통로에 보낼 수 없음"
+        ))
+    })
 }
 fn input(file: &RunInputFile) -> Result<InputFile, RunError> {
     Ok(InputFile {
@@ -103,10 +106,12 @@ impl Runs {
             return Err(RunError::ReviewRequired(review));
         }
         let message = message(&request)?;
-        self.next_id = self
-            .next_id
-            .checked_add(1)
-            .ok_or_else(|| RunError::InvalidInput("실행 번호를 모두 사용함".into()))?;
+        self.next_id = self.next_id.checked_add(1).ok_or_else(|| {
+            RunError::InvalidInput(hbs_schema::human_text!(
+                "Run identifiers exhausted",
+                "실행 번호를 모두 사용함"
+            ))
+        })?;
         let id = RunId(self.next_id);
         let request = Arc::new(request);
         let reply = match debug {
@@ -213,7 +218,9 @@ impl Runs {
                     if s.active.as_ref().is_some_and(|a| a.id == id) {
                         cx.emit(RunsEvent::ControlError {
                             id,
-                            detail: e.to_string().into(),
+                            detail: hbs_schema::language::LocalizedText::render(|lang| {
+                                e.message_in(lang)
+                            }),
                         });
                     }
                 });
@@ -243,7 +250,10 @@ impl Runs {
             .and_then(|v| v.debug.as_ref())
             .ok_or(RunError::NoActiveRun)?;
         if token != debug.token {
-            return Err(RunError::InvalidInput("디버그 상태가 바뀜".into()));
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "Debug state changed",
+                "디버그 상태가 바뀜"
+            )));
         }
         let stop = operation == DebugOperation::Stop;
         let reply = active
@@ -257,19 +267,21 @@ impl Runs {
             });
         if !stop {
             return Ok(cx.background_spawn(async move {
-                reply
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| RunError::InvalidInput(e.detail().into()))
+                reply.await.map(|_| ()).map_err(|e| {
+                    RunError::InvalidInput(hbs_schema::language::LocalizedText::render(|lang| {
+                        e.detail_in(lang)
+                    }))
+                })
             }));
         }
         active.stopping = true;
         let (send, receive) = futures::channel::oneshot::channel();
         cx.spawn(async move |this, cx| {
-            let result = reply
-                .await
-                .map(|_| ())
-                .map_err(|e| RunError::InvalidInput(e.detail().into()));
+            let result = reply.await.map(|_| ()).map_err(|e| {
+                RunError::InvalidInput(hbs_schema::language::LocalizedText::render(|lang| {
+                    e.detail_in(lang)
+                }))
+            });
             let _ = this.update(cx, |s, cx| {
                 if let Some(active) = s.active.as_mut().filter(|a| a.id == id) {
                     active.stopping = false;
@@ -317,7 +329,9 @@ impl Runs {
                     }
                     Err(error) => cx.emit(RunsEvent::ControlError {
                         id,
-                        detail: error.detail().into(),
+                        detail: hbs_schema::language::LocalizedText::render(|lang| {
+                            error.detail_in(lang)
+                        }),
                     }),
                 }
                 s.drain(cx);
@@ -421,7 +435,10 @@ impl Runs {
             code => {
                 cx.emit(RunsEvent::ControlError {
                     id: active.id,
-                    detail: format!("알 수 없는 종료 코드 {code}").into(),
+                    detail: hbs_schema::human_text!(
+                        "Unknown exit code {code}",
+                        "알 수 없는 종료 코드 {code}"
+                    ),
                 });
                 None
             }

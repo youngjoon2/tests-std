@@ -61,25 +61,52 @@ pub enum ClientEvent {
 }
 
 impl ProtocolFault {
-    fn detail(&self) -> String {
+    fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             Self::Version { expected, received } => {
-                format!("프로토콜 판 {received}, 기대 {expected}")
+                hbs_schema::human_format!(
+                    lang,
+                    "Protocol version {received}, expected {expected}",
+                    "프로토콜 판 {received}, 기대 {expected}"
+                )
             }
             Self::Body { error, raw } => {
                 let cause = match error {
-                    WireError::NotObject => "JSON 객체가 아님".into(),
-                    WireError::DuplicateKey { key } => format!("키가 겹침 · {key}"),
-                    WireError::Missing { field } => format!("필수 필드 없음 · {field}"),
-                    WireError::WrongType { field } => format!("필드 값의 꼴이 다름 · {field}"),
+                    WireError::NotObject => lang
+                        .label("Expected a JSON object", "JSON 객체가 아님")
+                        .into(),
+                    WireError::DuplicateKey { key } => hbs_schema::human_format!(
+                        lang,
+                        "Duplicate key · {key}",
+                        "키가 겹침 · {key}"
+                    ),
+                    WireError::Missing { field } => hbs_schema::human_format!(
+                        lang,
+                        "Missing field · {field}",
+                        "필수 필드 없음 · {field}"
+                    ),
+                    WireError::WrongType { field } => hbs_schema::human_format!(
+                        lang,
+                        "Invalid field type · {field}",
+                        "필드 값의 꼴이 다름 · {field}"
+                    ),
                     WireError::Unencodable { detail } => detail.clone(),
                 };
                 format!("{cause} · {raw}")
             }
             Self::UnknownMembers { fields, raw } => {
-                format!("이 버전이 모르는 값 {} · {raw}", fields.join(", "))
+                hbs_schema::human_format!(
+                    lang,
+                    "Value unknown to this version {} · {raw}",
+                    "이 버전이 모르는 값 {} · {raw}",
+                    fields.join(", ")
+                )
             }
-            Self::Unexpected { raw } => format!("예상하지 않은 답 · {raw}"),
+            Self::Unexpected { raw } => hbs_schema::human_format!(
+                lang,
+                "Unexpected response · {raw}",
+                "예상하지 않은 답 · {raw}"
+            ),
         }
     }
 }
@@ -104,14 +131,23 @@ fn rpc_detail(error: &hbs_rpc::Error) -> String {
 impl EngineEnd {
     /// The observed cause, independently of any run outcome.
     pub fn detail(&self) -> String {
+        self.detail_in(hbs_schema::language::Language::Korean)
+    }
+    pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
-            Self::Unknown => "알 수 없음".into(),
-            Self::Remote(error) => remote_detail(error),
-            Self::Protocol(fault) => fault.detail(),
+            Self::Unknown => hbs_schema::language::StatusWord::Unknown.text(lang).into(),
+            Self::Remote(error) => remote_detail(lang, error),
+            Self::Protocol(fault) => fault.detail_in(lang),
             Self::Transport(reason) => match reason {
-                hbs_rpc::EndReason::StdoutClosed => "표준 출력이 닫힘".into(),
-                hbs_rpc::EndReason::OwnerDropped => "연결 소유자가 닫힘".into(),
-                hbs_rpc::EndReason::InputClosed => "표준 입력이 닫힘".into(),
+                hbs_rpc::EndReason::StdoutClosed => lang
+                    .label("Standard output closed", "표준 출력이 닫힘")
+                    .into(),
+                hbs_rpc::EndReason::OwnerDropped => lang
+                    .label("Connection owner closed", "연결 소유자가 닫힘")
+                    .into(),
+                hbs_rpc::EndReason::InputClosed => lang
+                    .label("Standard input closed", "표준 입력이 닫힘")
+                    .into(),
                 hbs_rpc::EndReason::Fault(error) => rpc_detail(error),
             },
         }
@@ -119,9 +155,6 @@ impl EngineEnd {
 }
 /// Select a pair of static labels in a presentation layer without importing its UI or settings model.
 pub type BenchLabels = fn(&'static str, &'static str) -> &'static str;
-fn control_label(kind: &hbs_wire::control::ErrorKind) -> &'static str {
-    control_label_in(|_, ko| ko, kind)
-}
 fn control_label_in(lang: BenchLabels, kind: &hbs_wire::control::ErrorKind) -> &'static str {
     match kind {
         hbs_wire::control::ErrorKind::NotSent => lang("Not sent", "보내지 못함"),
@@ -199,37 +232,55 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
         _ => {
             return format!(
                 "{} {raw}",
-                lang("Value unknown to this version ·", "이 버전이 모르는 값")
+                lang("Value unknown to this version", "이 버전이 모르는 값")
             );
         }
     };
     text.to_owned()
 }
-fn remote_detail(error: &ErrorObject) -> String {
+fn remote_detail(lang: hbs_schema::language::Language, error: &ErrorObject) -> String {
     let kind = match &error.data.kind {
-        hbs_wire::Known::Known(kind) => control_label(kind).to_owned(),
-        hbs_wire::Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+        hbs_wire::Known::Known(kind) => control_label_in(lang.labels(), kind).to_owned(),
+        hbs_wire::Known::Unrecognized(raw) => format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.text(lang)
+        ),
     };
     let mut text = match &error.data.kind {
         hbs_wire::Known::Known(k) if error.message == k.as_str() => {
-            format!("코드 {} · {kind}", error.code)
+            hbs_schema::human_format!(lang, "Code {} · {kind}", "코드 {} · {kind}", error.code)
         }
-        _ => format!("{} · 코드 {} · {kind}", error.message, error.code),
+        _ => hbs_schema::human_format!(
+            lang,
+            "Code {} · {kind} · Engine text · {}",
+            "코드 {} · {kind} · 엔진 원문 · {}",
+            error.code,
+            error.message
+        ),
     };
     if let Some(detail) = &error.data.detail {
-        text.push_str(&format!(" · {detail}"));
+        text.push_str(&hbs_schema::human_format!(
+            lang,
+            " · Engine detail · {detail}",
+            " · 엔진 세부 원문 · {detail}"
+        ));
     }
     text
 }
 impl ClientError {
     /// Preserve the underlying cause and any original remote text for the displaying layer.
     pub fn detail(&self) -> String {
+        self.detail_in(hbs_schema::language::Language::Korean)
+    }
+    pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             Self::Launch(error) | Self::Transport(error) => rpc_detail(error),
-            Self::Protocol(fault) => fault.detail(),
-            Self::Remote(error) => remote_detail(error),
-            Self::Ended(reason) => reason.detail(),
-            Self::NotReady => "제어 통로가 준비되지 않음".into(),
+            Self::Protocol(fault) => fault.detail_in(lang),
+            Self::Remote(error) => remote_detail(lang, error),
+            Self::Ended(reason) => reason.detail_in(lang),
+            Self::NotReady => lang
+                .label("Control channel not ready", "제어 통로가 준비되지 않음")
+                .into(),
         }
     }
 }

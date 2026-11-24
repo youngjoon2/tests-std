@@ -168,3 +168,55 @@ impl NoticeLog {
         ))
     }
 }
+
+pub(super) trait NoticeError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String;
+}
+impl NoticeError for hbs_shell::ShellError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.text_in(lang)
+    }
+}
+impl NoticeError for hbs_station::StationError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.message_in(crate::text::model_language(lang))
+    }
+}
+impl NoticeError for hbs_runs::RunError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.message_in(crate::text::model_language(lang))
+    }
+}
+impl NoticeError for hbs_ui::modal::ModalError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.text_in(lang).into()
+    }
+}
+impl NoticeError for hbs_view_run::RunPanelError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.text(lang)
+    }
+}
+
+impl NoticeError for hbs_shell::TabError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.text_in(lang)
+    }
+}
+
+impl NoticeError for hbs_view_results::ResultsViewError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.text_in(lang)
+    }
+}
+
+impl NoticeError for hbs_view_source::SourceViewError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.text_in(lang)
+    }
+}
+impl NoticeError for hbs_workspace::ProjectError {
+    fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.message_in(crate::text::model_language(lang)).into()
+    }
+}

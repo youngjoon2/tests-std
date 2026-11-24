@@ -178,14 +178,7 @@ fn main() -> ExitCode {
         }
     };
     let parsed = parse_args(args);
-    // Engine replies may carry recorded host detail. Preserve the original protocol
-    // wording, including pack-test transcripts, regardless of console presentation.
-    let worker_language = if matches!(&parsed, Ok(Command::Engine)) {
-        hbs_schema::language::Language::Korean
-    } else {
-        language
-    };
-    if hbs_cli::presentation::select(worker_language).is_err() {
+    if hbs_cli::presentation::select(language).is_err() {
         tell(&["Console language already selected"]);
         return ExitCode::from(USAGE_ERROR);
     }
@@ -234,11 +227,7 @@ fn main() -> ExitCode {
         let mut stderr = match hbs_cli::EngineDiagnostics::open() {
             Ok(stderr) => stderr,
             Err(error) => {
-                tell(&[&hbs_schema::human_format!(
-                    language,
-                    "hbs: Engine control: Unavailable ({error:?})",
-                    "hbs: 엔진 제어: 쓸 수 없음({error:?})"
-                )]);
+                tell(&[&hbs_cli::error_message_in(language, &error)]);
                 return ExitCode::from(USAGE_ERROR);
             }
         };
@@ -255,11 +244,8 @@ fn main() -> ExitCode {
         }) {
             Ok(code) => code as u8,
             Err(error) => {
-                let _unreported = hbs_cli::console_writeln!(
-                    stderr,
-                    "hbs: Engine control: Unavailable ({error:?})",
-                    "hbs: 엔진 제어: 쓸 수 없음({error:?})"
-                );
+                let _unreported =
+                    writeln!(stderr, "{}", hbs_cli::error_message_in(language, &error));
                 error.exit_code() as u8
             }
         };
@@ -272,12 +258,9 @@ fn main() -> ExitCode {
     let mut stderr = std::io::stderr().lock();
     let mut machine_root = || {
         hbs_machine_store::read::product_root(Ok(&folders)).map_err(|error| {
-            let _unreported = hbs_cli::console_writeln!(
-                stderr,
-                "hbs: Machine store: Unavailable ({error:?})",
-                "hbs: PC 저장소: 쓸 수 없음({error:?})"
-            );
-            hbs_cli::CliError::Machine(Box::new(error))
+            let error = hbs_cli::CliError::Machine(Box::new(error));
+            let _unreported = writeln!(stderr, "{}", hbs_cli::error_message_in(language, &error));
+            error
         })
     };
     // Constructing this path does not create or read the store. Error-only command paths
@@ -308,11 +291,7 @@ fn main() -> ExitCode {
         ) {
             Ok(code) => code as u8,
             Err(error) => {
-                let _reported = hbs_cli::console_writeln!(
-                    stderr,
-                    "hbs: Bench run: Unavailable ({error:?})",
-                    "hbs: 벤치 실행: 쓸 수 없음({error:?})"
-                );
+                let _reported = writeln!(stderr, "{}", hbs_cli::error_message_in(language, &error));
                 error.exit_code() as u8
             }
         },

@@ -58,20 +58,28 @@ pub fn stage_text_in(
     match refusal {
         Some(stage) => refusal_stage_text(lang, stage.as_str()),
         None => match target {
-            Source::Simulated => lang.label("Simulation run", "시뮬레이션 실행").into(),
-            Source::Bench => lang.label("Bench run", "벤치 실행").into(),
+            Source::Simulated => hbs_schema::language::StatusWord::SimulationRun
+                .text(lang)
+                .into(),
+            Source::Bench => hbs_schema::language::StatusWord::BenchRun.text(lang).into(),
         },
     }
 }
 fn refusal_stage_text(lang: hbs_schema::language::Language, word: &str) -> gpui::SharedString {
     use hbs_record::RefusalStage;
     match RefusalStage::parse(word) {
-        Some(RefusalStage::StaticCheck) => lang.label("Static check", "정적 검사").into(),
-        Some(RefusalStage::Preflight) => lang.label("Preflight", "사전 점검").into(),
-        Some(RefusalStage::BenchSession) => lang.label("Bench run", "벤치 실행").into(),
+        Some(RefusalStage::StaticCheck) => hbs_schema::language::StatusWord::StaticCheck
+            .text(lang)
+            .into(),
+        Some(RefusalStage::Preflight) => hbs_schema::language::StatusWord::Preflight
+            .text(lang)
+            .into(),
+        Some(RefusalStage::BenchSession) => {
+            hbs_schema::language::StatusWord::BenchRun.text(lang).into()
+        }
         _ => match lang {
             hbs_schema::language::Language::English => {
-                format!("Value unknown to this version · {word}")
+                format!("Value unknown to this version {word}")
             }
             hbs_schema::language::Language::Korean => format!("이 버전이 모르는 값 {word}"),
         }
@@ -137,33 +145,73 @@ pub struct RunOutcome {
     pub results: Result<Arc<RunResults>, ResultsError>,
 }
 impl RunOutcome {
-    pub fn message(&self) -> String {
-        self.message_in(hbs_schema::language::Language::Korean)
-    }
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        use hbs_schema::language::StatusWord as W;
         match &self.cause {
-            EndCause::Finished => lang.label("Ended", "끝남").into(),
-            EndCause::Stopped => lang.label("Stopped", "정지 완료").into(),
+            EndCause::Finished => {
+                let mut text = W::Finished.text(lang).to_owned();
+                if let Ok(results) = &self.results {
+                    for fault in &results.result().faults {
+                        text.push_str(&format!(
+                            " · {} {}",
+                            lang.label("Recorded fault", "기록된 결함"),
+                            fault.as_str()
+                        ));
+                    }
+                }
+                text
+            }
+            EndCause::Stopped => W::Stopped.text(lang).into(),
             EndCause::ControlLost(reason) => format!(
-                "{} · {}",
-                lang.label("Control lost", "제어 상실"),
+                "{} · {} · {}",
+                W::Finished.text(lang),
+                W::ControlLost.text(lang),
                 reason.as_str()
             ),
-            EndCause::Refused(reason) => reason.message.clone(),
+            EndCause::Refused(reason) => {
+                use hbs_engine_client::RefusalData::*;
+                let why = match &reason.reason {
+                    DigestMismatch {
+                        expected,
+                        actual,
+                        path,
+                    } => format!(
+                        "{} · {} · {expected} / {actual}",
+                        lang.label("Input digest mismatch", "입력 해시 불일치"),
+                        path.as_deref().unwrap_or("")
+                    ),
+                    Busy { run } => format!(
+                        "{} · {run}",
+                        lang.label("Run in progress", "실행 중인 테스트가 있음")
+                    ),
+                    Usage { detail } | Load { detail, .. } => format!(
+                        "{} · {detail}",
+                        lang.label("Engine detail", "엔진 세부 원문")
+                    ),
+                    Unrecognized { kind, .. } => {
+                        format!("{} {kind}", W::ValueUnknownToThisVersion.text(lang))
+                    }
+                };
+                format!(
+                    "{why} · {} · {}",
+                    lang.label("Engine text", "엔진 원문"),
+                    reason.message
+                )
+            }
             EndCause::EngineEnded(reason) => format!(
                 "{} · {}",
                 lang.label("Engine ended", "엔진 종료"),
-                reason.detail()
+                reason.detail_in(lang)
             ),
             EndCause::ClientError(error) => format!(
                 "{} · {}",
                 lang.label("Control error", "제어 오류"),
-                error.detail()
+                error.detail_in(lang)
             ),
             EndCause::OutcomeUnknown(reason) => format!(
                 "{} · {}",
-                lang.label("Outcome unknown", "결과 불명"),
-                reason.detail()
+                W::OutcomeUnknown.text(lang),
+                reason.detail_in(lang)
             ),
         }
     }
@@ -175,7 +223,7 @@ pub enum EntryState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunEntry {
-    pub owned_bytes: Result<u64, Arc<str>>,
+    pub owned_bytes: Result<u64, hbs_schema::language::LocalizedText>,
     pub folder: Arc<Path>,
     pub started_utc: Arc<str>,
     pub target: Option<Source>,
@@ -188,7 +236,10 @@ pub enum HistoryState {
     NotRead,
     Reading,
     Ready(Arc<[RunEntry]>),
-    Failed { out: Arc<Path>, detail: Arc<str> },
+    Failed {
+        out: Arc<Path>,
+        detail: hbs_schema::language::LocalizedText,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunsSnapshot {
@@ -204,7 +255,7 @@ pub enum RunsEvent {
     },
     ControlError {
         id: RunId,
-        detail: Arc<str>,
+        detail: hbs_schema::language::LocalizedText,
     },
     Changed(Arc<RunsSnapshot>),
     Opened {
@@ -218,17 +269,36 @@ pub enum RunError {
     Busy,
     NoActiveRun,
     StopAlreadyRequested,
-    InvalidInput(Arc<str>),
+    InvalidInput(hbs_schema::language::LocalizedText),
+}
+impl RunError {
+    pub fn reason_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::ReviewRequired(_) => lang
+                .label("Review accepted changes", "수락한 변경 줄 확인 필요")
+                .into(),
+            Self::Busy => lang
+                .label("A test is running", "실행 중인 테스트가 있음")
+                .into(),
+            Self::NoActiveRun => lang.label("No active run", "진행 중인 실행 없음").into(),
+            Self::StopAlreadyRequested => lang
+                .label("Stop already requested", "정지가 이미 요청됨")
+                .into(),
+            Self::InvalidInput(reason) => reason.text(lang).into(),
+        }
+    }
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        let reason = self.reason_in(lang);
+        if matches!(self, Self::ReviewRequired(_)) {
+            reason
+        } else {
+            hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+        }
+    }
 }
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ReviewRequired(_) => write!(f, "수락한 변경 줄 확인 필요"),
-            Self::Busy => write!(f, "쓸 수 없음(실행 중인 테스트가 있음)"),
-            Self::NoActiveRun => write!(f, "쓸 수 없음(진행 중인 실행 없음)"),
-            Self::StopAlreadyRequested => write!(f, "쓸 수 없음(정지가 이미 요청됨)"),
-            Self::InvalidInput(reason) => write!(f, "쓸 수 없음({reason})"),
-        }
+        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
     }
 }
 pub struct Runs {

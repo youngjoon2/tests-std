@@ -21,6 +21,8 @@ pub enum FileKind {
     Project,
     /// `pack.toml`
     PackManifest,
+    /// Correspondence declarations for test CSV.
+    CsvMap,
     /// `*.type.toml`
     TypeFile,
     /// `*.driver.toml`
@@ -51,6 +53,7 @@ pub fn kind_of(path: &Path) -> FileKind {
     };
     match file_name {
         "hbstudio.toml" => return FileKind::Project,
+        "csv-map.toml" => return FileKind::CsvMap,
         "pack.toml" => return FileKind::PackManifest,
         _ => {}
     }

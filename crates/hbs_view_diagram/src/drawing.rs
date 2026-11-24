@@ -52,7 +52,9 @@ pub(crate) fn mark_label(
             hbs_workspace::PlanAnchor::Action.label_in(crate::model_language(lang)),
             slot.0,
             match end {
-                Lane::Held => lang.label("Released by engine", "엔진이 해제").into(),
+                Lane::Held => hbs_schema::language::StatusWord::ReleasedByEngine
+                    .label_with(lang.labels())
+                    .into(),
                 Lane::Stopped(at) => match stop_line {
                     Some(line) => hbs_ui::ui_format!(
                         lang,

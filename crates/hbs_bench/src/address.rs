@@ -131,19 +131,31 @@ pub enum AddressProblem {
 
 impl AddressProblem {
     pub fn description(self) -> &'static str {
+        self.description_in(hbs_schema::language::Language::Korean)
+    }
+    pub fn description_in(self, lang: hbs_schema::language::Language) -> &'static str {
         use AddressProblem::*;
         match self {
-            TransportUnknown => "지원하지 않는 전송",
-            UsbIdentity => "USB 신원 또는 위치 주소 형식이 아님",
-            SerialForm => "직렬 주소 형식이 아님",
-            ComNumberRange => "직렬 포트 번호가 범위 밖",
-            TcpForm => "TCP 주소 형식이 아님",
-            HostName => "호스트 이름을 사용할 수 없음",
-            Ipv6Host => "IPv6 주소를 사용할 수 없음",
-            HostForm => "호스트 주소 형식이 아님",
-            Ipv4Form => "IPv4 주소 형식이 아님",
-            PortForm => "포트 번호 형식이 아님",
-            PortRange => "포트 번호가 범위 밖",
+            TransportUnknown => lang.label("Unsupported transport", "지원하지 않는 전송"),
+            UsbIdentity => lang.label(
+                "Invalid USB identity or location address",
+                "USB 신원 또는 위치 주소 형식이 아님",
+            ),
+            SerialForm => lang.label("Invalid serial address", "직렬 주소 형식이 아님"),
+            ComNumberRange => lang.label(
+                "Serial port number outside range",
+                "직렬 포트 번호가 범위 밖",
+            ),
+            TcpForm => lang.label("Invalid TCP address", "TCP 주소 형식이 아님"),
+            HostName => lang.label("Host names are unavailable", "호스트 이름을 사용할 수 없음"),
+            Ipv6Host => lang.label(
+                "IPv6 addresses are unavailable",
+                "IPv6 주소를 사용할 수 없음",
+            ),
+            HostForm => lang.label("Invalid host address", "호스트 주소 형식이 아님"),
+            Ipv4Form => lang.label("Invalid IPv4 address", "IPv4 주소 형식이 아님"),
+            PortForm => lang.label("Invalid port number", "포트 번호 형식이 아님"),
+            PortRange => lang.label("Port number outside range", "포트 번호가 범위 밖"),
         }
     }
 }

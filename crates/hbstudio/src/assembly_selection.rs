@@ -27,7 +27,7 @@ impl Assembly {
             .as_ref()
             .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
         {
-            Some(lang.label("Running", "실행 중"))
+            Some(hbs_schema::language::StatusWord::Running.label_with(lang.labels()))
         } else if station.bench.stale {
             Some(lang.label(
                 "The current bench state is unknown",

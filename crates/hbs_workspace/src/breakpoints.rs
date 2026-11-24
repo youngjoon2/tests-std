@@ -27,26 +27,58 @@ pub enum BreakpointError {
     NoPlan,
     Resolution(hbs_debug::DebugError),
 }
-impl std::fmt::Display for BreakpointError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl BreakpointError {
+    pub fn message_in(&self, lang: crate::Language) -> String {
         match self {
-            Self::NotTest => f.write_str("테스트 파일이 아님"),
-            Self::UnknownDocument => f.write_str("열린 문서 없음"),
-            Self::Stale => f.write_str("문서 또는 분석 판이 바뀜"),
-            Self::NoLine => f.write_str("줄 없음"),
-            Self::Limit => f.write_str("중단점 한도를 넘음"),
-            Self::NoPlan => f.write_str("실행 가능한 계획 없음"),
+            Self::NotTest => lang.label("Not a test file", "테스트 파일이 아님").into(),
+            Self::UnknownDocument => lang.label("No open document", "열린 문서 없음").into(),
+            Self::Stale => lang
+                .label(
+                    "Document or analysis revision changed",
+                    "문서 또는 분석 판이 바뀜",
+                )
+                .into(),
+            Self::NoLine => lang.label("Line missing", "줄 없음").into(),
+            Self::Limit => lang
+                .label("Breakpoint limit exceeded", "중단점 한도를 넘음")
+                .into(),
+            Self::NoPlan => lang
+                .label("No runnable plan", "실행 가능한 계획 없음")
+                .into(),
             Self::Resolution(error) => match error {
                 hbs_debug::DebugError::NoSuchFile { file } => {
-                    write!(f, "계획에 없는 파일 · {file}")
+                    hbs_schema::human_format!(
+                        lang,
+                        "File outside the plan · {file}",
+                        "계획에 없는 파일 · {file}"
+                    )
                 }
-                hbs_debug::DebugError::FileTwice { file } => write!(f, "중복된 파일 · {file}"),
-                hbs_debug::DebugError::LineTwice { .. } => f.write_str("같은 줄에 중단점이 겹침"),
+                hbs_debug::DebugError::FileTwice { file } => hbs_schema::human_format!(
+                    lang,
+                    "Duplicate file · {file}",
+                    "중복된 파일 · {file}"
+                ),
+                hbs_debug::DebugError::LineTwice { .. } => lang
+                    .label(
+                        "Duplicate breakpoint on the same line",
+                        "같은 줄에 중단점이 겹침",
+                    )
+                    .into(),
                 hbs_debug::DebugError::UnknownNode { node } => {
-                    write!(f, "이 버전이 모르는 계획 노드 · 줄 {}", node.line)
+                    hbs_schema::human_format!(
+                        lang,
+                        "Unknown plan node · line {}",
+                        "이 버전이 모르는 계획 노드 · 줄 {}",
+                        node.line
+                    )
                 }
             },
         }
+    }
+}
+impl std::fmt::Display for BreakpointError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message_in(crate::Language::Korean))
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,15 +92,30 @@ pub enum BreakpointTarget {
 }
 impl BreakpointTarget {
     pub fn reason(&self) -> Option<&'static str> {
+        self.reason_in(crate::Language::Korean)
+    }
+    pub fn reason_in(&self, lang: crate::Language) -> Option<&'static str> {
         match self {
-            Self::Pending => Some("중단점 확인 대기"),
-            Self::Cleanup => Some("정리 줄에서는 멈출 수 없음"),
-            Self::Lost => Some("중단점 위치 잃음"),
+            Self::Pending => {
+                Some(hbs_schema::language::StatusWord::BreakpointAwaitingConfirmation.text(lang))
+            }
+            Self::Cleanup => {
+                Some(hbs_schema::language::StatusWord::CannotPauseOnATeardownLine.text(lang))
+            }
+            Self::Lost => Some(hbs_schema::language::StatusWord::BreakpointLocationLost.text(lang)),
             Self::Unavailable(why) => Some(match why {
-                NotSettable::NotInPlan => "계획에 없는 줄",
-                NotSettable::NotSelected => "선택한 실행 범위 밖",
-                NotSettable::Watch => "관측자 선언 줄",
-                NotSettable::EmptyBlock => "실행할 줄이 없는 블록",
+                NotSettable::NotInPlan => {
+                    hbs_schema::language::StatusWord::LineOutsideThePlan.text(lang)
+                }
+                NotSettable::NotSelected => {
+                    hbs_schema::language::StatusWord::OutsideSelectedRunScope.text(lang)
+                }
+                NotSettable::Watch => {
+                    hbs_schema::language::StatusWord::ObserverDeclaration.text(lang)
+                }
+                NotSettable::EmptyBlock => {
+                    hbs_schema::language::StatusWord::BlockHasNoExecutableLine.text(lang)
+                }
             }),
             Self::Here | Self::Moved { .. } => None,
         }

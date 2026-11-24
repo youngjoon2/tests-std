@@ -41,6 +41,20 @@ pub enum SessionEnd {
     ExitedWithoutCode,
     Unavailable(EngineUnavailable),
 }
+impl SessionEnd {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::Closed => lang.label("Closed", "닫힘").into(),
+            Self::Exited { code } => {
+                hbs_schema::human_format!(lang, "Exit code {code}", "종료 코드 {code}")
+            }
+            Self::ExitedWithoutCode => lang
+                .label("Exit code unknown", "종료 코드 알 수 없음")
+                .into(),
+            Self::Unavailable(reason) => reason.message_in(lang),
+        }
+    }
+}
 impl fmt::Display for SessionEnd {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -95,6 +109,32 @@ pub enum StationError {
     GenerationExhausted,
 }
 impl StationError {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        let reason = match self {
+            Self::Unavailable(e) => e.message_in(lang),
+            Self::ManualUnavailable(reason) => reason.to_string(),
+            Self::BenchDataStale => lang
+                .label(
+                    "Cannot verify current bench state",
+                    "현재 벤치 상태를 확인할 수 없음",
+                )
+                .into(),
+            Self::BenchPending => lang
+                .label("Awaiting bench response", "벤치 요청의 응답을 기다리는 중")
+                .into(),
+            Self::SessionBusy => lang
+                .label("Engine session already open", "엔진 세션이 열려 있음")
+                .into(),
+            Self::GenerationExhausted => lang
+                .label("Session numbers exhausted", "세션 번호를 모두 사용함")
+                .into(),
+            Self::NoSession => lang
+                .label("No open engine session", "열린 엔진 세션 없음")
+                .into(),
+        };
+        hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+    }
+
     pub fn reason(&self) -> std::borrow::Cow<'_, str> {
         match self {
             Self::Unavailable(reason) => reason.to_string().into(),
@@ -112,15 +152,30 @@ impl fmt::Display for StationError {
         write!(f, "쓸 수 없음({})", self.reason())
     }
 }
+impl EngineUnavailable {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::NoPlace => lang
+                .label("Engine location unknown", "엔진 자리를 모름")
+                .into(),
+            Self::Missing { path } => hbs_schema::human_format!(
+                lang,
+                "Engine file missing: {}",
+                "엔진 파일이 없음: {}",
+                path.display()
+            ),
+            Self::SpawnFailed { path, detail } => hbs_schema::human_format!(
+                lang,
+                "Could not start engine: {}: {detail}",
+                "엔진을 띄울 수 없음: {}: {detail}",
+                path.display()
+            ),
+        }
+    }
+}
 impl fmt::Display for EngineUnavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoPlace => write!(f, "엔진 자리를 모름"),
-            Self::Missing { path } => write!(f, "엔진 파일이 없음: {}", path.display()),
-            Self::SpawnFailed { path, detail } => {
-                write!(f, "엔진을 띄울 수 없음: {}: {detail}", path.display())
-            }
-        }
+        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
     }
 }
 

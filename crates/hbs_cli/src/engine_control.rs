@@ -206,28 +206,46 @@ fn refusal(error: &CliError) -> c::RefusalData {
     }
 }
 
-fn error_message(error: &CliError) -> String {
+pub fn error_message_in(lang: hbs_schema::language::Language, error: &CliError) -> String {
     match error {
-        CliError::Input(hbs_files::InputError::DigestMismatch {
-            path,
-            expected,
-            actual,
-        }) => format!(
-            "hbs: {}: 다이제스트가 다르다: 기대 {}, 읽은 바이트 {}",
-            path.display(),
-            expected.hex(),
-            actual.hex()
+        CliError::ExpectedChain { detail } => hbs_schema::human_format!(
+            lang,
+            "hbs: Profile chain: Unavailable ({detail})",
+            "hbs: 프로필 사슬: 쓸 수 없음({detail})"
         ),
-        CliError::Input(error) => crate::text::input(error),
-        CliError::ExpectedChain { detail } => format!("hbs: 프로필 사슬: 쓸 수 없음({detail})"),
-        CliError::InputDigest { expected, actual } => format!(
+        CliError::InputDigest { expected, actual } => hbs_schema::human_format!(
+            lang,
+            "hbs: run input digest mismatch: expected {}, actual {}",
             "hbs: 실행 입력 다이제스트가 다르다: 기대 {}, 실제 {}",
             expected.as_str(),
             actual.as_str()
         ),
-        CliError::Control { detail } => format!("hbs: 엔진 제어: 쓸 수 없음({detail})"),
-        _ => format!("hbs: 실행 입력: 쓸 수 없음({error:?})"),
+        CliError::Control { detail } => hbs_schema::human_format!(
+            lang,
+            "hbs: Engine control: Unavailable ({detail})",
+            "hbs: 엔진 제어: 쓸 수 없음({detail})"
+        ),
+        _ => crate::text::bench_error_in(lang, error),
     }
+}
+fn error_message(error: &CliError) -> String {
+    error_message_in(crate::presentation::language(), error)
+}
+fn protocol_message(error: &CliError) -> String {
+    if let CliError::Input(hbs_files::InputError::DigestMismatch {
+        path,
+        expected,
+        actual,
+    }) = error
+    {
+        return format!(
+            "hbs: {}: 다이제스트가 다르다: 기대 {}, 읽은 바이트 {}",
+            path.display(),
+            expected.hex(),
+            actual.hex()
+        );
+    }
+    error_message_in(hbs_schema::language::Language::Korean, error)
 }
 
 struct Active {
@@ -317,7 +335,11 @@ pub(crate) fn finish_run(
                     folded.result.complete,
                 ),
                 Err(error) => {
-                    let _unreported = writeln!(diagnostics, "hbs: 기록: 쓸 수 없음({error:?})");
+                    let _unreported = writeln!(
+                        diagnostics,
+                        "{}",
+                        crate::text::store(&error, std::path::Path::new(crate::text::RECORD_FILE))
+                    );
                     (hbs_record::ExitCode::Unconfirmed as u8, false)
                 }
             };
@@ -333,7 +355,7 @@ pub(crate) fn finish_run(
             Err(error) => error,
             Ok(_) => failure("run returned without creating a folder"),
         };
-        let message = error_message(&error);
+        let message = protocol_message(&error);
         worker.rejected(error, message);
     }
 }
@@ -476,7 +498,10 @@ fn serve(
                     _ => {
                         crate::text::say(
                             err,
-                            "hbs: 엔진 제어: 쓸 수 없음(요청이나 알림이 아닌 메시지)",
+                            crate::presentation::label(
+                                "hbs: Engine control: Unavailable (message is neither a request nor a notification)",
+                                "hbs: 엔진 제어: 쓸 수 없음(요청이나 알림이 아닌 메시지)",
+                            ),
                         );
                         continue;
                     }
@@ -645,7 +670,7 @@ fn serve(
                                         &server,
                                         id,
                                         c::ErrorKind::InvalidRequest,
-                                        Some(error_message(&error)),
+                                        Some(protocol_message(&error)),
                                     )),
                                     Ok((start, debug)) => {
                                         let bridge = Arc::new(RunBridge::configured(debug));
@@ -728,7 +753,7 @@ fn serve(
                                                 &c::StartReply::NotStarted(c::NotStarted {
                                                     target,
                                                     reason: refusal(&error),
-                                                    message: error_message(&error),
+                                                    message: protocol_message(&error),
                                                 }),
                                             )),
                                         }
@@ -779,7 +804,11 @@ fn serve(
                             } else {
                                 crate::text::say(
                                     err,
-                                    &format!("hbs: 엔진 제어: 쓸 수 없음({})", message.raw()),
+                                    &crate::console_format!(
+                                        "hbs: Engine control: Unavailable ({})",
+                                        "hbs: 엔진 제어: 쓸 수 없음({})",
+                                        message.raw()
+                                    ),
                                 );
                             }
                             None
@@ -836,7 +865,11 @@ fn serve(
                         (_, None) => {
                             crate::text::say(
                                 err,
-                                &format!("hbs: 엔진 제어: 쓸 수 없음({})", message.raw()),
+                                &crate::console_format!(
+                                    "hbs: Engine control: Unavailable ({})",
+                                    "hbs: 엔진 제어: 쓸 수 없음({})",
+                                    message.raw()
+                                ),
                             );
                             None
                         }
@@ -865,7 +898,47 @@ fn serve(
                 None
             }
             Ready::Control(Some(event)) => {
-                crate::text::say(err, &format!("hbs: 엔진 제어: 쓸 수 없음({event:?})"));
+                let reason = match &event {
+                    Event::Fault(e) | Event::Ended(hbs_rpc::EndReason::Fault(e)) => {
+                        crate::console_format!(
+                            "Transport message: {} · {}",
+                            "통신 원문: {} · {}",
+                            e.operation,
+                            e.detail
+                        )
+                    }
+                    Event::Ended(hbs_rpc::EndReason::InputClosed) => {
+                        crate::presentation::label("Input closed", "입력 닫힘").into()
+                    }
+                    Event::Ended(hbs_rpc::EndReason::StdoutClosed) => {
+                        crate::presentation::label("Output closed", "출력 닫힘").into()
+                    }
+                    Event::Ended(hbs_rpc::EndReason::OwnerDropped) => crate::presentation::label(
+                        "The connection owner closed",
+                        "연결 소유자가 닫음",
+                    )
+                    .into(),
+                    Event::Stderr(data) => String::from_utf8_lossy(data).into_owned(),
+                    Event::StderrDropped(loss) => crate::console_format!(
+                        "Discarded stderr bytes: {}",
+                        "생략된 표준 오류 바이트: {}",
+                        loss.bytes
+                    ),
+                    Event::Dropped(loss) => crate::console_format!(
+                        "Discarded messages / faults: {} / {}",
+                        "생략된 메시지 / 오류: {} / {}",
+                        loss.messages,
+                        loss.faults
+                    ),
+                    Event::Message(m) => m.raw().to_owned(),
+                };
+                crate::text::say(
+                    err,
+                    &crate::console_format!(
+                        "hbs: Engine control: Unavailable ({reason})",
+                        "hbs: 엔진 제어: 쓸 수 없음({reason})"
+                    ),
+                );
                 let loss = if matches!(event, Event::Fault(ref error) if error.kind == hbs_rpc::ErrorKind::Write)
                 {
                     output_failed = true;

@@ -38,7 +38,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
     let script = hbs_script::parse(doc);
     for d in &script.diagnostics {
         let line = w.line(d.range.start);
-        w.fail(line, Reason::Syntax, &d.message);
+        w.fail(line, Reason::Syntax, d.message.as_str());
         if let Some(finding) = w.errors.last_mut() {
             finding.translated = d
                 .translation
@@ -96,7 +96,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
         }
     }
     for (line, c) in std::mem::take(&mut w.comments) {
-        w.fail(line, Reason::Structure, &c)
+        w.fail(line, Reason::Structure, c)
     }
     if !w.errors.is_empty() {
         w.errors.sort_by_key(|e| e.line);
@@ -107,7 +107,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
 }
 fn ascending(s: &str, last: &mut Option<u32>) -> Option<u32> {
     let v = s.parse::<u32>().ok()?;
-    if v.to_string() != s || last.is_some_and(|p| p >= v) {
+    if v == 0 || v.to_string() != s || last.is_some_and(|p| p >= v) {
         return None;
     }
     *last = Some(v);
@@ -121,7 +121,12 @@ impl Writer<'_> {
             .partition_point(|l| l.range.start <= start)
             .max(1)
     }
-    fn fail(&mut self, line: usize, why: Reason, msg: &str) {
+    fn fail(
+        &mut self,
+        line: usize,
+        why: Reason,
+        msg: impl Into<hbs_schema::language::LocalizedText>,
+    ) {
         let original = self
             .doc
             .lines()
@@ -147,14 +152,14 @@ impl Writer<'_> {
         }
         for n in &step.children {
             if let NodeKind::Within(w) = &n.kind {
-                if w.full.is_none() || step.children.len() != 1 || n.children.is_empty() {
+                if w.full.is_none() || step.children.len() != 1 || n.children.len() != 1 {
                     self.reject(n, Reason::Timing);
                     continue;
                 }
                 let ms = match values::duration(&w.length, self.reg) {
                     Ok(ms) => ms,
                     Err((r, s)) => {
-                        self.fail(self.line(n.range.start), r, &s);
+                        self.fail(self.line(n.range.start), r, s);
                         continue;
                     }
                 };
@@ -166,7 +171,7 @@ impl Writer<'_> {
                 {
                     Ok(v) => v.unwrap_or(0),
                     Err((r, s)) => {
-                        self.fail(self.line(n.range.start), r, &s);
+                        self.fail(self.line(n.range.start), r, s);
                         continue;
                     }
                 };
@@ -204,8 +209,8 @@ impl Writer<'_> {
             lines.push(c.strip_prefix(' ').unwrap_or(c).to_owned())
         }
         let description = lines.join("\n");
-        if description == "-" {
-            return Err((Reason::Structure, description));
+        if description == "-" || description.contains(['\n', '\r']) {
+            return Err((Reason::Structure, description.into()));
         }
         Ok(description)
     }
@@ -216,6 +221,9 @@ impl Writer<'_> {
         }
         match self.description(n).and_then(|description| {
             let (cmd, params) = self.fields(n, window)?;
+            if params.contains(['\n', '\r']) {
+                return Err((Reason::Structure, params.into()));
+            }
             Ok([
                 tc.to_string(),
                 slot.to_string(),
@@ -226,7 +234,7 @@ impl Writer<'_> {
             ])
         }) {
             Ok(f) => self.rows.push(cells::emit(&f)),
-            Err((r, msg)) => self.fail(self.line(n.range.start), r, &msg),
+            Err((r, msg)) => self.fail(self.line(n.range.start), r, msg),
         }
     }
     fn fields(
@@ -237,7 +245,7 @@ impl Writer<'_> {
         let bad = || {
             (
                 Reason::Structure,
-                self.doc.text(n.range).unwrap_or("").to_owned(),
+                self.doc.text(n.range).unwrap_or("").into(),
             )
         };
         match (&n.kind, window) {
@@ -264,7 +272,7 @@ impl Writer<'_> {
                     .reg
                     .csv_commands()
                     .named(&row.0)
-                    .map_err(|e| (e.into(), row.0.clone()))?;
+                    .map_err(|e| (e.into(), row.0.clone().into()))?;
                 let line = self.line(n.range.start);
                 let original = self
                     .doc
@@ -308,14 +316,11 @@ impl Writer<'_> {
                 let decl = device.reading(&reading.value).ok_or_else(bad)?;
                 let kind = if decl.class == hbs_catalog::ReadingClass::Event {
                     if delay != 0 {
-                        return Err((Reason::Timing, format!("{delay} ms")));
+                        return Err((Reason::Timing, format!("{delay} ms").into()));
                     }
                     CsvKind::Event
                 } else {
-                    if ms != delay {
-                        return Err((Reason::Timing, format!("{ms} ms")));
-                    }
-                    CsvKind::LevelEnd
+                    return Err((Reason::Timing, format!("{ms} ms").into()));
                 };
                 self.member_row(kind, &role.value, &reading.value, args, None, expected)
             }
@@ -381,6 +386,7 @@ impl Writer<'_> {
         {
             return Err((Reason::Params, missing.name.as_str().into()));
         }
+        values::omissions(map, |name| names.contains(name))?;
         self.used.insert(role.clone());
         Ok((map.names[0].clone(), kv.join(";")))
     }

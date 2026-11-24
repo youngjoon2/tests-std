@@ -158,7 +158,7 @@ impl Assembly {
         if let Some(shell) = self.shell.clone()
             && let Err(e) = shell.update(cx, |s, cx| s.activate_panel(id, true, w, cx))
         {
-            self.notice(NoticeLevel::Warning, e.to_string(), cx);
+            self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
     pub(super) fn assist_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {

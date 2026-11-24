@@ -205,7 +205,11 @@ impl CommandView {
             Ok(_) => {
                 self.patches.clear();
                 self.frame.state = hbs_workspace::DerivedState::Stale;
-                self.frame.message = Some(lang.label("Stale", "낡음").into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
                 Ok(())
             }

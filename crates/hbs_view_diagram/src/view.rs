@@ -291,7 +291,11 @@ impl DiagramView {
         };
         if analysis.key.revision != snapshot.revision {
             self.frame.state = DerivedState::Stale;
-            self.frame.message = Some(lang.label("Stale", "낡음").into());
+            self.frame.message = Some(
+                hbs_schema::language::StatusWord::Stale
+                    .label_with(lang.labels())
+                    .into(),
+            );
             cx.notify();
             return Ok(());
         }
@@ -595,7 +599,11 @@ impl DiagramView {
             AnalysisEvent::Stale { id } if *id == self.document => {
                 self.generation += 1;
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some(lang.label("Stale", "낡음").into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
             }
             _ => {}
@@ -613,7 +621,11 @@ impl DiagramView {
             DocumentEvent::Changed { id, .. } if *id == self.document => {
                 self.generation += 1;
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some(lang.label("Stale", "낡음").into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
             }
             DocumentEvent::Closed { id } if *id == self.document => {

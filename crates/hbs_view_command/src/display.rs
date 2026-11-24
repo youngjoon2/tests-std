@@ -3,10 +3,12 @@ use hbs_schema::{Severity, UnitTable, ValueType};
 
 pub(crate) fn severity(lang: hbs_ui::UiLanguage, value: Severity) -> &'static str {
     match value {
-        Severity::Error => lang.label("Problem", "문제"),
-        Severity::Warning => lang.label("Warning", "경고"),
-        Severity::Hint => lang.label("Hint", "힌트"),
-        Severity::Unresolved => lang.label("Unresolved", "풀리지 않음"),
+        Severity::Error => hbs_schema::language::StatusWord::Problem.label_with(lang.labels()),
+        Severity::Warning => hbs_schema::language::StatusWord::Warning.label_with(lang.labels()),
+        Severity::Hint => hbs_schema::language::StatusWord::Hint.label_with(lang.labels()),
+        Severity::Unresolved => {
+            hbs_schema::language::StatusWord::Unresolved.label_with(lang.labels())
+        }
     }
 }
 pub(crate) fn value(lang: hbs_ui::UiLanguage, value: &hbs_schema::Value) -> String {
@@ -30,21 +32,26 @@ pub(crate) fn limit(lang: hbs_ui::UiLanguage, limit: &hbs_plan::FieldLimit) -> S
             "{} · min {} ({}, {}) · max {} ({}, {}) · 정격 min {}",
             limit.kind.as_str(),
             limit.min.as_ref().map_or_else(
-                || lang.label("Unknown", "알 수 없음").to_owned(),
+                || hbs_schema::language::StatusWord::Unknown
+                    .label_with(lang.labels())
+                    .to_owned(),
                 ToString::to_string
             ),
-            limit
-                .min_from
-                .map_or(lang.label("Unknown", "알 수 없음"), |v| bound(lang, v)),
+            limit.min_from.map_or(
+                hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
+                |v| bound(lang, v)
+            ),
             limit
                 .min_origin
                 .as_deref()
-                .unwrap_or(lang.label("Unknown", "알 수 없음")),
+                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())),
             limit.max,
             bound(lang, limit.max_from),
             limit.origin,
             limit.rating_min.as_ref().map_or_else(
-                || lang.label("Unknown", "알 수 없음").to_owned(),
+                || hbs_schema::language::StatusWord::Unknown
+                    .label_with(lang.labels())
+                    .to_owned(),
                 ToString::to_string
             )
         ),

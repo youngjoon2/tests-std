@@ -657,7 +657,10 @@ fn only_a_listed_csv_map_contributes_verified_bytes_and_aliases_to_the_registry(
     write(&folder.join("csv-map.toml"), invalid);
     let changed = load();
     assert_ne!(changed.packs[0].digest.as_ref(), Some(&listed));
+    let declared = &changed.packs[0].problems;
+    assert!(declared.iter().any(|p| matches!(p,hbs_catalog::PartProblem::Findings{file,text,diagnostics} if file=="csv-map.toml" && diagnostics.iter().any(|d| d.kind.0=="csv-map" && text[d.range.start..d.range.end].contains("fixed:invented") && d.message_in(hbs_schema::language::Language::Korean).contains("잘못된 선언")))));
     let reg = Registry::build(changed, UnitTable::product());
+    assert!(reg.problems().iter().any(|p|matches!(p,hbs_catalog::RegistryProblem::Pack{problem:hbs_catalog::PartProblem::Findings{file,..},..} if file=="csv-map.toml")));
     assert!(!reg.csv_commands().errors().is_empty());
     assert!(reg.csv_commands().named("Wait").is_err());
     let example = include_bytes!("../../../../fixtures/s7/csv/example-map.toml");

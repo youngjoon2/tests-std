@@ -176,3 +176,48 @@ pub(crate) fn tree_of(file: &InputFile) -> Result<hbs_schema::Tree, ChainError> 
 fn boxed(excerpt: Option<Excerpt>) -> Option<Box<Excerpt>> {
     excerpt.map(Box::new)
 }
+
+impl ChainError {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::Input(e) => e.message_in(lang),
+            Self::Toml { path, error } => {
+                format!("{} · {}", path.display(), error.message_in(lang))
+            }
+            Self::NotText {
+                path, valid_up_to, ..
+            } => format!(
+                "{} · {}",
+                path.display(),
+                TomlError::InvalidUtf8 {
+                    valid_up_to: *valid_up_to
+                }
+                .message_in(lang)
+            ),
+            Self::Cycle { path, names, .. } => hbs_schema::human_format!(
+                lang,
+                "{} · profile inheritance cycle: {}",
+                "{} · 프로필 상속 순환: {}",
+                path.display(),
+                names.join(" → ")
+            ),
+            Self::TooDeep { path, limit, .. } => hbs_schema::human_format!(
+                lang,
+                "{} · profile chain exceeds {limit} layers",
+                "{} · 프로필 사슬 길이 한도 {limit} 초과",
+                path.display()
+            ),
+            Self::ExtendsForm { path, .. } => hbs_schema::human_format!(
+                lang,
+                "{} · extends requires a profile name",
+                "{} · extends에 프로필 이름 필요",
+                path.display()
+            ),
+            Self::LengthMismatch { expected, read } => hbs_schema::human_format!(
+                lang,
+                "Profile chain length: expected {expected}, read {read}",
+                "프로필 사슬 길이: 기대 {expected}, 읽은 값 {read}"
+            ),
+        }
+    }
+}

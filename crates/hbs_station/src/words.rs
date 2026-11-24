@@ -19,7 +19,10 @@ pub fn status_text_in<T: StatusWord>(
         Known::Known(v) => Cow::Borrowed(v.word_in(lang)),
         Known::Unrecognized(raw) => Cow::Owned(format!(
             "{} {raw}",
-            lang("Value unknown to this version ·", "이 버전이 모르는 값")
+            label(
+                lang,
+                hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+            )
         )),
     }
 }
@@ -27,17 +30,19 @@ pub fn status_text_in<T: StatusWord>(
 impl StatusWord for BenchPhase {
     fn word_in(&self, lang: hbs_engine_client::BenchLabels) -> &'static str {
         match self {
-            Self::Disarmed => lang("Disarmed", "무장 안 됨"),
-            Self::Armed => lang("Armed", "무장됨"),
-            Self::Running => lang("Running", "실행 중"),
-            Self::Paused => lang("Paused", "일시 정지"),
-            Self::MakingSafe => lang("Making safe", "안전화 중"),
-            Self::SafeConfirmed => lang("Safe (confirmed)", "안전(확인됨)"),
-            Self::SafeCommanded => lang(
-                "Safe state commanded (unverifiable)",
-                "안전 지령됨(확인 불가)",
+            Self::Disarmed => label(lang, hbs_schema::language::StatusWord::Disarmed),
+            Self::Armed => label(lang, hbs_schema::language::StatusWord::Armed),
+            Self::Running => label(lang, hbs_schema::language::StatusWord::Running),
+            Self::Paused => label(lang, hbs_schema::language::StatusWord::Paused),
+            Self::MakingSafe => label(lang, hbs_schema::language::StatusWord::MakingSafe),
+            Self::SafeConfirmed => label(lang, hbs_schema::language::StatusWord::SafeConfirmed),
+            Self::SafeCommanded => label(
+                lang,
+                hbs_schema::language::StatusWord::SafeStateCommandedUnverifiable,
             ),
-            Self::SafeUnconfirmed => lang("Safety unconfirmed", "안전 미확인"),
+            Self::SafeUnconfirmed => {
+                label(lang, hbs_schema::language::StatusWord::SafetyUnconfirmed)
+            }
         }
     }
 }
@@ -45,13 +50,13 @@ impl StatusWord for BenchPhase {
 impl StatusWord for DevicePhase {
     fn word_in(&self, lang: hbs_engine_client::BenchLabels) -> &'static str {
         match self {
-            Self::Disconnected => lang("Disconnected", "연결 안 됨"),
-            Self::Connecting => lang("Connecting", "연결 중"),
-            Self::Connected => lang("Connected", "연결됨"),
-            Self::Mismatch => lang("Identity mismatch", "신원 불일치"),
-            Self::Unverified => lang("Identity unverifiable", "신원 확인 불가"),
-            Self::NoResponse => lang("No response", "응답 없음"),
-            Self::Unknown => lang("State unknown", "상태 알 수 없음"),
+            Self::Disconnected => label(lang, hbs_schema::language::StatusWord::Disconnected),
+            Self::Connecting => label(lang, hbs_schema::language::StatusWord::Connecting),
+            Self::Connected => label(lang, hbs_schema::language::StatusWord::Connected),
+            Self::Mismatch => label(lang, hbs_schema::language::StatusWord::IdentityMismatch),
+            Self::Unverified => label(lang, hbs_schema::language::StatusWord::IdentityUnverifiable),
+            Self::NoResponse => label(lang, hbs_schema::language::StatusWord::NoResponse),
+            Self::Unknown => label(lang, hbs_schema::language::StatusWord::StateUnknown),
         }
     }
 }
@@ -59,10 +64,10 @@ impl StatusWord for DevicePhase {
 impl StatusWord for DeviceIdentity {
     fn word_in(&self, lang: hbs_engine_client::BenchLabels) -> &'static str {
         match self {
-            Self::Matched => lang("Match", "일치"),
-            Self::Undeclared => lang("No declaration", "선언 없음"),
-            Self::Unverifiable => lang("Cannot verify", "확인할 수 없음"),
-            Self::Mismatched => lang("Mismatch", "불일치"),
+            Self::Matched => label(lang, hbs_schema::language::StatusWord::Match),
+            Self::Undeclared => label(lang, hbs_schema::language::StatusWord::NoDeclaration),
+            Self::Unverifiable => label(lang, hbs_schema::language::StatusWord::CannotVerify),
+            Self::Mismatched => label(lang, hbs_schema::language::StatusWord::Mismatch),
         }
     }
 }
@@ -70,12 +75,23 @@ impl StatusWord for DeviceIdentity {
 impl StatusWord for ChannelOutcome {
     fn word_in(&self, lang: hbs_engine_client::BenchLabels) -> &'static str {
         match self {
-            Self::Confirmed => lang("Confirmed", "확인됨"),
-            Self::Commanded => lang("Commanded (unverifiable)", "지령됨(확인 불가)"),
-            Self::Failed => lang("Failed", "실패"),
-            Self::Unknown => lang("Unknown", "알 수 없음"),
+            Self::Confirmed => label(lang, hbs_schema::language::StatusWord::Confirmed),
+            Self::Commanded => label(
+                lang,
+                hbs_schema::language::StatusWord::CommandedUnverifiable,
+            ),
+            Self::Failed => label(lang, hbs_schema::language::StatusWord::Failed),
+            Self::Unknown => label(lang, hbs_schema::language::StatusWord::Unknown),
         }
     }
+}
+
+pub(super) fn label(
+    lang: hbs_engine_client::BenchLabels,
+    word: hbs_schema::language::StatusWord,
+) -> &'static str {
+    let phrase = word.phrase();
+    lang(phrase.english, phrase.korean)
 }
 
 #[cfg(test)]

@@ -88,7 +88,7 @@ impl Assembly {
             s.open_dialog(self.fixed.author_dialog.clone(), view.clone(), w, cx)
         }) {
             Ok(()) => self.author = Some((view, subscription)),
-            Err(e) => self.notice(crate::NoticeLevel::Warning, e.to_string(), cx),
+            Err(e) => self.error_notice(crate::NoticeLevel::Warning, &e, cx),
         }
     }
 }

@@ -391,8 +391,37 @@ fn pack_part(
         descriptors,
     );
     let csv_map = bytes_of("csv-map.toml").map(|file| {
-        let tree = parse_toml(&file.bytes).map_err(|err| format!("csv-map.toml: {err:?}"))?;
-        hbs_catalog::decode_csv_map(&tree)
+        let decoded = match parse_toml(&file.bytes) {
+            Ok(tree) => hbs_catalog::decode_csv_map(&tree),
+            Err(TomlError::InvalidUtf8 { valid_up_to }) => Err(hbs_catalog::csv_diagnostic(
+                hbs_text::ByteRange {
+                    start: valid_up_to,
+                    end: valid_up_to,
+                },
+                hbs_schema::human_text!(
+                    "Invalid UTF-8 at byte {valid_up_to}",
+                    "{valid_up_to}바이트째 UTF-8 오류"
+                ),
+            )),
+            Err(TomlError::Syntax { range, detail, .. }) => Err(hbs_catalog::csv_diagnostic(
+                range.unwrap_or(hbs_text::ByteRange { start: 0, end: 0 }),
+                hbs_schema::human_text!(
+                    "TOML parser message · {detail}",
+                    "TOML 해석기 원문 · {detail}"
+                ),
+            )),
+        };
+        if let Err(diagnostic) = &decoded {
+            part.problems.push(PartProblem::Findings {
+                file: "csv-map.toml".into(),
+                diagnostics: vec![diagnostic.as_ref().clone()],
+                text: String::from_utf8_lossy(&file.bytes).into_owned(),
+            });
+        }
+        hbs_catalog::CsvMapFile {
+            declarations: decoded,
+            text: String::from_utf8_lossy(&file.bytes).into_owned(),
+        }
     });
     let mut declaration = manifest_part(manifest, &found.manifest.bytes);
     declaration.csv_map = csv_map;

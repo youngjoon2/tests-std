@@ -36,7 +36,7 @@ impl Rows {
             self.push(
                 None,
                 id(&["energize", bench, device, endpoint, channel, role]),
-                lang.label("May still be energized", "통전 가능성 남음"),
+                hbs_schema::language::StatusWord::MayStillBeEnergized.label_with(lang.labels()),
                 hbs_ui::ui_format!(lang, "Bench {bench} · Device {device} · Endpoint {endpoint} · Channel {channel} · Role {role}", "벤치 {bench} · 장비 {device} · 끝점 {endpoint} · 채널 {channel} · 역할 {role}"
                 ),
                 None,
@@ -78,7 +78,9 @@ impl Rows {
                 .as_deref()
                 .unwrap_or(lang.label("No wiring", "배선 없음")),
             c.outcome.as_ref().map_or_else(
-                || lang.label("Unknown", "알 수 없음").into(),
+                || hbs_schema::language::StatusWord::Unknown
+                    .label_with(lang.labels())
+                    .into(),
                 |o| status_text_in(crate::bench_labels(lang), o)
             )
         );

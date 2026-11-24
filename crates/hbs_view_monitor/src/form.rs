@@ -404,10 +404,10 @@ impl MonitorPanel {
                 r.number,
                 match &r.outcome {
                     Known::Known(v) => hbs_ui::debug_display::manual_outcome(v.as_str()),
-                    Known::Unrecognized(raw) => hbs_ui::ui_format!(
-                        lang,
-                        "Value unknown to this version · {raw}",
-                        "이 버전이 모르는 값 {raw}"
+                    Known::Unrecognized(raw) => format!(
+                        "{} {raw}",
+                        hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                            .label_with(lang.labels())
                     ),
                 },
                 r.detail
@@ -477,7 +477,7 @@ impl MonitorPanel {
         toolbar = toolbar.child(
             Button::new(
                 "manual-direct",
-                lang.label("Manual session limit", "수동 세션 한계"),
+                hbs_schema::language::StatusWord::ManualSessionLimit.label_with(lang.labels()),
                 &f.focus[3],
                 self.look.clone(),
             )

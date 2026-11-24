@@ -45,10 +45,16 @@ fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm) -> Fields {
         .enumerate()
         .map(|(i, f)| {
             let origin = match &f.state {
-                BenchFieldState::Written => lang.label("Bench file", "벤치 파일").into(),
+                BenchFieldState::Written => hbs_schema::language::StatusWord::BenchFile
+                    .label_with(lang.labels())
+                    .into(),
                 BenchFieldState::Default => lang.label("Driver default", "드라이버 기본값").into(),
-                BenchFieldState::Missing => lang.label("Unset", "설정 안 함").into(),
-                BenchFieldState::Undeclared => lang.label("No declaration", "선언 없음").into(),
+                BenchFieldState::Missing => hbs_schema::language::StatusWord::Unset
+                    .label_with(lang.labels())
+                    .into(),
+                BenchFieldState::Undeclared => hbs_schema::language::StatusWord::NoDeclaration
+                    .label_with(lang.labels())
+                    .into(),
                 BenchFieldState::Invalid(reason) => {
                     hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
                 }
@@ -262,7 +268,15 @@ impl BenchEditor {
         };
         let ready = ready.clone();
         let work = cx.background_spawn(async move {
-            BenchForm::read(doc, &ready).map(|form| {
+            BenchForm::read(
+                doc,
+                &ready,
+                lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                ),
+            )
+            .map(|form| {
                 let rows = prepare(lang, &form);
                 (form, rows)
             })
@@ -400,7 +414,16 @@ impl BenchEditor {
                             )
                         })
                         .map(|_| ())
-                        .map_err(|e| hbs_workspace::edit_failure_text(&e).to_owned())
+                        .map_err(|e| {
+                            hbs_workspace::edit_failure_text_in(
+                                &e,
+                                lang.select(
+                                    hbs_workspace::Language::English,
+                                    hbs_workspace::Language::Korean,
+                                ),
+                            )
+                            .to_owned()
+                        })
                 });
                 this.message = result.err().map(Into::into);
                 cx.notify();
@@ -449,18 +472,31 @@ impl Render for BenchEditor {
                             if !this.writable(cx) {
                                 return;
                             }
-                            let result =
-                                this.documents.update(cx, |d, cx| match i {
-                                    1 => d.undo(this.id, cx).map(|_| ()).map_err(|e| {
-                                        hbs_workspace::edit_failure_text(&e).to_owned()
-                                    }),
-                                    2 => d.redo(this.id, cx).map(|_| ()).map_err(|e| {
-                                        hbs_workspace::edit_failure_text(&e).to_owned()
-                                    }),
-                                    _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
-                                        hbs_workspace::document_words::save_cause_text(&e)
-                                    }),
-                                });
+                            let result = this.documents.update(cx, |d, cx| match i {
+                                1 => d.undo(this.id, cx).map(|_| ()).map_err(|e| {
+                                    hbs_workspace::edit_failure_text_in(
+                                        &e,
+                                        lang.select(
+                                            hbs_workspace::Language::English,
+                                            hbs_workspace::Language::Korean,
+                                        ),
+                                    )
+                                    .to_owned()
+                                }),
+                                2 => d.redo(this.id, cx).map(|_| ()).map_err(|e| {
+                                    hbs_workspace::edit_failure_text_in(
+                                        &e,
+                                        lang.select(
+                                            hbs_workspace::Language::English,
+                                            hbs_workspace::Language::Korean,
+                                        ),
+                                    )
+                                    .to_owned()
+                                }),
+                                _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
+                                    hbs_workspace::document_words::save_cause_text(&e)
+                                }),
+                            });
                             this.message = result.err().map(Into::into);
                             cx.notify();
                         });

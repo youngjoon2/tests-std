@@ -132,7 +132,9 @@ pub(crate) fn build(
             rows.push(metadata(
                 format!(
                     "{label}: {}",
-                    value.unwrap_or(lang.label("Not provided", "제공 안 됨"))
+                    value.unwrap_or(
+                        hbs_schema::language::StatusWord::NotProvided.label_with(lang.labels())
+                    )
                 ),
                 value.is_some(),
             ));
@@ -162,10 +164,9 @@ pub(crate) fn build(
                     "{} · {} · {}",
                     param.name.as_str(),
                     crate::display::value_type(&param.value_type, &answer.units),
-                    param
-                        .help
-                        .as_deref()
-                        .unwrap_or(lang.label("Not provided", "제공 안 됨"))
+                    param.help.as_deref().unwrap_or(
+                        hbs_schema::language::StatusWord::NotProvided.label_with(lang.labels())
+                    )
                 ),
                 param.help.is_some(),
             ));
@@ -191,7 +192,9 @@ pub(crate) fn build(
     let vendor = matches!(&answer.value, Ok(PlanAnswer::Resolved(form)) if form.vendor_specific);
     if vendor {
         rows.push(Row::Status(
-            lang.label("Vendor-specific", "벤더 고유").into(),
+            hbs_schema::language::StatusWord::VendorSpecific
+                .label_with(lang.labels())
+                .into(),
             hbs_ui::icons::Icon::Info,
             hbs_ui::StatusTone::Info,
         ));
@@ -199,7 +202,9 @@ pub(crate) fn build(
     rows.push(Row::Text(lang.label("Argument form", "인자 폼").into()));
     if matches!(answer.value, Ok(PlanAnswer::Unresolved { .. })) {
         rows.push(Row::Status(
-            lang.label("Unresolved", "풀리지 않음").into(),
+            hbs_schema::language::StatusWord::Unresolved
+                .label_with(lang.labels())
+                .into(),
             hbs_ui::icons::Icon::Error,
             hbs_ui::StatusTone::Error,
         ));
@@ -241,7 +246,9 @@ pub(crate) fn build(
                         "Declared range: {} · Limit: {}",
                         "선언 범위: {} · 한계: {}",
                         range.declared.as_ref().map_or_else(
-                            || lang.label("Not provided", "제공 안 됨").to_owned(),
+                            || hbs_schema::language::StatusWord::NotProvided
+                                .label_with(lang.labels())
+                                .to_owned(),
                             |(low, high)| format!(
                                 "{} .. {}",
                                 crate::display::value(lang, low),
@@ -267,7 +274,9 @@ pub(crate) fn build(
                         lang.label("No", "아니요")
                     },
                     field.default.as_ref().map_or_else(
-                        || lang.label("Not provided", "제공 안 됨").to_owned(),
+                        || hbs_schema::language::StatusWord::NotProvided
+                            .label_with(lang.labels())
+                            .to_owned(),
                         |v| crate::display::value(lang, v)
                     )
                 )

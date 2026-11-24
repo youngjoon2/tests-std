@@ -158,6 +158,42 @@ pub enum StateError {
     RegionSize(Region),
     EmptyPanelId(Region),
 }
+impl StateError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        let region = |r: &Region| match r {
+            Region::Left => lang.label("left", "왼쪽"),
+            Region::Right => lang.label("right", "오른쪽"),
+            Region::Auxiliary => lang.label("auxiliary", "보조"),
+            Region::Center => lang.label("center", "가운데"),
+            Region::Bottom => lang.label("bottom", "아래"),
+        };
+        match self {
+            Self::Version(v) => hbs_ui::ui_format!(
+                lang,
+                "Unsupported layout version {v}",
+                "지원하지 않는 배치 판 {v}"
+            ),
+            Self::WindowBounds => lang
+                .label(
+                    "Window bounds must be finite and at least 400 by 320 DIP",
+                    "창 크기는 유한하고 400 × 320 DIP 이상이어야 함",
+                )
+                .into(),
+            Self::RegionSize(r) => hbs_ui::ui_format!(
+                lang,
+                "Invalid preferred size for {} region",
+                "{} 영역 기본 크기 오류",
+                region(r)
+            ),
+            Self::EmptyPanelId(r) => hbs_ui::ui_format!(
+                lang,
+                "Active panel ID is empty in {} region",
+                "{} 영역의 활성 패널 ID가 비어 있음",
+                region(r)
+            ),
+        }
+    }
+}
 impl fmt::Display for StateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

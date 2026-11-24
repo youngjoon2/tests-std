@@ -169,6 +169,11 @@ pub fn command_language(
     args: &[OsString],
 ) -> Result<(hbs_schema::language::Language, &[OsString]), UsageError> {
     if args.first().is_none_or(|a| a != "--lang") {
+        if args.iter().any(|a| a == "--lang") {
+            return Err(UsageError::Unknown {
+                argument: "--lang".into(),
+            });
+        }
         return Ok((hbs_schema::language::Language::English, args));
     }
     let raw = args
@@ -180,7 +185,7 @@ pub fn command_language(
             argument: raw.clone(),
         }
     })?;
-    if args.get(2).is_some_and(|a| a == "--lang") {
+    if args[2..].iter().any(|a| a == "--lang") {
         return Err(UsageError::Repeated { option: "--lang" });
     }
     Ok((selected, &args[2..]))

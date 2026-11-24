@@ -338,9 +338,25 @@ impl ConversationSnapshot {
                     Caption::new("Transport error", "통신 오류"),
                     error.to_string(),
                 ),
-                acp::TransportEvent::Ended(reason) => self.row(
+                acp::TransportEvent::Ended(reason) => self.host_row(
                     Caption::new("Connection closed", "연결 종료"),
-                    format!("{reason:?}"),
+                    match reason {
+                        acp::EndReason::StdoutClosed => super::HostMessage::new(Caption::new(
+                            "Agent output closed",
+                            "에이전트 출력 닫힘",
+                        )),
+                        acp::EndReason::InputClosed => {
+                            super::HostMessage::new(Caption::new("Input closed", "입력 닫힘"))
+                        }
+                        acp::EndReason::OwnerDropped => super::HostMessage::new(Caption::new(
+                            "Connection owner closed",
+                            "연결 소유자가 닫음",
+                        )),
+                        acp::EndReason::Fault(e) => super::HostMessage::detail(
+                            Caption::new("Transport message", "통신 원문"),
+                            &format!("{} · {}", e.operation, e.detail),
+                        ),
+                    },
                 ),
                 acp::TransportEvent::StderrDropped(loss) => self.row(
                     Caption::new("Omitted stderr bytes", "생략된 표준 오류 바이트"),

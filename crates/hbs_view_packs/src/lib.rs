@@ -29,14 +29,24 @@ struct Item {
 }
 fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
     match s {
-        PackState::Product => lang.label("Product location (verified)", "제품 자리(확인됨)"),
-        PackState::ProductUnverified => {
-            lang.label("Product location (unverified)", "제품 자리(미검증)")
+        PackState::Product => {
+            hbs_schema::language::StatusWord::ProductLocationVerified.label_with(lang.labels())
         }
-        PackState::Development => lang.label("In development", "개발 중"),
-        PackState::Changed => lang.label("Changed since approval", "허용 뒤 바뀜"),
-        PackState::NotEnabled => lang.label("Not permitted", "허용 안 됨"),
-        PackState::Enabled => lang.label("Explicitly permitted", "명시 허용"),
+        PackState::ProductUnverified => {
+            hbs_schema::language::StatusWord::ProductLocationUnverified.label_with(lang.labels())
+        }
+        PackState::Development => {
+            hbs_schema::language::StatusWord::InDevelopment.label_with(lang.labels())
+        }
+        PackState::Changed => {
+            hbs_schema::language::StatusWord::ChangedSinceApproval.label_with(lang.labels())
+        }
+        PackState::NotEnabled => {
+            hbs_schema::language::StatusWord::NotPermitted.label_with(lang.labels())
+        }
+        PackState::Enabled => {
+            hbs_schema::language::StatusWord::ExplicitlyPermitted.label_with(lang.labels())
+        }
     }
 }
 fn place_name(lang: hbs_ui::UiLanguage, place: PackPlace) -> &'static str {

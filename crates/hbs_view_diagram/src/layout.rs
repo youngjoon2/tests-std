@@ -109,8 +109,11 @@ impl Layout {
         let mut added = 0;
         for line in unresolved {
             if let Some(&index) = self.lines.get(&line) {
-                self.nodes[index].chain.detail =
-                    Some(lang.label("Unresolved", "풀리지 않음").into());
+                self.nodes[index].chain.detail = Some(
+                    hbs_schema::language::StatusWord::Unresolved
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 self.nodes[index].chain.icon = Some(hbs_ui::icons::Icon::Error);
                 continue;
             }
@@ -141,7 +144,11 @@ impl Layout {
                     source,
                     step: None,
                     label: self.raw(&source, text).into(),
-                    detail: Some(lang.label("Unresolved", "풀리지 않음").into()),
+                    detail: Some(
+                        hbs_schema::language::StatusWord::Unresolved
+                            .label_with(lang.labels())
+                            .into(),
+                    ),
                     icon: Some(hbs_ui::icons::Icon::Error),
                     depth: parent.map_or(0, |i| self.nodes[i].chain.depth + 1),
                     foldable: false,
@@ -328,7 +335,7 @@ impl Layout {
                 other => {
                     self.nodes[i].chain.label = hbs_ui::ui_format!(
                         lang,
-                        "Value unknown to this version · {other:?}",
+                        "Value unknown to this version {other:?}",
                         "이 버전이 모르는 값 {other:?}"
                     )
                     .into()

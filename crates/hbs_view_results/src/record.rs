@@ -247,7 +247,7 @@ pub(crate) fn read(
     ));
     if r.manual_intervention() {
         builder.items.push(Item::new(
-            lang.label("Manual intervention", "수동 개입"),
+            hbs_schema::language::StatusWord::ManualIntervention.label_with(lang.labels()),
             Icon::Warning,
         ));
     }
@@ -330,11 +330,11 @@ pub(crate) fn read(
         ));
     }
     if let Some(arm) = &r.result().arm_refusal {
-        let reason = arm
-            .reason
-            .as_ref()
-            .map(words::detail)
-            .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into());
+        let reason = arm.reason.as_ref().map(words::detail).unwrap_or_else(|| {
+            hbs_schema::language::StatusWord::Unknown
+                .label_with(lang.labels())
+                .into()
+        });
         builder.items.push(Item::new(
             hbs_ui::ui_format!(
                 lang,
@@ -380,18 +380,21 @@ pub(crate) fn read(
                 builder.line(l, rounds.get(&l.step).map(AsRef::as_ref).unwrap_or(&[]));
             }
             for (flag, word) in [
-                (test.setup_failed, lang.label("Setup failed", "준비 실패")),
+                (
+                    test.setup_failed,
+                    hbs_schema::language::StatusWord::SetupFailed.label_with(lang.labels()),
+                ),
                 (
                     test.cleanup_failed,
-                    lang.label("Teardown failed", "정리 실패"),
+                    hbs_schema::language::StatusWord::TeardownFailed.label_with(lang.labels()),
                 ),
                 (
                     test.engine_released,
-                    lang.label("Released by engine", "엔진이 해제"),
+                    hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels()),
                 ),
                 (
                     test.file_setup_failed,
-                    lang.label("File setup failed", "파일 준비 실패"),
+                    hbs_schema::language::StatusWord::FileSetupFailed.label_with(lang.labels()),
                 ),
             ] {
                 if flag {
@@ -408,12 +411,15 @@ pub(crate) fn read(
             for (flag, word) in [
                 (
                     f.setup_failed,
-                    lang.label("File setup failed", "파일 준비 실패"),
+                    hbs_schema::language::StatusWord::FileSetupFailed.label_with(lang.labels()),
                 ),
-                (f.cleanup_failed, lang.label("Teardown failed", "정리 실패")),
+                (
+                    f.cleanup_failed,
+                    hbs_schema::language::StatusWord::TeardownFailed.label_with(lang.labels()),
+                ),
                 (
                     f.engine_released,
-                    lang.label("Released by engine", "엔진이 해제"),
+                    hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels()),
                 ),
             ] {
                 if flag {
@@ -468,7 +474,7 @@ pub(crate) fn read(
             d.items
                 .map(|n| n.to_string())
                 .as_deref()
-                .unwrap_or(lang.label("Unknown", "알 수 없음"))
+                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()))
         );
         if let Some(detail) = &d.detail {
             label.push_str(&format!(" · {}", words::detail(detail)));
@@ -485,7 +491,13 @@ pub(crate) fn read(
             for issue in a.issues.iter() {
                 let mismatch =
                     lang.label("Attachment does not match the record", ATTACHMENT_MISMATCH);
-                let text = format!("{mismatch} · {issue}");
+                let text = format!(
+                    "{mismatch} · {}",
+                    issue.text(lang.select(
+                        hbs_schema::language::Language::English,
+                        hbs_schema::language::Language::Korean
+                    ))
+                );
                 notices.push(Arc::from(text.as_str()));
                 builder.items.push(Item::new(text, Icon::Warning));
             }
@@ -503,8 +515,26 @@ pub(crate) fn read(
                     ),
                     Icon::Info,
                 ),
-                Err(error) if !line.raw.ends_with(b"\n") => (error.to_string(), Icon::Warning),
-                Err(error) => (format!("{error} · {}", raw_text(&line.raw)), Icon::Warning),
+                Err(error) if !line.raw.ends_with(b"\n") => (
+                    error
+                        .text(lang.select(
+                            hbs_schema::language::Language::English,
+                            hbs_schema::language::Language::Korean,
+                        ))
+                        .to_owned(),
+                    Icon::Warning,
+                ),
+                Err(error) => (
+                    format!(
+                        "{} · {}",
+                        error.text(lang.select(
+                            hbs_schema::language::Language::English,
+                            hbs_schema::language::Language::Korean
+                        )),
+                        raw_text(&line.raw)
+                    ),
+                    Icon::Warning,
+                ),
             };
             if line.event.is_err() || !a.issues.is_empty() {
                 notices.push(Arc::from(label.as_str()));

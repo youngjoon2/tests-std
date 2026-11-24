@@ -1,4 +1,4 @@
 ﻿  # comment
 
-TC#,Sequence,Command,Params,Timeout,Description
+TC#,Sequence,Command,Params,WindowTime,Description
 1,2,Example,"a=""v;z=1"";b=;c=0;d=false",-,곁글

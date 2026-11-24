@@ -20,7 +20,7 @@ pub enum FileError {
 impl FileError {
     pub fn message(&self, lang: crate::Language) -> String {
         match self {
-            Self::Limit(e) => format!("{} · {e}", lang.label("File limit", "파일 한도")),
+            Self::Limit(e) => e.message_in(lang),
             Self::Registry => lang
                 .label(
                     "Unavailable (registry not ready)",
@@ -33,25 +33,7 @@ impl FileError {
                     "테스트 .hbt 또는 CSV 파일을 고르세요",
                 )
                 .into(),
-            Self::Read(hbs_files::InputError::Read { path, detail }) => format!(
-                "{} · {} · {detail}",
-                lang.label("Could not read the file", "파일을 읽을 수 없음"),
-                path.display()
-            ),
-            Self::Read(hbs_files::InputError::PathForm { text }) => {
-                format!("{} · {text}", lang.label("Invalid path", "경로 형식 오류"))
-            }
-            Self::Read(hbs_files::InputError::DigestMismatch {
-                path,
-                expected,
-                actual,
-            }) => format!(
-                "{} · {} · {} / {}",
-                lang.label("Input digest mismatch", "입력 해시 불일치"),
-                path.display(),
-                expected.as_str(),
-                actual.as_str()
-            ),
+            Self::Read(e) => e.message_in(lang),
             Self::Text(hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }) => {
                 hbs_schema::human_format!(
                     lang,
@@ -84,8 +66,19 @@ pub fn read(
     registry: Option<&Registry>,
 ) -> Result<(Vec<u8>, bool), FileError> {
     let from = format(path).ok_or(FileError::Format)?;
-    let input = hbs_files::read_input_limited(path, None, hbs_files::InputClass::Test.limits())
-        .map_err(FileError::Read)?;
+    let input =
+        hbs_files::read_limited_exact(path, hbs_files::InputClass::Test.limits()).map_err(|e| {
+            match e
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<hbs_files::InputLimitExceeded>())
+            {
+                Some(limit) => FileError::Limit(limit.clone()),
+                None => FileError::Read(hbs_files::InputError::Read {
+                    path: path.to_owned(),
+                    detail: e.to_string(),
+                }),
+            }
+        })?;
     if from == to {
         return Ok((input.bytes, false));
     }

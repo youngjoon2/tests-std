@@ -51,16 +51,15 @@ fn known<T>(
 ) -> String {
     match value {
         Known::Known(v) => word(v).to_string(),
-        Known::Unrecognized(raw) => hbs_ui::ui_format!(
-            lang,
-            "Value unknown to this version · {raw}",
-            "이 버전이 모르는 값 {raw}"
+        Known::Unrecognized(raw) => format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
     }
 }
 fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
     match c {
-        ClockName::Engine => lang.label("Engine", "엔진"),
+        ClockName::Engine => hbs_schema::language::StatusWord::Engine.label_with(lang.labels()),
         ClockName::Virtual => lang.label("Virtual", "가상"),
         ClockName::Adapter => lang.label("Adapter", "어댑터"),
         ClockName::Device => lang.label("Device", "장비"),
@@ -68,7 +67,9 @@ fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
 }
 fn value(lang: hbs_ui::UiLanguage, value: Option<&V>) -> String {
     match value {
-        None => lang.label("Unknown", "알 수 없음").into(),
+        None => hbs_schema::language::StatusWord::Unknown
+            .label_with(lang.labels())
+            .into(),
         Some(V::Text(s)) => s.clone(),
         Some(V::Integer(n)) => n.to_string(),
         Some(V::Quantity { value, unit }) => format!("{value} {unit}"),
@@ -83,7 +84,7 @@ fn value(lang: hbs_ui::UiLanguage, value: Option<&V>) -> String {
         Some(V::Unrecognized { kind, raw }) => {
             hbs_ui::ui_format!(
                 lang,
-                "Value unknown to this version · {kind} · {}",
+                "Value unknown to this version {kind} · {}",
                 "이 버전이 모르는 값 {kind} · {}",
                 raw.get()
             )
@@ -92,12 +93,18 @@ fn value(lang: hbs_ui::UiLanguage, value: Option<&V>) -> String {
 }
 fn origin(lang: hbs_ui::UiLanguage, o: &Origin) -> &'static str {
     match o {
-        Origin::Measured => lang.label("Measurement", "측정"),
-        Origin::Commanded => lang.label("Commanded", "지령"),
-        Origin::CommandedUnconfirmed => lang.label("Commanded (unconfirmed)", "지령(미확인)"),
-        Origin::Acknowledged => lang.label("Acknowledged", "응답 확인"),
-        Origin::SetpointReadback => lang.label("Setpoint readback", "설정값 되읽기"),
-        Origin::Unknown => lang.label("Unknown", "알 수 없음"),
+        Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
+        Origin::Commanded => hbs_schema::language::StatusWord::Commanded.label_with(lang.labels()),
+        Origin::CommandedUnconfirmed => {
+            hbs_schema::language::StatusWord::CommandedUnconfirmed.label_with(lang.labels())
+        }
+        Origin::Acknowledged => {
+            hbs_schema::language::StatusWord::Acknowledged.label_with(lang.labels())
+        }
+        Origin::SetpointReadback => {
+            hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
+        }
+        Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
 }
 fn level(r: &MonitorReading) -> Option<(String, f64)> {
@@ -138,8 +145,12 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             }
             entry.last_batch = batch.sequence;
             let mut src = known(lang, &r.source, |s| match s {
-                Source::Bench => lang.label("Bench driver", "벤치 드라이버"),
-                Source::Simulated => lang.label("Simulation", "시뮬레이션"),
+                Source::Bench => {
+                    hbs_schema::language::StatusWord::BenchDriver.label_with(lang.labels())
+                }
+                Source::Simulated => {
+                    hbs_schema::language::StatusWord::Simulation.label_with(lang.labels())
+                }
             });
             if r.source == Known::Known(Source::Bench) {
                 src.push_str(" · ");
@@ -153,7 +164,11 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 _ => None,
             }
             .map_or_else(
-                || lang.label("Unknown", "알 수 없음").into(),
+                || {
+                    hbs_schema::language::StatusWord::Unknown
+                        .label_with(lang.labels())
+                        .into()
+                },
                 |n| format!("{} ns", n.0),
             );
             let interval = r.interval.map_or_else(
@@ -162,7 +177,9 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                     format!(
                         "{}..{} ns",
                         t.earliest.map_or_else(
-                            || lang.label("Unknown", "알 수 없음").into(),
+                            || hbs_schema::language::StatusWord::Unknown
+                                .label_with(lang.labels())
+                                .into(),
                             |n| n.0.to_string()
                         ),
                         t.latest.0
@@ -207,7 +224,8 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             use hbs_station::monitor::MonitorIssueKind as I;
             let title = known(lang, &issue.kind, |k| match k {
                 I::ReadUnavailable => lang.label("No reading", "읽기 결과 없음"),
-                I::RawItem => lang.label("Value unknown to this version", "이 버전이 모르는 값"),
+                I::RawItem => hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                    .label_with(lang.labels()),
                 I::UnknownStream => lang.label(
                     "Subscription role or reading unknown",
                     "구독의 역할·읽기 알 수 없음",

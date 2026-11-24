@@ -117,27 +117,82 @@ impl Why {
 
     /// `<까닭>` of a fault line (`hbs_cli.md` 8.5). `sim_reply` is the limit a deadline names.
     pub fn reason(&self, sim_reply: Duration) -> String {
+        self.reason_in(sim_reply, hbs_schema::language::Language::Korean)
+    }
+    pub fn reason_in(&self, sim_reply: Duration, lang: hbs_schema::language::Language) -> String {
         match self {
-            Why::StdoutClosed => "출력이 닫혔다".to_owned(),
-            Why::PipeReadFailed(text) => format!("출력을 읽지 못했다: {text}"),
-            Why::PipeWriteFailed(text) => format!("입력에 쓰지 못했다: {text}"),
-            Why::ConnectionFault(text) => format!("연결이 고장으로 끝났다: {text}"),
-            Why::OwnerDropped => "호스트가 연결을 놓았다".to_owned(),
-            Why::InputClosed => "입력이 닫혔다".to_owned(),
-            Why::Deadline => format!("{} 안에 답이 없다", millis(sim_reply)),
-            Why::NotUnderstood(text) => format!("알아듣지 못한 답: {text}"),
-            Why::Transport(text) => format!("요청을 보내지 못했다: {text}"),
-            Why::Unencodable(text) => format!("보낼 수 없는 인자: {text}"),
-            Why::SubscriptionUnknown(text) => format!("모르는 구독의 메시지: {text}"),
-            Why::CreditExceeded(text) => format!("credit 없이 보낸 메시지: {text}"),
+            Why::StdoutClosed => lang.label("Output closed", "출력이 닫혔다").to_owned(),
+            Why::PipeReadFailed(text) => hbs_schema::human_format!(
+                lang,
+                "Could not read output: {text}",
+                "출력을 읽지 못했다: {text}"
+            ),
+            Why::PipeWriteFailed(text) => hbs_schema::human_format!(
+                lang,
+                "Could not write input: {text}",
+                "입력에 쓰지 못했다: {text}"
+            ),
+            Why::ConnectionFault(text) => hbs_schema::human_format!(
+                lang,
+                "Connection failed: {text}",
+                "연결이 고장으로 끝났다: {text}"
+            ),
+            Why::OwnerDropped => lang
+                .label("Host released the connection", "호스트가 연결을 놓았다")
+                .to_owned(),
+            Why::InputClosed => lang.label("Input closed", "입력이 닫혔다").to_owned(),
+            Why::Deadline => hbs_schema::human_format!(
+                lang,
+                "No response within {}",
+                "{} 안에 답이 없다",
+                millis(sim_reply)
+            ),
+            Why::NotUnderstood(text) => hbs_schema::human_format!(
+                lang,
+                "Unrecognized response: {text}",
+                "알아듣지 못한 답: {text}"
+            ),
+            Why::Transport(text) => hbs_schema::human_format!(
+                lang,
+                "Could not send request: {text}",
+                "요청을 보내지 못했다: {text}"
+            ),
+            Why::Unencodable(text) => hbs_schema::human_format!(
+                lang,
+                "Unencodable argument: {text}",
+                "보낼 수 없는 인자: {text}"
+            ),
+            Why::SubscriptionUnknown(text) => hbs_schema::human_format!(
+                lang,
+                "Message for unknown subscription: {text}",
+                "모르는 구독의 메시지: {text}"
+            ),
+            Why::CreditExceeded(text) => hbs_schema::human_format!(
+                lang,
+                "Message sent without credit: {text}",
+                "credit 없이 보낸 메시지: {text}"
+            ),
             Why::Launch(text) => text.clone(),
-            Why::Protocol(text) => format!("다른 프로토콜 {text}"),
-            Why::Manifest(text) => format!("다른 타입 목록 다이제스트 {text}"),
+            Why::Protocol(text) => {
+                hbs_schema::human_format!(lang, "Different protocol {text}", "다른 프로토콜 {text}")
+            }
+            Why::Manifest(text) => hbs_schema::human_format!(
+                lang,
+                "Different type manifest digest {text}",
+                "다른 타입 목록 다이제스트 {text}"
+            ),
             Why::Answered {
                 kind,
                 text: Some(text),
-            } => format!("오류 답 {} {text}", kind.as_str()),
-            Why::Answered { kind, text: None } => format!("오류 답 {}", kind.as_str()),
+            } => hbs_schema::human_format!(
+                lang,
+                "Error response {} {text}",
+                "오류 답 {} {text}",
+                kind.as_str()
+            ),
+            Why::Answered { kind, text: None } => {
+                hbs_schema::human_format!(lang, "Error response {}", "오류 답 {}", kind.as_str())
+            }
         }
     }
 }
@@ -165,6 +220,7 @@ mod tests {
 
     #[test]
     fn every_reason_has_its_word_and_its_text() {
+        crate::text::select(hbs_schema::language::Language::Korean).unwrap();
         let limit = Duration::from_millis(250);
         let rows = [
             (

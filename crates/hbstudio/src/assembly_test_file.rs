@@ -51,7 +51,7 @@ impl Assembly {
                         &self.fixed.format_id
                     };
                     if let Err(e) = shell.update(cx, |s, cx| s.set_subview(tab, next, w, cx)) {
-                        self.notice(NoticeLevel::Warning, e.to_string(), cx)
+                        self.error_notice(NoticeLevel::Warning, &e, cx)
                     }
                 }
             }
@@ -80,11 +80,11 @@ impl Assembly {
                         if let Some(shell) = &self.shell {
                             match shell.update(cx, |s, cx| s.open_prompt(PICK, spec, w, cx)) {
                                 Ok(_) => self.export_document = Some(doc),
-                                Err(e) => self.notice(NoticeLevel::Warning, e.to_string(), cx),
+                                Err(e) => self.error_notice(NoticeLevel::Warning, &e, cx),
                             }
                         }
                     }
-                    Err(e) => self.notice(NoticeLevel::Error, e.to_string(), cx),
+                    Err(e) => self.error_notice(NoticeLevel::Error, &e, cx),
                 }
             }
             _ => return false,
@@ -268,7 +268,7 @@ impl Assembly {
                                 && s.project_folder(cx) == root
                                 && let Err(e) = s.models.project.update(cx, |p, cx| p.rescan(cx))
                             {
-                                s.notice(NoticeLevel::Warning, e.to_string(), cx)
+                                s.error_notice(NoticeLevel::Warning, &e, cx)
                             }
                         }
                         Err(e) => s.file_error(&e, cx),

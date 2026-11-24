@@ -23,8 +23,12 @@ impl DerivedState {
     pub fn label_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             DerivedState::Searching => lang.label("Searching", "찾는 중").to_owned(),
-            DerivedState::Current => lang.label("Current", "현재").to_owned(),
-            DerivedState::Stale => lang.label("Stale", "낡음").to_owned(),
+            DerivedState::Current => hbs_schema::language::StatusWord::Current
+                .text(lang)
+                .to_owned(),
+            DerivedState::Stale => hbs_schema::language::StatusWord::Stale
+                .text(lang)
+                .to_owned(),
             DerivedState::Unavailable(reason) => {
                 hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
             }

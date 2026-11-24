@@ -15,22 +15,25 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
         .as_ref()
         .ok_or_else(|| (Reason::Declaration, map.member.as_str().into()))?;
     let TypeLookup::Found(device) = reg.lookup(&id.name) else {
-        return Err((Reason::Unresolved, id.to_string()));
+        return Err((Reason::Unresolved, id.to_string().into()));
     };
     if device.id != *id {
-        return Err((Reason::Conflict, id.to_string()));
+        return Err((Reason::Conflict, id.to_string().into()));
     }
     let unavailable = || {
         (
             Reason::Unresolved,
-            format!("{}.{}", id, map.member.as_str()),
+            format!("{}.{}", id, map.member.as_str()).into(),
         )
     };
     let m = match map.kind {
         CsvKind::Action => {
             let v = device.verb(&map.member).ok_or_else(unavailable)?;
             if let Some(g) = &v.group {
-                return Err((Reason::Structure, format!("needs {}", g.as_str())));
+                return Err((
+                    Reason::Structure,
+                    hbs_schema::human_text!("Needs group {}", "그룹 {} 필요", g.as_str()),
+                ));
             }
             Member {
                 params: &v.params,
@@ -40,7 +43,10 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
         CsvKind::Event | CsvKind::LevelEnd => {
             let r = device.reading(&map.member).ok_or_else(unavailable)?;
             if let Some(g) = &r.group {
-                return Err((Reason::Structure, format!("needs {}", g.as_str())));
+                return Err((
+                    Reason::Structure,
+                    hbs_schema::human_text!("Needs group {}", "그룹 {} 필요", g.as_str()),
+                ));
             }
             if (map.kind == CsvKind::Event) != (r.class == ReadingClass::Event) {
                 return Err((Reason::Declaration, map.member.as_str().into()));
@@ -100,7 +106,7 @@ pub(super) fn from_cell(raw: &str, ty: &ValueType, reg: &Registry) -> Result<Str
         ValueType::Bytes => format!("hex\"{raw}\""),
         _ => raw.to_owned(),
     };
-    let invalid = || (Reason::Params, raw.to_owned());
+    let invalid = || (Reason::Params, raw.into());
     if token.contains(['\n', '\r']) {
         return Err(invalid());
     }
@@ -129,7 +135,7 @@ pub(super) fn to_cell(
     reg: &Registry,
 ) -> Result<String, Problem> {
     let raw = doc.text(expr.range).unwrap_or("");
-    let invalid = || (Reason::Params, raw.to_string());
+    let invalid = || (Reason::Params, raw.into());
     let value = crate::value::literal(expr, ty, reg.units()).map_err(|_| invalid())?;
     match value {
         Value::Text(s) | Value::Path(s) => Ok(s),
@@ -171,12 +177,26 @@ pub(super) fn reverse_map<'a>(
     });
     let map = candidates
         .next()
-        .ok_or_else(|| (Reason::Unresolved, member.to_owned()))?;
+        .ok_or_else(|| (Reason::Unresolved, member.into()))?;
     if candidates.next().is_some() {
-        return Err((Reason::Conflict, member.to_owned()));
+        return Err((Reason::Conflict, member.into()));
     }
     reg.csv_commands()
         .named(&map.names[0])
-        .map_err(|e| (e.into(), map.names[0].clone()))?;
+        .map_err(|e| (e.into(), map.names[0].clone().into()))?;
     Ok(map)
+}
+
+/// An omitted CSV key has no implied HBT default. Only the map author can
+/// declare that leaving both arguments out preserves their meaning.
+pub(super) fn omissions(map: &CsvCommand, names: impl Fn(&Name) -> bool) -> Result<(), Problem> {
+    for (key, target) in &map.params {
+        if !names(target) && !map.omit.contains(key) {
+            return Err((
+                Reason::Params,
+                hbs_schema::human_text!("No omission rule for {key}", "{key} 생략 규칙 없음"),
+            ));
+        }
+    }
+    Ok(())
 }

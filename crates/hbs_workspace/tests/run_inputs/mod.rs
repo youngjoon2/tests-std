@@ -83,7 +83,7 @@ fn a_saved_test_that_exceeds_the_cli_line_limit_keeps_its_input_error(cx: &mut T
     };
     assert!(
         matches!(state(&services, id, cx), State::Unavailable(Reason::Input(detail))
-        if detail.contains(test.to_string_lossy().as_ref()) && detail.contains(&error.to_string()))
+        if detail.korean.contains(test.to_string_lossy().as_ref()) && detail.korean.contains(&error.to_string()))
     );
     scratch.finish();
 }
@@ -160,7 +160,7 @@ fn unread_imports_and_the_closure_limit_name_the_failed_input(cx: &mut TestAppCo
         let observed = state(&services, id, cx);
         assert!(
             matches!(&observed, State::Unavailable(Reason::Input(detail))
-            if detail.contains(parent) && detail.contains(&dependency) && detail.contains(&reason)),
+            if detail.korean.contains(parent) && detail.korean.contains(&dependency) && detail.korean.contains(&reason)),
             "{observed:?}"
         );
     }

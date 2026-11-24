@@ -85,9 +85,9 @@ impl Assembly {
                     }
                     Err(error) => {
                         self.layout_rejected = Some(text.clone());
-                        self.notice(
+                        self.translated_notice(
                             NoticeLevel::Error,
-                            layout_rejected_text_in(self.parts.look().language, &error.to_string()),
+                            |lang| layout_rejected_text_in(lang, &error.text_in(lang)),
                             cx,
                         );
                     }
@@ -103,9 +103,9 @@ impl Assembly {
         };
         if let (Some(rejected), Some(text)) = (&prepared.rejected, layout_text) {
             self.layout_rejected = Some(text);
-            self.notice(
+            self.translated_notice(
                 NoticeLevel::Error,
-                layout_rejected_text_in(self.parts.look().language, &rejected.reason.to_string()),
+                |lang| layout_rejected_text_in(lang, &rejected.reason.text_in(lang)),
                 cx,
             );
         }
@@ -213,12 +213,14 @@ impl Assembly {
                         shell.update(cx, |s, cx| s.run_command(hbs_shell::RUN_START, w, cx))
                     });
                     if let Some(Err(error)) = result {
-                        this.notice(NoticeLevel::Warning, error.to_string(), cx);
+                        this.error_notice(NoticeLevel::Warning, &error, cx);
                     }
                 }
-                hbs_view_run::RunPanelEvent::Notice(msg) => {
-                    this.notice(NoticeLevel::Warning, msg.clone(), cx)
-                }
+                hbs_view_run::RunPanelEvent::Notice(msg) => this.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| lang.select(msg.english.clone(), msg.korean.clone()),
+                    cx,
+                ),
             }));
         }
         if let Some(results) = self.results_view() {
@@ -331,7 +333,7 @@ impl Assembly {
                 shell.update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
             });
             if let Some(Err(error)) = activated {
-                self.notice(NoticeLevel::Error, error.to_string(), cx);
+                self.error_notice(NoticeLevel::Error, &error, cx);
             }
         }
     }
@@ -362,6 +364,7 @@ impl Assembly {
             self.refresh_message(cx);
             self.refresh_choices(cx);
             self.refresh_document_status(cx);
+            self.publish_bench_status(cx);
             self.applied = Some(look);
         }
         self.check_quit(cx);

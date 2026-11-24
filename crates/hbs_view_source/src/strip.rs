@@ -240,13 +240,21 @@ pub fn pack_state_word(state: PackState) -> Option<&'static str> {
 pub fn pack_state_word_in(lang: hbs_ui::UiLanguage, state: PackState) -> Option<&'static str> {
     match state {
         PackState::Enabled => None,
-        PackState::Product => Some(lang.label("Product location (verified)", "제품 자리(확인됨)")),
-        PackState::ProductUnverified => {
-            Some(lang.label("Product location (unverified)", "제품 자리(미검증)"))
+        PackState::Product => Some(
+            hbs_schema::language::StatusWord::ProductLocationVerified.label_with(lang.labels()),
+        ),
+        PackState::ProductUnverified => Some(
+            hbs_schema::language::StatusWord::ProductLocationUnverified.label_with(lang.labels()),
+        ),
+        PackState::NotEnabled => {
+            Some(hbs_schema::language::StatusWord::NotPermitted.label_with(lang.labels()))
         }
-        PackState::NotEnabled => Some(lang.label("Not permitted", "허용 안 됨")),
-        PackState::Changed => Some(lang.label("Changed since approval", "허용 뒤 바뀜")),
-        PackState::Development => Some(lang.label("In development", "개발 중")),
+        PackState::Changed => {
+            Some(hbs_schema::language::StatusWord::ChangedSinceApproval.label_with(lang.labels()))
+        }
+        PackState::Development => {
+            Some(hbs_schema::language::StatusWord::InDevelopment.label_with(lang.labels()))
+        }
     }
 }
 

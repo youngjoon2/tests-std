@@ -206,7 +206,11 @@ pub fn create_command(
                 rows_built: 0,
                 rows: Arc::from([]),
                 layer: None,
-                message: Some(lang.label("No selection", "선택 없음").into()),
+                message: Some(
+                    hbs_schema::language::StatusWord::NoSelection
+                        .label_with(lang.labels())
+                        .into(),
+                ),
             },
             rows: Arc::from([]),
             painted: Default::default(),
@@ -453,8 +457,12 @@ impl CommandView {
             self.frame.state = DerivedState::Searching;
         }
         self.frame.message = Some(match self.frame.target {
-            CommandTarget::NoSelection => lang.label("No selection", "선택 없음").into(),
-            CommandTarget::NotACommand => lang.label("Not a command line", "명령 줄 아님").into(),
+            CommandTarget::NoSelection => hbs_schema::language::StatusWord::NoSelection
+                .label_with(lang.labels())
+                .into(),
+            CommandTarget::NotACommand => hbs_schema::language::StatusWord::NotACommandLine
+                .label_with(lang.labels())
+                .into(),
             CommandTarget::Pending { .. } | CommandTarget::Command { .. } => self
                 .frame
                 .state
@@ -581,7 +589,7 @@ impl CommandView {
                     hbs_workspace::AnalysisError::StaleBase { .. } => DerivedState::Stale,
                     other => DerivedState::Unavailable(Arc::from(hbs_ui::ui_format!(
                         lang,
-                        "Value unknown to this version · {other:?}",
+                        "Value unknown to this version {other:?}",
                         "이 버전이 모르는 값 {other:?}"
                     ))),
                 };
@@ -651,7 +659,11 @@ impl CommandView {
                 }
                 self.patches.clear();
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some(lang.label("Stale", "낡음").into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
             }
             DocumentEvent::Closed { id }
@@ -694,12 +706,16 @@ impl Render for CommandView {
         let lang = self.language;
         let (label, icon, tone) = match &self.frame.target {
             CommandTarget::NoSelection if self.frame.state == DerivedState::Searching => (
-                lang.label("No selection", "선택 없음").to_owned(),
+                hbs_schema::language::StatusWord::NoSelection
+                    .label_with(lang.labels())
+                    .to_owned(),
                 hbs_ui::icons::Icon::Info,
                 hbs_ui::StatusTone::Hint,
             ),
             CommandTarget::NotACommand if self.frame.state == DerivedState::Current => (
-                lang.label("Not a command line", "명령 줄 아님").to_owned(),
+                hbs_schema::language::StatusWord::NotACommandLine
+                    .label_with(lang.labels())
+                    .to_owned(),
                 hbs_ui::icons::Icon::Info,
                 hbs_ui::StatusTone::Hint,
             ),

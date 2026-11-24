@@ -1,0 +1,2 @@
+test Check
+  expect main.output == on

@@ -177,7 +177,10 @@ impl RunOutcome {
     fn exit(self) -> Result<ExitCode, CliError> {
         match self {
             Self::Finished(code) => Ok(code),
-            Self::Prepared(_) => Err(crate::bench::error("실행 방식과 준비 결과가 다름")),
+            Self::Prepared(_) => Err(crate::bench::error(hbs_schema::human_text!(
+                "Prepared run does not match the run mode",
+                "실행 방식과 준비 결과가 다름"
+            ))),
         }
     }
 }

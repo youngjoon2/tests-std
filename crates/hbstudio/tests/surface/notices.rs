@@ -194,3 +194,42 @@ fn each_level_has_its_kind() {
     assert_eq!(NoticeLevel::Error.kind(), StatusKind::NoticeError);
     assert_eq!(NoticeLevel::Warning.kind(), StatusKind::NoticeWarning);
 }
+#[test]
+fn assembly_notices_cannot_discard_the_typed_error_language() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for path in std::fs::read_dir(src).unwrap() {
+        let path = path.unwrap().path();
+        if !path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("assembly"))
+            || path.extension().is_none_or(|ext| ext != "rs")
+        {
+            continue;
+        }
+        let code = std::fs::read_to_string(&path).unwrap();
+        let compact = code.split_whitespace().collect::<String>();
+        for suffix in compact.split(".notice(").skip(1) {
+            let mut depth = 1;
+            let end = suffix
+                .char_indices()
+                .find_map(|(i, ch)| {
+                    match ch {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    };
+                    (depth == 0).then_some(i)
+                })
+                .unwrap_or(suffix.len());
+            let call = &suffix[..end];
+            assert!(
+                !call.contains(".to_string()")
+                    && !call.starts_with("NoticeLevel::Error,format!(")
+                    && !call.starts_with("NoticeLevel::Warning,format!("),
+                "one-language product notice in {}",
+                path.display()
+            );
+        }
+    }
+}

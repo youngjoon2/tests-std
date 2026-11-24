@@ -403,6 +403,14 @@ pub enum ProjectError {
     NoFolder,
 }
 
+impl ProjectError {
+    pub fn message_in(&self, lang: crate::Language) -> &'static str {
+        match self {
+            Self::NotAbsolute => lang.label("Path is not absolute", "절대 경로가 아님"),
+            Self::NoFolder => lang.label("No project folder open", "열린 프로젝트 폴더 없음"),
+        }
+    }
+}
 impl std::fmt::Display for ProjectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {

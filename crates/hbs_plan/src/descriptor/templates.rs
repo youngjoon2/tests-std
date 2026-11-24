@@ -44,7 +44,11 @@ impl Check {
             if !names.contains(&&param.name) {
                 self.bad(
                     template.range,
-                    &format!("required argument {} is not sent", param.name.as_str()),
+                    hbs_schema::human_text!(
+                        "required argument {} is not sent",
+                        "필수 인자 {}를 보내지 않음",
+                        param.name.as_str()
+                    ),
                 );
             }
         }
@@ -58,7 +62,11 @@ impl Check {
             if !names.contains(&name) {
                 self.bad(
                     template.range,
-                    &format!("output {} is not captured", name.as_str()),
+                    hbs_schema::human_text!(
+                        "output {} is not captured",
+                        "출력 {}의 캡처가 없음",
+                        name.as_str()
+                    ),
                 );
             }
         }
@@ -87,7 +95,13 @@ impl Check {
                 continue;
             }
             if map.is_empty() {
-                self.bad(template.range, "hex word requires an explicit map");
+                self.bad(
+                    template.range,
+                    hbs_schema::human_text!(
+                        "hex word requires an explicit map",
+                        "16진 낱말에 명시한 대응이 필요함"
+                    ),
+                );
                 continue;
             }
             let mut seen = Vec::new();
@@ -104,7 +118,10 @@ impl Check {
                 {
                     self.bad(
                         token.range,
-                        "hex map needs distinct fixed-width byte spellings",
+                        hbs_schema::human_text!(
+                            "hex map needs distinct fixed-width byte spellings",
+                            "16진 대응에는 서로 다른 고정 너비 바이트 철자가 필요함"
+                        ),
                     );
                 }
                 seen.push(normalized);
@@ -142,7 +159,10 @@ impl Check {
         let Some(words) = words else {
             self.bad(
                 template.range,
-                "map requires one declared enumeration capture",
+                hbs_schema::human_text!(
+                    "map requires one declared enumeration capture",
+                    "대응에는 선언된 열거값 캡처 하나가 필요함"
+                ),
             );
             return;
         };
@@ -155,7 +175,10 @@ impl Check {
             if !words.iter().any(|word| word.as_str() == mapped.value) {
                 self.bad(
                     template.range,
-                    "map names a word outside the declared enumeration",
+                    hbs_schema::human_text!(
+                        "map names a word outside the declared enumeration",
+                        "대응에 선언한 열거값 밖의 낱말이 있음"
+                    ),
                 );
             }
         }
@@ -171,7 +194,11 @@ impl Check {
             if fields[..index].iter().any(|(earlier, _)| earlier == name) {
                 self.bad(
                     template.range,
-                    &format!("ambiguous source for {}", name.as_str()),
+                    hbs_schema::human_text!(
+                        "ambiguous source for {}",
+                        "{}의 원천이 둘 이상",
+                        name.as_str()
+                    ),
                 );
             }
         }
@@ -182,7 +209,11 @@ impl Check {
             let Some((_, value_type)) = fields.iter().find(|(field, _)| field == name) else {
                 self.bad(
                     template.range,
-                    &format!("undeclared placeholder {}", name.as_str()),
+                    hbs_schema::human_text!(
+                        "undeclared placeholder {}",
+                        "선언되지 않은 자리표시자 {}",
+                        name.as_str()
+                    ),
                 );
                 continue;
             };
@@ -224,7 +255,11 @@ impl Check {
             if !compatible {
                 self.bad(
                     template.range,
-                    &format!("format does not accept {}", name.as_str()),
+                    hbs_schema::human_text!(
+                        "format does not accept {}",
+                        "형식이 {} 값을 받지 않음",
+                        name.as_str()
+                    ),
                 );
                 continue;
             }

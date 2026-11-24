@@ -624,6 +624,14 @@ impl Assembly {
         self.refresh_message(cx);
     }
 
+    fn error_notice(
+        &mut self,
+        level: NoticeLevel,
+        error: &impl crate::notices::NoticeError,
+        cx: &mut App,
+    ) {
+        self.translated_notice(level, |lang| error.notice_text(lang), cx)
+    }
     fn translated_notice<T: Into<SharedString>>(
         &mut self,
         level: NoticeLevel,

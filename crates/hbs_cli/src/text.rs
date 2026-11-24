@@ -1194,6 +1194,7 @@ mod tests {
     // count 0); `load_text`'s tests hold them.
     #[test]
     fn the_load_errors_have_the_words_of_8_2() {
+        crate::presentation::korean_transcript();
         let path = Path::new(r"C:\프로젝트 폴더\tests\pass.hbt");
         assert_eq!(
             not_unicode(path),
@@ -1260,6 +1261,7 @@ mod tests {
 
     #[test]
     fn the_bytes_that_are_not_utf8_are_shown_from_the_first_at_most_four() {
+        crate::presentation::korean_transcript();
         let bytes = b"ab\xC3\x28cdef";
         // The length the decoder gave.
         assert_eq!(bytes_shown(bytes, 2, Some(1)), r"\xC3");
@@ -1272,6 +1274,7 @@ mod tests {
 
     #[test]
     fn a_long_line_of_a_toml_excerpt_is_cut_after_160_scalars() {
+        crate::presentation::korean_transcript();
         let long = "가".repeat(161);
         let shown = toml_syntax(Path::new("a.toml"), Some((&at(1, 1), &long)), "x");
         let excerpt = shown.lines().nth(1).unwrap();
@@ -1283,6 +1286,7 @@ mod tests {
 
     #[test]
     fn the_store_errors_have_the_words_of_8_3() {
+        crate::presentation::korean_transcript();
         let record = Path::new(RECORD);
         let folder = PathBuf::from(r"C:\기록 폴더\20261120T010203Z-00000001");
         let cases = [
@@ -1371,6 +1375,7 @@ mod tests {
 
     #[test]
     fn a_line_that_is_no_record_line_names_its_cause() {
+        crate::presentation::korean_transcript();
         let record = Path::new(RECORD);
         let cases = [
             (WireError::NotObject, "JSON 객체가 아니다"),
@@ -1402,6 +1407,7 @@ mod tests {
 
     #[test]
     fn the_engine_and_fold_errors_have_the_words_of_8_4() {
+        crate::presentation::korean_transcript();
         let record = Path::new(RECORD);
         assert_eq!(
             engine(&EngineError::ContextMismatch {
@@ -1473,6 +1479,7 @@ mod tests {
 
     #[test]
     fn the_fold_errors_of_contract_29c_name_their_line() {
+        crate::presentation::korean_transcript();
         let record = Path::new(RECORD);
         assert_eq!(
             fold(&FoldError::TooManyLines { n: 10, limit: 10 }, record),
@@ -1486,6 +1493,7 @@ mod tests {
 
     #[test]
     fn the_lines_of_the_host_that_takes_streams_have_their_words() {
+        crate::presentation::korean_transcript();
         // 21.5: a `log`, its CR and LF as their pictures; the count of the lines not written.
         assert_eq!(
             log("warn", "u1: 1 message dropped"),
@@ -1563,6 +1571,7 @@ mod tests {
 
     #[test]
     fn the_host_messages_have_the_words_of_8_5() {
+        crate::presentation::korean_transcript();
         let reply = Duration::from_millis(10_000);
         assert_eq!(
             launch_failed(
@@ -1640,6 +1649,7 @@ mod tests {
 
     #[test]
     fn the_safing_of_a_failed_run_has_its_words() {
+        crate::presentation::korean_transcript();
         assert_eq!(
             safe_error(
                 "main",
@@ -1668,6 +1678,7 @@ mod tests {
 
     #[test]
     fn a_received_message_is_shown_by_its_first_512_bytes() {
+        crate::presentation::korean_transcript();
         let short = "{\"a\":1}";
         assert_eq!(
             message_received(short),
@@ -1687,6 +1698,7 @@ mod tests {
 
     #[test]
     fn the_messages_of_fmt_have_the_words_of_19_8() {
+        crate::presentation::korean_transcript();
         let path = Path::new(r"C:\프로젝트 폴더\tests\a b.hbt");
         assert_eq!(
             fmt_refused(path, 2),
@@ -1719,6 +1731,7 @@ mod tests {
 
     #[test]
     fn bench_diagnostics_show_declared_and_reported_identity_values_and_the_actual_reason() {
+        crate::presentation::korean_transcript();
         use hbs_bench::IdentityGap;
         let key = Name::new("model").unwrap();
         let gaps = [

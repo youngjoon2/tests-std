@@ -12,6 +12,7 @@ use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use std::sync::Arc;
 
 pub struct RunPanel {
+    last_notice: Option<hbs_schema::language::LocalizedText>,
     pub(super) services: RunServices,
     pub(super) appearance: Entity<UiAppearance>,
     pub(super) focus: [FocusHandle; 9],
@@ -31,7 +32,7 @@ pub fn create_run_panel(
     cx: &mut App,
 ) -> Entity<RunPanel> {
     let lang = a.read(cx).snapshot().language;
-    let launch = s.launch(&a, cx);
+    let launch = s.launch(cx);
     cx.new(|cx| {
         let mut previous = lang;
         let subs = vec![
@@ -48,7 +49,7 @@ pub fn create_run_panel(
                     RunsEvent::Changed(snapshot) => {
                         let _ = this.show(snapshot.clone(), cx);
                     }
-                    RunsEvent::ControlError { detail, .. } => this.notice(detail.to_string(), cx),
+                    RunsEvent::ControlError { detail, .. } => this.notice(detail.clone(), cx),
                     _ => {}
                 },
             ),
@@ -71,7 +72,7 @@ pub fn create_run_panel(
                         this.focus[1].focus(window, cx);
                         cx.notify();
                     }
-                    LaunchEvent::Failed(msg) => this.notice(msg.to_string(), cx),
+                    LaunchEvent::Failed(msg) => this.notice(msg.clone(), cx),
                     _ => {
                         let _ = this.show(this.snapshot.clone(), cx);
                     }
@@ -80,6 +81,7 @@ pub fn create_run_panel(
         ];
         let snapshot = s.runs.read(cx).snapshot();
         let mut view = RunPanel {
+            last_notice: None,
             services: s,
             appearance: a,
             focus: std::array::from_fn(|i| focus_handle(tab_index + i as isize, cx)),
@@ -122,13 +124,24 @@ impl RunPanel {
         let current = snapshot.current.as_deref();
         let phase = current.map(|r| r.phase);
         let status = current.map(|r| match r.phase {
-            Phase::Starting => lang.label("Starting", "시작 중").to_owned(),
-            Phase::Running => lang.label("Running", "실행 중").to_owned(),
-            Phase::StopRequested => lang.label("Stop requested", "정지 요청됨").to_owned(),
+            Phase::Starting => hbs_schema::language::StatusWord::Starting
+                .label_with(lang.labels())
+                .to_owned(),
+            Phase::Running => hbs_schema::language::StatusWord::Running
+                .label_with(lang.labels())
+                .to_owned(),
+            Phase::StopRequested => hbs_schema::language::StatusWord::StopRequested
+                .label_with(lang.labels())
+                .to_owned(),
             Phase::Ended => r.outcome.as_ref().map_or_else(
                 || {
-                    lang.label("Ended · Outcome unknown", "끝남 · 결과 알 수 없음")
-                        .into()
+                    format!(
+                        "{} · {}",
+                        hbs_schema::language::StatusWord::Finished
+                            .text(crate::model_language(lang)),
+                        hbs_schema::language::StatusWord::OutcomeUnknown
+                            .text(crate::model_language(lang))
+                    )
                 },
                 |outcome| outcome.message_in(crate::model_language(lang)),
             ),
@@ -140,7 +153,7 @@ impl RunPanel {
             } else if !self.services.station.read(cx).can_attempt_launch()
                 && let Err(e) = &st.engine
             {
-                disabled(&e.to_string())
+                disabled(&e.message_in(crate::model_language(lang)))
             } else if !matches!(
                 st.session,
                 SessionState::Idle | SessionState::Ended(_) | SessionState::Ready
@@ -180,7 +193,7 @@ impl RunPanel {
                             Known::Unrecognized(word) => {
                                 return hbs_ui::ui_format!(
                                     lang,
-                                    "Value unknown to this version · {word} · {}",
+                                    "Value unknown to this version {word} · {}",
                                     "이 버전이 모르는 값 {word} · {}",
                                     f.title
                                 )
@@ -251,7 +264,10 @@ impl RunPanel {
             start: Some(start),
             stop: Some(stop),
             rerun: Some(rerun),
-            message: self.frame.message.clone(),
+            message: self
+                .last_notice
+                .as_ref()
+                .map(|s| s.text(crate::model_language(lang)).to_owned().into()),
         };
         self.snapshot = snapshot;
         if self.clock != clock {
@@ -270,7 +286,6 @@ impl RunPanel {
         Ok(())
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
-        let lang = self.appearance.read(cx).snapshot().language;
         if let Some(d) = &self.frame.debug {
             return self.send_debug(
                 d.id,
@@ -279,42 +294,64 @@ impl RunPanel {
                 cx,
             );
         }
-        available(lang, self.frame.stop.as_ref())?;
+        available(self.frame.stop.as_ref())?;
         let id = self
             .snapshot
             .current
             .as_ref()
-            .ok_or_else(|| error(lang.label("No run to stop", "정지할 실행 없음")))?
+            .ok_or_else(|| {
+                error(crate::words(|lang| {
+                    lang.label("No run to stop", "정지할 실행 없음")
+                }))
+            })?
             .id;
         self.services
             .runs
             .update(cx, |r, cx| r.stop(id, cx))
-            .map_err(|e| error(e.to_string()))
+            .map_err(|e| {
+                error(crate::words(|lang| {
+                    e.reason_in(crate::model_language(lang))
+                }))
+            })
     }
     pub fn rerun(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
-        let lang = self.appearance.read(cx).snapshot().language;
-        available(lang, self.frame.rerun.as_ref())?;
-        let last = self
-            .snapshot
-            .last
-            .as_ref()
-            .ok_or_else(|| error(lang.label("No previous run", "마지막 실행 없음")))?;
+        available(self.frame.rerun.as_ref())?;
+        let last = self.snapshot.last.as_ref().ok_or_else(|| {
+            error(crate::words(|lang| {
+                lang.label("No previous run", "마지막 실행 없음")
+            }))
+        })?;
         self.launch.update(cx, |l, cx| l.rerun(last, cx))
     }
-    pub(super) fn notice(&mut self, s: String, cx: &mut Context<Self>) {
-        self.frame.message = Some(s.clone().into());
-        cx.emit(RunPanelEvent::Notice(s.into()));
+    pub(super) fn notice(
+        &mut self,
+        s: hbs_schema::language::LocalizedText,
+        cx: &mut Context<Self>,
+    ) {
+        self.frame.message = Some(
+            s.text(crate::model_language(
+                self.appearance.read(cx).snapshot().language,
+            ))
+            .to_owned()
+            .into(),
+        );
+        self.last_notice = Some(s.clone());
+        cx.emit(RunPanelEvent::Notice(s));
         cx.notify();
     }
 }
 fn disabled(s: &str) -> ActionState {
     ActionState::Unavailable(Arc::from(s))
 }
-fn available(lang: hbs_ui::UiLanguage, s: Option<&ActionState>) -> Result<(), RunPanelError> {
+fn available(s: Option<&ActionState>) -> Result<(), RunPanelError> {
     match s {
         Some(ActionState::Enabled) => Ok(()),
-        Some(ActionState::Unavailable(r)) => Err(error(r.clone())),
-        None => Err(error(lang.label("Searching", "찾는 중"))),
+        Some(ActionState::Unavailable(r)) => Err(error(hbs_schema::language::LocalizedText::same(
+            r.to_string(),
+        ))),
+        None => Err(error(crate::words(|lang| {
+            lang.label("Searching", "찾는 중")
+        }))),
     }
 }
 pub(super) fn button_text(
@@ -392,7 +429,7 @@ impl Render for RunPanel {
                             _ => v.rerun(w, cx),
                         };
                         if let Err(e) = result {
-                            v.notice(e.to_string(), cx);
+                            v.notice(crate::words(|lang| e.text(lang)), cx);
                         }
                     });
                 }),
@@ -402,7 +439,7 @@ impl Render for RunPanel {
             .frame
             .status
             .as_deref()
-            .unwrap_or(lang.label("No active run", "진행 중인 실행 없음"));
+            .unwrap_or(hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()));
         let icon = match self.snapshot.current.as_deref() {
             Some(run) if run.phase == Phase::StopRequested => Icon::Warning,
             Some(run) if run.phase == Phase::Ended => {

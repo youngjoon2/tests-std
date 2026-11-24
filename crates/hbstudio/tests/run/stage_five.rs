@@ -28,7 +28,7 @@ async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Ar
                     }
                 }
             }
-            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail}"),
+            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail:?}"),
             _ => {}
         }
     }

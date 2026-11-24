@@ -15,7 +15,7 @@ fn an_unobserved_end_and_a_remote_unknown_start_keep_different_causes() {
             detail: Some("EXAMPLE session acknowledgement".into()),
         },
     };
-    let expected = "시작 뒤 응답을 잃음 · 코드 102 · 결과 불명 · EXAMPLE session acknowledgement";
+    let expected = "코드 102 · 결과 불명 · 엔진 원문 · 시작 뒤 응답을 잃음 · 엔진 세부 원문 · EXAMPLE session acknowledgement";
     assert_eq!(EngineEnd::Remote(remote.clone()).detail(), expected);
     assert_eq!(ClientError::Remote(remote).detail(), expected);
 }

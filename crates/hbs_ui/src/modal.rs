@@ -127,6 +127,19 @@ pub enum ModalError {
     IndexOutOfRange,
 }
 
+impl ModalError {
+    pub fn text_in(&self, lang: crate::UiLanguage) -> &'static str {
+        match self {
+            Self::NoChoices => lang.label("At least one choice is required", "선택 항목이 필요함"),
+            Self::TooManyChoices => lang.label("Too many choices", "선택 항목 한도 초과"),
+            Self::EmptyText => lang.label("Empty dialog text", "빈 대화상자 글"),
+            Self::IndexOutOfRange => lang.label(
+                "Choice index outside range",
+                "선택 항목 번호가 범위를 벗어남",
+            ),
+        }
+    }
+}
 impl fmt::Display for ModalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

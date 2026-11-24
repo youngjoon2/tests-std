@@ -286,7 +286,7 @@ impl ProblemsView {
         let had_files = self.frame.files.take().is_some();
         self.frame.message = Some(
             if had_files || matches!(self.frame.message.as_deref(), Some("낡음" | "Stale")) {
-                lang.label("Stale", "낡음")
+                hbs_schema::language::StatusWord::Stale.label_with(lang.labels())
             } else {
                 lang.label("Searching", "찾는 중")
             }
@@ -344,7 +344,11 @@ impl ProblemsView {
             AnalysisEvent::Stale { id } => {
                 if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
                     input.now = self.services.analysis.read(cx).now(*id);
-                    self.frame.message = Some(self.lang.label("Stale", "낡음").into());
+                    self.frame.message = Some(
+                        hbs_schema::language::StatusWord::Stale
+                            .label_with(self.lang.labels())
+                            .into(),
+                    );
                     cx.notify();
                     self.prepare(cx);
                 }

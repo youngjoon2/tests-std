@@ -1561,6 +1561,7 @@ mod waiting {
 
     #[test]
     fn a_stream_message_and_a_request_go_to_the_link_before_a_reply_that_is_ready() {
+        crate::text::select(hbs_schema::language::Language::Korean).unwrap();
         // Stderr, a `log`, then the banner of `s1_boot` (a `device.event`), then the mark request
         // of `s1_boot` standing for a request of the adapter; the reply is ready all along.
         let banner = line_with(S1_BOOT, "BOOT OK");
@@ -1664,6 +1665,7 @@ mod waiting {
 
     #[test]
     fn the_lines_of_the_simulator_s_messages_stop_at_the_bound_and_the_rest_is_counted() {
+        crate::text::select(hbs_schema::language::Language::Korean).unwrap();
         let log = line_with(STREAM_FAULTS, "\"log\"");
         let more = 3;
         let mut events = Some(futures::stream::iter(

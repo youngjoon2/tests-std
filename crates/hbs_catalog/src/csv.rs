@@ -1,7 +1,11 @@
 //! Declarative command spellings used to interchange test documents.
 use std::collections::{BTreeMap, BTreeSet};
 
-use hbs_schema::{Name, Tree, TreeKind, TreeTable, TypeId};
+use hbs_schema::language::{Language, LocalizedText};
+use hbs_schema::{
+    Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, Tree, TreeKind, TreeTable,
+    TypeId,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CsvKind {
@@ -20,16 +24,35 @@ pub enum CsvRole {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CsvCommand {
+    pub range: hbs_text::ByteRange,
     pub names: Vec<String>,
     pub kind: CsvKind,
     pub device: Option<TypeId>,
     pub member: Name,
     pub role: CsvRole,
+    pub omit: BTreeSet<String>,
     pub params: Vec<(String, Name)>,
 }
 
-pub type CsvMap = Result<Vec<CsvCommand>, String>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CsvMapFile {
+    pub declarations: CsvMap,
+    pub text: String,
+}
 
+pub type CsvMap = Result<Vec<CsvCommand>, Box<Diagnostic>>;
+
+pub fn csv_diagnostic(range: hbs_text::ByteRange, text: LocalizedText) -> Box<Diagnostic> {
+    Box::new(Diagnostic {
+        range,
+        severity: Severity::Error,
+        layer: Layer::Binding,
+        kind: DiagnosticKind("csv-map"),
+        data: DiagnosticData::None,
+        message: text.english,
+        translation: Some((Language::Korean, text.korean.into())),
+    })
+}
 pub fn decode_csv_map(tree: &Tree) -> CsvMap {
     let root = &tree.root;
     if !matches!(
@@ -40,31 +63,66 @@ pub fn decode_csv_map(tree: &Tree) -> CsvMap {
         .iter()
         .any(|e| !matches!(e.key.as_str(), "version" | "command"))
     {
-        return Err("csv-map.toml: version or root key".into());
+        return Err(csv_diagnostic(
+            root.range,
+            hbs_schema::human_text!(
+                "Expected version 1 and known root keys",
+                "판 1과 선언된 최상위 키가 필요함"
+            ),
+        ));
     }
     let Some(TreeKind::Array(entries)) = root.get("command").map(|e| &e.value.kind) else {
-        return Err("csv-map.toml: command array".into());
+        return Err(csv_diagnostic(
+            root.range,
+            hbs_schema::human_text!("Expected command array", "command 배열 필요"),
+        ));
     };
     entries
         .iter()
         .enumerate()
         .map(|(i, e)| {
             let TreeKind::Table(t) = &e.kind else {
-                return Err(format!("csv-map.toml: command {}", i + 1));
+                return Err(csv_diagnostic(
+                    e.range,
+                    hbs_schema::human_text!(
+                        "Expected command table {}",
+                        "command {}에 표 필요",
+                        i + 1
+                    ),
+                ));
             };
-            declaration(t).map_err(|reason| format!("csv-map.toml: command {}: {reason}", i + 1))
+            declaration(t, e.range).map_err(|reason| {
+                let key = match reason {
+                    "kind / type / role" | "params / role" => "role",
+                    "names[]" | "names = []" => "names",
+                    "params (1:1)" => "params",
+                    "wait / duration_ms" => "member",
+                    "kind / observe" => "kind",
+                    "omit / params" => "omit",
+                    other => other,
+                };
+                csv_diagnostic(
+                    t.get(key).map_or(e.range, |entry| entry.value.range),
+                    hbs_schema::human_text!(
+                        "Invalid command {} · {}",
+                        "명령 {}의 잘못된 선언 · {}",
+                        i + 1,
+                        reason
+                    ),
+                )
+            })
         })
         .collect()
 }
 
-fn declaration(t: &TreeTable) -> Result<CsvCommand, &'static str> {
+fn declaration(t: &TreeTable, range: hbs_text::ByteRange) -> Result<CsvCommand, &'static str> {
     if t.entries.iter().any(|e| {
         !matches!(
             e.key.as_str(),
-            "names" | "kind" | "type" | "member" | "role" | "params" | "observe"
+            "names" | "kind" | "type" | "member" | "role" | "params" | "observe" | "omit"
         )
     }) {
-        return Err("unknown key");
+        return Err("[[command]]");
     }
     let field = |s| t.get(s).map(|e| &e.value.kind);
     let string = |s| match field(s) {
@@ -82,11 +140,11 @@ fn declaration(t: &TreeTable) -> Result<CsvCommand, &'static str> {
             {
                 Ok(s.clone())
             }
-            _ => Err("name"),
+            _ => Err("names[]"),
         })
         .collect::<Result<_, _>>()?;
     if names.is_empty() {
-        return Err("empty names");
+        return Err("names = []");
     }
     let member = string("member").and_then(Name::new).ok_or("member")?;
     let kind = match (string("kind"), string("observe")) {
@@ -101,18 +159,16 @@ fn declaration(t: &TreeTable) -> Result<CsvCommand, &'static str> {
         .transpose()?;
     let role = match string("role") {
         Some("none") => CsvRole::None,
-        Some(s) if s.starts_with("fixed:") => {
-            CsvRole::Fixed(Name::new(&s[6..]).ok_or("fixed role")?)
-        }
+        Some(s) if s.starts_with("fixed:") => CsvRole::Fixed(Name::new(&s[6..]).ok_or("fixed:")?),
         Some(s) if s.starts_with("param:") => {
-            CsvRole::Parameter(Name::new(&s[6..]).ok_or("role parameter")?)
+            CsvRole::Parameter(Name::new(&s[6..]).ok_or("param:")?)
         }
         _ => return Err("role"),
     };
     if (kind == CsvKind::Wait) != (role == CsvRole::None)
         || (kind == CsvKind::Wait) != device.is_none()
     {
-        return Err("inconsistent device or role");
+        return Err("kind / type / role");
     }
     let Some(TreeKind::Table(args)) = field("params") else {
         return Err("params");
@@ -122,23 +178,42 @@ fn declaration(t: &TreeTable) -> Result<CsvCommand, &'static str> {
     for e in &args.entries {
         if Name::new(&e.key).is_none() || matches!(&role,CsvRole::Parameter(n) if n.as_str()==e.key)
         {
-            return Err("parameter key");
+            return Err("params / role");
         }
         let TreeKind::Text(s) = &e.value.kind else {
-            return Err("parameter target");
+            return Err("params");
         };
         if !members.insert(s) {
-            return Err("duplicate parameter target");
+            return Err("params (1:1)");
         }
-        params.push((e.key.clone(), Name::new(s).ok_or("parameter target")?));
+        params.push((e.key.clone(), Name::new(s).ok_or("params")?));
     }
     if kind == CsvKind::Wait
         && (member.as_str() != "wait" || params.len() != 1 || params[0].1.as_str() != "duration_ms")
     {
-        return Err("wait parameters");
+        return Err("wait / duration_ms");
+    }
+    let mut omit = BTreeSet::new();
+    if let Some(value) = field("omit") {
+        let TreeKind::Array(keys) = value else {
+            return Err("omit");
+        };
+        for k in keys {
+            let TreeKind::Text(key) = &k.kind else {
+                return Err("omit");
+            };
+            if kind == CsvKind::Wait
+                || !params.iter().any(|(csv, _)| csv == key)
+                || !omit.insert(key.clone())
+            {
+                return Err("omit / params");
+            }
+        }
     }
     Ok(CsvCommand {
+        range,
         names,
+        omit,
         kind,
         device,
         member,
@@ -151,13 +226,19 @@ fn declaration(t: &TreeTable) -> Result<CsvCommand, &'static str> {
 pub struct CsvCommands {
     entries: Vec<CsvCommand>,
     aliases: BTreeMap<String, Vec<usize>>,
-    errors: Vec<String>,
+    errors: Vec<LocalizedText>,
 }
 impl CsvCommands {
-    pub(crate) fn from_maps<'a>(maps: impl Iterator<Item = (&'a CsvMap, &'a [TypeId])>) -> Self {
+    pub(crate) fn from_maps<'a>(
+        maps: impl Iterator<Item = (&'a crate::PackPart, &'a [TypeId])>,
+        problems: &mut Vec<crate::RegistryProblem>,
+    ) -> Self {
         let mut index = Self::default();
-        for (map, provided) in maps {
-            match map {
+        for (part, provided) in maps {
+            let Some(map) = part.manifest.as_ref().and_then(|m| m.csv_map.as_ref()) else {
+                continue;
+            };
+            match &map.declarations {
                 Ok(entries) => {
                     for command in entries {
                         if command.names.is_empty()
@@ -166,10 +247,24 @@ impl CsvCommands {
                                 .as_ref()
                                 .is_some_and(|id| !provided.contains(id))
                         {
-                            index.errors.push(format!(
-                                "csv-map.toml: {} · missing provider or spelling",
+                            let issue = hbs_schema::human_text!(
+                                "csv-map.toml · {} · Missing provider or spelling",
+                                "csv-map.toml · {} · 제공자 또는 철자 없음",
                                 command.member.as_str()
-                            ));
+                            );
+                            problems.push(crate::RegistryProblem::Pack {
+                                place: part.place,
+                                folder: part.folder.clone(),
+                                problem: crate::PartProblem::Findings {
+                                    file: "csv-map.toml".into(),
+                                    diagnostics: vec![*csv_diagnostic(
+                                        command.range,
+                                        issue.clone(),
+                                    )],
+                                    text: map.text.clone(),
+                                },
+                            });
+                            index.errors.push(issue);
                             continue;
                         }
                         for name in &command.names {
@@ -182,12 +277,14 @@ impl CsvCommands {
                         index.entries.push(command.clone());
                     }
                 }
-                Err(reason) => index.errors.push(reason.clone()),
+                Err(reason) => index.errors.push(LocalizedText::render(|lang| {
+                    format!("csv-map.toml · {}", reason.message_in(lang))
+                })),
             }
         }
         index
     }
-    pub fn errors(&self) -> &[String] {
+    pub fn errors(&self) -> &[LocalizedText] {
         &self.errors
     }
     pub fn entries(&self) -> &[CsvCommand] {

@@ -156,7 +156,10 @@ impl SourceNotice {
             return self.to_string();
         }
         match self {
-            Self::Breakpoint(reason) => format!("Breakpoint · Unavailable ({reason})"),
+            Self::Breakpoint(reason) => format!(
+                "Breakpoint · Unavailable ({})",
+                reason.message_in(crate::model_language(lang))
+            ),
             Self::Rejected(error) => error.message_in(lang),
             Self::RenderFailed(text) => text.to_string(),
             Self::TargetGone => "Navigation target missing from the document".into(),
@@ -173,7 +176,7 @@ impl SourceNotice {
                         "Document is not open".into()
                     }
                     CompletionUnavailable::Refused(other) => {
-                        format!("Value unknown to this version · {other:?}")
+                        format!("Value unknown to this version {other:?}")
                     }
                 };
                 format!("Completion: Unavailable ({reason})")

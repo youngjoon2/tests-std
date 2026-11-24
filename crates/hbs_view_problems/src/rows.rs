@@ -58,7 +58,8 @@ impl Input {
                     .position(|(s, _, _)| *s == diagnostic.severity)
                     .ok_or_else(|| {
                         ProblemsError::Unavailable(
-                            lang.label("Value unknown to this version", "이 버전이 모르는 값")
+                            hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                                .label_with(lang.labels())
                                 .into(),
                         )
                     })?;
@@ -250,8 +251,8 @@ fn layer_text(lang: hbs_ui::UiLanguage, layer: CheckLayer, record: &LayerRecord)
 }
 fn age(lang: hbs_ui::UiLanguage, f: Freshness) -> &'static str {
     match f {
-        Freshness::Current => lang.label("Current", "현재"),
-        Freshness::Stale => lang.label("Stale", "낡음"),
+        Freshness::Current => hbs_schema::language::StatusWord::Current.label_with(lang.labels()),
+        Freshness::Stale => hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
     }
 }
 impl TreeSource for Rows {

@@ -65,7 +65,7 @@ pub struct PackPart {
 /// What a decoded manifest declares, besides its type and command files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestPart {
-    pub csv_map: Option<crate::CsvMap>,
+    pub csv_map: Option<crate::CsvMapFile>,
     pub id: TypeName,
     /// `major.minor.patch`.
     pub version: String,

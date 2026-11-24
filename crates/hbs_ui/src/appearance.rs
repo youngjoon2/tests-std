@@ -17,6 +17,12 @@ pub enum UiLanguage {
 }
 
 impl UiLanguage {
+    pub const fn labels(self) -> fn(&'static str, &'static str) -> &'static str {
+        match self {
+            Self::English => |en, _| en,
+            Self::Korean => |_, ko| ko,
+        }
+    }
     pub fn select<T>(self, english: T, korean: T) -> T {
         match self {
             Self::English => english,

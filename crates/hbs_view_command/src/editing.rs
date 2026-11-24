@@ -71,7 +71,7 @@ fn prepare(
                             .to_owned(),
                         other => hbs_ui::ui_format!(
                             lang,
-                            "Value unknown to this version · {other:?}",
+                            "Value unknown to this version {other:?}",
                             "이 버전이 모르는 값 {other:?}"
                         ),
                     })?;

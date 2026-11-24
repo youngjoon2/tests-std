@@ -17,11 +17,11 @@ impl PlanAnchor {
     }
     pub fn label_in(self, lang: hbs_schema::language::Language) -> &'static str {
         match self {
-            Self::Action => lang.label("Action command", "동작 지령"),
-            Self::PreviousLine => lang.label("End of previous line", "앞 줄 끝"),
-            Self::CallEnd => lang.label("End of call", "call 끝"),
-            Self::Condition => lang.label("Condition met", "조건 성립"),
-            Self::WindowStart => lang.label("Window start", "창 시작"),
+            Self::Action => hbs_schema::language::StatusWord::ActionCommand.text(lang),
+            Self::PreviousLine => hbs_schema::language::StatusWord::EndOfPreviousLine.text(lang),
+            Self::CallEnd => hbs_schema::language::StatusWord::EndOfCall.text(lang),
+            Self::Condition => hbs_schema::language::StatusWord::ConditionMet.text(lang),
+            Self::WindowStart => hbs_schema::language::StatusWord::WindowStart.text(lang),
         }
     }
 }

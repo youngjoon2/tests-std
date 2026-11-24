@@ -365,3 +365,25 @@ fn key_end(bytes: &[u8], start: usize) -> Option<usize> {
 fn broken(what: &str) -> ! {
     unreachable!("hbs_files::parse_toml: {what}")
 }
+
+impl TomlError {
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::InvalidUtf8 { valid_up_to } => hbs_schema::human_format!(
+                lang,
+                "Invalid UTF-8 at byte {valid_up_to}",
+                "잘못된 UTF-8 바이트 위치 {valid_up_to}"
+            ),
+            Self::Syntax { range, detail, .. } => {
+                let loc = range
+                    .map(|r| format!(" {}..{}", r.start, r.end))
+                    .unwrap_or_default();
+                hbs_schema::human_format!(
+                    lang,
+                    "TOML syntax{loc} · parser message: {detail}",
+                    "TOML 문법 오류{loc} · 파서 원문: {detail}"
+                )
+            }
+        }
+    }
+}

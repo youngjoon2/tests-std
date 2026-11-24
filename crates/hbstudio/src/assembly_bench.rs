@@ -91,11 +91,17 @@ impl Assembly {
                     snapshot.session,
                     SessionState::Ended(_) | SessionState::ControlEnded(_)
                 ) {
-                    this.review_bench_close("쓸 수 없음(열린 엔진 세션 없음)", cx);
+                    this.review_bench_close(
+                        [
+                            "Unavailable (no open engine session)",
+                            "쓸 수 없음(열린 엔진 세션 없음)",
+                        ],
+                        cx,
+                    );
                     return;
                 }
                 if bench.connection.is_none() {
-                    this.review_bench_close("마지막 벤치 관찰", cx);
+                    this.review_bench_close(["Last bench observation", "마지막 벤치 관찰"], cx);
                     return;
                 }
                 if let Err(e) = this
@@ -104,7 +110,13 @@ impl Assembly {
                     .update(cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
                 {
                     if matches!(e, hbs_station::StationError::NoSession) {
-                        this.review_bench_close(&e.to_string(), cx);
+                        this.review_bench_close(
+                            [
+                                "Unavailable (no open engine session)",
+                                "쓸 수 없음(열린 엔진 세션 없음)",
+                            ],
+                            cx,
+                        );
                     } else {
                         this.finish_bench_close(Err(e.to_string()), cx);
                     }
@@ -130,7 +142,7 @@ impl Assembly {
             .station
             .update(cx, |s, cx| s.request_bench(request, cx))
         {
-            self.notice(NoticeLevel::Warning, e.to_string(), cx);
+            self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
     fn bench_action(&mut self, action: BenchAction, cx: &mut Context<Self>) {
@@ -241,7 +253,11 @@ impl Assembly {
                     }
                     Err(e) => {
                         this.bench.inspection = None;
-                        this.notice(NoticeLevel::Error, e, cx);
+                        this.translated_notice(
+                            NoticeLevel::Error,
+                            |l| e.text(crate::text::model_language(l)).to_owned(),
+                            cx,
+                        );
                     }
                 }
             });
@@ -303,7 +319,7 @@ impl Assembly {
         };
         if let Err(e) = r {
             self.bench.inspection = None;
-            self.notice(NoticeLevel::Error, e.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &e, cx);
         }
     }
     fn bench_changed(&mut self, cx: &mut Context<Self>) {
@@ -318,7 +334,13 @@ impl Assembly {
                 snap.session,
                 SessionState::Ended(_) | SessionState::ControlEnded(_)
             ) {
-                self.review_bench_close("쓸 수 없음(열린 엔진 세션 없음)", cx);
+                self.review_bench_close(
+                    [
+                        "Unavailable (no open engine session)",
+                        "쓸 수 없음(열린 엔진 세션 없음)",
+                    ],
+                    cx,
+                );
             } else if b.close_confirmed(q.session()) {
                 self.finish_bench_close(Ok(()), cx);
             } else if b
@@ -327,7 +349,7 @@ impl Assembly {
                 .is_some_and(|r| r.session == q.session() && r.closed)
                 || b.pending.is_none()
             {
-                self.review_bench_close("마지막 벤치 관찰", cx);
+                self.review_bench_close(["Last bench observation", "마지막 벤치 관찰"], cx);
             }
         }
         self.publish_bench_status(cx);
@@ -366,21 +388,20 @@ impl Assembly {
             }
         }
     }
-    fn review_bench_close(&mut self, reason: &str, cx: &mut Context<Self>) {
+    fn review_bench_close(&mut self, reason: [&str; 2], cx: &mut Context<Self>) {
         let Some(q) = self.bench.close.take() else {
             return;
         };
-        let evidence = self
-            .models
-            .station
-            .read(cx)
-            .snapshot()
-            .bench
-            .close_review(q.session(), reason);
+        let snapshot = self.models.station.read(cx).snapshot();
+        let b = &snapshot.bench;
+        let evidence = [
+            b.close_review(|en, _| en, q.session(), reason[0]),
+            b.close_review(|_, ko| ko, q.session(), reason[1]),
+        ];
         if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
             shell.update(cx, |s, cx| s.review_bench_close(&q, evidence, w, cx))
         }) {
-            self.notice(NoticeLevel::Error, e.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &e, cx);
         }
     }
     fn finish_bench_close(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
@@ -399,14 +420,16 @@ impl Assembly {
         if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
             shell.update(cx, |s, cx| s.finish_bench_close(&q, result, w, cx))
         }) {
-            self.notice(NoticeLevel::Error, e.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &e, cx);
         }
     }
     pub(super) fn publish_bench_status(&mut self, cx: &mut Context<Self>) {
         let b = &self.models.station.read(cx).snapshot().bench;
         let status: Option<SharedString> =
-            (b.window_close_target().is_some() || b.stale || b.selection_changed)
-                .then(|| b.status().into());
+            (b.window_close_target().is_some() || b.stale || b.selection_changed).then(|| {
+                b.status_in(crate::text::model_language(self.parts.look().language).labels())
+                    .into()
+            });
         if self.bench.close.is_none() {
             let target = b.window_close_target();
             let reused = matches!((self.bench.close_target, target), (Some((old_generation, old_session)), Some((generation, session))) if generation != old_generation && session == old_session);
@@ -450,7 +473,7 @@ impl Assembly {
                         if let Some(Err(e)) = this.in_main_window(cx, |shell, w, cx| {
                             shell.update(cx, |s, cx| s.close_dialog(&id, w, cx))
                         }) {
-                            this.notice(NoticeLevel::Warning, e.to_string(), cx);
+                            this.error_notice(NoticeLevel::Warning, &e, cx);
                         }
                     },
                 )
@@ -519,14 +542,14 @@ impl Assembly {
                 })
             }) {
                 Some(Ok(())) => self.bench.path = Some(purpose),
-                Some(Err(e)) => self.notice(NoticeLevel::Warning, e.to_string(), cx),
+                Some(Err(e)) => self.error_notice(NoticeLevel::Warning, &e, cx),
                 None => self.translated_notice(
                     NoticeLevel::Warning,
                     |lang| lang.label("Unavailable (no main window)", "쓸 수 없음(주 창 없음)"),
                     cx,
                 ),
             },
-            Err(e) => self.notice(NoticeLevel::Error, e.to_string(), cx),
+            Err(e) => self.error_notice(NoticeLevel::Error, &e, cx),
         }
     }
     pub(super) fn bench_answer(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {

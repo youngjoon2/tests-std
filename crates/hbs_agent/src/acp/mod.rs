@@ -19,8 +19,9 @@ use futures::{
     FutureExt,
     future::{BoxFuture, Shared},
 };
+pub use hbs_rpc::EndReason;
 use hbs_rpc::{
-    Connection, EndReason, Environment, Exit, Id, LaunchSpec, Message, Outcome, RawValue, Receipt,
+    Connection, Environment, Exit, Id, LaunchSpec, Message, Outcome, RawValue, Receipt,
     RequestError, Termination,
 };
 use std::{

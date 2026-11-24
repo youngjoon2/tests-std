@@ -59,7 +59,7 @@ impl BenchAction {
             (
                 Self::Preflight,
                 "bench-inspect",
-                lang.label("Preflight", "사전 점검"),
+                hbs_schema::language::StatusWord::Preflight.label_with(lang.labels()),
             ),
             (
                 Self::Connect,
@@ -319,7 +319,7 @@ impl BenchPanel {
         let left = interval.saturating_sub(now.saturating_duration_since(received));
         self.countdown = Some(if left.is_zero() {
             lang.label(
-                "Idle limit reached · Waiting for engine observation",
+                "Idle limit reached · Awaiting engine observation",
                 "유휴 한계 도달 · 엔진 관찰 대기",
             )
             .into()

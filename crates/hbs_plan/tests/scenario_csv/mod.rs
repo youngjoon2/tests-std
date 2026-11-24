@@ -12,13 +12,21 @@ const TIMING: &str = include_str!("../../../../fixtures/s7/csv/timing.csv");
 fn doc(s: &str) -> TextDocument {
     TextDocument::parse(s.as_bytes()).unwrap_or_else(|e| panic!("invalid hand document: {e:?}"))
 }
+fn map(entries: Vec<CsvCommand>) -> hbs_catalog::CsvMapFile {
+    hbs_catalog::CsvMapFile {
+        declarations: Ok(entries),
+        text: String::new(),
+    }
+}
 fn wait_map() -> CsvCommand {
     CsvCommand {
+        range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec!["Wait".into(), "WaitTime".into()],
         kind: CsvKind::Wait,
         device: None,
         member: hbs_schema::fixtures::name("wait"),
         role: CsvRole::None,
+        omit: Default::default(),
         params: vec![("waitTime".into(), hbs_schema::fixtures::name("duration_ms"))],
     }
 }
@@ -28,13 +36,13 @@ fn registry(conflict: bool) -> Registry {
         .manifest
         .as_mut()
         .unwrap_or_else(|| panic!("hand pack has no manifest"))
-        .csv_map = Some(Ok(vec![wait_map()]));
+        .csv_map = Some(map(vec![wait_map()]));
     if conflict {
         parts.packs[1]
             .manifest
             .as_mut()
             .unwrap_or_else(|| panic!("hand pack has no manifest"))
-            .csv_map = Some(Ok(vec![wait_map()]))
+            .csv_map = Some(map(vec![wait_map()]))
     }
     Registry::build(parts, UnitTable::product())
 }
@@ -197,22 +205,26 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
     let pack = &mut parts.packs[0];
     let name = |s| Name::new(s).unwrap();
     let set = CsvCommand {
+        range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec!["SetExample".into()],
         kind: CsvKind::Action,
         device: hbs_schema::TypeId::parse("alpha.fan@1"),
         member: name("set_speed"),
         role: CsvRole::Parameter(name("device")),
+        omit: Default::default(),
         params: vec![("v".into(), name("speed"))],
     };
     let level = CsvCommand {
+        range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec!["ReadExample".into()],
         kind: CsvKind::LevelEnd,
         device: hbs_schema::TypeId::parse("alpha.fan@1"),
         member: name("speed"),
         role: CsvRole::Fixed(name("main")),
+        omit: Default::default(),
         params: vec![("v".into(), name("expected"))],
     };
-    pack.manifest.as_mut().unwrap().csv_map = Some(Ok(vec![set, level, wait_map()]));
+    pack.manifest.as_mut().unwrap().csv_map = Some(map(vec![set, level, wait_map()]));
     let registry = Registry::build(parts, UnitTable::product());
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,SetExample,device=main;v=5rpm,0,apply\n");
@@ -221,31 +233,14 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
     assert_eq!(convert(&doc(hbt), Format::Hbt, &registry).unwrap(), csv);
     let read = format!("{header}\n1,1,ReadExample,v=5rpm,40,\n");
     let observed = "uses alpha.fan main\ntest 1\n  step 1\n    within 40 ms .. 40 ms full\n      expect main.speed in 5rpm .. 5rpm\n";
-    assert_eq!(
-        convert(&doc(&read), Format::Csv, &registry).unwrap(),
-        observed
-    );
-    assert_eq!(
-        convert(&doc(observed), Format::Hbt, &registry).unwrap(),
-        read
-    );
-    assert!(
-        convert(
-            &doc(&observed.replace("40 ms .. ", "")),
-            Format::Hbt,
-            &registry
-        )
-        .is_err()
-    );
-    assert!(
-        convert(
-            &doc(&observed.replace("in 5rpm .. 5rpm", "== 5rpm")),
-            Format::Hbt,
-            &registry
-        )
-        .is_err()
-    );
-    assert_window(observed, &registry, "main", "alpha.fan", Some(40), 40, 1);
+    for (source, format) in [(read.as_str(), Format::Csv), (observed, Format::Hbt)] {
+        assert!(
+            convert(&doc(source), format, &registry)
+                .unwrap_err()
+                .iter()
+                .any(|e| e.reason == Reason::Timing)
+        );
+    }
     let mixed = format!("{header}\n1,1,Wait,waitTime=2,0,\n1,1,ReadExample,v=5rpm,90,\n");
     let failures = convert(&doc(&mixed), Format::Csv, &registry).unwrap_err();
     assert_eq!(failures.len(), 2);
@@ -268,7 +263,7 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
 }
 
 #[test]
-fn received_events_share_the_maximum_window_and_preserve_evidence_order() {
+fn events_that_consume_shared_evidence_cannot_be_converted() {
     use hbs_schema::fixtures::{TreeBuilder, TreeItem};
     const TYPE: &str = "type = \"example.pulse@1\"\nper_channel = false\nsafe = \"none\"\n[reading.edge]\nclass = \"event\"\norigin = \"measured\"\n[reading.edge.field.text]\ntype = \"text\"\n[twin]\n";
     let tree = TreeBuilder::new("pulse", TYPE)
@@ -291,22 +286,29 @@ fn received_events_share_the_maximum_window_and_preserve_evidence_order() {
         text: TYPE.into(),
     });
     let name = |s| Name::new(s).unwrap();
-    pack.manifest.as_mut().unwrap().csv_map = Some(Ok(vec![CsvCommand {
+    pack.manifest.as_mut().unwrap().csv_map = Some(map(vec![CsvCommand {
+        range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec!["Receive".into()],
         kind: CsvKind::Event,
         device: hbs_schema::TypeId::parse("example.pulse@1"),
         member: name("edge"),
         role: CsvRole::Fixed(name("input")),
+        omit: ["text".to_owned()].into(),
         params: vec![("text".into(), name("expected"))],
     }]));
     let reg = Registry::build(parts, UnitTable::product());
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,Receive,text=second,8,\n1,1,Receive,,11,\n");
     let hbt = "uses example.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect input.edge == \"second\"\n      expect input.edge\n";
-    let projected = convert(&doc(&csv), Format::Csv, &reg).unwrap();
-    assert_eq!(projected, hbt);
-    assert_window(&projected, &reg, "input", "example.pulse", None, 11, 2);
-    let canonical = convert(&doc(hbt), Format::Hbt, &reg).unwrap();
-    assert_eq!(canonical, csv.replace("second,8", "second,11"));
-    assert_eq!(convert(&doc(&canonical), Format::Csv, &reg).unwrap(), hbt);
+    let errors = convert(&doc(&csv), Format::Csv, &reg).unwrap_err();
+    assert_eq!(errors.iter().map(|e| e.line).collect::<Vec<_>>(), [2, 3]);
+    assert!(errors.iter().all(|e| e.reason == Reason::Timing));
+    assert!(convert(&doc(hbt), Format::Hbt, &reg).is_err());
+    let single = format!("{header}\n1,1,Receive,text=second,11,\n");
+    let projected = convert(&doc(&single), Format::Csv, &reg).unwrap();
+    assert_window(&projected, &reg, "input", "example.pulse", None, 11, 1);
+    assert_eq!(
+        convert(&doc(&projected), Format::Hbt, &reg).unwrap(),
+        single
+    );
 }

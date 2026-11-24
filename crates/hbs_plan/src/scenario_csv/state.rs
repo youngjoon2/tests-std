@@ -38,7 +38,7 @@ impl Holdings {
                 SafeDecl::ByRole { .. } => {
                     return Err((
                         Reason::Unresolved,
-                        format!("{}.{}", role.as_str(), verb.name.as_str()),
+                        format!("{}.{}", role.as_str(), verb.name.as_str()).into(),
                     ));
                 }
                 _ => return Ok(()),

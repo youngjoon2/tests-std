@@ -126,7 +126,8 @@ impl Rows {
                 (
                     Exception::Protection,
                     device.unreadable_protection,
-                    lang.label("Cannot verify setpoint", "설정값을 확인할 수 없음"),
+                    hbs_schema::language::StatusWord::CannotVerifySetpoint
+                        .label_with(lang.labels()),
                 ),
                 (
                     Exception::Safety,
@@ -163,7 +164,9 @@ impl Rows {
                         .as_deref()
                         .unwrap_or(lang.label("No wiring", "배선 없음")),
                     ch.outcome.as_ref().map_or_else(
-                        || lang.label("Unknown", "알 수 없음").into(),
+                        || hbs_schema::language::StatusWord::Unknown
+                            .label_with(lang.labels())
+                            .into(),
                         |v| status_text_in(crate::bench_labels(lang), v).into_owned()
                     )
                 ),

@@ -204,7 +204,9 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
                 roles: s.roles.clone(),
             };
             assert_eq!(
-                invalid.compose(&s.ready(cx).unwrap()).unwrap_err(),
+                invalid
+                    .compose(&s.ready(cx).unwrap(), hbs_workspace::Language::Korean)
+                    .unwrap_err(),
                 "장비 주소 · tcp:127.0.0.1:65536 · 포트 번호가 범위 밖"
             );
             s.save(cx).unwrap();

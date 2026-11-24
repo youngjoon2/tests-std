@@ -95,7 +95,7 @@ pub(super) async fn phase(events: &Events<RunsEvent>, phase: Phase) -> Arc<RunVi
                     );
                 }
             }
-            RunsEvent::ControlError { detail, .. } => panic!("control during run: {detail}"),
+            RunsEvent::ControlError { detail, .. } => panic!("control during run: {detail:?}"),
             _ => {}
         }
     }

@@ -243,7 +243,13 @@ fn changing_connections_in_one_engine_preserves_every_unconfirmed_close_without_
     assert!(!b.close_confirmed(9));
     assert_eq!(b.window_close_target(), Some((12, 9)));
     assert!(b.connection.is_none() && !b.can_request_safety());
-    let evidence = b.close_review(9, "마지막 벤치 관찰");
+    let english = b.close_review(|en, _| en, 9, "Last bench observation");
+    assert!(
+        english.contains("Engine 12 · Bench 7 · Safety unconfirmed · Stale"),
+        "{english}"
+    );
+    assert!(english.contains("device9.relay.one · Confirmed"));
+    let evidence = b.close_review(|_, ko| ko, 9, "마지막 벤치 관찰");
     for session in [7, 8] {
         assert!(evidence.contains(&format!("device{session}.relay.one · 실패")));
         assert!(evidence.contains(&format!("last evidence {session}")));

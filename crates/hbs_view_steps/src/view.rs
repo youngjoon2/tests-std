@@ -319,7 +319,11 @@ impl StepsView {
         let Some(snapshot) = snapshot.filter(|snapshot| snapshot.revision == analysis.key.revision)
         else {
             self.frame.state = DerivedState::Stale;
-            self.frame.message = Some(lang.label("Stale", "낡음").into());
+            self.frame.message = Some(
+                hbs_schema::language::StatusWord::Stale
+                    .label_with(lang.labels())
+                    .into(),
+            );
             cx.notify();
             return Ok(());
         };
@@ -640,7 +644,11 @@ impl StepsView {
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
                             view.frame.state = DerivedState::Stale;
-                            view.frame.message = Some(lang.label("Stale", "낡음").into());
+                            view.frame.message = Some(
+                                hbs_schema::language::StatusWord::Stale
+                                    .label_with(lang.labels())
+                                    .into(),
+                            );
                             cx.notify();
                         }
                         Err(error) => view.notice(
@@ -838,7 +846,11 @@ impl StepsView {
                     now.revision = snapshot.revision;
                 }
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some(lang.label("Stale", "낡음").into());
+                self.frame.message = Some(
+                    hbs_schema::language::StatusWord::Stale
+                        .label_with(lang.labels())
+                        .into(),
+                );
                 cx.notify();
             }
             DocumentEvent::Closed { id } if *id == self.document => {

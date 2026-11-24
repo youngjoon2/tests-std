@@ -63,15 +63,33 @@ fn panels_and_registered_run_commands_report_the_absent_engine(cx: &mut gpui::Te
             Some(panel)
         );
     }
-    for (id, _) in part4::expected_commands_stage4() {
-        let result = main.update(|w, cx| shell.update(cx, |s, cx| s.run_command(id, w, cx)));
-        assert_eq!(
-            result,
-            Err(ShellError::Unavailable {
-                id: id.into(),
-                reason: OneLine::new("엔진 자리를 모름").unwrap()
+    let settings = h.read(|a, _| a.models().settings().clone());
+    for (lang, expected) in [
+        (hbs_workspace::Language::English, "Engine location unknown"),
+        (hbs_workspace::Language::Korean, "엔진 자리를 모름"),
+    ] {
+        settings
+            .update(&mut h.cx, |s, cx| {
+                s.set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(lang),
+                    cx,
+                )
             })
-        );
+            .unwrap();
+        h.settle();
+        for (id, _) in part4::expected_commands_stage4() {
+            let result = h
+                .main_window()
+                .update(|w, cx| shell.update(cx, |s, cx| s.run_command(id, w, cx)));
+            assert_eq!(
+                result,
+                Err(ShellError::Unavailable {
+                    id: id.into(),
+                    reason: OneLine::new(expected).unwrap()
+                })
+            );
+        }
     }
     assert!(h.read(|a, _| a.run_settings()).is_none());
     let snapshot = h.read(|a, cx| a.models().station().unwrap().read(cx).snapshot());

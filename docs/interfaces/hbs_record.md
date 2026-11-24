@@ -1171,3 +1171,5 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 - 문서 속 사용자 글의 XML 유효 문자는 이스케이프하며 속성의 탭·LF·CR도 문자 참조로 보존한다. XML 1.0에서 표현할 수 없는 문자는 그 코드값을 가진 오류다. CSV의 원문은 그대로 남긴다. 결과의 원천이 머리와 다르면 두 형식 모두 거부한다.
 
 손 기준은 `fixtures/s7/export/`에 있다. 별표는 기존 손 기록이 경로와 실행 이름에 사용한 실제 값이다. 기존 1단계 기록 `no_verdict.run.jsonl`과 함께 읽는다.
+
+실행 단위 [run]의 이유는 incomplete, control_lost, refused, arm.<상태>, 기록 순서의 fault 종류, 확인되지 않은 끝 상태의 <역할>/<채널>=<상태> 순으로 적는다. 여러 이유는 세미콜론과 공백 하나로 잇는다. confirmed는 오류를 더하지 않는다. 완료되고 테스트가 없으며 다른 오류가 없으면 no_tests로 건너뛴다. 한 입력 digest가 여러 경로에 있으면 테스트 행의 file에는 그 digest를 쓴다.

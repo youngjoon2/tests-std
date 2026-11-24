@@ -323,14 +323,16 @@ fn reading_levels(
                         }
                     });
                 let verification = match verification.map(String::as_str) {
-                    Some("declared") => lang.label("Declared", "선언됨").into(),
+                    Some("declared") => hbs_schema::language::StatusWord::Declared
+                        .label_with(lang.labels())
+                        .into(),
                     Some("self_simulated") => lang
                         .label("Matches own simulation", "자기 시뮬레이션과 일치")
                         .into(),
-                    Some(raw) => hbs_ui::ui_format!(
-                        lang,
-                        "Value unknown to this version · {raw}",
-                        "이 버전이 모르는 값 {raw}"
+                    Some(raw) => format!(
+                        "{} {raw}",
+                        hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                            .label_with(lang.labels())
                     ),
                     None => lang
                         .label("Verification level unknown", "검증 수준 알 수 없음")

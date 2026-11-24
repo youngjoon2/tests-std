@@ -1,22 +1,7 @@
 //! Process-wide presentation choice for the command-line host. Worker threads and the
 //! main thread share one immutable choice. Record and RPC writers have no use for this module.
+pub use hbs_link::text::{language, select};
 use hbs_schema::language::Language;
-use std::sync::OnceLock;
-
-static LANGUAGE: OnceLock<Language> = OnceLock::new();
-
-/// Select the language once before dispatching a console command.
-pub fn select(language: Language) -> Result<(), Language> {
-    let selected = LANGUAGE.get_or_init(|| language);
-    if *selected == language {
-        Ok(())
-    } else {
-        Err(*selected)
-    }
-}
-pub fn language() -> Language {
-    LANGUAGE.get().copied().unwrap_or_default()
-}
 pub fn label(english: &'static str, korean: &'static str) -> &'static str {
     language().text(hbs_schema::language::Phrase::new(english, korean))
 }

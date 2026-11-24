@@ -26,6 +26,7 @@ mod engine_output;
 mod error;
 mod fmt;
 
+pub use engine_control::error_message_in;
 pub use engine_output::EngineDiagnostics;
 mod install;
 mod intake;

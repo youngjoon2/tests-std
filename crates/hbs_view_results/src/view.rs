@@ -414,9 +414,13 @@ impl ResultsView {
                 HistoryState::Failed { out, detail } => vec![Item::new(
                     hbs_ui::ui_format!(
                         lang,
-                        "Unavailable ({}: {detail})",
-                        "쓸 수 없음({}: {detail})",
-                        out.display()
+                        "Unavailable ({}: {})",
+                        "쓸 수 없음({}: {})",
+                        out.display(),
+                        detail.text(lang.select(
+                            hbs_schema::language::Language::English,
+                            hbs_schema::language::Language::Korean
+                        ))
                     ),
                     Icon::Warning,
                 )],
@@ -424,7 +428,13 @@ impl ResultsView {
                     .iter()
                     .map(|entry| {
                         let (word, icon) = match &entry.state {
-                            EntryState::Unreadable(e) => (e.to_string(), Icon::Warning),
+                            EntryState::Unreadable(e) => (
+                                e.message_in(lang.select(
+                                    hbs_workspace::Language::English,
+                                    hbs_workspace::Language::Korean,
+                                )),
+                                Icon::Warning,
+                            ),
                             EntryState::Recorded { complete, exit } => (
                                 if *complete {
                                     hbs_ui::ui_format!(
@@ -449,8 +459,12 @@ impl ResultsView {
                             Ok(n) => format!("{n} B"),
                             Err(reason) => hbs_ui::ui_format!(
                                 lang,
-                                "Unknown size ({reason})",
-                                "크기 알 수 없음({reason})"
+                                "Unknown size ({})",
+                                "크기 알 수 없음({})",
+                                reason.text(lang.select(
+                                    hbs_schema::language::Language::English,
+                                    hbs_schema::language::Language::Korean
+                                ))
                             ),
                         };
                         Item::new(
@@ -462,11 +476,13 @@ impl ResultsView {
                                 entry
                                     .target
                                     .map(|s| words::stage(lang, s, entry.refusal))
-                                    .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into()),
-                                entry
-                                    .source
-                                    .map(|v| words::source(lang, v))
-                                    .unwrap_or(lang.label("Unknown", "알 수 없음")),
+                                    .unwrap_or_else(|| hbs_schema::language::StatusWord::Unknown
+                                        .label_with(lang.labels())
+                                        .into()),
+                                entry.source.map(|v| words::source(lang, v)).unwrap_or(
+                                    hbs_schema::language::StatusWord::Unknown
+                                        .label_with(lang.labels())
+                                ),
                                 entry.folder.display()
                             ),
                             icon,
@@ -517,7 +533,10 @@ impl ResultsView {
         };
         let folder = entry.folder.clone();
         let unreadable = match &entry.state {
-            EntryState::Unreadable(e) => Some(e.to_string()),
+            EntryState::Unreadable(e) => Some(e.message_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            ))),
             EntryState::Recorded { .. } => None,
         };
         self.generation += 1;
@@ -540,7 +559,13 @@ impl ResultsView {
             .update(cx, |r, cx| r.open_record(&folder, cx))
         {
             self.wanted = None;
-            self.notice(e.to_string(), cx);
+            self.notice(
+                e.message_in(lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                )),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -558,7 +583,7 @@ impl ResultsView {
                 .and_then(|p| self.rows_data.items.get(p)?.result)
             && let Err(e) = self.go_to(i, w, cx)
         {
-            self.notice(e.to_string(), cx);
+            self.notice(e.text_in(self.language), cx);
         }
     }
     fn run_event(
@@ -601,7 +626,13 @@ impl ResultsView {
                     Ok(r) => {
                         let _ = self.show(folder.clone(), r.clone(), w, cx);
                     }
-                    Err(e) => self.notice(e.to_string(), cx),
+                    Err(e) => self.notice(
+                        e.message_in(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        )),
+                        cx,
+                    ),
                 }
             }
             _ => {}

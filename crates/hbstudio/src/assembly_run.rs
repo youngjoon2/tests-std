@@ -56,7 +56,7 @@ impl Assembly {
             shell.open_dialog(dialog_id, view.clone(), window, cx)
         }) {
             Ok(()) => self.runtime.dialog = Some((view, subscription)),
-            Err(error) => self.notice(NoticeLevel::Warning, error.to_string(), cx),
+            Err(error) => self.error_notice(NoticeLevel::Warning, &error, cx),
         }
     }
     fn close_run_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -72,10 +72,10 @@ impl Assembly {
                         s.activate_panel(crate::PANEL_RUN, false, window, cx)
                     })
                 {
-                    self.notice(NoticeLevel::Warning, e.to_string(), cx);
+                    self.error_notice(NoticeLevel::Warning, &e, cx);
                 }
             }
-            Err(error) => self.notice(NoticeLevel::Warning, error.to_string(), cx),
+            Err(error) => self.error_notice(NoticeLevel::Warning, &error, cx),
         }
     }
     pub(super) fn run_command(
@@ -100,7 +100,7 @@ impl Assembly {
             }
         });
         if let Err(error) = result {
-            self.notice(NoticeLevel::Warning, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Warning, &error, cx);
         }
     }
     fn runs_event(&mut self, event: &RunsEvent, cx: &mut Context<Self>) {
@@ -136,12 +136,19 @@ impl Assembly {
                     })
                 });
                 if let Some(Err(error)) = shown {
-                    self.notice(NoticeLevel::Error, error.to_string(), cx);
+                    self.error_notice(NoticeLevel::Error, &error, cx);
                 }
             } else {
+                let lang = crate::text::model_language(self.parts.look().language);
                 let reason = match &outcome.results {
-                    Err(error) => format!("{} · {error}", outcome.message()),
-                    Ok(_) => format!("{} · 실행 기록 폴더가 없음", outcome.message()),
+                    Err(error) => {
+                        format!("{} · {}", outcome.message_in(lang), error.message_in(lang))
+                    }
+                    Ok(_) => format!(
+                        "{} · {}",
+                        outcome.message_in(lang),
+                        lang.label("No run record folder", "실행 기록 폴더가 없음")
+                    ),
                 };
                 view.update(cx, |view, cx| view.show_unavailable(reason.into(), cx));
             }
@@ -154,7 +161,7 @@ impl Assembly {
             })
         });
         if let Some(Err(e)) = result {
-            self.notice(NoticeLevel::Warning, e.to_string(), cx);
+            self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
     pub(super) fn sync_history(&mut self, refresh: bool, cx: &mut Context<Self>) {
@@ -182,7 +189,7 @@ impl Assembly {
             .runs
             .update(cx, |runs, cx| runs.read_history(&out, cx))
         {
-            self.notice(NoticeLevel::Error, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
     pub(super) fn abandon_engine(&mut self, cx: &mut Context<Self>) {
@@ -192,7 +199,7 @@ impl Assembly {
             SessionState::Idle | SessionState::Ended(_)
         ) && let Err(error) = station.update(cx, |s, cx| s.abandon_session(cx))
         {
-            self.notice(NoticeLevel::Error, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 }

@@ -6,14 +6,29 @@ use hbs_ui::icons::Icon;
 
 pub(crate) fn verdict(lang: hbs_ui::UiLanguage, v: Verdict) -> (String, Icon) {
     let (word, icon) = match v {
-        Verdict::Pass => (lang.label("Passed", "통과"), Icon::Success),
-        Verdict::Fail => (lang.label("Failed", "실패"), Icon::Error),
+        Verdict::Pass => (
+            hbs_schema::language::StatusWord::Passed.label_with(lang.labels()),
+            Icon::Success,
+        ),
+        Verdict::Fail => (
+            hbs_schema::language::StatusWord::Failed.label_with(lang.labels()),
+            Icon::Error,
+        ),
         Verdict::Inconclusive(_) => (lang.label("Indeterminate", "판정 불가"), Icon::Warning),
         Verdict::NotEvaluated(_) => (lang.label("Not evaluated", "미평가"), Icon::Info),
-        Verdict::Error => (lang.label("Error", "오류"), Icon::Error),
+        Verdict::Error => (
+            hbs_schema::language::StatusWord::Error.label_with(lang.labels()),
+            Icon::Error,
+        ),
         Verdict::Skipped(_) => (lang.label("Skipped", "건너뜀"), Icon::Info),
-        Verdict::Aborted => (lang.label("Aborted", "중단"), Icon::Warning),
-        Verdict::NoVerdict => (lang.label("No verdict", "판정 없음"), Icon::Info),
+        Verdict::Aborted => (
+            hbs_schema::language::StatusWord::Aborted.label_with(lang.labels()),
+            Icon::Warning,
+        ),
+        Verdict::NoVerdict => (
+            hbs_schema::language::StatusWord::NoVerdict.label_with(lang.labels()),
+            Icon::Info,
+        ),
     };
     (
         v.reason()
@@ -23,32 +38,42 @@ pub(crate) fn verdict(lang: hbs_ui::UiLanguage, v: Verdict) -> (String, Icon) {
 }
 pub(crate) fn source(lang: hbs_ui::UiLanguage, s: Source) -> &'static str {
     match s {
-        Source::Simulated => lang.label("Simulation", "시뮬레이션"),
-        Source::Bench => lang.label("Bench driver", "벤치 드라이버"),
+        Source::Simulated => hbs_schema::language::StatusWord::Simulation.label_with(lang.labels()),
+        Source::Bench => hbs_schema::language::StatusWord::BenchDriver.label_with(lang.labels()),
     }
 }
 pub(crate) fn end(lang: hbs_ui::UiLanguage, s: EndState) -> &'static str {
     match s {
-        EndState::Confirmed => lang.label("Confirmed", "확인됨"),
-        EndState::Commanded => lang.label("Commanded (unverifiable)", "지령됨(확인 불가)"),
-        EndState::Failed => lang.label("Failed", "실패"),
-        EndState::Unknown => lang.label("Unknown", "알 수 없음"),
+        EndState::Confirmed => {
+            hbs_schema::language::StatusWord::Confirmed.label_with(lang.labels())
+        }
+        EndState::Commanded => {
+            hbs_schema::language::StatusWord::CommandedUnverifiable.label_with(lang.labels())
+        }
+        EndState::Failed => hbs_schema::language::StatusWord::Failed.label_with(lang.labels()),
+        EndState::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
 }
 fn origin(lang: hbs_ui::UiLanguage, s: Origin) -> &'static str {
     match s {
-        Origin::Measured => lang.label("Measurement", "측정"),
-        Origin::Acknowledged => lang.label("Acknowledged", "응답 확인"),
-        Origin::Commanded => lang.label("Commanded", "지령"),
-        Origin::CommandedUnconfirmed => lang.label("Commanded (unconfirmed)", "지령(미확인)"),
-        Origin::SetpointReadback => lang.label("Setpoint readback", "설정값 되읽기"),
-        Origin::Unknown => lang.label("Unknown", "알 수 없음"),
+        Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
+        Origin::Acknowledged => {
+            hbs_schema::language::StatusWord::Acknowledged.label_with(lang.labels())
+        }
+        Origin::Commanded => hbs_schema::language::StatusWord::Commanded.label_with(lang.labels()),
+        Origin::CommandedUnconfirmed => {
+            hbs_schema::language::StatusWord::CommandedUnconfirmed.label_with(lang.labels())
+        }
+        Origin::SetpointReadback => {
+            hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
+        }
+        Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
 }
 pub(crate) fn clock(lang: hbs_ui::UiLanguage, c: ClockName) -> &'static str {
     match c {
         ClockName::Virtual => lang.label("Virtual", "가상"),
-        ClockName::Engine => lang.label("Engine", "엔진"),
+        ClockName::Engine => hbs_schema::language::StatusWord::Engine.label_with(lang.labels()),
         ClockName::Device => lang.label("Device", "장비"),
         ClockName::Adapter => lang.label("Adapter", "어댑터"),
     }
@@ -67,9 +92,11 @@ pub(crate) fn capability(c: &Capability) -> &str {
 }
 pub(crate) fn verification(lang: hbs_ui::UiLanguage, level: VerificationLevel) -> &'static str {
     match level {
-        VerificationLevel::Declared => lang.label("Declared", "선언됨"),
+        VerificationLevel::Declared => {
+            hbs_schema::language::StatusWord::Declared.label_with(lang.labels())
+        }
         VerificationLevel::SelfSimulated => {
-            lang.label("Matches own simulation", "자기 시뮬레이션과 일치")
+            hbs_schema::language::StatusWord::MatchesOwnSimulation.label_with(lang.labels())
         }
     }
 }
@@ -94,10 +121,9 @@ pub(crate) fn value(lang: hbs_ui::UiLanguage, v: &LineValue) -> String {
             q.value,
             q.symbol
         ),
-        LineValue::UnknownUnitValue { symbol } => hbs_ui::ui_format!(
-            lang,
-            "Value unknown to this version {symbol}",
-            "이 버전이 모르는 값 {symbol}"
+        LineValue::UnknownUnitValue { symbol } => format!(
+            "{} {symbol}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
         other => hbs_ui::ui_format!(
             lang,
@@ -124,7 +150,7 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
                 .as_ref()
                 .map(|v| value(lang, v))
                 .as_deref()
-                .unwrap_or(lang.label("Unknown", "알 수 없음"))
+                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()))
         ),
         hbs_ui::ui_format!(
             lang,
@@ -132,7 +158,7 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
             "출처 {}",
             j.origin
                 .map(|v| origin(lang, v))
-                .unwrap_or(lang.label("Unknown", "알 수 없음"))
+                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()))
         ),
     ];
     let clock = j
@@ -156,7 +182,7 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
             t.earliest
                 .map(|v| v.0.to_string())
                 .as_deref()
-                .unwrap_or(lang.label("Unknown", "알 수 없음")),
+                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())),
             t.latest.0
         ));
     }
@@ -189,7 +215,9 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
     for n in &j.notes {
         parts.push(match n {
             VerdictNote::StimulusUnconfirmed => {
-                lang.label("Stimulus unconfirmed", "자극 미확인").to_owned()
+                hbs_schema::language::StatusWord::StimulusUnconfirmed
+                    .label_with(lang.labels())
+                    .to_owned()
             }
         });
     }
@@ -201,9 +229,15 @@ pub(crate) fn link(lang: hbs_ui::UiLanguage, l: &LinkState) -> String {
         LinkState::NotOpen => lang
             .label("Document is not open", "문서가 열려 있지 않음")
             .into(),
-        LinkState::Same(_) => lang.label("Unchanged", "같음").into(),
-        LinkState::Moved(_) => lang.label("Moved", "옮겨짐").into(),
-        LinkState::Gone => lang.label("Gone", "사라짐").into(),
+        LinkState::Same(_) => hbs_schema::language::StatusWord::Unchanged
+            .label_with(lang.labels())
+            .into(),
+        LinkState::Moved(_) => hbs_schema::language::StatusWord::Moved
+            .label_with(lang.labels())
+            .into(),
+        LinkState::Gone => hbs_schema::language::StatusWord::Gone
+            .label_with(lang.labels())
+            .into(),
         LinkState::Limit(_) => lang
             .label("Unavailable (comparison limit)", "쓸 수 없음(비교 한도)")
             .into(),
@@ -271,9 +305,15 @@ pub(crate) fn stage(
 ) -> gpui::SharedString {
     use hbs_record::RefusalStage;
     match refusal {
-        Some(RefusalStage::StaticCheck) => lang.label("Static check", "정적 검사"),
-        Some(RefusalStage::Preflight) => lang.label("Preflight", "사전 점검"),
-        Some(RefusalStage::BenchSession) => lang.label("Bench run", "벤치 실행"),
+        Some(RefusalStage::StaticCheck) => {
+            hbs_schema::language::StatusWord::StaticCheck.label_with(lang.labels())
+        }
+        Some(RefusalStage::Preflight) => {
+            hbs_schema::language::StatusWord::Preflight.label_with(lang.labels())
+        }
+        Some(RefusalStage::BenchSession) => {
+            hbs_schema::language::StatusWord::BenchRun.label_with(lang.labels())
+        }
         Some(other) => {
             return hbs_ui::ui_format!(
                 lang,
@@ -283,8 +323,10 @@ pub(crate) fn stage(
             )
             .into();
         }
-        None if target == Source::Bench => lang.label("Bench run", "벤치 실행"),
-        None => lang.label("Simulation run", "시뮬레이션 실행"),
+        None if target == Source::Bench => {
+            hbs_schema::language::StatusWord::BenchRun.label_with(lang.labels())
+        }
+        None => hbs_schema::language::StatusWord::SimulationRun.label_with(lang.labels()),
     }
     .into()
 }

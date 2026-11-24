@@ -339,6 +339,7 @@ mod tests {
 
     #[test]
     fn every_verdict_has_its_word_and_its_reason() {
+        crate::presentation::korean_transcript();
         let cases = [
             (Verdict::Pass, "통과"),
             (Verdict::Fail, "실패"),
@@ -406,6 +407,7 @@ mod tests {
 
     #[test]
     fn a_failed_setup_and_a_failed_cleanup_follow_the_verdict_word_in_that_order() {
+        crate::presentation::korean_transcript();
         let shown = lines(
             &result(
                 Source::Simulated,
@@ -432,6 +434,7 @@ mod tests {
 
     #[test]
     fn an_unrun_group_check_shows_its_planned_position_and_setup_cause() {
+        crate::presentation::korean_transcript();
         let mut test = test(Verdict::Error, true, false);
         test.lines.push(hbs_record::LineResult {
             step: StepRef {
@@ -472,6 +475,7 @@ mod tests {
 
     #[test]
     fn bench_end_states_follow_the_tests_and_model_status_belongs_to_simulation() {
+        crate::presentation::korean_transcript();
         let shown = lines(
             &result(
                 Source::Bench,
@@ -503,6 +507,7 @@ mod tests {
     /// line reads as an error of the body), another word, another place.
     #[test]
     fn a_failed_file_setup_follows_the_verdict_word_of_each_test_it_kept_from_running() {
+        crate::presentation::korean_transcript();
         let mut kept = test(Verdict::Error, false, false);
         kept.file_setup_failed = true;
         let mut all = test(Verdict::Error, true, true);
@@ -531,6 +536,7 @@ mod tests {
     /// elsewhere.
     #[test]
     fn a_file_scope_that_went_wrong_has_its_line_after_the_tests() {
+        crate::presentation::korean_transcript();
         let file = |letter, setup_failed, cleanup_failed, engine_released| FileResult {
             setup: None,
             teardown: None,

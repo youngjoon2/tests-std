@@ -15,15 +15,19 @@ fn a_test_case_must_release_each_role_before_its_boundary_in_both_formats() {
         text: ty.into(),
     });
     let command = |alias: &str, verb: &str| CsvCommand {
+        range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec![alias.into()],
         kind: CsvKind::Action,
         device: Some(type_id("supply", 1)),
         member: name(verb),
         role: CsvRole::Parameter(name("device")),
+        omit: Default::default(),
         params: vec![],
     };
-    pack.manifest.as_mut().unwrap().csv_map =
-        Some(Ok(vec![command("Enable", "on"), command("Disable", "off")]));
+    pack.manifest.as_mut().unwrap().csv_map = Some(hbs_catalog::CsvMapFile {
+        text: String::new(),
+        declarations: Ok(vec![command("Enable", "on"), command("Disable", "off")]),
+    });
     let reg = Registry::build(parts, hbs_schema::UnitTable::product());
     let scratch = Scratch::new("csv-scope-end");
     let head = hbs_plan::scenario_csv::HEADER;

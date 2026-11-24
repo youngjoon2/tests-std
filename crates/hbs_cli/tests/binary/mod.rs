@@ -224,6 +224,11 @@ fn console_language_selects_usage_and_preserves_argument_text() {
             "사용법: hbs run ",
         ),
         (
+            vec!["engine", "--lang", "en"],
+            "hbs: unknown argument: --lang",
+            "Usage: hbs [--lang en|ko]",
+        ),
+        (
             vec!["--lang", "de", "원문"],
             "hbs: invalid value for --lang: de",
             "Usage: hbs [--lang en|ko]",
@@ -237,5 +242,41 @@ fn console_language_selects_usage_and_preserves_argument_text() {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], diagnostic);
         assert!(lines[1].starts_with(usage), "{text}");
+    }
+}
+
+#[test]
+fn engine_stderr_uses_the_console_language_while_rpc_replies_match() {
+    if supervised("binary::engine_stderr_uses_the_console_language_while_rpc_replies_match") {
+        return;
+    }
+    let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
+    let dir = case_folder();
+    let input = include_str!("../../../../fixtures/s7/control/language.input.jsonl");
+    let raw = input.lines().nth(1).unwrap();
+    let mut expected = None;
+    for (args, reason) in [
+        (
+            vec!["engine"],
+            format!("hbs: Engine control: Unavailable ({raw})"),
+        ),
+        (
+            vec!["--lang", "en", "engine"],
+            format!("hbs: Engine control: Unavailable ({raw})"),
+        ),
+        (
+            vec!["--lang", "ko", "engine"],
+            format!("hbs: 엔진 제어: 쓸 수 없음({raw})"),
+        ),
+    ] {
+        let output = run_bounded(exe, &words(&args), &dir, input.as_bytes(), PROGRAM);
+        assert_eq!(output.exit_code, Some(0));
+        assert_eq!(String::from_utf8(output.stderr).unwrap().trim_end(), reason);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("rpc:2"));
+        if let Some(b) = &expected {
+            assert_eq!(&output.stdout, b)
+        } else {
+            expected = Some(output.stdout)
+        }
     }
 }

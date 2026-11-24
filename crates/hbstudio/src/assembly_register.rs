@@ -651,7 +651,9 @@ fn availability(
         if !models.station.read(cx).can_attempt_launch()
             && let Err(reason) = &st.engine
         {
-            let words = crate::status::one_line(&reason.to_string());
+            let words = crate::status::one_line(
+                &reason.message_in(crate::text::model_language(parts.look().language)),
+            );
             return Availability::Unavailable(
                 OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),
             );

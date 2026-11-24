@@ -61,10 +61,9 @@ fn word<T>(
 ) -> String {
     match value {
         Known::Known(v) => label(v).into(),
-        Known::Unrecognized(raw) => hbs_ui::ui_format!(
-            lang,
-            "Value unknown to this version · {raw}",
-            "이 버전이 모르는 값 {raw}"
+        Known::Unrecognized(raw) => format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
     }
 }
@@ -124,7 +123,11 @@ fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
         d.license
     ));
     if d.commands.is_empty() {
-        lines.push(lang.label("No code", "코드 없음").into());
+        lines.push(
+            hbs_schema::language::StatusWord::NoCode
+                .label_with(lang.labels())
+                .into(),
+        );
     }
     for cmd in &d.commands {
         lines.push(cmd.program.as_ref().map_or_else(
@@ -150,18 +153,22 @@ fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
             t.transport
         )
     }));
-    lines.extend(d.verification.iter().map(|v| {
-        format!(
-            "{}.{} · {}",
-            v.driver,
-            v.capability,
-            word(lang, &v.level, |l| match l {
-                VerificationLevel::Declared => lang.label("Declared", "선언됨"),
-                VerificationLevel::SelfSimulation =>
-                    lang.label("Matches own simulation", "자기 시뮬레이션과 일치"),
-            })
-        )
-    }));
+    lines.extend(
+        d.verification.iter().map(|v| {
+            format!(
+                "{}.{} · {}",
+                v.driver,
+                v.capability,
+                word(lang, &v.level, |l| match l {
+                    VerificationLevel::Declared =>
+                        hbs_schema::language::StatusWord::Declared.label_with(lang.labels()),
+                    VerificationLevel::SelfSimulation =>
+                        hbs_schema::language::StatusWord::MatchesOwnSimulation
+                            .label_with(lang.labels()),
+                })
+            )
+        }),
+    );
     lines.extend(d.files.iter().map(|f| {
         hbs_ui::ui_format!(
             lang,
@@ -186,7 +193,11 @@ fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
         )
     }));
     if !d.sandbox {
-        lines.push(lang.label("No sandbox", "샌드박스 없음").into());
+        lines.push(
+            hbs_schema::language::StatusWord::NoSandbox
+                .label_with(lang.labels())
+                .into(),
+        );
     }
     lines
 }

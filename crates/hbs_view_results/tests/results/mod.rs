@@ -554,15 +554,21 @@ fn hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults(
         record_line: 71,
         source: Source::Simulated,
         declaration,
-        issues: Arc::from([Arc::from("사건 번호 다름")]),
+        issues: Arc::from([hbs_schema::human_text!(
+            "Event number mismatch",
+            "사건 번호 다름"
+        )]),
         lines: Arc::from([
             AttachmentLine {
                 raw: Arc::from(&b"broken item\n"[..]),
-                event: Err("읽기 실패".into()),
+                event: Err(hbs_schema::human_text!("Read failed", "읽기 실패")),
             },
             AttachmentLine {
                 raw: vec![b'A'; hbs_record::MAX_RECORD_LINE_BYTES].into(),
-                event: Err("2행 · 끝 LF 없음 · 4194304바이트".into()),
+                event: Err(hbs_schema::human_text!(
+                    "Line 2 · missing final LF · 4194304 bytes",
+                    "2행 · 끝 LF 없음 · 4194304바이트"
+                )),
             },
         ]),
     };

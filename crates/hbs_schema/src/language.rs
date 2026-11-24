@@ -8,6 +8,12 @@ pub enum Language {
 }
 impl Language {
     pub const ALL: [Self; 2] = [Self::English, Self::Korean];
+    pub const fn labels(self) -> fn(&'static str, &'static str) -> &'static str {
+        match self {
+            Self::English => |en, _| en,
+            Self::Korean => |_, ko| ko,
+        }
+    }
     pub const fn code(self) -> &'static str {
         match self {
             Self::English => "en",
@@ -96,6 +102,9 @@ macro_rules! vocabulary {
         pub enum StatusWord { $($id,)* }
         impl StatusWord {
             pub const ALL: &'static [Self] = &[$(Self::$id,)*];
+            pub fn label_with(self, select: fn(&'static str,&'static str)->&'static str)->&'static str {
+                let p=self.phrase();select(p.english,p.korean)
+            }
             pub const fn phrase(self) -> Phrase {
                 match self { $(Self::$id => Phrase::new($en, $ko),)* }
             }
@@ -182,6 +191,7 @@ vocabulary! {
     EndOfCall => ("End of call", "call 끝"),
     ConditionMet => ("Condition met", "조건 성립"),
     WindowStart => ("Window start", "창 시작"),
+    ControlLost => ("Control lost", "제어 상실"),
     PausedBreakpoint => ("Paused · Breakpoint", "일시 정지 · 중단점"),
     PausedFailureOrError => ("Paused · Failure or error", "일시 정지 · 실패 또는 오류"),
     PauseLimitReachedAwaitingEngineObservation => ("Pause limit reached · Awaiting engine observation", "일시 정지 한계 도달 · 엔진 관찰 대기"),

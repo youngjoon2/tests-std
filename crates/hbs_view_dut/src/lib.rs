@@ -182,8 +182,15 @@ impl DutView {
         let work = cx.background_spawn(async move {
             let mut reader = DutDocumentReader::default();
             let mut project = |bytes: &[u8]| {
-                let (tree, profile) =
-                    reader.resolve(&doc.path, bytes, ready.snapshot().registry.units())?;
+                let (tree, profile) = reader.resolve(
+                    &doc.path,
+                    bytes,
+                    ready.snapshot().registry.units(),
+                    lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ),
+                )?;
                 Ok::<_, String>(ProfileFields::limits(doc.id, doc.revision, &profile, &tree))
             };
             let current = project(doc.text.as_bytes())?;

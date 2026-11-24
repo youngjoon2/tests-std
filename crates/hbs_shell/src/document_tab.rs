@@ -152,6 +152,44 @@ pub enum TabError {
     DuplicateSubview(SubviewId),
 }
 
+impl TabError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::UnknownTab(id) => hbs_ui::ui_format!(
+                lang,
+                "Tab not open: {}",
+                "열려 있지 않은 탭: {}",
+                id.as_str()
+            ),
+            Self::DuplicateId(id) => hbs_ui::ui_format!(
+                lang,
+                "Tab already open: {}",
+                "이미 열린 탭: {}",
+                id.as_str()
+            ),
+            Self::InvalidTitle => lang
+                .label(
+                    "Tab title or tooltip is empty or contains a line break",
+                    "탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다",
+                )
+                .into(),
+            Self::OverlayOpen => lang
+                .label("Another overlay is open", "겹침 층이 떠 있습니다")
+                .into(),
+            Self::UnknownSubview { tab, subview } => hbs_ui::ui_format!(
+                lang,
+                "Tab {} has no subview {subview}",
+                "탭 {}에 없는 하위 보기: {subview}",
+                tab.as_str()
+            ),
+            Self::DuplicateSubview(id) => hbs_ui::ui_format!(
+                lang,
+                "Duplicate subview ID: {id}",
+                "하위 보기 id가 겹칩니다: {id}"
+            ),
+        }
+    }
+}
 impl fmt::Display for TabError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

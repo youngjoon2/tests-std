@@ -243,7 +243,7 @@ impl Assembly {
         match given {
             Ok(()) => {}
             Err(ShellError::FinderNotShown(_)) => self.finder.shown = None,
-            Err(error) => self.notice(NoticeLevel::Error, error.to_string(), cx),
+            Err(error) => self.error_notice(NoticeLevel::Error, &error, cx),
         }
     }
 

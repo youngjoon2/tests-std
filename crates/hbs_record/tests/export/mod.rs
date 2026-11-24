@@ -189,3 +189,70 @@ fn rehearsal_run_issue_and_ambiguous_path_match_the_hand_report() {
         include_bytes!("../../../../fixtures/s7/export/run-edge.csv")
     );
 }
+
+#[test]
+fn confirmed_end_is_clear_and_each_other_run_outcome_has_its_record_spelling() {
+    use hbs_record::{ArmEvent, ArmState, EndState, EndStateResult, FaultKind};
+    let (h, mut r) = no_verdict();
+    let end = |state| EndStateResult {
+        role: hbs_schema::fixtures::name("main"),
+        channel: "7".into(),
+        state,
+    };
+    r.end_states = vec![end(EndState::Confirmed)];
+    assert!(
+        !export(&h, &r, ExportFormat::Junit, sample)
+            .unwrap()
+            .contains("[run]")
+    );
+    for (state, word) in [
+        (EndState::Unknown, "unknown"),
+        (EndState::Failed, "failed"),
+        (EndState::Commanded, "commanded"),
+    ] {
+        r.end_states = vec![end(state)];
+        let reason = format!("main/7={word}");
+        assert!(
+            export(&h, &r, ExportFormat::Junit, sample)
+                .unwrap()
+                .contains(&format!("<error type=\"error\" message=\"{reason}\"/>"))
+        );
+        assert!(
+            export(&h, &r, ExportFormat::Csv, sample)
+                .unwrap()
+                .contains(&format!(",error,{reason},,"))
+        );
+    }
+    r.tests.clear();
+    r.end_states.clear();
+    assert!(
+        export(&h, &r, ExportFormat::Junit, sample)
+            .unwrap()
+            .contains("<skipped type=\"skipped\" message=\"no_tests\"/>")
+    );
+    assert!(
+        export(&h, &r, ExportFormat::Csv, sample)
+            .unwrap()
+            .contains(",skipped,no_tests,,")
+    );
+    r.refused = true;
+    r.arm_refusal = Some(ArmEvent {
+        state: ArmState::Refused,
+        reason: None,
+        at: hbs_schema::Nanos(0),
+        clock: ClockName::Engine,
+    });
+    r.faults.push(FaultKind::PortLost);
+    r.end_states.push(end(EndState::Failed));
+    let reason = "refused; arm.refused; port_lost; main/7=failed";
+    assert!(
+        export(&h, &r, ExportFormat::Junit, sample)
+            .unwrap()
+            .contains(&format!("<error type=\"error\" message=\"{reason}\"/>"))
+    );
+    assert!(
+        export(&h, &r, ExportFormat::Csv, sample)
+            .unwrap()
+            .contains(&format!(",error,{reason},,"))
+    );
+}

@@ -78,9 +78,9 @@ pub(super) fn command_title_in(id: &'static str, lang: hbs_ui::UiLanguage) -> &'
         "shell.debug.continue" => "Debug: Continue",
         "shell.debug.pause" => "Debug: Pause",
         "shell.debug.breakpoint" => "Debug: Toggle breakpoint",
-        "shell.debug.over" => "Debug: Step over",
-        "shell.debug.in" => "Debug: Step in",
-        "shell.debug.out" => "Debug: Step out",
+        "shell.debug.over" => "Debug: Step Over",
+        "shell.debug.in" => "Debug: Step In",
+        "shell.debug.out" => "Debug: Step Out",
         _ => id,
     };
     lang.label(english, command_title(id))
@@ -233,7 +233,7 @@ impl Assembly {
         if let Err(error) =
             shell.update(cx, |shell, cx| shell.set_subview(tab, subview, window, cx))
         {
-            self.notice(NoticeLevel::Warning, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Warning, &error, cx);
             return false;
         }
         true

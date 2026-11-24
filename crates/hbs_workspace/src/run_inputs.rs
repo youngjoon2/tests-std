@@ -1,6 +1,6 @@
 //! Saved execution inputs from one published analysis generation (contract 27 part 5).
 use crate::{AnalysisInput, AnalysisKey, LayerReason};
-use hbs_schema::Digest;
+use hbs_schema::{Digest, language::LocalizedText};
 use std::{path::Path, sync::Arc};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunInputs {
@@ -24,7 +24,7 @@ pub enum RunInputsReason {
     NoDutProfile,
     Layer(LayerReason),
     NoRunFolder,
-    Input(Arc<str>),
+    Input(Arc<LocalizedText>),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunInputsState {
@@ -83,16 +83,32 @@ fn imported_files(closed: hbs_plan::Closure<'_>) -> Result<Vec<InputFile>, RunIn
         for (name, (_, target)) in written.zip(&file.imports) {
             let detail = match target {
                 ImportTarget::File(_) => continue,
-                ImportTarget::Missing => "파일을 찾을 수 없음".to_owned(),
-                ImportTarget::CaseMismatch { on_disk } => {
-                    format!("경로의 대소문자가 다름 · {on_disk}")
+                ImportTarget::Missing => {
+                    hbs_schema::human_text!("File not found", "파일을 찾을 수 없음")
                 }
-                ImportTarget::NotText => "UTF-8 텍스트로 읽을 수 없음".to_owned(),
-                ImportTarget::PathForm { text } => format!("가져올 경로 형식이 아님 · {text}"),
-                ImportTarget::Unreadable { detail } => detail.clone(),
+                ImportTarget::CaseMismatch { on_disk } => {
+                    hbs_schema::human_text!(
+                        "Path case differs · {on_disk}",
+                        "경로의 대소문자가 다름 · {on_disk}"
+                    )
+                }
+                ImportTarget::NotText => hbs_schema::human_text!(
+                    "Cannot read as UTF-8 text",
+                    "UTF-8 텍스트로 읽을 수 없음"
+                ),
+                ImportTarget::PathForm { text } => hbs_schema::human_text!(
+                    "Invalid import path · {text}",
+                    "가져올 경로 형식이 아님 · {text}"
+                ),
+                ImportTarget::Unreadable { detail } => {
+                    hbs_schema::human_text!("Reader message: {detail}", "읽기 원문: {detail}")
+                }
             };
             return Err(RunInputsReason::Input(
-                format!("{path} · import '{name}' · {detail}").into(),
+                LocalizedText::render(|lang| {
+                    format!("{path} · import '{name}' · {}", detail.text(lang))
+                })
+                .into(),
             ));
         }
         if index > 0 {
@@ -123,10 +139,13 @@ pub(crate) fn saved(
         path: Arc::from(f.path.as_path()),
         digest: f.digest.clone(),
     };
-    let message =
-        |p: &Path, e: String| RunInputsReason::Input(Arc::from(format!("{} · {e}", p.display())));
+    let message = |p: &Path, e: LocalizedText| {
+        RunInputsReason::Input(Arc::new(LocalizedText::render(|l| {
+            format!("{} · {}", p.display(), e.text(l))
+        })))
+    };
     hbs_files::check_input_limits(text.as_bytes(), InputClass::Test.limits())
-        .map_err(|error| message(path, error.to_string()))?;
+        .map_err(|error| message(path, LocalizedText::render(|l| error.message_in(l))))?;
     let test = InputFile {
         path: path.to_path_buf(),
         bytes: text.as_bytes().to_vec(),
@@ -142,7 +161,7 @@ pub(crate) fn saved(
     let chain = profile_chain
         .as_ref()
         .as_ref()
-        .map_err(|e| message(leaf, format!("{e:?}")))?;
+        .map_err(|e| message(leaf, LocalizedText::render(|l| e.message_in(l))))?;
     let mut side_file =
         |name: &str, written: Option<&str>, class| -> Result<Option<InputFile>, RunInputsReason> {
             let Some(written) = written else {
@@ -150,12 +169,12 @@ pub(crate) fn saved(
             };
             let base = profile.layer_of(profile.profile.source_of(name));
             let path = hbs_files::resolve_sibling(base, written)
-                .map_err(|e| message(base, format!("{e:?}")))?;
+                .map_err(|e| message(base, LocalizedText::render(|l| e.message_in(l))))?;
             let read = reader.file(&path, class);
             read.as_ref()
                 .as_ref()
                 .map(|file| Some(file.clone()))
-                .map_err(|e| message(&path, format!("{e:?}")))
+                .map_err(|e| message(&path, LocalizedText::render(|l| e.message_in(l))))
         };
     let sim = side_file(
         "sim",
@@ -178,7 +197,7 @@ pub(crate) fn saved(
             let read = reader.chain(&path);
             read.as_ref()
                 .as_ref()
-                .map_err(|e| message(&path, format!("{e:?}")))?;
+                .map_err(|e| message(&path, LocalizedText::render(|l| e.message_in(l))))?;
             listed.push(read);
         }
     }

@@ -22,7 +22,7 @@ fn commands(lang: hbs_ui::UiLanguage) -> [(DebugCommand, &'static str, &'static 
         (
             DebugCommand::Pause,
             "debug-pause",
-            lang.label("Paused", "일시 정지"),
+            hbs_schema::language::StatusWord::Paused.label_with(lang.labels()),
         ),
         (DebugCommand::StepOver, "debug-over", "Step Over"),
         (DebugCommand::StepIn, "debug-in", "Step In"),
@@ -67,14 +67,14 @@ impl DebugFrame {
 fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
     use DebugUnavailable::*;
     match reason {
-        NothingRunning => lang.label("No active run", "진행 중인 실행 없음"),
+        NothingRunning => hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
         PlanEnd => lang.label("End of plan", "계획 끝"),
-        Stale => lang.label("Stale", "낡음"),
+        Stale => hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
         RoundsUnknown => lang.label("Iteration count unknown", "반복 횟수 알 수 없음"),
-        AlreadyEnded => lang.label("Finished", "끝남"),
-        NotHalted => lang.label("Running", "실행 중"),
+        AlreadyEnded => hbs_schema::language::StatusWord::Finished.label_with(lang.labels()),
+        NotHalted => hbs_schema::language::StatusWord::Running.label_with(lang.labels()),
         AlreadyHalted => lang.label("Run already paused", "이미 멈춘 실행"),
-        StopRequested => lang.label("Stop requested", "정지 요청됨"),
+        StopRequested => hbs_schema::language::StatusWord::StopRequested.label_with(lang.labels()),
         StateUnknown => lang.label("Debug state unknown", "디버그 상태 알 수 없음"),
     }
 }
@@ -87,22 +87,33 @@ fn action(lang: hbs_ui::UiLanguage, run: &RunView, command: DebugCommand) -> Act
 pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFrame> {
     let d = run.debug.as_ref()?;
     let state = match &d.state {
-        _ if run.phase == Phase::Ended => lang.label("Finished", "끝남").to_owned(),
+        _ if run.phase == Phase::Ended => hbs_schema::language::StatusWord::Finished
+            .label_with(lang.labels())
+            .to_owned(),
         Known::Known(x) => match x {
-            DebugState::Running => lang.label("Running", "실행 중"),
-            DebugState::Paused => lang.label("Paused", "일시 정지"),
-            DebugState::AtBreakpoint => lang.label("Paused · Breakpoint", "일시 정지 · 중단점"),
-            DebugState::AtFailure => {
-                lang.label("Paused · Failure or error", "일시 정지 · 실패 또는 오류")
+            DebugState::Running => {
+                hbs_schema::language::StatusWord::Running.label_with(lang.labels())
             }
-            DebugState::StopRequested => lang.label("Stop requested", "정지 요청됨"),
-            DebugState::Ended => lang.label("Finished", "끝남"),
+            DebugState::Paused => {
+                hbs_schema::language::StatusWord::Paused.label_with(lang.labels())
+            }
+            DebugState::AtBreakpoint => {
+                hbs_schema::language::StatusWord::PausedBreakpoint.label_with(lang.labels())
+            }
+            DebugState::AtFailure => {
+                hbs_schema::language::StatusWord::PausedFailureOrError.label_with(lang.labels())
+            }
+            DebugState::StopRequested => {
+                hbs_schema::language::StatusWord::StopRequested.label_with(lang.labels())
+            }
+            DebugState::Ended => {
+                hbs_schema::language::StatusWord::Finished.label_with(lang.labels())
+            }
         }
         .into(),
-        Known::Unrecognized(raw) => hbs_ui::ui_format!(
-            lang,
-            "Value unknown to this version · {raw}",
-            "이 버전이 모르는 값 {raw}"
+        Known::Unrecognized(raw) => format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
     };
     let position = if run.phase == Phase::Ended {
@@ -122,14 +133,16 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
             let clock = match clock {
                 Known::Known(c) => match c {
                     ClockName::Virtual => lang.label("Virtual", "가상").to_owned(),
-                    ClockName::Engine => lang.label("Engine", "엔진").into(),
+                    ClockName::Engine => hbs_schema::language::StatusWord::Engine
+                        .label_with(lang.labels())
+                        .into(),
                     ClockName::Adapter => lang.label("Adapter", "어댑터").into(),
                     ClockName::Device => lang.label("Device", "장비").into(),
                 },
-                Known::Unrecognized(v) => hbs_ui::ui_format!(
-                    lang,
-                    "Value unknown to this version · {v}",
-                    "이 버전이 모르는 값 {v}"
+                Known::Unrecognized(v) => format!(
+                    "{} {v}",
+                    hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                        .label_with(lang.labels())
                 ),
             };
             hbs_ui::ui_format!(
@@ -184,11 +197,9 @@ pub(super) fn remaining(
 ) -> SharedString {
     let left = span.saturating_sub(elapsed);
     if left.is_zero() {
-        lang.label(
-            "Pause limit reached · Awaiting engine observation",
-            "일시 정지 한계 도달 · 엔진 관찰 대기",
-        )
-        .into()
+        hbs_schema::language::StatusWord::PauseLimitReachedAwaitingEngineObservation
+            .label_with(lang.labels())
+            .into()
     } else {
         hbs_ui::ui_format!(
             lang,
@@ -227,20 +238,19 @@ impl RunPanel {
         command: DebugCommand,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
-        let lang = self.appearance.read(cx).snapshot().language;
-        let run = self
-            .snapshot
-            .current
-            .as_ref()
-            .ok_or_else(|| error(lang.label("No active run", "진행 중인 실행 없음")))?;
-        let d = self
-            .frame
-            .debug
-            .as_ref()
-            .ok_or_else(|| error(lang.label("No debug observation", "디버그 관찰 없음")))?;
+        let run = self.snapshot.current.as_ref().ok_or_else(|| {
+            error(crate::words(|lang| {
+                hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels())
+            }))
+        })?;
+        let d = self.frame.debug.as_ref().ok_or_else(|| {
+            error(crate::words(|lang| {
+                lang.label("No debug observation", "디버그 관찰 없음")
+            }))
+        })?;
         let op = run
             .debug_action(command)
-            .map_err(|reason| error(reason_text(lang, reason)))?;
+            .map_err(|reason| error(crate::words(|lang| reason_text(lang, reason))))?;
         self.send_debug(d.id, d.observation.token, op, cx)
     }
     pub(super) fn send_debug(
@@ -253,7 +263,11 @@ impl RunPanel {
         self.services()
             .runs()
             .update(cx, |runs, cx| runs.debug_control(id, token, op, None, cx))
-            .map_err(|e| error(e.to_string()))
+            .map_err(|e| {
+                error(crate::words(|lang| {
+                    e.reason_in(crate::model_language(lang))
+                }))
+            })
     }
     pub(super) fn debug_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let lang = self.appearance.read(cx).snapshot().language;
@@ -268,7 +282,7 @@ impl RunPanel {
             })
             .chain(std::iter::once((
                 "debug-keep",
-                lang.label("Extend pause", "정지 유지"),
+                hbs_schema::language::StatusWord::ExtendPause.label_with(lang.labels()),
                 &d.keep,
                 Some(DebugOperation::KeepPaused),
             )))
@@ -288,7 +302,7 @@ impl RunPanel {
                     if let Some(op) = op {
                         let _ = this.update(cx, |v, cx| {
                             if let Err(e) = v.send_debug(run, token, op, cx) {
-                                v.notice(e.text(v.appearance.read(cx).snapshot().language), cx);
+                                v.notice(crate::words(|lang| e.text(lang)), cx);
                             }
                         });
                     }

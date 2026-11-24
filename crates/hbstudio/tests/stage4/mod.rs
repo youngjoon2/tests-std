@@ -224,6 +224,29 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
         );
     }
 
+    let settings = h.read(|a, _| a.models().settings().clone());
+    for (language, label) in [
+        (
+            hbs_workspace::Language::English,
+            "bench-status-Armed · Make safe · Requested · Awaiting engine response",
+        ),
+        (hbs_workspace::Language::Korean, pending),
+    ] {
+        settings
+            .update(&mut h.cx, |s, cx| {
+                s.set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(language),
+                    cx,
+                )
+            })
+            .unwrap();
+        h.settle();
+        for mut window in [h.main_window(), h.settings_window()] {
+            window.draw();
+            assert!(window.cx.debug_bounds(label).is_some(), "{label}");
+        }
+    }
     h.settings_window().key("ctrl-shift-f12");
     assert!(peer.next_call().is_none());
     assert!(

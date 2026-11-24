@@ -553,7 +553,7 @@ impl Assembly {
             shell.set_tab_dirty(&tab, snapshot.dirty, cx)
         });
         if let Err(error) = marked {
-            self.notice(NoticeLevel::Error, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 
@@ -603,7 +603,7 @@ impl Assembly {
                 Some(Ok(())) => {}
                 Some(Err(error)) => {
                     self.report(tab, false, cx);
-                    self.notice(NoticeLevel::Error, error.to_string(), cx);
+                    self.error_notice(NoticeLevel::Error, &error, cx);
                     return;
                 }
                 None => {
@@ -649,7 +649,7 @@ impl Assembly {
             }
         });
         if let Err(error) = reported {
-            self.notice(NoticeLevel::Error, error.to_string(), cx);
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 
@@ -665,7 +665,7 @@ impl Assembly {
                     shell.update(cx, |shell, cx| shell.request_close_tab(&tab, window, cx))
                 });
                 if let Some(Err(error)) = closed {
-                    self.notice(NoticeLevel::Warning, error.to_string(), cx);
+                    self.error_notice(NoticeLevel::Warning, &error, cx);
                 }
             }
         }

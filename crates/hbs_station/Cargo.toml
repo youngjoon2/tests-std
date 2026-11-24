@@ -16,6 +16,7 @@ fixtures = []
 # The engine session model (contract 36, S3-CGc c1; body S3-G3). It reaches the engine only
 # through hbs_engine_client (G plan G-17). Edges: G plan 6.1.
 [dependencies]
+hbs_schema.workspace = true
 gpui.workspace = true
 hbs_engine_client.workspace = true
 futures.workspace = true

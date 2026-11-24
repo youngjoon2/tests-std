@@ -54,13 +54,20 @@ pub struct Refusal {
     pub translated: Option<(Language, String)>,
 }
 impl Refusal {
-    fn new(line: usize, original: &str, reason: Reason, detail: impl Into<String>) -> Self {
+    fn new(
+        line: usize,
+        original: &str,
+        reason: Reason,
+        detail: impl Into<hbs_schema::language::LocalizedText>,
+    ) -> Self {
+        let detail = detail.into();
         Self {
             line,
             original: original.into(),
             reason,
-            detail: detail.into(),
-            translated: None,
+            translated: (detail.english != detail.korean)
+                .then_some((Language::Korean, detail.korean)),
+            detail: detail.english,
         }
     }
     pub fn label(&self, language: Language) -> String {
@@ -75,8 +82,12 @@ impl Refusal {
             Reason::Limit => language.label("Document limit", "문서 한도"),
             Reason::Declaration => language.label("Invalid pack declaration", "팩 선언 오류"),
         };
+        let gap = match language {
+            Language::English => " ",
+            Language::Korean => "",
+        };
         format!(
-            "{} · {word} ({reason}: {}) · {}",
+            "{} · {word}{gap}({reason}: {}) · {}",
             self.line,
             self.translated
                 .as_ref()
@@ -86,7 +97,7 @@ impl Refusal {
         )
     }
 }
-type Problem = (Reason, String);
+type Problem = (Reason, hbs_schema::language::LocalizedText);
 impl From<CsvLookup> for Reason {
     fn from(v: CsvLookup) -> Self {
         match v {
@@ -105,14 +116,17 @@ pub fn convert(
             1,
             "",
             Reason::Limit,
-            format!("{MAX_BYTES} bytes / {MAX_ROWS} lines"),
+            hbs_schema::human_text!(
+                "{MAX_BYTES} bytes / {MAX_ROWS} lines",
+                "{MAX_BYTES}바이트 / {MAX_ROWS}줄"
+            ),
         )]);
     }
     let errors = registry.csv_commands().errors();
     if !errors.is_empty() {
         return Err(errors
             .iter()
-            .map(|s| Refusal::new(1, "", Reason::Declaration, s))
+            .map(|s| Refusal::new(1, "", Reason::Declaration, s.clone()))
             .collect());
     }
     let output = match from {
@@ -124,7 +138,10 @@ pub fn convert(
             1,
             "",
             Reason::Limit,
-            format!("{MAX_BYTES} bytes / {MAX_ROWS} lines"),
+            hbs_schema::human_text!(
+                "{MAX_BYTES} bytes / {MAX_ROWS} lines",
+                "{MAX_BYTES}바이트 / {MAX_ROWS}줄"
+            ),
         )]);
     }
     Ok(output)

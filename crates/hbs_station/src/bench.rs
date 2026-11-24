@@ -199,16 +199,21 @@ impl BenchSnapshot {
                 lang("Stale", "낡음")
             ));
         }
-        match self.pending {
-            Some(BenchOperation::MakeSafe) => status.push_str(lang(
-                " · Make safe · Requested · Waiting for engine response",
-                " · 안전 상태로 · 요청됨 · 엔진 응답 대기",
-            )),
-            Some(BenchOperation::Close) => status.push_str(lang(
-                " · Close connection · Requested · Waiting for engine response",
-                " · 연결 닫기 · 요청됨 · 엔진 응답 대기",
-            )),
-            _ => {}
+        let operation = match self.pending {
+            Some(BenchOperation::MakeSafe) => Some(lang("Make safe", "안전 상태로")),
+            Some(BenchOperation::Close) => Some(lang("Close connection", "연결 닫기")),
+            _ => None,
+        };
+        if let Some(operation) = operation {
+            use hbs_schema::language::StatusWord as W;
+            for p in [
+                operation,
+                super::words::label(lang, W::Requested),
+                super::words::label(lang, W::AwaitingEngineResponse),
+            ] {
+                status.push_str(" · ");
+                status.push_str(p);
+            }
         }
         status
     }
@@ -254,13 +259,14 @@ impl BenchSnapshot {
 
     /// Last known end states of every reported channel, including unwired channels.
     /// A lost control connection makes even the last confirmed reading historical.
-    pub fn close_review(&self, session: u64, reason: &str) -> String {
+    pub fn close_review(&self, lang: BenchLabels, session: u64, reason: &str) -> String {
         let mut rows = vec![reason.to_owned()];
         for (generation, r) in self.unconfirmed.iter() {
-            Self::review_observation(&mut rows, *generation, r, true);
+            Self::review_observation(lang, &mut rows, *generation, r, true);
         }
         if let Some(r) = self.observation.as_ref().filter(|r| r.session == session) {
             Self::review_observation(
+                lang,
                 &mut rows,
                 self.generation,
                 r,
@@ -268,34 +274,49 @@ impl BenchSnapshot {
             );
         }
         if rows.len() == 1 {
-            rows.push("채널 · 알 수 없음".into());
+            rows.push(format!(
+                "{} · {}",
+                lang("Channel", "채널"),
+                super::words::label(lang, hbs_schema::language::StatusWord::Unknown)
+            ));
         }
         rows.join("\n")
     }
 
     fn review_observation(
+        lang: BenchLabels,
         rows: &mut Vec<String>,
         generation: u64,
         report: &BenchObservation,
         historical: bool,
     ) {
-        let age = if historical { " · 낡음" } else { "" };
+        let age = if historical {
+            lang(" · Stale", " · 낡음")
+        } else {
+            ""
+        };
         rows.push(format!(
-            "엔진 {generation} · 벤치 {} · {}{age}",
+            "{} {generation} · {} {} · {}{age}",
+            lang("Engine", "엔진"),
+            lang("Bench", "벤치"),
             report.session,
-            super::status_text(&report.state)
+            super::status_text_in(lang, &report.state)
         ));
         if let Some(detail) = &report.detail {
-            rows.push(bench_reason(detail));
+            rows.push(bench_reason_in(lang, detail));
         }
         if report.channels.is_empty() {
-            rows.push("채널 · 알 수 없음".into());
+            rows.push(format!(
+                "{} · {}",
+                lang("Channel", "채널"),
+                super::words::label(lang, hbs_schema::language::StatusWord::Unknown)
+            ));
         }
         for ch in &report.channels {
-            let state = ch
-                .outcome
-                .as_ref()
-                .map_or("알 수 없음".into(), super::status_text);
+            let state = ch.outcome.as_ref().map_or(
+                super::words::label(lang, hbs_schema::language::StatusWord::Unknown).into(),
+                |v| super::status_text_in(lang, v),
+            );
             let stale = if historical && ch.outcome == Some(Known::Known(ChannelOutcome::Confirmed))
             {
                 age
@@ -307,7 +328,7 @@ impl BenchSnapshot {
                 ch.device, ch.endpoint, ch.channel
             ));
             if let Some(detail) = &ch.detail {
-                rows.push(bench_reason(detail));
+                rows.push(bench_reason_in(lang, detail));
             }
         }
     }
@@ -450,12 +471,17 @@ impl Station {
     pub fn bench_files(
         bench: (&std::path::Path, &str),
         chain: &[(&std::path::Path, &str)],
-    ) -> Result<BenchFiles, String> {
+    ) -> Result<BenchFiles, hbs_schema::language::LocalizedText> {
         let file = |(path, digest): (&std::path::Path, &str)| {
-            Ok::<_, String>(hbs_engine_client::InputFile {
+            Ok::<_, hbs_schema::language::LocalizedText>(hbs_engine_client::InputFile {
                 path: path
                     .to_str()
-                    .ok_or("경로를 제어 통로에 보낼 수 없음")?
+                    .ok_or_else(|| {
+                        hbs_schema::human_text!(
+                            "The path cannot be sent over the control channel",
+                            "경로를 제어 통로에 보낼 수 없음"
+                        )
+                    })?
                     .into(),
                 sha256: digest.into(),
             })

@@ -42,6 +42,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
     }
     fs::write(&path, &source).map_err(|e| e.to_string())?;
     let sizes = [size(px(1280.), px(800.)), size(px(1120.), px(720.))];
+    let warmup = samples.min(10);
     let mut times = BTreeMap::<&str, Vec<Duration>>::new();
     let app = TestAppContext::single();
     let inputs = AppInputs::new(Ok(AppFolders {
@@ -155,8 +156,81 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
                     .and_then(|v| from_rows(&v.read(cx).frame(cx).painted)),
             })
         };
+        let focus = assembly
+            .read_with(&app, |a, cx| match command {
+                COMMAND_VIEW_SOURCE => a.source_view(&tab).map(|v| {
+                    hbs_view_source::fixtures::widget::editor_of(v.read(cx))
+                        .read(cx)
+                        .focus_handle(cx)
+                }),
+                COMMAND_VIEW_STEPS => a.steps_view(&tab).map(|v| v.read(cx).focus_handle(cx)),
+                _ => a.diagram_view(&tab).map(|v| v.read(cx).focus_handle(cx)),
+            })
+            .ok_or("Missing focus target")?;
+        visual.update(|w, cx| {
+            w.focus(&focus, cx);
+            w.draw(cx).clear(cx)
+        });
+        let selection = || {
+            assembly.read_with(&app, |a, cx| match command {
+                COMMAND_VIEW_SOURCE => a.source_view(&tab).and_then(|v| {
+                    let f = v.read(cx).frame(cx);
+                    f.editor().caret.map(|_| f.selection().head)
+                }),
+                COMMAND_VIEW_STEPS => a.steps_view(&tab).and_then(|v| {
+                    v.read(cx)
+                        .frame(cx)
+                        .rows
+                        .iter()
+                        .find(|r| r.selected)
+                        .map(|r| r.index)
+                }),
+                _ => a.diagram_view(&tab).and_then(|v| {
+                    v.read(cx)
+                        .frame(cx)
+                        .painted
+                        .iter()
+                        .find(|r| r.selected)
+                        .map(|r| r.index)
+                }),
+            })
+        };
+        let (frame_label, input_label) = match command {
+            COMMAND_VIEW_SOURCE => ("R1 source keyboard frame", "R2 source navigation to frame"),
+            COMMAND_VIEW_STEPS => (
+                "R1 step cards keyboard frame",
+                "R2 step cards navigation to frame",
+            ),
+            _ => (
+                "R1 diagram keyboard frame",
+                "R2 diagram navigation to frame",
+            ),
+        };
+        for i in 0..warmup + samples {
+            let before = selection();
+            let key = Keystroke::parse(if i < 2 || i % 2 == 1 { "down" } else { "up" })
+                .map_err(|e| e.to_string())?;
+            let (cpu, latency) = visual.update(|w, cx| {
+                let start = Instant::now();
+                w.dispatch_keystroke(key, cx);
+                let frame = Instant::now();
+                w.draw(cx).clear(cx);
+                (frame.elapsed(), start.elapsed())
+            });
+            if selection().is_none() || selection() == before {
+                return Err(format!(
+                    "{input_label}: key did not move the painted selection ({before:?} → {:?})",
+                    selection()
+                ));
+            }
+            if i >= warmup {
+                times.entry(frame_label).or_default().push(cpu);
+                times.entry(input_label).or_default().push(latency);
+            }
+            visual.run_until_parked();
+        }
         let mut moved = false;
-        for i in 0..=samples {
+        for i in 0..warmup + samples {
             let (before, position) =
                 viewport().ok_or_else(|| format!("{label}: no painted viewport"))?;
             let start = Instant::now();
@@ -177,7 +251,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
                 );
                 w.draw(cx).clear(cx);
             });
-            if i > 0 {
+            if i >= warmup {
                 times.entry(label).or_default().push(start.elapsed());
             }
             visual.run_until_parked();
@@ -185,7 +259,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
             let start = Instant::now();
             visual.simulate_resize(sizes[i % 2]);
             visual.update(|w, cx| w.draw(cx).clear(cx));
-            if i > 0 {
+            if i >= warmup {
                 times
                     .entry("R5 resize and submit frame")
                     .or_default()
@@ -215,7 +289,67 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
         Ok::<_, String>(())
     })?;
     visual.run_until_parked();
-    for i in 0..=samples {
+    // Plan and diagnostics are published atomically by Analysis. The two views
+    // finish their own background projections and notify independently.
+    let published = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+    let (diagram, steps) = assembly.read_with(&app, |a, _| {
+        Ok::<_, String>((
+            a.diagram_view(&tab).ok_or("Diagram absent")?,
+            a.steps_view(&tab).ok_or("Steps absent")?,
+        ))
+    })?;
+    let _observers = app.update(|cx| {
+        let a = published.clone();
+        let plan = cx.subscribe(
+            &analysis,
+            move |_, event: &hbs_workspace::AnalysisEvent, _| {
+                if let hbs_workspace::AnalysisEvent::Updated { id, analysis } = event
+                    && *id == doc
+                {
+                    let now = Instant::now();
+                    a.borrow_mut()
+                        .insert("R3 edit to current check", (analysis.key.revision, now));
+                    if analysis.plan.is_some() {
+                        a.borrow_mut()
+                            .insert("R3 edit to current plan", (analysis.key.revision, now));
+                    }
+                }
+            },
+        );
+        let d = published.clone();
+        let diagram = cx.observe(&diagram, move |v, cx| {
+            let f = v.read(cx).frame(cx);
+            if f.state == hbs_workspace::DerivedState::Current
+                && let Some(k) = f.key
+            {
+                let mut times = d.borrow_mut();
+                let v = times
+                    .entry("R3 edit to current diagram")
+                    .or_insert((k.revision, Instant::now()));
+                if v.0 != k.revision {
+                    *v = (k.revision, Instant::now());
+                }
+            }
+        });
+        let c = published.clone();
+        let cards = cx.observe(&steps, move |v, cx| {
+            let f = v.read(cx).frame(cx);
+            if f.state == hbs_workspace::DerivedState::Current
+                && let Some(k) = f.key
+            {
+                let mut times = c.borrow_mut();
+                let v = times
+                    .entry("R3 edit to current step cards")
+                    .or_insert((k.revision, Instant::now()));
+                if v.0 != k.revision {
+                    *v = (k.revision, Instant::now());
+                }
+            }
+        });
+        (plan, diagram, cards)
+    });
+    for i in 0..warmup + samples {
+        published.borrow_mut().clear();
         let before = documents
             .read_with(&app, |d, _| d.snapshot(doc))
             .ok_or("Document absent")?;
@@ -236,15 +370,27 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
         if current().is_none_or(|a| a.key.revision != after.revision || a.plan.is_none()) {
             return Err("Analysis did not reach the edited revision".into());
         }
-        if i > 0 {
+        if i >= warmup {
             times
                 .entry("R2 key to submitted frame")
                 .or_default()
                 .push(typed);
-            times
-                .entry("R3 edit to current plan")
-                .or_default()
-                .push(started.elapsed());
+            for label in [
+                "R3 edit to current plan",
+                "R3 edit to current check",
+                "R3 edit to current diagram",
+                "R3 edit to current step cards",
+            ] {
+                let stamps = published.borrow();
+                let (_, at) = stamps
+                    .get(label)
+                    .filter(|(r, _)| *r == after.revision)
+                    .ok_or_else(|| format!("{label}: edited revision not published"))?;
+                times
+                    .entry(label)
+                    .or_default()
+                    .push(at.duration_since(started));
+            }
         }
         let started = Instant::now();
         visual.update(|w, cx| {
@@ -257,7 +403,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
         if !editor.read_with(&app, |e, _| e.composition().is_some()) {
             return Err("Composition was not active in submitted frame".into());
         }
-        if i > 0 {
+        if i >= warmup {
             times
                 .entry("R2 Korean composition to submitted frame")
                 .or_default()
@@ -290,7 +436,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
         (&cd, Format::Csv, &hbt, "ACC-7.7 CSV to HBT"),
         (&hd, Format::Hbt, &csv, "ACC-7.7 HBT to CSV"),
     ] {
-        for i in 0..=samples {
+        for i in 0..warmup + samples {
             let start = Instant::now();
             let converted =
                 convert(d, from, &reg.registry).map_err(|e| format!("{:?}", e.first()))?;
@@ -298,7 +444,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
             if converted != *expected {
                 return Err(format!("Changed test document in {label}"));
             }
-            if i > 0 {
+            if i >= warmup {
                 times.entry(label).or_default().push(elapsed)
             }
         }
@@ -317,7 +463,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
             a.tab_of(id)
         })
         .ok_or("CSV tab did not open")?;
-    for i in 0..=samples {
+    for i in 0..warmup + samples {
         for (label, expected) in [
             ("ACC-7.7 converted HBT view", "hbstudio.view.test-format"),
             ("ACC-7.7 original CSV view", hbstudio::SUBVIEW_SOURCE),
@@ -340,7 +486,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
             }) {
                 return Err(format!("Expected {expected} after switching the CSV tab"));
             }
-            if i > 0 {
+            if i >= warmup {
                 times.entry(label).or_default().push(elapsed)
             }
         }
@@ -348,11 +494,11 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
     drop(visual);
     app.quit();
     let mut report = format!(
-        "Build {} · commit {}\n10000 lines, {} bytes · 1280x800 and 1120x720 · 4999 CSV slots (both directions and views) · CPU-side wall time, GPUI test platform, consecutive frames, one warmup per repeated measurement.\n",
+        "Build {} · commit {}\n10000 lines, {} bytes · 1280x800 and 1120x720 · 4999 CSV slots (both directions and views) · CPU-side wall time, GPUI test platform, consecutive frames, {samples} samples after {warmup} warmups per repeated measurement. Other machine load uncontrolled; no concurrent cargo or gate in this worktree.\n",
         if cfg!(debug_assertions) {
-            "debug assertions on"
+            "development, debug assertions on"
         } else {
-            "optimized"
+            "release, optimized"
         },
         hbs_testkit::measurement::commit()?,
         source.len()

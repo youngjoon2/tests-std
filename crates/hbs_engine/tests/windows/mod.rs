@@ -490,3 +490,21 @@ fn each_line_is_sampled_at_its_own_period() {
         ]
     );
 }
+
+#[test]
+fn csv_end_sample_and_a_point_window_give_different_verdicts_for_the_same_value() {
+    // At the end the CSV read returns the expected value. The HBT sample starts
+    // on that boundary and completes one tick later, even on a simulated port.
+    let hbt = "uses supply main\ntest 1\n  step 1\n    within 40 ms .. 40 ms full\n      expect main.voltage in 5V .. 5V\n";
+    let ran = run(hbt, &registry_std(), |call, now| {
+        if call.member.as_str() == "voltage" {
+            answered(call, v(5, 0), Origin::Measured, now, now.0 + 1)
+        } else {
+            Hooked::Twin
+        }
+    });
+    assert_eq!(
+        tests_of(&ran.lines),
+        [(inconclusive(InconclusiveReason::EdgeStraddle), false, false)]
+    );
+}

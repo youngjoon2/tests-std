@@ -25,25 +25,57 @@ fn discovery_issue(lang: hbs_ui::UiLanguage, issue: &hbs_station::DiscoveryIssue
     use hbs_station::{DiscoveryIssueKind as K, Known};
     use hbs_workspace::AddressProblem as P;
     let label = match &issue.kind {
-        Known::Unrecognized(raw) => hbs_ui::ui_format!(
-            lang,
-            "Value unknown to this version · {raw}",
-            "이 버전이 모르는 값 {raw}"
+        Known::Unrecognized(raw) => format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
         Known::Known(k) => match k {
             K::TransportMissing => lang.label("No transport kind", "전송 종류 없음"),
             K::TransportMismatch => lang.label("Transport mismatch", "전송 불일치"),
-            K::TransportUnknown => P::TransportUnknown.description(),
-            K::UsbIdentity => P::UsbIdentity.description(),
-            K::SerialForm => P::SerialForm.description(),
-            K::ComNumberRange => P::ComNumberRange.description(),
-            K::TcpForm => P::TcpForm.description(),
-            K::HostName => P::HostName.description(),
-            K::Ipv6Host => P::Ipv6Host.description(),
-            K::HostForm => P::HostForm.description(),
-            K::Ipv4Form => P::Ipv4Form.description(),
-            K::PortForm => P::PortForm.description(),
-            K::PortRange => P::PortRange.description(),
+            K::TransportUnknown => P::TransportUnknown.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::UsbIdentity => P::UsbIdentity.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::SerialForm => P::SerialForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::ComNumberRange => P::ComNumberRange.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::TcpForm => P::TcpForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::HostName => P::HostName.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::Ipv6Host => P::Ipv6Host.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::HostForm => P::HostForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::Ipv4Form => P::Ipv4Form.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::PortForm => P::PortForm.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
+            K::PortRange => P::PortRange.description_in(lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            )),
             K::InterfaceOsError => lang.label("I/O error", "입출력 오류"),
             K::InterfaceProperty => {
                 lang.label("Cannot verify device properties", "장비 속성 확인 불가")
@@ -338,10 +370,19 @@ impl BenchSetupWizard {
                 for driver in drivers.iter().filter(|d| d.implements.contains(&kind)) {
                     choices.push(driver.driver.as_str().to_owned());
                     let entry = if driver.selectable() {
-                        MenuEntry::new(driver.description())
+                        MenuEntry::new(driver.description(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        )))
                     } else {
-                        match MenuEntry::new(driver.identity_label()).disabled(driver.pack_status())
-                        {
+                        match MenuEntry::new(driver.identity_label(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        )))
+                        .disabled(driver.pack_status(lang.select(
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        ))) {
                             Ok(entry) => entry,
                             Err(e) => {
                                 self.status = e.into();
@@ -439,7 +480,12 @@ impl BenchSetupWizard {
             drivers
                 .iter()
                 .find(|d| d.driver.as_str() == value)
-                .map(|d| d.description())
+                .map(|d| {
+                    d.description(lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ))
+                })
                 .unwrap_or_else(|| value.into())
                 .into()
         } else {
@@ -719,7 +765,17 @@ impl BenchSetupWizard {
             roles,
         };
         let generation = ready.snapshot().generation;
-        let job = cx.background_spawn(async move { candidate.compose(&ready).map(|_| candidate) });
+        let job = cx.background_spawn(async move {
+            candidate
+                .compose(
+                    &ready,
+                    lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ),
+                )
+                .map(|_| candidate)
+        });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         cx.spawn(async move |this, cx| {
@@ -776,7 +832,15 @@ impl BenchSetupWizard {
             roles: self.roles.clone(),
         };
         let generation = ready.snapshot().generation;
-        let job = cx.background_spawn(async move { draft.compose(&ready) });
+        let job = cx.background_spawn(async move {
+            draft.compose(
+                &ready,
+                lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                ),
+            )
+        });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         cx.spawn(async move |this, cx| {

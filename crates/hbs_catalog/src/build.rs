@@ -306,13 +306,13 @@ pub(crate) fn build(
         }
     }
 
-    let maps =
-        crate::CsvCommands::from_maps(chosen.iter().filter(|p| p.entry.selected).filter_map(|p| {
-            Some((
-                p.part.manifest.as_ref()?.csv_map.as_ref()?,
-                p.entry.types.as_slice(),
-            ))
-        }));
+    let maps = crate::CsvCommands::from_maps(
+        chosen
+            .iter()
+            .filter(|p| p.entry.selected)
+            .map(|p| (p.part, p.entry.types.as_slice())),
+        &mut problems,
+    );
     (
         Content {
             types,

@@ -296,7 +296,7 @@ async fn the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_by
     let _unexpected_notice = h.cx.update(|cx| {
         cx.subscribe(&panel, |_, event: &RunPanelEvent, _| {
             if let RunPanelEvent::Notice(detail) = event {
-                panic!("run panel reported a failure: {detail}");
+                panic!("run panel reported a failure: {detail:?}");
             }
         })
     });

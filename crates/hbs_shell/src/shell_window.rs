@@ -145,7 +145,7 @@ impl Shell {
     fn ask_bench_close(
         &mut self,
         session: u64,
-        unconfirmed: Option<String>,
+        unconfirmed: Option<[String; 2]>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -172,10 +172,7 @@ impl Shell {
                 .into(),
                 message.into(),
             ],
-            unconfirmed.map(|details| {
-                let text = SharedString::from(details);
-                [text.clone(), text]
-            }),
+            unconfirmed.map(|pair| pair.map(SharedString::from)),
             vec![
                 [
                     (if review {
@@ -252,14 +249,14 @@ impl Shell {
     pub fn review_bench_close(
         &mut self,
         request: &crate::BenchCloseRequest,
-        evidence: String,
+        evidence: [String; 2],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<bool, ShellError> {
         if self.bench_close.as_ref() != Some(request) {
             return Ok(false);
         }
-        if evidence.trim().is_empty() {
+        if evidence.iter().any(|s| s.trim().is_empty()) {
             return Err(ShellError::EmptyBenchReview);
         }
         self.bench_close = None;

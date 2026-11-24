@@ -15,19 +15,22 @@ use hbs_workspace::{
 };
 use std::{rc::Rc, sync::Arc};
 
-struct Lines(Vec<SharedString>);
+struct Lines {
+    rows: Vec<SharedString>,
+    numbered: bool,
+}
 impl TreeSource for Lines {
     fn len(&self) -> usize {
-        self.0.len()
+        self.rows.len()
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
-        let text = self.0.get(i)?.clone();
+        let text = self.rows.get(i)?.clone();
         let num: SharedString = (i + 1).to_string().into();
         Some(TreeRow {
             id: num.clone(),
             depth: 0,
-            label: num,
-            detail: Some(text),
+            label: if self.numbered { num } else { text.clone() },
+            detail: self.numbered.then_some(text),
             icon: None,
             expanded: None,
         })
@@ -97,13 +100,21 @@ impl TestFormatView {
         s.invalidate(cx);
         s
     }
+    #[cfg(feature = "fixtures")]
+    pub fn painted_lines(&self, cx: &App) -> Vec<hbs_ui::tree::TreeRowFrame> {
+        self.tree.read(cx).frame().rows
+    }
     fn invalidate(&mut self, cx: &mut Context<Self>) {
         self.task.take();
         self.pending = true;
         let lang = self.appearance.read(cx).snapshot().language;
         self.tree.update(cx, |t, cx| {
+            t.set_empty_label(lang.label("Empty document", "빈 문서"), cx);
             t.set_source(
-                Rc::new(Lines(vec![lang.label("Loading", "읽는 중").into()])),
+                Rc::new(Lines {
+                    rows: vec![lang.label("Loading", "읽는 중").into()],
+                    numbered: false,
+                }),
                 cx,
             )
         });
@@ -130,30 +141,53 @@ impl TestFormatView {
                 match convert(&doc.text, source, &r.registry) {
                     Ok(s) => std::borrow::Cow::Owned(s),
                     Err(err) => {
-                        return err
-                            .iter()
-                            .map(|e| e.label(super::model_language(lang)).into())
-                            .collect::<Vec<SharedString>>();
+                        return Lines {
+                            numbered: false,
+                            rows: err
+                                .iter()
+                                .map(|e| e.label(super::model_language(lang)).into())
+                                .collect::<Vec<SharedString>>(),
+                        };
                     }
                 }
             } else {
-                return vec![
-                    lang.label(
-                        "Unavailable (registry not ready)",
-                        "쓸 수 없음(레지스트리 준비 중)",
-                    )
-                    .into(),
-                ];
+                return Lines {
+                    numbered: false,
+                    rows: vec![
+                        lang.label(
+                            "Unavailable (registry not ready)",
+                            "쓸 수 없음(레지스트리 준비 중)",
+                        )
+                        .into(),
+                    ],
+                };
             };
-            text.split('\n')
-                .map(|s| SharedString::from(Arc::<str>::from(s.strip_suffix('\r').unwrap_or(s))))
-                .collect()
+            let rows = text
+                .split_inclusive('\n')
+                .map(|line| {
+                    let (content, ending) = if let Some(s) = line.strip_suffix("\r\n") {
+                        (s, "CRLF")
+                    } else if let Some(s) = line.strip_suffix('\n') {
+                        (s, "LF")
+                    } else {
+                        (line, "")
+                    };
+                    if raw && !ending.is_empty() {
+                        SharedString::from(format!("{content}  ⟨{ending}⟩"))
+                    } else {
+                        SharedString::from(Arc::<str>::from(content))
+                    }
+                })
+                .collect();
+            Lines {
+                rows,
+                numbered: true,
+            }
         });
         self.task = Some(cx.spawn(async move |this, cx| {
             let lines = work.await;
             let _ = this.update(cx, |s, cx| {
-                s.tree
-                    .update(cx, |t, cx| t.set_source(Rc::new(Lines(lines)), cx));
+                s.tree.update(cx, |t, cx| t.set_source(Rc::new(lines), cx));
                 cx.notify();
             });
         }));
@@ -175,11 +209,16 @@ impl Render for TestFormatView {
             });
         }
         let lang = self.appearance.read(cx).snapshot().language;
+        let badge = lang.label("Read-only", "읽기 전용");
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(div().child(lang.label("Read-only", "읽기 전용")))
+            .child(
+                div()
+                    .debug_selector(move || format!("format-badge-{badge}"))
+                    .child(badge),
+            )
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }
 }

@@ -74,3 +74,50 @@ fn export_uses_only_the_named_record_and_writes_exact_bytes_to_stdout() {
         assert!(!output.stderr.is_empty());
     }
 }
+
+#[test]
+fn bench_record_arm_and_unconfirmed_end_survive_export_to_both_formats() {
+    if supervised("export::bench_record_arm_and_unconfirmed_end_survive_export_to_both_formats") {
+        return;
+    }
+    let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
+    let cwd = case_folder();
+    let folder = cwd.join("bench-end");
+    let inputs = cwd.join("inputs");
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir_all(&inputs).unwrap();
+    fs::write(
+        inputs.join("80c27d6ecd6855ae41d9b1844966159bcb1d7b2c4abef4d0c68ea29b744db130"),
+        include_bytes!("../../../../fixtures/s7/export/bench-end.hbt"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("run.jsonl"),
+        include_bytes!("../../../../fixtures/s7/export/bench-end.run.jsonl"),
+    )
+    .unwrap();
+    for (format, expected) in [
+        (
+            "junit",
+            include_bytes!("../../../../fixtures/s7/export/bench-end.xml").as_slice(),
+        ),
+        (
+            "csv",
+            include_bytes!("../../../../fixtures/s7/export/bench-end.csv").as_slice(),
+        ),
+    ] {
+        let args = ["export", "bench-end", "--format", format].map(OsString::from);
+        let output = run_bounded(exe, &args, &cwd, b"", PROGRAM);
+        assert_eq!(
+            output.exit_code,
+            Some(0),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(expected)
+        );
+        assert_eq!(output.stdout, expected);
+    }
+}

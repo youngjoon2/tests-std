@@ -152,7 +152,7 @@ impl Assembly {
                         s.update(cx, |s, cx| s.close_dialog(&id, w, cx))
                     });
                     if let Some(Err(e)) = closed {
-                        this.notice(NoticeLevel::Warning, e.to_string(), cx);
+                        this.error_notice(NoticeLevel::Warning, &e, cx);
                         return;
                     }
                     if let SetupWizardEvent::Saved { dut, bench } = e {
@@ -168,7 +168,7 @@ impl Assembly {
                     }
                 })
                 .detach(),
-            Some(Err(e)) => self.notice(NoticeLevel::Error, e.to_string(), cx),
+            Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
             None => (),
         }
     }

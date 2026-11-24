@@ -23,7 +23,7 @@ impl ResultsView {
                         && v.wanted.as_ref() == Some(&folder)
                         && let Err(e) = v.ask_removal(cx)
                     {
-                        v.notice(e.to_string(), cx);
+                        v.notice(e.text_in(lang), cx);
                     }
                 });
             }),
@@ -58,14 +58,26 @@ impl ResultsView {
                 let selected = match selected {
                     Ok(s) => s,
                     Err(e) => {
-                        v.notice(e.to_string(), cx);
+                        v.notice(
+                            e.message_in(lang.select(
+                                hbs_schema::language::Language::English,
+                                hbs_schema::language::Language::Korean,
+                            )),
+                            cx,
+                        );
                         return;
                     }
                 };
                 let size = match selected.owned_bytes() {
                     Ok(n) => n,
                     Err(e) => {
-                        v.notice(e.to_string(), cx);
+                        v.notice(
+                            e.message_in(lang.select(
+                                hbs_schema::language::Language::English,
+                                hbs_schema::language::Language::Korean,
+                            )),
+                            cx,
+                        );
                         return;
                     }
                 };
@@ -95,7 +107,7 @@ impl ResultsView {
                 let spec = match spec {
                     Ok(s) => s,
                     Err(e) => {
-                        v.notice(e.to_string(), cx);
+                        v.notice(e.text_in(lang).to_owned(), cx);
                         return;
                     }
                 };
@@ -132,7 +144,13 @@ impl ResultsView {
                 .runs
                 .update(cx, |r, cx| r.confirm_removal(selected, cx))
         {
-            self.notice(e.to_string(), cx);
+            self.notice(
+                e.message_in(self.language.select(
+                    hbs_schema::language::Language::English,
+                    hbs_schema::language::Language::Korean,
+                )),
+                cx,
+            );
         }
         cx.notify();
         true

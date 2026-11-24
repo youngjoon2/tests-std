@@ -5,7 +5,12 @@ fn part(lang: hbs_ui::UiLanguage, problem: &PartProblem) -> String {
     match problem {
         PartProblem::Manifest { diagnostics, .. } => diagnostics
             .iter()
-            .map(|d| d.message.as_str())
+            .map(|d| {
+                d.message_in(lang.select(
+                    hbs_schema::language::Language::English,
+                    hbs_schema::language::Language::Korean,
+                ))
+            })
             .collect::<Vec<_>>()
             .join(" · "),
         PartProblem::Findings {
@@ -14,7 +19,10 @@ fn part(lang: hbs_ui::UiLanguage, problem: &PartProblem) -> String {
             "{file} · {}",
             diagnostics
                 .iter()
-                .map(|d| d.message.as_str())
+                .map(|d| d.message_in(lang.select(
+                    hbs_schema::language::Language::English,
+                    hbs_schema::language::Language::Korean
+                )))
                 .collect::<Vec<_>>()
                 .join(" · ")
         ),
