@@ -103,7 +103,8 @@ needs_interpreter
 
 # Stage 6 (contracts 41 and 42, S3-C decision 86.3, report-6 "requests to the lead"): ACP members,
 # methods and session update kinds, and the knowledge MCP and snapshot v2 members that are distinctive.
-# Values that are common words (completed, read, edit, other, ...) are not listed.
+# Values that are common words (completed, read, edit, other, ...) are not listed. The MCP methods
+# (notifications/initialized, tools/list, tools/call) are hbs_rpc's envelope (lead's decision in S1-T1).
 agentCapabilities
 agentInfo
 authMethods
@@ -142,9 +143,6 @@ session/prompt
 session/cancel
 session/update
 session/request_permission
-notifications/initialized
-tools/list
-tools/call
 next_offset
 registry_generation
 source_digest
