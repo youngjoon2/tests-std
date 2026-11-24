@@ -81,8 +81,8 @@ pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
-    ReviewContext, SourceToken, TokenClass, TomlTokenClass, freshness, layer_reason_text,
-    layer_reason_text_in,
+    ReviewContext, ReviewIssue, SourceToken, TokenClass, TomlTokenClass, freshness,
+    layer_reason_text, layer_reason_text_in,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};

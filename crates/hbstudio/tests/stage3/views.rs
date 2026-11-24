@@ -39,6 +39,7 @@ fn the_palette_switches_views_and_the_card_returns_a_line_without_taking_focus(
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("stage3-subviews");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = start_scenario(cx, &scratch, None);
     let file = "tests/steps.hbt";
     scratch.write(
@@ -142,6 +143,7 @@ fn all_registered_part_three_commands_show_the_missing_pack_input(
     with_packs: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("stage3-availability");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
     h.settle();
     for (id, title) in COMMANDS_STAGE3 {
@@ -215,6 +217,15 @@ fn a_pending_command_reissues_one_form_after_the_selected_analysis_is_published(
     assert_eq!(pending.request, None);
     assert!(pending.help.is_none() && pending.fields.is_empty());
     assert!(answers.borrow().is_empty());
+    let shell = shell(&h);
+    h.main_window()
+        .update(|w, cx| shell.update(cx, |s, cx| s.run_command("hbstudio.scenario.author", w, cx)))
+        .unwrap();
+    assert!(
+        crate::start::notices(&h)
+            .iter()
+            .any(|(_, line)| line == "찾는 중")
+    );
     h.settle();
     let ready = h.cx.read(|cx| command.read(cx).frame(cx));
     assert!(matches!(ready.target,CommandTarget::Command{line:at,resolved:true,..} if at==line));
@@ -230,6 +241,24 @@ fn a_pending_command_reissues_one_form_after_the_selected_analysis_is_published(
     );
     h.main_window().draw();
     assert_eq!(answers.borrow().len(), 1);
+    let settings = h.read(|a, _| a.models().settings().clone());
+    h.cx.update(|cx| {
+        settings.update(cx, |model, cx| {
+            model
+                .set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(hbs_workspace::Language::English),
+                    cx,
+                )
+                .unwrap()
+        })
+    });
+    h.settle();
+    assert!(
+        crate::start::notices(&h)
+            .iter()
+            .any(|(_, line)| line == "Searching")
+    );
     drop(subscription);
     scratch.finish();
 }

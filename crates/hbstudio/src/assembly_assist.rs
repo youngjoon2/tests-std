@@ -183,7 +183,7 @@ impl Assembly {
         if let Some(p) = self.conversation_panel() {
             subs.push(cx.subscribe(&p, |s, _, e: &ConversationAction, cx| {
                 if let Err(e) = s.chat(e, cx) {
-                    s.chat_notice(e, cx);
+                    s.host_chat_notice(e, cx);
                 }
             }));
         }
@@ -196,15 +196,19 @@ impl Assembly {
         }
         subs
     }
-    fn chat_notice(&mut self, detail: String, cx: &mut Context<Self>) {
+    fn host_chat_notice(&mut self, message: HostMessage, cx: &mut Context<Self>) {
+        self.translated_notice(
+            NoticeLevel::Warning,
+            |lang| message.text(crate::text::model_language(lang)).to_owned(),
+            cx,
+        );
         self.models.assist.update(cx, |m, cx| {
-            m.note(
+            m.host_note(
                 Caption::new("Conversation notice", "대화 알림"),
-                detail.clone(),
+                message,
                 cx,
             )
         });
-        self.notice(NoticeLevel::Warning, detail, cx);
     }
     fn agent_inputs(&self, cx: &App) -> AgentInputs<HostMessage> {
         let settings = self.models.settings.read(cx).snapshot();
@@ -294,42 +298,38 @@ impl Assembly {
             .assist
             .update(cx, |m, cx| m.set_agent_availability(paths, cx));
     }
-    fn chat_label(&self, cx: &App, en: &'static str, ko: &'static str) -> String {
-        self.models
-            .settings
-            .read(cx)
-            .snapshot()
-            .language()
-            .text(Caption::new(en, ko))
-            .into()
-    }
-    fn review_context(&self, cx: &App) -> Result<ReviewContext, String> {
+    fn review_context(&self, cx: &App) -> Result<ReviewContext, HostMessage> {
         self.models
             .analysis()
-            .ok_or_else(|| self.chat_label(cx, "Registry unavailable", "레지스트리를 쓸 수 없음"))?
+            .ok_or_else(|| {
+                HostMessage::new(Caption::new(
+                    "Registry unavailable",
+                    "레지스트리를 쓸 수 없음",
+                ))
+            })?
             .read(cx)
             .review_context(cx)
-            .map_err(|r| hbs_workspace::layer_reason_text(&r))
+            .map_err(|r| HostMessage::render(|lang| hbs_workspace::layer_reason_text_in(&r, lang)))
     }
-    fn send_chat(&mut self, cx: &App, cmd: PeerCommand) -> Result<(), String> {
-        let language = self.models.settings.read(cx).snapshot().language();
+    fn send_chat(&mut self, cmd: PeerCommand) -> Result<(), HostMessage> {
         self.assist
             .peer
             .as_mut()
-            .ok_or_else(|| Self::no_conversation(language))?
+            .ok_or_else(Self::no_conversation)?
             .send(cmd)
     }
-    fn no_conversation(language: hbs_assist::Language) -> String {
-        language
-            .text(Caption::new(
-                "Conversation unavailable",
-                "대화를 쓸 수 없음",
-            ))
-            .into()
+    fn no_conversation() -> HostMessage {
+        HostMessage::new(Caption::new(
+            "Conversation unavailable",
+            "대화를 쓸 수 없음",
+        ))
     }
-    fn chat(&mut self, action: &ConversationAction, cx: &mut Context<Self>) -> Result<(), String> {
+    fn chat(
+        &mut self,
+        action: &ConversationAction,
+        cx: &mut Context<Self>,
+    ) -> Result<(), HostMessage> {
         let model = self.models.assist.clone();
-        let language = self.models.settings.read(cx).snapshot().language();
         match action {
             ConversationAction::Choose(agent) => match self.agent_line(*agent, cx) {
                 Ok(line) => {
@@ -348,7 +348,12 @@ impl Assembly {
                         shell.update(cx, |s, cx| s.activate_panel(REVIEW, true, w, cx))
                     });
                     if let Some(Err(e)) = result {
-                        return Err(e.to_string());
+                        return Err(HostMessage::render(|lang| {
+                            e.text_in(match lang {
+                                hbs_assist::Language::English => hbs_ui::UiLanguage::English,
+                                hbs_assist::Language::Korean => hbs_ui::UiLanguage::Korean,
+                            })
+                        }));
                     }
                 }
             }
@@ -359,19 +364,21 @@ impl Assembly {
                     .targets
                     .iter_mut()
                     .find(|t| t.id == *id)
-                    .ok_or("Attachment expired")?;
+                    .ok_or_else(|| {
+                        HostMessage::new(Caption::new("Attachment expired", "첨부가 만료됨"))
+                    })?;
                 entry.chosen = !entry.chosen;
                 self.refresh_chips(cx);
             }
             ConversationAction::Submit(text) => self.submit_chat(text.clone(), cx)?,
             ConversationAction::SetOption(id, value) => {
-                self.send_chat(cx, PeerCommand::Configure(id.clone(), value.clone()))?;
+                self.send_chat(PeerCommand::Configure(id.clone(), value.clone()))?;
                 self.assist.restore.clear();
                 self.assist.pending_option = Some((id.clone(), value.clone()));
             }
             ConversationAction::CancelTurn => {
                 if let Some(turn) = model.read(cx).active_turn() {
-                    self.send_chat(cx, PeerCommand::Cancel(turn.clone()))?;
+                    self.send_chat(PeerCommand::Cancel(turn.clone()))?;
                     model.update(cx, |m, cx| m.request_cancel(&turn, cx));
                 }
             }
@@ -379,41 +386,40 @@ impl Assembly {
                 self.assist
                     .peer
                     .as_mut()
-                    .ok_or_else(|| Self::no_conversation(language))?
+                    .ok_or_else(Self::no_conversation)?
                     .ready()?;
                 if let Some(t) = model.read(cx).active_turn()
                     && let Some(d) = model.update(cx, |m, cx| m.decide(&t, *token, id, cx))
                 {
-                    self.send_chat(
-                        cx,
-                        PeerCommand::Decide {
-                            turn: t,
-                            token: *token,
-                            decision: d,
-                        },
-                    )?;
+                    self.send_chat(PeerCommand::Decide {
+                        turn: t,
+                        token: *token,
+                        decision: d,
+                    })?;
                 }
             }
             ConversationAction::Reject(token) => {
                 self.assist
                     .peer
                     .as_mut()
-                    .ok_or_else(|| Self::no_conversation(language))?
+                    .ok_or_else(Self::no_conversation)?
                     .ready()?;
                 if let Some(t) = model.read(cx).active_turn()
                     && let Some(d) = model.update(cx, |m, cx| m.reject(&t, *token, cx))
                 {
-                    self.send_chat(
-                        cx,
-                        PeerCommand::Decide {
-                            turn: t,
-                            token: *token,
-                            decision: d,
-                        },
-                    )?;
+                    self.send_chat(PeerCommand::Decide {
+                        turn: t,
+                        token: *token,
+                        decision: d,
+                    })?;
                 }
             }
-            ConversationAction::InputRefused(e) => return Err(e.to_string()),
+            ConversationAction::Rejected(reason) => {
+                self.host_chat_notice(reason.host_message(), cx)
+            }
+            ConversationAction::InputRefused(e) => {
+                return Err(HostMessage::render(|_| e.to_string()));
+            }
         }
         Ok(())
     }
@@ -425,7 +431,7 @@ impl Assembly {
             model.update(cx, Assist::close);
         }
     }
-    fn open_chat(&mut self, t: &LaunchTicket, cx: &mut Context<Self>) -> Result<(), String> {
+    fn open_chat(&mut self, t: &LaunchTicket, cx: &mut Context<Self>) -> Result<(), HostMessage> {
         let model = self.models.assist.clone();
         let context = self.review_context(cx)?;
         let ConversationPlaces {
@@ -434,24 +440,20 @@ impl Assembly {
         } = self.models.conversation_places.clone().map_err(|e| {
             use crate::inputs::ConversationPlaceError::*;
             match e {
-                UnknownInstallation => self.chat_label(
-                    cx,
+                UnknownInstallation => HostMessage::new(Caption::new(
                     "Installation folder unavailable",
                     "설치 폴더를 찾을 수 없음",
-                ),
-                AppFolders(_) => self.chat_label(
-                    cx,
+                )),
+                AppFolders(_) => HostMessage::new(Caption::new(
                     "Application data folder unavailable",
                     "앱 데이터 폴더를 찾을 수 없음",
-                ),
-                RelativeLocalFolder(p) => format!(
-                    "{} · {}",
-                    self.chat_label(
-                        cx,
+                )),
+                RelativeLocalFolder(p) => HostMessage::detail(
+                    Caption::new(
                         "Expected an absolute application data path",
-                        "앱 데이터 폴더의 절대 경로 필요"
+                        "앱 데이터 폴더의 절대 경로 필요",
                     ),
-                    p.display()
+                    &p.display().to_string(),
                 ),
             }
         })?;
@@ -461,10 +463,13 @@ impl Assembly {
         };
         let resolved = self
             .agent_line(preview.agent(), cx)
-            .map_err(|e| e.unavailable(self.models.settings.read(cx).snapshot().language()))?;
+            .map_err(|e| HostMessage::render(|lang| e.unavailable(lang)))?;
         if !preview.matches_launch(&resolved) {
             model.update(cx, |m, cx| m.ask_to_launch(resolved, cx));
-            return Err(self.chat_label(cx, "Launch settings changed", "띄우기 설정이 바뀜"));
+            return Err(HostMessage::new(Caption::new(
+                "Launch settings changed",
+                "띄우기 설정이 바뀜",
+            )));
         }
         let Some(line) = model.update(cx, |m, cx| m.accept_launch(t, cx)) else {
             return Ok(());
@@ -490,9 +495,9 @@ impl Assembly {
         self.refresh_chips(cx);
         let t = t.clone();
         let work = cx.background_spawn(async move {
-            context
-                .knowledge(&bound)
-                .map_err(|r| hbs_workspace::layer_reason_text(&r))
+            context.knowledge(&bound).map_err(|r| {
+                HostMessage::render(|lang| hbs_workspace::layer_reason_text_in(&r, lang))
+            })
         });
         cx.spawn(async move |this, cx| {
             let snapshot = work.await;
@@ -506,13 +511,16 @@ impl Assembly {
                         model.update(cx, |m, cx| {
                             m.opening_failed(
                                 &t,
-                                HostMessage::detail(
-                                    Caption::new(
-                                        "Knowledge snapshot unavailable",
-                                        "지식 스냅샷을 만들 수 없음",
-                                    ),
-                                    &e,
-                                ),
+                                HostMessage::render(|lang| {
+                                    format!(
+                                        "{} · {}",
+                                        lang.text(Caption::new(
+                                            "Knowledge snapshot unavailable",
+                                            "지식 스냅샷을 만들 수 없음"
+                                        )),
+                                        e.text(lang)
+                                    )
+                                }),
                                 cx,
                             )
                         });
@@ -557,7 +565,10 @@ impl Assembly {
             let mut errors = Vec::new();
             for (doc, k) in entries {
                 let Some(name) = doc.path.file_name().and_then(|n| n.to_str()) else {
-                    errors.push(format!("{} · invalid attachment name", doc.path.display()));
+                    errors.push(HostMessage::detail(
+                        Caption::new("Invalid attachment name", "잘못된 첨부 이름"),
+                        &doc.path.display().to_string(),
+                    ));
                     continue;
                 };
                 if k == ReviewKind::RedactedBench {
@@ -567,7 +578,7 @@ impl Assembly {
                                 choices.push((doc.id, k, format!("{name} · {d}"), Some(d)));
                             }
                         }
-                        Err(e) => errors.push(format!("{name} · {e:?}")),
+                        Err(e) => errors.push(hbs_assist::refusal_message(&e).with_source(name)),
                     }
                 } else {
                     choices.push((doc.id, k, name.to_owned(), None));
@@ -582,7 +593,7 @@ impl Assembly {
                     return;
                 }
                 for e in errors {
-                    s.chat_notice(e, cx);
+                    s.host_chat_notice(e, cx);
                 }
                 let mut targets = Vec::new();
                 for (doc, kind, name, device) in choices {
@@ -596,7 +607,13 @@ impl Assembly {
                         continue;
                     }
                     let Some(next) = s.assist.next.checked_add(1) else {
-                        s.chat_notice("Attachment numbers exhausted".into(), cx);
+                        s.host_chat_notice(
+                            HostMessage::new(Caption::new(
+                                "Attachment numbers exhausted",
+                                "첨부 번호 한도에 닿음",
+                            )),
+                            cx,
+                        );
                         return;
                     };
                     s.assist.next = next;
@@ -662,7 +679,11 @@ impl Assembly {
             panel.update(cx, |p, cx| p.attachment_labels(list, cx));
         }
     }
-    fn submit_chat(&mut self, text: SharedString, cx: &mut Context<Self>) -> Result<(), String> {
+    fn submit_chat(
+        &mut self,
+        text: SharedString,
+        cx: &mut Context<Self>,
+    ) -> Result<(), HostMessage> {
         let context = self.review_context(cx)?;
         let model = self.models.assist.clone();
         let docs = self.models.documents.read(cx);
@@ -672,9 +693,10 @@ impl Assembly {
             .iter()
             .filter(|t| t.chosen)
             .map(|t| {
-                docs.snapshot(t.doc)
-                    .map(|d| (t.clone(), d))
-                    .ok_or_else(|| format!("{} · document closed", t.name))
+                docs.snapshot(t.doc).map(|d| (t.clone(), d)).ok_or_else(|| {
+                    HostMessage::new(Caption::new("Document closed", "문서가 닫힘"))
+                        .with_source(&t.name)
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let Some(turn) = model.update(cx, |m, cx| m.begin_prompt(text.clone(), cx)) else {
@@ -684,7 +706,9 @@ impl Assembly {
             let mut files = Vec::new();
             let mut selected = Vec::new();
             for (t, base) in chosen {
-                let projection = t.project(&base.text).map_err(|e| format!("{e:?}"))?;
+                let projection = t
+                    .project(&base.text)
+                    .map_err(|e| hbs_assist::refusal_message(&e).with_source(&t.name))?;
                 let document = projection
                     .as_ref()
                     .map_or_else(|| base.text.clone(), |p| p.copy().clone());
@@ -692,7 +716,12 @@ impl Assembly {
                     .path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .ok_or("Invalid attachment name")?;
+                    .ok_or_else(|| {
+                        HostMessage::detail(
+                            Caption::new("Invalid attachment name", "잘못된 첨부 이름"),
+                            &base.path.display().to_string(),
+                        )
+                    })?;
                 let name = if t.device.is_some() {
                     format!("device-{}.bench.toml", t.id.0)
                 } else {
@@ -710,7 +739,7 @@ impl Assembly {
                     projection,
                 });
             }
-            Ok::<_, String>((selected, files))
+            Ok::<_, HostMessage>((selected, files))
         });
         cx.spawn(async move |this, cx| {
             let prepared = work.await;
@@ -726,14 +755,11 @@ impl Assembly {
                     return;
                 }
                 let result = prepared.and_then(|(selected, files)| {
-                    s.send_chat(
-                        cx,
-                        PeerCommand::Submit {
-                            turn: turn.clone(),
-                            text: text.to_string(),
-                            files,
-                        },
-                    )?;
+                    s.send_chat(PeerCommand::Submit {
+                        turn: turn.clone(),
+                        text: text.to_string(),
+                        files,
+                    })?;
                     s.assist.selected = selected;
                     s.refresh_chips(cx);
                     s.assist.context = Some(context);
@@ -748,7 +774,7 @@ impl Assembly {
                         }
                     }
                     Err(e) => {
-                        m.update(cx, |m, cx| m.failed_turn(&turn, e, cx));
+                        m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx));
                     }
                 }
             });
@@ -758,9 +784,9 @@ impl Assembly {
     }
     fn restore_chat_option(&mut self, choice: Option<(String, String)>, cx: &mut Context<Self>) {
         if let Some((id, value)) = choice
-            && let Err(reason) = self.send_chat(cx, PeerCommand::Configure(id, value))
+            && let Err(reason) = self.send_chat(PeerCommand::Configure(id, value))
         {
-            self.chat_notice(reason, cx);
+            self.host_chat_notice(reason, cx);
         }
     }
     fn peer_event(&mut self, t: &LaunchTicket, event: PeerEvent, cx: &mut Context<Self>) {
@@ -804,10 +830,12 @@ impl Assembly {
                     m.session_display(t, &event, cx);
                 }
             }),
-            PeerEvent::TurnFailed(turn, e) => m.update(cx, |m, cx| m.failed_turn(&turn, e, cx)),
+            PeerEvent::TurnFailed(turn, e) => {
+                m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx))
+            }
             PeerEvent::Notice(e) => {
                 self.assist.pending_option = None;
-                self.chat_notice(e, cx);
+                self.host_chat_notice(e, cx);
             }
             PeerEvent::Finished(turn, report) => self.finish_chat(turn, *report, cx),
             PeerEvent::Closed(errors) => {

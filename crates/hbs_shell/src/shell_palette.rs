@@ -13,7 +13,7 @@ use super::{Layer, LayerKind, Shell};
 use crate::{
     Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
     CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, SHELL_COMMANDS, ShellError,
-    ShellNotice, TabEvent, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
+    ShellNotice, TabEvent,
 };
 use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
 use hbs_ui::UiLanguage;
@@ -122,7 +122,7 @@ fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
             format!(
                 "{}({})",
                 row.language.label("Unavailable ", "쓸 수 없음"),
-                reason.as_str()
+                reason.text_in(row.language)
             )
             .into()
         }),
@@ -251,7 +251,6 @@ impl Shell {
     /// previous need two entries in the strip and an active one to move from, which a restored
     /// state that names a missing panel leaves without (48.13).
     fn availability(&self, target: Target, cx: &App) -> Availability {
-        let language = self.appearance.read(cx).snapshot().language;
         match target {
             Target::Registered(index) => self.commands[index]
                 .availability
@@ -261,18 +260,14 @@ impl Shell {
                 if self.active_tab.is_some() {
                     Availability::Available
                 } else {
-                    Availability::Unavailable(OneLine::fixed(
-                        language.label("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB),
-                    ))
+                    Availability::Unavailable(OneLine::no_tab())
                 }
             }
             Target::Shell(ShellCommand::Next | ShellCommand::Previous) => {
                 if self.strip_len() >= 2 && self.active_item().is_some() {
                     Availability::Available
                 } else {
-                    Availability::Unavailable(OneLine::fixed(
-                        language.label("No other tab", UNAVAILABLE_NO_OTHER_TAB),
-                    ))
+                    Availability::Unavailable(OneLine::no_other_tab())
                 }
             }
         }
@@ -793,7 +788,7 @@ mod tests {
         // Two entries in the strip and none active: there is nothing to move from.
         assert_eq!(cx.update(|_, cx| shell.read(cx).active_item()), None);
         assert_eq!(cx.update(|_, cx| shell.read(cx).strip_len()), 2);
-        let no_other = Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB));
+        let no_other = Availability::Unavailable(OneLine::no_other_tab());
         let Answers {
             availability,
             reasons,
@@ -815,7 +810,7 @@ mod tests {
                 run,
                 Err(ShellError::Unavailable {
                     id: id.into(),
-                    reason: OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB),
+                    reason: OneLine::no_other_tab(),
                 })
             );
         }

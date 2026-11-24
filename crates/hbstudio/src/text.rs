@@ -357,10 +357,10 @@ pub fn menu_refused_text_in(lang: hbs_ui::UiLanguage, label: &str, error: &Shell
                 lang,
                 "{label}: Unavailable ({})",
                 "{label}: 쓸 수 없음({})",
-                reason.as_str()
+                reason.text_in(lang)
             )
         }
-        other => format!("{label}: {other}"),
+        other => format!("{label}: {}", other.text_in(lang)),
     }
 }
 
@@ -473,7 +473,7 @@ pub(crate) fn command_failed_text(title: &str, cause: &impl Display) -> String {
     format!("{title}: {cause}")
 }
 
-fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
+pub(super) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
     lang.select(
         hbs_workspace::Language::English,
         hbs_workspace::Language::Korean,

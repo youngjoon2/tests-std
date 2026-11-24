@@ -44,10 +44,47 @@ pub(super) fn command_title(id: &'static str) -> &'static str {
         .chain(COMMANDS_PART2.iter())
         .chain(crate::COMMANDS_STAGE3.iter())
         .chain(crate::COMMANDS_STAGE4.iter())
+        .copied()
+        .chain(super::stage5::commands())
         .find(|(command, _)| *command == id)
         .map_or(id, |(_, title)| title)
 }
 
+pub(super) fn command_title_in(id: &'static str, lang: hbs_ui::UiLanguage) -> &'static str {
+    let english = match id {
+        COMMAND_OPEN_FOLDER => "Project: Open folder",
+        COMMAND_RESCAN => "Project: Refresh",
+        hbs_shell::FILE_FINDER => "File: Find file",
+        COMMAND_NEW_DOCUMENT => "File: New document",
+        hbs_shell::SETTINGS_OPEN => "Settings: Open settings",
+        COMMAND_OPEN_SETTINGS_FILE => "Settings: Open settings file",
+        COMMAND_EDITOR_FIND => "Editor: Find",
+        COMMAND_EDITOR_REPLACE => "Editor: Replace",
+        COMMAND_CLOSE_WINDOW => "Window: Close",
+        COMMAND_EDITOR_COMPLETIONS => "Editor: Show completions",
+        COMMAND_EDITOR_QUICK_FIX => "Editor: Quick fix",
+        COMMAND_EDITOR_NEXT_DIAGNOSTIC => "Editor: Next diagnostic",
+        COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => "Editor: Previous diagnostic",
+        crate::COMMAND_VIEW_SOURCE => "View: Source",
+        crate::COMMAND_VIEW_STEPS => "View: Steps",
+        crate::COMMAND_VIEW_DIAGRAM => "View: Diagram",
+        hbs_shell::PROBLEMS_SHOW => "Problems: Show problems",
+        crate::COMMAND_PICK_DUT => "Workspace: Choose DUT profile",
+        hbs_shell::RUN_START => "Run: Start",
+        hbs_shell::RUN_STOP => "Run: Stop",
+        hbs_shell::RUN_RERUN => "Run: Rerun last run",
+        super::stage5::PACKS => "Packs: Open manager",
+        super::stage5::MONITOR => "Bench: Open monitor",
+        "shell.debug.continue" => "Debug: Continue",
+        "shell.debug.pause" => "Debug: Pause",
+        "shell.debug.breakpoint" => "Debug: Toggle breakpoint",
+        "shell.debug.over" => "Debug: Step over",
+        "shell.debug.in" => "Debug: Step in",
+        "shell.debug.out" => "Debug: Step out",
+        _ => id,
+    };
+    lang.label(english, command_title(id))
+}
 /// The level of a notice for the view's refusal of an editor command. Part 1 keeps package
 /// S2-G7's reading (every refusal a failure, `hbstudio.md` 49.19 reading 17). For the four
 /// commands of part 2 a refusal by the widget is the one its key reports as `Rejected`, a
@@ -206,7 +243,8 @@ impl Assembly {
     /// run is a notice: a warning when it cannot run now, else a failure.
     pub(super) fn run_menu(
         &mut self,
-        label: &str,
+        english: &str,
+        korean: &str,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -219,9 +257,9 @@ impl Assembly {
                 ShellError::Unavailable { .. } => NoticeLevel::Warning,
                 _ => NoticeLevel::Error,
             };
-            self.notice(
+            self.translated_notice(
                 level,
-                menu_refused_text_in(self.parts.look().language, label, &error),
+                |lang| menu_refused_text_in(lang, lang.select(english, korean), &error),
                 cx,
             );
         }
@@ -269,8 +307,11 @@ impl Assembly {
             }
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
-                let text = command_failed_text(command_title(COMMAND_OPEN_FOLDER), &text);
-                self.notice(NoticeLevel::Error, text, cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| command_failed_text(command_title_in(COMMAND_OPEN_FOLDER, lang), &text),
+                    cx,
+                );
             }
         }
     }
@@ -283,9 +324,19 @@ impl Assembly {
             .update(cx, |project, cx| project.rescan(cx));
         if rescanned.is_err() {
             // `NoFolder`, the one refusal: the check said so before the run.
-            let reason = format!("쓸 수 없음({UNAVAILABLE_NO_FOLDER})");
-            let text = command_failed_text(command_title(COMMAND_RESCAN), &reason);
-            self.notice(NoticeLevel::Warning, text, cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    let reason = hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({})",
+                        "쓸 수 없음({})",
+                        lang.label("No open folder", UNAVAILABLE_NO_FOLDER)
+                    );
+                    command_failed_text(command_title_in(COMMAND_RESCAN, lang), &reason)
+                },
+                cx,
+            );
         }
     }
 
@@ -318,8 +369,11 @@ impl Assembly {
             Chosen::Path(path) => self.create_document(&path, cx),
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
-                let text = command_failed_text(command_title(COMMAND_NEW_DOCUMENT), &text);
-                self.notice(NoticeLevel::Error, text, cx);
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| command_failed_text(command_title_in(COMMAND_NEW_DOCUMENT, lang), &text),
+                    cx,
+                );
             }
         }
     }
@@ -345,9 +399,22 @@ impl Assembly {
         let file = match &self.folders {
             Ok(folders) => folders.roaming.join(SETTINGS_FILE),
             Err(_) => {
-                let reason = format!("쓸 수 없음({UNAVAILABLE_NO_SETTINGS_FOLDER})");
-                let text = command_failed_text(command_title(COMMAND_OPEN_SETTINGS_FILE), &reason);
-                self.notice(NoticeLevel::Warning, text, cx);
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        let reason = hbs_ui::ui_format!(
+                            lang,
+                            "Unavailable ({})",
+                            "쓸 수 없음({})",
+                            lang.label("Settings folder unknown", UNAVAILABLE_NO_SETTINGS_FOLDER)
+                        );
+                        command_failed_text(
+                            command_title_in(COMMAND_OPEN_SETTINGS_FILE, lang),
+                            &reason,
+                        )
+                    },
+                    cx,
+                );
                 return;
             }
         };
@@ -383,9 +450,9 @@ impl Assembly {
             window.focus(&view.read(cx).focus_handle(cx), cx);
         }
         if let Err(error) = view.update(cx, |view, cx| view.perform(action, window, cx)) {
-            self.notice(
+            self.translated_notice(
                 refusal_level(id, &error),
-                command_failed_text(command_title(id), &error),
+                |lang| command_failed_text(command_title_in(id, lang), &error.text_in(lang)),
                 cx,
             );
         }
@@ -397,8 +464,16 @@ impl Assembly {
             return;
         };
         if let Err(error) = shell.update(cx, |shell, cx| shell.request_close_window(window, cx)) {
-            let text = command_failed_text(command_title(COMMAND_CLOSE_WINDOW), &error);
-            self.notice(NoticeLevel::Warning, text, cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    command_failed_text(
+                        command_title_in(COMMAND_CLOSE_WINDOW, lang),
+                        &error.text_in(lang),
+                    )
+                },
+                cx,
+            );
         }
     }
 }

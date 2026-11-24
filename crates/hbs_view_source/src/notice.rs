@@ -31,6 +31,14 @@ pub enum SourceViewError {
     Editor(EditorError),
 }
 
+impl SourceViewError {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::UnknownDocument => lang.label("Document closed", ERROR_UNKNOWN_DOCUMENT).into(),
+            Self::Editor(e) => e.message_in(lang),
+        }
+    }
+}
 impl fmt::Display for SourceViewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

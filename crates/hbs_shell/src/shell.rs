@@ -232,7 +232,7 @@ enum LayerKind {
     /// The unsaved-changes confirmation for the document tab `tab`.
     Confirm { tab: TabId, modal: Entity<Modal> },
     /// A finder with its list and its background run (contract 48).
-    Finder(FinderLayer),
+    Finder(Box<FinderLayer>),
     /// The window-close confirmation (contract 48).
     CloseWindow { modal: Entity<Modal> },
     BenchClose {
@@ -329,9 +329,10 @@ impl Shell {
         let entries = registry
             .menu
             .into_iter()
-            .map(|m| MenuEntry::new(m.label))
+            .map(|m| MenuEntry::new(m.label).with_english(m.english))
             .collect();
-        let menu = cx.new(|cx| Menu::new("메뉴", entries, appearance.clone(), 0, cx));
+        let menu =
+            cx.new(|cx| Menu::new("메뉴", entries, appearance.clone(), 0, cx).with_english("Menu"));
         let tabs = std::array::from_fn(|i| {
             if i == CENTER || panels[i].is_empty() {
                 None
@@ -971,18 +972,26 @@ impl Shell {
                     .child(item.view.clone()),
             );
         }
-        let mut content = div().flex().size_full().child(row.min_w_0().flex_1());
+        let mut content = div().flex().size_full();
         if self.connected_bench.is_some() {
             content = content.child(
-                Button::new(
-                    "bench-safe",
-                    "안전 상태로",
-                    &self.safety_focus,
-                    self.appearance.clone(),
-                )
-                .on_activate(|window, cx| window.dispatch_action(Box::new(crate::MakeSafe), cx)),
+                div()
+                    .debug_selector(|| "shell-safe-first".into())
+                    .flex_shrink_0()
+                    .child(
+                        Button::new(
+                            "bench-safe",
+                            style.language.label("Make safe", "안전 상태로"),
+                            &self.safety_focus,
+                            self.appearance.clone(),
+                        )
+                        .on_activate(|window, cx| {
+                            window.dispatch_action(Box::new(crate::MakeSafe), cx)
+                        }),
+                    ),
             );
         }
+        content = content.child(row.min_w_0().flex_1());
         if let Some(status) = &self.bench_status {
             let label = status.clone();
             content = content.child(

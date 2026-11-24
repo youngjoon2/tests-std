@@ -1,7 +1,7 @@
 use super::*;
 use hbs_assist::{
     Proposal, ReviewFile, ReviewSnapshot,
-    peer::{CopyReport, DocumentResult},
+    peer::CopyReport,
     proposal::{Assessment, ReviewRefusal, ReviewedDocument, SelectedEdit, Selection},
 };
 use hbs_plan::impact::ImpactKind;
@@ -16,7 +16,9 @@ struct Check {
 }
 impl Check {
     fn new(context: ReviewContext) -> Result<Self, ReviewRefusal> {
-        let roots = context.roots().map_err(ReviewRefusal::NoAnalysis)?;
+        let roots = context
+            .roots()
+            .map_err(|e| ReviewRefusal::Explained(e.label, e.raw))?;
         Ok(Self { context, roots })
     }
     fn assess(
@@ -37,7 +39,7 @@ impl Check {
             unresolved: self
                 .context
                 .check_review_data(path, &attachment.base.text, text)
-                .map_err(ReviewRefusal::NoAnalysis)?,
+                .map_err(|e| ReviewRefusal::Explained(e.label, e.raw))?,
             risks: vec![],
         };
         if !matches!(
@@ -52,7 +54,9 @@ impl Check {
                 .context
                 .compare_inputs(root, source, path, &attachment.base.text, text)
                 .map_err(|reason| {
-                    ReviewRefusal::NoAnalysis(hbs_workspace::layer_reason_text(&reason))
+                    ReviewRefusal::NoAnalysis(hbs_schema::language::LocalizedText::render(|lang| {
+                        hbs_workspace::layer_reason_text_in(&reason, lang)
+                    }))
                 })?;
             if let (Some(lines), Some(digest)) = (sites.as_deref_mut(), digest.as_ref()) {
                 for finding in &delta.findings {
@@ -76,10 +80,10 @@ impl Check {
         if attachment.target.kind == ReviewKind::Script
             && !self.roots.iter().any(|(p, _)| p == path)
         {
-            return Err(ReviewRefusal::NoAnalysis(format!(
-                "No current test input for {}",
-                path.display()
-            )));
+            return Err(ReviewRefusal::Explained(
+                Caption::new("No current test input", "현재 테스트 입력 없음"),
+                path.display().to_string(),
+            ));
         }
         Ok(assessment)
     }
@@ -100,55 +104,71 @@ fn prepare(
     selected: &[Attached],
     report: CopyReport,
     context: ReviewContext,
-) -> Result<(hbs_assist::acp::StopReason, ReviewSnapshot, Vec<String>), String> {
-    let prep = report.preparation.map_err(|e| e.to_string())?;
+) -> Result<
+    (
+        hbs_assist::acp::StopReason,
+        ReviewSnapshot,
+        Vec<HostMessage>,
+    ),
+    HostMessage,
+> {
+    use hbs_assist::peer;
+    let prep = report.preparation.map_err(|e| peer::workspace_error(&e))?;
     let errors = prep
         .documents
         .iter()
-        .filter_map(|d| d.result.as_ref().err().map(ToString::to_string))
-        .chain(
-            prep.retired
-                .iter()
-                .filter_map(|r| r.result.as_ref().err().map(ToString::to_string)),
-        )
+        .filter_map(|d| d.result.as_ref().err())
+        .chain(prep.retired.iter().filter_map(|r| r.result.as_ref().err()))
+        .map(peer::resync_error)
         .collect::<Vec<_>>();
-    if !errors.is_empty() {
-        return Err(errors.join(" · "));
+    if let Some(message) = HostMessage::joined(&errors) {
+        return Err(message);
     }
     let result = report
         .prompt
-        .ok_or("Copy preparation prevented this prompt")?
-        .map_err(|e| e.to_string())?;
-    let mut notes = Vec::new();
-    for group in report.extras {
-        notes.push(format!(
-            "{} · {:?} · {:?} · {:?}",
-            group.path.display(),
-            group.entries,
-            group.errors,
-            group.preparation_failure
-        ));
-    }
+        .ok_or_else(|| {
+            HostMessage::new(Caption::new(
+                "Copy preparation prevented this prompt",
+                "사본 준비가 끝나지 않아 요청을 보낼 수 없음",
+            ))
+        })?
+        .map_err(|e| peer::acp_message(&e))?;
+    let mut notes: Vec<_> = report
+        .extras
+        .iter()
+        .flat_map(peer::extra_messages)
+        .collect();
     let collection = report
         .collection
-        .ok_or("No collected copies")?
-        .map_err(|e| e.to_string())?;
+        .ok_or_else(|| HostMessage::new(Caption::new("No collected copies", "회수한 사본 없음")))?
+        .map_err(|e| peer::workspace_error(&e))?;
+    if collection.extras.truncated {
+        notes.push(HostMessage::new(Caption::new(
+            "Additional file list is incomplete",
+            "추가 파일 목록이 불완전함",
+        )));
+    }
     let check = Check::new(context);
     let mut files = Vec::new();
     for item in collection.documents {
-        let comparison = match item.result {
-            DocumentResult::Unchanged => continue,
-            DocumentResult::Proposal(p) => {
+        let comparison = match peer::collected_proposal(item.result) {
+            Ok(None) => continue,
+            Ok(Some(p)) => {
                 let a = selected
                     .iter()
                     .find(|a| a.target.id == p.id)
-                    .ok_or("Unknown attachment")?;
+                    .ok_or_else(|| {
+                        HostMessage::detail(
+                            Caption::new("Unknown attachment", "알 수 없는 첨부"),
+                            &p.id.0.to_string(),
+                        )
+                    })?;
                 check
                     .as_ref()
                     .map_err(Clone::clone)
                     .and_then(|check| check.document(a, p))
             }
-            other => Err(ReviewRefusal::NoAnalysis(format!("{other:?}"))),
+            Err(reason) => Err(reason),
         };
         files.push(ReviewFile {
             id: item.id,
@@ -340,12 +360,16 @@ impl Assembly {
                         m.update(cx, |m, cx| {
                             if m.finish_reviewed_turn(&turn, &reason, review, cx) {
                                 for text in notes {
-                                    m.note(Caption::new("Copy collection", "사본 회수"), text, cx);
+                                    m.host_note(
+                                        Caption::new("Copy collection", "사본 회수"),
+                                        text,
+                                        cx,
+                                    );
                                 }
                             }
                         });
                     }
-                    Err(e) => m.update(cx, |m, cx| m.failed_turn(&turn, e, cx)),
+                    Err(e) => m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx)),
                 }
                 s.refresh_review_revisions(cx);
             });
@@ -369,12 +393,8 @@ impl Assembly {
             assist.update(cx, |m, cx| m.publish_review(&basis, next, cx));
         }
     }
-    fn review_changed_message(&self, cx: &App) -> String {
-        match self.models.settings.read(cx).snapshot().language() {
-            hbs_workspace::Language::English => "Review inputs changed",
-            hbs_workspace::Language::Korean => "검토 기준이 바뀜",
-        }
-        .into()
+    fn review_changed_message() -> HostMessage {
+        HostMessage::new(Caption::new("Review inputs changed", "검토 기준이 바뀜"))
     }
     pub(super) fn review_action(&mut self, action: &ReviewAction, cx: &mut Context<Self>) {
         if self.assist.editing {
@@ -389,7 +409,7 @@ impl Assembly {
         let context = match self.review_context(cx) {
             Ok(v) => v,
             Err(e) => {
-                self.chat_notice(e, cx);
+                self.host_chat_notice(e, cx);
                 return;
             }
         };
@@ -419,16 +439,16 @@ impl Assembly {
                     .analysis()
                     .is_some_and(|a| captured.is_current(a.read(cx), cx))
                 {
-                    s.chat_notice(s.review_changed_message(cx), cx);
+                    s.host_chat_notice(Self::review_changed_message(), cx);
                     return;
                 }
                 match result {
                     Ok(prepared) => {
                         if let Err(e) = s.apply_reviews(basis, prepared, cx) {
-                            s.chat_notice(e, cx);
+                            s.host_chat_notice(e, cx);
                         }
                     }
-                    Err(e) => s.chat_notice(format!("{e:?}"), cx),
+                    Err(e) => s.host_chat_notice(hbs_assist::refusal_message(&e), cx),
                 }
             });
         })
@@ -439,14 +459,14 @@ impl Assembly {
         basis: Arc<ReviewSnapshot>,
         prepared: Edits,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), HostMessage> {
         let docs = self.models.documents.clone();
         if prepared.documents.iter().any(|p| {
             docs.read(cx)
                 .snapshot(p.attached.target.doc)
                 .is_none_or(|s| s.revision != p.attached.base.revision)
         }) {
-            return Err(self.review_changed_message(cx));
+            return Err(Self::review_changed_message());
         }
         let mut docs_updated = Vec::new();
         for p in prepared.documents {
@@ -461,7 +481,11 @@ impl Assembly {
                         cx,
                     )
                 })
-                .map_err(|e| format!("{e:?}"))?;
+                .map_err(|e| {
+                    HostMessage::render(|lang| {
+                        hbs_workspace::document_words::edit_failure_in(lang, &e)
+                    })
+                })?;
             if let Some(change) = p.change {
                 self.models
                     .runs

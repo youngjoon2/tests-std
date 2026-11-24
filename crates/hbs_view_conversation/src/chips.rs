@@ -71,9 +71,9 @@ impl ConversationPanel {
                     this.attachment_picker = None;
                     this.buttons[3].focus(w, cx);
                 }
-                PickerEvent::Rejected(e) => {
-                    cx.emit(ConversationAction::InputRefused(format!("{e:?}").into()))
-                }
+                PickerEvent::Rejected(e) => cx.emit(ConversationAction::Rejected(
+                    crate::ConversationRefusal::Input(*e),
+                )),
             }
             cx.notify();
         })
@@ -141,7 +141,9 @@ impl ConversationPanel {
             Ok(false) => {}
             Err(e) => {
                 p.ids.clear();
-                cx.emit(ConversationAction::InputRefused(e.to_string().into()));
+                cx.emit(ConversationAction::Rejected(
+                    crate::ConversationRefusal::Picker(e),
+                ));
             }
         }
     }

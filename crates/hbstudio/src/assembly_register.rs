@@ -216,6 +216,7 @@ pub(super) struct Fixed {
 
 impl Fixed {
     pub(super) fn new() -> Result<Fixed, RegistrationError> {
+        let bilingual = |en, ko| OneLine::bilingual(en, ko).ok_or(RegistrationError::InvalidTitle);
         let line = |text: &'static str| OneLine::new(text).ok_or(RegistrationError::InvalidTitle);
         let view_id = |text: &'static str| {
             hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
@@ -225,17 +226,20 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
-            no_engine: line("엔진 자리를 모름")?,
-            running: line("실행 중")?,
-            no_folder: line(UNAVAILABLE_NO_FOLDER)?,
-            unreadable: line(EXPLORER_UNREADABLE)?,
-            no_settings_folder: line(UNAVAILABLE_NO_SETTINGS_FOLDER)?,
-            no_settings_file: line(UNAVAILABLE_NO_SETTINGS_FILE)?,
-            pending: line(UNAVAILABLE_PENDING)?,
-            no_document_tab: line(UNAVAILABLE_NO_DOCUMENT_TAB)?,
-            no_packs: line("팩 자리를 받지 않음")?,
-            no_subviews: line("탭에 하위 보기가 없음")?,
-            no_such_view: line("이 탭에 해당 보기가 없음")?,
+            no_engine: bilingual("Engine location unknown", "엔진 자리를 모름")?,
+            running: bilingual("Running", "실행 중")?,
+            no_folder: bilingual("No open folder", UNAVAILABLE_NO_FOLDER)?,
+            unreadable: bilingual("Cannot read folder", EXPLORER_UNREADABLE)?,
+            no_settings_folder: bilingual(
+                "Settings folder unknown",
+                UNAVAILABLE_NO_SETTINGS_FOLDER,
+            )?,
+            no_settings_file: bilingual("No settings file", UNAVAILABLE_NO_SETTINGS_FILE)?,
+            pending: bilingual("Searching", UNAVAILABLE_PENDING)?,
+            no_document_tab: bilingual("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)?,
+            no_packs: bilingual("Pack location unavailable", "팩 자리를 받지 않음")?,
+            no_subviews: bilingual("No subviews for this tab", "탭에 하위 보기가 없음")?,
+            no_such_view: bilingual("View unavailable for this tab", "이 탭에 해당 보기가 없음")?,
             format_id: view_id("hbstudio.view.test-format")?,
             csv_label: line("CSV")?,
             hbt_label: line(".hbt")?,
@@ -562,23 +566,30 @@ pub(super) fn registry(
                     assembly.run_command_id(id, context, window, cx)
                 });
             })
-            .titles(
+            .titles(Some(
                 INTERACTION_COMMANDS
                     .iter()
                     .find(|(key, _, _)| *key == id)
-                    .map(|(_, en, ko)| (*en, *ko)),
-            )
+                    .map(|(_, en, ko)| (*en, *ko))
+                    .unwrap_or_else(|| {
+                        (
+                            super::commands::command_title_in(id, hbs_ui::UiLanguage::English),
+                            title,
+                        )
+                    }),
+            ))
             .available_when(move |context, cx| {
                 availability(id, context, &check_models, &check_fixed, &check_parts, cx)
             }),
         )?;
     }
-    for (label, id) in MENU {
+    for ((label, id), english) in MENU.into_iter().zip(crate::commands::MENU_ENGLISH) {
         let menu_assembly = assembly.clone();
-        registry.add_menu(label, move |window, cx| {
+        registry.add_translated_menu(english, label, move |window, cx| {
             // `Err` only when the assembly is gone: the app is ending.
-            let _ =
-                menu_assembly.update(cx, |assembly, cx| assembly.run_menu(label, id, window, cx));
+            let _ = menu_assembly.update(cx, |assembly, cx| {
+                assembly.run_menu(english, label, id, window, cx)
+            });
         })?;
     }
     Ok(registry)

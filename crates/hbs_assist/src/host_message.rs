@@ -8,6 +8,20 @@ pub struct HostMessage {
     pub login: Option<crate::Agent>,
 }
 impl HostMessage {
+    pub fn render(make: impl Fn(Language) -> String) -> Self {
+        Self {
+            english: make(Language::English).into(),
+            korean: make(Language::Korean).into(),
+            login: None,
+        }
+    }
+    pub fn with_source(&self, name: &str) -> Self {
+        Self::render(|lang| format!("{name} · {}", self.text(lang)))
+    }
+    pub(crate) fn into_bodies(self) -> (SharedString, Option<SharedString>) {
+        let korean = (self.english != self.korean).then_some(self.korean);
+        (self.english, korean)
+    }
     pub fn new(label: Caption) -> Self {
         Self::detail(label, "")
     }

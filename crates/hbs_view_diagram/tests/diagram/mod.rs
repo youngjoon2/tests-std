@@ -219,6 +219,10 @@ fn million_repeats_and_overlapping_lanes_keep_source_occurrences(cx: &mut TestAp
             .contains("계획 · 상대 · 기준 동작 지령 (start)")
             && bars[0].label.contains("stop · 파일 0 · 줄 6")
     );
+    for bar in &bars {
+        assert!(bar.label.starts_with("start부터 stop까지의 자원 · "));
+        assert!(!bar.label.contains('`'));
+    }
     assert!(bars[1].label.contains("stop · 파일 0 · 줄 7"));
     assert_eq!(
         lanes

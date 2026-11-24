@@ -176,3 +176,56 @@ pub fn create_refused_cause_in(lang: crate::Language, error: &crate::CreateError
             .to_owned(),
     }
 }
+
+/// Presentation of structural authoring before a current source is available.
+pub fn analysis_error_in(lang: crate::Language, e: &crate::AnalysisError) -> String {
+    use crate::AnalysisError::*;
+    use hbs_schema::language::{Phrase, StatusWord, unavailable};
+    match e {
+        AnalysisPending => lang.text(Phrase::new("Searching", "찾는 중")).into(),
+        UnknownDocument => unavailable(
+            lang,
+            lang.text(Phrase::new("Document closed", "문서가 닫힘")),
+        ),
+        StaleBase { base, current } => {
+            format!("{} · {base} → {current}", StatusWord::Stale.text(lang))
+        }
+        Unavailable(reason) => unavailable(lang, &crate::layer_reason_text_in(reason, lang)),
+    }
+}
+pub fn edit_failure_in(lang: crate::Language, error: &crate::EditFailure) -> String {
+    let cause = crate::edit_failure_text_in(error, lang);
+    match error {
+        crate::EditFailure::StaleBase { base, current } => format!("{cause} · {base} → {current}"),
+        crate::EditFailure::Text(EditError::InvalidRange(r)) => {
+            format!("{cause} · {}..{}", r.start, r.end)
+        }
+        crate::EditFailure::Text(EditError::Overlap { first, second }) => format!(
+            "{cause} · {}..{} / {}..{}",
+            first.start, first.end, second.start, second.end
+        ),
+        crate::EditFailure::Text(EditError::InvalidLines { lines, by }) => {
+            format!("{cause} · {}..{} ({by})", lines.start, lines.end)
+        }
+        _ => cause.into(),
+    }
+}
+#[cfg(test)]
+mod edit_words {
+    use super::*;
+    #[test]
+    fn a_refused_review_edit_retains_the_two_source_ranges_in_each_language() {
+        let cause = crate::EditFailure::Text(EditError::Overlap {
+            first: hbs_text::ByteRange { start: 2, end: 6 },
+            second: hbs_text::ByteRange { start: 4, end: 7 },
+        });
+        assert_eq!(
+            edit_failure_in(crate::Language::English, &cause),
+            "Source edits overlap · 2..6 / 4..7"
+        );
+        assert_eq!(
+            edit_failure_in(crate::Language::Korean, &cause),
+            "원문 변경 범위가 겹침 · 2..6 / 4..7"
+        );
+    }
+}

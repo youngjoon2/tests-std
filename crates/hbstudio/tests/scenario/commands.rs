@@ -32,6 +32,7 @@ fn run(h: &mut AppHarness, id: &str) -> Result<(), ShellError> {
 #[gpui::test]
 fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-commands");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = start_scenario(cx, &scratch, None);
     // Two document tabs: the shell's `previous tab`, the palette's last row, can run.
     open(&mut h, &scratch, COMPLETE_PATH, NavTarget::Start);

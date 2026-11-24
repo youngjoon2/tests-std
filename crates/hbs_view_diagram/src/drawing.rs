@@ -23,7 +23,7 @@ pub(crate) fn mark_label(
     let word = match lang {
         hbs_ui::UiLanguage::Korean => TIMELINE
             .iter()
-            .find_map(|(k, name, _)| (*k == kind).then_some(name.trim_matches('`')))
+            .find_map(|(k, name, _)| (*k == kind).then_some(*name))
             .unwrap_or("이 버전이 모르는 값"),
         hbs_ui::UiLanguage::English => match kind {
             MarkKind::ActionTick => "Action",

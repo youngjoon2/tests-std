@@ -37,7 +37,13 @@ pub(super) fn launch(
     (h, doc)
 }
 pub(super) fn choose_dut(h: &mut AppHarness, scratch: &ScratchApp) {
-    editor::run_title(h, "작업공간: DUT 프로필 고르기");
+    let title = h.read(
+        |a, cx| match a.models().settings().read(cx).snapshot().language() {
+            hbs_workspace::Language::English => "Workspace: Choose DUT profile",
+            hbs_workspace::Language::Korean => "작업공간: DUT 프로필 고르기",
+        },
+    );
+    editor::run_title(h, title);
     h.main_window().draw();
     let shell = editor::shell(h);
     let picker = h.cx.read(|cx| {

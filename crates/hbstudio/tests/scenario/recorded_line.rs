@@ -31,6 +31,7 @@ fn request(h: &mut AppHarness, path: &Path, old: Arc<TextDocument>, line: u32) -
 #[gpui::test]
 fn a_recorded_path_with_a_parent_segment_reveals_the_existing_source_tab(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("result-path-alias");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = start_scenario(cx, &scratch, None);
     let original = scratch.project_path("target.hbt");
     scratch.write(&original, b"# inserted\n# first\n# destination\n");

@@ -27,9 +27,10 @@ pub enum ReviewRefusal {
     ProtectedKey(Vec<String>),
     RedactedBench,
     RedactedProfile,
-    Unresolved(Vec<String>),
-    Syntax(Vec<String>),
-    NoAnalysis(String),
+    Unresolved(Vec<hbs_schema::language::LocalizedText>),
+    Syntax(Vec<hbs_schema::language::LocalizedText>),
+    NoAnalysis(hbs_schema::language::LocalizedText),
+    Explained(crate::Caption, String),
     NoSelection,
     UnknownFragment,
     Stale,
@@ -41,7 +42,7 @@ pub enum ReviewRefusal {
 #[derive(Clone, Debug, Default)]
 pub struct Assessment {
     pub risks: Vec<Impact>,
-    pub unresolved: Vec<String>,
+    pub unresolved: Vec<hbs_schema::language::LocalizedText>,
 }
 impl Assessment {
     /// Findings are attributed by binding the candidate document with every
@@ -53,9 +54,12 @@ impl Assessment {
                 .unknown_after
                 .into_iter()
                 .map(|site| {
-                    format!(
+                    hbs_schema::human_text!(
                         "file {} [{}..{}]",
-                        site.file, site.range.start, site.range.end
+                        "파일 {} [{}..{}]",
+                        site.file,
+                        site.range.start,
+                        site.range.end
                     )
                 })
                 .collect(),
@@ -348,7 +352,14 @@ fn assess(
                 .collect::<Vec<_>>();
             if !failures.is_empty() {
                 let syntax = failures.iter().any(|d| d.severity == Severity::Error);
-                let messages = failures.into_iter().map(|d| d.message.clone()).collect();
+                let messages = failures
+                    .into_iter()
+                    .map(|d| {
+                        hbs_schema::language::LocalizedText::render(|lang| {
+                            d.message_in(lang).to_owned()
+                        })
+                    })
+                    .collect();
                 return Err(if syntax {
                     ReviewRefusal::Syntax(messages)
                 } else {

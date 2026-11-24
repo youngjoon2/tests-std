@@ -1546,7 +1546,7 @@ pub type ReviewRoots = Vec<(Arc<Path>, Arc<TextDocument>)>;
 impl ReviewContext {
     /// A private set of executable test roots for resolving group and profile changes.
     /// File contents never enter the conversation snapshot through this path.
-    pub fn roots(&self) -> Result<ReviewRoots, String> {
+    pub fn roots(&self) -> Result<ReviewRoots, ReviewIssue> {
         let mut roots = std::collections::BTreeMap::new();
         for doc in &self.open {
             if kind_of(&doc.path) == FileKind::Test {
@@ -1556,7 +1556,11 @@ impl ReviewContext {
         match self.project.as_ref() {
             ProjectState::Ready(snapshot) => {
                 if snapshot.scan() != crate::ScanState::Complete {
-                    return Err("Project scan is incomplete".into());
+                    return Err(ReviewIssue::new(
+                        "Project scan is incomplete",
+                        "프로젝트 탐색이 불완전함",
+                        String::new(),
+                    ));
                 }
                 for file in snapshot
                     .files()
@@ -1571,15 +1575,28 @@ impl ReviewContext {
                             None,
                             hbs_files::InputClass::Test.limits(),
                         )
-                        .map_err(|e| format!("{e:?}"))?;
-                        let text =
-                            TextDocument::parse(&input.bytes).map_err(|e| format!("{e:?}"))?;
+                        .map_err(ReviewIssue::read)?;
+                        let text = TextDocument::parse(&input.bytes).map_err(
+                            |hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }| {
+                                ReviewIssue::new(
+                                    "Invalid UTF-8 at byte",
+                                    "잘못된 UTF-8 바이트 위치",
+                                    format!("{} · {valid_up_to}", entry.key().display()),
+                                )
+                            },
+                        )?;
                         entry.insert(Arc::new(text));
                     }
                 }
             }
             ProjectState::NoFolder => {}
-            _ => return Err("Project scan unavailable".into()),
+            _ => {
+                return Err(ReviewIssue::new(
+                    "Project scan unavailable",
+                    "프로젝트 탐색을 쓸 수 없음",
+                    String::new(),
+                ));
+            }
         }
         Ok(roots.into_iter().collect())
     }
@@ -1588,40 +1605,61 @@ impl ReviewContext {
         path: &Path,
         base: &TextDocument,
         text: &TextDocument,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<hbs_schema::language::LocalizedText>, ReviewIssue> {
         let kind = kind_of(path);
         if kind == FileKind::Test {
             return Ok(Vec::new());
         }
-        let diagnostics = |text: &TextDocument| -> Result<Vec<hbs_schema::Diagnostic>, String> {
-            let tree = parse_toml(text.as_bytes()).map_err(|e| format!("{e:?}"))?;
-            let ds = if kind == FileKind::DriverDescriptor {
-                hbs_bench::descriptor::decode_descriptor(
-                    &tree,
-                    self.ready.snapshot().registry.units(),
-                )
-                .diagnostics
-            } else if let Language::Toml(decoder) = language(kind) {
-                crate::derived::toml_findings(decoder, path, &tree, &self.ready.snapshot().registry)
+        let diagnostics =
+            |text: &TextDocument| -> Result<Vec<hbs_schema::Diagnostic>, ReviewIssue> {
+                let tree = parse_toml(text.as_bytes()).map_err(ReviewIssue::toml)?;
+                let ds = if kind == FileKind::DriverDescriptor {
+                    hbs_bench::descriptor::decode_descriptor(
+                        &tree,
+                        self.ready.snapshot().registry.units(),
+                    )
+                    .diagnostics
+                } else if let Language::Toml(decoder) = language(kind) {
+                    crate::derived::toml_findings(
+                        decoder,
+                        path,
+                        &tree,
+                        &self.ready.snapshot().registry,
+                    )
                     .into_iter()
                     .map(|f| f.diagnostic)
                     .collect()
-            } else {
-                return Err("Unknown source type".into());
+                } else {
+                    return Err(ReviewIssue::new(
+                        "Unknown source type",
+                        "알 수 없는 원문 형식",
+                        path.display().to_string(),
+                    ));
+                };
+                Ok(ds
+                    .into_iter()
+                    .filter(|d| {
+                        matches!(
+                            d.severity,
+                            hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
+                        )
+                    })
+                    .collect())
             };
-            Ok(ds
-                .into_iter()
-                .filter(|d| {
-                    matches!(
-                        d.severity,
-                        hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
-                    )
-                })
-                .collect())
-        };
         let old = diagnostics(base)?;
         let new = diagnostics(text)?;
-        let changes = hbs_text::changed_lines(base, text).map_err(|e| format!("{e:?}"))?;
+        let changes = hbs_text::changed_lines(base, text).map_err(
+            |hbs_text::CompareError::OverLimit {
+                 old_lines,
+                 new_lines,
+             }| {
+                ReviewIssue::new(
+                    "Unavailable (comparison limit exceeded)",
+                    "쓸 수 없음(비교 한도를 넘음)",
+                    format!("{old_lines} × {new_lines}"),
+                )
+            },
+        )?;
         Ok(new
             .into_iter()
             .filter(|d| {
@@ -1634,7 +1672,61 @@ impl ReviewContext {
                     })
                 })
             })
-            .map(|d| d.message)
+            .map(|d| {
+                hbs_schema::language::LocalizedText::render(|lang| d.message_in(lang).to_owned())
+            })
             .collect())
+    }
+}
+
+/// A product explanation and the original location or source value for review.
+pub struct ReviewIssue {
+    pub label: hbs_schema::language::Phrase,
+    pub raw: String,
+}
+impl ReviewIssue {
+    fn new(en: &'static str, ko: &'static str, raw: String) -> Self {
+        Self {
+            label: hbs_schema::language::Phrase::new(en, ko),
+            raw,
+        }
+    }
+    fn toml(e: hbs_files::TomlError) -> Self {
+        match e {
+            hbs_files::TomlError::InvalidUtf8 { valid_up_to } => Self::new(
+                "Invalid UTF-8 at byte",
+                "잘못된 UTF-8 바이트 위치",
+                valid_up_to.to_string(),
+            ),
+            hbs_files::TomlError::Syntax { range, detail, .. } => Self::new(
+                "Invalid TOML",
+                "TOML 문법 오류",
+                match range {
+                    Some(r) => format!("{}..{} · {detail}", r.start, r.end),
+                    None => detail,
+                },
+            ),
+        }
+    }
+    fn read(e: hbs_files::InputError) -> Self {
+        match e {
+            hbs_files::InputError::Read { path, detail } => Self::new(
+                "Cannot read test input",
+                "테스트 입력을 읽지 못함",
+                format!("{} · {detail}", path.display()),
+            ),
+            hbs_files::InputError::PathForm { text } => {
+                Self::new("Invalid path", "잘못된 경로", text)
+            }
+            hbs_files::InputError::DigestMismatch {
+                path,
+                expected,
+                actual,
+            } => Self::new(
+                "Input digest mismatch",
+                "입력 해시가 다름",
+                format!("{} · {} / {}", path.display(), expected.hex(), actual.hex()),
+            ),
+        }
     }
 }

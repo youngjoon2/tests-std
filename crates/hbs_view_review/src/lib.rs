@@ -217,7 +217,7 @@ impl Render for ReviewPanel {
             for (note, raw) in row.notes.iter() {
                 detail = detail
                     .child(self.painted.label(lang.label(note.english, note.korean)))
-                    .child(raw.clone());
+                    .child(lang.select(&raw[0], &raw[1]).clone());
             }
             area = area.child(detail);
         }

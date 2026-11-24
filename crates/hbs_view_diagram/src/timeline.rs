@@ -19,14 +19,10 @@ pub const TIMELINE: [(MarkKind, &str, &str); 8] = [
     (MarkKind::WaitGap, "대기", "간격"),
     (MarkKind::WindowBar, "창", "막대. 시작 지연을 함께 그린다"),
     (MarkKind::Delay, "창", "막대. 시작 지연을 함께 그린다"),
-    (MarkKind::AlwaysBand, "`always`", "띠"),
-    (MarkKind::NeverHatch, "`never`", "빗금"),
-    (MarkKind::HoldMark, "`for`", "유지 표식"),
-    (
-        MarkKind::ResourceLane,
-        "`start`부터 `stop`까지의 자원",
-        "레인",
-    ),
+    (MarkKind::AlwaysBand, "always", "띠"),
+    (MarkKind::NeverHatch, "never", "빗금"),
+    (MarkKind::HoldMark, "for", "유지 표식"),
+    (MarkKind::ResourceLane, "start부터 stop까지의 자원", "레인"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

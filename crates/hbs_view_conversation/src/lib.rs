@@ -35,6 +35,7 @@ pub enum ConversationAction {
     Reject(hbs_assist::acp::PermissionToken),
     Select(hbs_assist::acp::PermissionToken, String),
     InputRefused(SharedString),
+    Rejected(ConversationRefusal),
 }
 pub struct ConversationPanel {
     painted: hbs_ui::TextFrame,
@@ -77,9 +78,9 @@ impl ConversationPanel {
                 TextAreaEvent::Cancelled if matches!(this.frame(cx).phase, Phase::Prompt(_)) => {
                     cx.emit(ConversationAction::CancelTurn)
                 }
-                TextAreaEvent::Rejected(reason) => {
-                    cx.emit(ConversationAction::InputRefused(reason.to_string().into()))
-                }
+                TextAreaEvent::Rejected(reason) => cx.emit(ConversationAction::Rejected(
+                    ConversationRefusal::Input(*reason),
+                )),
                 TextAreaEvent::RenderFailed(reason) => {
                     cx.emit(ConversationAction::InputRefused(reason.clone()))
                 }
@@ -398,7 +399,7 @@ impl Render for ConversationPanel {
                                     .h(gpui::px(64.))
                                     .overflow_hidden()
                                     .child(language.label(row.caption.english, row.caption.korean))
-                                    .child(row.body.clone())
+                                    .child(row.body_in(domain_language(language)).clone())
                             })
                             .collect()
                     })
@@ -433,7 +434,7 @@ impl Render for ConversationPanel {
                                     language,
                                     language.label(why.caption.english, why.caption.korean),
                                 ))
-                                .child(why.body.clone());
+                                .child(why.body_in(domain_language(language)).clone());
                         }
                         group = group.child(line);
                     }
@@ -596,3 +597,53 @@ impl Render for ConversationPanel {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod refusal_words {
+    use super::*;
+    #[test]
+    fn attachment_input_and_list_refusals_keep_their_cause_in_both_languages() {
+        let input = hbs_ui::InputError::Multiline;
+        let item = hbs_ui::picker::PickerError::Item {
+            index: 3,
+            fault: hbs_ui::picker::PickerItemFault::OutsideLabel,
+        };
+        for (lang, why, bad_row) in [
+            (
+                hbs_ui::UiLanguage::English,
+                "Input requires a single line",
+                "Item 3: Match falls outside the label",
+            ),
+            (
+                hbs_ui::UiLanguage::Korean,
+                "줄바꿈은 넣을 수 없음",
+                "항목 3: 일치 범위가 제목 밖에 있습니다",
+            ),
+        ] {
+            assert_eq!(ConversationRefusal::Input(input).text_in(lang), why);
+            assert_eq!(ConversationRefusal::Picker(item).text_in(lang), bad_row);
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConversationRefusal {
+    Input(hbs_ui::InputError),
+    Picker(hbs_ui::picker::PickerError),
+}
+impl ConversationRefusal {
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::Input(error) => error.message_in(lang),
+            Self::Picker(error) => error.text_in(lang),
+        }
+    }
+    pub fn host_message(&self) -> hbs_assist::HostMessage {
+        hbs_assist::HostMessage::render(|lang| {
+            self.text_in(match lang {
+                hbs_assist::Language::English => hbs_ui::UiLanguage::English,
+                hbs_assist::Language::Korean => hbs_ui::UiLanguage::Korean,
+            })
+        })
+    }
+}

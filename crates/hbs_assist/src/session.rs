@@ -169,6 +169,7 @@ impl Assist {
                         acp::OptionKind::AllowOnce | acp::OptionKind::RejectOnce => None,
                         acp::OptionKind::AllowAlways | acp::OptionKind::RejectAlways => {
                             Some(ConversationRow {
+                                korean: None,
                                 stream: None,
                                 turn: 0,
                                 caption: Caption::new(
@@ -179,6 +180,7 @@ impl Assist {
                             })
                         }
                         acp::OptionKind::Unknown(raw) => Some(ConversationRow {
+                            korean: None,
                             stream: None,
                             turn: 0,
                             caption: UNKNOWN,
@@ -291,7 +293,15 @@ impl Assist {
         cx.emit(AssistEvent::ConversationChanged);
         cx.notify();
     }
+    pub fn host_note(&mut self, caption: Caption, message: HostMessage, cx: &mut Context<Self>) {
+        Arc::make_mut(&mut self.conversation).host_row(caption, message);
+        cx.emit(AssistEvent::ConversationChanged);
+        cx.notify();
+    }
     pub fn failed_turn(&mut self, turn: &Turn, why: String, cx: &mut Context<Self>) {
+        self.failed_host_turn(turn, HostMessage::render(|_| why.clone()), cx);
+    }
+    pub fn failed_host_turn(&mut self, turn: &Turn, why: HostMessage, cx: &mut Context<Self>) {
         if !self.has_turn(turn) {
             return;
         }
@@ -301,7 +311,7 @@ impl Assist {
         };
         self.turn = None;
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
-        self.note(Caption::new("Turn failed", "턴 실패"), why, cx);
+        self.host_note(Caption::new("Turn failed", "턴 실패"), why, cx);
         self.phase(Phase::Ready(agent), cx);
     }
     pub fn publish_review(

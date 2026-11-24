@@ -72,9 +72,9 @@ impl ConversationPanel {
                         this.buttons[2].focus(window, cx);
                         cx.notify();
                     }
-                    PickerEvent::Rejected(e) => {
-                        cx.emit(ConversationAction::InputRefused(e.to_string().into()))
-                    }
+                    PickerEvent::Rejected(e) => cx.emit(ConversationAction::Rejected(
+                        crate::ConversationRefusal::Input(*e),
+                    )),
                     PickerEvent::RenderFailed(e) => {
                         cx.emit(ConversationAction::InputRefused(e.clone()))
                     }
@@ -125,7 +125,9 @@ impl ConversationPanel {
             Ok(false) => {}
             Err(e) => {
                 opened.map.clear();
-                cx.emit(ConversationAction::InputRefused(e.to_string().into()));
+                cx.emit(ConversationAction::Rejected(
+                    crate::ConversationRefusal::Picker(e),
+                ));
             }
         }
     }

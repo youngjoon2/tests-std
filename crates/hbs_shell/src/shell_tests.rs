@@ -610,3 +610,32 @@ fn a_press_on_the_active_registered_panel_leaves_focus_where_it_is(cx: &mut Test
     assert_eq!(f.state(), state);
     assert_eq!(f.view.read_with(&f.cx, |s, _| s.active_tab()), None);
 }
+
+#[gpui::test]
+fn the_connected_safety_button_stays_before_the_scrolling_status_items(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    f.cx.simulate_resize(size(px(400.), px(320.)));
+    f.draw();
+    assert!(f.cx.debug_bounds("shell-safe-first").is_none());
+    f.cx.update(|w, cx| {
+        f.view
+            .update(cx, |s, cx| s.set_connected_bench(Some(1), w, cx))
+    });
+    f.draw();
+    let fixed = f.cx.debug_bounds("shell-safe-first").unwrap();
+    let viewport = f.cx.debug_bounds("shell-status-scroll").unwrap();
+    assert!(
+        fixed.left() >= px(0.) && fixed.right() <= viewport.left() && fixed.size.width > px(0.)
+    );
+    f.cx.update(|w, cx| f.view.read(cx).toggles[4].clone().focus(w, cx));
+    f.draw();
+    f.draw();
+    assert!(f.cx.update(|_, cx| f.view.read(cx).status_scroll.offset().x < px(0.)));
+    assert_eq!(f.cx.debug_bounds("shell-safe-first").unwrap(), fixed);
+    f.cx.update(|w, cx| {
+        f.view
+            .update(cx, |s, cx| s.set_connected_bench(None, w, cx))
+    });
+    f.draw();
+    assert!(f.cx.debug_bounds("shell-safe-first").is_none());
+}
