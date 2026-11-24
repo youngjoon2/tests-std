@@ -621,7 +621,7 @@ fn is_body(head: Head) -> bool {
 
 /// Section 19.1: whether the parent takes a line with this head. A line under no line stands
 /// in the file. A line that is not typed takes no line.
-fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
+pub(crate) fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
     let keyword = |words: &[Keyword]| matches!(head, Head::Keyword(word) if words.contains(&word));
     let Some(parent) = parent else {
         return keyword(&[

@@ -1,0 +1,9 @@
+uses supply main
+test Example
+  setup
+    main.off
+  step Apply
+    main.set voltage=5V limit=1A
+    wait 2 ms
+  teardown
+    main.off
