@@ -87,12 +87,15 @@ that `-D warnings` leaves (a `clippy.toml` path that does not resolve) fails the
 
 Compiled sources: after both passes, the gate reads the dep-info file of every workspace artifact
 (the compiler's list of every file a crate compiled: modules, `#[path]` and `include!` targets,
-`include_str!`/`include_bytes!` data). It fails when a file lies under `legacy\`, and when a `.rs`
-file is not one that the crate's source scans read (outside the crate directory, ignored by git, or
-under `target\`). This is what makes "the scans see all compiled code" checkable, also for paths
-built with `concat!`/`env!`. It also fails when a crate compiles any other file of the tree (tracked
-or untracked, not ignored by git) outside its own directory that none of its compile-time reads
-(below) names: then the core selection, which reads the source, would not select the crate when
+`include_str!`/`include_bytes!` data). It fails when a `.rs` file is not one that the crate's
+source scans read (outside the crate directory, ignored by git, or under `target\`), and when any
+other file is not among the files the scans cover, the tracked and untracked, not ignored files of
+the tree (it lies outside the repository, is ignored by git, or is under `target\`); this holds for
+every crate, also one with an unresolved read. This is what makes "the scans see all compiled
+code" checkable, also for paths built with `concat!`/`env!`. It also fails when a crate compiles
+any other file of the tree (tracked or untracked, not ignored by git) outside its own directory
+that none of its compile-time reads (below) names: then the core selection, which reads the
+source, would not select the crate when
 that file changes (a renamed `include_str!`, a macro of another crate, a procedural macro). Not
 checked there: workspace-wide files (clippy records the root `Cargo.toml` and the `clippy.toml` it
 reads; the selection notes them), and the crates with an unresolved read (selected as below). The
@@ -122,8 +125,9 @@ line says how many reads of files outside their crate it checked and which crate
   absolute path or one that leaves the repository. The layers stage prints how many calls there are
   and every unresolved one with its file and line
   (`[gate] Unresolved read: hbs_wire: crates/hbs_wire/tests/support/mod.rs:30: include_str! inside a macro_rules! body (...)`).
-  A crate with an unresolved read may read any file but a `.rs` file outside its own directory (the
-  compiled-sources check refuses those), so core mode selects it, as an **unresolved reader**,
+  A crate with an unresolved read may read any file the scans cover but a `.rs` file outside its
+  own directory (the compiled-sources check refuses the rest), so core mode selects it, as an
+  **unresolved reader**,
   whenever a changed file is not a `.rs` file, and a note says so; when every changed file is a
   `.rs` file the note says why it is not selected. Rewriting the call with a literal path ends that.
 - **Executables for tests.** Full mode runs `cargo build --workspace --bins --all-features` before the
@@ -171,15 +175,19 @@ line says how many reads of files outside their crate it checked and which crate
   (character by character). The culture-aware comparison of `String.StartsWith(string)`,
   `EndsWith(string)` and of PowerShell's `-eq`, `-ceq`, `-contains`, `-in`, `switch`, `@{}` keys and
   `Select-Object -Unique` ignores characters such as U+00AD (soft hyphen), so under ko-KR a file under
-  `leg<U+00AD>acy/` would pass for `legacy/` and leave the scans. The extension `.rs` is matched in any
-  letter case (Windows opens `Foo.RS` for `mod foo;`); a folder prefix (`legacy/`, `crates/hbs_wire/`,
-  a crate's `target/`, `tests/`, `src/fixtures/`) only as written, so a variant in another letter case
-  is scanned, not skipped.
-- **legacy\\** is outside every scan (names, wire fields, API, format) and outside the workspace; only
-  `paths` covers it: a package that writes into `legacy\` needs a scope entry for it like any other
-  path. Nothing in the workspace may use it (design 12, S0-2): a path package there fails `layers`
-  (as does any path package outside the workspace), a `#[path]` or `include!` that leaves the crate
-  fails `layers`, and any compiled file under it fails the compiled-sources check of `clippy`.
+  `crates/hbs_wi<U+00AD>re/` would pass for `crates/hbs_wire/` and leave the wire-field scan. The
+  extension `.rs` is matched in any letter case (Windows opens `Foo.RS` for `mod foo;`); a folder
+  prefix (`crates/hbs_wire/`, a crate's `target/`, `tests/`, `src/fixtures/`) only as written, so a
+  variant in another letter case is scanned, not skipped.
+- **No folder is excepted** (ACC-7.1). Every stage covers every file of the tree by the same rules:
+  a file under `legacy/` or any other folder is checked for its format, scanned and, when a crate
+  compiles it, checked as a file anywhere else. The exceptions that remain belong to single rules
+  (`names.json` itself for the names, `crates\hbs_wire\` and the `except` crates for the wire names,
+  the proof pack's `except` globs). What the scans do not cover is what lies outside the
+  repository, what git ignores, and `target\`, and no workspace crate may use it: a path package
+  that is not a workspace member fails `layers` wherever it lies, a `#[path]` or `include!` that
+  leaves the crate fails `layers`, and a compiled file that the scans do not cover fails the
+  compiled-sources check of `clippy`.
 - **Policy source.** The policy, `deny.toml` and the scanner come from the repository that holds the
   `gate.ps1` being run; `-Tree` only says which working tree to check.
 - **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and two jobs.
@@ -235,8 +243,9 @@ gate; the gate prints how many crates it checked.
 - Pure crates: no external normal or build dependency, no build script; external dev-dependencies only
   from `pureDevExternal` (`proptest`).
 - Path packages: a package without a source (a path dependency or a `[patch]` with a path) must be a
-  workspace member. clippy does not lint other local packages and the scans do not read them, so a
-  crate under `legacy\`, a vendored copy or a folder beside the tree is refused. External crates
+  workspace member. clippy does not lint other local packages and the source scans do not read
+  them, so a vendored copy, a crate in a folder that the workspace excludes or a folder beside the
+  tree is refused. External crates
   come from a registry or git (cargo-deny checks the sources).
 - `reach`: rules over paths through the workspace graph (first hop: every kind; later hops: normal and
   build, because dev-dependencies are not transitive). `onlyFrom` = only these crates may reach the
@@ -271,8 +280,8 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   higher). A computed value (`concat!`, a metavariable, an attribute key from a metavariable) is
   refused, and `std::include`/`core::include` may not be imported under another name. With the
   compiled-sources check this keeps every line of code a crate compiles inside the files its scans
-  read. `include_str!` and `include_bytes!` read data and may name any file except under `legacy\`
-  (dep-info check).
+  read. `include_str!` and `include_bytes!` read data and may name any file among the files the
+  scans cover, inside the repository and not ignored by git (dep-info check).
 - **pure** (`@pure`): forbidden paths `std::fs`, `std::net`, `std::process`, `std::thread`, `std::env`,
   `std::os`, `std::path`, `std::backtrace`, `std::arch`, `core::arch`, `std::time::{Instant, SystemTime,
   UNIX_EPOCH}`, `std::io::{stdin, stdout, stderr, Stdin, Stdout, Stderr, StdinLock, StdoutLock,
@@ -340,7 +349,7 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   and spawned elsewhere. Clippy reads only the nearest `clippy.toml`, so each `@spawn` crate has its own
   copy *without* the block (`crates\hbs_rpc\clippy.toml`). The gate fails when such a copy is missing or
   differs, when the block lists no entries, and when any other `clippy.toml` or `.clippy.toml` exists
-  outside `legacy\`.
+  anywhere in the tree.
 - **Clippy, pure** (design 11 rule 1, "per-crate clippy lists"): each pure crate carries
   `crates\<name>\clippy.toml` = `policy\clippy-pure.toml`: the root file with the spawn-ban block
   replaced by a `# BEGIN pure-ban` block that keeps every spawn-ban entry and adds the file-system,
@@ -391,8 +400,8 @@ no fixture path); for code the executables compile, the build without features (
 
 ## Scans (`policy\names.json`, `policy\wire-fields.txt`, `policy\wire-keys.txt`)
 
-- **Text files.** Every tracked and untracked non-ignored file outside `legacy\` is classified by three
-  rules (policy decision 27):
+- **Text files.** Every tracked and untracked non-ignored file of the tree, in every folder, is
+  classified by three rules (policy decision 27):
   - A file that starts with a byte order mark is text in that encoding: UTF-8, UTF-16 LE/BE or
     UTF-32 LE/BE (Windows PowerShell 5.1's `>` and `Out-File` write UTF-16 LE with one). If the rest
     is not valid in that encoding, the stage fails with the file's name.
@@ -421,7 +430,7 @@ no fixture path); for code the executables compile, the build without features (
   words are separated; the finding gives the line where the term starts. Findings print the file,
   line and the reason, never the term: a term in the file's path is printed as `?` characters.
 - **Wire fields.** Design 11 rule 5: transmitted field names live only in `hbs_wire`. Two lists, both
-  checked in `.rs` files outside `crates\hbs_wire\` (and outside `legacy\`); each refused literal is
+  checked in every `.rs` file outside `crates\hbs_wire\`, in a crate or not; each refused literal is
   reported with its file and line:
   - `wire-fields.txt`: a Rust string literal that equals a listed name, or contains it quoted
     (`"name"` or `\"name\"`). For names that are no common word. Checked in every crate but
@@ -447,25 +456,25 @@ no fixture path); for code the executables compile, the build without features (
   merged. Not seen: a key split from its colon across literals (`concat!("{\"id\"", ":1}")`).
 - **Private paths.** A user-profile folder path (a `Users` folder followed by a name and a separator,
   except Public and Default; forward slashes and doubled backslashes included) and any path through an
-  application-data folder. Every text file read as above (tracked and untracked non-ignored files
-  outside `legacy\`). Findings never print the matched text.
+  application-data folder. Every text file read as above (tracked and untracked non-ignored files,
+  in every folder). Findings never print the matched text.
 - **Stage-stub marker** `NotInThisStage` (in `names.json`): the identifier of the typed "not in this
-  stage" error that skeleton code returns. Counted in `.rs` files outside `legacy\` on every run;
+  stage" error that skeleton code returns. Counted in every `.rs` file on every run;
   `-Mode full -StageEnd` fails while any remain. Define it as an error variant in the crate that needs it
   and remove the variant with the last stub.
 - **Subset marker** `NotSupportedYet` (`subsetMarker` in `names.json`; S1-C plan C-7 and OD-45, S2-C
   plan C-7 and L-7): the one identifier of the subset boundary, which outlives a stage only where
-  the plan keeps it. Counted like the stage-stub marker, in `.rs` files outside `legacy\` on every
-  run (`[gate] Subset marker NotSupportedYet found N time(s), M outside [hbs_plan]
-  (refused at stage end)`). `-Mode full -StageEnd` fails at each one in a `.rs` file that does not
-  belong to a crate of `stageEndCrates` (the crate whose directory holds the file; tests and
-  comments count too), and at each one in a `.rs` file of no crate, with the file, line and crate
-  (`stage-end: crates/x/src/a.rs:12: subset marker NotSupportedYet in crate x; after this stage
-  only hbs_plan may hold it`). The list is the one for
-  the end of the current stage: from the end of stage 3, `hbs_plan` alone (code commands, annex A
-  4.9; `hbs_cli` left the list when stage 3 opened its commands and options, S3-C decisions 64);
-  the lead changes it for a later stage end, and
-  an empty list refuses the marker everywhere. An entry that names no workspace crate, and a
+  the plan keeps it. Counted like the stage-stub marker, in every `.rs` file on every run
+  (`[gate] Subset marker NotSupportedYet found N time(s), M outside [] (refused at stage end)`).
+  `-Mode full -StageEnd` fails at each one in a `.rs` file that does not belong to a crate of
+  `stageEndCrates` (the crate whose directory holds the file; tests and comments count too), and
+  at each one in a `.rs` file of no crate, with the file, line and crate (`stage-end:
+  crates/x/src/a.rs:12: subset marker NotSupportedYet in crate x; after this stage no crate may
+  hold it`; with crates on the list, `... after this stage only <crates> may hold it`). The list
+  is the one for the end of the current stage, and it is empty: `hbs_plan`, the last crate on it
+  (code commands, annex A 4.9), no longer holds the marker, so from the end of stage 7 the marker
+  is refused in every crate (ACC-7.1, S3-C decisions 91.10). The lead changes the list for a
+  later stage end. An entry that names no workspace crate, and a
   missing `name` or `stageEndCrates`, fail the scans stage on every run. Only the identifier is
   counted: the diagnostic spelling `not-supported-yet` is a string and is not checked.
 - **Proof pack** (`proofPack` in `names.json`; `docs\interfaces\demo-pack.md` 5, S2-C plan L-7).
@@ -664,12 +673,15 @@ non-protected entries, unknown base), argument errors, GNU host refusal, paths (
 committed change, protected path without entry, glob over a protected path, a banned term in a file
 name printed as `?`, two committed paths that differ only in letter case), layers (dependency
 direction including `hbs_script -> hbs_catalog`, crate missing from the policy, reach rule, pure
-external build and dev dependencies, a path package beside the crates and one under `legacy\`),
-forbidden APIs through the gate (alias of `std::fs`, module import of `std::time`, `Command` outside
-`hbs_rpc` directly and through a module alias, `std::net` outside `hbs_transport`, an extern block),
-the six pure-crate bypass forms of the S0-4 review through the gate, `#[path]` into `legacy\` (core and
-full stage-end), compiled sources (data from `legacy\` through a computed `include_str!` path, a module
-file hidden by `.gitignore`), compile-time reads (with fixture crates `hbs_ui` and `hbs_shell` on a
+external build and dev dependencies, a path package in the tree beside the crates and one beside
+the tree), forbidden APIs through the gate (alias of `std::fs`, module import of `std::time`,
+`Command` outside `hbs_rpc` directly and through a module alias, `std::net` outside
+`hbs_transport`, an extern block), the six pure-crate bypass forms of the S0-4 review through the
+gate, a `#[path]` to a file outside the repository (core and full stage-end), compiled sources
+(data from outside the repository through a computed `include_str!` path in an unresolved reader,
+a data file and a module file hidden by `.gitignore`), no folder exception (a CR byte in a source
+file, a stray `clippy.toml`, a banned term and a wire field name under `legacy/` fail in `format`,
+`layers` and `scans` with the same failure lines as under another folder), compile-time reads (with fixture crates `hbs_ui` and `hbs_shell` on a
 base of their own: a change of `docs/spec/ux.md` alone selects the crates that read it, `hbs_ui` in
 `src` and `tests`, `hbs_shell` in `tests`, `hbs_link` through `include_bytes!` in other letter case,
 and runs their tests, while crates that read other files or nothing are not selected and a comment
@@ -709,9 +721,9 @@ that cargo skips for its `required-features`, and, with the `layers` check taken
 fixture's gate, a dependency that turns another crate's `fixtures` on fail in `tests` and are never
 reported as built, and the line before that build says nothing about `fixtures`; a passing run
 builds a bin over crates that have fixture modules), ordinal path
-comparison (a banned term under `leg<U+00AD>acy/` and in
-`tools/policy/na<U+00AD>mes.json`, a wire field under `crates/hbs_wi<U+00AD>re/` and in `upper.RS` are
-caught; `notes.r<U+00AD>s` is not read as Rust), private paths, findings never printing terms, text
+comparison (a banned term in `tools/policy/na<U+00AD>mes.json`, a wire field under
+`crates/hbs_wi<U+00AD>re/` and in `upper.RS` are caught; `notes.r<U+00AD>s` is not read as Rust),
+private paths, findings never printing terms, text
 files (UTF-16 LE written like `>`,
 UTF-16 BE and UTF-8 with byte order marks read and scanned; a broken UTF-16 file, bytes that are not
 UTF-8, UTF-16 without a byte order mark and without a NUL byte, and text over 8 MB failing by name;
@@ -724,8 +736,9 @@ citation form split by a line break,
 a banned term in a file name (printed as `?`), CRLF and rustfmt failures, a forbidden
 license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, the
 subset marker (at stage end another crate's and one in a `.rs` file of no crate fail with file,
-line and crate, the stage-end crate's is not reported; without `-StageEnd` one outside passes, and
-the same tree without it passes a full stage-end run), the `names.json` entries of the subset
+line and crate, the stage-end crate's is not reported; with an empty `stageEndCrates` the marker in
+that crate fails too; without `-StageEnd` one outside passes, and the same tree without it passes
+a full stage-end run), the `names.json` entries of the subset
 marker and the proof pack (a marker that is not one identifier, a stage-end crate that is no
 workspace crate, a place with a leading slash, no terms; both entries missing), the proof pack
 (its id, type, unit and command in product source, in a file under
@@ -829,7 +842,8 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 17. The private-path scan covers untracked non-ignored files too, not only tracked ones (packages do not
     commit; their new files would otherwise escape).
 18. The stage-stub marker is searched in `.rs` files only, so documentation may name it.
-19. The paths stage covers `legacy\` (the brief says every stage ignores it; scope discipline was kept).
+19. No folder is excepted from any stage (ACC-7.1): a file under any folder meets the same rules
+    as a file anywhere else in `paths`, `format`, `layers`, `scans` and the compiled-sources check.
 20. One integration test target per crate is enforced; `hbs_rpc` (three targets today) is exempt until a
     package merges its targets.
 21. Incremental compilation is off for all builds in the workspace (root profile and both scripts), not
@@ -877,9 +891,9 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     (`"missing \"id\": ..."`) counts as a key. Overlap with `wire-fields.txt` is allowed (that list
     wins), and a list entry with white space, a quote or a backslash fails the stage.
 32. Paths are compared ordinally everywhere in `gate.ps1` and `lib\RustScan.cs`; `.rs` in any letter
-    case, folder prefixes only as written (a case variant of `legacy/` is scanned). The comparison of a
-    changed path with the scope's `protected` entries stays case-sensitive; the clippy configuration
-    file names and the workspace-wide file note ignore letter case.
+    case, folder prefixes only as written (a case variant of `crates/hbs_wire/` is scanned). The
+    comparison of a changed path with the scope's `protected` entries stays case-sensitive; the
+    clippy configuration file names and the workspace-wide file note ignore letter case.
 33. Wire-key exceptions (the lead's decision in S1-T1): `wire-keys.txt` may except workspace crates
     from the key check (`except <crate>`); it excepts `hbs_rpc`. An exception covers the key form of
     `wire-keys.txt` only: `wire-fields.txt` names stay refused in every crate but `hbs_wire`, and
