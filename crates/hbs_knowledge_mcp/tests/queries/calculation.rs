@@ -79,3 +79,24 @@ fn line_budget_is_bytes_without_bom_or_crlf_and_missing_declarations_are_named()
     assert_eq!(bad["error"]["code"], -32013);
     assert_eq!(bad["error"]["data"], json!([1, 65_536]));
 }
+
+#[test]
+fn an_import_outside_the_snapshot_retains_its_exact_source_location() {
+    let snapshot = Snapshot::decode(include_bytes!(
+        "../../../../fixtures/s6/knowledge/static-v2.json"
+    ))
+    .unwrap();
+    let text = "import 'groups/power.hbt'\ntest Example\n  wait 1 ms\n";
+    let body = payload(&conversation(snapshot, "plan", text));
+    let diagnostic = body["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["kind"] == "import-missing")
+        .unwrap();
+    let range = diagnostic["range"].as_array().unwrap();
+    let start = usize::try_from(range[0].as_u64().unwrap()).unwrap();
+    let end = usize::try_from(range[1].as_u64().unwrap()).unwrap();
+    assert_eq!(diagnostic["excerpt"], &text[start..end]);
+    assert!(text[start..end].contains("groups/power.hbt"));
+}
