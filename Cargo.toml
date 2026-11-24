@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/hbs_rpc",
+    "crates/hbs_knowledge_mcp",
     "crates/hbs_ui",
     "crates/hbs_shell",
     "crates/hbs_workspace",
@@ -60,6 +61,7 @@ publish = false
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 hbs_rpc = { path = "crates/hbs_rpc" }
+hbs_knowledge_mcp = { path = "crates/hbs_knowledge_mcp" }
 hbs_text = { path = "crates/hbs_text" }
 hbs_schema = { path = "crates/hbs_schema" }
 hbs_script = { path = "crates/hbs_script" }

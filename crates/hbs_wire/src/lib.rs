@@ -21,6 +21,7 @@ pub mod control;
 pub mod device;
 mod discovery;
 mod json;
+pub mod knowledge;
 mod line_read;
 mod line_write;
 mod mask;
