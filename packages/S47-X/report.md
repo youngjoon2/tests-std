@@ -1,6 +1,6 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 6단계 진행 중
-- branch: pkg/S47-X | 지금 단계: 6 | 마지막 커밋: 6d48d88de32ced0732d5c2db74c4c1759ead17cb | gate: PASS
+- rev: 15 | package: S47-X | status: 7단계 진행 중
+- branch: pkg/S47-X | 지금 단계: 7 | 마지막 커밋: 9ef49e28161cfeee454c267d57e0fef02bddb85a | gate: PASS
 
 6단계 구현과 S6-END 핵심 gate를 마쳤다. 판정 85절대로 7단계의 남은 행을 진행한다.
 
@@ -131,3 +131,5 @@
 | S7-CX | 8208bbab743d45cef14fd9cc5e43e2bda28f30fb | PASS | ACC-7.2의 XML·CSV 형식, 실제 기록의 판정 없음과 벤치 판정 여덟 가지 기준 | 본문과 실제 CLI는 S7-N1·N2, 공개 안정은 가린 실장비 확인 뒤 |
 | S6-N4 | b01492801dafab628e82d7488cf9b7023f56b5c5 | PASS | ACC-6.2·6.3 · stdio 계산, 범위·시간선, digest API 경계 | S6-END |
 | S6-END | 6d48d88de32ced0732d5c2db74c4c1759ead17cb | PASS | ACC-6.1~6.5 자동 검증 · 6.6 소유자 확인표 | 7단계 언어·내보내기·실물 확인 |
+| S7-N1 | 05fe809f87ad3bafd450a37f5f835a09ea5b1fc5 | PASS | ACC-7.2 · 여덟 판정·판정 없음, 특수문자, 미완·연습의 XML·CSV 손 기준 | CLI, 성능, 문서 |
+| S7-L | 9ef49e28161cfeee454c267d57e0fef02bddb85a | PASS | ACC-7.1 · 옛 문서 19개와 작업공간 제외 행 제거 | tools 예외와 원격 태그는 병합 시 주도 세션 확인 |
