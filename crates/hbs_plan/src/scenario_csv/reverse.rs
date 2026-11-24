@@ -13,6 +13,7 @@ struct Writer<'a> {
     roles: BTreeMap<Name, (TypeId, usize)>,
     used: BTreeSet<Name>,
     comments: BTreeMap<usize, String>,
+    holdings: super::state::Holdings,
     errors: Vec<Refusal>,
     rows: Vec<String>,
 }
@@ -23,6 +24,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
         roles: BTreeMap::new(),
         used: BTreeSet::new(),
         comments: BTreeMap::new(),
+        holdings: Default::default(),
         errors: vec![],
         rows: vec![HEADER.into()],
     };
@@ -83,6 +85,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
                     };
                     w.step(tc, slot, step);
                 }
+                w.holdings.finish_test(&mut w.errors);
             }
             _ => w.reject(n, Reason::Structure),
         }
@@ -248,14 +251,29 @@ impl Writer<'_> {
                 };
                 Ok((map.names[0].clone(), params))
             }
-            (NodeKind::Action(a), None) if a.vendor.is_none() => self.member_row(
-                CsvKind::Action,
-                &a.role.value,
-                &a.verb.value,
-                &a.args,
-                a.primary.as_ref(),
-                None,
-            ),
+            (NodeKind::Action(a), None) if a.vendor.is_none() => {
+                let row = self.member_row(
+                    CsvKind::Action,
+                    &a.role.value,
+                    &a.verb.value,
+                    &a.args,
+                    a.primary.as_ref(),
+                    None,
+                )?;
+                let map = self
+                    .reg
+                    .csv_commands()
+                    .named(&row.0)
+                    .map_err(|e| (e.into(), row.0.clone()))?;
+                let line = self.line(n.range.start);
+                let original = self
+                    .doc
+                    .text(self.doc.lines()[line - 1].content)
+                    .unwrap_or("");
+                self.holdings
+                    .action(self.reg, map, &a.role.value, line, original)?;
+                Ok(row)
+            }
             (NodeKind::Expect(j), Some((delay, ms))) if j.hold.is_none() => {
                 let Operand::Reading {
                     role,

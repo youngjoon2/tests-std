@@ -75,3 +75,5 @@ mod adopt;
 mod seam;
 #[cfg(feature = "fixtures")]
 mod trust;
+
+mod scenario_state;

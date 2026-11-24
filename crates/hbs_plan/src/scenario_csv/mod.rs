@@ -3,6 +3,7 @@
 mod cells;
 mod forward;
 mod reverse;
+mod state;
 mod values;
 
 use hbs_catalog::{CsvLookup, Registry};

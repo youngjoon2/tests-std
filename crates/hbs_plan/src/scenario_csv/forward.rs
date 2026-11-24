@@ -16,15 +16,25 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
     }
     let mut roles = BTreeMap::new();
     let mut body = String::new();
+    let mut holdings = super::state::Holdings::default();
     let mut test = None;
     for ((tc, slot), rows) in slots {
         if test != Some(tc) {
+            holdings.finish_test(&mut errors);
             test = Some(tc);
             body.push_str(&format!("test {tc}\n"))
         }
         body.push_str(&format!("  step {slot}\n"));
-        write_slot(&rows, reg, &mut roles, &mut body, &mut errors);
+        write_slot(
+            &rows,
+            reg,
+            &mut roles,
+            &mut holdings,
+            &mut body,
+            &mut errors,
+        );
     }
+    holdings.finish_test(&mut errors);
     if !errors.is_empty() {
         errors.sort_by_key(|r| r.line);
         return Err(errors);
@@ -47,6 +57,7 @@ fn write_slot(
     rows: &[Row<'_>],
     reg: &Registry,
     roles: &mut Roles,
+    holdings: &mut super::state::Holdings,
     body: &mut String,
     errors: &mut Vec<Refusal>,
 ) {
@@ -56,7 +67,7 @@ fn write_slot(
             .csv_commands()
             .named(&row.command)
             .map_err(|e| (e.into(), row.command.clone()))
-            .and_then(|map| operation(row, map, reg, roles));
+            .and_then(|map| operation(row, map, reg, roles, holdings));
         match result {
             Ok(op) => ops.push((row, op)),
             Err((reason, msg)) => errors.push(Refusal::new(row.line, row.original, reason, msg)),
@@ -131,6 +142,7 @@ fn operation(
     map: &CsvCommand,
     reg: &Registry,
     roles: &mut Roles,
+    holdings: &mut super::state::Holdings,
 ) -> Result<Operation, Problem> {
     let invalid = |s: &str| (Reason::Params, s.to_owned());
     if map.kind == CsvKind::Wait {
@@ -220,6 +232,9 @@ fn operation(
         } else if map.kind != CsvKind::Event {
             return Err(invalid("expected"));
         }
+    }
+    if map.kind == CsvKind::Action {
+        holdings.action(reg, map, &role, row.line, row.original)?;
     }
     Ok(Operation {
         kind: map.kind,
