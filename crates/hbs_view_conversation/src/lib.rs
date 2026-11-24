@@ -92,17 +92,29 @@ impl Render for ConversationPanel {
                 for arg in preview.arguments.iter() {
                     ui = ui.child(arg.clone());
                 }
-                ui = ui.child("에이전트가 사용자 설정의 MCP 서버를 함께 띄울 수 있습니다. Studio는 그 도구를 제어할 수 없습니다.");
+                ui = ui.child(style.language.label("The agent may launch MCP servers from its own settings. Studio cannot control those tools.","에이전트가 사용자 설정의 MCP 서버를 함께 띄울 수 있습니다. Studio는 그 도구를 제어할 수 없습니다."));
                 if preview.options.is_empty() {
-                    ui = ui.child("Studio가 넘기는 격리 옵션 없음");
+                    ui = ui.child(style.language.label(
+                        "Studio supplies no isolation options",
+                        "Studio가 넘기는 격리 옵션 없음",
+                    ));
                 }
                 for option in preview.options.iter() {
                     ui = ui.child(option.clone());
                 }
-                ui = ui.child("격리 옵션의 실제 동작은 미확인입니다.");
+                ui = ui.child(style.language.label(
+                    "The behavior of these isolation options is unverified.",
+                    "격리 옵션의 실제 동작은 미확인입니다.",
+                ));
                 for (index, (label, action)) in [
-                    ("띄우기", ConversationAction::Confirm(ticket.clone())),
-                    ("취소", ConversationAction::Dismiss),
+                    (
+                        style.language.label("Launch", "띄우기"),
+                        ConversationAction::Confirm(ticket.clone()),
+                    ),
+                    (
+                        style.language.label("Cancel", "취소"),
+                        ConversationAction::Dismiss,
+                    ),
                 ]
                 .into_iter()
                 .enumerate()
@@ -121,9 +133,16 @@ impl Render for ConversationPanel {
                     );
                 }
             }
-            Phase::Opening(_) => ui = ui.child("세션 시작 중"),
+            Phase::Opening(_) => {
+                ui = ui.child(style.language.label("Opening session", "세션 시작 중"))
+            }
             Phase::Ready(_) | Phase::Prompt(_) | Phase::Cancelling(_) => {
-                ui = ui.child(frame.usage.clone().unwrap_or_else(|| "알 수 없음".into()))
+                ui = ui.child(
+                    frame
+                        .usage
+                        .clone()
+                        .unwrap_or_else(|| style.language.label("Unknown", "알 수 없음").into()),
+                )
             }
         }
         focus_scope("conversation", &self.focus, style)

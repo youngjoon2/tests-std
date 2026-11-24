@@ -16,6 +16,7 @@ use crate::{
     ShellNotice, TabEvent, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
 };
 use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
+use hbs_ui::UiLanguage;
 use hbs_ui::picker::{Picker, PickerEvent, PickerItem, match_label};
 
 /// The width of the box of a picker layer, the palette's and a finder's (ours; where the
@@ -27,6 +28,7 @@ pub(super) const PICKER_BOX_WIDTH_REM: f32 = 32.;
 /// is the order of an empty query (registered commands, then the shell's four).
 #[derive(Clone, Debug)]
 pub(super) struct PaletteRow {
+    language: UiLanguage,
     pub(super) id: SharedString,
     pub(super) title: SharedString,
     pub(super) description: Option<OneLine>,
@@ -54,6 +56,15 @@ const SHELL_ORDER: [ShellCommand; 4] = [
 ];
 
 impl ShellCommand {
+    fn english_title(self) -> &'static str {
+        match self {
+            Self::Save => "Tab: Save",
+            Self::Close => "Tab: Close",
+            Self::Next => "Tab: Next tab",
+            Self::Previous => "Tab: Previous tab",
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             Self::Save => COMMAND_TAB_SAVE,
@@ -107,10 +118,14 @@ fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
         detail: row.description.as_ref().map(OneLine::shared),
         hint: row.hint.clone(),
         matches,
-        disabled_reason: row
-            .reason
-            .as_ref()
-            .map(|reason| format!("쓸 수 없음({})", reason.as_str()).into()),
+        disabled_reason: row.reason.as_ref().map(|reason| {
+            format!(
+                "{}({})",
+                row.language.label("Unavailable ", "쓸 수 없음"),
+                reason.as_str()
+            )
+            .into()
+        }),
     }
 }
 
@@ -236,6 +251,7 @@ impl Shell {
     /// previous need two entries in the strip and an active one to move from, which a restored
     /// state that names a missing panel leaves without (48.13).
     fn availability(&self, target: Target, cx: &App) -> Availability {
+        let language = self.appearance.read(cx).snapshot().language;
         match target {
             Target::Registered(index) => self.commands[index]
                 .availability
@@ -245,14 +261,18 @@ impl Shell {
                 if self.active_tab.is_some() {
                     Availability::Available
                 } else {
-                    Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_DOCUMENT_TAB))
+                    Availability::Unavailable(OneLine::fixed(
+                        language.label("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB),
+                    ))
                 }
             }
             Target::Shell(ShellCommand::Next | ShellCommand::Previous) => {
                 if self.strip_len() >= 2 && self.active_item().is_some() {
                     Availability::Available
                 } else {
-                    Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB))
+                    Availability::Unavailable(OneLine::fixed(
+                        language.label("No other tab", UNAVAILABLE_NO_OTHER_TAB),
+                    ))
                 }
             }
         }
@@ -261,11 +281,13 @@ impl Shell {
     /// The rows of the palette, every check asked now: the registered commands in
     /// registration order, then the shell's four.
     fn palette_rows(&self, cx: &App) -> Vec<PaletteRow> {
+        let language = self.appearance.read(cx).snapshot().language;
         let registered = self
             .commands
             .iter()
             .enumerate()
             .map(|(index, command)| PaletteRow {
+                language,
                 id: command.id.clone(),
                 title: command.title.clone(),
                 description: command.description.clone(),
@@ -277,8 +299,9 @@ impl Shell {
                 .into_iter()
                 .zip(SHELL_COMMANDS)
                 .map(|(command, (id, title, hint))| PaletteRow {
+                    language,
                     id: SharedString::new_static(id),
-                    title: SharedString::new_static(title),
+                    title: SharedString::new_static(language.label(command.english_title(), title)),
                     description: None,
                     hint: Some(SharedString::new_static(hint)),
                     reason: unavailable(self.availability(Target::Shell(command), cx)),
@@ -290,11 +313,12 @@ impl Shell {
         let rows = self.palette_rows(cx);
         let items = palette_items(&rows, "");
         let appearance = self.appearance.clone();
+        let language = appearance.read(cx).snapshot().language;
         let picker = cx.new(|cx| {
             Picker::new(
                 appearance,
-                PALETTE_PLACEHOLDER,
-                PALETTE_EMPTY,
+                language.label("Run command", PALETTE_PLACEHOLDER),
+                language.label("No matching commands", PALETTE_EMPTY),
                 0,
                 window,
                 cx,
@@ -362,6 +386,25 @@ impl Shell {
         }
         self.close_layer(window, cx);
         self.schedule(target, window, cx);
+    }
+
+    pub(super) fn relabel_palette(
+        &mut self,
+        language: UiLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(picker) = self.palette() {
+            picker.update(cx, |picker, cx| {
+                picker.set_labels(
+                    language.label("Run command", PALETTE_PLACEHOLDER),
+                    language.label("No matching commands", PALETTE_EMPTY),
+                    window,
+                    cx,
+                )
+            });
+            self.rebuild_palette(cx);
+        }
     }
 
     fn rebuild_palette(&mut self, cx: &mut Context<Self>) {
@@ -452,6 +495,7 @@ mod tests {
 
     fn row(id: &'static str, title: &'static str) -> PaletteRow {
         PaletteRow {
+            language: UiLanguage::Korean,
             id: id.into(),
             title: title.into(),
             description: None,
@@ -596,7 +640,11 @@ mod tests {
             PreparedLayout::prepare(Some(state), &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
         assert_eq!(prepared.rejected, None);
         let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
-            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let appearance = cx.new(|cx| {
+                let mut look = UiAppearance::defaults(window, cx);
+                look.set_language(UiLanguage::Korean, cx);
+                look
+            });
             let mut registry = Registry::default();
             for (id, title) in [("one", "하나"), ("two", "둘")] {
                 registry

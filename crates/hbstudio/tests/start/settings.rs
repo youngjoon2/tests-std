@@ -320,3 +320,61 @@ fn safety_action_reaches_the_application_once_from_each_window(cx: &mut TestAppC
     drop(h);
     scratch.finish();
 }
+
+/// The same picker keeps its query while the other window switches the display
+/// language. A fresh window and the default path must agree with the saved choice.
+#[gpui::test]
+fn choosing_language_updates_both_open_windows_without_translating_the_query(
+    cx: &mut TestAppContext,
+) {
+    use hbs_ui::picker::PickerContent;
+    use hbs_workspace::Language;
+    let scratch = ScratchApp::new("hbstudio-live-language");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    main.key("ctrl-,");
+    draw_both(&mut h);
+    main.key("ctrl-shift-p");
+    let shell = shell(&h);
+    let picker = main.update(|_, cx| shell.read(cx).palette().unwrap());
+    super::type_query(&mut main, &picker, "Tab: Previous tab");
+    let labels = |h: &AppHarness| {
+        h.read(|assembly, cx| {
+            let view = assembly.settings_view().unwrap();
+            let category = view.read(cx).frame(cx).categories[0].label.clone();
+            let content = picker.read(cx).frame().content;
+            let query = picker.read(cx).input().read(cx).value().to_owned();
+            (category, content, query)
+        })
+    };
+    assert_eq!(
+        labels(&h),
+        (
+            "Appearance".into(),
+            PickerContent::Items,
+            "Tab: Previous tab".into()
+        )
+    );
+    let model = h.read(|assembly, _| assembly.models().settings().clone());
+    for (language, category, content) in [
+        (Language::Korean, "모양", PickerContent::Empty),
+        (Language::English, "Appearance", PickerContent::Items),
+    ] {
+        h.cx.update(|cx| {
+            model.update(cx, |settings, cx| {
+                settings
+                    .set(SettingKey::Language, SettingValue::Language(language), cx)
+                    .unwrap()
+            })
+        });
+        draw_both(&mut h);
+        assert_eq!(
+            labels(&h),
+            (category.into(), content, "Tab: Previous tab".into())
+        );
+    }
+    drop(main);
+    drop(h);
+    scratch.finish();
+}

@@ -345,6 +345,7 @@ impl Assembly {
             {
                 appearance.update(cx, |appearance, cx| {
                     appearance.set_mode(look.mode, cx);
+                    appearance.set_language(look.language, cx);
                     appearance.set_fonts(look.ui, look.content, cx);
                 });
             }
@@ -386,8 +387,12 @@ impl Assembly {
         let made: Rc<RefCell<Option<Entity<UiAppearance>>>> = Rc::default();
         let slot = Rc::clone(&made);
         let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
-            let appearance =
-                cx.new(|cx| UiAppearance::new(look.mode, look.ui, look.content, window, cx));
+            let appearance = cx.new(|cx| {
+                let mut appearance =
+                    UiAppearance::new(look.mode, look.ui, look.content, window, cx);
+                appearance.set_language(look.language, cx);
+                appearance
+            });
             *slot.borrow_mut() = Some(appearance.clone());
             cx.new(|cx| SettingsView::new(services, appearance, window, cx))
         });

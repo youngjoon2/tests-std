@@ -58,7 +58,11 @@ impl ShellHarness {
         let prepared = PreparedLayout::prepare(saved, &[DISPLAY]).unwrap();
         let mut built = None;
         let window = cx.open_window(WINDOW, |window, cx| {
-            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let appearance = cx.new(|cx| {
+                let mut look = UiAppearance::defaults(window, cx);
+                look.set_language(hbs_ui::UiLanguage::Korean, cx);
+                look
+            });
             let mut registry = Registry::default();
             register(&mut registry, &appearance);
             built = Some(appearance.clone());

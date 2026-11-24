@@ -7,15 +7,36 @@ use crate::{
 };
 use gpui::{Context, Window, WindowAppearance};
 
+/// Display language of this window. Presentation strings are selected before user data
+/// is interpolated, so a file name or a device response can never match a label.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UiLanguage {
+    #[default]
+    English,
+    Korean,
+}
+
+impl UiLanguage {
+    pub const fn label(self, english: &'static str, korean: &'static str) -> &'static str {
+        assert!(!english.is_empty() && !korean.is_empty());
+        match self {
+            Self::English => english,
+            Self::Korean => korean,
+        }
+    }
+}
+
 /// One immutable set of colors and dimensions for a render pass.
 #[derive(Clone, Copy, Debug)]
 pub struct UiStyle {
+    pub language: UiLanguage,
     pub theme: Theme,
     pub metrics: UiMetrics,
 }
 
 /// One per window. Widgets observe this entity, including already-open tooltips.
 pub struct UiAppearance {
+    language: UiLanguage,
     mode: ThemeMode,
     metrics: UiMetrics,
     appearance: WindowAppearance,
@@ -36,6 +57,7 @@ impl UiAppearance {
         })
         .detach();
         Self {
+            language: UiLanguage::default(),
             mode,
             metrics: UiMetrics::new(ui, content),
             appearance: window.appearance(),
@@ -54,6 +76,7 @@ impl UiAppearance {
 
     pub fn snapshot(&self) -> UiStyle {
         UiStyle {
+            language: self.language,
             theme: Theme::resolve(self.mode, self.appearance),
             metrics: self.metrics,
         }
@@ -61,6 +84,14 @@ impl UiAppearance {
 
     pub fn mode(&self) -> ThemeMode {
         self.mode
+    }
+
+    pub fn set_language(&mut self, language: UiLanguage, cx: &mut Context<Self>) {
+        if self.language != language {
+            self.language = language;
+            cx.notify();
+            cx.refresh_windows();
+        }
     }
 
     pub fn set_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {

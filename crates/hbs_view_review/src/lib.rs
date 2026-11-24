@@ -50,11 +50,16 @@ impl ReviewPanel {
 impl Render for ReviewPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = self.frame(cx);
-        let area = focus_scope("review", &self.focus, self.appearance.read(cx).snapshot())
+        let style = self.appearance.read(cx).snapshot();
+        let area = focus_scope("review", &self.focus, style)
             .key_context(CONTEXT)
             .size_full();
         if frame.rows.is_empty() {
-            return area.child("변경 제안 없음");
+            return area.child(
+                style
+                    .language
+                    .label("No proposed changes", "변경 제안 없음"),
+            );
         }
         area.child(
             uniform_list("review-rows", frame.rows.len(), move |visible, _, _| {

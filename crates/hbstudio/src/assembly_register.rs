@@ -64,6 +64,7 @@ pub(super) const FINDER_EMPTY: &str = "일치하는 파일 없음";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Look {
     pub(super) mode: ThemeMode,
+    pub(super) language: hbs_ui::UiLanguage,
     pub(super) ui: FontSize,
     pub(super) content: FontSize,
 }
@@ -85,6 +86,10 @@ impl Look {
             _ => default,
         };
         Look {
+            language: match snapshot.language() {
+                hbs_workspace::Language::English => hbs_ui::UiLanguage::English,
+                hbs_workspace::Language::Korean => hbs_ui::UiLanguage::Korean,
+            },
             mode: match mode {
                 ThemeModeSetting::System => ThemeMode::System,
                 ThemeModeSetting::Light => ThemeMode::Light,
@@ -161,8 +166,11 @@ impl WindowParts {
             return appearance.clone();
         }
         let look = self.look.get();
-        let appearance =
-            cx.new(|cx| UiAppearance::new(look.mode, look.ui, look.content, window, cx));
+        let appearance = cx.new(|cx| {
+            let mut appearance = UiAppearance::new(look.mode, look.ui, look.content, window, cx);
+            appearance.set_language(look.language, cx);
+            appearance
+        });
         *self.appearance.borrow_mut() = Some(appearance.clone());
         appearance
     }

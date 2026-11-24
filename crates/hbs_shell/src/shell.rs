@@ -522,7 +522,13 @@ impl Shell {
             })
             .detach();
         }
-        cx.observe_in(&appearance, window, |this, _, window, cx| {
+        let mut last_language = appearance.read(cx).snapshot().language;
+        cx.observe_in(&appearance, window, move |this, appearance, window, cx| {
+            let language = appearance.read(cx).snapshot().language;
+            if last_language != language {
+                last_language = language;
+                this.relabel_palette(language, window, cx);
+            }
             this.refresh(window, cx, None);
         })
         .detach();

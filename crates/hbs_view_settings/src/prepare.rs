@@ -173,14 +173,23 @@ pub(crate) fn field_refusal(error: &SettingsError) -> FieldRefusal {
 
 /// Whether an item is shown for `query` (49.8): its label or its note matches by the kit's
 /// `match_label`.
-pub(crate) fn matches_query(query: &str, item: &SettingsItem) -> bool {
-    match_label(query, item.label).is_some() || match_label(query, item.note).is_some()
+pub(crate) fn matches_query(
+    query: &str,
+    item: &SettingsItem,
+    language: hbs_ui::UiLanguage,
+) -> bool {
+    match_label(query, item.label_in(language)).is_some()
+        || match_label(query, item.note_in(language)).is_some()
 }
 
 /// The indices into `SETTINGS_ITEMS` of the items the right column shows, in its order: those
 /// of the chosen category, or with a query those of both categories that match it (49.5,
 /// 49.8).
-pub(crate) fn visible_items(category: SettingsCategory, query: &str) -> Vec<usize> {
+pub(crate) fn visible_items(
+    category: SettingsCategory,
+    query: &str,
+    language: hbs_ui::UiLanguage,
+) -> Vec<usize> {
     SETTINGS_ITEMS
         .iter()
         .enumerate()
@@ -188,7 +197,7 @@ pub(crate) fn visible_items(category: SettingsCategory, query: &str) -> Vec<usiz
             if query.is_empty() {
                 item.category == category
             } else {
-                matches_query(query, item)
+                matches_query(query, item, language)
             }
         })
         .map(|(index, _)| index)

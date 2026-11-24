@@ -253,6 +253,26 @@ impl Picker {
         }
     }
 
+    /// Replaces display text in an open picker while preserving its query and focus.
+    pub fn set_labels(
+        &mut self,
+        placeholder: &'static str,
+        empty_label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .input
+            .update(cx, |input, cx| {
+                input.set_placeholder(placeholder, window, cx)
+            })
+            .is_ok()
+        {
+            self.empty_label = empty_label.into();
+            cx.notify();
+        }
+    }
+
     /// The query field. Its value, placeholder and disabled state use the field's surface.
     pub fn input(&self) -> Entity<TextInput> {
         self.input.clone()

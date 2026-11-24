@@ -138,6 +138,7 @@ pub struct SettingsView {
     visible: Vec<usize>,
     /// What the next render draws.
     prepared: SettingsFrame,
+    prepared_language: hbs_ui::UiLanguage,
     /// The record of the last render; empty until a render records it.
     frame: SettingsFrame,
     _subscriptions: Vec<Subscription>,
@@ -204,14 +205,25 @@ impl SettingsView {
                 cx,
             )
         });
+        let language = appearance.read(cx).snapshot().language;
         fixed(
             search.update(cx, |input, cx| {
-                input.set_placeholder(SETTINGS_SEARCH_PLACEHOLDER, window, cx)
+                input.set_placeholder(
+                    language.label("Search settings", SETTINGS_SEARCH_PLACEHOLDER),
+                    window,
+                    cx,
+                )
             }),
             "placeholder",
         );
         // Events, not `observe` (OD-15).
         let mut subscriptions = vec![
+            cx.observe_in(&appearance, window, |this: &mut Self, _, window, cx| {
+                let language = this.appearance.read(cx).snapshot().language;
+                if this.prepared_language != language {
+                    this.prepare(window, cx);
+                }
+            }),
             cx.subscribe_in(&settings, window, Self::on_settings_event),
             cx.subscribe_in(&search, window, Self::on_search_event),
         ];
@@ -328,6 +340,7 @@ impl SettingsView {
             unknown_rows,
             visible: Vec::new(),
             prepared: SettingsFrame::default(),
+            prepared_language: language,
             frame: SettingsFrame::default(),
             _subscriptions: subscriptions,
         };
@@ -471,7 +484,17 @@ impl SettingsView {
 
     /// Prepares what the next render draws (49.3 item 5) and asks for a frame.
     fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.visible = visible_items(self.category, &self.query);
+        let language = self.appearance.read(cx).snapshot().language;
+        if self.prepared_language != language {
+            let text = language.label("Search settings", SETTINGS_SEARCH_PLACEHOLDER);
+            fixed(
+                self.search
+                    .update(cx, |field, cx| field.set_placeholder(text, window, cx)),
+                "placeholder",
+            );
+            self.prepared_language = language;
+        }
+        self.visible = visible_items(self.category, &self.query, language);
         let items: Vec<ItemFrame> = self
             .visible
             .iter()
@@ -486,7 +509,7 @@ impl SettingsView {
             })
             .collect();
         let empty = (!self.query.is_empty() && items.is_empty())
-            .then(|| SharedString::from(SETTINGS_NO_MATCH));
+            .then(|| SharedString::from(language.label("No matching settings", SETTINGS_NO_MATCH)));
         let banners = banners(&self.snapshot);
         let unknown = (!self.snapshot.unknown.is_empty()).then(|| UnknownListFrame {
             count: self.snapshot.unknown.len(),
@@ -507,7 +530,13 @@ impl SettingsView {
                 .iter()
                 .map(|(category, label)| CategoryFrame {
                     category: *category,
-                    label: SharedString::from(*label),
+                    label: SharedString::from(language.label(
+                        match category {
+                            SettingsCategory::Appearance => "Appearance",
+                            SettingsCategory::Agents => "Agents",
+                        },
+                        label,
+                    )),
                     chosen: *category == self.category,
                 })
                 .collect(),
@@ -848,8 +877,16 @@ impl SettingsView {
             ));
         if let Some(button) = banner.button {
             let (label, focus): (&str, &FocusHandle) = match button {
-                BannerButton::OpenFile => (SETTINGS_OPEN_FILE, &self.open_file),
-                BannerButton::Reload => (SETTINGS_RELOAD, &self.reload),
+                BannerButton::OpenFile => (
+                    style
+                        .language
+                        .label("Open settings file", SETTINGS_OPEN_FILE),
+                    &self.open_file,
+                ),
+                BannerButton::Reload => (
+                    style.language.label("Reload", SETTINGS_RELOAD),
+                    &self.reload,
+                ),
             };
             line = line.child(
                 Button::new(
@@ -921,7 +958,11 @@ impl SettingsView {
                     control.step_up.as_ref(),
                     "settings-step-up",
                 ),
-                ItemButton::Reset => (SETTINGS_RESET, Some(&control.reset), "settings-reset"),
+                ItemButton::Reset => (
+                    style.language.label("Reset to default", SETTINGS_RESET),
+                    Some(&control.reset),
+                    "settings-reset",
+                ),
             };
             let Some(focus) = focus else {
                 continue;
@@ -950,12 +991,12 @@ impl SettingsView {
             .child(
                 div()
                     .text_color(theme.color(Token::Text))
-                    .child(control.item.label),
+                    .child(control.item.label_in(style.language)),
             )
             .child(
                 div()
                     .text_color(theme.color(Token::TextMuted))
-                    .child(control.item.note),
+                    .child(control.item.note_in(style.language)),
             )
             .child(row);
         // Why a control or a button cannot be pressed, each reason once.
@@ -1075,20 +1116,24 @@ impl Render for SettingsView {
         }
         if let Some(unknown) = &self.prepared.unknown {
             let rows = unknown.count.min(UNKNOWN_ROWS_SHOWN) as f32;
-            right = right
-                .child(
-                    div()
-                        .pt(px(metrics.padding()))
-                        .text_color(theme.color(Token::Text))
-                        .child(SETTINGS_UNKNOWN_HEADING),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .w_full()
-                        .h(px(rows * metrics.row_height() + 2. * metrics.line()))
-                        .child(self.unknown.clone()),
-                );
+            right =
+                right
+                    .child(
+                        div()
+                            .pt(px(metrics.padding()))
+                            .text_color(theme.color(Token::Text))
+                            .child(style.language.label(
+                                "Settings unknown to this version",
+                                SETTINGS_UNKNOWN_HEADING,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .w_full()
+                            .h(px(rows * metrics.row_height() + 2. * metrics.line()))
+                            .child(self.unknown.clone()),
+                    );
         }
         let mut root = focus_scope("settings", &self.scope, style)
             .key_context(SETTINGS_CONTEXT)
