@@ -2,7 +2,7 @@
 mod bench;
 pub mod monitor;
 mod words;
-pub use words::{StatusWord, status_text, status_text_in};
+pub use words::{StatusWord, status_text_in};
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod session;
@@ -55,16 +55,6 @@ impl SessionEnd {
         }
     }
 }
-impl fmt::Display for SessionEnd {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Closed => f.write_str("닫힘"),
-            Self::Exited { code } => write!(f, "종료 코드 {code}"),
-            Self::ExitedWithoutCode => f.write_str("종료 코드 알 수 없음"),
-            Self::Unavailable(reason) => write!(f, "{reason}"),
-        }
-    }
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionState {
     Idle,
@@ -100,7 +90,8 @@ pub enum StationEvent {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StationError {
-    ManualUnavailable(Arc<str>),
+    /// Why a manual operation cannot go now, in both screen languages.
+    ManualUnavailable(hbs_schema::language::LocalizedText),
     Unavailable(EngineUnavailable),
     SessionBusy,
     BenchPending,
@@ -109,10 +100,11 @@ pub enum StationError {
     GenerationExhausted,
 }
 impl StationError {
-    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
-        let reason = match self {
+    /// The reason alone, in `lang`.
+    pub fn reason_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
             Self::Unavailable(e) => e.message_in(lang),
-            Self::ManualUnavailable(reason) => reason.to_string(),
+            Self::ManualUnavailable(reason) => reason.text(lang).to_owned(),
             Self::BenchDataStale => lang
                 .label(
                     "Cannot verify current bench state",
@@ -131,25 +123,11 @@ impl StationError {
             Self::NoSession => lang
                 .label("No open engine session", "열린 엔진 세션 없음")
                 .into(),
-        };
-        hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
-    }
-
-    pub fn reason(&self) -> std::borrow::Cow<'_, str> {
-        match self {
-            Self::Unavailable(reason) => reason.to_string().into(),
-            Self::BenchDataStale => "현재 벤치 상태를 확인할 수 없음".into(),
-            Self::ManualUnavailable(reason) => reason.as_ref().into(),
-            Self::BenchPending => "벤치 요청의 응답을 기다리는 중".into(),
-            Self::SessionBusy => "엔진 세션이 열려 있음".into(),
-            Self::GenerationExhausted => "세션 번호를 모두 사용함".into(),
-            Self::NoSession => "열린 엔진 세션 없음".into(),
         }
     }
-}
-impl fmt::Display for StationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "쓸 수 없음({})", self.reason())
+    /// `쓸 수 없음(이유)` with the reason, in `lang` (`ux.md` 3).
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        hbs_schema::language::unavailable(lang, &self.reason_in(lang))
     }
 }
 impl EngineUnavailable {

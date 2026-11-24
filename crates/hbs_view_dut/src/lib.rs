@@ -107,8 +107,12 @@ impl DutView {
                 DocumentEvent::SaveFailed {
                     id: changed, error, ..
                 } if *changed == id => {
+                    let lang = this.look.read(cx).snapshot().language.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    );
                     this.message =
-                        Some(hbs_workspace::document_words::save_cause_text(error).into());
+                        Some(hbs_workspace::document_words::save_cause_text_in(lang, error).into());
                     cx.notify();
                 }
                 _ => (),
@@ -372,7 +376,15 @@ impl DutView {
             .documents
             .update(cx, |d, cx| d.save(self.id, cx))
             .map(|_| ())
-            .map_err(|e| hbs_workspace::document_words::save_cause_text(&e))
+            .map_err(|e| {
+                hbs_workspace::document_words::save_cause_text_in(
+                    lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ),
+                    &e,
+                )
+            })
     }
 }
 fn quantity_error(lang: hbs_ui::UiLanguage, e: hbs_schema::QuantityParseError) -> String {

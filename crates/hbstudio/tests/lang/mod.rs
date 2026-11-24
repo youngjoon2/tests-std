@@ -1,6 +1,6 @@
-//! The screen text in both languages through the assembly (S7-LANG2, ACC-7.5, UI-14): every
-//! place of the package's table is drawn in a window of the assembled app and its painted text
-//! is read in English (the default) and in Korean, and the open overlays follow a change of
+//! The screen text in both languages through the assembly (S7-LANG2, S7-LANG3, ACC-7.5, UI-14):
+//! every place of the package's table is drawn in a window of the assembled app and its painted
+//! text is read in English (the default) and in Korean, and the open overlays follow a change of
 //! the language without being opened again.
 //!
 //! Painted text is read through the kit's text selectors (`hbs_ui::text_selector`): an
@@ -14,9 +14,12 @@
 //! - `commands`: the palette's reasons of the debug commands, the verdict row's way to the
 //!   source, the pack confirmation, the five buttons that name an operation, and the kit's
 //!   fixed words against the declared pairs.
+//! - `panels`: S7-LANG3's places that the assembly reaches: the outline panel's state line, the
+//!   problems panel's labels and the diagram's timeline marks.
 
 mod commands;
 mod finder;
+mod panels;
 mod source;
 mod windows;
 

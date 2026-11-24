@@ -721,7 +721,13 @@ fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
 mod tests {
     use super::*;
     use hbs_plan::{Length, LengthUnknown};
-    use hbs_workspace::{plan_interval_text as interval, plan_length_text as length};
+    use hbs_workspace::Language;
+    fn interval(anchor: PlanAnchor, value: Length) -> String {
+        hbs_workspace::plan_interval_text_in(anchor, value, Language::Korean)
+    }
+    fn length(value: Length) -> String {
+        hbs_workspace::plan_length_text_in(value, Language::Korean)
+    }
 
     /// C1/C2: catches converting the end T into T-D, a missing anchor, and unknown-to-zero.
     #[test]
@@ -788,6 +794,14 @@ mod tests {
                 expected
             );
         }
+        assert_eq!(
+            hbs_workspace::plan_interval_text_in(
+                PlanAnchor::Action,
+                Length::Known(hbs_schema::Nanos(2_000_000)),
+                Language::English
+            ),
+            "Plan · Relative · Anchor Action command · Length 2 ms"
+        );
         window.anchor = WindowAnchor::Block;
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),

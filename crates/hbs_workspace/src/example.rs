@@ -10,9 +10,16 @@ pub struct ExampleProject {
     pub document: PathBuf,
     pub profile: PathBuf,
 }
-pub fn create_welcome_example(parent: &Path) -> Result<ExampleProject, String> {
+/// Why the example was not made, in both screen languages. A system cause is the system's text
+/// after the path, in either language.
+pub fn create_welcome_example(
+    parent: &Path,
+) -> Result<ExampleProject, hbs_schema::language::LocalizedText> {
     if !parent.is_absolute() {
-        return Err("절대 폴더 경로 필요".into());
+        return Err(hbs_schema::language::LocalizedText {
+            english: "An absolute folder path is required".into(),
+            korean: "절대 폴더 경로 필요".into(),
+        });
     }
     let root = parent.join("hbstudio-example");
     fs::create_dir(&root).map_err(|e| format!("{} · {e}", root.display()))?;

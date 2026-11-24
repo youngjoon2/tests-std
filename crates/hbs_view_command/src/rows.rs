@@ -172,13 +172,12 @@ pub(crate) fn build(
             ));
         }
     } else if let Some(reason) = &answer.help_error {
+        let reason = hbs_schema::language::unavailable(
+            crate::model_language(lang),
+            reason.text(crate::model_language(lang)),
+        );
         rows.push(Row::Status(
-            hbs_ui::ui_format!(
-                lang,
-                "Help: Unavailable ({reason})",
-                "도움말: 쓸 수 없음({reason})"
-            )
-            .into(),
+            hbs_ui::ui_format!(lang, "Help: {reason}", "도움말: {reason}").into(),
             Icon::Warning,
             StatusTone::Warning,
         ));

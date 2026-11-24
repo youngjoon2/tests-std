@@ -111,7 +111,11 @@ impl Assembly {
                     });
                     this.open_document(&p.document, NavTarget::Start, cx);
                 }
-                Err(why) => this.notice(NoticeLevel::Error, why, cx),
+                Err(why) => this.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| why.text(crate::text::model_language(lang)).to_owned(),
+                    cx,
+                ),
             });
         })
         .detach();

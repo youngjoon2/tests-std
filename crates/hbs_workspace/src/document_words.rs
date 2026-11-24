@@ -143,9 +143,6 @@ pub fn step_cause_text_in(
     text
 }
 
-pub fn create_failed_cause(failure: &crate::CreateFailure) -> String {
-    create_failed_cause_in(crate::Language::Korean, failure)
-}
 pub fn create_failed_cause_in(lang: crate::Language, failure: &crate::CreateFailure) -> String {
     use crate::CreateFailure;
     match failure {
@@ -165,9 +162,6 @@ pub fn create_failed_cause_in(lang: crate::Language, failure: &crate::CreateFail
     }
 }
 
-pub fn create_refused_cause(error: &crate::CreateError) -> String {
-    create_refused_cause_in(crate::Language::Korean, error)
-}
 pub fn create_refused_cause_in(lang: crate::Language, error: &crate::CreateError) -> String {
     use crate::CreateError;
     match error {

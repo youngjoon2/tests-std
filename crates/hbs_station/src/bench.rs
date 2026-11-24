@@ -52,18 +52,30 @@ pub enum BenchFault {
     },
 }
 impl BenchFault {
-    pub fn description(&self) -> String {
+    /// What went wrong, in `lang`. The connection numbers are written as the engine gave them.
+    pub fn description_in(&self, lang: hbs_schema::language::Language) -> String {
+        let expected = |expected: &Option<u64>| {
+            expected.map_or_else(|| lang.label("None", "없음").to_owned(), |n| n.to_string())
+        };
         match self {
-            Self::Client(e) => e.detail(),
-            Self::ReplySession { expected, reported } => {
-                format!(
-                    "응답의 연결 세대 불일치 · {} · {reported}",
-                    expected.map_or_else(|| "없음".to_string(), |n| n.to_string())
-                )
-            }
-            Self::SessionMismatch { expected, reported } => format!(
+            Self::Client(e) => e.detail_in(lang),
+            Self::ReplySession {
+                expected: e,
+                reported,
+            } => hbs_schema::human_format!(
+                lang,
+                "Reply connection generation mismatch · {} · {reported}",
+                "응답의 연결 세대 불일치 · {} · {reported}",
+                expected(e)
+            ),
+            Self::SessionMismatch {
+                expected: e,
+                reported,
+            } => hbs_schema::human_format!(
+                lang,
+                "Connection generation mismatch · {} · {}",
                 "연결 세대 불일치 · {} · {}",
-                expected.map_or_else(|| "없음".into(), |n| n.to_string()),
+                expected(e),
                 reported.session
             ),
         }
@@ -149,10 +161,9 @@ impl BenchSnapshot {
                 }))
     }
     pub fn can_request_safety(&self) -> bool {
-        self.safety_request_unavailable().is_none()
-    }
-    pub fn safety_request_unavailable(&self) -> Option<&'static str> {
-        self.safety_request_unavailable_in(|_, ko| ko)
+        // Whether there is a reason, not its words: either half answers the same.
+        self.safety_request_unavailable_in(|english, _| english)
+            .is_none()
     }
     pub fn safety_request_unavailable_in(
         &self,
@@ -170,9 +181,6 @@ impl BenchSnapshot {
         } else {
             None
         }
-    }
-    pub fn status(&self) -> String {
-        self.status_in(|_, ko| ko)
     }
     pub fn status_in(&self, lang: hbs_engine_client::BenchLabels) -> String {
         let mut status = match self.observation.as_ref() {

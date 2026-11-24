@@ -101,7 +101,7 @@ impl Input {
                 });
             }
             rows.sort_by_key(|r| (r.range.start, r.range.end, r.layer.index()));
-            for (layer, _) in LAYERS {
+            for (layer, _, _) in LAYERS {
                 let i = layer.index();
                 layers[i] = match &analysis.layers[i] {
                     LayerState::Done => LayerRecord::Counts {

@@ -77,12 +77,10 @@ fn refusal_stage_text(lang: hbs_schema::language::Language, word: &str) -> gpui:
         Some(RefusalStage::BenchSession) => {
             hbs_schema::language::StatusWord::BenchRun.text(lang).into()
         }
-        _ => match lang {
-            hbs_schema::language::Language::English => {
-                format!("Value unknown to this version {word}")
-            }
-            hbs_schema::language::Language::Korean => format!("이 버전이 모르는 값 {word}"),
-        }
+        _ => format!(
+            "{} {word}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.text(lang)
+        )
         .into(),
     }
 }
@@ -92,6 +90,10 @@ fn an_unrecognized_refusal_stage_retains_the_original_word() {
     assert_eq!(
         refusal_stage_text(hbs_schema::language::Language::Korean, "future_review").as_ref(),
         "이 버전이 모르는 값 future_review"
+    );
+    assert_eq!(
+        refusal_stage_text(hbs_schema::language::Language::English, "future_review").as_ref(),
+        "Value unknown to this version future_review"
     );
 }
 

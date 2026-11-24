@@ -6,7 +6,7 @@ use hbs_schema::{Detail, StepRef, Verdict};
 use hbs_text::{CompareError, LineId};
 use hbs_ui::icons::Icon;
 use hbs_workspace::{Documents, Navigator};
-use std::{fmt, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 pub const STAGE: &str = "시뮬레이션 실행";
 pub const RECORD_INCOMPLETE: &str = "기록 미완";
 pub const ATTACHMENT_MISMATCH: &str = "첨부가 기록과 맞지 않음";
@@ -102,20 +102,9 @@ impl ResultsViewError {
             hbs_workspace::Language::Korean,
         );
         match self {
-            Self::Unavailable(reason) => {
-                hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
-            }
+            Self::Unavailable(reason) => hbs_schema::language::unavailable(model, reason),
             Self::Run(e) => e.message_in(model),
             Self::Record(e) => e.message_in(model),
-        }
-    }
-}
-impl fmt::Display for ResultsViewError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
-            Self::Run(error) => error.fmt(f),
-            Self::Record(error) => error.fmt(f),
         }
     }
 }

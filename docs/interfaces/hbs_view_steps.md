@@ -22,7 +22,7 @@
 `set_analysis(Option<Arc<DocumentAnalysis>>, Option<Now>, window, cx)`는 서비스 사건과
 손 분석이 함께 쓰는 수신 경로다. 다른 문서의 분석은 받지 않는다. `select_line`,
 `move_card(line, Up|Down)`, `set_folded(line, bool)`은 선택·이동·접기의 공개 동작이다.
-실패는 `StepsError::Unavailable(이유)`이며 `StepsEvent::Notice`로 한 번 알린다.
+실패는 `StepsError::Unavailable(이유)`이며 `StepsEvent::Notice`로 한 번 알린다. 알림은 화면 언어의 `쓸 수 없음(이유)`(선언된 짝)이고, 한국어만 내던 `Display`는 없다(S7-LANG3).
 
 `StepsFrame`은 `state`, `key`, `cards`, `visible`, `rows_built`, `highlighted`,
 `folded`, `reparented`, `reindented`, `message`를 가진다. 큰 목록은 `Arc`다.

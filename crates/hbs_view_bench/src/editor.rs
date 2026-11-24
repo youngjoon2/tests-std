@@ -179,7 +179,9 @@ impl BenchEditor {
             DocumentEvent::SaveFailed {
                 id: changed, error, ..
             } if *changed == id => {
-                this.message = Some(hbs_workspace::document_words::save_cause_text(error).into());
+                let lang = crate::model_language(this.look.read(cx).snapshot().language);
+                this.message =
+                    Some(hbs_workspace::document_words::save_cause_text_in(lang, error).into());
                 cx.notify();
             }
             _ => {}
@@ -494,7 +496,10 @@ impl Render for BenchEditor {
                                     .to_owned()
                                 }),
                                 _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
-                                    hbs_workspace::document_words::save_cause_text(&e)
+                                    hbs_workspace::document_words::save_cause_text_in(
+                                        crate::model_language(lang),
+                                        &e,
+                                    )
                                 }),
                             });
                             this.message = result.err().map(Into::into);

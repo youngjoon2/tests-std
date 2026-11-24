@@ -76,30 +76,51 @@ impl BenchSnapshot {
         })
     }
     pub fn manual_available(&self, req: &ManualRequest) -> Result<(), StationError> {
-        let fail = |s: &str| StationError::ManualUnavailable(s.into());
-        let report = self
-            .current_observation()
-            .ok_or_else(|| fail("현재 벤치 연결의 관찰 없음"))?;
+        let fail = |english: &'static str, korean: &'static str| {
+            StationError::ManualUnavailable(hbs_schema::language::LocalizedText {
+                english: english.into(),
+                korean: korean.into(),
+            })
+        };
+        let report = self.current_observation().ok_or_else(|| {
+            fail(
+                "No observation of the current bench connection",
+                "현재 벤치 연결의 관찰 없음",
+            )
+        })?;
         if report.session != req.session || report.revision != Some(req.revision) {
             return Err(StationError::BenchDataStale);
         }
         if let ManualTarget::Endpoint { limits, .. } = &req.target
             && limits.is_empty()
         {
-            return Err(fail("수동 세션 한계 없음"));
+            return Err(fail("No manual session limit", "수동 세션 한계 없음"));
         }
         if report.state == Known::Known(BenchPhase::Running) {
-            return Err(fail("실행 중"));
+            let word = hbs_schema::language::StatusWord::Running.phrase();
+            return Err(fail(word.english, word.korean));
         }
         match &req.kind {
-            Known::Unrecognized(word) => return Err(fail(&format!("이 버전이 모르는 값 {word}"))),
+            Known::Unrecognized(word) => {
+                return Err(StationError::ManualUnavailable(
+                    hbs_schema::language::LocalizedText::render(|lang| {
+                        format!(
+                            "{} {word}",
+                            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.text(lang)
+                        )
+                    }),
+                ));
+            }
             Known::Known(ManualKind::Invoke)
                 if !matches!(
                     report.state,
                     Known::Known(BenchPhase::Armed | BenchPhase::Paused)
                 ) =>
             {
-                return Err(fail("무장 또는 일시 정지 확인 필요"));
+                return Err(fail(
+                    "Armed or paused state must be confirmed",
+                    "무장 또는 일시 정지 확인 필요",
+                ));
             }
             _ => {}
         }
@@ -124,7 +145,98 @@ impl BenchSnapshot {
             {
                 Ok(())
             }
-            _ => Err(fail("실행 위치 또는 벤치 상태가 바뀜")),
+            _ => Err(fail(
+                "Run position or bench state changed",
+                "실행 위치 또는 벤치 상태가 바뀜",
+            )),
         }
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+    use hbs_engine_client::BenchObservation;
+    use hbs_schema::language::Language;
+
+    fn request() -> ManualRequest {
+        ManualRequest {
+            session: 1,
+            revision: 1,
+            at: ManualAt::Idle {
+                output_parent: "runs".into(),
+            },
+            target: ManualTarget::Role("fan".into()),
+            kind: Known::Known(ManualKind::Read),
+            member: "speed".into(),
+            args: vec![],
+        }
+    }
+
+    /// Catches a manual refusal, a station error or a bench fault worded in one language
+    /// (S7-LANG3): each is read in English and in Korean, and the fixed words are the declared
+    /// pairs (`Unavailable (reason)`, `Running`, `Value unknown to this version`).
+    #[test]
+    fn the_station_refusals_and_faults_are_worded_in_both_languages() {
+        let mut bench = BenchSnapshot::default();
+        let none = bench.manual_available(&request()).unwrap_err();
+        assert_eq!(
+            [Language::English, Language::Korean].map(|l| none.message_in(l)),
+            [
+                "Unavailable (No observation of the current bench connection)",
+                "쓸 수 없음(현재 벤치 연결의 관찰 없음)",
+            ]
+        );
+        bench.connection = Some(1);
+        bench.observation = Some(Arc::new(BenchObservation {
+            session: 1,
+            revision: Some(1),
+            idle_time: None,
+            closed: false,
+            state: Known::Known(BenchPhase::Running),
+            fingerprint: None,
+            devices: vec![],
+            channels: vec![],
+            permit: None,
+            evidence: vec![],
+            detail: None,
+        }));
+        let running = bench.manual_available(&request()).unwrap_err();
+        assert_eq!(
+            [Language::English, Language::Korean].map(|l| running.reason_in(l)),
+            ["Running", "실행 중"]
+        );
+        let mut future = request();
+        future.kind = Known::Unrecognized("future-kind".into());
+        bench.observation = Some(Arc::new(BenchObservation {
+            state: Known::Known(BenchPhase::Armed),
+            ..(**bench.observation.as_ref().unwrap()).clone()
+        }));
+        let unknown = bench.manual_available(&future).unwrap_err();
+        assert_eq!(
+            [Language::English, Language::Korean].map(|l| unknown.reason_in(l)),
+            [
+                "Value unknown to this version future-kind",
+                "이 버전이 모르는 값 future-kind",
+            ]
+        );
+        assert_eq!(
+            [Language::English, Language::Korean].map(|l| StationError::NoSession.message_in(l)),
+            [
+                "Unavailable (No open engine session)",
+                "쓸 수 없음(열린 엔진 세션 없음)",
+            ]
+        );
+        let fault = crate::BenchFault::ReplySession {
+            expected: None,
+            reported: 4,
+        };
+        assert_eq!(
+            [Language::English, Language::Korean].map(|l| fault.description_in(l)),
+            [
+                "Reply connection generation mismatch · None · 4",
+                "응답의 연결 세대 불일치 · 없음 · 4",
+            ]
+        );
     }
 }

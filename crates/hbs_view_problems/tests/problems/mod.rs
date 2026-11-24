@@ -129,7 +129,7 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
         let now = analysis.read(cx).now(first.document);
         view.set_analysis(first.document, a, now, w, cx)
     })
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|e| panic!("{e:?}"));
     h.draw();
     assert!(frame(&mut h).painted.iter().any(|r| r.selected));
     h.cx.simulate_keystrokes("enter");
@@ -187,7 +187,7 @@ fn a_context_change_marks_the_previous_publication_and_a_new_key_restores_counts
     });
     assert_ne!(old.key.context, new.key.context);
     h.update(|v, w, c| v.set_analysis(id, Some(old.clone()), Some(now), w, c))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|e| panic!("{e:?}"));
     let pending = frame(&mut h);
     assert!(pending.files.is_none() && pending.painted.is_empty());
     assert_eq!(pending.message_icon, Some(hbs_ui::icons::Icon::Refresh));

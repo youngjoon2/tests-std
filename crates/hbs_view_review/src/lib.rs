@@ -279,10 +279,10 @@ impl Render for ReviewPanel {
                     ),
                     _ => lang.label("choose a review fragment", "검토 조각을 고르세요"),
                 };
-                buttons = buttons.child(match lang {
-                    hbs_ui::UiLanguage::English => format!("Unavailable ({why})"),
-                    hbs_ui::UiLanguage::Korean => format!("쓸 수 없음({why})"),
-                });
+                buttons = buttons.child(hbs_assist::unavailable(
+                    lang.select(hbs_assist::Language::English, hbs_assist::Language::Korean),
+                    why,
+                ));
             }
         }
         area.child(buttons)

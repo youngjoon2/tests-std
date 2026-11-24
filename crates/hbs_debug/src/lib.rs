@@ -8,7 +8,8 @@
 //! caller translates from the engine's events (stage 5). Reasons are code spellings only; the
 //! layer that shows them holds the words.
 //!
-//! Replays walk a folded plan; run mirrors change only when the caller reports a state.
+//! Replays walk a folded plan; run mirrors change only when the caller reports a state or the
+//! engine's acceptance of the second stop.
 
 /// Declares a fieldless enum of code spellings: the variants in order, `ALL` with every value
 /// in that order, and `as_str`. The discriminant of a value is its place in `ALL`; the two

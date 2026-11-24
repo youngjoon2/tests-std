@@ -177,10 +177,13 @@ pub use hbs_debug::{Operation as DebugCommand, Unavailable as DebugUnavailable};
 
 impl RunView {
     /// Answers from the engine observation the caller is displaying. A stop
-    /// while stopping is forwarded to the engine's existing second-stop path.
+    /// while stopping is forwarded to the engine's existing second-stop path. Once the engine
+    /// accepted that second stop (`stops` is `SkippingCleanup`) nothing more is offered, whatever
+    /// the engine still reports (S3-C decisions 93.3).
     pub fn debug_action(&self, command: DebugCommand) -> Result<DebugOperation, DebugUnavailable> {
         let state = match (self.phase, self.debug.as_deref().map(|d| &d.state)) {
             (Phase::Ended, _) => LiveState::Ended,
+            _ if self.stops == crate::AcceptedStops::SkippingCleanup => LiveState::SkippingCleanup,
             (_, Some(Known::Known(DebugState::Running))) => LiveState::Running,
             (_, Some(Known::Known(DebugState::Paused))) => LiveState::Paused,
             (_, Some(Known::Known(DebugState::AtBreakpoint))) => LiveState::AtBreakpoint,
@@ -268,6 +271,23 @@ mod live_tests {
             view.debug_action(StepOut),
             Err(DebugUnavailable::StateUnknown)
         );
+        // Once the engine accepted the second stop, nothing is offered, whatever it reports.
+        view.stops = crate::AcceptedStops::SkippingCleanup;
+        for state in [
+            Known::Unrecognized("future phase".into()),
+            Known::Known(DebugState::StopRequested),
+            Known::Known(DebugState::Paused),
+        ] {
+            Arc::make_mut(view.debug.as_mut().unwrap()).state = state;
+            assert_eq!(
+                view.debug_action(Stop),
+                Err(DebugUnavailable::StopAlreadyRequested)
+            );
+            assert_eq!(
+                view.debug_action(Continue),
+                Err(DebugUnavailable::StopRequested)
+            );
+        }
         view.phase = Phase::Ended;
         assert_eq!(view.debug_action(Stop), Err(DebugUnavailable::AlreadyEnded));
     }

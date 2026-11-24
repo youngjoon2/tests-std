@@ -128,12 +128,14 @@ fn hand_projection_draws_single_and_delayed_windows_and_relative_holds(cx: &mut 
                 .any(|m| m.source.line == doc.text.lines()[line - 1].id && m.kind == kind)
         );
     }
-    assert!(
-        marks
-            .iter()
-            .filter_map(|m| m.interval)
-            .all(|s| (s.position(), s.clock()) == ("계획", "상대"))
-    );
+    assert!(marks.iter().filter_map(|m| m.interval).all(|s| (
+        s.position(hbs_ui::UiLanguage::Korean),
+        s.clock(hbs_ui::UiLanguage::Korean),
+        s.position(hbs_ui::UiLanguage::English),
+        s.clock(hbs_ui::UiLanguage::English)
+    ) == (
+        "계획", "상대", "Plan", "Relative"
+    )));
     assert!((1..100).contains(&f.rows_built.unwrap_or_default()));
 }
 fn literal(s: &DocumentSnapshot, i: usize, kind: ProjectedKind) -> Projected {
@@ -416,7 +418,7 @@ fn new_key_and_old_geometry_are_never_published_together(cx: &mut TestAppContext
         context: key.context,
     };
     h.update(|v, w, c| v.set_analysis(Some(Arc::new(answer.clone())), Some(now), w, c))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|e| panic!("{e:?}"));
     let pending = frame(&mut h);
     assert_eq!(
         (
@@ -451,7 +453,7 @@ fn new_key_and_old_geometry_are_never_published_together(cx: &mut TestAppContext
     let mut newer = now;
     newer.context += 1;
     h.update(|v, w, c| v.set_analysis(Some(Arc::new(answer.clone())), Some(newer), w, c))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|e| panic!("{e:?}"));
     h.draw();
     assert!(h.cx.debug_bounds("status:refresh-cw.svg:낡음").is_some());
     let stale = frame(&mut h);
@@ -462,7 +464,7 @@ fn new_key_and_old_geometry_are_never_published_together(cx: &mut TestAppContext
     answer.projection = None;
     answer.layers[1] = LayerState::Unavailable(LayerReason::RegistryLoading);
     h.update(|v, w, c| v.set_analysis(Some(Arc::new(answer)), Some(now), w, c))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|e| panic!("{e:?}"));
     h.draw();
     assert!(
         h.cx.debug_bounds("status:triangle-alert.svg:쓸 수 없음(레지스트리를 읽는 중)")

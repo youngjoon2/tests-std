@@ -171,7 +171,7 @@ impl RunPanel {
             match current.map(|r| (r.phase, r.stops)) {
                 Some((Phase::Running, _)) => ActionState::Enabled,
                 Some((Phase::StopRequested, AcceptedStops::SkippingCleanup)) => {
-                    disabled(lang.label("Stop already requested", "정지가 이미 요청됨"))
+                    disabled(STOP_ALREADY_REQUESTED.text(lang))
                 }
                 Some((Phase::StopRequested, _)) => ActionState::Enabled,
                 _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
@@ -348,6 +348,10 @@ impl RunPanel {
 fn disabled(s: &str) -> ActionState {
     ActionState::Unavailable(Arc::from(s))
 }
+/// Why Stop is off once the engine accepted the second stop, of a debug run or not (ux 7,
+/// S3-C decisions 93.3).
+pub(crate) const STOP_ALREADY_REQUESTED: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Stop already requested", "정지가 이미 요청됨");
 fn available(s: Option<&ActionState>) -> Result<(), RunPanelError> {
     match s {
         Some(ActionState::Enabled) => Ok(()),

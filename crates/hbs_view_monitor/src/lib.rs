@@ -208,7 +208,7 @@ impl MonitorPanel {
         {
             self.attempted = Some(id);
             if let Err(e) = station.update(cx, |s, cx| s.request_bench(BenchRequest::Observe, cx)) {
-                self.message = Some(e.to_string().into());
+                self.message = Some(e.message_in(schema_language(lang)).into());
             }
         }
         cx.notify();
@@ -354,3 +354,11 @@ fn reading_levels(
 #[cfg(test)]
 #[path = "../tests/levels/verification.rs"]
 mod verification_tests;
+
+/// The language of the station's texts for the panel's language.
+pub(crate) fn schema_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
+    lang.select(
+        hbs_schema::language::Language::English,
+        hbs_schema::language::Language::Korean,
+    )
+}

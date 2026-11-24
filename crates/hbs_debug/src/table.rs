@@ -139,6 +139,9 @@ spelled! {
         /// The state is not known: nothing was reported yet, or the last report was not
         /// understood.
         Unknown => "unknown",
+        /// The engine accepted the second stop: the run skips cleanup and goes to the safe
+        /// sequence, and no stop is left to send (S3-C decisions 93.3).
+        SkippingCleanup => "skipping-cleanup",
     }
 }
 
@@ -189,12 +192,14 @@ const fn refuse_live(state: LiveState, operation: Operation, why: Unavailable) -
     }
 }
 
-/// The live table (section 5.5 of the description document): seven states times six
+/// The live table (section 5.5 of the description document): eight states times six
 /// operations.
-pub const LIVE_TABLE: [LiveEntry; 42] = {
-    use LiveState::{AtBreakpoint, AtFailure, Ended, Paused, Running, StopRequested, Unknown};
+pub const LIVE_TABLE: [LiveEntry; 48] = {
+    use LiveState::{
+        AtBreakpoint, AtFailure, Ended, Paused, Running, SkippingCleanup, StopRequested, Unknown,
+    };
     use Operation::{Continue, Pause, StepIn, StepOut, StepOver, Stop};
-    use Unavailable::{AlreadyEnded, AlreadyHalted, NotHalted, StateUnknown};
+    use Unavailable::{AlreadyEnded, AlreadyHalted, NotHalted, StateUnknown, StopAlreadyRequested};
     [
         refuse_live(Running, Continue, NotHalted),
         refuse_live(Running, StepOver, NotHalted),
@@ -238,6 +243,12 @@ pub const LIVE_TABLE: [LiveEntry; 42] = {
         refuse_live(Unknown, StepOut, StateUnknown),
         refuse_live(Unknown, Pause, StateUnknown),
         send(Unknown, Stop, Request::Stop),
+        refuse_live(SkippingCleanup, Continue, Unavailable::StopRequested),
+        refuse_live(SkippingCleanup, StepOver, Unavailable::StopRequested),
+        refuse_live(SkippingCleanup, StepIn, Unavailable::StopRequested),
+        refuse_live(SkippingCleanup, StepOut, Unavailable::StopRequested),
+        refuse_live(SkippingCleanup, Pause, Unavailable::StopRequested),
+        refuse_live(SkippingCleanup, Stop, StopAlreadyRequested),
     ]
 };
 

@@ -188,7 +188,9 @@ fn draft(
     w: &mut Window,
     cx: &mut Context<MonitorPanel>,
 ) -> Result<ManualRequest, String> {
-    let obs = bench.current_observation().ok_or_else(|| bench.status())?;
+    let obs = bench
+        .current_observation()
+        .ok_or_else(|| bench.status_in(lang.labels()))?;
     let scope = bench.files.as_ref().and_then(|f| f.manual.as_deref());
     let role = scope
         .map(|s| s.role.clone())
@@ -269,7 +271,7 @@ fn draft(
     };
     bench
         .manual_available(&req)
-        .map_err(|e| e.reason().into_owned())?;
+        .map_err(|e| e.reason_in(crate::schema_language(lang)))?;
     for (param, field) in &f.params {
         let raw = field.text(cx);
         if raw.is_empty() && !param.required {
@@ -315,7 +317,7 @@ impl MonitorPanel {
                 s.request_bench(BenchRequest::Manual(Box::new((**req).clone())), cx)
             })
         {
-            self.message = Some(e.to_string().into());
+            self.message = Some(e.message_in(crate::schema_language(lang)).into());
             cx.notify();
         }
     }
@@ -328,8 +330,13 @@ impl MonitorPanel {
         let b = &s.bench;
         f.summary = None;
         f.bench_status = Some(match &b.error {
-            Some(e) => format!("{} · {}", b.status(), e.description()).into(),
-            None => b.status().into(),
+            Some(e) => format!(
+                "{} · {}",
+                b.status_in(lang.labels()),
+                e.description_in(crate::schema_language(lang))
+            )
+            .into(),
+            None => b.status_in(lang.labels()).into(),
         });
         f.scope_status = b
             .files

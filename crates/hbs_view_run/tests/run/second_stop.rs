@@ -1,11 +1,14 @@
-//! The run panel's Stop on a run that is not a debug run (ux 7, design 7, contract 58; S7-STOP3).
+//! The run panel's Stop on a run that is not a debug run (ux 7, design 7, contract 58; S7-STOP3)
+//! and on a debug run, whose Stop is the debug strip's (contract 54's live table; S7-LANG3, S3-C
+//! decisions 93.3).
 //!
 //! The first Stop goes through cleanup. While the run is `정지 요청됨` after it, Stop stays on and
 //! pressing it sends the second stop, which skips cleanup and goes to the safe sequence. Once the
 //! engine accepted that one, Stop is off with its reason, in both languages, and nothing more is
-//! sent. The hand script `second-stop.peer` holds every line the engine may receive apart from
-//! the station's heartbeats. This crate has no transcript masking: a journaled line is compared
-//! with its script line exactly, or by its method when the script line masks a value with `*`.
+//! sent. The hand scripts `second-stop.peer` and `debug-second-stop.peer` hold every line the
+//! engine may receive apart from the station's heartbeats. This crate has no transcript masking:
+//! a journaled line is compared with its script line exactly, or by its method when the script
+//! line masks a value with `*`.
 use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext};
 use hbs_runs::{
     AcceptedStops, EndCause, Phase, RunId, RunInputFile, RunRequest, RunScope, RunTarget, Runs,
@@ -15,9 +18,17 @@ use hbs_station::{ControlMethod, EnginePlace, SessionEnd, SessionState, Station,
 use hbs_testkit::{Limits, Role, supervise};
 use hbs_ui::{UiAppearance, UiLanguage};
 use hbs_view_run::{ActionState, RunPanel, RunPanelEvent, RunServices, create_run_panel};
-use std::{cell::RefCell, fs, path::Path, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 const SCRIPT: &str = include_str!("second-stop.peer");
+const DEBUG_SCRIPT: &str = include_str!("debug-second-stop.peer");
 
 fn request(scratch: &Path) -> RunRequest {
     let digest = |fill: &str| {
@@ -102,21 +113,30 @@ fn method(line: &str) -> &'static str {
         .unwrap_or_else(|| panic!("control line without a known method: {line}"))
 }
 
-#[gpui::test]
-async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_with_its_reason(
-    cx: &mut TestAppContext,
-) {
-    if supervise(
-        "run::second_stop::stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_with_its_reason",
-        Limits {
-            case: Duration::from_secs(90),
-            reap: Duration::from_secs(30),
-        },
-    ) == Role::Supervisor
-    {
-        return;
-    }
-    let scratch = hbs_testkit::scratch_dir("run-panel-second-stop");
+/// How the session's ready event starts the run.
+#[derive(Clone, Copy)]
+enum Start {
+    Run,
+    Debug,
+}
+
+/// A run panel over a station whose engine is the replay peer of `script`, and the run the
+/// session's ready event starts. The session's events reach the run model the way the assembly
+/// forwards them.
+struct Session {
+    v: VisualTestContext,
+    panel: Entity<RunPanel>,
+    runs: Entity<Runs>,
+    station: Entity<Station>,
+    appearance: Entity<UiAppearance>,
+    program: PathBuf,
+    scratch: PathBuf,
+    started: Rc<RefCell<Option<RunId>>>,
+    _forwarding: gpui::Subscription,
+}
+
+fn session(cx: &mut TestAppContext, name: &str, script: &str, start: Start) -> Session {
+    let scratch = hbs_testkit::scratch_dir(name);
     let program = scratch.join("hbs.exe");
     let test = std::env::current_exe().unwrap_or_else(|e| panic!("test executable: {e}"));
     let peer = test
@@ -125,7 +145,7 @@ async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_wi
         .unwrap_or_else(|| panic!("build directory"))
         .join("hbs-peer.exe");
     fs::copy(peer, &program).unwrap_or_else(|e| panic!("built replay peer: {e}"));
-    fs::write(hbs_testkit::peer::script_path(&program), SCRIPT)
+    fs::write(hbs_testkit::peer::script_path(&program), script)
         .unwrap_or_else(|e| panic!("scratch replay script: {e}"));
     let place = EnginePlace::new(Arc::<Path>::from(program.as_path()))
         .unwrap_or_else(|| panic!("expected absolute test engine path"));
@@ -150,21 +170,29 @@ async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_wi
         .clone()
         .unwrap_or_else(|| panic!("panel appearance"));
     let runs = services.runs();
-
-    // The session's events reach the run model the way the assembly forwards them.
     let started = Rc::new(RefCell::new(None::<RunId>));
     let slot = started.clone();
     let forward = runs.clone();
     let run_request = request(&scratch);
-    let _forwarding = v.update(|_, cx| {
+    let forwarding = v.update(|_, cx| {
         cx.subscribe(&station, move |_, event: &StationEvent, cx| match event {
             StationEvent::SessionReady {
                 generation,
                 control,
             } => {
                 let id = forward
-                    .update(cx, |r, cx| {
-                        r.start(*generation, control.clone(), run_request.clone(), cx)
+                    .update(cx, |r, cx| match start {
+                        Start::Run => {
+                            r.start(*generation, control.clone(), run_request.clone(), cx)
+                        }
+                        Start::Debug => r.start_debug(
+                            *generation,
+                            control.clone(),
+                            run_request.clone(),
+                            Vec::new(),
+                            false,
+                            cx,
+                        ),
                     })
                     .unwrap_or_else(|e| panic!("start: {e:?}"));
                 slot.replace(Some(id));
@@ -178,6 +206,72 @@ async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_wi
     v.executor().allow_parking();
     v.update(|_, cx| station.update(cx, |s, cx| s.start_session(cx)))
         .unwrap_or_else(|e| panic!("session: {e:?}"));
+    Session {
+        v,
+        panel,
+        runs,
+        station,
+        appearance,
+        program,
+        scratch,
+        started,
+        _forwarding: forwarding,
+    }
+}
+
+/// The engine received the request lines of `script`, apart from the station's heartbeats.
+fn assert_sent(program: &Path, script: &str) {
+    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(program))
+        .unwrap_or_else(|e| panic!("journal: {e}"));
+    let aside = script
+        .lines()
+        .find_map(|line| line.strip_prefix("! aside "))
+        .unwrap_or_else(|| panic!("the script sets the heartbeat aside"));
+    let sent = journal
+        .lines()
+        .filter(|line| !line.starts_with(hbs_testkit::peer::JOURNAL_ARG_PREFIX))
+        .filter(|line| !line.starts_with(aside))
+        .collect::<Vec<_>>();
+    let expected = script
+        .lines()
+        .filter_map(|line| line.strip_prefix("> "))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sent.iter().map(|line| method(line)).collect::<Vec<_>>(),
+        expected.iter().map(|line| method(line)).collect::<Vec<_>>()
+    );
+    for (sent, expected) in sent.iter().zip(&expected) {
+        if !expected.contains('*') {
+            assert_eq!(sent, expected);
+        }
+    }
+}
+
+#[gpui::test]
+async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_with_its_reason(
+    cx: &mut TestAppContext,
+) {
+    if supervise(
+        "run::second_stop::stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_with_its_reason",
+        Limits {
+            case: Duration::from_secs(90),
+            reap: Duration::from_secs(30),
+        },
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let Session {
+        mut v,
+        panel,
+        runs,
+        station,
+        appearance,
+        program,
+        scratch,
+        started,
+        _forwarding,
+    } = session(cx, "run-panel-second-stop", SCRIPT, Start::Run);
     run_reaches(&v, &panel, &runs, "the running run", |run| {
         run.phase == Phase::Running
     })
@@ -294,29 +388,143 @@ async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_wi
         SessionState::Ended(SessionEnd::Exited { code: 0 })
     );
 
-    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&program))
-        .unwrap_or_else(|e| panic!("journal: {e}"));
-    let aside = SCRIPT
-        .lines()
-        .find_map(|line| line.strip_prefix("! aside "))
-        .unwrap_or_else(|| panic!("the script sets the heartbeat aside"));
-    let sent = journal
-        .lines()
-        .filter(|line| !line.starts_with(hbs_testkit::peer::JOURNAL_ARG_PREFIX))
-        .filter(|line| !line.starts_with(aside))
-        .collect::<Vec<_>>();
-    let expected = SCRIPT
-        .lines()
-        .filter_map(|line| line.strip_prefix("> "))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        sent.iter().map(|line| method(line)).collect::<Vec<_>>(),
-        expected.iter().map(|line| method(line)).collect::<Vec<_>>()
-    );
-    for (sent, expected) in sent.iter().zip(&expected) {
-        if !expected.contains('*') {
-            assert_eq!(sent, expected);
-        }
+    assert_sent(&program, SCRIPT);
+    fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The debug strip's Stop (contract 54's live table, S3-C decisions 93.3): on after the accepted
+/// first stop, it sends the second stop once; once the engine accepted that one it is off with
+/// the reason `정지가 이미 요청됨` / `Stop already requested`, drawn in both languages, and a press
+/// sends nothing. A table or a run view that keeps it on after the second stop fails here.
+#[gpui::test]
+async fn the_debug_strip_stop_is_off_with_its_reason_once_the_second_stop_was_accepted(
+    cx: &mut TestAppContext,
+) {
+    if supervise(
+        "run::second_stop::the_debug_strip_stop_is_off_with_its_reason_once_the_second_stop_was_accepted",
+        Limits {
+            case: Duration::from_secs(90),
+            reap: Duration::from_secs(30),
+        },
+    ) == Role::Supervisor
+    {
+        return;
     }
+    let Session {
+        mut v,
+        panel,
+        runs,
+        station,
+        appearance,
+        program,
+        scratch,
+        started: _,
+        _forwarding,
+    } = session(
+        cx,
+        "run-panel-debug-second-stop",
+        DEBUG_SCRIPT,
+        Start::Debug,
+    );
+    let token = |run: &hbs_runs::RunView| run.debug.as_ref().map(|debug| debug.token);
+    run_reaches(&v, &panel, &runs, "the running observation", |run| {
+        token(run) == Some(1)
+    })
+    .await;
+    draw(&mut v);
+    assert!(
+        v.update(|_, cx| panel.read(cx).frame().debug.is_some()),
+        "the debug strip is drawn"
+    );
+    assert_eq!(stop_state(&mut v, &panel), Some(ActionState::Enabled));
+
+    // The first Stop, then the engine's stop-requested observation.
+    press_stop(&mut v);
+    run_reaches(&v, &panel, &runs, "the accepted stop", |run| {
+        run.stops == AcceptedStops::Cleanup && token(run) == Some(2)
+    })
+    .await;
+    draw(&mut v);
+    for (lang, stop) in [(UiLanguage::Korean, "정지"), (UiLanguage::English, "Stop")] {
+        v.update(|_, cx| appearance.update(cx, |a, cx| a.set_language(lang, cx)));
+        draw(&mut v);
+        assert_eq!(
+            stop_state(&mut v, &panel),
+            Some(ActionState::Enabled),
+            "{lang:?} Stop after the accepted first stop"
+        );
+        assert!(painted(&mut v, stop), "{lang:?} enabled Stop label");
+    }
+
+    // The second Stop goes to the engine, which accepts it and still reports stop-requested.
+    press_stop(&mut v);
+    run_reaches(&v, &panel, &runs, "the accepted second stop", |run| {
+        run.stops == AcceptedStops::SkippingCleanup && token(run) == Some(3)
+    })
+    .await;
+    draw(&mut v);
+    for (lang, reason, label, state) in [
+        (
+            UiLanguage::English,
+            "Stop already requested",
+            "Stop · Unavailable (Stop already requested)",
+            "Stop requested",
+        ),
+        (
+            UiLanguage::Korean,
+            "정지가 이미 요청됨",
+            "정지 · 쓸 수 없음(정지가 이미 요청됨)",
+            "정지 요청됨",
+        ),
+    ] {
+        v.update(|_, cx| appearance.update(cx, |a, cx| a.set_language(lang, cx)));
+        draw(&mut v);
+        assert_eq!(
+            stop_state(&mut v, &panel),
+            Some(ActionState::Unavailable(reason.into())),
+            "{lang:?} Stop after the accepted second stop"
+        );
+        let debug = v.update(|_, cx| panel.read(cx).frame().debug);
+        assert_eq!(
+            debug.as_ref().map(|d| d.stop.clone()),
+            Some(ActionState::Unavailable(reason.into())),
+            "{lang:?} the debug strip's Stop"
+        );
+        assert!(painted(&mut v, label), "{lang:?} {label}");
+        assert!(
+            debug.is_some_and(|d| d.position.starts_with(state)),
+            "{lang:?} the strip still shows the engine's state"
+        );
+        // The button is off: a press reaches nothing.
+        press_stop(&mut v);
+        draw(&mut v);
+        assert_eq!(
+            v.update(|_, cx| panel.read(cx).frame().message),
+            None,
+            "{lang:?} a press of the off Stop"
+        );
+    }
+
+    // The engine ends the run on the session's shutdown, the next line it receives.
+    v.update(|_, cx| station.update(cx, |s, cx| s.end_session(cx)))
+        .unwrap_or_else(|e| panic!("end session: {e:?}"));
+    run_reaches(&v, &panel, &runs, "the end of the run", |run| {
+        run.outcome.is_some()
+    })
+    .await;
+    station
+        .condition::<StationEvent>(&v, |s, _| {
+            matches!(s.snapshot().session, SessionState::Ended(_))
+        })
+        .await;
+    let ended = v.update(|_, cx| runs.read(cx).snapshot().current.clone());
+    assert_eq!(
+        ended
+            .as_ref()
+            .and_then(|run| run.outcome.as_ref())
+            .map(|outcome| &outcome.cause),
+        Some(&EndCause::Stopped)
+    );
+    assert_sent(&program, DEBUG_SCRIPT);
     fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("{e}"));
 }

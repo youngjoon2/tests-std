@@ -67,6 +67,7 @@ ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이
 - 엔진이 첫 정지를 받아들인 뒤의 두 번째 정지는 엔진에 한 번 간다. 전송은 첫 정지와 같고(`run.stop`, 또는 조작 `stop`의 `debug_control`), 받아들인 정지 뒤에 온 정지를 엔진이 정리를 건너뛰고 안전 순서로 가는 정지로 다룬다(ux 7절, 계약 54 5.5절의 `stop-requested` 행 `stop-skipping-cleanup`).
 - 두 번째 정지가 받아들여진 뒤의 정지도 StopAlreadyRequested다. 오류로 답한 정지는 받아들여진 것이 아니므로 다음 정지가 다시 간다.
 - `RunView::stops`(`AcceptedStops`)는 엔진이 받아들인 사람의 정지다: 없음 `None`, 첫 정지 `Cleanup`(정리를 거친다), 두 번째 정지 `SkippingCleanup`(정리를 건너뛴다). 둘 다 `Phase::StopRequested`이고 상태 낱말은 `정지 요청됨`이다. 화면은 이 값으로 정지의 가용성을 정한다(계약 58).
+- `RunView::debug_action(command)`는 계약 54의 실행 중 조작 표의 칸이다. 행은 끝난 실행이면 `ended`, `stops`가 `SkippingCleanup`이면 엔진이 아직 알리는 디버그 상태와 상관없이 `skipping-cleanup`(Stop은 이유 `stop-already-requested`, 다른 조작은 `stop-requested`), 그 밖에는 엔진이 마지막으로 알린 디버그 상태다(S3-C 판정 93절의 3).
 
 ResultsError::Read의 detail, HistoryState::Failed의 detail, RunError::InvalidInput의 이유와 RunEntry::owned_bytes의 오류는 LocalizedText다. AttachmentLine의 event 오류와 AttachmentView의 issues도 두 언어를 보관한다. 경로, 시스템의 원문과 기록 철자는 표시할 때 보존한다. Finished에 기록된 fault가 있으면 Recorded fault / 기록된 결함과 그 종류를 기록 순서로 표시한다.
 

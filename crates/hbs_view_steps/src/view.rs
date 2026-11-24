@@ -1,5 +1,4 @@
 use std::collections::{HashSet, VecDeque};
-use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -83,13 +82,6 @@ pub enum MoveDirection {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepsError {
     Unavailable(SharedString),
-}
-impl fmt::Display for StepsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
-        }
-    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepsEvent {
@@ -679,7 +671,7 @@ impl StepsView {
         let lang = self.appearance.read(cx).snapshot().language;
         let StepsError::Unavailable(reason) = error;
         let message: SharedString =
-            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into();
+            hbs_schema::language::unavailable(crate::model_language(lang), &reason).into();
         self.frame.message = Some(message.clone());
         cx.emit(StepsEvent::Notice(message));
         cx.notify();

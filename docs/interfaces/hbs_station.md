@@ -43,3 +43,11 @@ DUT·벤치 선택이 바뀌거나 사전 점검을 다시 요청하면 직전 �
 수동 호출은 연결의 현재 판과 정지 중이면 실행 위치 토큰에 묶인다. 관측은 장비 선언의 읽기·관측 효과만, 변경은 무장과 안전 가드가 허용한 때만 보낸다. 실행 중인 본문과 안전화 중에는 수동 변경을 보낼 수 없다. 배선 밖 끝점은 직접 선택하고 세션 한계·신원·보호·안전 계획을 별도로 확인해야 한다. 화면에서 보낸 수락으로 측정값·채널 상태를 만들지 않는다. 세션 교체 뒤 도착한 답·배치와 같은 순번의 배치는 현재 관찰을 바꾸지 않는다.
 
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
+
+## 화면 언어 (S7-LANG3, ACC-7.5)
+
+화면에 닿는 이 크레이트의 글은 두 화면 언어로 준다.
+
+- `StationError::reason_in(Language)`(이유만)와 `message_in(Language)`(`쓸 수 없음(이유)`, 선언된 짝). 한국어만 내던 `reason()`과 `Display`를 지웠다. `ManualUnavailable(LocalizedText)`는 두 언어의 이유를 쥔다: 현재 벤치 연결의 관찰 없음(No observation of the current bench connection), 수동 세션 한계 없음(No manual session limit), `실행 중`(선언된 짝 Running), `이 버전이 모르는 값 {철자}`(선언된 짝), 무장 또는 일시 정지 확인 필요(Armed or paused state must be confirmed), 실행 위치 또는 벤치 상태가 바뀜(Run position or bench state changed).
+- `BenchFault::description_in(Language)`(`description()`을 바꿈): 응답의 연결 세대 불일치(Reply connection generation mismatch), 연결 세대 불일치(Connection generation mismatch), 없음(None). 통로 오류는 `ClientError::detail_in`이다.
+- `SessionEnd`의 한국어 `Display`, `BenchSnapshot::status()`·`safety_request_unavailable()`, `StatusWord::word()`, `status_text`(모두 한국어를 고르던 기본)를 지웠다. 화면은 `message_in`, `status_in`, `safety_request_unavailable_in`, `word_in`, `status_text_in`에 화면 언어를 준다.

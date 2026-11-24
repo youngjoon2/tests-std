@@ -57,6 +57,7 @@ fn reasons_have_their_spellings_in_order() {
         Unavailable::AlreadyHalted => 6,
         Unavailable::StopRequested => 7,
         Unavailable::StateUnknown => 8,
+        Unavailable::StopAlreadyRequested => 9,
     };
     assert_eq!(
         spellings(Unavailable::ALL, Unavailable::as_str),
@@ -70,6 +71,7 @@ fn reasons_have_their_spellings_in_order() {
             "already-halted",
             "stop-requested",
             "state-unknown",
+            "stop-already-requested",
         ]
     );
     for (at, why) in Unavailable::ALL.iter().enumerate() {
@@ -103,6 +105,7 @@ fn rows_arrivals_states_requests_and_breakpoint_reasons_have_their_spellings_in_
         LiveState::StopRequested => 4,
         LiveState::Ended => 5,
         LiveState::Unknown => 6,
+        LiveState::SkippingCleanup => 7,
     };
     let request = |request: Request| match request {
         Request::Continue => 0,
@@ -143,6 +146,7 @@ fn rows_arrivals_states_requests_and_breakpoint_reasons_have_their_spellings_in_
             "stop-requested",
             "ended",
             "unknown",
+            "skipping-cleanup",
         ]
     );
     assert_eq!(

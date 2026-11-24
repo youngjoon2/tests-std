@@ -29,3 +29,7 @@
 벤치 편집기와 설정 메뉴는 드라이버 이름과 팩, 그 상태와 선언된 템플릿(미검증)을 함께 보인다. 설정 메뉴에서 허용되지 않은 팩의 드라이버에는 이유가 붙고 선택이 꺼진다.
 
 무장·허가 양식은 셸의 등록 대화상자로 열린다. 처음 초점은 취소에 있다. Tab과 Shift+Tab으로 근거 트리, 허가 입력과 워치독 예외, 확인 및 취소에 닿고 Escape로 닫는다. 확인을 거절한 까닭은 양식 안에 남는다.
+
+### 화면 언어 (S7-LANG3)
+
+벤치 설정 마법사의 두 파일 저장 상태는 `SetupWrite::states_in`의 화면 언어 글이고, 언어를 바꾸면 곧바로 그 언어로 다시 쓴다. 상태 줄은 키트의 그린 글로 그린다. 마법사가 쓰는 두 파일의 바이트는 화면 언어와 상관없다(`BenchSetup::compose`의 두 언어가 같은 바이트). 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`. 엔진 세션의 끝(`SessionEnd::message_in`), 벤치 요청의 거절(`StationError::message_in`), 벤치 오류(`BenchFault::description_in`), 저장 실패(`save_cause_text_in`)는 화면 언어로 보인다.

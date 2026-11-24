@@ -63,6 +63,9 @@ pub enum LiveInput {
     NotUnderstood {
         raw: String,
     },
+    /// The engine accepted the request `stop-skipping-cleanup`: the caller read that reply
+    /// (S3-C decisions 93.3). From here every state but `ended` is `skipping-cleanup`.
+    SecondStopAccepted,
 }
 
 /// A request to send to the run: the request of the live table and the guard token of the
@@ -82,6 +85,8 @@ pub struct Live {
     state: LiveState,
     token: Option<GuardToken>,
     unread: Option<String>,
+    /// The engine accepted the second stop: no stop is left to send.
+    second_stop: bool,
 }
 
 impl Live {
@@ -111,14 +116,25 @@ impl Live {
             state: LiveState::Unknown,
             token: None,
             unread: None,
+            second_stop: false,
         })
     }
 
     /// Takes one report of the run (section 6).
     pub fn observe(&mut self, input: LiveInput) {
         match input {
+            LiveInput::SecondStopAccepted => {
+                self.second_stop = true;
+                if self.state != LiveState::Ended {
+                    self.state = LiveState::SkippingCleanup;
+                }
+            }
             LiveInput::NotUnderstood { raw } => {
-                self.state = LiveState::Unknown;
+                self.state = if self.second_stop {
+                    LiveState::SkippingCleanup
+                } else {
+                    LiveState::Unknown
+                };
                 self.position.location = Location::NotKnown;
                 self.unread = Some(raw);
             }
@@ -126,12 +142,13 @@ impl Live {
                 self.unread = None;
                 self.token = report.token;
                 self.state = match report.state {
+                    RunState::Ended => LiveState::Ended,
+                    _ if self.second_stop => LiveState::SkippingCleanup,
                     RunState::Running => LiveState::Running,
                     RunState::AtBreakpoint => LiveState::AtBreakpoint,
                     RunState::Paused => LiveState::Paused,
                     RunState::AtFailure => LiveState::AtFailure,
                     RunState::StopRequested => LiveState::StopRequested,
-                    RunState::Ended => LiveState::Ended,
                 };
                 self.position.location = if report.state == RunState::Ended {
                     Location::End
@@ -156,8 +173,7 @@ impl Live {
         self.token
     }
 
-    /// The text of the last report that was not understood, while the state is unknown because
-    /// of it.
+    /// The text of the last report that was not understood, until the next state report.
     pub fn unread(&self) -> Option<&str> {
         self.unread.as_deref()
     }
@@ -168,7 +184,7 @@ impl Live {
     }
 
     /// The request for `operation` by the live table, or why it cannot be done. It changes
-    /// nothing: the mirror changes only by reports.
+    /// nothing: the mirror changes only by what the engine reported or answered.
     pub fn request(&self, operation: Operation) -> Result<ControlRequest, Unavailable> {
         match live_cell(self.state, operation) {
             LiveCell::Send(request) => Ok(ControlRequest {

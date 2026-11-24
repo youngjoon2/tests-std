@@ -16,7 +16,7 @@ use hbs_workspace::{
 };
 use std::path::Path;
 use std::rc::Rc;
-use std::{fmt, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct ProblemsServices {
@@ -101,25 +101,33 @@ pub struct ProblemsFrame {
 pub enum ProblemsError {
     Unavailable(SharedString),
 }
-impl fmt::Display for ProblemsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
-        }
-    }
-}
 
 impl ProblemsError {
     fn label(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
-            Self::Unavailable(reason) => {
-                hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
-            }
+            Self::Unavailable(reason) => hbs_schema::language::unavailable(
+                lang.select(
+                    hbs_schema::language::Language::English,
+                    hbs_schema::language::Language::Korean,
+                ),
+                reason,
+            ),
         }
     }
 }
+/// What the panel's line above the tree says: its icon and tone come from the kind, not from
+/// its words, which are in the window's language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MessageKind {
+    Searching,
+    Stale,
+    Refusal,
+}
+
 pub struct ProblemsView {
     lang: hbs_ui::UiLanguage,
+    /// The kind of `frame.message`, set with it.
+    message_kind: Option<MessageKind>,
     services: ProblemsServices,
     appearance: Entity<UiAppearance>,
     tree: Entity<Tree>,
@@ -183,6 +191,7 @@ pub fn create_problems(
             .collect();
         let mut view = ProblemsView {
             lang,
+            message_kind: Some(MessageKind::Searching),
             services,
             appearance,
             tree,
@@ -204,6 +213,10 @@ pub fn create_problems(
     })
 }
 impl ProblemsView {
+    fn set_message(&mut self, kind: MessageKind, text: impl Into<SharedString>) {
+        self.frame.message = Some(text.into());
+        self.message_kind = Some(kind);
+    }
     pub fn services(&self) -> &ProblemsServices {
         &self.services
     }
@@ -214,7 +227,7 @@ impl ProblemsView {
             frame.rows_built = Some(painted.constructed);
             frame.painted = painted.rows;
         }
-        frame.message_icon = frame.message.as_ref().map(|label| message_style(label).0);
+        frame.message_icon = self.message_kind.map(|kind| message_style(kind).0);
         frame
     }
     pub fn set_analysis(
@@ -284,14 +297,14 @@ impl ProblemsView {
         let generation = self.generation;
         let lang = self.lang;
         let had_files = self.frame.files.take().is_some();
-        self.frame.message = Some(
-            if had_files || matches!(self.frame.message.as_deref(), Some("낡음" | "Stale")) {
-                hbs_schema::language::StatusWord::Stale.label_with(lang.labels())
-            } else {
-                lang.label("Searching", "찾는 중")
-            }
-            .into(),
-        );
+        if had_files || self.message_kind == Some(MessageKind::Stale) {
+            self.set_message(
+                MessageKind::Stale,
+                hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
+            );
+        } else {
+            self.set_message(MessageKind::Searching, lang.label("Searching", "찾는 중"));
+        }
         cx.notify();
         let inputs = self.inputs.clone();
         let task = cx.background_spawn(async move { Rows::new(&inputs, lang) });
@@ -314,9 +327,11 @@ impl ProblemsView {
                         cx.background_spawn(async move { drop((old_files, retired)) })
                             .detach();
                         view.frame.message = None;
+                        view.message_kind = None;
                     }
                     Err(reason) => {
-                        view.frame.message = Some(reason.label(view.lang).into());
+                        let text = reason.label(view.lang);
+                        view.set_message(MessageKind::Refusal, text);
                         view.frame.files = None;
                         view.rows = Rc::new(Rows::default());
                         view.tree
@@ -344,10 +359,9 @@ impl ProblemsView {
             AnalysisEvent::Stale { id } => {
                 if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
                     input.now = self.services.analysis.read(cx).now(*id);
-                    self.frame.message = Some(
-                        hbs_schema::language::StatusWord::Stale
-                            .label_with(self.lang.labels())
-                            .into(),
+                    self.set_message(
+                        MessageKind::Stale,
+                        hbs_schema::language::StatusWord::Stale.label_with(self.lang.labels()),
                     );
                     cx.notify();
                     self.prepare(cx);
@@ -395,7 +409,8 @@ impl ProblemsView {
             && let Some((document, row)) = self.rows.finding(id)
             && let Err(e) = self.go_to(document, row, cx)
         {
-            self.frame.message = Some(e.label(self.lang).into());
+            let text = e.label(self.lang);
+            self.set_message(MessageKind::Refusal, text);
             cx.notify();
         }
     }
@@ -450,22 +465,26 @@ impl Render for ProblemsView {
             .flex()
             .flex_col()
             .min_h_0()
-            .child(style.language.label("Open documents", OPEN_DOCUMENTS))
-            .children(self.frame.message.clone().and_then(|label| {
-                let (icon, tone) = message_style(&label);
-                hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
-            }))
+            .child(hbs_ui::painted_text(
+                style.language.label(OPEN_DOCUMENTS.0, OPEN_DOCUMENTS.1),
+            ))
+            .children(self.frame.message.clone().zip(self.message_kind).and_then(
+                |(label, kind)| {
+                    let (icon, tone) = message_style(kind);
+                    hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
+                },
+            ))
             .when(self.frame.files.is_some(), |el| {
                 el.child(div().flex_1().min_h_0().child(self.tree.clone()))
             })
     }
 }
 
-fn message_style(message: &str) -> (hbs_ui::icons::Icon, hbs_ui::StatusTone) {
+fn message_style(kind: MessageKind) -> (hbs_ui::icons::Icon, hbs_ui::StatusTone) {
     use hbs_ui::{StatusTone, icons::Icon};
-    match message {
-        "Searching" | "찾는 중" => (Icon::Search, StatusTone::Info),
-        "Stale" | "낡음" => (Icon::Refresh, StatusTone::Warning),
-        _ => (Icon::Warning, StatusTone::Warning),
+    match kind {
+        MessageKind::Searching => (Icon::Search, StatusTone::Info),
+        MessageKind::Stale => (Icon::Refresh, StatusTone::Warning),
+        MessageKind::Refusal => (Icon::Warning, StatusTone::Warning),
     }
 }

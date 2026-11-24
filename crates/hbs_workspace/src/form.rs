@@ -6,6 +6,15 @@ use hbs_catalog::{Effects, Param};
 use hbs_text::LineId;
 
 use crate::AnalysisKey;
+use hbs_schema::language::LocalizedText;
+
+/// A help error from fixed words in both languages.
+fn help_unavailable(english: &str, korean: &str) -> LocalizedText {
+    LocalizedText {
+        english: english.to_owned(),
+        korean: korean.to_owned(),
+    }
+}
 
 /// Readiness of a projection consumer; an unavailable result retains its reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,9 +26,6 @@ pub enum DerivedState {
 }
 
 impl DerivedState {
-    pub fn label(&self) -> String {
-        self.label_in(hbs_schema::language::Language::Korean)
-    }
     pub fn label_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             DerivedState::Searching => lang.label("Searching", "찾는 중").to_owned(),
@@ -29,9 +35,7 @@ impl DerivedState {
             DerivedState::Stale => hbs_schema::language::StatusWord::Stale
                 .text(lang)
                 .to_owned(),
-            DerivedState::Unavailable(reason) => {
-                hbs_schema::human_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
-            }
+            DerivedState::Unavailable(reason) => hbs_schema::language::unavailable(lang, reason),
         }
     }
 
@@ -78,8 +82,8 @@ pub struct FormAnswer {
     pub units: Arc<hbs_schema::UnitTable>,
     /// `None`: no declaration metadata was supplied; not an empty description.
     pub help: Option<Arc<FormHelp>>,
-    /// A resolved declaration whose metadata could not be read.
-    pub help_error: Option<Arc<str>>,
+    /// A resolved declaration whose metadata could not be read, in both screen languages.
+    pub help_error: Option<Arc<LocalizedText>>,
 }
 
 /// Immutable inputs retained by one published analysis. No form lookup reopens files.
@@ -214,7 +218,7 @@ impl FormSources {
         let (help, help_error) = match &value {
             Ok(hbs_plan::FormAnswer::Resolved(form)) => match self.help(&form.command) {
                 Ok(help) => (Some(Arc::new(help)), None),
-                Err(reason) => (None, Some(reason.into())),
+                Err(reason) => (None, Some(Arc::new(reason))),
             },
             _ => (None, None),
         };
@@ -229,9 +233,11 @@ impl FormSources {
         }
     }
 
-    fn help(&self, command: &hbs_plan::FormCommand) -> Result<FormHelp, String> {
+    fn help(&self, command: &hbs_plan::FormCommand) -> Result<FormHelp, LocalizedText> {
         use hbs_catalog::{CommandId, CommandKind, CommandOrigin};
         use hbs_plan::{CallOrigin, FormCommand};
+        let no_declaration =
+            || help_unavailable("Command declaration not found", "명령 선언을 찾을 수 없음");
         match command {
             FormCommand::Action {
                 type_id,
@@ -241,7 +247,7 @@ impl FormSources {
             } => {
                 let definition=self.registry.commands().iter().find(|command|{
                     matches!(&command.kind, CommandKind::Member{type_id:id,member,reading:false} if id==type_id && member==verb)
-                }).ok_or("명령 선언을 찾을 수 없음")?;
+                }).ok_or_else(no_declaration)?;
                 Ok(FormHelp::from_definition(definition))
             }
             FormCommand::Action {
@@ -260,7 +266,7 @@ impl FormSources {
                             && item.vendor == *vendor
                             && item.action == *verb
                     })
-                    .ok_or("명령 선언을 찾을 수 없음")?;
+                    .ok_or_else(no_declaration)?;
                 Ok(FormHelp {
                     title: None,
                     description: None,
@@ -275,7 +281,12 @@ impl FormSources {
                     .registry
                     .type_by_id(type_id)
                     .and_then(|ty| ty.stream(stream))
-                    .ok_or("스트림 선언을 찾을 수 없음")?;
+                    .ok_or_else(|| {
+                        help_unavailable(
+                            "Stream declaration not found",
+                            "스트림 선언을 찾을 수 없음",
+                        )
+                    })?;
                 Ok(FormHelp {
                     title: stream.title.as_deref().map(Arc::from),
                     description: stream.help.as_deref().map(Arc::from),
@@ -291,40 +302,57 @@ impl FormSources {
                             .commands()
                             .iter()
                             .find(|c| c.id == *id)
-                            .ok_or("팩 명령 선언을 찾을 수 없음")?;
+                            .ok_or_else(|| {
+                                help_unavailable(
+                                    "Pack command declaration not found",
+                                    "팩 명령 선언을 찾을 수 없음",
+                                )
+                            })?;
                         return Ok(FormHelp::from_definition(command));
                     }
                     CallOrigin::File { file } => (*file, name.as_str(), CommandOrigin::ProjectFile),
                     CallOrigin::Procedure { file } => (
                         *file,
-                        name.as_str()
-                            .strip_prefix("dut.")
-                            .ok_or("DUT 절차 이름을 읽지 못함")?,
+                        name.as_str().strip_prefix("dut.").ok_or_else(|| {
+                            help_unavailable(
+                                "Could not read the DUT procedure name",
+                                "DUT 절차 이름을 읽지 못함",
+                            )
+                        })?,
                         CommandOrigin::DutProcedure,
                     ),
                 };
-                let file = self
-                    .files
-                    .get(file as usize)
-                    .ok_or("그룹 원문 파일을 읽지 못함")?;
+                let file = self.files.get(file as usize).ok_or_else(|| {
+                    help_unavailable(
+                        "Could not read the group source file",
+                        "그룹 원문 파일을 읽지 못함",
+                    )
+                })?;
                 let node=file.script.nodes.iter().find(|node|{
                     matches!(&node.kind,hbs_script::NodeKind::Group(name) if name.value.as_str()==group)
-                }).ok_or("명령 선언을 찾을 수 없음")?;
+                }).ok_or_else(no_declaration)?;
                 let id = CommandId {
-                    name: hbs_schema::TypeName::new(group).ok_or("그룹 이름을 읽지 못함")?,
+                    name: hbs_schema::TypeName::new(group).ok_or_else(|| {
+                        help_unavailable("Could not read the group name", "그룹 이름을 읽지 못함")
+                    })?,
                     major: None,
                 };
                 let definition =
                     hbs_catalog::group_command(id, node, &file.text, origin, &self.registry)
                         .map_err(|error| match error {
                             hbs_catalog::GroupCommandError::NotAGroup => {
-                                "그룹 정의가 아님".to_owned()
+                                help_unavailable("Not a group definition", "그룹 정의가 아님")
                             }
-                            hbs_catalog::GroupCommandError::NotInDocument => {
-                                "그룹 정의가 현재 원문에 없음".to_owned()
-                            }
+                            hbs_catalog::GroupCommandError::NotInDocument => help_unavailable(
+                                "The group definition is not in the current source",
+                                "그룹 정의가 현재 원문에 없음",
+                            ),
                             hbs_catalog::GroupCommandError::Param { line, diagnostic } => {
-                                format!("그룹 인자 {line}줄 · {}", diagnostic.message)
+                                hbs_schema::human_text!(
+                                    |lang| "Group argument line {line} · {}",
+                                    "그룹 인자 {line}줄 · {}",
+                                    diagnostic.message_in(lang)
+                                )
                             }
                         })?;
                 Ok(FormHelp::from_definition(&definition))

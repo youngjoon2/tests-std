@@ -220,13 +220,26 @@ fn form_failures_show_the_known_reason_and_help_failure_preserves_the_form(
     let checked = analysis(&mut harness);
     let mut bad_help = (*accepted).clone();
     bad_help.help = None;
-    bad_help.help_error = Some(Arc::from("그룹 매개변수 선언을 읽지 못함"));
+    bad_help.help_error = Some(Arc::new(hbs_schema::language::LocalizedText {
+        english: "Could not read the group parameter declaration".into(),
+        korean: "그룹 매개변수 선언을 읽지 못함".into(),
+    }));
     publish_reply(&mut harness, checked.clone(), Arc::new(bad_help));
     let frame = harness.frame(|v, cx| v.frame(cx));
     assert!(frame.rows.iter().any(|row| row.label.as_ref()
         == "도움말: 쓸 수 없음(그룹 매개변수 선언을 읽지 못함)"
         && row.icon == Some(hbs_ui::icons::Icon::Warning)));
     assert!(!frame.fields.is_empty());
+    // The help error is in both languages and the row follows a change (S7-LANG3).
+    harness.set_language(hbs_ui::UiLanguage::English);
+    let english = harness.frame(|v, cx| v.frame(cx));
+    assert!(
+        english.rows.iter().any(|row| row.label.as_ref()
+            == "Help: Unavailable (Could not read the group parameter declaration)"),
+        "{:?}",
+        english.rows
+    );
+    harness.set_language(hbs_ui::UiLanguage::Korean);
     let mut failed = (*accepted).clone();
     failed.request = given::form_request(8);
     failed.value = Err(hbs_plan::FormError::SourceMismatch { line: failed.line });

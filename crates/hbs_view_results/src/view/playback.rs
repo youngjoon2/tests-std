@@ -272,7 +272,7 @@ impl ResultsView {
                             if v.generation == generation
                                 && let Err(e) = v.record_command(cmd, cx)
                             {
-                                v.notice(e.to_string(), cx);
+                                v.notice(e.text_in(v.language), cx);
                             }
                         });
                     }),
@@ -292,7 +292,7 @@ impl ResultsView {
                     if v.generation == generation
                         && let Err(e) = v.follow_position(cx)
                     {
-                        v.notice(e.to_string(), cx);
+                        v.notice(e.text_in(v.language), cx);
                     }
                 });
             }),

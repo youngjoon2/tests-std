@@ -441,6 +441,12 @@ fn every_live_button_agrees_with_the_engine_phase_admission() {
                 );
                 continue;
             }
+            // The engine still reports stop-requested after the second stop; the studio knows
+            // the engine accepted both stops and sends nothing more (S3-C decisions 93.3).
+            S::SkippingCleanup => {
+                assert!(matches!(entry.cell, LiveCell::Unavailable(_)), "{entry:?}");
+                continue;
+            }
         };
         let action = match entry.operation {
             O::Continue => A::Continue,

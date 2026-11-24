@@ -66,7 +66,8 @@ pub struct AuthorField {
     pub declared_name: bool,
     pub kind: AuthorValue,
     pub units: Option<String>,
-    pub range: Option<String>,
+    /// The declared range, as values: the view writes them in its language.
+    pub range: Option<(hbs_schema::Value, hbs_schema::Value)>,
     pub limit: Option<(String, AuthorLimit)>,
     pub help: Option<String>,
     prefix: String,
@@ -502,9 +503,7 @@ impl Declared<'_> {
                     required: p.required,
                     help: p.help.clone(),
                     limit,
-                    range: p.range.as_ref().map(|(lo, hi)| {
-                        format!("{} … {}", crate::value_text(lo), crate::value_text(hi))
-                    }),
+                    range: p.range.clone(),
                     ..self.typed_field(
                         p.name.as_str(),
                         &format!(" {}=", p.name.as_str()),

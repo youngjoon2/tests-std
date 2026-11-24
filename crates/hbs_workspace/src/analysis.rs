@@ -1346,28 +1346,25 @@ pub fn layer_reason_text_in(
             "DUT 절차 파일을 읽지 못함",
         )
         .into(),
-        LayerReason::ProfileNotLoaded { name, .. } => match language {
-            hbs_schema::language::Language::English => {
-                format!("Could not read profile: {}", name.as_str())
-            }
-            hbs_schema::language::Language::Korean => {
-                format!("프로필을 읽지 못함: {}", name.as_str())
-            }
-        },
+        LayerReason::ProfileNotLoaded { name, .. } => hbs_schema::human_format!(
+            language,
+            "Could not read profile: {}",
+            "프로필을 읽지 못함: {}",
+            name.as_str()
+        ),
         LayerReason::PathNotUnicode => label(
             "Could not read imported file: path is not Unicode",
             "들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
         )
         .into(),
-        LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => match language {
-            hbs_schema::language::Language::English => format!(
+        LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => {
+            hbs_schema::human_format!(
+                language,
                 "Multiple files declare the same pack group · {}",
+                "둘 이상의 파일이 같은 팩 그룹을 선언함 · {}",
                 id.as_text()
-            ),
-            hbs_schema::language::Language::Korean => {
-                format!("둘 이상의 파일이 같은 팩 그룹을 선언함 · {}", id.as_text())
-            }
-        },
+            )
+        }
     }
 }
 

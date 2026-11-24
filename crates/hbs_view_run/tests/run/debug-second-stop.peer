@@ -1,0 +1,16 @@
+hbs-transcript 1 control heartbeat aside · run panel · the debug strip's Stop after the accepted second stop (S7-LANG3, S3-C decisions 93.3)
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.debug_start","params":{"start":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"},"breakpoints":[],"pause_on_failure":false}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"00000001","directory":"*","started_utc":"20260101T000000Z"}}
+< {"jsonrpc":"2.0","method":"run.debug_changed","params":{"run":"00000001","target":"simulated","token":1,"state":"running","frames":[],"at_ns":0,"clock":"virtual"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"run.debug_control","params":{"run":"*","token":1,"operation":"stop"}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"status":"requested"}}
+< {"jsonrpc":"2.0","method":"run.debug_changed","params":{"run":"00000001","target":"simulated","token":2,"state":"stop-requested","frames":[],"at_ns":0,"clock":"virtual"}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"run.debug_control","params":{"run":"*","token":2,"operation":"stop"}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"status":"requested"}}
+< {"jsonrpc":"2.0","method":"run.debug_changed","params":{"run":"00000001","target":"simulated","token":3,"state":"stop-requested","frames":[],"at_ns":0,"clock":"virtual"}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"00000001","exit_code":2,"complete":true,"directory":"*"}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{}}

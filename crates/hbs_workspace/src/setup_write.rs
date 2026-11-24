@@ -2,6 +2,7 @@
 //! both creation checks succeed do we submit writes. A partial save retains its own result.
 use crate::{CreateRequest, DocumentEvent, DocumentId, Documents, EditMerge, SetupTexts};
 use gpui::{Context, Entity, EventEmitter};
+use hbs_schema::language::{Language, LocalizedText, StatusWord};
 use hbs_text::{ByteRange, Patch, Revision};
 use std::{
     path::{Path, PathBuf},
@@ -21,7 +22,15 @@ enum FileState {
     Prepared(DocumentId, Revision),
     Writing(DocumentId, Revision),
     Saved,
-    Failed(String, Option<(DocumentId, Revision)>),
+    Failed(LocalizedText, Option<(DocumentId, Revision)>),
+}
+
+/// A failure reason from fixed words in both languages.
+fn reason(english: &str, korean: &str) -> LocalizedText {
+    LocalizedText {
+        english: english.to_owned(),
+        korean: korean.to_owned(),
+    }
 }
 struct Part {
     path: PathBuf,
@@ -76,7 +85,13 @@ impl SetupWrite {
                 .any(|p| p.path.parent() != Some(self.folder.as_path()))
         {
             for part in &mut self.parts {
-                part.state = FileState::Failed("선택한 폴더 안의 파일 이름 필요".into(), None);
+                part.state = FileState::Failed(
+                    reason(
+                        "A file name in the chosen folder is required",
+                        "선택한 폴더 안의 파일 이름 필요",
+                    ),
+                    None,
+                );
             }
             self.changed(cx);
             return;
@@ -92,7 +107,12 @@ impl SetupWrite {
             }
             part.state = match self.documents.update(cx, |d, cx| d.create(&part.path, cx)) {
                 Ok(request) => FileState::Creating(request),
-                Err(e) => FileState::Failed(crate::document_words::create_refused_cause(&e), None),
+                Err(e) => FileState::Failed(
+                    LocalizedText::render(|lang| {
+                        crate::document_words::create_refused_cause_in(lang, &e)
+                    }),
+                    None,
+                ),
             };
         }
         self.advance(cx);
@@ -107,17 +127,26 @@ impl SetupWrite {
                 .iter()
                 .any(|p| matches!(p.state, FileState::Creating(_) | FileState::Writing(..)))
     }
-    pub fn states(&self) -> [(Arc<Path>, String); 2] {
+    /// The state of each of the two files in `lang`. `저장 중` and `저장됨` are the declared
+    /// pairs (`ux.md` 3); the paths are the files' own.
+    pub fn states_in(&self, lang: Language) -> [(Arc<Path>, String); 2] {
         self.parts.each_ref().map(|p| {
             (
                 Arc::from(p.path.as_path()),
                 match &p.state {
-                    FileState::New => "작성 전".into(),
-                    FileState::Creating(_) => "파일 확인 중".into(),
-                    FileState::Draft(_) | FileState::Prepared(..) => "저장 전".into(),
-                    FileState::Writing(..) => "저장 중".into(),
-                    FileState::Saved => "저장됨".into(),
-                    FileState::Failed(why, _) => format!("저장 실패 · {why}"),
+                    FileState::New => lang.label("Before writing", "작성 전").into(),
+                    FileState::Creating(_) => lang.label("Checking file", "파일 확인 중").into(),
+                    FileState::Draft(_) | FileState::Prepared(..) => {
+                        lang.label("Before save", "저장 전").into()
+                    }
+                    FileState::Writing(..) => StatusWord::Saving.text(lang).into(),
+                    FileState::Saved => StatusWord::Saved.text(lang).into(),
+                    FileState::Failed(why, _) => hbs_schema::human_format!(
+                        lang,
+                        "Save failed · {}",
+                        "저장 실패 · {}",
+                        why.text(lang)
+                    ),
                 },
             )
         })
@@ -140,9 +169,12 @@ impl SetupWrite {
                     DocumentEvent::CreateFailed {
                         request, failure, ..
                     },
-                ) if p == request => {
-                    FileState::Failed(crate::document_words::create_failed_cause(failure), None)
-                }
+                ) if p == request => FileState::Failed(
+                    LocalizedText::render(|lang| {
+                        crate::document_words::create_failed_cause_in(lang, failure)
+                    }),
+                    None,
+                ),
                 (FileState::Writing(p, r), DocumentEvent::Saved { id, revision })
                     if p == id && r == revision =>
                 {
@@ -156,11 +188,13 @@ impl SetupWrite {
                         error,
                     },
                 ) if p == id && r == revision => FileState::Failed(
-                    crate::document_words::save_cause_text(error),
+                    LocalizedText::render(|lang| {
+                        crate::document_words::save_cause_text_in(lang, error)
+                    }),
                     Some((*p, *r)),
                 ),
                 (FileState::Draft(p), DocumentEvent::Closed { id }) if p == id => {
-                    FileState::Failed("문서가 닫힘".into(), None)
+                    FileState::Failed(reason("The document was closed", "문서가 닫힘"), None)
                 }
                 _ => continue,
             };
@@ -202,7 +236,13 @@ impl SetupWrite {
                         .snapshot(id)
                         .is_none_or(|s| !s.text.as_bytes().is_empty() || s.can_undo) =>
                 {
-                    p.state = FileState::Failed("문서를 만든 뒤 다른 편집이 있음".into(), None);
+                    p.state = FileState::Failed(
+                        reason(
+                            "The document was edited after it was created",
+                            "문서를 만든 뒤 다른 편집이 있음",
+                        ),
+                        None,
+                    );
                 }
                 FileState::Prepared(id, rev)
                     if self
@@ -211,7 +251,13 @@ impl SetupWrite {
                         .snapshot(id)
                         .is_none_or(|s| s.revision != rev) =>
                 {
-                    p.state = FileState::Failed("저장할 문서의 판이 달라짐".into(), None);
+                    p.state = FileState::Failed(
+                        reason(
+                            "The revision of the document to save changed",
+                            "저장할 문서의 판이 달라짐",
+                        ),
+                        None,
+                    );
                 }
                 _ => (),
             }
@@ -236,7 +282,12 @@ impl SetupWrite {
                 });
                 p.state = match result {
                     Ok(s) => FileState::Prepared(id, s.revision),
-                    Err(e) => FileState::Failed(crate::edit_failure_text(&e).into(), None),
+                    Err(e) => FileState::Failed(
+                        LocalizedText::render(|lang| {
+                            crate::edit_failure_text_in(&e, lang).to_owned()
+                        }),
+                        None,
+                    ),
                 };
             }
         }
@@ -248,7 +299,9 @@ impl SetupWrite {
                 p.state = match self.documents.update(cx, |d, cx| d.save(id, cx)) {
                     Ok(r) => FileState::Writing(id, r),
                     Err(e) => FileState::Failed(
-                        crate::document_words::save_cause_text(&e),
+                        LocalizedText::render(|lang| {
+                            crate::document_words::save_cause_text_in(lang, &e)
+                        }),
                         Some((id, revision)),
                     ),
                 };

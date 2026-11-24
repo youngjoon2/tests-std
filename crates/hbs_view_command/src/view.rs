@@ -1,5 +1,4 @@
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
 use std::sync::Arc;
 
 use gpui::{
@@ -112,13 +111,6 @@ pub struct CommandRowFrame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandError {
     Unavailable(SharedString),
-}
-impl fmt::Display for CommandError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
-        }
-    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandEvent {
@@ -522,7 +514,7 @@ impl CommandView {
         let lang = self.language;
         let CommandError::Unavailable(reason) = error;
         let message: SharedString =
-            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into();
+            hbs_schema::language::unavailable(crate::model_language(lang), &reason).into();
         self.frame.message = Some(message.clone());
         cx.emit(CommandEvent::Notice(message));
         cx.notify();
@@ -580,9 +572,12 @@ impl CommandView {
                 self.frame.request = None;
                 self.frame.state = match error {
                     hbs_workspace::AnalysisError::AnalysisPending => DerivedState::Searching,
-                    hbs_workspace::AnalysisError::Unavailable(reason) => DerivedState::Unavailable(
-                        Arc::from(hbs_workspace::layer_reason_text(&reason)),
-                    ),
+                    hbs_workspace::AnalysisError::Unavailable(reason) => {
+                        DerivedState::Unavailable(Arc::from(hbs_workspace::layer_reason_text_in(
+                            &reason,
+                            crate::model_language(lang),
+                        )))
+                    }
                     hbs_workspace::AnalysisError::UnknownDocument => DerivedState::Unavailable(
                         Arc::from(lang.label("Document closed", "문서가 닫힘")),
                     ),

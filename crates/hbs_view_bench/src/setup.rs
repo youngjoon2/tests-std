@@ -229,6 +229,21 @@ pub struct BenchSetupWizard {
     writer: Option<Entity<SetupWrite>>,
     draft: Rc<()>,
 }
+/// One line per file: its path and its save state in the window's language.
+fn save_states(writer: &Entity<SetupWrite>, look: &UiAppearance, cx: &App) -> SharedString {
+    let lang = look.snapshot().language;
+    writer
+        .read(cx)
+        .states_in(lang.select(
+            hbs_workspace::Language::English,
+            hbs_workspace::Language::Korean,
+        ))
+        .into_iter()
+        .map(|(p, s)| format!("{} · {s}", p.display()))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into()
+}
 impl gpui::Focusable for BenchSetupWizard {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.inputs[Field::Dut as usize].focus_handle(cx)
@@ -271,6 +286,14 @@ impl BenchSetupWizard {
             this.menus = Default::default();
             this.types(cx);
             cx.notify();
+        })
+        .detach();
+        // The two files' save states follow a change of the screen language (UI-14).
+        cx.observe(&look, |this, look, cx| {
+            if let Some(writer) = this.writer.clone() {
+                this.status = save_states(&writer, look.read(cx), cx);
+                cx.notify();
+            }
         })
         .detach();
         cx.subscribe(&services.station, |this, _, event: &StationEvent, cx| {
@@ -519,7 +542,7 @@ impl BenchSetupWizard {
             self.services
                 .station
                 .update(cx, |s, cx| s.start_session(cx))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.message_in(crate::model_language(lang)))?;
         }
         self.inventory_event(cx);
         Ok(())
@@ -531,8 +554,8 @@ impl BenchSetupWizard {
         };
         let snap = self.services.station.read(cx).snapshot();
         if let SessionState::Ended(end) = &snap.session {
-            self.status =
-                hbs_ui::ui_format!(lang, "Unavailable ({end})", "쓸 수 없음({end})").into();
+            let model = crate::model_language(lang);
+            self.status = hbs_schema::language::unavailable(model, &end.message_in(model)).into();
             self.waiting = None;
             cx.notify();
             return;
@@ -549,16 +572,24 @@ impl BenchSetupWizard {
                 )
             }) {
                 self.waiting = None;
-                self.status = e.to_string().into();
+                self.status = e
+                    .message_in(lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ))
+                    .into();
             } else {
                 self.status = lang.label("Searching", "찾는 중").into();
             }
         } else if snap.bench.pending.is_none() {
             self.waiting = None;
             if let Some(err) = &snap.bench.error {
+                let description = err.description_in(lang.select(
+                    hbs_workspace::Language::English,
+                    hbs_workspace::Language::Korean,
+                ));
                 self.status =
-                    hbs_ui::ui_format!(lang, "Discovery · {}", "탐색 · {}", err.description())
-                        .into();
+                    hbs_ui::ui_format!(lang, "Discovery · {}", "탐색 · {}", description).into();
             } else if let Some(found) = &snap.bench.candidates {
                 self.candidates = found.clone();
                 self.status = if found.is_empty() {
@@ -869,14 +900,7 @@ impl BenchSetupWizard {
                             )
                         });
                         cx.subscribe(&writer, |this, writer, event: &SetupWriteEvent, cx| {
-                            this.status = writer
-                                .read(cx)
-                                .states()
-                                .into_iter()
-                                .map(|(p, s)| format!("{} · {s}", p.display()))
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                                .into();
+                            this.status = save_states(&writer, this.look.read(cx), cx);
                             if let SetupWriteEvent::Saved { dut, bench } = event {
                                 cx.emit(SetupWizardEvent::Saved {
                                     dut: dut.clone(),
@@ -986,7 +1010,7 @@ impl Render for BenchSetupWizard {
         );
         root.child(buttons)
             .child(self.added.clone())
-            .child(self.status.clone())
+            .child(hbs_ui::painted_text(self.status.clone()))
     }
 }
 

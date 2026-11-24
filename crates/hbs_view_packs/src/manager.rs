@@ -502,7 +502,13 @@ impl PacksPanel {
                     && let Err(e) = s.update(cx, |s, cx| s.start_session(cx))
                 {
                     self.pending_read = None;
-                    self.message = Some(e.to_string().into());
+                    self.message = Some(
+                        e.message_in(lang.select(
+                            hbs_schema::language::Language::English,
+                            hbs_schema::language::Language::Korean,
+                        ))
+                        .into(),
+                    );
                 }
             } else {
                 self.message = Some(
@@ -565,7 +571,10 @@ impl PacksPanel {
                                     lang,
                                     "Pack operation failed · {}",
                                     "팩 작업 실패 · {}",
-                                    e.detail()
+                                    e.detail_in(lang.select(
+                                        hbs_schema::language::Language::English,
+                                        hbs_schema::language::Language::Korean,
+                                    ))
                                 )
                                 .into(),
                             );

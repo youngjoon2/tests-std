@@ -411,14 +411,6 @@ impl ProjectError {
         }
     }
 }
-impl std::fmt::Display for ProjectError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NotAbsolute => "절대 경로가 아님",
-            Self::NoFolder => "열린 프로젝트 폴더 없음",
-        })
-    }
-}
 
 /// What the project service reports.
 #[derive(Clone, Debug, PartialEq, Eq)]

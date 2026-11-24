@@ -78,6 +78,9 @@ fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static s
         AlreadyHalted => lang.label("Run already paused", "이미 멈춘 실행"),
         StopRequested => hbs_schema::language::StatusWord::StopRequested.label_with(lang.labels()),
         StateUnknown => lang.label("Debug state unknown", "디버그 상태 알 수 없음"),
+        // The second stop was accepted: the Stop is off with the reason the run panel gives a
+        // run that is not a debug run (S3-C decisions 93.3).
+        StopAlreadyRequested => crate::panel::STOP_ALREADY_REQUESTED.text(lang),
     }
 }
 fn action(lang: hbs_ui::UiLanguage, run: &RunView, command: DebugCommand) -> ActionState {

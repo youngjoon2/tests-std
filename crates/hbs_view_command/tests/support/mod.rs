@@ -44,6 +44,7 @@ pub struct Harness<V: 'static> {
     pub services: Services,
     pub id: DocumentId,
     pub path: PathBuf,
+    appearance: Entity<UiAppearance>,
     scratch: PathBuf,
 }
 impl<V: Render> Harness<V> {
@@ -126,7 +127,10 @@ impl<V: Render> Harness<V> {
             Err(error) => panic!("window root: {error}"),
         };
         let mut cx = VisualTestContext::from_window(window.into(), cx);
-        let view = cx.update(|_, cx| root.read(cx).view.clone());
+        let (view, appearance) = cx.update(|_, cx| {
+            let host = root.read(cx);
+            (host.view.clone(), host.appearance.clone())
+        });
         cx.update(|window, _| window.activate_window());
         let mut harness = Self {
             cx,
@@ -134,6 +138,7 @@ impl<V: Render> Harness<V> {
             services,
             id,
             path,
+            appearance,
             scratch,
         };
         harness.draw();
@@ -143,6 +148,13 @@ impl<V: Render> Harness<V> {
         self.cx.run_until_parked();
         self.cx.update(|window, cx| window.draw(cx).clear(cx));
         self.cx.run_until_parked();
+    }
+    /// Sets the window's screen language (Korean when the harness opens) and draws.
+    pub fn set_language(&mut self, language: hbs_ui::UiLanguage) {
+        let appearance = self.appearance.clone();
+        self.cx
+            .update(|_, cx| appearance.update(cx, |a, cx| a.set_language(language, cx)));
+        self.draw();
     }
     pub fn snapshot(&mut self) -> Arc<DocumentSnapshot> {
         match self
