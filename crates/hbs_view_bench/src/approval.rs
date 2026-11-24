@@ -507,7 +507,7 @@ impl ApprovalDialog {
         };
         self.station
             .update(cx, |s, cx| s.request_bench(req, cx))
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.message_in(crate::model_language(lang)))
     }
 }
 impl EventEmitter<ApprovalClosed> for ApprovalDialog {}
@@ -713,7 +713,7 @@ impl ConnectionReview {
             .update(cx, |s, cx| {
                 s.request_bench(BenchRequest::Connect(self.files.clone()), cx)
             })
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.message_in(crate::model_language(lang)))
     }
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()

@@ -45,7 +45,7 @@ impl CommandView {
                 && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
             {
                 // The kit emits Rejected; its subscription supplies the single notice.
-                return Err(CommandError::Unavailable(error.to_string().into()));
+                return Err(CommandError::Unavailable(error.message_in(lang).into()));
             }
         }
         self.patches.remove(&index);
@@ -299,10 +299,10 @@ impl CommandView {
                                 TextInputEvent::Confirmed(_) => {
                                     let _ = view.apply_field(field, window, cx);
                                 }
-                                TextInputEvent::Rejected(error) => view.notice(
-                                    CommandError::Unavailable(error.to_string().into()),
-                                    cx,
-                                ),
+                                TextInputEvent::Rejected(error) => {
+                                    let reason = error.message_in(view.language);
+                                    view.notice(CommandError::Unavailable(reason.into()), cx)
+                                }
                                 TextInputEvent::RenderFailed(error) => {
                                     view.notice(CommandError::Unavailable(error.clone()), cx)
                                 }

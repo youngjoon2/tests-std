@@ -37,3 +37,9 @@
 - [출발점] 범위 머리의 자리, 파일 묶음과 행의 모양·간격·강조는 소유자 화면 확인표 2차의 문제 패널에서 본다.
 
 층이 쓸 수 없었던 분석도 층별 신선도를 보존한다. 새 분석의 행을 준비하는 동안 기존 행을 걷고 첫 준비는 찾는 중, 이전 결과가 있으면 낡음으로 표시한다. 선택은 문서와 원문 줄의 신원을 따르며 같은 발견을 다시 발행해도 유지된다. frame의 painted 행은 실제 보인 label·detail·아이콘·선택을 싣는다. 원문과 분석의 판이 맞는 짝만 줄·칸을 계산한다.
+
+## 화면 언어 (S7-LANG3, ACC-7.5)
+
+- `OPEN_DOCUMENTS: (&str, &str)`는 범위 머리의 영어와 한국어(Open documents/열린 문서), `LAYERS: [(CheckLayer, &str, &str); 3]`은 층 이름의 영어와 한국어(Text/텍스트, Registry/레지스트리, DUT profile and bench/DUT 프로필과 벤치), `SEVERITIES: [(Severity, StatusWord, Icon); 4]`는 심각도마다 `ux.md` 3의 선언된 짝(문제/Problem, 경고/Warning, 풀리지 않음/Unresolved, 힌트/Hint)이다.
+- 머리는 키트의 그린 글로 그린다. 상태 줄(찾는 중, 낡음, 거절)의 아이콘과 색조는 그 글이 아니라 상태의 종류로 정한다.
+- `ProblemsError`의 한국어 `Display`를 지웠다. 시험: `hbstudio`의 `lang::panels::the_problems_panel_labels_are_drawn_in_the_window_language`.

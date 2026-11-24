@@ -71,7 +71,7 @@ pub enum BasisChange { Document { file: u32, revision: Revision }, Input }      
 // 조작과 이유 (operation.rs)
 pub enum Operation { Continue, StepOver, StepIn, StepOut, Pause, Stop }              // 철자 5.1절
 pub enum Unavailable { NothingRunning, PlanEnd, Stale, RoundsUnknown, AlreadyEnded,
-    NotHalted, AlreadyHalted, StopRequested, StateUnknown }                          // 철자 5.2절
+    NotHalted, AlreadyHalted, StopRequested, StateUnknown, StopAlreadyRequested }    // 철자 5.2절
 
 // 두 표 (table.rs)
 pub enum ReplayRow { Line, Scope, End, Stale, Stopped }                              // 철자 5.6절
@@ -80,11 +80,12 @@ pub enum ReplayCell { Arrive(Arrival), Unavailable(Unavailable) }               
 pub struct ReplayEntry { pub row: ReplayRow, pub operation: Operation, pub cell: ReplayCell }   // + Copy
 pub const REPLAY_TABLE: [ReplayEntry; 30];                                            // 진짜. 5.4절
 pub fn replay_cell(row: ReplayRow, operation: Operation) -> ReplayCell;               // 진짜
-pub enum LiveState { Running, AtBreakpoint, Paused, AtFailure, StopRequested, Ended, Unknown }   // 철자 5.6절
+pub enum LiveState { Running, AtBreakpoint, Paused, AtFailure, StopRequested, Ended, Unknown,
+    SkippingCleanup }                                                                // 철자 5.6절
 pub enum Request { Continue, StepOver, StepIn, StepOut, Pause, Stop, StopSkippingCleanup }       // 철자 5.6절
 pub enum LiveCell { Send(Request), Unavailable(Unavailable) }                        // + Copy
 pub struct LiveEntry { pub state: LiveState, pub operation: Operation, pub cell: LiveCell }      // + Copy
-pub const LIVE_TABLE: [LiveEntry; 42];                                                // 진짜. 5.5절
+pub const LIVE_TABLE: [LiveEntry; 48];                                                // 진짜. 5.5절
 pub fn live_cell(state: LiveState, operation: Operation) -> LiveCell;                 // 진짜
 
 // 재생 (replay.rs)
@@ -105,7 +106,7 @@ pub struct GuardToken(/* 비공개 u64 */);                                     
 impl GuardToken { pub const fn new(raw: u64) -> GuardToken; pub const fn raw(self) -> u64; }   // 진짜
 pub enum RunState { Running, AtBreakpoint, Paused, AtFailure, StopRequested, Ended }  // + Copy, Hash
 pub struct StateReport { pub state: RunState, pub token: Option<GuardToken>, pub at: Option<StepRef> }
-pub enum LiveInput { State(StateReport), NotUnderstood { raw: String } }
+pub enum LiveInput { State(StateReport), NotUnderstood { raw: String }, SecondStopAccepted }
 pub struct ControlRequest { pub request: Request, pub token: Option<GuardToken> }    // + Copy
 pub struct Live { /* 비공개 */ }                                                      // Clone, Debug
 impl Live {
@@ -249,8 +250,9 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 | `already-ended` | 이미 끝났다: 멈춘 재생, 끝난 실행 | 두 표 |
 | `not-halted` | 실행이 멈춰 있지 않다(진행 중) | 실행 중 조작 표 |
 | `already-halted` | 실행이 이미 멈춰 있다 | 실행 중 조작 표 |
-| `stop-requested` | 정지가 요청되어 실행이 정리를 거쳐 끝으로 간다 | 실행 중 조작 표 |
+| `stop-requested` | 정지가 요청되어 실행이 끝으로 간다: 첫 정지 뒤에는 정리를 거치고, 두 번째 정지 뒤에는 정리를 건너뛴다 | 실행 중 조작 표 |
 | `state-unknown` | 실행의 상태를 모른다 | 실행 중 조작 표 |
+| `stop-already-requested` | 두 정지가 다 요청되었고 엔진이 두 번째 정지를 받아들였다: 더 보낼 정지가 없다(S3-C 판정 93절의 3) | 실행 중 조작 표 |
 
 ### 5.3 도착 (재생)
 
@@ -353,12 +355,18 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 | `unknown` | `step-out` | 이유 `state-unknown` | 같은 초안 |
 | `unknown` | `pause` | 이유 `state-unknown` | 같은 초안 |
 | `unknown` | `stop` | 요청 `stop` | ux 7절(정지는 언제나 된다), 같은 초안 |
+| `skipping-cleanup` | `continue` | 이유 `stop-requested` | `stop-requested`와 같다: 요청된 정지는 거두지 않는다 |
+| `skipping-cleanup` | `step-over` | 이유 `stop-requested` | 같다 |
+| `skipping-cleanup` | `step-in` | 이유 `stop-requested` | 같다 |
+| `skipping-cleanup` | `step-out` | 이유 `stop-requested` | 같다 |
+| `skipping-cleanup` | `pause` | 이유 `stop-requested` | 같다 |
+| `skipping-cleanup` | `stop` | 이유 `stop-already-requested` | S3-C 판정 93절의 3: 두 번째 정지가 받아들여진 뒤에는 보낼 정지가 없다. ux 3절(기능으로 가는 길이 없으면 숨기지 않고 이유와 함께 꺼 둔다) |
 
 두 표에서 서는 규칙(ux 7.1절과 부록 3 S3-N7 초안 2):
 
 - step은 멈춤(`at-breakpoint`, `paused`, `at-failure`)에서만 요청이다.
 - Continue, Pause, Stop의 요청은 마지막으로 본 상태의 가드 토큰을 싣는다. step의 요청도 싣는다(11절의 4).
-- Stop은 `ended` 밖의 모든 상태에서 요청이다. `ended`에서는 `already-ended`다. `stop-requested`의 Stop은 정리를 건너뛰는 정지다.
+- Stop은 `ended`와 `skipping-cleanup` 밖의 모든 상태에서 요청이다. `ended`에서는 `already-ended`, `skipping-cleanup`에서는 `stop-already-requested`다. `stop-requested`의 Stop은 정리를 건너뛰는 정지다.
 - 상태를 모르면 Stop 밖의 조작은 쓸 수 없다.
 - 재생에서 Pause는 되지 않는다. 낡은 재생에서는 Stop만 되고, 멈춘 재생에서는 아무것도 되지 않는다.
 
@@ -385,6 +393,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 | `stop-requested` | 정지 요청됨 |
 | `ended` | 끝남 |
 | `unknown` | 모름 |
+| `skipping-cleanup` | 엔진이 두 번째 정지를 받아들였다: 정리를 건너뛰고 안전 순서로 간다 |
 
 요청(`Request`):
 
@@ -412,14 +421,14 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 
 ## 6. 실행 중 위치의 거울 (`Live`)
 
-- **입력 어휘.** `LiveInput::State(StateReport { state, token, at })`는 엔진이 알린 실행 상태(여섯), 그 상태에 엔진이 붙인 가드 토큰, 실행 중 위치(실행의 꼴인 단계 참조)다. `LiveInput::NotUnderstood { raw }`는 부르는 쪽이 이 어휘로 옮기지 못한 알림이고 받은 그대로의 글을 지닌다(`AGENTS.md` 2절의 2).
+- **입력 어휘.** `LiveInput::State(StateReport { state, token, at })`는 엔진이 알린 실행 상태(여섯), 그 상태에 엔진이 붙인 가드 토큰, 실행 중 위치(실행의 꼴인 단계 참조)다. `LiveInput::NotUnderstood { raw }`는 부르는 쪽이 이 어휘로 옮기지 못한 알림이고 받은 그대로의 글을 지닌다(`AGENTS.md` 2절의 2). `LiveInput::SecondStopAccepted`는 엔진이 요청 `stop-skipping-cleanup`을 받아들였다는 답이다(부르는 쪽이 그 답을 읽었다. S3-C 판정 93절의 3). 엔진은 그 뒤에도 상태 `StopRequested`를 알리므로, 두 정지가 다 받아들여졌다는 것은 이 입력으로만 안다.
 - **옮김은 부르는 쪽이다.** 엔진의 디버그 메시지와 기록에서 이 어휘로 옮기는 것은 5단계의 부르는 쪽이다(OD-79 (a)). 3단계에는 디버그 메시지가 없다(ADR 0032 I의 2). 그 메시지가 이 어휘와 맞는다는 것은 그 메시지를 정하는 5단계 계약이 보인다(부록 3 1.6절의 fixture, X-1의 (5)).
 - **처음.** `Live::start` 바로 뒤에는 아무것도 보지 않았다: 상태 `unknown`, 토큰 없음, 위치 `NotKnown`.
-- **`observe`.** `State`를 받으면 상태가 그 상태, 토큰이 그 토큰(없으면 없음)이 된다. 위치는 `at`이 계획의 자리를 가리키면 `Before(at)`, 가리키지 않으면 `Unplaced(at)`, `at`이 없으면 `NotKnown`이다. 상태가 `Ended`이면 위치는 `End`다. `NotUnderstood`를 받으면 상태가 `unknown`, 위치가 `NotKnown`이 되고 토큰은 마지막으로 본 상태의 것 그대로다. 그 글은 `unread()`가 준다(다음 `State`까지).
+- **`observe`.** `State`를 받으면 상태가 그 상태, 토큰이 그 토큰(없으면 없음)이 된다. 위치는 `at`이 계획의 자리를 가리키면 `Before(at)`, 가리키지 않으면 `Unplaced(at)`, `at`이 없으면 `NotKnown`이다. 상태가 `Ended`이면 위치는 `End`다. `NotUnderstood`를 받으면 상태가 `unknown`, 위치가 `NotKnown`이 되고 토큰은 마지막으로 본 상태의 것 그대로다. 그 글은 `unread()`가 준다(다음 `State`까지). `SecondStopAccepted`를 받은 뒤에는 `ended` 밖의 상태가 모두 `skipping-cleanup`이다: 받은 때의 상태가 `ended`가 아니면 곧바로, 그 뒤의 `State`(`Ended` 밖)와 `NotUnderstood`에서도 그렇다. 토큰, 위치, `unread()`는 위의 규칙대로 바뀐다. `Ended`를 받으면 `ended`이고, 끝난 거울은 이 입력으로 바뀌지 않는다.
 - **자리를 가리키는가.** 단계 참조에서 `iter:` 조각을 뺀 것이 고른 테스트의 자리 노드 하나의 계획 단계 참조이고, `iter:` 조각이 그 노드를 감싼 반복마다 하나씩 그 반복 줄의 경로 바로 뒤에 있고, 회차가 1부터 그 반복의 회차 안(계획이 회차를 알 때)이면 가리킨다. 그 밖(창 안의 관측, 반복 줄, 빠지거나 넘친 회차, 계획에 없는 줄)은 `Unplaced`다: 계획에 위치를 정하지 못한 것을 지어낸 위치로 바꾸지 않는다.
 - **원천과 시계.** `Live::start`의 `source`(`Simulated`, `Bench`)가 위치의 원천, `clock`이 `Run(clock)`이다.
 - **`request(operation)`.** 실행 중 조작 표의 칸(지금 상태, 조작)이다. `요청 r`이면 `Ok(ControlRequest { request: r, token })`이고 `token`은 마지막으로 본 상태의 가드 토큰이다(그 상태에 없었거나 아무 상태도 보지 않았으면 `None`. Stop은 그래도 요청이다). `이유 why`면 `Err(why)`다.
-- **요청은 거울을 바꾸지 않는다.** 거울은 알림으로만 바뀐다. 그래서 "두 번째 Stop"은 거울이 `stop-requested`를 본 뒤의 Stop이다. 엔진이 첫 Stop을 알리기 전에 한 번 더 누른 Stop은 다시 `stop`이다.
+- **요청은 거울을 바꾸지 않는다.** 거울은 엔진이 알린 것(상태의 알림과 두 번째 정지를 받아들인 답)으로만 바뀐다. 그래서 "두 번째 Stop"은 거울이 `stop-requested`를 본 뒤의 Stop이다. 엔진이 첫 Stop을 알리기 전에 한 번 더 누른 Stop은 다시 `stop`이다. 두 번째 Stop을 보낸 것만으로는 거울이 바뀌지 않고, 엔진이 그것을 받아들인 답(`SecondStopAccepted`) 뒤에 Stop이 `stop-already-requested`가 된다.
 - **가드 토큰.** 엔진이 상태마다 붙이는 값이고, 요청이 그것을 실어 엔진이 낡은 요청을 거른다(DEB-2, 설계 8장). 이 크레이트는 그것을 옮기기만 하고 견주거나 줄 세우지 않는다. **디버그 요청의 가드 토큰은 무장 토큰이 아니다. 무장 토큰은 엔진 밖으로 나가지 않는다**(계약 32a).
 - **신선도.** 4.3절. 거울의 낡음은 위치를 그린 문서가 바뀌었다는 것이고 실행 중 조작 표를 바꾸지 않는다.
 
@@ -447,7 +456,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 - 위치 값에 시각이 있다. 없다. 시계 이름만 있다.
 - 재생의 "현재"가 계획의 모든 입력이 그대로라는 뜻이다. 부르는 쪽이 알린 바뀜만 안다(4.3절).
 - `Unplaced`는 엔진의 잘못이다. 그 단계 참조가 이 계획의 자리가 아니라는 것뿐이다.
-- 요청을 지으면 상태가 바뀐다. 거울은 알림으로만 바뀐다.
+- 요청을 지으면 상태가 바뀐다. 거울은 엔진이 알린 것(알림과 두 번째 정지를 받아들인 답)으로만 바뀐다.
 - `GuardToken`의 값에 뜻이 있다. 엔진이 견주는 값이고 이 크레이트는 옮기기만 한다.
 - 철자가 화면 글이다. 코드 철자다.
 - `Debug` 출력의 모양.
@@ -455,6 +464,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 ## 9. 구현과 시험
 
 - S3-N7이 중단점 해석, 다시 붙이기, 재생, 실행 상태 거울을 구현했다. 조작 표 30칸·42칸의 데이터와 공개 시그니처는 유지했다.
+- S7-LANG3이 S3-C 판정 93절의 3대로 실행 중 조작 표에 행 `skipping-cleanup`(칸 여섯, 표는 48칸), 이유 `stop-already-requested`, 거울의 입력 `LiveInput::SecondStopAccepted`를 더했다. 새 값은 `ALL`의 끝에 붙여 앞 값의 판별값과 표의 앞 42칸은 그대로다. `tests/behavior/`의 `after_the_accepted_second_stop_no_stop_is_offered_until_the_run_ends`가 거울을 본다.
 - `tests/behavior/`는 세 손 계획에서 재생 표의 모든 칸에 실제로 도달해 조작하고, 실행 중 표의 모든 칸을 보고된 상태와 토큰으로 검사한다. 회차, 위치 원천과 시계, 낡음, 선택과 입력 오류도 검사한다.
 - `tests/resolution/`은 동작·창·블록·반복·감시의 중단점, 이동 중 중단점과 회차별 정지, 프레임 경계, 다시 붙이기의 계보와 차례를 검사한다. 여러 옛 줄이 같은 새 줄로 이어지는 대응은 속성 시험으로 확인한다.
 - `tests/spelling/`, `tests/tables/`, `tests/document/`, `tests/breakpoints/`, `tests/surface/`는 기존 계약의 철자, 표, 문서 일치, 모음과 공개 표면을 유지한다. 철자 시험에 판정 16절의 두 이유만 더했다.

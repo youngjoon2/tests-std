@@ -1636,7 +1636,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 거절은 상태와 사건을 바꾸지 않는다. 열린 문서·현재 판·현재 줄·쓸 수 있는 입력을
 확인한 요청만 받아들인다. 수락한 요청 번호는 한 서비스에서 다시 쓰지 않는다.
 `AnalysisEvent::Form(Arc<FormAnswer>)`가 답이다. `FormAnswer`는 요청, `AnalysisKey`,
-줄, `Result<hbs_plan::FormAnswer, hbs_plan::FormError>`, `units`, `help`, `help_error: Option<Arc<str>>`를 가진다.
+줄, `Result<hbs_plan::FormAnswer, hbs_plan::FormError>`, `units`, `help`, `help_error: Option<Arc<LocalizedText>>`를 가진다. `help_error`는 두 화면 언어의 원인이다(S7-LANG3).
 `units: Arc<UnitTable>`은 같은 레지스트리 세대의 단위 표 그대로다. 소비자가 필드의
 단위 목록에서 표를 다시 지으면 팩 선언의 문법을 잃으므로 답이 표를 함께 운반한다.
 알 수 없는 줄/원천 불일치 등 함수의 오류도 원래 갈래 그대로 답에 남긴다.
@@ -1708,7 +1708,7 @@ S3-GW1의 사례: P1/P2 순수 함수와 발행 값 일치, 모든 층과 NoDutP
 
 단계 카드와 다이어그램은 계획 시계의 기준점과 길이를 같은 말로 표시한다. 동작 지령·앞 줄 끝·call 끝·조건 성립·창 시작이 기준점이며, 알 수 없는 길이는 모름과 계획이 준 이유를 보인다.
 
-파생 보기는 `DerivedState::label`과 공용 서식 선택, `value_text`, 계획의 위치·시계 낱말을 함께 쓴다. 문서 열기·저장 오류 원인의 공용 표기는 `document_words`에 있다. 시스템 원문과 남은 임시 파일의 경로·이유를 보존한다.
+파생 보기는 `DerivedState::label_in`과 공용 서식 선택, `value_text_in`, 계획의 위치·시계 낱말(`PLAN_POSITION`, `PLAN_CLOCK`)을 함께 쓴다. 문서 열기·저장 오류 원인의 공용 표기는 `document_words`에 있다. 시스템 원문과 남은 임시 파일의 경로·이유를 보존한다.
 
 ### 벤치 문서의 설정 (계약 38.3)
 
@@ -1737,3 +1737,18 @@ UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존
 scenario_file은 Format, convert와 RegistrySnapshot을 다시 내보낸다. format(path)은 알려진 테스트 형식만 돌려준다. read(path, to, registry)는 제한을 검사하고 원본과 같은 형식이면 바이트를 그대로 읽는다. prepare(from, document, to, registry)는 편집 중인 문서의 현재 바이트에 같은 규칙을 적용한다. 두 함수가 돌려주는 (bytes, converted)의 bool은 변환 여부다. publish(path, to, input)은 형식과 한도를 확인한 뒤 Absent 기준으로 게시한다. FileError::message(Language)는 형식·레지스트리·읽기·텍스트·한도·줄별 변환·쓰기 실패를 설명한다. 경쟁으로 이미 생긴 파일의 바이트도 보존한다.
 
 BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 폼의 검증, 프로필 사슬 오류는 그 언어로 표시한다. saved_bench_files와 RunInputsReason::Input은 다시 표시할 수 있는 LocalizedText를 전달한다.
+
+### 화면 언어의 나머지 글 (S7-LANG3, ACC-7.5)
+
+화면에 닿는 이 크레이트의 글은 두 화면 언어로 준다. 한국어만 내던 기본 함수는 화면이 쓰지 않아 지웠다.
+
+- `DerivedState::label()`, `PlanAnchor::label()`, `plan_length_text`, `plan_interval_text`, `plan_skip_text`, `structural_edit_text`, `edit_failure_text`, `value_text`, `document_words::create_failed_cause`, `create_refused_cause`를 지웠다. 언어를 받는 `_in` 짝이 남는다.
+- `PLAN_POSITION: StatusWord`(= `StatusWord::Plan`, `ux.md` 3의 선언된 짝)과 `PLAN_CLOCK: Phrase`(`Relative`/`상대`)다. `plan_interval_text_in`의 영어는 `Plan · Relative · Anchor {기준} · Length {길이}`다(단계 카드의 `Plan · Relative · Anchor`와 같은 꼴).
+- `FormAnswer::help_error: Option<Arc<LocalizedText>>`. 원인 낱말: 명령 선언을 찾을 수 없음(Command declaration not found), 스트림 선언을 찾을 수 없음(Stream declaration not found), 팩 명령 선언을 찾을 수 없음(Pack command declaration not found), DUT 절차 이름을 읽지 못함(Could not read the DUT procedure name), 그룹 원문 파일을 읽지 못함(Could not read the group source file), 그룹 이름을 읽지 못함(Could not read the group name), 그룹 정의가 아님(Not a group definition), 그룹 정의가 현재 원문에 없음(The group definition is not in the current source), `그룹 인자 {줄}줄 · {진단}`(`Group argument line {줄} · {진단}`, 진단은 그 언어의 글).
+- `AuthorField::range: Option<(Value, Value)>`. 뷰가 화면 언어로 쓴다(`value_text_in`).
+- `SetupWrite::states_in(Language) -> [(Arc<Path>, String); 2]`(`states()`를 바꿈). 낱말: 작성 전(Before writing), 파일 확인 중(Checking file), 저장 전(Before save), `저장 중`·`저장됨`(선언된 짝 Saving·Saved), `저장 실패 · {원인}`(`Save failed · {원인}`). 원인은 두 언어로 쥔다: 선택한 폴더 안의 파일 이름 필요(A file name in the chosen folder is required), 문서가 닫힘(The document was closed), 문서를 만든 뒤 다른 편집이 있음(The document was edited after it was created), 저장할 문서의 판이 달라짐(The revision of the document to save changed), 만들기·저장의 원인(`document_words`의 `_in`).
+- `create_welcome_example`의 오류는 `LocalizedText`다: 절대 폴더 경로 필요(An absolute folder path is required). 시스템 오류는 경로와 시스템의 글 그대로 두 언어에서 같다.
+- `ProjectError`의 한국어 `Display`를 지웠다(10절 1번: 오류 열거에는 `Display`가 없다).
+- 팩 판을 읽지 못한 저장소 형식 오류의 `detail`은 팩이 쓴 값 그대로(`{팩 id}: {판}`)이고 낱말이 없다.
+- `layer_reason_text_in`의 `ProfileNotLoaded`, `PackGroups`는 다른 갈래와 같은 짝의 꼴이다.
+- 언어를 받아도 파일에 쓰는 바이트는 언어를 따르지 않는다(ADR 0037 A의 5): `BenchSetup::compose`의 두 글과 `BenchForm::edit`의 패치는 두 언어에서 같다. 시험: `hbs_view_bench`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`, 이 크레이트의 `written_default_missing_and_unknown_remain_separate_and_only_one_token_changes`.

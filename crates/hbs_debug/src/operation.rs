@@ -39,9 +39,13 @@ spelled! {
         NotHalted => "not-halted",
         /// The run is halted already.
         AlreadyHalted => "already-halted",
-        /// A stop was requested: the run goes through cleanup to its end.
+        /// A stop was requested: the run goes to its end, through cleanup after the first
+        /// stop and skipping it after the second.
         StopRequested => "stop-requested",
         /// The state of the run is not known.
         StateUnknown => "state-unknown",
+        /// Both stops were requested and the engine accepted the second: there is no further
+        /// stop to send (S3-C decisions 93.3).
+        StopAlreadyRequested => "stop-already-requested",
     }
 }

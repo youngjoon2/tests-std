@@ -1,4 +1,5 @@
 use hbs_schema::Severity;
+use hbs_schema::language::StatusWord;
 use hbs_ui::icons::Icon;
 use hbs_view_problems::{LAYERS, OPEN_DOCUMENTS, SEVERITIES, layer_reason_text};
 use hbs_workspace::{CheckLayer, LayerReason, LayerState};
@@ -12,21 +13,34 @@ fn severity_layer_and_scope_words_match_the_hand_table() {
     assert_eq!(
         SEVERITIES,
         [
-            (Severity::Error, "문제", Icon::Error),
-            (Severity::Warning, "경고", Icon::Warning),
-            (Severity::Unresolved, "풀리지 않음", Icon::Error),
-            (Severity::Hint, "힌트", Icon::Info)
+            (Severity::Error, StatusWord::Problem, Icon::Error),
+            (Severity::Warning, StatusWord::Warning, Icon::Warning),
+            (Severity::Unresolved, StatusWord::Unresolved, Icon::Error),
+            (Severity::Hint, StatusWord::Hint, Icon::Info)
+        ]
+    );
+    assert_eq!(
+        SEVERITIES.map(|(_, word, _)| (word.phrase().english, word.phrase().korean)),
+        [
+            ("Problem", "문제"),
+            ("Warning", "경고"),
+            ("Unresolved", "풀리지 않음"),
+            ("Hint", "힌트")
         ]
     );
     assert_eq!(
         LAYERS,
         [
-            (CheckLayer::Text, "텍스트"),
-            (CheckLayer::Registry, "레지스트리"),
-            (CheckLayer::Bench, "DUT 프로필과 벤치")
+            (CheckLayer::Text, "Text", "텍스트"),
+            (CheckLayer::Registry, "Registry", "레지스트리"),
+            (
+                CheckLayer::Bench,
+                "DUT profile and bench",
+                "DUT 프로필과 벤치"
+            )
         ]
     );
-    assert_eq!(OPEN_DOCUMENTS, "열린 문서");
+    assert_eq!(OPEN_DOCUMENTS, ("Open documents", "열린 문서"));
 }
 #[test]
 fn each_label_and_reason_has_its_contract_source() {
@@ -45,16 +59,17 @@ fn each_label_and_reason_has_its_contract_source() {
         .next()
         .unwrap_or_default();
     for (_, word, icon) in SEVERITIES {
+        let word = word.phrase().korean;
         assert!(
             section.contains(word) && section.contains(&format!("`{icon:?}`")),
             "{word}: {icon:?}"
         );
         assert_ne!(word, "오류");
     }
-    for (_, word) in LAYERS {
+    for (_, _, word) in LAYERS {
         assert!(source_table.contains(&format!("`{word}`")));
     }
-    assert!(PANEL.contains(&format!("`{OPEN_DOCUMENTS}`")));
+    assert!(PANEL.contains(&format!("`{}`", OPEN_DOCUMENTS.1)));
     for (reason, expected) in [
         (LayerReason::NotThisKind, "이 파일 종류에는 없음"),
         (LayerReason::NotToml, "TOML로 읽지 못함"),
@@ -81,4 +96,14 @@ fn each_label_and_reason_has_its_contract_source() {
         };
         assert_eq!(layer_reason_text(reason), expected);
     }
+    // The two reasons that carry a name are worded in English too (S7-LANG3).
+    let LayerState::Unavailable(reason) =
+        &examples.unavailable[4].layers[CheckLayer::Bench.index()]
+    else {
+        panic!("fixture layer")
+    };
+    assert_eq!(
+        hbs_workspace::layer_reason_text_in(reason, hbs_workspace::Language::English),
+        "Could not read profile: ecu_b"
+    );
 }

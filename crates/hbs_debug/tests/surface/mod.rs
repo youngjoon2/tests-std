@@ -121,7 +121,7 @@ fn the_functions_and_tables_have_their_listed_signatures() {
     let _: fn(ReplayRow, Operation) -> ReplayCell = replay_cell;
     let _: fn(LiveState, Operation) -> LiveCell = live_cell;
     let _: &[ReplayEntry; 30] = &REPLAY_TABLE;
-    let _: &[LiveEntry; 42] = &LIVE_TABLE;
+    let _: &[LiveEntry; 48] = &LIVE_TABLE;
     let _: &[Operation] = Operation::ALL;
     let _: fn(Operation) -> &'static str = Operation::as_str;
     let _: fn(&Breakpoints) -> &[Breakpoint] = Breakpoints::entries;
@@ -237,8 +237,10 @@ fn the_values_carry_their_listed_fields() {
         LiveInput::NotUnderstood {
             raw: "state=?".to_owned(),
         },
+        LiveInput::SecondStopAccepted,
     ];
     assert_ne!(inputs[0], inputs[1]);
+    assert_ne!(inputs[1], inputs[2]);
     let request = ControlRequest {
         request: Request::StopSkippingCleanup,
         token: None,

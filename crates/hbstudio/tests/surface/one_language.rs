@@ -1,7 +1,9 @@
-//! The detector of screen text in one language only (S7-LANG2, ACC-7.5; decisions 84.5).
+//! The detector of screen text in one language only (S7-LANG2, S7-LANG3, ACC-7.5; decisions
+//! 84.5).
 //!
-//! It reads the product source (not the tests, not the `fixtures` feature) of the crates that
-//! draw this package's screens and lists every Korean literal that has no English beside it.
+//! It reads the product source (not the tests, not the `fixtures` feature) of every crate that
+//! makes screen text, the model and UI crates (`SCANNED`: every crate with gpui among its product
+//! dependencies, AGENTS 5), and lists every Korean literal that has no English beside it.
 //! A Korean literal stands beside its English when:
 //!
 //! - it is the second operand after an English literal: `("Find", "찾기")`,
@@ -10,18 +12,26 @@
 //!   `hbstudio.panel.run`;
 //! - it initializes a constant (`const NAME: T = "…";`) whose every use is such a second
 //!   operand;
-//! - it is the value of a field `name:` in braces that also set `english_name:`.
+//! - it is the value of a field `name:` in braces that also set `english_name:`, or of a field
+//!   `korean:` in braces that also set `english:` (`LocalizedText { english, korean }`).
 //!
 //! A Korean constant of any crate used without its English in a scanned crate is listed too.
 //! The detector is lexical: it does not know what is drawn. It errs towards listing, and a
 //! listed literal is made a pair, never excused.
+//!
+//! Text in no screen language (what these crates write into files, onto the wire and into
+//! records) is spelled in ASCII here, so it never holds a Hangul literal and the detector has
+//! no exception mark. The other direction, that such bytes do not follow the screen language,
+//! is held by the tests of each place that writes them with a language at hand (S7-LANG3).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// The crates whose screen text this package owns (`scope.txt`).
-const SCANNED: [&str; 9] = [
+/// The crates that make screen text: the model and UI crates and the assembly (AGENTS 5), the
+/// nine of S7-LANG2 first. `the_scanned_crates_are_the_crates_that_depend_on_gpui` keeps the
+/// list equal to the crates with gpui among their product dependencies.
+const SCANNED: [&str; 23] = [
     "hbs_ui",
     "hbs_shell",
     "hbs_view_settings",
@@ -31,6 +41,20 @@ const SCANNED: [&str; 9] = [
     "hbs_view_monitor",
     "hbs_view_welcome",
     "hbstudio",
+    "hbs_workspace",
+    "hbs_station",
+    "hbs_runs",
+    "hbs_assist",
+    "hbs_view_command",
+    "hbs_view_conversation",
+    "hbs_view_diagram",
+    "hbs_view_dut",
+    "hbs_view_explorer",
+    "hbs_view_packs",
+    "hbs_view_problems",
+    "hbs_view_results",
+    "hbs_view_review",
+    "hbs_view_steps",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,8 +417,8 @@ fn paired_before(toks: &[Token<'_>], i: usize) -> bool {
     toks[k].kind == Kind::Str && english(toks[k].text)
 }
 
-/// The token is the value of `field:` in braces that also set `english_field:` to an English
-/// literal or a name.
+/// The token is the value of `field:` in braces that also set `english_field:` (for the field
+/// `korean:`, `english:`) to an English literal or a call or name.
 fn sibling_english(toks: &[Token<'_>], i: usize) -> bool {
     let j = path_start(toks, i);
     if !(j >= 2
@@ -404,7 +428,10 @@ fn sibling_english(toks: &[Token<'_>], i: usize) -> bool {
     {
         return false;
     }
-    let field = format!("english_{}", toks[j - 2].text);
+    let field = match toks[j - 2].text {
+        "korean" => "english".to_owned(),
+        name => format!("english_{name}"),
+    };
     let mut depth = 0usize;
     let mut k = j.saturating_sub(3);
     let open = loop {
@@ -630,9 +657,10 @@ fn the_screen_crates_show_no_text_in_korean_only() {
     );
 }
 
-/// One place of the brief's table put back to its Korean-only text: the file, the paired text
-/// as it stands and the Korean-only text it had.
-const REVERTED: [(&str, &str, &str); 9] = [
+/// One place put back to its Korean-only text: the file, the paired text as it stands and the
+/// Korean-only text it had. The first nine are places of S7-LANG2's table; then one place of
+/// each crate S7-LANG3 added to `SCANNED`, in its order.
+const REVERTED: [(&str, &str, &str); 23] = [
     (
         "hbstudio/src/assembly_register.rs",
         r#"bilingual("Source", "원문")?"#,
@@ -681,14 +709,134 @@ const REVERTED: [(&str, &str, &str); 9] = [
         r#""Layout restore error: {} · Default layout","#,
         "",
     ),
+    (
+        "hbs_workspace/src/setup_write.rs",
+        r#"lang.label("Before writing", "작성 전")"#,
+        r#""작성 전""#,
+    ),
+    (
+        "hbs_station/src/monitor.rs",
+        r#"fail("No manual session limit", "수동 세션 한계 없음")"#,
+        r#"fail("수동 세션 한계 없음")"#,
+    ),
+    (
+        "hbs_runs/src/lib.rs",
+        r#"lang.label("No active run", "진행 중인 실행 없음")"#,
+        r#""진행 중인 실행 없음""#,
+    ),
+    (
+        "hbs_assist/src/display.rs",
+        r#"Caption::new("Permission", "권한")"#,
+        r#"Caption::new("권한")"#,
+    ),
+    (
+        "hbs_view_command/src/author.rs",
+        r#"lang.label("Units", "단위")"#,
+        r#""단위""#,
+    ),
+    (
+        "hbs_view_conversation/src/lib.rs",
+        r#"language.label("Base revision", "기준 판")"#,
+        r#"language.label("기준 판")"#,
+    ),
+    (
+        "hbs_view_diagram/src/timeline.rs",
+        r#""Resource from start to stop","#,
+        "",
+    ),
+    (
+        "hbs_view_dut/src/lib.rs",
+        r#".label("Unit dimension mismatch", "단위 차원이 다름")"#,
+        r#".label("단위 차원이 다름")"#,
+    ),
+    (
+        "hbs_view_explorer/src/rows.rs",
+        r#"lang.label("Based on saved contents", EXPLORER_SAVED_BYTES)"#,
+        "EXPLORER_SAVED_BYTES",
+    ),
+    (
+        "hbs_view_packs/src/lib.rs",
+        r#"lang.label("Project", "프로젝트")"#,
+        r#""프로젝트""#,
+    ),
+    (
+        "hbs_view_problems/src/labels.rs",
+        r#"(CheckLayer::Text, "Text", "텍스트")"#,
+        r#"(CheckLayer::Text, "텍스트")"#,
+    ),
+    (
+        "hbs_view_results/src/view/playback.rs",
+        r#"lang.label("Source line", "원본 줄")"#,
+        r#""원본 줄""#,
+    ),
+    (
+        "hbs_view_review/src/lib.rs",
+        r#"lang.label("the document changed", "원문이 바뀜")"#,
+        r#""원문이 바뀜""#,
+    ),
+    (
+        "hbs_view_steps/src/move_card.rs",
+        r#"lang.label("No neighboring card to move", "옮길 이웃 카드가 없음")"#,
+        r#""옮길 이웃 카드가 없음""#,
+    ),
 ];
 
-/// Catches a detector that does not see a place of the brief's table put back to Korean only:
-/// with each reverted text alone in an otherwise unchanged tree, the crate of that file has a
-/// listed line (the literal itself, or a use of the constant it now initializes).
+/// Catches a list of scanned crates that falls behind the crates that make screen text: a crate
+/// with gpui among its product dependencies (a model or UI crate, AGENTS 5) that is not in
+/// `SCANNED`, or a listed crate that has none.
+#[test]
+fn the_scanned_crates_are_the_crates_that_depend_on_gpui() {
+    let mut screen: Vec<String> = std::fs::read_dir(crates_dir())
+        .expect("the crates folder")
+        .map(|entry| entry.expect("a crate folder").path())
+        .filter(|path| path.join("src").is_dir())
+        .filter(|path| {
+            let manifest = std::fs::read_to_string(path.join("Cargo.toml"))
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            product_dependencies(&manifest).contains(&"gpui")
+        })
+        .filter_map(|path| path.file_name().and_then(|n| n.to_str()).map(str::to_owned))
+        .collect();
+    screen.sort();
+    let mut scanned: Vec<String> = SCANNED.iter().map(|name| (*name).to_owned()).collect();
+    scanned.sort();
+    assert_eq!(scanned, screen);
+}
+
+/// The names of the `[dependencies]` table of a manifest: the keys of its lines, before `.` or
+/// ` ` or `=`.
+fn product_dependencies(manifest: &str) -> Vec<&str> {
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == "[dependencies]";
+            continue;
+        }
+        if !inside || line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let end = line.find(['.', ' ', '=']).unwrap_or(line.len());
+        out.push(&line[..end]);
+    }
+    out
+}
+
+/// Catches a detector that does not see a place put back to Korean only, in every crate it
+/// scans for S7-LANG2 or S7-LANG3: with each reverted text alone in an otherwise unchanged tree,
+/// the crate of that file has a listed line (the literal itself, or a use of the constant it now
+/// initializes). Every crate S7-LANG3 added has its place here.
 #[test]
 fn the_detector_lists_a_table_place_put_back_to_korean_only() {
     let tree = tree();
+    for added in &SCANNED[9..] {
+        assert!(
+            REVERTED
+                .iter()
+                .any(|(file, _, _)| file.split('/').next() == Some(*added)),
+            "{added} has no place put back to Korean only"
+        );
+    }
     for (file, paired, reverted) in REVERTED {
         let (crate_name, source) = tree
             .scanned
@@ -727,7 +875,7 @@ fn the_detector_lists_a_table_place_put_back_to_korean_only() {
 #[test]
 fn the_detector_reads_pairs_ids_tests_and_fields() {
     let korean = HashSet::from(["NAME_KO".to_owned()]);
-    let cases: [(&str, usize); 12] = [
+    let cases: [(&str, usize); 15] = [
         (r#"fn f() { label("Find", "찾기"); }"#, 0),
         (r#"fn f() { label("찾기"); }"#, 1),
         (
@@ -754,6 +902,15 @@ fn the_detector_reads_pairs_ids_tests_and_fields() {
             0,
         ),
         (r#"#[cfg(test)] mod tests { fn t() { show("시험"); } }"#, 0),
+        (
+            r#"fn f() { LocalizedText { english: "Saved".into(), korean: "저장됨".into() }; }"#,
+            0,
+        ),
+        (
+            r#"fn f() { LocalizedText { korean: "저장됨".into() }; }"#,
+            1,
+        ),
+        (r#"fn f() { S { title: "실행", korean: "끝".into() }; }"#, 2),
         ("fn f() { let c = '가'; let s = r#\"원문\"#; }", 2),
     ];
     for (code, listed) in cases {

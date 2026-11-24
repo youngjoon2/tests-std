@@ -13,16 +13,22 @@ pub enum MarkKind {
     HoldMark,
     ResourceLane,
 }
-/// Each representation copies the row of ux §6 that defines it.
+/// The target of each mark in English and Korean: the Korean is the target column of the row
+/// of ux §6 that defines the mark. The engine keywords (`always`, `never`, `for`) are the same in
+/// both languages.
 pub const TIMELINE: [(MarkKind, &str, &str); 8] = [
-    (MarkKind::ActionTick, "동작", "눈금"),
-    (MarkKind::WaitGap, "대기", "간격"),
-    (MarkKind::WindowBar, "창", "막대. 시작 지연을 함께 그린다"),
-    (MarkKind::Delay, "창", "막대. 시작 지연을 함께 그린다"),
-    (MarkKind::AlwaysBand, "always", "띠"),
-    (MarkKind::NeverHatch, "never", "빗금"),
-    (MarkKind::HoldMark, "for", "유지 표식"),
-    (MarkKind::ResourceLane, "start부터 stop까지의 자원", "레인"),
+    (MarkKind::ActionTick, "Action", "동작"),
+    (MarkKind::WaitGap, "Wait", "대기"),
+    (MarkKind::WindowBar, "Window", "창"),
+    (MarkKind::Delay, "Window", "창"),
+    (MarkKind::AlwaysBand, "always", "always"),
+    (MarkKind::NeverHatch, "never", "never"),
+    (MarkKind::HoldMark, "for", "for"),
+    (
+        MarkKind::ResourceLane,
+        "Resource from start to stop",
+        "start부터 stop까지의 자원",
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +49,8 @@ impl PlanAnchor {
             Self::ConditionStart => Common::Condition,
         }
     }
-    pub fn text(self) -> &'static str {
-        self.shared().label()
+    pub fn text(self, lang: hbs_ui::UiLanguage) -> &'static str {
+        self.shared().label_in(crate::model_language(lang))
     }
 }
 
@@ -56,10 +62,12 @@ pub struct PlanInterval {
     pub length: Length,
 }
 impl PlanInterval {
-    pub const fn position(&self) -> &'static str {
-        PLAN_POSITION
+    /// The position word of every plan interval, `계획`, from its declared pair.
+    pub fn position(&self, lang: hbs_ui::UiLanguage) -> &'static str {
+        PLAN_POSITION.label_with(lang.labels())
     }
-    pub const fn clock(&self) -> &'static str {
-        PLAN_CLOCK
+    /// The clock name of every plan interval, `상대`.
+    pub fn clock(&self, lang: hbs_ui::UiLanguage) -> &'static str {
+        lang.label(PLAN_CLOCK.english, PLAN_CLOCK.korean)
     }
 }

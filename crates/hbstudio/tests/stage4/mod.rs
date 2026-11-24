@@ -156,6 +156,18 @@ fn the_welcome_project_refuses_an_existing_destination_without_changing_edited_f
     assert_eq!(project.root, root.join("hbstudio-example"));
     fs::write(&project.document, b"# edited by the user").unwrap();
     assert!(hbs_workspace::create_welcome_example(&root).is_err());
+    // The refusal of a relative folder is worded in both languages (S7-LANG3).
+    let Err(relative) = hbs_workspace::create_welcome_example(Path::new("relative")) else {
+        panic!("a relative folder was accepted")
+    };
+    assert_eq!(
+        [
+            hbs_workspace::Language::English,
+            hbs_workspace::Language::Korean
+        ]
+        .map(|lang| relative.text(lang).to_owned()),
+        ["An absolute folder path is required", "절대 폴더 경로 필요"]
+    );
     assert_eq!(fs::read(project.document).unwrap(), b"# edited by the user");
     assert_eq!(fs::read_dir(project.root).unwrap().count(), 4);
 }

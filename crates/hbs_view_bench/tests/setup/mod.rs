@@ -225,6 +225,74 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     );
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
     assert!(peer.next_call().is_none());
+
+    // The bytes the wizard writes do not follow the screen language (ADR 0037 A.5): the two
+    // texts of one setup composed in English and in Korean are the written files, byte for byte.
+    v.update(|_, cx| {
+        wizard.update(cx, |s, cx| {
+            let setup = hbs_workspace::BenchSetup {
+                dut: hbs_schema::Name::new("board").unwrap(),
+                bench: hbs_schema::Name::new("desk").unwrap(),
+                devices: s.devices.clone(),
+                roles: s.roles.clone(),
+            };
+            let ready = s.ready(cx).unwrap();
+            for language in [
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
+            ] {
+                let texts = setup.compose(&ready, language).unwrap();
+                assert_eq!(
+                    (
+                        texts.dut_file.as_bytes(),
+                        texts.dut.as_bytes(),
+                        texts.bench_file.as_bytes(),
+                        texts.bench.as_bytes()
+                    ),
+                    (
+                        b"board.dut.toml".as_slice(),
+                        dut.as_bytes(),
+                        b"desk.bench.toml".as_slice(),
+                        bench.as_bytes()
+                    ),
+                    "{language:?}"
+                );
+            }
+        })
+    });
+
+    // The two files' save states are drawn in the window's language and follow a change of it
+    // (S7-LANG3; `저장됨` is the declared pair of `Saved`, `ux.md` 3).
+    let look = v.update(|_, cx| wizard.read(cx).look.clone());
+    for (lang, saved, other) in [
+        (hbs_ui::UiLanguage::Korean, "저장됨", "Saved"),
+        (hbs_ui::UiLanguage::English, "Saved", "저장됨"),
+    ] {
+        v.update(|_, cx| look.update(cx, |a, cx| a.set_language(lang, cx)));
+        v.run_until_parked();
+        v.update(|w, cx| w.draw(cx).clear(cx));
+        let states = |word: &str| {
+            format!(
+                "{} · {word}\n{} · {word}",
+                folder.join("board.dut.toml").display(),
+                folder.join("desk.bench.toml").display()
+            )
+        };
+        let painted = |v: &mut VisualTestContext, text: &str| {
+            let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+            v.debug_bounds(selector).is_some()
+        };
+        assert!(
+            painted(&mut v, &states(saved)),
+            "{lang:?} {}",
+            states(saved)
+        );
+        assert!(
+            !painted(&mut v, &states(other)),
+            "{lang:?} {}",
+            states(other)
+        );
+    }
 }
 #[gpui::test]
 fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut TestAppContext) {
@@ -247,7 +315,16 @@ fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut
     });
     writer.update(cx, |w, cx| w.begin(cx));
     cx.run_until_parked();
-    assert!(writer.read_with(cx, |w, _| w.states()[1].1.contains("저장 실패")));
+    // A failed save names its cause in each language; the path is the file's own.
+    let failed = writer.read_with(cx, |w, _| {
+        [
+            hbs_workspace::Language::English,
+            hbs_workspace::Language::Korean,
+        ]
+        .map(|language| w.states_in(language)[1].1.clone())
+    });
+    assert!(failed[0].starts_with("Save failed · "), "{}", failed[0]);
+    assert!(failed[1].starts_with("저장 실패 · "), "{}", failed[1]);
     assert_eq!(fs::read(&bench).unwrap(), b"foreign");
     assert!(!root.join("board.dut.toml").exists());
     assert!(writer.read_with(cx, |w, _| w.can_retry()));

@@ -3,13 +3,7 @@ use super::{BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase, Known};
 use std::borrow::Cow;
 
 pub trait StatusWord {
-    fn word(&self) -> &'static str {
-        self.word_in(|_, ko| ko)
-    }
     fn word_in(&self, lang: hbs_engine_client::BenchLabels) -> &'static str;
-}
-pub fn status_text<T: StatusWord>(state: &Known<T>) -> Cow<'static, str> {
-    status_text_in(|_, ko| ko, state)
 }
 pub fn status_text_in<T: StatusWord>(
     lang: hbs_engine_client::BenchLabels,
@@ -100,11 +94,21 @@ mod tests {
     #[test]
     fn four_axes_match_the_independent_display_vocabulary_and_preserve_unknown_values() {
         let fixture = include_str!("../../../fixtures/s4/bench/status-words.txt");
+        let korean: hbs_engine_client::BenchLabels = |_, ko| ko;
         let expected = [
-            ("bench", BenchPhase::ALL.map(|v| v.word()).to_vec()),
-            ("device", DevicePhase::ALL.map(|v| v.word()).to_vec()),
-            ("identity", DeviceIdentity::ALL.map(|v| v.word()).to_vec()),
-            ("channel", ChannelOutcome::ALL.map(|v| v.word()).to_vec()),
+            ("bench", BenchPhase::ALL.map(|v| v.word_in(korean)).to_vec()),
+            (
+                "device",
+                DevicePhase::ALL.map(|v| v.word_in(korean)).to_vec(),
+            ),
+            (
+                "identity",
+                DeviceIdentity::ALL.map(|v| v.word_in(korean)).to_vec(),
+            ),
+            (
+                "channel",
+                ChannelOutcome::ALL.map(|v| v.word_in(korean)).to_vec(),
+            ),
         ];
         let mut lines = fixture.lines();
         assert_eq!(lines.next(), Some("hbs-bench-status 1"));
@@ -115,6 +119,13 @@ mod tests {
         }
         assert_eq!(lines.next(), None);
         let value: Known<DevicePhase> = Known::Unrecognized("example-new-phase".into());
-        assert_eq!(status_text(&value), "이 버전이 모르는 값 example-new-phase");
+        assert_eq!(
+            status_text_in(korean, &value),
+            "이 버전이 모르는 값 example-new-phase"
+        );
+        assert_eq!(
+            status_text_in(|en, _| en, &value),
+            "Value unknown to this version example-new-phase"
+        );
     }
 }

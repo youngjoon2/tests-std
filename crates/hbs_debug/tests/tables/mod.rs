@@ -133,14 +133,17 @@ fn continue_is_sent_from_a_halt_and_pause_while_running() {
 }
 
 /// Stop can always be done but in an ended run, where it answers `already-ended` and is not
-/// dropped (S3-C decisions 8.6). The second stop, a stop while a stop is requested, skips
-/// cleanup (ux 7). A table that refuses Stop in `unknown`, or answers nothing in `ended`, fails.
+/// dropped (S3-C decisions 8.6), and once the engine accepted the second stop, where it answers
+/// `stop-already-requested` (decisions 93.3). The second stop, a stop while a stop is requested,
+/// skips cleanup (ux 7). A table that refuses Stop in `unknown`, answers nothing in `ended`, or
+/// offers a stop in `skipping-cleanup`, fails.
 #[test]
-fn stop_is_sent_in_every_state_but_an_ended_run() {
+fn stop_is_sent_in_every_state_but_an_ended_run_and_after_the_second_stop() {
     for state in LiveState::ALL {
         let cell = live_cell(*state, Operation::Stop);
         let expected = match state {
             LiveState::Ended => LiveCell::Unavailable(Unavailable::AlreadyEnded),
+            LiveState::SkippingCleanup => LiveCell::Unavailable(Unavailable::StopAlreadyRequested),
             LiveState::StopRequested => LiveCell::Send(Request::StopSkippingCleanup),
             _ => LiveCell::Send(Request::Stop),
         };
@@ -165,16 +168,19 @@ fn an_unknown_state_allows_only_stop() {
     }
 }
 
-/// While a stop is requested, nothing but the second stop is done; an ended run does nothing.
+/// While a stop is requested, nothing but the second stop is done, and after the second stop
+/// nothing is; an ended run does nothing.
 #[test]
 fn a_requested_stop_and_an_ended_run_refuse_the_rest() {
     for operation in Operation::ALL {
         if *operation != Operation::Stop {
-            assert_eq!(
-                live_cell(LiveState::StopRequested, *operation),
-                LiveCell::Unavailable(Unavailable::StopRequested),
-                "{operation:?}"
-            );
+            for state in [LiveState::StopRequested, LiveState::SkippingCleanup] {
+                assert_eq!(
+                    live_cell(state, *operation),
+                    LiveCell::Unavailable(Unavailable::StopRequested),
+                    "{state:?} {operation:?}"
+                );
+            }
         }
         assert_eq!(
             live_cell(LiveState::Ended, *operation),
@@ -300,6 +306,7 @@ fn every_reason_and_arrival_has_its_table() {
         Unavailable::AlreadyHalted,
         Unavailable::StopRequested,
         Unavailable::StateUnknown,
+        Unavailable::StopAlreadyRequested,
     ];
     let in_replay = |why: Unavailable| {
         REPLAY_TABLE

@@ -23,7 +23,7 @@ fn show(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>, record: Run
             r.show(Path::new("C:/example/run").into(), Arc::new(record), w, cx)
         })
     })
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         v.update(|_, cx| view
             .read(cx)

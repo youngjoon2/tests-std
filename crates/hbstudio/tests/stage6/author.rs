@@ -51,17 +51,32 @@ fn input(h: &mut AppHarness, value: &str) {
     }
     key(h, "enter");
 }
+/// The palette title of the structure editor in English and in Korean.
+const EDIT_STRUCTURE: [&str; 2] = ["Scenario: Edit structure", "시나리오: 구조 편집"];
 fn menu(h: &mut AppHarness, doc: DocumentId, line: usize) {
+    menu_titled(h, doc, line, EDIT_STRUCTURE[0]);
+}
+fn menu_titled(h: &mut AppHarness, doc: DocumentId, line: usize, title: &str) {
     scenario::focus_view(h, doc);
     key(h, "ctrl-home");
     for _ in 0..line {
         key(h, "down");
     }
-    scenario::run_title(h, "Scenario: Edit structure");
+    scenario::run_title(h, title);
     h.settle();
 }
 fn begin(h: &mut AppHarness, doc: DocumentId, line: usize, place: &str, which: &str) {
-    menu(h, doc, line);
+    begin_titled(h, doc, line, EDIT_STRUCTURE[0], place, which);
+}
+fn begin_titled(
+    h: &mut AppHarness,
+    doc: DocumentId,
+    line: usize,
+    title: &str,
+    place: &str,
+    which: &str,
+) {
+    menu_titled(h, doc, line, title);
     select(h, place);
     select(h, which);
 }
@@ -296,6 +311,74 @@ async fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(
         &s.snapshot().session,
         hbs_station::SessionState::Ended(hbs_station::SessionEnd::Exited { code: 0 })
     )));
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches typing-free authoring whose written bytes follow the screen language (ADR 0037 A.5
+/// and B.2; S7-LANG3): the keyboard scenario of the test above, chosen with the Korean words of
+/// the structure editor in the Korean screen, writes the same hand-written scenario byte for
+/// byte. The declarations, the roles and the typed values are spellings, the same in both
+/// languages.
+#[gpui::test]
+fn keyboard_authoring_in_the_korean_screen_writes_the_same_bytes(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("empty-author-ko");
+    let inputs = crate::support::engine::install(&scratch);
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let empty = scratch.root().join("empty-project");
+    fs::create_dir(&empty).unwrap();
+    let path = empty.join("scenario.hbt");
+    let choice = path.clone();
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    h.update(|a, cx| a.open_folder(&empty, cx)).unwrap();
+    h.settle();
+    let shell = scenario::shell(&h);
+    h.main_window()
+        .update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.run_command(hbstudio::COMMAND_NEW_DOCUMENT, w, cx)
+            })
+        })
+        .unwrap();
+    h.settle();
+    h.cx.simulate_new_path_selection(move |_| Some(choice));
+    h.settle();
+    let docs = h.read(|a, _| a.models().documents().clone());
+    let doc = docs.read_with(&h.cx, |d, _| d.ids()[0]);
+    let bytes = |h: &AppHarness| {
+        docs.read_with(&h.cx, |d, _| {
+            d.snapshot(doc).unwrap().text.as_bytes().to_vec()
+        })
+    };
+    let title = EDIT_STRUCTURE[1];
+    begin_titled(&mut h, doc, 0, title, "파일에 추가", "uses");
+    select(&mut h, "supply");
+    input(&mut h, "main");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 0, title, "뒤에 추가", "test");
+    input(&mut h, "Example");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 1, title, "블록 안에 추가", "setup");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 2, title, "블록 안에 추가", "main.off");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 2, title, "뒤에 추가", "step");
+    input(&mut h, "Apply");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 4, title, "블록 안에 추가", "main.set");
+    input(&mut h, "5V");
+    input(&mut h, "1A");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 5, title, "뒤에 추가", "wait");
+    input(&mut h, "2 ms");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 4, title, "뒤에 추가", "teardown");
+    apply(&mut h);
+    begin_titled(&mut h, doc, 7, title, "블록 안에 추가", "main.off");
+    apply(&mut h);
+    let expected = include_bytes!("../../../../fixtures/s6/author/scenario.hbt");
+    assert_eq!(bytes(&h), expected);
     drop(h);
     scratch.finish();
 }

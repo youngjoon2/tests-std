@@ -299,6 +299,11 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     .await;
     assert_eq!(skipping.phase, Phase::StopRequested);
     assert_eq!(skipping.stops, AcceptedStops::SkippingCleanup);
+    assert_eq!(
+        skipping.debug_action(DebugCommand::Stop),
+        Err(debug::DebugUnavailable::StopAlreadyRequested),
+        "the table offers no stop after the accepted second stop (S3-C decisions 93.3)"
+    );
     for operation in [DebugOperation::Stop, DebugOperation::Continue] {
         assert_eq!(
             service

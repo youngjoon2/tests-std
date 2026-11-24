@@ -1,22 +1,38 @@
 use hbs_plan::{Length, LengthUnknown, WindowAnchor};
 use hbs_schema::Nanos;
+use hbs_ui::UiLanguage;
 use hbs_view_diagram::{
     MarkKind::*, PLAN_CLOCK, PLAN_POSITION, PlanAnchor, PlanInterval, TIMELINE,
 };
 const UX: &str = include_str!("../../../../docs/spec/ux.md");
+/// The representation of each mark's Korean target in the table of ux §6, by hand.
+const REPRESENTATIONS: [(&str, &str); 8] = [
+    ("동작", "눈금"),
+    ("대기", "간격"),
+    ("창", "막대. 시작 지연을 함께 그린다"),
+    ("창", "막대. 시작 지연을 함께 그린다"),
+    ("always", "띠"),
+    ("never", "빗금"),
+    ("for", "유지 표식"),
+    ("start부터 stop까지의 자원", "레인"),
+];
 #[test]
-fn every_timeline_mark_matches_its_hand_written_representation() {
+fn every_timeline_mark_matches_its_hand_written_targets() {
     assert_eq!(
         TIMELINE,
         [
-            (ActionTick, "동작", "눈금"),
-            (WaitGap, "대기", "간격"),
-            (WindowBar, "창", "막대. 시작 지연을 함께 그린다"),
-            (Delay, "창", "막대. 시작 지연을 함께 그린다"),
-            (AlwaysBand, "always", "띠"),
-            (NeverHatch, "never", "빗금"),
-            (HoldMark, "for", "유지 표식"),
-            (ResourceLane, "start부터 stop까지의 자원", "레인")
+            (ActionTick, "Action", "동작"),
+            (WaitGap, "Wait", "대기"),
+            (WindowBar, "Window", "창"),
+            (Delay, "Window", "창"),
+            (AlwaysBand, "always", "always"),
+            (NeverHatch, "never", "never"),
+            (HoldMark, "for", "for"),
+            (
+                ResourceLane,
+                "Resource from start to stop",
+                "start부터 stop까지의 자원"
+            )
         ]
     );
 }
@@ -29,7 +45,8 @@ fn marker_rows_and_plan_clock_are_grounded_in_ux() {
         .split("## 7. ")
         .next()
         .unwrap_or_default();
-    for (_, target, form) in TIMELINE {
+    for ((_, _, target), (copied, form)) in TIMELINE.into_iter().zip(REPRESENTATIONS) {
+        assert_eq!(target, copied);
         assert!(
             timeline
                 .replace('`', "")
@@ -44,7 +61,11 @@ fn marker_rows_and_plan_clock_are_grounded_in_ux() {
         .split("## 4. ")
         .next()
         .unwrap_or_default();
-    assert!(terms.contains(PLAN_POSITION) && terms.contains(PLAN_CLOCK));
+    assert_eq!(
+        (PLAN_POSITION.phrase().korean, PLAN_CLOCK.korean),
+        ("계획", "상대")
+    );
+    assert!(terms.contains("| 위치 | 계획 / ") && terms.contains("상대"));
 }
 #[test]
 fn every_planned_length_keeps_its_anchor_and_relative_clock() {
@@ -64,11 +85,18 @@ fn every_planned_length_keeps_its_anchor_and_relative_clock() {
             let interval = PlanInterval { anchor, length };
             assert_eq!(
                 (
-                    interval.position(),
-                    interval.clock(),
-                    interval.anchor.text()
+                    interval.position(UiLanguage::Korean),
+                    interval.clock(UiLanguage::Korean),
+                    interval.anchor.text(UiLanguage::Korean)
                 ),
                 ("계획", "상대", label)
+            );
+            assert_eq!(
+                (
+                    interval.position(UiLanguage::English),
+                    interval.clock(UiLanguage::English)
+                ),
+                ("Plan", "Relative")
             );
             assert_eq!(interval.length, length);
         }

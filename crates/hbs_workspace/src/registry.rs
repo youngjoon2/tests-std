@@ -799,7 +799,8 @@ fn apply_trust(
         let version = hbs_bench::Version::parse(&manifest.version).ok_or_else(|| {
             crate::StoreError::Format {
                 file: root.as_path().to_path_buf(),
-                detail: format!("팩 {}의 판 {}", manifest.id.as_str(), manifest.version),
+                // The values as the pack wrote them, like the other format details.
+                detail: format!("{}: {}", manifest.id.as_str(), manifest.version),
                 excerpt: None,
             }
         })?;

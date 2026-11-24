@@ -70,6 +70,20 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
         form.edit(0, "10").unwrap_err(),
         "설정 값 거부 · 10 · 범위 밖 · 1 .. 9"
     );
+    // The same form in English: its refusal is worded in English, and the bytes an edit writes
+    // into the bench file are the same in both languages (ADR 0037 A.5, S7-LANG3).
+    let english = BenchForm::from_schemas(
+        crate::Language::English,
+        doc.clone(),
+        hbs_catalog::Generation(5),
+        &drivers,
+        &UnitTable::product(),
+    )
+    .unwrap();
+    assert_eq!(
+        english.edit(0, "10").unwrap_err(),
+        "Setting rejected · 10 · Outside range · 1 .. 9"
+    );
     for (index, value, expected) in [
         (0, "7", bytes.replace("gain = 2", "gain = 7")),
         (
@@ -79,6 +93,7 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
         ),
     ] {
         let patch = form.edit(index, value).unwrap();
+        assert_eq!(english.edit(index, value).unwrap(), patch, "{value}");
         let mut text = TextBuffer::new((*doc.text).clone());
         text.apply(&[patch]).unwrap();
         assert_eq!(text.snapshot().as_bytes(), expected.as_bytes());

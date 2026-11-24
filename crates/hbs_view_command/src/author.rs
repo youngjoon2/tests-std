@@ -163,11 +163,10 @@ impl AuthorDialog {
             .map(|c| Row {
                 label: c.label.clone(),
                 reason: c.disabled.as_ref().map(|why| {
-                    let reason = author_reason(why, lang);
-                    match lang {
-                        UiLanguage::English => format!("Unavailable ({reason})"),
-                        UiLanguage::Korean => format!("쓸 수 없음({reason})"),
-                    }
+                    hbs_schema::language::unavailable(
+                        crate::model_language(lang),
+                        &author_reason(why, lang),
+                    )
                 }),
             })
             .collect();
@@ -538,9 +537,17 @@ impl Render for AuthorDialog {
                 if let hbs_workspace::AuthorValue::Typed(ty) = &f.kind {
                     ui = ui.child(ty.declaration(self.source.units()));
                 }
+                let range = f.range.as_ref().map(|(lo, hi)| {
+                    let model = crate::model_language(lang);
+                    format!(
+                        "{} … {}",
+                        hbs_workspace::value_text_in(lo, model),
+                        hbs_workspace::value_text_in(hi, model)
+                    )
+                });
                 for (label, value) in [
                     (lang.label("Units", "단위"), f.units.as_ref()),
-                    (lang.label("Range", "범위"), f.range.as_ref()),
+                    (lang.label("Range", "범위"), range.as_ref()),
                 ] {
                     if let Some(value) = value {
                         ui = ui.child(format!("{label} · {value}"));

@@ -386,8 +386,8 @@ fn refusal_text(lang: crate::Language, reason: &hbs_plan::ValueRefusal) -> Strin
             lang,
             "Outside range · {} .. {}",
             "범위 밖 · {} .. {}",
-            crate::value_text(&range.0),
-            crate::value_text(&range.1)
+            crate::value_text_in(&range.0, lang),
+            crate::value_text_in(&range.1, lang)
         ),
         hbs_plan::ValueRefusal::Incomparable => lang
             .label(

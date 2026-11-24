@@ -118,7 +118,8 @@ impl Assembly {
                             cx,
                         );
                     } else {
-                        this.finish_bench_close(Err(e.to_string()), cx);
+                        let lang = crate::text::model_language(this.parts.look().language);
+                        this.finish_bench_close(Err(e.message_in(lang)), cx);
                     }
                 }
             }),

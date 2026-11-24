@@ -19,8 +19,8 @@ use hbs_workspace::{
     Analysis, AnalysisEvent, AnalysisKey, DerivedState, DocumentAnalysis, DocumentEvent,
     DocumentId, Documents, Navigator, NavigatorEvent, Now, SelectionSnapshot, ViewTag,
 };
+use std::sync::Arc;
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
-use std::{fmt, sync::Arc};
 
 #[derive(Clone)]
 pub struct DiagramServices {
@@ -90,13 +90,6 @@ pub struct DiagramFrame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiagramError {
     Unavailable(SharedString),
-}
-impl fmt::Display for DiagramError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
-        }
-    }
 }
 
 pub struct DiagramView {

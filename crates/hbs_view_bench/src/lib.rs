@@ -291,7 +291,14 @@ impl BenchPanel {
         self.detail = snapshot
             .error
             .as_deref()
-            .map(|fault| fault.description().into())
+            .map(|fault| {
+                fault
+                    .description_in(lang.select(
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ))
+                    .into()
+            })
             .or_else(|| {
                 report.and_then(|r| r.detail.as_deref()).map(|reason| {
                     hbs_station::bench_reason_in(crate::bench_labels(lang), reason).into()
@@ -490,6 +497,13 @@ impl Render for BenchPanel {
 #[path = "../tests/panel/mod.rs"]
 mod tests;
 
+/// The language of the model's and the station's texts for the window's language.
+pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
+    lang.select(
+        hbs_workspace::Language::English,
+        hbs_workspace::Language::Korean,
+    )
+}
 fn bench_labels(lang: hbs_ui::UiLanguage) -> hbs_station::BenchLabels {
     match lang {
         hbs_ui::UiLanguage::English => |en, _| en,

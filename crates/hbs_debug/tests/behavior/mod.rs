@@ -262,7 +262,9 @@ fn every_live_cell_uses_the_observed_state_and_token_only() {
                     LiveState::AtBreakpoint => Some(RunState::AtBreakpoint),
                     LiveState::Paused => Some(RunState::Paused),
                     LiveState::AtFailure => Some(RunState::AtFailure),
-                    LiveState::StopRequested => Some(RunState::StopRequested),
+                    LiveState::StopRequested | LiveState::SkippingCleanup => {
+                        Some(RunState::StopRequested)
+                    }
                     LiveState::Ended => Some(RunState::Ended),
                     LiveState::Unknown => None,
                 };
@@ -273,6 +275,9 @@ fn every_live_cell_uses_the_observed_state_and_token_only() {
                         token,
                         at: None,
                     }));
+                }
+                if state == LiveState::SkippingCleanup {
+                    live.observe(LiveInput::SecondStopAccepted);
                 }
                 let request = match operation {
                     Operation::Continue => Request::Continue,
@@ -297,6 +302,10 @@ fn every_live_cell_uses_the_observed_state_and_token_only() {
                         Ok(Request::StopSkippingCleanup)
                     }
                     LiveState::StopRequested => Err(Unavailable::StopRequested),
+                    LiveState::SkippingCleanup if operation == Operation::Stop => {
+                        Err(Unavailable::StopAlreadyRequested)
+                    }
+                    LiveState::SkippingCleanup => Err(Unavailable::StopRequested),
                     LiveState::Ended => Err(Unavailable::AlreadyEnded),
                     LiveState::Unknown if operation != Operation::Stop => {
                         Err(Unavailable::StateUnknown)
@@ -322,6 +331,83 @@ fn every_live_cell_uses_the_observed_state_and_token_only() {
             }
         }
     }
+}
+
+/// Once the engine accepted the second stop the mirror offers no stop and no other operation
+/// until the run ends, whatever else is reported (S3-C decisions 93.3); before that the second
+/// stop is offered once the mirror saw `stop-requested`. A mirror that forgets the acceptance on
+/// the next report, offers the second stop again, or wakes an ended run, fails here.
+#[test]
+fn after_the_accepted_second_stop_no_stop_is_offered_until_the_run_ends() {
+    let plan = hbs_plan::fixtures::runnable_suite();
+    let start = || {
+        Live::start(
+            Arc::new(plan.clone()),
+            basis(),
+            Source::Simulated,
+            ClockName::Virtual,
+        )
+        .expect("hand plan")
+    };
+    let report = |state, token: u64| {
+        LiveInput::State(StateReport {
+            state,
+            token: Some(GuardToken::new(token)),
+            at: None,
+        })
+    };
+    let mut live = start();
+    live.observe(report(RunState::StopRequested, 2));
+    assert_eq!(
+        live.request(Operation::Stop),
+        Ok(ControlRequest {
+            request: Request::StopSkippingCleanup,
+            token: Some(GuardToken::new(2))
+        })
+    );
+    live.observe(LiveInput::SecondStopAccepted);
+    assert_eq!(live.state(), LiveState::SkippingCleanup);
+    assert_eq!(live.token(), Some(GuardToken::new(2)));
+    for (input, token) in [
+        (report(RunState::StopRequested, 3), Some(3)),
+        (report(RunState::Running, 4), Some(4)),
+        (
+            LiveInput::NotUnderstood {
+                raw: "state:future(raw)".into(),
+            },
+            Some(4),
+        ),
+    ] {
+        live.observe(input);
+        assert_eq!(live.state(), LiveState::SkippingCleanup);
+        assert_eq!(live.token(), token.map(GuardToken::new));
+        assert_eq!(
+            live.request(Operation::Stop),
+            Err(Unavailable::StopAlreadyRequested)
+        );
+        assert_eq!(
+            live.request(Operation::Continue),
+            Err(Unavailable::StopRequested)
+        );
+    }
+    assert_eq!(live.unread(), Some("state:future(raw)"));
+    live.observe(report(RunState::Ended, 5));
+    assert_eq!(live.state(), LiveState::Ended);
+    assert_eq!(
+        live.request(Operation::Stop),
+        Err(Unavailable::AlreadyEnded)
+    );
+    live.observe(LiveInput::SecondStopAccepted);
+    assert_eq!(live.state(), LiveState::Ended);
+
+    // A mirror that never saw the acceptance keeps offering the second stop.
+    let mut live = start();
+    live.observe(report(RunState::StopRequested, 2));
+    live.observe(report(RunState::StopRequested, 3));
+    assert_eq!(
+        live.request(Operation::Stop).map(|r| r.request),
+        Ok(Request::StopSkippingCleanup)
+    );
 }
 
 #[test]

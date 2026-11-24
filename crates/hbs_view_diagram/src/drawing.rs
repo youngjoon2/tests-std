@@ -20,21 +20,13 @@ pub(crate) fn mark_label(
     stop_line: Option<u32>,
 ) -> String {
     let kind = mark.kind;
-    let word = match lang {
-        hbs_ui::UiLanguage::Korean => TIMELINE
-            .iter()
-            .find_map(|(k, name, _)| (*k == kind).then_some(*name))
-            .unwrap_or("이 버전이 모르는 값"),
-        hbs_ui::UiLanguage::English => match kind {
-            MarkKind::ActionTick => "Action",
-            MarkKind::WaitGap => "Wait",
-            MarkKind::WindowBar | MarkKind::Delay => "Window",
-            MarkKind::AlwaysBand => "always",
-            MarkKind::NeverHatch => "never",
-            MarkKind::HoldMark => "for",
-            MarkKind::ResourceLane => "Resource from start to stop",
-        },
-    };
+    // Every kind has its row: the table holds all eight.
+    let word = TIMELINE
+        .iter()
+        .find_map(|&(k, english, korean)| (k == kind).then(|| lang.label(english, korean)))
+        .unwrap_or_else(|| {
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
+        });
     let mut label = match kind {
         MarkKind::Delay => lang.label("Window start delay", "창 시작 지연").to_owned(),
         _ => word.to_owned(),
@@ -47,8 +39,8 @@ pub(crate) fn mark_label(
             lang,
             " · {} · {} · Anchor {} (start) · Slot {} · {}",
             " · {} · {} · 기준 {} (start) · 슬롯 {} · {}",
-            lang.label("Plan", crate::PLAN_POSITION),
-            lang.label("Relative", crate::PLAN_CLOCK),
+            crate::PLAN_POSITION.label_with(lang.labels()),
+            lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean),
             hbs_workspace::PlanAnchor::Action.label_in(crate::model_language(lang)),
             slot.0,
             match end {
@@ -148,6 +140,6 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
         .items_center()
         .gap(px(style.metrics.space()))
         .child(glyph)
-        .child(mark.label.to_string())
+        .child(hbs_ui::painted_text(mark.label.clone()))
         .into_any_element()
 }

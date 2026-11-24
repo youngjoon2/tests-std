@@ -11,10 +11,6 @@ pub enum PlanAnchor {
     WindowStart,
 }
 impl PlanAnchor {
-    pub fn label(self) -> &'static str {
-        let lang = hbs_schema::language::Language::Korean;
-        self.label_in(lang)
-    }
     pub fn label_in(self, lang: hbs_schema::language::Language) -> &'static str {
         match self {
             Self::Action => hbs_schema::language::StatusWord::ActionCommand.text(lang),
@@ -24,10 +20,6 @@ impl PlanAnchor {
             Self::WindowStart => hbs_schema::language::StatusWord::WindowStart.text(lang),
         }
     }
-}
-pub fn plan_length_text(value: Length) -> String {
-    let lang = hbs_schema::language::Language::Korean;
-    plan_length_text_in(value, lang)
 }
 pub fn plan_length_text_in(value: Length, lang: hbs_schema::language::Language) -> String {
     match value {
@@ -53,13 +45,12 @@ pub fn plan_length_text_in(value: Length, lang: hbs_schema::language::Language) 
         }
     }
 }
-pub const PLAN_POSITION: &str = "계획";
-pub const PLAN_CLOCK: &str = "상대";
+/// The position word of every plan interval: the declared pair of `계획` (`ux.md` 3, decisions 51).
+pub const PLAN_POSITION: hbs_schema::language::StatusWord = hbs_schema::language::StatusWord::Plan;
+/// The clock name of every plan interval, counted from its anchor (`ux.md` 3, decisions 51).
+pub const PLAN_CLOCK: hbs_schema::language::Phrase =
+    hbs_schema::language::Phrase::new("Relative", "상대");
 
-pub fn plan_interval_text(anchor: PlanAnchor, value: Length) -> String {
-    let lang = hbs_schema::language::Language::Korean;
-    plan_interval_text_in(anchor, value, lang)
-}
 pub fn plan_interval_text_in(
     anchor: PlanAnchor,
     value: Length,
@@ -67,15 +58,13 @@ pub fn plan_interval_text_in(
 ) -> String {
     hbs_schema::human_format!(
         lang,
-        "Plan · relative · anchor {} · length {}",
-        "{PLAN_POSITION} · {PLAN_CLOCK} · 기준 {} · 길이 {}",
+        "{} · {} · Anchor {} · Length {}",
+        "{} · {} · 기준 {} · 길이 {}",
+        PLAN_POSITION.text(lang),
+        lang.text(PLAN_CLOCK),
         anchor.label_in(lang),
         plan_length_text_in(value, lang)
     )
-}
-pub fn plan_skip_text(reason: &SkipReason) -> String {
-    let lang = hbs_schema::language::Language::Korean;
-    plan_skip_text_in(reason, lang)
 }
 pub fn plan_skip_text_in(reason: &SkipReason, lang: hbs_schema::language::Language) -> String {
     let reason = match reason {
@@ -91,10 +80,6 @@ pub fn plan_skip_text_in(reason: &SkipReason, lang: hbs_schema::language::Langua
         ),
     };
     hbs_schema::human_format!(lang, "Plan · Skipped ({reason})", "계획 · 건너뜀({reason})")
-}
-pub fn structural_edit_text(error: hbs_script::EditRefusal) -> &'static str {
-    let lang = hbs_schema::language::Language::Korean;
-    structural_edit_text_in(error, lang)
 }
 pub fn structural_edit_text_in(
     error: hbs_script::EditRefusal,
@@ -114,10 +99,6 @@ pub fn structural_edit_text_in(
         ),
         NotOneLine => lang.label("One line of source is required", "한 줄의 원문이 필요함"),
     }
-}
-pub fn edit_failure_text(error: &crate::EditFailure) -> &'static str {
-    let lang = hbs_schema::language::Language::Korean;
-    edit_failure_text_in(error, lang)
 }
 pub fn edit_failure_text_in(
     error: &crate::EditFailure,
@@ -149,10 +130,6 @@ pub fn edit_failure_text_in(
     }
 }
 
-pub fn value_text(value: &hbs_schema::Value) -> String {
-    let lang = hbs_schema::language::Language::Korean;
-    value_text_in(value, lang)
-}
 pub fn value_text_in(value: &hbs_schema::Value, lang: hbs_schema::language::Language) -> String {
     use hbs_schema::Value;
     match value {
