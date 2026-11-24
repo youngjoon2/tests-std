@@ -250,7 +250,8 @@ fn list_inner(
                 PackState::NotEnabled => "허용 안 됨",
                 PackState::Changed => "허용 뒤 바뀜",
                 PackState::Development => "개발 중",
-                PackState::Enabled => "허용 기록",
+                PackState::Enabled => hbs_schema::language::StatusWord::ExplicitlyPermitted
+                    .text(hbs_schema::language::Language::Korean),
             };
             line(
                 out,

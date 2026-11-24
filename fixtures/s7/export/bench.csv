@@ -1,9 +1,9 @@
-export_version,kind,source,rehearsal,file,line,title,verdict,reason,checks,verification
-1,test,bench,false,samples.hbt,1,"A & ""B"", C",통과,,1,main.base=declared
-1,test,bench,false,samples.hbt,2,fail,실패,,1,main.base=declared
-1,test,bench,false,samples.hbt,3,inconclusive,판정 불가,no_sample,1,main.base=declared
-1,test,bench,false,samples.hbt,4,error,오류,,1,main.base=declared
-1,test,bench,false,samples.hbt,5,aborted,중단,,0,main.base=declared
-1,test,bench,false,samples.hbt,6,not_evaluated,미평가,earlier_failure,0,main.base=declared
-1,test,bench,false,samples.hbt,7,skipped,건너뜀,not_applicable,0,main.base=declared
-1,test,bench,false,samples.hbt,8,no_verdict,판정 없음,판정 줄 없음,0,main.base=declared
+export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification
+1,test,bench,false,samples.hbt,1,,"A & ""B"", C",pass,,1,main.base=declared
+1,test,bench,false,samples.hbt,2,,fail,fail,,1,main.base=declared
+1,test,bench,false,samples.hbt,3,,inconclusive,inconclusive,no_sample,1,main.base=declared
+1,test,bench,false,samples.hbt,4,,error,error,,1,main.base=declared
+1,test,bench,false,samples.hbt,5,,aborted,aborted,,0,main.base=declared
+1,test,bench,false,samples.hbt,6,,not_evaluated,not_evaluated,earlier_failure,0,main.base=declared
+1,test,bench,false,samples.hbt,7,,skipped,skipped,not_applicable,0,main.base=declared
+1,test,bench,false,samples.hbt,8,example_id,no_verdict,no_verdict,no_verdict_line,0,main.base=declared

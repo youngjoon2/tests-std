@@ -37,6 +37,7 @@ pub enum ConversationAction {
     InputRefused(SharedString),
 }
 pub struct ConversationPanel {
+    painted: hbs_ui::TextFrame,
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
@@ -145,6 +146,7 @@ impl ConversationPanel {
             text.set_disabled(!matches!(initial.phase, Phase::Ready(_)), window, cx)
         });
         Self {
+            painted: Default::default(),
             model,
             input,
             options: None,
@@ -192,19 +194,45 @@ impl ConversationPanel {
             });
         }
     }
+    pub fn painted_text(&self) -> Vec<gpui::SharedString> {
+        self.painted.texts()
+    }
     pub fn frame(&self, cx: &App) -> Arc<ConversationSnapshot> {
         self.model.read(cx).conversation()
     }
 }
+fn domain_language(lang: hbs_ui::UiLanguage) -> hbs_assist::Language {
+    match lang {
+        hbs_ui::UiLanguage::English => hbs_assist::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_assist::Language::Korean,
+    }
+}
+fn unavailable(language: hbs_ui::UiLanguage, reason: &str) -> String {
+    hbs_assist::unavailable(domain_language(language), reason)
+}
+fn word(language: hbs_ui::UiLanguage, word: hbs_assist::StatusWord) -> &'static str {
+    let phrase = word.phrase();
+    language.label(phrase.english, phrase.korean)
+}
 impl Render for ConversationPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = self.frame(cx);
+        self.painted = Default::default();
         let style = self.appearance.read(cx).snapshot();
         let mut ui = div().flex().flex_col();
         match &frame.phase {
             Phase::Closed | Phase::Unavailable(_) => {
+                if matches!(frame.phase, Phase::Closed) {
+                    ui = ui.child(
+                        self.painted
+                            .label(word(style.language, hbs_assist::StatusWord::AgentClosed)),
+                    );
+                }
                 if let Phase::Unavailable(reason) = &frame.phase {
-                    ui = ui.child(reason.clone());
+                    ui = ui.child(
+                        self.painted
+                            .label(reason.unavailable(domain_language(style.language))),
+                    );
                 }
                 for (index, (agent, name)) in [
                     (Agent::Claude, "Claude"),
@@ -214,6 +242,17 @@ impl Render for ConversationPanel {
                 .into_iter()
                 .enumerate()
                 {
+                    let why = self
+                        .model
+                        .read(cx)
+                        .unavailable_agent(agent)
+                        .cloned()
+                        .or_else(|| match &frame.phase {
+                            Phase::Unavailable(cause) if cause.login == Some(agent) => {
+                                Some(cause.clone())
+                            }
+                            _ => None,
+                        });
                     let view = cx.weak_entity();
                     ui = ui.child(
                         Button::new(
@@ -222,11 +261,36 @@ impl Render for ConversationPanel {
                             &self.buttons[index],
                             self.appearance.clone(),
                         )
+                        .disabled(why.is_some())
                         .on_activate(move |_, cx| {
                             let _ =
                                 view.update(cx, |_, cx| cx.emit(ConversationAction::Choose(agent)));
                         }),
                     );
+                    if let Some(why) = why {
+                        ui = ui.child(
+                            self.painted
+                                .label(why.unavailable(domain_language(style.language))),
+                        );
+                        if why.login == Some(agent) {
+                            let view = cx.weak_entity();
+                            ui = ui.child(
+                                Button::new(
+                                    ("agent-login-retry", index),
+                                    style
+                                        .language
+                                        .label("Retry after login", "로그인 후 다시 시도"),
+                                    &self.buttons[3],
+                                    self.appearance.clone(),
+                                )
+                                .on_activate(move |_, cx| {
+                                    let _ = view.update(cx, |_, cx| {
+                                        cx.emit(ConversationAction::Choose(agent))
+                                    });
+                                }),
+                            );
+                        }
+                    }
                 }
             }
             Phase::Confirm { ticket, preview } => {
@@ -283,12 +347,18 @@ impl Render for ConversationPanel {
                 }
             }
             Phase::Closing => {
-                ui = ui.child(style.language.label("Closing conversation", "대화 닫는 중"));
+                ui = ui.child(
+                    self.painted
+                        .label(word(style.language, hbs_assist::StatusWord::AgentClosing)),
+                );
             }
             Phase::Opening(_) => {
                 let weak = cx.weak_entity();
                 ui = ui
-                    .child(style.language.label("Opening session", "세션 시작 중"))
+                    .child(
+                        self.painted
+                            .label(word(style.language, hbs_assist::StatusWord::AgentOpening)),
+                    )
                     .child(
                         Button::new(
                             "close-opening",
@@ -349,30 +419,36 @@ impl Render for ConversationPanel {
                         );
                         if let Some(why) = &opt.disabled {
                             line = line
-                                .child(language.label(why.caption.english, why.caption.korean))
+                                .child(unavailable(
+                                    language,
+                                    language.label(why.caption.english, why.caption.korean),
+                                ))
                                 .child(why.body.clone());
                         }
                         group = group.child(line);
                     }
                     ui = ui.child(group);
                 }
-                if let Some(config) = &frame.config
-                    && !config.is_empty()
-                {
-                    let view = cx.weak_entity();
-                    let disabled=!matches!(frame.phase,Phase::Ready(_))||!config.iter().any(|o|matches!(&o.control,hbs_assist::acp::ConfigControl::Select{choices,..} if !choices.is_empty()));
-                    ui = ui.child(
-                        Button::new(
-                            "session-options",
-                            language.label("Session options", "세션 선택지"),
-                            &self.buttons[2],
-                            self.appearance.clone(),
-                        )
-                        .disabled(disabled)
-                        .on_activate(move |window, cx| {
-                            let _ = view.update(cx, |this, cx| this.open_options(window, cx));
-                        }),
-                    );
+                let config_reason=if !matches!(frame.phase,Phase::Ready(_)) {
+                    Some(language.label("a turn is in progress","턴 진행 중"))
+                } else if !frame.config.as_deref().unwrap_or(&[]).iter().any(|o| matches!(&o.control,hbs_assist::acp::ConfigControl::Select{choices,..} if !choices.is_empty())) {
+                    Some(language.label("no session choices were advertised","제공된 세션 선택지가 없음"))
+                } else {None};
+                let view = cx.weak_entity();
+                ui = ui.child(
+                    Button::new(
+                        "session-options",
+                        language.label("Session options", "세션 선택지"),
+                        &self.buttons[2],
+                        self.appearance.clone(),
+                    )
+                    .disabled(config_reason.is_some())
+                    .on_activate(move |window, cx| {
+                        let _ = view.update(cx, |this, cx| this.open_options(window, cx));
+                    }),
+                );
+                if let Some(reason) = config_reason {
+                    ui = ui.child(unavailable(language, reason));
                 }
                 if let Some(options) = &self.options {
                     ui = ui.child(options.picker.clone());
@@ -411,6 +487,14 @@ impl Render for ConversationPanel {
                             let _ = weak.update(cx, |_, cx| cx.emit(action.clone()));
                         }),
                     );
+                    if !enabled {
+                        let why = if i == 3 {
+                            language.label("a turn is in progress", "턴 진행 중")
+                        } else {
+                            language.label("no proposed changes", "변경 제안 없음")
+                        };
+                        ui = ui.child(unavailable(language, why));
+                    }
                 }
                 let chips = self.chips.clone();
                 if !chips.is_empty() {
@@ -421,10 +505,11 @@ impl Render for ConversationPanel {
                                     let c = &chips[i];
                                     let mut row = div().child(c.name.clone());
                                     if c.redacted {
-                                        row = row.child(language.label(
-                                            "Driver only · address, identity and wiring omitted",
-                                            "드라이버만 · 주소·신원·배선 생략",
-                                        ));
+                                        row =
+                                            row.child(language.label(
+                                                "Protected fields omitted",
+                                                "보호된 필드 생략",
+                                            ));
                                     }
                                     row
                                 })
@@ -437,12 +522,10 @@ impl Render for ConversationPanel {
                     ui = ui.child(p.picker.clone());
                 }
                 ui = ui.child(self.input.clone());
-                ui = ui.child(
-                    frame
-                        .usage
-                        .clone()
-                        .unwrap_or_else(|| language.label("Unknown", "알 수 없음").into()),
-                );
+                ui =
+                    ui.child(self.painted.label(frame.usage.clone().unwrap_or_else(|| {
+                        word(language, hbs_assist::StatusWord::Unknown).into()
+                    })));
                 if matches!(frame.phase, Phase::Prompt(_) | Phase::Cancelling(_)) {
                     let view = cx.weak_entity();
                     let cancelling = matches!(frame.phase, Phase::Cancelling(_));
@@ -464,6 +547,12 @@ impl Render for ConversationPanel {
                                 view.update(cx, |_, cx| cx.emit(ConversationAction::CancelTurn));
                         }),
                     );
+                    if cancelling {
+                        ui = ui.child(unavailable(
+                            language,
+                            language.label("cancellation already requested", "이미 취소를 요청함"),
+                        ));
+                    }
                 }
             }
         }

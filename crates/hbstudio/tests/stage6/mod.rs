@@ -84,6 +84,14 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
             a.models().runs().unwrap().clone(),
         )
     });
+    model.read_with(&h.cx, |m, _| {
+        let why = m.unavailable_agent(hbs_assist::Agent::Claude).unwrap();
+        assert_eq!(
+            why.unavailable(hbs_assist::Language::Korean),
+            "쓸 수 없음(에이전트 경로가 비어 있음)"
+        );
+        assert!(m.unavailable_agent(hbs_assist::Agent::Copilot).is_none());
+    });
     let id = h.cx.read(|cx| {
         let docs = docs.read(cx);
         docs.ids()
@@ -102,7 +110,7 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     model
         .condition::<AssistEvent>(&h.cx, |m, _| match &m.conversation().phase {
             Phase::Ready(_) => true,
-            Phase::Unavailable(e) => panic!("{e}"),
+            Phase::Unavailable(e) => panic!("{}", e.text(hbs_assist::Language::English)),
             _ => false,
         })
         .await;
@@ -249,7 +257,7 @@ async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     model
         .condition::<AssistEvent>(&h.cx, |m, _| match &m.conversation().phase {
             Phase::Closed => true,
-            Phase::Unavailable(e) => panic!("{e}"),
+            Phase::Unavailable(e) => panic!("{}", e.text(hbs_assist::Language::English)),
             _ => false,
         })
         .await;

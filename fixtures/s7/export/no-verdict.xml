@@ -6,6 +6,6 @@
     <property name="clock" value="virtual"/>
   </properties>
   <testcase classname="*" name="Output switches without a check" line="3" checks="0">
-    <skipped type="판정 없음" message="판정 줄 없음"/>
+    <skipped type="no_verdict" message="no_verdict_line"/>
   </testcase>
 </testsuite>

@@ -2,29 +2,28 @@
 use super::{ConversationSnapshot, acp};
 use gpui::SharedString;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Caption {
-    pub english: &'static str,
-    pub korean: &'static str,
-}
-impl Caption {
-    pub const fn new(english: &'static str, korean: &'static str) -> Self {
-        assert!(!english.is_empty() && !korean.is_empty());
-        Self { english, korean }
-    }
-}
+pub use hbs_schema::language::Phrase as Caption;
+use hbs_schema::language::StatusWord;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationRow {
     pub caption: Caption,
     pub body: SharedString,
+    pub(super) stream: Option<MessageSource>,
+    pub(super) turn: u64,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct MessageSource {
+    turn: u64,
+    speaker: acp::Speaker,
+    id: Option<String>,
+    omitted: bool,
 }
 
 pub(super) const USER: Caption = Caption::new("User", "사용자");
 pub(super) const CANCEL_REQUESTED: Caption = Caption::new("Cancellation requested", "취소 요청됨");
 const REPORT: Caption = Caption::new("Agent report", "에이전트 보고");
-pub(super) const UNKNOWN: Caption =
-    Caption::new("Value unknown to this version", "이 버전이 모르는 값");
+pub(super) const UNKNOWN: Caption = StatusWord::ValueUnknownToThisVersion.phrase();
 const DIFF: Caption = Caption::new("Agent report · Diff", "에이전트 보고 · 비교");
 const NEW_FILE: Caption = Caption::new("Agent report · New file", "에이전트 보고 · 새 파일");
 const PERMISSION: Caption = Caption::new("Permission", "권한");
@@ -39,10 +38,10 @@ pub(super) fn stop(reason: &acp::StopReason) -> Caption {
         acp::StopReason::Unknown(_) => UNKNOWN,
     }
 }
+const MAX_ROWS: usize = 256;
+const MAX_BYTES: usize = 2 * 1024 * 1024;
 impl ConversationSnapshot {
     pub(super) fn row(&mut self, caption: Caption, body: impl Into<SharedString>) {
-        const MAX_ROWS: usize = 256;
-        const MAX_BYTES: usize = 2 * 1024 * 1024;
         let body = body.into();
         if body.len() > MAX_BYTES {
             self.dropped_rows = self.dropped_rows.saturating_add(1);
@@ -57,7 +56,92 @@ impl ConversationSnapshot {
             self.dropped_rows = self.dropped_rows.saturating_add(1);
         }
         self.retained_bytes += body.len();
-        rows.push_back(ConversationRow { caption, body });
+        rows.push_back(ConversationRow {
+            caption,
+            body,
+            stream: None,
+            turn: self.message_turn,
+        });
+    }
+    fn message_chunk(&mut self, chunk: &acp::MessageChunk) {
+        let caption = match chunk.speaker {
+            acp::Speaker::User => USER,
+            acp::Speaker::Agent => Caption::new("Agent", "에이전트"),
+            acp::Speaker::Thought => Caption::new("Agent thought", "에이전트 생각"),
+        };
+        let acp::ContentBlock::Text(text) = &chunk.content else {
+            self.block(caption, &chunk.content);
+            return;
+        };
+        let turn = self.message_turn;
+        let source = |row: &ConversationRow| {
+            row.stream.as_ref().is_some_and(|s| {
+                s.turn == turn && s.speaker == chunk.speaker && s.id == chunk.message_id
+            })
+        };
+        let find = |rows: &std::collections::VecDeque<ConversationRow>| {
+            if chunk.message_id.is_some() {
+                rows.iter().rposition(source)
+            } else {
+                rows.back().filter(|r| source(r)).map(|_| rows.len() - 1)
+            }
+        };
+        let own = find(&self.rows).map_or(0, |index| self.rows[index].body.len());
+        while own.saturating_add(text.len()) <= MAX_BYTES
+            && self.retained_bytes.saturating_add(text.len()) > MAX_BYTES
+            && self
+                .rows
+                .front()
+                .is_some_and(|r| r.turn != self.message_turn)
+        {
+            if let Some(previous) = std::sync::Arc::make_mut(&mut self.rows).pop_front() {
+                self.retained_bytes -= previous.body.len();
+                self.dropped_rows = self.dropped_rows.saturating_add(1);
+            }
+        }
+        let index = find(&self.rows);
+        let omitted_caption = Caption::new(
+            "Message omitted (history size limit)",
+            "메시지 생략(대화 크기 한도)",
+        );
+        if let Some(index) = index {
+            let row = &mut std::sync::Arc::make_mut(&mut self.rows)[index];
+            let Some(stream) = &mut row.stream else {
+                return;
+            };
+            if stream.omitted {
+                return;
+            }
+            if self.retained_bytes.saturating_add(text.len()) > MAX_BYTES {
+                self.retained_bytes -= row.body.len();
+                row.body = "".into();
+                row.caption = omitted_caption;
+                stream.omitted = true;
+                self.dropped_rows = self.dropped_rows.saturating_add(1);
+                return;
+            }
+            let mut joined = String::with_capacity(row.body.len() + text.len());
+            joined.push_str(&row.body);
+            joined.push_str(text);
+            self.retained_bytes += text.len();
+            row.body = joined.into();
+            return;
+        }
+        let omitted = self.retained_bytes.saturating_add(text.len()) > MAX_BYTES;
+        if omitted {
+            self.row(omitted_caption, "");
+            self.dropped_rows = self.dropped_rows.saturating_add(1);
+        } else {
+            self.row(caption, text.clone());
+        }
+        if let Some(last) = std::sync::Arc::make_mut(&mut self.rows).back_mut() {
+            last.stream = Some(MessageSource {
+                turn: self.message_turn,
+                speaker: chunk.speaker,
+                id: chunk.message_id.clone(),
+                omitted,
+            });
+        }
     }
     fn block(&mut self, caption: Caption, content: &acp::ContentBlock) {
         match content {
@@ -83,14 +167,7 @@ impl ConversationSnapshot {
                     }
                 }
             }
-            acp::DisplayContent::Chunk(chunk) => self.block(
-                match chunk.speaker {
-                    acp::Speaker::User => USER,
-                    acp::Speaker::Agent => Caption::new("Agent", "에이전트"),
-                    acp::Speaker::Thought => Caption::new("Agent thought", "에이전트 생각"),
-                },
-                &chunk.content,
-            ),
+            acp::DisplayContent::Chunk(chunk) => self.message_chunk(chunk),
             acp::DisplayContent::Usage(usage) => {
                 self.usage = Some(
                     match &usage.cost {
@@ -108,9 +185,9 @@ impl ConversationSnapshot {
             }
             acp::DisplayContent::Notice(notice) => {
                 let (caption, raw) = match &notice.severity {
-                    acp::Severity::Info => (Caption::new("Information", "안내"), "info"),
-                    acp::Severity::Warning => (Caption::new("Warning", "경고"), "warning"),
-                    acp::Severity::Error => (Caption::new("Error", "오류"), "error"),
+                    acp::Severity::Info => (StatusWord::AgentInfo.phrase(), "info"),
+                    acp::Severity::Warning => (StatusWord::AgentWarning.phrase(), "warning"),
+                    acp::Severity::Error => (StatusWord::AgentError.phrase(), "error"),
                     acp::Severity::Unknown(raw) => (UNKNOWN, raw.as_str()),
                 };
                 let mut body = format!("{raw} · {}", notice.title);
@@ -293,5 +370,42 @@ mod history_tests {
             ),
             (1, 3, 259)
         );
+    }
+    #[test]
+    fn streamed_replies_are_one_message_per_speaker_and_turn_and_preserve_the_prompt() {
+        let mut history = ConversationSnapshot::closed();
+        history.row(USER, "question");
+        let piece = |speaker, id: &str, s: &str| acp::MessageChunk {
+            speaker,
+            message_id: Some(id.into()),
+            content: acp::ContentBlock::Text(s.into()),
+        };
+        for _ in 0..300 {
+            history.message_chunk(&piece(acp::Speaker::Agent, "answer", "x"));
+        }
+        let earlier = history.clone();
+        history.message_chunk(&piece(acp::Speaker::Thought, "answer", "thinking"));
+        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "!"));
+        assert_eq!(history.rows.len(), 3);
+        assert_eq!(history.rows[0].body.as_ref(), "question");
+        assert_eq!(
+            history.rows[1].body.as_ref(),
+            format!("{}!", "x".repeat(300))
+        );
+        assert_eq!(earlier.rows[1].body.len(), 300);
+        assert_eq!(history.rows[2].body.as_ref(), "thinking");
+        assert_eq!(history.dropped_rows, 0);
+        history.message_turn += 1;
+        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "next turn"));
+        assert_eq!(history.rows[3].body.as_ref(), "next turn");
+        history.message_chunk(&piece(
+            acp::Speaker::Agent,
+            "answer",
+            &"y".repeat(MAX_BYTES),
+        ));
+        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "suffix"));
+        assert_eq!(history.rows.len(), 4);
+        assert!(history.rows[3].body.is_empty());
+        assert_eq!(history.dropped_rows, 1);
     }
 }

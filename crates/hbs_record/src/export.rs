@@ -1,6 +1,8 @@
 //! Report projections of a folded run, contract 19.
 use crate::{Capability, EndState, Header, RunResult};
-use hbs_schema::{Digest, Verdict};
+use hbs_schema::{Digest, Name, Verdict};
+use hbs_script::{NodeKind, parse};
+use hbs_text::TextDocument;
 use std::collections::HashMap;
 
 pub const EXPORT_VERSION: u32 = 1;
@@ -14,11 +16,30 @@ pub enum ExportFormat {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExportError {
     SourceMismatch,
+    InputUnavailable { digest: Digest, detail: String },
+    DigestMismatch { expected: Digest, actual: Digest },
+    MissingTest { digest: Digest, line: u32 },
+    AmbiguousId { digest: Digest, line: u32 },
     InvalidXmlCharacter(char),
 }
 impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InputUnavailable { digest, detail } => {
+                write!(f, "Input {}: {detail}", digest.as_str())
+            }
+            Self::DigestMismatch { expected, actual } => write!(
+                f,
+                "Input digest mismatch: expected {}, found {}",
+                expected.as_str(),
+                actual.as_str()
+            ),
+            Self::MissingTest { digest, line } => {
+                write!(f, "No test at {}:{line}", digest.as_str())
+            }
+            Self::AmbiguousId { digest, line } => {
+                write!(f, "Ambiguous test ID at {}:{line}", digest.as_str())
+            }
             Self::SourceMismatch => f.write_str("Record source mismatch"),
             Self::InvalidXmlCharacter(c) => write!(f, "XML 1.0: U+{:04X}", u32::from(*c)),
         }
@@ -32,18 +53,15 @@ struct Outcome<'a> {
     reason: &'a str,
 }
 fn verdict_outcome(verdict: Verdict) -> Outcome<'static> {
-    let (kind, word) = match verdict {
-        Verdict::Pass => ("", "통과"),
-        Verdict::Fail => ("failure", "실패"),
-        Verdict::Inconclusive(_) => ("error", "판정 불가"),
-        Verdict::Error => ("error", "오류"),
-        Verdict::Aborted => ("error", "중단"),
-        Verdict::NotEvaluated(_) => ("skipped", "미평가"),
-        Verdict::Skipped(_) => ("skipped", "건너뜀"),
-        Verdict::NoVerdict => ("skipped", "판정 없음"),
+    let word = verdict.kind().as_str();
+    let kind = match verdict {
+        Verdict::Pass => "",
+        Verdict::Fail => "failure",
+        Verdict::Inconclusive(_) | Verdict::Error | Verdict::Aborted => "error",
+        Verdict::NotEvaluated(_) | Verdict::Skipped(_) | Verdict::NoVerdict => "skipped",
     };
     let reason = if verdict == Verdict::NoVerdict {
-        "판정 줄 없음"
+        "no_verdict_line"
     } else {
         verdict.reason().unwrap_or("")
     };
@@ -84,6 +102,7 @@ fn run_outcome(run: &RunResult) -> Option<(bool, String)> {
 struct Row<'a> {
     file: &'a str,
     title: &'a str,
+    id: Option<&'a Name>,
     line: Option<u32>,
     checks: Option<u32>,
     outcome: Outcome<'a>,
@@ -139,11 +158,59 @@ fn verification(header: &Header) -> Vec<(String, &'static str)> {
     }
     facts
 }
+/// A copy from the run's content-addressed input directory. Its loader supplies
+/// the digest computed from these bytes. A missing copy fails the export.
+pub struct ExportSource {
+    pub digest: Digest,
+    pub document: TextDocument,
+}
+
+fn test_ids(
+    digest: &Digest,
+    load: &mut impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
+) -> Result<HashMap<u32, Option<Name>>, ExportError> {
+    let source = load(digest)?;
+    if source.digest != *digest {
+        return Err(ExportError::DigestMismatch {
+            expected: digest.clone(),
+            actual: source.digest,
+        });
+    }
+    let parsed = parse(&source.document);
+    let mut ids = HashMap::new();
+    for node in &parsed.nodes {
+        if !matches!(node.kind, NodeKind::Test(_)) {
+            continue;
+        }
+        let Some(line) = source
+            .document
+            .line(node.line)
+            .and_then(|line| u32::try_from(line.number).ok())
+        else {
+            continue;
+        };
+        let mut declared = node.children.iter().filter_map(|child| match &child.kind {
+            NodeKind::Id(name) => Some(&name.value),
+            _ => None,
+        });
+        let id = declared.next().cloned();
+        if declared.next().is_some() {
+            return Err(ExportError::AmbiguousId {
+                digest: digest.clone(),
+                line,
+            });
+        }
+        ids.insert(line, id);
+    }
+    Ok(ids)
+}
+
 /// Project only recorded facts. Machine report bytes have a fixed language in both CLI modes.
 pub fn export(
     header: &Header,
     run: &RunResult,
     format: ExportFormat,
+    mut load: impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
 ) -> Result<String, ExportError> {
     if header.target != run.source {
         return Err(ExportError::SourceMismatch);
@@ -160,38 +227,55 @@ pub fn export(
             })
             .or_insert(path);
     }
+    let mut inputs = HashMap::new();
+    for test in &run.tests {
+        if let std::collections::hash_map::Entry::Vacant(entry) = inputs.entry(&test.step.input) {
+            entry.insert(test_ids(&test.step.input, &mut load)?);
+        }
+    }
     let issues = run_outcome(run);
     let mut rows: Vec<_> = run
         .tests
         .iter()
-        .map(|t| Row {
-            file: files
+        .map(|t| {
+            let id = inputs
                 .get(&t.step.input)
-                .copied()
-                .flatten()
-                .unwrap_or(t.step.input.as_str()),
-            title: &t.title,
-            line: Some(t.step.line),
-            checks: Some(t.checks),
-            outcome: verdict_outcome(t.verdict),
+                .and_then(|index| index.get(&t.step.line))
+                .ok_or_else(|| ExportError::MissingTest {
+                    digest: t.step.input.clone(),
+                    line: t.step.line,
+                })?;
+            Ok(Row {
+                id: id.as_ref(),
+                file: files
+                    .get(&t.step.input)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(t.step.input.as_str()),
+                title: &t.title,
+                line: Some(t.step.line),
+                checks: Some(t.checks),
+                outcome: verdict_outcome(t.verdict),
+            })
         })
-        .collect();
+        .collect::<Result<_, ExportError>>()?;
     if let Some((empty, reason)) = &issues {
         rows.push(Row {
             file: "",
             title: "[run]",
+            id: None,
             line: None,
             checks: None,
             outcome: if *empty {
                 Outcome {
                     kind: "skipped",
-                    word: "건너뜀",
+                    word: "skipped",
                     reason,
                 }
             } else {
                 Outcome {
                     kind: "error",
-                    word: "오류",
+                    word: "error",
                     reason,
                 }
             },
@@ -229,12 +313,21 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     }
     out.push_str("  </properties>\n");
     for r in rows {
-        let file = if r.line.is_some() { r.file } else { "hbs.run" };
-        out.push_str(&format!(
-            "  <testcase classname=\"{}\" name=\"{}\"",
-            xml_attr(file)?,
-            xml_attr(r.title)?
-        ));
+        if let Some(id) = r.id {
+            out.push_str(&format!(
+                "  <testcase classname=\"hbs.id\" name=\"{}\" file=\"{}\" title=\"{}\"",
+                xml_attr(id.as_str())?,
+                xml_attr(r.file)?,
+                xml_attr(r.title)?
+            ));
+        } else {
+            let file = if r.line.is_some() { r.file } else { "hbs.run" };
+            out.push_str(&format!(
+                "  <testcase classname=\"{}\" name=\"{}\"",
+                xml_attr(file)?,
+                xml_attr(r.title)?
+            ));
+        }
         if let (Some(line), Some(checks)) = (r.line, r.checks) {
             out.push_str(&format!(" line=\"{line}\" checks=\"{checks}\""));
         }
@@ -255,7 +348,7 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     Ok(out)
 }
 fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
-    const HEADER: &str = "export_version,kind,source,rehearsal,file,line,title,verdict,reason,checks,verification\r\n";
+    const HEADER: &str = "export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification\r\n";
     let mut out = String::from(HEADER);
     let levels = verification(header)
         .iter()
@@ -274,6 +367,7 @@ fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
                 if rehearsal { "true" } else { "false" },
                 r.file,
                 &r.line.map(|n| n.to_string()).unwrap_or_default(),
+                r.id.map_or("", Name::as_str),
                 if test { r.title } else { "" },
                 r.outcome.word,
                 r.outcome.reason,

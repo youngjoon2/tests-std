@@ -9,9 +9,14 @@ pub mod proposal;
 pub use review::Fragment;
 mod session;
 pub use display::{Caption, ConversationRow};
+pub use hbs_schema::language::{Language, StatusWord, unavailable};
+mod host_message;
 use gpui::{Context, EventEmitter, SharedString};
-pub use hbs_agent::launch_line::{Agent, CodexPaths, Inputs as AgentInputs, Line};
+pub use hbs_agent::launch_line::{
+    Agent, CodexPaths, Inputs as AgentInputs, Line, Unavailable as LaunchUnavailable,
+};
 pub use hbs_agent::{AttachmentId, Proposal, acp};
+pub use host_message::HostMessage;
 pub use session::{Choice, PermissionCard, Turn};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -70,7 +75,7 @@ pub enum Phase {
     Ready(Agent),
     Prompt(Agent),
     Cancelling(Agent),
-    Unavailable(SharedString),
+    Unavailable(HostMessage),
 }
 #[derive(Clone, Debug)]
 pub struct ConversationSnapshot {
@@ -80,6 +85,7 @@ pub struct ConversationSnapshot {
     pub config: Option<Arc<[acp::ConfigOption]>>,
     pub dropped_rows: u64,
     retained_bytes: usize,
+    message_turn: u64,
     pub usage: Option<SharedString>,
 }
 #[derive(Clone, Debug, Default)]
@@ -95,6 +101,7 @@ pub enum AssistEvent {
 }
 
 pub struct Assist {
+    availability: [Option<HostMessage>; 3],
     session: Option<LaunchTicket>,
     turn: Option<Turn>,
     conversation: Arc<ConversationSnapshot>,
@@ -104,11 +111,26 @@ impl EventEmitter<AssistEvent> for Assist {}
 impl Assist {
     pub fn new(_: &mut Context<Self>) -> Self {
         Self {
+            availability: Default::default(),
             session: None,
             turn: None,
             conversation: Arc::new(ConversationSnapshot::closed()),
             review: Arc::default(),
         }
+    }
+    pub fn set_agent_availability(
+        &mut self,
+        values: [Option<HostMessage>; 3],
+        cx: &mut Context<Self>,
+    ) {
+        if self.availability != values {
+            self.availability = values;
+            cx.emit(AssistEvent::ConversationChanged);
+            cx.notify();
+        }
+    }
+    pub fn unavailable_agent(&self, agent: Agent) -> Option<&HostMessage> {
+        self.availability[agent as usize].as_ref()
     }
     pub fn conversation(&self) -> Arc<ConversationSnapshot> {
         self.conversation.clone()

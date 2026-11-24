@@ -3,7 +3,7 @@ use super::Assembly;
 use crate::{ConversationPlaces, NoticeLevel};
 use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window};
 use hbs_assist::{
-    AgentInputs, Assist, AttachmentId, Caption, CodexPaths, LaunchTicket, Phase, Turn,
+    AgentInputs, Assist, AttachmentId, Caption, CodexPaths, HostMessage, LaunchTicket, Phase, Turn,
     bench_attachment::{self, BenchAttachment},
     peer::{CopyAttachment, Peer, PeerCommand, PeerEvent},
     profile_attachment::ProfileAttachment,
@@ -127,6 +127,11 @@ impl Assembly {
                     }
                 }),
             ];
+        self.update_agent_paths(cx);
+        subs.push(cx.subscribe(
+            &self.models.settings,
+            |s, _, _: &hbs_workspace::SettingsEvent, cx| s.update_agent_paths(cx),
+        ));
         if let Some(p) = self.conversation_panel() {
             subs.push(cx.subscribe(&p, |s, _, e: &ConversationAction, cx| {
                 if let Err(e) = s.chat(e, cx) {
@@ -153,7 +158,7 @@ impl Assembly {
         });
         self.notice(NoticeLevel::Warning, detail, cx);
     }
-    fn agent_inputs(&self, cx: &App) -> AgentInputs<String> {
+    fn agent_inputs(&self, cx: &App) -> AgentInputs<HostMessage> {
         let settings = self.models.settings.read(cx).snapshot();
         let get = |key: SettingKey| {
             let i = key.index();
@@ -161,7 +166,32 @@ impl Assembly {
                 (SettingState::Set(SettingValue::Path(path)), PathUse::Usable) => {
                     Ok(PathBuf::from(path.as_ref()))
                 }
-                (state, availability) => Err(format!("{key:?} · {state:?} · {availability:?}")),
+                (_, use_state) => {
+                    use hbs_workspace::PathReason;
+                    let why = match use_state {
+                        PathUse::Unavailable(PathReason::Empty) => {
+                            Caption::new("agent path is empty", "에이전트 경로가 비어 있음")
+                        }
+                        PathUse::Unavailable(PathReason::Missing) => {
+                            Caption::new("agent file is missing", "에이전트 파일이 없음")
+                        }
+                        PathUse::Unavailable(PathReason::NotAFile) => {
+                            Caption::new("agent path is not a file", "에이전트 경로가 파일이 아님")
+                        }
+                        PathUse::Unavailable(PathReason::Io(e)) => {
+                            return Err(HostMessage::detail(
+                                Caption::new("agent path check failed", "에이전트 경로 확인 실패"),
+                                &e.message,
+                            ));
+                        }
+                        PathUse::NotChecked => Caption::new(
+                            "agent path has not been checked",
+                            "에이전트 경로 확인 대기",
+                        ),
+                        _ => Caption::new("invalid agent path setting", "에이전트 경로 설정 오류"),
+                    };
+                    Err(HostMessage::new(why))
+                }
             }
         };
         AgentInputs {
@@ -177,38 +207,83 @@ impl Assembly {
             local_app_data: self
                 .folders
                 .as_ref()
-                .map_err(|e| format!("{e:?}"))
+                .map_err(|_| {
+                    HostMessage::new(Caption::new(
+                        "local application folder unavailable",
+                        "로컬 앱 폴더를 찾을 수 없음",
+                    ))
+                })
                 .and_then(|f| {
-                    f.local
-                        .parent()
-                        .map(Path::to_owned)
-                        .ok_or_else(|| "Missing parent application folder".into())
+                    f.local.parent().map(Path::to_owned).ok_or_else(|| {
+                        HostMessage::new(Caption::new(
+                            "missing parent application folder",
+                            "상위 앱 폴더를 찾을 수 없음",
+                        ))
+                    })
                 }),
         }
+    }
+    fn agent_line(
+        &self,
+        agent: hbs_assist::Agent,
+        cx: &App,
+    ) -> Result<hbs_assist::Line, HostMessage> {
+        agent.resolve(self.agent_inputs(cx)).map_err(|e| match e {
+            hbs_assist::LaunchUnavailable::Input(why) => why,
+            hbs_assist::LaunchUnavailable::InvalidMeta(raw) => HostMessage::detail(
+                Caption::new("invalid agent session options", "에이전트 세션 선택지 오류"),
+                &raw,
+            ),
+        })
+    }
+    fn update_agent_paths(&self, cx: &mut Context<Self>) {
+        let paths = hbs_assist::Agent::ALL.map(|agent| self.agent_line(agent, cx).err());
+        self.models
+            .assist
+            .update(cx, |m, cx| m.set_agent_availability(paths, cx));
+    }
+    fn chat_label(&self, cx: &App, en: &'static str, ko: &'static str) -> String {
+        self.models
+            .settings
+            .read(cx)
+            .snapshot()
+            .language()
+            .text(Caption::new(en, ko))
+            .into()
     }
     fn review_context(&self, cx: &App) -> Result<ReviewContext, String> {
         self.models
             .analysis()
-            .ok_or("Registry unavailable")?
+            .ok_or_else(|| self.chat_label(cx, "Registry unavailable", "레지스트리를 쓸 수 없음"))?
             .read(cx)
             .review_context(cx)
             .map_err(|r| hbs_workspace::layer_reason_text(&r))
     }
-    fn send_chat(&mut self, cmd: PeerCommand) -> Result<(), String> {
+    fn send_chat(&mut self, cx: &App, cmd: PeerCommand) -> Result<(), String> {
+        let language = self.models.settings.read(cx).snapshot().language();
         self.assist
             .peer
             .as_mut()
-            .ok_or("Conversation unavailable")?
+            .ok_or_else(|| Self::no_conversation(language))?
             .send(cmd)
+    }
+    fn no_conversation(language: hbs_assist::Language) -> String {
+        language
+            .text(Caption::new(
+                "Conversation unavailable",
+                "대화를 쓸 수 없음",
+            ))
+            .into()
     }
     fn chat(&mut self, action: &ConversationAction, cx: &mut Context<Self>) -> Result<(), String> {
         let model = self.models.assist.clone();
+        let language = self.models.settings.read(cx).snapshot().language();
         match action {
-            ConversationAction::Choose(agent) => match agent.resolve(self.agent_inputs(cx)) {
+            ConversationAction::Choose(agent) => match self.agent_line(*agent, cx) {
                 Ok(line) => {
                     model.update(cx, |m, cx| m.ask_to_launch(line, cx));
                 }
-                Err(e) => model.update(cx, |m, cx| m.unavailable(format!("{e:?}").into(), cx)),
+                Err(e) => model.update(cx, |m, cx| m.unavailable(e, cx)),
             },
             ConversationAction::Dismiss => model.update(cx, Assist::dismiss_launch),
             ConversationAction::Confirm(t) => self.open_chat(t, cx)?,
@@ -238,11 +313,11 @@ impl Assembly {
             }
             ConversationAction::Submit(text) => self.submit_chat(text.clone(), cx)?,
             ConversationAction::SetOption(id, value) => {
-                self.send_chat(PeerCommand::Configure(id.clone(), value.clone()))?
+                self.send_chat(cx, PeerCommand::Configure(id.clone(), value.clone()))?
             }
             ConversationAction::CancelTurn => {
                 if let Some(turn) = model.read(cx).active_turn() {
-                    self.send_chat(PeerCommand::Cancel(turn.clone()))?;
+                    self.send_chat(cx, PeerCommand::Cancel(turn.clone()))?;
                     model.update(cx, |m, cx| m.request_cancel(&turn, cx));
                 }
             }
@@ -250,32 +325,38 @@ impl Assembly {
                 self.assist
                     .peer
                     .as_mut()
-                    .ok_or("Conversation unavailable")?
+                    .ok_or_else(|| Self::no_conversation(language))?
                     .ready()?;
                 if let Some(t) = model.read(cx).active_turn()
                     && let Some(d) = model.update(cx, |m, cx| m.decide(&t, *token, id, cx))
                 {
-                    self.send_chat(PeerCommand::Decide {
-                        turn: t,
-                        token: *token,
-                        decision: d,
-                    })?;
+                    self.send_chat(
+                        cx,
+                        PeerCommand::Decide {
+                            turn: t,
+                            token: *token,
+                            decision: d,
+                        },
+                    )?;
                 }
             }
             ConversationAction::Reject(token) => {
                 self.assist
                     .peer
                     .as_mut()
-                    .ok_or("Conversation unavailable")?
+                    .ok_or_else(|| Self::no_conversation(language))?
                     .ready()?;
                 if let Some(t) = model.read(cx).active_turn()
                     && let Some(d) = model.update(cx, |m, cx| m.reject(&t, *token, cx))
                 {
-                    self.send_chat(PeerCommand::Decide {
-                        turn: t,
-                        token: *token,
-                        decision: d,
-                    })?;
+                    self.send_chat(
+                        cx,
+                        PeerCommand::Decide {
+                            turn: t,
+                            token: *token,
+                            decision: d,
+                        },
+                    )?;
                 }
             }
             ConversationAction::InputRefused(e) => return Err(e.to_string()),
@@ -296,22 +377,40 @@ impl Assembly {
         let ConversationPlaces {
             knowledge_executable,
             conversations,
-        } = self
-            .models
-            .conversation_places
-            .clone()
-            .map_err(|e| format!("{e:?}"))?;
+        } = self.models.conversation_places.clone().map_err(|e| {
+            use crate::inputs::ConversationPlaceError::*;
+            match e {
+                UnknownInstallation => self.chat_label(
+                    cx,
+                    "Installation folder unavailable",
+                    "설치 폴더를 찾을 수 없음",
+                ),
+                AppFolders(_) => self.chat_label(
+                    cx,
+                    "Application data folder unavailable",
+                    "앱 데이터 폴더를 찾을 수 없음",
+                ),
+                RelativeLocalFolder(p) => format!(
+                    "{} · {}",
+                    self.chat_label(
+                        cx,
+                        "Expected an absolute application data path",
+                        "앱 데이터 폴더의 절대 경로 필요"
+                    ),
+                    p.display()
+                ),
+            }
+        })?;
         let shown = model.read(cx).conversation();
         let Phase::Confirm { preview, .. } = &shown.phase else {
             return Ok(());
         };
-        let resolved = preview
-            .agent()
-            .resolve(self.agent_inputs(cx))
-            .map_err(|e| format!("{e:?}"))?;
+        let resolved = self
+            .agent_line(preview.agent(), cx)
+            .map_err(|e| e.unavailable(self.models.settings.read(cx).snapshot().language()))?;
         if !preview.matches_launch(&resolved) {
             model.update(cx, |m, cx| m.ask_to_launch(resolved, cx));
-            return Err("Launch settings changed".into());
+            return Err(self.chat_label(cx, "Launch settings changed", "띄우기 설정이 바뀜"));
         }
         let Some(line) = model.update(cx, |m, cx| m.accept_launch(t, cx)) else {
             return Ok(());
@@ -349,7 +448,19 @@ impl Assembly {
                 let snapshot = match snapshot {
                     Ok(x) => x,
                     Err(e) => {
-                        model.update(cx, |m, cx| m.opening_failed(&t, e.into(), cx));
+                        model.update(cx, |m, cx| {
+                            m.opening_failed(
+                                &t,
+                                HostMessage::detail(
+                                    Caption::new(
+                                        "Knowledge snapshot unavailable",
+                                        "지식 스냅샷을 만들 수 없음",
+                                    ),
+                                    &e,
+                                ),
+                                cx,
+                            )
+                        });
                         return;
                     }
                 };
@@ -537,11 +648,14 @@ impl Assembly {
                     return;
                 }
                 let result = prepared.and_then(|(selected, files)| {
-                    s.send_chat(PeerCommand::Submit {
-                        turn: turn.clone(),
-                        text: text.to_string(),
-                        files,
-                    })?;
+                    s.send_chat(
+                        cx,
+                        PeerCommand::Submit {
+                            turn: turn.clone(),
+                            text: text.to_string(),
+                            files,
+                        },
+                    )?;
                     s.assist.selected = selected;
                     s.assist.context = Some(context);
                     Ok(())
@@ -568,7 +682,12 @@ impl Assembly {
         if !m.read(cx).owns_session(t) {
             if let PeerEvent::Closed(errors) = event {
                 for e in errors {
-                    self.notice(NoticeLevel::Warning, e, cx);
+                    self.notice(
+                        NoticeLevel::Warning,
+                        e.text(self.models.settings.read(cx).snapshot().language())
+                            .to_owned(),
+                        cx,
+                    );
                 }
             }
             return;
@@ -597,13 +716,15 @@ impl Assembly {
                 if errors.is_empty() && matches!(m.read(cx).conversation().phase, Phase::Closing) {
                     m.update(cx, Assist::close);
                 } else {
-                    let reason = if errors.is_empty() {
-                        "Agent output ended".into()
-                    } else {
-                        errors.join(" · ")
-                    };
-                    self.notice(NoticeLevel::Warning, reason.clone(), cx);
-                    m.update(cx, |m, cx| m.unavailable(reason.into(), cx));
+                    let reason = HostMessage::joined(&errors).unwrap_or_else(|| {
+                        HostMessage::new(Caption::new("agent output ended", "에이전트 출력이 끝남"))
+                    });
+                    self.notice(
+                        NoticeLevel::Warning,
+                        reason.unavailable(self.models.settings.read(cx).snapshot().language()),
+                        cx,
+                    );
+                    m.update(cx, |m, cx| m.unavailable(reason, cx));
                 }
                 self.check_quit(cx);
             }

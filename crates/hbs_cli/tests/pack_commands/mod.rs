@@ -67,7 +67,7 @@ fn exact_confirmation_records_the_digest_and_a_changed_file_loses_admission() {
     );
     let text = String::from_utf8(out.clone()).unwrap();
     assert!(
-        text.contains("허용 기록") && text.contains("제품 자리(확인됨)"),
+        text.contains("명시 허용") && text.contains("제품 자리(확인됨)"),
         "{text}"
     );
     let file = request.folder.join("fan.driver.toml");

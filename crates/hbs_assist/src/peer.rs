@@ -1,6 +1,6 @@
 //! One background driver per explicitly confirmed session. Commands do not carry
 //! document handles, run controls, or executable capabilities.
-use crate::{LaunchTicket, Line, Turn, acp};
+use crate::{Caption, HostMessage, LaunchTicket, Line, Turn, acp};
 use futures::{
     FutureExt, StreamExt,
     channel::mpsc,
@@ -39,7 +39,7 @@ pub enum PeerEvent {
     Finished(Turn, Box<TurnReport>),
     TurnFailed(Turn, String),
     Notice(String),
-    Closed(Vec<String>),
+    Closed(Vec<HostMessage>),
 }
 pub struct PeerEvents(mpsc::Receiver<PeerEvent>);
 impl PeerEvents {
@@ -87,57 +87,115 @@ type Tx = mpsc::Sender<PeerEvent>;
 async fn emit(output: &mut Tx, event: PeerEvent) -> bool {
     future::poll_fn(|cx| output.poll_ready(cx)).await.is_ok() && output.try_send(event).is_ok()
 }
-fn cleanup(report: &CloseReport) -> Vec<String> {
+fn workspace_error(error: &hbs_agent::WorkspaceError) -> HostMessage {
+    use hbs_agent::WorkspaceErrorKind::*;
+    let label = match &error.kind {
+        InvalidRoot | InvalidName => Caption::new("Invalid workspace path", "작업 폴더 경로 오류"),
+        DuplicateName | DuplicateDocument(_) => {
+            Caption::new("Duplicate attachment", "첨부가 중복됨")
+        }
+        NotEmpty => Caption::new("Directory contains files", "폴더가 비어 있지 않음"),
+        Link => Caption::new("Linked file or directory", "링크된 파일 또는 폴더"),
+        NotDirectory => Caption::new("Path is not a directory", "폴더 경로가 아님"),
+        NotFile => Caption::new("Path is not a file", "파일 경로가 아님"),
+        NotOwned => Caption::new("Directory ownership changed", "폴더의 소유 표지가 바뀜"),
+        CleanupIncomplete => {
+            Caption::new("Directory cleanup incomplete", "폴더 정리를 마치지 못함")
+        }
+        Io(e) => {
+            return HostMessage::detail(
+                Caption::new("Workspace I/O error", "작업 폴더 입출력 오류"),
+                &format!("{} · {}", error.path.display(), e.message),
+            );
+        }
+    };
+    HostMessage::detail(label, &error.path.display().to_string())
+}
+fn cleanup(report: &CloseReport) -> Vec<HostMessage> {
     let mut errors = Vec::new();
     macro_rules! check {
-        ($step:expr,$path:expr) => {
+        ($step:expr,$path:expr,$error:expr) => {
             match &$step {
-                Step::Finished(Err(e)) => errors.push(format!("{} · {e}", $path.display())),
-                Step::ProcessNotReaped => errors.push(format!(
-                    "{} · process reclamation unconfirmed",
-                    $path.display()
+                Step::Finished(Err(e)) => errors.push(($error)(e)),
+                Step::ProcessNotReaped => errors.push(HostMessage::detail(
+                    Caption::new(
+                        "Process reclamation unconfirmed",
+                        "프로세스 회수를 확인하지 못함",
+                    ),
+                    &$path.display().to_string(),
                 )),
                 _ => {}
             }
         };
     }
-    check!(report.process, report.workspace_path);
-    check!(report.preparation, report.workspace_path);
-    check!(report.workspace, report.workspace_path);
-    check!(report.snapshot, report.snapshot_path);
+    check!(report.process, report.workspace_path, |_: &acp::Error| {
+        HostMessage::detail(
+            Caption::new("Process cleanup failed", "프로세스 정리 실패"),
+            &report.workspace_path.display().to_string(),
+        )
+    });
+    check!(report.preparation, report.workspace_path, workspace_error);
+    check!(
+        report.workspace,
+        report.workspace_path,
+        |e: &hbs_agent::CleanupError| workspace_error(&e.cause)
+    );
+    check!(report.snapshot, report.snapshot_path, workspace_error);
     errors
 }
-fn failed(error: OpenError, line: &Line) -> (bool, Vec<String>) {
-    let (reaped, mut details) = (
-        !matches!(
-            error.cleanup.process,
-            Step::Finished(Err(_)) | Step::ProcessNotReaped
-        ),
-        cleanup(&error.cleanup),
+fn failed(error: OpenError, line: &Line) -> (bool, Vec<HostMessage>) {
+    let reaped = !matches!(
+        error.cleanup.process,
+        Step::Finished(Err(_)) | Step::ProcessNotReaped
     );
-    if let OpenFailure::Acp(e) = &error.cause
-        && matches!(
-            e.kind,
-            acp::ErrorKind::Rejected {
-                authentication_required: true,
-                ..
-            }
-        )
-    {
-        let login = &line.details.login;
-        details.push(match &login.dedicated_home {
-            Some(home) => format!(
-                "{} · vendor CLI login required · {}",
-                login.agent_name,
-                home.display()
-            ),
-            None => format!("{} · login required", login.agent_name),
-        });
-    }
-    if !matches!(error.cause, OpenFailure::Closed) {
-        details.push(error.to_string());
-    }
-    (reaped, details)
+    let mut reasons = vec![];
+    let cause = match &error.cause {
+        OpenFailure::Closed => None,
+        OpenFailure::ConfirmationRequired => Some(HostMessage::new(Caption::new(
+            "Launch confirmation required",
+            "띄우기 확인 필요",
+        ))),
+        OpenFailure::KnowledgeExecutable(e)
+        | OpenFailure::Workspace(e)
+        | OpenFailure::Snapshot(e) => Some(workspace_error(e)),
+        OpenFailure::SnapshotEncoding(_) => Some(HostMessage::new(Caption::new(
+            "Could not encode the knowledge snapshot",
+            "지식 스냅샷을 기록할 수 없음",
+        ))),
+        OpenFailure::Acp(e)
+            if matches!(
+                e.kind,
+                acp::ErrorKind::Rejected {
+                    authentication_required: true,
+                    ..
+                }
+            ) =>
+        {
+            Some(HostMessage::login(
+                line.details.agent,
+                line.details.login.dedicated_home.as_deref(),
+            ))
+        }
+        OpenFailure::Acp(e) => {
+            let cause = match &e.kind {
+                acp::ErrorKind::VersionMismatch { .. } => {
+                    Caption::new("Incompatible ACP version", "ACP 판이 맞지 않음")
+                }
+                acp::ErrorKind::NoResponse(_) => {
+                    Caption::new("Agent response ended", "에이전트 응답이 끊김")
+                }
+                acp::ErrorKind::Transport(_) => {
+                    Caption::new("Agent transport failed", "에이전트 통신 실패")
+                }
+                _ => Caption::new("Agent session request failed", "에이전트 세션 요청 실패"),
+            };
+            let raw = e.message.as_ref().map_or("", |msg| msg.raw());
+            Some(HostMessage::detail(cause, raw))
+        }
+    };
+    reasons.extend(cause);
+    reasons.extend(cleanup(&error.cleanup));
+    (reaped, reasons)
 }
 async fn serve(
     line: Arc<Line>,
@@ -148,13 +206,17 @@ async fn serve(
     mut events: Tx,
 ) {
     if let Err(e) = line.check_home(true) {
-        emit(&mut events, PeerEvent::Closed(vec![e.to_string()])).await;
+        emit(&mut events, PeerEvent::Closed(vec![workspace_error(&e)])).await;
         return;
     }
     let places = match SessionPlaces::allocate(&root) {
         Ok(p) => p,
         Err(e) => {
-            emit(&mut events, PeerEvent::Closed(vec![e])).await;
+            emit(
+                &mut events,
+                PeerEvent::Closed(e.iter().map(workspace_error).collect()),
+            )
+            .await;
             return;
         }
     };
@@ -218,7 +280,7 @@ async fn serve(
     };
     let (reaped, mut details) = result;
     if reaped {
-        details.extend(places.cleanup().into_iter().map(|e| e.to_string()));
+        details.extend(places.cleanup().iter().map(workspace_error));
     }
     emit(&mut events, PeerEvent::Closed(details)).await;
 }

@@ -1163,11 +1163,11 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 
 ## 내보내기 판 1 (S7-CX, 기존 계약 19)
 
-`export(&Header, &RunResult, ExportFormat)`은 같은 기록의 머리와 접은 결과를 받아 UTF-8 문자열 또는 표현할 수 없는 이유를 돌려준다. `ExportFormat::Junit`과 `ExportFormat::Csv`가 있다. 파일을 열거나 현재 레지스트리를 읽지 않는다. 시각과 검증을 추정하지 않는다. 언어 옵션은 이 형식의 바이트에 영향을 주지 않는다. 역할별 능력 검증은 머리에 있는 순서와 철자로 싣는다. 없으면 빈 칸이다. 연습은 원천과 함께 별도 표시한다.
+`export(&Header, &RunResult, ExportFormat, load)`은 같은 기록의 머리와 접은 결과를 받아 UTF-8 문자열 또는 표현할 수 없는 이유를 돌려준다. `ExportFormat::Junit`과 `ExportFormat::Csv`가 있다. 호출자의 load는 실행 폴더에 보관한 입력 사본을 읽고 바이트에서 확인한 digest와 원문을 제공한다. 내보내기는 기록의 digest와 일치하는 테스트 입력을 한 번씩 해석한다. 사본 누락·해시 불일치·해당 물리 줄에 테스트 없음·한 테스트의 복수 id는 오류다. 시각과 검증을 추정하지 않는다. 언어 옵션은 이 형식의 바이트에 영향을 주지 않는다. 역할별 능력 검증은 머리에 있는 순서와 철자로 싣는다. 없으면 빈 칸이다. 연습은 원천과 함께 별도 표시한다.
 
-- JUnit은 LF를 쓰고 XML 선언 뒤에 testsuite 하나를 둔다. 묶음 이름은 `hbs [simulated]` 또는 `hbs [bench]`이며 연습 표지가 있으면 ` [rehearsal]`을 붙인다. properties에 export_version, 기록의 run과 clock, 역할·능력별 검증을 넣는다. testcase의 classname은 해당 입력의 경로, 같은 다이제스트로 경로가 여럿이거나 경로가 없으면 원천 digest다. 원문 제목은 name, 물리 줄은 line, 실제 판정 줄 수는 checks다.
-- 통과는 빈 testcase, 실패는 failure, 오류·중단·판정 불가는 error, 미평가·건너뜀·판정 없음은 skipped다. message에 원래 사유 철자를 싣고, 판정 없음은 “판정 줄 없음”과 checks=0이다. 종료되지 않은 기록, 제어 상실, 거부·사고, 확인되지 않은 끝 상태는 실행 수준의 별도 testcase `[run]`에 error로 싣는다. 완료했으나 테스트가 하나도 없으면 같은 자리에 skipped를 쓴다. 실행 수준 항목은 실제 테스트 수나 판정 줄 수를 만들지 않는다.
-- CSV는 UTF-8, BOM 없음, CRLF, 표 머리와 테스트별 행이다. 열은 `export_version,kind,source,rehearsal,file,line,title,verdict,reason,checks,verification`이다. kind는 test 또는 run이다. verdict의 한국어 고정 낱말과 reason의 원철자를 나눠 보존한다. 쉼표, 인용 부호, CR 또는 LF가 있는 셀은 큰따옴표로 감싸며 안의 큰따옴표는 두 번 쓴다. run 행은 파일·줄·제목·판정 줄 수가 빈다.
+- JUnit은 LF를 쓰고 XML 선언 뒤에 testsuite 하나를 둔다. 묶음 이름은 `hbs [simulated]` 또는 `hbs [bench]`이며 연습 표지가 있으면 ` [rehearsal]`을 붙인다. properties에 export_version, 기록의 run과 clock, 역할·능력별 검증을 넣는다. 명시 id가 있으면 classname은 hbs.id, name은 선언된 id이고 file과 title은 기록의 경로와 제목이다. id가 없는 testcase의 classname은 해당 입력의 경로, 같은 다이제스트로 경로가 여럿이거나 경로가 없으면 원천 digest다. 이 경우 원문 제목은 name, 물리 줄은 line, 실제 판정 줄 수는 checks다.
+- 통과는 빈 testcase, 실패는 failure, 오류·중단·판정 불가는 error, 미평가·건너뜀·판정 없음은 skipped다. message에 원래 사유 철자를 싣고, 판정 없음은 no_verdict_line과 checks=0이다. 종료되지 않은 기록, 제어 상실, 거부·사고, 확인되지 않은 끝 상태는 실행 수준의 별도 testcase `[run]`에 error로 싣는다. 완료했으나 테스트가 하나도 없으면 같은 자리에 skipped를 쓴다. 묶음의 tests는 실행 수준 항목을 포함한 testcase 수다. 실행 수준 행의 checks는 비어 있다.
+- CSV는 UTF-8, BOM 없음, CRLF, 표 머리와 테스트별 행이다. 열은 `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification`이다. kind는 test 또는 run이다. verdict의 영어 기계 철자과 reason의 원철자를 나눠 보존한다. 쉼표, 인용 부호, CR 또는 LF가 있는 셀은 큰따옴표로 감싸며 안의 큰따옴표는 두 번 쓴다. run 행은 파일·줄·제목·판정 줄 수가 빈다.
 - 문서 속 사용자 글의 XML 유효 문자는 이스케이프하며 속성의 탭·LF·CR도 문자 참조로 보존한다. XML 1.0에서 표현할 수 없는 문자는 그 코드값을 가진 오류다. CSV의 원문은 그대로 남긴다. 결과의 원천이 머리와 다르면 두 형식 모두 거부한다.
 
-손 기준은 `fixtures/s7/export/`에 있다. 기존 1단계 기록 `no_verdict.run.jsonl`과 함께 읽는다.
+손 기준은 `fixtures/s7/export/`에 있다. 별표는 기존 손 기록이 경로와 실행 이름에 사용한 실제 값이다. 기존 1단계 기록 `no_verdict.run.jsonl`과 함께 읽는다.

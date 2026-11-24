@@ -1,5 +1,6 @@
 //! Read-only comparison of two independently bound plans (contract 25).
 //! Counts use repetition multiplicities, never expanded loop allocations.
+mod discharge;
 use crate::{
     CallOrigin, Invoke, Observation, ObserveMode, ObservedSource, Plan, PlanNode, PlanNodeKind,
     PlanTestExpr, PlanValue, PlanWindow, SlotId, SourceMap, WindowEntry,
@@ -50,9 +51,10 @@ struct Occurrence {
     site: ImpactSite,
     count: u64,
 }
-struct Delay<'a> {
+#[derive(Clone, Copy)]
+struct Delay {
     site: ImpactSite,
-    duration: &'a PlanValue,
+    nanos: Option<u64>,
     count: u64,
 }
 struct Peak {
@@ -76,7 +78,7 @@ struct Facts<'a> {
     counts: BTreeMap<CountKey, Vec<Occurrence>>,
     peaks: BTreeMap<String, Peak>,
     observers: Vec<Monitor<'a>>,
-    delays: BTreeMap<String, Vec<Delay<'a>>>,
+    delays: BTreeMap<String, Vec<Delay>>,
     unknown: Vec<ImpactSite>,
 }
 
@@ -141,8 +143,8 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
                     continue 'delays;
                 }
                 comparisons_left -= 1;
-                if same_value(next.duration, delay.duration)
-                    || order(next.duration, delay.duration) == Some(Ordering::Greater)
+                if let (Some(was), Some(now)) = (delay.nanos, next.nanos)
+                    && now >= was
                 {
                     let used = remaining.min(*count);
                     *count -= used;
@@ -157,6 +159,16 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
                     after: newer.first().map(|d| d.site),
                 });
             }
+        }
+    }
+    for (key, delays) in &new.delays {
+        for delay in delays.iter().filter(|d| d.nanos.is_none()) {
+            findings.push(Impact {
+                kind: ImpactKind::Observer,
+                subject: format!("{key} (unknown duration)"),
+                before: None,
+                after: Some(delay.site),
+            });
         }
     }
     let mut available: Vec<_> = new.observers.iter().map(|row| row.count).collect();
@@ -379,6 +391,7 @@ fn facts(input: ImpactInput<'_>) -> Facts<'_> {
             );
         }
     }
+    f.delays = discharge::intervals(input);
     f
 }
 
@@ -416,7 +429,6 @@ impl<'a> Facts<'a> {
         count: u64,
         slots: &mut BTreeMap<SlotId, &'a [PlanValue]>,
     ) {
-        let mut released = false;
         for node in nodes {
             let at = site(node.source, node.step.line);
             // The binder marks the stream handle or verb token inside this node.
@@ -426,8 +438,7 @@ impl<'a> Facts<'a> {
                 .any(|(_, _, end)| *end <= at.range.end);
             match &node.kind {
                 PlanNodeKind::Invoke(action) => {
-                    let effect = self.invoke(input, scope, action, at, count, slots);
-                    released = effect == Some(EffectClass::DeEnergize);
+                    self.invoke(input, scope, action, at, count, slots);
                     if left_held {
                         self.add(
                             ImpactKind::Held,
@@ -544,14 +555,6 @@ impl<'a> Facts<'a> {
                     full: false,
                     count,
                 }),
-                PlanNodeKind::Wait { duration } if released => {
-                    let key = format!("{scope}.wait-after-release");
-                    self.delays.entry(key).or_default().push(Delay {
-                        site: at,
-                        duration,
-                        count,
-                    });
-                }
                 _ => {}
             }
         }

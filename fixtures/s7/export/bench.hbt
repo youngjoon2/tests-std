@@ -1,0 +1,9 @@
+test A & "B", C
+test fail
+test inconclusive
+test error
+test aborted
+test not_evaluated
+test skipped
+test no_verdict
+  id example_id

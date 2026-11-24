@@ -54,7 +54,7 @@ impl Assist {
         cx.notify();
         true
     }
-    pub fn unavailable(&mut self, reason: SharedString, cx: &mut Context<Self>) {
+    pub fn unavailable(&mut self, reason: HostMessage, cx: &mut Context<Self>) {
         self.session = None;
         self.turn = None;
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
@@ -63,7 +63,7 @@ impl Assist {
     pub fn opening_failed(
         &mut self,
         ticket: &LaunchTicket,
-        reason: SharedString,
+        reason: HostMessage,
         cx: &mut Context<Self>,
     ) {
         if self.is_session(ticket) {
@@ -93,6 +93,7 @@ impl Assist {
         self.review = Arc::default();
         cx.emit(AssistEvent::ReviewChanged);
         let snapshot = Arc::make_mut(&mut self.conversation);
+        snapshot.message_turn = snapshot.message_turn.saturating_add(1);
         snapshot.row(USER, text);
         snapshot.usage = None;
         self.phase(Phase::Prompt(agent), cx);
@@ -168,6 +169,8 @@ impl Assist {
                         acp::OptionKind::AllowOnce | acp::OptionKind::RejectOnce => None,
                         acp::OptionKind::AllowAlways | acp::OptionKind::RejectAlways => {
                             Some(ConversationRow {
+                                stream: None,
+                                turn: 0,
                                 caption: Caption::new(
                                     "Studio cannot undo choices remembered by the agent",
                                     "에이전트가 기억한 선택을 Studio에서 되돌릴 수 없음",
@@ -176,6 +179,8 @@ impl Assist {
                             })
                         }
                         acp::OptionKind::Unknown(raw) => Some(ConversationRow {
+                            stream: None,
+                            turn: 0,
                             caption: UNKNOWN,
                             body: raw.clone().into(),
                         }),
@@ -252,6 +257,7 @@ impl ConversationSnapshot {
             config: None,
             dropped_rows: 0,
             retained_bytes: 0,
+            message_turn: 0,
         }
     }
 }

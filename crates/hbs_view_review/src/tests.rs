@@ -86,6 +86,28 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
             .update(cx, |l, cx| l.select(1, cx).unwrap());
     });
     cx.run_until_parked();
+    for (lang, expected) in [
+        (hbs_ui::UiLanguage::English, "Weaker observation"),
+        (hbs_ui::UiLanguage::Korean, "관측 약화"),
+    ] {
+        cx.update(|w, cx| {
+            let appearance = panel.read(cx).appearance.clone();
+            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            panel.update(cx, |_, cx| cx.notify());
+            w.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            assert!(
+                panel
+                    .read(cx)
+                    .painted_text()
+                    .iter()
+                    .any(|s| s.as_ref() == expected)
+            );
+        });
+    }
     cx.update(|w, cx| panel.update(cx, |v, cx| v.accept(w, cx)));
     assert!(actions.borrow().is_empty());
     cx.update(|w, cx| panel.update(cx, |v, cx| v.cancel(w, cx)));

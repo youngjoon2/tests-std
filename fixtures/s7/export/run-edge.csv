@@ -1,0 +1,3 @@
+export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification
+1,test,simulated,true,sha256:f58db699d50e4b9772a7039229f28206b4c6e326d81ffbf209bfc9053270b755,3,,Output switches without a check,no_verdict,no_verdict_line,0,
+1,run,simulated,true,,,,,error,incomplete; control_lost,,

@@ -28,6 +28,7 @@ pub enum ReviewRefusal {
     RedactedBench,
     RedactedProfile,
     Unresolved(Vec<String>),
+    Syntax(Vec<String>),
     NoAnalysis(String),
     NoSelection,
     UnknownFragment,
@@ -344,10 +345,15 @@ fn assess(
                     owners.contains(d.range)
                         || line.is_none_or(|line| !known.contains(&(line.id, d.kind.0)))
                 })
-                .map(|d| d.message.clone())
                 .collect::<Vec<_>>();
             if !failures.is_empty() {
-                return Err(ReviewRefusal::Unresolved(failures));
+                let syntax = failures.iter().any(|d| d.severity == Severity::Error);
+                let messages = failures.into_iter().map(|d| d.message.clone()).collect();
+                return Err(if syntax {
+                    ReviewRefusal::Syntax(messages)
+                } else {
+                    ReviewRefusal::Unresolved(messages)
+                });
             }
         }
         _ if projection.is_some() => {

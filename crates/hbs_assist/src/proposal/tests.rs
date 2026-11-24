@@ -177,7 +177,7 @@ fn an_unresolved_line_blocks_its_own_step_and_repairing_that_step_is_allowed() {
     assert_eq!(doc.units.len(), 2);
     assert!(matches!(
         doc.units[0].assessment,
-        Err(ReviewRefusal::Unresolved(_))
+        Err(ReviewRefusal::Syntax(_) | ReviewRefusal::Unresolved(_))
     ));
     assert!(doc.units[1].assessment.is_ok());
     let edit = doc

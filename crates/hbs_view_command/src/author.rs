@@ -9,7 +9,9 @@ use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, UiLanguage, focus_handle,
     picker::{Picker, PickerEvent, PickerItem, match_label},
 };
-use hbs_workspace::{Analysis, AuthorChoice, AuthorOp, AuthorSource, Documents, EditMerge};
+use hbs_workspace::{
+    Analysis, AuthorChoice, AuthorIssue, AuthorOp, AuthorSource, Documents, EditMerge,
+};
 use std::sync::Arc;
 
 pub struct AuthorClosed;
@@ -148,14 +150,12 @@ impl AuthorDialog {
             .iter()
             .map(|c| Row {
                 label: c.label.clone(),
-                reason: c.disabled.as_deref().map(|r| match r {
-                    "Invalid position" => lang
-                        .label("Invalid position", "이 위치에 넣을 수 없음")
-                        .into(),
-                    "No declared choices" | "No matching declarations" => lang
-                        .label("No matching declarations", "맞는 선언 없음")
-                        .into(),
-                    _ => r.to_owned(),
+                reason: c.disabled.as_ref().map(|why| {
+                    let reason = author_reason(why, lang);
+                    match lang {
+                        UiLanguage::English => format!("Unavailable ({reason})"),
+                        UiLanguage::Korean => format!("쓸 수 없음({reason})"),
+                    }
                 }),
             })
             .collect();
@@ -186,7 +186,7 @@ impl AuthorDialog {
             }
             PickerEvent::Dismissed => cx.emit(AuthorClosed),
             PickerEvent::Rejected(e) => {
-                s.error = Some(format!("{e:?}"));
+                s.error = Some(input_reason(s.lang(cx), e));
                 cx.notify();
             }
             PickerEvent::RenderFailed(e) => {
@@ -262,7 +262,7 @@ impl AuthorDialog {
                             }
                             Err(e) => {
                                 s.operations(w, cx);
-                                s.error = Some(e);
+                                s.error = Some(author_reason(&e, s.lang(cx)));
                                 cx.notify();
                             }
                         });
@@ -322,10 +322,10 @@ impl AuthorDialog {
         } else {
             let look = self.look.clone();
             let input = cx.new(|cx| TextInput::new(look, InputTextStyle::Content, 0, w, cx));
-            if let Err(e) = input.update(cx, |i, cx| {
+            if let Err(error) = input.update(cx, |i, cx| {
                 i.set_value(&self.values[self.field_index], w, cx)
             }) {
-                self.error = Some(format!("{e:?}"));
+                self.error = Some(input_reason(self.lang(cx), &error));
             }
             self.picker = None;
             self.input = Some(input.clone());
@@ -339,7 +339,7 @@ impl AuthorDialog {
                 }
                 TextInputEvent::Cancelled => cx.emit(AuthorClosed),
                 TextInputEvent::Rejected(e) => {
-                    s.error = Some(format!("{e:?}"));
+                    s.error = Some(input_reason(s.lang(cx), e));
                     cx.notify();
                 }
                 TextInputEvent::RenderFailed(e) => {
@@ -360,7 +360,7 @@ impl AuthorDialog {
             return;
         };
         if let Err(e) = f.validate(&self.values[self.field_index], self.source.units()) {
-            self.error = Some(e);
+            self.error = Some(author_reason(&e, self.lang(cx)));
             cx.notify();
             return;
         }
@@ -380,7 +380,7 @@ impl AuthorDialog {
         let work = cx.background_spawn(async move {
             let plan = source.prepare(op, selected.and_then(|i| all.get(i)), &vals)?;
             let preview = source.preview(&plan)?;
-            Ok::<_, String>((plan, preview))
+            Ok::<_, AuthorIssue>((plan, preview))
         });
         cx.spawn_in(w, async move |this, cx| {
             let answer = work.await;
@@ -401,7 +401,7 @@ impl AuthorDialog {
                         } else {
                             s.operations(w, cx);
                         }
-                        s.error = Some(e);
+                        s.error = Some(author_reason(&e, s.lang(cx)));
                     }
                 }
                 cx.notify();
@@ -441,8 +441,12 @@ impl AuthorDialog {
             )
         }) {
             Ok(_) => cx.emit(AuthorClosed),
-            Err(e) => {
-                self.error = Some(format!("{e:?}"));
+            Err(_) => {
+                self.error = Some(
+                    self.lang(cx)
+                        .label("Could not apply this edit", "편집을 반영할 수 없음")
+                        .into(),
+                );
                 cx.notify();
             }
         }
@@ -592,6 +596,34 @@ impl Render for AuthorDialog {
             }
         }))
     }
+}
+fn input_reason(lang: UiLanguage, e: &hbs_ui::InputError) -> String {
+    use hbs_ui::InputError::*;
+    match e {
+        Multiline => lang.label("A single line is required", "한 줄만 쓸 수 있음"),
+        Disabled => lang.label("Input is disabled", "입력할 수 없음"),
+        Composing => lang.label(
+            "Finish composing the current text",
+            "입력 조합을 먼저 마치세요",
+        ),
+        CompositionRange => lang.label("Invalid composition range", "조합 중인 글의 범위가 잘못됨"),
+        InvalidRange | SplitSurrogate | NotCharBoundary => {
+            lang.label("Invalid text boundary", "문자 경계가 잘못됨")
+        }
+        TooLarge { limit } => {
+            return format!(
+                "{} · {limit}",
+                lang.label("Input size limit", "입력 크기 한도")
+            );
+        }
+    }
+    .into()
+}
+fn author_reason(issue: &AuthorIssue, lang: UiLanguage) -> String {
+    issue.text(match lang {
+        UiLanguage::English => hbs_workspace::Language::English,
+        UiLanguage::Korean => hbs_workspace::Language::Korean,
+    })
 }
 fn field_name(raw: &str, lang: UiLanguage) -> String {
     match raw {

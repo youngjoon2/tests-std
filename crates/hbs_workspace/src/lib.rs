@@ -95,7 +95,9 @@ pub use errors::{
     ReloadError, SaveError, SaveStep,
 };
 pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
-pub use form::author::{AuthorChoice, AuthorField, AuthorOp, AuthorSource, AuthorValue};
+pub use form::author::{
+    AuthorChoice, AuthorField, AuthorIssue, AuthorOp, AuthorSource, AuthorValue,
+};
 pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file

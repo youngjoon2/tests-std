@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="hbs [simulated] [rehearsal]" tests="2" failures="0" errors="1" skipped="1">
+  <properties>
+    <property name="export_version" value="1"/>
+    <property name="run" value="a&#9;b&#13;c&#10;d"/>
+    <property name="clock" value="virtual"/>
+  </properties>
+  <testcase classname="sha256:f58db699d50e4b9772a7039229f28206b4c6e326d81ffbf209bfc9053270b755" name="Output switches without a check" line="3" checks="0">
+    <skipped type="no_verdict" message="no_verdict_line"/>
+  </testcase>
+  <testcase classname="hbs.run" name="[run]">
+    <error type="error" message="incomplete; control_lost"/>
+  </testcase>
+</testsuite>

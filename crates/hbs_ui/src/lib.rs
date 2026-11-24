@@ -8,6 +8,8 @@ pub mod editor;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod focus;
+mod text_frame;
+pub use text_frame::TextFrame;
 pub mod icons;
 mod input_buffer;
 mod input_focus;

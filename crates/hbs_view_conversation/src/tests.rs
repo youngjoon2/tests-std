@@ -49,6 +49,28 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
     });
     let panel = window.root(&mut app).unwrap();
     let mut cx = VisualTestContext::from_window(window.into(), &app);
+    for (lang, expected) in [
+        (hbs_ui::UiLanguage::English, "Unknown"),
+        (hbs_ui::UiLanguage::Korean, "알 수 없음"),
+    ] {
+        cx.update(|w, cx| {
+            let appearance = panel.read(cx).appearance.clone();
+            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            panel.update(cx, |_, cx| cx.notify());
+            w.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            assert!(
+                panel
+                    .read(cx)
+                    .painted_text()
+                    .iter()
+                    .any(|s| s.as_ref() == expected)
+            );
+        });
+    }
     let sent = Rc::new(RefCell::new(Vec::<SharedString>::new()));
     let seen = sent.clone();
     let input = cx.update(|window, cx| {
@@ -84,4 +106,58 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
     assert!(sent.borrow().is_empty());
     key(&mut cx, "enter");
     assert_eq!(sent.borrow().as_slice(), &[SharedString::from("한\n")]);
+}
+
+#[test]
+fn unavailable_paths_and_vendor_login_have_a_painted_reason_in_both_languages() {
+    use hbs_assist::{Caption, HostMessage};
+    let mut app = TestAppContext::single();
+    let model = app.new(Assist::new);
+    model.update(&mut app, |m, cx| {
+        m.set_agent_availability(
+            [
+                Some(HostMessage::new(Caption::new(
+                    "agent path is empty",
+                    "에이전트 경로가 비어 있음",
+                ))),
+                None,
+                None,
+            ],
+            cx,
+        );
+        m.unavailable(HostMessage::login(Agent::Codex, None), cx);
+    });
+    let window = app.open_window(size(px(820.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        ConversationPanel::new(model, appearance, w, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    for (lang, missing, login) in [
+        (
+            hbs_ui::UiLanguage::English,
+            "Unavailable (agent path is empty)",
+            "Unavailable (vendor CLI login required)",
+        ),
+        (
+            hbs_ui::UiLanguage::Korean,
+            "쓸 수 없음(에이전트 경로가 비어 있음)",
+            "쓸 수 없음(벤더 CLI에서 로그인 필요)",
+        ),
+    ] {
+        cx.update(|w, cx| {
+            let appearance = panel.read(cx).appearance.clone();
+            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            panel.update(cx, |_, cx| cx.notify());
+            w.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let drawn = panel.read(cx).painted_text();
+            for required in [missing, login] {
+                assert!(drawn.iter().any(|t| t.as_ref() == required), "{drawn:?}");
+            }
+        });
+    }
 }

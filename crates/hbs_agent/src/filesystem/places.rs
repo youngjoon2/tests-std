@@ -51,28 +51,36 @@ pub struct SessionPlaces {
 }
 impl SessionPlaces {
     /// The supplied conversations and application directories may be new.
-    pub fn allocate(root: &Path) -> Result<Self, String> {
+    pub fn allocate(root: &Path) -> Result<Self, Vec<WorkspaceError>> {
         #[cfg(windows)]
         {
-            let app = root.parent().ok_or("missing application directory")?;
-            let base = app.parent().ok_or("missing local data directory")?;
+            let app = root
+                .parent()
+                .ok_or_else(|| vec![error(root, WorkspaceErrorKind::InvalidRoot)])?;
+            let base = app
+                .parent()
+                .ok_or_else(|| vec![error(root, WorkspaceErrorKind::InvalidRoot)])?;
             let names = [app, root].map(|p| {
                 p.file_name()
                     .and_then(OsStr::to_str)
-                    .ok_or("invalid application directory name")
+                    .ok_or_else(|| vec![error(root, WorkspaceErrorKind::InvalidRoot)])
             });
             let [app_name, root_name] = names;
-            persistent_directory(base, &[app_name?, root_name?], true)
-                .map_err(|e| e.to_string())?;
+            persistent_directory(base, &[app_name?, root_name?], true).map_err(|e| vec![e])?;
             let seq = NEXT
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-                .map_err(|_| "session number exhausted")?;
+                .map_err(|_| {
+                    vec![WorkspaceError::io(
+                        root,
+                        std::io::Error::other("session number exhausted"),
+                    )]
+                })?;
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| vec![WorkspaceError::io(root, std::io::Error::other(e))])?
                 .as_nanos();
-            let container = Created::new(root, &format!("session-{stamp:x}-{seq:x}"))
-                .map_err(|e| e.to_string())?;
+            let container =
+                Created::new(root, &format!("session-{stamp:x}-{seq:x}")).map_err(|e| vec![e])?;
             let mut result = Self {
                 edits: container.path.join("edits"),
                 snapshot: container.path.join("knowledge").join("snapshot.json"),
@@ -81,7 +89,11 @@ impl SessionPlaces {
             for child in ["edits", "knowledge"] {
                 match Created::new(&result.created[0].path, child) {
                     Ok(directory) => result.created.push(directory),
-                    Err(e) => return Err(format!("{e}; {:?}", result.cleanup())),
+                    Err(e) => {
+                        let mut errors = vec![e];
+                        errors.extend(result.cleanup());
+                        return Err(errors);
+                    }
                 }
             }
             Ok(result)
@@ -89,7 +101,13 @@ impl SessionPlaces {
         #[cfg(not(windows))]
         {
             let _ = root;
-            Err("session directories require Windows handle-relative operations".into())
+            Err(vec![WorkspaceError::io(
+                root,
+                std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    "Windows session directories required",
+                ),
+            )])
         }
     }
     pub fn cleanup(self) -> Vec<WorkspaceError> {

@@ -1,9 +1,53 @@
 //! Typed values of a structural edit. Only the chosen declaration supplies command syntax.
 use super::*;
 use hbs_catalog::{CommandDef, CommandKind, CommandOrigin, PackState, Param, TypeLookup};
+use hbs_schema::language::{Language, Phrase, StatusWord};
 use hbs_schema::{Dimension, Name, TreeKind, TypeName, ValueType};
 use hbs_script::{EditOp, EditPlan, Keyword, NodeKind, WritePlace};
 use hbs_text::LineId;
+#[derive(Clone, Debug)]
+pub struct AuthorIssue(Vec<(Phrase, String)>);
+impl AuthorIssue {
+    fn at(reason: Phrase, original: impl Into<String>) -> Self {
+        Self(vec![(reason, original.into())])
+    }
+    pub fn text(&self, language: Language) -> String {
+        self.0
+            .iter()
+            .map(|(reason, raw)| {
+                let label = language.text(*reason);
+                if raw.is_empty() {
+                    label.to_owned()
+                } else {
+                    format!("{label} · {raw}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+fn issue(en: &'static str, ko: &'static str) -> AuthorIssue {
+    AuthorIssue::at(Phrase::new(en, ko), "")
+}
+impl From<hbs_script::EditRefusal> for AuthorIssue {
+    fn from(e: hbs_script::EditRefusal) -> Self {
+        use hbs_script::EditRefusal::*;
+        match e {
+            UnknownLine => issue("Line is no longer present", "줄이 사라짐"),
+            NotANode => issue("Select a statement", "문장을 고르세요"),
+            PlaceNotAllowed => issue(
+                "This position does not accept the declaration",
+                "이 위치에 넣을 수 없음",
+            ),
+            BrokenContext => issue(
+                "The surrounding statement is unresolved",
+                "주변 문장이 풀리지 않음",
+            ),
+            NotOneLine => issue("A single line is required", "한 줄만 쓸 수 있음"),
+        }
+    }
+}
+
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Debug)]
@@ -35,7 +79,7 @@ pub enum AuthorValue {
 pub struct AuthorChoice {
     pub label: String,
     pub fields: Vec<AuthorField>,
-    pub disabled: Option<String>,
+    pub disabled: Option<AuthorIssue>,
     head: String,
     syntax: Option<Keyword>,
     uses: Option<(TypeName, Name)>,
@@ -75,32 +119,32 @@ fn recipe(head: &str, word: Option<Keyword>, fields: Vec<AuthorField>) -> Author
     }
 }
 impl AuthorField {
-    pub fn validate(&self, raw: &str, units: &hbs_schema::UnitTable) -> Result<(), String> {
+    pub fn validate(&self, raw: &str, units: &hbs_schema::UnitTable) -> Result<(), AuthorIssue> {
         self.encode(raw, units).map(|_| ())
     }
-    fn encode(&self, raw: &str, units: &hbs_schema::UnitTable) -> Result<String, String> {
+    fn encode(&self, raw: &str, units: &hbs_schema::UnitTable) -> Result<String, AuthorIssue> {
         if raw.is_empty() {
             return if self.required {
-                Err(format!("{} · required", self.name))
+                Err(issue("A value is required", "값을 입력하세요"))
             } else {
                 Ok(String::new())
             };
         }
         if raw.contains(['\n', '\r', '\0']) {
-            return Err(format!("{} · one line required", self.name));
+            return Err(issue("A single line is required", "한 줄만 쓸 수 있음"));
         }
         if !self.choices.is_empty() && !self.choices.iter().any(|s| s == raw) {
-            return Err(format!("{} · unknown choice", self.name));
+            return Err(issue("Unknown choice", "목록에 없는 선택지"));
         }
         let encoded = match &self.kind {
             AuthorValue::Choice if self.choices.is_empty() => {
-                return Err(format!("{} · no choices", self.name));
+                return Err(issue("No choices available", "선택지가 없음"));
             }
             AuthorValue::Name if Name::new(raw).is_none() => {
-                return Err(format!("{} · invalid identifier", self.name));
+                return Err(issue("Invalid name", "올바른 이름이 아님"));
             }
             AuthorValue::Names if !raw.split(' ').all(|w| Name::new(w).is_some()) => {
-                return Err(format!("{} · invalid identifier", self.name));
+                return Err(issue("Invalid name", "올바른 이름이 아님"));
             }
             AuthorValue::Path | AuthorValue::Typed(ValueType::Path | ValueType::Image) => {
                 format!("'{}'", raw.replace('\'', "''"))
@@ -109,7 +153,7 @@ impl AuthorField {
                 format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
             }
             AuthorValue::Title if raw.trim().is_empty() => {
-                return Err(format!("{} · required", self.name));
+                return Err(issue("A value is required", "값을 입력하세요"));
             }
             _ => raw.into(),
         };
@@ -119,12 +163,25 @@ impl AuthorField {
                 ValueType::Unit if units.lookup(raw).is_some() => {}
                 _ => {
                     hbs_catalog::read_typed_value(&TreeKind::Text(encoded.clone()), ty, units)
-                        .map_err(|e| format!("{} · {e:?}", self.name))?;
+                        .map_err(|_| {
+                            AuthorIssue::at(
+                                Phrase::new(
+                                    "Value does not match the declared type or unit",
+                                    "선언한 값 종류 또는 단위와 맞지 않음",
+                                ),
+                                raw,
+                            )
+                        })?;
                 }
             }
         }
         if matches!(self.kind, AuthorValue::Quantity) {
-            hbs_schema::Quantity::parse(raw, units).map_err(|e| format!("{} · {e}", self.name))?;
+            hbs_schema::Quantity::parse(raw, units).map_err(|_| {
+                AuthorIssue::at(
+                    Phrase::new("Invalid quantity or unit", "양 또는 단위가 올바르지 않음"),
+                    raw,
+                )
+            })?;
         }
         Ok(format!("{}{encoded}{}", self.prefix, self.suffix))
     }
@@ -165,11 +222,14 @@ impl AuthorSource {
     pub fn units(&self) -> &hbs_schema::UnitTable {
         &self.sources.units
     }
-    pub fn choices(&self, place: WritePlace) -> Result<Vec<AuthorChoice>, String> {
+    pub fn choices(&self, place: WritePlace) -> Result<Vec<AuthorChoice>, AuthorIssue> {
         let s = &self.sources;
-        let file = s.files.first().ok_or("No current document")?;
+        let file = s
+            .files
+            .first()
+            .ok_or_else(|| issue("No current document", "현재 문서가 없음"))?;
         let rules = hbs_script::insertion_rules(&file.text, &file.script, place)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(AuthorIssue::from)?;
         let mut roles = BTreeMap::<Name, TypeName>::new();
         for n in &file.script.nodes {
             if let NodeKind::Uses(u) = &n.kind {
@@ -238,7 +298,7 @@ impl AuthorSource {
         declared.keywords();
         for item in &mut declared.rows {
             if !rules.accepts(item.syntax) {
-                item.disabled = Some("Invalid position".into());
+                item.disabled = Some(issue("Invalid position", "이 위치에 넣을 수 없음"));
             } else if item.fields.iter().any(|f| {
                 f.required
                     && matches!(
@@ -247,21 +307,26 @@ impl AuthorSource {
                     )
                     && f.choices.is_empty()
             }) {
-                item.disabled = Some("No declared choices".into());
+                item.disabled = Some(issue("No declared choices", "선언된 선택지가 없음"));
             }
         }
         Ok(declared.rows)
     }
     /// Bounded before/after excerpts from the exact snapshot used to plan the edit.
-    pub fn preview(&self, plan: &EditPlan) -> Result<String, String> {
-        let file = self.sources.files.first().ok_or("No current document")?;
+    pub fn preview(&self, plan: &EditPlan) -> Result<String, AuthorIssue> {
+        let file = self
+            .sources
+            .files
+            .first()
+            .ok_or_else(|| issue("No current document", "현재 문서가 없음"))?;
         let bytes = file.text.as_bytes();
         let mut rows = Vec::with_capacity(plan.patches.len());
         for patch in &plan.patches {
             let original = bytes
                 .get(patch.range.start..patch.range.end)
-                .ok_or("Invalid source range")?;
-            let original = std::str::from_utf8(original).map_err(|e| e.to_string())?;
+                .ok_or_else(|| issue("Invalid source range", "원문 범위를 찾을 수 없음"))?;
+            let original = std::str::from_utf8(original)
+                .map_err(|_| issue("Invalid source text", "원문을 해석할 수 없음"))?;
             rows.push(format!(
                 "[{}..{}]\n− {}\n+ {}",
                 patch.range.start,
@@ -277,18 +342,21 @@ impl AuthorSource {
         op: AuthorOp,
         choice: Option<&AuthorChoice>,
         values: &[String],
-    ) -> Result<EditPlan, String> {
+    ) -> Result<EditPlan, AuthorIssue> {
         let s = &self.sources;
-        let file = s.files.first().ok_or("No current document")?;
+        let file = s
+            .files
+            .first()
+            .ok_or_else(|| issue("No current document", "현재 문서가 없음"))?;
         let (text, script) = (&*file.text, &*file.script);
         let plan = match op {
             AuthorOp::Insert(place) => {
-                let c = choice.ok_or("No selection")?;
+                let c = choice.ok_or_else(|| issue("No selection", "작성할 선언을 고르세요"))?;
                 if let Some(why) = &c.disabled {
                     return Err(why.clone());
                 }
                 if values.len() != c.fields.len() {
-                    return Err("Missing fields".into());
+                    return Err(issue("Missing fields", "입력할 항목이 빠짐"));
                 }
                 let mut source = c.head.clone();
                 for (f, v) in c.fields.iter().zip(values) {
@@ -305,7 +373,7 @@ impl AuthorSource {
                                 role: role.clone(),
                             },
                         )
-                        .map_err(|e| format!("{e:?}"))?;
+                        .map_err(AuthorIssue::from)?;
                         let mut patches = uses.patches;
                         patches.append(&mut inserted.patches);
                         patches.sort_by_key(|p| p.range.start);
@@ -317,10 +385,16 @@ impl AuthorSource {
             }
             AuthorOp::Duplicate(node) => {
                 let op = if self.duplicate_fields(node).is_some() {
-                    let name = values.first().ok_or("Name required")?.to_owned();
+                    let name = values
+                        .first()
+                        .ok_or_else(|| issue("Name required", "이름을 입력하세요"))?
+                        .to_owned();
                     let id = values
                         .get(1)
-                        .map(|raw| Name::new(raw).ok_or("Invalid id"))
+                        .map(|raw| {
+                            Name::new(raw)
+                                .ok_or_else(|| issue("Invalid id", "올바른 식별자가 아님"))
+                        })
                         .transpose()?;
                     EditOp::DuplicateNamed { node, name, id }
                 } else {
@@ -331,7 +405,7 @@ impl AuthorSource {
             AuthorOp::Remove(node) => hbs_script::edit(text, script, &EditOp::RemoveBlock { node }),
             AuthorOp::Move { line, up } => hbs_script::move_sibling(text, script, line, up),
         }
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(AuthorIssue::from)?;
         if matches!(op, AuthorOp::Insert(_)) {
             s.check_insertion(&plan)?;
         }
@@ -501,16 +575,22 @@ impl Declared<'_> {
             let start = self.rows.len();
             let TypeLookup::Found(t) = reg.lookup(ty) else {
                 let mut r = recipe(role.as_str(), None, vec![]);
-                r.disabled = Some(format!("Unresolved · {}", ty.as_str()));
+                r.disabled = Some(AuthorIssue::at(
+                    StatusWord::Unresolved.phrase(),
+                    ty.as_str(),
+                ));
                 self.rows.push(r);
                 continue;
             };
             let profile = sources_role(self.sources, role).filter(|_| !self.in_group);
             let unavailable = |group: &Option<Name>| {
                 group.as_ref().and_then(|g| {
-                    profile
-                        .filter(|r| !r.needs.contains(g))
-                        .map(|_| format!("Missing capability · {}", g.as_str()))
+                    profile.filter(|r| !r.needs.contains(g)).map(|_| {
+                        AuthorIssue::at(
+                            Phrase::new("Capability unavailable", "능력을 쓸 수 없음"),
+                            g.as_str(),
+                        )
+                    })
                 })
             };
             for v in &t.verbs {
@@ -637,9 +717,12 @@ impl Declared<'_> {
                 };
                 match hbs_catalog::group_command(id, node, &f.text, origin, &s.registry) {
                     Ok(c) => self.rows.push(self.command(&c)),
-                    Err(e) => {
+                    Err(_) => {
                         let mut r = recipe(&format!("call {label}"), Some(Keyword::Call), vec![]);
-                        r.disabled = Some(format!("{e:?}"));
+                        r.disabled = Some(AuthorIssue::at(
+                            Phrase::new("Invalid group declaration", "그룹 선언 오류"),
+                            &label,
+                        ));
                         self.rows.push(r);
                     }
                 }
@@ -656,12 +739,21 @@ fn sources_role<'a>(sources: &'a FormSources, role: &Name) -> Option<&'a hbs_ben
         .iter()
         .find(|r| r.name == *role)
 }
-fn pack_reason(reg: &hbs_catalog::Registry, id: &TypeName) -> Option<String> {
+fn pack_reason(reg: &hbs_catalog::Registry, id: &TypeName) -> Option<AuthorIssue> {
     let pack = reg.packs().iter().find(|p| p.selected && &p.id == id);
     match pack {
         Some(p) if matches!(p.state, PackState::Enabled | PackState::Product) => None,
-        Some(p) => Some(p.state.as_str().into()),
-        None => Some("No selected pack".into()),
+        Some(p) => {
+            let state = match p.state {
+                PackState::NotEnabled => StatusWord::NotPermitted,
+                PackState::Changed => StatusWord::ChangedSinceApproval,
+                PackState::Development => StatusWord::InDevelopment,
+                PackState::ProductUnverified => StatusWord::ProductLocationUnverified,
+                PackState::Enabled | PackState::Product => return None,
+            };
+            Some(AuthorIssue::at(state.phrase(), id.as_str()))
+        }
+        None => Some(issue("No selected pack", "선택한 팩이 없음")),
     }
 }
 
@@ -743,7 +835,7 @@ impl Declared<'_> {
                 Expect | Always | Never | Watch | Let | Start | Call => {
                     if !self.rows.iter().any(|r| r.syntax == Some(k)) {
                         let mut row = recipe(root, Some(k), vec![]);
-                        row.disabled = Some("No matching declarations".into());
+                        row.disabled = Some(issue("No matching declarations", "맞는 선언 없음"));
                         self.rows.push(row);
                     }
                     continue;
@@ -756,10 +848,15 @@ impl Declared<'_> {
 impl FormSources {
     /// Check a proposed insertion with the normal binder, retaining diagnostics from
     /// unchanged bytes. A pre-existing error elsewhere cannot suppress a new error here.
-    fn check_insertion(&self, edit: &EditPlan) -> Result<(), String> {
-        let file = self.files.first().ok_or("No current document")?;
+    fn check_insertion(&self, edit: &EditPlan) -> Result<(), AuthorIssue> {
+        let file = self
+            .files
+            .first()
+            .ok_or_else(|| issue("No current document", "현재 문서가 없음"))?;
         let mut buffer = hbs_text::TextBuffer::new((*file.text).clone());
-        buffer.apply(&edit.patches).map_err(|e| format!("{e:?}"))?;
+        buffer
+            .apply(&edit.patches)
+            .map_err(|_| issue("Source ranges changed", "원문 범위가 바뀜"))?;
         let doc = buffer.snapshot();
         let script = hbs_script::parse(&doc);
         let digest = hbs_files::digest(doc.as_bytes());
@@ -775,7 +872,8 @@ impl FormSources {
         });
         // Root structural insertion is one patch. Boundaries can touch an
         // adjacent unchanged line; compare the original physical line identity.
-        let spans = hbs_text::changed_lines(&file.text, &doc).map_err(|e| format!("{e:?}"))?;
+        let spans = hbs_text::changed_lines(&file.text, &doc)
+            .map_err(|_| issue("Comparison limit exceeded", "비교 한도를 넘음"))?;
         let introduced = result
             .diagnostics()
             .iter()
@@ -791,12 +889,33 @@ impl FormSources {
                     change.after.start < d.range.end && d.range.start < change.after.end
                 })
             })
-            .map(|d| d.message.as_str())
+            .map(|d| {
+                let reason = match d.kind.0 {
+                    "limit-exceeded" => {
+                        Phrase::new("Value exceeds the DUT limit", "값이 DUT 한계를 넘음")
+                    }
+                    "range-exceeded" => Phrase::new(
+                        "Value outside the declared range",
+                        "값이 선언 범위를 벗어남",
+                    ),
+                    "dimension-mismatch" => {
+                        Phrase::new("Unit dimension does not match", "단위 차원이 맞지 않음")
+                    }
+                    _ if d.severity == hbs_schema::Severity::Unresolved => {
+                        StatusWord::Unresolved.phrase()
+                    }
+                    _ => Phrase::new(
+                        "Invalid declaration or argument",
+                        "선언 또는 인자가 올바르지 않음",
+                    ),
+                };
+                (reason, doc.text(d.range).unwrap_or("").to_owned())
+            })
             .collect::<Vec<_>>();
         if introduced.is_empty() {
             Ok(())
         } else {
-            Err(introduced.join(" · "))
+            Err(AuthorIssue(introduced))
         }
     }
 }

@@ -4,6 +4,7 @@ use crate::proposal::{ReviewKind, ReviewRefusal, ReviewedDocument};
 use gpui::{Context, SharedString};
 use hbs_agent::AttachmentId;
 use hbs_plan::impact::ImpactKind;
+use hbs_schema::language::StatusWord;
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -28,7 +29,10 @@ fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
     use ReviewRefusal as R;
     let (caption, raw) = match reason {
         R::Comparison(_) => (
-            Caption::new("Comparison limit exceeded", "비교 한도 초과"),
+            Caption::new(
+                "Unavailable (comparison limit exceeded)",
+                "쓸 수 없음(비교 한도를 넘음)",
+            ),
             String::new(),
         ),
         R::Toml(hbs_files::TomlError::Syntax { detail, .. }) => (
@@ -48,26 +52,34 @@ fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
             Caption::new("Protected bench data", "보호된 벤치 정보"),
             String::new(),
         ),
-        R::Unresolved(failures) => (Caption::new("Unresolved", "미해석"), failures.join("\n")),
+        R::Unresolved(failures) => (StatusWord::Unresolved.phrase(), failures.join("\n")),
+        R::Syntax(failures) => (
+            Caption::new("Invalid script syntax", "스크립트 문법 오류"),
+            failures.join("\n"),
+        ),
         R::NoAnalysis(raw) => (
-            Caption::new("Analysis unavailable", "검사 쓸 수 없음"),
+            Caption::new(
+                "Unavailable (analysis unavailable)",
+                "쓸 수 없음(검사할 수 없음)",
+            ),
             raw.clone(),
         ),
         R::DifferentParent => (
             Caption::new("Different parent in the proposal", "사본과 소속이 다름"),
             String::new(),
         ),
-        R::Stale => (Caption::new("Stale", "낡음"), String::new()),
+        R::Stale => (StatusWord::Stale.phrase(), String::new()),
         R::IndividualConfirmation => (
             Caption::new("Individual confirmation required", "개별 확인 필요"),
             String::new(),
         ),
-        R::NoSelection | R::UnknownFragment => {
-            (Caption::new("No selection", "선택 없음"), String::new())
-        }
+        R::NoSelection | R::UnknownFragment => (
+            Caption::new("No review fragment selected", "검토 조각을 고르지 않음"),
+            String::new(),
+        ),
         R::Profile(_) | R::InvalidRange | R::Patch(_) => (
             Caption::new("Ambiguous edit", "편집 대상이 모호함"),
-            format!("{reason:?}"),
+            String::new(),
         ),
     };
     (caption, raw.into())

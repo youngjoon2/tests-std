@@ -34,9 +34,59 @@ pub struct Phrase {
 impl Phrase {
     pub const fn new(english: &'static str, korean: &'static str) -> Self {
         assert!(!english.is_empty() && !korean.is_empty());
+        assert!(
+            matching_arguments(english, korean),
+            "translations require the same substitution arguments"
+        );
         Self { english, korean }
     }
 }
+// Braced names are substitution arguments. Compare their multiplicities, allowing a
+// translation to reorder arguments. Braces in source values are never inspected.
+pub const fn matching_arguments(a: &str, b: &str) -> bool {
+    const fn count(hay: &[u8], key: &[u8], start: usize, end: usize) -> usize {
+        let mut found = 0;
+        let mut i = 0;
+        while i < hay.len() {
+            if hay[i] == b'{' {
+                let mut j = 0;
+                while start + j < end && i + j < hay.len() && hay[i + j] == key[start + j] {
+                    j += 1;
+                }
+                if j == end - start {
+                    found += 1;
+                }
+            }
+            i += 1;
+        }
+        found
+    }
+    const fn valid(a: &[u8], b: &[u8]) -> bool {
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] == b'}' {
+                return false;
+            }
+            if a[i] == b'{' {
+                let start = i;
+                i += 1;
+                while i < a.len() && a[i] != b'}' {
+                    if a[i] == b'{' {
+                        return false;
+                    }
+                    i += 1;
+                }
+                if i == a.len() || count(a, a, start, i + 1) != count(b, a, start, i + 1) {
+                    return false;
+                }
+            }
+            i += 1;
+        }
+        true
+    }
+    valid(a.as_bytes(), b.as_bytes()) && valid(b.as_bytes(), a.as_bytes())
+}
+
 macro_rules! vocabulary {
     ($($id:ident => ($en:literal, $ko:literal),)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -192,4 +242,18 @@ vocabulary! {
     ProductLocationUnverified => ("Product location (unverified)", "제품 자리(미검증)"),
     ProductLocationVerified => ("Product location (verified)", "제품 자리(확인됨)"),
     ValueUnknownToThisVersion => ("Value unknown to this version", "이 버전이 모르는 값"),
+    AgentOpening => ("Opening agent session", "에이전트 세션 여는 중"),
+    AgentClosing => ("Closing agent session", "에이전트 세션 닫는 중"),
+    AgentClosed => ("Agent session closed", "에이전트 세션 닫힘"),
+    AgentInfo => ("Agent info", "에이전트 정보"),
+    AgentWarning => ("Agent warning", "에이전트 경고"),
+    AgentError => ("Agent error", "에이전트 오류"),
+    ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
+}
+
+/// Render the reason inside the fixed two-language availability label.
+pub fn unavailable(language: Language, reason: &str) -> String {
+    let pattern = StatusWord::Unavailable.text(language);
+    let prefix = pattern.split_once('(').map_or(pattern, |(head, _)| head);
+    format!("{prefix}({reason})")
 }

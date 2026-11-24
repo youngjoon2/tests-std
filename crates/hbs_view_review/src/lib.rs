@@ -40,6 +40,7 @@ pub enum ReviewAction {
     },
 }
 pub struct ReviewPanel {
+    painted: hbs_ui::TextFrame,
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
     list: Entity<VirtualList>,
@@ -99,6 +100,7 @@ impl ReviewPanel {
         .detach();
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         Self {
+            painted: Default::default(),
             model,
             appearance,
             list,
@@ -106,6 +108,9 @@ impl ReviewPanel {
             buttons: std::array::from_fn(|i| focus_handle(2 + i as isize, cx)),
             confirmation: None,
         }
+    }
+    pub fn painted_text(&self) -> Vec<gpui::SharedString> {
+        self.painted.texts()
     }
     pub fn frame(&self, cx: &App) -> Arc<ReviewSnapshot> {
         self.model.read(cx).review()
@@ -179,6 +184,7 @@ impl ReviewPanel {
 impl Render for ReviewPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = self.frame(cx);
+        self.painted = Default::default();
         let style = self.appearance.read(cx).snapshot();
         let lang = style.language;
         let mut area = focus_scope("review", &self.focus, style)
@@ -192,7 +198,10 @@ impl Render for ReviewPanel {
             .on_action(cx.listener(|v, _: &RejectAll, _, cx| v.reject(true, cx)))
             .on_action(cx.listener(|v, _: &CancelConfirmation, w, cx| v.cancel(w, cx)));
         if frame.rows.is_empty() {
-            return area.child(lang.label("No proposed changes", "변경 제안 없음"));
+            return area.child(
+                self.painted
+                    .label(lang.label("No proposed changes", "변경 제안 없음")),
+            );
         }
         area = area.child(div().flex_1().min_h_0().child(self.list.clone()));
         let active = self.current(cx).and_then(|i| frame.rows.get(i));
@@ -207,7 +216,7 @@ impl Render for ReviewPanel {
                 .child(row.after.clone());
             for (note, raw) in row.notes.iter() {
                 detail = detail
-                    .child(lang.label(note.english, note.korean))
+                    .child(self.painted.label(lang.label(note.english, note.korean)))
                     .child(raw.clone());
             }
             area = area.child(detail);
@@ -256,6 +265,25 @@ impl Render for ReviewPanel {
                     });
                 }),
             );
+            if !enabled {
+                let why = match index {
+                    0 if active.is_some_and(|r| r.stale) => {
+                        lang.label("the document changed", "원문이 바뀜")
+                    }
+                    0 if active.is_some() => {
+                        lang.label("this fragment cannot be accepted", "수락할 수 없는 조각")
+                    }
+                    2 => lang.label(
+                        "no individually unconfirmed, eligible fragments",
+                        "개별 확인 없이 수락할 조각이 없음",
+                    ),
+                    _ => lang.label("choose a review fragment", "검토 조각을 고르세요"),
+                };
+                buttons = buttons.child(match lang {
+                    hbs_ui::UiLanguage::English => format!("Unavailable ({why})"),
+                    hbs_ui::UiLanguage::Korean => format!("쓸 수 없음({why})"),
+                });
+            }
         }
         area.child(buttons)
     }

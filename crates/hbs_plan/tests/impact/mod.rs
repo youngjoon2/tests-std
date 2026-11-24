@@ -159,3 +159,85 @@ fn a_watch_that_forbids_excess_current_gets_weaker_only_as_its_threshold_increas
     let result = compare(a, &unknown, &dut, &dut, &registry);
     assert!(result.unknown_before.is_empty() && !result.unknown_after.is_empty());
 }
+
+#[test]
+fn discharge_accumulates_across_group_step_and_repeat_boundaries_per_role() {
+    let dut = dut_ecu_a();
+    let registry = std_registry();
+    let old = "uses supply main\ngroup release\n  param psu supply\n  psu.off\ntest T\n  step Off\n    call release psu=main\n  step Settle\n    wait 1 s\n    repeat 2\n      wait 500 ms\n  step Use\n    main.on\n    main.off\n";
+    let equal = old.replace("repeat 2\n      wait 500 ms", "wait 1 s");
+    let shorter = old.replace("500 ms", "250 ms");
+    let same = compare(old, &equal, &dut, &dut, &registry);
+    assert!(
+        same.unknown_after.is_empty() && same.findings.is_empty(),
+        "{same:?}"
+    );
+    let change = compare(old, &shorter, &dut, &dut, &registry);
+    assert_eq!(flags(&change), [ImpactKind::Observer], "{change:?}");
+    assert!(
+        change.findings[0]
+            .subject
+            .contains("main.wait-after-release")
+    );
+    let conditional = old.replace("wait 1 s", "wait until main.voltage > 1 V timeout 1 s");
+    assert!(
+        compare(old, &conditional, &dut, &dut, &registry)
+            .findings
+            .iter()
+            .any(|r| r.kind == ImpactKind::Observer && r.subject.contains("unknown duration"))
+    );
+}
+
+#[test]
+fn every_impact_corpus_row_drives_a_positive_and_a_negative_comparison() {
+    let fixture = include_str!("../../../../fixtures/s6/review/impact.cases");
+    let mut lines = fixture.lines();
+    assert_eq!(lines.next(), Some("hbs-plan-impact 1"));
+    let mut seen = std::collections::BTreeSet::new();
+    for line in lines {
+        let columns = line.split('|').collect::<Vec<_>>();
+        assert_eq!(columns.len(), 3);
+        assert!(!columns[1].is_empty() && !columns[2].is_empty() && seen.insert(columns[0]));
+        let dut = dut_ecu_a();
+        let registry = std_registry();
+        let (base, changed, expected) = match columns[0] {
+            "energize" => (
+                "uses supply main\ntest T\n  main.off\n",
+                "uses supply main\ntest T\n  main.on\n  main.off\n",
+                ImpactKind::Energize,
+            ),
+            "setpoint" => (
+                "uses supply main\ntest T\n  main.set voltage=10V limit=2A\n",
+                "uses supply main\ntest T\n  main.set voltage=12V limit=2A\n",
+                ImpactKind::Peak,
+            ),
+            "observer" => (
+                "uses supply main\ntest T\n  main.off\n  wait 2 s\n",
+                "uses supply main\ntest T\n  main.off\n  wait 1 s\n",
+                ImpactKind::Observer,
+            ),
+            "held" => (
+                "uses can bus\ntest T\n  start bus.log as trace\n  stop trace\n",
+                "uses can bus\ntest T\n  start bus.log as trace\n",
+                ImpactKind::Held,
+            ),
+            "unguarded_or_vendor" => {
+                let (positive, negative) = crate::descriptor_contract::vendor_impacts();
+                assert_eq!(flags(&positive), [ImpactKind::UnguardedOrVendor]);
+                assert!(negative.findings.is_empty());
+                continue;
+            }
+            key => panic!("unhandled impact corpus row {key}"),
+        };
+        assert_eq!(
+            flags(&compare(base, changed, &dut, &dut, &registry)),
+            [expected]
+        );
+        assert!(
+            compare(base, base, &dut, &dut, &registry)
+                .findings
+                .is_empty()
+        );
+    }
+    assert_eq!(seen.len(), 5);
+}

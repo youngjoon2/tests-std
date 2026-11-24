@@ -264,3 +264,28 @@ fn unknown_conflicting_and_invalid_vendor_arguments_keep_their_written_failure()
         );
     }
 }
+
+pub(crate) fn vendor_impacts() -> (impact::PlanImpact, impact::PlanImpact) {
+    let registry = registry(&[declared()]);
+    let profile = profile();
+    let bind = |text: &str| {
+        let doc = document_lf(text);
+        let script = hbs_script::parse(&doc);
+        let hash = digest('c');
+        build(&input(
+            &[SourceFile::new(&doc, &script, &hash)],
+            &registry,
+            &profile,
+        ))
+    };
+    let old = bind("uses alpha.fan main\ntest Vendor\n  wait 1 ms\n");
+    let new =
+        bind("uses alpha.fan main\ntest Vendor\n  wait 1 ms\n  main.alpha.set_speed level=2\n");
+    let a = impact::ImpactInput {
+        plan: &old,
+        registry: &registry,
+        profile: Some(&profile),
+    };
+    let b = impact::ImpactInput { plan: &new, ..a };
+    (impact::compare_plans(a, b), impact::compare_plans(b, b))
+}
