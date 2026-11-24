@@ -1,4 +1,6 @@
 //! Read-only knowledge for one Studio conversation (contract 41).
+mod project;
+pub use project::project;
 mod server;
 mod snapshot;
 pub use hbs_wire::knowledge::Snapshot;

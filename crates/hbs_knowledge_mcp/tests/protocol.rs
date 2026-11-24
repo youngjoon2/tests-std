@@ -1,3 +1,4 @@
+mod queries;
 use hbs_knowledge_mcp::{Snapshot, serve};
 use serde_json::Value;
 use std::io::{self, Cursor};

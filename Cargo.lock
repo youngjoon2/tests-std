@@ -2299,7 +2299,12 @@ dependencies = [
 name = "hbs_knowledge_mcp"
 version = "0.1.0"
 dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
  "hbs_rpc",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_text",
  "hbs_wire",
  "serde_json",
 ]
