@@ -1,0 +1,6 @@
+# FX-MRG: two hbs_cli tests the merge of FX-CLI broke (FR judgment 96)
+base 63d7d9ba6f35005d07923f97decbabb04831fe25
+path crates/hbs_cli/tests/export/**
+path crates/hbs_cli/tests/fx_cli/**
+path fixtures/s7/export/**
+crate hbs_cli
