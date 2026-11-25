@@ -1,5 +1,5 @@
 # FX-SIMMON: the monitor in a simulation session (FR judgment 97, FR-GAP-22)
-base d8515c2e674762d73c994e5e929234201a99b505
+base 034b6ed0879a9ce595b0d7aaff0a80c5428607d8
 path crates/hbs_cli/src/**
 path crates/hbs_cli/tests/**
 path crates/hbs_wire/**

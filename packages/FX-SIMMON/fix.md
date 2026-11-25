@@ -28,3 +28,8 @@ F5 [주요] main과 병합하면 충돌한다.
 - 벤치 연결과 시뮬레이션 실행은 엔진이 함께 두지 않는다(시뮬레이션 시작은 `bench_connected`로 거부되고, 실행 중에는 연결이 거부된다). 지시 판단 3의 가정이 틀렸다. `hbs_station.md`에 적은 대로 받는다. 새 보고에 그 사실을 적는다.
 - 닫힌 벤치 연결의 머리에 끝 낱말이 없음: 보류(경미).
 - FX-BRK 재생 상대 파일의 자리(`tests/fx_simmon/`): 받는다.
+
+## 수정 회차 1의 덧붙임 (2026-11-26, 주도 세션)
+
+F6 [주요] 수정 회차 1의 커밋 463d9f97 뒤 main에 FX-STD7(034b6ed0)이 들어와 `fixtures/README.md`에서 다시 충돌한다.
+   실패 방식: `git merge-tree --write-tree 034b6ed0879a9ce595b0d7aaff0a80c5428607d8 463d9f97a6e75dd9da3f5b2a98a95c0423b6bffd`가 `fixtures/README.md`에서 `CONFLICT (content)`를 낸다. 기대: 충돌 없이 합쳐진다. 이 회차에 한해 main 커밋 `034b6ed0879a9ce595b0d7aaff0a80c5428607d8`을 `git merge`로 합쳐 두 쪽의 절을 모두 남긴다. 범위 파일의 `base`를 그 커밋으로 바꿨다. 합친 트리에서 핵심 gate를 다시 통과시킨다. 다른 것은 바꾸지 않는다.
