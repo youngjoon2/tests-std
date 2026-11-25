@@ -18,9 +18,11 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_catalog::{Generation, PackState};
-use hbs_files::{ChainError, Excerpt, FileKind, InputError, TomlError, kind_of, parse_toml};
+use hbs_files::{
+    ChainError, Excerpt, FileKind, FindProjectError, InputError, TomlError, kind_of, parse_toml,
+};
 use hbs_plan::Plan;
-use hbs_schema::{Diagnostic, Digest, Name, TypeName};
+use hbs_schema::{Diagnostic, Digest, TypeName};
 use hbs_script::{FixRefusal, Script};
 use hbs_text::{ByteRange, LineId, Patch, Revision, TextDocument};
 
@@ -28,7 +30,8 @@ use crate::beside::{Beside, Read};
 use crate::completion::{self, Asked, CompletionList, CompletionRequest};
 use crate::derived;
 use crate::registry::{
-    FileFindings, ProjectFileState, Registries, RegistryEvent, RegistryReady, RegistryState,
+    FileFindings, ProjectFileProblem, ProjectFileState, Registries, RegistryEvent, RegistryReady,
+    RegistryState,
 };
 use crate::schedule::Schedule;
 use crate::text_layer::{Language, TextLayer, language};
@@ -121,6 +124,41 @@ pub enum ProcedureProblem {
         valid_up_to: usize,
         excerpt: Option<Box<Excerpt>>,
     },
+    /// The path of the file is not Unicode and the file has an `import` line: its imports cannot
+    /// be read (the reader of `hbs_plan::close_imports` names files by text), so the procedure
+    /// file is not used without them (judgment D-22; the rule of a document, 27.42 item 2).
+    NotUnicode { path: Arc<Path> },
+}
+
+/// What made the project file unusable, as the registry supply found it (`ProjectFileState`):
+/// the cause `LayerReason::ProjectFile` carries (package FX-GEN-W; FX-UI1b request 2).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectFileFault {
+    /// The project folder could not be looked for (`ProjectFileState::SearchFailed`).
+    Search(FindProjectError),
+    /// `hbstudio.toml` at `path` is there and cannot be used (`ProjectFileState::Problem`).
+    File {
+        path: Arc<Path>,
+        problem: ProjectFileProblem,
+    },
+}
+
+impl ProjectFileFault {
+    /// The fault of a project file state that makes nothing bind (27.30 item 3); `None` for a
+    /// state documents bind with.
+    pub(crate) fn of(state: &ProjectFileState) -> Option<ProjectFileFault> {
+        match state {
+            ProjectFileState::NoFolder | ProjectFileState::NotFound | ProjectFileState::Read(_) => {
+                None
+            }
+            ProjectFileState::SearchFailed(error) => Some(ProjectFileFault::Search(error.clone())),
+            ProjectFileState::Problem { path, problem } => Some(ProjectFileFault::File {
+                path: Arc::clone(path),
+                problem: problem.clone(),
+            }),
+        }
+    }
 }
 
 /// Why a layer did not run. A consumer shows it as `쓸 수 없음(이유)` and never as "no
@@ -138,15 +176,15 @@ pub enum LayerReason {
     NotToml,
     /// The first registry is still being loaded.
     RegistryLoading,
-    /// The project file has a problem or could not be looked for (`ProjectFileState`): nothing
-    /// is bound against the registry built without it.
-    ProjectFile,
+    /// The project file has a problem or could not be looked for (`ProjectFileState`), for the
+    /// cause it carries: nothing is bound against the registry built without it.
+    ProjectFile(ProjectFileFault),
     /// The context names no DUT profile.
     NoDutProfile,
-    /// The context's DUT profile could not be used.
+    /// The context's DUT profile could not be used. A profile a `duts` line names that cannot
+    /// be found or used is no reason: the bench layer runs and says it on the name (judgment
+    /// D-21).
     DutProfileNotLoaded(ProfileProblem),
-    /// A profile a `duts` line names could not be found or used.
-    ProfileNotLoaded { name: Name, problem: ProfileProblem },
     /// The document's path is not Unicode and it has an `import` line: its imports cannot be
     /// read (the reader of `hbs_plan::close_imports` names files by text), so the layers that
     /// bind it with them do not run (`hbs_workspace.md` 27.42 item 2; package S2-RF-G).
@@ -426,6 +464,8 @@ struct Open {
 /// One analysis to make on the background executor.
 struct Job {
     root: Option<Arc<Path>>,
+    /// The project's state: the profiles a bench file is held against (GEN-X-05).
+    project: Arc<ProjectState>,
     key: AnalysisKey,
     kind: FileKind,
     path: Arc<Path>,
@@ -589,12 +629,8 @@ impl Job {
                     (Ok(tree), Ok(ready)) => {
                         let mut beyond =
                             Beyond::only([LayerState::Done, LayerState::Done, not_this_kind()]);
-                        beyond.findings = derived::toml_findings(
-                            decoder,
-                            &self.path,
-                            tree,
-                            &ready.snapshot().registry,
-                        );
+                        beyond.findings =
+                            derived::toml_findings(decoder, &self.path, tree, ready, &self.project);
                         beyond
                     }
                 };
@@ -682,13 +718,9 @@ fn usable(state: &RegistryState) -> Result<&RegistryReady, LayerReason> {
     if let Some(error) = ready.group_problem() {
         return Err(LayerReason::PackGroups(error.clone()));
     }
-    match ready.project_file() {
-        ProjectFileState::NoFolder | ProjectFileState::NotFound | ProjectFileState::Read(_) => {
-            Ok(ready)
-        }
-        ProjectFileState::SearchFailed(_) | ProjectFileState::Problem { .. } => {
-            Err(LayerReason::ProjectFile)
-        }
+    match ProjectFileFault::of(ready.project_file()) {
+        None => Ok(ready),
+        Some(fault) => Err(LayerReason::ProjectFile(fault)),
     }
 }
 
@@ -1227,13 +1259,15 @@ impl Analysis {
             self.attached.insert(job, asked);
         }
         let open = &self.open[index];
-        let root = match self._project.read(cx).state().as_ref() {
+        let project = self._project.read(cx).state();
+        let root = match project.as_ref() {
             ProjectState::Ready(snapshot) => Some(snapshot.root().clone()),
             ProjectState::Scanning { root, .. } => Some(root.clone()),
             _ => None,
         };
         let work = Job {
             root,
+            project,
             key,
             kind: open.kind,
             path: Arc::clone(&open.path),
@@ -1336,7 +1370,7 @@ pub fn layer_reason_text_in(
         }
         LayerReason::NotToml => label("Could not read as TOML", "TOML로 읽지 못함").into(),
         LayerReason::RegistryLoading => label("Loading registry", "레지스트리를 읽는 중").into(),
-        LayerReason::ProjectFile => label(
+        LayerReason::ProjectFile(_) => label(
             "Problem with the project file",
             "프로젝트 파일에 문제가 있음",
         )
@@ -1354,12 +1388,6 @@ pub fn layer_reason_text_in(
             )
             .into(),
         },
-        LayerReason::ProfileNotLoaded { name, .. } => hbs_schema::human_format!(
-            language,
-            "Could not read profile: {}",
-            "프로필을 읽지 못함: {}",
-            name.as_str()
-        ),
         LayerReason::PathNotUnicode => label(
             "Could not read imported file: path is not Unicode",
             "들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
@@ -1376,21 +1404,71 @@ pub fn layer_reason_text_in(
     }
 }
 
-/// `layer_reason_text_in` with what made a profile unusable after ` · ` (FR-UXA-44): the file
-/// and the line are on screen without opening the profile. The views that show the reason of
-/// one document's layer (the source view's strip and completion, the problems panel) use it;
-/// a reason without a cause, or one of another layer, is `layer_reason_text_in`'s words.
+/// `layer_reason_text_in` with what made a profile or the project file unusable after ` · `
+/// (FR-UXA-44; the project file's since package FX-GEN-W): the file and the line are on screen
+/// without opening it. The views that show the reason of one document's layer (the source
+/// view's strip and completion, the problems panel) use it; a reason without a cause is
+/// `layer_reason_text_in`'s words.
 pub fn layer_reason_with_cause_in(
     reason: &LayerReason,
     language: hbs_schema::language::Language,
 ) -> String {
     let words = layer_reason_text_in(reason, language);
     let cause = match reason {
-        LayerReason::DutProfileNotLoaded(problem)
-        | LayerReason::ProfileNotLoaded { problem, .. } => profile_problem_cause(problem, language),
+        LayerReason::DutProfileNotLoaded(problem) => profile_problem_cause(problem, language),
+        LayerReason::ProjectFile(fault) => Some(project_file_cause(fault, language)),
         _ => None,
     };
     with_cause(&words, cause)
+}
+
+/// The reason a `duts` line's profile that could not be used gives the plan
+/// (`hbs_plan::Listed::NotLoaded`, judgment D-21): what made it unusable, as the bench layer's
+/// cause says it. In English: the plan puts one reason after its own sentence in both
+/// languages, as it does the reader's details (FR-FNA-28).
+pub(crate) fn listed_reason(problem: &ProfileProblem) -> String {
+    let english = hbs_schema::language::Language::English;
+    profile_problem_cause(problem, english).unwrap_or_else(|| {
+        layer_reason_text_in(&LayerReason::DutProfileNotLoaded(problem.clone()), english)
+    })
+}
+
+/// What made the project file unusable, in `language`: the search's failure, or the file's
+/// read error, its TOML refusal or its first error finding as `{file}:{line}: {message}`.
+fn project_file_cause(
+    fault: &ProjectFileFault,
+    language: hbs_schema::language::Language,
+) -> String {
+    match fault {
+        ProjectFileFault::Search(FindProjectError::NotAbsolute) => language
+            .text(hbs_schema::language::Phrase::new(
+                "The open folder's path is not absolute",
+                "연 폴더의 경로가 절대 경로가 아님",
+            ))
+            .to_owned(),
+        ProjectFileFault::Search(FindProjectError::ParentSegment) => language
+            .text(hbs_schema::language::Phrase::new(
+                "The open folder's path has a .. segment",
+                "연 폴더의 경로에 .. 조각이 있음",
+            ))
+            .to_owned(),
+        ProjectFileFault::Search(FindProjectError::Read { path, detail }) => {
+            format!("{}: {detail}", path.display())
+        }
+        ProjectFileFault::File { path, problem } => match problem {
+            ProjectFileProblem::Input(error) => error.message_in(language),
+            ProjectFileProblem::Unreadable(failure) => format!(
+                "{}: {}",
+                path.display(),
+                crate::document_words::io_text_in(language, failure)
+            ),
+            ProjectFileProblem::NotToml(error) => {
+                format!("{}: {}", path.display(), error.message_in(language))
+            }
+            ProjectFileProblem::Decode(file) => first_error(std::slice::from_ref(file), language)
+                .unwrap_or_else(|| path.display().to_string()),
+        },
+    }
 }
 
 /// `words · cause`, or `words` alone without a cause.
@@ -1422,35 +1500,43 @@ fn profile_problem_cause(
             path.display(),
             valid_up_to
         )),
-        ProfileProblem::Findings(files) => {
-            let mut errors = files.iter().flat_map(|file| {
-                file.diagnostics
-                    .iter()
-                    .filter(|d| d.severity == hbs_schema::Severity::Error)
-                    .map(move |d| (file, d))
-            });
-            let (file, first) = errors.next()?;
-            let more = errors.count();
-            let line = file
-                .text
-                .get(..first.range.start)
-                .map_or(1, |head| head.matches('\n').count() + 1);
-            let name = file.path.file_name().map_or_else(
-                || file.path.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            );
-            let found = format!("{name}:{line}: {}", first.message_in(language));
-            Some(if more == 0 {
-                found
-            } else {
-                hbs_schema::human_format!(
-                    language,
-                    "{found} and {more} more",
-                    "{found} 외 {more}건"
-                )
-            })
+        ProfileProblem::Procedures(ProcedureProblem::NotUnicode { path }) => {
+            Some(hbs_schema::human_format!(
+                language,
+                "{}: Could not read imported file: path is not Unicode",
+                "{}: 들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
+                path.display()
+            ))
         }
+        ProfileProblem::Findings(files) => first_error(files, language),
     }
+}
+
+/// The first error finding of `files` as `{file}:{line}: {message}`, with how many more there
+/// are; `None` when no finding is an error.
+fn first_error(files: &[FileFindings], language: hbs_schema::language::Language) -> Option<String> {
+    let mut errors = files.iter().flat_map(|file| {
+        file.diagnostics
+            .iter()
+            .filter(|d| d.severity == hbs_schema::Severity::Error)
+            .map(move |d| (file, d))
+    });
+    let (file, first) = errors.next()?;
+    let more = errors.count();
+    let line = file
+        .text
+        .get(..first.range.start)
+        .map_or(1, |head| head.matches('\n').count() + 1);
+    let name = file.path.file_name().map_or_else(
+        || file.path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let found = format!("{name}:{line}: {}", first.message_in(language));
+    Some(if more == 0 {
+        found
+    } else {
+        hbs_schema::human_format!(language, "{found} and {more} more", "{found} 외 {more}건")
+    })
 }
 
 /// Fixed editor inputs for isolated before/after bindings on a worker.
@@ -1468,11 +1554,8 @@ impl Analysis {
         let RegistryState::Ready(ready) = self.registry.as_ref() else {
             return Err(LayerReason::RegistryLoading);
         };
-        if matches!(
-            ready.project_file(),
-            crate::ProjectFileState::Problem { .. } | crate::ProjectFileState::SearchFailed(_)
-        ) {
-            return Err(LayerReason::ProjectFile);
+        if let Some(fault) = ProjectFileFault::of(ready.project_file()) {
+            return Err(LayerReason::ProjectFile(fault));
         }
         Ok(ReviewContext {
             registry: self.registry.clone(),
@@ -1702,15 +1785,10 @@ impl ReviewContext {
                     )
                     .diagnostics
                 } else if let Language::Toml(decoder) = language(kind) {
-                    crate::derived::toml_findings(
-                        decoder,
-                        path,
-                        &tree,
-                        &self.ready.snapshot().registry,
-                    )
-                    .into_iter()
-                    .map(|f| f.diagnostic)
-                    .collect()
+                    crate::derived::toml_findings(decoder, path, &tree, &self.ready, &self.project)
+                        .into_iter()
+                        .map(|f| f.diagnostic)
+                        .collect()
                 } else {
                     return Err(ReviewIssue::new(
                         "Unknown source type",

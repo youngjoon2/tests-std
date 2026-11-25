@@ -895,15 +895,21 @@ impl FormSources {
         let doc = buffer.snapshot();
         let script = hbs_script::parse(&doc);
         let digest = hbs_files::digest(doc.as_bytes());
-        let result = self.with_plan_input(|input| {
+        // The bench layer's input with its farther layers' procedure files (judgment D-22), so
+        // an inserted `call dut.<name>` is held against every listed profile's own procedure
+        // files as the analysis holds it (judgment D-19).
+        let result = self.with_plan_input(|input, layers| {
             let mut files = input.files.to_vec();
             files[0].document = &doc;
             files[0].script = &script;
             files[0].digest = &digest;
-            hbs_plan::build(&hbs_plan::PlanInput {
-                files: &files,
-                ..*input
-            })
+            hbs_plan::build_with(
+                &hbs_plan::PlanInput {
+                    files: &files,
+                    ..*input
+                },
+                layers,
+            )
         });
         // Root structural insertion is one patch. Boundaries can touch an
         // adjacent unchanged line; compare the original physical line identity.

@@ -4,11 +4,18 @@
 //! background executor.
 //!
 //! This crate binds, decodes and orders nothing itself: the binding is contract 25's
-//! (`hbs_plan::build`, `close_imports`, `listed_profiles`), the profile chain and the import
-//! reads are `hbs_files`'s, the decoders those of contracts 23 and 24. The layers are told
-//! apart by binding twice (27.38 reading 5): the registry layer is what the binding without a
-//! profile adds to the parse, the bench layer what the binding with the context's profile adds
+//! (`hbs_plan::build_with`, `close_imports`, `listed_profiles`), the profile chain and the
+//! import reads are `hbs_files`'s, the decoders those of contracts 23 and 24. The layers are
+//! told apart by binding twice (27.38 reading 5): the registry layer is what the binding without
+//! a profile adds to the parse, the bench layer what the binding with the context's profile adds
 //! to the binding without one.
+//!
+//! The bench layer gives the plan what the command line's loader gives it (`hbs_cli.md` 20.4
+//! A6, A8, A10; judgments D-19, D-21, D-22; package FX-GEN-W): every procedure file of every
+//! layer of the context's profile and of each profile a `duts` line names, each with the
+//! closure of its imports; a named profile that is not there is left out of the input and one
+//! that cannot be used is `Listed::NotLoaded`, so the plan says both on the name and the layer
+//! runs.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -23,22 +30,28 @@ use hbs_catalog::{
     CommandId, CommandLookup, CommandOrigin, PackState, Registry, TypeLookup, decode_type,
 };
 use hbs_files::{
-    ChainError, TomlError, excerpt, parse_toml, profile_beside, profile_name_of, resolve_sibling,
+    ChainError, FileKind, InputClass, InputFile, TomlError, excerpt, parse_toml, profile_beside,
+    profile_name_of, resolve_sibling,
 };
 use hbs_plan::{
-    Closure, DutInput, Listed, Plan, PlanInput, RootFile, SourceFile, build, close_imports,
-    listed_profiles,
+    Closure, DutInput, ImportTarget, Listed, Plan, PlanInput, ProcedureLayers, RootFile,
+    SourceFile, build, build_with, close_imports, listed_profiles,
 };
-use hbs_schema::{Diagnostic, Digest, Tree, TypeName, UnitTable};
+use hbs_schema::{
+    Diagnostic, DiagnosticData, DiagnosticKind, Digest, Layer, Name, Severity, Tree, TreeEntry,
+    TreeKind, TypeName, UnitTable,
+};
 use hbs_script::{Node, NodeKind, Script};
-use hbs_text::{ByteRange, TextDocument, TextError};
+use hbs_text::{ByteRange, LineId, TextDocument, TextError};
 
+use crate::ProjectState;
 use crate::analysis::{
     AnalysisInput, CheckLayer, Finding, FixState, LayerReason, LayerState, PackNote,
-    ProcedureProblem, ProfileProblem,
+    ProcedureProblem, ProfileProblem, listed_reason,
 };
 use crate::beside::Reader;
-use crate::registry::{FileFindings, RegistryReady};
+use crate::project::ScanState;
+use crate::registry::{FileFindings, ProjectFileState, RegistryReady};
 use crate::text_layer::Decoder;
 
 /// Whether the imports of the document at `path` cannot be read: its path is not Unicode and
@@ -97,22 +110,20 @@ pub(crate) fn files_of<'a>(
 pub(crate) struct GroupInputs<'a> {
     pub(crate) files: Vec<SourceFile<'a>>,
     pub(crate) groups: Vec<(CommandId, usize)>,
-    pub(crate) procedures: Option<usize>,
 }
 
-/// One file per reached physical group source, after the optional procedure.
+/// `files` with the command file of every pack group a `call` of its first `reaching` files
+/// can reach appended, one file per reached group source (`hbs_plan::reached_pack_groups`). The
+/// files after those are the procedure files of the profiles a `duts` line names: the command
+/// line does not look for pack groups from them either (`hbs_cli.md` 20.4 A10).
 pub(crate) fn with_pack_groups<'a>(
     mut files: Vec<SourceFile<'a>>,
-    procedure: Option<&'a Procedure>,
+    reaching: usize,
     ready: &'a RegistryReady,
 ) -> Result<GroupInputs<'a>, hbs_plan::ReachError> {
     if let Some(error) = ready.group_problem() {
         return Err(error.clone());
     }
-    let procedures = procedure.map(|p| {
-        files.push(SourceFile::new(&p.document, &p.script, &p.digest));
-        files.len() - 1
-    });
     let offered: Vec<_> = ready
         .offers()
         .iter()
@@ -121,7 +132,11 @@ pub(crate) fn with_pack_groups<'a>(
             ids: &offer.ids,
         })
         .collect();
-    let scripts: Vec<_> = files.iter().map(|file| file.script).collect();
+    let scripts: Vec<_> = files
+        .iter()
+        .take(reaching)
+        .map(|file| file.script)
+        .collect();
     let reached = hbs_plan::reached_pack_groups(&scripts, &ready.snapshot().registry, &offered)?;
     let mut indices = HashMap::new();
     for index in reached.files {
@@ -139,11 +154,7 @@ pub(crate) fn with_pack_groups<'a>(
         .into_iter()
         .map(|(id, index)| (id, indices[&index]))
         .collect();
-    Ok(GroupInputs {
-        files,
-        groups,
-        procedures,
-    })
+    Ok(GroupInputs { files, groups })
 }
 
 /// A DUT profile resolved from its chain (27.32 item 1: `hbs_files::read_profile_chain`,
@@ -153,6 +164,9 @@ pub(crate) struct LoadedProfile {
     pub(crate) profile: DutProfile,
     /// Each file of the chain, leaf first: its name by its file name, its path, its digest.
     layers: Vec<(String, PathBuf, Digest)>,
+    /// The `procedures` each layer writes, leaf first, with the file of that layer: a layer that
+    /// writes none has no entry (judgment D-22, `hbs_cli.md` 20.4 A6).
+    procedures: Vec<(PathBuf, String)>,
 }
 
 impl LoadedProfile {
@@ -176,13 +190,78 @@ impl LoadedProfile {
     }
 }
 
-/// The procedure file a profile names, read and parsed (`hbs_cli.md` 20.4 A6: beside the file
-/// of the layer that wrote it).
-pub(crate) struct Procedure {
+/// One file of a profile's procedures: a procedure file, or a file its imports reach, read and
+/// parsed.
+pub(crate) struct ProcedureFile {
     path: PathBuf,
     digest: Digest,
     document: TextDocument,
     script: Script,
+    /// Its `import` lines resolved; a `File` target counts from the procedure file of its
+    /// [`ProcedureFiles`] (index 0).
+    imports: Vec<(LineId, ImportTarget)>,
+}
+
+impl ProcedureFile {
+    /// The file as plan input, its imports counted from index `base` of the input's files.
+    fn source_at(&self, base: usize) -> SourceFile<'_> {
+        SourceFile {
+            document: &self.document,
+            script: &self.script,
+            digest: &self.digest,
+            imports: self
+                .imports
+                .iter()
+                .map(|(line, target)| {
+                    let target = match target {
+                        ImportTarget::File(index) => ImportTarget::File(index + base),
+                        other => other.clone(),
+                    };
+                    (*line, target)
+                })
+                .collect(),
+        }
+    }
+
+    /// The file as plan input without its imports: the completion reads its own groups only.
+    pub(crate) fn alone(&self) -> SourceFile<'_> {
+        SourceFile::new(&self.document, &self.script, &self.digest)
+    }
+
+    /// The file as a run input: its path, its bytes, its digest.
+    pub(crate) fn input_file(&self) -> InputFile {
+        InputFile {
+            path: self.path.clone(),
+            bytes: self.document.as_bytes().to_vec(),
+            digest: self.digest.clone(),
+        }
+    }
+}
+
+/// A procedure file and the files its `import` lines reach, in the order read: the procedure
+/// file's import closure, read as a test file's is (judgment D-22, `hbs_cli.md` 20.4 A6, A7).
+pub(crate) struct ProcedureFiles {
+    pub(crate) procedure: ProcedureFile,
+    pub(crate) reached: Vec<ProcedureFile>,
+}
+
+impl ProcedureFiles {
+    /// The procedure file, then the files it reaches.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &ProcedureFile> {
+        std::iter::once(&self.procedure).chain(&self.reached)
+    }
+
+    /// The files as plan input, the procedure file at index `base` of the input's files.
+    fn sources_at(&self, base: usize) -> impl Iterator<Item = SourceFile<'_>> {
+        self.files().map(move |file| file.source_at(base))
+    }
+}
+
+/// A DUT profile with its procedure files, nearest layer first, each with the files its imports
+/// reach: what the plan is given for a profile (`hbs_cli.md` 20.4 A4, A6).
+pub(crate) struct ProfileInput {
+    pub(crate) loaded: LoadedProfile,
+    pub(crate) procedures: Vec<ProcedureFiles>,
 }
 
 /// The profile chain at `leaf`, read by `reader` and resolved with `units`. A chain that cannot
@@ -202,6 +281,8 @@ pub(crate) fn load_profile(
     let mut layers = Vec::with_capacity(chain.files.len());
     let mut found: Vec<(PathBuf, Vec<Diagnostic>, Arc<str>)> = Vec::new();
     let mut decoded = Vec::with_capacity(chain.files.len());
+    // The `procedures` each decoded layer writes, with its file.
+    let mut procedures = Vec::new();
     let mut whole = true;
     for file in &chain.files {
         let name = profile_name_of(&file.path)
@@ -213,12 +294,17 @@ pub(crate) fn load_profile(
         let text: Arc<str> = Arc::from(String::from_utf8_lossy(&file.bytes).as_ref());
         found.push((file.path.clone(), layer.diagnostics, text));
         match layer.value {
-            Some(layer) => decoded.push(layer),
+            Some(layer) => {
+                if let Some(written) = layer.procedures() {
+                    procedures.push((file.path.clone(), written.value.clone()));
+                }
+                decoded.push(layer);
+            }
             None => whole = false,
         }
         layers.push((name, file.path.clone(), file.digest.clone()));
     }
-    let profile = if whole {
+    let resolved = if whole {
         let resolved = resolve_profile(&decoded);
         if let Some((_, leaf, _)) = found.first_mut() {
             leaf.extend(resolved.diagnostics);
@@ -227,8 +313,12 @@ pub(crate) fn load_profile(
     } else {
         None
     };
-    match profile {
-        Some(profile) => Ok(LoadedProfile { profile, layers }),
+    match resolved {
+        Some(profile) => Ok(LoadedProfile {
+            profile,
+            layers,
+            procedures,
+        }),
         None => Err(ProfileProblem::Findings(
             found
                 .into_iter()
@@ -271,60 +361,121 @@ fn not_text_excerpt(bytes: &[u8], valid_up_to: usize) -> Option<Box<hbs_files::E
     .map(Box::new)
 }
 
-/// The procedure file of `loaded`, when its profile names one: the path beside the file of the
-/// layer that wrote it (`hbs_files::resolve_sibling`), the saved bytes, the parse. A file that
-/// cannot be used makes the profile one that cannot be used, for the procedure file's own
-/// reason (`Procedures`, not an error of the chain): a path the rule refuses or a file that
-/// cannot be read is `Input`, bytes that are not UTF-8 `NotText` (`hbs_workspace.md` 27.40
-/// reading 4).
-fn procedure(
-    loaded: &LoadedProfile,
+/// The procedure file a layer at `layer` names (`written`), with the closure of its imports:
+/// the path beside that layer's file (`hbs_files::resolve_sibling`), the saved bytes, the
+/// parse, and the import closure read as a test file's (`close_imports`). A path the rule
+/// refuses or a file that cannot be read is `Input`, bytes that are not UTF-8 `NotText`
+/// (`hbs_workspace.md` 27.40 reading 4), a path that is not Unicode with an `import` line
+/// `NotUnicode`.
+fn read_procedure(
+    layer: &Path,
+    written: &str,
     reader: &mut Reader<'_>,
-) -> Result<Option<Procedure>, ProfileProblem> {
-    let Some(written) = &loaded.profile.procedures else {
-        return Ok(None);
-    };
-    let layer = loaded.layer_of(loaded.profile.source_of("procedures"));
-    let path = resolve_sibling(layer, &written.value)
-        .map_err(|error| ProfileProblem::Procedures(ProcedureProblem::Input(error)))?;
-    let file = reader.file(&path, hbs_files::InputClass::Procedure);
+) -> Result<ProcedureFiles, ProcedureProblem> {
+    let path = resolve_sibling(layer, written).map_err(ProcedureProblem::Input)?;
+    let file = reader.file(&path, InputClass::Procedure);
     let file = match &*file {
         Ok(file) => file,
-        Err(error) => {
-            return Err(ProfileProblem::Procedures(ProcedureProblem::Input(
-                error.clone(),
-            )));
-        }
+        Err(error) => return Err(ProcedureProblem::Input(error.clone())),
     };
     let document = match TextDocument::parse(&file.bytes) {
         Ok(document) => document,
         Err(TextError::InvalidUtf8 { valid_up_to, .. }) => {
-            return Err(ProfileProblem::Procedures(ProcedureProblem::NotText {
+            return Err(ProcedureProblem::NotText {
                 path: Arc::from(path.as_path()),
                 valid_up_to,
                 excerpt: not_text_excerpt(&file.bytes, valid_up_to),
-            }));
+            });
         }
     };
     let script = hbs_script::parse(&document);
-    Ok(Some(Procedure {
-        path,
-        digest: file.digest.clone(),
-        document,
-        script,
-    }))
+    if imports_unreadable(&path, &script) {
+        return Err(ProcedureProblem::NotUnicode {
+            path: Arc::from(path.as_path()),
+        });
+    }
+    let digest = file.digest.clone();
+    // A path that is not Unicode has no `import` line here: there is nothing to read.
+    let (imports, reached) = match path.to_str() {
+        None => (Vec::new(), Vec::new()),
+        Some(text) => {
+            let mut read = |importing: &str, written: &str| reader.import(importing, written);
+            let closure = close_imports(
+                RootFile {
+                    path: text,
+                    document: &document,
+                    script: &script,
+                    digest: &digest,
+                },
+                &mut read,
+            );
+            let sources = closure.files();
+            let imports = sources
+                .first()
+                .map(|root| root.imports.clone())
+                .unwrap_or_default();
+            let reached = sources
+                .iter()
+                .zip(closure.paths())
+                .skip(1)
+                .map(|(source, formed)| ProcedureFile {
+                    path: PathBuf::from(formed),
+                    digest: source.digest.clone(),
+                    document: source.document.clone(),
+                    script: source.script.clone(),
+                    imports: source.imports.clone(),
+                })
+                .collect();
+            (imports, reached)
+        }
+    };
+    Ok(ProcedureFiles {
+        procedure: ProcedureFile {
+            path,
+            digest,
+            document,
+            script,
+            imports,
+        },
+        reached,
+    })
 }
 
-/// The context's DUT profile at `leaf` with its procedure file, as the bench layer and the
-/// completion use it (27.32 item 1, 27.33 item 3).
-pub(crate) fn context_profile(
+/// The profile at `leaf` with every procedure file of its chain, nearest layer first, each with
+/// the closure of its imports (27.32 item 1, 27.33 item 3; `hbs_cli.md` 20.4 A4, A6). A
+/// procedure file that cannot be used makes the profile one that cannot be used, for the
+/// procedure file's own reason (`Procedures`, not an error of the chain; 27.40 reading 4): the
+/// profile is not used without it (AGENTS 2.7).
+pub(crate) fn profile_input(
     leaf: &Path,
     units: &UnitTable,
     reader: &mut Reader<'_>,
-) -> Result<(LoadedProfile, Option<Procedure>), ProfileProblem> {
+) -> Result<ProfileInput, ProfileProblem> {
+    read_profile(leaf, units, reader, &mut Inputs::default())
+}
+
+/// [`profile_input`] that adds what it read to `inputs` as it reads it: the chain's files once
+/// the profile resolves (also when a procedure file then cannot be used, 27.40 reading 4), then
+/// each procedure file with the files its imports reach.
+fn read_profile(
+    leaf: &Path,
+    units: &UnitTable,
+    reader: &mut Reader<'_>,
+    inputs: &mut Inputs,
+) -> Result<ProfileInput, ProfileProblem> {
     let loaded = load_profile(leaf, units, reader)?;
-    let procedure = procedure(&loaded, reader)?;
-    Ok((loaded, procedure))
+    for (_, path, digest) in &loaded.layers {
+        inputs.add(path, digest);
+    }
+    let mut procedures = Vec::with_capacity(loaded.procedures.len());
+    for (layer, written) in &loaded.procedures {
+        let read = read_procedure(layer, written, reader).map_err(ProfileProblem::Procedures)?;
+        for file in read.files() {
+            inputs.add(&file.path, &file.digest);
+        }
+        procedures.push(read);
+    }
+    Ok(ProfileInput { loaded, procedures })
 }
 
 /// The files read beside the document, each once, in the order first read.
@@ -342,12 +493,6 @@ impl Inputs {
             });
         }
     }
-
-    fn add_profile(&mut self, loaded: &LoadedProfile) {
-        for (_, path, digest) in &loaded.layers {
-            self.add(path, digest);
-        }
-    }
 }
 
 /// What the registry and bench layers of a `.hbt` document give (27.32 item 1).
@@ -359,7 +504,8 @@ pub(crate) struct ScriptLayers {
     /// The findings of the registry layer, then those of the bench layer.
     pub(crate) findings: Vec<Finding>,
     /// The files read beside the document: the files its imports reach, the chain of the
-    /// context's profile, its procedure file, the chains of the listed profiles.
+    /// context's profile with its procedure files, then those of each profile a `duts` line
+    /// names that was read.
     pub(crate) inputs: Vec<AnalysisInput>,
     pub(crate) pack_notes: Vec<PackNote>,
     /// The bench layer's plan, when both layers ran.
@@ -371,10 +517,10 @@ pub(crate) struct ScriptLayers {
 ///
 /// The registry layer binds without a profile (OD-45 (a), N OD-70 (a)): its findings are the
 /// diagnostics of the plan that are not the parse's. The bench layer needs a profile in the
-/// context; it binds with it, its procedure file and every profile a `duts` line names, and its
-/// findings are the diagnostics that binding has and the one without a profile has not. A
-/// listed profile that cannot be found or used makes the bench layer `ProfileNotLoaded` and no
-/// finding of the user's test.
+/// context; it binds with it, its procedure files and every profile a `duts` line names with
+/// theirs, as the command line's loader does (`hbs_cli.md` 20.4 A8, A10), and its findings are
+/// the diagnostics that binding has and the one without a profile has not. A named profile that
+/// is not there or cannot be used is said by the plan on its name, a warning (judgment D-21).
 ///
 /// A document whose imports cannot be read ([`imports_unreadable`]) is bound by neither layer:
 /// both are `PathNotUnicode`, with no finding, nothing read and no plan. Binding it without its
@@ -415,8 +561,7 @@ pub(crate) fn script_layers(
     let GroupInputs {
         files,
         groups: pack_groups,
-        ..
-    } = match with_pack_groups(closed.clone(), None, ready) {
+    } = match with_pack_groups(closed.clone(), closed.len(), ready) {
         Ok(grouped) => grouped,
         Err(error) => {
             let reason = LayerReason::PackGroups(error);
@@ -445,9 +590,15 @@ pub(crate) fn script_layers(
         CheckLayer::Registry,
     )
     .collect();
-    let bench = bench_plan(&closed, script, ready, dut, &mut inputs, reader, |input| {
-        crate::form::FormSources::capture(input, ready, document, script)
-    });
+    let bench = bench_plan(
+        &closed,
+        script,
+        ready,
+        dut,
+        &mut inputs,
+        reader,
+        |input, layers| crate::form::FormSources::capture(input, layers, ready, document, script),
+    );
     let (bench, plan, projection, forms) = match bench {
         Ok((plan, forms)) => {
             findings.extend(found(
@@ -463,6 +614,7 @@ pub(crate) fn script_layers(
             Some(hbs_plan::project(&unbound, 0)),
             Some(crate::form::FormSources::capture(
                 &unbound_input,
+                ProcedureLayers::default(),
                 ready,
                 document,
                 script,
@@ -481,9 +633,40 @@ pub(crate) fn script_layers(
     }
 }
 
-/// The binding of the bench layer, or why it does not run: no profile in the context, the
-/// context's profile or its procedure file cannot be used, a listed profile cannot be found or
-/// used (27.32 item 1). The files it reads are added to `inputs` as they are read.
+/// What the bench layer read for a profile a `duts` line names (`hbs_cli.md` 20.4 A8). One that
+/// is not there has no entry: the plan says `dut-profile-unknown` on its name (judgment D-21).
+enum ListedRead {
+    Loaded(Box<ProfileInput>),
+    /// It is there and could not be used: the plan says `dut-profile-unreadable` with the
+    /// reason.
+    NotLoaded {
+        name: Name,
+        reason: String,
+    },
+}
+
+/// Appends each procedure file of `procedures` with the files its imports reach to `files`
+/// (`hbs_cli.md` 20.4 A10: the closure counted from where it stands); answers where each
+/// procedure file stands, nearest layer first.
+fn place<'a>(files: &mut Vec<SourceFile<'a>>, procedures: &'a [ProcedureFiles]) -> Vec<usize> {
+    let mut roots = Vec::with_capacity(procedures.len());
+    for read in procedures {
+        let base = files.len();
+        roots.push(base);
+        files.extend(read.sources_at(base));
+    }
+    roots
+}
+
+/// The binding of the bench layer, or why it does not run: no profile in the context, or the
+/// context's profile or one of its procedure files cannot be used (27.32 item 1). The input is
+/// the command line's (`hbs_cli.md` 20.4 A8, A10): the document's closure, the context
+/// profile's procedure files (nearest layer first, each followed by its import closure), the
+/// procedure files of each profile the document's `duts` lines name that was read, in the order
+/// named, then the command files of the pack groups the document and the context profile's
+/// procedure files reach. The farther layers' procedure files are the plan's
+/// [`ProcedureLayers`] (judgment D-22). The files it reads are added to `inputs` as they are
+/// read.
 fn bench_plan<T>(
     closed: &[SourceFile<'_>],
     script: &Script,
@@ -491,76 +674,192 @@ fn bench_plan<T>(
     dut: Option<&Path>,
     inputs: &mut Inputs,
     reader: &mut Reader<'_>,
-    capture: impl FnOnce(&PlanInput<'_>) -> T,
+    capture: impl FnOnce(&PlanInput<'_>, ProcedureLayers<'_>) -> T,
 ) -> Result<(Plan, T), LayerReason> {
     let Some(leaf) = dut else {
         return Err(LayerReason::NoDutProfile);
     };
     let registry: &Registry = &ready.snapshot().registry;
     let units = registry.units();
-    let context = load_profile(leaf, units, reader).map_err(LayerReason::DutProfileNotLoaded)?;
-    inputs.add_profile(&context);
-    let procedure = procedure(&context, reader).map_err(LayerReason::DutProfileNotLoaded)?;
-    if let Some(procedure) = &procedure {
-        inputs.add(&procedure.path, &procedure.digest);
-    }
+    let context =
+        read_profile(leaf, units, reader, inputs).map_err(LayerReason::DutProfileNotLoaded)?;
     // Every profile a `duts` line names but the context's own, in the order first named, each
     // in the folder of the context's profile (OD-41 = N OD-69 (a), `hbs_files::profile_beside`).
-    // Their procedure files are not read (`hbs_cli.md` 20.4 A8).
     let mut listed = Vec::new();
     for name in listed_profiles(script) {
-        if name == context.profile.name {
+        if name == context.loaded.profile.name {
             continue;
         }
-        let loaded =
-            load_profile(&profile_beside(leaf, &name), units, reader).map_err(|problem| {
-                LayerReason::ProfileNotLoaded {
-                    name: name.clone(),
-                    problem,
-                }
-            })?;
-        inputs.add_profile(&loaded);
-        listed.push(loaded);
+        let leaf = profile_beside(leaf, &name);
+        if reader.there(&leaf) == Some(false) {
+            continue;
+        }
+        match read_profile(&leaf, units, reader, inputs) {
+            Ok(read) => listed.push(ListedRead::Loaded(Box::new(read))),
+            Err(problem) => listed.push(ListedRead::NotLoaded {
+                name,
+                reason: listed_reason(&problem),
+            }),
+        }
     }
-    let listed: Vec<Listed<'_>> = listed
-        .iter()
-        .map(|loaded| {
-            Listed::Profile(DutInput {
-                profile: &loaded.profile,
-                procedures: None,
-            })
-        })
-        .collect();
+    let mut files: Vec<SourceFile<'_>> = closed.to_vec();
+    let run = place(&mut files, &context.procedures);
+    let reaching = files.len();
+    let mut entries = Vec::with_capacity(listed.len());
+    let mut farther: Vec<Vec<usize>> = Vec::with_capacity(listed.len());
+    for read in &listed {
+        match read {
+            ListedRead::Loaded(read) => {
+                let roots = place(&mut files, &read.procedures);
+                entries.push(Listed::Profile(DutInput {
+                    profile: &read.loaded.profile,
+                    procedures: roots.first().copied(),
+                }));
+                farther.push(roots.iter().skip(1).copied().collect());
+            }
+            ListedRead::NotLoaded { name, reason } => {
+                entries.push(Listed::NotLoaded {
+                    name: name.clone(),
+                    reason: reason.clone(),
+                });
+                farther.push(Vec::new());
+            }
+        }
+    }
     let GroupInputs {
         files,
         groups: pack_groups,
-        procedures,
-    } = with_pack_groups(closed.to_vec(), procedure.as_ref(), ready)
-        .map_err(LayerReason::PackGroups)?;
+    } = with_pack_groups(files, reaching, ready).map_err(LayerReason::PackGroups)?;
+    let farther: Vec<&[usize]> = farther.iter().map(Vec::as_slice).collect();
+    let layers = ProcedureLayers {
+        run: run.get(1..).unwrap_or_default(),
+        listed: &farther,
+    };
     let input = PlanInput {
         files: &files,
         pack_groups: &pack_groups,
         registry,
         dut: Some(DutInput {
-            profile: &context.profile,
-            procedures,
+            profile: &context.loaded.profile,
+            procedures: run.first().copied(),
         }),
-        listed: &listed,
+        listed: &entries,
     };
-    Ok((build(&input), capture(&input)))
+    Ok((build_with(&input, layers), capture(&input, layers)))
+}
+
+/// The DUT profiles of the project, by name: the profile files the complete scan of the open
+/// folder lists inside the project folder (GEN-X-05, package FX-GEN-W).
+pub(crate) struct ProjectProfiles {
+    /// The project folder: the folder of the project file, or the open folder when there is
+    /// none.
+    folder: PathBuf,
+    /// The name of each profile file (`hbs_files::profile_name_of`), in the scan's order.
+    names: Vec<String>,
+}
+
+/// The profiles of the project of `ready` that the scan of `project` lists, when that is known:
+/// the scan is complete and covers the project folder (the open folder is that folder or holds
+/// it). `None` otherwise: a profile that is not listed then is not known to be missing.
+fn project_profiles(project: &ProjectState, ready: &RegistryReady) -> Option<ProjectProfiles> {
+    let ProjectState::Ready(snapshot) = project else {
+        return None;
+    };
+    if snapshot.scan() != ScanState::Complete {
+        return None;
+    }
+    let root: &Path = snapshot.root();
+    let folder = match ready.project_file() {
+        ProjectFileState::Read(found) => found.path.parent()?.to_path_buf(),
+        ProjectFileState::NotFound => root.to_path_buf(),
+        _ => return None,
+    };
+    if !folder.starts_with(root) {
+        return None;
+    }
+    let mut names = Vec::new();
+    for item in snapshot.files().iter() {
+        if snapshot.kind(item.entry) != Some(FileKind::DutProfile) {
+            continue;
+        }
+        let Some(entry) = usize::try_from(item.entry)
+            .ok()
+            .and_then(|at| snapshot.entries().get(at))
+        else {
+            continue;
+        };
+        let path = root.join(&entry.path);
+        if !path.starts_with(&folder) {
+            continue;
+        }
+        if let Ok(name) = profile_name_of(&path) {
+            names.push(name);
+        }
+    }
+    Some(ProjectProfiles { folder, names })
+}
+
+/// The kind of the finding on a bench file's name of a DUT profile the project does not have
+/// (GEN-X-05): the spelling the plan gives a `duts` name without a profile (`hbs_plan.md`
+/// 4.12), the same fact.
+const DUT_PROFILE_UNKNOWN: DiagnosticKind = DiagnosticKind("dut-profile-unknown");
+
+/// GEN-X-05: a warning on each name of the `dut` table of the bench file at `path` (the keys of
+/// `[dut.<name>.wiring]`) that no DUT profile of the project has. Not looked at when the
+/// profiles of the project are not known or the bench file is outside the project folder, and a
+/// key that is no name is the decoder's finding alone.
+fn bench_profiles(tree: &Tree, path: &Path, profiles: &ProjectProfiles) -> Vec<Diagnostic> {
+    if !path.starts_with(&profiles.folder) {
+        return Vec::new();
+    }
+    let Some(TreeEntry {
+        value:
+            hbs_schema::TreeValue {
+                kind: TreeKind::Table(table),
+                ..
+            },
+        ..
+    }) = tree.root.get("dut")
+    else {
+        return Vec::new();
+    };
+    table
+        .entries
+        .iter()
+        .filter(|entry| Name::new(&entry.key).is_some() && !profiles.names.contains(&entry.key))
+        .map(|entry| {
+            let profile = &entry.key;
+            let text = hbs_schema::human_text!(
+                "DUT profile {profile}: missing (there is no profile of this name in the project).",
+                "DUT 프로필 `{profile}`이 없다(프로젝트에 이 이름의 프로필이 없다)."
+            );
+            Diagnostic {
+                severity: Severity::Warning,
+                layer: Layer::Binding,
+                kind: DUT_PROFILE_UNKNOWN,
+                range: entry.key_range,
+                message: text.korean,
+                translation: Some((hbs_schema::language::Language::English, text.english.into())),
+                data: DiagnosticData::None,
+            }
+        })
+        .collect()
 }
 
 /// The registry layer of a TOML document (27.32 item 2): the findings of the decoder of its
 /// kind over `tree`, with the registry's unit table. A decoder that takes the name it expects
 /// is given the one the command line's loader gives (`hbs_cli.md` 20.4): a profile's by its
 /// file name, a manifest's the name of its folder; the bench file's decoder is given none
-/// (`hbs_workspace.md` 27.40 reading 6).
+/// (`hbs_workspace.md` 27.40 reading 6). A bench file's findings are followed by the names of
+/// its `dut` table that no profile of `project`'s project has (GEN-X-05).
 pub(crate) fn toml_findings(
     decoder: Decoder,
     path: &Path,
     tree: &Tree,
-    registry: &Registry,
+    ready: &RegistryReady,
+    project: &ProjectState,
 ) -> Vec<Finding> {
+    let registry: &Registry = &ready.snapshot().registry;
     let units = registry.units();
     let diagnostics = match decoder {
         Decoder::DutLayer => {
@@ -568,7 +867,13 @@ pub(crate) fn toml_findings(
             decode_dut_layer(tree, units, name.as_deref()).diagnostics
         }
         Decoder::SimModel => decode_sim_model(tree, units).diagnostics,
-        Decoder::Bench => decode_bench(tree, None).diagnostics,
+        Decoder::Bench => {
+            let mut diagnostics = decode_bench(tree, None).diagnostics;
+            if let Some(profiles) = project_profiles(project, ready) {
+                diagnostics.extend(bench_profiles(tree, path, &profiles));
+            }
+            diagnostics
+        }
         Decoder::Project => decode_project(tree).diagnostics,
         Decoder::Manifest => {
             let folder = path
@@ -684,10 +989,11 @@ pub(crate) fn review_plan(
             dut,
             &mut Inputs::default(),
             reader,
-            |input| input.dut.as_ref().map(|d| d.profile.clone()),
+            |input, _| input.dut.as_ref().map(|d| d.profile.clone()),
         );
     }
-    let groups = with_pack_groups(closed, None, ready).map_err(LayerReason::PackGroups)?;
+    let reaching = closed.len();
+    let groups = with_pack_groups(closed, reaching, ready).map_err(LayerReason::PackGroups)?;
     Ok((
         build(&PlanInput {
             files: &groups.files,

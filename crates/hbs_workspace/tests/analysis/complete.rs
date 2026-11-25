@@ -14,7 +14,8 @@ use hbs_workspace::fixtures::ANALYSIS_TEXT;
 use hbs_workspace::{
     Analysis, AnalysisError, AnalysisEvent, CandidateKind, CompletionItem, CompletionList,
     CompletionRequest, DocumentId, Documents, EditMerge, ItemPack, LayerReason, PackNote,
-    PackPlaceInputs, Project, Registries, ScanLimits, WorkspaceContext,
+    PackPlaceInputs, Project, ProjectFileFault, ProjectFileProblem, Registries, ScanLimits,
+    WorkspaceContext,
 };
 
 use super::{open, revision, type_at_end};
@@ -327,9 +328,18 @@ fn a_request_is_refused_without_a_registry_to_bind_against(cx: &mut TestAppConte
     assert_eq!(opened, Ok(()));
     cx.run_until_parked();
     let asked = analysis.update(cx, |analysis, cx| analysis.complete(id, base, 0, cx));
-    assert_eq!(
-        asked,
-        Err(AnalysisError::Unavailable(LayerReason::ProjectFile))
+    // The reason carries the cause: the project file is no TOML (FX-GEN-W).
+    assert!(
+        matches!(
+            &asked,
+            Err(AnalysisError::Unavailable(LayerReason::ProjectFile(
+                ProjectFileFault::File {
+                    path,
+                    problem: ProjectFileProblem::NotToml(_),
+                }
+            ))) if **path == *project_file
+        ),
+        "{asked:?}"
     );
     scratch.finish();
 }

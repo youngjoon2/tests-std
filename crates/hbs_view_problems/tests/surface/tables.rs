@@ -2,7 +2,7 @@ use hbs_schema::Severity;
 use hbs_schema::language::StatusWord;
 use hbs_ui::icons::Icon;
 use hbs_view_problems::{LAYERS, OPEN_DOCUMENTS, SEVERITIES, layer_reason_text_in};
-use hbs_workspace::{CheckLayer, LayerReason, LayerState};
+use hbs_workspace::{CheckLayer, FindProjectError, LayerReason, LayerState, ProjectFileFault};
 
 const UX: &str = include_str!("../../../../docs/spec/ux.md");
 const SOURCE: &str = include_str!("../../../../docs/interfaces/hbs_view_source.md");
@@ -74,7 +74,10 @@ fn each_label_and_reason_has_its_contract_source() {
         (LayerReason::NotThisKind, "이 파일 종류에는 없음"),
         (LayerReason::NotToml, "TOML로 읽지 못함"),
         (LayerReason::RegistryLoading, "레지스트리를 읽는 중"),
-        (LayerReason::ProjectFile, "프로젝트 파일에 문제가 있음"),
+        (
+            LayerReason::ProjectFile(ProjectFileFault::Search(FindProjectError::NotAbsolute)),
+            "프로젝트 파일에 문제가 있음",
+        ),
         (LayerReason::NoDutProfile, "DUT 프로필을 고르지 않음"),
         (
             LayerReason::PathNotUnicode,
@@ -88,33 +91,36 @@ fn each_label_and_reason_has_its_contract_source() {
         assert!(source_table.contains(expected), "{expected}");
     }
     let examples = hbs_workspace::fixtures::analysis_example();
-    // The cause follows the words (FR-UXA-44).
-    for (index, expected) in [
-        (3, "DUT 프로필을 읽지 못함 · "),
-        (4, "프로필을 읽지 못함: ecu_b · "),
-    ] {
-        let LayerState::Unavailable(reason) =
-            &examples.unavailable[index].layers[CheckLayer::Bench.index()]
+    let reason_of = |index: usize, layer: CheckLayer| {
+        let LayerState::Unavailable(reason) = &examples.unavailable[index].layers[layer.index()]
         else {
             panic!("fixture layer")
         };
-        let text =
-            hbs_workspace::layer_reason_with_cause_in(reason, hbs_workspace::Language::Korean);
-        assert!(
-            text.starts_with(expected) && text.contains("운영체제 원문"),
-            "{text}"
-        );
-    }
-    // The two reasons that carry a name are worded in English too (S7-LANG3).
-    let LayerState::Unavailable(reason) =
-        &examples.unavailable[4].layers[CheckLayer::Bench.index()]
-    else {
-        panic!("fixture layer")
+        reason.clone()
     };
-    let english =
-        hbs_workspace::layer_reason_with_cause_in(reason, hbs_workspace::Language::English);
+    // The cause follows the words (FR-UXA-44).
+    let profile = reason_of(3, CheckLayer::Bench);
+    let text = hbs_workspace::layer_reason_with_cause_in(&profile, hbs_workspace::Language::Korean);
     assert!(
-        english.starts_with("Could not read profile: ecu_b · ") && english.contains("OS message"),
+        text.starts_with("DUT 프로필을 읽지 못함 · ") && text.contains("운영체제 원문"),
+        "{text}"
+    );
+    let english =
+        hbs_workspace::layer_reason_with_cause_in(&profile, hbs_workspace::Language::English);
+    assert!(
+        english.starts_with("Could not read the DUT profile · ") && english.contains("OS message"),
         "{english}"
+    );
+    // The project file's cause follows its words in both languages (FX-GEN-W; FX-UI1b request
+    // 2: before, the reason carried none and the panel said only that there was a problem).
+    let project = reason_of(1, CheckLayer::Registry);
+    let file = r"C:\hbs-fixture\프로젝트 폴더\hbstudio.toml: 액세스가 거부되었습니다. (os error 5)";
+    assert_eq!(
+        hbs_workspace::layer_reason_with_cause_in(&project, hbs_workspace::Language::Korean),
+        format!("프로젝트 파일에 문제가 있음 · {file}")
+    );
+    assert_eq!(
+        hbs_workspace::layer_reason_with_cause_in(&project, hbs_workspace::Language::English),
+        format!("Problem with the project file · {file}")
     );
 }

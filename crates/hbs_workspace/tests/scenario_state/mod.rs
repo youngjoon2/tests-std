@@ -5,15 +5,24 @@ use hbs_workspace::scenario_file::{self, FileError, Format};
 
 #[test]
 fn a_test_case_must_release_each_role_before_its_boundary_in_both_formats() {
+    // The type `supply` comes in a pack of id `std`: an unqualified type id is the std pack's
+    // alone (GEN-R-15: a type id is of its pack's name space). Before package FX-GEN-W it was
+    // put in the pack `alpha`, which the registry now refuses.
     let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
-    let pack = &mut parts.packs[0];
+    let mut std_pack = parts.packs[0].clone();
+    std_pack.folder = "std".into();
+    if let Some(manifest) = std_pack.manifest.as_mut() {
+        manifest.id = hbs_schema::TypeName::new("std").unwrap();
+    }
     let ty = hbs_catalog::fixtures::TEXT_STD_SUPPLY;
-    pack.types.push(TypeFilePart {
+    std_pack.types = vec![TypeFilePart {
         file: "supply.type.toml".into(),
         digest: digest('e'),
         tree: hbs_files::parse_toml(ty.as_bytes()).unwrap(),
         text: ty.into(),
-    });
+    }];
+    parts.packs.push(std_pack);
+    let pack = parts.packs.last_mut().unwrap();
     let command = |alias: &str, verb: &str| CsvCommand {
         range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec![alias.into()],

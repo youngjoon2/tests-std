@@ -122,8 +122,8 @@ pub(crate) struct Asked {
 /// The answer to `asked` (27.33 items 3 to 6), with `script` the parse of `asked.text` from the
 /// analysis of that revision; `None` when no analysis parses it, and the answer parses it once.
 /// The files beside the document are read through `beside` (the imports' closure, the context's
-/// profile chain and its procedure file: saved bytes, OD-34 (a)); the profile is given when it
-/// resolves and its procedure file can be read, else none and only the roles of `uses` lines
+/// profile chain and its procedure files: saved bytes, OD-34 (a)); the profile is given when it
+/// resolves and its procedure files can be read, else none and only the roles of `uses` lines
 /// come (27.33 item 3). Blocking. The second value is what it read that `beside` did not hold.
 pub(crate) fn answer(
     asked: &Asked,
@@ -136,22 +136,26 @@ pub(crate) fn answer(
     let ready = &asked.registry;
     let registry: &Registry = &ready.snapshot().registry;
     let closure = derived::closure(&asked.path, &asked.text, &script, &digest, &mut reader);
-    let closed = derived::files_of(closure.as_ref(), &asked.text, &script, &digest);
+    let mut closed = derived::files_of(closure.as_ref(), &asked.text, &script, &digest);
     let profile = asked
         .dut
         .as_deref()
-        .and_then(|leaf| derived::context_profile(leaf, registry.units(), &mut reader).ok());
-    let grouped = derived::with_pack_groups(
-        closed,
-        profile
-            .as_ref()
-            .and_then(|(_, procedure)| procedure.as_ref()),
-        ready,
-    );
+        .and_then(|leaf| derived::profile_input(leaf, registry.units(), &mut reader).ok());
+    // The nearest layer's procedure file gives the `dut.` names (contract 25's completion input
+    // holds one procedure file); every one was read, and one that cannot be used leaves the
+    // profile out, as the bench layer does.
+    let procedures = profile
+        .as_ref()
+        .and_then(|read| read.procedures.first())
+        .map(|read| {
+            closed.push(read.procedure.alone());
+            closed.len() - 1
+        });
+    let reaching = closed.len();
+    let grouped = derived::with_pack_groups(closed, reaching, ready);
     let derived::GroupInputs {
         files,
         groups: pack_groups,
-        procedures,
     } = match grouped {
         Ok(grouped) => grouped,
         Err(reason) => {
@@ -178,8 +182,8 @@ pub(crate) fn answer(
         offset: asked.offset,
         pack_groups: &pack_groups,
         registry,
-        dut: profile.as_ref().map(|(loaded, _)| DutInput {
-            profile: &loaded.profile,
+        dut: profile.as_ref().map(|read| DutInput {
+            profile: &read.loaded.profile,
             procedures,
         }),
     });

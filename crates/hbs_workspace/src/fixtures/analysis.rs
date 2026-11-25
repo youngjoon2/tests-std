@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use hbs_catalog::{Generation, PackState};
 use hbs_files::{ChainError, FileKind, InputError};
-use hbs_schema::fixtures::{digest, name, type_name};
+use hbs_schema::fixtures::{digest, type_name};
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
 use hbs_script::TokenClass as Class;
 use hbs_script::fixtures::{line_id, token};
@@ -21,8 +21,8 @@ use hbs_text::{ByteRange, Patch, TextDocument};
 use super::snapshot::snapshot_lf;
 use crate::{
     AnalysisInput, AnalysisKey, CheckLayer, DocumentAnalysis, DocumentSnapshot, Finding, FixState,
-    LayerReason, LayerState, OutlineEntry, OutlineKind, PackNote, ProfileProblem, SourceToken,
-    TestKey, TokenClass,
+    IoFailure, LayerReason, LayerState, OutlineEntry, OutlineKind, PackNote, ProfileProblem,
+    ProjectFileFault, ProjectFileProblem, SourceToken, TestKey, TokenClass,
 };
 
 /// The name the builders report in a panic.
@@ -34,6 +34,9 @@ pub const ANALYSIS_TEXT: &str = "uses supply main\ntest 전원 켜기\n  id powe
 
 /// The folder of the files the hand-built bench layer read. No test opens it.
 const INPUT_FOLDER: &str = r"C:\hbs-fixture\프로젝트 폴더\duts";
+
+/// The project file the hand-built `ProjectFile` reason could not read. No test opens it.
+const PROJECT_FILE: &str = r"C:\hbs-fixture\프로젝트 폴더\hbstudio.toml";
 
 /// The analyses of [`ANALYSIS_TEXT`], one per variant a view must draw (S2-CG plan 4.5).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,9 +51,11 @@ pub struct AnalysisExample {
     pub done: Arc<DocumentAnalysis>,
     /// The registry and bench layers unavailable, one analysis per reason, in this order:
     /// `RegistryLoading` (both, bound against no registry), `ProjectFile` (both, bound against
-    /// no registry), `NoDutProfile` (bench), `DutProfileNotLoaded` (bench: the context's
-    /// profile could not be read), `ProfileNotLoaded` (bench: the profile `ecu_b` a `duts` line
-    /// would name could not be read). The text layer is `Done` in each, with its findings.
+    /// no registry: the project file could not be read, with the system's words),
+    /// `NoDutProfile` (bench), `DutProfileNotLoaded` (bench: the context's profile could not be
+    /// read). The text layer is `Done` in each, with its findings. (A profile a `duts` line
+    /// names that cannot be used is no reason since package FX-GEN-W, judgment D-21: the bench
+    /// layer runs and the plan says it on the name.)
     pub unavailable: Vec<Arc<DocumentAnalysis>>,
     /// [`AnalysisExample::done`] with the pack note of the std pack, whose state in stage 2 is
     /// `ProductUnverified`.
@@ -79,6 +84,16 @@ pub fn analysis_example() -> AnalysisExample {
             detail: "지정된 파일을 찾을 수 없습니다. (os error 2)".to_owned(),
         }))
     };
+    let project_file = || {
+        LayerState::Unavailable(LayerReason::ProjectFile(ProjectFileFault::File {
+            path: Arc::from(Path::new(PROJECT_FILE)),
+            problem: ProjectFileProblem::Unreadable(IoFailure {
+                kind: std::io::ErrorKind::PermissionDenied,
+                os_code: Some(5),
+                message: "액세스가 거부되었습니다. (os error 5)".to_owned(),
+            }),
+        }))
+    };
     let unavailable = vec![
         with(
             [
@@ -88,14 +103,7 @@ pub fn analysis_example() -> AnalysisExample {
             ],
             None,
         ),
-        with(
-            [
-                LayerState::Done,
-                LayerState::Unavailable(LayerReason::ProjectFile),
-                LayerState::Unavailable(LayerReason::ProjectFile),
-            ],
-            None,
-        ),
+        with([LayerState::Done, project_file(), project_file()], None),
         with(
             [
                 LayerState::Done,
@@ -111,17 +119,6 @@ pub fn analysis_example() -> AnalysisExample {
                 LayerState::Unavailable(LayerReason::DutProfileNotLoaded(unreadable(
                     "ecu_a.dut.toml",
                 ))),
-            ],
-            Some(Generation(1)),
-        ),
-        with(
-            [
-                LayerState::Done,
-                LayerState::Done,
-                LayerState::Unavailable(LayerReason::ProfileNotLoaded {
-                    name: name("ecu_b"),
-                    problem: unreadable("ecu_b.dut.toml"),
-                }),
             ],
             Some(Generation(1)),
         ),

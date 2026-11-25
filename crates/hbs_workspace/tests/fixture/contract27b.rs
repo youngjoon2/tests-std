@@ -14,7 +14,8 @@ use hbs_text::TextDocument;
 use hbs_workspace::fixtures::{ANALYSIS_TEXT, analysis_example, snapshot_lf};
 use hbs_workspace::{
     CheckLayer, DocumentAnalysis, FileKind, FixState, LayerReason, LayerState, OutlineKind,
-    PackNote, ProfileProblem, SourceToken, TestKey, TokenClass,
+    PackNote, ProfileProblem, ProjectFileFault, ProjectFileProblem, SourceToken, TestKey,
+    TokenClass,
 };
 
 #[test]
@@ -174,8 +175,10 @@ fn the_variants_are_the_ones_described() {
             (reason(CheckLayer::Registry), reason(CheckLayer::Bench))
         })
         .collect();
-    let [loading, project, no_profile, profile, listed] = reasons.as_slice() else {
-        panic!("five unavailable variants");
+    // Four since package FX-GEN-W: a profile a `duts` line names that cannot be used is no
+    // reason of the bench layer (judgment D-21).
+    let [loading, project, no_profile, profile] = reasons.as_slice() else {
+        panic!("four unavailable variants");
     };
     assert_eq!(
         *loading,
@@ -184,13 +187,20 @@ fn the_variants_are_the_ones_described() {
             Some(&LayerReason::RegistryLoading)
         )
     );
-    assert_eq!(
-        *project,
-        (
-            Some(&LayerReason::ProjectFile),
-            Some(&LayerReason::ProjectFile)
-        )
-    );
+    // The project file's reason carries its cause (FX-GEN-W): a file the system did not let
+    // be read.
+    for reason in [project.0, project.1] {
+        assert!(
+            matches!(
+                reason,
+                Some(LayerReason::ProjectFile(ProjectFileFault::File {
+                    path,
+                    problem: ProjectFileProblem::Unreadable(failure),
+                })) if path.ends_with("hbstudio.toml") && failure.os_code == Some(5)
+            ),
+            "{reason:?}"
+        );
+    }
     assert_eq!(*no_profile, (None, Some(&LayerReason::NoDutProfile)));
     assert!(matches!(
         profile,
@@ -198,11 +208,6 @@ fn the_variants_are_the_ones_described() {
             None,
             Some(LayerReason::DutProfileNotLoaded(ProfileProblem::Chain(_)))
         )
-    ));
-    assert!(matches!(
-        listed,
-        (None, Some(LayerReason::ProfileNotLoaded { name, problem: ProfileProblem::Chain(_) }))
-            if name.as_str() == "ecu_b"
     ));
     // Bound against no registry when the registry layer did not run for want of one.
     let registries: Vec<Option<Generation>> = example
@@ -212,13 +217,7 @@ fn the_variants_are_the_ones_described() {
         .collect();
     assert_eq!(
         registries,
-        [
-            None,
-            None,
-            Some(Generation(1)),
-            Some(Generation(1)),
-            Some(Generation(1))
-        ]
+        [None, None, Some(Generation(1)), Some(Generation(1))]
     );
     assert_eq!(
         *example.pack_note.pack_notes,

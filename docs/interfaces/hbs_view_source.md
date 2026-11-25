@@ -464,12 +464,12 @@ impl OutlineView {
 | `LayerReason::NotThisKind` | `이 파일 종류에는 없음` | [출발점] |
 | `LayerReason::NotToml` | `TOML로 읽지 못함` | [출발점] |
 | `LayerReason::RegistryLoading` | `레지스트리를 읽는 중` | [출발점] |
-| `LayerReason::ProjectFile` | `프로젝트 파일에 문제가 있음` | [출발점] |
+| `LayerReason::ProjectFile(_)` | `프로젝트 파일에 문제가 있음 · {원인}` | [출발점]. `{원인}`은 그 이유가 싣는 `ProjectFileFault`의 글이다(꾸러미 FX-GEN-W, FX-UI1b의 요청 2): 프로젝트 폴더를 찾지 못한 까닭(`연 폴더의 경로가 절대 경로가 아님`, `연 폴더의 경로에 .. 조각이 있음`, 또는 `{경로}: {시스템의 글}`), 또는 `hbstudio.toml`의 읽기 오류의 글, `{경로}: {시스템의 글}`, `{경로}: {TOML 거절의 글}`, 첫 오류 발견의 `{파일 이름}:{줄}: {메시지}`(더 있으면 ` 외 {수}건`). 근거 시험은 첫 ` · ` 뒤를 `{원인}`으로 읽는다. 짧은 글이 맞는 자리(명령 패널, 다이어그램, 단계 보기, 실행 패널)는 `layer_reason_text_in`의 원인 없는 글이다 |
 | `LayerReason::NoDutProfile` | `DUT 프로필을 고르지 않음` | [출발점] |
 | `LayerReason::DutProfileNotLoaded(Chain(_))` | `DUT 프로필을 읽지 못함 · {원인}` | [출발점]. 사슬을 읽지 못했다. `{원인}`은 사슬 오류의 글(파일 경로와 운영체제 원문)이다(FR-UXA-44, 꾸러미 FX-UI1b). 근거 시험은 첫 ` · ` 뒤를 `{원인}`으로 읽는다 |
 | `LayerReason::DutProfileNotLoaded(Findings(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 층이나 그 풀이에 오류가 있다. 오류 발견이 있으면 뒤에 ` · {파일 이름}:{줄}: {첫 오류의 메시지}`가, 오류가 더 있으면 그 뒤에 ` 외 {수}건`이 붙는다(FR-UXA-44). 표의 값은 이름 지을 오류가 없는 `Findings([])`다 |
 | `LayerReason::DutProfileNotLoaded(Procedures(_))` | `DUT 절차 파일을 읽지 못함 · {원인}` | [출발점](꾸러미 S2-GD, 9.15). 프로필이 이름 지은 절차 파일을 쓸 수 없다(`hbs_workspace.md` 27.40의 읽기 4). 사슬의 오류와 다른 글이다. `{원인}`은 읽기 오류의 글이거나 `{경로}: {n}바이트에서 올바르지 않은 UTF-8`이다(FR-UXA-44) |
-| `LayerReason::ProfileNotLoaded { name, .. }` | `프로필을 읽지 못함: {name} · {원인}` | [출발점]. `{원인}`은 위의 세 행과 같다(FR-UXA-44) |
+| `LayerReason::DutProfileNotLoaded(Procedures(NotUnicode))` | `DUT 절차 파일을 읽지 못함 · {원인}` | 꾸러미 FX-GEN-W(판단 D-22). 경로가 유니코드가 아니고 `import` 줄이 있는 절차 파일이다(`hbs_workspace.md` 27.40.1의 2). `{원인}`은 `{경로}: 들여올 파일을 읽지 못함: 경로가 유니코드가 아님`이다. `duts` 줄이 이름 지은 프로필을 쓸 수 없는 것은 층의 이유가 아니다(판단 D-21, 꾸러미 FX-GEN-W가 `LayerReason::ProfileNotLoaded`를 지웠다): 벤치 층이 돌고 계획이 그 이름에 경고를 세운다 |
 | `LayerReason::PathNotUnicode` | `들여올 파일을 읽지 못함: 경로가 유니코드가 아님` | [출발점](꾸러미 S2-RF-G, 9.16). 경로가 유니코드가 아닌 문서의 import를 읽을 수 없어 레지스트리 층과 벤치 층이 돌지 않는다(`hbs_workspace.md` 27.42의 2) |
 | 모르는 `LayerReason` | `이 버전이 모르는 값 {Debug}` | FB-2 |
 | `DutProfileNotLoaded`의 모르는 `ProfileProblem` | `이 버전이 모르는 값 {Debug}`. `Debug`는 그 `LayerReason`의 것 | FB-2(9.15) |
@@ -670,7 +670,7 @@ impl OutlineView {
 1. **쓸 수 없는 문맥 프로필은 원인대로 읽힌다.** S2-G11이 쓸 수 없는 절차 파일에 자기 이유 `ProfileProblem::Procedures`를 주었지만(`hbs_workspace.md` 27.40의 읽기 4) 띠는 `DutProfileNotLoaded(_)`를 모두 `DUT 프로필을 읽지 못함`으로 보여, 사슬의 오류와 절차 파일의 오류가 같은 글이었다. 이제 `layer_reason_text`는 `Chain`과 `Findings`를 `DUT 프로필을 읽지 못함`으로, `Procedures`를 그 갈래(`Input`, `NotText`)와 상관없이 `DUT 절차 파일을 읽지 못함`으로 보인다(9.9의 표). 띠의 `unavailable_text`와 완성의 거절(`CompletionUnavailable(Refused(Unavailable(r)))`)이 같은 함수를 쓴다.
 2. **낱말.** 상태 라벨은 `쓸 수 없음(이유)` 하나이고(`ux.md` 3) 이유는 메시지다. 새 글에 고정 어휘의 낱말은 없다. `DUT 절차 파일`은 설계 2장과 6장의 이름이다. 새 글은 [출발점]이고 9.13의 묻는 것 1의 다른 [출발점] 글과 함께 소유자 화면 확인표 1차에 오른다.
 3. **모르는 `ProfileProblem`.** `ProfileProblem`은 `#[non_exhaustive]`다. 이 판이 모르는 갈래를 가장 가까운 글(`DUT 프로필을 읽지 못함`)로 보이지 않는다(FB-2). 모르는 `LayerReason`과 같은 꼴 `이 버전이 모르는 값 {Debug}`이고, `Debug`는 그 `LayerReason`의 것이라 어느 이유 안의 값인지 보인다. 시험하지 않는다: 다른 크레이트의 `#[non_exhaustive]` 열거의 모르는 갈래는 시험이 지을 수 없다.
-4. **`ProfileNotLoaded { name, .. }`**의 글은 그대로다. 그 글은 원인을 말하지 않고, 목록의 프로필은 절차 파일을 읽지 않으므로 그 `problem`이 `Procedures`가 되지 않는다(`hbs_workspace.md` 27.40의 읽기 4).
+4. **`ProfileNotLoaded { name, .. }`**의 글은 그대로다. 그 글은 원인을 말하지 않고, 목록의 프로필은 절차 파일을 읽지 않으므로 그 `problem`이 `Procedures`가 되지 않는다(`hbs_workspace.md` 27.40의 읽기 4). (꾸러미 FX-GEN-W가 그 이유를 지웠다: 목록의 프로필을 쓸 수 없어도 벤치 층이 돈다, 판단 D-21, 9.9의 표.)
 5. **시험.** `tests/surface/part2.rs`의 `a_profile_that_cannot_be_used_reads_by_its_cause`: 원인 다섯(사슬, 층의 오류, 절차 파일의 읽기, 경로 규칙, UTF-8이 아닌 바이트)의 이유, 띠의 글, 완성의 거절의 글. `tests/fixture/part2.rs`의 근거 시험이 9.9의 새 세 행을 읽는다.
 6. **탐색의 시험 틀.** `hbs_view_explorer/tests/support`의 `keys`에 붙은 `allow(dead_code)`를 지웠다(9.13의 묻는 것 3). S2-G5의 거르기 시험(`tests/explorer/filter.rs`)이 그 함수를 쓴다.
 
