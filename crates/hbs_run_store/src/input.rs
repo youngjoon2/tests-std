@@ -34,7 +34,7 @@ pub(crate) fn store(root: &Path, bytes: &[u8], digest: &Digest) -> Result<PathBu
         })
         .map_err(|_| StoreError::Write {
             path: path.clone(),
-            detail: "입력 임시 파일 번호를 모두 사용했다".into(),
+            detail: "input temporary file numbers are used up".into(),
         })?;
     let temporary = root.join(format!(".hbs-input-{}-{number}.tmp", std::process::id()));
     let mut file = OpenOptions::new()
@@ -82,10 +82,10 @@ fn cleanup(temporary: &Path, result: Result<PathBuf, StoreError>) -> Result<Path
             path: temporary.to_path_buf(),
             detail: match result {
                 Ok(published) => format!(
-                    "입력 공개됨: {}; 임시 파일 지우기 실패: {error}",
+                    "input published: {}; removing the temporary file failed: {error}",
                     published.display()
                 ),
-                Err(original) => format!("{original:?}; 임시 파일 지우기 실패: {error}"),
+                Err(original) => format!("{original:?}; removing the temporary file failed: {error}"),
             },
         }),
     }
@@ -107,11 +107,11 @@ mod tests {
         };
         let failure = cleanup(&temporary, Err(original.clone()));
         assert!(
-            matches!(failure, Err(StoreError::Write { ref path, ref detail }) if *path == temporary && detail.contains(&format!("{original:?}")) && detail.contains("임시 파일 지우기 실패"))
+            matches!(failure, Err(StoreError::Write { ref path, ref detail }) if *path == temporary && detail.contains(&format!("{original:?}")) && detail.contains("removing the temporary file failed"))
         );
         let published = cleanup(&temporary, Ok(target));
         assert!(
-            matches!(published, Err(StoreError::Write { ref detail, .. }) if detail.contains("입력 공개됨") && detail.contains("임시 파일 지우기 실패"))
+            matches!(published, Err(StoreError::Write { ref detail, .. }) if detail.contains("input published") && detail.contains("removing the temporary file failed"))
         );
         fs::remove_dir_all(root).unwrap();
     }

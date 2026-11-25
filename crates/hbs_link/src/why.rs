@@ -115,9 +115,11 @@ impl Why {
         }
     }
 
-    /// `<까닭>` of a fault line (`hbs_cli.md` 8.5). `sim_reply` is the limit a deadline names.
+    /// `<까닭>` of a fault line (`hbs_cli.md` 8.5) in the console language the host selected
+    /// ([`crate::text::select`], English when none was selected; FR-FNB-15). `sim_reply` is the
+    /// limit a deadline names.
     pub fn reason(&self, sim_reply: Duration) -> String {
-        self.reason_in(sim_reply, hbs_schema::language::Language::Korean)
+        self.reason_in(sim_reply, crate::text::language())
     }
     pub fn reason_in(&self, sim_reply: Duration, lang: hbs_schema::language::Language) -> String {
         match self {

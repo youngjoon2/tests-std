@@ -27,13 +27,13 @@ fn component(name: &str) -> bool {
 }
 pub(super) fn validate_manifest(manifest: &PackManifest) -> Result<(), String> {
     if manifest.files.len() > INSTALL_MEMBERS_MAX || !component(manifest.id.as_str()) {
-        return Err("팩 설치 목록 상한 또는 id 오류".into());
+        return Err("the pack install list exceeds its limit or has an invalid id".into());
     }
     let mut names = BTreeSet::new();
     for entry in &manifest.files {
         let name = &entry.value;
         if !name.split('/').all(component) || !names.insert(name.to_lowercase()) {
-            return Err(format!("설치할 수 없는 파일 경로 · {name}"));
+            return Err(format!("file path that cannot be installed · {name}"));
         }
     }
     Ok(())
@@ -47,7 +47,7 @@ impl Files {
         self.members.iter().try_fold(0u64, |n, (_, f)| {
             n.checked_add(f.bytes.len() as u64)
                 .filter(|n| *n <= INSTALL_BYTES_MAX)
-                .ok_or("팩 설치 전체 바이트 상한 초과")
+                .ok_or("the pack install exceeds its total byte limit")
         })?;
         #[cfg(windows)]
         {
@@ -56,7 +56,7 @@ impl Files {
         #[cfg(not(windows))]
         {
             let _ = user;
-            Err("팩 설치에는 Windows 핸들이 필요함".into())
+            Err("installing a pack needs Windows handles".into())
         }
     }
 }

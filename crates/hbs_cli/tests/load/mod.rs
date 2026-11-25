@@ -462,7 +462,7 @@ fn a_type_file_of_the_product_place_that_does_not_decode_is_a_registry_problem()
     );
     let refused = lines.last().unwrap();
     assert!(
-        refused.starts_with("hbs: 사전 점검이 계획을 거부했다(진단 "),
+        refused.starts_with("hbs: 정적 검사가 계획을 거부했다(진단 "),
         "{lines:?}"
     );
     let header = crate::scenarios::real::header(&folder);

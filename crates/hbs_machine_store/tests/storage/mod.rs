@@ -407,6 +407,20 @@ fn the_same_engine_takes_back_its_lock_once_the_recorded_adapters_are_gone() {
     assert_eq!(taken.owner, again);
     assert_eq!(store.device_locks().unwrap(), [taken.clone()]);
     store.release_device(&taken).unwrap();
+    // A lock of the same engine without a recorded adapter cannot show its session ended.
+    let mut bare = fixtures::owner();
+    bare.adapters.clear();
+    store
+        .acquire_device(fixtures::device_key(), bare.clone(), &[])
+        .unwrap();
+    let engine_alive = vec![ProcessObservation {
+        process: bare.engine,
+        life: ProcessLife::Alive,
+    }];
+    assert_eq!(
+        store.acquire_device(fixtures::device_key(), again, &engine_alive),
+        Err(LockError::Busy { owner: bare })
+    );
     fs::remove_dir_all(folder).unwrap();
 }
 

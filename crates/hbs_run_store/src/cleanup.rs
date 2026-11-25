@@ -52,7 +52,7 @@ impl RunSelection {
         {
             Err(CleanupError::Access {
                 path: self.entry.folder.clone(),
-                detail: "실행 기록 크기에 필요한 파일 식별 기능 없음".into(),
+                detail: "the file identity the record size needs is not available".into(),
             })
         }
     }

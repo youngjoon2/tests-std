@@ -324,6 +324,14 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                         second: SIMULATED,
                     });
                 }
+                // A permit arms a bench run only (FR-FNB-22): with `--simulated` the two
+                // conflict, whichever comes first.
+                if arm.is_some() {
+                    return Err(UsageError::Conflict {
+                        first: "--arm",
+                        second: SIMULATED,
+                    });
+                }
                 simulated = true;
             }
             "--bench" => {
@@ -335,7 +343,15 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 }
                 bench = Some(value("--bench", bench.is_some(), rest.next())?);
             }
-            "--arm" => arm = Some(value("--arm", arm.is_some(), rest.next())?),
+            "--arm" => {
+                if simulated {
+                    return Err(UsageError::Conflict {
+                        first: SIMULATED,
+                        second: "--arm",
+                    });
+                }
+                arm = Some(value("--arm", arm.is_some(), rest.next())?);
+            }
             "--image" => {
                 let argument = value("--image", false, rest.next())?;
                 let image = stage_args::image(argument)?;

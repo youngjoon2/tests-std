@@ -95,7 +95,7 @@ pub fn prepare_save(target: &Path) -> Result<SaveTarget, SaveFailure> {
         .map_err(|_| {
             failed(
                 SaveStep::WriteTemporary,
-                io::Error::other("임시 파일 번호를 모두 사용했다"),
+                io::Error::other("temporary file numbers are used up"),
                 None,
             )
         })?;

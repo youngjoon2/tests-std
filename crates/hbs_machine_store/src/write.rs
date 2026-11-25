@@ -373,15 +373,18 @@ fn same_conformance(left: &ConformanceKey, right: &ConformanceKey) -> bool {
 
 /// Whether the recorded owner of a lock is gone for `requester`. Every recorded process must be
 /// observed exactly once and gone. The engine that asks is alive by asking: a lock that the
-/// same engine (same PID and creation stamp) recorded for adapters that are all gone is its
-/// own lock of an earlier session whose adapter end it could not confirm then (FR-FNB-10), not
-/// another session's.
+/// same engine (same PID and creation stamp) recorded for one or more adapters that are all
+/// gone is its own lock of an earlier session whose adapter end it could not confirm then
+/// (FR-FNB-10), not another session's.
 fn owner_gone(
     owner: &Owner,
     requester: &Owner,
     observations: &[ProcessObservation],
 ) -> Result<(), LockError> {
-    let engine = (owner.engine != requester.engine).then_some(owner.engine);
+    // Only a lock with recorded adapters can show that its session ended; one without any
+    // stays the engine's live lock.
+    let own = owner.engine == requester.engine && !owner.adapters.is_empty();
+    let engine = (!own).then_some(owner.engine);
     let required = engine
         .into_iter()
         .chain(owner.adapters.iter().map(|adapter| adapter.process));

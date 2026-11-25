@@ -63,6 +63,22 @@ fn stage_options_validate_declarations_conflicts_and_preserve_equal_signs() {
         parse_args(&args(&["run", "--arm", "permit"])),
         Err(UsageError::Missing { option: "--bench" })
     );
+    // FR-FNB-22: a permit with `--simulated` is a conflict in either order, not a missing
+    // `--bench` whose addition would then conflict. Before the fix both were Missing --bench.
+    assert_eq!(
+        parse_args(&args(&["run", "a.hbt", "--simulated", "--arm", "permit"])),
+        Err(UsageError::Conflict {
+            first: "--simulated",
+            second: "--arm"
+        })
+    );
+    assert_eq!(
+        parse_args(&args(&["run", "a.hbt", "--arm", "permit", "--simulated"])),
+        Err(UsageError::Conflict {
+            first: "--arm",
+            second: "--simulated"
+        })
+    );
     assert_eq!(
         parse_args(&args(&["run", "--bench", "file"])),
         Err(UsageError::Missing {

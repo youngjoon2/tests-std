@@ -28,10 +28,7 @@ impl Drive<'_, '_, '_> {
                 }
             }
             if let Some(active) = live.manual.take() {
-                let (kind, detail) = crate::bench::service::control_error(error);
-                live.env
-                    .mail
-                    .reply(active.id, Response::Error(kind, detail));
+                live.env.mail.reply(active.id, Response::refusal(error));
             }
         } else {
             live.finish_manual(true)?;
@@ -112,7 +109,7 @@ impl Drive<'_, '_, '_> {
         if command.session().is_none() {
             live.env.mail.reply(
                 id,
-                Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
+                Response::Error(c::ErrorKind::Busy, Some("bench_connected".into()), None),
             );
             return Ok(());
         }
@@ -134,7 +131,7 @@ impl Drive<'_, '_, '_> {
                 if live.urgent.is_some() {
                     live.env.mail.reply(
                         id,
-                        Response::Error(c::ErrorKind::Busy, Some("safety_pending".into())),
+                        Response::Error(c::ErrorKind::Busy, Some("safety_pending".into()), None),
                     );
                     return Ok(());
                 }
@@ -173,7 +170,7 @@ impl Drive<'_, '_, '_> {
             _ => {
                 live.env.mail.reply(
                     id,
-                    Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
+                    Response::Error(c::ErrorKind::Busy, Some("bench_connected".into()), None),
                 );
                 Ok(())
             }
@@ -254,8 +251,7 @@ impl Drive<'_, '_, '_> {
             return Ok(());
         }
         if let Ok(Verified::ManualRecordFailed(error)) = outcome {
-            let (kind, detail) = crate::bench::service::control_error(&error);
-            live.env.mail.reply(id, Response::Error(kind, detail));
+            live.env.mail.reply(id, Response::refusal(&error));
             return self.storage_failed(error);
         }
         if let Ok(Verified::Manual(mut prepared)) = outcome {

@@ -168,6 +168,21 @@ pub(crate) fn execute(
     };
     let store = hbs_machine_store::write::MachineStore::open_writer(root.clone())
         .map_err(|e| CliError::Machine(Box::new(e)))?;
+    // A permit id this PC store does not hold refuses the run before a device is opened, and
+    // the record names no permit that does not exist (FR-FNB-11).
+    if store
+        .read_permit(&request.permit)
+        .map_err(|e| CliError::Machine(Box::new(e)))?
+        .is_none()
+    {
+        let id = request.permit.as_str();
+        return refused(
+            host,
+            header,
+            "permit-missing",
+            hbs_schema::human_text!("Permit {id} not found", "허가 {id} 없음"),
+        );
+    }
     let ConnectedEquipment {
         equipment, bound, ..
     } = match declarations.open(

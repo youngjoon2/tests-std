@@ -217,6 +217,17 @@ impl<'a> Run<'a> {
         })
     }
 
+    /// A value of a vector as its wire text and unit, as the protocol sends it.
+    fn shown(value: &Value) -> String {
+        match device::value_to_wire(value) {
+            Ok(arg) => match arg.unit {
+                Some(unit) => format!("{} {unit}", arg.value.get()),
+                None => arg.value.get().to_owned(),
+            },
+            Err(error) => error.to_string(),
+        }
+    }
+
     fn note(&mut self, text: impl Into<String>) {
         self.notes.push(StepNote {
             vector: self.vector.id.clone(),
@@ -324,7 +335,11 @@ impl<'a> Run<'a> {
                 {
                     return Err("format-only step has no typed value or reason".into());
                 }
-                self.note(format!("형식만 본다: {reason}"));
+                self.note(hbs_schema::human_format!(
+                    crate::text::language(),
+                    "Form only: {reason}",
+                    "형식만 본다: {reason}"
+                ));
                 Ok(())
             }
             VectorStep::ExpectBytes { bytes, source } => {

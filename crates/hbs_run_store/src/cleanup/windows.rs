@@ -110,7 +110,7 @@ impl Selected {
             n.checked_add(file.length)
                 .ok_or_else(|| CleanupError::Access {
                     path: self.root.join(&self.dir),
-                    detail: "실행 기록 크기 범위 초과".into(),
+                    detail: "the record size is out of range".into(),
                 })
         })
     }

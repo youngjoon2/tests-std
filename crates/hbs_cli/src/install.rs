@@ -21,6 +21,7 @@ pub struct Install {
     templates: PathBuf,
     packs: PathBuf,
     user_packs: Option<PathBuf>,
+    machine_root: Option<hbs_machine_store::read::StoreRoot>,
 }
 
 impl Install {
@@ -37,7 +38,25 @@ impl Install {
             templates: executable.with_file_name("templates"),
             packs: executable.with_file_name(PRODUCT_PACKS),
             user_packs: None,
+            machine_root: None,
         }
+    }
+
+    /// The same layout with this PC's store `root` (FR-FNB-4): a simulation run then reads the
+    /// trust record of its user and project packs, so that the header names the state each pack
+    /// was used in and marks a pack in development. `hbs.exe` gives the product root; a library
+    /// caller gives one of its own (a test gives a scratch root). Formed, not looked at. Without
+    /// it a simulation run reads no trust record and a user or project pack is `not_enabled`.
+    pub fn with_machine_root(self, root: hbs_machine_store::read::StoreRoot) -> Install {
+        Install {
+            machine_root: Some(root),
+            ..self
+        }
+    }
+
+    /// The store root [`Install::with_machine_root`] gave.
+    pub fn machine_root(&self) -> Option<&hbs_machine_store::read::StoreRoot> {
+        self.machine_root.as_ref()
     }
 
     /// The same layout with the user pack place `place` (contract change S3-CS, `hbs_cli.md`

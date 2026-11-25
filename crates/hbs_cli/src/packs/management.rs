@@ -26,7 +26,7 @@ fn machine(e: hbs_machine_store::read::StoreError) -> CliError {
 fn path_text(path: &Path) -> Result<String, CliError> {
     path.to_str()
         .map(str::to_string)
-        .ok_or_else(|| bad(path, "UTF-8 경로 필요"))
+        .ok_or_else(|| bad(path, hbs_schema::human_text!("UTF-8 path required", "UTF-8 경로 필요")))
 }
 fn configured_project(
     folder: Option<&str>,
@@ -36,12 +36,12 @@ fn configured_project(
     };
     let path = Path::new(folder);
     if !path.is_absolute() {
-        return Err(bad(path, "프로젝트 절대 경로 필요"));
+        return Err(bad(path, hbs_schema::human_text!("absolute project path required", "프로젝트 절대 경로 필요")));
     }
     trust::project(&path.join(hbs_files::PROJECT_FILE))?
         .filter(|(p, _)| p == path)
         .map(Some)
-        .ok_or_else(|| bad(path, "선택한 폴더에 프로젝트 파일 없음"))
+        .ok_or_else(|| bad(path, hbs_schema::human_text!("no project file in the chosen folder", "선택한 폴더에 프로젝트 파일 없음")))
 }
 fn placement(
     files: &Files,
@@ -137,7 +137,7 @@ fn describe_execution(
             .into_iter()
             .map(|a| {
                 a.into_string()
-                    .map_err(|_| bad(path, "UTF-8 실행 인자 필요"))
+                    .map_err(|_| bad(path, hbs_schema::human_text!("UTF-8 run argument required", "UTF-8 실행 인자 필요")))
             })
             .collect::<Result<_, _>>()?;
         report.commands.push(PackArgv { program, args });
@@ -244,7 +244,7 @@ fn unreadable(
     };
     if action.operation == Known::Known(Op::Disable) {
         if action.expected.as_ref() != Some(&g.pin) || action.revoke.as_ref() != Some(&g) {
-            return Err(bad(path, "검사한 허용 기록이 바뀜"));
+            return Err(bad(path, hbs_schema::human_text!("the checked permission record changed", "검사한 허용 기록이 바뀜")));
         }
         MachineStore::open_writer(root.clone())
             .map_err(machine)?
@@ -261,10 +261,10 @@ pub(crate) fn apply(
 ) -> Result<PackReport, CliError> {
     let path = Path::new(&action.folder);
     let Known::Known(op) = action.operation else {
-        return Err(bad(path, "이 버전이 모르는 팩 작업"));
+        return Err(bad(path, hbs_schema::human_text!("pack operation unknown to this version", "이 버전이 모르는 팩 작업")));
     };
     if !path.is_absolute() {
-        return Err(bad(path, "팩 폴더의 절대 경로 필요"));
+        return Err(bad(path, hbs_schema::human_text!("absolute pack folder path required", "팩 폴더의 절대 경로 필요")));
     }
     let files = match Files::for_install(path) {
         Ok(files) => files,
@@ -278,7 +278,7 @@ pub(crate) fn apply(
         digest: files.digest.as_str().into(),
     };
     if op != Op::Inspect && action.expected.as_ref() != Some(&pin) {
-        return Err(bad(path, "표시한 팩 id·판·해시와 현재 파일이 다름"));
+        return Err(bad(path, hbs_schema::human_text!("the current files differ from the shown pack id, version and digest", "표시한 팩 id·판·해시와 현재 파일이 다름")));
     }
     let project = configured_project(action.project.as_deref())?;
     let project_place = project
@@ -304,7 +304,7 @@ pub(crate) fn apply(
         .map(Path::new)
         .or_else(|| admission.and_then(|e| e.interpreter.as_deref()));
     if interpreter.is_some_and(|p| !p.is_absolute()) {
-        return Err(bad(path, "인터프리터 절대 경로 필요"));
+        return Err(bad(path, hbs_schema::human_text!("absolute interpreter path required", "인터프리터 절대 경로 필요")));
     }
     let state = match place {
         Some(PackPlace::Product) => {
@@ -323,7 +323,7 @@ pub(crate) fn apply(
             )
             .map_err(machine)?
             .first()
-            .ok_or_else(|| bad(path, "팩 상태 없음"))?
+            .ok_or_else(|| bad(path, hbs_schema::human_text!("no pack state", "팩 상태 없음")))?
             .state
         }
         None => PackState::NotEnabled,
@@ -379,25 +379,34 @@ pub(crate) fn apply(
     // and reject an oversized review before any permission or publication is changed.
     if report
         .encode()
-        .map_err(|e| bad(path, format!("{e:?}")))?
+        .map_err(|e| {
+            bad(
+                path,
+                hbs_schema::human_text!(
+                    |lang| "the pack check result cannot be encoded: {}",
+                    "팩 검사 결과를 부호화하지 못함: {}",
+                    crate::text::line_fault_in(lang, &e)
+                ),
+            )
+        })?
         .get()
         .len()
         > hbs_rpc::MAX_LINE_BYTES.saturating_sub(1024)
     {
-        return Err(bad(path, "팩 검사 결과가 제어 응답 한도를 넘음"));
+        return Err(bad(path, hbs_schema::human_text!("the pack check result exceeds the control reply limit", "팩 검사 결과가 제어 응답 한도를 넘음")));
     }
     if op == Op::Inspect {
         return Ok(report);
     }
     if matches!(op, Op::Develop | Op::Enable) && report.conflict.is_some() {
-        return Err(bad(path, "현재 레지스트리에서 팩 선택이 모호함"));
+        return Err(bad(path, hbs_schema::human_text!("the pack choice is ambiguous in the current registry", "현재 레지스트리에서 팩 선택이 모호함")));
     }
     if op == Op::Install {
         let dest = files
             .install_to(
                 install
                     .user_packs()
-                    .ok_or_else(|| bad(path, "사용자 팩 자리 없음"))?,
+                    .ok_or_else(|| bad(path, hbs_schema::human_text!("no user pack location", "사용자 팩 자리 없음")))?,
             )
             .map_err(|e| bad(path, e))?;
         let mut inspected = action.clone();
@@ -406,39 +415,43 @@ pub(crate) fn apply(
         let published = apply(&inspected, install, root).map_err(|e| {
             bad(
                 &dest,
-                format!(
+                hbs_schema::human_text!(
+                    |lang| "pack version installed · could not check the installed folder again · {}",
                     "팩 판 설치됨 · 설치한 폴더를 다시 검사하지 못함 · {}",
-                    crate::text::bench_error(&e)
+                    crate::text::bench_error_in(lang, &e)
                 ),
             )
         })?;
         if published.pin != report.pin {
-            return Err(bad(&dest, "팩 판 설치됨 · 설치 뒤 내용이 바뀜"));
+            return Err(bad(&dest, hbs_schema::human_text!("pack version installed · contents changed after installing", "팩 판 설치됨 · 설치 뒤 내용이 바뀜")));
         }
         return Ok(published);
     }
     let place = place
         .filter(|p| *p != PackPlace::Product)
-        .ok_or_else(|| bad(path, "사용자 또는 프로젝트 팩 자리 필요"))?;
+        .ok_or_else(|| bad(path, hbs_schema::human_text!("a user or project pack location is required", "사용자 또는 프로젝트 팩 자리 필요")))?;
     if op == Op::Disable {
-        let expected = admission.ok_or_else(|| bad(path, "이 팩 위치의 허용 기록 없음"))?;
+        let expected = admission.ok_or_else(|| bad(path, hbs_schema::human_text!("no permission record for this pack location", "이 팩 위치의 허용 기록 없음")))?;
         if action.revoke.is_none() || action.revoke != report.grant {
-            return Err(bad(path, "검사한 허용 기록이 바뀜"));
+            return Err(bad(path, hbs_schema::human_text!("the checked permission record changed", "검사한 허용 기록이 바뀜")));
         }
         store.disable_current_pack(expected).map_err(machine)?;
         return inspect_after(action, install, root);
     }
     if action.confirmation.as_deref() != Some(manifest.id.as_str()) {
-        return Err(bad(path, "허용할 팩 id를 그대로 입력해야 함"));
+        return Err(bad(path, hbs_schema::human_text!("type the pack id exactly to permit it", "허용할 팩 id를 그대로 입력해야 함")));
     }
     if op == Op::Develop && place != PackPlace::Project {
-        return Err(bad(path, "개발 중 지정에는 현재 프로젝트의 팩 폴더 필요"));
+        return Err(bad(path, hbs_schema::human_text!("marking a pack in development needs a pack folder of the current project", "개발 중 지정에는 현재 프로젝트의 팩 폴더 필요")));
     }
     let explicit = action.interpreter.as_deref().map(Path::new);
     if needs_interpreter != explicit.is_some() {
         return Err(bad(
             path,
-            "인터프리터 선언과 명시한 절대 경로가 일치해야 함",
+            hbs_schema::human_text!(
+                "the interpreter declaration and the given absolute path must agree",
+                "인터프리터 선언과 명시한 절대 경로가 일치해야 함"
+            ),
         ));
     }
     let _hold = explicit

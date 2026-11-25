@@ -16,7 +16,7 @@ use crate::support::{PROGRAM, case_folder, supervised};
 
 /// The usage line of `run`, `hbs_cli.md` 3.1 as 20.3 widens it from S2-N16b on (the several
 /// test files and the selection).
-const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...";
+const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
 
 fn words(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
@@ -43,7 +43,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
         ),
         (
             words(&[]),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다",
+            "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, help이다",
             USAGE,
         ),
         (

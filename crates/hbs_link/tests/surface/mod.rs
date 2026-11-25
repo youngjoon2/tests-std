@@ -35,15 +35,22 @@ fn invalid_launch_and_unknown_endpoint_are_explicit_errors() {
 
 #[test]
 fn only_the_two_stage_three_levels_and_verdict_words_are_exposed() {
-    use hbs_link::conformance::{CapabilityLevel, Verdict, level_text};
+    use hbs_link::conformance::{CapabilityLevel, Verdict, level_text_in};
+    use hbs_schema::language::Language::{English, Korean};
     assert_eq!(
         CapabilityLevel::ALL,
         [CapabilityLevel::Declared, CapabilityLevel::SelfSimulated]
     );
-    assert_eq!(level_text(CapabilityLevel::Declared), "선언됨");
+    // Judgment D-17: the level words are a pair of the two languages.
+    assert_eq!(level_text_in(CapabilityLevel::Declared, Korean), "선언됨");
     assert_eq!(
-        level_text(CapabilityLevel::SelfSimulated),
+        level_text_in(CapabilityLevel::SelfSimulated, Korean),
         "자기 시뮬레이션과 일치"
+    );
+    assert_eq!(level_text_in(CapabilityLevel::Declared, English), "Declared");
+    assert_eq!(
+        level_text_in(CapabilityLevel::SelfSimulated, English),
+        "Matches own simulation"
     );
     assert_eq!(Verdict::Passed.as_str(), "passed");
     assert_eq!(Verdict::Failed.as_str(), "failed");

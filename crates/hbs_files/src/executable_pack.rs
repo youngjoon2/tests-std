@@ -31,7 +31,7 @@ impl Files {
             .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
             && !folder.is_dir()
         {
-            return Err("압축 입력은 지원하지 않음 · 팩 폴더 필요".into());
+            return Err("compressed input is not supported · a pack folder is required".into());
         }
         Self::read_inner(folder, true)
     }
@@ -70,7 +70,7 @@ impl Files {
                 total = total
                     .checked_add(file.metadata().map_err(|e| e.to_string())?.len())
                     .filter(|n| *n <= INSTALL_BYTES_MAX)
-                    .ok_or("팩 설치 전체 바이트 상한 초과")?;
+                    .ok_or("the pack install exceeds its total byte limit")?;
             }
         }
         let members = read_pack_files(

@@ -180,7 +180,7 @@ pub fn opened_device(
         || wired.iter().any(|id| !reported_ids.contains(id))
     {
         return Err(Why::NotUnderstood(format!(
-            "장비 {}의 끝점: 열기 [{}], 배선 [{}]",
+            "endpoints of device {}: opened [{}], wired [{}]",
             device.as_str(),
             reported_ids.join(", "),
             wired.join(", ")

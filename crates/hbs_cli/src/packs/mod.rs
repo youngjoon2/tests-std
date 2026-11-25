@@ -3,6 +3,7 @@ use crate::CliError;
 use hbs_bench::PackManifest;
 use hbs_files::{FoundPack, InputClass, InputFile};
 use hbs_schema::Digest;
+use hbs_schema::language::LocalizedText;
 use std::{
     fs,
     io::Write,
@@ -26,7 +27,7 @@ pub(super) struct Pack {
     digest: Digest,
 }
 
-fn bad(path: &Path, detail: impl Into<String>) -> CliError {
+fn bad(path: &Path, detail: impl Into<LocalizedText>) -> CliError {
     CliError::Pack {
         path: path.to_path_buf(),
         detail: detail.into(),
@@ -43,19 +44,131 @@ fn unlinked(path: &Path) -> Result<(), CliError> {
     {
         use std::os::windows::fs::MetadataExt;
         if metadata.file_attributes() & 0x400 != 0 {
-            return Err(bad(
-                path,
-                crate::presentation::label("Linked pack path", "링크한 팩 경로"),
-            ));
+            return Err(bad(path, linked()));
         }
     }
     if metadata.file_type().is_symlink() {
-        return Err(bad(
-            path,
-            crate::presentation::label("Linked pack path", "링크한 팩 경로"),
-        ));
+        return Err(bad(path, linked()));
     }
     Ok(())
+}
+
+fn linked() -> LocalizedText {
+    hbs_schema::human_text!("Linked pack path", "링크한 팩 경로")
+}
+
+/// The line and the column of `offset` in `bytes` (counted from 1), when the bytes are text.
+fn place_of(bytes: &[u8], offset: usize) -> Option<(usize, usize)> {
+    let document = hbs_text::TextDocument::parse(bytes).ok()?;
+    let at = crate::diagnostic::place(&document, offset);
+    Some((at.line, at.column))
+}
+
+/// A manifest that is not TOML (FR-FNB-16): the place and the text of the parser, as `hbs
+/// check` names them (`hbs_cli.md` 8.2), on one line.
+fn not_toml(bytes: &[u8], error: &hbs_files::TomlError) -> LocalizedText {
+    match error {
+        hbs_files::TomlError::Syntax { range, detail, .. } => {
+            match range.and_then(|range| place_of(bytes, range.start)) {
+                Some((line, column)) => hbs_schema::human_text!(
+                    "{line}:{column}: invalid TOML: {detail}",
+                    "{line}:{column}: TOML이 아니다: {detail}"
+                ),
+                None => {
+                    hbs_schema::human_text!("invalid TOML: {detail}", "TOML이 아니다: {detail}")
+                }
+            }
+        }
+        hbs_files::TomlError::InvalidUtf8 { valid_up_to } => hbs_schema::human_text!(
+            "invalid UTF-8 (from byte {valid_up_to})",
+            "UTF-8이 아니다(바이트 {valid_up_to}부터)"
+        ),
+    }
+}
+
+/// Diagnostics of a file of a pack: `<line>:<column> <severity>[<kind>] <message>` each, as
+/// the lines of `hbs_cli.md` 7.3 name them, joined by `; `.
+pub(super) fn findings(bytes: &[u8], diagnostics: &[hbs_schema::Diagnostic]) -> LocalizedText {
+    LocalizedText::render(|lang| {
+        diagnostics
+            .iter()
+            .map(|diagnostic| {
+                let place = place_of(bytes, diagnostic.range.start);
+                let (line, column) = place.unwrap_or((1, 1));
+                format!(
+                    "{line}:{column} {}[{}] {}",
+                    diagnostic.severity.as_str(),
+                    diagnostic.kind.0,
+                    diagnostic.message_in(lang)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
+}
+
+/// The problems of the listed files of a pack, each with the file as the manifest lists it.
+fn part_problems(problems: &[hbs_catalog::PartProblem]) -> LocalizedText {
+    use hbs_catalog::PartProblem as P;
+    LocalizedText::render(|lang| {
+        problems
+            .iter()
+            .map(|problem| match problem {
+                P::Manifest { diagnostics, text } => format!(
+                    "pack.toml {}",
+                    findings(text.as_bytes(), diagnostics).text(lang)
+                ),
+                P::Findings {
+                    file,
+                    diagnostics,
+                    text,
+                } => format!(
+                    "{file} {}",
+                    findings(text.as_bytes(), diagnostics).text(lang)
+                ),
+                P::NotToml {
+                    file,
+                    range,
+                    detail,
+                    text,
+                } => format!(
+                    "{file}:{}",
+                    not_toml(
+                        text.as_bytes(),
+                        &hbs_files::TomlError::Syntax {
+                            range: *range,
+                            detail: detail.clone(),
+                            excerpt: None,
+                        }
+                    )
+                    .text(lang)
+                ),
+                P::NotText {
+                    file, valid_up_to, ..
+                } => hbs_schema::human_format!(
+                    lang,
+                    "{file}: invalid UTF-8 (from byte {valid_up_to})",
+                    "{file}: UTF-8이 아니다(바이트 {valid_up_to}부터)"
+                ),
+                P::Missing { file } => hbs_schema::human_format!(
+                    lang,
+                    "{file}: file listed by pack is missing",
+                    "{file}: 팩이 나열한 파일이 없다"
+                ),
+                P::Unreadable { file, detail } => hbs_schema::human_format!(
+                    lang,
+                    "{file}: could not read file: {detail}",
+                    "{file}: 파일을 읽지 못했다: {detail}"
+                ),
+                P::Linked { file } => hbs_schema::human_format!(
+                    lang,
+                    "{file}: Unavailable (links are not followed)",
+                    "{file}: 쓸 수 없음(링크는 따라가지 않음)"
+                ),
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
 }
 
 fn read(folder: &Path) -> Result<Pack, CliError> {
@@ -69,13 +182,16 @@ fn read_manifest(folder: &Path) -> Result<(FoundPack, PackManifest), CliError> {
     let path = folder.join("pack.toml");
     unlinked(&path)?;
     let input = crate::reading::read_input_limited(&path, None, InputClass::Manifest.limits())
-        .map_err(|error| bad(&path, format!("{error:?}")))?;
-    let tree =
-        hbs_files::parse_toml(&input.bytes).map_err(|error| bad(&path, format!("{error:?}")))?;
+        .map_err(|error| match error {
+            hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+            other => CliError::Input(other),
+        })?;
+    let tree = hbs_files::parse_toml(&input.bytes)
+        .map_err(|error| bad(&path, not_toml(&input.bytes, &error)))?;
     let decoded = hbs_bench::decode_manifest(&tree, None);
     let manifest = decoded
         .value
-        .ok_or_else(|| bad(&path, format!("{:?}", decoded.diagnostics)))?;
+        .ok_or_else(|| bad(&path, findings(&input.bytes, &decoded.diagnostics)))?;
     let found = FoundPack {
         folder,
         manifest: input,
@@ -85,8 +201,8 @@ fn read_manifest(folder: &Path) -> Result<(FoundPack, PackManifest), CliError> {
 
 fn read_files(found: FoundPack, manifest: PackManifest) -> Result<Pack, CliError> {
     let path = found.folder.join("pack.toml");
-    let files = hbs_files::read_pack_files(&found, &manifest)
-        .map_err(|errors| bad(&path, format!("{errors:?}")))?;
+    let files = hbs_files::read_pack_files_in(&found, &manifest, crate::presentation::language())
+        .map_err(|errors| bad(&path, part_problems(&errors)))?;
     let digest = hbs_files::pack_digest(
         &files
             .iter()
@@ -109,30 +225,33 @@ fn line(out: &mut dyn Write, text: impl AsRef<str>) -> Result<(), CliError> {
 }
 
 fn report(error: &CliError, err: &mut dyn Write) {
+    let lang = crate::presentation::language();
     let text = match error {
-        CliError::Pack { path, detail } => {
-            crate::console_format!(
-                "hbs: Pack {}: Unavailable ({detail})",
-                "hbs: 팩 {}: 쓸 수 없음({detail})",
-                path.display()
-            )
-        }
-        CliError::Machine(error) => crate::console_format!(
-            "hbs: Machine store: Unavailable ({error:?})",
-            "hbs: PC 저장소: 쓸 수 없음({error:?})"
+        CliError::Pack { path, detail } => hbs_schema::human_format!(
+            lang,
+            "hbs: Pack {}: Unavailable ({})",
+            "hbs: 팩 {}: 쓸 수 없음({})",
+            path.display(),
+            detail.text(lang)
         ),
-        CliError::Link(error) => crate::console_format!(
-            "hbs: Device connection: Unavailable ({error:?})",
-            "hbs: 장비 연결: 쓸 수 없음({error:?})"
+        CliError::Machine(error) => hbs_schema::human_format!(
+            lang,
+            "hbs: PC store: Unavailable ({})",
+            "hbs: PC 저장소: 쓸 수 없음({})",
+            crate::text::machine_error_in(lang, error)
         ),
-        CliError::Output { detail, .. } => crate::console_format!(
+        CliError::Link(error) => hbs_schema::human_format!(
+            lang,
+            "hbs: Device connection: Unavailable ({})",
+            "hbs: 장비 연결: 쓸 수 없음({})",
+            error.detail
+        ),
+        CliError::Output { detail, .. } => hbs_schema::human_format!(
+            lang,
             "hbs: Output: Unavailable ({detail})",
             "hbs: 출력: 쓸 수 없음({detail})"
         ),
-        other => crate::console_format!(
-            "hbs: Pack: Unavailable ({other:?})",
-            "hbs: 팩: 쓸 수 없음({other:?})"
-        ),
+        other => crate::engine_control::error_message_in(lang, other),
     };
     crate::text::say(err, &text);
 }

@@ -422,8 +422,25 @@ fn all_control_bodies_match_independent_hand_bytes() {
             data: ErrorData {
                 kind: Known::Known(ErrorKind::Busy),
                 detail: None,
+                reason: None,
             },
         },
         r#"{"code":107,"message":"example","data":{"kind":"busy"}}"#,
+    );
+    // FR-FNB-3: the host's reason in both languages follows the detail, as written by hand.
+    check(
+        ErrorObject {
+            code: 106,
+            message: "invalid_request".into(),
+            data: ErrorData {
+                kind: Known::Known(ErrorKind::InvalidRequest),
+                detail: Some("bench_request_refused".into()),
+                reason: Some(hbs_wire::control::ErrorReason {
+                    english: "EXAMPLE pack: no user pack location".into(),
+                    korean: "EXAMPLE pack: 사용자 팩 자리 없음".into(),
+                }),
+            },
+        },
+        r#"{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_request_refused","reason":{"en":"EXAMPLE pack: no user pack location","ko":"EXAMPLE pack: 사용자 팩 자리 없음"}}}"#,
     );
 }

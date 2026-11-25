@@ -1,7 +1,7 @@
 use super::{ClientError, EngineEnd};
 use hbs_wire::{
     Known,
-    control::{ErrorData, ErrorKind, ErrorObject},
+    control::{ErrorData, ErrorKind, ErrorObject, ErrorReason},
 };
 
 use hbs_schema::language::Language::{English, Korean};
@@ -16,6 +16,7 @@ fn an_unobserved_end_and_a_remote_unknown_start_keep_different_causes() {
         data: ErrorData {
             kind: Known::Known(ErrorKind::OutcomeUnknown),
             detail: Some("EXAMPLE session acknowledgement".into()),
+            reason: None,
         },
     };
     let expected = "코드 102 · 결과 불명 · 엔진 원문 · 시작 뒤 응답을 잃음 · 엔진 세부 원문 · EXAMPLE session acknowledgement";
@@ -38,6 +39,7 @@ fn the_client_error_details_are_in_the_language_asked_for() {
         data: ErrorData {
             kind: Known::Known(ErrorKind::OutcomeUnknown),
             detail: None,
+            reason: None,
         },
     };
     let launch = hbs_rpc::Error {
@@ -73,4 +75,68 @@ fn the_client_error_details_are_in_the_language_asked_for() {
         assert_eq!(error.detail_in(English), english, "{error:?}");
         assert_eq!(error.detail_in(Korean), korean, "{error:?}");
     }
+}
+
+/// FR-FNB-3: a refusal that carries the host's reason in both languages shows the reason of the
+/// language asked for after the kind and the detail; without a reason nothing is added. Before
+/// the fix the reply had no reason and the screen showed only the spelling.
+#[test]
+fn a_remote_refusal_shows_the_hosts_reason_in_the_language_asked_for() {
+    let remote = ErrorObject {
+        code: 106,
+        message: "invalid_request".into(),
+        data: ErrorData {
+            kind: Known::Known(ErrorKind::InvalidRequest),
+            detail: Some("bench_request_refused".into()),
+            reason: Some(ErrorReason {
+                english: "EXAMPLE pack: installed version conflicts".into(),
+                korean: "EXAMPLE pack: 설치된 판과 충돌".into(),
+            }),
+        },
+    };
+    let error = ClientError::Remote(remote);
+    assert_eq!(
+        error.detail_in(English),
+        "Code 106 · Invalid request · Engine detail · bench_request_refused · Reason · EXAMPLE pack: installed version conflicts"
+    );
+    assert_eq!(
+        error.detail_in(Korean),
+        "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · bench_request_refused · 이유 · EXAMPLE pack: 설치된 판과 충돌"
+    );
+}
+
+/// FR-FNB-9: every host spelling of this version reads as a word of the table, never as a value
+/// unknown to this version; a spelling the table does not hold still keeps its bytes.
+#[test]
+fn every_host_spelling_of_this_version_has_a_word() {
+    let labels = |english: &'static str, _: &'static str| english;
+    for raw in [
+        "inputs_changed",
+        "digest_mismatch",
+        "stale_session",
+        "safety_pending",
+        "bench_connected",
+        "bench_request_refused",
+        "store_busy",
+        "store_format",
+        "link_failed",
+        "engine_refused",
+        "machine_store_failed",
+        "reconnect_required",
+        "wiring_missing",
+        "wiring_duplicate",
+        "wired_device_missing",
+        "invalid_body",
+        "invalid_utf8",
+        "driver_exit_unknown",
+        "driver_still_running",
+    ] {
+        let word = crate::bench_reason_in(labels, raw);
+        assert!(!word.contains("Value unknown"), "{raw}: {word}");
+        assert!(!word.contains(raw), "{raw}: {word}");
+    }
+    assert_eq!(
+        crate::bench_reason_in(labels, "EXAMPLE_unknown"),
+        "Value unknown to this version EXAMPLE_unknown"
+    );
 }

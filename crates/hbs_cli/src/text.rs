@@ -332,7 +332,7 @@ pub(crate) fn bench_error_in(
         E::OutPath { path, detail } => out_path_in(lang, path, detail),
         E::AbsolutePath { path, detail } => crate::load_text::absolute_path_in(lang, path, detail),
         E::RunOption { option, detail } => format!("{option}: {detail}"),
-        E::Pack { path, detail } => format!("{}: {detail}", path.display()),
+        E::Pack { path, detail } => format!("{}: {}", path.display(), detail.text(lang)),
         E::InputDigest { expected, actual } => hbs_schema::human_format!(
             lang,
             "Run input digest mismatch: expected {}, actual {}",
@@ -1621,7 +1621,7 @@ mod tests {
         );
         assert_eq!(
             refused(1),
-            "hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"
+            "hbs: 정적 검사가 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"
         );
         assert_eq!(no_tests(), "hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다");
         assert_eq!(

@@ -126,7 +126,13 @@ pub fn run_bench_console(
     )
     .and_then(RunOutcome::exit);
     bridge.complete();
-    guard.close()?;
+    // A removal failure is said and does not replace the run's folded code (FR-FNB-12).
+    if let Err(error) = guard.close() {
+        say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), &error),
+        );
+    }
     result
 }
 
@@ -432,12 +438,24 @@ fn run_target(
                     selection: &request.selection,
                 },
             );
+            // The record keeps the cause in English, the language of its values; the console line
+            // names it in the console language (FR-VER-5).
+            let mut shown = Vec::new();
             for refusal in &mut checked.refusals {
                 if refusal.kind == PreflightKind::CodeHostUnavailable
                     && let Some((_, detail)) =
                         failures.iter().find(|(id, _)| *id == refusal.subject)
                 {
-                    refusal.subject = format!("{}: {}", refusal.subject, detail);
+                    let recorded = format!("{}: {}", refusal.subject, detail.english);
+                    shown.push((
+                        recorded.clone(),
+                        format!(
+                            "{}: {}",
+                            refusal.subject,
+                            detail.text(crate::presentation::language())
+                        ),
+                    ));
+                    refusal.subject = recorded;
                 }
             }
             if request.require == Some(crate::RunRequirement::Verified) {
@@ -465,7 +483,12 @@ fn run_target(
                 .map_err(|error| host.store_failed(error))?;
                 host.tail()?;
                 for refusal in &checked.refusals {
-                    say(host.err, &refusal_line(&inputs.images, refusal));
+                    match shown.iter().find(|(recorded, _)| *recorded == refusal.subject) {
+                        Some((_, subject)) => {
+                            say(host.err, &load_text::refusal(refusal.kind, subject, None))
+                        }
+                        None => say(host.err, &refusal_line(&inputs.images, refusal)),
+                    }
                 }
             } else if runnable.plan().tests().is_empty() && !equipment.has_bench() {
                 // 9: nothing to run.

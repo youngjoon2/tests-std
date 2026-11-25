@@ -107,10 +107,22 @@ impl Verdict {
     }
 }
 
-pub const fn level_text(level: CapabilityLevel) -> &'static str {
+/// The fixed words of a level (judgment D-17, `conformance.md`) in the console language the
+/// host selected.
+pub fn level_text(level: CapabilityLevel) -> &'static str {
+    level_text_in(level, crate::text::language())
+}
+
+/// The fixed words of a level in `lang`: `Declared` / `선언됨`, `Matches own simulation` /
+/// `자기 시뮬레이션과 일치` (ux 3).
+pub const fn level_text_in(
+    level: CapabilityLevel,
+    lang: hbs_schema::language::Language,
+) -> &'static str {
+    use hbs_schema::language::StatusWord;
     match level {
-        CapabilityLevel::Declared => "선언됨",
-        CapabilityLevel::SelfSimulated => "자기 시뮬레이션과 일치",
+        CapabilityLevel::Declared => StatusWord::Declared.text(lang),
+        CapabilityLevel::SelfSimulated => StatusWord::MatchesOwnSimulation.text(lang),
     }
 }
 

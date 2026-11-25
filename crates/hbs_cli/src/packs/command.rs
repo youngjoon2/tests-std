@@ -6,6 +6,7 @@ use hbs_catalog::{CommandId, CommandKind, CommandLookup, CommandOrigin, PackStat
 use hbs_files::executable_pack::{Files, Interpreter};
 use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustReader};
 use hbs_schema::TypeName;
+use hbs_schema::language::LocalizedText;
 use std::{ffi::OsString, path::Path, sync::Arc};
 
 #[derive(Debug, Clone)]
@@ -21,12 +22,12 @@ pub(crate) fn selected(
     registry: &Registry,
     candidates: &[PackFiles],
     root: &StoreRoot,
-) -> Result<Program, String> {
+) -> Result<Program, LocalizedText> {
     let CommandLookup::Found(def) = registry.command(&id.name) else {
-        return Err("명령 선언 없음".into());
+        return Err(hbs_schema::human_text!("no declaration of the command", "명령 선언 없음"));
     };
     let (CommandOrigin::Pack(name), CommandKind::Code { .. }) = (&def.origin, &def.kind) else {
-        return Err("외부 팩의 코드 명령이 아님".into());
+        return Err(hbs_schema::human_text!("not a code command of an external pack", "외부 팩의 코드 명령이 아님"));
     };
     let pack = registry
         .packs()
@@ -39,20 +40,36 @@ pub(crate) fn selected(
                     PackState::Enabled | PackState::Development | PackState::Product
                 )
         })
-        .ok_or("선택한 팩의 실행 허용 없음")?;
+        .ok_or_else(|| {
+            hbs_schema::human_text!(
+                "the selected pack is not permitted to run",
+                "선택한 팩의 실행 허용 없음"
+            )
+        })?;
     let mut places = candidates.iter().filter(|p| {
         p.id.as_ref() == Some(name)
             && p.digest.as_ref() == Some(&pack.digest)
             && p.state == pack.state
             && pack.places.contains(&p.place)
     });
-    let place = places.next().ok_or("허용한 팩과 일치하는 실행 위치 없음")?;
+    let place = places.next().ok_or_else(|| {
+        hbs_schema::human_text!(
+            "no run location matches the permitted pack",
+            "허용한 팩과 일치하는 실행 위치 없음"
+        )
+    })?;
     if places.next().is_some() {
-        return Err("같은 팩의 실행 위치가 둘 이상".into());
+        return Err(hbs_schema::human_text!(
+            "the same pack has two or more run locations",
+            "같은 팩의 실행 위치가 둘 이상"
+        ));
     }
-    let files = Arc::new(Files::read(&place.folder)?);
+    let files = Arc::new(Files::read(&place.folder).map_err(LocalizedText::from)?);
     if def.id != *id || files.manifest.id != *name || files.digest != pack.digest {
-        return Err("실행할 팩의 신원 또는 다이제스트가 달라짐".into());
+        return Err(hbs_schema::human_text!(
+            "the identity or the digest of the pack to run changed",
+            "실행할 팩의 신원 또는 다이제스트가 달라짐"
+        ));
     }
     let text = id.as_text();
     let run = files
@@ -63,7 +80,12 @@ pub(crate) fn selected(
             CommandEntry::Code(c) if c.id.value == text => Some(&c.run),
             _ => None,
         })
-        .ok_or("팩에 명령의 실행 선언 없음")?;
+        .ok_or_else(|| {
+            hbs_schema::human_text!(
+                "the pack has no run declaration of the command",
+                "팩에 명령의 실행 선언 없음"
+            )
+        })?;
     let entry = launch_trust(&files, place, root)?;
     let (launch, interpreter) = launch(&files, entry.as_ref(), run)?;
     Ok(Program {
@@ -78,19 +100,26 @@ pub(crate) fn launch_trust(
     files: &Files,
     place: &PackFiles,
     root: &StoreRoot,
-) -> Result<Option<TrustEntry>, String> {
+) -> Result<Option<TrustEntry>, LocalizedText> {
     if !matches!(
         place.state,
         PackState::Enabled | PackState::Development | PackState::Product
     ) {
-        return Err(format!(
+        return Err(hbs_schema::human_text!(
+            "pack not permitted to run · {}",
             "실행을 허용하지 않은 팩 · {}",
             place.state.as_str()
         ));
     }
     let trust = TrustReader::open(root.clone())
         .and_then(|r| r.read_trust())
-        .map_err(|e| format!("팩 허용 기록: {e:?}"))?;
+        .map_err(|e| {
+            hbs_schema::human_text!(
+                |lang| "pack permission record: {}",
+                "팩 허용 기록: {}",
+                crate::text::machine_error_in(lang, &e)
+            )
+        })?;
     let entry = trust.entries.into_iter().find(|e| {
         e.pack == files.manifest.id
             && e.version == files.manifest.version
@@ -104,7 +133,10 @@ pub(crate) fn launch_trust(
             }
     });
     if place.state != PackState::Product && entry.is_none() {
-        return Err("실행에 필요한 현재 해시의 허용 기록 없음".into());
+        return Err(hbs_schema::human_text!(
+            "no permission record of the current digest, which running needs",
+            "실행에 필요한 현재 해시의 허용 기록 없음"
+        ));
     }
     Ok(entry)
 }
@@ -112,12 +144,17 @@ pub(crate) fn launch(
     files: &Files,
     entry: Option<&TrustEntry>,
     run: &RunSpec,
-) -> Result<(hbs_link::command::PackProgram, Option<Interpreter>), String> {
+) -> Result<(hbs_link::command::PackProgram, Option<Interpreter>), LocalizedText> {
     let (exe, args) = declared_argv(files, run, entry.and_then(|e| e.interpreter.as_deref()))?;
-    let exe = exe.ok_or("신뢰 기록에 지정한 Python 절대 경로 없음")?;
+    let exe = exe.ok_or_else(|| {
+        hbs_schema::human_text!(
+            "the trust record names no absolute Python path",
+            "신뢰 기록에 지정한 Python 절대 경로 없음"
+        )
+    })?;
     let pin = match run {
         RunSpec::Program { .. } => None,
-        RunSpec::Interpreter { .. } => Some(Interpreter::pin(&exe)?),
+        RunSpec::Interpreter { .. } => Some(Interpreter::pin(&exe).map_err(LocalizedText::from)?),
     };
     Ok((
         hbs_link::command::PackProgram {
@@ -137,33 +174,48 @@ pub(super) fn declared_argv(
     files: &Files,
     run: &RunSpec,
     chosen: Option<&Path>,
-) -> Result<(Option<std::path::PathBuf>, Vec<OsString>), String> {
+) -> Result<(Option<std::path::PathBuf>, Vec<OsString>), LocalizedText> {
     Ok(match run {
         RunSpec::Program { program } => {
-            let exe = &files.member(program)?.path;
+            let exe = &files.member(program).map_err(LocalizedText::from)?.path;
             if !exe
                 .extension()
                 .and_then(|s| s.to_str())
                 .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
             {
-                return Err("팩의 프로그램은 목록에 든 네이티브 exe여야 함".into());
+                return Err(hbs_schema::human_text!(
+                    "the program of a pack must be a listed native exe",
+                    "팩의 프로그램은 목록에 든 네이티브 exe여야 함"
+                ));
             }
             (Some(exe.to_owned()), Vec::new())
         }
         RunSpec::Interpreter { interpreter, args } => {
             if interpreter.as_str() != "python" {
-                return Err(format!("지원하지 않는 인터프리터 {}", interpreter.as_str()));
+                return Err(hbs_schema::human_text!(
+                    "interpreter {} is not supported",
+                    "지원하지 않는 인터프리터 {}",
+                    interpreter.as_str()
+                ));
             }
-            let (script, tail) = args.split_first().ok_or("팩에 선언된 Python 파일 없음")?;
+            let (script, tail) = args.split_first().ok_or_else(|| {
+                hbs_schema::human_text!(
+                    "the pack declares no Python file",
+                    "팩에 선언된 Python 파일 없음"
+                )
+            })?;
             if script.starts_with('-')
                 || !Path::new(script)
                     .extension()
                     .and_then(|s| s.to_str())
                     .is_some_and(|s| s.eq_ignore_ascii_case("py"))
             {
-                return Err("Python 파일 인자가 필요함".into());
+                return Err(hbs_schema::human_text!(
+                    "a Python file argument is required",
+                    "Python 파일 인자가 필요함"
+                ));
             }
-            let listed = files.member(script)?;
+            let listed = files.member(script).map_err(LocalizedText::from)?;
             let mut argv: Vec<OsString> = ["-X", "utf8", "-u", "-B"].map(OsString::from).into();
             argv.push(listed.path.as_os_str().to_owned());
             argv.extend(tail.iter().map(OsString::from));

@@ -79,7 +79,10 @@ pub use limits::{
     TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
     read_input_limited_in, read_limited_exact,
 };
-pub use load::{load_pack_test, load_registry, load_registry_with_drivers, read_pack_files};
+pub use load::{
+    load_pack_test, load_registry, load_registry_with_drivers, load_registry_with_drivers_in,
+    read_pack_files, read_pack_files_in,
+};
 pub use patch::{
     PatchError, TomlScalar, basic_string, patch_append_table, patch_insert_key, patch_remove_key,
     patch_set_value,

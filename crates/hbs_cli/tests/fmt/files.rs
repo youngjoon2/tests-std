@@ -309,7 +309,9 @@ fn a_failed_save_keeps_the_old_bytes_and_names_the_file_and_the_step() {
     let [line] = said.as_slice() else {
         panic!("one line: {said:?}");
     };
-    let head = format!("hbs: {}: 저장하지 못했다(바꾸기): ", held_path.display());
+    // The save holds the name from its comparison on (judgment D-18): a reader that does not
+    // share deletion stops it there.
+    let head = format!("hbs: {}: 저장하지 못했다(비교): ", held_path.display());
     assert!(line.starts_with(&head), "{line}");
     assert!(line.len() > head.len(), "the system's text follows: {line}");
     assert_eq!(fs::read_to_string(&held_path).unwrap(), spacing);

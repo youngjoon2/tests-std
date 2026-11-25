@@ -52,7 +52,41 @@ pub(crate) enum Response {
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
     Observation(c::BenchObservation),
-    Error(c::ErrorKind, Option<String>),
+    /// A refusal: the kind, the detail of 29 (original data or a contract spelling) and the
+    /// host's two-language reason when those do not say why ([`control_reason`]).
+    Error(
+        c::ErrorKind,
+        Option<String>,
+        Option<hbs_schema::language::LocalizedText>,
+    ),
+}
+impl Response {
+    /// The refusal of `error`: [`control_error`] and [`control_reason`].
+    pub(crate) fn refusal(error: &CliError) -> Self {
+        let (kind, detail) = control_error(error);
+        Self::Error(kind, detail, control_reason(error))
+    }
+}
+/// The host's words of a refusal whose kind and detail do not say why (FR-FNB-3): a pack
+/// request's refusal, a store host's refusal without a spelling of its own, and every error the
+/// table of [`control_error`] gives as `bench_request_refused`. A refusal that is a contract
+/// spelling has none: the spelling is the reason.
+pub(crate) fn control_reason(error: &CliError) -> Option<hbs_schema::language::LocalizedText> {
+    match error {
+        CliError::IncompleteBench(cause) => control_reason(cause),
+        CliError::BenchRequest(..)
+        | CliError::MachineHost {
+            control: Some(_), ..
+        } => None,
+        CliError::Pack { .. } | CliError::MachineHost { control: None, .. } => Some(reason(error)),
+        _ if control_error(error).1.as_deref() == Some("bench_request_refused") => {
+            Some(reason(error))
+        }
+        _ => None,
+    }
+}
+fn reason(error: &CliError) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText::render(|lang| crate::text::bench_error_in(lang, error))
 }
 /// Only original input/OS/driver data and contract spellings cross this boundary.
 pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) {
@@ -208,9 +242,8 @@ impl Mailbox {
         }
     }
     pub fn reject(&self, id: Id, error: CliError) {
-        let (kind, detail) = control_error(&error);
         crate::text::say(&mut self.diagnostics(), &crate::text::bench_error(&error));
-        self.reply(id, Response::Error(kind, detail));
+        self.reply(id, Response::refusal(&error));
     }
     pub fn changed(&self, report: &c::BenchObservation) {
         let mut s = self.state();

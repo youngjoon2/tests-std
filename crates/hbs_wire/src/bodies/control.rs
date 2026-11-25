@@ -479,12 +479,31 @@ impl Shape for c::ErrorData {
         if let Some(detail) = &self.detail {
             out.string("detail", detail);
         }
+        if let Some(reason) = &self.reason {
+            out.object("reason", |out| {
+                out.string("en", &reason.english);
+                out.string("ko", &reason.korean);
+                Ok(())
+            })?;
+        }
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let kind = known(fields, "kind", c::ErrorKind::parse)?;
+        let detail = fields.opt_string("detail")?;
+        let reason = match fields.opt("reason") {
+            None => None,
+            Some(_) => Some(fields.object("reason", |fields| {
+                Ok(c::ErrorReason {
+                    english: fields.string("en")?,
+                    korean: fields.string("ko")?,
+                })
+            })?),
+        };
         Ok(Self {
-            kind: known(fields, "kind", c::ErrorKind::parse)?,
-            detail: fields.opt_string("detail")?,
+            kind,
+            detail,
+            reason,
         })
     }
 }

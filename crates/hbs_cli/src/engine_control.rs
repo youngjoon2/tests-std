@@ -85,12 +85,27 @@ fn reject(
     kind: c::ErrorKind,
     detail: Option<String>,
 ) -> Result<hbs_rpc::Receipt, CliError> {
+    refuse(server, id, kind, detail, None)
+}
+
+/// An error reply with the host's two-language reason when it has one (FR-FNB-3).
+fn refuse(
+    server: &Server,
+    id: &Id,
+    kind: c::ErrorKind,
+    detail: Option<String>,
+    reason: Option<hbs_schema::language::LocalizedText>,
+) -> Result<hbs_rpc::Receipt, CliError> {
     let object = c::ErrorObject {
         code: kind.code(),
         message: kind.as_str().to_owned(),
         data: c::ErrorData {
             kind: Known::Known(kind),
             detail,
+            reason: reason.map(|reason| c::ErrorReason {
+                english: reason.english,
+                korean: reason.korean,
+            }),
         },
     };
     let raw = object
@@ -385,7 +400,9 @@ pub(crate) fn engine_at(
     err: &mut dyn Write,
     root: hbs_machine_store::read::StoreRoot,
 ) -> Result<EngineCode, CliError> {
-    serve(install, pipe, version, err, simulated_worker, Some(root))
+    // The app's simulation runs read this PC's trust record as `hbs run` does (FR-FNB-4).
+    let install = install.clone().with_machine_root(root.clone());
+    serve(&install, pipe, version, err, simulated_worker, Some(root))
 }
 #[cfg(test)]
 pub(crate) fn engine_with(
@@ -678,21 +695,32 @@ fn serve(
                                         let session = start.bench_session;
                                         match request(start) {
                                             Ok(request) if session.is_some() => {
+                                                // Each refusal of the start names its own cause
+                                                // (FR-FNB-14): no open bench, no session in the
+                                                // body, or the service's own kind (a closed work
+                                                // channel, a request already in progress).
                                                 match bench
                                                     .as_ref()
                                                     .filter(|service| service.connected())
-                                                    .ok_or(c::ErrorKind::InvalidRequest)
+                                                    .ok_or((
+                                                        c::ErrorKind::InvalidRequest,
+                                                        Some("no_open_bench".to_owned()),
+                                                    ))
                                                     .and_then(|service| {
-                                                        service.dispatch(
-                                                            id,
-                                                            Command::Start {
-                                                                session: session.ok_or(
-                                                                    c::ErrorKind::InvalidRequest,
-                                                                )?,
-                                                                request,
-                                                                bridge: bridge.clone(),
-                                                            },
-                                                        )
+                                                        let session = session.ok_or((
+                                                            c::ErrorKind::InvalidRequest,
+                                                            Some("invalid_body".to_owned()),
+                                                        ))?;
+                                                        service
+                                                            .dispatch(
+                                                                id,
+                                                                Command::Start {
+                                                                    session,
+                                                                    request,
+                                                                    bridge: bridge.clone(),
+                                                                },
+                                                            )
+                                                            .map_err(|kind| (kind, None))
                                                     }) {
                                                     Ok(()) => {
                                                         active = Some(Active {
@@ -705,12 +733,9 @@ fn serve(
                                                         last_heartbeat = Instant::now();
                                                         None
                                                     }
-                                                    Err(kind) => Some(reject(
-                                                        &server,
-                                                        id,
-                                                        kind,
-                                                        Some("no_open_bench".into()),
-                                                    )),
+                                                    Err((kind, detail)) => {
+                                                        Some(reject(&server, id, kind, detail))
+                                                    }
                                                 }
                                             }
                                             Ok(_)
@@ -965,7 +990,9 @@ fn serve(
                 service::Response::Pack(data) => respond(&server, &id, &data),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
-                service::Response::Error(kind, detail) => reject(&server, &id, kind, detail),
+                service::Response::Error(kind, detail, reason) => {
+                    refuse(&server, &id, kind, detail, reason)
+                }
             }),
             Ready::Bench(service::Update::Monitor(batch)) => {
                 Some(notify(&server, c::Method::MonitorChanged, &*batch))
