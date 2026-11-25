@@ -30,6 +30,7 @@ fn completion_at_end(text: &str, profile: bool) -> Completion {
             profile: &run,
             procedures: None,
         }),
+        layers: hbs_plan::ProcedureLayers::default(),
     })
 }
 
@@ -80,6 +81,7 @@ fn every_case_of_the_hand_table_is_what_complete_gives() {
             pack_groups: &[],
             registry: &registry,
             dut,
+            layers: hbs_plan::ProcedureLayers::default(),
         });
         assert_eq!(completion, case.expected, "{}", case.name);
     }

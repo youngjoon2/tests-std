@@ -699,12 +699,17 @@ impl Declared<'_> {
             Some(Keyword::Call),
             args,
         );
-        // A pack's code command runs the pack's process, which only an allowed pack may start;
-        // its declarative group is the pack's declarations, which a run of any state uses
-        // (`ux.md` 3 "허용되지 않은 팩"; GEN-X-07): it can be chosen, with the pack's state noted.
+        // A pack's code command runs the pack's process, which only a pack that may start it
+        // may run: allowed, in development or a product pack, as the pre-check and the host
+        // take it (`packs::command::selected`; FX-DOC1 request 6d, package FX-GEN-W2). Its
+        // declarative group is the pack's declarations, which a run of any state uses (`ux.md` 3
+        // "허용되지 않은 팩"; GEN-X-07). Either can be chosen when it can run, with the pack's
+        // state noted.
         if let CommandOrigin::Pack(pack) = &c.origin {
             let reason = pack_reason(&self.sources.registry, pack);
-            if matches!(c.kind, CommandKind::Code { .. }) {
+            if matches!(c.kind, CommandKind::Code { .. })
+                && !runs_code(&self.sources.registry, pack)
+            {
                 row.disabled = reason;
             } else {
                 row.note = reason;
@@ -726,9 +731,21 @@ impl Declared<'_> {
                 files.push((*i, ""));
             }
         }
-        if let Some((_, Some(i))) = &s.profile {
+        // The procedures the binding finds (judgment D-22; package FX-GEN-W2): of each layer's
+        // procedure file, nearest layer first, its own groups and those its imports give, each
+        // `dut.` name once (the nearer layer's group of a name stands for the farther one's).
+        let nearest = s.profile.as_ref().and_then(|(_, procedures)| *procedures);
+        for i in nearest.iter().chain(&s.farther) {
             files.push((*i, "dut."));
+            if let Some(f) = s.files.get(*i) {
+                for (_, link) in &f.imports {
+                    if let hbs_plan::ImportTarget::File(j) = link {
+                        files.push((*j, "dut."));
+                    }
+                }
+            }
         }
+        let mut procedures = HashSet::new();
         for (i, prefix) in files {
             if !seen.insert((i, prefix)) {
                 continue;
@@ -741,6 +758,9 @@ impl Declared<'_> {
                     continue;
                 };
                 let label = format!("{prefix}{}", name.value.as_str());
+                if !prefix.is_empty() && !procedures.insert(label.clone()) {
+                    continue;
+                }
                 let Some(name) = TypeName::new(&label) else {
                     continue;
                 };
@@ -773,6 +793,18 @@ fn sources_role<'a>(sources: &'a FormSources, role: &Name) -> Option<&'a hbs_ben
         .roles
         .iter()
         .find(|r| r.name == *role)
+}
+/// Whether the selected pack `id` may run its code commands: its state is one the host starts a
+/// code command of (`Enabled`, `Development`, `Product`; `hbs_cli` `packs::command::selected`).
+fn runs_code(reg: &hbs_catalog::Registry, id: &TypeName) -> bool {
+    reg.packs().iter().any(|p| {
+        p.selected
+            && &p.id == id
+            && matches!(
+                p.state,
+                PackState::Enabled | PackState::Development | PackState::Product
+            )
+    })
 }
 fn pack_reason(reg: &hbs_catalog::Registry, id: &TypeName) -> Option<AuthorIssue> {
     let pack = reg.packs().iter().find(|p| p.selected && &p.id == id);
@@ -895,22 +927,21 @@ impl FormSources {
         let doc = buffer.snapshot();
         let script = hbs_script::parse(&doc);
         let digest = hbs_files::digest(doc.as_bytes());
-        // The bench layer's input with its farther layers' procedure files (judgment D-22), so
-        // an inserted `call dut.<name>` is held against every listed profile's own procedure
-        // files as the analysis holds it (judgment D-19).
-        let result = self.with_plan_input(|input, layers| {
-            let mut files = input.files.to_vec();
-            files[0].document = &doc;
-            files[0].script = &script;
-            files[0].digest = &digest;
-            hbs_plan::build_with(
-                &hbs_plan::PlanInput {
-                    files: &files,
-                    ..*input
-                },
-                layers,
-            )
-        });
+        // The analysis's input put together again around the edited document by the one
+        // function (`hbs_plan::assemble`, package FX-GEN-W2): its farther layers' procedure files
+        // (judgment D-22), every listed profile's own procedure files (judgment D-19), and the
+        // pack group files the edited document's calls reach.
+        let result = self
+            .with_assembled((&doc, &script, &digest), crate::derived::plan_of)
+            .map_err(|hbs_plan::ReachError::OfferedTwice { id }| {
+                AuthorIssue::at(
+                    Phrase::new(
+                        "Multiple files declare the same pack group",
+                        "둘 이상의 파일이 같은 팩 그룹을 선언함",
+                    ),
+                    id.as_text(),
+                )
+            })?;
         // Root structural insertion is one patch. Boundaries can touch an
         // adjacent unchanged line; compare the original physical line identity.
         let spans = hbs_text::changed_lines(&file.text, &doc)

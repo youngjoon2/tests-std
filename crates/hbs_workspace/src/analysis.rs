@@ -629,8 +629,14 @@ impl Job {
                     (Ok(tree), Ok(ready)) => {
                         let mut beyond =
                             Beyond::only([LayerState::Done, LayerState::Done, not_this_kind()]);
-                        beyond.findings =
-                            derived::toml_findings(decoder, &self.path, tree, ready, &self.project);
+                        (beyond.findings, beyond.inputs) = derived::toml_findings(
+                            decoder,
+                            &self.path,
+                            tree,
+                            ready,
+                            &self.project,
+                            &mut reader,
+                        );
                         beyond
                     }
                 };
@@ -1423,13 +1429,14 @@ pub fn layer_reason_with_cause_in(
 }
 
 /// The reason a `duts` line's profile that could not be used gives the plan
-/// (`hbs_plan::Listed::NotLoaded`, judgment D-21): what made it unusable, as the bench layer's
-/// cause says it. In English: the plan puts one reason after its own sentence in both
-/// languages, as it does the reader's details (FR-FNA-28).
-pub(crate) fn listed_reason(problem: &ProfileProblem) -> String {
-    let english = hbs_schema::language::Language::English;
-    profile_problem_cause(problem, english).unwrap_or_else(|| {
-        layer_reason_text_in(&LayerReason::DutProfileNotLoaded(problem.clone()), english)
+/// (`hbs_plan::ListedSource::Unreadable`, judgment D-21): what made it unusable, as the bench
+/// layer's cause says it, in both languages (FX-GEN-W request 2; package FX-GEN-W2): the plan
+/// puts each language's reason in its sentence of that language.
+pub(crate) fn listed_reason(problem: &ProfileProblem) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText::render(|language| {
+        profile_problem_cause(problem, language).unwrap_or_else(|| {
+            layer_reason_text_in(&LayerReason::DutProfileNotLoaded(problem.clone()), language)
+        })
     })
 }
 
@@ -1785,10 +1792,18 @@ impl ReviewContext {
                     )
                     .diagnostics
                 } else if let Language::Toml(decoder) = language(kind) {
-                    crate::derived::toml_findings(decoder, path, &tree, &self.ready, &self.project)
-                        .into_iter()
-                        .map(|f| f.diagnostic)
-                        .collect()
+                    crate::derived::toml_findings(
+                        decoder,
+                        path,
+                        &tree,
+                        &self.ready,
+                        &self.project,
+                        &mut self.beside.reader(),
+                    )
+                    .0
+                    .into_iter()
+                    .map(|f| f.diagnostic)
+                    .collect()
                 } else {
                     return Err(ReviewIssue::new(
                         "Unknown source type",

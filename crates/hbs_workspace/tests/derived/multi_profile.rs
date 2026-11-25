@@ -369,6 +369,7 @@ fn the_run_inputs_name_the_listed_profiles_as_the_command_line_does(cx: &mut Tes
         "nova.sim.toml",
         "common.hbt",
         "nova.proc.hbt",
+        "family.hbt",
     ];
     let mut with_nova_b: Vec<&str> = own.to_vec();
     with_nova_b.extend([

@@ -41,8 +41,9 @@ impl ProcedureFiles for &[InputFile] {
     }
 }
 
-/// One procedure file, or none: the nearest layer's, as a caller gives it that reads only that
-/// one (the app until package FX-GEN-W2). The same lines as the list of that one file.
+/// One procedure file, or none, as a caller gives it that names one file or none (the input of
+/// before judgment D-22; a test that builds an input without a procedure file). The same lines
+/// as the list of that one file. The app gives the list since package FX-GEN-W2.
 impl ProcedureFiles for Option<&InputFile> {
     fn procedure_files(&self) -> &[InputFile] {
         match self {

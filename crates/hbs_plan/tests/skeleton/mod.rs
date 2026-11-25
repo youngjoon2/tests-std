@@ -195,6 +195,7 @@ fn complete_answers_with_candidates_not_a_stub() {
         pack_groups: &[],
         registry: &registry,
         dut: None,
+        layers: hbs_plan::ProcedureLayers::default(),
     });
     let Completion {
         candidates,

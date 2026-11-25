@@ -104,6 +104,12 @@ impl Input {
                     range: diagnostic.range,
                     revision: analysis.key.revision,
                     freshness: age[f.layer.index()],
+                    profile: match &diagnostic.data {
+                        hbs_schema::DiagnosticData::Profile { profile, .. } => {
+                            Some(Arc::from(profile.as_str()))
+                        }
+                        _ => None,
+                    },
                 });
             }
             rows.sort_by_key(|r| (r.range.start, r.range.end, r.layer.index()));
@@ -345,9 +351,17 @@ impl TreeSource for Rows {
                 let index = SEVERITIES.iter().position(|(s, _, _)| *s == r.severity)?;
                 let word = severity_name(index, self.lang);
                 let icon = SEVERITIES[index].2;
+                // The profile the finding's data names, after its place (FX-DOC1 request 6b).
+                let profile = r.profile.as_deref().map_or_else(String::new, |profile| {
+                    hbs_ui::ui_format!(
+                        self.lang,
+                        " · DUT profile {profile}",
+                        " · DUT 프로필 {profile}"
+                    )
+                });
                 (
                     format!(
-                        "{word} · {} · {} · {}:{}",
+                        "{word} · {} · {} · {}:{}{profile}",
                         layer_name(r.layer.index(), self.lang),
                         r.kind,
                         r.line,

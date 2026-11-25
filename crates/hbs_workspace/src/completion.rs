@@ -5,14 +5,15 @@
 //! The answer is worked out on the background executor (`answer`): the closure of the
 //! document's imports (`hbs_plan::close_imports`, read with `hbs_files::read_import` from the
 //! saved bytes), the command files of the pack groups, the registry, the context's DUT profile
-//! with its procedure file when it resolves (package S2-G11; package S2-G8 asked without one),
-//! then the mapping of each candidate to an item.
+//! with every procedure file of its layers when it resolves (package S2-G11; package S2-G8
+//! asked without one; package FX-GEN-W2: the bench layer's input, `hbs_plan::assemble`), then
+//! the mapping of each candidate to an item.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use hbs_catalog::{CommandLookup, CommandOrigin, Generation, Registry, TypeLookup};
-use hbs_plan::{Candidate, CandidateKind, CompletionInput, DutInput, complete};
+use hbs_plan::{Candidate, CandidateKind, CompletionInput, complete};
 use hbs_schema::TypeName;
 use hbs_script::Script;
 use hbs_text::{Patch, Revision, TextDocument};
@@ -136,28 +137,22 @@ pub(crate) fn answer(
     let ready = &asked.registry;
     let registry: &Registry = &ready.snapshot().registry;
     let closure = derived::closure(&asked.path, &asked.text, &script, &digest, &mut reader);
-    let mut closed = derived::files_of(closure.as_ref(), &asked.text, &script, &digest);
-    let profile = asked
-        .dut
-        .as_deref()
-        .and_then(|leaf| derived::profile_input(leaf, registry.units(), &mut reader).ok());
-    // The nearest layer's procedure file gives the `dut.` names (contract 25's completion input
-    // holds one procedure file); every one was read, and one that cannot be used leaves the
-    // profile out, as the bench layer does.
-    let procedures = profile
-        .as_ref()
-        .and_then(|read| read.procedures.first())
-        .map(|read| {
-            closed.push(read.procedure.alone());
-            closed.len() - 1
-        });
-    let reaching = closed.len();
-    let grouped = derived::with_pack_groups(closed, reaching, ready);
-    let derived::GroupInputs {
-        files,
-        groups: pack_groups,
-    } = match grouped {
-        Ok(grouped) => grouped,
+    let closed = derived::files_of(closure.as_ref(), &asked.text, &script, &digest);
+    // The bench layer's read and input (package FX-GEN-W2): every procedure file of every layer
+    // of the context's profile gives `dut.` names; a profile that cannot be used is left out,
+    // as the bench layer leaves it.
+    let read = asked.dut.as_deref().and_then(|leaf| {
+        derived::read_bench(
+            &script,
+            leaf,
+            registry.units(),
+            &mut reader,
+            &mut derived::Inputs::default(),
+        )
+        .ok()
+    });
+    let assembly = match derived::assembled(&closed, read.as_ref(), ready) {
+        Ok(assembly) => assembly,
         Err(reason) => {
             return (
                 CompletionList {
@@ -176,16 +171,16 @@ pub(crate) fn answer(
             );
         }
     };
-    let completion = complete(&CompletionInput {
-        files: &files,
-        file: 0,
-        offset: asked.offset,
-        pack_groups: &pack_groups,
-        registry,
-        dut: profile.as_ref().map(|read| DutInput {
-            profile: &read.loaded.profile,
-            procedures,
-        }),
+    let completion = assembly.with_input(|input, layers| {
+        complete(&CompletionInput {
+            files: input.files,
+            file: 0,
+            offset: asked.offset,
+            pack_groups: input.pack_groups,
+            registry: input.registry,
+            dut: input.dut,
+            layers,
+        })
     });
     let items = completion
         .candidates

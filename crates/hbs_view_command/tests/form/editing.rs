@@ -512,3 +512,66 @@ fn findings_and_refusals_follow_the_window_language(cx: &mut TestAppContext) {
     );
     h.finish();
 }
+
+/// FX-DOC1 request 6a (judgment D-25; package FX-GEN-W2): the form takes a value below zero of a
+/// field bound to a DUT limit as the planner and the guard take it, only when the limit's `min`
+/// is written below zero. With the limit of `voltage` at `-2 V .. 16 V`, `-1 V` is previewed;
+/// at `6 V .. 16 V` and with no minimum, `-1 V` is refused with the structural editor's words
+/// and nothing is written. Catches: every value below zero refused whatever the minimum (the
+/// code before FX-GEN-W2), a value below zero taken against a limit that does not take one.
+#[gpui::test]
+fn a_value_below_zero_is_taken_only_when_the_limits_minimum_is_below_zero(cx: &mut TestAppContext) {
+    use hbs_plan::FieldLimit;
+    let mut harness = open(
+        cx,
+        b"test Example
+  main.set voltage=12V limit=2A
+",
+    );
+    let before = harness.snapshot();
+    let with_minimum = |min: Option<hbs_schema::Quantity>| {
+        let mut answer = form_at(
+            given::form_suite_set(),
+            &before.text,
+            before.text.lines()[1].id,
+            &[("voltage", "12V"), ("limit", "2A")],
+        );
+        let PlanAnswer::Resolved(form) = &mut answer else {
+            panic!("the fixture is a resolved form");
+        };
+        let Some(FieldLimit::Bound(limit)) = &mut form.fields[0].limit else {
+            panic!("the fixture's voltage is bound to a limit");
+        };
+        limit.min_from = min.as_ref().map(|_| hbs_bench::BoundSource::Limit);
+        limit.min_origin = min.as_ref().map(|_| "rail.vbat.min".to_owned());
+        limit.min = min;
+        answer
+    };
+    for (min, refused) in [
+        (Some(hbs_schema::fixtures::volts(-2, 0)), false),
+        (Some(hbs_schema::fixtures::volts(6, 0)), true),
+        (None, true),
+    ] {
+        publish(&mut harness, with_minimum(min.clone()));
+        assert!(
+            harness
+                .update(|view, window, cx| view.set_field(0, "-1 V", window, cx))
+                .is_ok()
+        );
+        harness.draw();
+        let field = harness.frame(|view, cx| view.frame(cx).fields[0].clone());
+        if refused {
+            assert_eq!(
+                field.state,
+                FieldState::Refused(Arc::from("선언 또는 인자가 올바르지 않음")),
+                "{min:?}"
+            );
+            assert_eq!(field.preview, None, "{min:?}");
+        } else {
+            assert_eq!(field.preview.as_deref(), Some("-1 V"), "{min:?}");
+        }
+        assert_eq!(field.text.as_ref(), "-1 V", "{min:?}");
+        assert_eq!(harness.snapshot(), before, "{min:?}");
+    }
+    harness.finish();
+}

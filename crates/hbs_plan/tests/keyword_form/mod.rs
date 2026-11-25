@@ -35,7 +35,12 @@ fn answer(text: &str, line: usize) -> FormAnswer {
         }),
         listed: &[],
     };
-    match form(&input, 0, document.lines()[line - 1].id) {
+    match form(
+        &input,
+        hbs_plan::ProcedureLayers::default(),
+        0,
+        document.lines()[line - 1].id,
+    ) {
         Ok(answer) => answer,
         Err(error) => panic!("{error:?}"),
     }

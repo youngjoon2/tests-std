@@ -34,7 +34,9 @@ pub enum RunInputsState {
 
 use crate::RegistryReady;
 use crate::beside::Reader;
-use crate::derived::{closure, load_profile, profile_input};
+use crate::derived::{
+    BenchRead, Inputs, ListedRead, ProcedureFile, assembled, closure, files_of, read_bench,
+};
 use hbs_files::{
     InputClass, InputFile, RunInputFiles, RunTestFiles, collect_run_inputs, run_inputs_digest,
 };
@@ -64,7 +66,7 @@ pub(crate) struct Source<'a> {
     pub out: Arc<Path>,
 }
 
-fn imported_files(closed: hbs_plan::Closure<'_>) -> Result<Vec<InputFile>, RunInputsReason> {
+fn imported_files(closed: &hbs_plan::Closure<'_>) -> Result<Vec<InputFile>, RunInputsReason> {
     use hbs_plan::ImportTarget;
     use hbs_script::NodeKind;
 
@@ -151,12 +153,23 @@ pub(crate) fn saved(
         bytes: text.as_bytes().to_vec(),
         digest: hbs_files::digest(text.as_bytes()),
     };
-    let imports = match closure(path, text, script, &test.digest, reader) {
+    let closed = closure(path, text, script, &test.digest, reader);
+    let imports = match &closed {
         Some(closed) => imported_files(closed)?,
         None => Vec::new(), // A non-Unicode root can reach this layer only without imports.
     };
-    let profile = load_profile(leaf, ready.snapshot().registry.units(), reader)
-        .map_err(|e| RunInputsReason::Layer(LayerReason::DutProfileNotLoaded(e)))?;
+    // The bench layer's read and input (`hbs_cli.md` 20.4 A6, A8, A10; package FX-GEN-W2): the
+    // procedure files and the listed profiles' files are those `assemble` places, in its order,
+    // which is the command line's A12 order.
+    let read = read_bench(
+        script,
+        leaf,
+        ready.snapshot().registry.units(),
+        reader,
+        &mut Inputs::default(),
+    )
+    .map_err(|e| RunInputsReason::Layer(LayerReason::DutProfileNotLoaded(e)))?;
+    let profile = &read.run.loaded;
     let profile_chain = reader.chain(leaf);
     let chain = profile_chain
         .as_ref()
@@ -181,44 +194,10 @@ pub(crate) fn saved(
         profile.profile.sim.as_ref().map(|v| v.value.as_str()),
         InputClass::SimModel,
     )?;
-    let procedure = side_file(
-        "procedures",
-        profile
-            .profile
-            .procedures
-            .as_ref()
-            .map(|v| v.value.as_str()),
-        InputClass::Procedure,
-    )?;
-    // The listed profiles as the command line's loader collects them (`hbs_cli.md` 20.4 A8,
-    // A12; judgments D-19, D-21): each one read, its chain then its procedure files with the
-    // files their imports reach; one that is not there or cannot be used gives no file (the
-    // plan says it on the name, a warning).
-    let mut listed: Vec<Vec<InputFile>> = Vec::new();
-    for name in hbs_plan::listed_profiles(script) {
-        if name == profile.profile.name {
-            continue;
-        }
-        let path = hbs_files::profile_beside(leaf, &name);
-        if reader.there(&path) == Some(false) {
-            continue;
-        }
-        let Ok(read) = profile_input(&path, ready.snapshot().registry.units(), reader) else {
-            continue;
-        };
-        let chain = reader.chain(&path);
-        let Ok(chain) = chain.as_ref() else {
-            continue;
-        };
-        let mut files = chain.files.clone();
-        files.extend(
-            read.procedures
-                .iter()
-                .flat_map(|procedures| procedures.files())
-                .map(|file| file.input_file()),
-        );
-        listed.push(files);
-    }
+    let closure_files = files_of(closed.as_ref(), text, script, &test.digest);
+    let assembly = assembled(&closure_files, Some(&read), ready)
+        .map_err(|e| RunInputsReason::Layer(LayerReason::PackGroups(e)))?;
+    let (procedure, listed) = placed_files(&assembly, &read, leaf, reader);
     let listed: Vec<&[InputFile]> = listed.iter().map(Vec::as_slice).collect();
     let digests = collect_run_inputs(RunInputFiles {
         tests: &[RunTestFiles {
@@ -227,7 +206,7 @@ pub(crate) fn saved(
         }],
         dut: &chain.files,
         sim: sim.as_ref(),
-        procedure: procedure.as_ref(),
+        procedure: procedure.as_slice(),
         listed: &listed,
         registry: &ready.snapshot().content,
     });
@@ -252,4 +231,70 @@ pub(crate) fn saved(
         digest: run_inputs_digest(&digests.as_inputs()),
         out,
     }))
+}
+
+/// The files of the run inputs `assembly` placed (`hbs_cli.md` 20.4 A12; package FX-GEN-W2):
+/// the procedure files of the run's profile in the order of the input's files (layer by
+/// layer, nearest first, each followed by the files its imports reach), and for each profile of
+/// [`Assembly::listed`](hbs_plan::Assembly::listed) that was read, in that order, its chain
+/// (leaf first, beside the run's profile at `leaf`) then its procedure files placed the same
+/// way. A listed profile that is not there or cannot be used gives no file. `assembly` was put
+/// together from `read`: every place it names is a file of `read`.
+fn placed_files(
+    assembly: &hbs_plan::Assembly<'_>,
+    read: &BenchRead,
+    leaf: &Path,
+    reader: &mut Reader<'_>,
+) -> (Vec<InputFile>, Vec<Vec<InputFile>>) {
+    let run = layers(&read.run);
+    let listed: Vec<Vec<Vec<&ProcedureFile>>> = assembly
+        .listed()
+        .iter()
+        .map(|entry| {
+            read.listed
+                .iter()
+                .find(|(name, _)| name == entry.name())
+                .map_or_else(Vec::new, |(_, listed)| match listed {
+                    ListedRead::Loaded(profile) => layers(profile),
+                    ListedRead::Unreadable(_) | ListedRead::Missing => Vec::new(),
+                })
+        })
+        .collect();
+    let mut procedure = Vec::new();
+    let mut listed_procedures: Vec<Vec<InputFile>> = vec![Vec::new(); listed.len()];
+    for origin in assembly.origins() {
+        match *origin {
+            hbs_plan::FileOrigin::Run { layer, file } => {
+                procedure.push(run[layer][file].input_file());
+            }
+            hbs_plan::FileOrigin::Listed { entry, layer, file } => {
+                listed_procedures[entry].push(listed[entry][layer][file].input_file());
+            }
+            hbs_plan::FileOrigin::Closure(_) | hbs_plan::FileOrigin::Group(_) => {}
+        }
+    }
+    let mut files = Vec::new();
+    for (entry, procedures) in assembly.listed().iter().zip(listed_procedures) {
+        if !matches!(entry, hbs_plan::Listed::Profile(_)) {
+            continue;
+        }
+        let chain = reader.chain(&hbs_files::profile_beside(leaf, entry.name()));
+        let Ok(chain) = chain.as_ref() else {
+            continue;
+        };
+        let mut chain = chain.files.clone();
+        chain.extend(procedures);
+        files.push(chain);
+    }
+    (procedure, files)
+}
+
+/// The files of each layer of `profile`'s procedures, nearest first: the procedure file, then
+/// the files its imports reach.
+fn layers(profile: &crate::derived::ProfileInput) -> Vec<Vec<&ProcedureFile>> {
+    profile
+        .procedures
+        .iter()
+        .map(|read| read.files().collect())
+        .collect()
 }

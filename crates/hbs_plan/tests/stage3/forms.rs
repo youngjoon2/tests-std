@@ -101,7 +101,7 @@ fn the_form_function_matches_every_current_hand_answer() {
         };
         let line = line_id(case.row, &case.document, case.line);
         assert_eq!(
-            hbs_plan::form(&input, 0, line),
+            hbs_plan::form(&input, hbs_plan::ProcedureLayers::default(), 0, line),
             Ok(case.answer),
             "{}",
             case.row

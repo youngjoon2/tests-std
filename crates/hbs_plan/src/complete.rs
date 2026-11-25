@@ -10,7 +10,7 @@ use hbs_schema::{Name, Spanned, TypeName, ValueType};
 use hbs_script::{EditOp, Keyword, Node, NodeKind, Operand, ParamType, Reference, ValueExpr, edit};
 use hbs_text::{ByteRange, LineId, Patch};
 
-use crate::input::{DutInput, ImportTarget, SourceFile};
+use crate::input::{DutInput, ImportTarget, ProcedureLayers, SourceFile};
 use crate::value::{fits, listed, unify};
 
 /// The most candidates one completion gives. The candidates past it are counted in
@@ -33,6 +33,11 @@ pub struct CompletionInput<'a> {
     /// The profile roles, `$dut.` values and `dut.` procedures come from. `None`: only the
     /// roles of the `uses` lines are offered.
     pub dut: Option<DutInput<'a>>,
+    /// The procedure files of the farther layers of `dut`'s profile, as
+    /// [`ProcedureLayers::run`] holds them (judgment D-22; package FX-GEN-W2): their groups are
+    /// `dut.` names too, after those of the nearer layers. `listed` is not read: the candidates
+    /// are of the one profile `dut` names. The default is no farther layer.
+    pub layers: ProcedureLayers<'a>,
 }
 
 /// What a candidate is.
@@ -818,7 +823,10 @@ impl<'a> Completer<'_, 'a> {
     }
 
     /// The groups a `call` can name: the file's own groups and those of its imports, the
-    /// procedures of the profile (`dut.<name>`), the group commands of the registry.
+    /// procedures of the profile (`dut.<name>`), the group commands of the registry. The
+    /// procedures are those the binding finds (judgment D-22): of each layer's procedure file,
+    /// nearest layer first, its own groups and those its imports give, each name once (the
+    /// nearer layer's group of a name stands for the farther one's).
     fn groups(&self, typed: &str) -> Vec<Candidate> {
         let at = self.typed_range(typed);
         let mut labels: Vec<(String, Option<String>)> = Vec::new();
@@ -837,10 +845,31 @@ impl<'a> Completer<'_, 'a> {
                 own(&imported.script.nodes, "", &mut labels);
             }
         }
-        if let Some(procedures) = self.input.dut.and_then(|dut| dut.procedures)
-            && let Some(file) = self.input.files.get(procedures)
-        {
-            own(&file.script.nodes, "dut.", &mut labels);
+        if let Some(dut) = self.input.dut {
+            let mut procedures: Vec<(String, Option<String>)> = Vec::new();
+            for layer in dut.procedures.iter().chain(self.input.layers.run) {
+                let Some(file) = self.input.files.get(*layer) else {
+                    continue;
+                };
+                let mut space = vec![file];
+                for (_, target) in &file.imports {
+                    if let ImportTarget::File(index) = target
+                        && let Some(imported) = self.input.files.get(*index)
+                    {
+                        space.push(imported);
+                    }
+                }
+                let mut found = Vec::new();
+                for source in space {
+                    own(&source.script.nodes, "dut.", &mut found);
+                }
+                for label in found {
+                    if !procedures.contains(&label) {
+                        procedures.push(label);
+                    }
+                }
+            }
+            labels.extend(procedures);
         }
         for command in self.input.registry.commands() {
             if command.kind == CommandKind::Group {
