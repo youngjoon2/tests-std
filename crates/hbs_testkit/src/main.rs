@@ -6,6 +6,8 @@
 //! what it received with the script and knows no JSON: the test compares the journal.
 //! `! exit <code>` ends the process with that code; `! hold` stops answering and keeps reading;
 //! a request beyond the script ends it with `EXIT_BEYOND_SCRIPT`; end of stdin ends it with 0.
+//! A head `! capture` copies bytes of a received line into later reply lines in place of its
+//! name, as bytes (contract 47, `docs/interfaces/hbs_testkit.md` section 17).
 
 mod replay_script;
 
@@ -162,6 +164,7 @@ fn stay() -> ! {
 fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
+    let mut taken: Vec<Option<Vec<u8>>> = script.captures.iter().map(|_| None).collect();
     let mut holding = false;
     let mut lingering = false;
     let mut received = 0_usize;
@@ -195,11 +198,12 @@ fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
             }
             return Ok(0);
         }
+        take_captures(script, &line, &mut taken)?;
         if holding || script.aside.iter().any(|prefix| line.starts_with(prefix)) {
             continue;
         }
         if let Some(index) = pending.take() {
-            write_reply(script, index, &mut output)?;
+            write_reply(script, index, &taken, &mut output)?;
             end = script.end_after(index + 1);
             if end.is_some() {
                 continue;
@@ -218,16 +222,84 @@ fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
         if request.late {
             pending = Some(received);
         } else {
-            write_reply(script, received, &mut output)?;
+            write_reply(script, received, &taken, &mut output)?;
             end = script.end_after(received + 1);
         }
         received += 1;
     }
 }
 
-fn write_reply(script: &Script, index: usize, output: &mut impl Write) -> Result<(), Failure> {
+/// Takes, from a received line, the bytes of every `! capture` not yet taken whose opening bytes
+/// the line holds.
+fn take_captures(
+    script: &Script,
+    line: &[u8],
+    taken: &mut [Option<Vec<u8>>],
+) -> Result<(), Failure> {
+    for (capture, slot) in script.captures.iter().zip(taken.iter_mut()) {
+        if slot.is_some() {
+            continue;
+        }
+        let Some(start) =
+            replay_script::find(line, &capture.open).map(|at| at + capture.open.len())
+        else {
+            continue;
+        };
+        let Some(length) = replay_script::find(&line[start..], &capture.close) else {
+            return Err(Failure {
+                code: peer::EXIT_CAPTURE,
+                message: format!(
+                    "capture {}: a received line holds its opening bytes without its closing bytes after them",
+                    String::from_utf8_lossy(&capture.name)
+                ),
+            });
+        };
+        *slot = Some(line[start..start + length].to_vec());
+    }
+    Ok(())
+}
+
+/// `reply` with each capture name written as the bytes it took.
+fn captured(script: &Script, taken: &[Option<Vec<u8>>], reply: &[u8]) -> Result<Vec<u8>, Failure> {
+    let mut out = Vec::with_capacity(reply.len());
+    let mut at = 0;
+    'bytes: while at < reply.len() {
+        for (capture, value) in script.captures.iter().zip(taken) {
+            if reply[at..].starts_with(&capture.name) {
+                let Some(value) = value else {
+                    return Err(Failure {
+                        code: peer::EXIT_CAPTURE,
+                        message: format!(
+                            "capture {}: a reply line names it before a received line held it",
+                            String::from_utf8_lossy(&capture.name)
+                        ),
+                    });
+                };
+                out.extend_from_slice(value);
+                at += capture.name.len();
+                continue 'bytes;
+            }
+        }
+        out.push(reply[at]);
+        at += 1;
+    }
+    Ok(out)
+}
+
+fn write_reply(
+    script: &Script,
+    index: usize,
+    taken: &[Option<Vec<u8>>],
+    output: &mut impl Write,
+) -> Result<(), Failure> {
     wait_for_event(script.requests[index].before_reply.as_deref())?;
-    let replies = &script.requests[index].replies;
+    // Every reply line of the request is made before any is written: a capture that cannot be
+    // written leaves the whole reply unwritten.
+    let replies = script.requests[index]
+        .replies
+        .iter()
+        .map(|reply| captured(script, taken, reply))
+        .collect::<Result<Vec<_>, _>>()?;
     let cut =
         script.requests[index].fragment || matches!(script.end_after(index + 1), Some(End::Cut(_)));
     for (number, reply) in replies.iter().enumerate() {

@@ -469,6 +469,11 @@ impl BenchPanel {
     pub fn status(&self) -> &str {
         &self.status
     }
+    /// The detail line under the status: the fault of the last request, with the host's reason
+    /// when it gave one, or the reason the engine reported; in the panel's language.
+    pub fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
 }
 impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

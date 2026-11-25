@@ -43,6 +43,10 @@ pub const EXIT_SETUP: u8 = 90;
 pub const EXIT_BEYOND_SCRIPT: u8 = 91;
 /// Exit code: reading stdin, writing stdout or writing the journal failed while serving.
 pub const EXIT_IO: u8 = 92;
+/// Exit code: a [`DIRECTIVE_CAPTURE`] could not be carried out while serving: a reply line names
+/// it before a received line held its bytes, or the received line that holds its opening bytes
+/// has no closing bytes after them. No reply line of that request was written.
+pub const EXIT_CAPTURE: u8 = 93;
 
 /// End directive `! stall`: once the request above is answered, the peer reads stdin no more
 /// and stays, writing nothing (the host's writes back up, gate item I13). Only something else
@@ -71,6 +75,13 @@ pub const DIRECTIVE_GRIP_FILE: &str = "! grip file";
 /// Head directive `! grip port`: before serving, the peer binds a listening socket to a free
 /// 127.0.0.1 port, journals the port number, and holds the port until it ends.
 pub const DIRECTIVE_GRIP_PORT: &str = "! grip port";
+/// Head directive `! capture <name> <open> <close>`, three space-separated nonempty byte
+/// strings: the first received line that holds `<open>` gives the bytes between it and the
+/// next `<close>`; from then on every `<name>` in a reply line is written as those bytes (a value
+/// only the host knows when it runs, such as a scratch folder it names in a request). The bytes
+/// are copied as received, not decoded. A reply line that names a capture not yet taken ends the
+/// peer with [`EXIT_CAPTURE`]. The journal is unchanged.
+pub const DIRECTIVE_CAPTURE: &str = "! capture";
 
 /// `<program>` + [`SCRIPT_SUFFIX`]: the script a peer placed at `program` reads.
 pub fn script_path(program: &Path) -> PathBuf {

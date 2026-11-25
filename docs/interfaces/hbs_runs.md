@@ -103,3 +103,13 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
 ## FX-UI2b · 시각의 글 (판정 96, FR-UXB-26)
 
 `time_text`는 기록과 엔진이 나노초로 센 값을 화면이 읽을 수 있는 글로 짓는다. 그 값이 닿는 가장 큰 단위(`s`, `ms`, `us`, `ns`)로 쓰고, 반올림하지 않으며, 끝의 0만 뺀다: `1500000000`은 `1.5 s`, `130`은 `130 ns`, `2000000130`은 `2.00000013 s`다. `unit_for(n)`이 단위를, `number_in(n, unit)`이 그 단위의 수를, `nanos_text(n)`이 둘을 함께 준다. 구간의 두 끝은 늦은 끝의 단위 하나로 쓴다(결과 보기). 위치 낱말과 시계 이름은 지금처럼 그 곁에 붙는다. 시험: `src/time_text.rs`의 `a_count_reads_in_its_largest_unit_and_keeps_every_nanosecond`.
+
+## FX-UI2c · 이력과 기록 열기의 새 읽기 (판정 96, 판단 D-11·D-12)
+
+- **실행 목록(D-12).** `read_history`는 `hbs_run_store::list_run_folders`로 나열한다. 실행 폴더는 지금처럼 한 항목씩이고, 이름 꼴이 틀렸거나 종류를 읽지 못한 폴더는 그 항목 하나다: `started_utc`는 `None`, `target`·`source`·`refusal`·`header`는 없고, `state`는 `EntryState::Unreadable(ResultsError::Read { path: 그 폴더, detail: 저장소의 이유 })`, `owned_bytes`는 같은 이유의 `Err`다. 나머지 실행은 목록에 남는다. 차례는 실행들(시작, 실행 id) 다음에 그런 폴더들(이름 차례)이다. 기록 폴더 자체를 읽지 못할 때만 `Failed`다.
+- `RunEntry::started_utc`는 `Option<Arc<str>>`다(공개 표면의 바꿈. 쓰는 곳은 이 크레이트와 `hbs_view_results`뿐이다).
+- **지우기.** `select_removal`은 `list_run_folders`의 실행 항목에서 고른 폴더를 다시 찾는다. 그래서 다른 폴더의 이름 꼴이 틀려도 실행은 지워진다. `started_utc`가 없는 항목은 지우지 않는다: `RunError::InvalidInput(「실행 기록으로 나열되지 않은 폴더」 / "Folder not listed as a run record")`.
+- **찢긴 마지막 줄(D-11).** 기록 열기(`open_record`)와 이력 행의 접기는 `fold_run_to_torn`을 쓴다. 끝 LF가 없는 마지막 줄은 접기를 끝낼 뿐이다: 결과는 그 앞의 온전한 줄까지이고 꼬리가 없으므로 `complete = false`(기록 미완)다. `RunResults::torn_line()`은 그 줄의 `TornRecordLine { path: <폴더>\run.jsonl, number(1부터), raw }`이고, 바이트는 받은 그대로이며 복호하지 않는다. `Debug`는 바이트 수만 적는다. 첫 줄이 찢겼으면(머리가 없다) 지금처럼 `ResultsError::MissingLf`이고, 온전한 줄의 오류(`LineTooLong` 등)도 지금처럼 오류다.
+- **엄격한 읽기의 남은 쓰임.** 이 크레이트는 `list_runs`와 `fold_run_with`를 더 쓰지 않는다. `list_runs`는 `hbs_run_store` 자신의 시험만, `fold_run_with`는 같은 크레이트의 `fold_run`이 쓴다(`fold_run`은 `hbs_cli`가 쓴다).
+
+시험: `tests/results`의 `a_torn_last_line_opens_as_an_incomplete_record_with_its_whole_lines_and_the_torn_line`, `a_misnamed_folder_is_one_unreadable_entry_and_the_other_runs_stay_listed_and_deletable`.

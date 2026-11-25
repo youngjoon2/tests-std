@@ -242,7 +242,10 @@ pub enum EntryState {
 pub struct RunEntry {
     pub owned_bytes: Result<u64, hbs_schema::language::LocalizedText>,
     pub folder: Arc<Path>,
-    pub started_utc: Arc<str>,
+    /// The start from the folder's name `<started_utc>-<run>`. `None` for a folder of the record
+    /// folder whose name is not a run folder's (judgment D-12): that folder is one entry,
+    /// `Unreadable` with the reason, and the other runs stay listed.
+    pub started_utc: Option<Arc<str>>,
     pub target: Option<Source>,
     pub refusal: Option<hbs_record::RefusalStage>,
     pub source: Option<Source>,

@@ -88,6 +88,26 @@ impl fmt::Debug for ResultsError {
         }
     }
 }
+/// The last line of a record that ends without its LF (judgment D-11): it was being written when
+/// the writer stopped. The record is folded up to the whole lines before it and is incomplete;
+/// this keeps the file, the line's 1-based number and its bytes as read, undecoded.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TornRecordLine {
+    pub path: Arc<Path>,
+    pub number: u64,
+    pub raw: Arc<[u8]>,
+}
+// Debug is bounded like `ResultsError`'s: the torn line can be as long as a record line may be,
+// so its bytes are counted, not written. They are in `raw`.
+impl fmt::Debug for TornRecordLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TornRecordLine")
+            .field("path", &self.path)
+            .field("number", &self.number)
+            .field("bytes", &self.raw.len())
+            .finish()
+    }
+}
 /// The host-stamped source and complete original judgement, including absent evidence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedVerdict {
@@ -170,6 +190,7 @@ pub struct RunResults {
     pub(crate) manual_intervention: bool,
     pub(crate) manual: Arc<[(u64, Source, hbs_record::ManualEvent)]>,
     pub(crate) walk: Option<crate::debug::RecordedWalk>,
+    pub(crate) torn: Option<TornRecordLine>,
 }
 impl RunResults {
     pub fn new(
@@ -198,7 +219,13 @@ impl RunResults {
             inputs,
             first_input: Arc::new(first_input),
             walk: None,
+            torn: None,
         }
+    }
+    /// The record's last line when it ended without its LF (judgment D-11). The result holds
+    /// the whole lines before it, and has no tail, so it is incomplete.
+    pub fn torn_line(&self) -> Option<&TornRecordLine> {
+        self.torn.as_ref()
     }
     /// A flagged idle record or an accepted changing request in an authored run.
     pub fn manual_events(&self) -> &[(u64, Source, hbs_record::ManualEvent)] {

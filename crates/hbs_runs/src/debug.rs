@@ -161,7 +161,8 @@ impl Recorder {
         }
     }
     pub(crate) fn finish(self, source: Source, clock: ClockName) -> RecordedWalk {
-        // fold_run_with has already verified the source, record order and terminal tail.
+        // fold_run_to_torn has already verified the source, record order and terminal tail; a
+        // torn last line was not folded, so a walk of a torn record has no end point.
         RecordedWalk {
             source,
             clock,

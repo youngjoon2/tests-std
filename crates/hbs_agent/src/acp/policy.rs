@@ -82,13 +82,20 @@ pub(super) fn denial(permission: &Permission, workspace: &Path) -> Option<Denial
     )
 }
 fn denied(kind: Option<&str>, locations: Option<&[String]>, workspace: &Path) -> Option<Denial> {
-    match kind.map(ToolKind::parse) {
+    let kind = match kind.map(ToolKind::parse) {
         Some(ToolKind::Execute) => return Some(Denial::Execute),
         None | Some(ToolKind::Unknown(_)) => return Some(Denial::UnknownKind),
-        _ => {}
-    }
+        Some(kind) => kind,
+    };
     if locations.is_some_and(|p| p.iter().any(|path| !inside(Path::new(path), workspace))) {
         return Some(Denial::OutsideWorkspace);
+    }
+    // A tool that changes files must say where (FR-FNB-29): without a location nothing shows
+    // that it stays in the copy folder, so it is not offered.
+    if matches!(kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move)
+        && locations.is_none_or(<[String]>::is_empty)
+    {
+        return Some(Denial::NoLocation);
     }
     None
 }

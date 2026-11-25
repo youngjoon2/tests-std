@@ -142,6 +142,69 @@ fn scope_updates_replace_only_present_fields_and_expire_with_the_turn() {
     );
 }
 
+/// FR-FNB-29: an `edit`, `delete` or `move` request that does not say where it acts (no
+/// locations, or an empty list) is refused, since nothing shows it stays in the copy folder;
+/// one whose every location is inside the copy is offered. Kinds that change no file need no
+/// location, and a location outside the copy is still refused as outside. Catches the request
+/// without a location that was offered with its allow choice.
+#[test]
+fn a_file_change_without_a_location_in_the_copy_is_refused() {
+    let raw = include_str!("../../../../fixtures/s6/acp/id-only-permission.json");
+    let root = std::path::Path::new(r"C:\EXAMPLE\copies");
+    let inside = vec![r"C:\EXAMPLE\copies\example.hbt".to_owned()];
+    let outside = vec![r"C:\EXAMPLE\elsewhere\example.hbt".to_owned()];
+    let judged = |kind: &str, locations: Option<Vec<String>>| {
+        let mut p =
+            wire::permission(&Message::parse(raw.as_bytes()).unwrap(), PermissionToken(3)).unwrap();
+        p.kind = Some(kind.to_owned());
+        p.locations = locations;
+        policy::denial(&p, root)
+    };
+    for kind in [acp_names::EDIT, acp_names::DELETE, acp_names::MOVE] {
+        assert_eq!(judged(kind, None), Some(Denial::NoLocation), "{kind}");
+        assert_eq!(
+            judged(kind, Some(Vec::new())),
+            Some(Denial::NoLocation),
+            "{kind}"
+        );
+        assert_eq!(judged(kind, Some(inside.clone())), None, "{kind}");
+        assert_eq!(
+            judged(kind, Some(outside.clone())),
+            Some(Denial::OutsideWorkspace),
+            "{kind}"
+        );
+    }
+    for kind in [
+        acp_names::READ,
+        acp_names::SEARCH,
+        acp_names::THINK,
+        acp_names::FETCH,
+        acp_names::SWITCH_MODE,
+        acp_names::OTHER,
+    ] {
+        assert_eq!(judged(kind, None), None, "{kind}");
+    }
+    // The same rule on the turn's merged scope: a later update that names the copy offers it.
+    let mut scopes = policy::TurnScopes::default();
+    let update = |paths: Option<Vec<String>>| {
+        Ok((
+            "example".into(),
+            policy::Scope {
+                kind: Some(acp_names::EDIT.into()),
+                title: None,
+                locations: paths,
+            },
+        ))
+    };
+    scopes.remember(update(None));
+    assert_eq!(
+        scopes.current_denial("example", root),
+        Some(Denial::NoLocation)
+    );
+    scopes.remember(update(Some(inside)));
+    assert_eq!(scopes.current_denial("example", root), None);
+}
+
 #[test]
 fn a_minimal_initialize_response_has_empty_capabilities_and_claude_strict_meta_is_transmitted() {
     let minimal = include_str!("../../../../fixtures/s6/acp/minimal-init.json");

@@ -179,6 +179,7 @@ impl Assist {
                                 korean: None,
                                 stream: None,
                                 turn: 0,
+                                tool_call: None,
                                 caption: Caption::new(
                                     "Studio cannot undo choices remembered by the agent",
                                     "에이전트가 기억한 선택을 Studio에서 되돌릴 수 없음",
@@ -190,6 +191,7 @@ impl Assist {
                             korean: None,
                             stream: None,
                             turn: 0,
+                            tool_call: None,
                             caption: UNKNOWN,
                             body: raw.clone().into(),
                         }),
@@ -398,6 +400,55 @@ mod tests {
                     cards[1].locations.clone()
                 ),
                 (None, None, None)
+            );
+        });
+    }
+
+    /// ux 8.1 (the permission card is at its tool's place, FR-UXB-16): the rows of a tool call
+    /// and of its permission request name that call, and other rows name none, so a view can
+    /// draw the pending card where the tool is in the history. Catches a tool report or a
+    /// request row that loses its call, and a user row that takes one.
+    #[gpui::test]
+    fn the_rows_of_a_tool_call_and_its_permission_request_name_that_call(cx: &mut TestAppContext) {
+        let assist = cx.new(Assist::new);
+        let mut decoder = acp::ReplayDecoder::new("example".into());
+        let events = [
+            include_str!("../../../fixtures/s6/acp/titled-tool-call.json").to_owned(),
+            include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned(),
+            include_str!("../../../fixtures/s6/acp/id-only-permission.json")
+                .replace("sample", "example"),
+        ]
+        .map(|json| decoder.event(&json).unwrap());
+        assist.update(cx, |model, cx| {
+            let ticket = model
+                .ask_to_launch(crate::tests::preview(Agent::Claude), cx)
+                .unwrap();
+            model.accept_launch(&ticket, cx).unwrap();
+            assert!(model.opened(&ticket, cx));
+            let t = model.begin_prompt("첫 글".into(), cx).unwrap();
+            for event in events {
+                model.observe_turn(&t, &acp::DisplayEvent::decode(Arc::new(event)), cx);
+            }
+            let rows = model.conversation().rows.clone();
+            let named = rows
+                .iter()
+                .map(|r| (r.caption.english, r.tool_call()))
+                .collect::<Vec<_>>();
+            assert_eq!(named[0], ("User", None));
+            // The tool call's report rows, then its request, then the other call's request.
+            assert!(
+                named[1..named.len() - 2]
+                    .iter()
+                    .all(|(caption, tool)| *caption == "Agent report"
+                        && *tool == Some("toolu_EXAMPLE")),
+                "{named:?}"
+            );
+            assert_eq!(
+                named[named.len() - 2..],
+                [
+                    ("Permission", Some("toolu_EXAMPLE")),
+                    ("Permission", Some("example"))
+                ]
             );
         });
     }

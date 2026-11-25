@@ -687,6 +687,57 @@ pub(crate) fn refusal(lang: hbs_ui::UiLanguage, e: &hbs_record::RefusalError) ->
         other => format!("{} · {other:?}", other.as_str()),
     }
 }
+/// How many bytes of a torn record line its row shows. The line can be as long as a record line
+/// may be (4 MiB); the row gives its number and byte count and the start of its bytes.
+pub(crate) const TORN_SHOWN_BYTES: usize = 96;
+/// The row of a record's torn last line (judgment D-11): its file and record line number, its
+/// byte count, and its bytes as received, up to [`TORN_SHOWN_BYTES`]: as text when they are
+/// UTF-8 (control characters escaped), else as hex.
+pub(crate) fn torn_line(lang: hbs_ui::UiLanguage, line: &hbs_runs::TornRecordLine) -> String {
+    let shown = &line.raw[..line.raw.len().min(TORN_SHOWN_BYTES)];
+    let text = match std::str::from_utf8(shown) {
+        Ok(text) => escaped(text),
+        // A shortened prefix may end inside a character the rest of the line completes.
+        Err(e) if e.error_len().is_none() && shown.len() < line.raw.len() => {
+            escaped(std::str::from_utf8(&shown[..e.valid_up_to()]).unwrap_or_default())
+        }
+        Err(_) => shown
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+    };
+    let bytes = if shown.len() < line.raw.len() {
+        hbs_ui::ui_format!(
+            lang,
+            "first {} bytes · {text}",
+            "처음 {}바이트 · {text}",
+            shown.len()
+        )
+    } else {
+        text
+    };
+    hbs_ui::ui_format!(
+        lang,
+        "Torn last line · {} · line {} · {} bytes · {bytes}",
+        "찢긴 마지막 줄 · {} · {}행 · {}바이트 · {bytes}",
+        line.path.display(),
+        line.number,
+        line.raw.len()
+    )
+}
+/// `text` with its control characters written as `\u{…}`, so a row stays one line.
+fn escaped(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() {
+                c.escape_unicode().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
 /// A node error or a refused call, with the record line, its step line and its cause.
 pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -> String {
     match p {

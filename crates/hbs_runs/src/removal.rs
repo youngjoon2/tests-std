@@ -89,14 +89,24 @@ impl Runs {
                 "실행 이력을 읽는 중"
             )));
         };
-        list.iter()
+        let entry = list
+            .iter()
             .find(|entry| entry.folder.as_ref() == folder)
             .ok_or_else(|| {
                 RunError::InvalidInput(hbs_schema::human_text!(
                     "Run missing from current history",
                     "현재 이력에 없는 실행 기록"
                 ))
-            })
+            })?;
+        // A folder the store could not list as a run (judgment D-12) is shown, not deleted:
+        // Studio deletes only what it can show to be a run record.
+        if entry.started_utc.is_none() {
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "Folder not listed as a run record",
+                "실행 기록으로 나열되지 않은 폴더"
+            )));
+        }
+        Ok(entry)
     }
     pub fn select_removal(
         &self,
@@ -125,11 +135,17 @@ impl Runs {
             return Ok(Task::ready(Ok(selected)));
         }
         Ok(cx.background_spawn(async move {
-            let list = hbs_run_store::list_runs(&root).map_err(|e| failure(e.into()))?;
+            // Another folder that is not a run's does not stop this one being deleted (D-12).
+            let list = hbs_run_store::list_run_folders(&root).map_err(|e| failure(e.into()))?;
             let observed = list
                 .into_iter()
+                .filter_map(|listed| match listed {
+                    hbs_run_store::ListedRun::Run(entry) => Some(entry),
+                    hbs_run_store::ListedRun::Unreadable { .. } => None,
+                })
                 .find(|e| {
-                    e.folder == entry.folder.as_ref() && e.started_utc == entry.started_utc.as_ref()
+                    e.folder == entry.folder.as_ref()
+                        && entry.started_utc.as_deref() == Some(e.started_utc.as_str())
                 })
                 .ok_or_else(|| {
                     RunError::InvalidInput(hbs_schema::human_text!(

@@ -1,0 +1,12 @@
+hbs-transcript 1 pack and bench refusals with the host's reason (FR-FNB-3)
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+> pack.manage inspect, the window in Korean
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_request_refused","reason":{"en":"EXAMPLE pack: no user pack location","ko":"EXAMPLE pack: 사용자 팩 자리 없음"}}},"id":"rpc:2","jsonrpc":"2.0"}
+> pack.manage inspect, the window in English
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_request_refused","reason":{"en":"EXAMPLE pack: no user pack location","ko":"EXAMPLE pack: 사용자 팩 자리 없음"}}},"id":"rpc:3","jsonrpc":"2.0"}
+> bench.connect, the window in Korean
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_request_refused","reason":{"en":"EXAMPLE bench: the PC store refused the request","ko":"EXAMPLE 벤치: PC 저장소가 요청을 거부함"}}},"id":"rpc:4","jsonrpc":"2.0"}
+> engine shutdown
+< {"id":"rpc:5","jsonrpc":"2.0","result":{}}

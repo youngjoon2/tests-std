@@ -33,3 +33,7 @@ pub fn identity(panel: &mut PacksPanel, id: &str, w: &mut Window, cx: &mut Conte
 pub fn activate(panel: &mut PacksPanel, op: Op, cx: &mut Context<PacksPanel>) {
     panel.request(op, cx);
 }
+/// The message line the panel shows (an answer, a refusal with its reason, a wait).
+pub fn message(panel: &PacksPanel) -> Option<SharedString> {
+    panel.message.clone()
+}

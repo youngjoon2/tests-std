@@ -61,6 +61,10 @@ pub mod peer {
     pub const DIRECTIVE_ASIDE: &str = "! aside";
     pub const DIRECTIVE_GRIP_FILE: &str = "! grip file";
     pub const DIRECTIVE_GRIP_PORT: &str = "! grip port";
+
+    // FX-UI2c(17절): 받은 바이트를 응답 줄에 넣는 머리 지시와 그 실패 코드
+    pub const DIRECTIVE_CAPTURE: &str = "! capture";
+    pub const EXIT_CAPTURE: u8 = 93;
 }
 ```
 
@@ -524,3 +528,21 @@ RSP 손 상대는 질의에 오류 패킷을 보내거나 응답을 보류하고
 measurement::Stats::of는 표본의 중앙값·p95·p99·최댓값 및 개수를 준다. measurement::commit은 측정한 체크아웃의 커밋을 읽는다. studio_measure는 개발 또는 release 종류, 부하 통제 여부, 창 크기와 항목별 표본 수를 기록한다.
 
 GPUI 시험 시계는 시험 실행기가 park한 시간과 명시적 advance_clock으로 진행한다. 자식 엔진은 실행 시작과 심박 수신부터 실시간 3초 기한을 계산한다. 디버그 시험은 실행·디버그 상태 사건을 받아 심박을 갱신한다. 시험 실행기가 바쁜 상태로 3초 이상 배정받지 못하면 실제 제어 상실을 관찰할 수 있다.
+
+## 17. 받은 바이트를 응답에 넣는 머리 지시 (FX-UI2c, 판정 96, FR-FNB-29)
+
+상대가 실행 때에야 아는 값(호스트가 요청에 적어 보내는 시험 폴더 같은 것)을 응답 줄에 넣는 머리 지시 하나를 더한다. 견주는 것은 바이트뿐이고 받은 바이트를 해석하지 않는다(12절의 "변하지 않는 것" 그대로).
+
+```rust
+pub mod peer {
+    pub const DIRECTIVE_CAPTURE: &str = "! capture";
+    pub const EXIT_CAPTURE: u8 = 93;
+}
+```
+
+- **문법.** `! capture <이름> <앞> <뒤>`: 형식 줄과 첫 요청 줄 사이의 머리 지시다. 인자는 공백 하나로 나눈 셋이고 모두 비지 않은 바이트다(그래서 셋 다 공백을 담지 않는다). 여럿 둘 수 있고, 한 이름이 다른 이름을 담거나 다른 이름에 담기면 대본 오류다. 첫 요청 줄 뒤의 `! capture`, 인자가 셋이 아님, 빈 인자도 줄 번호를 단 대본 오류(설정 실패, `EXIT_SETUP`)다. 철자는 다른 지시의 앞부분이 아니다.
+- **받기.** LF로 끝난 받은 줄마다(일지에 적은 뒤, `! aside`와 답하지 않는 동안을 가리기 전에), 아직 받지 않은 `! capture`의 `<앞>`이 그 줄에 있으면 그 첫 자리 바로 뒤부터 다음 `<뒤>` 앞까지의 바이트를 받는다. 받은 값은 상대가 끝날 때까지 그대로다(뒤 줄이 바꾸지 않는다). `<앞>`은 있는데 그 뒤에 `<뒤>`가 없으면 `EXIT_CAPTURE`로 끝난다.
+- **쓰기.** 응답 줄을 쓸 때 그 줄의 모든 `<이름>`을 받은 바이트로 바꿔 쓴다(왼쪽부터 한 번 훑는다. 넣은 바이트를 다시 보지 않는다). 아직 받지 않은 이름이 든 응답 줄이 있으면 그 요청의 응답 줄을 하나도 쓰지 않고 `EXIT_CAPTURE`로 끝난다. 늦은 답(`! late`)은 쓰는 때에 바꾼다.
+- **일지.** 그대로다: 받은 바이트를 받은 그대로 적고 받은 값을 따로 적지 않는다.
+- **견본.** ACP 대본이 `session/new`의 `cwd`(JSON 글의 이스케이프 그대로)를 권한 요청의 위치에 넣는다: `! capture @EDIT_DIR@ "cwd":" "`, 응답 줄 `…"locations":[{"path":"@EDIT_DIR@\\example.hbt"}]…`. 쓰는 곳: `fixtures/s6/acp/supervised-turn.script`, `permission-lifecycle.script`, `fixtures/s6/scenario/review.script`.
+- 시험: `tests/cases/directives.rs`의 `capture_writes_the_received_bytes_into_later_replies_and_refuses_an_early_name`, 문법 오류 사례는 `each_extended_grammar_error_names_its_line_before_reading_or_gripping`.

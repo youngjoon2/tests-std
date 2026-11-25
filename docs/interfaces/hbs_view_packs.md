@@ -15,3 +15,7 @@
 - **확인 글의 한도(FR-UXB-23의 (3)).** 허용·설치·해제·개발 중 지정의 확인 글은 승인할 것을 먼저 늘 싣는다: 팩과 그 상태 바로 밑의 `샌드박스 없음`, 실행 줄과 인자, 인터프리터, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖. 해시 범위의 파일은 `CONFIRM_FILES_MAX`(8)개까지 나열하고 나머지는 `해시 범위 · 외 <n>개 파일(상세 목록에 있음)`으로 센다. 글 전체는 `CONFIRM_LINES_MAX`(32)줄까지이고 넘는 줄은 `외 <n>줄(상세 목록에 있음)`로 센다. 모든 줄은 패널의 상세 목록에 그대로 있다. 그래서 파일이 많은 팩에서도 확인 창의 단추가 손에 닿는다.
 - **상태의 아이콘(FR-UXB-10).** 목록 행과 상세 줄의 팩 상태, `코드 없음`, 검증 수준, 해시 범위 밖, `샌드박스 없음`, 충돌은 아이콘과 함께 그린다. 허용된 상태(`제품 자리(확인됨)`, `명시 허용`)와 `코드 없음`·검증 수준은 Info, 그 밖의 상태와 `샌드박스 없음`·해시 범위 밖·충돌·레지스트리 문제는 Warning이다.
 - 시험: `src/manager/tests.rs`의 `each_button_that_is_off_says_its_own_reason`, `a_chosen_pack_shows_its_detail_and_its_state_has_an_icon`, `the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first`.
+
+### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
+
+엔진이 팩 요청을 거부하며 제어 오류 답에 호스트의 이유(`data.reason`, 두 언어)를 실으면 `팩 작업 실패 · {상세}`의 상세 끝에 그 창의 언어로 ` · 이유 · <이유>` / ` · Reason · <reason>`이 온다(계약 33d의 `ClientError::detail_in`). 이 패널은 상세를 바꾸지 않고 그대로 보인다. 다른 언어의 이유는 보이지 않는다. 시험 진입점 `fixtures::message(panel)`은 패널의 알림 줄이다. 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`(재생 상대의 거부 답).

@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"example","update":{"sessionUpdate":"tool_call","toolCallId":"toolu_EXAMPLE","title":"Edit example.hbt","kind":"edit","status":"pending"}}}

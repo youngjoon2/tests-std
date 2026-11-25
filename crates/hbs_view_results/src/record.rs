@@ -383,6 +383,13 @@ pub(crate) fn read(
             Icon::Warning,
         ));
     }
+    // The line the writer was writing when it stopped (judgment D-11): the results above are
+    // of the whole lines before it, and this line itself is shown as received.
+    if let Some(torn) = r.torn_line() {
+        let text = words::torn_line(lang, torn);
+        notices.push(Arc::from(text.as_str()));
+        builder.items.push(Item::new(text, Icon::Warning));
+    }
     if let Some(arm) = &r.result().arm_refusal {
         let reason = arm.reason.as_ref().map(words::detail).unwrap_or_else(|| {
             hbs_schema::language::StatusWord::Unknown

@@ -29,6 +29,7 @@ mod finder;
 mod fixture;
 mod fx_ui2;
 mod fx_ui2b;
+mod fx_ui2c;
 mod lang;
 mod run;
 mod scenario;

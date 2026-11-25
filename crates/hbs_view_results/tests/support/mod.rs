@@ -6,6 +6,13 @@ use hbs_view_results::{ResultsServices, ResultsView, create_results};
 use hbs_workspace::{Documents, Navigator};
 
 pub fn open(cx: &mut TestAppContext) -> (VisualTestContext, Entity<ResultsView>, ResultsServices) {
+    open_in(cx, hbs_ui::UiLanguage::Korean)
+}
+/// As [`open`], with the window in `language`.
+pub fn open_in(
+    cx: &mut TestAppContext,
+    language: hbs_ui::UiLanguage,
+) -> (VisualTestContext, Entity<ResultsView>, ResultsServices) {
     let services = ResultsServices::new(
         cx.new(hbs_runs::Runs::new),
         cx.new(Documents::new),
@@ -13,7 +20,7 @@ pub fn open(cx: &mut TestAppContext) -> (VisualTestContext, Entity<ResultsView>,
     );
     let window = cx.open_window(size(px(800.), px(600.)), |window, cx| {
         let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
-        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        appearance.update(cx, |a, cx| a.set_language(language, cx));
         Host(create_results(services.clone(), appearance, 0, window, cx))
     });
     let root = window.root(cx).unwrap_or_else(|e| panic!("{e}"));

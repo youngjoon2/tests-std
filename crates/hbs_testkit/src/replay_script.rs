@@ -25,12 +25,21 @@ pub(crate) struct Request {
     pub(crate) fragment: bool,
 }
 
+/// A head `! capture <name> <open> <close>`: the bytes between `open` and the next `close` of
+/// the first received line that holds `open` stand for `name` in reply lines.
+pub(crate) struct Capture {
+    pub(crate) name: Vec<u8>,
+    pub(crate) open: Vec<u8>,
+    pub(crate) close: Vec<u8>,
+}
+
 #[derive(Default)]
 pub(crate) struct Script {
     pub(crate) requests: Vec<Request>,
     pub(crate) end: Option<End>,
     pub(crate) aside: Vec<Vec<u8>>,
     pub(crate) grip: Option<Grip>,
+    pub(crate) captures: Vec<Capture>,
 }
 
 impl Script {
@@ -111,6 +120,27 @@ impl Script {
                 return Err("aside takes a nonempty byte prefix");
             }
             self.aside.push(prefix.to_vec());
+        } else if let Some(operands) = operand(line, peer::DIRECTIVE_CAPTURE) {
+            self.head()?;
+            let parts: Vec<&[u8]> = operands.split(|&byte| byte == b' ').collect();
+            let [name, open, close] = parts[..] else {
+                return Err("capture takes a name, opening bytes and closing bytes");
+            };
+            if [name, open, close].iter().any(|part| part.is_empty()) {
+                return Err("capture takes a name, opening bytes and closing bytes");
+            }
+            if self
+                .captures
+                .iter()
+                .any(|c| contains(&c.name, name) || contains(name, &c.name))
+            {
+                return Err("a capture name may not hold or be held by another capture name");
+            }
+            self.captures.push(Capture {
+                name: name.to_vec(),
+                open: open.to_vec(),
+                close: close.to_vec(),
+            });
         } else if let Some(name) = operand(line, peer::DIRECTIVE_GRIP_FILE) {
             self.head()?;
             let name =
@@ -181,6 +211,19 @@ impl Script {
             .then_some(self.end)
             .flatten()
     }
+}
+
+/// Whether `bytes` holds `part` anywhere.
+pub(crate) fn contains(bytes: &[u8], part: &[u8]) -> bool {
+    find(bytes, part).is_some()
+}
+
+/// The first place of `part` in `bytes`.
+pub(crate) fn find(bytes: &[u8], part: &[u8]) -> Option<usize> {
+    if part.is_empty() || part.len() > bytes.len() {
+        return None;
+    }
+    bytes.windows(part.len()).position(|window| window == part)
 }
 
 fn operand<'a>(line: &'a [u8], directive: &str) -> Option<&'a [u8]> {

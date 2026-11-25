@@ -376,3 +376,42 @@ fn a_line_ending_only_review_row_distinguishes_crlf_from_lf_before_acceptance() 
             .any(|r| r.before.contains("␍␊") && r.after.contains("␊") && !r.after.contains("␍"))
     );
 }
+
+/// ux 8.1, FR-UXB-17 (the change summary bar above the input): the summary counts the files
+/// with a proposed change and the lines their compared fragments remove and add; a file whose
+/// change could not be compared is counted apart and its lines are not counted. Catches a
+/// summary that counts rows for files, and a refused file counted as changing 0 lines.
+#[test]
+fn the_change_summary_counts_files_and_compared_lines_and_keeps_the_uncompared_apart() {
+    use crate::{ReviewFile, ReviewSnapshot, ReviewSummary};
+    let (_, p) = input(
+        b"test T\n  step A\n    wait 1 ms\n  step B\n    wait 2 ms\n",
+        b"test T\n  step A\n    wait 5 ms\n  step B\n    wait 2 ms\n    wait 3 ms\n",
+    );
+    let id = p.id;
+    let doc = ReviewedDocument::prepare(p, ReviewKind::Script, checked).unwrap();
+    let review = ReviewSnapshot::prepare(vec![
+        ReviewFile {
+            id,
+            name: "a.hbt".into(),
+            comparison: Ok(doc),
+        },
+        ReviewFile {
+            id: AttachmentId(13),
+            name: "b.hbt".into(),
+            comparison: Err(ReviewRefusal::Stale),
+        },
+    ]);
+    // Two fragments of the first file (steps A and B) and the refused second file.
+    assert_eq!(review.rows.len(), 3);
+    assert_eq!(
+        review.summary(),
+        Some(ReviewSummary {
+            files: 2,
+            removed: 1,
+            added: 2,
+            uncounted: 1,
+        })
+    );
+    assert_eq!(ReviewSnapshot::default().summary(), None);
+}

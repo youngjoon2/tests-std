@@ -1,10 +1,11 @@
 hbs-transcript 1
+! capture @EDIT_DIR@ "cwd":" "
 > {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}}
 < {"jsonrpc":"2.0","id":"rpc:1","result":{"protocolVersion":1,"agentCapabilities":{}}}
 > {"id":"rpc:2","jsonrpc":"2.0","method":"session/new","params":{"cwd":%EDIT_DIR%,"mcpServers":[{"name":"hbstudio-knowledge","command":%SERVER%,"args":["--snapshot",%SNAPSHOT%],"env":[]}]}}
 < {"jsonrpc":"2.0","id":"rpc:2","result":{"sessionId":"example"}}
 > {"id":"rpc:3","jsonrpc":"2.0","method":"session/prompt","params":{"sessionId":"example","prompt":[{"type":"text","text":"review"}]}}
-< {"jsonrpc":"2.0","id":81,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"edit","kind":"edit"},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"}]}}
+< {"jsonrpc":"2.0","id":81,"method":"session/request_permission","params":{"sessionId":"example","toolCall":{"toolCallId":"edit","kind":"edit","locations":[{"path":"@EDIT_DIR@\\example.hbt"},{"path":"@EDIT_DIR@\\ecu_a.dut.toml"}]},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"}]}}
 > {"id":81,"jsonrpc":"2.0","result":{"outcome":{"outcome":"selected","optionId":"once"}}}
 < {"jsonrpc":"2.0","id":"rpc:3","result":{"stopReason":"end_turn"}}
 ! hold

@@ -18,7 +18,7 @@ fn history(folder: &str) -> HistoryState {
             "Record size unavailable",
             "기록 크기 없음"
         )),
-        started_utc: "20260101T000000Z".into(),
+        started_utc: Some("20260101T000000Z".into()),
         target: None,
         refusal: None,
         source: None,

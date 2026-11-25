@@ -179,7 +179,48 @@ fn risk(kind: ImpactKind) -> Caption {
         ),
     }
 }
+/// What the review proposes, counted for the change summary bar above the input (ux 8.1,
+/// FR-UXB-17): the files that have a proposed change, the lines the compared fragments
+/// remove and add, and the files whose change could not be compared, whose lines are not
+/// counted (a count of 0 would claim they change nothing).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReviewSummary {
+    pub files: usize,
+    pub removed: usize,
+    pub added: usize,
+    pub uncounted: usize,
+}
 impl ReviewSnapshot {
+    /// The counts of [`ReviewSummary`] over the review's rows, or `None` when it proposes
+    /// nothing. It reads each row's comparison ([`Self::changes`]), so a view computes it off
+    /// the render.
+    pub fn summary(&self) -> Option<ReviewSummary> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let mut files = std::collections::BTreeSet::new();
+        let mut uncounted = std::collections::BTreeSet::new();
+        let mut summary = ReviewSummary::default();
+        for (index, row) in self.rows.iter().enumerate() {
+            files.insert(row.file);
+            match self.changes(index) {
+                Some(changes) => {
+                    for line in changes.lines.iter() {
+                        match line.side {
+                            DiffSide::Removed => summary.removed += 1,
+                            DiffSide::Added => summary.added += 1,
+                        }
+                    }
+                }
+                None => {
+                    uncounted.insert(row.file);
+                }
+            }
+        }
+        summary.files = files.len();
+        summary.uncounted = uncounted.len();
+        Some(summary)
+    }
     /// The line by line comparison of `row` (FR-UXB-17): `None` for a row without a fragment
     /// (a refused file) or whose file has no comparison. It reads the row's fragment in the
     /// documents the review holds; a view computes it off the render.
