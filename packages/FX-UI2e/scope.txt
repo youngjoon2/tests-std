@@ -1,5 +1,5 @@
 # FX-UI2e: the rest of the run and results screens (FR judgment 96)
-base PENDING
+base 3b029f90daa8e05b6b1b347a75170208470feb86
 path crates/hbs_runs/**
 path crates/hbs_view_results/**
 path crates/hbs_view_run/src/**
