@@ -41,6 +41,13 @@
 3. **입력 다이제스트.** GUI와 엔진이 각자 계획을 만들어 입력 다이제스트를 견주는 규칙(설계 16장 프로세스와 통로)은 여러 파일과 이미지에도 그대로다.
 4. **벤치 실행.** 이 꾸러미의 입력은 시뮬레이션과 벤치 실행에 같이 쓰인다. 다만 실제 속도는 시뮬레이션에만 있다. 벤치 실행의 무장과 가드는 바꾸지 않는다.
 
+## 함께 고칠 결함 하나 (시험의 질)
+
+`crates/hbstudio/tests/run/stage_five.rs`의 `losing_control_at_a_breakpoint_preserves_the_recorded_cause`가 때에 기댄다.
+- 실패 방식: main 1767816d의 전체 gate에서 이 시험이 `assertion failed: matches!(outcome.cause, EndCause::ControlLost(reason) if reason.as_str()=="heartbeat_expired")`로 실패했다. 같은 트리의 `--no-fail-fast` 시험과 다시 돌린 전체 gate에서는 통과했다. 다른 빌드로 PC가 바쁠 때 흔들린다.
+- 기대: 같은 동작(전경 심장박동을 멈추면 실제 엔진이 스스로 제어 상실을 보고하고 원인이 `heartbeat_expired`로 기록됨)을 늘 같은 결과로 보는 시험이다(AGENTS 12절). 실패할 때 받은 원인을 메시지에 보인다. 동작은 바꾸지 않는다. 원인이 다른 것으로 나오는 길이 제품에 있다면 그것을 보고한다.
+- `fixtures/README.md`는 고치지 않는다(공통 규칙 3절).
+
 ## 필독
 
 - `AGENTS.md`(경로는 절대 경로만. PowerShell의 .NET 호출은 현재 폴더가 main일 수 있다)

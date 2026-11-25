@@ -1,5 +1,5 @@
 # FX-START: the run settings' remaining inputs (wave 3: FR-UXB-25, FR-GAP-10 (2), FR-GAP-14, FR-FNB-27, D-28 screen)
-base PENDING
+base 1767816d4f56ebf3f06a3b0860172577e83b6a37
 path crates/hbs_wire/**
 path crates/hbs_cli/src/**
 path crates/hbs_cli/tests/**
@@ -28,3 +28,4 @@ protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 crate hbstudio
 crate hbs_simhost
+path crates/hbstudio/tests/run/stage_five.rs
