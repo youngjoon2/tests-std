@@ -640,7 +640,7 @@ impl Setup {
             let Some(after) = delay(&after) else {
                 return Ok(TwinReply::Rejected {
                     detail: format!(
-                        "`{}`의 지연은 0보다 크고 ns의 정수배여야 한다",
+                        "the delay of `{}` must be above zero and a whole number of ns",
                         entry.verb.as_str()
                     ),
                 });

@@ -50,13 +50,7 @@ pub fn quick_fix(
                 matches!(letter, '\u{a0}' | '\u{3000}').then_some(" ")
             })
         }
-        name if name == ScriptKind::QuoteNotAscii.as_str() => {
-            letters_outside_quotes(document, line()?, |letter| match letter {
-                '\u{201c}' | '\u{201d}' => Some("\""),
-                '\u{2018}' | '\u{2019}' => Some("'"),
-                _ => None,
-            })
-        }
+        name if name == ScriptKind::QuoteNotAscii.as_str() => curly_quotes(document, line()?),
         name if name == ScriptKind::UnitNotAscii.as_str() => unit_letters(document, diagnostic)?,
         name if name == ScriptKind::WindowNotAttached.as_str() => {
             window_one_level_deeper(document, script, line()?, unit)
@@ -135,8 +129,130 @@ fn letters_outside_quotes(
     patches
 }
 
-/// The unit of the finding with its letters outside ASCII spelled in ASCII: `µ` and `μ` as
-/// `u`, `Ω` and `Ω` as `ohm`, `℃` as `degC`. Any other letter outside ASCII has no fix.
+/// The curly quotes of one line that open or close a quoted stretch, each made the ASCII
+/// quote it stands for. The line is read as if every curly quote were that ASCII quote, so a
+/// pair changes together and a `#` between the two is a letter of the stretch, not the start
+/// of a comment: `text=“BOOT # OK”` becomes `text="BOOT # OK"`. Inside a stretch that an
+/// ASCII quote opened, a curly quote is a letter and stays. A title line has none.
+fn curly_quotes(document: &TextDocument, line: &Line) -> Vec<Patch> {
+    #[derive(Clone, Copy)]
+    enum At {
+        Code,
+        /// In a stretch; `curly` when a curly quote opened it.
+        Double {
+            curly: bool,
+        },
+        Single {
+            curly: bool,
+        },
+    }
+    let source = document.as_str();
+    let start = indentation(document, line).end;
+    let end = line.content.end;
+    let first_word = source[start..end].split(' ').next().unwrap_or_default();
+    if matches!(first_word, "test" | "about" | "step") {
+        return Vec::new();
+    }
+    let mut patches = Vec::new();
+    let mut at = At::Code;
+    let mut token_start = true;
+    let mut letters = source[start..end].char_indices().peekable();
+    while let Some((offset, letter)) = letters.next() {
+        let ascii = match letter {
+            '\u{201c}' | '\u{201d}' => Some("\""),
+            '\u{2018}' | '\u{2019}' => Some("'"),
+            _ => None,
+        };
+        let mut change = |text: &str| {
+            let from = start + offset;
+            patches.push(Patch {
+                range: ByteRange {
+                    start: from,
+                    end: from + letter.len_utf8(),
+                },
+                text: text.to_owned(),
+            });
+        };
+        at = match (at, letter, ascii) {
+            (At::Code, ' ', _) => At::Code,
+            (At::Code, '#', _) if token_start => break,
+            (At::Code, '"', _) => At::Double { curly: false },
+            (At::Code, '\'', _) => At::Single { curly: false },
+            (At::Code, _, Some(text)) => {
+                change(text);
+                if text == "\"" {
+                    At::Double { curly: true }
+                } else {
+                    At::Single { curly: true }
+                }
+            }
+            (At::Double { .. }, '\\', _) => {
+                letters.next();
+                at
+            }
+            (At::Double { .. }, '"', _) => At::Code,
+            (At::Double { curly: true }, _, Some("\"")) => {
+                change("\"");
+                At::Code
+            }
+            (At::Single { .. }, '\'', _) => {
+                if letters.next_if(|&(_, next)| next == '\'').is_some() {
+                    at
+                } else {
+                    At::Code
+                }
+            }
+            (At::Single { curly: true }, _, Some("'")) => {
+                change("'");
+                At::Code
+            }
+            _ => at,
+        };
+        token_start = matches!(at, At::Code) && letter == ' ';
+    }
+    patches
+}
+
+/// The ASCII spelling of one letter of a unit outside ASCII: `µ` and `μ` as `u`, `Ω` and
+/// `Ω` as `ohm`, `℃` as `degC`, the Kelvin sign as `K`, the full-width `％` as `%`, and the
+/// squared unit letters of the input methods (`㎃`, `㎷`, `㎳`, `㎑`, ...) that spell a unit
+/// of the product table of design 6.3 (`hbs_script.md` 24).
+fn unit_letter(letter: char) -> Option<&'static str> {
+    const SPELLED: [(char, &str); 24] = [
+        ('\u{b5}', "u"),
+        ('\u{3bc}', "u"),
+        ('\u{2126}', "ohm"),
+        ('\u{3a9}', "ohm"),
+        ('\u{2103}', "degC"),
+        ('\u{212a}', "K"),
+        ('\u{ff05}', "%"),
+        ('\u{3382}', "uA"),
+        ('\u{3383}', "mA"),
+        ('\u{3386}', "MB"),
+        ('\u{3390}', "Hz"),
+        ('\u{3391}', "kHz"),
+        ('\u{3392}', "MHz"),
+        ('\u{3393}', "GHz"),
+        ('\u{33b1}', "ns"),
+        ('\u{33b2}', "us"),
+        ('\u{33b3}', "ms"),
+        ('\u{33b6}', "uV"),
+        ('\u{33b7}', "mV"),
+        ('\u{33b8}', "kV"),
+        ('\u{33bd}', "mW"),
+        ('\u{33be}', "kW"),
+        ('\u{33c0}', "kohm"),
+        ('\u{33c1}', "Mohm"),
+    ];
+    SPELLED
+        .iter()
+        .find(|(of, _)| *of == letter)
+        .map(|(_, spelled)| *spelled)
+}
+
+/// The unit of the finding with its letters outside ASCII spelled in ASCII: the letters of
+/// [`unit_letter`], a full-width Latin letter as its ASCII letter, and `°C` as `degC`. Any
+/// other letter outside ASCII has no fix.
 fn unit_letters(
     document: &TextDocument,
     diagnostic: &Diagnostic,
@@ -145,13 +261,22 @@ fn unit_letters(
         .text(diagnostic.range)
         .ok_or(FixRefusal::NotOfThisDocument)?;
     let mut text = String::with_capacity(written.len());
-    for letter in written.chars() {
-        match letter {
-            '\u{b5}' | '\u{3bc}' => text.push('u'),
-            '\u{2126}' | '\u{3a9}' => text.push_str("ohm"),
-            '\u{2103}' => text.push_str("degC"),
-            _ if letter.is_ascii() => text.push(letter),
-            _ => return Err(FixRefusal::NoFix),
+    let mut letters = written.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let full_width = matches!(letter, '\u{ff21}'..='\u{ff3a}' | '\u{ff41}'..='\u{ff5a}');
+        if letter.is_ascii() {
+            text.push(letter);
+        } else if letter == '\u{b0}'
+            && letters
+                .next_if(|&next| matches!(next, 'C' | '\u{ff23}'))
+                .is_some()
+        {
+            text.push_str("degC");
+        } else if full_width {
+            let ascii = char::from_u32(u32::from(letter) - 0xfee0).ok_or(FixRefusal::NoFix)?;
+            text.push(ascii);
+        } else {
+            text.push_str(unit_letter(letter).ok_or(FixRefusal::NoFix)?);
         }
     }
     Ok(vec![Patch {

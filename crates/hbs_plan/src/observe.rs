@@ -529,7 +529,26 @@ impl<'a> Binder<'a> {
                 .reword(mark, message::needs_hold(&written, period));
         }
         for window in windows.iter() {
+            self.reversed(ctx, window);
             self.too_short(ctx, window, typical);
+        }
+    }
+
+    /// `window-reversed` on the `within` line of `window` (once) when its delay `D` can be
+    /// later than its length `T` (`within 2 s .. 1 s`): the interval `[d + D, d + T]` would
+    /// end before it starts (design 6.5). Each pair of the values a `for each` lists is looked
+    /// at; what a run fills in is not.
+    fn reversed(&mut self, ctx: &Ctx, window: &PlanWindow) {
+        let Some(delay) = &window.delay else {
+            return;
+        };
+        let delays = self.durations_of(delay);
+        let lengths = self.durations_of(&window.length);
+        let reversed = delays
+            .iter()
+            .any(|delay| lengths.iter().any(|length| delay.0 > length.0));
+        if reversed {
+            self.report(ctx, PlanKind::WindowReversed, window.source.range);
         }
     }
 

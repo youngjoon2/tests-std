@@ -589,6 +589,8 @@ struct Printer {
     first: Option<usize>,
     last: usize,
     indented: bool,
+    /// The depth of the current line.
+    depth: usize,
     comments: bool,
     /// The next token stands right after the last one, without a space.
     glue: bool,
@@ -893,21 +895,28 @@ impl Printer {
         }
     }
 
-    /// Starts a line at `depth`.
-    fn open(&mut self, depth: usize) {
-        let unit = match self.layout {
+    fn unit(&self) -> usize {
+        match self.layout {
             Layout::Spaced { unit, .. } => unit,
             Layout::Generated | Layout::Standard => 2,
-        };
-        self.text.push_str(&" ".repeat(unit * depth));
+        }
+    }
+
+    /// Starts a line at `depth`.
+    fn open(&mut self, depth: usize) {
+        self.text.push_str(&" ".repeat(self.unit() * depth));
         self.indented |= depth > 0;
+        self.depth = depth;
         self.first = None;
     }
 
     /// Ends a line; with `comments`, every third line that is not a title line gets a
-    /// trailing comment, and a blank line or a comment line at the start of a line follows now
-    /// and then. A title runs to the end of its line, and a line that starts with a title
-    /// keyword has no comment: a `step` without a title would take it as its title.
+    /// trailing comment, and a blank line or a comment line follows now and then. A title runs
+    /// to the end of its line, and a line that starts with a title keyword has no comment: a
+    /// `step` without a title would take it as its title. The comment line is one level deeper
+    /// than the line it follows, as deep as the next line can be: a comment line less deep
+    /// than the line after it could stand for that line's parent, and the line would have lost
+    /// it (`hbs_script.md` 4.2, rule 4).
     fn close(&mut self, title: bool, title_keyword: bool) -> ByteRange {
         let range = ByteRange {
             start: self.first.unwrap_or(self.text.len()),
@@ -920,6 +929,9 @@ impl Printer {
         self.line += 1;
         if self.comments && self.line.is_multiple_of(4) {
             if !self.line.is_multiple_of(8) {
+                self.text
+                    .push_str(&" ".repeat(self.unit() * (self.depth + 1)));
+                self.indented = true;
                 self.text.push_str("# between");
             }
             self.text.push_str(self.ending);
@@ -1329,6 +1341,7 @@ fn print_as(
         first: None,
         last: 0,
         indented: false,
+        depth: 0,
         comments,
         glue: false,
         layout,

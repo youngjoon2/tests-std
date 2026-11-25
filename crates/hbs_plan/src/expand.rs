@@ -280,6 +280,21 @@ impl<'a> Binder<'a> {
         }
     }
 
+    /// The group a `call` line of file `file` names in that file's name space, or the pack
+    /// group it names, without a finding: for the checks of a skipped test, whose lines are
+    /// not expanded (section 4.10, item 14). `dut.<name>` is not looked up here.
+    pub(crate) fn named_group(&mut self, file: usize, call: &'a Call) -> Option<Group<'a>> {
+        let written = call.name.value.as_str();
+        if written.starts_with("dut.") {
+            return None;
+        }
+        if !written.contains('.') {
+            let name = Name::new(written)?;
+            return self.visible(file, &name).ok().flatten();
+        }
+        self.pack_group(&call.name.value).map(|target| target.group)
+    }
+
     /// The group a `call` names (section 4.10, item 1): a name of the file's name space,
     /// `dut.<name>` in the procedure file of the run's profile (and of every listed profile of
     /// the test), `<pack>.<name>` a group command of the registry with its command file in
@@ -472,7 +487,9 @@ impl<'a> Binder<'a> {
             let line = self.units.get(ctx.file)?.number(node.line)?;
             let path = ctx.inside(ScopeSeg::Call(line)).path;
             let (step, source) = self.place(ctx.file, node, &path)?;
-            let windows = self.windows_under(ctx, node, WindowAnchor::Call, false, None);
+            // A code command declares no confirming reading: what it does is never confirmed
+            // (section 3.6), so a `never` under it is `stimulus-unconfirmed`.
+            let windows = self.windows_under(ctx, node, WindowAnchor::Call, true, None);
             return Some(PlanNode {
                 step,
                 source,
@@ -513,11 +530,18 @@ impl<'a> Binder<'a> {
         let inner_path = ctx.inside(ScopeSeg::Call(line)).path;
         let counter = self.new_counter();
         let mark = self.names.len();
+        // D-7: a procedure of the run's profile runs only with that profile. Its lines are not
+        // checked against the values of the other profiles of the `duts` line: each of them
+        // has a procedure file of its own (section 4.10, item 20).
+        let check = match target.origin {
+            CallOrigin::Procedure { .. } => Vec::new(),
+            _ => ctx.check.clone(),
+        };
         let inner = Ctx {
             file: target.group.file,
             path: inner_path.clone(),
             roles: Roles::Group(roles.clone()),
-            check: ctx.check.clone(),
+            check,
             in_step: ctx.in_step,
             loops: ctx.loops,
             calls: ctx.calls.iter().copied().chain([key]).collect(),
@@ -658,7 +682,8 @@ impl<'a> Binder<'a> {
                 step.nodes.iter().any(|inner| self.holds_unconfirmed(inner))
             }
             PlanNodeKind::Call(call) => {
-                call.nodes.iter().any(|inner| self.holds_unconfirmed(inner))
+                matches!(call.origin, CallOrigin::Code { .. })
+                    || call.nodes.iter().any(|inner| self.holds_unconfirmed(inner))
             }
             PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
                 nodes.iter().any(|inner| self.holds_unconfirmed(inner))
@@ -739,7 +764,7 @@ impl<'a> Binder<'a> {
                 continue;
             };
             if let Some((low, high)) = &param.range {
-                complete &= self.in_range(ctx, &bound, low, high);
+                complete &= self.in_range(ctx, &bound, &param.value_type, low, high);
             }
             values.push((name.clone(), bound.value, bound.known));
         }

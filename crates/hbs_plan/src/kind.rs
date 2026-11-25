@@ -152,6 +152,11 @@ pub enum PlanKind {
     RatioOfTemperature,
     /// A tolerance below zero.
     ToleranceBelowZero,
+    /// The title of a test is the `id` of another test of the file: `--test` with that name
+    /// would not tell the two apart (D-16).
+    TestNameAmbiguous,
+    /// A window `within D .. T` whose start `D` is later than its end `T`.
+    WindowReversed,
 }
 
 impl PlanKind {
@@ -226,6 +231,8 @@ impl PlanKind {
             PlanKind::TemperatureScales => "temperature-scales",
             PlanKind::RatioOfTemperature => "ratio-of-temperature",
             PlanKind::ToleranceBelowZero => "tolerance-below-zero",
+            PlanKind::TestNameAmbiguous => "test-name-ambiguous",
+            PlanKind::WindowReversed => "window-reversed",
         }
     }
 
@@ -301,7 +308,9 @@ impl PlanKind {
             | PlanKind::SourceMismatch
             | PlanKind::TemperatureScales
             | PlanKind::RatioOfTemperature
-            | PlanKind::ToleranceBelowZero => Severity::Error,
+            | PlanKind::ToleranceBelowZero
+            | PlanKind::TestNameAmbiguous
+            | PlanKind::WindowReversed => Severity::Error,
         }
     }
 
@@ -569,6 +578,14 @@ impl PlanKind {
             PlanKind::ToleranceBelowZero => {
                 Phrase::new("The tolerance is negative.", "허용 오차가 0보다 작다")
             }
+            PlanKind::TestNameAmbiguous => Phrase::new(
+                "Another test of this file has this name as its title or id. A run that selects tests by name could not tell the two apart.",
+                "이 파일의 다른 테스트가 이 이름을 제목이나 `id`로 쓴다. 이름으로 테스트를 고르는 실행은 둘을 가르지 못한다",
+            ),
+            PlanKind::WindowReversed => Phrase::new(
+                "The window starts after it ends: in within D .. T, D must not be later than T.",
+                "창이 끝보다 늦게 시작한다. `within D .. T`의 D는 T보다 늦지 않아야 한다",
+            ),
         }
     }
 }

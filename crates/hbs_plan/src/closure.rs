@@ -195,7 +195,9 @@ impl Walk<'_, '_> {
         lines: Vec<(LineId, String)>,
     ) -> Vec<(LineId, ImportTarget)> {
         let cut = || ImportTarget::Unreadable {
-            detail: format!("가져온 파일이 {MAX_CLOSURE_FILES}개를 넘어 읽지 않았다"),
+            // In English, as the reader's details of the other answers are (FR-FNA-28): the
+            // diagnostic puts it after its own sentence in both languages.
+            detail: format!("not read: the import closure holds at most {MAX_CLOSURE_FILES} files"),
         };
         let mut resolved = Vec::new();
         for (line, written) in lines {

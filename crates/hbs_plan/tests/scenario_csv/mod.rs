@@ -487,3 +487,68 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
         ]
     );
 }
+
+/// FR-VER-8 (`scenario-csv.md`: a refusal shows its reason and the original; a command
+/// without a map is unresolved): a refusal stands on the line that is its cause and names the
+/// cause, not the line again; the lines under it that would convert are not refused for it.
+/// Before, a test title that is no number refused every line under it and the `uses` line,
+/// each with the line as its detail, and an expectation the packs map to no CSV command was
+/// an unrepresentable structure.
+/// Catches: the refusal of a line handed down to the lines under it, a detail that repeats
+/// the line, the missing map taken for a structure.
+#[test]
+fn a_refusal_names_its_cause_on_the_line_that_is_its_cause() {
+    let standard = hbs_catalog::fixtures::std_registry();
+    let said = |text: &str, reg: &Registry| -> Vec<(usize, Reason)> {
+        let errors = convert(&doc(text), Format::Hbt, reg).unwrap_err();
+        for error in &errors {
+            assert_ne!(error.detail, error.original, "{error:?}");
+            assert_ne!(error.detail.trim(), error.original.trim(), "{error:?}");
+        }
+        errors
+            .iter()
+            .map(|error| (error.line, error.reason.clone()))
+            .collect()
+    };
+    // The welcome template's test, written here.
+    let welcome = "uses console uart\n\ntest Welcome banner\n  within 1 s\n    expect uart.line contains \"READY\"\n";
+    assert_eq!(
+        said(welcome, &standard),
+        [(3, Reason::Structure), (4, Reason::Structure)]
+    );
+    let errors = convert(&doc(welcome), Format::Hbt, &standard).unwrap_err();
+    assert!(
+        errors[0]
+            .label(hbs_schema::language::Language::English)
+            .contains("test title")
+    );
+    assert!(
+        errors[0]
+            .label(hbs_schema::language::Language::Korean)
+            .contains("테스트 제목")
+    );
+    assert_eq!(
+        said(
+            "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n",
+            &standard
+        ),
+        [(5, Reason::Unresolved)]
+    );
+    let reg = registry(false);
+    assert_eq!(
+        said("test Boot check\n  step 1\n    wait 12 ms\n", &reg),
+        [(1, Reason::Structure)]
+    );
+    assert_eq!(
+        said("test 1\n  step one\n    wait 12 ms\n", &reg),
+        [(2, Reason::Structure)]
+    );
+    assert!(
+        convert(
+            &doc("test 1\n  step 1\n    wait 12 ms\n"),
+            Format::Hbt,
+            &reg
+        )
+        .is_ok()
+    );
+}

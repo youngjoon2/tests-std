@@ -238,6 +238,16 @@ fn check_key(param: &ParamSchema, written: Option<&TreeValue>, units: &UnitTable
             };
         }
     };
+    // FR-FNA-23 (section 19.3: a default outside the range is refused, as the descriptor's
+    // parameters refuse it): the schema's default is no value it may fill in.
+    if let (Some(default), Some((low, high))) = (&default, &range)
+        && crate::value::range_fault(default, low, high).is_some()
+    {
+        return KeyState::SchemaFault {
+            part: SchemaPart::Default,
+            kind: CatalogKind::ValueType,
+        };
+    }
     let Some(written) = written else {
         return match default {
             Some(value) => KeyState::Filled { value },

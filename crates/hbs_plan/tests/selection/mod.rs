@@ -93,6 +93,8 @@ fn every_preflight_kind_has_its_spelling() {
         (PreflightKind::GroupNotOffered, "group-not-offered"),
         (PreflightKind::DriverNotEnabled, "driver-not-enabled"),
         (PreflightKind::CodeHostUnavailable, "code-host-unavailable"),
+        (PreflightKind::TestNameAmbiguous, "test-name-ambiguous"),
+        (PreflightKind::ModelRoleUnknown, "model-role-unknown"),
     ];
     for (kind, spelling) in table {
         assert_eq!(kind.as_str(), spelling, "{kind:?}");

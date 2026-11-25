@@ -305,6 +305,45 @@ fn dut_listed(profile: &DutProfile, path: &[&str]) -> Option<(Value, ValueType)>
     })
 }
 
+/// The values the listed profiles `check` (indices into `listed`) hold where `bound` reads
+/// the run's profile (`$dut.<path>`), each with its profile and of the type of the place: the
+/// values the limits and the declared ranges are held against for those profiles too
+/// (FR-FNA-13, design 6.7). A value a listed profile does not hold, or holds as another type,
+/// has its finding where the value is bound and is not here; a value that is not a `$dut`
+/// value has none.
+pub(crate) fn listed_values<'l>(
+    listed: &'l [Listed<'l>],
+    check: &[usize],
+    bound: &Bound,
+    place: &ValueType,
+) -> Vec<(&'l DutProfile, Value)> {
+    let PlanValue::Dut { path, .. } = &bound.value else {
+        return Vec::new();
+    };
+    let segments: Vec<&str> = path.split('.').collect();
+    check
+        .iter()
+        .filter_map(|index| match listed.get(*index) {
+            Some(Listed::Profile(input)) => dut_value(input.profile, &segments, place)
+                .ok()
+                .map(|value| (input.profile, value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The data of a finding about a listed profile's value: `Profile { profile, limit }`
+/// (section 4.12).
+pub(crate) fn profile_data(
+    profile: &DutProfile,
+    limit: Option<hbs_schema::LimitNote>,
+) -> DiagnosticData {
+    DiagnosticData::Profile {
+        profile: profile.name.clone(),
+        limit,
+    }
+}
+
 impl Binder<'_> {
     /// The written value of a line of `ctx` bound to the place's type, or `None` after its
     /// finding.
@@ -474,6 +513,20 @@ impl Binder<'_> {
             }
         };
         self.dut_missing(ctx, &segments, range, run);
+        // FR-FNA-13 (design 6.7: the static check of a `$dut.` value runs for every profile of
+        // the list): a listed profile's value of another type than the place is its finding,
+        // with the profile.
+        if self.dut.is_some() {
+            let listed = self.listed;
+            for index in &ctx.check {
+                let Some(Listed::Profile(input)) = listed.get(*index) else {
+                    continue;
+                };
+                if let Err(DutFault::Kind(kind)) = dut_value(input.profile, &segments, place) {
+                    self.report_with(ctx, kind, range, profile_data(input.profile, None));
+                }
+            }
+        }
         bound
     }
 

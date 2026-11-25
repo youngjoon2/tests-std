@@ -46,14 +46,20 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
                 .map(|(lang, s)| (*lang, s.to_string()));
         }
     }
+    // FR-VER-8: a refusal names its cause and stands on the line that is the cause; the lines
+    // under it are still looked at, so a line that would convert is not shown as refused.
     let mut previous = None;
+    let mut referenced = BTreeSet::new();
+    for n in &script.nodes {
+        roles_read(n, &mut referenced);
+    }
     for n in &script.nodes {
         w.structural_comment(n);
         match &n.kind {
             NodeKind::Version(v) if v.value == 1 => (),
             NodeKind::Uses(u) if u.needs.is_empty() => {
                 let TypeLookup::Found(kind) = reg.lookup(&u.type_name.value) else {
-                    w.reject(n, Reason::Unresolved);
+                    w.refuse(n, Reason::Unresolved, u.type_name.value.as_str().into());
                     continue;
                 };
                 if w.roles
@@ -63,42 +69,54 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
                     )
                     .is_some()
                 {
-                    w.reject(n, Reason::Conflict)
+                    w.refuse(
+                        n,
+                        Reason::Conflict,
+                        cause::role_twice(u.role.value.as_str()),
+                    )
                 }
             }
+            NodeKind::Uses(_) => w.refuse(n, Reason::Structure, cause::uses_needs()),
             NodeKind::Test(t) => {
-                let Some(tc) = ascending(&t.value, &mut previous) else {
-                    w.reject(n, Reason::Structure);
-                    continue;
+                let tc = match ascending(&t.value, &mut previous) {
+                    Some(tc) => tc,
+                    None => {
+                        w.refuse(n, Reason::Structure, cause::title(true));
+                        0
+                    }
                 };
                 if n.children.is_empty() {
-                    w.reject(n, Reason::Structure)
+                    w.refuse(n, Reason::Structure, cause::no_steps())
                 }
                 let mut last = None;
                 for step in &n.children {
                     w.structural_comment(step);
                     let NodeKind::Step(Some(title)) = &step.kind else {
-                        w.reject(step, Reason::Structure);
+                        w.refuse(step, Reason::Structure, cause::outside_step());
                         continue;
                     };
-                    let Some(slot) = ascending(&title.value, &mut last) else {
-                        w.reject(step, Reason::Structure);
-                        continue;
+                    let slot = match ascending(&title.value, &mut last) {
+                        Some(slot) => slot,
+                        None => {
+                            w.refuse(step, Reason::Structure, cause::title(false));
+                            0
+                        }
                     };
                     w.step(tc, slot, step);
                 }
                 w.holdings.finish_test(&mut w.errors);
             }
-            _ => w.reject(n, Reason::Structure),
+            _ => w.refuse(n, Reason::Structure, cause::no_form()),
         }
     }
     for (role, (_, line)) in std::mem::take(&mut w.roles) {
-        if !w.used.contains(&role) {
-            w.fail(line, Reason::Structure, "uses");
+        // A role a refused line reads has that line's refusal; the `uses` line is no cause.
+        if !w.used.contains(&role) && !referenced.contains(&role) {
+            w.fail(line, Reason::Structure, cause::unused_role(role.as_str()));
         }
     }
-    for (line, c) in std::mem::take(&mut w.comments) {
-        w.fail(line, Reason::Structure, c)
+    for (line, _) in std::mem::take(&mut w.comments) {
+        w.fail(line, Reason::Structure, cause::loose_comment())
     }
     if !w.errors.is_empty() {
         w.errors.sort_by_key(|e| e.line);
@@ -137,27 +155,22 @@ impl Writer<'_> {
             .unwrap_or("");
         self.errors.push(Refusal::new(line, original, why, msg))
     }
-    fn reject(&mut self, n: &Node, why: Reason) {
-        self.fail(
-            self.line(n.range.start),
-            why.clone(),
-            self.doc.text(n.range).unwrap_or(""),
-        );
-        for c in &n.children {
-            self.reject(c, why.clone())
-        }
+    /// A refusal on the line of `n` alone, with its cause: the lines under it are not
+    /// refused for it (FR-VER-8).
+    fn refuse(&mut self, n: &Node, why: Reason, cause: hbs_schema::language::LocalizedText) {
+        self.fail(self.line(n.range.start), why, cause);
     }
     fn step(&mut self, tc: u32, slot: u32, step: &Node) {
         if step.children.is_empty() {
-            self.reject(step, Reason::Structure);
+            self.refuse(step, Reason::Structure, cause::empty_step());
             return;
         }
         for n in &step.children {
             if let NodeKind::Within(w) = &n.kind {
                 self.structural_comment(n);
-                if w.full.is_none() || step.children.len() != 1 || n.children.len() != 1 {
-                    self.reject(n, Reason::Timing);
-                    continue;
+                let alone = w.full.is_some() && step.children.len() == 1 && n.children.len() == 1;
+                if !alone {
+                    self.refuse(n, Reason::Timing, cause::window_alone());
                 }
                 let ms = match values::duration(&w.length, self.reg) {
                     Ok(ms) => ms,
@@ -179,7 +192,9 @@ impl Writer<'_> {
                     }
                 };
                 if delay != 0 && delay != ms {
-                    self.reject(n, Reason::Timing);
+                    if alone {
+                        self.refuse(n, Reason::Timing, cause::window_delay());
+                    }
                     continue;
                 }
                 for c in &n.children {
@@ -238,7 +253,7 @@ impl Writer<'_> {
     }
     fn row(&mut self, tc: u32, slot: u32, n: &Node, window: Option<(u64, u64)>) {
         if !n.children.is_empty() {
-            self.reject(n, Reason::Structure);
+            self.refuse(n, Reason::Structure, cause::lines_under());
             return;
         }
         match self.description(n).and_then(|description| {
@@ -264,12 +279,7 @@ impl Writer<'_> {
         n: &Node,
         window: Option<(u64, u64)>,
     ) -> Result<(String, String), Problem> {
-        let bad = || {
-            (
-                Reason::Structure,
-                self.doc.text(n.range).unwrap_or("").into(),
-            )
-        };
+        let bad = || (Reason::Structure, cause::no_form());
         match (&n.kind, window) {
             (NodeKind::Wait(v), None) => {
                 let ms = values::duration(v, self.reg)?;
@@ -312,8 +322,33 @@ impl Writer<'_> {
                     args,
                 } = &j.condition.left
                 else {
-                    return Err(bad());
+                    return Err((Reason::Structure, cause::expect_source()));
                 };
+                let (id, _) = self
+                    .roles
+                    .get(&role.value)
+                    .ok_or_else(|| (Reason::Unresolved, role.value.as_str().into()))?;
+                let device = self.reg.type_by_id(id).ok_or_else(bad)?;
+                let decl = device
+                    .reading(&reading.value)
+                    .ok_or_else(|| (Reason::Unresolved, reading.value.as_str().into()))?;
+                let kind = if decl.class == hbs_catalog::ReadingClass::Event {
+                    if delay != 0 {
+                        return Err((Reason::Timing, format!("{delay} ms").into()));
+                    }
+                    CsvKind::Event
+                } else {
+                    return Err((Reason::Timing, format!("{ms} ms").into()));
+                };
+                // A reading the packs map to no CSV command is unresolved, whatever its test:
+                // the missing map is the cause (FR-VER-8).
+                values::reverse_map(
+                    self.reg,
+                    kind,
+                    Some(id),
+                    role.value.as_str(),
+                    reading.value.as_str(),
+                )?;
                 let expected = match &j.condition.test {
                     ConditionTest::Occurs => None,
                     ConditionTest::InRange { low, high }
@@ -328,21 +363,7 @@ impl Writer<'_> {
                     {
                         Some(value)
                     }
-                    _ => return Err(bad()),
-                };
-                let (id, _) = self
-                    .roles
-                    .get(&role.value)
-                    .ok_or_else(|| (Reason::Unresolved, role.value.as_str().into()))?;
-                let device = self.reg.type_by_id(id).ok_or_else(bad)?;
-                let decl = device.reading(&reading.value).ok_or_else(bad)?;
-                let kind = if decl.class == hbs_catalog::ReadingClass::Event {
-                    if delay != 0 {
-                        return Err((Reason::Timing, format!("{delay} ms").into()));
-                    }
-                    CsvKind::Event
-                } else {
-                    return Err((Reason::Timing, format!("{ms} ms").into()));
+                    _ => return Err((Reason::Structure, cause::expect_test())),
                 };
                 self.member_row(kind, &role.value, &reading.value, args, None, expected)
             }
@@ -419,4 +440,131 @@ fn expected_name(map: &CsvCommand) -> Result<&Name, Problem> {
         .map(|(_, n)| n)
         .find(|n| n.as_str() == "expected")
         .ok_or_else(|| (Reason::Unresolved, "expected".into()))
+}
+
+/// The roles a line and the lines under it read or act on.
+fn roles_read(node: &Node, found: &mut BTreeSet<Name>) {
+    let operand = |operand: &Operand, found: &mut BTreeSet<Name>| {
+        if let Operand::Reading { role, .. } = operand {
+            found.insert(role.value.clone());
+        }
+    };
+    match &node.kind {
+        NodeKind::Action(action) => {
+            found.insert(action.role.value.clone());
+        }
+        NodeKind::Start(start) => {
+            found.insert(start.role.value.clone());
+        }
+        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+            operand(&judge.condition.left, found)
+        }
+        NodeKind::WaitUntil { condition, .. } | NodeKind::Watch { condition, .. } => {
+            operand(&condition.left, found)
+        }
+        NodeKind::Let { source, .. } => operand(source, found),
+        _ => {}
+    }
+    for child in &node.children {
+        roles_read(child, found);
+    }
+}
+
+/// The causes of the refusals of a conversion to CSV, in both languages (FR-VER-8): what makes
+/// the line one the six-column form cannot hold, not the line again.
+mod cause {
+    use hbs_schema::human_text;
+    use hbs_schema::language::LocalizedText;
+
+    pub(super) fn title(test: bool) -> LocalizedText {
+        if test {
+            human_text!(
+                "the test title is not a decimal number above the one before (it is the TC# column)",
+                "테스트 제목이 앞의 것보다 큰 10진 번호가 아님(TC# 열)"
+            )
+        } else {
+            human_text!(
+                "the step title is not a decimal number above the one before (it is the Sequence column)",
+                "step 제목이 앞의 것보다 큰 10진 번호가 아님(Sequence 열)"
+            )
+        }
+    }
+    pub(super) fn no_steps() -> LocalizedText {
+        human_text!(
+            "a test without steps has no CSV row",
+            "step이 없는 테스트에는 CSV 행이 없음"
+        )
+    }
+    pub(super) fn outside_step() -> LocalizedText {
+        human_text!(
+            "a line of a test outside a titled step has no CSV slot",
+            "제목 있는 step 밖의 테스트 줄에는 CSV 슬롯이 없음"
+        )
+    }
+    pub(super) fn empty_step() -> LocalizedText {
+        human_text!(
+            "a step without lines has no CSV row",
+            "줄이 없는 step에는 CSV 행이 없음"
+        )
+    }
+    pub(super) fn window_alone() -> LocalizedText {
+        human_text!(
+            "a window is a CSV slot only as the step's one line, with full and one line under it",
+            "창은 step의 유일한 줄이고 full이며 아래에 줄이 하나일 때만 CSV 슬롯이 됨"
+        )
+    }
+    pub(super) fn window_delay() -> LocalizedText {
+        human_text!(
+            "a window's delay other than zero or its length has no CSV time",
+            "0도 길이도 아닌 창의 지연에는 CSV 시간이 없음"
+        )
+    }
+    pub(super) fn lines_under() -> LocalizedText {
+        human_text!(
+            "a line with lines under it has no CSV row",
+            "아래에 줄이 있는 줄에는 CSV 행이 없음"
+        )
+    }
+    pub(super) fn no_form() -> LocalizedText {
+        human_text!(
+            "this kind of line has no CSV form",
+            "이 종류의 줄에는 CSV 꼴이 없음"
+        )
+    }
+    pub(super) fn expect_source() -> LocalizedText {
+        human_text!(
+            "a CSV expectation reads a reading of a role, without a field",
+            "CSV 기대는 필드 없이 역할의 읽기를 읽음"
+        )
+    }
+    pub(super) fn expect_test() -> LocalizedText {
+        human_text!(
+            "a CSV expectation is that the event occurs, equals a value, or lies in a range of one value",
+            "CSV 기대는 사건이 일어남, 값과 같음, 한 값의 범위뿐임"
+        )
+    }
+    pub(super) fn uses_needs() -> LocalizedText {
+        human_text!(
+            "a uses line with needs has no CSV form",
+            "needs가 있는 uses 줄에는 CSV 꼴이 없음"
+        )
+    }
+    pub(super) fn role_twice(role: &str) -> LocalizedText {
+        human_text!(
+            "the role {role} is declared twice",
+            "두 번 선언한 역할: {role}"
+        )
+    }
+    pub(super) fn unused_role(role: &str) -> LocalizedText {
+        human_text!(
+            "no line uses the role {role}, and CSV has no row for a uses line alone",
+            "쓰는 줄이 없는 역할: {role}. CSV에는 uses 줄만의 행이 없음"
+        )
+    }
+    pub(super) fn loose_comment() -> LocalizedText {
+        human_text!(
+            "a comment that is no description of a CSV row",
+            "CSV 행의 설명이 아닌 주석"
+        )
+    }
 }

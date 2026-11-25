@@ -141,6 +141,13 @@ pub(crate) fn raw_text(pieces: &Pieces, at: usize) -> Option<Spanned<String>> {
     }
 }
 
+/// Whether piece `at` is one closed `"..."` stretch, whole.
+pub(crate) fn is_text(pieces: &Pieces, at: usize) -> bool {
+    pieces.range(at).is_some_and(|range| {
+        matches!(pieces.quoted_in(range), [only] if only.closed && only.mark == Mark::Double && only.range == range)
+    })
+}
+
 /// The value of a `"..."` text: its escapes decoded (section 17.7). The first escape the
 /// format does not have is `escape-invalid`, with the range of that escape.
 fn text_value(source: &str, inner: ByteRange) -> Result<String, Fault> {

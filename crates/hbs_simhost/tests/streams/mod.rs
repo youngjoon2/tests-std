@@ -328,7 +328,7 @@ fn sixteen_requests_are_held_while_a_message_waits_and_the_seventeenth_ends_the_
         &ended.received[before..]
     );
     let error = format!(
-        "hbs-sim: 서빙 중에 전송이 끊김: more than 16 requests came while a stream message waited for credit; request {refused:?} is not taken\n"
+        "hbs-sim: The transport broke while serving · 서빙 중에 전송이 끊김: more than 16 requests came while a stream message waited for credit; request {refused:?} is not taken\n"
     );
     ended.stderr.assert_bytes(expected + &error);
 }

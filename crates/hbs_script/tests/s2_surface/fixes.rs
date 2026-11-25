@@ -138,6 +138,76 @@ fn letters_inside_quotes_and_comments_stay() {
     );
 }
 
+/// FR-FNA-30 (a): a pair of curly quotes changes together even when a `#` stands between
+/// them: the line is read as if the curly quotes were ASCII ones, so the `#` is a letter of
+/// the quoted stretch. Before, the `#` started a comment on the line as it was, and only the
+/// opening quote changed (`text="BOOT # OK”`, broken again).
+#[test]
+fn a_pair_of_curly_quotes_around_a_mark_changes_together() {
+    let text = "test t\n  uart.send_line text=\u{201c}BOOT # OK\u{201d}\n";
+    let after = fixed(text, "quote-not-ascii");
+    assert_eq!(after, "test t\n  uart.send_line text=\"BOOT # OK\"\n");
+    assert!(parse(&document_of(&after)).diagnostics.is_empty());
+    // Single curly quotes, an escaped quote inside a stretch a curly quote opened, and a
+    // comment after the pair.
+    assert_eq!(
+        fixed(
+            "test t\n  uart.send text=\u{2018}a # b\u{2019} x=\u{201c}c\\\"d\u{201d} # \u{201c}e\n",
+            "quote-not-ascii"
+        ),
+        "test t\n  uart.send text='a # b' x=\"c\\\"d\" # \u{201c}e\n"
+    );
+}
+
+/// FR-FNA-30 (b): the unit letters the input methods give, the squared units (`㎃`, `㎷`,
+/// `㎳`, `㎑`), `°C`, the Kelvin sign and the full-width letters, are spelled in ASCII.
+/// Before, only five letters had a fix and these were `NoFix`.
+#[test]
+fn the_unit_letters_of_the_input_methods_are_spelled_in_ascii() {
+    for (written, ascii) in [
+        ("5\u{3383}", "5mA"),
+        ("5\u{3382}", "5uA"),
+        ("12\u{33b7}", "12mV"),
+        ("12\u{33b6}", "12uV"),
+        ("12\u{33b8}", "12kV"),
+        ("3\u{33b3}", "3ms"),
+        ("3\u{33b2}", "3us"),
+        ("3\u{33b1}", "3ns"),
+        ("8\u{3390}", "8Hz"),
+        ("8\u{3391}", "8kHz"),
+        ("8\u{3392}", "8MHz"),
+        ("8\u{3393}", "8GHz"),
+        ("2\u{33bd}", "2mW"),
+        ("2\u{33be}", "2kW"),
+        ("10\u{33c0}", "10kohm"),
+        ("10\u{33c1}", "10Mohm"),
+        ("4\u{3386}", "4MB"),
+        ("25\u{b0}C", "25degC"),
+        ("300\u{212a}", "300K"),
+        ("12\u{ff4d}\u{ff36}", "12mV"),
+        ("5\u{ff05}", "5%"),
+    ] {
+        let text = format!("test t\n  main.set x={written}\n");
+        assert_eq!(
+            fixed(&text, "unit-not-ascii"),
+            format!("test t\n  main.set x={ascii}\n"),
+            "{written}"
+        );
+    }
+    // `°` alone or before another letter, and a squared unit the product table does not
+    // spell (`㎹`, MV), have no fix.
+    for written in ["25\u{b0}F", "25\u{b0}", "1\u{33b9}"] {
+        let document = document_lf(&format!("test t\n  main.set x={written}\n"));
+        let script = parse(&document);
+        let finding = the_finding(&script, "unit-not-ascii");
+        assert_eq!(
+            quick_fix(&document, &script, finding),
+            Err(FixRefusal::NoFix),
+            "{written}"
+        );
+    }
+}
+
 /// `unit-not-ascii`: the five letters of the table, and no fix for any other.
 #[test]
 fn a_unit_is_spelled_in_ascii_or_has_no_fix() {

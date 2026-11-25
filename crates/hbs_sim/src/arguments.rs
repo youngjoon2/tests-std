@@ -15,7 +15,9 @@ use crate::expr::is_of_type;
 /// Why the arguments of a call of the verb or reading `member` are refused, or `None` when they
 /// fit (section 5.5, item 1): every argument names a parameter of the member once and holds a
 /// value of its type, and every parameter that is required or that the twin entry uses (`uses`)
-/// is given. A reading without parameters therefore takes no argument. The text is for people.
+/// is given. A reading without parameters therefore takes no argument. The text is for people;
+/// it is in English, the language of the details the host carries on the wire (`hbs_sim.md`
+/// 24: the words a person reads are `hbs.exe`'s), not one language inside another (FR-FNA-28).
 pub(crate) fn refusal(
     member: &Name,
     params: &[Param],
@@ -25,20 +27,20 @@ pub(crate) fn refusal(
     for (at, (arg, value)) in args.iter().enumerate() {
         let Some(param) = params.iter().find(|param| param.name == *arg) else {
             return Some(format!(
-                "`{}`는 `{}`의 인자가 아니다",
+                "`{}` is not a parameter of `{}`",
                 arg.as_str(),
                 member.as_str()
             ));
         };
         if args.iter().take(at).any(|(earlier, _)| earlier == arg) {
-            return Some(format!("인자 `{}`가 두 번 있다", arg.as_str()));
+            return Some(format!("the argument `{}` is given twice", arg.as_str()));
         }
         // The tables of sections 5.2 and 5.5: a quantity of its dimension, a word of its
         // list, or the value form of the type (an image is a path); a unit symbol has no value
         // in this world.
         if !is_of_type(value, &param.value_type) {
             return Some(format!(
-                "인자 `{}`의 값이 선언된 타입에 맞지 않는다",
+                "the value of the argument `{}` does not fit its declared type",
                 arg.as_str()
             ));
         }
@@ -46,7 +48,7 @@ pub(crate) fn refusal(
     for param in params {
         let needed = param.required || uses.contains(&param.name);
         if needed && args.iter().all(|(arg, _)| *arg != param.name) {
-            return Some(format!("인자 `{}`가 없다", param.name.as_str()));
+            return Some(format!("the argument `{}` is missing", param.name.as_str()));
         }
     }
     None
@@ -83,11 +85,78 @@ pub(crate) fn rating_refusal(
         };
         if above || below {
             return Ok(Some(format!(
-                "인자 `{}`가 쌍둥이의 정격 `{}` 밖이다",
+                "the argument `{}` is outside the twin's rating `{}`",
                 arg.as_str(),
                 kind.as_str()
             )));
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_catalog::Param;
+    use hbs_schema::{Name, Value, ValueType};
+
+    use super::refusal;
+
+    fn name(text: &str) -> Name {
+        match Name::new(text) {
+            Some(name) => name,
+            None => panic!("{text} is a name"),
+        }
+    }
+
+    /// FR-FNA-28: the twin's refusals are in one language, the English of the details the host
+    /// carries on the wire, with no Korean inside them. Before, each was Korean only and the
+    /// host put it inside its English `detail`.
+    /// Catches: a refusal text in another language than the host's detail.
+    #[test]
+    fn the_refusals_of_the_arguments_are_english() {
+        let param = |required: bool| Param {
+            name: name("level"),
+            value_type: ValueType::Int,
+            limit: None,
+            required,
+            default: None,
+            primary: false,
+            range: None,
+            filter: None,
+            help: None,
+        };
+        let member = name("set");
+        let texts = [
+            refusal(
+                &member,
+                &[param(true)],
+                &[],
+                &[(name("other"), Value::Int(1))],
+            ),
+            refusal(
+                &member,
+                &[param(true)],
+                &[],
+                &[
+                    (name("level"), Value::Int(1)),
+                    (name("level"), Value::Int(2)),
+                ],
+            ),
+            refusal(
+                &member,
+                &[param(true)],
+                &[],
+                &[(name("level"), Value::Bool(true))],
+            ),
+            refusal(&member, &[param(true)], &[], &[]),
+        ];
+        for text in texts {
+            let Some(text) = text else {
+                panic!("every case is refused");
+            };
+            assert!(text.is_ascii(), "{text}");
+            assert!(text.contains('`'), "{text}");
+        }
+        assert_eq!(refusal(&member, &[param(false)], &[], &[]), None);
+    }
 }

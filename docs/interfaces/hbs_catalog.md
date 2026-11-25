@@ -1275,7 +1275,7 @@ impl Registry {
 
 - `group`이 `group` 줄이 아니면 `NotAGroup`이다.
 - 그룹의 마디(그룹 줄과 그 아래 모든 줄) 가운데 줄이 `document`의 줄이 아닌 것이 있으면 `NotInDocument`다: 그 마디는 그 문서에서 읽지 않았다. 줄 번호를 지어내지 않는다. 다른 문서가 같은 줄 id를 우연히 가지면 이 확인은 그것을 알아보지 못한다: 마디를 읽은 문서를 주는 것은 부르는 쪽이다.
-- `param` 줄의 타입 낱말이 타입이 아니거나 범위나 기본값에 그 타입의 값이 없으면(참조 `$dut.…`, 허용 오차, 단위 없는 양, 레지스트리 표에 없는 단위. 24절의 16) 정의가 없고 `Param { line, diagnostic }`이다: `line`은 그 `param` 줄의 번호, `diagnostic`은 이 크레이트의 지적(`unit-unknown`이나 `value-type`, 심각도 `error`, 범위는 문서 안의 그 값)이다. `build`에서는 같은 지적이 그 명령 파일의 `Findings`에 든다(7). 첫 `param` 줄의 실패가 답이다.
+- `param` 줄의 타입 낱말이 타입이 아니거나 범위나 기본값에 그 타입의 값이 없으면(참조 `$dut.…`, 허용 오차, 단위 없는 양, 레지스트리 표에 없는 단위. 24절의 16. FR-FNA-15부터: 그 타입의 값이 아닌 값 — 다른 차원의 양, 열거에 없는 낱말, `int` 자리의 양, 표에 없는 단위 기호인 `unit` 값 — 은 `value-type`, 아래 끝이 위 끝보다 큰 범위는 그 범위 전체에 `range-order`, 범위 밖의 기본값은 그 값에 `value-type`) 정의가 없고 `Param { line, diagnostic }`이다: `line`은 그 `param` 줄의 번호, `diagnostic`은 이 크레이트의 지적(`unit-unknown`이나 `value-type`, 심각도 `error`, 범위는 문서 안의 그 값)이다. `build`에서는 같은 지적이 그 명령 파일의 `Findings`에 든다(7). 첫 `param` 줄의 실패가 답이다.
 - `params`: `param` 줄마다 하나, 차례대로. 이름, 타입 낱말의 값 타입(차원 낱말과 팩 차원은 `registry.units()`의 `dimension_named`, 타입 이름은 `ValueType::Role`), 범위, 기본값. `required`는 기본값이 없을 때 참이다. `limit`, `filter`, `help`는 `None`, `primary`는 거짓이다.
 - `help`: `about` 줄의 글. 없으면 `None`. `title`은 `None`이다.
 - `kind`는 `Group`, `needs_groups`는 비고, `timing`, `typical`, `poll_period`, `pair`는 `None`, `outputs`는 비었다.

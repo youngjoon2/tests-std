@@ -230,6 +230,72 @@ fn a_token_replacement_that_breaks_its_line_or_spans_lines_is_refused() {
     );
 }
 
+/// FR-FNA-29: a CR in the text of `ReplaceToken`, `AddArgument` or `InsertChild` is refused
+/// as `NotOneLine`, as `InsertRoot` already refuses it. Before, the three took it: `1\r` at
+/// the end of a line turned its ending into CRLF, and a CR inside a value became a letter no
+/// one sees.
+#[test]
+fn a_carriage_return_in_the_text_of_an_edit_is_refused() {
+    let document = document_lf("test t\n  main.on\n  main.set voltage=12V\n");
+    let at = "test t\n  main.on\n  main.set voltage=".len();
+    for text in ["12V\r", "1\r2V"] {
+        assert_eq!(
+            refused(
+                &document,
+                EditOp::ReplaceToken {
+                    range: range(at, at + 3),
+                    text: text.to_owned(),
+                }
+            ),
+            EditRefusal::NotOneLine,
+            "{text:?}"
+        );
+    }
+    for value in ["1\r", "1\r2"] {
+        assert_eq!(
+            refused(
+                &document,
+                EditOp::AddArgument {
+                    line: id(&document, 2),
+                    name: name("x"),
+                    value: value.to_owned(),
+                }
+            ),
+            EditRefusal::NotOneLine,
+            "{value:?}"
+        );
+    }
+    for text in ["main.off\r", "main.off x=1\r2"] {
+        assert_eq!(
+            refused(
+                &document,
+                EditOp::InsertChild {
+                    parent: id(&document, 1),
+                    at: ChildPlace::Last,
+                    text: text.to_owned(),
+                }
+            ),
+            EditRefusal::NotOneLine,
+            "{text:?}"
+        );
+    }
+    // Without the CR, the same edits are planned: the refusal is the CR's.
+    let plan = planned(
+        &document,
+        EditOp::AddArgument {
+            line: id(&document, 2),
+            name: name("x"),
+            value: "1".to_owned(),
+        },
+    );
+    applies(
+        &document,
+        &plan,
+        &[2],
+        "test t\n  main.on x=1\n  main.set voltage=12V\n",
+    );
+}
+
 /// `AddArgument` on a line with a trailing comment: ` name=value` after the last code token,
 /// before the space run of the comment (design 6.10).
 #[test]
@@ -763,17 +829,21 @@ const SWEEP_IN: &str = "\
 test Sweep
   for each v in 9 V, 12 V
     main.set voltage=$v limit=2A
-  # runs once, after the sweep
+      # runs once, after the sweep
     step Check
       expect main.output == on
   main.off
 ";
 
 /// `MoveBlock` of a `step` out of a `for each`: the moved lines are reindented, and the comment
-/// that stood above the step at another indentation stays behind and now belongs to the step
-/// (`reparented`).
+/// that stood above the step at another indentation stays behind; it belongs to no node before
+/// the move and after it, so nothing is `reparented`.
+///
+/// D-6 (FR-FNA-12): the comment can no longer stand at the loop's own indentation above the
+/// step. A comment less deep than the step, between it and the loop, stands for a parent the
+/// step lost: the step is `orphan-indent`, joins no block, and the move is refused.
 #[test]
-fn a_step_moved_out_of_a_loop_reports_the_comment_left_behind_as_reparented() {
+fn a_step_moved_out_of_a_loop_leaves_the_comment_behind() {
     let document = document_lf(SWEEP_IN);
     let script = parse(&document);
     assert!(script.diagnostics.is_empty(), "{:?}", script.diagnostics);
@@ -793,7 +863,7 @@ fn a_step_moved_out_of_a_loop_reports_the_comment_left_behind_as_reparented() {
         },
     );
     assert_eq!(plan.reindented, [id(&document, 5), id(&document, 6)]);
-    assert_eq!(plan.reparented, [id(&document, 4)]);
+    assert!(plan.reparented.is_empty(), "{:?}", plan.reparented);
     applies(
         &document,
         &plan,
@@ -802,11 +872,27 @@ fn a_step_moved_out_of_a_loop_reports_the_comment_left_behind_as_reparented() {
 test Sweep
   for each v in 9 V, 12 V
     main.set voltage=$v limit=2A
-  # runs once, after the sweep
+      # runs once, after the sweep
   step Check
     expect main.output == on
   main.off
 ",
+    );
+    let lost = SWEEP_IN.replace("      # runs", "  # runs");
+    let document = document_lf(&lost);
+    let script = parse(&document);
+    let kinds: Vec<&str> = script.diagnostics.iter().map(|d| d.kind.0).collect();
+    assert_eq!(kinds, ["orphan-indent"]);
+    assert_eq!(
+        refused(
+            &document,
+            EditOp::MoveBlock {
+                node: id(&document, 5),
+                parent: Some(id(&document, 1)),
+                before: Some(id(&document, 7)),
+            },
+        ),
+        EditRefusal::BrokenContext
     );
 }
 

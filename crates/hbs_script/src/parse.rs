@@ -126,9 +126,36 @@ impl Shape {
                 title,
             };
         }
+        Shape::code(source, start, end)
+    }
+
+    fn code(source: &str, start: usize, end: usize) -> Shape {
         let scan = Scan::read(source, start, end, true);
         let range = scan.code().unwrap_or(ByteRange { start, end: start });
         Shape::Code { range, scan }
+    }
+
+    /// Section 18.1: under a line that takes arguments, a line whose first token is a title
+    /// keyword is an argument line when, read as a line of code, its first piece is a name
+    /// and its second `=`: `step = 0.1V` (design 6.4, spaces around `=` are taken).
+    fn under(self, source: &str, takes_arguments: bool) -> Shape {
+        let Shape::Title { range, title, .. } = &self else {
+            return self;
+        };
+        if !takes_arguments {
+            return self;
+        }
+        let code = Shape::code(source, range.start, title.end);
+        let Shape::Code { scan, .. } = &code else {
+            return self;
+        };
+        let ranges = scan.pieces(source, None);
+        let pieces = Pieces {
+            source,
+            ranges: &ranges,
+            scan,
+        };
+        if pieces.argument_at(0) { code } else { self }
     }
 
     fn range(&self) -> ByteRange {
@@ -160,6 +187,9 @@ struct Reader<'d> {
     /// The comment lines so far whose indentation is spaces only: their line numbers, by the
     /// width of the indentation.
     comments: BTreeMap<usize, Vec<usize>>,
+    /// The number of the last line, a comment line or a node line, with a tab in its
+    /// indentation.
+    last_tab_line: Option<usize>,
 }
 
 impl<'d> Reader<'d> {
@@ -178,6 +208,7 @@ impl<'d> Reader<'d> {
             titles: BTreeSet::new(),
             ids: BTreeSet::new(),
             comments: BTreeMap::new(),
+            last_tab_line: None,
         }
     }
 
@@ -199,7 +230,14 @@ impl<'d> Reader<'d> {
         if self.unit.is_none() && width > 0 && spaces_only {
             self.unit = Some(width);
         }
-        if rest.starts_with('#') {
+        let comment = rest.starts_with('#');
+        if !spaces_only {
+            self.last_tab_line = Some(line.number);
+        }
+        if comment || !spaces_only {
+            self.close_from(indentation);
+        }
+        if comment {
             if spaces_only {
                 self.comments.entry(width).or_default().push(line.number);
             }
@@ -214,11 +252,13 @@ impl<'d> Reader<'d> {
     /// Section 4.2: the place of a node line, then its form.
     fn node_line(&mut self, line: &Line, indentation: &'d str, shape: Shape) {
         let range = shape.range();
-        // 1. A line under the binding head.
+        // 1. A line under the binding head: its indentation runs on from the head's, or it
+        // has a tab where the head has none, so that it may stand under the head.
         if let Some(binder) = &self.binder {
-            if indentation.starts_with(binder.indentation)
-                && indentation.len() > binder.indentation.len()
-            {
+            let deeper = indentation.starts_with(binder.indentation)
+                && indentation.len() > binder.indentation.len();
+            let unknown = indentation.contains('\t') && !binder.indentation.contains('\t');
+            if deeper || unknown {
                 let head = binder.node;
                 self.push(Some(head), line, range, NodeKind::Uninterpreted);
                 return;
@@ -251,7 +291,9 @@ impl<'d> Reader<'d> {
                 return;
             }
         };
-        // 4. The depth closes the deeper lines; the parent is the line one level up.
+        // 4. The depth closes the deeper lines; the parent is the line one level up. A comment
+        // line or a tab line may have closed it already (`close_from`): then the line has lost
+        // its parent and joins no block.
         self.chain.truncate(depth);
         if self.chain.len() < depth {
             let kind = if self.parent_became_a_comment(width - width / depth) {
@@ -264,6 +306,8 @@ impl<'d> Reader<'d> {
             return;
         }
         let parent = self.chain.last().copied();
+        let shape = shape.under(self.source, self.takes_arguments(parent));
+        let range = shape.range();
         // Section 17.10: a line this deep is broken and binds the lines under it. It does not
         // enter the chain, so that no line under it gets a known depth: the tree is at most
         // `MAX_DEPTH + 1` levels deep under the file.
@@ -297,16 +341,43 @@ impl<'d> Reader<'d> {
         self.binder = Some(Binder { indentation, node });
     }
 
+    /// Section 4.2, rule 4 (design 6.2: a line whose line above became a comment or broke has
+    /// lost its parent): a comment line, or a line with a tab in its indentation, closes the
+    /// open lines that are not deeper than it, as a line in its place would have. A line after
+    /// it that would have been the child of one of them has no parent. A tab counts as one unit
+    /// of width, the width the batch fix gives it (section 24).
+    fn close_from(&mut self, indentation: &str) {
+        let depth = match self.unit {
+            None if indentation.is_empty() => 0,
+            None => 1,
+            Some(unit) => {
+                let tabs = indentation.bytes().filter(|&byte| byte == b'\t').count();
+                (indentation.len() - tabs + tabs * unit).div_ceil(unit)
+            }
+        };
+        self.chain.truncate(depth);
+    }
+
     /// Section 4.3: between the deepest open line (or the start of the file) and this line
-    /// stands a comment line indented by exactly `width` spaces.
+    /// stands a comment line indented by exactly `width` spaces, or a line with a tab in its
+    /// indentation.
     fn parent_became_a_comment(&self, width: usize) -> bool {
         let after = self
             .chain
             .last()
             .map_or(0, |&node| self.pending[node].number);
-        self.comments.get(&width).is_some_and(|numbers| {
-            numbers.partition_point(|&number| number <= after) < numbers.len()
-        })
+        self.last_tab_line.is_some_and(|number| number > after)
+            || self.comments.get(&width).is_some_and(|numbers| {
+                numbers.partition_point(|&number| number <= after) < numbers.len()
+            })
+    }
+
+    /// Whether the parent is a line that takes argument lines (section 18.1).
+    fn takes_arguments(&self, parent: Option<usize>) -> bool {
+        matches!(
+            parent.map(|node| &self.pending[node].kind),
+            Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_))
+        )
     }
 
     /// Sections 18.1 and 19.1: the form of a line whose place is known. The conflict markers
@@ -334,10 +405,7 @@ impl<'d> Reader<'d> {
             return Err(found);
         }
         let plain = scan.pieces(self.source, None);
-        let takes_arguments = matches!(
-            parent_kind,
-            Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_))
-        );
+        let takes_arguments = self.takes_arguments(parent);
         let head = {
             let pieces = Pieces {
                 source: self.source,

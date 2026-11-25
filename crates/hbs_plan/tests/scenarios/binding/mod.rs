@@ -14,6 +14,7 @@ mod closure;
 mod completion;
 mod duts;
 mod expansion;
+mod fx_plan;
 mod properties;
 mod runs;
 mod scenarios;
