@@ -1,0 +1,52 @@
+hbs-register-values 1
+# Hand bytes of register quantities (contract 35, hbs_bench.md 32.3.1; FX-FMT, GEN-R-13).
+# A count is the value in the step's unit divided by the step; an s type writes it in two's
+# complement. The count is written most significant byte first, then lsw_first reverses the
+# 16-bit words and lsb_first swaps the two bytes of every word.
+# both|format|quantity|bytes     the quantity spells to the bytes and the bytes read back to it
+# send|format|quantity|bytes     a quantity in another unit of the dimension, converted exactly
+# refuse|format|quantity|cause   refused before any byte: range, step or unit
+# width|format|bytes             a reply of another width is refused
+both|reg(s16,msb_first,0.01 V)|12.34 V|04 d2
+both|reg(s16,msb_first,0.01 V)|-12.34 V|fb 2e
+both|reg(s16,msb_first,0.01 V)|327.67 V|7f ff
+both|reg(s16,msb_first,0.01 V)|-327.68 V|80 00
+both|reg(s16,msb_first,0.01 V)|0.00 V|00 00
+both|reg(s16,lsb_first,0.01 V)|12.34 V|d2 04
+both|reg(s16,lsb_first,0.01 V)|-12.34 V|2e fb
+both|reg(u16,msb_first,0.01 V)|655.35 V|ff ff
+both|reg(u16,msb_first,10 mV)|12340 mV|04 d2
+both|reg(s32,msb_first,msw_first,0.1 A)|123.4 A|00 00 04 d2
+both|reg(s32,msb_first,msw_first,0.1 A)|-123.4 A|ff ff fb 2e
+both|reg(s32,msb_first,msw_first,0.1 A)|100000.0 A|00 0f 42 40
+both|reg(s32,msb_first,msw_first,0.1 A)|214748364.7 A|7f ff ff ff
+both|reg(s32,msb_first,msw_first,0.1 A)|-214748364.8 A|80 00 00 00
+both|reg(s32,msb_first,lsw_first,0.1 A)|123.4 A|04 d2 00 00
+both|reg(s32,msb_first,lsw_first,0.1 A)|-123.4 A|fb 2e ff ff
+both|reg(s32,msb_first,lsw_first,0.1 A)|100000.0 A|42 40 00 0f
+both|reg(s32,lsb_first,msw_first,0.1 A)|100000.0 A|0f 00 40 42
+both|reg(s32,lsb_first,lsw_first,0.1 A)|100000.0 A|40 42 0f 00
+both|reg(u8,0.5 degC)|12.5 degC|19
+both|reg(s8,0.5 degC)|-1.0 degC|fe
+both|reg(s64,msb_first,msw_first,1 mV)|72623859790382856 mV|01 02 03 04 05 06 07 08
+both|reg(s64,msb_first,lsw_first,1 mV)|72623859790382856 mV|07 08 05 06 03 04 01 02
+both|reg(s64,lsb_first,msw_first,1 mV)|72623859790382856 mV|02 01 04 03 06 05 08 07
+both|reg(s64,lsb_first,lsw_first,1 mV)|72623859790382856 mV|08 07 06 05 04 03 02 01
+both|reg(s64,msb_first,msw_first,1 mV)|-1 mV|ff ff ff ff ff ff ff ff
+both|reg(u64,msb_first,msw_first,1 mV)|18446744073709551615 mV|ff ff ff ff ff ff ff ff
+send|reg(s16,msb_first,0.01 V)|1230 mV|00 7b
+send|reg(u16,msb_first,10 mV)|12.34 V|04 d2
+send|reg(s32,msb_first,lsw_first,0.1 A)|2500 mA|00 19 00 00
+refuse|reg(s16,msb_first,0.01 V)|327.68 V|range
+refuse|reg(s16,msb_first,0.01 V)|-327.69 V|range
+refuse|reg(u16,msb_first,0.01 V)|-0.01 V|range
+refuse|reg(u8,0.5 degC)|128.0 degC|range
+refuse|reg(s32,msb_first,msw_first,0.1 A)|214748364.8 A|range
+refuse|reg(u64,msb_first,msw_first,1 mV)|18446744073709551616 mV|range
+refuse|reg(s16,msb_first,0.01 V)|12.345 V|step
+refuse|reg(s16,msb_first,0.01 V)|1234 mV|step
+refuse|reg(s32,msb_first,lsw_first,0.1 A)|0.05 A|step
+refuse|reg(s16,msb_first,0.01 V)|1 A|unit
+width|reg(s16,msb_first,0.01 V)|04
+width|reg(s16,msb_first,0.01 V)|04 d2 00
+width|reg(s32,msb_first,lsw_first,0.1 A)|04 d2 00

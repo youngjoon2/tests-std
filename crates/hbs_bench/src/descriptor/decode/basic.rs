@@ -25,6 +25,7 @@ impl Reader<'_> {
                 "scpi" => FramingKind::Scpi,
                 "hex" => FramingKind::HexFrame,
                 "modbus_rtu" => FramingKind::ModbusRtu,
+                "modbus_tcp" => FramingKind::ModbusTcp,
                 _ => {
                     self.add(
                         DescriptorKind::WordUnknown,
@@ -98,6 +99,8 @@ impl Reader<'_> {
                 FramingKind::HexFrame | FramingKind::ModbusRtu => {
                     &["terminator", "opc", "error_drain"]
                 }
+                // TCP carries the frame's integrity; the MBAP header has no checksum.
+                FramingKind::ModbusTcp => &["terminator", "opc", "error_drain", "checksum"],
             };
             for key in forbidden {
                 if let Some(entry) = table.get(key) {

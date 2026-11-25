@@ -9,6 +9,7 @@ S3-C3a b의 계약이며 S3-N5a가 TCP와 Windows 시리얼의 플랫폼 열기�
 - 3단계 주소는 IPv4 TCP와 COM 번호다. 공개 듣기 함수, 장치 나열, USB 신원 주소 해석, HID, DLL 적재가 없다. TRACE32 적재는 5단계다. COM 제어선 읽기는 [ADR 0032](../adr/0032-stage-3-contract-decisions.md) D의 잠정 (b)에 따라 1부에 든다.
 - FFI는 `hbs_rpc`, `hbs_testkit`, `hbs_transport`에 허용된다. 장비 API와 `std::net`은 `hbs_transport`와 `hbs_testkit`(루프백)뿐이다(Step 0 F-8의 고친 문장). 실제 시험 허용 범위는 꾸러미 지시를 따른다. C3a b는 TCP도 쓰지 않는다.
 - 비동기 런타임, 재연결, 실패한 명령의 재전송, 설정 읽기, 환경 변수, 대체 경로가 없다. 스레드에서 막아 부르는 작은 표면이다. 열기의 `open_effects`를 더 안전한 것으로 바꾸어 주장하지 않는다.
+- 기술 파일 프레이밍 `modbus_tcp`([hbs_bench.md](hbs_bench.md) 32.5.1)도 이 크레이트의 TCP 채널을 그대로 쓴다. MBAP 머리, 트랜잭션 번호, 답의 길이는 드라이버의 몫이며 이 크레이트에 새 표면이나 기본 포트는 없다(주소의 포트는 늘 명시한 값이다).
 
 ## 2. 공개 표면
 

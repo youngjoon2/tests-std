@@ -32,12 +32,49 @@ fn write_parts(template: &Template) -> String {
                 F::SlcanOctets => format!("{{{}:slcan_octets}}", name.as_str()),
                 F::Word => format!("{{{}:word}}", name.as_str()),
                 F::Hex { width } => format!("{{{}:hex({width})}}", name.as_str()),
-                F::Decimal { precision, unit } => {
+                F::Decimal {
+                    precision,
+                    unit,
+                    register: None,
+                } => {
                     format!("{{{}:dec({precision},{})}}", name.as_str(), unit.symbol)
                 }
+                F::Decimal {
+                    unit,
+                    register: Some(register),
+                    ..
+                } => format!(
+                    "{{{}:reg({})}}",
+                    name.as_str(),
+                    write_register(register, &unit.symbol)
+                ),
             },
         })
         .collect()
+}
+
+/// The documented argument order: type, byte order, word order, step.
+fn write_register(register: &hbs_bench::template::Register, symbol: &str) -> String {
+    use hbs_bench::template::{Order, RegisterWidth};
+    let bits = match register.width {
+        RegisterWidth::Bits8 => 8,
+        RegisterWidth::Bits16 => 16,
+        RegisterWidth::Bits32 => 32,
+        RegisterWidth::Bits64 => 64,
+    };
+    let mut parts = vec![format!("{}{bits}", if register.signed { 's' } else { 'u' })];
+    match register.byte_order {
+        Some(Order::MostSignificantFirst) => parts.push("msb_first".into()),
+        Some(Order::LeastSignificantFirst) => parts.push("lsb_first".into()),
+        None => {}
+    }
+    match register.word_order {
+        Some(Order::MostSignificantFirst) => parts.push("msw_first".into()),
+        Some(Order::LeastSignificantFirst) => parts.push("lsw_first".into()),
+        None => {}
+    }
+    parts.push(format!("{} {symbol}", register.step));
+    parts.join(",")
 }
 
 fn source() -> impl Strategy<Value = String> {
@@ -65,6 +102,10 @@ fn source() -> impl Strategy<Value = String> {
         "{v:slcan_data}",
         "{v:slcan_dlc}",
         "{v:slcan_octets}",
+        "{v:reg(s16,msb_first,0.01 V)}",
+        "{i:reg(s32,lsb_first,lsw_first,0.1 A)}",
+        "{t:reg(u8,0.5 degC)}",
+        "{e:reg(u64,msb_first,msw_first,10 mV)}",
     ])
     .prop_map(str::to_owned);
     prop::collection::vec(prop_oneof![literal, placeholder], 0..32).prop_map(|parts| parts.concat())

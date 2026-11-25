@@ -79,9 +79,22 @@ fn decimal(value: &Quantity, precision: u8, unit: &hbs_schema::Unit) -> Result<S
 
 pub fn spell(value: &Value, format: &ValueFormat) -> Result<String, String> {
     let text = match (format, value) {
-        (ValueFormat::Decimal { precision, unit }, Value::Quantity(value)) => {
-            decimal(value, *precision, unit)?
-        }
+        (
+            ValueFormat::Decimal {
+                precision,
+                unit,
+                register: None,
+            },
+            Value::Quantity(value),
+        ) => decimal(value, *precision, unit)?,
+        (
+            ValueFormat::Decimal {
+                unit,
+                register: Some(register),
+                ..
+            },
+            Value::Quantity(value),
+        ) => hex(&crate::register::spell(value, unit, register)?),
         (ValueFormat::Hex { width }, Value::Bytes(bytes))
             if bytes.len() * 2 == usize::from(*width) =>
         {
@@ -164,15 +177,18 @@ pub fn parse(
             .ok_or_else(|| "reply word is absent from the type".into());
     }
     let value = match (format, kind) {
-        (ValueFormat::Decimal { unit, .. }, ValueType::Quantity(dimension))
+        (ValueFormat::Decimal { unit, register, .. }, ValueType::Quantity(dimension))
             if &unit.dimension == dimension =>
         {
             if units.lookup(&unit.symbol) != Some(unit) {
                 return Err("reply unit is not declared".into());
             }
-            Value::Quantity(Quantity {
-                value: Decimal::parse(raw).map_err(|e| format!("decimal reply: {e:?}"))?,
-                unit: unit.clone(),
+            Value::Quantity(match register {
+                None => Quantity {
+                    value: Decimal::parse(raw).map_err(|e| format!("decimal reply: {e:?}"))?,
+                    unit: unit.clone(),
+                },
+                Some(register) => crate::register::read(&unhex(raw)?, unit, register)?,
             })
         }
         (ValueFormat::Hex { .. }, ValueType::Int) => {

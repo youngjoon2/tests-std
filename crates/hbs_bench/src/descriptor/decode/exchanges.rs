@@ -104,6 +104,15 @@ impl Reader<'_> {
             &["send", "reply", "map"]
         };
         self.keys(table, allowed, &["send"]);
+        if self.framing_kind == Some(FramingKind::ModbusTcp) && table.get("reply").is_none() {
+            // Every Modbus TCP request is answered; an undeclared reply would stay unread
+            // and the next exchange would meet it as late bytes.
+            self.add(
+                DescriptorKind::KeyMissing,
+                table.range,
+                "Modbus TCP answers every request; declare this verb's reply",
+            );
+        }
         let send = table
             .get("send")
             .and_then(|entry| self.template(&entry.value, TemplateContext::Send));

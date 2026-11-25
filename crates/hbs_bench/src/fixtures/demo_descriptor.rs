@@ -74,6 +74,7 @@ fn rpm() -> ValueFormat {
             dimension: Dimension::Pack(type_name("demo.rotation")),
             factor: decimal(1, 0),
         },
+        register: None,
     }
 }
 fn map(written: &str, value: &str, occurrence: usize, value_occurrence: usize) -> WordMap {

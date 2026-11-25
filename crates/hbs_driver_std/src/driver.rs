@@ -341,14 +341,17 @@ impl Device for Driver {
         let mut received = None;
         let result = (|| {
             let identity = if let Some(action) = identification {
-                let query = match output_report {
-                    Some(layout) => layout
-                        .output(&action.bytes)
-                        .map_err(|e| io::rejected(format!("HID identify request: {e:?}")))?,
-                    None => action.bytes.clone(),
+                let report = match output_report {
+                    Some(layout) => Some(
+                        layout
+                            .output(&action.bytes)
+                            .map_err(|e| io::rejected(format!("HID identify request: {e:?}")))?,
+                    ),
+                    None => None,
                 };
-                sent.push(format::hex(&query));
                 let answer = opened.handle.run(Work::Exchange(action), deadline, false)?;
+                // The bytes as written: a Modbus TCP request carries its transaction number.
+                sent.push(format::hex(report.as_deref().unwrap_or(&answer.sent)));
                 if answer.outcome != Outcome::Done {
                     return Err(DeviceError {
                         received: (!answer.raw.is_empty()).then_some(answer.raw),
@@ -374,7 +377,6 @@ impl Device for Driver {
                 None
             };
             if let Some(action) = normal_open {
-                sent.push(format::hex(&action.bytes));
                 let answer = opened
                     .handle
                     .run(Work::Exchange(action), deadline, false)
@@ -386,6 +388,7 @@ impl Device for Driver {
                         }
                         failure
                     })?;
+                sent.push(format::hex(&answer.sent));
                 if answer.outcome != Outcome::Done {
                     return Err(DeviceError {
                         received: Some(answer.raw),
