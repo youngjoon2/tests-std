@@ -430,7 +430,6 @@ pub(super) fn opened(
     bound: &super::execute::Bound,
     facts: &[hbs_link::reply::DeviceFacts],
     dut: &hbs_bench::DutProfile,
-    registry: &hbs_catalog::Registry,
     adapters: &[(hbs_schema::Name, hbs_wire::device::Initialized)],
 ) -> Result<(), CliError> {
     let session = &bound.session;
@@ -559,21 +558,15 @@ pub(super) fn opened(
                 let Some(role) = dut.roles.iter().find(|r| r.name == port.role) else {
                     continue;
                 };
-                let kind = bound
+                // Whether the endpoint protects the hardware of this role was decided where the
+                // role was bound, from its type's declarations (`Route::hardware`, judgment
+                // D-26). A role without its route is not known to be protected: software only.
+                let hardware = bound
                     .routes
                     .iter()
                     .find(|route| route.role == port.role)
-                    .and_then(|route| registry.type_by_id(&route.type_id))
-                    .ok_or_else(|| {
-                        error(hbs_schema::human_text!(
-                            "No device type of the opened role {}",
-                            "열린 역할 {}의 장비 타입 없음",
-                            port.role.as_str()
-                        ))
-                    })?;
-                if (role.feeds.is_some() || !role.limits.is_empty())
-                    && !protects_hardware(kind, &ep.groups, &device.declared_groups)
-                {
+                    .is_some_and(|route| route.hardware);
+                if (role.feeds.is_some() || !role.limits.is_empty()) && !hardware {
                     let rail = role
                         .feeds
                         .iter()

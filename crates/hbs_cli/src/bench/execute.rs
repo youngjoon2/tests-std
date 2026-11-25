@@ -23,6 +23,10 @@ pub(super) struct Route {
     pub opened: reply::Opened,
     pub type_id: hbs_schema::TypeId,
     pub per_channel: bool,
+    /// Whether the endpoint protects the hardware of this role: it reports a group its type
+    /// declares `protects = "hardware"` and the driver declares (judgment D-26,
+    /// [`super::observation::protects_hardware`]). The observation's software-only bound reads it.
+    pub hardware: bool,
 }
 
 pub(super) struct Bound {
@@ -731,6 +735,7 @@ fn bind(
                 "장비 타입 없음"
             ))
         })?;
+        let declared = &d.driver.groups;
         for wire in wiring.roles.iter().filter(|w| w.device == *name) {
             let channel = wire
                 .channel
@@ -753,6 +758,7 @@ fn bind(
                 type_id: kind.id.clone(),
                 opened,
                 per_channel: d.declaration.per_channel,
+                hardware: super::observation::protects_hardware(kind, &wire.groups, declared),
             });
             roles.push(OpenedRole {
                 endpoint: wire.endpoint.as_str().into(),
@@ -776,7 +782,6 @@ fn bind(
                 },
             )
             .map_err(CliError::Link)?;
-        let declared = &d.driver.groups;
         let readback = super::observation::arming_verbs(kind, declared, |g| {
             roles.iter().any(|r| r.groups.contains(g))
         })

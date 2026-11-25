@@ -3,6 +3,7 @@
 use super::*;
 mod callback_faults;
 mod debug_faults;
+mod declared_groups;
 mod dll_fault;
 mod exchange_faults;
 mod fx_bench;

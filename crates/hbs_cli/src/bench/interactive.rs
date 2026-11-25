@@ -180,7 +180,6 @@ fn connect(
         &bound,
         &facts,
         &selection.dut,
-        &selection.registry.snapshot.registry,
         &equipment.bounds,
     );
     let mut live = Live {

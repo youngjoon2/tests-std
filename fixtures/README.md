@@ -364,3 +364,15 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `cut-lines.csv`, `cut-lines.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 2), `[run]`의 `safety_requested` |
 | `stop-then-make-safe.run.jsonl` | 기록 판 3, LF | 같은 실행에서 `wait`(11행) 중 사람의 첫 정지(`stop`, 11행)와 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 온 "안전 상태로"의 `run_end`(`safety_requested`, 14행, `teardown`), 테스트를 떠남, 끝 안전화. 머리와 1~22행은 `cut-lines`와 같다 |
 | `stop-then-make-safe.csv`, `stop-then-make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`stop`(검사 2), `[run]`의 `stop; safety_requested` |
+
+### s7/d26 (FX-D26, 판정 99의 판단 D-26)
+
+벤치 호스트가 보호를 그룹 이름이 아니라 타입의 선언(`protects`)으로 고르는지 부르는 자리에서 보는 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/bench_run/interactive/declared_groups.rs`가 프로젝트 팩으로 복사해 허용하고, 루프백 재생 상대로 연결한다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `pack.toml` | UTF-8, LF | 프로젝트 팩 `example.guarded` 0.1.0: 타입 하나와 기술 파일 드라이버 `example.guarded`(TCP, 기술 파일 `psu.driver.toml`). 드라이버의 `groups`는 `["guard"]`이고, 시험의 둘째 경우가 `["protection"]`으로 바꾼다. 기술 파일은 시험이 아래 둘 가운데 그 그룹의 것을 `psu.driver.toml`로 복사한다(드라이버가 제공하지 않는 그룹의 멤버 템플릿은 팩 검사가 거부한다) |
+| `types/psu.type.toml` | 타입 파일 판 1, LF | `example.psu@1`(채널별): 안전 `off`, 레벨 `output`. 그룹 `guard`는 `protects = "hardware"`이고 `setpoint` 동작 `cap`(`confirmed_by = "guard_state"`). 그룹 `protection`은 선언이 없는 보통 그룹이고 `setpoint` 동작 `trim`(`confirmed_by = "trim_state"`). 쌍둥이는 완전성 규칙만 채운다 |
+| `guard.driver.toml` | 기술 파일, LF | 지어낸 ASCII 규약: `ID?`, `OFF`, `OUT?`, `CAP`. `cap`의 확인 읽기 `guard_state`는 선언하지 않는다(그래서 선언된 보호의 되읽기가 없다) |
+| `protection.driver.toml` | 기술 파일, LF | 같은 규약에서 `CAP` 대신 `TRIM`. `trim`의 확인 읽기 `trim_state`도 선언하지 않는다(이름으로 고르면 되읽기가 없는 보호가 된다) |
+| `rig.dut.toml` | UTF-8, LF | 역할 `main`(`example.psu`)이 레일 `vbat`을 댄다(그래서 하드웨어 보호가 없으면 소프트웨어 한계뿐 근거가 선다) |

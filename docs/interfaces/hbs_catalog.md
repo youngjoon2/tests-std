@@ -750,35 +750,6 @@ pub mod extract {
 
 **그룹** `[group.<g>]`: `title`, `help`, 그리고 뿌리와 같은 꼴의 `verb`, `reading`, `stream`. 멤버가 없는 그룹(능력 표지, `relay`의 `readback`)도 받는다. 그룹 안의 멤버는 그 그룹을 `group`으로 갖는다. 그룹이 지키는 것의 선언 `protects`, `armed`는 16.5.1절이다(FX-D26).
 
-#### 16.5.1 그룹이 지키는 것: `protects`, `armed` (FX-D26, FR 판정 99의 판단 D-26)
-
-엔진과 벤치 호스트는 하드웨어 보호와 계측기 워치독을 그룹 이름 글자로 알아보지 않는다(AGENTS 2절의 1, GEN-R-12). 그룹의 뜻은 그룹 표의 선언에서만 온다.
-
-| 키 | TOML | 필수 | 내용 |
-|---|---|---|---|
-| `protects` | 문자열 | 아니오 | `"hardware"`: 계측기 자체의 보호(OVP, OCP). `"watchdog"`: 계측기 워치독. 다른 글은 `value-type`(읽기의 `class`와 같은 꼴) |
-| `armed` | 표 | 아니오 | `protects = "watchdog"`인 그룹에서만 받는다. `{ reading, field, word }`, 셋 다 필수인 이름이다(`key-missing`, `name-invalid`, 그 밖의 키는 `key-unknown`). 워치독은 레벨 읽기 `reading`의 필드 `field`가 낱말 `word`일 때 무장되어 있다. `protects`가 없거나 `"hardware"`인 그룹에서는 `key-unknown`이다(그 표가 받지 않는 키, 26.3절의 `span`과 같은 꼴). `protects`에 진단이 있으면 보지 않는다(5.1절의 원칙 3) |
-
-- **이름 참조**(16.10절의 표에 더한 행): `armed.reading`은 그 타입의 레벨 읽기다(뿌리와 그룹 어디의 읽기든, `member-unknown`). `armed.field`는 그 읽기의 필드다(`field-unknown`). `armed.word`는 그 필드의 `values` 낱말이고 그 필드의 `not_known` 낱말이 아니다(`word-unknown`: 모름을 뜻하는 낱말은 무장을 뜻할 수 없다. 열거가 아닌 필드도 무장을 뜻하는 낱말이 없어 같은 종류다). 진단 종류는 새로 없다. 참조가 가리키는 자리가 쓴 대로 깨졌거나 그 읽기가 복호되지 않았으면 보지 않는다(원칙 3).
-- **선언이 없는 그룹은 보통 그룹이다.** 이름이 `protection`이나 `watchdog`이어도 같다. 다른 이름의 그룹도 선언하면 보호 그룹이다.
-- `protects = "watchdog"`이고 `armed`가 없는 그룹은 복호된다(값 `armed: None`). 무장 여부를 모르는 것이고, 무장이 그 이유로 거부한다(`hbs_engine.md` 17.15.1절).
-
-**모델**(진짜 본문, 표지 없음):
-
-```rust
-pub struct DeviceType { /* 16.1절과 26절의 멤버 */ pub protections: Vec<GroupProtection> }
-pub struct GroupProtection { pub group: Name, pub protects: Protects }
-pub enum Protects { Hardware, Watchdog { armed: Option<WatchdogArmed> } }
-pub struct WatchdogArmed { pub reading: Name, pub field: Name, pub word: Name }
-impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
-```
-
-- 파생 trait은 `Clone, Debug, PartialEq, Eq`다. 불변식(`decode_type`이 낸 값에서): `protections`는 선언한 그룹마다 하나, 그룹의 파일 차례이고, 그 그룹은 `groups`에 있다. `armed`는 위의 참조 규칙을 지킨다. `protects(g)`는 선언한 그룹이면 그 선언, 보통 그룹과 타입에 없는 이름이면 `None`이다.
-- **모양 바뀜(W-3).** `DeviceType`에 멤버 하나를 더했다. `groups`의 모양(`Vec<Name>`)은 그대로다: 그것을 읽는 하류(계획, 작업공간, 시뮬레이터, 드라이버, 링크)가 많아서 멤버를 따로 두었다. `DeviceType`의 구조체 글자는 이 크레이트(복호기, fixture, 시험)와 `hbs_wire`의 지식 정적 입력 복원에만 있어 함께 고쳤다(`hbs_wire.md`의 「지식 정적 입력의 보호 선언」). 빌더(`fixtures::device_type`)와 손 fixture는 "선언 없음"(빈 목록)으로 채운다.
-- **읽는 곳.** 엔진의 무장(무장할 동작, 하드웨어와 워치독의 구별, 무장 상태의 되읽기), 가드의 무장 입구, 세션의 kick 용량(`hbs_engine.md` 17.15.1절), 벤치 호스트의 보호 되읽기 여부와 "소프트웨어 한계뿐" 근거(`hbs_cli.md`의 「벤치 호스트의 보호 선언」), 지식 정적 입력. 그룹 이름 글자로 고르는 곳은 남지 않았다.
-- **fixture.** `fixtures::product_supply_v1()`은 제품이 싣는 std 0.6.0의 `supply@1`이다: 동결 supply(`std_supply_v1()`)에 두 그룹의 선언을 더한 손 값(17.5절). `TEXT_PRODUCT_SUPPLY`(`packs/std/types/supply.type.toml`), `digest_product_supply()`(손 계산), `std_registry_declared()`(동결 std 레지스트리에서 supply만 그 값으로 바꾼 것: 엔진의 무장 시험이 쓴다), `std_registry_with_supply(타입)`(같은 자리에 다른 supply 값, 제품 팩 안). `std_supply_v1()`은 동결 0.3.0 파일의 값이라 `protections`가 비었다.
-- **시험.** `tests/protects`: 두 선언의 복호와 `protects`의 답(이름 `protection`, `watchdog`인 보통 그룹 포함), `armed` 없는 워치독, 두 키의 꼴(`value-type`, `key-unknown`, `key-missing`, `name-invalid`), 참조(`member-unknown`: 없는 읽기와 사건 읽기, `field-unknown`, `word-unknown`: 없는 낱말, 모름 낱말, 열거가 아닌 필드 둘), 뿌리 읽기의 `armed`, 실린 supply 파일이 동결 파일에 다섯 줄만 더했고 진단 없이 `product_supply_v1()`로 복호된다는 것, 그 다이제스트가 `fixtures/s7/csv/std.digests`의 줄이라는 것. `tests/properties`: 실린 supply 트리를 편집·제거·다른 타입으로 바꾼 트리에서도 성질이 지켜지고, 값의 불변식에 위의 선언 규칙을 더했다.
-
 **동작** `[verb.<v>]`, `[group.<g>.verb.<v>]`
 
 | 키 | TOML | 필수 | 내용 |
@@ -835,6 +806,35 @@ impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
 | `rule` | 표 배열 | `[[twin.rule]]` 하나마다 규칙: `when`(필수, 하나 이상), `set`, `emit`(둘 가운데 하나 이상) |
 
 쌍둥이 동작 표 `[twin.verb.<v>]`: `set`(필수, 비어도 된다), `put`(배열, 원소 `{ table, key, value }`), `emit`(표, 16.6절), `later`(배열, 원소 `{ after, set, emit }`, `after`는 필수). 쌍둥이 읽기 표는 4.2절 그대로이고, 그 읽기의 인자를 `{p}`로 쓸 수 있다.
+
+#### 16.5.1 그룹이 지키는 것: `protects`, `armed` (FX-D26, FR 판정 99의 판단 D-26)
+
+엔진과 벤치 호스트는 하드웨어 보호와 계측기 워치독을 그룹 이름 글자로 알아보지 않는다(AGENTS 2절의 1, GEN-R-12). 그룹의 뜻은 그룹 표의 선언에서만 온다.
+
+| 키 | TOML | 필수 | 내용 |
+|---|---|---|---|
+| `protects` | 문자열 | 아니오 | `"hardware"`: 계측기 자체의 보호(OVP, OCP). `"watchdog"`: 계측기 워치독. 다른 글은 `value-type`(읽기의 `class`와 같은 꼴) |
+| `armed` | 표 | 아니오 | `protects = "watchdog"`인 그룹에서만 받는다. `{ reading, field, word }`, 셋 다 필수인 이름이다(`key-missing`, `name-invalid`, 그 밖의 키는 `key-unknown`). 워치독은 레벨 읽기 `reading`의 필드 `field`가 낱말 `word`일 때 무장되어 있다. `protects`가 없거나 `"hardware"`인 그룹에서는 `key-unknown`이다(그 표가 받지 않는 키, 26.3절의 `span`과 같은 꼴). `protects`에 진단이 있으면 보지 않는다(5.1절의 원칙 3) |
+
+- **이름 참조**(16.10절의 표에 더한 행): `armed.reading`은 그 타입의 레벨 읽기다(뿌리와 그룹 어디의 읽기든, `member-unknown`). `armed.field`는 그 읽기의 필드다(`field-unknown`). `armed.word`는 그 필드의 `values` 낱말이고 그 필드의 `not_known` 낱말이 아니다(`word-unknown`: 모름을 뜻하는 낱말은 무장을 뜻할 수 없다. 열거가 아닌 필드도 무장을 뜻하는 낱말이 없어 같은 종류다). 진단 종류는 새로 없다. 참조가 가리키는 자리가 쓴 대로 깨졌거나 그 읽기가 복호되지 않았으면 보지 않는다(원칙 3).
+- **선언이 없는 그룹은 보통 그룹이다.** 이름이 `protection`이나 `watchdog`이어도 같다. 다른 이름의 그룹도 선언하면 보호 그룹이다.
+- `protects = "watchdog"`이고 `armed`가 없는 그룹은 복호된다(값 `armed: None`). 무장 여부를 모르는 것이고, 무장이 그 이유로 거부한다(`hbs_engine.md` 17.15.1절).
+
+**모델**(진짜 본문, 표지 없음):
+
+```rust
+pub struct DeviceType { /* 16.1절과 26절의 멤버 */ pub protections: Vec<GroupProtection> }
+pub struct GroupProtection { pub group: Name, pub protects: Protects }
+pub enum Protects { Hardware, Watchdog { armed: Option<WatchdogArmed> } }
+pub struct WatchdogArmed { pub reading: Name, pub field: Name, pub word: Name }
+impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
+```
+
+- 파생 trait은 `Clone, Debug, PartialEq, Eq`다. 불변식(`decode_type`이 낸 값에서): `protections`는 선언한 그룹마다 하나, 그룹의 파일 차례이고, 그 그룹은 `groups`에 있다. `armed`는 위의 참조 규칙을 지킨다. `protects(g)`는 선언한 그룹이면 그 선언, 보통 그룹과 타입에 없는 이름이면 `None`이다.
+- **모양 바뀜(W-3).** `DeviceType`에 멤버 하나를 더했다. `groups`의 모양(`Vec<Name>`)은 그대로다: 그것을 읽는 하류(계획, 작업공간, 시뮬레이터, 드라이버, 링크)가 많아서 멤버를 따로 두었다. `DeviceType`의 구조체 글자는 이 크레이트(복호기, fixture, 시험)와 `hbs_wire`의 지식 정적 입력 복원에만 있어 함께 고쳤다(`hbs_wire.md`의 「지식 정적 입력의 보호 선언」). 빌더(`fixtures::device_type`)와 손 fixture는 "선언 없음"(빈 목록)으로 채운다.
+- **읽는 곳.** 엔진의 무장(무장할 동작, 하드웨어와 워치독의 구별, 무장 상태의 되읽기), 가드의 무장 입구, 세션의 kick 용량(`hbs_engine.md` 17.15.1절), 벤치 호스트의 보호 되읽기 여부와 "소프트웨어 한계뿐" 근거(`hbs_cli.md`의 「벤치 호스트의 보호 선언」), 지식 정적 입력. 그룹 이름 글자로 고르는 곳은 남지 않았다.
+- **fixture.** `fixtures::product_supply_v1()`은 제품이 싣는 std 0.6.0의 `supply@1`이다: 동결 supply(`std_supply_v1()`)에 두 그룹의 선언을 더한 손 값(17.5절). `TEXT_PRODUCT_SUPPLY`(`packs/std/types/supply.type.toml`), `digest_product_supply()`(손 계산), `std_registry_declared()`(동결 std 레지스트리에서 supply만 그 값으로 바꾼 것: 엔진의 무장 시험이 쓴다), `std_registry_with_supply(타입)`(같은 자리에 다른 supply 값, 제품 팩 안). `std_supply_v1()`은 동결 0.3.0 파일의 값이라 `protections`가 비었다.
+- **시험.** `tests/protects`: 두 선언의 복호와 `protects`의 답(이름 `protection`, `watchdog`인 보통 그룹 포함), `armed` 없는 워치독, 두 키의 꼴(`value-type`, `key-unknown`, `key-missing`, `name-invalid`), 참조(`member-unknown`: 없는 읽기와 사건 읽기, `field-unknown`, `word-unknown`: 없는 낱말, 모름 낱말, 열거가 아닌 필드 둘), 뿌리 읽기의 `armed`, 실린 supply 파일이 동결 파일에 다섯 줄만 더했고 진단 없이 `product_supply_v1()`로 복호된다는 것, 그 다이제스트가 `fixtures/s7/csv/std.digests`의 줄이라는 것. `tests/properties`: 실린 supply 트리를 편집·제거·다른 타입으로 바꾼 트리에서도 성질이 지켜지고, 값의 불변식에 위의 선언 규칙을 더했다.
 
 ### 16.6 쌍둥이의 글 (4.4절을 넓힌다)
 

@@ -1,0 +1,15 @@
+id = "example.guarded"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "types/psu.type.toml", "psu.driver.toml"]
+
+[[type]]
+file = "types/psu.type.toml"
+
+[[driver]]
+id = "example.guarded"
+implements = ["example.psu@1"]
+groups = ["guard"]
+transports = ["tcp"]
+descriptor = "psu.driver.toml"

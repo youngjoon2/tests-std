@@ -205,6 +205,8 @@ fn perform(
             opened: binding.clone(),
             type_id: type_id("relay", 1),
             per_channel: true,
+            // The endpoint reports no group: no hardware protection (FX-D26, `Route::hardware`).
+            hardware: false,
         });
         host.bind_device(
             &name(label),
