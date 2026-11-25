@@ -216,7 +216,9 @@ fn read_record(
     let mut manual_intervention = false;
     let mut manual = Vec::new();
     let mut recorder = crate::debug::Recorder::default();
-    let folded = hbs_run_store::fold_run_with(folder, |event| {
+    // A last line cut without its LF ends the fold instead of failing it (judgment D-11): the
+    // whole lines before it are the result, which has no tail and so is incomplete.
+    let folded = hbs_run_store::fold_run_to_torn(folder, |event| {
         recorder.observe(event);
         match &event.body {
             EventBody::ControlLost(loss) => {
@@ -319,6 +321,11 @@ fn read_record(
         problems: problems.into(),
     };
     let walk = recorder.finish(folded.header.target, folded.header.clock);
+    let torn = folded.torn.map(|line| TornRecordLine {
+        path: folder.join("run.jsonl").into(),
+        number: line.number,
+        raw: line.raw.into(),
+    });
     let mut results = RunResults::new(
         Arc::new(folded.header),
         Arc::new(folded.result),
@@ -330,6 +337,7 @@ fn read_record(
     results.manual_intervention |= manual_intervention;
     results.manual = manual.into();
     results.walk = Some(walk);
+    results.torn = torn;
     Ok(Arc::new(results))
 }
 
@@ -341,20 +349,30 @@ fn history(out: Arc<Path>) -> HistoryState {
     {
         return HistoryState::Ready(Arc::from([]));
     }
-    match hbs_run_store::list_runs(&out) {
+    // A folder whose name is not a run folder's is one unreadable entry with its reason; the
+    // other runs stay listed (judgment D-12). Only a root that cannot be read fails the history.
+    match hbs_run_store::list_run_folders(&out) {
         Err(error) => HistoryState::Failed {
             out,
             detail: store_reason(&error),
         },
-        Ok(entries) => HistoryState::Ready(
-            entries
+        Ok(listed) => HistoryState::Ready(
+            listed
                 .into_iter()
-                .map(|entry| {
+                .map(|listed| {
+                    let entry = match listed {
+                        hbs_run_store::ListedRun::Run(entry) => entry,
+                        hbs_run_store::ListedRun::Unreadable { folder, error } => {
+                            return unlisted(folder, &error);
+                        }
+                    };
                     let mut target = None;
                     let mut source = None;
                     let mut refusal = None;
                     let mut head = None;
-                    let folded = hbs_run_store::fold_run_with(&entry.folder, |event| {
+                    // A torn last line leaves the whole lines before it: an incomplete record
+                    // (judgment D-11), not an unreadable one.
+                    let folded = hbs_run_store::fold_run_to_torn(&entry.folder, |event| {
                         if let EventBody::Header(header) = &event.body {
                             target = Some(header.target);
                             source = Some(event.source);
@@ -381,7 +399,7 @@ fn history(out: Arc<Path>) -> HistoryState {
                     RunEntry {
                         owned_bytes,
                         folder: entry.folder.into(),
-                        started_utc: entry.started_utc.into(),
+                        started_utc: Some(entry.started_utc.into()),
                         target,
                         refusal,
                         source,
@@ -392,6 +410,26 @@ fn history(out: Arc<Path>) -> HistoryState {
                 .collect::<Vec<_>>()
                 .into(),
         ),
+    }
+}
+/// The entry of a folder of the record folder that cannot be listed as a run folder (judgment
+/// D-12: its name is not a run folder's, or its kind could not be read): the store's reason,
+/// and nothing it would take a record to know. It has no start, no target, no source and no
+/// known size, and it is not a record Studio deletes ([`Runs::select_removal`] refuses it).
+fn unlisted(folder: std::path::PathBuf, error: &hbs_run_store::StoreError) -> RunEntry {
+    let detail = store_reason(error);
+    RunEntry {
+        owned_bytes: Err(detail.clone()),
+        folder: folder.as_path().into(),
+        started_utc: None,
+        target: None,
+        refusal: None,
+        source: None,
+        header: None,
+        state: EntryState::Unreadable(ResultsError::Read {
+            path: folder.into(),
+            detail,
+        }),
     }
 }
 impl Runs {
@@ -426,8 +464,14 @@ impl Runs {
                                     }
                                 }
                             }
+                            // The runs in their order, then the folders not listed as runs, as
+                            // the store lists them.
                             entries.sort_by(|a, b| {
-                                (&a.started_utc, &a.folder).cmp(&(&b.started_utc, &b.folder))
+                                (a.started_utc.is_none(), &a.started_utc, &a.folder).cmp(&(
+                                    b.started_utc.is_none(),
+                                    &b.started_utc,
+                                    &b.folder,
+                                ))
                             });
                             HistoryState::Ready(entries.into())
                         }

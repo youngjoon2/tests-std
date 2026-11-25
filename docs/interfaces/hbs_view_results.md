@@ -50,3 +50,9 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 - **시각(FR-UXB-26).** 증거의 창·측정 구간·가장 긴 간격·유지·장벽, 수동 조작 기록의 시각, 무장 거부의 시각, 기록 걷기의 시각은 `time_text`의 글이다(계약 36). 구간의 두 끝은 늦은 끝의 단위 하나로 쓴다: `기록 · 창 0.2..1 s · 가상`. 모르는 시작은 `알 수 없음`이다.
 - **원인 행에서 줄로(FR-GAP-7의 남은 몫).** 노드 오류와 가드 거부 행은 `ShownRecord::causes`(`CauseRowRecord`: 줄, 글, 파일, 연결 상태)다. 결과 행과 같은 줄 비교로 연결 상태를 얻고, 그 행에서 Enter(`ResultsView::go_to_cause`)는 결과 행과 같이 Navigator의 `request_line`에 그 줄을 넘긴다.
 - 시험: `tests/results/fx_ui2b.rs`, `src/words.rs`의 시험(`tests/results/words.rs`).
+
+### FX-UI2c · 찢긴 기록과 실행 아닌 폴더 (판정 96, 판단 D-11·D-12)
+
+- **찢긴 마지막 줄(D-11).** 마지막 줄이 찢긴 기록(계약 36의 `RunResults::torn_line`)을 열면 온전한 줄까지의 결과 행이 보이고, `기록 미완` 행 다음에 Warning 아이콘의 `찢긴 마지막 줄 · <경로> · <n>행 · <바이트 수>바이트 · <바이트>` / `Torn last line · <path> · line <n> · <count> bytes · <bytes>` 행이 온다. 같은 글이 `ShownRecord::notices`에도 있다. 바이트는 앞의 `TORN_SHOWN_BYTES`(96)바이트까지만 보인다. UTF-8이면 글로(제어 문자는 `\u{…}`), 아니면 16진으로 쓴다. 더 길면 `처음 96바이트 · …` / `first 96 bytes · …`다. 이력 행은 지금처럼 `기록 미완 · 종료 코드 <n>`이다.
+- **실행 아닌 폴더(D-12).** 이력에서 시작이 없는 항목(계약 36: 기록 폴더 안의 이름 꼴이 틀린 폴더)은 한 행이다: `기록 · 쓸 수 없음(<폴더>: 실행 기록 이름 오류 · <이름>)` / `Record · Unavailable (<folder>: Invalid run record name · <name>)`, Warning 아이콘. 시작·단계·원천·크기를 짓지 않는다. 나머지 실행 행은 그대로 보인다. 그 행을 고르면 그 이유를 알리고, 지우기는 모델이 그 이유로 거절한다.
+- 시험: `tests/results/fx_ui2c.rs`.

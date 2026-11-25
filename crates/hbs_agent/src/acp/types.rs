@@ -173,6 +173,9 @@ pub enum Denial {
     ScopeUnavailable,
     Execute,
     OutsideWorkspace,
+    /// An `edit`, `delete` or `move` request without a location: nothing shows that it stays
+    /// in the copy folder (FR-FNB-29).
+    NoLocation,
     PendingLimit,
 }
 #[derive(Clone, Debug)]

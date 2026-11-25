@@ -22,6 +22,7 @@ fn the_stage_3_directive_spellings_are_the_contract_s() {
         (peer::DIRECTIVE_ASIDE, "! aside"),
         (peer::DIRECTIVE_GRIP_FILE, "! grip file"),
         (peer::DIRECTIVE_GRIP_PORT, "! grip port"),
+        (peer::DIRECTIVE_CAPTURE, "! capture"),
     ];
     for (constant, written) in spellings {
         assert_eq!(constant, written);
@@ -204,6 +205,73 @@ fn aside_matches_only_initial_raw_bytes_and_never_releases_a_pending_reply() {
     }
 }
 
+/// Contract 47, section 17: `! capture` copies the bytes a received line holds between its
+/// opening and closing bytes into every later reply line, in place of its name, as received
+/// (the JSON escapes of a path stay escapes). The value is the first line's; the journal stays
+/// as received. A reply that names a capture before a line held it, and a line that holds the
+/// opening bytes without the closing ones, end the peer with `EXIT_CAPTURE` and write nothing
+/// of that reply. Catches a reply written with the name left in, a value taken from a later
+/// line, and a silent empty value.
+#[test]
+fn capture_writes_the_received_bytes_into_later_replies_and_refuses_an_early_name() {
+    if supervise(
+        "cases::directives::capture_writes_the_received_bytes_into_later_replies_and_refuses_an_early_name",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    assert_eq!(peer::EXIT_CAPTURE, 93);
+    let script = concat!(
+        "hbs-transcript 1 captured folder\n",
+        "! capture @DIR@ \"cwd\":\" \"\n",
+        "> new\n",
+        "< {\"seen\":1}\n",
+        "> prompt\n",
+        "< {\"where\":\"@DIR@\\\\a.hbt\",\"also\":\"@DIR@\"}\n",
+        "> again\n",
+        "< @DIR@\n",
+        "! exit 4\n",
+    );
+    let input = concat!(
+        "{\"cwd\":\"C:\\\\x\\\\edits\",\"also\":1}\n",
+        "{\"cwd\":\"C:\\\\later\"}\n",
+        "third\n",
+    );
+    let layout = Layout::new(script.as_bytes());
+    let result = layout.run(input.as_bytes());
+    assert_eq!(result.exit_code, Some(4));
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap(),
+        concat!(
+            "{\"seen\":1}\n",
+            "{\"where\":\"C:\\\\x\\\\edits\\\\a.hbt\",\"also\":\"C:\\\\x\\\\edits\"}\n",
+            "C:\\\\x\\\\edits\n",
+        )
+    );
+    assert!(result.stderr.is_empty());
+    assert_eq!(
+        layout.journal(),
+        [b"# arg --one\n".as_slice(), input.as_bytes()].concat()
+    );
+    layout.remove();
+    // Named before any received line held it: nothing of that reply is written.
+    let early = b"hbs-transcript 1\n! capture @DIR@ cwd= ;\n> first\n< before\n< use @DIR@\n";
+    let layout = Layout::new(early);
+    let result = layout.run(b"no folder here\n");
+    assert_eq!(result.exit_code, Some(peer::EXIT_CAPTURE.into()));
+    assert!(result.stdout.is_empty(), "{:?}", result.stdout);
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("capture @DIR@"), "{stderr}");
+    layout.remove();
+    // The opening bytes without the closing ones after them.
+    let layout = Layout::new(early);
+    let result = layout.run(b"cwd=C:\\x\n");
+    assert_eq!(result.exit_code, Some(peer::EXIT_CAPTURE.into()));
+    assert!(result.stdout.is_empty());
+    layout.remove();
+}
+
 #[test]
 fn each_extended_grammar_error_names_its_line_before_reading_or_gripping() {
     if supervise(
@@ -237,6 +305,11 @@ fn each_extended_grammar_error_names_its_line_before_reading_or_gripping() {
         ("! stall\n> x\n", 4),
         ("! linger\n< y\n", 4),
         ("! never\n", 3),
+        ("! capture a b\n", 3),
+        ("! capture a  b c\n", 3),
+        ("! capture a b c d\n", 3),
+        ("! capture name b c\n! capture am b c\n", 4),
+        ("> x\n! capture a b c\n", 4),
     ];
     for (tail, line) in cases {
         let script = format!("hbs-transcript 1\n! grip file held.port\n{tail}");

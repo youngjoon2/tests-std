@@ -363,21 +363,13 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
     assert!(drawn(&mut cx, "the newest note"));
 }
 
-/// FR-UXB-16: a permission card says what the tool is and what it acts on: its title, its
-/// kind and each location, then its call id. What the agent did not say is said to be unsaid.
-/// Catches a card of a bare `toolu_…` id.
-#[test]
-fn a_permission_card_shows_the_tool_title_kind_and_targets() {
-    let (mut app, model, panel, mut cx) = ready_panel();
-    model.update(&mut app, |m, cx| {
+/// The model's turn in the panel of `ready_panel`, with the hand ACP messages `messages` seen.
+fn observe(app: &mut TestAppContext, model: &gpui::Entity<Assist>, messages: &[String]) {
+    model.update(app, |m, cx| {
         let turn = m.begin_prompt("example".into(), cx).unwrap();
         let mut decoder = hbs_assist::acp::ReplayDecoder::new("example".into());
-        for request in [
-            include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned(),
-            include_str!("../../../fixtures/s6/acp/id-only-permission.json")
-                .replace("sample", "example"),
-        ] {
-            let event = decoder.event(&request).unwrap();
+        for message in messages {
+            let event = decoder.event(message).unwrap();
             m.observe_turn(
                 &turn,
                 &hbs_assist::acp::DisplayEvent::decode(Arc::new(event)),
@@ -385,28 +377,207 @@ fn a_permission_card_shows_the_tool_title_kind_and_targets() {
             );
         }
     });
-    cx.update(|w, cx| {
-        panel.update(cx, |_, cx| cx.notify());
-        w.refresh();
-    });
+}
+fn painted(cx: &mut VisualTestContext, panel: &gpui::Entity<ConversationPanel>) -> Vec<String> {
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
-    let drawn = panel.read_with(&cx, |p, _| p.painted_text());
+    panel.read_with(cx, |p, _| {
+        p.painted_text().iter().map(|t| t.to_string()).collect()
+    })
+}
+
+/// FR-UXB-16: a permission card says what the tool is and what it acts on: its title, its
+/// kind and each location, then its call id. What the agent did not say is said to be unsaid.
+/// Catches a card of a bare `toolu_…` id. The cards are rows of the history, so each is read
+/// where it is: the last at the history's end, the first from its start.
+#[test]
+fn a_permission_card_shows_the_tool_title_kind_and_targets() {
+    let (mut app, model, panel, mut cx) = ready_panel();
+    observe(
+        &mut app,
+        &model,
+        &[
+            include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned(),
+            include_str!("../../../fixtures/s6/acp/id-only-permission.json")
+                .replace("sample", "example"),
+        ],
+    );
+    let drawn = painted(&mut cx, &panel);
+    for line in [
+        "종류 · 에이전트가 알리지 않음",
+        "대상 · 에이전트가 알리지 않음",
+        "도구 호출 · example",
+    ] {
+        assert!(drawn.iter().any(|t| t == line), "{line}: {drawn:?}");
+    }
+    let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
+    cx.update(|w, cx| w.focus(&history, cx));
+    key(&mut cx, "home");
+    let drawn = painted(&mut cx, &panel);
     for line in [
         "Edit example.hbt",
         "종류 · edit",
         r"대상 · C:\EXAMPLE\copies\example.hbt",
         r"대상 · C:\EXAMPLE\copies\example.dut.toml",
         "도구 호출 · toolu_EXAMPLE",
-        "종류 · 에이전트가 알리지 않음",
-        "대상 · 에이전트가 알리지 않음",
-        "도구 호출 · example",
     ] {
+        assert!(drawn.iter().any(|t| t == line), "{line}: {drawn:?}");
+    }
+}
+
+/// ux 8.1 and FR-UXB-16 (its second part): a pending permission card is drawn in the history at
+/// its tool's place, right after the rows that report its tool call and before what came later,
+/// inside the history region; its choices are buttons there. Once decided, it leaves the
+/// history. Catches the card drawn under the history, apart from its tool.
+#[test]
+fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
+    let (mut app, model, panel, mut cx) = ready_panel();
+    observe(
+        &mut app,
+        &model,
+        &[
+            include_str!("../../../fixtures/s6/acp/titled-tool-call.json").to_owned(),
+            include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned(),
+        ],
+    );
+    note(&mut app, &model, "a later note".into());
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    // In the history's rows: after the tool's last row (its request), before the later note.
+    let lines = panel.read_with(&cx, |p, _| p.history.clone());
+    let is_text = |line: &HistoryLine, words: &str| matches!(line, HistoryLine::Text { text, .. } if text.as_ref() == words);
+    let request = lines
+        .iter()
+        .position(|l| is_text(l, "권한"))
+        .unwrap_or_else(|| panic!("no request row: {lines:?}"));
+    let card = lines
+        .iter()
+        .position(|l| matches!(l, HistoryLine::Card { .. }))
+        .unwrap_or_else(|| panic!("the card is not a row of the history: {lines:?}"));
+    let later = lines
+        .iter()
+        .position(|l| is_text(l, "a later note"))
+        .unwrap_or_else(|| panic!("no later row: {lines:?}"));
+    assert!(
+        is_text(&lines[request + 1], "Edit example.hbt") && card == request + 2 && card < later,
+        "{lines:?}"
+    );
+    assert!(
+        lines[card..later]
+            .iter()
+            .filter(|l| matches!(l, HistoryLine::Choice { .. }))
+            .count()
+            == 2
+    );
+    // Drawn inside the history region, above the later note.
+    let region = cx
+        .debug_bounds(HISTORY_SELECTOR)
+        .unwrap_or_else(|| panic!("the history region was not drawn"));
+    let kind = cx
+        .debug_bounds("text:종류 · edit")
+        .unwrap_or_else(|| panic!("the card's kind line was not drawn"));
+    let note = cx
+        .debug_bounds("text:a later note")
+        .unwrap_or_else(|| panic!("the later note was not drawn"));
+    assert!(
+        kind.top() >= region.top() && kind.bottom() <= region.bottom(),
+        "{kind:?} outside {region:?}"
+    );
+    assert!(kind.bottom() <= note.top(), "{kind:?} not above {note:?}");
+    // Its choices are buttons with the agent's names, in the history too.
+    let drawn = painted(&mut cx, &panel);
+    assert!(
+        drawn.iter().any(|t| t == "도구 호출 · toolu_EXAMPLE"),
+        "{drawn:?}"
+    );
+    for choice in ["text:Allow once", "text:Reject once"] {
+        let button = cx
+            .debug_bounds(choice)
+            .unwrap_or_else(|| panic!("{choice} was not drawn"));
         assert!(
-            drawn.iter().any(|t| t.as_ref() == line),
-            "{line}: {drawn:?}"
+            button.top() >= region.top() && button.bottom() <= region.bottom(),
+            "{choice}: {button:?} outside {region:?}"
         );
     }
+    // Decided, the card leaves the history; the request row stays as the record.
+    let token = model.read_with(&cx, |m, _| m.conversation().permissions[0].token);
+    model.update(&mut app, |m, cx| {
+        let turn = m.active_turn().unwrap();
+        assert!(m.decide(&turn, token, "a", cx).is_some());
+    });
+    cx.run_until_parked();
+    let lines = panel.read_with(&cx, |p, _| p.history.clone());
+    assert!(
+        !lines
+            .iter()
+            .any(|l| matches!(l, HistoryLine::Card { .. } | HistoryLine::Choice { .. })),
+        "{lines:?}"
+    );
+    assert!(lines.iter().any(|l| is_text(l, "권한")));
+}
+
+/// ux 8.1 and FR-UXB-17 (its third part): once a turn left proposed changes, the bar right
+/// above the input says what they change and opens their review; a file whose change could not
+/// be compared is named apart, its lines not counted, and once nothing is proposed there is no
+/// bar. Catches an input without the bar, and a refused file counted as changing 0 lines.
+#[test]
+fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
+    use hbs_assist::{
+        AttachmentId, ReviewFile, ReviewSnapshot, ReviewSummary, proposal::ReviewRefusal,
+    };
+    let (mut app, model, panel, mut cx) = ready_panel();
+    let bar = "변경 제안 · 파일 1개 · 비교하지 못한 파일 1개(줄 수 세지 않음)";
+    assert!(!drawn(&mut cx, bar));
+    let review = ReviewSnapshot::prepare(vec![ReviewFile {
+        id: AttachmentId(1),
+        name: "example.hbt".into(),
+        comparison: Err(ReviewRefusal::Stale),
+    }]);
+    model.update(&mut app, |m, cx| {
+        let turn = m.begin_prompt("review".into(), cx).unwrap();
+        assert!(m.finish_reviewed_turn(&turn, &hbs_assist::acp::StopReason::EndTurn, review, cx));
+    });
+    assert!(drawn(&mut cx, bar));
+    let opened = Rc::new(RefCell::new(0));
+    let seen = opened.clone();
+    cx.update(|w, cx| {
+        panel.update(cx, |_, cx| {
+            cx.subscribe(&panel, move |_, _, e: &ConversationAction, _| {
+                if matches!(e, ConversationAction::Review) {
+                    *seen.borrow_mut() += 1;
+                }
+            })
+            .detach()
+        });
+        panel.read(cx).buttons[4].clone().focus(w, cx);
+    });
+    key(&mut cx, "enter");
+    assert_eq!(
+        *opened.borrow(),
+        1,
+        "the bar's button did not open the review"
+    );
+    // The counted words, in both languages.
+    let counted = ReviewSummary {
+        files: 2,
+        removed: 1,
+        added: 2,
+        uncounted: 1,
+    };
+    assert_eq!(
+        summary_text(hbs_ui::UiLanguage::Korean, &counted),
+        "변경 제안 · 파일 2개 · 줄 −1 +2 · 비교하지 못한 파일 1개(줄 수 세지 않음)"
+    );
+    assert_eq!(
+        summary_text(hbs_ui::UiLanguage::English, &counted),
+        "Proposed changes · 2 files · Lines −1 +2 · 1 file not compared (lines not counted)"
+    );
+    // Nothing proposed any more: no bar.
+    model.update(&mut app, |m, cx| {
+        let basis = m.review();
+        assert!(m.reject_review(&basis, None, cx));
+    });
+    assert!(!drawn(&mut cx, bar));
 }
 
 /// FR-UXB-10: the session's state words are drawn with an icon. Catches `에이전트 세션 닫힘`

@@ -441,6 +441,24 @@ impl ResultsView {
                 HistoryState::Ready(entries) => entries
                     .iter()
                     .map(|entry| {
+                        // A folder that is not listed as a run (judgment D-12) is one row: its
+                        // reason, which names the folder. It has no start, stage or size.
+                        if entry.started_utc.is_none()
+                            && let EntryState::Unreadable(e) = &entry.state
+                        {
+                            return Item::new(
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Record · {}",
+                                    "기록 · {}",
+                                    e.message_in(lang.select(
+                                        hbs_workspace::Language::English,
+                                        hbs_workspace::Language::Korean,
+                                    ))
+                                ),
+                                Icon::Warning,
+                            );
+                        }
                         let (word, icon) = match &entry.state {
                             EntryState::Unreadable(e) => (
                                 e.message_in(lang.select(
@@ -486,7 +504,10 @@ impl ResultsView {
                                 lang,
                                 "Record · {} UTC · {} · {} · {} · {word} · {size}",
                                 "기록 · {} UTC · {} · {} · {} · {word} · {size}",
-                                entry.started_utc,
+                                entry.started_utc.as_deref().unwrap_or(
+                                    hbs_schema::language::StatusWord::Unknown
+                                        .label_with(lang.labels())
+                                ),
                                 entry
                                     .target
                                     .map(|s| words::stage(lang, s, entry.refusal))

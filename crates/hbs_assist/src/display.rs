@@ -12,8 +12,15 @@ pub struct ConversationRow {
     pub(super) korean: Option<SharedString>,
     pub(super) stream: Option<MessageSource>,
     pub(super) turn: u64,
+    /// The `toolCallId` of the tool call or permission request the row reports, if any.
+    pub(super) tool_call: Option<SharedString>,
 }
 impl ConversationRow {
+    /// The tool call this row reports (its report, content or permission request): the place
+    /// of that tool in the history, where its pending permission card is drawn (ux 8.1).
+    pub fn tool_call(&self) -> Option<&str> {
+        self.tool_call.as_deref()
+    }
     pub fn body_in(&self, lang: super::Language) -> &SharedString {
         match lang {
             super::Language::Korean => self.korean.as_ref().unwrap_or(&self.body),
@@ -54,13 +61,23 @@ const MAX_ROWS: usize = 256;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 impl ConversationSnapshot {
     pub(super) fn row(&mut self, caption: Caption, body: impl Into<SharedString>) {
-        self.store_row(caption, body.into(), None);
+        self.store_row(caption, body.into(), None, None);
+    }
+    /// A row that reports the tool call `tool`.
+    fn tool_row(&mut self, tool: &str, caption: Caption, body: impl Into<SharedString>) {
+        self.store_row(caption, body.into(), None, Some(tool.to_owned().into()));
     }
     pub(super) fn host_row(&mut self, caption: Caption, message: super::HostMessage) {
         let (body, korean) = message.into_bodies();
-        self.store_row(caption, body, korean);
+        self.store_row(caption, body, korean, None);
     }
-    fn store_row(&mut self, caption: Caption, body: SharedString, korean: Option<SharedString>) {
+    fn store_row(
+        &mut self,
+        caption: Caption,
+        body: SharedString,
+        korean: Option<SharedString>,
+        tool_call: Option<SharedString>,
+    ) {
         let bytes = body.len() + korean.as_ref().map_or(0, |text| text.len());
         if bytes > MAX_BYTES {
             self.dropped_rows = self.dropped_rows.saturating_add(1);
@@ -81,6 +98,7 @@ impl ConversationSnapshot {
             korean,
             stream: None,
             turn: self.message_turn,
+            tool_call,
         });
     }
     fn message_chunk(&mut self, chunk: &acp::MessageChunk) {
@@ -90,7 +108,7 @@ impl ConversationSnapshot {
             acp::Speaker::Thought => Caption::new("Agent thought", "에이전트 생각"),
         };
         let acp::ContentBlock::Text(text) = &chunk.content else {
-            self.block(caption, &chunk.content);
+            self.block(None, caption, &chunk.content);
             return;
         };
         let turn = self.message_turn;
@@ -163,10 +181,14 @@ impl ConversationSnapshot {
             });
         }
     }
-    fn block(&mut self, caption: Caption, content: &acp::ContentBlock) {
-        match content {
-            acp::ContentBlock::Text(body) => self.row(caption, body.clone()),
-            acp::ContentBlock::Other { raw, .. } => self.row(UNKNOWN, raw.get().to_owned()),
+    fn block(&mut self, tool: Option<&str>, caption: Caption, content: &acp::ContentBlock) {
+        let (caption, body) = match content {
+            acp::ContentBlock::Text(body) => (caption, body.clone()),
+            acp::ContentBlock::Other { raw, .. } => (UNKNOWN, raw.get().to_owned()),
+        };
+        match tool {
+            Some(tool) => self.tool_row(tool, caption, body),
+            None => self.row(caption, body),
         }
     }
     pub(super) fn update_display(&mut self, decoded: &acp::DisplayEvent) {
@@ -226,7 +248,9 @@ impl ConversationSnapshot {
                 }
             }
             acp::DisplayContent::ToolCall(tool) => {
-                self.row(
+                let id = tool.id.as_str();
+                self.tool_row(
+                    id,
                     REPORT,
                     tool.title
                         .as_ref()
@@ -238,24 +262,25 @@ impl ConversationSnapshot {
                             path,
                             old_text: acp::OldText::NewFile,
                             new_text,
-                        } => self.row(NEW_FILE, format!("{path}\n{new_text}")),
+                        } => self.tool_row(id, NEW_FILE, format!("{path}\n{new_text}")),
                         acp::ToolContent::Diff {
                             path,
                             old_text: acp::OldText::Text(before),
                             new_text,
-                        } => self.row(DIFF, format!("{path}\n{before}\n→\n{new_text}")),
-                        acp::ToolContent::Content(block) => self.block(REPORT, block),
-                        acp::ToolContent::Terminal { id } => self.row(
+                        } => self.tool_row(id, DIFF, format!("{path}\n{before}\n→\n{new_text}")),
+                        acp::ToolContent::Content(block) => self.block(Some(id), REPORT, block),
+                        acp::ToolContent::Terminal { id: terminal } => self.tool_row(
+                            id,
                             Caption::new("Agent report · Terminal", "에이전트 보고 · 터미널"),
-                            id.clone(),
+                            terminal.clone(),
                         ),
                         acp::ToolContent::Unknown { raw, .. } => {
-                            self.row(UNKNOWN, raw.get().to_owned())
+                            self.tool_row(id, UNKNOWN, raw.get().to_owned())
                         }
                     }
                 }
                 if let acp::Event::Update { message, .. } = decoded.event.as_ref() {
-                    self.row(REPORT, message.raw().to_owned());
+                    self.tool_row(id, REPORT, message.raw().to_owned());
                 }
             }
             acp::DisplayContent::Malformed(_)
@@ -309,6 +334,10 @@ impl ConversationSnapshot {
                             "Permission refused (outside copy folder)",
                             "권한 거절(사본 폴더 밖)",
                         ),
+                        acp::Denial::NoLocation => Caption::new(
+                            "Permission refused (no location in the copy folder)",
+                            "권한 거절(사본 폴더 안의 위치 없음)",
+                        ),
                         acp::Denial::UnknownKind => Caption::new(
                             "Permission refused (unknown tool kind)",
                             "권한 거절(도구 종류 알 수 없음)",
@@ -326,7 +355,7 @@ impl ConversationSnapshot {
                         CANCEL_REQUESTED
                     }
                 };
-                self.row(caption, title.to_owned());
+                self.tool_row(&permission.tool_call_id, caption, title.to_owned());
             }
             acp::Event::Transport(event) => match event {
                 acp::TransportEvent::Message(message) => self.row(REPORT, message.raw().to_owned()),

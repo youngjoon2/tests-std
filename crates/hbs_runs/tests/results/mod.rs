@@ -479,57 +479,67 @@ async fn file_setup_keeps_its_own_lines_and_called_group_apart_from_teardown(
     fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("remove file scopes: {e}"));
 }
 
+/// Judgment D-11: a record whose last line was cut without its LF opens as an incomplete
+/// record. Its whole lines are folded (their verdicts are there) and the torn line's file,
+/// number and bytes are kept, undecoded; a torn line as long as a record line may be is kept
+/// whole and its Debug stays bounded. A torn first line leaves no header and is still the
+/// error, and a whole line over the limit is still `LineTooLong`. Before the fix, opening it
+/// was `MissingLf` and no line of the record could be shown.
 #[cfg(feature = "fixtures")]
 #[gpui::test]
-async fn missing_lf_reports_the_real_tail_bytes_and_line_number_without_expanding_the_message(
+async fn a_torn_last_line_opens_as_an_incomplete_record_with_its_whole_lines_and_the_torn_line(
     cx: &mut TestAppContext,
 ) {
     let dir = hbs_testkit::scratch_dir("run-torn-source");
     let service = cx.new(Runs::new);
     let mut events = cx.events(&service);
+    let path = dir.join("run.jsonl");
+    // The hand record of a passing run up to its first verdict (event 13, its 14th line), then
+    // the start of its 15th line, as it was being written when the writer stopped.
+    let pass = include_str!("../../../../fixtures/s1/runs/pass.run.jsonl");
+    let whole: String = pass.split_inclusive('\n').take(14).collect();
+    let next = pass
+        .split_inclusive('\n')
+        .nth(14)
+        .unwrap_or_else(|| panic!("the hand record is shorter than 15 lines"));
+    let torn = &next.as_bytes()[..30];
+    let mut bytes = whole.into_bytes();
+    bytes.extend_from_slice(torn);
+    fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
+    let opened = open(&service, &dir, &mut events, cx).await;
+    assert!(!opened.result().complete, "a torn record has no tail");
+    assert_eq!(
+        opened
+            .verdicts()
+            .iter()
+            .map(|v| v.number)
+            .collect::<Vec<_>>(),
+        [13],
+        "the whole lines before the torn one are folded"
+    );
+    let line = opened
+        .torn_line()
+        .unwrap_or_else(|| panic!("the torn line was not kept"));
+    assert_eq!(line.path.as_ref(), path.as_path());
+    assert_eq!(line.number, 15);
+    assert_eq!(line.raw.as_ref(), torn);
+    // A torn line as long as a record line may be: kept whole, its Debug bounded.
     let prefix = hbs_runs::fixtures::INCOMPLETE_RECORD.as_bytes();
     assert!(prefix.ends_with(b"\n"));
     let number = prefix.iter().filter(|b| **b == b'\n').count() as u64 + 1;
     let raw = vec![0xff; hbs_record::MAX_RECORD_LINE_BYTES];
     let mut bytes = prefix.to_vec();
     bytes.extend_from_slice(&raw);
-    let path = dir.join("run.jsonl");
     fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
-    let error = open_result(&service, &dir, &mut events, cx)
-        .await
-        .err()
-        .unwrap_or_else(|| panic!("bad record was accepted"));
-    let hbs_runs::ResultsError::MissingLf {
-        path: actual,
-        number: n,
-        raw: original,
-    } = &error
-    else {
-        panic!("wrong error: {error:?}")
-    };
-    assert_eq!(actual.as_ref(), path.as_path());
-    assert_eq!(*n, number);
-    assert_eq!(original.as_ref(), raw.as_slice());
-    assert_eq!(
-        error.message_in(hbs_schema::language::Language::Korean),
-        format!(
-            "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
-            path.display(),
-            raw.len()
-        )
-    );
-    assert_eq!(
-        error.message_in(hbs_schema::language::Language::English),
-        format!(
-            "Unavailable ({} · line {number} · missing final LF · {} bytes)",
-            path.display(),
-            raw.len()
-        )
-    );
-    // Debug stays bounded: it counts the line's bytes and writes none of them.
-    let debug = format!("{error:?}");
+    let opened = open(&service, &dir, &mut events, cx).await;
+    let line = opened
+        .torn_line()
+        .unwrap_or_else(|| panic!("the long torn line was not kept"));
+    assert_eq!((line.number, line.raw.as_ref()), (number, raw.as_slice()));
+    let debug = format!("{line:?}");
     assert!(debug.len() < 1024, "{} bytes of Debug", debug.len());
     assert!(debug.contains(&format!("bytes: {}", raw.len())), "{debug}");
+    // The same bytes with their LF: a whole line over the limit, still refused.
     bytes.push(b'\n');
     fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
     let oversized = open_result(&service, &dir, &mut events, cx)
@@ -539,12 +549,142 @@ async fn missing_lf_reports_the_real_tail_bytes_and_line_number_without_expandin
     assert_eq!(
         oversized,
         hbs_runs::ResultsError::LineTooLong {
-            path: path.into(),
+            path: path.clone().into(),
             number,
             limit: 4 * 1024 * 1024
         }
     );
+    // A torn first line: no header to fold, still the error with its bytes and number.
+    let header = &pass.as_bytes()[..13];
+    fs::write(&path, header).unwrap_or_else(|e| panic!("{e}"));
+    let error = open_result(&service, &dir, &mut events, cx)
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("a record without a header was accepted"));
+    assert_eq!(
+        error,
+        hbs_runs::ResultsError::MissingLf {
+            path: path.clone().into(),
+            number: 1,
+            raw: Arc::from(header),
+        }
+    );
+    assert_eq!(
+        error.message_in(hbs_schema::language::Language::Korean),
+        format!(
+            "쓸 수 없음({} · 1행 · 끝 LF 없음 · 13바이트)",
+            path.display()
+        )
+    );
     fs::remove_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// Judgment D-12: a folder of the record folder whose name is not a run folder's is one
+/// unreadable entry with its reason, after the runs, and the other runs stay listed and
+/// deletable; the odd folder itself is not offered for deletion. Before the fix the whole
+/// history was `Failed` with `InvalidName` (and so was deleting a run, which listed again).
+#[gpui::test]
+async fn a_misnamed_folder_is_one_unreadable_entry_and_the_other_runs_stay_listed_and_deletable(
+    cx: &mut TestAppContext,
+) {
+    use hbs_record::{EventBody, fixtures::events_pass};
+    let root = hbs_testkit::scratch_dir("runs-misnamed");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let mut runs = Vec::new();
+    for (started, run) in [
+        ("20260101T000000Z", "00000001"),
+        ("20260102T000000Z", "00000002"),
+    ] {
+        let mut writer =
+            hbs_run_store::create_run(&root, started, run, hbs_schema::Source::Simulated).unwrap();
+        let EventBody::Header(mut header) = events_pass().remove(0).body else {
+            panic!("hand header")
+        };
+        header.started_utc = started.into();
+        header.run = run.into();
+        writer.append(&EventBody::Header(header)).unwrap();
+        writer.append(&EventBody::Tail).unwrap();
+        runs.push(writer.folder().to_owned());
+    }
+    // A backup copy and an old folder a person left there.
+    let names = ["20260101T000000Z-00000001 - copy", "old"];
+    let odd = names.map(|name| root.join(name));
+    for folder in &odd {
+        fs::create_dir(folder).unwrap();
+    }
+    service
+        .update(cx, |s, cx| s.read_history(&root, cx))
+        .unwrap();
+    let entries = history_ready(&mut events).await;
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| e.folder.to_path_buf())
+            .collect::<Vec<_>>(),
+        [
+            runs[0].clone(),
+            runs[1].clone(),
+            odd[0].clone(),
+            odd[1].clone()
+        ]
+    );
+    for entry in &entries[..2] {
+        assert!(
+            matches!(entry.state, EntryState::Recorded { complete: true, .. }),
+            "{entry:?}"
+        );
+        assert!(entry.started_utc.is_some());
+    }
+    for (entry, name) in entries[2..].iter().zip(names) {
+        let EntryState::Unreadable(error) = &entry.state else {
+            panic!("{entry:?}")
+        };
+        assert_eq!(entry.started_utc, None);
+        assert_eq!(
+            error.message_in(hbs_schema::language::Language::Korean),
+            format!(
+                "쓸 수 없음({}: 실행 기록 이름 오류 · {name})",
+                entry.folder.display()
+            )
+        );
+        assert_eq!(
+            error.message_in(hbs_schema::language::Language::English),
+            format!(
+                "Unavailable ({}: Invalid run record name · {name})",
+                entry.folder.display()
+            )
+        );
+    }
+    // A run beside the odd folders is still deleted; the odd folder is refused, not deleted.
+    let selected = service
+        .update(cx, |s, cx| s.select_removal(&runs[0], cx))
+        .unwrap()
+        .await
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    service
+        .update(cx, |s, cx| s.confirm_removal(selected, cx))
+        .unwrap();
+    loop {
+        if let RunsEvent::RemovalFinished { folder, result } = events.next().await.unwrap() {
+            assert_eq!(folder.as_ref(), runs[0]);
+            result.unwrap();
+            break;
+        }
+    }
+    assert!(!runs[0].exists());
+    let entries = history_ready(&mut events).await;
+    assert_eq!(entries.len(), 3);
+    let refused = service
+        .update(cx, |s, cx| s.select_removal(&odd[1], cx))
+        .err()
+        .unwrap_or_else(|| panic!("an odd folder was offered for deletion"));
+    assert_eq!(
+        refused.message_in(hbs_schema::language::Language::Korean),
+        "쓸 수 없음(실행 기록으로 나열되지 않은 폴더)"
+    );
+    assert!(odd.iter().all(|f| f.is_dir()));
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[gpui::test]

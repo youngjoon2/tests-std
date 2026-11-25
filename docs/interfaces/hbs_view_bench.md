@@ -47,3 +47,7 @@
 - **상태의 아이콘(FR-UXB-10).** 벤치 패널의 상태 줄, 유휴 카운트다운, 상세, 통전 기록부 줄은 키트의 상태 라벨(아이콘과 문구)이다. 상태 줄의 아이콘은 `BenchSnapshot::status_severity`(계약 37)를 따르고 사전 점검이 낡았으면 적어도 Warning이다. 카운트다운은 Warning, 상세는 결함이면 Error이고 보고된 이유면 Warning이다. 통전 기록부 줄은 찾는 중 Search, 쓸 수 없음 Warning, 남은 채널이 있으면 Warning, 없으면 Info다. 채널 행의 아이콘은 그 끝 상태의 것이다(`channel_severity`: 확인됨 Success, 실패 Error, 그 밖 Warning). 장비 행에 매이지 않은 채널 행은 적어도 Warning이다. 허가 줄은 지금처럼 글이다.
 - **탐색 단서(FR-UXB-22).** 운영체제가 주지 않은 제조사·모델·시리얼·위치는 `알 수 없음`이다(전에는 `없음`). 장비에 그 값이 없다는 뜻이 아니다.
 - 시험: `tests/panel`의 `the_panel_state_lines_have_the_icon_of_their_state`, `src/rows.rs`의 `a_channel_row_has_the_icon_of_its_end_state`, `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`(탐색 단서).
+
+### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
+
+벤치 요청의 거부(`BenchSnapshot::error`의 `BenchFault::Client`)는 상세 줄에 엔진의 상세와 함께 호스트의 이유를 그 창의 언어로 보인다(` · 이유 · <이유>`, 계약 33d). `BenchPanel::detail()`은 그 상세 줄의 글이다(`status()`와 같은 읽기). 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`.

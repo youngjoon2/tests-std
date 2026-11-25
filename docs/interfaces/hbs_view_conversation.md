@@ -16,3 +16,9 @@
 - **세션 상태의 아이콘(FR-UXB-10).** `에이전트 세션 닫힘`은 Info, `에이전트 세션 여는 중`·`닫는 중`은 Refresh, 패널의 `쓸 수 없음(이유)`(세션과 에이전트의 거부)는 Warning 아이콘과 함께 그린다.
 - **칩의 가린 필드(FR-UXB-32).** 가린 사본의 칩은 `가린 사본`이고 그 사본이 싣지 않은 키를 `가린 필드 · <키>, …`로 보인다(`AttachmentChoice::hidden`, `hidden_text`; 계약 42의 `hidden_fields`). 키를 읽지 못했으면 `가린 필드 · 알 수 없음`이다. 첨부 고르기 목록도 같은 낱말을 쓴다(`가린 사본 · 가린 필드 · …`). 전에는 칩이 `보호된 필드 생략`, 목록이 `보호 필드 가림`으로 같은 일에 두 낱말을 썼다.
 - 시험: `src/tests.rs`의 `a_permission_card_shows_the_tool_title_kind_and_targets`, `the_session_state_words_have_an_icon`, `a_redacted_chip_names_its_hidden_fields`. 조립이 칩에 가린 필드를 싣는 것은 `hbstudio`의 `stage6`이 본다.
+
+## FX-UI2c · 기록 안의 권한 카드, 변경 요약 막대 (판정 96)
+
+- **권한 카드의 자리(ux 8.1, FR-UXB-16의 둘째 몫).** 대기 중인 권한 카드는 대화 기록 안, 그 도구의 자리에 그린다: 그 도구 호출을 알리는 마지막 행(계약 42의 `ConversationRow::tool_call`, 보통 그 권한 요청의 행) 바로 뒤다. 그 도구의 행이 기록 한도로 빠졌으면 기록 끝이다. 카드의 줄(제목, 종류, 대상, 도구 호출)과 선택지마다 기록의 한 행이고, 선택지는 그 행의 단추다(꺼진 선택지는 곁에 이유). 그래서 기록의 모든 행은 단추가 드는 키트의 행 높이(`row_height`)이고 가상화한다. 카드는 결정되면 기록에서 빠지고 요청 행은 기록으로 남는다. 카드 줄은 `text:` 선택자로, 기록 영역은 `HISTORY_SELECTOR`로 찾는다. 키(Shift+Alt+A, Shift+Alt+X)와 카드 단추의 포커스는 그대로다.
+- **변경 요약 막대(ux 8.1 [출발점], FR-UXB-17의 셋째 몫).** 턴이 남긴 변경 제안이 있으면 입력란 바로 위에 `변경 제안 · 파일 <n>개 · 줄 −<지움> +<넣음>` / `Proposed changes · <n> files · Lines −<removed> +<added>`와 [변경 검토 열기] / [Open change review] 단추(`ConversationAction::Review`)가 나온다. 비교하지 못한 파일이 있으면 ` · 비교하지 못한 파일 <k>개(줄 수 세지 않음)` / ` · <k> files not compared (lines not counted)`가 붙고, 비교한 파일이 없으면 줄 수를 쓰지 않는다. 수는 검토가 바뀔 때 배경에서 센다(계약 42의 `ReviewSnapshot::summary`). 제안이 없으면 막대가 없다. 그래서 컨트롤 줄의 [변경 검토]와 그 `쓸 수 없음(변경 제안 없음)`은 없앴다(같은 일의 단추가 둘이지 않게).
+- 시험: `src/tests.rs`의 `a_permission_card_is_drawn_in_the_history_at_its_tools_place`, `a_permission_card_shows_the_tool_title_kind_and_targets`(두 카드를 기록의 끝과 처음에서 읽는다), `the_change_summary_bar_counts_the_proposal_and_opens_its_review`.

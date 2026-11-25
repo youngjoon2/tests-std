@@ -27,3 +27,9 @@ DUT 프로필 첨부 칩에는 가림 표시가 붙는다. 사본은 고정된 �
 정상 종료에서는 상대 프로세스 회수를 확인한 뒤 그 대화의 작업 사본과 지식 스냅샷을 지운다. 앱의 강제 종료 또는 프로세스 회수 미확인 시 Local AppData 아래 hbstudio/conversations/session-*에 붙인 파일과 스냅샷이 남을 수 있다. 다음 시작에서 이 폴더를 자동 정리하지 않는다. 에이전트 로그인의 전용 홈은 대화 폴더와 수명이 다르다.
 
 Codex의 설정된 CLI 파일은 확장자가 .exe여야 한다. ACP v1 초기화 응답의 agentCapabilities가 생략되면 빈 객체다. 명시했지만 객체가 아닌 값은 거부한다.
+
+## FX-UI2c · 위치 없는 파일 변경 권한 (판정 96, FR-FNB-29)
+
+합친 종류가 `edit`, `delete`, `move`인데 위치가 없거나(`locations` 없음) 빈 목록이면 사본 폴더 안임을 보일 수 없으므로 자동 거절한다: `Denial::NoLocation`. 위치가 모두 사본 폴더 안이면 지금처럼 고를 수 있고, 하나라도 밖이면 지금처럼 `OutsideWorkspace`다. 파일을 바꾸지 않는 종류(`read`, `search`, `think`, `fetch`, `switch_mode`, `other`)는 위치가 없어도 거절하지 않는다. 판정 차례는 실행·모르는 종류, 사본 밖 위치, 위치 없음이다. 턴의 합친 범위(`current_denial`)에도 같다: 나중 갱신이 사본 안 위치를 대면 고를 수 있다.
+
+손 대화록(`fixtures/s6/acp/supervised-turn.script`, `permission-lifecycle.script`, `fixtures/s6/scenario/review.script`)의 편집 권한 요청은 사본 안 위치를 싣는다. 사본 폴더는 실행 때 정해지므로 대본은 재생 상대의 머리 지시 `! capture @EDIT_DIR@ "cwd":" "`로 `session/new`의 `cwd`를 받아 응답 줄의 `@EDIT_DIR@` 자리에 바이트 그대로 넣는다(계약 47의 17절). 복호기만 쓰는 손 요청(`permission-model.json`, `no-reject-model.json`, `two-cards.jsonl`)은 문서용 경로 `C:\EXAMPLE\copies\…`를 싣는다. 시험: `src/acp/tests.rs`의 `a_file_change_without_a_location_in_the_copy_is_refused`, `tests/session`(사본 안 위치의 편집 권한이 선택을 기다린다).

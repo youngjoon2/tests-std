@@ -230,7 +230,7 @@ pub fn history() -> RunsSnapshot {
                 "기록 크기 없음"
             )),
             folder: Path::new("C:/example/records/20260101T000000Z-example").into(),
-            started_utc: "20260101T000000Z".into(),
+            started_utc: Some("20260101T000000Z".into()),
             target: Some(hbs_schema::Source::Simulated),
             refusal: None,
             source: Some(hbs_schema::Source::Simulated),
@@ -246,7 +246,7 @@ pub fn history() -> RunsSnapshot {
                 "기록 크기 없음"
             )),
             folder: missing.clone(),
-            started_utc: "20260102T000000Z".into(),
+            started_utc: Some("20260102T000000Z".into()),
             target: None,
             refusal: None,
             source: None,

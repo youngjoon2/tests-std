@@ -43,56 +43,115 @@ pub enum ConversationAction {
 pub const HISTORY_LINE_CHARS: usize = 72;
 /// How many history rows Page Up and Page Down move.
 const HISTORY_PAGE_ROWS: usize = 10;
-/// The height of one history row: one line of the UI font.
+/// The height of one history row: the kit's row height, which holds a button, so a permission
+/// card's choices are rows of the history like its lines.
 fn history_row_height(style: &hbs_ui::UiStyle) -> gpui::Pixels {
-    gpui::px(style.metrics.ui_font_size() * 1.6)
+    gpui::px(style.metrics.row_height())
 }
-/// One drawn row of the history: a message's caption, or a piece of one of its lines.
+/// One drawn row of the history: a message's caption or a piece of one of its lines, a piece of
+/// a line of a pending permission card, or one of that card's choices.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct HistoryLine {
-    text: SharedString,
-    caption: bool,
+enum HistoryLine {
+    Text {
+        text: SharedString,
+        caption: bool,
+    },
+    /// The card's title, kind, targets and call id (FR-UXB-16), drawn at its tool's place.
+    Card {
+        text: SharedString,
+    },
+    /// The choice `choice` of the card of `token`: its button and why it is off, if it is.
+    Choice {
+        token: hbs_assist::acp::PermissionToken,
+        choice: usize,
+    },
 }
-/// The history rows of `rows` in `language`: each message's caption, then each line of its body,
-/// pieces of at most [`HISTORY_LINE_CHARS`] characters. Built when the conversation or the
-/// language changes, never while drawing.
+/// `line` in pieces of at most [`HISTORY_LINE_CHARS`] characters (one empty piece for an empty
+/// line), its CR dropped.
+fn pieces(line: &str) -> Vec<SharedString> {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let chars: Vec<char> = line.chars().collect();
+    if chars.is_empty() {
+        return vec![SharedString::default()];
+    }
+    chars
+        .chunks(HISTORY_LINE_CHARS)
+        .map(|piece| piece.iter().collect::<String>().into())
+        .collect()
+}
+/// The history rows of `rows` and the pending `cards` in `language`: each message's caption,
+/// then each line of its body, in pieces of at most [`HISTORY_LINE_CHARS`] characters. A card is
+/// drawn in the history at its tool's place (ux 8.1): after the last row that reports its tool
+/// call (the call's reports and its permission request). A card whose tool has no row left (the
+/// history dropped them for its size) comes after the last row. Built when the conversation,
+/// its cards or the language change, never while drawing.
 fn history_lines(
     rows: &std::collections::VecDeque<hbs_assist::ConversationRow>,
+    cards: &[hbs_assist::PermissionCard],
     language: hbs_ui::UiLanguage,
 ) -> Vec<HistoryLine> {
+    let places: Vec<Option<usize>> = cards
+        .iter()
+        .map(|card| {
+            rows.iter()
+                .rposition(|row| row.tool_call() == Some(card.tool.as_ref()))
+        })
+        .collect();
     let mut lines = Vec::new();
-    for row in rows {
-        lines.push(HistoryLine {
+    let card_rows = |lines: &mut Vec<HistoryLine>, card: &hbs_assist::PermissionCard| {
+        let title = card.title.clone().unwrap_or_else(|| card.tool.clone());
+        for line in std::iter::once(title.to_string()).chain(card_lines(language, card)) {
+            for text in pieces(&line) {
+                lines.push(HistoryLine::Card { text });
+            }
+        }
+        for choice in 0..card.choices.len() {
+            lines.push(HistoryLine::Choice {
+                token: card.token,
+                choice,
+            });
+        }
+    };
+    for (index, row) in rows.iter().enumerate() {
+        lines.push(HistoryLine::Text {
             text: language
                 .label(row.caption.english, row.caption.korean)
                 .into(),
             caption: true,
         });
         for line in row.body_in(domain_language(language)).split('\n') {
-            let line = line.strip_suffix('\r').unwrap_or(line);
-            let chars: Vec<char> = line.chars().collect();
-            if chars.is_empty() {
-                lines.push(HistoryLine {
-                    text: SharedString::default(),
+            for text in pieces(line) {
+                lines.push(HistoryLine::Text {
+                    text,
                     caption: false,
                 });
             }
-            for piece in chars.chunks(HISTORY_LINE_CHARS) {
-                lines.push(HistoryLine {
-                    text: piece.iter().collect::<String>().into(),
-                    caption: false,
-                });
+        }
+        for (card, place) in cards.iter().zip(&places) {
+            if *place == Some(index) {
+                card_rows(&mut lines, card);
             }
+        }
+    }
+    for (card, place) in cards.iter().zip(&places) {
+        if place.is_none() {
+            card_rows(&mut lines, card);
         }
     }
     lines
 }
 pub struct ConversationPanel {
     painted: hbs_ui::TextFrame,
-    /// The history as drawn rows, for the snapshot `history_basis` and `history_language`.
+    /// The history as drawn rows, for the snapshot `history_basis`, its cards `history_cards`
+    /// and `history_language`.
     history: Arc<[HistoryLine]>,
     history_basis: Option<Arc<std::collections::VecDeque<hbs_assist::ConversationRow>>>,
+    history_cards: Option<Arc<Vec<hbs_assist::PermissionCard>>>,
     history_language: hbs_ui::UiLanguage,
+    /// The counts of the change summary bar (ux 8.1) for the review it was made from; made off
+    /// the render when the review changes.
+    summary: Option<(Arc<hbs_assist::ReviewSnapshot>, hbs_assist::ReviewSummary)>,
+    summary_task: Option<gpui::Task<()>>,
     history_scroll: UniformListScrollHandle,
     history_focus: FocusHandle,
     model: Entity<Assist>,
@@ -167,6 +226,7 @@ impl ConversationPanel {
                 text.set_disabled(!matches!(frame.phase, Phase::Ready(_)), window, cx)
             });
             this.update_history(cx);
+            this.update_summary(cx);
             cx.notify();
         })
         .detach();
@@ -215,7 +275,10 @@ impl ConversationPanel {
         let mut panel = Self {
             history: Arc::from([]),
             history_basis: None,
+            history_cards: None,
             history_language: appearance.read(cx).snapshot().language,
+            summary: None,
+            summary_task: None,
             history_scroll: UniformListScrollHandle::new(),
             history_focus: focus_handle(0, cx),
             painted: Default::default(),
@@ -230,25 +293,63 @@ impl ConversationPanel {
             buttons: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
         };
         panel.update_history(cx);
+        panel.update_summary(cx);
         panel
+    }
+    /// Counts the review for the change summary bar in the background when the review changed
+    /// (ux 8.1). A review that proposes nothing has no bar.
+    fn update_summary(&mut self, cx: &mut Context<Self>) {
+        let review = self.model.read(cx).review();
+        let current = self
+            .summary
+            .as_ref()
+            .is_some_and(|(basis, _)| Arc::ptr_eq(basis, &review));
+        if current {
+            return;
+        }
+        self.summary = None;
+        if review.rows.is_empty() {
+            self.summary_task = None;
+            return;
+        }
+        let work = review.clone();
+        let task = cx.background_spawn(async move { work.summary() });
+        self.summary_task = Some(cx.spawn(async move |this, cx| {
+            let counted = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if Arc::ptr_eq(&this.model.read(cx).review(), &review)
+                    && let Some(counted) = counted
+                {
+                    this.summary = Some((review, counted));
+                    cx.notify();
+                }
+            });
+        }));
     }
     /// Rebuilds the history rows when the conversation or the language changed. A history that
     /// was at its end (or fits) follows the newest row; one the person scrolled up stays where
     /// it is (FR-UXB-3).
     fn update_history(&mut self, cx: &mut Context<Self>) {
-        let rows = self.model.read(cx).conversation().rows.clone();
+        let conversation = self.model.read(cx).conversation();
+        let rows = conversation.rows.clone();
+        let cards = conversation.permissions.clone();
         let language = self.appearance.read(cx).snapshot().language;
         if self
             .history_basis
             .as_ref()
             .is_some_and(|basis| Arc::ptr_eq(basis, &rows))
+            && self
+                .history_cards
+                .as_ref()
+                .is_some_and(|basis| Arc::ptr_eq(basis, &cards))
             && self.history_language == language
         {
             return;
         }
         let follow = self.history_scroll.is_scrolled_to_end() != Some(false);
-        self.history = history_lines(&rows, language).into();
+        self.history = history_lines(&rows, &cards, language).into();
         self.history_basis = Some(rows);
+        self.history_cards = Some(cards);
         self.history_language = language;
         if follow {
             self.history_scroll.scroll_to_bottom();
@@ -411,6 +512,104 @@ fn card_lines(language: hbs_ui::UiLanguage, card: &hbs_assist::PermissionCard) -
         card.tool
     ));
     lines
+}
+/// The debug selector of the history region, for windowless tests of what is drawn in it.
+pub const HISTORY_SELECTOR: &str = "conversation-history";
+/// Words drawn and recorded in the frame, with the kit's text selector for their bounds.
+fn card_text(painted: &hbs_ui::TextFrame, text: impl Into<SharedString>) -> gpui::Div {
+    let text = text.into();
+    let words = text.clone();
+    div()
+        .debug_selector(move || hbs_ui::text_selector(&words))
+        .child(painted.label(text))
+}
+/// What a choice row of a pending card draws: the choice's button with the agent's name for it,
+/// and why it is off when it is. `None` when the card or the choice is gone from the frame.
+fn choice_row(
+    cards: &[hbs_assist::PermissionCard],
+    handles: &std::collections::BTreeMap<hbs_assist::acp::PermissionToken, Vec<FocusHandle>>,
+    token: hbs_assist::acp::PermissionToken,
+    choice: usize,
+    language: hbs_ui::UiLanguage,
+    appearance: &Entity<UiAppearance>,
+    view: &gpui::WeakEntity<ConversationPanel>,
+) -> Option<Vec<gpui::AnyElement>> {
+    let card = cards.iter().find(|card| card.token == token)?;
+    let option = card.choices.get(choice)?;
+    let focus = handles.get(&token)?.get(choice)?;
+    let action = ConversationAction::Select(token, option.id.clone());
+    let view = view.clone();
+    let mut children = vec![
+        Button::new(
+            ("permission-option", choice),
+            option.name.clone(),
+            focus,
+            appearance.clone(),
+        )
+        .disabled(option.disabled.is_some())
+        .on_activate(move |_, cx| {
+            let _ = view.update(cx, |_, cx| cx.emit(action.clone()));
+        })
+        .into_any_element(),
+    ];
+    if let Some(why) = &option.disabled {
+        children.push(
+            unavailable(
+                language,
+                language.label(why.caption.english, why.caption.korean),
+            )
+            .into_any_element(),
+        );
+        children.push(
+            why.body_in(domain_language(language))
+                .clone()
+                .into_any_element(),
+        );
+    }
+    Some(children)
+}
+/// The words of the change summary bar (ux 8.1): the files with a proposed change and the
+/// lines their compared changes remove and add; files whose change could not be compared are
+/// named apart, since their lines are not counted (and with no compared file, no line count).
+fn summary_text(language: hbs_ui::UiLanguage, s: &hbs_assist::ReviewSummary) -> String {
+    let files = if s.files == 1 {
+        language.label("1 file", "파일 1개").to_owned()
+    } else {
+        hbs_ui::ui_format!(language, "{} files", "파일 {}개", s.files)
+    };
+    let mut text = hbs_ui::ui_format!(
+        language,
+        "Proposed changes · {files}",
+        "변경 제안 · {files}"
+    );
+    // Lines are counted only over the files that were compared.
+    if s.files > s.uncounted {
+        text.push_str(&hbs_ui::ui_format!(
+            language,
+            " · Lines −{} +{}",
+            " · 줄 −{} +{}",
+            s.removed,
+            s.added
+        ));
+    }
+    if s.uncounted != 0 {
+        text.push_str(&if s.uncounted == 1 {
+            language
+                .label(
+                    " · 1 file not compared (lines not counted)",
+                    " · 비교하지 못한 파일 1개(줄 수 세지 않음)",
+                )
+                .to_owned()
+        } else {
+            hbs_ui::ui_format!(
+                language,
+                " · {} files not compared (lines not counted)",
+                " · 비교하지 못한 파일 {}개(줄 수 세지 않음)",
+                s.uncounted
+            )
+        });
+    }
+    text
 }
 impl Render for ConversationPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -590,9 +789,17 @@ impl Render for ConversationPanel {
                     ));
                 }
                 let row_height = history_row_height(&style);
+                // What a row of the history draws needs, cloned once: a pending card is drawn in
+                // the history at its tool's place (ux 8.1), its choices as buttons.
+                let cards = frame.permissions.clone();
+                let handles = Arc::new(self.permission_focus.clone());
+                let painted = self.painted.clone();
+                let appearance = self.appearance.clone();
+                let view = cx.weak_entity();
                 ui = ui.child(
                     div()
                         .id("conversation-history-region")
+                        .debug_selector(|| HISTORY_SELECTOR.into())
                         .track_focus(&self.history_focus)
                         .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
                         .h(gpui::px(320.))
@@ -604,16 +811,41 @@ impl Render for ConversationPanel {
                                 move |range, _, _| {
                                     range
                                         .map(|i| {
-                                            let line = &history[i];
                                             let row = div()
+                                                .id(("conversation-history-row", i))
                                                 .h(row_height)
                                                 .overflow_hidden()
                                                 .whitespace_nowrap();
-                                            if line.caption {
-                                                row.child(hbs_ui::painted_text(line.text.clone()))
-                                            } else {
-                                                row.pl(gpui::px(12.))
-                                                    .child(hbs_ui::painted_text(line.text.clone()))
+                                            match &history[i] {
+                                                HistoryLine::Text {
+                                                    text,
+                                                    caption: true,
+                                                } => row.child(hbs_ui::painted_text(text.clone())),
+                                                HistoryLine::Text { text, .. } => row
+                                                    .pl(gpui::px(12.))
+                                                    .child(hbs_ui::painted_text(text.clone())),
+                                                HistoryLine::Card { text } => row
+                                                    .pl(gpui::px(24.))
+                                                    .child(card_text(&painted, text.clone())),
+                                                HistoryLine::Choice { token, choice } => {
+                                                    let row = row
+                                                        .pl(gpui::px(24.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_1();
+                                                    match choice_row(
+                                                        &cards,
+                                                        &handles,
+                                                        *token,
+                                                        *choice,
+                                                        language,
+                                                        &appearance,
+                                                        &view,
+                                                    ) {
+                                                        Some(children) => row.children(children),
+                                                        None => row,
+                                                    }
+                                                }
                                             }
                                         })
                                         .collect()
@@ -623,45 +855,6 @@ impl Render for ConversationPanel {
                             .size_full(),
                         ),
                 );
-                for (card_index, card) in frame.permissions.iter().enumerate() {
-                    let Some(handles) = self.permission_focus.get(&card.token) else {
-                        continue;
-                    };
-                    // What the tool is and what it acts on (FR-UXB-16), then its call id.
-                    let mut group = div().id(("permission-card", card_index)).child(
-                        self.painted
-                            .label(card.title.clone().unwrap_or_else(|| card.tool.clone())),
-                    );
-                    for line in card_lines(language, card) {
-                        group = group.child(self.painted.label(line));
-                    }
-                    for (i, (opt, focus)) in card.choices.iter().zip(handles).enumerate() {
-                        let action = ConversationAction::Select(card.token, opt.id.clone());
-                        let view = cx.weak_entity();
-                        let mut line = div().child(
-                            Button::new(
-                                ("permission-option", i),
-                                opt.name.clone(),
-                                focus,
-                                self.appearance.clone(),
-                            )
-                            .disabled(opt.disabled.is_some())
-                            .on_activate(move |_, cx| {
-                                let _ = view.update(cx, |_, cx| cx.emit(action.clone()));
-                            }),
-                        );
-                        if let Some(why) = &opt.disabled {
-                            line = line
-                                .child(unavailable(
-                                    language,
-                                    language.label(why.caption.english, why.caption.korean),
-                                ))
-                                .child(why.body_in(domain_language(language)).clone());
-                        }
-                        group = group.child(line);
-                    }
-                    ui = ui.child(group);
-                }
                 let config_reason=if !matches!(frame.phase,Phase::Ready(_)) {
                     Some(language.label("a turn is in progress","턴 진행 중"))
                 } else if !frame.config.as_deref().unwrap_or(&[]).iter().any(|o| matches!(&o.control,hbs_assist::acp::ConfigControl::Select{choices,..} if !choices.is_empty())) {
@@ -694,12 +887,6 @@ impl Render for ConversationPanel {
                         matches!(frame.phase, Phase::Ready(_)),
                     ),
                     (
-                        4,
-                        language.label("Review changes", "변경 검토"),
-                        ConversationAction::Review,
-                        !self.model.read(cx).review().rows.is_empty(),
-                    ),
-                    (
                         5,
                         language.label("Close conversation", "대화 닫기"),
                         ConversationAction::Close,
@@ -721,12 +908,10 @@ impl Render for ConversationPanel {
                         }),
                     );
                     if !enabled {
-                        let why = if i == 3 {
-                            language.label("a turn is in progress", "턴 진행 중")
-                        } else {
-                            language.label("no proposed changes", "변경 제안 없음")
-                        };
-                        ui = ui.child(unavailable(language, why));
+                        ui = ui.child(unavailable(
+                            language,
+                            language.label("a turn is in progress", "턴 진행 중"),
+                        ));
                     }
                 }
                 let chips = self.chips.clone();
@@ -761,6 +946,35 @@ impl Render for ConversationPanel {
                 }
                 if let Some(p) = &self.attachment_picker {
                     ui = ui.child(p.picker.clone());
+                }
+                // The change summary bar right above the input (ux 8.1): once a turn left
+                // proposed changes, what they change and the way to their review.
+                let review = self.model.read(cx).review();
+                if let Some((_, summary)) = self
+                    .summary
+                    .as_ref()
+                    .filter(|(basis, _)| Arc::ptr_eq(basis, &review))
+                {
+                    let weak = cx.weak_entity();
+                    ui = ui.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(card_text(&self.painted, summary_text(language, summary)))
+                            .child(
+                                Button::new(
+                                    "open-change-review",
+                                    language.label("Open change review", "변경 검토 열기"),
+                                    &self.buttons[4],
+                                    self.appearance.clone(),
+                                )
+                                .on_activate(move |_, cx| {
+                                    let _ = weak
+                                        .update(cx, |_, cx| cx.emit(ConversationAction::Review));
+                                }),
+                            ),
+                    );
                 }
                 ui = ui.child(self.input.clone());
                 ui =
