@@ -174,7 +174,7 @@ impl Decoder<'_, '_> {
         };
         if self.product.lookup(&unit.symbol).is_none()
             && self.declared.units.lookup(&unit.symbol) == Lookup::Undeclared
-            && !pack_units.iter().any(|symbol| *symbol == unit.symbol)
+            && !pack_units.contains(&unit.symbol)
         {
             return Err(Fail::new(
                 CatalogKind::UnitForeign,

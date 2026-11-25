@@ -328,7 +328,7 @@ enum ListedState {
     /// The profile, read and resolved, with its procedure files, nearest layer first
     /// (judgment D-19).
     Loaded {
-        profile: DutProfile,
+        profile: Box<DutProfile>,
         procedures: Vec<Procedures>,
     },
     /// The profile file or its chain or its procedure files could not be read: the reason.
@@ -881,7 +881,7 @@ pub(crate) fn load_at(
                 );
                 listed_files.push(files);
                 ListedState::Loaded {
-                    profile: found,
+                    profile: Box::new(found),
                     procedures,
                 }
             }
@@ -1284,7 +1284,7 @@ fn plan(files: Files<'_>, registry: &Registry, profile: &DutProfile, which: Test
                 (ListedState::Loaded { profile, .. }, Some(roots)) => {
                     let roots = at(roots);
                     named.push(Listed::Profile(DutInput {
-                        profile,
+                        profile: profile.as_ref(),
                         procedures: roots.first().copied(),
                     }));
                     farther.push(roots.iter().skip(1).copied().collect());

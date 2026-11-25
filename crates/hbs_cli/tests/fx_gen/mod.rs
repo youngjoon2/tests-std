@@ -43,6 +43,10 @@ fn layout(case: &Path) -> (PathBuf, PathBuf) {
     (exe, project)
 }
 
+/// The exit codes of the two exports and the key columns of the CSV rows (kind, title,
+/// verdict, DUT profile).
+type Exported = (Option<i64>, Option<i64>, Vec<[String; 4]>);
+
 /// What one cell of the table answered.
 struct Ran {
     /// `fmt --check`, `check`, `plan`, `run`.
@@ -53,7 +57,7 @@ struct Ran {
     run_err: String,
     /// When the run wrote a record: the exit codes of the two exports and the key columns of
     /// the CSV rows (kind, title, verdict, DUT profile).
-    export: Option<(Option<i64>, Option<i64>, Vec<[String; 4]>)>,
+    export: Option<Exported>,
 }
 
 /// The six commands of one cell: `tests/<file>.hbt` with `duts/<dut>.dut.toml`.

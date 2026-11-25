@@ -614,7 +614,6 @@ fn a_test_that_writes_more_record_lines_than_a_record_holds_is_warned() {
         found[0].4
     );
     assert!(plan.clone().into_runnable().is_ok());
-    let mut plan = plan;
     let before = plan.diagnostics().len();
     warn_record_lines(&mut plan, 1_000_000);
     assert_eq!(plan.diagnostics().len(), before);

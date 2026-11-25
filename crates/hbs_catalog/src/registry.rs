@@ -425,6 +425,20 @@ impl Content {
     }
 }
 
+/// The packs of the `SymbolTaken` problem of `symbol` among `problems` (judgment D-24).
+pub(crate) fn ambiguous_in<'p>(
+    problems: &'p [RegistryProblem],
+    symbol: &str,
+) -> Option<&'p [TypeName]> {
+    problems.iter().find_map(|problem| match problem {
+        RegistryProblem::Unit(hbs_schema::UnitProblem::SymbolTaken {
+            symbol: taken,
+            packs,
+        }) if taken == symbol => Some(packs.as_slice()),
+        _ => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use hbs_schema::{Decimal, TypeName, UnitDecl, UnitTable};
@@ -484,18 +498,4 @@ mod tests {
                 .is_empty()
         );
     }
-}
-
-/// The packs of the `SymbolTaken` problem of `symbol` among `problems` (judgment D-24).
-pub(crate) fn ambiguous_in<'p>(
-    problems: &'p [RegistryProblem],
-    symbol: &str,
-) -> Option<&'p [TypeName]> {
-    problems.iter().find_map(|problem| match problem {
-        RegistryProblem::Unit(hbs_schema::UnitProblem::SymbolTaken {
-            symbol: taken,
-            packs,
-        }) if taken == symbol => Some(packs.as_slice()),
-        _ => None,
-    })
 }
