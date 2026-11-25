@@ -1,7 +1,7 @@
 //! Live observations and explicit manual requests for the selected generation.
 mod form;
 mod series;
-pub use form::ScopeRequest;
+pub use form::{ManualFormFrame, MonitorPick, ScopeRequest};
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
     Window, div, prelude::*,

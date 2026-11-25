@@ -21,16 +21,30 @@ impl Direct {
         cx: &mut Context<MonitorPanel>,
     ) -> Self {
         let lang = look.read(cx).snapshot().language;
-        let mut field = |en: &'static str, ko: &'static str, i| {
-            Field::new([en.into(), ko.into()], look, tab + i, w, cx)
-        };
+        // Every field but the session role, a new name, picks from the names the bench files,
+        // an opened bench and the registry give (FR-UXB-18).
+        let mut field =
+            |en: &'static str, ko: &'static str, i, which: Option<MonitorPick>| match which {
+                Some(which) => Field::picker([en.into(), ko.into()], look, tab + i, which, w, cx),
+                None => Field::new([en.into(), ko.into()], look, tab + i, w, cx),
+            };
         Self {
-            device: field("Device in bench file", "벤치 파일의 장비", 0),
-            endpoint: field("Endpoint", "끝점", 1),
-            channel: field("Channel", "채널", 2),
-            role: field("Session role", "세션 역할", 3),
-            type_id: field("Type@version", "타입@판", 4),
-            safe: field("Safe position", "안전 위치", 5),
+            device: field(
+                "Device in bench file",
+                "벤치 파일의 장비",
+                0,
+                Some(MonitorPick::Device),
+            ),
+            endpoint: field("Endpoint", "끝점", 1, Some(MonitorPick::Endpoint)),
+            channel: field("Channel", "채널", 2, Some(MonitorPick::Channel)),
+            role: field("Session role", "세션 역할", 3, None),
+            type_id: field("Type@version", "타입@판", 4, Some(MonitorPick::TypeVersion)),
+            safe: field(
+                "Safe position",
+                "안전 위치",
+                5,
+                Some(MonitorPick::SafePosition),
+            ),
             type_key: None,
             limits: vec![],
             selected: Err(lang
@@ -38,6 +52,28 @@ impl Direct {
                 .into()),
         }
     }
+    pub fn field(&self, which: MonitorPick) -> Option<&Field> {
+        match which {
+            MonitorPick::Device => Some(&self.device),
+            MonitorPick::Endpoint => Some(&self.endpoint),
+            MonitorPick::Channel => Some(&self.channel),
+            MonitorPick::TypeVersion => Some(&self.type_id),
+            MonitorPick::SafePosition => Some(&self.safe),
+            MonitorPick::Role | MonitorPick::Member => None,
+        }
+    }
+    pub fn field_mut(&mut self, which: MonitorPick) -> Option<&mut Field> {
+        match which {
+            MonitorPick::Device => Some(&mut self.device),
+            MonitorPick::Endpoint => Some(&mut self.endpoint),
+            MonitorPick::Channel => Some(&mut self.channel),
+            MonitorPick::TypeVersion => Some(&mut self.type_id),
+            MonitorPick::SafePosition => Some(&mut self.safe),
+            MonitorPick::Role | MonitorPick::Member => None,
+        }
+    }
+    /// Rebuilds the selection from the fields, and gives the pickers their names. Answers the
+    /// candidate lists the kit refused.
     pub fn refresh(
         &mut self,
         reg: Option<&RegistrySnapshot>,
@@ -46,8 +82,28 @@ impl Direct {
         look: &Entity<UiAppearance>,
         w: &mut Window,
         cx: &mut Context<MonitorPanel>,
-    ) {
+    ) -> Vec<ComboBoxCandidateError> {
         let lang = look.read(cx).snapshot().language;
+        let device = self.device.text(cx).to_owned();
+        let endpoint = self.endpoint.text(cx).to_owned();
+        let type_text = self.type_id.text(cx).to_owned();
+        let mut refused = Vec::new();
+        for (field, offers) in [
+            (&mut self.device, names::devices(lang, b)),
+            (&mut self.endpoint, names::endpoints(lang, b, &device)),
+            (
+                &mut self.channel,
+                names::channels(lang, b, &device, &endpoint),
+            ),
+            (&mut self.type_id, reg.map(names::types).unwrap_or_default()),
+            (
+                &mut self.safe,
+                reg.map(|r| names::safe_positions(lang, r, &type_text))
+                    .unwrap_or_default(),
+            ),
+        ] {
+            refused.extend(field.offer(&offers, cx).err());
+        }
         let result: Result<Arc<ManualBinding>, String> = (|| {
             if b.connection.is_some() {
                 return Err(lang
@@ -166,6 +222,7 @@ impl Direct {
             }))
         })();
         self.selected = result.map_err(Into::into);
+        refused
     }
     pub fn element(
         &self,
