@@ -13,6 +13,8 @@ FX-GEN2가 명령줄 적재기의 입력 조립을 계획의 함수 하나(`hbs_
 | FX-DOC1 6a | 인자 폼(`hbs_view_command/src/editing.rs`의 `out_of_range`)이 한계에 묶인 음수를 `min`과 상관없이 거부한다. 계획과 가드는 D-25로 받는다 |
 | FX-DOC1 6b의 뷰 몫 | 앱의 뷰가 진단 데이터 `DiagnosticData::Profile`을 보이지 않는다 |
 | FX-DOC1 6d | 구조 편집(`hbs_workspace/src/form/author.rs`)이 `개발 중` 팩의 코드 명령을 끈다. 사전 점검과 `packs::command::selected`는 받는다 |
+| FX-BRK 요청 2 | 팔레트의 중단점 명령 넷이 늘 켜진 모양이다. 쓸 수 없을 때는 돌린 뒤에야 이유의 알림이 선다(ux 2.1.2는 이유와 함께 꺼 둔다). 가용성 검사는 `assembly_register.rs`에 있다 |
+| FX-BRK 요청 3 | `hbstudio/tests/stage6/mod.rs`의 `review_scenario`가 DUT 프로필과 `example.hbt`를 한 번에 연 뒤, `example.hbt` 탭이 활성이라고 가정하고 F4를 누른다. 백그라운드 일의 차례가 바뀌면 DUT 탭이 활성이 되어 두 시험이 실패한다 |
 | FX-DOC1 계약 | `hbs_workspace.md` 27.32의 「2단계에는 고르는 화면이 없으므로 앱에서는 늘 이것이다」(`NoDutProfile`)가 낡았다 |
 
 ## 목표
@@ -36,6 +38,8 @@ FX-GEN2가 명령줄 적재기의 입력 조립을 계획의 함수 하나(`hbs_
 5. **음수(D-25).** 인자 폼은 계획과 같은 규칙으로, `min`이 0보다 작은 한계에 묶인 음수를 받는다.
 6. **`개발 중` 코드 명령.** 구조 편집이 그 명령을 켠다. 팩의 상태는 화면에 보인다.
 7. **정리.** `RunInputFiles`의 `Option` 꼴과 `Listed::NotLoaded`의 한 글 꼴을 정리한다. 다만 쓰는 곳이 모두 범위 안일 때만 한다. 범위 밖(`hbs_cli`, `hbs_knowledge_mcp`)이 깨지면 정리하지 말고 보고한다.
+8. **팔레트 가용성(FX-BRK 요청 2).** `availability`가 중단점 명령 넷에 `BreakpointList::reason`을 묻는다.
+9. **`stage6`의 경쟁(FX-BRK 요청 3).** 시험이 F4 전에 원문 탭을 명시적으로 활성화한다. 시험의 뜻은 바꾸지 않는다.
 
 ## 범위
 

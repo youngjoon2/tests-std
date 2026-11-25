@@ -366,3 +366,13 @@ FX-CLI5는 FX-BENCH 수정 회차와 FX-END가 병합된 뒤에 띄운다. FX-CM
 - 검토의 F1(차단), F3, F4를 고쳤다. 호스트는 대기의 사본을 두지 않고 엔진(`Engine::waiting_until`)에 묻는다. 앞당김은 표본 순간의 격자이고, 같은 순간의 남은 읽기(5.5)가 선다. 가벼운 절차(ADR 0026)대로 재검토 없이 받는다.
 - 요청 1(걸린 교환이 없을 때 온 `Stream`이 `lost_place` 엔진 오류로 실행을 끝냄): 받는다. 벤치에서 스트림 메시지는 언제든 온다. 엔진이 오류로 끝내지 않고 기록에 남긴다. FX-END에 더했다.
 | FX-MRG4(병합 간섭) | 2 | FX-GEN2와 FX-BENCH를 병합한 main `9c87637f`의 전체 gate가 clippy에서 실패. FX-GEN2가 `hbs_plan::identity_refusals`에 `selection` 인자를 더했고, `hbs_engine/tests/stage_two/guard.rs` 1173행이 옛 꼴로 부른다. FX-GEN2의 핵심 gate는 `hbs_engine` 시험을 고르지 않아 보지 못했다. main은 push하지 않고 FX-MRG4(n3)가 고친다 |
+
+### FX-BRK의 요청에 대한 판정 (2026-11-25)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. 중단점 켜고 끄기(Space) | 미룬다. ux 3절의 새 상태 낱말, `hbs_debug`의 꺼진 갈래, gutter의 표식이 함께 필요한 새 기능이다. 지금은 ux 2.1절에 Zed와의 차이로 적혀 있다 | (보류) |
+| 2. 팔레트 가용성 | 받는다. `assembly_register.rs`의 `availability`가 중단점 명령 넷에 `BreakpointList::reason`을 묻는다(ux 2.1.2: 이유와 함께 꺼 둔다) | FX-GEN-W2 |
+| 3. `stage6` 시험의 경쟁 | 받는다. `review_scenario`가 F4 전에 원문 탭을 명시적으로 활성화한다. 다른 꾸러미의 무관한 변경에 깨지지 않게 한다 | FX-GEN-W2 |
+| 4. 프로젝트 단위 중단점 | 미룬다. 지금 모델은 문서를 닫으면 중단점이 없어진다. ux 7.1에 적혀 있다 | (보류) |
+| 소유자 화면 확인에 더함 | 실행 패널 안 중단점 목록의 높이·배치, 좁은 아래 영역에서 행 라벨이 읽히는지, 단추 줄, 모두 지우기 물음의 글 | - |

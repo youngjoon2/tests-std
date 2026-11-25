@@ -15,7 +15,9 @@ path crates/hbs_files/tests/**
 path crates/hbs_view_command/**
 path crates/hbs_view_problems/**
 path crates/hbs_view_source/**
+path crates/hbstudio/src/assembly_register.rs
 path crates/hbstudio/tests/hbstudio.rs
+path crates/hbstudio/tests/stage6/**
 path crates/hbstudio/tests/fx_gen_w2/**
 path docs/interfaces/hbs_workspace.md
 path docs/interfaces/hbs_plan.md
