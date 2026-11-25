@@ -17,15 +17,59 @@ use crate::support::record::{
 };
 use crate::support::scenarios;
 
-/// FX-STOP raised the record version to 2 and the fold reads version 1 as before. The slip it
-/// catches: a writer of the old version, or a fold that no longer reads the version-1 records.
+/// FX-STOP raised the record version to 2, FX-GEN2 to 3 (judgment D-22: the header names every
+/// procedure file the run used), and the fold reads versions 1 and 2 as before. The slips it
+/// catches: a writer of an old version, a fold that no longer reads the records of version 1
+/// or 2, and a fold that reads a version it does not know.
 #[test]
-fn the_record_version_is_2_and_version_1_is_still_read() {
-    assert_eq!(RECORD_VERSION, 2);
-    assert_eq!(RECORD_VERSIONS_READ, [1, 2]);
+fn the_record_version_is_3_and_versions_1_and_2_are_still_read() {
+    assert_eq!(RECORD_VERSION, 3);
+    assert_eq!(RECORD_VERSIONS_READ, [1, 2, 3]);
     for version in RECORD_VERSIONS_READ {
         let folded = fold(&numbered(vec![header_version(version), EventBody::Tail])).unwrap();
         assert!(folded.complete && folded.tests.is_empty());
+    }
+    assert_eq!(
+        fold(&numbered(vec![header_version(4), EventBody::Tail])),
+        Err(FoldError::UnknownRecordVersion { record: 4 })
+    );
+}
+
+/// Judgment D-22: a header of version 3 names every procedure file the run used, so two or
+/// more `procedure` inputs fold; a header of version 1 or 2 names at most the nearest layer's
+/// one, so a second has no place in it (`Misplaced` at the header). The slips: a fold that
+/// refuses the procedure files of version 3, and one that takes a version-2 header whose
+/// procedure inputs a reader of that version would misread.
+#[test]
+fn only_a_header_of_version_3_names_more_than_one_procedure_file() {
+    let with_procedures = |version: u32, count: usize| {
+        let EventBody::Header(mut header) = header_version(version) else {
+            panic!("header_version gives a header");
+        };
+        for letter in ['1', '2', '3'].into_iter().take(count) {
+            header.inputs.push(hbs_record::InputRef {
+                kind: hbs_record::InputKind::Procedure,
+                path: format!("duts/{letter}.proc.hbt"),
+                input: digest(letter),
+            });
+        }
+        numbered(vec![EventBody::Header(header), EventBody::Tail])
+    };
+    for version in RECORD_VERSIONS_READ {
+        for count in [0, 1] {
+            assert!(
+                fold(&with_procedures(version, count)).is_ok(),
+                "{version} {count}"
+            );
+        }
+    }
+    assert!(fold(&with_procedures(3, 3)).unwrap().complete);
+    for version in [1, 2] {
+        assert_eq!(
+            fold(&with_procedures(version, 2)),
+            Err(FoldError::Misplaced { n: 0 }),
+            "{version}"
+        );
     }
 }
 
@@ -117,18 +161,18 @@ fn no_line_or_a_first_line_that_is_no_header_is_no_header() {
 
 #[test]
 fn a_header_of_another_record_version_is_refused() {
-    for version in [0, 3, u32::MAX] {
+    for version in [0, 4, u32::MAX] {
         assert_eq!(
             fold(&numbered(vec![header_version(version), EventBody::Tail])),
             Err(FoldError::UnknownRecordVersion { record: version })
         );
     }
     // Nothing else of such a record is read: not its numbers.
-    let mut events = numbered(vec![header_version(3), EventBody::Tail]);
+    let mut events = numbered(vec![header_version(4), EventBody::Tail]);
     events[0].n = 9;
     assert_eq!(
         fold(&events),
-        Err(FoldError::UnknownRecordVersion { record: 3 })
+        Err(FoldError::UnknownRecordVersion { record: 4 })
     );
 }
 

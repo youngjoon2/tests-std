@@ -53,9 +53,9 @@ fn check_table(text: &str, table: &TreeTable, written: &str) {
 /// file of the project), `ecu_a` (2), `ecu_b` (3), the model (4, `tests/ecu_a_model`), the
 /// bench (5), the project pack's manifest (6) and descriptor (7), the code command (8, not a
 /// file). Since the stage-end document pass (S2-D3, S2-C decisions 7, 9 row b 5 and 23 d1 1)
-/// the design prints the files as they are: `ecu_a` with `alive_id` (the premise of
-/// `dut-value-missing` in `fixtures/s2/errors/cycle.hbt`), `ecu_b` with its own `[var]`
-/// without it, `desk3` with the CAN interface `can1` wired to `bus`, and `hbstudio.toml`.
+/// the design prints the files as they are: `ecu_a` with `alive_id`, `ecu_b` with its own
+/// `[var]` without it (it inherits it, judgment D-27), `desk3` with the CAN interface `can1`
+/// wired to `bus`, and `hbstudio.toml`.
 #[test]
 fn every_toml_file_is_its_block_of_design_14_byte_for_byte() {
     assert_eq!(TEXT_PROJECT_EXAMPLE, design_block(0), "hbstudio.toml");
@@ -162,7 +162,10 @@ fn ecu_b_is_its_own_layer_over_ecu_a() {
     );
     assert_eq!(b.rails[0].nominal, volts(24, 0));
     assert_eq!(b.rails[0].max_current, hbs_schema::fixtures::amps(2, 0));
-    assert_eq!(b.vars.len(), 1);
+    // Judgment D-27: its own `boot_banner` and `ecu_a`'s `alive_id`, key by key.
+    assert_eq!(b.vars.len(), 2);
+    assert_eq!(b.source_of("var.alive_id"), Some(&name("ecu_a")));
+    assert_eq!(b.source_of("var.boot_banner"), None);
     // The inherited items are ecu_a's values.
     assert_eq!(
         (&b.sim, &b.features, &b.safe_order, &b.pause_limit),
@@ -181,18 +184,19 @@ fn ecu_b_is_its_own_layer_over_ecu_a() {
     assert!(a.inherited.is_empty());
 }
 
-/// The premise of `dut-value-missing` in `fixtures/s2/errors/cycle.hbt` (`hbs_script.md`
-/// 27.4): `$dut.var.alive_id` is in `ecu_a` and not in `ecu_b`; `$dut.var.boot_banner` is
-/// text in both, as design 14's first check says.
+/// Judgment D-27 (`[var]` merges key by key): `$dut.var.alive_id` is in `ecu_a`, and `ecu_b`,
+/// whose `[var]` writes only `boot_banner`, keeps it; so `fixtures/s2/errors/cycle.hbt` has no
+/// `dut-value-missing` any more (`cycle.diag`, `boot.messages`). `$dut.var.boot_banner` is text
+/// in both, as design 14's first check says. The slip it catches: a `[var]` replaced whole.
 #[test]
-fn alive_id_is_in_ecu_a_and_missing_in_ecu_b() {
+fn alive_id_is_in_ecu_a_and_inherited_by_ecu_b() {
     assert_eq!(
         dut_ecu_a().value_at(&["var", "alive_id"]),
         DutValue::Int(0x123)
     );
     assert_eq!(
         dut_ecu_b().value_at(&["var", "alive_id"]),
-        DutValue::Missing
+        DutValue::Int(0x123)
     );
     for profile in [dut_ecu_a(), dut_ecu_b()] {
         assert_eq!(

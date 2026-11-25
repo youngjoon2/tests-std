@@ -20,6 +20,7 @@
 //! and retain unknown or refused input as explicit values.
 
 mod action;
+mod assemble;
 mod bind;
 mod build;
 mod closure;
@@ -51,7 +52,10 @@ mod value;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
-pub use build::{build, build_run, build_run_with, build_with};
+pub use assemble::{
+    Assembly, FileOrigin, ListedSource, ProfileProcedures, assemble, build_assembled,
+};
+pub use build::{build, build_run, build_run_selected, build_run_with, build_selected, build_with};
 pub use closure::{
     Closure, ClosureLimit, ImportSource, MAX_CLOSURE_FILES, RootFile, close_imports,
     listed_profiles,

@@ -581,9 +581,10 @@ fn the_binding_lines_of_the_corpus_have_the_severities_of_their_kinds() {
 }
 
 /// `cycle.hbt` names `ecu_a` and `ecu_b` on its `duts` line; `ecu_a` holds `var.alive_id` and
-/// `ecu_b` does not, so the finding names `ecu_b` (`hbs_script.md` 27.4).
+/// `ecu_b` keeps it (judgment D-27: `[var]` merges key by key), so the line has no
+/// `dut-value-missing`. The slip it catches: `ecu_b`'s own `[var]` replacing `ecu_a`'s whole.
 #[test]
-fn the_dut_value_of_the_cycle_file_is_in_ecu_a_and_not_in_ecu_b() {
+fn the_dut_value_of_the_cycle_file_is_in_ecu_a_and_inherited_by_ecu_b() {
     let file = corpus("cycle.hbt");
     assert_eq!(file.profile, CheckProfile::EcuA);
     assert_eq!(file.listed, [CheckProfile::EcuB]);
@@ -594,7 +595,7 @@ fn the_dut_value_of_the_cycle_file_is_in_ecu_a_and_not_in_ecu_b() {
             .any(|var| var.name.as_str() == "alive_id")
     };
     assert!(holds(&CheckProfile::EcuA.profile()));
-    assert!(!holds(&CheckProfile::EcuB.profile()));
+    assert!(holds(&CheckProfile::EcuB.profile()));
 }
 
 /// One entry of the listing of design 6.9: the file, the severity with the kind as printed,
@@ -645,8 +646,11 @@ fn design_listing() -> Vec<DesignLine> {
     entries
 }
 
-/// The ten kinds of design 6.9, in the order of the corpus files.
-const MESSAGED: [&str; 10] = [
+/// The kinds of the corpus's lines of design 6.9, in the order of the corpus files: the nine of
+/// `boot.hbt`. The tenth line of the design, `cycle.hbt`'s `dut-value-missing` for `ecu_b`, is
+/// no finding since judgment D-27 (`ecu_b` keeps `ecu_a`'s `alive_id`); the document package
+/// changes the design's example (FX-GEN2).
+const MESSAGED: [&str; 9] = [
     "unresolved",
     "unit-missing",
     "needs-window",
@@ -656,8 +660,13 @@ const MESSAGED: [&str; 10] = [
     "needs-hold",
     "orphan-indent",
     "path-needs-raw",
-    "dut-value-missing",
 ];
+
+/// The design's line that judgment D-27 left without a finding: while design 6.9 still prints
+/// it, it is no line of the corpus.
+fn d27_line(entry: &DesignLine) -> bool {
+    entry.file == "cycle.hbt" && entry.head == "error[dut-value-missing]"
+}
 
 /// Each line of `boot.messages` is the `hbs check` line of one finding of the corpus
 /// (`hbs_cli.md` 7.3, the file name for the path) with the words of design 6.9. Positions are
@@ -670,8 +679,11 @@ fn boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus()
     };
     assert!(!TEXT_ERRORS_BOOT_MESSAGES.contains('\r'));
     assert!(TEXT_ERRORS_BOOT_MESSAGES.ends_with('\n'));
-    let design = design_listing();
-    assert_eq!(design.len(), 10, "design 6.9 lists ten lines");
+    let design: Vec<DesignLine> = design_listing()
+        .into_iter()
+        .filter(|entry| !d27_line(entry))
+        .collect();
+    assert_eq!(design.len(), 9, "design 6.9 lists nine lines of the corpus");
     let duts_line = TEXT_ERRORS_CYCLE
         .lines()
         .position(|line| line.trim_start().starts_with("duts "))

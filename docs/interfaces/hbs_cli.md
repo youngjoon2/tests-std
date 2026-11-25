@@ -106,21 +106,21 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 ### 3.1 꼴
 
 ```
-hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
+hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
 ```
 
-첫 인자가 `fmt`, `check`, `plan`, `engine`이 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(S2-N16b부터. 1단계와 그 뒤 S2-N16b까지는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`였다). `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절이다.
+첫 인자가 `run`이거나 없거나 다른 어느 명령도 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(지금의 줄. 계약 52가 22.2절의 선택을 넣었다. 1단계는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`, S2-N16b부터 3단계 전까지는 `--test`, `--tag`까지였다). 영어 줄은 `Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]`이다. `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절, 그 밖의 명령의 줄은 22.2절과 FX-CLI 절이다(FX-GEN2가 지금 동작에 맞췄다, FX-DOC1 요청).
 
 ```
-사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
+사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
 ```
 
 ### 3.2 이 단계가 받는 것
 
 - `run`: 테스트 파일 하나 이상, `--dut`, `--simulated`, `--out`, 그리고 있으면 `--test`와 `--tag`(20.3절, S2-N16b부터). 앞의 넷은 있어야 한다. 순서는 자유다.
 - `fmt`: 19절(구현 꾸러미 S2-N5).
-- `check`, `plan`: 20.3절(구현 꾸러미 S2-N16a).
-- 설계 7장의 다른 명령(`pack`, `probe`, `safe`)과 선택(`--bench`, `--arm`, `--image`, `--require`)은 뒤 계약의 것이다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부한다. 모르는 인자로 다루지 않는다. `run`의 `--test`, `--tag`는 계약 50(20.3절)이고 S2-N16b까지 이 답이었다(계획 W-2 (a)). `check`와 `plan`도 S2-N16a까지 이 답이었다.
+- `check`, `plan`: 20.3절(구현 꾸러미 S2-N16a. `--test`, `--tag`는 FX-GEN2부터).
+- 지금(FX-GEN2가 맞춤): 설계 7장의 다른 명령(`export`, `engine`, `pack`, `probe`, `safe`, `permit`, `help`)과 `run`의 선택(`--bench`, `--arm`, `--image`, `--require`)은 계약 52가 받는다(22.1절, 22.2절, FX-CLI 절). `NotSupportedYet`은 없다. 아래 이 항목의 나머지는 2단계까지의 기록이다. 그때: 설계 7장의 다른 명령(`pack`, `probe`, `safe`)과 선택(`--bench`, `--arm`, `--image`, `--require`)은 뒤 계약의 것이었다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부했다. 모르는 인자로 다루지 않는다. `run`의 `--test`, `--tag`는 계약 50(20.3절)이고 S2-N16b까지 이 답이었다(계획 W-2 (a)). `check`와 `plan`도 S2-N16a까지 이 답이었다.
 - 테스트 파일 여럿은 계약 50(20.3절)이 S2-N16b부터 받는다. 1단계와 그 뒤 S2-N16b까지 둘째 테스트 파일은 `NotSupportedYet { option: "<test.hbt>" }`였다.
 
 ### 3.3 `parse_args`의 규칙
@@ -135,7 +135,7 @@ hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <
 | `run` | 아래 표로 나머지를 읽는다 |
 | `fmt` | 19.1절의 표로 나머지를 읽는다(구현 꾸러미 S2-N5, 19.6절) |
 | `check`, `plan` | 20.3절의 표로 나머지를 읽는다(구현 꾸러미 S2-N16a, 20.18절) |
-| `pack`, `probe`, `safe` | `NotSupportedYet { option: <그 글> }` |
+| `export`, `engine`, `pack`, `probe`, `safe`, `permit`, `help` | 22.2절과 FX-CLI 절의 꼴로 나머지를 읽는다(계약 52. 2단계까지 `pack`, `probe`, `safe`는 `NotSupportedYet { option: <그 글> }`이었다) |
 | 그 밖 | `Unknown { argument: <그 인자> }` |
 
 `run` 뒤의 인자는 왼쪽부터 읽고 첫 오류에서 멈춘다.
@@ -145,7 +145,7 @@ hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <
 | `--dut`, `--out` | 다음 인자가 그 값이다(무엇이든 그대로: `-`로 시작해도 값이다). 다음 인자가 없거나 빈 글이면 `Missing { option: "--dut" }`(`"--out"`). 두 번째면 `Repeated { option }` |
 | `--simulated` | 대상 `RunTarget::Simulated`. 두 번째면 `Repeated { option: "--simulated" }` |
 | `--test`, `--tag` | 20.3절의 행(S2-N16b부터. 그때까지는 아래 행의 답이었다) |
-| `--bench`, `--arm`, `--image`, `--require` | `NotSupportedYet { option: <그 글> }`. 값은 읽지 않는다 |
+| `--bench`, `--arm`, `--image`, `--require` | 22.2절의 규칙(계약 52. 2단계까지 `NotSupportedYet { option: <그 글> }`이었다) |
 | `-`로 시작하는 그 밖의 인자(`--dut=x`, `-h`, `--` 포함), 빈 글 | `Unknown { argument }` |
 | 그 밖 | 테스트 파일의 경로. 받은 차례로 모두 든다(같은 파일 둘은 둘이다). S2-N16b까지 두 번째는 `NotSupportedYet { option: "<test.hbt>" }`였다 |
 
@@ -453,7 +453,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|---|
 | `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` | `hbs: argument is not Unicode: {}` |
 | `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` | `hbs: unknown argument: {}` |
-| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다`(20.9절. S2-N16a가 `check`와 `plan`을 명령으로 만들며 `run과 fmt다`의 글을 바꿨다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
+| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`(지금의 글, FX-CLI3. 그 앞의 글은 20.9절과 FX-CLI 절에 있다. FX-GEN2가 이 행을 지금 동작에 맞췄다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
 | `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` | `hbs: missing argument: test file` |
 | `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) | `hbs: missing argument: {option}` |
 | `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` | `hbs: two test files supplied. plan accepts one test file` |
@@ -510,7 +510,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 오류 | 메시지 | English |
 |---|---|---|
 | `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` | `hbs: internal error: planned role {} does not match the declaration` |
-| `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 파생 읽기를 읽지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진에는 파생 읽기의 추출기가 없다, `hbs_engine.md` 3절) | `hbs: Unavailable (<role>.<member>: This engine version cannot read derived readings)` |
+| `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 추출기는 이 파생 읽기의 선언을 읽지 못한다)` (FX-ENG3 요청 2, FX-GEN2: FX-ENG3부터 엔진은 파생 읽기를 그 패턴으로 읽는다. 이 갈래는 추출기가 읽지 못하는 선언에만 선다, `hbs_engine.md` 3.1절. 그 앞의 글은 `이 판의 엔진은 파생 읽기를 읽지 않는다`였다) | `hbs: Unavailable (<role>.<member>: the extractor of this version does not read this derived reading's declaration)` |
 | `Engine(Unsupported { role, member, cause: SafeVerbRule })` | `hbs: 쓸 수 없음(<role>.<member>: 안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다)` (계약 변경 S3-CS 행 CS-a, 2단계의 `SafeVerbParams`와 그 글 `이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다`를 대신한다. 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3)을 어긴다: 팩 자리의 타입은 복호기가 이미 거부하므로 이 줄은 손으로 지은 타입에만 선다, `hbs_engine.md` 3절) | `hbs: Unavailable (<role>.<member>: A safe action must de_energize toward safety and take no parameters)` |
 | `Engine(Unsupported { role, member, cause: StartArguments })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 start의 인자를 보내지 않는다)` (계약 변경 S3-CS 행 CS-a, 묶음 B의 이름 붙은 한계 7, 꾸러미 S2-C 결정 57절의 3. `<member>`는 그 `start`의 스트림이다. 계획기가 채운 기본값도 인자다, `hbs_engine.md` 3절) | `hbs: Unavailable (<role>.<member>: This engine version cannot send start arguments)` |
 | `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` | `hbs: internal error: engine refused host input: {detail}` |
@@ -536,7 +536,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `fault` `open_failed` | `hbs: 역할 <역할>의 장비를 열지 못했다: <까닭>` (11.2절) | `hbs: could not open device for role {role}: {reason}` |
 | `fault` `port_lost` | `hbs: 시뮬레이터와의 연결을 잃었다: <까닭>` (6.5절, 11절) | `hbs: simulator connection lost: {reason}` |
 | `fault` `sim_not_exited` | `hbs: 시뮬레이터가 <reap> 안에 끝나지 않았다. 끝내지 않는다` (`<reap>`은 ms 정수와 ` ms`), `Failed`면 `hbs: 시뮬레이터가 끝났는지 알 수 없다: <글>` | `hbs: simulator did not exit within {}. Termination withheld` |
-| 사전 점검이 계획을 거부함(6.1절 8번) | `hbs: 사전 점검이 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`. `<n>`은 `refused` 줄의 진단 수. 계약 25의 사전 점검(`preflight`)이 거절한 실행은 이 줄 대신 거절마다 20.9절의 줄이다(20.7절의 8, 20.19절의 8) | `hbs: preflight refused the plan ({diagnostics} diagnostics). Tests did not run` |
+| 정적 검사가 계획을 거부함(6.1절 8번) | `hbs: 정적 검사가 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`(지금의 글. FX-GEN2가 이 행을 맞췄다: 그 앞의 행은 `사전 점검이`였다). `<n>`은 `refused` 줄의 진단 수. 계약 25의 사전 점검(`preflight`)이 거절한 실행은 이 줄 대신 거절마다 20.9절의 줄이다(20.7절의 8, 20.19절의 8) | `hbs: static check refused the plan ({diagnostics} {noun}). Tests did not run` (`{noun}`은 1이면 `diagnostic`, 아니면 `diagnostics`` |
 | 테스트가 없음(6.1절 9번) | `hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다` | `hbs: no tests. Simulator was not started` |
 | 선택(`--test`, `--tag`)이 테스트가 있는 계획의 어느 테스트도 고르지 않음(`Preflight::selected`가 빔, 20.7절의 9) | `hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다`. 거절이 아니다: 실행은 그대로 돌고 아무 테스트도 돌지 않아 종료 3이다. 시뮬레이터를 띄우기 전에 쓴다(꾸러미 S2-RF-N 행 r2, 단계 전체 검토의 계약의 문제 4: 이 줄이 없으면 제목을 잘못 쓴 `--test`가 말없이 "돈 테스트 없음"이 된다) | `hbs: no tests matched the selection (--test, --tag)` |
 | `device.close`나 `shutdown`의 오류 응답 | `hbs: 끝내는 요청에 오류 답: <종류의 철자> <detail>` (`detail`이 없으면 종류만) | `hbs: shutdown error: {kind} {detail}` |
@@ -1001,8 +1001,8 @@ pub const TYPE_INPUTS_MAX: usize = 32;                                          
 S2-N16a(`check`, `plan`)와 S2-N16b(`run`의 넓힘)부터의 꼴이다. `check`와 `plan`은 S2-N16a가 이었다(20.18절): 첫 인자 `check`, `plan`의 박아 둔 답(`NotSupportedYet { option: <그 글> }`)과 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 `check` 행)이 아래 표의 답으로 바뀌었다(넘김, 결정 34절의 12). S2-N16b까지 `parse_args`와 실행 파일은 `run`에 1단계에 박아 둔 답을 그대로 주었다(계획 W-2 (a)): `run`의 `--test`, `--tag`는 `NotSupportedYet { option: <그 글> }`, `run`의 둘째 테스트 파일은 `NotSupportedYet { option: "<test.hbt>" }`이었다. S2-N16b가 아래 표의 `run` 행과 사용법 줄을 이으며 그것을 고정한 시험(`tests/args`의 `run` 뒤 인자의 표, `tests/binary`의 둘째 테스트 파일 행과 `run`의 사용법 줄)을 함께 바꿨다(20.19절의 14).
 
 ```
-hbs check <test.hbt>... --dut <file.dut.toml>
-hbs plan  <test.hbt> --dut <file.dut.toml>
+hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...
+hbs plan  <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...
 hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
 ```
 
@@ -1012,8 +1012,9 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 |---|---|---|
 | `check` | 테스트 파일 | 하나 이상, 받은 차례로. 같은 파일 둘은 둘이다 |
 | | `--dut` | 3.3절의 값 규칙. 두 번째면 `Repeated` |
-| | `--bench`, `--arm`, `--image`, `--require` | `NotSupportedYet { option }`(3단계). 값은 읽지 않는다 |
-| | 그 밖의 `-`로 시작하는 인자(`--simulated`, `--out`, `--test`, `--tag` 포함), 빈 글 | `Unknown { argument }`: `check`의 선택이 아니다 |
+| | `--test`, `--tag` | `run`의 행과 같다(FX-GEN2, 판단 D-20: 검사는 실행이 적용하는 것을 적용한다). `CheckRequest::selection`, `PlanRequest::selection` |
+| | `--bench`, `--arm`, `--image`, `--require` | `Unknown { argument }`(22.2절. 2단계에는 `NotSupportedYet { option }`이었다. FX-GEN2가 이 행을 지금 동작에 맞췄다) |
+| | 그 밖의 `-`로 시작하는 인자(`--simulated`, `--out` 포함), 빈 글 | `Unknown { argument }`: `check`의 선택이 아니다 |
 | `plan` | 테스트 파일 | 정확히 하나. 둘째는 `Repeated { option: "<test.hbt>" }`다: `plan`은 계획 하나를 보이는 명령이라 둘째 파일은 나중의 꼴이 아니다 |
 | | `--dut`, 나중의 선택, 그 밖 | `check`와 같다 |
 | `run` | 테스트 파일 | 하나 이상(OD-66 (a)), 받은 차례로 |
@@ -1022,7 +1023,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | | `--dut`, `--simulated`, `--out`, 그 밖 | 3.3절 그대로다. 나중의 선택 목록에서 `--test`와 `--tag`가 빠진다 |
 
 - 빠진 것을 보는 차례: `check`와 `plan`은 테스트 파일(`Missing { option: "<test.hbt>" }`), `--dut`. `run`은 3.3절 그대로다.
-- 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다): `check`면 `사용법: hbs check <test.hbt>... --dut <file.dut.toml>`, `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml>`, `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
+- 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다): `check`면 `사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`, `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`(FX-GEN2부터. 영어 줄은 `Usage: …`에 `[--test <id or title>]... [--tag <tag>]...`), `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
 - **명령 없음의 글**(결정 22절: 병합 때마다 사실이어야 한다). 계약 행은 `parse_args`에 명령을 더하지 않았으므로 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` 그대로였다. `check`와 `plan`을 명령으로 만든 S2-N16a가 그 글을 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`로, 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 8.1절 행)과 함께 바꿨다(8.1절, `src/main.rs`의 단위 시험).
 - `run`이 받는 테스트 파일이 하나 이상이 되어(S2-N16b) 1단계의 `TestCount { count: 2 }`와 그 글을 고정한 시험(`tests/load`의 `a_request_without_exactly_one_test_file_stops_at_once`, `src/text.rs`의 `the_load_errors_have_the_words_of_8_2`)이 바뀌었다: `TestCount`는 0개일 때만이고 글은 20.9절이다. 종료 코드(2)는 그대로다. 적재 길이 바뀌어 기대가 바뀐 다른 1단계 시험은 20.14절의 넘김 목록과 20.19절의 14에 있다.
 
@@ -1042,13 +1043,13 @@ S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(3
 | A3 | 레지스트리: `load_registry(&PackPlaces { product: Some(install.packs()), user: install.user_packs(), project: 프로젝트 폴더의 project_pack_place }, 프로젝트 값, &[])`(`user`는 계약 변경 S3-CS. `hbs.exe`의 배치는 언제나 준다, 4절), 그 조각으로 `Registry::build(조각, UnitTable::product())`. 스냅숏은 세대 `Generation(1)`이고 내용 다이제스트는 `registry_content_digest`(고른 팩과 `[type]` 고정, `hbs_files.md` 29.2절)다. 레지스트리의 문제는 20.9절의 줄로 보이고 멈추지 않는다 | 없다(문제는 레지스트리의 내용이다) |
 | A4 | 프로필 사슬: `profile_name_of(dut)`, `read_profile_chain(dut, 기대)`. `기대`는 `dut.expected`가 있으면 그것 하나, 없으면 빈 목록이다. `InputRef`는 다이제스트 하나만 지니므로, `expected`를 준 요청은 파일 하나인 프로필(`extends` 없음)만 돌 수 있다: 사슬이 파일 `n`개(`n` ≥ 2)면 `read_profile_chain`이 사슬을 끝까지 읽은 뒤 `Chain(LengthMismatch { expected: 1, read: n })`이고 종료 2다(`hbs_files.md` 17절, 20.13절). S3-CX c부터 `hbs_files::decode_profile_chain(사슬, registry.units())`가 모든 층을 복호하고 모두 값이 있으면 풀이한다(37절). 중간 층이 깨져도 뒤 층의 진단을 모으며, 풀이 진단은 잎에 붙고 경고뿐이면 프로필을 쓴다 | `Input`(이름 규칙, 8.2절), `Chain`, `Toml`, `Decode`(잎부터 처음 error가 있는 파일; 풀이 오류는 잎 파일) |
 | A5 | 모델: 풀린 프로필의 `sim`이 있으면 그 값을 쓴 층의 파일(`source_of("sim")`이 이름 짓는 조상의 파일, 없으면 잎) 옆에서 `resolve_sibling`, 그다음 6.1절의 3(복호의 단위 표는 `registry.units()`) | 6.1절의 3과 같다. 경로 규칙의 글은 8.2절의 모델 경로 행이고 위치는 그 층의 파일에서 `sim` 값의 시작이다 |
-| A6 | 절차 파일(판단 D-22, 꾸러미 FX-GEN): 사슬에서 `procedures`를 쓴 층마다, 가까운 층부터, 그 값을 그 층의 파일 옆에서 `resolve_sibling`, `read_input`, `TextDocument::parse`, `hbs_script::parse`. 층이 쓴 값은 `hbs_files::ProfileLayerFindings::procedures`다. 절차 파일마다 A7의 규칙으로 그 import의 닫힘을 읽는다. 가장 가까운 층의 절차 파일이 `DutInput::procedures`이고, 더 먼 층의 것은 `hbs_plan::ProcedureLayers::run`이다(A10). 그룹 이름 단위로 합치는 것은 계획이다(`hbs_plan.md` 4.10의 20) | `Input`(경로 규칙의 글은 20.9절의 절차 파일 행), `Text` |
+| A6 | 절차 파일(판단 D-22, 꾸러미 FX-GEN): 사슬에서 `procedures`를 쓴 층마다, 가까운 층부터, 그 값을 그 층의 파일 옆에서 `resolve_sibling`, `read_input`, `TextDocument::parse`, `hbs_script::parse`. 층이 쓴 값은 `hbs_files::ProfileLayerFindings::procedures`다. 절차 파일마다 A7의 규칙으로 그 import의 닫힘을 읽는다. 가장 가까운 층의 절차 파일이 `DutInput::procedures`이고, 더 먼 층의 것은 `hbs_plan::ProcedureLayers::run`이다(A10). 그룹 이름 단위로 합치는 것은 계획이다(`hbs_plan.md` 4.10의 20). 층마다의 절차 파일과 그 닫힘이 모두 `run`의 실행 입력이다(`Inputs::procedures`, 20.8절의 `procedure`, 기록 판 3, FX-GEN2) | `Input`(경로 규칙의 글은 20.9절의 절차 파일 행), `Text` |
 | A7 | import: 테스트 파일마다 `close_imports(뿌리, 읽개)`. 읽개는 `read_import(가져오는 파일, 쓴 글)`의 답을 공통 `hbs_files::import_source`로 옮긴다: `File { path, file }`은 경로의 글과 바이트와 다이제스트, 나머지는 같은 이름의 갈래다. CLI는 읽은 파일을 진단·기록 입력용으로 보관하고 별도로 매핑하지 않는다(S3-CX c). 닫힘의 한도와 읽지 못한 import는 계획의 진단이다(`hbs_plan.md` 4.10절, 7절) | 없다(진단이다) |
-| A8 | 목록의 프로필(OD-69 (a)): 모든 테스트 파일의 `listed_profiles`를 처음 이름 지은 차례로 한 번씩, 실행 프로필의 이름은 빼고. 이름마다 실행 프로필 잎 파일의 폴더에서 `<이름>.dut.toml`로 A4를 하고, A6처럼 그 프로필의 절차 파일과 그 import의 닫힘을 읽는다(판단 D-19: 각 목록 프로필은 자기 절차 파일로 검사한다). 실패는 멈추지 않는다(판단 D-21). 그 파일이 없으면(`try_exists`가 거짓) 없음이고 계획의 입력에 넣지 않는다: 계획이 `dut-profile-unknown`을 낸다. 사슬이나 절차 파일을 읽지 못하면 `Listed::NotLoaded { name, reason }`이고, `reason`은 그 실패가 실행 프로필의 것이었으면 쓴 메시지(8.2절, 20.9절)의 첫 줄에서 앞의 `hbs: `를 뺀 글이다. 두 진단(`duts` 줄)은 계획이 내는 경고라서 세지 않는다. 읽은 프로필의 파일 진단은 다른 파일의 것처럼 센다 | 없다 |
+| A8 | 목록의 프로필(OD-69 (a)): 모든 테스트 파일의 `listed_profiles`를 처음 이름 지은 차례로 한 번씩, 실행 프로필의 이름은 빼고. 이름마다 실행 프로필 잎 파일의 폴더에서 `<이름>.dut.toml`로 A4를 하고, A6처럼 그 프로필의 절차 파일과 그 import의 닫힘을 읽는다(판단 D-19: 각 목록 프로필은 자기 절차 파일로 검사한다). 실패는 멈추지 않는다(판단 D-21). 그 파일이 없으면(`try_exists`가 거짓) 없음이고 계획의 입력에 넣지 않는다: 계획이 `dut-profile-unknown`을 낸다. 사슬이나 절차 파일을 읽지 못하면 `hbs_plan::ListedSource::Unreadable(이유)`이고, 이유는 그 실패가 실행 프로필의 것이었으면 쓴 메시지(8.2절, 20.9절)의 첫 줄에서 앞의 `hbs: `를 뺀 글을 두 언어로 지은 것이다(FX-GEN-W 요청 2, FX-GEN2: 계획의 각 언어 문장에 그 언어의 이유가 든다. 그 앞에는 콘솔 언어의 글 하나였다). A10의 `assemble`이 그것을 `Listed::NotLoaded { name, reason: <영어 이유> }`와 두 언어의 이유로 계획에 준다. 두 진단(`duts` 줄)은 계획이 내는 경고라서 세지 않는다. 읽은 프로필의 파일 진단은 다른 파일의 것처럼 센다 | 없다 |
 | A9 | 이미지: 풀린 프로필의 `[image]` 항목마다(프로필의 차례) 그 값을 쓴 층의 파일(`source_of("image")`) 옆에서 `resolve_sibling`, `read_input(경로, None)`, `image_segments(바이트, format, base)`(항목이 선언한 형식과 기준 주소, `hbs_bench::Image`의 `format`과 `base`. 원시 이진은 `format = "binary"`가 선언할 때만 읽는다, 계약 변경 S3-CS 행 CS-a, `hbs_files.md` 22절). 사실은 `Present { digest, segments }`이고, 파일이 없으면 `Missing`, 그 밖의 읽기 실패, 경로 규칙의 실패, `image_segments`의 거절은 `Unreadable { detail }`(20.9절의 이미지 글)이다. 없음은 시스템의 글로 가르지 않는다(`InputError::Read`의 `detail`은 로캘마다 다르고 계약이 아니다, 8.2절): `read_input`이 `Read`로 실패하면 그 경로에 `std::path::Path::try_exists`를 한 번 묻고, `Ok(false)`면 `Missing`, `Ok(true)`나 `Err`면 그 `Read`의 `detail`로 `Unreadable`이다 | 없다(사전 점검이 본다, `hbs_plan.md` 6.2절) |
-| A10 | 계획: 테스트 파일마다 `PlanInput { files, pack_groups, registry, dut: Some(DutInput { profile, procedures }), listed }`와 `ProcedureLayers`. `files`는 그 파일의 닫힘(`Closure::files`), 그다음 실행 프로필의 절차 파일들(가까운 층부터, 각각 뒤에 그 import의 닫힘. 가장 가까운 것이 `procedures`의 자리), 그다음 그 파일이 이름 지은 목록 프로필 가운데 읽은 것마다 같은 꼴의 절차 파일들, 그다음 팩 그룹의 명령 파일이다(판단 D-19, D-22). 닫힘 안의 import는 그 닫힘이 놓인 자리부터 센다. 팩 그룹의 명령 파일은 레지스트리 조각의 글(`GroupFilePart::text`)을 `TextDocument::parse`, `hbs_script::parse`한 것이고 `pack_groups`가 그 자리를 가리킨다(결정 29절의 2). `listed`는 그 테스트 파일의 `hbs_plan::listed_profiles(스크립트)`(그 파일의 `duts` 줄이 이름 지은 차례로 한 번씩)에서 실행 프로필의 이름을 뺀 이름마다, 그 차례로, A8이 그 이름에 지은 항목(`Listed::Profile` 또는 `Listed::NotLoaded`)이다: `PlanInput::listed`는 `files[0]`의 `duts` 줄이 이름 짓는 프로필이다. 다른 테스트 파일만 이름 지은 프로필은 그 파일의 입력에 들지 않고, 그 프로필의 진단(`NotLoaded`의 `duts` 줄 진단 포함)은 그 이름을 쓴 파일의 `duts` 줄에 선다. `run`과 `check`는 `build_run_with(입력들, 층들)`(테스트 파일의 차례), `plan`은 `build_with(입력, 층)`. 지은 계획에 `hbs_plan::warn_record_lines(계획, hbs_record::MAX_RECORD_LINES)`를 부른다(GEN-R-19). `hbs run`만: 계획이 가장 가까운 층의 절차 파일이 아닌 절차 파일(먼 층의 것, 절차 파일이 import한 것)의 줄을 돌리면, 진단을 다 쓴 뒤 `hbs: --dut: Unavailable (...)` 한 줄을 쓰고 `RunOption { option: "--dut" }`로 멈춘다. 이 판의 기록 머리는 절차 파일을 하나만 적기 때문이다(20.8절, 판단 D-22의 기록 몫은 FX-STOP 뒤에 한다). `check`와 `plan`은 멈추지 않는다 | 없다(진단이다) |
+| A10 | 계획: 테스트 파일마다 `hbs_plan::assemble(닫힘, 실행 프로필과 그 층별 절차 파일, 목록 프로필을 이름으로 주는 읽개, 레지스트리, 팩 그룹, 그룹 파일)`이 입력(`hbs_plan::Assembly`: `PlanInput`과 `ProcedureLayers`)을 짓는다(FX-GEN-W 요청 1: 작업공간이 옮겨 갈 같은 함수, `hbs_plan.md` 4.10.1). 파일을 읽는 것은 적재기이고 함수는 읽은 것을 받는다. `files`는 그 파일의 닫힘(`Closure::files`), 그다음 실행 프로필의 절차 파일들(가까운 층부터, 각각 뒤에 그 import의 닫힘. 가장 가까운 것이 `procedures`의 자리), 그다음 그 파일이 이름 지은 목록 프로필 가운데 읽은 것마다 같은 꼴의 절차 파일들, 그다음 팩 그룹의 명령 파일이다(판단 D-19, D-22). 닫힘 안의 import는 그 닫힘이 놓인 자리부터 센다. 팩 그룹의 명령 파일은 레지스트리 조각의 글(`GroupFilePart::text`)을 `TextDocument::parse`, `hbs_script::parse`한 것이고 `pack_groups`가 그 자리를 가리킨다(결정 29절의 2). 그 도달은 닫힘과 실행 프로필의 절차 파일에서만 찾는다. `listed`는 그 테스트 파일의 `hbs_plan::listed_profiles(스크립트)`(그 파일의 `duts` 줄이 이름 지은 차례로 한 번씩)에서 실행 프로필의 이름을 뺀 이름마다, 그 차례로, A8이 그 이름에 지은 항목(`Listed::Profile` 또는 `Listed::NotLoaded`, 없음은 항목이 없다)이다: `PlanInput::listed`는 `files[0]`의 `duts` 줄이 이름 짓는 프로필이다. 다른 테스트 파일만 이름 지은 프로필은 그 파일의 입력에 들지 않고, 그 프로필의 진단(`NotLoaded`의 `duts` 줄 진단 포함)은 그 이름을 쓴 파일의 `duts` 줄에 선다. 계획은 `hbs_plan::build_assembled(입력들, 선택)`이다(`run`과 `check`는 테스트 파일의 차례로 모두, `plan`은 하나). 선택은 요청의 `--test`·`--tag`(20.3절)다: 선택이 뺀 테스트는 이 실행에 적용되지 않아, 그 테스트만 쓰는 역할은 오류가 아니고 그 테스트는 건너뜀으로도 보이지 않는다(판단 D-20, `hbs_plan.md` 4.10의 25. 그 앞에는 선택이 적재 요청에 없어 그런 역할이 오류였다). 지은 계획에 `hbs_plan::warn_record_lines(계획, hbs_record::MAX_RECORD_LINES)`를 부른다(GEN-R-19). 계획이 먼 층의 절차 파일이나 절차 파일이 import한 파일의 줄을 돌려도 `hbs run`은 멈추지 않는다: 기록 판 3의 머리가 그 파일을 모두 싣는다(20.8절, 판단 D-22의 기록 몫, FX-GEN2. 그 앞에는 `hbs: --dut: Unavailable (…)`와 `RunOption { option: "--dut" }`로 멈췄다) | 없다(진단이다) |
 | A11 | 시뮬레이터의 타입(`run`만): 프로필의 역할마다(프로필 차례) `registry.lookup(역할의 타입 이름)`이 `Found`인 타입, 처음 쓴 차례로 한 번씩. 그 파일은 `pack_of_type`의 팩이 있는 자리와 폴더와 조각의 `TypeFilePart::file`이고, 바이트는 적재가 읽은 그 바이트다(조각의 글, 다시 읽지 않는다). 시뮬레이터의 단위 입력(행 j0): `registry.pack_units()`가 비지 않았으면 그 목록을 `PackUnit`으로 옮긴 것의 `hbs_wire::record::encode_units` 글(20.8절) | 계획이 검사를 지났는데(심각도 `error`나 `unresolved`인 진단이 없다) 프로필의 역할의 타입을 레지스트리가 찾지 못하거나(`Missing`) 둘 이상의 major로 찾으면(`Ambiguous`), 프로필 차례로 첫 그 역할에서 `RoleTypeMissing { role, type_name }`나 `RoleTypeAmbiguous { role, type_name }`다(S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C3, 20.19절의 2): 그런 역할은 어느 `uses` 줄도 부르지 않는 역할이다(부르는 줄은 자기 타입 이름을 묶고, 레지스트리가 주지 않는 타입은 계획의 진단이다). 시뮬레이터는 프로필의 모든 역할의 타입을 받으므로(`hbs_sim.md` 19절의 7) 그 타입 없이 띄우지 않는다. 계획이 검사를 지나지 못했으면 역할을 보지 않는다: 그 계획은 거부되어 시뮬레이터를 띄우지 않고(6.1절의 8) 진단이 까닭을 말한다. `TooManyTypes { count }`(`TYPE_INPUTS_MAX`보다 많으면). `encode_units`가 거절하면 `Units(그 오류)`다: 단위 입력을 빼고 띄우지 않는다. 그 목록은 머리의 `units`와 같은 값이고 같은 철자로 쓰이므로(`hbs_wire.md` 19절), 빼고 띄우면 시뮬레이터가 제품 표로 복호해 머리가 말하는 표와 다른 표를 쓰고, 그 머리도 쓰이지 않는다. 레지스트리가 받은 선언이라 S2-N12의 쓰기가 거절할 값은 없어야 하지만, 거절이 오면 말없이 넘기지 않고 이름 붙은 적재 오류로 멈춘다(종료 2, 실행 폴더 없음, 20.9절의 글) |
-| A12 | 다이제스트(`run`만): 읽은 파일을 `hbs_files::collect_run_inputs(RunInputFiles { tests, dut, sim, procedure, listed, registry })`로 모으고 `run_inputs_digest(&모은것.as_inputs())`를 부른다(S3-CX d, files 39절). 목록은 20.8절의 `inputs`와 같은 파일, 같은 차례이고 `registry`는 A3의 내용 다이제스트다. CLI는 빌리는 파일/사슬 목록만 넘기며 별도로 다이제스트 목록을 짓지 않는다 | 없다 |
+| A12 | 다이제스트(`run`만): 읽은 파일을 `hbs_files::collect_run_inputs(RunInputFiles { tests, dut, sim, procedure, listed, registry })`로 모으고(`procedure`는 실행 프로필의 절차 파일 모두의 목록 `&[InputFile]`이다, A6, FX-GEN2) `run_inputs_digest(&모은것.as_inputs())`를 부른다(S3-CX d, files 39절). 목록은 20.8절의 `inputs`와 같은 파일, 같은 차례이고 `registry`는 A3의 내용 다이제스트다. CLI는 빌리는 파일/사슬 목록만 넘기며 별도로 다이제스트 목록을 짓지 않는다 | 없다 |
 
 - **`find_project`에 주는 경로.** `std::path::absolute`의 답이다(Windows에서 `GetFullPathNameW`: 현재 폴더를 붙이고 `.`과 `..`을 글로 푼다). 적재기는 그 밖에 경로를 고치지 않는다. 그 답이 절대 경로가 아니거나 `..` 조각을 지니면(`\\?\`로 시작하는 경로는 `absolute`가 풀지 않는다) `find_project`의 거절(`NotAbsolute`, `ParentSegment`)이 그대로 `Project` 오류다. 경로 글과 기록의 경로는 받은 글 그대로이고, 절대 경로는 프로젝트를 찾을 때만 쓴다.
 - **프로젝트는 실행에 하나다.** 테스트 파일들이 서로 다른 프로젝트에 있으면(한쪽만 프로젝트에 있어도) 어느 프로젝트도 고르지 않고 멈춘다: 팩 자리와 고정이 다르면 같은 줄이 다른 타입으로 풀린다(설계 4: 같은 id를 두 쪽이 내면 말없이 이기지 않는다).
@@ -1062,19 +1063,28 @@ S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(3
 ### 20.5 `hbs check`
 
 1. 20.4절의 A0~A10으로 적재한다. 시뮬레이터를 띄우지 않고, 엔진을 돌리지 않고, 파일을 쓰지 않는다.
-2. 진단을 `err`에 7.3절의 꼴로 쓴다. 파일의 차례: 테스트 파일마다(받은 차례) 그 파일과 그 닫힘의 파일, 절차 파일, 팩 그룹의 명령 파일의 계획 진단(계획의 파일 번호는 A10의 `files`의 자리다), 실행 프로필의 사슬 파일(잎이 먼저), 목록의 프로필의 사슬 파일, 모델, 그다음 레지스트리의 문제(20.9절). 파일 안에서는 진단 목록의 차례다. 같은 진단을 두 번 쓰지 않는다. 그 뒤에 프로필 `[identify]`에 대한 사전 점검의 거절(`hbs_plan::identity_refusals(계획, 레지스트리, 프로필)`, `hbs_plan.md` 6.2절과 6.4절의 `identify-unbound`)마다 20.9절의 사전 점검 거절 줄 하나(`hbs: [사전 점검] identify-unbound: identify.check[<n>]`)를 그 차례로 쓴다(꾸러미 S2-RF-N 행 r1, 단계 전체 검토의 e2e-1): 신원을 읽는 호출이 있는 계획에서 엔진의 규칙으로 묶이지 않는 조건이 있으면 `hbs run`은 아무것도 띄우기 전에 그 거절로 멈춘다(20.7절의 8). 검사가 그것을 보이지 않으면 돌 수 없는 실행이 깨끗한 검사로 보인다. 계획이 돌 수 없어도(오류 진단이 있어도) 묻는다. 그 밖의 사전 점검(쌍둥이, 이미지, 대상)은 실행의 대상과 이미지 사실이 있어야 하므로 `hbs run`의 것이다.
+2. 진단을 `err`에 7.3절의 꼴로 쓴다. 파일의 차례: 테스트 파일마다(받은 차례) 그 파일과 그 닫힘의 파일, 절차 파일, 팩 그룹의 명령 파일의 계획 진단(계획의 파일 번호는 A10의 `files`의 자리다), 실행 프로필의 사슬 파일(잎이 먼저), 목록의 프로필의 사슬 파일, 모델, 그다음 레지스트리의 문제(20.9절). 파일 안에서는 진단 목록의 차례다. 같은 진단을 두 번 쓰지 않는다. 그 뒤에 프로필 `[identify]`에 대한 사전 점검의 거절(`hbs_plan::identity_refusals(계획, 레지스트리, 프로필)`, `hbs_plan.md` 6.2절과 6.4절의 `identify-unbound`)마다 20.9절의 사전 점검 거절 줄 하나(`hbs: [사전 점검] identify-unbound: identify.check[<n>]`)를 그 차례로 쓴다(꾸러미 S2-RF-N 행 r1, 단계 전체 검토의 e2e-1): 신원을 읽는 호출이 있는 계획에서 엔진의 규칙으로 묶이지 않는 조건이 있으면 `hbs run`은 아무것도 띄우기 전에 그 거절로 멈춘다(20.7절의 8). 검사가 그것을 보이지 않으면 돌 수 없는 실행이 깨끗한 검사로 보인다. 계획이 돌 수 없어도(오류 진단이 있어도) 묻는다. 그 밖의 사전 점검(쌍둥이, 이미지, 대상)은 실행의 대상과 이미지 사실이 있어야 하므로 `hbs run`의 것이다. `[identify]`의 거절은 요청의 선택이 적용하는 부분의 줄로 묻는다(`hbs_plan::identity_refusals(계획, 레지스트리, 프로필, 선택)`, FX-ENG3 요청 5, FX-GEN2: 실행의 사전 점검과 같은 범위). 그 뒤에 프로필이 이름 지은 모델에 대한 거절 줄이 온다(FR-VER-4, FX-MRG 요청 2): 모델이 이름 짓는데 프로필에 없는 역할마다 `hbs: [사전 점검] model-role-unknown: <역할> (모델 <경로>에 쓰였으나 DUT 프로필에 없는 역할)`, 그다음 모델이 역할의 쌍둥이에 준 이름 가운데 그 역할 타입의 쌍둥이에 없는 것마다 `hbs: [사전 점검] model-name-unknown: <역할>.<이름> (모델 <경로>에 쓰였으나 그 역할 타입의 쌍둥이에 그 자리의 이름이 없다)`(`hbs_plan::model_refusals`, `model_name_refusals`. 영어는 `named in the model {path}; the DUT profile has no such role`, `named in the model {path}; the twin of the role's type has no such name there`). 모델 줄도 센다(아래 4). `check`만: 그 앞, 진단 다음에 프로젝트의 벤치 파일이 남긴 지운 프로필의 이름마다 경고 한 줄(아래 20.5.1, GEN-X-05). 세지 않는다.
 3. 계획의 테스트 가운데 건너뛴 것(`PlanTest::skip`이 `Some`)마다 stdout에 한 줄 `[정적 검사] 건너뜀(<이유>): <제목>`을 쓴다(계획의 차례, 7.2절의 이유 낱말). 그 테스트는 이 프로필로 검사되지 않았다: 건너뛴 테스트가 깨끗한 검사처럼 보이지 않게 한다(`ux.md` 3절). 건너뛴 테스트가 없으면 stdout은 비어 있다.
 4. 종료: 2에서 쓴 진단 가운데 심각도 `error`나 `unresolved`가 하나라도 있거나 2의 사전 점검 거절 줄이 하나라도 있으면 `Findings`(1), 없으면 `Clean`(0). 레지스트리 문제의 줄은 세지 않는다(그것이 테스트에 닿으면 계획의 진단이 센다). 다만 프로젝트 파일의 `[pack]`이 고정한 팩을 이름 짓는 문제(그 팩의 파일, 고정, 자리, 타입, 명령, 단위의 문제)는 `check`가 센다(GEN-V-13): 프로젝트 자신의 팩을 깨뜨린 변경이 깨끗한 검사로 읽히지 않는다. 적재 오류는 `CliError`(2).
 
 - 단계 낱말은 `정적 검사`다(계획 3.2절). 판정 낱말을 쓰지 않는다: 검사는 실행이 아니다.
 - stdout에 쓰지 못하면 8.5절의 `Output` 줄을 한 번 쓰고 코드는 그대로다(19.7절의 14와 같다).
 
+### 20.5.1 벤치 파일에 남은 지운 프로필의 이름 (FX-GEN2, GEN-X-05의 명령줄 몫)
+
+`hbs check`는 진단 뒤에 프로젝트의 벤치 파일마다 `dut` 표의 키(`[dut.<이름>.wiring]`의 `<이름>`) 가운데 프로젝트에 그 이름의 프로필이 없는 것마다 경고 한 줄을 7.3절의 꼴로 쓴다. 앱의 벤치 파일 문서가 같은 사실을 말하는 진단 그대로다(`hbs_workspace.md` 27.40.1의 6): 종류 `dut-profile-unknown`(계획이 같은 사실에 쓰는 철자), 심각도 경고, 층 `binding`, 범위는 그 키, 데이터 없음, 글은 `` DUT 프로필 `<이름>`이 없다(프로젝트에 이 이름의 프로필이 없다). `` / `DUT profile <name>: missing (there is no profile of this name in the project).`, 줄의 경로는 그 벤치 파일의 경로(프로젝트 폴더를 붙인 것)다.
+
+- **프로젝트의 프로필과 벤치 파일.** A2의 프로젝트 폴더 아래의 `*.dut.toml`(`hbs_files::kind_of`가 `DutProfile`)의 `profile_name_of`와 `*.bench.toml`(`Bench`)이다. 훑기는 앱의 훑기가 나열하는 것을 나열한다: 링크에 들어가지 않고, 이름이 `.`로 시작하거나 정확히 `target`, `runs`인 폴더에 들어가지 않는다. 한도는 앱의 것과 같은 코드 상수다(항목 50 000개, 깊이 64).
+- **모르면 보지 않는다.** 프로젝트가 없거나, 나열하지 못한 폴더가 있거나, 한도를 넘으면 이 줄은 하나도 없다. 읽지 못하거나 TOML이 아닌 벤치 파일은 보지 않는다. 이름이 아닌 키는 벤치 복호기의 지적뿐이다(`check`는 벤치 파일을 복호하지 않는다, 20.4절의 "읽는 것"을 넓힌다: 이 훑기와 벤치 파일의 TOML 나무).
+- 경고라 종료 코드에 세지 않는다(20.5절의 4).
+- 시험: `tests/fx_gen/fx_gen2.rs`의 `a_bench_file_that_names_a_removed_profile_is_warned`.
+
 ### 20.6 `hbs plan`
 
 1. 20.4절의 A0~A10으로 적재한다(테스트 파일 하나, `build`).
 2. `hbs_plan::render(&계획)`을 stdout에 바이트 그대로 쓴다(`hbs-plan 1`, `hbs_plan.md` 5절). 오류 진단이 있어도 쓴다: 계획은 언제나 지어지고 그 글이 무엇을 계획했는지 말한다.
 3. 진단과 `[identify]`의 사전 점검 거절 줄은 20.5절의 2대로 `err`에 쓴다.
-4. 종료는 20.5절의 4다.
+4. 종료는 20.5절의 4다: 프로젝트가 고정한 팩의 문제도 센다(FX-DOC1 요청 6f. FX-GEN2 전의 코드는 `plan`에서 세지 않아 고정 팩만 깨진 경우 `check` 1, `plan` 0이었다. 시험: `tests/fx_gen/fx_gen2.rs`의 `plan_counts_the_problems_of_a_pinned_pack`).
 
 - 계획 글에는 원천 위치와 메시지가 없다(`hbs_plan.md` 5절). 그래서 같은 계획은 경로와 상관없이 같은 바이트이고, 기준 `fixtures/s2/plans/<id>.plan`과 견줄 수 있다(CHK-5: "창 없이 같은 진단과 계획").
 
@@ -1126,7 +1136,7 @@ S3-CX d의 A12는 공통 `collect_run_inputs`로 아래 차례대로 다이제�
 | `dut` | 실행 프로필의 사슬 파일마다, 잎이 먼저 | 잎은 받은 글, 조상은 `read_profile_chain`이 읽은 경로 |
 | `sim` | 모델이 있으면 한 번 | `resolve_sibling`의 결과 |
 | `import` | 테스트 파일마다(받은 차례) 그 닫힘이 들여온 파일마다(뿌리 밖), 닫힘의 차례 | `read_import`가 읽은 경로 |
-| `procedure` | 절차 파일이 있으면 한 번: 실행 프로필의 가장 가까운 층의 것(판단 D-22. 계획이 다른 절차 파일의 줄을 돌리는 실행은 A10에서 멈춘다) | `resolve_sibling`의 결과 |
+| `procedure` | 실행 프로필의 사슬에서 `procedures`를 쓴 층마다, 가까운 층부터, 그 절차 파일 하나, 각각 뒤에 그 import의 닫힘의 파일들(닫힘의 차례). 기록 판 3(판단 D-22의 기록 몫, FX-GEN2. 판 1·2의 머리는 가장 가까운 층의 것 하나만 적었고 다른 절차 파일의 줄을 돌리는 실행은 멈췄다) | 절차 파일은 `resolve_sibling`의 결과, 닫힘의 파일은 `read_import`가 읽은 경로 |
 | `listed_dut` | 읽은 목록의 프로필마다(A8의 차례) `read_profile_chain`이 읽은 사슬 파일마다, 잎이 먼저. 그다음 그 프로필의 절차 파일과 그 import의 닫힘(판단 D-19: 계획이 그 파일로 목록 프로필을 검사했다) | 읽은 경로 |
 | `type` | 시뮬레이터에 준 타입 파일마다, A11의 차례 | `<팩 자리>\<팩 폴더>\<TypeFilePart::file의 /를 \로>` |
 
@@ -1822,7 +1832,7 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 
 진행은 최신 위치로 합칠 수 있으며 판정이 아니다. run.finished는 실행 기록의 접힌 결과이며 GUI가 성공을 다시 판정하지 않는다. 제어 대화록과 가린 s1_boot 기록은 기존 run 기준과 같아야 한다(P-6). 제어 메시지 "안전 상태로"와 c_safe 대화록은 3단계에 없다(판정 5절, S3-C2a a2, wire 25절). 엔진 내부의 SessionControl::Safety를 제품 제어 프로토콜에 추가하지 않는다.
 
-**시작 거부의 글(FX-CLI3, FX-CLI 요청 4와 FX-CLI2 요청 2).** 엔진이 실행 폴더를 만들기 전에 거부한 시작의 글은 영어와 한국어의 짝이다. 답의 바이트는 `--lang`과 상관없다. `--lang`은 엔진 stderr의 진단에만 쓴다(실행이 쓰는 적재 오류 줄 같은 것).
+**시작 거부의 글(FX-CLI3, FX-CLI 요청 4와 FX-CLI2 요청 2).** 엔진이 실행 폴더를 만들기 전에 거부한 시작의 글은 영어와 한국어의 짝이다. 답의 바이트는 `--lang`과 상관없다. `--lang`은 엔진 stderr의 진단에만 쓴다(실행이 쓰는 적재 오류 줄 같은 것). FX-GEN2(FX-CLI3 요청 2): 실행이 폴더 전에 쓴 진단 줄은 시작 거부와 함께 언제나 엔진 stderr에 나온다. 실행 다리(`run_bridge.rs`의 `poll_output`)가 쌓인 진단을 시작의 답보다 먼저 준다(그 앞에는 답을 먼저 주어, 답을 받은 제어 소유자가 다리를 놓으면 함께 쌓인 진단이 사라질 수 있었다). 시험 `control::start_refusals_carry_the_engines_words_in_both_languages`는 stderr를 그 줄과 credit 줄 그대로 견준다. 사슬 거부(`CliError::ExpectedChain`)의 세부는 아직 콘솔 언어 하나다: 그 세부를 짓는 `bench/selection.rs`와 두 언어로 옮기는 `engine_control.rs`의 `error_message_in`이 같은 물결의 다른 꾸러미 자리라서 FX-GEN2가 고치지 않았다(FX-GEN2 보고의 요청).
 
 - `NotStarted.message`는 지금처럼 한국어 글이다(묶음 C). 거부의 `kind`와 `data`가 까닭을 다 말하지 못하는 `usage`와 `load`에는 같은 글의 두 언어가 답의 `reason {en, ko}`로 실린다(`hbs_wire.md`의 「FR 수정 FX-CLI3」). `digest_mismatch`(파일과 두 다이제스트)와 `busy`(실행)는 `data`가 까닭을 말하므로 `reason`이 없고 바이트가 그대로다(`c_digest`).
 - 시작 요청이 실행 요청이 되지 못하는 까닭(`usage`)은 22.3절의 `Control` 글 꼴이다: `hbs: Engine control: Unavailable (<까닭>)` / `hbs: 엔진 제어: 쓸 수 없음(<까닭>)`. 까닭은 `run target and bench session do not agree` / `실행 대상과 벤치 세션이 맞지 않는다`, `an input path is empty` / `입력 경로가 비었다`, `invalid input digest: <원문>` / `입력 다이제스트가 올바르지 않다: <원문>`, `profile chain is empty` / `프로필 사슬이 비었다`, `tests or output parent is empty` / `테스트나 출력 부모 폴더가 비었다`, `invalid tag: <원문>` / `태그가 올바르지 않다: <원문>`, `invalid run input digest: <원문>` / `실행 입력 다이제스트가 올바르지 않다: <원문>`이다. `data.detail`은 앞처럼 영어 까닭이다.
@@ -1964,7 +1974,7 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 ## 기록 내보내기 (계약 50)
 
-`hbs export <실행 폴더> --format junit|csv`는 그 폴더의 run.jsonl을 계약 19의 fold로 읽고 보관한 테스트 입력 사본의 해시와 id를 확인해 내보내기 판 1의 바이트를 stdout에 쓴다. 현재 프로젝트·팩·설치 디렉터리·장비가 필요하지 않다. 성공은 0이다. 인자·읽기·기록·출력 오류는 stderr에 원인이 있고 종료 코드는 2다. 내보내기 성공과 원래 실행의 판정은 독립이다. 전역 옵션 `--lang en|ko`는 사람이 읽는 진단과 사용법에만 적용한다.
+`hbs export <실행 폴더> --format junit|csv`는 그 폴더의 run.jsonl을 계약 19의 fold로 읽고 보관한 테스트 입력 사본의 해시와 id를 확인해 내보내기 판(지금 판 2, `hbs_record.md` 「내보내기 판 2」. FX-GEN2가 이 글의 낡은 「판 1」을 고쳤다)의 바이트를 stdout에 쓴다. 현재 프로젝트·팩·설치 디렉터리·장비가 필요하지 않다. 성공은 0이다. 인자·읽기·기록·출력 오류는 stderr에 원인이 있고 종료 코드는 2다. 내보내기 성공과 원래 실행의 판정은 독립이다. 전역 옵션 `--lang en|ko`는 사람이 읽는 진단과 사용법에만 적용한다.
 
 작성부터 시뮬레이션과 내보내기까지의 예는 [시나리오 작성에서 실행 기록 내보내기까지](../spec/scenario-and-export.md)에 있다.
 

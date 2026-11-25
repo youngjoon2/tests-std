@@ -291,7 +291,18 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `first-stop.csv`, `first-stop.xml` | 내보내기 판 2, CSV는 CRLF | `two.hbt`를 `board_a`로, 재생 상대의 current 읽기 중 첫 정지: 첫 테스트 `aborted`·`stop`, 둘째 `not_evaluated`·`stopped`, `[run]`의 `stop`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |
 | `second-stop.csv`, `second-stop.xml` | 같다 | 같은 실행의 두 번째 정지: 이유 `second_stop`, `[run]`의 `stop; second_stop` |
 | `debug-stop.csv`, `debug-stop.xml` | 같다 | 예제 `suite.hbt`를 `ecu_a`로, 실제 시뮬레이터의 디버그 Stop(17행 중단점): `Boot windows` `aborted`·`stop`, `Second profile only` 건너뜀 그대로, `Ignition glitch` `not_evaluated`·`stopped`. 경로는 프로젝트 상대(`tests/suite.hbt`) |
-| `record-version.cases` | `hbs-record-version 1` | 판 1 기준 기록의 머리를 판 2로 견줄 때 바꾸는 한 멤버(`record`)의 앞과 뒤 |
+| `record-version.cases` | `hbs-record-version 1` | 판 1 기준 기록의 머리를 이 판(FX-STOP 때 2, FX-GEN2부터 3)으로 견줄 때 바꾸는 한 멤버(`record`)의 앞과 뒤 |
+
+### s8/procedure_layers (FX-GEN2, 기록 판 3)
+
+판단 D-22의 기록 몫(실행에 쓰인 절차 파일을 모두 머리에 싣는다)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다(파일마다, 그리고 레지스트리 내용과 실행 입력의 구성 줄).
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `hbstudio.toml`, `duts/base.dut.toml`, `duts/leaf.dut.toml` | UTF-8, LF | 프로젝트와 사슬 `leaf` → `base`. 층마다 `procedures`를 쓴다. `base`는 역할 `main`(`supply`) 하나를 둔다(시뮬레이터는 타입 하나 이상을 받는다) |
+| `duts/leaf.proc.hbt`, `duts/base.proc.hbt`, `duts/common.hbt` | UTF-8, LF | 잎의 `boot`(3 ms), 부모의 `boot`(1 ms, 잎의 것에 가려진다)와 `settle`(`pause`를 부르고 5 ms), 부모가 import한 `pause`(2 ms) |
+| `tests/layers.hbt` | UTF-8, LF | `call dut.boot`, `call dut.settle` |
+| `layers.run.jsonl` | 기록 판 3 | 고정 제품 자리(std 0.3.0, `product_unverified`)로 `leaf`를 도는 `hbs run --simulated`의 기록. 머리의 가릴 필드는 `*`. 머리의 `procedure` 입력 셋(잎, 부모, 부모가 import한 파일)과 실행 입력 다이제스트(그 셋을 `procedure` 줄로)를 손으로 해시했다 |
 
 ### s7/ends (FX-ENG4, 기록 판 2)
 

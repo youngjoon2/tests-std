@@ -116,6 +116,7 @@ impl Case {
         let request = CheckRequest {
             tests: tests.iter().map(|test| self.given(test)).collect(),
             dut: self.given(dut),
+            selection: Default::default(),
         };
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -127,6 +128,7 @@ impl Case {
         let request = PlanRequest {
             test: self.given(test),
             dut: self.given(dut),
+            selection: Default::default(),
         };
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -490,6 +492,7 @@ fn an_output_that_fails_is_said_once_and_the_code_stays() {
     let request = CheckRequest {
         tests: vec![case.given(TEST)],
         dut: case.given(DUT),
+        selection: Default::default(),
     };
     let output = |err: &[u8], detail: &str| {
         let said = called(Ok(CheckCode::Clean), Vec::new(), err);
@@ -519,6 +522,7 @@ fn an_output_that_fails_is_said_once_and_the_code_stays() {
     let request = PlanRequest {
         test: case.given(BAD.0),
         dut: case.given(DUT),
+        selection: Default::default(),
     };
     let mut err = Vec::new();
     assert_eq!(

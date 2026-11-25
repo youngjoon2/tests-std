@@ -74,8 +74,10 @@ pub(crate) fn line(
 /// space and one bracket.
 fn data(data: &DiagnosticData, files: &[(Digest, PathBuf)]) -> String {
     match data {
-        // The name of the profile is not added: the line of design 6.9 (`dut-value-missing`,
-        // `boot.messages`) has this form and its words name the profile.
+        // The name of the profile is not added: the plan's words of every finding about a
+        // listed profile name it (`dut-value-missing` and the role findings by their own
+        // sentence, a value's finding such as `limit-exceeded` by `DUT profile <name>: ` before
+        // the kind's sentence, FX-DOC1 request 6b), so the line of design 6.9 keeps its form.
         DiagnosticData::None | DiagnosticData::Profile { limit: None, .. } => String::new(),
         DiagnosticData::Limit(note)
         | DiagnosticData::Profile {

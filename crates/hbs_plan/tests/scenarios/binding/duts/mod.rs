@@ -36,13 +36,15 @@ fn a_test_for_another_profile_is_skipped_and_has_no_nodes() {
 #[test]
 fn a_skipped_test_still_checks_its_dut_values_against_its_listed_profiles() {
     let file = written(
-        "uses supply main\ntest Other\n  duts ecu_b\n  main.set voltage=$dut.var.alive_id limit=2A\n",
+        "uses supply main\ntest Other\n  duts ecu_b\n  main.set voltage=$dut.var.beat_id limit=2A\n",
         'a',
     );
     let plan = Declarations::ecu_a_with_b().build(&[file.source()], &[]);
+    // `ecu_b` holds no `beat_id` (judgment D-27: it keeps `ecu_a`'s `alive_id`, so that
+    // variable no longer shows the finding).
     assert_eq!(
         binding_of(&plan, &file.document),
-        [at(4, "$dut.var.alive_id", "dut-value-missing")]
+        [at(4, "$dut.var.beat_id", "dut-value-missing")]
     );
 }
 

@@ -1,0 +1,8 @@
+import 'common.hbt'
+
+group settle
+  call pause
+  wait 5 ms
+
+group boot
+  wait 1 ms

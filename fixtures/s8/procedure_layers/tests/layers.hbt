@@ -1,0 +1,7 @@
+# Record version 3 (FX-GEN2, judgment D-22): the run uses a group of the leaf's procedure
+# file, one of its parent's that calls a group the parent's file imports, and the record
+# names every one of those files.
+
+test Every layer
+  call dut.boot
+  call dut.settle

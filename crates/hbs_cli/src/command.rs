@@ -54,6 +54,9 @@ pub struct BenchRunRequest {
 pub struct CheckRequest {
     pub tests: Vec<InputRef>,
     pub dut: InputRef,
+    /// The tests the check applies (`--test`, `--tag`; judgment D-20), as for `run`. Empty:
+    /// every test.
+    pub selection: Selection,
 }
 
 /// What `hbs plan` is asked to do (`hbs_cli.md` 20.2, 20.6): one test file and the profile to
@@ -62,6 +65,8 @@ pub struct CheckRequest {
 pub struct PlanRequest {
     pub test: InputRef,
     pub dut: InputRef,
+    /// As [`CheckRequest::selection`].
+    pub selection: Selection,
 }
 
 /// What `hbs fmt` is asked to do (`hbs_cli.md` 19): the files in the order they were given,
@@ -160,9 +165,9 @@ const FMT_FILE: &str = "<file.hbt>";
 /// The suffix of a file name `fmt` takes, letter case included.
 const HBT_SUFFIX: &str = ".hbt";
 
-/// The options of `run` that select tests (`hbs_cli.md` 20.3): each may be given again, and
-/// every value goes to the selection in command-line order. They are no options of `check` and
-/// `plan`.
+/// The options that select tests (`hbs_cli.md` 20.3): each may be given again, and every value
+/// goes to the selection in command-line order. `run`, `check` and `plan` take them (FX-GEN2,
+/// judgment D-20: the check applies what the run applies).
 const TEST: &str = "--test";
 const TAG: &str = "--tag";
 
@@ -234,14 +239,15 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         return stage_args::bench_command(word, rest);
     }
     if word == CHECK {
-        let (tests, dut) = checked_args(rest, Files::Many)?;
+        let (tests, dut, selection) = checked_args(rest, Files::Many)?;
         return Ok(Command::Check(CheckRequest {
             tests: tests.into_iter().map(given).collect(),
             dut: given(dut),
+            selection,
         }));
     }
     if word == PLAN {
-        let (tests, dut) = checked_args(rest, Files::One)?;
+        let (tests, dut, selection) = checked_args(rest, Files::One)?;
         let mut tests = tests.into_iter();
         let (Some(test), None) = (tests.next(), tests.next()) else {
             unreachable!("checked_args gives plan exactly one test file");
@@ -249,6 +255,7 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         return Ok(Command::Plan(PlanRequest {
             test: given(test),
             dut: given(dut),
+            selection,
         }));
     }
     if word != RUN {
@@ -378,20 +385,7 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 }
                 require = Some(crate::RunRequirement::Verified);
             }
-            TEST => {
-                let given = value(TEST, false, rest.next())?;
-                selection.tests.push(text(&given)?.to_owned());
-            }
-            TAG => {
-                let given = value(TAG, false, rest.next())?;
-                let Some(tag) = Name::new(text(&given)?) else {
-                    return Err(UsageError::NotAName {
-                        option: TAG,
-                        argument: given,
-                    });
-                };
-                selection.tags.push(tag);
-            }
+            TEST | TAG => select(&mut selection, word, rest.next())?,
             _ => {
                 if word.is_empty() || word.starts_with('-') {
                     return Err(UsageError::Unknown {
@@ -491,20 +485,25 @@ enum Files {
 }
 
 /// The arguments after `check` or `plan` (`hbs_cli.md` 20.3), read by the rules of 3.3: any
-/// order, `--dut` with the value rule of 3.3, the options of stage 3 named and their values not
-/// read, any other argument that starts with `-` (`--simulated`, `--out`, `--test` and `--tag`
-/// among them) and the empty one unknown, every other argument a test file. After the last
-/// argument the missing ones are looked for in this order: the test file, `--dut`.
+/// order, `--dut` with the value rule of 3.3, `--test` and `--tag` as for `run` (judgment
+/// D-20), any other argument that starts with `-` (`--simulated` and `--out` among them) and
+/// the empty one unknown, every other argument a test file. After the last argument the missing
+/// ones are looked for in this order: the test file, `--dut`.
 fn checked_args(
     mut rest: std::slice::Iter<'_, OsString>,
     files: Files,
-) -> Result<(Vec<OsString>, OsString), UsageError> {
+) -> Result<(Vec<OsString>, OsString, Selection), UsageError> {
     let mut tests = Vec::new();
     let mut dut = None;
+    let mut selection = Selection::default();
     while let Some(argument) = rest.next() {
         let word = text(argument)?;
         if word == DUT {
             dut = Some(value(DUT, dut.is_some(), rest.next())?);
+            continue;
+        }
+        if word == TEST || word == TAG {
+            select(&mut selection, word, rest.next())?;
             continue;
         }
         if word.is_empty() || word.starts_with('-') {
@@ -523,7 +522,30 @@ fn checked_args(
     let Some(dut) = dut else {
         return Err(UsageError::Missing { option: DUT });
     };
-    Ok((tests, dut))
+    Ok((tests, dut, selection))
+}
+
+/// The value of `--test` (`option` is `TEST`) or `--tag` (`TAG`) into `selection`, by the value
+/// rule of 3.3: `--test` takes any text, `--tag` a name (`NotAName` otherwise).
+fn select(
+    selection: &mut Selection,
+    option: &str,
+    next: Option<&OsString>,
+) -> Result<(), UsageError> {
+    if option == TEST {
+        let given = value(TEST, false, next)?;
+        selection.tests.push(text(&given)?.to_owned());
+        return Ok(());
+    }
+    let given = value(TAG, false, next)?;
+    let Some(tag) = Name::new(text(&given)?) else {
+        return Err(UsageError::NotAName {
+            option: TAG,
+            argument: given,
+        });
+    };
+    selection.tags.push(tag);
+    Ok(())
 }
 
 /// A path the command line gave: as received, with no digest (`hbs_cli.md` 3.3).

@@ -22,12 +22,18 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028). Version 2
 /// (FX-STOP, FR judgment D-1) adds the lines of a person's stop ([`StopEvent`]) and of the
 /// selected tests the stop left unrun ([`NotRunEvent`]), and the control loss of a wrong control
-/// line ([`ControlLoss::ProtocolFault`](crate::ControlLoss::ProtocolFault)).
-pub const RECORD_VERSION: u32 = 2;
+/// line ([`ControlLoss::ProtocolFault`](crate::ControlLoss::ProtocolFault)). Version 3 (FX-GEN2,
+/// FR judgment D-22) changes what the header's [`InputKind::Procedure`] inputs are: every
+/// procedure file the run used (the one of each layer of the run's profile chain that writes
+/// `procedures`, each followed by the files its imports reach), where a header of version 1 or
+/// 2 names at most one, the nearest layer's. A reader of an earlier version would take the
+/// first of them for the profile's one procedure file.
+pub const RECORD_VERSION: u32 = 3;
 
-/// The record versions the fold reads: version 1 as before and this version. A line that only
-/// version 2 has stands nowhere in a record of version 1 (`hbs_record.md`, FX-STOP section).
-pub const RECORD_VERSIONS_READ: [u32; 2] = [1, RECORD_VERSION];
+/// The record versions the fold reads: versions 1 and 2 as before and this version. A line that
+/// only version 2 has stands nowhere in a record of version 1 (`hbs_record.md`, FX-STOP
+/// section); version 3 has every line of version 2.
+pub const RECORD_VERSIONS_READ: [u32; 3] = [1, 2, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -179,7 +185,8 @@ pub enum InputKind {
     Type,
     /// A command file a test file imports, directly or through another import.
     Import,
-    /// The procedure file of the run's DUT profile (`procedures`).
+    /// A procedure file of the run's DUT profile (`procedures`), or a file one imports. Record
+    /// version 3: every one the run used; versions 1 and 2: the nearest layer's only.
     Procedure,
     /// A file of a profile a `duts` line lists and the run was not given, or of its chain
     /// (OD-69).

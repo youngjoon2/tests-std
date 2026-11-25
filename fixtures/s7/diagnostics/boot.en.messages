@@ -8,4 +8,3 @@ boot.hbt:16:3 warning[window-not-attached] This within opens after `ign.close` f
 boot.hbt:17:5 warning[needs-hold] main.current is a level. A single sample in range is sufficient. Use expect with for 200 ms or use always.
 boot.hbt:20:7 error[orphan-indent] The parent line is a comment or has an error. This line has no parent.
 boot.hbt:21:20 error[path-needs-raw] Use single quotes for a path. \r in "scripts\reset.cmm" represents a line break.
-cycle.hbt:10:27 error[dut-value-missing] DUT profile ecu_b has no var.alive_id. Present in ecu_a. This test lists 2 profiles on line 6.

@@ -34,6 +34,7 @@ fn a_broken_middle_reports_every_layer_before_the_first_error_file() {
                 path: leaf,
                 expected: None,
             },
+            selection: Default::default(),
         },
         &case.install,
         &mut out,

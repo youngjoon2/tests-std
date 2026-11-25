@@ -138,7 +138,18 @@ pub(crate) fn model_path(profile: &Path, at: &Position, text: &str) -> String {
 /// The bytes of a file are not UTF-8 from the place `at` on; `shown` are those bytes
 /// ([`bytes_shown`]).
 pub(crate) fn not_utf8(path: &Path, at: &Position, shown: &str) -> String {
-    crate::console_format!(
+    not_utf8_in(crate::presentation::language(), path, at, shown)
+}
+
+/// [`not_utf8`] in `lang` (FX-GEN2: the reason of a listed profile in both languages).
+pub(crate) fn not_utf8_in(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    at: &Position,
+    shown: &str,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: {}:{}:{}: invalid UTF-8: {shown}",
         "hbs: {}:{}:{}: UTF-8이 아니다: {shown}",
         path.display(),
@@ -233,8 +244,18 @@ pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> Stri
 /// A DUT profile, a model or a type file has error diagnostics (`errors` of them); they were
 /// written above the message.
 pub(crate) fn decode(path: &Path, errors: usize) -> String {
+    decode_in(crate::presentation::language(), path, errors)
+}
+
+/// [`decode`] in `lang` (FX-GEN2: the reason of a listed profile in both languages).
+pub(crate) fn decode_in(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    errors: usize,
+) -> String {
     let noun = plural(errors, "error", "errors");
-    crate::console_format!(
+    hbs_schema::human_format!(
+        lang,
         "hbs: {}: cannot use contents ({errors} {noun} listed above)",
         "hbs: {}: 내용을 쓸 수 없다(문제 진단 {errors}개, 위에 적었다)",
         path.display()
@@ -778,9 +799,11 @@ pub(crate) fn engine_in(lang: hbs_schema::language::Language, error: &EngineErro
             cause,
         } => {
             let why = match cause {
+                // Since FX-ENG3 the engine reads derived readings by their pattern; this cause
+                // stands only for a declaration the extractor does not read (FX-ENG3 request 2).
                 UnsupportedCause::DerivedReading => lang.label(
-                    "This engine version cannot read derived readings",
-                    "이 판의 엔진은 파생 읽기를 읽지 않는다",
+                    "the extractor of this version does not read this derived reading's declaration",
+                    "이 판의 추출기는 이 파생 읽기의 선언을 읽지 못한다",
                 ),
                 UnsupportedCause::SafeVerbRule => lang.label(
                     "A safe action must de_energize toward safety and take no parameters",
@@ -1494,7 +1517,7 @@ mod tests {
                 member: Name::new("number").unwrap(),
                 cause: UnsupportedCause::DerivedReading,
             }),
-            "hbs: 쓸 수 없음(uart.number: 이 판의 엔진은 파생 읽기를 읽지 않는다)"
+            "hbs: 쓸 수 없음(uart.number: 이 판의 추출기는 이 파생 읽기의 선언을 읽지 못한다)"
         );
         assert_eq!(
             engine(&EngineError::UnexpectedInput {

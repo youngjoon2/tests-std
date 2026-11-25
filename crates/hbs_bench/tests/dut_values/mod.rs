@@ -167,7 +167,8 @@ fn values_lists_every_readable_path_in_order() {
         .map(|(path, _)| path)
         .collect();
     assert!(ecu_b.contains(&"var.boot_banner".to_owned()));
-    assert!(!ecu_b.contains(&"var.alive_id".to_owned()));
+    // Judgment D-27: `ecu_b` keeps `ecu_a`'s `alive_id`.
+    assert!(ecu_b.contains(&"var.alive_id".to_owned()));
 }
 
 #[test]

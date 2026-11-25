@@ -755,10 +755,9 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
             }
         }
         // The line of the credit whose params are no credit body is the console's, in `--lang`.
-        // So is the run's own line for the missing file; it is there only when the engine wrote
-        // it before it answered the start: the run bridge gives the owner a rejection before a
-        // diagnostic queued with it, and the owner then lets the bridge go (`run_bridge.rs`,
-        // outside this package; the FX-CLI3 report asks for it).
+        // So is the run's own line for the missing file, and it is always there, before it: the
+        // run bridge gives the owner the diagnostics queued with a rejection before the
+        // rejection (`run_bridge.rs`, FX-CLI3 request 2, FX-GEN2).
         let (load_line, credit_line) = if language == Some("ko") {
             (
                 format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}\n"),
@@ -775,11 +774,7 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
             )
         };
         let stderr = String::from_utf8(stderr).unwrap();
-        assert_eq!(
-            stderr.strip_prefix(&load_line).unwrap_or(&stderr),
-            credit_line,
-            "{language:?}"
-        );
+        assert_eq!(stderr, format!("{load_line}{credit_line}"), "{language:?}");
         assert!(matches!(
             connection.reap_within(LIMIT),
             hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })

@@ -85,8 +85,21 @@ pub enum Listed<'a> {
     /// The profile, read and resolved.
     Profile(DutInput<'a>),
     /// The loader could not read or resolve it: the name the `duts` line writes and the reason
-    /// in the loader's words (plan OD-69 (a)). Never left out of the input.
+    /// in the loader's words (plan OD-69 (a)). Never left out of the input. The plan's sentence
+    /// in both languages carries this one text; an input put together by
+    /// [`assemble`](crate::assemble) carries the reason in both languages beside it (FX-GEN-W
+    /// request 2, [`ListedSource::Unreadable`](crate::ListedSource::Unreadable)).
     NotLoaded { name: Name, reason: String },
+}
+
+impl Listed<'_> {
+    /// The name the `duts` line writes for this entry.
+    pub fn name(&self) -> &Name {
+        match self {
+            Listed::Profile(input) => &input.profile.name,
+            Listed::NotLoaded { name, .. } => name,
+        }
+    }
 }
 
 /// Everything a plan of one test file is built from. The plan holds none of it.

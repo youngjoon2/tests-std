@@ -11,10 +11,9 @@
 //! preflight, FX-SIMCMD the host) when this PC permits its pack, by the bench's rule; the real
 //! `hbs.exe` reads this PC's store, which permits no pack of the fixture, so its run is refused
 //! as `code-host-unavailable` with that reason (`fx_simcmd` runs one to its end with a store that
-//! permits it). What is not yet the design's answer is written as today's answer with what will
-//! change it: a run of a farther layer's procedure file waits for the record to name every
-//! procedure file (judgment D-22, `run_inputs.rs` after FX-STOP). A negative limit at run time
-//! is the guard's since FX-ENG2 (judgment D-25).
+//! permits it). A run of a farther layer's procedure file runs since the record names every
+//! procedure file (judgment D-22, record version 3, FX-GEN2). A negative limit at run time is
+//! the guard's since FX-ENG2 (judgment D-25).
 
 use std::ffi::OsString;
 use std::fs;
@@ -23,6 +22,8 @@ use std::path::{Path, PathBuf};
 use hbs_testkit::{Bounded, run_bounded};
 
 use crate::support::{self, PROGRAM, Simulator, case_folder, supervised};
+
+mod fx_gen2;
 
 /// `hbs.exe --lang en` with `args`, in `cwd`.
 fn hbs(exe: &Path, args: &[&OsString], cwd: &Path) -> Bounded {
@@ -411,10 +412,10 @@ fn files_of_some_boards_skip_on_the_others_without_an_error() {
 
 /// D-19, D-22, D-23: each listed profile is held against its own procedure files and roles,
 /// with words that name the profile; a procedure file's import and a farther layer's procedure
-/// file give their groups. A run that would run lines of a procedure file the record cannot
-/// name stops before it starts, with the files named (today's answer until the record names
-/// every procedure file). Catches: a listed profile's procedure file not read, `unresolved`
-/// for an imported or inherited group, a run of lines the record does not hold.
+/// file give their groups, and a run runs their lines (FX-GEN2: the record names every
+/// procedure file it used, `fx_gen2::procedures`). Catches: a listed profile's procedure file
+/// not read, `unresolved` for an imported or inherited group, a run that stops on a farther
+/// layer's or an imported procedure file.
 #[test]
 fn each_profile_has_its_own_procedures_and_roles() {
     if supervised("fx_gen::each_profile_has_its_own_procedures_and_roles") {
@@ -425,8 +426,23 @@ fn each_profile_has_its_own_procedures_and_roles() {
         &exe,
         &project,
         &[
-            expect("procedures", "nova_a", [0, 0, 0, 2], &[], false),
-            expect("procedures", "nova_b", [0, 0, 0, 2], &[], false),
+            expect(
+                "procedures",
+                "nova_a",
+                [0, 0, 0, 0],
+                &[
+                    "Passed: Family settle",
+                    "Skipped (Not applicable): Purge from the family",
+                ],
+                true,
+            ),
+            expect(
+                "procedures",
+                "nova_b",
+                [0, 0, 0, 0],
+                &["Passed: Family settle", "No verdict: Purge from the family"],
+                true,
+            ),
             expect(
                 "procedures",
                 "orion",
@@ -441,14 +457,13 @@ fn each_profile_has_its_own_procedures_and_roles() {
             expect("selftest_listed", "orion", [0, 1, 1, 2], &[], true),
         ],
     );
-    let unlisted = "Unavailable (the plan runs lines of procedure files the record of this version cannot name";
-    assert!(ran[0].run_err.contains(unlisted), "{}", ran[0].run_err);
-    assert!(ran[0].run_err.contains("family.hbt"), "{}", ran[0].run_err);
-    assert!(
-        ran[1].run_err.contains("nova.proc.hbt"),
-        "{}",
-        ran[1].run_err
-    );
+    for answer in &ran[..2] {
+        assert!(
+            !answer.run_err.contains("Unavailable"),
+            "{}",
+            answer.run_err
+        );
+    }
     // nova_b's plan expands `settle` from the import of its parent layer's procedure file and
     // `purge` from that file (D-22).
     assert!(

@@ -117,19 +117,14 @@ pub fn dut_ecu_a() -> DutProfile {
             ),
         )],
         images: vec![image_app(1132, "../build/ecu_a/app.elf")],
-        vars: vec![
-            boot_banner(),
-            Var {
-                name: name("alive_id"),
-                value: VarValue::Int(0x123),
-            },
-        ],
+        vars: vec![boot_banner(), alive_id()],
         ..dut_profile(name("ecu_a"), vec![rail_vbat_a()], roles_ecu_a())
     }
 }
 
 /// The resolved profile of `ecu_b.dut.toml` with `ecu_a.dut.toml`: the leaf's rail, image and
-/// variables, everything else inherited from `ecu_a`. The inherited items keep their ranges
+/// variable `boot_banner`, everything else inherited from `ecu_a`, its variable `alive_id`
+/// among it (`[var]` merges key by key, judgment D-27). The inherited items keep their ranges
 /// in `ecu_a.dut.toml`.
 pub fn dut_ecu_b() -> DutProfile {
     let ecu_a = dut_ecu_a();
@@ -147,7 +142,9 @@ pub fn dut_ecu_b() -> DutProfile {
             max_current: amps(2, 0),
         }],
         images: vec![image_app(134, "../build/ecu_b/app.elf")],
-        vars: vec![boot_banner()],
+        // Judgment D-27: `[var]` merges key by key: `ecu_b` writes `boot_banner` and keeps
+        // `ecu_a`'s `alive_id`.
+        vars: vec![boot_banner(), alive_id()],
         inherited: [
             "features",
             "sim",
@@ -160,6 +157,7 @@ pub fn dut_ecu_b() -> DutProfile {
             "role.uart",
             "role.bus",
             "identify",
+            "var.alive_id",
         ]
         .into_iter()
         .map(|path| Inherited {
@@ -382,6 +380,14 @@ fn boot_banner() -> Var {
     Var {
         name: name("boot_banner"),
         value: VarValue::Text("BOOT OK".to_owned()),
+    }
+}
+
+/// `alive_id = 0x123` of `ecu_a`'s `[var]`.
+fn alive_id() -> Var {
+    Var {
+        name: name("alive_id"),
+        value: VarValue::Int(0x123),
     }
 }
 
