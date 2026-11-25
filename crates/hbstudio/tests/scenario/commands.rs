@@ -71,6 +71,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         // The results flow's seven of FX-RES (the assembly's own table, `src/commands_wave3.rs`,
         // which `lib.rs` does not export).
         + 7
+        // The breakpoint list's four of FX-BRK (`src/commands_brk.rs`, not exported either).
+        + 4
         + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");

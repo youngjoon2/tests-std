@@ -1759,6 +1759,38 @@ RegistryReady는 선택한 드라이버의 기술 파일을 읽은 같은 회차
 
 실행 설정은 저장된 테스트와 그 import 폐쇄의 경로·다이제스트로 각 문서의 중단점을 같은 실행 계획에 대응시킨다. 가져온 파일의 줄 ID는 동일한 저장 바이트의 물리 행에서 계획이 읽은 줄 ID에 대응한다. 디버그 중 F9는 이 집합 전체를 교체한다. 시작 또는 교체를 엔진이 받기 전의 표식은 기다리는 중이며, 응답은 요청을 소유한 실행에만 적용한다.
 
+### 중단점 목록이 읽는 것 (꾸러미 FX-BRK, 판정 96, FR-GAP-23, FR-UXB-30)
+
+실행·디버그 패널의 중단점 목록(`hbs_view_run.md`의 FX-BRK 절)은 따로 중단점을 두지 않는다. `Documents`가 쥔 모음을 읽고 `Documents`로 바꾼다. 원문 gutter와 목록은 아래의 한 답을 그린다. 이 크레이트의 `lib.rs`를 고치지 않으려고 새 이름은 내보내지 않고, 내보낸 타입의 연관 함수와 메서드로 둔다(`src/breakpoints/list.rs`).
+
+```rust
+impl BreakpointRow {
+    pub fn shown(doc: &DocumentSnapshot, entries: &Arc<Breakpoints>,
+        live: Option<Option<Arc<SourceBreakpoints>>>, analysis: Option<(Arc<DocumentAnalysis>, Arc<RunInputs>)>,
+        scope: DebugSelection) -> (Arc<[BreakpointRow]>, Option<BreakpointError>);   // 막는다: 백그라운드에서
+}
+impl Documents {
+    pub fn shown_breakpoints(&self, analysis: Option<&Analysis>, id: DocumentId)
+        -> Option<impl FnOnce() -> (Arc<[BreakpointRow]>, Option<BreakpointError>) + Send + 'static + use<>>;
+    pub fn breakpoint_documents(&self) -> Vec<DocumentId>;
+    pub fn document_file(&self, id: DocumentId) -> Option<Arc<Path>>;
+    pub fn clear_breakpoints(&mut self, expected: &[(DocumentId, Arc<Breakpoints>)], cx) -> Result<(), BreakpointError>;
+    pub fn file_on_disk(file: &Path) -> Result<bool, IoFailure>;                     // 막는다
+    pub fn file_inside(file: &Path, folder: &Path) -> Result<bool, IoFailure>;       // 막는다
+}
+```
+
+- **`shown`.** 한 문서의 중단점이 지금 화면에서 무엇인지다. 행은 모음의 차례다.
+  - 디버그 실행에 든 문서(`live`가 `Some`)는 엔진이 받은 답이고, 엔진이 지금 모음을 아직 받지 않았으면 모든 행이 `Pending`(`중단점 확인 대기`)이다.
+  - 그 밖에는 분석의 저장 입력과 문서의 디버그 선택으로 푼 답(`resolve_source_breakpoints`)이다. 풀 수 없으면 모든 행이 `Pending`이고 그 오류가 둘째 값이다.
+  - 줄이 지금 글에 없는 `Set`과 `Lost`는 줄 없는 `Lost`다.
+- **`shown_breakpoints`.** 그 답의 재료(글, 모음, 실행의 몫, 디버그 선택, 분석과 저장 입력)를 포그라운드에서 잡고, 답을 짓는 일을 돌려준다. gutter(`hbs_view_source`)와 목록이 이것을 부른다. 그래서 둘은 같은 상태다.
+- **`breakpoint_documents`.** 중단점이 하나라도 있는 열린 문서, 연 차례다.
+- **`document_file`.** 문서의 정규 경로(3.2)다. 연 뒤에 지워진 파일은 그때의 경로이고, 아직 없는 새 문서는 정규 폴더와 파일 이름이다.
+- **`clear_breakpoints`.** 사람이 확인한 모두 지우기다. `expected`의 문서마다 지금 모음이 그 모음 그대로일 때(`Arc::ptr_eq`)만 그 문서들의 중단점을 모두 뺀다. 하나라도 바뀌었으면 `Stale`, 닫혔으면 `UnknownDocument`이고 아무것도 바뀌지 않는다. `remove_breakpoint`처럼 뺀 중단점마다 `BreakpointChange`가 하나 뒤따른다. 편집, 되돌리기 걸음, 저장 안 됨은 없다.
+- **`file_on_disk`, `file_inside`.** 목록이 지워진 파일과 연 폴더 밖의 파일을 그 사실과 함께 보이려고 쓴다(FX-BRK 판단 3). `file_on_disk`: 파일이 있으면 `Ok(true)`, 시스템이 찾지 못하거나 폴더가 서 있으면 `Ok(false)`, 시스템이 답하지 못하면 그 글의 `Err`다. `file_inside`: 폴더를 정규 경로로 푼 뒤 그 안인지다. 폴더를 풀지 못하면 `Err`다.
+- 시험: `tests/run_inputs/fx_brk.rs`.
+
 ## 6단계의 설정 10
 
 ST-6의 기존 읽기·저장 경로가 뿌리 키 `language`를 처리한다. 값 `en`과 `ko`만 유효하다. `SettingsSnapshot::language`는 표시 언어를 주며 `values`는 유효하지 않은 원문과 원인을 보존한다. 키가 없는 파일과 잘못된 모양 설정에는 영어를 적용한다. 설정 자체를 고르거나 초기화하는 한 번의 쓰기로 해당 키만 바꾼다.

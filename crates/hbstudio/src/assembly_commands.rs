@@ -31,6 +31,11 @@ use crate::text::{
 #[path = "commands_wave3.rs"]
 mod wave3;
 
+/// The palette commands of package FX-BRK (`src/commands_brk.rs`), the breakpoint list's; read
+/// here for the same reason as FX-RES's table. `assembly_run.rs` runs them.
+#[path = "commands_brk.rs"]
+pub(super) mod brk;
+
 /// The id of the bench panel (`assembly_register.rs`).
 const BENCH_PANEL: &str = "hbstudio.panel.bench";
 
@@ -114,6 +119,7 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(crate::COMMANDS_WAVE2)
         .chain(wave3::COMMANDS_WAVE3)
         .chain(super::stage5::commands())
+        .chain(brk::COMMANDS_BRK)
         .chain(
             super::register::INTERACTION_COMMANDS
                 .map(|(id, english, korean)| (id, hbs_ui::UiPhrase::new(english, korean))),
@@ -153,6 +159,9 @@ impl Assembly {
             return;
         }
         if self.wave2_command(id, context, window, cx) {
+            return;
+        }
+        if self.breakpoint_command(id, window, cx) {
             return;
         }
         if id == super::author::COMMAND {

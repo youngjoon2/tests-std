@@ -31,6 +31,8 @@ pub struct RunPanel {
     end_basis: Option<(Arc<hbs_runs::RunOutcome>, hbs_ui::UiLanguage)>,
     /// The focus of [결과 보기] (FX-RES).
     results_focus: FocusHandle,
+    /// The breakpoint list (FX-BRK).
+    breakpoints: Entity<crate::BreakpointList>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_panel(
@@ -44,7 +46,17 @@ pub fn create_run_panel(
     let launch = s.launch(cx);
     cx.new(|cx| {
         let mut previous = lang;
+        let breakpoints =
+            cx.new(|cx| crate::BreakpointList::new(s.clone(), a.clone(), tab_index + 10, cx));
         let subs = vec![
+            cx.subscribe(
+                &breakpoints,
+                |this: &mut RunPanel, _, e: &crate::BreakpointListEvent, cx| {
+                    if let crate::BreakpointListEvent::Notice(text) = e {
+                        this.notice(text.clone(), cx);
+                    }
+                },
+            ),
             cx.observe(&a, move |v: &mut RunPanel, look, cx| {
                 let language = look.read(cx).snapshot().language;
                 if language != previous {
@@ -103,6 +115,7 @@ pub fn create_run_panel(
             end_summary: None,
             end_basis: None,
             results_focus: focus_handle(tab_index + 9, cx),
+            breakpoints,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -129,6 +142,10 @@ impl RunPanel {
     }
     pub fn frame(&self) -> RunFrame {
         self.frame.clone()
+    }
+    /// The panel's breakpoint list (FX-BRK): every breakpoint of the open documents.
+    pub fn breakpoints(&self) -> Entity<crate::BreakpointList> {
+        self.breakpoints.clone()
     }
     /// The lines of the running frames as the panel draws them: kind, title, file and line,
     /// and each round with its loop's total (FR-UXB-26, FR-GAP-20 (3)).
@@ -682,6 +699,7 @@ impl Render for RunPanel {
                     .clone()
                     .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
             )
+            .child(self.breakpoints.clone())
             .into_any_element()
     }
 }

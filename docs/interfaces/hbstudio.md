@@ -310,6 +310,25 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 - `파일: 새 문서`는 전처럼 빈 문서다. 그 명령이 골격으로 시작하려면 빈 새 문서를 박아 둔 범위 밖의 시험(`stage6::author`의 두 시험)이 함께 바뀌어야 한다(FX-AUTH 보고의 요청).
 - 시험은 `fx_auth::skeleton`(두 언어)이다.
 
+### 49.11.3 꾸러미 FX-BRK: 중단점 목록 (판정 96, FR-GAP-23, FR-UXB-30)
+
+FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs`)다. FX-RES의 표처럼 `assembly_commands.rs`가 `#[path]`로 읽고 내보내지 않는다. 등록 차례는 5단계의 명령 다음이다. 하는 일은 `assembly_run.rs`의 `breakpoint_command`다.
+
+| id | 제목 | 하는 일 |
+|---|---|---|
+| `hbstudio.breakpoints.show` | `중단점: 목록 보기` / `Breakpoints: Show list` | 실행 패널을 포커스와 함께 앞으로 내고 포커스를 목록에 둔다 |
+| `hbstudio.breakpoints.go_to` | `중단점: 고른 중단점의 줄로 가기` / `Breakpoints: Go to line of selected breakpoint` | 목록의 `perform(GoTo)` |
+| `hbstudio.breakpoints.remove` | `중단점: 고른 중단점 지우기` / `Breakpoints: Remove selected breakpoint` | `perform(Remove)` |
+| `hbstudio.breakpoints.remove_all` | `중단점: 모두 지우기` / `Breakpoints: Remove all breakpoints` | `perform(RemoveAll)`: 셸의 물음을 연다 |
+
+- 거절은 `<명령 제목>: 쓸 수 없음(<이유>)` 알림이다. 이유는 목록의 것이다(계약 58의 FX-BRK 절). 실행 패널이 없으면(분석 없음) `쓸 수 없음(실행 패널 없음)`이다.
+- **가용성.** 팔레트의 가용성 검사(`assembly_register.rs`)는 이 꾸러미의 범위 밖이라 네 명령은 늘 켜진 모양이다. 쓸 수 없을 때는 돌린 뒤의 알림이 이유를 말한다. FX-BRK 보고의 요청이다.
+- **사건.** `register_run_events`가 목록의 사건을 받는다.
+  - `GoTo { document, line }`: `try_show_document(문서, Line(줄), 원문)` 뒤 그 원문 보기에 포커스를 준다. 사람의 이동이므로 실행 위치의 열기(`live_line`)와 기록 줄 이동을 끝낸다(`open_document`처럼).
+  - `BreakpointPrompt`: 셸의 `open_prompt`로 물음을 연다. 첫 물음 때 셸의 `PromptEvent`를 구독해 답을 `answer_remove_all`로 돌려준다(다른 물음의 답은 목록이 `false`로 넘긴다). 물음을 열지 못하면 `취소`로 답하고 알림 `쓸 수 없음(중단점 모두 지우기 확인 창을 열 수 없음)`을 낸다.
+  - 거절의 알림은 실행 패널의 `RunPanelEvent::Notice`로 온다(49.33).
+- 시험: `tests/fx_brk/`(두 테스트 파일과 그룹 파일, gutter와 같은 상태, 키와 팔레트, 셸의 물음, 실제 엔진의 디버그 실행). 등록한 명령의 수는 `scenario::commands`가 센다(`+ 4`).
+
 ## 49.12 파일 찾기의 목록 (계획 7.4의 14)
 
 조립은 `ProjectSnapshot`의 세대마다 `Arc<[FinderItem]>` 하나를 배경 실행기에서 `ProjectSnapshot::files()`로 짓는다: id는 그 항목의 상대 경로(`ProjectEntry::path`, 세대 안에서 겹치지 않는다), `label`은 `name`, `detail`은 `folder`(빈 글이면 `None`). 어느 파일이 드는지는 정하지 않는다(`hbs_workspace.md` 27.4의 11). `Ctrl+P`(`FILE_FINDER`)가 그 목록을 준다. 훑는 동안(`Scanning`)은 `pending: true`이고 스냅샷이 오면 `set_finder_items`를 부른다(`FinderNotShown`이면 목록을 버린다). `Truncated`는 `incomplete`로 준다(글은 탐색의 `EXPLORER_TRUNCATED`). 고른 항목(`FinderEvent::Confirmed`)은 뿌리에 그 상대 경로를 이은 경로로 `Navigator::go_to(Start)`이고, 열린 파일이면 그 탭이 활성이 된다(49.4의 2).

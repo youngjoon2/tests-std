@@ -35,6 +35,45 @@ RunFrame은 단계, 프로필, 실행 상태, 테스트 → 그룹 → step의 �
 
 RunPanelError::Unavailable와 RunPanelEvent::Notice는 원인을 LocalizedText로 보관한다. 패널은 프레임을 만들 때 화면 언어로 표시한다. 조립의 알림에는 두 글을 전달하므로 이미 기록된 알림도 언어 전환 뒤에 같은 원인을 읽을 수 있다. `RunPanelError`의 글은 `text(UiLanguage)`뿐이다: 한국어를 고르던 `Display`를 지웠고(S7-LANG4) 실행 설정 대화상자의 확인·대상 거절 줄도 그 창의 언어로 쓴다.
 
+### FX-BRK · 중단점 목록 (판정 96, FR-GAP-23, FR-UXB-30)
+
+패널의 맨 아래에 중단점 목록이 있다(`ux.md` 7.1절의 「중단점 목록」). Zed 디버거 패널의 Breakpoints가 본보기다.
+
+```rust
+impl RunPanel { pub fn breakpoints(&self) -> Entity<BreakpointList>; }
+pub enum BreakpointAction { GoTo, Remove, RemoveAll }
+pub struct BreakpointListRow { pub document: DocumentId, pub entry: Breakpoint, pub row: Option<usize>,
+    pub target: BreakpointTarget, pub mark: GutterMark, pub place: SharedString, pub text: SharedString,
+    pub state: Option<(SharedString, Icon)>, pub file: Option<SharedString> }
+pub struct BreakpointPrompt { pub id: SharedString, pub spec: ModalSpec }          // 사건
+pub enum BreakpointListEvent { GoTo { document: DocumentId, line: LineId }, Notice(LocalizedText) }
+impl BreakpointList {   // Focusable(목록의 포커스), EventEmitter<BreakpointListEvent>, EventEmitter<BreakpointPrompt>
+    pub fn rows(&self) -> Arc<[BreakpointListRow]>;
+    pub fn list(&self) -> Entity<VirtualList>;
+    pub fn selected(&self, cx: &App) -> Option<usize>;
+    pub fn confirming(&self) -> bool;
+    pub fn reason(&self, action: BreakpointAction, cx: &App) -> Option<UiPhrase>;
+    pub fn perform(&mut self, action: BreakpointAction, cx) -> Result<(), RunPanelError>;
+    pub fn answer_remove_all(&mut self, id: &str, choice: usize, cx) -> bool;
+}
+pub const LINE_TEXT_CHARS_MAX: usize = 60;
+```
+
+- **한 진실**(FX-BRK 판단 1). 목록은 중단점을 두지 않는다. 열린 문서 가운데 중단점이 있는 것(`Documents::breakpoint_documents`)마다 gutter가 그리는 같은 답(`Documents::shown_breakpoints`, `hbs_workspace.md`의 FX-BRK 절)으로 행을 짓는다. 행은 중단점, 문서, 분석, 폴더, 언어의 사건 때 백그라운드에서 다시 짓고, 그리기는 지은 행만 읽는다. 행은 키트의 가상 목록(`VirtualList`)이고 높이가 고정이다.
+- **행.** gutter와 같은 표식(`GutterMark`), `{파일} · 줄 {n}`, 줄의 원문 앞부분(앞 공백을 빼고 `LINE_TEXT_CHARS_MAX`자, 넘으면 `…`), 상태, 파일의 사실이다. 파일은 연 폴더 안이면 폴더에서의 경로를 `/`로 이은 것이고, 밖이면 전체 경로다.
+  - 상태는 `BreakpointTarget::reason_in`의 낱말(경고 아이콘)이다. 풀 수 없어 `Pending`이면 그 오류(`BreakpointError::message_in`)가 ` · ` 뒤에 붙는다. `Moved`는 라벨 `줄 {n}에서 멈춤`/`Stops at line {n}`(정보 아이콘), `Here`는 없음이다.
+  - 파일의 사실(경고 아이콘): `디스크에 파일 없음`/`File not on disk`, `프로젝트 폴더 밖의 파일`/`File outside the project folder`, `파일을 확인하지 못함 · {원인}`/`Could not check the file · {cause}`, `프로젝트 폴더를 확인하지 못함 · {원인}`/`Could not check the project folder · {cause}`. 지워진 파일의 중단점은 숨기지 않는다(판단 3).
+  - 차례는 문서를 연 차례, 문서 안에서는 줄의 차례이고 위치 잃음은 끝이다. 다시 지어도 선택은 같은 중단점에 남고, 그 중단점이 없어졌으면 같은 자리의 행이다.
+- **조작.** 키(목록에 포커스가 있을 때, 수식 없이), 단추, `perform`이 같은 일을 한다. 쓸 수 없으면 `reason`의 이유로 거절하고, 단추는 그 이유로 꺼진 모양이다(`Button::unavailable`).
+  - `Remove`(Backspace, Delete, [지우기]): 고른 행의 중단점을 문서가 지금 쥔 모음에서 찾아 `remove_breakpoint`로 뺀다. 행은 곧바로 빠지고 다음 행이 골라진다.
+  - `GoTo`(Enter, [줄로 가기]): `GoTo { document, line }` 사건. 위치 잃음은 `쓸 수 없음(중단점 위치 잃음)`이다.
+  - `RemoveAll`([모두 지우기]): 지금 문서들이 쥔 모음을 세어 `BreakpointPrompt`(제목 `중단점 모두 지우기`, `중단점 {n}개를 모두 지울까요?`, 파일마다 `{파일}: {수}`, 답 `취소`·`모두 지우기`, 기본과 Escape는 `취소`)를 낸다. 호스트가 답을 `answer_remove_all`로 돌려준다. `1`이면 센 모음만 `clear_breakpoints`로 지우고, 그 사이 센 파일의 모음이 바뀌었으면 아무것도 지우지 않고 알림 `물은 뒤에 중단점이 바뀌어 아무것도 지우지 않음`을 낸다. 물은 뒤에 다른 파일에 건 중단점은 세지 않았으므로 남는다. 물음이 떠 있는 동안 모든 조작은 `중단점 모두 지우기 확인 중`이다.
+  - 거절과 알림은 `BreakpointListEvent::Notice`이고 패널이 `RunPanelEvent::Notice`로 넘긴다.
+- **실행 중**(판단 2). 목록이 바꾼 모음은 `BreakpointChange`를 내고, 디버그 실행의 교체(위 5단계)가 F9의 것과 같은 길로 엔진에 보낸다. 엔진이 받을 때까지 그 파일의 행은 `중단점 확인 대기`다.
+- **Space가 없다.** Zed의 켜고 끄기는 꺼 둔 채 남는 중단점이 모델에 없어 두지 않았다(`ux.md` 7.1).
+- 포커스 순번: 목록은 패널의 `tab_index + 10`, 단추 셋은 그 뒤 셋이다.
+- 시험: `tests/run/fx_brk.rs`. 조립을 거친 것(gutter와 같은 상태, 팔레트, 셸의 물음, 디버그 실행)은 `hbstudio`의 `fx_brk`다.
+
 ## 7단계 · 단추는 조작의 이름이다 (S7-LANG2)
 
 단추의 글은 조작의 이름이고 상태 낱말이 아니다(`ux.md` 3절, 7.1절의 `Continue, Pause, Stop`). 디버그 도구 막대의 일시 정지는 `Pause`/`일시 정지`다. 실행 설정의 확인 단추는 하는 일이 진행되는 동안에도 꺼진 채 그 조작(`Save and run`/`저장하고 실행`, `Run`/`실행`)을 보이고, 지금의 상태는 그 옆에 `RunSettingsFrame::confirm_status()`로 보인다: 검토 대기, `저장 중`·`세션 시작 중`(선언된 짝), 답을 기다리는 `찾는 중`.
