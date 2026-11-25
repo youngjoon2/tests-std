@@ -186,3 +186,9 @@
 | FX-D6(물결 2의 첫머리) | 2 | FX-PLAN 요청 1: 판단 D-6이 핵심 gate 밖의 G 차선 시험을 깬다. 예: `crates/hbs_view_steps/tests/steps/moves.rs`의 `leaving_a_loop_reports_reparented_comment_and_reindented_old_lines`. FX-PLAN을 병합한 트리의 전체 gate가 깨진 시험을 모두 드러낸다. 그 입력과 기대를 D-6에 맞게 고친다 |
 | FX-CLI2에 더함 | 2 | FX-PLAN 요청 2: `hbs check`가 `hbs_plan::model_refusals(dut, model)`을 불러, 모델이 쓰는 역할의 잘못을 정적 검사에서 보인다(FR-VER-4) |
 | 보류 | - | FX-PLAN 요청 3(모델 파일의 위치를 거절에 싣기, `hbs_bench`의 계약 변경), 요청 4(`import`의 큰따옴표를 전용 종류로). 지금의 `line-invalid` 둘째 문장으로 충분하다 |
+| FX-STOP에 더함 | 2 | FX-CLI 요청 2. FR-FNB-13: `hbs_record::ControlLoss`에 잘못된 제어 줄의 갈래와 철자를 더하는 계약 변경이다. 같은 기록 판 올림에 넣는다 |
+| FX-UI2c(물결 2의 화면 마무리) | 2 | FX-CLI 요청 1: 결과 이력을 `hbs_run_store::list_run_folders`로, 기록 열기를 `fold_run_to_torn`으로 옮겨 D-11과 D-12를 화면에서 끝낸다. 쓰이지 않게 된 엄격한 읽기는 지운다. FX-UI2 요청 1의 FR-FNB-3 화면 몫(팩 작업 실패의 실제 이유)을 확인한다. 정지한 실행의 결과 표시(D-1)는 FX-STOP 뒤다 |
+| FX-CLI2에 더함 | 2 | FX-CLI 요청 4: 벤치 세션 안에 남은 한국어 전용 글(`bench/interactive.rs`, `manual.rs`, `manual_scope.rs`, `observation.rs`, `selection.rs`, `service.rs`, `drive/live.rs`, `drive/commands.rs`, `machine.rs`)과 `engine_control.rs`의 `protocol_message`를 두 언어로 옮긴다 |
+| 보류 | - | FX-CLI 요청 5(`hbs_files::InputError`에 한도 갈래를 더하는 교차 꾸러미). 지금의 `_in` 읽기로 충분하다 |
+
+판정: FX-CLI 요청 3(`testBins.map`의 `hbs_adapter`)은 main `bcc7e4c`에서 이미 했다.
