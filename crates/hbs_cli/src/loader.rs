@@ -782,6 +782,92 @@ pub(crate) fn equipment_registry(
     loader.registry(install, project.as_ref(), Some(root))
 }
 
+/// `hbs check --bench` (`hbs_cli.md` 20.5.2): the bench file at `path` read as TOML, after the
+/// path and the product place of the install are seen to be Unicode (as A0). A stop writes its
+/// message (8.2) and is the error.
+pub(crate) fn bench_file(
+    path: &Path,
+    install: &Install,
+    err: &mut dyn Write,
+) -> Result<(InputFile, Tree, TextDocument), CliError> {
+    let mut loader = Loader {
+        read: Read::default(),
+        err,
+    };
+    loader.unicode(path)?;
+    loader.unicode(install.packs())?;
+    let file = read_input_limited(path, None, InputClass::Bench.limits())
+        .map_err(|error| loader.stop(Stop::input(error)))?;
+    let (tree, document) = toml(&file).map_err(|stop| loader.stop(stop))?;
+    Ok((file, tree, document))
+}
+
+/// What `hbs check --bench` loads beside the bench file (20.5.2): the registry, the project
+/// folder of the bench file when it is in one, the packs its project file pins, and whether the
+/// project file's diagnostics hold an error.
+pub(crate) struct BenchContext {
+    pub(crate) registry: Arc<Registry>,
+    pub(crate) project: Option<PathBuf>,
+    pub(crate) pinned: Vec<TypeName>,
+    pub(crate) findings: bool,
+}
+
+/// A2 and A3 for the bench file at `bench`, as for a test file there: its project and project
+/// file, and the registry of the product place, the user place of the install and the project
+/// place, with this PC's trust record as a check reads it. The project file's diagnostics and
+/// the registry problem lines are written (20.9); a stop writes its message and is the error.
+pub(crate) fn bench_context(
+    bench: &Path,
+    install: &Install,
+    err: &mut dyn Write,
+) -> Result<BenchContext, CliError> {
+    let mut loader = Loader {
+        read: Read::default(),
+        err,
+    };
+    let project = loader.project(&[bench])?;
+    let Registered { snapshot, .. } =
+        loader.registry(install, project.as_ref(), install.machine_root())?;
+    let mut lines = Lines::new(&[]);
+    for shown in &loader.read.project {
+        lines.file(shown, true);
+    }
+    lines.problems(&loader.read.registry);
+    for line in &lines.lines {
+        say(loader.err, line);
+    }
+    Ok(BenchContext {
+        registry: snapshot.registry,
+        pinned: project
+            .as_ref()
+            .map(|(_, project)| project.packs.iter().map(|pin| pin.id.clone()).collect())
+            .unwrap_or_default(),
+        project: project.map(|(folder, _)| folder),
+        findings: lines.findings,
+    })
+}
+
+/// A profile a bench file names, read as A8 reads a listed profile (20.5.2): its chain from the
+/// file `leaf`, each file's diagnostics written and counted (the second value: one is an error),
+/// the layers resolved. A profile that cannot be read or used is its reason in both languages
+/// (FX-GEN-W request 2), the first line of the message the same failure of a run's profile
+/// writes.
+pub(crate) fn bench_profile(
+    leaf: &Path,
+    units: &UnitTable,
+    err: &mut dyn Write,
+) -> (Result<DutProfile, LocalizedText>, bool) {
+    let (chain, found) = read_chain(leaf, &[], units);
+    let mut lines = Lines::new(&[]);
+    for shown in chain.shown() {
+        lines.file(&shown, true);
+    }
+    for line in &lines.lines {
+        say(err, line);
+    }
+    (found.map_err(|stop| reason(&stop)), lines.findings)
+}
+
 pub(crate) fn load_at(
     request: &Request<'_>,
     install: &Install,

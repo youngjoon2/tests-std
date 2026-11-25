@@ -23,8 +23,9 @@ use hbs_catalog::fixtures::{
     TEXT_STD_RELAY, TEXT_STD_SUPPLY,
 };
 
-/// The usage lines of `hbs_cli.md` 20.3.
-pub const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
+/// The usage lines of `hbs_cli.md` 20.3 (`check`: `--dut` once or more and the bench form since
+/// FX-PROF, judgment D-28 and GEN-V-13).
+pub const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>";
 pub const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
 
 /// The start of every registry problem line about a pack place (`hbs_cli.md` 20.9). Since the

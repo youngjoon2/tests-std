@@ -11,7 +11,7 @@ use hbs_schema::language::{Language, StatusWord};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
 
 /// The stage label of a result's source.
-fn stage(source: Source) -> &'static str {
+pub(crate) fn stage(source: Source) -> &'static str {
     match source {
         Source::Simulated => crate::presentation::label("Simulation run", "시뮬레이션 실행"),
         Source::Bench => crate::presentation::label("Bench run", "벤치 실행"),
@@ -173,16 +173,68 @@ fn aborted_by(test: &TestResult) -> Option<String> {
     }
 }
 
-/// The line of one test: the stage label, the verdict word and the words of a failed file
-/// setup, a failed setup and a failed cleanup, in that order, and the title as written.
-fn test_line(label: &str, test: &TestResult) -> String {
-    let mut words = match (test.verdict, aborted_by(test)) {
-        // A test an end aborted carries the end as its reason: 중단(정지), 중단(안전 상태로).
+/// The verdict word of one test with its reason, as its line says it: a test an end aborted
+/// carries the end as its reason (중단(정지), 중단(안전 상태로)).
+fn verdict_word(test: &TestResult) -> String {
+    match (test.verdict, aborted_by(test)) {
         (Verdict::Aborted, Some(end)) => {
             crate::console_format!("Aborted ({})", "중단({})", end)
         }
         (verdict_of, _) => verdict(verdict_of),
-    };
+    }
+}
+
+/// Where a verdict stands in the order of the verdict axis of ux 3 (통과, 실패, 판정 불가,
+/// 미평가, 오류, 건너뜀, 중단, 판정 없음).
+fn verdict_rank(verdict: Verdict) -> u8 {
+    match verdict {
+        Verdict::Pass => 0,
+        Verdict::Fail => 1,
+        Verdict::Inconclusive(_) => 2,
+        Verdict::NotEvaluated(_) => 3,
+        Verdict::Error => 4,
+        Verdict::Skipped(_) => 5,
+        Verdict::Aborted => 6,
+        Verdict::NoVerdict => 7,
+    }
+}
+
+/// What the summary of the runs of several profiles says of one folded record (`hbs_cli.md`
+/// 20.7.1): how many tests the record speaks of (each entered test and each selected test the
+/// run's end left unrun), and how many have each verdict word, its reason included, as the
+/// result lines say them (7.1, 7.2). The words are in the order of the verdict axis of ux 3,
+/// the reasons of one verdict in the order they first come; a word no test has is not there.
+pub(crate) fn verdict_counts(result: &RunResult) -> (usize, Vec<(String, usize)>) {
+    let mut counted: Vec<(u8, String, usize)> = Vec::new();
+    let mut count =
+        |rank: u8, word: String| match counted.iter_mut().find(|(_, known, _)| *known == word) {
+            Some((_, _, n)) => *n += 1,
+            None => counted.push((rank, word, 1)),
+        };
+    for test in &result.tests {
+        count(verdict_rank(test.verdict), verdict_word(test));
+    }
+    for test in &result.not_run {
+        count(
+            verdict_rank(Verdict::NotEvaluated(NotEvaluatedReason::Stopped)),
+            crate::console_format!(
+                "Not evaluated ({})",
+                "미평가({})",
+                not_run_word(test.reason)
+            ),
+        );
+    }
+    // A stable sort: the reasons of one verdict keep the order they came in.
+    counted.sort_by_key(|(rank, _, _)| *rank);
+    let total = result.tests.len() + result.not_run.len();
+    let words = counted.into_iter().map(|(_, word, n)| (word, n)).collect();
+    (total, words)
+}
+
+/// The line of one test: the stage label, the verdict word and the words of a failed file
+/// setup, a failed setup and a failed cleanup, in that order, and the title as written.
+fn test_line(label: &str, test: &TestResult) -> String {
+    let mut words = verdict_word(test);
     if test.file_setup_failed {
         words.push_str(crate::presentation::label(
             ", File setup failed",

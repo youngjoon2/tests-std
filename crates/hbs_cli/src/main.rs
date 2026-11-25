@@ -22,10 +22,10 @@ use hbs_files::{AppFolderError, KnownFolder};
 /// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3 and 22.2 to the whole command
 /// line of design 7, FR-FNB-22), written after a usage error whose first argument is `run`,
 /// none, or no other command.
-const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
+const USAGE: &str = "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
 
 /// The English usage line of `run`.
-const USAGE_EN: &str = "Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]";
+const USAGE_EN: &str = "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]";
 
 const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더> --format junit|csv";
 
@@ -64,8 +64,10 @@ fn help() -> String {
 /// the command `fmt`.
 const FMT_USAGE: &str = "사용법: hbs fmt <file.hbt>... [--check]";
 
-/// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `check`.
-const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
+/// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `check`: the
+/// form of the test files, its `--dut` given once or more (judgment D-28), and the form of a
+/// bench file (20.5.2).
+const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>";
 
 /// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `plan`.
 const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
@@ -137,7 +139,7 @@ fn usage_line(args: &[OsString]) -> &'static str {
             hbs_cli::presentation::label("Usage: hbs fmt <file.hbt>... [--check]", FMT_USAGE)
         }
         Some("check") => hbs_cli::presentation::label(
-            "Usage: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
+            "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>",
             CHECK_USAGE,
         ),
         Some("plan") => hbs_cli::presentation::label(
@@ -352,10 +354,35 @@ fn main() -> ExitCode {
                 error.exit_code() as u8
             }
         },
+        // Several profiles, one run after another (judgment D-28, `hbs_cli.md` 20.7.1).
+        Command::RunProfiles(request) => match hbs_cli::run_profiles(
+            &request,
+            &install,
+            &HostLimits::PRODUCT,
+            env!("CARGO_PKG_VERSION"),
+            &mut stdout,
+            &mut stderr,
+        ) {
+            Ok(code) => code as u8,
+            Err(error) => error.exit_code() as u8,
+        },
         Command::Check(request) => match check(&request, &install, &mut stdout, &mut stderr) {
             Ok(code) => code as u8,
             Err(error) => error.exit_code() as u8,
         },
+        Command::CheckProfiles(request) => {
+            match hbs_cli::check_profiles(&request, &install, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        // A bench file without equipment (GEN-V-13, 20.5.2): nothing is opened.
+        Command::CheckBench(request) => {
+            match hbs_cli::check_bench(&request, &install, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
         Command::Plan(request) => match plan(&request, &install, &mut stdout, &mut stderr) {
             Ok(code) => code as u8,
             Err(error) => error.exit_code() as u8,
@@ -500,13 +527,15 @@ mod tests {
     fn the_usage_line_is_the_one_of_the_first_argument() {
         hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         let line = |args: &[&str]| usage_line(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        // `--dut` once or more for `run` and `check` and the bench form of `check` (judgment
+        // D-28, GEN-V-13: FX-PROF); `plan` keeps one `--dut`.
         assert_eq!(
             USAGE,
-            "사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]"
+            "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]"
         );
         assert_eq!(
             CHECK_USAGE,
-            "사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]..."
+            "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>"
         );
         assert_eq!(
             PLAN_USAGE,
