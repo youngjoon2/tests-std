@@ -3090,9 +3090,9 @@ fn frame_lets(frame: &Frame, nodes: &[PlanNode], out: &mut Vec<SlotId>) {
 /// body that do not run are not evaluated for it, as a person's stop has them ([`cut_part`]), and
 /// so are the test's `watch` lines it armed and does not close, or did not arm yet with its body
 /// (the end found the test arming its watches). A cleanup it skips is a failed cleanup, said by
-/// the end's own line; its lines are not written, as after a person's stop. A lost port's cut
-/// writes no such line: its scopes are left `port_lost`, the flow that says the rest did not run,
-/// as the reference records of stages 1 and 2 have it (`hbs_engine.md` 17.12.3).
+/// the end's own line; its lines are not written, as after a person's stop. A lost port cuts the
+/// same way (FX-PORT): its lines are `not_evaluated(port_lost)` before its scopes are left with
+/// the flow `port_lost` (`hbs_engine.md` 17.12.4).
 pub(crate) fn leave_all(
     walk: &Walk,
     cx: &Context,
@@ -3103,7 +3103,6 @@ pub(crate) fn leave_all(
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let clock = cx.clock();
-    let cut = cut.filter(|cut| *cut != NotRunReason::PortLost);
     let leave_frames = |section: &Section, out: &mut Vec<Effect>| {
         for frame in section.frames.iter().rev() {
             if let Some(scope) = &frame.scope {

@@ -52,10 +52,10 @@ use std::path::{Path, PathBuf};
 use hbs_files::fixtures::{demo_project, example_project};
 use hbs_record::fixtures::{
     TEXT_RUN_DEMO_FAN, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT, TEXT_RUN_S2_FLASH, TEXT_RUN_S3_CYCLE,
-    TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE, TEXT_TRACE_S3_CYCLE, exit_demo_fan,
+    TEXT_RUN_STREAM_FAULTS_CUT, TEXT_RUN_SUITE, TEXT_TRACE_S3_CYCLE, exit_demo_fan,
     exit_demo_fan_limit, exit_pair, exit_s1_boot, exit_s2_flash, exit_s3_cycle, exit_stream_faults,
     exit_suite, result_demo_fan, result_demo_fan_limit, result_pair, result_s1_boot,
-    result_s2_flash, result_s3_cycle, result_stream_faults, result_suite,
+    result_s2_flash, result_s3_cycle, result_stream_faults_cut, result_suite,
 };
 use hbs_record::{ExitCode, RunResult};
 use hbs_testkit::peer::journal_path;
@@ -162,16 +162,20 @@ const PAIR_RUN: Reference = Reference {
     result: result_pair,
 };
 
+/// FX-PORT: the record of version 3 with the check the lost port cut in the seventh step,
+/// `not_evaluated(port_lost)` (`fixtures/s7/ports/stream_faults`): the record a run writes since
+/// the engine writes the lines a lost port cut. `headers` holds the header against the record of
+/// version 1.
 const STREAM_FAULTS_RUN: Reference = Reference {
     id: "stream_faults",
     project: Project::Example,
     tests: &["stream_faults.hbt"],
     dut: "ecu_a.dut.toml",
     tags: &[],
-    record: TEXT_RUN_STREAM_FAULTS,
+    record: TEXT_RUN_STREAM_FAULTS_CUT,
     transcript: Some(STREAM_FAULTS),
     exit: exit_stream_faults,
-    result: result_stream_faults,
+    result: result_stream_faults_cut,
 };
 
 const DEMO_FAN_RUN: Reference = Reference {

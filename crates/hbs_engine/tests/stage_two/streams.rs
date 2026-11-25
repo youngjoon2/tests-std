@@ -1281,10 +1281,12 @@ fn a_message_outside_every_window_is_recorded_only() {
 }
 
 /// `port_lost_in_stream`: the port lost while a barrier is outstanding: the barrier's line
-/// (`unknown`, the reply lost), the fault, the scopes left with `port_lost`, unknown end states
-/// (section 5.8); an observer armed in an open window writes no verdict line (`hbs_record.md`
-/// 16.5 reading 6). Catches: a barrier not recorded when the port is lost, a verdict invented
-/// for an armed observer.
+/// (`unknown`, the reply lost), the fault, the observer the barrier was arming
+/// `not_evaluated(port_lost)` (FX-PORT, `hbs_engine.md` 17.12.4), the scopes left with
+/// `port_lost`, unknown end states (section 5.8). An observer armed in an open window is
+/// judged by nothing either: its line is `not_evaluated(port_lost)` too, never a verdict.
+/// Catches: a barrier not recorded when the port is lost, a verdict invented for an armed
+/// observer, and the line the loss cut left out (as it was before FX-PORT).
 #[test]
 fn the_port_lost_while_a_barrier_is_outstanding() {
     let text = expect_within("1 s", "expect uart.line contains \"BOOT OK\"");
@@ -1300,6 +1302,7 @@ fn the_port_lost_while_a_barrier_is_outstanding() {
             "subscribe s1 uart.line done",
             "mark s1 file/test:1 unknown @0",
             "fault port_lost",
+            "verdict expect file/test:1 not_evaluated:port_lost samples=0",
             "leave test file/test:1 port_lost @0",
             "end uart twin unknown",
         ],
@@ -1314,8 +1317,13 @@ fn the_port_lost_while_a_barrier_is_outstanding() {
         }),
     )]));
     let lines = open.lines();
-    assert!(
-        lines.iter().all(|line| !line.starts_with("verdict")),
+    let verdicts: Vec<&String> = lines
+        .iter()
+        .filter(|line| line.starts_with("verdict"))
+        .collect();
+    assert_eq!(
+        verdicts,
+        ["verdict expect file/test:1 not_evaluated:port_lost samples=0"],
         "{lines:#?}"
     );
 }

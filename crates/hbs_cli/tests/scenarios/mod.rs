@@ -22,7 +22,7 @@ use hbs_record::fixtures::{
     exit_fail_current, exit_fail_teardown, exit_foreign_setpoint, exit_limit_static,
     exit_no_verdict, exit_nothing, exit_pass, exit_peer_faults, exit_sim_lost, result_fail_current,
     result_fail_teardown, result_foreign_setpoint, result_limit_static, result_no_verdict,
-    result_nothing, result_pass, result_peer_faults, result_sim_lost,
+    result_nothing, result_pass, result_peer_faults, result_sim_lost_cut,
 };
 use hbs_record::{EndState, ExitCode, RunResult, TestResult};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
@@ -40,7 +40,9 @@ pub struct Scenario {
     pub lines: &'static [&'static str],
     result: fn() -> RunResult,
     folded_exit: fn() -> ExitCode,
-    /// The reference record, the stage-2 re-issue (`fixtures/s2/runs/a_<id>.run.jsonl`).
+    /// The reference record, the stage-2 re-issue (`fixtures/s2/runs/a_<id>.run.jsonl`); for
+    /// `sim_lost` its record of version 3 with the lines the lost port cut
+    /// (`fixtures/s7/ports/a_sim_lost.run.jsonl`, FX-PORT).
     pub record: &'static str,
 }
 
@@ -60,6 +62,11 @@ pub const RUN_NO_VERDICT: &str =
 pub const RUN_PEER_FAULTS: &str =
     include_str!("../../../../fixtures/s2/runs/a_peer_faults.run.jsonl");
 pub const RUN_SIM_LOST: &str = include_str!("../../../../fixtures/s2/runs/a_sim_lost.run.jsonl");
+// FX-PORT: the record a run that lost its port writes since the engine writes the judging lines
+// the loss cut (record version 3, `not_evaluated(port_lost)`): `a_sim_lost` of version 3 with
+// those lines. `RUN_SIM_LOST` stays the reference of its header (`headers`).
+pub const RUN_SIM_LOST_CUT: &str =
+    include_str!("../../../../fixtures/s7/ports/a_sim_lost.run.jsonl");
 
 const PEER_FAULTS_LINES: &[&str] = &[
     "[시뮬레이션 실행] 판정 없음: Output is switched on and left on",
@@ -179,9 +186,9 @@ pub static SCENARIOS: [Scenario; 9] = [
             "[시뮬레이션 실행] 오류: Power on draws nominal current",
             "[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음",
         ],
-        result: result_sim_lost,
+        result: result_sim_lost_cut,
         folded_exit: exit_sim_lost,
-        record: RUN_SIM_LOST,
+        record: RUN_SIM_LOST_CUT,
     },
 ];
 

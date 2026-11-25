@@ -862,7 +862,7 @@ registry sha256:e4e0192f7e8175625f42a9ecdaac7780a71bc9af95810ec669d98513918961d3
 | 3 | 창의 무장은 필요한 스트림을 줄 차례로 모두 구독한 뒤, 줄 차례로 스트림마다 장벽 하나다. `mark` 줄의 단계는 그 스트림을 처음 쓰는 판정 줄이다 | E1: "subscribe if needed, then one mark per stream, in line order" |
 | 4 | `done`이 아닌 구독이나 장벽의 관찰자는 동작의 답 뒤에, 창이 열릴 때 판정 불가(관측 공백) 줄을 `window`와 함께 받는다. 그 창은 곧 끝난다. 구독이 `done`이 아니면 스트림이 없으므로 `through`가 없다(`stream_faults`의 넷째 step). 장벽만 `done`이 아니면 스트림은 살아 있고 그 워터마크를 알므로 `through`가 있다(다섯째 step: 셋째 step의 `sim.advance`가 답한 3 s, B16 (c)). 수정 회차가 다섯째 step의 줄(`n` 34)에 `through`를 더했다(검토의 F36): 행 j1은 두 경우 모두 `through`를 뺐다 | E2: "at once". 동작 앞에서는 창(`d`)을 아직 모른다. `hbs_engine.md` 16.13절의 "사건 줄, 판정 불가 … 알면 `through`" |
 | 5 | 감시 위반이 `wait D`를 끊으면 그 대기 줄은 없다(끝에 닿지 않았다). 위반의 판정 줄 바로 뒤에 그 step의 남은 판정 줄이 미평가(앞의 실패)를 받고, step과 테스트의 흐름은 `stopped_on_watch`다 | T2. 대기 중에 끊긴 대기의 줄은 정하지 않았다(포트를 잃을 때는 쓰지 않는다, 5.1절) |
-| 6 | 포트를 잃을 때 열린 범위가 여럿이면 안쪽부터 `leave`(`port_lost`)를 쓴다. 무장한 관찰자의 판정 줄은 쓰지 않는다 | `hbs_engine.md` 5.8절(테스트 하나)과 16.15절의 `port_lost_in_stream`("5.8절대로") |
+| 6 | 포트를 잃을 때 열린 범위가 여럿이면 안쪽부터 `leave`(`port_lost`)를 쓴다. 무장한 관찰자의 판정 줄은 쓰지 않는다. 기록 판 3부터는 판정하지 않은 그 줄을 `not_evaluated(port_lost)`로 쓴다(FX-PORT, 아래 「포트 상실이 끊은 판정 줄」). 이 기록(판 1)은 그대로다 | `hbs_engine.md` 5.8절(테스트 하나)과 16.15절의 `port_lost_in_stream`("5.8절대로") |
 | 7 | 맞은 `wait until`의 `t`는 [그 줄의 시작, 맞은 표본의 순간]이다. 시간이 다 된 `wait until`의 판정 줄은 `window` [줄의 시작, 기한], 근거는 첫 표본부터 마지막 표본까지, 값과 출처는 마지막 표본의 것이다 | X4. 변형 줄 `n` 29, 36의 꼴 |
 | 8 | 엔진이 범위 끝에 놓는 동작(H2)은 그 범위의 `leave` 앞에 온다 | H2: "범위의 끝(테스트: `teardown` 뒤)" |
 | 9 | 사건 관찰자의 `samples`는 판정 구간 안에서 거르개를 지난 알아들은 항목의 수다: 조건에 맞지 않아도 센다(`stream_faults`의 둘째 step: 1). `Raw` 항목은 세지 않는다 | 4.2절: "판정 구간 안에서 거르개를 지난 항목의 수" |
@@ -1352,7 +1352,7 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 
 1. 그 줄은 판 3에서만 선다. 판 1·2에서는 `Misplaced`다. 판 1에도 있는 `control_lost`, `fault` `port_lost` 줄 뒤라도 그렇다.
 2. 그 끝의 줄이 이 열린 테스트나 파일 범위의 준비나 본문을 끊은 뒤에만 선다. 그 줄은 `run_end`(`step`이 준비나 본문), `control_lost`(`step`이 준비나 본문), `stop`(판 2, 위 FX-ENG2 하위 절 그대로)이다. 끝의 줄 앞, 다른 끝의 줄 뒤, 정리 문맥, `unrun`이 있는 줄, 값·증거·표본·시각이 있는 줄은 `Misplaced`다.
-   - `port_lost`는 철자만 있고 자리가 없다: `fault` `port_lost` 줄에는 위치가 없고, 엔진은 포트 상실이 끊은 줄을 쓰지 않는다(범위를 `port_lost` 흐름으로 떠난다, `hbs_engine.md` 17.12.3절). 그 꼴을 바꾸려면 1·2단계 기준 기록이 함께 움직인다(FX-ENG5 보고의 요청).
+   - `port_lost`는 FX-ENG5 때 철자만 있고 자리가 없었다(엔진이 포트 상실이 끊은 줄을 쓰지 않았다). FX-PORT부터 판 3의 `fault` `port_lost` 줄이 끝의 줄이다: 아래 하위 절 「포트 상실이 끊은 판정 줄」.
 3. 자리는 정지의 규칙 3과 같다: 들어간 범위의 줄은 제자리, 아직 들어가지 않은 범위의 줄은 가장 가까운 열린 범위에 계획 경로로. 무게가 없어 검사 수를 늘리지 않고, 준비 실패를 세우지 않는다. 제어 상실은 지금처럼 그것이 선 준비의 실패다(20.3절).
 4. 6.5절 규칙 8(아직 들어가지 않은 범위의 미평가 줄)을 정지에서 모든 끝으로 넓힌다: 끝이 준비나 본문을 끊은 범위에서는 앞선 실패나 오류의 줄(`earlier_failure`, `earlier_error`)도 계획 경로로 선다. 엔진은 끝이 오기 전에 실패나 오류가 그 부분을 멈추게 했으면 그 이유로 쓴다.
 
@@ -1372,6 +1372,29 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 - `fixtures/s7/ends/stop-then-make-safe.run.jsonl`, `.csv`, `.xml`: `wait`(11행) 중 사람의 첫 정지, 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 "안전 상태로"의 `run_end`. 접으면 `중단(정지)`, 정리 실패 `safety_requested`, `RunResult::ends`에 그 끝, 종료 2. `[run]`은 `stop; safety_requested`.
 
 **시험.** `tests/cut_lines/`(끝마다 끊은 줄의 접기, 자리 없는 꼴, 판 1·2, 뒤의 끝과 같은 끝 두 번), `hbs_wire`의 `tests/cut_lines/`(손 바이트, 손 기준 기록의 왕복·접기·보고, 그 줄이 없던 기록과의 차이), `hbs_engine`의 `tests/stage_three/fx_eng5.rs`, `hbs_cli`의 `tests/fx_end/`.
+
+#### 포트 상실이 끊은 판정 줄 (FX-PORT, FR 판정 96의 FX-ENG5 요청 1)
+
+판 3의 접기 규칙을 넓히는 계약 변경이다. `RECORD_VERSION`은 3 그대로이고 새 철자나 줄 종류는 없다(`not_evaluated`의 `port_lost`는 FX-ENG5가 더했다). 엔진 쪽은 `hbs_engine.md` 17.12.4절이다.
+
+**고친 틈.** FX-ENG5 뒤에도 포트 상실(시뮬레이터의 포트, 세션의 접속점)이 끊은 실행에서는 돌지 않은 판정 줄이 기록에 없었다: 범위를 `port_lost` 흐름으로 떠날 뿐이었다. 정직성 규칙 2·6(없는 것은 없다고 보인다)에 어긋났다.
+
+**접기.**
+
+1. 판 3에서 `fault` `port_lost` 줄은 그때 열린 테스트나 파일 범위를 끊는다: 그 뒤의 `not_evaluated(port_lost)` 줄이 그 범위에 선다. 그 줄에는 위치가 없으므로 열린 범위가 무엇이든 끊는다. 자리 규칙은 위 접기의 2~4 그대로다: 정리 문맥의 줄, `unrun`이 있는 줄, 값·증거·표본·시각이 있는 줄, `fault` 앞의 줄, 다른 끝의 이유는 `Misplaced`다. 열린 범위가 없을 때의 `fault`(테스트 사이, 걷기 밖)는 아무것도 끊지 않는다.
+2. 그 범위에서 준비 문맥의 `not_evaluated` 줄은 이유가 무엇이든 준비 실패를 세우지 않는다: 다른 끝이 준비를 끊은 뒤와 같다(위 접기의 3). 앞선 실패가 멈추게 한 줄(`earlier_failure`, `earlier_error`)은 그 실패의 줄이 이미 준비 실패를 세웠다. FX-ENG5의 속성 시험 모형이 찾은 반례(포트 상실 뒤 준비의 미평가 줄이 준비 실패를 세우지 않음)는 이 규칙이다.
+3. 테스트의 판정과 끝의 사실은 그대로다: 흐름 `port_lost`의 `leave`가 오류를 주고, `TestResult::cut_by`는 없다(포트 상실은 지금처럼 자기 줄과 흐름이 접는다, 위 「끝 자체를 적는 줄」의 규칙 4). 끊은 줄은 무게가 없어 검사를 늘리지 않는다. 종료 코드는 그대로다(`fault`가 2, 미완이나 미확인 끝 상태의 4가 먼저).
+4. 판 1·2에서 `fault` `port_lost`는 아무것도 끊지 않는다: 그 판의 기록은 지금처럼 접히고(준비 문맥의 미평가 줄은 지금처럼 준비 실패다), `not_evaluated(port_lost)`는 위 접기의 1대로 `Misplaced`다.
+
+**판 1·2와 앞의 기준 기록.** 바이트를 바꾸지 않았고 지금처럼 접힌다: `fixtures/s1/runs/sim_lost.run.jsonl`, `fixtures/s2/runs/a_sim_lost.run.jsonl`, `stream_faults.run.jsonl`과 그것을 접는 시험(`tests/fold`, `tests/stage_two_runs`, `hbs_wire`의 `tests/lines`, `tests/stage_two_lines`, `tests/reissues`, `hbs_run_store`의 기준 시험, `hbs_cli`의 `tests/headers`). FX-PORT 전의 엔진이 쓴 판 3 기록(끊은 줄 없음)도 지금처럼 접힌다.
+
+**손 기준(새 파일, `fixtures/s7/ports/`).** 엔진이 쓰는 기록은 판 3이라 포트 상실 실행을 기준 기록과 견주던 시험은 이 판 3 기준과 견준다. 손으로 썼다: 판 1 기준의 머리에서 `record`만 3으로 바꾸고, `fault` 뒤에 끊은 줄을 넣고, 그 뒤의 `n`을 다시 매겼다.
+
+- `sim_lost.run.jsonl`: 1단계 `sim_lost`(`pass.hbt`, 창의 첫 표본에서 잃음). `fault` 뒤에 창의 정해지지 않은 9행(`expect`), 10행(`always`), 그 뒤의 12행(`expect`)이 `not_evaluated(port_lost)`다. 접으면 테스트 오류, 검사 0, 끊은 세 줄이 테스트의 줄, 끝 상태 알 수 없음, 종료 2. 타입 있는 꼴과 접기는 `fixtures::events_sim_lost_cut`, `result_sim_lost_cut`이다.
+- `a_sim_lost.run.jsonl`: 2단계 다시 낸 `a_sim_lost`의 머리(`record` 3)와 위 기록의 머리 뒤 줄 그대로. `hbs run`이 쓰는 기록(가린 머리)이다. `hbs_cli`의 비교는 입력마다 가린 `path_kind`를 더한다(`fixtures/s7/paths/path-kind.cases`).
+- `stream_faults.run.jsonl`: 2단계 `stream_faults`. 일곱째 step의 `fault` 뒤에 그 창의 정해지지 않은 44행(`expect`)이 `not_evaluated(port_lost)`다. 접으면 일곱째 step과 테스트의 줄에 그 줄이 더해질 뿐이다(step은 흐름 `port_lost`의 오류). 타입 있는 꼴과 접기는 `fixtures::events_stream_faults_cut`, `result_stream_faults_cut`이다.
+
+**시험.** `tests/cut_lines/`(`port_lost`가 끝의 이유 표에 듦, 자리 없는 꼴: `fault` 앞·다른 고장 뒤·정리·다른 끝의 이유·테스트 밖의 `fault`·판 1·2, `a_lost_port_cuts_the_setup_from_version_3_only`, `the_records_a_lost_port_cut_fold_to_their_results`), `tests/properties/`(모형이 끊은 줄 `Cut`을 다룬다: 잘 지은 기록의 접기와 준비 실패 규칙, `a_line_a_lost_port_cut_stands_after_its_fault_outside_the_teardown`), `hbs_wire`의 `tests/port_lines/`(손 기준의 왕복·타입 있는 꼴·접기, 판 1 기준과의 차이, 판 1·2에서의 `Misplaced`, `a_sim_lost`의 머리와 줄), `hbs_engine`의 `tests/stage_three/fx_port.rs`, `hbs_cli`의 `scenarios::peer::sim_lost`, 멈춤 시험, `streams::stream_faults_with_the_replay_peer`와 `streams::watermark`(판 3 기준과 견줌).
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

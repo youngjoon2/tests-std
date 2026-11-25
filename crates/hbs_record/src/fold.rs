@@ -562,10 +562,20 @@ impl Folder {
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
             EventBody::Refused(_) => self.refused = true,
-            // A lost port cuts no line the fold takes as its: its scopes are left `port_lost`,
-            // the flow that says the rest did not run, and the engine writes no line it cut
-            // (FX-ENG5, `hbs_engine.md` 17.12.3), so `not_evaluated(port_lost)` has no place.
-            EventBody::Fault(fault) => self.faults.push(fault.kind),
+            // From record version 3 a lost port cuts the open test or file scope (FX-PORT): the
+            // judging lines it cut are `not_evaluated(port_lost)` after this line, as after the
+            // line of any other end (`hbs_engine.md` 17.12.4). The line has no step: it cuts
+            // whatever is open, and a cut line of a teardown has no place all the same. In a
+            // record of version 1 or 2 it cuts nothing: those lines have no place there.
+            EventBody::Fault(fault) => {
+                if fault.kind == FaultKind::PortLost
+                    && self.version >= 3
+                    && let Some(open) = &mut self.open
+                {
+                    open.cut_by(NotRunReason::PortLost);
+                }
+                self.faults.push(fault.kind);
+            }
             // The safing of the run belongs to no test and gives no verdict; how it ended
             // shows in the end states. A subscription and the stream lines stand anywhere
             // after the header and give no verdict (rules 2, 4 and 7 of section 6.5).
@@ -956,7 +966,8 @@ struct Open {
     inner: Vec<OpenScope>,
     /// The ends of the run that cut its setup or body, by their lines, each once: a person's
     /// stop (record version 2), and from record version 3 a `run_end` line and a lost control
-    /// side (FX-ENG5). The judging lines an end cut are not evaluated for it.
+    /// side (FX-ENG5) and a lost port (FX-PORT). The judging lines an end cut are not evaluated
+    /// for it.
     cut: Vec<NotRunReason>,
 }
 
@@ -1089,9 +1100,10 @@ impl Open {
         // A line an end of the run cut (`not_evaluated(<end>)`): a person's stop (record version
         // 2, FR judgment D-1) or another end (record version 3, FX-ENG5). It comes after the line
         // of that end that cut this scope's setup or body (the stop, the `run_end`, the
-        // `control_lost`; a lost port cuts none), it holds nothing, no line blocked it, and it is
-        // no line of a teardown (a first stop cuts no cleanup, and an end that skips a cleanup is
-        // its failure).
+        // `control_lost`; from FX-PORT the `fault` `port_lost`, which has no step and cuts the
+        // open scope), it holds nothing, no line blocked it, and it is no line of a teardown (a
+        // first stop cuts no cleanup, an end that skips a cleanup is its failure, and a port lost
+        // in a cleanup cuts no line of it).
         if let Verdict::NotEvaluated(reason) = verdict.verdict
             && let Some(end) = NotRunReason::of_cut_line(reason)
         {

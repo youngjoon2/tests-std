@@ -485,6 +485,12 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 **시험.** `src/output.rs`의 `every_end_has_its_word_for_the_lines_it_cut`(두 언어, 열 끝, 미평가 테스트의 줄). `tests/fx_end/`의 실제 `hbs.exe`와 `hbs-sim.exe`: 신원 불일치가 끊은 `s2_flash.hbt`의 19행이 기록에 `not_evaluated(identity_mismatch)`로 있고 접힌다. 결과 줄과 내보내기는 바뀌지 않는다(끊은 줄은 검사가 아니고 막은 줄이 없다).
 
+#### 7.8.1 FR 수정 FX-PORT: 포트 상실이 끊은 판정 줄 (판정 96의 FX-ENG5 요청 1)
+
+포트 상실이 끊은 판정 줄도 기록에 `not_evaluated(port_lost)`로 있다(`hbs_engine.md` 17.12.4절). 낱말은 7.8절 그대로다(`미평가(포트 상실)` / `Not evaluated (Port lost)`). 결과 줄, 종료 코드, 내보내기는 바뀌지 않는다: 끊은 테스트는 지금처럼 `오류`이고 끊은 줄은 검사가 아니며 막은 줄이 없다(10절의 `sim_lost` 줄 그대로).
+
+**기준과 견줌.** 포트를 잃는 실행의 기록은 판 3의 손 기준과 견준다(`hbs_record.md` 「포트 상실이 끊은 판정 줄」): `scenarios::peer::sim_lost`는 `fixtures/s7/ports/a_sim_lost.run.jsonl`, 멈춤 시험은 `hbs_record::fixtures::events_sim_lost_cut`, `streams::stream_faults_with_the_replay_peer`와 `streams::watermark`는 `fixtures/s7/ports/stream_faults.run.jsonl`과 견준다. 그 기준의 머리는 이미 판 3이라 `support::reissued_header`가 `record`를 바꾸지 않고 입력마다 가린 `path_kind`만 더한다(판 1 기준은 지금처럼 둘 다). 머리 시험(`tests/headers`)은 지금처럼 판 1 기준(`fixtures/s2/runs/a_sim_lost`, `stream_faults`)의 머리와 견준다.
+
 ## 8. 메시지 표
 
 `<경로>`는 `Path::display`의 글, `<인자>`는 `OsStr::to_string_lossy`의 글(유니코드가 아닌 부분은 U+FFFD), `<다이제스트>`는 `Digest::as_str()`, `<id>`는 타입 id의 글(`supply@1`)이다. 줄 끝은 LF다. 아래 글이 바이트로 계약이다. S1-15의 시험은 행마다 한 사례로 견준다.

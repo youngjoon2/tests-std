@@ -46,7 +46,7 @@ use hbs_bench::fixtures::{
 };
 use hbs_catalog::fixtures::TEXT_STD_SUPPLY;
 use hbs_cli::{CliError, HostLimits, Install, run};
-use hbs_record::fixtures::{events_sim_lost, fault_event};
+use hbs_record::fixtures::{events_sim_lost_cut, fault_event};
 use hbs_record::{ActionOutcome, EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
 use hbs_rpc::Message;
 use hbs_run_store::StoreError;
@@ -279,13 +279,14 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
     );
     assert_eq!(result, Ok(ExitCode::Errored));
 
-    // The record is `sim_lost`'s, with the actual reason: the deadline, on the read that was
+    // The record is `sim_lost`'s of record version 3 (FX-PORT: with the lines the loss cut,
+    // `fixtures/s7/ports/sim_lost`), with the actual reason: the deadline, on the read that was
     // outstanding and on the fault.
     let deadline = || Detail {
         kind: "deadline".to_owned(),
         text: None,
     };
-    let expected: Vec<EventBody> = events_sim_lost()
+    let expected: Vec<EventBody> = events_sim_lost_cut()
         .into_iter()
         .skip(1)
         .map(|event| match event.body {

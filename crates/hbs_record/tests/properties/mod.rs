@@ -7,6 +7,10 @@
 //! - Records built to be well formed, with lines of every kind in the setup, the body and the
 //!   teardown of each test: each test's verdict, checks, flags and lines follow section 6.3,
 //!   and taking the teardown lines out changes nothing but `cleanup_failed`.
+//! - The lines a lost port cut (FX-PORT, record version 3): `not_evaluated(port_lost)` stands
+//!   after the fault `port_lost` of its test, outside the teardown, and nowhere else; after that
+//!   fault a not-evaluated line of the setup fails no setup (the rule FX-ENG5's model found
+//!   missing, `hbs_record.md` 「끝이 끊은 판정 줄과 뒤의 끝」).
 
 use hbs_record::{
     ActionOutcome, EndState, EndStateResult, Event, EventBody, FaultKind, Flow, FoldError,
@@ -14,7 +18,7 @@ use hbs_record::{
     Refused, RunResult, exit_code, fold,
 };
 use hbs_schema::fixtures::{digest, step};
-use hbs_schema::{ScopeSeg, Source, StepRef, Verdict};
+use hbs_schema::{NotEvaluatedReason, ScopeSeg, Source, StepRef, Verdict};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 
@@ -74,6 +78,17 @@ fn any_action_outcome() -> impl Strategy<Value = ActionOutcome> {
 
 fn any_verdict() -> impl Strategy<Value = Verdict> {
     prop::sample::select(every_verdict())
+}
+
+/// The verdict of a judging line a lost port cut (record version 3, FX-PORT).
+const PORT_CUT: Verdict = Verdict::NotEvaluated(NotEvaluatedReason::PortLost);
+
+/// Any verdict, or now and then the one of a line a lost port cut.
+fn any_line_verdict() -> impl Strategy<Value = Verdict> {
+    prop_oneof![
+        8 => any_verdict(),
+        1 => Just(PORT_CUT),
+    ]
 }
 
 fn any_flow() -> impl Strategy<Value = Flow> {
@@ -152,7 +167,7 @@ fn any_line() -> impl Strategy<Value = EventBody> {
                 None => read_without_step(cause, outcome),
             }),
         2 => (any_step(), 0u64..10).prop_map(|(at, late)| wait(at, late)),
-        5 => (any_step(), any_verdict()).prop_map(|(at, verdict)| judged(at, verdict)),
+        5 => (any_step(), any_line_verdict()).prop_map(|(at, verdict)| judged(at, verdict)),
         1 => any_outcome().prop_map(safe),
         1 => prop::sample::select(END_STATES.to_vec()).prop_map(|state| end_state("1", state)),
         1 => Just(EventBody::Tail),
@@ -369,7 +384,16 @@ enum Item {
     Read(Context, ReadCause, LineOutcome),
     Wait(Context),
     Judge(Context, Verdict),
+    /// A judging line a lost port cut: `not_evaluated(port_lost)` (FX-PORT).
+    Cut(Context),
     Run(RunLine),
+}
+
+impl Item {
+    /// The fault `port_lost`: it cuts the test it stands in (record version 3).
+    fn loses_the_port(&self) -> bool {
+        matches!(self, Item::Run(RunLine::Fault(FaultKind::PortLost)))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -401,6 +425,8 @@ fn any_item() -> impl Strategy<Value = Item> {
             .prop_map(|(at, cause, outcome)| Item::Read(at, cause, outcome)),
         1 => any_context().prop_map(Item::Wait),
         6 => (any_context(), any_verdict()).prop_map(|(at, verdict)| Item::Judge(at, verdict)),
+        2 => any_context().prop_map(Item::Cut),
+        1 => Just(Item::Run(RunLine::Fault(FaultKind::PortLost))),
         1 => prop_oneof![
             prop::sample::select(FAULTS.to_vec()).prop_map(RunLine::Fault),
             any_outcome().prop_map(RunLine::Safe),
@@ -411,7 +437,38 @@ fn any_item() -> impl Strategy<Value = Item> {
     ]
 }
 
+/// Where a line a lost port cut has its place: after the fault `port_lost` of its test, outside
+/// the teardown (a port lost in a cleanup cuts no line of it).
+fn cut_in_place(items: &[Item], index: usize) -> bool {
+    match items.get(index) {
+        Some(Item::Cut(context)) => {
+            *context != Context::Teardown && items[..index].iter().any(Item::loses_the_port)
+        }
+        _ => true,
+    }
+}
+
+/// A well-formed record: [`any_planned_record_with_cuts_anywhere`] without the cut lines that
+/// have no place.
 fn any_planned_record() -> impl Strategy<Value = PlannedRecord> {
+    any_planned_record_with_cuts_anywhere().prop_map(|planned| PlannedRecord {
+        tests: planned
+            .tests
+            .into_iter()
+            .map(|test| Planned {
+                items: (0..test.items.len())
+                    .filter(|index| cut_in_place(&test.items, *index))
+                    .map(|index| test.items[index].clone())
+                    .collect(),
+                leave: test.leave,
+            })
+            .collect(),
+        tail: planned.tail,
+    })
+}
+
+/// A record whose lines are well formed but the lines a lost port cut, which stand anywhere.
+fn any_planned_record_with_cuts_anywhere() -> impl Strategy<Value = PlannedRecord> {
     (
         prop::collection::vec(
             (
@@ -473,6 +530,7 @@ fn events_of(planned: &PlannedRecord) -> Vec<Event> {
                 }
                 Item::Wait(context) => wait(at(*context, k, offset), 0),
                 Item::Judge(context, verdict) => judged(at(*context, k, offset), *verdict),
+                Item::Cut(context) => judged(at(*context, k, offset), PORT_CUT),
                 Item::Run(line) => run_line(line),
             });
         }
@@ -495,26 +553,35 @@ fn events_of(planned: &PlannedRecord) -> Vec<Event> {
 }
 
 /// What section 6.3 says a generated test folds to: its verdict, checks, setup and cleanup
-/// flags and the verdicts of its lines.
+/// flags and the verdicts of its lines. After the fault `port_lost` of the test (record version
+/// 3, FX-PORT) a not-evaluated line of the setup is what the loss left unrun: it fails no setup,
+/// as after any other end that cut the setup. A line the loss cut is a not-evaluated line of no
+/// weight.
 fn expected(test: &Planned) -> (Verdict, u32, bool, bool, Vec<Verdict>) {
-    let went_wrong = |item: &Item, context: Context| match item {
+    let went_wrong = |index: usize, context: Context| match &test.items[index] {
         Item::Act(at, outcome) => {
             *at == context && *outcome != ActionOutcome::Issued(LineOutcome::Done)
         }
         Item::Read(at, _, outcome) => *at == context && *outcome != LineOutcome::Done,
+        Item::Judge(Context::Setup, Verdict::NotEvaluated(_))
+            if context == Context::Setup
+                && test.items[..index].iter().any(Item::loses_the_port) =>
+        {
+            false
+        }
         Item::Judge(at, verdict) => {
             context != Context::Body && *at == context && *verdict != Verdict::Pass
         }
-        Item::Wait(_) | Item::Run(_) => false,
+        Item::Cut(_) | Item::Wait(_) | Item::Run(_) => false,
     };
     // Every verdict a line gives the test, in record order.
     let mut given = Vec::new();
-    for item in &test.items {
+    for (index, item) in test.items.iter().enumerate() {
         match item {
             Item::Judge(Context::Body, verdict) if verdict.weight().is_some() => {
                 given.push(*verdict);
             }
-            _ if went_wrong(item, Context::Body) || went_wrong(item, Context::Setup) => {
+            _ if went_wrong(index, Context::Body) || went_wrong(index, Context::Setup) => {
                 given.push(Verdict::Error);
             }
             _ => {}
@@ -529,6 +596,7 @@ fn expected(test: &Planned) -> (Verdict, u32, bool, bool, Vec<Verdict>) {
     let first_body_line = |wanted: fn(&Verdict) -> bool| {
         test.items.iter().find_map(|item| match item {
             Item::Judge(Context::Body, verdict) if wanted(verdict) => Some(*verdict),
+            Item::Cut(Context::Body) if wanted(&PORT_CUT) => Some(PORT_CUT),
             _ => None,
         })
     };
@@ -553,20 +621,37 @@ fn expected(test: &Planned) -> (Verdict, u32, bool, bool, Vec<Verdict>) {
         .iter()
         .filter_map(|item| match item {
             Item::Judge(_, verdict) => Some(*verdict),
+            Item::Cut(_) => Some(PORT_CUT),
             _ => None,
         })
         .collect();
     (
         verdict,
         checks as u32,
-        test.items
-            .iter()
-            .any(|item| went_wrong(item, Context::Setup)),
-        test.items
-            .iter()
-            .any(|item| went_wrong(item, Context::Teardown)),
+        (0..test.items.len()).any(|index| went_wrong(index, Context::Setup)),
+        (0..test.items.len()).any(|index| went_wrong(index, Context::Teardown)),
         lines,
     )
+}
+
+/// The number of the first line a lost port cut that has no place ([`cut_in_place`]), in the
+/// record [`events_of`] writes: the header is line 0, then each test's `enter`, its items and
+/// its `leave`.
+fn first_misplaced_cut(planned: &PlannedRecord) -> Option<u64> {
+    let mut n = 0u64;
+    for test in &planned.tests {
+        n += 1;
+        for index in 0..test.items.len() {
+            n += 1;
+            if !cut_in_place(&test.items, index) {
+                return Some(n);
+            }
+        }
+        if test.leave.is_some() {
+            n += 1;
+        }
+    }
+    None
 }
 
 proptest! {
@@ -619,6 +704,7 @@ proptest! {
                                 | Item::Read(Context::Teardown, _, _)
                                 | Item::Wait(Context::Teardown)
                                 | Item::Judge(Context::Teardown, _)
+                                | Item::Cut(Context::Teardown)
                         ))
                         .cloned()
                         .collect(),
@@ -638,6 +724,20 @@ proptest! {
             prop_assert_eq!(test.checks, kept.checks);
             prop_assert_eq!(test.setup_failed, kept.setup_failed);
             prop_assert!(!kept.cleanup_failed);
+        }
+    }
+
+    /// FX-PORT: a line a lost port cut stands only after the fault `port_lost` of its test and
+    /// outside the teardown; the first that does not is the fold's `Misplaced`, and a record
+    /// whose cut lines all have their place folds.
+    #[test]
+    fn a_line_a_lost_port_cut_stands_after_its_fault_outside_the_teardown(
+        planned in any_planned_record_with_cuts_anywhere()
+    ) {
+        let folded = fold(&events_of(&planned));
+        match first_misplaced_cut(&planned) {
+            Some(n) => prop_assert_eq!(folded, Err(FoldError::Misplaced { n }), "{:?}", planned),
+            None => prop_assert!(folded.is_ok(), "{:?}: {:?}", planned, folded),
         }
     }
 }

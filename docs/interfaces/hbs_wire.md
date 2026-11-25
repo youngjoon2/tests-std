@@ -326,6 +326,18 @@ pub mod record {
 
 `tools/policy/wire-fields.txt`와 `wire-keys.txt`는 그대로다: 이유의 철자는 값이다. 손 기준 기록 `fixtures/s7/ends/cut-lines.run.jsonl`과 `stop-then-make-safe.run.jsonl`은 줄마다 읽고 같은 바이트로 다시 쓴다. 시험: `tests/cut_lines/`(끝마다의 손 바이트와 모르는 철자의 거부, 손 기준 기록의 왕복과 접기와 보고).
 
+#### 8.5.1 FX-PORT: 포트 상실이 끊은 판정 줄 (판정 96의 FX-ENG5 요청 1)
+
+줄의 꼴은 그대로다: 8.5절의 `not_evaluated`, 이유 `port_lost`. 바뀐 것은 엔진이 그 줄을 쓰고(`hbs_engine.md` 17.12.4절) 접기가 판 3의 `fault` `port_lost` 뒤에 그 줄의 자리를 주는 것이다(`hbs_record.md` 「포트 상실이 끊은 판정 줄」). 판을 보지 않으므로 판 1·2 기록의 그 줄은 지금처럼 접기가 `Misplaced`로 거부한다.
+
+손 바이트(실제 기준 `fixtures/s7/ports/sim_lost.run.jsonl`의 9행):
+
+```text
+{"k":"verdict","n":8,"step":{"in":"sha256:c471…","line":9,"path":["file","test:1"]},"mode":"expect","samples":0,"verdict":"not_evaluated","reason":"port_lost","source":"simulated"}
+```
+
+손 기준 기록 `fixtures/s7/ports/sim_lost.run.jsonl`, `a_sim_lost.run.jsonl`, `stream_faults.run.jsonl`(판 3)은 줄마다 읽고 같은 바이트로 다시 쓴다. 넓힌 판 1 기준(`fixtures/s1/runs/sim_lost`, `fixtures/s2/runs/a_sim_lost`, `stream_faults`)은 바이트가 그대로이고 이 절의 시험이 둘을 견준다. 시험: `tests/port_lines/`(손 기준의 왕복과 타입 있는 꼴과 접기, 끊은 줄을 빼면 판 1 기준과 같다는 것, 판 1·2 머리에서의 `Misplaced`, `a_sim_lost`가 `record-version.cases`만 바꾼 머리와 1단계 기록의 줄이라는 것).
+
 ## 9. 기준 대화록 (주인: 계약 18)
 
 `fixtures/s1/transcripts/`. `.gitattributes`의 `* -text` 아래에서 바이트 그대로다. 모두 ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 손으로 썼고 제품 코드가 만든 것을 옮기지 않았다(15절).
