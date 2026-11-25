@@ -2,12 +2,17 @@
 use super::{Assembly, finder::FinderKind, folder_root};
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
-use hbs_shell::{BenchCloseRequest, OneLine, Shell};
-use hbs_station::{BenchFiles, BenchRequest, SessionState, Station, StationEvent};
+use hbs_shell::{BenchCloseRequest, FinderEvent, FinderId, FinderItem, FinderSpec, OneLine, Shell};
+use hbs_station::{BenchFiles, BenchRequest, DiscoveryQuery, SessionState, Station, StationEvent};
 use hbs_ui::modal::Modal;
-use hbs_view_bench::{ApprovalDialog, ApprovalPurpose, BenchAction, BenchPanel, ConnectionReview};
+use hbs_view_bench::{
+    ApprovalDialog, ApprovalPurpose, BenchAction, BenchEditor, BenchPageAction, BenchPanel,
+    ConnectionReview,
+};
 use hbs_workspace::{ContextEvent, NavTarget};
 use std::{path::Path, sync::Arc};
+/// The finder of the bench panel's [Discover]: the drivers and transports to discover with.
+const DISCOVERY_FINDER: &str = "hbstudio.bench.discover-pick";
 /// Words made in the window's language when they are shown.
 type Wording = Box<dyn Fn(hbs_ui::UiLanguage) -> String>;
 #[derive(Clone)]
@@ -33,6 +38,19 @@ struct Inspection {
     step: InspectStep,
     files: Option<BenchFiles>,
 }
+/// A press of [Connect] or [Run preflight] that waits for the DUT or bench a finder asks for
+/// (FX-WIZ, FR-UXB-20): the choice goes on with the press, a dismissal ends it.
+struct Resume {
+    connect: bool,
+    scope: Option<hbs_station::monitor::ManualBinding>,
+    asked: FinderKind,
+}
+/// One row of the discovery finder: the query, and the pack state that refuses its driver.
+#[derive(Clone)]
+struct DiscoveryChoice {
+    query: DiscoveryQuery,
+    refused: Option<[&'static str; 2]>,
+}
 #[derive(Default)]
 pub(super) struct BenchRuntime {
     pub(super) change: Option<super::selection::WiringChange>,
@@ -41,6 +59,11 @@ pub(super) struct BenchRuntime {
     review: Option<Entity<ConnectionReview>>,
     close_target: Option<(u64, u64)>,
     close: Option<BenchCloseRequest>,
+    resume: Option<Resume>,
+    /// The rows of the discovery finder on screen.
+    discovery_choices: Vec<DiscoveryChoice>,
+    /// The discovery chosen while no engine session was ready to take it.
+    discovery: Option<DiscoveryQuery>,
 }
 impl Assembly {
     pub fn bench_panel(&self) -> Option<Entity<BenchPanel>> {
@@ -131,6 +154,24 @@ impl Assembly {
                 this.bench_action(*action, cx)
             }));
         }
+        // After the assembly's own handling of the same answer (its subscription is older):
+        // the discovery finder's choice, and a press waiting for a DUT or bench.
+        events.push(cx.subscribe(shell, |this, _, event: &FinderEvent, cx| {
+            this.bench_finder_event(event, cx)
+        }));
+        // Every bench page (a bench file's field view, made with its tab) asks for the panel's
+        // actions through the same handling as the panel (FX-WIZ, FR-UXA-46).
+        let weak = cx.weak_entity();
+        events.push(cx.observe_new(
+            move |_: &mut BenchEditor, _, cx: &mut Context<BenchEditor>| {
+                let weak = weak.clone();
+                cx.subscribe_self(move |_, request: &BenchPageAction, cx| {
+                    let request = *request;
+                    let _ = weak.update(cx, |this, cx| this.bench_page_action(request, cx));
+                })
+                .detach();
+            },
+        ));
         self.announce_left_energized(cx);
         events
     }
@@ -256,7 +297,7 @@ impl Assembly {
             BenchAction::Close => self.bench_request(BenchRequest::Close, cx),
             BenchAction::MakeSafe => self.make_safe(cx),
             BenchAction::Keep => self.bench_request(BenchRequest::Keep, cx),
-            BenchAction::Setup | BenchAction::Discover => {
+            BenchAction::Setup => {
                 let p = self.models.project.read(cx).state();
                 if let Some(root) = folder_root(&p) {
                     self.setup_at(root, cx);
@@ -264,6 +305,8 @@ impl Assembly {
                     self.welcome_action(hbs_view_welcome::WelcomeAction::SetUpBench, cx);
                 }
             }
+            // Discovery only: the addresses a driver finds on a transport (FR-UXB-20).
+            BenchAction::Discover => self.discovery_finder(cx),
             BenchAction::PickDocument => self.show_finder(FinderKind::Bench, cx),
             BenchAction::OpenDocument => {
                 if let Some(path) = self.models.context.read(cx).snapshot().bench.clone() {
@@ -299,11 +342,11 @@ impl Assembly {
         }
         let context = self.models.context.read(cx).snapshot();
         let Some(dut) = context.dut.clone() else {
-            self.show_finder(FinderKind::Dut, cx);
+            self.ask(FinderKind::Dut, connect, scope, cx);
             return;
         };
         let Some(bench) = context.bench.clone() else {
-            self.show_finder(FinderKind::Bench, cx);
+            self.ask(FinderKind::Bench, connect, scope, cx);
             return;
         };
         let generation = context.generation;
@@ -415,7 +458,279 @@ impl Assembly {
             self.error_notice(NoticeLevel::Error, &e, cx);
         }
     }
+    /// Asks for the missing DUT or bench with its finder; the choice goes on with the press
+    /// (FX-WIZ, FR-UXB-20). A finder that does not come up leaves nothing waiting.
+    fn ask(
+        &mut self,
+        kind: FinderKind,
+        connect: bool,
+        scope: Option<hbs_station::monitor::ManualBinding>,
+        cx: &mut Context<Self>,
+    ) {
+        self.bench.resume = Some(Resume {
+            connect,
+            scope,
+            asked: kind,
+        });
+        self.show_finder(kind, cx);
+        // After the finder's own deferred opening.
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if this
+                    .shell
+                    .as_ref()
+                    .is_none_or(|shell| shell.read(cx).finder().is_none())
+                {
+                    this.bench.resume = None;
+                }
+            });
+        });
+    }
+    /// A finder answered. The discovery finder's choice is discovered. A press waiting for the
+    /// DUT or bench goes on once the choice is applied, with the same check the press had; a
+    /// dismissal, another finder or a choice that did not apply ends it, and nothing is done.
+    fn bench_finder_event(&mut self, event: &FinderEvent, cx: &mut Context<Self>) {
+        let (finder, item) = match event {
+            FinderEvent::Confirmed { finder, item } => (finder, Some(item)),
+            FinderEvent::Dismissed { finder } => (finder, None),
+        };
+        if finder.as_str() == DISCOVERY_FINDER {
+            let choices = std::mem::take(&mut self.bench.discovery_choices);
+            if let Some(choice) = item
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| choices.get(i))
+            {
+                self.discover(choice.clone(), cx);
+            }
+            return;
+        }
+        let Some(resume) = self.bench.resume.take() else {
+            return;
+        };
+        let asked = match resume.asked {
+            FinderKind::Dut => &self.fixed.dut_finder,
+            FinderKind::Bench => &self.fixed.bench_finder,
+            FinderKind::File => return,
+        };
+        if finder != asked || item.is_none() {
+            return;
+        }
+        let context = self.models.context.read(cx).snapshot();
+        let chosen = match resume.asked {
+            FinderKind::Dut => context.dut.is_some(),
+            _ => context.bench.is_some(),
+        };
+        if chosen {
+            self.resume_press(resume.connect, resume.scope, cx);
+        }
+    }
+    /// A press goes on: the same check as when it was pressed, then the same inspection.
+    fn resume_press(
+        &mut self,
+        connect: bool,
+        scope: Option<hbs_station::monitor::ManualBinding>,
+        cx: &mut Context<Self>,
+    ) {
+        let action = if connect {
+            BenchAction::Connect
+        } else {
+            BenchAction::Preflight
+        };
+        if !action.enabled(&self.models.station.read(cx).snapshot().bench) {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Unavailable in the current bench state",
+                        "현재 벤치 상태에서 쓸 수 없음",
+                    )
+                },
+                cx,
+            );
+            return;
+        }
+        self.inspect_with_scope(connect, scope, cx);
+    }
+    /// A bench page's [Discover], [Identity check] or [Connect]: the panel's action. The page's
+    /// file is the bench of a preflight or connection: chosen as the bench finder chooses it
+    /// (the same human decision and its check), then the press goes on (FX-WIZ, FR-UXA-46).
+    fn bench_page_action(&mut self, request: BenchPageAction, cx: &mut Context<Self>) {
+        let action = request.action;
+        if action == BenchAction::Discover
+            || !action.enabled(&self.models.station.read(cx).snapshot().bench)
+        {
+            self.bench_action(action, cx);
+            return;
+        }
+        let Some(path) = self
+            .models
+            .documents
+            .read(cx)
+            .snapshot(request.document)
+            .map(|d| d.path.clone())
+        else {
+            return;
+        };
+        let chosen = |this: &Self, cx: &mut Context<Self>| {
+            this.models.context.read(cx).snapshot().bench.as_deref() == Some(path.as_ref())
+        };
+        if !chosen(self, cx) {
+            self.change_wiring(hbs_shell::ContextChoice::Bench, path.clone(), cx);
+            if !chosen(self, cx) {
+                return;
+            }
+        }
+        self.bench_action(action, cx);
+    }
+    /// The bench panel's [Discover]: a finder of the drivers the registry declares, each with
+    /// each of its transports; the choice is discovered. A driver whose pack this PC does not
+    /// allow is listed with its pack state and refused.
+    fn discovery_finder(&mut self, cx: &mut Context<Self>) {
+        let ready = self
+            .models
+            .registries()
+            .map(|r| r.read(cx).state())
+            .and_then(|state| match state.as_ref() {
+                hbs_workspace::RegistryState::Ready(ready) => Some(ready.clone()),
+                _ => None,
+            });
+        let Some(ready) = ready else {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Discovery · Unavailable (registry not ready)",
+                        "탐색 · 쓸 수 없음(레지스트리 준비 중)",
+                    )
+                },
+                cx,
+            );
+            return;
+        };
+        let lang = self.parts.look().language;
+        let model = crate::text::model_language(lang);
+        let mut choices = Vec::new();
+        let mut items = Vec::new();
+        for driver in ready.bench_drivers() {
+            for transport in &driver.transports {
+                let label = OneLine::new(format!(
+                    "{} · {}",
+                    driver.driver.as_str(),
+                    transport.as_str()
+                ));
+                let Some(label) = label else {
+                    continue;
+                };
+                items.push(FinderItem {
+                    id: choices.len().to_string().into(),
+                    label,
+                    detail: OneLine::new(driver.description(model)),
+                });
+                choices.push(DiscoveryChoice {
+                    query: DiscoveryQuery {
+                        driver: driver.driver.as_str().to_owned(),
+                        transport: transport.as_str().to_owned(),
+                    },
+                    refused: (!driver.selectable()).then(|| {
+                        [
+                            hbs_workspace::Language::English,
+                            hbs_workspace::Language::Korean,
+                        ]
+                        .map(|lang| driver.pack_status(lang))
+                    }),
+                });
+            }
+        }
+        let (Some(id), Some(placeholder), Some(empty)) = (
+            FinderId::new(DISCOVERY_FINDER),
+            OneLine::new(lang.label("Driver and transport to discover", "탐색할 드라이버와 전송")),
+            OneLine::new(lang.label("No driver and transport match", "맞는 드라이버와 전송 없음")),
+        ) else {
+            return;
+        };
+        let spec = FinderSpec {
+            id,
+            placeholder,
+            empty,
+            items: items.into(),
+            pending: false,
+            incomplete: None,
+        };
+        self.bench.discovery_choices = choices;
+        // A palette command owns the main window until its dispatch returns.
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |this, cx| {
+                let opened = this.in_main_window(cx, |shell, w, cx| {
+                    shell.update(cx, |s, cx| s.open_finder(spec, w, cx))
+                });
+                if let Some(Err(error)) = opened {
+                    this.bench.discovery_choices.clear();
+                    this.error_notice(NoticeLevel::Warning, &error, cx);
+                }
+            });
+        });
+    }
+    /// Discovers with the chosen driver and transport, starting the engine session when there
+    /// is none, as the setup wizard does: the same request of the station. Nothing is opened.
+    fn discover(&mut self, choice: DiscoveryChoice, cx: &mut Context<Self>) {
+        if let Some(words) = choice.refused {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                move |lang| {
+                    let reason = lang.select(words[0], words[1]);
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Discovery · Unavailable ({reason})",
+                        "탐색 · 쓸 수 없음({reason})"
+                    )
+                },
+                cx,
+            );
+            return;
+        }
+        self.bench.discovery = Some(choice.query);
+        if matches!(
+            self.models.station.read(cx).snapshot().session,
+            SessionState::Idle | SessionState::Ended(_)
+        ) && let Err(e) = self.models.station.update(cx, |s, cx| s.start_session(cx))
+        {
+            self.bench.discovery = None;
+            self.error_notice(NoticeLevel::Error, &e, cx);
+            return;
+        }
+        self.send_discovery(cx);
+    }
+    fn send_discovery(&mut self, cx: &mut Context<Self>) {
+        if self.bench.discovery.is_none() {
+            return;
+        }
+        match self.models.station.read(cx).snapshot().session {
+            SessionState::Ready => {
+                let Some(query) = self.bench.discovery.take() else {
+                    return;
+                };
+                self.bench_request(BenchRequest::Discover(query), cx);
+            }
+            SessionState::Ended(_) | SessionState::ControlEnded(_) => {
+                self.bench.discovery = None;
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| {
+                        lang.label(
+                            "The engine session for discovery has ended",
+                            "탐색의 엔진 세션이 끝남",
+                        )
+                    },
+                    cx,
+                );
+            }
+            _ => {}
+        }
+    }
     fn bench_changed(&mut self, cx: &mut Context<Self>) {
+        self.send_discovery(cx);
         let snap = self.models.station.read(cx).snapshot();
         let b = &snap.bench;
         let target = b.window_close_target();

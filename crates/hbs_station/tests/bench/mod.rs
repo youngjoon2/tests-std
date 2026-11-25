@@ -294,3 +294,67 @@ fn a_close_from_previous_wiring_cannot_confirm_the_same_channel_on_its_replaceme
     assert!(snapshot.bench.pending.is_none() && snapshot.bench.error.is_none());
     assert!(port.next_call().is_none() && next.next_call().is_none());
 }
+
+/// FX-WIZ: a discovery's answer belongs to its query. The snapshot names the query of the last
+/// discovery; a new query drops the answer of the one before until it is answered (no answer is
+/// not an empty list), and a refused discovery leaves it unanswered with the fault. Catches a
+/// list shown under a query it does not answer (the bench panel, the page and the wizard read
+/// this), and the old list kept as the new query's answer.
+#[gpui::test]
+fn a_discovery_answer_belongs_to_its_query_and_a_new_query_drops_the_old_answer(
+    cx: &mut TestAppContext,
+) {
+    use hbs_station::{DiscoveryCandidate, DiscoveryHint, DiscoveryQuery};
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 5, port.clone(), cx));
+    let query = |transport: &str| DiscoveryQuery {
+        driver: "demo.fan_ascii".into(),
+        transport: transport.into(),
+    };
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Discover(query("serial")), cx)
+        })
+        .unwrap();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert_eq!(snapshot.bench.discovery, Some(query("serial")));
+    assert!(snapshot.bench.candidates.is_none());
+    let Some(BenchCall::Discover(asked, reply)) = port.next_call() else {
+        panic!("discovery")
+    };
+    assert_eq!(asked, query("serial"));
+    let found = DiscoveryCandidate {
+        address: "serial:usb=FFFF:0001:EXAMPLE0001".into(),
+        hint: DiscoveryHint::default(),
+    };
+    reply
+        .send(Ok(hbs_station::fixtures::DiscoveryResult {
+            candidates: vec![found.clone()],
+            issues: vec![],
+        }))
+        .unwrap();
+    cx.run_until_parked();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert_eq!(snapshot.bench.discovery, Some(query("serial")));
+    assert_eq!(snapshot.bench.candidates.as_deref(), Some(&[found][..]));
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Discover(query("tcp")), cx)
+        })
+        .unwrap();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert_eq!(snapshot.bench.discovery, Some(query("tcp")));
+    assert!(snapshot.bench.candidates.is_none() && snapshot.bench.discovery_issues.is_empty());
+    let Some(BenchCall::Discover(_, refused)) = port.next_call() else {
+        panic!("second discovery")
+    };
+    refused
+        .send(Err(ClientError::Ended(EngineEnd::Unknown)))
+        .unwrap();
+    cx.run_until_parked();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert_eq!(snapshot.bench.discovery, Some(query("tcp")));
+    assert!(snapshot.bench.candidates.is_none() && snapshot.bench.error.is_some());
+    assert!(port.next_call().is_none());
+}

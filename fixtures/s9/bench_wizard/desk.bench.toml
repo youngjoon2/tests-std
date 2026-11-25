@@ -1,0 +1,10 @@
+schema = 1
+name = "desk"
+
+[device.fan]
+driver = "demo.fan_ascii"
+address = "serial:usb=FFFF:0001:EXAMPLE0001"
+expect = { serial = "EXAMPLE_APPROVED" }
+
+[wiring]
+cooler = "fan"

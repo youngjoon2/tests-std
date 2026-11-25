@@ -43,6 +43,8 @@ mod fx_prj;
 mod fx_mon;
 mod run;
 mod scenario;
+
+mod fx_wiz;
 mod stage3;
 mod stage4;
 mod start;

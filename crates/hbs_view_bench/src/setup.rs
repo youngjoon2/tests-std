@@ -1,19 +1,30 @@
-//! The setup page authors ordinary files. Inventory is read-only and an inventory hint
-//! is displayed separately from an expected identity entered by the person.
+//! The bench setup wizard authors two ordinary files (FX-WIZ, FR-UXB-21). It goes in the design's
+//! order, one step at a time: device type → driver → discovered address → expected identity →
+//! roles and limits (design 10, ux.md 2.1, DUT-7).
+//!
+//! - A step's pickers offer what the registry declares for the choices of the steps before it
+//!   (types, drivers, transports, groups, limit kinds) and what the discovery found (addresses
+//!   and the clues the system gave of them). The lists are made when a field's text or a choice
+//!   changes, never in render, and searched by the text typed.
+//! - A value typed that is in no list is refused at its step with the reason; the next step is
+//!   reached only through [Next], which checks the step. Going back keeps what was typed.
+//! - Inventory is read-only, and a clue the system gave stays apart from the expected identity a
+//!   person types. The two files are composed by `BenchSetup::compose`, the same bytes as before.
 use super::BenchEditorServices;
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Render, SharedString, Window, div,
-    prelude::*,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Render, SharedString,
+    Subscription, Window, div, prelude::*,
 };
 use hbs_schema::{Name, TypeId, TypeName};
 use hbs_station::{BenchRequest, DiscoveryCandidate, DiscoveryQuery, SessionState, StationEvent};
 use hbs_ui::{
-    Button, InputTextStyle, TextInput, UiAppearance, focus_handle,
-    menu::{Menu, MenuEntry, MenuSelected},
+    Button, InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, UiLanguage,
+    combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent},
+    focus_handle,
 };
 use hbs_workspace::{
-    BenchSetup, RegistryEvent, RegistryReady, RegistryState, SetupDevice, SetupLimits, SetupRail,
-    SetupRole, SetupWrite, SetupWriteEvent,
+    BenchDriverFields, BenchSetup, RegistryEvent, RegistryReady, RegistryState, SetupDevice,
+    SetupLimits, SetupRail, SetupRole, SetupWrite, SetupWriteEvent,
 };
 use std::{
     path::{Path, PathBuf},
@@ -21,105 +32,54 @@ use std::{
     sync::Arc,
 };
 
-fn discovery_issue(lang: hbs_ui::UiLanguage, issue: &hbs_station::DiscoveryIssue) -> String {
-    use hbs_station::{DiscoveryIssueKind as K, Known};
-    use hbs_workspace::AddressProblem as P;
-    let label = match &issue.kind {
-        Known::Unrecognized(raw) => format!(
-            "{} {raw}",
-            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
-        ),
-        Known::Known(k) => match k {
-            K::TransportMissing => lang.label("No transport kind", "전송 종류 없음"),
-            K::TransportMismatch => lang.label("Transport mismatch", "전송 불일치"),
-            K::TransportUnknown => P::TransportUnknown.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::UsbIdentity => P::UsbIdentity.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::SerialForm => P::SerialForm.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::ComNumberRange => P::ComNumberRange.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::TcpForm => P::TcpForm.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::HostName => P::HostName.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::Ipv6Host => P::Ipv6Host.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::HostForm => P::HostForm.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::Ipv4Form => P::Ipv4Form.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::PortForm => P::PortForm.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::PortRange => P::PortRange.description_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            )),
-            K::InterfaceOsError => lang.label("I/O error", "입출력 오류"),
-            K::InterfaceProperty => {
-                lang.label("Cannot verify device properties", "장비 속성 확인 불가")
-            }
-            K::InterfaceUnavailable => lang.label("Cannot verify address", "주소 확인 불가"),
-        }
-        .to_owned(),
-    };
-    let mut parts = vec![label];
-    if let Some(index) = issue.index {
-        parts.push(hbs_ui::ui_format!(
-            lang,
-            "Interface {index}",
-            "인터페이스 {index}"
-        ));
-    }
-    if let Some(code) = issue.code {
-        parts.push(hbs_ui::ui_format!(lang, "Code {code}", "코드 {code}"));
-    }
-    parts.extend(
-        [
-            &issue.transport,
-            &issue.address,
-            &issue.operation,
-            &issue.detail,
-        ]
-        .into_iter()
-        .flatten()
-        .cloned(),
-    );
-    parts.join(" · ")
-}
-
 #[derive(Clone, Debug)]
 pub enum SetupWizardEvent {
     Cancel,
     Saved { dut: PathBuf, bench: PathBuf },
 }
-#[derive(Clone, Copy)]
-enum Field {
-    Dut,
-    Bench,
-    Instance,
-    Tcp,
+
+/// The wizard's steps, in the design's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SetupStep {
+    Type,
+    Driver,
+    Address,
+    Identity,
+    Role,
+}
+impl SetupStep {
+    pub const ALL: [Self; 5] = [
+        Self::Type,
+        Self::Driver,
+        Self::Address,
+        Self::Identity,
+        Self::Role,
+    ];
+    pub fn title(self, lang: UiLanguage) -> &'static str {
+        match self {
+            Self::Type => lang.label("Device type", "장비 타입"),
+            Self::Driver => lang.label("Driver", "드라이버"),
+            Self::Address => lang.label("Discovered address", "탐색한 주소"),
+            Self::Identity => lang.label("Expected identity", "기대 신원"),
+            Self::Role => lang.label("Roles and limits", "역할과 한계"),
+        }
+    }
+    fn before(self) -> Option<Self> {
+        Self::ALL.get((self as usize).checked_sub(1)?).copied()
+    }
+    fn after(self) -> Option<Self> {
+        Self::ALL.get(self as usize + 1).copied()
+    }
+}
+
+/// A field of the wizard. The fields with a list are picked with the kit's combo box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupField {
+    Type,
+    Driver,
+    Transport,
+    Address,
+    Device,
     IdentityKey,
     IdentityValue,
     Role,
@@ -137,93 +97,216 @@ enum Field {
     Low,
     High,
     Current,
+    Dut,
+    Bench,
 }
-impl Field {
-    fn fields(lang: hbs_ui::UiLanguage) -> [(Self, &'static str); 21] {
-        [
-            (Self::Dut, lang.label("DUT profile name", "DUT 프로필 이름")),
-            (Self::Bench, lang.label("Bench name", "벤치 이름")),
-            (Self::Instance, lang.label("Device name", "장비 이름")),
-            (Self::Tcp, lang.label("TCP address", "TCP 주소")),
-            (
-                Self::IdentityKey,
-                lang.label("Expected identity field", "기대 신원 항목"),
+impl SetupField {
+    pub const ALL: [Self; 24] = [
+        Self::Type,
+        Self::Driver,
+        Self::Transport,
+        Self::Address,
+        Self::Device,
+        Self::IdentityKey,
+        Self::IdentityValue,
+        Self::Role,
+        Self::Route,
+        Self::Groups,
+        Self::Safe,
+        Self::LimitKind,
+        Self::LimitName,
+        Self::Min,
+        Self::Max,
+        Self::Feeds,
+        Self::Switches,
+        Self::Rail,
+        Self::Nominal,
+        Self::Low,
+        Self::High,
+        Self::Current,
+        Self::Dut,
+        Self::Bench,
+    ];
+    pub fn step(self) -> SetupStep {
+        match self {
+            Self::Type => SetupStep::Type,
+            Self::Driver => SetupStep::Driver,
+            Self::Transport | Self::Address => SetupStep::Address,
+            Self::Device | Self::IdentityKey | Self::IdentityValue => SetupStep::Identity,
+            _ => SetupStep::Role,
+        }
+    }
+    /// Whether the field picks from a list (a combo box) rather than takes a new name or value.
+    pub fn picks(self) -> bool {
+        matches!(
+            self,
+            Self::Type
+                | Self::Driver
+                | Self::Transport
+                | Self::Address
+                | Self::IdentityValue
+                | Self::Groups
+                | Self::LimitKind
+        )
+    }
+    fn label(self, lang: UiLanguage) -> &'static str {
+        match self {
+            Self::Type => lang.label("Device type", "장비 타입"),
+            Self::Driver => lang.label("Driver", "드라이버"),
+            Self::Transport => lang.label("Transport", "전송"),
+            Self::Address => lang.label("Address", "주소"),
+            Self::Device => lang.label("Device name", "장비 이름"),
+            Self::IdentityKey => lang.label("Expected identity field", "기대 신원 항목"),
+            Self::IdentityValue => lang.label("Expected identity value", "기대 신원 값"),
+            Self::Role => lang.label("Role name", "역할 이름"),
+            Self::Route => lang.label("Endpoint/channel (optional)", "끝점·채널 · 선택"),
+            Self::Groups => lang.label(
+                "Required groups, comma-separated",
+                "필요한 그룹 · 쉼표 구분",
             ),
-            (
-                Self::IdentityValue,
-                lang.label("Expected identity value", "기대 신원 값"),
-            ),
-            (Self::Role, lang.label("Role name", "역할 이름")),
-            (
-                Self::Route,
-                lang.label("Endpoint/channel (optional)", "끝점·채널 · 선택"),
-            ),
-            (
-                Self::Groups,
-                lang.label(
-                    "Required groups, comma-separated",
-                    "필요한 그룹 · 쉼표 구분",
-                ),
-            ),
-            (
-                Self::Safe,
-                lang.label("Safe position (optional)", "안전 위치 · 선택"),
-            ),
-            (
-                Self::LimitKind,
-                lang.label("Limit kind (optional)", "한계 종류 · 선택"),
-            ),
-            (Self::LimitName, lang.label("Limit name", "한계 이름")),
-            (
-                Self::Min,
-                lang.label("Minimum value and unit (optional)", "최소값과 단위 · 선택"),
-            ),
-            (
-                Self::Max,
-                lang.label("Maximum value and unit", "최대값과 단위"),
-            ),
-            (
-                Self::Feeds,
-                lang.label("Supplied rail", "전원을 공급하는 레일"),
-            ),
-            (Self::Switches, lang.label("Switched rail", "전환하는 레일")),
-            (
-                Self::Rail,
-                lang.label("Rail declaration · Name", "레일 선언 · 이름"),
-            ),
-            (Self::Nominal, lang.label("Rated voltage", "정격 전압")),
-            (Self::Low, lang.label("Minimum voltage", "최소 전압")),
-            (Self::High, lang.label("Maximum voltage", "최대 전압")),
-            (Self::Current, lang.label("Maximum current", "최대 전류")),
-        ]
+            Self::Safe => lang.label("Safe position (optional)", "안전 위치 · 선택"),
+            Self::LimitKind => lang.label("Limit kind (optional)", "한계 종류 · 선택"),
+            Self::LimitName => lang.label("Limit name", "한계 이름"),
+            Self::Min => lang.label("Minimum value and unit (optional)", "최소값과 단위 · 선택"),
+            Self::Max => lang.label("Maximum value and unit", "최대값과 단위"),
+            Self::Feeds => lang.label("Supplied rail", "전원을 공급하는 레일"),
+            Self::Switches => lang.label("Switched rail", "전환하는 레일"),
+            Self::Rail => lang.label("Rail declaration · Name", "레일 선언 · 이름"),
+            Self::Nominal => lang.label("Rated voltage", "정격 전압"),
+            Self::Low => lang.label("Minimum voltage", "최소 전압"),
+            Self::High => lang.label("Maximum voltage", "최대 전압"),
+            Self::Current => lang.label("Maximum current", "최대 전류"),
+            Self::Dut => lang.label("DUT profile name", "DUT 프로필 이름"),
+            Self::Bench => lang.label("Bench name", "벤치 이름"),
+        }
     }
 }
-#[derive(Clone, Copy)]
-enum Choice {
-    Type,
-    Driver,
-    Transport,
-    Address,
+
+/// A name a picker offers, with what its declaration or the discovery says beside it, and why
+/// it cannot be chosen (a driver of a pack this PC does not allow).
+#[derive(Clone, Debug)]
+struct Offer {
+    name: String,
+    detail: Option<String>,
+    refused: Option<String>,
 }
-struct Selection {
+impl Offer {
+    fn named(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            detail: None,
+            refused: None,
+        }
+    }
+}
+
+/// The part of a field's text a picker searches and a choice replaces: the whole text, or for
+/// the groups the name after the last comma.
+fn searched(field: SetupField, text: &str) -> &str {
+    match field {
+        SetupField::Groups => text.rsplit(',').next().unwrap_or(text).trim(),
+        _ => text.trim(),
+    }
+}
+/// The text a choice of `name` leaves in the field whose text is `text`.
+fn placed(field: SetupField, text: &str, name: &str) -> String {
+    match (field, text.rsplit_once(',')) {
+        (SetupField::Groups, Some((kept, _))) => format!("{kept}, {name}"),
+        _ => name.to_owned(),
+    }
+}
+/// The offers whose name holds the searched text (ASCII letters in either case), in their
+/// order, the found part marked; every offer for an empty text. The kit neither filters nor
+/// sorts (`hbs_ui.md` T068).
+fn candidates(field: SetupField, text: &str, offers: &[Offer]) -> Vec<ComboBoxCandidate> {
+    let needle = searched(field, text).to_ascii_lowercase();
+    offers
+        .iter()
+        .filter_map(|o| {
+            let mut c = ComboBoxCandidate::new(o.name.clone(), o.name.clone());
+            c.detail = o.detail.clone().map(Into::into);
+            c.disabled_reason = o.refused.clone().map(Into::into);
+            if !needle.is_empty() {
+                let at = o.name.to_ascii_lowercase().find(&needle)?;
+                c.matches = std::iter::once(at..at + needle.len()).collect();
+            }
+            Some(c)
+        })
+        .collect()
+}
+/// The names a field's text lists: one, or for the groups each between the commas.
+fn names(field: SetupField, text: &str) -> Vec<&str> {
+    match field {
+        SetupField::Groups => text
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect(),
+        _ => Some(text.trim())
+            .filter(|s| !s.is_empty())
+            .into_iter()
+            .collect(),
+    }
+}
+
+struct Pick {
+    combo: Entity<ComboBox>,
+    /// The text and the candidates last given for it: a rebuild that finds the same keeps the
+    /// list and its highlight.
+    offered: Option<(String, Vec<ComboBoxCandidate>)>,
+    /// The text a choice put in the field: the change it makes opens no list.
+    placed: Option<String>,
+}
+struct Input {
+    input: Entity<TextInput>,
+    pick: Option<Pick>,
+    _sub: Subscription,
+}
+
+/// What the steps passed so far chose; a step's [Next] sets its part.
+#[derive(Clone, Default)]
+struct Chosen {
     kind: Option<TypeId>,
     driver: Option<TypeName>,
     transport: Option<String>,
-    address: Option<DiscoveryCandidate>,
+    address: Option<String>,
+    device: Option<SetupDevice>,
 }
+
+/// The wizard's buttons besides the step strip.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Back,
+    Next,
+    Discover,
+    Apply,
+    Save,
+    Close,
+}
+const ACTS: [Act; 6] = [
+    Act::Back,
+    Act::Next,
+    Act::Discover,
+    Act::Apply,
+    Act::Save,
+    Act::Close,
+];
+
 pub struct BenchSetupWizard {
     services: BenchEditorServices,
     folder: Arc<Path>,
     look: Entity<UiAppearance>,
-    inputs: Vec<Entity<TextInput>>,
-    focus: [FocusHandle; 4],
-    menus: [Option<Entity<Menu>>; 4],
-    selection: Selection,
+    inputs: Vec<Input>,
+    step: SetupStep,
+    step_focus: [FocusHandle; 5],
+    focus: [FocusHandle; 6],
+    chosen: Chosen,
     devices: Vec<SetupDevice>,
     roles: Vec<SetupRole>,
-    candidates: Arc<[DiscoveryCandidate]>,
-    waiting: Option<(String, String)>,
-    sent: bool,
+    /// The discovery the wizard asked for and whether it went to the engine.
+    waiting: Option<(DiscoveryQuery, bool)>,
+    /// The discovery answer the address picker was last given.
+    found: Option<Arc<[DiscoveryCandidate]>>,
     status: SharedString,
     added: SharedString,
     writer: Option<Entity<SetupWrite>>,
@@ -234,19 +317,29 @@ fn save_states(writer: &Entity<SetupWrite>, look: &UiAppearance, cx: &App) -> Sh
     let lang = look.snapshot().language;
     writer
         .read(cx)
-        .states_in(lang.select(
-            hbs_workspace::Language::English,
-            hbs_workspace::Language::Korean,
-        ))
+        .states_in(crate::model_language(lang))
         .into_iter()
         .map(|(p, s)| format!("{} · {s}", p.display()))
         .collect::<Vec<_>>()
         .join("\n")
         .into()
 }
+/// `{field} · Unavailable ({reason})`: a value the step refuses, with why.
+fn refused(lang: UiLanguage, field: SetupField, reason: &str) -> String {
+    let label = field.label(lang);
+    hbs_ui::ui_format!(
+        lang,
+        "{label} · Unavailable ({reason})",
+        "{label} · 쓸 수 없음({reason})"
+    )
+}
 impl gpui::Focusable for BenchSetupWizard {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.inputs[Field::Dut as usize].focus_handle(cx)
+        let first = SetupField::ALL
+            .into_iter()
+            .find(|f| f.step() == self.step)
+            .unwrap_or(SetupField::Type);
+        self.inputs[first as usize].input.focus_handle(cx)
     }
 }
 impl EventEmitter<SetupWizardEvent> for BenchSetupWizard {}
@@ -258,33 +351,19 @@ impl BenchSetupWizard {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let lang = look.read(cx).snapshot().language;
-        let inputs = Field::fields(lang)
+        let inputs = SetupField::ALL
             .iter()
-            .map(|(key, _)| {
-                cx.new(|cx| {
-                    TextInput::new(
-                        look.clone(),
-                        InputTextStyle::Content,
-                        10 + *key as isize,
-                        window,
-                        cx,
-                    )
-                })
-            })
+            .enumerate()
+            .map(|(i, field)| Self::field(*field, &look, 10 + i as isize, window, cx))
             .collect();
         cx.subscribe(&services.registries, |this, _, _: &RegistryEvent, cx| {
+            // What the registry declares may have changed: the steps are checked again from
+            // the first, with what was typed kept.
             this.draft = Rc::new(());
             this.waiting = None;
-            this.sent = false;
-            this.selection = Selection {
-                kind: None,
-                driver: None,
-                transport: None,
-                address: None,
-            };
-            this.menus = Default::default();
-            this.types(cx);
+            this.chosen = Chosen::default();
+            this.step = SetupStep::Type;
+            this.offer_all(cx);
             cx.notify();
         })
         .detach();
@@ -292,8 +371,12 @@ impl BenchSetupWizard {
         cx.observe(&look, |this, look, cx| {
             if let Some(writer) = this.writer.clone() {
                 this.status = save_states(&writer, look.read(cx), cx);
-                cx.notify();
             }
+            for p in this.inputs.iter_mut().filter_map(|i| i.pick.as_mut()) {
+                p.offered = None;
+            }
+            this.offer_all(cx);
+            cx.notify();
         })
         .detach();
         cx.subscribe(&services.station, |this, _, event: &StationEvent, cx| {
@@ -310,26 +393,66 @@ impl BenchSetupWizard {
             folder,
             look,
             inputs,
-            focus: std::array::from_fn(|i| focus_handle(30 + i as isize, cx)),
-            menus: Default::default(),
-            selection: Selection {
-                kind: None,
-                driver: None,
-                transport: None,
-                address: None,
-            },
+            step: SetupStep::Type,
+            step_focus: std::array::from_fn(|i| focus_handle(60 + i as isize, cx)),
+            focus: std::array::from_fn(|i| focus_handle(40 + i as isize, cx)),
+            chosen: Chosen::default(),
             devices: vec![],
             roles: vec![],
-            candidates: Arc::from([]),
             waiting: None,
-            sent: false,
+            found: None,
             status: "".into(),
             added: "".into(),
             writer: None,
             draft: Rc::new(()),
         };
-        w.types(cx);
+        w.offer_all(cx);
         w
+    }
+    fn field(
+        field: SetupField,
+        look: &Entity<UiAppearance>,
+        tab: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Input {
+        if field.picks() {
+            let combo =
+                cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Content, tab, window, cx));
+            let input = combo.read(cx).input();
+            let sub = cx.subscribe_in(&combo, window, move |w, combo, event, window, cx| {
+                w.pick_event(field, combo, event, window, cx)
+            });
+            Input {
+                input,
+                pick: Some(Pick {
+                    combo,
+                    offered: None,
+                    placed: None,
+                }),
+                _sub: sub,
+            }
+        } else {
+            let input =
+                cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab, window, cx));
+            let sub = cx.subscribe(&input, |w, _, event: &TextInputEvent, cx| match event {
+                TextInputEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
+                TextInputEvent::Rejected(error) => w.input_rejected(*error, cx),
+                TextInputEvent::RenderFailed(reason) => {
+                    w.status = reason.clone();
+                    cx.notify();
+                }
+                TextInputEvent::Changed(_) | TextInputEvent::Confirmed(_) => {}
+            });
+            Input {
+                input,
+                pick: None,
+                _sub: sub,
+            }
+        }
+    }
+    fn lang(&self, cx: &App) -> UiLanguage {
+        self.look.read(cx).snapshot().language
     }
     fn ready(&self, cx: &App) -> Option<RegistryReady> {
         match self.services.registries.read(cx).state().as_ref() {
@@ -337,195 +460,600 @@ impl BenchSetupWizard {
             _ => None,
         }
     }
-    fn menu(&mut self, choice: Choice, label: String, values: Vec<String>, cx: &mut Context<Self>) {
-        let entries = values.iter().cloned().map(MenuEntry::new).collect();
-        self.menu_entries(choice, label, values, entries, cx);
+    fn value<'a>(&self, field: SetupField, cx: &'a App) -> &'a str {
+        self.inputs[field as usize].input.read(cx).value().trim()
     }
-    fn menu_entries(
-        &mut self,
-        choice: Choice,
-        label: String,
-        values: Vec<String>,
-        entries: Vec<MenuEntry>,
-        cx: &mut Context<Self>,
-    ) {
-        let i = choice as usize;
-        let menu = cx.new(|cx| Menu::new(label, entries, self.look.clone(), i as isize, cx));
-        cx.subscribe(&menu, move |w, source, event: &MenuSelected, cx| {
-            if w.menus[i].as_ref() == Some(&source)
-                && let Some(value) = values.get(event.index)
-            {
-                w.choose(choice, value, cx);
-            }
-        })
-        .detach();
-        self.menus[i] = Some(menu);
+    /// The step on screen.
+    pub fn step(&self) -> SetupStep {
+        self.step
     }
-    fn types(&mut self, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
-        if let Some(r) = self.ready(cx) {
-            self.menu(
-                Choice::Type,
-                lang.label("Select device type", "장비 타입 선택").into(),
-                r.snapshot()
-                    .registry
-                    .types()
+    /// The text input of `field` (for a picker, the input of its combo box).
+    pub fn input(&self, field: SetupField) -> Entity<TextInput> {
+        self.inputs[field as usize].input.clone()
+    }
+    /// The combo box of a field that picks from a list; `None` for a field that takes a new
+    /// name or value.
+    pub fn picker(&self, field: SetupField) -> Option<Entity<ComboBox>> {
+        self.inputs[field as usize]
+            .pick
+            .as_ref()
+            .map(|p| p.combo.clone())
+    }
+    /// The status line: what the last step, discovery or save said.
+    pub fn message(&self) -> &str {
+        &self.status
+    }
+    /// The chosen driver's declaration in the registry.
+    fn driver(&self, ready: &RegistryReady) -> Option<BenchDriverFields> {
+        let id = self.chosen.driver.as_ref()?;
+        ready
+            .bench_drivers()
+            .iter()
+            .find(|d| d.driver == *id)
+            .cloned()
+    }
+    /// The discovery answer for the chosen driver and the transport typed, when the station
+    /// holds one: the addresses a person picks from.
+    fn discovered(&self, cx: &App) -> Option<Arc<[DiscoveryCandidate]>> {
+        let driver = self.chosen.driver.as_ref()?;
+        let transport = self.value(SetupField::Transport, cx);
+        let snapshot = self.services.station.read(cx).snapshot();
+        let bench = &snapshot.bench;
+        let query = bench.discovery.as_ref()?;
+        (query.driver == driver.as_str() && query.transport == transport)
+            .then(|| bench.candidates.clone())
+            .flatten()
+    }
+    /// What `field`'s picker offers now. Built from the registry's declarations for the choices
+    /// of the steps before it and from the discovery's answer; never from a name's meaning.
+    fn offers(&self, field: SetupField, cx: &App) -> Vec<Offer> {
+        let lang = self.lang(cx);
+        let model = crate::model_language(lang);
+        let Some(ready) = self.ready(cx) else {
+            return Vec::new();
+        };
+        let registry = &ready.snapshot().registry;
+        let kind = self
+            .chosen
+            .kind
+            .as_ref()
+            .and_then(|id| registry.type_by_id(id));
+        match field {
+            SetupField::Type => registry
+                .types()
+                .iter()
+                .map(|t| Offer {
+                    name: t.id.to_string(),
+                    detail: t.title.clone(),
+                    refused: None,
+                })
+                .collect(),
+            SetupField::Driver => {
+                let Some(id) = &self.chosen.kind else {
+                    return Vec::new();
+                };
+                ready
+                    .bench_drivers()
                     .iter()
-                    .map(|kind| kind.id.to_string())
-                    .collect(),
-                cx,
-            );
+                    .filter(|d| d.implements.contains(id))
+                    .map(|d| Offer {
+                        name: d.driver.as_str().to_owned(),
+                        detail: Some(d.description(model)),
+                        refused: (!d.selectable()).then(|| d.pack_status(model).to_owned()),
+                    })
+                    .collect()
+            }
+            SetupField::Transport => self
+                .driver(&ready)
+                .map(|d| {
+                    d.transports
+                        .iter()
+                        .map(|t| Offer::named(t.as_str()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            SetupField::Address => self
+                .discovered(cx)
+                .map(|found| {
+                    found
+                        .iter()
+                        .map(|c| Offer {
+                            name: c.address.clone(),
+                            detail: Some(crate::found::clue(lang, c)),
+                            refused: None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            SetupField::IdentityValue => {
+                let Some(address) = &self.chosen.address else {
+                    return Vec::new();
+                };
+                let Some(found) = self.discovered(cx) else {
+                    return Vec::new();
+                };
+                let Some(c) = found.iter().find(|c| c.address == *address) else {
+                    return Vec::new();
+                };
+                [
+                    (&c.hint.vendor, lang.label("Manufacturer", "제조사")),
+                    (&c.hint.model, lang.label("Model", "모델")),
+                    (&c.hint.serial, lang.label("Serial", "시리얼")),
+                    (&c.hint.location, lang.label("Location", "위치")),
+                ]
+                .into_iter()
+                .filter_map(|(value, what)| {
+                    Some(Offer {
+                        name: value.clone()?,
+                        detail: Some(hbs_ui::ui_format!(
+                            lang,
+                            "Discovery clue · {what}",
+                            "탐색 단서 · {what}"
+                        )),
+                        refused: None,
+                    })
+                })
+                .collect()
+            }
+            SetupField::Groups => self
+                .driver(&ready)
+                .map(|d| d.groups.iter().map(|g| Offer::named(g.as_str())).collect())
+                .unwrap_or_default(),
+            SetupField::LimitKind => kind
+                .map(|t| {
+                    t.limit_kinds
+                        .iter()
+                        .map(|k| Offer::named(k.as_str()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
         }
     }
-    fn choose(&mut self, choice: Choice, value: &str, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
-        let Some(ready) = self.ready(cx) else {
+    /// Gives `field`'s picker the offers that hold its text, unless it has them already.
+    fn offer(&mut self, field: SetupField, cx: &mut Context<Self>) {
+        let offers = self.offers(field, cx);
+        let lang = self.lang(cx);
+        let Some(pick) = self.inputs[field as usize].pick.as_mut() else {
             return;
         };
-        let drivers = ready.bench_drivers();
-        match choice {
-            Choice::Type => {
-                let Some(kind) = TypeId::parse(value) else {
-                    return;
-                };
-                let mut choices = Vec::new();
-                let mut entries = Vec::new();
-                for driver in drivers.iter().filter(|d| d.implements.contains(&kind)) {
-                    choices.push(driver.driver.as_str().to_owned());
-                    let entry = if driver.selectable() {
-                        MenuEntry::new(driver.description(lang.select(
-                            hbs_workspace::Language::English,
-                            hbs_workspace::Language::Korean,
-                        )))
-                    } else {
-                        match MenuEntry::new(driver.identity_label(lang.select(
-                            hbs_workspace::Language::English,
-                            hbs_workspace::Language::Korean,
-                        )))
-                        .disabled(driver.pack_status(lang.select(
-                            hbs_workspace::Language::English,
-                            hbs_workspace::Language::Korean,
-                        ))) {
-                            Ok(entry) => entry,
-                            Err(e) => {
-                                self.status = e.into();
-                                cx.notify();
-                                return;
-                            }
-                        }
-                    };
-                    entries.push(entry);
-                }
-                self.selection = Selection {
-                    kind: Some(kind),
-                    driver: None,
-                    transport: None,
-                    address: None,
-                };
-                self.menus[2] = None;
-                self.menus[3] = None;
-                self.menu_entries(
-                    Choice::Driver,
-                    lang.label("Select driver", "드라이버 선택").into(),
-                    choices,
-                    entries,
-                    cx,
-                );
-            }
-            Choice::Driver => {
-                let Some(d) = drivers.iter().find(|d| {
-                    d.selectable()
-                        && d.driver.as_str() == value
-                        && self
-                            .selection
-                            .kind
-                            .as_ref()
-                            .is_some_and(|t| d.implements.contains(t))
-                }) else {
-                    return;
-                };
-                self.selection.driver = Some(d.driver.clone());
-                self.selection.transport = None;
-                self.selection.address = None;
-                self.menus[3] = None;
-                self.menu(
-                    Choice::Transport,
-                    lang.label("Select transport", "전송 선택").into(),
-                    d.transports.iter().map(|n| n.as_str().to_owned()).collect(),
-                    cx,
-                );
-            }
-            Choice::Transport => {
-                self.selection.transport = Some(value.into());
-                self.selection.address = None;
-                self.menus[3] = None;
-            }
-            Choice::Address => {
-                self.selection.address =
-                    self.candidates.iter().find(|a| a.address == value).cloned();
+        let text = pick.combo.read(cx).input().read(cx).value().to_owned();
+        let list = candidates(field, &text, &offers);
+        if pick
+            .offered
+            .as_ref()
+            .is_some_and(|(given, old)| *given == text && *old == list)
+        {
+            return;
+        }
+        match pick
+            .combo
+            .update(cx, |c, cx| c.set_candidates(text.clone(), list.clone(), cx))
+        {
+            Ok(taken) => pick.offered = taken.then_some((text, list)),
+            Err(error) => {
+                pick.offered = None;
+                self.status = hbs_ui::ui_format!(
+                    lang,
+                    "List of names not shown · Candidate {} · {}",
+                    "이름 목록을 보일 수 없음 · 후보 {} · {}",
+                    error.index,
+                    error.kind.message()
+                )
+                .into();
             }
         }
-        self.waiting = None;
-        self.sent = false;
-        self.status = if let Some(c) = &self.selection.address {
-            let usb_limit =
-                if c.address.starts_with("serial:usb=") || c.address.starts_with("hid:usb=") {
-                    lang.label(
-                        " · USB serial address · Unverified on hardware",
-                        " · USB 시리얼 주소 · 실장비 미검증",
-                    )
-                } else {
-                    ""
-                };
-            // A clue the operating system did not give is unknown, not absent: the device may
-            // well have a serial (FR-UXB-22, ux.md 3).
-            let unknown = hbs_schema::language::StatusWord::Unknown.label_with(lang.labels());
-            hbs_ui::ui_format!(
-                lang,
-                "Discovery clue · Manufacturer {} · Model {} · Serial {} · Location {}{usb_limit}",
-                "탐색 단서 · 제조사 {} · 모델 {} · 시리얼 {} · 위치 {}{usb_limit}",
-                c.hint.vendor.as_deref().unwrap_or(unknown),
-                c.hint.model.as_deref().unwrap_or(unknown),
-                c.hint.serial.as_deref().unwrap_or(unknown),
-                c.hint.location.as_deref().unwrap_or(unknown)
-            )
-            .into()
-        } else if matches!(choice, Choice::Driver) {
-            drivers
-                .iter()
-                .find(|d| d.driver.as_str() == value)
-                .map(|d| {
-                    d.description(lang.select(
-                        hbs_workspace::Language::English,
-                        hbs_workspace::Language::Korean,
-                    ))
-                })
-                .unwrap_or_else(|| value.into())
-                .into()
-        } else {
-            value.to_owned().into()
-        };
+    }
+    fn offer_all(&mut self, cx: &mut Context<Self>) {
+        for field in SetupField::ALL.into_iter().filter(|f| f.picks()) {
+            self.offer(field, cx);
+        }
+    }
+    fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
+        let lang = self.lang(cx);
+        let reason = error.message_in(lang);
+        self.status =
+            hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}").into();
         cx.notify();
     }
-    fn discover(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.look.read(cx).snapshot().language;
+    fn pick_event(
+        &mut self,
+        field: SetupField,
+        combo: &Entity<ComboBox>,
+        event: &ComboBoxEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            ComboBoxEvent::Changed(value) => {
+                // A new text: the list answers it again, and a chosen name opens no list.
+                let placed = self.inputs[field as usize]
+                    .pick
+                    .as_mut()
+                    .is_some_and(|pick| {
+                        pick.offered = None;
+                        pick.placed
+                            .take()
+                            .is_some_and(|placed| placed == value.as_ref())
+                    });
+                self.offer(field, cx);
+                if field == SetupField::Transport {
+                    // The addresses offered are those of the transport now typed.
+                    self.offer(SetupField::Address, cx);
+                }
+                if placed {
+                    combo.update(cx, |c, cx| c.close(cx));
+                }
+                cx.notify();
+            }
+            ComboBoxEvent::Selected { id, .. } => {
+                let input = combo.read(cx).input();
+                let text = placed(field, input.read(cx).value(), id);
+                if let Some(pick) = self.inputs[field as usize].pick.as_mut() {
+                    pick.placed = Some(text.clone());
+                }
+                if let Err(error) = input.update(cx, |i, cx| i.set_value(&text, window, cx)) {
+                    self.input_rejected(error, cx);
+                }
+                if field == SetupField::Address {
+                    self.status = self
+                        .discovered(cx)
+                        .and_then(|found| {
+                            found
+                                .iter()
+                                .find(|c| c.address == id.as_ref())
+                                .map(|c| crate::found::clue(self.lang(cx), c))
+                        })
+                        .unwrap_or_default()
+                        .into();
+                }
+                cx.notify();
+            }
+            // Escape on a closed list: the field gives the key up, as a plain field does.
+            ComboBoxEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
+            ComboBoxEvent::Rejected(error) => self.input_rejected(*error, cx),
+            ComboBoxEvent::RenderFailed(reason) => {
+                self.status = reason.clone();
+                cx.notify();
+            }
+            ComboBoxEvent::Confirmed(_) | ComboBoxEvent::OpenChanged(_) => {}
+        }
+    }
+    /// Shows `step`, its first field focused. Back is always allowed; forward only through
+    /// [`BenchSetupWizard::next`].
+    fn show(&mut self, step: SetupStep, window: &mut Window, cx: &mut Context<Self>) {
+        self.step = step;
+        self.offer_all(cx);
+        let handle = gpui::Focusable::focus_handle(self, cx);
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+    /// Goes back to an earlier step; what was typed stays.
+    pub fn back_to(&mut self, step: SetupStep, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.lang(cx);
+        if step > self.step {
+            self.status = lang
+                .label(
+                    "Unavailable (finish the steps before it first)",
+                    "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
+                )
+                .into();
+            cx.notify();
+            return;
+        }
+        self.show(step, window, cx);
+    }
+    /// [Next]: checks the step on screen against what the steps before it chose and goes on, or
+    /// says why not and stays. A TCP address, typed because the transport is not enumerated, is
+    /// checked by the writer's own composition before the step is left.
+    pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.lang(cx);
+        let checked = match self.step {
+            SetupStep::Type => self.check_type(cx),
+            SetupStep::Driver => self.check_driver(cx),
+            SetupStep::Address => self.check_address(cx),
+            SetupStep::Identity => self.check_identity(cx),
+            SetupStep::Role => Err(lang
+                .label("Apply the role or save", "역할을 적용하거나 저장하세요")
+                .to_owned()),
+        };
+        match checked {
+            Ok(Some(trial)) => self.leave_after(trial, window, cx),
+            Ok(None) => {
+                if let Some(step) = self.step.after() {
+                    self.status = "".into();
+                    self.show(step, window, cx);
+                }
+            }
+            Err(message) => {
+                self.status = message.into();
+                cx.notify();
+            }
+        }
+    }
+    fn check_type(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
+        let lang = self.lang(cx);
+        let ready = self
+            .ready(cx)
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+        let text = self.value(SetupField::Type, cx);
+        if text.is_empty() {
+            return Err(lang
+                .label("Device type selection required", "장비 타입 선택 필요")
+                .into());
+        }
+        let id = TypeId::parse(text)
+            .filter(|id| ready.snapshot().registry.type_by_id(id).is_some())
+            .ok_or_else(|| {
+                refused(
+                    lang,
+                    SetupField::Type,
+                    lang.label(
+                        "No type the registry declares",
+                        "레지스트리가 선언한 타입이 아님",
+                    ),
+                )
+            })?;
+        self.chosen.kind = Some(id);
+        Ok(None)
+    }
+    fn check_driver(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
+        let lang = self.lang(cx);
+        let ready = self
+            .ready(cx)
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+        let text = self.value(SetupField::Driver, cx);
+        if text.is_empty() {
+            return Err(lang
+                .label("Driver selection required", "드라이버 선택 필요")
+                .into());
+        }
+        let kind = self
+            .chosen
+            .kind
+            .as_ref()
+            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
+        let driver = ready
+            .bench_drivers()
+            .iter()
+            .find(|d| d.driver.as_str() == text && d.implements.contains(kind))
+            .ok_or_else(|| {
+                refused(
+                    lang,
+                    SetupField::Driver,
+                    lang.label(
+                        "No driver declared for this type",
+                        "이 타입을 구현한다고 선언한 드라이버가 아님",
+                    ),
+                )
+            })?;
+        if !driver.selectable() {
+            return Err(refused(
+                lang,
+                SetupField::Driver,
+                driver.pack_status(crate::model_language(lang)),
+            ));
+        }
+        self.chosen.driver = Some(driver.driver.clone());
+        Ok(None)
+    }
+    fn check_transport(&self, cx: &App) -> Result<String, String> {
+        let lang = self.lang(cx);
+        let ready = self
+            .ready(cx)
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
         let driver = self
-            .selection
+            .driver(&ready)
+            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+        let text = self.value(SetupField::Transport, cx);
+        if text.is_empty() {
+            return Err(lang
+                .label("Transport selection required", "전송 선택 필요")
+                .into());
+        }
+        if !driver.transports.iter().any(|t| t.as_str() == text) {
+            return Err(refused(
+                lang,
+                SetupField::Transport,
+                lang.label(
+                    "Transport not declared by the driver",
+                    "드라이버에 선언되지 않은 전송",
+                ),
+            ));
+        }
+        Ok(text.to_owned())
+    }
+    /// The address step: a declared transport, and an address the discovery found for the
+    /// driver and that transport. An address of the transport `tcp` is typed, as before (the
+    /// standard driver does not enumerate TCP), and goes through the writer's composition at the
+    /// step (the trial's placeholder role and files are not kept).
+    fn check_address(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
+        let lang = self.lang(cx);
+        let transport = self.check_transport(cx)?;
+        let address = self.value(SetupField::Address, cx).to_owned();
+        if address.is_empty() {
+            return Err(lang
+                .label(
+                    "Discovered address selection required",
+                    "탐색한 주소 선택 필요",
+                )
+                .into());
+        }
+        if address.split_once(':').map(|(t, _)| t) != Some(transport.as_str()) {
+            return Err(refused(
+                lang,
+                SetupField::Address,
+                lang.label(
+                    "Selected transport and address disagree",
+                    "선택한 전송과 주소가 다름",
+                ),
+            ));
+        }
+        let tcp = transport == "tcp";
+        if !tcp
+            && !self
+                .discovered(cx)
+                .is_some_and(|found| found.iter().any(|c| c.address == address))
+        {
+            return Err(refused(
+                lang,
+                SetupField::Address,
+                lang.label(
+                    "Not an address discovered for this driver and transport",
+                    "이 드라이버와 전송으로 탐색한 주소가 아님",
+                ),
+            ));
+        }
+        self.chosen.transport = Some(transport);
+        self.chosen.address = Some(address.clone());
+        if !tcp {
+            return Ok(None);
+        }
+        let kind = self
+            .chosen
+            .kind
+            .clone()
+            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
+        let driver = self
+            .chosen
+            .driver
+            .clone()
+            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+        // The trial's placeholder names are well formed, and nothing of the trial is kept.
+        let (Some(device), Some(role)) = (Name::new("device"), Name::new("role")) else {
+            return Err(lang.label("Invalid name", "이름 형식").into());
+        };
+        Ok(Some(trial(
+            SetupDevice {
+                name: device,
+                driver,
+                address,
+                expect: vec![],
+            },
+            role,
+            kind,
+        )))
+    }
+    fn check_identity(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
+        let lang = self.lang(cx);
+        let name = |field: SetupField| {
+            Name::new(self.value(field, cx)).ok_or_else(|| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Invalid name · {}",
+                    "이름 형식 · {}",
+                    field.label(lang)
+                )
+            })
+        };
+        let device = name(SetupField::Device)?;
+        let mut expect = vec![];
+        if !self.value(SetupField::IdentityKey, cx).is_empty()
+            || !self.value(SetupField::IdentityValue, cx).is_empty()
+        {
+            let value = self.value(SetupField::IdentityValue, cx);
+            if value.is_empty() {
+                return Err(lang
+                    .label("Expected identity value required", "기대 신원 값 필요")
+                    .into());
+            }
+            expect.push((name(SetupField::IdentityKey)?, value.to_owned()));
+        }
+        let (Some(driver), Some(address)) =
+            (self.chosen.driver.clone(), self.chosen.address.clone())
+        else {
+            return Err(lang
+                .label(
+                    "Discovered address selection required",
+                    "탐색한 주소 선택 필요",
+                )
+                .into());
+        };
+        let declaration = SetupDevice {
+            name: device.clone(),
+            driver,
+            address,
+            expect,
+        };
+        if self
+            .devices
+            .iter()
+            .any(|d| d.name == device && *d != declaration)
+        {
+            return Err(lang
+                .label(
+                    "Conflicting connections or identities for the same device",
+                    "같은 장비에 서로 다른 연결 또는 신원",
+                )
+                .into());
+        }
+        self.chosen.device = Some(declaration);
+        Ok(None)
+    }
+    /// Leaves the step on screen once the writer's composition takes `trial`; its refusal stays
+    /// on the step.
+    fn leave_after(&mut self, trial: BenchSetup, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.lang(cx);
+        let Some(ready) = self.ready(cx) else {
+            self.status = lang
+                .label("Registry not ready", "레지스트리 준비 안 됨")
+                .into();
+            cx.notify();
+            return;
+        };
+        let generation = ready.snapshot().generation;
+        let from = self.step;
+        let job = cx.background_spawn(async move {
+            trial
+                .compose(&ready, crate::model_language(lang))
+                .map(|_| ())
+        });
+        let epoch = Rc::new(());
+        self.draft = epoch.clone();
+        self.status = "".into();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = job.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !Rc::ptr_eq(&this.draft, &epoch) || this.step != from {
+                    return;
+                }
+                if this
+                    .ready(cx)
+                    .is_none_or(|r| r.snapshot().generation != generation)
+                {
+                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
+                    cx.notify();
+                    return;
+                }
+                match (result, from.after()) {
+                    (Ok(()), Some(step)) => {
+                        this.status = "".into();
+                        this.show(step, window, cx);
+                    }
+                    (Ok(()), None) => {}
+                    (Err(e), _) => {
+                        this.status = e.into();
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    /// [Discover addresses]: asks the engine for the chosen driver's addresses on the transport
+    /// typed. Nothing is opened.
+    fn discover(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let lang = self.lang(cx);
+        let transport = self.check_transport(cx)?;
+        let driver = self
+            .chosen
             .driver
             .as_ref()
             .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?
             .as_str()
             .to_owned();
-        let transport = self
-            .selection
-            .transport
-            .clone()
-            .ok_or(lang.label("Transport selection required", "전송 선택 필요"))?;
-        self.candidates = Arc::from([]);
-        self.waiting = Some((driver, transport));
-        self.sent = false;
-        self.selection.address = None;
-        self.menus[3] = None;
+        self.waiting = Some((DiscoveryQuery { driver, transport }, false));
         if matches!(
             self.services.station.read(cx).snapshot().session,
             SessionState::Idle | SessionState::Ended(_)
@@ -539,8 +1067,20 @@ impl BenchSetupWizard {
         Ok(())
     }
     fn inventory_event(&mut self, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
-        let Some((driver, transport)) = self.waiting.clone() else {
+        let lang = self.lang(cx);
+        // A new discovery answer, the wizard's or the panel's for the same query, changes the
+        // addresses offered and the clues of the address chosen.
+        let found = self.discovered(cx);
+        let same = match (&self.found, &found) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if !same {
+            self.found = found;
+            self.offer(SetupField::Address, cx);
+            self.offer(SetupField::IdentityValue, cx);
+        }
+        let Some((query, sent)) = self.waiting.clone() else {
             return;
         };
         let snap = self.services.station.read(cx).snapshot();
@@ -554,151 +1094,111 @@ impl BenchSetupWizard {
         if snap.session != SessionState::Ready {
             return;
         }
-        if !self.sent {
-            self.sent = true;
-            if let Err(e) = self.services.station.update(cx, |s, cx| {
-                s.request_bench(
-                    BenchRequest::Discover(DiscoveryQuery { driver, transport }),
-                    cx,
-                )
+        if !sent {
+            self.waiting = Some((query.clone(), true));
+            match self.services.station.update(cx, |s, cx| {
+                s.request_bench(BenchRequest::Discover(query), cx)
             }) {
-                self.waiting = None;
-                self.status = e
-                    .message_in(lang.select(
-                        hbs_workspace::Language::English,
-                        hbs_workspace::Language::Korean,
-                    ))
-                    .into();
-            } else {
-                self.status = lang.label("Searching", "찾는 중").into();
+                Ok(()) => self.status = lang.label("Searching", "찾는 중").into(),
+                Err(e) => {
+                    self.waiting = None;
+                    self.status = e.message_in(crate::model_language(lang)).into();
+                }
             }
         } else if snap.bench.pending.is_none() {
             self.waiting = None;
-            if let Some(err) = &snap.bench.error {
-                let description = err.description_in(lang.select(
-                    hbs_workspace::Language::English,
-                    hbs_workspace::Language::Korean,
-                ));
-                self.status =
-                    hbs_ui::ui_format!(lang, "Discovery · {}", "탐색 · {}", description).into();
-            } else if let Some(found) = &snap.bench.candidates {
-                self.candidates = found.clone();
-                self.status = if found.is_empty() {
-                    lang.label("No discovered addresses", "탐색된 주소 없음")
-                        .into()
-                } else {
-                    hbs_ui::ui_format!(
-                        lang,
-                        "{} addresses discovered",
-                        "탐색된 주소 {}개",
-                        found.len()
-                    )
-                    .into()
-                };
-                if !snap.bench.discovery_issues.is_empty() {
-                    self.status = format!(
-                        "{} · {}",
-                        self.status,
-                        snap.bench
-                            .discovery_issues
-                            .iter()
-                            .map(|issue| discovery_issue(lang, issue))
-                            .collect::<Vec<_>>()
-                            .join(" · ")
-                    )
-                    .into();
-                }
-                self.menu(
-                    Choice::Address,
-                    lang.label("Select discovered address", "탐색한 주소 선택")
-                        .into(),
-                    found.iter().map(|a| a.address.clone()).collect(),
-                    cx,
-                );
+            if let Some((line, _, _)) = crate::found::Seen::of(&snap.bench).line(lang) {
+                self.status = line.into();
             }
         }
         cx.notify();
     }
-    fn value<'a>(&self, field: Field, cx: &'a App) -> &'a str {
-        self.inputs[field as usize].read(cx).value().trim()
-    }
+    /// [Apply role]: the role step's names checked against the declarations of the chosen type
+    /// and driver, then the whole draft composed by the writer; nothing is written.
     fn add(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.look.read(cx).snapshot().language;
-        let name = |key| {
-            Name::new(self.value(key, cx)).ok_or_else(|| {
+        let lang = self.lang(cx);
+        let ready = self
+            .ready(cx)
+            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+        let name = |field: SetupField| {
+            Name::new(self.value(field, cx)).ok_or_else(|| {
                 hbs_ui::ui_format!(
                     lang,
                     "Invalid name · {}",
                     "이름 형식 · {}",
-                    Field::fields(lang)[key as usize].1
+                    field.label(lang)
                 )
             })
         };
-        let device = name(Field::Instance)?;
-        let role = name(Field::Role)?;
+        let declaration = self.chosen.device.clone().ok_or(lang.label(
+            "Expected identity step required",
+            "기대 신원 단계를 먼저 마쳐야 함",
+        ))?;
         let kind = self
-            .selection
+            .chosen
             .kind
             .clone()
             .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
         let driver = self
-            .selection
-            .driver
-            .clone()
+            .driver(&ready)
             .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
-        let transport = self
-            .selection
-            .transport
-            .as_deref()
-            .ok_or(lang.label("Transport selection required", "전송 선택 필요"))?;
-        let address = if transport == "tcp" {
-            self.value(Field::Tcp, cx).to_owned()
-        } else {
-            self.selection
-                .address
-                .as_ref()
-                .ok_or(lang.label(
-                    "Discovered address selection required",
-                    "탐색한 주소 선택 필요",
-                ))?
-                .address
-                .clone()
-        };
-        if address.split_once(':').map(|(t, _)| t) != Some(transport) {
-            return Err(lang
-                .label(
-                    "Selected transport and address disagree",
-                    "선택한 전송과 주소가 다름",
-                )
-                .into());
+        let role = name(SetupField::Role)?;
+        let mut needs = Vec::new();
+        for group in names(SetupField::Groups, self.value(SetupField::Groups, cx)) {
+            let group = Name::new(group)
+                .filter(|g| driver.groups.contains(g))
+                .ok_or_else(|| {
+                    refused(
+                        lang,
+                        SetupField::Groups,
+                        &hbs_ui::ui_format!(
+                            lang,
+                            "Group {group} is not declared by the driver",
+                            "드라이버가 선언하지 않은 그룹 {group}"
+                        ),
+                    )
+                })?;
+            needs.push(group);
         }
-        let mut expect = vec![];
-        if !self.value(Field::IdentityKey, cx).is_empty()
-            || !self.value(Field::IdentityValue, cx).is_empty()
-        {
-            let value = self.value(Field::IdentityValue, cx);
-            if value.is_empty() {
-                return Err(lang
-                    .label("Expected identity value required", "기대 신원 값 필요")
-                    .into());
-            }
-            expect.push((name(Field::IdentityKey)?, value.into()));
-        }
-        let limits = if [Field::LimitKind, Field::LimitName, Field::Min, Field::Max]
-            .iter()
-            .all(|f| self.value(*f, cx).is_empty())
+        let limits = if [
+            SetupField::LimitKind,
+            SetupField::LimitName,
+            SetupField::Min,
+            SetupField::Max,
+        ]
+        .iter()
+        .all(|f| self.value(*f, cx).is_empty())
         {
             vec![]
         } else {
+            let declared = ready
+                .snapshot()
+                .registry
+                .type_by_id(&kind)
+                .map(|t| t.limit_kinds.clone())
+                .unwrap_or_default();
+            let text = self.value(SetupField::LimitKind, cx);
+            let limit_kind = Name::new(text)
+                .filter(|k| declared.contains(k))
+                .ok_or_else(|| {
+                    refused(
+                        lang,
+                        SetupField::LimitKind,
+                        &hbs_ui::ui_format!(
+                            lang,
+                            "Limit kind {text} is not declared by the type",
+                            "타입이 선언하지 않은 한계 종류 {text}"
+                        ),
+                    )
+                })?;
             vec![SetupLimits {
-                kind: name(Field::LimitKind)?,
-                name: name(Field::LimitName)?,
-                min: (!self.value(Field::Min, cx).is_empty())
-                    .then(|| self.value(Field::Min, cx).into()),
-                max: self.value(Field::Max, cx).into(),
+                kind: limit_kind,
+                name: name(SetupField::LimitName)?,
+                min: (!self.value(SetupField::Min, cx).is_empty())
+                    .then(|| self.value(SetupField::Min, cx).into()),
+                max: self.value(SetupField::Max, cx).into(),
             }]
         };
-        let route = self.value(Field::Route, cx);
         let optional = |f| {
             if self.value(f, cx).is_empty() {
                 Ok(None)
@@ -707,11 +1207,11 @@ impl BenchSetupWizard {
             }
         };
         let rail = if [
-            Field::Rail,
-            Field::Nominal,
-            Field::Low,
-            Field::High,
-            Field::Current,
+            SetupField::Rail,
+            SetupField::Nominal,
+            SetupField::Low,
+            SetupField::High,
+            SetupField::Current,
         ]
         .iter()
         .all(|k| self.value(*k, cx).is_empty())
@@ -719,48 +1219,33 @@ impl BenchSetupWizard {
             None
         } else {
             Some(SetupRail {
-                name: name(Field::Rail)?,
-                nominal: self.value(Field::Nominal, cx).into(),
-                min: self.value(Field::Low, cx).into(),
-                max: self.value(Field::High, cx).into(),
-                max_current: self.value(Field::Current, cx).into(),
+                name: name(SetupField::Rail)?,
+                nominal: self.value(SetupField::Nominal, cx).into(),
+                min: self.value(SetupField::Low, cx).into(),
+                max: self.value(SetupField::High, cx).into(),
+                max_current: self.value(SetupField::Current, cx).into(),
             })
         };
+        let route = self.value(SetupField::Route, cx);
         let binding = SetupRole {
             rail,
-            feeds: optional(Field::Feeds)?,
-            switches: optional(Field::Switches)?,
+            feeds: optional(SetupField::Feeds)?,
+            switches: optional(SetupField::Switches)?,
             role: role.clone(),
             kind,
-            device: device.clone(),
+            device: declaration.name.clone(),
             route: if route.is_empty() {
                 vec![]
             } else {
                 route.split('.').map(str::to_owned).collect()
             },
-            needs: self
-                .value(Field::Groups, cx)
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| Name::new(s).ok_or(lang.label("Invalid group name", "그룹 이름 형식")))
-                .collect::<Result<Vec<_>, _>>()?,
-            safe: if self.value(Field::Safe, cx).is_empty() {
-                None
-            } else {
-                Some(name(Field::Safe)?)
-            },
+            needs,
+            safe: optional(SetupField::Safe)?,
             limits,
-        };
-        let declaration = SetupDevice {
-            name: device.clone(),
-            driver,
-            address,
-            expect,
         };
         let mut devices = self.devices.clone();
         let mut roles = self.roles.clone();
-        if let Some(existing) = devices.iter().find(|d| d.name == device) {
+        if let Some(existing) = devices.iter().find(|d| d.name == declaration.name) {
             if *existing != declaration {
                 return Err(lang
                     .label(
@@ -777,25 +1262,16 @@ impl BenchSetupWizard {
         } else {
             roles.push(binding);
         }
-        let ready = self
-            .ready(cx)
-            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
         let candidate = BenchSetup {
-            dut: name(Field::Dut)?,
-            bench: name(Field::Bench)?,
+            dut: name(SetupField::Dut)?,
+            bench: name(SetupField::Bench)?,
             devices,
             roles,
         };
         let generation = ready.snapshot().generation;
         let job = cx.background_spawn(async move {
             candidate
-                .compose(
-                    &ready,
-                    lang.select(
-                        hbs_workspace::Language::English,
-                        hbs_workspace::Language::Korean,
-                    ),
-                )
+                .compose(&ready, crate::model_language(lang))
                 .map(|_| candidate)
         });
         let epoch = Rc::new(());
@@ -836,7 +1312,7 @@ impl BenchSetupWizard {
         Ok(())
     }
     fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.look.read(cx).snapshot().language;
+        let lang = self.lang(cx);
         if self.writer.is_some() {
             return Err(lang
                 .label("Check document save state", "문서 저장 상태를 확인해야 함")
@@ -846,23 +1322,16 @@ impl BenchSetupWizard {
             .ready(cx)
             .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
         let draft = BenchSetup {
-            dut: Name::new(self.value(Field::Dut, cx))
+            dut: Name::new(self.value(SetupField::Dut, cx))
                 .ok_or(lang.label("Invalid DUT name", "DUT 이름 형식"))?,
-            bench: Name::new(self.value(Field::Bench, cx))
+            bench: Name::new(self.value(SetupField::Bench, cx))
                 .ok_or(lang.label("Invalid bench name", "벤치 이름 형식"))?,
             devices: self.devices.clone(),
             roles: self.roles.clone(),
         };
         let generation = ready.snapshot().generation;
-        let job = cx.background_spawn(async move {
-            draft.compose(
-                &ready,
-                lang.select(
-                    hbs_workspace::Language::English,
-                    hbs_workspace::Language::Korean,
-                ),
-            )
-        });
+        let job =
+            cx.background_spawn(async move { draft.compose(&ready, crate::model_language(lang)) });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         cx.spawn(async move |this, cx| {
@@ -911,10 +1380,116 @@ impl BenchSetupWizard {
         .detach();
         Ok(())
     }
+    fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        let result = match act {
+            Act::Back => {
+                if let Some(step) = self.step.before() {
+                    self.show(step, window, cx);
+                }
+                Ok(())
+            }
+            Act::Next => {
+                self.next(window, cx);
+                Ok(())
+            }
+            Act::Discover => self.discover(cx),
+            Act::Apply => self.add(cx),
+            Act::Save => match &self.writer {
+                Some(w) => {
+                    w.update(cx, |w, cx| w.begin(cx));
+                    Ok(())
+                }
+                None => self.save(cx),
+            },
+            Act::Close => {
+                cx.emit(SetupWizardEvent::Cancel);
+                Ok(())
+            }
+        };
+        if let Err(e) = result {
+            self.status = e.into();
+        }
+        cx.notify();
+    }
+    /// Why `act` cannot act on the step on screen; `None` while it can.
+    fn act_reason(&self, act: Act, cx: &App) -> Option<&'static str> {
+        let lang = self.lang(cx);
+        let saving = self.writer.is_some();
+        match act {
+            Act::Back if self.step == SetupStep::Type => {
+                Some(lang.label("No step before", "앞 단계 없음"))
+            }
+            Act::Next if self.step == SetupStep::Role => {
+                Some(lang.label("No step after", "다음 단계 없음"))
+            }
+            Act::Discover | Act::Apply | Act::Next | Act::Back if saving => {
+                Some(lang.label("The two documents are being written", "두 문서를 쓰는 중"))
+            }
+            Act::Save
+                if self
+                    .writer
+                    .as_ref()
+                    .is_some_and(|w| !w.read(cx).can_retry()) =>
+            {
+                Some(lang.label("The two documents are being written", "두 문서를 쓰는 중"))
+            }
+            _ => None,
+        }
+    }
+    fn act_label(&self, act: Act, cx: &App) -> &'static str {
+        let lang = self.lang(cx);
+        match act {
+            Act::Back => lang.label("Back", "이전"),
+            Act::Next => lang.label("Next", "다음"),
+            Act::Discover => lang.label("Discover addresses", "주소 탐색"),
+            Act::Apply => lang.label("Apply role", "역할 적용"),
+            Act::Save if self.writer.as_ref().is_some_and(|w| w.read(cx).can_retry()) => {
+                lang.label("Retry save", "저장 다시 시도")
+            }
+            Act::Save => lang.label("Save both documents", "두 문서 저장"),
+            Act::Close => lang.label("Close", "닫기"),
+        }
+    }
+    /// Whether `act` belongs on the step on screen.
+    fn act_shown(&self, act: Act) -> bool {
+        match act {
+            Act::Discover => self.step == SetupStep::Address,
+            Act::Apply | Act::Save => self.step == SetupStep::Role,
+            Act::Back | Act::Next | Act::Close => true,
+        }
+    }
+    fn field_element(&self, field: SetupField) -> AnyElement {
+        let input = &self.inputs[field as usize];
+        match &input.pick {
+            Some(pick) => pick.combo.clone().into_any_element(),
+            None => input.input.clone().into_any_element(),
+        }
+    }
+}
+/// A trial of one device and one placeholder role: the writer's composition checks a step's
+/// choices with the same rules it writes by; nothing of the trial is kept.
+fn trial(device: SetupDevice, role: Name, kind: TypeId) -> BenchSetup {
+    BenchSetup {
+        dut: role.clone(),
+        bench: role.clone(),
+        roles: vec![SetupRole {
+            role,
+            kind,
+            device: device.name.clone(),
+            route: vec![],
+            needs: vec![],
+            safe: None,
+            limits: vec![],
+            feeds: None,
+            switches: None,
+            rail: None,
+        }],
+        devices: vec![device],
+    }
 }
 impl Render for BenchSetupWizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.look.read(cx).snapshot().language;
+        let lang = self.lang(cx);
         let mut root = div()
             .id("bench-setup-form")
             .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
@@ -930,81 +1505,100 @@ impl Render for BenchSetupWizard {
             .flex()
             .flex_col()
             .child(lang.label("Bench setup", "벤치 설정"));
-        for m in self.menus.iter().flatten() {
-            root = root.child(m.clone());
-        }
-        for (key, label) in Field::fields(lang) {
-            if matches!(key, Field::Tcp) && self.selection.transport.as_deref() != Some("tcp") {
-                continue;
-            }
-            root = root.child(label).child(self.inputs[key as usize].clone());
-        }
-        let mut buttons = div().flex();
-        for (i, (id, label)) in [
-            (
-                "setup-discover",
-                lang.label("Discover addresses", "주소 탐색"),
-            ),
-            ("setup-add", lang.label("Apply role", "역할 적용")),
-            (
-                "setup-save",
-                if self.writer.as_ref().is_some_and(|w| w.read(cx).can_retry()) {
-                    lang.label("Retry save", "저장 다시 시도")
-                } else {
-                    lang.label("Save both documents", "두 문서 저장")
-                },
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        let mut strip = div().flex().flex_wrap();
+        for (i, step) in SetupStep::ALL.into_iter().enumerate() {
             let this = cx.weak_entity();
-            buttons = buttons.child(
-                Button::new(id, label, &self.focus[i], self.look.clone())
-                    .disabled(
-                        self.writer
-                            .as_ref()
-                            .is_some_and(|w| i != 2 || !w.read(cx).can_retry()),
-                    )
-                    .on_activate(move |_, cx| {
-                        let _ = this.update(cx, |s, cx| {
-                            let result = match i {
-                                0 => s.discover(cx),
-                                1 => s.add(cx),
-                                _ => match &s.writer {
-                                    Some(w) => {
-                                        w.update(cx, |w, cx| w.begin(cx));
-                                        Ok(())
-                                    }
-                                    None => s.save(cx),
-                                },
-                            };
-                            if let Err(e) = result {
-                                s.status = e.into();
-                            }
-                            cx.notify();
-                        });
-                    }),
+            let reason = (step > self.step).then(|| {
+                SharedString::from(lang.label(
+                    "Unavailable (finish the steps before it first)",
+                    "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
+                ))
+            });
+            strip = strip.child(
+                Button::new(
+                    SharedString::from(format!("setup-step-{}", i + 1)),
+                    format!("{} {}", i + 1, step.title(lang)),
+                    &self.step_focus[i],
+                    self.look.clone(),
+                )
+                .selected(step == self.step)
+                .unavailable(reason)
+                .on_activate(move |window, cx| {
+                    let _ = this.update(cx, |w, cx| w.back_to(step, window, cx));
+                }),
             );
         }
-        let view = cx.weak_entity();
-        buttons = buttons.child(
-            Button::new(
-                "setup-cancel",
-                lang.label("Close", "닫기"),
-                &self.focus[3],
-                self.look.clone(),
-            )
-            .on_activate(move |_, cx| {
-                let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
-            }),
-        );
+        root = root.child(strip);
+        for field in SetupField::ALL
+            .into_iter()
+            .filter(|f| f.step() == self.step)
+        {
+            root = root
+                .child(hbs_ui::painted_text(SharedString::from(field.label(lang))))
+                .child(self.field_element(field));
+        }
+        if self.step == SetupStep::Address {
+            root = root.child(lang.label(
+                "A TCP address is typed: tcp:<host>:<port>",
+                "TCP 주소는 직접 적음: tcp:<호스트>:<포트>",
+            ));
+        }
+        let mut buttons = div().flex().flex_wrap();
+        for (i, act) in ACTS.into_iter().enumerate() {
+            if !self.act_shown(act) {
+                continue;
+            }
+            let this = cx.weak_entity();
+            let reason = self.act_reason(act, cx).map(|reason| {
+                SharedString::from(hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({reason})",
+                    "쓸 수 없음({reason})"
+                ))
+            });
+            buttons = buttons.child(
+                Button::new(
+                    match act {
+                        Act::Back => "setup-back",
+                        Act::Next => "setup-next",
+                        Act::Discover => "setup-discover",
+                        Act::Apply => "setup-add",
+                        Act::Save => "setup-save",
+                        Act::Close => "setup-cancel",
+                    },
+                    self.act_label(act, cx),
+                    &self.focus[i],
+                    self.look.clone(),
+                )
+                .unavailable(reason)
+                .on_activate(move |window, cx| {
+                    let _ = this.update(cx, |w, cx| {
+                        // A press of a button that cannot act says why (FR-UXA-18).
+                        if let Some(reason) = w.act_reason(act, cx) {
+                            let lang = w.lang(cx);
+                            w.status = hbs_ui::ui_format!(
+                                lang,
+                                "Unavailable ({reason})",
+                                "쓸 수 없음({reason})"
+                            )
+                            .into();
+                            cx.notify();
+                            return;
+                        }
+                        w.act(act, window, cx)
+                    });
+                }),
+            );
+        }
         root.child(buttons)
             .child(self.added.clone())
             .child(hbs_ui::painted_text(self.status.clone()))
     }
 }
 
-#[cfg(all(test, feature = "fixtures"))]
+// Two attributes rather than `cfg(all(..))`: clippy's `allow-unwrap-in-tests` knows a test module
+// by `cfg(test)` itself, and the module's helpers unwrap as its tests do.
+#[cfg(test)]
+#[cfg(feature = "fixtures")]
 #[path = "../tests/setup/mod.rs"]
 mod tests;
