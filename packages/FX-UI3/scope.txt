@@ -9,6 +9,7 @@ path crates/hbs_shell/**
 path crates/hbs_workspace/**
 path crates/hbs_view_source/**
 path crates/hbs_view_problems/**
+path crates/hbs_view_monitor/**
 path crates/hbstudio/src/assembly_register.rs
 path crates/hbstudio/src/assembly_assist.rs
 path crates/hbstudio/src/assembly_assist_review.rs
@@ -24,5 +25,6 @@ path docs/interfaces/hbs_shell.md
 path docs/interfaces/hbs_workspace.md
 path docs/interfaces/hbs_view_source.md
 path docs/interfaces/hbs_view_problems.md
+path docs/interfaces/hbs_view_monitor.md
 path docs/interfaces/hbstudio.md
 crate hbstudio
