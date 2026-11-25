@@ -19,21 +19,30 @@
 //! plan 9: S1-11 F5). An event reading is observed only where the design lets it be: by a
 //! window's `expect` or `never`, a `let` in a window, a `watch never` (E9, design 6.6); the
 //! planner refuses the other places, and a plan that holds one does not fit. A derived reading
-//! (`console.number`) is computed by an extractor the description document does not define: a
-//! plan that observes one fits when its line names the declared reading, and this engine does
-//! not run it (`Unsupported` with `DerivedReading`, section 3 and decision 47's C8). Nor does it
-//! run a role whose type breaks the rule of safe verbs (`hbs_catalog::safe_verb_faults`, the
-//! decoder's rule, `SafeVerbRule`), or a `start` with arguments (`StartArguments`, bundle B's
-//! named limit 7).
+//! (`console.number`) is computed by its extractor (`hbs_catalog::extract`, section 3.1): a plan
+//! that observes one fits when its line names the declared reading and gives the extractor's
+//! inputs known values (a pattern the extractor reads, a unit); a derived reading whose
+//! declaration the extractor cannot read is not run (`Unsupported` with `DerivedReading`). Nor
+//! does the engine run a role whose type breaks the rule of safe verbs
+//! (`hbs_catalog::safe_verb_faults`, the decoder's rule, `SafeVerbRule`), or a `start` with
+//! arguments (`StartArguments`, bundle B's named limit 7).
+//!
+//! Only what the run applies is looked at (FR judgment 96, FR-ALL-06, section 3.1): the tests
+//! the selection chose that are not skipped (`duts`, `needs`: a skipped test has no nodes), and
+//! the file `setup` and `teardown` of a file with such a test. A test the selection left out
+//! holds nothing that stops the run of the chosen ones, a form this version does not know
+//! included. The roles of the plan are fitted all, as the `uses` lines bind them, and the rule
+//! of safe verbs is held for each of them: it is about a role's type, not about a line.
 
 use hbs_bench::DutProfile;
+use hbs_catalog::extract::{NumberPattern, PATTERN, UNIT, number_source};
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup, safe_verb_faults};
 use hbs_plan::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
     PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
     identity_check, needs_identity,
 };
-use hbs_schema::{Name, UnitTable};
+use hbs_schema::{Name, UnitTable, Value};
 use hbs_script::{Condition, Operand};
 
 use crate::engine::{EngineError, UnsupportedCause};
@@ -99,23 +108,25 @@ impl Use<'_> {
     }
 }
 
-/// The fit of `plan`. First the forms: `UnexpectedInput` for a plan that holds a form this
-/// version does not know (it names no role). Then the fit: `ContextMismatch` for the role of the
-/// first line that observes an event reading where the design does not let it,
-/// `UnexpectedInput` for a plan whose line that reads over time reads a `$name` or a `call`
-/// (FR judgment D-4), then `ContextMismatch` for the
+/// The fit of `plan`, over the parts the run applies ([`applied`]). First the forms:
+/// `UnexpectedInput` for a plan that holds a form this version does not know (it names no
+/// role). Then the fit: `ContextMismatch` for the role of the first line that observes an event
+/// reading where the design does not let it, `UnexpectedInput` for a plan whose line that reads
+/// over time reads a `$name` or a `call` (FR judgment D-4), then `ContextMismatch` for the
 /// first role, in plan order, with a problem, then for the first line, in plan order, that
 /// names a role the plan does not bind, then for the first `[identify]` condition that does not
-/// bind. Last what this engine does not run: `Unsupported` for the first role, in plan order,
-/// that a line observes a derived reading of (the first such line's reading), whose type breaks
-/// the rule of safe verbs, or that a `start` with arguments names (in that order).
+/// bind. Last what this engine does not run: `Unsupported` for the first role, in
+/// plan order, that a line observes a derived reading of whose declaration the extractor cannot
+/// read (the first such line's reading), whose type breaks the rule of safe verbs, or that a
+/// `start` with arguments names (in that order).
 pub(crate) fn fit(
     runnable: &RunnablePlan,
     registry: &Registry,
     dut: &DutProfile,
 ) -> Result<Fitted, EngineError> {
     let plan = runnable.plan();
-    let uses = uses(plan);
+    let parts = applied(runnable);
+    let uses = part_uses(&parts);
     if uses.iter().any(|used| matches!(used, Use::Unknown)) {
         return Err(EngineError::UnexpectedInput {
             detail: "the plan holds a form of contract 25 this engine does not know".to_owned(),
@@ -130,10 +141,10 @@ pub(crate) fn fit(
             ));
         }
     }
-    if let Some(role) = misplaced_event(plan) {
+    if let Some(role) = misplaced_event(&parts) {
         return Err(mismatch(role));
     }
-    if unsampled(plan) {
+    if unsampled(&parts) {
         return Err(crate::run::unexpected(
             "a line that reads its source over time reads a $name or a call (FR judgment D-4)",
         ));
@@ -202,16 +213,19 @@ pub(crate) fn bench(registry: &Registry, dut: &DutProfile) -> Result<Fitted, Eng
 }
 
 /// What this engine does not run, for the first role, in plan order, that has one (decision
-/// 47's C8, stage 3's gate item I3 and bundle B's named limit 7): the derived reading the first
-/// line, in plan order, that observes one of the role's derived readings names (the engine has
-/// no extractor); else the verb of the first safe state of the role's type, in declared order,
-/// that breaks the rule of safe verbs (`hbs_catalog::safe_verb_faults`: the type, every
-/// position, not the role's position only, so that a hand-built type the decoder would refuse
-/// is refused here whatever position the role names); else the stream of the first `start`, in
-/// plan order, that gives the stream arguments (the engine sends none).
+/// 47's C8, stage 3's gate item I3 and bundle B's named limit 7): the derived reading the
+/// first line the run applies, in plan order, that observes one of the role's derived readings
+/// names, when the extractor cannot read its declaration
+/// (`hbs_catalog::extract::number_source`: another extractor word, inputs other than `pattern`
+/// and `unit`, a field, a source that is no event reading with a text field); else the verb of
+/// the first safe state of the role's type, in declared order, that breaks the rule of safe
+/// verbs (`hbs_catalog::safe_verb_faults`: the type, every position, not the role's position
+/// only, so that a hand-built type the decoder would refuse is refused here whatever position
+/// the role names); else the stream of the first `start`, in plan order, that gives the stream
+/// arguments (the engine sends none).
 fn unsupported<'r>(
     roles: &'r [RoleFit],
-    uses: &[Use<'r>],
+    uses: &[Use<'_>],
     registry: &Registry,
 ) -> Option<(&'r Name, Name, UnsupportedCause)> {
     roles.iter().find_map(|role| {
@@ -219,16 +233,14 @@ fn unsupported<'r>(
         let derived = uses.iter().find_map(|used| match used {
             Use::Observe(observed) if observed.role == role.role => kind
                 .reading(&observed.reading)
-                .is_some_and(|reading| reading.derived.is_some())
-                .then_some(&observed.reading),
+                .is_some_and(|reading| {
+                    reading.derived.is_some() && number_source(kind, reading).is_none()
+                })
+                .then(|| observed.reading.clone()),
             _ => None,
         });
         if let Some(reading) = derived {
-            return Some((
-                &role.role,
-                reading.clone(),
-                UnsupportedCause::DerivedReading,
-            ));
+            return Some((&role.role, reading, UnsupportedCause::DerivedReading));
         }
         if let Some(fault) = safe_verb_faults(&kind.safe, &kind.verbs).into_iter().next() {
             return Some((&role.role, fault.verb, UnsupportedCause::SafeVerbRule));
@@ -395,7 +407,8 @@ fn invoke_fits(invoke: &hbs_plan::Invoke, kind: &DeviceType, position: Option<&N
 /// of an event reading that is not derived are its filters (E4): each names the field it
 /// narrows. A derived reading (`console.number`, `hbs_catalog.md` 16.4) has no field: the line
 /// reads the reading itself, as the planner names it (its own name), and its arguments are the
-/// extractor's inputs, not filters. It fits so; this engine does not run it ([`unsupported`]).
+/// extractor's inputs, not filters, with values known before the run ([`inputs_fit`]). One whose
+/// declaration the extractor cannot read fits so, and is not run ([`unsupported`]).
 fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
     kind.reading(&observed.reading).is_some_and(|reading| {
         let derived = reading.derived.is_some();
@@ -417,7 +430,37 @@ fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
             && field
             && args_fit(&observed.args, &reading.params)
             && filters
+            && (!derived || inputs_fit(observed, kind, reading))
     })
+}
+
+/// The extractor's inputs of an observed derived reading whose declaration it reads
+/// (`hbs_catalog::extract::number_source`): the planner gives both a value the run knows before
+/// it starts (written, a `$dut.` value, a default), a pattern `NumberPattern::parse` takes and a
+/// unit (section 3.1, `pattern-invalid` of `hbs_plan.md` 4.12). A derived reading whose
+/// declaration the extractor cannot read has no inputs to look at here ([`unsupported`]).
+fn inputs_fit(
+    observed: &ObservedReading,
+    kind: &DeviceType,
+    reading: &hbs_catalog::Reading,
+) -> bool {
+    if number_source(kind, reading).is_none() {
+        return true;
+    }
+    let known = |input: &str| {
+        observed
+            .args
+            .iter()
+            .find(|(name, _)| name.as_str() == input)
+            .and_then(|(_, value)| match value {
+                PlanValue::Literal(value)
+                | PlanValue::Dut { value, .. }
+                | PlanValue::Default(value) => Some(value),
+                _ => None,
+            })
+    };
+    matches!(known(PATTERN), Some(Value::Text(text)) if NumberPattern::parse(text).is_ok())
+        && matches!(known(UNIT), Some(Value::Unit(_)))
 }
 
 /// The role an observation names when it reads an event reading.
@@ -467,31 +510,24 @@ fn misplaced_in_nodes(nodes: &[PlanNode]) -> Option<&Name> {
     })
 }
 
-/// The role of the first line, in plan order, that observes an event reading where the design
-/// does not let it (E9, design 6.6): an `expect` outside a window, a `wait until`, a `let`
-/// outside a window, `always` or `for D` in a window, a `watch always`. The planner refuses
-/// each; a plan that holds one does not fit, and the engine has no path for it.
-fn misplaced_event(plan: &Plan) -> Option<&Name> {
-    plan.scopes().iter().find_map(|scope| {
-        misplaced_in_nodes(&scope.setup)
-            .or_else(|| {
-                plan.tests()
-                    .get(scope.tests.clone())
-                    .unwrap_or(&[])
-                    .iter()
-                    .find_map(|test| {
-                        test.watches
-                            .iter()
-                            .find_map(|watch| {
-                                let role = event_role(&watch.observation.source)?;
-                                (watch.mode != ObserveMode::Never).then_some(role)
-                            })
-                            .or_else(|| misplaced_in_nodes(&test.setup))
-                            .or_else(|| misplaced_in_nodes(&test.body))
-                            .or_else(|| misplaced_in_nodes(&test.teardown))
-                    })
+/// The role of the first line, in plan order, of the parts the run applies that observes an
+/// event reading where the design does not let it (E9, design 6.6): an `expect` outside a
+/// window, a `wait until`, a `let` outside a window, `always` or `for D` in a window, a `watch
+/// always`. The planner refuses each; a plan that holds one does not fit, and the engine has no
+/// path for it.
+fn misplaced_event<'p>(parts: &[Part<'p>]) -> Option<&'p Name> {
+    parts.iter().find_map(|part| match part {
+        Part::Nodes(nodes) => misplaced_in_nodes(nodes),
+        Part::Test(test) => test
+            .watches
+            .iter()
+            .find_map(|watch| {
+                let role = event_role(&watch.observation.source)?;
+                (watch.mode != ObserveMode::Never).then_some(role)
             })
-            .or_else(|| misplaced_in_nodes(&scope.teardown))
+            .or_else(|| misplaced_in_nodes(&test.setup))
+            .or_else(|| misplaced_in_nodes(&test.body))
+            .or_else(|| misplaced_in_nodes(&test.teardown)),
     })
 }
 
@@ -530,27 +566,21 @@ fn unsampled_in_nodes(nodes: &[PlanNode]) -> bool {
     })
 }
 
-/// Whether a line that reads its source over time (a window line, a `wait until`, a `watch`)
-/// reads a `$name` or a `call` (FR judgment D-4). The planner refuses each
-/// (`source-not-sampled`); a plan that holds one does not fit, and the engine has no path for
-/// it.
-fn unsampled(plan: &Plan) -> bool {
-    plan.scopes().iter().any(|scope| {
-        unsampled_in_nodes(&scope.setup)
-            || unsampled_in_nodes(&scope.teardown)
-            || plan
-                .tests()
-                .get(scope.tests.clone())
-                .unwrap_or(&[])
+/// Whether a line of the parts the run applies that reads its source over time (a window line,
+/// a `wait until`, a `watch`) reads a `$name` or a `call` (FR judgment D-4). The planner
+/// refuses each (`source-not-sampled`); a plan that holds one does not fit, and the engine has
+/// no path for it.
+fn unsampled(parts: &[Part<'_>]) -> bool {
+    parts.iter().any(|part| match part {
+        Part::Nodes(nodes) => unsampled_in_nodes(nodes),
+        Part::Test(test) => {
+            test.watches
                 .iter()
-                .any(|test| {
-                    test.watches
-                        .iter()
-                        .any(|watch| not_read(&watch.observation.source))
-                        || unsampled_in_nodes(&test.setup)
-                        || unsampled_in_nodes(&test.body)
-                        || unsampled_in_nodes(&test.teardown)
-                })
+                .any(|watch| not_read(&watch.observation.source))
+                || unsampled_in_nodes(&test.setup)
+                || unsampled_in_nodes(&test.body)
+                || unsampled_in_nodes(&test.teardown)
+        }
     })
 }
 
@@ -748,23 +778,18 @@ fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
     }
 }
 
-/// Every use of a role by the plan's lines, in plan order: per file scope its setup, its tests
-/// (head watches, setup, body, teardown) and its teardown.
-fn uses(plan: &Plan) -> Vec<Use<'_>> {
-    let mut out = Vec::new();
-    for scope in plan.scopes() {
-        node_uses(&scope.setup, &mut out);
-        for test in plan.tests().get(scope.tests.clone()).unwrap_or(&[]) {
-            test_uses(test, &mut out);
-        }
-        node_uses(&scope.teardown, &mut out);
-    }
-    out
+/// A part of the plan a run applies: a file scope's `setup` or `teardown`, or a test.
+enum Part<'p> {
+    Nodes(&'p [PlanNode]),
+    Test(&'p hbs_plan::PlanTest),
 }
 
-/// Uses actually reachable from the selection, including commands in a reading,
-/// a test-head watch or a window and the setup/teardown of each active file.
-pub(crate) fn selected_uses(runnable: &RunnablePlan) -> Vec<Use<'_>> {
+/// The parts of the plan the run applies, in plan order (FR judgment 96, FR-ALL-06): per file
+/// scope with a test the selection chose that is not skipped (`duts`, `needs`), its `setup`,
+/// those tests and its `teardown`. A test the selection left out, a skipped test (it has no
+/// nodes) and the file `setup` and `teardown` of a file without an applied test are not run,
+/// so nothing in them is fitted.
+fn applied(runnable: &RunnablePlan) -> Vec<Part<'_>> {
     let plan = runnable.plan();
     let mut out = Vec::new();
     for scope in plan.scopes() {
@@ -778,14 +803,31 @@ pub(crate) fn selected_uses(runnable: &RunnablePlan) -> Vec<Use<'_>> {
             })
             .peekable();
         if chosen.peek().is_some() {
-            node_uses(&scope.setup, &mut out);
-            for test in chosen {
-                test_uses(test, &mut out);
-            }
-            node_uses(&scope.teardown, &mut out);
+            out.push(Part::Nodes(&scope.setup));
+            out.extend(chosen.map(Part::Test));
+            out.push(Part::Nodes(&scope.teardown));
         }
     }
     out
+}
+
+/// Every use of a role by the lines of `parts`, in plan order: a test's head watches, setup,
+/// body and teardown.
+fn part_uses<'p>(parts: &[Part<'p>]) -> Vec<Use<'p>> {
+    let mut out = Vec::new();
+    for part in parts {
+        match part {
+            Part::Nodes(nodes) => node_uses(nodes, &mut out),
+            Part::Test(test) => test_uses(test, &mut out),
+        }
+    }
+    out
+}
+
+/// Uses actually reachable from the selection, including commands in a reading,
+/// a test-head watch or a window and the setup/teardown of each active file.
+pub(crate) fn selected_uses(runnable: &RunnablePlan) -> Vec<Use<'_>> {
+    part_uses(&applied(runnable))
 }
 
 fn test_uses<'p>(test: &'p hbs_plan::PlanTest, out: &mut Vec<Use<'p>>) {

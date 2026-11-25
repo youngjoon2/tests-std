@@ -50,11 +50,11 @@ pub enum EngineError {
 /// Not `#[non_exhaustive]`, as `EngineError` (C-5): the host's words follow every cause.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnsupportedCause {
-    /// A line observes the derived reading `member` of the role (`Reading::derived`, std's
-    /// `console.number`). Its value is computed from an event reading by an extractor whose
-    /// rules (the pattern, the number taken, the unit, the answer to a line that does not match)
-    /// the description document does not give, so this engine reads no derived reading and
-    /// invents none (decision 47's C8).
+    /// A line observes the derived reading `member` of the role (`Reading::derived`) whose
+    /// declaration the extractor cannot read (`hbs_catalog::extract::number_source`: another
+    /// extractor word, inputs other than `pattern` and `unit`, a field, a source without a text
+    /// field). The engine invents no value for it (decision 47's C8). A derived reading the
+    /// extractor reads (std's `console.number`) is run (description document, section 3.1).
     DerivedReading,
     /// The role's type breaks the rule of safe verbs (`hbs_catalog::safe_verb_faults`, the one
     /// function the type decoder holds too, `hbs_catalog.md` 26.1, ADR 0032 F): a safe state of

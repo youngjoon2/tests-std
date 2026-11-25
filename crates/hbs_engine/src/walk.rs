@@ -41,7 +41,7 @@ use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refus
 use crate::judge::{self, Against, Judgement, Kind, Line, Sampled, Span, Valued};
 use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
 use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, unexpected};
-use crate::stream::{EventKind, EventLine, Outcome, Subscribed, Subscription};
+use crate::stream::{Derive, EventKind, EventLine, Outcome, Subscribed, Subscription};
 use crate::value::{self, Filled, Slot, Test, Unfilled};
 
 // ----- what the run holds -----
@@ -352,9 +352,13 @@ impl Arming {
         for line in lines.iter().filter(|line| line.unfilled.is_none()) {
             let known = needs
                 .iter()
-                .any(|(role, reading, _)| *role == line.role && *reading == line.reading);
+                .any(|(role, reading, _)| *role == line.role && *reading == *line.subscribes());
             if !known {
-                needs.push((line.role.clone(), line.reading.clone(), line.step.clone()));
+                needs.push((
+                    line.role.clone(),
+                    line.subscribes().clone(),
+                    line.step.clone(),
+                ));
             }
         }
         Arming {
@@ -1937,8 +1941,8 @@ fn event_line(
     reading: &ObservedReading,
     test: Option<&PlanTestExpr>,
 ) -> Result<EventLine, EngineError> {
-    let declared = cx
-        .kind(&reading.role)?
+    let kind = cx.kind(&reading.role)?;
+    let declared = kind
         .reading(&reading.reading)
         .ok_or_else(|| mismatch(&reading.role))?;
     let not_known = not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
@@ -1954,6 +1958,19 @@ fn event_line(
     let (resolved_test, weak, args, unfilled) = match resolved {
         Ok((test, weak, args)) => (test, weak, args, None),
         Err(why) => (Test::Occurs, None, Vec::new(), Some(why)),
+    };
+    // A derived reading's arguments are its extractor's inputs, not filters (section 3.1).
+    // The fit held them: a pattern the extractor reads and a unit.
+    let derive = match (&declared.derived, &unfilled) {
+        (Some(_), None) => {
+            Some(derive(kind, declared, &args).ok_or_else(|| mismatch(&reading.role))?)
+        }
+        _ => None,
+    };
+    let args = if declared.derived.is_some() {
+        Vec::new()
+    } else {
+        args
     };
     let mut filters = Vec::with_capacity(args.len());
     for (name, value) in args {
@@ -1980,9 +1997,42 @@ fn event_line(
         shape.notes,
         shape.place,
     );
+    let line = match derive {
+        Some(derive) => line.derived(derive),
+        None => line,
+    };
     Ok(match unfilled {
         Some(why) => line.unfilled(why),
         None => line,
+    })
+}
+
+/// How the line of the derived reading `declared` of `kind` takes its items (section 3.1): the
+/// source the extractor reads (`hbs_catalog::extract::number_source`) and the line's inputs,
+/// a pattern it reads and a unit. `None` when either is missing.
+fn derive(
+    kind: &hbs_catalog::DeviceType,
+    declared: &hbs_catalog::Reading,
+    args: &[(Name, Value)],
+) -> Option<Derive> {
+    use hbs_catalog::extract::{NumberPattern, PATTERN, UNIT, number_source};
+    let source = number_source(kind, declared)?;
+    let input = |wanted: &str| {
+        args.iter()
+            .find(|(name, _)| name.as_str() == wanted)
+            .map(|(_, value)| value)
+    };
+    let Some(Value::Text(pattern)) = input(PATTERN) else {
+        return None;
+    };
+    let Some(Value::Unit(unit)) = input(UNIT) else {
+        return None;
+    };
+    Some(Derive {
+        from: source.from.name.clone(),
+        field: source.field.name.clone(),
+        pattern: NumberPattern::parse(pattern).ok()?,
+        unit: unit.clone(),
     })
 }
 
@@ -2168,11 +2218,9 @@ fn arming_step(
             return Err(lost_place());
         }
         let done = subscription.done();
-        for line in arming
-            .lines
-            .iter_mut()
-            .filter(|line| line.unfilled.is_none() && line.role == role && line.reading == reading)
-        {
+        for line in arming.lines.iter_mut().filter(|line| {
+            line.unfilled.is_none() && line.role == role && *line.subscribes() == reading
+        }) {
             line.subscribed(index, done);
         }
         arming.next += 1;
