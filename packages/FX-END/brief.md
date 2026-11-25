@@ -51,6 +51,7 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
 4. **낡은 문장(FX-SIMCMD 요청 1).** `hbs_engine.md` 「시뮬레이션 세션의 `host_only` 코드 명령」의 호스트 항목("범위 밖이라 아직 없다 … `code-host-unavailable`")을 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절을 가리키게 고친다. `fixtures/README.md`에 `s8/multi_profile`과 `s9/sim_command` 행을 더한다.
 5. **고정 어휘(6c·6e).** 명령줄은 끝 상태와 사전 점검 거부를 ux 3절의 고정 어휘로 보이고, 철자를 함께 적는다.
 6. **벤치 사건 증거의 이른 쪽.** 벤치에서 지연 없는 창의 항목 증거의 이른 쪽은 엔진이 동작을 보낸 순간이다(FX-ENG2의 `counted_from_send`). 보낸 뒤에 받은 항목만 그 창의 증거다. 보내기 전에 받은 항목은 지금처럼 다룬다. `hbs_engine.md` 16.4를 고치고, FX-BENCH의 `fx_bench::an_event_that_decides_the_window_ends_it_on_a_bench` 기대(판정 불가)를 통과로 바꾼다.
+7. **걸린 교환이 없을 때의 스트림(FX-BENCH 수정 회차의 남은 것 2).** 걸린 교환이 없을 때(`pending`이 `Nothing`, 예: 권한 대기) 온 `Stream`이 엔진 오류(`run.rs`의 `lost_place`)로 실행을 끝낸다. 벤치에서는 스트림 메시지가 언제든 온다. 엔진은 그 메시지를 오류로 끝내지 않는다. 그 항목은 기록에 남고, 줄 판정 규칙대로 다룬다. 조용히 버리지 않는다. 재생하는 벤치 호스트로 재현한다.
 
 ## 범위
 
