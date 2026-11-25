@@ -1876,7 +1876,7 @@ impl Tree {
     없는 깊이 0 행의 `left`, 잎의 `right`. 선택이 없으면 `right`, `left`, `enter`, `space`를 소비하지
     않는다.
   - 두 번 누르기는 펼칠 수 있는 행에서도 `Activated`다.
-  - 1단계의 트리에는 스크롤 막대가 없다. `pageup`과 `pagedown`은 언제나 받는다(46.17과 같다).
+  - 트리에는 늘 세로 스크롤 막대가 있다(키트의 `Scrollbar`, 꾸러미 FX-UI1b, FR-UXA-23). `pageup`과 `pagedown`은 언제나 받는다(46.17과 같다).
 - 부품은 사건만 알린다. 누르기나 `space`가 무엇을 여는지(Zed의 프로젝트 패널은 한 번 누르기와
   `space`에 미리보기를 연다, 참고서 §9.5)는 탐색 화면이 자기 참고서 절과 함께 정한다.
 - 기록(`frame()`)은 만든 행 수, 그린 행마다 번호·깊이·펼침·선택·결함, 보이는 영역, 빈 상태다. 걸린
@@ -2853,3 +2853,17 @@ pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 - **그린 글의 선택자.** 키트가 그리는 고정 문구, 툴팁의 글, 글 단추(아이콘만 있는 단추는 빼고), 비어 있는 입력 칸의 자리 문구, 고르기 목록의 행과 이유는 `text_selector(글)`을 디버그 선택자로 단다. 창 없는 시험은 `debug_bounds`로 그 글이 마지막 프레임에 그려졌는지 읽는다. 상태 표(`StatusLabel`)는 지금처럼 `status:{아이콘}:{글}`이다. 탭은 `tab:{라벨}`, 탭의 닫기 표시는 `tab-close:{라벨}`을 단다.
 - **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, `PickerError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다. 한국어를 고르던 이들의 `Display`(그래서 `std::error::Error`도)와 `debug_display::manual_outcome(word)`를 지웠다(S7-LANG4): 기본 언어는 없고 부르는 쪽이 `manual_outcome_in(언어, word)`처럼 창의 언어를 준다. 트리의 걸린 행이 그리는 결함의 글도 창의 언어다. 견본 창(`examples/gallery`)은 제품 화면이 아니고 자기 글이 한국어라 `PAGE_LANGUAGE`(한국어)를 이름 붙여 준다.
 - **고정 어휘.** 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절에 든 것(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)이 선언된 짝과 같은지는 `hbstudio`의 시험이 본다.
+
+## 꾸러미 FX-UI1b (물결 2): 키트 몫
+
+판정 96과 99의 작성 화면 지적 가운데 키트가 맡은 것이다. 시험은 `tests/tree/fx_ui1b.rs`, `tests/decorations/mod.rs`, `tests/editor/frame.rs`, 각 모듈의 단위 시험이다.
+
+- **트리 행의 폭**(FR-UXA-22). 보조 글이 있으면 이름 칸이 먼저 폭을 갖는다: 이름은 줄지 않고 행 폭의 60%(`LABEL_SHARE`)까지 쓰고, 보조 글은 남은 폭에서 끝을 줄이며 툴팁에 전문을 둔다. 보조 글이 없으면 이름이 남은 폭을 다 쓴다. 선택자는 `tree-label-{index}`, `tree-detail-{index}`다. `row_text(row)`는 행의 글 `{이름} · {보조 글}`이다.
+- **트리의 스크롤 막대**(FR-UXA-23). 위 46.18의 줄. 막대는 목록의 것과 같은 `Scrollbar`다.
+- **고른 행의 복사**(FR-UXB-13의 키트 몫). 트리에서 `ctrl-c`는 고른 행의 `row_text`를 클립보드에 쓴다. 목록은 주인이 `set_copy_text(|index| …)`로 행의 글을 주면 `ctrl-c`가 그 글을 쓴다. 주지 않은 목록은 `ctrl-c`를 받지 않는다. 결과·대화·팩 상세의 행이 무엇을 복사하는지는 그 뷰의 몫이다(FX-UI2b).
+- **쓸 수 없는 단추**(FR-UXA-18). `Button::unavailable(Option<SharedString>)`: `Some(이유)`면 단추를 꺼진 모양으로 그리고 툴팁을 `{라벨} · {이유}`로 한다. 누르기와 Enter는 여전히 주인을 부른다: 이유를 알리는 것은 주인이다(`ux.md` 3의 "이유와 함께 꺼 둔다"와 알림). 선택자 `{id}-unavailable:{이유}`. `disabled(true)`는 그대로 누르기를 받지 않는다. `StatusTone`은 `PartialEq`, `Eq`다.
+- **키의 글**(FR-UXA-27). `key_label(keystroke) -> String`: gpui의 키 글(`ctrl-shift-f5`)을 사람의 글(`Ctrl+Shift+F5`)로 바꾼다. 수식 키와 키는 첫 글자를 대문자로(`PageDown`, `Enter`), 기능 키는 모두 대문자로(`F5`) 쓰고 `+`로 잇는다. 키 여럿의 묶음은 빈칸을 지킨다. 글을 검사하지 않는다: gpui가 모르는 키는 받은 그대로다.
+- **메뉴와 고르기 목록.** `MenuEntry::disabled_in(english, korean)`은 두 언어의 이유로 끈 항목이다. `MenuEntry::is_enabled()`, `Menu::entries()`, `Picker::items()`는 시험과 조립이 읽는 자리다.
+- **gutter 표시의 이동**(FR-UXA-31). 편집기가 글을 받으면(`take_source`) 중단점과 멈춘 자리의 표시를 편집만큼 옮긴다: 편집 위의 줄은 그대로, 편집 아래의 줄은 줄 수의 차이만큼 옮기고, 편집이 시작한 줄은 표시를 지키며, 편집이 지운 줄 안의 표시는 버린다. 옮김을 알 수 없는 받기(차이 없음)는 표시를 지운다. 다음 배경 계산이 정확한 표시를 다시 준다.
+- **메시지 띠**(FR-UXA-32). 캐럿 아래 진단이 둘 이상이면 띠는 첫 진단을 보이고 그 아래 행 `editor-mark-others`에 `외 진단 {n}건`(`{n} more diagnostics here`)을 보인다. 그 행의 툴팁에 나머지 진단의 글이 있다. 네 줄(`MARK_MESSAGE_LINES_MAX`)을 넘는 메시지의 `외 {n}줄`에는 툴팁으로 전문이 있다. `MarkMessageFrame.others`가 나머지 수다.
+- **편집기 거절의 글**(FR-UXA-34). `EditorError::Stale`은 `글이 그사이 바뀌어 아무것도 바꾸지 않았습니다`(`The text changed before this was done; nothing changed`), `Refused`는 `문서가 이 편집을 받지 않았습니다`(`The document did not take the edit`)다. 거절의 까닭은 받는 쪽이 붙인다(`hbs_view_source.md`의 FX-UI1b 절).

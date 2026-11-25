@@ -491,6 +491,9 @@ impl OutlineView {
 | `FixRefused(NotOfThisDocument)` | `빠른 수정: 쓸 수 없음(이 문서의 진단이 아님)` | [출발점] |
 | `FixRefused(NoFix)` | `빠른 수정: 쓸 수 없음(수정 없음)` | [출발점]. `NoFix`는 알림이 되지 않는다(9.6) |
 | `FixStale` | `빠른 수정: 쓸 수 없음(분석이 낡음)` | [출발점] |
+| `NoCompletions` | `완성: 후보 없음` | 꾸러미 FX-UI1b(FR-UXA-52). 명시적 요청에만 |
+| `CompletionUnavailable(Ambiguous(e))` | `완성: 쓸 수 없음({e의 글})` | 꾸러미 FX-UI1b(FR-UXA-28). 글은 `hbs_workspace::reach_error_text_in` |
+| `no_layer_text_in` | `검사: 쓸 수 없음(이 파일 종류에는 없음)` | 꾸러미 FX-UI1b(FR-UXA-30) |
 
 ### 9.10 보장, 호출자의 의무, 가정하면 안 되는 것 (2부)
 
@@ -736,3 +739,15 @@ S3-G5a는 외부 선택을 받으면 그 문서의 현재 줄 id를 찾아 들�
 ## 7단계 · 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
 뷰의 글은 그리는 창의 언어로 짓는다. 한국어를 고르던 언어 없는 함수(`strip_items`, `layer_name`, `layer_reason_text`, `count_text`, `unavailable_text`, `stale_text`, `pack_state_word`, `pack_note_text`, `item_note`, `unsaved_inputs_text`, `severity_label`, `quick_fix_title`, `finding_mark`, `completion_menu_item`, `quick_fix_menu_item`, `outline_rows`)와 `SourceViewError`, `SourceNotice`, `CompletionUnavailable`의 한국어 `Display`(그래서 `SourceViewError`의 `std::error::Error`도)를 지웠다. 공개 표면은 `_in(UiLanguage, …)` 짝이고, 9절과 9.9절의 표와 문구는 그 한국어 판이다. 이 단계 앞의 기록(된 일의 표, 묻는 것)은 그때의 이름을 그대로 둔다. `layer_reason_text_in(UiLanguage, reason)`은 `hbs_workspace::layer_reason_text_in`을 창의 언어로 부른다. 개요 패널의 트리 거절(`OutlineEvent::Refused`)도 그 창의 언어로 짓는다.
+
+## 꾸러미 FX-UI1b (물결 2)
+
+시험은 `tests/part2/fx_ui1b.rs`, `tests/surface/part2.rs`, `tests/part2/strip.rs`, `tests/part2/completion.rs`, `tests/part1/{editing,notices,outside}.rs`, `hbstudio`의 `fx_ui1b::views`다.
+
+- **진단 띠의 0**(FR-UXA-30). 이 파일 종류에 없는 층(`NotThisKind`)은 띠에서 빠진다. 적용되는 층이 모두 돌았으면 수가 0이어도 수를 보인다. 어느 층도 적용되지 않는 파일은 `검사: 쓸 수 없음(이 파일 종류에는 없음)` 항목 하나다(전에는 세 층의 같은 이유가 나란히 섰다).
+- **층 이유의 원인**(FR-UXA-44). 9.9의 표. 프로필의 이유는 ` · {원인}`을 단다: `layer_reason_text_in(언어, 이유)`는 `hbs_workspace::layer_reason_with_cause_in`을 부른다(`hbs_workspace.md`의 FX-UI1b 절).
+- **명시적 완성의 신호**(FR-UXA-28, FR-UXA-52). 명시적 요청(`ShowCompletions`, Ctrl+Space)에 항목이 없으면, 목록에 이유(`problem`)가 있을 때 `CompletionUnavailable(Ambiguous(이유))`, 없을 때 `NoCompletions`를 알린다. 친 글자의 요청은 전처럼 말이 없다(`ux.md` 4.8).
+- **다른 문맥의 목록**(GEN-X-06). 완성 목록은 문서 판, 레지스트리, 위젯 세대와 함께 문맥 세대(`CompletionList.context`)가 지금 것일 때만 보인다. 보인 메뉴에서 고를 때도 문맥 세대를 다시 보고, 바뀌었으면 메뉴를 닫고 아무것도 넣지 않는다.
+- **편집 거절의 까닭**(FR-UXA-34). 문서 서비스가 편집을 거절하면 알림은 그 까닭(`EditRefused(EditFailure)`)이다. 전에는 안전 잠금만 까닭을 달고 나머지는 `Rejected(Refused)`였다.
+- **중단점의 메모**(FR-UXA-24, FR-UXA-25). 진단 띠 끝의 중단점 메모는 경고 아이콘의 `StatusLabel`이고, 창의 언어가 바뀌면 다시 짓는다.
+- **변환 보기의 거절 줄**(FR-UXA-57). `TestFormatView`는 거절 행을 누르면(트리의 `Activated`) `TestFormatEvent::GoToLine(줄)`을 낸다. 조립은 원문 보기로 바꾸고 캐럿을 그 줄로 옮긴다. `tree()`(기능 `fixtures`)는 시험이 행을 누르는 자리다.

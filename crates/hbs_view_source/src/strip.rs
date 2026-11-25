@@ -198,7 +198,8 @@ pub fn layer_name_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> &'static st
 /// 아님` (package S2-RF-G). A reason this version does not know, a profile problem of one
 /// included, is `이 버전이 모르는 값 {Debug}` with the reason's `Debug`.
 pub fn layer_reason_text_in(lang: hbs_ui::UiLanguage, reason: &LayerReason) -> String {
-    hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
+    // With the cause of a profile that could not be used (FR-UXA-44).
+    hbs_workspace::layer_reason_with_cause_in(reason, crate::model_language(lang))
 }
 
 /// `{word} {count}`: the count of findings of `severity` (`ux.md` 3, the axis "진단").

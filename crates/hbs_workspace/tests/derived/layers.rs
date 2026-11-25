@@ -378,7 +378,9 @@ fn bench_reason_text(
     language: hbs_schema::language::Language,
 ) -> String {
     match &analysis.layers[CheckLayer::Bench.index()] {
-        LayerState::Unavailable(reason) => hbs_workspace::layer_reason_text_in(reason, language),
+        LayerState::Unavailable(reason) => {
+            hbs_workspace::layer_reason_with_cause_in(reason, language)
+        }
         LayerState::Done => panic!("the bench layer ran"),
     }
 }

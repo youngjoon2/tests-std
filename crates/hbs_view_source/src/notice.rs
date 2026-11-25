@@ -113,7 +113,7 @@ impl CompletionUnavailable {
         match self {
             Self::NoAnalysis => lang.label("Analysis is not connected", NO_ANALYSIS).into(),
             Self::Refused(AnalysisError::Unavailable(reason)) => {
-                hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
+                hbs_workspace::layer_reason_with_cause_in(reason, crate::model_language(lang))
             }
             Self::Refused(AnalysisError::StaleBase { .. }) => {
                 lang.label("Text changed", COMPLETION_STALE_BASE).into()

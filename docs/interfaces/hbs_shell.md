@@ -1964,3 +1964,14 @@ TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in�
 ## 7단계 · 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
 셸의 글은 부르는 쪽이 창의 언어를 준다. 한국어를 고르던 `Region::label()`, `unsaved_confirm_message(title)`, `close_window_message(titles)`와 `ShellError`, `TabError`, `LayoutTextError`의 한국어 `Display`(그래서 `std::error::Error`도)를 지웠다. 남는 것은 `Region::label_in(언어)`, `unsaved_confirm_message_in(언어, title)`, `close_window_message_in(titles, 언어)`, 각 오류의 `text_in(언어)`다. 이 문서의 표가 적은 글은 한국어 판이고 영어 판은 코드의 짝이다. 셸 안에서 그 오류의 글을 쓰던 자리는 모두 불변식이 깨질 때의 `panic!`이었고 `Debug`로 적는다.
+
+## 꾸러미 FX-UI1b (물결 2)
+
+시험은 `tests/fx_ui1b/mod.rs`와 `src/shell_tests.rs`의 `tab_goes_through_the_status_bar_in_its_drawn_order`다.
+
+- **팔레트 줄의 키**(FR-UXA-27, FR-ALL-22, FR-UXB-29). 줄은 명령의 키를 `key_label`의 글로 보인다. 등록자가 `Command::key(keystroke)`로 준 키가 먼저이고, 없으면 셸이 묶은 키(설정 열기, 파일 찾기, 실행 시작·정지·마지막 실행 다시, 문제 보기, 검토의 변경 열기, 테스트 형식 전환, 디버그 여섯, 탭 넷)다. 디버그 명령은 지금 포커스의 문맥으로 묶인 키다(전과 같다). 꺼진 줄에도 키가 보인다.
+- **앱 메뉴의 쓸 수 없는 항목**(FR-UXA-18). `Registry::add_command_menu(english, korean, command, callback)`은 명령을 단 메뉴 항목이다. 메뉴를 열 때와 탭이 바뀌거나 닫힐 때 셸은 그 명령의 가용성을 다시 묻고, 쓸 수 없으면 항목을 `{라벨} — 쓸 수 없음({이유})`(`{label} — Unavailable ({reason})`)로 끈다. 키는 꺼진 항목을 건너뛴다. `Shell::menu()`는 메뉴 부품이다. 셸 자신의 `저장` 항목도 같다.
+- **상태 표시줄의 Tab 차례**(FR-UXA-35). 영역 단추, 안전 단추, 선택 단추(DUT·벤치·대상), 등록 항목의 Tab 차례가 그린 차례와 같다(왼쪽에서 오른쪽).
+- **벤치 상태의 라벨**(FR-UXA-24, FR-UXB-10의 셸 몫). 벤치 상태 글은 `StatusLabel`이다. 아이콘과 색조는 `set_bench_status_style(BenchStatusStyle { icon, tone })`로 조립이 준다(기본은 `Info`). 글은 전처럼 `set_bench_status`다.
+- **안전 단추의 이유**(FX-UI2 요청 4, FR-UXB-5의 남은 몫). `set_safety_unavailable(Option<SharedString>)`: 안전 요청을 보낼 수 없으면 [안전 상태로]를 꺼진 모양과 이유(`Button::unavailable`)로 그린다. 누르면 전처럼 명령이 돌아 FX-UI2의 알림이 뜬다.
+- **창 제목**(FR-UXA-40). `APP_NAME = "hbstudio"`. `window_title()`은 제목이 없으면 `hbstudio`, 있으면 `{제목} — hbstudio`이고, 셸은 그 글을 OS 창 제목에도 준다. 앱이 그린 제목줄도 제목이 없으면 `hbstudio`다.

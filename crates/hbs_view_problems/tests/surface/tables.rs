@@ -98,7 +98,7 @@ fn each_label_and_reason_has_its_contract_source() {
         else {
             panic!("fixture layer")
         };
-        let text = layer_reason_text_in(reason, hbs_workspace::Language::Korean);
+        let text = hbs_workspace::layer_reason_with_cause_in(reason, hbs_workspace::Language::Korean);
         assert!(
             text.starts_with(expected) && text.contains("운영체제 원문"),
             "{text}"
@@ -110,7 +110,8 @@ fn each_label_and_reason_has_its_contract_source() {
     else {
         panic!("fixture layer")
     };
-    let english = hbs_workspace::layer_reason_text_in(reason, hbs_workspace::Language::English);
+    let english =
+        hbs_workspace::layer_reason_with_cause_in(reason, hbs_workspace::Language::English);
     assert!(
         english.starts_with("Could not read profile: ecu_b · ") && english.contains("OS message"),
         "{english}"

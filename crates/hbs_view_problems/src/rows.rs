@@ -251,7 +251,8 @@ fn layer_text(
                 lang,
                 "{label}: Unavailable ({}){stale}",
                 "{label}: 쓸 수 없음({}){stale}",
-                hbs_workspace::layer_reason_text_in(
+                // With the cause of a profile that could not be used (FR-UXA-44).
+                hbs_workspace::layer_reason_with_cause_in(
                     reason,
                     match lang {
                         hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,

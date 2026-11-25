@@ -1344,28 +1344,21 @@ pub fn layer_reason_text_in(
         LayerReason::NoDutProfile => {
             label("No DUT profile selected", "DUT 프로필을 고르지 않음").into()
         }
-        // The cause goes with the words, so that the file and the line are on screen without
-        // opening the profile (FR-UXA-44).
-        LayerReason::DutProfileNotLoaded(problem) => {
-            let words = match problem {
-                ProfileProblem::Chain(_) | ProfileProblem::Findings(_) => {
-                    label("Could not read the DUT profile", "DUT 프로필을 읽지 못함")
-                }
-                ProfileProblem::Procedures(_) => label(
-                    "Could not read the DUT procedure file",
-                    "DUT 절차 파일을 읽지 못함",
-                ),
-            };
-            with_cause(words, profile_problem_cause(problem, language))
-        }
-        LayerReason::ProfileNotLoaded { name, problem } => with_cause(
-            &hbs_schema::human_format!(
-                language,
-                "Could not read profile: {}",
-                "프로필을 읽지 못함: {}",
-                name.as_str()
-            ),
-            profile_problem_cause(problem, language),
+        LayerReason::DutProfileNotLoaded(problem) => match problem {
+            ProfileProblem::Chain(_) | ProfileProblem::Findings(_) => {
+                label("Could not read the DUT profile", "DUT 프로필을 읽지 못함").into()
+            }
+            ProfileProblem::Procedures(_) => label(
+                "Could not read the DUT procedure file",
+                "DUT 절차 파일을 읽지 못함",
+            )
+            .into(),
+        },
+        LayerReason::ProfileNotLoaded { name, .. } => hbs_schema::human_format!(
+            language,
+            "Could not read profile: {}",
+            "프로필을 읽지 못함: {}",
+            name.as_str()
         ),
         LayerReason::PathNotUnicode => label(
             "Could not read imported file: path is not Unicode",
@@ -1381,6 +1374,23 @@ pub fn layer_reason_text_in(
             )
         }
     }
+}
+
+/// `layer_reason_text_in` with what made a profile unusable after ` · ` (FR-UXA-44): the file
+/// and the line are on screen without opening the profile. The views that show the reason of
+/// one document's layer (the source view's strip and completion, the problems panel) use it;
+/// a reason without a cause, or one of another layer, is `layer_reason_text_in`'s words.
+pub fn layer_reason_with_cause_in(
+    reason: &LayerReason,
+    language: hbs_schema::language::Language,
+) -> String {
+    let words = layer_reason_text_in(reason, language);
+    let cause = match reason {
+        LayerReason::DutProfileNotLoaded(problem)
+        | LayerReason::ProfileNotLoaded { problem, .. } => profile_problem_cause(problem, language),
+        _ => None,
+    };
+    with_cause(&words, cause)
 }
 
 /// `words · cause`, or `words` alone without a cause.
