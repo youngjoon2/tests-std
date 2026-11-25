@@ -1,0 +1,24 @@
+# FX-BENCH: the declarations of protection and watchdog, the bench host's time (FR judgment 99, FX-ENG2 requests)
+base PENDING
+path crates/hbs_engine/src/arming.rs
+path crates/hbs_engine/src/guard.rs
+path crates/hbs_engine/src/session.rs
+path crates/hbs_engine/src/walk.rs
+path crates/hbs_engine/src/judge.rs
+path crates/hbs_engine/tests/**
+path crates/hbs_catalog/**
+path crates/hbs_files/**
+path crates/hbs_cli/src/bench/**
+path crates/hbs_cli/tests/bench_run/**
+path crates/hbs_cli/tests/hbs_cli.rs
+path crates/hbs_cli/tests/fx_bench/**
+path packs/std/**
+path fixtures/**
+path docs/interfaces/hbs_engine.md
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/safety-gate.md
+crate hbs_cli
+crate hbs_simhost
+crate hbs_engine_client
