@@ -39,7 +39,7 @@ const HAND: [(FileKind, &[u8]); 5] = [
 
 fn scratch() -> (PathBuf, StoreRoot) {
     let folder = hbs_testkit::scratch_dir("machine-store");
-    let root = match StoreRoot::new(folder.join("저장 자리")) {
+    let root = match StoreRoot::new(folder.join("????먮━")) {
         Ok(root) => root,
         Err(error) => panic!("root: {error:?}"),
     };
@@ -405,7 +405,7 @@ fn the_same_engine_takes_back_its_lock_once_the_recorded_adapters_are_gone() {
         .acquire_device(fixtures::device_key(), again.clone(), &adapter_gone)
         .unwrap();
     assert_eq!(taken.owner, again);
-    assert_eq!(store.device_locks().unwrap(), [taken.clone()]);
+    assert_eq!(store.device_locks().unwrap(), std::slice::from_ref(&taken));
     store.release_device(&taken).unwrap();
     // A lock of the same engine without a recorded adapter cannot show its session ended.
     let mut bare = fixtures::owner();

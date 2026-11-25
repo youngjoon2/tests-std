@@ -435,10 +435,10 @@ fn all_control_bodies_match_independent_hand_bytes() {
             data: ErrorData {
                 kind: Known::Known(ErrorKind::InvalidRequest),
                 detail: Some("bench_request_refused".into()),
-                reason: Some(hbs_wire::control::ErrorReason {
+                reason: Some(Box::new(hbs_wire::control::ErrorReason {
                     english: "EXAMPLE pack: no user pack location".into(),
                     korean: "EXAMPLE pack: 사용자 팩 자리 없음".into(),
-                }),
+                })),
             },
         },
         r#"{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_request_refused","reason":{"en":"EXAMPLE pack: no user pack location","ko":"EXAMPLE pack: 사용자 팩 자리 없음"}}}"#,

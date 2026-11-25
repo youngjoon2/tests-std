@@ -72,8 +72,7 @@ pub fn load_pack_test(product: &Path, found: &FoundPack, id: &TypeName) -> crate
     base.parts.packs.push(pack_part(
         PackPlace::Project,
         found,
-        id.as_str(),
-        id.as_str(),
+        (id.as_str(), id.as_str()),
         None,
         &[],
         &mut pending,
@@ -123,8 +122,7 @@ pub fn load_registry_with_drivers_in(
         packs.push(pack_part(
             PackPlace::Product,
             pack,
-            &folder,
-            &name_of(&pack.folder),
+            (&folder, &name_of(&pack.folder)),
             project,
             states,
             &mut descriptors,
@@ -151,8 +149,7 @@ pub fn load_registry_with_drivers_in(
         let part = pack_part(
             PackPlace::User,
             pack,
-            &folder,
-            &id_folder,
+            (&folder, &id_folder),
             project,
             states,
             &mut descriptors,
@@ -169,8 +166,7 @@ pub fn load_registry_with_drivers_in(
         packs.push(pack_part(
             PackPlace::Project,
             pack,
-            &folder,
-            &name_of(&pack.folder),
+            (&folder, &name_of(&pack.folder)),
             project,
             states,
             &mut descriptors,
@@ -330,8 +326,7 @@ fn place_state(place: PackPlace) -> PackState {
 fn pack_part(
     place: PackPlace,
     found: &FoundPack,
-    folder: &str,
-    id: &str,
+    (folder, id): (&str, &str),
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
     descriptors: &mut crate::driver_descriptors::PendingDrivers,

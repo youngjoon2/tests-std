@@ -493,12 +493,12 @@ impl Shape for c::ErrorData {
         let detail = fields.opt_string("detail")?;
         let reason = match fields.opt("reason") {
             None => None,
-            Some(_) => Some(fields.object("reason", |fields| {
+            Some(_) => Some(Box::new(fields.object("reason", |fields| {
                 Ok(c::ErrorReason {
                     english: fields.string("en")?,
                     korean: fields.string("ko")?,
                 })
-            })?),
+            })?)),
         };
         Ok(Self {
             kind,

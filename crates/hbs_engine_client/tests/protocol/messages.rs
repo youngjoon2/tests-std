@@ -88,10 +88,10 @@ fn a_remote_refusal_shows_the_hosts_reason_in_the_language_asked_for() {
         data: ErrorData {
             kind: Known::Known(ErrorKind::InvalidRequest),
             detail: Some("bench_request_refused".into()),
-            reason: Some(ErrorReason {
+            reason: Some(Box::new(ErrorReason {
                 english: "EXAMPLE pack: installed version conflicts".into(),
                 korean: "EXAMPLE pack: 설치된 판과 충돌".into(),
-            }),
+            })),
         },
     };
     let error = ClientError::Remote(remote);

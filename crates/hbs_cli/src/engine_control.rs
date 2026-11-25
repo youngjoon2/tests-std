@@ -119,9 +119,11 @@ fn refuse(
         data: c::ErrorData {
             kind: Known::Known(kind),
             detail,
-            reason: reason.map(|reason| c::ErrorReason {
-                english: reason.english,
-                korean: reason.korean,
+            reason: reason.map(|reason| {
+                Box::new(c::ErrorReason {
+                    english: reason.english,
+                    korean: reason.korean,
+                })
             }),
         },
     };
