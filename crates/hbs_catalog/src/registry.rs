@@ -277,9 +277,10 @@ impl Registry {
         &self.problems
     }
 
-    /// The packs whose declarations of different meanings carry the unit `symbol` the table
-    /// does not have (judgment D-24): the symbol is ambiguous where it is written, not
-    /// unknown. `None` for a symbol the table has and for one no such problem names.
+    /// The packs whose declarations carry the unit `symbol` the table does not have, because it
+    /// is declared more than once (judgment D-24, `SymbolTaken`; the declarations may have one
+    /// meaning, or be in one pack): the symbol is ambiguous where it is written, not unknown.
+    /// `None` for a symbol the table has and for one no such problem names.
     pub fn ambiguous_unit(&self, symbol: &str) -> Option<&[TypeName]> {
         if self.units.lookup(symbol).is_some() {
             return None;

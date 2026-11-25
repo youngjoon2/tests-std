@@ -50,9 +50,13 @@ test Rehearsal window
 
 /// FR-FNA-5 (a), judgment D-2, in a rehearsal: every read takes 5 ms, so the sample of `je` is
 /// asked at `je` and answered after it. It is no evidence and it shows that the time passed the
-/// end: the `always` passes on its three samples inside, the `expect` that never held fails. The
-/// old engine counted the sample across the end against the pass (판정 불가(가장자리에 걸침)), so
-/// no `always` of a bench could pass.
+/// end: the `always` passes on its samples inside, the `expect` that never held fails. The old
+/// engine counted the sample across the end against the pass (판정 불가(가장자리에 걸침)), so no
+/// `always` of a bench could pass.
+///
+/// FX-BENCH (`hbs_engine.md` 5.3.2): on the engine clock each sample is due three quarters of a
+/// period after the one before was asked, so the samples are asked at 0, 75, 150, 225 (inside)
+/// and 300 (across the end). The expectation was three samples inside, at 0, 100 and 200.
 #[test]
 fn a_rehearsal_window_passes_an_always_and_fails_an_expect() {
     let (drive, started) = Drive::rehearsal_with(WINDOW, |port| port.on_call(slow_reads));
@@ -60,8 +64,8 @@ fn a_rehearsal_window_passes_an_always_and_fails_an_expect() {
     assert_eq!(
         verdicts(&driven.lines),
         [
-            "verdict always file/test:1 pass [0,300] on samples=3",
-            "verdict expect file/test:1 fail [0,300] on samples=4",
+            "verdict always file/test:1 pass [0,300] on samples=4",
+            "verdict expect file/test:1 fail [0,300] on samples=5",
         ]
     );
 }

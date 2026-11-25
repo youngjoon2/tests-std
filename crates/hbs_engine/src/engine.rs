@@ -603,6 +603,19 @@ impl Engine {
     pub fn is_finished(&self) -> bool {
         self.run.is_finished()
     }
+
+    /// The instant of the wait the engine has outstanding, the `at` of its last
+    /// [`Effect::WaitUntil`]; `None` when no wait is outstanding (description document, 4.1 and
+    /// 16.3). The engine withdraws a wait without an effect: a person's stop, a pause request, a
+    /// resume, the start of safing, a lost port. A [`Input::TimeReached`] answers only the wait
+    /// this gives, so a host reads its wait here and keeps no copy of its own (FX-BENCH, the
+    /// review's F1).
+    pub fn waiting_until(&self) -> Option<hbs_schema::Nanos> {
+        match self.run.pending {
+            crate::run::Pending::Wait { at, .. } => Some(at),
+            _ => None,
+        }
+    }
 }
 
 /// The roles a run of `plan` with these declarations opens, in plan order (description

@@ -24,6 +24,10 @@ pub(super) type Before = Box<dyn FnMut(&Effect, Nanos, &[EventBody]) -> Vec<Inpu
 pub(super) type Idle = Box<dyn FnMut(Nanos, &[EventBody]) -> Vec<Input>>;
 pub(super) type Answer = Box<dyn FnMut(&CallParts, Nanos) -> Option<CallReply>>;
 pub(super) type SafeAnswer = Box<dyn FnMut(&hbs_schema::Name, Nanos) -> Option<Input>>;
+/// What a test does with the engine at each effect, after the inputs `before` put in: the
+/// effect, whether those inputs came, and the engine (FX-BENCH: its outstanding wait, and an
+/// input a stale host would give, which the engine refuses without changing).
+pub(super) type Peek = Box<dyn FnMut(&Effect, bool, &mut Engine)>;
 
 /// The run of a session: every effect answered by the twins (calls, stored plans, safe
 /// requests, waits) or by the session facts of a rehearsal host (`Safed` with the commanded
@@ -38,6 +42,7 @@ pub(super) struct Drive {
     safe: SafeAnswer,
     /// The host's result of an energize journal write (FX-ENG4); written by default.
     pub(super) journal: Journal,
+    pub(super) peek: Peek,
 }
 
 pub(super) type Journal = Box<dyn FnMut(Nanos) -> Result<(), hbs_schema::Detail>>;
@@ -81,7 +86,7 @@ impl Drive {
         (Drive::with(engine, port), started)
     }
 
-    fn rehearsal(text: &str) -> (Drive, Input) {
+    pub(super) fn rehearsal(text: &str) -> (Drive, Input) {
         Drive::rehearsal_with(text, |port| port)
     }
 
@@ -106,6 +111,7 @@ impl Drive {
             answer: Box::new(|_, _| None),
             safe: Box::new(|_, _| None),
             journal: Box::new(|_| Ok(())),
+            peek: Box::new(|_, _, _| {}),
         }
     }
 
@@ -148,6 +154,7 @@ impl Drive {
             for input in injected {
                 queue.extend(Drive::handle(&mut self.engine, input, &lines));
             }
+            (self.peek)(&effect, interrupted, &mut self.engine);
             let input = match effect {
                 Effect::Record(body) => {
                     lines.push(body);

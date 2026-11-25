@@ -84,7 +84,6 @@ impl Drive<'_, '_, '_> {
         live.closing = false;
         self.emergency = false;
         self.refused = false;
-        self.wait = None;
         self.timers.clear();
         self.streams.clear();
         Ok(false)

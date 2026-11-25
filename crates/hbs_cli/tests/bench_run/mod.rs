@@ -13,14 +13,14 @@ use std::{
     time::Duration,
 };
 
-struct Case {
-    folder: PathBuf,
-    project: PathBuf,
-    install: Install,
-    root: StoreRoot,
+pub(crate) struct Case {
+    pub(crate) folder: PathBuf,
+    pub(crate) project: PathBuf,
+    pub(crate) install: Install,
+    pub(crate) root: StoreRoot,
 }
 impl Case {
-    fn new(folder: &Path) -> Self {
+    pub(crate) fn new(folder: &Path) -> Self {
         let install = folder.join("install");
         support::product_packs(&install);
         let install = Install::beside(&install.join("hbs.exe"));
@@ -44,14 +44,14 @@ type='demo.fan'
             root,
         }
     }
-    fn driver(&self) {
+    pub(crate) fn driver(&self) {
         fs::copy(
             support::built("hbs-driver-std.exe"),
             self.install.driver_std(),
         )
         .unwrap();
     }
-    fn bench(&self, port: u16) -> PathBuf {
+    pub(crate) fn bench(&self, port: u16) -> PathBuf {
         let file = self.project.join("example.bench.toml");
         fs::write(
             &file,
@@ -70,7 +70,7 @@ cooler='fan'
         .unwrap();
         file
     }
-    fn request(&self, port: u16, test: &str, label: &str) -> BenchRunRequest {
+    pub(crate) fn request(&self, port: u16, test: &str, label: &str) -> BenchRunRequest {
         let file = self.project.join("tests/selected.hbt");
         fs::write(&file, test).unwrap();
         let mut run = support::request(
@@ -85,7 +85,7 @@ cooler='fan'
             permit: name("example_permit"),
         }
     }
-    fn run(&self, req: &BenchRunRequest, code: ExitCode) -> (String, String) {
+    pub(crate) fn run(&self, req: &BenchRunRequest, code: ExitCode) -> (String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let value = hbs_cli::run_bench(
             req,
@@ -100,7 +100,7 @@ cooler='fan'
         assert_eq!(value, Ok(code), "stdout={out} stderr={err}");
         (out, err)
     }
-    fn peer(&self, label: &str, extra: &[(usize, &[u8])]) -> hbs_testkit::LoopbackPeer {
+    pub(crate) fn peer(&self, label: &str, extra: &[(usize, &[u8])]) -> hbs_testkit::LoopbackPeer {
         let mut steps = vec![hbs_testkit::Exchange {
             receive: 4,
             reply: b"DEMO,EXAMPLE0001
@@ -131,7 +131,7 @@ cooler='fan'
             })
             .unwrap();
     }
-    fn permit(&self) {
+    pub(crate) fn permit(&self) {
         self.permit_with_watchdog_exception(true);
     }
     fn permit_with_watchdog_exception(&self, without_watchdog: bool) {
