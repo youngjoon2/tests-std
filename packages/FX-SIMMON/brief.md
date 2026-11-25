@@ -36,6 +36,13 @@ FR-GAP-22(`packages/FR-C/review-GAP.md`): 장비 없이 시작하는 사용자�
    - 새 상태 낱말은 짓지 않는다. 필요하면 요청한다.
 5. **기록은 그대로다.** 시뮬레이션 실행의 기록 바이트, 종료 코드, 결과는 바뀌지 않는다. 모니터 통로는 기록과 무관하다.
 
+## 함께 고칠 결함 하나 (시험의 질)
+
+FX-BRK의 시험 `crates/hbstudio/tests/fx_brk/debug.rs`의 `a_breakpoint_removed_in_the_list_awaits_the_engine_and_is_then_gone_from_the_run`이 때에 기댄다.
+- 실패 방식: main 15469034의 `--no-fail-fast` 시험에서 이 시험이 "the list never showed the group file's breakpoint awaiting the engine"로 실패했다. 바로 뒤의 전체 gate에서는 통과했다.
+- 원인: 시험은 엔진이 답하기 전의 `중단점 확인 대기` 행을 본 목록 안에서 찾는다. 엔진이 먼저 답하면 그 행을 놓친다.
+- 기대: 같은 동작(답 전의 대기, 답 뒤의 사라짐)을 사건으로 촉발해 늘 같은 결과를 내는 시험이다(AGENTS 12절). 동작을 바꾸지 않는다.
+
 ## 필독
 
 - `AGENTS.md`(경로는 절대 경로만. PowerShell의 .NET 호출은 현재 폴더가 main일 수 있다)

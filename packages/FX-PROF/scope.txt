@@ -1,5 +1,5 @@
 # FX-PROF: the profile axis on the command line and the bench file check (judgment 99, D-28, GEN-V-13)
-base PENDING
+base 1546903473eeb79b7e9e9da7f105c4ed67a88b8a
 path crates/hbs_cli/src/**
 path crates/hbs_cli/tests/hbs_cli.rs
 path crates/hbs_cli/tests/fx_prof/**
