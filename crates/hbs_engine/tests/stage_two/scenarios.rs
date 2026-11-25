@@ -29,7 +29,7 @@ use hbs_plan::fixtures::{
 use hbs_plan::{ImageFact, ImageState, RunnablePlan};
 use hbs_record::fixtures::{
     TEXT_RAW_ITEMS_STREAM_FAULTS, digest_image_ecu_a, events_demo_fan, events_demo_fan_limit,
-    events_pair, events_s1_boot, events_s2_flash, events_s3_cycle, events_stream_faults,
+    events_pair, events_s1_boot, events_s2_flash, events_s3_cycle, events_stream_faults_cut,
     events_suite, trace_s3_cycle,
 };
 use hbs_record::{
@@ -919,7 +919,10 @@ fn stream_faults_opened() -> Vec<OpenedRole> {
 /// Catches: an item before the barrier taken as evidence, a `seq` gap or an item not understood
 /// that leaves coverage complete, a watermark of another clock counted, a refused subscription
 /// or barrier that arms the line, a weak item that passes, a port loss during a wait that writes
-/// a wait line or skips the end states, roles opened in another order than the transcript's.
+/// a wait line or skips the end states, roles opened in another order than the transcript's, and
+/// the check of the last step the loss cut left out of the record (FX-PORT: the lines are those of
+/// the record of version 3, `fixtures/s7/ports/stream_faults`, which holds it
+/// `not_evaluated(port_lost)`).
 #[test]
 fn stream_faults_gives_the_reference_lines() {
     let plan = runnable_stream_faults();
@@ -942,7 +945,7 @@ fn stream_faults_gives_the_reference_lines() {
     let ran = drive(&mut engine, opened, &mut port);
     assert_lines(
         &ran.lines,
-        &engine_lines(events_stream_faults()),
+        &engine_lines(events_stream_faults_cut()),
         "stream_faults",
     );
     assert_eq!(ran.end, RunEnd::PortLost);

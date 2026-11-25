@@ -357,14 +357,14 @@ pub enum RunEnd { Completed, PortLost }                                         
    - 보낸 순간은 그 효과를 낸 때의 엔진 시계다. `Written`의 다른 원인(`AdapterSaidUnknown`, `Io`, `NotUnderstood`)은 받지 않는다(`UnexpectedInput`). 자세한 것의 `kind`는 `UnknownCause::as_str`이다.
    - 대기 중에 잃으면 대기 줄을 쓰지 않는다: 닿았다는 것을 모른다.
 2. `Record(Fault)`: 종류 `port_lost`, 자세한 것 `PortLost::detail`, `at` = `now`, 시계. `PortLost::detail`은 호스트가 아는 실제 끝 이유이고 그 낱말은 `hbs_record.md` 5.4절의 목록 하나다. 엔진은 그것을 읽지 않고 그대로 옮긴다(쓰지 못한 요청의 줄에도).
-3. 진행 중인 테스트가 있으면 `Record(Leave)`(`flow` `port_lost`, `now`). 그 테스트의 남은 노드, `teardown`, 미평가 줄은 쓰지 않는다: 흐름 낱말이 나머지를 "돌지 않음"으로 말한다.
+3. 진행 중인 테스트가 있으면 `Record(Leave)`(`flow` `port_lost`, `now`). 그 테스트의 남은 노드, `teardown`, 미평가 줄은 쓰지 않는다: 흐름 낱말이 나머지를 "돌지 않음"으로 말한다. FX-PORT부터는 미평가 줄을 쓴다: 잃었을 때 걷던 준비·본문의 돌지 않는 판정 줄이 `leave` 앞에 `not_evaluated(port_lost)`다(17.12.4절). 남은 노드와 `teardown`은 그대로 돌지 않는다.
 4. 연 역할의 채널 가운데 아직 끝 상태 줄이 없는 것마다, 연 순서로 `Record(EndState)`. 끝 상태표(5.7절)가 먼저다.
    - 끝 안전화의 확인 읽기가 걸려 있었으면 그 역할의 채널은 표대로다. 잃은 확인 읽기는 쓸 수 없음이므로, 그 역할의 안전 요청이 `done`이었고 그 채널의 `commanded`가 참이면 지령됨(확인 불가)(`commanded`), 아니면 알 수 없음(`unknown`)이다.
    - 그 밖의 채널은 알 수 없음이다: 테스트 중이나 안전 계획 저장 중에 잃은 실행의 모든 채널, 안전 요청이 걸려 있던 역할의 채널, 아직 안전화를 보내지 못한 역할의 채널.
    - 안전 요청은 보내지 않는다.
 5. `Finished(PortLost)`.
 
-- 기준: `sim_lost.run.jsonl`(창의 첫 표본에서 잃음), `variants.lines`의 쓰지 못한 동작과 확인 읽기, 기한이 지난 동작, `done`이 아닌 안전 계획과 안전.
+- 기준: `sim_lost.run.jsonl`(창의 첫 표본에서 잃음), `variants.lines`의 쓰지 못한 동작과 확인 읽기, 기한이 지난 동작, `done`이 아닌 안전 계획과 안전. FX-PORT부터 엔진이 쓰는 줄의 기준은 끊긴 줄을 더한 판 3의 `fixtures/s7/ports/sim_lost.run.jsonl`이다(17.12.4절).
 
 ## 6. 가드
 
@@ -424,7 +424,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 6. 모든 호출에 `RunConfig::call_deadline_ms`가 붙는다.
 7. 엔진이 쓰는 모든 시각에는 시계 이름이 붙고, 그 이름은 `RunTarget::clock`이다. 장비가 알린 시각은 기록되고 판정에 쓰이지 않는다. 이름 붙은 예외가 하나 있다(계약 29d, 16.4절): 시뮬레이션 실행에서 사건 항목의 알린 이른 쪽 경계(E3)와 실행 시계의 워터마크(B16 (a)).
 8. 모르는 것은 알 수 없음으로 남는다: `Unknown`은 실패로도 `done`으로도 기록되지 않는다. 판정할 근거가 없는 줄은 통과나 실패가 아니라 판정 불가나 오류다. 판정 줄이 없는 테스트에 통과를 지어 넣지 않는다.
-9. 포트를 잃으면 걸려 있던 교환이 먼저 기록되고, 그다음 고장, 흐름 `port_lost`, 알 수 없음인 끝 상태가 온다(5.8절).
+9. 포트를 잃으면 걸려 있던 교환이 먼저 기록되고, 그다음 고장, 흐름 `port_lost`, 알 수 없음인 끝 상태가 온다(5.8절). FX-PORT부터는 고장과 흐름 사이에 그 상실이 끊은 판정 줄의 `not_evaluated(port_lost)`가 온다(17.12.4절).
 10. `handle`은 어떤 입력에도 panic하지 않는다. 오류는 엔진을 바꾸지 않는다.
 
 ## 9. 호출자가 가정하면 안 되는 것
@@ -492,7 +492,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `reply_<kind>` (표) | 동작에 `CallReply`의 갈래마다 | 동작 줄이 맞는 결과와 자세한 것을 보인다. `unknown`은 `failed`로 기록되지 않는다 |
 | `end_state_<cell>` (표) | 5.7절 끝 상태표의 칸마다 | 칸마다 `safe` 줄과 `end_state` 줄 |
 | `two_roles` | 공급 역할 둘(`dut_two_roles()`), 첫째에 `on`, 그다음 둘째에 `on` | 끝에서 둘째를 첫째보다 먼저 안전화한다(전원을 넣은 역순) |
-| `port_lost` | 창 한가운데의 `Input::PortLost`를 세 번: 표본 요청을 쓰고 연결이 끝남, 쓰고 한도가 지남, 쓰지 못함 | 걸려 있던 읽기가 `unknown`(`reply_lost`나 `deadline`)이나 `not_sent`(자세한 것은 `PortLost::detail`), 그다음 `fault`(자세한 것은 `PortLost::detail`), `flow` `port_lost`인 `leave`, 연 역할의 모든 채널에 알 수 없음, `Finished(PortLost)` |
+| `port_lost` | 창 한가운데의 `Input::PortLost`를 세 번: 표본 요청을 쓰고 연결이 끝남, 쓰고 한도가 지남, 쓰지 못함 | 걸려 있던 읽기가 `unknown`(`reply_lost`나 `deadline`)이나 `not_sent`(자세한 것은 `PortLost::detail`), 그다음 `fault`(자세한 것은 `PortLost::detail`), `flow` `port_lost`인 `leave`, 연 역할의 모든 채널에 알 수 없음, `Finished(PortLost)`. FX-PORT부터는 `fault`와 `leave` 사이에 창의 정해지지 않은 두 줄(9, 10행)과 그 뒤의 검사(12행)가 `not_evaluated(port_lost)`다(17.12.4절) |
 | `port_lost_confirming` (둘) | 끝 안전화에서 `device.safe`가 `done`, 채널의 `commanded`가 참(그리고 거짓)인 뒤 확인 읽기의 요청을 쓰고 연결이 끝남 | 확인 읽기가 `unknown`(`reply_lost`), `fault`, 그 채널의 끝 상태가 `commanded`(거짓이면 `unknown`), `Finished(PortLost)`(5.8절 4번) |
 
 각본이 쓰는 공개 표면:
@@ -794,7 +794,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `scope_*` | S1~S5: `on fail continue`, 파일 `setup` 실패, 건너뜀, 겹친 반복 | `enter`와 `leave` 줄, 미평가의 이유 |
 | `release_*` | H2, H3: 테스트 끝에 남은 보유, 파일 끝에 남은 보유, 놓기 실패, 시작하지 않은 핸들의 `stop` | 새것부터 `release` 줄, 정리 실패, `not_started` |
 | `stream_outside_window` | 무장한 것이 없을 때의 항목 | 기록되고 증거가 아니다(T4) |
-| `port_lost_in_stream` | 장벽이 걸려 있을 때 `PortLost` | 5.8절대로. 무장한 관찰자의 판정 줄은 쓰지 않는다: 5.8절의 3대로 흐름 `port_lost`가 나머지를 "돌지 않음"으로 말한다. 흐름 `port_lost`. 부록의 "무장한 관찰자는 판정 불가"를 이 글로 고쳐 읽는다(꾸러미 S2-C 결정 47절의 C3) |
+| `port_lost_in_stream` | 장벽이 걸려 있을 때 `PortLost` | 5.8절대로. 무장한 관찰자의 판정 줄은 쓰지 않는다: 5.8절의 3대로 흐름 `port_lost`가 나머지를 "돌지 않음"으로 말한다. 흐름 `port_lost`. 부록의 "무장한 관찰자는 판정 불가"를 이 글로 고쳐 읽는다(꾸러미 S2-C 결정 47절의 C3). FX-PORT부터는 판정하지 않되 그 줄을 `not_evaluated(port_lost)`로 쓴다(17.12.4절): 판정 불가도 통과도 아니다 |
 | `safe_order_declared` | 선언된 `safe_order`가 energize의 역순과 다른 프로필 | 끝 안전화와 저장한 안전 계획이 선언한 차례를 따른다 |
 | `safe_order_partial` | 연 역할 하나를 빠뜨린 `safe_order` | 목록의 역할이 먼저, 그다음 빠진 역할이 5.7절의 차례(OD-65 (a)) |
 | `identity_mismatch` | `[identify]`의 읽기가 프로필이 선언한 것과 다른 값 | `destructive` 호출이 거부되고, 실행이 안전화되고, 거부가 두 값과 함께 불일치를 이름 붙인다(16.11절의 7) |
@@ -982,7 +982,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | 15 | 잡기(H4): 시작한 핸들마다, 그 스트림의 메시지마다 그 `event` 줄 하나를 `Capture`로 낸다. `stop`과 `attach`의 `items`가 그 줄의 수다. 멈춘 뒤에는 잡지 않는다 | H4, `s3_cycle`의 `items` 6과 첨부 여섯 줄 |
 | 16 | 맞춤(3절): 파생 읽기는 `NotInThisStage`(16.2절의 2. 행 r3이 그 줄의 역할로 `ContextMismatch`로 바꿨고, 수정 회차가 결정 47절의 C8대로 `Unsupported`의 `DerivedReading`으로 바꿨다, 16.33절). 설계가 사건 읽기를 두지 않는 자리의 관찰은 그 줄의 역할로 `ContextMismatch`다. 계획기는 창 안 `always`와 `watch always`의 사건 읽기를 그 줄에서 `always-on-event`로 거부하므로(꾸러미 S2-C 결정 49절의 1, 꾸러미 S2-N9c, `hbs_plan.md` 13.6절) `build`를 거친 계획은 그 꼴을 들지 않는다: 이 답은 E9의 방어로 남는다(16.28절의 요청 2) | E9 "엔진에는 그 길이 없다", 설계 6.6절 |
 | 17 | 사건 줄의 오류 판정에도 `through`(정할 때의 워터마크)를 적는다. 약한 근거와 "모름"은 거르개를 지난 안이나 걸친 첫 항목에서 판정 불가다(FX-ENG4: `never`만. `expect`는 `je`에서, E8) | 16.13절 "사건 관찰자만"; 오류 행은 정하지 않았다 |
-| 18 | 포트를 잃으면 걸린 장벽은 호출처럼 줄을 받는다(`unknown`이나 `not_sent`, `mark_seq` 없음). 무장한 관찰자의 판정 줄은 쓰지 않는다. 주도 세션이 5.8절의 3을 맞다고 했다(결정 47절의 C3, 16.15절의 `port_lost_in_stream` 행) | 5.8절, `hbs_record.md` 16.5절의 읽기 6 |
+| 18 | 포트를 잃으면 걸린 장벽은 호출처럼 줄을 받는다(`unknown`이나 `not_sent`, `mark_seq` 없음). 무장한 관찰자의 판정 줄은 쓰지 않는다. 주도 세션이 5.8절의 3을 맞다고 했다(결정 47절의 C3, 16.15절의 `port_lost_in_stream` 행). FX-PORT가 바꿨다: 그 줄은 판정 없이 `not_evaluated(port_lost)`다(17.12.4절) | 5.8절, `hbs_record.md` 16.5절의 읽기 6 |
 
 - **확인.** 16.14절의 쌍둥이 포트(구독, `take_events`와 순간·구독·낸 차례의 메시지, 순간을 나눈 메시지의 마지막에만 `through`, 대기의 V3, 장벽 앞의 비우기)를 시험 안에 짜서 `s1_boot`, `s2_flash`(이미지 사실과 함께), `s3_cycle`, `suite`, `pair`(`--tag pair`), `demo_fan`을 돌리면 이 행의 엔진이 `events_<id>()`의 몸과 줄마다 같은 줄을 낸다. 그 시험은 마지막 행(시나리오)의 몫이라 이 행은 커밋하지 않았다.
 
@@ -1070,7 +1070,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | 5 | L2: 표본 하나의 교환 구간이 `D` 이상이어도 통과가 아니다. 다음 표본이 그 줄에 이어 붙으면(앞 표본에서 `p`보다 늦지 않게 물음) 그 표본에서 통과한다. 그런 표본 하나가 있었고 `je`까지 표본 둘 이상의 줄이 `D`에 닿지 않았으면, 덮음이 온전할 때 판정 불가(표본 부족)다: 지속이 들어가지 못했다는 것(실패)을 보이지 못했다 | 결정 47절의 F9, 설계 6.5절 "그 길이를 덮는 표본이 둘 이상", L2의 끝 문장 |
 | 6 | 사건 줄의 판정 줄은 그 줄을 무장한 장벽 자신의 워터마크(B16 (b): 장벽의 엔진 시계 끝) 위의 워터마크가 있을 때만 `through`를 쓴다. 그 위로 아무것도 오지 않았으면 `through`가 없다(워터마크 없음). 장벽 앞에 넘겨진 메시지가 장벽의 끝보다 높은 워터마크를 지녔으면 그것은 장벽 자신의 것이 아니므로 쓴다. 판정 불가(표본 없음)의 "오르지 않음"은 그대로 무장할 때의 워터마크에 견준다(16.27절의 6) | 결정 47절의 C2, 정직성 규칙 6. 3.4.4절의 `absence_nothing_observed`, `unknown_earlier_bound` |
 | 7 | 항목 하나를 줄이 보는 차례는 자리가 먼저다: 판정 구간과 겹치지 않는 항목은 기록되고 판정하지 않는다(거르개 필드가 없거나 견줄 수 없어도). 그다음 거르개, 안이면 셈, 고른 필드, 조건(16.27절의 7) | 결정 47절의 C6 |
-| 8 | 포트를 잃으면 무장한 관찰자의 판정 줄을 쓰지 않는다(16.27절의 18). 16.15절의 `port_lost_in_stream` 행을 5.8절의 3으로 고쳐 읽는다 | 결정 47절의 C3 |
+| 8 | 포트를 잃으면 무장한 관찰자의 판정 줄을 쓰지 않는다(16.27절의 18). 16.15절의 `port_lost_in_stream` 행을 5.8절의 3으로 고쳐 읽는다. FX-PORT부터는 `not_evaluated(port_lost)`로 쓴다(17.12.4절) | 결정 47절의 C3 |
 | 9 | 창이 열리기 전에 온 항목이 정한 판정은 창이 열릴 때 쓴다(16.27절의 3). 16.3절에 적었다 | 결정 47절의 C7 |
 
 **시험**(`tests/stage_two/`). `runs`: `an_error_at_the_instant_of_a_fail_stops_the_body_under_continue`(F2 (가): step 안과 밖, `on fail stop`과 견줌), `a_let_a_fail_left_unrun_is_not_evaluated_where_it_is_read`(F3 (가), (나)), `a_let_of_a_node_that_did_not_run_gives_no_value_for_its_reason`(F3: 값 없는 이름 때문에 돌지 않은 노드의 창 안 `let`, 인자가 값 없는 이름인 창 안 `let`, 레벨과 사건), `a_hold_of_one_long_sample_is_no_pass`(F9: 둘째 표본에서 통과, `je`에서 표본 부족). `streams`: `a_watch_violated_with_a_window_fail_of_its_instant_stops_the_body`(F2 (나): `continue`, `stop`, step 안과 밖), `a_watch_violated_after_a_window_fail_of_its_instant_keeps_the_fail_first`(1의 먼저 온 실패), `a_watch_violated_before_an_action_fails_is_the_one_stop`(F2 (다)), `an_event_watch_violated_while_the_watches_are_armed_stops_the_body`(F8, 2), `an_item_outside_the_window_is_not_held_against_the_filter`(C6: 지연 창의 `js` 앞, `je` 뒤), `absence_nothing_observed`와 `unknown_earlier_bound`(C2), `call_event_window`(F11: 호출의 마지막 답과 창의 장벽에 끼어든 항목), `a_capture_takes_the_lines_of_its_stream`(F12: 다른 스트림의 메시지).
@@ -1399,9 +1399,19 @@ RecordFailed 뒤에는 정리 대신 안전 순서로 가며 Record와 Capture�
   - 앞선 실패나 오류가 있으면 그 이유를 따른다: 디버거에 잡아 둔 실패, 스트림 메시지가 낸 오류나 watch 위반, 그 순간의 읽기를 기다리던 실패. `on fail continue`의 실패는 그 step의 프레임에만 그렇다. 막은 줄이 있으면(준비의 실패) 그 줄 아래에 계획 경로로 쓴다. 그 밖의 줄은 그 끝의 미평가다.
   - 정리(테스트·파일의 teardown, 해제)는 쓰지 않는다: 첫 정지는 정리를 끊지 않고, 정리를 건너뛴 끝은 그 끝의 줄이 정리 실패로 말한다. watch를 닫는 중(`TestAt::Disarm`)에는 끝의 위치가 없어 줄을 쓰지 않는다(정지와 같다, 남은 것).
   - 걷기는 그 뒤 돌지 않으므로 이름 칸(slot)은 바꾸지 않는다.
-- **포트 상실은 지금처럼.** 포트 상실(`port_lost`)이 끊은 줄은 쓰지 않는다: 범위를 `port_lost` 흐름으로 떠나고, 그 흐름이 나머지가 돌지 않았다고 말한다. 1·2단계의 기준 기록(`fixtures/s1/runs/sim_lost`, `fixtures/s2/runs/a_sim_lost`, `stream_faults`)과 그것을 견주는 `hbs_cli` 시험이 이 꼴을 박아 두었고 이 꾸러미의 범위 밖이다(FX-ENG5 보고의 요청). 철자(`port_lost`)는 있으나 접기에서 자리가 없다(`hbs_record.md`).
+- **포트 상실(FX-ENG5 때).** FX-ENG5는 포트 상실(`port_lost`)이 끊은 줄을 쓰지 않았다(`walk::leave_all`의 예외): 1·2단계의 기준 기록과 그것을 견주는 시험이 그 꼴을 박아 두어 그 꾸러미의 범위 밖이었다(FX-ENG5 보고의 요청 1). FX-PORT가 그 예외를 지웠다(17.12.4절).
 - **정지가 watch 무장을 끊을 때.** 사람의 정지가 watch를 무장하던 테스트를 찾으면 FX-STOP 때는 테스트를 바로 정리로 보내고 watch 줄과 본문의 줄을 쓰지 않았다. 이제 그 줄들이 `not_evaluated(stopped)`다(위 FX-STOP 절의 "끊은 부분의 남은 판정 줄은 미평가"와 같은 규칙).
 - **시험.** `tests/stage_three/fx_eng5.rs`: 첫 정지의 정리 중의 "안전 상태로"(시뮬레이터와 연습: 두 줄, 정리 실패, 종료 코드), 같은 끝 두 번과 kick 거부의 `run_error`, 안전 순서 중의 절전·"안전 상태로"(줄 없음), 본문을 끊은 "안전 상태로"·절전·일시 정지 만료(시뮬레이터와 연습: 본문의 줄과 watch 줄), 준비를 끊은 "안전 상태로", watch를 무장하던 테스트를 끊은 "안전 상태로"와 정지, 앞선 실패의 이유, 첫 정지의 정리 중의 신원 불일치(정지의 `not_run`). 바꾼 기대: `tests/stage_three/positions.rs`의 `failed_setup_and_interrupted_setup_keep_distinct_evidence_for_the_same_plan`(제어 상실이 끊은 줄이 `not_evaluated(control_lost)`). `hbs_cli`의 `tests/fx_end/`(실제 `hbs.exe`와 `hbs-sim.exe`의 신원 불일치가 끊은 19행).
+
+#### 17.12.4 FX-PORT: 포트 상실이 끊은 판정 줄 (FR 판정 96의 FX-ENG5 요청 1)
+
+계약 변경이다. 기록 쪽 꼴은 `hbs_record.md` 「끝이 끊은 판정 줄과 뒤의 끝」의 하위 절 「포트 상실이 끊은 판정 줄」이다.
+
+- **줄.** 시뮬레이터의 `PortLost`와 세션의 `ConnectionFailed`가 걷기를 끊으면 그 상실이 선 준비·본문의 돌지 않는 판정 줄을 `not_evaluated(port_lost)`로 쓴다. `walk::leave_all`의 `PortLost` 예외를 지웠고, 규칙은 17.12.3절의 다른 끝과 같다: 파일 준비·준비·본문의 프레임마다 안쪽부터, 준비를 끊으면 watch 줄과 본문의 줄까지, 본문을 끊으면 정해지지 않은 무장 watch까지, watch를 무장하던 테스트를 끊으면 watch 줄과 본문의 줄. 앞선 실패나 오류가 있으면 그 이유(`earlier_failure`, `earlier_error`)와 막은 줄을 따른다(FX-ENG2와 같다). 정리(teardown, 해제)는 쓰지 않는다: 정리 중에 잃으면 그 줄은 없다.
+- **차례.** 걸려 있던 교환의 줄, `fault` `port_lost`(5.8절의 1, 2), 끊은 줄, 범위의 `leave`(`port_lost`, 정리 중이면 `stopped_on_error`), `not_run`, 끝 상태. 세션의 접속점 상실은 `connection`과 `fault` 줄을 바로 쓰고, 끊은 줄과 `leave`는 사다리가 끝난 뒤 걷기를 끊을 때(`advance_safety`의 `Run::cut_walk`) 쓴다. 어느 쪽이든 끊은 줄은 `fault` 뒤, 그 테스트의 `leave` 앞이다. `run_end` 줄은 없다: 포트 상실은 자기 줄(`fault`)이 있는 끝이다.
+- **접기.** 판 3에서 `fault` `port_lost`가 열린 테스트나 파일 범위를 끊는다(`hbs_record.md`). 판 1·2의 기록은 지금처럼 접힌다. 준비나 본문이 끊긴 테스트는 지금처럼 오류다(흐름 `port_lost`): 끊은 줄은 무게가 없어 검사를 늘리지 않고 준비 실패를 세우지 않으며 `TestResult::cut_by`도 없다(제어 상실처럼 자기 줄과 흐름이 접는다).
+- **기준.** 엔진이 쓰는 기록은 판 3이라 포트 상실 실행을 기준 기록과 견주는 시험은 판 3의 손 기준과 견준다: `fixtures/s7/ports/sim_lost.run.jsonl`(1단계 `sim_lost`에 판 3과 끊은 9·10·12행), `a_sim_lost.run.jsonl`(같은 줄, 2단계 다시 낸 머리), `stream_faults.run.jsonl`(2단계 `stream_faults`에 판 3과 일곱째 step의 끊은 44행). 타입 있는 꼴과 접기는 `hbs_record::fixtures`의 `events_sim_lost_cut`, `result_sim_lost_cut`, `events_stream_faults_cut`, `result_stream_faults_cut`이다. 판 1 기준(`fixtures/s1/runs/sim_lost`, `fixtures/s2/runs/a_sim_lost`, `stream_faults`)은 바이트를 바꾸지 않았고 그것을 접는 시험은 그대로다.
+- **시험.** `tests/stage_three/fx_port.rs`: 본문을 끊은 시뮬레이터의 포트 상실과 연습 세션의 접속점 상실(8행 검사와 4행 watch, 차례, 정리 없음, 접기, 종료 코드), 준비를 끊은 포트 상실(준비 실패 없음), 앞선 실패의 이유, 정리 중의 포트 상실(줄 없음), 파일 준비를 끊은 포트 상실(파일 범위의 줄, 테스트는 지금처럼 파일 준비 실패). 바꾼 기대: `tests/lost`의 `port_lost_in_a_window`(9·10·12행), `tests/replay`의 `sim_lost_gives_the_reference_lines`(판 3 기준), `tests/stage_two/scenarios.rs`의 `stream_faults_gives_the_reference_lines`(판 3 기준), `tests/stage_two/streams.rs`의 `the_port_lost_while_a_barrier_is_outstanding`(무장하던 관찰자와 열린 창의 줄), `tests/stage_three/positions.rs`의 `failed_setup_and_interrupted_setup_keep_distinct_evidence_for_the_same_plan`(포트 상실이 끊은 줄이 `not_evaluated(port_lost)`).
 
 ### 17.13 S3-N2가 닫을 프로세스 없는 사례
 

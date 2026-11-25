@@ -2,15 +2,21 @@
 //! hand: the judging lines an end of the run cut, `not_evaluated` with that end as the reason,
 //! and the `run_end` line of a later end. The fold takes a cut line after the line of its end
 //! that cut the setup or the body of the open test or file scope (the `stop`, the `run_end`, the
-//! `control_lost`); it fails no setup and counts no check. A lost port cuts no line the fold
-//! takes: the engine writes none (`hbs_engine.md` 17.12.3). The fold keeps the first end as the
-//! test's reason; a later end that skipped the cleanup is a failed cleanup of its spelling; the
-//! same end is said once. Each test names the slip it catches.
+//! `control_lost`, and from FX-PORT the `fault` `port_lost`, which has no step and cuts the open
+//! scope); it fails no setup and counts no check. A lost port cuts only in a record of version 3:
+//! the records of versions 1 and 2 fold as they did (`hbs_engine.md` 17.12.4). The fold keeps the
+//! first end as the test's reason; a later end that skipped the cleanup is a failed cleanup of
+//! its spelling; the same end is said once. Each test names the slip it catches.
 
 use hbs_record::NotRunReason as End;
+use hbs_record::fixtures::{
+    events_sim_lost, events_sim_lost_cut, events_stream_faults, events_stream_faults_cut,
+    exit_sim_lost, exit_stream_faults, result_sim_lost, result_sim_lost_cut, result_stream_faults,
+    result_stream_faults_cut,
+};
 use hbs_record::{
-    ControlLoss, ControlLostEvent, EventBody, ExitCode, FaultKind, Flow, FoldError, RECORD_VERSION,
-    RunEndEvent, RunResult, StopEvent, StopKind, exit_code, fold,
+    ControlLoss, ControlLostEvent, Event, EventBody, ExitCode, FaultKind, Flow, FoldError,
+    RECORD_VERSION, RunEndEvent, RunResult, StopEvent, StopKind, exit_code, fold,
 };
 use hbs_schema::fixtures::step;
 use hbs_schema::{ClockName, Nanos, NotEvaluatedReason, ScopeSeg, StepRef, Verdict};
@@ -20,11 +26,12 @@ use crate::support::record::{
     numbered,
 };
 
-/// Every end a judging line can be cut by, with the reason of the line (a lost port is not one).
-const ENDS: [(End, NotEvaluatedReason); 9] = [
+/// Every end a judging line can be cut by, with the reason of the line.
+const ENDS: [(End, NotEvaluatedReason); 10] = [
     (End::Stopped, NotEvaluatedReason::Stopped),
     (End::SafetyRequested, NotEvaluatedReason::SafetyRequested),
     (End::ControlLost, NotEvaluatedReason::ControlLost),
+    (End::PortLost, NotEvaluatedReason::PortLost),
     (End::IdleExpired, NotEvaluatedReason::IdleExpired),
     (End::PauseExpired, NotEvaluatedReason::PauseExpired),
     (End::SafePlanUnstored, NotEvaluatedReason::SafePlanUnstored),
@@ -67,7 +74,7 @@ fn run_end(reason: End, at: Option<StepRef>) -> EventBody {
 }
 
 /// The line that says `end` where it found the run: its own line (a stop, a control loss, the
-/// fault of a lost port, which has no place to say) or its `run_end`.
+/// fault of a lost port, which has no place to say: it cuts the open scope) or its `run_end`.
 fn said(end: End, at: StepRef) -> EventBody {
     match end {
         End::Stopped => EventBody::Stop(StopEvent {
@@ -101,19 +108,26 @@ fn step_scope(line: u32) -> StepRef {
 /// step the end left unentered are `not_evaluated(<the end>)` after its line. They are the
 /// test's lines, they count no check, and no setup failed but for the end the record reads as a
 /// failure of the setup where it stands (a lost control side). Catches: a fold that
-/// refuses the reasons of version 3 (the record the engine writes since FX-ENG5), and a cut line
-/// that fails the setup or counts a check.
+/// refuses the reasons of version 3 (the record the engine writes since FX-ENG5, and for a lost
+/// port since FX-PORT), and a cut line that fails the setup or counts a check.
 #[test]
 fn the_lines_an_end_cut_are_not_evaluated_for_it_after_its_line() {
     for (end, reason) in ENDS {
         let cut = Verdict::NotEvaluated(reason);
+        // The engine leaves the scopes a lost port cut `port_lost`, those of another end
+        // `stopped_on_error`.
+        let flow = if end == End::PortLost {
+            Flow::PortLost
+        } else {
+            Flow::StoppedOnError
+        };
         let result = folded(vec![
             enter(1),
             said(end, in_setup(1, 1)),
             judged(in_setup(1, 2), cut),
             judged(in_body(1, 4), cut),
             judged(step_scope(6), cut),
-            leave(1, Flow::StoppedOnError),
+            leave(1, flow),
         ]);
         let test = &result.tests[0];
         assert_eq!(
@@ -135,10 +149,10 @@ fn the_lines_an_end_cut_are_not_evaluated_for_it_after_its_line() {
 
 /// The places a cut line does not have: before the line of its end, after the line of another
 /// end, in a teardown (an end that skips a cleanup is its failure, and no line of it is
-/// written), with a line that blocked it (an end is no failed line), after a lost port (the
-/// engine leaves its scopes `port_lost` and writes no line it cut), and in a record of version 1
-/// or 2 (even after a control loss, a line those versions hold). Catches a fold that takes the
-/// reason of an end where that end cut nothing.
+/// written; a port lost in a cleanup cuts no line of it either), with a line that blocked it (an
+/// end is no failed line), and in a record of version 1 or 2 (even after a control loss or a lost
+/// port, lines those versions hold). Catches a fold that takes the reason of an end where that end
+/// cut nothing.
 #[test]
 fn a_cut_line_has_no_place_without_its_end_before_it() {
     let make_safe = Verdict::NotEvaluated(NotEvaluatedReason::SafetyRequested);
@@ -196,36 +210,188 @@ fn a_cut_line_has_no_place_without_its_end_before_it() {
         ],
         3,
     );
-    // A lost port cuts no line the fold takes, in any version.
-    for version in [1, 2, RECORD_VERSION] {
-        misplaced(
-            version,
-            vec![
-                enter(1),
-                said(End::PortLost, in_body(1, 1)),
-                judged(
-                    in_body(1, 4),
-                    Verdict::NotEvaluated(NotEvaluatedReason::PortLost),
-                ),
-            ],
-            3,
-        );
-    }
-    // Versions 1 and 2 have no reason of another end, though they hold a control loss.
+    let port_lost = Verdict::NotEvaluated(NotEvaluatedReason::PortLost);
+    // A line of a lost port before its fault, or with no lost port at all (another fault).
+    misplaced(
+        RECORD_VERSION,
+        vec![
+            enter(1),
+            judged(in_body(1, 4), port_lost),
+            said(End::PortLost, in_body(1, 1)),
+        ],
+        2,
+    );
+    misplaced(
+        RECORD_VERSION,
+        vec![
+            enter(1),
+            fault(FaultKind::OpenFailed),
+            judged(in_body(1, 4), port_lost),
+        ],
+        3,
+    );
+    // A lost port cut the test: a line of its teardown is none of its, nor is a line of another
+    // end.
+    misplaced(
+        RECORD_VERSION,
+        vec![
+            enter(1),
+            said(End::PortLost, in_body(1, 1)),
+            judged(in_teardown(1, 4), port_lost),
+        ],
+        3,
+    );
+    misplaced(
+        RECORD_VERSION,
+        vec![
+            enter(1),
+            said(End::PortLost, in_body(1, 1)),
+            judged(in_body(1, 4), make_safe),
+        ],
+        3,
+    );
+    // A lost port before the test was entered cut nothing of it.
+    misplaced(
+        RECORD_VERSION,
+        vec![
+            said(End::PortLost, in_body(1, 1)),
+            enter(1),
+            judged(in_body(1, 4), port_lost),
+        ],
+        3,
+    );
+    // Versions 1 and 2 have no reason of another end, though they hold a control loss and a
+    // lost port.
     for version in [1, 2] {
-        misplaced(
-            version,
-            vec![
-                enter(1),
-                said(End::ControlLost, in_body(1, 1)),
-                judged(
-                    in_body(1, 4),
-                    Verdict::NotEvaluated(NotEvaluatedReason::ControlLost),
-                ),
-            ],
-            3,
-        );
+        for (end, reason) in [
+            (End::ControlLost, NotEvaluatedReason::ControlLost),
+            (End::PortLost, NotEvaluatedReason::PortLost),
+        ] {
+            misplaced(
+                version,
+                vec![
+                    enter(1),
+                    said(end, in_body(1, 1)),
+                    judged(in_body(1, 4), Verdict::NotEvaluated(reason)),
+                ],
+                3,
+            );
+        }
     }
+}
+
+/// The fold rule the property model of FX-ENG5 found (FR judgment 96 on the FX-ENG5 request 1):
+/// after a lost port, a not-evaluated line of the setup is what the loss left unrun, so it fails
+/// no setup, as after any other end, in a record of version 3; whatever its reason (a line a
+/// failure before the loss stopped says `earlier_failure`, and that failure's own line failed
+/// the setup already). A record of version 1 or 2 folds as it did: there the lost port cuts
+/// nothing, and such a line fails the setup. Catches a lost port that cuts in the older versions
+/// (their records would fold otherwise than before) and one that cuts nothing in version 3.
+#[test]
+fn a_lost_port_cuts_the_setup_from_version_3_only() {
+    for version in [1, 2, RECORD_VERSION] {
+        for reason in [
+            NotEvaluatedReason::EarlierFailure,
+            NotEvaluatedReason::EarlierError,
+        ] {
+            let result = match fold(&record_of(
+                version,
+                vec![
+                    enter(1),
+                    said(End::PortLost, in_setup(1, 1)),
+                    judged(in_setup(1, 2), Verdict::NotEvaluated(reason)),
+                    leave(1, Flow::PortLost),
+                ],
+            )) {
+                Ok(result) => result,
+                Err(error) => panic!("version {version}: {error:?}"),
+            };
+            let test = &result.tests[0];
+            assert_eq!(
+                test.setup_failed,
+                version < 3,
+                "version {version}, {reason:?}"
+            );
+            assert_eq!(test.verdict, Verdict::Error, "version {version}");
+            assert_eq!(
+                test.cut_by, None,
+                "version {version}: a lost port is said by its own line"
+            );
+        }
+    }
+}
+
+/// The records of version 3 a lost port cut (`fixtures/s7/ports/`, typed by hand): the fold is
+/// the fold of the record of version 1 it widens with the cut lines among the lines, and the
+/// exit code is that record's. Without the cut lines (a record of version 3 an engine before
+/// FX-PORT wrote) it folds as the record of version 1 does. The records of version 1 fold as they
+/// did. Catches: a fold that refuses the cut lines of a lost port, one that lets them change the
+/// verdict, a check or a failed setup, and one that reads an older record otherwise.
+#[test]
+fn the_records_a_lost_port_cut_fold_to_their_results() {
+    let cut = Verdict::NotEvaluated(NotEvaluatedReason::PortLost);
+    let without = |events: Vec<Event>| -> Vec<Event> {
+        events
+            .into_iter()
+            .filter(|event| {
+                !matches!(&event.body, EventBody::Verdict(verdict) if verdict.verdict == cut)
+            })
+            .zip(0u64..)
+            .map(|(event, n)| Event { n, ..event })
+            .collect()
+    };
+    for (id, events, widened, result, widened_result, exit) in [
+        (
+            "sim_lost",
+            events_sim_lost(),
+            events_sim_lost_cut(),
+            result_sim_lost(),
+            result_sim_lost_cut(),
+            exit_sim_lost(),
+        ),
+        (
+            "stream_faults",
+            events_stream_faults(),
+            events_stream_faults_cut(),
+            result_stream_faults(),
+            result_stream_faults_cut(),
+            exit_stream_faults(),
+        ),
+    ] {
+        assert_eq!(fold(&events), Ok(result.clone()), "{id} of version 1");
+        assert_eq!(
+            fold(&widened),
+            Ok(widened_result.clone()),
+            "{id} of version 3"
+        );
+        assert_eq!(exit_code(&widened_result), exit, "{id}");
+        assert_eq!(
+            fold(&without(widened)),
+            Ok(result.clone()),
+            "{id} without the cut lines"
+        );
+        // The two folds differ in the cut lines alone.
+        assert_ne!(widened_result, result, "{id}");
+        assert_eq!(without_cut_lines(widened_result), result, "{id}");
+    }
+}
+
+/// A fold without its lines `not_evaluated(port_lost)`, in its tests and in their scopes.
+fn without_cut_lines(mut result: RunResult) -> RunResult {
+    fn keep(lines: &mut Vec<hbs_record::LineResult>) {
+        lines.retain(|line| line.verdict != Verdict::NotEvaluated(NotEvaluatedReason::PortLost));
+    }
+    fn scopes(found: &mut [hbs_record::ScopeResult]) {
+        for scope in found {
+            keep(&mut scope.lines);
+            scopes(&mut scope.children);
+        }
+    }
+    for test in &mut result.tests {
+        keep(&mut test.lines);
+        scopes(&mut test.scopes);
+    }
+    result
 }
 
 /// FX-END request 3a: a person's first stop in the body, then "make safe" in the cleanup it let

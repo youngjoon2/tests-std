@@ -2,7 +2,8 @@
 //! `peer_faults` and `sim_lost` run on a scripted port that gives the answers of their
 //! transcripts, as the host has mapped them (an answer the host did not understand comes as
 //! `Unknown(NotUnderstood)` with the raw text). The lines are the reference records without the
-//! header and the tail.
+//! header and the tail: `peer_faults` of record version 1, `sim_lost` of version 3 with the lines
+//! the lost port cut (FX-PORT, `fixtures/s7/ports/sim_lost`).
 
 use hbs_bench::fixtures::dut_board_a;
 use hbs_catalog::fixtures::registry_std;
@@ -10,7 +11,7 @@ use hbs_engine::{
     CallReply, ExchangeOutcome, Observed, Outstanding, RunEnd, SafeChannelResult, UnknownCause,
 };
 use hbs_plan::fixtures::{runnable_peer_faults, runnable_sim_lost};
-use hbs_record::fixtures::{TEXT_RAW_RESULTS, events_peer_faults, events_sim_lost};
+use hbs_record::fixtures::{TEXT_RAW_RESULTS, events_peer_faults, events_sim_lost_cut};
 use hbs_schema::fixtures::name;
 use hbs_schema::{ClockName, Nanos, Origin, TimeInterval};
 
@@ -161,7 +162,7 @@ fn sim_lost_gives_the_reference_lines() {
     let mut port = Scripted::new(steps);
     let ran = drive(&mut engine, started(&["main"]), &mut port);
     assert!(port.used_up());
-    assert_lines(&ran.lines, &engine_lines(events_sim_lost()), "sim_lost");
+    assert_lines(&ran.lines, &engine_lines(events_sim_lost_cut()), "sim_lost");
     assert_eq!(ran.end, RunEnd::PortLost);
     assert_eq!(ran.members(), ["set", "setpoint", "on", "current"]);
 }

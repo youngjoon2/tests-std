@@ -1,9 +1,10 @@
 //! The port is lost (description document, section 5.8): `port_lost` in a window three ways,
 //! `port_lost_confirming` two ways, and the port lost at each other kind of outstanding exchange.
-//! The lines are: the outstanding exchange's line, the fault, the `leave` of the test under way,
+//! The lines are: the outstanding exchange's line, the fault, the judging lines of the setup or
+//! the body the loss cut, `not_evaluated(port_lost)` (FX-PORT), the `leave` of the test under way,
 //! a `not_run` line for each selected test not entered yet (FX-ENG4), an end state for every
-//! channel that has none yet, and `Finished(PortLost)`. Nothing after: no teardown, no
-//! not-evaluated lines, no safe request.
+//! channel that has none yet, and `Finished(PortLost)`. Nothing after: no teardown, no safe
+//! request.
 
 use hbs_bench::fixtures::{dut_board_a, dut_two_roles, sim_board_a};
 use hbs_catalog::fixtures::registry_std;
@@ -14,13 +15,13 @@ use hbs_engine::{
 use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::{runnable_no_verdict, runnable_pass};
 use hbs_record::fixtures::fault_event;
-use hbs_record::{EndState, EventBody, Flow, LineOutcome, ReadCause};
-use hbs_schema::{Detail, Name, Nanos, ScopeSeg, StepRef};
+use hbs_record::{EndState, EventBody, Flow, LineOutcome, Mode, ReadCause};
+use hbs_schema::{Detail, Name, Nanos, NotEvaluatedReason, ScopeSeg, StepRef, Verdict};
 
 use crate::harness::{Asked, Hooked, Ran, Twin, detail as port_detail, drive, started};
 use crate::lines::{
-    In, P, at, detail, end_state, fault, issued, kinds, leave, read, runnable_of, safe, safe_plan,
-    span,
+    In, P, at, detail, end_state, fault, issued, kinds, leave, not_evaluated, read, runnable_of,
+    safe, safe_plan, span, verdicts,
 };
 
 fn pass_step(line: u32) -> StepRef {
@@ -57,7 +58,10 @@ fn from_line(ran: &Ran, n: usize) -> &[EventBody] {
 /// `port_lost` (three): in the middle of the window, the sample request of `current` at P is
 /// written and the connection ends, written and its deadline passes, or not written. The read
 /// is `unknown` (`reply_lost`, `deadline`) over [sent, lost] or `not_sent` without a time and
-/// with the port's detail; then the fault, `leave` with `port_lost`, the end state unknown.
+/// with the port's detail; then the fault, the judging lines the loss cut (the window's two
+/// undecided lines 9 and 10, the check of line 12 after it) `not_evaluated(port_lost)` (FX-PORT),
+/// `leave` with `port_lost`, the end state unknown. Before FX-PORT the three lines were missing
+/// from the record.
 #[test]
 fn port_lost_in_a_window() {
     let cases = [
@@ -97,6 +101,7 @@ fn port_lost_in_a_window() {
         } else {
             "stdout_closed"
         };
+        let cut = Verdict::NotEvaluated(NotEvaluatedReason::PortLost);
         let expected = vec![
             read(
                 Some(pass_step(9)),
@@ -108,6 +113,9 @@ fn port_lost_in_a_window() {
                 read_detail,
             ),
             fault(why, P + 7),
+            not_evaluated(pass_step(9), Mode::Expect, cut),
+            not_evaluated(pass_step(10), Mode::Always, cut),
+            not_evaluated(pass_step(12), Mode::Expect, cut),
             leave(pass_step(3), Flow::PortLost, P + 7),
             end_state("main", EndState::Unknown),
         ];
@@ -119,7 +127,25 @@ fn port_lost_in_a_window() {
                 .iter()
                 .any(|asked| matches!(asked, Asked::Safe(_)))
         );
-        assert!(!kinds(&ran.lines).contains(&"verdict"), "{outstanding:?}");
+        // No line is judged: the only verdict lines are the three the loss cut.
+        assert!(
+            verdicts(&ran.lines).iter().all(|line| line.verdict == cut),
+            "{outstanding:?}"
+        );
+        // The record folds: the test is an error (its scope left `port_lost`), the cut lines
+        // are its lines and count no check.
+        let result = crate::lines::folded(&ran.lines);
+        let [test] = result.tests.as_slice() else {
+            panic!("{:#?}", result.tests);
+        };
+        assert_eq!((test.verdict, test.checks), (Verdict::Error, 0));
+        assert_eq!(
+            test.lines
+                .iter()
+                .map(|line| (line.step.line, line.verdict))
+                .collect::<Vec<_>>(),
+            [(9, cut), (10, cut), (12, cut)]
+        );
     }
 }
 

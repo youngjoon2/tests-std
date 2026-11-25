@@ -27,6 +27,10 @@
 //!   attachment of `s3_cycle` ([`trace_s3_cycle`]) and the two digests of the example project
 //!   the headers cite that no dependency of this crate holds ([`digest_pack_acme_relay8`],
 //!   [`digest_image_ecu_a`]).
+//! - FX-PORT: the reference records of record version 3 of the runs a lost port cut
+//!   (`fixtures/s7/ports/`), with [`events_sim_lost_cut`], [`result_sim_lost_cut`],
+//!   [`events_stream_faults_cut`] and [`result_stream_faults_cut`]: the records of `sim_lost` and
+//!   `stream_faults` with the lines the loss cut, `not_evaluated(port_lost)`.
 //!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
@@ -44,6 +48,7 @@ mod build_b;
 mod builders;
 mod files;
 mod guard;
+mod ports;
 mod records_b;
 mod results;
 mod results_b;
@@ -69,6 +74,10 @@ pub use files::{
     run_input_digest_sim_lost,
 };
 pub use guard::{TEXT_GUARD_REFUSALS, guard_refusals};
+pub use ports::{
+    TEXT_RUN_A_SIM_LOST_CUT, TEXT_RUN_SIM_LOST_CUT, TEXT_RUN_STREAM_FAULTS_CUT,
+    events_sim_lost_cut, events_stream_faults_cut, result_sim_lost_cut, result_stream_faults_cut,
+};
 pub use records_b::{
     TEXT_RAW_ITEMS_STREAM_FAULTS, TEXT_RUN_DEMO_FAN, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT,
     TEXT_RUN_S2_FLASH, TEXT_RUN_S3_CYCLE, TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE,

@@ -293,6 +293,16 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `debug-stop.csv`, `debug-stop.xml` | 같다 | 예제 `suite.hbt`를 `ecu_a`로, 실제 시뮬레이터의 디버그 Stop(17행 중단점): `Boot windows` `aborted`·`stop`, `Second profile only` 건너뜀 그대로, `Ignition glitch` `not_evaluated`·`stopped`. 경로는 프로젝트 상대(`tests/suite.hbt`) |
 | `record-version.cases` | `hbs-record-version 1` | 판 1 기준 기록의 머리를 이 판(FX-STOP 때 2, FX-GEN2부터 3)으로 견줄 때 바꾸는 한 멤버(`record`)의 앞과 뒤 |
 
+### s7/ports (FX-PORT, 기록 판 3)
+
+포트 상실이 끊은 판정 줄(`not_evaluated(port_lost)`, `hbs_record.md` 「포트 상실이 끊은 판정 줄」)의 손 기준이다. 모두 손으로 썼다: 판 1 기준의 머리에서 `record`만 3으로 바꾸고, `fault` `port_lost` 줄 뒤에 끊은 줄을 넣고, 그 뒤 줄의 `n`을 다시 매겼다. 넓힌 판 1 기준은 바이트를 바꾸지 않았다. 포트 상실 실행을 기준 기록과 견주는 시험(`hbs_engine`의 `replay`, `stage_two::scenarios`, `hbs_cli`의 `scenarios::peer`, `streams`)이 이것과 견준다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `sim_lost.run.jsonl` | 기록 판 3, LF | `s1/runs/sim_lost.run.jsonl`에 창의 9행(`expect`), 10행(`always`), 그 뒤 12행(`expect`)의 `not_evaluated(port_lost)`(n 8~10) |
+| `a_sim_lost.run.jsonl` | 기록 판 3, LF | `s2/runs/a_sim_lost.run.jsonl`의 머리(`record` 3) 아래 `sim_lost.run.jsonl`의 머리 뒤 줄 그대로. `hbs run`이 쓰는 기록(가린 머리) |
+| `stream_faults.run.jsonl` | 기록 판 3, LF | `s2/runs/stream_faults.run.jsonl`에 일곱째 step의 44행(`expect`)의 `not_evaluated(port_lost)`(n 47) |
+
 ### s8/procedure_layers (FX-GEN2, 기록 판 3)
 
 판단 D-22의 기록 몫(실행에 쓰인 절차 파일을 모두 머리에 싣는다)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다(파일마다, 그리고 레지스트리 내용과 실행 입력의 구성 줄).

@@ -412,7 +412,10 @@ pub fn archived_header(header: &str) -> String {
 /// (`fixtures/s7/stop/record-version.cases`, by hand; FX-STOP raised it to 2, FX-GEN2 to 3; the
 /// lines a version-1 record holds are written as before), and every input has its `path_kind`,
 /// masked as its path is (`fixtures/s7/paths/path-kind.cases`, by hand; FX-CLI5: the writer puts
-/// it on every input). Nothing else of the header changes.
+/// it on every input). Nothing else of the header changes. A reference header of this version
+/// whose inputs hold no `path_kind` (`fixtures/s7/ports/`, FX-PORT: the records of version 3 a
+/// lost port cut, their header the one of the record they widen with `record` 3) takes the
+/// masked `path_kind` alone.
 pub fn reissued_header(header: &str) -> String {
     let mut cases = include_str!("../../../../fixtures/s7/stop/record-version.cases").lines();
     let (Some("hbs-record-version 1"), Some(then), Some(now), None) =
@@ -421,9 +424,12 @@ pub fn reissued_header(header: &str) -> String {
         panic!("record version fixture shape");
     };
     assert_eq!(hbs_record::RECORD_VERSION, 3, "the fixture names version 3");
+    if header.starts_with(now) {
+        return with_path_kinds(header);
+    }
     assert!(
         header.starts_with(then),
-        "a reference header of record version 1: {header}"
+        "a reference header of record version 1 or of this version: {header}"
     );
     with_path_kinds(&header.replacen(then, now, 1))
 }
