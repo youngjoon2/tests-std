@@ -203,3 +203,7 @@
 판정: FX-CLI2 요청 3(허가 만료의 상태 낱말 축)은 하지 않는다. 사실의 글(「만료 시각 지남」, 「만료 시각 전」)로 둔다. 고정 어휘를 늘리지 않는다. FX-CLI2 요청 4(FR-GAP-7의 콘솔 몫)는 FX-STOP의 지시에 이미 있다.
 | FX-CLI3에 더함 | 2 | FX-UI2c 요청 1·2: `hbs_run_store`의 `list_runs`는 제품에서 더 쓰지 않는다. 자기 시험을 `list_run_folders`로 옮기고 지운다. `hbs_run_store.md`의 소비자 줄을 고친다 |
 | 문서 꾸러미에 더함 | 2 | FX-UI2c 요청 3: 설명서의 결과 이력(실행 아닌 폴더, 찢긴 기록의 미완), 기록 안의 권한 카드, 변경 요약 막대와 [변경 검토 열기](컨트롤 줄의 [변경 검토]는 없어짐), 위치 없는 편집 권한의 자동 거절 |
+| FX-UI2d(FX-STOP 뒤의 G) | 2 | FX-STOP 요청 3: 결과 화면이 `TestResult::stopped`(중단의 이유), `RunResult::not_run`(미평가(정지) 행), `RunResult::stops`(정지 줄), `RunResult::node_errors`를 보인다. 실행 패널의 정지 끝도 같은 사실을 보인다 |
+| FX-ENG2에 더함 | 2 | FX-STOP 요청 1: `hbs_schema::NotEvaluatedReason`에 `stopped`를 더하고, 엔진이 정지가 끊은 판정 줄을 `not_evaluated(stopped)`로 쓴다(지금은 `earlier_error`. 오류가 없었으므로 정직하지 않다). 기록 판 2의 철자 표를 넓히는 작은 계약 변경이다. FX-STOP 요청 2: "안전 상태로"(`SessionControl::Safety`), 제어 상실, 포트 상실로 끝난 실행도 남은 선택 테스트를 `not_run`으로 남긴다. 이유 철자를 더한다(판단 D-1을 넓힌다) |
+
+판정: FX-STOP 요청 4(`protocol_message`)는 FX-CLI3 행에 이미 있다. 요청 5(gate의 시험 실행 파일)는 main `bcc7e4c`에서 했다. 그 worktree의 기준(`d644c1e`)에는 들어 있었다.
