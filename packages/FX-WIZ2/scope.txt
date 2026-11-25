@@ -1,0 +1,16 @@
+# FX-WIZ2: the bench setup wizard's last pickers and one reason (FR judgment 96)
+base PENDING
+path crates/hbs_view_bench/src/**
+path crates/hbs_view_bench/tests/**
+path crates/hbs_workspace/src/registry.rs
+path crates/hbs_workspace/src/registry/**
+path crates/hbs_workspace/tests/**
+path crates/hbstudio/src/assembly_register.rs
+path crates/hbstudio/tests/fx_wiz/**
+path docs/interfaces/hbs_view_bench.md
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbstudio.md
+protected crates/hbs_view_bench/Cargo.toml
+protected Cargo.lock
+protected tools/policy/layers.json
+crate hbstudio
