@@ -20,7 +20,7 @@
 
 `check`와 `plan`은 받은 UTF-8 원문을 그대로 해시하고 같은 문서 파서·정적 계획기로 검사한다. `source_digest`는 BOM·줄 끝을 포함한 원문의 SHA-256이고, `registry_digest`와 `registry_generation`은 대화 시점 레지스트리의 값이다. 진단에는 종류·심각도·층·반열린 바이트 범위·원문 조각이 있다. `plan`은 여기에 표준 계획 텍스트와 파일 준비·테스트·정리별 시간선을 더한다. 동작 길이와 조건 성립 시각은 미정이며 반복은 펼치지 않는다.
 
-한 번에 테스트 한 파일만 받는다. 외부 import, 다른 프로필과 그룹 본문이 필요하면 계획기에 해당 입력이 없다는 진단이 보인다. `duts` 줄이 이름 지은 프로필 가운데 선택한 프로필 밖의 것은 계획의 입력에 `Listed::NotLoaded`로 들고 그 이름에 `dut-profile-unreadable` 경고가 선다. 그 이유는 두 언어 글이다: `the snapshot holds only the selected profile` / `스냅샷에는 고른 프로필만 있다`(꾸러미 FX-CLEAN, 판정 96의 FX-CLI5 요청 2. 그 앞에는 두 언어 문장에 같은 철자 `profile_outside_snapshot` 하나가 들었다). 응답의 진단은 글을 싣지 않으므로(아래 「지식 판 2의 멤버」) 이 글은 계획의 진단에만 있다. 시험: `src/calculate.rs`의 `a_profile_outside_the_snapshot_is_said_in_each_language`. RPC 프레임 한도와 원문 131,072바이트, 물리 줄 본문 65,536바이트 한도를 각각 적용한다. [stdio 기준 입력](../../fixtures/s6/knowledge/static-v2.jsonl)은 같은 CRLF 원문의 진단과 5 ms 계획을 읽는다.
+한 번에 테스트 한 파일만 받는다. 외부 import, 다른 프로필과 그룹 본문이 필요하면 계획기에 해당 입력이 없다는 진단이 보인다. `duts` 줄이 이름 지은 프로필 가운데 선택한 프로필 밖의 것은 계획의 입력에 `Listed::NotLoaded`로 들고 그 이름에 `dut-profile-unreadable` 경고가 선다. 그 이유는 두 언어 글이다: `the snapshot holds only the selected profile` / `스냅샷에는 고른 프로필만 있다`(꾸러미 FX-CLEAN, 판정 96의 FX-CLI5 요청 2. 그 앞에는 두 언어 문장에 같은 철자 `profile_outside_snapshot` 하나가 들었다). 응답의 진단은 글을 싣지 않으므로(아래 「지식 판 2의 멤버」) 이 글은 계획의 진단에만 있다. 시험: `src/calculate.rs`의 단위 시험(`tests/unit/calculate.rs`)의 `a_profile_outside_the_snapshot_is_said_in_each_language`. RPC 프레임 한도와 원문 131,072바이트, 물리 줄 본문 65,536바이트 한도를 각각 적용한다. [stdio 기준 입력](../../fixtures/s6/knowledge/static-v2.jsonl)은 같은 CRLF 원문의 진단과 5 ms 계획을 읽는다.
 
 ### 지식 판 2의 멤버
 
