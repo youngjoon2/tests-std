@@ -1,0 +1,7 @@
+schema = 1
+
+[pack]
+acme = "=1.0.0"
+
+[type]
+supply = 1

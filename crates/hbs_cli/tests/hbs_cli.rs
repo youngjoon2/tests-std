@@ -30,6 +30,7 @@ mod exit;
 mod fx_gen;
 
 mod fx_eng3;
+mod fx_simcmd;
 
 mod export;
 mod fmt;
