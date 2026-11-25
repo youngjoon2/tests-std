@@ -1,3 +1,5 @@
+mod fx_ui1b;
+
 use crate::support::Harness;
 use gpui::{Focusable, TestAppContext};
 use hbs_schema::Severity;
@@ -189,7 +191,9 @@ fn a_context_change_marks_the_previous_publication_and_a_new_key_restores_counts
     h.update(|v, w, c| v.set_analysis(id, Some(old.clone()), Some(now), w, c))
         .unwrap_or_else(|e| panic!("{e:?}"));
     let pending = frame(&mut h);
-    assert!(pending.files.is_none() && pending.painted.is_empty());
+    // The rows shown stay while the new list is made (FR-UXA-49: before FX-UI1b the files
+    // and the painted rows were emptied, so the panel blinked blank on every analysis).
+    assert!(pending.files.is_some() && !pending.painted.is_empty());
     assert_eq!(pending.message_icon, Some(hbs_ui::icons::Icon::Refresh));
     h.draw();
     let stale = frame(&mut h);

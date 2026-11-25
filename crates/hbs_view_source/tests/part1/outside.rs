@@ -3,7 +3,7 @@
 
 use gpui::TestAppContext;
 use hbs_text::{ByteRange, Patch};
-use hbs_ui::editor::{EditorAction, EditorError, FindStatus, Selection};
+use hbs_ui::editor::{EditorAction, FindStatus, Selection};
 use hbs_view_source::{SourceNotice, SourceViewError};
 use hbs_workspace::{EditMerge, NavTarget};
 
@@ -133,9 +133,12 @@ fn after_the_document_closes_the_view_keeps_its_text_and_refuses_edits(cx: &mut 
         .update(|view, window, cx| view.reveal(&NavTarget::Start, window, cx));
     assert_eq!(revealed, Err(SourceViewError::UnknownDocument));
     harness.ui.type_text("x");
+    // The service's reason goes with the refusal (FR-UXA-34): the document is closed.
     assert_eq!(
         notices(&recorder),
-        [SourceNotice::Rejected(EditorError::Refused)]
+        [SourceNotice::EditRefused(
+            hbs_workspace::EditFailure::UnknownDocument
+        )]
     );
     assert_eq!(shown(&mut harness).as_deref(), Some(&b"a\n"[..]));
     assert_eq!(harness.frame().revision(), Some(revision));

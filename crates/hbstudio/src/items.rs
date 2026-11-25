@@ -129,10 +129,19 @@ impl Render for StatusItemView {
                     cx.new(|cx| Tooltip::new(tooltip.clone(), appearance.clone(), cx))
                         .into()
                 });
+            // The tail of the line (the message's counts) stands after the cut part, so it is
+            // never cut (FR-UXA-39).
+            let head = match &line.tail {
+                Some(tail) => line
+                    .text
+                    .strip_suffix(tail.as_ref())
+                    .map_or_else(|| line.text.clone(), |head| head.to_owned().into()),
+                None => line.text.clone(),
+            };
             // The kit refuses a label with no words; a line always has some (49.7), so a
             // refused line is drawn as an empty cell that still holds its tooltip.
             if let Ok(label) = StatusLabel::new(
-                line.text.clone(),
+                head,
                 line.icon(),
                 line.kind.tone(),
                 self.appearance.clone(),
@@ -140,6 +149,19 @@ impl Render for StatusItemView {
                 cell = cell.child(label);
             }
             row = row.child(cell);
+            if let Some(tail) = &line.tail {
+                let tail = tail.clone();
+                row = row.child(
+                    div()
+                        .debug_selector({
+                            let tail = tail.clone();
+                            move || format!("status-tail:{tail}")
+                        })
+                        .flex_shrink_0()
+                        .text_color(theme.color(Token::TextMuted))
+                        .child(tail),
+                );
+            }
         }
         row
     }

@@ -98,12 +98,11 @@ impl DutView {
             &services.documents,
             move |this, _, e: &DocumentEvent, cx| match e {
                 DocumentEvent::Saved { .. } | DocumentEvent::Reloaded { .. } => this.refresh(cx),
-                DocumentEvent::Changed { id: changed, .. }
-                | DocumentEvent::Closed { id: changed }
-                    if *changed == id =>
-                {
-                    this.refresh(cx)
+                // An edit keeps the chosen field: the user goes on from it (FR-UXA-42).
+                DocumentEvent::Changed { id: changed, .. } if *changed == id => {
+                    this.refresh_rows(true, cx)
                 }
+                DocumentEvent::Closed { id: changed } if *changed == id => this.refresh(cx),
                 DocumentEvent::SaveFailed {
                     id: changed, error, ..
                 } if *changed == id => {
@@ -153,20 +152,19 @@ impl DutView {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.refresh_rows(false, cx);
     }
+    /// Reads the fields of the document again. The rows shown stay until the new ones are
+    /// made: a value written does not empty the list on the way (FR-UXA-42); an edit made
+    /// meanwhile is checked against the document's revision.
     fn refresh_rows(&mut self, keep_selection: bool, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         self.epoch = Rc::new(());
         let epoch = self.epoch.clone();
-        self.fields = None;
         if !keep_selection {
             self.selected = None;
         }
-        self.registry = None;
-        self.tree.update(cx, |tree, cx| {
-            tree.set_source(Rc::new(Comparison::empty()), cx)
-        });
         let docs = self.services.documents.read(cx);
         let Some(doc) = docs.snapshot(self.id) else {
+            self.clear_rows(cx);
             self.message = Some(lang.label("Document closed", "문서가 닫힘").into());
             cx.notify();
             return;
@@ -174,10 +172,9 @@ impl DutView {
         let saved = docs.saved_text(self.id);
         let registry = self.services.registries.read(cx).state();
         let RegistryState::Ready(ready) = registry.as_ref() else {
-            self.message = Some(
-                lang.label("Registry not ready", "레지스트리 준비 안 됨")
-                    .into(),
-            );
+            self.clear_rows(cx);
+            // The words every settings view gives a registry not ready yet (FR-UXA-26).
+            self.message = Some(registry_not_ready(lang).into());
             cx.notify();
             return;
         };
@@ -227,10 +224,16 @@ impl DutView {
                     Ok((fields, rows, issue)) => {
                         this.tree
                             .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                        if this.selected.is_some_and(|i| i >= fields.rows.len()) {
+                            this.selected = None;
+                        }
                         this.fields = Some(fields);
                         this.message = issue.map(Into::into);
                     }
-                    Err(e) => this.message = Some(e.into()),
+                    Err(e) => {
+                        this.clear_rows(cx);
+                        this.message = Some(e.into());
+                    }
                 }
                 cx.notify();
             });
@@ -238,9 +241,30 @@ impl DutView {
         .detach();
         cx.notify();
     }
+    /// No rows: the document or the registry cannot be read.
+    fn clear_rows(&mut self, cx: &mut Context<Self>) {
+        self.fields = None;
+        self.registry = None;
+        self.selected = None;
+        self.tree.update(cx, |tree, cx| {
+            tree.set_source(Rc::new(Comparison::empty()), cx)
+        });
+    }
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()
     }
+    /// The chosen field (`None` while none is).
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+    /// What the view says now: a refusal, a reason or an issue of the read.
+    pub fn message(&self) -> Option<&SharedString> {
+        self.message.as_ref()
+    }
+    /// Chooses the field `index` (Enter or a double press on its row). A field this file can
+    /// change gets its value in the input, with the focus in it; a row that is not this file's
+    /// to change (a value inherited from a parent profile, a list shown for reading) says so
+    /// instead of doing nothing (FR-UXA-18, FR-UXA-42).
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         self.selected = self
@@ -249,6 +273,17 @@ impl DutView {
             .filter(|f| index < f.rows.len())
             .map(|_| index);
         if let Some(field) = self.fields.as_ref().and_then(|f| f.rows.get(index)) {
+            if field.local_value.is_none() {
+                self.message = Some(
+                    lang.label(
+                        "Unavailable (this file does not hold this value)",
+                        "쓸 수 없음(이 파일이 가진 값이 아님)",
+                    )
+                    .into(),
+                );
+                cx.notify();
+                return;
+            }
             self.message = self
                 .input
                 .update(cx, |input, cx| input.set_value(&field.value, window, cx))
@@ -257,6 +292,9 @@ impl DutView {
                     let e = e.message_in(lang);
                     hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
                 });
+            if self.writable(cx) {
+                window.focus(&self.input.focus_handle(cx), cx);
+            }
         }
         cx.notify();
     }
@@ -401,35 +439,45 @@ impl Render for DutView {
         let writable = self.writable(cx);
         let doc = self.services.documents.read(cx).snapshot(self.id);
         let mut bar = div().flex().flex_wrap();
-        for (i, (name, label, allowed)) in [
-            ("dut-file", lang.label("Open file", "파일 열기"), true),
-            (
-                "dut-undo",
-                lang.label("Undo", "되돌리기"),
-                writable && doc.as_ref().is_some_and(|d| d.can_undo),
+        let reasons = hbs_workspace::document_words::form_reasons_in(
+            lang.select(
+                hbs_workspace::Language::English,
+                hbs_workspace::Language::Korean,
             ),
-            (
-                "dut-redo",
-                lang.label("Redo", "다시 하기"),
-                writable && doc.as_ref().is_some_and(|d| d.can_redo),
-            ),
-            (
-                "dut-save",
-                lang.label("Save", "저장"),
-                writable && doc.as_ref().is_some_and(|d| d.dirty && d.saving.is_none()),
-            ),
+            writable,
+            doc.as_deref(),
+        );
+        for (i, (name, label, reason)) in [
+            ("dut-file", lang.label("Open file", "파일 열기"), None),
+            ("dut-undo", lang.label("Undo", "되돌리기"), reasons[0]),
+            ("dut-redo", lang.label("Redo", "다시 하기"), reasons[1]),
+            ("dut-save", lang.label("Save", "저장"), reasons[2]),
         ]
         .into_iter()
         .enumerate()
         {
             let entity = cx.weak_entity();
+            // A button that cannot act is drawn disabled with why; a press says it (FR-UXA-18).
+            let unavailable = reason.map(|reason| {
+                SharedString::from(hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({reason})",
+                    "쓸 수 없음({reason})"
+                ))
+            });
             bar = bar.child(
                 Button::new(name, label, &self.focus[i], self.look.clone())
-                    .disabled(!allowed)
+                    .unavailable(unavailable.clone())
                     .on_activate(move |_, cx| {
+                        let unavailable = unavailable.clone();
                         let _ = entity.update(cx, |v, cx| {
                             if i == 0 {
                                 cx.emit(DutEvent::OpenFile(v.id));
+                                return;
+                            }
+                            if let Some(reason) = unavailable {
+                                v.message = Some(reason);
+                                cx.notify();
                                 return;
                             }
                             if !v.writable(cx) {
@@ -488,4 +536,13 @@ impl Render for DutView {
                 |v| v.child(self.input.clone()),
             )
     }
+}
+
+/// `쓸 수 없음(레지스트리 준비 중)`'s reason: the words of every view whose rows wait for the
+/// registry (FR-UXA-26).
+fn registry_not_ready(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label(
+        "Unavailable (registry not ready)",
+        "쓸 수 없음(레지스트리 준비 중)",
+    )
 }

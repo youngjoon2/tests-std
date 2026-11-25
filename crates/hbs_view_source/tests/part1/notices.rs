@@ -36,12 +36,17 @@ fn the_widget_refusals_are_notices_in_their_order(cx: &mut TestAppContext) {
         assert_eq!(performed, Ok(()));
     });
     harness.ui.draw();
-    assert_eq!(
-        notices(&recorder),
-        [
-            SourceNotice::Rejected(EditorError::ClipboardNul),
-            SourceNotice::Rejected(EditorError::Refused),
-        ]
+    // The service's refusal carries its reason (FR-UXA-34).
+    assert!(
+        matches!(
+            notices(&recorder).as_slice(),
+            [
+                SourceNotice::Rejected(EditorError::ClipboardNul),
+                SourceNotice::EditRefused(hbs_workspace::EditFailure::StaleBase { .. }),
+            ]
+        ),
+        "{:?}",
+        notices(&recorder)
     );
     assert_eq!(harness.ui.clipboard(), None);
     assert_eq!(harness.save(), "a\u{0}b\nc".as_bytes());

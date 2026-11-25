@@ -85,6 +85,37 @@ impl fmt::Display for RegistrationError {
     }
 }
 impl std::error::Error for RegistrationError {}
+impl RegistrationError {
+    /// The refusal in `lang`, as the screen shows it (the `Display` text is the English one, for
+    /// logs; the device of FX-UI1b lists a `Display` shown on screen).
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::EmptyName => lang
+                .label(
+                    "registration names must not be empty",
+                    "등록 이름이 비어 있으면 안 됨",
+                )
+                .into(),
+            Self::DuplicateId(id) => hbs_ui::ui_format!(
+                lang,
+                "duplicate registration ID: {id}",
+                "등록 식별이 겹침: {id}"
+            ),
+            Self::StatusCapacity => lang
+                .label(
+                    "status row accepts at most 16 registered items",
+                    "상태 표시줄에는 등록 항목을 16개까지 둘 수 있음",
+                )
+                .into(),
+            Self::InvalidTitle => lang
+                .label(
+                    "command titles must be one line that is not empty or blank",
+                    "명령 제목은 비지 않은 한 줄이어야 함",
+                )
+                .into(),
+        }
+    }
+}
 
 /// Filled before creating the root. No cross-panel lookup is exposed.
 #[derive(Default)]

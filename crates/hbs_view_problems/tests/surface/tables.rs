@@ -88,18 +88,20 @@ fn each_label_and_reason_has_its_contract_source() {
         assert!(source_table.contains(expected), "{expected}");
     }
     let examples = hbs_workspace::fixtures::analysis_example();
+    // The cause follows the words (FR-UXA-44).
     for (index, expected) in [
-        (3, "DUT 프로필을 읽지 못함"),
-        (4, "프로필을 읽지 못함: ecu_b"),
+        (3, "DUT 프로필을 읽지 못함 · "),
+        (4, "프로필을 읽지 못함: ecu_b · "),
     ] {
         let LayerState::Unavailable(reason) =
             &examples.unavailable[index].layers[CheckLayer::Bench.index()]
         else {
             panic!("fixture layer")
         };
-        assert_eq!(
-            layer_reason_text_in(reason, hbs_workspace::Language::Korean),
-            expected
+        let text = layer_reason_text_in(reason, hbs_workspace::Language::Korean);
+        assert!(
+            text.starts_with(expected) && text.contains("운영체제 원문"),
+            "{text}"
         );
     }
     // The two reasons that carry a name are worded in English too (S7-LANG3).
@@ -108,8 +110,9 @@ fn each_label_and_reason_has_its_contract_source() {
     else {
         panic!("fixture layer")
     };
-    assert_eq!(
-        hbs_workspace::layer_reason_text_in(reason, hbs_workspace::Language::English),
-        "Could not read profile: ecu_b"
+    let english = hbs_workspace::layer_reason_text_in(reason, hbs_workspace::Language::English);
+    assert!(
+        english.starts_with("Could not read profile: ecu_b · ") && english.contains("OS message"),
+        "{english}"
     );
 }

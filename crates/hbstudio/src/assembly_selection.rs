@@ -27,11 +27,9 @@ pub(super) fn choice_reason(models: &super::Models, cx: &App) -> Option<hbs_ui::
         .as_ref()
         .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
     {
-        let running = hbs_schema::language::StatusWord::Running;
-        Some(hbs_ui::UiPhrase::new(
-            running.label_with(hbs_ui::UiLanguage::English.labels()),
-            running.label_with(hbs_ui::UiLanguage::Korean.labels()),
-        ))
+        let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| hbs_schema::language::StatusWord::Running.label_with(lang.labels()));
+        Some(hbs_ui::UiPhrase::new(english, korean))
     } else if station.bench.stale {
         Some(hbs_ui::UiPhrase::new(
             "The current bench state is unknown",

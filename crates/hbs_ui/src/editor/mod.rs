@@ -615,8 +615,12 @@ impl EditorError {
                     "위치가 글의 캐럿 자리가 아닙니다",
                 )
                 .into(),
+            // Words for the reader, not the kit's own (FR-UXA-34).
             Self::Stale => lang
-                .label("The document has changed", "지난 글에 대해 만든 요청입니다")
+                .label(
+                    "The text changed before this was done; nothing changed",
+                    "글이 그사이 바뀌어 아무것도 바꾸지 않았습니다",
+                )
                 .into(),
             Self::Options => lang
                 .label(
@@ -632,8 +636,8 @@ impl EditorError {
                 .into(),
             Self::Refused => lang
                 .label(
-                    "The document refused the edit",
-                    "글의 주인이 편집을 거부했습니다",
+                    "The document did not take the edit",
+                    "문서가 이 편집을 받지 않았습니다",
                 )
                 .into(),
             Self::SourceChanged => lang

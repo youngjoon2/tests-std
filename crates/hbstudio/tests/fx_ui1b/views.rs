@@ -72,3 +72,36 @@ fn view_source_leads_back_from_the_csv_view(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(subview_of(&h, id), Some(source()));
 }
+
+/// FR-UXA-57: catches a refused row of the converted view that leads nowhere. `bad.csv` is
+/// shown as `.hbt`, whose first row is the refusal of the CSV's line 2; activating that row
+/// shows the CSV source with the caret at line 2 (before FX-UI1b Enter did nothing).
+#[gpui::test]
+fn a_refused_row_of_the_converted_view_leads_to_its_line(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-ui1b-refusal-line");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let input = include_str!("../../../../fixtures/s7/csv/refusal.csv");
+    scratch.write(&scratch.project_path("bad.csv"), input.as_bytes());
+    let mut h = start_scenario(cx, &scratch, None);
+    let id = open(&mut h, &scratch, "bad.csv", NavTarget::Start);
+    run_title(&mut h, "테스트 형식 전환");
+    h.settle();
+    assert_ne!(subview_of(&h, id), Some(source()));
+    let tree = h.read(|a, cx| {
+        let tab = a.tab_of(id).unwrap();
+        let body = a.shell().unwrap().read(cx).subview_body_for_test(&tab).unwrap();
+        match body.downcast::<hbs_view_source::TestFormatView>() {
+            Ok(view) => view.read(cx).tree(),
+            Err(_) => panic!("the converted view"),
+        }
+    });
+    h.cx.update(|cx| {
+        tree.update(cx, |_, cx| {
+            cx.emit(hbs_ui::tree::TreeEvent::Activated { id: "1".into() })
+        })
+    });
+    h.settle();
+    assert_eq!(subview_of(&h, id), Some(source()));
+    let second = input.find('\n').map(|at| at + 1);
+    assert_eq!(Some(crate::scenario::caret(&h, id)), second);
+}

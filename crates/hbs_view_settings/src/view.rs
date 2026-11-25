@@ -175,14 +175,14 @@ impl Focusable for SettingsView {
 }
 
 /// The three words of the theme mode as the combo box's candidates, in their order (49.5).
-/// The language's candidates are its codes, each with the language's own name beside it, so a
-/// reader of either language finds theirs (FR-UXA-51).
-fn word_candidates(control: SettingsControl) -> Vec<ComboBoxCandidate> {
+/// The language's candidates are its codes, each with the language's name beside it
+/// (FR-UXA-51).
+fn word_candidates(control: SettingsControl, lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
     if control == SettingsControl::Language {
         return hbs_workspace::Language::ALL
             .into_iter()
             .map(|language| ComboBoxCandidate {
-                detail: Some(language_name(language).into()),
+                detail: Some(language_name(language, lang).into()),
                 ..ComboBoxCandidate::new(language.code(), language.code())
             })
             .collect();
@@ -193,12 +193,14 @@ fn word_candidates(control: SettingsControl) -> Vec<ComboBoxCandidate> {
         .collect()
 }
 
-/// A language's own name, the same in either window language: a reader who does not read
-/// the window's language still finds theirs (FR-UXA-51).
-pub(crate) fn language_name(language: hbs_workspace::Language) -> &'static str {
+/// A language's name in the window's language `lang` (FR-UXA-51).
+pub(crate) fn language_name(
+    language: hbs_workspace::Language,
+    lang: hbs_ui::UiLanguage,
+) -> &'static str {
     match language {
-        hbs_workspace::Language::English => "English",
-        hbs_workspace::Language::Korean => "한국어",
+        hbs_workspace::Language::English => lang.label("English", "영어"),
+        hbs_workspace::Language::Korean => lang.label("Korean", "한국어"),
     }
 }
 
@@ -294,7 +296,11 @@ impl SettingsView {
                     });
                     fixed(
                         combo.update(cx, |combo, cx| {
-                            combo.set_candidates("", word_candidates(item.control), cx)
+                            combo.set_candidates(
+                                "",
+                                word_candidates(item.control, appearance.read(cx).snapshot().language),
+                                cx,
+                            )
                         }),
                         "mode words",
                     );
@@ -554,8 +560,25 @@ impl SettingsView {
                 "placeholder",
             );
             self.prepared_language = language;
+            // The languages' names follow the window's language (FR-UXA-25, FR-UXA-51).
+            for control in &self.controls {
+                if control.item.control == SettingsControl::Language
+                    && let Some(combo) = &control.combo
+                {
+                    fixed(
+                        combo.update(cx, |combo, cx| {
+                            combo.set_candidates(
+                                "",
+                                word_candidates(SettingsControl::Language, language),
+                                cx,
+                            )
+                        }),
+                        "language names",
+                    );
+                }
+            }
         }
-        self.visible = visible_items(self.category, &self.query, language);
+        self.visible = visible_items(self.category, &self.query);
         let items: Vec<ItemFrame> = self
             .visible
             .iter()
@@ -711,7 +734,10 @@ impl SettingsView {
                     combo.update(cx, |combo, cx| {
                         let answered = combo.set_candidates(
                             value.clone(),
-                            word_candidates(self.controls[index].item.control),
+                            word_candidates(
+                                self.controls[index].item.control,
+                                self.appearance.read(cx).snapshot().language,
+                            ),
                             cx,
                         );
                         // A text the view placed opens no list.
@@ -1256,18 +1282,28 @@ mod language_candidate_tests {
     use super::*;
 
     /// FR-UXA-51: catches language candidates that are codes only. Each code has its
-    /// language's own name beside it. Before FX-UI1b the candidates were `en` and `ko` alone.
+    /// language's name beside it, in the window's language. Before FX-UI1b the candidates
+    /// were `en` and `ko` alone.
     #[test]
     fn each_language_candidate_has_its_name() {
-        let candidates: Vec<_> = word_candidates(SettingsControl::Language)
-            .into_iter()
-            .map(|candidate| (candidate.label.to_string(), candidate.detail.map(|d| d.to_string())))
-            .collect();
+        let named = |lang| -> Vec<_> {
+            word_candidates(SettingsControl::Language, lang)
+                .into_iter()
+                .map(|c| (c.label.to_string(), c.detail.map(|d| d.to_string())))
+                .collect()
+        };
         assert_eq!(
-            candidates,
+            named(hbs_ui::UiLanguage::Korean),
+            [
+                ("en".to_owned(), Some("영어".to_owned())),
+                ("ko".to_owned(), Some("한국어".to_owned()))
+            ]
+        );
+        assert_eq!(
+            named(hbs_ui::UiLanguage::English),
             [
                 ("en".to_owned(), Some("English".to_owned())),
-                ("ko".to_owned(), Some("한국어".to_owned()))
+                ("ko".to_owned(), Some("Korean".to_owned()))
             ]
         );
     }

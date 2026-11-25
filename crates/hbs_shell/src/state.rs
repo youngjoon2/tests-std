@@ -256,6 +256,15 @@ impl fmt::Display for NoUsableDisplay {
     }
 }
 impl std::error::Error for NoUsableDisplay {}
+impl NoUsableDisplay {
+    /// The refusal in `lang`, as the screen shows it (FX-UI1b device).
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> &'static str {
+        lang.label(
+            "no display can contain the native minimum window size",
+            "창의 최소 크기가 들어갈 화면이 없음",
+        )
+    }
+}
 
 /// Validated startup input. Rejected input remains owned by the caller-facing result.
 #[derive(Clone, Debug)]

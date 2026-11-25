@@ -15,8 +15,9 @@ pub struct ExampleProject {
 /// The folder the example is made in, under the folder the user chose.
 const EXAMPLE_FOLDER: &str = "hbstudio-example";
 
-/// The files of the example, in the order they are written.
-const EXAMPLE_FILES: [(&str, &[u8]); 4] = [
+/// The files of the example, in the order they are written. The last keeps the run records
+/// and their input copies out of git (design 7, FR-FNB-26).
+const EXAMPLE_FILES: [(&str, &[u8]); 5] = [
     (
         "hbstudio.toml",
         include_bytes!("../../../templates/welcome/hbstudio.toml"),
@@ -33,7 +34,12 @@ const EXAMPLE_FILES: [(&str, &[u8]); 4] = [
         "welcome.hbt",
         include_bytes!("../../../templates/welcome/welcome.hbt"),
     ),
+    (".gitignore", EXAMPLE_GITIGNORE),
 ];
+
+/// The one line of the example's `.gitignore`: the run folder of design 7
+/// (`.hbstudio\runs\`), written with `/` as git reads it.
+const EXAMPLE_GITIGNORE: &[u8] = b".hbstudio/runs/\n";
 
 /// Why the example was not made, in both screen languages. A system cause is the system's text
 /// after the path, in either language.
@@ -154,6 +160,35 @@ mod tests {
         };
         assert_eq!(made.root, parent.join(EXAMPLE_FOLDER));
         assert_eq!(names(&made.root), ["a.toml", "b.toml", "c.hbt"]);
+        if let Err(error) = fs::remove_dir_all(&parent) {
+            panic!("removing {} failed: {error}", parent.display());
+        }
+    }
+
+    /// FR-FNB-26: catches an example whose run records git would take in. The example made
+    /// has a `.gitignore` of the one line `.hbstudio/runs/`, beside its four files. Before
+    /// FX-UI1b it had only the four files.
+    #[test]
+    fn the_example_keeps_its_run_records_out_of_git() {
+        let parent = hbs_testkit::scratch_dir("example-gitignore");
+        let made = match create_welcome_example(&parent) {
+            Ok(made) => made,
+            Err(error) => panic!("the example was not made: {error:?}"),
+        };
+        assert_eq!(
+            names(&made.root),
+            [
+                ".gitignore",
+                "board.dut.toml",
+                "board.sim.toml",
+                "hbstudio.toml",
+                "welcome.hbt"
+            ]
+        );
+        match fs::read(made.root.join(".gitignore")) {
+            Ok(bytes) => assert_eq!(bytes, b".hbstudio/runs/\n"),
+            Err(error) => panic!("reading .gitignore failed: {error}"),
+        }
         if let Err(error) = fs::remove_dir_all(&parent) {
             panic!("removing {} failed: {error}", parent.display());
         }

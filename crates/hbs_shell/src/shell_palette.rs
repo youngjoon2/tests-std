@@ -412,10 +412,10 @@ impl Shell {
                 let Some(reason) = reason else {
                     return entry;
                 };
-                let disabled = entry.clone().disabled_in(
-                    format!("Unavailable ({})", reason.text_in(UiLanguage::English)),
-                    format!("쓸 수 없음({})", reason.text_in(UiLanguage::Korean)),
-                );
+                let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+                    hbs_ui::ui_format!(lang, "Unavailable ({})", "쓸 수 없음({})", reason.text_in(lang))
+                });
+                let disabled = entry.clone().disabled_in(english, korean);
                 // Both texts are checked one-line words, so the entry cannot be refused.
                 disabled.unwrap_or(entry)
             })

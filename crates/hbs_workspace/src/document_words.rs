@@ -229,3 +229,30 @@ mod edit_words {
         );
     }
 }
+
+/// Why a settings view's undo, redo and save cannot act now, in this order; `None` for one
+/// that can (FR-UXA-18): the safety rule first, as it wins (design 10), then the document's
+/// own state. The words are the reasons of `쓸 수 없음(이유)`.
+pub fn form_reasons_in(
+    lang: crate::Language,
+    writable: bool,
+    doc: Option<&crate::DocumentSnapshot>,
+) -> [Option<&'static str>; 3] {
+    let Some(doc) = doc else {
+        return [Some(lang.label("Document closed", "문서가 닫힘")); 3];
+    };
+    if !writable {
+        return [Some(lang.label("Safety fields are read-only", "안전 항목 읽기 전용")); 3];
+    }
+    [
+        (!doc.can_undo).then(|| lang.label("Nothing to undo", "되돌릴 편집 없음")),
+        (!doc.can_redo).then(|| lang.label("Nothing to redo", "다시 할 편집 없음")),
+        if doc.saving.is_some() {
+            Some(lang.text(hbs_schema::language::StatusWord::Saving.phrase()))
+        } else if !doc.dirty {
+            Some(lang.label("No change to save", "저장할 변경 없음"))
+        } else {
+            None
+        },
+    ]
+}

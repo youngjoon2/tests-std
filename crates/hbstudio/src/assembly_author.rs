@@ -76,23 +76,12 @@ impl Assembly {
         };
         let source = match analysis.read(cx).author_source(id) {
             Ok(v) => v,
-            // The analysis is not done: the editor opens when it is, and the notice says so
-            // (FR-ALL-25).
-            Err(hbs_workspace::AnalysisError::AnalysisPending) => {
-                self.author_waiting = Some((id, line));
-                self.translated_notice(
-                    crate::NoticeLevel::Warning,
-                    |lang| {
-                        lang.label(
-                            "Scenario: Edit structure: Searching · it opens when the analysis is done",
-                            "시나리오: 구조 편집: 찾는 중 · 분석이 끝나면 열립니다",
-                        )
-                    },
-                    cx,
-                );
-                return;
-            }
             Err(e) => {
+                // The analysis is not done: the notice says `찾는 중`, and the editor opens by
+                // itself when the analysis is published (FR-ALL-25).
+                if e == hbs_workspace::AnalysisError::AnalysisPending {
+                    self.author_waiting = Some((id, line));
+                }
                 self.translated_notice(
                     crate::NoticeLevel::Warning,
                     |lang| {

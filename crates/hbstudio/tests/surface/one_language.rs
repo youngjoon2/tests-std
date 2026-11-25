@@ -41,6 +41,18 @@
 //! (`UiLanguage::Korean => Language::Korean`), and the closure of a Korean arm, which is the
 //! language's own selector (`Self::Korean => |_, ko| ko`). A place that has a reason to name a
 //! language (a test, the gallery of the kit) is outside the product source and not read.
+//!
+//! The third rule (FX-UI1b, the board's follow-up) lists two shapes the first two do not see:
+//!
+//! - the Korean half of a pair read on its own, `title.korean`: a member `korean` that is not
+//!   the operand after its `….english` (`lang.select(t.english, t.korean)`), nor the value of a
+//!   field `korean:` beside `english:`;
+//! - the `Display` of a value of unknown language: `{e}`, `{err}` or `{error}` in a format string,
+//!   or `e.to_string()` on one of those names. Such a value is often another crate's error, whose
+//!   `Display` is written in one language; its words in the window's language come from its
+//!   `message_in`/`text_in`. A place whose value is the system's or gpui's text (the words of
+//!   the operating system, which the screen shows as they are, `ux.md` 1) is in `SYSTEM_TEXT`
+//!   with that reason.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -704,6 +716,157 @@ fn korean_choices(file: &str, text: &str) -> Vec<Finding> {
     out
 }
 
+/// The start of the member chain `a.b.token` ends with (`title.korean` starts at `title`).
+fn member_start(toks: &[Token<'_>], i: usize) -> usize {
+    let mut j = i;
+    while j >= 2 && toks[j - 1].is(".") && toks[j - 2].kind == Kind::Ident {
+        j -= 2;
+    }
+    j
+}
+
+/// The member `korean` at `i` is read on its own: it is not the operand after a `….english`
+/// operand (`select(t.english, t.korean)`, `(t.english, t.korean)`) nor the value of a field
+/// `korean:` whose braces set `english:` (third rule).
+fn korean_member_alone(toks: &[Token<'_>], i: usize) -> bool {
+    if !(i >= 1 && toks[i].ident("korean") && toks[i - 1].is(".")) {
+        return false;
+    }
+    if toks.get(i + 1).is_some_and(|t| t.is(":")) || toks.get(i + 1).is_some_and(|t| t.is("(")) {
+        return false;
+    }
+    let j = member_start(toks, i);
+    // The same value's `english` read within the 40 tokens around: the two halves go on
+    // together (`lang.select(t.english, t.korean)`, `[t.english.into(), t.korean.into()]`).
+    let base: Vec<&str> = toks[j..i - 1].iter().map(|t| t.text).collect();
+    let near = i.saturating_sub(40)..(i + 40).min(toks.len());
+    let english_near = near.clone().any(|k| {
+        toks[k].ident("english")
+            && k >= 1
+            && toks[k - 1].is(".")
+            && member_start(toks, k) + base.len() + 1 == k
+            && toks[member_start(toks, k)..k - 1]
+                .iter()
+                .map(|t| t.text)
+                .eq(base.iter().copied())
+    });
+    !(english_near || sibling_english(toks, j) || after_korean_arm(toks, j))
+}
+
+/// The token ranges the third rule does not read: the bodies of `fn fmt` (a type's own
+/// `Display`, which the second rule reads), and the messages of `panic!`, `unreachable!`,
+/// `assert!`, `assert_eq!` and `.expect(`, which are no screen text.
+fn not_shown(toks: &[Token<'_>]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        let open = if t.ident("fn") && toks.get(i + 1).is_some_and(|n| n.ident("fmt")) {
+            (i + 2..toks.len()).find(|&k| toks[k].is("{"))
+        } else if ["panic", "unreachable", "assert", "assert_eq", "debug_assert"]
+            .iter()
+            .any(|name| t.ident(name))
+            && toks.get(i + 1).is_some_and(|n| n.is("!"))
+            && toks.get(i + 2).is_some_and(|n| n.is("("))
+        {
+            Some(i + 2)
+        } else if t.ident("expect")
+            && i >= 1
+            && toks[i - 1].is(".")
+            && toks.get(i + 1).is_some_and(|n| n.is("("))
+        {
+            Some(i + 1)
+        } else {
+            None
+        };
+        let Some(open) = open else { continue };
+        let pair = if toks[open].is("{") { ("{", "}") } else { ("(", ")") };
+        let close = group_end(toks, open, pair);
+        out.push((toks[open].start, toks.get(close).map_or(usize::MAX, |c| c.end)));
+    }
+    out
+}
+
+/// The value named `name` at `i` was bound just before in the window's language: a `let name
+/// = …` within the 80 tokens before `i` that calls `message_in`, `text_in`, `notice_text`,
+/// `label`, `reason_in` or `ui_format`.
+fn rebound_in_language(toks: &[Token<'_>], i: usize, name: &str) -> bool {
+    let from = i.saturating_sub(80);
+    (from..i).rev().any(|k| {
+        toks[k].ident("let")
+            && toks.get(k + 1).is_some_and(|t| t.ident(name))
+            && toks.get(k + 2).is_some_and(|t| t.is("="))
+            && toks
+                .get(k + 3..i)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|t| !t.is(";"))
+                .any(|t| {
+                    ["message_in", "text_in", "notice_text", "label", "reason_in", "ui_format"]
+                        .iter()
+                        .any(|call| t.ident(call))
+                })
+    })
+}
+
+/// The names of values whose `Display` the third rule lists.
+const SHOWN_NAMES: [&str; 3] = ["e", "err", "error"];
+
+/// The literal at `i` is a format string that shows one of `SHOWN_NAMES` with its `Display`
+/// (`{e}`, `{error}`; not `{e:?}`), not bound just before in the window's language.
+fn shows_display(toks: &[Token<'_>], i: usize) -> bool {
+    let t = &toks[i];
+    t.kind == Kind::Str
+        && SHOWN_NAMES.iter().any(|name| {
+            t.text.contains(&format!("{{{name}}}")) && !rebound_in_language(toks, i, name)
+        })
+}
+
+/// The token at `i` is `name.to_string()` for one of `SHOWN_NAMES`.
+fn calls_to_string(toks: &[Token<'_>], i: usize) -> bool {
+    SHOWN_NAMES
+        .iter()
+        .any(|name| toks[i].ident(name) && !rebound_in_language(toks, i, name))
+        && (i == 0 || !toks[i - 1].is("."))
+        && toks.get(i + 1).is_some_and(|t| t.is("."))
+        && toks.get(i + 2).is_some_and(|t| t.ident("to_string"))
+        && toks.get(i + 3).is_some_and(|t| t.is("("))
+}
+
+/// What `text` (the file `file`) shows in one language by the two shapes of the third rule.
+fn one_sided(file: &str, text: &str) -> Vec<Finding> {
+    let toks = tokens(text);
+    let mut skipped: Vec<(usize, usize)> =
+        gated(&toks).iter().map(|g| (g.start, g.end)).collect();
+    skipped.extend(not_shown(&toks));
+    let mut out = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        if inside(t.start, &skipped) {
+            continue;
+        }
+        let listed = korean_member_alone(&toks, i)
+            || shows_display(&toks, i)
+            || calls_to_string(&toks, i);
+        if listed {
+            let start = if t.kind == Kind::Ident {
+                toks[member_start(&toks, i)].start
+            } else {
+                t.start
+            };
+            let end = if calls_to_string(&toks, i) {
+                toks.get(i + 4).map_or(t.end, |close| close.end)
+            } else {
+                t.end
+            };
+            let shown = text.get(start..end).unwrap_or(t.text);
+            out.push(Finding {
+                file: file.to_owned(),
+                line: t.line,
+                text: shown.chars().take(80).collect(),
+            });
+        }
+    }
+    out
+}
+
 /// The product sources of every crate, and the names of their Korean constants.
 struct Tree {
     scanned: Vec<(String, Source)>,
@@ -771,6 +934,175 @@ fn the_screen_crates_show_no_text_in_korean_only() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// The places of the third rule whose value is the operating system's, the standard library's
+/// or gpui's text, which the screen shows as it is (`ux.md` 1: "시스템의 글"), or the kit's
+/// own words already made in the window's language, as `(file, text as listed, reason)`.
+const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
+    ("hbs_ui/src/editor/element.rs", "error.to_string()", "gpui's paint error"),
+    (
+        "hbs_ui/src/editor/element.rs",
+        "\"Editor text could not be drawn: {error}\"",
+        "gpui's paint error",
+    ),
+    (
+        "hbs_ui/src/editor/element.rs",
+        "\"편집기 글자 그리기 실패: {error}\"",
+        "gpui's paint error",
+    ),
+    (
+        "hbs_ui/src/input_keymap.rs",
+        "\"Passing key not understood ({key}): {error}\"",
+        "gpui's keystroke parse error",
+    ),
+    (
+        "hbs_ui/src/input_keymap.rs",
+        "\"Input protection key not registered ({keys}): {error}\"",
+        "gpui's keystroke parse error",
+    ),
+    ("hbs_ui/src/text_area.rs", "error.to_string()", "gpui's paint error"),
+    (
+        "hbs_ui/src/text_area.rs",
+        "\"Input text could not be drawn: {error}\"",
+        "gpui's paint error",
+    ),
+    (
+        "hbs_ui/src/text_area.rs",
+        "\"입력창 글자 그리기 실패: {error}\"",
+        "gpui's paint error",
+    ),
+    (
+        "hbs_ui/src/text_input.rs",
+        "\"Input text could not be drawn: {error}\"",
+        "gpui's paint error",
+    ),
+    (
+        "hbs_ui/src/text_input.rs",
+        "\"입력창 글자 그리기 실패: {error}\"",
+        "gpui's paint error",
+    ),
+    (
+        "hbs_view_command/src/author.rs",
+        "e.to_string()",
+        "the kit's render failure, made in the window's language",
+    ),
+    (
+        "hbs_workspace/src/bench_setup.rs",
+        "e.to_string()",
+        "std's formatting error of the TOML writer",
+    ),
+    ("hbs_workspace/src/disk.rs", "error.to_string()", "the operating system's I/O error"),
+    ("hbs_workspace/src/example.rs", "\"{} · {e}\"", "the operating system's I/O error"),
+    ("hbs_workspace/src/example.rs", "\"{} · {error}\"", "the operating system's I/O error"),
+    ("hbs_workspace/src/registry.rs", "e.to_string()", "the operating system's I/O error"),
+    ("hbs_workspace/src/scenario_file.rs", "e.to_string()", "the operating system's I/O error"),
+    ("hbs_workspace/src/settings.rs", "error.to_string()", "std's UTF-8 error"),
+    ("hbstudio/src/assembly_commands.rs", "error.to_string()", "gpui's path window error"),
+    ("hbstudio/src/assembly_test_file.rs", "e.to_string()", "gpui's path window error"),
+];
+
+/// More places of the third rule that are the system's text, in the files of the assembly.
+const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 3] = [
+    ("hbstudio/src/assembly_welcome.rs", "e.to_string()", "gpui's path window error"),
+    ("hbstudio/src/assembly_window.rs", "error.to_string()", "gpui's window error"),
+    (
+        "hbstudio/src/main.rs",
+        "\"{EXECUTABLE_UNKNOWN}: {error}\"",
+        "the operating system's error, before any window",
+    ),
+];
+
+/// The places of the third rule in files another package of the wave owns (FX-UI1b's report
+/// asks the lead for them): `(file, text as listed, what is to be looked at)`. Each must still
+/// stand where it is listed, so that one fixed leaves this list.
+const LEFT_TO_OTHERS: [(&str, &str, &str); 10] = [
+    ("hbs_assist/src/display.rs", "self.korean", "a Korean half read alone"),
+    ("hbs_assist/src/display.rs", "error.to_string()", "a Display of unknown language"),
+    ("hbs_assist/src/peer.rs", "e.to_string()", "a Display of unknown language"),
+    ("hbs_runs/src/load.rs", "\"Line {number} · {error}\"", "a Display of unknown language"),
+    ("hbs_runs/src/load.rs", "\"{number}행 · {error}\"", "a Display of unknown language"),
+    ("hbs_runs/src/reviewed_input.rs", "error.to_string()", "a Display of unknown language"),
+    ("hbs_runs/src/reviewed_input.rs", "e.to_string()", "a Display of unknown language"),
+    (
+        "hbs_view_monitor/src/form/direct.rs",
+        "\"Limit quantity {text} · {e}\"",
+        "a Display of unknown language",
+    ),
+    ("hbs_view_monitor/src/form.rs", "\"{} · {e}\"", "a Display of unknown language"),
+    ("hbstudio/src/assembly_assist.rs", "e.to_string()", "a Display of unknown language"),
+];
+
+/// One more place left to another package (its Korean twin of the place above).
+const LEFT_TO_OTHERS_MORE: [(&str, &str, &str); 1] = [(
+    "hbs_view_monitor/src/form/direct.rs",
+    "\"한계 수량 {text} · {e}\"",
+    "a Display of unknown language",
+)];
+
+/// Every listed place of the third rule: the system's text and the places left to others.
+fn third_rule_listed() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SYSTEM_TEXT
+        .into_iter()
+        .chain(SYSTEM_TEXT_ASSEMBLY)
+        .chain(LEFT_TO_OTHERS)
+        .chain(LEFT_TO_OTHERS_MORE)
+        .map(|(file, text, _)| (file, text))
+}
+
+/// Catches the Korean half of a pair read on its own and the `Display` of a value of unknown
+/// language in the scanned crates (third rule, the board's follow-up of FX-UI1b). Before
+/// FX-UI1b the detector saw neither shape.
+#[test]
+fn the_screen_crates_read_no_half_of_a_pair_and_no_display_of_unknown_language() {
+    let tree = tree();
+    let found: Vec<Finding> = tree
+        .scanned
+        .iter()
+        .flat_map(|(_, source)| one_sided(&relative(source), &source.text))
+        .filter(|f| !third_rule_listed().any(|(file, text)| f.file == file && f.text == text))
+        .collect();
+    assert!(
+        found.is_empty(),
+        "one language by the third rule:\n{}",
+        found
+            .iter()
+            .map(|f| format!("{}:{}: {}", f.file, f.line, f.text))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    // Every place listed is still found where it stands.
+    for (file, text) in third_rule_listed() {
+        let (_, source) = tree
+            .scanned
+            .iter()
+            .find(|(_, source)| relative(source) == file)
+            .unwrap_or_else(|| panic!("{file} is not scanned"));
+        assert!(
+            one_sided(file, &source.text).iter().any(|f| f.text == text),
+            "{file}: {text} is no longer there"
+        );
+    }
+}
+
+/// Catches a third rule that lists a pair, a field pair or Debug, or leaves out a Korean half
+/// read alone or a `Display` of an error, on hand-written lines.
+#[test]
+fn the_detector_reads_halves_and_displays() {
+    let cases: [(&str, usize); 9] = [
+        ("fn f(t: P) -> &str { t.korean }", 1),
+        ("fn f(t: P) -> Command { Command::new(id, t.korean, run) }", 1),
+        ("fn f(l: L, t: P) -> &str { l.select(t.english, t.korean) }", 0),
+        ("fn f(t: P) -> (&str, &str) { (t.english, t.korean) }", 0),
+        ("fn f(t: P) -> Q { Q { english: t.english, korean: t.korean } }", 0),
+        ("fn f(e: E) -> String { format!(\"failed: {e}\") }", 1),
+        ("fn f(e: E) -> String { e.to_string() }", 1),
+        ("fn f(e: E) -> String { format!(\"failed: {e:?}\") }", 0),
+        ("fn f(e: E, l: L) -> String { e.message_in(l) }", 0),
+    ];
+    for (line, listed) in cases {
+        assert_eq!(one_sided("case.rs", line).len(), listed, "{line}");
+    }
 }
 
 /// One place put back to its Korean-only text: the file, the paired text as it stands and the
@@ -1203,8 +1535,8 @@ pub fn stage_text_in(",
     ),
     (
         "hbs_view_problems/src/rows.rs",
-        "let label = layer_name(layer.index(), lang);",
-        "let label = layer_name(layer.index(), hbs_ui::UiLanguage::Korean);",
+        "_ => layer_name(layer.index(), lang).to_owned(),",
+        "_ => layer_name(layer.index(), hbs_ui::UiLanguage::Korean).to_owned(),",
     ),
     (
         "hbs_view_results/src/record.rs",

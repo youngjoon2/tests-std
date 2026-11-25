@@ -466,10 +466,10 @@ impl OutlineView {
 | `LayerReason::RegistryLoading` | `레지스트리를 읽는 중` | [출발점] |
 | `LayerReason::ProjectFile` | `프로젝트 파일에 문제가 있음` | [출발점] |
 | `LayerReason::NoDutProfile` | `DUT 프로필을 고르지 않음` | [출발점] |
-| `LayerReason::DutProfileNotLoaded(Chain(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 사슬을 읽지 못했다 |
-| `LayerReason::DutProfileNotLoaded(Findings(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 층이나 그 풀이에 오류가 있다 |
-| `LayerReason::DutProfileNotLoaded(Procedures(_))` | `DUT 절차 파일을 읽지 못함` | [출발점](꾸러미 S2-GD, 9.15). 프로필이 이름 지은 절차 파일을 쓸 수 없다(`hbs_workspace.md` 27.40의 읽기 4). 사슬의 오류와 다른 글이다 |
-| `LayerReason::ProfileNotLoaded { name, .. }` | `프로필을 읽지 못함: {name}` | [출발점] |
+| `LayerReason::DutProfileNotLoaded(Chain(_))` | `DUT 프로필을 읽지 못함 · {원인}` | [출발점]. 사슬을 읽지 못했다. `{원인}`은 사슬 오류의 글(파일 경로와 운영체제 원문)이다(FR-UXA-44, 꾸러미 FX-UI1b). 근거 시험은 첫 ` · ` 뒤를 `{원인}`으로 읽는다 |
+| `LayerReason::DutProfileNotLoaded(Findings(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 층이나 그 풀이에 오류가 있다. 오류 발견이 있으면 뒤에 ` · {파일 이름}:{줄}: {첫 오류의 메시지}`가, 오류가 더 있으면 그 뒤에 ` 외 {수}건`이 붙는다(FR-UXA-44). 표의 값은 이름 지을 오류가 없는 `Findings([])`다 |
+| `LayerReason::DutProfileNotLoaded(Procedures(_))` | `DUT 절차 파일을 읽지 못함 · {원인}` | [출발점](꾸러미 S2-GD, 9.15). 프로필이 이름 지은 절차 파일을 쓸 수 없다(`hbs_workspace.md` 27.40의 읽기 4). 사슬의 오류와 다른 글이다. `{원인}`은 읽기 오류의 글이거나 `{경로}: {n}바이트에서 올바르지 않은 UTF-8`이다(FR-UXA-44) |
+| `LayerReason::ProfileNotLoaded { name, .. }` | `프로필을 읽지 못함: {name} · {원인}` | [출발점]. `{원인}`은 위의 세 행과 같다(FR-UXA-44) |
 | `LayerReason::PathNotUnicode` | `들여올 파일을 읽지 못함: 경로가 유니코드가 아님` | [출발점](꾸러미 S2-RF-G, 9.16). 경로가 유니코드가 아닌 문서의 import를 읽을 수 없어 레지스트리 층과 벤치 층이 돌지 않는다(`hbs_workspace.md` 27.42의 2) |
 | 모르는 `LayerReason` | `이 버전이 모르는 값 {Debug}` | FB-2 |
 | `DutProfileNotLoaded`의 모르는 `ProfileProblem` | `이 버전이 모르는 값 {Debug}`. `Debug`는 그 `LayerReason`의 것 | FB-2(9.15) |

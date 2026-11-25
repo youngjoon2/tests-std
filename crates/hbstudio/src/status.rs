@@ -106,6 +106,9 @@ pub struct StatusLine {
     pub text: SharedString,
     /// The full text.
     pub tooltip: SharedString,
+    /// The end of `text` that is drawn beside the cut text and never cut: the message's
+    /// counts `외 {n}건 · 버린 알림 {d}건` (FR-UXA-39). `None` for a line without one.
+    pub tail: Option<SharedString>,
 }
 
 impl StatusLine {
@@ -116,7 +119,18 @@ impl StatusLine {
             kind,
             text: one_line(text).into(),
             tooltip: tooltip.into(),
+            tail: None,
         }
+    }
+
+    /// The line with `tail`, the end of its text, drawn after the cut part and added to its
+    /// tooltip; an empty `tail` changes nothing.
+    pub fn with_tail(mut self, tail: &str) -> StatusLine {
+        if !tail.is_empty() && self.text.ends_with(tail) {
+            self.tooltip = format!("{}{tail}", self.tooltip).into();
+            self.tail = Some(tail.to_owned().into());
+        }
+        self
     }
 
     /// The icon of the line's kind.

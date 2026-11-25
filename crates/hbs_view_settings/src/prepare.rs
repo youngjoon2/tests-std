@@ -201,33 +201,20 @@ pub(crate) fn field_refusal(error: &SettingsError) -> FieldRefusal {
 
 /// Whether an item is shown for `query` (49.8): its label or its note in either language
 /// matches by the kit's `match_label`, so a reader who searches in the other language than the
-/// window's finds the item too (FR-UXA-51). `language` is the window's.
-pub(crate) fn matches_query(
-    query: &str,
-    item: &SettingsItem,
-    language: hbs_ui::UiLanguage,
-) -> bool {
-    [language, other_language(language)].into_iter().any(|lang| {
-        match_label(query, item.label_in(lang)).is_some()
-            || match_label(query, item.note_in(lang)).is_some()
-    })
-}
-
-fn other_language(language: hbs_ui::UiLanguage) -> hbs_ui::UiLanguage {
-    match language {
-        hbs_ui::UiLanguage::English => hbs_ui::UiLanguage::Korean,
-        hbs_ui::UiLanguage::Korean => hbs_ui::UiLanguage::English,
-    }
+/// window's finds the item too (FR-UXA-51).
+pub(crate) fn matches_query(query: &str, item: &SettingsItem) -> bool {
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+        .into_iter()
+        .any(|lang| {
+            match_label(query, item.label_in(lang)).is_some()
+                || match_label(query, item.note_in(lang)).is_some()
+        })
 }
 
 /// The indices into `SETTINGS_ITEMS` of the items the right column shows, in its order: those
 /// of the chosen category, or with a query those of both categories that match it (49.5,
 /// 49.8).
-pub(crate) fn visible_items(
-    category: SettingsCategory,
-    query: &str,
-    language: hbs_ui::UiLanguage,
-) -> Vec<usize> {
+pub(crate) fn visible_items(category: SettingsCategory, query: &str) -> Vec<usize> {
     SETTINGS_ITEMS
         .iter()
         .enumerate()
@@ -235,7 +222,7 @@ pub(crate) fn visible_items(
             if query.is_empty() {
                 item.category == category
             } else {
-                matches_query(query, item, language)
+                matches_query(query, item)
             }
         })
         .map(|(index, _)| index)
@@ -450,23 +437,21 @@ pub(crate) fn item_frame(
 mod search_language_tests {
     use super::*;
     use crate::items::SETTINGS_ITEMS;
-    use hbs_ui::UiLanguage::{English, Korean};
     use hbs_workspace::SettingKey;
 
-    fn keys(query: &str, language: hbs_ui::UiLanguage) -> Vec<SettingKey> {
-        visible_items(SettingsCategory::Appearance, query, language)
+    fn keys(query: &str) -> Vec<SettingKey> {
+        visible_items(SettingsCategory::Appearance, query)
             .into_iter()
             .map(|index| SETTINGS_ITEMS[index].key)
             .collect()
     }
 
-    /// FR-UXA-51: catches a search that matches the window's language only. In an English
-    /// window `언어` finds the language item, and in a Korean window `Language` does. Before
-    /// FX-UI1b each query found nothing in the other language's window.
+    /// FR-UXA-51: catches a search that matches the window's language only. `언어` and
+    /// `Language` both find the language item, whatever the window's language. Before FX-UI1b
+    /// each query found nothing in the other language's window.
     #[test]
     fn a_query_in_either_language_finds_the_item() {
-        assert_eq!(keys("언어", English), [SettingKey::Language]);
-        assert_eq!(keys("Language", Korean), [SettingKey::Language]);
-        assert_eq!(keys("언어", Korean), [SettingKey::Language]);
+        assert_eq!(keys("언어"), [SettingKey::Language]);
+        assert_eq!(keys("Language"), [SettingKey::Language]);
     }
 }

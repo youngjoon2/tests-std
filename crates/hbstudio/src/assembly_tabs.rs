@@ -386,6 +386,16 @@ impl Assembly {
                             cx,
                         )
                     });
+                    // A refusal row of the converted view leads to its line of the source
+                    // (FR-UXA-57).
+                    let weak = self_weak.clone();
+                    form_events.push(cx.subscribe(
+                        &derived,
+                        move |_, event: &hbs_view_source::TestFormatEvent, cx| {
+                            let hbs_view_source::TestFormatEvent::GoToLine(number) = *event;
+                            let _ = weak.update(cx, |a, cx| a.go_to_source_line(id, number, cx));
+                        },
+                    ));
                     let label = if format == Format::Hbt {
                         fixed.csv_label.clone()
                     } else {
@@ -598,6 +608,34 @@ impl Assembly {
         };
         self.refresh_title(cx);
         result
+    }
+
+    /// Shows the source of `id` at its 1-based line `number` (a refusal row of a converted
+    /// view, FR-UXA-57); a line the text no longer has is a notice.
+    pub(super) fn go_to_source_line(
+        &mut self,
+        id: DocumentId,
+        number: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let line = self.models.documents.read(cx).snapshot(id).and_then(|snapshot| {
+            snapshot
+                .text
+                .lines()
+                .get(number.checked_sub(1)?)
+                .map(|line| line.id)
+        });
+        let Some(line) = line else {
+            self.error_notice(
+                NoticeLevel::Warning,
+                &ShowFailed::View(hbs_view_source::SourceViewError::UnknownDocument),
+                cx,
+            );
+            return;
+        };
+        if let Err(error) = self.try_show_document(id, &NavTarget::Line(line), true, cx) {
+            self.error_notice(NoticeLevel::Warning, &error, cx);
+        }
     }
 
     /// The view's notice, with its text (49.4 item 7, 49.23 item 2). A refusal the user can

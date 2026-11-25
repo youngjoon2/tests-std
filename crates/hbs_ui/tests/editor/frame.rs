@@ -843,3 +843,28 @@ fn strip_paints_only_neighbors_and_keeps_an_isolated_measurement(cx: &mut TestAp
         assert_eq!(&*trace.frame().unwrap().strokes, &expected);
     }
 }
+
+/// FR-UXA-34: catches the kit's own words in the notices a reader gets. A request made for a
+/// text that changed meanwhile and an edit the document did not take say so in plain words
+/// (before FX-UI1b: `지난 글에 대해 만든 요청입니다`, `글의 주인이 편집을 거부했습니다`).
+#[test]
+fn the_stale_and_refused_edits_are_said_in_plain_words() {
+    use hbs_ui::UiLanguage::{English, Korean};
+    use hbs_ui::editor::EditorError;
+    assert_eq!(
+        EditorError::Stale.message_in(Korean),
+        "글이 그사이 바뀌어 아무것도 바꾸지 않았습니다"
+    );
+    assert_eq!(
+        EditorError::Stale.message_in(English),
+        "The text changed before this was done; nothing changed"
+    );
+    assert_eq!(
+        EditorError::Refused.message_in(Korean),
+        "문서가 이 편집을 받지 않았습니다"
+    );
+    assert_eq!(
+        EditorError::Refused.message_in(English),
+        "The document did not take the edit"
+    );
+}

@@ -32,7 +32,7 @@ use hbs_ui::theme::Token;
 use hbs_ui::{InputError, StatusLabel, UiAppearance};
 use hbs_workspace::{
     Analysis, AnalysisError, AnalysisEvent, AnalysisKey, ChangeCause, CompletionList,
-    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents, EditFailure,
+    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents,
     FixState, Freshness, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
 };
 
@@ -633,11 +633,12 @@ impl SourceView {
     /// `Rejected(Refused)` (FR-UXA-2).
     fn notice(&mut self, notice: SourceNotice, cx: &mut Context<Self>) {
         let refusal = self.refusal.borrow_mut().take();
+        // The service's reason goes with every refusal it made, not only the safety lock: the
+        // kit only knows that the edit was refused (FR-UXA-34).
         let notice = match (notice, refusal) {
-            (
-                SourceNotice::Rejected(EditorError::Refused),
-                Some(failure @ EditFailure::SafetyLocked),
-            ) => SourceNotice::EditRefused(failure),
+            (SourceNotice::Rejected(EditorError::Refused), Some(failure)) => {
+                SourceNotice::EditRefused(failure)
+            }
             (notice, _) => notice,
         };
         cx.emit(SourceViewEvent::Notice(notice));

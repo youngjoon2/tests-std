@@ -209,8 +209,9 @@ fn the_strip_words_are_the_contracts() {
             "프로젝트 파일에 문제가 있음",
             "프로젝트 파일에 문제가 있음",
             "DUT 프로필을 고르지 않음",
-            "DUT 프로필을 읽지 못함",
-            "프로필을 읽지 못함: ecu_b",
+            // The cause goes with the words (FR-UXA-44).
+            "DUT 프로필을 읽지 못함 · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_a.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
+            "프로필을 읽지 못함: ecu_b · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_b.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
         ]
     );
     assert_eq!(
@@ -269,22 +270,33 @@ fn a_profile_that_cannot_be_used_reads_by_its_cause() {
         valid_up_to: 6,
         excerpt: None,
     });
-    assert_eq!(layer_reason_text(&chain), "DUT 프로필을 읽지 못함");
+    // Each reason carries its cause after ` · ` (FR-UXA-44); a profile with no error finding
+    // to name has none.
+    let read_cause = r"C:\hbs-fixture\리그\절차.hbt · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)";
+    assert_eq!(
+        layer_reason_text(&chain),
+        format!("DUT 프로필을 읽지 못함 · {read_cause}")
+    );
     assert_eq!(layer_reason_text(&findings), "DUT 프로필을 읽지 못함");
-    for reason in [&unreadable, &path_form, &not_text] {
-        assert_eq!(
-            layer_reason_text(reason),
-            "DUT 절차 파일을 읽지 못함",
-            "{reason:?}"
-        );
-    }
+    assert_eq!(
+        layer_reason_text(&unreadable),
+        format!("DUT 절차 파일을 읽지 못함 · {read_cause}")
+    );
+    assert_eq!(
+        layer_reason_text(&path_form),
+        "DUT 절차 파일을 읽지 못함 · 잘못된 경로 · ../절차.hbt"
+    );
+    assert_eq!(
+        layer_reason_text(&not_text),
+        r"DUT 절차 파일을 읽지 못함 · C:\hbs-fixture\리그\절차.hbt: 6바이트에서 올바르지 않은 UTF-8"
+    );
     assert_eq!(
         unavailable_text(CheckLayer::Bench, &unreadable),
-        "DUT 프로필과 벤치: 쓸 수 없음(DUT 절차 파일을 읽지 못함)"
+        format!("DUT 프로필과 벤치: 쓸 수 없음(DUT 절차 파일을 읽지 못함 · {read_cause})")
     );
     assert_eq!(
         unavailable_text(CheckLayer::Bench, &chain),
-        "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 읽지 못함)"
+        format!("DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 읽지 못함 · {read_cause})")
     );
     let refused = |reason| {
         SourceNotice::CompletionUnavailable(CompletionUnavailable::Refused(
@@ -294,9 +306,12 @@ fn a_profile_that_cannot_be_used_reads_by_its_cause() {
     };
     assert_eq!(
         refused(not_text),
-        "완성: 쓸 수 없음(DUT 절차 파일을 읽지 못함)"
+        r"완성: 쓸 수 없음(DUT 절차 파일을 읽지 못함 · C:\hbs-fixture\리그\절차.hbt: 6바이트에서 올바르지 않은 UTF-8)"
     );
-    assert_eq!(refused(chain), "완성: 쓸 수 없음(DUT 프로필을 읽지 못함)");
+    assert_eq!(
+        refused(chain),
+        format!("완성: 쓸 수 없음(DUT 프로필을 읽지 못함 · {read_cause})")
+    );
 }
 
 /// Catches a strip that says "no problems" before the first analysis, a zero count for a
@@ -363,18 +378,20 @@ fn the_strip_shows_its_items_in_order() {
         strip_items(Some(&example.with_inputs), CURRENT, &paths),
         expected
     );
-    // No layer ran (a file of no kind): no count at all, three reasons.
+    // No layer applies (a file of no kind): no count at all and one item that says so, not the
+    // same reason three times (FR-UXA-30: before FX-UI1b three `쓸 수 없음(이 파일 종류에는
+    // 없음)` items stood side by side).
     let mut none = (*example.done).clone();
     none.findings = Arc::from([]);
     none.layers =
         [0, 1, 2].map(|_| hbs_workspace::LayerState::Unavailable(LayerReason::NotThisKind));
     let items = strip_items(Some(&none), CURRENT, &[]);
-    assert_eq!(items.len(), 3);
-    assert!(
-        items
-            .iter()
-            .all(|item| matches!(item.kind, StripKind::Unavailable(_)))
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].text.as_ref(),
+        "검사: 쓸 수 없음(이 파일 종류에는 없음)"
     );
+    assert!(matches!(items[0].kind, StripKind::Unavailable(_)));
 }
 
 /// The note of a verified product pack (`Product`, contract change S3-CS) is the strip item

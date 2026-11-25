@@ -1103,21 +1103,11 @@ fn no_card_reason(lang: hbs_ui::UiLanguage) -> &'static str {
 /// a number is not known, so no line of the report is dropped silently.
 fn line_list(lang: hbs_ui::UiLanguage, numbers: &[usize], count: usize) -> String {
     if numbers.len() == count {
-        match lang {
-            hbs_ui::UiLanguage::English => format!(
-                "lines {}",
-                numbers
-                    .iter()
-                    .map(usize::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            hbs_ui::UiLanguage::Korean => numbers
-                .iter()
-                .map(|n| format!("{n}줄"))
-                .collect::<Vec<_>>()
-                .join(", "),
-        }
+        numbers
+            .iter()
+            .map(|n| hbs_ui::ui_format!(lang, "line {n}", "{n}줄"))
+            .collect::<Vec<_>>()
+            .join(", ")
     } else {
         hbs_ui::ui_format!(lang, "{count} lines", "{count}개 줄")
     }

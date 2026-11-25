@@ -9,7 +9,7 @@ use hbs_ui::picker::{Picker, PickerEvent};
 use hbs_workspace::{FolderError, KnownFolder};
 use hbstudio::{
     AppInputs, COMMAND_CLOSE_WINDOW, COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE,
-    COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, NoticeLevel, UNAVAILABLE_NO_FOLDER,
+    COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, UNAVAILABLE_NO_FOLDER,
     UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
     fixtures::part1::expected_commands,
 };
@@ -158,8 +158,19 @@ fn the_settings_file_cannot_be_opened_without_its_folder(cx: &mut TestAppContext
     );
 }
 
-/// Catches a menu entry that does not run its command, or a refusal of it that is not a
-/// notice with the entry's name and the reason.
+/// The label of the menu's entry `index` in `lang`, and whether it can be chosen.
+fn menu_entry(h: &AppHarness, index: usize, lang: hbs_ui::UiLanguage) -> (String, bool) {
+    let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+    h.read(|_, cx| {
+        let entry = &menu.read(cx).entries()[index];
+        (entry.label_in(lang).to_string(), entry.is_enabled())
+    })
+}
+
+/// Catches a menu entry that does not run its command, or one that cannot run drawn as if it
+/// could. With no document tab `저장` (the third entry) is disabled with the shell's reason and
+/// the keys pass over it (FR-UXA-18: before FX-UI1b it was chosen and gave a notice); `설정`
+/// (the fourth entry) opens the settings window.
 #[gpui::test]
 fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-menu");
@@ -167,31 +178,23 @@ fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppConte
     let mut h = launch(cx, &scratch);
     let mut main = h.main_window();
     main.draw();
-    // `저장` (the third entry) with no document tab: the shell's command refuses.
-    main.key("ctrl-alt-m");
-    main.key("down");
-    main.key("down");
-    main.key("enter");
     assert_eq!(
-        notices(&h),
-        [(
-            NoticeLevel::Warning,
+        menu_entry(&h, 2, hbs_ui::UiLanguage::Korean),
+        (
             format!(
-                "저장: 쓸 수 없음({})",
+                "저장 — 쓸 수 없음({})",
                 hbs_shell::UNAVAILABLE_NO_DOCUMENT_TAB
-            )
-        )]
+            ),
+            false
+        )
     );
-    // `설정` (the fourth entry) opens the settings window.
-    let main_id = super::main_handle(&h);
-    let mut main = WindowDriver::new(main_id, &h.cx);
-    main.draw();
+    // `폴더 열기`, `새 문서`, then `설정`: the disabled entry is passed over.
     main.key("ctrl-alt-m");
-    for _ in 0..3 {
-        main.key("down");
-    }
+    main.key("down");
+    main.key("down");
     main.key("enter");
     assert!(h.read(|assembly, _| assembly.settings_window()).is_some());
+    assert_eq!(notices(&h), []);
     drop(main);
     drop(h);
     scratch.finish();
@@ -206,16 +209,9 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
     let mut h = launch(cx, &scratch);
     let mut main = h.main_window();
     main.draw();
-    main.key("ctrl-alt-m");
-    main.key("down");
-    main.key("down");
-    main.key("enter");
     assert_eq!(
-        notices(&h),
-        [(
-            NoticeLevel::Warning,
-            "Save: Unavailable (No open document tab)".into()
-        )]
+        menu_entry(&h, 2, hbs_ui::UiLanguage::English).0,
+        "Save — Unavailable (No open document tab)"
     );
     let settings = h.read(|a, _| a.models().settings().clone());
     h.cx.update(|cx| {
@@ -232,19 +228,8 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
     h.settle();
     main.draw();
     assert_eq!(
-        notices(&h),
-        [(
-            NoticeLevel::Warning,
-            "저장: 쓸 수 없음(열린 문서 탭 없음)".into()
-        )]
-    );
-    main.key("ctrl-alt-m");
-    main.key("down");
-    main.key("down");
-    main.key("enter");
-    assert_eq!(
-        notices(&h).last().unwrap().1,
-        "저장: 쓸 수 없음(열린 문서 탭 없음)"
+        menu_entry(&h, 2, hbs_ui::UiLanguage::Korean).0,
+        "저장 — 쓸 수 없음(열린 문서 탭 없음)"
     );
     drop(main);
     drop(h);

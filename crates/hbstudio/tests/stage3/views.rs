@@ -231,9 +231,13 @@ fn a_pending_command_reissues_one_form_after_the_selected_analysis_is_published(
     let ready = h.cx.read(|cx| command.read(cx).frame(cx));
     assert!(matches!(ready.target,CommandTarget::Command{line:at,resolved:true,..} if at==line));
     assert_eq!(ready.state, DerivedState::Current);
+    // The reason names the missing file (FR-UXA-44).
     assert_eq!(
-        ready.layer.as_deref(),
-        Some("DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 읽지 못함)")
+        ready.layer.as_deref().map(|layer| layer.to_owned()),
+        Some(format!(
+            "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 읽지 못함 · {} · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2))",
+            missing.display()
+        ))
     );
     assert_ne!(ready.request, first.request);
     assert_eq!(

@@ -197,9 +197,18 @@ fn the_fix_titles_equal_their_copy_and_cover_the_kinds_with_a_fix() {
 }
 
 /// The texts of `hbs_view_source.md` 9.9, keyed by the value they are the text of.
+/// `text` with its cause after the first ` · ` written as the table writes it, `{원인}`
+/// (FR-UXA-44: the cause is the error's own text, which the table does not copy).
+fn cause_marked(text: String) -> String {
+    match text.split_once(" · ") {
+        Some((head, _)) => format!("{head} · {{원인}}"),
+        None => text,
+    }
+}
+
 fn texts() -> Vec<(&'static str, String)> {
     let reason = |reason: LayerReason| layer_reason_text(&reason);
-    let profile = |problem| reason(LayerReason::DutProfileNotLoaded(problem));
+    let profile = |problem| cause_marked(reason(LayerReason::DutProfileNotLoaded(problem)));
     let unreadable = || InputError::Read {
         path: PathBuf::from(r"C:\hbs-fixture\ecu_a.dut.toml"),
         detail: "지정된 파일을 찾을 수 없습니다. (os error 2)".to_owned(),

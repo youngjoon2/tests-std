@@ -577,13 +577,14 @@ pub(super) fn registry(
         let check_parts = Rc::clone(parts);
         let check_models = models.clone();
         let check_fixed = Rc::clone(fixed);
-        let command = Command::new(id, title.korean, move |context, window, cx| {
+        let (english, korean) = (title.english, title.korean);
+        let command = Command::new(id, korean, move |context, window, cx| {
             // `Err` only when the assembly is gone: the app is ending.
             let _ = run_assembly.update(cx, |assembly, cx| {
                 assembly.run_command_id(id, context, window, cx)
             });
         })
-        .titles(Some((title.english, title.korean)))
+        .titles(Some((english, korean)))
         .available_when(move |context, cx| {
             availability(id, context, &check_models, &check_fixed, &check_parts, cx)
         });
@@ -694,9 +695,9 @@ pub(super) fn bench_reason(
         return None;
     }
     if action == A::MakeSafe {
-        let english = bench.safety_request_unavailable_in(|english, _| english)?;
-        let korean = bench.safety_request_unavailable_in(|_, korean| korean)?;
-        return Some(hbs_ui::UiPhrase::new(english, korean));
+        let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| bench.safety_request_unavailable_in(crate::text::model_language(lang).labels()));
+        return Some(hbs_ui::UiPhrase::new(english?, korean?));
     }
     let needs_none = matches!(action, A::Setup | A::Preflight | A::Connect | A::Discover);
     Some(if bench.pending.is_some() {

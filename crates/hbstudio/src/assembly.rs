@@ -108,8 +108,9 @@ impl StartError {
             StartError::Registration(error) => {
                 hbs_ui::ui_format!(
                     lang,
-                    "Could not register: {error}",
-                    "등록하지 못함: {error}"
+                    "Could not register: {}",
+                    "등록하지 못함: {}",
+                    error.text_in(lang)
                 )
             }
             StartError::Window(text) => {

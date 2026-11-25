@@ -97,7 +97,8 @@ impl Assembly {
         let prepared = match PreparedLayout::for_app(layout, cx) {
             Ok(prepared) => prepared,
             Err(error) => {
-                self.window_failed(error.to_string(), cx);
+                let text = error.text_in(self.parts.look().language).to_owned();
+                self.window_failed(text, cx);
                 return;
             }
         };

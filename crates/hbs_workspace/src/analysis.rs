@@ -1344,19 +1344,28 @@ pub fn layer_reason_text_in(
         LayerReason::NoDutProfile => {
             label("No DUT profile selected", "DUT 프로필을 고르지 않음").into()
         }
-        LayerReason::DutProfileNotLoaded(
-            ProfileProblem::Chain(_) | ProfileProblem::Findings(_),
-        ) => label("Could not read the DUT profile", "DUT 프로필을 읽지 못함").into(),
-        LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(_)) => label(
-            "Could not read the DUT procedure file",
-            "DUT 절차 파일을 읽지 못함",
-        )
-        .into(),
-        LayerReason::ProfileNotLoaded { name, .. } => hbs_schema::human_format!(
-            language,
-            "Could not read profile: {}",
-            "프로필을 읽지 못함: {}",
-            name.as_str()
+        // The cause goes with the words, so that the file and the line are on screen without
+        // opening the profile (FR-UXA-44).
+        LayerReason::DutProfileNotLoaded(problem) => {
+            let words = match problem {
+                ProfileProblem::Chain(_) | ProfileProblem::Findings(_) => {
+                    label("Could not read the DUT profile", "DUT 프로필을 읽지 못함")
+                }
+                ProfileProblem::Procedures(_) => label(
+                    "Could not read the DUT procedure file",
+                    "DUT 절차 파일을 읽지 못함",
+                ),
+            };
+            with_cause(words, profile_problem_cause(problem, language))
+        }
+        LayerReason::ProfileNotLoaded { name, problem } => with_cause(
+            &hbs_schema::human_format!(
+                language,
+                "Could not read profile: {}",
+                "프로필을 읽지 못함: {}",
+                name.as_str()
+            ),
+            profile_problem_cause(problem, language),
         ),
         LayerReason::PathNotUnicode => label(
             "Could not read imported file: path is not Unicode",
@@ -1370,6 +1379,66 @@ pub fn layer_reason_text_in(
                 "둘 이상의 파일이 같은 팩 그룹을 선언함 · {}",
                 id.as_text()
             )
+        }
+    }
+}
+
+/// `words · cause`, or `words` alone without a cause.
+fn with_cause(words: &str, cause: Option<String>) -> String {
+    match cause {
+        Some(cause) => format!("{words} · {cause}"),
+        None => words.to_owned(),
+    }
+}
+
+/// What made a profile unusable, in `language`: the error of its chain or of its procedure
+/// file, or its first error finding as `{file}:{line}: {message}` with how many more there are;
+/// `None` for a profile with no finding to name.
+fn profile_problem_cause(
+    problem: &ProfileProblem,
+    language: hbs_schema::language::Language,
+) -> Option<String> {
+    match problem {
+        ProfileProblem::Chain(error) => Some(error.message_in(language)),
+        ProfileProblem::Procedures(ProcedureProblem::Input(error)) => {
+            Some(error.message_in(language))
+        }
+        ProfileProblem::Procedures(ProcedureProblem::NotText {
+            path, valid_up_to, ..
+        }) => Some(hbs_schema::human_format!(
+            language,
+            "{}: Invalid UTF-8 at byte {}",
+            "{}: {}바이트에서 올바르지 않은 UTF-8",
+            path.display(),
+            valid_up_to
+        )),
+        ProfileProblem::Findings(files) => {
+            let mut errors = files.iter().flat_map(|file| {
+                file.diagnostics
+                    .iter()
+                    .filter(|d| d.severity == hbs_schema::Severity::Error)
+                    .map(move |d| (file, d))
+            });
+            let (file, first) = errors.next()?;
+            let more = errors.count();
+            let line = file
+                .text
+                .get(..first.range.start)
+                .map_or(1, |head| head.matches('\n').count() + 1);
+            let name = file
+                .path
+                .file_name()
+                .map_or_else(|| file.path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            let found = format!("{name}:{line}: {}", first.message_in(language));
+            Some(if more == 0 {
+                found
+            } else {
+                hbs_schema::human_format!(
+                    language,
+                    "{found} and {more} more",
+                    "{found} 외 {more}건"
+                )
+            })
         }
     }
 }
