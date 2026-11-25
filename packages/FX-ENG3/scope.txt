@@ -5,7 +5,6 @@ path crates/hbs_plan/**
 path crates/hbs_sim/**
 path crates/hbs_simhost/**
 path crates/hbs_catalog/**
-path crates/hbs_record/**
 path crates/hbs_cli/tests/fx_gen/**
 path crates/hbs_cli/tests/fx_eng3/**
 path crates/hbs_cli/tests/fx_cli/**
@@ -17,7 +16,6 @@ path docs/interfaces/hbs_engine.md
 path docs/interfaces/hbs_plan.md
 path docs/interfaces/hbs_sim.md
 path docs/interfaces/hbs_catalog.md
-path docs/interfaces/hbs_record.md
 crate hbs_cli
 crate hbs_simhost
 crate hbs_engine_client

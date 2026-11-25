@@ -15,7 +15,8 @@
 ## 목표
 
 1. `host_only` 코드 명령이 시뮬레이션 세션에서 돌고, 그 결과가 기록과 판정에 실린다.
-   - 코드 명령이 돌려준 값의 원천은 호스트 코드다. 그 안에서 부른 장비 호출은 쌍둥이를 거치고, 각자의 원천(시뮬레이션)을 지닌다. 기록에서 둘이 구별된다.
+   - 그 안에서 부른 장비 호출은 쌍둥이를 거치고 가드를 지난다.
+   - 기록의 원천(`source`)은 지금 규칙대로 시뮬레이션 세션이다. 코드 명령의 줄과 장비 호출의 줄은 지금 기록 형식대로 각자 남는다. 기록 형식은 바꾸지 않는다(기록은 같은 때 FX-ENG4의 범위다).
    - `host_only`가 아닌 코드 명령은 지금처럼 「시뮬레이션할 수 없음」이다.
 2. 엔진은 실행에 적용되는 노드만 보고 시작을 판단한다. 고르지 않은 테스트의 무엇도 고른 테스트의 시작을 막지 않는다.
 3. 파생 읽기(타입 파일이 선언한 `pattern`·`unit`의 숫자 읽기)가 시뮬레이션에서 돌고, 수치 판정을 낸다.
@@ -30,7 +31,7 @@
 - 지적 원문: `FR-C\review-FNA.md`(FR-FNA-16, 17), `FR-X\review.md`(FR-ALL-06, 07), `GEN-X\review.md`(GEN-X-09)
 - `packages/FX-ENG2/report.md`, `packages/FX-GEN/report.md`(요청 6)
 - 설계 3장(효과 등급), 5장(코드 명령), 6.4절, 7장, 14장의 `acme.adc_read`, 16장 5.8(S5-OD-3)
-- `docs/interfaces/hbs_engine.md`(16.33 포함), `hbs_plan.md`(사전 점검), `hbs_sim.md`(시뮬레이터 `hbs-sim.exe`도 여기), `hbs_catalog.md`(`sim`), `hbs_record.md`
+- `docs/interfaces/hbs_engine.md`(16.33 포함), `hbs_plan.md`(사전 점검), `hbs_sim.md`(시뮬레이터 `hbs-sim.exe`도 여기), `hbs_catalog.md`(`sim`), `hbs_record.md`(읽기만)
 
 ## 판단 (주도 세션)
 
@@ -45,8 +46,9 @@
 ## 범위
 
 - 범위 파일의 경로다.
-- 이 꾸러미는 FX-ENG2 뒤에 그 결과 위에서 시작한다.
 - 화면(G 차선)은 고치지 않는다.
+- 새 시험은 `crates/hbs_cli/tests/fx_eng3/`에 두고, `mod fx_eng3;` 줄을 `tests/hbs_cli.rs`의 `mod fx_gen;` 줄 바로 뒤에 둔다.
+- 같은 때 FX-ENG4(n1)가 엔진의 끝 경로(`control.rs`, `ladder.rs`, `run.rs`의 끝), `let` 줄, 사건 판정, `hbs_record`, `hbs_wire`, `hbs_cli/src/output.rs`를 고친다. 이 꾸러미는 그것들을 고치지 않는다. 계약 문서는 다루는 절 곁에 쓴다.
 
 ## 수용 기준
 
