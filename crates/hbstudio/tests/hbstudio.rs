@@ -38,6 +38,8 @@ mod fx_ui2e;
 mod lang;
 
 mod fx_prj;
+
+mod fx_mon;
 mod run;
 mod scenario;
 mod stage3;

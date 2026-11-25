@@ -2,20 +2,63 @@
 use super::*;
 use gpui::{AnyElement, EventEmitter};
 use hbs_catalog::{DeviceType, Param};
-use hbs_schema::{Name, TreeKind, TypeName, UnitTable, ValueType};
+use hbs_schema::{EffectClass, Name, TreeKind, TypeName, UnitTable, ValueType};
 use hbs_station::{
     BenchSnapshot,
     monitor::{ManualAt, ManualBinding, ManualKind, ManualRequest, ManualTarget, manual_argument},
 };
-use hbs_ui::{Button, InputTextStyle, TextInput, TextInputEvent};
+use hbs_ui::{
+    Button, InputError, InputTextStyle, TextInput, TextInputEvent,
+    combobox::{ComboBox, ComboBoxCandidate, ComboBoxCandidateError, ComboBoxEvent},
+};
 mod direct;
+mod names;
 
 #[derive(Clone, Debug)]
 pub struct ScopeRequest(pub ManualBinding);
 impl EventEmitter<ScopeRequest> for MonitorPanel {}
+
+/// A field of the manual form whose value is picked from the names the connection's observation,
+/// the bench files and the registry know (FR-UXB-18). The session role of the direct selection
+/// is a new name and has no picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorPick {
+    Role,
+    Member,
+    /// The direct selection's device of the bench file.
+    Device,
+    Endpoint,
+    Channel,
+    /// The direct selection's `type@version`.
+    TypeVersion,
+    SafePosition,
+}
+
+/// What the manual form shows besides its fields (FR-UXB-18).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualFormFrame {
+    /// The role's line: its type, its level readings, its verbs each with its effect class.
+    pub summary: Option<SharedString>,
+    /// The effect class line before [Manual request], and whether it is drawn as a warning.
+    pub effect: Option<(SharedString, bool)>,
+    /// Why [Manual request] is off: `Unavailable (reason)`.
+    pub unavailable: Option<SharedString>,
+}
+
+/// The list of a picker: the kit's combo box, and what it was last given.
+struct Pick {
+    combo: Entity<ComboBox>,
+    /// The field's text and the candidates last given for it: a rebuild that finds the same
+    /// keeps the list and its highlight.
+    offered: Option<(String, Vec<ComboBoxCandidate>)>,
+    /// The name a choice put in the field: the change it makes opens no list.
+    placed: Option<SharedString>,
+}
 struct Field {
     title: [SharedString; 2],
+    /// The field's text input; for a picker, the input of its combo box.
     edit: Entity<TextInput>,
+    pick: Option<Pick>,
     _sub: Subscription,
 }
 impl Field {
@@ -32,14 +75,7 @@ impl Field {
             w,
             |p, _, event: &TextInputEvent, w, cx| match event {
                 TextInputEvent::Changed(_) => p.rebuild_form(w, cx),
-                TextInputEvent::Rejected(e) => {
-                    let lang = p.look.read(cx).snapshot().language;
-                    let e = e.message_in(lang);
-                    p.message = Some(
-                        hbs_ui::ui_format!(lang, "Input error · {e}", "입력 오류 · {e}").into(),
-                    );
-                    cx.notify();
-                }
+                TextInputEvent::Rejected(e) => p.input_rejected(*e, cx),
                 TextInputEvent::RenderFailed(reason) => {
                     p.message = Some(reason.clone());
                     cx.notify();
@@ -50,6 +86,33 @@ impl Field {
         Self {
             title: label,
             edit,
+            pick: None,
+            _sub: sub,
+        }
+    }
+    /// A field with a picker: its text is typed, or chosen from the list with the keyboard or
+    /// the pointer. A name not in the list can be typed; the form refuses it with its reason.
+    fn picker(
+        label: [SharedString; 2],
+        look: &Entity<UiAppearance>,
+        tab: isize,
+        which: MonitorPick,
+        w: &mut Window,
+        cx: &mut Context<MonitorPanel>,
+    ) -> Self {
+        let combo = cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Content, tab, w, cx));
+        let edit = combo.read(cx).input();
+        let sub = cx.subscribe_in(&combo, w, move |p, combo, event: &ComboBoxEvent, w, cx| {
+            p.pick_event(which, combo, event, w, cx)
+        });
+        Self {
+            title: label,
+            edit,
+            pick: Some(Pick {
+                combo,
+                offered: None,
+                placed: None,
+            }),
             _sub: sub,
         }
     }
@@ -69,8 +132,36 @@ impl Field {
             .min_w(gpui::px(100.))
             .max_w(gpui::px(240.))
             .child(self.title(lang).clone())
-            .child(self.edit.clone())
+            .child(match &self.pick {
+                Some(pick) => pick.combo.clone().into_any_element(),
+                None => self.edit.clone().into_any_element(),
+            })
             .into_any_element()
+    }
+    /// Gives the picker the offers that hold the field's text, unless it has them already. A
+    /// field without a picker takes nothing.
+    fn offer(
+        &mut self,
+        offers: &[names::Offer],
+        cx: &mut App,
+    ) -> Result<(), ComboBoxCandidateError> {
+        let Some(pick) = &mut self.pick else {
+            return Ok(());
+        };
+        let text = self.edit.read(cx).value().to_owned();
+        let list = names::candidates(&text, offers);
+        if pick
+            .offered
+            .as_ref()
+            .is_some_and(|(given, old)| *given == text && *old == list)
+        {
+            return Ok(());
+        }
+        let taken = pick
+            .combo
+            .update(cx, |c, cx| c.set_candidates(text.clone(), list.clone(), cx))?;
+        pick.offered = taken.then_some((text, list));
+        Ok(())
     }
 }
 pub(super) struct Controls {
@@ -87,6 +178,9 @@ pub(super) struct Controls {
     scope_status: Option<SharedString>,
     request: Result<Arc<ManualRequest>, SharedString>,
     summary: Option<SharedString>,
+    /// The effect class of the member the form would send, and its words (FR-UXB-18). `None`:
+    /// the form names no declared member of the role's type.
+    effect: Option<(Option<EffectClass>, SharedString)>,
     last: Option<SharedString>,
     direct: Option<direct::Direct>,
     focus: [FocusHandle; 5],
@@ -100,8 +194,22 @@ impl Controls {
     ) -> Self {
         let lang = look.read(cx).snapshot().language;
         Self {
-            role: Field::new(["Role".into(), "역할".into()], &look, tab, w, cx),
-            member: Field::new(["Member".into(), "멤버".into()], &look, tab + 1, w, cx),
+            role: Field::picker(
+                ["Role".into(), "역할".into()],
+                &look,
+                tab,
+                MonitorPick::Role,
+                w,
+                cx,
+            ),
+            member: Field::picker(
+                ["Member".into(), "멤버".into()],
+                &look,
+                tab + 1,
+                MonitorPick::Member,
+                w,
+                cx,
+            ),
             look,
             parameter_tab: tab + 8,
             bench_status: None,
@@ -117,9 +225,24 @@ impl Controls {
                 )
                 .into()),
             summary: None,
+            effect: None,
             last: None,
             direct: None,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab + 2 + i as isize, cx)),
+        }
+    }
+    fn field(&self, which: MonitorPick) -> Option<&Field> {
+        match which {
+            MonitorPick::Role => Some(&self.role),
+            MonitorPick::Member => Some(&self.member),
+            _ => self.direct.as_ref().and_then(|d| d.field(which)),
+        }
+    }
+    fn field_mut(&mut self, which: MonitorPick) -> Option<&mut Field> {
+        match which {
+            MonitorPick::Role => Some(&mut self.role),
+            MonitorPick::Member => Some(&mut self.member),
+            _ => self.direct.as_mut().and_then(|d| d.field_mut(which)),
         }
     }
 }
@@ -200,7 +323,9 @@ fn draft(
         .map(|s| s.role.clone())
         .unwrap_or_else(|| f.role.text(cx).to_owned());
     let ty = role_type(lang, obs, &role, reg)?;
+    let safe = names::safe_word(obs, &role);
     let member = f.member.text(cx).to_owned();
+    // Each verb with the effect class its type declares for the role (FR-UXB-18).
     f.summary = Some(
         hbs_ui::ui_format!(
             lang,
@@ -216,7 +341,11 @@ fn draft(
                 .join(", "),
             ty.verbs
                 .iter()
-                .map(|v| v.name.as_str())
+                .map(|v| format!(
+                    "{} ({})",
+                    v.name.as_str(),
+                    names::effect_words(lang, names::effect(ty, v, safe.as_ref()))
+                ))
                 .collect::<Vec<_>>()
                 .join(", ")
         )
@@ -226,6 +355,15 @@ fn draft(
         f.parameter_key = None;
         f.params.clear();
     })?;
+    // What the request would do, before it is sent: a read is `observe` (`hbs_engine.md` 16.11),
+    // a verb the class its type declares, `알 수 없음` when that is not known.
+    let class = match f.kind {
+        ManualKind::Read => Some(EffectClass::Observe),
+        ManualKind::Invoke => Name::new(&member)
+            .and_then(|name| ty.verb(&name))
+            .and_then(|verb| names::effect(ty, verb, safe.as_ref())),
+    };
+    f.effect = Some((class, names::effect_label(lang, class).into()));
     let key = (role.clone(), member.clone(), f.kind, reg.content.clone());
     if f.parameter_key.as_ref() != Some(&key) {
         f.params = declared
@@ -317,6 +455,85 @@ pub(super) fn unsendable(
     )
 }
 impl MonitorPanel {
+    /// The combo box of a picker of the manual form (FR-UXB-18). `None` before
+    /// [`MonitorPanel::bind`], and for a picker of the direct selection while that form is
+    /// closed.
+    pub fn picker(&self, which: MonitorPick) -> Option<Entity<ComboBox>> {
+        self.form
+            .as_ref()?
+            .field(which)?
+            .pick
+            .as_ref()
+            .map(|p| p.combo.clone())
+    }
+    /// What the manual form shows besides its fields; `None` before [`MonitorPanel::bind`].
+    pub fn manual_form(&self) -> Option<ManualFormFrame> {
+        let f = self.form.as_ref()?;
+        Some(ManualFormFrame {
+            summary: f.summary.clone(),
+            effect: f
+                .effect
+                .as_ref()
+                .map(|(class, words)| (words.clone(), names::effect_warns(*class))),
+            unavailable: f.request.as_ref().err().cloned(),
+        })
+    }
+    fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        let reason = error.message_in(lang);
+        self.message =
+            Some(hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}").into());
+        cx.notify();
+    }
+    fn pick_event(
+        &mut self,
+        which: MonitorPick,
+        combo: &Entity<ComboBox>,
+        event: &ComboBoxEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            ComboBoxEvent::Changed(value) => {
+                // A new text: the list answers it again, and a chosen name opens no list.
+                let placed = self
+                    .form
+                    .as_mut()
+                    .and_then(|f| f.field_mut(which))
+                    .and_then(|f| f.pick.as_mut())
+                    .is_some_and(|pick| {
+                        pick.offered = None;
+                        pick.placed.take().is_some_and(|placed| placed == *value)
+                    });
+                self.rebuild_form(w, cx);
+                if placed {
+                    combo.update(cx, |c, cx| c.close(cx));
+                }
+            }
+            ComboBoxEvent::Selected { id, .. } => {
+                if let Some(pick) = self
+                    .form
+                    .as_mut()
+                    .and_then(|f| f.field_mut(which))
+                    .and_then(|f| f.pick.as_mut())
+                {
+                    pick.placed = Some(id.clone());
+                }
+                let input = combo.read(cx).input();
+                if let Err(error) = input.update(cx, |i, cx| i.set_value(id, w, cx)) {
+                    self.input_rejected(error, cx);
+                }
+            }
+            ComboBoxEvent::Rejected(error) => self.input_rejected(*error, cx),
+            ComboBoxEvent::RenderFailed(reason) => {
+                self.message = Some(reason.clone());
+                cx.notify();
+            }
+            ComboBoxEvent::Confirmed(_)
+            | ComboBoxEvent::Cancelled
+            | ComboBoxEvent::OpenChanged(_) => {}
+        }
+    }
     fn submit(&mut self, req: &Arc<ManualRequest>, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         if self.form.as_ref().and_then(|f| f.request.as_ref().ok()) != Some(req) {
@@ -347,6 +564,7 @@ impl MonitorPanel {
         let s = station.read(cx).snapshot();
         let b = &s.bench;
         f.summary = None;
+        f.effect = None;
         f.bench_severity = b.status_severity();
         f.bench_status = Some(match &b.error {
             Some(e) => format!(
@@ -445,8 +663,46 @@ impl MonitorPanel {
             )
             .into()
         });
+        // The pickers' names (FR-UXB-18): the roles the current connection observed, and the
+        // members of the type it gives the role, with their effect classes.
+        let obs = b.current_observation();
+        let role = b
+            .files
+            .as_ref()
+            .and_then(|v| v.manual.as_deref())
+            .map(|s| s.role.clone())
+            .unwrap_or_else(|| f.role.text(cx).to_owned());
+        let roles = obs.map(|o| names::roles(lang, o)).unwrap_or_default();
+        let members = obs
+            .zip(reg)
+            .and_then(|(o, reg)| {
+                let ty = role_type(lang, o, &role, reg).ok()?;
+                Some(names::members(
+                    lang,
+                    f.kind,
+                    ty,
+                    names::safe_word(o, &role).as_ref(),
+                ))
+            })
+            .unwrap_or_default();
+        let mut refused = Vec::new();
+        for (field, offers) in [(&mut f.role, roles), (&mut f.member, members)] {
+            refused.extend(field.offer(&offers, cx).err());
+        }
         if let Some(d) = &mut f.direct {
-            d.refresh(reg, b, self.tab + 24, &self.look, w, cx);
+            refused.extend(d.refresh(reg, b, self.tab + 24, &self.look, w, cx));
+        }
+        if let Some(e) = refused.first() {
+            self.message = Some(
+                hbs_ui::ui_format!(
+                    lang,
+                    "List of names not shown · Candidate {} · {:?}",
+                    "이름 목록을 보일 수 없음 · 후보 {} · {:?}",
+                    e.index,
+                    e.kind
+                )
+                .into(),
+            );
         }
         cx.notify();
     }
@@ -479,6 +735,21 @@ impl MonitorPanel {
                             p.rebuild_form(w, cx);
                         });
                     }),
+            );
+        }
+        // Before [Manual request]: the effect class of what it would send, a warning when it
+        // puts power on, cannot be undone or checked, or is not known (FR-UXB-18). The guard and
+        // the confirmations of the request are unchanged.
+        if let Some((class, words)) = &f.effect {
+            let (icon, tone) = if names::effect_warns(*class) {
+                (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+            } else {
+                (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+            };
+            toolbar = toolbar.children(
+                hbs_ui::StatusLabel::new(words.clone(), icon, tone, self.look.clone())
+                    .ok()
+                    .map(IntoElement::into_any_element),
             );
         }
         let view = cx.weak_entity();
@@ -555,8 +826,8 @@ impl MonitorPanel {
             .children(f.scope_status.clone())
             .child(toolbar)
             .child(fields)
-            .children(f.summary.clone())
-            .children(f.request.as_ref().err().cloned())
+            .children(f.summary.clone().map(hbs_ui::painted_text))
+            .children(f.request.as_ref().err().cloned().map(hbs_ui::painted_text))
             .children(f.last.clone());
         if let Some(d) = &f.direct {
             body = body.child(d.element(&self.look, &f.focus[4], cx));
@@ -568,3 +839,7 @@ impl MonitorPanel {
 #[cfg(test)]
 #[path = "../tests/form/controls.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/form/pickers.rs"]
+mod picker_tests;
