@@ -637,6 +637,7 @@ fn the_engine_mode_runs_the_command_too() {
             tags: Vec::new(),
         },
         output_parent: folder.join("runs").to_str().unwrap().to_owned(),
+        monitor: None,
     };
     let c::StartReply::NotStarted(refused) = client.start(&start) else {
         panic!("a start with a run input digest of zeros started");

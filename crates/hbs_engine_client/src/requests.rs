@@ -136,17 +136,27 @@ impl EngineControl {
 
     /// Queue once; losing a valid start reply after admission never permits retransmission.
     pub fn start(&mut self, start: StartRequest) -> Reply<StartOutcome> {
-        self.start_with(start.target.clone(), c::Method::Start, &start)
+        let monitored = start.monitor == Some(true);
+        self.start_with(start.target.clone(), c::Method::Start, monitored, &start)
     }
 
     pub fn start_debug(&mut self, start: c::DebugStart) -> Reply<StartOutcome> {
-        self.start_with(start.start.target.clone(), c::Method::DebugStart, &start)
+        let monitored = start.start.monitor == Some(true);
+        self.start_with(
+            start.start.target.clone(),
+            c::Method::DebugStart,
+            monitored,
+            &start,
+        )
     }
 
+    /// `monitored`: the start subscribes the run's monitor (FX-SIMMON); its `run.monitor`
+    /// batches are taken from its `Started` until its `run.finished`.
     fn start_with(
         &mut self,
         target: Known<c::Target>,
         method: c::Method,
+        monitored: bool,
         body: &impl Body,
     ) -> Reply<StartOutcome> {
         {
@@ -190,6 +200,7 @@ impl EngineControl {
                         state.active = Some(started.clone());
                         state.debug = method == c::Method::DebugStart;
                         state.debug_token = None;
+                        state.monitored = monitored;
                         Ok(StartOutcome::Started(started))
                     }
                     c::StartReply::NotStarted(value) if value.target == target => {

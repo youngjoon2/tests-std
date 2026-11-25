@@ -770,7 +770,7 @@ impl Drive<'_, '_, '_> {
                 if let Output::Live(live) = &mut self.host
                     && live.observing
                 {
-                    let batch = live.monitor.diagnostic(&endpoint, &bytes, now)?;
+                    let batch = live.monitor.diagnostic(Some(&endpoint), &bytes, now)?;
                     live.env.mail.monitor(batch);
                 }
                 let writer: &mut dyn std::io::Write = match &mut self.host {

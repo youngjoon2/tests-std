@@ -13,6 +13,30 @@ use std::sync::Arc;
 
 pub(super) const PACKS: &str = "hbstudio.panel.packs";
 pub(super) const MONITOR: &str = "hbstudio.panel.monitor";
+
+/// The roles of a run's plan with the type each binds (FX-SIMMON), for its monitor's strips.
+pub(super) type RunRoles = Arc<[(hbs_schema::Name, hbs_schema::TypeId)]>;
+/// The roles found for one run: its engine session and id, and the roles (`None`: no plan of
+/// the run's own bytes was open).
+pub(super) type KnownRoles = ((u64, Arc<str>), Option<RunRoles>);
+
+/// The run state words of `run` (ux 3, the run state axis) and the severity of their icon: the
+/// run's own (`RunView::state_words`, `RunView::state_tone`), as the run panel draws them
+/// (FX-SIMMON fix F3). Only the icon level is carried over into the monitor's type.
+fn run_state(
+    run: &hbs_runs::RunView,
+) -> (hbs_schema::language::LocalizedText, hbs_station::Severity) {
+    use hbs_runs::RunTone;
+    use hbs_station::Severity;
+    (
+        hbs_schema::language::LocalizedText::render(|lang| run.state_words(lang)),
+        match run.state_tone() {
+            RunTone::Info => Severity::Info,
+            RunTone::Warning => Severity::Warning,
+            RunTone::Error => Severity::Error,
+        },
+    )
+}
 /// The commands of stage 5 as `(id, title in both languages)`: the two panels and the
 /// debugger's six (`hbs_shell::DEBUG_COMMANDS`).
 pub(super) fn commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
@@ -494,6 +518,18 @@ impl Assembly {
                     v.inspect_with_scope(true, Some(e.0.clone()), cx)
                 }),
             );
+            // FX-SIMMON: the app shows a monitor, so its simulated runs subscribe theirs; the
+            // monitor learns of each run what only the runs model and the plan know.
+            self.models
+                .runs
+                .update(cx, |runs, _| runs.subscribe_run_monitors());
+            subs.push(
+                cx.subscribe(&self.models.runs, |v, _, e: &hbs_runs::RunsEvent, cx| {
+                    if let hbs_runs::RunsEvent::Changed(_) = e {
+                        v.monitor_run(cx)
+                    }
+                }),
+            );
         }
         if let Some(panel) = self.packs_panel() {
             subs.push(
@@ -543,6 +579,65 @@ impl Assembly {
                 p.update(cx, |p, cx| p.set_visible(visible, w, cx))
             });
         }
+    }
+    /// What the monitor learns of the current simulation run (FX-SIMMON): its engine session
+    /// and id, the roles of its plan with their types (found once per run, from the open
+    /// document of its test file whose plan is the run's own bytes, as the loop rounds are), and
+    /// its state in the run's words. A bench run's values are its connection's: no facts. Facts
+    /// are only replaced by another simulation run's: the ended run's stay with its values.
+    fn monitor_run(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = self.monitor_panel() else {
+            return;
+        };
+        let snapshot = self.models.runs.read(cx).snapshot();
+        let run = snapshot
+            .current
+            .as_deref()
+            .filter(|run| run.request.target == hbs_runs::RunTarget::Simulated);
+        let Some(facts) = run.and_then(|run| {
+            let engine_run = run.engine_run.clone()?;
+            let key = (run.generation, engine_run.clone());
+            let roles = match &self.runtime.monitor_roles {
+                Some((known, roles)) if *known == key => roles.clone(),
+                _ => {
+                    let roles = self.plan_roles(&run.request, cx);
+                    self.runtime.monitor_roles = Some((key, roles.clone()));
+                    roles
+                }
+            };
+            Some(hbs_view_monitor::RunFacts {
+                generation: run.generation,
+                run: engine_run,
+                roles,
+                state: Some(run_state(run)),
+            })
+        }) else {
+            return;
+        };
+        self.in_main_window(cx, |_, w, cx| {
+            panel.update(cx, |p, cx| p.set_run(Some(facts), w, cx))
+        });
+    }
+    /// The roles and types of the plan of the open document of the run's test file, when that
+    /// plan is of the run's own bytes (its first file is the run's test file digest).
+    fn plan_roles(&self, request: &hbs_runs::RunRequest, cx: &App) -> Option<RunRoles> {
+        let documents = self.models.documents.read(cx);
+        let id = documents.ids().into_iter().find(|id| {
+            documents
+                .snapshot(*id)
+                .is_some_and(|d| d.path == request.file.path)
+        })?;
+        let analysis = self.models.analysis()?.read(cx).snapshot(id)?;
+        let plan = analysis.plan.as_ref()?;
+        if plan.files().first() != Some(&request.file.digest) {
+            return None;
+        }
+        Some(
+            plan.roles()
+                .iter()
+                .map(|r| (r.role.clone(), r.type_id.clone()))
+                .collect(),
+        )
     }
     pub(super) fn monitor_inputs(&self, cx: &mut Context<Self>) {
         let Some(panel) = self.monitor_panel() else {

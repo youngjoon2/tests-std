@@ -849,7 +849,15 @@ fn serve(
                                         Some(control_words(&why)),
                                     )),
                                     Ok((start, debug)) => {
-                                        let bridge = Arc::new(RunBridge::configured(debug));
+                                        // The client's subscription to the run's monitor
+                                        // (FX-SIMMON); the wire takes it only on a simulated
+                                        // start.
+                                        let bridge = RunBridge::configured(debug);
+                                        let bridge = Arc::new(if start.monitor == Some(true) {
+                                            bridge.with_monitor()
+                                        } else {
+                                            bridge
+                                        });
                                         let target = start.target.clone();
                                         let session = start.bench_session;
                                         match request(start) {
@@ -998,6 +1006,19 @@ fn serve(
                                     Ok(credit) => service.monitor_credit(credit),
                                     Err(why) => say_body_fault(err, &why),
                                 }
+                            }
+                            None
+                        }
+                        // A credit of the active run's monitor (FX-SIMMON); one of another run
+                        // or of a run that ended has no effect.
+                        (Some(c::Method::RunMonitorCredit), None) => {
+                            match body_in::<c::MonitorCredit>(&message) {
+                                Ok(credit) => {
+                                    if let Some(active) = &active {
+                                        active.bridge.monitor_credit(&credit);
+                                    }
+                                }
+                                Err(why) => say_body_fault(err, &why),
                             }
                             None
                         }
@@ -1184,6 +1205,9 @@ fn serve(
             Ready::Run(Update::Debug(changed)) => {
                 Some(notify(&server, c::Method::DebugChanged, &*changed))
             }
+            Ready::Run(Update::Monitor(batch)) => {
+                Some(notify(&server, c::Method::RunMonitorChanged, &*batch))
+            }
             Ready::Run(Update::DebugReply(id, result)) => Some(match result {
                 Ok(()) => respond(&server, &id, &c::StopRequested {}),
                 Err((kind, detail)) => reject(&server, &id, kind, Some(detail)),
@@ -1304,6 +1328,7 @@ mod refusal_words_tests {
                 tags: vec![],
             },
             output_parent: "runs".into(),
+            monitor: None,
         }
     }
 

@@ -60,6 +60,8 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ),
             ("bench.observe", Down, Request, MessageClass::Normal),
             ("pack.manage", Down, Request, MessageClass::Normal),
+            ("run.monitor", Up, Notification, MessageClass::Normal),
+            ("run.monitor_credit", Down, Notification, MessageClass::Flow),
         ]
     );
     for method in Method::ALL {
@@ -411,6 +413,7 @@ fn all_control_bodies_match_independent_hand_bytes() {
                 tags: vec![],
             },
             output_parent: "runs".into(),
+            monitor: None,
         },
         r#"{"tests":[{"path":"tests/example.hbt","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],"profile_chain":[{"path":"dut/example.toml","sha256":"1111111111111111111111111111111111111111111111111111111111111111"}],"input_sha256":"2222222222222222222222222222222222222222222222222222222222222222","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}"#,
     );

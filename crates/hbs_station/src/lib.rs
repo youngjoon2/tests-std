@@ -78,6 +78,11 @@ pub struct StationSnapshot {
     pub session: SessionState,
     pub bench: BenchSnapshot,
     pub generation: u64,
+    /// The monitor of the last simulation run that sent its values (FX-SIMMON). It outlives
+    /// the run and its engine session until another run's first batch replaces it.
+    pub run_monitor: Option<Arc<monitor::RunMonitor>>,
+    /// Whose values the monitor shows ([`StationSnapshot::monitor`]).
+    pub monitor_shown: monitor::MonitorShown,
 }
 
 #[derive(Clone)]
@@ -185,6 +190,8 @@ impl Station {
                 session: SessionState::Idle,
                 bench: BenchSnapshot::default(),
                 generation: 0,
+                run_monitor: None,
+                monitor_shown: monitor::MonitorShown::Bench,
             }),
         }
     }

@@ -18,6 +18,7 @@ pub(super) fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -
             tags: vec![],
         },
         output_parent: req.run.out.to_str().unwrap().into(),
+        monitor: None,
     }
 }
 

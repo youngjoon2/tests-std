@@ -244,11 +244,35 @@ impl Shape for c::MonitorReading {
         })
     }
 }
+/// The first member of a batch or a credit (FX-SIMMON): `session` (a bench connection's
+/// generation, as before) or `run` (a simulation run's id), never both.
+fn write_session(o: &mut Object<'_>, session: &c::MonitorSession) -> Result<(), WireError> {
+    match session {
+        c::MonitorSession::Bench(number) => o.number("session", number),
+        c::MonitorSession::Run(run) if run.is_empty() => {
+            return Err(bad("a monitor run has no id"));
+        }
+        c::MonitorSession::Run(run) => o.string("run", run),
+    }
+    Ok(())
+}
+fn read_session(f: &mut Fields<'_, '_>) -> Result<c::MonitorSession, WireError> {
+    let session = match (f.opt("session").is_some(), f.opt("run").is_some()) {
+        (true, false) => c::MonitorSession::Bench(f.u64("session")?),
+        (false, true) => c::MonitorSession::Run(f.string("run")?),
+        (false, false) => return Err(WireError::Missing { field: "session" }),
+        (true, true) => return Err(bad("a monitor batch names one session")),
+    };
+    if matches!(&session, c::MonitorSession::Run(run) if run.is_empty()) {
+        return Err(bad("a monitor run has no id"));
+    }
+    Ok(session)
+}
 impl Shape for c::MonitorUpdate {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
         bounded(self.readings.len())?;
         bounded(self.console.len())?;
-        o.number("session", self.session);
+        write_session(o, &self.session)?;
         o.number("sequence", self.sequence);
         o.number("at_ns", self.at.0);
         o.string(
@@ -280,7 +304,7 @@ impl Shape for c::MonitorUpdate {
             bounded(f.req(key)?.items(key)?.len())?;
         }
         Ok(Self {
-            session: f.u64("session")?,
+            session: read_session(f)?,
             sequence: f.u64("sequence")?,
             at: Nanos(f.u64("at_ns")?),
             clock: known(f, "clock", ClockName::parse)?,
@@ -409,13 +433,13 @@ impl Shape for c::ManualBinding {
 
 impl Shape for c::MonitorCredit {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
-        o.number("session", self.session);
+        write_session(o, &self.session)?;
         o.number("sequence", self.sequence);
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(Self {
-            session: f.u64("session")?,
+            session: read_session(f)?,
             sequence: f.u64("sequence")?,
         })
     }

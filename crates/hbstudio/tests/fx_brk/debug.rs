@@ -1,8 +1,13 @@
 //! Acceptance 2 (FX-BRK judgment 2): a breakpoint removed in the list while a debug run is paused
 //! goes to the engine by the path F9 takes. Until the engine accepts the new set, the rows of
 //! that file are `중단점 확인 대기` in the list, as in the gutter; then they are the run's again,
-//! and the run no longer stops on the removed line. The real engine runs the example under the
-//! bounded supervisor, as `run::stage_five` does.
+//! and the run no longer stops on the removed line.
+//!
+//! Two tests (FX-SIMMON, the fix of a test that leaned on time): the real engine runs the example
+//! under the bounded supervisor, as `run::stage_five` does, for the run that no longer stops on
+//! the removed line; the replay peer answers the new set only when the test has seen the list
+//! awaiting it (`! event before`), so the wait before the answer and its end after it are
+//! triggered by events and never by how fast an engine answers.
 use super::*;
 use hbs_runs::{DebugChanged, DebugState, Known, Phase, RunsEvent};
 use hbs_station::{SessionEnd, SessionState, StationEvent};
@@ -91,6 +96,18 @@ async fn paused(
     }
 }
 
+/// The list row of power.hbt line 7: where it stands and its state's words.
+fn group_row(rows: &[BreakpointListRow]) -> Option<(BreakpointTarget, Option<String>)> {
+    rows.iter()
+        .find(|r| r.place.as_ref() == "commands/power.hbt · 줄 7")
+        .map(|r| {
+            (
+                r.target.clone(),
+                r.state.as_ref().map(|(t, _)| t.to_string()),
+            )
+        })
+}
+
 fn start_debug(h: &mut AppHarness) {
     editor::press(h, "f4");
     h.main_window().draw();
@@ -105,12 +122,15 @@ fn start_debug(h: &mut AppHarness) {
     editor::press(h, "enter");
 }
 
+/// The real engine's half: the set without power.hbt line 8 reaches the run, which then stops on
+/// line 7 and not on line 8; after the engine's answer the list and the gutter are the run's. The
+/// row awaiting the answer is the peer test's below: with a real engine its answer can come
+/// before the list made that row (the list makes its rows on the background executor, and a
+/// newer change replaces the older work).
 #[gpui::test]
-async fn a_breakpoint_removed_in_the_list_awaits_the_engine_and_is_then_gone_from_the_run(
-    cx: &mut TestAppContext,
-) {
+async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppContext) {
     if hbs_testkit::supervise(
-        "fx_brk::debug::a_breakpoint_removed_in_the_list_awaits_the_engine_and_is_then_gone_from_the_run",
+        "fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
             reap: Duration::from_secs(30),
@@ -162,23 +182,13 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engine_and_is_then_gone_fro
         ]
     );
     assert!(rows(&h).iter().all(|r| r.target == BreakpointTarget::Here));
-    // Every list the panel makes from now on, in order.
-    let list = list(&h);
-    let made = Rc::new(RefCell::new(Vec::<Arc<[BreakpointListRow]>>::new()));
-    let sink = made.clone();
-    let _made = h.cx.update(|cx| {
-        cx.observe(&list, move |list, cx| {
-            sink.borrow_mut().push(list.read(cx).rows())
-        })
-    });
     // `backspace` on power.hbt line 8 in the list.
     editor::run_title(&mut h, "중단점: 목록 보기");
     h.settle();
+    let documents = h.read(|a, _| a.models().documents().clone());
+    let marks = Events::<hbs_workspace::LiveLineChanged>::watch(&mut h, &documents);
     editor::press(&mut h, "end");
     editor::press(&mut h, "backspace");
-    let documents = h.read(|a, _| a.models().documents().clone());
-    assert!(h.cx.read(|cx| matches!(documents.read(cx).live_breakpoints(group), Some(None))));
-    let marks = Events::<hbs_workspace::LiveLineChanged>::watch(&mut h, &documents);
     loop {
         marks.next().await;
         if h.cx.read(|cx| {
@@ -193,24 +203,7 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engine_and_is_then_gone_fro
     }
     h.settle();
     h.main_window().draw();
-    // Before the engine's answer the group file's row awaited it; the test file's did not
-    // change. After it, the run's answer again, the same in the gutter.
-    let group_row = |rows: &[BreakpointListRow]| {
-        rows.iter()
-            .find(|r| r.place.as_ref() == "commands/power.hbt · 줄 7")
-            .map(|r| {
-                (
-                    r.target.clone(),
-                    r.state.as_ref().map(|(t, _)| t.to_string()),
-                )
-            })
-    };
-    assert!(
-        made.borrow().iter().any(|rows| group_row(rows)
-            == Some((BreakpointTarget::Pending, Some("중단점 확인 대기".into())))),
-        "the list never showed the group file's breakpoint awaiting the engine: {:?}",
-        made.borrow()
-    );
+    // After the engine's answer, the run's answer again, the same in the gutter.
     assert_eq!(
         places(&h),
         ["tests/boot.hbt · 줄 6", "commands/power.hbt · 줄 7"]
@@ -254,6 +247,140 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engine_and_is_then_gone_fro
         {
             assert!(matches!(end, SessionEnd::Exited { .. }), "{end:?}");
             break;
+        }
+    }
+    h.settle();
+    drop(h);
+    scratch.finish();
+}
+
+/// The engine of [`a_breakpoint_removed_in_the_list_awaits_the_engines_answer`]: the replay peer
+/// pauses the run on the test file's line 6 and answers the replaced set only on the test's
+/// signal (`! event before`).
+const REPLACE_PEER: &str = include_str!("../fx_simmon/brk-replace.peer");
+
+/// The wait before the engine's answer and its end after it, each triggered by an event: the
+/// engine (the replay peer) answers the set without power.hbt line 8 only when the test, having
+/// let every task of the app run, has seen the list's row of line 7 `중단점 확인 대기`, as the
+/// gutter's mark; after the answer they are the run's again. The slips: a list that shows the
+/// row as the run's before the engine answered (or never shows the wait), a wait that outlives
+/// the answer.
+#[gpui::test]
+async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut TestAppContext) {
+    if hbs_testkit::supervise(
+        "fx_brk::debug::a_breakpoint_removed_in_the_list_awaits_the_engines_answer",
+        hbs_testkit::Limits {
+            case: Duration::from_secs(90),
+            reap: Duration::from_secs(30),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let scratch = ScratchApp::new("fx-brk-awaits");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let inputs = crate::support::engine::install(&scratch);
+    let program = inputs.engine().unwrap().path().to_owned();
+    std::fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
+        &program,
+    )
+    .unwrap();
+    let answer = hbs_testkit::TestSignal::new().unwrap();
+    let folder = scratch
+        .root()
+        .join("records")
+        .join("20260101T000000Z-00000001");
+    let script = REPLACE_PEER
+        .replace("@FOLDER@", &folder.to_str().unwrap().replace('\\', "/"))
+        .replace("@SIGNAL@", answer.name());
+    std::fs::write(hbs_testkit::peer::script_path(&program), script).unwrap();
+    scratch.write(&scratch.project_path(hand::TEST_PATH), SCRIPT.as_bytes());
+    let mut h = launch(cx, &scratch, inputs);
+    let doc = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
+    choose_dut(&mut h, &scratch);
+    f9(&mut h, &scratch, GROUP, 7);
+    f9(&mut h, &scratch, GROUP, 8);
+    f9(&mut h, &scratch, hand::TEST_PATH, 6);
+    let group = editor::open(&mut h, &scratch, GROUP, NavTarget::Start);
+    assert_eq!(
+        editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start),
+        doc
+    );
+    editor::focus_view(&mut h, doc);
+    let runs = h.read(|a, _| a.models().runs().unwrap().clone());
+    let run = Events::<RunsEvent>::watch(&mut h, &runs);
+    start_debug(&mut h);
+    let at = paused(&mut h, &run, DebugState::AtBreakpoint, 0).await;
+    assert_eq!(at.step.as_ref().map(|s| s.line), Some(6));
+    h.settle();
+    h.main_window().draw();
+    assert_eq!(group_row(&rows(&h)), Some((BreakpointTarget::Here, None)));
+    // `backspace` on power.hbt line 8 in the list. The engine holds its answer: every task of
+    // the app runs to its end and the list is what it shows before the answer.
+    let documents = h.read(|a, _| a.models().documents().clone());
+    let marks = Events::<hbs_workspace::LiveLineChanged>::watch(&mut h, &documents);
+    editor::run_title(&mut h, "중단점: 목록 보기");
+    h.settle();
+    editor::press(&mut h, "end");
+    editor::press(&mut h, "backspace");
+    h.settle();
+    h.main_window().draw();
+    assert!(h.cx.read(|cx| matches!(documents.read(cx).live_breakpoints(group), Some(None))));
+    assert_eq!(
+        group_row(&rows(&h)),
+        Some((BreakpointTarget::Pending, Some("중단점 확인 대기".into())))
+    );
+    assert_eq!(
+        places(&h),
+        ["tests/boot.hbt · 줄 6", "commands/power.hbt · 줄 7"]
+    );
+    assert_eq!(
+        gutter(&mut h, &scratch, GROUP, 6),
+        Some(GutterMark::Pending)
+    );
+    // The engine answers: the same paused position at a new token, and the row is the run's
+    // again, in the list and the gutter.
+    answer.set().unwrap();
+    let accepted = paused(&mut h, &run, DebugState::AtBreakpoint, at.token).await;
+    assert_eq!(accepted.step, at.step);
+    loop {
+        if h.cx.read(|cx| {
+            documents
+                .read(cx)
+                .live_breakpoints(group)
+                .flatten()
+                .is_some_and(|r| r.steps.iter().all(|s| s.line != 8))
+        }) {
+            break;
+        }
+        marks.next().await;
+        heartbeat(&mut h);
+    }
+    h.settle();
+    h.main_window().draw();
+    assert_eq!(group_row(&rows(&h)), Some((BreakpointTarget::Here, None)));
+    assert_eq!(
+        gutter(&mut h, &scratch, GROUP, 6),
+        Some(GutterMark::Breakpoint)
+    );
+    // Continue: the peer ends the run, and the session ends.
+    assert_eq!(
+        editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start),
+        doc
+    );
+    editor::focus_view(&mut h, doc);
+    editor::press(&mut h, "f5");
+    loop {
+        match run.next().await {
+            RunsEvent::Changed(s) => {
+                if s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended) {
+                    break;
+                }
+                heartbeat(&mut h);
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
+            _ => {}
         }
     }
     h.settle();

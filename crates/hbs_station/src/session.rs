@@ -124,7 +124,8 @@ impl Station {
                                     | ClientEvent::Debug(_)
                                     | ClientEvent::Finished(_)
                                     | ClientEvent::Ended(_)
-                            ) && Arc::make_mut(&mut s.snapshot).bench.observe_monitor(&event)
+                            ) && Arc::make_mut(&mut s.snapshot)
+                                .observe_monitor(generation, &event)
                             {
                                 cx.emit(StationEvent::Changed(s.snapshot()));
                             }

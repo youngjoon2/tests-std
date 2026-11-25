@@ -35,6 +35,8 @@ mod fx_simcmd;
 mod fx_std7;
 mod fx_twin;
 
+mod fx_simmon;
+
 mod export;
 mod fmt;
 mod fx_cli;
