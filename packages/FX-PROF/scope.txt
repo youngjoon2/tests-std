@@ -7,3 +7,7 @@ path crates/hbs_cli/tests/check/**
 path crates/hbs_cli/tests/surface/**
 path docs/interfaces/hbs_cli.md
 crate hbs_cli
+path crates/hbs_cli/tests/args/**
+path crates/hbs_cli/tests/binary/**
+path crates/hbs_cli/tests/fx_cli/**
+path crates/hbs_cli/tests/stage_options/**
