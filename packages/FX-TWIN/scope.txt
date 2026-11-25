@@ -1,5 +1,5 @@
 # FX-TWIN: twins that answer what was sent and the supply's current limit (judgment 99, GEN-R-10, GEN-V-11, GEN-V-12)
-base 1546903473eeb79b7e9e9da7f105c4ed67a88b8a
+base 4efc37c2c7285b744f55c3b9b3994882f5d08ce4
 path crates/hbs_sim/**
 path crates/hbs_simhost/**
 path crates/hbs_bench/**
