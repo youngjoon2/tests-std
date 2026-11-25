@@ -305,10 +305,12 @@ fn every_place(value: LineValue, quantity: LineQuantity) -> Vec<(&'static str, E
                 body: EventBody::Let(LetEvent {
                     step: at.clone(),
                     name: name("idle"),
-                    role: name("cooler"),
-                    reading: name("speed"),
+                    source: hbs_record::LetSource::Reading {
+                        role: name("cooler"),
+                        reading: name("speed"),
+                    },
                     value: value.clone(),
-                    origin: Origin::Measured,
+                    origin: Some(Origin::Measured),
                     evidence: None,
                     clock: None,
                 }),

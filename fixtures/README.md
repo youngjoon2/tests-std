@@ -292,3 +292,12 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `second-stop.csv`, `second-stop.xml` | 같다 | 같은 실행의 두 번째 정지: 이유 `second_stop`, `[run]`의 `stop; second_stop` |
 | `debug-stop.csv`, `debug-stop.xml` | 같다 | 예제 `suite.hbt`를 `ecu_a`로, 실제 시뮬레이터의 디버그 Stop(17행 중단점): `Boot windows` `aborted`·`stop`, `Second profile only` 건너뜀 그대로, `Ignition glitch` `not_evaluated`·`stopped`. 경로는 프로젝트 상대(`tests/suite.hbt`) |
 | `record-version.cases` | `hbs-record-version 1` | 판 1 기준 기록의 머리를 판 2로 견줄 때 바꾸는 한 멤버(`record`)의 앞과 뒤 |
+
+### s7/ends (FX-ENG4, 기록 판 2)
+
+정지 밖의 끝이 남긴 돌지 않은 테스트의 손 기준이다. 모두 손으로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `port-lost.script` | `hbs-transcript 1 bundle B` | `s7/stop/two.hbt`를 `board_a`로 도는 `hbs run`의 재생 상대: `s3/control/stop_safe_sim.script`의 첫 요청들(초기화, 열기, 안전 계획, `set`, `setpoint`, `on`) 뒤에 `on`에 답하지 않고 `! exit 1`로 끝난다(포트 상실) |
+| `port-lost.csv`, `port-lost.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행의 내보내기: 첫 테스트 `error`(이유 없음), 둘째 `not_evaluated`·`port_lost`, `[run]`의 `port_lost; main/1=unknown`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |

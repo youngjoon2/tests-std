@@ -33,10 +33,14 @@ pub(super) struct Drive {
     engine: Engine,
     port: Twin,
     pub(super) before: Before,
-    idle: Idle,
+    pub(super) idle: Idle,
     answer: Answer,
     safe: SafeAnswer,
+    /// The host's result of an energize journal write (FX-ENG4); written by default.
+    pub(super) journal: Journal,
 }
+
+pub(super) type Journal = Box<dyn FnMut(Nanos) -> Result<(), hbs_schema::Detail>>;
 
 pub(super) struct Driven {
     pub(super) lines: Vec<EventBody>,
@@ -54,11 +58,21 @@ impl Drive {
         edit: impl FnOnce(&mut DutProfile),
         opened: &mut dyn FnMut(&mut OpenedRole),
     ) -> (Drive, Input) {
-        let registry = std_registry();
+        Drive::simulated_in(std_registry(), text, edit, |port| port, opened)
+    }
+
+    /// A run on the simulator with these declarations, its twin port changed by `port`.
+    pub(super) fn simulated_in(
+        registry: Registry,
+        text: &str,
+        edit: impl FnOnce(&mut DutProfile),
+        port: impl FnOnce(Twin) -> Twin,
+        opened: &mut dyn FnMut(&mut OpenedRole),
+    ) -> (Drive, Input) {
         let mut dut = dut_ecu_a();
         edit(&mut dut);
         let plan = runnable(&[text], &registry, &dut);
-        let port = Twin::new(&registry, &dut, Some(&sim_ecu_a()));
+        let port = port(Twin::new(&registry, &dut, Some(&sim_ecu_a())));
         let started = started_for(&port, &plan, &registry, &dut, opened);
         let engine = match crate::stage_two::new(plan, registry, dut) {
             Ok(engine) => engine,
@@ -91,6 +105,7 @@ impl Drive {
             idle: Box::new(|_, _| Vec::new()),
             answer: Box::new(|_, _| None),
             safe: Box::new(|_, _| None),
+            journal: Box::new(|_| Ok(())),
         }
     }
 
@@ -104,8 +119,9 @@ impl Drive {
     pub(super) fn run(mut self, started: Input) -> Driven {
         let mut lines = Vec::new();
         let mut calls = Vec::new();
+        // The run starts at the time `Started` says (FX-ENG4 starts one late).
+        let mut now = time_of(&started, Nanos(0));
         let mut queue: VecDeque<Effect> = Drive::handle(&mut self.engine, started, &lines).into();
-        let mut now = Nanos(0);
         let mut wake: Option<Nanos> = None;
         let mut end = None;
         for _ in 0..10_000 {
@@ -141,6 +157,8 @@ impl Drive {
                     end = Some(how);
                     break;
                 }
+                // An injected input ended the run (a lost port): what it answered is not asked.
+                _ if interrupted && self.engine.is_finished() => continue,
                 Effect::Call { call, .. } => {
                     let parts = call.into_parts();
                     calls.push(parts.clone());
@@ -191,7 +209,29 @@ impl Drive {
                     Input::Safety(Box::new(SafetyInput::JournalResult {
                         now,
                         serial,
-                        result: Ok(()),
+                        result: (self.journal)(now),
+                    }))
+                }
+                // A connection the ladder ends after T1 ends, and its safe-only restart is
+                // refused: its channels end unknown (FX-ENG4's lost connection).
+                Effect::Safety(SafetyEffect::EndAdapter { connection }) => {
+                    Input::Safety(Box::new(SafetyInput::AdapterEnded {
+                        now,
+                        connection,
+                        outcome: ExchangeOutcome::Done,
+                    }))
+                }
+                Effect::Safety(SafetyEffect::RestartSafeOnly { connection }) => {
+                    Input::Safety(Box::new(SafetyInput::Restarted {
+                        now,
+                        connection,
+                        outcome: ExchangeOutcome::AdapterRejected {
+                            detail: hbs_schema::Detail {
+                                kind: "rejected".to_owned(),
+                                text: None,
+                            },
+                        },
+                        devices: Vec::new(),
                     }))
                 }
                 Effect::Safety(SafetyEffect::Safe { device, .. }) => {

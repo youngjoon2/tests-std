@@ -24,7 +24,7 @@ pub mod fixtures;
 pub use event::{
     ActionEvent, ActionOutcome, BenchRefusal, BenchRefusalKind, CommandValue, DutRef, EndState,
     EndStateEvent, Enter, Event, EventBody, FaultEvent, FaultKind, Flow, Header, IdentityCause,
-    IdentityNote, ImageCause, ImageRef, InputKind, InputRef, IterInfo, Leave, LetEvent,
+    IdentityNote, ImageCause, ImageRef, InputKind, InputRef, IterInfo, Leave, LetEvent, LetSource,
     LimitRefusal, LimitRule, LineOutcome, LineThrough, ManualEvent, ManualMember, ManualOutcome,
     MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit, PreconditionCause, PreflightRefusal,
     RECORD_VERSION, RECORD_VERSIONS_READ, ReadCause, ReadEvent, ReadValue, RefusalError,

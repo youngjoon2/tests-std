@@ -11,12 +11,12 @@ use hbs_record::fixtures as record;
 use hbs_record::{
     ActionEvent, ActionOutcome, Enter, EventBody, FaultEvent, FaultKind, Flow, Header,
     IdentityCause, IdentityNote, ImageCause, ImageRef, InputKind, IterInfo, Leave, LetEvent,
-    LimitRefusal, LineLimitNote, LineOutcome, LineQuantity, LineThrough, LineValue, MarkEvent,
-    Mode, PackItem, PackPlace, PackRef, PackUnit, PreconditionCause, PreflightRefusal, ReadCause,
-    ReadEvent, ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic,
-    RefusedPlace, RegionNote, ResourceEvent, ResourceOp, ResourceOutcome, RunSelection,
-    SafeNothing, SafePlanEvent, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent,
-    UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
+    LetSource, LimitRefusal, LineLimitNote, LineOutcome, LineQuantity, LineThrough, LineValue,
+    MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit, PreconditionCause, PreflightRefusal,
+    ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout,
+    RefusedDiagnostic, RefusedPlace, RegionNote, ResourceEvent, ResourceOp, ResourceOutcome,
+    RunSelection, SafeNothing, SafePlanEvent, ScopeKind, StreamEvent, StreamItemLine, StreamRef,
+    SubscribeEvent, UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     AddressRange, EffectClass, Layer, Name, Nanos, Origin, ScopeSeg, Severity, SkipReason, Source,
@@ -765,13 +765,30 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
         }
         13 => {
             let (evidence, clock) = timed(g, Gen::interval);
+            // Every source of record version 2 (FX-ENG4): a copied name may lack its origin.
+            let (source, origin) = match g.pick(&[0u8, 1, 2]) {
+                0 => (
+                    LetSource::Reading {
+                        role: g.name(),
+                        reading: g.name(),
+                    },
+                    Some(g.pick(&ORIGINS)),
+                ),
+                1 => (
+                    LetSource::Command {
+                        command: format!("{}@{}", g.name().as_str(), g.u64() % 4),
+                        output: g.name(),
+                    },
+                    Some(g.pick(&ORIGINS)),
+                ),
+                _ => (LetSource::From(g.name()), g.maybe(|g| g.pick(&ORIGINS))),
+            };
             EventBody::Let(LetEvent {
                 step: later_step(g),
                 name: g.name(),
-                role: g.name(),
-                reading: g.name(),
+                source,
                 value: g.line_value(),
-                origin: g.pick(&ORIGINS),
+                origin,
                 evidence,
                 clock,
             })

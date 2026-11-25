@@ -599,6 +599,7 @@ impl Run {
                         };
                         answer(out, id, *ticket, Answer::Final(Terminal::IdentityMismatch));
                         active.waiting = Waiting::Adapter;
+                        self.control.end(hbs_record::NotRunReason::IdentityMismatch);
                         self.emergency = Some(cause);
                     }
                     crate::walk::CommandProgress::Refused => {

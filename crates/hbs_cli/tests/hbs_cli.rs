@@ -32,6 +32,7 @@ mod fx_gen;
 mod export;
 mod fmt;
 mod fx_cli;
+mod fx_eng4;
 mod fx_stop;
 mod gate;
 mod headers;

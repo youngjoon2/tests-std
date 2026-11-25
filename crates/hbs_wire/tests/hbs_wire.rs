@@ -15,7 +15,8 @@
 //! against the stage-1 references, and the digest file `fixtures/s2/digests/runs.txt` against
 //! every record and session that cites it. Last, the host's reading of a `device.event` with
 //! each item's text as received (package S2-RF-N). And the record lines of version 2: a
-//! person's stop and the tests it left unrun (FX-STOP).
+//! person's stop and the tests it left unrun (FX-STOP), the tests any other end left unrun, and the
+//! `let` of a code command's output and of a copied name (FX-ENG4).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -26,6 +27,7 @@ mod bundle_b;
 mod bundle_c;
 mod codec_c;
 mod control;
+mod end_lines;
 mod generated;
 mod knowledge;
 mod line_values;

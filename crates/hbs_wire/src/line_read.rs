@@ -4,13 +4,14 @@
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
     FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
-    InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LimitRule, LineLimitNote,
-    LineOutcome, LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace,
-    PackRef, PackUnit, PreconditionCause, PreflightRefusal, ReadCause, ReadEvent, ReadValue,
-    RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote,
-    ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent,
-    SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef,
-    SubscribeEvent, Tool, UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
+    InputKind, InputRef, IterInfo, Leave, LetEvent, LetSource, LimitRefusal, LimitRule,
+    LineLimitNote, LineOutcome, LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem,
+    PackPlace, PackRef, PackUnit, PreconditionCause, PreflightRefusal, ReadCause, ReadEvent,
+    ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace,
+    RegionNote, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine,
+    SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine,
+    StreamRef, SubscribeEvent, Tool, UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote,
+    WaitEvent,
 };
 use hbs_schema::{
     AddressRange, ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin,
@@ -1281,12 +1282,20 @@ impl Reader<'_> {
         })
     }
 
+    /// A `let` line: exactly one of `reading`, `command` and `from` (record version 2, FX-ENG4),
+    /// and the origin, which only a copied name may lack.
     fn binding(&self, fields: &mut Fields<'_, '_>) -> Result<LetEvent, WireError> {
         let step = step(fields)?;
         let name = name(fields, "name")?;
-        let (role, reading) = joined(fields, "reading")?;
+        let source = let_source(fields)?;
         let value = fields.object("value", |fields| self.line_value(fields))?;
-        let origin = fields.parsed("origin", Origin::parse)?;
+        let origin = fields
+            .opt_string("origin")?
+            .map(|word| Origin::parse(&word).ok_or(WireError::WrongType { field: "origin" }))
+            .transpose()?;
+        if origin.is_none() && !matches!(source, LetSource::From(_)) {
+            return Err(WireError::Missing { field: "origin" });
+        }
         let evidence = opt(fields, "evidence")?
             .map(|node| read_interval(node, "evidence"))
             .transpose()?;
@@ -1294,13 +1303,37 @@ impl Reader<'_> {
         Ok(LetEvent {
             step,
             name,
-            role,
-            reading,
+            source,
             value,
             origin,
             evidence,
             clock,
         })
+    }
+}
+
+/// Where a `let` took its value from: the one of `reading` (`<role>.<reading>`), `command`
+/// (`id`, `output`) and `from` (a name) the line holds. None of them is a missing `reading`;
+/// two of them make a line that is no line.
+fn let_source(fields: &mut Fields<'_, '_>) -> Result<LetSource, WireError> {
+    let reading = opt(fields, "reading")?.is_some();
+    let command = opt(fields, "command")?.is_some();
+    let from = opt(fields, "from")?.is_some();
+    match (reading, command, from) {
+        (true, false, false) => {
+            let (role, reading) = joined(fields, "reading")?;
+            Ok(LetSource::Reading { role, reading })
+        }
+        (false, true, false) => fields.object("command", |fields| {
+            Ok(LetSource::Command {
+                command: fields.string("id")?,
+                output: name(fields, "output")?,
+            })
+        }),
+        (false, false, true) => Ok(LetSource::From(name(fields, "from")?)),
+        (false, false, false) => Err(WireError::Missing { field: "reading" }),
+        (_, _, true) => Err(WireError::WrongType { field: "from" }),
+        _ => Err(WireError::WrongType { field: "command" }),
     }
 }
 

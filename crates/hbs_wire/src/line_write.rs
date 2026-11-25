@@ -3,9 +3,9 @@
 
 use hbs_record::{
     ActionEvent, ActionOutcome, EndStateEvent, Enter, Event, EventBody, FaultEvent, Header,
-    IdentityNote, Leave, LetEvent, LimitRefusal, LineLimitNote, LineOutcome, LineQuantity,
-    LineThrough, LineValue, MarkEvent, PackItem, PackUnit, ReadEvent, RefusalError, Refused,
-    RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp, SafeEvent, SafeNothing,
+    IdentityNote, Leave, LetEvent, LetSource, LimitRefusal, LineLimitNote, LineOutcome,
+    LineQuantity, LineThrough, LineValue, MarkEvent, PackItem, PackUnit, ReadEvent, RefusalError,
+    Refused, RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp, SafeEvent, SafeNothing,
     SafePlanEvent, ScopeKind, StreamEvent, StreamItemLine, SubscribeEvent, UnknownUnit,
     VerdictEvent, WaitEvent,
 };
@@ -1053,12 +1053,40 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// A `let` line: exactly one of `reading`, `command` and `from` (record version 2, FX-ENG4),
+    /// and the origin, which only a copied name may lack.
     fn binding(&self, out: &mut Object<'_>, line: &LetEvent) -> Result<(), WireError> {
         step(out, &line.step)?;
         out.string("name", line.name.as_str());
-        out.string("reading", &joined(&line.role, &line.reading));
+        let copied = match &line.source {
+            LetSource::Reading { role, reading } => {
+                out.string("reading", &joined(role, reading));
+                false
+            }
+            LetSource::Command { command, output } => {
+                out.object("command", |out| {
+                    out.string("id", command);
+                    out.string("output", output.as_str());
+                    Ok(())
+                })?;
+                false
+            }
+            LetSource::From(from) => {
+                out.string("from", from.as_str());
+                true
+            }
+            _ => return Err(unencodable("a let source this version does not write")),
+        };
         out.object("value", |out| self.line_value(out, &line.value))?;
-        out.string("origin", line.origin.as_str());
+        match line.origin {
+            Some(origin) => out.string("origin", origin.as_str()),
+            None if !copied => {
+                return Err(unencodable(
+                    "origin: a let of a reading or a command output has one",
+                ));
+            }
+            None => {}
+        }
         if let Some(evidence) = &line.evidence {
             out.array("evidence", |items| {
                 write_interval(items, evidence);

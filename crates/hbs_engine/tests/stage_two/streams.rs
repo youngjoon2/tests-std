@@ -483,10 +483,13 @@ fn raw_item() {
     );
 }
 
-/// `weak_item`: a matching item of origin `commanded_unconfirmed` is inconclusive (weak
-/// ground, E8) with that origin; a weak item that does not match decides nothing, so the
-/// `never` beside it passes with the note of a stimulus that confirms nothing (E7). Catches: a
-/// weak item taken as evidence, a weak item that does not match deciding the line.
+/// `weak_item`: a matching item of origin `commanded_unconfirmed` does not end the `expect`
+/// (FR judgment D-3 on event lines, FX-ENG4): with no match of a strong origin to the end of the
+/// window, the line is inconclusive (weak ground, E8) with that origin, at `je`. A weak item
+/// that does not match decides nothing, so the `never` beside it passes with the note of a
+/// stimulus that confirms nothing (E7). At `je` the two lines are judged in line order. Catches:
+/// a weak item taken as evidence, a weak item that ends the `expect` where it came (the old E8),
+/// a weak item that does not match deciding the line.
 #[test]
 fn weak_item() {
     let text = "uses console uart\n\ntest Stream\n  uart.send_line text=\"go\"\n    within 1 s\n      never uart.line contains \"PANIC\"\n      expect uart.line contains \"QUIET\"\n";
@@ -508,8 +511,8 @@ fn weak_item() {
         &between(&lines, "event", "leave test"),
         &[
             "event s1 seq=1 @200 [text=\"QUIET\"/commanded_unconfirmed] through=200",
-            "verdict expect file/test:1 inconclusive:weak_origin [0,1000] samples=1 through=200",
             "verdict never file/test:1 pass [0,1000] samples=1 through=1000 note",
+            "verdict expect file/test:1 inconclusive:weak_origin [0,1000] samples=1 through=1000",
             "leave test file/test:1 ran_to_end @1000",
         ],
     );
@@ -518,6 +521,66 @@ fn weak_item() {
         _ => None,
     });
     assert_eq!(weak, Some(Origin::CommandedUnconfirmed));
+}
+
+/// FX-ENG4 (FR judgment D-3 widened to event lines): items neither true nor false do not end an
+/// event `expect`; a match of a strong origin after them passes it, where it comes. Here the
+/// first item matches with a weak origin, the second is a word the field declares "not known"
+/// (L5: `uart.line` declares none, so the case takes the weak origin twice), and the third is a
+/// match of a measured origin. Catches: the old E8, which ended the line inconclusive (weak
+/// evidence) at the first item, and an engine that keeps the weak origin on the pass.
+#[test]
+fn a_strong_match_after_weak_items_passes_the_expect() {
+    let text = "uses console uart\n\ntest Stream\n  uart.send_line text=\"go\"\n    within 1 s\n      expect uart.line contains \"QUIET\"\n";
+    let line = |at: u64, origin| {
+        item(
+            vec![("text", Value::Text("QUIET".to_owned()))],
+            origin,
+            Some(at),
+            at,
+            ClockName::Virtual,
+        )
+    };
+    let case = Case::ecu(&[text]).feed(script(vec![cue(
+        On::Wait(1000),
+        vec![
+            message(
+                1,
+                1,
+                200,
+                vec![line(200, Origin::CommandedUnconfirmed)],
+                through(200),
+            ),
+            message(1, 2, 300, vec![line(300, Origin::Unknown)], through(300)),
+            message(1, 3, 400, vec![line(400, Origin::Measured)], through(400)),
+        ],
+        reached(400),
+    )]));
+    let run = case.run();
+    let lines: Vec<String> = run.lines.iter().map(describe).collect();
+    let verdicts: Vec<&String> = lines
+        .iter()
+        .filter(|line| line.starts_with("verdict"))
+        .collect();
+    assert_eq!(
+        verdicts,
+        ["verdict expect file/test:1 pass [0,1000] \"QUIET\" samples=3 through=400"],
+        "{lines:#?}"
+    );
+    let passed = run.lines.iter().find_map(|line| match line {
+        EventBody::Verdict(verdict) => Some((verdict.origin, verdict.evidence)),
+        _ => None,
+    });
+    assert_eq!(
+        passed,
+        Some((
+            Some(Origin::Measured),
+            Some(TimeInterval {
+                earliest: Some(Nanos(400 * MS)),
+                latest: Nanos(400 * MS),
+            })
+        ))
+    );
 }
 
 const TWO_ACTIONS: &str = "uses console uart\n\ntest Stream\n  uart.send_line text=\"a\"\n    within 1 s\n      expect uart.line contains \"A\"\n  uart.send_line text=\"b\"\n    within 1 s\n      expect uart.line contains \"B\"\n";

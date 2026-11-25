@@ -1,6 +1,7 @@
 //! Report projections of a folded run, contract 19.
 use crate::{
-    Capability, EndState, Header, LineResult, LineValue, NotRunEvent, RunResult, TestResult,
+    Capability, EndState, Header, LineResult, LineValue, NotRunEvent, NotRunReason, RunResult,
+    TestResult,
 };
 use hbs_schema::{Digest, Name, Source, Value, Verdict, VerdictKind};
 use hbs_script::{NodeKind, parse};
@@ -12,7 +13,8 @@ use std::collections::HashMap;
 /// test (its deciding line, the line as written, the value and origin it recorded). FX-STOP
 /// adds to version 2, in its columns, a person's stop (record version 2): the kind of the stop
 /// as the reason of a test it aborted and of the `[run]` row, and a row per selected test it
-/// left unrun (`not_evaluated`, `stopped`).
+/// left unrun (`not_evaluated`, `stopped`). FX-ENG4: the same row for a test any other end left
+/// unrun, its reason the end's spelling (`safety_requested`, `control_lost`, `port_lost`, ...).
 pub const EXPORT_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +114,18 @@ fn run_outcome(run: &RunResult) -> Option<(bool, String)> {
     }
     for f in &run.faults {
         reasons.push(f.as_str().into());
+    }
+    // The end that left selected tests unrun (FX-ENG4), once, when the reasons do not say it
+    // yet: a person's stop, a lost control side and a lost port have their own lines.
+    for test in &run.not_run {
+        let end = test.reason.as_str();
+        let own_line = matches!(
+            test.reason,
+            NotRunReason::Stopped | NotRunReason::ControlLost | NotRunReason::PortLost
+        );
+        if !own_line && !reasons.iter().any(|said: &String| said == end) {
+            reasons.push(end.into());
+        }
     }
     for e in &run.end_states {
         if e.state != EndState::Confirmed {
@@ -422,8 +436,8 @@ pub fn export(
             })
         })
         .collect::<Result<_, ExportError>>()?;
-    // The selected tests a person's stop left unrun follow the entered ones, in record order:
-    // no judging line of theirs ran, so they count no check.
+    // The selected tests the run's end left unrun follow the entered ones, in record order: no
+    // judging line of theirs ran, so they count no check.
     for t in &run.not_run {
         let id = inputs
             .get(&t.step.input)

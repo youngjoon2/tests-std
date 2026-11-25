@@ -3,7 +3,10 @@
 use crate::run::{Context, Pending, Run, Stage, unexpected};
 use crate::session::{after, duration_deadline, reason};
 use crate::{Effect, EngineError, SafetyEffect, SessionControl};
-use hbs_record::{ArmEvent, ArmState, EventBody, PauseAction, PauseEvent, StopEvent, StopKind};
+use hbs_record::{
+    ArmEvent, ArmState, EventBody, Flow, NotRunReason, PauseAction, PauseEvent, RevocationReason,
+    StopEvent, StopKind,
+};
 use hbs_schema::Nanos;
 
 #[derive(Clone, Debug, Default)]
@@ -13,9 +16,33 @@ pub(crate) struct Control {
     pub(crate) paused: bool,
     pub(crate) simulator_safety: bool,
     pub(crate) cancel_at: Option<Nanos>,
-    /// The last of a person's stops the engine accepted and recorded (record version 2): the
-    /// tests the run leaves unrun are said unrun because of it.
+    /// The last of a person's stops the engine accepted and recorded (record version 2).
     pub(crate) person: Option<StopKind>,
+    /// The end of the run that came first, while the walk had selected tests to go (record
+    /// version 2, FX-ENG4): each selected test the walk does not enter is a `not_run` line with
+    /// it. `None` while the run goes on to the end of its plan.
+    pub(crate) unrun: Option<NotRunReason>,
+}
+
+impl Control {
+    /// The run ends for `reason` unless an earlier end came first: the tests it leaves unrun are
+    /// said unrun because of that one.
+    pub(crate) fn end(&mut self, reason: NotRunReason) {
+        self.unrun.get_or_insert(reason);
+    }
+}
+
+/// The end of a run whose session limit expired: the pause limit or the idle limit.
+pub(crate) fn expired(why: RevocationReason) -> NotRunReason {
+    match why {
+        RevocationReason::PauseExpired => NotRunReason::PauseExpired,
+        RevocationReason::IdleExpired => NotRunReason::IdleExpired,
+        RevocationReason::FingerprintChanged
+        | RevocationReason::SafetyRequested
+        | RevocationReason::ConnectionLost
+        | RevocationReason::AdapterRestarted
+        | RevocationReason::Suspended => NotRunReason::RunError,
+    }
 }
 
 impl Run {
@@ -59,12 +86,14 @@ impl Run {
                         clock: cx.clock(),
                     })));
                     self.control.person = Some(kind);
+                    self.control.end(NotRunReason::Stopped);
                 }
                 if matches!(self.pending, Pending::Wait { .. }) {
                     self.pending = Pending::Nothing;
                 }
             }
             SessionControl::Safety => {
+                self.control.end(NotRunReason::SafetyRequested);
                 self.emergency = Some(reason("safety_requested", "explicit safety request"))
             }
             SessionControl::Pause => {
@@ -188,6 +217,7 @@ impl Run {
         };
         if let Some(why) = why {
             session.revoke(cx, self.now, why, out);
+            self.control.end(expired(why));
             self.emergency = Some(reason(
                 why.as_str(),
                 "session duration expired before the next action",
@@ -204,12 +234,7 @@ impl Run {
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
         if self.control.simulator_safety {
-            if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out)?;
-                if self.control.person.is_some() {
-                    crate::walk::stopped_unrun(walk, cx, self.now, out)?;
-                }
-            }
+            self.cut_walk(cx, Flow::StoppedOnError, self.now, out)?;
             self.stage = Stage::Safing(self.safing(cx));
             self.control.simulator_safety = false;
             self.control.cancel_at = None;
@@ -241,6 +266,35 @@ impl Run {
             }
         }
         Ok(())
+    }
+
+    /// The run ends before its plan does (FR judgment D-1, widened by FX-ENG4): the walk leaves
+    /// every scope it has open with `flow`, then each selected test it did not enter is a
+    /// `not_run` line with the end that came first. Before the walk began (while the simulator
+    /// stores the first safe plans) that is every selected test. After the walk, nothing.
+    pub(crate) fn cut_walk(
+        &self,
+        cx: &Context,
+        flow: Flow,
+        now: Nanos,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let before;
+        let unentered = match &self.stage {
+            Stage::Walking(walk) => {
+                crate::walk::leave_all(walk, cx, flow, self.control.unrun, now, out)?;
+                walk
+            }
+            Stage::SafePlans { .. } => {
+                before = crate::walk::Walk::new();
+                &before
+            }
+            _ => return Ok(()),
+        };
+        match self.control.unrun {
+            Some(reason) => crate::walk::unrun(unentered, cx, now, reason, out),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn simulator_safety(

@@ -10,7 +10,9 @@ use crate::event::{
     ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
     LineOutcome, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
-use crate::stage_three::{ControlLoss, NodeErrorEvent, NotRunEvent, StopEvent, StopKind};
+use crate::stage_three::{
+    ControlLoss, NodeErrorEvent, NotRunEvent, NotRunReason, StopEvent, StopKind,
+};
 use crate::value::LineValue;
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
@@ -178,9 +180,10 @@ pub struct RunResult {
     pub cleanup_failures: Vec<CleanupFailure>,
     /// Record version 2: the person's stops the engine accepted, in record order.
     pub stops: Vec<StopEvent>,
-    /// Record version 2: the selected tests a person's stop left unrun, in record order. Each is
-    /// 미평가 with its reason (`stopped`); none is in [`RunResult::tests`], which holds only the
-    /// tests that were entered.
+    /// Record version 2: the selected tests the run's end left unrun (a person's stop, a "make
+    /// safe", a lost control or port, an expired limit, ...), in record order. Each is 미평가
+    /// with the reason of that end; none is in [`RunResult::tests`], which holds only the tests
+    /// that were entered.
     pub not_run: Vec<NotRunEvent>,
     /// The errors of nodes without a verdict line (`node_error`), in record order. They gave
     /// their scope and test an `Error` (sections 6.5 and 20.3); here they are kept for the
@@ -195,7 +198,8 @@ pub enum ExitCode {
     Clean = 0,
     /// A test failed or was inconclusive.
     Failed = 1,
-    /// The run was refused, had a fault, or a test erred or was aborted.
+    /// The run was refused, had a fault, a test erred or was aborted, or the run ended before a
+    /// selected test began.
     Errored = 2,
     /// No test ran: none was entered, or every one entered was skipped.
     NothingRan = 3,
@@ -412,6 +416,20 @@ impl Folder {
         self.open.as_mut().ok_or(Refusal::Misplaced)
     }
 
+    /// Whether the line of the end a `not_run` line names came before it (the FX-STOP section's
+    /// rule 5, widened by FX-ENG4): a person's stop after a `stop` line, a control loss after a
+    /// `control_lost` line, a lost port after a `fault` line `port_lost`. The other ends have no
+    /// line of their own in every record (a simulator's "make safe" writes none), so the
+    /// `not_run` line is their record.
+    fn ended_by(&self, reason: NotRunReason) -> bool {
+        match reason {
+            NotRunReason::Stopped => !self.stops.is_empty(),
+            NotRunReason::ControlLost => self.control_lost,
+            NotRunReason::PortLost => self.faults.contains(&FaultKind::PortLost),
+            _ => true,
+        }
+    }
+
     fn cleanup(&mut self, n: u64, step: Option<&StepRef>, kind: &str) {
         self.cleanup_failures.push(CleanupFailure {
             n,
@@ -503,10 +521,11 @@ impl Folder {
             }
             EventBody::Stop(stop) => self.stop(n, stop)?,
             EventBody::NotRun(test) => {
-                // Outside every test and file scope, after a stop, and naming a test.
+                // Outside every test and file scope, naming a test, after the line of its end
+                // when that end has one in every record (FX-ENG4).
                 if self.version < 2
                     || self.open.is_some()
-                    || self.stops.is_empty()
+                    || !self.ended_by(test.reason)
                     || !matches!(
                         test.step.path.as_slice(),
                         [ScopeSeg::File, ScopeSeg::Test(_)]
@@ -607,6 +626,10 @@ impl Folder {
                 self.open()?.place(&line.step)?;
             }
             EventBody::Let(line) => {
+                // A command output and a copied name are spellings of record version 2.
+                if self.version < 2 && !matches!(line.source, crate::LetSource::Reading { .. }) {
+                    return Err(Refusal::Misplaced);
+                }
                 self.open()?.place(&line.step)?;
             }
             EventBody::Resource(resource) => {
@@ -1482,8 +1505,10 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
             ExitCode::Errored
         };
     }
+    // A selected test the run's end left unrun: the run was cut (중단, design 7), whatever cut it.
     let errored = result.control_lost
         || !result.stops.is_empty()
+        || !result.not_run.is_empty()
         || result.arm_refusal.is_some()
         || result.refused
         || !result.faults.is_empty()

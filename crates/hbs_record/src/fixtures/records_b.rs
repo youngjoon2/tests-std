@@ -2302,18 +2302,9 @@ pub fn events_stream_faults() -> Vec<Event> {
             )],
             Some((3200 * MS, ClockName::Virtual)),
         ),
-        verdict(
-            st(&f, 39, &[File, Test(1), Step(6)]),
-            Mode::Expect,
-            Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
-            Judge {
-                window: Some((3000 * MS, 3500 * MS)),
-                origin: Some(Origin::CommandedUnconfirmed),
-                samples: 1,
-                through: Some(3200 * MS),
-                ..Judge::none()
-            },
-        ),
+        // The weak item ends no `expect` (FR judgment D-3 on event lines, FX-ENG4): both lines
+        // are judged at `je`, in line order; the `expect` without a strong match is
+        // inconclusive (weak evidence) with the weak item's origin.
         verdict(
             st(&f, 38, &[File, Test(1), Step(6)]),
             Mode::Never,
@@ -2323,6 +2314,18 @@ pub fn events_stream_faults() -> Vec<Event> {
                 samples: 1,
                 through: Some(3500 * MS),
                 notes: vec![VerdictNote::StimulusUnconfirmed],
+                ..Judge::none()
+            },
+        ),
+        verdict(
+            st(&f, 39, &[File, Test(1), Step(6)]),
+            Mode::Expect,
+            Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
+            Judge {
+                window: Some((3000 * MS, 3500 * MS)),
+                origin: Some(Origin::CommandedUnconfirmed),
+                samples: 1,
+                through: Some(3500 * MS),
                 ..Judge::none()
             },
         ),

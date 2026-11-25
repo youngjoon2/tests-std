@@ -806,6 +806,7 @@ impl Run {
                         "safe_plan_unstored",
                         device.description.name.as_str(),
                     ));
+                    self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
                     continue;
                 }
                 if session.devices.iter().any(|d| d.storing) {
@@ -1071,6 +1072,7 @@ impl Run {
                             ),
                         );
                     }
+                    self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
                     self.emergency = Some(detail.unwrap_or_else(|| {
                         crate::session::reason("safe_plan_unstored", role.as_str())
                     }));
@@ -1845,14 +1847,13 @@ impl Run {
             }),
         );
         // 3. The scopes under way, innermost first: the flow word says the rest did not run.
-        if let Stage::Walking(walk) = &self.stage {
-            let flow = if walk::in_cleanup(walk) {
-                hbs_record::Flow::StoppedOnError
-            } else {
-                hbs_record::Flow::PortLost
-            };
-            walk::leave_all(walk, cx, flow, now, out)?;
-        }
+        // Then the selected tests the walk did not enter, unrun (FX-ENG4).
+        let flow = match &self.stage {
+            Stage::Walking(walk) if walk::in_cleanup(walk) => hbs_record::Flow::StoppedOnError,
+            _ => hbs_record::Flow::PortLost,
+        };
+        self.control.end(hbs_record::NotRunReason::PortLost);
+        self.cut_walk(cx, flow, now, out)?;
         // 4. The end states not written yet, in open order. A confirm read that was lost is a
         // read that cannot be used; every other channel is unknown. A role whose safe state
         // sends nothing has no end state.
