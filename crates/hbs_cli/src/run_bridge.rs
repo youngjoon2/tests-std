@@ -215,20 +215,24 @@ impl RunBridge {
         self.to_owner.wake();
     }
 
+    /// The next update for the owner. The diagnostics the run wrote come first: a run that is
+    /// refused before its folder writes its diagnostic lines and then its start answer, and the
+    /// owner lets the bridge go once it has the answer, so a diagnostic given after it would be
+    /// lost (FX-CLI3 request 2).
     pub(crate) fn poll_output(&self, credit: bool, cx: &mut Context<'_>) -> Poll<Update> {
         self.to_owner.register(cx.waker());
         let mut state = self.state();
-        if let Some(start) = state.start.take() {
-            return Poll::Ready(match start {
-                Ok(started) => Update::Started(started),
-                Err((error, message)) => Update::Rejected { error, message },
-            });
-        }
         if std::mem::take(&mut state.diagnostic_failed) {
             return Poll::Ready(Update::DiagnosticFailed);
         }
         if !state.diagnostics.is_empty() {
             return Poll::Ready(Update::Diagnostic(std::mem::take(&mut state.diagnostics)));
+        }
+        if let Some(start) = state.start.take() {
+            return Poll::Ready(match start {
+                Ok(started) => Update::Started(started),
+                Err((error, message)) => Update::Rejected { error, message },
+            });
         }
         if let Some(debug) = state.debug.next() {
             return Poll::Ready(debug);

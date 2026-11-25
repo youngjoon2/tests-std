@@ -164,8 +164,10 @@ fn the_registry_layer_is_the_binding_without_a_profile(cx: &mut TestAppContext) 
 
 /// With `ecu_a` in the context the bench layer is what the binding with the profile adds to the
 /// one without (27.38 reading 5): for `boot.hbt` the role `box` the profile does not declare and
-/// the relay `ign` it leaves held; for `cycle.hbt` the value its listed profile `ecu_b` lacks.
-/// The two layers together are the binding lines of contract 25's corpus table, each once.
+/// the relay `ign` it leaves held; `cycle.hbt` has none, since its listed profile `ecu_b` keeps
+/// `ecu_a`'s `alive_id` (judgment D-27: `[var]` merges key by key; before, the value was
+/// missing there). The two layers together are the binding lines of contract 25's corpus
+/// table, each once.
 #[gpui::test]
 fn the_bench_layer_is_what_the_profile_adds(cx: &mut TestAppContext) {
     let scratch = Scratch::new("derived-bench-layer");
@@ -228,13 +230,7 @@ fn the_bench_layer_is_what_the_profile_adds(cx: &mut TestAppContext) {
         .iter()
         .map(|finding| shown(finding, &text))
         .collect();
-    assert_eq!(
-        found,
-        [
-            (CheckLayer::Registry, "left-held", "main.on"),
-            (CheckLayer::Bench, "dut-value-missing", "$dut.var.alive_id"),
-        ]
-    );
+    assert_eq!(found, [(CheckLayer::Registry, "left-held", "main.on")]);
     assert_eq!(bound(&analysis), sorted(corpus_binding("cycle.hbt")));
     scratch.finish();
 }

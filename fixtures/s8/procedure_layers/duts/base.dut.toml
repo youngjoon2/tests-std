@@ -1,0 +1,6 @@
+schema = 1
+name = "base"
+procedures = "base.proc.hbt"
+
+[role.main]
+type = "supply"

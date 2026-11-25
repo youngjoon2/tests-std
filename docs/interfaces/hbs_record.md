@@ -31,8 +31,8 @@
 파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeId`, `TypeName`, `Digest`, `StepRef`, `Source`, `ClockName`, `Origin`, `EffectClass`, `Value`, `Quantity`, `Decimal`, `Verdict`, `SkipReason`, `UnitDecl`, `LimitNote`, `Detail`, `Nanos`, `TimeSpan`, `TimeInterval`, `Severity`, `Layer`는 `hbs_schema`의 것, `ByteRange`, `Position`은 `hbs_text`의 것이다. `// 29c` 표시는 계약 29c가 더하거나 바꾼 것이다(15절). `// 29c(S2-C3)` 표시는 그 가운데 꾸러미 S2-C3의 29c 단위가 더하거나 바꾼 것이다(17절). `// 29c(j0)` 표시는 꾸러미 S2-C3 행 j0이 더하거나 바꾼 것이다(18절). `// 29c(수정)` 표시는 꾸러미 S2-C3의 수정 회차가 더하거나 바꾼 것이다(19절). `AddressRange`는 `hbs_schema`의 것이다.
 
 ```rust
-pub const RECORD_VERSION: u32 = 2;                                                            // FX-STOP: 1에서 2
-pub const RECORD_VERSIONS_READ: [u32; 2] = [1, RECORD_VERSION];                               // FX-STOP
+pub const RECORD_VERSION: u32 = 3;                                                            // FX-STOP: 1에서 2, FX-GEN2: 3
+pub const RECORD_VERSIONS_READ: [u32; 3] = [1, 2, RECORD_VERSION];                            // FX-STOP, FX-GEN2
 pub struct Header { pub record: u32, pub protocol: u32, pub tool: Tool, pub run: String, pub started_utc: String,
     pub target: Source, pub clock: ClockName, pub checked: Vec<String>, pub dut: DutRef, pub sim_model: Option<Digest>,
     pub registry: Digest, pub input_digest: Digest, pub inputs: Vec<InputRef>, pub roles: Vec<RoleRef>, pub flags: Vec<String>,
@@ -333,7 +333,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 줄과 결과 | `window` | `evidence` | `value`, `origin` | `samples`, `gap` |
 |---|---|---|---|---|
 | 창 안 `expect`, 통과 | 창 | 들어맞은 표본의 구간 | 그 표본의 것 | 그때까지의 표본 수, 간격 |
-| 창 안 `expect`, 실패 | 창 | 첫 표본의 시작부터 마지막 표본의 끝 | 마지막 표본의 것 | 전부, 간격 |
+| 창 안 `expect`, 실패 | 창 | 첫 표본의 시작부터 마지막 표본의 끝 | 마지막 표본의 것. 파생 읽기(`hbs_engine.md` 3.1절)의 줄이 판정 구간 안에 수를 뽑지 못한 원천 줄을 받았으면 그 가운데 마지막 줄의 원문(글)과 그 출처다(FX-ENG3 요청 4, FX-GEN2: 못 읽은 응답이 실패의 이유로 보인다) | 전부, 간격 |
 | `always`, 통과 | 창 | 첫 표본의 시작부터 마지막 표본의 끝 | 마지막 표본의 값, 표본 가운데 가장 낮은 출처 | 전부, 간격 |
 | `always`, 실패 | 창 | 어긴 표본의 구간 | 그 표본의 것 | 그때까지의 표본 수, 간격 |
 | 판정 불가 | 창 | 받은 표본의 범위, 없으면 없다 | 값 없음. 약한 근거면 `origin` | 받은 수, 표본이 있으면 간격 |
@@ -401,7 +401,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 오류 | 언제 |
 |---|---|
 | `NoHeader` | 줄이 없거나 첫 줄이 머리가 아니다 |
-| `UnknownRecordVersion { record }` | 머리의 `record`가 읽는 판(`RECORD_VERSIONS_READ`, 1과 2)이 아니다(FX-STOP) |
+| `UnknownRecordVersion { record }` | 머리의 `record`가 읽는 판(`RECORD_VERSIONS_READ`, 1, 2, 3)이 아니다(FX-STOP, FX-GEN2) |
 | `OutOfOrder { n }` | 자리 i의 줄이 `n` i를 갖지 않는다(`n`은 그 줄의 것) |
 | `MixedSource { n }` | 줄의 `source`가 머리의 `target`이 아니다 |
 | `AfterTail { n }` | 꼬리 뒤에 줄이 있다 |
@@ -1255,6 +1255,22 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 **사건 줄의 약한 항목(D-3을 넓힘, `hbs_engine.md` 16.4절 E8).** 기준 기록 `fixtures/s2/runs/stream_faults.run.jsonl`의 n 40, 41을 손으로 다시 썼다. 약한 출처의 맞는 항목이 이제 `expect`를 끝내지 않으므로 `never`(38행, 통과)와 `expect`(39행, 판정 불가(약한 근거), `through` 3.5 s)가 둘 다 창 끝에 줄 차례로 정해진다(n 40이 `never`, n 41이 `expect`). `events_stream_faults()`, `result_stream_faults()`도 같이 고쳤다. 다른 기준 기록의 바이트는 그대로다.
 
 **시험.** `tests/ends/`(철자, 이유마다의 접기와 종료 코드, 줄이 없는 자리, `let`의 세 원천과 판 1의 자리 없음), `tests/stage_two_runs/`(`stream_faults`의 주석 줄 번호), `hbs_wire`의 `tests/end_lines/`(손 바이트), `hbs_engine`의 `tests/stage_three/fx_eng4.rs`와 `tests/stage_two/guard.rs`의 `a_mismatched_identity_leaves_the_later_tests_unrun`(엔진이 쓰는 줄, 접기, JUnit·CSV), `hbs_cli`의 `tests/fx_eng4/`(재생 상대의 포트 상실: 결과 줄, 종료 코드, 손 기준 `fixtures/s7/ends/port-lost.*`).
+
+### 기록 판 3: 실행에 쓰인 절차 파일 (FX-GEN2, FR 판정 99의 D-22)
+
+판단 D-22의 기록 몫이다. 계획은 실행 프로필의 사슬에서 `procedures`를 쓴 층마다의 절차 파일과 그것이 import한 파일의 줄을 돌린다(`hbs_plan.md` 4.10의 20). 판 2의 머리는 절차 파일을 하나(가장 가까운 층의 것)만 적어서, `hbs run`은 다른 절차 파일의 줄을 돌리는 실행을 멈췄다(기록에 없는 입력으로 돌지 않으려고).
+
+**판.** `RECORD_VERSION`은 3이다. 쓰는 쪽(`hbs_cli`)은 판 3을 쓴다. 접기는 판 1, 2, 3을 모두 받는다(`RECORD_VERSIONS_READ`). 판 2에만 있는 줄과 철자는 판 3에도 선다(판 2의 규칙은 `record < 2`로만 막는다). 새 줄과 새 멤버는 없다. 판을 올린 것은 머리의 `procedure` 입력의 뜻이 바뀌었기 때문이다: 판 1·2의 머리에서 그것은 가장 가까운 층의 절차 파일 하나이고, 판 3의 머리에서는 실행에 쓰인 절차 파일 모두다. 판 2를 읽는 쪽이 판 3의 첫 `procedure`를 프로필의 하나뿐인 절차 파일로 읽지 않게 한다.
+
+**머리의 `procedure` 입력**(`InputKind::Procedure`, `hbs_cli.md` 20.8절). 실행 프로필의 사슬에서 `procedures`를 쓴 층마다, 가까운 층부터, 그 절차 파일 하나, 각각 뒤에 그 import의 닫힘의 파일들(닫힘의 차례)이다. 항목마다 경로와 다이제스트가 있고, 실행 입력 다이제스트에 같은 차례의 `procedure` 줄로 든다(`hbs_files.md` 29.3절). 같은 파일이 두 층의 닫힘에 들면 든 자리마다 항목이다(`hbs_cli.md` 20.8절의 "같은 파일이 두 목록에 들 때").
+
+**접기.** 판 1·2의 머리에 `procedure` 입력이 둘 이상이면 그 머리는 그 판에 자리가 없다: `Misplaced { n: 0 }`. 판 3에서는 몇 개든 받는다. 그 밖의 접기는 그대로다.
+
+**판 1·2와 기준 기록.** 저장소의 기준 기록(판 1)과 판 2의 손 기록은 바이트를 바꾸지 않았고 지금처럼 접힌다(`tests/fold`의 판 1·2 사례, 판 1 기준 기록의 모든 시험). 판 1 기준 기록에 견주는 `hbs_cli` 시험은 머리의 `record` 한 멤버만 판 3으로 바꿔 견준다(`fixtures/s7/stop/record-version.cases`, 손으로 고침). 새 판의 손 기준은 `fixtures/s8/procedure_layers/layers.run.jsonl`이다: 잎과 부모가 각자 `procedures`를 쓰고 부모의 절차 파일이 공통 파일을 import한 사슬로 도는 실행의 기록(머리의 가릴 필드는 `*`, 다이제스트는 제품 코드 밖에서 해시).
+
+**뿌리에서 쓴 경로의 표시(FX-MRG2 요청 1의 쓰는 쪽)는 이 판에 넣지 않았다.** 머리 입력의 멤버를 더하는 일은 `hbs_wire`(줄의 읽기와 쓰기)와 `InputRef`를 짓는 다른 크레이트의 시험을 함께 바꿔야 해서 이 꾸러미의 범위 밖이다(FX-GEN2 보고의 요청).
+
+**시험.** `tests/fold/mod.rs`의 `the_record_version_is_3_and_versions_1_and_2_are_still_read`, `only_a_header_of_version_3_names_more_than_one_procedure_file`, `a_header_of_another_record_version_is_refused`. `hbs_cli`의 `tests/fx_gen/fx_gen2.rs`의 `procedures`, `the_reference_record_of_version_3`.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

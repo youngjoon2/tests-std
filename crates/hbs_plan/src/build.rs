@@ -13,6 +13,7 @@ use crate::bind::Binder;
 use crate::input::{PlanInput, ProcedureLayers};
 use crate::kind::PlanKind;
 use crate::plan::{FileScope, Plan, PlanParts, PlanRole, PlanTest};
+use crate::preflight::Selection;
 
 /// Builds the plan of one test file and its closure. Never fails: everything that does not
 /// bind is a diagnostic of the plan (description document, sections 4 and 4.12).
@@ -47,6 +48,45 @@ pub fn build_with(input: &PlanInput<'_>, layers: ProcedureLayers<'_>) -> Plan {
 /// [`ProcedureLayers`] per input in the same order (judgment D-22). An input without an entry
 /// has no farther layer.
 pub fn build_run_with(inputs: &[PlanInput<'_>], layers: &[ProcedureLayers<'_>]) -> Plan {
+    build_run_selected(inputs, layers, &Selection::default())
+}
+
+/// [`build_with`] for a run that selects `selection` (judgment D-20, [`build_run_selected`]).
+pub fn build_selected(
+    input: &PlanInput<'_>,
+    layers: ProcedureLayers<'_>,
+    selection: &Selection,
+) -> Plan {
+    build_run_selected(
+        std::slice::from_ref(input),
+        std::slice::from_ref(&layers),
+        selection,
+    )
+}
+
+/// [`build_run_with`] for a run that selects `selection` (`--test`, `--tag`; judgment D-20):
+/// a test the selection leaves out is not applied, as a test the run skips is not. A role of a
+/// `uses` line the run's profile does not declare that only tests the run does not apply use is
+/// no error. Every test is still in the plan, in file order, and bound for its own findings;
+/// one the selection leaves out is not shown as skipped, since it is not chosen. The rule of
+/// what the selection chooses is [`selected_tests`](crate::selected_tests)'s. An empty
+/// selection chooses every test: the plan of [`build_run_with`].
+pub fn build_run_selected(
+    inputs: &[PlanInput<'_>],
+    layers: &[ProcedureLayers<'_>],
+    selection: &Selection,
+) -> Plan {
+    build_run_worded(inputs, layers, selection, &[])
+}
+
+/// [`build_run_selected`] with the reason of each input's `Listed::NotLoaded` entries in both
+/// languages, by name, one list per input (`assemble`, FX-GEN-W request 2).
+pub(crate) fn build_run_worded(
+    inputs: &[PlanInput<'_>],
+    layers: &[ProcedureLayers<'_>],
+    selection: &Selection,
+    words: &[&[(hbs_schema::Name, hbs_schema::language::LocalizedText)]],
+) -> Plan {
     let mut files: Vec<Digest> = Vec::new();
     let mut maps: Vec<Vec<u32>> = Vec::new();
     for input in inputs {
@@ -82,6 +122,8 @@ pub fn build_run_with(inputs: &[PlanInput<'_>], layers: &[ProcedureLayers<'_>]) 
         let slot_base = u32::try_from(slots.len()).unwrap_or(u32::MAX);
         let farther = layers.get(place).copied().unwrap_or_default();
         let mut binder = Binder::with_layers(input, farther, map, slot_base);
+        binder.selection = Some(selection);
+        binder.listed_words = words.get(place).copied().unwrap_or_default();
         let mut bound_roles = Vec::new();
         let mut parts = None;
         let usable = binder.usable(0);

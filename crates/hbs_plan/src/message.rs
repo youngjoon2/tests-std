@@ -164,8 +164,9 @@ pub(crate) fn unit_missing(
 
 /// `unit-unknown` (design 6.9): the word as written, and the one product unit it spells in
 /// another letter case, with its name.
-/// With the packs whose declarations of different meanings carry `word` (judgment D-24,
-/// `Registry::ambiguous_unit`), the word is ambiguous here, not missing, and the packs are
+/// With the packs that declare `word` more than once, so that the table took none of the
+/// declarations (judgment D-24, `Registry::ambiguous_unit`: two meanings, the same meaning
+/// twice, or twice in one pack), the word is ambiguous here, not missing, and the packs are
 /// named.
 pub(crate) fn unit_unknown_of(
     word: &str,
@@ -177,10 +178,10 @@ pub(crate) fn unit_unknown_of(
         let packs = packs.join(", ");
         return Wording {
             english: format!(
-                "Unit {word} is ambiguous: the packs {packs} declare it with different meanings."
+                "Unit {word} is ambiguous: it is declared more than once (packs {packs}), so no declaration of it was taken."
             ),
             korean: format!(
-                "`{word}` 단위는 모호하다: 팩 {packs}가 서로 다른 뜻으로 선언했다. {NOTHING_ASSUMED}"
+                "단위 `{word}`는 모호하다: 팩 {packs}에서 두 번 이상 선언되어 어느 선언도 받지 않았다. {NOTHING_ASSUMED}"
             ),
         };
     }

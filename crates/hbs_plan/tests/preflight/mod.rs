@@ -601,7 +601,12 @@ fn every_identify_condition_binds_when_a_call_needs_the_identity() {
         .collect();
     assert_eq!(said, unbound(&[1, 3, 4, 5]));
     assert_eq!(
-        hbs_plan::identity_refusals(&planned.plan, &registry, &profile),
+        hbs_plan::identity_refusals(
+            &planned.plan,
+            &registry,
+            &profile,
+            &hbs_plan::Selection::default()
+        ),
         answer.refusals
     );
     assert_eq!(PreflightKind::IdentifyUnbound.as_str(), "identify-unbound");
@@ -612,7 +617,10 @@ fn every_identify_condition_binds_when_a_call_needs_the_identity() {
     );
     let answer = simulated(&quiet.runnable(), &registry, &profile, None, &[]);
     assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
-    assert!(hbs_plan::identity_refusals(&quiet.plan, &registry, &profile).is_empty());
+    assert!(
+        hbs_plan::identity_refusals(&quiet.plan, &registry, &profile, &Default::default())
+            .is_empty()
+    );
 }
 
 /// `std` with `edit` applied to every type.

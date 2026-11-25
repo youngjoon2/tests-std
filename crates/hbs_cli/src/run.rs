@@ -246,6 +246,7 @@ fn run_target(
         &Request {
             tests: Tests::Run(&request.tests),
             dut: &dut,
+            selection: &request.selection,
             out: Some(&request.out),
         },
         install,

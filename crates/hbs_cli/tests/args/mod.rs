@@ -59,6 +59,7 @@ fn check_of(tests: &[&str], dut: &str) -> Command {
     Command::Check(CheckRequest {
         tests: tests.iter().map(|test| given(test)).collect(),
         dut: given(dut),
+        selection: Default::default(),
     })
 }
 
@@ -66,6 +67,7 @@ fn plan_of(test: &str, dut: &str) -> Command {
     Command::Plan(PlanRequest {
         test: given(test),
         dut: given(dut),
+        selection: Default::default(),
     })
 }
 
@@ -447,8 +449,6 @@ fn every_row_after_check_and_plan_has_its_answer() {
         for unknown in [
             "--simulated",
             "--out",
-            "--test",
-            "--tag",
             "--check",
             "--dut=a.dut.toml",
             "-h",
@@ -463,6 +463,42 @@ fn every_row_after_check_and_plan_has_its_answer() {
                 }),
                 "{command} {unknown:?}"
             );
+        }
+        // `--test` and `--tag` select as for `run` (FX-GEN2, judgment D-20): in the order given,
+        // a `--tag` value a name, an empty value missing.
+        assert_eq!(
+            row(&[command, "--tag", "x y"]),
+            Err(UsageError::NotAName {
+                option: "--tag",
+                argument: OsString::from("x y")
+            }),
+            "{command}"
+        );
+        assert_eq!(
+            row(&[command, "t.hbt", "--test", ""]),
+            Err(UsageError::Missing { option: "--test" }),
+            "{command}"
+        );
+        let selection = hbs_plan::Selection {
+            tests: vec!["Boot".to_owned(), "-x".to_owned()],
+            tags: vec![hbs_schema::Name::new("quick").unwrap()],
+        };
+        let selected = row(&[
+            command,
+            "--test",
+            "Boot",
+            "t.hbt",
+            "--tag",
+            "quick",
+            "--dut",
+            "d.dut.toml",
+            "--test",
+            "-x",
+        ]);
+        match selected {
+            Ok(Command::Check(request)) => assert_eq!(request.selection, selection),
+            Ok(Command::Plan(request)) => assert_eq!(request.selection, selection),
+            other => panic!("{command}: {other:?}"),
         }
         // The first error stops the reading.
         assert_eq!(

@@ -314,3 +314,61 @@ fn a_model_name_the_twin_does_not_have_is_refused_with_role_and_name() {
     assert!(model_name_refusals(&profile, &registry, &fine).is_empty());
     assert!(model_name_refusals(&profile, &registry, &hbs_bench::fixtures::sim_ecu_a()).is_empty());
 }
+
+/// FX-ENG3 request 5 (judgment 2 widened to preflight): the line checks look only at the parts
+/// the run applies, the tests the selection chose that are not skipped and their files' setup
+/// and teardown, as the engine's fit does. A code command the host did not admit, in a test the
+/// selection leaves out, refuses nothing; chosen, it is `code-host-unavailable` on its line.
+/// Catches: preflight looking at every line of the plan (`code-host-unavailable` for the test
+/// left out), and one that drops the chosen test's line.
+#[test]
+fn a_line_of_a_test_the_selection_left_out_refuses_nothing() {
+    let profile = {
+        let mut profile = dut_ecu_a();
+        profile.roles.push(hbs_bench::fixtures::role(
+            name("fan"),
+            type_name("alpha.fan"),
+            Vec::new(),
+        ));
+        profile
+    };
+    let registry = code_registry(true);
+    let planned = Planned::with_registry(
+        "uses alpha.fan fan\ntest Pause\n  wait 1 ms\ntest Code\n  expect call acme.speed fan=fan in 1100 rpm .. 1300 rpm\n",
+        &profile,
+        &registry,
+    );
+    let runnable = planned.runnable();
+    let with = |tests: &[&str]| {
+        let selection = Selection {
+            tests: tests.iter().map(|test| (*test).to_owned()).collect(),
+            tags: Vec::new(),
+        };
+        preflight(
+            &runnable,
+            &PreflightInput {
+                target: PreflightTarget::Simulated { model: None },
+                registry: &registry,
+                dut: &profile,
+                images: &[],
+                selection: &selection,
+            },
+        )
+    };
+    let left_out = with(&["Pause"]);
+    assert!(left_out.refusals.is_empty(), "{:?}", left_out.refusals);
+    assert_eq!(left_out.selected, [0]);
+    let line = Some("expect call acme.speed fan=fan in 1100 rpm .. 1300 rpm".to_owned());
+    for tests in [&["Code"][..], &[]] {
+        let chosen = with(tests);
+        assert_eq!(
+            planned.said(&chosen.refusals),
+            [(
+                PreflightKind::CodeHostUnavailable,
+                "acme.speed@1",
+                line.clone()
+            )],
+            "{tests:?}"
+        );
+    }
+}

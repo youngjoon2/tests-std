@@ -550,8 +550,13 @@ impl<'a> Binder<'a> {
         let mut setup = Vec::new();
         let mut lines = Vec::new();
         let mut teardown = Vec::new();
-        if skip.is_some() {
-            // Judgment D-20: the roles a skipped test uses are no error of this run.
+        // Judgment D-20: a test the run does not apply (skipped by `duts` or `needs`, or left
+        // out by the selection) uses its roles in no line of this run, so a role only such
+        // tests use is no error.
+        let chosen = self.selection.is_none_or(|selection| {
+            crate::preflight::chooses(selection, &title.value, id.as_ref(), &tags)
+        });
+        if skip.is_some() || !chosen {
             let mut used: Vec<&Name> = Vec::new();
             for child in &node.children {
                 role_words(child, &mut used);
@@ -561,6 +566,13 @@ impl<'a> Binder<'a> {
                     undeclared.skipped = true;
                 }
             }
+        }
+        // A test the selection leaves out is bound as any other for its own findings, and is
+        // not shown as skipped (it is not chosen); the roles its lines name are not bound by
+        // the run.
+        let applied = self.applied;
+        self.applied = applied && chosen;
+        if skip.is_some() {
             self.skipped(&ctx, node);
         } else {
             // The `watch` lines first: the lines of the test are sampled beside them (3.5).
@@ -609,6 +621,7 @@ impl<'a> Binder<'a> {
             self.watch_polls = Vec::new();
             self.line_polls = Vec::new();
         }
+        self.applied = applied;
         self.names.truncate(mark);
         Some(PlanTest {
             step,
@@ -640,13 +653,26 @@ impl<'a> Binder<'a> {
             if name.value == run.name {
                 continue;
             }
-            let found = self.listed.iter().find(|listed| match listed {
-                Listed::Profile(input) => input.profile.name == name.value,
-                Listed::NotLoaded { name: missing, .. } => *missing == name.value,
-            });
-            match found {
-                Some(Listed::Profile(_)) => {}
-                Some(Listed::NotLoaded { reason, .. }) => {
+            let found = self
+                .listed
+                .iter()
+                .find(|listed| *listed.name() == name.value);
+            let reason = match found {
+                Some(Listed::Profile(_)) => continue,
+                Some(Listed::NotLoaded { reason, .. }) => Some(
+                    match self
+                        .listed_words
+                        .iter()
+                        .find(|(named, _)| *named == name.value)
+                    {
+                        Some((_, words)) => (words.english.as_str(), words.korean.as_str()),
+                        None => (reason.as_str(), reason.as_str()),
+                    },
+                ),
+                None => None,
+            };
+            match reason {
+                Some((english, korean)) => {
                     let profile = name.value.as_str();
                     self.findings.report_message(
                         0,
@@ -655,10 +681,10 @@ impl<'a> Binder<'a> {
                         DiagnosticData::None,
                         crate::message::Wording {
                             english: format!(
-                                "DUT profile {profile}: could not read it: {reason}. The test runs on the other profiles of this line."
+                                "DUT profile {profile}: could not read it: {english}. The test runs on the other profiles of this line."
                             ),
                             korean: format!(
-                                "DUT 프로필 `{profile}`을 읽지 못했다: {reason}. 이 테스트는 이 줄의 다른 프로필로 돈다."
+                                "DUT 프로필 `{profile}`을 읽지 못했다: {korean}. 이 테스트는 이 줄의 다른 프로필로 돈다."
                             ),
                         },
                     );

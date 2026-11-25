@@ -50,6 +50,9 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan;                             
 pub struct ProcedureLayers<'a> { pub run: &'a [usize], pub listed: &'a [&'a [usize]] }  // Clone, Copy, Debug, Default
 pub fn build_with(input: &PlanInput<'_>, layers: ProcedureLayers<'_>) -> Plan;
 pub fn build_run_with(inputs: &[PlanInput<'_>], layers: &[ProcedureLayers<'_>]) -> Plan;
+// 판단 D-20의 선택 몫(꾸러미 FX-GEN2): 실행의 선택이 뺀 테스트는 적용되지 않는다(4.10의 25). 입력 조립은 4.10.1절
+pub fn build_selected(input: &PlanInput<'_>, layers: ProcedureLayers<'_>, selection: &Selection) -> Plan;
+pub fn build_run_selected(inputs: &[PlanInput<'_>], layers: &[ProcedureLayers<'_>], selection: &Selection) -> Plan;
 // GEN-R-19(꾸러미 FX-GEN이 더함): 기록 줄 상한을 넘을 테스트에 경고. 상한은 호출자가 준다
 pub fn warn_record_lines(plan: &mut Plan, limit: u64);
 
@@ -164,7 +167,7 @@ pub struct Refusal { pub kind: PreflightKind, pub source: Option<SourceMap>, pub
     DriverTypeMismatch, GroupNotOffered, DriverNotEnabled, NotSupportedYet }     // + Copy. 행 r1이 둘을 더했다
 impl PreflightKind { pub fn as_str(&self) -> &'static str; }                    // 행 j0. 진짜(6.3절)
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight; // 실제(R), S2-N9b
-pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal>;   // S2-RF-N 행 r1, 6.4절
+pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, selection: &Selection) -> Vec<Refusal>;   // S2-RF-N 행 r1, 6.4절. FX-GEN2: 선택
 pub fn model_name_refusals(dut: &DutProfile, registry: &Registry, model: &SimModel) -> Vec<Refusal>;   // FX-ENG3, 6.2.2절. PreflightKind::ModelNameUnknown
 
 // [identify]의 묶음 (identity.rs, 꾸러미 S2-RF-N 행 r1, 6.4절)
@@ -393,6 +396,40 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 22. **프로필 없는 `$dut.`.** 실행의 프로필이 없으면 `$dut.` 값은 알려지지 않아 그 줄은 노드가 없고 진단도 없다: 계획의 `profile()`이 없음이 그것을 말한다.
 23. **한 실행의 파일들.** `role-conflict`는 두 파일의 `PlanRole`이 타입 id나 위치에서 다를 때이고, 앞 파일의 것이 실행의 역할이다. 그 진단의 데이터는 그 역할을 처음 묶은 시험 파일이다(`File { input: <그 파일의 다이제스트> }`, 꾸러미 S2-C 결정 39절의 2, `fix.md`의 C2): 바로 앞 입력이 아니라 실행의 역할이 온 파일이다. 두 입력이 한 파일을 함께 가지면 그 파일의 같은 진단은 한 번이다.
 24. **정적 검사로 넘긴 것.** 1단계 시험과 하류의 시험이 박아 둔 답을 바꾸는 판단(`needs-hold`, `order-on-word`, `effective_period`)과 그 밖의 정적 검사(4.13절)는 S2-N9b가 냈다(13.5절). 바뀐 하류의 시험은 13.5절에 있다. `stimulus_unconfirmed` 깃발(3.6절)은 노드의 일부라서 S2-N9a가 세우고, 그 경고는 S2-N9b가 낸다.
+25. **선택(판단 D-20의 선택 몫, 꾸러미 FX-GEN2).** `build_run_selected(입력들, 층들, 선택)`과 `build_selected`는 실행의 선택(`Selection`, `--test`·`--tag`)을 받는다. 선택이 고르는 규칙은 `selected_tests`의 것 하나다(제목이나 `id`, 태그). 선택이 뺀 테스트는 이 실행에 적용되지 않는다: 그 테스트의 줄이 부르는 역할은 실행이 묶은 것으로 세지 않아, 실행의 프로필이 선언하지 않은 역할을 그런 테스트만 쓰면 `uses` 줄의 `role-undeclared`가 서지 않는다(건너뛴 테스트와 같다). 그 테스트는 계획에 그대로 있고(차례와 번호가 같다, 사전 점검의 `selected`가 그 번호를 쓴다) 자기 진단을 위해 묶이며, `skip`은 없다: 고른 것이 아니라서 건너뜀으로도 보이지 않는다. 적용되는 테스트(고른 것 가운데 건너뛰지 않은 것)나 파일 `setup`·`teardown`이 그 역할을 쓰면, 그리고 어느 테스트도 쓰지 않는 역할은 지금처럼 오류다. 빈 선택은 모든 테스트를 고르고 `build_run_with`의 계획과 같다. 시험: `tests/scenarios/binding/fx_gen2`의 `a_role_only_tests_the_selection_leaves_out_use_is_no_error`.
+26. **목록 프로필의 값의 글(FX-DOC1 요청 6b, 꾸러미 FX-GEN2).** 목록 프로필의 값에 대한 진단(`DiagnosticData::Profile`을 지니고 종류의 글을 쓰는 것: `limit-exceeded`, `range-exceeded`, `limit-negative`, `value-type`, `dimension-mismatch` 같은 것)의 글은 그 프로필을 종류의 글 앞에 든다: `DUT profile <이름>: <종류의 글>` / ``DUT 프로필 `<이름>`: <종류의 글>``. 데이터는 그대로다. `dut-value-missing`과 역할의 진단(판단 D-23)은 전부터 자기 글이 프로필을 든다. 시험: `fx_gen2`의 `a_finding_about_a_listed_profiles_value_names_the_profile`.
+27. **목록 프로필의 이유의 두 언어(FX-GEN-W 요청 2, 꾸러미 FX-GEN2).** `assemble`(4.10.1)이 지은 입력에서 읽지 못한 목록 프로필의 `dut-profile-unreadable` 글은 각 언어의 문장에 그 언어의 이유를 든다(`ListedSource::Unreadable`의 두 언어 글). `Listed::NotLoaded { name, reason }`의 `reason`은 영어 이유다. 손으로 지은 `PlanInput`의 `NotLoaded`는 지금처럼 그 글 하나를 두 언어 문장에 든다. `Listed`의 꼴을 바꾸지 않은 까닭: `hbs_workspace`가 `Listed`를 빠짐없이 가르고(`form.rs`) `NotLoaded`를 글 하나로 짓는다. 그 크레이트가 `assemble`로 옮기면(꾸러미 FX-GEN-W2) 두 언어를 받는다. 시험: `fx_gen2`의 `the_reason_of_an_unreadable_listed_profile_is_said_in_each_language`.
+
+#### 4.10.1 입력 조립 `assemble` (꾸러미 FX-GEN2, FX-GEN-W 요청 1)
+
+명령줄 적재기(`hbs_cli.md` 20.4의 A6·A8·A10)와 작업공간의 벤치 층이 같은 입력 조립 규칙을 따로 적던 것을 함수 하나로 둔다. 순수하다: 파일을 읽는 것은 호출자이고, 읽은 것(`SourceFile`)을 인자로 받는다.
+
+```rust
+pub struct ProfileProcedures<'s, 'a> { pub profile: &'a DutProfile, pub layers: &'s [Vec<SourceFile<'a>>] }   // Clone, Copy, Debug
+pub enum ListedSource<'s, 'a> { Profile(ProfileProcedures<'s, 'a>), Unreadable(&'s LocalizedText), Missing }   // Clone, Copy, Debug
+pub enum FileOrigin { Closure(usize), Run { layer: usize, file: usize },
+    Listed { entry: usize, layer: usize, file: usize }, Group(usize) }                 // Clone, Copy, Debug, Eq
+pub struct Assembly<'a> { /* 비공개 */ }                                                // Clone, Debug
+pub fn assemble<'s, 'a>(closure: &[SourceFile<'a>], run: Option<ProfileProcedures<'s, 'a>>,
+    listed: impl Fn(&Name) -> ListedSource<'s, 'a>, registry: &'a Registry, offered: &[OfferedGroup<'a>],
+    group_file: impl Fn(usize) -> SourceFile<'a>) -> Result<Assembly<'a>, ReachError>;
+impl<'a> Assembly<'a> {
+    pub fn files(&self) -> &[SourceFile<'a>];
+    pub fn origins(&self) -> &[FileOrigin];
+    pub fn listed(&self) -> &[Listed<'a>];
+    pub fn reaching(&self) -> usize;
+    pub fn with_input<T>(&self, use_input: impl FnOnce(&PlanInput<'_>, ProcedureLayers<'_>) -> T) -> T;
+}
+pub fn build_assembled(assemblies: &[Assembly<'_>], selection: &Selection) -> Plan;
+impl Listed<'_> { pub fn name(&self) -> &Name; }
+```
+
+- `files`의 차례: 닫힘(`closure`, 테스트 파일이 0), 실행 프로필의 층마다(가까운 층부터) 그 절차 파일과 그 닫힘, `listed_profiles(테스트 파일)`의 이름마다(실행 프로필의 이름은 빼고, 그 차례로) `listed`가 준 프로필의 같은 꼴의 파일들, 그다음 팩 그룹의 도달(`reached_pack_groups`)이 고른 명령 파일(`group_file(제공 번호)`). 층의 파일의 `import`는 그 층이 놓인 자리부터 다시 센다. 팩 그룹의 도달은 닫힘과 실행 프로필의 절차 파일에서만 찾는다(목록 프로필의 절차 파일은 검사만 한다).
+- 가장 가까운 층의 절차 파일이 `DutInput::procedures`, 먼 층의 것이 `ProcedureLayers::run`이다. 목록 프로필도 같다(`Listed::Profile`과 `ProcedureLayers::listed`). `Unreadable`은 파일 없는 `Listed::NotLoaded`(영어 이유)와 두 언어의 이유(4.10의 27), `Missing`은 항목이 없다(계획이 `dut-profile-unknown`).
+- `origins`는 `files`의 파일마다 어디서 왔는지를 말한다: 호출자가 경로와 바이트를 다시 놓지 않고 이름 짓게 하려는 것이다(진단의 파일, 기록의 입력).
+- `run`이 없으면 프로필이 없다: 절차 파일도 목록 항목도 없다(OD-70 (a)).
+- 명령줄이 이것을 부른다(`hbs_cli` 적재기). 작업공간이 옮기는 것은 꾸러미 FX-GEN-W2다.
+- 시험: `tests/scenarios/binding/fx_gen2`의 `assemble_places_the_files_of_an_input_as_the_loader_does`(손으로 놓은 입력의 계획과 같다).
 
 ### 4.11 여러 테스트 파일의 실행 (`build_run`, OD-66 (a))
 
@@ -742,6 +779,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - 시뮬레이션 대상, 해제 동작(FR-FNA-22, `hbs_engine.md` 17.14): 줄이 쓰는 동작이 `released_by`를 선언하면 범위 끝이 그 동작을 스스로 부르므로, 그 동작과 그것의 `requires_fresh` 읽기에도 쌍둥이 항목이 있어야 한다(없으면 원천 없는 `CannotSimulate`).
 - 시뮬레이션 대상, 모델(FR-VER-4): 시뮬레이션 모델이 프로필에 없는 역할을 쓰면(시작 상태, 규칙의 조건, 규칙의 효과) `ModelRoleUnknown`(`subject`는 그 역할, 원천 없음, 역할마다 한 번)이고 시뮬레이터를 띄우기 전에 거절한다. `model_refusals(dut, model)`이 계획 없이 같은 거절을 준다: 모델을 읽는 검사가 부를 수 있다.
 - 코드 명령은 6.2.1절이다(계약 39가 결합을 넣었다. 이 문장이 적던 `NotSupportedYet`은 없어졌다).
+- **줄 검사의 적용 범위(FX-ENG3 요청 5, 꾸러미 FX-GEN2).** 줄을 보는 점검(시뮬레이션 대상의 멤버와 스트림, 코드 명령, 신원, 이미지, 벤치의 그룹)은 실행이 적용하는 부분의 줄만 본다: 파일 범위마다 선택이 고른 테스트 가운데 건너뛰지 않은 것이 있으면 그 파일의 `setup`, 그 테스트들, 그 파일의 `teardown`이다. 엔진의 맞춤과 같은 범위다(`hbs_engine.md` 3절, FR 판정 96의 판단 2). 선택이 뺀 테스트, 건너뛴 테스트, 적용되는 테스트가 없는 파일의 `setup`·`teardown`의 줄은 거절을 낳지 않는다. 역할마다의 점검(타입의 쌍둥이, 프로필의 그룹, 안전 동작)과 모델의 점검은 지금처럼 계획의 모든 역할을 본다. 시험: `tests/preflight/fx_eng3.rs`의 `a_line_of_a_test_the_selection_left_out_refuses_nothing`.
 - 시뮬레이션 대상, 모델의 쌍둥이 이름은 6.2.2절이다.
 
 #### 6.2.1 코드 명령과 대상 (FX-ENG3, FR 판정 96의 D-8, FR-FNA-16)
@@ -759,7 +797,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 - `SimulatedCommands`는 `Simulated`의 모든 점검(쌍둥이, 모델)을 그대로 하고, 호스트가 이 세션에서 돌릴 코드 명령(다이제스트, 자리, 인터프리터의 증거를 세운 것)을 더 받는다. 벤치의 `BenchCommands`와 같은 꼴이다.
 - 명령의 콜백이 부르는 역할은 쌍둥이가 받고 가드를 지난다(`hbs_engine.md`의 "시뮬레이션 세션의 `host_only` 코드 명령").
-- `hbs run --simulated`는 지금 `Simulated { model }`로 부른다(`hbs_cli`가 시뮬레이션에서 코드 명령의 호스트를 세우지 않는다. FX-ENG3 보고의 요청). 그래서 `host_only` 명령은 지금 `code-host-unavailable`이다.
+- `hbs run --simulated`가 어느 대상으로 부르고 시뮬레이션에서 `host_only` 코드 명령의 호스트를 어떻게 세우는지는 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절이다(꾸러미 FX-SIMCMD. FX-GEN2가 이 문장을 그 절을 가리키게 고쳤다: FX-ENG3 때의 글 "지금 `Simulated { model }`로 부른다 … `code-host-unavailable`이다"는 그 꾸러미가 낡게 했다).
 - 시험: `tests/preflight/fx_eng3.rs`의 `a_host_only_code_command_runs_on_a_simulated_target_the_host_admitted_it_to`. `tests/preflight`의 `an_external_callback_command_keeps_a_target_refusal_at_the_bound_line`은 `host_only` 명령에 `cannot-simulate`를 박아 두었으므로 이 표대로 `code-host-unavailable`로 바꿨다.
 
 #### 6.2.2 모델의 쌍둥이 이름 (FX-ENG3, FX-MRG 요청 2, FR 판정 96의 9절)
@@ -813,12 +851,12 @@ pub struct IdentityCheck {
 }
 pub fn needs_identity(plan: &Plan, registry: &Registry, invoke: &Invoke) -> bool;
 pub fn identity_check(condition: &Condition, plan: &Plan, registry: &Registry) -> Option<IdentityCheck>;
-pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal>;
+pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, selection: &Selection) -> Vec<Refusal>;
 ```
 
 - `needs_identity`: 가드가 그 호출 앞이나, 그 호출이 잡은 보유를 놓는 해제 앞에 신원을 읽는지. 그 동작이 역할에 `destructive`이거나(`DeviceType::effect_of`, 역할의 위치로), 역할의 안전 동작이 아닌 쌍의 동작이고 그 역할의 안전 동작이 `destructive`다(범위 끝의 해제가 가드를 지난다, `hbs_engine.md` 16.10절의 H2). 계획이 묶지 않은 역할이나 레지스트리에 없는 타입의 호출은 읽지 않는다.
 - `identity_check`: 조건의 왼쪽이 계획의 역할(레지스트리에 그 타입이 있는)의 레벨 읽기이고, 필드는 쓴 것, 아니면 읽기의 기본 필드, 아니면 읽기의 하나뿐인 필드이고, 쓴 인자마다 그 읽기의 매개변수이며(같은 것 두 번은 아니다) 그 타입에 묶이고, 쓰지 않은 필수 매개변수는 기본값을 선언하고, 시험이 레벨의 것("일어난다"가 아니다)이고 그 값이 필드의 타입에 묶이면 묶인 조건이다. 아니면 `None`. 값은 줄의 글자 값처럼 묶인다(3.3절의 `value::literal`). `OP 가운데 +- 허용`의 허용은 표의 양이고, `contains`와 `matches`는 글을 받는다.
-- `identity_refusals`: 6.2절의 `IdentifyUnbound`를 계획 하나에 준다(사전 점검의 것과 같은 거절, 같은 차례). `preflight`가 같은 거절을 낸다. `hbs check`와 `hbs plan`은 지은 계획(돌 수 없는 계획이어도)에 이것을 물어 그 줄을 쓰고 센다(`hbs_cli.md` 20.5절, 20.6절): 그 실행은 아무것도 열기 전에 거절될 것이므로 검사가 깨끗하게 보이지 않는다.
+- `identity_refusals`: 6.2절의 `IdentifyUnbound`를 계획 하나에 준다(사전 점검의 것과 같은 거절, 같은 차례, 같은 적용 범위: 선택을 받는다, FX-GEN2). `preflight`가 같은 거절을 낸다. `hbs check`와 `hbs plan`은 지은 계획(돌 수 없는 계획이어도)에 이것을 물어 그 줄을 쓰고 센다(`hbs_cli.md` 20.5절, 20.6절): 그 실행은 아무것도 열기 전에 거절될 것이므로 검사가 깨끗하게 보이지 않는다.
 - 시험(`tests/preflight`): `every_identify_condition_binds_when_a_call_needs_the_identity`(e2e-1: 매개변수, 사건 읽기, 계획 밖의 역할, 묶이지 않는 값, 그런 호출이 없는 계획), `preflight_needs_the_entries_of_what_the_engine_calls_and_no_other`(e2e-4: `confirmed_by`, 신원 읽기, 해제의 `requires_fresh`), `an_image_without_a_segment_does_not_pass_the_region_check`(safety-1). 엔진과 같은 규칙인지는 `hbs_engine`의 `the_engine_binds_the_identity_by_the_rule_preflight_holds`가 본다.
 
 ## 7. 닫힘

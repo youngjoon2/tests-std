@@ -409,8 +409,8 @@ pub fn archived_header(header: &str) -> String {
 
 /// The header of a reference record of record version 1 as a writer of this version writes it
 /// (`fixtures/s7/stop/record-version.cases`, by hand): the one member `record` is the version
-/// this build writes (FX-STOP raised it to 2; the lines a version-1 record holds are written as
-/// before). Nothing else of the header changes.
+/// this build writes (FX-STOP raised it to 2, FX-GEN2 to 3; the lines a version-1 record holds
+/// are written as before). Nothing else of the header changes.
 pub fn reissued_header(header: &str) -> String {
     let mut cases = include_str!("../../../../fixtures/s7/stop/record-version.cases").lines();
     let (Some("hbs-record-version 1"), Some(then), Some(now), None) =
@@ -418,7 +418,7 @@ pub fn reissued_header(header: &str) -> String {
     else {
         panic!("record version fixture shape");
     };
-    assert_eq!(hbs_record::RECORD_VERSION, 2, "the fixture names version 2");
+    assert_eq!(hbs_record::RECORD_VERSION, 3, "the fixture names version 3");
     assert!(
         header.starts_with(then),
         "a reference header of record version 1: {header}"

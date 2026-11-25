@@ -637,7 +637,11 @@ impl Findings {
             .push((file, finding(kind, range, DiagnosticData::None)));
     }
 
-    /// A finding of `kind` on `range` of file `file`, with `data`.
+    /// A finding of `kind` on `range` of file `file`, with `data`. A finding about a value of a
+    /// listed profile (`DiagnosticData::Profile`: `limit-exceeded`, `range-exceeded`,
+    /// `limit-negative`, `value-type` and the like) names that profile before the kind's
+    /// sentence, in both languages (FX-DOC1 request 6b): the words say whose value it is, not
+    /// only the data.
     pub(crate) fn report_with(
         &mut self,
         file: usize,
@@ -645,7 +649,17 @@ impl Findings {
         range: ByteRange,
         data: DiagnosticData,
     ) {
-        self.found.push((file, finding(kind, range, data)));
+        let mut diagnostic = finding(kind, range, data);
+        if let DiagnosticData::Profile { profile, .. } = &diagnostic.data {
+            let phrase = kind.phrase();
+            let profile = profile.as_str();
+            diagnostic.translation = Some((
+                hbs_schema::language::Language::English,
+                format!("DUT profile {profile}: {}", phrase.english).into(),
+            ));
+            diagnostic.message = format!("DUT 프로필 `{profile}`: {}", phrase.korean);
+        }
+        self.found.push((file, diagnostic));
     }
 
     /// The error `limit-exceeded` on the value at `range` of file `file`, with its note.

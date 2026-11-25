@@ -176,10 +176,21 @@ impl Case {
     }
 
     pub(crate) fn load_given(&self, tests: Tests<'_>, dut: &InputRef) -> Load {
+        self.load_selected(tests, dut, &hbs_plan::Selection::default())
+    }
+
+    /// [`Case::load_given`] of a request with `selection` (judgment D-20).
+    pub(crate) fn load_selected(
+        &self,
+        tests: Tests<'_>,
+        dut: &InputRef,
+        selection: &hbs_plan::Selection,
+    ) -> Load {
         let mut err = Vec::new();
         let request = Request {
             tests,
             dut,
+            selection,
             out: None,
         };
         let result = load(&request, &self.install, &mut err);
@@ -646,10 +657,11 @@ fn the_procedure_file_is_read_and_given_to_the_plan() {
     assert_eq!(
         loaded
             .inputs
-            .procedure
-            .as_ref()
-            .map(|file| file.path.clone()),
-        Some(case.path("프로젝트 폴더/duts/절차/dut 절차.hbt"))
+            .procedures
+            .iter()
+            .map(|file| file.path.clone())
+            .collect::<Vec<_>>(),
+        [case.path("프로젝트 폴더/duts/절차/dut 절차.hbt")]
     );
     assert!(
         load.err.iter().all(|line| !line.contains("unresolved")),
@@ -1605,6 +1617,7 @@ fn a0_of_run_checks_its_out_after_the_product_place_and_makes_it_absolute() {
             &Request {
                 tests: Tests::Run(&tests),
                 dut: &dut,
+                selection: &hbs_plan::Selection::default(),
                 out: Some(out),
             },
             &case.install,

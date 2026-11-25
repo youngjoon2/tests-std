@@ -56,7 +56,7 @@ fn input_collection_keeps_request_closure_and_chain_order_and_all_repetitions() 
     let imports_second = [file('d')];
     let dut = [file('f'), file('e')];
     let sim = file('0');
-    let procedure = file('1');
+    let procedures = [file('1'), file('9')];
     let listed_first = [file('3'), file('2')];
     let listed_second = [file('4'), file('2')];
     let registry = fake('5');
@@ -74,7 +74,7 @@ fn input_collection_keeps_request_closure_and_chain_order_and_all_repetitions() 
         tests: &tests,
         dut: &dut,
         sim: Some(&sim),
-        procedure: Some(&procedure),
+        procedure: &procedures[..],
         listed: &[&listed_first, &listed_second],
         registry: &registry,
     });
@@ -85,7 +85,7 @@ fn input_collection_keeps_request_closure_and_chain_order_and_all_repetitions() 
             dut: &[fake('f'), fake('e')],
             sim: Some(&fake('0')),
             imports: &[fake('d'), fake('c'), fake('d')],
-            procedure: Some(&fake('1')),
+            procedure: Some(&[fake('1'), fake('9')]),
             listed: &[fake('3'), fake('2'), fake('4'), fake('2')],
             registry: &fake('5'),
         }

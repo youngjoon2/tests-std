@@ -3,8 +3,8 @@ uses lab.cell vessel
 
 # The procedures of the Nova family (judgment D-22). settle is in duts/family.hbt, which
 # duts/nova.proc.hbt imports. nova_b names its own procedure file for boot and keeps the
-# other groups of nova_base's (purge). The check and the plan take both; a run of a line of
-# those files is refused until the record names every procedure file it runs.
+# other groups of nova_base's (purge). The check, the plan and the run take them all; the
+# record of the run names every procedure file it used (record version 3, FX-GEN2).
 
 test Family settle
   id settle

@@ -24,8 +24,8 @@ use hbs_catalog::fixtures::{
 };
 
 /// The usage lines of `hbs_cli.md` 20.3.
-pub const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml>";
-pub const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
+pub const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
+pub const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
 
 /// The start of every registry problem line about a pack place (`hbs_cli.md` 20.9). Since the
 /// contract change S3-CS a load reads the user place it is given and writes no line for a place

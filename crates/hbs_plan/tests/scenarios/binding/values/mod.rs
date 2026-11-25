@@ -38,27 +38,19 @@ fn a_dut_value_the_run_profile_does_not_hold_is_dut_value_missing_with_the_profi
 }
 
 #[test]
-fn the_cycle_file_of_the_error_corpus_names_ecu_b_for_its_alive_id() {
-    // Annex A 4.6 item 5, design 6.9: `ecu_a` holds `var.alive_id`, the listed `ecu_b` does not.
+fn the_cycle_file_of_the_error_corpus_binds_the_alive_id_ecu_b_keeps() {
+    // Annex A 4.6 item 5, design 6.9, judgment D-27: `ecu_a` holds `var.alive_id`, and the
+    // listed `ecu_b`, whose own `[var]` writes only `boot_banner`, keeps it: `[var]` merges key
+    // by key. So the line has no `dut-value-missing` (before D-27 it named `ecu_b`).
     let file = written(TEXT_ERRORS_CYCLE, 'c');
     let declarations = Declarations::example(dut_ecu_a(), vec![dut_ecu_b()]);
     let plan = declarations.build(&[file.source()], &[]);
-    let missing: Vec<_> = plan
-        .diagnostics()
-        .iter()
-        .filter(|diagnostic| diagnostic.kind.0 == "dut-value-missing")
-        .collect();
-    assert_eq!(missing.len(), 1);
-    assert_eq!(
-        file.document.text(missing[0].range),
-        Some("$dut.var.alive_id")
-    );
-    assert_eq!(
-        missing[0].data,
-        DiagnosticData::Profile {
-            profile: name("ecu_b"),
-            limit: None
-        }
+    assert!(
+        plan.diagnostics()
+            .iter()
+            .all(|diagnostic| diagnostic.kind.0 != "dut-value-missing"),
+        "{:?}",
+        plan.diagnostics()
     );
     // The value of the run's profile is bound: the frame's filter is the alive id of `ecu_a`.
     let body = &plan.tests()[0].body;

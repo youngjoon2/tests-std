@@ -193,7 +193,8 @@ pub(crate) struct RunFile<'a> {
 
 /// The input files of the run in the order of the header's `inputs` (20.8): the test files as
 /// received, the profile chain (leaf first), the model, the files each test file's imports
-/// reached (test file after test file, in closure order), the procedure file, the chains of
+/// reached (test file after test file, in closure order), the procedure files of the run's
+/// profile (every layer's, nearest first, each followed by its closure; judgment D-22), the chains of
 /// the listed profiles that were read (in A8's order, leaf first), the type files (A11). A file
 /// in two lists is in each (S2-C decisions 23 item 6). A path that is not Unicode is refused,
 /// not written as another text (13 item 12): only a path the run made can be one, a type file
@@ -213,7 +214,7 @@ pub(crate) fn run_files<'a>(
     }
     files.extend(
         inputs
-            .procedure
+            .procedures
             .iter()
             .map(|file| (InputKind::Procedure, file)),
     );
@@ -283,7 +284,7 @@ pub(crate) fn input_digest(inputs: &Inputs) -> Digest {
         tests: &tests,
         dut: &inputs.dut,
         sim: inputs.model.as_ref().map(|(file, _)| file),
-        procedure: inputs.procedure.as_ref(),
+        procedure: inputs.procedures.as_slice(),
         listed: &listed,
         registry: &inputs.snapshot.content,
     });

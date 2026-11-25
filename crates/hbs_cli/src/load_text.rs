@@ -167,16 +167,13 @@ pub(crate) fn projects_differ_in(
 /// The profile chain of `dut` could not be read (`Chain`). An error about the content of a file
 /// of the chain names that file (an ancestor, maybe) and is shown with the excerpt it carries:
 /// the caller does not hold the bytes of the ancestors (`hbs_files.md` 16.1).
-pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
-    chain_in(crate::presentation::language(), error, dut)
-}
 pub(crate) fn chain_in(
     lang: hbs_schema::language::Language,
     error: &ChainError,
     dut: &Path,
 ) -> String {
     match error {
-        ChainError::Input(error) => text::input(error),
+        ChainError::Input(error) => text::input_in(lang, error),
         ChainError::Toml {
             path,
             error: TomlError::Syntax {
@@ -261,8 +258,17 @@ pub(crate) fn chain_in(
 
 /// The procedure file path `text` of the profile layer at `layer` is not a relative path the
 /// rule takes; `at` is the place of the value of `procedures` in that file.
-pub(crate) fn procedure_path(layer: &Path, at: &Position, text: &str) -> String {
-    crate::console_format!(
+///
+/// In `lang`: the loader says it in both languages, the words of a listed profile's reason
+/// (FX-GEN-W request 2).
+pub(crate) fn procedure_path_in(
+    lang: hbs_schema::language::Language,
+    layer: &Path,
+    at: &Position,
+    text: &str,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: {}:{}:{}: invalid procedure path {text}: expected a path relative to this file with / separators",
         "hbs: {}:{}:{}: 절차 파일 경로 {text}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
         layer.display(),
@@ -795,11 +801,21 @@ mod tests {
     use hbs_wire::WireError;
 
     use super::{
-        ProblemLines, absolute_path, chain, excerpt_line, image, image_path, image_unread,
-        no_test_files, pack_file, procedure_path, project, projects_differ, refusal,
+        ProblemLines, absolute_path, chain_in, excerpt_line, image, image_path, image_unread,
+        no_test_files, pack_file, procedure_path_in, project, projects_differ, refusal,
         refusal_spelling, registry_problem, role_type_ambiguous, role_type_missing, too_many_types,
         units, unknown_problem,
     };
+
+    /// The chain message in the console's language.
+    fn chain(error: &ChainError, dut: &Path) -> String {
+        chain_in(crate::presentation::language(), error, dut)
+    }
+
+    /// The procedure path message in the console's language.
+    fn procedure_path(layer: &Path, at: &Position, text: &str) -> String {
+        procedure_path_in(crate::presentation::language(), layer, at, text)
+    }
 
     const TEST: &str = r"C:\프로젝트 폴더\tests\boot test.hbt";
     const DUT: &str = r"C:\프로젝트 폴더\duts\ecu_b.dut.toml";

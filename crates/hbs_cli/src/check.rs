@@ -11,7 +11,15 @@
 //! the stage label `정적 검사`; `plan` writes the plan text (`hbs_plan::render`). A load error is
 //! a [`CliError`] whose message the loader wrote.
 
+use std::fs;
 use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use hbs_files::{FileKind, InputClass, kind_of, parse_toml, profile_name_of, read_input_limited};
+use hbs_schema::{
+    Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, TreeEntry, TreeKind,
+};
+use hbs_text::TextDocument;
 
 use crate::command::{CheckRequest, PlanRequest};
 use crate::error::CliError;
@@ -68,12 +76,14 @@ pub fn check(
         &Request {
             tests: Tests::Run(&request.tests),
             dut: &request.dut,
+            selection: &request.selection,
             out: None,
         },
         install,
         err,
     )?;
-    let refused = preflight_refused(&loaded, err);
+    bench_profiles(&loaded, err);
+    let refused = preflight_refused(&loaded, &request.selection, err);
     let mut lines = Lines { out, failed: false };
     if loaded.plan.tests().is_empty() {
         // A file without tests checks nothing: that is said, not shown as a clean check
@@ -166,16 +176,20 @@ pub fn plan(
         &Request {
             tests: Tests::One(&request.test),
             dut: &request.dut,
+            selection: &request.selection,
             out: None,
         },
         install,
         err,
     )?;
-    let refused = preflight_refused(&loaded, err);
+    let refused = preflight_refused(&loaded, &request.selection, err);
     let mut lines = Lines { out, failed: false };
     lines.write(hbs_plan::render(&loaded.plan).as_bytes(), err);
     lines.flush(err);
-    Ok(CheckCode::of(loaded.findings || refused))
+    // As `hbs check` counts them (20.5 item 4, 20.6; FX-DOC1 request 6f): a pinned pack's
+    // problems are a finding of `plan` too.
+    let pinned = pinned_pack_problems(&loaded);
+    Ok(CheckCode::of(loaded.findings || refused || pinned))
 }
 
 /// The refusals of preflight that need no target and no image fact, each on its line of 20.9:
@@ -192,11 +206,16 @@ pub fn plan(
 ///
 /// `hbs run` refuses such a plan at preflight before the simulator starts; the check shows it,
 /// and counts it. True when there is one.
-fn preflight_refused(loaded: &Loaded, err: &mut dyn Write) -> bool {
+fn preflight_refused(
+    loaded: &Loaded,
+    selection: &hbs_plan::Selection,
+    err: &mut dyn Write,
+) -> bool {
     let refusals = hbs_plan::identity_refusals(
         &loaded.plan,
         &loaded.inputs.snapshot.registry,
         &loaded.inputs.profile,
+        selection,
     );
     for refusal in &refusals {
         say(
@@ -235,6 +254,140 @@ fn preflight_refused(loaded: &Loaded, err: &mut dyn Write) -> bool {
         }
     }
     refused
+}
+
+/// The most entries the walk of a project folder lists for GEN-X-05, and the deepest folder it
+/// enters: the bounds of the app's scan of a folder (`hbs_workspace` `ScanLimits::PRODUCT`), so
+/// that both see the same project. Past either, the project's profiles are not known.
+const PROJECT_ENTRIES_MAX: usize = 50_000;
+const PROJECT_DEPTH_MAX: usize = 64;
+
+/// The kind of the warning on a bench file's name of a DUT profile the project does not have:
+/// the spelling the plan gives a `duts` name without a profile (`hbs_plan.md` 4.12), the same
+/// fact (GEN-X-05, `hbs_workspace.md` 27.40.1 item 6).
+const DUT_PROFILE_UNKNOWN: DiagnosticKind = DiagnosticKind("dut-profile-unknown");
+
+/// GEN-X-05, the command line's share: on the error stream, a warning on each name of the `dut`
+/// table of a bench file of the project (the key of `[dut.<name>.wiring]`) that no DUT profile of
+/// the project has, as the app's bench file document says it (`hbs_workspace.md` 27.40.1 item
+/// 6). The project's profiles are the `*.dut.toml` files under the project folder (A2), by
+/// `profile_name_of`; its bench files the `*.bench.toml` files there. The walk lists what the
+/// app's scan lists (no link, no folder named `.…`, `target` or `runs`). What is not known is
+/// not looked at: no project, a folder that cannot be listed, a walk past its bounds, a bench
+/// file that cannot be read or is not TOML (no "missing" is made up). A key that is no name is
+/// the bench decoder's finding alone. Warnings: they do not count (20.5 item 4).
+fn bench_profiles(loaded: &Loaded, err: &mut dyn Write) {
+    let Some(folder) = &loaded.inputs.project else {
+        return;
+    };
+    let Some(found) = project_files(folder) else {
+        return;
+    };
+    for bench in &found.benches {
+        let Ok(file) = read_input_limited(bench, None, InputClass::Bench.limits()) else {
+            continue;
+        };
+        let (Ok(tree), Ok(document)) = (parse_toml(&file.bytes), TextDocument::parse(&file.bytes))
+        else {
+            continue;
+        };
+        let Some(TreeEntry {
+            value:
+                hbs_schema::TreeValue {
+                    kind: TreeKind::Table(table),
+                    ..
+                },
+            ..
+        }) = tree.root.get("dut")
+        else {
+            continue;
+        };
+        for entry in &table.entries {
+            if Name::new(&entry.key).is_none() || found.profiles.contains(&entry.key) {
+                continue;
+            }
+            let profile = &entry.key;
+            let words = hbs_schema::human_text!(
+                "DUT profile {profile}: missing (there is no profile of this name in the project).",
+                "DUT 프로필 `{profile}`이 없다(프로젝트에 이 이름의 프로필이 없다)."
+            );
+            let diagnostic = Diagnostic {
+                severity: Severity::Warning,
+                layer: Layer::Binding,
+                kind: DUT_PROFILE_UNKNOWN,
+                range: entry.key_range,
+                message: words.korean,
+                translation: Some((
+                    hbs_schema::language::Language::English,
+                    words.english.into(),
+                )),
+                data: DiagnosticData::None,
+            };
+            say(
+                err,
+                &crate::diagnostic::line(bench, &document, &diagnostic, &[]),
+            );
+        }
+    }
+}
+
+/// The DUT profile names and the bench files under a project folder.
+struct ProjectFiles {
+    profiles: Vec<String>,
+    benches: Vec<PathBuf>,
+}
+
+/// The walk of `folder` for [`bench_profiles`], depth first, children in name order: `None`
+/// when a folder cannot be listed or the walk passes its bounds.
+fn project_files(folder: &Path) -> Option<ProjectFiles> {
+    let mut found = ProjectFiles {
+        profiles: Vec::new(),
+        benches: Vec::new(),
+    };
+    let mut entries = 0usize;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(folder.to_path_buf(), 0)];
+    while let Some((at, depth)) = stack.pop() {
+        let mut children: Vec<(PathBuf, fs::FileType)> = Vec::new();
+        for entry in fs::read_dir(&at).ok()? {
+            let entry = entry.ok()?;
+            children.push((entry.path(), entry.file_type().ok()?));
+        }
+        children.sort_by(|left, right| left.0.cmp(&right.0));
+        for (path, kind) in children {
+            entries += 1;
+            if entries > PROJECT_ENTRIES_MAX {
+                return None;
+            }
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                let name = path.file_name().map(|name| name.as_encoded_bytes());
+                let left_out = name.is_some_and(|name| {
+                    name.starts_with(b".") || name == b"target" || name == b"runs"
+                });
+                if left_out {
+                    continue;
+                }
+                if depth + 1 > PROJECT_DEPTH_MAX {
+                    return None;
+                }
+                stack.push((path, depth + 1));
+                continue;
+            }
+            match kind_of(&path) {
+                FileKind::DutProfile => {
+                    if let Ok(name) = profile_name_of(&path) {
+                        found.profiles.push(name);
+                    }
+                }
+                FileKind::Bench => found.benches.push(path),
+                _ => {}
+            }
+        }
+    }
+    found.benches.sort();
+    Some(found)
 }
 
 /// The output of a check or a plan: written until it fails once; that failure is said on the

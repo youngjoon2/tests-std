@@ -233,7 +233,8 @@ impl PreflightKind {
 /// the tests the selection chooses ([`Selection`]), skipped ones included.
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
     let mut found = Found::default();
-    let lines = Lines::of(plan.plan());
+    let selected = selected_tests(plan.plan(), input.selection);
+    let lines = Lines::applied(plan.plan(), &selected);
     match input.target {
         PreflightTarget::Simulated { model } | PreflightTarget::SimulatedCommands { model, .. } => {
             simulated(plan.plan(), input, &lines, &mut found);
@@ -255,7 +256,7 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
             }
         }
         PreflightTarget::Bench(bench) | PreflightTarget::BenchCommands { bench, .. } => {
-            bench_wiring(plan.plan(), input, bench, &mut found)
+            bench_wiring(plan.plan(), input, bench, &lines, &mut found)
         }
     }
     for (id, at) in &lines.codes {
@@ -283,7 +284,7 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
     Preflight {
         refusals: found.refusals,
         notes: found.notes,
-        selected: selected_tests(plan.plan(), input.selection),
+        selected,
     }
 }
 
@@ -374,6 +375,33 @@ struct Lines<'p> {
 }
 
 impl<'p> Lines<'p> {
+    /// The lines of the parts of `plan` a run applies (FR judgment 96 judgment 2, widened to
+    /// preflight by FX-ENG3 request 5): per file scope with a test of `selected` that is not
+    /// skipped (`duts`, `needs`), its `setup`, those tests and its `teardown`, in plan order. A
+    /// test the selection left out, a skipped test and the file `setup` and `teardown` of a
+    /// file without an applied test are not run, so no line of them is looked at: the engine's
+    /// fit takes the same parts (`hbs_engine` `fit::applied`).
+    fn applied(plan: &'p Plan, selected: &[usize]) -> Lines<'p> {
+        let mut lines = Lines::default();
+        for scope in plan.scopes() {
+            let mut chosen = scope
+                .tests
+                .clone()
+                .filter(|index| selected.binary_search(index).is_ok())
+                .filter_map(|index| plan.tests().get(index))
+                .filter(|test| test.skip.is_none())
+                .peekable();
+            if chosen.peek().is_some() {
+                lines.nodes(&scope.setup);
+                for test in chosen {
+                    lines.test(test);
+                }
+                lines.nodes(&scope.teardown);
+            }
+        }
+        lines
+    }
+
     fn of(plan: &'p Plan) -> Lines<'p> {
         let mut lines = Lines::default();
         for scope in plan.scopes() {
@@ -646,8 +674,13 @@ fn model_events(plan: &Plan, input: &PreflightInput<'_>, model: &SimModel, found
 }
 
 /// The bench's wiring of the plan's roles (6.2, the second item; plan OD-36 (a)).
-fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &mut Found) {
-    let lines = Lines::of(plan);
+fn bench_wiring(
+    plan: &Plan,
+    input: &PreflightInput<'_>,
+    bench: &Bench,
+    lines: &Lines<'_>,
+    found: &mut Found,
+) {
     let wires = wires_for(bench, &input.dut.name);
     for role in plan.roles() {
         let subject = role.role.as_str().to_owned();
@@ -797,13 +830,26 @@ fn identity(
 
 /// The refusals `IdentifyUnbound` of `plan` with these declarations (6.2): one per condition of
 /// `dut`'s `[identify]` that does not bind ([`identity_check`]), in the profile's order, when a
-/// line of the plan makes a call the guard reads the identity before ([`needs_identity`]); none
-/// otherwise. [`preflight`] gives the same refusals for a runnable plan. `hbs check` and `hbs
-/// plan` ask this of the plan they built, which need not be runnable, so that the profile's
-/// fault is shown before a run (`hbs_cli.md` 20.5, 20.6).
-pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal> {
+/// line of the parts a run with `selection` applies makes a call the guard reads the identity
+/// before ([`needs_identity`]); none otherwise. [`preflight`] gives the same refusals for a
+/// runnable plan and the same selection (FX-ENG3 request 5). `hbs check` and `hbs plan` ask
+/// this of the plan they built, which need not be runnable, so that the profile's fault is
+/// shown before a run (`hbs_cli.md` 20.5, 20.6).
+pub fn identity_refusals(
+    plan: &Plan,
+    registry: &Registry,
+    dut: &DutProfile,
+    selection: &Selection,
+) -> Vec<Refusal> {
     let mut found = Found::default();
-    identity(plan, registry, dut, &Lines::of(plan), &mut found);
+    let selected = selected_tests(plan, selection);
+    identity(
+        plan,
+        registry,
+        dut,
+        &Lines::applied(plan, &selected),
+        &mut found,
+    );
     found.refusals
 }
 
@@ -906,18 +952,28 @@ pub fn selected_tests(plan: &Plan, selection: &Selection) -> Vec<usize> {
     plan.tests()
         .iter()
         .enumerate()
-        .filter(|(_, test)| {
-            let named = selection.tests.is_empty()
-                || selection.tests.iter().any(|wanted| {
-                    *wanted == test.title
-                        || test.id.as_ref().is_some_and(|id| id.as_str() == wanted)
-                });
-            let tagged = selection.tags.is_empty()
-                || selection.tags.iter().any(|tag| test.tags.contains(tag));
-            named && tagged
-        })
+        .filter(|(_, test)| chooses(selection, &test.title, test.id.as_ref(), &test.tags))
         .map(|(index, _)| index)
         .collect()
+}
+
+/// Whether `selection` chooses the test with `title`, `id` and `tags`: the rule of
+/// [`selected_tests`], which the binding applies too (judgment D-20, [`build_run_selected`]).
+///
+/// [`build_run_selected`]: crate::build_run_selected
+pub(crate) fn chooses(
+    selection: &Selection,
+    title: &str,
+    id: Option<&Name>,
+    tags: &[Name],
+) -> bool {
+    let named = selection.tests.is_empty()
+        || selection
+            .tests
+            .iter()
+            .any(|wanted| wanted == title || id.is_some_and(|id| id.as_str() == wanted));
+    let tagged = selection.tags.is_empty() || selection.tags.iter().any(|tag| tags.contains(tag));
+    named && tagged
 }
 
 /// The names of `selection.tests` that name two tests apart (D-16, FR-ALL-01): the title of
