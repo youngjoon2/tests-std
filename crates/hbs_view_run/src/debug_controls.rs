@@ -12,7 +12,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn commands(lang: hbs_ui::UiLanguage) -> [(DebugCommand, &'static str, &'static str); 5] {
+/// The debug toolbar's five operations with their button ids and labels: a run's toolbar and
+/// the plan replay's (`replay.rs`) are the same buttons.
+pub(crate) fn commands(
+    lang: hbs_ui::UiLanguage,
+) -> [(DebugCommand, &'static str, &'static str); 5] {
     [
         (
             DebugCommand::Continue,
@@ -66,7 +70,8 @@ impl DebugFrame {
         ))
     }
 }
-fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
+/// The words of a debug operation's reason, for a run and for the plan replay alike.
+pub(crate) fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
     use DebugUnavailable::*;
     match reason {
         NothingRunning => hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),

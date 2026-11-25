@@ -74,6 +74,37 @@ pub const LINE_TEXT_CHARS_MAX: usize = 60;
 - 포커스 순번: 목록은 패널의 `tab_index + 10`, 단추 셋은 그 뒤 셋이다.
 - 시험: `tests/run/fx_brk.rs`. 조립을 거친 것(gutter와 같은 상태, 팔레트, 셸의 물음, 디버그 실행)은 `hbstudio`의 `fx_brk`다.
 
+### FX-REPLAY · 계획 재생 (판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09)
+
+실행도 기록 걷기도 없을 때 디버그 키는 테스트 파일의 계획 재생을 걷는다(설계 8장: 위치 모델은 하나, 원천은 넷; DEB-6, ux 7절). 패널이 그 재생을 지닌다. 결과 보기가 기록 걷기를 지니는 것과 같다. 재생은 조립이 연다(`hbstudio.md`의 FX-REPLAY 절).
+
+```rust
+pub struct ReplayStart { pub document: DocumentId, pub key: AnalysisKey, pub replay: Replay,
+    pub files: Arc<[(DocumentId, u32, Revision)]>, pub inputs: Arc<[(Digest, Arc<Path>)]> }  // Clone, Debug
+pub struct ReplayFrame { pub document: DocumentId, pub step: Option<StepRef>, pub file: Option<Arc<Path>>,
+    pub stale: bool, pub position: SharedString, pub clock: SharedString,
+    pub actions: [ActionState; 5], pub stop: ActionState }                                   // Clone, Debug, PartialEq, Eq
+impl ReplayFrame { pub fn action(&self, command: DebugCommand) -> &ActionState; }
+pub struct ReplayChanged;                                                                    // 사건
+pub const PLAN_REPLAY: UiPhrase;                                                             // `Plan replay` / `계획 재생`
+impl RunPanel {
+    pub fn replay(&self) -> Option<ReplayFrame>;
+    pub fn start_replay(&mut self, start: ReplayStart, cx) -> Result<(), RunPanelError>;
+    pub fn replay_command(&mut self, command: DebugCommand, cx) -> Result<(), RunPanelError>;
+    pub fn end_replay(&mut self, cx);
+}
+```
+
+- **새 계산 없음.** 자리와 답은 `hbs_debug`의 것이다(계약 54의 4.2·4.4·5.3·5.4절). 패널은 재생을 배경 실행기에서 움직이고(`Replay::execute`, 움직인 뒤 여섯 조작의 `availability`), 바탕의 바뀜을 알리고(4.3절), 답을 낱말로 짓는다. 움직이는 동안 재생은 배경에 있고 조작은 `쓸 수 없음(계획 재생 위치를 찾는 중)`이다. 그동안 온 바탕의 바뀜은 재생이 돌아온 뒤 알린다.
+- **`start_replay`.** 진행 중인 실행이 있으면 `다른 실행이 진행 중임`, 재생이 이미 있으면 `계획 재생이 열려 있음`으로 거절한다. 바탕의 문서가 이미 다른 판이거나 문서의 분석 키가 `key`가 아니면 곧바로 낡음이다.
+- **바탕(계약 54의 4.3절).** `files`의 문서가 바뀌면(`DocumentEvent::Changed`) `Document { file, revision }`, 닫히면 `Input`이다. 재생의 문서의 분석이 `key`가 아니게 되면(`Analysis::now`와 견줌: 판이 다르면 `Document`, 레지스트리·입력·문맥이 다르면 `Input`) 알린다. 한 번 낡으면 다시 현재가 되지 않는다.
+- **조작.** `replay_command`는 재생 표의 칸이다(`ReplayFrame::action`과 같은 답, 이유는 실행의 디버그 띠와 같은 낱말: `계획 끝`, `낡음`, `진행 중인 실행 없음`(Pause), `반복 횟수 알 수 없음`, `끝남`). Stop은 그 자리에서 재생을 끝낸다(`end-replay`): 패널은 재생을 버린다. 다음 디버그 키가 새 재생을 연다.
+- **실행이 이긴다.** 실행이 시작되면(현재 실행이 끝나지 않음) 재생은 끝나고 위치는 실행의 것이다. 패널의 정지(Shift+F5, [정지])는 진행 중인 실행이 없고 재생이 있으면 재생의 Stop이다. 끝난 디버그 실행의 디버그 띠 대신 재생의 띠를 그린다: 한 번에 한 원천이다.
+- **띠.** 위치 줄 `계획 재생 · 계획 · <파일> · 줄 <n>`(낡으면 `계획 재생 · 계획 · 낡음 · <파일> · 줄 <n>`, Refresh 아이콘), 끝에서는 `계획 재생 · 계획 · 계획 끝`, 첫 자리의 회차를 모르면 `계획 재생 · 계획 · 위치 알 수 없음 · 반복 횟수 알 수 없음`. 시각 줄 `계획 시간 · 상대 시계`(재생의 자리에는 시각이 없고 시계는 `상대`다, ux 3절). 단추는 디버그 띠의 다섯(계속, 일시 정지, Step Over, Step In, Step Out)이고 같은 포커스 순번이다. 파일은 그 자리의 다이제스트를 가진 입력 하나의 이름이고, 없거나 둘이 다른 경로면 `파일 알 수 없음`이다.
+- **`ReplayChanged`.** 재생이 열리고 움직이고 낡고 끝날 때 낸다. 조립이 `replay()`를 읽어 문서의 보기에 자리를 표시한다.
+- 새 화면 라벨(두 언어): `Plan replay`/`계획 재생`, `Plan time · {clock} clock`/`계획 시간 · {clock} 시계`, `End of plan`/`계획 끝`(디버그 띠에 있던 글), `Position unknown · Iteration count unknown`/`위치 알 수 없음 · 반복 횟수 알 수 없음`, `Locating plan replay position`/`계획 재생 위치를 찾는 중`, `No plan replay`/`계획 재생 없음`, `A plan replay is open`/`계획 재생이 열려 있음`. 상태 낱말은 ux 3절의 `계획`, `낡음`, `쓸 수 없음(이유)`뿐이다.
+- 시험: 패널을 띄우려면 작업공간의 분석 계획이 있어야 해서 조립의 시험이 본다(`hbstudio`의 `tests/fx_replay`).
+
 ## 7단계 · 단추는 조작의 이름이다 (S7-LANG2)
 
 단추의 글은 조작의 이름이고 상태 낱말이 아니다(`ux.md` 3절, 7.1절의 `Continue, Pause, Stop`). 디버그 도구 막대의 일시 정지는 `Pause`/`일시 정지`다. 실행 설정의 확인 단추는 하는 일이 진행되는 동안에도 꺼진 채 그 조작(`Save and run`/`저장하고 실행`, `Run`/`실행`)을 보이고, 지금의 상태는 그 옆에 `RunSettingsFrame::confirm_status()`로 보인다: 검토 대기, `저장 중`·`세션 시작 중`(선언된 짝), 답을 기다리는 `찾는 중`.
