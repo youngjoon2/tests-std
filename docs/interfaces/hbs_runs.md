@@ -118,6 +118,6 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
 - `RunEntry::started_utc`는 `Option<Arc<str>>`다(공개 표면의 바꿈. 쓰는 곳은 이 크레이트와 `hbs_view_results`뿐이다).
 - **지우기.** `select_removal`은 `list_run_folders`의 실행 항목에서 고른 폴더를 다시 찾는다. 그래서 다른 폴더의 이름 꼴이 틀려도 실행은 지워진다. `started_utc`가 없는 항목은 지우지 않는다: `RunError::InvalidInput(「실행 기록으로 나열되지 않은 폴더」 / "Folder not listed as a run record")`.
 - **찢긴 마지막 줄(D-11).** 기록 열기(`open_record`)와 이력 행의 접기는 `fold_run_to_torn`을 쓴다. 끝 LF가 없는 마지막 줄은 접기를 끝낼 뿐이다: 결과는 그 앞의 온전한 줄까지이고 꼬리가 없으므로 `complete = false`(기록 미완)다. `RunResults::torn_line()`은 그 줄의 `TornRecordLine { path: <폴더>\run.jsonl, number(1부터), raw }`이고, 바이트는 받은 그대로이며 복호하지 않는다. `Debug`는 바이트 수만 적는다. 첫 줄이 찢겼으면(머리가 없다) 지금처럼 `ResultsError::MissingLf`이고, 온전한 줄의 오류(`LineTooLong` 등)도 지금처럼 오류다.
-- **엄격한 읽기의 남은 쓰임.** 이 크레이트는 `list_runs`와 `fold_run_with`를 더 쓰지 않는다. `list_runs`는 `hbs_run_store` 자신의 시험만, `fold_run_with`는 같은 크레이트의 `fold_run`이 쓴다(`fold_run`은 `hbs_cli`가 쓴다).
+- **엄격한 읽기의 남은 쓰임.** 이 크레이트는 `fold_run_with`를 더 쓰지 않는다. `fold_run_with`는 같은 크레이트의 `fold_run`이 쓴다(`fold_run`은 `hbs_cli`가 쓴다). 엄격한 나열 `list_runs`는 쓰는 곳이 없어 FX-CLI3이 지웠다(`hbs_run_store.md`).
 
 시험: `tests/results`의 `a_torn_last_line_opens_as_an_incomplete_record_with_its_whole_lines_and_the_torn_line`, `a_misnamed_folder_is_one_unreadable_entry_and_the_other_runs_stay_listed_and_deletable`.
