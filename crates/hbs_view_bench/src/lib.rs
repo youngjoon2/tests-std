@@ -333,19 +333,20 @@ impl BenchPanel {
                     .into()
                 });
         }
-        self.safe_label = snapshot
-            .safety_request_unavailable_in(crate::bench_labels(lang))
-            .map_or_else(
-                || lang.label("Make safe", "안전 상태로").into(),
-                |reason| {
-                    hbs_ui::ui_format!(
-                        lang,
-                        "Make safe · Unavailable ({reason})",
-                        "안전 상태로 · 쓸 수 없음({reason})"
-                    )
-                    .into()
-                },
-            );
+        // The reason of every off button, this one's in its label, is `BenchAction::unavailable`'s
+        // (FX-WIZ2), the palette's and the bench page's for the same state.
+        self.safe_label = BenchAction::MakeSafe.unavailable(snapshot).map_or_else(
+            || lang.label("Make safe", "안전 상태로").into(),
+            |reason| {
+                let reason = reason.text(lang);
+                hbs_ui::ui_format!(
+                    lang,
+                    "Make safe · Unavailable ({reason})",
+                    "안전 상태로 · 쓸 수 없음({reason})"
+                )
+                .into()
+            },
+        );
         self.enabled = BenchAction::items(lang).map(|(action, _, _)| action.enabled(snapshot));
         // `안전 상태로` carries its reason in its label.
         self.reasons = BenchAction::items(lang).map(|(action, _, _)| {

@@ -1846,6 +1846,24 @@ RegistryReady는 선택한 드라이버의 기술 파일을 읽은 같은 회차
 
 벤치 드라이버 스키마는 장비·드라이버·팩의 이름과 허용 상태, 기술 파일의 템플릿 지정을 보존한다. 설정 흐름은 저장할 때의 레지스트리에서도 각 드라이버의 팩 허용을 확인한다.
 
+#### FX-WIZ2 · 드라이버가 선언한 채널과 신원 항목 (판정 96의 FX-WIZ 요청 2)
+
+같은 회차에서 레지스트리 스냅샷(`RegistryReady`)은 각 벤치 드라이버의 기술 파일이 선언한 채널과 신원 항목도 싣는다. `hbs_bench`가 읽은 선언을 옮기기만 하고 이름에서 뜻을 짓지 않는다. 벤치 설정 마법사의 끝점·채널과 기대 신원 항목 칸이 이것에서 고른다(`hbs_view_bench.md` 38.2의 FX-WIZ2 절).
+
+```rust
+impl RegistryReady {
+    pub fn bench_driver_channels(&self, driver: &TypeName) -> Option<Range<u32>>;
+    pub fn bench_driver_identity(&self, driver: &TypeName) -> Option<&[Name]>;
+}
+```
+
+- `bench_driver_channels`: `channels = { first, count }`(`hbs_bench.md` 32.2)의 `first .. first + count`. 채널의 이름은 이 수의 십진수다(설계 14의 `channels = { first = 1, count = 8 }`과 `relay1.3`). 기술 파일이 채널을 선언하지 않았으면 `None`이다(수를 채우지 않는다).
+- `bench_driver_identity`: `identify`의 답(`reply`)이 캡처하는 필드 이름, 답의 차례, 한 번씩(같은 이름이 둘이면 한 값이다, 32.3). `identify = "none"`이면 `None`이다.
+- 그 id의 벤치 드라이버가 없으면 둘 다 `None`이다. 같은 id의 선언이 둘이면 `bench_drivers()` 차례의 첫 선언의 것이다(쓰기 함수 `BenchSetup::compose`는 그런 벤치를 거부한다).
+- 자리: 이 값은 `BenchDriverFields`(`src/bench_document.rs`)의 필드가 아니라 `RegistryReady`의 메서드다. 이 꾸러미의 범위가 `src/registry.rs`와 `src/registry/`뿐이어서다. 차례는 `bench_drivers()`와 같다.
+- 손으로 만든 `RegistryReady::new`에는 드라이버가 없으므로 둘 다 `None`이다.
+- 시험: `tests/registry/drivers.rs`의 `the_registry_carries_the_channels_and_identity_fields_each_descriptor_declares`(예제 프로젝트의 `acme.relay8`은 채널 `1..9`·신원 질의 없음, 멀티 프로필의 `lab.dmm_scpi`는 `maker, model, serial, firmware`, 답을 `{maker}` 두 번으로 바꾼 사본은 `maker, model, serial`).
+
 ## 5단계 · 소스 줄의 중단점
 
 한 문서의 중단점은 TextDocument의 줄 ID에 묶인다. 일치하는 저장 판의 계획과 현재 선택을 얻었을 때 계약 54로 해석한다. 논리 줄과 실제 중단 위치를 모두 보존한다. 파일을 다시 읽은 뒤에는 양쪽에 한 번씩 나타나는 동일한 줄 또는 살아 있는 같은 내용의 줄 ID만 다시 붙인다. 모호하거나 없어진 줄의 중단점은 위치 잃음으로 남는다. 문서 판·계획·선택이 바뀌면 이전 해석을 다음 실행에 보내지 않는다.

@@ -11,6 +11,7 @@
 - **[탐색]은 탐색만 한다.** 조립이 레지스트리의 벤치 드라이버마다 그 선언된 전송마다 한 줄인 찾기 창(`{드라이버} · {전송}`, 세부는 드라이버·팩·팩 상태)을 띄우고, 고른 줄로 station의 `BenchRequest::Discover`를 보낸다. 엔진 세션이 없으면 마법사처럼 세션을 열고 준비되면 보낸다. 허용되지 않은 팩의 드라이버는 상태와 함께 보이고 고르면 `탐색 · 쓸 수 없음(<팩 상태>)`이다. 장비를 열지 않는다. [벤치 설정]만 마법사를 연다.
 - **탐색의 행.** 트리에 마지막 탐색이 행으로 보인다: `탐색 · {드라이버} · {전송}`(세부는 상태: `찾는 중`, `탐색된 주소 {n}개`, `탐색된 주소 없음`과 탐색 문제, 답이 없으면 그 결함의 `쓸 수 없음(<결함>)`, 결함도 남지 않았으면 `알 수 없음`), 그 아래 주소마다 한 행(세부는 탐색 단서, 운영체제가 주지 않은 값은 `알 수 없음`). 질의와 답은 station의 `BenchSnapshot::discovery`와 `candidates`(계약 37의 FX-WIZ 절)다.
 - **꺼진 단추의 이유.** 꺼진 단추(안전 상태로 밖)는 `BenchAction::unavailable`의 이유를 `쓸 수 없음(이유)`로 툴팁과 선택자 `<id>-unavailable:<글>`에 단다. 팔레트가 같은 상태에 주는 이유와 같은 글이다(벤치 쪽도 같은 함수를 쓴다).
+  - **FX-WIZ2 · 한 함수(판정 96의 FX-WIZ 요청 3).** 이유를 짓는 함수는 `BenchAction::unavailable` 하나다. 패널의 단추(`안전 상태로`의 라벨 `안전 상태로 · 쓸 수 없음(이유)` 포함), 벤치 쪽의 단추, 팔레트의 벤치 행(`hbstudio`의 가용성)이 모두 그것을 부른다. 조립에 따로 짓던 `bench_reason`은 없다. 시험: `hbstudio`의 `fx_wiz::reasons::the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason`(연결 안 됨, 응답 대기, 상태 모름, 연결됨, 안전 요청 중의 다섯 상태에서 셋의 글이 이 함수의 글과 같고, 함수의 여섯 이유를 모두 만난다).
 - 시험: `tests/panel`의 `the_panel_shows_a_discovery_under_its_query_and_says_why_a_button_is_off`, `hbstudio`의 `fx_wiz::the_panels_discover_finds_addresses_and_only_setup_opens_the_wizard`.
 
 ### FX-WIZ · 고른 뒤 이어 가기 (판정 96, FR-UXB-20)
@@ -32,10 +33,21 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 - **고르는 칸.** 타입, 드라이버, 전송, 주소, 기대 신원 값, 그룹, 한계 종류는 키트의 콤보박스다(`SetupField::picks`). 목록은 앞 단계가 고른 선언에서 짓는다: 레지스트리의 타입, 그 타입을 구현하는 벤치 드라이버(허용되지 않은 팩은 팩 상태를 이유로 꺼짐), 드라이버의 전송과 그룹, 타입의 한계 종류, 고른 드라이버와 친 전송의 탐색 답의 주소(세부는 탐색 단서), 고른 주소의 탐색 단서 값(세부 `탐색 단서 · <항목>`). 이름에서 뜻을 짓지 않는다. 칸의 글로 찾고(ASCII 대소문자 무시, 찾은 부분 표시), Down·Enter로 고른다. 그룹은 쉼표 뒤 마지막 이름을 찾고 바꾼다. 목록은 칸의 글이나 고른 값이 바뀔 때 짓고 render에서 짓지 않는다.
 - **그 단계에서 거부.** [다음]이 그 단계의 칸을 앞 단계의 선택에 대어 본다. 목록에 없는 값은 `{칸} · 쓸 수 없음({이유})`로 거부되고 단계에 남는다(레지스트리가 선언한 타입이 아님, 이 타입을 구현한다고 선언한 드라이버가 아님, 팩 상태, 드라이버에 선언되지 않은 전송, 이 드라이버와 전송으로 탐색한 주소가 아님). 전송 `tcp`의 주소는 전처럼 직접 적는다(표준 드라이버는 TCP를 열거하지 않는다, `hbs_driver_std`). 탐색 목록에 없어도 받고, 그 단계에서 쓰기 함수 `BenchSetup::compose`가 그 장비 하나와 자리표시 역할로 꼴을 본다(남기지 않는다). [역할 적용]은 그룹(드라이버가 선언하지 않은 그룹 {g})과 한계 종류(타입이 선언하지 않은 한계 종류 {k})를 먼저 대어 본다.
 - **뒤로 가도 값이 남는다.** 칸마다 입력 하나를 마법사가 쥐고 있어서 앞 단계로 가도 친 글이 그대로다. 앞 단계의 선택은 다시 [다음]을 지날 때 새로 대어 본다. 레지스트리가 바뀌면 처음 단계로 돌아가고 글은 남는다.
-- **이 판에 목록이 없는 칸.** 끝점·채널과 기대 신원 항목은 레지스트리(`BenchDriverFields`)에 선언이 없어 글로 친다(꼴만 본다). 안전 위치의 목록은 타입의 선언(`hbs_catalog::SafeDecl`)에 있으나 이 크레이트가 `hbs_catalog`에 의존하지 않아 이 판에는 글로 친다.
+- **목록이 없던 칸.** FX-WIZ 판에서 끝점·채널, 기대 신원 항목, 안전 위치는 글로 쳤다. FX-WIZ2가 셋을 고르는 칸으로 바꿨다(아래 절).
 - **쓰는 바이트.** 두 파일은 `BenchSetup::compose`의 바이트 그대로다. 손 기준: `fixtures/s9/bench_wizard/board.dut.toml`, `desk.bench.toml`.
 - Escape는 목록이 닫힌 칸에서도 마법사를 닫는다(목록이 열렸으면 목록만 닫는다).
 - 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`, `a_step_is_picked_with_the_keyboard_and_only_its_fields_are_drawn`.
+
+#### FX-WIZ2 · 기대 신원 항목, 끝점·채널, 안전 위치의 고르는 칸 (판정 96의 FX-WIZ 요청 1·2)
+
+세 칸도 키트의 콤보박스다(`SetupField::picks`). 목록은 선언에서만 짓고 이름에서 뜻을 짓지 않는다. 쓰는 바이트(`BenchSetup::compose`)는 그대로다.
+
+- **기대 신원 항목.** 고른 드라이버의 기술 파일이 `identify`의 답에서 캡처하는 필드 이름이다(`RegistryReady::bench_driver_identity`, 답의 차례, 한 번씩). 세부는 `신원 항목 · {드라이버}`. 항목을 적었는데 목록에 없으면 기대 신원 단계의 [다음]이 `기대 신원 항목 · 쓸 수 없음(드라이버가 선언하지 않은 신원 항목 {k})`로 거부한다. `identify = "none"`인 드라이버는 목록이 비고, 항목을 적으면 `기대 신원 항목 · 쓸 수 없음(드라이버가 신원 질의를 선언하지 않음)`이다. 기대 신원 값의 칸은 전처럼 탐색 단서 값을 내놓고 사람이 친 값을 받는다.
+- **끝점·채널.** 고른 드라이버의 기술 파일이 선언한 채널(`channels = { first, count }`, `RegistryReady::bench_driver_channels`)의 이름, 곧 `first`부터 `first + count - 1`까지의 십진수다(설계 14의 `relay1.3`). 세부는 `채널 · {드라이버}`. 끝점은 레지스트리가 선언하는 값이 없어 목록에 없다. [역할 적용]이 목록 밖의 글(채널을 선언하지 않은 드라이버면 비지 않은 모든 글)을 `끝점·채널 · 선택 · 쓸 수 없음(드라이버가 선언하지 않은 끝점·채널 {r})`로 거부한다. 비면 장비 이름만으로 배선한다(전과 같다).
+- **안전 위치.** 고른 타입이 역할에게 고르게 한 위치(`hbs_catalog::SafeDecl::ByRole`, 파일 차례)다. 기본 위치의 세부는 `기본`이다. 고정된 안전 상태 하나(`Fixed`)나 없음(`None`)인 타입은 목록이 빈다. [역할 적용]이 목록 밖의 낱말을 `안전 위치 · 선택 · 쓸 수 없음(타입이 선언하지 않은 안전 위치 {s})`로 거부한다.
+- **거부의 차례.** [역할 적용]은 칸의 차례대로 대어 본다: 역할 이름, 끝점·채널, 그룹, 안전 위치, 한계 종류.
+- 의존: 이 크레이트가 `hbs_catalog`에 의존한다(뷰 → 순수, `layers.json`).
+- 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`(데모 드라이버의 `serial`과 거부, 빈 채널·안전 위치 목록과 거부의 차례), `declared_channels_and_safe_positions_are_picked_and_an_identity_without_a_query_is_refused`(`acme.relay8`의 채널 1~8과 `relay@1`의 `open`·`closed`, `identify = "none"`의 거부, 쓴 배선 `relay1.3`과 `safe = "open"`), `the_safe_positions_are_offered_with_the_default_marked`.
 
 ## 38.3 벤치 문서
 

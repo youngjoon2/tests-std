@@ -4,6 +4,11 @@
 //! assembly, windowless: the demo pack's project and the bench files of stage 4, the station's
 //! hand-driven peer for the engine (no device, no port, no process), the test platform's keys.
 //! The setup wizard's steps (FR-UXB-21) are tested in `hbs_view_bench`'s `tests/setup`.
+//!
+//! - `reasons`: package FX-WIZ2, the one reason of an off bench action in the palette, the
+//!   panel and the bench page.
+
+mod reasons;
 
 use std::sync::Arc;
 
