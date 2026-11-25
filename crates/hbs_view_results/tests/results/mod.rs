@@ -8,6 +8,7 @@ use hbs_text::{ByteRange, Patch, TextDocument};
 use hbs_view_results::{LinkState, ResultsEvent, ResultsView};
 use hbs_workspace::EditMerge;
 mod fx_mrg2;
+mod fx_res;
 mod fx_ui2;
 mod fx_ui2b;
 mod fx_ui2c;

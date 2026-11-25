@@ -1,0 +1,222 @@
+//! A record's export from the results screen to a file the person chose (FX-RES, judgment 97;
+//! FR-UXB-34, FR-GAP-10 (1); OD-7.1 widened). The bytes are those `hbs export` writes for the
+//! record's folder: `hbs_record::export` over the record's header and fold and the run's input
+//! copies, which the read of the record already verified. The file is written by the store
+//! (`hbs_run_store::write_export`) on the background executor.
+use super::*;
+use gpui::{AppContext, Task};
+pub use hbs_record::ExportFormat;
+use hbs_record::{ExportError, ExportSource};
+pub use hbs_run_store::{ExportStep, ExportVersion};
+
+/// Why a record was not exported, with what the person needs to see.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExportFailure {
+    /// A file is at the chosen path (or changed since it was seen): nothing was written. The
+    /// person is asked; `version` replaces exactly that file.
+    Exists {
+        path: Arc<Path>,
+        version: ExportVersion,
+    },
+    /// The chosen path is inside the run's own folder: the store owns what is there, and a
+    /// file of another kind would keep the run from being deleted (`hbs_run_store.md` 5단계).
+    InsideRecord { path: Arc<Path>, folder: Arc<Path> },
+    /// The run's copy of the input `digest` is not in the record as read: the cause, or `None`
+    /// when the record has no copy of it.
+    Input {
+        digest: Digest,
+        cause: Option<ResultsError>,
+    },
+    /// The export function refused the record (`hbs_record.md`, "내보내기 판 1").
+    Bytes(ExportError),
+    /// The file could not be written at `step`; `detail` is the system's text and `leftover` a
+    /// temporary file left beside it.
+    Write {
+        path: Arc<Path>,
+        step: ExportStep,
+        detail: String,
+        leftover: Option<(std::path::PathBuf, String)>,
+    },
+}
+
+impl ExportFailure {
+    /// The failure in `lang`, with the path and the cause.
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::Exists { path, .. } => hbs_schema::human_format!(
+                lang,
+                "A file is already at {}",
+                "{}에 이미 파일이 있음",
+                path.display()
+            ),
+            Self::InsideRecord { path, folder } => hbs_schema::human_format!(
+                lang,
+                "Export failed · {} · inside the run record folder {}",
+                "내보내기 실패 · {} · 실행 기록 폴더 {} 안",
+                path.display(),
+                folder.display()
+            ),
+            Self::Input { digest, cause } => {
+                let why = match cause {
+                    Some(cause) => cause.message_in(lang),
+                    None => lang
+                        .label("not in the record's inputs", "기록의 입력에 없음")
+                        .to_owned(),
+                };
+                hbs_schema::human_format!(
+                    lang,
+                    "Export failed · input {} · {why}",
+                    "내보내기 실패 · 입력 {} · {why}",
+                    digest.as_str()
+                )
+            }
+            Self::Bytes(error) => hbs_schema::human_format!(
+                lang,
+                "Export failed · {}",
+                "내보내기 실패 · {}",
+                export_reason_in(lang, error)
+            ),
+            Self::Write {
+                path,
+                step,
+                detail,
+                leftover,
+            } => {
+                let step = match step {
+                    ExportStep::Compare => {
+                        lang.label("reading the file already there", "있던 파일 읽기")
+                    }
+                    ExportStep::WriteTemporary => {
+                        lang.label("writing the temporary file", "임시 파일 쓰기")
+                    }
+                    ExportStep::Replace => {
+                        lang.label("putting the file in place", "파일을 제자리에 두기")
+                    }
+                };
+                let mut text = hbs_schema::human_format!(
+                    lang,
+                    "Export failed · {} · {step} · {detail}",
+                    "내보내기 실패 · {} · {step} · {detail}",
+                    path.display()
+                );
+                if let Some((left, why)) = leftover {
+                    text.push_str(&hbs_schema::human_format!(
+                        lang,
+                        " · temporary file left · {} · {why}",
+                        " · 남은 임시 파일 · {} · {why}",
+                        left.display()
+                    ));
+                }
+                text
+            }
+        }
+    }
+}
+
+/// The export function's refusal in `lang` (its own `Display` is English only).
+fn export_reason_in(lang: hbs_schema::language::Language, error: &ExportError) -> String {
+    match error {
+        ExportError::SourceMismatch => lang
+            .label("Record source mismatch", "기록의 원천이 일치하지 않음")
+            .to_owned(),
+        ExportError::InputUnavailable { digest, detail } => hbs_schema::human_format!(
+            lang,
+            "input {} · {detail}",
+            "입력 {} · {detail}",
+            digest.as_str()
+        ),
+        ExportError::DigestMismatch { expected, actual } => hbs_schema::human_format!(
+            lang,
+            "input digest mismatch · expected {} · found {}",
+            "입력 해시 불일치 · 기대 {} · 읽음 {}",
+            expected.as_str(),
+            actual.as_str()
+        ),
+        ExportError::MissingTest { digest, line } => hbs_schema::human_format!(
+            lang,
+            "no test at {}:{line}",
+            "{}의 {line}행에 테스트 없음",
+            digest.as_str()
+        ),
+        ExportError::AmbiguousId { digest, line } => hbs_schema::human_format!(
+            lang,
+            "several test IDs at {}:{line}",
+            "{}의 {line}행에 테스트 ID가 여러 개임",
+            digest.as_str()
+        ),
+        ExportError::InvalidXmlCharacter(c) => format!("XML 1.0 · U+{:04X}", u32::from(*c)),
+    }
+}
+
+impl RunResults {
+    /// The export of this record in `format`: the bytes `hbs export <its folder>` writes, made by
+    /// `hbs_record::export` from the header, the fold and the run's input copies the read kept
+    /// (their digests were verified when they were read). A copy the record does not have is
+    /// [`ExportFailure::Input`].
+    pub fn export(&self, format: ExportFormat) -> Result<String, ExportFailure> {
+        let mut missing = None;
+        let exported =
+            hbs_record::export(self.header(), self.result(), format, |digest| {
+                match self.input_text(digest) {
+                    Ok(Some(document)) => Ok(ExportSource {
+                        digest: digest.clone(),
+                        document: (*document).clone(),
+                    }),
+                    other => {
+                        missing.get_or_insert((digest.clone(), other.err()));
+                        Err(ExportError::InputUnavailable {
+                            digest: digest.clone(),
+                            detail: String::new(),
+                        })
+                    }
+                }
+            });
+        exported.map_err(|error| match (error, missing) {
+            (ExportError::InputUnavailable { .. }, Some((digest, cause))) => {
+                ExportFailure::Input { digest, cause }
+            }
+            (error, _) => ExportFailure::Bytes(error),
+        })
+    }
+}
+
+impl Runs {
+    /// Writes the export of `results`, the record of the run folder `folder`, to `path` on the
+    /// background executor. Without `replace` a file at `path` is left as it is and the answer
+    /// is [`ExportFailure::Exists`]; with the version that answer gave, exactly that file is
+    /// replaced. A path inside `folder` is refused before anything is made.
+    pub fn export_record(
+        &self,
+        folder: Arc<Path>,
+        results: Arc<RunResults>,
+        format: ExportFormat,
+        path: Arc<Path>,
+        replace: Option<ExportVersion>,
+        cx: &Context<Self>,
+    ) -> Task<Result<(), ExportFailure>> {
+        cx.background_spawn(async move {
+            if path.starts_with(&folder) {
+                return Err(ExportFailure::InsideRecord { path, folder });
+            }
+            let bytes = results.export(format)?;
+            hbs_run_store::write_export(&path, bytes.as_bytes(), replace.as_ref()).map_err(
+                |error| match error {
+                    hbs_run_store::ExportWriteError::Exists { version } => {
+                        ExportFailure::Exists { path, version }
+                    }
+                    hbs_run_store::ExportWriteError::Write {
+                        path,
+                        step,
+                        detail,
+                        leftover,
+                    } => ExportFailure::Write {
+                        path: path.into(),
+                        step,
+                        detail,
+                        leftover,
+                    },
+                },
+            )
+        })
+    }
+}

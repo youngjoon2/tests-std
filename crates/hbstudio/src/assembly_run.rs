@@ -52,6 +52,26 @@ impl Assembly {
                 )
             });
         }
+        // [결과 보기] of a finished run brings the results panel forward (FX-RES, FR-UXB-33);
+        // the results view already shows that run's record (`runs_event`).
+        if let Some(panel) = self.run_panel() {
+            subs.push(
+                cx.subscribe(&panel, |this, _, _: &hbs_view_run::ShowResults, cx| {
+                    this.show_results_panel(cx)
+                }),
+            );
+        }
+        // A record's export opens the system path window: while a bench is connected the view
+        // first says that the make-safe key does nothing while it is open, as the assembly does
+        // before its own path windows (`assembly_bench.rs`, FX-RES).
+        if let Some(results) = self.results_view() {
+            let station = self.models.station.clone();
+            results.update(cx, |view, _| {
+                view.set_path_guard(std::rc::Rc::new(move |cx| {
+                    station.read(cx).snapshot().bench.connection.is_some()
+                }))
+            });
+        }
         if let Some(reg) = self.models.registries() {
             subs.push(
                 cx.subscribe(reg, |this, _, _: &hbs_workspace::RegistryEvent, cx| {
@@ -192,6 +212,17 @@ impl Assembly {
                 };
                 view.update(cx, |view, cx| view.show_unavailable(reason.into(), cx));
             }
+        }
+    }
+    /// Shows the results panel with the focus in it; its refusal is a notice.
+    fn show_results_panel(&mut self, cx: &mut Context<Self>) {
+        let result = self.in_main_window(cx, |shell, window, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel(crate::PANEL_RESULTS, true, window, cx)
+            })
+        });
+        if let Some(Err(e)) = result {
+            self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
     fn show_run_panel(&mut self, cx: &mut Context<Self>) {

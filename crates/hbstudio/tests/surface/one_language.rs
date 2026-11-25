@@ -957,7 +957,7 @@ fn the_screen_crates_show_no_text_in_korean_only() {
 /// The places of the third rule whose value is the operating system's, the standard library's
 /// or gpui's text, which the screen shows as it is (`ux.md` 1: "시스템의 글"), or the kit's
 /// own words already made in the window's language, as `(file, text as listed, reason)`.
-const SYSTEM_TEXT: [(&str, &str, &str); 22] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 25] = [
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1022,6 +1022,21 @@ const SYSTEM_TEXT: [(&str, &str, &str); 22] = [
         "hbs_view_command/src/author.rs",
         "e.to_string()",
         "the kit's render failure, made in the window's language",
+    ),
+    (
+        "hbs_view_results/src/view/export.rs",
+        "error.to_string()",
+        "gpui's path window error (FX-RES, the export's file)",
+    ),
+    (
+        "hbs_view_results/src/view/export.rs",
+        "\"Export failed · system path dialog · {error}\"",
+        "gpui's path window error (FX-RES, the export's file)",
+    ),
+    (
+        "hbs_view_results/src/view/export.rs",
+        "\"내보내기 실패 · 시스템 경로 창 · {error}\"",
+        "gpui's path window error (FX-RES, the export's file)",
     ),
     (
         "hbs_workspace/src/bench_setup.rs",

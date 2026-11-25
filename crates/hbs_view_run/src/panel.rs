@@ -26,7 +26,11 @@ pub struct RunPanel {
     /// The facts of the finished run's record beside its status (judgment D-1), made from
     /// `end_basis` when the outcome or the language changes, never while drawing.
     end_facts: Arc<[(SharedString, Icon)]>,
+    /// The verdicts of the finished run's record counted (FX-RES), made with `end_facts`.
+    end_summary: Option<(SharedString, Icon)>,
     end_basis: Option<(Arc<hbs_runs::RunOutcome>, hbs_ui::UiLanguage)>,
+    /// The focus of [결과 보기] (FX-RES).
+    results_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_panel(
@@ -96,7 +100,9 @@ pub fn create_run_panel(
             positions: Arc::from([]),
             rounds: None,
             end_facts: Arc::from([]),
+            end_summary: None,
             end_basis: None,
+            results_focus: focus_handle(tab_index + 9, cx),
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -138,6 +144,12 @@ impl RunPanel {
     /// hold. Empty while the run is not finished or has no record.
     pub fn end_facts(&self) -> Arc<[(SharedString, Icon)]> {
         self.end_facts.clone()
+    }
+    /// The verdicts of the finished run's tests counted, with its icon, the line under its
+    /// status (FX-RES, judgment 97 1; FR-UXB-33): `판정 · 통과 2 · 실패 1`. `결과 · <why>` when the
+    /// run has no record; `None` while the run is not finished and for a record without tests.
+    pub fn end_summary(&self) -> Option<(SharedString, Icon)> {
+        self.end_summary.clone()
     }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
@@ -225,11 +237,13 @@ impl RunPanel {
                 });
                 if !made {
                     self.end_facts = crate::end_facts::lines(lang, &outcome);
+                    self.end_summary = crate::end_facts::summary(lang, &outcome);
                     self.end_basis = Some((outcome, lang));
                 }
             }
             None => {
                 self.end_facts = Arc::from([]);
+                self.end_summary = None;
                 self.end_basis = None;
             }
         }
@@ -504,6 +518,11 @@ impl EventEmitter<RunPanelEvent> for RunPanel {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RevealReview;
 impl EventEmitter<RevealReview> for RunPanel {}
+/// [결과 보기] of a finished run was pressed: the host brings the results panel forward with
+/// the focus in it (FX-RES, FR-UXB-33). The results view shows the finished run's record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShowResults;
+impl EventEmitter<ShowResults> for RunPanel {}
 impl Focusable for RunPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus[0].clone()
@@ -532,6 +551,13 @@ impl Render for RunPanel {
                 self.frame.rerun.as_ref(),
             ),
         ];
+        // A finished run's results are one press away (FX-RES, FR-UXB-33): the host brings the
+        // results panel forward, which shows that run's record.
+        let ended = self
+            .snapshot
+            .current
+            .as_deref()
+            .is_some_and(|run| run.phase == Phase::Ended);
         for (i, (label, state)) in cells.into_iter().enumerate() {
             let this = cx.weak_entity();
             let drawn = self
@@ -566,6 +592,20 @@ impl Render for RunPanel {
                             v.notice(crate::words(|lang| e.text(lang)), cx);
                         }
                     });
+                }),
+            );
+        }
+        if ended {
+            let this = cx.weak_entity();
+            toolbar = toolbar.child(
+                Button::new(
+                    "run-results",
+                    lang.label("Show results", "결과 보기"),
+                    &self.results_focus,
+                    self.appearance.clone(),
+                )
+                .on_activate(move |_, cx| {
+                    let _ = this.update(cx, |_, cx| cx.emit(ShowResults));
                 }),
             );
         }
@@ -618,6 +658,11 @@ impl Render for RunPanel {
                 icon,
                 &self.appearance,
             ))
+            .children(
+                self.end_summary
+                    .iter()
+                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
+            )
             .children(
                 self.end_facts
                     .iter()

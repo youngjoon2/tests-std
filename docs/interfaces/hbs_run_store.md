@@ -51,6 +51,22 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 
 - 오류 열거에는 `Display`가 없다. 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다.
 
+### 2.1 FX-RES · 내보낸 기록의 파일 (판정 97 2)
+
+```rust
+pub struct ExportVersion(/* 비공개: 있던 파일의 모든 바이트의 판 */);
+pub enum ExportStep { Compare, WriteTemporary, Replace }                                        // + Copy
+pub enum ExportWriteError { Exists { version: ExportVersion },
+    Write { path: PathBuf, step: ExportStep, detail: String, leftover: Option<(PathBuf, String)> } }
+pub fn write_export(path: &Path, bytes: &[u8], replace: Option<&ExportVersion>) -> Result<(), ExportWriteError>;
+```
+
+- 결과 화면이 내보낸 기록(바이트는 호출자의 `hbs_record::export`)을 사람이 고른 파일에 쓴다. 한 번의 원자적 저장이다(`hbs_files::save_file`: 이름 곁의 임시 파일에 쓰고 동기화한 뒤 자리에 둔다).
+- `replace`가 없으면 자리에 있는 파일을 건드리지 않는다: 답은 `Exists`와 그 파일의 판이다. 사람이 바꾸기로 한 판을 주면 그 바이트의 파일만 바꾼다. 그 사이 바뀐 파일은 다시 `Exists`(새 판)다. 본 파일이 없어졌으면 바꿀 파일이 없으므로 새로 쓴다.
+- 실패는 경로, 단계(있던 파일 비교, 임시 파일 쓰기, 자리에 두기), 시스템의 글, 지우지 못한 임시 파일이다. 폴더는 있어야 한다.
+- 실행 폴더와 입력 저장소는 건드리지 않는다. 실행 폴더 안의 자리는 모델(`hbs_runs`)이 거절한다.
+- 시험: `tests/export_file/`.
+
 ## 3. 폴더 (OD-11)
 
 ```

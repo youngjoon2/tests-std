@@ -7,8 +7,27 @@ use hbs_text::{LineLink, compare_lines};
 use hbs_workspace::{Breakpoints, DocumentSnapshot};
 use std::collections::HashSet;
 
-fn actions(lang: hbs_ui::UiLanguage) -> [(RecordAction, &'static str, &'static str); 5] {
+/// A move of the record walk: one of the walk's commands, one step back, or back to the
+/// record's start (FX-RES).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Walk {
+    Advance(DebugCommand),
+    Back,
+    Start,
+}
+
+fn actions(lang: hbs_ui::UiLanguage) -> [(RecordAction, &'static str, &'static str); 7] {
     [
+        (
+            RecordAction::Start,
+            "record-start",
+            lang.label("Go to start", "처음으로"),
+        ),
+        (
+            RecordAction::StepBack,
+            "record-back",
+            lang.label("Step Back", "한 걸음 뒤로"),
+        ),
         (
             RecordAction::Continue,
             "record-continue",
@@ -146,6 +165,16 @@ impl ResultsView {
         cmd: DebugCommand,
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
+        self.walk_record(Walk::Advance(cmd), cx)
+    }
+    /// Moves this view's record walk on the background executor (a move can read the rest of
+    /// the record). A walk only reads the record: nothing is sent to the engine or a device, and
+    /// a point the walk comes back to shows what it showed before (FX-RES, judgment 97 5).
+    pub(super) fn walk_record(
+        &mut self,
+        step: Walk,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ResultsViewError> {
         let lang = self.language;
         let unavailable = |s: &str| ResultsViewError::Unavailable(s.into());
         if self.moving {
@@ -169,12 +198,19 @@ impl ResultsView {
         let aliases = self.aliases.clone();
         let g = self.generation;
         let task = cx.background_spawn(async move {
-            let marks = if cmd == DebugCommand::Stop {
-                HashSet::new()
-            } else {
-                marks(lang, &walk, &record, &documents, &aliases)?
+            let moved = match step {
+                Walk::Advance(cmd) => {
+                    let marks = if cmd == DebugCommand::Stop {
+                        HashSet::new()
+                    } else {
+                        marks(lang, &walk, &record, &documents, &aliases)?
+                    };
+                    walk.advance(cmd, &marks).map(|_| ())
+                }
+                Walk::Back => walk.step_back().map(|_| ()),
+                Walk::Start => walk.to_start().map(|_| ()),
             };
-            walk.advance(cmd, &marks).map_err(|e| {
+            moved.map_err(|e| {
                 match e {
                     RecordedLimit::Incomplete => {
                         lang.label("Incomplete record", crate::RECORD_INCOMPLETE)
@@ -183,6 +219,7 @@ impl ResultsView {
                         lang.label("No running target", "실행 중인 대상 없음")
                     }
                     RecordedLimit::End => lang.label("End of record", "기록 끝"),
+                    RecordedLimit::Start => super::actions::AT_START.text(lang),
                 }
                 .to_owned()
             })?;
@@ -259,40 +296,28 @@ impl ResultsView {
         });
         Ok(())
     }
-    pub(super) fn record_toolbar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    /// The record walk's buttons, when the record has a walk: they go in the view's one row of
+    /// buttons (FX-RES), so that the rows keep their place.
+    pub(super) fn walk_buttons(&self, cx: &mut Context<Self>) -> Vec<hbs_ui::Button> {
         let lang = self.language;
-        self.frame.position.as_ref()?;
-        let generation = self.generation;
-        let mut controls = div().flex().flex_wrap();
+        if self.frame.position.is_none() {
+            return Vec::new();
+        }
         let source = (
             RecordAction::SourceLine,
             "record-source",
             lang.label("Source line", "원본 줄"),
         );
         // A button that cannot act now is drawn off with why; a press says it (FR-GAP-17).
-        for (i, (action, id, label)) in actions(lang).into_iter().chain([source]).enumerate() {
-            let view = cx.weak_entity();
-            controls = controls.child(
-                hbs_ui::Button::new(id, label, &self.actions[i], self.appearance.clone())
-                    .unavailable(self.button_reason(action))
-                    .on_activate(move |_, cx| {
-                        let _ = view.update(cx, |v, cx| {
-                            if v.generation == generation
-                                && let Err(e) = v.perform(action, cx)
-                            {
-                                v.notice(e.text_in(v.language), cx);
-                            }
-                        });
-                    }),
-            );
-        }
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .children(self.position_label.clone())
-                .child(controls)
-                .into_any_element(),
-        )
+        actions(lang)
+            .into_iter()
+            .chain([source])
+            .map(|(action, id, label)| self.action_button(action, id, label, cx))
+            .collect()
+    }
+    /// Where the record walk stands, under the buttons.
+    pub(super) fn position_line(&self) -> Option<gpui::SharedString> {
+        self.frame.position.as_ref()?;
+        self.position_label.clone()
     }
 }

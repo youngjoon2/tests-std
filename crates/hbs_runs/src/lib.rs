@@ -1,11 +1,15 @@
 //! Contracts 36–37. A selected run, its recorded evidence and its history.
 mod control;
 pub mod debug;
+mod export;
 mod load;
 mod removal;
 pub mod reviewed_input;
+mod summary;
 pub mod time_text;
-pub use removal::SelectedRemoval;
+pub use export::{ExportFailure, ExportFormat, ExportStep, ExportVersion};
+pub use removal::{SelectedRemoval, SelectedRemovals};
+pub use summary::{VerdictCount, verdict_counts_in, verdict_text_in};
 mod result;
 pub use result::*;
 #[cfg(feature = "fixtures")]
@@ -284,11 +288,19 @@ pub struct RunsSnapshot {
     pub last: Option<Arc<RunRequest>>,
     pub history: HistoryState,
 }
+/// Each record of one confirmation of several with its answer, in the confirmation's order
+/// ([`RunsEvent::RemovalsFinished`]).
+pub type RemovalAnswers = Arc<[(Arc<Path>, Result<(), RunError>)]>;
 #[derive(Clone, Debug)]
 pub enum RunsEvent {
     RemovalFinished {
         folder: Arc<Path>,
         result: Result<(), RunError>,
+    },
+    /// The answers of one confirmation of several records' deletion ([`Runs::confirm_removals`],
+    /// FX-RES), each folder with its own, in the order of the confirmation.
+    RemovalsFinished {
+        results: RemovalAnswers,
     },
     ControlError {
         id: RunId,

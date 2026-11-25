@@ -117,6 +117,12 @@ pub struct ResultsFrame {
     pub shown: Option<Arc<ShownRecord>>,
     pub rows_built: Option<usize>,
     pub message: Option<SharedString>,
+    /// Only the failures of the record are shown (FX-RES, [`RecordAction::FailuresOnly`]).
+    pub failures_only: bool,
+    /// The run folders of the history rows a person marked (FX-RES), in history order.
+    pub marked: Arc<[Arc<Path>]>,
+    /// The line that counts the marked records and their size; `None` without marks.
+    pub marks: Option<SharedString>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsViewError {
@@ -145,10 +151,19 @@ impl ResultsViewError {
 pub enum ResultsEvent {
     Notice(SharedString),
 }
+/// Whether a system path window would leave the make-safe key without effect now, as the host
+/// knows it (a bench is connected): the view then asks first, as the host does before its own
+/// path windows (FX-RES; `hbstudio.md`). The host gives it ([`ResultsView::set_path_guard`]).
+pub type PathGuard = std::rc::Rc<dyn Fn(&gpui::App) -> bool>;
 /// What the results view does from its buttons, for the palette's commands (FR-GAP-17): delete
 /// the selected record, and the record walk's [계속], Step Over, Step In, Step Out, [기록 끝으로]
 /// and [원본 줄]. [`ResultsView::action_reason`] says why one cannot run now, the same reason its
 /// button is drawn off with; [`ResultsView::perform`] does what the button does.
+///
+/// FX-RES (judgment 97) adds the walk's [처음으로] (`Start`) and [한 걸음 뒤로] (`StepBack`),
+/// [실패만 보기] (`FailuresOnly`, on and off), [이전 실패] and [다음 실패], and the export of the
+/// selected record as JUnit XML or CSV. `Remove` deletes the marked history records when rows
+/// are marked, else the selected record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordAction {
     Remove,
@@ -158,9 +173,16 @@ pub enum RecordAction {
     StepOut,
     End,
     SourceLine,
+    Start,
+    StepBack,
+    FailuresOnly,
+    PreviousFailure,
+    NextFailure,
+    ExportJunit,
+    ExportCsv,
 }
 impl RecordAction {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 14] = [
         Self::Remove,
         Self::Continue,
         Self::StepOver,
@@ -168,8 +190,19 @@ impl RecordAction {
         Self::StepOut,
         Self::End,
         Self::SourceLine,
+        Self::Start,
+        Self::StepBack,
+        Self::FailuresOnly,
+        Self::PreviousFailure,
+        Self::NextFailure,
+        Self::ExportJunit,
+        Self::ExportCsv,
     ];
 }
+/// A question the view asks in the host's overlay, answered with
+/// [`ResultsView::removal_answer`]: the deletion of the selected record or of the marked
+/// records, and for an export the system path window's warning and the replacement of a file
+/// already at the chosen path (FX-RES).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemovalPrompt {
     pub id: SharedString,

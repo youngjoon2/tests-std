@@ -21,6 +21,7 @@ use hbs_ui::{
 };
 use std::rc::Rc;
 
+mod fx_res;
 mod fx_ui1b;
 
 struct Fixture {

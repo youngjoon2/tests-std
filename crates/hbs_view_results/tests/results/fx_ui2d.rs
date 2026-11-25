@@ -266,7 +266,11 @@ fn the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do(
     draw(&mut v);
     let reasons = |v: &mut VisualTestContext| {
         v.update(|_, cx| {
-            RecordAction::ALL.map(|a| view.read(cx).action_reason(a).map(|r| r.korean))
+            // The seven of FX-UI2d; FX-RES's are its own tests' (`fx_res.rs`).
+            RecordAction::ALL[..7]
+                .iter()
+                .map(|a| view.read(cx).action_reason(*a).map(|r| r.korean))
+                .collect::<Vec<_>>()
         })
     };
     assert_eq!(reasons(&mut v), [Some("고른 기록 없음"); 7]);

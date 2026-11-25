@@ -18,6 +18,19 @@ pub const STOPPED_RECORD: &str = include_str!("stopped.run.jsonl");
 /// `20260101T000000Z-00000002`.
 pub const SECOND_STOP_RECORD: &str = include_str!("second-stop.run.jsonl");
 
+/// A hand record of version 2 whose export is the hand references of FX-STOP,
+/// `fixtures/s7/stop/first-stop.csv` and `first-stop.xml` (FX-RES, the screen's export): the
+/// first stop cut `Power on draws nominal current` (line 3 of `fixtures/s7/stop/two.hbt`) before
+/// any verdict line, and `Output is off between tests` (line 14) did not run. The test file's
+/// path is absolute, so the export names it by its digest. The run is `00000001` started
+/// `20260101T000000Z`.
+pub const FIRST_STOP_RECORD: &str = include_str!("first-stop.run.jsonl");
+/// The test file of [`FIRST_STOP_RECORD`], and the name of its copy in the record folder's
+/// `inputs` (the hex digits of its digest).
+pub const FIRST_STOP_INPUT: &[u8] = include_bytes!("../../../../fixtures/s7/stop/two.hbt");
+pub const FIRST_STOP_INPUT_NAME: &str =
+    "51c3ecdd2fe2ca552b6ebd23b6eb034f82830b66e175d4368aefea8517b858d0";
+
 /// The record in `folder` read as `Runs::open_record` reads it, on this thread.
 pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
     crate::load::record(folder)
@@ -201,6 +214,20 @@ pub fn ended() -> RunsSnapshot {
     )
 }
 /// A run a person stopped and that ended with `results` read from its record folder `folder`.
+/// A run that ended by itself with the record `results` read from `folder` (`EndCause::Finished`,
+/// the exit code the fold gives).
+pub fn finished(folder: &Path, results: Arc<RunResults>) -> RunsSnapshot {
+    from_view(view(
+        Phase::Ended,
+        vec![],
+        Some(folder),
+        Some(RunOutcome {
+            cause: EndCause::Finished,
+            exit: Some(hbs_record::exit_code(results.result())),
+            results: Ok(results),
+        }),
+    ))
+}
 pub fn stopped(folder: &Path, results: Arc<RunResults>) -> RunsSnapshot {
     let mut ended = view(
         Phase::Ended,
