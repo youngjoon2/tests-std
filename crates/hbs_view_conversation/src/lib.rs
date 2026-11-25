@@ -584,6 +584,9 @@ fn card_lines(language: hbs_ui::UiLanguage, card: &hbs_assist::PermissionCard) -
 }
 /// The debug selector of the history region, for windowless tests of what is drawn in it.
 pub const HISTORY_SELECTOR: &str = "conversation-history";
+/// The fewest rows of the history the panel keeps when its region is low ([출발점], FX-UI3): the
+/// history takes the region's height the other rows leave, and this many rows at least.
+pub const HISTORY_ROWS_MIN: usize = 3;
 /// The debug selector of the chosen history row (FR-UXB-13), for windowless tests.
 pub const HISTORY_CHOSEN_SELECTOR: &str = "conversation-history-chosen";
 /// Words drawn and recorded in the frame, with the kit's text selector for their bounds.
@@ -687,7 +690,9 @@ impl Render for ConversationPanel {
         let frame = self.frame(cx);
         self.painted = Default::default();
         let style = self.appearance.read(cx).snapshot();
-        let mut ui = div().flex().flex_col();
+        // The panel fills its region: the history takes the height the other rows leave
+        // (FX-UI3, FR judgment 96 on the FX-AI request 2).
+        let mut ui = div().size_full().flex().flex_col();
         match &frame.phase {
             Phase::Closed | Phase::Unavailable(_) => {
                 if matches!(frame.phase, Phase::Closed) {
@@ -875,8 +880,12 @@ impl Render for ConversationPanel {
                         .debug_selector(|| HISTORY_SELECTOR.into())
                         .track_focus(&self.history_focus)
                         .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
-                        .h(gpui::px(320.))
-                        .min_h_0()
+                        // The rest of the region's height, not a fixed one (FX-UI3; it was 320
+                        // px, more than the auxiliary region's default height of 12rem), and
+                        // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
+                        // rows that fit are built.
+                        .flex_1()
+                        .min_h(row_height * HISTORY_ROWS_MIN as f32)
                         .child(
                             uniform_list(
                                 "conversation-history",
@@ -946,13 +955,16 @@ impl Render for ConversationPanel {
                             .size_full(),
                         ),
                 );
+                // Under the history, the rows that keep their own height: the history alone
+                // takes what the region leaves (FX-UI3).
+                let mut rest = div().flex_none().flex().flex_col();
                 let config_reason=if !matches!(frame.phase,Phase::Ready(_)) {
                     Some(language.label("a turn is in progress","턴 진행 중"))
                 } else if !frame.config.as_deref().unwrap_or(&[]).iter().any(|o| matches!(&o.control,hbs_assist::acp::ConfigControl::Select{choices,..} if !choices.is_empty())) {
                     Some(language.label("no session choices were advertised","제공된 세션 선택지가 없음"))
                 } else {None};
                 let view = cx.weak_entity();
-                ui = ui.child(
+                rest = rest.child(
                     Button::new(
                         "session-options",
                         language.label("Session options", "세션 선택지"),
@@ -965,10 +977,10 @@ impl Render for ConversationPanel {
                     }),
                 );
                 if let Some(reason) = config_reason {
-                    ui = ui.child(unavailable(language, reason));
+                    rest = rest.child(unavailable(language, reason));
                 }
                 if let Some(options) = &self.options {
-                    ui = ui.child(options.picker.clone());
+                    rest = rest.child(options.picker.clone());
                 }
                 let controls = [
                     (
@@ -986,7 +998,7 @@ impl Render for ConversationPanel {
                 ];
                 for (i, title, action, enabled) in controls {
                     let weak = cx.weak_entity();
-                    ui = ui.child(
+                    rest = rest.child(
                         Button::new(
                             ("conversation-control", i),
                             title,
@@ -999,7 +1011,7 @@ impl Render for ConversationPanel {
                         }),
                     );
                     if !enabled {
-                        ui = ui.child(unavailable(
+                        rest = rest.child(unavailable(
                             language,
                             language.label("a turn is in progress", "턴 진행 중"),
                         ));
@@ -1008,7 +1020,7 @@ impl Render for ConversationPanel {
                 let chips = self.chips.clone();
                 if !chips.is_empty() {
                     let painted = self.painted.clone();
-                    ui = ui.child(
+                    rest = rest.child(
                         uniform_list("attached-copies", chips.len(), move |range, _, _| {
                             range
                                 .map(|i| {
@@ -1060,7 +1072,7 @@ impl Render for ConversationPanel {
                     );
                 }
                 if let Some(p) = &self.attachment_picker {
-                    ui = ui.child(p.picker.clone());
+                    rest = rest.child(p.picker.clone());
                 }
                 // The change summary bar right above the input (ux 8.1): once a turn left
                 // proposed changes, what they change and the way to their review.
@@ -1071,7 +1083,7 @@ impl Render for ConversationPanel {
                     .filter(|(basis, _)| Arc::ptr_eq(basis, &review))
                 {
                     let weak = cx.weak_entity();
-                    ui = ui.child(
+                    rest = rest.child(
                         div()
                             .flex()
                             .items_center()
@@ -1091,9 +1103,9 @@ impl Render for ConversationPanel {
                             ),
                     );
                 }
-                ui = ui.child(self.input.clone());
-                ui =
-                    ui.child(self.painted.label(frame.usage.clone().unwrap_or_else(|| {
+                rest = rest.child(self.input.clone());
+                rest =
+                    rest.child(self.painted.label(frame.usage.clone().unwrap_or_else(|| {
                         word(language, hbs_assist::StatusWord::Unknown).into()
                     })));
                 if matches!(frame.phase, Phase::Prompt(_) | Phase::Cancelling(_)) {
@@ -1104,7 +1116,7 @@ impl Render for ConversationPanel {
                     } else {
                         language.label("Stop", "정지")
                     };
-                    ui = ui.child(
+                    rest = rest.child(
                         Button::new(
                             "cancel-turn",
                             label,
@@ -1118,12 +1130,13 @@ impl Render for ConversationPanel {
                         }),
                     );
                     if cancelling {
-                        ui = ui.child(unavailable(
+                        rest = rest.child(unavailable(
                             language,
                             language.label("cancellation already requested", "이미 취소를 요청함"),
                         ));
                     }
                 }
+                ui = ui.child(rest);
             }
         }
         focus_scope("conversation", &self.focus, style)

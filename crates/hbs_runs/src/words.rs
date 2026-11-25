@@ -4,7 +4,7 @@
 //! words of `hbs run`'s result lines (`hbs_cli.md` 7.2, 7.5, 7.6) and of ux 3; the screens keep
 //! no copy of them. A value this version has no words for keeps its spelling, marked unknown
 //! (`이 버전이 모르는 값 <철자>`): it is shown, never dropped.
-use hbs_record::{LetSource, NotRunReason, StopKind};
+use hbs_record::{LetSource, NotRunReason, StopKind, TestResult};
 use hbs_schema::language::{Language, StatusWord as W};
 use hbs_schema::{
     InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S, Verdict, VerdictKind,
@@ -84,10 +84,12 @@ pub fn stop_text_in(lang: Language, kind: StopKind) -> &'static str {
     }
 }
 
-/// Why a selected test did not run: the end of the run that came before it (`hbs_cli.md` 7.6,
-/// FX-ENG4). The words are reason labels, not state words. A reason this version has no words
-/// for keeps its record spelling, marked unknown: the table may grow with the record's
-/// (`NotRunReason` is `#[non_exhaustive]`), and a new one is shown, not dropped.
+/// The word of an end of the run (`hbs_cli.md` 7.6, FX-ENG4): why a selected test did not run,
+/// the reason of a test an end without a line of its own cut (`중단(<끝>)`, FX-END), and the
+/// name of that end's own line (`RunResult::ends`, the `run_end` lines; FX-UI3). The words are
+/// reason labels, not state words. A reason this version has no words for keeps its record
+/// spelling, marked unknown: the table may grow with the record's (`NotRunReason` is
+/// `#[non_exhaustive]`), and a new one is shown, not dropped.
 pub fn not_run_text_in(lang: Language, reason: NotRunReason) -> String {
     match reason {
         NotRunReason::Stopped => stop_text_in(lang, StopKind::Stop),
@@ -115,6 +117,27 @@ pub fn aborted_by_stop_in(lang: Language, kind: StopKind) -> String {
         verdict_word_in(lang, VerdictKind::Aborted),
         stop_text_in(lang, kind),
     )
+}
+
+/// The verdict words of a test an end of the run aborted (FX-UI3; FR judgment 96 on the FX-END
+/// request 2), the fact `hbs run`'s result line says (`hbs_cli.md` 7.7): a person's stop by its
+/// kind (`중단(정지)`, `중단(두 번째 정지)`, [`TestResult::stopped`]), an end without a line of
+/// its own by its word (`중단(안전 상태로)`, [`TestResult::cut_by`]). `None` when `test` is not
+/// aborted or no end the record names cut it: its verdict is then `중단` alone.
+pub fn aborted_by_end_in(lang: Language, test: &TestResult) -> Option<String> {
+    if test.verdict != Verdict::Aborted {
+        return None;
+    }
+    let reason = match (test.cut_by, test.stopped) {
+        (Some(NotRunReason::Stopped) | None, Some(kind)) => stop_text_in(lang, kind).to_owned(),
+        (Some(end), _) => not_run_text_in(lang, end),
+        (None, None) => return None,
+    };
+    Some(with_reason(
+        lang,
+        verdict_word_in(lang, VerdictKind::Aborted),
+        &reason,
+    ))
 }
 
 /// The verdict words of a selected test the run's end left unrun: `미평가(정지)`,
@@ -157,17 +180,51 @@ pub fn let_source_text_in(lang: Language, source: &LetSource) -> String {
 /// A refusal of preflight by the kind's spelling in the record (`PreflightRefusal::kind`,
 /// `hbs_plan::PreflightKind::as_str`), in ux 3's fixed words with the spelling beside them
 /// (FX-DOC1 6e): `시뮬레이션할 수 없음 · cannot-simulate`, `DUT 모델 없음 · dut-model-missing`,
-/// `허용 안 됨 · driver-not-enabled`. A spelling ux 3 has no word for is
-/// `이 버전이 모르는 값 <철자>` (the lead's judgment 4 of FX-UI2e): no word is made up for it.
+/// `허용 안 됨 · driver-not-enabled`. A spelling this version writes that ux 3 has no word for
+/// ([`PREFLIGHT_SPELLINGS_WITHOUT_A_WORD`], e.g. `image-missing`) is its spelling alone, as `hbs
+/// run`'s line writes it (`hbs_cli.md` 20.9; FX-UI3, FR judgment 96 on the FX-CLI5 request 4):
+/// no word is made up for it. Only a spelling this version does not know is
+/// `이 버전이 모르는 값 <철자>`.
 pub fn preflight_refusal_text_in(lang: Language, kind: &str) -> String {
     let word = match kind {
         "cannot-simulate" => W::CannotSimulate,
         "dut-model-missing" => W::NoDutModel,
         "driver-not-enabled" => W::NotPermitted,
+        known if PREFLIGHT_SPELLINGS_WITHOUT_A_WORD.contains(&known) => return known.to_owned(),
         other => return unknown(lang, other),
     };
     format!("{} · {kind}", word.text(lang))
 }
+
+/// The spellings of the refusals of preflight this version writes in a record's `refused` line
+/// that ux 3 has no fixed word for (FX-UI3): the kinds of `hbs_plan::PreflightKind` but the
+/// three [`preflight_refusal_text_in`] gives a word, the engine's refusals of the safe order
+/// (`hbs_engine.md` 17.9), and the refusals of an unattended bench run before it opens a device
+/// (`hbs_cli`'s `bench/execute.rs`). Written by hand; `hbstudio`'s test
+/// `fx_ui3::words::every_preflight_kind_is_known_to_the_results_screen` holds it against
+/// `PreflightKind`.
+pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20] = [
+    "image-missing",
+    "image-unreadable",
+    "image-digest-mismatch",
+    "image-outside-regions",
+    "image-no-segments",
+    "identify-unbound",
+    "role-not-wired",
+    "driver-type-mismatch",
+    "group-not-offered",
+    "verification-unavailable",
+    "code-host-unavailable",
+    "test-name-ambiguous",
+    "model-role-unknown",
+    "model-name-unknown",
+    "safe_order_incomplete",
+    "safe_order_interleaved",
+    "pack-not-allowed",
+    "no-bench-devices",
+    "device-configuration",
+    "permit-missing",
+];
 
 #[cfg(test)]
 #[path = "../tests/results/words.rs"]

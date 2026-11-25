@@ -23,10 +23,13 @@
 //!   saved run inputs, the completion and the form of the farther layers, the chain's findings
 //!   on a profile document, a listed profile's reason in both languages, the structural editor
 //!   (package FX-GEN-W2).
+//! - `fx_ui3`: the finding of a profile document whose chain cannot be resolved, with its cause
+//!   (package FX-UI3).
 
 mod beside;
 mod complete;
 mod fx_gen_w2;
+mod fx_ui3;
 mod layers;
 mod multi_profile;
 mod packs;

@@ -74,26 +74,97 @@ pub(super) fn effect(
     }
 }
 
+/// The class the guard takes a manual call of a verb declared `declared` as, on a bench (design
+/// 3; FX-UI3, FR judgment 96 on the FX-MON request 2): a verb of a type whose pack is not a
+/// product pack is taken as `energize` while armed, unless its class already puts power on,
+/// cannot be undone or cannot be checked (`energize`, `destructive`, `unguarded`). The rule of
+/// the engine's guard for a manual request (`hbs_engine` `guard::bench_effect` with the
+/// untrusted flag `!product_type`, `manual.rs`); `hbstudio`'s test
+/// `fx_ui3::monitor::the_guard_class_is_the_engines_bench_effect` holds the two together.
+pub fn guard_effect(declared: EffectClass, product_type: bool) -> EffectClass {
+    let puts_power = matches!(
+        declared,
+        EffectClass::Energize | EffectClass::Unguarded | EffectClass::Destructive
+    );
+    if !product_type && !puts_power {
+        EffectClass::Energize
+    } else {
+        declared
+    }
+}
+
+/// Whether the type `ty` comes from a product pack, as the engine's guard asks the registry
+/// (`Registry::pack_of_type`, `PackState::Product`): a type no pack of the registry has is not.
+pub(super) fn product_type(reg: &RegistrySnapshot, ty: &DeviceType) -> bool {
+    reg.registry
+        .pack_of_type(&ty.id)
+        .is_some_and(|pack| pack.state == hbs_catalog::PackState::Product)
+}
+
+/// The effect class of what the form would send: the class the type declares (`None`: not
+/// known), and the class the guard takes it as when that is another (FX-UI3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Effect {
+    pub declared: Option<EffectClass>,
+    pub guard: Option<EffectClass>,
+}
+
+impl Effect {
+    /// The class of a verb declared `declared` on a type of a product pack or not.
+    pub(super) fn of_verb(declared: Option<EffectClass>, product_type: bool) -> Effect {
+        Effect {
+            declared,
+            guard: declared
+                .map(|class| guard_effect(class, product_type))
+                .filter(|guard| Some(*guard) != declared),
+        }
+    }
+
+    /// The class of a read: `observe`, which the guard does not raise.
+    pub(super) fn read() -> Effect {
+        Effect {
+            declared: Some(EffectClass::Observe),
+            guard: None,
+        }
+    }
+
+    /// The class the call would have: the guard's when it raises the declared one.
+    pub(super) fn applied(self) -> Option<EffectClass> {
+        self.guard.or(self.declared)
+    }
+}
+
 /// The words of an effect class: the design's spelling (`energize`), or the fixed word
-/// `알 수 없음` / `Unknown` when it is not known.
-pub(super) fn effect_words(lang: UiLanguage, effect: Option<EffectClass>) -> &'static str {
-    match effect {
+/// `알 수 없음` / `Unknown` when it is not known; the guard's class beside it when the guard
+/// raises it: `setpoint · 가드 energize` / `setpoint · Guard energize` (FX-UI3).
+pub(super) fn effect_words(lang: UiLanguage, effect: Effect) -> String {
+    let declared = match effect.declared {
         Some(class) => class.as_str(),
         None => StatusWord::Unknown.label_with(lang.labels()),
+    };
+    match effect.guard {
+        Some(guard) => hbs_ui::ui_format!(
+            lang,
+            "{declared} · Guard {}",
+            "{declared} · 가드 {}",
+            guard.as_str()
+        ),
+        None => declared.to_owned(),
     }
 }
 
 /// `Effect class · <words>` / `효과 등급 · <words>`.
-pub(super) fn effect_label(lang: UiLanguage, effect: Option<EffectClass>) -> String {
+pub(super) fn effect_label(lang: UiLanguage, effect: Effect) -> String {
     let words = effect_words(lang, effect);
     hbs_ui::ui_format!(lang, "Effect class · {words}", "효과 등급 · {words}")
 }
 
 /// Whether the class is shown as a warning before sending: a class that puts power on, cannot be
-/// undone or cannot be checked, and a class that is not known.
-pub(super) fn effect_warns(effect: Option<EffectClass>) -> bool {
+/// undone or cannot be checked, and a class that is not known. The class the call would have is
+/// the guard's when it raises the declared one (FX-UI3).
+pub(super) fn effect_warns(effect: Effect) -> bool {
     matches!(
-        effect,
+        effect.applied(),
         None | Some(EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded)
     )
 }
@@ -132,12 +203,14 @@ pub(super) fn roles(lang: UiLanguage, obs: &BenchObservation) -> Vec<Offer> {
 
 /// The members of `ty` the form can send for `kind`, each with its effect class: the level
 /// readings that are not derived (`observe`, the class of every read call, `hbs_engine.md`
-/// 16.11), or the verbs (the class the type declares for the role's safe word `safe`).
+/// 16.11), or the verbs (the class the type declares for the role's safe word `safe`, and the
+/// guard's beside it when it raises it for a type of no product pack, `product_type`).
 pub(super) fn members(
     lang: UiLanguage,
     kind: ManualKind,
     ty: &DeviceType,
     safe: Option<&Option<Name>>,
+    product_type: bool,
 ) -> Vec<Offer> {
     match kind {
         ManualKind::Read => ty
@@ -146,7 +219,7 @@ pub(super) fn members(
             .filter(|r| r.class == ReadingClass::Level && r.derived.is_none())
             .map(|r| Offer {
                 name: r.name.as_str().to_owned().into(),
-                detail: Some(effect_label(lang, Some(EffectClass::Observe)).into()),
+                detail: Some(effect_label(lang, Effect::read()).into()),
             })
             .collect(),
         ManualKind::Invoke => ty
@@ -154,7 +227,9 @@ pub(super) fn members(
             .iter()
             .map(|v| Offer {
                 name: v.name.as_str().to_owned().into(),
-                detail: Some(effect_label(lang, effect(ty, v, safe)).into()),
+                detail: Some(
+                    effect_label(lang, Effect::of_verb(effect(ty, v, safe), product_type)).into(),
+                ),
             })
             .collect(),
     }

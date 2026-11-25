@@ -15,7 +15,7 @@
 //! check runs on the background executor; a new request or another folder ends the one that
 //! runs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,6 +87,26 @@ pub enum FileCheck {
     NotRead(OpenError),
 }
 
+/// Why a test file (`.hbt`) under the project folder is not checked on its own (FX-UI3, FR
+/// judgment 96 on the FX-PRJ request 3): a declaration says what it is. The check of a test file
+/// that uses it reads it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotOnItsOwn {
+    /// A DUT profile of the project declares it as its procedure file (`procedures`).
+    ProcedureFile,
+    /// A pack declares it as the file of a group command (`[[command]] file`).
+    PackGroupFile,
+}
+
+/// A test file the check left out, and the declaration that says what it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftOut {
+    /// The file's path: the scanned folder's root joined with the entry's path.
+    pub path: Arc<Path>,
+    pub why: NotOnItsOwn,
+}
+
 /// One test file of the report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckedFile {
@@ -115,6 +135,10 @@ pub struct ProjectCheckReport {
     /// Whether the scan listed the whole folder: a truncated scan's files past its bound are
     /// not known, so not checked.
     pub scan: ScanState,
+    /// The test files under the project folder that a declaration says are no test files of
+    /// their own (FX-UI3): a DUT profile's procedure file, a pack's group command file. In the
+    /// scan's order; not checked, and not counted against `limit`.
+    pub left_out: Arc<[LeftOut]>,
 }
 
 /// Why a project check was not started.
@@ -288,22 +312,23 @@ impl ProjectCheck {
         }
     }
 
+    /// Why [`ProjectCheck::check`] would refuse now, by the folder's state: no folder is open, it
+    /// is being scanned, or it could not be listed; `None` when a check would start. The
+    /// palette's row of the command asks this to show the command disabled with its reason before
+    /// it is run (FX-UI3, FR judgment 96 on the FX-PRJ request 1).
+    pub fn refusal(&self, cx: &gpui::App) -> Option<ProjectCheckRefusal> {
+        scanned_of(&self.project.read(cx).state()).err()
+    }
+
     /// Checks every test file under the project folder on the background executor, ending the
     /// check that runs. The report stays as it is until the new one is made. A folder that is
-    /// not open, still being scanned or could not be listed refuses: the phase says why, and so
-    /// does the answer.
+    /// not open, still being scanned or could not be listed refuses ([`ProjectCheck::refusal`]):
+    /// the phase says why, and so does the answer.
     pub fn check(&mut self, cx: &mut Context<Self>) -> Result<(), ProjectCheckRefusal> {
         self.stop();
-        let state = self.project.read(cx).state();
-        let scanned = match &*state {
-            ProjectState::NoFolder => return self.refuse(ProjectCheckRefusal::NoFolder, cx),
-            ProjectState::Scanning { .. } => {
-                return self.refuse(ProjectCheckRefusal::Scanning, cx);
-            }
-            ProjectState::Failed { failure, .. } => {
-                return self.refuse(ProjectCheckRefusal::FolderUnreadable(failure.clone()), cx);
-            }
-            ProjectState::Ready(snapshot) => Arc::clone(snapshot),
+        let scanned = match scanned_of(&self.project.read(cx).state()) {
+            Ok(scanned) => scanned,
+            Err(refusal) => return self.refuse(refusal, cx),
         };
         let registry_state = self.registries.read(cx).state();
         let registry = usable(&registry_state).cloned();
@@ -516,6 +541,18 @@ impl ProjectCheck {
     }
 }
 
+/// The scan a project check of the folder in `state` checks, or why it does not start.
+fn scanned_of(state: &ProjectState) -> Result<Arc<ProjectSnapshot>, ProjectCheckRefusal> {
+    match state {
+        ProjectState::NoFolder => Err(ProjectCheckRefusal::NoFolder),
+        ProjectState::Scanning { .. } => Err(ProjectCheckRefusal::Scanning),
+        ProjectState::Failed { failure, .. } => {
+            Err(ProjectCheckRefusal::FolderUnreadable(failure.clone()))
+        }
+        ProjectState::Ready(snapshot) => Ok(Arc::clone(snapshot)),
+    }
+}
+
 /// The root of the folder `state` is of; `None` without one.
 fn root_of(state: &ProjectState) -> Option<Arc<Path>> {
     match state {
@@ -570,35 +607,80 @@ struct Made {
 }
 
 impl Job {
-    /// The test files under the project folder in the scan's order, the first `limit` checked;
-    /// `None` when the check was ended before its end.
-    fn run(self) -> Option<Made> {
+    /// The files the scan lists under the project folder, in its order, with their kinds.
+    fn files_of_the_folder(&self) -> impl Iterator<Item = (FileKind, PathBuf)> + '_ {
         let root = self.scanned.root();
+        self.scanned.files().iter().filter_map(move |item| {
+            let kind = self.scanned.kind(item.entry)?;
+            let entry = usize::try_from(item.entry)
+                .ok()
+                .and_then(|at| self.scanned.entries().get(at))?;
+            let path = root.join(&entry.path);
+            path.starts_with(&*self.folder).then_some((kind, path))
+        })
+    }
+
+    /// The files a declaration says are no test files of their own (FX-UI3), by their canonical
+    /// paths (the rule by which `Documents` names a file): the group command files the packs of
+    /// the registry declare, then the procedure file each DUT profile of the project folder
+    /// declares (its own `procedures`; a chain's layers are files of the same folder). Without a
+    /// registry the packs declare nothing known here, and a profile is decoded with the
+    /// product's unit table.
+    fn declared(&self, reader: &mut crate::beside::Reader<'_>) -> HashMap<PathBuf, NotOnItsOwn> {
+        let mut declared = HashMap::new();
+        if let Ok(ready) = &self.registry {
+            for file in ready.group_command_files() {
+                if let Ok(file) = std::fs::canonicalize(file) {
+                    declared.entry(file).or_insert(NotOnItsOwn::PackGroupFile);
+                }
+            }
+        }
+        let product = hbs_schema::UnitTable::product();
+        let units = match &self.registry {
+            Ok(ready) => ready.snapshot().registry.units(),
+            Err(_) => &product,
+        };
+        for (kind, profile) in self.files_of_the_folder() {
+            if kind != FileKind::DutProfile {
+                continue;
+            }
+            let procedures = crate::derived::declared_procedures(&profile, units, reader)
+                .and_then(|file| std::fs::canonicalize(file).ok());
+            if let Some(file) = procedures {
+                declared.entry(file).or_insert(NotOnItsOwn::ProcedureFile);
+            }
+        }
+        declared
+    }
+
+    /// The test files under the project folder in the scan's order, the first `limit` checked
+    /// but those a declaration leaves out; `None` when the check was ended before its end.
+    fn run(self) -> Option<Made> {
+        // One reader for the whole check: a profile chain or an import read for one file is
+        // read once.
+        let mut reader = self.beside.reader();
+        let declared = self.declared(&mut reader);
         let mut paths = Vec::new();
         let mut left = 0usize;
-        for item in self.scanned.files().iter() {
-            if self.scanned.kind(item.entry) != Some(FileKind::Test) {
+        let mut left_out = Vec::new();
+        for (kind, path) in self.files_of_the_folder() {
+            if kind != FileKind::Test {
                 continue;
             }
-            let Some(entry) = usize::try_from(item.entry)
+            let why = std::fs::canonicalize(&path)
                 .ok()
-                .and_then(|at| self.scanned.entries().get(at))
-            else {
-                continue;
-            };
-            let path = root.join(&entry.path);
-            if !path.starts_with(&*self.folder) {
-                continue;
-            }
-            if paths.len() < self.limit {
+                .and_then(|file| declared.get(&file).copied());
+            if let Some(why) = why {
+                left_out.push(LeftOut {
+                    path: Arc::from(path),
+                    why,
+                });
+            } else if paths.len() < self.limit {
                 paths.push(path);
             } else {
                 left += 1;
             }
         }
-        // One reader for the whole check: a profile chain or an import read for one file is
-        // read once.
-        let mut reader = self.beside.reader();
         let mut files = Vec::with_capacity(paths.len());
         let mut watched = HashSet::new();
         let mut unsaved = HashSet::new();
@@ -660,6 +742,7 @@ impl Job {
                 limit: self.limit,
                 left,
                 scan: self.scanned.scan(),
+                left_out: left_out.into(),
             },
             watched,
             unsaved,

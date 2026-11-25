@@ -136,6 +136,8 @@ pub struct RegistryReady {
     snapshot: RegistrySnapshot,
     project_file: ProjectFileState,
     pack_groups: Arc<[PackGroupFile]>,
+    /// See [`RegistryReady::group_command_files`].
+    group_files: Arc<[PathBuf]>,
     drivers: Arc<[crate::BenchDriverFields]>,
     trust_problem: Option<Arc<crate::StoreError>>,
     offers: Arc<[GroupOffer]>,
@@ -157,9 +159,20 @@ impl RegistryReady {
             snapshot,
             project_file,
             pack_groups,
+            group_files: Arc::from([]),
             drivers: Arc::from([]),
             trust_problem: None,
         }
+    }
+
+    /// The files the packs of the places declare as the files of their group commands (each
+    /// manifest's `[[command]]` with a `file` that read; `<place>\<pack folder>\<file>`), of
+    /// every pack found, selected or not, in the loader's order (FX-UI3): such a file is a pack's
+    /// declaration, no test file of its own, and the project check leaves it out (FR judgment
+    /// 96 on the FX-PRJ request 3). Empty for a registry made by hand with
+    /// [`RegistryReady::new`].
+    pub fn group_command_files(&self) -> &[PathBuf] {
+        &self.group_files
     }
 
     /// The registry with the generation this service gave it.
@@ -498,6 +511,7 @@ impl Registries {
                         },
                         project_file: built.project_file,
                         pack_groups: built.pack_groups.into(),
+                        group_files: built.declared_group_files.into(),
                         drivers: built.drivers.into(),
                         trust_problem: built.trust_problem,
                         offers: built.offers.into(),
@@ -547,6 +561,7 @@ struct Built {
     registry: Registry,
     content: Digest,
     pack_groups: Vec<PackGroupFile>,
+    declared_group_files: Vec<PathBuf>,
     drivers: Vec<crate::BenchDriverFields>,
     watched: Watched,
     /// The content, the project file and the registry's problems are those of the registry
@@ -597,6 +612,20 @@ fn build(
     };
     let loaded = load_registry_with_drivers(&places, project.as_ref(), &[]);
     let mut parts = loaded.parts;
+    // The group command files every pack declares, by its place and folder (FX-UI3).
+    let declared_group_files: Vec<PathBuf> = parts
+        .packs
+        .iter()
+        .filter_map(|pack| {
+            let place = match pack.place {
+                hbs_catalog::PackPlace::Product => places.product.as_deref(),
+                hbs_catalog::PackPlace::User => places.user.as_deref(),
+                hbs_catalog::PackPlace::Project => places.project.as_deref(),
+            }?;
+            Some((place.join(&pack.folder), &pack.groups))
+        })
+        .flat_map(|(folder, groups)| groups.iter().map(move |group| folder.join(&group.file)))
+        .collect();
     let trust_problem = supply
         .trust_root()
         .and_then(|root| apply_trust(&mut parts, root, project_place.as_deref()).err())
@@ -703,6 +732,7 @@ fn build(
         registry,
         content,
         pack_groups,
+        declared_group_files,
         drivers,
         watched,
         unchanged,

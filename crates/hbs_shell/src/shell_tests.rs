@@ -831,3 +831,73 @@ fn saved_with_auxiliary(saved: &LayoutState, first: &str) -> LayoutState {
     state.regions[Region::Auxiliary.index()].active_panel = Some(first.into());
     state
 }
+
+/// FX-UI3 (FR judgment 96 on the FX-AI request 1): a panel registered in the center that earlier
+/// builds registered in the right region and then in the auxiliary region. Its place is the
+/// center on a first start, and a saved layout that shows it as the active panel of a former
+/// region opens it there, the first former region given when the layout names it in both.
+/// Catches one former region honoured and the other dropped (a layout of either earlier build
+/// moving the panel without a word), and a former region taken over the center the layout names.
+#[gpui::test]
+fn a_panel_moved_twice_opens_in_the_former_region_the_saved_layout_shows(cx: &mut TestAppContext) {
+    let start = |cx: &mut TestAppContext, saved: Option<LayoutState>| {
+        cx.update(|cx| {
+            install_keymap(cx);
+            hbs_ui::install_text_input_keymap(cx).unwrap();
+        });
+        let prepared = PreparedLayout::prepare(saved, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
+        let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut registry = Registry::default();
+            for (id, region) in [
+                ("welcome", Region::Center),
+                ("command", Region::Right),
+                ("talk", Region::Auxiliary),
+            ] {
+                let a = appearance.clone();
+                registry
+                    .add_panel(Panel::new(id, id, region, move |_, cx| fake(a, cx)))
+                    .unwrap();
+            }
+            let a = appearance.clone();
+            registry
+                .add_panel(
+                    Panel::new("check", "check", Region::Center, move |_, cx| fake(a, cx))
+                        .formerly_in(Region::Right)
+                        .formerly_in(Region::Auxiliary),
+                )
+                .unwrap();
+            Shell::new(registry, appearance, prepared, window, cx)
+        });
+        let view = handle.root(cx).unwrap();
+        let mut vcx = VisualTestContext::from_window(handle.into(), cx);
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        (view, vcx)
+    };
+    let region_of =
+        |view: &Entity<Shell>, vcx: &mut VisualTestContext| shown_at(view, vcx, "check").0;
+    let (view, mut vcx) = start(cx, None);
+    assert_eq!(region_of(&view, &mut vcx), Some(Region::Center));
+    // Beside it, the auxiliary region keeps its own panel.
+    let frame = view.read_with(&vcx, |s, _| s.frame());
+    assert_eq!(
+        frame.active_panels[Region::Auxiliary.index()].as_deref(),
+        Some("talk")
+    );
+    drop(vcx);
+    for (named, placed) in [
+        (vec![Region::Right], Region::Right),
+        (vec![Region::Auxiliary], Region::Auxiliary),
+        (vec![Region::Auxiliary, Region::Right], Region::Right),
+        (vec![Region::Left], Region::Center),
+        (vec![Region::Center, Region::Right], Region::Center),
+    ] {
+        let mut saved = LayoutState::default();
+        for region in &named {
+            saved.regions[region.index()].active_panel = Some("check".into());
+        }
+        let (view, mut vcx) = start(cx, Some(saved));
+        assert_eq!(region_of(&view, &mut vcx), Some(placed), "{named:?}");
+        drop(vcx);
+    }
+}

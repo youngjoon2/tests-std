@@ -189,13 +189,113 @@ fn a_preflight_refusal_is_in_the_fixed_words_with_its_spelling() {
             "Not permitted · driver-not-enabled",
             "허용 안 됨 · driver-not-enabled",
         ),
-        (
-            "image-missing",
-            "Value unknown to this version image-missing",
-            "이 버전이 모르는 값 image-missing",
-        ),
     ] {
         assert_eq!(preflight_refusal_text_in(English, kind), english);
         assert_eq!(preflight_refusal_text_in(Korean, kind), korean);
     }
+}
+
+/// FX-UI3 (FR judgment 96 on the FX-CLI5 request 4): a refusal this version writes that ux 3 has
+/// no word for is its spelling alone, as `hbs run`'s line writes it (`hbs_cli.md` 20.9), in
+/// both languages; `이 버전이 모르는 값` is kept for a spelling this version does not know.
+/// Catches `이 버전이 모르는 값 image-missing` of before FX-UI3 (a spelling this version knows
+/// said to be unknown to it), a word made up for one, and an unknown spelling shown bare.
+#[test]
+fn a_known_refusal_without_a_word_is_its_spelling_and_only_an_unknown_one_is_unknown() {
+    for kind in PREFLIGHT_SPELLINGS_WITHOUT_A_WORD {
+        for lang in [English, Korean] {
+            assert_eq!(preflight_refusal_text_in(lang, kind), kind, "{lang:?}");
+        }
+    }
+    for (kind, word) in [
+        ("cannot-simulate", "시뮬레이션할 수 없음"),
+        ("dut-model-missing", "DUT 모델 없음"),
+        ("driver-not-enabled", "허용 안 됨"),
+    ] {
+        assert!(
+            !PREFLIGHT_SPELLINGS_WITHOUT_A_WORD.contains(&kind),
+            "{kind}"
+        );
+        assert_eq!(
+            preflight_refusal_text_in(Korean, kind),
+            format!("{word} · {kind}")
+        );
+    }
+    assert_eq!(
+        preflight_refusal_text_in(English, "image-missing"),
+        "image-missing"
+    );
+    assert_eq!(
+        preflight_refusal_text_in(Korean, "image-missing-later"),
+        "이 버전이 모르는 값 image-missing-later"
+    );
+    assert_eq!(
+        preflight_refusal_text_in(English, "image-missing-later"),
+        "Value unknown to this version image-missing-later"
+    );
+}
+
+/// A test of `result` for [`aborted_by_end_in`]: `verdict`, the stop and the end that cut it.
+fn cut_test(
+    verdict: hbs_schema::Verdict,
+    stopped: Option<StopKind>,
+    cut_by: Option<NotRunReason>,
+) -> TestResult {
+    let mut test = hbs_record::fixtures::result_pair().tests[0].clone();
+    test.verdict = verdict;
+    test.stopped = stopped;
+    test.cut_by = cut_by;
+    test
+}
+
+/// FX-UI3 (FR judgment 96 on the FX-END request 2): a test an end cut is `중단(<끝>)`, the fact
+/// `hbs run`'s line 2 says (`hbs_cli.md` 7.7): a person's stop by its kind, an end without a line
+/// of its own by its word, both languages. Catches the bare `중단` of before FX-UI3 for an end
+/// that is not a stop, a stop's kind taken for the end's word, and words for a test no end cut
+/// or one that is not aborted.
+#[test]
+fn a_test_an_end_cut_is_aborted_with_that_end_as_its_reason() {
+    use hbs_schema::Verdict;
+    for (reason, english, korean) in ENDS {
+        if reason == NotRunReason::Stopped {
+            continue;
+        }
+        let test = cut_test(Verdict::Aborted, None, Some(reason));
+        assert_eq!(
+            aborted_by_end_in(English, &test).as_deref(),
+            Some(format!("Aborted ({english})").as_str())
+        );
+        assert_eq!(
+            aborted_by_end_in(Korean, &test).as_deref(),
+            Some(format!("중단({korean})").as_str())
+        );
+    }
+    for (stopped, cut_by, korean) in [
+        (
+            Some(StopKind::Stop),
+            Some(NotRunReason::Stopped),
+            "중단(정지)",
+        ),
+        (
+            Some(StopKind::SecondStop),
+            Some(NotRunReason::Stopped),
+            "중단(두 번째 정지)",
+        ),
+        // A record of version 2 holds the stop without `cut_by`.
+        (Some(StopKind::SecondStop), None, "중단(두 번째 정지)"),
+    ] {
+        let test = cut_test(Verdict::Aborted, stopped, cut_by);
+        assert_eq!(aborted_by_end_in(Korean, &test).as_deref(), Some(korean));
+    }
+    assert_eq!(
+        aborted_by_end_in(Korean, &cut_test(Verdict::Aborted, None, None)),
+        None
+    );
+    assert_eq!(
+        aborted_by_end_in(
+            Korean,
+            &cut_test(Verdict::Pass, None, Some(NotRunReason::SafetyRequested))
+        ),
+        None
+    );
 }

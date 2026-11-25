@@ -869,3 +869,70 @@ fn ctrl_c_copies_the_message_or_card_of_the_chosen_history_row() {
     .join("\n");
     assert_eq!(clipboard(&mut cx), Some(expected));
 }
+
+/// A ready panel alone in a window `height` pixels high with a history longer than any of these
+/// windows, drawn: the bounds of its history and the height of one of its rows.
+fn history_in_window_of(height: f32) -> (gpui::Bounds<gpui::Pixels>, gpui::Pixels) {
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+        install_keymap(cx);
+    });
+    let model = app.new(Assist::new);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE").join("example.exe")),
+            copilot: Err(()),
+            codex: Err::<CodexPaths, _>(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+        assert!(a.opened(&t, cx));
+    });
+    for k in 0..60 {
+        note(&mut app, &model, format!("note {k}"));
+    }
+    let sender = model.clone();
+    let window = app.open_window(size(px(620.), px(height)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        ConversationPanel::new(sender, appearance, w, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = cx.update(|_, cx| history_row_height(&panel.read(cx).appearance.read(cx).snapshot()));
+    let bounds = cx
+        .debug_bounds(HISTORY_SELECTOR)
+        .unwrap_or_else(|| panic!("the history was not drawn at {height} px"));
+    (bounds, row)
+}
+
+/// FX-UI3 (FR judgment 96 on the FX-AI request 2): the history takes the height its region
+/// leaves after the panel's other rows, not a fixed 320 px: in a higher region it is higher by
+/// exactly the difference, and the rows under it stay in the region; in a region too low for
+/// them it keeps `HISTORY_ROWS_MIN` rows. Catches the fixed height of before FX-UI3 (the same
+/// 320 px at every height, more than the auxiliary region's default 12rem holds) and a history
+/// that takes the whole region over the rows under it.
+#[test]
+fn the_history_fills_the_height_its_region_leaves() {
+    let (low, _) = history_in_window_of(400.);
+    let (high, row) = history_in_window_of(900.);
+    assert_eq!(
+        high.size.height - low.size.height,
+        px(500.),
+        "{low:?} {high:?}"
+    );
+    assert!(high.size.height > px(320.), "{high:?}");
+    assert!(low.size.height < px(320.), "{low:?}");
+    assert!(high.bottom() < px(900.), "{high:?}");
+    let (least, _) = history_in_window_of(60.);
+    assert_eq!(
+        least.size.height,
+        row * HISTORY_ROWS_MIN as f32,
+        "{least:?}"
+    );
+}

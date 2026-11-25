@@ -464,6 +464,14 @@ pub(crate) fn read(
             .items
             .push(Item::new(words::stop(lang, r, stop), Icon::Warning).kept());
     }
+    // Each end of the run without a line of its own (record version 3, the `run_end` lines;
+    // FX-END, FX-UI3), the first and any that came after it, as a stop's row: its word, where it
+    // found the run and when. `hbs run`'s line 2e says the same (`hbs_cli.md` 7.7).
+    for end in &r.result().ends {
+        builder
+            .items
+            .push(Item::new(words::run_end(lang, r, end), Icon::Warning).kept());
+    }
     let mut notices = Vec::new();
     if !r.result().complete {
         notices.push(Arc::from(
@@ -553,11 +561,9 @@ pub(crate) fn read(
             builder.scope(setup, &mut Vec::new(), true);
         }
         for test in tests.remove(input).into_iter().flatten() {
-            // A test a person's stop cut is 중단 with the stop as its reason (judgment D-1).
-            let reason = test
-                .stopped
-                .filter(|_| test.verdict == Verdict::Aborted)
-                .map(|kind| hbs_runs::aborted_by_stop_in(crate::model_language(lang), kind));
+            // A test an end cut is 중단 with that end as its reason: a person's stop by its kind
+            // (judgment D-1), an end without a line of its own by its word (FX-END, FX-UI3).
+            let reason = hbs_runs::aborted_by_end_in(crate::model_language(lang), test);
             builder.add(
                 &test.step,
                 test.title.clone(),

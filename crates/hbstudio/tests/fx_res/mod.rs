@@ -159,8 +159,8 @@ fn the_results_flow_rows_are_in_the_windows_language(cx: &mut TestAppContext) {
         "Results: Go to start of record",
         "Results: Record walk Step Back",
         "Results: Show failures only or all rows",
-        "Results: Previous failure",
-        "Results: Next failure",
+        "Results: Previous failure row",
+        "Results: Next failure row",
         "Results: Export selected record as JUnit XML",
         "Results: Export selected record as CSV",
     ] {

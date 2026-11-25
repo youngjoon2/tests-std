@@ -39,11 +39,12 @@ pub(crate) const COMMANDS_WAVE3: [(&str, hbs_ui::UiPhrase); 7] = [
     ),
     (
         COMMAND_RESULTS_PREVIOUS_FAILURE,
-        hbs_ui::UiPhrase::new("Results: Previous failure", "결과: 이전 실패"),
+        // Not the words of the reason `앞의 실패` / `Previous failure` (FX-UI3).
+        hbs_ui::UiPhrase::new("Results: Previous failure row", "결과: 이전 실패"),
     ),
     (
         COMMAND_RESULTS_NEXT_FAILURE,
-        hbs_ui::UiPhrase::new("Results: Next failure", "결과: 다음 실패"),
+        hbs_ui::UiPhrase::new("Results: Next failure row", "결과: 다음 실패"),
     ),
     (
         COMMAND_RESULTS_EXPORT_JUNIT,

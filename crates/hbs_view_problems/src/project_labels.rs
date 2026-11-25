@@ -2,7 +2,9 @@
 //! state words are those of `ux.md` 3 (`찾는 중`, `현재`, `낡음`, `쓸 수 없음(이유)`), no new
 //! one.
 
-use hbs_workspace::{CheckedText, OpenError, ProjectCheckKey, ProjectCheckRefusal};
+use hbs_workspace::{
+    CheckedText, LeftOut, NotOnItsOwn, OpenError, ProjectCheckKey, ProjectCheckRefusal,
+};
 
 /// The project section's name before a check, in English and Korean.
 pub const PROJECT: (&str, &str) = ("Project", "프로젝트");
@@ -47,6 +49,45 @@ pub fn project_generations_in(lang: hbs_ui::UiLanguage, key: &ProjectCheckKey) -
     )
 }
 
+/// The line of the files a declaration says are no test files of their own (FX-UI3, FR judgment
+/// 96 on the FX-PRJ request 3), at the head of the project section: how many, how many of each
+/// declaration, and that the check of a test file that uses one reads it.
+/// `따로 검사하지 않은 파일 4개 · DUT 프로필의 절차 파일 3개 · 팩의 그룹 명령 파일 1개 · 그것을 쓰는
+/// 테스트 파일의 검사가 읽음`. `None` when the check left none out.
+pub fn left_out_text_in(lang: hbs_ui::UiLanguage, left_out: &[LeftOut]) -> Option<String> {
+    if left_out.is_empty() {
+        return None;
+    }
+    let count = |why: NotOnItsOwn| left_out.iter().filter(|file| file.why == why).count();
+    let mut text = hbs_ui::ui_format!(
+        lang,
+        "Files not checked on their own: {}",
+        "따로 검사하지 않은 파일 {}개",
+        left_out.len()
+    );
+    let procedures = count(NotOnItsOwn::ProcedureFile);
+    if procedures > 0 {
+        text.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · procedure files of DUT profiles: {procedures}",
+            " · DUT 프로필의 절차 파일 {procedures}개"
+        ));
+    }
+    let groups = count(NotOnItsOwn::PackGroupFile);
+    if groups > 0 {
+        text.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · group command files of packs: {groups}",
+            " · 팩의 그룹 명령 파일 {groups}개"
+        ));
+    }
+    text.push_str(lang.label(
+        " · the checks of the test files that use them read them",
+        " · 그것을 쓰는 테스트 파일의 검사가 읽음",
+    ));
+    Some(text)
+}
+
 /// Which text of a file the check read: `편집기의 글` or `디스크의 파일`.
 pub fn checked_text_in(lang: hbs_ui::UiLanguage, source: CheckedText) -> &'static str {
     match source {
@@ -83,14 +124,25 @@ pub fn not_read_text_in(lang: hbs_ui::UiLanguage, error: &OpenError) -> String {
     )
 }
 
-/// `쓸 수 없음(이유)` of a project check that was not started.
-pub fn project_refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &ProjectCheckRefusal) -> String {
+/// Why a project check does not start: no folder is open.
+pub const PROJECT_NO_FOLDER: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("No folder open", "열린 폴더 없음");
+/// Why a project check does not start: the folder is being scanned.
+pub const PROJECT_SCANNING: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("The folder is being scanned", "폴더를 훑는 중");
+
+/// Why a project check was not started, or would not start now: `열린 폴더 없음`,
+/// `폴더를 훑는 중`, `폴더를 읽지 못함: <이유>`. The panel's line wraps it in `쓸 수 없음(이유)`
+/// ([`project_refusal_text_in`]); the palette's row of `문제: 프로젝트 검사` says the same reason
+/// while the command is disabled (FX-UI3).
+pub fn project_refusal_reason_in(
+    lang: hbs_ui::UiLanguage,
+    refusal: &ProjectCheckRefusal,
+) -> String {
     let model = crate::rows::model_language(lang);
-    let reason = match refusal {
-        ProjectCheckRefusal::NoFolder => lang.label("No folder open", "열린 폴더 없음").to_owned(),
-        ProjectCheckRefusal::Scanning => lang
-            .label("The folder is being scanned", "폴더를 훑는 중")
-            .to_owned(),
+    match refusal {
+        ProjectCheckRefusal::NoFolder => PROJECT_NO_FOLDER.text(lang).to_owned(),
+        ProjectCheckRefusal::Scanning => PROJECT_SCANNING.text(lang).to_owned(),
         ProjectCheckRefusal::FolderUnreadable(failure) => hbs_ui::ui_format!(
             lang,
             "Could not read the folder: {}",
@@ -98,6 +150,11 @@ pub fn project_refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &ProjectCheckR
             hbs_workspace::document_words::io_text_in(model, failure)
         ),
         other => hbs_workspace::document_words::unknown_text_in(model, other),
-    };
-    hbs_schema::language::unavailable(model, &reason)
+    }
+}
+
+/// `쓸 수 없음(이유)` of a project check that was not started.
+pub fn project_refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &ProjectCheckRefusal) -> String {
+    let model = crate::rows::model_language(lang);
+    hbs_schema::language::unavailable(model, &project_refusal_reason_in(lang, refusal))
 }

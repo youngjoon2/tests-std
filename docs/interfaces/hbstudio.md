@@ -292,8 +292,8 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 | `hbstudio.results.start` | `결과: 기록 처음으로` / `Results: Go to start of record` | 기록 걷기의 [처음으로] |
 | `hbstudio.results.step_back` | `결과: 기록 걷기 한 걸음 뒤로` / `Results: Record walk Step Back` | [한 걸음 뒤로] |
 | `hbstudio.results.failures_only` | `결과: 실패만 보기 켜고 끄기` / `Results: Show failures only or all rows` | [실패만 보기]를 켜고 끈다 |
-| `hbstudio.results.previous_failure` | `결과: 이전 실패` / `Results: Previous failure` | [이전 실패] |
-| `hbstudio.results.next_failure` | `결과: 다음 실패` / `Results: Next failure` | [다음 실패] |
+| `hbstudio.results.previous_failure` | `결과: 이전 실패` / `Results: Previous failure row` | [이전 실패] |
+| `hbstudio.results.next_failure` | `결과: 다음 실패` / `Results: Next failure row` | [다음 실패] |
 | `hbstudio.results.export_junit` | `결과: 선택한 기록을 JUnit XML로 내보내기` / `Results: Export selected record as JUnit XML` | [JUnit XML로 내보내기] |
 | `hbstudio.results.export_csv` | `결과: 선택한 기록을 CSV로 내보내기` / `Results: Export selected record as CSV` | [CSV로 내보내기] |
 
@@ -322,7 +322,8 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `hbstudio.breakpoints.remove_all` | `중단점: 모두 지우기` / `Breakpoints: Remove all breakpoints` | `perform(RemoveAll)`: 셸의 물음을 연다 |
 
 - 거절은 `<명령 제목>: 쓸 수 없음(<이유>)` 알림이다. 이유는 목록의 것이다(계약 58의 FX-BRK 절). 실행 패널이 없으면(분석 없음) `쓸 수 없음(실행 패널 없음)`이다.
-- **가용성.** 팔레트의 가용성 검사(`assembly_register.rs`)는 이 꾸러미의 범위 밖이라 네 명령은 늘 켜진 모양이다. 쓸 수 없을 때는 돌린 뒤의 알림이 이유를 말한다. FX-BRK 보고의 요청이다.
+- **가용성.** 팔레트의 가용성 검사(`assembly_register.rs`)는 이 꾸러미의 범위 밖이라 네 명령은 늘 켜진 모양이다. 쓸 수 없을 때는 돌린 뒤의 알림이 이유를 말한다. FX-BRK 보고의 요청이다. (꾸러미 FX-UI3가 고쳤다: 아래 「FX-UI3 · 팔레트의 가용성」.)
+- **FX-UI3 · 팔레트의 가용성(판정 96의 FX-GEN-W2 요청 1, FX-BRK 요청 2; `ux.md` 2.1.2).** `assembly_register.rs`의 `availability`가 세 동작 명령에 목록의 `BreakpointList::reason`을 묻는다: 이유가 있으면 그 이유(`중단점 없음`, `고른 중단점 없음`, 위치 잃은 중단점의 줄로 가기, `중단점 모두 지우기 확인 중`)로 끈다. `중단점: 목록 보기`는 실행 패널이 있으면 켜진다. 실행 패널이 없으면(분석 없음) 넷 모두 `팩 자리를 받지 않음`으로 끈다(`보기: 실행·디버그`와 같은 이유). 시험: `tests/fx_ui3/palette.rs`의 `the_breakpoint_commands_are_off_with_the_lists_reason`(중단점 없음, 하나 있고 고르지 않음, 고름: 팔레트의 이유가 그때마다 목록의 이유), 바꾼 `tests/fx_brk/mod.rs`(중단점이 없을 때의 모두 지우기는 알림 대신 팔레트의 꺼진 이유).
 - **사건.** `register_run_events`가 목록의 사건을 받는다.
   - `GoTo { document, line }`: `try_show_document(문서, Line(줄), 원문)` 뒤 그 원문 보기에 포커스를 준다. 사람의 이동이므로 실행 위치의 열기(`live_line`)와 기록 줄 이동을 끝낸다(`open_document`처럼).
   - `BreakpointPrompt`: 셸의 `open_prompt`로 물음을 연다. 첫 물음 때 셸의 `PromptEvent`를 구독해 답을 `answer_remove_all`로 돌려준다(다른 물음의 답은 목록이 `false`로 넘긴다). 물음을 열지 못하면 `취소`로 답하고 알림 `쓸 수 없음(중단점 모두 지우기 확인 창을 열 수 없음)`을 낸다.
@@ -793,7 +794,11 @@ impl Models {
 
 - 표는 조립 자신의 `COMMANDS_PRJ`(`src/commands_prj.rs`)다. FX-RES·FX-BRK의 표처럼 `assembly_commands.rs`가 `#[path]`로 읽고 내보내지 않는다. 등록 차례는 `COMMANDS_WAVE2` 다음, FX-RES의 표 앞이다. 하는 일은 `assembly_problems.rs`(`assembly_commands.rs`가 `#[path]`로 읽는 하위 모듈)의 `project_check_command`다.
 - 거절은 패널의 상태 줄(`쓸 수 없음(이유)`)이고, 같은 글이 `<명령 제목>: 쓸 수 없음(<이유>)` 경고 알림으로도 든다. 이유는 `열린 폴더 없음`, `폴더를 훑는 중`, `폴더를 읽지 못함: {시스템의 글}`이다(`hbs_view_problems::project_refusal_text_in`). 분석이 없는 조립(팩 자리 없음)에는 문제 패널이 없어 `쓸 수 없음(팩 자리를 받지 않음)` 알림이다.
-- **가용성.** 팔레트의 가용성 검사(`assembly_register.rs`)는 이 꾸러미의 범위 밖이라(FX-AI가 같은 때 고친다) 명령은 늘 켜진 모양이다. 쓸 수 없을 때는 돌린 뒤의 알림과 패널의 줄이 이유를 말한다. FX-PRJ 보고의 요청이다.
+- **가용성.** 팔레트의 가용성 검사(`assembly_register.rs`)는 이 꾸러미의 범위 밖이라(FX-AI가 같은 때 고친다) 명령은 늘 켜진 모양이다. 쓸 수 없을 때는 돌린 뒤의 알림과 패널의 줄이 이유를 말한다. FX-PRJ 보고의 요청이다. (꾸러미 FX-UI3가 고쳤다: 아래.)
+- **FX-UI3 · 가용성과 뺀 파일(판정 96의 FX-PRJ 요청 1·3).**
+  - 팔레트의 가용성 검사가 검사의 `ProjectCheck::refusal`(`hbs_workspace.md` 27.32.1.1)을 묻는다: 폴더 없음은 `열린 폴더 없음`, 훑는 중은 `폴더를 훑는 중`(`hbs_view_problems::PROJECT_NO_FOLDER`, `PROJECT_SCANNING`), 뿌리를 읽지 못함은 패널의 이유 글(`project_refusal_reason_in`, 창의 언어)로 끈다. 분석이 없으면(팩 자리 없음) `팩 자리를 받지 않음`이다.
+  - 명령의 id `hbstudio.problems.check_project`는 `assembly_register.rs`에 상수로 한 번 더 적었다. FX-PRJ의 표는 `assembly_commands.rs`의 비공개 모듈이라 그 파일이 이름을 부를 수 없다. `tests/fx_ui3/palette.rs`의 `the_project_check_is_off_with_its_reason_until_a_check_would_start`가 그 제목의 팔레트 행으로 둘을 묶는다.
+  - 검사는 선언이 테스트 파일이 아니라고 말하는 `.hbt`(프로필의 절차 파일, 팩의 그룹 명령 파일)를 따로 검사하지 않고, 패널의 프로젝트 범위 머리가 그 수와 까닭을 말한다(`hbs_view_problems.md` 1.1.1). 그래서 `fixtures/s8/multi_profile`의 머리는 `프로젝트 · 파일 15개`다(전에는 절차 파일 셋을 더해 18개). `tests/fx_prj/`의 기대를 그렇게 바꿨다.
 - **열지 않은 파일로 가기.** 패널의 발견 행은 `Navigator::request_line(경로, 검사한 글, 줄)`을 부른다. 조립이 그 파일을 열거나 그 탭을 앞으로 내고, 검사한 글의 그 줄을 지금 글에서 찾아 캐럿을 둔다(49.4의 「기록에서 원문 줄로 이동」과 같은 길). 줄을 찾지 못한 답은 패널의 상태 줄이 말한다.
 - 시험: `tests/fx_prj/`(사본 `fixtures/s8/multi_profile`에서 팔레트로 검사한 열지 않은 파일의 발견과 `crates/hbs_cli/tests/fx_gen`의 `hbs check` 기대, 저장한 프로필 파일 뒤의 `낡음`, 상한 `PROJECT_CHECK_FILES_MAX`를 셋 넘는 프로젝트의 넘은 사실과 남은 수, 열지 않은 파일의 11줄로 가기, 두 언어). 등록한 명령의 수는 `scenario::commands`가 센다(`+ 1`).
 
@@ -864,7 +869,7 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 
 ### 대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부 (꾸러미 FX-AI, 판정 96 물결 3; FR-UXB-24, FR-GAP-18)
 
-- **자리(FR-UXB-24).** 대화(`hbstudio.panel.conversation`)와 검토(`hbstudio.panel.review`)는 보조 영역의 패널이다(설계 16장 6.2, `ux.md` 1절). 오른쪽 영역에는 명령 패널(`hbstudio.panel.command`)이 남는다. 그래서 대화나 검토를 보는 동안 명령 도움말과 인자 폼이 보인다.
+- **자리(FR-UXB-24).** 대화(`hbstudio.panel.conversation`)와 검토(`hbstudio.panel.review`)는 보조 영역의 패널이다(설계 16장 6.2, `ux.md` 1절). 오른쪽 영역에는 명령 패널(`hbstudio.panel.command`)이 남는다. 그래서 대화나 검토를 보는 동안 명령 도움말과 인자 폼이 보인다. (검토의 자리는 꾸러미 FX-UI3가 가운데 영역의 탭으로 바꿨다: 아래 「FX-UI3 · 검토의 자리」.)
   - 앞 판은 둘을 오른쪽에 등록했다. 둘 다 `Panel::formerly_in(Region::Right)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"). 저장된 배치가 그 패널을 오른쪽 영역의 활성 패널로 가리키면 오른쪽에 연다. 숨은 이주는 없다. 그 밖에는 보조 영역이다.
   - 둘이 같은 영역에 있으면 탭이라 한 번에 하나만 보인다. [변경 검토 열기]는 보조 영역에서 대화를 검토로 바꾼다.
 - **첨부 후보(FR-GAP-18, UC-6.2 흐름 1).** [첨부]의 목록은 이 차례다.
@@ -882,6 +887,13 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
   - 열지 않은 파일의 조각은 그 파일을 탭이 같은 글로 열 때까지 수락할 수 없다: `쓸 수 없음(파일을 열어야 수락할 수 있음) · <이름>` / `Unavailable (open the file to accept) · <name>`. 수락은 열린 문서에 되돌릴 수 있는 편집 하나로 들어가야 하기 때문이다. [모두 수락]도 그런 파일이 있으면 아무것도 반영하지 않고 같은 글을 보인다.
   - 탭이 같은 글로 열면 그 파일의 검토가 그 문서의 판으로 묶이고(`ReviewedDocument::measured_in`) 수락할 수 있다. 다른 글로 열리면 그 조각은 `낡음`이다.
 - 시험: `tests/fx_ai/place.rs`의 `the_conversation_and_the_review_open_in_the_auxiliary_region_beside_the_command_panel`, `a_layout_saved_with_the_conversation_on_the_right_opens_it_there`. `tests/fx_ai/attach.rs`의 `a_step_range_and_an_unopened_file_go_to_the_agent_as_copies`(대역 에이전트 `fixtures/s6/scenario/review.script`), `an_unopened_file_has_the_limits_of_an_open_document`.
+
+#### FX-UI3 · 검토의 자리 (판정 96의 FX-AI 요청 1·2)
+
+- **검토는 가운데 영역의 탭이다.** 검토 패널은 `Region::Center`에 등록한다(Zed가 에이전트의 변경을 편집 영역에서 보이는 것과 같다). 가운데 띠의 등록 패널(환영, 검토, 팩 관리자) 가운데 하나이고 닫는 표시가 없다. 대화는 보조 영역에 남는다. 그래서 `검토: 변경 열기`나 대화의 [변경 검토 열기]가 검토를 가운데에 열어도 대화가 보인다. 처음 띄울 때 가운데의 활성 패널은 지금처럼 환영이다.
+- **옛 자리 규칙은 그대로다.** 검토는 `formerly_in(Region::Right)`과 `formerly_in(Region::Auxiliary)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"의 FX-UI3). FX-AI 앞의 판이나 FX-AI 판이 저장한 배치가 검토를 그 영역의 활성 패널로 가리키면 그 영역에 연다. 대화의 옛 자리(오른쪽)도 그대로다.
+- **대화 기록의 높이(요청 2).** 대화 패널의 기록은 보조 영역의 남은 높이를 채운다(`hbs_view_conversation.md`의 FX-UI3). 보조 영역의 기본 높이(12rem)는 그대로다.
+- 시험: `tests/fx_ui3/review.rs`의 `the_conversation_and_the_review_are_seen_together_on_a_first_start`(`대화: 열기`, `검토: 변경 열기` 뒤 가운데에 검토, 보조 영역에 대화, 오른쪽에 명령 패널이 함께 그려짐), `a_layout_saved_with_the_review_in_a_former_place_opens_it_there`(보조 영역과 오른쪽 영역). 바꾼 `tests/fx_ai/place.rs`의 두 시험(검토는 가운데).
 
 ## 7단계 · 두 언어의 화면 글 (S7-LANG2)
 

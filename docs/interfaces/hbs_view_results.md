@@ -20,6 +20,7 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 - 기록의 프로젝트를 정할 수 없으면 그런 경로는 어떤 파일도 아니다: 행은 지금처럼 `문서가 열려 있지 않음`이고, Enter는 `쓸 수 없음(기록의 입력 경로가 절대 경로가 아님)`을 알린다. 판 1 기록의 상대 경로도 그렇다(그 실행이 받은 글이라 뿌리에서의 경로가 아니다).
 - 행의 파일 이름(FR-UXB-26)은 같은 경로의 마지막 이름이다.
 - 시험: `tests/results/fx_mrg2.rs`. 앱의 끝에서 끝은 `hbstudio`의 `run::real::the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_bytes`다.
+- **기록 판 3의 경로 종류(FX-UI3).** 머리의 입력이 `path_kind`를 적으면 그 종류대로다(계약 36의 FX-UI3 절): `from_root`는 기록의 프로젝트 아래 파일과 견주고, `as_received`는 뿌리에서의 경로 꼴이어도 쓴 그대로다(상대 경로면 `문서가 열려 있지 않음`이고 Enter는 `쓸 수 없음(기록의 입력 경로가 절대 경로가 아님)`). 멤버가 없는 기록은 위 규칙 그대로다. 시험: `tests/results/fx_ui3.rs`의 `a_version_3_path_links_by_its_kind_and_a_version_2_path_by_the_rule_before`.
 
 ## 표시 순서와 시험
 
@@ -122,9 +123,19 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
   - 행은 그 줄이 선 테스트의 판정 줄 행들 뒤(테스트의 준비 실패 같은 표지 앞)에 온다. 파일 준비·정리의 `let`은 그 파일 정리 행 뒤에 온다. 어디에도 들지 않는 `let`(접기가 받는 기록에는 없다)은 끝에 온다. 지우지 않는다.
   - 행의 세부는 `<파일> · 줄 <n>`이다(연결 상태와 Enter는 없다).
 - **기록 걷기의 `let`(판단 2).** 걷기가 `let` 줄에 서 있으면 위치 줄 끝에 그 행의 글이 붙는다: `기록 · <원천> · 사건 <n> · <시각> · <시계> 시계 · <프레임> · let <이름> · <원천> · 값 …`. 줄은 기록의 `let_line(사건 번호)`로 찾는다. `ResultsFrame::position_words`가 위치 줄의 글이다(새 칸. 전에는 보기 안에만 있었다).
-- **사전 점검 거부(FX-DOC1 6e, 판단 4).** 거부 행은 `<단계> · <고정 어휘> · <철자> · <대상>`이다: `사전 점검 · 시뮬레이션할 수 없음 · cannot-simulate · main`, `사전 점검 · DUT 모델 없음 · dut-model-missing · board_a`, `사전 점검 · 허용 안 됨 · driver-not-enabled · <역할>`. 고정 어휘에 대응이 없는 철자는 `사전 점검 · 이 버전이 모르는 값 image-missing · app`이다. 전에는 철자만 보였다(`사전 점검 · cannot-simulate · main`).
+- **사전 점검 거부(FX-DOC1 6e, 판단 4).** 거부 행은 `<단계> · <고정 어휘> · <철자> · <대상>`이다: `사전 점검 · 시뮬레이션할 수 없음 · cannot-simulate · main`, `사전 점검 · DUT 모델 없음 · dut-model-missing · board_a`, `사전 점검 · 허용 안 됨 · driver-not-enabled · <역할>`. 고정 어휘에 대응이 없는 철자는 FX-UI2e 때 `사전 점검 · 이 버전이 모르는 값 image-missing · app`이었고, FX-UI3부터 이 판이 아는 철자는 철자만이다: `사전 점검 · image-missing · app`(아래 FX-UI3 절). 전에는 철자만 보였다(`사전 점검 · cannot-simulate · main`).
 - **여러 기록 지우기의 연 기록(FX-RES 요청 3, 판단 3).** 결과 보기가 연 기록도 표시되면 함께 지운다. 표시 줄과 확인 세부가 `결과 보기가 연 기록도 지우고 닫음`을 말한다. 지웠으면 보기는 그 기록을 닫는다(행, 걷기, 줄 요청을 버리고 고른 기록이 없다). 한 기록 삭제와 같다. 답은 `기록 <n>개 삭제함 · 결과 보기가 연 기록을 닫음`이다. 위 FX-RES 절의 「여러 기록 지우기」를 이 판단대로 고쳤다.
 - 시험: `tests/results/fx_ui2e.rs`(손 기록 `ENDS_RECORD`, `PORT_LOST_RECORD`, `PREFLIGHT_REFUSED_RECORD`, `STOPPED_RECORD`, `SECOND_STOP_RECORD`를 실행 폴더에서 연다. 두 언어), `tests/results/words.rs`의 `the_rows_verdict_words_are_the_one_tables`, 바꾼 `tests/results/fx_res.rs`의 `marked_records_are_deleted_after_one_confirmation_that_counts_them`.
+
+#### FX-UI3 · 끝이 끊은 테스트와 끝의 줄, 증거의 위치 낱말, 실패 단추의 영어, 아는 철자 (판정 96; FX-END 요청 2, FX-ENG5 요청 2, FX-UI2e 요청 2·3, FX-CLI5 요청 4)
+
+- **끝이 끊은 테스트.** `TestResult::cut_by`가 있는 `중단` 테스트의 행은 `<단계> · 중단(<끝>) · <제목>`이다(`hbs_runs::aborted_by_end_in`, 계약 36의 FX-UI3 절): `중단(안전 상태로)` / `Aborted (Make safe)`. 사람의 정지는 지금처럼 `중단(정지)`다. 전에는 줄이 따로 없는 끝이 끊은 테스트가 `중단`뿐이었다.
+- **끝의 줄.** `RunResult::ends`(기록 판 3의 `run_end`)마다 원인 행 다음, 정지 줄 뒤에 Warning 아이콘의 행이다. 정지 줄과 같은 꼴이다: `<끝> · <파일> · 줄 <n> · 기록 · <시각> · <시계>`, 위치가 없으면 `<끝> · 위치 없음 · 기록 · …`. 영어는 `Make safe · <file> · Line <n> · Record · …`다. 첫 끝과 그 뒤의 끝(FX-ENG5) 모두다. `hbs run`의 결과 줄 2e와 같은 사실이다(`hbs_cli.md` 7.7).
+- **증거의 위치 낱말(FX-UI2e 요청 2).** 판정 증거 행의 증거 구간은 ux 3절 위치 축의 고정 어휘다: `측정 · <구간> · <시계>` / `Measurement · <span> · <clock>`. 전에는 영어가 `Measured`였다. `let` 행과 같은 낱말이다.
+- **[이전 실패]·[다음 실패]의 영어(FX-UI2e 요청 3).** 단추의 영어는 `Previous failure row` / `Next failure row`다(한국어는 그대로). 판정 이유 `앞의 실패`의 영어 `Previous failure`(`hbs_cli.md` 7.2)와 다른 글이다. 팔레트 제목은 `hbstudio.md`의 FX-RES 표다.
+- **아는 철자(FX-CLI5 요청 4).** 이 판이 쓰는 사전 점검 거부의 철자에 고정 어휘가 없으면 행은 철자만이다: `사전 점검 · image-missing · app`. `이 버전이 모르는 값 <철자>`는 이 판이 모르는 철자뿐이다.
+- **하지 않은 것.** 끝이 끊은 판정 줄의 `미평가(<끝>)`는 그 철자를 더하는 FX-ENG5가 이 꾸러미의 기점에 없어 하지 않았다. 끝의 줄은 그 뒤의 끝도 보인다(뒤의 끝은 기점의 접기가 받는 손 기록으로 시험한다).
+- 시험: `tests/results/fx_ui3.rs`(FX-END의 손 기준 `fixtures/s7/ends/make-safe.run.jsonl`과 손 기록 `LATER_END_RECORD`를 실행 폴더에서 연다. 두 언어. 기록 판 3과 판 2의 경로), `src/record.rs`의 단위 시험 `the_evidence_position_is_the_fixed_word_measurement`, 바꾼 `tests/results/fx_ui2e.rs`의 `a_preflight_refusal_shows_the_fixed_words_and_the_spelling`.
 
 ### FX-UI2b · 이유의 낱말, 행의 파일, 시각, 원인 행에서 줄로 (판정 96)
 

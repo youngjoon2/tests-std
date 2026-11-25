@@ -8,7 +8,7 @@ use super::*;
 use hbs_view_results::{RecordAction, RemovalPrompt};
 
 /// The run folder `<root>\20260101T000000Z-<run>` with the hand record `record`.
-fn record_folder(root: &Path, run: &str, record: &str) -> std::path::PathBuf {
+pub(super) fn record_folder(root: &Path, run: &str, record: &str) -> std::path::PathBuf {
     let folder = root.join(format!("20260101T000000Z-{run}"));
     fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
     fs::write(folder.join("run.jsonl"), record).unwrap_or_else(|e| panic!("{e}"));
@@ -16,7 +16,7 @@ fn record_folder(root: &Path, run: &str, record: &str) -> std::path::PathBuf {
 }
 
 /// Opens the record of `folder` as choosing it in the history does.
-fn open_record(
+pub(super) fn open_record(
     v: &mut VisualTestContext,
     services: &hbs_view_results::ResultsServices,
     folder: &Path,
@@ -33,7 +33,7 @@ fn open_record(
 
 /// Every row of the shown record, in order, built or not: the rows tree draws only what fits, so
 /// the rows are paged through to read them all. With no record shown, the view's message.
-fn all_rows(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>) -> Vec<String> {
+pub(super) fn all_rows(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>) -> Vec<String> {
     if v.update(|_, cx| view.read(cx).frame().shown).is_none() {
         let message = v.update(|_, cx| view.read(cx).frame().message);
         panic!("no record shown: {message:?}");
@@ -66,7 +66,7 @@ fn all_rows(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>) -> Vec<
     rows.into_iter().map(|(_, label)| label).collect()
 }
 
-fn has(rows: &[String], wanted: &str) -> bool {
+pub(super) fn has(rows: &[String], wanted: &str) -> bool {
     rows.iter().any(|row| row == wanted)
 }
 
@@ -206,8 +206,11 @@ fn the_lost_port_leaves_its_test_unrun_for_the_lost_port(cx: &mut TestAppContext
 }
 
 /// Acceptance 4: a refusal of preflight is in ux 3's fixed words with its spelling; a spelling
-/// ux 3 has no word for is `이 버전이 모르는 값 <철자>`. Catches the bare spelling of before
-/// FX-UI2e (`사전 점검 · cannot-simulate · main`) and a word made up for `image-missing`.
+/// this version knows that ux 3 has no word for is its spelling alone, as `hbs run` writes it
+/// (FX-UI3, FR judgment 96 on the FX-CLI5 request 4; before it was `이 버전이 모르는 값
+/// image-missing`, which this version knows). Catches the bare spelling of before FX-UI2e
+/// (`사전 점검 · cannot-simulate · main`), a word made up for `image-missing`, and a known
+/// spelling said to be unknown to this version.
 #[gpui::test]
 fn a_preflight_refusal_shows_the_fixed_words_and_the_spelling(cx: &mut TestAppContext) {
     let root = hbs_testkit::scratch_dir("results-preflight");
@@ -218,7 +221,7 @@ fn a_preflight_refusal_shows_the_fixed_words_and_the_spelling(cx: &mut TestAppCo
             [
                 "사전 점검 · DUT 모델 없음 · dut-model-missing · board_a",
                 "사전 점검 · 시뮬레이션할 수 없음 · cannot-simulate · main",
-                "사전 점검 · 이 버전이 모르는 값 image-missing · app",
+                "사전 점검 · image-missing · app",
             ],
         ),
         (
@@ -226,7 +229,7 @@ fn a_preflight_refusal_shows_the_fixed_words_and_the_spelling(cx: &mut TestAppCo
             [
                 "Preflight · No DUT model · dut-model-missing · board_a",
                 "Preflight · Cannot simulate · cannot-simulate · main",
-                "Preflight · Value unknown to this version image-missing · app",
+                "Preflight · image-missing · app",
             ],
         ),
     ] {

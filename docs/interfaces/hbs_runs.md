@@ -36,6 +36,16 @@
 - **입력의 파일.** `RunResults::input_path(digest)`는 그 입력이 이 PC에서 가리키는 파일이다. 머리에서 그 digest의 항목이 모두 같은 경로를 쓸 때만 있다(같은 바이트의 두 경로는 digest로 가릴 수 없다. 전에는 결과 보기가 정하던 규칙이다). 판 2 이상의 기록에서 보통 이름(`\`, `.`, `..`, 빈 이름, 드라이브, 뿌리가 아닌 경로 마디 하나)들을 `/`로 이은 경로는 뿌리에서의 경로다: 뿌리가 있으면 뿌리 아래의 그 이름들이고 가름표는 이 PC의 것이다. 뿌리가 없으면 쓴 그대로다. 그 밖의 경로(절대 경로, 판 1 기록이 받은 그대로 쓴 경로, 다른 꼴의 상대 경로)는 쓴 그대로다. 그래서 상대 경로로 남은 것은 이 PC의 어떤 파일도 가리키지 않는다.
 - 시험: `tests/results/record_paths.rs`(실행 폴더 자리와 프로젝트 파일에서 정한 뿌리, 판·꼴·뿌리별 경로).
 
+#### FX-UI3 · 기록 판 3 머리의 경로 종류 (판정 96, FX-MRG2 요청 1의 읽는 쪽)
+
+기록 판 3 머리의 입력은 그 경로가 무엇인지 적는다(`path_kind`, FX-CLI5, `hbs_record.md` 「기록 판 3: 입력 경로의 종류」, `hbs_cli.md` 7.5.1). 글만으로는 둘을 가를 수 없다(뿌리 밖에서 받은 `other/x.hbt`는 뿌리에서 쓴 경로와 꼴이 같다). `RunResults::input_path`는 그 멤버를 읽는다(`Header::path_kind(index)`).
+
+- `from_root`: 뿌리에서 쓴 경로다. 뿌리가 있으면 뿌리 아래의 그 이름들이고(보통 이름들이 아닌 글은 쓴 그대로), 없으면 쓴 그대로다.
+- `as_received`: 실행이 받은 글이다. 뿌리에서의 경로 꼴이어도 뿌리와 잇지 않고 쓴 그대로다. 그래서 상대 경로로 받은 글은 이 PC의 어떤 파일도 가리키지 않는다.
+- 멤버가 없는 입력(판 1·2 기록, 멤버 전의 판 3 기록)은 위 FX-MRG2의 규칙 그대로다.
+- 머리에서 같은 digest의 항목이 다른 경로나 다른 종류를 쓰면 없음이다.
+- 시험: `tests/results/record_paths.rs`의 `a_version_3_path_is_what_its_kind_says_and_one_without_a_kind_keeps_the_rule_before`. 결과 보기의 몫은 계약 58의 FX-UI3 절이다.
+
 ## 계약 행과 사례
 
 실행 제어와 저장소 읽기는 S3-G3에서 구현한다. 시작 전송, 정지 확인 및 끝 알림의 배달 차례가 겹쳐도 보류된 사건을 해당 실행에만 적용한다. 결과 읽기에 실패하면 그 폴더와 까닭을 보존한다.
@@ -184,7 +194,22 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
   - `PORT_LOST_RECORD`(실행 `00000001`): FX-ENG4의 포트 상실 실행(`fixtures/s7/stop/two.hbt`, `board_a`, `main.on`에서 포트를 잃음)의 기록이다. 그 내보내기가 FX-ENG4의 손 기준 `fixtures/s7/ends/port-lost.csv`·`.xml`과 바이트로 같다.
   - `PREFLIGHT_REFUSED_RECORD`(실행 `00000005`): 사전 점검이 거부한 시뮬레이션 실행이다. 머리에 모델이 없고(`sim_model: null`), 거부는 `dut-model-missing`, `cannot-simulate`, `image-missing`이다.
 - 시험: `src/words.rs`의 단위 시험(`tests/results/words.rs`: 끝의 낱말, 판정과 이유, `let`의 원천, 사전 점검 거부), `tests/results/fx_ui2e.rs`(`let` 줄과 출처, 실행 패널의 셈이 모든 끝을 말함, 포트 상실 기록의 내보내기가 손 기준). 두 화면에 사본 표가 없는 것은 `hbstudio`의 `fx_ui2e::the_results_view_and_the_run_panel_keep_no_copy_of_the_verdict_words`가 본다.
-- **아직 없는 것.** FX-MRG2 요청 1의 읽는 쪽(기록 머리 입력의 뿌리 표시)은 쓰는 쪽(FX-CLI5, 기록 판 3)이 아직 병합되지 않아 하지 않았다. `RunResults::input_path`는 지금 규칙(FX-MRG2 절) 그대로다.
+- **아직 없는 것.** FX-MRG2 요청 1의 읽는 쪽(기록 머리 입력의 뿌리 표시)은 쓰는 쪽(FX-CLI5, 기록 판 3)이 아직 병합되지 않아 하지 않았다. `RunResults::input_path`는 지금 규칙(FX-MRG2 절) 그대로다. (FX-UI3가 했다: 위 FX-MRG2 절 아래의 FX-UI3 절.)
+
+#### FX-UI3 · 끝이 끊은 테스트, 끝의 줄, 이 판이 아는 사전 점검 철자 (판정 96; FX-END 요청 2, FX-ENG5 요청 2, FX-CLI5 요청 4)
+
+```rust
+pub fn aborted_by_end_in(lang: Language, test: &TestResult) -> Option<String>;   // 새것
+pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                         // 새것
+// fixtures: MAKE_SAFE_RECORD, LATER_END_RECORD                                      // 새것
+```
+
+- **끝이 끊은 테스트(FX-END 요청 2).** `aborted_by_end_in`은 끝이 끊은 `중단` 테스트의 판정 낱말이다. `hbs run`의 결과 줄 2와 같은 사실이다(`hbs_cli.md` 7.7). 사람의 정지는 그 종류(`TestResult::stopped`: `중단(정지)`, `중단(두 번째 정지)`), 줄이 따로 없는 끝은 그 끝의 낱말(`TestResult::cut_by`: `중단(안전 상태로)` / `Aborted (Make safe)` 따위, 7.6절의 표). 중단이 아니거나 기록이 이름 짓는 끝이 끊지 않은 테스트는 `None`이고 낱말은 `중단` 하나다. `verdict_counts_in`, 결과 보기, 실행 패널이 이것을 부른다. 전에는 줄이 따로 없는 끝이 끊은 테스트가 이유 없는 `중단`이었다.
+- **끝의 낱말.** `not_run_text_in`의 낱말이 끝 자체의 줄(`RunResult::ends`, 기록 판 3의 `run_end`)의 이름이기도 하다. 첫 끝과 그 뒤의 끝(FX-ENG5) 모두다.
+- **이 판이 아는 철자(FX-CLI5 요청 4).** `preflight_refusal_text_in`은 `이 버전이 모르는 값 <철자>`을 이 판이 모르는 철자에만 쓴다. 이 판이 쓰는 철자인데 ux 3절 고정 어휘에 대응이 없는 것(`PREFLIGHT_SPELLINGS_WITHOUT_A_WORD`: `hbs_plan::PreflightKind`의 열넷, 엔진의 `safe_order_incomplete`·`safe_order_interleaved`, 무인 벤치 실행의 `pack-not-allowed`·`no-bench-devices`·`device-configuration`·`permit-missing`)은 명령줄처럼 철자만 보인다(`image-missing`). 위 FX-UI2e 절의 「고정 어휘에 대응이 없는 철자(...)는 `이 버전이 모르는 값 <철자>`다」를 이렇게 고쳤다. 표는 손으로 적었고, `hbstudio`의 `fx_ui3::words::every_preflight_kind_is_known_to_the_results_screen`이 `PreflightKind`의 모든 갈래와 견준다. 명령줄의 시험(`load_text::tests::the_refusal_words_are_the_results_screens`)이 읽는 `"<철자>" => W::<낱말>,` 줄은 그대로다.
+- **손 기록.** `MAKE_SAFE_RECORD`는 FX-END의 손 기준 `fixtures/s7/ends/make-safe.run.jsonl`(판 3)이다. `LATER_END_RECORD`(실행 `00000006`)는 판 3의 손 기록이다: 사람의 정지가 테스트 1의 본문(12행)을 끊고, 그 정리 15행에서 "안전 상태로"가 남은 정리를 건너뛴다(뒤의 끝, `run_end` `safety_requested`, 그 철자의 정리 실패). 이 판의 접기가 받는다.
+- **하지 않은 것.** 끝이 끊은 판정 줄의 `미평가(<끝>)`(`verdict_text_in`의 `NotEvaluated` 갈래, `hbs_cli.md` 7.8)는 하지 않았다. 그 이유 철자(`NotEvaluatedReason`의 끝 갈래)는 FX-ENG5가 더하고, 이 꾸러미의 기점에 없다.
+- 시험: `src/words.rs`의 단위 시험(`tests/results/words.rs`: `a_test_an_end_cut_is_aborted_with_that_end_as_its_reason`, `a_known_refusal_without_a_word_is_its_spelling_and_only_an_unknown_one_is_unknown`), `tests/results/fx_ui3.rs`(손 기록 둘을 실행 폴더에서 읽은 셈과 끝).
 
 시험: `src/reviewed_input.rs`의 단위 시험, `tests/reviewed_input`(세션을 넘는 기록, 읽지 못한 기록, 쓰지 못한 기록), `tests/results`(거부된 호출, 빈 이력과 머리), `tests/runs/second_stop.rs`(정지 응답 대기).
 

@@ -10,6 +10,8 @@ use std::{path::Path, sync::Arc};
 mod fx_res;
 #[cfg(feature = "fixtures")]
 mod fx_ui2e;
+#[cfg(feature = "fixtures")]
+mod fx_ui3;
 
 async fn open_result(
     service: &Entity<Runs>,

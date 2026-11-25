@@ -3,6 +3,7 @@
 //! in a test window.
 use super::*;
 use gpui::{TestAppContext, VisualTestContext};
+use hbs_schema::EffectClass;
 use hbs_station::{
     BenchChannel, BenchDevice, BenchEvidence, BenchObservation, BenchPhase, DeviceIdentity,
     DevicePhase, EvidenceSource, EvidenceSubject,
@@ -209,8 +210,10 @@ fn form<R>(
 /// FR-UXB-18, acceptance 1 and 2: the role picker lists the roles the connection observed with
 /// their types, the member picker the type's level readings or its verbs, each with the effect
 /// class the type declares for the role, and the summary line puts the class beside each verb.
-/// Catches a picker with no list (the names typed by hand, as before), a member list of another
-/// kind or role, and verbs listed without their classes.
+/// `demo.fan` is of the pack `demo`, no product pack: the guard takes its verbs that do not put
+/// power on as `energize`, said beside the declared class (FX-UI3). Catches a picker with no
+/// list (the names typed by hand, as before), a member list of another kind or role, and verbs
+/// listed without their classes.
 #[gpui::test]
 fn the_role_and_member_pickers_list_the_observed_roles_and_the_declared_members(
     cx: &mut TestAppContext,
@@ -244,16 +247,16 @@ fn the_role_and_member_pickers_list_the_observed_roles_and_the_declared_members(
         (
             ComboBoxContent::Candidates,
             rows(&[
-                ("set_speed", Some("효과 등급 · setpoint")),
+                ("set_speed", Some("효과 등급 · setpoint · 가드 energize")),
                 ("start", Some("효과 등급 · energize")),
-                ("stop", Some("효과 등급 · de_energize")),
+                ("stop", Some("효과 등급 · de_energize · 가드 energize")),
             ])
         )
     );
     let summary = form(window, &panel, |f| f.summary.clone()).unwrap();
     assert_eq!(
         summary.as_ref(),
-        "cooler · demo.fan@1 · 읽기 speed, state · 동사 set_speed (setpoint), start (energize), stop (de_energize)"
+        "cooler · demo.fan@1 · 읽기 speed, state · 동사 set_speed (setpoint · 가드 energize), start (energize), stop (de_energize · 가드 energize)"
     );
     assert!(painted(window, hbs_ui::text_selector(&summary)));
     set(window, &panel, MonitorPick::Role, "k1");
@@ -293,7 +296,13 @@ fn the_effect_class_is_seen_before_sending_and_warns_when_dangerous_or_unknown(
     set(window, &panel, MonitorPick::Member, "close");
     assert_eq!(
         form(window, &panel, |f| f.effect.clone()),
-        Some((Some(EffectClass::Energize), "효과 등급 · energize".into()))
+        Some((
+            names::Effect {
+                declared: Some(EffectClass::Energize),
+                guard: None,
+            },
+            "효과 등급 · energize".into()
+        ))
     );
     assert!(painted(
         window,
@@ -312,7 +321,13 @@ fn the_effect_class_is_seen_before_sending_and_warns_when_dangerous_or_unknown(
     set(window, &panel, MonitorPick::Role, "k2");
     assert_eq!(
         form(window, &panel, |f| f.effect.clone()),
-        Some((None, "효과 등급 · 알 수 없음".into()))
+        Some((
+            names::Effect {
+                declared: None,
+                guard: None,
+            },
+            "효과 등급 · 알 수 없음".into()
+        ))
     );
     assert!(painted(
         window,
@@ -558,4 +573,42 @@ fn the_direct_selection_picks_from_the_bench_files_the_last_bench_and_the_regist
         shown(window, &panel, MonitorPick::SafePosition),
         (ComboBoxContent::Empty, vec![])
     );
+}
+
+/// FX-UI3 (FR judgment 96 on the FX-MON request 2), through the panel: before [Manual request]
+/// a verb of `demo.fan` (the pack `demo`, no product pack) shows its declared class with the
+/// class the guard takes it as on the bench, `setpoint · 가드 energize`, as a warning, in the
+/// window's language. A verb of the product type `relay` keeps its declared class alone. Catches
+/// the line of before FX-UI3 (`효과 등급 · setpoint` as information, while the guard takes the
+/// call as `energize`).
+#[gpui::test]
+fn the_effect_line_says_the_guards_class_beside_the_declared_one(cx: &mut TestAppContext) {
+    let (panel, window, _peer) = open_panel(cx, hbs_ui::UiLanguage::Korean, connected);
+    set(window, &panel, MonitorPick::Role, "cooler");
+    kind(window, &panel, ManualKind::Invoke);
+    set(window, &panel, MonitorPick::Member, "set_speed");
+    assert!(painted(
+        window,
+        "status:triangle-alert.svg:효과 등급 · setpoint · 가드 energize".into()
+    ));
+    let frame = window.update(|_, cx| panel.read(cx).manual_form());
+    assert_eq!(
+        frame.and_then(|f| f.effect),
+        Some(("효과 등급 · setpoint · 가드 energize".into(), true))
+    );
+    window.update(|_, cx| {
+        let look = panel.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
+    });
+    draw(window);
+    assert!(painted(
+        window,
+        "status:triangle-alert.svg:Effect class · setpoint · Guard energize".into()
+    ));
+    set(window, &panel, MonitorPick::Role, "k1");
+    set(window, &panel, MonitorPick::Member, "open");
+    assert!(painted(
+        window,
+        "status:info.svg:Effect class · de_energize".into()
+    ));
 }

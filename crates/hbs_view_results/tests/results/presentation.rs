@@ -163,3 +163,30 @@ fn bench_stage_keeps_each_recorded_role_and_channel_source_and_verification() {
         assert!(labels.iter().any(|l| l == exact), "{exact}");
     }
 }
+
+/// FX-UI3 (FR judgment 96 on the FX-UI2e request 2): the position word of a verdict's evidence is
+/// ux 3's `Measurement` in English, as the `let` rows have it, and `측정` in Korean. Catches the
+/// English `Measured` of before FX-UI3.
+#[test]
+fn the_evidence_position_is_the_fixed_word_measurement() {
+    let record = hbs_runs::fixtures::pass_results();
+    for (lang, word, value) in [
+        (hbs_ui::UiLanguage::English, "Measurement · ", " · Value "),
+        (hbs_ui::UiLanguage::Korean, "측정 · ", " · 값 "),
+    ] {
+        let tree = read(lang, Path::new("C:/example/run").into(), &record, 1);
+        let labels: Vec<String> = (0..tree.len())
+            .map(|n| tree.row(n).unwrap().label.to_string())
+            .collect();
+        let evidence: Vec<&String> = labels.iter().filter(|l| l.contains(value)).collect();
+        assert!(!evidence.is_empty(), "{lang:?}: {labels:#?}");
+        assert!(
+            evidence.iter().any(|label| label.contains(word)),
+            "{lang:?}: {evidence:#?}"
+        );
+        assert!(
+            labels.iter().all(|label| !label.contains("Measured")),
+            "{lang:?}: {labels:#?}"
+        );
+    }
+}

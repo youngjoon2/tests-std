@@ -11,9 +11,10 @@ pub struct Panel {
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) region: Region,
-    /// The region an earlier build registered the panel in (package FX-AI): a saved layout
-    /// that names the panel as the active panel of that region opens it there.
-    pub(crate) formerly: Option<Region>,
+    /// The regions earlier builds registered the panel in, in the order given (packages FX-AI,
+    /// FX-UI3): a saved layout that names the panel as the active panel of one of them opens it
+    /// there.
+    pub(crate) formerly: Vec<Region>,
     pub(crate) factory: Factory,
 }
 impl Panel {
@@ -22,9 +23,14 @@ impl Panel {
     /// panel of `region`, and not of its own region, the panel is placed in `region` for that
     /// run, as the saved layout had it: no hidden move of a place the person saw. Otherwise it
     /// is in its own region. The place is chosen once, when the shell is made; there is still no
-    /// API that moves a panel later.
+    /// API that moves a panel later. A panel that moved more than once is given each former
+    /// region (package FX-UI3: the review, in the right region, then the auxiliary region, now
+    /// the center); the first of them, in the order given, whose active panel the saved layout
+    /// says it is, is its place.
     pub fn formerly_in(mut self, region: Region) -> Self {
-        self.formerly = Some(region);
+        if !self.formerly.contains(&region) {
+            self.formerly.push(region);
+        }
         self
     }
     /// The region the panel is placed in for a shell started from `state`.
@@ -32,10 +38,14 @@ impl Panel {
         let names = |region: Region| {
             state.regions[region.index()].active_panel.as_deref() == Some(self.id.as_ref())
         };
-        match self.formerly {
-            Some(old) if old != self.region && names(old) && !names(self.region) => old,
-            _ => self.region,
+        if names(self.region) {
+            return self.region;
         }
+        self.formerly
+            .iter()
+            .copied()
+            .find(|old| *old != self.region && names(*old))
+            .unwrap_or(self.region)
     }
     /// A product panel supplies both display titles. The registration id is stable.
     pub fn localized<V: Render + 'static>(
@@ -61,7 +71,7 @@ impl Panel {
             title: title.into(),
             titles: None,
             region,
-            formerly: None,
+            formerly: Vec::new(),
             factory: Box::new(move |w, cx| make(w, cx).into()),
         }
     }

@@ -69,7 +69,8 @@ fn go_to_line_of_the_steps_view_shows_the_line_in_the_source(cx: &mut TestAppCon
 /// The verdict words and their reasons, and the words of the ends that leave a test unrun, of
 /// `hbs_cli.md` 7.2 and 7.6: the screens' one table holds them. The Korean words stand for the
 /// pairs: a table holds each beside its English (`lang.label("Weak evidence", "약한 근거")`), and
-/// some English words are other labels' too (FX-RES's button `Previous failure` / `이전 실패`).
+/// some English words were other labels' too (FX-RES's button `Previous failure` / `이전 실패`
+/// before FX-UI3 made it `Previous failure row`).
 const TABLE_WORDS: [&str; 20] = [
     "판정 불가",
     "미평가",

@@ -204,3 +204,96 @@ fn only_a_version_2_path_of_plain_names_is_from_the_root_and_any_other_stays_as_
     assert_eq!(in_project.input_path(&twice), None);
     assert_eq!(in_project.input_path(&hand_digest('e')), None);
 }
+
+/// FX-UI3 (the reading side of FX-MRG2 request 1; FX-CLI5 writes it): a header of record version
+/// 3 says on each input what its path is. `from_root` is under the project root, `as_received` is
+/// the text the run was given even when it has the form of a path from the root, and an input
+/// without the member keeps the rule of FX-MRG2. Two entries of one digest that say different
+/// kinds settle no file. Catches a reading that ignores the member (`as_received`
+/// `tests/second.hbt` joined to the root: a record and a document of another file put side by
+/// side), one that takes a received absolute path for one from the root, one that drops the
+/// rule of the records without the member, and one that settles a digest of two kinds.
+#[test]
+fn a_version_3_path_is_what_its_kind_says_and_one_without_a_kind_keeps_the_rule_before() {
+    use hbs_record::PathKind::{AsReceived, FromRoot};
+    let root = Path::new(r"C:\example\project");
+    let absolute = r"C:\example\other\received.hbt";
+    let cases = [
+        (
+            "tests/first.hbt",
+            Some(FromRoot),
+            root.join("tests").join("first.hbt"),
+        ),
+        (
+            "tests/second.hbt",
+            Some(AsReceived),
+            Path::new("tests/second.hbt").to_path_buf(),
+        ),
+        (
+            absolute,
+            Some(AsReceived),
+            Path::new(absolute).to_path_buf(),
+        ),
+        (
+            "tests/third.hbt",
+            None,
+            root.join("tests").join("third.hbt"),
+        ),
+    ];
+    let (_, mut header) = pair_header();
+    header.record = 3;
+    header.inputs = cases
+        .iter()
+        .zip("0123".chars())
+        .map(|((path, _, _), c)| InputRef {
+            kind: InputKind::Test,
+            path: (*path).into(),
+            input: hand_digest(c),
+        })
+        .collect();
+    header.path_kinds = cases.iter().map(|(_, kind, _)| *kind).collect();
+    let twice = hand_digest('f');
+    for kind in [FromRoot, AsReceived] {
+        header.inputs.push(InputRef {
+            kind: InputKind::Import,
+            path: "tests/lib.hbt".into(),
+            input: twice.clone(),
+        });
+        header.path_kinds.push(Some(kind));
+    }
+    let results = |project: Option<&Path>| {
+        let mut results = RunResults::new(
+            Arc::new(header.clone()),
+            Arc::new(hbs_record::fixtures::result_pair()),
+            RecordedDetails::default(),
+            Arc::from([]),
+            Arc::from([]),
+        );
+        results.project = project.map(Arc::from);
+        results
+    };
+    let in_project = results(Some(root));
+    for ((path, kind, expected), c) in cases.iter().zip("0123".chars()) {
+        assert_eq!(
+            in_project
+                .input_path(&hand_digest(c))
+                .as_deref()
+                .map(Path::as_os_str),
+            Some(expected.as_os_str()),
+            "{path} {kind:?}"
+        );
+    }
+    assert_eq!(in_project.input_path(&twice), None);
+    // Without a known root a path from the root names no file here: it stays as written.
+    let alone = results(None);
+    for ((path, _, _), c) in cases.iter().zip("0123".chars()) {
+        assert_eq!(
+            alone
+                .input_path(&hand_digest(c))
+                .as_deref()
+                .map(Path::as_os_str),
+            Some(OsStr::new(path)),
+            "{path}"
+        );
+    }
+}
