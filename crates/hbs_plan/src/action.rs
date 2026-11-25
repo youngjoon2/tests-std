@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 use hbs_bench::LimitLookup;
 use hbs_catalog::{Param, Verb};
-use hbs_schema::{EffectClass, LimitNote, Name, Spanned, Value};
+use hbs_schema::{EffectClass, LimitNote, Name, Spanned, Value, ValueType};
 use hbs_script::{Action, Argument, Node, NodeKind, Start, ValueExpr};
 use hbs_text::ByteRange;
 
@@ -163,6 +163,29 @@ impl<'a> Binder<'a> {
         for argument in &given {
             if let Some(limit) = &argument.param.limit {
                 complete &= self.judge(ctx, role.name, limit, argument, head, &mut below_min);
+            }
+        }
+        // FR-FNA-20 (design 7: the plan holds the same limits statically): a limit-bound
+        // parameter the line does not write is sent with its declared default, so the default
+        // is held against the limit as a written value is, on `ROLE.VERB`.
+        if arguments_complete {
+            for param in &verb.params {
+                let (Some(limit), Some(default)) = (&param.limit, &param.default) else {
+                    continue;
+                };
+                if given.iter().any(|written| written.name == param.name) {
+                    continue;
+                }
+                let filled = Given {
+                    name: param.name.clone(),
+                    param,
+                    bound: Bound {
+                        value: PlanValue::Default(default.clone()),
+                        known: Known::One(default.clone()),
+                        range: head,
+                    },
+                };
+                complete &= self.judge(ctx, role.name, limit, &filled, head, &mut below_min);
             }
         }
         complete &= self.preconditions(ctx, role, verb, head);
@@ -366,7 +389,8 @@ impl<'a> Binder<'a> {
         }
         for argument in &given {
             if let Some((low, high)) = &argument.param.range {
-                complete &= self.in_range(ctx, &argument.bound, low, high);
+                let place = &argument.param.value_type;
+                complete &= self.in_range(ctx, &argument.bound, place, low, high);
             }
         }
         (given, complete)
@@ -374,8 +398,17 @@ impl<'a> Binder<'a> {
 
     /// Whether every known value of `bound` is in the range `low ..= high`. Outside is
     /// `range-exceeded` on the value and keeps the line; a value the range cannot be compared
-    /// with is the comparison's finding and does not.
-    pub(crate) fn in_range(&mut self, ctx: &Ctx, bound: &Bound, low: &Value, high: &Value) -> bool {
+    /// with is the comparison's finding and does not. A `$dut` value is held against the
+    /// range for every listed profile of the check too, the finding with that profile
+    /// (FR-FNA-13); those findings do not take the line's node.
+    pub(crate) fn in_range(
+        &mut self,
+        ctx: &Ctx,
+        bound: &Bound,
+        place: &ValueType,
+        low: &Value,
+        high: &Value,
+    ) -> bool {
         let mut comparable = true;
         let mut check = |binder: &mut Self, file: usize, at: ByteRange, value: &Value| {
             if let Some(kind) = value::range_fault(value, low, high) {
@@ -393,6 +426,12 @@ impl<'a> Binder<'a> {
                 }
             }
             Known::Unknown => {}
+        }
+        for (profile, value) in value::listed_values(self.listed, &ctx.check, bound, place) {
+            if let Some(kind) = value::range_fault(&value, low, high) {
+                let data = value::profile_data(profile, None);
+                self.report_with(ctx, kind, bound.range, data);
+            }
         }
         comparable
     }
@@ -516,7 +555,60 @@ impl<'a> Binder<'a> {
                 });
             }
         }
+        self.judge_listed(ctx, role, limit_kind, argument, &from);
         comparable
+    }
+
+    /// FR-FNA-13 (design 6.7, CHK-6): a `$dut` value held against a limit is held, for each
+    /// listed profile of the check, against that profile's binding of the limit kind for the
+    /// role, in the order of the guard's rules: below zero is `limit-negative`, above the
+    /// maximum `limit-exceeded`, each with `Profile { profile, limit }` (the note for
+    /// `limit-exceeded`, section 4.12). A value that cannot be held against that binding is the
+    /// comparison's finding with the profile. A profile without a binding of the kind, or
+    /// without the value, says nothing here: what it lacks has its own finding or is the
+    /// guard's at run time. These findings do not take the line's node: the run's profile
+    /// binds it.
+    fn judge_listed(
+        &mut self,
+        ctx: &Ctx,
+        role: &Name,
+        limit_kind: &Name,
+        argument: &Given<'_>,
+        from: &str,
+    ) {
+        let place = &argument.param.value_type;
+        let bound = &argument.bound;
+        for (profile, value) in value::listed_values(self.listed, &ctx.check, bound, place) {
+            let LimitLookup::Bound(binding) = profile.limit(role, limit_kind) else {
+                continue;
+            };
+            let Value::Quantity(got) = value else {
+                continue;
+            };
+            match got.compare(&binding.max) {
+                Err(error) => {
+                    let kind = value::quantity_fault(&error, PlanKind::ValueType);
+                    let data = value::profile_data(profile, None);
+                    self.report_with(ctx, kind, bound.range, data);
+                }
+                Ok(_) if got.value.mantissa() < 0 => {
+                    let data = value::profile_data(profile, None);
+                    self.report_with(ctx, PlanKind::LimitNegative, bound.range, data);
+                }
+                Ok(Ordering::Greater) => {
+                    let note = LimitNote {
+                        limit: binding.origin.clone(),
+                        limit_kind: limit_kind.clone(),
+                        bound: binding.max.clone(),
+                        got: got.clone(),
+                        from: from.to_owned(),
+                    };
+                    let data = value::profile_data(profile, Some(note));
+                    self.report_with(ctx, PlanKind::LimitExceeded, bound.range, data);
+                }
+                Ok(_) => {}
+            }
+        }
     }
 
     /// The checks of a bound action line by the verb's effect on the role (4.13.1), and the

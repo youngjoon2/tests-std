@@ -683,6 +683,63 @@ fn group_command_of_a_param_line_without_a_value_names_the_line_and_the_finding(
     }
 }
 
+/// FR-FNA-15 (23.6: a range or default with no value of the parameter's type is `Param`): a
+/// default or a range end of another type than the declared one (a word outside the
+/// enumeration, a quantity for an `int`, a voltage for a duration), a range whose low end is
+/// above its high end, and a default outside the range have no definition. Before, each was
+/// taken: `mode=$how` sent `warm`, `repeat $n` failed only at run time, and every value of
+/// `60 s .. 10 ms` was out of range.
+/// Catches: the type of a range end or a default, the order of the ends, or the default's place
+/// in the range not looked at.
+#[test]
+fn group_command_holds_a_range_and_a_default_to_the_declared_type() {
+    use hbs_catalog::fixtures::std_registry;
+    for (text, kind, value) in [
+        (
+            "group g\n  param how (halt|run) = warm\n",
+            "value-type",
+            "warm",
+        ),
+        ("group g\n  param n int = 5 V\n", "value-type", "5 V"),
+        (
+            "group g\n  param t duration in 1 V .. 2 V\n",
+            "value-type",
+            "1 V",
+        ),
+        (
+            "group g\n  param t duration in 60 s .. 10 ms\n",
+            "range-order",
+            "60 s .. 10 ms",
+        ),
+        (
+            "group g\n  param t duration in 10 ms .. 60 s = 2 min\n",
+            "value-type",
+            "2 min",
+        ),
+    ] {
+        let Err(GroupCommandError::Param { line, diagnostic }) =
+            defined(text, "g", &std_registry())
+        else {
+            panic!("not a param error: {text}");
+        };
+        assert_eq!(line, 2, "{text}");
+        assert_eq!(diagnostic.kind.0, kind, "{text}");
+        assert_eq!(
+            &text[diagnostic.range.start..diagnostic.range.end],
+            value,
+            "{text}"
+        );
+    }
+    for text in [
+        "group g\n  param how (halt|run) = run\n",
+        "group g\n  param n int = 5\n",
+        "group g\n  param t duration in 10 ms .. 60 s = 60 s\n",
+        "group g\n  param t duration in 10 ms .. 10 ms\n",
+    ] {
+        assert!(defined(text, "g", &std_registry()).is_ok(), "{text}");
+    }
+}
+
 /// A group given with a document it was not parsed from, whose lines that document lacks, is
 /// `NotInDocument`: no line number is made up.
 #[test]

@@ -3,6 +3,8 @@
 //! the test applies to the run's profile, the profiles a test's `$dut` values are checked
 //! against, and the sections of the test and of the file.
 
+use std::collections::HashMap;
+
 use hbs_schema::{DiagnosticData, Name, Nanos, ScopeSeg, SkipReason, Spanned};
 use hbs_script::{Condition, ConditionTest, Node, NodeKind, OnFail, Operand, Reference, ValueExpr};
 use hbs_text::ByteRange;
@@ -83,6 +85,7 @@ fn dut_values<'n>(node: &'n Node, found: &mut Vec<(&'n [Name], ByteRange)>) {
             values.iter().for_each(&mut value);
         }
         NodeKind::Let { source, .. } => operand_values(source, found),
+        NodeKind::Watch { condition, .. } => condition_values(condition, found),
         _ => {}
     }
     for child in &node.children {
@@ -129,6 +132,19 @@ fn dut_value<'n>(written: &'n Spanned<ValueExpr>, found: &mut Vec<(&'n [Name], B
             dut_value(tolerance, found);
         }
         _ => {}
+    }
+}
+
+/// The `call` lines at and under a line that do not name a procedure (`dut.<name>`), each
+/// with its call.
+fn group_calls<'n>(node: &'n Node, found: &mut Vec<(&'n Node, &'n hbs_script::Call)>) {
+    if let NodeKind::Call(call) = &node.kind
+        && !call.name.value.as_str().starts_with("dut.")
+    {
+        found.push((node, call));
+    }
+    for child in &node.children {
+        group_calls(child, found);
     }
 }
 
@@ -191,6 +207,7 @@ impl<'a> Binder<'a> {
             return parts;
         };
         let script = unit.source.script;
+        self.test_names(&script.nodes);
         // File `setup` and `teardown` are checked against every profile a test of the file
         // lists (section 4.10, item 7).
         let mut every: Vec<&Name> = Vec::new();
@@ -237,6 +254,40 @@ impl<'a> Binder<'a> {
         }
         self.report_left(Owner::File);
         parts
+    }
+
+    /// D-16 (FR-ALL-01): a name `--test` takes, a title or an `id`, names one test of the file.
+    /// A test's title that is the first `id` of another test, or a test's first `id` that is
+    /// the title of another, is `test-name-ambiguous` on the later of the two, the title or the
+    /// `id` name. Two equal titles and two equal ids are the script's (`title-duplicate`,
+    /// `id-duplicate`); a test whose title is its own `id` names one test.
+    fn test_names(&mut self, nodes: &[Node]) {
+        let mut titles: HashMap<&str, usize> = HashMap::new();
+        let mut ids: HashMap<&str, usize> = HashMap::new();
+        let tests = nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Test(title) => Some((node, title)),
+            _ => None,
+        });
+        for (index, (node, title)) in tests.enumerate() {
+            let id = node.children.iter().find_map(|child| match &child.kind {
+                NodeKind::Id(name) => Some(name),
+                _ => None,
+            });
+            let repeated = titles.contains_key(title.value.as_str());
+            if !repeated && ids.get(title.value.as_str()).is_some_and(|&of| of != index) {
+                self.findings
+                    .report(0, PlanKind::TestNameAmbiguous, title.range);
+            }
+            titles.entry(title.value.as_str()).or_insert(index);
+            if let Some(id) = id {
+                let repeated = ids.contains_key(id.value.as_str());
+                if !repeated && titles.get(id.value.as_str()).is_some_and(|&of| of != index) {
+                    self.findings
+                        .report(0, PlanKind::TestNameAmbiguous, id.range);
+                }
+                ids.entry(id.value.as_str()).or_insert(index);
+            }
+        }
     }
 
     /// The place of the lines of the file `setup` or `teardown`.
@@ -469,8 +520,9 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// The checks a skipped test still has: its `$dut` values and its `call dut.` lines against
-    /// the listed profiles of its `duts` line.
+    /// The checks a skipped test still has: its `$dut` values, those of its `watch` lines and of
+    /// the groups it calls (FR-FNA-19), and its `call dut.` lines against the listed profiles
+    /// of its `duts` line (section 4.10, item 14).
     fn skipped(&mut self, ctx: &Ctx, test: &'a Node) {
         let mut values = Vec::new();
         let mut calls = Vec::new();
@@ -482,6 +534,8 @@ impl<'a> Binder<'a> {
             let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
             self.dut_missing(ctx, &segments, range, None);
         }
+        let mut seen = Vec::new();
+        self.skipped_groups(ctx, &test.children, 0, &mut seen);
         let listed = self.listed;
         for (name, range) in calls {
             for index in &ctx.check {
@@ -507,6 +561,53 @@ impl<'a> Binder<'a> {
                         },
                     );
                 }
+            }
+        }
+    }
+    /// The groups the lines `nodes` of file `ctx.file` call (by a name of the file's name
+    /// space or a pack group), and the groups those call, to `MAX_CALL_DEPTH`, each once:
+    /// their `$dut` values against the listed profiles of the check, in the group's file
+    /// (FR-FNA-19). A `call` line of the test file whose group has such a finding gets
+    /// `call-has-errors`, as a call does when it is expanded (section 4.10, item 2).
+    fn skipped_groups(
+        &mut self,
+        ctx: &Ctx,
+        nodes: &'a [Node],
+        depth: usize,
+        seen: &mut Vec<(usize, hbs_text::LineId)>,
+    ) {
+        if depth >= hbs_catalog::MAX_CALL_DEPTH {
+            return;
+        }
+        let mut calls: Vec<(&'a Node, &'a hbs_script::Call)> = Vec::new();
+        for node in nodes {
+            group_calls(node, &mut calls);
+        }
+        for (line, call) in calls {
+            let Some(group) = self.named_group(ctx.file, call) else {
+                continue;
+            };
+            if seen.contains(&(group.file, group.node.line)) {
+                continue;
+            }
+            seen.push((group.file, group.node.line));
+            let mark = self.findings.mark();
+            let inner = Ctx {
+                file: group.file,
+                at: None,
+                ..ctx.clone()
+            };
+            let mut values = Vec::new();
+            for child in &group.node.children {
+                dut_values(child, &mut values);
+            }
+            for (path, range) in values {
+                let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
+                self.dut_missing(&inner, &segments, range, None);
+            }
+            self.skipped_groups(&inner, &group.node.children, depth + 1, seen);
+            if depth == 0 && self.findings.refusing_since(mark) {
+                self.report(ctx, PlanKind::CallHasErrors, line.range);
             }
         }
     }

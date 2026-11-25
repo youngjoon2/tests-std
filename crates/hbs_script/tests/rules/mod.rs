@@ -465,24 +465,40 @@ fn a_line_at_the_bound_is_broken_and_one_under_it_is_read() {
         [(MAX_DEPTH + 1, "depth-limit", "tset whatever")]
     );
     // Lines past it: held, or without a depth, never deeper than 17.
+    let kinds = |text: &str| {
+        let (document, script) = read(text);
+        let deepest = outline(&document, &script)
+            .into_iter()
+            .map(|(_, depth, _)| depth)
+            .max();
+        assert_eq!(deepest, Some(MAX_DEPTH + 1), "{text}");
+        let found: Vec<&'static str> = findings(&document, &script.diagnostics)
+            .into_iter()
+            .map(|(_, kind, _)| kind)
+            .collect();
+        (outline(&document, &script), found)
+    };
+    // A line without a depth under the deepest open line, and the line it holds.
+    let mut text = nested(MAX_DEPTH, "main.on");
+    text.push_str(&format!("{}main.off\n", "  ".repeat(MAX_DEPTH + 1)));
+    text.push_str(&format!("{}main.x\n", "  ".repeat(MAX_DEPTH - 1)));
+    text.push_str(&format!(" {}main.y\n", "  ".repeat(MAX_DEPTH - 1)));
+    text.push_str(&format!(" {}main.z\n", "  ".repeat(MAX_DEPTH + 1)));
+    let (_, found) = kinds(&text);
+    assert_eq!(found, ["depth-limit", "indent-not-multiple"]);
+    // A tab line right under the broken line is held by it (section 4.2, rule 1). It closes
+    // the open lines (rule 4), so a line at a known depth after it has lost its parent.
     let mut text = nested(MAX_DEPTH, "main.on");
     text.push_str(&format!("{}main.off\n", "  ".repeat(MAX_DEPTH + 1)));
     text.push_str("\tmain.on\n");
-    text.push_str(&format!("\t{}main.off\n", "  ".repeat(MAX_DEPTH + 1)));
-    text.push_str(&format!("{}main.on\n", "  ".repeat(MAX_DEPTH + 2)));
-    let (document, script) = read(&text);
-    let deepest = outline(&document, &script)
-        .into_iter()
-        .map(|(_, depth, _)| depth)
-        .max();
-    assert_eq!(deepest, Some(MAX_DEPTH + 1));
+    text.push_str(&format!("{}main.x\n", "  ".repeat(MAX_DEPTH - 1)));
+    let (outline, found) = kinds(&text);
+    let held = MAX_DEPTH + 3;
     assert_eq!(
-        findings(&document, &script.diagnostics)
-            .into_iter()
-            .map(|(_, kind, _)| kind)
-            .collect::<Vec<_>>(),
-        ["depth-limit", "tab-in-indent", "indent-jump"]
+        outline.iter().find(|(line, ..)| *line == held),
+        Some(&(held, MAX_DEPTH + 1, "uninterpreted"))
     );
+    assert_eq!(found, ["depth-limit", "orphan-indent"]);
 }
 
 // Section 7 and 20: how many findings a line has, and their order.
@@ -700,25 +716,153 @@ fn a_line_without_a_depth_stands_under_the_deepest_open_line_even_a_broken_one()
     );
 }
 
-/// When a line without a depth has taken the binding head, a later line one level under a
-/// broken open line has that line as its parent, and a line that is not typed takes no line.
+/// FR-FNA-32, D-6: the lines under a broken head line are held by its one finding, a tab
+/// line among them too. A tab where the head has spaces may stand under the head, so the tab
+/// line is held and the head keeps holding the lines after it. Before, the tab line took the
+/// binding head and the last line had a finding of its own (`child-not-allowed`).
 #[test]
-fn a_line_under_a_broken_open_line_is_not_taken() {
+fn a_tab_line_under_a_broken_head_is_held_with_the_lines_after_it() {
     let (document, script) = read("test t\n  tset 3\n\tmain.on\n    main.off\n");
     let expected = [
         (1, 0, "test"),
         (2, 1, "broken"),
-        (3, 2, "broken"),
-        (4, 2, "broken"),
+        (3, 2, "uninterpreted"),
+        (4, 2, "uninterpreted"),
     ];
     assert_eq!(outline(&document, &script), expected);
     assert_eq!(
         findings(&document, &script.diagnostics),
+        [(2, "unknown-keyword", "tset")]
+    );
+    // A line as deep as the head is not held: it is read as usual.
+    let (document, script) = read("test t\n  tset 3\n\tmain.on\n  main.off\n");
+    let expected = [
+        (1, 0, "test"),
+        (2, 1, "broken"),
+        (3, 2, "uninterpreted"),
+        (4, 1, "action"),
+    ];
+    assert_eq!(outline(&document, &script), expected);
+    // A head with a tab holds only the lines whose indentation runs on from its own.
+    let (document, script) = read("test t\n\ttset 3\n\t\tmain.on\n  main.off\n");
+    let expected = [
+        (1, 0, "test"),
+        (2, 1, "broken"),
+        (3, 2, "uninterpreted"),
+        (4, 1, "action"),
+    ];
+    assert_eq!(outline(&document, &script), expected);
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [(2, "tab-in-indent", "\t")]
+    );
+}
+
+/// FR-FNA-12, D-6 (design 6.2, 6.9 `orphan-indent`): a line whose parent line became a
+/// comment is an error and joins no block. Before, the line was read as a child of the open
+/// line one level up, the earlier sibling of the commented line: the 2 s window's line was
+/// judged in the 1 s window, and `main.off` ran in step A.
+#[test]
+fn a_line_whose_parent_became_a_comment_joins_no_block() {
+    // A: the second window commented out.
+    let text = "test T\n  probe.go\n    within 1 s\n      expect uart.line contains \"A\"\n    # within 2 s\n      expect uart.line contains \"B\"\n";
+    let (document, script) = read(text);
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [(6, "orphan-indent", "expect uart.line contains \"B\"")]
+    );
+    let within = node_of(&document, &script, 3);
+    assert_eq!(within.children.len(), 1, "{within:?}");
+    assert!(matches!(within.children[0].kind, NodeKind::Expect(_)));
+    assert!(matches!(
+        node_of(&document, &script, 6).kind,
+        NodeKind::Broken
+    ));
+    // B: a step commented out; the lines under it are not in step A. Each stands under the
+    // test, where the commented step stood, and holds the lines under it.
+    let text = "test T\n  step A\n    main.on\n  # step B\n    main.off\n      x=1\n    main.on\n  step C\n    main.off\n";
+    let (document, script) = read(text);
+    assert_eq!(
+        findings(&document, &script.diagnostics),
         [
-            (2, "unknown-keyword", "tset"),
-            (3, "tab-in-indent", "\t"),
-            (4, "child-not-allowed", "main.off"),
+            (5, "orphan-indent", "main.off"),
+            (7, "orphan-indent", "main.on")
         ]
+    );
+    let expected = [
+        (1, 0, "test"),
+        (2, 1, "step"),
+        (3, 2, "action"),
+        (5, 1, "broken"),
+        (6, 2, "uninterpreted"),
+        (7, 1, "broken"),
+        (8, 1, "step"),
+        (9, 2, "action"),
+    ];
+    assert_eq!(outline(&document, &script), expected);
+    // A comment less deep than the parent stands for a line that would have closed it: a
+    // header commented out at the head of the line, `test U` here.
+    let text = "test T\n  main.on\n# test U\n  main.off\ntest V\n  main.on\n";
+    let (document, script) = read(text);
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [(4, "orphan-indent", "main.off")]
+    );
+    assert_eq!(
+        outline(&document, &script),
+        [
+            (1, 0, "test"),
+            (2, 1, "action"),
+            (4, 0, "broken"),
+            (5, 0, "test"),
+            (6, 1, "action")
+        ]
+    );
+    // A comment as deep as the line, or deeper, takes nothing from it.
+    let text = "test T\n  step A\n    main.on\n    # note\n    main.off\n      # deeper\n  step B\n    main.off\n";
+    let (_, script) = read(text);
+    assert!(script.diagnostics.is_empty(), "{:?}", script.diagnostics);
+    // A comment before the parent line takes nothing from it, and nor does one less deep
+    // than the line that stands between the parent's level and the line's.
+    for text in [
+        "test T\n  # step A\n  step B\n    main.off\n",
+        "test t\n    step A\n      # three\n        main.off\n",
+    ] {
+        let (_, script) = read(text);
+        assert!(
+            script.diagnostics.is_empty(),
+            "{text}: {:?}",
+            script.diagnostics
+        );
+    }
+}
+
+/// FR-FNA-12, D-6: a broken header line indented by a tab is not the parent of the lines
+/// after it, and the earlier block is not either. Before, the line under `\tstep B` was read
+/// in step A.
+#[test]
+fn a_line_after_a_tab_header_joins_no_earlier_block() {
+    let text = "test T\n  step A\n    main.on\n\tstep B\n    main.off\n  step C\n    main.on\n";
+    let (document, script) = read(text);
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [(4, "tab-in-indent", "\t"), (5, "orphan-indent", "main.off")]
+    );
+    let expected = [
+        (1, 0, "test"),
+        (2, 1, "step"),
+        (3, 2, "action"),
+        (4, 1, "broken"),
+        (5, 1, "broken"),
+        (6, 1, "step"),
+        (7, 2, "action"),
+    ];
+    assert_eq!(outline(&document, &script), expected);
+    // A tab line takes no parent one level under the file: it is indented.
+    let (document, script) = read("test T\n  main.on\n\tmain.x\n  main.off\n");
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [(3, "tab-in-indent", "\t")]
     );
 }
 
@@ -1354,6 +1498,85 @@ fn an_argument_line_comes_before_the_keywords() {
         findings(&document, &script.diagnostics),
         [(4, "unknown-keyword", "voltage=1")]
     );
+}
+
+/// FR-FNA-31 (design 6.4: spaces around `=` are taken): under an action, `call` or `start`,
+/// an argument named `step`, `test` or `about` with spaces around its `=` is an argument line,
+/// as it is without them. Before, the line was a title line and `child-not-allowed`.
+#[test]
+fn an_argument_named_as_a_title_keyword_takes_spaces_around_its_equals() {
+    reads_as(
+        "test t\n  main.sweep\n    step = 0.1V\n    test = 1  # n\n  call g\n    about =2\n",
+        |b| {
+            vec![b.test(
+                1,
+                "t",
+                vec![
+                    b.action(
+                        2,
+                        "main",
+                        "sweep",
+                        Vec::new(),
+                        vec![
+                            b.argument_line(3, vec![("step", quantity("0.1V", 1, 1, "V"))]),
+                            b.argument_line(4, vec![("test", number("1", 1, 0))]),
+                        ],
+                    ),
+                    b.call(
+                        5,
+                        "g",
+                        None,
+                        Vec::new(),
+                        vec![b.argument_line(6, vec![("about", number("2", 2, 0))])],
+                    ),
+                ],
+            )]
+        },
+    );
+    // Under any other line it is still a title line: a step titled `= 0.1V` in a test.
+    let (document, script) = read("test t\n  step = 0.1V\n    main.on\n");
+    assert!(script.diagnostics.is_empty(), "{:?}", script.diagnostics);
+    match &node_of(&document, &script, 2).kind {
+        NodeKind::Step(Some(title)) => assert_eq!(title.value, "= 0.1V"),
+        other => panic!("{other:?}"),
+    }
+    // And a title keyword not followed by `=` stays a title line under an action.
+    let (document, script) = read("test t\n  main.on\n    step two\n");
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [(3, "child-not-allowed", "step two")]
+    );
+}
+
+/// FR-FNA-33 (design 6.3: a path is written `'...'` only): `import "lib/x.hbt"` is
+/// `line-invalid` over the line, and its sentence says to write the path in single quotes.
+/// Before, the sentence was the one of every `line-invalid`, which names no cause.
+#[test]
+fn an_import_path_in_double_quotes_names_its_cause() {
+    let (document, script) = read("import \"lib/x.hbt\"\nimport 'a' 'b'\n");
+    assert_eq!(
+        findings(&document, &script.diagnostics),
+        [
+            (1, "line-invalid", "import \"lib/x.hbt\""),
+            (2, "line-invalid", "import 'a' 'b'"),
+        ]
+    );
+    let [quoted, other] = &script.diagnostics[..] else {
+        panic!("{:?}", script.diagnostics);
+    };
+    assert!(quoted.message.contains("작은따옴표"), "{}", quoted.message);
+    let english = quoted
+        .translation
+        .as_ref()
+        .map(|(_, text)| text.to_string());
+    assert!(
+        english
+            .as_deref()
+            .is_some_and(|text| text.contains("single quotes")),
+        "{english:?}"
+    );
+    assert_ne!(quoted.message, other.message);
+    assert!(!other.message.contains("작은따옴표"), "{}", other.message);
 }
 
 #[test]

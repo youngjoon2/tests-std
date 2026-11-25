@@ -80,8 +80,8 @@ pub use node::{
 pub use plan::{FileScope, Plan, PlanRole, PlanSafe, PlanTest, RoleSafe, RunnablePlan, SourceMap};
 pub use preflight::{
     ImageFact, ImageState, Preflight, PreflightInput, PreflightKind, PreflightTarget, Refusal,
-    Selection, identity_refusals, preflight, required_commands, selected_tests,
-    selection_uses_streams,
+    Selection, ambiguous_names, identity_refusals, model_refusals, preflight, required_commands,
+    selected_tests, selection_uses_streams,
 };
 pub use projection::{
     Count, Lane, Length, LengthUnknown, MarkMode, Projected, ProjectedAction, ProjectedCall,

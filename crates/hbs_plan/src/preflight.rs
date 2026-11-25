@@ -129,7 +129,8 @@ pub enum PreflightKind {
     RoleNotWired,
     /// Bench: the wired driver does not implement the role's type.
     DriverTypeMismatch,
-    /// Bench: the wired driver does not declare a group the role needs.
+    /// Bench: the wired driver does not declare a group the role needs. Simulated target: the
+    /// role's type does not declare a group the profile's role needs (FR-FNA-21).
     GroupNotOffered,
     /// Bench: the wired driver belongs to a pack that is not enabled on this machine.
     DriverNotEnabled,
@@ -137,6 +138,14 @@ pub enum PreflightKind {
     VerificationUnavailable,
     /// The target has no admitted host for this external command.
     CodeHostUnavailable,
+    /// A name of the selection (`--test`) is the title of one test of the plan and the `id`
+    /// of another: the run would not tell them apart, and no first match is taken (D-16). The
+    /// subject is the name as given.
+    TestNameAmbiguous,
+    /// Simulated target: the profile's simulation model names a role the profile does not
+    /// have (in a start state, a rule's condition or a rule's effect). The world would not be
+    /// built and the simulator would not serve (FR-VER-4). The subject is the role.
+    ModelRoleUnknown,
 }
 
 impl PreflightKind {
@@ -162,6 +171,8 @@ impl PreflightKind {
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
             PreflightKind::VerificationUnavailable => "verification-unavailable",
             PreflightKind::CodeHostUnavailable => "code-host-unavailable",
+            PreflightKind::TestNameAmbiguous => "test-name-ambiguous",
+            PreflightKind::ModelRoleUnknown => "model-role-unknown",
         }
     }
 }
@@ -193,6 +204,8 @@ impl PreflightKind {
 ///   the profile pins (`ImageDigestMismatch`), at least one segment (`ImageNoSegments`) and
 ///   every segment inside the role's `flash_regions` (`ImageOutsideRegions`). An image written
 ///   as a path has no fact of the profile: `ImageUnreadable` on its line.
+/// - The selection: a name of `tests` that is the title of one test and the `id` of another
+///   (D-16, [`ambiguous_names`]) is `TestNameAmbiguous`, after every other refusal.
 ///
 /// Each refusal is said once, in the order of the roles and then of the lines. `selected` is
 /// the tests the selection chooses ([`Selection`]), skipped ones included.
@@ -203,7 +216,12 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         PreflightTarget::Simulated { model } => {
             simulated(plan.plan(), input, &lines, &mut found);
             match model {
-                Some(model) => model_events(plan.plan(), input, model, &mut found),
+                Some(model) => {
+                    for refusal in model_refusals(input.dut, model) {
+                        found.refuse(refusal.kind, refusal.source, refusal.subject);
+                    }
+                    model_events(plan.plan(), input, model, &mut found);
+                }
                 None => found.notes.push(Refusal {
                     kind: PreflightKind::DutModelMissing,
                     source: None,
@@ -227,6 +245,9 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
     }
     identity(plan.plan(), input.registry, input.dut, &lines, &mut found);
     images(plan.plan(), input, &lines, &mut found);
+    for name in ambiguous_names(plan.plan(), input.selection) {
+        found.refuse(PreflightKind::TestNameAmbiguous, None, name);
+    }
     Preflight {
         refusals: found.refusals,
         notes: found.notes,
@@ -418,6 +439,22 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
             continue;
         };
         twins.push((&role.role, kind, twin));
+        // FR-FNA-21 (design 3: a group the type does not have is an error, TYP-2): a group the
+        // profile's role needs that the role's type does not declare is offered by no simulated
+        // device either, as by no driver on a bench (`GroupNotOffered`, `role.group`).
+        let needs = input
+            .dut
+            .roles
+            .iter()
+            .find(|declared| declared.name == role.role)
+            .map_or(&[][..], |declared| declared.needs.as_slice());
+        for group in needs.iter().filter(|group| !kind.groups.contains(group)) {
+            found.refuse(
+                PreflightKind::GroupNotOffered,
+                None,
+                member(&role.role, group),
+            );
+        }
         if let Some(safe) = role.reach() {
             verb_entry(&role.role, twin, &safe.verb, None, found);
             if let ObservedSource::Reading(reading) = &safe.confirm.source {
@@ -472,6 +509,15 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
             && let Some(safe) = kind.verb(&state.verb)
         {
             for name in &safe.requires_fresh {
+                reading_entry(&invoke.role, kind, twin, name, None, found);
+            }
+        }
+        // FR-FNA-22 (`hbs_engine.md` 17.14): the scope's end calls the verb that releases what
+        // this verb turns on (`released_by`) by itself, through the guard, so it and the
+        // readings it reads first need their entries too. No partly simulated run.
+        if let Some(release) = verb.released_by.as_ref().and_then(|name| kind.verb(name)) {
+            verb_entry(&invoke.role, twin, &release.name, None, found);
+            for name in &release.requires_fresh {
                 reading_entry(&invoke.role, kind, twin, name, None, found);
             }
         }
@@ -828,4 +874,70 @@ pub fn selected_tests(plan: &Plan, selection: &Selection) -> Vec<usize> {
         })
         .map(|(index, _)| index)
         .collect()
+}
+
+/// The names of `selection.tests` that name two tests apart (D-16, FR-ALL-01): the title of
+/// one test of the plan and the `id` of another. Each once, in the order of the selection.
+/// A run with such a name is refused rather than run with the first match or with both.
+pub fn ambiguous_names(plan: &Plan, selection: &Selection) -> Vec<String> {
+    let tests = plan.tests();
+    let mut names: Vec<String> = Vec::new();
+    for wanted in &selection.tests {
+        if names.contains(wanted) {
+            continue;
+        }
+        let titled = tests
+            .iter()
+            .enumerate()
+            .filter(|(_, test)| test.title == *wanted);
+        let mut apart = titled.flat_map(|(title, _)| {
+            tests.iter().enumerate().filter(move |(id, test)| {
+                *id != title && test.id.as_ref().is_some_and(|id| id.as_str() == wanted)
+            })
+        });
+        if apart.next().is_some() {
+            names.push(wanted.clone());
+        }
+    }
+    names
+}
+
+/// FR-VER-4: the roles the simulation model `model` names that the profile `dut` does not have,
+/// each once in the order the model names them (its start states, then each rule's conditions
+/// and effects), as `ModelRoleUnknown` without a line: the simulator would not build its world
+/// and would not serve. `preflight` gives the same refusals for a simulated target with that
+/// model; a check that reads the model can ask for them without a plan.
+pub fn model_refusals(dut: &DutProfile, model: &SimModel) -> Vec<Refusal> {
+    let mut named: Vec<&Name> = Vec::new();
+    named.extend(model.initial.iter().map(|initial| &initial.role));
+    for rule in &model.rules {
+        for condition in &rule.when {
+            if let Operand::Reading { role, .. } = &condition.left {
+                named.push(&role.value);
+            }
+        }
+        for effect in &rule.effects {
+            match effect {
+                hbs_bench::RuleEffect::Draw { role, .. }
+                | hbs_bench::RuleEffect::Emit { role, .. }
+                | hbs_bench::RuleEffect::Put { role, .. } => named.push(role),
+                _ => {}
+            }
+        }
+    }
+    let mut refusals: Vec<Refusal> = Vec::new();
+    for role in named {
+        let known = dut.roles.iter().any(|declared| declared.name == *role);
+        let given = refusals
+            .iter()
+            .any(|refusal| refusal.subject == role.as_str());
+        if !known && !given {
+            refusals.push(Refusal {
+                kind: PreflightKind::ModelRoleUnknown,
+                source: None,
+                subject: role.as_str().to_owned(),
+            });
+        }
+    }
+    refusals
 }

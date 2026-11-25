@@ -111,8 +111,17 @@ fn settings_cases_preserve_written_filled_missing_and_refused_values() {
             refusal: ValueRefusal::Type(CatalogKind::ValueType)
         }
     );
+    // FR-FNA-23 (19.3: a default outside the range is refused): the schema's default 9 is no
+    // value of `1 .. 2`, so nothing is filled in. Before, it was `Filled { 9 }`.
     assert_eq!(
         state(param("baud", "int", Some("1 .. 2"), Some("9")), None),
+        KeyState::SchemaFault {
+            part: SchemaPart::Default,
+            kind: CatalogKind::ValueType
+        }
+    );
+    assert_eq!(
+        state(param("baud", "int", Some("1 .. 9"), Some("9")), None),
         KeyState::Filled {
             value: Value::Int(9)
         }

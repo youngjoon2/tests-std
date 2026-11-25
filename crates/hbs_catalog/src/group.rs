@@ -238,16 +238,71 @@ fn group_param(line: &hbs_script::Param, units: &UnitTable) -> Result<Param, (By
             ));
         }
     };
+    // FR-FNA-15: a range end or a default is a value of the declared type (a quantity of its
+    // dimension, a word of its enumeration, ...), the range's low end is not above its high
+    // end, and the default lies in the range.
     let value = |spanned: &hbs_schema::Spanned<ValueExpr>| {
-        value_of(&spanned.value, &value_type, units).map_err(|fail| (spanned.range, fail))
+        let found =
+            value_of(&spanned.value, &value_type, units).map_err(|fail| (spanned.range, fail))?;
+        if fits(&found, &value_type, units) {
+            Ok(found)
+        } else {
+            Err((
+                spanned.range,
+                Fail::new(
+                    CatalogKind::ValueType,
+                    wording!(
+                        "The value is not one of the parameter's type.",
+                        "인자의 타입의 값이 아니다"
+                    ),
+                ),
+            ))
+        }
     };
     let range = match &line.range {
         None => None,
-        Some((low, high)) => Some((value(low)?, value(high)?)),
+        Some((low, high)) => {
+            let ends = (value(low)?, value(high)?);
+            if order(&ends.0, &ends.1) == Some(std::cmp::Ordering::Greater) {
+                return Err((
+                    ByteRange {
+                        start: low.range.start,
+                        end: high.range.end,
+                    },
+                    Fail::new(
+                        CatalogKind::RangeOrder,
+                        wording!(
+                            "The lower end of the range is above its upper end.",
+                            "범위의 아래 끝이 위 끝보다 크다"
+                        ),
+                    ),
+                ));
+            }
+            Some(ends)
+        }
     };
     let default = match &line.default {
         None => None,
-        Some(default) => Some(value(default)?),
+        Some(default) => {
+            let found = value(default)?;
+            let outside = range.as_ref().is_some_and(|(low, high)| {
+                order(low, &found) == Some(std::cmp::Ordering::Greater)
+                    || order(&found, high) == Some(std::cmp::Ordering::Greater)
+            });
+            if outside {
+                return Err((
+                    default.range,
+                    Fail::new(
+                        CatalogKind::ValueType,
+                        wording!(
+                            "The default is outside the parameter's range.",
+                            "기본값이 인자의 범위 밖이다"
+                        ),
+                    ),
+                ));
+            }
+            Some(found)
+        }
     };
     Ok(Param {
         name: line.name.value.clone(),
@@ -544,4 +599,35 @@ pub(crate) fn group_command(
     });
     let [defined] = groups;
     Ok(defined.def)
+}
+
+/// Whether `value` is a value of the parameter type `value_type` (FR-FNA-15): a quantity of its
+/// dimension, a word of its enumeration, a unit of the table for `unit`, the value of its kind
+/// for the rest. A raw text is a text too, and a word is a role's name.
+fn fits(value: &Value, value_type: &ValueType, units: &UnitTable) -> bool {
+    match (value_type, value) {
+        (ValueType::Quantity(dimension), Value::Quantity(quantity)) => {
+            quantity.unit.dimension == *dimension
+        }
+        (ValueType::Enum(words), Value::Word(word)) => words.contains(word),
+        (ValueType::Unit, Value::Word(word)) => units.lookup(word.as_str()).is_some(),
+        (ValueType::Role(_), Value::Word(_))
+        | (ValueType::Int, Value::Int(_))
+        | (ValueType::Address, Value::Address(_))
+        | (ValueType::Bool, Value::Bool(_))
+        | (ValueType::Bytes, Value::Bytes(_))
+        | (ValueType::Text, Value::Text(_) | Value::Path(_))
+        | (ValueType::Path | ValueType::Image, Value::Path(_)) => true,
+        _ => false,
+    }
+}
+
+/// The order of two values of an ordered type; `None` for values that are not ordered.
+fn order(low: &Value, high: &Value) -> Option<std::cmp::Ordering> {
+    match (low, high) {
+        (Value::Quantity(low), Value::Quantity(high)) => low.compare(high).ok(),
+        (Value::Int(low), Value::Int(high)) => Some(low.cmp(high)),
+        (Value::Address(low), Value::Address(high)) => Some(low.cmp(high)),
+        _ => None,
+    }
 }

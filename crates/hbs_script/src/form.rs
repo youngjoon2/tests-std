@@ -309,9 +309,16 @@ impl LineForm<'_> {
         }))
     }
 
-    /// `import 'PATH'`: one raw text and nothing else.
+    /// `import 'PATH'`: one raw text and nothing else. With a `"..."` text alone in its
+    /// place the line is `line-invalid` in the sentence that names that cause (design 6.3: a
+    /// path is written `'...'` only; `hbs_script.md` 20).
     fn import(&self) -> Read<NodeKind> {
-        let path = value::raw_text(&self.pieces, 1).ok_or(Fault::Form)?;
+        let Some(path) = value::raw_text(&self.pieces, 1) else {
+            if self.pieces.len() == 2 && value::is_text(&self.pieces, 1) {
+                return Err(Fault::At(PlainKind::ImportText, self.range));
+            }
+            return Err(Fault::Form);
+        };
         self.end(2)?;
         Ok(NodeKind::Import(path))
     }

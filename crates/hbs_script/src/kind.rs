@@ -171,6 +171,10 @@ impl ScriptKind {
 /// (the stage-wide review's arch-8, S2-C decisions 55 item 3). A kind added to the table is
 /// reported through a plain kind of its own, whose sentence [`PlainKind::message`] asks for,
 /// or through a builder of its own as `window-not-attached` is.
+///
+/// One kind has a second plain kind: `line-invalid` of an `import` line whose path is a
+/// `"..."` text says what is wrong, that a path is written in single quotes
+/// ([`PlainKind::ImportText`], `hbs_script.md` 20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlainKind {
     VersionUnknown,
@@ -201,6 +205,8 @@ pub(crate) enum PlainKind {
     StepInStep,
     IdDuplicate,
     DepthLimit,
+    /// `line-invalid` of `import "..."`: the path is a `"..."` text (design 6.3).
+    ImportText,
 }
 
 impl PlainKind {
@@ -235,6 +241,7 @@ impl PlainKind {
             PlainKind::StepInStep => ScriptKind::StepInStep,
             PlainKind::IdDuplicate => ScriptKind::IdDuplicate,
             PlainKind::DepthLimit => ScriptKind::DepthLimit,
+            PlainKind::ImportText => ScriptKind::LineInvalid,
         }
     }
 
@@ -349,6 +356,10 @@ impl PlainKind {
             PlainKind::DepthLimit => Phrase::new(
                 "Nesting limit exceeded. This line and its children could not be read.",
                 "줄이 너무 깊다. 이 줄과 그 아래의 줄은 읽지 않았다",
+            ),
+            PlainKind::ImportText => Phrase::new(
+                "Write the import path in single quotes ('...'): in \"...\" a backslash is read as an escape.",
+                "import의 경로는 작은따옴표로 쓴다('...'). \"...\" 안의 `\\`는 탈출로 읽힌다",
             ),
         }
     }
@@ -541,7 +552,31 @@ mod tests {
             | PlainKind::StepInStep
             | PlainKind::IdDuplicate
             | PlainKind::DepthLimit => PLAIN.iter().any(|(listed, _)| *listed == plain),
+            // The second sentence of `line-invalid` (`hbs_script.md` 20), not in `PLAIN`.
+            PlainKind::ImportText => false,
         }
+    }
+
+    /// The second sentence of `line-invalid` is a finding of that kind, layer and severity,
+    /// with words of its own that name the cause: the import path written as `"..."`.
+    #[test]
+    fn the_import_text_is_line_invalid_with_its_own_sentence() {
+        assert!(!listed(PlainKind::ImportText));
+        let range = ByteRange { start: 0, end: 16 };
+        let found = diagnostic(PlainKind::ImportText, range);
+        let plain = diagnostic(PlainKind::LineInvalid, range);
+        assert_eq!(
+            (found.layer, found.severity, found.kind.0, found.range),
+            (plain.layer, plain.severity, "line-invalid", range)
+        );
+        assert_ne!(found.message, plain.message);
+        assert!(found.message.contains("작은따옴표"), "{}", found.message);
+        let english = found.translation.map(|(_, text)| text.to_string());
+        assert!(
+            english.is_some_and(|text| text.contains("single quotes")),
+            "{:?}",
+            found.message
+        );
     }
 
     #[test]

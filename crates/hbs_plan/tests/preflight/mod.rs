@@ -768,3 +768,260 @@ fn an_external_callback_command_keeps_a_target_refusal_at_the_bound_line() {
         );
     }
 }
+
+/// FR-ALL-01, D-16 (static part): a test's title that is another test's `id` in the same file
+/// is `test-name-ambiguous` on the later of the two, and the plan does not run. Before, the
+/// check was clean and `--test Banner` ran both tests. A test whose title is its own `id`, and
+/// distinct names, stay clean.
+/// Catches: the check missing, put on the earlier line, or taken for one test's own id.
+#[test]
+fn a_title_that_is_the_id_of_another_test_is_test_name_ambiguous() {
+    let profile = dut_ecu_a();
+    for (text, line) in [
+        (
+            "uses supply main\ntest Banner\n  id first\n  main.off\ntest Other\n  id Banner\n  main.off\n",
+            "Banner",
+        ),
+        (
+            "uses supply main\ntest First\n  id Banner\n  main.off\ntest Banner\n  main.off\n",
+            "Banner",
+        ),
+    ] {
+        let planned = Planned::of(text, &profile);
+        let found: Vec<(&str, &str)> = planned
+            .plan
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| {
+                (
+                    diagnostic.kind.0,
+                    planned
+                        .document
+                        .text(diagnostic.range)
+                        .unwrap_or("<outside>"),
+                )
+            })
+            .collect();
+        assert_eq!(found, [("test-name-ambiguous", line)], "{text}");
+        let at = planned.plan.diagnostics()[0].range.start;
+        let later = text.rfind("Banner").unwrap_or(0);
+        assert_eq!(at, later, "{text}");
+        assert!(planned.plan.clone().into_runnable().is_err(), "{text}");
+    }
+    for text in [
+        "uses supply main\ntest Banner\n  id Banner\n  main.off\ntest Other\n  id other\n  main.off\n",
+        "uses supply main\ntest Banner\n  main.off\ntest Other\n  id first\n  main.off\n",
+    ] {
+        let planned = Planned::of(text, &profile);
+        assert!(
+            planned.plan.diagnostics().is_empty(),
+            "{text}: {:?}",
+            planned.plan.diagnostics()
+        );
+    }
+}
+
+/// FR-ALL-01, D-16 (run part): over the files of one run, a name of `--test` that is the
+/// title of one test and the `id` of another is refused with that name as the reason
+/// (`test-name-ambiguous`), and no first match is taken. A name of one test is not refused.
+/// Before, preflight chose both tests and the run ran the other test's body too.
+/// Catches: a refusal missing, given for a name of one test, or given once per test.
+#[test]
+fn a_selection_name_of_two_tests_is_refused_with_its_name() {
+    let profile = dut_ecu_a();
+    let registry = std_registry();
+    let first = TextDocument::parse(b"uses supply main\ntest Banner\n  id first\n  main.off\n")
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let second = TextDocument::parse(b"uses supply main\ntest Other\n  id Banner\n  main.off\n")
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let (one, two) = (parse(&first), parse(&second));
+    let (a, b) = (digest('a'), digest('b'));
+    let files_a = [SourceFile::new(&first, &one, &a)];
+    let files_b = [SourceFile::new(&second, &two, &b)];
+    let inputs = [&files_a[..], &files_b[..]].map(|files| PlanInput {
+        files,
+        pack_groups: &[],
+        registry: &registry,
+        dut: Some(DutInput {
+            profile: &profile,
+            procedures: None,
+        }),
+        listed: &[],
+    });
+    let plan = hbs_plan::build_run(&inputs);
+    let runnable = match plan.into_runnable() {
+        Ok(runnable) => runnable,
+        Err(plan) => panic!("{:?}", plan.diagnostics()),
+    };
+    let checked = |tests: &[&str]| {
+        let selection = Selection {
+            tests: tests.iter().map(|test| (*test).to_owned()).collect(),
+            tags: Vec::new(),
+        };
+        preflight(
+            &runnable,
+            &PreflightInput {
+                target: PreflightTarget::Simulated { model: None },
+                registry: &registry,
+                dut: &profile,
+                images: &[],
+                selection: &selection,
+            },
+        )
+    };
+    let refused = checked(&["Banner", "Banner"]);
+    let said: Vec<(PreflightKind, &str, bool)> = refused
+        .refusals
+        .iter()
+        .map(|refusal| {
+            (
+                refusal.kind,
+                refusal.subject.as_str(),
+                refusal.source.is_none(),
+            )
+        })
+        .collect();
+    assert_eq!(said, [(PreflightKind::TestNameAmbiguous, "Banner", true)]);
+    assert_eq!(
+        hbs_plan::ambiguous_names(
+            runnable.plan(),
+            &Selection {
+                tests: vec!["Banner".to_owned()],
+                tags: Vec::new(),
+            }
+        ),
+        ["Banner"]
+    );
+    for clear in [&["first"][..], &["Other"], &["Other", "first"], &[]] {
+        let answer = checked(clear);
+        assert!(
+            answer.refusals.is_empty(),
+            "{clear:?}: {:?}",
+            answer.refusals
+        );
+    }
+    assert_eq!(checked(&["Other"]).selected, [1]);
+}
+
+/// FR-FNA-22 (`hbs_engine.md` 17.14, SIM-5): the scope's end calls the verb that releases what
+/// a verb turns on (`released_by`) by itself, so a twin without that verb cannot simulate the
+/// plan, without a line. Before, preflight passed and the run failed when the engine called
+/// `power_off`. With the entry, nothing refuses.
+/// Catches: the released verb not looked at, or looked at for a line that turns nothing on.
+#[test]
+fn the_verb_that_releases_a_line_needs_its_twin_entry() {
+    let mut profile = dut_ecu_a();
+    for role in &mut profile.roles {
+        if role.name.as_str() == "probe" {
+            role.needs.push(name("target_power"));
+            role.feeds = Some(name("vbat"));
+        }
+    }
+    // The std twin of `debugger@1` serves neither verb of `target_power`: these registries add
+    // the entries the case needs.
+    let with_twin_verbs = |verbs: &'static [&'static str]| {
+        std_edited(move |kind| {
+            if let Some(twin) = &mut kind.twin
+                && kind.id.name.as_str() == "debugger"
+            {
+                for verb in verbs {
+                    twin.verbs.push(hbs_catalog::TwinVerb {
+                        verb: name(verb),
+                        set: Vec::new(),
+                        put: Vec::new(),
+                        emit: Vec::new(),
+                        later: Vec::new(),
+                    });
+                }
+            }
+        })
+    };
+    let no_power_off = with_twin_verbs(&["power_on"]);
+    let both = with_twin_verbs(&["power_on", "power_off"]);
+    let connect = Planned::of("uses debugger probe\ntest T\n  probe.connect\n", &profile);
+    let answer = simulated(&connect.runnable(), &no_power_off, &profile, None, &[]);
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+    let on_only = Planned::of(
+        "uses debugger probe\ntest T\n  probe.power_on voltage=3.3V\n",
+        &profile,
+    );
+    let answer = simulated(&on_only.runnable(), &no_power_off, &profile, None, &[]);
+    assert_eq!(
+        on_only.said(&answer.refusals),
+        [(PreflightKind::CannotSimulate, "probe.power_off", None)]
+    );
+    let answer = simulated(&on_only.runnable(), &both, &profile, None, &[]);
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+}
+
+/// FR-VER-4: a simulation model that names a role the profile does not have is refused by
+/// preflight with that role (`model-role-unknown`), before the simulator is started, and
+/// `model_refusals` gives the same answer without a plan. Before, nothing looked at it: the
+/// check was clean and the run ended in a failed handshake without its cause. A model whose
+/// roles are the profile's is not refused.
+/// Catches: a model's role not held against the profile, or a refusal given twice.
+#[test]
+fn a_model_role_the_profile_does_not_have_is_refused_with_the_role() {
+    use hbs_bench::{Rule, RuleEffect};
+    let profile = dut_ecu_a();
+    let emit = |role: &str| RuleEffect::Emit {
+        role: name(role),
+        reading: name("line"),
+        fields: Vec::new(),
+    };
+    let model = SimModel {
+        initial: Vec::new(),
+        rules: vec![Rule {
+            when: Vec::new(),
+            after: Nanos(0),
+            effects: vec![emit("nope"), emit("uart"), emit("nope")],
+        }],
+    };
+    let planned = Planned::of("uses supply main\ntest T\n  main.off\n", &profile);
+    let answer = simulated(
+        &planned.runnable(),
+        &std_registry(),
+        &profile,
+        Some(&model),
+        &[],
+    );
+    assert_eq!(
+        planned.said(&answer.refusals),
+        [(PreflightKind::ModelRoleUnknown, "nope", None)]
+    );
+    assert_eq!(hbs_plan::model_refusals(&profile, &model), answer.refusals);
+    let fine = SimModel {
+        initial: Vec::new(),
+        rules: vec![Rule {
+            when: Vec::new(),
+            after: Nanos(0),
+            effects: vec![emit("uart")],
+        }],
+    };
+    assert!(hbs_plan::model_refusals(&profile, &fine).is_empty());
+}
+
+/// FR-FNA-21 (design 3: a group the type does not have is an error, TYP-2): a group the
+/// profile's role needs that the role's type does not declare is refused for a simulated
+/// target too (`GroupNotOffered`, `role.group`), as for a bench. Before, a typo in `needs`
+/// passed the check and the simulated run; only a bench refused it.
+/// Catches: the profile's `needs` not held against the type on a simulated target.
+#[test]
+fn a_group_the_profile_role_needs_and_the_type_lacks_is_not_offered_in_simulation() {
+    let mut profile = dut_ecu_a();
+    for role in &mut profile.roles {
+        if role.name.as_str() == "main" {
+            role.needs.push(name("protecton"));
+        }
+    }
+    let planned = Planned::of("uses supply main\ntest T\n  main.off\n", &profile);
+    let answer = simulated(&planned.runnable(), &std_registry(), &profile, None, &[]);
+    assert_eq!(
+        planned.said(&answer.refusals),
+        [(PreflightKind::GroupNotOffered, "main.protecton", None)]
+    );
+    let clean = dut_ecu_a();
+    let planned = Planned::of("uses supply main\ntest T\n  main.off\n", &clean);
+    let answer = simulated(&planned.runnable(), &std_registry(), &clean, None, &[]);
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+}

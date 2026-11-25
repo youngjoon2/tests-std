@@ -548,7 +548,7 @@ impl<'a> View<'a> {
     }
 
     fn replace_token(&self, range: ByteRange, text: &str) -> Result<Change, EditRefusal> {
-        if text.contains('\n') {
+        if text.contains(['\r', '\n']) {
             return Err(EditRefusal::NotOneLine);
         }
         if range.start > range.end || self.document.text(range).is_none() {
@@ -577,7 +577,7 @@ impl<'a> View<'a> {
     }
 
     fn add_argument(&self, id: LineId, name: &Name, value: &str) -> Result<Change, EditRefusal> {
-        if value.contains('\n') {
+        if value.contains(['\r', '\n']) {
             return Err(EditRefusal::NotOneLine);
         }
         let entry = self.typed_entry(id)?;
@@ -728,7 +728,7 @@ impl<'a> View<'a> {
         at: ChildPlace,
         text: &str,
     ) -> Result<Change, EditRefusal> {
-        if text.contains('\n') {
+        if text.contains(['\r', '\n']) {
             return Err(EditRefusal::NotOneLine);
         }
         let parent_entry = self.typed_entry(parent)?;
