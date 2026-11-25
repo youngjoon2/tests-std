@@ -1,5 +1,5 @@
 # FX-CLI5: the command line's and the record header's rest (FR judgment 96, 99)
-base PENDING
+base e72b5022421037d49fc8b53b52175fad75f4aae3
 path crates/hbs_cli/**
 path crates/hbs_record/**
 path crates/hbs_wire/**
