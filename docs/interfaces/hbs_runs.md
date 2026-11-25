@@ -23,6 +23,7 @@
 - `RunView`에 두 필드를 더했다: `generation: u64`(실행을 시작한 Station 세대)와 `engine_run: Option<Arc<str>>`(시작 답 `Started`가 준 엔진의 실행 id, 답 전과 거부된 시작에는 없음). 조립이 그 둘로 모니터가 보이는 실행 모니터가 이 실행의 것인지 가린다(`hbs_station`의 `RunMonitor`의 세대와 id). `RunId`는 여전히 앱 안의 핸들이다.
 - `Runs::subscribe_run_monitors()`: 그 뒤의 시뮬레이션 시작은 실행의 모니터를 구독한다(`StartRequest::monitor = Some(true)`, `hbs_wire.md`의 「FX-SIMMON · 시뮬레이션 실행의 모니터」). 모니터를 보이는 조립이 한 번 부른다. 부르지 않으면 시작의 바이트는 앞과 같다(N 차선의 손 대화록과 견주는 이 크레이트의 시험이 그대로다). 벤치 실행은 구독하지 않는다(그 증거는 연결의 모니터다). 모니터의 배치(`ClientEvent::Monitor`)는 실행의 진행이 아니라 `receive`가 받지 않는다.
 - 시험: `src/control.rs`의 `file_single_test_and_tag_send_the_saved_paths_and_unchanged_digests`(구독은 시뮬레이션 시작에만, 그 밖의 바이트는 같음).
+- **실행 상태 낱말과 아이콘 수준(수정 F3).** `RunView::state_words(lang) -> String`과 `RunView::state_tone() -> RunTone`(`RunTone { Info, Warning, Error }`)이 실행의 상태를 말하는 화면 모두의 한 대응이다: 실행 패널의 상태 줄과 아이콘, 디버그 띠의 끝 낱말, 모니터의 머리. 낱말은 도는 동안 단계 낱말(`시작 중`, `실행 중`, `정지 요청됨`), 끝나면 `RunOutcome::message_in`, 결과 없이 끝났으면 `끝남 · 결과 불명`이다. 수준은 시작 중·실행 중·`끝남` `Info`, 정지 요청됨·정지 완료·결과 불명과 결과 없는 끝 `Warning`, 제어 상실·제어 오류·엔진 종료·시작 거부 `Error`다(ux 3절 「라벨의 아이콘」). 시험: `tests/runs/state_words.rs`(모든 단계와 끝 원인, 두 언어).
 
 ## 원천과 증거
 

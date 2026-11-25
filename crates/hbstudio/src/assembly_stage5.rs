@@ -20,43 +20,22 @@ pub(super) type RunRoles = Arc<[(hbs_schema::Name, hbs_schema::TypeId)]>;
 /// the run's own bytes was open).
 pub(super) type KnownRoles = ((u64, Arc<str>), Option<RunRoles>);
 
-/// The run state words of `run` (ux 3, the run state axis) and the severity of their icon, as
-/// the run panel shows them (FX-SIMMON): `실행 중` while it runs, its end words once it ended.
+/// The run state words of `run` (ux 3, the run state axis) and the severity of their icon: the
+/// run's own (`RunView::state_words`, `RunView::state_tone`), as the run panel draws them
+/// (FX-SIMMON fix F3). Only the icon level is carried over into the monitor's type.
 fn run_state(
     run: &hbs_runs::RunView,
 ) -> (hbs_schema::language::LocalizedText, hbs_station::Severity) {
-    use hbs_runs::{EndCause, Phase};
-    use hbs_schema::language::{LocalizedText, StatusWord as W};
+    use hbs_runs::RunTone;
     use hbs_station::Severity;
-    let word = |w: W| LocalizedText::render(|lang| w.text(lang).to_owned());
-    match run.phase {
-        Phase::Starting => (word(W::Starting), Severity::Info),
-        Phase::Running => (word(W::Running), Severity::Info),
-        Phase::StopRequested => (word(W::StopRequested), Severity::Warning),
-        Phase::Ended => match run.outcome.as_deref() {
-            None => (
-                LocalizedText::render(|lang| {
-                    format!(
-                        "{} · {}",
-                        W::Finished.text(lang),
-                        W::OutcomeUnknown.text(lang)
-                    )
-                }),
-                Severity::Warning,
-            ),
-            Some(outcome) => (
-                LocalizedText::render(|lang| outcome.message_in(lang)),
-                match &outcome.cause {
-                    EndCause::Stopped | EndCause::OutcomeUnknown(_) => Severity::Warning,
-                    EndCause::ControlLost(_)
-                    | EndCause::ClientError(_)
-                    | EndCause::EngineEnded(_)
-                    | EndCause::Refused(_) => Severity::Error,
-                    _ => Severity::Info,
-                },
-            ),
+    (
+        hbs_schema::language::LocalizedText::render(|lang| run.state_words(lang)),
+        match run.state_tone() {
+            RunTone::Info => Severity::Info,
+            RunTone::Warning => Severity::Warning,
+            RunTone::Error => Severity::Error,
         },
-    }
+    )
 }
 /// The commands of stage 5 as `(id, title in both languages)`: the two panels and the
 /// debugger's six (`hbs_shell::DEBUG_COMMANDS`).

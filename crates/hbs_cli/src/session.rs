@@ -942,7 +942,8 @@ enum Driven {
 /// stderr as received, its `log` lines and the link's notes of them go to the host's error
 /// stream as before and, when the run's start asked for its monitor, to the monitor's console
 /// (FX-SIMMON): the lines a bench driver's connection gives a bench monitor. The host's own
-/// lines do not pass here.
+/// lines do not pass here. The bridge makes whole lines of the pieces written (tests in
+/// `monitor_lines` below).
 struct Lines<'w, 'b> {
     err: &'w mut (dyn Write + 'b),
     bridge: Option<&'w crate::run_bridge::RunBridge>,
@@ -2496,5 +2497,168 @@ mod budget {
         // The greeting and nothing else.
         let journal = fs::read_to_string(journal_path(&sim)).unwrap();
         assert_eq!(journal.lines().count(), 1, "{journal}");
+    }
+}
+
+#[cfg(test)]
+mod monitor_lines {
+    //! FX-SIMMON fix F1: what the simulator's connection writes besides its messages reaches
+    //! the run's monitor console through `Lines` as whole lines. The link writes a line it says
+    //! in two pieces (`hbs_link::text::say`: its text, then its line feed) and the simulator's
+    //! stderr as received, so one line comes in any number of writes, of any calls. The bridge
+    //! is the one of a simulated start that asked for its monitor, its run known; every batch is
+    //! credited as the owner takes it.
+
+    use std::io::Write;
+    use std::task::{Context, Poll};
+
+    use futures::task::noop_waker_ref;
+    use hbs_schema::{ClockName, Nanos};
+    use hbs_wire::{Known, control as c};
+
+    use super::Lines;
+    use crate::run_bridge::{CONSOLE_LINE_BYTES_MAX, RunBridge, Update};
+
+    #[derive(Debug, PartialEq)]
+    enum Seen {
+        /// A batch: its sequence, its time and its console lines.
+        Batch(u64, Nanos, Vec<String>),
+        Finished,
+    }
+
+    fn bridge() -> RunBridge {
+        let bridge = RunBridge::default().with_monitor();
+        bridge.started(c::Started {
+            target: Known::Known(c::Target::Simulated),
+            run: "00000001".into(),
+            directory: "runs/00000001".into(),
+            started_utc: "2026-01-02T03:04:05Z".into(),
+        });
+        bridge
+    }
+
+    /// What the owner gets now, in order (the start's answer left out).
+    fn seen(bridge: &RunBridge) -> Vec<Seen> {
+        let mut cx = Context::from_waker(noop_waker_ref());
+        let mut seen = Vec::new();
+        loop {
+            match bridge.poll_output(true, &mut cx) {
+                Poll::Ready(Update::Started(_)) => {}
+                Poll::Ready(Update::Monitor(batch)) => {
+                    bridge.monitor_credit(&c::MonitorCredit {
+                        session: batch.session.clone(),
+                        sequence: batch.sequence,
+                    });
+                    seen.push(Seen::Batch(batch.sequence, batch.at, batch.console));
+                }
+                Poll::Ready(Update::Finished(_)) => seen.push(Seen::Finished),
+                Poll::Ready(_) => panic!("an update that is not the monitor's or the end"),
+                Poll::Pending => return seen,
+            }
+        }
+    }
+
+    /// Writes `pieces` as one call of the link writes them, at `now`.
+    fn write(bridge: &RunBridge, err: &mut Vec<u8>, now: u64, pieces: &[&[u8]]) {
+        let mut lines = Lines {
+            err,
+            bridge: Some(bridge),
+            now: Nanos(now),
+            clock: ClockName::Virtual,
+        };
+        for piece in pieces {
+            lines.write_all(piece).unwrap();
+        }
+    }
+
+    /// A line the link says (a `log`, a note of its own) is one batch with that line. The
+    /// slips: a second batch of an empty line no one wrote (one batch per write), the line
+    /// lost, the host's error stream changed.
+    #[test]
+    fn a_said_line_is_one_batch_of_that_line() {
+        let bridge = bridge();
+        let mut err = Vec::new();
+        let mut lines = Lines {
+            err: &mut err,
+            bridge: Some(&bridge),
+            now: Nanos(5),
+            clock: ClockName::Virtual,
+        };
+        hbs_link::text::say(&mut lines, "hbs: simulator log info: ready");
+        assert_eq!(
+            seen(&bridge),
+            [Seen::Batch(
+                1,
+                Nanos(5),
+                vec!["hbs: simulator log info: ready".to_owned()]
+            )]
+        );
+        assert_eq!(err, b"hbs: simulator log info: ready\n");
+    }
+
+    /// A line written in pieces over several calls is one batch at the write of its line feed,
+    /// with the time of that write; pieces that end no line make no batch; a CR LF split between
+    /// writes ends one line; one write that ends two lines is one batch of both. The slips: a batch per
+    /// piece, a line cut where a write ended, a CR left in the line, the bytes of the host's
+    /// error stream other than written.
+    #[test]
+    fn a_line_in_pieces_is_one_batch_at_its_line_feed() {
+        let bridge = bridge();
+        let mut err = Vec::new();
+        write(&bridge, &mut err, 1, &[b"boot", b" st"]);
+        write(&bridge, &mut err, 2, &[b"age 1\r"]);
+        assert!(seen(&bridge).is_empty());
+        write(
+            &bridge,
+            &mut err,
+            3,
+            &[b"\nboot stage 2\nboot", b" stage 3\n"],
+        );
+        assert_eq!(
+            seen(&bridge),
+            [
+                Seen::Batch(
+                    1,
+                    Nanos(3),
+                    vec!["boot stage 1".to_owned(), "boot stage 2".to_owned()]
+                ),
+                Seen::Batch(2, Nanos(3), vec!["boot stage 3".to_owned()]),
+            ]
+        );
+        assert_eq!(err, b"boot stage 1\r\nboot stage 2\nboot stage 3\n");
+    }
+
+    /// The last line that no line feed ended goes to the console at the run's end, before the
+    /// end, with the time of its last bytes; a line longer than the bound goes in pieces of the
+    /// bound. The slips: the unended line lost, sent after `run.finished`, held without bound.
+    #[test]
+    fn an_unended_line_goes_at_the_end_and_a_long_one_in_pieces() {
+        let bridge = bridge();
+        let mut err = Vec::new();
+        let long = vec![b'x'; CONSOLE_LINE_BYTES_MAX];
+        write(&bridge, &mut err, 1, &[&long]);
+        write(&bridge, &mut err, 2, &[b"tail"]);
+        assert_eq!(
+            seen(&bridge),
+            [Seen::Batch(
+                1,
+                Nanos(1),
+                vec!["x".repeat(CONSOLE_LINE_BYTES_MAX)]
+            )]
+        );
+        bridge.finished(c::Finished {
+            target: Known::Known(c::Target::Simulated),
+            run: "00000001".into(),
+            exit_code: 0,
+            complete: true,
+            directory: "runs/00000001".into(),
+        });
+        assert_eq!(
+            seen(&bridge),
+            [
+                Seen::Batch(2, Nanos(2), vec!["tail".to_owned()]),
+                Seen::Finished
+            ]
+        );
     }
 }

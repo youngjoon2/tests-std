@@ -255,9 +255,98 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     );
 }
 
-/// The facts of another run (another engine session's) do not apply: the head names the run
-/// shown without a state, and no strip is drawn without that run's types. The slips: the newest
-/// run's state put on an older run's values, a strip from a plan that is not the run's.
+/// Judgment 4 (fix F2): the ended run's values keep its head with its end words and its strips
+/// while the next run has started and sent nothing yet (paused before its first read), and the
+/// next run's facts never go on them; the next run's first batch makes the monitor that run's.
+/// The slips: the next run's start answer taking the end words or the strips off the ended
+/// run's values, its state or plan put on them, the ended run's facts on the next run's values.
+#[gpui::test]
+fn an_ended_runs_head_and_strips_stay_until_the_next_runs_first_batch(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    let next = RunFacts {
+        generation: 2,
+        run: "00000002".into(),
+        roles: Some(Arc::from([])),
+        state: Some((
+            hbs_schema::language::LocalizedText {
+                english: "Running".into(),
+                korean: "실행 중".into(),
+            },
+            Severity::Info,
+        )),
+    };
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_run(Some(next.clone()), w, cx)));
+    window.run_until_parked();
+    let (rows, head) = window.update(|_, cx| {
+        let p = panel.read(cx);
+        (p.rows(), p.head().cloned())
+    });
+    assert_eq!(
+        head.map(|h| h.text),
+        Some("시뮬레이션 실행 00000001 · 끝남".into())
+    );
+    assert_eq!(
+        row(&rows, "main.current.current")
+            .strip
+            .as_ref()
+            .unwrap()
+            .samples(),
+        &[StripSample::Level(2.), StripSample::Level(3.)]
+    );
+    // The next run's first batch: the monitor is that run's, with its facts, and the ended
+    // run's rows are gone.
+    window.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.generation = 2;
+            state.run_monitor = Some(Arc::new(RunMonitor {
+                generation: 2,
+                run: "00000002".into(),
+                monitor: Arc::new(MonitorSnapshot {
+                    session: Some(MonitorSession::Run("00000002".into())),
+                    batches: [Arc::new(MonitorUpdate {
+                        session: MonitorSession::Run("00000002".into()),
+                        sequence: 1,
+                        at: Nanos(50),
+                        clock: Known::Known(ClockName::Virtual),
+                        readings: vec![reading(
+                            "main",
+                            "current",
+                            "current",
+                            EvidenceValue::Integer(7),
+                            50,
+                        )],
+                        device: None,
+                        console: vec![],
+                        issues: vec![],
+                        lost: 0,
+                    })]
+                    .into(),
+                    ..Default::default()
+                }),
+            }));
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    });
+    window.run_until_parked();
+    let (rows, head) = window.update(|_, cx| {
+        let p = panel.read(cx);
+        (p.rows(), p.head().cloned())
+    });
+    assert_eq!(
+        head.map(|h| h.text),
+        Some("시뮬레이션 실행 00000002 · 실행 중".into())
+    );
+    let current = row(&rows, "main.current.current · 7");
+    assert!(current.strip.is_none(), "the next run's plan binds no type");
+    assert!(!rows.iter().any(|r| r.label.contains(" 3 · ")), "{rows:#?}");
+}
+
+/// The facts of a run that was never shown do not apply to the values of another: the head
+/// names the run shown without a state, and no strip is drawn without that run's types. The
+/// slips: the newest run's state put on an older run's values, a strip from a plan that is not
+/// the run's.
 #[gpui::test]
 fn the_facts_of_another_run_do_not_apply(cx: &mut TestAppContext) {
     let station = station(cx);

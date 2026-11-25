@@ -8,7 +8,6 @@ use std::{path::Path, sync::Arc};
 
 pub const STAGE: &str = "시뮬레이션 실행";
 pub const BENCH_UNAVAILABLE: &str = "쓸 수 없음(연결된 벤치 없음)";
-pub const OUTCOME_UNKNOWN_ICON: hbs_ui::icons::Icon = hbs_ui::icons::Icon::Warning;
 #[derive(Clone)]
 pub struct RunServices {
     station: Entity<Station>,

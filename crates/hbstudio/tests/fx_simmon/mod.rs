@@ -28,6 +28,8 @@ use std::{
 /// a second, then the current (as the example's `s1_boot`). Line 11 is the current's line.
 const SCRIPT: &str = "uses supply main\nuses relay ign\nuses console uart\n\ntest Monitor values\n  main.set voltage=12V limit=2A\n  main.on\n  ign.close\n    within 1 s\n      expect uart.line contains \"BOOT OK\"\n  expect main.current in 0.1 A .. 0.5 A\n  teardown\n    ign.open\n    main.off\n";
 const CURRENT_LINE: usize = 11;
+/// The run's first line, before any read: `main.set`.
+const FIRST_LINE: usize = 6;
 const MONITOR: &str = "hbstudio.panel.monitor";
 
 /// The events of an entity in order, awaited one at a time.
@@ -180,9 +182,13 @@ fn row<'a>(rows: &'a [Row], start: &str) -> &'a Row {
 /// then its current) and the console's line with the source `시뮬레이션` and the virtual clock, a
 /// strip for a level; at the breakpoint the values received stay; the head names the run while
 /// it runs and with its end word once it ended; the manual controls are off with the simulation
-/// reason. The slips: the monitor `쓸 수 없음(현재 연결 없음)` without a bench (as before the
-/// package), the run's values cleared at the pause or at the end, a bench source or clock on them,
-/// a head without the run or its end, a manual control left on.
+/// reason. Then (fix F2) the next debug run, paused at its first line before any read: the ended
+/// run's head keeps its end word and its strips; the next run's first batches make the monitor
+/// that run's, with its state. The slips: the monitor `쓸 수 없음(현재 연결 없음)` without a bench
+/// (as before the package), the run's values cleared at the pause or at the end, a bench source or
+/// clock on them, a head without the run or its end, a manual control left on, the next run's
+/// start answer taking the ended run's end word or strips, the ended run's values kept after the
+/// next run's first batch.
 #[gpui::test]
 async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     cx: &mut TestAppContext,
@@ -310,6 +316,134 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         "uart.line.text · BOOT OK · 측정 · 시뮬레이션 · 가상 시계",
     );
     assert!(form.simulation);
+    // Fix F2 (judgment 4): the next run, paused at its first line before any read, has sent no
+    // batch; its start answer leaves the ended run's head with its end word and its strips.
+    let ended =
+        h.cx.read(|cx| runs.read(cx).snapshot().current.as_ref().unwrap().id);
+    editor::focus_view(&mut h, doc);
+    editor::caret_at(&mut h, doc, editor::line_start(&text, FIRST_LINE));
+    editor::press(&mut h, "f9");
+    h.settle();
+    start_debug(&mut h);
+    let (generation, next, token) = loop {
+        match run.next().await {
+            RunsEvent::Changed(s) => {
+                heartbeat(&mut h);
+                let Some(current) = s.current.as_ref().filter(|r| r.id != ended) else {
+                    continue;
+                };
+                assert_ne!(current.phase, Phase::Ended, "{:?}", current.outcome);
+                if let Some(d) = &current.debug
+                    && d.state == Known::Known(DebugState::AtBreakpoint)
+                {
+                    assert_eq!(d.step.as_ref().map(|s| s.line), Some(6));
+                    break (
+                        current.generation,
+                        current.engine_run.clone().unwrap(),
+                        d.token,
+                    );
+                }
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail:?}"),
+            _ => {}
+        }
+    };
+    // The station still shows the ended run's values: the next run sent none.
+    assert!(h.cx.read(|cx| {
+        station
+            .read(cx)
+            .snapshot()
+            .run_monitor
+            .as_ref()
+            .is_some_and(|m| m.generation != generation && m.run == id)
+    }));
+    // The debug start brought the run panel forward in the dock; the monitor is shown again.
+    let panel = show_monitor(&mut h);
+    let (rows, head) = h.cx.read(|cx| {
+        let p = panel.read(cx);
+        (p.rows(), p.head().cloned())
+    });
+    assert_eq!(
+        head.map(|h| h.text),
+        Some(format!("시뮬레이션 실행 {id} · 끝남").into())
+    );
+    assert_eq!(
+        row(&rows, "main.current.current · 0.25 A")
+            .strip
+            .as_ref()
+            .map(|s| s.samples().to_vec()),
+        Some(vec![StripSample::Level(0.25)])
+    );
+    // Its first batch makes the monitor the next run's, with its state.
+    editor::focus_view(&mut h, doc);
+    editor::press(&mut h, "f5");
+    loop {
+        match run.next().await {
+            RunsEvent::Changed(s) => {
+                heartbeat(&mut h);
+                let current = s.current.as_ref().unwrap();
+                assert_ne!(current.phase, Phase::Ended, "{:?}", current.outcome);
+                if let Some(d) = &current.debug
+                    && d.token > token
+                    && d.state == Known::Known(DebugState::AtBreakpoint)
+                {
+                    assert_eq!(d.step.as_ref().map(|s| s.line), Some(11));
+                    break;
+                }
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
+            _ => {}
+        }
+    }
+    loop {
+        let shown = h.cx.read(|cx| {
+            station
+                .read(cx)
+                .snapshot()
+                .run_monitor
+                .as_ref()
+                .is_some_and(|m| {
+                    m.generation == generation && m.run == next && m.monitor.batches.len() >= 2
+                })
+        });
+        if shown {
+            break;
+        }
+        session.next().await;
+        heartbeat(&mut h);
+    }
+    let panel = show_monitor(&mut h);
+    let (rows, head) = h.cx.read(|cx| {
+        let p = panel.read(cx);
+        (p.rows(), p.head().cloned())
+    });
+    assert_eq!(
+        head.map(|h| h.text),
+        Some(format!("시뮬레이션 실행 {next} · 실행 중").into())
+    );
+    assert!(
+        rows.iter().all(|r| !r.label.starts_with("main.current")),
+        "the ended run's values are gone: {rows:#?}"
+    );
+    row(
+        &rows,
+        "main.setpoint.voltage · 12 V · 설정값 되읽기 · 시뮬레이션 · 가상 시계",
+    );
+    editor::focus_view(&mut h, doc);
+    editor::press(&mut h, "f5");
+    loop {
+        match run.next().await {
+            RunsEvent::Changed(s) => {
+                if s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended) {
+                    break;
+                }
+                heartbeat(&mut h);
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
+            _ => {}
+        }
+    }
+    h.settle();
     drop(h);
     scratch.finish();
 }

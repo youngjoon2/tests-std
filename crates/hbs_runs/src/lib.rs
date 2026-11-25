@@ -261,6 +261,57 @@ impl RunOutcome {
         }
     }
 }
+/// How a run's state words read at a glance, for the icon a screen draws beside them (ux 3:
+/// every status label is an icon and words). The words stay the only full signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunTone {
+    Info,
+    Warning,
+    Error,
+}
+impl RunView {
+    /// The run's state words (ux 3, the run state axis) in `lang`: its phase while it runs, its
+    /// end words once it ended (`RunOutcome::message_in`; `끝남 · 결과 불명` for an end without an
+    /// outcome). The one mapping every screen that names a run's state uses (the run panel, its
+    /// debug toolbar, the monitor's head; FX-SIMMON fix F3).
+    pub fn state_words(&self, lang: hbs_schema::language::Language) -> String {
+        use hbs_schema::language::StatusWord as W;
+        match self.phase {
+            Phase::Starting => W::Starting.text(lang).to_owned(),
+            Phase::Running => W::Running.text(lang).to_owned(),
+            Phase::StopRequested => W::StopRequested.text(lang).to_owned(),
+            Phase::Ended => self.outcome.as_ref().map_or_else(
+                || {
+                    format!(
+                        "{} · {}",
+                        W::Finished.text(lang),
+                        W::OutcomeUnknown.text(lang)
+                    )
+                },
+                |outcome| outcome.message_in(lang),
+            ),
+        }
+    }
+    /// The icon level of [`RunView::state_words`]: a stop and an unknown outcome warn, an end
+    /// the engine or the control did not bring (lost control, a control error, the engine's
+    /// end, a refused start) is an error, the rest is information.
+    pub fn state_tone(&self) -> RunTone {
+        match self.phase {
+            Phase::Starting | Phase::Running => RunTone::Info,
+            Phase::StopRequested => RunTone::Warning,
+            Phase::Ended => match self.outcome.as_ref().map(|o| &o.cause) {
+                None | Some(EndCause::Stopped | EndCause::OutcomeUnknown(_)) => RunTone::Warning,
+                Some(
+                    EndCause::ControlLost(_)
+                    | EndCause::ClientError(_)
+                    | EndCause::EngineEnded(_)
+                    | EndCause::Refused(_),
+                ) => RunTone::Error,
+                Some(EndCause::Finished) => RunTone::Info,
+            },
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EntryState {
     Recorded { complete: bool, exit: ExitCode },

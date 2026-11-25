@@ -60,6 +60,10 @@ pub struct MonitorPanel {
     authority: Option<Arc<hbs_station::StationSnapshot>>,
     /// The simulation run the composition last told of ([`MonitorPanel::set_run`]).
     run: Option<RunFacts>,
+    /// The last facts of the run whose values were shown when another run's facts came: they
+    /// stay with those values (its end words, its strips) until the monitor shows another
+    /// session (FX-SIMMON fix F2).
+    kept: Option<RunFacts>,
     head: Option<MonitorHead>,
 }
 impl MonitorPanel {
@@ -125,15 +129,30 @@ impl MonitorPanel {
             subscription: None,
             authority: None,
             run: None,
+            kept: None,
             head: None,
         }
     }
     /// What the composition knows of the simulation run it last started (FX-SIMMON): the
     /// monitor of that run draws strips from its plan's role types and names its state in its
-    /// head. Facts of another run do not apply to the run monitor shown.
+    /// head. Facts of another run do not apply to the run monitor shown; the facts of the run
+    /// shown stay with its values when another run's come, until the monitor shows another
+    /// session (its first batch).
     pub fn set_run(&mut self, facts: Option<RunFacts>, w: &mut Window, cx: &mut Context<Self>) {
         if self.run == facts {
             return;
+        }
+        let shown = self.shown_run(cx);
+        let of_shown = |f: &RunFacts| {
+            shown
+                .as_ref()
+                .is_some_and(|(generation, run)| f.generation == *generation && f.run == *run)
+        };
+        if let Some(old) = self.run.take()
+            && of_shown(&old)
+            && !facts.as_ref().is_some_and(of_shown)
+        {
+            self.kept = Some(old);
         }
         self.run = facts;
         self.authority = None;
@@ -143,11 +162,21 @@ impl MonitorPanel {
     pub fn head(&self) -> Option<&MonitorHead> {
         self.head.as_ref()
     }
-    /// The facts the composition gave of the run `shown`, when they are that run's.
+    /// The engine session and id of the run whose values the station shows, if a run's.
+    fn shown_run(&self, cx: &App) -> Option<(u64, Arc<str>)> {
+        let state = self.station.as_ref()?.read(cx).snapshot();
+        match state.monitor() {
+            ShownMonitor::Run(run) => Some((run.generation, run.run.clone())),
+            ShownMonitor::Bench(_) => None,
+        }
+    }
+    /// The facts the composition gave of the run `shown`, when they are that run's: the newest
+    /// facts, or the kept ones of the run shown before them.
     fn facts_of(&self, shown: &RunMonitor) -> Option<&RunFacts> {
-        self.run
-            .as_ref()
-            .filter(|f| f.generation == shown.generation && f.run == shown.run)
+        [self.run.as_ref(), self.kept.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|f| f.generation == shown.generation && f.run == shown.run)
     }
     pub fn bind(&mut self, station: Entity<Station>, w: &mut Window, cx: &mut Context<Self>) {
         let mut previous = self.look.read(cx).snapshot().language;
@@ -247,6 +276,13 @@ impl MonitorPanel {
                 }
         });
         let shown = state.monitor();
+        // Kept facts go once the monitor shows another session than their run.
+        if self.kept.as_ref().is_some_and(|kept| {
+            !matches!(shown, ShownMonitor::Run(run)
+                if run.generation == kept.generation && run.run == kept.run)
+        }) {
+            self.kept = None;
+        }
         let mut changed = false;
         if !same {
             let levels = match (shown, &self.registry) {
