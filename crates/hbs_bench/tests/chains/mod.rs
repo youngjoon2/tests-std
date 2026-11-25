@@ -48,7 +48,10 @@ fn dropped(decoded: Decoded<DutProfile>, named: &str) -> DutProfile {
         .as_ref()
         .map(|(_, text)| text.to_string())
         .unwrap_or_default();
-    assert!(english.contains(&format!("features: {named}.")), "{english}");
+    assert!(
+        english.contains(&format!("features: {named}.")),
+        "{english}"
+    );
     decoded.value.unwrap_or_else(|| panic!("no profile"))
 }
 

@@ -273,7 +273,11 @@ impl<'a> Binder<'a> {
         map: &[u32],
         slot_base: u32,
     ) -> Binder<'a> {
-        let mut procedures: Vec<usize> = input.dut.and_then(|dut| dut.procedures).into_iter().collect();
+        let mut procedures: Vec<usize> = input
+            .dut
+            .and_then(|dut| dut.procedures)
+            .into_iter()
+            .collect();
         procedures.extend(layers.run.iter().copied());
         let listed_procedures = input
             .listed

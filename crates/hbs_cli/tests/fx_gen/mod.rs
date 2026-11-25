@@ -58,13 +58,27 @@ struct Ran {
 
 /// The six commands of one cell: `tests/<file>.hbt` with `duts/<dut>.dut.toml`.
 fn cell(exe: &Path, project: &Path, file: &str, dut: &str) -> Ran {
-    let test = project.join("tests").join(format!("{file}.hbt")).into_os_string();
-    let profile = project.join("duts").join(format!("{dut}.dut.toml")).into_os_string();
+    let test = project
+        .join("tests")
+        .join(format!("{file}.hbt"))
+        .into_os_string();
+    let profile = project
+        .join("duts")
+        .join(format!("{dut}.dut.toml"))
+        .into_os_string();
     let out = project.join("runs").join(format!("{file}-{dut}"));
     let word = |text: &str| OsString::from(text);
     let fmt = hbs(exe, &[&word("fmt"), &test, &word("--check")], project);
-    let check = hbs(exe, &[&word("check"), &test, &word("--dut"), &profile], project);
-    let plan = hbs(exe, &[&word("plan"), &test, &word("--dut"), &profile], project);
+    let check = hbs(
+        exe,
+        &[&word("check"), &test, &word("--dut"), &profile],
+        project,
+    );
+    let plan = hbs(
+        exe,
+        &[&word("plan"), &test, &word("--dut"), &profile],
+        project,
+    );
     let run = hbs(
         exe,
         &[
@@ -86,8 +100,16 @@ fn cell(exe: &Path, project: &Path, file: &str, dut: &str) -> Ran {
     });
     let export = folder.map(|folder| {
         let folder = folder.into_os_string();
-        let junit = hbs(exe, &[&word("export"), &folder, &word("--format"), &word("junit")], project);
-        let csv = hbs(exe, &[&word("export"), &folder, &word("--format"), &word("csv")], project);
+        let junit = hbs(
+            exe,
+            &[&word("export"), &folder, &word("--format"), &word("junit")],
+            project,
+        );
+        let csv = hbs(
+            exe,
+            &[&word("export"), &folder, &word("--format"), &word("csv")],
+            project,
+        );
         let rows = text(&csv.stdout)
             .lines()
             .skip(1)
@@ -99,7 +121,12 @@ fn cell(exe: &Path, project: &Path, file: &str, dut: &str) -> Ran {
         (junit.exit_code, csv.exit_code, rows)
     });
     Ran {
-        codes: [fmt.exit_code, check.exit_code, plan.exit_code, run.exit_code],
+        codes: [
+            fmt.exit_code,
+            check.exit_code,
+            plan.exit_code,
+            run.exit_code,
+        ],
         check_err: text(&check.stderr),
         plan_out: text(&plan.stdout),
         run_out: text(&run.stdout)
@@ -226,9 +253,8 @@ const NEGATIVES: [&str; 3] = [
 /// board.
 #[test]
 fn the_common_files_run_on_every_board_with_its_own_procedures_and_values() {
-    if supervised(
-        "fx_gen::the_common_files_run_on_every_board_with_its_own_procedures_and_values",
-    ) {
+    if supervised("fx_gen::the_common_files_run_on_every_board_with_its_own_procedures_and_values")
+    {
         return;
     }
     let (exe, project) = layout(&case_folder());
@@ -358,7 +384,11 @@ fn files_of_some_boards_skip_on_the_others_without_an_error() {
         ],
     );
     for answer in &ran {
-        assert!(!answer.check_err.contains("role-undeclared"), "{}", answer.check_err);
+        assert!(
+            !answer.check_err.contains("role-undeclared"),
+            "{}",
+            answer.check_err
+        );
     }
 }
 
@@ -397,10 +427,18 @@ fn each_profile_has_its_own_procedures_and_roles() {
     let unlisted = "Unavailable (the plan runs lines of procedure files the record of this version cannot name";
     assert!(ran[0].run_err.contains(unlisted), "{}", ran[0].run_err);
     assert!(ran[0].run_err.contains("family.hbt"), "{}", ran[0].run_err);
-    assert!(ran[1].run_err.contains("nova.proc.hbt"), "{}", ran[1].run_err);
+    assert!(
+        ran[1].run_err.contains("nova.proc.hbt"),
+        "{}",
+        ran[1].run_err
+    );
     // nova_b's plan expands `settle` from the import of its parent layer's procedure file and
     // `purge` from that file (D-22).
-    assert!(ran[1].plan_out.contains("wait 12 ms"), "{}", ran[1].plan_out);
+    assert!(
+        ran[1].plan_out.contains("wait 12 ms"),
+        "{}",
+        ran[1].plan_out
+    );
     // On nova_a and on orion, where nova_a is a listed profile, the procedure is said missing
     // in nova_a's own procedure file; the listed nova_a's missing role is said with its name.
     for answer in &ran[3..] {
@@ -412,7 +450,11 @@ fn each_profile_has_its_own_procedures_and_roles() {
             answer.check_err
         );
     }
-    assert!(ran[3].check_err.contains("error[role-undeclared]"), "{}", ran[3].check_err);
+    assert!(
+        ran[3].check_err.contains("error[role-undeclared]"),
+        "{}",
+        ran[3].check_err
+    );
     assert!(
         ran[4]
             .check_err
@@ -438,11 +480,29 @@ fn the_pack_types_and_what_fx_eng2_will_change() {
         &exe,
         &project,
         &[
-            expect("cell", "nova_a", [0, 0, 0, 0], &["Passed: Cell commands"], true),
-            expect("cell", "nova_b", [0, 0, 0, 0], &["Passed: Cell commands"], true),
+            expect(
+                "cell",
+                "nova_a",
+                [0, 0, 0, 0],
+                &["Passed: Cell commands"],
+                true,
+            ),
+            expect(
+                "cell",
+                "nova_b",
+                [0, 0, 0, 0],
+                &["Passed: Cell commands"],
+                true,
+            ),
             expect("cell", "orion", [0, 1, 1, 2], &[], true),
             // FX-ENG2 (D-25): the guard will take -1 kPa under min -2 kPa; today it errs.
-            expect("signed", "nova_a", [0, 0, 0, 2], &["Error: Vacuum setpoint"], true),
+            expect(
+                "signed",
+                "nova_a",
+                [0, 0, 0, 2],
+                &["Error: Vacuum setpoint"],
+                true,
+            ),
             expect("signed", "orion", [0, 1, 1, 2], &[], true),
             // FX-ENG2 (D-8): `host_only` will run in simulation; today preflight refuses it.
             expect("code", "nova_a", [0, 0, 0, 2], &[], true),
@@ -450,8 +510,16 @@ fn the_pack_types_and_what_fx_eng2_will_change() {
             expect("broken", "orion", [0, 1, 1, 2], &[], true),
         ],
     );
-    assert!(!ran[3].check_err.contains("limit-negative"), "{}", ran[3].check_err);
-    assert!(ran[5].run_err.contains("cannot-simulate: lab.sample@1"), "{}", ran[5].run_err);
+    assert!(
+        !ran[3].check_err.contains("limit-negative"),
+        "{}",
+        ran[3].check_err
+    );
+    assert!(
+        ran[5].run_err.contains("cannot-simulate: lab.sample@1"),
+        "{}",
+        ran[5].run_err
+    );
 }
 
 /// A board removed (nova_b and its procedure file): the files that name it in `duts` warn on
@@ -519,9 +587,7 @@ fn a_removed_board_leaves_a_warning_and_the_others_run() {
 /// added board that needs code, a feature lost without a word.
 #[test]
 fn an_added_board_runs_the_common_files_and_names_the_features_it_drops() {
-    if supervised(
-        "fx_gen::an_added_board_runs_the_common_files_and_names_the_features_it_drops",
-    ) {
+    if supervised("fx_gen::an_added_board_runs_the_common_files_and_names_the_features_it_drops") {
         return;
     }
     let (exe, project) = layout(&case_folder());
@@ -606,9 +672,16 @@ fn a_common_edit_reaches_every_board_and_the_pack_and_record_limits_are_told() {
     )
     .unwrap();
     let word = |text: &str| OsString::from(text);
-    let dut = project.join("duts").join("nova_a.dut.toml").into_os_string();
+    let dut = project
+        .join("duts")
+        .join("nova_a.dut.toml")
+        .into_os_string();
     let long = project.join("tests").join("soak_long.hbt").into_os_string();
-    let check = hbs(&exe, &[&word("check"), &long, &word("--dut"), &dut], &project);
+    let check = hbs(
+        &exe,
+        &[&word("check"), &long, &word("--dut"), &dut],
+        &project,
+    );
     assert_eq!(check.exit_code, Some(0), "{}", text(&check.stderr));
     assert!(
         text(&check.stderr).contains(
@@ -626,8 +699,19 @@ fn a_common_edit_reaches_every_board_and_the_pack_and_record_limits_are_told() {
         written.replace("[verb.idle]\nsend = \"CONF:IDLE\"\n", ""),
     )
     .unwrap();
-    let all = project.join("tests").join("all_boards.hbt").into_os_string();
-    let check = hbs(&exe, &[&word("check"), &all, &word("--dut"), &dut], &project);
-    assert!(text(&check.stderr).contains("safe-verb-missing"), "{}", text(&check.stderr));
+    let all = project
+        .join("tests")
+        .join("all_boards.hbt")
+        .into_os_string();
+    let check = hbs(
+        &exe,
+        &[&word("check"), &all, &word("--dut"), &dut],
+        &project,
+    );
+    assert!(
+        text(&check.stderr).contains("safe-verb-missing"),
+        "{}",
+        text(&check.stderr)
+    );
     assert_eq!(check.exit_code, Some(1), "{}", text(&check.stderr));
 }

@@ -487,7 +487,10 @@ mod tests {
 }
 
 /// The packs of the `SymbolTaken` problem of `symbol` among `problems` (judgment D-24).
-pub(crate) fn ambiguous_in<'p>(problems: &'p [RegistryProblem], symbol: &str) -> Option<&'p [TypeName]> {
+pub(crate) fn ambiguous_in<'p>(
+    problems: &'p [RegistryProblem],
+    symbol: &str,
+) -> Option<&'p [TypeName]> {
     problems.iter().find_map(|problem| match problem {
         RegistryProblem::Unit(hbs_schema::UnitProblem::SymbolTaken {
             symbol: taken,

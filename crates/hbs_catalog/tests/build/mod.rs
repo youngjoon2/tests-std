@@ -1429,7 +1429,10 @@ fn a_unit_of_one_type_file_is_the_packs_in_its_other_files() {
         let built = Registry::build(
             parts(vec![with_types(
                 part(PackPlace::Project, "lab", Some(fake('a'))),
-                &[("types/cell.type.toml", CELL), ("types/gauge.type.toml", gauge)],
+                &[
+                    ("types/cell.type.toml", CELL),
+                    ("types/gauge.type.toml", gauge),
+                ],
             )]),
             UnitTable::product(),
         );
@@ -1465,7 +1468,9 @@ fn a_unit_of_one_type_file_is_the_packs_in_its_other_files() {
         RegistryProblem::Pack {
             problem: PartProblem::Findings { diagnostics, .. },
             ..
-        } => diagnostics.iter().any(|found| found.kind.0 == "unit-foreign"),
+        } => diagnostics
+            .iter()
+            .any(|found| found.kind.0 == "unit-foreign"),
         _ => false,
     });
     assert!(foreign, "{:?}", built.problems());
@@ -1517,15 +1522,23 @@ effect = \"stimulate\"
             .iter()
             .filter_map(|problem| match problem {
                 RegistryProblem::Pack {
-                    problem: PartProblem::Findings { file, diagnostics, .. },
+                    problem:
+                        PartProblem::Findings {
+                            file, diagnostics, ..
+                        },
                     ..
-                } => diagnostics.first().map(|found| (file.as_str(), found.kind.0)),
+                } => diagnostics
+                    .first()
+                    .map(|found| (file.as_str(), found.kind.0)),
                 _ => None,
             })
             .collect();
         // `std.extra` is of the name space `std`: `acme.fan` is outside it too.
         let (outside, inside) = if pack == "acme" {
-            (vec![("types/fan.type.toml", "type-id-invalid")], vec![type_id("acme.fan", 1)])
+            (
+                vec![("types/fan.type.toml", "type-id-invalid")],
+                vec![type_id("acme.fan", 1)],
+            )
         } else {
             (
                 vec![
@@ -1548,4 +1561,3 @@ effect = \"stimulate\"
     );
     assert_eq!(type_ids(&built), [type_id("fan", 1)]);
 }
-

@@ -718,7 +718,6 @@ impl Loader<'_, '_> {
             ))),
         }
     }
-
 }
 
 /// Steps A0 to A10 of `hbs_cli.md` 20.4. On success every diagnostic and every registry
@@ -1172,7 +1171,10 @@ fn unlisted_procedures<'a>(
         nearest || input
     };
     let mut unlisted: Vec<&PlanFile> = Vec::new();
-    for file in procedures.iter().flat_map(|procedure| procedure.files.iter()) {
+    for file in procedures
+        .iter()
+        .flat_map(|procedure| procedure.files.iter())
+    {
         let digest = &file.file.digest;
         if used.contains(&digest)
             && !named(digest)
@@ -1258,7 +1260,8 @@ fn plan(files: Files<'_>, registry: &Registry, profile: &DutProfile, which: Test
                 .zip(&after.bases)
                 .map(|(file, base)| file.source_at(offset + base)),
         );
-        let at = |roots: &[usize]| -> Vec<usize> { roots.iter().map(|root| offset + root).collect() };
+        let at =
+            |roots: &[usize]| -> Vec<usize> { roots.iter().map(|root| offset + root).collect() };
         let run = at(&after.run);
         procedures.push(run.first().copied());
         run_layers.push(run.iter().skip(1).copied().collect());
@@ -1446,8 +1449,8 @@ fn read_procedures(chain: &Chain) -> Result<Vec<Procedures>, Stop> {
             };
             Stop::new(message, CliError::Input(error))
         })?;
-        let file = read_input_limited(&path, None, InputClass::Procedure.limits())
-            .map_err(Stop::input)?;
+        let file =
+            read_input_limited(&path, None, InputClass::Procedure.limits()).map_err(Stop::input)?;
         let document = text_of(&path, &file)?;
         let script = hbs_script::parse(&document);
         let Some(text) = path.to_str() else {

@@ -162,7 +162,8 @@ impl Plan {
                 Err(_) => {}
             }
         }
-        self.diagnostics.sort_by_key(|diagnostic| diagnostic.range.start);
+        self.diagnostics
+            .sort_by_key(|diagnostic| diagnostic.range.start);
         self.foreign
             .sort_by_key(|(file, diagnostic)| (*file, diagnostic.range.start));
     }

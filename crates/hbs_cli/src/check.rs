@@ -119,10 +119,9 @@ fn pinned_pack_problems(loaded: &Loaded) -> bool {
         .iter()
         .any(|problem| match problem {
             // The folder of a pack is its id, then its version in the user place.
-            RegistryProblem::Pack { folder, .. } => folder
-                .split(['/', '\\'])
-                .next()
-                .is_some_and(is_pinned),
+            RegistryProblem::Pack { folder, .. } => {
+                folder.split(['/', '\\']).next().is_some_and(is_pinned)
+            }
             RegistryProblem::PackConflict { id, .. }
             | RegistryProblem::PackPinUnsatisfied { id, .. }
             | RegistryProblem::PackPinAmbiguous { id, .. } => is_pinned(id.as_str()),

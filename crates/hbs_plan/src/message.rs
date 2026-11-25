@@ -298,9 +298,7 @@ fn count_word(count: usize) -> String {
 pub(crate) fn procedure_missing(profile: &str, group: &str, has_file: bool) -> Wording {
     if has_file {
         Wording {
-            english: format!(
-                "DUT profile {profile}: its procedure file has no group {group}."
-            ),
+            english: format!("DUT profile {profile}: its procedure file has no group {group}."),
             korean: format!("DUT 프로필 `{profile}`의 절차 파일에 그룹 `{group}`이 없다."),
         }
     } else {
@@ -308,9 +306,7 @@ pub(crate) fn procedure_missing(profile: &str, group: &str, has_file: bool) -> W
             english: format!(
                 "DUT profile {profile} names no procedure file, so it has no group {group}."
             ),
-            korean: format!(
-                "DUT 프로필 `{profile}`에 절차 파일이 없어 그룹 `{group}`도 없다."
-            ),
+            korean: format!("DUT 프로필 `{profile}`에 절차 파일이 없어 그룹 `{group}`도 없다."),
         }
     }
 }
@@ -374,8 +370,14 @@ mod tests {
             unit_unknown_of("Ms", &units, None).english,
             "Unknown unit: Ms. Did you mean ms?"
         );
-        assert_eq!(unit_unknown_of("MOHM", &units, None).english, "Unknown unit: MOHM.");
-        assert_eq!(unit_unknown_of("Volt", &units, None).english, "Unknown unit: Volt.");
+        assert_eq!(
+            unit_unknown_of("MOHM", &units, None).english,
+            "Unknown unit: MOHM."
+        );
+        assert_eq!(
+            unit_unknown_of("Volt", &units, None).english,
+            "Unknown unit: Volt."
+        );
         // `mohm` and `Mohm` both spell `MOHM`: no guess.
         assert_eq!(
             unit_unknown_of("MOHM", &units, None).korean,

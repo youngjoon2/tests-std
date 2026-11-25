@@ -244,7 +244,10 @@ fn features_dropped(found: &mut Findings, files: &[&DutFile], chosen: &[(usize, 
             return;
         };
         leaf.extends.as_ref().map_or(leaf.root, |extends| {
-            extends.value.as_ref().map_or(extends.key, |value| value.range)
+            extends
+                .value
+                .as_ref()
+                .map_or(extends.key, |value| value.range)
         })
     };
     let names: Vec<String> = lost

@@ -203,7 +203,10 @@ fn a_role_only_skipped_tests_use_does_not_stop_the_run() {
         [at(1, "shell", "role-undeclared")]
     );
     // No test uses it (the error corpus of design 6.9).
-    let unused = written("uses supply main\nuses console shell\ntest T\n  main.off\n", 'd');
+    let unused = written(
+        "uses supply main\nuses console shell\ntest T\n  main.off\n",
+        'd',
+    );
     assert_eq!(
         binding_of(&build_of(&unused), &unused.document),
         [at(2, "shell", "role-undeclared")]
@@ -311,7 +314,12 @@ fn procedures_of_a_chain_merge_by_group_name_and_take_their_imports() {
     );
     let registry = std_registry();
     let run = dut_ecu_a();
-    let files = [root.source(), leaf.importing(2), common.source(), parent.source()];
+    let files = [
+        root.source(),
+        leaf.importing(2),
+        common.source(),
+        parent.source(),
+    ];
     let input = PlanInput {
         files: &files,
         pack_groups: &[],
@@ -370,7 +378,12 @@ fn procedures_of_a_chain_merge_by_group_name_and_take_their_imports() {
         profile: &ecu_b,
         procedures: Some(1),
     })];
-    let files = [listed_root.source(), leaf.importing(2), common.source(), parent.source()];
+    let files = [
+        listed_root.source(),
+        leaf.importing(2),
+        common.source(),
+        parent.source(),
+    ];
     let input = PlanInput {
         files: &files,
         pack_groups: &[],
@@ -534,7 +547,10 @@ fn biased(min: Option<i128>) -> DutProfile {
 /// Catches: `limit-negative` on every value below zero.
 #[test]
 fn a_negative_value_is_taken_only_under_a_minimum_below_zero() {
-    let file = written("uses supply main\ntest T\n  main.set voltage=-1V limit=1A\n", 'a');
+    let file = written(
+        "uses supply main\ntest T\n  main.set voltage=-1V limit=1A\n",
+        'a',
+    );
     let registry = std_registry();
     let of = |profile: &DutProfile| {
         build(&PlanInput {
@@ -592,7 +608,11 @@ fn a_test_that_writes_more_record_lines_than_a_record_holds_is_warned() {
     assert_eq!(found[0].0, 2);
     assert_eq!(found[0].1, "record-lines-exceeded");
     assert_eq!(found[0].2, Severity::Warning);
-    assert!(found[0].4.contains("at least 1200 record lines"), "{}", found[0].4);
+    assert!(
+        found[0].4.contains("at least 1200 record lines"),
+        "{}",
+        found[0].4
+    );
     assert!(plan.clone().into_runnable().is_ok());
     let mut plan = plan;
     let before = plan.diagnostics().len();
