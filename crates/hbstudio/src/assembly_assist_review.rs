@@ -32,7 +32,7 @@ impl Check {
         &self,
         attachment: &Attached,
         text: &TextDocument,
-        mut sites: Option<&mut Vec<(u32, RunImpact)>>,
+        mut sites: Option<&mut Sites>,
     ) -> Result<Assessment, ReviewRefusal> {
         let path = &attachment.base.path;
         let mut assessment = Assessment {
@@ -58,18 +58,48 @@ impl Check {
                         hbs_workspace::layer_reason_text_in(&reason, lang)
                     }))
                 })?;
-            if let (Some(lines), Some(digest)) = (sites.as_deref_mut(), digest.as_ref()) {
+            if let (Some(found), Some(digest)) = (sites.as_deref_mut(), digest.as_ref()) {
+                // The plan places each rise on the action that gets it: in the accepted
+                // document for a test or group change, in the test for a DUT profile change
+                // (FR-ALL-04). Every such line is listed in the file it is in.
+                let root_digest = hbs_assist::proposal::digest(source);
                 for finding in &delta.findings {
                     let kind = match finding.kind {
                         ImpactKind::Energize => RunImpact::Energize,
                         ImpactKind::Peak => RunImpact::IncreasedSetpoint,
                         _ => continue,
                     };
-                    if let Some(site) = &finding.after
-                        && files.get(site.file as usize) == Some(digest)
-                        && let Some(line) = site.line
-                    {
-                        lines.push((line, kind));
+                    let Some(site) = &finding.after else {
+                        continue;
+                    };
+                    let file = files.get(site.file as usize);
+                    let named = if file == Some(digest) {
+                        Some((path.clone(), digest, text))
+                    } else if site.file == 0 && file == Some(&root_digest) {
+                        Some((root.clone(), &root_digest, source.as_ref()))
+                    } else {
+                        None
+                    };
+                    match (named, site.line.and_then(std::num::NonZeroU32::new)) {
+                        (Some((at, bytes, doc)), Some(line)) => {
+                            let content = doc
+                                .lines()
+                                .get((line.get() - 1) as usize)
+                                .and_then(|l| doc.text(l.content))
+                                .ok_or(ReviewRefusal::InvalidRange)?;
+                            found.lines.push(ReviewedLine {
+                                file: hbs_runs::RunInputFile {
+                                    path: at,
+                                    digest: bytes.clone(),
+                                },
+                                line,
+                                text: content.into(),
+                                impact: kind,
+                            });
+                        }
+                        // A rise in a file the review cannot name (an imported group the
+                        // change did not touch): the accepted lines stand for it.
+                        _ => found.unnamed.push(kind),
                     }
                 }
             }
@@ -194,46 +224,75 @@ struct Applied {
     remaining: Arc<TextDocument>,
 }
 
+/// The plan lines a change raised, as the review of the accepted document found them.
+#[derive(Default)]
+struct Sites {
+    lines: Vec<ReviewedLine>,
+    /// Rises in a file the review could not name.
+    unnamed: Vec<RunImpact>,
+}
+/// The lines the next run that uses `after` confirms (AST-9): every plan line whose energize
+/// count or setpoint the accepted change raised, once, in the file it is in. A rise in a file
+/// the review could not name is stood for by the accepted document's changed lines, so the
+/// review is never empty when the plan rose. A line only deleted is not listed.
 fn reviewed_lines(
     before: &TextDocument,
     after: &TextDocument,
-    sites: &[(u32, RunImpact)],
+    sites: Sites,
     path: Arc<Path>,
 ) -> Result<Option<ReviewedRunInput>, ReviewRefusal> {
-    let mut lines = Vec::new();
-    let changes = hbs_text::changed_lines(before, after).map_err(ReviewRefusal::Comparison)?;
-    let mut sites = sites.to_vec();
-    sites.sort_by_key(|(n, k)| (*n, matches!(k, RunImpact::IncreasedSetpoint)));
-    sites.dedup();
-    for (number, kind) in sites {
-        let line = std::num::NonZeroU32::new(number).ok_or(ReviewRefusal::InvalidRange)?;
-        let physical = after
-            .lines()
-            .get((number - 1) as usize)
-            .ok_or(ReviewRefusal::InvalidRange)?;
-        if changes.iter().any(|c| {
-            c.after.start < c.after.end
-                && c.after.start < physical.range.end
-                && physical.range.start < c.after.end
-        }) {
-            lines.push(ReviewedLine {
-                line,
-                text: after
-                    .text(physical.content)
-                    .ok_or(ReviewRefusal::InvalidRange)?
-                    .into(),
-                impact: kind,
-            });
+    let file = hbs_runs::RunInputFile {
+        path,
+        digest: hbs_assist::proposal::digest(after),
+    };
+    let mut lines = sites.lines;
+    let mut unnamed = sites.unnamed;
+    unnamed.sort_by_key(|k| matches!(k, RunImpact::IncreasedSetpoint));
+    unnamed.dedup();
+    if !unnamed.is_empty() {
+        let changes = hbs_text::changed_lines(before, after).map_err(ReviewRefusal::Comparison)?;
+        for (index, physical) in after.lines().iter().enumerate() {
+            if !changes.iter().any(|c| {
+                c.after.start < c.after.end
+                    && c.after.start < physical.range.end
+                    && physical.range.start < c.after.end
+            }) {
+                continue;
+            }
+            let line = u32::try_from(index + 1)
+                .ok()
+                .and_then(std::num::NonZeroU32::new)
+                .ok_or(ReviewRefusal::InvalidRange)?;
+            let text: Arc<str> = after
+                .text(physical.content)
+                .ok_or(ReviewRefusal::InvalidRange)?
+                .into();
+            for kind in &unnamed {
+                lines.push(ReviewedLine {
+                    file: file.clone(),
+                    line,
+                    text: text.clone(),
+                    impact: *kind,
+                });
+            }
         }
     }
+    lines.sort_by(|a, b| {
+        let key = |l: &ReviewedLine| {
+            (
+                l.file.path.clone(),
+                l.line,
+                matches!(l.impact, RunImpact::IncreasedSetpoint),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    lines.dedup();
     if lines.is_empty() {
         return Ok(None);
     }
     Ok(Some(ReviewedRunInput {
-        file: hbs_runs::RunInputFile {
-            path,
-            digest: hbs_assist::proposal::digest(after),
-        },
+        file,
         lines: lines.into(),
     }))
 }
@@ -316,7 +375,7 @@ fn selection(
     }
     let full = Check::new(combined)?;
     for d in &mut documents {
-        let mut sites = vec![];
+        let mut sites = Sites::default();
         let assessment = full.assess_sites(&d.attached, &d.result, Some(&mut sites))?;
         if !assessment.unresolved.is_empty() {
             return Err(ReviewRefusal::Unresolved(assessment.unresolved));
@@ -335,7 +394,7 @@ fn selection(
         d.change = reviewed_lines(
             &d.attached.base.text,
             &d.result,
-            &sites,
+            sites,
             d.attached.base.path.clone(),
         )?;
     }
@@ -616,27 +675,42 @@ impl Assembly {
 #[cfg(test)]
 mod reviewed_line_tests {
     use super::*;
+    fn line(file: &hbs_runs::RunInputFile, n: u32, text: &str, impact: RunImpact) -> ReviewedLine {
+        ReviewedLine {
+            file: file.clone(),
+            line: std::num::NonZeroU32::new(n).unwrap(),
+            text: text.into(),
+            impact,
+        }
+    }
     #[test]
-    fn only_the_changed_source_of_each_increase_is_listed_once_on_the_saved_revision() {
+    fn every_raised_line_is_listed_once_in_its_own_file_on_the_saved_revision() {
         let before = TextDocument::parse(
             b"test Supply\n  main.off\n  wait 1 ms\n  main.set 2 V\n  wait 1 ms\n",
         )
         .unwrap();
         let after =
             TextDocument::parse(b"test Supply\n  main.on\n  wait 2 ms\n  main.set 4 V\n").unwrap();
+        let script = hbs_runs::RunInputFile {
+            path: Path::new("example.hbt").into(),
+            digest: hbs_assist::proposal::digest(&after),
+        };
         let rows = reviewed_lines(
             &before,
             &after,
-            &[
-                (4, RunImpact::IncreasedSetpoint),
-                (2, RunImpact::Energize),
-                (2, RunImpact::Energize),
-                (1, RunImpact::Energize),
-            ],
-            Path::new("example.hbt").into(),
+            Sites {
+                lines: vec![
+                    line(&script, 4, "  main.set 4 V", RunImpact::IncreasedSetpoint),
+                    line(&script, 2, "  main.on", RunImpact::Energize),
+                    line(&script, 2, "  main.on", RunImpact::Energize),
+                ],
+                unnamed: vec![],
+            },
+            script.path.clone(),
         )
         .unwrap()
         .unwrap();
+        assert_eq!(rows.file, script);
         let labels = rows
             .lines
             .iter()
@@ -648,6 +722,69 @@ mod reviewed_line_tests {
                 (2, "  main.on", RunImpact::Energize),
                 (4, "  main.set 4 V", RunImpact::IncreasedSetpoint)
             ]
+        );
+    }
+    #[test]
+    fn a_profile_change_lists_the_test_line_and_stands_for_an_unnamed_file_with_its_own_lines() {
+        // FR-ALL-04: the change is the profile's; the rise is on the test's unchanged line.
+        let before = TextDocument::parse(b"schema = 1\nrail = 5\n").unwrap();
+        let after = TextDocument::parse(b"schema = 1\nrail = 12\n").unwrap();
+        let test = hbs_runs::RunInputFile {
+            path: Path::new("example.hbt").into(),
+            digest: hbs_schema::Digest::new(&format!("sha256:{}", "c".repeat(64))).unwrap(),
+        };
+        let profile: Arc<Path> = Path::new("ecu.dut.toml").into();
+        let rows = reviewed_lines(
+            &before,
+            &after,
+            Sites {
+                lines: vec![line(
+                    &test,
+                    3,
+                    "  main.set dut.rail",
+                    RunImpact::IncreasedSetpoint,
+                )],
+                unnamed: vec![],
+            },
+            profile.clone(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(rows.file.path, profile);
+        assert_eq!(rows.file.digest, hbs_assist::proposal::digest(&after));
+        assert_eq!(
+            &*rows.lines,
+            &[line(
+                &test,
+                3,
+                "  main.set dut.rail",
+                RunImpact::IncreasedSetpoint
+            )]
+        );
+        let rows = reviewed_lines(
+            &before,
+            &after,
+            Sites {
+                lines: vec![],
+                unnamed: vec![RunImpact::IncreasedSetpoint, RunImpact::IncreasedSetpoint],
+            },
+            profile.clone(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            &*rows.lines,
+            &[line(
+                &rows.file,
+                2,
+                "rail = 12",
+                RunImpact::IncreasedSetpoint
+            )]
+        );
+        assert!(
+            reviewed_lines(&before, &after, Sites::default(), profile)
+                .unwrap()
+                .is_none()
         );
     }
 }

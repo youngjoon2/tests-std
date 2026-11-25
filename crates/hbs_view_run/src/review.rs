@@ -1,15 +1,25 @@
 //! Presentation of the source lines which triggered the next-run confirmation.
 use crate::launch::Launch;
-use gpui::{AnyElement, App, Entity, FocusHandle, SharedString, div, prelude::*, uniform_list};
+use gpui::{
+    AnyElement, App, Entity, FocusHandle, ScrollStrategy, SharedString, UniformListScrollHandle,
+    div, prelude::*, uniform_list,
+};
 use hbs_runs::reviewed_input::{InputMatch, RunImpact, RunReview};
-use hbs_ui::{Button, UiAppearance};
-use std::sync::Arc;
+use hbs_ui::{Button, UiAppearance, painted_text};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
+/// The list of lines to confirm is longer than its box: the keys of the prompt move a line
+/// cursor through it and keep that line in view, wherever the focus is in the prompt (the two
+/// buttons), so every line can be read from the keyboard before deciding (FR-ALL-13).
 #[derive(Clone)]
 pub(super) struct Prompt {
     review: RunReview,
     lines: Arc<[Line]>,
+    scroll: UniformListScrollHandle,
+    cursor: Rc<Cell<usize>>,
 }
+/// How many lines Page Up and Page Down move: about the lines the box shows.
+const PAGE_LINES: usize = 4;
 #[derive(Clone)]
 struct Line {
     location: SharedString,
@@ -18,26 +28,73 @@ struct Line {
     changed: bool,
 }
 impl Prompt {
-    pub(super) fn new(review: RunReview) -> Arc<Self> {
+    pub(super) fn new(review: RunReview) -> Rc<Self> {
         let mut lines = Vec::new();
         for (entry, state) in review.entries.iter() {
             for line in entry.lines.iter() {
+                // The line's own file: the test line an accepted profile change raised is in
+                // the test, not in the profile.
+                let location = if line.file.path == entry.file.path {
+                    format!("{} · {}", line.file.path.display(), line.line)
+                } else {
+                    format!(
+                        "{} · {} · {}",
+                        line.file.path.display(),
+                        line.line,
+                        entry.file.path.display()
+                    )
+                };
                 lines.push(Line {
-                    location: format!("{} · {}", entry.file.path.display(), line.line).into(),
+                    location: location.into(),
                     text: line.text.to_string().into(),
                     impact: line.impact,
                     changed: *state == InputMatch::Changed,
                 });
             }
         }
-        Arc::new(Self {
+        Rc::new(Self {
             review,
             lines: lines.into(),
+            scroll: UniformListScrollHandle::new(),
+            cursor: Rc::new(Cell::new(0)),
         })
+    }
+    /// Moves the cursor by `step` lines, or to the first or last; keeps it in view.
+    fn move_cursor(&self, to: Move) {
+        let last = self.lines.len().saturating_sub(1);
+        let now = self.cursor.get();
+        let next = match to {
+            Move::By(step) if step < 0 => now.saturating_sub(step.unsigned_abs()),
+            Move::By(step) => now.saturating_add(step.unsigned_abs()).min(last),
+            Move::First => 0,
+            Move::Last => last,
+        };
+        self.cursor.set(next);
+        self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
     }
     pub(super) fn review(&self) -> &RunReview {
         &self.review
     }
+}
+#[derive(Clone, Copy)]
+enum Move {
+    By(isize),
+    First,
+    Last,
+}
+fn cursor_key(key: &gpui::Keystroke) -> Option<Move> {
+    if key.modifiers != gpui::Modifiers::default() {
+        return None;
+    }
+    Some(match key.key.as_str() {
+        "up" => Move::By(-1),
+        "down" => Move::By(1),
+        "pageup" => Move::By(-(PAGE_LINES as isize)),
+        "pagedown" => Move::By(PAGE_LINES as isize),
+        "home" => Move::First,
+        "end" => Move::Last,
+        _ => return None,
+    })
 }
 pub(super) fn surface(
     rerun: bool,
@@ -53,10 +110,13 @@ pub(super) fn surface(
     let prompt = launch.read(cx).review.clone()?;
     let language = appearance.read(cx).snapshot().language;
     let lines = prompt.lines.clone();
+    let cursor = prompt.cursor.clone();
+    let count = lines.len();
     let list = uniform_list("reviewed-run-lines", lines.len(), move |range, _, _| {
         range
             .map(|i| {
                 let line = &lines[i];
+                let mark = if i == cursor.get() { "> " } else { "  " };
                 let reason = match line.impact {
                     RunImpact::Energize => {
                         language.label("More energizing actions", "전원 넣는 동작 증가")
@@ -66,9 +126,9 @@ pub(super) fn surface(
                     }
                 };
                 let mut row = div()
-                    .child(line.location.clone())
+                    .child(painted_text(format!("{mark}{}", line.location)))
                     .child(reason)
-                    .child(line.text.clone());
+                    .child(painted_text(line.text.clone()));
                 if line.changed {
                     row = row.child(language.label(
                         "Input changed since this line was accepted",
@@ -79,8 +139,23 @@ pub(super) fn surface(
             })
             .collect()
     })
+    .track_scroll(&prompt.scroll)
     .h(gpui::px(180.))
     .min_h_0();
+    let position = (count > 0).then(|| {
+        painted_text(hbs_ui::ui_format!(
+            language,
+            "Line {} of {count} · Up, Down, Page Up, Page Down, Home, End",
+            "{} / {count}줄 · 위, 아래, Page Up, Page Down, Home, End",
+            prompt.cursor.get() + 1
+        ))
+    });
+    let record = prompt
+        .review
+        .record
+        .as_ref()
+        .map(|why| painted_text(why.text(crate::model_language(language)).to_owned()));
+    let move_prompt = prompt.clone();
     let yes = launch.clone();
     let no = launch.clone();
     let accept_prompt = prompt.clone();
@@ -96,6 +171,11 @@ pub(super) fn surface(
                 let key = &event.keystroke;
                 if key.key == "escape" && key.modifiers == gpui::Modifiers::default() {
                     key_launch.update(cx, |owner, cx| owner.answer_review(&key_prompt, false, cx));
+                    cx.stop_propagation();
+                } else if let Some(to) = cursor_key(key) {
+                    move_prompt.move_cursor(to);
+                    key_launch.update(cx, |_, cx| cx.notify());
+                    window.refresh();
                     cx.stop_propagation();
                 } else if key.key == "tab"
                     && !key.modifiers.alt
@@ -115,6 +195,8 @@ pub(super) fn surface(
                 "Review accepted changes before running",
                 "실행 전 수락한 변경 줄 확인",
             ))
+            .children(record)
+            .children(position)
             .child(list)
             .child(
                 Button::new(

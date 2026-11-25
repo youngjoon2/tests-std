@@ -245,6 +245,9 @@ pub(crate) fn read(
         ),
         Icon::Info,
     ));
+    for (text, icon) in words::run_context(lang, h) {
+        builder.items.push(Item::new(text, icon));
+    }
     if r.manual_intervention() {
         builder.items.push(Item::new(
             hbs_schema::language::StatusWord::ManualIntervention.label_with(lang.labels()),
@@ -318,6 +321,11 @@ pub(crate) fn read(
                 Icon::Warning,
             ));
         }
+    }
+    for problem in r.problems() {
+        builder
+            .items
+            .push(Item::new(words::problem(lang, problem), Icon::Error));
     }
     let mut notices = Vec::new();
     if !r.result().complete {

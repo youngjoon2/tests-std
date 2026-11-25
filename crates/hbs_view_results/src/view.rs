@@ -467,7 +467,7 @@ impl ResultsView {
                                 ))
                             ),
                         };
-                        Item::new(
+                        let mut row = Item::new(
                             hbs_ui::ui_format!(
                                 lang,
                                 "Record · {} UTC · {} · {} · {} · {word} · {size}",
@@ -486,7 +486,12 @@ impl ResultsView {
                                 entry.folder.display()
                             ),
                             icon,
-                        )
+                        );
+                        row.detail = entry
+                            .header
+                            .as_ref()
+                            .map(|h| words::run_summary(lang, h).into());
+                        row
                     })
                     .collect(),
             };

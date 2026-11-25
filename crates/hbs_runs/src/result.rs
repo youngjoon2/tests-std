@@ -120,11 +120,42 @@ pub struct RecordedEndState {
     pub source: Source,
     pub channel: EndStateEvent,
 }
+/// Why a node of the run ended without its work: a node error, or a call the guard refused
+/// (FR-GAP-7). The record line's number and source and the original event stay as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordedProblem {
+    NodeError {
+        number: u64,
+        source: Source,
+        event: hbs_record::NodeErrorEvent,
+    },
+    Refused {
+        number: u64,
+        source: Source,
+        action: hbs_record::ActionEvent,
+        refusal: hbs_record::RefusalError,
+    },
+}
+impl RecordedProblem {
+    pub fn number(&self) -> u64 {
+        match self {
+            Self::NodeError { number, .. } | Self::Refused { number, .. } => *number,
+        }
+    }
+    pub fn step(&self) -> &hbs_schema::StepRef {
+        match self {
+            Self::NodeError { event, .. } => &event.step,
+            Self::Refused { action, .. } => &action.step,
+        }
+    }
+}
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct RecordedDetails {
     pub refusal: Option<Arc<Refused>>,
     pub verdicts: Arc<[RecordedVerdict]>,
     pub end_states: Arc<[RecordedEndState]>,
+    /// The node errors and refused calls, in record order.
+    pub problems: Arc<[RecordedProblem]>,
 }
 /// Data from the record. Construction performs neither decoding nor IO.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,6 +221,9 @@ impl RunResults {
     }
     pub fn end_states(&self) -> &[RecordedEndState] {
         &self.details.end_states
+    }
+    pub fn problems(&self) -> &[RecordedProblem] {
+        &self.details.problems
     }
     /// A new cursor sharing the already-read record's positions.
     pub fn recorded_walk(&self) -> Option<crate::debug::RecordedWalk> {

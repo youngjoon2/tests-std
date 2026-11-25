@@ -269,3 +269,96 @@ fn permission_keys_use_the_focused_card_when_two_requests_are_pending() {
         [(second, Some("yes".into())), (first, None)]
     );
 }
+
+/// The panel's model in the Ready phase and a window drawing the panel, in Korean.
+fn ready_panel() -> (
+    TestAppContext,
+    gpui::Entity<Assist>,
+    gpui::Entity<ConversationPanel>,
+    VisualTestContext,
+) {
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+        install_keymap(cx);
+    });
+    let model = app.new(Assist::new);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE").join("example.exe")),
+            copilot: Err(()),
+            codex: Err::<CodexPaths, _>(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+        assert!(a.opened(&t, cx));
+    });
+    let sender = model.clone();
+    let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        ConversationPanel::new(sender, appearance, w, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    (app, model, panel, cx)
+}
+fn note(app: &mut TestAppContext, model: &gpui::Entity<Assist>, text: String) {
+    model.update(app, |a, cx| {
+        a.host_note(
+            hbs_assist::Caption::new("Agent", "에이전트"),
+            hbs_assist::HostMessage::render(move |_| text.clone()),
+            cx,
+        )
+    });
+}
+fn drawn(cx: &mut VisualTestContext, text: &str) -> bool {
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+    cx.debug_bounds(selector).is_some()
+}
+
+/// FR-ALL-14, FR-GAP-8, FR-UXB-3: every line of a long answer can be reached and read, a
+/// line longer than a row goes on in the next rows, and the history follows the newest row
+/// unless the person scrolled up.
+#[test]
+fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row() {
+    let (mut app, model, panel, mut cx) = ready_panel();
+    let answer = (1..=60)
+        .map(|n| format!("answer line {n:02}"))
+        .chain(std::iter::once(format!("{}{}", "x".repeat(72), "TAIL")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    note(&mut app, &model, answer);
+    // The history follows the newest row: the answer's end is drawn, its start is not.
+    assert!(drawn(&mut cx, "TAIL"));
+    assert!(drawn(&mut cx, "answer line 60"));
+    assert!(!drawn(&mut cx, "answer line 01"));
+    // The over-long line went on in a second row of its own.
+    assert!(drawn(&mut cx, &"x".repeat(72)));
+    // From the keyboard: the first row, then page by page to the end.
+    let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
+    cx.update(|w, cx| w.focus(&history, cx));
+    key(&mut cx, "home");
+    assert!(drawn(&mut cx, "에이전트"));
+    assert!(drawn(&mut cx, "answer line 01"));
+    assert!(!drawn(&mut cx, "TAIL"));
+    for _ in 0..3 {
+        key(&mut cx, "pagedown");
+    }
+    assert!(drawn(&mut cx, "answer line 31"));
+    // Scrolled up: a new row does not pull the view away from what the person reads.
+    note(&mut app, &model, "a later note".into());
+    assert!(drawn(&mut cx, "answer line 31"));
+    assert!(!drawn(&mut cx, "a later note"));
+    key(&mut cx, "end");
+    assert!(drawn(&mut cx, "a later note"));
+    // At the end again: the next row is followed.
+    note(&mut app, &model, "the newest note".into());
+    assert!(drawn(&mut cx, "the newest note"));
+}

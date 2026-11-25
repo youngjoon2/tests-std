@@ -136,6 +136,33 @@ fn no(title: &str, reason: &str) -> ScopeChoice {
         availability: ActionState::Unavailable(reason.into()),
     }
 }
+/// The name that selects exactly the test `key` names among `tests` (title, design 6.7 name)
+/// of one file: its `id` when it has one, else its title (decision D-16). The engine selects a
+/// test whose title or `id` is the name, so a name that is also another test's title or `id`
+/// would run that test too: it is refused with the reason, and no first match is taken.
+fn one_test(
+    lang: hbs_ui::UiLanguage,
+    tests: &[(Arc<str>, hbs_workspace::TestKey)],
+    key: &hbs_workspace::TestKey,
+) -> Result<Arc<str>, String> {
+    use hbs_workspace::TestKey;
+    let name = match key {
+        TestKey::Id(id) | TestKey::Title(id) => id.clone(),
+    };
+    let named = tests
+        .iter()
+        .filter(|(title, key)| **title == *name || matches!(key, TestKey::Id(id) if **id == *name))
+        .count();
+    if named == 1 {
+        Ok(name)
+    } else {
+        Err(hbs_ui::ui_format!(
+            lang,
+            "Name also selects another test · {name}",
+            "다른 테스트도 고르는 이름 · {name}"
+        ))
+    }
+}
 fn choices(
     lang: hbs_ui::UiLanguage,
     project: &ProjectState,
@@ -188,13 +215,17 @@ fn choices(
         hbs_ui::ui_format!(lang, "File · {}", "파일 · {}", doc.path.display()),
         RunScope::File,
     )];
-    for e in a.outline.iter().filter(|e| e.test.is_some()) {
-        if let Some(title) = &e.title {
-            items.push(option(
-                hbs_ui::ui_format!(lang, "Test · {title}", "테스트 · {title}"),
-                RunScope::Test(title.clone()),
-            ));
-        }
+    let tests: Vec<_> = a
+        .outline
+        .iter()
+        .filter_map(|e| Some((e.title.clone()?, e.test.clone()?)))
+        .collect();
+    for (title, key) in &tests {
+        let label = hbs_ui::ui_format!(lang, "Test · {title}", "테스트 · {title}");
+        items.push(match one_test(lang, &tests, key) {
+            Ok(name) => option(label, RunScope::Test(name)),
+            Err(reason) => no(&label, &reason),
+        });
     }
     if items.len() == 1 {
         items.push(no(
@@ -255,7 +286,7 @@ fn choices(
                 .outline
                 .iter()
                 .rfind(|e| e.depth == 0 && e.range.start <= line.content.end)?;
-            let title = entry.test.as_ref().and(entry.title.as_ref())?;
+            let found = (entry.title.clone()?, entry.test.clone()?);
             let mut last = a
                 .script
                 .as_ref()?
@@ -265,13 +296,17 @@ fn choices(
             while let Some(child) = last.children.last() {
                 last = child;
             }
-            (line.content.start <= last.range.end).then(|| title.clone())
+            (line.content.start <= last.range.end).then_some(found)
         });
     items.push(match cursor {
-        Some(t) => option(
-            hbs_ui::ui_format!(lang, "Test at cursor · {t}", "커서 위치의 테스트 · {t}"),
-            RunScope::Test(t),
-        ),
+        Some((t, key)) => {
+            let label =
+                hbs_ui::ui_format!(lang, "Test at cursor · {t}", "커서 위치의 테스트 · {t}");
+            match one_test(lang, &tests, &key) {
+                Ok(name) => option(label, RunScope::Test(name)),
+                Err(reason) => no(&label, &reason),
+            }
+        }
         None => no(
             lang.label("Test at cursor", "커서 위치의 테스트"),
             lang.label("Cursor outside a test", "커서가 테스트 밖에 있음"),

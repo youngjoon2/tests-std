@@ -35,3 +35,9 @@
 벤치 설정 마법사의 두 파일 저장 상태는 `SetupWrite::states_in`의 화면 언어 글이고, 언어를 바꾸면 곧바로 그 언어로 다시 쓴다. 상태 줄은 키트의 그린 글로 그린다. 마법사가 쓰는 두 파일의 바이트는 화면 언어와 상관없다(`BenchSetup::compose`의 두 언어가 같은 바이트). 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`. 엔진 세션의 끝(`SessionEnd::message_in`), 벤치 요청의 거절(`StationError::message_in`), 벤치 오류(`BenchFault::description_in`), 저장 실패(`save_cause_text_in`)는 화면 언어로 보인다.
 
 한국어를 고르던 기본을 지운 뒤(S7-LANG4) 이 크레이트가 그 기본을 부르던 자리도 창의 언어를 준다: 통전 기록부 줄은 저장소의 오류 값(`StoreError`)을 쥐고 그릴 때 `message_in`으로 짓는다(언어를 바꾸면 다시 짓는다). 벤치·DUT 편집기의 입력 거절(`InputError::message_in`), 승인 대화상자의 키트 오류가 그렇다. `ConnectionReview::spec()`은 `Result<ModalSpec, ModalError>`이고 조립이 창의 언어로 글을 짓는다.
+
+### FX-UI2 · 무인 실행 허가의 id와 만료, 남은 통전 (판정 96)
+
+- **허가의 id(FR-GAP-1).** 벤치 패널은 발급한 허가마다(`BenchSnapshot::permits`, 계약 51의 Station 몫) 한 줄을 그린다: `무인 실행 허가 · <id> · 만료 <YYYY-MM-DD HH:MM:SS UTC> · <테스트 묶음 sha256:… | 테스트 묶음 없음> · 명령줄: hbs run … --arm <id>`, 워치독 예외가 있으면 `· 워치독 없는 무인 실행 허용`.
+- **만료는 사람이 읽는 시각이다(FR-UXB-8).** 허가 양식의 만료 칸은 `만료 · 지금부터 시간 수`다: 1부터 `PERMIT_HOURS_MAX`(24 × 366)까지의 정수 시간이다. 적은 시간에서 그때의 UTC 시각을 계산해 `만료 시각 · <YYYY-MM-DD HH:MM:SS UTC> · UTC 초 <n>`으로 보이고, 보낸 만료는 보인 그 값이다. 범위 밖이나 정수가 아닌 값은 `만료 · 쓸 수 없음(1부터 8784까지의 정수 시간)`으로 거절한다. 확인할 때 그 시각이 이미 지났으면 다시 적게 한다.
+- **테스트 묶음 제안(FR-UXB-8).** 조립은 지금 테스트의 실행 입력 다이제스트(그 테스트의 실행이 내는 묶음, 설계 7장)를 `ApprovalDialog::offer_test_bundle`로 준다. 양식은 `지금 테스트의 입력으로 채우기 · <경로>` 단추로 칸을 채운다(Tab 차례는 묶음 칸 다음). 다이제스트가 없으면 `지금 테스트의 입력 · 쓸 수 없음(<이유>)`이다.

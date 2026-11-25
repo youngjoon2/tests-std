@@ -1,10 +1,10 @@
 use crate::{
-    ActionState, RunFrame, RunPanelError, RunPanelEvent, RunServices, STAGE,
+    ActionState, RunFrame, RunPanelError, RunPanelEvent, RunServices,
     launch::{Launch, LaunchEvent, error},
 };
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
-    Window, div, prelude::*,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
+    Subscription, Window, div, prelude::*,
 };
 use hbs_runs::{AcceptedStops, EndCause, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
 use hbs_station::{SessionState, StationEvent};
@@ -70,6 +70,7 @@ pub fn create_run_panel(
                         if this.launch.read(cx).review_for_rerun =>
                     {
                         this.focus[1].focus(window, cx);
+                        cx.emit(RevealReview);
                         cx.notify();
                     }
                     LaunchEvent::Failed(msg) => this.notice(msg.clone(), cx),
@@ -92,7 +93,7 @@ pub fn create_run_panel(
             clock: None,
             frame: RunFrame {
                 debug: None,
-                stage: lang.label("Simulation run", STAGE).into(),
+                stage: next_target(lang, None),
                 phase: None,
                 status: None,
                 dut: None,
@@ -133,18 +134,7 @@ impl RunPanel {
             Phase::StopRequested => hbs_schema::language::StatusWord::StopRequested
                 .label_with(lang.labels())
                 .to_owned(),
-            Phase::Ended => r.outcome.as_ref().map_or_else(
-                || {
-                    format!(
-                        "{} · {}",
-                        hbs_schema::language::StatusWord::Finished
-                            .text(crate::model_language(lang)),
-                        hbs_schema::language::StatusWord::OutcomeUnknown
-                            .text(crate::model_language(lang))
-                    )
-                },
-                |outcome| outcome.message_in(crate::model_language(lang)),
-            ),
+            Phase::Ended => ended_status(lang, r),
         });
         let st = self.services.station.read(cx).snapshot();
         let start =
@@ -165,24 +155,35 @@ impl RunPanel {
         let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
         // The first accepted stop goes through cleanup; the second skips cleanup and goes to the
         // safe sequence. Stop stays on until the engine has accepted that one too (ux 7).
-        let stop = if let Some(frame) = &debug {
-            frame.stop.clone()
-        } else {
-            match current.map(|r| (r.phase, r.stops)) {
-                Some((Phase::Running, _)) => ActionState::Enabled,
-                Some((Phase::StopRequested, AcceptedStops::SkippingCleanup)) => {
+        // A sent stop whose reply has not come takes no other stop (one at a time): Stop is off
+        // with that reason until the engine answers. A run that is starting has no engine run
+        // to stop yet.
+        let stop = match current {
+            Some(r) if r.phase != Phase::Ended && r.stop_pending => {
+                disabled(AWAITING_ENGINE.text(lang))
+            }
+            _ => match (&debug, current.map(|r| (r.phase, r.stops))) {
+                (Some(frame), _) => frame.stop.clone(),
+                (None, Some((Phase::Running, _))) => ActionState::Enabled,
+                (None, Some((Phase::StopRequested, AcceptedStops::SkippingCleanup))) => {
                     disabled(STOP_ALREADY_REQUESTED.text(lang))
                 }
-                Some((Phase::StopRequested, _)) => ActionState::Enabled,
+                (None, Some((Phase::StopRequested, _))) => ActionState::Enabled,
+                (None, Some((Phase::Starting, _))) => {
+                    disabled(hbs_schema::language::StatusWord::Starting.label_with(lang.labels()))
+                }
                 _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
-            }
+            },
         };
         let rerun = if snapshot.last.is_none() {
             disabled(lang.label("No previous run", "마지막 실행 없음"))
         } else {
             start.clone()
         };
+        // A finished run has no execution position: the frames of its last debug report are
+        // not shown as running (the record holds where it ended).
         self.positions = current
+            .filter(|r| r.phase != Phase::Ended)
             .map(|r| {
                 let frames = debug
                     .as_ref()
@@ -224,8 +225,10 @@ impl RunPanel {
                     .collect()
             })
             .unwrap_or_default();
+        // No run: no stage happened, so no stage word stands alone. The line names the target
+        // the next run is set to, as the run settings do, or that none is chosen.
         let stage = current.map_or_else(
-            || lang.label("Simulation run", STAGE).into(),
+            || next_target(lang, self.services.context.read(cx).snapshot().target),
             |run| {
                 let recorded = run.outcome.as_ref().and_then(|o| o.results.as_ref().ok());
                 match recorded {
@@ -243,10 +246,13 @@ impl RunPanel {
             },
         );
         let frames = current.map(|r| {
-            debug.as_ref().map_or_else(
-                || r.frames.clone(),
-                |d| Arc::from(d.observation.frames.as_slice()),
-            )
+            debug
+                .as_ref()
+                .filter(|_| r.phase != Phase::Ended)
+                .map_or_else(
+                    || r.frames.clone(),
+                    |d| Arc::from(d.observation.frames.as_slice()),
+                )
         });
         let clock = current
             .and_then(|r| {
@@ -291,6 +297,8 @@ impl RunPanel {
         Ok(())
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        // The key and the command answer as the button shows: off, with its reason.
+        available(self.frame.stop.as_ref())?;
         if let Some(d) = &self.frame.debug {
             return self.send_debug(
                 d.id,
@@ -299,7 +307,6 @@ impl RunPanel {
                 cx,
             );
         }
-        available(self.frame.stop.as_ref())?;
         let id = self
             .snapshot
             .current
@@ -348,6 +355,36 @@ impl RunPanel {
 fn disabled(s: &str) -> ActionState {
     ActionState::Unavailable(Arc::from(s))
 }
+/// The run status of a finished run, the same words in the panel's status line and the debug
+/// toolbar (ux 3 run status and end cause; FR-UXB-14).
+pub(crate) fn ended_status(lang: hbs_ui::UiLanguage, r: &hbs_runs::RunView) -> String {
+    r.outcome.as_ref().map_or_else(
+        || {
+            format!(
+                "{} · {}",
+                hbs_schema::language::StatusWord::Finished.text(crate::model_language(lang)),
+                hbs_schema::language::StatusWord::OutcomeUnknown.text(crate::model_language(lang))
+            )
+        },
+        |outcome| outcome.message_in(crate::model_language(lang)),
+    )
+}
+/// The panel's first line while there is no run: the target of the next run, labelled as the
+/// settings label it (FR-ALL-11).
+fn next_target(lang: hbs_ui::UiLanguage, target: Option<hbs_workspace::Target>) -> SharedString {
+    match target {
+        Some(hbs_workspace::Target::Simulation) => {
+            lang.label("Target · Simulation run", "대상 · 시뮬레이션 실행")
+        }
+        Some(hbs_workspace::Target::Bench) => lang.label("Target · Bench run", "대상 · 벤치 실행"),
+        None => lang.label("Target not selected", "대상을 고르지 않음"),
+    }
+    .into()
+}
+/// Why Stop is off while the stop the person sent awaits the engine's reply (ux 3, the bench
+/// request axis: the same meaning).
+pub(crate) const AWAITING_ENGINE: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Awaiting engine response", "엔진 응답 대기");
 /// Why Stop is off once the engine accepted the second stop, of a debug run or not (ux 7,
 /// S3-C decisions 93.3).
 pub(crate) const STOP_ALREADY_REQUESTED: hbs_ui::UiPhrase =
@@ -379,6 +416,11 @@ pub(super) fn button_text(
     }
 }
 impl EventEmitter<RunPanelEvent> for RunPanel {}
+/// The panel shows the confirmation of a rerun (Ctrl+Shift+F5) and has moved focus into it: the
+/// host brings the panel forward, or the prompt stays hidden behind another panel (FR-UXB-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RevealReview;
+impl EventEmitter<RevealReview> for RunPanel {}
 impl Focusable for RunPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus[0].clone()

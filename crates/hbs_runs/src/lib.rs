@@ -19,10 +19,13 @@ use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
 pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
 
-/// Within a saved test file. In the single-test case the engine selects by title.
+/// Within a saved test file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunScope {
     File,
+    /// One test, by the name the engine selects it with: the run settings give the test's
+    /// `id` when it has one, else its title, and only a name that no other test of the file
+    /// has as its title or `id` (decision D-16: exactly that test runs).
     Test(Arc<str>),
     Tag(Name),
 }
@@ -144,6 +147,9 @@ pub struct RunView {
     pub request: Arc<RunRequest>,
     pub phase: Phase,
     pub stops: AcceptedStops,
+    /// A stop of the person's was sent and its reply has not come: nothing more is sent until
+    /// it does (one stop at a time), and the screen shows Stop off while it waits.
+    pub stop_pending: bool,
     pub frames: Arc<[Frame]>,
     pub folder: Option<Arc<Path>>,
     pub outcome: Option<Arc<RunOutcome>>,
@@ -239,6 +245,9 @@ pub struct RunEntry {
     pub target: Option<Source>,
     pub refusal: Option<hbs_record::RefusalStage>,
     pub source: Option<Source>,
+    /// The record's header as read: DUT, inputs, selection, flags and pack states (FR-UXB-9).
+    /// `None` when the header could not be read, like `target` and `source`.
+    pub header: Option<Arc<hbs_record::Header>>,
     pub state: EntryState,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -271,6 +280,11 @@ pub enum RunsEvent {
     Opened {
         folder: Arc<Path>,
         results: Result<Arc<RunResults>, ResultsError>,
+    },
+    /// The record of accepted changes ([`Runs::keep_reviews_in`]) could not be written: a later
+    /// session may not show the lines before its first run.
+    ReviewRecordFailed {
+        detail: hbs_schema::language::LocalizedText,
     },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

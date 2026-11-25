@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use hbs_view_run::{create_run_panel, create_run_settings};
 #[gpui::test]
-fn panel_and_settings_show_the_simulation_stage_and_share_the_supplied_models(
+fn panel_and_settings_share_the_supplied_models_and_no_run_shows_no_stage_word(
     cx: &mut TestAppContext,
 ) {
     let (mut visual, panel, services) =
@@ -12,7 +12,8 @@ fn panel_and_settings_show_the_simulation_stage_and_share_the_supplied_models(
         let view = panel.read(cx);
         assert_eq!(view.services().station(), services.station());
         assert_eq!(view.services().runs(), services.runs());
-        assert_eq!(view.frame().stage, "시뮬레이션 실행");
+        // No run happened and no target is chosen: no stage word (FR-ALL-11).
+        assert_eq!(view.frame().stage, "대상을 고르지 않음");
     });
     let (mut visual, settings, services) =
         crate::support::open(cx, |id, services, appearance, w, cx| {

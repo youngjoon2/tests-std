@@ -69,6 +69,8 @@ fn report(phase: BenchPhase) -> BenchObservation {
         }],
     }
 }
+/// The fixed clock of the dialogs these tests open, in UTC seconds.
+const NOW: i64 = 1_764_000_000;
 fn show(
     cx: &mut TestAppContext,
     mode: ApprovalPurpose,
@@ -103,6 +105,8 @@ fn show(
         look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         let dialog = ApprovalDialog::open(station.clone(), mode, look.clone(), w, cx)
             .unwrap_or_else(|e| panic!("{e}"));
+        // A fixed UTC clock: 2025-11-24 16:00:00 UTC.
+        dialog.update(cx, |d, _| d.clock = || NOW);
         w.focus(&dialog.focus_handle(cx), cx);
         Host { dialog }
     });
@@ -192,12 +196,39 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
     cx: &mut TestAppContext,
 ) {
     let (mut v, d, station, peer) = show(cx, ApprovalPurpose::Permit);
+    // Hours from now, not UTC seconds: seconds or milliseconds typed by mistake, zero and a
+    // negative number are refused before anything is sent (FR-UXB-8).
+    for typed in ["", "0", "-3", "1.5", "8785", "4102444800"] {
+        v.update(|w, cx| {
+            d.update(cx, |s, cx| {
+                s.expiration
+                    .update(cx, |i, cx| i.set_value(typed, w, cx))
+                    .unwrap();
+                assert!(
+                    s.answer(1, cx)
+                        .is_err_and(|e| e.contains("만료 · 쓸 수 없음")),
+                    "{typed:?}"
+                );
+            })
+        });
+    }
+    assert!(peer.next_call().is_none());
     v.update(|w, cx| {
         d.update(cx, |s, cx| {
-            assert!(s.answer(1, cx).is_err());
             s.expiration
-                .update(cx, |i, cx| i.set_value("4102444800", w, cx))
+                .update(cx, |i, cx| i.set_value("24", w, cx))
                 .unwrap();
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    // The time it will expire is shown before it is issued, with the seconds that are sent.
+    assert!(
+        v.debug_bounds("text:만료 시각 · 2025-11-25 16:00:00 UTC · UTC 초 1764086400")
+            .is_some()
+    );
+    v.update(|w, cx| {
+        d.update(cx, |s, cx| {
             s.bundle
                 .update(cx, |i, cx| i.set_value(&"b".repeat(64), w, cx))
                 .unwrap();
@@ -210,7 +241,7 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
     assert_eq!(request.without_watchdog, None);
     assert_eq!(
         (request.expires_utc, request.test_bundle),
-        (4102444800, Some("b".repeat(64)))
+        (NOW + 24 * 3_600, Some("b".repeat(64)))
     );
     let mut changed = report(BenchPhase::Armed);
     changed.revision = Some(5);
@@ -228,6 +259,17 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
             .unwrap()
             .revision),
         Some(5)
+    );
+    // The id the engine's reply named is kept for the screen and the command line (FR-GAP-1).
+    assert_eq!(
+        station.read_with(cx, |s, _| s.snapshot().bench.permits.to_vec()),
+        [hbs_station::IssuedPermit {
+            id: "example".into(),
+            session: 4,
+            expires_utc: NOW + 24 * 3_600,
+            test_bundle: Some("b".repeat(64)),
+            without_watchdog: false,
+        }]
     );
 }
 
@@ -284,7 +326,7 @@ fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut 
                 .read(cx)
                 .message
                 .as_ref()
-                .is_some_and(|m| m.contains("만료 UTC 초"))
+                .is_some_and(|m| m.contains("만료 · 쓸 수 없음"))
         )
     });
     v.simulate_keystrokes("tab");
@@ -303,13 +345,62 @@ fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut 
     v.simulate_keystrokes("tab tab escape");
     assert_eq!(closed.get(), 2);
     assert!(peer.next_call().is_none());
-    v.simulate_keystrokes("4 1 0 2 4 4 4 8 0 0 tab tab tab enter");
+    v.simulate_keystrokes("4 8 tab tab tab enter");
     let Some(BenchCall::IssuePermit(permit, _)) = peer.next_call() else {
         panic!("keyboard confirmation did not request a permit");
     };
     assert_eq!(
         (permit.expires_utc, permit.without_watchdog),
-        (4102444800, Some(true))
+        (NOW + 48 * 3_600, Some(true))
     );
     assert_eq!(closed.get(), 3);
+}
+
+#[test]
+fn utc_text_is_the_civil_date_of_the_seconds() {
+    for (seconds, text) in [
+        (0, "1970-01-01 00:00:00 UTC"),
+        (951_782_400, "2000-02-29 00:00:00 UTC"),
+        (1_764_086_400, "2025-11-25 16:00:00 UTC"),
+        (4_102_444_800, "2100-01-01 00:00:00 UTC"),
+        (-1, "1969-12-31 23:59:59 UTC"),
+    ] {
+        assert_eq!(utc_text(seconds), text, "{seconds}");
+    }
+}
+#[gpui::test]
+fn the_current_tests_bundle_is_offered_and_fills_the_field_or_says_why_not(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, d, _, peer) = show(cx, ApprovalPurpose::Permit);
+    let digest = hbs_schema::Digest::new(&format!("sha256:{}", "c".repeat(64))).unwrap();
+    v.update(|_, cx| {
+        d.update(cx, |s, cx| {
+            s.offer_test_bundle(
+                Ok((std::path::Path::new("C:/EXAMPLE/smoke.hbt").into(), digest)),
+                cx,
+            )
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    // Tab from the bundle field reaches the offer; Enter fills the field with the digest.
+    v.update(|w, cx| {
+        let bundle = d.read(cx).bundle.focus_handle(cx);
+        w.focus(&bundle, cx);
+    });
+    v.simulate_keystrokes("tab enter");
+    v.update(|_, cx| assert_eq!(d.read(cx).bundle.read(cx).value(), "c".repeat(64)));
+    v.update(|_, cx| {
+        d.update(cx, |s, cx| {
+            s.offer_test_bundle(Err("테스트 파일이 아님".into()), cx)
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        v.debug_bounds("text:지금 테스트의 입력 · 쓸 수 없음(테스트 파일이 아님)")
+            .is_some()
+    );
+    assert!(peer.next_call().is_none());
 }

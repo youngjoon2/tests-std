@@ -136,7 +136,9 @@ impl Runs {
             }
             None => control.borrow_mut().start(message),
         };
-        self.reviewed.dispatched(request.as_ref(), debugging);
+        if self.reviewed.dispatched(request.as_ref(), debugging) {
+            self.save_reviews(cx);
+        }
         self.active = Some(Active {
             id,
             generation,
@@ -157,6 +159,7 @@ impl Runs {
             request,
             phase: Phase::Starting,
             stops: AcceptedStops::None,
+            stop_pending: false,
             frames: Arc::from([]),
             folder: None,
             outcome: None,
@@ -294,6 +297,7 @@ impl Runs {
             }));
         }
         active.stopping = true;
+        self.update_current(|r| r.stop_pending = true, cx);
         let (send, receive) = futures::channel::oneshot::channel();
         cx.spawn(async move |this, cx| {
             let result = reply.await.map(|_| ()).map_err(|e| {
@@ -306,6 +310,8 @@ impl Runs {
                     active.stopping = false;
                     if result.is_ok() {
                         s.stop_accepted(cx);
+                    } else {
+                        s.update_current(|r| r.stop_pending = false, cx);
                     }
                     s.drain(cx);
                 }
@@ -329,6 +335,7 @@ impl Runs {
         }
         active.stopping = true;
         let reply = active.control.borrow_mut().stop(run);
+        self.update_current(|r| r.stop_pending = true, cx);
         cx.spawn(async move |this, cx| {
             let result = reply.await;
             let _ = this.update(cx, |s, cx| {
@@ -338,12 +345,15 @@ impl Runs {
                 active.stopping = false;
                 match result {
                     Ok(_) => s.stop_accepted(cx),
-                    Err(error) => cx.emit(RunsEvent::ControlError {
-                        id,
-                        detail: hbs_schema::language::LocalizedText::render(|lang| {
-                            error.detail_in(lang)
-                        }),
-                    }),
+                    Err(error) => {
+                        s.update_current(|r| r.stop_pending = false, cx);
+                        cx.emit(RunsEvent::ControlError {
+                            id,
+                            detail: hbs_schema::language::LocalizedText::render(|lang| {
+                                error.detail_in(lang)
+                            }),
+                        })
+                    }
                 }
                 s.drain(cx);
             });
@@ -364,6 +374,7 @@ impl Runs {
             |run| {
                 run.phase = Phase::StopRequested;
                 run.stops = stops;
+                run.stop_pending = false;
             },
             cx,
         );
@@ -514,6 +525,7 @@ impl Runs {
         self.update_current(
             |run| {
                 run.phase = Phase::Ended;
+                run.stop_pending = false;
                 run.frames = Arc::from([]);
                 run.outcome = Some(Arc::new(RunOutcome {
                     cause,

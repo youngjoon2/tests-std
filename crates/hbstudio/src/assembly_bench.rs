@@ -8,6 +8,8 @@ use hbs_ui::modal::Modal;
 use hbs_view_bench::{ApprovalDialog, ApprovalPurpose, BenchAction, BenchPanel, ConnectionReview};
 use hbs_workspace::{ContextEvent, NavTarget};
 use std::{path::Path, sync::Arc};
+/// Words made in the window's language when they are shown.
+type Wording = Box<dyn Fn(hbs_ui::UiLanguage) -> String>;
 #[derive(Clone)]
 pub(super) enum PathPurpose {
     Folder,
@@ -129,13 +131,103 @@ impl Assembly {
                 this.bench_action(*action, cx)
             }));
         }
+        self.announce_left_energized(cx);
         events
     }
+    /// At start, the energization ledger's channels left by an earlier session are named in a
+    /// notice, with what to do: the bench panel lists them too, but only once it is opened
+    /// (FR-GAP-12). A ledger that cannot be read says so.
+    fn announce_left_energized(&self, cx: &mut Context<Self>) {
+        let root = match &self.models.machine_root {
+            Some(Ok(root)) => root.clone(),
+            _ => return,
+        };
+        let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(channels) if channels.is_empty() => {}
+                Ok(channels) => this.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        let word = hbs_schema::language::StatusWord::MayStillBeEnergized
+                            .label_with(lang.labels());
+                        let names = channels
+                            .iter()
+                            .map(|key| {
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Bench {} · Device {} · Endpoint {} · Channel {} · Role {}",
+                                    "벤치 {} · 장비 {} · 끝점 {} · 채널 {} · 역할 {}",
+                                    key.bench.as_str(),
+                                    key.device.as_str(),
+                                    key.endpoint.as_str(),
+                                    key.channel,
+                                    key.role.as_str()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        hbs_ui::ui_format!(
+                            lang,
+                            "{word} · {names} · Connect the bench and make it safe, or check the devices directly",
+                            "{word} · {names} · 벤치를 연결해 안전 상태로 보내거나 장비를 직접 확인하세요"
+                        )
+                    },
+                    cx,
+                ),
+                Err(error) => this.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        let error = error.message_in(crate::text::model_language(lang));
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Energization ledger · Unavailable ({error})",
+                            "통전 기록부 · 쓸 수 없음({error})"
+                        )
+                    },
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+    /// The status bar button, Ctrl+Shift+F12 and the bench panel's button: a request that
+    /// cannot go is not dropped silently. The notice gives the reason the bench panel gives, and
+    /// when no engine session carries the request, that the devices are to be checked directly
+    /// (FR-UXB-5).
     pub(super) fn make_safe(&mut self, cx: &mut Context<Self>) {
         let snap = self.models.station.read(cx).snapshot();
         if snap.bench.can_request_safety() {
             self.bench_request(BenchRequest::MakeSafe, cx);
+            return;
         }
+        let unreachable = !matches!(
+            snap.bench.pending,
+            Some(hbs_station::BenchOperation::MakeSafe | hbs_station::BenchOperation::Close)
+        );
+        self.translated_notice(
+            NoticeLevel::Warning,
+            move |lang| {
+                let reason = snap
+                    .bench
+                    .safety_request_unavailable_in(crate::text::model_language(lang).labels())
+                    .unwrap_or_default();
+                let mut text = hbs_ui::ui_format!(
+                    lang,
+                    "Make safe · Unavailable ({reason})",
+                    "안전 상태로 · 쓸 수 없음({reason})"
+                );
+                if unreachable {
+                    text.push_str(lang.label(
+                        " · The request was not sent: check the devices directly",
+                        " · 요청을 보내지 않음: 장비를 직접 확인하세요",
+                    ));
+                }
+                text
+            },
+            cx,
+        );
     }
     fn bench_request(&mut self, request: BenchRequest, cx: &mut Context<Self>) {
         if let Err(e) = self
@@ -460,9 +552,14 @@ impl Assembly {
         let Some(id) = hbs_shell::DialogId::new("hbstudio.bench.approval") else {
             return;
         };
+        let bundle = (purpose == ApprovalPurpose::Permit).then(|| self.current_test_bundle(cx));
         let result = self.in_main_window(cx, |shell, w, cx| {
             let lang = look.read(cx).snapshot().language;
             let view = ApprovalDialog::open(station, purpose, look, w, cx)?;
+            if let Some(offer) = bundle {
+                let offer = offer.map_err(|reason| reason(lang));
+                view.update(cx, |d, cx| d.offer_test_bundle(offer, cx));
+            }
             shell
                 .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
                 .map_err(|e| e.text_in(lang))?;
@@ -483,6 +580,32 @@ impl Assembly {
                 .detach(),
             Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
             None => (),
+        }
+    }
+    /// The active test's run input digest: the test bundle a run of it presents (FR-UXB-8).
+    fn current_test_bundle(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Result<(Arc<Path>, hbs_schema::Digest), Wording> {
+        let Some(doc) = self.active_document(cx) else {
+            return Err(Box::new(|lang: hbs_ui::UiLanguage| {
+                lang.label("No open test document", "열린 테스트 문서 없음")
+                    .to_owned()
+            }));
+        };
+        let Some(analysis) = self.models.analysis() else {
+            return Err(Box::new(|lang: hbs_ui::UiLanguage| {
+                lang.label("No current analysis", "현재 분석이 없음")
+                    .to_owned()
+            }));
+        };
+        match analysis.read(cx).run_inputs(doc) {
+            hbs_workspace::RunInputsState::Ready(ready) => {
+                Ok((ready.test.path.clone(), ready.digest.clone()))
+            }
+            hbs_workspace::RunInputsState::Unavailable(reason) => Err(Box::new(move |lang| {
+                hbs_view_run::run_inputs_reason(lang, &reason)
+            })),
         }
     }
     fn connection_review(

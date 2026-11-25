@@ -1,7 +1,7 @@
 //! ACP session selection and the current conversation (contract 42).
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, SharedString,
-    Window, actions, div, prelude::*, uniform_list,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, ScrollStrategy,
+    SharedString, UniformListScrollHandle, Window, actions, div, prelude::*, uniform_list,
 };
 use hbs_assist::{Agent, Assist, ConversationSnapshot, LaunchTicket, Phase};
 use hbs_ui::{
@@ -37,8 +37,64 @@ pub enum ConversationAction {
     InputRefused(SharedString),
     Rejected(ConversationRefusal),
 }
+/// The longest piece of one answer line drawn in one history row. A longer line goes on in the
+/// next rows, so every row has the same height and the whole answer can be scrolled to and read
+/// (FR-ALL-14): the rows of the history are the lines of the messages, not the messages.
+pub const HISTORY_LINE_CHARS: usize = 72;
+/// How many history rows Page Up and Page Down move.
+const HISTORY_PAGE_ROWS: usize = 10;
+/// The height of one history row: one line of the UI font.
+fn history_row_height(style: &hbs_ui::UiStyle) -> gpui::Pixels {
+    gpui::px(style.metrics.ui_font_size() * 1.6)
+}
+/// One drawn row of the history: a message's caption, or a piece of one of its lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HistoryLine {
+    text: SharedString,
+    caption: bool,
+}
+/// The history rows of `rows` in `language`: each message's caption, then each line of its body,
+/// pieces of at most [`HISTORY_LINE_CHARS`] characters. Built when the conversation or the
+/// language changes, never while drawing.
+fn history_lines(
+    rows: &std::collections::VecDeque<hbs_assist::ConversationRow>,
+    language: hbs_ui::UiLanguage,
+) -> Vec<HistoryLine> {
+    let mut lines = Vec::new();
+    for row in rows {
+        lines.push(HistoryLine {
+            text: language
+                .label(row.caption.english, row.caption.korean)
+                .into(),
+            caption: true,
+        });
+        for line in row.body_in(domain_language(language)).split('\n') {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            let chars: Vec<char> = line.chars().collect();
+            if chars.is_empty() {
+                lines.push(HistoryLine {
+                    text: SharedString::default(),
+                    caption: false,
+                });
+            }
+            for piece in chars.chunks(HISTORY_LINE_CHARS) {
+                lines.push(HistoryLine {
+                    text: piece.iter().collect::<String>().into(),
+                    caption: false,
+                });
+            }
+        }
+    }
+    lines
+}
 pub struct ConversationPanel {
     painted: hbs_ui::TextFrame,
+    /// The history as drawn rows, for the snapshot `history_basis` and `history_language`.
+    history: Arc<[HistoryLine]>,
+    history_basis: Option<Arc<std::collections::VecDeque<hbs_assist::ConversationRow>>>,
+    history_language: hbs_ui::UiLanguage,
+    history_scroll: UniformListScrollHandle,
+    history_focus: FocusHandle,
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
@@ -110,6 +166,7 @@ impl ConversationPanel {
             this.input.update(cx, |text, cx| {
                 text.set_disabled(!matches!(frame.phase, Phase::Ready(_)), window, cx)
             });
+            this.update_history(cx);
             cx.notify();
         })
         .detach();
@@ -125,6 +182,7 @@ impl ConversationPanel {
                 }
                 language = next;
                 this.translate_attachments(next, window, cx);
+                this.update_history(cx);
                 if let Some(options) = &this.options {
                     let lang = appearance.read(cx).snapshot().language;
                     options.picker.update(cx, |p, cx| {
@@ -154,7 +212,12 @@ impl ConversationPanel {
         input.update(cx, |text, cx| {
             text.set_disabled(!matches!(initial.phase, Phase::Ready(_)), window, cx)
         });
-        Self {
+        let mut panel = Self {
+            history: Arc::from([]),
+            history_basis: None,
+            history_language: appearance.read(cx).snapshot().language,
+            history_scroll: UniformListScrollHandle::new(),
+            history_focus: focus_handle(0, cx),
             painted: Default::default(),
             model,
             input,
@@ -165,7 +228,75 @@ impl ConversationPanel {
             appearance,
             focus: focus_handle(0, cx),
             buttons: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
+        };
+        panel.update_history(cx);
+        panel
+    }
+    /// Rebuilds the history rows when the conversation or the language changed. A history that
+    /// was at its end (or fits) follows the newest row; one the person scrolled up stays where
+    /// it is (FR-UXB-3).
+    fn update_history(&mut self, cx: &mut Context<Self>) {
+        let rows = self.model.read(cx).conversation().rows.clone();
+        let language = self.appearance.read(cx).snapshot().language;
+        if self
+            .history_basis
+            .as_ref()
+            .is_some_and(|basis| Arc::ptr_eq(basis, &rows))
+            && self.history_language == language
+        {
+            return;
         }
+        let follow = self.history_scroll.is_scrolled_to_end() != Some(false);
+        self.history = history_lines(&rows, language).into();
+        self.history_basis = Some(rows);
+        self.history_language = language;
+        if follow {
+            self.history_scroll.scroll_to_bottom();
+        }
+    }
+    /// The first history row in view: the row a pending key move put at the top, else the one
+    /// the scroll offset shows (rows have one height).
+    fn history_top(&self, cx: &App) -> usize {
+        let state = self.history_scroll.0.borrow();
+        if let Some(pending) = state.deferred_scroll_to_item
+            && matches!(pending.strategy, ScrollStrategy::Top)
+        {
+            return pending.item_index;
+        }
+        let row = f32::from(history_row_height(&self.appearance.read(cx).snapshot()));
+        let offset = -f32::from(state.base_handle.offset().y);
+        if row > 0. && offset > 0. {
+            (offset / row).floor() as usize
+        } else {
+            0
+        }
+    }
+    /// The history's keys while it has focus: a row up or down, a page, the first or last row.
+    fn history_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if key.modifiers != gpui::Modifiers::default() {
+            return;
+        }
+        let top = self.history_top(cx);
+        let last = self.history.len().saturating_sub(1);
+        let row = match key.key.as_str() {
+            "up" => top.saturating_sub(1),
+            "down" => top.saturating_add(1).min(last),
+            "pageup" => top.saturating_sub(HISTORY_PAGE_ROWS),
+            "pagedown" => top.saturating_add(HISTORY_PAGE_ROWS).min(last),
+            "home" => 0,
+            "end" => {
+                self.history_scroll.scroll_to_bottom();
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            _ => return,
+        };
+        self.history_scroll
+            .scroll_to_item_strict(row, ScrollStrategy::Top);
+        cx.stop_propagation();
+        cx.notify();
     }
     fn permission_key(&self, reject: bool, window: &mut Window, cx: &mut Context<Self>) {
         let frame = self.frame(cx);
@@ -382,7 +513,7 @@ impl Render for ConversationPanel {
             }
             Phase::Ready(_) | Phase::Prompt(_) | Phase::Cancelling(_) => {
                 let language = style.language;
-                let history = frame.rows.clone();
+                let history = self.history.clone();
                 if frame.dropped_rows != 0 {
                     ui = ui.child(format!(
                         "{} · {}",
@@ -390,21 +521,39 @@ impl Render for ConversationPanel {
                         frame.dropped_rows
                     ));
                 }
+                let row_height = history_row_height(&style);
                 ui = ui.child(
-                    uniform_list("conversation-history", history.len(), move |range, _, _| {
-                        range
-                            .map(|i| {
-                                let row = &history[i];
-                                div()
-                                    .h(gpui::px(64.))
-                                    .overflow_hidden()
-                                    .child(language.label(row.caption.english, row.caption.korean))
-                                    .child(row.body_in(domain_language(language)).clone())
-                            })
-                            .collect()
-                    })
-                    .flex_1()
-                    .min_h_0(),
+                    div()
+                        .id("conversation-history-region")
+                        .track_focus(&self.history_focus)
+                        .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
+                        .h(gpui::px(320.))
+                        .min_h_0()
+                        .child(
+                            uniform_list(
+                                "conversation-history",
+                                history.len(),
+                                move |range, _, _| {
+                                    range
+                                        .map(|i| {
+                                            let line = &history[i];
+                                            let row = div()
+                                                .h(row_height)
+                                                .overflow_hidden()
+                                                .whitespace_nowrap();
+                                            if line.caption {
+                                                row.child(hbs_ui::painted_text(line.text.clone()))
+                                            } else {
+                                                row.pl(gpui::px(12.))
+                                                    .child(hbs_ui::painted_text(line.text.clone()))
+                                            }
+                                        })
+                                        .collect()
+                                },
+                            )
+                            .track_scroll(&self.history_scroll)
+                            .size_full(),
+                        ),
                 );
                 for (card_index, card) in frame.permissions.iter().enumerate() {
                     let Some(handles) = self.permission_focus.get(&card.token) else {

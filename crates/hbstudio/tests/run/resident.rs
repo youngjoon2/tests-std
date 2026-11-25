@@ -469,10 +469,8 @@ async fn approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirme
                 if action == hbs_view_bench::BenchAction::Arm {
                     scenario::press(&mut h, "shift-tab");
                 } else {
-                    for key in [
-                        "tab", "tab", "2", "0", "0", "0", "0", "0", "0", "0", "0", "0", "tab",
-                        "tab", "tab",
-                    ] {
+                    // The expiry is hours from now (FR-UXB-8): a day.
+                    for key in ["tab", "tab", "2", "4", "tab", "tab", "tab"] {
                         scenario::press(&mut h, key);
                     }
                 }
@@ -510,17 +508,33 @@ async fn approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirme
             .as_deref(),
         Some("example")
     );
+    // The permit's expiry is the hours typed from the time they were typed (FR-UXB-8): a day
+    // after a moment of this test. The script's line holds the hand value in its place.
+    let issued = station.read_with(&h.cx, |s, _| s.snapshot().bench.permits.to_vec());
+    assert_eq!(issued.len(), 1);
+    assert_eq!(issued[0].id, "example");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let expires = issued[0].expires_utc;
+    assert!(
+        (now + 24 * 3_600 - 600..=now + 24 * 3_600).contains(&expires),
+        "{expires} is not a day after {now}"
+    );
     station
         .update(&mut h.cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
         .unwrap();
     assert_eq!(os_exit(&states).await, 0);
     let actual = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+    let typed = format!("\"expires_utc\":{expires}");
     let lines = actual
         .lines()
         .filter(|l| {
             !l.starts_with("# ") && !l.contains(hbs_station::ControlMethod::Heartbeat.as_str())
         })
         .map(|l| hbs_station::fixtures::mask_transcript_line(l).unwrap())
+        .map(|l| l.replace(&typed, "\"expires_utc\":2000000000"))
         .collect::<Vec<_>>();
     assert_eq!(
         lines,

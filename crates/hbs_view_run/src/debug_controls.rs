@@ -92,9 +92,8 @@ fn action(lang: hbs_ui::UiLanguage, run: &RunView, command: DebugCommand) -> Act
 pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFrame> {
     let d = run.debug.as_ref()?;
     let state = match &d.state {
-        _ if run.phase == Phase::Ended => hbs_schema::language::StatusWord::Finished
-            .label_with(lang.labels())
-            .to_owned(),
+        // The run's own end words: `정지 완료`, `끝남 · 제어 상실 · …` (FR-UXB-14).
+        _ if run.phase == Phase::Ended => crate::panel::ended_status(lang, run),
         Known::Known(x) => match x {
             DebugState::Running => {
                 hbs_schema::language::StatusWord::Running.label_with(lang.labels())

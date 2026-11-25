@@ -232,6 +232,7 @@ mod live_tests {
             request,
             phase: Phase::Running,
             stops: crate::AcceptedStops::None,
+            stop_pending: false,
             debug: None,
             debug_received: None,
             frames: Arc::from([]),

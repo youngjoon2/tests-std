@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod fx_ui2;
 mod second_stop;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
@@ -488,6 +489,10 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
             digest: fixtures::request().file.digest,
         },
         lines: Arc::from([hbs_runs::reviewed_input::ReviewedLine {
+            file: hbs_runs::RunInputFile {
+                path: s.path.as_path().into(),
+                digest: fixtures::request().file.digest,
+            },
             line: std::num::NonZeroU32::new(4).unwrap(),
             text: "  fixture line".into(),
             impact: hbs_runs::reviewed_input::RunImpact::IncreasedSetpoint,
