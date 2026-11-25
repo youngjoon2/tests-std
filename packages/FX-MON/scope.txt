@@ -1,5 +1,5 @@
 # FX-MON: the monitor's pickers and effect classes, wave 3 (FR judgment 96)
-base PENDING
+base 5e985cfc6f85ebb23fc90be0f7e4fdd3112ddd98
 path crates/hbs_view_monitor/**
 path crates/hbs_station/src/**
 path crates/hbs_station/tests/**
