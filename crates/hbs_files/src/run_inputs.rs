@@ -14,13 +14,42 @@ pub struct RunTestFiles<'a> {
 /// Files already read by the loader, never paths to read again. Test order is request order;
 /// profile chains are leaf first, and listed chains are in the loader's A8 order.
 #[derive(Clone, Copy, Debug)]
-pub struct RunInputFiles<'a> {
+pub struct RunInputFiles<'a, P = Option<&'a InputFile>> {
     pub tests: &'a [RunTestFiles<'a>],
     pub dut: &'a [InputFile],
     pub sim: Option<&'a InputFile>,
-    pub procedure: Option<&'a InputFile>,
+    /// The procedure files of the run's profile ([`ProcedureFiles`]): every one the run uses
+    /// (judgment D-22, `hbs_cli.md` 20.4 A6, a `&[InputFile]`), or the one file of before, the
+    /// nearest layer's (an `Option<&InputFile>`, what a caller that reads one file gives).
+    pub procedure: P,
     pub listed: &'a [&'a [InputFile]],
     pub registry: &'a Digest,
+}
+
+/// The procedure files a [`RunInputFiles`] gives, in the order of the header's and the run
+/// input digest's `procedure` lines.
+pub trait ProcedureFiles {
+    fn procedure_files(&self) -> &[InputFile];
+}
+
+/// Every procedure file of the run's profile (judgment D-22): the one of each layer of its
+/// chain that writes `procedures`, nearest layer first, each followed by the files its imports
+/// reach in closure order. Empty: the profile has none.
+impl ProcedureFiles for &[InputFile] {
+    fn procedure_files(&self) -> &[InputFile] {
+        self
+    }
+}
+
+/// One procedure file, or none: the nearest layer's, as a caller gives it that reads only that
+/// one (the app until package FX-GEN-W2). The same lines as the list of that one file.
+impl ProcedureFiles for Option<&InputFile> {
+    fn procedure_files(&self) -> &[InputFile] {
+        match self {
+            Some(file) => std::slice::from_ref(*file),
+            None => &[],
+        }
+    }
 }
 
 /// Owns the collected digests so that [`RunInputs`] can borrow them. Bytes are not cloned.
@@ -30,7 +59,7 @@ pub struct RunInputDigests {
     dut: Vec<Digest>,
     sim: Option<Digest>,
     imports: Vec<Digest>,
-    procedure: Option<Digest>,
+    procedures: Vec<Digest>,
     listed: Vec<Digest>,
     registry: Digest,
 }
@@ -42,7 +71,7 @@ impl RunInputDigests {
             dut: &self.dut,
             sim: self.sim.as_ref(),
             imports: &self.imports,
-            procedure: self.procedure.as_ref(),
+            procedure: (!self.procedures.is_empty()).then_some(self.procedures.as_slice()),
             listed: &self.listed,
             registry: &self.registry,
         }
@@ -53,7 +82,7 @@ impl RunInputDigests {
 /// each test's closure order, and listed chains retain A8 order and each chain's leaf-first
 /// order. A file in two lists remains in both; equal digests are not deduplicated. The caller
 /// gives the registry content digest, not the type-set digest. No IO or parsing occurs.
-pub fn collect_run_inputs(files: RunInputFiles<'_>) -> RunInputDigests {
+pub fn collect_run_inputs<P: ProcedureFiles>(files: RunInputFiles<'_, P>) -> RunInputDigests {
     RunInputDigests {
         tests: files
             .tests
@@ -67,7 +96,12 @@ pub fn collect_run_inputs(files: RunInputFiles<'_>) -> RunInputDigests {
             .iter()
             .flat_map(|test| test.imports.iter().map(|file| file.digest.clone()))
             .collect(),
-        procedure: files.procedure.map(|file| file.digest.clone()),
+        procedures: files
+            .procedure
+            .procedure_files()
+            .iter()
+            .map(|file| file.digest.clone())
+            .collect(),
         listed: files
             .listed
             .iter()

@@ -1,16 +1,19 @@
+use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::lanes::{CardLanes, LaneDrawn, WindowLane};
 use crate::rows::{Built, FoldKey, Source};
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render,
+    SharedString, Subscription, Window, div, prelude::*, px, relative,
 };
 use hbs_plan::{Projected, SourceMap};
 use hbs_text::LineId;
+use hbs_ui::list::{ListSelection, VirtualList};
 use hbs_ui::tree::{Tree, TreeEvent, TreeSource};
-use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope};
+use hbs_ui::{Button, UiAppearance, UiStyle, focus_handle, focus_scope};
 pub use hbs_workspace::DerivedState;
 use hbs_workspace::{
     Analysis, AnalysisEvent, AnalysisKey, DocumentAnalysis, DocumentEvent, DocumentId, Documents,
@@ -66,6 +69,8 @@ pub struct StepsFrame {
     pub rows_built: usize,
     pub visible: Arc<[LineId]>,
     pub rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
+    /// The lane rows the lane pane's list built in its last frame (FX-LANE).
+    pub lane_rows_built: usize,
     pub layer: Option<SharedString>,
     pub highlighted: Option<LineId>,
     /// The card the move buttons and the structure editor act on: the highlighted line's own
@@ -78,8 +83,19 @@ pub struct StepsFrame {
     /// `reindented`: where they stand now (FR-ALL-20, FR-GAP-20 (2)).
     pub reparented_lines: Arc<[usize]>,
     pub reindented_lines: Arc<[usize]>,
+    /// The lines of `reparented_lines`, in the same order, by their ids in the text the move
+    /// made: where each [Go to line] button goes (FX-LANE, FR-GAP-20 (2)).
+    pub reparented_at: Arc<[LineId]>,
+    /// The window lanes of the chosen card (`card`): what the lane pane shows. `None` without a
+    /// chosen card or for a card without a window (FX-LANE, FR-UXA-14).
+    pub lanes: Option<Arc<CardLanes>>,
     pub message: Option<SharedString>,
 }
+
+/// The most lane rows the lane pane shows at once; more scroll in its virtual list.
+const LANE_ROWS: usize = 5;
+/// The width of the length chips' column of the lane pane, in rem.
+const CHIP_REM: f32 = 9.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveDirection {
@@ -136,9 +152,15 @@ pub struct StepsView {
     generation: u64,
     reveal_selection: bool,
     moved_revision: Option<hbs_text::Revision>,
+    tab_index: isize,
     author: FocusHandle,
     up: FocusHandle,
     down: FocusHandle,
+    /// One per line of `frame.reparented_at`: the [Go to line] buttons (FX-LANE).
+    go: Vec<FocusHandle>,
+    /// The lane pane's rows and the lanes they draw (FX-LANE).
+    lanes: Entity<VirtualList>,
+    shown_lanes: Rc<RefCell<Option<Arc<CardLanes>>>>,
     frame: StepsFrame,
     _subscriptions: Vec<Subscription>,
 }
@@ -157,6 +179,25 @@ pub fn create_steps(
             .navigator
             .update(cx, |navigator, _| navigator.new_tag());
         let mut prior = appearance.read(cx).snapshot().language;
+        let shown_lanes = Rc::new(RefCell::new(None::<Arc<CardLanes>>));
+        let painted = shown_lanes.clone();
+        let rows_appearance = appearance.clone();
+        let lanes = cx.new(|cx| {
+            VirtualList::new(
+                0,
+                no_window(prior),
+                appearance.clone(),
+                tab_index + 5,
+                move |index, style, _, _| {
+                    let shown = painted.borrow();
+                    match shown.as_ref().and_then(|lanes| lanes.lanes.get(index)) {
+                        Some(lane) => lane_row(index, lane, style, &rows_appearance),
+                        None => div().into_any_element(),
+                    }
+                },
+                cx,
+            )
+        });
         let subscriptions = vec![
             cx.observe_in(
                 &appearance,
@@ -165,11 +206,14 @@ pub fn create_steps(
                     let lang = appearance.read(cx).snapshot().language;
                     if lang != prior {
                         prior = lang;
+                        v.lanes
+                            .update(cx, |list, cx| list.set_empty_label(no_window(lang), cx));
                         let _ = v.set_analysis(v.analysis.clone(), v.now, window, cx);
                     }
                 },
             ),
             cx.subscribe_in(&tree, window, StepsView::tree_event),
+            cx.subscribe_in(&lanes, window, StepsView::lane_selected),
             cx.subscribe_in(&services.navigator, window, StepsView::navigator_event),
             cx.subscribe_in(&services.analysis, window, StepsView::analysis_event),
             cx.subscribe_in(&services.documents, window, StepsView::document_event),
@@ -193,9 +237,13 @@ pub fn create_steps(
             generation: 0,
             reveal_selection: false,
             moved_revision: None,
+            tab_index,
             author: focus_handle(tab_index + 1, cx),
             up: focus_handle(tab_index + 2, cx),
             down: focus_handle(tab_index + 3, cx),
+            go: Vec::new(),
+            lanes,
+            shown_lanes,
             frame: StepsFrame {
                 state: DerivedState::Searching,
                 key: None,
@@ -203,6 +251,7 @@ pub fn create_steps(
                 rows_built: 0,
                 visible: Arc::from([]),
                 rows: Arc::from([]),
+                lane_rows_built: 0,
                 layer: None,
                 highlighted: None,
                 card: None,
@@ -211,6 +260,8 @@ pub fn create_steps(
                 reindented: Arc::from([]),
                 reparented_lines: Arc::from([]),
                 reindented_lines: Arc::from([]),
+                reparented_at: Arc::from([]),
+                lanes: None,
                 message: None,
             },
             _subscriptions: subscriptions,
@@ -234,6 +285,7 @@ impl StepsView {
         }
         frame.rows = painted.rows.into();
         frame.card = self.selected_card();
+        frame.lane_rows_built = self.lanes.read(cx).frame().constructed;
         frame
     }
     pub fn document(&self) -> DocumentId {
@@ -254,6 +306,49 @@ impl StepsView {
             row = built.rows[index].parent;
         }
         None
+    }
+    /// Shows the lanes of the chosen card in the lane pane: a lookup of the lanes built with the
+    /// cards, made when the highlight changes, never in a render (FX-LANE).
+    fn sync_lanes(&mut self, cx: &mut Context<Self>) {
+        let lanes = self.selected_card().and_then(|card| {
+            self.built
+                .as_ref()
+                .and_then(|built| built.lanes.get(&card).cloned())
+        });
+        let same = match (&lanes, &self.frame.lanes) {
+            (Some(new), Some(old)) => Arc::ptr_eq(new, old),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let count = lanes.as_ref().map_or(0, |lanes| lanes.lanes.len());
+        self.shown_lanes.replace(lanes.clone());
+        self.frame.lanes = lanes;
+        self.lanes.update(cx, |list, cx| {
+            list.clear_selection(cx);
+            list.set_count(count, cx);
+        });
+        cx.notify();
+    }
+    /// A lane row chosen in the lane pane makes its window line the shared selection.
+    fn lane_selected(
+        &mut self,
+        _: &Entity<VirtualList>,
+        event: &ListSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let line = self.frame.lanes.as_ref().and_then(|lanes| {
+            let lane = lanes.lanes.get(event.index)?;
+            (lane.source.file == lanes.card.file).then_some(lane.source.line)
+        });
+        if let Some(line) = line
+            && self.frame.highlighted != Some(line)
+        {
+            let _ = self.select_line(line, window, cx);
+        }
     }
 
     pub fn set_analysis(
@@ -379,9 +474,13 @@ impl StepsView {
         self.source_generation += 1;
         self.source_busy = false;
         self.fold_changes.clear();
-        self.frame.reparented = Arc::from([]);
-        self.frame.reindented = Arc::from([]);
-        self.moved_revision = None;
+        // The report of a move belongs to the text the move made: the analysis of that text
+        // keeps it, so its lines stay reachable (FX-LANE); an analysis of any other text ends it.
+        let moved = self.moved_revision.is_some()
+            && self.analysis.as_ref().map(|analysis| analysis.key.revision) == self.moved_revision;
+        if !moved {
+            self.end_move_report();
+        }
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
@@ -492,16 +591,25 @@ impl StepsView {
         self.tree.update(cx, |tree, cx| tree.set_source(source, cx));
         cx.background_spawn(async move { drop(old) }).detach();
     }
+    /// Ends the report of the last move: its lines and their [Go to line] buttons.
+    fn end_move_report(&mut self) {
+        self.frame.reparented = Arc::from([]);
+        self.frame.reindented = Arc::from([]);
+        self.frame.reparented_lines = Arc::from([]);
+        self.frame.reindented_lines = Arc::from([]);
+        self.frame.reparented_at = Arc::from([]);
+        self.go.clear();
+        self.moved_revision = None;
+    }
     fn clear(&mut self, cx: &mut Context<Self>) {
         if let Some(old) = self.built.take() {
             cx.background_spawn(async move { drop(old) }).detach();
         }
         self.frame.cards = Arc::from([]);
         self.frame.layer = None;
-        self.frame.reparented = Arc::from([]);
-        self.frame.reindented = Arc::from([]);
-        self.moved_revision = None;
+        self.end_move_report();
         self.frame.highlighted = None;
+        self.sync_lanes(cx);
         self.source_generation += 1;
         self.source_busy = false;
         self.fold_changes.clear();
@@ -667,8 +775,8 @@ impl StepsView {
                             view.moved_revision = Some(edited.revision);
                             // Where the reported lines stand now: a line that moved with the
                             // card is a new line at its new place; any other keeps its id.
-                            let now = |lines: &[(LineId, Option<usize>)]| -> Arc<[usize]> {
-                                let mut numbers: Vec<usize> = lines
+                            let now = |lines: &[(LineId, Option<usize>)]| {
+                                let mut found: Vec<(usize, LineId)> = lines
                                     .iter()
                                     .filter_map(|&(id, place)| {
                                         let id = match place {
@@ -679,14 +787,27 @@ impl StepsView {
                                             )?,
                                             None => id,
                                         };
-                                        Some(edited.text.line(id)?.number)
+                                        Some((edited.text.line(id)?.number, id))
                                     })
                                     .collect();
-                                numbers.sort_unstable();
-                                numbers.into()
+                                found.sort_unstable_by_key(|&(number, _)| number);
+                                found
                             };
-                            view.frame.reparented_lines = now(&reparented);
-                            view.frame.reindented_lines = now(&reindented);
+                            let parent_changed = now(&reparented);
+                            view.frame.reparented_lines =
+                                parent_changed.iter().map(|&(number, _)| number).collect();
+                            view.frame.reparented_at =
+                                parent_changed.iter().map(|&(_, id)| id).collect();
+                            view.frame.reindented_lines = now(&reindented)
+                                .into_iter()
+                                .map(|(number, _)| number)
+                                .collect();
+                            // The [Go to line] buttons come after the move buttons.
+                            let order = view.tab_index + 4;
+                            view.go = parent_changed
+                                .iter()
+                                .map(|_| focus_handle(order, cx))
+                                .collect();
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
                             view.frame.state = DerivedState::Stale;
@@ -725,6 +846,7 @@ impl StepsView {
     /// move made: the view keeps the card it moved highlighted.
     fn choose_moved(&mut self, line: LineId, revision: hbs_text::Revision, cx: &mut Context<Self>) {
         self.frame.highlighted = Some(line);
+        self.sync_lanes(cx);
         self.services.navigator.update(cx, |navigator, cx| {
             navigator.select(
                 SelectionSnapshot {
@@ -830,6 +952,7 @@ impl StepsView {
             .filter(|selection| selection.document == self.document)
         else {
             self.frame.highlighted = None;
+            self.sync_lanes(cx);
             self.reveal_selection = false;
             self.frame.visible = self.frame(cx).visible;
             let source: Rc<dyn TreeSource> = self.source.clone();
@@ -843,6 +966,7 @@ impl StepsView {
         // `line`, which stays the same line across edits (I2). A line the cards do not hold is
         // highlighted on no card.
         self.frame.highlighted = Some(selection.line);
+        self.sync_lanes(cx);
         if let Some(built) = &self.built {
             let mut parent = built
                 .lines
@@ -912,11 +1036,7 @@ impl StepsView {
         match event {
             DocumentEvent::Changed { id, snapshot } if *id == self.document => {
                 if self.moved_revision != Some(snapshot.revision) {
-                    self.frame.reparented = Arc::from([]);
-                    self.frame.reindented = Arc::from([]);
-                    self.frame.reparented_lines = Arc::from([]);
-                    self.frame.reindented_lines = Arc::from([]);
-                    self.moved_revision = None;
+                    self.end_move_report();
                 }
                 if let Some(now) = &mut self.now {
                     now.revision = snapshot.revision;
@@ -1089,12 +1209,40 @@ impl Render for StepsView {
                     note(s, hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
                 }),
             )
-            .children(moved.and_then(|s| {
-                note(
-                    s.into(),
-                    hbs_ui::icons::Icon::Warning,
-                    hbs_ui::StatusTone::Warning,
-                )
+            .children(moved.map(|s| {
+                // The report, then a button for each of its lines: a press makes that line the
+                // shared selection, so the source shows it (FX-LANE, FR-GAP-20 (2)).
+                let go = self
+                    .frame
+                    .reparented_at
+                    .iter()
+                    .zip(self.frame.reparented_lines.iter())
+                    .zip(self.go.iter())
+                    .enumerate()
+                    .map(|(index, ((&line, &number), focus))| {
+                        let weak = cx.weak_entity();
+                        Button::new(
+                            ("go-reparented", index),
+                            hbs_ui::ui_format!(lang, "Go to line {number}", "{number}줄로 가기"),
+                            focus,
+                            self.appearance.clone(),
+                        )
+                        .on_activate(move |window, cx| {
+                            let _ = weak.update(cx, |view, cx| view.select_line(line, window, cx));
+                        })
+                    });
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(style.metrics.space()))
+                    .children(note(
+                        s.into(),
+                        hbs_ui::icons::Icon::Warning,
+                        hbs_ui::StatusTone::Warning,
+                    ))
+                    .children(go)
             }))
             .children(indented.and_then(|s| {
                 note(
@@ -1108,7 +1256,122 @@ impl Render for StepsView {
                 |root| root.child(lang.label("No steps to display", "표시할 단계 없음")),
             )
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .children(self.frame.lanes.as_ref().map(|lanes| {
+                // The chosen card's lanes: the axis in words, then the rows of the virtual list.
+                let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
+                let metrics = style.metrics;
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .gap(px(metrics.space()))
+                    .child(
+                        div()
+                            .debug_selector(|| "steps-lanes".into())
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(hbs_ui::painted_text(lanes.caption.clone())),
+                    )
+                    .child(
+                        div()
+                            .h(px(metrics.row_height() * shown + 2. * metrics.line()))
+                            .child(self.lanes.clone()),
+                    )
+            }))
     }
+}
+
+/// The words of the lane pane's empty list. The pane is shown only for a card with lanes.
+fn no_window(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label("No window", "창 없음")
+}
+
+/// One row of the lane pane: the owner's and the window's source with the loops around them,
+/// then the lane and its length chip, or the unknown value's words. Every place comes from the
+/// snapshot (FX-LANE).
+fn lane_row(
+    index: usize,
+    lane: &WindowLane,
+    style: UiStyle,
+    appearance: &Entity<UiAppearance>,
+) -> AnyElement {
+    let metrics = style.metrics;
+    let theme = style.theme;
+    let mut label = div()
+        .debug_selector(move || format!("lane-label:steps-{index}"))
+        .w(relative(0.45))
+        .flex_shrink_0()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .gap(px(metrics.space()))
+        .child(
+            div().min_w_0().flex().overflow_hidden().child(
+                hbs_ui::TruncatedLabel::new(
+                    ("lane-label", index),
+                    lane.label.clone(),
+                    appearance.clone(),
+                )
+                .content_style(true),
+            ),
+        );
+    if let Some(rounds) = &lane.rounds {
+        label = label.child(
+            div()
+                .flex_shrink_0()
+                .max_w(relative(0.5))
+                .overflow_hidden()
+                .text_color(theme.color(hbs_ui::theme::Token::TextMuted))
+                .child(hbs_ui::painted_text(rounds.clone())),
+        );
+    }
+    let drawn = match &lane.drawn {
+        LaneDrawn::Known { shape, chip } => div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(metrics.space()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(hbs_ui::lane::lane_track(
+                        format!("steps-{index}").into(),
+                        *shape,
+                        style,
+                    )),
+            )
+            // The chip's column has one width in every row, so the tracks of the card's lanes
+            // are one track: the same left end and width.
+            .child(
+                div()
+                    .w(px(metrics.rem_pixels(CHIP_REM)))
+                    .flex_shrink_0()
+                    .flex()
+                    .overflow_hidden()
+                    .child(hbs_ui::lane::length_chip(chip.clone(), style)),
+            ),
+        LaneDrawn::Unknown { words } => div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(metrics.space()))
+            .child(hbs_ui::icons::Icon::Info.draw(theme, hbs_ui::theme::Token::Icon, metrics))
+            .child(hbs_ui::painted_text(words.clone())),
+    };
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .gap(px(metrics.space()))
+        .child(label)
+        .child(drawn)
+        .into_any_element()
 }
 
 /// Why the move buttons have nothing to move (FR-UXA-19).

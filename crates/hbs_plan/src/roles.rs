@@ -161,10 +161,12 @@ impl<'a> Binder<'a> {
     }
 
     /// Judgment D-20: `role-undeclared` on the role token of each `uses` line whose role the
-    /// run's profile does not declare, unless only tests the run skips (`duts`, `needs`) use
-    /// it: those tests show their skip and its reason, and the role is no error. A role a line
-    /// the run binds names (the file `setup` and `teardown`, a test that applies, the groups
-    /// they call), and one no test uses at all (design 6.9), keep the error.
+    /// run's profile does not declare, unless only tests the run does not apply use it: tests it
+    /// skips (`duts`, `needs`), which show their skip and its reason, and tests its selection
+    /// leaves out (`--test`, `--tag`), which are not chosen. Then the role is no error. A role a
+    /// line the run binds and applies names (the file `setup` and `teardown`, a test that
+    /// applies, the groups they call), and one no test uses at all (design 6.9), keep the
+    /// error.
     pub(crate) fn report_undeclared(&mut self) {
         let named: Vec<ByteRange> = self
             .undeclared

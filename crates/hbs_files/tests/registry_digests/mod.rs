@@ -84,7 +84,7 @@ fn the_run_input_lines_come_in_their_order_each_list_as_given() {
         dut: &[c.clone(), d.clone()],
         sim: Some(&e),
         imports: std::slice::from_ref(&f),
-        procedure: Some(&one),
+        procedure: Some(std::slice::from_ref(&one)),
         listed: &[two.clone(), three.clone()],
         registry: &four,
     };
@@ -107,6 +107,50 @@ fn the_run_input_lines_come_in_their_order_each_list_as_given() {
     assert_ne!(
         run_inputs_digest(&listed_swapped),
         run_inputs_digest(&inputs)
+    );
+}
+
+/// Judgment D-22: every procedure file of the run's profile is a `procedure` line, in the order
+/// given (the nearest layer's, the file it imports, a farther layer's). The digest is hashed by
+/// hand outside the product: the twelve lines `test <64 a>`, `test <64 b>`, `dut <64 c>`,
+/// `dut <64 d>`, `sim <64 e>`, `import <64 f>`, `procedure <64 1>`, `procedure <64 0>`,
+/// `procedure <64 9>`, `listed_dut <64 2>`, `listed_dut <64 3>`, `registry <64 4>`, each
+/// `<word> sha256:<hex>` and a line feed. The slips it catches: only the first procedure file
+/// counted, the files reordered, and an empty list that writes a line.
+#[test]
+fn every_procedure_file_is_a_procedure_line_in_its_order() {
+    let [a, b, c, d, e, f, one, two, three, four] = sample();
+    let procedures = [one, fake('0'), fake('9')];
+    let inputs = RunInputs {
+        tests: &[a, b],
+        dut: &[c, d],
+        sim: Some(&e),
+        imports: &[f],
+        procedure: Some(&procedures),
+        listed: &[two, three],
+        registry: &four,
+    };
+    assert_eq!(
+        run_inputs_digest(&inputs),
+        expected("sha256:8c9294c3e59eaae136a1a6bacd5a589fed28f407011745b6ea6bcde4ca4e4140")
+    );
+    let reordered = [fake('0'), fake('1'), fake('9')];
+    assert_ne!(
+        run_inputs_digest(&RunInputs {
+            procedure: Some(&reordered),
+            ..inputs
+        }),
+        run_inputs_digest(&inputs)
+    );
+    assert_eq!(
+        run_inputs_digest(&RunInputs {
+            procedure: Some(&[]),
+            ..inputs
+        }),
+        run_inputs_digest(&RunInputs {
+            procedure: None,
+            ..inputs
+        })
     );
 }
 
@@ -241,7 +285,7 @@ fn the_run_sample_is_run_inputs_digest_of_its_inputs() {
         dut: &[c, d],
         sim: Some(&e),
         imports: &[f],
-        procedure: Some(&one),
+        procedure: Some(std::slice::from_ref(&one)),
         listed: &[two, three],
         registry: &four,
     });

@@ -1,0 +1,12 @@
+schema = 1
+name = "adc_board"
+
+[rail.vbat]
+nominal = "12 V"
+min = "6 V"
+max = "16 V"
+max_current = "3 A"
+
+[role.main]
+type = "supply"
+feeds = "vbat"

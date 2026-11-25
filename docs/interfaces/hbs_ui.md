@@ -21,6 +21,7 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `TruncatedLabel`, `Tooltip` | 제한된 너비의 이름과 원문 전체 툴팁 |
 | `focus_handle`, `focus_scope`, `restore_hidden_focus` | 순번, Tab 이동, 숨기는 부분의 포커스 복귀 |
 | `VirtualList`, `ListSelection`, `ListIndexError` | 고정 높이 가상 목록, 선택 사건, 범위 오류 |
+| `lane::{Axis, Scale, LaneStart, LaneShape, lane_track, length_chip}` | 구간 여럿을 한 가로축에 놓는 축의 규칙과 레인 그리기(꾸러미 FX-LANE, "레인" 절) |
 | `Splitter`, `SplitAxis`, `SplitExtent`, `SplitChanged` | 두 부분의 비율 조절, 유효한 rem 크기, 변경 사건 |
 | `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류. 계약 46이 `TabItem`, `TabSelectCause`, `TabCloseRequested`, `TabStripFrame`, `TabItemError`로 넓힌다(46.20). 계약 28이 `TabSelected::changed`를 더한다(28.11) |
 | `Menu`, `MenuEntry`, `MenuSelected` | 버튼과 떠 있는 가상 목록, 항목 선택 사건 |
@@ -195,6 +196,52 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 포인터가 범위를 벗어나면 끌기 위치만 최소·최대에서 멈춘다. 사건의 두 rem 크기를
 영역에 적용하는 것은 호출자다. 크기 변경 시 새 extent를 주며, 같은 값을 다시 주면
 진행 중 끌기를 취소하지 않는다. 공간이 부족할 때 영역을 숨길 정책은 셸의 몫이다.
+
+## 레인 (`lane`, 꾸러미 FX-LANE)
+
+구간 여럿을 한 가로축에 놓는 부품이다. 단계 카드의 창 레인과 다이어그램의 타임라인이 쓴다
+(FR-UXA-14). 키트는 단위도 낱말도 모른다. 길이는 주인 단위의 정수이고, 길이의 글(칩)과 축의 글은
+주인이 쓴다. 키트의 글은 축척의 이름 둘뿐이다.
+
+```rust
+pub const TRACK: u16 = 10_000;                  // 자리의 단위: 트랙의 왼끝 0, 오른끝 TRACK
+pub const LEAD_SHARE: u16 = 1_500;              // 앞자리의 몫
+pub const PROPORTIONAL_RATIO: u64 = 50;
+pub enum Scale { Proportional, Logarithmic }    // + label(UiLanguage): 비례 축 / 로그 축
+pub struct Axis { /* 비공개 */ }                  // Copy, Eq, Hash
+impl Axis {
+    pub fn new(lengths: impl IntoIterator<Item = u64>, lead: bool) -> Self;
+    pub fn span(&self) -> u64; pub fn shortest(&self) -> u64; pub fn scale(&self) -> Scale;
+    pub fn has_lead(&self) -> bool; pub fn origin(&self) -> u16;
+    pub fn place(&self, length: u64) -> u16;
+    pub fn shape(&self, start: LaneStart, end: u64) -> LaneShape;
+}
+pub enum LaneStart { Lead, At(u64) }
+pub struct LaneShape { pub origin: u16, pub start: u16, pub end: u16, pub lead: bool }
+pub fn lane_track(key: SharedString, shape: LaneShape, style: UiStyle) -> Div;
+pub fn length_chip(words: SharedString, style: UiStyle) -> Div;
+```
+
+- **축의 규칙.**
+  - 견주는 길이들 가운데 가장 긴 것이 축의 끝(`span`)이고, 0이 아닌 가장 짧은 것이 `shortest`다.
+  - `span`이 `shortest`의 50배 이하면 비례 축이다: 자리 = 길이 / `span`.
+  - 그보다 크면 로그 축이다: 자리 = ln(1 + 길이 / `shortest`) / ln(1 + `span` / `shortest`). 0은 원점에
+    남고 길이의 차례가 지켜진다. 그래서 두 구간은 시간에서 겹칠 때만 트랙에서 겹친다. 1 ms와 10 s는
+    트랙의 0.0753과 1이다(비례 축이면 1 ms가 0.0001이라 보이지 않는다).
+  - 0이 아닌 길이가 없으면 `span`은 0이고 모든 길이가 원점에 선다. 길이를 지어내지 않는다.
+  - 앞자리가 있는 축(`lead`)은 원점이 `LEAD_SHARE`(트랙의 0.15)이고, 길이는 그 뒤의 몫에 놓인다.
+    앞자리는 아무도 길이를 모르는 부분이라 비례하지 않는다(예: 동작을 보낸 때부터 응답까지).
+  - 자리는 `TRACK` 단위의 정수로 반올림한다. `span`을 넘는 길이는 끝에 선다.
+- **모양.** `shape(Lead, end)`는 0에서 시작해 앞자리를 지나 `end`의 자리에서 끝난다(`lead`). `shape(At(d),
+  end)`는 `d`의 자리가 시작 표식이고, 원점에서 시작 표식까지는 세지 않는 부분이다. 끝이 시작보다
+  앞이면 시작에 선다.
+- **그리기.** `lane_track`은 부모를 채우는 트랙에 축선, 앞자리(점선 테두리), 시작 앞의 세지 않는
+  부분(점선), 시작 표식, 구간 막대를 그 몫에 놓는다. 자리를 계산하지 않는다. 부분마다 디버그 선택자
+  `lane-<부분>:<key>`(`lead`, `before`, `start`, `bar`)가 있다. 높이는 키트 행(`row_height`)이다.
+  `length_chip`은 주인의 글을 테두리 상자에 넣고 `text:<글>` 선택자를 단다.
+- **주인의 의무.** 축과 모양은 행을 준비할 때(백그라운드) 만들어 스냅샷에 둔다. 견주는 레인은 한
+  축에서 만든다. 견주는 행마다 트랙의 너비를 같게 둔다. 길이를 모르는 것에는 모양을 만들지 않는다.
+- 시험: `src/lane/tests.rs`(축의 규칙의 손 값, 그린 부분의 자리, 축척의 이름).
 
 ## 접점 4.3 보장과 대조
 

@@ -1,0 +1,13 @@
+hbs-transcript 1 acme.adc_read in a simulation run: two invocations on the pack's one connection
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"acme","version":"1.0.0"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"command.run","params":{"command":"acme.adc_read@1","args":{"ch":{"value":"1","as":"int"}},"roles":{"psu":"main"},"deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:1","method":"host.invoke","params":{"parent":"rpc:2","role":"psu","member":"voltage","args":{}}}
+> {"id":"rpc:1","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"12","unit":"V","origin":"measured","t":[0,0],"clock":"virtual"}}}}
+< {"jsonrpc":"2.0","id":"rpc:2","method":"host.wait","params":{"parent":"rpc:2","duration_ns":2000000}}
+> {"id":"rpc:2","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"outcome":"done","outputs":{"value":{"value":"12","unit":"V","origin":"measured","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"command.run","params":{"command":"acme.adc_read@1","args":{"ch":{"value":"1","as":"int"}},"roles":{"psu":"main"},"deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:3","method":"host.invoke","params":{"parent":"rpc:3","role":"psu","member":"voltage","args":{}}}
+> {"id":"rpc:3","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"12","unit":"V","origin":"measured","t":[2000000,2000000],"clock":"virtual"}}}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"outcome":"done","outputs":{"value":{"value":"12","unit":"V","origin":"measured","t":[2000000,2000000],"clock":"virtual"}}}}

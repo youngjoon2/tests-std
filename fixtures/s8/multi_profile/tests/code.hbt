@@ -1,8 +1,8 @@
 uses lab.cell vessel
 
 # A code command of the pack declared host_only. The plan binds it. Judgment D-8 lets it run in
-# a simulation; hbs run --simulated admits no code host yet, so preflight refuses it as
-# code-host-unavailable (package FX-ENG3).
+# a simulation when this PC permits the pack (package FX-SIMCMD); a PC that does not permit it
+# refuses it at preflight as code-host-unavailable, with that reason.
 
 test Pack output
   id pack_output

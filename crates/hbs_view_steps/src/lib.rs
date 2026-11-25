@@ -1,9 +1,11 @@
 //! The steps view: the step cards (design 11; contract 56). The contract row S3-CGa a1 adds
 //! the surface.
+mod lanes;
 mod move_card;
 mod rows;
 mod state;
 mod view;
+pub use lanes::{CardLanes, LaneDrawn, WindowLane};
 pub use view::*;
 
 fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {

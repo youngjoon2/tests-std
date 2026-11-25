@@ -119,7 +119,9 @@ pub(crate) enum Part {
     /// The conditions with the ranges of their strings.
     Identify(Option<Vec<Option<Spanned<Condition>>>>),
     Images(Option<Vec<Image>>),
-    Vars(Option<Vec<Var>>),
+    /// One entry of `[var]` by its key (judgment D-27: `[var]` merges key by key, the nearer
+    /// layer's key winning); `None` is an entry with a finding.
+    Var(String, Option<Var>),
     /// The named entries are boxed: a rail holds four quantities, and a part stands in a list
     /// of the file's items beside parts of a few words.
     Rail(Box<RailEntry>),
@@ -141,7 +143,7 @@ impl Part {
             Part::AllowUnguarded(_) => "allow_unguarded".to_owned(),
             Part::Identify(_) => "identify".to_owned(),
             Part::Images(_) => "image".to_owned(),
-            Part::Vars(_) => "var".to_owned(),
+            Part::Var(key, _) => place_of("var", key),
             Part::Rail(rail) => place_of("rail", &rail.key),
             Part::Limit(limit) => place_of("limit", &limit.key),
             Part::Role(role) => place_of("role", &role.key),
@@ -239,6 +241,10 @@ pub(crate) fn read_dut_file(
                 });
                 continue;
             }
+            "var" => {
+                vars(found, value, units, key, &mut file.items);
+                continue;
+            }
             "rail" | "limit" | "role" => {
                 let (index, known) = named_entries(found, entry, units, &mut file.items);
                 file.tables_known[index] = known;
@@ -253,7 +259,6 @@ pub(crate) fn read_dut_file(
             "allow_unguarded" => Part::AllowUnguarded(allow_unguarded(found, value, key)),
             "identify" => Part::Identify(identify(found, value, key)),
             "image" => Part::Images(images(found, value, key)),
-            "var" => Part::Vars(vars(found, value, units, key)),
             _ => {
                 found.add(BenchKind::KeyUnknown, entry.key_range, key);
                 continue;
@@ -717,20 +722,27 @@ fn digest(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Digest
 
 /// `[var]`: the value by its TOML kind (OD-68 (b)). No meaning is read from the spelling of a
 /// string; a quantity is written `{ quantity = "<quantity>" }`.
+/// The table `var`: one item per key, so that a chain merges it key by key (judgment D-27).
 fn vars(
     found: &mut Findings,
     value: &TreeValue,
     units: &UnitTable,
     place: &str,
-) -> Option<Vec<Var>> {
-    let table = read::table(found, value, place)?;
-    every(table.entries.iter().map(|entry| {
+    items: &mut Vec<Item>,
+) {
+    let Some(table) = read::table(found, value, place) else {
+        return;
+    };
+    for entry in &table.entries {
         let at = place_of(place, &entry.key);
         let name = read::key_name(found, entry, &at);
         let value = var_value(found, &entry.value, units, &at);
-        let (name, value) = name.zip(value)?;
-        Some(Var { name, value })
-    }))
+        let var = name.zip(value).map(|(name, value)| Var { name, value });
+        items.push(Item {
+            at: entry.key_range.start,
+            part: Part::Var(entry.key.clone(), var),
+        });
+    }
 }
 
 fn var_value(

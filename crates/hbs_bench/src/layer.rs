@@ -301,7 +301,7 @@ fn fill(profile: &mut DutProfile, part: &Part) -> Option<()> {
                 .collect::<Option<Vec<_>>>()?;
         }
         Part::Images(images) => profile.images = images.clone()?,
-        Part::Vars(vars) => profile.vars = vars.clone()?,
+        Part::Var(_, var) => profile.vars.push(var.clone()?),
         Part::Rail(rail) => profile.rails.push(rail_of(rail)?),
         Part::Limit(limit) => profile.limits.push(limit_of(limit)?),
         Part::Role(role) => profile.roles.push(role_of(role)?),

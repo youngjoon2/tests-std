@@ -4,7 +4,7 @@
 //! error corpus, each in a folder whose name holds Hangul and a space.
 //!
 //! - `hbs check` on the corpus files `boot.hbt` and `cycle.hbt` writes one line per finding of
-//!   their `.diag` files, in that order and at those places, and each of the ten lines of
+//!   their `.diag` files, in that order and at those places, and each of the nine lines of
 //!   `boot.messages` is one of them byte for byte (S2-C decisions 31 item 3, 42 item 6: the
 //!   message is `Diagnostic::message` as it is). The test file is given by its name, from its
 //!   folder, so the path of the line is the name `boot.messages` writes.
@@ -207,16 +207,18 @@ fn check_shows_the_corpus_findings_in_the_words_of_boot_messages() {
         panic!("boot.messages has no version line");
     };
     let messages: Vec<&str> = messages.lines().collect();
-    assert_eq!(messages.len(), 10);
+    // Nine lines: `cycle.hbt`'s `dut-value-missing` for `ecu_b` is no finding since judgment
+    // D-27 (`ecu_b` keeps `ecu_a`'s `alive_id`, FX-GEN2); its file has a warning only.
+    assert_eq!(messages.len(), 9);
     let mut matched = 0;
-    for (file, diag) in [("boot.hbt", BOOT_DIAG), ("cycle.hbt", CYCLE_DIAG)] {
+    for (file, diag, code) in [("boot.hbt", BOOT_DIAG, 1), ("cycle.hbt", CYCLE_DIAG, 0)] {
         let ran = layout.command(
             "check",
             Path::new(file),
             &layout.dut(EXAMPLE, "ecu_a"),
             &corpus,
         );
-        assert_eq!(ran.exit_code, Some(1), "{file}");
+        assert_eq!(ran.exit_code, Some(code), "{file}");
         assert!(ran.stdout.is_empty(), "{file}: stdout {:?}", ran.stdout);
         let english_reference =
             include_str!("../../../../fixtures/s7/diagnostics/boot.en.messages")
@@ -230,7 +232,7 @@ fn check_shows_the_corpus_findings_in_the_words_of_boot_messages() {
         ];
         let english =
             hbs_testkit::run_bounded(&layout.hbs, &args, &corpus, b"", crate::support::PROGRAM);
-        assert_eq!(english.exit_code, Some(1));
+        assert_eq!(english.exit_code, Some(code));
         assert!(english.stdout.is_empty());
         let human = lines_of(&english.stderr);
         for wanted in english_reference.lines().filter(|l| l.starts_with(file)) {

@@ -11,6 +11,7 @@
 //! appended as they come, the lines of a capture to its attachment; the host adds its own faults
 //! (`launch_failed`, `handshake_failed`, `open_failed`, `sim_not_exited`) and the tail.
 
+use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::Arc;
 
@@ -46,6 +47,9 @@ pub(crate) struct Launch<'a> {
     /// The 64 hex digits of the registry digest (`manifest_sha256`).
     pub manifest: &'a str,
     pub tool_version: &'a str,
+    /// The programs of the code commands the run admitted (FR judgment D-8: those that declare
+    /// `host_only`), which the session runs when the engine launches them.
+    pub commands: Vec<crate::packs::command::Program>,
 }
 
 /// The host of one run: its record, its error stream and its limits.
@@ -731,6 +735,8 @@ pub(crate) fn run(
             groups: device.groups.clone(),
         })
         .collect();
+    let mut commands =
+        crate::sim_commands::Host::new(launch.commands, crate::sim_commands::PROCESS_LIMIT);
     let driven = Drive {
         host: &mut *host,
         link: &mut link,
@@ -744,12 +750,20 @@ pub(crate) fn run(
         record_failure: None,
         unconfirmed: Vec::new(),
         interrupted: None,
+        commands: &mut commands,
+        command_inputs: VecDeque::new(),
     }
     .run(opened);
+    // The code command processes end with the engine: on the abort path their connections are
+    // dropped, which ends the trees they own; otherwise each is given the end of its input first.
     let (end, record_failure) = match driven {
         Ok(end) => end,
-        Err(stop) => return Err(host.abort(link, stop, &safe_order)),
+        Err(stop) => {
+            drop(commands);
+            return Err(host.abort(link, stop, &safe_order));
+        }
     };
+    commands.finish(limits.reap);
 
     // 13: end the session, then the tail.
     if end != RunEnd::PortLost && !link.stalled() {
@@ -908,6 +922,11 @@ struct Drive<'s, 'a, 'b> {
     record_failure: Option<Failure>,
     unconfirmed: Vec<Name>,
     interrupted: Option<Effect>,
+    /// The code command processes the engine launches (FR judgment D-8).
+    commands: &'s mut crate::sim_commands::Host,
+    /// The inputs that end an invocation whose command effect could not be carried out, for
+    /// the engine at the next point it takes one.
+    command_inputs: VecDeque<Input>,
 }
 
 enum Driven {
@@ -962,17 +981,29 @@ impl Drive<'_, '_, '_> {
         }
     }
 
-    /// A debugger can suspend a run with no device request outstanding. Its
-    /// virtual clock stays at the last observed instant while both pipes are served.
+    /// The next exchange the engine gives. Between exchanges the engine may wait for no device:
+    /// a debugger suspended the run, or a code command's process runs (FR judgment D-8). The
+    /// virtual clock then stays at the last observed instant while the pipes are served: the
+    /// control pipe, the simulator's stream messages and its end, and the process, which the
+    /// real-time limit of its invocation bounds (`sim_commands::PROCESS_LIMIT`).
     fn next_effect(&mut self, mut effects: Vec<Effect>) -> Result<Effect, Stop> {
         enum Idle {
             Control(crate::run_bridge::Signal),
             Device(Result<Message, Why>),
+            Command(Box<crate::sim_commands::Wake>),
+            Expired,
         }
         let mut ended = None;
         loop {
             if let Some(effect) = self.perform(effects).map_err(|f| self.stop(f))? {
                 return Ok(effect);
+            }
+            if let Some(input) = self.command_inputs.pop_front() {
+                effects = self
+                    .engine
+                    .handle(input)
+                    .map_err(|e| self.stop(Failure::engine(e)))?;
+                continue;
             }
             let suspended = self.engine.debug_position().is_some_and(|p| {
                 matches!(
@@ -982,23 +1013,68 @@ impl Drive<'_, '_, '_> {
                         | hbs_engine::DebugPhase::AtFailure
                 )
             });
-            let Some(bridge) = self.host.bridge.clone().filter(|_| suspended) else {
+            let bridge = self.host.bridge.clone();
+            let paused = suspended && bridge.is_some();
+            if !paused && !self.commands.active() {
                 return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
                     detail: "no exchange or debug pause after input".into(),
                 })));
-            };
+            }
             let end = ended.get_or_insert_with(|| self.link.termination());
-            let event = futures::executor::block_on(futures::future::poll_fn(|cx| {
-                if let std::task::Poll::Ready(s) = bridge.poll_signal(cx) {
-                    return std::task::Poll::Ready(Idle::Control(s));
+            let due = self.commands.due();
+            // Past the limit no event is taken any more: the process is ended, however much it
+            // still writes.
+            let event = if due.is_some_and(|due| due <= std::time::Instant::now()) {
+                Idle::Expired
+            } else {
+                let mut next = futures::future::poll_fn(|cx| {
+                    if let Some(bridge) = &bridge
+                        && let std::task::Poll::Ready(s) = bridge.poll_signal(cx)
+                    {
+                        return std::task::Poll::Ready(Idle::Control(s));
+                    }
+                    if let std::task::Poll::Ready(wake) = self.commands.poll(cx) {
+                        return std::task::Poll::Ready(Idle::Command(Box::new(wake)));
+                    }
+                    self.link
+                        .poll_idle(self.host.err, end, cx)
+                        .map(Idle::Device)
+                });
+                match due {
+                    None => futures::executor::block_on(next),
+                    Some(due) => hbs_rpc::wait_until(
+                        &mut next,
+                        due.saturating_duration_since(std::time::Instant::now()),
+                    )
+                    .unwrap_or(Idle::Expired),
                 }
-                self.link
-                    .poll_idle(self.host.err, end, cx)
-                    .map(Idle::Device)
-            }));
+            };
             effects = match event {
+                Idle::Command(wake) => {
+                    match self.commands.wake(
+                        *wake,
+                        self.now,
+                        self.registry,
+                        self.roles,
+                        self.clock,
+                        self.host.err,
+                    ) {
+                        Some(input) => self
+                            .engine
+                            .handle(input)
+                            .map_err(|e| self.stop(Failure::engine(e)))?,
+                        None => Vec::new(),
+                    }
+                }
+                Idle::Expired => match self.commands.expire(self.now, self.host.err) {
+                    Some(input) => self
+                        .engine
+                        .handle(input)
+                        .map_err(|e| self.stop(Failure::engine(e)))?,
+                    None => Vec::new(),
+                },
                 Idle::Control(signal) => signal
-                    .apply(self.now, self.engine, Some(&bridge))
+                    .apply(self.now, self.engine, bridge.as_deref())
                     .map_err(|e| self.stop(Failure::engine(e)))?,
                 Idle::Device(result) => {
                     let why = match result {
@@ -1128,6 +1204,14 @@ impl Drive<'_, '_, '_> {
                         })?;
                     if self.wake.as_ref().is_none_or(|(_, before)| due < *before) {
                         self.wake = Some((at, due));
+                    }
+                }
+                // A code command's launch, an answer to its process's callback or its cancel
+                // (FR judgment D-8): carried out at once; one that cannot be gives the engine
+                // the end of that invocation at the next point it takes an input.
+                Effect::Command(command) => {
+                    if let Some(input) = self.commands.effect(*command, self.now) {
+                        self.command_inputs.push_back(input);
                     }
                 }
                 other => terminal = Some(other),
@@ -1834,6 +1918,7 @@ effect = \"energize\"
             args: Vec::new(),
             manifest: MANIFEST,
             tool_version: "9.8.7-test",
+            commands: Vec::new(),
         };
         // No type: the plan's role does not fit, and `roles_to_open` refuses it.
         let empty = Registry::new(Vec::new(), UnitTable::product()).unwrap();
@@ -2248,6 +2333,8 @@ mod budget {
                 .add(format!("u{index}"), StreamRef(number), None);
         }
         let now = Nanos(7);
+        let mut commands =
+            crate::sim_commands::Host::new(Vec::new(), crate::sim_commands::PROCESS_LIMIT);
         let input = Drive {
             host: &mut host,
             link: &mut link,
@@ -2261,6 +2348,8 @@ mod budget {
             record_failure: None,
             unconfirmed: Vec::new(),
             interrupted: None,
+            commands: &mut commands,
+            command_inputs: std::collections::VecDeque::new(),
         }
         .exchange(Effect::Subscribe {
             stream: StreamRef(9),

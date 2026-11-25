@@ -17,6 +17,7 @@ mod expansion;
 mod fx_eng2;
 mod fx_eng3;
 mod fx_gen;
+mod fx_gen2;
 mod fx_plan;
 mod properties;
 mod runs;

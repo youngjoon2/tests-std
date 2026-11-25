@@ -16,6 +16,7 @@ mod input_focus;
 mod input_keymap;
 mod key_label;
 mod label_text;
+pub mod lane;
 pub mod list;
 pub mod menu;
 pub mod metrics;

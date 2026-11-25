@@ -95,7 +95,9 @@ pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
 pub use project::{
     FindProjectError, PROJECT_FILE, find_project, project_pack_place, run_folder_place,
 };
-pub use run_inputs::{RunInputDigests, RunInputFiles, RunTestFiles, collect_run_inputs};
+pub use run_inputs::{
+    ProcedureFiles, RunInputDigests, RunInputFiles, RunTestFiles, collect_run_inputs,
+};
 pub use save::{
     MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
     prepare_save, save_file,

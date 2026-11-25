@@ -165,10 +165,11 @@ fn rail_of(rail: &str, values: [(i128, u8); 3], current: i128) -> Rail {
 }
 
 /// Root scalars and arrays come from the nearest layer that writes them, and a written array
-/// is replaced whole; a named entry (`rail`, `limit`, `role`) is the unit of replacement and
-/// keeps its place; `image`, `var`, `identify` are replaced whole; `name` and `extends` are the
-/// leaf's. `inherited` names each item an ancestor wrote, in that ancestor's file order, and
-/// the values keep the ranges of the file that wrote them.
+/// is replaced whole; a named entry (`rail`, `limit`, `role`) and a key of `[var]` (judgment
+/// D-27) are the unit of replacement and keep their place; `image` and `identify` are replaced
+/// whole; `name` and `extends` are the leaf's. `inherited` names each item an ancestor wrote,
+/// in that ancestor's file order, and the values keep the ranges of the file that wrote them.
+/// The slip of D-27 it catches: a leaf's `[var]` that drops the ancestor's other keys.
 #[test]
 fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
     let base = base_text();
@@ -186,6 +187,7 @@ fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
         "role.main",
         "identify",
         "image",
+        "var.y",
     ]
     .into_iter()
     .map(|path| Inherited {
@@ -224,10 +226,17 @@ fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
             base: None,
             format: None,
         }],
-        vars: vec![hbs_bench::Var {
-            name: name("x"),
-            value: hbs_bench::VarValue::Int(3),
-        }],
+        // The leaf's `x` wins over the base's; the base's `y` is kept.
+        vars: vec![
+            hbs_bench::Var {
+                name: name("x"),
+                value: hbs_bench::VarValue::Int(3),
+            },
+            hbs_bench::Var {
+                name: name("y"),
+                value: hbs_bench::VarValue::Int(2),
+            },
+        ],
         inherited,
         ..dut_profile(
             name("leaf"),
@@ -252,7 +261,8 @@ fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
     assert_eq!(resolved.allow_unguarded, Vec::<UnguardedRef>::new());
     assert_eq!(resolved.source_of("rail.vaux"), Some(&name("base")));
     assert_eq!(resolved.source_of("rail.vbat"), None);
-    assert_eq!(resolved.source_of("var"), None);
+    assert_eq!(resolved.source_of("var.x"), None);
+    assert_eq!(resolved.source_of("var.y"), Some(&name("base")));
     assert_eq!(resolved.source_of("role.aux"), None);
 }
 

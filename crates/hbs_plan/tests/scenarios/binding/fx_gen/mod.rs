@@ -619,8 +619,9 @@ fn a_test_that_writes_more_record_lines_than_a_record_holds_is_warned() {
     assert_eq!(plan.diagnostics().len(), before);
 }
 
-/// D-24 (GEN-V-05 (B)): a unit symbol two packs declare with different meanings is ambiguous
-/// where a test writes it, and the words name the packs. Catches: the words of a unit no table
+/// D-24 (GEN-V-05 (B)): a unit symbol declared more than once (here by two packs with different
+/// meanings; a same-meaning or same-pack repeat is the same fact) is ambiguous where a test
+/// writes it, and the words name the packs and say no declaration was taken. Catches: the words of a unit no table
 /// has.
 #[test]
 fn a_unit_of_two_meanings_is_ambiguous_where_it_is_written() {
@@ -637,7 +638,9 @@ fn a_unit_of_two_meanings_is_ambiguous_where_it_is_written() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].1, "unit-unknown");
     assert!(
-        found[0].4.contains("ambiguous") && found[0].4.contains("alpha, beta"),
+        found[0].4.contains("ambiguous")
+            && found[0].4.contains("alpha, beta")
+            && found[0].4.contains("no declaration of it was taken"),
         "{}",
         found[0].4
     );

@@ -66,8 +66,12 @@ pub struct RunInputs<'a> {
     pub sim: Option<&'a Digest>,
     /// The imported command files.
     pub imports: &'a [Digest],
-    /// The procedure file of the profile, when it has one.
-    pub procedure: Option<&'a Digest>,
+    /// The procedure files of the profile, when it has one: the one of each layer of its chain
+    /// that writes `procedures`, nearest layer first, each followed by the files its imports
+    /// reach (judgment D-22). A list given is not empty; `None` and an empty list write no
+    /// line. The type keeps the form of the earlier single file (`Option`), so that a caller
+    /// without procedure files writes `None` as before.
+    pub procedure: Option<&'a [Digest]>,
     /// The files of the profiles the `duts` lines list (each with its chain, leaf first).
     pub listed: &'a [Digest],
     /// The registry content digest ([`registry_content_digest`]).
@@ -76,10 +80,10 @@ pub struct RunInputs<'a> {
 
 /// The run input digest (contract 26, `hbs_files.md` 29.3): SHA-256 of the lines `test` (one
 /// per test file), `dut` (one per file of the chain), `sim` (only with a model), `import` (one
-/// per imported file), `procedure` (only with a procedure file), `listed_dut` (one per listed
-/// file) and `registry`, each `<word> <digest>` and a line feed, in this order, each list in
-/// the order given. A stage-1 input (one profile file, nothing else new) gives the stage-1
-/// text byte for byte.
+/// per imported file), `procedure` (one per procedure file, judgment D-22), `listed_dut` (one
+/// per listed file) and `registry`, each `<word> <digest>` and a line feed, in this order,
+/// each list in the order given. A stage-1 input (one profile file, nothing else new) gives
+/// the stage-1 text byte for byte.
 pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest {
     let mut text = String::new();
     for test in inputs.tests {
@@ -94,7 +98,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest {
     for import in inputs.imports {
         push_line(&mut text, "import", import);
     }
-    if let Some(procedure) = inputs.procedure {
+    for procedure in inputs.procedure.unwrap_or_default() {
         push_line(&mut text, "procedure", procedure);
     }
     for listed in inputs.listed {

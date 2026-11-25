@@ -214,14 +214,6 @@ fn script(severity: Severity, layer: Layer, kind: &'static str, at: At) -> Expec
     }
 }
 
-/// The finding was made against the profile `profile`.
-fn profile_data(profile: &str) -> DiagnosticData {
-    DiagnosticData::Profile {
-        profile: name(profile),
-        limit: None,
-    }
-}
-
 /// The finding is about the safe order of `profile` and the role name `role` (S2-C decisions
 /// 39 item 2): the name the order holds or the role it leaves out.
 fn order_data(profile: &str, role: &str) -> DiagnosticData {
@@ -677,7 +669,9 @@ pub fn check_cases() -> Vec<CheckCase> {
 }
 
 /// The two files of the error corpus of design 6.9, each bound with `ecu_a` (`cycle.hbt` also
-/// with `ecu_b`, which its `duts` line lists), and every finding they give.
+/// with `ecu_b`, which its `duts` line lists), and every finding they give. Since judgment D-27
+/// (`[var]` merges key by key) `ecu_b` keeps `ecu_a`'s `alive_id`, so `cycle.hbt` has no
+/// `dut-value-missing` any more.
 pub fn error_corpus() -> Vec<CorpusFile> {
     vec![
         CorpusFile {
@@ -730,14 +724,7 @@ pub fn error_corpus() -> Vec<CorpusFile> {
             diag: TEXT_ERRORS_CYCLE_DIAG,
             profile: CheckProfile::EcuA,
             listed: &[CheckProfile::EcuB],
-            expected: vec![
-                found(PlanKind::LeftHeld, at(8, "main.on", 1), NONE),
-                found(
-                    PlanKind::DutValueMissing,
-                    at(10, "$dut.var.alive_id", 1),
-                    profile_data("ecu_b"),
-                ),
-            ],
+            expected: vec![found(PlanKind::LeftHeld, at(8, "main.on", 1), NONE)],
         },
     ]
 }

@@ -1,0 +1,426 @@
+//! Package FX-LANE: the window lanes of a card (FR-UXA-14, FR-ALL-15, FR-GAP-20 (1)) and the
+//! lines of a move's `소속 바뀜` report as places to go to (FR-GAP-20 (2)).
+
+use super::{only, open, publish, wait};
+use crate::support::Harness;
+use gpui::{Modifiers, TestAppContext};
+use hbs_plan::{
+    Count, Length, LengthUnknown, PlanValue, Projected, ProjectedAction, ProjectedKind,
+    ProjectedWindow, SlotId, SourceMap, WindowAnchor,
+};
+use hbs_schema::Nanos;
+use hbs_text::Line;
+use hbs_ui::lane::LaneShape;
+use hbs_view_steps::{LaneDrawn, MoveDirection, StepsView};
+
+const MS: u64 = 1_000_000;
+const S: u64 = 1_000_000_000;
+
+fn source(line: &Line) -> SourceMap {
+    SourceMap {
+        file: 0,
+        line: line.id,
+        range: line.content,
+    }
+}
+
+fn part(line: &Line, kind: ProjectedKind) -> Projected {
+    let mut part = wait(line, 0);
+    part.kind = kind;
+    part
+}
+
+fn window(line: &Line, delay: Option<Length>, length: Length) -> ProjectedWindow {
+    ProjectedWindow {
+        step: wait(line, 0).step,
+        source: source(line),
+        anchor: WindowAnchor::Action,
+        delay,
+        length,
+        full: false,
+        marks: vec![],
+    }
+}
+
+fn action(line: &Line, verb: &str, windows: Vec<ProjectedWindow>) -> Projected {
+    part(
+        line,
+        ProjectedKind::Action(ProjectedAction {
+            role: hbs_schema::fixtures::name("main"),
+            vendor: None,
+            verb: hbs_schema::fixtures::name(verb),
+            length: Length::Unknown(LengthUnknown::Action),
+            windows,
+        }),
+    )
+}
+
+fn step(line: &Line, title: &str, parts: Vec<Projected>) -> Projected {
+    part(
+        line,
+        ProjectedKind::Step {
+            title: Some(title.into()),
+            parts,
+        },
+    )
+}
+
+fn known(nanos: u64) -> Length {
+    Length::Known(Nanos(nanos))
+}
+
+/// Two steps: `Power` with two windows of other delays and lengths under one action, and `Loop`
+/// with a window in a `repeat 3` and one whose length a `for each` name gives at run time; then
+/// a card without a window.
+const LANES: &str = "test Lanes\n  step Power\n    main.on\n      within 3 s\n        expect main.voltage in 11 V .. 13 V\n      within 200 ms .. 1 s\n        expect main.current in 0.1 A .. 0.5 A for 100 ms\n    wait 1 s\n  step Loop\n    repeat 3\n      main.off\n        within 10 ms\n          expect main.voltage < 1 V\n    for each t\n      in 1 s, 2 s\n      main.on\n        within $t\n          expect main.voltage > 11 V\n  wait 5 s\n";
+
+/// The hand projection of [`LANES`] (lines by their 0-based index).
+fn lanes_projection(lines: &[Line]) -> hbs_plan::Projection {
+    let power = step(
+        &lines[1],
+        "Power",
+        vec![
+            action(
+                &lines[2],
+                "on",
+                vec![
+                    window(&lines[3], None, known(3 * S)),
+                    window(&lines[5], Some(known(200 * MS)), known(S)),
+                ],
+            ),
+            wait(&lines[7], S),
+        ],
+    );
+    let repeated = part(
+        &lines[9],
+        ProjectedKind::Repeat {
+            count: Count::Known(3),
+            parts: vec![action(
+                &lines[10],
+                "off",
+                vec![window(&lines[11], None, known(10 * MS))],
+            )],
+        },
+    );
+    let each = part(
+        &lines[13],
+        ProjectedKind::ForEach {
+            slot: SlotId(0),
+            values: vec![
+                PlanValue::Literal(hbs_schema::Value::Int(1)),
+                PlanValue::Literal(hbs_schema::Value::Int(2)),
+            ],
+            parts: vec![action(
+                &lines[15],
+                "on",
+                vec![window(
+                    &lines[16],
+                    None,
+                    Length::Unknown(LengthUnknown::Slot(SlotId(0))),
+                )],
+            )],
+        },
+    );
+    only(vec![
+        power,
+        step(&lines[8], "Loop", vec![repeated, each]),
+        wait(&lines[18], 5 * S),
+    ])
+}
+
+fn bounds(h: &mut Harness<StepsView>, selector: &'static str) -> (f32, f32) {
+    let found =
+        h.cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} not painted"));
+    (f32::from(found.left()), f32::from(found.right()))
+}
+
+/// AC 1 (FR-UXA-14, FR-ALL-15, FR-GAP-20 (1)): the chosen card `Power` draws a lane for each of
+/// its two windows on one axis (proportional, 3 s, with the hatched lead of the action's own
+/// time): `within 3 s` starts in the lead at the sending and ends at 3 s; `within 200 ms .. 1 s`
+/// has the dashed part before its start mark at 200 ms and its bar to 1 s. The places are the
+/// snapshot's; the painted parts stand at the same shares of one track. The chips and the axis
+/// words are painted. Before FX-LANE the card had only the text row `계획 · 상대 · … | D ━ T`
+/// per window and no lane: `frame.lanes` and the lane parts did not exist.
+#[gpui::test]
+fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContext) {
+    let mut h = open(cx, LANES.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, lanes_projection(lines));
+    assert_eq!(h.frame(|view, cx| view.frame(cx).lanes), None);
+    let on = lines[2].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(on, window, cx))
+            .is_ok()
+    );
+    h.draw();
+    let frame = h.frame(|view, cx| view.frame(cx));
+    assert_eq!(frame.card, Some(lines[1].id));
+    let Some(lanes) = frame.lanes else {
+        panic!("the chosen card shows no lanes")
+    };
+    assert_eq!(lanes.card.line, lines[1].id);
+    assert_eq!(
+        lanes.caption.as_ref(),
+        "창 레인 · 계획 · 상대 · 비례 축 · 기준 ━ 3 s · 빗금: 지령부터 응답까지, 모름(장비 동작)"
+    );
+    let drawn = lanes
+        .lanes
+        .iter()
+        .map(|lane| {
+            (
+                lane.label.to_string(),
+                lane.rounds.clone(),
+                lane.drawn.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        drawn,
+        [
+            (
+                "main.on · within 3 s".to_owned(),
+                None,
+                LaneDrawn::Known {
+                    shape: LaneShape {
+                        origin: 1_500,
+                        start: 0,
+                        end: 10_000,
+                        lead: true
+                    },
+                    chip: "기준 ━ 3 s".into()
+                }
+            ),
+            (
+                "main.on · within 200 ms .. 1 s".to_owned(),
+                None,
+                LaneDrawn::Known {
+                    // 1500 + 8500 * 0.2 / 3 and 1500 + 8500 / 3, rounded.
+                    shape: LaneShape {
+                        origin: 1_500,
+                        start: 2_067,
+                        end: 4_333,
+                        lead: false
+                    },
+                    chip: "200 ms ━ 1 s".into()
+                }
+            ),
+        ]
+    );
+    assert_eq!(lanes.lanes[0].owner.map(|o| o.line), Some(lines[2].id));
+    assert_eq!(lanes.lanes[1].source.line, lines[5].id);
+    // The painted parts: one track, the second lane's start and end at the first lane's shares.
+    let lead = bounds(&mut h, "lane-lead:steps-0");
+    let bar = bounds(&mut h, "lane-bar:steps-0");
+    let width = bar.1 - lead.0;
+    assert!(width > 100., "{width}");
+    let at = |share: f32| lead.0 + width * share;
+    assert!((lead.1 - at(0.15)).abs() < 1.5, "{lead:?} {bar:?}");
+    let before = bounds(&mut h, "lane-before:steps-1");
+    let second = bounds(&mut h, "lane-bar:steps-1");
+    assert!((before.0 - at(0.15)).abs() < 1.5, "{before:?}");
+    assert!((second.0 - at(0.2067)).abs() < 1.5, "{second:?}");
+    assert!((second.1 - at(0.4333)).abs() < 1.5, "{second:?}");
+    assert!((bounds(&mut h, "lane-start:steps-1").0 - at(0.2067)).abs() < 1.5);
+    assert!(h.cx.debug_bounds("lane-lead:steps-1").is_none());
+    for words in [
+        "text:기준 ━ 3 s",
+        "text:200 ms ━ 1 s",
+        "text:창 레인 · 계획 · 상대 · 비례 축 · 기준 ━ 3 s · 빗금: 지령부터 응답까지, 모름(장비 동작)",
+    ] {
+        assert!(h.cx.debug_bounds(words).is_some(), "{words}");
+    }
+    assert!(h.cx.debug_bounds("lane-label:steps-1").is_some());
+    h.finish();
+}
+
+/// AC 3 and the rounds: in the card `Loop` the window of `repeat 3` is a lane with its loop
+/// (`반복 3 · 각 회차`), and the window whose length a `for each` name gives has no lane: its
+/// row shows `모름(슬롯 0)` in the window's span with the window's source. Catches an unknown
+/// length drawn as zero or as a default length, and a lane without the loop it is repeated in.
+#[gpui::test]
+fn a_length_the_plan_does_not_know_builds_no_lane_and_loops_are_named(cx: &mut TestAppContext) {
+    let mut h = open(cx, LANES.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, lanes_projection(lines));
+    let off = lines[10].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(off, window, cx))
+            .is_ok()
+    );
+    h.draw();
+    let Some(lanes) = h.frame(|view, cx| view.frame(cx).lanes) else {
+        panic!("the card Loop shows no lanes")
+    };
+    assert_eq!(lanes.card.line, lines[8].id);
+    // Only the known lane sets the axis: 10 ms from the sending's lead.
+    assert_eq!(
+        lanes.caption.as_ref(),
+        "창 레인 · 계획 · 상대 · 비례 축 · 기준 ━ 10 ms · 빗금: 지령부터 응답까지, 모름(장비 동작)"
+    );
+    assert_eq!(lanes.lanes.len(), 2);
+    assert_eq!(lanes.lanes[0].rounds.as_deref(), Some("반복 3 · 각 회차"));
+    assert_eq!(
+        lanes.lanes[0].drawn,
+        LaneDrawn::Known {
+            shape: LaneShape {
+                origin: 1_500,
+                start: 0,
+                end: 10_000,
+                lead: true
+            },
+            chip: "기준 ━ 10 ms".into()
+        }
+    );
+    assert_eq!(lanes.lanes[1].label.as_ref(), "main.on · within $t");
+    assert_eq!(
+        lanes.lanes[1].rounds.as_deref(),
+        Some("반복 값 2개 · 각 회차")
+    );
+    assert_eq!(
+        lanes.lanes[1].drawn,
+        LaneDrawn::Unknown {
+            words: "기준 ━ 모름(슬롯 0)".into()
+        }
+    );
+    for words in [
+        "text:기준 ━ 모름(슬롯 0)",
+        "text:반복 3 · 각 회차",
+        "text:반복 값 2개 · 각 회차",
+    ] {
+        assert!(h.cx.debug_bounds(words).is_some(), "{words}");
+    }
+    assert!(h.cx.debug_bounds("lane-bar:steps-0").is_some());
+    for part in ["bar", "start", "lead", "before"] {
+        let selector = format!("lane-{part}:steps-1");
+        assert!(
+            h.cx.debug_bounds(Box::leak(selector.into_boxed_str()))
+                .is_none(),
+            "{part}"
+        );
+    }
+    // A card without a window has no lane pane.
+    let plain = lines[18].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(plain, window, cx))
+            .is_ok()
+    );
+    h.draw();
+    let frame = h.frame(|view, cx| view.frame(cx));
+    assert_eq!(frame.card, Some(plain));
+    assert!(frame.lanes.is_none());
+    assert!(h.cx.debug_bounds("steps-lanes").is_none());
+    h.finish();
+}
+
+/// The lane pane is a virtual list: a card with 2000 windows builds a bounded number of lane
+/// rows, and a lane row chosen in it makes its window line the shared selection. Catches a pane
+/// that builds every lane of the card in one frame.
+#[gpui::test]
+fn the_lane_pane_builds_only_its_visible_rows(cx: &mut TestAppContext) {
+    let text = format!(
+        "test Many\n  step Wide\n    main.on\n{}",
+        "      within 1 s\n".repeat(2_000)
+    );
+    let mut h = open(cx, text.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    let windows = lines[3..2_003]
+        .iter()
+        .map(|line| window(line, None, known(S)))
+        .collect();
+    publish(
+        &mut h,
+        only(vec![step(
+            &lines[1],
+            "Wide",
+            vec![action(&lines[2], "on", windows)],
+        )]),
+    );
+    let head = lines[1].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(head, window, cx))
+            .is_ok()
+    );
+    h.draw();
+    let frame = h.frame(|view, cx| view.frame(cx));
+    assert_eq!(frame.lanes.map(|lanes| lanes.lanes.len()), Some(2_000));
+    assert!(
+        (1..20).contains(&frame.lane_rows_built),
+        "{}",
+        frame.lane_rows_built
+    );
+    let Some(row) = h.cx.debug_bounds("lane-label:steps-1") else {
+        panic!("the second lane row is not painted")
+    };
+    h.cx.simulate_click(row.center(), Modifiers::none());
+    h.draw();
+    let shared = h.cx.update(|_, cx| {
+        h.services
+            .navigator
+            .read(cx)
+            .selection()
+            .map(|selection| selection.line)
+    });
+    assert_eq!(shared, Some(lines[4].id));
+    assert_eq!(h.frame(|view, cx| view.frame(cx).card), Some(head));
+    h.finish();
+}
+
+/// AC 4 (FR-GAP-20 (2)): after a move that changes the owner of a comment, the report names the
+/// line and a button goes to it: it makes that line (the comment, line 4 of the moved text) the
+/// shared selection, which the source follows. The analysis of the moved text keeps the report;
+/// the next edit (an undo) ends it. Before FX-LANE the report was a count or numbers without a
+/// way to go, and the analysis of the moved text ended it at once.
+#[gpui::test]
+fn the_report_of_a_move_goes_to_each_line_whose_owner_changed(cx: &mut TestAppContext) {
+    let original = "test Sweep\n  repeat 2\n    wait 1 s\n\t\t# remains\n    step Check\n      wait 2 s\n\t\twait 3 s\n  wait 4 s\n";
+    let mut h = open(cx, original.as_bytes());
+    let before = h.snapshot();
+    let lines = before.text.lines();
+    publish(&mut h, super::moves::sweep(lines, 7));
+    assert!(
+        h.update(|view, window, cx| view.move_card(lines[4].id, MoveDirection::Down, window, cx))
+            .is_ok()
+    );
+    // The edit, then the analysis of the moved text.
+    h.draw();
+    let moved = h.snapshot();
+    assert_ne!(moved.revision, before.revision);
+    let frame = h.frame(|view, cx| view.frame(cx));
+    assert_eq!(frame.key.map(|key| key.revision), Some(moved.revision));
+    assert_eq!(frame.reparented.as_ref(), &[lines[3].id]);
+    assert_eq!(frame.reparented_lines.as_ref(), &[4]);
+    assert_eq!(frame.reparented_at.as_ref(), &[moved.text.lines()[3].id]);
+    assert!(
+        h.cx.debug_bounds("status:triangle-alert.svg:소속 바뀜: 4줄")
+            .is_some()
+    );
+    let Some(go) = h.cx.debug_bounds("text:4줄로 가기") else {
+        panic!("no button goes to line 4")
+    };
+    h.cx.simulate_click(go.center(), Modifiers::none());
+    h.draw();
+    let comment = moved.text.lines()[3].id;
+    let shared =
+        h.cx.update(|_, cx| h.services.navigator.read(cx).selection());
+    assert_eq!(shared.map(|selection| selection.line), Some(comment));
+    assert_eq!(
+        h.frame(|view, cx| view.frame(cx).highlighted),
+        Some(comment)
+    );
+    let documents = h.services.documents.clone();
+    let id = h.id;
+    assert!(
+        documents
+            .update(&mut h.cx, |documents, cx| documents.undo(id, cx))
+            .is_ok()
+    );
+    h.draw();
+    let frame = h.frame(|view, cx| view.frame(cx));
+    assert!(frame.reparented.is_empty() && frame.reparented_at.is_empty());
+    assert!(h.cx.debug_bounds("text:4줄로 가기").is_none());
+    h.finish();
+}

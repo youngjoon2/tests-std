@@ -25,6 +25,7 @@ use crate::node::{
     ObservedSource, PlanNode, PlanNodeKind, PlanSlot, PlanStep, PlanValue, SlotId, SlotKind,
 };
 use crate::plan::SourceMap;
+use crate::preflight::Selection;
 use crate::roles::{RoleSlot, SafeVerb};
 use crate::sequence::{LineWalk, Owner};
 use crate::value::{self, Known, Located};
@@ -186,8 +187,9 @@ impl BoundRole<'_> {
 }
 
 /// A `uses` line whose role the run's profile does not declare (judgment D-20): its role and
-/// the range of the role token, whether a line the run binds names the role, and whether a
-/// test the run skips does.
+/// the range of the role token, whether a line the run binds and applies names the role, and
+/// whether a test the run does not apply (one it skips by `duts` or `needs`, one its selection
+/// leaves out) does.
 pub(crate) struct Undeclared {
     pub(crate) role: Name,
     pub(crate) range: ByteRange,
@@ -211,7 +213,18 @@ pub(crate) struct Binder<'a> {
     /// The roles whose `uses` line names a role the run's profile does not declare, with the
     /// range of the role token (judgment D-20).
     pub(crate) undeclared: Vec<Undeclared>,
+    /// The tests the run selects (`--test`, `--tag`; judgment D-20): a test it leaves out is not
+    /// applied, as a test the run skips is not.
+    pub(crate) selection: Option<&'a Selection>,
+    /// Whether the lines being bound are applied by the run: false while the lines of a test
+    /// the selection leaves out are bound. A role such a line names is not bound by the run
+    /// (judgment D-20).
+    pub(crate) applied: bool,
     pub(crate) listed: &'a [Listed<'a>],
+    /// The reason of each `Listed::NotLoaded` entry in both languages, by its name, when the
+    /// input was put together by `assemble` (FX-GEN-W request 2). An entry without one says its
+    /// one text in both.
+    pub(crate) listed_words: &'a [(Name, hbs_schema::language::LocalizedText)],
     pub(crate) pack_groups: &'a [(CommandId, usize)],
     pub(crate) units: Vec<Unit<'a>>,
     pub(crate) findings: Findings,
@@ -308,7 +321,10 @@ impl<'a> Binder<'a> {
             procedures,
             listed_procedures,
             undeclared: Vec::new(),
+            selection: None,
+            applied: true,
             listed: input.listed,
+            listed_words: &[],
             pack_groups: input.pack_groups,
             units,
             findings: Findings::default(),
@@ -540,6 +556,7 @@ impl<'a> Binder<'a> {
                     .undeclared
                     .iter()
                     .find(|undeclared| undeclared.role == *slot.name)
+                    .filter(|_| self.applied)
                 {
                     undeclared.bound.set(true);
                 }

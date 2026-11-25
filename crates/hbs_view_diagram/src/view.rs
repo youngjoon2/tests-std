@@ -70,6 +70,11 @@ pub struct MarkRecord {
     pub lane_span: Option<(usize, usize)>,
     pub interval: Option<PlanInterval>,
     pub lane: Option<(SlotId, Lane)>,
+    /// Where the mark stands on the timeline's one axis (`DiagramFrame::axis`): a wait's gap, a
+    /// window's bar with its start delay, the delay, a hold, and the `always`/`never` of a
+    /// window over that window's interval. `None` for a mark without a length of its own and
+    /// for a length the plan does not know: no length is drawn for it (FX-LANE, FR-UXA-14).
+    pub shape: Option<hbs_ui::lane::LaneShape>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +90,10 @@ pub struct DiagramFrame {
     pub message_icon: hbs_ui::icons::Icon,
     pub dut_layer: Option<SharedString>,
     pub painted: Vec<hbs_ui::tree::TreeRowFrame>,
+    /// The one axis of the timeline's lengths and its words (the position `계획`, the clock
+    /// `상대`, the scale and the span); `None` without a known length (FX-LANE).
+    pub axis: Option<hbs_ui::lane::Axis>,
+    pub axis_caption: Option<SharedString>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +218,8 @@ pub fn create_diagram(
                 message_icon: hbs_ui::icons::Icon::Search,
                 dut_layer: None,
                 painted: Vec::new(),
+                axis: None,
+                axis_caption: None,
             },
             _subscriptions: subscriptions,
         };
@@ -238,6 +249,8 @@ impl DiagramView {
         self.frame.chain = None;
         self.frame.dut_layer = None;
         self.frame.timeline = None;
+        self.frame.axis = None;
+        self.frame.axis_caption = None;
         self.frame.folded = None;
         self.frame.highlighted = None;
         let empty = Visible::default();
@@ -337,6 +350,8 @@ impl DiagramView {
                     return;
                 }
                 let (layout, closed, visible) = prepared;
+                view.frame.axis = layout.axis;
+                view.frame.axis_caption = layout.caption.clone();
                 let old = view.layout.replace(layout);
                 view.frame.key = Some(key);
                 view.frame.message = Some(state.label_in(crate::model_language(lang)).into());
@@ -672,7 +687,23 @@ impl Render for DiagramView {
                         .min_h_0()
                         .flex()
                         .child(div().flex_1().min_w_0().child(self.tree.clone()))
-                        .child(div().flex_1().min_w_0().child(self.timeline.clone())),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                // The axis of the timeline's lengths in words (FX-LANE).
+                                .children(self.frame.axis_caption.clone().map(|caption| {
+                                    div()
+                                        .debug_selector(|| "diagram-axis".into())
+                                        .flex_shrink_0()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .child(hbs_ui::painted_text(caption))
+                                }))
+                                .child(div().flex_1().min_h_0().child(self.timeline.clone())),
+                        ),
                 )
             })
     }

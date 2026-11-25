@@ -23,6 +23,16 @@ impl RecordFold {
         if event.n != 0 {
             return Err(FoldError::OutOfOrder { n: event.n });
         }
+        // A header of version 1 or 2 names at most one procedure file, the nearest layer's
+        // (record version 3, judgment D-22): two have no place in it.
+        let procedures = header
+            .inputs
+            .iter()
+            .filter(|input| input.kind == crate::InputKind::Procedure)
+            .count();
+        if header.record < 3 && procedures > 1 {
+            return Err(FoldError::Misplaced { n: 0 });
+        }
         if event.source != header.target {
             return Err(FoldError::MixedSource { n: event.n });
         }

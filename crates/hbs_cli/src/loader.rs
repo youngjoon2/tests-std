@@ -28,9 +28,10 @@ use hbs_files::{
     profile_beside, profile_name_of, project_pack_place, registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
-    DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, ProcedureLayers,
-    RootFile, SourceFile, close_imports, listed_profiles,
+    Assembly, FileOrigin, ImageFact, ImageState, ImportTarget, ListedSource, Plan,
+    ProfileProcedures, RootFile, Selection, SourceFile, close_imports, listed_profiles,
 };
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{
     Diagnostic, Digest, Name, Severity, Spanned, Tree, TreeKind, TypeName, UnitTable,
 };
@@ -44,21 +45,24 @@ use crate::install::Install;
 use crate::load_text::{self, ProblemLines};
 use crate::text::{self, say};
 
-/// The test files of a load, and which plan is built of them (`hbs_cli.md` 20.4 A10).
+/// The test files of a load (`hbs_cli.md` 20.4 A10): the plan is built of them in this order.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Tests<'a> {
-    /// `hbs_plan::build_run` over the files, in the order received (`hbs check`, `hbs run`).
+    /// The files, in the order received (`hbs check`, `hbs run`).
     Run(&'a [InputRef]),
-    /// `hbs_plan::build` of the one file (`hbs plan`).
+    /// The one file (`hbs plan`).
     One(&'a InputRef),
 }
 
-/// What one load reads: the test files and the DUT profile of the run, and the output folder
-/// of `hbs run`.
+/// What one load reads: the test files and the DUT profile of the run, the selection, and the
+/// output folder of `hbs run`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request<'a> {
     pub(crate) tests: Tests<'a>,
     pub(crate) dut: &'a InputRef,
+    /// The tests the request selects (`--test`, `--tag`; judgment D-20): the plan does not
+    /// apply a test it leaves out (`hbs_plan::build_run_selected`). Empty: every test.
+    pub(crate) selection: &'a Selection,
     /// `hbs run`'s `out`: A0 sees that it and the simulator host of the install are Unicode
     /// and makes it absolute. `None` for `hbs check` and `hbs plan`, which write no folder and
     /// start no simulator.
@@ -98,17 +102,20 @@ pub(crate) struct Inputs {
     pub(crate) profile: DutProfile,
     /// The model with its decoded value (preflight looks at its conditions).
     pub(crate) model: Option<(InputFile, SimModel)>,
-    /// The procedure file of the run's profile: the one its nearest layer that writes
-    /// `procedures` names. `hbs run` stops before it runs when the profile's procedures are in
-    /// more files (its farther layers' files, the files their imports reach): the record of
-    /// this version names one procedure file (judgment D-22, `hbs_cli.md` 20.4 A6).
-    pub(crate) procedure: Option<InputFile>,
+    /// The procedure files of the run's profile (judgment D-22, `hbs_cli.md` 20.4 A6): the one
+    /// of each layer of its chain that writes `procedures`, nearest layer first, each followed
+    /// by the files its imports reach, in closure order. The record of version 3 names every
+    /// one (20.8).
+    pub(crate) procedures: Vec<InputFile>,
     /// The files of each listed profile that was read, in the order of A8: its chain, leaf
     /// first, then its procedure files with the files their imports reach (judgment D-19).
     pub(crate) listed: Vec<Vec<InputFile>>,
     /// The packs the project file pins (`[pack]`), in its order (GEN-V-13: `hbs check` counts
     /// their registry problems).
     pub(crate) pinned_packs: Vec<TypeName>,
+    /// The project folder of the test files (A2), when they are in a project: where `hbs check`
+    /// looks for the bench files that name a profile the project does not have (GEN-X-05).
+    pub(crate) project: Option<PathBuf>,
     /// The fact of each image of the profile, in the profile's order.
     pub(crate) images: Vec<ImageFact>,
     /// The files of the plan by its file number (`Plan::files`): the path and the text of the
@@ -173,19 +180,52 @@ struct Read {
     registry: Vec<ProblemShown>,
 }
 
-/// Why a load stops: the message (8.2 or 20.9; two lines with an excerpt) and the error.
+/// Why a load stops: the message (8.2 or 20.9; two lines with an excerpt) and the error, and
+/// for a stop of a profile's chain or procedure files the message in both languages: the reason
+/// of a listed profile that was not loaded is said in both (FX-GEN-W request 2, A8).
 struct Stop {
-    message: String,
+    message: Message,
     error: CliError,
+}
+
+/// The message of a stop: in the console's language, or in both (boxed: a stop is the error of
+/// many results).
+enum Message {
+    Console(String),
+    Both(Box<LocalizedText>),
+}
+
+impl Message {
+    /// The message as the console writes it.
+    fn text(&self) -> &str {
+        match self {
+            Message::Console(text) => text,
+            Message::Both(words) => words.text(crate::presentation::language()),
+        }
+    }
 }
 
 impl Stop {
     fn new(message: String, error: CliError) -> Stop {
-        Stop { message, error }
+        Stop {
+            message: Message::Console(message),
+            error,
+        }
+    }
+
+    /// A stop whose message is `words`, said in the console's language.
+    fn words(words: LocalizedText, error: CliError) -> Stop {
+        Stop {
+            message: Message::Both(Box::new(words)),
+            error,
+        }
     }
 
     fn input(error: InputError) -> Stop {
-        Stop::new(text::input(&error), CliError::Input(error))
+        Stop::words(
+            LocalizedText::render(|lang| text::input_in(lang, &error)),
+            CliError::Input(error),
+        )
     }
 }
 
@@ -242,6 +282,13 @@ struct Procedures {
     files: Vec<PlanFile>,
 }
 
+impl Procedures {
+    /// The files as the plan input of one layer (`hbs_plan::ProfileProcedures`).
+    fn sources(&self) -> Vec<SourceFile<'_>> {
+        self.files.iter().map(PlanFile::source).collect()
+    }
+}
+
 /// A test file with its closure: the test's own import lines resolved and the files they
 /// reach.
 struct Closed {
@@ -262,13 +309,6 @@ pub(crate) struct Registered {
     pub(crate) packs: Vec<PackFiles>,
     pub(crate) drivers: Vec<hbs_files::LoadedDescriptor>,
     groups: Vec<GroupFile>,
-}
-
-/// The pack groups one test file's input reaches: the command files, as indexes into the group
-/// files, in the order first named, and each group command reached with its file.
-struct Reach {
-    files: Vec<usize>,
-    ids: Vec<(CommandId, usize)>,
 }
 
 /// One file of a profile chain: its bytes, its text, the name its file name gives, and the
@@ -331,27 +371,12 @@ enum ListedState {
         profile: Box<DutProfile>,
         procedures: Vec<Procedures>,
     },
-    /// The profile file or its chain or its procedure files could not be read: the reason.
-    Unreadable(String),
+    /// The profile file or its chain or its procedure files could not be read: the reason in
+    /// both languages.
+    Unreadable(LocalizedText),
     /// No file `<name>.dut.toml` is beside the run's profile. The plan says
     /// `dut-profile-unknown`.
     Missing,
-}
-
-/// The files of the plan inputs besides the registry and the run's profile (A10).
-#[derive(Clone, Copy)]
-struct Files<'a> {
-    tests: &'a [Test],
-    closed: &'a [Closed],
-    /// The procedure files of the run's profile, nearest layer first (judgment D-22).
-    procedures: &'a [Procedures],
-    /// The listed profiles of every test file, as A8 loaded them.
-    listed: &'a [ListedProfile],
-    /// The run's profile name: a `duts` name of it is no listed profile.
-    run: &'a Name,
-    groups: &'a [GroupFile],
-    /// For each test file, the pack groups its input reaches.
-    reaches: &'a [Reach],
 }
 
 /// The lines of the error stream: the diagnostics of the files in order, a diagnostic written
@@ -439,7 +464,7 @@ impl Loader<'_, '_> {
         for line in &lines.lines {
             say(self.err, line);
         }
-        say(self.err, &stop.message);
+        say(self.err, stop.message.text());
         stop.error
     }
 
@@ -885,7 +910,7 @@ pub(crate) fn load_at(
                     procedures,
                 }
             }
-            Err(stop) => ListedState::Unreadable(reason(&stop.message)),
+            Err(stop) => ListedState::Unreadable(reason(&stop)),
         };
         listed.push(ListedProfile { name, state });
     }
@@ -900,32 +925,59 @@ pub(crate) fn load_at(
         })
         .collect();
 
-    // A10: the plan.
-    let reaches: Vec<Reach> = tests
+    // A10: the plan input of each test file (`hbs_plan::assemble`, FX-GEN-W request 1): the
+    // file and its closure, the procedure files of every layer of the run's profile, those of
+    // each listed profile the file names, the command files of the pack groups reached.
+    let run_layers: Vec<Vec<SourceFile<'_>>> = procedures.iter().map(Procedures::sources).collect();
+    let listed_layers: Vec<Vec<Vec<SourceFile<'_>>>> = listed
         .iter()
-        .zip(&closed)
-        .map(|(test, closed)| {
-            let mut scripts: Vec<&Script> = vec![&test.script];
-            scripts.extend(closed.files.iter().map(|file| &file.script));
-            scripts.extend(
-                procedures
-                    .iter()
-                    .flat_map(|procedure| procedure.files.iter())
-                    .map(|file| &file.script),
-            );
-            let offered = groups
-                .iter()
-                .map(|group| hbs_plan::OfferedGroup {
-                    script: &group.file.script,
-                    ids: &group.ids,
-                })
-                .collect::<Vec<_>>();
-            hbs_plan::reached_pack_groups(&scripts, &registry, &offered).map(|reach| Reach {
-                files: reach.files,
-                ids: reach.groups,
-            })
+        .map(|entry| match &entry.state {
+            ListedState::Loaded { procedures, .. } => {
+                procedures.iter().map(Procedures::sources).collect()
+            }
+            ListedState::Unreadable(_) | ListedState::Missing => Vec::new(),
         })
-        .collect::<Result<_, _>>()
+        .collect();
+    let offered: Vec<hbs_plan::OfferedGroup<'_>> = groups
+        .iter()
+        .map(|group| hbs_plan::OfferedGroup {
+            script: &group.file.script,
+            ids: &group.ids,
+        })
+        .collect();
+    let mut assemblies: Vec<Assembly<'_>> = Vec::with_capacity(tests.len());
+    for (test, closed) in tests.iter().zip(&closed) {
+        let mut closure = vec![SourceFile {
+            document: &test.document,
+            script: &test.script,
+            digest: &test.file.digest,
+            imports: closed.imports.clone(),
+        }];
+        closure.extend(closed.files.iter().map(PlanFile::source));
+        let found = |name: &Name| -> ListedSource<'_, '_> {
+            let Some(at) = listed.iter().position(|entry| entry.name == *name) else {
+                unreachable!("A8 did not look at the listed profile {}", name.as_str())
+            };
+            match &listed[at].state {
+                ListedState::Loaded { profile, .. } => ListedSource::Profile(ProfileProcedures {
+                    profile,
+                    layers: &listed_layers[at],
+                }),
+                ListedState::Unreadable(reason) => ListedSource::Unreadable(reason),
+                ListedState::Missing => ListedSource::Missing,
+            }
+        };
+        let assembled = hbs_plan::assemble(
+            &closure,
+            Some(ProfileProcedures {
+                profile: &profile,
+                layers: &run_layers,
+            }),
+            found,
+            &registry,
+            &offered,
+            |offer| groups[offer].file.source(),
+        )
         .map_err(|error| {
             let hbs_plan::ReachError::OfferedTwice { id } = &error;
             let detail = crate::console_format!(
@@ -941,38 +993,59 @@ pub(crate) fn load_at(
                 CliError::GroupReach { detail },
             ))
         })?;
-    let files = Files {
-        tests: &tests,
-        closed: &closed,
-        procedures: &procedures,
-        listed: &listed,
-        run: &profile.name,
-        groups: &groups,
-        reaches: &reaches,
-    };
-    let mut plan = plan(files, &registry, &profile, request.tests);
+        assemblies.push(assembled);
+    }
+    let mut plan = hbs_plan::build_assembled(&assemblies, request.selection);
     // GEN-R-19: a test whose run writes more lines than a record holds is told so now.
     hbs_plan::warn_record_lines(&mut plan, hbs_record::MAX_RECORD_LINES);
 
+    // Where each file of an input comes from: its path, its text and its digest.
+    let placed = |index: usize, origin: FileOrigin| -> (&Path, &TextDocument, &Digest) {
+        let file = match origin {
+            FileOrigin::Closure(0) => {
+                let test = &tests[index];
+                return (&test.path, &test.document, &test.file.digest);
+            }
+            FileOrigin::Closure(at) => &closed[index].files[at - 1],
+            FileOrigin::Run { layer, file } => &procedures[layer].files[file],
+            FileOrigin::Listed { entry, layer, file } => {
+                let name = assemblies[index].listed()[entry].name();
+                let Some(ListedState::Loaded { procedures, .. }) = listed
+                    .iter()
+                    .find(|listed| listed.name == *name)
+                    .map(|listed| &listed.state)
+                else {
+                    unreachable!("an assembled listed profile with files was read")
+                };
+                &procedures[layer].files[file]
+            }
+            FileOrigin::Group(offer) => &groups[offer].file,
+        };
+        (&file.path, &file.document, &file.file.digest)
+    };
+
     // The diagnostics of the plan's files, then of the other files read, then the registry
-    // problem lines (20.5 item 2).
+    // problem lines (20.5 item 2). The files a diagnostic's data may name: the test files and
+    // their closures first, then the other files of the inputs, each (digest, path) once.
     let mut data_files: Vec<(Digest, PathBuf)> = Vec::new();
-    for (test, closed) in tests.iter().zip(&closed) {
-        data_files.push((test.file.digest.clone(), test.path.clone()));
-        for file in &closed.files {
-            data_files.push((file.file.digest.clone(), file.path.clone()));
+    let mut others: Vec<(Digest, PathBuf)> = Vec::new();
+    for (index, assembly) in assemblies.iter().enumerate() {
+        for origin in assembly.origins() {
+            let (path, _, digest) = placed(index, *origin);
+            let list = match origin {
+                FileOrigin::Closure(_) => &mut data_files,
+                _ => &mut others,
+            };
+            list.push((digest.clone(), path.to_path_buf()));
         }
     }
-    for file in files.others() {
-        if !data_files
-            .iter()
-            .any(|(digest, path)| *digest == file.file.digest && *path == file.path)
-        {
-            data_files.push((file.file.digest.clone(), file.path.clone()));
+    for file in others {
+        if !data_files.contains(&file) {
+            data_files.push(file);
         }
     }
     let mut lines = Lines::new(&data_files);
-    let shown = plan_shown(&plan, files);
+    let shown = plan_shown(&plan, &assemblies, placed);
     for shown in &shown {
         lines.file(shown, true);
     }
@@ -988,35 +1061,7 @@ pub(crate) fn load_at(
         say(loader.err, line);
     }
     let findings = lines.findings;
-    // Judgment D-22: the record of this version names one procedure file, the nearest
-    // layer's. A run whose plan runs lines of another procedure file (a farther layer's, one a
-    // procedure file imports) stops here, before anything is written or started: those lines
-    // would have no input in the record. `check` and `plan` read and show them all.
-    if request.out.is_some() {
-        let unlisted = unlisted_procedures(&plan, &procedures, &tests, &closed);
-        if !unlisted.is_empty() {
-            let paths: Vec<String> = unlisted
-                .iter()
-                .map(|file| file.path.display().to_string())
-                .collect();
-            let detail = crate::console_format!(
-                "the plan runs lines of procedure files the record of this version cannot name (it names the nearest one only): {}",
-                "계획이 이 판의 기록이 적지 못하는 절차 파일의 줄을 돌린다(기록은 가장 가까운 것 하나만 적는다): {}",
-                paths.join(", ")
-            );
-            say(
-                loader.err,
-                &crate::console_format!(
-                    "hbs: --dut: Unavailable ({detail})",
-                    "hbs: --dut: 쓸 수 없음({detail})"
-                ),
-            );
-            return Err(CliError::RunOption {
-                option: "--dut",
-                detail,
-            });
-        }
-    }
+    drop(assemblies);
 
     let plan_files = shown
         .into_iter()
@@ -1037,15 +1082,17 @@ pub(crate) fn load_at(
         dut: chain.files(),
         profile,
         model,
-        procedure: procedures
-            .first()
-            .and_then(|procedure| procedure.files.first())
-            .map(|file| file.file.clone()),
+        procedures: procedures
+            .iter()
+            .flat_map(|procedure| procedure.files.iter())
+            .map(|file| file.file.clone())
+            .collect(),
         listed: listed_files,
         pinned_packs: project
             .as_ref()
             .map(|(_, project)| project.packs.iter().map(|pin| pin.id.clone()).collect())
             .unwrap_or_default(),
+        project: project.map(|(folder, _)| folder),
         images,
         plan_files,
     };
@@ -1055,135 +1102,6 @@ pub(crate) fn load_at(
         out,
         inputs,
     })
-}
-
-impl<'a> Files<'a> {
-    /// The command files the input of test file `index` reaches, in the order first named.
-    fn reached(self, index: usize) -> impl Iterator<Item = &'a PlanFile> {
-        self.reaches
-            .get(index)
-            .into_iter()
-            .flat_map(|reach| reach.files.iter())
-            .map(move |file| &self.groups[*file].file)
-    }
-
-    /// The procedure files and the command files the inputs reach, test file after test file:
-    /// in a plan input, after the closure.
-    fn others(self) -> impl Iterator<Item = &'a PlanFile> {
-        (0..self.tests.len()).flat_map(move |index| self.after_closure(index).files)
-    }
-
-    /// The files of the input of test file `index` after its closure, in the order of the
-    /// input (`hbs_cli.md` 20.4 A10): the procedure files of the run's profile, nearest layer
-    /// first, each followed by the files its imports reach; then those of each listed profile
-    /// the file's `duts` lines name that was read, in the order of the names; then the command
-    /// files the input reaches. With where each procedure file stands, counted from the first
-    /// of these files.
-    fn after_closure(self, index: usize) -> AfterClosure<'a> {
-        let mut placed: Vec<(&'a PlanFile, usize)> = Vec::new();
-        let place = |placed: &mut Vec<(&'a PlanFile, usize)>, procedures: &'a [Procedures]| {
-            let mut roots = Vec::new();
-            for procedure in procedures {
-                let base = placed.len();
-                roots.push(base);
-                placed.extend(procedure.files.iter().map(|file| (file, base)));
-            }
-            roots
-        };
-        let run = place(&mut placed, self.procedures);
-        let mut listed = Vec::new();
-        if let Some(test) = self.tests.get(index) {
-            for name in listed_profiles(&test.script) {
-                if name == *self.run {
-                    continue;
-                }
-                let Some(entry) = self.listed.iter().find(|entry| entry.name == name) else {
-                    unreachable!("A8 did not look at the listed profile {}", name.as_str())
-                };
-                let roots = match &entry.state {
-                    ListedState::Loaded { procedures, .. } => Some(place(&mut placed, procedures)),
-                    ListedState::Unreadable(_) => Some(Vec::new()),
-                    ListedState::Missing => None,
-                };
-                listed.push((entry, roots));
-            }
-        }
-        let first = placed.len();
-        placed.extend(self.reached(index).map(|file| (file, first)));
-        AfterClosure {
-            files: placed.iter().map(|(file, _)| *file).collect(),
-            bases: placed.iter().map(|(_, base)| *base).collect(),
-            run,
-            listed,
-        }
-    }
-}
-
-/// The files of one plan input after the test file's closure ([`Files::after_closure`]).
-struct AfterClosure<'a> {
-    files: Vec<&'a PlanFile>,
-    /// For each file, the index (among these files) of the first file of its closure: what its
-    /// imports are counted from.
-    bases: Vec<usize>,
-    /// Where the run's procedure files stand, nearest layer first.
-    run: Vec<usize>,
-    /// Each listed profile the test file names but the run's, in the order of the names: where
-    /// its procedure files stand, or `None` for a missing one (no plan entry).
-    listed: Vec<(&'a ListedProfile, Option<Vec<usize>>)>,
-}
-
-/// The procedure files of the run's profile but the nearest layer's whose lines the plan runs
-/// (judgment D-22), and that no test file's input names otherwise: the files a record of this
-/// version cannot name.
-fn unlisted_procedures<'a>(
-    plan: &Plan,
-    procedures: &'a [Procedures],
-    tests: &[Test],
-    closed: &[Closed],
-) -> Vec<&'a PlanFile> {
-    let mut used: Vec<&Digest> = Vec::new();
-    let mut walk: Vec<&hbs_plan::PlanNode> = Vec::new();
-    for scope in plan.scopes() {
-        walk.extend(scope.setup.iter().chain(&scope.teardown));
-    }
-    for test in plan.tests() {
-        walk.extend(test.setup.iter().chain(&test.body).chain(&test.teardown));
-    }
-    while let Some(node) = walk.pop() {
-        used.push(&node.step.input);
-        match &node.kind {
-            hbs_plan::PlanNodeKind::Step(step) => walk.extend(&step.nodes),
-            hbs_plan::PlanNodeKind::Call(call) => walk.extend(&call.nodes),
-            hbs_plan::PlanNodeKind::Repeat { nodes, .. }
-            | hbs_plan::PlanNodeKind::ForEach { nodes, .. } => walk.extend(nodes),
-            _ => {}
-        }
-    }
-    let named = |digest: &Digest| {
-        let nearest = procedures
-            .first()
-            .and_then(|procedure| procedure.files.first())
-            .is_some_and(|file| file.file.digest == *digest);
-        let input = tests.iter().zip(closed).any(|(test, closed)| {
-            test.file.digest == *digest
-                || closed.files.iter().any(|file| file.file.digest == *digest)
-        });
-        nearest || input
-    };
-    let mut unlisted: Vec<&PlanFile> = Vec::new();
-    for file in procedures
-        .iter()
-        .flat_map(|procedure| procedure.files.iter())
-    {
-        let digest = &file.file.digest;
-        if used.contains(&digest)
-            && !named(digest)
-            && !unlisted.iter().any(|seen| seen.file.digest == *digest)
-        {
-            unlisted.push(file);
-        }
-    }
-    unlisted
 }
 
 /// A2: the project folder of the test files at `paths`: `find_project` of each path made
@@ -1229,124 +1147,30 @@ fn project_of(paths: &[&Path]) -> Result<Option<PathBuf>, Stop> {
     Ok(first.and_then(|(_, found)| found))
 }
 
-/// A10: the plan input of each test file and the plan. `files` of an input are the test file
-/// and its closure, then the procedure files of the run's profile (each with the files its
-/// imports reach), then those of each listed profile the file names that was read, then the
-/// command files of the pack groups it reaches (`reach`, [`Files::after_closure`]); `listed`
-/// are the profiles that file's `duts` lines name, but the run's and the missing ones, in that
-/// order. The farther layers' procedure files of each profile are its
-/// [`ProcedureLayers`](hbs_plan::ProcedureLayers) (judgment D-22).
-fn plan(files: Files<'_>, registry: &Registry, profile: &DutProfile, which: Tests<'_>) -> Plan {
-    let mut sources: Vec<Vec<SourceFile<'_>>> = Vec::new();
-    let mut pack_groups: Vec<Vec<(CommandId, usize)>> = Vec::new();
-    let mut procedures: Vec<Option<usize>> = Vec::new();
-    let mut run_layers: Vec<Vec<usize>> = Vec::new();
-    let mut entries: Vec<Vec<Listed<'_>>> = Vec::new();
-    let mut listed_layers: Vec<Vec<Vec<usize>>> = Vec::new();
-    for (index, (test, closed)) in files.tests.iter().zip(files.closed).enumerate() {
-        let mut input = vec![SourceFile {
-            document: &test.document,
-            script: &test.script,
-            digest: &test.file.digest,
-            imports: closed.imports.clone(),
-        }];
-        input.extend(closed.files.iter().map(PlanFile::source));
-        let offset = input.len();
-        let after = files.after_closure(index);
-        input.extend(
-            after
-                .files
+/// The diagnostics of the plan's files, by the plan's file number: each file is the first
+/// input file with that digest, in the order of the inputs (each input's files in the order of
+/// `hbs_plan::assemble`, test file after test file); `placed` names an input file by its input
+/// and its origin. The first test file's are `Plan::diagnostics`, every other file's
+/// `Plan::foreign_diagnostics`.
+fn plan_shown<'p>(
+    plan: &Plan,
+    assemblies: &[Assembly<'_>],
+    placed: impl Fn(usize, FileOrigin) -> (&'p Path, &'p TextDocument, &'p Digest),
+) -> Vec<Shown> {
+    let sources: Vec<(&Digest, &Path, &TextDocument)> = assemblies
+        .iter()
+        .enumerate()
+        .flat_map(|(index, assembly)| {
+            assembly
+                .origins()
                 .iter()
-                .zip(&after.bases)
-                .map(|(file, base)| file.source_at(offset + base)),
-        );
-        let at =
-            |roots: &[usize]| -> Vec<usize> { roots.iter().map(|root| offset + root).collect() };
-        let run = at(&after.run);
-        procedures.push(run.first().copied());
-        run_layers.push(run.iter().skip(1).copied().collect());
-        let first = offset + after.files.len() - files.reached(index).count();
-        let mut reached = Vec::new();
-        if let Some(reach) = files.reaches.get(index) {
-            for (id, file) in &reach.ids {
-                let Some(at) = reach.files.iter().position(|known| known == file) else {
-                    unreachable!("a group command reached is in a command file reached")
-                };
-                reached.push((id.clone(), first + at));
-            }
-        }
-        sources.push(input);
-        pack_groups.push(reached);
-        let mut named = Vec::new();
-        let mut farther = Vec::new();
-        for (entry, roots) in &after.listed {
-            match (&entry.state, roots) {
-                (ListedState::Loaded { profile, .. }, Some(roots)) => {
-                    let roots = at(roots);
-                    named.push(Listed::Profile(DutInput {
-                        profile: profile.as_ref(),
-                        procedures: roots.first().copied(),
-                    }));
-                    farther.push(roots.iter().skip(1).copied().collect());
-                }
-                (ListedState::Unreadable(reason), _) => {
-                    named.push(Listed::NotLoaded {
-                        name: entry.name.clone(),
-                        reason: reason.clone(),
-                    });
-                    farther.push(Vec::new());
-                }
-                // Not there: no entry, so the plan says `dut-profile-unknown` (judgment D-21).
-                (ListedState::Missing, _) | (ListedState::Loaded { .. }, None) => {}
-            }
-        }
-        entries.push(named);
-        listed_layers.push(farther);
-    }
-    let listed_views: Vec<Vec<&[usize]>> = listed_layers
-        .iter()
-        .map(|layers| layers.iter().map(Vec::as_slice).collect())
-        .collect();
-    let layers: Vec<ProcedureLayers<'_>> = run_layers
-        .iter()
-        .zip(&listed_views)
-        .map(|(run, listed)| ProcedureLayers { run, listed })
-        .collect();
-    let inputs: Vec<PlanInput<'_>> = sources
-        .iter()
-        .zip(&pack_groups)
-        .zip(&procedures)
-        .zip(&entries)
-        .map(|(((files, pack_groups), procedures), listed)| PlanInput {
-            files,
-            pack_groups,
-            registry,
-            dut: Some(DutInput {
-                profile,
-                procedures: *procedures,
-            }),
-            listed,
+                .map(move |origin| (index, *origin))
+        })
+        .map(|(index, origin)| {
+            let (path, document, digest) = placed(index, origin);
+            (digest, path, document)
         })
         .collect();
-    match (which, inputs.as_slice(), layers.as_slice()) {
-        (Tests::One(_), [input], [layers]) => hbs_plan::build_with(input, *layers),
-        _ => hbs_plan::build_run_with(&inputs, &layers),
-    }
-}
-
-/// The diagnostics of the plan's files, by the plan's file number: each file is the first
-/// input file with that digest, in the order of the inputs (the test file, its closure, the
-/// procedure files, the command files; test file after test file). The first test file's are
-/// `Plan::diagnostics`, every other file's `Plan::foreign_diagnostics`.
-fn plan_shown(plan: &Plan, files: Files<'_>) -> Vec<Shown> {
-    let mut sources: Vec<(&Digest, &Path, &TextDocument)> = Vec::new();
-    for (index, (test, closed)) in files.tests.iter().zip(files.closed).enumerate() {
-        sources.push((&test.file.digest, &test.path, &test.document));
-        let after = files.after_closure(index);
-        for file in closed.files.iter().chain(after.files) {
-            sources.push((&file.file.digest, &file.path, &file.document));
-        }
-    }
     plan.files()
         .iter()
         .enumerate()
@@ -1439,23 +1263,24 @@ fn read_procedures(chain: &Chain) -> Result<Vec<Procedures>, Stop> {
             continue;
         };
         let path = resolve_sibling(&layer.file.path, &procedures.value).map_err(|error| {
-            let message = match &error {
-                InputError::PathForm { text } => load_text::procedure_path(
-                    &layer.file.path,
-                    &place(&layer.document, procedures.range.start),
-                    text,
-                ),
-                InputError::Read { .. } | InputError::DigestMismatch { .. } => text::input(&error),
-            };
-            Stop::new(message, CliError::Input(error))
+            let at = place(&layer.document, procedures.range.start);
+            let words = LocalizedText::render(|lang| match &error {
+                InputError::PathForm { text } => {
+                    load_text::procedure_path_in(lang, &layer.file.path, &at, text)
+                }
+                InputError::Read { .. } | InputError::DigestMismatch { .. } => {
+                    text::input_in(lang, &error)
+                }
+            });
+            Stop::words(words, CliError::Input(error))
         })?;
         let file =
             read_input_limited(&path, None, InputClass::Procedure.limits()).map_err(Stop::input)?;
         let document = text_of(&path, &file)?;
         let script = hbs_script::parse(&document);
         let Some(text) = path.to_str() else {
-            return Err(Stop::new(
-                text::not_unicode(&path),
+            return Err(Stop::words(
+                LocalizedText::render(|lang| text::not_unicode_in(lang, &path)),
                 CliError::NotUnicode { path: path.clone() },
             ));
         };
@@ -1493,12 +1318,15 @@ fn chain_profile(
     layers: &mut Vec<Layer>,
 ) -> Result<DutProfile, Stop> {
     profile_name_of(leaf).map_err(Stop::input)?;
-    let chain = read_profile_chain(leaf, expected)
-        .map_err(|error| Stop::new(load_text::chain(&error, leaf), CliError::Chain(error)))?;
+    let chain_stop = |error: hbs_files::ChainError| {
+        Stop::words(
+            LocalizedText::render(|lang| load_text::chain_in(lang, &error, leaf)),
+            CliError::Chain(error),
+        )
+    };
+    let chain = read_profile_chain(leaf, expected).map_err(chain_stop)?;
     let decoded = decode_profile_chain(&chain, units).map_err(|error| match error {
-        ProfileDecodeError::File(error) => {
-            Stop::new(load_text::chain(&error, leaf), CliError::Chain(error))
-        }
+        ProfileDecodeError::File(error) => chain_stop(error),
         ProfileDecodeError::EmptyChain => unreachable!("a chain read has its leaf"),
     })?;
     for (file, findings) in chain.files.into_iter().zip(decoded.layers) {
@@ -1520,8 +1348,9 @@ fn chain_profile(
             else {
                 unreachable!("a refused decoded chain has an error finding")
             };
-            Err(Stop::new(
-                text::decode(&first.file.path, count_errors(&first.diagnostics)),
+            let errors = count_errors(&first.diagnostics);
+            Err(Stop::words(
+                LocalizedText::render(|lang| text::decode_in(lang, &first.file.path, errors)),
                 CliError::Decode {
                     path: first.file.path.clone(),
                 },
@@ -1566,12 +1395,20 @@ pub(crate) fn image_at(path: &Path, image: &Image) -> ImageState {
     }
 }
 
-/// The reason of a listed profile that was not loaded: the first line of the message the
-/// same failure of the run's profile writes, without its `hbs: ` (`hbs_cli.md` 20.4 A8).
-fn reason(message: &str) -> String {
-    let first = message.lines().next().unwrap_or_default();
-    // Every message of 8.2 and 20.9 starts with `hbs: `.
-    first.strip_prefix("hbs: ").unwrap_or(first).to_owned()
+/// The reason of a listed profile that was not loaded (`hbs_cli.md` 20.4 A8): the first line
+/// of the message the same failure of the run's profile writes, without its `hbs: `, in both
+/// languages (FX-GEN-W request 2). Every stop of a chain or a procedure file has its words in
+/// both; a stop without them is said in the console's language in both.
+fn reason(stop: &Stop) -> LocalizedText {
+    let first = |message: &str| -> String {
+        let first = message.lines().next().unwrap_or_default();
+        // Every message of 8.2 and 20.9 starts with `hbs: `.
+        first.strip_prefix("hbs: ").unwrap_or(first).to_owned()
+    };
+    match &stop.message {
+        Message::Both(words) => LocalizedText::render(|lang| first(words.text(lang))),
+        Message::Console(message) => LocalizedText::same(first(message)),
+    }
 }
 
 /// A TOML file as a tree, and its text for the positions of its diagnostics (8.2 rows `Toml`).
@@ -1603,12 +1440,10 @@ fn text_of(path: &Path, file: &InputFile) -> Result<TextDocument, Stop> {
             valid_up_to,
             error_len,
         } = error;
-        Stop::new(
-            text::not_utf8(
-                path,
-                &utf8_place(&file.bytes, valid_up_to),
-                &text::bytes_shown(&file.bytes, valid_up_to, error_len),
-            ),
+        let at = utf8_place(&file.bytes, valid_up_to);
+        let shown = text::bytes_shown(&file.bytes, valid_up_to, error_len);
+        Stop::words(
+            LocalizedText::render(|lang| text::not_utf8_in(lang, path, &at, &shown)),
             CliError::Text {
                 path: path.to_path_buf(),
                 error,
@@ -1654,7 +1489,7 @@ mod tests {
     fn refused(path: &Path) -> (String, CliError) {
         match project_of(&[path]) {
             Ok(found) => panic!("{} found {found:?}", path.display()),
-            Err(stop) => (stop.message, stop.error),
+            Err(stop) => (stop.message.text().to_owned(), stop.error),
         }
     }
 

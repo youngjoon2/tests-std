@@ -7,13 +7,13 @@
 //! held against the hand-written expectation of each cell. The variants change a copy (a board
 //! removed, a board added, the common group edited, the pack's descriptor broken) and run again.
 //!
-//! What is not yet the design's answer is written as today's answer with what will change it: a
-//! code command `host_only` may run in a simulation since FX-ENG3 (judgment D-8: the engine
-//! starts it and preflight takes it when the host admits it), and `hbs run --simulated` admits
-//! no code command yet, so preflight says `code-host-unavailable` (FX-ENG3's request to the
-//! lead); a run of a farther layer's procedure file waits for the record to name every
-//! procedure file (judgment D-22, `run_inputs.rs` after FX-STOP). A negative limit at run time
-//! is the guard's since FX-ENG2 (judgment D-25).
+//! A code command `host_only` runs in a simulation (judgment D-8: FX-ENG3 the engine and
+//! preflight, FX-SIMCMD the host) when this PC permits its pack, by the bench's rule; the real
+//! `hbs.exe` reads this PC's store, which permits no pack of the fixture, so its run is refused
+//! as `code-host-unavailable` with that reason (`fx_simcmd` runs one to its end with a store that
+//! permits it). A run of a farther layer's procedure file runs since the record names every
+//! procedure file (judgment D-22, record version 3, FX-GEN2). A negative limit at run time is
+//! the guard's since FX-ENG2 (judgment D-25).
 
 use std::ffi::OsString;
 use std::fs;
@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 use hbs_testkit::{Bounded, run_bounded};
 
 use crate::support::{self, PROGRAM, Simulator, case_folder, supervised};
+
+mod fx_gen2;
 
 /// `hbs.exe --lang en` with `args`, in `cwd`.
 fn hbs(exe: &Path, args: &[&OsString], cwd: &Path) -> Bounded {
@@ -410,10 +412,10 @@ fn files_of_some_boards_skip_on_the_others_without_an_error() {
 
 /// D-19, D-22, D-23: each listed profile is held against its own procedure files and roles,
 /// with words that name the profile; a procedure file's import and a farther layer's procedure
-/// file give their groups. A run that would run lines of a procedure file the record cannot
-/// name stops before it starts, with the files named (today's answer until the record names
-/// every procedure file). Catches: a listed profile's procedure file not read, `unresolved`
-/// for an imported or inherited group, a run of lines the record does not hold.
+/// file give their groups, and a run runs their lines (FX-GEN2: the record names every
+/// procedure file it used, `fx_gen2::procedures`). Catches: a listed profile's procedure file
+/// not read, `unresolved` for an imported or inherited group, a run that stops on a farther
+/// layer's or an imported procedure file.
 #[test]
 fn each_profile_has_its_own_procedures_and_roles() {
     if supervised("fx_gen::each_profile_has_its_own_procedures_and_roles") {
@@ -424,8 +426,23 @@ fn each_profile_has_its_own_procedures_and_roles() {
         &exe,
         &project,
         &[
-            expect("procedures", "nova_a", [0, 0, 0, 2], &[], false),
-            expect("procedures", "nova_b", [0, 0, 0, 2], &[], false),
+            expect(
+                "procedures",
+                "nova_a",
+                [0, 0, 0, 0],
+                &[
+                    "Passed: Family settle",
+                    "Skipped (Not applicable): Purge from the family",
+                ],
+                true,
+            ),
+            expect(
+                "procedures",
+                "nova_b",
+                [0, 0, 0, 0],
+                &["Passed: Family settle", "No verdict: Purge from the family"],
+                true,
+            ),
             expect(
                 "procedures",
                 "orion",
@@ -440,14 +457,13 @@ fn each_profile_has_its_own_procedures_and_roles() {
             expect("selftest_listed", "orion", [0, 1, 1, 2], &[], true),
         ],
     );
-    let unlisted = "Unavailable (the plan runs lines of procedure files the record of this version cannot name";
-    assert!(ran[0].run_err.contains(unlisted), "{}", ran[0].run_err);
-    assert!(ran[0].run_err.contains("family.hbt"), "{}", ran[0].run_err);
-    assert!(
-        ran[1].run_err.contains("nova.proc.hbt"),
-        "{}",
-        ran[1].run_err
-    );
+    for answer in &ran[..2] {
+        assert!(
+            !answer.run_err.contains("Unavailable"),
+            "{}",
+            answer.run_err
+        );
+    }
     // nova_b's plan expands `settle` from the import of its parent layer's procedure file and
     // `purge` from that file (D-22).
     assert!(
@@ -483,13 +499,15 @@ fn each_profile_has_its_own_procedures_and_roles() {
 /// The types of the project pack: a gauge type that reads kPa another type file of the pack
 /// declares (D-24); a negative setpoint under a limit whose `min` is below zero, which the plan
 /// and the engine's guard take (D-25, the guard since FX-ENG2: the test has no judging line, so
-/// it has no verdict); a `host_only` code command a simulation may run (D-8) and that
-/// `hbs run --simulated` refuses as `code-host-unavailable`, since it admits no code host yet;
+/// it has no verdict); a `host_only` code command a simulation runs (D-8) when this PC permits
+/// its pack, which `hbs run --simulated` refuses as `code-host-unavailable` with the reason that
+/// this PC does not permit the fixture's pack (the run would start the command otherwise);
 /// unresolved lines; orion, which has no cell, holds the test that applies to it as an error.
 /// Catches: the gauge type removed by a file-scoped unit rule, `limit-negative` in the plan of
 /// the nova boards, the guard's `negative` refusal of -1 kPa under min -2 kPa (the error of
 /// before FX-ENG2), `cannot-simulate` for a `host_only` code command (the answer of before
-/// FX-ENG3, against judgment D-8).
+/// FX-ENG3, against judgment D-8), and a refusal without the pack's reason (the answer of before
+/// FX-SIMCMD, whose host admitted no code command in a simulation).
 #[test]
 fn the_pack_types_at_run_time() {
     if supervised("fx_gen::the_pack_types_at_run_time") {
@@ -524,8 +542,8 @@ fn the_pack_types_at_run_time() {
                 true,
             ),
             expect("signed", "orion", [0, 1, 1, 2], &[], true),
-            // D-8: `host_only` may run in a simulation; `hbs run --simulated` admits no code
-            // host yet (FX-ENG3's request), so preflight refuses it as `code-host-unavailable`.
+            // D-8: `host_only` runs in a simulation when this PC permits its pack; this PC's
+            // store permits no pack of the fixture, so preflight refuses it with that reason.
             expect("code", "nova_a", [0, 0, 0, 2], &[], true),
             expect("broken", "nova_a", [0, 1, 1, 2], &[], true),
             expect("broken", "orion", [0, 1, 1, 2], &[], true),
@@ -537,10 +555,9 @@ fn the_pack_types_at_run_time() {
         ran[3].check_err
     );
     assert!(
-        ran[5]
-            .run_err
-            .contains("code-host-unavailable: lab.sample@1")
-            && !ran[5].run_err.contains("cannot-simulate"),
+        ran[5].run_err.contains(
+            "code-host-unavailable: lab.sample@1: the selected pack is not permitted to run"
+        ) && !ran[5].run_err.contains("cannot-simulate"),
         "{}",
         ran[5].run_err
     );

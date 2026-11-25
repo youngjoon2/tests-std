@@ -65,10 +65,10 @@ fn help() -> String {
 const FMT_USAGE: &str = "사용법: hbs fmt <file.hbt>... [--check]";
 
 /// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `check`.
-const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml>";
+const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
 
 /// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `plan`.
-const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
+const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
 
 const ENGINE_USAGE: &str = "사용법: hbs engine";
 const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]";
@@ -137,11 +137,11 @@ fn usage_line(args: &[OsString]) -> &'static str {
             hbs_cli::presentation::label("Usage: hbs fmt <file.hbt>... [--check]", FMT_USAGE)
         }
         Some("check") => hbs_cli::presentation::label(
-            "Usage: hbs check <test.hbt>... --dut <file.dut.toml>",
+            "Usage: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
             CHECK_USAGE,
         ),
         Some("plan") => hbs_cli::presentation::label(
-            "Usage: hbs plan <test.hbt> --dut <file.dut.toml>",
+            "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
             PLAN_USAGE,
         ),
         Some("engine") => hbs_cli::presentation::label("Usage: hbs engine", ENGINE_USAGE),
@@ -506,11 +506,11 @@ mod tests {
         );
         assert_eq!(
             CHECK_USAGE,
-            "사용법: hbs check <test.hbt>... --dut <file.dut.toml>"
+            "사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]..."
         );
         assert_eq!(
             PLAN_USAGE,
-            "사용법: hbs plan <test.hbt> --dut <file.dut.toml>"
+            "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]..."
         );
         assert_eq!(line(&["check", "a.hbt"]), CHECK_USAGE);
         assert_eq!(line(&["plan"]), PLAN_USAGE);

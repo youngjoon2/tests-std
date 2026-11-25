@@ -568,8 +568,10 @@ fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<Val
 /// A quantity of the unit table, with the findings of its three failures. The unit is not
 /// held against a file's own declarations here.
 /// `unit-unknown` for a symbol the table does not have: in the words of an ambiguous symbol
-/// when packs declare it with different meanings (judgment D-24), so the place that writes it
-/// says so.
+/// when it is declared more than once (judgment D-24, `UnitProblem::SymbolTaken`), so the place
+/// that writes it says so. The declarations need not differ: two of one meaning, or two in one
+/// pack, are left out alike (`hbs_schema.md` 4.6), so the words say "more than once", not "with
+/// different meanings".
 pub(crate) fn unit_unknown(symbol: &str, ambiguous: &[RegistryProblem]) -> Fail {
     match crate::registry::ambiguous_in(ambiguous, symbol) {
         Some(packs) => {
@@ -578,8 +580,8 @@ pub(crate) fn unit_unknown(symbol: &str, ambiguous: &[RegistryProblem]) -> Fail 
             Fail::new(
                 CatalogKind::UnitUnknown,
                 wording!(
-                    "Unit {symbol} is ambiguous: the packs {packs} declare it with different meanings",
-                    "단위 `{symbol}`는 모호하다: 팩 {packs}가 서로 다른 뜻으로 선언했다"
+                    "Unit {symbol} is ambiguous: it is declared more than once (packs {packs}), so no declaration of it was taken",
+                    "단위 `{symbol}`는 모호하다: 팩 {packs}에서 두 번 이상 선언되어 어느 선언도 받지 않았다"
                 ),
             )
         }

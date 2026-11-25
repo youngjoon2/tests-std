@@ -50,6 +50,7 @@ fn checked(case: &Case, test: &Path, dut: &Path) -> (Result<hbs_cli::CheckCode, 
         &CheckRequest {
             tests: vec![input(test)],
             dut: input(dut),
+            selection: Default::default(),
         },
         &case.install,
         &mut out,
@@ -81,7 +82,8 @@ fn all_four_commands_reject_over_limit_test_bytes_and_lines_without_writing() {
             plan(
                 &PlanRequest {
                     test: input(&test),
-                    dut: input(&dut)
+                    dut: input(&dut),
+                    selection: Default::default(),
                 },
                 &case.install,
                 &mut out,

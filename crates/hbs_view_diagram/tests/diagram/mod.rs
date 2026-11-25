@@ -1,3 +1,5 @@
+mod fx_lane;
+
 use crate::support::Harness;
 use gpui::TestAppContext;
 use hbs_plan::{
