@@ -113,9 +113,20 @@ fn forms_follow_the_selected_document_and_reject_unknown_lines_and_files() {
         form(&input, 1, unknown),
         Err(FormError::LineUnknown { line: unknown })
     );
-    for line in [root.lines()[0].id, root.lines()[1].id] {
-        assert_eq!(form(&input, 0, line), Ok(FormAnswer::NotACommand));
-    }
+    assert_eq!(
+        form(&input, 0, root.lines()[0].id),
+        Ok(FormAnswer::NotACommand)
+    );
+    // FX-AUTH (FR-UXA-54): a `test` line has the form of its title.
+    assert!(matches!(
+        form(&input, 0, root.lines()[1].id),
+        Ok(FormAnswer::Resolved(Form {
+            command: FormCommand::Keyword {
+                keyword: hbs_script::Keyword::Test
+            },
+            ..
+        }))
+    ));
     let mut broken = other_script.clone();
     if let hbs_script::NodeKind::Action(action) = &mut broken.nodes[1].children[0].kind {
         action.args.push(hbs_script::Argument {
@@ -423,10 +434,27 @@ fn primary_and_child_arguments_are_kept_once_and_noncommands_have_no_form() {
             .collect::<Vec<_>>(),
         ["13V", "bad"]
     );
-    for line in [1, 2, 3, 4, 6, 7, 8] {
+    for line in [1, 2, 3, 6, 7] {
         assert_eq!(
             form(&input, 0, doc.lines()[line - 1].id),
             Ok(FormAnswer::NotACommand)
+        );
+    }
+    // FX-AUTH (FR-UXA-54): the `test` and `wait` lines have the forms of their values.
+    for (line, keyword, written) in [
+        (4, hbs_script::Keyword::Test, "T"),
+        (8, hbs_script::Keyword::Wait, "1 ms"),
+    ] {
+        let value = resolved(form(&input, 0, doc.lines()[line - 1].id).expect("form"));
+        assert_eq!(value.command, FormCommand::Keyword { keyword });
+        assert_eq!(
+            value.fields[0]
+                .written
+                .as_ref()
+                .expect("written")
+                .value
+                .value,
+            written
         );
     }
     for text in [

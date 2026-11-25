@@ -24,9 +24,10 @@ use gpui::{
 };
 use hbs_text::{ByteRange, LineId, Revision, TextDocument};
 use hbs_ui::editor::{
-    Decorations, DocumentEditor, EditKind, EditorAction, EditorError, EditorEvent, EditorFrame,
-    EditorHost, EditorMenu, EditorOptions, EditorSource, FIND_MATCHES_MAX, FindMatches,
-    FindRequest, MenuPurpose, ReplaceRequest, ReplaceScope, Selection, SourceChange, TextEdit,
+    CONTEXT_CLIPBOARD_ACTIONS, ContextItem, Decorations, DocumentEditor, EditKind, EditorAction,
+    EditorError, EditorEvent, EditorFrame, EditorHost, EditorMenu, EditorOptions, EditorSource,
+    FIND_MATCHES_MAX, FindMatches, FindRequest, MenuPurpose, ReplaceRequest, ReplaceScope,
+    Selection, SourceChange, TextEdit,
 };
 use hbs_ui::metrics::FONT_FAMILY;
 use hbs_ui::theme::Token;
@@ -45,7 +46,10 @@ use crate::language::{
 };
 use crate::source::{DocumentText, NoText};
 use crate::strip::{StripItem, strip_items_in};
-use crate::tables::{completion_menu_item_in, quick_fix_menu_item_in};
+use crate::tables::{
+    CONTEXT_EDIT_STRUCTURE, CONTEXT_NOT_A_TEST_FILE, completion_menu_item_in,
+    quick_fix_menu_item_in,
+};
 use crate::{
     CompletionUnavailable, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK, SOURCE_INDENT_DEFAULT,
     SourceNotice, SourceServices, SourceViewError, SourceViewEvent,
@@ -157,6 +161,9 @@ pub struct SourceView {
     reported: Option<LineId>,
     /// Part 2: what the view holds of the analysis service; `None` without it.
     language: Option<Language>,
+    /// The context menu shown (`hbs_view_source.md`, "원문의 문맥 메뉴"): the generation it
+    /// was shown for and the offset it was asked at, whose line the structure item opens.
+    context: Option<(u64, usize)>,
     _events: Vec<Subscription>,
 }
 
@@ -351,28 +358,8 @@ impl SourceView {
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             cx.subscribe(
                 &editor,
-                |view: &mut Self, e, menu: &hbs_ui::editor::LineMenuRequest, cx| {
-                    let Some(doc) = view.services.documents().read(cx).snapshot(view.document)
-                    else {
-                        return;
-                    };
-                    if menu.generation != e.read(cx).generation()
-                        || hbs_workspace::kind_of(&doc.path) != hbs_workspace::FileKind::Test
-                    {
-                        return;
-                    }
-                    let lines = doc.text.lines();
-                    let index = lines.partition_point(|l| l.range.end <= menu.offset);
-                    cx.emit(AuthorLine(
-                        lines
-                            .get(index)
-                            .or_else(|| {
-                                lines
-                                    .last()
-                                    .filter(|l| l.ending == hbs_text::LineEnding::None)
-                            })
-                            .map(|l| l.id),
-                    ));
+                |view: &mut Self, _, menu: &hbs_ui::editor::LineMenuRequest, cx| {
+                    view.context_menu(menu.generation, menu.offset, cx);
                 },
             ),
             cx.subscribe_in(&documents, window, Self::on_document_event),
@@ -410,6 +397,7 @@ impl SourceView {
             followed_line: None,
             reported,
             language,
+            context: None,
             _events: events,
         };
         view.start_language(window, cx);
@@ -678,10 +666,16 @@ impl SourceView {
             }
             EditorEvent::MenuAccepted {
                 generation,
+                purpose: MenuPurpose::Context,
+                index,
+            } => self.context_accepted(*generation, *index, window, cx),
+            EditorEvent::MenuAccepted {
+                generation,
                 purpose,
                 index,
             } => self.accept(*generation, *purpose, *index, window, cx),
             EditorEvent::MenuDismissed => {
+                self.context = None;
                 if let Some(language) = &mut self.language {
                     language.menu = None;
                 }
@@ -1266,6 +1260,88 @@ impl SourceView {
             // The widget does not ask for these (`offers_fix` is false).
             FixState::NoFix | FixState::NoFixFunction => {}
         }
+    }
+
+    /// The widget asks for the context menu at `offset` ("원문의 문맥 메뉴", FR-UXA-53): the
+    /// kit's four clipboard items, then the structure item, which cannot be chosen in a document
+    /// that is no test file. A refusal of the widget is a notice.
+    fn context_menu(&mut self, generation: u64, offset: usize, cx: &mut Context<Self>) {
+        let language = self.appearance.read(cx).snapshot().language;
+        let test = self
+            .services
+            .documents()
+            .read(cx)
+            .snapshot(self.document)
+            .is_some_and(|doc| hbs_workspace::kind_of(&doc.path) == hbs_workspace::FileKind::Test);
+        let editor = self.editor.read(cx);
+        if generation != editor.generation() {
+            return;
+        }
+        let mut items = editor.clipboard_items(cx);
+        items.push(ContextItem {
+            label: CONTEXT_EDIT_STRUCTURE.text(language).into(),
+            detail: None,
+            unavailable: (!test).then(|| CONTEXT_NOT_A_TEST_FILE.text(language).into()),
+        });
+        let shown = self.editor.update(cx, |editor, cx| {
+            editor.show_context_menu(generation, offset, items, cx)
+        });
+        match shown {
+            Ok(true) => {
+                self.context = Some((generation, offset));
+                // The context menu took the place of a completion or quick-fix menu.
+                if let Some(language) = &mut self.language {
+                    language.menu = None;
+                }
+            }
+            Ok(false) => {}
+            Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+        }
+    }
+
+    /// The item `index` of the context menu was accepted ("원문의 문맥 메뉴"): a clipboard item
+    /// does what its key does; the structure item asks for the structure editor at the line of
+    /// the menu ([`AuthorLine`]).
+    fn context_accepted(
+        &mut self,
+        generation: u64,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((shown, offset)) = self.context.take() else {
+            return;
+        };
+        if shown != generation {
+            return;
+        }
+        if let Some(&action) = CONTEXT_CLIPBOARD_ACTIONS.get(index) {
+            let done = self
+                .editor
+                .update(cx, |editor, cx| editor.perform(action, window, cx));
+            if let Err(error) = done {
+                self.notice(SourceNotice::Rejected(error), cx);
+            }
+            return;
+        }
+        let Some(doc) = self.services.documents().read(cx).snapshot(self.document) else {
+            return;
+        };
+        if hbs_workspace::kind_of(&doc.path) != hbs_workspace::FileKind::Test {
+            return;
+        }
+        let lines = doc.text.lines();
+        let index = lines.partition_point(|l| l.range.end <= offset);
+        cx.emit(AuthorLine(
+            lines
+                .get(index)
+                .or_else(|| {
+                    lines
+                        .last()
+                        .filter(|l| l.ending == hbs_text::LineEnding::None)
+                })
+                .map(|l| l.id),
+        ));
     }
 
     /// An accepted menu item: the completion item's patches, or the fix's, as one edit (9.5

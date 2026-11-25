@@ -1,7 +1,9 @@
 //! Token grammar belongs to catalog/script; previews are the structural editor's patches.
 use crate::{FieldKind, FieldRecord, FieldState, RangeNote};
 use hbs_plan::FieldLimit;
-use hbs_schema::{Name, TreeKind, UnitTable, Value, ValueType};
+use hbs_schema::{
+    DecimalError, Dimension, Name, QuantityError, TreeKind, UnitTable, Value, ValueType,
+};
 use hbs_script::{EditOp, NodeKind, ValueExpr};
 use hbs_text::{LineId, Patch, TextDocument};
 use std::cmp::Ordering;
@@ -43,49 +45,19 @@ fn prepare(
     line: LineId,
     units: &UnitTable,
 ) -> Result<Vec<Patch>, String> {
-    let expression = expression(text).map_err(|()| {
-        lang.label("Expected one source value", "원문의 한 값이 아님")
-            .to_owned()
-    })?;
-    if let FieldKind::Typed { value_type, .. } = &field.kind
-        && !matches!(expression, ValueExpr::Reference(_))
-    {
-        match value_type {
-            ValueType::Role(_) if matches!(expression, ValueExpr::Word(_)) => {}
-            ValueType::Unit if units.lookup(text).is_some() => {}
-            _ => {
-                let value = hbs_catalog::read_typed_value(
-                    &TreeKind::Text(text.to_owned()),
-                    value_type,
-                    units,
+    if field.kind == FieldKind::Title {
+        // A title is the rest of the line: the parser must read back that same title
+        // (FX-AUTH, 4.1), not cut at a comment or lose its spaces.
+        if !title_reads_back(text) {
+            return Err(lang
+                .label(
+                    "The line would read another title",
+                    "줄이 다른 제목으로 읽힘",
                 )
-                .map_err(|kind| match kind {
-                    hbs_catalog::CatalogKind::UnitMissing => lang
-                        .label("Quantity has no unit", "단위가 없는 양")
-                        .to_owned(),
-                    hbs_catalog::CatalogKind::UnitUnknown => lang
-                        .label(
-                            "Spelling missing from the unit table",
-                            "단위 표에 없는 철자",
-                        )
-                        .to_owned(),
-                    hbs_catalog::CatalogKind::ValueType => lang
-                        .label(
-                            "Value does not match the declared type",
-                            "선언된 타입의 값이 아님",
-                        )
-                        .to_owned(),
-                    other => hbs_ui::ui_format!(
-                        lang,
-                        "Value unknown to this version {other:?}",
-                        "이 버전이 모르는 값 {other:?}"
-                    ),
-                })?;
-                if let Some(reason) = out_of_range(&value, field.range.as_ref()) {
-                    return Err(reason.text(lang).to_owned());
-                }
-            }
+                .to_owned());
         }
+    } else {
+        check_value(lang, field, text, units)?;
     }
     let operation = if let Some(written) = &field.written {
         if document.text(written.value.range) != Some(written.value.value.as_str()) {
@@ -129,6 +101,99 @@ fn prepare(
             .to_owned());
     }
     Ok(plan.patches)
+}
+
+/// The value checks of a field that is no title: one source value of the grammar; for a typed
+/// field the declared type, its range and limit; for a duration of the engine a quantity of
+/// time that is a whole number of nanoseconds and not below zero, read by the same function as
+/// the planner (`Quantity::to_nanos`, FX-AUTH). A `$` reference is left to the analysis.
+fn check_value(
+    lang: hbs_ui::UiLanguage,
+    field: &FieldRecord,
+    text: &str,
+    units: &UnitTable,
+) -> Result<(), String> {
+    let expression = expression(text).map_err(|()| {
+        lang.label("Expected one source value", "원문의 한 값이 아님")
+            .to_owned()
+    })?;
+    if matches!(expression, ValueExpr::Reference(_)) {
+        return Ok(());
+    }
+    let duration = ValueType::Quantity(Dimension::Duration);
+    let value_type = match &field.kind {
+        FieldKind::Typed { value_type, .. } => value_type,
+        FieldKind::Duration { .. } => &duration,
+        FieldKind::Raw | FieldKind::Title => return Ok(()),
+    };
+    match value_type {
+        ValueType::Role(_) if matches!(expression, ValueExpr::Word(_)) => Ok(()),
+        ValueType::Unit if units.lookup(text).is_some() => Ok(()),
+        _ => {
+            let value =
+                hbs_catalog::read_typed_value(&TreeKind::Text(text.to_owned()), value_type, units)
+                    .map_err(|kind| refusal_of(lang, kind))?;
+            if let Some(reason) = out_of_range(&value, field.range.as_ref()) {
+                return Err(reason.text(lang).to_owned());
+            }
+            if let (FieldKind::Duration { .. }, Value::Quantity(time)) = (&field.kind, &value) {
+                time.to_nanos().map_err(|error| match error {
+                    QuantityError::Number(DecimalError::Inexact) => lang
+                        .label(
+                            "Duration is not a whole number of nanoseconds",
+                            "시간이 ns의 정수배가 아님",
+                        )
+                        .to_owned(),
+                    _ => refusal_of(lang, hbs_catalog::CatalogKind::ValueType),
+                })?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The words of a refused typed value (`hbs_view_command.md` 4 item 5).
+fn refusal_of(lang: hbs_ui::UiLanguage, kind: hbs_catalog::CatalogKind) -> String {
+    match kind {
+        hbs_catalog::CatalogKind::UnitMissing => lang
+            .label("Quantity has no unit", "단위가 없는 양")
+            .to_owned(),
+        hbs_catalog::CatalogKind::UnitUnknown => lang
+            .label(
+                "Spelling missing from the unit table",
+                "단위 표에 없는 철자",
+            )
+            .to_owned(),
+        hbs_catalog::CatalogKind::ValueType => lang
+            .label(
+                "Value does not match the declared type",
+                "선언된 타입의 값이 아님",
+            )
+            .to_owned(),
+        other => hbs_ui::ui_format!(
+            lang,
+            "Value unknown to this version {other:?}",
+            "이 버전이 모르는 값 {other:?}"
+        ),
+    }
+}
+
+/// Whether `text` is read back as exactly the title of a `test` line, with no finding: the
+/// parser's own reading (FX-AUTH, 4.1).
+fn title_reads_back(text: &str) -> bool {
+    let input = format!(
+        "test {text}
+"
+    );
+    let Ok(document) = TextDocument::parse(input.as_bytes()) else {
+        return false;
+    };
+    let script = hbs_script::parse(&document);
+    script.diagnostics.is_empty()
+        && matches!(
+            script.nodes.as_slice(),
+            [node] if matches!(&node.kind, NodeKind::Test(title) if title.value == text)
+        )
 }
 fn expression(text: &str) -> Result<ValueExpr, ()> {
     const PREFIX: &str = "test Form\n  role.command value=";

@@ -40,6 +40,8 @@ mod documents2;
 #[cfg(feature = "fixtures")]
 mod fixture;
 #[cfg(feature = "fixtures")]
+mod fx_auth;
+#[cfg(feature = "fixtures")]
 mod index;
 #[cfg(feature = "fixtures")]
 mod lines;

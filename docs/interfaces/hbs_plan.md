@@ -1196,7 +1196,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 
 **규칙.**
 
-1. **명령 줄.** 동작 줄(`ROLE.VERB`, `ROLE.VENDOR.VERB`), `call` 줄, `start` 줄이 명령 줄이다. 그 밖의 줄(`wait`, `expect`, `within`, 머리 줄, 명령 줄 아래의 인자 줄과 `in` 줄, 빈 줄, 주석 줄)은 `NotACommand`다. 줄은 그 파일의 스냅샷의 `LineId`로 가리킨다: 그 문서의 줄이 아니면 `FormError::LineUnknown`, `file`이 입력의 파일이 아니면 `FormError::FileUnknown`이다.
+1. **명령 줄.** 동작 줄(`ROLE.VERB`, `ROLE.VENDOR.VERB`), `call` 줄, `start` 줄이 명령 줄이다. 값을 쓴 키워드 줄은 18.3.1의 키워드 폼이다(꾸러미 FX-AUTH). 그 밖의 줄(값이 없는 키워드 줄, 머리 줄, 명령 줄 아래의 인자 줄과 `in` 줄, 빈 줄, 주석 줄)은 `NotACommand`다. 줄은 그 파일의 스냅샷의 `LineId`로 가리킨다: 그 문서의 줄이 아니면 `FormError::LineUnknown`, `file`이 입력의 파일이 아니면 `FormError::FileUnknown`이다.
 2. **풀림.** 줄은 그 파일 안에서 결합이 푸는 대로 푼다(4.1절, 4.3절, 4.10절의 1, 20, 21). 결합이 그 명령의 선언(타입의 동작, 타입의 스트림, 그룹의 정의)을 찾으면 `Resolved`이고, 찾지 못하면 `Unresolved`다: 이 파일의 `uses`에 없는 역할(`role-unknown`), `uses` 줄이 묶지 못한 역할(`role-undeclared`, `type-ambiguous` 같은 그 줄의 진단), 타입에 없는 동작이나 스트림(`unresolved`), 어디에도 없는 그룹, 정의가 없는 그룹(`group_command`가 거절한 그룹, 4.10절의 20), 그리고 선언이 없거나 충돌한 벤더 동작 줄(규칙 7). `Unresolved`는 그 줄의 인자 토큰을 줄 차례로 원문 그대로 싣는다(이름 없는 맨 앞 값은 `name`이 없다). 타입, 단위, 범위, 칸을 짓지 않는다. 그래서 "팩이 없는 명령에도 폼이 동작한다(원문 토큰의 글 칸)"(views 1.2절 동작 2)와 "폼 값은 풀린 명령 줄에만 있다"(G OD-42 (a))가 함께 선다.
 3. **칸.** 선언된 매개변수마다 칸 하나, 선언 차례다: 동작은 타입의 `Verb::params`, `start`는 `Stream::params`, `call`은 그룹 정의의 `params`(`hbs_catalog::group_command`. 역할 매개변수의 타입은 `ValueType::Role`). 이름, 타입, `required`, `primary`, `default`, `range`는 선언 그대로다. 열거의 낱말은 `ValueType::Enum`의 낱말이고 따로 두지 않는다. `units`는 그 타입이 양이면 레지스트리의 표에서 그 차원의 단위(`Registry::units_of`, 표의 차례)이고, 양이 아니면 비었다.
 4. **한계(T-7).** 매개변수가 한계 종류를 선언하면(`Param::limit`) 칸에 `FieldLimit`이 있다. 선언하지 않으면 `None`이다. 묶음은 정적 한계 검사(4.3절, 4.13.1절)와 같은 `DutProfile::limit(역할, 종류)`다.
@@ -1234,7 +1234,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 | F8 | `s3_cycle.hbt` 20 `start bus.log as trace` | `ecu_a` | `Start { bus, can@1, log }`, 칸 없음 | `form_cycle_start` |
 | F9 | `checks/unresolved_fail.hbt` 5 `main.boost voltage=12V limit=2A` | `ecu_a` | `Unresolved`, 인자 `voltage=12V`, `limit=2A` | `form_unresolved_verb` |
 | F10 | 18.8절의 글 4번 줄 ign.acme.blink | 선언된 경우 | Resolved, vendor_specific 참, vendor_sources=[(acme.relay8, acme.relay8)], 빈 params 선언이면 칸 없음. 선언 없는 std 레지스트리는 F21대로 Unresolved | form_vendor_action |
-| F11 | `suite.hbt` 43 `wait 1 s`, 12 빈 줄, 1 `uses supply main` | `ecu_a` | `NotACommand` | |
+| F11 | `suite.hbt` 12 빈 줄, 1 `uses supply main` | `ecu_a` | `NotACommand`. 43 `wait 1 s`는 FX-AUTH부터 키워드 폼이다(18.3.1) | |
 | F12 | `file`이 입력에 없음 / 다른 스냅샷의 `LineId` | | `FileUnknown` / `LineUnknown` | |
 | F13 | `suite.hbt` 17 `ign.close` | `ecu_a` | `Resolved`, 칸 없음, `extra` 없음 | |
 | F14 | `demo/tests/fan.hbt` 13 `call demo.spin_up fan=cooler speed=1200rpm` | `rig_a` | `Call { demo.spin_up, Pack { demo.spin_up@1 } }`. 칸 `fan`(`Role(demo.fan)`, 필수, 씀), `speed`(팩 차원 `demo.rotation`, 범위 0 rpm ~ 5000 rpm, 기본값 1000 rpm, 씀 `1200rpm`) | |
@@ -1247,6 +1247,27 @@ pub enum SettingsError { NameTwice { name: Name } }
 | F21 | F10과 같은 글의 4번 줄, 3단계 | `ecu_a` | `Unresolved`, 인자 없음(결합의 `unresolved`, 범위 `acme.blink`) | |
 
 **근거.** 위 18.1절의 표. 규칙 2와 7의 읽기는 18.9절의 3, 9에 있다.
+
+#### 18.3.1 키워드 줄의 폼 (꾸러미 FX-AUTH, 판정 97, FR-UXA-54)
+
+명령 패널이 키워드 줄의 값을 치지 않고 고치게 하는 폼이다. 같은 `form`이 답하고(공개 표면은 넓히기만 했다), 답은 `Resolved(Form { command: FormCommand::Keyword { keyword }, .. })`다. `keyword`는 `hbs_script::Keyword`이고(`wait until`은 `Wait`, `watch always`·`watch never`는 `Watch`), `vendor_specific`은 거짓, `vendor_sources`는 비었다. 선언이 없으므로 도움말이 없다(작업공간의 `FormAnswer::help`와 `help_error`는 `None`).
+
+1. **칸.** 칸 하나는 줄이 쓴 값 하나다. 칸의 `written`은 그 값의 범위와 원문이고(`name`은 `None`: 키워드 줄에는 이름 토큰이 없다), 폼 편집은 그 범위만 바꾼다(`ReplaceToken`, 18.3의 규칙 6과 같다). 줄이 쓰지 않은 값은 칸이 없다: 키워드 줄에는 더할 인자가 없다. 모든 칸은 `required` 참, `primary` 거짓, `default`·`limit` 없음이다.
+2. **줄마다의 칸.** 이름은 폼의 것이다(화면의 이름은 뷰의 표, `hbs_view_command.md` 4.1).
+
+   | 줄 | 칸(차례) | 타입 |
+   |---|---|---|
+   | `within [D ..] T` | `delay`(D를 쓴 때), `length` | 엔진의 시간 |
+   | `wait D` | `duration` | 엔진의 시간 |
+   | `wait until C timeout D` | C의 비교 값, `timeout` | 비교 값은 규칙 3, `timeout`은 엔진의 시간 |
+   | `expect`·`always`·`never C [for D]` | C의 비교 값, `hold`(D를 쓴 때) | 같다 |
+   | `watch always`·`watch never C` | C의 비교 값 | 규칙 3 |
+   | `repeat N` | `count` | `Int`, 범위 `0 ..= MAX_REPEAT`(4.10의 3, `repeat-limit`의 상한) |
+   | `test TITLE`, `step TITLE` | `title` | `Text`. 줄 끝까지 쓴 제목 그대로(`#`도 제목이다). 제목이 없는 `step`은 칸이 없다 |
+
+   엔진의 시간은 `Quantity(Duration)`이고 `units`는 레지스트리의 시간 단위다. 계획이 그 값을 읽는 규칙(`Quantity::to_nanos`: ns의 정수배이고 0 아래가 아니다)은 뷰가 같은 함수로 본다.
+3. **비교 값.** `OP value`는 `value`, `in low .. high`는 `low`와 `high`, `contains`는 `value`, `matches`는 `pattern`이다. 원천이 `ROLE.READING[.FIELD]`이고 역할의 타입이 그 읽기와 칸(쓴 칸, 없으면 기본 칸, 없으면 하나뿐인 칸)을 선언하면 `OP`와 `in`의 값은 그 칸의 타입으로 짓는다(양이면 `units`도). 그 밖에는 타입을 짓지 않고 `extra`에 원문 그대로 남는다: `call`·`$` 원천, 선언에 없는 읽기나 칸, 파생 읽기, 허용 오차를 쓴 값(`5 V +- 0.1 V`), `contains`와 `matches`의 값. 그때 `WrittenArgument::name`은 폼의 이름이고 그 범위는 값의 범위다(줄에 이름 토큰이 없다).
+4. **보장.** 18.3의 보장과 같다. 칸의 범위 밖 바이트는 그 칸의 편집이 바꾸지 않는다(속성 시험 `keyword_form::replacing_a_value_of_the_form_changes_only_its_bytes`).
 
 ### 18.4 투영 (`project`)
 

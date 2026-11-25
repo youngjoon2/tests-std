@@ -9,7 +9,7 @@ use gpui::{AppContext, TestAppContext};
 use hbs_text::ByteRange;
 use hbs_workspace::fixtures::snapshot_lf;
 use hbs_workspace::{
-    ContextEvent, ContextSnapshot, NavRequest, NavTarget, Navigator, NavigatorEvent,
+    ContextEvent, ContextSnapshot, NavRequest, NavTarget, Navigator, NavigatorEvent, Restored,
     SelectionSnapshot, Target, TestKey, ViewTag, WorkspaceContext,
 };
 
@@ -46,7 +46,8 @@ fn every_set_raises_the_generation_and_reports_the_new_snapshot(cx: &mut TestApp
             generation: 0,
             dut: None,
             bench: None,
-            target: None
+            target: None,
+            restored: Restored::default(),
         }
     );
     assert!(Arc::ptr_eq(
@@ -72,7 +73,8 @@ fn every_set_raises_the_generation_and_reports_the_new_snapshot(cx: &mut TestApp
                 generation,
                 dut: Some(Arc::clone(&dut)),
                 bench: Some(Arc::clone(&bench)),
-                target: Some(Target::Simulation)
+                target: Some(Target::Simulation),
+                restored: Restored::default(),
             }
         );
         match events.take().as_slice() {
@@ -88,7 +90,8 @@ fn every_set_raises_the_generation_and_reports_the_new_snapshot(cx: &mut TestApp
             generation: 3,
             dut: None,
             bench: None,
-            target: None
+            target: None,
+            restored: Restored::default(),
         }
     );
     assert_eq!(events.take().len(), 1);

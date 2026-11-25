@@ -23,15 +23,16 @@ pub(crate) fn fields(answer: &FormAnswer) -> (CommandTarget, Arc<[FieldRecord]>,
             (target(false), arguments.iter().map(raw).collect(), false)
         }
         Ok(PlanAnswer::Resolved(form)) => {
+            let keyword = match &form.command {
+                hbs_plan::FormCommand::Keyword { keyword } => Some(*keyword),
+                _ => None,
+            };
             let mut fields = form
                 .fields
                 .iter()
                 .map(|field| FieldRecord {
                     name: Some(Arc::from(field.name.as_str())),
-                    kind: FieldKind::Typed {
-                        value_type: field.value_type.clone(),
-                        units: field.units.clone().into(),
-                    },
+                    kind: kind_of(keyword, field),
                     range: Some(RangeNote {
                         declared: field.range.clone(),
                         limit: field.limit.clone(),
@@ -56,6 +57,42 @@ pub(crate) fn fields(answer: &FormAnswer) -> (CommandTarget, Arc<[FieldRecord]>,
         }
     }
 }
+/// The kind of a field of the form: on a keyword line (FX-AUTH, 4.1) the title of `test` and
+/// `step` and the engine's durations have their own kinds; every other field is typed.
+fn kind_of(keyword: Option<hbs_script::Keyword>, field: &hbs_plan::FormField) -> FieldKind {
+    use hbs_script::Keyword;
+    match (keyword, &field.value_type) {
+        (Some(Keyword::Test | Keyword::Step), _) => FieldKind::Title,
+        (Some(_), hbs_schema::ValueType::Quantity(hbs_schema::Dimension::Duration)) => {
+            FieldKind::Duration {
+                units: field.units.clone().into(),
+            }
+        }
+        _ => FieldKind::Typed {
+            value_type: field.value_type.clone(),
+            units: field.units.clone().into(),
+        },
+    }
+}
+
+/// The label of a field of a keyword form (FX-AUTH, 4.1): the form's names in the window's
+/// language. A name the table does not have is shown as it is.
+pub(crate) fn keyword_field_label(lang: hbs_ui::UiLanguage, name: &str) -> &str {
+    match name {
+        "delay" => lang.label("Start delay", "시작 지연"),
+        "length" | "duration" => lang.label("Duration", "시간"),
+        "timeout" => lang.label("Timeout", "시간 한계"),
+        "hold" => lang.label("Hold", "유지 시간"),
+        "value" => lang.label("Value", "값"),
+        "low" => lang.label("Low end", "아래 끝"),
+        "high" => lang.label("High end", "위 끝"),
+        "pattern" => lang.label("Pattern", "패턴"),
+        "count" => lang.label("Count", "횟수"),
+        "title" => lang.label("Title", "제목"),
+        other => other,
+    }
+}
+
 fn raw(written: &WrittenArgument) -> FieldRecord {
     FieldRecord {
         name: written
@@ -111,8 +148,31 @@ pub(crate) fn build(
     if matches!(answer.value, Ok(PlanAnswer::NotACommand)) {
         return Arc::from([]);
     }
+    let keyword = match &answer.value {
+        Ok(PlanAnswer::Resolved(hbs_plan::Form {
+            command: hbs_plan::FormCommand::Keyword { keyword },
+            ..
+        })) => Some(*keyword),
+        _ => None,
+    };
     let mut rows = Vec::new();
     use hbs_ui::{StatusTone, icons::Icon};
+    if let Some(keyword) = keyword {
+        // A keyword line has no declaration and no help (FX-AUTH, 4.1): the line's keyword, then
+        // the values it writes.
+        rows.push(Row::Text(
+            hbs_ui::ui_format!(
+                lang,
+                "Keyword line · {}",
+                "키워드 줄 · {}",
+                keyword.as_str()
+            )
+            .into(),
+        ));
+        rows.push(Row::Text(lang.label("Value form", "값 폼").into()));
+        field_rows(lang, answer, fields, analysis, Some(keyword), &mut rows);
+        return rows.into();
+    }
     let metadata = |text: String, available: bool| {
         if available {
             Row::Text(text.into())
@@ -208,17 +268,54 @@ pub(crate) fn build(
             hbs_ui::StatusTone::Error,
         ));
     }
+    field_rows(lang, answer, fields, analysis, None, &mut rows);
+    rows.into()
+}
+
+/// The rows of the fields: name and state, input, type, range, required and default, preview,
+/// findings. The names of a keyword form's fields are its labels (FX-AUTH).
+fn field_rows(
+    lang: hbs_ui::UiLanguage,
+    answer: &FormAnswer,
+    fields: &[FieldRecord],
+    analysis: Option<&DocumentAnalysis>,
+    keyword: Option<hbs_script::Keyword>,
+    rows: &mut Vec<Row>,
+) {
     for (index, field) in fields.iter().enumerate() {
-        let name = field
-            .name
-            .as_deref()
-            .unwrap_or(lang.label("Unnamed argument", "이름 없는 인자"));
+        let name = match (keyword, field.name.as_deref()) {
+            (Some(_), Some(name)) => keyword_field_label(lang, name),
+            (None, Some(name)) => name,
+            (_, None) => lang.label("Unnamed argument", "이름 없는 인자"),
+        };
         if let Some((label, icon, tone)) = state(lang, &field.state) {
             rows.push(Row::Status(format!("{name} · {label}").into(), icon, tone));
         } else {
             rows.push(Row::Text(name.to_owned().into()));
         }
         rows.push(Row::Input(index));
+        let units_text = |units: &[hbs_schema::Unit]| {
+            if units.is_empty() {
+                lang.label("No unit", "단위 없음").to_owned()
+            } else {
+                units
+                    .iter()
+                    .map(|unit| unit.symbol.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        };
+        if let FieldKind::Duration { units } = &field.kind {
+            rows.push(Row::Text(
+                hbs_ui::ui_format!(
+                    lang,
+                    "Type: duration · Unit: {}",
+                    "타입: 시간 · 단위: {}",
+                    units_text(units)
+                )
+                .into(),
+            ));
+        }
         if let FieldKind::Typed { value_type, units } = &field.kind {
             rows.push(Row::Text(
                 hbs_ui::ui_format!(
@@ -226,19 +323,17 @@ pub(crate) fn build(
                     "Type: {} · Unit: {}",
                     "타입: {} · 단위: {}",
                     crate::display::value_type(value_type, &answer.units),
-                    if units.is_empty() {
-                        lang.label("No unit", "단위 없음").to_owned()
-                    } else {
-                        units
-                            .iter()
-                            .map(|unit| unit.symbol.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    }
+                    units_text(units)
                 )
                 .into(),
             ));
-            if let Some(range) = &field.range {
+            // A keyword line's value has no declaration and no limit: only a range the
+            // grammar sets (the `repeat` count) is shown (FX-AUTH).
+            if let Some(range) = field
+                .range
+                .as_ref()
+                .filter(|range| keyword.is_none() || range.declared.is_some())
+            {
                 rows.push(Row::Text(
                     hbs_ui::ui_format!(
                         lang,
@@ -262,6 +357,8 @@ pub(crate) fn build(
                     .into(),
                 ));
             }
+        }
+        if let (FieldKind::Typed { .. }, None) = (&field.kind, keyword) {
             rows.push(Row::Text(
                 hbs_ui::ui_format!(
                     lang,
@@ -308,7 +405,6 @@ pub(crate) fn build(
             ));
         }
     }
-    rows.into()
 }
 fn state(
     lang: hbs_ui::UiLanguage,

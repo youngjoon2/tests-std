@@ -224,6 +224,14 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 - 최근 폴더는 `open_folder`가 성공할 때마다 맨 앞에 들고, 한 폴더는 한 번, `RECENT_FOLDERS_MAX`개까지다(`hbs_workspace.md` 27.9의 의무).
 - 셸이 거절한 배치 글(`LayoutTextError`나 `RejectedState`)은 바꾸지 않고 `layout_rejected`에 넣어 저장마다 다시 쓴다(`hbs_workspace.md` 27.8의 8, `hbs_shell.md` 48.11의 5).
 
+### 49.10.1 프로젝트 폴더마다의 마지막 선택 (꾸러미 FX-AUTH, 판정 97, FR-UXA-50, FR-GAP-21)
+
+- **시작.** UI 상태를 읽으면 세션의 `choices`를 작업공간 문맥의 기억에 넣는다(`set_remembered`, `hbs_workspace.md` 27.8.1). 그 뒤 세션의 폴더를 연다(49.10).
+- **폴더가 바뀔 때.** 프로젝트의 `Changed`마다 그 뿌리로 `open_project`를 부른다. 다른 폴더이고 기억에 파일이 있으면 배경 실행기에서 `check`를 하고 `finish_restore`가 되살린다. 되살리지 않은 파일마다 경고 알림 하나다: `{DUT profile|Bench file} not restored: {경로} · {이유}` / `{DUT 프로필|벤치 파일} 되살리지 않음: {경로} · {이유}`. 이유는 `No file` / `파일 없음`, `Not a file` / `파일이 아님`, 또는 시스템의 원인이다. 그 선택은 `선택 안 됨`으로 남는다. 창이 열리기 전에 연 폴더도 창이 열릴 때 한 번 묻는다.
+- **기억하기.** 작업공간 문맥의 `Changed`마다 그때 연 폴더(있으면)의 마지막 선택으로 그 값(DUT, 벤치, 대상)을 기억한다(`remember`). 폴더를 바꿀 때 「작성 화면의 고침」 3번(다른 폴더의 선택, FR-UXA-3)이 내는 바뀜은 새 폴더의 것으로 기억되고, 앞 폴더의 기억은 그 전에 남은 그대로다. 끝낼 때의 UI 상태는 그 기억 전체를 세션에 쓴다(49.6의 2.3).
+- **보이기.** 같은 `Changed`마다 셸에 `set_context_restored`로 되살린 선택을 알린다. 상태 표시줄의 그 단추는 ` · 되살림`을 붙인다(`hbs_shell.md` 「선택 단추의 되살림」). 사용자가 고르면 그 선택의 표시가 사라진다.
+- 시험은 `fx_auth::remembered`(두 언어: 되살림과 그 표시, 사라진 파일과 그 알림, 프로젝트마다의 선택과 끝낼 때 쓴 UI 상태)다.
+
 ## 49.11 명령, 메뉴, 경로 창 (계획 7.4의 10, 11, 12, OD-20, OD-26)
 
 **명령**(`COMMANDS`, 이 차례로 등록). 있는 기능의 명령만 둔다. 지금 돌 수 없는 명령은 빼지 않고 `쓸 수 없음(이유)`로 꺼 둔다(`ux.md` 2.1.2).
@@ -274,6 +282,13 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 - 가용성은 `action_reason(RecordAction)`이다: 단추가 꺼진 모양으로 보이는 그 이유다(`고른 기록 없음`, `삭제 확인 중`, `고른 기록 위치 없음`, `기록 위치를 찾는 중`, `기록 끝`, `고른 기록 위치에 원본 줄 없음`).
 - 결과 패널에 포커스가 있을 때 디버그 명령(`디버그: 계속` 같은 것)이 기록을 걷는 일(5단계)은 그대로다.
 - 시험: `tests/fx_ui2d/palette.rs`. 등록한 명령의 수는 `scenario::commands`가 센다.
+
+### 49.11.2 `파일: 새 테스트` (꾸러미 FX-AUTH, 판정 97, FR-UXA-58)
+
+- `COMMANDS_WAVE2`에 `hbstudio.file.new_test`(`File: New test` / `파일: 새 테스트`)를 `편집기: 문서 정리` 뒤에 더했다. 늘 쓸 수 있다. `파일: 새 문서`와 같은 경로 창(이름 `new.hbt`, 확장자 없는 이름에 `.hbt`)을 열고, 테스트 파일이면 `Documents::create_with(경로, new_test_skeleton(창의 언어))`로 만든다(`hbs_workspace.md` 27.3.1). 다른 확장자의 이름은 빈 문서다.
+- 벤치가 연결된 동안에는 경로 창을 열지 않고 경고 알림 `File: New test: Unavailable (bench connected; File: New document asks first)` / `파일: 새 테스트: 쓸 수 없음(벤치 연결 중. 파일: 새 문서는 먼저 묻습니다)`을 낸다. 시스템 경로 창이 안전 상태로 키를 잡기 때문이다(`ux.md` 2.2). `파일: 새 문서`는 그때 먼저 묻는다(경로 창의 물음).
+- `파일: 새 문서`는 전처럼 빈 문서다. 그 명령이 골격으로 시작하려면 빈 새 문서를 박아 둔 범위 밖의 시험(`stage6::author`의 두 시험)이 함께 바뀌어야 한다(FX-AUTH 보고의 요청).
+- 시험은 `fx_auth::skeleton`(두 언어)이다.
 
 ## 49.12 파일 찾기의 목록 (계획 7.4의 14)
 

@@ -50,6 +50,7 @@ fn state_v1() -> UiState {
                 path(cycle),
             ],
             active: Some(path(cycle)),
+            choices: Vec::new(),
         }),
     }
 }
@@ -120,6 +121,7 @@ fn a_state_reads_back_from_its_text() {
         folder: path(r"C:\hbs-fixture\p"),
         open: Vec::new(),
         active: None,
+        choices: Vec::new(),
     });
     states.push(both);
     for state in states {

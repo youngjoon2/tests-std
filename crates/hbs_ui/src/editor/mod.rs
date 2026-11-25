@@ -11,8 +11,10 @@
 //! adds `decorations`, the owner's token spans and marks over byte ranges; `held`, those
 //! decorations with the edits since they were set; `completion`, the menu of completion and
 //! quick-fix items at a caret place, drawn by `menu_view`; and `strip`, the line under the
-//! text that shows the mark under the caret (`hbs_ui.md` 28).
+//! text that shows the mark under the caret (`hbs_ui.md` 28). Package FX-AUTH adds
+//! `context_menu`, the context menu on that same list (`hbs_ui.md` 28.18).
 mod completion;
+mod context_menu;
 mod decorations;
 mod element;
 mod held;
@@ -50,6 +52,11 @@ use std::{ops::Range, rc::Rc};
 pub use completion::{
     COMPLETION_KEYMAP, EditorMenu, LANGUAGE_KEYMAP, MARK_STALE_LABEL, MENU_ITEMS_MAX,
     MENU_LEFT_OUT, MenuAction, MenuItem, MenuPurpose, mark_more_lines_text,
+};
+pub use context_menu::{
+    CONTEXT_CLIPBOARD_ACTIONS, CONTEXT_COPY, CONTEXT_CUT, CONTEXT_MENU_KEYMAP,
+    CONTEXT_NO_CLIPBOARD_TEXT, CONTEXT_NO_SELECTION, CONTEXT_PASTE, CONTEXT_SELECT_ALL,
+    ContextItem,
 };
 pub use decorations::{
     DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, Decorations, MARK_MESSAGE_LINES_MAX, Mark,
@@ -391,6 +398,9 @@ pub enum EditorAction {
     NextDiagnostic,
     /// Contract 28: the caret to the start of the previous mark, wrapping at the start.
     PreviousDiagnostic,
+    /// Package FX-AUTH (`hbs_ui.md` 28.18): asks the owner for the context menu at the caret
+    /// ([`LineMenuRequest`]).
+    OpenContextMenu,
 }
 
 /// The two fields of the find bar.
@@ -793,6 +803,9 @@ pub struct EditorMenuRowFrame {
     pub bounds: Bounds<Pixels>,
     /// The row shows the item's note with the warning icon.
     pub note: bool,
+    /// The item can be chosen; `false` for a context menu's unavailable item, drawn disabled
+    /// with its `쓸 수 없음` note instead of the warning (28.18).
+    pub available: bool,
 }
 
 /// Contract 28: the menu of one frame.
@@ -997,6 +1010,10 @@ impl Find {
     }
 }
 
+/// The owner may answer with the context menu at `offset` (package FX-AUTH, `hbs_ui.md` 28.18):
+/// a press of the right button on the text (the caret place under it), or
+/// [`EditorAction::OpenContextMenu`] (the caret). `generation` is the one `show_context_menu`
+/// takes.
 pub struct LineMenuRequest {
     pub generation: u64,
     pub offset: usize,
@@ -1552,6 +1569,18 @@ impl DocumentEditor {
             cx.notify();
             return Ok(true);
         };
+        self.show_menu(generation, menu, Arc::from([]), cx)
+    }
+
+    /// Shows `menu` after the checks of `set_menu` (28.6) at the current generation, with the
+    /// items `unavailable` marks as ones that cannot be chosen (28.18).
+    fn show_menu(
+        &mut self,
+        generation: u64,
+        menu: EditorMenu,
+        unavailable: Arc<[bool]>,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, EditorError> {
         if menu.items.len() > MENU_ITEMS_MAX {
             return Err(EditorError::TooManyItems);
         }
@@ -1561,13 +1590,17 @@ impl DocumentEditor {
         if !text::is_caret_place(self.source.as_ref(), menu.anchor) {
             return Err(EditorError::MenuAnchor);
         }
-        self.menu = Some(Shown {
+        let mut shown = Shown {
             anchor: menu.anchor,
             generation,
             active: 0,
             menu,
-        });
-        self.menu_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            unavailable,
+        };
+        shown.active = shown.first_available();
+        let active = shown.active;
+        self.menu = Some(shown);
+        self.menu_scroll.scroll_to_item(active, ScrollStrategy::Top);
         cx.notify();
         Ok(true)
     }
@@ -1606,7 +1639,13 @@ impl DocumentEditor {
     fn menu_action(&mut self, action: MenuAction, cx: &mut Context<Self>) {
         match action {
             MenuAction::Accept => {
-                if let Some(shown) = self.menu.take() {
+                // An item that cannot be chosen is not accepted: the menu stays (28.18).
+                if self
+                    .menu
+                    .as_ref()
+                    .is_some_and(|shown| shown.available(shown.active))
+                    && let Some(shown) = self.menu.take()
+                {
                     cx.emit(EditorEvent::MenuAccepted {
                         generation: shown.generation,
                         purpose: shown.menu.purpose,
@@ -1629,16 +1668,17 @@ impl DocumentEditor {
     }
 
     /// A press on the row `index` of the menu: the item becomes active; a second press of a
-    /// double press accepts it ([출발점], 28.6).
+    /// double press accepts it ([출발점], 28.6). In a context menu one press accepts an item
+    /// that can be chosen, and a press on one that cannot does nothing (28.18).
     fn menu_press(&mut self, index: usize, clicks: usize, cx: &mut Context<Self>) {
         let Some(shown) = &mut self.menu else {
             return;
         };
-        if index >= shown.menu.items.len() {
+        if !shown.available(index) {
             return;
         }
         shown.active = index;
-        if clicks >= 2 {
+        if clicks >= 2 || shown.menu.purpose == MenuPurpose::Context {
             self.menu_action(MenuAction::Accept, cx);
         }
         cx.notify();
@@ -1997,6 +2037,14 @@ impl DocumentEditor {
                     self.set_selection_internal(Selection::caret(caret), cx);
                     self.reveal = Some(Reveal::Caret);
                 }
+            }
+            // Package FX-AUTH (28.18): the menu opens at the caret, which is shown first.
+            A::OpenContextMenu => {
+                self.reveal = Some(Reveal::Caret);
+                cx.emit(LineMenuRequest {
+                    generation: self.generation,
+                    offset: selection.head,
+                });
             }
         }
         cx.notify();
@@ -2382,6 +2430,7 @@ impl DocumentEditor {
         let Some(&(_, action)) = EDITOR_KEYMAP
             .iter()
             .chain(LANGUAGE_KEYMAP.iter())
+            .chain(CONTEXT_MENU_KEYMAP.iter())
             .find(|(key, _)| keystroke_is(key, keystroke))
         else {
             return;
@@ -2472,17 +2521,36 @@ impl DocumentEditor {
         input_focus::register_input(window, cx.weak_entity(), cx);
     }
 
+    /// A press of the right button on the text (28.18): the caret moves to the place under the
+    /// pointer unless that place is inside a selection that is not empty (the selection stays,
+    /// so that its cut and copy can be chosen), the text takes the focus, and the owner is asked
+    /// for the context menu there. Nothing happens while this text or another field composes.
     fn line_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Defeat track_focus's immediate focus, as a press of the left button does (T004 G10).
+        window.prevent_default();
         if self.composition.is_some() || self.pending.is_some() {
             return;
         }
-        if let Some(offset) = self.offset_at(event.position, window, cx) {
-            window.prevent_default();
-            cx.emit(LineMenuRequest {
-                generation: self.generation,
-                offset,
-            });
+        if input_focus::active_input(window, cx, Some(cx.entity_id()))
+            .is_some_and(|other| other.blocks(cx))
+        {
+            return;
         }
+        let Some(offset) = self.offset_at(event.position, window, cx) else {
+            return;
+        };
+        let range = self.selection.range();
+        if range.is_empty() || offset < range.start || offset > range.end {
+            self.run = None;
+            self.preferred_x = None;
+            self.set_selection_internal(Selection::caret(offset), cx);
+        }
+        window.focus(&self.focus, cx);
+        input_focus::register_input(window, cx.weak_entity(), cx);
+        cx.emit(LineMenuRequest {
+            generation: self.generation,
+            offset,
+        });
     }
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Defeat track_focus's immediate focus, so that a composition elsewhere is committed

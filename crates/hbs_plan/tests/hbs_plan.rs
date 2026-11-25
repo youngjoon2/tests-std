@@ -44,6 +44,8 @@ mod handover;
 #[cfg(feature = "fixtures")]
 mod impact;
 #[cfg(feature = "fixtures")]
+mod keyword_form;
+#[cfg(feature = "fixtures")]
 mod kind;
 #[cfg(feature = "fixtures")]
 mod nodes;

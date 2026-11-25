@@ -40,6 +40,7 @@ mod start;
 mod support;
 mod surface;
 
+mod fx_auth;
 mod fx_ui1;
 mod fx_ui1b;
 mod stage6;

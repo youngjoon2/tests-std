@@ -526,6 +526,20 @@ impl Documents {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
+        self.create_with(path, empty_document(), cx)
+    }
+
+    /// `create` with `text` as the new document's text in place of the empty one (package
+    /// FX-AUTH, FR-UXA-58: a new test file starts with the skeleton of one test,
+    /// [`crate::new_test_skeleton`]). The document starts with that text: it is no edit and
+    /// nothing is undone back to empty. As every created document it is dirty until its first
+    /// save, and nothing is written.
+    pub fn create_with(
+        &mut self,
+        path: &Path,
+        text: TextDocument,
+        cx: &mut Context<Self>,
+    ) -> Result<CreateRequest, CreateError> {
         if !path.is_absolute() {
             return Err(CreateError::NotAbsolute);
         }
@@ -540,7 +554,7 @@ impl Documents {
         cx.spawn(async move |this, cx| -> Option<()> {
             let checked = checking.await;
             this.update(cx, |documents, cx| {
-                documents.finish_create(request, given, checked, cx);
+                documents.finish_create(request, given, text, checked, cx);
             })
             .ok()
         })
@@ -699,6 +713,7 @@ impl Documents {
         &mut self,
         request: CreateRequest,
         path: Arc<Path>,
+        text: TextDocument,
         checked: Result<PathBuf, CreateFailure>,
         cx: &mut Context<Self>,
     ) {
@@ -710,7 +725,7 @@ impl Documents {
         });
         match checked {
             Ok(file) => {
-                let id = self.add(path, file, empty_document(), false);
+                let id = self.add(path, file, text, false);
                 cx.emit(DocumentEvent::Created { request, id });
             }
             Err(failure) => cx.emit(DocumentEvent::CreateFailed {
