@@ -80,7 +80,10 @@ fn each_variant_of_the_example_gives_its_strip(cx: &mut TestAppContext) {
         (
             "project file",
             &example.unavailable[1],
-            stale_two("프로젝트 파일에 문제가 있음"),
+            // The cause goes with the words (FX-GEN-W; FX-UI1b request 2).
+            stale_two(
+                "프로젝트 파일에 문제가 있음 · C:\\hbs-fixture\\프로젝트 폴더\\hbstudio.toml: 액세스가 거부되었습니다. (os error 5)",
+            ),
             [Freshness::Current, Freshness::Stale, Freshness::Stale],
         ),
         (
@@ -95,14 +98,6 @@ fn each_variant_of_the_example_gives_its_strip(cx: &mut TestAppContext) {
             // The cause goes with the words (FR-UXA-44).
             bench(
                 "DUT 프로필을 읽지 못함 · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_a.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
-            ),
-            [Freshness::Current; 3],
-        ),
-        (
-            "listed profile not read",
-            &example.unavailable[4],
-            bench(
-                "프로필을 읽지 못함: ecu_b · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_b.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
             ),
             [Freshness::Current; 3],
         ),

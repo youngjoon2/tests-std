@@ -253,6 +253,8 @@ impl World {
 3. `Emit { role, reading, fields }`: 역할이 없으면 `UnknownRole(role)`. 읽기가 그 타입의 사건 읽기가 아니면 `UnknownName { 역할, 읽기 }`. 필드마다: `None`은 그 읽기의 `default_field`, 그것이 없고 필드가 하나뿐이면 그 필드, 아니면 `UnknownName { 역할, 읽기 }`. `Some(f)`는 그 읽기의 필드여야 한다(`UnknownName { 역할, f }`). 같은 필드가 두 번이면 `Mismatch { 역할, 필드 }`. 글은 아래 표로 필드의 타입에 읽고, 읽지 못하면 `Mismatch { 역할, 필드 }`.
 4. `Put { role, table, key, value }`: 역할이 없으면 `UnknownRole(role)`. 표가 그 쌍둥이에 없으면 `UnknownName { 역할, 표 }`. 열쇠와 값의 글을 표의 열쇠 타입과 값 타입으로 읽고, 읽지 못하면 `Mismatch { 역할, 표 }`.
 
+- **사전 점검이 먼저 보는 이름(FX-ENG3, FX-MRG 요청 2).** 모델의 이름 가운데 `initial`의 상태 변수, 조건의 읽기와 필드, `draw`의 입력, `put`의 표가 쌍둥이에 없어 `UnknownName`인 것을 `hbs_plan`의 사전 점검과 `hbs check`가 같은 이름으로 먼저 거절한다(`model-name-unknown`, `hbs_plan.md` 6.2.2절). 그래서 그런 모델로는 시뮬레이터가 뜨지 않는다. 이 세계의 확인은 그대로다: 종류, 차원, 단위, 값(`Mismatch`)과 `emit`의 이름은 세계가 처음 본다. `hbs_plan`은 이 크레이트에 의존하지 않으므로(계층 규칙) 같은 이름 규칙을 그쪽에 따로 적었다.
+
 **모델의 글을 타입으로 읽기.** `hbs_catalog.md` 16.6절의 리터럴 5번(타입이 선언된 자리는 그 타입으로 읽는다)과 같은 원칙이다. 이름이나 철자에서 다른 뜻을 읽지 않는다.
 
 | 타입 | 받는 글 | 값 |

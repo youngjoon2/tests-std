@@ -6,7 +6,7 @@
 use gpui::TestAppContext;
 use hbs_catalog::Generation;
 use hbs_script::fixtures::token;
-use hbs_workspace::{CheckLayer, FileKind, FixState, LayerReason, LayerState};
+use hbs_workspace::{CheckLayer, FileKind, FixState, LayerReason, LayerState, ProjectFileFault};
 
 use super::{bytes_of, open, published, shown, text_of};
 use crate::support::{Scratch, Services, demo_project, example_project, product_place};
@@ -242,14 +242,16 @@ fn no_tree_comes_before_the_reason_of_the_registry(cx: &mut TestAppContext) {
     );
     let id = open(&services, &tree, cx);
     let analysis = published(&services, id, cx);
-    assert_eq!(
-        analysis.layers,
-        [
-            LayerState::Done,
-            LayerState::Unavailable(LayerReason::ProjectFile),
-            not_this_kind,
-        ]
+    assert_eq!(analysis.layers[0], LayerState::Done);
+    assert!(
+        matches!(
+            &analysis.layers[1],
+            LayerState::Unavailable(LayerReason::ProjectFile(ProjectFileFault::File { .. }))
+        ),
+        "{:?}",
+        analysis.layers
     );
+    assert_eq!(analysis.layers[2], not_this_kind);
     assert!(analysis.findings.is_empty());
     scratch.finish();
 }

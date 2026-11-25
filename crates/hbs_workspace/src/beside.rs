@@ -1,6 +1,7 @@
 //! The files read beside a document (`hbs_workspace.md` 27.31 item 7; S2-CG plan OD-34 (a)):
-//! the files its imports reach, the chain of the context's DUT profile, the procedure file that
-//! profile names and the chains of the profiles its `duts` lines name. They are the saved bytes
+//! the files its imports reach, the chain of the context's DUT profile, the procedure files its
+//! layers name with the files their imports reach, the same of each profile its `duts` lines
+//! name, and whether such a profile's file is there (package FX-GEN-W). They are the saved bytes
 //! on disk, read when the workspace input generation changes and not on every keystroke: what
 //! was read is held for one input generation ([`Beside`]) and shared by the analyses and the
 //! completions of every open document. A keystroke parses and binds again from bytes held.
@@ -41,6 +42,10 @@ pub(crate) struct Read {
     /// The canonical path of a file read (`std::fs::canonicalize`), by which it is found among
     /// the open documents; `None` when it cannot be made.
     canonical: HashMap<PathBuf, Option<Arc<Path>>>,
+    /// Whether a file is at a path (`std::path::Path::try_exists`): `None` when that could not
+    /// be told. The profile a `duts` line names is missing when it is `Some(false)`
+    /// (`hbs_cli.md` 20.4 A8, judgment D-21).
+    there: HashMap<PathBuf, Option<bool>>,
 }
 
 impl Read {
@@ -49,6 +54,7 @@ impl Read {
             && self.chains.is_empty()
             && self.files.is_empty()
             && self.canonical.is_empty()
+            && self.there.is_empty()
     }
 
     fn extend(&mut self, other: Read) {
@@ -56,6 +62,7 @@ impl Read {
         self.chains.extend(other.chains);
         self.files.extend(other.files);
         self.canonical.extend(other.canonical);
+        self.there.extend(other.there);
     }
 }
 
@@ -227,6 +234,20 @@ impl<'b> Reader<'b> {
             &mut self.learned.canonical,
             path.to_path_buf(),
             || fs::canonicalize(path).ok().map(Arc::from),
+        )
+    }
+
+    /// Whether a file is at `path` (`std::path::Path::try_exists`); `None` when that could not
+    /// be told. A file substituted for this reader is there.
+    pub(crate) fn there(&mut self, path: &Path) -> Option<bool> {
+        if self.overlay_for(path).is_some() {
+            return Some(true);
+        }
+        answer(
+            &self.beside.read.there,
+            &mut self.learned.there,
+            path.to_path_buf(),
+            || path.try_exists().ok(),
         )
     }
 

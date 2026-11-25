@@ -275,6 +275,26 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 - 결과 패널에 포커스가 있을 때 디버그 명령(`디버그: 계속` 같은 것)이 기록을 걷는 일(5단계)은 그대로다.
 - 시험: `tests/fx_ui2d/palette.rs`. 등록한 명령의 수는 `scenario::commands`가 센다.
 
+#### 49.11.1.1 꾸러미 FX-RES: 결과 흐름의 명령과 [결과 보기] (판정 97, FR-UXB-33·34·35, FR-GAP-10 (1))
+
+FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_wave3.rs`)다. `lib.rs`가 이 꾸러미의 범위 밖이라 그 표는 `assembly_commands.rs`가 `#[path]`로 읽고 내보내지 않는다. 등록 차례는 `COMMANDS_WAVE2` 다음이다. 하는 일과 가용성은 49.11.1과 같이 결과 보기의 `perform`과 `action_reason`이다(계약 58의 FX-RES 절).
+
+| id | 제목 | 하는 일 |
+|---|---|---|
+| `hbstudio.results.start` | `결과: 기록 처음으로` / `Results: Go to start of record` | 기록 걷기의 [처음으로] |
+| `hbstudio.results.step_back` | `결과: 기록 걷기 한 걸음 뒤로` / `Results: Record walk Step Back` | [한 걸음 뒤로] |
+| `hbstudio.results.failures_only` | `결과: 실패만 보기 켜고 끄기` / `Results: Show failures only or all rows` | [실패만 보기]를 켜고 끈다 |
+| `hbstudio.results.previous_failure` | `결과: 이전 실패` / `Results: Previous failure` | [이전 실패] |
+| `hbstudio.results.next_failure` | `결과: 다음 실패` / `Results: Next failure` | [다음 실패] |
+| `hbstudio.results.export_junit` | `결과: 선택한 기록을 JUnit XML로 내보내기` / `Results: Export selected record as JUnit XML` | [JUnit XML로 내보내기] |
+| `hbstudio.results.export_csv` | `결과: 선택한 기록을 CSV로 내보내기` / `Results: Export selected record as CSV` | [CSV로 내보내기] |
+
+- `결과: 선택한 기록 삭제`(49.11.1)는 이력에 표시한 기록이 있으면 그 기록들을 지운다(계약 58의 FX-RES 절).
+- 거절 알림의 제목은 등록한 모든 표에서 찾는다(`command_titles`).
+- **내보내기의 경로 창(OD-7.1을 넓힘).** 결과 보기가 스스로 시스템 경로 창을 연다. 조립은 `ResultsView::set_path_guard`로 벤치 연결 여부(`Station`의 `bench.connection`)를 준다. 연결된 동안 결과 보기는 창을 열기 전에 49.13의 경로 창 경고와 같은 물음을 자기 물음(`RemovalPrompt`)으로 연다. 물음의 답은 지금처럼 결과 보기의 `removal_answer`로 간다.
+- **[결과 보기].** 실행 패널의 `ShowResults` 사건(계약 58)에 조립은 결과 패널을 포커스와 함께 앞으로 낸다(`assembly_run.rs`). 끝난 실행의 기록은 지금처럼 끝남 사건에 결과 보기에 실려 있다.
+- 시험: `tests/fx_res/mod.rs`(명령 일곱의 이유, 다음 실패, 실패만 보기, CSV 내보내기의 바이트, 영어 제목, [결과 보기]). 등록한 명령의 수는 `scenario::commands`가 센다(`+ 7`). 한 언어 장치의 `SYSTEM_TEXT`에 결과 보기의 경로 창 오류(gpui의 글) 셋을 더했다.
+
 ## 49.12 파일 찾기의 목록 (계획 7.4의 14)
 
 조립은 `ProjectSnapshot`의 세대마다 `Arc<[FinderItem]>` 하나를 배경 실행기에서 `ProjectSnapshot::files()`로 짓는다: id는 그 항목의 상대 경로(`ProjectEntry::path`, 세대 안에서 겹치지 않는다), `label`은 `name`, `detail`은 `folder`(빈 글이면 `None`). 어느 파일이 드는지는 정하지 않는다(`hbs_workspace.md` 27.4의 11). `Ctrl+P`(`FILE_FINDER`)가 그 목록을 준다. 훑는 동안(`Scanning`)은 `pending: true`이고 스냅샷이 오면 `set_finder_items`를 부른다(`FinderNotShown`이면 목록을 버린다). `Truncated`는 `incomplete`로 준다(글은 탐색의 `EXPLORER_TRUNCATED`). 고른 항목(`FinderEvent::Confirmed`)은 뿌리에 그 상대 경로를 이은 경로로 `Navigator::go_to(Start)`이고, 열린 파일이면 그 탭이 활성이 된다(49.4의 2).

@@ -17,10 +17,13 @@
 //! - `problems`: a build whose registry problems changed publishes a new value.
 //! - `unicode`: a document whose path is not Unicode and that imports binds by neither layer,
 //!   with the reason (package S2-RF-G, `hbs_workspace.md` 27.42 item 2).
+//! - `multi_profile`: the regression project of the generality review held to what `hbs check`
+//!   says of it (package FX-GEN-W, `hbs_workspace.md` 27.40.1).
 
 mod beside;
 mod complete;
 mod layers;
+mod multi_profile;
 mod packs;
 mod problems;
 mod toml;

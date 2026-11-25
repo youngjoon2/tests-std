@@ -68,6 +68,9 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 1 // The structural editor is available from all three editing views.
         + 3 // Switch test format, import test file and export test file (ADR 0038).
         + hbstudio::COMMANDS_WAVE2.len() // The ways FX-UI1b and FX-UI2d added (FR-GAP-17).
+        // The results flow's seven of FX-RES (the assembly's own table, `src/commands_wave3.rs`,
+        // which `lib.rs` does not export).
+        + 7
         + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");

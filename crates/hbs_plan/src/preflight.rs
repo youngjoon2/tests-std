@@ -17,8 +17,17 @@ use crate::plan::{Plan, PlanRole, RunnablePlan, SourceMap};
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum PreflightTarget<'a> {
-    /// The simulator, with the profile's simulation model when it has one.
+    /// The simulator, with the profile's simulation model when it has one. The host runs no
+    /// code command in this session.
     Simulated { model: Option<&'a SimModel> },
+    /// The simulator as [`PreflightTarget::Simulated`], and the code commands the host admitted
+    /// to run on the host in this session, as for a bench (FR judgment D-8): a code command
+    /// that declares `sim = "host_only"` runs in a simulated session, its device callbacks
+    /// reaching the twins.
+    SimulatedCommands {
+        model: Option<&'a SimModel>,
+        admitted: &'a [hbs_catalog::CommandId],
+    },
     /// A bench, as its file declares it. Nothing is opened (plan OD-36 (a)).
     Bench(&'a Bench),
     BenchCommands {
@@ -146,6 +155,12 @@ pub enum PreflightKind {
     /// have (in a start state, a rule's condition or a rule's effect). The world would not be
     /// built and the simulator would not serve (FR-VER-4). The subject is the role.
     ModelRoleUnknown,
+    /// Simulated target: the profile's simulation model gives a role's twin a name the twin of
+    /// the role's type does not have where the model uses it ([`model_name_refusals`]: the
+    /// input of a draw, a state variable of a start state, the reading and the field of a
+    /// rule's condition, the table of a `put`). The world would not be built (FX-MRG request
+    /// 2). The subject is `role.name`.
+    ModelNameUnknown,
 }
 
 impl PreflightKind {
@@ -173,6 +188,7 @@ impl PreflightKind {
             PreflightKind::CodeHostUnavailable => "code-host-unavailable",
             PreflightKind::TestNameAmbiguous => "test-name-ambiguous",
             PreflightKind::ModelRoleUnknown => "model-role-unknown",
+            PreflightKind::ModelNameUnknown => "model-name-unknown",
         }
     }
 }
@@ -192,7 +208,13 @@ impl PreflightKind {
 ///   read it. An event reading has no entry to need (its items come from the twin's and the
 ///   model's `emit`), and a derived reading is the engine's. A condition of the simulation
 ///   model that reads an event is `CannotSimulate` with `role.reading` (the world would
-///   refuse it, S2-C decisions 31 item 1). No model is the note `DutModelMissing`.
+///   refuse it, S2-C decisions 31 item 1). A name the model gives a twin that the twin does
+///   not have is `ModelNameUnknown` ([`model_name_refusals`]). No model is the note
+///   `DutModelMissing`.
+/// - A code command line (FR judgment D-8): on a simulated target, one whose declaration is not
+///   `sim = "host_only"` is `CannotSimulate`; a `host_only` one, as every code command on a
+///   bench, needs the host's admission (`SimulatedCommands`, `BenchCommands`), else
+///   `CodeHostUnavailable`.
 /// - A bench: every role has a wire to a device of the bench (`RoleNotWired`), whose driver a
 ///   selected pack declares and implements the role's type (`DriverTypeMismatch`), whose pack
 ///   is enabled (`DriverNotEnabled`) and whose groups cover the role's `needs`
@@ -213,11 +235,14 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
     let mut found = Found::default();
     let lines = Lines::of(plan.plan());
     match input.target {
-        PreflightTarget::Simulated { model } => {
+        PreflightTarget::Simulated { model } | PreflightTarget::SimulatedCommands { model, .. } => {
             simulated(plan.plan(), input, &lines, &mut found);
             match model {
                 Some(model) => {
-                    for refusal in model_refusals(input.dut, model) {
+                    for refusal in model_refusals(input.dut, model)
+                        .into_iter()
+                        .chain(model_name_refusals(input.dut, input.registry, model))
+                    {
                         found.refuse(refusal.kind, refusal.source, refusal.subject);
                     }
                     model_events(plan.plan(), input, model, &mut found);
@@ -234,12 +259,19 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         }
     }
     for (id, at) in &lines.codes {
+        let simulated = matches!(
+            input.target,
+            PreflightTarget::Simulated { .. } | PreflightTarget::SimulatedCommands { .. }
+        );
         let kind = match input.target {
-            PreflightTarget::Simulated { .. } => PreflightKind::CannotSimulate,
-            PreflightTarget::BenchCommands { admitted, .. } if admitted.contains(id) => continue,
-            PreflightTarget::Bench(_) | PreflightTarget::BenchCommands { .. } => {
-                PreflightKind::CodeHostUnavailable
+            _ if simulated && !host_only(input.registry, id) => PreflightKind::CannotSimulate,
+            PreflightTarget::SimulatedCommands { admitted, .. }
+            | PreflightTarget::BenchCommands { admitted, .. }
+                if admitted.contains(id) =>
+            {
+                continue;
             }
+            _ => PreflightKind::CodeHostUnavailable,
         };
         found.refuse(kind, Some(*at), id.as_text());
     }
@@ -253,6 +285,18 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         notes: found.notes,
         selected: selected_tests(plan.plan(), input.selection),
     }
+}
+
+/// Whether the registry declares the code command `id` with `sim = "host_only"`: it reaches a
+/// device only through host callbacks, so a simulated session runs it (FR judgment D-8, design
+/// 5).
+fn host_only(registry: &Registry, id: &hbs_catalog::CommandId) -> bool {
+    matches!(
+        registry.command(&id.name),
+        hbs_catalog::CommandLookup::Found(def)
+            if def.id == *id
+                && matches!(def.kind, hbs_catalog::CommandKind::Code { host_only: true, .. })
+    )
 }
 
 /// Code declarations used by this plan, once in source order. The host establishes
@@ -936,6 +980,118 @@ pub fn model_refusals(dut: &DutProfile, model: &SimModel) -> Vec<Refusal> {
                 kind: PreflightKind::ModelRoleUnknown,
                 source: None,
                 subject: role.as_str().to_owned(),
+            });
+        }
+    }
+    refusals
+}
+
+/// FX-MRG request 2 (FR judgment 96, section 9): each name the simulation model `model` gives a
+/// role's twin that the twin of the role's type does not have where the model uses it, as
+/// `ModelNameUnknown` without a line, its subject `role.name`, each once, in the order the model
+/// names them (its start states, then each rule's conditions and effects). The names are the
+/// ones the world looks up when it is built (`hbs_sim.md` 4.6, `UnknownName`):
+///
+/// - a value of a start state: a state variable of the twin (`[twin] state`);
+/// - a rule's condition: a reading the twin gives values of (a twin reading entry) and the
+///   field it reads (the reading's own name when it names none), a field of that reading the
+///   entry gives. A reading the type declares as an event is not looked at here: such a
+///   condition is `CannotSimulate` (`model_events`);
+/// - a draw: an input of the twin (`[twin] inputs`);
+/// - a `put`: a table of the twin.
+///
+/// A role the profile does not have is [`model_refusals`]'; a role whose type the registry does
+/// not have, or whose type has no twin, has nothing to look up here (preflight refuses the role
+/// when a line uses it). The kinds, units and values of the model are the world's to check.
+/// `preflight` gives the same refusals for a simulated target with that model; `hbs check`
+/// asks for them without a plan.
+pub fn model_name_refusals(
+    dut: &DutProfile,
+    registry: &Registry,
+    model: &SimModel,
+) -> Vec<Refusal> {
+    let twin_of = |role: &Name| {
+        let declared = dut.roles.iter().find(|declared| declared.name == *role)?;
+        let hbs_catalog::TypeLookup::Found(kind) = registry.lookup(&declared.type_name) else {
+            return None;
+        };
+        Some((kind, kind.twin.as_ref()?))
+    };
+    let mut named: Vec<(&Name, &Name)> = Vec::new();
+    for initial in &model.initial {
+        if let Some((_, twin)) = twin_of(&initial.role) {
+            for (name, _) in &initial.values {
+                if !twin.state.iter().any(|var| var.name == *name) {
+                    named.push((&initial.role, name));
+                }
+            }
+        }
+    }
+    for rule in &model.rules {
+        for condition in &rule.when {
+            let Operand::Reading {
+                role,
+                reading,
+                field,
+                ..
+            } = &condition.left
+            else {
+                continue;
+            };
+            let Some((kind, twin)) = twin_of(&role.value) else {
+                continue;
+            };
+            let event = kind
+                .reading(&reading.value)
+                .is_some_and(|declared| declared.class == ReadingClass::Event);
+            if event {
+                continue;
+            }
+            let Some(entry) = twin
+                .readings
+                .iter()
+                .find(|entry| entry.reading == reading.value)
+            else {
+                named.push((&role.value, &reading.value));
+                continue;
+            };
+            let field = field.as_ref().map_or(&reading.value, |field| &field.value);
+            let declared = kind
+                .reading(&reading.value)
+                .is_some_and(|declared| declared.fields.iter().any(|known| known.name == *field));
+            let given = entry.values.iter().any(|(known, _)| known == field);
+            if !(declared && given) {
+                named.push((&role.value, field));
+            }
+        }
+        for effect in &rule.effects {
+            let (role, name, known) = match effect {
+                hbs_bench::RuleEffect::Draw { role, input, .. } => (
+                    role,
+                    input,
+                    twin_of(role).map(|(_, twin)| twin.inputs.iter().any(|var| var.name == *input)),
+                ),
+                hbs_bench::RuleEffect::Put { role, table, .. } => (
+                    role,
+                    table,
+                    twin_of(role)
+                        .map(|(_, twin)| twin.tables.iter().any(|known| known.name == *table)),
+                ),
+                _ => continue,
+            };
+            if known == Some(false) {
+                named.push((role, name));
+            }
+        }
+    }
+    let mut refusals: Vec<Refusal> = Vec::new();
+    for (role, name) in named {
+        let subject = member(role, name);
+        if !refusals.iter().any(|refusal| refusal.subject == subject) {
+            refusals.push(Refusal {
+                kind: PreflightKind::ModelNameUnknown,
+                source: None,
+                subject,
             });
         }
     }

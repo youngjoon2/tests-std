@@ -29,6 +29,8 @@ mod exit;
 
 mod fx_gen;
 
+mod fx_eng3;
+
 mod export;
 mod fmt;
 mod fx_cli;

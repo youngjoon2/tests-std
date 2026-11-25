@@ -3,6 +3,7 @@
 //! class rules of levels and events, the test with its values, and the `within` lines with
 //! their judging lines and `let` lines.
 
+use hbs_catalog::extract::{NumberPattern, PATTERN, number_source};
 use hbs_catalog::{ReadingClass, ReadingField};
 use hbs_schema::{Name, Nanos, Spanned, Tolerance, Value, ValueType};
 use hbs_script::{
@@ -197,6 +198,9 @@ impl<'a> Binder<'a> {
         let owner = format!("{}.{}", role.kind.id.name.as_str(), declared.name.as_str());
         let (given, arguments_complete) =
             self.arguments(ctx, &owner, None, &written, &declared.params, token);
+        if declared.derived.is_some() && number_source(role.kind, declared).is_some() {
+            self.pattern_input(ctx, &given);
+        }
         if !(complete && arguments_complete) {
             return None;
         }
@@ -238,6 +242,27 @@ impl<'a> Binder<'a> {
             event,
             range: token,
         })
+    }
+
+    /// The `pattern` input of a derived reading the extractor reads
+    /// (`hbs_catalog::extract::number_source`): a value known when the plan is made (written, a
+    /// `$dut.` value, each value of a `for each`) that `NumberPattern::parse` takes, the function
+    /// the engine reads the reading's items with. `pattern-invalid` on the argument's value
+    /// otherwise (FX-ENG3, section 4.4.2). A pattern argument that did not bind has its own
+    /// finding.
+    fn pattern_input(&mut self, ctx: &Ctx, given: &[crate::action::Given<'_>]) {
+        let Some(pattern) = given.iter().find(|given| given.name.as_str() == PATTERN) else {
+            return;
+        };
+        let reads = |value: &Value| matches!(value, Value::Text(text) if NumberPattern::parse(text).is_ok());
+        let fits = match &pattern.bound.known {
+            Known::One(value) => reads(value),
+            Known::Each(values) => values.iter().all(|located| reads(&located.value)),
+            Known::Unknown => false,
+        };
+        if !fits {
+            self.report(ctx, PlanKind::PatternInvalid, pattern.bound.range);
+        }
     }
 
     /// Whether `source` can be read over time, as a line of a window, a `wait until` and a

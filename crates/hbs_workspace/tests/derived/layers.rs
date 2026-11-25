@@ -14,13 +14,13 @@ use hbs_plan::fixtures::{
     TEXT_PLAN_DEMO_FAN, TEXT_PLAN_EX_BOOT_ECU_A, TEXT_PLAN_EX_BOOT_ECU_B, TEXT_PLAN_S1_BOOT,
     TEXT_PLAN_S2_FLASH, TEXT_PLAN_S3_CYCLE, TEXT_PLAN_STREAM_FAULTS, TEXT_PLAN_SUITE, error_corpus,
 };
-use hbs_schema::{Diagnostic, Layer};
+use hbs_schema::{Diagnostic, Layer, Severity};
 use hbs_script::fixtures::{TEXT_ERRORS_BOOT, TEXT_ERRORS_CYCLE, token};
-use hbs_text::TextDocument;
+use hbs_text::{ByteRange, TextDocument};
 use hbs_workspace::{
     Analysis, AnalysisEvent, CheckLayer, DocumentAnalysis, Documents, FixState, Freshness,
-    LayerReason, LayerState, PackPlaceInputs, ProfileProblem, Project, Registries, ScanLimits,
-    WorkspaceContext, freshness,
+    LayerReason, LayerState, PackPlaceInputs, ProfileProblem, Project, ProjectFileFault,
+    ProjectFileProblem, Registries, ScanLimits, WorkspaceContext, freshness,
 };
 
 use super::{
@@ -42,6 +42,19 @@ fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
         )
     });
     diagnostics
+}
+
+/// The cause of a project file at `path` the TOML parser refused, as the registry supply found
+/// it (the scratch writes `schema = ` with no value): the error is the parser's own.
+fn not_toml(path: &std::path::Path) -> ProjectFileFault {
+    let error = match hbs_files::parse_toml(b"schema = \n") {
+        Err(error) => error,
+        Ok(_) => panic!("the parser takes `schema = `"),
+    };
+    ProjectFileFault::File {
+        path: Arc::from(path),
+        problem: ProjectFileProblem::NotToml(error),
+    }
 }
 
 /// The binding findings contract 25's hand-made corpus table gives for `file` with its profile
@@ -385,47 +398,70 @@ fn bench_reason_text(
     }
 }
 
-/// A profile a `duts` line names that is not beside the context's profile: the bench layer is
-/// `ProfileNotLoaded` with that name and the read error, and no finding about the user's test
-/// says the profile is unknown or unreadable (27.32 item 1). The files read so far are inputs.
+/// A profile a `duts` line names that is not beside the context's profile (judgment D-21,
+/// package FX-GEN-W): the bench layer runs, and the plan says `dut-profile-unknown` on that name
+/// with the profile's name, a warning; the files read are inputs. One that is there and cannot
+/// be read is `dut-profile-unreadable` with its cause. Before FX-GEN-W the whole layer was
+/// `ProfileNotLoaded` and no finding of the bench layer was there.
 #[gpui::test]
-fn a_listed_profile_that_is_missing_is_said_so(cx: &mut TestAppContext) {
+fn a_listed_profile_that_is_missing_or_unreadable_is_said_on_its_name(cx: &mut TestAppContext) {
     let scratch = Scratch::new("derived-listed-missing");
     let packs = product_place(&scratch);
     let example = example_project(&scratch);
-    let alone = scratch.write(
-        &["프로필 하나", "ecu_a.dut.toml"],
-        &bytes_of(&example.join("duts").join("ecu_a.dut.toml")),
+    let ecu_a = bytes_of(&example.join("duts").join("ecu_a.dut.toml"));
+    let alone = scratch.write(&["프로필 하나", "ecu_a.dut.toml"], &ecu_a);
+    let beside = scratch.write(&["프로필 둘", "ecu_a.dut.toml"], &ecu_a);
+    scratch.write(
+        &["프로필 둘", "ecu_b.dut.toml"],
+        b"schema = 1\nname = \"ecu_b\"\nextends = \"nowhere\"\n",
     );
     let services = Services::new(&packs, cx);
     cx.run_until_parked();
     set_profile(&services, Some(&alone), cx);
     let id = open(&services, &example.join("tests").join("boot.hbt"), cx);
-    let analysis = published(&services, id, cx);
-    let LayerState::Unavailable(LayerReason::ProfileNotLoaded {
-        name,
-        problem: ProfileProblem::Chain(ChainError::Input(InputError::Read { path, .. })),
-    }) = &analysis.layers[CheckLayer::Bench.index()]
-    else {
-        panic!("the listed profile not loaded: {:?}", analysis.layers);
+    let text = text_of(&services, id, cx);
+    let said = |analysis: &DocumentAnalysis| -> Vec<(&'static str, Severity, ByteRange)> {
+        analysis
+            .findings
+            .iter()
+            .filter(|finding| finding.diagnostic.kind.0.starts_with("dut-profile-"))
+            .map(|finding| {
+                assert_eq!(finding.layer, CheckLayer::Bench, "{finding:?}");
+                (
+                    finding.diagnostic.kind.0,
+                    finding.diagnostic.severity,
+                    finding.diagnostic.range,
+                )
+            })
+            .collect()
     };
-    assert_eq!(name.as_str(), "ecu_b");
-    assert_eq!(*path, alone.with_file_name("ecu_b.dut.toml"));
+    let analysis = published(&services, id, cx);
+    assert_eq!(analysis.layers, [const { LayerState::Done }; 3]);
+    assert!(analysis.plan.is_some());
     assert_eq!(
-        analysis.layers[CheckLayer::Registry.index()],
-        LayerState::Done
+        said(&analysis),
+        [(
+            "dut-profile-unknown",
+            Severity::Warning,
+            token(CASE, &text, 19, "ecu_b", 1)
+        )]
     );
-    for finding in analysis.findings.iter() {
-        assert!(
-            !matches!(
-                finding.diagnostic.kind.0,
-                "dut-profile-unknown" | "dut-profile-unreadable"
-            ),
-            "{finding:?}"
-        );
-    }
-    assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
-    assert_eq!(analysis.plan, None);
+    let english = hbs_schema::language::Language::English;
+    let message = |analysis: &DocumentAnalysis| {
+        analysis
+            .findings
+            .iter()
+            .find(|finding| finding.diagnostic.kind.0.starts_with("dut-profile-"))
+            .map(|finding| finding.diagnostic.message_in(english).to_owned())
+            .unwrap_or_default()
+    };
+    assert!(
+        message(&analysis).starts_with(
+            "DUT profile ecu_b: missing (there is no profile of this name). The test runs on the other profiles of this line."
+        ),
+        "{}",
+        message(&analysis)
+    );
     let read: Vec<_> = analysis
         .inputs
         .iter()
@@ -441,6 +477,23 @@ fn a_listed_profile_that_is_missing_is_said_so(cx: &mut TestAppContext) {
                 .join("power.hbt"),
             alone,
         ]
+    );
+    set_profile(&services, Some(&beside), cx);
+    let analysis = published(&services, id, cx);
+    assert_eq!(analysis.layers, [const { LayerState::Done }; 3]);
+    assert_eq!(
+        said(&analysis),
+        [(
+            "dut-profile-unreadable",
+            Severity::Warning,
+            token(CASE, &text, 19, "ecu_b", 1)
+        )]
+    );
+    let words = message(&analysis);
+    assert!(
+        words.starts_with("DUT profile ecu_b: could not read it: ")
+            && words.contains("nowhere.dut.toml"),
+        "{words}"
     );
     scratch.finish();
 }
@@ -465,11 +518,30 @@ fn a_project_file_that_cannot_be_used_binds_nothing(cx: &mut TestAppContext) {
     set_profile(&services, Some(&ecu_a), cx);
     let id = open(&services, &test, cx);
     let analysis = published(&services, id, cx);
-    let project_file = LayerState::Unavailable(LayerReason::ProjectFile);
+    let project_file = LayerState::Unavailable(LayerReason::ProjectFile(not_toml(
+        &scratch.root().join("프로젝트").join("hbstudio.toml"),
+    )));
     assert_eq!(
         analysis.layers,
         [LayerState::Done, project_file.clone(), project_file]
     );
+    // The cause is on screen with the reason, in both languages (FX-GEN-W; FX-UI1b request 2).
+    for language in [
+        hbs_schema::language::Language::Korean,
+        hbs_schema::language::Language::English,
+    ] {
+        let LayerState::Unavailable(reason) = &analysis.layers[CheckLayer::Registry.index()] else {
+            panic!("the registry layer did not run");
+        };
+        let text = hbs_workspace::layer_reason_with_cause_in(reason, language);
+        let (words, _) = text.split_once(" · ").unwrap_or_default();
+        assert_eq!(
+            words,
+            hbs_workspace::layer_reason_text_in(reason, language),
+            "{text}"
+        );
+        assert!(text.contains("hbstudio.toml: "), "{text}");
+    }
     assert_eq!(analysis.key.registry, None);
     assert!(
         analysis
@@ -540,13 +612,103 @@ fn a_first_build_with_a_project_file_problem_is_analysed_again(cx: &mut TestAppC
     let Some(last) = analysis.read_with(cx, |analysis, _| analysis.snapshot(id)) else {
         panic!("published");
     };
-    let project_file = LayerState::Unavailable(LayerReason::ProjectFile);
+    let project_file = LayerState::Unavailable(LayerReason::ProjectFile(not_toml(
+        &scratch.root().join("프로젝트").join("hbstudio.toml"),
+    )));
     assert_eq!(
         last.layers,
         [LayerState::Done, project_file.clone(), project_file]
     );
     assert_eq!(last.key.registry, None);
     scratch.finish();
+}
+
+/// The cause each kind of project file fault gives after the reason's words, in both languages
+/// (package FX-GEN-W, FX-UI1b request 2; `hbs_workspace.md` 27.40.1 item 5): the search's own
+/// words or the system's, the file's read error, its first error finding with its line and how
+/// many more. Catches: a fault shown without its cause, a cause in one language only, the
+/// words of another fault.
+#[test]
+fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
+    use hbs_files::FindProjectError;
+    use hbs_schema::language::Language;
+    let path = std::path::Path::new(r"C:\hbs-fixture\프로젝트\hbstudio.toml");
+    let findings = |text: &str, at: &str| {
+        let start = text.find(at).unwrap_or_else(|| panic!("{at} in {text}"));
+        let error = |message: &str| Diagnostic {
+            severity: Severity::Error,
+            layer: Layer::Structure,
+            kind: hbs_schema::DiagnosticKind("key-unknown"),
+            range: ByteRange {
+                start,
+                end: start + at.len(),
+            },
+            message: message.to_owned(),
+            translation: None,
+            data: hbs_schema::DiagnosticData::None,
+        };
+        hbs_workspace::FileFindings {
+            path: Arc::from(path),
+            diagnostics: Arc::from([error("first"), error("second")]),
+            text: Arc::from(text),
+        }
+    };
+    let cases = [
+        (
+            ProjectFileFault::Search(FindProjectError::NotAbsolute),
+            "The open folder's path is not absolute",
+            "연 폴더의 경로가 절대 경로가 아님",
+        ),
+        (
+            ProjectFileFault::Search(FindProjectError::ParentSegment),
+            "The open folder's path has a .. segment",
+            "연 폴더의 경로에 .. 조각이 있음",
+        ),
+        (
+            ProjectFileFault::Search(FindProjectError::Read {
+                path: std::path::PathBuf::from(r"C:\hbs-fixture"),
+                detail: "access denied".to_owned(),
+            }),
+            r"C:\hbs-fixture: access denied",
+            r"C:\hbs-fixture: access denied",
+        ),
+        (
+            ProjectFileFault::File {
+                path: Arc::from(path),
+                problem: ProjectFileProblem::Unreadable(hbs_workspace::IoFailure {
+                    kind: std::io::ErrorKind::PermissionDenied,
+                    os_code: Some(5),
+                    message: "access denied (os error 5)".to_owned(),
+                }),
+            },
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: access denied (os error 5)",
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: access denied (os error 5)",
+        ),
+        (
+            ProjectFileFault::File {
+                path: Arc::from(path),
+                problem: ProjectFileProblem::Decode(findings("schema = 1\nwhat = 2\n", "what")),
+            },
+            "hbstudio.toml:2: first and 1 more",
+            "hbstudio.toml:2: first 외 1건",
+        ),
+    ];
+    for (fault, english, korean) in cases {
+        let reason = LayerReason::ProjectFile(fault);
+        assert_eq!(
+            hbs_workspace::layer_reason_with_cause_in(&reason, Language::English),
+            format!("Problem with the project file · {english}")
+        );
+        assert_eq!(
+            hbs_workspace::layer_reason_with_cause_in(&reason, Language::Korean),
+            format!("프로젝트 파일에 문제가 있음 · {korean}")
+        );
+        // The short words stay without the cause.
+        assert_eq!(
+            hbs_workspace::layer_reason_text_in(&reason, Language::Korean),
+            "프로젝트 파일에 문제가 있음"
+        );
+    }
 }
 
 /// A context change makes the bench layer stale at once, and only it (27.31 item 6); the next

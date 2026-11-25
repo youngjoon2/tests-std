@@ -191,10 +191,8 @@ impl Run {
         owner: Owner,
         out: &mut Vec<crate::Effect>,
     ) -> Result<(), EngineError> {
-        if self.command.is_some() || cx.config.target != crate::RunTarget::Bench {
-            return Err(unexpected(
-                "the selected target cannot start an external command",
-            ));
+        if self.command.is_some() {
+            return Err(unexpected("an external command is already running"));
         }
         let CommandLookup::Found(def) = cx.registry.command(&call.id.name) else {
             return Err(unexpected("unresolved command declaration"));
@@ -202,7 +200,7 @@ impl Run {
         let (
             CommandKind::Code {
                 roles: formal_roles,
-                ..
+                host_only,
             },
             CommandOrigin::Pack(pack),
             Effects::Declared(effects),
@@ -210,6 +208,15 @@ impl Run {
         else {
             return Err(unexpected("command declaration changed"));
         };
+        // FR judgment D-8: a simulated run starts a code command that declares `host_only`;
+        // its device callbacks reach the twins through the guard like every call. Any other
+        // code command cannot be simulated (preflight refuses it before the engine is made).
+        let simulated = cx.config.target == crate::RunTarget::Simulated;
+        if simulated && !*host_only {
+            return Err(unexpected(
+                "the selected target cannot start an external command",
+            ));
+        }
         if &def.id != call.id
             || formal_roles.len() != call.roles.len()
             || !formal_roles.iter().all(|(name, ty)| {

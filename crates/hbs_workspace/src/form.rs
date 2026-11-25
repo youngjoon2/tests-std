@@ -92,12 +92,22 @@ pub(crate) struct FormSources {
     groups: Vec<(hbs_catalog::CommandId, usize)>,
     profile: Option<(hbs_bench::DutProfile, Option<usize>)>,
     listed: Vec<FormProfile>,
+    /// The farther layers' procedure files of the run's profile, as the bench layer gave them
+    /// (`hbs_plan::ProcedureLayers::run`, judgment D-22).
+    farther: Vec<usize>,
     registry: Arc<hbs_catalog::Registry>,
     units: Arc<hbs_schema::UnitTable>,
 }
 
+/// A profile a `duts` line names, as the bench layer gave it to the plan (judgments D-19,
+/// D-21, D-22).
 enum FormProfile {
-    Loaded(Box<hbs_bench::DutProfile>),
+    /// The profile, its nearest procedure file and its farther layers' procedure files.
+    Loaded {
+        profile: Box<hbs_bench::DutProfile>,
+        procedures: Option<usize>,
+        farther: Vec<usize>,
+    },
     Unavailable(hbs_schema::Name, String),
 }
 
@@ -111,6 +121,7 @@ struct FormFile {
 impl FormSources {
     pub(crate) fn capture(
         input: &hbs_plan::PlanInput<'_>,
+        layers: hbs_plan::ProcedureLayers<'_>,
         ready: &crate::RegistryReady,
         document: &Arc<hbs_text::TextDocument>,
         script: &Arc<hbs_script::Script>,
@@ -149,10 +160,17 @@ impl FormSources {
         let listed = input
             .listed
             .iter()
-            .map(|entry| match entry {
-                hbs_plan::Listed::Profile(dut) => {
-                    FormProfile::Loaded(Box::new(dut.profile.clone()))
-                }
+            .enumerate()
+            .map(|(at, entry)| match entry {
+                hbs_plan::Listed::Profile(dut) => FormProfile::Loaded {
+                    profile: Box::new(dut.profile.clone()),
+                    procedures: dut.procedures,
+                    farther: layers
+                        .listed
+                        .get(at)
+                        .map(|l| l.to_vec())
+                        .unwrap_or_default(),
+                },
                 hbs_plan::Listed::NotLoaded { name, reason } => {
                     FormProfile::Unavailable(name.clone(), reason.clone())
                 }
@@ -163,12 +181,17 @@ impl FormSources {
             groups: input.pack_groups.to_vec(),
             profile: input.dut.map(|dut| (dut.profile.clone(), dut.procedures)),
             listed,
+            farther: layers.run.to_vec(),
             registry: ready.snapshot().registry.clone(),
             units: Arc::new(input.registry.units().clone()),
         })
     }
 
-    fn with_plan_input<R>(&self, f: impl FnOnce(&hbs_plan::PlanInput<'_>) -> R) -> R {
+    /// The plan input the bench layer bound, with its farther layers' procedure files.
+    fn with_plan_input<R>(
+        &self,
+        f: impl FnOnce(&hbs_plan::PlanInput<'_>, hbs_plan::ProcedureLayers<'_>) -> R,
+    ) -> R {
         let files = self
             .files
             .iter()
@@ -183,9 +206,13 @@ impl FormSources {
             .listed
             .iter()
             .map(|entry| match entry {
-                FormProfile::Loaded(profile) => hbs_plan::Listed::Profile(hbs_plan::DutInput {
+                FormProfile::Loaded {
                     profile,
-                    procedures: None,
+                    procedures,
+                    ..
+                } => hbs_plan::Listed::Profile(hbs_plan::DutInput {
+                    profile,
+                    procedures: *procedures,
                 }),
                 FormProfile::Unavailable(name, reason) => hbs_plan::Listed::NotLoaded {
                     name: name.clone(),
@@ -193,6 +220,18 @@ impl FormSources {
                 },
             })
             .collect::<Vec<_>>();
+        let farther = self
+            .listed
+            .iter()
+            .map(|entry| match entry {
+                FormProfile::Loaded { farther, .. } => farther.as_slice(),
+                FormProfile::Unavailable(..) => &[],
+            })
+            .collect::<Vec<_>>();
+        let layers = hbs_plan::ProcedureLayers {
+            run: &self.farther,
+            listed: &farther,
+        };
         let input = hbs_plan::PlanInput {
             files: &files,
             pack_groups: &self.groups,
@@ -206,7 +245,7 @@ impl FormSources {
                 }),
             listed: &listed,
         };
-        f(&input)
+        f(&input, layers)
     }
     pub(crate) fn answer(
         &self,
@@ -214,7 +253,7 @@ impl FormSources {
         key: AnalysisKey,
         line: LineId,
     ) -> FormAnswer {
-        let value = self.with_plan_input(|input| hbs_plan::form(input, 0, line));
+        let value = self.with_plan_input(|input, _| hbs_plan::form(input, 0, line));
         let (help, help_error) = match &value {
             Ok(hbs_plan::FormAnswer::Resolved(form)) => match self.help(&form.command) {
                 Ok(help) => (Some(Arc::new(help)), None),

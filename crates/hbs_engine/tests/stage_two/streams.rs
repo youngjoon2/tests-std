@@ -1462,7 +1462,7 @@ fn a_message_of_a_refused_subscription_is_unexpected() {
 }
 
 /// The answer of this engine to a plan that observes the derived reading `reading` of `role`
-/// (decision 47's C8).
+/// whose declaration its extractor cannot read (decision 47's C8, FX-ENG3).
 fn not_run(role: &str, reading: &str) -> Result<(), EngineError> {
     Err(EngineError::Unsupported {
         role: name(role),
@@ -1471,39 +1471,66 @@ fn not_run(role: &str, reading: &str) -> Result<(), EngineError> {
     })
 }
 
-/// A derived reading (`console.number`) is not run (decision 47's C8): the description document
-/// does not define its extractor, so `Engine::new` refuses a plan that observes one wherever a
-/// line does (a window's `expect` and `never`, a `let` in a window, a `watch never`) with the
-/// branch that names the role and the reading, `Unsupported` with `DerivedReading`, and
-/// `roles_to_open` gives the same answer before anything is opened (section 3). `always` on an
-/// event reading is a form the design does not let a plan hold (E9): the planner refuses it on
-/// the line, one `always-on-event` on the source token (package S2-N9c, S2-C decisions 49
-/// item 1), so no runnable plan holds it and it never reaches `Engine::new`. Catches: a derived
-/// reading judged with an invented extractor, a derived reading answered as a mismatch of the
-/// declarations (the answer before the fix round, an "internal defect" in `hbs_cli.md` 8.4),
-/// the extractor's inputs held as filters, `always` on an event let through to the engine
-/// (whose E9 guard answers `ContextMismatch`, shown as an internal defect).
+/// The std registry with a console whose derived reading `number` declares a field and no
+/// extractor inputs: a hand-made type, not one `decode_type` gives. The extractor cannot read
+/// it (`hbs_catalog::extract::number_source`).
+pub fn console_with_a_number_field() -> Registry {
+    let product = std_registry();
+    let mut types = product.types().to_vec();
+    let Some(number) = types
+        .iter_mut()
+        .filter(|kind| kind.id.name.as_str() == "console")
+        .flat_map(|kind| kind.readings.iter_mut())
+        .find(|reading| reading.derived.is_some())
+    else {
+        panic!("the std console has no derived reading");
+    };
+    number.params.clear();
+    number.fields = vec![ReadingField {
+        name: number.name.clone(),
+        value_type: ValueType::Text,
+        unit: None,
+        limit: None,
+        not_known: Vec::new(),
+    }];
+    match Registry::new(types, product.units().clone()) {
+        Ok(registry) => registry,
+        Err(error) => panic!("the std types with a changed console: {error:?}"),
+    }
+}
+
+/// A derived reading (`console.number`) fits wherever a line observes it (a window's `expect`
+/// and `never`, a `let` in a window, a `watch never`): its extractor's inputs are not filters,
+/// and the engine reads it (FX-ENG3, FR-ALL-07; the cases of `fx_eng3` judge it). `Engine::new`
+/// and `roles_to_open` take the plan. `always` on an event reading is a form the design does
+/// not let a plan hold (E9): the planner refuses it on the line, one `always-on-event` on the
+/// source token (package S2-N9c, S2-C decisions 49 item 1), so no runnable plan holds it and it
+/// never reaches `Engine::new`. Catches: a derived reading refused as this engine's limit (the
+/// answer before FX-ENG3), the extractor's inputs held as filters (a mismatch of the
+/// declarations), `always` on an event let through to the engine (whose E9 guard answers
+/// `ContextMismatch`, shown as an internal defect).
 #[test]
-fn a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner() {
+fn a_derived_reading_fits_and_always_on_an_event_is_refused_by_the_planner() {
     let registry = std_registry();
-    let watched = "uses console uart\n\ntest Stream\n  watch never uart.number pattern=\"V=*\" unit=V > 20 V\n  uart.send_line text=\"go\"\n".to_owned();
+    let watched = "uses console uart
+
+test Stream
+  watch never uart.number pattern=\"V={}\" unit=V > 20 V
+  uart.send_line text=\"go\"
+"
+    .to_owned();
     for text in [
-        expect_within("1 s", "expect uart.number pattern=\"V=*\" unit=V > 1 V"),
-        expect_within("1 s", "never uart.number pattern=\"V=*\" unit=V > 20 V"),
-        expect_within("1 s", "let level = uart.number pattern=\"V=*\" unit=V"),
+        expect_within("1 s", "expect uart.number pattern=\"V={}\" unit=V > 1 V"),
+        expect_within("1 s", "never uart.number pattern=\"V={}\" unit=V > 20 V"),
+        expect_within("1 s", "let level = uart.number pattern=\"V={}\" unit=V"),
         watched,
     ] {
         let plan = runnable(&[&text], &registry, &dut_ecu_a());
-        assert_eq!(
-            roles_to_open(&plan, &registry, &dut_ecu_a()).map(|_| ()),
-            not_run("uart", "number"),
+        assert!(
+            roles_to_open(&plan, &registry, &dut_ecu_a()).is_ok(),
             "{text}"
         );
-        assert_eq!(
-            answer(plan, std_registry(), dut_ecu_a()),
-            not_run("uart", "number"),
-            "{text}"
-        );
+        assert_eq!(answer(plan, std_registry(), dut_ecu_a()), Ok(()), "{text}");
     }
     let always = expect_within("1 s", "always uart.line contains \"OK\"");
     let Some(line) = always.find("always uart.line") else {
@@ -1538,38 +1565,21 @@ fn a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner
     assert!(plan.into_runnable().is_err());
 }
 
-/// A derived reading is not run even when the type the engine is given declares it with a field
-/// and without extractor inputs (a hand-made type, not one `decode_type` gives): the engine has
-/// no extractor, so it reads no derived reading whatever its declaration holds (decision 47's
-/// C8). Catches: a fit that lets a derived reading through as an event reading when its
-/// declaration happens to name a field, so that the run would judge items no extractor
-/// computed.
+/// A derived reading whose declaration the extractor cannot read is not run: the type the
+/// engine is given declares it with a field and without extractor inputs (a hand-made type, not
+/// one `decode_type` gives), so `Engine::new` answers `Unsupported` with `DerivedReading` and
+/// `roles_to_open` the same (decision 47's C8, FX-ENG3). Catches: a fit that lets such a
+/// reading through as an event reading because its declaration happens to name a field, so
+/// that the run would judge items no extractor computed.
 #[test]
 fn a_derived_reading_with_a_field_is_not_run_either() {
-    let product = std_registry();
-    let mut types = product.types().to_vec();
-    let Some(number) = types
-        .iter_mut()
-        .filter(|kind| kind.id.name.as_str() == "console")
-        .flat_map(|kind| kind.readings.iter_mut())
-        .find(|reading| reading.derived.is_some())
-    else {
-        panic!("the std console has no derived reading");
-    };
-    number.params.clear();
-    number.fields = vec![ReadingField {
-        name: number.name.clone(),
-        value_type: ValueType::Text,
-        unit: None,
-        limit: None,
-        not_known: Vec::new(),
-    }];
-    let registry = match Registry::new(types, product.units().clone()) {
-        Ok(registry) => registry,
-        Err(error) => panic!("the std types with a changed console: {error:?}"),
-    };
+    let registry = console_with_a_number_field();
     let text = expect_within("1 s", "expect uart.number contains \"V\"");
     let plan = runnable(&[&text], &registry, &dut_ecu_a());
+    assert_eq!(
+        roles_to_open(&plan, &registry, &dut_ecu_a()).map(|_| ()),
+        not_run("uart", "number")
+    );
     assert_eq!(
         answer(plan, registry, dut_ecu_a()),
         not_run("uart", "number")
@@ -1577,24 +1587,33 @@ fn a_derived_reading_with_a_field_is_not_run_either() {
 }
 
 /// The limit of this engine comes after the fit (section 3): a plan that observes a derived
-/// reading and does not fit the declarations at another role is answered with that mismatch,
-/// so the words say what is wrong first. Catches: the derived reading looked at before the
-/// fit, so that a plan built against other declarations is answered as this engine's limit.
+/// reading the extractor cannot read and does not fit the declarations at another role is
+/// answered with that mismatch, so the words say what is wrong first. Catches: the derived
+/// reading looked at before the fit, so that a plan built against other declarations is
+/// answered as this engine's limit.
 #[test]
 fn a_derived_reading_is_answered_after_the_fit() {
-    let registry = std_registry();
-    let text = "uses supply main\nuses console uart\n\ntest Stream\n  main.on\n  uart.send_line text=\"go\"\n    within 1 s\n      expect uart.number pattern=\"V=*\" unit=V > 1 V\n";
+    let registry = console_with_a_number_field();
+    let text = "uses supply main
+uses console uart
+
+test Stream
+  main.on
+  uart.send_line text=\"go\"
+    within 1 s
+      expect uart.number contains \"V\"
+";
     let plan = runnable(&[text], &registry, &dut_ecu_a());
     let mut without_main = dut_ecu_a();
     without_main
         .roles
         .retain(|role| role.name.as_str() != "main");
     assert_eq!(
-        answer(plan.clone(), std_registry(), without_main),
+        answer(plan.clone(), registry.clone(), without_main),
         Err(EngineError::ContextMismatch { role: name("main") })
     );
     assert_eq!(
-        answer(plan, std_registry(), dut_ecu_a()),
+        answer(plan, registry, dut_ecu_a()),
         not_run("uart", "number")
     );
 }

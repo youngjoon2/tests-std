@@ -66,6 +66,35 @@ RunRequest의 대상은 시뮬레이션이거나 엔진이 발급한 벤치 세�
 
 기록을 격리한 뒤 정리가 중단되면 모델은 원래 선택의 파일 식별 목록을 보존한다. 이력을 다시 읽어도 해당 행에는 중단 원인과 격리 경로가 보인다. 같은 행에서 다시 확인하면 남은 구성원의 정체를 대조한 뒤 정리를 마친다. 이 선택은 모델 세션 동안 유지된다.
 
+#### FX-RES · 결과 흐름의 모델 몫 (판정 97)
+
+```rust
+pub struct SelectedRemovals { pub chosen: Vec<SelectedRemoval>, pub excluded: Vec<(Arc<Path>, RunError)> }   // Debug, Default
+impl Runs {
+    pub fn select_removals(&self, folders: &[Arc<Path>], cx: &Context<Self>) -> Task<SelectedRemovals>;
+    pub fn confirm_removals(&mut self, chosen: Vec<SelectedRemoval>, cx: &mut Context<Self>) -> Result<(), RunError>;
+    pub fn export_record(&self, folder: Arc<Path>, results: Arc<RunResults>, format: ExportFormat,
+        path: Arc<Path>, replace: Option<ExportVersion>, cx: &Context<Self>) -> Task<Result<(), ExportFailure>>;
+}
+// RunsEvent::RemovalsFinished { results: Arc<[(Arc<Path>, Result<(), RunError>)]> }
+impl RunResults { pub fn export(&self, format: ExportFormat) -> Result<String, ExportFailure>; }
+pub enum ExportFailure { Exists { path, version: ExportVersion }, InsideRecord { path, folder },
+    Input { digest: Digest, cause: Option<ResultsError> }, Bytes(hbs_record::ExportError),
+    Write { path, step: ExportStep, detail: String, leftover: Option<(PathBuf, String)> } }   // message_in(Language)
+pub use hbs_record::ExportFormat; pub use hbs_run_store::{ExportStep, ExportVersion};
+pub struct VerdictCount { pub kind: VerdictKind, pub word: String, pub count: usize }
+pub fn verdict_counts_in(lang: Language, result: &RunResult) -> Vec<VerdictCount>;
+pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String;
+// debug: RecordedWalk::index, to_start, step_back; RecordedLimit::Start
+```
+
+- **여러 기록 지우기(판정 97 4).** `select_removals`는 폴더마다 `select_removal`과 같이 확인한다: 지울 수 없는 기록(진행 중인 실행 기록, 실행 기록으로 나열되지 않은 폴더, 현재 이력에 없는 기록, 목록을 읽은 뒤 바뀐 기록, 저장소가 검사하지 못한 기록)은 그 이유와 함께 `excluded`, 나머지는 `chosen`이다. 기록 폴더 하나는 한 번 나열한다. 쓰기는 없다. `confirm_removals`는 고른 기록을 배경에서 하나씩 `confirm_removal`처럼 지운다. 이력이 바뀐 뒤의 선택이나 그 사이 지울 수 없게 된 기록은 지우지 않고 그 이유가 그 기록의 답이다. 답은 `RunsEvent::RemovalsFinished` 한 번이고 고른 차례다. 이력은 한 번 다시 읽는다. 다른 삭제가 진행 중이면 거절한다. 지우는 것은 실행 폴더뿐이다(저장소의 정리, 5단계 절).
+- **내보내기(판정 97 2, FR-UXB-34).** `RunResults::export`는 `hbs_record::export`를 그 기록의 머리·접기와 읽을 때 다이제스트를 확인한 입력 사본으로 부른다. 그래서 `hbs export <그 기록의 폴더>`와 같은 바이트다. 기록에 사본이 없거나 읽지 못한 입력은 `ExportFailure::Input`(다이제스트와 원인)이다. `export_record`는 배경에서 그 바이트를 짓고 저장소의 `write_export`(`hbs_run_store.md` 2.1절)로 쓴다. `replace`가 없으면 자리에 있는 파일을 건드리지 않고 `Exists`(그 판)이고, 그 판을 주면 그 파일만 바꾼다. 실행 폴더 안의 자리는 아무것도 짓기 전에 `InsideRecord`다. `message_in`은 경로와 원인(단계와 시스템의 글, 남은 임시 파일)을 두 언어로 말한다.
+- **판정 요약(판정 97 1, FR-UXB-33).** `verdict_counts_in`은 들어간 테스트마다 판정과 이유(정지가 끊은 테스트는 `aborted_by_stop_in`), 정지로 돌지 않은 선택 테스트마다 `not_run_verdict_in`의 낱말을 센다. 차례는 ux 3절 판정 축이고 같은 판정의 이유들은 처음 나온 차례다. 테스트가 없으면 빈 목록이다(0을 짓지 않는다). `verdict_text_in`은 판정과 이유의 화면 낱말이다(`hbs run`의 결과 줄, 결과 보기의 행과 같은 글). 이 판이 낱말을 모르는 이유는 `이 버전이 모르는 값 <철자>`다.
+- **기록 걷기의 뒤로(판정 97 5, FR-UXB-35).** `step_back`은 기록 처음부터 Step In이 서는 자리들 가운데 지금 자리 바로 앞으로 간다(Step In은 경계가 아니고 다른 줄인 첫 자리나 끝에 선다). 그래서 Step In 뒤의 한 걸음 뒤로는 떠난 자리이고 그 자리의 값(프레임, 시각, 시계)은 기록에서 읽은 그대로다. 한 줄의 자리들 가운데서는 그 줄이 시작한 자리로 간다. `to_start`는 첫 자리다. 처음에서는 둘 다 `RecordedLimit::Start`다. 기록을 읽을 뿐 엔진이나 장비에 아무것도 보내지 않는다. `index()`는 지금 자리의 번호다.
+- **손 기록(`fixtures`).** `FIRST_STOP_RECORD`(판 2)는 FX-STOP의 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`로 내보내지는 기록이다: 첫 정지가 `fixtures/s7/stop/two.hbt`의 3행 테스트를 판정 줄 전에 끊었고 14행 테스트는 돌지 않았다. 입력 경로가 절대 경로라 내보내기는 다이제스트로 부른다. `FIRST_STOP_INPUT`과 `FIRST_STOP_INPUT_NAME`은 그 입력과 사본의 이름이다. `finished(folder, results)`는 스스로 끝난 실행의 스냅샷이다.
+- 시험: `tests/results/fx_res.rs`.
+
 ## 6단계의 다음 실행 확인 (계약 36)
 
 사람이 수락한 통전 추가·최고 설정 증가의 문서와 변경 줄을 실행 설정에 전달한다. 해당 변경을 사용하는 다음 실행은 줄 목록을 한 번 보여 주고 확인한 뒤 시작한다. 취소·거절·다른 문서 또는 다시 바뀐 입력에는 그 확인의 효력이 없다. 시뮬레이션과 벤치 모두 사용자가 선택한 기존 실행 진입점을 거친다. 벤치의 신원·무장과 장비 가드는 별도의 확인이다.
