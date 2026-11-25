@@ -172,6 +172,14 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
                 s.status.contains("EXAMPLE0001")
                     && s.status.contains("USB 시리얼 주소 · 실장비 미검증")
             );
+            // The clues the system did not give are unknown, not absent (FR-UXB-22).
+            assert!(
+                s.status.contains(
+                    "제조사 알 수 없음 · 모델 알 수 없음 · 시리얼 EXAMPLE0001 · 위치 알 수 없음"
+                ),
+                "{}",
+                s.status
+            );
             for (key, value) in [
                 (Field::Dut, "board"),
                 (Field::Bench, "desk"),

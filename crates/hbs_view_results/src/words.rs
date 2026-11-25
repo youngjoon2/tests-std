@@ -30,10 +30,53 @@ pub(crate) fn verdict(lang: hbs_ui::UiLanguage, v: Verdict) -> (String, Icon) {
             Icon::Info,
         ),
     };
+    // The reason in the screen's words, as `hbs run` writes it (FR-UXB-11); the English form
+    // keeps a space before the parenthesis (ux.md 3, the verdict axis).
     (
-        v.reason()
-            .map_or_else(|| word.to_owned(), |reason| format!("{word}({reason})")),
+        verdict_reason(lang, v).map_or_else(
+            || word.to_owned(),
+            |reason| hbs_ui::ui_format!(lang, "{word} ({reason})", "{word}({reason})"),
+        ),
         icon,
+    )
+}
+/// The words of a verdict's reason, the same as `hbs run`'s result lines (`hbs_cli.md` 7.2). A
+/// reason this version has no words for keeps its record spelling, marked unknown.
+fn verdict_reason(lang: hbs_ui::UiLanguage, v: Verdict) -> Option<String> {
+    use hbs_schema::{InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S};
+    let word = match v {
+        Verdict::Inconclusive(r) => match r {
+            I::PausedInWindow => lang.label("Paused within window", "창 안에서 일시 정지"),
+            I::NoSample => lang.label("No samples", "표본 없음"),
+            I::EdgeStraddle => lang.label("Straddled boundary", "가장자리에 걸침"),
+            I::ObservationGap => lang.label("Observation gap", "관측 공백"),
+            I::TooFewSamples => lang.label("Insufficient samples", "표본 부족"),
+            I::WeakOrigin => lang.label("Weak evidence", "약한 근거"),
+            other => return Some(unknown_reason(lang, other.as_str())),
+        },
+        Verdict::NotEvaluated(r) => match r {
+            N::EarlierFailure => lang.label("Previous failure", "앞의 실패"),
+            N::EarlierError => lang.label("Previous error", "앞의 오류"),
+            other => return Some(unknown_reason(lang, other.as_str())),
+        },
+        Verdict::Skipped(r) => match r {
+            S::NotApplicable => lang.label("Not applicable", "해당 없음"),
+            S::FeatureMissing => lang.label("Required feature missing", "필요한 기능 없음"),
+            other => return Some(unknown_reason(lang, other.as_str())),
+        },
+        Verdict::Pass
+        | Verdict::Fail
+        | Verdict::Error
+        | Verdict::Aborted
+        | Verdict::NoVerdict => return None,
+    };
+    Some(word.to_owned())
+}
+fn unknown_reason(lang: hbs_ui::UiLanguage, spelling: &str) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Value unknown to this version {spelling}",
+        "이 버전이 모르는 값 {spelling}"
     )
 }
 pub(crate) fn source(lang: hbs_ui::UiLanguage, s: Source) -> &'static str {
@@ -165,33 +208,30 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
         .clock
         .map(|v| clock(lang, v))
         .unwrap_or(lang.label("Unknown clock", "시계 알 수 없음"));
+    // Times read in their largest unit, exactly, with the clock beside them (FR-UXB-26).
     if let Some(w) = j.window {
         parts.push(hbs_ui::ui_format!(
             lang,
-            "Record · Window {}..{} ns · {clock}",
-            "기록 · 창 {}..{} ns · {clock}",
-            w.start.0,
-            w.end.0
+            "Record · Window {} · {clock}",
+            "기록 · 창 {} · {clock}",
+            span_text(lang, Some(w.start.0), w.end.0)
         ));
     }
     if let Some(t) = j.evidence {
         parts.push(hbs_ui::ui_format!(
             lang,
-            "Measured · {}..{} ns · {clock}",
-            "측정 · {}..{} ns · {clock}",
-            t.earliest
-                .map(|v| v.0.to_string())
-                .as_deref()
-                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())),
-            t.latest.0
+            "Measured · {} · {clock}",
+            "측정 · {} · {clock}",
+            span_text(lang, t.earliest.map(|v| v.0), t.latest.0)
         ));
     }
     parts.push(hbs_ui::ui_format!(lang, "Samples {}", "표본 {}", j.samples));
     parts.push(match j.gap {
         Some(v) => hbs_ui::ui_format!(
             lang,
-            "Record · Longest gap {v} ns · {clock}",
-            "기록 · 가장 긴 간격 {v} ns · {clock}"
+            "Record · Longest gap {} · {clock}",
+            "기록 · 가장 긴 간격 {} · {clock}",
+            nanos_text(v)
         ),
         None => lang
             .label("Longest gap unknown", "가장 긴 간격 알 수 없음")
@@ -200,16 +240,17 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
     if let Some(v) = j.hold {
         parts.push(hbs_ui::ui_format!(
             lang,
-            "Record · Hold {v} ns · {clock}",
-            "기록 · 유지 {v} ns · {clock}"
+            "Record · Hold {} · {clock}",
+            "기록 · 유지 {} · {clock}",
+            nanos_text(v)
         ));
     }
     if let Some(v) = j.through {
         parts.push(hbs_ui::ui_format!(
             lang,
-            "Record · Barrier {} ns · {clock}",
-            "기록 · 장벽 {} ns · {clock}",
-            v.0
+            "Record · Barrier {} · {clock}",
+            "기록 · 장벽 {} · {clock}",
+            nanos_text(v.0)
         ));
     }
     for n in &j.notes {
@@ -222,6 +263,31 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
         });
     }
     parts.join(" · ")
+}
+/// A recorded count of nanoseconds in its largest unit, exact (FR-UXB-26).
+pub(crate) fn nanos_text(nanos: u64) -> String {
+    hbs_runs::time_text::nanos_text(nanos)
+}
+/// A recorded span `from..to`, both ends in the unit of the later one. An unknown start is
+/// `알 수 없음`, not zero.
+pub(crate) fn span_text(lang: hbs_ui::UiLanguage, from: Option<u64>, to: u64) -> String {
+    use hbs_runs::time_text::{number_in, unit_for};
+    let unit = unit_for(to.max(from.unwrap_or(0)));
+    let start = from.map_or_else(
+        || {
+            hbs_schema::language::StatusWord::Unknown
+                .label_with(lang.labels())
+                .to_owned()
+        },
+        |n| number_in(n, unit),
+    );
+    format!("{start}..{} {}", number_in(to, unit), unit.symbol)
+}
+/// Where a recorded line is: the file that holds it and its line (FR-UXB-26). A file the
+/// record does not settle is said to be unknown.
+pub(crate) fn line_place(lang: hbs_ui::UiLanguage, file: Option<&str>, line: u32) -> String {
+    let file = file.unwrap_or(lang.label("File unknown", "파일 알 수 없음"));
+    hbs_ui::ui_format!(lang, "{file} · Line {line}", "{file} · 줄 {line}")
 }
 pub(crate) fn link(lang: hbs_ui::UiLanguage, l: &LinkState) -> String {
     match l {
@@ -288,13 +354,13 @@ pub(crate) fn manual(
     );
     hbs_ui::ui_format!(
         lang,
-        "Record · event {n} · {} · {kind} {}.{}({args}) · {outcome} · {pos} · {} clock {} ns",
-        "기록 · 사건 {n} · {} · {kind} {}.{}({args}) · {outcome} · {pos} · {} 시계 {} ns",
+        "Record · event {n} · {} · {kind} {}.{}({args}) · {outcome} · {pos} · {} clock {}",
+        "기록 · 사건 {n} · {} · {kind} {}.{}({args}) · {outcome} · {pos} · {} 시계 {}",
         source(lang, src),
         m.role.as_str(),
         name.as_str(),
         clock(lang, m.clock),
-        m.at.0
+        nanos_text(m.at.0)
     )
 }
 
@@ -667,3 +733,7 @@ pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/results/words.rs"]
+mod tests;

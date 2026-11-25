@@ -4,6 +4,7 @@ pub mod debug;
 mod load;
 mod removal;
 pub mod reviewed_input;
+pub mod time_text;
 pub use removal::SelectedRemoval;
 mod result;
 pub use result::*;

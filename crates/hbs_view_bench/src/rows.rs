@@ -105,17 +105,26 @@ impl Rows {
         } else {
             format!("{} · {}", c.endpoint, c.channel)
         };
+        // The row's icon is its end state's (FR-UXB-10): the words in the detail are not the
+        // only sign of a channel that is not confirmed safe. A channel no device row holds is
+        // at least a warning.
+        let severity = match &c.outcome {
+            Some(hbs_station::Known::Known(outcome)) => hbs_station::channel_severity(outcome),
+            Some(hbs_station::Known::Unrecognized(_)) | None => hbs_station::Severity::Warning,
+        };
+        let severity = match (parent, severity) {
+            (None, hbs_station::Severity::Info | hbs_station::Severity::Success) => {
+                hbs_station::Severity::Warning
+            }
+            (_, severity) => severity,
+        };
         self.push(
             parent,
             id(&["channel", connection, &c.device, &c.endpoint, &c.channel]),
             &label,
             detail,
             None,
-            if parent.is_some() {
-                Icon::Link
-            } else {
-                Icon::Warning
-            },
+            super::severity_style(severity).0,
         );
     }
     pub(super) fn prepare(
@@ -301,5 +310,62 @@ mod tests {
         assert_eq!(folded.row(3).unwrap().expanded, Some(false));
         assert_eq!(folded.row(4).unwrap().label.as_ref(), "spare · aux · 3");
         assert_eq!(folded.len(), 5);
+    }
+
+    /// Catches a channel row whose icon says nothing of its end state (FR-UXB-10: a `Link`
+    /// icon on `안전 미확인` and `확인됨` alike).
+    #[test]
+    fn a_channel_row_has_the_icon_of_its_end_state() {
+        let device = BenchDevice {
+            device: "bridge".into(),
+            connection: "bus".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Matched),
+            unreadable_protection: None,
+            unverified_safety: None,
+            evidence: vec![],
+        };
+        let channel = |n: &str, outcome| BenchChannel {
+            device: "bridge".into(),
+            endpoint: "port".into(),
+            channel: n.into(),
+            role: None,
+            outcome,
+            detail: None,
+        };
+        let report = BenchObservation {
+            idle_time: None,
+            session: 8,
+            revision: None,
+            closed: false,
+            state: Known::Known(BenchPhase::Disarmed),
+            fingerprint: None,
+            channels: vec![
+                channel("1", Some(Known::Known(ChannelOutcome::Confirmed))),
+                channel("2", Some(Known::Known(ChannelOutcome::Commanded))),
+                channel("3", Some(Known::Known(ChannelOutcome::Failed))),
+                channel("4", Some(Known::Known(ChannelOutcome::Unknown))),
+                channel("5", None),
+                channel("6", Some(Known::Unrecognized("future".into()))),
+            ],
+            devices: vec![device],
+            permit: None,
+            evidence: vec![],
+            detail: None,
+        };
+        let rows = Rows::prepare(hbs_ui::UiLanguage::Korean, Some(&report), &HashSet::new());
+        let icons: Vec<_> = rows.items[2..].iter().map(|(r, _)| r.icon).collect();
+        assert_eq!(
+            icons,
+            [
+                Icon::Success,
+                Icon::Warning,
+                Icon::Error,
+                Icon::Warning,
+                Icon::Warning,
+                Icon::Warning
+            ]
+            .map(Some)
+        );
     }
 }

@@ -23,6 +23,8 @@ pub(crate) struct Item {
     pub detail: Option<gpui::SharedString>,
     pub icon: Icon,
     pub result: Option<usize>,
+    /// The cause row ([`crate::ShownRecord::causes`]) this item draws.
+    pub cause: Option<usize>,
 }
 impl Item {
     pub fn new(text: impl Into<gpui::SharedString>, icon: Icon) -> Self {
@@ -31,8 +33,15 @@ impl Item {
             detail: None,
             icon,
             result: None,
+            cause: None,
         }
     }
+}
+/// The row a line request is for: a result row or a cause row, by its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RowRef {
+    Result(usize),
+    Cause(usize),
 }
 #[derive(Clone, Default)]
 pub(crate) struct Items {
@@ -48,11 +57,25 @@ impl TreeSource for Items {
     fn row(&self, i: usize) -> Option<TreeRow> {
         let lang = self.language;
         let item = self.items.get(i)?;
-        let detail = match item.result.and_then(|n| self.shown.as_ref()?.rows.get(n)) {
-            Some(row) => {
-                Some(format!("{} · {}", row.step.line, words::link(lang, &row.link)).into())
-            }
-            None => item.detail.clone(),
+        // The file and the line of the row, then its link to the open document (FR-UXB-26).
+        let place = |file: &Option<Arc<str>>, line: u32, link: &LinkState| {
+            Some(
+                format!(
+                    "{} · {}",
+                    words::line_place(lang, file.as_deref(), line),
+                    words::link(lang, link)
+                )
+                .into(),
+            )
+        };
+        let shown = self.shown.as_ref();
+        let detail = match (
+            item.result.and_then(|n| shown?.rows.get(n)),
+            item.cause.and_then(|n| shown?.causes.get(n)),
+        ) {
+            (Some(row), _) => place(&row.file, row.step.line, &row.link),
+            (None, Some(cause)) => place(&cause.file, cause.step.line, &cause.link),
+            (None, None) => item.detail.clone(),
         };
         Some(TreeRow {
             id: format!("{}:{i}", self.generation).into(),
@@ -85,6 +108,15 @@ pub(crate) fn input_path<'a>(results: &'a RunResults, digest: &Digest) -> Option
     inputs
         .all(|i| i.path == first.path)
         .then(|| Path::new(&first.path))
+}
+/// The file name of the recorded input `digest`, when the record settles its path.
+pub(crate) fn file_name(results: &RunResults, digest: &Digest) -> Option<Arc<str>> {
+    let path = input_path(results, digest)?;
+    Some(
+        path.file_name()
+            .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+            .into(),
+    )
 }
 struct Builder<'a> {
     lang: hbs_ui::UiLanguage,
@@ -138,6 +170,7 @@ impl Builder<'_> {
             iterations: Arc::from(iterations),
             evidence: evidence.into_iter().collect(),
             link: LinkState::Searching,
+            file: file_name(self.record, &step.input),
         });
     }
     fn line(&mut self, line: &LineResult, it: &[IterInfo]) {
@@ -322,10 +355,23 @@ pub(crate) fn read(
             ));
         }
     }
+    // A cause row goes to its line as a result row does (FR-GAP-7).
+    let mut causes = Vec::new();
     for problem in r.problems() {
-        builder
-            .items
-            .push(Item::new(words::problem(lang, problem), Icon::Error));
+        let text = words::problem(lang, problem);
+        let step = match problem {
+            hbs_runs::RecordedProblem::NodeError { event, .. } => &event.step,
+            hbs_runs::RecordedProblem::Refused { action, .. } => &action.step,
+        };
+        let mut item = Item::new(text.clone(), Icon::Error);
+        item.cause = Some(causes.len());
+        builder.items.push(item);
+        causes.push(crate::CauseRowRecord {
+            step: step.clone(),
+            text: text.into(),
+            file: file_name(r, &step.input),
+            link: LinkState::Searching,
+        });
     }
     let mut notices = Vec::new();
     if !r.result().complete {
@@ -346,9 +392,9 @@ pub(crate) fn read(
         builder.items.push(Item::new(
             hbs_ui::ui_format!(
                 lang,
-                "Arming refused · {reason} · Record · {} ns · {}",
-                "무장 거부 · {reason} · 기록 · {} ns · {}",
-                arm.at.0,
+                "Arming refused · {reason} · Record · {} · {}",
+                "무장 거부 · {reason} · 기록 · {} · {}",
+                words::nanos_text(arm.at.0),
                 words::clock(lang, arm.clock)
             ),
             Icon::Warning,
@@ -555,6 +601,7 @@ pub(crate) fn read(
         stage,
         folder,
         rows: builder.rows.into(),
+        causes: causes.into(),
         channels: channels.into(),
         refusal,
         notices: notices.into(),
@@ -582,19 +629,16 @@ pub(crate) fn compare(
     record: &RunResults,
     documents: &[Arc<DocumentSnapshot>],
     aliases: &HashMap<Arc<Path>, DocumentId>,
-    pending: Option<usize>,
+    pending: Option<RowRef>,
 ) -> Items {
     let lang = items.language;
     let Some(shown) = &mut items.shown else {
         return items;
     };
     let mut files = HashMap::new();
-    for (index, row) in Arc::make_mut(&mut Arc::make_mut(shown).rows)
-        .iter_mut()
-        .enumerate()
-    {
-        let (absent, links) = files.entry(row.step.input.clone()).or_insert_with(|| {
-            let Some(path) = input_path(record, &row.step.input) else {
+    let mut link = |step: &StepRef, waiting: bool| {
+        let (absent, links) = files.entry(step.input.clone()).or_insert_with(|| {
+            let Some(path) = input_path(record, &step.input) else {
                 return (
                     LinkState::Unavailable(
                         lang.label(
@@ -612,7 +656,7 @@ pub(crate) fn compare(
             else {
                 return (LinkState::NotOpen, None);
             };
-            match record.input_text(&row.step.input) {
+            match record.input_text(&step.input) {
                 Err(e) => (
                     LinkState::Unavailable(e.message_in(crate::model_language(lang)).into()),
                     None,
@@ -630,8 +674,8 @@ pub(crate) fn compare(
                 },
             }
         });
-        row.link = match links {
-            Some(v) => match usize::try_from(row.step.line)
+        match links {
+            Some(v) => match usize::try_from(step.line)
                 .ok()
                 .and_then(|i| i.checked_sub(1))
                 .and_then(|i| v.get(i))
@@ -647,9 +691,16 @@ pub(crate) fn compare(
                     .into(),
                 ),
             },
-            None if pending == Some(index) && *absent == LinkState::NotOpen => LinkState::Searching,
+            None if waiting && *absent == LinkState::NotOpen => LinkState::Searching,
             None => absent.clone(),
-        };
+        }
+    };
+    let shown = Arc::make_mut(shown);
+    for (index, row) in Arc::make_mut(&mut shown.rows).iter_mut().enumerate() {
+        row.link = link(&row.step, pending == Some(RowRef::Result(index)));
+    }
+    for (index, cause) in Arc::make_mut(&mut shown.causes).iter_mut().enumerate() {
+        cause.link = link(&cause.step, pending == Some(RowRef::Cause(index)));
     }
     items
 }

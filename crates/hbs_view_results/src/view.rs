@@ -1,6 +1,6 @@
 use crate::{
     LinkState, ResultsEvent, ResultsFrame, ResultsServices, ResultsViewError,
-    record::{self, Item, Items},
+    record::{self, Item, Items, RowRef},
     words,
 };
 use gpui::{
@@ -18,7 +18,7 @@ use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
 struct LineRequest {
     number: NavRequestId,
-    row: Option<usize>,
+    row: Option<RowRef>,
     path: Arc<Path>,
 }
 
@@ -291,24 +291,38 @@ impl ResultsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
-        self.follow(row, cx)
+        self.follow(RowRef::Result(row), cx)
     }
-    fn follow(&mut self, n: usize, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+    /// Enter on a cause row (a node error, a refused call): its line in the open document, as
+    /// a result row goes to its own (FR-GAP-7).
+    pub fn go_to_cause(
+        &mut self,
+        cause: usize,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ResultsViewError> {
+        self.follow(RowRef::Cause(cause), cx)
+    }
+    fn follow(&mut self, n: RowRef, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
         let lang = self.language;
         let previous = self.pending.take();
-        let row = self
-            .frame
-            .shown
-            .as_ref()
-            .and_then(|r| r.rows.get(n))
-            .ok_or_else(|| {
-                ResultsViewError::Unavailable(lang.label("No result rows", "결과 행 없음").into())
-            })?;
+        let shown = self.frame.shown.as_ref();
+        let (step, link) = match n {
+            RowRef::Result(i) => shown
+                .and_then(|r| r.rows.get(i))
+                .map(|row| (row.step.clone(), row.link.clone())),
+            RowRef::Cause(i) => shown
+                .and_then(|r| r.causes.get(i))
+                .map(|row| (row.step.clone(), row.link.clone())),
+        }
+        .ok_or_else(|| {
+            ResultsViewError::Unavailable(lang.label("No result rows", "결과 행 없음").into())
+        })?;
         if !matches!(
-            row.link,
+            link,
             LinkState::Same(_) | LinkState::Moved(_) | LinkState::Searching | LinkState::NotOpen
         ) {
-            self.notice(words::link(lang, &row.link), cx);
+            self.notice(words::link(lang, &link), cx);
             return Ok(());
         }
         if previous.as_ref().is_some_and(|p| p.row == Some(n)) {
@@ -318,7 +332,7 @@ impl ResultsView {
         let record = self.record.as_ref().ok_or_else(|| {
             ResultsViewError::Unavailable(lang.label("No record selected", "고른 기록 없음").into())
         })?;
-        let path: Arc<Path> = record::input_path(record, &row.step.input)
+        let path: Arc<Path> = record::input_path(record, &step.input)
             .ok_or_else(|| {
                 ResultsViewError::Unavailable(
                     lang.label(
@@ -339,7 +353,7 @@ impl ResultsView {
             ));
         }
         let recorded = record
-            .input_text(&row.step.input)
+            .input_text(&step.input)
             .map_err(ResultsViewError::Record)?
             .ok_or_else(|| {
                 ResultsViewError::Unavailable(
@@ -348,7 +362,7 @@ impl ResultsView {
                 )
             })?;
         let number = self.services.navigator.update(cx, |nav, cx| {
-            nav.request_line(path.clone(), recorded, row.step.line, cx)
+            nav.request_line(path.clone(), recorded, step.line, cx)
         });
         self.pending = Some(LineRequest {
             number,
@@ -581,13 +595,22 @@ impl ResultsView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let TreeEvent::Activated { id } = e
-            && let Some(i) = self
-                .rows_data
-                .position(id)
-                .and_then(|p| self.rows_data.items.get(p)?.result)
-            && let Err(e) = self.go_to(i, w, cx)
-        {
+        let TreeEvent::Activated { id } = e else {
+            return;
+        };
+        let Some(item) = self
+            .rows_data
+            .position(id)
+            .and_then(|p| self.rows_data.items.get(p))
+        else {
+            return;
+        };
+        let result = match (item.result, item.cause) {
+            (Some(i), _) => self.go_to(i, w, cx),
+            (None, Some(i)) => self.go_to_cause(i, w, cx),
+            (None, None) => return,
+        };
+        if let Err(e) = result {
             self.notice(e.text_in(self.language), cx);
         }
     }

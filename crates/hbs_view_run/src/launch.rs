@@ -43,6 +43,38 @@ pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
         ),
     }
 }
+/// Why the last run cannot be run again as it is: the DUT profile or the target the workspace
+/// has chosen is not the last run's (FR-UXB-28). The words name the last run's profile and
+/// target, so the person can choose them again. `None`: the same DUT and target.
+pub(super) fn rerun_differs(
+    lang: hbs_ui::UiLanguage,
+    request: &RunRequest,
+    context: &hbs_workspace::ContextSnapshot,
+) -> Option<String> {
+    let profile = request.profile_chain.first()?;
+    let (target, stage) = match request.target {
+        hbs_runs::RunTarget::Simulated => (
+            Target::Simulation,
+            hbs_schema::language::StatusWord::SimulationRun.label_with(lang.labels()),
+        ),
+        hbs_runs::RunTarget::Bench { .. } => (
+            Target::Bench,
+            hbs_schema::language::StatusWord::BenchRun.label_with(lang.labels()),
+        ),
+    };
+    if context.dut.as_ref() == Some(&profile.path) && context.target == Some(target) {
+        return None;
+    }
+    let name = profile.path.file_name().map_or_else(
+        || profile.path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    Some(hbs_ui::ui_format!(
+        lang,
+        "DUT profile or target differs from the last run · Last run · {name} · {stage}",
+        "DUT 프로필 또는 대상이 마지막 실행과 다름 · 마지막 실행 · {name} · {stage}"
+    ))
+}
 /// The host observation and the selected paths must refer to the same open session.
 pub(super) fn authorized_target(
     station: &Station,
@@ -289,26 +321,12 @@ impl Launch {
                     )
                 })));
             }
-        } else if context.dut.as_ref() != Some(&profile.path)
-            || context.target != Some(Target::Simulation)
-        {
-            let b = &self.station.read(cx).snapshot().bench;
-            if b.connection.is_some() || b.stale || b.pending.is_some() {
-                return Err(error(crate::words(|lang| {
-                    lang.label(
-                        "Check bench connection before simulation",
-                        "시뮬레이션 전에 벤치 연결 상태를 확인해야 함",
-                    )
-                })));
-            }
-            self.context.update(cx, |s, cx| {
-                s.set(
-                    Some(profile.path.clone()),
-                    context.bench.clone(),
-                    Some(Target::Simulation),
-                    cx,
-                )
-            });
+        } else if rerun_differs(hbs_ui::UiLanguage::English, request, &context).is_some() {
+            // The workspace's DUT and target are the person's choice: a rerun does not change
+            // them in silence (design 1, principle 7; FR-UXB-28). It says which they were.
+            return Err(error(crate::words(|lang| {
+                rerun_differs(lang, request, &context).unwrap_or_default()
+            })));
         }
         if let Some(id) = self.id(&request.file.path, cx) {
             self.pending = Some(Pending {

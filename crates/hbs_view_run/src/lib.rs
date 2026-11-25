@@ -127,6 +127,9 @@ pub struct RunSettingsFrame {
     pub bench: &'static str,
     pub confirm: Option<ConfirmState>,
     pub message: Option<SharedString>,
+    /// The unsaved documents [Save and run] saves first (FR-UXB-27); see
+    /// [`RunSettingsFrame::save_list`].
+    pub saves: Arc<[Arc<Path>]>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunSettingsEvent {
@@ -179,6 +182,39 @@ pub fn run_inputs_reason(
     launch::reason(lang, reason)
 }
 
+/// The declared number of rounds of each loop around a running line, outermost first, as the
+/// plan of the run's own bytes says (FR-GAP-20 (3)): `Some(n)` when the plan writes the count,
+/// `None` when the run gives it (a loop over a name). The whole answer is `None` when no plan
+/// of the run's bytes is at hand. The host gives it ([`RunPanel::set_loop_rounds`]): the plan
+/// is the workspace's.
+pub type LoopRounds =
+    Rc<dyn Fn(&hbs_runs::RunRequest, &hbs_schema::StepRef, &App) -> Option<Arc<[Option<u32>]>>>;
+/// The name of the run's input `digest`: the file that holds a line of the run. `None` when no
+/// input of the request has those bytes, or two inputs with other names do.
+fn input_name(request: &hbs_runs::RunRequest, digest: &hbs_schema::Digest) -> Option<String> {
+    let mut names = request
+        .inputs
+        .iter()
+        .chain(std::iter::once(&request.file))
+        .filter(|f| &f.digest == digest)
+        .map(|f| {
+            f.path
+                .file_name()
+                .map_or_else(|| f.path.display().to_string(), |n| n.to_string_lossy().into_owned())
+        });
+    let first = names.next()?;
+    names.all(|n| n == first).then_some(first)
+}
+/// Where a running line is: its file and its line (FR-UXB-26).
+fn line_place(
+    lang: hbs_ui::UiLanguage,
+    request: &hbs_runs::RunRequest,
+    step: &hbs_schema::StepRef,
+) -> String {
+    let file = input_name(request, &step.input)
+        .unwrap_or_else(|| lang.label("File unknown", "파일 알 수 없음").into());
+    hbs_ui::ui_format!(lang, "{file} · Line {}", "{file} · 줄 {}", step.line)
+}
 fn words<T: AsRef<str>>(
     render: impl Fn(hbs_ui::UiLanguage) -> T,
 ) -> hbs_schema::language::LocalizedText {

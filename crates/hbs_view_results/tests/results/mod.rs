@@ -8,6 +8,7 @@ use hbs_text::{ByteRange, Patch, TextDocument};
 use hbs_view_results::{LinkState, ResultsEvent, ResultsView};
 use hbs_workspace::EditMerge;
 mod fx_ui2;
+mod fx_ui2b;
 mod navigation;
 mod painted_failures;
 use navigation::Probe;
@@ -233,7 +234,7 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
             .frame()
             .visible_rows
             .iter()
-            .any(|r| r.detail.as_deref() == Some("3 · 문서가 열려 있지 않음"))
+            .any(|r| r.detail.as_deref() == Some("한글.hbt · 줄 3 · 문서가 열려 있지 않음"))
     }));
     let pass = fixtures::pass_results();
     assert!(pass.result().files.iter().all(|file| file.setup.is_none()));
@@ -436,8 +437,9 @@ fn many_results_are_virtual_and_unjudged_reasons_survive(cx: &mut TestAppContext
     let f = v.update(|_, cx| view.read(cx).frame());
     let s = f.shown.unwrap();
     assert_eq!(s.rows.len(), 10_001);
-    assert_eq!(s.rows[0].word.as_ref(), "건너뜀(not_applicable)");
-    assert_eq!(s.rows[1].word.as_ref(), "판정 불가(no_sample)");
+    // The reason in the screen's words (FR-UXB-11), not the record spelling.
+    assert_eq!(s.rows[0].word.as_ref(), "건너뜀(해당 없음)");
+    assert_eq!(s.rows[1].word.as_ref(), "판정 불가(표본 없음)");
     assert_ne!(s.rows[1].icon, hbs_ui::icons::Icon::Success);
     assert!((1..100).contains(&f.rows_built.unwrap()));
 }
