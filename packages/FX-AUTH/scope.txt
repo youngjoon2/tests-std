@@ -1,5 +1,5 @@
 # FX-AUTH: authoring conveniences, owner-accepted proposal bundle (FR judgment 96, 97)
-base PENDING
+base 47a9638e05bac3925c66fda6e0989ad094dfcd67
 path crates/hbs_ui/src/editor/**
 path crates/hbs_ui/src/menu.rs
 path crates/hbs_view_source/**
