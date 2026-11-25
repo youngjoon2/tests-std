@@ -64,15 +64,10 @@ fn both_directions_preserve_bytes_save_and_one_undo(cx: &mut TestAppContext) {
     }
 }
 
-/// C6/C7: catches replacing the old line identities with the moved body's new identities.
-#[gpui::test]
-fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut TestAppContext) {
+/// The hand projection of `test Sweep`: the step `Check` (line 5) in the `repeat 2` of line 2,
+/// after its `wait 1 s` (line 3), and `after` (the line index of a wait) after the loop.
+fn sweep(lines: &[hbs_text::Line], after: usize) -> hbs_plan::Projection {
     use hbs_plan::{Count, ProjectedKind};
-    let original = "test Sweep\n  repeat 2\n    wait 1 s\n  # remains\n    step Check\n      wait 2 s\n  wait 3 s\n";
-    let expected = "test Sweep\n  repeat 2\n    wait 1 s\n  # remains\n  wait 3 s\n  step Check\n    wait 2 s\n";
-    let mut harness = open(cx, original.as_bytes());
-    let before = harness.snapshot();
-    let lines = before.text.lines();
     let mut step = wait(&lines[4], 0);
     step.kind = ProjectedKind::Step {
         title: Some("Check".into()),
@@ -83,10 +78,35 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
         count: Count::Known(2),
         parts: vec![wait(&lines[2], 1_000_000_000), step],
     };
-    publish(
-        &mut harness,
-        only(vec![repeated, wait(&lines[6], 3_000_000_000)]),
-    );
+    only(vec![repeated, wait(&lines[after], 3_000_000_000)])
+}
+
+/// The kinds of the diagnostics of the published script.
+fn kinds(analysis: &hbs_workspace::DocumentAnalysis) -> Vec<&'static str> {
+    match &analysis.script {
+        Some(script) => script.diagnostics.iter().map(|d| d.kind.0).collect(),
+        None => panic!("publish gives a script"),
+    }
+}
+
+/// C6/C7: catches replacing the old line identities with the moved body's new identities.
+///
+/// D-6 (FR-FNA-12): a comment less deep than the step, between the loop and the step, stands
+/// for a line that closed the loop, so the step under it is `orphan-indent` and does not move
+/// (the next test). A move then changes the owner of a comment only next to a line that is not
+/// typed, whose leading whitespace a comment can share (none in a document without errors).
+/// Here a comment indented by two tabs (two units: it closes the `wait 1 s` and not the loop)
+/// comes to stand over the tab line `\t\twait 3 s` (`tab-in-indent`, under the loop) when the
+/// step leaves from between them.
+#[gpui::test]
+fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut TestAppContext) {
+    let original = "test Sweep\n  repeat 2\n    wait 1 s\n\t\t# remains\n    step Check\n      wait 2 s\n\t\twait 3 s\n  wait 4 s\n";
+    let expected = "test Sweep\n  repeat 2\n    wait 1 s\n\t\t# remains\n\t\twait 3 s\n  wait 4 s\n  step Check\n    wait 2 s\n";
+    let mut harness = open(cx, original.as_bytes());
+    let before = harness.snapshot();
+    let lines = before.text.lines();
+    let analysis = publish(&mut harness, sweep(lines, 7));
+    assert_eq!(kinds(&analysis), ["tab-in-indent"]);
     assert!(
         harness
             .update(|view, window, cx| view.move_card(lines[4].id, MoveDirection::Down, window, cx))
@@ -157,6 +177,55 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
             .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
             .is_none()
     );
+    harness.finish();
+}
+
+/// D-6 (FR-FNA-12): the input this file moved before D-6, the comment at the loop's own
+/// indentation between the loop and the step. The comment stands for a line that closed the
+/// loop, so the step lost its parent: it is `orphan-indent`, joins no block, and the structural
+/// editor refuses to move it (`BrokenContext`), though the cards (the hand projection of the
+/// reading before D-6) still show it in the loop. Catches a move that follows the cards or the
+/// reading before D-6: it would rewrite the document out of the loop and report the comment as
+/// reparented.
+#[gpui::test]
+fn a_step_under_a_comment_less_deep_than_it_has_no_loop_to_leave(cx: &mut TestAppContext) {
+    let original = "test Sweep\n  repeat 2\n    wait 1 s\n  # remains\n    step Check\n      wait 2 s\n  wait 3 s\n";
+    let refusal = "쓸 수 없음(구조 편집 · 주변 구조에 문제가 있음)";
+    let mut harness = open(cx, original.as_bytes());
+    let before = harness.snapshot();
+    let lines = before.text.lines();
+    let analysis = publish(&mut harness, sweep(lines, 6));
+    assert_eq!(kinds(&analysis), ["orphan-indent"]);
+    assert!(
+        harness
+            .update(|view, window, cx| view.move_card(lines[4].id, MoveDirection::Down, window, cx))
+            .is_ok()
+    );
+    harness.draw();
+    assert_eq!(harness.snapshot(), before);
+    let frame = harness.frame(|view, cx| view.frame(cx));
+    assert_eq!(frame.message.as_deref(), Some(refusal));
+    assert!(frame.reparented.is_empty() && frame.reindented.is_empty());
+    assert!(
+        harness
+            .cx
+            .debug_bounds(
+                "status:triangle-alert.svg:쓸 수 없음(구조 편집 · 주변 구조에 문제가 있음)"
+            )
+            .is_some()
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .is_none()
+    );
+    let documents = harness.services.documents.clone();
+    let id = harness.id;
+    assert!(matches!(
+        documents.update(&mut harness.cx, |documents, cx| documents.undo(id, cx)),
+        Err(hbs_workspace::EditFailure::NothingToUndo)
+    ));
     harness.finish();
 }
 

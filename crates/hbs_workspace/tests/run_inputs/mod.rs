@@ -152,11 +152,16 @@ fn unread_imports_and_the_closure_limit_name_the_failed_input(cx: &mut TestAppCo
             "oversized.hbt".to_owned(),
             limit_error.to_string(),
         ),
+        // The reader's detail of the cut is English in both languages (FR-FNA-28): the message
+        // puts it after its own words as the reader's text.
         (
             capped,
             "capped.hbt",
             format!("part{}.hbt", hbs_plan::MAX_CLOSURE_FILES),
-            format!("{}개를 넘어", hbs_plan::MAX_CLOSURE_FILES),
+            format!(
+                "the import closure holds at most {} files",
+                hbs_plan::MAX_CLOSURE_FILES
+            ),
         ),
     ] {
         let id = open(&services, &test, cx);
