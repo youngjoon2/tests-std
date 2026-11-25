@@ -489,9 +489,7 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
     assert!(visual.debug_bounds(selector).is_some(), "{detail}");
     assert!(
         visual
-            .debug_bounds(
-                "status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)"
-            )
+            .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
             .is_some()
     );
 }

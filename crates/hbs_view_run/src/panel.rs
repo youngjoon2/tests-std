@@ -118,6 +118,11 @@ impl RunPanel {
     pub fn frame(&self) -> RunFrame {
         self.frame.clone()
     }
+    /// The lines of the running frames as the panel draws them: kind, title, file and line,
+    /// and each round with its loop's total (FR-UXB-26, FR-GAP-20 (3)).
+    pub fn positions(&self) -> Arc<[gpui::SharedString]> {
+        self.positions.clone()
+    }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
     pub fn set_loop_rounds(&mut self, rounds: crate::LoopRounds, cx: &mut Context<Self>) {

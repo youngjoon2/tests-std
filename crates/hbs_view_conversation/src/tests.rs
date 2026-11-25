@@ -402,7 +402,10 @@ fn a_permission_card_shows_the_tool_title_kind_and_targets() {
         "대상 · 에이전트가 알리지 않음",
         "도구 호출 · example",
     ] {
-        assert!(drawn.iter().any(|t| t.as_ref() == line), "{line}: {drawn:?}");
+        assert!(
+            drawn.iter().any(|t| t.as_ref() == line),
+            "{line}: {drawn:?}"
+        );
     }
 }
 
@@ -423,7 +426,8 @@ fn the_session_state_words_have_an_icon() {
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(
-        cx.debug_bounds("status:info.svg:에이전트 세션 닫힘").is_some(),
+        cx.debug_bounds("status:info.svg:에이전트 세션 닫힘")
+            .is_some(),
         "closed"
     );
     let line = Agent::Claude

@@ -75,9 +75,8 @@ fn enter_on_a_cause_row_asks_for_its_line_and_every_row_names_its_file(cx: &mut 
     let first = v.update(|_, cx| view.read(cx).frame().shown.unwrap().rows[0].clone());
     assert_eq!(first.file.as_deref(), Some("cause.hbt"));
     assert!(
-        rows.iter()
-            .any(|r| r.detail.as_deref()
-                == Some(&format!("cause.hbt · 줄 {} · 문서가 열려 있지 않음", first.step.line)[..])),
+        rows.iter().any(|r| r.detail.as_deref()
+            == Some(&format!("cause.hbt · 줄 {} · 문서가 열려 있지 않음", first.step.line)[..])),
         "{rows:?}"
     );
     v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
@@ -88,7 +87,11 @@ fn enter_on_a_cause_row_asks_for_its_line_and_every_row_names_its_file(cx: &mut 
     v.simulate_keystrokes("enter");
     v.run_until_parked();
     let requests = probe.requests.borrow().clone();
-    assert_eq!(requests.len(), 1, "Enter on the cause row asked for no line");
+    assert_eq!(
+        requests.len(),
+        1,
+        "Enter on the cause row asked for no line"
+    );
     assert_eq!(requests[0].path.as_ref(), path.as_path());
     assert_eq!(requests[0].line, 3);
     assert_eq!(requests[0].recorded.as_bytes(), old.as_bytes());

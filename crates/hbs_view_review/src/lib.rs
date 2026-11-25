@@ -3,10 +3,60 @@ use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, Window,
     actions, div, prelude::*,
 };
-use hbs_assist::{Assist, AssistEvent, ReviewSnapshot};
+use hbs_assist::{Assist, AssistEvent, DiffSide, ReviewSnapshot, RowChanges};
 use hbs_ui::list::{ListSelection, VirtualList};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope};
-use std::sync::Arc;
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+/// The line comparisons of a review's rows, made off the render for the review `basis`
+/// (FR-UXB-17, FR-ALL-24).
+#[derive(Default)]
+struct Changes {
+    basis: Option<Arc<ReviewSnapshot>>,
+    rows: Arc<[Option<RowChanges>]>,
+}
+impl Changes {
+    /// The comparison of `row` when it was made for `current`.
+    fn row(&self, current: &Arc<ReviewSnapshot>, row: usize) -> Option<RowChanges> {
+        self.basis
+            .as_ref()
+            .filter(|b| Arc::ptr_eq(b, current))
+            .and_then(|_| self.rows.get(row).cloned().flatten())
+    }
+}
+/// `a–b`, or `a` for one line.
+fn span((first, last): (u32, u32)) -> String {
+    if first == last {
+        first.to_string()
+    } else {
+        format!("{first}–{last}")
+    }
+}
+/// Where a fragment is in its file (FR-ALL-24): the lines it replaces and those it proposes,
+/// so two fragments of one file are told apart in the list.
+pub fn place_text(lang: hbs_ui::UiLanguage, changes: &RowChanges) -> String {
+    match (changes.before, changes.after) {
+        (Some(b), Some(a)) => {
+            hbs_ui::ui_format!(lang, "Lines {} → {}", "줄 {} → {}", span(b), span(a))
+        }
+        (None, Some(a)) => {
+            hbs_ui::ui_format!(lang, "Lines {} added", "줄 {} 추가", span(a))
+        }
+        (Some(b), None) => {
+            hbs_ui::ui_format!(lang, "Lines {} removed", "줄 {} 삭제", span(b))
+        }
+        (None, None) => lang.label("No changed line", "바뀐 줄 없음").into(),
+    }
+}
+/// One line of the comparison as drawn: `-` for a line the fragment removes, `+` for one it
+/// adds, its line number, then its text. The sign, not the colour, tells them apart.
+pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
+    let mark = match line.side {
+        DiffSide::Removed => '-',
+        DiffSide::Added => '+',
+    };
+    format!("{mark} {}: {}", line.line, line.text)
+}
 
 pub const CONTEXT: &str = "HbsReview";
 actions!(
@@ -47,6 +97,8 @@ pub struct ReviewPanel {
     buttons: [FocusHandle; 6],
     focus: FocusHandle,
     confirmation: Option<(Arc<ReviewSnapshot>, usize)>,
+    changes: Rc<RefCell<Changes>>,
+    comparing: Option<gpui::Task<()>>,
 }
 impl EventEmitter<ReviewAction> for ReviewPanel {}
 impl Focusable for ReviewPanel {
@@ -61,6 +113,8 @@ impl ReviewPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let source = model.clone();
+        let changes = Rc::new(RefCell::new(Changes::default()));
+        let compared = changes.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 model.read(cx).review().rows.len(),
@@ -72,7 +126,12 @@ impl ReviewPanel {
                     let Some(row) = current.rows.get(i) else {
                         return div().into_any_element();
                     };
-                    let mut label = div().child(row.name.clone());
+                    // The file and where in it (FR-ALL-24): fragments of one file differ here.
+                    let name = match compared.borrow().row(&current, i) {
+                        Some(c) => format!("{} · {}", row.name, place_text(style.language, &c)),
+                        None => row.name.to_string(),
+                    };
+                    let mut label = div().child(hbs_ui::painted_text(name));
                     if let Some((note, _)) = row.notes.first() {
                         label = label.child(style.language.label(note.english, note.korean));
                     }
@@ -89,6 +148,7 @@ impl ReviewPanel {
                     l.clear_selection(cx);
                     l.set_count(count, cx);
                 });
+                this.compare(cx);
                 cx.notify();
             }
         })
@@ -99,7 +159,7 @@ impl ReviewPanel {
         })
         .detach();
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
-        Self {
+        let mut panel = Self {
             painted: Default::default(),
             model,
             appearance,
@@ -107,7 +167,48 @@ impl ReviewPanel {
             focus: focus_handle(0, cx),
             buttons: std::array::from_fn(|i| focus_handle(2 + i as isize, cx)),
             confirmation: None,
+            changes,
+            comparing: None,
+        };
+        panel.compare(cx);
+        panel
+    }
+    /// Makes the line comparison of every row of the current review in the background; the
+    /// list and the detail draw it once it is there (FR-UXB-17).
+    fn compare(&mut self, cx: &mut Context<Self>) {
+        let basis = self.model.read(cx).review();
+        if self
+            .changes
+            .borrow()
+            .basis
+            .as_ref()
+            .is_some_and(|b| Arc::ptr_eq(b, &basis))
+        {
+            return;
         }
+        let work = basis.clone();
+        let task = cx.background_spawn(async move {
+            (0..work.rows.len())
+                .map(|row| work.changes(row))
+                .collect::<Arc<[_]>>()
+        });
+        self.comparing = Some(cx.spawn(async move |this, cx| {
+            let rows = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if Arc::ptr_eq(&this.model.read(cx).review(), &basis) {
+                    *this.changes.borrow_mut() = Changes {
+                        basis: Some(basis),
+                        rows,
+                    };
+                    this.list.update(cx, |_, cx| cx.notify());
+                    cx.notify();
+                }
+            });
+        }));
+    }
+    /// The line comparison of a row of the current review, once it is made.
+    pub fn row_changes(&self, row: usize, cx: &App) -> Option<RowChanges> {
+        self.changes.borrow().row(&self.frame(cx), row)
     }
     pub fn painted_text(&self) -> Vec<gpui::SharedString> {
         self.painted.texts()
@@ -209,11 +310,34 @@ impl Render for ReviewPanel {
             let mut detail = div()
                 .id("review-detail")
                 .max_h(gpui::px(240.))
-                .overflow_y_scroll()
-                .child(lang.label("Before", "변경 전"))
-                .child(row.before.clone())
-                .child(lang.label("Proposed", "제안"))
-                .child(row.after.clone());
+                .overflow_y_scroll();
+            // Line by line (FR-UXB-17): each removed and each added line with its sign and
+            // number, in the deleted and created colours. Until the comparison is made, and
+            // for a row without one, the two excerpts as before.
+            match self.current(cx).and_then(|i| self.row_changes(i, cx)) {
+                Some(changes) => {
+                    detail = detail.child(self.painted.label(place_text(lang, &changes)));
+                    for line in changes.lines.iter() {
+                        let token = match line.side {
+                            DiffSide::Removed => hbs_ui::theme::Token::Deleted,
+                            DiffSide::Added => hbs_ui::theme::Token::Created,
+                        };
+                        detail = detail.child(
+                            div()
+                                .text_color(style.theme.color(token))
+                                .whitespace_nowrap()
+                                .child(self.painted.label(diff_text(line))),
+                        );
+                    }
+                }
+                None => {
+                    detail = detail
+                        .child(lang.label("Before", "변경 전"))
+                        .child(row.before.clone())
+                        .child(lang.label("Proposed", "제안"))
+                        .child(row.after.clone());
+                }
+            }
             for (note, raw) in row.notes.iter() {
                 detail = detail
                     .child(self.painted.label(lang.label(note.english, note.korean)))

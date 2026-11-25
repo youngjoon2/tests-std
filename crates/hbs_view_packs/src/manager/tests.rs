@@ -250,9 +250,11 @@ fn each_button_that_is_off_says_its_own_reason(cx: &mut TestAppContext) {
         assert_eq!(reason.as_deref(), Some(inspect_first));
     }
     w.update(|w, cx| w.draw(cx).clear(cx));
-    let selector: &'static str =
-        Box::leak(hbs_ui::text_selector(inspect_first).into_boxed_str());
-    assert!(w.debug_bounds(selector).is_some(), "the reason is not drawn");
+    let selector: &'static str = Box::leak(hbs_ui::text_selector(inspect_first).into_boxed_str());
+    assert!(
+        w.debug_bounds(selector).is_some(),
+        "the reason is not drawn"
+    );
     // After the inspection each button has its own reason, or none.
     w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
     w.run_until_parked();
@@ -376,16 +378,21 @@ fn a_chosen_pack_shows_its_detail_and_its_state_has_an_icon(cx: &mut TestAppCont
         "{detail:?}"
     );
     assert!(
-        detail.iter().any(|(line, _)| line.as_ref() == "팩 자리 · 프로젝트"),
+        detail
+            .iter()
+            .any(|(line, _)| line.as_ref() == "팩 자리 · 프로젝트"),
         "{detail:?}"
     );
     assert!(
-        detail.iter().any(|(line, _)| line.as_ref() == "타입 · demo.fan@1"),
+        detail
+            .iter()
+            .any(|(line, _)| line.as_ref() == "타입 · demo.fan@1"),
         "{detail:?}"
     );
     w.update(|w, cx| w.draw(cx).clear(cx));
     assert!(
-        w.debug_bounds("status:triangle-alert.svg:허용 안 됨").is_some(),
+        w.debug_bounds("status:triangle-alert.svg:허용 안 됨")
+            .is_some(),
         "the state line has no icon"
     );
     std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));

@@ -198,9 +198,10 @@ fn input_name(request: &hbs_runs::RunRequest, digest: &hbs_schema::Digest) -> Op
         .chain(std::iter::once(&request.file))
         .filter(|f| &f.digest == digest)
         .map(|f| {
-            f.path
-                .file_name()
-                .map_or_else(|| f.path.display().to_string(), |n| n.to_string_lossy().into_owned())
+            f.path.file_name().map_or_else(
+                || f.path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            )
         });
     let first = names.next()?;
     names.all(|n| n == first).then_some(first)

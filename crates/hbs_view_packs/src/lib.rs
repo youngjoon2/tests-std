@@ -410,7 +410,11 @@ impl PacksPanel {
         cx: &mut Context<Self>,
     ) {
         let Some(reg) = registry.filter(|r| {
-            self.report.is_none() && self.registry.as_ref().is_some_and(|now| Arc::ptr_eq(now, r))
+            self.report.is_none()
+                && self
+                    .registry
+                    .as_ref()
+                    .is_some_and(|now| Arc::ptr_eq(now, r))
         }) else {
             return;
         };

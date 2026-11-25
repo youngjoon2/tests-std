@@ -105,7 +105,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             None,
         ),
         (r.folder.clone(), None),
-        (reported_state(lang, &r.state), Some(reported_icon(&r.state))),
+        (
+            reported_state(lang, &r.state),
+            Some(reported_icon(&r.state)),
+        ),
     ];
     if let Some(g) = &r.grant {
         lines.push((
@@ -240,7 +243,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
 }
 #[cfg(test)]
 fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
-    report_rows(lang, r).into_iter().map(|(line, _)| line).collect()
+    report_rows(lang, r)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
 }
 /// How many files of the digest the confirmation lists one by one; the rest are counted.
 pub const CONFIRM_FILES_MAX: usize = 8;
@@ -251,7 +257,11 @@ pub const CONFIRM_LINES_MAX: usize = 32;
 /// the digest leaves out), then the files of the digest, at most [`CONFIRM_FILES_MAX`] of them
 /// and at most [`CONFIRM_LINES_MAX`] lines in all. A line left out is counted and is in the
 /// manager's detail list, so the dialog's buttons stay in reach of a pack of many files.
-fn confirmation_text(lang: hbs_ui::UiLanguage, r: &PackReport, interpreter: Option<&str>) -> String {
+fn confirmation_text(
+    lang: hbs_ui::UiLanguage,
+    r: &PackReport,
+    interpreter: Option<&str>,
+) -> String {
     let mut first = Vec::new();
     let mut files = Vec::new();
     for (line, _) in report_rows(lang, r) {
@@ -261,9 +271,10 @@ fn confirmation_text(lang: hbs_ui::UiLanguage, r: &PackReport, interpreter: Opti
             first.push(line);
         }
     }
-    if let Some(sandbox) = first.iter().position(|l| {
-        l == hbs_schema::language::StatusWord::NoSandbox.label_with(lang.labels())
-    }) {
+    if let Some(sandbox) = first
+        .iter()
+        .position(|l| l == hbs_schema::language::StatusWord::NoSandbox.label_with(lang.labels()))
+    {
         // `샌드박스 없음` right under the pack's state, where it cannot be scrolled out.
         let line = first.remove(sandbox);
         first.insert(3.min(first.len()), line);

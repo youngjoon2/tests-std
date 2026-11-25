@@ -154,11 +154,7 @@ impl ConversationPanel {
                     )
                 } else {
                     c.hidden_text(lang).map(|hidden| {
-                        hbs_ui::ui_format!(
-                            lang,
-                            "Redacted copy · {hidden}",
-                            "가린 사본 · {hidden}"
-                        )
+                        hbs_ui::ui_format!(lang, "Redacted copy · {hidden}", "가린 사본 · {hidden}")
                     })
                 };
                 Some(PickerItem {

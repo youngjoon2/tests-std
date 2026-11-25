@@ -28,6 +28,7 @@ compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-
 mod finder;
 mod fixture;
 mod fx_ui2;
+mod fx_ui2b;
 mod lang;
 mod run;
 mod scenario;

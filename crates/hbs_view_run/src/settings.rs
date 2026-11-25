@@ -1003,53 +1003,52 @@ impl Render for RunSettingsView {
         .on_activate(move |_, cx| {
             let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
         });
-        let body = div()
-            .on_key_down(cx.listener(Self::traverse_controls))
-            .size_full()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(crate::label(
-                lang,
-                self.frame.target,
-                Icon::Info,
-                &self.appearance,
-            ))
-            .child(crate::label(
-                lang,
-                self.frame.bench,
-                Icon::Warning,
-                &self.appearance,
-            ))
-            .child(
-                self.frame
-                    .dut
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| {
-                        lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
-                            .into()
-                    }),
-            )
-            .child(div().min_h_0().flex_1().child(self.tree.clone()))
-            .children(
-                self.frame
-                    .message
-                    .clone()
-                    .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .child(confirm)
-                    .child(close)
-                    .children(
-                        self.frame
-                            .confirm_status()
-                            .map(|status| crate::label(lang, status, Icon::Refresh, &self.appearance)),
-                    )
-                    .children(self.frame.save_list().map(hbs_ui::painted_text)),
-            );
+        let body =
+            div()
+                .on_key_down(cx.listener(Self::traverse_controls))
+                .size_full()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(crate::label(
+                    lang,
+                    self.frame.target,
+                    Icon::Info,
+                    &self.appearance,
+                ))
+                .child(crate::label(
+                    lang,
+                    self.frame.bench,
+                    Icon::Warning,
+                    &self.appearance,
+                ))
+                .child(
+                    self.frame
+                        .dut
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| {
+                            lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                                .into()
+                        }),
+                )
+                .child(div().min_h_0().flex_1().child(self.tree.clone()))
+                .children(
+                    self.frame
+                        .message
+                        .clone()
+                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .child(confirm)
+                        .child(close)
+                        .children(self.frame.confirm_status().map(|status| {
+                            crate::label(lang, status, Icon::Refresh, &self.appearance)
+                        }))
+                        .children(self.frame.save_list().map(hbs_ui::painted_text)),
+                );
         self.region
             .element("run-settings", style, body)
             .size_full()

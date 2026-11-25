@@ -39,9 +39,7 @@ fn panel(
 /// (`· 37 iterations`) and a round without its total (`· 37회`), and an unknown total drawn as
 /// nothing instead of `모름(이유)`.
 #[gpui::test]
-fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(
-    cx: &mut TestAppContext,
-) {
+fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &mut TestAppContext) {
     let (mut v, p, s, look) = panel(cx);
     let mut snapshot = fixtures::running();
     let run = Arc::make_mut(snapshot.current.as_mut().unwrap());
@@ -98,11 +96,9 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(
     ));
     assert!(!asked.borrow().is_empty());
     assert!(
-        asked
-            .borrow()
-            .iter()
-            .all(|(file, line)| file.as_ref() == Path::new("C:/example/tests/example.hbt")
-                && *line == 8),
+        asked.borrow().iter().all(|(file, line)| file.as_ref()
+            == Path::new("C:/example/tests/example.hbt")
+            && *line == 8),
         "only the frame with a round asks: {:?}",
         asked.borrow()
     );
@@ -120,10 +116,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(
     // An answer that does not name the frame's loops is no answer.
     v.update(|_, cx| {
         p.update(cx, |p, cx| {
-            p.set_loop_rounds(
-                Rc::new(|_, _, _| Some(Arc::from([Some(4), Some(5)]))),
-                cx,
-            )
+            p.set_loop_rounds(Rc::new(|_, _, _| Some(Arc::from([Some(4), Some(5)]))), cx)
         })
     });
     draw(&mut v);
@@ -148,9 +141,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(
 /// Catches a debug position without its file, an observation time left as a bare count of
 /// nanoseconds, and the powered bench and the pause countdown drawn as words without an icon.
 #[gpui::test]
-fn the_debug_toolbar_names_the_file_reads_its_time_and_marks_its_states(
-    cx: &mut TestAppContext,
-) {
+fn the_debug_toolbar_names_the_file_reads_its_time_and_marks_its_states(cx: &mut TestAppContext) {
     let (mut v, p, s, _) = panel(cx);
     let mut snapshot = fixtures::paused_debug(true);
     let run = Arc::make_mut(snapshot.current.as_mut().unwrap());

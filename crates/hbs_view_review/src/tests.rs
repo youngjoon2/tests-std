@@ -168,3 +168,114 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
     press(&mut cx, "shift-alt-z");
     assert!(cx.update(|_, cx| model.read(cx).review().rows.is_empty()));
 }
+
+/// FR-UXB-17, FR-ALL-24: the review shows each fragment line by line, a removed line with `-`
+/// and an added one with `+` and their line numbers, and the list tells two fragments of one
+/// file apart by their lines. Catches the two blocks `변경 전`/`제안` compared by eye and two
+/// list rows that both say only `example.hbt`.
+#[test]
+fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        install_keymap(cx);
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+    });
+    let model = app.new(Assist::new);
+    let base = TextBuffer::new(
+        TextDocument::parse(b"test Example\n  step A\n    wait 1 s\n  step B\n    wait 2 s\n")
+            .unwrap(),
+    );
+    let doc = ReviewedDocument::prepare(
+        Proposal {
+            id: AttachmentId(1),
+            base_revision: base.revision(),
+            base: base.snapshot(),
+            target: Arc::new(
+                TextDocument::parse(
+                    b"test Example\n  step A\n    wait 5 s\n  step B\n    wait 6 s\n    wait 7 s\n",
+                )
+                .unwrap(),
+            ),
+        },
+        ReviewKind::Script,
+        |_| Ok(Assessment::default()),
+    )
+    .unwrap();
+    let review = ReviewSnapshot::prepare(vec![ReviewFile {
+        id: AttachmentId(1),
+        name: "example.hbt".into(),
+        comparison: Ok(doc),
+    }]);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE\peer.exe").into()),
+            codex: Err(()),
+            copilot: Err(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+        a.opened(&t, cx);
+        let turn = a.begin_prompt("review".into(), cx).unwrap();
+        assert!(a.finish_reviewed_turn(&turn, &acp::StopReason::EndTurn, review, cx));
+    });
+    let m = model.clone();
+    let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        ReviewPanel::new(m, appearance, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    for row in ["example.hbt · 줄 3 → 3", "example.hbt · 줄 5 → 5–6"] {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(row).into_boxed_str());
+        assert!(cx.debug_bounds(selector).is_some(), "{row}");
+    }
+    cx.update(|_, cx| {
+        panel
+            .read(cx)
+            .list
+            .clone()
+            .update(cx, |l, cx| l.select(1, cx).unwrap());
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let drawn = cx.update(|_, cx| panel.read(cx).painted_text());
+    for line in [
+        "줄 5 → 5–6",
+        "- 5:     wait 2 s",
+        "+ 5:     wait 6 s",
+        "+ 6:     wait 7 s",
+    ] {
+        assert!(
+            drawn.iter().any(|t| t.as_ref() == line),
+            "{line}: {drawn:?}"
+        );
+    }
+    assert!(
+        !drawn.iter().any(|t| t.as_ref() == "- 3:     wait 1 s"),
+        "the other fragment's lines: {drawn:?}"
+    );
+    // A pure insertion and a removal say so.
+    let added = hbs_assist::RowChanges {
+        before: None,
+        after: Some((4, 4)),
+        lines: Arc::from([]),
+    };
+    assert_eq!(place_text(hbs_ui::UiLanguage::Korean, &added), "줄 4 추가");
+    assert_eq!(
+        place_text(
+            hbs_ui::UiLanguage::English,
+            &hbs_assist::RowChanges {
+                before: Some((2, 3)),
+                after: None,
+                lines: Arc::from([]),
+            }
+        ),
+        "Lines 2–3 removed"
+    );
+}

@@ -152,6 +152,24 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
                 .iter()
                 .any(|c| c.name.ends_with(".dut.toml") && c.redacted)
         );
+        // The redacted profile names what its copy hides, from the profile's own keys
+        // (FR-UXB-32): never the two it carries.
+        let profile = choices
+            .iter()
+            .find(|c| c.name.ends_with(".dut.toml") && c.redacted)
+            .unwrap();
+        let hidden = profile
+            .hidden
+            .as_deref()
+            .unwrap_or_else(|| panic!("the hidden fields of {} were not read", profile.name));
+        assert!(
+            !hidden.is_empty()
+                && hidden.iter().any(|k| k.as_ref() == "name")
+                && hidden
+                    .iter()
+                    .all(|k| k.as_ref() != "features" && k.as_ref() != "var"),
+            "{hidden:?}"
+        );
         assert!(
             choices
                 .iter()

@@ -46,11 +46,20 @@ fn a_verdict_reason_is_in_the_screen_language_and_english_keeps_its_space() {
 /// units, an unknown start shown as zero and a line without its file.
 #[test]
 fn recorded_times_read_in_one_unit_and_a_line_names_its_file() {
-    assert_eq!(span_text(Korean, Some(200_000_000), 1_000_000_000), "0.2..1 s");
+    assert_eq!(
+        span_text(Korean, Some(200_000_000), 1_000_000_000),
+        "0.2..1 s"
+    );
     assert_eq!(span_text(Korean, None, 300_000_000), "알 수 없음..300 ms");
     assert_eq!(span_text(English, None, 300_000_000), "Unknown..300 ms");
     assert_eq!(nanos_text(1_500_000_000), "1.5 s");
-    assert_eq!(line_place(Korean, Some("group.hbt"), 12), "group.hbt · 줄 12");
-    assert_eq!(line_place(English, Some("group.hbt"), 12), "group.hbt · Line 12");
+    assert_eq!(
+        line_place(Korean, Some("group.hbt"), 12),
+        "group.hbt · 줄 12"
+    );
+    assert_eq!(
+        line_place(English, Some("group.hbt"), 12),
+        "group.hbt · Line 12"
+    );
     assert_eq!(line_place(Korean, None, 12), "파일 알 수 없음 · 줄 12");
 }

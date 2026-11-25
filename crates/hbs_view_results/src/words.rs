@@ -64,11 +64,9 @@ fn verdict_reason(lang: hbs_ui::UiLanguage, v: Verdict) -> Option<String> {
             S::FeatureMissing => lang.label("Required feature missing", "필요한 기능 없음"),
             other => return Some(unknown_reason(lang, other.as_str())),
         },
-        Verdict::Pass
-        | Verdict::Fail
-        | Verdict::Error
-        | Verdict::Aborted
-        | Verdict::NoVerdict => return None,
+        Verdict::Pass | Verdict::Fail | Verdict::Error | Verdict::Aborted | Verdict::NoVerdict => {
+            return None;
+        }
     };
     Some(word.to_owned())
 }

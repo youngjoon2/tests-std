@@ -172,7 +172,9 @@ fn the_form_bench_state_has_the_icon_of_its_state(cx: &mut TestAppContext) {
             hbs_station::fixtures::publish(s, state, cx);
         })
     };
-    station.update(cx, |s, cx| hbs_station::fixtures::attach_bench(s, 1, peer.clone(), cx));
+    station.update(cx, |s, cx| {
+        hbs_station::fixtures::attach_bench(s, 1, peer.clone(), cx)
+    });
     cx.update(|cx| publish(&station, BenchPhase::Armed, cx));
     let (panel, window) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
@@ -190,7 +192,10 @@ fn the_form_bench_state_has_the_icon_of_its_state(cx: &mut TestAppContext) {
     });
     for (phase, selector) in [
         (BenchPhase::Armed, "status:triangle-alert.svg:무장됨"),
-        (BenchPhase::SafeConfirmed, "status:circle-check.svg:안전(확인됨)"),
+        (
+            BenchPhase::SafeConfirmed,
+            "status:circle-check.svg:안전(확인됨)",
+        ),
     ] {
         window.update(|w, cx| {
             publish(&station, phase, cx);

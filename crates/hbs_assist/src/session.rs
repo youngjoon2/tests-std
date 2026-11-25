@@ -355,13 +355,21 @@ mod tests {
         let assist = cx.new(Assist::new);
         let mut decoder = acp::ReplayDecoder::new("example".into());
         let titled = decoder
-            .event(include_str!("../../../fixtures/s6/acp/titled-permission.json"))
+            .event(include_str!(
+                "../../../fixtures/s6/acp/titled-permission.json"
+            ))
             .unwrap();
         let bare = decoder
-            .event(include_str!("../../../fixtures/s6/acp/id-only-permission.json").replace("sample", "example").as_str())
+            .event(
+                include_str!("../../../fixtures/s6/acp/id-only-permission.json")
+                    .replace("sample", "example")
+                    .as_str(),
+            )
             .unwrap();
         assist.update(cx, |model, cx| {
-            let ticket = model.ask_to_launch(crate::tests::preview(Agent::Claude), cx).unwrap();
+            let ticket = model
+                .ask_to_launch(crate::tests::preview(Agent::Claude), cx)
+                .unwrap();
             model.accept_launch(&ticket, cx).unwrap();
             assert!(model.opened(&ticket, cx));
             let t = model.begin_prompt("첫 글".into(), cx).unwrap();
@@ -384,7 +392,11 @@ mod tests {
             );
             // What the agent did not say stays unsaid, not invented.
             assert_eq!(
-                (cards[1].title.clone(), cards[1].kind.clone(), cards[1].locations.clone()),
+                (
+                    cards[1].title.clone(),
+                    cards[1].kind.clone(),
+                    cards[1].locations.clone()
+                ),
                 (None, None, None)
             );
         });
