@@ -43,7 +43,6 @@ banner = "NOVA BOOT"
 tp_nominal = { quantity = "3.3 V" }
 tp_lo = { quantity = "3 V" }
 tp_hi = { quantity = "3.6 V" }
-rail_floor = { quantity = "9 V" }
 idle_lo = { quantity = "100 mA" }
 idle_hi = { quantity = "200 mA" }
 heartbeat_id = 0x100

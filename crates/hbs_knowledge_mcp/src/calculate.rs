@@ -1,4 +1,5 @@
-use hbs_plan::{DutInput, Listed, LocalizedText, Plan, PlanInput, SourceFile};
+use hbs_plan::{DutInput, Listed, Plan, PlanInput, SourceFile};
+use hbs_schema::language::LocalizedText;
 use hbs_text::TextDocument;
 use hbs_wire::knowledge::{Bindings, Snapshot, calculation, mcp::Fault};
 use serde_json::json;

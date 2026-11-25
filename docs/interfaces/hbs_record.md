@@ -1414,6 +1414,53 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 - **사람의 정지(FX-STOP, 기록 판 2).** 판 2에 열을 더하지 않고 싣는다. 정지가 끊은 테스트(`Aborted`, `TestResult::stopped`)의 이유는 그 정지의 종류다: `reason` 열과 JUnit `error`의 `message`가 `stop`이나 `second_stop`. 선택했으나 정지 때문에 돌지 않은 테스트(`RunResult::not_run`)는 들어간 테스트들 뒤에 기록 순서로 한 행씩 온다: `verdict` `not_evaluated`, `reason` `stopped`, `checks` 0, JUnit은 `skipped`. 실행 단위 `[run]`의 이유에 정지의 종류를 기록 순서로 더한다(`control_lost` 다음). FX-ENG4: 다른 끝이 남긴 돌지 않은 테스트도 같은 행으로 오고(`reason`은 그 끝의 철자), `[run]`의 이유에는 줄이 따로 없는 끝의 철자(`stopped`, `control_lost`, `port_lost` 밖의 것)를 fault 종류 다음에 한 번씩 더한다. 그래서 테스트가 하나도 들어가지 않고 끝났어도 `[run]`은 `no_tests`가 아니라 그 끝의 오류다. 손 기준은 `fixtures/s7/stop/`의 `first-stop`, `second-stop`(재생 상대, `hbs run`), `debug-stop`(실제 시뮬레이터, 디버그 Stop)의 csv와 xml이다. FX-END(기록 판 3의 `run_end`): 자기 줄이 없는 끝이 끊은 테스트(`Aborted`, `TestResult::cut_by`)의 이유는 그 끝의 철자이고(사람의 정지는 지금처럼 정지의 종류), `[run]`의 이유는 그 끝을 `run_end` 줄에서도 읽는다(같은 철자는 한 번). 그래서 남은 테스트가 없어도 `[run]`이 그 끝의 오류다. 손 기준은 `fixtures/s7/ends/`의 `make-safe`, `identity-mismatch`의 csv와 xml이다.
 - 손 기준 `fixtures/s7/export/`의 xml과 csv 아홉 파일(찢긴 기록의 `torn-tail.csv` 포함, FX-CLI와 FX-MRG)을 판 2로 손으로 고쳤다. `outcomes.tsv`(판정 대응표)는 바뀌지 않았다. 시험: `hbs_record`의 `tests/export/`(근거, DUT 프로필, 모델 없음, 경로의 신원), `hbs_cli`의 `tests/export/`(같은 손 기준).
 
+### 줄 단위 내보내기 판 1 (FX-MEAS, 판정 99의 GEN-R-17)
+
+내보내기 판 2(JUnit, CSV)는 테스트 단위 한 행이라 잰 값, 경계, 단위가 없었다. 측정을 쓰는 외부 도구(생산 테스트, 추세 보기)는 `run.jsonl`을 직접 해석해야 했다. 새 형식 하나를 더한다. 판 2의 두 형식과 그 바이트는 그대로다.
+
+```rust
+pub const LINE_EXPORT_VERSION: u32 = 1;
+pub struct RecordLines { /* 비공개 */ }                                  // Clone, Debug, Default, PartialEq, Eq
+impl RecordLines { pub fn new() -> RecordLines; pub fn push(&mut self, event: &Event); }
+pub fn export_lines(header: &Header, run: &RunResult, lines: &RecordLines,
+    load: impl FnMut(&Digest) -> Result<ExportSource, ExportError>) -> Result<String, ExportError>;
+```
+
+- **모으기(`RecordLines`).** 기록을 줄마다 넘겨받는다(`push`). 기록을 쥐지 않고 판정 줄(`verdict`)과 측정 줄(`let`)만 기록 순서로 쥔다. 테스트의 `enter`가 그 뒤 줄의 자리(테스트의 단계와 제목)를 열고 그 `leave`가 닫는다. 파일의 준비와 정리(`file_setup`, `file_teardown`)도 같다. 다른 줄은 넘긴다. 줄마다 접는 읽기(`RecordFold`, `hbs_run_store::fold_run_to_torn`의 `observe`)가 같은 줄을 여기에도 넘긴다. `RunResult`에 멤버를 더하지 않았다: 범위 밖 크레이트가 그 구조체를 구조체 식으로 짓는다.
+- **바이트.** UTF-8, BOM 없음, CRLF, 머리 행 하나, 그다음 모은 줄마다 한 행(기록 순서). 쉼표, 큰따옴표, CR, LF가 든 칸은 큰따옴표로 감싸고 안의 큰따옴표는 두 번 쓴다(판 2의 CSV와 같다). 언어 선택은 바이트를 바꾸지 않는다.
+- **열.** `export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns`.
+
+  | 열 | 값 |
+  |---|---|
+  | `export_version` | `LINE_EXPORT_VERSION`(1) |
+  | `source`, `rehearsal` | 머리의 `target`(원천: `simulated`, `bench`)과 접기의 연습 표지(`true`, `false`) |
+  | `dut` | 머리의 `dut` 이름 |
+  | `file`, `test_line`, `id`, `title` | 그 줄이 선 테스트: 테스트 파일(판 2의 `file`과 같은 이름: 프로젝트 상대 경로, 절대 경로나 모호한 경로면 다이제스트), `test` 줄의 물리 줄, 입력 사본에서 읽은 `id`, 기록의 제목. 파일의 준비·정리의 줄은 `file`만 있다 |
+  | `n` | 기록 줄 번호 |
+  | `kind` | `verdict`(판정 줄) 또는 `measurement`(`let` 줄, 설계 6.4절: `let`은 측정값으로 기록된다). 창 안의 `let`은 기록에 판정 줄(`mode` `let`)과 `let` 줄이 둘 다 있으므로 두 행이다 |
+  | `part` | 단계 경로의 `setup`, `teardown`, 그 밖은 `body` |
+  | `line_file`, `line`, `text` | 그 줄의 파일(같은 이름 규칙), 물리 줄, 입력 사본에서 그 줄의 내용을 앞뒤 공백 없이 쓴 그대로. 돌지 않은 범위의 판정 줄(`unrun`)은 계획한 줄(`planned_step`)이다 |
+  | `mode` | 판정 줄의 `mode` 철자. 측정 줄은 비어 있다 |
+  | `name` | 측정 줄의 이름(`$` 없음). 판정 줄은 비어 있다 |
+  | `verdict`, `reason` | 판정 줄의 판정 낱말과 이유의 철자(판 2와 같은 철자). 측정 줄은 비어 있다 |
+  | `value`, `unit` | 그 줄이 기록한 값. 양은 수(표준 글)와 단위 기호로 나눈다. 이 판이 모르는 단위의 양은 쓴 수와 기호 그대로다. 그 밖의 값은 판 2의 `observed`와 같은 글이고 `unit`이 비어 있다. 값이 없으면 둘 다 비어 있다 |
+  | `origin` | 그 줄의 출처 철자. 없으면 비어 있다 |
+  | `samples` | 판정 줄의 표본 수(기록 그대로, 미평가의 0 포함). 측정 줄은 비어 있다 |
+  | `op`, `min`, `min_unit`, `min_from`, `max`, `max_unit`, `max_from` | 판정 줄의 조건을 입력 사본에 쓴 그대로 읽은 비교와 끝. 아래 「경계」 |
+  | `clock`, `from_ns`, `to_ns` | 그 줄의 시계 철자와 증거 구간 `evidence`의 두 끝(ns). 이른 쪽 끝을 모르면(`null`) `from_ns`가 비어 있다. 증거 구간이 없으면 둘 다 비어 있다 |
+
+- **경계.** 판정 줄은 경계를 싣지 않는다(4.2절의 `verdict` 멤버). 그래서 경계는 그 줄의 입력 사본, 곧 판 2가 `expected`를 읽는 같은 사본에서 조건을 쓴 그대로 읽는다(`hbs_script::parse`). 계획이나 프로필에서 다시 계산하지 않는다(판정의 판단 2).
+  - `op`는 쓴 비교다: `in`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`. 사건이 일어나는지만 보는 줄(조건 없이 읽기만)과 조건이 없는 줄(`let`의 판정 줄)은 비어 있다.
+  - `in L .. H`는 `min`이 L, `max`가 H다(양 끝 포함). `>=`와 `>`는 `min`, `<=`와 `<`는 `max`다. 포함인지는 `op`가 말한다.
+  - `==`, `!=`(허용 오차 `+-`가 있어도), `contains`, `matches`는 끝을 쓰지 않는다. 허용 오차의 끝은 계산해야 나오는 값이라 싣지 않는다.
+  - 끝이 쓴 수면 `min`(`max`)과 `min_unit`(`max_unit`)이 그 수와 쓴 단위다. 단위 없는 수와 정수는 십진 글이다(`0x10`은 `16`).
+  - 끝이 참조면 값은 기록에 없으므로 비어 있고 `min_from`(`max_from`)이 그 출처다: `$dut.<경로>`는 프로필 경로(`rail.vbat.max`, `role.main.rail.min`. 한계 항목의 `limit`과 같은 꼴), `$이름`은 `$이름`(필드가 있으면 `$이름.필드`). 쓴 수의 끝은 출처가 비어 있다.
+- **사본.** 사본을 읽고 확인하는 규칙은 판 2와 같다: 테스트의 `id`를 읽으려고 그 테스트 파일의 사본을, 줄의 글과 경계를 읽으려고 그 줄 파일의 사본을 다이제스트로 확인하고 한 번씩 읽는다. 없거나 다르면, 사본에 그 테스트 줄이나 그 줄이 없으면, 한 테스트에 `id`가 둘이면, 접기의 원천이 머리와 다르면 내보내기가 원인과 함께 실패한다(`ExportError`의 같은 갈래). 다만 머리의 입력에 없는 파일(팩의 그룹 파일: 머리는 팩을 적고 그 파일을 적지 않는다)은 실행에 사본이 없으므로 읽지 않는다: 그 줄의 `line_file`은 다이제스트이고 `text`와 경계가 비어 있다.
+- **기록 판.** 판 1, 2, 3의 기록을 모두 내보낸다. 줄의 멤버를 기록 그대로 옮길 뿐이므로 판마다 다른 규칙이 없다.
+- **진입점(판정 97).** 명령줄은 `hbs export <폴더> --format csv-lines`다(`hbs_cli.md`의 FX-MEAS 절). 결과 화면의 내보내기 메뉴는 이 꾸러미에 없다: 화면의 바이트는 `hbs_runs::RunResults::export`가 `export`로 짓는데, 그 모델은 이 형식이 읽는 줄을 쥐지 않는다(범위 밖, 보고의 요청).
+- **손 기준(손으로 씀).** `hbs_record::fixtures`의 `LINES_SUITE`(`fixtures/s2/runs/suite.run.jsonl`, 기록 판 1: `let` 둘, 창, `for`, `never`, `always`, `$idle` 끝, 반복, `wait until`, `watch never`, 앞의 실패가 남긴 미평가), `LINES_SIM_LOST_CUT`(`fixtures/s7/ports/sim_lost.run.jsonl`, 판 3: 포트 상실이 끊은 줄 셋, 값·출처·시각 없음), `LINES_RAILS`(`fixtures/s9/measurements/rails.run.jsonl`과 `rails.hbt`, 판 3: 파일 준비의 판정 줄, 측정 하나, `$dut.role.main.rail.min .. $dut.role.main.rail.max`, 쓴 상한, 허용 오차, `$floor` 끝, 실패한 범위와 그것이 남긴 미평가), `LINES_NONE`(머리 행만). CRLF를 탈출 `\r\n`으로 쓴 Rust 글이다. `rails.run.jsonl`도 손으로 썼다(`input_digest`는 가짜 `sha256:000…`). 실제 `hbs.exe`와 시뮬레이터가 `rails.hbt`를 `board_a`로 돈 실행의 줄 단위 내보내기가 `LINES_RAILS`와 같다(시험).
+- **시험.** `hbs_record`의 `tests/lines/`(손 기준 셋, 조건의 꼴마다의 끝, 값의 꼴과 빈 칸, 측정 줄, 들여온 파일과 팩 파일의 줄, 돌지 않은 줄, 범위의 주인, 사본의 실패, 판 2의 바이트), `hbs_cli`의 `tests/fx_meas/`(실제 `hbs.exe`: 판 1·3 손 기록의 손 기준, 두 언어, 판 2의 형식과 모르는 형식, `rails.hbt`의 실제 실행, 회귀 fixture 다섯 보드의 실행과 그 줄 단위 내보내기).
+
 ## 내보내기 판 1 (S7-CX, 기존 계약 19)
 
 `export(&Header, &RunResult, ExportFormat, load)`은 같은 기록의 머리와 접은 결과를 받아 UTF-8 문자열 또는 표현할 수 없는 이유를 돌려준다. `ExportFormat::Junit`과 `ExportFormat::Csv`가 있다. 호출자의 load는 실행 폴더에 보관한 입력 사본을 읽고 바이트에서 확인한 digest와 원문을 제공한다. 내보내기는 기록의 digest와 일치하는 테스트 입력을 한 번씩 해석한다. 사본 누락·해시 불일치·해당 물리 줄에 테스트 없음·한 테스트의 복수 id는 오류다. 시각과 검증을 추정하지 않는다. 언어 옵션은 이 형식의 바이트에 영향을 주지 않는다. 역할별 능력 검증은 머리에 있는 순서와 철자로 싣는다. 없으면 빈 칸이다. 연습은 원천과 함께 별도 표시한다.

@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 hbs_files.workspace = true
 hbs_text.workspace = true
+hbs_schema.workspace = true
 hbs_plan.workspace = true
 hbs_script.workspace = true
 hbs_wire.workspace = true
@@ -15,7 +16,6 @@ hbs_rpc.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-hbs_schema.workspace = true
 hbs_testkit.workspace = true
 hbs_catalog = { workspace = true, features = ["fixtures"] }
 hbs_bench = { workspace = true, features = ["fixtures"] }

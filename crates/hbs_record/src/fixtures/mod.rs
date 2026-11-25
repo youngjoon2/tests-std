@@ -31,6 +31,9 @@
 //!   (`fixtures/s7/ports/`), with [`events_sim_lost_cut`], [`result_sim_lost_cut`],
 //!   [`events_stream_faults_cut`] and [`result_stream_faults_cut`]: the records of `sim_lost` and
 //!   `stream_faults` with the lines the loss cut, `not_evaluated(port_lost)`.
+//! - FX-MEAS: the line report (`export_lines`) of `suite`, `sim_lost` of version 3 and
+//!   `fixtures/s9/measurements/rails.run.jsonl`, written by hand ([`LINES_SUITE`],
+//!   [`LINES_SIM_LOST_CUT`], [`LINES_RAILS`], and [`LINES_NONE`], the header row alone).
 //!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
@@ -48,6 +51,7 @@ mod build_b;
 mod builders;
 mod files;
 mod guard;
+mod lines;
 mod ports;
 mod records_b;
 mod results;
@@ -74,6 +78,7 @@ pub use files::{
     run_input_digest_sim_lost,
 };
 pub use guard::{TEXT_GUARD_REFUSALS, guard_refusals};
+pub use lines::{LINES_NONE, LINES_RAILS, LINES_SIM_LOST_CUT, LINES_SUITE};
 pub use ports::{
     TEXT_RUN_A_SIM_LOST_CUT, TEXT_RUN_SIM_LOST_CUT, TEXT_RUN_STREAM_FAULTS_CUT,
     events_sim_lost_cut, events_stream_faults_cut, result_sim_lost_cut, result_stream_faults_cut,

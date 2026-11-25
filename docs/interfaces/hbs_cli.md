@@ -2220,7 +2220,16 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 작성부터 시뮬레이션과 내보내기까지의 예는 [시나리오 작성에서 실행 기록 내보내기까지](../spec/scenario-and-export.md)에 있다.
 
-전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, ExportFormat과 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.
+### FX-MEAS · 줄 단위 내보내기 `--format csv-lines` (판정 99의 GEN-R-17)
+
+- `hbs export <실행 폴더> --format csv-lines`는 그 기록의 판정 줄과 측정 줄(`let`)을 한 행씩 싣는 줄 단위 CSV(`hbs_record.md` 「줄 단위 내보내기 판 1」)를 stdout에 쓴다. 읽기, 사본의 확인, 찢긴 마지막 줄(판단 D-11), 원인 글과 종료 코드는 `junit`, `csv`와 같다. 바이트는 언어 선택에 독립이다.
+- 기록은 줄마다 접으며(`fold_run_to_torn`의 `observe`) 그 줄을 `hbs_record::RecordLines`에도 넘긴다. 기록 전체를 쥐지 않는다.
+- `--format`의 값은 `junit`, `csv`, `csv-lines`의 셋이고 그 밖은 지금처럼 `InvalidValue { option: "--format" }`(종료 2)다. 대소문자가 다른 철자도 그 밖이다.
+- **표면.** `Command::Export { folder, format }`의 `format`은 `export::ExportKind`다: `Report(ExportFormat)`(판 2의 `junit`, `csv`) 또는 `Lines`. `export_record(folder, format: impl Into<ExportKind>, out)`는 `ExportFormat`도 받는다(`From<ExportFormat>`). `lib.rs`가 범위 밖이라 `ExportKind`를 다시 내보내지 않는다: 크레이트 밖에서는 `parse_args`가 지은 값이나 `ExportFormat`으로만 닿는다(보고의 요청).
+- **사용법 줄.** `Usage: hbs export <run-folder> --format junit|csv`(와 도움말의 그 줄)는 바꾸지 않았다: 그 글을 박아 둔 `tests/fx_cli`가 범위 밖이다(보고의 요청).
+- 시험: `tests/fx_meas/`(판 1·3 손 기록의 손 기준, 두 언어, 판 2의 형식과 모르는 형식, `rails.hbt`의 실제 실행, 회귀 fixture 다섯 보드).
+
+전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, 내보내기의 종류(`ExportKind`: 판 2의 `ExportFormat`이나 줄 단위, FX-MEAS)와 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.
 
 ## FR 수정 FX-CLI (판정 96)
 

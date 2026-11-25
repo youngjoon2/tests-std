@@ -19,7 +19,10 @@
 ```text
 hbs.exe export "records/example-run" --format junit
 hbs.exe --lang ko export "records/example-run" --format csv
+hbs.exe export "records/example-run" --format csv-lines
 ```
+
+`junit`과 `csv`는 테스트마다 한 행이다. `csv-lines`는 판정 줄과 측정 줄(`let`)마다 한 행인 줄 단위 CSV이고, 잰 값과 단위, 출처와 원천, 표본 수, 시계와 시각, 조건이 쓴 경계를 싣는다. 생산 테스트나 추세 보기처럼 측정을 쓰는 도구는 이 형식을 읽는다. `run.jsonl`을 직접 해석하지 않아도 된다.
 
 성공하면 UTF-8 문서가 표준 출력에 실리고 종료 코드는 0이다. CI에서는 표준 출력 바이트를 결과 파일로 받는다. Windows PowerShell 5.1의 `>`는 표준 출력을 UTF-16으로 다시 써서 바이트가 바뀌므로, 명령 프롬프트의 `>`나 표준 출력을 그대로 받는 CI 단계를 쓴다. 실패 시 표준 오류의 원인과 종료 코드를 확인한다. `--lang en`과 `--lang ko`는 사용법과 사람이 읽는 진단에 적용된다.
 
@@ -31,6 +34,7 @@ hbs.exe --lang ko export "records/example-run" --format csv
 | 테스트 판정 | JUnit은 실패와 오류를 구분한다. 판정 없음은 `skipped`, `no_verdict_line`, `checks=0`으로 남는다. |
 | DUT 프로필과 모델 | 내보내기 판 2부터 실행한 DUT 프로필의 이름과 다이제스트(`dut`, `dut_digest`)가 실린다. 다른 보드로 돌린 같은 테스트는 이 값으로 구별한다. 시뮬레이션 실행은 `dut_model`에 모델의 다이제스트나 `none`(DUT 모델 없음)을 싣는다. |
 | 실패의 근거 | 실패, 판정 불가, 오류인 테스트는 결정한 판정 줄의 번호(`evidence_line`), 입력 사본의 그 줄(`expected`), 기록된 값(`observed`)과 출처(`origin`)를 싣는다. 기록에 없는 값은 비어 있다. |
+| 측정과 경계(`csv-lines`) | 행마다 테스트, 기록 줄 번호(`n`), 입력 사본의 그 줄(`line_file`, `line`, `text`), 종류(`verdict` 판정 줄, `measurement` 측정), 판정과 이유, 잰 값과 단위(`value`, `unit`), 출처(`origin`)와 원천(`source`), 표본 수, 시계와 증거 구간(`clock`, `from_ns`, `to_ns`)이 있다. 경계(`op`, `min`, `max`와 단위)는 조건이 입력 사본에 쓴 그대로다. `$dut.rail.vbat.max`처럼 프로필 값으로 쓴 경계는 그 값이 기록에 없어 값 칸이 비고 출처 칸(`min_from`, `max_from`)에 프로필 경로가 있다. 허용 오차(`+-`)의 끝은 싣지 않는다. 기록에 없는 값은 비어 있고 0으로 채우지 않는다. 결과 화면의 내보내기 메뉴에는 아직 이 형식이 없다. |
 | 사람의 정지 | 기록 판 2부터 사람이 정지했다는 사실이 실린다. 정지가 끊은 테스트는 `aborted`(JUnit `error`)이고 이유가 정지의 종류(`stop`, `second_stop`)다. 선택했으나 정지 때문에 돌지 않은 테스트는 `not_evaluated`(JUnit `skipped`)이고 이유가 `stopped`다. 이 행은 들어간 테스트들 뒤에 기록 순서로 온다. 실행 단위 `[run]` 행의 이유에 정지의 종류가 붙는다. 정지한 실행의 종료 코드는 2다. |
 | 미완 실행 | 실행 자체의 오류 항목을 확인한다. 내보내기의 성공 여부와 테스트 판정은 별개다. |
 | 검증 근거 | 기록에 실린 역할·능력별 근거를 사용한다. 시뮬레이션 결과로 실장비 수준을 올리지 않는다. |
