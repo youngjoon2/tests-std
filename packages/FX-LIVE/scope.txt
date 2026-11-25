@@ -13,7 +13,6 @@ path crates/hbstudio/src/assembly_run.rs
 path crates/hbstudio/tests/hbstudio.rs
 path crates/hbstudio/tests/fx_live/**
 path fixtures/s9/live/**
-path fixtures/README.md
 path docs/interfaces/hbs_wire.md
 path docs/interfaces/hbs_engine.md
 path docs/interfaces/hbs_cli.md

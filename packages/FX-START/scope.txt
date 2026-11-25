@@ -15,7 +15,6 @@ path crates/hbstudio/src/assembly_stage5.rs
 path crates/hbstudio/tests/hbstudio.rs
 path crates/hbstudio/tests/fx_start/**
 path fixtures/s9/start/**
-path fixtures/README.md
 path docs/interfaces/hbs_wire.md
 path docs/interfaces/hbs_cli.md
 path docs/interfaces/hbs_engine.md

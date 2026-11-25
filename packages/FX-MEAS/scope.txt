@@ -19,7 +19,6 @@ path crates/hbstudio/tests/hbstudio.rs
 path crates/hbstudio/tests/fx_meas/**
 path fixtures/s9/measurements/**
 path fixtures/s8/multi_profile/**
-path fixtures/README.md
 path docs/interfaces/hbs_record.md
 path docs/interfaces/hbs_cli.md
 path docs/interfaces/hbs_bench.md
