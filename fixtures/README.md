@@ -359,6 +359,33 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `project/tests/monitor.hbt` | UTF-8, LF | 설정, 켜기와 `within 1 s expect uart.line contains "READY"`, 전류 판정, 정리의 끄기 |
 | `run-monitor.transcript` | `hbs-transcript 1` | 시작(`"monitor":true`, 다이제스트 자리 `a…`·`c…`·`b…`)과 답, 배치 다섯(설정값 되읽기 12 V·2 A, 줄 `READY` 300 ms, 전류 0.25 A, 끄기의 출력 `off`, 정리가 닫은 `uart`의 상태 `closed`)과 각 크레딧. 배치는 모두 `run.finished` 전에 온다. 끝(종료 코드 0), 마지막 크레딧, 끝내기 |
 
+### s9/twin (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11, GEN-V-12)
+
+테스트가 보낸 것에 답하는 보드 모델(응답 규칙 `on`, `hbs_bench.md` 5.5절, `hbs_sim.md` 6.5절)과 전류 제한을 읽는 전원 쌍둥이(읽기의 갈래 `case`, `hbs_catalog.md` 16.6.1절, `hbs_sim.md` 5.6절)의 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_twin/`이 실제 `hbs.exe`와 실제 시뮬레이터로 돌리고, `hbs_catalog`의 `tests/twin_cases/`가 팩 타입 파일을 복호한다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `hbstudio.toml` | UTF-8, LF | 프로젝트: std `supply`, `console`, `can`과 팩 `rig`(`=0.1.0`)의 `rig.psu`를 고정한다 |
+| `.hbstudio/packs/rig/pack.toml`, `types/psu.type.toml` | UTF-8, LF, 주석 없음(`tree_of`의 좁은 꼴) | 코드 없는 프로젝트 팩 `rig`의 전원 타입 `rig.psu@1`: std `supply`의 기본 멤버와 레벨 `mode`(`off cv cc`). 쌍둥이의 `voltage`, `current`, `mode`가 `case`로 전류 제한을 적는다: 제한을 넘으면 전류는 제한, 모드는 `cc`, 전압은 값 없음 |
+| `duts/load.dut.toml`, `duts/load.sim.toml` | UTF-8, LF | 역할 `main`(`rig.psu`) 하나의 프로필과, 전원이 켜지면 150 mA를 모는 모델 |
+| `tests/limit.hbt` | UTF-8, LF | 테스트 셋: 1 A 제한에서 부하와 설정 전압(통과), 100 mA 제한에서 부하를 기대함(실패: `cc`, `0.1 A`), 100 mA 제한의 전압(값 없음, 그 읽기는 결과 모름이고 줄은 오류) |
+| `duts/board.dut.toml`, `duts/board.sim.toml` | UTF-8, LF | 역할 `main`(supply), `uart`(console), `bus`(can)의 프로필과 그 모델: 부팅 규칙 하나와 응답 규칙 둘(`uart.send_line text="version?"`에 20 ms 뒤 줄 `version 1.0`, `bus.send id=0x7E0`에 10 ms 뒤 프레임 `0x7E8`, 전원이 켜진 동안 요청마다) |
+| `duts/mute.dut.toml`, `duts/mute.sim.toml` | UTF-8, LF | `board`를 물려받고 모델만 바꾼 프로필: 부팅하고 아무것에도 답하지 않는다 |
+| `tests/ask.hbt` | UTF-8, LF | 테스트 셋: 버전을 묻고 답을 기다림, 두 번 묻고 두 번 답을 기다림, CAN 진단 요청과 응답 프레임. `board`에서 모두 통과, `mute`에서 답을 기다리는 창마다 실패 |
+
+### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
+
+새 프로젝트 마법사가 쓰는 파일의 손 기준이다(`hbs_workspace.md` 27.3.2). 모두 손으로 썼다. 경우는 수용 기준 1의 것이다: DUT 프로필 `board`, std `supply@1`의 역할 `main`과 `aux`, `main`의 한계 `voltage`를 `9 V` .. `16 V`로 친 것. `hbs_workspace`의 `tests/new_project/`와 `hbstudio`의 `tests/fx_newprj/`가 쓴 바이트를 견준다. 판 필드는 각 형식의 것이다(`schema = 1`. 테스트 파일은 `hbt` 줄이 없어 판 1).
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `hbstudio.toml` | UTF-8, LF | `[type]`의 `supply = 1` 하나 |
+| `board.dut.toml` | UTF-8, LF | `sim = "board.sim.toml"`, 역할 둘(`main`은 `[role.main.limits]`의 `voltage = "main_voltage"`), `[limit.main_voltage]`의 `min = "9 V"`, `max = "16 V"` |
+| `board.sim.toml` | UTF-8, LF | `schema = 1` 한 줄: 규칙 없는 모델 |
+| `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
+| `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
+| `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
+
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
 정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.

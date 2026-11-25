@@ -47,4 +47,8 @@ pub enum SimError {
     /// ([`World::with_faults`](crate::World::with_faults), description document 28.7). The
     /// world does not pick one of them.
     DuplicateFault(FaultAt),
+    /// A call would leave more answers of the model's answer rules waiting than the world keeps
+    /// (`limit` is the bound, a constant of the crate; description document 6.5, package
+    /// FX-TWIN). The call changes nothing: no answer is dropped.
+    AnswerOverflow { limit: usize },
 }

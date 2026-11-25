@@ -1,0 +1,15 @@
+schema = 1
+name = "desk"
+
+[device.dmm1]
+driver = "lab.dmm_scpi"
+address = "tcp:192.0.2.10:5025"
+
+[wiring]
+meter = "dmm1"
+
+[dut.nova_a.wiring]
+
+[dut.nova_b.wiring]
+
+[dut.orion.wiring]

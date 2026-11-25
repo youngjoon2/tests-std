@@ -1,0 +1,9 @@
+schema = 1
+name = "guarded"
+
+[device.psu]
+driver = "example.guarded"
+address = "tcp:192.0.2.12:5025"
+
+[dut.rig_a.wiring]
+main = "psu"

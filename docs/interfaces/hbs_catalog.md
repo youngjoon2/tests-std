@@ -592,6 +592,7 @@ impl DeviceType {
 | `ReadingField` | 새 멤버 `not_known` |
 | `Twin` | 새 멤버 `tables`, `groups`, `streams`, `rating`, `rules` |
 | `TwinVerb` | 새 멤버 `put`, `emit`, `later` |
+| `TwinReading` | 새 멤버 `cases`(꾸러미 FX-TWIN, 16.6.1절). 새 구조체 `TwinCase`. `TwinReading`의 구조체 글자는 이 크레이트와 `hbs_sim`(시험)에만 있어 함께 고쳤다 |
 | `TwinExpr` | 새 갈래 `Lookup`, `Masked`(`#[non_exhaustive]`라 더하기만 했다) |
 | `CatalogKind` | 새 갈래 열둘(16.11절). `#[non_exhaustive]`가 아니다: 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 없다 |
 
@@ -805,7 +806,7 @@ pub mod extract {
 | `rating` | 표 | 한계 종류마다 `{ min, max }`, `max`는 필수이고 둘 다 그 종류의 양이다(`limit-kind-undeclared`) |
 | `rule` | 표 배열 | `[[twin.rule]]` 하나마다 규칙: `when`(필수, 하나 이상), `set`, `emit`(둘 가운데 하나 이상) |
 
-쌍둥이 동작 표 `[twin.verb.<v>]`: `set`(필수, 비어도 된다), `put`(배열, 원소 `{ table, key, value }`), `emit`(표, 16.6절), `later`(배열, 원소 `{ after, set, emit }`, `after`는 필수). 쌍둥이 읽기 표는 4.2절 그대로이고, 그 읽기의 인자를 `{p}`로 쓸 수 있다.
+쌍둥이 동작 표 `[twin.verb.<v>]`: `set`(필수, 비어도 된다), `put`(배열, 원소 `{ table, key, value }`), `emit`(표, 16.6절), `later`(배열, 원소 `{ after, set, emit }`, `after`는 필수). 쌍둥이 읽기 표는 4.2절 그대로이고, 그 읽기의 인자를 `{p}`로 쓸 수 있다. 꾸러미 FX-TWIN이 쌍둥이 읽기 표에 `case`(배열, 원소 `{ when, value }`, `when`은 필수)를 더했다(16.6.1절).
 
 #### 16.5.1 그룹이 지키는 것: `protects`, `armed` (FX-D26, FR 판정 99의 판단 D-26)
 
@@ -861,6 +862,31 @@ impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
 **사건**(`emit`): 표이고 키는 그 타입의 사건 읽기다(`twin-name-unknown`). 값이 문자열이면 그 읽기의 기본 필드(필드가 하나면 그 필드)의 식, 표이면 필드 이름마다 식이다. 적지 않은 필드는 싣지 않는다(지어내지 않는다).
 
 **단위 기호의 값**(S2-C 결정 9절 행 a의 4가 이 행에 맡겼다): `ValueType::Unit`인 인자의 값은 그 실행의 단위 표에서 쓴 기호가 가리키는 `Unit`(기호, 차원, 배율) 그 자체다. 기호의 글이 아니고, 표에 없는 기호는 결합의 지적이다(계약 25). 그 값의 갈래 `Value::Unit(Unit)`는 `hbs_schema`(계약 14)에 아직 없다: 이 행의 범위 밖이라 더하지 않았고, 주도 세션에 요청했다. 기록과 전송의 철자는 계약 29b/29c의 것이다.
+
+#### 16.6.1 읽기의 더한 갈래 `case` (FX-TWIN, 판정 99의 GEN-V-12)
+
+GEN-V-12: std 전원 쌍둥이가 전류 제한을 모델하지 않았다. `main.set limit=100mA` 뒤에 모델이 150 mA를 몰면 `main.current`가 0.15 A로 읽혀서, 벤치에서 걸릴 테스트가 시뮬레이션에서 통과했다. 쌍둥이 읽기의 `when`과 `otherwise`는 갈래가 둘뿐이라 "꺼짐 / 제한 안 / 제한에 걸림"의 셋을 적을 수 없었다. 키 `case`가 그 사이에 갈래를 더한다. 선언형이다: 비교(조건)와 값의 대응이고, 식, 함수, 반복이 없다(설계 13장).
+
+```toml
+[twin.reading.current]
+when = ["output == on", "current <= $limit"]
+value = "current"
+case = [{ when = ["output == on"], value = "limit" }]
+otherwise = "0 A"
+[twin.reading.voltage]
+when = ["output == on", "current <= $limit"]
+value = "voltage"
+case = [{ when = ["output == on"] }]
+otherwise = "0 V"
+```
+
+- **꼴.** `case`는 쌍둥이 읽기 표의 키이고 표의 배열이다(`case = [{ … }]` 또는 `[[twin.reading.<r>.case]]`). 원소는 하나 이상이다(빈 배열은 `value-type`). 원소마다 키 `when`(필수, 조건 하나 이상, 쌍둥이 읽기의 `when`과 같은 꼴과 이름 규칙)과 `value`(선택, 그 읽기의 한 필드에 놓이는 식, 엔트리의 `value`와 같은 꼴: 열거 필드의 낱말 규칙과 `{p}`가 그대로다)다. 그 밖의 키는 `key-unknown`, 표가 아닌 원소는 `value-type`, `when`이 없으면 그 원소 표의 `key-missing`이다.
+- **함께 쓰는 키.** `case`는 `value` 꼴(값 하나짜리 읽기)에서만 받는다. `fields`와 함께면 뒤의 키가 `key-conflict`이고 그 `case`는 더 보지 않는다(`when`, `otherwise`와 같다). `case`는 `when`과 `otherwise`를 함께 요구한다: 없는 쪽마다 그 읽기 표의 `key-missing`이다.
+- **뜻.** 엔트리의 `when`이 모두 성립하면 `value`다. 아니면 `case`를 쓴 차례로 보아, 조건이 모두 성립하는 첫 원소가 값을 준다: `value`가 있으면 그 식의 값이고, 없으면 **값이 없다**(그 읽기의 답에 필드가 없다. 쌍둥이가 그 값을 모르는 갈래이고, 0이나 `otherwise`로 채우지 않는다. AGENTS 2절의 2와 6). 성립하는 원소가 없으면 `otherwise`다. 차례는 적은 대로의 우선이다(if, else if, else). 세계가 하는 일과 확인은 `hbs_sim.md` 5.6절이다.
+- **모델.** `TwinReading::cases: Vec<TwinCase>`(파일 순서), `pub struct TwinCase { pub when: Vec<Condition>, pub value: Option<TwinExpr> }`(파생 trait은 2절 그대로). 불변식: `cases`가 비지 않으면 `when`이 비지 않고(`otherwise`도 있다), 원소마다 `when`이 비지 않는다. `case`가 없는 파일은 이 절 앞과 같은 값(`cases`가 빈 목록)으로 복호된다. 빌더(`fixtures::twin_reading`)와 손 fixture는 빈 목록으로 채운다.
+- **판.** 타입 파일의 판(`type`의 major)은 그대로다. `case`는 이 절 앞에 `key-unknown`이어서 그런 파일은 값을 내지 않았고, 지금 파일은 그대로 읽힌다.
+- **std 팩.** std `supply`의 타입 파일은 이 꾸러미에서 바꾸지 않았다. 바꾸면 std 팩 다이제스트와 판이 바뀌고, 그것을 고정한 제품 팩 표(`hbs_files`), `fixtures/s7/csv/std.digests`, 레지스트리 다이제스트를 손으로 적은 다른 크레이트의 시험이 함께 바뀌어야 하는데 그 경로가 이 꾸러미의 범위 밖이다(꾸러미 FX-TWIN의 보고, 리드에게 요청). 이 꼴을 쓰는 타입은 지금 회귀 프로젝트 `fixtures/s9/twin`의 팩 타입 `rig.psu@1`이다.
+- **시험.** `hbs_catalog/tests/twin_cases`: 그 팩 타입 파일이 갈래를 파일 순서로 낸다(값 없는 갈래, 상태 변수, 열거 낱말), 두 갈래의 차례, 꼴의 지적(`fields`와의 충돌, `when`과 `otherwise`의 `key-missing`, 빈 배열, 표가 아닌 원소, 원소의 `when` 없음, 모르는 키, 빈 `when`). `tests/properties`의 키 목록에 `case`가 들고 값의 불변식에 위의 규칙이 들었다.
 
 ### 16.7 단위
 

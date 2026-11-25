@@ -3,6 +3,7 @@ use super::Assembly;
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity, PathPromptOptions};
 use hbs_view_bench::{BenchEditorServices, BenchSetupWizard, SetupWizardEvent};
+use hbs_view_dut::{NewProjectEvent, NewProjectWizard};
 use hbs_view_welcome::{WelcomeAction, WelcomeView};
 use hbs_workspace::{NavTarget, Target};
 use std::{path::Path, sync::Arc};
@@ -41,6 +42,10 @@ impl Assembly {
                 "Choose a folder for the new example project",
                 "새 예제 프로젝트를 만들 폴더 선택",
             ),
+            WelcomeAction::NewProject => hbs_ui::UiPhrase::new(
+                "Choose the folder to make the new project in",
+                "새 프로젝트를 만들 폴더 선택",
+            ),
             _ => hbs_ui::UiPhrase::new(
                 "Choose a folder for the bench settings file",
                 "벤치 설정 파일을 만들 폴더 선택",
@@ -71,6 +76,10 @@ impl Assembly {
             };
             if action == WelcomeAction::SetUpBench {
                 let _ = this.update(cx, |this, cx| this.setup_at(&path, cx));
+                return;
+            }
+            if action == WelcomeAction::NewProject {
+                let _ = this.update(cx, |this, cx| this.new_project_at(&path, cx));
                 return;
             }
             // A run or a bench connection that began while the folder was chosen: nothing is
@@ -126,6 +135,87 @@ impl Assembly {
             });
         })
         .detach();
+    }
+    /// The new project wizard (FX-NEWPRJ, FR-GAP-3) with `folder` in its folder field. Nothing is
+    /// written until its last step; a project it made is opened at once: the folder, its DUT
+    /// profile with the simulation as the target, and its start test.
+    pub(super) fn new_project_at(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        if !self.workspace_available(cx) {
+            return;
+        }
+        let Some(registries) = self.models.registries().cloned() else {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| lang.label("Unavailable (no registry)", "쓸 수 없음(레지스트리 없음)"),
+                cx,
+            );
+            return;
+        };
+        let Some(id) = hbs_shell::DialogId::new("hbstudio.new_project") else {
+            return;
+        };
+        let Some(look) = self.main_appearance.clone() else {
+            return;
+        };
+        let folder = folder.to_path_buf();
+        let result = self.in_main_window(cx, |shell, w, cx| {
+            let view = cx.new(|cx| NewProjectWizard::new(registries, &folder, look, w, cx));
+            shell
+                .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
+                .map(|_| view)
+        });
+        match result {
+            Some(Ok(v)) => cx
+                .subscribe(&v, move |this, _, e: &NewProjectEvent, cx| {
+                    let closed = this.in_main_window(cx, |s, w, cx| {
+                        s.update(cx, |s, cx| s.close_dialog(&id, w, cx))
+                    });
+                    if let Some(Err(e)) = closed {
+                        this.error_notice(NoticeLevel::Warning, &e, cx);
+                    }
+                    if let NewProjectEvent::Created(made) = e {
+                        this.open_new_project(made, cx);
+                    }
+                })
+                .detach(),
+            Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
+            None => (),
+        }
+    }
+    /// Opens a project the wizard made, as the example is opened: its folder, its DUT profile
+    /// with the simulation as the target, and its start test. A run or a bench connection that
+    /// began while it was written leaves it there, not opened, and the notice says so.
+    fn open_new_project(&mut self, made: &hbs_workspace::CreatedProject, cx: &mut Context<Self>) {
+        if self.welcome_busy(cx) {
+            let root = made.root.clone();
+            self.translated_notice(
+                NoticeLevel::Warning,
+                move |lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Project created at {} and not opened: Unavailable (bench connected or run in progress)",
+                        "프로젝트를 {}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)",
+                        root.display()
+                    )
+                },
+                cx,
+            );
+            return;
+        }
+        if let Err(e) = self.open_folder(&made.root, cx) {
+            let root = made.root.clone();
+            self.translated_notice(
+                NoticeLevel::Error,
+                move |lang| crate::text::folder_refused_text_in(lang, &root, &e),
+                cx,
+            );
+            return;
+        }
+        let profile = made.profile.clone();
+        self.models.context.update(cx, |c, cx| {
+            c.set(Some(profile.into()), None, Some(Target::Simulation), cx)
+        });
+        self.open_document(&made.test, NavTarget::Start, cx);
     }
     pub(super) fn setup_at(&mut self, path: &Path, cx: &mut Context<Self>) {
         if !self.workspace_available(cx) {

@@ -198,9 +198,10 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `draw` | 표 | 아니오 | `effects`의 `Draw` | 아래 |
 | `emit` | 표 | 아니오 | `effects`의 `Emit` | 5.1절 |
 | `put` | 표 | 아니오 | `effects`의 `Put` | 5.1절 |
+| `on` | 표 | 아니오 | `effects`의 `On`(응답 규칙) | 5.5절(FX-TWIN) |
 | 그 밖 | | | | `key-unknown` |
 
-- `draw`, `emit`, `put`이 모두 없으면 `effect-missing`이고 범위는 그 규칙 표의 범위다. 효과의 차례는 키의 파일 순서다(5.1절).
+- `draw`, `emit`, `put`이 모두 없으면 `effect-missing`이고 범위는 그 규칙 표의 범위다. 효과의 차례는 키의 파일 순서다(5.1절). `on`이 있는 규칙(응답 규칙)의 효과 키는 `emit`과 `put`이다(5.5절).
 - `when`의 원소마다 `hbs_script::parse_condition(글)`을 부른다. 범위는 모두 그 원소(글 값)의 범위다. 조건의 위치를 파일의 위치로 옮기지 않는다: 글 안에 탈출 문자가 있으면 두 위치가 어긋나기 때문이다(`hbs_script.md` 10절).
 
   | `parse_condition`의 결과 | 복호 |
@@ -298,6 +299,28 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | 6 | S1에서는 디버거가 붙지 않으므로 `probe.state`가 `disconnected`다. 설계 14장의 규칙(`probe.state == running`)만으로는 S1의 배너가 나지 않아 `M2`를 두었다 | 설계 6.11절 S1은 `probe`를 쓰지 않는다. `debugger`의 쌍둥이는 `disconnected`에서 시작한다(`hbs_catalog.md` 17.2절) |
 | 7 | S2-N7 뒤의 모델 조건은 읽기 인자와 정수, 글, 바이트 값을 받는다. 그 밖의 계약 22 꼴은 받지 않는다 | 부록 B D-3.6: "Conditions may use reading arguments once contract 22 has them (`probe.read32 addr=0x20000000 == 1`)" |
 
+### 5.5 응답 규칙 `on` (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11)
+
+GEN-R-10과 GEN-V-11은 std `console`·`can` 쌍둥이와 DUT 모델이 테스트가 보낸 것에 답하지 못한다고 적었다. 그래서 요청과 응답이 있는 보드(셸, AT 명령, 진단 요청)를 시뮬레이션할 수 없었다. 규칙 표의 키 `on`이 그 규칙을 **응답 규칙**으로 만든다. 응답 규칙은 한 역할의 한 동작이 불릴 때마다 한 번 답한다. 같은 글을 두 번 보내면 두 번 답한다. 세계가 하는 일은 `hbs_sim.md` 6.5절이다. 이 절은 꼴과 복호다.
+
+```toml
+[[rule]]
+on = { role = "uart", send_line = { text = "version?" } }
+when = ["main.output == on"]
+after = "20 ms"
+emit = { role = "uart", line = "version 1.0" }
+```
+
+- `on = { role = "<역할>", <동작> = { <인자> = "<글>", ... } }`: 키 `role`(글, 이름, 필수)과 그 밖의 키 정확히 하나다. 그 키가 답할 동작이다. 값은 인자 글의 표이고 파일 순서다. 적은 인자는 호출이 같은 값으로 주어야 하는 인자다. 적지 않은 인자는 보지 않는다. 빈 표 `{}`는 그 동작의 모든 호출에 답한다(`on = { role = "bus", send = { id = "0x7E0" } }`는 `data`를 보지 않는다).
+  - `role`이 없으면 `key-missing`(그 `on` 표). 동작 키가 없어도 `key-missing`(그 `on` 표)이다. 둘째 동작 키부터는 `key-conflict`(그 키).
+  - 이름이 아닌 `role`, 동작 키, 인자 키는 `name-invalid`다. 표가 아닌 `on`과 동작의 값, 글이 아닌 인자 값은 `value-type`이다.
+- 응답 규칙의 효과는 `emit`과 `put`이다. 둘 다 없으면 `effect-missing`(그 규칙 표)이다. `draw`는 받지 않는다: `on`과 `draw` 가운데 뒤에 쓴 키가 `key-conflict`다. 응답은 한 순간의 일이고, `draw`는 규칙이 살아 있는 동안 입력을 몰지만 응답 규칙은 살아 있음이 되지 않는다.
+- `when`과 `after`는 다른 규칙처럼 필수이고 꼴이 같다. `after = "0 s"`도 받는다(호출의 순간에 답한다).
+- **모델.** `RuleEffect::On { role, verb, args }`가 그 키의 자리(효과의 파일 순서)에 든다. `args`는 `(인자, 글)`의 목록이고, 글은 5.1절의 글처럼 쓴 그대로 범위와 함께 남는다. 복호기는 역할의 타입을 모른다: 동작과 인자가 있는지, 그 동작에 쌍둥이 항목이 있는지, 글이 인자의 타입으로 읽히는지는 `hbs_sim`의 `World::new`가 본다(`hbs_sim.md` 6.5절).
+- **효과 목록 안의 자리.** `On`은 효과가 아니다. 그래도 `Rule`의 멤버가 아니라 `RuleEffect`(`#[non_exhaustive]`)의 갈래다: `Rule`과 `SimModel`은 다른 크레이트의 시험(`hbs_plan`, `hbs_engine`)이 구조체 글자로 짓고, 멤버를 더하면 그 크레이트가 깨진다(W-3). 그래서 효과를 차례로 보는 계획의 모델 점검(`hbs_plan.md` 6.2.2절의 `model-name-unknown`, `model-role-unknown`)은 이 갈래를 보지 않는다. `on`의 역할, 동작, 인자를 처음 보는 것은 시뮬레이터의 세계다(`UnknownRole`, `UnknownName`, `Mismatch`). 계획이 같은 이름을 먼저 보게 하는 일은 이 꾸러미의 범위 밖이라 주도 세션에 요청했다(꾸러미 FX-TWIN의 보고).
+- **판.** 모델 파일의 `schema`는 1 그대로다. `on`은 이 절 앞에 `key-unknown`이어서 그런 파일은 값을 내지 않았다. `on`이 없는 파일은 이 절 앞과 같은 값으로 복호된다. 지금 파일은 그대로 읽히므로 판을 올리지 않는다(5.1절의 `emit`, `put`과 같다).
+- **시험.** `hbs_bench/tests/model_answers`: 역할, 동작, 인자 글과 범위, 효과 목록 안의 자리(앞의 `emit` 뒤, 뒤의 `emit` 앞), 빈 인자 표. 위의 지적마다 종류와 층과 범위. `draw`와의 충돌(뒤에 쓴 키)과 `effect-missing`. `tests/properties`의 키 목록에 `on`이 들어 임의의 나무에서도 복호기의 성질이 지켜진다.
+
 ## 6. 진단
 
 `Diagnostic::kind`는 `DiagnosticKind(kind.as_str())`이고 `kind`는 `BenchKind`의 갈래다. `data`는 언제나 `DiagnosticData::None`이다. `message`는 사람이 읽는 한국어 문장이고 계약이 아니다.
@@ -319,7 +342,7 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | `rail-order` | error | structure | 그 레일의 표 | 4절 |
 | `condition-invalid` | error | syntax | `when`이나 `check`의 그 원소 | 5절, 16.4절 |
 | `operand-not-allowed` | error | structure | `when`이나 `check`의 그 원소 | 5절, 16.4절 |
-| `effect-missing` | error | structure | 그 규칙의 표, 입력 키가 없는 `draw` 표, 읽기 키가 없는 `emit` 표, 또는 빈 필드 표 | 5절, 5.1절 |
+| `effect-missing` | error | structure | 그 규칙의 표(응답 규칙은 `emit`과 `put`이 없을 때), 입력 키가 없는 `draw` 표, 읽기 키가 없는 `emit` 표, 또는 빈 필드 표 | 5절, 5.1절, 5.5절 |
 | `sim-model-missing` | warning | structure | 뿌리 표(문서 전체). 사슬이면 잎의 뿌리 표 | 4절, 17절 |
 
 - 값 하나에 지적은 하나다. 지적을 받은 값에 기대는 확인은 하지 않는다(읽지 못한 레일 값이 있으면 `rail-order`를 보지 않고, 이름이 아닌 `feeds`에는 `rail-unknown`을 내지 않는다).
@@ -855,7 +878,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `id-namespace` | error | binding | 그 id의 값 | 24절 |
 | `features-dropped` | hint | binding | 잎의 `features` 값, 조상이 썼으면 잎의 `extends` 값 | 17절(판단 D-27) |
 | `version-invalid` | error | syntax | 그 값 | 23, 24절 |
-| `key-conflict` | error | structure | 뒤에 쓴 키 | 24절 |
+| `key-conflict` | error | structure | 뒤에 쓴 키 | 24절. 모델의 `emit`(5.1절)과 `on`(5.5절: 둘째 동작 키, `on`과 `draw` 가운데 뒤의 키) |
 | `unit-in-manifest` | error | structure | `unit` 키 | 24절 |
 | `word-unknown` | error | structure | 그 값(배열이면 그 원소) | 24절, 16.5절(`format`, S3-CB) |
 

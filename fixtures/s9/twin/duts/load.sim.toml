@@ -1,0 +1,10 @@
+schema = 1
+
+# A board that draws 150 mA from the supply as soon as it is powered (package FX-TWIN,
+# GEN-V-12). What the supply reads is its twin's: below its current limit the load, above it
+# the limit.
+
+[[rule]]
+when = ["main.output == on"]
+after = "0 s"
+draw = { role = "main", current = "150 mA" }

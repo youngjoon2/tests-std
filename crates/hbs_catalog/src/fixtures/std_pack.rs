@@ -379,12 +379,14 @@ pub fn std_supply_v1() -> DeviceType {
                     reading: name("voltage"),
                     when: vec![is("output == on", "output", "on")],
                     values: vec![(name("voltage"), from_var("voltage"))],
+                    cases: Vec::new(),
                     otherwise: Some(Value::Quantity(volts(0, 0))),
                 },
                 TwinReading {
                     reading: name("current"),
                     when: vec![is("output == on", "output", "on")],
                     values: vec![(name("current"), from_var("current"))],
+                    cases: Vec::new(),
                     otherwise: Some(Value::Quantity(amps(0, 0))),
                 },
                 twin_reading(
@@ -1213,6 +1215,7 @@ pub(super) fn twin_reading(reading_name: &str, values: Vec<(&str, TwinExpr)>) ->
         reading: name(reading_name),
         when: Vec::new(),
         values: assignments(values),
+        cases: Vec::new(),
         otherwise: None,
     }
 }

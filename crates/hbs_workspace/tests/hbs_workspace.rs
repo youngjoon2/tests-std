@@ -47,6 +47,9 @@ mod index;
 mod lines;
 #[cfg(feature = "fixtures")]
 mod navigate;
+// Package FX-NEWPRJ: a new project that starts in simulation (`hbs_workspace.md` 27.3.2).
+#[cfg(feature = "fixtures")]
+mod new_project;
 #[cfg(feature = "fixtures")]
 mod places;
 #[cfg(feature = "fixtures")]

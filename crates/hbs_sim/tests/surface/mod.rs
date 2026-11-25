@@ -89,7 +89,8 @@ fn the_answers_are_told_apart() {
 /// The variants are exactly those of the description document (section 8), with the two
 /// contract 24 added (`NoTwin` for `twin = "none"`, `EventOverflow` for the bound of the event
 /// queue); the stage stub of contract 24 is gone (section 14.1). Contracts 24 and 44 widened
-/// add `DuplicateFault` (section 28.2). S3-F1 removes the stage stub. The match
+/// add `DuplicateFault` (section 28.2). S3-F1 removes the stage stub. Package FX-TWIN adds
+/// `AnswerOverflow` for the bound of the waiting answers (section 6.5). The match
 /// has no wildcard arm, so a variant added or taken away is a compile error here.
 #[test]
 fn the_error_variants_are_those_of_the_document() {
@@ -118,6 +119,7 @@ fn the_error_variants_are_those_of_the_document() {
             member: name("on"),
             occurrence: NonZeroU32::MIN,
         }),
+        SimError::AnswerOverflow { limit: 1 },
     ];
     let spellings: Vec<&str> = all
         .iter()
@@ -133,6 +135,7 @@ fn the_error_variants_are_those_of_the_document() {
             SimError::NoTwin(_) => "no twin",
             SimError::EventOverflow { .. } => "event overflow",
             SimError::DuplicateFault(_) => "duplicate fault",
+            SimError::AnswerOverflow { .. } => "answer overflow",
         })
         .collect();
     assert_eq!(
@@ -149,6 +152,7 @@ fn the_error_variants_are_those_of_the_document() {
             "no twin",
             "event overflow",
             "duplicate fault",
+            "answer overflow",
         ]
     );
 }

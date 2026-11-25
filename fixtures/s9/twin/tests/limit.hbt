@@ -1,0 +1,41 @@
+uses rig.psu main
+
+# Package FX-TWIN (GEN-V-12): a supply twin that holds its load at its current limit. The board
+# of `load` draws 150 mA once powered. Under a limit of 1 A the supply regulates its voltage and
+# reads the load. Under a limit of 100 mA it regulates the current: the mode reads cc and the
+# current reads the limit, so a test that expects the load fails. The voltage then has no value:
+# the twin does not make it up, and its read is not known.
+
+test Load below the limit
+  id below
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  wait 10 ms
+  expect main.mode == cv
+  expect main.current in 140 mA .. 160 mA
+  expect main.voltage in 11.9 V .. 12.1 V
+  teardown
+    main.off
+
+test Load above the limit
+  id above
+  on fail continue
+  setup
+    main.set voltage=12V limit=100mA
+    main.on
+  wait 10 ms
+  expect main.mode == cv
+  expect main.current in 140 mA .. 160 mA
+  teardown
+    main.off
+
+test Voltage at the limit
+  id unknown_voltage
+  setup
+    main.set voltage=12V limit=100mA
+    main.on
+  wait 10 ms
+  expect main.voltage in 11.9 V .. 12.1 V
+  teardown
+    main.off

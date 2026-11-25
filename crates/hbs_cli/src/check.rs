@@ -47,7 +47,7 @@ impl CheckCode {
     /// The code of a load whose written diagnostics hold an error or an unresolved line, or
     /// that a refusal of preflight follows, or not. The registry problem lines are not counted
     /// (`hbs_cli.md` 20.5 item 4).
-    fn of(findings: bool) -> CheckCode {
+    pub(crate) fn of(findings: bool) -> CheckCode {
         if findings {
             CheckCode::Findings
         } else {
@@ -72,6 +72,29 @@ pub fn check(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<CheckCode, CliError> {
+    check_one(request, install, out, err, false).map(|checked| checked.code)
+}
+
+/// What one `hbs check` found, for the summary of the checks of several profiles (`hbs_cli.md`
+/// 20.5.3): its code, the number of tests of the plan, and how many the plan skips with each
+/// reason, as the skipped-test lines say the reason, in the order the reasons first come.
+#[derive(Debug)]
+pub(crate) struct Checked {
+    pub(crate) code: CheckCode,
+    pub(crate) tests: usize,
+    pub(crate) skipped: Vec<(String, usize)>,
+}
+
+/// [`check`] of one request. `marked`: the check is one of several profiles' (judgment D-28),
+/// and its output begins with the line `[정적 검사] DUT 프로필: <이름>` that names the profile
+/// it checked, as the result lines of a run begin (7.1, row 0), once the profile is loaded.
+pub(crate) fn check_one(
+    request: &CheckRequest,
+    install: &Install,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    marked: bool,
+) -> Result<Checked, CliError> {
     let loaded = loader::load(
         &Request {
             tests: Tests::Run(&request.tests),
@@ -84,78 +107,89 @@ pub fn check(
     )?;
     bench_profiles(&loaded, err);
     let refused = preflight_refused(&loaded, &request.selection, err);
+    let stage = crate::presentation::label("Static check", STAGE);
     let mut lines = Lines { out, failed: false };
+    if marked {
+        let line = crate::console_format!(
+            "[{stage}] DUT profile: {}\n",
+            "[{stage}] DUT 프로필: {}\n",
+            loaded.inputs.profile.name.as_str()
+        );
+        lines.write(line.as_bytes(), err);
+    }
     if loaded.plan.tests().is_empty() {
         // A file without tests checks nothing: that is said, not shown as a clean check
         // (FR-VER-14, ux 3).
-        let stage = crate::presentation::label("Static check", STAGE);
         let line = crate::console_format!(
             "[{stage}] No tests checked\n",
             "[{stage}] 검사한 테스트 없음\n"
         );
         lines.write(line.as_bytes(), err);
     }
+    let mut skipped: Vec<(String, usize)> = Vec::new();
     for test in loaded.plan.tests() {
         if let Some(reason) = test.skip {
-            let stage = crate::presentation::label("Static check", STAGE);
-            let line = crate::console_format!(
-                "[{stage}] Skipped ({}): {}\n",
-                "[{stage}] 건너뜀({}): {}\n",
-                output::skipped(reason),
-                test.title
-            );
+            let word =
+                crate::console_format!("Skipped ({})", "건너뜀({})", output::skipped(reason));
+            let line = format!("[{stage}] {word}: {}\n", test.title);
             lines.write(line.as_bytes(), err);
+            match skipped.iter_mut().find(|(known, _)| *known == word) {
+                Some((_, count)) => *count += 1,
+                None => skipped.push((word, 1)),
+            }
         }
     }
     lines.flush(err);
-    let pinned = pinned_pack_problems(&loaded);
-    Ok(CheckCode::of(loaded.findings || refused || pinned))
+    let pinned = pinned_pack_problems(
+        &loaded.inputs.snapshot.registry,
+        &loaded.inputs.pinned_packs,
+    );
+    Ok(Checked {
+        code: CheckCode::of(loaded.findings || refused || pinned),
+        tests: loaded.plan.tests().len(),
+        skipped,
+    })
 }
 
-/// GEN-V-13: whether a registry problem names a pack the project file pins (`[pack]`): a
-/// problem of its files (a type file, a descriptor, a command file), of its pin or its
+/// GEN-V-13: whether a registry problem names a pack the project file pins (`[pack]`, `pinned`):
+/// a problem of its files (a type file, a descriptor, a command file), of its pin or its
 /// places, of its types, commands or units. The problem lines are written already (20.9);
 /// `hbs check` counts these, so a change that breaks the project's own pack does not read as
 /// a clean check. A problem of a pack the project does not pin stays uncounted (20.5 item 4).
-fn pinned_pack_problems(loaded: &Loaded) -> bool {
+pub(crate) fn pinned_pack_problems(
+    registry: &hbs_catalog::Registry,
+    pinned: &[hbs_schema::TypeName],
+) -> bool {
     use hbs_catalog::RegistryProblem;
     use hbs_schema::UnitProblem;
-    let pinned = &loaded.inputs.pinned_packs;
     let is_pinned = |pack: &str| pinned.iter().any(|pin| pin.as_str() == pack);
-    loaded
-        .inputs
-        .snapshot
-        .registry
-        .problems()
-        .iter()
-        .any(|problem| match problem {
-            // The folder of a pack is its id, then its version in the user place.
-            RegistryProblem::Pack { folder, .. } => {
-                folder.split(['/', '\\']).next().is_some_and(is_pinned)
-            }
-            RegistryProblem::PackConflict { id, .. }
-            | RegistryProblem::PackPinUnsatisfied { id, .. }
-            | RegistryProblem::PackPinAmbiguous { id, .. } => is_pinned(id.as_str()),
-            RegistryProblem::TwinNoneOutsideProduct { pack, .. }
-            | RegistryProblem::ReleaseUnfit { pack, .. }
-            | RegistryProblem::GroupNotDefinedOnce { pack, .. } => is_pinned(pack.as_str()),
-            RegistryProblem::DuplicateType { packs, .. }
-            | RegistryProblem::DuplicateCommand { packs, .. } => {
+    registry.problems().iter().any(|problem| match problem {
+        // The folder of a pack is its id, then its version in the user place.
+        RegistryProblem::Pack { folder, .. } => {
+            folder.split(['/', '\\']).next().is_some_and(is_pinned)
+        }
+        RegistryProblem::PackConflict { id, .. }
+        | RegistryProblem::PackPinUnsatisfied { id, .. }
+        | RegistryProblem::PackPinAmbiguous { id, .. } => is_pinned(id.as_str()),
+        RegistryProblem::TwinNoneOutsideProduct { pack, .. }
+        | RegistryProblem::ReleaseUnfit { pack, .. }
+        | RegistryProblem::GroupNotDefinedOnce { pack, .. } => is_pinned(pack.as_str()),
+        RegistryProblem::DuplicateType { packs, .. }
+        | RegistryProblem::DuplicateCommand { packs, .. } => {
+            packs.iter().any(|pack| is_pinned(pack.as_str()))
+        }
+        RegistryProblem::Unit(problem) => match problem {
+            UnitProblem::SymbolInvalid { pack, .. }
+            | UnitProblem::FactorNotPositive { pack, .. }
+            | UnitProblem::DimensionUnknown { pack, .. }
+            | UnitProblem::BaseMissing { pack, .. } => is_pinned(pack.as_str()),
+            UnitProblem::SymbolTaken { packs, .. } | UnitProblem::DimensionTaken { packs, .. } => {
                 packs.iter().any(|pack| is_pinned(pack.as_str()))
             }
-            RegistryProblem::Unit(problem) => match problem {
-                UnitProblem::SymbolInvalid { pack, .. }
-                | UnitProblem::FactorNotPositive { pack, .. }
-                | UnitProblem::DimensionUnknown { pack, .. }
-                | UnitProblem::BaseMissing { pack, .. } => is_pinned(pack.as_str()),
-                UnitProblem::SymbolTaken { packs, .. }
-                | UnitProblem::DimensionTaken { packs, .. } => {
-                    packs.iter().any(|pack| is_pinned(pack.as_str()))
-                }
-                _ => false,
-            },
             _ => false,
-        })
+        },
+        _ => false,
+    })
 }
 
 /// `hbs plan` (`hbs_cli.md` 20.6): loads the one test file and the profile as `hbs check` does
@@ -188,7 +222,10 @@ pub fn plan(
     lines.flush(err);
     // As `hbs check` counts them (20.5 item 4, 20.6; FX-DOC1 request 6f): a pinned pack's
     // problems are a finding of `plan` too.
-    let pinned = pinned_pack_problems(&loaded);
+    let pinned = pinned_pack_problems(
+        &loaded.inputs.snapshot.registry,
+        &loaded.inputs.pinned_packs,
+    );
     Ok(CheckCode::of(loaded.findings || refused || pinned))
 }
 
@@ -265,7 +302,7 @@ const PROJECT_DEPTH_MAX: usize = 64;
 /// The kind of the warning on a bench file's name of a DUT profile the project does not have:
 /// the spelling the plan gives a `duts` name without a profile (`hbs_plan.md` 4.12), the same
 /// fact (GEN-X-05, `hbs_workspace.md` 27.40.1 item 6).
-const DUT_PROFILE_UNKNOWN: DiagnosticKind = DiagnosticKind("dut-profile-unknown");
+pub(crate) const DUT_PROFILE_UNKNOWN: DiagnosticKind = DiagnosticKind("dut-profile-unknown");
 
 /// GEN-X-05, the command line's share: on the error stream, a warning on each name of the `dut`
 /// table of a bench file of the project (the key of `[dut.<name>.wiring]`) that no DUT profile of
@@ -291,38 +328,7 @@ fn bench_profiles(loaded: &Loaded, err: &mut dyn Write) {
         else {
             continue;
         };
-        let Some(TreeEntry {
-            value:
-                hbs_schema::TreeValue {
-                    kind: TreeKind::Table(table),
-                    ..
-                },
-            ..
-        }) = tree.root.get("dut")
-        else {
-            continue;
-        };
-        for entry in &table.entries {
-            if Name::new(&entry.key).is_none() || found.profiles.contains(&entry.key) {
-                continue;
-            }
-            let profile = &entry.key;
-            let words = hbs_schema::human_text!(
-                "DUT profile {profile}: missing (there is no profile of this name in the project).",
-                "DUT 프로필 `{profile}`이 없다(프로젝트에 이 이름의 프로필이 없다)."
-            );
-            let diagnostic = Diagnostic {
-                severity: Severity::Warning,
-                layer: Layer::Binding,
-                kind: DUT_PROFILE_UNKNOWN,
-                range: entry.key_range,
-                message: words.korean,
-                translation: Some((
-                    hbs_schema::language::Language::English,
-                    words.english.into(),
-                )),
-                data: DiagnosticData::None,
-            };
+        for diagnostic in removed_profiles(&tree, &found) {
             say(
                 err,
                 &crate::diagnostic::line(bench, &document, &diagnostic, &[]),
@@ -331,15 +337,63 @@ fn bench_profiles(loaded: &Loaded, err: &mut dyn Write) {
     }
 }
 
-/// The DUT profile names and the bench files under a project folder.
-struct ProjectFiles {
-    profiles: Vec<String>,
-    benches: Vec<PathBuf>,
+/// The warnings of GEN-X-05 on one bench file's TOML tree: one on each key of its `dut` table
+/// (`[dut.<name>.wiring]`) that is a name and that no DUT profile of the project (`found`) has,
+/// at the key (`hbs_cli.md` 20.5.1). A key that is no name is the bench decoder's finding alone.
+pub(crate) fn removed_profiles(tree: &hbs_schema::Tree, found: &ProjectFiles) -> Vec<Diagnostic> {
+    let Some(TreeEntry {
+        value:
+            hbs_schema::TreeValue {
+                kind: TreeKind::Table(table),
+                ..
+            },
+        ..
+    }) = tree.root.get("dut")
+    else {
+        return Vec::new();
+    };
+    let mut warnings = Vec::new();
+    for entry in &table.entries {
+        if Name::new(&entry.key).is_none() || found.has_profile(&entry.key) {
+            continue;
+        }
+        let profile = &entry.key;
+        let words = hbs_schema::human_text!(
+            "DUT profile {profile}: missing (there is no profile of this name in the project).",
+            "DUT 프로필 `{profile}`이 없다(프로젝트에 이 이름의 프로필이 없다)."
+        );
+        warnings.push(Diagnostic {
+            severity: Severity::Warning,
+            layer: Layer::Binding,
+            kind: DUT_PROFILE_UNKNOWN,
+            range: entry.key_range,
+            message: words.korean,
+            translation: Some((
+                hbs_schema::language::Language::English,
+                words.english.into(),
+            )),
+            data: DiagnosticData::None,
+        });
+    }
+    warnings
 }
 
-/// The walk of `folder` for [`bench_profiles`], depth first, children in name order: `None`
-/// when a folder cannot be listed or the walk passes its bounds.
-fn project_files(folder: &Path) -> Option<ProjectFiles> {
+/// The DUT profiles and the bench files under a project folder: each profile by the name its
+/// file name gives (`profile_name_of`) with its path, and each bench file, in the walk's order.
+pub(crate) struct ProjectFiles {
+    pub(crate) profiles: Vec<(String, PathBuf)>,
+    pub(crate) benches: Vec<PathBuf>,
+}
+
+impl ProjectFiles {
+    fn has_profile(&self, name: &str) -> bool {
+        self.profiles.iter().any(|(known, _)| known == name)
+    }
+}
+
+/// The walk of `folder` for [`bench_profiles`] and `hbs check --bench` (20.5.2), depth first,
+/// children in name order: `None` when a folder cannot be listed or the walk passes its bounds.
+pub(crate) fn project_files(folder: &Path) -> Option<ProjectFiles> {
     let mut found = ProjectFiles {
         profiles: Vec::new(),
         benches: Vec::new(),
@@ -378,7 +432,7 @@ fn project_files(folder: &Path) -> Option<ProjectFiles> {
             match kind_of(&path) {
                 FileKind::DutProfile => {
                     if let Ok(name) = profile_name_of(&path) {
-                        found.profiles.push(name);
+                        found.profiles.push((name, path));
                     }
                 }
                 FileKind::Bench => found.benches.push(path),
@@ -387,6 +441,7 @@ fn project_files(folder: &Path) -> Option<ProjectFiles> {
         }
     }
     found.benches.sort();
+    found.profiles.sort_by(|left, right| left.1.cmp(&right.1));
     Some(found)
 }
 
