@@ -21,7 +21,7 @@
 
 ## 판단 (주도 세션)
 
-1. **끝의 표시.** 결과 보기와 실행 패널은 `TestResult::cut_by`가 있으면 `중단(<끝>)`을 보인다. `RunResult::ends`는 정지 행처럼 보인다(원인 행 다음, Warning). 낱말은 `hbs_runs/src/words.rs`의 표를 쓴다. 명령줄 7.7과 같은 사실이다.
+1. **끝의 표시.** 결과 보기와 실행 패널은 `TestResult::cut_by`가 있으면 `중단(<끝>)`을 보인다. `RunResult::ends`는 첫 끝과 뒤의 끝(FX-ENG5) 모두 정지 행처럼 보인다(원인 행 다음, Warning). 끝이 끊은 판정 줄은 `미평가(<끝>)`다(FX-ENG5, `hbs_cli.md` 7.8). `hbs_runs::verdict_text_in`의 `NotEvaluated` 갈래에 그 낱말을 더한다. 낱말은 `hbs_runs/src/words.rs`의 표를 쓴다. 명령줄 7.7·7.8과 같은 사실이다.
 2. **뿌리 표시.** 기록 머리의 입력이 뿌리에서 쓴 상대 경로이면 결과 보기가 프로젝트 뿌리와 이어 문서를 찾는다. 받은 글 그대로이면 지금처럼 그 글로 찾는다. 표시가 없는 기록(판 1·2와 표시 전의 판 3)은 지금 규칙(FX-MRG2) 그대로다.
 3. **`Measurement`.** 판정 증거 행의 영어 위치 낱말을 `Measurement`로 바꾼다. 영어 기대를 박은 시험을 함께 바꾼다.
 4. **[이전 실패]·[다음 실패]의 영어.** `Previous failure row` / `Next failure row`로 바꾼다. 팔레트 제목도 같다. 한국어는 그대로다.
@@ -38,7 +38,7 @@
 - `AGENTS.md`
 - `D:\hbstudio-wt\coord\packages\FR\fix-common.md`(공통 규칙). 계약 문서의 절은 파일 끝에 붙이지 않는다.
 - `D:\hbstudio-wt\coord\packages\FR\judgment.md`의 위 판정들
-- 보고: `packages/FX-END/report.md`, `FX-CLI5/report.md`(뿌리 표시의 멤버), `FX-UI2e/report.md`, `FX-AI/report.md`, `FX-GEN-W2/report.md`, `FX-BRK/report.md`
+- 보고: `packages/FX-END/report.md`, `FX-ENG5/report.md`, `FX-CLI5/report.md`(뿌리 표시의 멤버), `FX-UI2e/report.md`, `FX-AI/report.md`, `FX-GEN-W2/report.md`, `FX-BRK/report.md`
 - `docs/spec/ux.md`(1절 영역, 2.1.2, 3절 고정 어휘), `docs/spec/zed-reference.md`(agent panel과 변경 보기)
 - `docs/interfaces/hbs_cli.md` 7.6·7.7, `hbs_record.md`(기록 판 3, 끝 자체를 적는 줄), `hbs_runs.md`, `hbs_view_results.md`, `hbs_view_run.md`, `hbs_view_conversation.md`, `hbs_view_review.md`, `hbs_shell.md`, `hbs_workspace.md`, `hbstudio.md`
 
@@ -52,7 +52,7 @@
 
 공통 규칙 4절. 더해서:
 
-1. FX-END의 손 기준 기록(`fixtures/s7/ends/make-safe.run.jsonl`)을 실행 폴더에서 연다. 결과 보기와 실행 패널이 `중단(안전 상태로)`와 끝의 줄을 두 언어로 보인다.
+1. FX-END·FX-ENG5의 손 기준 기록(`fixtures/s7/ends/make-safe.run.jsonl`, `cut-lines.run.jsonl`, `stop-then-make-safe.run.jsonl`)을 실행 폴더에서 연다. 결과 보기와 실행 패널이 `중단(안전 상태로)`, `미평가(안전 상태로)`, 끝의 줄(뒤의 끝 포함)을 두 언어로 보인다.
 2. 뿌리 표시가 있는 판 3 기록과 없는 판 2 기록이 각각 맞는 문서로 이어진다.
 3. 첫 띄우기에서 대화와 검토를 함께 볼 수 있다(검토가 가운데 탭).
 4. 중단점 명령이 쓸 수 없을 때 팔레트에서 이유와 함께 꺼진다.
