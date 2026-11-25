@@ -194,3 +194,7 @@
 판정: FX-CLI 요청 3(`testBins.map`의 `hbs_adapter`)은 main `bcc7e4c`에서 이미 했다.
 | 문서 꾸러미에 더함 | 2 | FX-MRG 요청 1: `docs/interfaces/hbs_record.md`의 판 2 손 기준 수("여덟 파일"을 아홉으로, `torn-tail.csv` 포함) |
 | FX-GEN에 더함 | 2 | FX-MRG 요청 2: 사전 점검과 `hbs check`가 모델의 쌍둥이 이름(draw의 입력, `initial`의 상태 변수, 조건의 읽기와 필드, `put`의 표)을 타입의 쌍둥이에 대어 본다. 그러면 `crates/hbs_cli/tests/fx_cli/mod.rs`의 `a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault` 입력도 걸리므로, 시뮬레이터가 스스로 거부하는 다른 입력으로 바꾼다 |
+| FX-UI2c에 더함 | 2 | FX-UI2b의 요청과 남은 것.<br>- FR-FNB-29(요청 1): 재생 상대(`hbs_testkit`)에 응답 줄의 자리 표시를 `session/new`의 `cwd`로 바꿔 넣는 지시어를 둔다. 그 뒤 `hbs_agent/src/acp/policy.rs`의 위치 없는 편집·삭제·이동 거절을 켜고, `fixtures/s6/acp/`와 `fixtures/s6/scenario/review.script`의 편집 권한 요청에 사본 안 `locations`를 넣는다. `crates/hbstudio/tests/fx_ui2/profile_review.rs`와 `stage6`도 함께 바꾼다.<br>- FR-UXB-16의 둘째 몫(권한 카드를 기록 안 도구 카드 자리에).<br>- FR-UXB-17의 셋째 몫(입력란 위 변경 요약 막대) |
+| 문서 꾸러미에 더함 | 2 | FX-UI2b 요청 2·3: ux 3절의 "라벨의 아이콘" 표에 실행 쪽 상태의 아이콘을 적는다(`packages/FX-UI2b/report.md`의 "고른 아이콘"). `hbstudio.md`에 `LoopRounds`와 첨부 후보의 가린 필드를 적는다. 설명서의 해당 흐름을 고친다 |
+
+판정: FX-UI2b 요청 5의 동작은 그대로 둔다. 분석이 바뀐 뒤의 검토 확인은 「Review inputs changed」로 거절하고 다시 하게 한다. 설계대로다(낡은 근거로 수락하지 않는다).
