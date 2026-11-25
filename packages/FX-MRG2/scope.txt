@@ -1,0 +1,10 @@
+# FX-MRG2: relative input paths of the record and the results screen (FR judgment 96)
+base 3efe2cada1d0369c6fc1cf5bce676a561882a481
+path crates/hbs_view_results/**
+path crates/hbs_runs/**
+path crates/hbstudio/src/assembly_run.rs
+path crates/hbstudio/src/assembly_nav_line.rs
+path crates/hbstudio/tests/run/**
+path docs/interfaces/hbs_view_results.md
+path docs/interfaces/hbs_runs.md
+crate hbstudio
