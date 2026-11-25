@@ -1,5 +1,5 @@
 # FX-STOP: a person's stop and the run record (FR judgment 96, D-1)
-base 63d7d9ba0000000000000000000000000000000000
+base d644c1ef3a1258631c17b0ac1b6bfad3e4091bb5
 path crates/hbs_wire/**
 path crates/hbs_record/**
 path crates/hbs_engine/**

@@ -192,3 +192,5 @@
 | 보류 | - | FX-CLI 요청 5(`hbs_files::InputError`에 한도 갈래를 더하는 교차 꾸러미). 지금의 `_in` 읽기로 충분하다 |
 
 판정: FX-CLI 요청 3(`testBins.map`의 `hbs_adapter`)은 main `bcc7e4c`에서 이미 했다.
+| 문서 꾸러미에 더함 | 2 | FX-MRG 요청 1: `docs/interfaces/hbs_record.md`의 판 2 손 기준 수("여덟 파일"을 아홉으로, `torn-tail.csv` 포함) |
+| FX-GEN에 더함 | 2 | FX-MRG 요청 2: 사전 점검과 `hbs check`가 모델의 쌍둥이 이름(draw의 입력, `initial`의 상태 변수, 조건의 읽기와 필드, `put`의 표)을 타입의 쌍둥이에 대어 본다. 그러면 `crates/hbs_cli/tests/fx_cli/mod.rs`의 `a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault` 입력도 걸리므로, 시뮬레이터가 스스로 거부하는 다른 입력으로 바꾼다 |

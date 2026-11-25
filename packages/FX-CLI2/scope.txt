@@ -1,5 +1,5 @@
 # FX-CLI2: command line rest (FR judgment 96, 99)
-base 63d7d9ba0000000000000000000000000000000000
+base d644c1ef3a1258631c17b0ac1b6bfad3e4091bb5
 path crates/hbs_cli/src/main.rs
 path crates/hbs_cli/src/command.rs
 path crates/hbs_cli/src/command/**
