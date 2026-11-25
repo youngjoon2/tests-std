@@ -1,5 +1,5 @@
 # FX-SAFE: the notice of channels left energized and making safe without a connection (wave 3: FR-GAP-12, safety)
-base PENDING
+base 7f231b866ece1c0a6b1242eefcc56c06786a0344
 path crates/hbs_wire/**
 path crates/hbs_cli/src/**
 path crates/hbs_cli/tests/**

@@ -41,6 +41,7 @@ FR-GAP-12의 남은 몫(`packages/FR-C/review-GAP.md`). DUT-8, UC-3.10 흐름 1~
 ## 범위
 
 - 범위 파일의 경로다.
+- 같은 때 FX-SIMMON(g2)이 제어 통로의 모니터 몫과 `hbs_station`의 모니터를, FX-PROF(n2)가 `hbs_cli`의 `run`·`check`를 고친다. 이 꾸러미는 안전 상태로 보내는 길만 고친다. 계약 문서에 절을 더할 때는 그 꾸러미들과 같은 자리를 피해 다루는 절 곁에 둔다.
 - `hbstudio`의 새 시험은 `tests/fx_safe/` 아래에 둔다. `mod fx_safe;` 줄은 `tests/hbstudio.rs`의 `mod fx_ui1b;` 줄 바로 뒤에 둔다.
 
 ## 수용 기준
