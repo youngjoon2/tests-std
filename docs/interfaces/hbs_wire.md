@@ -1289,6 +1289,23 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 `run.start`는 25.1절의 `target` 바로 다음에 `bench_session`을 쓴다. 대상 `bench`에는 세대가 필요하고 `simulated`에는 세대를 실을 수 없다. 3단계 요청과 응답은 기존 바이트 그대로다.
 
+### 29.1 연결 없이 안전 상태로 `bench.recover` (꾸러미 FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+제어 통로의 넓힘이다(묶음 C의 더하기). 앞 세션이 남긴 통전 기록부의 채널을 벤치 연결 없이 안전 상태로 보낸다. 엔진은 명령줄 `hbs safe --bench <파일>`의 길을 그대로 돈다(`hbs_cli.md`의 「연결 없이 안전 상태로」): 같은 기록부 대조, 잠금, SafeOnly 열기, 저장된 안전 계획, 선언된 읽기로의 확인, 확인된 것만의 정산이다. 새 안전 구현이나 우회로가 아니다.
+
+| 메서드 | 방향·종류·칸 | params | 성공 result |
+|---|---|---|---|
+| `bench.recover` | C→E 요청 Urgent | `bench:{path}` | 복구 답 |
+
+- **요청.** `{"bench":{"path":"<벤치 파일>"}}`. 엔진은 그 경로의 저장된 파일을 읽는다(명령줄처럼 다이제스트를 싣지 않는다: 파일은 기록부 항목을 고르는 주소와 드라이버만 주고, 엔진은 기록부에 적힌 계획·주소·unit·드라이버·신원과 대조한 것만 한다). 빈 경로는 형식 오류다(쓰기 `Unencodable`, 읽기 `WrongType { field: "path" }`). 세대를 싣지 않는다: 벤치가 열려 있으면 엔진은 `busy / bench_connected`로 거부한다(29절의 「세대가 없는 탐색·점검·팩 요청」과 같다). 벤치 제어를 협상하지 않은 연결에서는 `unsupported`다. Urgent 칸이라 걸린 일반 요청(연결 열기, 탐색)을 기다리지 않는다. 전송 오류나 응답 유실 뒤에 다시 보내지 않는다.
+- **답.** `all_confirmed, channels, buses, faults` 차례다. `all_confirmed`는 맞은 의도가 모두 확인되고 남은 것이 없을 때만 참이다(`hbs safe` 종료 0). 맞는 항목이 없으면 참이고 세 목록이 비었다.
+  - `channels`의 원소: `bench, device, endpoint, channel, role, outcome?, settled, detail?, reason?`. 이름 다섯은 기록부가 적은 채널 키 그대로다(벤치 파일의 장비 이름이 아니다). `outcome`은 엔진이 이른 끝 상태(29절의 채널 outcome 철자)이고, 그 채널에 안전 동작을 보내지 않았으면 없다. `settled`는 엔진이 그 결과로 기록부 항목을 지웠는지다(확인됨, 또는 확인 능력이 없는 장비의 지령됨만). `detail`은 어댑터가 그 채널에 준 까닭(`<kind>` 또는 `<kind> · <글>`), `reason`은 엔진이 지령·확인·정산하지 못한 까닭의 두 언어 글(`{en, ko}`, FR 수정 FX-CLI의 꼴)이다.
+  - `buses`의 원소: `device, outcome?, reason?`. 계획 저장 전 버스 열기 의도(`hbs_machine_store.md`)의 결과다.
+  - `faults`의 원소: `device, reason`. 채널의 결과 뒤 장비를 닫거나 어댑터의 끝을 확인하지 못한 것이다. `reason`은 필수다(없으면 `Missing { field: "reason" }`).
+- **명령 자체의 오류.** 벤치 파일을 읽지 못함, PC 저장소를 열지 못함처럼 장비에 닿기 전의 오류(`hbs safe` 종료 2)는 오류 답이다(29절의 요청·저장 실패 철자와 `data.reason`). 장비에 닿은 뒤의 결과는 언제나 답에 있다: 엔진은 사람이 읽을 줄을 진단 출력에 쓰고, 그 줄을 쓰지 못해도 복구를 끊지 않는다.
+- **가림.** 25.4절의 가림에 `bench.recover`의 `bench.path`를 더한다(사전 점검과 같은 자리). 답에는 가릴 값이 없다.
+- 손 기준(`fixtures/s9/safe/`, `hbs-transcript 1`·`hbs-lines 1 control`): `recover.transcript`(벤치 제어 악수, 채널 1 확인·정산, 채널 2 실패, shutdown), `recover-lost.script`(같은 악수와 복구 요청 뒤 답 없이 `! exit 1`), `recovery.lines`(요청, 빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산과 어댑터 까닭과 모르는 outcome, `reason` 없는 장애, 빈 경로). 시험: `tests/control/recover.rs`(손 바이트 왕복, 거부, 가림), 메서드 표 `control_methods_and_targets_are_fixed_and_independent`. 정책: `tools/policy/wire-fields.txt`에 `bench.recover`, `wire-keys.txt`에 `all_confirmed`, `settled`, `buses`, `faults`.
+
 ## 30. 묶음 C 확장, 장비를 열지 않는 후보 조회
 
 설계 4장의 `driver.discover`는 호스트 → 어댑터의 일반 요청이다. `initialize` 뒤에만 받는다. 입력의 필수 문자열은 순서대로 `driver`, `transport`다. 출력은 필수 배열 `candidates`다. 각 후보는 주소 `address`와 필수 객체 `hint`를 갖는다. 단서의 선택 문자열은 순서대로 `vendor`, `model`, `serial`, `location`이다. 값이 하나도 없으면 빈 객체다. 필드가 없으면 신원을 모르는 것으로 남긴다. 후보를 장비 신원 질의 결과와 구별한다.

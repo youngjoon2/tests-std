@@ -64,6 +64,48 @@ pub(super) struct BenchRuntime {
     discovery_choices: Vec<DiscoveryChoice>,
     /// The discovery chosen while no engine session was ready to take it.
     discovery: Option<DiscoveryQuery>,
+    /// FX-SAFE: this PC's energization ledger as last read, and its recoveries.
+    left: LeftEnergized,
+}
+/// The prompt that names the ledger's channels at start and when a project opens (FX-SAFE).
+const LEFT_PROMPT: &str = "hbstudio.bench.left-energized";
+/// Why the ledger is read (FX-SAFE).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LedgerRead {
+    /// At start: its channels are a notice and the prompt.
+    Start,
+    /// A project opened: the prompt names that project's bench files.
+    Project,
+    /// The engine answered a recovery: what is left.
+    Answer,
+}
+/// FX-SAFE (FR judgment 96, FR-GAP-12): this PC's energization ledger as the assembly last read
+/// it, the prompt that named it, and the bench files waiting to be made safe without a
+/// connection. The ledger is read again after every answer; nothing here counts a channel off.
+#[derive(Default)]
+struct LeftEnergized {
+    /// The channels of the last successful read; `None` before one or after a failed one.
+    channels: Option<Arc<[hbs_workspace::ChannelKey]>>,
+    /// The project folder the ledger was last read for.
+    folder: Option<Arc<Path>>,
+    /// The channels and folder the last prompt named: the same are not asked again.
+    prompted: Option<Prompted>,
+    /// Whether that prompt is on screen.
+    prompting: bool,
+    /// Bench files waiting for their recovery, in the order asked.
+    queue: std::collections::VecDeque<Waiting>,
+    /// The recovery sent last and not answered yet, by the station's number.
+    sent: Option<(u64, Waiting)>,
+    /// An engine session was started for the waiting recoveries and is not ready yet.
+    opening: bool,
+}
+/// The ledger channels a prompt named, with the project folder it named their files in.
+type Prompted = (Arc<[hbs_workspace::ChannelKey]>, Option<Arc<Path>>);
+/// A bench file to make safe without a connection, with the ledger channels asked for.
+#[derive(Clone)]
+struct Waiting {
+    bench: Arc<Path>,
+    channels: Vec<hbs_workspace::ChannelKey>,
 }
 impl Assembly {
     pub fn bench_panel(&self) -> Option<Entity<BenchPanel>> {
@@ -153,7 +195,23 @@ impl Assembly {
             events.push(cx.subscribe(&panel, |this, _, action: &BenchAction, cx| {
                 this.bench_action(*action, cx)
             }));
+            // FX-SAFE: a `통전 가능성 남음` row makes its bench safe without a connection.
+            events.push(
+                cx.subscribe(&panel, |this, _, row: &hbs_view_bench::LedgerSafe, cx| {
+                    this.make_ledger_safe(Some(row.bench.as_ref()), cx)
+                }),
+            );
         }
+        // FX-SAFE: the ledger is read again when a project opens, and its channels are named
+        // with that project's bench files.
+        events.push(cx.subscribe(
+            &self.models.project,
+            |this, _, event: &hbs_workspace::ProjectEvent, cx| {
+                if let hbs_workspace::ProjectEvent::Changed(state) = event {
+                    this.project_for_ledger(state, cx);
+                }
+            },
+        ));
         // After the assembly's own handling of the same answer (its subscription is older):
         // the discovery finder's choice, and a press waiting for a DUT or bench.
         events.push(cx.subscribe(shell, |this, _, event: &FinderEvent, cx| {
@@ -172,13 +230,15 @@ impl Assembly {
                 .detach();
             },
         ));
-        self.announce_left_energized(cx);
+        self.read_left_energized(LedgerRead::Start, cx);
         events
     }
-    /// At start, the energization ledger's channels left by an earlier session are named in a
-    /// notice, with what to do: the bench panel lists them too, but only once it is opened
-    /// (FR-GAP-12). A ledger that cannot be read says so.
-    fn announce_left_energized(&self, cx: &mut Context<Self>) {
+    /// The energization ledger's channels left by an earlier session: at start they are named
+    /// in a notice, with what to do: the bench panel lists them too, but only once it is opened
+    /// (FR-GAP-12). A ledger that cannot be read says so. Every read tells the station how many
+    /// channels it held; a read at start or for an opened project names them in the prompt with
+    /// its action, a read after an answer does not ask again (FX-SAFE).
+    fn read_left_energized(&self, why: LedgerRead, cx: &mut Context<Self>) {
         let root = match &self.models.machine_root {
             Some(Ok(root)) => root.clone(),
             _ => return,
@@ -186,9 +246,30 @@ impl Assembly {
         let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok(channels) if channels.is_empty() => {}
-                Ok(channels) => this.translated_notice(
+            let _ = this.update(cx, |this, cx| {
+                let count = result.as_ref().ok().map(Vec::len);
+                this.bench.left.channels = result.as_ref().ok().map(|c| Arc::from(c.as_slice()));
+                this.models
+                    .station
+                    .update(cx, |s, cx| s.note_left_energized(count, cx));
+                this.say_left_energized(result, why == LedgerRead::Start, cx);
+                if why != LedgerRead::Answer {
+                    this.offer_left_energized(cx);
+                }
+            });
+        })
+        .detach();
+    }
+    fn say_left_energized(
+        &mut self,
+        result: Result<Vec<hbs_workspace::ChannelKey>, hbs_workspace::StoreError>,
+        start: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(_) if !start => {}
+            Ok(channels) if channels.is_empty() => {}
+            Ok(channels) => self.translated_notice(
                     NoticeLevel::Warning,
                     |lang| {
                         let word = hbs_schema::language::StatusWord::MayStillBeEnergized
@@ -217,21 +298,19 @@ impl Assembly {
                     },
                     cx,
                 ),
-                Err(error) => this.translated_notice(
-                    NoticeLevel::Warning,
-                    |lang| {
-                        let error = error.message_in(crate::text::model_language(lang));
-                        hbs_ui::ui_format!(
-                            lang,
-                            "Energization ledger · Unavailable ({error})",
-                            "통전 기록부 · 쓸 수 없음({error})"
-                        )
-                    },
-                    cx,
-                ),
-            });
-        })
-        .detach();
+            Err(error) => self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    let error = error.message_in(crate::text::model_language(lang));
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Energization ledger · Unavailable ({error})",
+                        "통전 기록부 · 쓸 수 없음({error})"
+                    )
+                },
+                cx,
+            ),
+        }
     }
     /// The status bar button, Ctrl+Shift+F12 and the bench panel's button: a request that
     /// cannot go is not dropped silently. The notice gives the reason the bench panel gives, and
@@ -239,13 +318,22 @@ impl Assembly {
     /// (FR-UXB-5).
     pub(super) fn make_safe(&mut self, cx: &mut Context<Self>) {
         let snap = self.models.station.read(cx).snapshot();
-        if snap.bench.can_request_safety() {
+        if snap.bench.session_safety_available() {
             self.bench_request(BenchRequest::MakeSafe, cx);
+            return;
+        }
+        // Without a connection to ask, the ledger's channels go through the engine (FX-SAFE).
+        if snap.bench.recovery_available() {
+            self.make_ledger_safe(None, cx);
             return;
         }
         let unreachable = !matches!(
             snap.bench.pending,
-            Some(hbs_station::BenchOperation::MakeSafe | hbs_station::BenchOperation::Close)
+            Some(
+                hbs_station::BenchOperation::MakeSafe
+                    | hbs_station::BenchOperation::Close
+                    | hbs_station::BenchOperation::Recover
+            )
         );
         self.translated_notice(
             NoticeLevel::Warning,
@@ -731,6 +819,7 @@ impl Assembly {
     }
     fn bench_changed(&mut self, cx: &mut Context<Self>) {
         self.send_discovery(cx);
+        self.recovery_changed(cx);
         let snap = self.models.station.read(cx).snapshot();
         let b = &snap.bench;
         let target = b.window_close_target();
@@ -834,11 +923,14 @@ impl Assembly {
     }
     pub(super) fn publish_bench_status(&mut self, cx: &mut Context<Self>) {
         let b = &self.models.station.read(cx).snapshot().bench;
+        // A recovery without a connection is said while it waits for the engine (FX-SAFE).
+        let recovering = b.pending == Some(hbs_station::BenchOperation::Recover);
         let status: Option<SharedString> =
-            (b.window_close_target().is_some() || b.stale || b.selection_changed).then(|| {
-                b.status_in(crate::text::model_language(self.parts.look().language).labels())
-                    .into()
-            });
+            (b.window_close_target().is_some() || b.stale || b.selection_changed || recovering)
+                .then(|| {
+                    b.status_in(crate::text::model_language(self.parts.look().language).labels())
+                        .into()
+                });
         if self.bench.close.is_none() {
             let target = b.window_close_target();
             let reused = matches!((self.bench.close_target, target), (Some((old_generation, old_session)), Some((generation, session))) if generation != old_generation && session == old_session);
@@ -1001,6 +1093,13 @@ impl Assembly {
         if self.selection_answer(id, choice, cx) {
             return true;
         }
+        if id == LEFT_PROMPT {
+            self.bench.left.prompting = false;
+            if choice == 1 {
+                self.make_ledger_safe(None, cx);
+            }
+            return true;
+        }
         if id == "hbstudio.system-path" {
             if let Some(kind) = self.bench.path.take()
                 && choice == 1
@@ -1026,4 +1125,405 @@ impl Assembly {
         }
         true
     }
+}
+
+/// FX-SAFE (FR judgment 96, FR-GAP-12; `hbstudio.md` "연결 없이 안전 상태로"): the channels this
+/// PC's energization ledger holds are named at start and when a project opens, with their
+/// bench files and [안전 상태로]; that action, the status bar's [안전 상태로] without a
+/// connection and a `통전 가능성 남음` row of the bench panel ask the engine to make them safe
+/// on `hbs safe --bench`'s path (`bench.recover`). The notice says the engine's answer; the
+/// ledger is read again for what is left.
+impl Assembly {
+    /// A project's folder opened (or changed): the ledger is read again for it.
+    fn project_for_ledger(&mut self, state: &hbs_workspace::ProjectState, cx: &mut Context<Self>) {
+        match state {
+            hbs_workspace::ProjectState::Ready(snapshot) => {
+                let root = snapshot.root().clone();
+                if self.bench.left.folder.as_ref() != Some(&root) {
+                    self.bench.left.folder = Some(root);
+                    self.read_left_energized(LedgerRead::Project, cx);
+                } else {
+                    self.offer_left_energized(cx);
+                }
+            }
+            hbs_workspace::ProjectState::Scanning { .. } => {}
+            _ => self.bench.left.folder = None,
+        }
+    }
+
+    /// Names the ledger's channels with their bench files in the prompt whose second answer
+    /// is [안전 상태로]. Not while the project is being scanned (its bench files are not known
+    /// yet), not twice for the same channels and folder, not over another prompt: then the
+    /// same words go to the notices.
+    fn offer_left_energized(&mut self, cx: &mut Context<Self>) {
+        let Some(channels) = self.bench.left.channels.clone().filter(|c| !c.is_empty()) else {
+            return;
+        };
+        if self.bench.left.prompting || self.main_window.is_none() {
+            return;
+        }
+        let state = self.models.project.read(cx).state();
+        let root = match &*state {
+            hbs_workspace::ProjectState::Scanning { .. } => return,
+            hbs_workspace::ProjectState::Ready(snapshot) => Some(snapshot.root().clone()),
+            _ => None,
+        };
+        let asked = Some((channels.clone(), root));
+        if self.bench.left.prompted == asked {
+            return;
+        }
+        self.bench.left.prompted = asked;
+        let lines = |lang: hbs_ui::UiLanguage| {
+            channels
+                .iter()
+                .map(|key| {
+                    let file = match bench_file(&state, key.bench.as_str()) {
+                        Ok(path) => hbs_ui::ui_format!(
+                            lang,
+                            "Bench file {}",
+                            "벤치 파일 {}",
+                            path.display()
+                        ),
+                        Err(why) => {
+                            let why = lang.select(&why[0], &why[1]);
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Bench file · Unavailable ({why})",
+                                "벤치 파일 · 쓸 수 없음({why})"
+                            )
+                        }
+                    };
+                    format!(
+                        "{} · {} · {file}",
+                        hbs_schema::language::StatusWord::MayStillBeEnergized
+                            .label_with(lang.labels()),
+                        hbs_view_bench::ledger::channel_names(lang, names(key))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let [english, korean] =
+            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(lines);
+        let spec = hbs_ui::modal::ModalSpec::bilingual(
+            [
+                "Channels that may still be energized".into(),
+                "통전 가능성 남은 채널".into(),
+            ],
+            [
+                "An earlier session left these channels in this PC's energization ledger. Make safe sends each bench's saved safety plan through the engine without connecting the bench, as hbs safe --bench does.".into(),
+                "앞 세션이 이 PC의 통전 기록부에 남긴 채널입니다. [안전 상태로]는 벤치를 연결하지 않고 엔진으로 벤치마다 저장된 안전 계획을 보냅니다(hbs safe --bench와 같음).".into(),
+            ],
+            Some([english.clone().into(), korean.clone().into()]),
+            vec![
+                ["Close".into(), "닫기".into()],
+                ["Make safe".into(), "안전 상태로".into()],
+            ],
+            0,
+            0,
+        );
+        let opened = match spec {
+            Ok(spec) => self.in_main_window(cx, |shell, w, cx| {
+                shell.update(cx, |s, cx| s.open_prompt(LEFT_PROMPT, spec, w, cx))
+            }),
+            Err(error) => {
+                self.error_notice(NoticeLevel::Error, &error, cx);
+                return;
+            }
+        };
+        match opened {
+            Some(Ok(())) => self.bench.left.prompting = true,
+            // Another question is on screen: the same words stay among the notices, and the
+            // status bar's [안전 상태로] does the same.
+            _ => self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    format!(
+                        "{} · {}",
+                        lang.label(
+                            "Channels that may still be energized",
+                            "통전 가능성 남은 채널"
+                        ),
+                        lang.select(&english, &korean).replace('\n', "; ")
+                    )
+                },
+                cx,
+            ),
+        }
+    }
+
+    /// Makes the ledger's channels safe without a connection: those of `bench` (a ledger row's
+    /// bench name), or of every bench. Each bench name's file is looked up in the open project;
+    /// one that cannot be found is said and not sent. The rest wait for the engine one by one.
+    fn make_ledger_safe(&mut self, bench: Option<&str>, cx: &mut Context<Self>) {
+        let snap = self.models.station.read(cx).snapshot();
+        if !snap.bench.recovery_available() {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                move |lang| {
+                    let labels = crate::text::model_language(lang).labels();
+                    let reason = if snap.bench.connection.is_some() {
+                        lang.label("A bench is connected", "벤치가 연결되어 있음")
+                    } else {
+                        snap.bench
+                            .safety_request_unavailable_in(labels)
+                            .unwrap_or(lang.label("Disconnected", "연결 안 됨"))
+                    };
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Make safe without a connection · Unavailable ({reason})",
+                        "연결 없이 안전 상태로 · 쓸 수 없음({reason})"
+                    )
+                },
+                cx,
+            );
+            return;
+        }
+        let Some(channels) = self.bench.left.channels.clone() else {
+            return;
+        };
+        let state = self.models.project.read(cx).state();
+        let mut benches: Vec<(&str, Vec<hbs_workspace::ChannelKey>)> = Vec::new();
+        for key in channels.iter() {
+            let name = key.bench.as_str();
+            if bench.is_some_and(|wanted| wanted != name) {
+                continue;
+            }
+            match benches.iter_mut().find(|(b, _)| *b == name) {
+                Some((_, keys)) => keys.push(key.clone()),
+                None => benches.push((name, vec![key.clone()])),
+            }
+        }
+        for (name, keys) in benches {
+            match bench_file(&state, name) {
+                Ok(path) => {
+                    let waiting = self.bench.left.queue.iter().any(|w| w.bench == path)
+                        || self
+                            .bench
+                            .left
+                            .sent
+                            .as_ref()
+                            .is_some_and(|(_, w)| w.bench == path);
+                    if !waiting {
+                        self.bench.left.queue.push_back(Waiting {
+                            bench: path,
+                            channels: keys,
+                        });
+                    }
+                }
+                Err(why) => self.translated_notice(
+                    NoticeLevel::Warning,
+                    move |lang| {
+                        let why = lang.select(&why[0], &why[1]);
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Make safe · Bench {name} · Bench file · Unavailable ({why}) · The request was not sent: check the devices directly",
+                            "안전 상태로 · 벤치 {name} · 벤치 파일 · 쓸 수 없음({why}) · 요청을 보내지 않음: 장비를 직접 확인하세요"
+                        )
+                    },
+                    cx,
+                ),
+            }
+        }
+        self.pump_recovery(cx);
+    }
+
+    /// Sends the next waiting recovery when an engine session is ready and no bench request
+    /// waits, starting the session when there is none (as a discovery does).
+    fn pump_recovery(&mut self, cx: &mut Context<Self>) {
+        if self.bench.left.sent.is_some() || self.bench.left.queue.is_empty() {
+            return;
+        }
+        let snap = self.models.station.read(cx).snapshot();
+        match &snap.session {
+            // The session started for these recoveries ended before it was ready: they are
+            // not sent, and no other session is started in its place.
+            SessionState::Ended(end) if self.bench.left.opening => {
+                self.bench.left.opening = false;
+                self.bench.left.queue.clear();
+                let end = end.clone();
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    move |lang| {
+                        let end = end.message_in(crate::text::model_language(lang));
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Make safe without a connection · Unavailable (the engine session ended: {end}) · The request was not sent: check the devices directly",
+                            "연결 없이 안전 상태로 · 쓸 수 없음(엔진 세션이 끝남: {end}) · 요청을 보내지 않음: 장비를 직접 확인하세요"
+                        )
+                    },
+                    cx,
+                );
+                return;
+            }
+            SessionState::Idle | SessionState::Ended(_) => {
+                match self.models.station.update(cx, |s, cx| s.start_session(cx)) {
+                    Ok(()) => self.bench.left.opening = true,
+                    Err(e) => {
+                        self.bench.left.queue.clear();
+                        self.error_notice(NoticeLevel::Error, &e, cx);
+                    }
+                }
+                return;
+            }
+            SessionState::Ready => {
+                self.bench.left.opening = false;
+                if snap.bench.pending.is_some() {
+                    return;
+                }
+            }
+            _ => return,
+        }
+        let Some(waiting) = self.bench.left.queue.pop_front() else {
+            return;
+        };
+        let Some(path) = waiting.bench.to_str() else {
+            let path = waiting.bench.clone();
+            self.translated_notice(
+                NoticeLevel::Error,
+                move |lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Make safe · Bench file {} · Unavailable (the path cannot be sent over the control channel)",
+                        "안전 상태로 · 벤치 파일 {} · 쓸 수 없음(경로를 제어 통로에 보낼 수 없음)",
+                        path.display()
+                    )
+                },
+                cx,
+            );
+            return self.pump_recovery(cx);
+        };
+        let request = hbs_station::RecoveryRequest {
+            bench: Arc::from(path),
+            asked: waiting
+                .channels
+                .iter()
+                .map(|key| hbs_station::LedgerChannel {
+                    bench: key.bench.as_str().into(),
+                    device: key.device.as_str().into(),
+                    endpoint: key.endpoint.as_str().into(),
+                    channel: key.channel.clone(),
+                    role: key.role.as_str().into(),
+                })
+                .collect(),
+        };
+        match self.models.station.update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Recover(request), cx)
+        }) {
+            Ok(()) => {
+                let number = self
+                    .models
+                    .station
+                    .read(cx)
+                    .snapshot()
+                    .bench
+                    .recovery
+                    .as_ref()
+                    .map(|r| r.number);
+                if let Some(number) = number {
+                    self.bench.left.sent = Some((number, waiting));
+                }
+            }
+            Err(e) => self.error_notice(NoticeLevel::Error, &e, cx),
+        }
+    }
+
+    /// The station changed: a recovery that came back is said with the engine's answer, the
+    /// ledger is read again, and the next one goes.
+    fn recovery_changed(&mut self, cx: &mut Context<Self>) {
+        let snap = self.models.station.read(cx).snapshot();
+        let answered = match (&self.bench.left.sent, &snap.bench.recovery) {
+            (Some((number, _)), Some(recovery)) => {
+                recovery.number == *number
+                    && recovery.answer != hbs_station::RecoveryAnswer::Pending
+            }
+            _ => false,
+        };
+        if answered && let Some(recovery) = snap.bench.recovery.clone() {
+            self.bench.left.sent = None;
+            let level = match &recovery.answer {
+                hbs_station::RecoveryAnswer::Answered(report) if report.all_confirmed => {
+                    NoticeLevel::Warning
+                }
+                _ => NoticeLevel::Error,
+            };
+            self.translated_notice(
+                level,
+                |lang| {
+                    let (state, _) = hbs_view_bench::ledger::recovery_state(lang, &recovery);
+                    let mut text = hbs_ui::ui_format!(
+                        lang,
+                        "Make safe without a connection · {state}",
+                        "연결 없이 안전 상태로 · {state}"
+                    );
+                    for (word, detail, _) in hbs_view_bench::ledger::recovery_lines(lang, &recovery)
+                    {
+                        text.push_str(&format!("; {word} · {detail}"));
+                    }
+                    text
+                },
+                cx,
+            );
+            self.read_left_energized(LedgerRead::Answer, cx);
+        }
+        self.pump_recovery(cx);
+    }
+}
+
+/// The five names of a ledger channel, in the ledger's order.
+fn names(key: &hbs_workspace::ChannelKey) -> [&str; 5] {
+    [
+        key.bench.as_str(),
+        key.device.as_str(),
+        key.endpoint.as_str(),
+        &key.channel,
+        key.role.as_str(),
+    ]
+}
+
+/// The bench file of bench `name` in the open project: the one file `<name>.bench.toml`
+/// (design 14: a bench's name is its file's name; `hbs_bench.md` `name-mismatch`). No file,
+/// several files or no project is said with why, in English and Korean; none is picked.
+fn bench_file(state: &hbs_workspace::ProjectState, name: &str) -> Result<Arc<Path>, [String; 2]> {
+    let snapshot = match state {
+        hbs_workspace::ProjectState::Ready(snapshot) => snapshot,
+        hbs_workspace::ProjectState::Scanning { .. } => {
+            return Err([
+                "the project is being scanned".into(),
+                "프로젝트를 훑는 중".into(),
+            ]);
+        }
+        _ => return Err(["no open project".into(), "열린 프로젝트 없음".into()]),
+    };
+    let file = format!("{name}.bench.toml");
+    let found: Vec<Arc<Path>> = snapshot
+        .files()
+        .iter()
+        .filter(|item| *item.name == *file)
+        .filter(|item| snapshot.kind(item.entry) == Some(hbs_workspace::FileKind::Bench))
+        .filter_map(|item| {
+            let entry = snapshot.entries().get(usize::try_from(item.entry).ok()?)?;
+            Some(Arc::from(snapshot.root().join(&entry.path)))
+        })
+        .collect();
+    let why = match found.as_slice() {
+        [one] => return Ok(one.clone()),
+        [] if matches!(snapshot.scan(), hbs_workspace::ScanState::Truncated { .. }) => {
+            hbs_schema::human_text!(
+                "no {file} in the project's list, which is cut short",
+                "잘린 프로젝트 목록에 {file} 없음"
+            )
+        }
+        [] => hbs_schema::human_text!("no {file} in the project", "프로젝트에 {file} 없음"),
+        several => {
+            let n = several.len();
+            let paths = several
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            hbs_schema::human_text!("{n} files {file}: {paths}", "{file} 파일 {n}개: {paths}")
+        }
+    };
+    Err([why.english, why.korean])
 }

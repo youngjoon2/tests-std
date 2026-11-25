@@ -38,6 +38,14 @@
 
 `BenchSnapshot::discovery: Option<DiscoveryQuery>`는 이 엔진 세대에서 마지막으로 보낸 탐색 요청의 질의(드라이버와 전송)다. `candidates`와 `discovery_issues`는 그 질의의 답이다. 새 탐색 요청은 질의를 바꾸고 앞 질의의 답을 지운다(`candidates`는 `None`, 문제는 빈 목록): 답이 오기 전과 거부된 탐색(`error`에 결함)은 `None`이고, 주소가 없는 답은 빈 목록이라 다른 값이다. 벤치 패널, 벤치 쪽, 설정 마법사가 이 질의로 답이 어느 드라이버와 전송의 것인지 보인다. 요청과 답의 길(`request_bench(BenchRequest::Discover)`, 한 번에 하나, 세대와 순번 검사)은 그대로다. 시험: `tests/bench`의 `a_discovery_answer_belongs_to_its_query_and_a_new_query_drops_the_old_answer`.
 
+### FX-SAFE · 연결 없이 안전 상태로 (판정 96 물결 3, FR-GAP-12)
+
+- **기록부의 채널 수.** `Station::note_left_energized(Option<usize>, cx)`: 앱이 이 PC의 통전 기록부를 읽을 때마다 그 채널 수를 알린다(읽지 못하면 `None`). `BenchSnapshot::left_energized`에 둔다. 채널의 상태가 아니고, 엔진의 답으로 세지 않는다.
+- **요청.** `BenchRequest::Recover(RecoveryRequest { bench, asked })`: 저장된 벤치 파일의 경로와, 앱이 묻는 기록부 채널(`LedgerChannel`, 기록된 이름 다섯)이다. 엔진 세션이 `Ready`여야 하고 연결은 필요 없다. 걸린 벤치 요청이 있으면 `BenchPending`이다(다른 요청의 답을 버리지 않는다). 보내면 `pending = Recover`이고 `BenchSnapshot::recovery`가 새 번호(`LedgerRecovery::number`, 이 Station에서 늘어난다)의 `RecoveryAnswer::Pending`이다. 한 번만 보낸다.
+- **답.** `Answered(엔진의 답)`, 엔진의 오류 답은 `Refused`(채널에 손대지 않았다), 이 세션이 실을 수 없으면 `NotSent`, 그 밖의 끝(통로·프로토콜·엔진의 끝)은 `Lost`다: 엔진이 한 일을 모른다. 엔진 세션이 답 전에 끝나면 그 끝으로 `Lost`가 되고, 늦게 온 답이 있으면 그 답이 낫게 말한다. 답은 번호로만 맞춘다. 새 엔진 세대도 `recovery`와 `left_energized`를 지닌다(PC의 기록부 일이다). 연결, 관찰, 낡음은 바뀌지 않는다.
+- **안전 상태로의 가용성.** `safety_request_unavailable_in`은 연결된 벤치의 `bench.safe`가 갈 수 있거나 `recovery_available()`이면 `None`이다. `recovery_available()`: 연결이 없거나(또는 그 엔진 세션이 끝났고) 마지막 읽기에 채널이 있고 복구가 답을 기다리지 않는다. 복구가 기다리는 동안은 `엔진 응답 대기`다. `session_safety_available()`은 연결의 `bench.safe` 몫만이다. `status_in`은 복구가 기다리는 동안 ` · 안전 상태로 · 요청됨 · 엔진 응답 대기`를 붙인다.
+- 다시 내보내는 것: `ClientError`, `EngineEnd`(화면이 잃은 답의 까닭을 적는다), 그리고 wire의 복구 타입. 시험 장치 `BenchBarrier`에 `BenchCall::Recover`가 있다. 시험: `tests/bench/recovery.rs`의 `a_recovery_goes_without_a_connection_once_and_keeps_the_engines_answer`, `a_lost_refused_or_unsent_recovery_keeps_its_cause_and_is_not_sent_again`.
+
 ## 5단계 · 모니터와 수동 조작
 
 측정은 역할·읽기 이름·출처·원천·시계·시각 구간을 갖는다. 시각이 없거나 다른 시계의 현재 시각이라면 나이는 알 수 없다. 수동 변경 요청은 현재 엔진 세대·무장 확인과 기존 가드에 의존한다. 실행 중 자동 갱신은 새 사건이 올 때만 한다.

@@ -14,6 +14,9 @@ pub trait BenchControl {
     fn keep(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation>;
     fn make_safe(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation>;
     fn close_bench(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation>;
+    /// The ledger's channels of a bench file made safe without a connection (FX-SAFE,
+    /// `hbs_wire.md` 29.1). Urgent, as a safety request; a lost answer is not retried.
+    fn recover(&mut self, data: &c::BenchRecovery) -> Reply<c::RecoveryReport>;
     fn issue_permit(&mut self, data: &c::BenchPermitRequest) -> Reply<c::BenchObservation>;
 }
 
@@ -76,6 +79,10 @@ impl BenchControl for EngineControl {
 
     fn close_bench(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation> {
         self.bench_reply(c::Method::CloseBench, data, Lane::Urgent)
+    }
+
+    fn recover(&mut self, data: &c::BenchRecovery) -> Reply<c::RecoveryReport> {
+        self.bench_reply(c::Method::Recover, data, Lane::Urgent)
     }
 
     fn issue_permit(&mut self, data: &c::BenchPermitRequest) -> Reply<c::BenchObservation> {

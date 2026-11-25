@@ -13,6 +13,23 @@ pub(super) struct Rows {
     positions: HashMap<SharedString, usize>,
 }
 
+/// The five names of a ledger channel, in the ledger's order.
+fn names(key: &hbs_workspace::ChannelKey) -> [&str; 5] {
+    [
+        key.bench.as_str(),
+        key.device.as_str(),
+        key.endpoint.as_str(),
+        &key.channel,
+        key.role.as_str(),
+    ]
+}
+
+/// The row id of a ledger channel's `통전 가능성 남음` row.
+pub(super) fn energize_id(key: &hbs_workspace::ChannelKey) -> SharedString {
+    let [bench, device, endpoint, channel, role] = names(key);
+    id(&["energize", bench, device, endpoint, channel, role])
+}
+
 fn id(parts: &[&str]) -> SharedString {
     use std::fmt::Write;
     let mut path = String::new();
@@ -64,21 +81,50 @@ impl Rows {
     pub(super) fn add_energize_channels(&mut self, channels: &[hbs_workspace::ChannelKey]) {
         let lang = self.lang;
         for key in channels {
-            let [bench, device, endpoint, channel, role] = [
-                key.bench.as_str(),
-                key.device.as_str(),
-                key.endpoint.as_str(),
-                &key.channel,
-                key.role.as_str(),
-            ];
             self.push(
                 None,
-                id(&["energize", bench, device, endpoint, channel, role]),
+                energize_id(key),
                 hbs_schema::language::StatusWord::MayStillBeEnergized.label_with(lang.labels()),
-                hbs_ui::ui_format!(lang, "Bench {bench} · Device {device} · Endpoint {endpoint} · Channel {channel} · Role {role}", "벤치 {bench} · 장비 {device} · 끝점 {endpoint} · 채널 {channel} · 역할 {role}"
-                ),
+                super::ledger::channel_names(lang, names(key)),
                 None,
                 Icon::Warning,
+            );
+        }
+    }
+    /// The last recovery without a connection (FX-SAFE): a row with its bench file and state,
+    /// and under it a row per channel, bus and fault of the engine's answer, or per channel
+    /// asked for when the answer was lost.
+    pub(super) fn add_recovery(
+        &mut self,
+        recovery: &hbs_station::LedgerRecovery,
+        collapsed: &HashSet<SharedString>,
+    ) {
+        let lang = self.lang;
+        let number = recovery.number.to_string();
+        let key = id(&["recovery", &number]);
+        let (state, severity) = super::ledger::recovery_state(lang, recovery);
+        let lines = super::ledger::recovery_lines(lang, recovery);
+        let open = !collapsed.contains(&key);
+        let label = lang.label("Make safe without a connection", "연결 없이 안전 상태로");
+        let root = self.push(
+            None,
+            key,
+            label,
+            state,
+            (!lines.is_empty()).then_some(open),
+            super::severity_style(severity).0,
+        );
+        if !open {
+            return;
+        }
+        for (index, (word, detail, severity)) in lines.into_iter().enumerate() {
+            self.push(
+                Some(root),
+                id(&["recovered", &number, &index.to_string()]),
+                &word,
+                detail,
+                None,
+                super::severity_style(severity).0,
             );
         }
     }

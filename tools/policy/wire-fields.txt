@@ -81,6 +81,8 @@ bench.arm
 bench.keep
 bench.safe
 bench.close
+# FR fix FX-SAFE (judgment 96, FR-GAP-12; hbs_wire.md 29.1): making safe without a connection.
+bench.recover
 bench.permit
 bench.changed
 driver.discover

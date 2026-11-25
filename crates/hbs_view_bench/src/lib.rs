@@ -3,6 +3,7 @@ mod approval;
 mod editor;
 mod evidence;
 mod found;
+pub mod ledger;
 mod setup;
 pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
 pub use setup::{BenchSetupWizard, SetupField, SetupStep, SetupWizardEvent};
@@ -157,9 +158,19 @@ impl BenchAction {
         })
     }
 }
+/// A `통전 가능성 남음` row was activated (Enter, Space or a double press): make the ledger's
+/// channels of that bench safe without a connection (FX-SAFE). The assembly finds the bench
+/// file and asks the engine; the panel sends nothing itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerSafe {
+    /// The bench name the ledger recorded for the channel.
+    pub bench: SharedString,
+}
 pub struct BenchPanel {
     machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
     ledger: Arc<[hbs_workspace::ChannelKey]>,
+    /// The station's last recovery without a connection, shown with its answer (FX-SAFE).
+    recovery: Option<Arc<hbs_station::LedgerRecovery>>,
     ledger_status: SharedString,
     ledger_state: LedgerState,
     ledger_read: Option<gpui::Task<()>>,
@@ -196,6 +207,7 @@ enum LedgerState {
     Read,
 }
 impl EventEmitter<BenchAction> for BenchPanel {}
+impl EventEmitter<LedgerSafe> for BenchPanel {}
 impl Focusable for BenchPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.tree.focus_handle(cx)
@@ -218,8 +230,8 @@ impl BenchPanel {
                 cx,
             )
         });
-        cx.subscribe(&tree, |panel, _, event: &TreeEvent, cx| {
-            if let TreeEvent::ToggleRequested { id, expand } = event {
+        cx.subscribe(&tree, |panel, _, event: &TreeEvent, cx| match event {
+            TreeEvent::ToggleRequested { id, expand } => {
                 let collapsed = Arc::make_mut(&mut panel.collapsed);
                 if *expand {
                     collapsed.remove(id);
@@ -228,6 +240,19 @@ impl BenchPanel {
                 }
                 panel.project(cx);
             }
+            // FX-SAFE: the `통전 가능성 남음` row's own action.
+            TreeEvent::Activated { id } => {
+                if let Some(key) = panel
+                    .ledger
+                    .iter()
+                    .find(|key| rows::energize_id(key) == *id)
+                {
+                    cx.emit(LedgerSafe {
+                        bench: key.bench.as_str().to_owned().into(),
+                    });
+                }
+            }
+            _ => {}
         })
         .detach();
         let model = station.clone();
@@ -249,6 +274,7 @@ impl BenchPanel {
         let mut panel = Self {
             machine_root,
             ledger: Arc::default(),
+            recovery: None,
             ledger_state: LedgerState::Searching,
             ledger_status: lang.label("Searching", "찾는 중").into(),
             ledger_read: None,
@@ -385,7 +411,24 @@ impl BenchPanel {
             (None, None) => false,
             _ => true,
         };
-        if changed || seen_changed {
+        let recovery_changed = match (&self.recovery, &snapshot.recovery) {
+            (Some(old), Some(new)) => !Arc::ptr_eq(old, new),
+            (None, None) => false,
+            _ => true,
+        };
+        if recovery_changed {
+            // The engine answered (or its answer was lost): the ledger says what is left, so
+            // it is read again rather than counted down from the answer (FX-SAFE).
+            let answered = snapshot
+                .recovery
+                .as_ref()
+                .is_some_and(|r| r.answer != hbs_station::RecoveryAnswer::Pending);
+            self.recovery = snapshot.recovery.clone();
+            if answered {
+                self.read_ledger(cx);
+            }
+        }
+        if changed || seen_changed || recovery_changed {
             self.report = report.cloned();
             self.project(cx);
         }
@@ -435,9 +478,13 @@ impl BenchPanel {
         let collapsed = self.collapsed.clone();
         let ledger = self.ledger.clone();
         let seen = self.seen.clone();
+        let recovery = self.recovery.clone();
         let work = cx.background_spawn(async move {
             let mut rows = Rows::prepare(lang, report.as_deref(), &collapsed);
             rows.add_discovery(&seen, &collapsed);
+            if let Some(recovery) = &recovery {
+                rows.add_recovery(recovery, &collapsed);
+            }
             rows.add_energize_channels(&ledger);
             rows
         });

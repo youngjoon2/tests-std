@@ -1,17 +1,112 @@
 //! Standalone recovery replays only the plans recorded by the interrupted run.
-use super::{BenchDriver, DriverHost, connection, error, line, load_bench, target};
+//!
+//! `hbs safe --bench <file>` writes what it did as lines; the engine's `bench.recover` (FX-SAFE,
+//! `hbs_wire.md` 29.1) runs the same path and answers with the same facts as a [`Report`]. One
+//! path: the report is filled where a line is written, and nothing in it is made elsewhere.
+use super::{BenchDriver, DriverHost, connection, error, line, load_bench, localized, target};
 use crate::{CliError, Install, SafeCode, SafeRequest, loader::Registered};
 use hbs_bench::{Device, IdentityState};
 use hbs_engine::{ExchangeOutcome, Input, RecoveryConfirmation, SafetyEffect, SafetyInput};
 use hbs_link::{ControlRequest, DeviceBinding, LinkEvent, reply};
 use hbs_machine_store::{read::StoreRoot, write as m};
 use hbs_record::EndState;
-use hbs_schema::{Name, UnitTable};
-use hbs_wire::device;
+use hbs_schema::{Name, UnitTable, language::LocalizedText};
+use hbs_wire::{Known, control as c, device};
 use std::{
     io::Write,
+    path::Path,
     time::{Duration, Instant},
 };
+
+/// What a recovery did for each intent the bench file's addresses matched, in the order the
+/// lines say it. The engine sends it as the answer of `bench.recover`; the console command
+/// leaves it.
+#[derive(Debug, Default)]
+pub(crate) struct Report {
+    channels: Vec<c::RecoveredChannel>,
+    buses: Vec<c::RecoveredBus>,
+    faults: Vec<c::RecoveryFault>,
+}
+fn words(text: LocalizedText) -> Box<c::ErrorReason> {
+    Box::new(c::ErrorReason {
+        english: text.english,
+        korean: text.korean,
+    })
+}
+fn outcome(state: EndState) -> Known<c::ChannelOutcome> {
+    Known::Known(match state {
+        EndState::Confirmed => c::ChannelOutcome::Confirmed,
+        EndState::Commanded => c::ChannelOutcome::Commanded,
+        EndState::Failed => c::ChannelOutcome::Failed,
+        EndState::Unknown => c::ChannelOutcome::Unknown,
+    })
+}
+impl Report {
+    fn channel(
+        &mut self,
+        key: &m::ChannelKey,
+        state: Option<EndState>,
+        settled: bool,
+        detail: Option<String>,
+        reason: Option<LocalizedText>,
+    ) {
+        self.channels.push(c::RecoveredChannel {
+            bench: key.bench.as_str().into(),
+            device: key.device.as_str().into(),
+            endpoint: key.endpoint.as_str().into(),
+            channel: key.channel.clone(),
+            role: key.role.as_str().into(),
+            outcome: state.map(outcome),
+            settled,
+            detail,
+            reason: reason.map(words),
+        });
+    }
+    /// The channels of `entries` this report does not hold yet, with no end state and `why`.
+    fn unreached(&mut self, entries: &[&m::Survivor], why: &LocalizedText) {
+        for entry in entries {
+            let key = &entry.channel;
+            let held = self.channels.iter().any(|c| {
+                c.bench == key.bench.as_str()
+                    && c.device == key.device.as_str()
+                    && c.endpoint == key.endpoint.as_str()
+                    && c.channel == key.channel
+                    && c.role == key.role.as_str()
+            });
+            if !held {
+                self.channel(key, None, false, None, Some(why.clone()));
+            }
+        }
+    }
+    fn bus(&mut self, device: &Name, state: Option<EndState>, reason: Option<LocalizedText>) {
+        self.buses.push(c::RecoveredBus {
+            device: device.as_str().into(),
+            outcome: state.map(outcome),
+            reason: reason.map(words),
+        });
+    }
+    fn fault(&mut self, device: &Name, reason: LocalizedText) {
+        self.faults.push(c::RecoveryFault {
+            device: device.as_str().into(),
+            reason: words(reason),
+        });
+    }
+    pub(crate) fn finish(self, code: SafeCode) -> c::RecoveryReport {
+        c::RecoveryReport {
+            all_confirmed: code == SafeCode::Confirmed,
+            channels: self.channels,
+            buses: self.buses,
+            faults: self.faults,
+        }
+    }
+}
+
+/// A channel `prepare` could not plan, with the line that says so and its cause.
+struct Skipped {
+    key: m::ChannelKey,
+    line: String,
+    cause: LocalizedText,
+}
 
 struct Channel<'a> {
     entry: &'a m::Survivor,
@@ -23,7 +118,8 @@ struct Ready<'a> {
     handle: String,
     channels: Vec<Channel<'a>>,
     deadline_ms: u64,
-    skipped: Vec<String>,
+    /// Whether `prepare` left out a channel of this device.
+    skipped: bool,
 }
 struct Settlement {
     all_confirmed: bool,
@@ -38,6 +134,9 @@ impl Ready<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         format!("{} [{}]", self.name.as_str(), keys)
+    }
+    fn entries(&self) -> Vec<&m::Survivor> {
+        self.channels.iter().map(|channel| channel.entry).collect()
     }
     fn start(&mut self) -> Result<(), CliError> {
         self.host
@@ -54,6 +153,7 @@ impl Ready<'_> {
         units: &UnitTable,
         out: &mut dyn Write,
         err: &mut dyn Write,
+        report: &mut Report,
     ) -> Result<Settlement, CliError> {
         let until = Instant::now()
             .checked_add(Duration::from_millis(self.deadline_ms))
@@ -98,8 +198,8 @@ impl Ready<'_> {
             }
         };
         let mut settlement = Settlement {
-            all_confirmed: self.skipped.is_empty(),
-            may_close: self.skipped.is_empty(),
+            all_confirmed: !self.skipped,
+            may_close: !self.skipped,
         };
         for channel in &self.channels {
             let key = &channel.entry.channel;
@@ -107,6 +207,7 @@ impl Ready<'_> {
                 .iter()
                 .find(|r| r.endpoint == key.endpoint.as_str() && r.channel == key.channel);
             let commanded = result.is_some_and(|r| r.commanded == Some(true));
+            let mut cause = None;
             let state = if let Some(confirm) = &channel.confirm {
                 let readback: Result<EndState, CliError> = (|| {
                     let ticket = self
@@ -137,6 +238,11 @@ impl Ready<'_> {
                                 crate::text::bench_error(&e)
                             ),
                         )?;
+                        cause = Some(hbs_schema::human_text!(
+                            |lang| "readback failed ({})",
+                            "확인 읽기 실패({})",
+                            crate::text::bench_error_in(lang, &e)
+                        ));
                         EndState::Unknown
                     }
                 }
@@ -169,6 +275,17 @@ impl Ready<'_> {
                         .unwrap_or_default()
                 ),
             )?;
+            // The adapter's own words for the channel, as the line shows them.
+            let detail = reason.map(|r| {
+                format!(
+                    "{}{}",
+                    r.kind,
+                    r.text
+                        .as_ref()
+                        .map(|text| format!(" · {text}"))
+                        .unwrap_or_default()
+                )
+            });
             let level = match state {
                 EndState::Confirmed if commanded => Some(m::Settled::Confirmed),
                 EndState::Commanded if channel.confirm.is_none() => Some(m::Settled::Commanded),
@@ -177,21 +294,31 @@ impl Ready<'_> {
             settlement.all_confirmed &= commanded && state == EndState::Confirmed;
             let Some(level) = level else {
                 settlement.may_close = false;
+                report.channel(key, Some(state), false, detail, cause);
                 continue;
             };
-            if let Err(e) = store.settle_channel(key, &channel.entry.owner, level) {
-                settlement.all_confirmed = false;
-                settlement.may_close = false;
-                line(
-                    out,
-                    crate::console_format!(
-                        "{} {}: ledger update failed ({})",
-                        "{} {}: 기록부 갱신 실패({})",
-                        self.name.as_str(),
-                        key.channel,
-                        crate::text::machine_error(&e)
-                    ),
-                )?;
+            match store.settle_channel(key, &channel.entry.owner, level) {
+                Ok(()) => report.channel(key, Some(state), true, detail, cause),
+                Err(e) => {
+                    settlement.all_confirmed = false;
+                    settlement.may_close = false;
+                    line(
+                        out,
+                        crate::console_format!(
+                            "{} {}: ledger update failed ({})",
+                            "{} {}: 기록부 갱신 실패({})",
+                            self.name.as_str(),
+                            key.channel,
+                            crate::text::machine_error(&e)
+                        ),
+                    )?;
+                    let cause = hbs_schema::human_text!(
+                        |lang| "ledger update failed ({})",
+                        "기록부 갱신 실패({})",
+                        crate::text::machine_error_in(lang, &e)
+                    );
+                    report.channel(key, Some(state), false, detail, Some(cause));
+                }
             }
         }
         Ok(settlement)
@@ -205,7 +332,27 @@ pub(crate) fn safe(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<SafeCode, CliError> {
-    let (_, bench) = load_bench(&request.bench)?;
+    recover(
+        &request.bench,
+        install,
+        root,
+        out,
+        err,
+        &mut Report::default(),
+    )
+}
+
+/// `hbs safe --bench <file>`, its lines written to `out` and `err` and its facts to `report`.
+/// An error is the command's own (exit 2): the bench file, the store before any device.
+pub(crate) fn recover(
+    bench_file: &Path,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    report: &mut Report,
+) -> Result<SafeCode, CliError> {
+    let (_, bench) = load_bench(bench_file)?;
     super::before_lock(root, err)?;
     let store =
         m::MachineStore::open_writer(root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
@@ -267,6 +414,14 @@ pub(crate) fn safe(
                 entry.device.as_str()
             ),
         )?;
+        report.bus(
+            &entry.device,
+            None,
+            Some(hbs_schema::human_text!(
+                "no device matches the stored address and unit",
+                "저장한 주소와 unit에 해당하는 장비 없음"
+            )),
+        );
     }
     if groups.is_empty() && pending_opens.is_empty() {
         if !confirmed {
@@ -285,7 +440,8 @@ pub(crate) fn safe(
         groups.iter().any(|(g, _)| g.name == d.name)
             || pending_opens.iter().any(|(g, _)| g.name == d.name)
     });
-    if let Err(why) = super::distinct_ports(selected) {
+    if let Err(cause) = super::distinct_ports(selected) {
+        let why = cause.text(crate::presentation::language());
         for (device, _) in &pending_opens {
             line(
                 out,
@@ -295,6 +451,7 @@ pub(crate) fn safe(
                     device.name.as_str()
                 ),
             )?;
+            report.bus(&device.name, None, Some(cause.clone()));
         }
         for (device, entries) in &groups {
             for entry in entries {
@@ -308,13 +465,15 @@ pub(crate) fn safe(
                     ),
                 )?;
             }
+            report.unreached(entries, &cause);
         }
         return Ok(SafeCode::Unconfirmed);
     }
-    let registry = match crate::loader::equipment_registry(&request.bench, install, root, err) {
+    let registry = match crate::loader::equipment_registry(bench_file, install, root, err) {
         Ok(registry) => registry,
         Err(error) => {
             let cause = crate::text::bench_error(&error);
+            let both = localized(&error);
             for (device, _) in &pending_opens {
                 line(
                     out,
@@ -324,6 +483,7 @@ pub(crate) fn safe(
                         device.name.as_str()
                     ),
                 )?;
+                report.bus(&device.name, None, Some(both.clone()));
             }
             for (device, entries) in &groups {
                 for entry in entries {
@@ -338,6 +498,7 @@ pub(crate) fn safe(
                         ),
                     )?;
                 }
+                report.unreached(entries, &both);
             }
             return Ok(SafeCode::Unconfirmed);
         }
@@ -349,11 +510,19 @@ pub(crate) fn safe(
             .map(|e| e.channel.channel.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        match prepare(device, &entries, &registry, install, &store, root, err) {
+        let mut skipped = Vec::new();
+        let place = Place {
+            registry: &registry,
+            install,
+            store: &store,
+            root,
+        };
+        match prepare(device, &entries, place, err, &mut skipped) {
             Ok(device) => {
-                for reason in &device.skipped {
+                for skip in &skipped {
                     confirmed = false;
-                    line(out, reason)?;
+                    line(out, &skip.line)?;
+                    report.channel(&skip.key, None, false, None, Some(skip.cause.clone()));
                 }
                 ready.push(device);
             }
@@ -369,6 +538,11 @@ pub(crate) fn safe(
                         crate::text::bench_error(&e)
                     ),
                 )?;
+                // A channel left out has its own cause; the device's error is every other's.
+                for skip in skipped {
+                    report.channel(&skip.key, None, false, None, Some(skip.cause));
+                }
+                report.unreached(&entries, &localized(&e));
             }
         }
     }
@@ -388,6 +562,8 @@ pub(crate) fn safe(
                         crate::text::bench_error(&e)
                     ),
                 )?;
+                report.unreached(&device.entries(), &localized(&e));
+                let name = device.name.clone();
                 if let Err(failure) = device.host.finish(Ok(()), err) {
                     line(
                         out,
@@ -397,12 +573,24 @@ pub(crate) fn safe(
                             crate::text::bench_error(&failure)
                         ),
                     )?;
+                    report.fault(
+                        &name,
+                        hbs_schema::human_text!(
+                            |lang| "{}: could not confirm termination ({})",
+                            "{}: 종료 확인 실패({})",
+                            label,
+                            crate::text::bench_error_in(lang, &failure)
+                        ),
+                    );
                 }
             }
         }
     }
     for mut device in started {
-        let result = device.settle(&store, registry.snapshot.registry.units(), out, err);
+        let result = device.settle(&store, registry.snapshot.registry.units(), out, err, report);
+        if let Err(e) = &result {
+            report.unreached(&device.entries(), &localized(e));
+        }
         let close = if result.as_ref().is_ok_and(|s| s.may_close) {
             connection::close(&mut device.host.link, &device.name, &device.handle, err)
         } else {
@@ -410,6 +598,8 @@ pub(crate) fn safe(
             Ok(())
         };
         let label = device.label();
+        let name = device.name.clone();
+        let answered = result.is_ok();
         let done = device.host.finish(close, err);
         for part in [result.map(|s| s.all_confirmed), done.map(|()| true)] {
             match part {
@@ -424,6 +614,19 @@ pub(crate) fn safe(
                             crate::text::bench_error(&e)
                         ),
                     )?;
+                    // A failed settlement is in its channels already; closing and ending the
+                    // adapter come after their results.
+                    if answered {
+                        report.fault(
+                            &name,
+                            hbs_schema::human_text!(
+                                |lang| "{}: Unavailable ({})",
+                                "{}: 쓸 수 없음({})",
+                                label,
+                                crate::text::bench_error_in(lang, &e)
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -443,6 +646,7 @@ pub(crate) fn safe(
                     ),
                 )?;
                 confirmed &= state == EndState::Confirmed;
+                report.bus(&device.name, Some(state), None);
             }
             Err(e) => {
                 confirmed = false;
@@ -455,6 +659,7 @@ pub(crate) fn safe(
                         crate::text::bench_error(&e)
                     ),
                 )?;
+                report.bus(&device.name, None, Some(localized(&e)));
             }
         }
     }
@@ -465,15 +670,30 @@ pub(crate) fn safe(
     })
 }
 
+/// What every device of one recovery is prepared with.
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    registry: &'a Registered,
+    install: &'a Install,
+    store: &'a m::MachineStore,
+    root: &'a StoreRoot,
+}
+
+/// Opens `device` safe-only, checks it against its ledger entries and stores their plan. A
+/// channel that cannot be planned goes to `skipped` and the others go on.
 fn prepare<'a>(
     device: &Device,
     entries: &[&'a m::Survivor],
-    registry: &'a Registered,
-    install: &Install,
-    store: &m::MachineStore,
-    root: &StoreRoot,
+    place: Place<'a>,
     err: &mut dyn Write,
+    skipped: &mut Vec<Skipped>,
 ) -> Result<Ready<'a>, CliError> {
+    let Place {
+        registry,
+        install,
+        store,
+        root,
+    } = place;
     let plan = entries
         .first()
         .and_then(|e| e.recovery.as_ref())
@@ -574,7 +794,6 @@ fn prepare<'a>(
             })?;
         let mut channels = Vec::new();
         let mut actions = Vec::new();
-        let mut skipped = Vec::new();
         for entry in entries {
             let key = &entry.channel;
             let p = entry.recovery.as_ref().ok_or_else(|| {
@@ -615,14 +834,18 @@ fn prepare<'a>(
             let confirm = match check {
                 Ok(confirm) => confirm,
                 Err(e) => {
-                    skipped.push(crate::console_format!(
-                        "{} {} {}: Unavailable ({})",
-                        "{} {} {}: 쓸 수 없음({})",
-                        device.name.as_str(),
-                        key.endpoint.as_str(),
-                        key.channel,
-                        crate::text::bench_error(&e)
-                    ));
+                    skipped.push(Skipped {
+                        key: key.clone(),
+                        line: crate::console_format!(
+                            "{} {} {}: Unavailable ({})",
+                            "{} {} {}: 쓸 수 없음({})",
+                            device.name.as_str(),
+                            key.endpoint.as_str(),
+                            key.channel,
+                            crate::text::bench_error(&e)
+                        ),
+                        cause: localized(&e),
+                    });
                     continue;
                 }
             };
@@ -660,7 +883,13 @@ fn prepare<'a>(
             }
         }
         if actions.is_empty() {
-            return Err(error(skipped.join("\n")));
+            return Err(error(
+                skipped
+                    .iter()
+                    .map(|skip| skip.line.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ));
         }
         actions.sort_by_key(|(order, _)| *order);
         if actions.windows(2).any(|pair| pair[0].0 == pair[1].0) {
@@ -719,16 +948,16 @@ fn prepare<'a>(
                 },
             )
             .map_err(CliError::Link)?;
-        Ok((facts.device, channels, deadline_ms, skipped))
+        Ok((facts.device, channels, deadline_ms))
     })();
     match checked {
-        Ok((handle, channels, deadline_ms, skipped)) => Ok(Ready {
+        Ok((handle, channels, deadline_ms)) => Ok(Ready {
             host,
             name: device.name.clone(),
             handle,
             channels,
             deadline_ms,
-            skipped,
+            skipped: !skipped.is_empty(),
         }),
         Err(e) => host.finish(Err(e), err),
     }

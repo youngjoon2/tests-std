@@ -1962,6 +1962,12 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 
 `safe --bench <파일>`은 DUT 인자 없이 정규형 벤치 주소와 unit에 해당하는 통전 기록부를 읽는다. 장비마다 선언한 열기 효과를 열기 요청 전에 표시한다. 장비 잠금을 받고 드라이버, 기록한 열기 target과 현재 선언, 신원을 대조한다. 열기 값이 없거나 받아들일 수 없거나 신원이 불일치하면 그 장비에 지령하지 않고 이유를 보인다. 기록한 끝점과 채널에 저장된 차례·시작 지연·유예로 안전 동작을 보내고 엔진의 선언된 읽기로 확인한다. 지령하지 못하면 장비·채널·까닭을 보인다. 확인됨 또는 확인 능력이 없는 장비의 지령됨에서 해당 의도를 정산한다. 장비의 모든 채널을 정산한 뒤에만 `device.close`를 보낸다. 확인이나 기록부 정산이 실패하거나 끝 상태가 정해지지 않은 채널이 남으면 연결의 EOF로 저장된 안전 계획을 실행한다(판정 70). 모두 확인됨과 해당 주소의 빈 기록부는 종료 0, 일부 미확인·미지령은 4, 명령 자체의 오류는 2다.
 
+#### 연결 없이 안전 상태로: 엔진 모드의 `bench.recover` (꾸러미 FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+- **한 길.** 엔진 모드의 `bench.recover`(`hbs_wire.md` 29.1)는 `safe --bench <파일>`과 같은 함수(`bench/recovery.rs`의 `recover`)를 돈다. 그 함수가 줄을 쓰는 자리에서 같은 사실을 답(`RecoveryReport`)에 적는다: 기록부 항목마다 기록된 이름 다섯, 이른 끝 상태(안전 동작을 보내지 않았으면 없음), 엔진이 그 항목을 지웠는지, 어댑터의 까닭, 엔진의 두 언어 까닭. 버스 열기 의도와, 채널 결과 뒤의 장비 장애(닫기·어댑터 끝 확인 실패)도 따로 적는다. `all_confirmed`는 명령줄의 종료 0이다. 명령줄의 줄과 종료 코드는 바뀌지 않는다. 장치 포트가 겹치는 까닭(`distinct_ports`)은 이제 두 언어 글이고, 명령줄은 고른 언어의 것을 쓴다.
+- **엔진 모드.** 벤치 작업자가 받는다(`Command::Recover`, Urgent 칸, 세대 없음). 열린 벤치가 있으면 `busy / bench_connected`다. 줄은 엔진의 진단 출력으로 가고, 그 큐가 넘쳐도 복구를 끊지 않는다(큐가 제 장애로 알린다). 명령 자체의 오류(파일, 저장소)는 다른 벤치 요청처럼 오류 답이다. 장비·잠금·기록부의 동작은 명령줄과 같아서, 실장비의 관문 상태와 가드도 그대로다.
+- 시험: `tests/bench_run/interactive/recovery.rs`(실제 `hbs.exe engine` 라이브러리, 표준 드라이버, 루프백 재생 상대, 시험의 PC 저장소): 확인과 정산, 명령줄과 같은 장비 바이트, 없는 벤치 파일의 `io` 거부(`a_recovery_without_a_connection_confirms_by_readback_and_clears_only_that_channel`), 실패한 확인 읽기와 남는 항목과 EOF의 둘째 STOP(`a_failed_readback_is_failed_in_the_answer_and_leaves_the_ledger_entry`), 닿지 못한 채널의 두 언어 까닭(`a_channel_the_engine_cannot_reach_has_no_end_state_and_its_cause_in_both_languages`). `src/bench/service.rs`의 `a_recovery_takes_the_urgent_slot_and_names_no_session`. 명령줄 `safe`의 기존 시험(`bench_run::standalone_safe_*`, `unreadable_equipment_registry_names_each_unconfirmed_channel`, `two_units_on_one_port_are_refused_by_name_before_opening` 등)은 그대로 통과한다.
+
 테스트 시작 전 마지막 무장 사건이 거부로 남으면 요약은 그 까닭과 장비·한계의 글을 보이고 종료 2다. 미확인 끝 상태는 4가 우선한다. 같은 사실의 기록 줄을 추가하지 않는다(판정 48).
 
 세 벤치 진입점은 잠금 전에 생존 의도를 벤치·장비·끝점·채널·역할·세션 이름과 함께 알린다. 통전 의도에는 해당 벤치 파일의 `hbs safe --bench <파일>`을 제안하고 끊긴 굽기는 `이미지 상태 알 수 없음`을 표시한다. 기록된 어댑터와 소유 엔진의 PID·생성 표식을 확인하고, 모든 소유 엔진 종료와 선언된 EOF 기한 경과를 확인한 뒤 end_recorded한다. 무장과 안전 의도 정산은 별도다.

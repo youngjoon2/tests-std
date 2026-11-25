@@ -361,6 +361,18 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
 
+### s9/safe (FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+연결 없이 안전 상태로(`bench.recover`, `hbs_wire.md` 29.1)의 손 기준이다. 모두 손으로 썼다. 주소는 문서용(192.0.2.0/24), 세션은 `EXAMPLE_SESSION`이다. `hbs_wire`의 `tests/control/recover.rs`, `hbs_engine_client`의 `tests/bench`, `hbs_view_bench`의 `tests/panel/fx_safe.rs`, `hbstudio`의 `tests/fx_safe/`가 읽는다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `recover.transcript` | `hbs-transcript 1`(heartbeat aside) | 벤치 제어 악수, `bench.recover` 하나(벤치 경로는 `*`)와 그 답: 벤치 `desk3`의 `psu1 output 1 main` 확인·정산, `2 aux` 실패. 그 뒤 shutdown |
+| `recover-lost.script` | 같다 | 같은 악수와 `bench.recover` 뒤 답 없이 `! exit 1`(답을 잃음) |
+| `recovery.lines` | `hbs-lines 1 control` | 요청 하나(한글과 공백이 든 경로), 답 셋(빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산·어댑터 까닭과 모르는 outcome `future_outcome`), 거부되는 꼴 둘(`reason` 없는 장애, 빈 경로의 요청) |
+| `energize.json` | PC 저장 판 1 | 통전 기록부: 벤치 `desk3`(예제 `s2/example/benches/desk3.bench.toml`의 이름)의 `psu1 output` 채널 1(`main`)과 2(`aux`) |
+| `energize-after.json` | 같다 | 엔진이 채널 1을 확인해 지운 뒤의 기록부: 채널 2만 |
+
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
 정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.

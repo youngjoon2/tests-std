@@ -1,0 +1,8 @@
+hbs-transcript 1 control heartbeat aside
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"bench.recover","params":{"bench":{"path":"*"}}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"all_confirmed":false,"channels":[{"bench":"desk3","device":"psu1","endpoint":"output","channel":"1","role":"main","outcome":"confirmed","settled":true},{"bench":"desk3","device":"psu1","endpoint":"output","channel":"2","role":"aux","outcome":"failed","settled":false}],"buses":[],"faults":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{}}
