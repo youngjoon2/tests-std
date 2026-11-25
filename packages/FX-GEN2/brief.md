@@ -15,6 +15,9 @@ FX-GEN이 범용성 판단을 명령줄의 검사와 계획에서 고쳤다. 실
 | FX-GEN-W 요청 2 | - | `hbs_plan::Listed::NotLoaded.reason`이 한 언어의 글이라, 두 언어 진단 안에 한 언어 원인이 섞인다 |
 | FX-ENG3 요청 5 | 판단 2를 넓힘 | 사전 점검의 줄 검사가 계획 전체를 본다. 그래서 고르지 않은 테스트의 코드 명령이나 쌍둥이 항목이 없는 멤버가 고른 테스트를 막을 수 있다. 엔진의 맞춤은 FX-ENG3이 이미 적용 범위만 보게 했다 |
 | FX-ENG3 요청 2·3·4 | - | `hbs_cli/src/text.rs`의 `UnsupportedCause::DerivedReading` 글이 낡았다. 지금 글은 「이 판의 엔진은 파생 읽기를 읽지 않는다」인데, 이제 이 갈래는 추출기가 읽지 못하는 선언에만 선다. `hbs_cli.md` 20.5의 2에 `model-name-unknown`이 없다. `hbs_record.md` 5.2에 파생 읽기 실패의 `value`가 원문이라는 것이 없다 |
+| FX-DOC1 요청 6b | - | 목록 프로필의 값 진단(`limit-exceeded`, `range-exceeded` 등)의 글에 프로필 이름이 없다. 이름은 데이터에만 있다. `hbs_cli/src/diagnostic.rs` 주석의 전제는 `dut-value-missing`에만 맞는다 |
+| FX-DOC1 요청 6f | - | `hbs plan`이 고정 팩 문제를 종료 코드로 세지 않는다. 고정 팩만 깨진 경우 `check`는 1, `plan`은 0이다. 계약 20.6은 같다고 적는다 |
+| FX-DOC1 계약 | - | `hbs_cli.md`의 낡은 절이 있다: 8.1 `Missing`의 옛 명령 목록, 8.5, 3.1~3.3의 옛 `run` 사용법과 `NotSupportedYet`, 20.3의 `check` 선택지, 「기록 내보내기(계약 50)」의 「내보내기 판 1」 |
 | FX-CLI3 요청 2 | - | 시작이 거부될 때, 함께 쌓인 실행의 진단 줄이 stderr에 나오지 않을 수 있다. `run_bridge.rs`의 `poll_output`이 시작 결과를 진단보다 먼저 주기 때문이다 |
 | FX-CLI3 요청 4 | - | `CliError::ExpectedChain.detail`이 콘솔 언어 하나로 지은 글이라, 두 언어 거부 글 안에 한 언어 세부가 섞인다 |
 
@@ -34,6 +37,7 @@ FX-GEN이 범용성 판단을 명령줄의 검사와 계획에서 고쳤다. 실
   - `packages/FX-CLI3/report.md`(요청 2·4)
   - `packages/FX-STOP/report.md`(기록 판 2와 입력 경로)
   - `packages/FX-ENG3/report.md`(요청 2~5), `packages/FX-ENG4/report.md`
+  - `packages/FX-DOC1/report.md`("코드와 명세의 어긋남", "범위 밖이라 고치지 않은 것")
 - 검토 원문: `GEN-X\review.md`(GEN-X-02, 04, 05), `GEN-C\review-GEN-R.md`(GEN-R-4, 5), `GEN-C\review-GEN-V.md`(GEN-V-06, 08)
 - 설계 2장, 6.9절, 7장(기록)
 - `docs/interfaces/hbs_cli.md`(20절, 22절), `hbs_record.md`, `hbs_files.md`, `hbs_bench.md`(17·24·25절), `hbs_plan.md`
@@ -62,11 +66,13 @@ FX-GEN이 범용성 판단을 명령줄의 검사와 계획에서 고쳤다. 실
 8. **목록 프로필의 이유를 두 언어로(FX-GEN-W 요청 2).** `Listed::NotLoaded.reason`이 두 언어 글을 지닌다. 공개 표면을 바꾸면 `hbs_workspace`의 컴파일이 깨지지 않게 넓힌다. 깨질 수밖에 없으면 그 자리를 보고한다.
 9. **사전 점검의 적용 범위(FX-ENG3 요청 5).** 사전 점검의 줄 검사도 실행이 적용하는 부분만 본다. 범위는 엔진 맞춤과 같다: 고른 테스트 가운데 건너뛰지 않은 것과 그 파일의 `setup`·`teardown`. 1의 선택과 함께 한다.
 10. **FX-ENG3 요청 2·3·4.** 위 표대로 글과 계약 문서를 고친다.
+11. **FX-DOC1 요청 6b·6f와 계약.** 목록 프로필 진단의 글이 그 프로필 이름을 말한다. 데이터는 그대로다. `hbs plan`도 고정 팩 문제를 센다. `hbs_cli.md`의 낡은 절을 지금 동작에 맞춘다.
 
 ## 범위
 
 - 범위 파일의 경로다.
 - 이 꾸러미는 FX-ENG3·FX-ENG4·FX-GEN-W 뒤에 그 결과 위에서 시작한다.
+- 같은 때 FX-END가 `hbs_cli/src/output.rs`와 `text.rs`의 끝 낱말, `hbs_record`의 끝 줄과 접기를 고칠 수 있다. 이 꾸러미가 `text.rs`에 글을 더할 때는 새 함수로 더하고, 끝 낱말의 자리는 고치지 않는다.
 - 같은 때 FX-SIMCMD가 `hbs_cli`의 시뮬레이션 세션과 코드 명령(`run.rs`의 시뮬레이션 대상 허락, `session.rs`, `engine_control.rs`)을 고칠 수 있다. 같은 때 FX-BENCH가 `hbs_cli/src/bench/`를 고칠 수 있다. 이 꾸러미는 그 자리를 고치지 않는다. `run.rs`에서는 선택과 적재 요청만 고친다. `tests/fx_gen`에서는 `procedures` 칸과 선택 칸만 바꾼다.
 
 ## 수용 기준

@@ -11,6 +11,11 @@ FX-ENG4가 비정상 끝마다 남은 선택 테스트를 `not_run`으로 남기
 
 제어 상실과 포트 상실은 자기 줄이 있어서 지금도 2다.
 
+FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1의 요청에 대한 판정」 6c·6e).
+- 명령줄의 채널 끝 상태 영어가 `Commanded (unconfirmed)`인데, ux 3절의 고정 어휘는 `Commanded (unverifiable)`다(`hbs_cli/src/output.rs`).
+- 명령줄이 사전 점검 거부를 철자(`cannot-simulate`)로만 보인다. ux 3절의 `시뮬레이션할 수 없음`, `DUT 모델 없음` 같은 고정 어휘가 그 자리에 나오지 않는다.
+- 계약: `hbs_record.md` 「내보내기 판 2」가 `dut` 등을 「clock 다음 속성」이라 적는다. 손 기준에서는 `<properties>` 안의 `<property>` 요소다.
+
 또 FX-ENG4가 남긴 시험 하나가 있다(요청 2). `let x = call …`의 `let` 줄을 걷기를 거쳐 보는 시험이다. FX-ENG3이 시뮬레이션에서 `host_only` 코드 명령을 돌리게 했으므로 이제 더할 수 있다.
 
 ## 목표
@@ -41,6 +46,7 @@ FX-ENG4가 비정상 끝마다 남은 선택 테스트를 `not_run`으로 남기
    - 종료 2다.
    - 판 1 기록과 FX-STOP·FX-ENG4 기준 기록을 지금처럼 접는 시험이 남는다.
 3. **`let`의 걷기 시험.** 시뮬레이션에서 `host_only` 코드 명령으로 `let s = call …`과 `let w = $s`를 돌린다. 기록의 `let` 줄(원천 `command`와 `from`)을 엔진 시험으로 본다.
+4. **고정 어휘(6c·6e).** 명령줄은 끝 상태와 사전 점검 거부를 ux 3절의 고정 어휘로 보이고, 철자를 함께 적는다.
 
 ## 범위
 

@@ -1,5 +1,5 @@
 # FX-BENCH: the declarations of protection and watchdog, the bench host's time (FR judgment 99, FX-ENG2 requests)
-base PENDING
+base 1903d2fba8bb93d8e1382d7dd6d36a6357bb5f67
 path crates/hbs_engine/src/arming.rs
 path crates/hbs_engine/src/guard.rs
 path crates/hbs_engine/src/session.rs

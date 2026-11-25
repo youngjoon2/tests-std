@@ -1,5 +1,5 @@
 # FX-GEN2: multi-profile on the run side and the command line's leftovers (FR judgment 96, 99)
-base PENDING
+base 1903d2fba8bb93d8e1382d7dd6d36a6357bb5f67
 path crates/hbs_cli/**
 path crates/hbs_files/**
 path crates/hbs_record/**
