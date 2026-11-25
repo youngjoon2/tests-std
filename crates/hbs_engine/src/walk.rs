@@ -25,8 +25,8 @@ use hbs_plan::{
 };
 use hbs_record::{
     Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LetSource,
-    LineOutcome, Mode, ReadCause, RefusalError, ResourceEvent, ResourceOp, ResourceOutcome,
-    ScopeKind, StreamRef, SubscribeEvent, VerdictNote, WaitEvent,
+    LineOutcome, Mode, NotRunReason, ReadCause, RefusalError, ResourceEvent, ResourceOp,
+    ResourceOutcome, ScopeKind, StreamRef, SubscribeEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     ClockName, Detail, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg,
@@ -1105,6 +1105,20 @@ pub(crate) fn step(
             if let Some(test) = &mut tests.test
                 && matches!(test.at, TestAt::Arm | TestAt::Arming(_))
             {
+                // The stop cuts the test before its body: its watches and its body do not run
+                // and are not evaluated for it (`stopped`), as the lines a stop cuts in a setup
+                // or a body are (FX-ENG5: before, they were left out of the record).
+                let planned = cx
+                    .script()?
+                    .plan()
+                    .tests()
+                    .get(test.test)
+                    .ok_or_else(lost_place)?;
+                not_evaluated(
+                    out,
+                    test_lines(planned),
+                    not_evaluated_reason(Part::Body, why),
+                );
                 test.stop = Some(why);
                 test.at = TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
             }
@@ -1345,8 +1359,10 @@ pub(crate) fn step(
 
 /// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
 /// innermost first, with `stopped_on_error`, and nothing else of the plan runs: each selected
-/// test not entered yet is unrun for the mismatch (FX-ENG4). The mismatch is the run's end, said
-/// by its `run_end` line where it found the walk, before the scopes are left (FX-END).
+/// test not entered yet is unrun for the run's end (FX-ENG4): the mismatch, or the end that came
+/// before it (a person's first stop whose cleanup the mismatch cut). The mismatch is said by its
+/// `run_end` line where it found the walk, before the scopes are left (FX-END; a later end too,
+/// FX-ENG5), and the judging lines it cut are not evaluated for it ([`leave_all`]).
 fn mismatched(
     control: &mut crate::control::Control,
     cx: &Context,
@@ -1354,11 +1370,20 @@ fn mismatched(
     now: Nanos,
     out: &mut Vec<Effect>,
 ) -> Result<Stepped, EngineError> {
-    let end = hbs_record::NotRunReason::IdentityMismatch;
-    control.end(end, now);
-    crate::control::say_end(control, Some(walk), cx, out)?;
-    leave_all(walk, cx, Flow::StoppedOnError, Some(end), now, out)?;
-    unrun(walk, cx, now, end, out)?;
+    let end = NotRunReason::IdentityMismatch;
+    let first = control.end(end, now);
+    // The walk is under way here: the mismatch cuts what is left of it.
+    crate::control::say_end(control, Some(walk), true, cx, out)?;
+    leave_all(
+        walk,
+        cx,
+        Flow::StoppedOnError,
+        Some(end),
+        control.cutting,
+        now,
+        out,
+    )?;
+    unrun(walk, cx, now, first, out)?;
     walk.unrun_said = true;
     walk.file = usize::MAX;
     walk.at = FileAt::Begin;
@@ -2766,13 +2791,7 @@ fn run_stop(
         .setup_failure
         .take()
         .filter(|_| stop != Stop::Person);
-    let reason = match (part, stop) {
-        (_, Stop::Person) => NotEvaluatedReason::Stopped,
-        (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
-            NotEvaluatedReason::EarlierFailure
-        }
-        _ => NotEvaluatedReason::EarlierError,
-    };
+    let reason = not_evaluated_reason(part, stop);
     let flow = match (part, stop) {
         (Part::Body, Stop::Failure | Stop::StepFailure) => Flow::StoppedOnFail,
         (Part::Body, Stop::Watch) => Flow::StoppedOnWatch,
@@ -2846,12 +2865,8 @@ fn run_stop(
             .test
             .and_then(|test| cx.plan.as_ref()?.plan().tests().get(test))
     {
-        let mut lines = Vec::new();
-        for watch in &test.watches {
-            lines.push((watch.step.clone(), watch_mode(watch.mode)));
-        }
+        let lines = test_lines(test);
         for node in &test.body {
-            lines_of(node, &[], &mut lines);
             forget(run, node, unrun);
         }
         if let Some(cause) = &blocked_by {
@@ -2862,6 +2877,127 @@ fn run_stop(
     }
     section.stopped = Some(stop);
     Ok(true)
+}
+
+/// Why the judging lines a stop of `part` leaves do not run (section 5.5): a person's stop cut
+/// them (`stopped`, FX-ENG2); a fail or a `watch` violation of the body came before them; else an
+/// error came before them (a setup's line that is no pass is one).
+fn not_evaluated_reason(part: Part, stop: Stop) -> NotEvaluatedReason {
+    match (part, stop) {
+        (_, Stop::Person) => NotEvaluatedReason::Stopped,
+        (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
+            NotEvaluatedReason::EarlierFailure
+        }
+        _ => NotEvaluatedReason::EarlierError,
+    }
+}
+
+/// The judging lines of a test after its setup, in line order: its `watch` lines, then the lines
+/// of its body. What a cut before the body leaves unrun.
+fn test_lines(test: &PlanTest) -> Vec<(StepRef, Mode)> {
+    let mut lines = Vec::new();
+    for watch in &test.watches {
+        lines.push((watch.step.clone(), watch_mode(watch.mode)));
+    }
+    for node in &test.body {
+        lines_of(node, &[], &mut lines);
+    }
+    lines
+}
+
+/// The part an end of the run cut where it stood (FR judgment 96 on the FX-END request 3b,
+/// FX-ENG5), as a person's stop cuts it ([`run_stop`]): frame by frame, innermost first, the
+/// judging lines of the frame that do not run are not evaluated, then the frame's scope is left
+/// with `flow`. What stopped the part before the end came gives its reason and its blocking line
+/// (section 5.5, FX-ENG2, as for a stop): a failure held at the debugger, an error or a `watch`
+/// violation a stream message made, a failure that waited for the reads of its instant; a fail
+/// under `on fail continue` stops the frames from its step only. Every other line is cut by the
+/// end: not evaluated for it (`end`). A cut setup leaves the test's watches and body not
+/// evaluated as well. Nothing of the part runs after it, so no slot is changed.
+fn cut_part(
+    cx: &Context,
+    section: &Section,
+    ctx: Ctx,
+    end: NotRunReason,
+    flow: Flow,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let (held, mut current) = match &section.debug_failure {
+        Some((why, lines)) => (Some(*why), lines.clone()),
+        None => (None, None),
+    };
+    let waiting = section
+        .stopping
+        .map(|(stop, _)| stop)
+        .filter(|stop| *stop != Stop::StepFailure);
+    let before = held.or(section.halt).or(waiting);
+    // The frames the stop before the end stops: every one, or those from the innermost step for
+    // a fail under `on fail continue` (none outside a step).
+    let stopped_from = match before {
+        Some(Stop::StepFailure) => section.frames.iter().rposition(
+            |frame| matches!(&frame.scope, Some(scope) if scope.kind == ScopeKind::Step),
+        ),
+        Some(_) => Some(0),
+        None => None,
+    };
+    if stopped_from.is_none() {
+        current = None;
+    }
+    let blocked_by = section
+        .setup_failure
+        .as_deref()
+        .filter(|_| before.is_some_and(|stop| stop != Stop::Person));
+    let clock = cx.clock();
+    for depth in (0..section.frames.len()).rev() {
+        let frames = &section.frames[..=depth];
+        let Some(frame) = frames.last() else {
+            break;
+        };
+        let iters = iters(frames);
+        let nodes = block(cx, &frame.path)?;
+        let mut lines = match current.take() {
+            Some(lines) => lines,
+            None => frame_current(frame, nodes, &iters),
+        };
+        for node in nodes.get(frame.next + 1..).unwrap_or(&[]) {
+            lines_of(node, &iters, &mut lines);
+        }
+        let by_before = before.filter(|_| stopped_from.is_some_and(|from| depth >= from));
+        let reason = match by_before {
+            Some(stop) => not_evaluated_reason(section.part, stop),
+            None => end.cut_line(),
+        };
+        match blocked_by.filter(|_| by_before.is_some()) {
+            Some(cause) => {
+                let owner = open_owner(cx, ctx, frames)?;
+                not_evaluated_under(out, lines, reason, &owner, cause);
+            }
+            None => not_evaluated(out, lines, reason),
+        }
+        if let Some(scope) = &frame.scope {
+            leave(out, scope.step.clone(), scope.kind, flow, now, clock);
+        }
+    }
+    if section.part == Part::Setup
+        && let Some(index) = ctx.test
+    {
+        let test = cx
+            .script()?
+            .plan()
+            .tests()
+            .get(index)
+            .ok_or_else(lost_place)?;
+        let reason = match before {
+            Some(stop) => not_evaluated_reason(section.part, stop),
+            None => end.cut_line(),
+        };
+        match blocked_by {
+            Some(cause) => not_evaluated_under(out, test_lines(test), reason, &test.step, cause),
+            None => not_evaluated(out, test_lines(test), reason),
+        }
+    }
+    Ok(())
 }
 
 fn watch_mode(mode: ObserveMode) -> Mode {
@@ -2948,15 +3084,26 @@ fn frame_lets(frame: &Frame, nodes: &[PlanNode], out: &mut Vec<SlotId>) {
 /// Leaves every open scope, innermost first, with `flow` (section 5.8 item 3, `hbs_record.md`
 /// 16.5 reading 6; section 16.11 step 7). `end` is the end of the run that cuts the walk: it
 /// decides whose the tests of a file setup it cuts are ([`cut_setup_failed`]).
+///
+/// `cut` is the end whose cut leaves the judging lines of the part the walk stands in unrun
+/// (FR judgment 96 on the FX-END request 3b, FX-ENG5): the lines of a file setup, a setup or a
+/// body that do not run are not evaluated for it, as a person's stop has them ([`cut_part`]), and
+/// so are the test's `watch` lines it armed and does not close, or did not arm yet with its body
+/// (the end found the test arming its watches). A cleanup it skips is a failed cleanup, said by
+/// the end's own line; its lines are not written, as after a person's stop. A lost port's cut
+/// writes no such line: its scopes are left `port_lost`, the flow that says the rest did not run,
+/// as the reference records of stages 1 and 2 have it (`hbs_engine.md` 17.12.3).
 pub(crate) fn leave_all(
     walk: &Walk,
     cx: &Context,
     flow: Flow,
-    end: Option<hbs_record::NotRunReason>,
+    end: Option<NotRunReason>,
+    cut: Option<NotRunReason>,
     now: Nanos,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let clock = cx.clock();
+    let cut = cut.filter(|cut| *cut != NotRunReason::PortLost);
     let leave_frames = |section: &Section, out: &mut Vec<Effect>| {
         for frame in section.frames.iter().rev() {
             if let Some(scope) = &frame.scope {
@@ -2967,7 +3114,18 @@ pub(crate) fn leave_all(
     let scope = cx.script()?.plan().scopes().get(walk.file);
     match &walk.at {
         FileAt::Setup(section) => {
-            leave_frames(section, out);
+            match cut {
+                Some(cut) => {
+                    let ctx = Ctx {
+                        part: Part::FileSetup,
+                        on_fail: OnFail::Stop,
+                        owner: Owner::File(walk.file),
+                        test: None,
+                    };
+                    cut_part(cx, section, ctx, cut, flow, now, out)?;
+                }
+                None => leave_frames(section, out),
+            }
             if let Some(step) = scope.and_then(|scope| first_step(&scope.setup, ScopeSeg::Setup)) {
                 leave(out, step, ScopeKind::FileSetup, flow, now, clock);
             }
@@ -3009,14 +3167,39 @@ pub(crate) fn leave_all(
         FileAt::Tests(Tests {
             test: Some(test), ..
         }) => {
-            match &test.at {
-                TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section) => {
+            let planned = cx.script()?.plan().tests().get(test.test);
+            let ctx = |part| Ctx {
+                part,
+                on_fail: planned.map_or(OnFail::Stop, |planned| planned.on_fail),
+                owner: Owner::Test(test.test),
+                test: Some(test.test),
+            };
+            match (&test.at, cut) {
+                (TestAt::Setup(section), Some(cut)) => {
+                    cut_part(cx, section, ctx(Part::Setup), cut, flow, now, out)?;
+                }
+                (TestAt::Body(section), Some(cut)) => {
+                    cut_part(cx, section, ctx(Part::Body), cut, flow, now, out)?;
+                    // The watches it armed do not close: they are not judged to their end.
+                    let lines = walk
+                        .watches
+                        .iter()
+                        .filter(|watch| !watch.decided())
+                        .map(|watch| (watch.step().clone(), watch.mode()))
+                        .collect();
+                    not_evaluated(out, lines, cut.cut_line());
+                }
+                (TestAt::Arm | TestAt::Arming(_), Some(cut)) => {
+                    let planned = planned.ok_or_else(lost_place)?;
+                    not_evaluated(out, test_lines(planned), cut.cut_line());
+                }
+                (TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section), _) => {
                     leave_frames(section, out);
                 }
                 _ => {}
             }
             if !matches!(test.at, TestAt::Enter)
-                && let Some(planned) = cx.script()?.plan().tests().get(test.test)
+                && let Some(planned) = planned
             {
                 leave(out, planned.step.clone(), ScopeKind::Test, flow, now, clock);
             }

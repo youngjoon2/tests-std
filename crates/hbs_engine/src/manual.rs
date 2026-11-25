@@ -175,6 +175,7 @@ impl Run {
                         kind: "identity_mismatch".into(),
                         text: None,
                     });
+                    self.emergency_end = Some(hbs_record::NotRunReason::IdentityMismatch);
                     return Ok(());
                 }
                 CommandProgress::Waiting => {}

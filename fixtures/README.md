@@ -338,9 +338,9 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `transcripts/adc_read.transcript` | `hbs-transcript 1` | 명령 프로세스의 손 대화록: 팩 다이제스트(`@HASH@`)로 인사, `command.run` 둘이 한 연결에서, 각각 `host.invoke`(쌍둥이 값)와 `host.wait` |
 | `transcripts/adc_stall.transcript` | 같다 | `command.run`을 받고 답하지 않는다(`! stall`): 실제 시간 한도 |
 
-### s7/ends (FX-ENG4, 기록 판 2. FX-END, 기록 판 3)
+### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
-정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4)와 끝 자체를 적는 줄 `run_end`(FX-END)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.
+정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
@@ -350,3 +350,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `identity-mismatch.csv`, `identity-mismatch.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행(`s2_flash.hbt`)의 내보내기: `Flash and run` `aborted`·`identity_mismatch`(검사 0), `[run]`의 `identity_mismatch`. 경로는 프로젝트 상대, `dut_digest`는 이 `ecu_a.dut.toml`의 것 |
 | `port-lost.script` | `hbs-transcript 1 bundle B` | `s7/stop/two.hbt`를 `board_a`로 도는 `hbs run`의 재생 상대: `s3/control/stop_safe_sim.script`의 첫 요청들(초기화, 열기, 안전 계획, `set`, `setpoint`, `on`) 뒤에 `on`에 답하지 않고 `! exit 1`로 끝난다(포트 상실) |
 | `port-lost.csv`, `port-lost.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행의 내보내기: 첫 테스트 `error`(이유 없음), 둘째 `not_evaluated`·`port_lost`, `[run]`의 `port_lost; main/1=unknown`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |
+| `cut-lines.run.jsonl` | 기록 판 3, LF | 1단계 `s1/project/tests/pass.hbt`를 `board_a`로 도는 시뮬레이션 실행에서 `wait`(11행) 중 "안전 상태로"가 온 기록: `run_end`(`safety_requested`, 11행), 그 끝이 끊은 12행의 `expect`가 `not_evaluated(safety_requested)`, 테스트를 `stopped_on_error`로 떠남, 끝 안전화, 확인됨. 머리 뒤 1~22행은 1단계 기준 기록 `s1/runs/pass.run.jsonl`의 그 줄이다. 경로는 프로젝트 상대(타입 파일은 `*`). `hbs_wire`의 `tests/cut_lines/`가 줄마다 왕복하고 접고 내보낸다 |
+| `cut-lines.csv`, `cut-lines.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 2), `[run]`의 `safety_requested` |
+| `stop-then-make-safe.run.jsonl` | 기록 판 3, LF | 같은 실행에서 `wait`(11행) 중 사람의 첫 정지(`stop`, 11행)와 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 온 "안전 상태로"의 `run_end`(`safety_requested`, 14행, `teardown`), 테스트를 떠남, 끝 안전화. 머리와 1~22행은 `cut-lines`와 같다 |
+| `stop-then-make-safe.csv`, `stop-then-make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`stop`(검사 2), `[run]`의 `stop; safety_requested` |

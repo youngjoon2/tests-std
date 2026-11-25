@@ -609,6 +609,7 @@ impl Run {
                         self.control
                             .end(hbs_record::NotRunReason::IdentityMismatch, self.now);
                         self.emergency = Some(cause);
+                        self.emergency_end = Some(hbs_record::NotRunReason::IdentityMismatch);
                     }
                     crate::walk::CommandProgress::Refused => {
                         answer(

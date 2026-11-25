@@ -117,7 +117,9 @@ pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadbac
 pub enum Source { Simulated, Bench }                                        // + Copy, Hash
 pub enum ClockName { Engine, Adapter, Device, Virtual }                     // + Copy, Hash
 #[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }   // + Copy, Hash
-#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError, Stopped }   // + Copy, Hash. Stopped: FX-ENG2
+#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError, Stopped,   // + Copy, Hash. Stopped: FX-ENG2
+    SafetyRequested, ControlLost, PortLost, IdleExpired, PauseExpired, SafePlanUnstored, Suspended,
+    IdentityMismatch, RunError }                                                            // FX-ENG5: 그 밖의 끝
 #[non_exhaustive] pub enum SkipReason { NotApplicable, FeatureMissing }      // + Copy, Hash
 pub enum Verdict { Pass, Fail, Inconclusive(InconclusiveReason), NotEvaluated(NotEvaluatedReason), Error, Skipped(SkipReason), Aborted, NoVerdict }   // + Copy, Hash
 pub enum VerdictKind { Pass, Fail, Inconclusive, NotEvaluated, Error, Skipped, Aborted, NoVerdict }   // + Copy
@@ -531,7 +533,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `ClockName` | `Engine` `engine`, `Adapter` `adapter`, `Device` `device`, `Virtual` `virtual` |
 | `VerdictKind` | `Pass` `pass`, `Fail` `fail`, `Inconclusive` `inconclusive`, `NotEvaluated` `not_evaluated`, `Error` `error`, `Skipped` `skipped`, `Aborted` `aborted`, `NoVerdict` `no_verdict` |
 | `InconclusiveReason` | `PausedInWindow` `paused_in_window`, `NoSample` `no_sample`, `EdgeStraddle` `edge_straddle`, `ObservationGap` `observation_gap`, `TooFewSamples` `too_few_samples`, `WeakOrigin` `weak_origin` |
-| `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error`, `Stopped` `stopped`(FX-ENG2: 사람의 정지가 끊은 판정 줄, 기록 판 2에만 선다. `hbs_record.md`의 기록 판 2 절) |
+| `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error`, `Stopped` `stopped`(FX-ENG2: 사람의 정지가 끊은 판정 줄, 기록 판 2에만 선다. `hbs_record.md`의 기록 판 2 절), `SafetyRequested` `safety_requested`, `ControlLost` `control_lost`, `PortLost` `port_lost`, `IdleExpired` `idle_expired`, `PauseExpired` `pause_expired`, `SafePlanUnstored` `safe_plan_unstored`, `Suspended` `suspended`, `IdentityMismatch` `identity_mismatch`, `RunError` `run_error`(FX-ENG5: 정지 밖의 끝이 끊은 판정 줄, 그 끝의 철자. `hbs_record::NotRunReason`과 같은 철자다. 기록 판 3에만 서고, `port_lost`는 아직 자리가 없다. `hbs_record.md`의 「끝이 끊은 판정 줄과 뒤의 끝」) |
 | `SkipReason` | `NotApplicable` `not_applicable`, `FeatureMissing` `feature_missing` |
 | `Severity` | `Error` `error`, `Warning` `warning`, `Unresolved` `unresolved`, `Hint` `hint` |
 | `Layer` | `Syntax` `syntax`, `Structure` `structure`, `Binding` `binding` |

@@ -9,6 +9,7 @@ mod fx_end;
 mod fx_eng1;
 mod fx_eng2;
 mod fx_eng4;
+mod fx_eng5;
 mod fx_stop;
 mod images;
 mod interruption;

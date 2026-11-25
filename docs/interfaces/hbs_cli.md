@@ -345,7 +345,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `Pass` | `통과` |
 | `Fail` | `실패` |
 | `Inconclusive(r)` | `판정 불가(<이유>)`: `PausedInWindow` 창 안에서 일시 정지, `NoSample` 표본 없음, `EdgeStraddle` 가장자리에 걸침, `ObservationGap` 관측 공백, `TooFewSamples` 표본 부족, `WeakOrigin` 약한 근거 |
-| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류, `Stopped` 정지(사람의 정지가 끊은 줄, 기록 판 2, 7.6절). 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
+| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류, `Stopped` 정지(사람의 정지가 끊은 줄, 기록 판 2, 7.6절), 그 밖의 끝이 끊은 줄은 그 끝의 낱말(기록 판 3, 7.6절의 표, 7.8절). 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
 | `Error` | `오류` |
 | `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
 | `Aborted` | `중단`. 사람의 정지가 끊은 테스트는 `중단(정지)`, `중단(두 번째 정지)`(`TestResult::stopped`, FX-STOP). 줄이 따로 없는 끝이 끊은 테스트는 `중단(<끝>)`(`TestResult::cut_by`, 7.6절의 낱말, FX-END) |
@@ -470,6 +470,20 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 **사전 점검 거부의 고정 어휘(FX-DOC1 6e): 고치지 못했다.** 사전 점검 거부 줄(`hbs: [사전 점검] <철자>: <subject>`)은 `src/load_text.rs`의 `refusal_spelling_in`이 짓고 `src/run.rs`·`src/bench/execute.rs`·`src/session.rs`가 부른다. 이 꾸러미의 범위(`output.rs`, `text.rs`) 밖이라 `시뮬레이션할 수 없음`(`cannot-simulate`), `DUT 모델 없음`(`dut-model-missing`), `허용 안 됨`(`driver-not-enabled`) 같은 고정 어휘를 그 줄에 넣지 못했다(FX-END 보고의 요청). 화면 쪽 표는 `hbs_runs::preflight_refusal_text_in`(FX-UI2e)이다.
 
 **시험.** `src/output.rs`의 `an_end_that_cut_the_last_test_is_its_reason_and_has_its_line`(일곱 끝, 위치 있음과 없음), `every_end_state_has_its_fixed_word_in_both_languages`, `tests/fx_end/`(실제 `hbs.exe`와 `hbs-sim.exe`: `fixtures/s7/ends/ecu_a.dut.toml`의 `[identify]`가 모델과 달라 `s2_flash.hbt`의 하나뿐인 테스트가 로드에서 끊긴 실행. 결과 줄, 종료 2, 기록의 `run_end`, 접기, `hbs export`의 손 기준 `fixtures/s7/ends/identity-mismatch.csv`·`.xml`). 다른 끝은 엔진 시험(`hbs_engine`의 `tests/stage_three/fx_end.rs`)이 기록, 접기, 종료 코드, JUnit·CSV를 본다.
+
+### 7.8 FR 수정 FX-ENG5 (판정 96의 FX-END 요청 3a·3b)
+
+**끝이 끊은 판정 줄의 낱말(7.2).** 정지 밖의 끝이 끊은 판정 줄의 이유(`NotEvaluatedReason`의 `safety_requested` 등, `hbs_record.md` 「끝이 끊은 판정 줄과 뒤의 끝」)는 7.6절 표의 그 끝의 낱말로 보인다. 같은 끝이 남긴 테스트의 낱말과 같다. 판정 낱말은 ux 3절의 고정 어휘이고(`미평가`/`Not evaluated`), 끝의 낱말은 이유 라벨이다. 새 상태 낱말은 없다.
+
+| 이유 | English | 한국어 |
+|---|---|---|
+| `NotEvaluated(SafetyRequested)` 등 | `Not evaluated (<end>)`, 예: `Not evaluated (Make safe)` | `미평가(<끝>)`, 예: `미평가(안전 상태로)` |
+
+이 낱말은 줄 하나를 보이는 자리에서 쓴다: 지금의 결과 줄에서는 막은 줄이 있는 줄(`unrun_line`)과, 판정이 미평가인 테스트의 줄이다. 끝이 끊은 줄은 막은 줄이 없으므로(접기가 거부한다) 지금 결과 줄에 나오지 않지만, 이 빌드가 기록에서 읽는 모든 이유에 낱말이 있다(7.2절 표 뒤의 문장).
+
+**뒤의 끝의 줄(7.1의 2e행).** 실행의 끝 뒤에 받아들여 남은 절차를 건너뛰게 한 끝(예: 첫 정지의 정리 중의 "안전 상태로")은 `RunResult::ends`에 있어 2e행이 그대로 보인다(`[<단계>] 안전 상태로: <위치>`). 테스트의 이유는 첫 끝 그대로다(`중단(정지)`). 건너뛴 정리는 `정리 실패`이고 정리 실패의 상세 줄이 그 끝의 철자를 보인다. 종료 코드는 그대로다(2, 4가 먼저).
+
+**시험.** `src/output.rs`의 `every_end_has_its_word_for_the_lines_it_cut`(두 언어, 열 끝, 미평가 테스트의 줄). `tests/fx_end/`의 실제 `hbs.exe`와 `hbs-sim.exe`: 신원 불일치가 끊은 `s2_flash.hbt`의 19행이 기록에 `not_evaluated(identity_mismatch)`로 있고 접힌다. 결과 줄과 내보내기는 바뀌지 않는다(끊은 줄은 검사가 아니고 막은 줄이 없다).
 
 ## 8. 메시지 표
 

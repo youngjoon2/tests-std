@@ -242,12 +242,14 @@ impl Run {
                 device.budget_ms.as_ref().err().cloned().unwrap_or_else(|| {
                     reason("safe_plan_unstored", device.description.name.as_str())
                 });
-            if device.budget_ms.is_ok() {
+            let named = device.budget_ms.is_ok();
+            if named {
                 self.control
                     .end(hbs_record::NotRunReason::SafePlanUnstored, self.now);
             }
             out.push(authorization.not_sent(cx, self.now, detail.clone()));
             self.emergency = Some(detail);
+            self.emergency_end = named.then_some(hbs_record::NotRunReason::SafePlanUnstored);
             return Ok(());
         }
         let device = session

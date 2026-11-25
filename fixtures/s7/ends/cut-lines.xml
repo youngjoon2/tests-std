@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="hbs [simulated]" tests="2" failures="0" errors="2" skipped="0">
+  <properties>
+    <property name="export_version" value="2"/>
+    <property name="run" value="00000001"/>
+    <property name="clock" value="virtual"/>
+    <property name="dut" value="board_a"/>
+    <property name="dut_digest" value="sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"/>
+    <property name="dut_model" value="sha256:1446f334f5d7cd2dcb114e1ac3f5becc9f222967b345d1b337f2b92b2b0cf7a8"/>
+  </properties>
+  <testcase classname="tests/pass.hbt" name="Power on draws nominal current" line="3" checks="2">
+    <error type="aborted" message="safety_requested"/>
+  </testcase>
+  <testcase classname="hbs.run" name="[run]">
+    <error type="error" message="safety_requested"/>
+  </testcase>
+</testsuite>

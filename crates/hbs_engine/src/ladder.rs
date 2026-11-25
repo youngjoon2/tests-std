@@ -146,24 +146,34 @@ impl Run {
         &mut self,
         cx: &Context,
         detail: Option<Detail>,
+        end: Option<hbs_record::NotRunReason>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        self.begin_scoped_safety(cx, detail, None, out)
+        self.begin_scoped_safety(cx, detail, end, None, out)
     }
 
+    /// The safety sequence of the run, for `detail` when something ended the run. `end` is the
+    /// end the place that set it named and accepted there (a "make safe", a lost control side,
+    /// a suspend, ...); without one, `detail` is an error that ended the run, accepted here as
+    /// `run_error` (FX-ENG4; FX-ENG5: named, so that an end accepted after the run's end is not
+    /// taken for an error of its own).
     pub(crate) fn begin_scoped_safety(
         &mut self,
         cx: &Context,
         detail: Option<Detail>,
+        end: Option<hbs_record::NotRunReason>,
         affected: Option<&Name>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
         // An error that ends the run with its safety sequence; the ends that have a reason of
         // their own said it before they came here (FX-ENG4). Its `run_end` line, when it is the
-        // run's end, before anything of the sequence (FX-END).
+        // run's end or a later end that cut the walk, before anything of the sequence (FX-END,
+        // FX-ENG5).
         if detail.is_some() {
-            self.control
-                .end(hbs_record::NotRunReason::RunError, self.now);
+            if end.is_none() {
+                self.control
+                    .end(hbs_record::NotRunReason::RunError, self.now);
+            }
             self.say_end(cx, out)?;
         }
         if let Some(safety) = &mut self.safety {
@@ -1454,7 +1464,12 @@ impl Run {
             && matches!(&self.stage, Stage::Walking(walk) if !crate::walk::in_cleanup(walk));
         self.control
             .end(hbs_record::NotRunReason::PortLost, self.now);
-        self.begin_safety(cx, Some(detail.clone()), out)?;
+        self.begin_safety(
+            cx,
+            Some(detail.clone()),
+            Some(hbs_record::NotRunReason::PortLost),
+            out,
+        )?;
         let mut safety = self
             .safety
             .take()

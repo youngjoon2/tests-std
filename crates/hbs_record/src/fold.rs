@@ -194,8 +194,11 @@ pub struct RunResult {
     pub not_run: Vec<NotRunEvent>,
     /// Record version 3 (FX-END): the `run_end` lines, in record order: the run's end that has
     /// no line of its own ("make safe", an expired limit, a suspend, an unstored safe plan, an
-    /// identity mismatch, an error that ended the run), with where it found the run. Each folds
-    /// the exit code 2, whether or not a selected test was left.
+    /// identity mismatch, an error that ended the run), with where it found the run, and a later
+    /// end that skipped what was left of the run (FX-ENG5: a "make safe" during the cleanup of a
+    /// person's first stop), each end once. The first end that cut a test is its reason; a later
+    /// one is a fact of the record. Each folds the exit code 2, whether or not a selected test
+    /// was left.
     pub ends: Vec<RunEndEvent>,
     /// The errors of nodes without a verdict line (`node_error`), in record order. They gave
     /// their scope and test an `Error` (sections 6.5 and 20.3); here they are kept for the
@@ -469,6 +472,7 @@ impl Folder {
                 if self.version < 2 && loss.reason == ControlLoss::ProtocolFault {
                     return Err(Refusal::Misplaced);
                 }
+                let cuts = self.version >= 3;
                 self.control_lost = true;
                 if let Some(scope) = loss.engine_release {
                     let step = loss.step.as_ref().ok_or(Refusal::Misplaced)?;
@@ -504,6 +508,10 @@ impl Folder {
                     open.interrupted(n, place);
                     if place.context == Context::Teardown {
                         self.cleanup(n, Some(step), loss.reason.as_str());
+                    } else if cuts {
+                        // A loss in a setup or a body cut it: the judging lines it cut are
+                        // not evaluated for it after this line (record version 3, FX-ENG5).
+                        open.cut_by(NotRunReason::ControlLost);
                     }
                 } else if let Some(open) = &mut self.open {
                     let place = open.inner.len().checked_sub(1).map_or_else(
@@ -554,6 +562,9 @@ impl Folder {
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
             EventBody::Refused(_) => self.refused = true,
+            // A lost port cuts no line the fold takes as its: its scopes are left `port_lost`,
+            // the flow that says the rest did not run, and the engine writes no line it cut
+            // (FX-ENG5, `hbs_engine.md` 17.12.3), so `not_evaluated(port_lost)` has no place.
             EventBody::Fault(fault) => self.faults.push(fault.kind),
             // The safing of the run belongs to no test and gives no verdict; how it ended
             // shows in the end states. A subscription and the stream lines stand anywhere
@@ -617,6 +628,10 @@ impl Folder {
                 }
             },
             EventBody::Verdict(verdict) => {
+                // A line an end other than a person's stop cut is a spelling of record version 3
+                // (FX-ENG5): only a line of that version cuts with its end (`run_end`, and
+                // `control_lost` from version 3), so in a record of version 1 or 2 such a line
+                // finds no cut and has no place.
                 let open = self.open()?;
                 let place = open.verdict_place(verdict)?;
                 open.judged(n, place, verdict);
@@ -711,15 +726,26 @@ impl Folder {
     /// the rest of that cleanup (design 7: such an end goes to the safety sequence without the
     /// cleanup): a failed cleanup of the end's spelling. Without a step it changes no test.
     /// Every such line folds the exit code 2: the run was cut (중단).
+    ///
+    /// A later end that skipped what was left of the run has its line too (FX-ENG5: a "make
+    /// safe" during the cleanup of a person's first stop); the first end that cut a test stays its
+    /// reason. The same end is said once: a second line of one reason has no place. The judging
+    /// lines an end cut in a setup or a body are not evaluated for it after its line.
     fn run_end(&mut self, n: u64, end: &RunEndEvent) -> Result<(), Refusal> {
-        if self.version < 3 || end.reason.has_own_line() {
+        if self.version < 3
+            || end.reason.has_own_line()
+            || self.ends.iter().any(|said| said.reason == end.reason)
+        {
             return Err(Refusal::Misplaced);
         }
         if let Some(step) = &end.step {
             let open = self.open()?;
             let place = open.position(step)?;
             match place.context {
-                Context::Setup | Context::Body => open.aborted(n, place, end.reason),
+                Context::Setup | Context::Body => {
+                    open.aborted(n, place, end.reason);
+                    open.cut_by(end.reason);
+                }
                 Context::Teardown => {
                     open.cleanup_cut();
                     self.cleanup(n, Some(step), end.reason.as_str());
@@ -756,7 +782,7 @@ impl Folder {
         self.open = Some(Open {
             outer,
             inner: Vec::new(),
-            stopped: false,
+            cut: Vec::new(),
         });
         Ok(())
     }
@@ -928,8 +954,10 @@ struct Open {
     outer: Outer,
     /// Outermost first.
     inner: Vec<OpenScope>,
-    /// A person's stop cut its setup or body (record version 2).
-    stopped: bool,
+    /// The ends of the run that cut its setup or body, by their lines, each once: a person's
+    /// stop (record version 2), and from record version 3 a `run_end` line and a lost control
+    /// side (FX-ENG5). The judging lines an end cut are not evaluated for it.
+    cut: Vec<NotRunReason>,
 }
 
 enum Outer {
@@ -1047,7 +1075,7 @@ impl Open {
     }
 
     fn verdict_place(&self, verdict: &crate::VerdictEvent) -> Result<Place, Refusal> {
-        use hbs_schema::NotEvaluatedReason::{EarlierError, EarlierFailure, Stopped};
+        use hbs_schema::NotEvaluatedReason::{EarlierError, EarlierFailure};
         let bare = verdict.samples == 0
             && verdict.value.is_none()
             && verdict.window.is_none()
@@ -1058,11 +1086,16 @@ impl Open {
             && verdict.through.is_none()
             && verdict.hold.is_none()
             && verdict.notes.is_empty();
-        // A line a person's stop cut (`not_evaluated(stopped)`, record version 2, FR judgment
-        // D-1): it comes after a stop that cut this scope's setup or body, it holds nothing, no
-        // line blocked it, and it is no line of a teardown (a first stop cuts no cleanup).
-        if verdict.verdict == Verdict::NotEvaluated(Stopped) {
-            if !self.stopped || verdict.unrun.is_some() || !bare {
+        // A line an end of the run cut (`not_evaluated(<end>)`): a person's stop (record version
+        // 2, FR judgment D-1) or another end (record version 3, FX-ENG5). It comes after the line
+        // of that end that cut this scope's setup or body (the stop, the `run_end`, the
+        // `control_lost`; a lost port cuts none), it holds nothing, no line blocked it, and it is
+        // no line of a teardown (a first stop cuts no cleanup, and an end that skips a cleanup is
+        // its failure).
+        if let Verdict::NotEvaluated(reason) = verdict.verdict
+            && let Some(end) = NotRunReason::of_cut_line(reason)
+        {
+            if !self.cut.contains(&end) || verdict.unrun.is_some() || !bare {
                 return Err(Refusal::Misplaced);
             }
             let place = match self.place(&verdict.step) {
@@ -1112,9 +1145,10 @@ impl Open {
             return Ok(place);
         }
         let (_, place) = self.planned_owner(&verdict.step)?;
-        // Rule 8 widened to a person's stop: the stop cut a setup or a body, and what it left
-        // unentered stands under its nearest open scope with its planned path.
-        if self.stopped && place.context != Context::Teardown {
+        // Rule 8 widened to an end of the run (a person's stop, FX-STOP; any end, FX-ENG5): the
+        // end cut a setup or a body, and what it left unentered stands under its nearest open
+        // scope with its planned path.
+        if !self.cut.is_empty() && place.context != Context::Teardown {
             return Ok(place);
         }
         let Outer::Test(test) = &self.outer else {
@@ -1259,11 +1293,12 @@ impl Open {
 
     /// A verdict line. It is a line of its scope and of the test. In the body it is a check
     /// when it carries a weight; in a setup or a teardown it is no check, and one that is not
-    /// `pass` fails the setup or the cleanup. A not-evaluated line of a setup a person's stop cut
-    /// is what the stop left unrun: it fails no setup.
+    /// `pass` fails the setup or the cleanup. A not-evaluated line of a setup an end of the run
+    /// cut (a person's stop, any end from record version 3) is what the end left unrun: it fails
+    /// no setup.
     fn judged(&mut self, at: u64, place: Place, event: &crate::VerdictEvent) {
         let verdict = event.verdict;
-        let cut = self.stopped
+        let cut = !self.cut.is_empty()
             && place.context == Context::Setup
             && matches!(verdict, Verdict::NotEvaluated(_));
         let line = LineResult {
@@ -1308,7 +1343,7 @@ impl Open {
     /// test, or the file's root, are aborted, and the test keeps the stop's kind as its reason.
     /// No check is counted and no failed setup is set: nothing failed.
     fn stopped(&mut self, at: u64, place: Place, kind: StopKind) {
-        self.stopped = true;
+        self.cut_by(NotRunReason::Stopped);
         self.aborted(at, place, NotRunReason::Stopped);
         if let Outer::Test(test) = &mut self.outer {
             test.stopped = Some(kind);
@@ -1332,6 +1367,14 @@ impl Open {
                     file.root.weighing.give(at, Verdict::Aborted);
                 }
             }
+        }
+    }
+
+    /// The line of `end` cut this scope's setup or body: the judging lines it cut stand after it,
+    /// not evaluated for it (FX-ENG5). Each end once.
+    fn cut_by(&mut self, end: NotRunReason) {
+        if !self.cut.contains(&end) {
+            self.cut.push(end);
         }
     }
 
