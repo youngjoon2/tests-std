@@ -68,9 +68,14 @@ impl Drive {
     }
 
     fn rehearsal(text: &str) -> (Drive, Input) {
+        Drive::rehearsal_with(text, |port| port)
+    }
+
+    /// [`Drive::rehearsal`] whose twin port `edit` changes (its hooks: the times of a bench).
+    pub(super) fn rehearsal_with(text: &str, edit: impl FnOnce(Twin) -> Twin) -> (Drive, Input) {
         let engine = ready_for(text);
         let registry: Registry = std_registry();
-        let port = Twin::new(&registry, &dut_ecu_a(), Some(&sim_ecu_a()));
+        let port = edit(Twin::new(&registry, &dut_ecu_a(), Some(&sim_ecu_a())));
         let started = Input::Started {
             now: Nanos(0),
             opened: description().devices.remove(0).roles,
