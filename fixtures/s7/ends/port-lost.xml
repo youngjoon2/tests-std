@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="hbs [simulated]" tests="3" failures="0" errors="2" skipped="1">
+  <properties>
+    <property name="export_version" value="2"/>
+    <property name="run" value="00000001"/>
+    <property name="clock" value="virtual"/>
+    <property name="dut" value="board_a"/>
+    <property name="dut_digest" value="sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"/>
+    <property name="dut_model" value="sha256:1446f334f5d7cd2dcb114e1ac3f5becc9f222967b345d1b337f2b92b2b0cf7a8"/>
+  </properties>
+  <testcase classname="sha256:51c3ecdd2fe2ca552b6ebd23b6eb034f82830b66e175d4368aefea8517b858d0" name="Power on draws nominal current" line="3" checks="0">
+    <error type="error"/>
+  </testcase>
+  <testcase classname="sha256:51c3ecdd2fe2ca552b6ebd23b6eb034f82830b66e175d4368aefea8517b858d0" name="Output is off between tests" line="14" checks="0">
+    <skipped type="not_evaluated" message="port_lost"/>
+  </testcase>
+  <testcase classname="hbs.run" name="[run]">
+    <error type="error" message="port_lost; main/1=unknown"/>
+  </testcase>
+</testsuite>

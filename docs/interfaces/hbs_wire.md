@@ -255,6 +255,26 @@ pub mod record {
 - **머리 단위 선언의 문제**(S2-C 결정 24절의 9). `unit_table`이 돌려주는 `with_units`의 문제는 기록의 오류가 아니다. 머리 읽기(S2-N12)는 선언을 거르지 않고 쓴 그대로 `Header::units`에 둔다. 그래서 문제는 두 자리에서 보인다: 머리(기록을 보여 주는 쪽이 `unit_table(&header)`의 목록을 머리 곁에 보인다)와, 들지 못한 기호를 쓰는 값(`UnknownUnit`). 저장소(`RunStore::append`, `read_run`)는 그 목록을 따로 돌려주지 않는다: 돌려주는 머리에서 같은 목록이 다시 나온다(`hbs_record.md` 4.5절, 14절의 40).
 - 머리의 `units`는 S2-N12부터 쓰고 읽는다(`hbs_record.md` 4.2절 끝). 머리 읽기는 선언을 거르지 않고 쓴 그대로 둔다: `with_units`가 받지 않는 선언도 머리에 남고, 그 문제는 `unit_table`이 표와 함께 돌려준다. 그 전에는 `units`가 있는 머리를 쓰지 않았고 읽을 때 모르는 멤버였다.
 
+### 8.2 FX-ENG4: 모든 끝의 `not_run`과 `let`의 원천 (판정 96의 FX-ENG2 요청 1·3, FR-FNA-25)
+
+판 2의 철자 표와 `let` 줄의 꼴을 넓힌다(`hbs_record.md` 기록 판 2 절의 FX-ENG4 하위 절, 아래 FX-STOP 절의 기록 판 2). 판 1의 줄은 바이트가 그대로다.
+
+- **`not_run`의 `reason`.** `stopped` 다음에 `safety_requested`, `control_lost`, `port_lost`, `idle_expired`, `pause_expired`, `safe_plan_unstored`, `suspended`, `identity_mismatch`, `run_error`. 멤버와 차례는 그대로다.
+- **`let`.** 멤버의 차례는 `step`, `name`, 원천 하나, `value`, `origin`?, `evidence`?, `clock`?이다. 원천은 `reading`(`<역할>.<읽기>`, 판 1과 같다), `command`(객체: `id`는 그 명령의 `command_value` 줄과 같은 id 글, `output`은 출력 이름), `from`(`$`가 없는 이름) 가운데 정확히 하나다. `origin`은 `reading`과 `command`에 반드시 있고 `from`에는 옮긴 이름이 출처를 지닐 때만 있다.
+  - 읽기: 원천이 없으면 `Missing { field: "reading" }`. 둘 이상이면 `from`이 들었을 때 `WrongType { field: "from" }`, 아니면 `WrongType { field: "command" }`. `reading`·`command`의 `origin`이 없으면 `Missing { field: "origin" }`. `command` 안의 `output`이 없으면 `Missing { field: "output" }`. 이름이 아닌 `from`(`$s`)은 `WrongType { field: "from" }`.
+  - 쓰기: `origin`이 없는 `reading`·`command` 원천은 `Unencodable`이다. 이 판이 모르는 원천(`LetSource`는 `#[non_exhaustive]`)도 `Unencodable`이다.
+
+손 바이트(실제 기준, `tests/end_lines/`):
+
+```text
+{"k":"not_run","n":9,"step":{"in":"sha256:7777…","line":20,"path":["file","test:2"]},"title":"Output is off","reason":"safety_requested","source":"bench"}
+{"k":"let","n":4,"step":{"in":"sha256:7777…","line":15,"path":["file","test:1"]},"name":"s","command":{"id":"demo.spin_sample@1","output":"speed"},"value":{"value":"7","as":"int"},"origin":"acknowledged","evidence":[3,5],"clock":"engine","source":"bench"}
+{"k":"let","n":4,"step":{"in":"sha256:7777…","line":15,"path":["file","test:1"]},"name":"w","from":"s","value":{"value":"7","as":"int"},"origin":"acknowledged","source":"bench"}
+{"k":"let","n":4,"step":{"in":"sha256:7777…","line":15,"path":["file","test:1"]},"name":"l","from":"level","value":{"value":"7","as":"int"},"source":"bench"}
+```
+
+`tools/policy/wire-keys.txt`에 `command` 원천의 멤버 `output`을 더했다(`command`, `id`, `from`은 이미 있다). 이유의 철자는 값이다. 시험: `tests/end_lines/`(손 바이트의 읽기와 쓰기, 원천 없음·둘·출처 없음의 거부), `tests/generated/`(세 원천의 생성 값 왕복).
+
 ## 9. 기준 대화록 (주인: 계약 18)
 
 `fixtures/s1/transcripts/`. `.gitattributes`의 `* -text` 아래에서 바이트 그대로다. 모두 ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 손으로 썼고 제품 코드가 만든 것을 옮기지 않았다(15절).
@@ -1378,7 +1398,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `k` | `n`과 `source` 사이의 멤버, 이 차례 | 규칙 |
 |---|---|---|
 | `stop` | `kind`, `step`?, `at`, `clock` | `kind`는 `stop` 또는 `second_stop`(`StopKind`). 다른 철자는 `WrongType { field: "kind" }`. `step`은 위치가 없으면 없다. `at`(ns)과 `clock`은 언제나 있고, 없으면 `Missing` |
-| `not_run` | `step`, `title`, `reason` | `reason`은 `stopped`(`NotRunReason`)뿐이고 다른 철자는 `WrongType { field: "reason" }`. 빈 `title`은 읽기가 `WrongType { field: "title" }`, 쓰기가 `Unencodable`이다 |
+| `not_run` | `step`, `title`, `reason` | `reason`은 `NotRunReason`의 철자다: FX-STOP 때 `stopped`, FX-ENG4가 다른 끝의 철자를 더했다(8.2절). 다른 철자는 `WrongType { field: "reason" }`. 빈 `title`은 읽기가 `WrongType { field: "title" }`, 쓰기가 `Unencodable`이다 |
 
 `control_lost`의 `reason`에 `protocol_fault`를 더한다(`ControlLoss::ProtocolFault`). 멤버의 차례는 그대로다.
 

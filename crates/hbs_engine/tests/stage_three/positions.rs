@@ -180,8 +180,10 @@ fn exercise_session(
         })
         .unwrap()
         .into();
+    // The record version the host writes: the engine's lines of an end that leaves tests unrun
+    // (`not_run`) stand in version 2 only (FX-ENG4).
     let mut header = r::header(
-        1,
+        hbs_record::RECORD_VERSION,
         1,
         r::tool("gate".into(), "1".into()),
         "EXAMPLE_RUN".into(),

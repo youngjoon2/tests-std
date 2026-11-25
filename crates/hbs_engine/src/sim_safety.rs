@@ -75,6 +75,7 @@ impl Run {
             return Ok(false);
         }
         if !previous.stored {
+            self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
             self.emergency = Some(crate::session::reason(
                 "safe_plan_unstored",
                 "the simulator did not store the release plan",

@@ -424,13 +424,14 @@ pub fn result_stream_faults() -> RunResult {
             35,
             "Matching item of a weak origin",
             weak,
+            // In record order: both lines are judged at `je`, in line order (FX-ENG4).
             vec![
+                judged(&f, 38, &at(6), Verdict::Pass),
                 evidenced(
                     judged(&f, 39, &at(6), weak),
                     None,
                     Origin::CommandedUnconfirmed,
                 ),
-                judged(&f, 38, &at(6), Verdict::Pass),
             ],
         ),
         (7, 41, "Unknown subscription", Verdict::Error, Vec::new()),

@@ -242,6 +242,9 @@ impl Run {
                 device.budget_ms.as_ref().err().cloned().unwrap_or_else(|| {
                     reason("safe_plan_unstored", device.description.name.as_str())
                 });
+            if device.budget_ms.is_ok() {
+                self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
+            }
             out.push(authorization.not_sent(cx, self.now, detail.clone()));
             self.emergency = Some(detail);
             return Ok(());

@@ -497,10 +497,12 @@ unknown_fields: Vec::new(),
             EventBody::Let(LetEvent {
                 step: at.clone(),
                 name: name("v"),
-                role: name("main"),
-                reading: name("voltage"),
+                source: hbs_record::LetSource::Reading {
+                    role: name("main"),
+                    reading: name("voltage"),
+                },
                 value: Value::Quantity(volts(12, 0)).into(),
-                origin: Origin::Measured,
+                origin: Some(Origin::Measured),
                 evidence: Some(hbs_schema::TimeInterval {
                     earliest: None,
                     latest: Nanos(7),

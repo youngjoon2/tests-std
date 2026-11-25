@@ -24,9 +24,9 @@ use hbs_plan::{
     PlanTest, PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
 };
 use hbs_record::{
-    Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LineOutcome, Mode,
-    ReadCause, RefusalError, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, StreamRef,
-    SubscribeEvent, VerdictNote, WaitEvent,
+    Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LetSource,
+    LineOutcome, Mode, ReadCause, RefusalError, ResourceEvent, ResourceOp, ResourceOutcome,
+    ScopeKind, StreamRef, SubscribeEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     ClockName, Detail, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg,
@@ -1068,8 +1068,10 @@ pub(crate) fn step(
         let person = run.control.person.is_some();
         let why = if person { Stop::Person } else { Stop::Error };
         if matches!(walk.at, FileAt::Begin) {
-            if person && !walk.unrun_said {
-                stopped_unrun(walk, cx, run.now, out)?;
+            if let Some(reason) = run.control.unrun
+                && !walk.unrun_said
+            {
+                unrun(walk, cx, run.now, reason, out)?;
                 walk.unrun_said = true;
             }
             return Ok(Stepped::Over);
@@ -1088,11 +1090,12 @@ pub(crate) fn step(
             };
             run_stop(run, cx, section, ctx, why, None, out)?;
         }
-        let unrun = person
-            && !walk.unrun_said
+        // The selected tests the stop (or a control loss in a cleanup) leaves unentered, once the
+        // test it found is left.
+        let left = !walk.unrun_said
             && matches!(&walk.at, FileAt::Tests(tests) if tests.test.is_none() && !tests.failed);
-        if unrun {
-            stopped_unrun(walk, cx, run.now, out)?;
+        if let Some(reason) = run.control.unrun.filter(|_| left) {
+            unrun(walk, cx, run.now, reason, out)?;
             walk.unrun_said = true;
         }
         if let FileAt::Tests(tests) = &mut walk.at {
@@ -1339,29 +1342,35 @@ pub(crate) fn step(
 }
 
 /// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
-/// innermost first, with `stopped_on_error`, and nothing else of the plan runs.
+/// innermost first, with `stopped_on_error`, and nothing else of the plan runs: each selected
+/// test not entered yet is unrun for the mismatch (FX-ENG4).
 fn mismatched(
     cx: &Context,
     walk: &mut Walk,
     now: Nanos,
     out: &mut Vec<Effect>,
 ) -> Result<Stepped, EngineError> {
-    leave_all(walk, cx, Flow::StoppedOnError, now, out)?;
+    let end = hbs_record::NotRunReason::IdentityMismatch;
+    leave_all(walk, cx, Flow::StoppedOnError, Some(end), now, out)?;
+    unrun(walk, cx, now, end, out)?;
+    walk.unrun_said = true;
     walk.file = usize::MAX;
     walk.at = FileAt::Begin;
     Ok(Stepped::Over)
 }
 
-/// The selected tests a person's stop leaves unrun, from where the walk stands (record
-/// version 2, FX-STOP, FR judgment D-1): the tests of the current file not entered yet, then
-/// every selected test of the later files, each a `not_run` line with the reason `stopped`. A
-/// test a `duts` or `needs` line skips is skipped as ever (its `enter` and `leave`): the stop is
-/// not why it does not run. The tests of a file whose setup failed are that file's (the walk
-/// says them `file_setup_failed`); a later file's are unrun.
-pub(crate) fn stopped_unrun(
+/// The selected tests the run's end leaves unrun, from where the walk stands (record version 2,
+/// FX-STOP, FR judgment D-1, widened to every end by FX-ENG4): the tests of the current file
+/// not entered yet, then every selected test of the later files, each a `not_run` line with the
+/// end's reason (a person's stop, a "make safe", a lost control or port, ...). A test a `duts`
+/// or `needs` line skips is skipped as ever (its `enter` and `leave`): the end is not why it
+/// does not run. The tests of a file whose setup failed are that file's (the walk, or
+/// [`leave_all`], says them `file_setup_failed`); a later file's are unrun.
+pub(crate) fn unrun(
     walk: &Walk,
     cx: &Context,
     now: Nanos,
+    reason: hbs_record::NotRunReason,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     if walk.unrun_said {
@@ -1370,6 +1379,9 @@ pub(crate) fn stopped_unrun(
     let script = cx.script()?;
     let plan = script.plan();
     let (first, from) = match &walk.at {
+        FileAt::Setup(section) if cut_setup_failed(section, Some(reason)) => {
+            (walk.file.saturating_add(1), 0)
+        }
         FileAt::Begin | FileAt::Setup(_) => (walk.file, 0),
         FileAt::Tests(tests) if tests.failed => (walk.file.saturating_add(1), 0),
         FileAt::Tests(tests) => (
@@ -1389,7 +1401,7 @@ pub(crate) fn stopped_unrun(
                     EventBody::NotRun(hbs_record::NotRunEvent {
                         step: test.step.clone(),
                         title: test.title.clone(),
-                        reason: hbs_record::NotRunReason::Stopped,
+                        reason,
                     }),
                 ),
             }
@@ -1820,10 +1832,12 @@ fn let_line(
         EventBody::Let(LetEvent {
             step: step.clone(),
             name: slot_name(cx, slot)?,
-            role: role.clone(),
-            reading: reading.clone(),
+            source: LetSource::Reading {
+                role: role.clone(),
+                reading: reading.clone(),
+            },
             value: valued.value.clone().into(),
-            origin: valued.origin,
+            origin: Some(valued.origin),
             evidence: Some(valued.evidence),
             clock: Some(cx.clock()),
         }),
@@ -2915,11 +2929,13 @@ fn frame_lets(frame: &Frame, nodes: &[PlanNode], out: &mut Vec<SlotId>) {
 }
 
 /// Leaves every open scope, innermost first, with `flow` (section 5.8 item 3, `hbs_record.md`
-/// 16.5 reading 6; section 16.11 step 7).
+/// 16.5 reading 6; section 16.11 step 7). `end` is the end of the run that cuts the walk: it
+/// decides whose the tests of a file setup it cuts are ([`cut_setup_failed`]).
 pub(crate) fn leave_all(
     walk: &Walk,
     cx: &Context,
     flow: Flow,
+    end: Option<hbs_record::NotRunReason>,
     now: Nanos,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
@@ -2939,7 +2955,12 @@ pub(crate) fn leave_all(
                 leave(out, step, ScopeKind::FileSetup, flow, now, clock);
             }
             // A failed file setup prevented its selected tests from starting. Preserve
-            // those error results even when a control/port loss bypasses the usual walk.
+            // those error results even when a control/port loss bypasses the usual walk. The
+            // tests of a file setup an end cut without a failure are unrun for that end
+            // ([`unrun`], FX-ENG4): nothing failed for them.
+            if !cut_setup_failed(section, end) {
+                return Ok(());
+            }
             for index in chosen(cx.script()?, walk.file) {
                 if let Some(test) = cx.script()?.plan().tests().get(index) {
                     if let Some(reason) = test.skip {
@@ -2986,6 +3007,28 @@ pub(crate) fn leave_all(
         _ => {}
     }
     Ok(())
+}
+
+/// Whether a file setup the run's `end` cuts failed: something other than a person's stop
+/// stopped it before, or waits to stop it, or the end is itself the setup's failure in the
+/// record (a lost control or port, an identity mismatch: the fold reads the file setup failed).
+/// Its selected tests are then `file_setup_failed`, the failure's; else they are unrun for the
+/// end (FX-ENG4), as a person's stop leaves them (FX-STOP). Without an end, the setup failed.
+fn cut_setup_failed(section: &Section, end: Option<hbs_record::NotRunReason>) -> bool {
+    use hbs_record::NotRunReason as End;
+    let failed_before = [
+        section.stopped,
+        section.halt,
+        section.stopping.map(|(stop, _)| stop),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|stop| stop != Stop::Person);
+    failed_before
+        || matches!(
+            end,
+            None | Some(End::ControlLost | End::PortLost | End::IdentityMismatch)
+        )
 }
 
 /// The current node is written on control loss so the record can distinguish setup,
@@ -3935,6 +3978,23 @@ fn begin(
             }
             ObservedSource::Slot(from) => {
                 let copied = run.slots.get(*from).clone();
+                // The value a copy got is recorded as any `let`'s (FR-FNA-25, design 6.4): with
+                // the name it came from and the origin that name holds. A name without a value
+                // gives none, and no line: its own line or node error says why.
+                if let Slot::Filled(filled) = &copied {
+                    record(
+                        out,
+                        EventBody::Let(LetEvent {
+                            step,
+                            name: slot_name(cx, *slot)?,
+                            source: LetSource::From(slot_name(cx, *from)?),
+                            value: filled.value.clone().into(),
+                            origin: filled.origin,
+                            evidence: None,
+                            clock: None,
+                        }),
+                    );
+                }
                 run.slots.set(*slot, copied);
                 done(section);
             }
@@ -4830,10 +4890,12 @@ pub(crate) fn answered(
                         EventBody::Let(LetEvent {
                             step: rewrite(&node.step, &iters),
                             name: slot_name(cx, *slot)?,
-                            role: reading.role.clone(),
-                            reading: reading.reading.clone(),
+                            source: LetSource::Reading {
+                                role: reading.role.clone(),
+                                reading: reading.reading.clone(),
+                            },
                             value: seen.value.clone().into(),
-                            origin: seen.origin,
+                            origin: Some(seen.origin),
                             evidence: Some(judge::interval(at)),
                             clock: Some(cx.clock()),
                         }),
@@ -5291,6 +5353,32 @@ fn release_step(
     Ok(Released::On)
 }
 
+/// The `let` line of `let <name> = call <id> …` (FR-FNA-25, design 6.4: a `let` is recorded as
+/// a measured value): the command's id as its `command_value` lines spell it and the output it
+/// took (`seen`, the command's own answer, by name), the value and the origin the command gave,
+/// the command's interval on the engine clock.
+pub(crate) fn output_let(
+    step: StepRef,
+    name: Name,
+    id: &hbs_catalog::CommandId,
+    seen: &crate::Observed,
+    at: TimeSpan,
+    clock: ClockName,
+) -> EventBody {
+    EventBody::Let(LetEvent {
+        step,
+        name,
+        source: LetSource::Command {
+            command: id.as_text(),
+            output: seen.name.clone(),
+        },
+        value: seen.value.clone().into(),
+        origin: Some(seen.origin),
+        evidence: Some(judge::interval(at)),
+        clock: Some(clock),
+    })
+}
+
 /// Resume exactly the enclosing script node, preserving the command scope and the
 /// same judging and missing-slot rules as a device reading.
 pub(crate) fn command_ended(
@@ -5385,11 +5473,14 @@ pub(crate) fn command_ended(
         (
             PlanNodeKind::Let {
                 slot,
-                reading: ObservedSource::Code { output, .. },
+                reading: ObservedSource::Code { id, output, .. },
             },
             Work::Letting,
         ) => {
             if let Some(value) = judge::field(reply, output) {
+                let step = rewrite(&node.step, &iters);
+                let name = slot_name(cx, *slot)?;
+                record(out, output_let(step, name, id, value, at, cx.clock()));
                 run.slots.set(
                     *slot,
                     Slot::Filled(Filled {

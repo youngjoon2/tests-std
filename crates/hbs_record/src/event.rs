@@ -1179,16 +1179,32 @@ pub enum LineThrough {
     Raw { ns: Nanos, clock: String },
 }
 
-/// A `let` line: the value a `let` got.
+/// What a `let` took its value from (one of the members `reading`, `command` and `from`).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LetSource {
+    /// `let x = role.reading`, outside or in a window: a reading of a role (`reading`).
+    Reading { role: Name, reading: Name },
+    /// Record version 2 (FR-FNA-25): `let x = call …`, one declared output of a code command
+    /// (`command`): the command's id as its `command_value` lines spell it, and the output.
+    Command { command: String, output: Name },
+    /// Record version 2 (FR-FNA-25): `let y = $x`, the value of another name (`from`, the name
+    /// without `$`).
+    From(Name),
+}
+
+/// A `let` line: the value a `let` got, and where it took it from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LetEvent {
     pub step: StepRef,
     /// The name the value is bound to.
     pub name: Name,
-    pub role: Name,
-    pub reading: Name,
+    pub source: LetSource,
     pub value: LineValue,
-    pub origin: Origin,
+    /// The origin of the value: always present with a reading and a command output; with a
+    /// copied name the origin that name holds, absent when it holds none (a loop variable, whose
+    /// values the plan wrote).
+    pub origin: Option<Origin>,
     pub evidence: Option<TimeInterval>,
     /// Present exactly when `evidence` is.
     pub clock: Option<ClockName>,

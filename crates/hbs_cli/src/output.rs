@@ -7,6 +7,7 @@ use hbs_record::{
     EndState, FileResult, Header, InputKind, InputRef, NodeErrorEvent, NotRunEvent, NotRunReason,
     RunResult, StopEvent, StopKind, TestResult,
 };
+use hbs_schema::language::{Language, StatusWord};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
 
 /// The stage label of a result's source.
@@ -39,8 +40,11 @@ fn verdict(verdict: Verdict) -> String {
 
 // The reason enums are `#[non_exhaustive]`: a later contract that adds a reason adds its word
 // here with it. Every reason this build reads from a record is one of the arms (`hbs_record`
-// reads only the spellings of this build), and so is every skip reason of a plan this build's
-// `hbs_plan` builds (`hbs check`), so the last arm is a broken invariant (ER-5).
+// reads only the spellings of this build; `stopped` of a not-evaluated line came with record
+// version 2, FX-ENG2 and FX-ENG4), and so is every skip reason of a plan this build's `hbs_plan`
+// builds (`hbs check`), so the last arm is a broken invariant (ER-5). The reasons of an unrun
+// test are shown otherwise ([`not_run_word_in`]): a spelling this build has no word for keeps
+// its spelling, marked unknown (FR judgment 96 on the FX-ENG2 request 1).
 
 fn inconclusive(reason: InconclusiveReason) -> &'static str {
     match reason {
@@ -70,6 +74,8 @@ fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
         NotEvaluatedReason::EarlierError => {
             crate::presentation::label("Previous error", "앞의 오류")
         }
+        // A line a person's stop cut (FX-ENG2): the word of the stop (FX-STOP), 미평가(정지).
+        NotEvaluatedReason::Stopped => crate::presentation::label("Stop", "정지"),
         other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
     }
 }
@@ -95,11 +101,37 @@ fn stop_word(kind: StopKind) -> &'static str {
     }
 }
 
-/// The word of why a selected test did not run (FR judgment D-1: 「정지」/「Stop」).
-fn not_run_word(reason: NotRunReason) -> &'static str {
-    match reason {
-        NotRunReason::Stopped => crate::presentation::label("Stop", "정지"),
-    }
+/// The word of why a selected test did not run, in `lang`: the end of the run that came before
+/// it (FR judgment D-1: 「정지」/「Stop」; FX-ENG4 for the other ends). Labels, not state words.
+/// A reason this build has no word for is shown as unknown with its spelling (ux 3), not
+/// dropped: the table grows with the record's.
+pub(crate) fn not_run_word_in(lang: Language, reason: NotRunReason) -> String {
+    let word = match reason {
+        NotRunReason::Stopped => lang.label("Stop", "정지"),
+        NotRunReason::SafetyRequested => lang.label("Make safe", "안전 상태로"),
+        NotRunReason::ControlLost => lang.label("Control lost", "제어 상실"),
+        NotRunReason::PortLost => lang.label("Port lost", "포트 상실"),
+        NotRunReason::IdleExpired => lang.label("Idle limit expired", "유휴 한계 만료"),
+        NotRunReason::PauseExpired => lang.label("Pause limit expired", "일시 정지 한계 만료"),
+        NotRunReason::SafePlanUnstored => {
+            lang.label("Safe plan not stored", "안전 계획 저장 안 됨")
+        }
+        NotRunReason::Suspended => lang.label("Suspend", "절전"),
+        NotRunReason::IdentityMismatch => lang.label("Identity mismatch", "신원 불일치"),
+        NotRunReason::RunError => lang.label("Run error", "실행 오류"),
+        other => {
+            return format!(
+                "{} {}",
+                StatusWord::ValueUnknownToThisVersion.text(lang),
+                other.as_str()
+            );
+        }
+    };
+    word.to_owned()
+}
+
+fn not_run_word(reason: NotRunReason) -> String {
+    not_run_word_in(crate::presentation::language(), reason)
 }
 
 /// The word of an end state that is not confirmed.
@@ -176,7 +208,7 @@ fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<Stri
     ))
 }
 
-/// A selected test a person's stop left unrun: 미평가 with its reason, and its title.
+/// A selected test the run's end left unrun: 미평가 with its reason, and its title.
 fn not_run_line(label: &str, test: &NotRunEvent) -> String {
     crate::console_format!(
         "[{label}] Not evaluated ({}): {}",
@@ -229,7 +261,7 @@ pub(crate) fn lines(result: &RunResult, header: &Header, folder: &Path) -> Vec<S
 }
 
 /// The result lines of a folded record after the profile's, without their line ends:
-/// `DUT 모델 없음` when the run had no model, a line per test, per selected test a person's stop
+/// `DUT 모델 없음` when the run had no model, a line per test, per selected test the run's end
 /// left unrun, per file scope whose setup or cleanup went wrong (`inputs` is the header's, which
 /// names the test files), per failed cleanup, per node error, per stop and per end state that is
 /// not confirmed, each in the fold's order, and last the run folder.
@@ -469,6 +501,11 @@ mod tests {
             (
                 Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
                 "미평가(앞의 오류)",
+            ),
+            // FX-ENG4 (the FX-ENG2 request 6): a line a person's stop cut.
+            (
+                Verdict::NotEvaluated(NotEvaluatedReason::Stopped),
+                "미평가(정지)",
             ),
             (Verdict::Error, "오류"),
             (
@@ -785,5 +822,70 @@ mod tests {
         header.sim_model = None;
         let shown = lines(&run, &header, Path::new("f"));
         assert_eq!(shown[1], "[시뮬레이션 실행] DUT 모델 없음");
+    }
+
+    /// FX-ENG4 (the FX-ENG2 requests 1 and 6): the word of each end that leaves a selected test
+    /// unrun, in both languages, as `hbs run` shows it after 미평가 / Not evaluated. Slips: a
+    /// reason without its word (the line would name no end), the words of another reason, a
+    /// word in one language only.
+    #[test]
+    fn every_end_has_its_word_for_the_tests_it_left_unrun() {
+        use hbs_record::NotRunReason as End;
+        use hbs_schema::language::Language;
+        let words = [
+            (End::Stopped, "Stop", "정지"),
+            (End::SafetyRequested, "Make safe", "안전 상태로"),
+            (End::ControlLost, "Control lost", "제어 상실"),
+            (End::PortLost, "Port lost", "포트 상실"),
+            (End::IdleExpired, "Idle limit expired", "유휴 한계 만료"),
+            (
+                End::PauseExpired,
+                "Pause limit expired",
+                "일시 정지 한계 만료",
+            ),
+            (
+                End::SafePlanUnstored,
+                "Safe plan not stored",
+                "안전 계획 저장 안 됨",
+            ),
+            (End::Suspended, "Suspend", "절전"),
+            (End::IdentityMismatch, "Identity mismatch", "신원 불일치"),
+            (End::RunError, "Run error", "실행 오류"),
+        ];
+        for (reason, english, korean) in words {
+            assert_eq!(super::not_run_word_in(Language::English, reason), english);
+            assert_eq!(super::not_run_word_in(Language::Korean, reason), korean);
+        }
+    }
+
+    /// FX-ENG4: the line of a test an end other than a person's stop left unrun, after the test
+    /// it cut, with the end's word. Slips: the unrun test missing from the lines (the run reads
+    /// as one test), another word.
+    #[test]
+    fn a_test_left_unrun_by_any_end_has_its_line() {
+        use hbs_record::{NotRunEvent, NotRunReason};
+        crate::presentation::korean_transcript();
+        let mut run = result(
+            Source::Simulated,
+            vec![test(Verdict::NoVerdict, false, false)],
+            vec![],
+        );
+        run.not_run.push(NotRunEvent {
+            step: StepRef {
+                input: fake('a'),
+                line: 12,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(2)],
+            },
+            title: "Second".to_owned(),
+            reason: NotRunReason::SafetyRequested,
+        });
+        assert_eq!(
+            result_lines(&run, true, &[], Path::new("f")),
+            [
+                "[시뮬레이션 실행] 판정 없음: 전원 켜기",
+                "[시뮬레이션 실행] 미평가(안전 상태로): Second",
+                "기록: f",
+            ]
+        );
     }
 }

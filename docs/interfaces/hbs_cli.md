@@ -318,7 +318,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 0 | `[<단계>] DUT 프로필: <이름>` | 언제나, 첫 줄. 머리의 `dut.name`(GEN-X-08의 콘솔 몫, FX-STOP) |
 | 1 | `[<단계>] DUT 모델 없음` | 머리의 `sim_model`이 없을 때 |
 | 2 | `[<단계>] <판정>: <제목>` | 테스트마다, fold의 순서로. 사람의 정지가 끊은 테스트는 `중단(<정지>)`(FX-STOP) |
-| 2b | `[<단계>] 미평가(정지): <제목>` | 선택했으나 사람의 정지 때문에 돌지 않은 테스트마다(`RunResult::not_run`), 기록 순서로(FX-STOP) |
+| 2b | `[<단계>] 미평가(<끝>): <제목>` | 선택했으나 실행의 끝 때문에 돌지 않은 테스트마다(`RunResult::not_run`), 기록 순서로. 사람의 정지는 `미평가(정지)`(FX-STOP), 다른 끝의 낱말은 7.6절(FX-ENG4) |
 | 2a | `[<단계>] 파일 <경로>: <낱말>` | 준비나 정리가 잘못된 파일 범위(`RunResult::files`의 `setup_failed`나 `cleanup_failed`가 참)마다, fold의 순서로(꾸러미 S2-RF-N 행 r2) |
 | 2c | `[<단계>] 노드 오류: <위치> (<phase>: <원인>[ · <글>])` | 노드 오류마다(`RunResult::node_errors`), 기록 순서로, 정리 실패의 줄 뒤(FR-GAP-7의 콘솔 몫, FX-STOP) |
 | 2d | `[<단계>] 정지: <위치>`, `[<단계>] 두 번째 정지: <위치>` | 엔진이 받아들인 사람의 정지마다(`RunResult::stops`), 기록 순서로. 위치가 없으면 `위치 없음`(FX-STOP) |
@@ -344,7 +344,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `Pass` | `통과` |
 | `Fail` | `실패` |
 | `Inconclusive(r)` | `판정 불가(<이유>)`: `PausedInWindow` 창 안에서 일시 정지, `NoSample` 표본 없음, `EdgeStraddle` 가장자리에 걸침, `ObservationGap` 관측 공백, `TooFewSamples` 표본 부족, `WeakOrigin` 약한 근거 |
-| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류. 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
+| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류, `Stopped` 정지(사람의 정지가 끊은 줄, 기록 판 2, 7.6절). 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
 | `Error` | `오류` |
 | `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
 | `Aborted` | `중단`. 사람의 정지가 끊은 테스트는 `중단(정지)`, `중단(두 번째 정지)`(`TestResult::stopped`, FX-STOP) |
@@ -413,6 +413,33 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 **safe order 거부의 안내(FX-ENG1 요청 2).** `safe_order_incomplete`와 `safe_order_interleaved`의 `subject`는 엔진의 영어 기록 글이고, 사전 점검 줄은 그 뒤에 ` · `와 할 일을 콘솔 언어로 붙인다: `Write every role the run opens in safe_order, the roles of each device together` / `이 실행이 여는 역할을 모두 safe_order에 적는다. 한 장비의 역할은 붙여 적는다`, `Write the roles of each device together in safe_order, the roles it leaves out included` / `safe_order에 장비마다 그 장비의 역할을 붙여 적는다. 빠진 역할도 함께 적는다`. 시험: `src/load_text.rs`의 `a_safe_order_refusal_says_what_to_do_in_the_console_language`, `tests/streams/safe_order.rs`.
 
 **시험.** `src/output.rs`의 `a_stopped_run_shows_its_profile_its_cut_and_unrun_tests_its_stops_and_node_errors`, `src/run.rs`의 `stop`(명령줄의 Stop을 재생 상대에 넣어 첫 정지와 두 번째 정지의 결과 줄, 종료 코드, 내보내기를 손 기준 `fixtures/s7/stop/first-stop.*`, `second-stop.*`과 견준다), `tests/fx_stop/`(엔진 모드: 재생 상대의 두 번째 `run.stop`, 실제 시뮬레이터의 디버그 Stop과 그 내보내기 `fixtures/s7/stop/debug-stop.*`).
+
+### 7.6 FR 수정 FX-ENG4 (판정 96의 FX-ENG2 요청 1·6, FX-STOP 요청 2)
+
+**돌지 않은 테스트의 끝(7.1의 2b행).** 실행의 끝이 남긴 선택 테스트는 그 끝의 낱말로 보인다(`hbs_record::NotRunReason`, `hbs_record.md` 기록 판 2 절의 FX-ENG4 하위 절). 낱말은 이유 라벨이고 상태 낱말이 아니다(판정 낱말은 ux 3절의 `미평가`/`Not evaluated`).
+
+| 철자 | English | 한국어 |
+|---|---|---|
+| `stopped` | `Stop` | `정지` |
+| `safety_requested` | `Make safe` | `안전 상태로` |
+| `control_lost` | `Control lost` | `제어 상실` |
+| `port_lost` | `Port lost` | `포트 상실` |
+| `idle_expired` | `Idle limit expired` | `유휴 한계 만료` |
+| `pause_expired` | `Pause limit expired` | `일시 정지 한계 만료` |
+| `safe_plan_unstored` | `Safe plan not stored` | `안전 계획 저장 안 됨` |
+| `suspended` | `Suspend` | `절전` |
+| `identity_mismatch` | `Identity mismatch` | `신원 불일치` |
+| `run_error` | `Run error` | `실행 오류` |
+
+`NotRunReason`은 `#[non_exhaustive]`다. 이 빌드가 낱말을 모르는 철자는 「이 버전이 모르는 값」과 철자로 보인다(`Value unknown to this version <철자>`, `이 버전이 모르는 값 <철자>`): 지우지 않는다. 줄의 꼴은 `[<단계>] 미평가(<끝>): <제목>`, `[<stage>] Not evaluated (<end>): <title>`이다.
+
+**정지가 끊은 판정 줄(7.2).** `NotEvaluated(Stopped)`의 낱말은 정지의 것이다: `미평가(정지)`, `Not evaluated (Stop)`(FX-ENG2가 더한 철자 `stopped`). 그 갈래가 생겨 7.2절 표의 주석("이 빌드가 읽는 모든 이유가 갈래에 있다")이 다시 맞다.
+
+**종료 코드.** 돌지 않은 테스트가 있는 기록은 2다(`hbs_record.md` 7절. 미완이나 벤치의 미확인 끝 상태는 4가 먼저다). 그래서 `hbs run`과 `run.finished`가 "안전 상태로"로 끝난 시뮬레이션 실행을 0으로 말하지 않는다.
+
+**내보내기.** 돌지 않은 테스트는 끝이 무엇이든 같은 행이다(`not_evaluated`, 그 끝의 철자, 검사 0, JUnit `skipped`). `[run]` 행은 줄이 따로 없는 끝의 철자를 이유에 더한다(`hbs_record.md` 내보내기 판 2 절).
+
+**시험.** `src/output.rs`의 `every_end_has_its_word_for_the_tests_it_left_unrun`(두 언어), `a_test_left_unrun_by_any_end_has_its_line`, `every_verdict_has_its_word_and_its_reason`(`미평가(정지)`), `tests/fx_eng4/`(재생 상대가 첫 테스트의 `main.on`에서 끝나 포트를 잃는 `hbs run`: 결과 줄, 종료 코드 2, 기록의 `not_run`, `hbs export`의 손 기준 `fixtures/s7/ends/port-lost.csv`, `port-lost.xml`. 재생 각본은 `fixtures/s7/ends/port-lost.script`). 다른 끝은 `hbs run`에 콘솔 사건을 넣지 않고는 닿지 않아 엔진 시험(`hbs_engine`의 `tests/stage_three/fx_eng4.rs`)이 기록, 접기, 종료 코드, JUnit·CSV를 본다.
 
 ## 8. 메시지 표
 

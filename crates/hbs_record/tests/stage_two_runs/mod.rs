@@ -157,9 +157,11 @@ fn the_notes_of_a_verdict_line_are_in_both_forms() {
             }
         }
     }
+    // `stream_faults` 40: the `never` beside the weak item, judged at the window's end before
+    // the `expect` there since FX-ENG4 (the weak item no longer ends the `expect`).
     assert_eq!(
         noted,
-        [("suite", 27), ("stream_faults", 41), ("demo_fan", 19)]
+        [("suite", 27), ("stream_faults", 40), ("demo_fan", 19)]
     );
 }
 

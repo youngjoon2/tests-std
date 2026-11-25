@@ -552,13 +552,21 @@ pub fn describe(body: &EventBody) -> String {
             )
         }
         EventBody::Let(line) => format!(
-            "let {} {} {}.{}={} {}",
+            "let {} {} {}={} {}",
             line.name.as_str(),
             path(&line.step),
-            line.role.as_str(),
-            line.reading.as_str(),
+            match &line.source {
+                hbs_record::LetSource::Reading { role, reading } => {
+                    format!("{}.{}", role.as_str(), reading.as_str())
+                }
+                hbs_record::LetSource::Command { command, output } => {
+                    format!("call {command}.{}", output.as_str())
+                }
+                hbs_record::LetSource::From(from) => format!("${}", from.as_str()),
+                other => panic!("a let source of another version: {other:?}"),
+            },
             value(&line.value),
-            line.origin.as_str()
+            line.origin.map_or("-", |origin| origin.as_str())
         ),
         EventBody::Resource(line) => format!(
             "resource {} {} {}{}{}{}",

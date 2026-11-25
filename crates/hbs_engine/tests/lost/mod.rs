@@ -1,8 +1,9 @@
 //! The port is lost (description document, section 5.8): `port_lost` in a window three ways,
 //! `port_lost_confirming` two ways, and the port lost at each other kind of outstanding exchange.
 //! The lines are: the outstanding exchange's line, the fault, the `leave` of the test under way,
-//! an end state for every channel that has none yet, and `Finished(PortLost)`. Nothing after: no
-//! teardown, no not-evaluated lines, no safe request.
+//! a `not_run` line for each selected test not entered yet (FX-ENG4), an end state for every
+//! channel that has none yet, and `Finished(PortLost)`. Nothing after: no teardown, no
+//! not-evaluated lines, no safe request.
 
 use hbs_bench::fixtures::{dut_board_a, dut_two_roles, sim_board_a};
 use hbs_catalog::fixtures::registry_std;
@@ -272,6 +273,13 @@ fn port_lost_at_every_other_exchange() {
                 at: Some(Nanos(0)),
                 clock: Some(hbs_schema::ClockName::Virtual),
                 ..fault_event(hbs_record::FaultKind::PortLost)
+            }),
+            // The selected test the lost port left before the walk began (FX-ENG4): before,
+            // the record held nothing of it.
+            EventBody::NotRun(hbs_record::NotRunEvent {
+                step: at(3, In::Body(1)),
+                title: "Off".to_owned(),
+                reason: hbs_record::NotRunReason::PortLost,
             }),
             end_state("main", EndState::Unknown),
         ];

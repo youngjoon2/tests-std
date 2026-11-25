@@ -242,3 +242,56 @@ fn pending_pause_allows_the_current_command_to_complete_its_checked_callback() {
     assert!(run.control.pause_requested);
     assert_eq!(run.calls, 1);
 }
+
+/// FR-FNA-25 (FX-ENG4): the `let` line of `let s = call demo.spin_sample …` names the command
+/// as its `command_value` lines spell it (`name@major`) and the output it took, with the value
+/// and the origin the command gave and the command's interval on the engine clock. Catches the
+/// old walk, which filled the name and wrote no line, a command spelled without its major, and
+/// an origin or time invented for the line.
+#[test]
+fn the_let_of_a_command_output_names_the_command_and_its_output() {
+    let seen = crate::Observed {
+        name: name("speed"),
+        value: Value::Int(1200),
+        origin: Origin::Acknowledged,
+        t: hbs_schema::TimeInterval {
+            earliest: Some(Nanos(3)),
+            latest: Nanos(4),
+        },
+        clock: hbs_schema::ClockName::Engine,
+    };
+    let id = CommandId {
+        name: type_name("demo.spin_sample"),
+        major: Some(1),
+    };
+    let at = hbs_schema::TimeSpan {
+        start: Nanos(2),
+        end: Nanos(5),
+    };
+    let line = crate::walk::output_let(
+        step(&digest('1'), 4, &[]),
+        name("s"),
+        &id,
+        &seen,
+        at,
+        hbs_schema::ClockName::Engine,
+    );
+    assert_eq!(
+        line,
+        hbs_record::EventBody::Let(hbs_record::LetEvent {
+            step: step(&digest('1'), 4, &[]),
+            name: name("s"),
+            source: hbs_record::LetSource::Command {
+                command: "demo.spin_sample@1".to_owned(),
+                output: name("speed"),
+            },
+            value: Value::Int(1200).into(),
+            origin: Some(Origin::Acknowledged),
+            evidence: Some(hbs_schema::TimeInterval {
+                earliest: Some(Nanos(2)),
+                latest: Nanos(5),
+            }),
+            clock: Some(hbs_schema::ClockName::Engine),
+        })
+    );
+}
