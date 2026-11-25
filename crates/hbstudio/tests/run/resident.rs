@@ -527,14 +527,15 @@ async fn approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirme
         .unwrap();
     assert_eq!(os_exit(&states).await, 0);
     let actual = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
-    let typed = format!("\"expires_utc\":{expires}");
+    // Only the permit line holds this ten-digit number: the request's expiry.
+    let typed = expires.to_string();
     let lines = actual
         .lines()
         .filter(|l| {
             !l.starts_with("# ") && !l.contains(hbs_station::ControlMethod::Heartbeat.as_str())
         })
         .map(|l| hbs_station::fixtures::mask_transcript_line(l).unwrap())
-        .map(|l| l.replace(&typed, "\"expires_utc\":2000000000"))
+        .map(|l| l.replace(&typed, "2000000000"))
         .collect::<Vec<_>>();
     assert_eq!(
         lines,
