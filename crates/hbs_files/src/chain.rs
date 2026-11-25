@@ -9,7 +9,7 @@ use hbs_text::ByteRange;
 use crate::codec::{TomlError, parse_toml};
 use crate::excerpt::{Excerpt, excerpt};
 use crate::input::{InputError, InputFile, profile_beside, profile_name_of};
-use crate::{InputClass, read_input_limited};
+use crate::{InputClass, read_input_limited_in};
 
 /// The most files a chain holds: the leaf and seven ancestors (S2-C plan OD-15 (a)).
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -79,14 +79,24 @@ pub enum ChainError {
 /// A leaf whose file name gives no profile name is [`InputError::PathForm`], before anything is
 /// read.
 pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileChain, ChainError> {
+    read_profile_chain_in(leaf, expected, hbs_schema::language::Language::English)
+}
+
+/// [`read_profile_chain`] whose detail of an exceeded limit is in `lang` (FR-ALL-18).
+pub fn read_profile_chain_in(
+    leaf: &Path,
+    expected: &[Digest],
+    lang: hbs_schema::language::Language,
+) -> Result<ProfileChain, ChainError> {
     let mut names = vec![profile_name_of(leaf).map_err(ChainError::Input)?];
     let mut files: Vec<InputFile> = Vec::new();
     let mut path = leaf.to_path_buf();
     loop {
-        let file = read_input_limited(
+        let file = read_input_limited_in(
             &path,
             expected.get(files.len()),
             InputClass::DutLayer.limits(),
+            lang,
         )
         .map_err(ChainError::Input)?;
         let next = extends_of(&file)?;

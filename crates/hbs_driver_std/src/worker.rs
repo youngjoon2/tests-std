@@ -22,6 +22,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// A failure of the OPC confirmation after the main action's bytes were written: a kind that
+/// says nothing reached the device (`not_sent`, `rejected`) becomes `outcome_unknown`, since
+/// the action did; the cause stays in the detail and the received bytes stay.
+fn after_main_sent(mut error: DeviceError) -> DeviceError {
+    if matches!(error.kind, ErrorKind::NotSent | ErrorKind::Rejected) {
+        error.kind = ErrorKind::OutcomeUnknown;
+    }
+    error.detail = Some(format!(
+        "main action sent; OPC confirmation failed: {}",
+        error.detail.as_deref().unwrap_or("no detail")
+    ));
+    error
+}
+
 /// Only write-only controls may interleave with the active exchange. Keep safety
 /// requests in FIFO order for the outer device loop, under their original deadlines.
 fn next_control(pending: &mut VecDeque<Job>, inbox: &Inbox) -> Result<Job, TryRecvError> {
@@ -384,14 +398,20 @@ impl Worker {
                     "safe bytes sent; lost response association prevents OPC confirmation",
                 ));
             }
+            // The main action's bytes are already sent: a failure from here on (cancel,
+            // deadline, a write that moved no byte) cannot make them unsent (FR-FNB-1).
             let bytes = frame::wrap(
                 b"*OPC?".to_vec(),
                 &self.loaded.descriptor.framing,
                 self.unit,
             )
-            .map_err(io::rejected)?;
-            self.write(&bytes, deadline, safety)?;
-            let raw = self.receive(None, deadline, safety)?;
+            .map_err(io::rejected)
+            .map_err(after_main_sent)?;
+            self.write(&bytes, deadline, safety)
+                .map_err(after_main_sent)?;
+            let raw = self
+                .receive(None, deadline, safety)
+                .map_err(after_main_sent)?;
             match frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None) {
                 Ok(frame::Response::Body(b"1")) => {}
                 _ => {

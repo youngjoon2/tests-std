@@ -1,0 +1,3 @@
+export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification
+1,test,simulated,false,*,3,,Output switches without a check,no_verdict,no_verdict_line,0,
+1,run,simulated,false,,,,,error,incomplete,,

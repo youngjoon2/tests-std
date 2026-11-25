@@ -86,6 +86,24 @@ fn every_byte_boundary_reads_exact_bytes_and_one_more_refuses_before_decoding() 
             InputError::Read {
                 path: path.clone(),
                 detail: format!(
+                    "Unavailable (input limit): size {} bytes, limit {} bytes",
+                    limits.bytes + 1,
+                    limits.bytes
+                )
+            }
+        );
+        // FR-ALL-18: the reader of a chosen language says the same in that language.
+        assert_eq!(
+            hbs_files::read_input_limited_in(
+                &path,
+                None,
+                limits,
+                hbs_schema::language::Language::Korean
+            )
+            .unwrap_err(),
+            InputError::Read {
+                path: path.clone(),
+                detail: format!(
                     "쓸 수 없음(입력 한도): 크기 {}바이트, 한도 {}바이트",
                     limits.bytes + 1,
                     limits.bytes
@@ -194,6 +212,18 @@ fn import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths() 
     assert_eq!(
         read_import(&base, "명령 파일.hbt"),
         ImportRead::Unreadable {
+            path: imported.clone(),
+            detail: "Unavailable (input limit): line 1 is 65537 bytes, limit 65536 bytes"
+                .to_owned(),
+        }
+    );
+    assert_eq!(
+        hbs_files::read_import_in(
+            &base,
+            "명령 파일.hbt",
+            hbs_schema::language::Language::Korean
+        ),
+        ImportRead::Unreadable {
             path: imported,
             detail: "쓸 수 없음(입력 한도): 1행 길이 65537바이트, 한도 65536바이트".to_owned(),
         }
@@ -204,6 +234,14 @@ fn import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths() 
     write(&ancestor, vec![b'x'; 2_097_153]);
     assert_eq!(
         read_profile_chain(&leaf, &[]),
+        Err(hbs_files::ChainError::Input(InputError::Read {
+            path: ancestor.clone(),
+            detail: "Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes"
+                .to_owned(),
+        }))
+    );
+    assert_eq!(
+        hbs_files::read_profile_chain_in(&leaf, &[], hbs_schema::language::Language::Korean),
         Err(hbs_files::ChainError::Input(InputError::Read {
             path: ancestor,
             detail: "쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트".to_owned(),

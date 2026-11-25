@@ -137,7 +137,9 @@ fn exclusive_lock_delete_lock_and_read_only_fail_at_their_steps_without_temp_fil
     let (root, folder) = scratch("files-save-locks");
     let path = folder.join("잠긴 문서.hbt");
     write(&path, b"old");
-    for (sharing, expected) in [(0, SaveStep::Compare), (1, SaveStep::Replace)] {
+    // A held name (D-18) needs DELETE access: a reader that does not share deletion, like one
+    // that shares nothing, keeps the save from holding the file for its comparison.
+    for (sharing, expected) in [(0, SaveStep::Compare), (1, SaveStep::Compare)] {
         let lock = held(&path, sharing);
         let target = prepare_save(&path).unwrap();
         let temporary = target.temporary().to_path_buf();

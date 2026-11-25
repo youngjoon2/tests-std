@@ -54,7 +54,7 @@ pub(super) fn invalid(
 pub(super) fn load_bench(
     path: &Path,
 ) -> Result<(hbs_files::InputFile, hbs_bench::Bench), CliError> {
-    let file = hbs_files::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
+    let file = crate::reading::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
         .map_err(CliError::Input)?;
     let tree = hbs_files::parse_toml(&file.bytes).map_err(|error| CliError::Toml {
         path: file.path.clone(),

@@ -187,7 +187,11 @@ fn main() -> ExitCode {
             let mut out = std::io::stdout().lock();
             let result = hbs_cli::export_record(&folder, format, &mut out);
             return match result {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(None) => ExitCode::SUCCESS,
+                Ok(Some(torn)) => {
+                    tell(&[&hbs_cli::torn_note(&folder, &torn)]);
+                    ExitCode::SUCCESS
+                }
                 Err(error) => {
                     tell(&[&format!("hbs export · {} · {error}", folder.display())]);
                     ExitCode::from(2)

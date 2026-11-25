@@ -46,6 +46,7 @@ mod output;
 mod packs;
 #[cfg(test)]
 mod peer;
+mod reading;
 pub mod probe_report;
 mod reply;
 mod run;
@@ -77,4 +78,4 @@ pub use stage_three::{
 };
 mod export;
 pub mod presentation;
-pub use export::export_record;
+pub use export::{export_record, torn_note};

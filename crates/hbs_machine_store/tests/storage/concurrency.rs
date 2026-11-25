@@ -204,6 +204,9 @@ fn another_process_is_busy_and_an_abrupt_process_exit_leaves_intentions() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// A time before every fixture permit expires.
+const NOW: i64 = 1_900_000_000;
+
 #[test]
 fn competing_issuers_cannot_overwrite_the_first_permits_expiry_or_watchdog_approval() {
     let (folder, root) = scratch();
@@ -215,10 +218,10 @@ fn competing_issuers_cannot_overwrite_the_first_permits_expiry_or_watchdog_appro
     let (first, second) = std::thread::scope(|scope| {
         let other = scope.spawn(|| {
             gate.wait();
-            writer(&root).issue_permit(b.clone())
+            writer(&root).issue_permit(b.clone(), NOW)
         });
         gate.wait();
-        let one = writer(&root).issue_permit(a.clone());
+        let one = writer(&root).issue_permit(a.clone(), NOW);
         (one, other.join().unwrap())
     });
     let expected = match (first, second) {
@@ -229,12 +232,36 @@ fn competing_issuers_cannot_overwrite_the_first_permits_expiry_or_watchdog_appro
     let mut overwrite = expected.clone();
     overwrite.expires_utc += 200;
     assert!(matches!(
-        writer(&root).issue_permit(overwrite),
+        writer(&root).issue_permit(overwrite, NOW),
         Err(StoreError::Conflict { .. })
     ));
     assert_eq!(
         writer(&root).read_permit(&expected.id).unwrap().as_ref(),
         Some(&expected)
     );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// FR-FNB-28: issuing a grant removes the grants that expired at the issuing time, never one
+/// that is still valid; an expiry equal to the time is expired (the engine's rule). Before the
+/// fix every grant stayed in the file until its byte bound refused new grants.
+#[test]
+fn issuing_a_permit_removes_the_expired_grants_and_keeps_the_valid_ones() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    let grant = |id: &str, expires_utc: i64| {
+        let mut permit = fixtures::permit();
+        permit.id = hbs_schema::Name::new(id).unwrap();
+        permit.expires_utc = expires_utc;
+        permit
+    };
+    store.issue_permit(grant("old_one", NOW - 1), NOW - 10).unwrap();
+    store.issue_permit(grant("at_now", NOW), NOW - 10).unwrap();
+    store.issue_permit(grant("valid", NOW + 1), NOW - 10).unwrap();
+    store.issue_permit(grant("new_one", NOW + 100), NOW).unwrap();
+    for (id, kept) in [("old_one", false), ("at_now", false), ("valid", true), ("new_one", true)] {
+        let id = hbs_schema::Name::new(id).unwrap();
+        assert_eq!(store.read_permit(&id).unwrap().is_some(), kept, "{id:?}");
+    }
     fs::remove_dir_all(folder).unwrap();
 }

@@ -51,7 +51,8 @@ impl CheckCode {
 /// line to `err`, then the line of each refusal of preflight about the profile's `[identify]`
 /// ([`identity_refused`]), and one line `[정적 검사] 건너뜀(<이유>): <제목>` on `out` for each
 /// test the plan skips with that profile, in plan order: a test that was not checked against
-/// the profile does not read as a clean check. Nothing else is written to `out`.
+/// the profile does not read as a clean check. A plan without tests is the one line
+/// `[정적 검사] 검사한 테스트 없음` instead. Nothing else is written to `out`.
 ///
 /// When `out` cannot be written, the `Output` line of 8.5 goes to `err` once, no later line is
 /// tried, and the code stays the one of the check.
@@ -72,6 +73,16 @@ pub fn check(
     )?;
     let refused = identity_refused(&loaded, err);
     let mut lines = Lines { out, failed: false };
+    if loaded.plan.tests().is_empty() {
+        // A file without tests checks nothing: that is said, not shown as a clean check
+        // (FR-VER-14, ux 3).
+        let stage = crate::presentation::label("Static check", STAGE);
+        let line = crate::console_format!(
+            "[{stage}] No tests checked\n",
+            "[{stage}] 검사한 테스트 없음\n"
+        );
+        lines.write(line.as_bytes(), err);
+    }
     for test in loaded.plan.tests() {
         if let Some(reason) = test.skip {
             let stage = crate::presentation::label("Static check", STAGE);

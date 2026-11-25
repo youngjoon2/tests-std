@@ -725,6 +725,54 @@ fn scpi_requires_opc_and_hex_replies_validate_checksum_and_whole_length() {
     layout.remove();
 }
 
+/// FR-FNB-1: `on` is written whole, then the `*OPC?` write cannot start before its exchange
+/// deadline (a declared command interval of 1000 ms against the 250 ms reply timeout). The
+/// action reached the device, so the answer is `outcome_unknown` with the cause, never
+/// `not_sent`. Before the fix the answer was `not_sent` ("absolute exchange deadline").
+#[test]
+fn an_opc_step_that_fails_after_the_main_write_keeps_the_sent_action_unknown() {
+    if hbs_testkit::supervise(
+        "runtime::an_opc_step_that_fails_after_the_main_write_keeps_the_sent_action_unknown",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let mut layout = Layout::new("scpi_supply");
+    let file = layout.pack.join(layout.descriptor);
+    let source = std::fs::read_to_string(&file).unwrap();
+    let changed = source
+        .replace(
+            "opc = true }",
+            r#"command_interval = "1000 ms", opc = true }"#,
+        )
+        .replace(
+            r#"identify = { query = "*IDN?", reply = "{maker},{model},{serial},{firmware}" }"#,
+            r#"identify = "none""#,
+        );
+    assert_ne!(changed, source);
+    std::fs::write(file, changed).unwrap();
+    // Independent SHA-256 over the two sorted file-digest lines of this test pack (sha256sum
+    // over the edited descriptor and the unchanged manifest).
+    layout.hash = "85d494e07017dd0c1d7e4a2a6823a2387110a734e92510eb5c7a4599181a3cda".into();
+    let mut process = layout.start();
+    assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
+    open(&mut process, &layout, "tunnel:EXAMPLE0001", "");
+    reply(&mut process, 2);
+    safe_plan(&mut process, "1", "off");
+    invoke(&mut process, 4, "on", "1", "{}");
+    tunnel_write(&mut process, "3a4f55545020310a");
+    let answer = reply(&mut process, 4);
+    assert!(
+        answer.contains("outcome_unknown")
+            && !answer.contains("not_sent")
+            && answer.contains("main action sent; OPC confirmation failed"),
+        "{answer}"
+    );
+    finish(process);
+    layout.remove();
+}
+
 #[test]
 fn full_safe_write_with_failed_opc_retains_command_and_raw_reason_on_explicit_safe_and_eof() {
     if hbs_testkit::supervise(

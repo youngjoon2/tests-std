@@ -185,7 +185,7 @@ pub(crate) fn chain_in(
         } => placed(
             path,
             excerpt.as_deref(),
-            &hbs_schema::human_format!(lang, "Invalid TOML: {detail}", "TOML이 아니다: {detail}"),
+            &hbs_schema::human_format!(lang, "invalid TOML: {detail}", "TOML이 아니다: {detail}"),
         ),
         // `read_profile_chain` gives a file that is not UTF-8 as `NotText`, so the error of
         // `Toml` is always `Syntax` (`hbs_files.md` 17). Were it not, these are the words of a
@@ -211,7 +211,7 @@ pub(crate) fn chain_in(
         } => placed(
             path,
             Some(excerpt),
-            lang.label("Invalid UTF-8", "UTF-8이 아니다"),
+            lang.label("invalid UTF-8", "UTF-8이 아니다"),
         ),
         ChainError::Cycle {
             names,

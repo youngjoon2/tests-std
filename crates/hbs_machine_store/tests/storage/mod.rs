@@ -356,6 +356,60 @@ fn only_exact_gone_observations_for_engine_and_every_adapter_allow_replacement()
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// FR-FNB-10: an engine whose earlier session could not confirm its adapter's end keeps that
+/// lock; once the adapter is gone the same engine (same PID and creation stamp) connects again
+/// with a new session. Before the fix the live engine itself made the lock busy with its own
+/// earlier session's name. A live adapter, an unknown adapter life and another engine still
+/// keep the lock.
+#[test]
+fn the_same_engine_takes_back_its_lock_once_the_recorded_adapters_are_gone() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    store
+        .acquire_device(fixtures::device_key(), fixtures::owner(), &[])
+        .unwrap();
+    let mut again = fixtures::owner();
+    again.session = "EXAMPLE_LATER_SESSION".to_owned();
+    again.adapters[0].process.created += 20;
+    assert_eq!(
+        store.acquire_device(
+            fixtures::device_key(),
+            again.clone(),
+            &observations(ProcessLife::Alive, ProcessLife::Alive)
+        ),
+        Err(LockError::Busy {
+            owner: fixtures::owner()
+        })
+    );
+    let unknown = observations(
+        ProcessLife::Alive,
+        ProcessLife::Unknown {
+            detail: "fixture observation failed".into(),
+        },
+    );
+    assert_eq!(
+        store.acquire_device(fixtures::device_key(), again.clone(), &unknown),
+        Err(LockError::LifeUnknown {
+            owner: fixtures::owner(),
+            observations: unknown
+        })
+    );
+    let adapter_gone = observations(ProcessLife::Alive, ProcessLife::Gone);
+    assert_eq!(
+        store.acquire_device(fixtures::device_key(), other_owner(), &adapter_gone),
+        Err(LockError::Busy {
+            owner: fixtures::owner()
+        })
+    );
+    let taken = store
+        .acquire_device(fixtures::device_key(), again.clone(), &adapter_gone)
+        .unwrap();
+    assert_eq!(taken.owner, again);
+    assert_eq!(store.device_locks().unwrap(), [taken.clone()]);
+    store.release_device(&taken).unwrap();
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// Catches power settlement clearing an interrupted image, or another owner erasing either intent.
 #[test]
 fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement() {

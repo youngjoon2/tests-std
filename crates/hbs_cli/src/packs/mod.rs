@@ -68,7 +68,7 @@ fn read_manifest(folder: &Path) -> Result<(FoundPack, PackManifest), CliError> {
     unlinked(&folder)?;
     let path = folder.join("pack.toml");
     unlinked(&path)?;
-    let input = hbs_files::read_input_limited(&path, None, InputClass::Manifest.limits())
+    let input = crate::reading::read_input_limited(&path, None, InputClass::Manifest.limits())
         .map_err(|error| bad(&path, format!("{error:?}")))?;
     let tree =
         hbs_files::parse_toml(&input.bytes).map_err(|error| bad(&path, format!("{error:?}")))?;

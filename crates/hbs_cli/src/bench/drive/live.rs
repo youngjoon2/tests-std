@@ -47,9 +47,13 @@ impl Drive<'_, '_, '_> {
         live.finish_run(self.record_error.take())?;
         let result = crate::bench::observation::final_state(&live.report);
         live.report.state = Known::Known(result);
-        let connected_after = !live.shutdown
-            && !(live.closing && result == c::BenchPhase::SafeConfirmed)
-            && failure.is_none();
+        // [Close connection] ends at the best state the channels can reach (judgment D-10):
+        // confirmed, or commanded where the device cannot confirm. The state stays as found.
+        let reached = matches!(
+            result,
+            c::BenchPhase::SafeConfirmed | c::BenchPhase::SafeCommanded
+        );
+        let connected_after = !live.shutdown && !(live.closing && reached) && failure.is_none();
         if !connected_after {
             if let Some(detail) = failure {
                 live.report.detail = Some(detail);

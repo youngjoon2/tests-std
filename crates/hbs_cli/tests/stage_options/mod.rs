@@ -142,7 +142,7 @@ fn verified_requirement_is_a_recorded_preflight_refusal_without_a_simulator() {
     assert!(
         String::from_utf8(err)
             .unwrap()
-            .contains("실장비 검증 증거가 없음")
+            .contains("hbs: [사전 점검] verification-unavailable: --require verified (이 실행의 드라이버 가운데 실장비에서 검증된 것이 없다. 이 판이 기록하는 수준은 선언됨과 자기 시뮬레이션과 일치뿐이다)")
     );
 }
 

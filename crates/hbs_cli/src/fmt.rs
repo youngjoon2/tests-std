@@ -10,14 +10,13 @@
 use std::io::Write;
 use std::path::Path;
 
-use hbs_files::{
-    InputClass, MissingFile, SaveBaseline, SaveFailure, prepare_save, read_input_limited, save_file,
-};
+use hbs_files::{InputClass, MissingFile, SaveBaseline, SaveFailure, prepare_save, save_file};
 use hbs_schema::{Layer, Severity};
 use hbs_script::FormatRefusal;
 use hbs_text::{Patch, TextBuffer, TextDocument, TextError};
 
 use crate::command::FmtRequest;
+use crate::reading::read_input_limited;
 use crate::diagnostic::{line, utf8_place};
 use crate::text::{self, say};
 

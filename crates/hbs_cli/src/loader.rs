@@ -25,8 +25,9 @@ use hbs_files::{
     ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
     TomlError, decode_profile_chain, find_project, image_segments, import_source,
     load_registry_with_drivers, parse_toml, profile_beside, profile_name_of, project_pack_place,
-    read_import, read_input_limited, read_profile_chain, registry_content_digest, resolve_sibling,
+    registry_content_digest, resolve_sibling,
 };
+use crate::reading::{read_import, read_input_limited, read_profile_chain};
 use hbs_plan::{
     DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, RootFile, SourceFile,
     close_imports, listed_profiles,
@@ -875,9 +876,17 @@ pub(crate) fn load_at(
         })
         .collect::<Result<_, _>>()
         .map_err(|error| {
-            let detail = format!("{error:?}");
+            let hbs_plan::ReachError::OfferedTwice { id } = &error;
+            let detail = crate::console_format!(
+                "two pack files offer the command group {}",
+                "팩 파일 두 개가 명령 그룹 {}을 준다",
+                id.as_text()
+            );
             loader.stop(Stop::new(
-                format!("hbs: 팩 명령 도달: 쓸 수 없음({detail})"),
+                crate::console_format!(
+                    "hbs: pack command reach: Unavailable ({detail})",
+                    "hbs: 팩 명령 도달: 쓸 수 없음({detail})"
+                ),
                 CliError::GroupReach { detail },
             ))
         })?;

@@ -217,7 +217,11 @@ fn run_target(
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
             option: "--bench",
-            detail: "벤치 파일과 PC 저장소가 필요한 실행".into(),
+            detail: crate::presentation::label(
+                "a bench run needs a bench file and the PC store",
+                "벤치 파일과 PC 저장소가 필요한 실행",
+            )
+            .into(),
         });
     }
     // Engine mode compares the complete chain below, after one read of each file. A leaf-only
@@ -440,7 +444,7 @@ fn run_target(
                 checked.refusals.push(Refusal {
                     kind: PreflightKind::VerificationUnavailable,
                     source: None,
-                    subject: "--require verified: 3단계에는 실장비 검증 증거가 없음".into(),
+                    subject: "--require verified".into(),
                 });
             }
             if !equipment.has_bench() || !checked.refusals.is_empty() {
@@ -483,7 +487,12 @@ fn run_target(
                 if let Destination::Session(_, _) = equipment {
                     let header = header
                         .take()
-                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                        .ok_or_else(|| {
+                            crate::bench::error(hbs_schema::human_text!(
+                                "Bench run has no header",
+                                "벤치 실행 머리 없음"
+                            ))
+                        })?;
                     return Ok(RunOutcome::Prepared(Box::new(PreparedSessionRun {
                         store: host.store,
                         prepared: crate::bench::BenchPlan {
@@ -498,7 +507,12 @@ fn run_target(
                 {
                     let base = header
                         .take()
-                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                        .ok_or_else(|| {
+                            crate::bench::error(hbs_schema::human_text!(
+                                "Bench run has no header",
+                                "벤치 실행 머리 없음"
+                            ))
+                        })?;
                     crate::bench::execute(
                         &mut host,
                         root,
@@ -553,7 +567,11 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
         {
             return Err(CliError::RunOption {
                 option: "--image",
-                detail: format!("두 번 쓴 이미지: {}", image.name.as_str()),
+                detail: crate::console_format!(
+                    "image specified twice: {}",
+                    "두 번 쓴 이미지: {}",
+                    image.name.as_str()
+                ),
             });
         }
         let declaration = inputs
@@ -563,7 +581,11 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
             .find(|declared| declared.name == image.name)
             .ok_or_else(|| CliError::RunOption {
                 option: "--image",
-                detail: format!("프로필에 없는 이미지: {}", image.name.as_str()),
+                detail: crate::console_format!(
+                    "the profile declares no image {}",
+                    "프로필에 없는 이미지: {}",
+                    image.name.as_str()
+                ),
             })?;
         let fact = inputs
             .images
@@ -571,7 +593,11 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
             .find(|fact| fact.name == image.name)
             .ok_or_else(|| CliError::RunOption {
                 option: "--image",
-                detail: format!("이미지 읽기 상태 없음: {}", image.name.as_str()),
+                detail: crate::console_format!(
+                    "no read state of image {}",
+                    "이미지 읽기 상태 없음: {}",
+                    image.name.as_str()
+                ),
             })?;
         fact.state = loader::image_at(&image.path, declaration);
     }
@@ -584,12 +610,17 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     };
     if request.tests.iter().any(|test| test.expected.is_none()) {
         return Err(CliError::ExpectedChain {
-            detail: "제어 실행의 테스트 파일에 다이제스트가 없다".to_owned(),
+            detail: crate::presentation::label(
+                "a test file of a controlled run has no digest",
+                "제어 실행의 테스트 파일에 다이제스트가 없다",
+            )
+            .to_owned(),
         });
     }
     if expected.profile_chain.len() != inputs.dut.len() {
         return Err(CliError::ExpectedChain {
-            detail: format!(
+            detail: crate::console_format!(
+                "expected {} files, read {}",
                 "기대 {}개, 읽은 {}개",
                 expected.profile_chain.len(),
                 inputs.dut.len()
@@ -599,7 +630,8 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     for (expected, actual) in expected.profile_chain.iter().zip(&inputs.dut) {
         if expected.path != actual.path {
             return Err(CliError::ExpectedChain {
-                detail: format!(
+                detail: crate::console_format!(
+                    "expected {}, read {}",
                     "기대 {}, 읽은 {}",
                     expected.path.display(),
                     actual.path.display()
@@ -791,6 +823,13 @@ fn preflight_refusal(
 /// same name: the fact belongs to the image, F6). The place of a refusal that names a line is
 /// in the record's `refused` line, not on this line.
 fn refusal_line(images: &[ImageFact], refusal: &Refusal) -> String {
+    if refusal.kind == PreflightKind::VerificationUnavailable {
+        return load_text::refusal(
+            refusal.kind,
+            &refusal.subject,
+            Some(text::verification_unavailable()),
+        );
+    }
     let detail = if refusal.kind == PreflightKind::ImageUnreadable && refusal.source.is_none() {
         images.iter().find_map(|fact| match &fact.state {
             ImageState::Unreadable { detail } if fact.name.as_str() == refusal.subject => {

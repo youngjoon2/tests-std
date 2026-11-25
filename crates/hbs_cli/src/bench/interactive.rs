@@ -841,7 +841,7 @@ impl Live<'_> {
                         })
                         .collect(),
                 },
-            })
+            }, request.utc_seconds)
             .map_err(|e| CliError::Machine(Box::new(e)))?;
         self.report.permit = Some(name.as_str().into());
         self.publish()

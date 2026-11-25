@@ -25,7 +25,7 @@ pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Projec
     root.map(|root| {
         let path = root.join(hbs_files::PROJECT_FILE);
         let input =
-            hbs_files::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
+            crate::reading::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
                 .map_err(|error| bad(&path, format!("{error:?}")))?;
         let tree = hbs_files::parse_toml(&input.bytes)
             .map_err(|error| bad(&path, format!("{error:?}")))?;
