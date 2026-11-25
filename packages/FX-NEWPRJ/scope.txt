@@ -19,3 +19,4 @@ path docs/interfaces/hbs_view_welcome.md
 path docs/interfaces/hbs_view_dut.md
 path docs/interfaces/hbstudio.md
 crate hbstudio
+path crates/hbstudio/tests/scenario/commands.rs
