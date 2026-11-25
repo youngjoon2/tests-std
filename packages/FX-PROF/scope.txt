@@ -1,0 +1,9 @@
+# FX-PROF: the profile axis on the command line and the bench file check (judgment 99, D-28, GEN-V-13)
+base PENDING
+path crates/hbs_cli/src/**
+path crates/hbs_cli/tests/hbs_cli.rs
+path crates/hbs_cli/tests/fx_prof/**
+path crates/hbs_cli/tests/check/**
+path crates/hbs_cli/tests/surface/**
+path docs/interfaces/hbs_cli.md
+crate hbs_cli
