@@ -1,12 +1,25 @@
 # FX-UI1b 보고
 - rev: 16 | package: FX-UI1b | status: done
-- branch: pkg/FX-UI1b | commit: 1d569b2f7f836a699c092c82a4bed0e800439978 | gate: PASS
+- branch: pkg/FX-UI1b | commit: e36e7a0641d91cc0bd436db380a0faa69f8adaa8 | gate: PASS
 
 (하위 에이전트가 조율 폴더에 쓰지 못해 주도 세션이 에이전트의 마지막 메시지에 든 보고 본문을 옮겼다.)
 
-보고 파일에 대해: 하네스가 이 에이전트의 .md 보고 파일 쓰기를 거절했다(스크래치패드에 초안을 쓰려 했을 때 "Subagents should return findings as text"). 그래서 지시대로 보고 본문 전체를 이 메시지로 낸다. 조율 폴더의 `D:\hbstudio-wt\coord\packages\FX-UI1b\report.md`는 쓰지 않았다.
-
 ## 변경 요약
+
+### 수정 회차 1
+
+**F1** 고침(커밋 `e36e7a06`).
+- `docs/interfaces/hbs_view_bench.md`의 「꾸러미 FX-UI1b」 절을 파일 끝에서 옮겼다. 새 자리는 38.3 「벤치 문서」의 편집 문단(「편집은 그 판의 값 하나를 바꾸는 패치다…」) 바로 뒤다. 이 절이 다루는 설정 항목 보기의 편집이 그 문단에 있다.
+- 절은 굵은 머리 문단으로 바꿨다. `##` 머리를 그 자리에 두면 뒤의 38.3 문단들이 이 절 아래에 드는 것처럼 읽히기 때문이다. 내용은 그대로다.
+- 이제 파일 끝은 base(`7a4738e`)와 같다. main이 끝에 붙인 「FX-UI2b」·「FX-UI2c」 절과 이 꾸러미의 변경은 20줄 넘게 떨어져 있다.
+- 다른 계약 문서도 확인했다. 이 꾸러미가 고친 `docs/interfaces/`의 나머지 12개 문서와 `docs/spec/ux.md`를 main `3efe2ca`는 base 뒤로 바꾸지 않았다. 문서마다 `git diff --numstat 7a4738e main`이 비었다. 그래서 옮길 곳은 이 파일 하나다.
+- 확인 방법: `git merge-tree --write-tree --name-only HEAD main`.
+  - 고치기 전 `1d569b2f`: `CONFLICT (content): Merge conflict in docs/interfaces/hbs_view_bench.md`, exit 1.
+  - 새 커밋 `e36e7a06`: 충돌 없이 exit 0, 트리 `7c0980e1`.
+  - `crates/hbstudio/tests/hbstudio.rs`는 두 번 다 자동으로 합쳐졌다. 합친 트리의 모듈 줄은 `mod fx_ui2; mod fx_ui2b; mod fx_ui2c; … mod fx_ui1; mod fx_ui1b;`다.
+- 이 명령은 가지와 작업 트리를 바꾸지 않는다. 다른 가지를 합치거나 가져오지 않았다.
+
+### 앞 회차(커밋 `1d569b2f`까지)
 
 지적마다 한 일이다. 괄호 안은 고치기 전 코드에서 그 시험이 어떻게 실패하는지다. 크레이트는 `crates/` 아래, `fx_ui1b::…`는 `hbstudio`의 `tests/fx_ui1b/`다.
 
@@ -19,7 +32,8 @@
 - 전에는: `쓸 수 없음(이 탭에 해당 보기가 없음)`이었다.
 
 **FR-UXA-18** 고침. 다음이 `쓸 수 없음(이유)`로 꺼진 모양이 되고, 누르면 이유를 말한다: 환영 단추, 앱 메뉴 항목, DUT·벤치 설정 항목 보기의 단추. 물려받은 행과 고칠 값이 없는 행을 고르면 이유를 말한다.
-- 시험: `fx_ui1b::welcome::the_welcome_actions_say_when_they_cannot_be_used`, `fx_ui1b::chrome::the_menus_save_is_disabled_without_a_document_tab`, `fx_ui1b::fields::the_dut_fields_say_why_and_keep_their_rows`, `fx_ui1b::fields::the_bench_fields_follow_the_language_and_say_why`, `hbs_shell` `fx_ui1b::a_menu_entry_is_disabled_with_the_reason_of_its_command`. 기대를 바꾼 시험: `start::commands`의 둘(`a_menu_entry_runs_its_command_and_a_refusal_is_a_notice`, `the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window`).
+- 시험: `fx_ui1b::welcome::the_welcome_actions_say_when_they_cannot_be_used`, `fx_ui1b::chrome::the_menus_save_is_disabled_without_a_document_tab`, `fx_ui1b::fields::the_dut_fields_say_why_and_keep_their_rows`, `fx_ui1b::fields::the_bench_fields_follow_the_language_and_say_why`, `hbs_shell` `fx_ui1b::a_menu_entry_is_disabled_with_the_reason_of_its_command`
+- 기대를 바꾼 시험: `start::commands`의 둘(`a_menu_entry_runs_its_command_and_a_refusal_is_a_notice`, `the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window`)
 - 전에는: 단추가 보통 모양, 메뉴 항목이 켜진 모양이었고, 꺼질 때도 이유가 없었다. 물려받은 행에서는 아무 일도 없었다.
 
 **FR-UXA-19** 고침. 고른 카드가 없으면 옮기기 단추가 `쓸 수 없음(고른 카드 없음)`이고, 누르면 그 알림이 뜬다.
@@ -61,18 +75,20 @@
 - 알림 둘은 시험하지 않았다.
 
 **FR-UXA-34** 고침. 편집기 거절의 글을 알기 쉬운 말로 바꿨다. 문서 서비스의 모든 거절이 그 까닭(`EditRefused`)을 단다.
-- 시험: `hbs_ui` `editor::frame::the_stale_and_refused_edits_are_said_in_plain_words`. 기대를 바꾼 시험: `hbs_view_source`의 `part1::editing::an_edit_the_service_refuses_is_a_notice_and_changes_nothing`, `part1::notices::the_widget_refusals_are_notices_in_their_order`, `part1::outside::after_the_document_closes_the_view_keeps_its_text_and_refuses_edits`
+- 시험: `hbs_ui` `editor::frame::the_stale_and_refused_edits_are_said_in_plain_words`
+- 기대를 바꾼 시험: `hbs_view_source`의 `part1::editing::an_edit_the_service_refuses_is_a_notice_and_changes_nothing`, `part1::notices::the_widget_refusals_are_notices_in_their_order`, `part1::outside::after_the_document_closes_the_view_keeps_its_text_and_refuses_edits`
 - 전에는: `Rejected(Refused)`, `지난 글에 대해…`였다.
 
 **FR-UXA-27, FR-ALL-22, FR-UXB-29** 고침. 팔레트 줄에 키를 보인다. 등록자가 `Command::key`로 준 키가 먼저이고, 없으면 셸이 묶은 키다.
 - 시험: `hbs_shell` `fx_ui1b::palette_rows_show_the_keys_of_their_commands`, `hbs_ui` `key_label::tests::keys_are_written_as_the_palette_writes_them`, `fx_ui1b::chrome::the_palette_shows_the_keys_of_the_assemblys_commands`
 
-**FR-UXA-56, FR-GAP-17** 고침(기록 삭제와 걷기는 요청). 팔레트에 명령 21개(`COMMANDS_WAVE2`)를 더했다:
+**FR-UXA-56, FR-GAP-17** 고침(기록 삭제와 걷기는 요청). 팔레트에 명령 21개(`COMMANDS_WAVE2`)를 더했다.
 - 패널 여섯을 여는 명령, 최근 폴더 열기
 - 벤치 파일과 대상 고르기, 문서 정리
 - 벤치 패널 단추 아홉, 대화의 첨부와 닫기
 - 꺼진 명령은 해당 단추와 같은 이유를 보인다.
-- 시험: `fx_ui1b::palette::the_palette_reaches_panels_choices_and_the_bench_panels_buttons`. 행 수 기대를 바꾼 시험: `scenario::commands::the_part2_commands_and_part1_are_every_registered_command`
+- 시험: `fx_ui1b::palette::the_palette_reaches_panels_choices_and_the_bench_panels_buttons`
+- 행 수 기대를 바꾼 시험: `scenario::commands::the_part2_commands_and_part1_are_every_registered_command`
 
 **FR-UXA-35** 고침. 상태 표시줄의 Tab 차례가 그린 차례와 같다.
 - 시험: `hbs_shell` `shell::tests::tab_goes_through_the_status_bar_in_its_drawn_order`
@@ -102,7 +118,9 @@
 **FR-UXA-43** 고침. 문제 패널의 파일 행에 `저장된 내용 기준: {이름}`을 보인다.
 - 시험: `problems::fx_ui1b::the_bench_layer_names_its_profile_and_saved_bytes_are_said`
 
-**FR-UXA-44** 고침(`ProjectFile`은 요청). 새 `layer_reason_with_cause_in`이 프로필 이유에 ` · {원인}`을 붙인다. 원인은 파일과 운영체제 원문, UTF-8 위치, 또는 첫 오류의 `파일:줄: 메시지`와 ` 외 n건`이다. 진단 띠, 완성 거절, 문제 패널이 이 함수를 쓴다.
+**FR-UXA-44** 고침(`ProjectFile`은 요청). 새 `layer_reason_with_cause_in`이 프로필 이유에 ` · {원인}`을 붙인다.
+- 원인은 셋 가운데 하나다: 파일과 운영체제 원문, UTF-8 위치, 또는 첫 오류의 `파일:줄: 메시지`와 ` 외 n건`.
+- 진단 띠, 완성 거절, 문제 패널이 이 함수를 쓴다.
 - 시험: `hbs_workspace` `derived::layers::a_context_profile_that_cannot_be_used_is_said_so`(늘림), `hbs_view_source` `surface::part2::a_profile_that_cannot_be_used_reads_by_its_cause`, `fixture::part2::every_text_of_part_2_is_stated_in_the_contract_table`, `part2::strip::each_variant_of_the_example_gives_its_strip`, `hbs_view_problems` `surface::tables::each_label_and_reason_has_its_contract_source`
 
 **FR-UXA-49** 고침. 문제 패널이 새 행을 짓는 동안 보이던 행을 그대로 둔다.
@@ -115,7 +133,10 @@
 **GEN-X-06** 고침. `CompletionList.context`를 더했다. 다른 문맥 세대의 목록과 확정은 버린다.
 - 시험: `part2::fx_ui1b::a_list_made_for_another_dut_profile_is_dropped`
 
-**GEN-R-7** 고침. 문제 패널의 층 요약이 `DUT 프로필과 벤치 · {프로필 파일}`이다. 완성의 `$dut.` 값과 `dut.` 절차 행의 보조 글에 그 값이 온 프로필 이름(`CompletionList.profile`)을 단다. 목록 프로필의 절차를 읽는 몫은 FX-GEN이다(판단 D-19).
+**GEN-R-7** 고침.
+- 문제 패널의 층 요약이 `DUT 프로필과 벤치 · {프로필 파일}`이다.
+- 완성의 `$dut.` 값과 `dut.` 절차 행의 보조 글에 그 값이 온 프로필 이름(`CompletionList.profile`)을 단다.
+- 목록 프로필의 절차를 읽는 몫은 FX-GEN이다(판단 D-19).
 - 시험: `problems::fx_ui1b::the_bench_layer_names_its_profile_and_saved_bytes_are_said`, `part2::fx_ui1b::the_dut_values_name_the_profile_they_come_from`
 
 **GEN-X-07** 고침. 허용되지 않은 팩의 선언형 그룹은 고를 수 있고, `note`에 팩 상태를 단다. 코드 명령은 그대로 꺼져 있다.
@@ -175,23 +196,30 @@
 
 1. 지적마다 고침, 이의, 요청 가운데 하나다(위). 고친 것은 핵심 gate에서 도는 자동 시험이 있다.
 2. 계약 문서를 고쳤다.
-   - `docs/interfaces/`의 다음 문서에 "꾸러미 FX-UI1b" 절을 더했다: `hbs_ui`, `hbs_shell`, `hbs_workspace`, `hbs_view_source`(9.9의 표 행 포함), `hbs_view_steps`, `hbs_view_command`, `hbs_view_explorer`, `hbs_view_problems`, `hbs_view_settings`, `hbs_view_welcome`, `hbs_view_dut`, `hbs_view_bench`, `hbstudio`.
+   - 다음 문서에 "꾸러미 FX-UI1b" 절을 더했다. `docs/interfaces/`의 `hbs_ui`, `hbs_shell`, `hbs_workspace`, `hbs_view_source`(9.9의 표 행 포함), `hbs_view_steps`, `hbs_view_command`, `hbs_view_explorer`, `hbs_view_problems`, `hbs_view_settings`, `hbs_view_welcome`, `hbs_view_dut`, `hbs_view_bench`, `hbstudio`.
+   - `hbs_view_bench`의 절은 파일 끝이 아니라 38.3의 편집 문단 뒤에 있다(F1).
    - 본문을 고친 곳: `hbs_ui` 46.18의 "트리에는 스크롤 막대가 없다", `hbs_view_problems`의 "기존 행을 걷고".
    - `docs/spec/ux.md`: 2.1.1의 환영 쪽 행, §17.4 행의 최근 폴더, 1절 알림 줄의 수.
 3. 눈으로 확인할 것은 아래 "소유자 확인 필요"에 있다.
-4. 핵심 gate가 통과했다.
+4. 핵심 gate가 `e36e7a06`에서 통과했다. main `3efe2ca`와 충돌 없이 합쳐진다(F1의 `merge-tree` 확인).
 
 ## 설계 결정과 이유
 
-- **`Button::unavailable(이유)`** 단추를 꺼진 모양으로 그리고 툴팁에 이유를 두되, 누르면 여전히 주인을 부른다. `ux.md` 3의 "이유와 함께 꺼 둔다"와 누를 때 알림을 띄우는 흐름을 함께 지키기 위해서다. `disabled`는 그대로 둔다.
+- **F1의 자리.** 이 절은 설정 항목 보기(`src/editor.rs`)의 계약이다. 그래서 같은 편집을 말하는 38.3의 편집 문단 뒤에 두었다. 굵은 머리 문단으로 바꾼 것은 뒤의 38.3 본문이 이 절 아래로 들지 않게 하려는 것이다. 다른 꾸러미가 파일 끝에 절을 더 붙여도 이 자리와는 겹치지 않는다.
+- **`Button::unavailable(이유)`.** 단추를 꺼진 모양으로 그리고 툴팁에 이유를 두되, 누르면 여전히 주인을 부른다. `ux.md` 3의 "이유와 함께 꺼 둔다"와 누를 때 알림을 띄우는 흐름을 함께 지키기 위해서다. `disabled`는 그대로 둔다.
 - **메뉴 항목의 가용성은 명령의 가용성을 그대로 묻는다**(`add_command_menu`). 묻는 때는 메뉴를 열 때와 탭이 바뀌거나 닫힐 때다. 폴링은 없다.
-- **원인 붙은 층 이유는 별도 함수다**(`layer_reason_with_cause_in`). `layer_reason_text_in` 자체를 바꾸면 범위 밖 뷰와 범위 밖 시험(`stage3::views`)의 글까지 바뀐다. 처음에는 바꿨다가 gate가 범위 밖 파일 변경으로 막아서 이렇게 나눴다. 명령 패널, 다이어그램, 실행 패널은 짧은 글 그대로다.
+- **원인 붙은 층 이유는 별도 함수다**(`layer_reason_with_cause_in`).
+  - `layer_reason_text_in` 자체를 바꾸면 범위 밖 뷰와 범위 밖 시험(`stage3::views`)의 글까지 바뀐다.
+  - 처음에는 바꿨다가 gate가 범위 밖 파일 변경으로 막아서 이렇게 나눴다.
+  - 명령 패널, 다이어그램, 실행 패널은 짧은 글 그대로다.
 - **완성 항목의 팩은 이름으로 찾는다.** 계약 25의 후보에 타입이 없고 `hbs_plan`은 고치지 않는다. 그래서 그 이름을 선언한 타입들의 팩을 찾고, 팩이 갈리면 `NotNamed`로 둔다.
 - **gutter 표시는 위젯이 편집만큼 옮긴다.** 정확한 위치는 다음 배경 계산이 다시 준다.
-- **문서 정리** 표준형은 배경 실행기에서 짓고, 시작할 때의 판(revision)으로만 편집한다.
-- **분석 중에 부른 구조 편집**은 (문서, 줄)을 기억했다가 그 문서의 분석 발행 사건에 연다. 그 사이 문서가 닫히거나 다른 편집이 열렸으면 잊는다.
+- **문서 정리.** 표준형은 배경 실행기에서 짓고, 시작할 때의 판(revision)으로만 편집한다.
+- **분석 중에 부른 구조 편집.** (문서, 줄)을 기억했다가 그 문서의 분석 발행 사건에 연다. 그 사이 문서가 닫히거나 다른 편집이 열렸으면 잊는다.
 
 ## gate 출력
+
+수정 회차 1(`e36e7a06`의 작업 트리, 커밋 직전)의 마지막 요약부다.
 
 ```
 [gate] START clippy
@@ -202,7 +230,7 @@
 [gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 ```
 
-전체 출력은 `D:\hbstudio-wt\g1\target\gate4.txt`에 있다. 위는 그 마지막 요약부다.
+전체 출력은 `D:\hbstudio-wt\g1\target\gate5.txt`에 있다. gate가 지나간 뒤 바꾼 것은 없고, 그 작업 트리를 그대로 커밋했다. 커밋 뒤 작업 트리는 깨끗하다.
 
 ## 계약과 다른 점, 남은 것
 
@@ -213,6 +241,11 @@
 **남은 것**
 - FR-UXA-28의 같은 그룹 충돌 레지스트리는 창 시험에서 만들지 못했다. 검증된 제품 팩의 다이제스트를 바꾸거나 데모 팩을 깔아야 한다.
 - FR-UXA-25의 알림 둘은 시험하지 않았다.
+
+**수정 회차 1의 절차 메모**
+- 병합 확인의 임시 파일을 만들 때 `cmd /c "git show … > target\…"` 리디렉션을 썼다. 4절의 셸 문자열 조립에 닿는다.
+- 그 임시 파일은 `target\` 아래에 두었다가 지웠다. 남긴 것도 커밋한 것도 없다.
+- 마지막 확인은 `git merge-tree`로 했다.
 
 **소유자 확인 필요**
 - 트리 행의 60% 나눔과 보조 글의 잘림
@@ -226,6 +259,8 @@
 - OS 창 제목(작업 표시줄, Alt+Tab)
 
 **새 화면 글(영어 · 한국어)**
+
+수정 회차 1은 새 화면 글을 더하지 않았다.
 
 키트
 - `{n} more diagnostics here` · `외 진단 {n}건`
@@ -297,7 +332,7 @@ DUT·벤치 설정 항목 보기
 
 ## 의존성과 lock 변경
 
-없음. `Cargo.toml`, `Cargo.lock`, 루트 `fixtures/`를 바꾸지 않았다.
+없음. `Cargo.toml`, `Cargo.lock`, 루트 `fixtures/`를 바꾸지 않았다. 수정 회차 1은 `docs/interfaces/hbs_view_bench.md` 하나만 바꿨다.
 
 ## 리드에게 요청
 
@@ -313,5 +348,10 @@ DUT·벤치 설정 항목 보기
    - `hbstudio/src/assembly_assist.rs`: `e.to_string()`
 4. **FR-UXB-13의 뷰 몫**: 결과, 대화, 팩 상세, 근거 트리에서 무엇을 복사할지(FX-UI2b).
 5. **FR-UXA-24 찾기 막대의 판정**(위 이의).
+6. **병합한 트리에서 `surface::one_language`를 돌려 볼 것.** main `3efe2ca`는 base 뒤로 요청 3의 파일 넷을 바꿨다: `hbs_assist/src/display.rs`, `hbs_runs/src/load.rs`, `hbs_view_monitor/src/form.rs`, `hbstudio/src/assembly_assist.rs`.
+   - 손으로 본 것(읽기만):
+     - main의 그 파일들에 목록의 열한 자리가 모두 그대로 있다.
+     - main이 base 뒤로 23개 화면 크레이트의 `src/`에 더한 줄에 셋째 규칙의 꼴이 없다. 찾은 꼴은 혼자 읽은 `.korean`, `{e}`·`{err}`·`{error}`, `e`·`err`·`error`의 `.to_string()`이다.
+   - 이 회차는 main을 가져오지 않으므로 병합한 트리에서 시험을 돌려 보지는 않았다.
 
-REPORT FX-UI1b 1d569b2f7f836a699c092c82a4bed0e800439978 gate=PASS
+REPORT FX-UI1b e36e7a0641d91cc0bd436db380a0faa69f8adaa8 gate=PASS
