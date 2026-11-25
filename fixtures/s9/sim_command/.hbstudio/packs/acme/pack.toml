@@ -1,0 +1,17 @@
+id = "acme"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "adc.exe"]
+
+# The form of design 14's acme.adc_read. The test that copies this project puts a native
+# stand-in at adc.exe (the replay peer of hbs_testkit) and writes the PC store's permission of
+# the pack; the fixture holds no executable.
+[[command]]
+id = "acme.adc_read@1"
+run = { program = "adc.exe" }
+params = { ch = { type = "int", range = "0 .. 7" } }
+outputs = { value = { unit = "V", origin = "measured", class = "level" } }
+roles = { psu = "supply" }
+effects = ["observe"]
+sim = "host_only"
