@@ -318,3 +318,13 @@
 | 6e. 사전 점검 거부 행의 상태 낱말 | 결함이다. 명령줄과 결과 화면이 사전 점검 거부를 ux 3절의 고정 어휘(`시뮬레이션할 수 없음`, `DUT 모델 없음` 등)와 철자로 보인다 | FX-END(명령줄), FX-UI2e(화면) |
 | 6f. `hbs plan`의 종료 코드 | 결함이다. `plan`도 `check`처럼 고정 팩 문제를 종료 코드로 센다(계약 20.6대로) | FX-GEN2 |
 | 계약 문서의 낡은 절 | `hbs_cli.md`(8.1, 8.5, 3.1~3.3, 20.3, 「기록 내보내기(계약 50)」의 판 1)는 FX-GEN2. `hbs_record.md` 「내보내기 판 2」의 `<property>` 문장은 FX-END. `hbs_workspace.md` 27.32의 낡은 문장은 FX-GEN-W2. `hbs_catalog.md` 16.7의 모호한 단위 글은 FX-BENCH | 각 꾸러미 |
+
+### FX-SIMCMD의 요청에 대한 판정 (2026-11-25)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. 낡은 문장 | `hbs_engine.md` 「시뮬레이션 세션의 `host_only` 코드 명령」의 호스트 항목과 `fixtures/README.md`의 s8·s9 행은 FX-END. `hbs_plan.md` 6.2.1절의 문장은 FX-GEN2. 둘 다 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절을 가리킨다 | FX-END, FX-GEN2 |
+| 2. 벤치와 시뮬레이션의 명령 호스트를 하나로 | 받는다. 중복 구현을 남기지 않는다(AGENTS 10절). FX-BENCH가 `bench/**`를 고치는 중이라 그 뒤에 한다. 벤치도 `finished_on`을 쓰고 `finished`를 지운다 | FX-CMDHOST(FX-BENCH 뒤) |
+| 3. `sample.py`의 머리 글 | 지금 문장은 사실이다. 팩 다이제스트가 움직이므로 바꾸지 않는다 | - |
+| (남은 것) `let` 줄 단정 | FX-ENG4가 병합되었다. `fx_simcmd::a_host_only_code_command_runs_to_its_verdict_and_record`의 둘째 테스트에 기록의 `let` 줄 둘과 원천(`command`, `from`) 단정을 더한다 | FX-END |
+| (기록) 기계 의존 | `tests/fx_gen`의 `code` 칸 기대는 "이 PC의 저장소가 `lab` 팩을 허용하지 않음"에 기댄다(S3-CS와 같은 종류). 소유자가 이 PC에서 `lab`을 허용하면 바뀐다. 문서 2차가 `fixtures/README.md`와 시험 주석에 적는다 | 문서 2차 |
