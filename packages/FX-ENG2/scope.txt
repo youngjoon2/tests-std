@@ -1,0 +1,24 @@
+# FX-ENG2: what the engine judges, the guard, the reasons of a stop (FR judgment 96, 99)
+base 71bb9f76bdaae757a980f3b14485feba82a551dd
+path crates/hbs_engine/**
+path crates/hbs_record/**
+path crates/hbs_schema/src/label.rs
+path crates/hbs_schema/tests/**
+path crates/hbs_plan/**
+path crates/hbs_catalog/**
+path crates/hbs_sim/**
+path crates/hbs_cli/tests/fx_gen/**
+path packs/std/**
+path fixtures/**
+path docs/interfaces/hbs_engine.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_plan.md
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_schema.md
+path docs/interfaces/hbs_sim.md
+path docs/interfaces/safety-gate.md
+protected tools/policy/wire-fields.txt
+protected tools/policy/wire-keys.txt
+crate hbs_cli
+crate hbs_simhost
+crate hbs_engine_client
