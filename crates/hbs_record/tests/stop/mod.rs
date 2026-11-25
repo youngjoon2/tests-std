@@ -406,7 +406,11 @@ fn the_lines_a_stop_cut_are_not_evaluated_stopped_and_only_after_a_stop() {
         // A line that blocked it.
         (
             RECORD_VERSION,
-            vec![enter(1), stop(StopKind::Stop, Some(in_setup(1, 1))), blocked],
+            vec![
+                enter(1),
+                stop(StopKind::Stop, Some(in_setup(1, 1))),
+                blocked,
+            ],
             3,
         ),
     ];

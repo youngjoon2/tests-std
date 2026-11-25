@@ -3,8 +3,8 @@
 
 use hbs_bench::fixtures::{dut_ecu_a, dut_ecu_b};
 use hbs_bench::{DutProfile, Rail};
-use hbs_catalog::fixtures::std_registry;
 use hbs_catalog::fixtures::parts_two_dimensions;
+use hbs_catalog::fixtures::std_registry;
 use hbs_catalog::{
     CodeDeclaration, CodeOutput, DeviceType, ManifestPart, PackPart, PackPlace, PackState, PinFit,
     Registry, RegistryParts,

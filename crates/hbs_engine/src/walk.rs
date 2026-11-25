@@ -2048,7 +2048,7 @@ fn event_lines(
             // Without a delay the window counts from the send instant of its action (design
             // 6.5); with one, from `d + D`, which is known only with the answer.
             lines.push(if window.delay.is_none() {
-                line.from_send()
+                line.counted_from_send()
             } else {
                 line
             });

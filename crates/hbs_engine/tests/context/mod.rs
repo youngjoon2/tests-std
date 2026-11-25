@@ -284,7 +284,9 @@ fn an_inconclusive_or_erring_window_of_the_setup_stops_before_the_body() {
     assert_lines(&ran.lines, &expected, "weak samples in the setup");
     assert_eq!(
         ran.members(),
-        ["set", "setpoint", "output", "setpoint", "setpoint", "off", "output"]
+        [
+            "set", "setpoint", "output", "setpoint", "setpoint", "off", "output"
+        ]
     );
     assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
 

@@ -266,7 +266,7 @@ impl EventLine {
 
     /// A line of a window without a delay: its `js` is the send instant of the action the
     /// window is attached to (`[s, d + T]`).
-    pub(crate) fn from_send(mut self) -> EventLine {
+    pub(crate) fn counted_from_send(mut self) -> EventLine {
         self.from_send = true;
         self
     }
