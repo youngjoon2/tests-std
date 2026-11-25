@@ -113,11 +113,22 @@ pub(crate) struct ReadingSetup {
     pub(crate) when: Vec<VarTest>,
     /// One expression per field, the first the entry lists for it, in the entry's order.
     pub(crate) values: Vec<(Name, Expr)>,
-    /// The value of the first field while a condition of `when` does not hold. Present exactly
-    /// when `when` is not empty; then `values` has one field.
+    /// The further cases, in the entry's order (section 5.6, package FX-TWIN): looked at while a
+    /// condition of `when` does not hold. Empty unless `when` is not empty.
+    pub(crate) cases: Vec<CaseSetup>,
+    /// The value of the first field while a condition of `when` does not hold and no case
+    /// holds. Present exactly when `when` is not empty; then `values` has one field.
     pub(crate) otherwise: Option<Value>,
     /// The parameters the entry reads (`{p}`): a call must give them.
     pub(crate) uses: Vec<Name>,
+}
+
+/// A further case of a reading entry (section 5.6): its conditions over the twin's variables,
+/// and the expression of the first field in it, or none (the twin does not know the value).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CaseSetup {
+    pub(crate) when: Vec<VarTest>,
+    pub(crate) value: Option<Expr>,
 }
 
 /// A condition of a twin: a test of one twin variable.
@@ -606,12 +617,42 @@ fn reading(
             return Err(mismatch(role, &first.name));
         }
     }
+    // The further cases (section 5.6): in list order, the conditions like the entry's, then a
+    // value that fits the first field, as the entry's own value does.
+    let first = entry
+        .values
+        .first()
+        .and_then(|(field, _)| declared.fields.iter().find(|known| known.name == *field));
+    let mut cases = Vec::with_capacity(entry.cases.len());
+    for case in &entry.cases {
+        let when = case
+            .when
+            .iter()
+            .map(|condition| var_test(role, &entry.reading, vars, condition, units))
+            .collect::<Result<Vec<_>, _>>()?;
+        let value = match (&case.value, first) {
+            (None, _) => None,
+            (Some(expr), Some(first)) => {
+                let expr = resolve(role, &first.name, expr, &scope)?;
+                if !fits(&expr, Target::Field(first), &scope) {
+                    return Err(mismatch(role, &first.name));
+                }
+                Some(expr)
+            }
+            // No first field breaks the shape below.
+            (Some(_), None) => return Err(mismatch(role, &entry.reading)),
+        };
+        cases.push(CaseSetup { when, value });
+    }
     // The shape the type decoder guarantees (section 4.4): `otherwise` exactly with a `when`,
-    // and then a single field. A value built by hand that breaks it is refused at the entry.
+    // and then a single field; further cases only with a `when`, each with a condition. A value
+    // built by hand that breaks it is refused at the entry.
     let shaped = if entry.when.is_empty() {
-        entry.otherwise.is_none()
+        entry.otherwise.is_none() && entry.cases.is_empty()
     } else {
-        entry.otherwise.is_some() && entry.values.len() == 1
+        entry.otherwise.is_some()
+            && entry.values.len() == 1
+            && entry.cases.iter().all(|case| !case.when.is_empty())
     };
     if !shaped {
         return Err(mismatch(role, &entry.reading));
@@ -620,10 +661,16 @@ fn reading(
     for (_, expr) in &values {
         expr.params(&mut uses);
     }
+    for case in &cases {
+        if let Some(expr) = &case.value {
+            expr.params(&mut uses);
+        }
+    }
     Ok(ReadingSetup {
         declared: declared.clone(),
         when,
         values,
+        cases,
         otherwise: entry.otherwise.clone(),
         uses,
     })

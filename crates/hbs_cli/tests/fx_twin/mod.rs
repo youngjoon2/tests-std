@@ -5,12 +5,17 @@
 //! later, once per request, while the board is powered (an answer rule, `hbs_bench.md` 5.5,
 //! `hbs_sim.md` 6.5). `mute` extends it with a model that boots and answers nothing.
 //!
-//! Each case runs the real `hbs.exe` with the real simulator over `tests/ask.hbt` and names the
-//! old answer it catches. Every instant is on the virtual clock and written by hand.
+//! GEN-V-12: the profile `load` has one role `main` of the project pack's supply type `rig.psu`,
+//! whose twin holds its load at its current limit (further cases of a twin reading,
+//! `hbs_catalog.md` 16.6.1, `hbs_sim.md` 5.6); its board draws 150 mA once powered
+//! (`tests/limit.hbt`). The std supply is not changed by this package (its report says why).
+//!
+//! Each case runs the real `hbs.exe` with the real simulator and names the old answer it
+//! catches. Every instant is on the virtual clock and written by hand.
 
 use std::path::{Path, PathBuf};
 
-use hbs_record::{EventBody, LineValue, StreamItemLine, VerdictEvent};
+use hbs_record::{EventBody, LineValue, ReadEvent, StreamItemLine, VerdictEvent};
 use hbs_schema::{ClockName, Nanos, NotEvaluatedReason, Origin, Value, Verdict};
 
 use crate::support::{self, Simulator, case_folder, supervised};
@@ -32,11 +37,21 @@ fn layout(case: &Path) -> (PathBuf, PathBuf) {
 /// `hbs run tests/ask.hbt --dut duts/<dut>.dut.toml --simulated`: its exit code, its result
 /// lines, its error stream and its run folder.
 fn run(exe: &Path, project: &Path, dut: &str) -> (Option<i64>, Vec<String>, String, PathBuf) {
+    run_file(exe, project, "ask", dut)
+}
+
+/// `hbs run tests/<file>.hbt --dut duts/<dut>.dut.toml --simulated`.
+fn run_file(
+    exe: &Path,
+    project: &Path,
+    file: &str,
+    dut: &str,
+) -> (Option<i64>, Vec<String>, String, PathBuf) {
     let out = project.join("runs").join(dut);
     let ran = support::run_hbs(
         exe,
         &support::arguments(
-            &project.join("tests").join("ask.hbt"),
+            &project.join("tests").join(format!("{file}.hbt")),
             &project.join("duts").join(format!("{dut}.dut.toml")),
             &out,
         ),
@@ -248,6 +263,117 @@ fn the_same_tests_fail_with_a_board_that_answers_nothing() {
         items(&lines).iter().all(|(_, data)| data
             .iter()
             .all(|(_, value)| *value != text(VERSION) && *value != known(Value::Int(0x7E8)))),
+        "{lines:#?}"
+    );
+}
+
+/// The read lines of `main.<reading>` in the record, in record order.
+fn reads<'l>(lines: &'l [EventBody], reading: &str) -> Vec<&'l ReadEvent> {
+    lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::Read(read)
+                if read.role.as_str() == "main" && read.reading.as_str() == reading =>
+            {
+                Some(read)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The one value of a read line that was done, as its spelling (`0.1 A`, `cc`).
+fn read_value(read: &ReadEvent) -> String {
+    assert_eq!(read.outcome.as_str(), "done", "{read:?}");
+    let [value] = read.values.as_slice() else {
+        panic!("one value: {read:?}");
+    };
+    assert_eq!(value.origin, Origin::Measured, "{read:?}");
+    match &value.value {
+        LineValue::Known(Value::Quantity(quantity)) => {
+            format!("{} {}", quantity.value, quantity.unit.symbol)
+        }
+        LineValue::Known(Value::Word(word)) => word.as_str().to_owned(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Acceptance 2 of the brief (GEN-V-12): with the board that draws 150 mA, under a limit of 1 A
+/// the supply reads the load and its setting (`cv`, `0.15 A`, `12 V`) and the test passes; under
+/// a limit of 100 mA the record shows that the supply is at its limit: the mode reads `cc` and
+/// the current reads the limit (`0.1 A`), so the test that expects the load fails, as by hand.
+/// The voltage at the limit is not made up: the twin answers no value, the read's outcome is
+/// unknown with the answer as received, and its line is an error (exit 2). Catches the old
+/// answer: a supply twin that reads whatever the model draws (`0.15 A` above the limit, the test
+/// passes), and a voltage made up at the limit (`12 V` or `0 V`).
+#[test]
+fn a_supply_at_its_current_limit_reads_the_limit_and_the_test_fails() {
+    if supervised("fx_twin::a_supply_at_its_current_limit_reads_the_limit_and_the_test_fails") {
+        return;
+    }
+    let (exe, project) = layout(&case_folder());
+    let (code, out, err, folder) = run_file(&exe, &project, "limit", "load");
+    assert_eq!(code, Some(2), "{err}");
+    assert_eq!(
+        out,
+        support::result_lines(
+            "load",
+            &[
+                "[시뮬레이션 실행] 통과: Load below the limit",
+                "[시뮬레이션 실행] 실패: Load above the limit",
+                "[시뮬레이션 실행] 오류: Voltage at the limit",
+            ],
+            &folder,
+        ),
+        "{err}"
+    );
+    let lines = record(&folder);
+    let spelled = |reading: &str| -> Vec<String> {
+        reads(&lines, reading)
+            .into_iter()
+            .filter(|read| read.cause == hbs_record::ReadCause::Line)
+            .map(|read| {
+                if read.outcome.as_str() == "done" {
+                    read_value(read)
+                } else {
+                    read.outcome.as_str().to_owned()
+                }
+            })
+            .collect()
+    };
+    assert_eq!(spelled("mode"), ["cv", "cc"], "{lines:#?}");
+    assert_eq!(spelled("current"), ["0.15 A", "0.1 A"], "{lines:#?}");
+    assert_eq!(spelled("voltage"), ["12 V", "unknown"], "{lines:#?}");
+    let unknown = reads(&lines, "voltage")
+        .into_iter()
+        .rfind(|read| read.cause == hbs_record::ReadCause::Line)
+        .unwrap();
+    assert!(unknown.values.is_empty(), "{unknown:?}");
+    // The answer is kept as received (its text, with no value in it), under the host's word for
+    // an answer it could not take as a reading's.
+    let detail = unknown.detail.as_ref().unwrap();
+    assert_eq!(detail.kind, "not_understood", "{unknown:?}");
+    assert!(
+        detail
+            .text
+            .as_deref()
+            .is_some_and(|text| !text.contains('V')),
+        "{unknown:?}"
+    );
+    let judged: Vec<_> = verdicts(&lines)
+        .iter()
+        .map(|verdict| verdict.verdict)
+        .collect();
+    assert_eq!(
+        judged,
+        [
+            Verdict::Pass,
+            Verdict::Pass,
+            Verdict::Pass,
+            Verdict::Fail,
+            Verdict::Fail,
+            Verdict::Error,
+        ],
         "{lines:#?}"
     );
 }

@@ -316,10 +316,13 @@ impl Setup {
         Ok(holds)
     }
 
-    /// The answer of a reading entry with the arguments `args` (sections 5.4 and 5.5): the
-    /// fields of `values` while every condition of `when` holds, otherwise the first field with
-    /// the value `otherwise`; each that has a value, in the type of its field, in the order the
-    /// type declares the fields, with the origin the type declares.
+    /// The answer of a reading entry with the arguments `args` (sections 5.4, 5.5 and 5.6): the
+    /// fields of `values` while every condition of `when` holds; otherwise the first field with
+    /// the value of the first further case whose conditions all hold (no field when that case
+    /// gives no value), and with the value `otherwise` when no case holds; each that has a
+    /// value, in the type of its field, in the order the type declares the fields, with the
+    /// origin the type declares. The conditions of every case are evaluated, so an error of one
+    /// is not hidden by the order of the cases.
     pub(crate) fn read(
         &self,
         standing: &Standing,
@@ -327,7 +330,14 @@ impl Setup {
         entry: &ReadingSetup,
         args: &[(Name, Value)],
     ) -> Result<Vec<TwinValue>, SimError> {
-        let given: Vec<(&Name, Value)> = if self.when_holds(standing, twin, &entry.when)? {
+        let holds = self.when_holds(standing, twin, &entry.when)?;
+        let mut case = None;
+        for further in &entry.cases {
+            if self.when_holds(standing, twin, &further.when)? && case.is_none() {
+                case = Some(further);
+            }
+        }
+        let given: Vec<(&Name, Value)> = if holds {
             let mut given = Vec::with_capacity(entry.values.len());
             for (field, expr) in &entry.values {
                 if let Some(value) = self.evaluate(standing, twin, expr, args, field)? {
@@ -336,8 +346,16 @@ impl Setup {
             }
             given
         } else {
-            match (entry.values.first(), &entry.otherwise) {
-                (Some((field, _)), Some(otherwise)) => vec![(field, otherwise.clone())],
+            match (entry.values.first(), case, &entry.otherwise) {
+                (Some((field, _)), Some(case), _) => match &case.value {
+                    Some(expr) => self
+                        .evaluate(standing, twin, expr, args, field)?
+                        .map(|value| (field, value))
+                        .into_iter()
+                        .collect(),
+                    None => Vec::new(),
+                },
+                (Some((field, _)), None, Some(otherwise)) => vec![(field, otherwise.clone())],
                 _ => return Err(mismatch(&twin.role, &entry.declared.name)),
             }
         };

@@ -1,6 +1,10 @@
 schema = 1
 
+[pack]
+rig = "=0.1.0"
+
 [type]
 supply = 1
 console = 1
 can = 1
+"rig.psu" = 1

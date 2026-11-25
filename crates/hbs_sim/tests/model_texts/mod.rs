@@ -63,6 +63,7 @@ fn store() -> DeviceType {
                     key: Box::new(TwinExpr::Param(name("key"))),
                 },
             )],
+            cases: Vec::new(),
             otherwise: None,
         });
     }
