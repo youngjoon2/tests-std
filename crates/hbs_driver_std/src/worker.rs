@@ -53,6 +53,28 @@ fn next_control(pending: &mut VecDeque<Job>, inbox: &Inbox) -> Result<Job, TryRe
     Err(TryRecvError::Empty)
 }
 
+/// Numbers a Modbus TCP request just before `write` puts it on the wire (MBAP, Modbus TCP
+/// guide V1.0b 3.1.3) and gives back the last number taken with the written bytes. A write
+/// that ended before any byte could reach the device (`not_sent`: a deadline or cancellation
+/// while waiting, a withdrawn safe transfer, a refused first byte) takes no number. So the
+/// numbers on the wire run 1, 2, 3, … without a gap, 0xFFFF followed by 0.
+fn numbered_write(
+    last: u16,
+    request: &[u8],
+    write: impl FnOnce(&[u8]) -> Result<(), DeviceError>,
+) -> (u16, Result<Vec<u8>, DeviceError>) {
+    let number = last.wrapping_add(1);
+    let numbered = match frame::stamp(request, number) {
+        Ok(numbered) => numbered,
+        Err(detail) => return (last, Err(io::rejected(detail))),
+    };
+    match write(&numbered) {
+        Ok(()) => (number, Ok(numbered)),
+        Err(error) if error.kind == ErrorKind::NotSent => (last, Err(error)),
+        Err(error) => (number, Err(error)),
+    }
+}
+
 pub struct Worker {
     pending: VecDeque<Job>,
     active_call: Option<String>,
@@ -67,8 +89,7 @@ pub struct Worker {
     tainted: bool,
     idle_raw: Vec<u8>,
     unclaimed_can_frames: u64,
-    /// The last Modbus TCP transaction identifier written: the first request is 1, each
-    /// later one the next number, 0xFFFF followed by 0.
+    /// The last Modbus TCP transaction identifier taken by a write ([`numbered_write`]).
     transaction: u16,
 }
 impl Worker {
@@ -441,14 +462,45 @@ impl Worker {
         main_sent: Option<&io::SafeWrite>,
     ) -> Result<Answer, DeviceError> {
         let modbus_tcp = self.loaded.descriptor.framing.kind == FramingKind::ModbusTcp;
+        // A reply's frame length and HID fit are checked before any byte is written.
+        let length = match &action.reply {
+            None => None,
+            Some(reply) => {
+                let length = if frame::binary(&self.loaded.descriptor.framing) {
+                    let address = match self.loaded.descriptor.framing.kind {
+                        FramingKind::ModbusRtu => 1,
+                        FramingKind::ModbusTcp => frame::MBAP_BYTES,
+                        _ => 0,
+                    };
+                    Some(
+                        template::fixed_bytes(&reply.template).map_err(io::rejected)?
+                            + frame::trailer(&self.loaded.descriptor.framing)
+                            + address,
+                    )
+                } else {
+                    None
+                };
+                if let Some((input, _)) = self.port.channel.report_layouts()
+                    && length != Some(usize::from(input.length.get()) - 1)
+                {
+                    return Err(io::rejected(
+                        "declared reply does not fill exactly one HID input report",
+                    ));
+                }
+                length
+            }
+        };
         let request = if modbus_tcp {
-            self.transaction = self.transaction.wrapping_add(1);
-            frame::stamp(&action.bytes, self.transaction).map_err(io::rejected)?
+            let (last, written) = numbered_write(self.transaction, &action.bytes, |bytes| {
+                self.write_marked(bytes, deadline, safety, main_sent)
+            });
+            self.transaction = last;
+            written?
         } else {
+            self.write_marked(&action.bytes, deadline, safety, main_sent)?;
             action.bytes.clone()
         };
         let Some(reply) = &action.reply else {
-            self.write_marked(&request, deadline, safety, main_sent)?;
             return Ok(Answer {
                 outcome: Outcome::Done,
                 values: Vec::new(),
@@ -456,28 +508,6 @@ impl Worker {
                 sent: request,
             });
         };
-        let length = if frame::binary(&self.loaded.descriptor.framing) {
-            let address = match self.loaded.descriptor.framing.kind {
-                FramingKind::ModbusRtu => 1,
-                FramingKind::ModbusTcp => frame::MBAP_BYTES,
-                _ => 0,
-            };
-            Some(
-                template::fixed_bytes(&reply.template).map_err(io::rejected)?
-                    + frame::trailer(&self.loaded.descriptor.framing)
-                    + address,
-            )
-        } else {
-            None
-        };
-        if let Some((input, _)) = self.port.channel.report_layouts()
-            && length != Some(usize::from(input.length.get()) - 1)
-        {
-            return Err(io::rejected(
-                "declared reply does not fill exactly one HID input report",
-            ));
-        }
-        self.write_marked(&request, deadline, safety, main_sent)?;
         if self.tainted {
             return Err(io::error(
                 ErrorKind::OutcomeUnknown,
@@ -963,5 +993,50 @@ mod controls_tests {
             pending.pop_front(),
             Some(Job { work: Work::Exchange(action), .. }) if action.bytes == [2]
         ));
+    }
+}
+
+#[cfg(test)]
+mod numbering_tests {
+    use super::*;
+
+    /// FX-FMT F3: only a write that may have reached the device takes a transaction number.
+    #[test]
+    fn a_request_that_ended_before_its_write_takes_no_transaction_number() {
+        // Mutation: the number is taken before the write's outcome is known, a request that
+        // was never written uses a number, or a partly written one gives its number back.
+        // MBAP of a 04 Read Input Registers request, unit 0xFF, transaction still zero.
+        let request = [0, 0, 0, 0, 0, 6, 0xff, 4, 0, 0x10, 0, 1];
+        let not_sent = || Err(io::error(ErrorKind::NotSent, "absolute exchange deadline"));
+        let mut wire = Vec::new();
+        let (last, refused) = numbered_write(0, &request, |_| not_sent());
+        assert_eq!(last, 0);
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::NotSent);
+        let (last, written) = numbered_write(last, &request, |bytes| {
+            wire.push(bytes.to_vec());
+            Ok(())
+        });
+        assert_eq!(last, 1);
+        assert_eq!(written.unwrap()[..2], [0, 1]);
+        let (last, partial) = numbered_write(last, &request, |bytes| {
+            wire.push(bytes.to_vec());
+            Err(io::error(ErrorKind::OutcomeUnknown, "partial write"))
+        });
+        assert_eq!(last, 2);
+        assert_eq!(partial.unwrap_err().kind, ErrorKind::OutcomeUnknown);
+        assert_eq!(
+            wire.iter()
+                .map(|bytes| bytes[..2].to_vec())
+                .collect::<Vec<_>>(),
+            [[0, 1], [0, 2]]
+        );
+        // After 0xFFFF the next written request is 0; a refused one in between changes nothing.
+        let (last, _) = numbered_write(0xffff, &request, |_| not_sent());
+        assert_eq!(last, 0xffff);
+        let (last, written) = numbered_write(last, &request, |_| Ok(()));
+        assert_eq!((last, written.unwrap()[..2].to_vec()), (0, vec![0, 0]));
+        // A request too short to hold a header is refused before any write.
+        let (last, refused) = numbered_write(5, &request[..7], |_| panic!("written"));
+        assert_eq!((last, refused.unwrap_err().kind), (5, ErrorKind::Rejected));
     }
 }

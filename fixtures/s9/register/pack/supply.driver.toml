@@ -5,11 +5,12 @@
 # Invented: channel 1; coil 0 is the output; holding register 0x0020 the voltage setpoint
 # (s16, 0.01 V), 0x0021..0x0022 the current limit (s32, 0.1 A, low word first); input
 # register 0x0010 the measured voltage (s16, 0.01 V), 0x0011..0x0012 the measured current
-# (s32, 0.1 A, high word first). The unit identifier is the bench device's unit.
+# (s32, 0.1 A, high word first); holding register 0x0000 reads the model code 0x0001, the
+# fixed reply of identify. The unit identifier is the bench device's unit.
 framing = { kind = "modbus_tcp", reply_timeout = "1 s" }
 channels = { first = 1, count = 1 }
 transport = { kind = "tcp" }
-identify = "none"
+identify = { query = "03 00 00 00 01", reply = "03 02 00 01" }
 [verb.set]
 send = "10 00 20 00 03 06 {voltage:reg(s16,msb_first,0.01 V)} {limit:reg(s32,msb_first,lsw_first,0.1 A)}"
 reply = "10 00 20 00 03"

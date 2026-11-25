@@ -370,9 +370,10 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `formats.cases` | `hbs-register-formats 1` | `ok` 줄은 받는 꼴(형, 바이트 차례, 워드 차례, 배율, 단위, 자릿수), `bad` 줄은 모순이나 빠진 선언마다 하나의 진단 종류. `hbs_bench`의 `tests/descriptors/registers.rs`가 읽는다 |
 | `values.cases` | `hbs-register-values 1` | 부호 있는 16·32·64비트와 부호 없는 값, 네 바이트·워드 차례, 배율 0.01 V·0.1 A·10 mV·0.5 degC의 보내기·받기 바이트, 범위·배율·단위 밖의 거부, 폭이 다른 답. `hbs_driver_std`의 `tests/codecs/registers.rs`가 읽는다 |
 | `mbap.cases` | `hbs-modbus-tcp-frames 1` | MBAP 머리를 붙이고 번호를 매긴 요청, 답의 본문, 예외 응답, 머리 필드마다 어긋난 답의 거부. `tests/codecs/modbus_tcp.rs`가 읽는다 |
-| `pack/pack.toml`, `pack/supply.driver.toml` | 매니페스트 0.1.0, `# hbs-descriptor 1` | 시험 팩 `example.register_supply`: std `supply@1`을 지어낸 레지스터 지도의 Modbus TCP 기술 파일로 구현한다(16비트 0.01 V, 워드 차례가 다른 32비트 0.1 A 둘) |
-| `pack.digest` | `hbs-driver-digests 1` | 두 파일과 팩의 SHA-256. 파일은 `Get-FileHash`, 팩은 정렬한 `file <경로> sha256:<값>` 두 줄을 `Get-FileHash`와 .NET `SHA256`으로 따로 셌다 |
-| `session.lines` | `hbs-register-session 1` | 그 팩을 127.0.0.1 루프백 상대에 붙인 세션: 프로토콜 글 조각과, 상대가 받을 다섯 요청과 쓸 답(넷째 답은 다른 트랜잭션 번호). `hbs_driver_std`의 `tests/runtime/modbus_tcp.rs`가 읽는다 |
+| `pack/pack.toml`, `pack/supply.driver.toml` | 매니페스트 0.1.0, `# hbs-descriptor 1` | 시험 팩 `example.register_supply`: std `supply@1`을 지어낸 레지스터 지도의 Modbus TCP 기술 파일로 구현한다(16비트 0.01 V, 워드 차례가 다른 32비트 0.1 A 둘). 신원 질의는 모델 코드 레지스터의 고정 답이다 |
+| `pack.digest` | `hbs-driver-digests 1` | 두 파일과 팩의 SHA-256. 파일은 `Get-FileHash`, 팩은 정렬한 `file <경로> sha256:<값>` 두 줄(끝 LF)을 메모리에서 `Get-FileHash -InputStream`과 .NET `SHA256`으로 따로 셌다 |
+| `session.lines` | `hbs-register-session 1` | 그 팩을 127.0.0.1 루프백 상대에 붙인 세션: 프로토콜 글 조각과, 상대가 받을 여섯 요청과 쓸 답. 첫 요청은 열기의 신원 질의(번호 1)이고 다섯째 답은 다른 트랜잭션 번호다. `hbs_driver_std`의 `tests/runtime/modbus_tcp.rs`가 읽는다 |
+| `replies.lines` | `hbs-register-replies 1` | 같은 팩의 세션 셋: 템플릿보다 짧은 9바이트 예외 응답, 그 뒤의 정상 답, 길이 필드 0·1·255인 답과 그때 받은 머리 6바이트. 같은 시험 파일이 읽는다 |
 
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 

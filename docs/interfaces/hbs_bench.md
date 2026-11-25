@@ -1392,19 +1392,6 @@ hex는 공백으로 나눈 16진 바이트와 고정 폭 hex 자리만 받는다
 
 modbus_rtu는 벤치 장비의 `unit`, 곧 `device.open.unit`(1~247) 하나를 주소 바이트로, send의 hex 본문을 PDU로 두고 CRC를 붙인다. unit이 없거나 0·예약 주소이면 열기 전에 거부하며 기본값은 없다. target에 unit을 선언하거나 전달하면 두 주소 원천이므로 거부하고 벤치 파일의 그 장비에 unit을 적으라고 알린다(판정 34, target 선언의 진단은 key-conflict). 잠금 키는 unit을 빼고 정규형 포트 주소만 쓴다. CRC 변형은 **MODBUS over Serial Line V1.02, 2.5.1.2 및 6.2.2**다: 초기 FFFF, 오른쪽 이동 다항식 A001, 최종 XOR 없음, 낮은 CRC 바이트 먼저. 요청/응답의 주소·기능·CRC를 검사하며 예외 응답은 장비의 거부다. 다른 checksum/terminator/stream 선언은 key-conflict다. [공개 규격](https://www.modbus.org/file/secure/modbusoverserial.pdf)만 근거로 썼고 드라이버 코드는 가져오지 않았다. RTU의 간격도 같은 규격 2.5.1.1이며 실제 장비의 시간 보장은 아직 미검증이다.
 
-#### 32.5.1 Modbus TCP (FX-FMT, 판정 99의 GEN-R-13)
-
-`modbus_tcp`는 send의 hex 본문을 PDU로 두고 MBAP 머리를 앞에 붙인다. 근거는 공개 규격 **MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3**(MBAP 머리)과 **MODBUS Application Protocol V1.1b3 4.1**(PDU 253바이트), **7**(예외 응답)뿐이며 드라이버 코드는 가져오지 않았다.
-
-- 머리는 7바이트이고 모두 big-endian이다: 트랜잭션 번호(2), 프로토콜 번호 0(2), 길이(2: 뒤따르는 유닛 번호와 PDU의 바이트 수), 유닛 번호(1). PDU는 1~253바이트이며 밖이면 보내기 전에 거부한다. checksum은 없다(전송이 무결성을 진다).
-- 트랜잭션 번호는 열린 장비의 IO 소유자가 쓰기 직전에 매긴다. 첫 요청은 1, 그다음은 하나씩 크며 0xFFFF 다음은 0이다. 매긴 번호는 그 쓰기가 실패해도 다시 쓰지 않는다. `device.open` 답의 `sent`는 번호를 매긴 실제 바이트다.
-- 유닛 번호는 벤치 장비의 `unit`(`device.open.unit`) 하나이며 0~255다. IP 주소로 부르는 서버는 흔히 255, 게이트웨이 뒤의 직렬 장비는 그 국번이다. 이 판단을 기본값으로 대신하지 않는다: 없거나 범위 밖이면 열기 전에 거부한다. target.unit은 두 원천이므로 RTU처럼 복호의 key-conflict이자 열기 거부다.
-- 전송은 `tcp`뿐이다. `transport.kind`를 썼다면 `tcp`여야 하고(아니면 그 값의 key-conflict), 열 때의 주소도 tcp여야 한다. 적합성 터널은 다른 프레이밍과 같다.
-- 답의 끝은 머리의 길이가 정한다. 길이가 2~254 밖이면 원문과 함께 실패하고 응답 대응을 잃은 것으로 남긴다. 트랜잭션·프로토콜·유닛 번호가 요청과 같고 길이가 프레임과 맞아야 한다. 기능 코드가 요청과 같으면 머리 뒤의 PDU를 reply 템플릿에 맞춘다(reply 템플릿은 RTU처럼 기능 코드부터 쓴다). 기능 코드에 0x80을 더한 코드와 예외 코드 하나는 장비의 거부다.
-- 트랜잭션 번호가 다른 답은 원문과 함께 실패(`outcome_unknown`)이고, 이 요청의 답이 뒤에 올 수 있으므로 응답 대응을 잃은 것으로 남긴다: 다음 정상 교환은 거부되고 close가 필요하며 안전 지령은 계속 쓴다(`hbs_driver_std.md` 5절). 맞지 않은 답을 버리고 다음 답을 기다리지 않는다.
-- 모든 요청에 답이 온다. 그래서 답을 기다리지 않는 `kick`은 key-conflict, reply가 없는 verb(벤더 verb 포함)는 그 verb 표의 key-missing이다. reply가 잘못 쓰였으면 그 템플릿의 진단만 둔다. terminator·opc·error_drain·checksum과 stream은 key-conflict다.
-- 손 기준: `fixtures/s9/register/mbap.cases`(프레임과 거부), `session.lines`와 `pack/`(127.0.0.1 루프백 상대와의 실제 교환). 실제 장비, 게이트웨이, 바깥 네트워크와의 동작은 미검증이다. 이 판의 적합성 바이트 상대(`hbs_link`, `hbs pack test`)는 `modbus_tcp`와 `reg`를 아직 읽지 않으므로 이 둘을 쓰는 기술 파일의 적합성 통과를 주장하지 않는다.
-
 sim은 적합성 바이트 상대의 유일한 상태 선언이다. per_channel이면 선언한 채널마다 초기 상태를 복사하고 다른 채널 상태를 섞지 않는다. 요청 템플릿을 전체로 맞춘 뒤 set을 동시에 반영하고 반영된 상태로 reply를 만든다. 여러 규칙에 맞으면 모호성 실패이며 첫 규칙을 고르지 않는다. 없는 상태나 map 낱말, 맞지 않는 요청은 원문과 함께 실패다. 상태와 동작의 이름에서 뜻을 읽지 않는다. 이것은 DUT 쌍둥이가 아니며 벤더 동작의 시뮬레이션을 가능하다고 만들지 않는다.
 
 C3b e의 작은 계약 보완: SCPI 전원의 `[sim]`이 요청 값을 기억하고 출력 상태에 따른 읽기 값을 낼 수 있도록 다음 두 선언을 더한다. 임의 표현식이나 명령 실행은 없다.
@@ -1413,6 +1400,19 @@ C3b e의 작은 계약 보완: SCPI 전원의 `[sim]`이 요청 값을 기억하
 - `reply_cases = { state = "output_state", values = { on = "{v}", off = "0.000" } }`: `SimReplies`가 선언된 글 상태 이름과 각 글 값의 답 템플릿을 보존한다. set 뒤의 상태와 **정확히 일치하는** 가지 하나를 고른다. 현재 값의 가지가 없으면 상대 실패이며 기본 답을 만들지 않는다. reply/map과 함께 쓰지 못하고 각 가지는 기존 SimReply 문법·자리·한도를 따른다. 모든 가지를 템플릿 256개 상한에 포함한다. 가지 이름의 on/off에서 뜻을 읽지 않는다.
 
 이 보완은 `templates/scpi_supply`, `templates/hex_relay`, `templates/modbus_relay`와 `hbs_cli/tests/conformance_data`가 데이터·진단·타입으로 확인한다. 실제 바이트 실행/독립 상대의 대입·분기는 N5c/N6c이며 기존 S2 기술 파일 바이트는 그대로다.
+
+#### 32.5.1 Modbus TCP (FX-FMT, 판정 99의 GEN-R-13)
+
+`modbus_tcp`는 send의 hex 본문을 PDU로 두고 MBAP 머리를 앞에 붙인다. 근거는 공개 규격 **MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3**(MBAP 머리)과 **MODBUS Application Protocol V1.1b3 4.1**(PDU 253바이트), **7**(예외 응답)뿐이며 드라이버 코드는 가져오지 않았다.
+
+- 머리는 7바이트이고 모두 big-endian이다: 트랜잭션 번호(2), 프로토콜 번호 0(2), 길이(2: 뒤따르는 유닛 번호와 PDU의 바이트 수), 유닛 번호(1). PDU는 1~253바이트이며 밖이면 보내기 전에 거부한다. checksum은 없다(전송이 무결성을 진다).
+- 트랜잭션 번호는 열린 장비의 IO 소유자가 쓰기 직전에 매긴다. 장비에 닿았을 수 있는 쓰기(다 쓴 것, 일부 쓰거나 결과를 모르는 것)만 번호를 쓰고, 한 바이트도 쓰기 전에 끝난 요청(간격을 기다리는 동안의 기한·취소, 철회된 안전 전송, 쓰기 전 거부)은 번호를 쓰지 않는다. 그래서 장비가 받는 번호는 1부터 빈틈없이 하나씩 크고 0xFFFF 다음은 0이다. 쓴 번호는 다시 쓰지 않는다. `device.open` 답의 `sent`는 번호를 매긴 실제 바이트다.
+- 유닛 번호는 벤치 장비의 `unit`(`device.open.unit`) 하나이며 0~255다. IP 주소로 부르는 서버는 흔히 255, 게이트웨이 뒤의 직렬 장비는 그 국번이다. 이 판단을 기본값으로 대신하지 않는다: 없거나 범위 밖이면 열기 전에 거부한다. target.unit은 두 원천이므로 RTU처럼 복호의 key-conflict이자 열기 거부다.
+- 전송은 `tcp`뿐이다. `transport.kind`를 썼다면 `tcp`여야 하고(아니면 그 값의 key-conflict), 열 때의 주소도 tcp여야 한다. 적합성 터널은 다른 프레이밍과 같다.
+- 답의 끝은 reply 템플릿이 아니라 머리의 길이가 정한다. 그래서 9바이트 예외 응답도 그 길이에서 끝난다. 길이가 2~254 밖이면 머리 6바이트를 받은 원문으로 실패하고 응답 대응을 잃은 것으로 남긴다. 트랜잭션·프로토콜·유닛 번호가 요청과 같고 길이가 프레임과 맞아야 한다. 기능 코드가 요청과 같으면 머리 뒤의 PDU를 reply 템플릿에 맞춘다(reply 템플릿은 RTU처럼 기능 코드부터 쓴다). 기능 코드에 0x80을 더한 코드와 예외 코드 하나는 장비의 거부이며 응답 대응은 그대로다.
+- 트랜잭션 번호가 다른 답은 원문과 함께 실패(`outcome_unknown`)이고, 이 요청의 답이 뒤에 올 수 있으므로 응답 대응을 잃은 것으로 남긴다: 다음 정상 교환은 거부되고 close가 필요하며 안전 지령은 계속 쓴다(`hbs_driver_std.md` 5절). 맞지 않은 답을 버리고 다음 답을 기다리지 않는다.
+- 모든 요청에 답이 온다. 그래서 답을 기다리지 않는 `kick`은 key-conflict, reply가 없는 verb(벤더 verb 포함)는 그 verb 표의 key-missing이다. reply가 잘못 쓰였으면 그 템플릿의 진단만 둔다. terminator·opc·error_drain·checksum과 stream은 key-conflict다.
+- 손 기준: `fixtures/s9/register/mbap.cases`(프레임과 거부), `session.lines`, `replies.lines`와 `pack/`(127.0.0.1 루프백 상대와의 실제 교환). 실제 장비, 게이트웨이, 바깥 네트워크와의 동작은 미검증이다. 이 판의 적합성 바이트 상대(`hbs_link`, `hbs pack test`)는 `modbus_tcp`와 `reg`를 아직 읽지 않으므로 이 둘을 쓰는 기술 파일의 적합성 통과를 주장하지 않는다.
 
 ### 32.6 진단, 말뭉치와 시험
 
