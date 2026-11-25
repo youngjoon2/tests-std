@@ -12,6 +12,7 @@ mod opening;
 mod packs;
 mod protection;
 mod protection_faults;
+mod recovery;
 mod safety;
 mod streams;
 mod transcript;

@@ -28,6 +28,10 @@ pub use hbs_wire::control::{
     InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData, Selection,
     Start as StartRequest, Started, StopRequested, Target, mask_transcript_line,
 };
+/// FX-SAFE (`hbs_wire.md` 29.1): the request and the answer of a recovery without a connection.
+pub use hbs_wire::control::{
+    BenchRecovery, ErrorReason, RecoveredBus, RecoveredChannel, RecoveryFault, RecoveryReport,
+};
 pub use hbs_wire::control::{ClockName, Nanos};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
 pub use hbs_wire::control::{
@@ -35,6 +39,9 @@ pub use hbs_wire::control::{
     PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,
     PackVerification, ReportPlace, ReportState, VerificationLevel,
 };
+/// The engine's error reply that `ClientError::Remote` carries, so that a model can name its
+/// kind and its words.
+pub use hbs_wire::control::{ErrorData, ErrorKind as ControlErrorKind, ErrorObject};
 pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };

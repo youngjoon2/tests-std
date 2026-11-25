@@ -115,6 +115,10 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 `final_stderr_loss`는 사건 스트림을 끝까지 소비한 호출자가 프로세스와 파이프 회수 뒤의 누적 stderr 유실을 관찰하는 경로다. 낱개 누락 사건에 다시 더하지 않는다.
 
+### FX-SAFE · 연결 없이 안전 상태로 (판정 96 물결 3, FR-GAP-12)
+
+`BenchControl::recover(&BenchRecovery) -> Reply<RecoveryReport>`는 `bench.recover`(`hbs_wire.md` 29.1)를 Urgent 칸으로 한 번 보낸다. 세대를 싣지 않고 연결이 없어도 된다. 벤치 제어를 협상하지 않은 연결에서는 보내지 않고 `NotReady`다. 엔진의 답을 그대로 주고, 오류 답은 `Remote`, 답 전에 통로가 끝나면 `Ended`다. 결과 불명 뒤에 다시 보내지 않는다. 다시 내보내는 wire 타입: `BenchRecovery`, `RecoveryReport`, `RecoveredChannel`, `RecoveredBus`, `RecoveryFault`, `ErrorReason`, 그리고 `Remote`가 싣는 `ErrorObject`, `ErrorData`, `ErrorKind`(`ControlErrorKind`로). 시험: `tests/bench`의 `a_recovery_is_sent_once_and_its_answer_or_its_loss_is_kept`(`fixtures/s9/safe/`의 손 대화록 둘, 시뮬레이션만 협상한 연결).
+
 ## 5단계 연결과 사건
 
 `start_debug`가 수락된 실행만 디버그 관찰을 받는다. `debug_control`은 현재 실행과 마지막 관찰 토큰을 사용한다. 수신한 run·target이 시작 답과 다르거나 token이 이전과 같거나 작으면 원문을 가진 프로토콜 오류로 세션이 끝난다. 디버그 없이 시작한 실행에 들어온 디버그 통지도 같은 오류다.

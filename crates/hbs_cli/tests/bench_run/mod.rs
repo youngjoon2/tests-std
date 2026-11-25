@@ -449,8 +449,19 @@ fn survivor(
     driver: &str,
     serial: &str,
 ) -> (m::ChannelKey, m::RecoveryPlan) {
+    survivor_of(case, "previous", port, driver, serial)
+}
+
+/// An energize intent the earlier session `bench` recorded for the device at `port`.
+fn survivor_of(
+    case: &Case,
+    bench: &str,
+    port: u16,
+    driver: &str,
+    serial: &str,
+) -> (m::ChannelKey, m::RecoveryPlan) {
     let channel = m::ChannelKey {
-        bench: name("previous"),
+        bench: name(bench),
         device: name(&format!("original_{port}")),
         endpoint: name("ep1"),
         role: name("cooler"),

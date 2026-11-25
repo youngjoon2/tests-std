@@ -127,3 +127,55 @@ pub struct BenchObservation {
     pub evidence: Vec<BenchEvidence>,
     pub detail: Option<String>,
 }
+
+/// The bench file of a recovery (FX-SAFE, `hbs_wire.md` 29.1): as `hbs safe --bench <file>`
+/// takes it. The engine reads the saved file and this PC's energization ledger; no bench
+/// connection is opened or needed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchRecovery {
+    pub bench: String,
+}
+
+/// The engine's answer to a recovery: what it did for each recorded intent the bench file's
+/// addresses matched. Only the engine's own readback confirms a channel; `settled` says the
+/// engine cleared the ledger entry after the result it reached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryReport {
+    /// Every matched intent confirmed and nothing left unconfirmed (`hbs safe` exit 0).
+    pub all_confirmed: bool,
+    pub channels: Vec<RecoveredChannel>,
+    pub buses: Vec<RecoveredBus>,
+    pub faults: Vec<RecoveryFault>,
+}
+
+/// One energize intent, by the names the ledger recorded (contract 51's channel key).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveredChannel {
+    pub bench: String,
+    pub device: String,
+    pub endpoint: String,
+    pub channel: String,
+    pub role: String,
+    /// The end state the engine reached; absent when it sent no safety action for it.
+    pub outcome: Option<Known<ChannelOutcome>>,
+    pub settled: bool,
+    /// The adapter's own reason for this channel, as received.
+    pub detail: Option<String>,
+    /// The engine's words when it could not command, confirm or settle the channel.
+    pub reason: Option<Box<super::ErrorReason>>,
+}
+
+/// One bus-open intent of a device (contract 51, "계획을 저장하기 전의 버스 열기").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveredBus {
+    pub device: String,
+    pub outcome: Option<Known<ChannelOutcome>>,
+    pub reason: Option<Box<super::ErrorReason>>,
+}
+
+/// A device-level failure after its channels' results: closing or ending its adapter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryFault {
+    pub device: String,
+    pub reason: Box<super::ErrorReason>,
+}

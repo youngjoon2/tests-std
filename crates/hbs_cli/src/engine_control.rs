@@ -751,6 +751,7 @@ fn serve(
                                 | c::Method::Keep
                                 | c::Method::MakeSafe
                                 | c::Method::CloseBench
+                                | c::Method::Recover
                                 | c::Method::Manual
                                 | c::Method::Observe
                                 | c::Method::IssuePermit),
@@ -780,6 +781,7 @@ fn serve(
                                     c::Method::Keep => body(&message).map(Command::Keep),
                                     c::Method::MakeSafe => body(&message).map(Command::Safe),
                                     c::Method::CloseBench => body(&message).map(Command::Close),
+                                    c::Method::Recover => body(&message).map(Command::Recover),
                                     c::Method::IssuePermit => body(&message).map(Command::Permit),
                                     _ => unreachable!(),
                                 };
@@ -1155,6 +1157,7 @@ fn serve(
                 service::Response::Pack(data) => respond(&server, &id, &data),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
+                service::Response::Recovery(data) => respond(&server, &id, &data),
                 service::Response::Error(kind, detail, reason) => {
                     refuse(&server, &id, kind, detail, reason)
                 }

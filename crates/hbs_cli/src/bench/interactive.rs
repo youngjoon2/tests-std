@@ -63,6 +63,20 @@ pub(super) fn serve(
                     })
                     .map(Response::Discovery)
             }
+            // FX-SAFE (`hbs_wire.md` 29.1): `hbs safe --bench`'s own path, its lines on the
+            // engine's console and its facts in the answer.
+            Command::Recover(request) => {
+                let mut report = super::recovery::Report::default();
+                super::recovery::recover(
+                    std::path::Path::new(&request.bench),
+                    install,
+                    root,
+                    &mut Lines(mail.diagnostics()),
+                    &mut Lines(mail.diagnostics()),
+                    &mut report,
+                )
+                .map(|code| Response::Recovery(report.finish(code)))
+            }
             Command::Inspect(files) => {
                 selected = None;
                 Selection::read(&files, install, root, &mut diagnostics)
@@ -110,6 +124,21 @@ pub(super) fn serve(
             Ok(response) => mail.reply(id, response),
             Err(e) => mail.reject(id, e),
         }
+    }
+}
+/// The engine's console for the lines of a recovery. A line the bounded diagnostic queue cannot
+/// take sets the queue's own failure (`run_bridge::Diagnostics`), which the control owner
+/// reports and which ends the control channel; the recovery itself goes on, so that what it
+/// did to a channel is never cut off by a line about it.
+struct Lines(Diagnostics);
+impl Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // The queue keeps its overflow as its own failure (see above).
+        let _reported_by_the_queue = self.0.write_all(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 #[derive(Clone, Copy)]

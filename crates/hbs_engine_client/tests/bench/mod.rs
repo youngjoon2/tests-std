@@ -333,3 +333,56 @@ fn debug_observations_require_the_started_debug_run_target_and_a_strictly_newer_
         );
     }
 }
+
+/// FX-SAFE (FR-GAP-12, `hbs_wire.md` 29.1): the real client sends a recovery once, without a
+/// connection, and gives the engine's answer as it came (a confirmed and settled channel, a
+/// failed one that stays). Catches a recovery that needs a session, an answer read into other
+/// outcomes, a lost answer turned into a result or sent again, and a recovery sent to an
+/// engine that did not offer bench control.
+#[test]
+fn a_recovery_is_sent_once_and_its_answer_or_its_loss_is_kept() {
+    if supervised("bench::a_recovery_is_sent_once_and_its_answer_or_its_loss_is_kept") {
+        return;
+    }
+    const ANSWERED: &str = include_str!("../../../../fixtures/s9/safe/recover.transcript");
+    const LOST: &str = include_str!("../../../../fixtures/s9/safe/recover-lost.script");
+    let exe = install("recover", ANSWERED);
+    let (mut control, _events) = launched(&exe);
+    bench(&mut control);
+    let asked: c::BenchRecovery = request(ANSWERED, c::Method::Recover);
+    let report = block_on(control.recover(&asked)).unwrap();
+    assert!(!report.all_confirmed);
+    assert_eq!(
+        report
+            .channels
+            .iter()
+            .map(|c| (c.channel.as_str(), c.outcome.clone(), c.settled))
+            .collect::<Vec<_>>(),
+        [
+            ("1", Some(Known::Known(c::ChannelOutcome::Confirmed)), true),
+            ("2", Some(Known::Known(c::ChannelOutcome::Failed)), false)
+        ]
+    );
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, ANSWERED);
+
+    let exe = install("recover-lost", LOST);
+    let (mut control, mut events) = launched(&exe);
+    bench(&mut control);
+    let Err(ClientError::Ended(reason)) = block_on(control.recover(&asked)) else {
+        panic!("a lost answer supplied a recovery result")
+    };
+    assert!(matches!(reason, EngineEnd::Transport(_)), "{reason:?}");
+    assert_eq!(ended(&mut events), reason);
+    check_journal(&exe, LOST);
+
+    let exe = install("recover-simulation", HANDSHAKE);
+    let (mut control, _events) = launched(&exe);
+    handshake(&mut control);
+    assert_eq!(
+        block_on(control.recover(&asked)),
+        Err(ClientError::NotReady)
+    );
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, HANDSHAKE);
+}

@@ -11,7 +11,7 @@ impl Station {
             state,
             SessionState::ControlEnded(_) | SessionState::Ending | SessionState::Ended(_)
         ) {
-            self.bench_control_lost();
+            self.bench_control_lost(&state);
         }
         Arc::make_mut(&mut self.snapshot).session = state;
         cx.emit(StationEvent::Changed(self.snapshot()));

@@ -10,6 +10,9 @@ pub use hbs_engine_client::{
     EvidenceSubject, EvidenceValue, Known, bench_reason_in,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
+#[path = "recovery.rs"]
+mod recovery;
+pub use recovery::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BenchOperation {
@@ -23,6 +26,8 @@ pub enum BenchOperation {
     MakeSafe,
     Close,
     IssuePermit,
+    /// FX-SAFE: the ledger's channels of a bench file, made safe without a connection.
+    Recover,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +42,8 @@ pub enum BenchRequest {
     MakeSafe,
     Close,
     IssuePermit(BenchPermitRequest),
+    /// FX-SAFE (`bench.recover`): needs an engine session, not a connection.
+    Recover(RecoveryRequest),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,6 +135,11 @@ pub struct BenchSnapshot {
     selected: Option<SelectedFiles>,
     /// A process notification can arrive before the connect reply future is polled.
     early: Option<Arc<BenchObservation>>,
+    /// FX-SAFE: the last recovery without a connection and what came of it.
+    pub recovery: Option<Arc<LedgerRecovery>>,
+    /// FX-SAFE: this PC's energization ledger as the app last read it
+    /// (`Station::note_ledger`); `None` before any read.
+    pub ledger: Option<LedgerReading>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,6 +161,9 @@ impl BenchSnapshot {
             unconfirmed: std::mem::take(&mut self.unconfirmed),
             selected: self.selected.take(),
             permits: std::mem::take(&mut self.permits),
+            // The PC's ledger and a recovery of it are not of one engine session.
+            recovery: self.recovery.take(),
+            ledger: self.ledger.take(),
             ..Self::default()
         };
     }
@@ -184,7 +199,23 @@ impl BenchSnapshot {
         self.safety_request_unavailable_in(|english, _| english)
             .is_none()
     }
+    /// Why a press of "안전 상태로" would send nothing now; `None` when it goes to the connected
+    /// bench or, without one, to the ledger's channels (FX-SAFE, [`Self::recovery_available`]).
     pub fn safety_request_unavailable_in(
+        &self,
+        lang: hbs_engine_client::BenchLabels,
+    ) -> Option<&'static str> {
+        let session = self.session_safety_unavailable_in(lang);
+        if session.is_none() || self.recovery_available() {
+            return None;
+        }
+        if self.pending == Some(BenchOperation::Recover) {
+            return Some(lang("Awaiting engine response", "엔진 응답 대기"));
+        }
+        session
+    }
+    /// Why `bench.safe` cannot go to a connected bench now.
+    fn session_safety_unavailable_in(
         &self,
         lang: hbs_engine_client::BenchLabels,
     ) -> Option<&'static str> {
@@ -250,7 +281,9 @@ impl BenchSnapshot {
             ));
         }
         let operation = match self.pending {
-            Some(BenchOperation::MakeSafe) => Some(lang("Make safe", "안전 상태로")),
+            Some(BenchOperation::MakeSafe | BenchOperation::Recover) => {
+                Some(lang("Make safe", "안전 상태로"))
+            }
             Some(BenchOperation::Close) => Some(lang("Close connection", "연결 닫기")),
             _ => None,
         };
@@ -571,6 +604,9 @@ impl Station {
         {
             return Err(StationError::BenchDataStale);
         }
+        if let BenchRequest::Recover(asked) = request {
+            return self.request_recovery(asked, cx);
+        }
         let requested_session = bench.connection;
         let port = self.bench_port.as_ref().ok_or(StationError::NoSession)?;
         let current = || {
@@ -642,6 +678,7 @@ impl Station {
                 BenchOperation::Close,
                 observation(control.close_bench(&current()?)),
             ),
+            BenchRequest::Recover(_) => return Err(StationError::NoSession),
             BenchRequest::Arm(_) | BenchRequest::IssuePermit(_) => {
                 return Err(StationError::NoSession);
             }
@@ -758,9 +795,10 @@ impl Station {
         .detach();
         Ok(())
     }
-    pub(super) fn bench_control_lost(&mut self) {
+    pub(super) fn bench_control_lost(&mut self, end: &SessionState) {
         self.bench_port = None;
         let data = &mut Arc::make_mut(&mut self.snapshot).bench;
+        data.recovery_lost(end);
         data.control_lost = true;
         data.stale |= data.pending.is_some() || data.connection.is_some();
         data.pending = None;

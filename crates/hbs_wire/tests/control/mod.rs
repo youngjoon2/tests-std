@@ -4,6 +4,7 @@ mod bench;
 mod debug;
 mod masks;
 mod monitor;
+mod recover;
 
 use crate::support::raw;
 use hbs_wire::control::*;
@@ -45,6 +46,8 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("bench.keep", Down, Request, MessageClass::Normal),
             ("bench.safe", Down, Request, MessageClass::Urgent),
             ("bench.close", Down, Request, MessageClass::Urgent),
+            // FX-SAFE: safing without a connection outruns the normal lane as `bench.safe`.
+            ("bench.recover", Down, Request, MessageClass::Urgent),
             ("bench.permit", Down, Request, MessageClass::Normal),
             ("bench.changed", Up, Notification, MessageClass::Normal),
             ("run.debug_start", Down, Request, MessageClass::Normal),

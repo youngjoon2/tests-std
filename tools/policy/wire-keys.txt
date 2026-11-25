@@ -326,6 +326,13 @@ tools
 en
 ko
 
+# FR fix FX-SAFE (judgment 96, FR-GAP-12; hbs_wire.md 29.1): the answer of bench.recover, the
+# channels made safe without a bench connection (the other members are listed above).
+all_confirmed
+settled
+buses
+faults
+
 # Record version 2 (FX-ENG4, FR-FNA-25): the member of the `command` source of a `let` line that
 # names the code command's output (`command`, `id` and `from` are listed above).
 output

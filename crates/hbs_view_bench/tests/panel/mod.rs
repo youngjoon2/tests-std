@@ -769,3 +769,5 @@ fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery
         Some("쓸 수 없음(벤치가 연결되어 있음)".to_owned())
     );
 }
+
+mod fx_safe;
