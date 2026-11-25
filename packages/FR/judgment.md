@@ -218,3 +218,4 @@
 | FX-ENG2와 FX-UI2d에 더함 | 2 | FX-MRG2 요청 1: 기록 머리는 지금 뿌리에서 쓴 경로인지 적지 않는다. 그래서 뿌리 밖에서 받은 `/` 꼴의 상대 경로와, 겹친 프로젝트를 읽는 쪽이 가르지 못한다. 판단: 기록 머리의 각 입력이 뿌리에서 쓴 경로인지 표시한다(기록 판 2의 철자 표를 넓히는 작은 계약 변경, 쓰는 쪽은 FX-ENG2). 읽는 쪽(`hbs_runs`)은 그 표시가 있을 때만 뿌리에 대어 풀고, 없으면 지금 규칙이다(FX-UI2d) |
 
 판정: FX-MRG2 요청 2(`hbs_runs`가 `hbs_files`의 이름 상수를 다시 적음)는 지금처럼 둔다. 원래 자리를 주석이 가리키고, 계층 규칙(`hbs_runs`는 `hbs_files`에 의존하지 않는다)을 깨지 않는다.
+| FX-CLI4(뒤) | 2 | FX-CLI3 요청 2: `run_bridge.rs`의 `poll_output`이 시작 결과를 쌓인 진단보다 먼저 주어, 시작 거부와 함께 쌓인 실행의 진단 줄이 stderr에 나오지 않을 수 있다(이미 있던 결함). 고친 뒤 `control::start_refusals_carry_the_engines_words_in_both_languages`의 stderr 대조를 엄격하게 한다. FX-CLI3 요청 4: `CliError::ExpectedChain.detail`을 두 언어로 |
