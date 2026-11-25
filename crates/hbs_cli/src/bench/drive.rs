@@ -1026,6 +1026,13 @@ impl Drive<'_, '_, '_> {
                             at: now,
                         })?;
                         self.credit = Some((endpoint, subscription));
+                        // A message may decide the lines the engine waits for: answer its wait
+                        // at once, so a window whose lines are all decided ends at the message
+                        // and not at the wait's instant. The engine asks for a new wait when it
+                        // still has one (`hbs_engine.md` 16.3, V5; FR judgment 96, D-2 (c)).
+                        if self.wait.take().is_some() {
+                            self.input(Input::TimeReached { now })?;
+                        }
                     }
                     Taken::Lost(why) => self.failed(
                         endpoint,

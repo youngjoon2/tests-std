@@ -38,7 +38,7 @@ use crate::call::CallCause;
 use crate::engine::EngineError;
 use crate::fit::SafeFit;
 use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
-use crate::judge::{self, Against, Judgement, Kind, Line, Sampled, Span, Valued};
+use crate::judge::{self, Against, Cadence, Judgement, Kind, Line, Sampled, Span, Valued};
 use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
 use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, unexpected};
 use crate::stream::{Derive, EventKind, EventLine, Outcome, Subscribed, Subscription};
@@ -1758,7 +1758,7 @@ fn arm(
             test,
             weak: weak_origin(weak, &run.slots, &observer.observation.test),
             not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-            line: Line::new(kind, period, span, run.now),
+            line: Line::new(kind, period, cadence(cx), span, run.now),
             slot: None,
         }));
     }
@@ -2697,6 +2697,17 @@ fn slot_name(cx: &Context, slot: SlotId) -> Result<Name, EngineError> {
         .get(slot.0 as usize)
         .map(|planned| planned.name.clone())
         .ok_or_else(lost_place)
+}
+
+/// Where the polled lines of this run place their next samples (`hbs_engine.md` 5.3.2): the
+/// timetable on the simulator's virtual clock, which the host reaches exactly; early where the
+/// host reaches a wait when it is told the time passed (a bench run, a rehearsal).
+fn cadence(cx: &Context) -> Cadence {
+    if cx.simulated() {
+        Cadence::Timetable
+    } else {
+        Cadence::Ahead
+    }
 }
 
 /// Asks the host to let the engine clock reach the next instant something is due: the first
@@ -3931,7 +3942,7 @@ fn begin(
                 test,
                 weak: weak_origin(weak, &run.slots, &observation.test),
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-                line: Line::new(Kind::Until, period, span, run.now),
+                line: Line::new(Kind::Until, period, cadence(cx), span, run.now),
                 slot: None,
             };
             top(section)?.work = Work::Until(Box::new(polled));
@@ -4474,7 +4485,7 @@ fn open_windows(
                 test,
                 weak,
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-                line: Line::new(kind, period, span, first).with_notes(notes),
+                line: Line::new(kind, period, cadence(cx), span, first).with_notes(notes),
                 slot,
             }));
         }

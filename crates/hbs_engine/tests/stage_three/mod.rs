@@ -4,6 +4,7 @@ mod arming;
 mod control;
 mod durability;
 mod fault_positions;
+mod fx_bench;
 mod fx_eng1;
 mod fx_eng2;
 mod fx_eng4;

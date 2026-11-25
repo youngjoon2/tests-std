@@ -1455,6 +1455,82 @@ fn a_unit_of_one_type_file_is_the_packs_in_its_other_files() {
     assert!(foreign, "{:?}", built.problems());
 }
 
+/// `GAUGE` declaring `kPa` again, with the same dimension and factor as `CELL`.
+const GAUGE_DECLARING: &str = "type = \"lab.gauge@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.kPa]
+dimension = \"pressure\"
+factor = \"1000\"
+
+[reading.pressure]
+class = \"level\"
+unit = \"kPa\"
+origin = \"measured\"
+poll_period = \"10 ms\"
+
+[twin]
+input = { p = \"0 Pa\" }
+[twin.reading.pressure]
+value = \"p\"
+";
+
+/// FX-BENCH (the FX-DOC1 finding on `hbs_catalog.md` 16.7): a symbol two type files of one
+/// pack declare with the same meaning is `SymbolTaken` all the same (`hbs_schema.md` 4.6: the
+/// D-24 merging of equal declarations is not in this version), and the place that writes it is
+/// told so in words that hold: declared more than once, by the pack named. Catches the old words
+/// "the packs declare it with different meanings", which were false here.
+#[test]
+fn a_symbol_declared_twice_with_one_meaning_is_ambiguous_in_true_words() {
+    let built = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "lab", Some(fake('a'))),
+            &[
+                ("types/cell.type.toml", CELL),
+                ("types/gauge.type.toml", GAUGE_DECLARING),
+            ],
+        )]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.ambiguous_unit("kPa"), Some(&[type_name("lab")][..]));
+    let words: Vec<(String, String)> = built
+        .problems()
+        .iter()
+        .filter_map(|problem| match problem {
+            RegistryProblem::Pack {
+                problem: PartProblem::Findings { diagnostics, .. },
+                ..
+            } => Some(diagnostics),
+            _ => None,
+        })
+        .flatten()
+        .filter(|found| found.kind.0 == "unit-unknown")
+        .map(|found| {
+            (
+                found.message.clone(),
+                found
+                    .translation
+                    .as_ref()
+                    .map(|(_, english)| english.to_string())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        words,
+        [(
+            "단위 `kPa`는 모호하다: 팩 lab에서 두 번 이상 선언되어 어느 선언도 받지 않았다"
+                .to_owned(),
+            "Unit kPa is ambiguous: it is declared more than once (packs lab), so no \
+             declaration of it was taken"
+                .to_owned()
+        )],
+        "{:?}",
+        built.problems()
+    );
+}
+
 /// `GAUGE` in the pack `other`.
 const OTHER_GAUGE: &str = "type = \"other.gauge@1\"
 per_channel = false

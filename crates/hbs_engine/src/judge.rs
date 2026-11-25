@@ -359,6 +359,26 @@ pub(crate) enum Sampled {
     Valued(Valued),
 }
 
+/// The share of its poll period by which a polled line asks its next sample early where the
+/// host reaches a wait late (a bench run, a rehearsal): the next sample is due `p - p /
+/// POLL_LEAD_DIVISOR` after the sample before was asked, so a host that answers a wait up to
+/// `p / POLL_LEAD_DIVISOR` late keeps the distance between two asks within `p`
+/// (`hbs_engine.md` 5.3.2, FR judgment 96 on the FX-ENG2 request 5). The rule of the distance
+/// is not loosened: a later answer is a gap.
+pub(crate) const POLL_LEAD_DIVISOR: u64 = 4;
+
+/// Where a polled line places its next sample instant (`hbs_engine.md` 5.3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cadence {
+    /// The virtual clock of a simulated run: the host reaches every instant exactly, so the
+    /// instants are the first, every poll period `p` after it before `je`, and `je` (the
+    /// timetable of section 5.3).
+    Timetable,
+    /// A clock the host reaches late (a bench run, a rehearsal): the next instant is `p - p /
+    /// POLL_LEAD_DIVISOR` after the previous sample was asked, and `je` at the latest.
+    Ahead,
+}
+
 /// The current run of holding samples of a `for D` line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HoldRun {
@@ -385,10 +405,12 @@ struct HoldRun {
 ///   period, from `js` to the first ask and from the last ask before `je` to `je`, the coverage
 ///   is complete. On a simulated run that sample is the one asked exactly at `je`.
 /// - The line ends with the first sample asked at or after `je`.
+/// - Where the host reaches a wait late, the next sample is asked early ([`Cadence::Ahead`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Line {
     kind: Kind,
     period: Nanos,
+    cadence: Cadence,
     span: Span,
     /// The next sample instant. `None` once the instant `je` was sampled.
     next: Option<Nanos>,
@@ -426,11 +448,19 @@ pub(crate) struct Line {
 }
 
 impl Line {
-    /// A line judged over `span` whose first sample is at `first`, polled every `period`.
-    pub(crate) fn new(kind: Kind, period: Nanos, span: Span, first: Nanos) -> Line {
+    /// A line judged over `span` whose first sample is at `first`, polled every `period` and
+    /// placing its later samples by `cadence`.
+    pub(crate) fn new(
+        kind: Kind,
+        period: Nanos,
+        cadence: Cadence,
+        span: Span,
+        first: Nanos,
+    ) -> Line {
         Line {
             kind,
             period,
+            cadence,
             span,
             next: Some(first),
             decided: false,
@@ -516,7 +546,14 @@ impl Line {
         at: TimeSpan,
     ) -> Sampled {
         let span = self.span;
-        self.next = following(instant, span.end, self.period);
+        self.next = match self.cadence {
+            Cadence::Timetable => following(instant, span.end, self.period),
+            Cadence::Ahead => following(
+                at.start,
+                span.end,
+                Nanos(self.period.0 - self.period.0 / POLL_LEAD_DIVISOR),
+            ),
+        };
         if at.start >= span.end {
             // The time passed the end of the window: this is the line's last sample.
             self.next = None;
