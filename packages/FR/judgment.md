@@ -183,3 +183,6 @@
 - FX-UI1이 바꾼 `hbs_workspace.md` 27.32의 2는 받아들인다. 해석기가 거절한 TOML은 텍스트 층의 발견 `toml-syntax`다.
 - FX-UI2가 정지 응답 대기의 이유로 쓴 「엔진 응답 대기」는 받아들인다. 이 글은 이유이지 실행 상태 축의 낱말이 아니다.
 - FX-UI2 요청 5(다음 요청이 앞 턴의 사본 위에서 일한다)는 소유자에게 묻는다. 권장은 넣는 것이다. Zed는 받지 않은 편집을 턴 사이에 남긴다.
+| FX-D6(물결 2의 첫머리) | 2 | FX-PLAN 요청 1: 판단 D-6이 핵심 gate 밖의 G 차선 시험을 깬다. 예: `crates/hbs_view_steps/tests/steps/moves.rs`의 `leaving_a_loop_reports_reparented_comment_and_reindented_old_lines`. FX-PLAN을 병합한 트리의 전체 gate가 깨진 시험을 모두 드러낸다. 그 입력과 기대를 D-6에 맞게 고친다 |
+| FX-CLI2에 더함 | 2 | FX-PLAN 요청 2: `hbs check`가 `hbs_plan::model_refusals(dut, model)`을 불러, 모델이 쓰는 역할의 잘못을 정적 검사에서 보인다(FR-VER-4) |
+| 보류 | - | FX-PLAN 요청 3(모델 파일의 위치를 거절에 싣기, `hbs_bench`의 계약 변경), 요청 4(`import`의 큰따옴표를 전용 종류로). 지금의 `line-invalid` 둘째 문장으로 충분하다 |
