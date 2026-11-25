@@ -123,17 +123,19 @@ enum Found {
     Valued(Valued),
 }
 
-/// The items of an armed line that came before its window opened, at the latest instant they
-/// came at (the window's start is not known before the action is answered).
+/// The items of an armed line that came before its window opened (the end of the window is not
+/// known before the action is answered), held against a window that starts at `at`.
 ///
-/// The engine clock never goes back, and an answer starts at or after it (section 4.2): an
-/// item handed over before the window opens came at or before the window's start `js`. So
-/// only the items that came exactly at `js` can lie inside the window or across its start;
-/// every item that came earlier is before the window. The items of the latest instant are held
-/// against a window that starts then: the count of those inside, and what the first deciding
-/// one decided. When the window opens at that instant, they count; when it opens later, they
-/// were before it. The decision of such an item is written when the window opens: its verdict
-/// line names the window, which is not known before.
+/// The engine clock never goes back, and an answer starts at or after it (section 4.2). Before
+/// the action is sent, an item came at or before the window's start `js`: only the items that
+/// came exactly at `js` can lie inside the window or across its start, so the items of the
+/// latest instant are held against a window that starts then. Once the action of a window
+/// without a delay is sent, `js` is known (the send instant `s`): every item that comes before
+/// the answer is held against `[s, …]`, and it counts (design 6.5 "응답과 경주하는 사건도 세고",
+/// FR judgment D-2; on a simulated run the send and the answer are one instant). When the window
+/// opens at `at`, the items count: the count of those inside, and what the first deciding one
+/// decided; when it opens later, they were before it. The decision of such an item is written
+/// when the window opens: its verdict line names the window, which is not known before.
 #[derive(Clone, Debug)]
 struct Early {
     at: Nanos,
@@ -174,6 +176,10 @@ pub(crate) struct EventLine {
     notes: Vec<VerdictNote>,
     /// Where the line stands: (window, entry) of its node, or (0, its index) for a watch.
     pub(crate) place: (usize, usize),
+    /// The line's window has no delay, so `js` is the send instant of its action.
+    from_send: bool,
+    /// `js`, once the action of a window without a delay was sent (FR judgment D-2).
+    known_start: Option<Nanos>,
     /// A value of the line that holds none (X3): the line is judged by that when it opens.
     pub(crate) unfilled: Option<Unfilled>,
     /// Its subscription, an index into the run's subscriptions.
@@ -238,6 +244,8 @@ impl EventLine {
             slot,
             notes,
             place,
+            from_send: false,
+            known_start: None,
             unfilled: None,
             stream: None,
             span: None,
@@ -254,6 +262,27 @@ impl EventLine {
     pub(crate) fn unfilled(mut self, why: Unfilled) -> EventLine {
         self.unfilled = Some(why);
         self
+    }
+
+    /// A line of a window without a delay: its `js` is the send instant of the action the
+    /// window is attached to (`[s, d + T]`).
+    pub(crate) fn counted_from_send(mut self) -> EventLine {
+        self.from_send = true;
+        self
+    }
+
+    /// The action the line's window is attached to was sent at `s`: for a window without a
+    /// delay, `js` is known from now on, and every item that comes before the answer is held
+    /// against `[s, …]` (FR judgment D-2). The items held before came earlier than `s`, or at
+    /// `s` (on a simulated run): only those of `s` stay.
+    pub(crate) fn sent(&mut self, s: Nanos) {
+        if !self.from_send || self.decided {
+            return;
+        }
+        self.known_start = Some(s);
+        if self.early.as_ref().is_some_and(|early| early.at < s) {
+            self.early = None;
+        }
     }
 
     pub(crate) fn decided(&self) -> bool {
@@ -421,15 +450,19 @@ impl EventLine {
                 Some(self.outcome(found, at))
             }
             None => {
+                // Held against a window that starts at the send instant of its action when that
+                // is known (D-2), else at the instant the item came, and that is not over before
+                // the answer.
+                let start = self.known_start.unwrap_or(at);
                 let early = self.early.get_or_insert(Early {
-                    at,
+                    at: start,
                     samples: 0,
                     found: None,
                 });
-                if early.at < at {
+                if early.at < start {
                     // The items of the earlier instant came before the window.
                     *early = Early {
-                        at,
+                        at: start,
                         samples: 0,
                         found: None,
                     };
@@ -438,9 +471,8 @@ impl EventLine {
                     return None;
                 }
                 let mut samples = early.samples;
-                // Held against a window that starts now and is not over before the answer.
                 let span = Span {
-                    start: at,
+                    start,
                     end: OPEN_END,
                 };
                 let found = self.found(span, evidence, item, &mut samples, watermark);

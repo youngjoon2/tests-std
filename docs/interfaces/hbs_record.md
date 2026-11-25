@@ -1037,7 +1037,7 @@ registry sha256:e4e0192f7e8175625f42a9ecdaac7780a71bc9af95810ec669d98513918961d3
 2. (닫힘) `hbs_engine.md` 16.11절의 "조건의 묶음"이 기본값을 채우는 규칙을 적는다(행 r3, 16.5절의 읽기 12).
 3. (닫힘) `through_raw`와 19.2절의 멤버는 `hbs_wire.md`의 8절(쓰지 않는 멤버의 목록)과 20.4절(대화록과 기록의 대응)에 섰다(행 r3). 새 기록 키 `through_raw`, `profile`, `safe_order`, `file`이 `tools/policy/wire-fields.txt`나 `wire-keys.txt`의 이름인지(묶음 B와 기록 B부의 "distinctive names")는 그 파일의 주인이 정한다(주도 세션에 요청했다). 주도 세션이 넷을 `wire-keys.txt`에 더했다(꾸러미 S2-C 결정 40절, 커밋 `1220610`).
 4. 메시지 수준의 모르는 멤버 자신(이름과 값)은 기록에 남지 않는다: `event` 줄은 항목의 원문과 워터마크만 지닌다. C10은 그것을 남길지 말하지 않았고, 꾸러미 S2-C 결정 40절의 6이 정했다: 2단계에는 닿지 않는다(묶음 B를 말하는 것은 `hbs-sim.exe`뿐이고 그런 멤버를 보내지 않는다). 묶음 B 동결의 이름 붙인 한계 3이고, 닫는 것은 3단계 어댑터 계약이다. 바깥 팩 드라이버가 돌기 전에 닫는다(`hbs_wire.md` 14.1절).
-5. 판정 줄이 없는 노드(`wait $d`, `repeat $n`)가 그 값 때문에 오류일 때 그 원인을 적는 줄이 없다: 기록에는 그 값을 채운 `let` 줄과 흐름 `stopped_on_error`만 남는다(`hbs_engine.md` 16.11절의 "인자가 아닌 자리의 실행 때 값", 16.26절의 요청 2, 16.31절의 요청 1). 2단계의 한계다(꾸러미 S2-C 결정 49절의 2). 묶음 B 동결의 이름 붙인 한계 9이고, 닫는 것은 3단계 기록 계약이다(arch-3과 함께, `hbs_wire.md` 14.1절).
+5. (닫힘, FX-ENG2: `node_error` 줄. 기록 판 2 절 뒤의 FX-ENG2 절) 판정 줄이 없는 노드(`wait $d`, `repeat $n`)가 그 값 때문에 오류일 때 그 원인을 적는 줄이 없다: 기록에는 그 값을 채운 `let` 줄과 흐름 `stopped_on_error`만 남는다(`hbs_engine.md` 16.11절의 "인자가 아닌 자리의 실행 때 값", 16.26절의 요청 2, 16.31절의 요청 1). 2단계의 한계다(꾸러미 S2-C 결정 49절의 2). 묶음 B 동결의 이름 붙인 한계 9이고, 닫는 것은 3단계 기록 계약이다(arch-3과 함께, `hbs_wire.md` 14.1절).
 
 ### 19.5 표에 없는 기호의 단위 값 (꾸러미 S2-C 결정 42절의 2, 구현 꾸러미 S2-N12)
 
@@ -1084,7 +1084,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |
 | ControlLost | ControlLostEvent: reason, step?, engine_release?, at, clock | EOF/심장박동 만료/출력 실패. step은 중단된 실행 위치다. 본문은 Aborted, 준비는 setup_failed와 Error, 정리는 cleanup_failed로 접고 검사 개수와 판정 줄을 만들지 않는다. 실행 위치가 없으면 step을 적지 않는다. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
 | JournalFailure | JournalFailureEvent: device, detail, at, clock | 통전 기록부를 쓰지 못한 사실. FaultKind::JournalWriteFailed와 구분하여 장비와 원인을 남긴다 |
-| NodeError | NodeErrorEvent: step, phase, cause, value? | 판정 줄 없는 wait/repeat/for_each의 오류. 위치와 기계적 원인 kind, 원문 text, 알고 있는 값만 적는다 |
+| NodeError | NodeErrorEvent: step, phase, cause, value? | 판정 줄 없는 wait/repeat/for_each의 오류. 위치와 기계적 원인 kind, 원문 text, 알고 있는 값만 적는다. 엔진이 쓰는 kind는 `value_unavailable`, `invalid_duration`, `invalid_count`다(기록 판 2 절 뒤의 FX-ENG2 절) |
 
 | 타입 | 철자(순서대로) |
 |---|---|
@@ -1185,17 +1185,35 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 
 1. `stop` 줄은 머리와 꼬리 사이 어디든 선다. `step`이 있으면 열린 테스트나 파일 범위 안의 자리여야 한다. 그 자리는 줄의 자리이거나, 아직 들어가지 않은 `step`·`call`을 열려던 노드면 가장 가까운 열린 범위다(디버그 중단점이 그룹 호출 앞에 멈춘 경우). 같은 자리 규칙을 `control_lost`의 `step`에도 쓴다. 자리가 없으면 `Misplaced`다.
 2. 준비나 본문의 정지는 그 테스트를 끊는다: 그 자리의 범위와 테스트에 `Aborted` 후보를 주고, `TestResult::stopped`에 그 정지의 종류를 둔다(테스트가 열려 있는 동안 준비나 본문에 온 마지막 정지). 파일 준비의 정지는 그 루트에 `Aborted`를 준다. 아무것도 실패하지 않았으므로 준비 실패나 파일 준비 실패를 세우지 않고 검사 수를 늘리지 않는다.
-3. 그 뒤 엔진이 쓰는, 정지 때문에 돌지 않은 판정 줄의 `not_evaluated`(`earlier_error`)는 준비 실패를 세우지 않는다. 아직 들어가지 않은 범위 아래의 그 줄은 실패가 없어도 가장 가까운 열린 상위 범위에 속하고 계획 경로를 지닌다(규칙 8, 판정 42의 꼴). 정리 문맥의 줄에는 넓히지 않는다.
+3. 그 뒤 엔진이 쓰는, 정지 때문에 돌지 않은 판정 줄의 `not_evaluated`는 준비 실패를 세우지 않는다. 아직 들어가지 않은 범위 아래의 그 줄은 실패가 없어도 가장 가까운 열린 상위 범위에 속하고 계획 경로를 지닌다(규칙 8, 판정 42의 꼴). 정리 문맥의 줄에는 넓히지 않는다. 그 줄의 이유는 `stopped`다(FX-ENG2, 아래 「정지의 미평가 이유」). 앞선 실패나 오류가 이미 멈추게 했으면 그 이유(`earlier_failure`, `earlier_error`)다. FX-STOP 때 쓴 `earlier_error`의 기록도 지금처럼 접힌다.
 4. 정리 중의 첫 정지는 아무것도 끊지 않는다(정리는 이어진다). 정리 중의 두 번째 정지는 남은 정리를 건너뛴다: 정리 실패이고 `cleanup_failures`에 종류 `second_stop`으로 남는다. 본문 판정은 그대로다.
 5. `not_run` 줄은 열린 범위 밖에서, 앞에 `stop` 줄이 있을 때만, 테스트의 단계를 지닐 때만 선다. 그 밖은 `Misplaced`다. 접은 결과는 `RunResult::not_run`에 기록 순서로 있다. `RunResult::tests`에는 들어간 테스트만 있다.
 6. `RunResult::stops`는 `stop` 줄을, `RunResult::node_errors`는 `node_error` 줄을 기록 순서로 지닌다(결과 줄이 위치와 원인을 보이도록, FR-GAP-7). 노드 오류의 판정 규칙은 그대로다(20.3절).
 7. 종료 코드: `stop` 줄이 하나라도 있으면 2다(7절 2행). 미완이나 미확인 끝 상태의 4가 먼저다.
 
-**엔진이 쓰는 것**(`hbs_engine.md` FX-STOP 절). 정지를 받아들이면 `stop` 줄. 정지가 끊은 부분은 지금처럼 남은 판정 줄의 미평가와 `stopped_on_error` 흐름. 걷기가 정지로 끝날 때 아직 들어가지 않은 선택 테스트마다 `not_run` 줄(현재 파일의 남은 테스트, 그 뒤 파일의 테스트). `duts`·`needs`로 건너뛰는 테스트는 지금처럼 건너뜀(`enter`와 `leave`)이다. 파일 준비를 정지가 끊으면 그 파일의 테스트는 파일 준비 실패가 아니라 `not_run`이다.
+**엔진이 쓰는 것**(`hbs_engine.md` FX-STOP 절). 정지를 받아들이면 `stop` 줄. 정지가 끊은 부분은 남은 판정 줄의 미평가(`stopped`, FX-ENG2)와 `stopped_on_error` 흐름. 걷기가 정지로 끝날 때 아직 들어가지 않은 선택 테스트마다 `not_run` 줄(현재 파일의 남은 테스트, 그 뒤 파일의 테스트). `duts`·`needs`로 건너뛰는 테스트는 지금처럼 건너뜀(`enter`와 `leave`)이다. 파일 준비를 정지가 끊으면 그 파일의 테스트는 파일 준비 실패가 아니라 `not_run`이다.
 
-**정하지 않은 것.** 정지가 끊은 판정 줄의 이유는 `earlier_error` 그대로다: `hbs_schema::NotEvaluatedReason`에 `stopped`가 없고 그 크레이트는 이 꾸러미 범위 밖이다(보고의 요청). 테스트의 판정과 이유, 돌지 않은 테스트의 `stopped`는 위의 결과 필드가 진다. "안전 상태로"(`SessionControl::Safety`)는 사람의 정지 줄이 아니다.
+**정하지 않은 것.** "안전 상태로"(`SessionControl::Safety`)는 사람의 정지 줄이 아니다. 그것과 제어 상실, 포트 상실로 끝난 실행의 남은 선택 테스트는 아직 `not_run` 줄이 없다(FX-ENG2 보고의 요청: `NotRunReason`에 갈래를 더하면 `hbs_cli`의 결과 줄이 컴파일되지 않는다).
 
 **시험.** `tests/stop/`(접기의 사례, 판 1의 자리 없음, 철자), `hbs_wire`의 `tests/stop_lines/`(손 바이트), `hbs_engine`의 `tests/stage_three/fx_stop.rs`와 `tests/debug/`(엔진이 쓰는 줄), `hbs_cli`의 `src/run.rs` `stop`(명령줄과 재생 상대, 결과 줄과 내보내기), `tests/fx_stop/`(엔진 모드, 실제 시뮬레이터의 디버그 Stop, 잘못된 제어 줄).
+
+### 정지의 미평가 이유와 판정 줄 없는 노드의 오류 (FX-ENG2, FR 판정 96의 D-1, FR-FNA-4)
+
+**철자.** `not_evaluated`의 이유에 `stopped`를 더한다(`hbs_schema::NotEvaluatedReason::Stopped`). 사람의 정지가 끊은 판정 줄이고, 그 앞에 실패도 오류도 없었다. 화면 글은 정지의 것이다: `미평가(정지)` / `Not evaluated (Stop)`.
+
+**접기.** `not_evaluated`(`stopped`) 줄은 이 열린 테스트나 파일 범위의 준비나 본문을 끊은 `stop` 줄 뒤에만 선다. 그 자리는 위 규칙 3과 같다(들어간 범위의 줄은 제자리, 아직 들어가지 않은 범위의 줄은 가장 가까운 열린 범위에 계획 경로로). 값, 증거, 표본이 없고 `unrun`이 없다(정지는 실패한 줄이 아니라서 그것을 막은 줄이 없다). 정리 문맥에는 서지 않는다(첫 정지는 정리를 끊지 않는다). 그 밖은 `Misplaced`다: `stop` 줄이 없는 테스트, 판 1 기록(정지 줄이 설 수 없다), 정리, `unrun`이 있는 줄. 무게가 없고 준비 실패를 세우지 않는다.
+
+**판정 줄 없는 노드의 오류.** `wait`, `repeat`, `for each`가 실행 때의 값 때문에 돌 수 없으면 엔진이 그 노드의 단계로 `node_error` 줄을 쓴다(20.2절 표의 `NodeError`). 원인의 `kind`는 셋이다.
+
+| `phase` | `cause.kind` | `cause.text` | `value` | 때 |
+|---|---|---|---|---|
+| `wait`, `repeat`, `for_each` | `value_unavailable` | `$<이름>` | 없음 | 그 노드가 읽는 이름에 값이 없다: 그 `let`이 오류로 끝났거나 닿지 않았다(X3). `for each`는 값이 없는 첫 이름이다 |
+| `wait` | `invalid_duration` | 없음 | 읽은 값 | 시간이 아닌 값(0보다 작은 시간 등). 깎지 않는다 |
+| `repeat` | `invalid_count` | 없음 | 읽은 값 | 0부터 `MAX_REPEAT`까지의 정수가 아닌 횟수. 0이나 상한으로 바꾸지 않는다 |
+
+판정 줄이 있는 노드는 그 판정 줄이 오류를 진다(지금처럼). `let`이 판정으로 값을 내지 못한 이름(실패)을 읽는 노드는 돌지 않고 줄이 없다: 그 실패가 이미 판정에 있다. 접기는 20.3절대로다: 본문에서는 오류, 준비에서는 준비 실패, 정리에서는 정리 실패(원인의 `kind`). 19.4절의 5(묶음 B 동결의 이름 붙인 한계 9)를 닫는다.
+
+**시험.** `tests/stop/`의 `the_lines_a_stop_cut_are_not_evaluated_stopped_and_only_after_a_stop`. `hbs_engine`의 `tests/stage_three/fx_stop.rs`(정지가 끊은 들어가지 않은 step의 줄이 `stopped`), `tests/stage_two/fx_eng2.rs`의 `a_node_without_a_judging_line_writes_its_error`와 `tests/stage_two/slots.rs`의 `a_time_a_let_read_below_zero_is_the_nodes_error`.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

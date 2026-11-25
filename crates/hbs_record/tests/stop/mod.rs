@@ -344,3 +344,81 @@ fn a_stop_at_a_call_not_entered_yet_stands_in_its_open_scope() {
     assert_eq!(result.tests[0].verdict, Verdict::Aborted);
     assert_eq!(result.tests[0].stopped, Some(StopKind::Stop));
 }
+
+const STOPPED: Verdict = Verdict::NotEvaluated(NotEvaluatedReason::Stopped);
+
+/// FX-ENG2 (FX-STOP request 1, FR judgment D-1): the lines a person's stop cut are not
+/// evaluated with the reason `stopped`, in the setup and in the body, in scopes entered and not
+/// yet entered; they fail no setup and the test is aborted by the stop. The reason has no place
+/// without a stop before it in its test, in a record of version 1, in a teardown (a first stop
+/// cuts no cleanup), or with a line that blocked it (a stop is no failed line). Catches: a fold
+/// that refuses the reason after a stop (the record the engine writes since FX-ENG2), and one
+/// that takes it where no stop cut anything.
+#[test]
+fn the_lines_a_stop_cut_are_not_evaluated_stopped_and_only_after_a_stop() {
+    let result = folded(vec![
+        enter(1),
+        stop(StopKind::Stop, Some(in_setup(1, 1))),
+        judged(in_setup(1, 2), STOPPED),
+        judged(in_body(1, 4), STOPPED),
+        judged(step_scope(6), STOPPED),
+        leave(1, Flow::StoppedOnError),
+    ]);
+    let test = &result.tests[0];
+    assert_eq!(test.verdict, Verdict::Aborted);
+    assert!(!test.setup_failed);
+    assert_eq!(
+        test.lines
+            .iter()
+            .map(|line| line.verdict)
+            .collect::<Vec<_>>(),
+        [STOPPED, STOPPED, STOPPED]
+    );
+    let blocked = EventBody::Verdict(hbs_record::VerdictEvent {
+        unrun: Some(hbs_record::UnrunPlan {
+            planned_step: step_scope(6),
+            blocked_by: in_setup(1, 1),
+        }),
+        ..match judged(test_step(1), STOPPED) {
+            EventBody::Verdict(verdict) => verdict,
+            other => panic!("{other:?}"),
+        }
+    });
+    let misplaced = [
+        // No stop before it.
+        (
+            RECORD_VERSION,
+            vec![enter(1), judged(in_body(1, 4), STOPPED)],
+            2,
+        ),
+        // Version 1 holds no stop.
+        (1, vec![enter(1), judged(in_body(1, 4), STOPPED)], 2),
+        // A teardown a first stop does not cut.
+        (
+            RECORD_VERSION,
+            vec![
+                enter(1),
+                stop(StopKind::Stop, Some(in_body(1, 1))),
+                judged(in_teardown(1, 3), STOPPED),
+            ],
+            3,
+        ),
+        // A line that blocked it.
+        (
+            RECORD_VERSION,
+            vec![
+                enter(1),
+                stop(StopKind::Stop, Some(in_setup(1, 1))),
+                blocked,
+            ],
+            3,
+        ),
+    ];
+    for (version, lines, n) in misplaced {
+        assert_eq!(
+            fold(&record_of(version, lines)),
+            Err(FoldError::Misplaced { n }),
+            "version {version}"
+        );
+    }
+}

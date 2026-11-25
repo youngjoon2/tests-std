@@ -834,7 +834,9 @@ impl<'a> Binder<'a> {
         )
     }
 
-    /// A `let` line in a window: like [`Binder::let_line`], and an event may be read there.
+    /// A `let` line in a window: like [`Binder::let_line`], and an event may be read there. It
+    /// takes the first value inside the window, so its source is read over time
+    /// ([`Binder::sampled`]).
     pub(crate) fn window_let(
         &mut self,
         ctx: &Ctx,
@@ -847,6 +849,9 @@ impl<'a> Binder<'a> {
             return None;
         }
         let bound = self.source(ctx, source, node.range)?;
+        if !self.sampled(ctx, &bound) {
+            return None;
+        }
         let slot = self.new_slot(
             ctx,
             node,

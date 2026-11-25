@@ -157,6 +157,7 @@ fn reasons_have_their_spellings() {
     let not_evaluated = [
         (NotEvaluatedReason::EarlierFailure, "earlier_failure"),
         (NotEvaluatedReason::EarlierError, "earlier_error"),
+        (NotEvaluatedReason::Stopped, "stopped"),
     ];
     for (label, spelling) in not_evaluated {
         assert_eq!(label.as_str(), spelling);
@@ -183,7 +184,7 @@ fn reasons_have_their_spellings() {
 }
 
 /// Every verdict with its word and the spelling of its reason.
-fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 15] {
+fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 16] {
     [
         (Verdict::Pass, VerdictKind::Pass, None),
         (Verdict::Fail, VerdictKind::Fail, None),
@@ -226,6 +227,11 @@ fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 15] {
             Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
             VerdictKind::NotEvaluated,
             Some("earlier_error"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::Stopped),
+            VerdictKind::NotEvaluated,
+            Some("stopped"),
         ),
         (Verdict::Error, VerdictKind::Error, None),
         (
@@ -305,13 +311,13 @@ fn a_word_that_carries_no_reason_is_no_verdict_with_one() {
 
 #[test]
 fn a_verdict_is_a_key_with_its_reason_and_a_copy_is_the_same_verdict() {
-    // Fifteen verdicts, fifteen keys: two reasons of one word are two keys, so a hash or an
+    // Sixteen verdicts, sixteen keys: two reasons of one word are two keys, so a hash or an
     // equality that looked at the word alone would merge them.
     let keys: HashSet<Verdict> = verdicts()
         .into_iter()
         .map(|(verdict, _, _)| verdict)
         .collect();
-    assert_eq!(keys.len(), 15);
+    assert_eq!(keys.len(), 16);
     for (verdict, _, _) in verdicts() {
         let copy = verdict;
         assert_eq!(copy, verdict);

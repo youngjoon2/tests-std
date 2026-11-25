@@ -3,6 +3,7 @@
 
 use hbs_bench::fixtures::{dut_ecu_a, dut_ecu_b};
 use hbs_bench::{DutProfile, Rail};
+use hbs_catalog::fixtures::parts_two_dimensions;
 use hbs_catalog::fixtures::std_registry;
 use hbs_catalog::{
     CodeDeclaration, CodeOutput, DeviceType, ManifestPart, PackPart, PackPlace, PackState, PinFit,
@@ -346,8 +347,9 @@ fn a_declared_default_of_a_limit_bound_argument_is_held_against_the_limit() {
 }
 
 /// A pack with the code commands `acme.poke@1` (it stimulates, it gives nothing) and
-/// `acme.sample@1` (a level in volts).
-fn code_registry() -> Registry {
+/// `acme.sample@1` (a level in volts), beside the pack `alpha` of `alpha.fan@1` (a level
+/// `speed` in `rpm` to observe, [`with_fan`]).
+pub(super) fn code_registry() -> Registry {
     let token = |text: &str| Spanned {
         value: text.to_owned(),
         range: ByteRange {
@@ -396,9 +398,12 @@ fn code_registry() -> Registry {
         groups: Vec::new(),
         problems: Vec::new(),
     };
+    let Some(alpha) = parts_two_dimensions().packs.into_iter().next() else {
+        panic!("the fixture has the pack alpha");
+    };
     Registry::build(
         RegistryParts {
-            packs: vec![pack],
+            packs: vec![alpha, pack],
             vendor: Vec::new(),
             type_pins: Vec::new(),
             unmatched_pins: Vec::new(),
@@ -409,28 +414,41 @@ fn code_registry() -> Registry {
     )
 }
 
+/// `profile` with a role `fan` of the type `alpha.fan` (no limit, no rail).
+pub(super) fn with_fan(mut profile: DutProfile) -> DutProfile {
+    profile.roles.push(hbs_bench::fixtures::role(
+        name("fan"),
+        type_name("alpha.fan"),
+        Vec::new(),
+    ));
+    profile
+}
+
 /// FR-FNA-17 (design 6.7, section 3.6): a code command declares no confirming reading, so a
 /// `never` in a window under its `call` line, or under a call of a group that calls it, gets
 /// the flag and the warning `stimulus-unconfirmed`. Before, the code call was taken for a line
 /// with nothing unconfirmed and the absence passed without the note.
 /// Catches: the flag missing under a code call or under the group that makes it.
+///
+/// FX-ENG2 (FR judgment D-4): the `never` reads a level of a role. A window line over a `call`,
+/// which this test read before, is `source-not-sampled` now.
 #[test]
 fn a_never_after_a_code_command_is_stimulus_unconfirmed() {
     let file = written(
-        "group twice\n  call acme.poke\ntest T\n  call acme.poke\n    within 0 s .. 1 s\n      never call acme.sample in 1 V .. 2 V\n  call twice\n    within 0 s .. 1 s\n      never call acme.sample in 1 V .. 2 V\n",
+        "uses alpha.fan fan\ngroup twice\n  call acme.poke\ntest T\n  call acme.poke\n    within 0 s .. 1 s\n      never fan.speed in 1 rpm .. 2 rpm\n  call twice\n    within 0 s .. 1 s\n      never fan.speed in 1 rpm .. 2 rpm\n",
         '1',
     );
     let declarations = Declarations {
         registry: code_registry(),
-        run: dut_ecu_a(),
+        run: with_fan(dut_ecu_a()),
         listed: Vec::new(),
     };
     let plan = declarations.build(&[file.source()], &[]);
     assert_eq!(
         binding_of(&plan, &file.document),
         [
-            at(6, "never", "stimulus-unconfirmed"),
-            at(9, "never", "stimulus-unconfirmed")
+            at(7, "never", "stimulus-unconfirmed"),
+            at(10, "never", "stimulus-unconfirmed")
         ]
     );
     for node in &plan.tests()[0].body {

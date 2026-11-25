@@ -117,7 +117,7 @@ pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadbac
 pub enum Source { Simulated, Bench }                                        // + Copy, Hash
 pub enum ClockName { Engine, Adapter, Device, Virtual }                     // + Copy, Hash
 #[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }   // + Copy, Hash
-#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError }   // + Copy, Hash
+#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError, Stopped }   // + Copy, Hash. Stopped: FX-ENG2
 #[non_exhaustive] pub enum SkipReason { NotApplicable, FeatureMissing }      // + Copy, Hash
 pub enum Verdict { Pass, Fail, Inconclusive(InconclusiveReason), NotEvaluated(NotEvaluatedReason), Error, Skipped(SkipReason), Aborted, NoVerdict }   // + Copy, Hash
 pub enum VerdictKind { Pass, Fail, Inconclusive, NotEvaluated, Error, Skipped, Aborted, NoVerdict }   // + Copy
@@ -531,7 +531,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `ClockName` | `Engine` `engine`, `Adapter` `adapter`, `Device` `device`, `Virtual` `virtual` |
 | `VerdictKind` | `Pass` `pass`, `Fail` `fail`, `Inconclusive` `inconclusive`, `NotEvaluated` `not_evaluated`, `Error` `error`, `Skipped` `skipped`, `Aborted` `aborted`, `NoVerdict` `no_verdict` |
 | `InconclusiveReason` | `PausedInWindow` `paused_in_window`, `NoSample` `no_sample`, `EdgeStraddle` `edge_straddle`, `ObservationGap` `observation_gap`, `TooFewSamples` `too_few_samples`, `WeakOrigin` `weak_origin` |
-| `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error` |
+| `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error`, `Stopped` `stopped`(FX-ENG2: 사람의 정지가 끊은 판정 줄, 기록 판 2에만 선다. `hbs_record.md`의 기록 판 2 절) |
 | `SkipReason` | `NotApplicable` `not_applicable`, `FeatureMissing` `feature_missing` |
 | `Severity` | `Error` `error`, `Warning` `warning`, `Unresolved` `unresolved`, `Hint` `hint` |
 | `Layer` | `Syntax` `syntax`, `Structure` `structure`, `Binding` `binding` |

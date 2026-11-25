@@ -101,7 +101,9 @@ impl Use<'_> {
 
 /// The fit of `plan`. First the forms: `UnexpectedInput` for a plan that holds a form this
 /// version does not know (it names no role). Then the fit: `ContextMismatch` for the role of the
-/// first line that observes an event reading where the design does not let it, then for the
+/// first line that observes an event reading where the design does not let it,
+/// `UnexpectedInput` for a plan whose line that reads over time reads a `$name` or a `call`
+/// (FR judgment D-4), then `ContextMismatch` for the
 /// first role, in plan order, with a problem, then for the first line, in plan order, that
 /// names a role the plan does not bind, then for the first `[identify]` condition that does not
 /// bind. Last what this engine does not run: `Unsupported` for the first role, in plan order,
@@ -130,6 +132,11 @@ pub(crate) fn fit(
     }
     if let Some(role) = misplaced_event(plan) {
         return Err(mismatch(role));
+    }
+    if unsampled(plan) {
+        return Err(crate::run::unexpected(
+            "a line that reads its source over time reads a $name or a call (FR judgment D-4)",
+        ));
     }
     let mut roles = Vec::new();
     for role in plan.roles() {
@@ -485,6 +492,65 @@ fn misplaced_event(plan: &Plan) -> Option<&Name> {
                     })
             })
             .or_else(|| misplaced_in_nodes(&scope.teardown))
+    })
+}
+
+/// Whether a source is no reading of a role: a `$name` or a `call`.
+fn not_read(source: &ObservedSource) -> bool {
+    !matches!(source, ObservedSource::Reading(_))
+}
+
+/// Whether a line of `windows` reads a `$name` or a `call`.
+fn unsampled_in_windows(windows: &[PlanWindow]) -> bool {
+    windows
+        .iter()
+        .flat_map(|window| &window.entries)
+        .any(|entry| match entry {
+            WindowEntry::Observer(observer) => not_read(&observer.observation.source),
+            WindowEntry::Let(planned) => not_read(&planned.reading),
+        })
+}
+
+/// Whether a line of `nodes` that reads its source over time (a window line, a `wait until`)
+/// reads a `$name` or a `call`.
+fn unsampled_in_nodes(nodes: &[PlanNode]) -> bool {
+    nodes.iter().any(|node| match &node.kind {
+        PlanNodeKind::Invoke(invoke) => unsampled_in_windows(&invoke.windows),
+        PlanNodeKind::WaitUntil { observation, .. } => not_read(&observation.source),
+        PlanNodeKind::Window(window) => unsampled_in_windows(std::slice::from_ref(window)),
+        PlanNodeKind::Start(start) => unsampled_in_windows(&start.windows),
+        PlanNodeKind::Call(call) => {
+            unsampled_in_nodes(&call.nodes) || unsampled_in_windows(&call.windows)
+        }
+        PlanNodeKind::Step(step) => unsampled_in_nodes(&step.nodes),
+        PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
+            unsampled_in_nodes(nodes)
+        }
+        _ => false,
+    })
+}
+
+/// Whether a line that reads its source over time (a window line, a `wait until`, a `watch`)
+/// reads a `$name` or a `call` (FR judgment D-4). The planner refuses each
+/// (`source-not-sampled`); a plan that holds one does not fit, and the engine has no path for
+/// it.
+fn unsampled(plan: &Plan) -> bool {
+    plan.scopes().iter().any(|scope| {
+        unsampled_in_nodes(&scope.setup)
+            || unsampled_in_nodes(&scope.teardown)
+            || plan
+                .tests()
+                .get(scope.tests.clone())
+                .unwrap_or(&[])
+                .iter()
+                .any(|test| {
+                    test.watches
+                        .iter()
+                        .any(|watch| not_read(&watch.observation.source))
+                        || unsampled_in_nodes(&test.setup)
+                        || unsampled_in_nodes(&test.body)
+                        || unsampled_in_nodes(&test.teardown)
+                })
     })
 }
 

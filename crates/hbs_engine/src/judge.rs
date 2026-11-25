@@ -98,10 +98,10 @@ impl Judgement {
 }
 
 /// Whether `value` meets `test`. Quantities are compared by number with `Quantity::compare`,
-/// which converts the unit, and integers by number, both by order and equality; a range holds
-/// both its ends; a tolerance holds the ends `hbs_schema::Tolerance` gives. Words and truth
-/// values are only equal or not. A text contains a text or matches a pattern of `*` and `?`
-/// anchored at both ends (design 6.4).
+/// which converts the unit, integers and addresses by number, all by order and equality; a
+/// range holds both its ends; a tolerance holds the ends `hbs_schema::Tolerance` gives. Words
+/// and truth values are only equal or not. A text contains a text or matches a pattern of `*`
+/// and `?` anchored at both ends, and bytes contain a run of bytes (design 6.4).
 pub(crate) fn holds(test: &Test, value: &Value) -> Holds {
     match test {
         Test::Compare { op, value: operand } => compare(*op, value, operand),
@@ -133,6 +133,11 @@ pub(crate) fn holds(test: &Test, value: &Value) -> Holds {
         }
         Test::Contains(operand) => match (value, operand) {
             (Value::Text(text), Value::Text(part)) => answer(text.contains(part.as_str())),
+            // Bytes contain bytes when the operand is a run of them in order (design 6.4, FR
+            // judgment D-5); every run of bytes contains the empty one.
+            (Value::Bytes(bytes), Value::Bytes(part)) => answer(
+                part.is_empty() || bytes.windows(part.len()).any(|run| run == part.as_slice()),
+            ),
             _ => Holds::Incomparable,
         },
         Test::Matches(operand) => match (value, operand) {
@@ -180,11 +185,13 @@ fn compare(op: CompareOp, value: &Value, operand: &Value) -> Holds {
 }
 
 /// The order of `value` against `operand` when both have one: two quantities of one dimension
-/// (`Quantity::compare`), or two integers. `None` for every other pair.
+/// (`Quantity::compare`), two integers, or two addresses by their number (FR judgment D-5).
+/// `None` for every other pair.
 fn order(value: &Value, operand: &Value) -> Option<Ordering> {
     match (value, operand) {
         (Value::Quantity(value), Value::Quantity(operand)) => value.compare(operand).ok(),
         (Value::Int(value), Value::Int(operand)) => Some(value.cmp(operand)),
+        (Value::Address(value), Value::Address(operand)) => Some(value.cmp(operand)),
         _ => None,
     }
 }
@@ -316,8 +323,12 @@ impl Span {
 /// How a polled line judges its samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// `expect` in a window, and a `wait until` (whose first holding sample proceeds).
+    /// `expect` in a window: the first holding sample inside passes.
     Expect,
+    /// `wait until`: the first holding sample inside proceeds; the timeout is a fail (design
+    /// 6.6, FR judgment D-2), whatever the coverage and the weak samples (D-3: they only do not
+    /// end the wait).
+    Until,
     /// `expect C for D` (L2), with `D` in ns.
     Hold(u64),
     /// `always`, `watch always`.
@@ -362,6 +373,18 @@ struct HoldRun {
 /// the arming instant of a watch, the start of a `wait until`), then every poll period `p`
 /// before `je`, and `je`. A sample is the read asked at one of them; its interval is the
 /// exchange interval of the read.
+///
+/// Times are not points on a bench or in a rehearsal (FR judgment D-2): a read is asked when
+/// the host reports the instant reached, later than the instant, and answered later still. So
+/// the rules hold for any interval, and the points of a simulated run are the special case:
+///
+/// - A sample is evidence for a verdict only when its interval lies inside `[js, je]`; one
+///   asked at or before `je` and answered after it lies across the end.
+/// - A sample asked at or after `je` shows that the time passed the end of the window (the
+///   watermark of a polled line): with every distance between asks no longer than the poll
+///   period, from `js` to the first ask and from the last ask before `je` to `je`, the coverage
+///   is complete. On a simulated run that sample is the one asked exactly at `je`.
+/// - The line ends with the first sample asked at or after `je`.
 #[derive(Clone, Debug)]
 pub(crate) struct Line {
     kind: Kind,
@@ -375,16 +398,26 @@ pub(crate) struct Line {
     first_ask: Nanos,
     last_ask: Nanos,
     last_answer: Nanos,
-    /// The longest distance from `js` to the first ask and between two asks.
+    /// The longest distance from `js` to the first ask, between two asks, and from the last ask
+    /// before `je` to `je`.
     gap: u64,
     /// No distance so far is longer than the poll period.
     covered: bool,
-    /// A sample was asked exactly at `je`.
-    asked_at_end: bool,
-    /// An `always` (or `never`) sample that met the line lies across `je`.
-    straddled: bool,
+    /// A sample was asked at or after `je`: the time passed the end of the window.
+    reached_end: bool,
+    /// The samples whose interval lies inside `[js, je]`: their number, the first ask, the
+    /// last answer, the last value and the lowest origin (the evidence of a pass that rests on
+    /// all of them: `always`, `never`).
+    inside: u32,
+    inside_first: Nanos,
+    inside_last: Nanos,
+    inside_value: Option<Value>,
+    inside_lowest: Option<Origin>,
+    /// The origin of the last sample inside that was neither true nor false (a weak origin, a
+    /// "not known" word, an operand on a weak ground): it did not end an `expect` or a `wait
+    /// until` (FR judgment D-3).
+    weak: Option<Origin>,
     last: Option<(Value, Origin)>,
-    lowest: Option<Origin>,
     run: Option<HoldRun>,
     /// A `for D` run of one sample inside the window spanned `D`: one sample is no pass (L2,
     /// design 6.5 "그 길이를 덮는 표본이 둘 이상").
@@ -407,10 +440,14 @@ impl Line {
             last_answer: first,
             gap: 0,
             covered: true,
-            asked_at_end: false,
-            straddled: false,
+            reached_end: false,
+            inside: 0,
+            inside_first: first,
+            inside_last: first,
+            inside_value: None,
+            inside_lowest: None,
+            weak: None,
             last: None,
-            lowest: None,
             run: None,
             lone: false,
             notes: Vec::new(),
@@ -449,12 +486,12 @@ impl Line {
     }
 
     /// Ends an open-ended line (a watch) at `end`: the instant `end` is its last sample
-    /// instant, unless a sample was already asked exactly then. Gives the judgement when no
-    /// sample is left to read.
+    /// instant, unless a sample was already asked then. Gives the judgement when no sample is
+    /// left to read.
     pub(crate) fn close(&mut self, end: Nanos) -> Option<Judgement> {
         self.span.end = end;
-        if self.count > 0 && self.last_ask == end {
-            self.asked_at_end = true;
+        if self.count > 0 && self.last_ask >= end {
+            self.reached_end = true;
             self.next = None;
             return Some(self.at_end());
         }
@@ -480,6 +517,10 @@ impl Line {
     ) -> Sampled {
         let span = self.span;
         self.next = following(instant, span.end, self.period);
+        if at.start >= span.end {
+            // The time passed the end of the window: this is the line's last sample.
+            self.next = None;
+        }
         let Some(seen) = field(reply, against.field) else {
             return Sampled::Judged(self.judged(self.received(), None, Verdict::Error));
         };
@@ -510,6 +551,16 @@ impl Line {
         };
         if let Some(origin) = weak {
             self.add(at, seen);
+            if matches!(self.kind, Kind::Expect | Kind::Until | Kind::Hold(_)) {
+                // A weak sample is neither true nor false: it does not end an `expect` or a
+                // `wait until`, and it breaks a run of `for D` (FR judgment D-3).
+                if inside || straddles {
+                    self.weak = Some(origin);
+                }
+                self.run = None;
+                return self.after();
+            }
+            // `always` and `never` can no longer pass: the line is inconclusive there.
             let verdict = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
             let mut judged = self.judged(self.received(), None, verdict);
             judged.origin = Some(origin);
@@ -528,10 +579,10 @@ impl Line {
         let here = (interval(at), seen.value.clone(), seen.origin);
         let straddle = Verdict::Inconclusive(InconclusiveReason::EdgeStraddle);
         match (self.kind, met) {
-            (Kind::Expect, true) if inside => {
+            (Kind::Expect | Kind::Until, true) if inside => {
                 return Sampled::Judged(self.judged_by(here, Verdict::Pass));
             }
-            (Kind::Expect, true) if straddles => {
+            (Kind::Expect | Kind::Until, true) if straddles => {
                 return Sampled::Judged(self.judged(self.received(), None, straddle));
             }
             (Kind::Always, false) | (Kind::Never, true) if inside => {
@@ -540,7 +591,9 @@ impl Line {
             (Kind::Always, false) | (Kind::Never, true) if straddles => {
                 return Sampled::Judged(self.judged(self.received(), None, straddle));
             }
-            (Kind::Always, true) | (Kind::Never, false) if straddles => self.straddled = true,
+            // A sample that met an `always` or a `never` and does not lie inside the window is
+            // no evidence for its pass, and no evidence against it: the pass rests on the
+            // samples inside.
             (Kind::Hold(length), true) => {
                 let joins = self.run.is_some()
                     && had > 0
@@ -589,22 +642,28 @@ impl Line {
         Sampled::Open
     }
 
-    /// The line after its sample of `je`, still open.
+    /// The line after its last sample (the first one asked at or after `je`), still open.
     ///
-    /// `expect` and `let`: a fail when the coverage is complete, else inconclusive
-    /// (observation gap). `for D`: inconclusive (observation gap) when the coverage is not
-    /// complete, inconclusive (too few samples) when a run of one sample spanned `D` or the run
-    /// that reaches `je` is one sample and `D` is shorter than the poll period, else a fail.
-    /// `always` and `never`: inconclusive when the coverage is not complete (observation gap,
-    /// before everything else) or when a sample that met the line lies across `je` (it is no
-    /// evidence for a pass); then a pass with two samples or more, else inconclusive (too few
-    /// samples).
+    /// `wait until`: a fail (the timeout, design 6.6, FR judgment D-2). `expect` and `let`:
+    /// inconclusive (observation gap) when the coverage is not complete, inconclusive (no
+    /// sample) when no sample lies inside the window, inconclusive (weak evidence) when a sample
+    /// inside was neither true nor false (`expect` only, D-3), else a fail. `for D`: the same
+    /// gap, then inconclusive (too few samples) when a run of one sample spanned `D` or the run
+    /// that reaches `je` is one sample and `D` is shorter than the poll period, then no sample
+    /// and weak evidence, else a fail. `always` and `never`: inconclusive when the coverage is
+    /// not complete (observation gap, before everything else), then a pass with two samples or
+    /// more inside the window, else inconclusive (too few samples).
     fn at_end(&mut self) -> Judgement {
-        let covered = self.covered && self.asked_at_end;
+        let covered = self.covered && self.reached_end;
+        let weak = self.weak.map(|_| InconclusiveReason::WeakOrigin);
+        let none_inside = (self.inside == 0).then_some(InconclusiveReason::NoSample);
         let reason = match self.kind {
-            Kind::Expect | Kind::Let if covered => None,
-            Kind::Expect | Kind::Let => Some(InconclusiveReason::ObservationGap),
-            Kind::Hold(_) if !covered => Some(InconclusiveReason::ObservationGap),
+            Kind::Until => None,
+            Kind::Expect | Kind::Let | Kind::Hold(_) if !covered => {
+                Some(InconclusiveReason::ObservationGap)
+            }
+            Kind::Let => none_inside,
+            Kind::Expect => none_inside.or(weak),
             Kind::Hold(_) if self.lone => Some(InconclusiveReason::TooFewSamples),
             Kind::Hold(length) => match self.run {
                 Some(run)
@@ -614,54 +673,80 @@ impl Line {
                 {
                     Some(InconclusiveReason::TooFewSamples)
                 }
-                _ => None,
+                _ => none_inside.or(weak),
             },
             Kind::Always | Kind::Never if !covered => Some(InconclusiveReason::ObservationGap),
-            Kind::Always | Kind::Never if self.straddled => Some(InconclusiveReason::EdgeStraddle),
-            Kind::Always | Kind::Never if self.count < 2 => Some(InconclusiveReason::TooFewSamples),
+            Kind::Always | Kind::Never if self.inside < 2 => {
+                Some(InconclusiveReason::TooFewSamples)
+            }
             Kind::Always | Kind::Never => None,
         };
         if let Some(reason) = reason {
-            return self.judged(self.received(), None, Verdict::Inconclusive(reason));
-        }
-        let (verdict, origin) = match self.kind {
-            Kind::Expect | Kind::Hold(_) => {
-                (Verdict::Fail, self.last.as_ref().map(|(_, origin)| *origin))
+            let mut judged = self.judged(self.received(), None, Verdict::Inconclusive(reason));
+            if reason == InconclusiveReason::WeakOrigin {
+                judged.origin = self.weak;
             }
-            Kind::Let => (Verdict::Fail, None),
-            Kind::Always | Kind::Never => (Verdict::Pass, self.lowest),
-        };
-        if self.kind == Kind::Let {
-            return self.judged(None, None, verdict);
+            return judged;
         }
-        let value = self.last.as_ref().map(|(value, _)| value.clone());
-        let mut judged = self.judged(self.received(), value, verdict);
-        judged.origin = origin;
-        judged
+        match self.kind {
+            Kind::Let => self.judged(None, None, Verdict::Fail),
+            Kind::Always | Kind::Never => {
+                // The pass rests on the samples inside the window, and on them only.
+                let evidence = TimeInterval {
+                    earliest: Some(self.inside_first),
+                    latest: self.inside_last,
+                };
+                let value = self.inside_value.clone();
+                let mut judged = self.judged(Some(evidence), value, Verdict::Pass);
+                judged.samples = self.inside;
+                judged.origin = self.inside_lowest;
+                judged
+            }
+            Kind::Expect | Kind::Until | Kind::Hold(_) => {
+                let (value, origin) = match &self.last {
+                    Some((value, origin)) => (Some(value.clone()), Some(*origin)),
+                    None => (None, None),
+                };
+                let mut judged = self.judged(self.received(), value, Verdict::Fail);
+                judged.origin = origin;
+                judged
+            }
+        }
     }
 
-    /// Counts a sample that can be judged.
+    /// Counts a sample that can be judged: its distance from the ask before (from `js` for the
+    /// first, and up to `je` at most: what lies after the end of the window is no gap of it),
+    /// whether the time passed `je`, and, when it lies inside the window, what a pass that rests
+    /// on the samples inside shows.
     fn add(&mut self, at: TimeSpan, seen: &Observed) {
         let from = if self.count == 0 {
             self.span.start
         } else {
             self.last_ask
         };
-        let distance = at.start.0.saturating_sub(from.0);
+        let distance = at.start.min(self.span.end).0.saturating_sub(from.0);
         if self.count == 0 {
             self.first_ask = at.start;
         }
         self.gap = self.gap.max(distance);
         self.covered &= distance <= self.period.0;
-        self.asked_at_end |= at.start == self.span.end;
+        self.reached_end |= at.start >= self.span.end;
         self.last_ask = at.start;
         self.last_answer = at.end;
         self.count = self.count.saturating_add(1);
         self.last = Some((seen.value.clone(), seen.origin));
-        self.lowest = match self.lowest {
-            Some(lowest) if lowest.rank() <= seen.origin.rank() => Some(lowest),
-            _ => Some(seen.origin),
-        };
+        if at.start >= self.span.start && at.end <= self.span.end {
+            if self.inside == 0 {
+                self.inside_first = at.start;
+            }
+            self.inside = self.inside.saturating_add(1);
+            self.inside_last = at.end;
+            self.inside_value = Some(seen.value.clone());
+            self.inside_lowest = match self.inside_lowest {
+                Some(lowest) if lowest.rank() <= seen.origin.rank() => Some(lowest),
+                _ => Some(seen.origin),
+            };
+        }
     }
 
     /// From the start of the first sample to the end of the last. `None` without a sample.

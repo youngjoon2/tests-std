@@ -214,10 +214,10 @@ enum Stop {
     Error,
     /// A `watch` was violated (T2).
     Watch,
-    /// A person's stop (record version 2, FX-STOP). It ends the part as an error does: the
-    /// lines that do not run are not evaluated and the scopes left `stopped_on_error`. But it is
-    /// no failure: a file setup it cut did not fail, and the file's tests are unrun, not
-    /// 파일 준비 실패.
+    /// A person's stop (record version 2, FX-STOP). It ends the part as an error does, the
+    /// scopes left `stopped_on_error`; the lines that do not run are not evaluated with the
+    /// reason `stopped` (FR judgment D-1, FX-ENG2). It is no failure: a file setup it cut did not
+    /// fail, and the file's tests are unrun, not 파일 준비 실패.
     Person,
 }
 
@@ -1074,6 +1074,14 @@ pub(crate) fn step(
             && !section.part.goes_on()
             && !section.frames.is_empty()
         {
+            // What stopped the part before the stop came gives the flow and the reason of the
+            // lines not evaluated (section 5.5): an error a stream message made, then a failure
+            // that waited for the reads of its instant. Only a stop that finds nothing before
+            // it cuts the lines as itself (`not_evaluated(stopped)`, FR judgment D-1).
+            let why = match section.halt.take() {
+                Some(halt) => halt,
+                None => first_stop(section.stopping.take(), why),
+            };
             run_stop(run, cx, section, ctx, why, None, out)?;
         }
         let unrun = person
@@ -2036,7 +2044,14 @@ fn event_lines(
                     (shape, reading, None)
                 }
             };
-            lines.push(event_line(run, cx, shape, reading, test)?);
+            let line = event_line(run, cx, shape, reading, test)?;
+            // Without a delay the window counts from the send instant of its action (design
+            // 6.5); with one, from `d + D`, which is known only with the answer.
+            lines.push(if window.delay.is_none() {
+                line.counted_from_send()
+            } else {
+                line
+            });
         }
     }
     Ok(lines)
@@ -2666,8 +2681,14 @@ fn run_stop(
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
     let part = section.part;
-    let blocked_by = section.setup_failure.take();
+    // A person's stop failed no line of a setup: what it cuts is said under its own place, not
+    // under a line that blocked it.
+    let blocked_by = section
+        .setup_failure
+        .take()
+        .filter(|_| stop != Stop::Person);
     let reason = match (part, stop) {
+        (_, Stop::Person) => NotEvaluatedReason::Stopped,
         (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
             NotEvaluatedReason::EarlierFailure
         }
@@ -3070,7 +3091,19 @@ fn part_step(
             begin(run, cx, section, ctx, node, &iters, handles, out)?;
         }
         Work::Acting(mut action) => match action_step(run, cx, &mut action, ctx.owner, out)? {
-            Progress::Waiting | Progress::Again => top(section)?.work = Work::Acting(action),
+            Progress::Waiting | Progress::Again => {
+                let frame = top(section)?;
+                // The action is sent now: the event lines of its windows without a delay know
+                // their `js`, and an item that races the answer counts (FR judgment D-2).
+                if matches!(action.state, Acting::Sent)
+                    && let Some(arming) = frame.armed.as_deref_mut()
+                {
+                    for line in &mut arming.lines {
+                        line.sent(run.now);
+                    }
+                }
+                frame.work = Work::Acting(action);
+            }
             Progress::Refused => not_done(run, cx, section, ctx, node, &iters, out)?,
             Progress::Mismatch => return Ok(true),
         },
@@ -3400,6 +3433,12 @@ fn unfilled(
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let lines = node_lines(node, iters);
+    // A node without a judging line has no line to err on: its error is a `node_error` line
+    // (`hbs_record.md` events table, FR-FNA-4), so that the test or the cleanup is no pass.
+    let error = match why {
+        Unfilled::Errored if lines.is_empty() => node_error(cx, node, iters, &run.slots)?,
+        _ => None,
+    };
     // The `let` lines of the node do not run either: their names hold no value, for the same
     // reason (X3).
     forget(run, node, why);
@@ -3413,6 +3452,9 @@ fn unfilled(
             for (step, mode) in lines {
                 verdict(out, cx, step, mode, errored());
             }
+            if let Some(error) = error {
+                record(out, EventBody::NodeError(error));
+            }
             if ctx.part.goes_on()
                 || !stop_now(run, cx, section, ctx, Stop::Error, Some(Vec::new()), out)?
             {
@@ -3421,6 +3463,66 @@ fn unfilled(
             Ok(())
         }
     }
+}
+
+/// The `node_error` line of a `wait`, a `repeat` or a `for each` that cannot run (FR-FNA-4,
+/// `hbs_record.md` events table): its own step, its phase, and the mechanical cause with the
+/// value when one is known. A name that holds no value (X3) is `value_unavailable` with the name
+/// and no value; a value outside the place is `invalid_duration` (a `wait` time that is no
+/// duration, such as a negative one) or `invalid_count` (a `repeat` count outside 0 to
+/// `MAX_REPEAT`) with the value as read. Nothing is clipped and nothing is filled in. `None` for
+/// every other node: it has judging lines, or another line says its error.
+fn node_error(
+    cx: &Context,
+    node: &PlanNode,
+    iters: &[Iter],
+    slots: &value::Slots,
+) -> Result<Option<hbs_record::NodeErrorEvent>, EngineError> {
+    let cause = |kind: &str, text: Option<String>| Detail {
+        kind: kind.to_owned(),
+        text,
+    };
+    let unavailable = |value: &PlanValue| -> Result<Detail, EngineError> {
+        let text = match value {
+            PlanValue::Slot(slot) => Some(format!("${}", slot_name(cx, *slot)?.as_str())),
+            _ => None,
+        };
+        Ok(cause("value_unavailable", text))
+    };
+    let (phase, cause, value) = match &node.kind {
+        PlanNodeKind::Wait { duration } => match value::resolve(duration, slots) {
+            Err(_) => (hbs_record::NodePhase::Wait, unavailable(duration)?, None),
+            Ok(resolved) => (
+                hbs_record::NodePhase::Wait,
+                cause("invalid_duration", None),
+                Some(resolved.value),
+            ),
+        },
+        PlanNodeKind::Repeat { count, .. } => match value::resolve(count, slots) {
+            Err(_) => (hbs_record::NodePhase::Repeat, unavailable(count)?, None),
+            Ok(resolved) => (
+                hbs_record::NodePhase::Repeat,
+                cause("invalid_count", None),
+                Some(resolved.value),
+            ),
+        },
+        PlanNodeKind::ForEach { values, .. } => {
+            let Some(missing) = values
+                .iter()
+                .find(|value| value::resolve(value, slots).is_err())
+            else {
+                return Ok(None);
+            };
+            (hbs_record::NodePhase::ForEach, unavailable(missing)?, None)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(hbs_record::NodeErrorEvent {
+        step: rewrite(&node.step, iters),
+        phase,
+        cause,
+        value: value.map(hbs_record::LineValue::Known),
+    }))
 }
 
 /// The slots of the `let` lines of a node: its own, its windows', the nodes inside it.
@@ -3738,7 +3840,7 @@ fn begin(
                 test,
                 weak: weak_origin(weak, &run.slots, &observation.test),
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-                line: Line::new(Kind::Expect, period, span, run.now),
+                line: Line::new(Kind::Until, period, span, run.now),
                 slot: None,
             };
             top(section)?.work = Work::Until(Box::new(polled));
@@ -4221,10 +4323,10 @@ fn open_windows(
                 ),
             };
             let step = rewrite(step, iters);
+            // A window line over a `$name` or a `call` does not fit (FR judgment D-4: the
+            // planner refuses it as `source-not-sampled`, `Engine::new` as unexpected).
             let ObservedSource::Reading(reading) = source else {
-                // A window line over a name the run filled has nothing to sample.
-                verdict(out, cx, step, mode, errored());
-                continue;
+                return Err(lost_place());
             };
             let resolved = match test {
                 Some(test) => value::resolve_test(test, &run.slots)
