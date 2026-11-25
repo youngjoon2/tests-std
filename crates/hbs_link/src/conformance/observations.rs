@@ -56,6 +56,13 @@ pub(super) fn values(
     units: &UnitTable,
 ) -> Result<Vec<(Name, Value)>, String> {
     let body: Invoked = result(message)?;
+    // A device's explicit refusal (a Modbus exception reply, an SLCAN BEL) is named apart.
+    if body.outcome == Known::Known(Outcome::Rejected) {
+        return Err(format!(
+            "the device refused the call (outcome rejected): {}",
+            message.raw()
+        ));
+    }
     if body.outcome != Known::Known(Outcome::Done) || body.values.len() != declaration.fields.len()
     {
         return Err(format!(
@@ -147,6 +154,18 @@ pub(super) fn template(
                 .ok_or_else(|| format!("expected template input {} absent", name.as_str()))?
                 .1;
             let atom = match (value, format) {
+                // The peer's own register spelling of the count (32.3.1), as a token.
+                (
+                    Value::Quantity(value),
+                    ValueFormat::Decimal {
+                        unit,
+                        register: Some(register),
+                        ..
+                    },
+                ) => SettingAtom::Text(super::peer_frame::hex(&super::peer_register::bytes(
+                    super::peer_register::count(value, unit, register)?,
+                    &register.layout,
+                )?)),
                 (Value::Quantity(value), ValueFormat::Decimal { unit, .. }) => SettingAtom::Text(
                     value
                         .convert(unit)

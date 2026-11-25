@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod modbus;
 use super::{peer::Peer, peer_frame as frame, peer_text};
 use hbs_bench::{
     descriptor::{Checksum, FramingKind},
@@ -106,7 +107,7 @@ fn independent_peer_framing_matches_hand_checksums_and_refuses_corruption() {
     framing.kind = FramingKind::ModbusRtu;
     framing.terminator = None;
     assert_eq!(
-        frame::pack("05 00 00 ff 00", &framing).unwrap(),
+        frame::pack("05 00 00 ff 00", &framing, None).unwrap(),
         [1, 5, 0, 0, 255, 0, 140, 58]
     );
     assert_eq!(
@@ -130,7 +131,7 @@ fn independent_peer_framing_matches_hand_checksums_and_refuses_corruption() {
         } else {
             "aa 03 00"
         };
-        assert_eq!(frame::pack(text, &framing).unwrap(), expected);
+        assert_eq!(frame::pack(text, &framing, None).unwrap(), expected);
         assert!(frame::unpack(&expected, &framing).is_ok());
     }
 }

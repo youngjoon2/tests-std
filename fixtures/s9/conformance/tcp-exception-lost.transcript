@@ -1,0 +1,14 @@
+hbs-transcript 1 conformance relay driver over Modbus TCP that loses the association after an exception reply (FX-CONF F1, a wrong driver)
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs-conformance","version":"@VERSION@"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"replay","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000","eof_deadline_ms":5000,"latency_bound_ms":10}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"conformance","driver":"acme.relay8","address":"tunnel:conformance","unit":"1","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"replay-device","identity":null,"endpoints":[{"id":"relay-endpoint","type":"relay@1","groups":["readback"],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"replay-device","revision":0,"plan":[{"endpoint":"relay-endpoint","channel":"1","target":"open","delay_ms":0,"grace_ms":0}]}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"stored":0}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"replay-device","endpoint":"relay-endpoint","call":"c1","verb":"state","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:conformance","bytes":"000100000006010100000001"}}
+> {"jsonrpc":"2.0","method":"tunnel.read","params":{"tunnel":"tunnel:conformance","bytes":"000100000003018104"}}
+< {"jsonrpc":"2.0","id":"rpc:4","result":{"outcome":"rejected","values":{}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"replay-device","endpoint":"relay-endpoint","call":"c2","verb":"state","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:5","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"response association was lost; close the device before another normal exchange"}}}
+! hold

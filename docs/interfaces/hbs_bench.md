@@ -1316,9 +1316,10 @@ pub struct Template { pub text: String, pub range: ByteRange,
     pub parts: Vec<Spanned<TemplatePart>> }
 pub enum TemplatePart { Literal(String), Placeholder { name: Name, format: ValueFormat } }
 pub enum ValueFormat { Natural, Decimal { precision: u8, unit: Unit, register: Option<Register> },
-    Hex { width: u8 }, Word }
-pub struct Register { pub width: RegisterWidth, pub signed: bool, pub byte_order: Option<Order>,
-    pub word_order: Option<Order>, pub step: Decimal }               // 32.3.1
+    Hex { width: u8 }, Integer { layout: RegisterLayout }, Word }    // Integer: 32.3.1
+pub struct Register { pub layout: RegisterLayout, pub step: Decimal } // 32.3.1
+pub struct RegisterLayout { pub width: RegisterWidth, pub signed: bool,
+    pub byte_order: Option<Order>, pub word_order: Option<Order> }   // consistent(): 32.3.1
 pub enum RegisterWidth { Bits8, Bits16, Bits32, Bits64 }              // bytes(): 1, 2, 4, 8
 pub enum Order { MostSignificantFirst, LeastSignificantFirst }
 pub enum TemplateContext { Send, Reply, SimRequest, SimReply }
@@ -1360,7 +1361,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 
 ### 32.3 템플릿 문법과 위치
 
-고정 글과 `{이름}`이 이어진다. 이름은 `Name` 문법이고 점 경로·표현식·코드는 없다. `{{`와 `}}`는 고정 중괄호 한 개, 홀로 열린/닫힌 괄호는 `template-syntax`다. 정규식 엔진은 없다. 형식 지정은 `{이름:dec(자릿수,단위)}`, `{이름:hex(폭)}`, `{이름:word}`, 바이너리 프레임의 `{이름:reg(...)}`(32.3.1)다. 자릿수는 0~9, 폭은 짝수 2~16이며 앞의 0 없는 십진수다. 단위는 주어진 `UnitTable`에서 찾는다. 명시한 형식이 없으면 Natural로 남겨 타입 검사에 넘긴다.
+고정 글과 `{이름}`이 이어진다. 이름은 `Name` 문법이고 점 경로·표현식·코드는 없다. `{{`와 `}}`는 고정 중괄호 한 개, 홀로 열린/닫힌 괄호는 `template-syntax`다. 정규식 엔진은 없다. 형식 지정은 `{이름:dec(자릿수,단위)}`, `{이름:hex(폭)}`, `{이름:word}`, 바이너리 프레임의 `{이름:reg(...)}`(32.3.1: 배율이 있으면 양, 없으면 정수)다. 자릿수는 0~9, 폭은 짝수 2~16이며 앞의 0 없는 십진수다. 단위는 주어진 `UnitTable`에서 찾는다. 명시한 형식이 없으면 Natural로 남겨 타입 검사에 넘긴다.
 
 - `dec(3,V)`는 선언된 양을 V로 정확히 환산하고 소수 셋으로 적는다. 단위 표의 배율만 쓰며 새로운 배율을 만들지 않는다. 정확히 표현할 수 없으면 보내기 전에 거부한다(반올림·잘라내기 없음). 응답은 그 단위의 양이다.
 - `hex(4)`는 부호 없는 값의 16진 숫자 넷이다. 소문자로 보내고 응답의 양쪽 대소문자를 받는다. 폭을 넘는 값은 거부한다. hex 프레임에서는 숫자 둘당 바이트 하나, 높은 바이트부터다.
@@ -1377,7 +1378,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 
 #### 32.3.1 레지스터 형식 `reg` (FX-FMT, 판정 99의 GEN-R-13)
 
-바이너리 프레임(`hex`, `modbus_rtu`, `modbus_tcp`)의 자리는 `{이름:reg(형,[바이트 차례,][워드 차례,]배율)}`로 선언된 양을 고정 폭 정수 하나로 싣는다. 선언형 지정의 넓힘이며 식·함수·산술은 없다(설계 13장). 인자는 쉼표로만 나누고 둘레에 공백이 없으며(`dec`와 같다), 차례는 형, 바이트 차례, 워드 차례, 배율로 고정이다. 폭이 요구하는 인자는 모두 쓰고 그 밖의 인자는 쓰지 않는다. 기본값은 없다.
+바이너리 프레임(`hex`, `modbus_rtu`, `modbus_tcp`)의 자리는 `{이름:reg(형,[바이트 차례,][워드 차례,]배율)}`로 선언된 양을 고정 폭 정수 하나로 싣는다. 선언형 지정의 넓힘이며 식·함수·산술은 없다(설계 13장). 인자는 쉼표로만 나누고 둘레에 공백이 없으며(`dec`와 같다), 차례는 형, 바이트 차례, 워드 차례, 배율로 고정이다. 폭이 요구하는 인자는 모두 쓰고 그 밖의 인자는 쓰지 않는다. 기본값은 없다. 배율을 쓰지 않은 꼴은 양이 아니라 정수다(32.3.1.1, FX-CONF).
 
 | 인자 | 받는 글 | 뜻 |
 |---|---|---|
@@ -1386,7 +1387,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 | 워드 차례 | `msw_first`, `lsw_first` | 32·64비트 값의 16비트 워드 가운데 높은 쪽 또는 낮은 쪽이 먼저. 32·64비트에 필수, 그 밖에는 없다 |
 | 배율 | 양의 글(`0.01 V`, `10 mV`) | 한 단위(count)가 그 단위로 얼마인지. `Quantity::parse`로 단위 표의 단위와 정확한 십진수를 읽고, 0보다 커야 한다 |
 
-- 모델은 `ValueFormat::Decimal { precision, unit, register: Some(Register) }`다. `unit`은 배율의 단위, `register.step`은 배율의 수, `precision`은 배율의 소수 자릿수(받은 값의 자릿수)다. `register: None`은 기존 `dec`다. 그래서 호스트 타입 검사(`hbs_plan`)는 기존 `Decimal` 규칙 그대로 같은 차원의 양 자리에만 맞춘다. 정수·enum·bytes 자리의 `reg`는 binding 층의 template-type(형식이 그 값을 받지 않음)이다.
+- 모델은 `ValueFormat::Decimal { precision, unit, register: Some(Register) }`다. `unit`은 배율의 단위, `register.step`은 배율의 수, `register.layout`은 폭·부호·두 차례, `precision`은 배율의 소수 자릿수(받은 값의 자릿수)다. `register: None`은 기존 `dec`다. 그래서 호스트 타입 검사(`hbs_plan`)는 기존 `Decimal` 규칙 그대로 같은 차원의 양 자리에만 맞춘다. 정수·enum·bytes 자리의 `reg`는 binding 층의 template-type(형식이 그 값을 받지 않음)이다(시험: `hbs_plan` `descriptor_contract::registers`, `hbs_cli` `fx_conf`).
 - 보내기: 값을 배율의 단위로 정확히 바꾸고(`Quantity::convert`) 배율로 나눈 몫이 정수여야 한다. 그 정수가 형의 범위(`s16`이면 −32768..32767) 밖이어도 거부한다. 둘 다 보내기 전이며 반올림·잘라내기·감싸기는 없다(`dec`와 같다). 정수를 높은 바이트부터 쓴 뒤 `lsw_first`면 16비트 워드의 차례를 뒤집고, `lsb_first`면 각 워드의 두 바이트를 바꾼다. 예: `reg(s32,msb_first,lsw_first,0.1 A)`의 100000.0 A는 정수 1000000 = 0x000F4240이고 바이트는 `42 40 00 0f`다.
 - 받기: 같은 배치를 거꾸로 풀어 정수를 얻고(`s`면 2의 보수), 값은 정수 × 배율이다. 배율의 단위로 된 정확한 십진 양이며 소수 자릿수는 배율의 것이다(`0.01 V`의 1234는 `12.34 V`). 폭이 다른 답은 원문과 함께 실패다.
 - 자리는 고정 폭이므로 Reply·SimRequest에서 다른 캡처와 구분자 없이 이웃할 수 있다. 양이므로 map을 붙일 수 없다(template-type). 줄 프레이밍(`ascii`, `scpi`, `slcan`)의 `reg`는 template-type이다.
@@ -1394,14 +1395,25 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 
 | 선언 | 종류 |
 |---|---|
-| 배율이 없음(양에 배율 없음) | key-missing |
+| 배율이 없음 | 순수 층에서는 정수 레지스터(32.3.1.1)다. 양 자리에 쓰면 binding 층의 template-type이다(FX-CONF 전에는 key-missing) |
 | 16비트 이상에 바이트 차례가 없음, 32·64비트에 워드 차례가 없음 | key-missing |
 | 8·16비트에 워드 차례, 8비트에 바이트 차례(폭과 워드 수가 맞지 않음) | key-conflict |
 | 단위 없는 배율(`100`), 배율의 단위 뒤의 글, 인자의 차례나 반복, 빈 인자 | template-syntax |
 | 0 이하의 배율 | value-out-of-range |
 | 모르는 형·차례 낱말, 단위 표에 없는 단위, 닫히지 않은 괄호 | word-unknown |
 
-손 기준은 `fixtures/s9/register/formats.cases`(받는 꼴과 진단, 이 크레이트의 시험), `values.cases`(보내기·받기 바이트와 거부, `hbs_driver_std`의 시험)다. 이 판에 없는 것: 부호와 바이트 차례를 가진 **정수** 자리. `hex(폭)`은 그대로 부호 없는 높은 바이트부터이고, 정수 레지스터 형식은 `hbs_plan`의 형식·타입 표와 적합성 상대(`hbs_link`)의 형식 표를 함께 넓혀야 한다. 부동소수점(IEEE 754)과 BCD 레지스터도 없다.
+손 기준은 `fixtures/s9/register/formats.cases`(받는 꼴과 진단, 이 크레이트의 시험. FX-CONF에서 판 2), `values.cases`(보내기·받기 바이트와 거부, `hbs_driver_std`의 시험)다. 부동소수점(IEEE 754)과 BCD 레지스터는 없다.
+
+##### 32.3.1.1 정수 레지스터 (FX-CONF, FX-FMT의 요청 2)
+
+배율을 쓰지 않은 `{이름:reg(형,[바이트 차례,][워드 차례])}`는 int 값을 고정 폭 정수 하나로 싣는다. 형·차례의 낱말과 차례 규칙, 폭이 요구하는 차례의 필수·금지와 그 진단은 위와 같다(`reg(s16)`은 key-missing, `reg(u8,lsb_first)`는 key-conflict). 정수 자체가 count이고 배율·단위·산술은 없다.
+
+- 모델은 `ValueFormat::Integer { layout: RegisterLayout }`다. `RegisterLayout::consistent()`는 폭이 요구하는 차례만 있는지(16비트부터 바이트 차례, 32비트부터 워드 차례)를 본다. 손으로 지은 값은 있다는 것만으로 유효하지 않다.
+- 순수 층은 자리의 타입을 모르므로 배율 유무로 양과 정수를 가를 뿐이다. 어느 자리가 어느 쪽을 받는지는 binding 층(`hbs_plan` 19.3.1)이 본다: 정수 레지스터는 int만 받고 양·enum·bytes·address·bool·text 자리에서는 template-type이다. 배율 있는 레지스터는 같은 차원의 양만 받는다.
+- 보내기는 정수를 형의 범위(`s16`이면 −32768..32767, `u64`이면 0..18446744073709551615) 안에서 위의 차례로 쓴다. 범위 밖은 보내기 전에 거부하며 감싸거나 깎지 않는다. 받기는 같은 배치를 풀고 `s`면 2의 보수로 읽는다. 폭이 다른 답은 원문과 함께 실패다. `hex(폭)`은 그대로 부호 없는 높은 바이트부터다.
+- 고정 폭이라 Reply·SimRequest에서 구분자 없이 이웃할 수 있다. map은 붙지 않는다(template-type). 줄 프레이밍에서는 template-type이다.
+- sim reply에서 정수 레지스터는 int 상태를 그 count로 쓰고, text 상태는 요청이 캡처한 토큰 그대로 쓴다. 배율 있는 레지스터는 text 상태(캡처한 토큰)만 쓴다. 적합성 상대가 그 철자를 독립으로 짓는다(`hbs_link.md` 「적합성 상대의 Modbus TCP와 레지스터」).
+- 손 기준은 `fixtures/s9/register/formats.cases`의 `int` 줄과 `integers.cases`(보내기·받기 바이트, 범위 밖 거부, 폭이 다른 답)다. 이 크레이트, `hbs_driver_std`, `hbs_link`의 시험이 같은 손 값을 읽는다.
 
 ### 32.4 안전 요청: 타입이 동작을 정한다
 
@@ -1443,7 +1455,8 @@ C3b e의 작은 계약 보완: SCPI 전원의 `[sim]`이 요청 값을 기억하
 - 답의 끝은 reply 템플릿이 아니라 머리의 길이가 정한다. 그래서 9바이트 예외 응답도 그 길이에서 끝난다. 길이가 2~254 밖이면 머리 6바이트를 받은 원문으로 실패하고 응답 대응을 잃은 것으로 남긴다. 트랜잭션·프로토콜·유닛 번호가 요청과 같고 길이가 프레임과 맞아야 한다. 기능 코드가 요청과 같으면 머리 뒤의 PDU를 reply 템플릿에 맞춘다(reply 템플릿은 RTU처럼 기능 코드부터 쓴다). 기능 코드에 0x80을 더한 코드와 예외 코드 하나는 장비의 거부이며 응답 대응은 그대로다.
 - 트랜잭션 번호가 다른 답은 원문과 함께 실패(`outcome_unknown`)이고, 이 요청의 답이 뒤에 올 수 있으므로 응답 대응을 잃은 것으로 남긴다: 다음 정상 교환은 거부되고 close가 필요하며 안전 지령은 계속 쓴다(`hbs_driver_std.md` 5절). 맞지 않은 답을 버리고 다음 답을 기다리지 않는다.
 - 모든 요청에 답이 온다. 그래서 답을 기다리지 않는 `kick`은 key-conflict, reply가 없는 verb(벤더 verb 포함)는 그 verb 표의 key-missing이다. reply가 잘못 쓰였으면 그 템플릿의 진단만 둔다. terminator·opc·error_drain·checksum과 stream은 key-conflict다.
-- 손 기준: `fixtures/s9/register/mbap.cases`(프레임과 거부), `session.lines`, `replies.lines`와 `pack/`(127.0.0.1 루프백 상대와의 실제 교환). 실제 장비, 게이트웨이, 바깥 네트워크와의 동작은 미검증이다. 이 판의 적합성 바이트 상대(`hbs_link`, `hbs pack test`)는 `modbus_tcp`와 `reg`를 아직 읽지 않으므로 이 둘을 쓰는 기술 파일의 적합성 통과를 주장하지 않는다.
+- 손 기준: `fixtures/s9/register/mbap.cases`(프레임과 거부), `session.lines`, `replies.lines`와 `pack/`(127.0.0.1 루프백 상대와의 실제 교환). 실제 장비, 게이트웨이, 바깥 네트워크와의 동작은 미검증이다.
+- 적합성(FX-CONF): `hbs pack test`의 바이트 상대(`hbs_link`)가 MBAP 머리와 트랜잭션 번호, 유닛, `reg` 자리를 독립으로 읽고 쓴다(`hbs_link.md` 「적합성 상대의 Modbus TCP와 레지스터」). `pack/`에는 그 상대의 `[sim]`을 더했고(`pack.digest`를 다시 셌다), 제품 템플릿 `templates/modbus_tcp_supply`가 `템플릿(미검증)`으로 실린다. 적합성 통과는 자기 시뮬레이션과의 일치일 뿐 실장비 검증이 아니다.
 
 ### 32.6 진단, 말뭉치와 시험
 

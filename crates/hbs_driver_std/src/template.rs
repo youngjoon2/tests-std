@@ -2,7 +2,7 @@
 //! a successful prefix. More than one complete split is an explicit ambiguity.
 use crate::format;
 use hbs_bench::descriptor::WordMap;
-use hbs_bench::template::{Template, TemplatePart, ValueFormat};
+use hbs_bench::template::{Register, Template, TemplatePart, ValueFormat};
 use hbs_schema::{Name, UnitTable, Value, ValueType};
 
 pub const MAX_BYTES: usize = 65_536;
@@ -24,7 +24,7 @@ pub fn send(
                         ValueFormat::Decimal {
                             register: Some(_),
                             ..
-                        }
+                        } | ValueFormat::Integer { .. }
                     )
                 {
                     return Err("register format needs binary framing".into());
@@ -69,13 +69,14 @@ fn parts(template: &Template, binary: bool) -> Result<Vec<Part>, String> {
                         Some(usize::from(*width) / if binary { 2 } else { 1 })
                     }
                     ValueFormat::Decimal {
-                        register: Some(register),
+                        register: Some(Register { layout, .. }),
                         ..
-                    } => {
+                    }
+                    | ValueFormat::Integer { layout } => {
                         if !binary {
                             return Err("register format needs binary framing".into());
                         }
-                        Some(register.width.bytes())
+                        Some(layout.width.bytes())
                     }
                     _ => None,
                 };

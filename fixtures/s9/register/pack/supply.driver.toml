@@ -7,6 +7,9 @@
 # register 0x0010 the measured voltage (s16, 0.01 V), 0x0011..0x0012 the measured current
 # (s32, 0.1 A, high word first); holding register 0x0000 reads the model code 0x0001, the
 # fixed reply of identify. The unit identifier is the bench device's unit.
+# [sim] (FX-CONF): the conformance byte peer's declared state, an ideal unloaded model. A set
+# keeps the voltage and limit register tokens as written; the measured voltage is the set
+# token while the output is on and 0 while it is off; the measured current is 0.
 framing = { kind = "modbus_tcp", reply_timeout = "1 s" }
 channels = { first = 1, count = 1 }
 transport = { kind = "tcp" }
@@ -33,3 +36,14 @@ reply = "03 06 {voltage:reg(s16,msb_first,0.01 V)} {limit:reg(s32,msb_first,lsw_
 query = "01 00 00 00 01"
 reply = "01 01 {output:hex(2)}"
 map = { "00" = "off", "01" = "on" }
+[sim]
+per_channel = true
+state = { v = "0000", limit = "00000000", output_state = "off" }
+"03 00 00 00 01" = { reply = "03 02 00 01" }
+"10 00 20 00 03 06 {requested_v:reg(s16,msb_first,0.01 V)} {requested_limit:reg(s32,msb_first,lsw_first,0.1 A)}" = { set = { v = { capture = "requested_v" }, limit = { capture = "requested_limit" } }, reply = "10 00 20 00 03" }
+"05 00 00 ff 00" = { set = { output_state = "on" }, reply = "05 00 00 ff 00" }
+"05 00 00 00 00" = { set = { output_state = "off" }, reply = "05 00 00 00 00" }
+"04 00 10 00 01" = { reply_cases = { state = "output_state", values = { on = "04 02 {v:reg(s16,msb_first,0.01 V)}", off = "04 02 00 00" } } }
+"04 00 11 00 02" = { reply = "04 04 00 00 00 00" }
+"03 00 20 00 03" = { reply = "03 06 {v:reg(s16,msb_first,0.01 V)} {limit:reg(s32,msb_first,lsw_first,0.1 A)}" }
+"01 00 00 00 01" = { reply = "01 01 {output_state:hex(2)}", map = { off = "00", on = "01" } }

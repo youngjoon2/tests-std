@@ -11,6 +11,9 @@ pub(super) struct Peer {
     reports: super::reports::Layouts,
     table: SimTable,
     states: Vec<State>,
+    /// The last Modbus TCP transaction number accepted since the device was opened: the
+    /// next request must carry the one after it (32.5.1, numbers 1, 2, 3, … without a gap).
+    transaction: u16,
 }
 
 impl Peer {
@@ -45,7 +48,19 @@ impl Peer {
             reports,
             table,
             states: vec![initial; count],
+            transaction: 0,
         })
+    }
+
+    /// The runner opens the device anew: a new connection whose first Modbus TCP request is
+    /// numbered 1. The declared device state stays, as a real device's does.
+    pub(super) fn opened(&mut self) {
+        self.transaction = 0;
+    }
+
+    /// The last Modbus TCP transaction number accepted since the open (0 before the first).
+    pub(super) fn transaction(&self) -> u16 {
+        self.transaction
     }
 
     fn channel(&self, rule: &SimRule, captured: &Captures) -> Result<Option<usize>, String> {
@@ -74,10 +89,19 @@ impl Peer {
     }
 
     pub(super) fn receive(&mut self, bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
-        let body = frame::unpack(
-            super::reports::payload(self.reports.output, bytes)?,
-            &self.descriptor.framing,
-        )?;
+        let payload = super::reports::payload(self.reports.output, bytes)?;
+        let body = frame::unpack(payload, &self.descriptor.framing)?;
+        let number = frame::transaction(payload, &self.descriptor.framing)?;
+        if let Some(number) = number {
+            let expected = self.transaction.wrapping_add(1);
+            if number != expected {
+                return Err(format!(
+                    "peer: Modbus TCP request transaction {number} is not {expected}, the next \
+                     number since the open (contract 35, 32.5.1)"
+                ));
+            }
+            self.transaction = number;
+        }
         let binary = frame::binary(&self.descriptor.framing);
         let mut matched = None;
         for rule in &self.table.rules {
@@ -141,7 +165,7 @@ impl Peer {
         let reply = reply
             .map(|template| {
                 text::render(template, &next, &rule.map, binary)
-                    .and_then(|text| frame::pack(&text, &self.descriptor.framing))
+                    .and_then(|text| frame::pack(&text, &self.descriptor.framing, number))
                     .and_then(|bytes| super::reports::envelope(self.reports.input, bytes))
             })
             .transpose()?;

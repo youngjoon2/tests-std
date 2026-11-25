@@ -27,6 +27,7 @@ mod control;
 mod demo_v2;
 mod exit;
 
+mod fx_conf;
 mod fx_meas;
 
 mod fx_gen;

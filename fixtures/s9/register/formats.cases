@@ -1,7 +1,11 @@
-hbs-register-formats 1
+hbs-register-formats 2
 # Hand expectations of the register format (contract 35, hbs_bench.md 32.3.1; FX-FMT, GEN-R-13).
 # Each placeholder is parsed alone as a reply template with the product unit table.
+# Since 2 (FX-CONF): a register without a step is an integer register, so `reg(s16,msb_first)`
+# is an `int` line and no longer the pure parser's key-missing; a quantity field written with
+# it is the binding layer's template-type (hbs_plan, contract 35 32.3.1).
 # ok|placeholder|type|byte order|word order|step|unit|precision   ("-" where the width has none)
+# int|placeholder|type|byte order|word order                      an integer register, no step
 # bad|placeholder|diagnostic kind|what the declaration does wrong
 ok|{v:reg(s16,msb_first,0.01 V)}|s16|msb_first|-|0.01|V|2
 ok|{v:reg(s16,lsb_first,0.01V)}|s16|lsb_first|-|0.01|V|2
@@ -12,7 +16,16 @@ ok|{t:reg(u8,0.5 degC)}|u8|-|-|0.5|degC|1
 ok|{t:reg(s8,1 degC)}|s8|-|-|1|degC|0
 ok|{e:reg(u64,msb_first,msw_first,1 mV)}|u64|msb_first|msw_first|1|mV|0
 ok|{p:reg(s64,lsb_first,lsw_first,0.001 W)}|s64|lsb_first|lsw_first|0.001|W|3
-bad|{v:reg(s16,msb_first)}|key-missing|a quantity without a step
+int|{n:reg(s16,msb_first)}|s16|msb_first|-
+int|{n:reg(u16,lsb_first)}|u16|lsb_first|-
+int|{n:reg(u8)}|u8|-|-
+int|{n:reg(s8)}|s8|-|-
+int|{n:reg(s32,msb_first,lsw_first)}|s32|msb_first|lsw_first
+int|{n:reg(u64,lsb_first,msw_first)}|u64|lsb_first|msw_first
+bad|{n:reg(s16)}|key-missing|a 16-bit integer without a byte order
+bad|{n:reg(s32,msb_first)}|key-missing|an integer of two words without a word order
+bad|{n:reg(u8,lsb_first)}|key-conflict|an 8-bit integer with a byte order
+bad|{n:reg(u16,msb_first,msw_first)}|key-conflict|an integer of one word with a word order
 bad|{v:reg(s16,0.01 V)}|key-missing|a 16-bit word without a byte order
 bad|{i:reg(s32,msb_first,0.1 A)}|key-missing|two words without a word order
 bad|{e:reg(u64,lsb_first,1 mV)}|key-missing|four words without a word order

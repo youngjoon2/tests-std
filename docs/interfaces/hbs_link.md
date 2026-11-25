@@ -96,6 +96,24 @@ Link::discard(CheckedCall)는 권한 토큰을 소비해 CallParts만 돌리며 
 
 EOF 안전화는 자식이 쓴 바이트를 [RPC의 유한 stderr 수집](hbs_rpc.md)으로 보존한다. 장비 대화록은 독립적으로 정상 수신해야 한다. 진단 버스트가 장비 메시지의 받는 큐 자리를 차지하지 않는다. 자식과 IO 작업자 회수 뒤 진단 수집의 완료와 실행 기록 상한을 확인한다. 수집 오류, 한도 초과, 장비 메시지 유실은 각각 구체적인 실패다. EOF 적합성은 마지막으로 저장한 계획의 각 항목에 대해 차례·동작·전송 결과를 어댑터 진단과 대조하고 끝 줄을 확인한다. 명령 바이트와 순서, 자식 종료, 독립 쌍둥이의 확인은 따로 검사한다. 진단과 실제 출력 중 하나라도 빠지면 실패한다.
 
+### 적합성 상대의 Modbus TCP와 레지스터 (FX-CONF, 판정 99의 GEN-R-13, FX-FMT의 요청 1)
+
+`hbs pack test`의 바이트 상대(`[sim]`의 메모리 상대)와 러너가 `modbus_tcp` 프레이밍과 `reg` 자리(`hbs_bench.md` 32.3.1, 32.5.1)를 읽고 쓴다. 근거는 그 절의 공개 규격(MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3, Application Protocol V1.1b3 4.1과 7)뿐이고, 상대는 드라이버의 프레임·레지스터 코드를 링크하지 않는다(`conformance.md` 3절의 독립성).
+
+- **유닛.** 러너는 `modbus_rtu`와 `modbus_tcp` 장비를 모두 `device.open.unit = "1"`로 연다. 메모리 시험이 명시한 대표값이며 장비 기본값이 아니다. IP 주소로 부르는 서버에 흔한 255를 가정하지 않으므로, 열기의 unit을 쓰지 않고 다른 값을 박은 드라이버는 상대의 유닛 검사에서 실패한다.
+- **요청의 대조.** 상대는 받은 프레임의 MBAP 머리에서 프로토콜 번호 0, 길이(유닛과 PDU의 바이트 수), 유닛 1, PDU 1~253바이트를 본다. 트랜잭션 번호는 이 열기 뒤 상대가 받은 마지막 번호의 다음이어야 한다(첫 요청 1, 하나씩, 0xFFFF 다음 0). 어긋나면 그 원인을 이름 붙인 실패다: `peer: Modbus TCP request transaction <받은 번호> is not <기대 번호>, the next number since the open`, 프로토콜, 길이, 유닛, 짧은 머리, PDU 길이. 러너가 장비를 다시 열면(`device.open`) 번호는 1부터 다시 세고 선언 상태는 남는다(새 연결, 같은 장비).
+- **답.** 상대의 답은 요청의 트랜잭션 번호와 유닛을 그대로 머리에 싣는다. 체크섬은 없다.
+- **기대 바이트.** 러너가 짓는 요청 바이트도 같은 번호 규칙이다: 열기의 신원·정상 열기 질의는 1, 2, 명시 안전화와 EOF 안전화의 요청은 그 직전에 상대가 받은 마지막 번호의 다음부터, EOF 뒤 모델 관찰의 질의는 상대의 다음 번호(그 답도 같은 번호)다. 줄 프레이밍의 프레임은 번호를 갖지 않으며, 번호를 잘못 준 프레임은 짓지 않고 실패한다.
+- **`reg`의 철자.** 상대는 자기 레지스터 철자로 바이트를 짓는다: 정수를 높은 바이트부터 자르고 16비트 워드의 차례와 각 워드의 바이트 차례에 놓는다. 양은 배율 단위로 정확히 바꾼 값을 배율로 나눈 정수 count이며, 정수배가 아니거나 형의 범위 밖이면 짓지 않고 실패한다. 요청의 `reg` 캡처는 `2 × 폭`의 16진 숫자이며 text 상태에는 받은 토큰 그대로 담긴다(단위·count 변환 없음). 정수 레지스터의 캡처는 int 상태에 그 정수로 담긴다(`s`형은 2의 보수). sim reply는 text 상태를 토큰 그대로(폭이 다르면 실패), 정수 레지스터는 int 상태를 그 count로 쓴다. 배율 있는 레지스터를 int 상태에서 쓰지 않는다(`hbs_plan` 19.3.1이 먼저 거부한다).
+- **잘못된 답의 사례.** 공통 declarations의 오류 사례(잘못된 답, 취소, 답 없음, `conformance.md` 5절)에 `modbus_tcp`는 둘을 더한다. 둘 다 막힌 읽기의 붙잡은 답에서만 짓는다.
+  - 다른 트랜잭션의 답(붙잡은 답의 번호 + 1): `outcome_unknown`과 원문이고 재송신이 없어야 한다. 그 뒤 정상 교환은 장비에 쓰기 전에 오류여야 한다(응답 대응 상실).
+  - 예외 답(요청의 기능 코드 + 0x80, 예외 코드 4): 결과가 `rejected`(장비의 거부)여야 하고, 다음 읽기가 자기 답을 읽어 독립 쌍둥이와 같아야 한다(응답 대응 유지).
+  - 잘못된 답은 기존처럼 바이너리 프레임의 마지막 바이트를 뺀 답이다. MBAP 길이가 남은 바이트를 기다리게 하므로 기술 파일의 reply_timeout 뒤 `outcome_unknown`과 원문이다.
+  - 두 사례가 규칙대로 끝나면 단계 노트를 고른 언어 하나로 남긴다: `Modbus TCP answer to another transaction: outcome_unknown with its raw bytes; the next exchange was refused before its write` / `Modbus TCP 다른 트랜잭션의 답: 원문과 함께 outcome_unknown이고 다음 교환은 쓰기 전에 거부됐다`, `Modbus TCP exception reply: the device's refusal (outcome rejected); the next exchange read its own answer` / `Modbus TCP 예외 답: 장비의 거부(outcome rejected)이고 다음 교환은 자기 답을 읽었다`. 어기는 드라이버의 실패 글은 `an exchange after the answer to another transaction was not refused before its write`, `a Modbus TCP exception reply is not the device's refusal (outcome rejected)`, `the exchange after a Modbus TCP exception reply did not read its own answer`다.
+- **실패 글.** 장비의 거부(`rejected` 결과)는 `the device refused the call (outcome rejected): <답 원문>`으로 따로 이름 붙인다. 그 밖의 실패 글은 그대로다.
+- **손 기준과 시험.** `fixtures/s9/conformance/peer.cases`(이 상대의 요청·답·거부와 잘못된 답, 유닛 1), FX-FMT의 `fixtures/s9/register/values.cases`·`integers.cases`·`mbap.cases`(상대의 레지스터 철자와 러너의 기대 바이트가 드라이버가 따르는 손 바이트와 같다). 시험: `conformance::peer_tests::modbus`, `conformance::runner::tests::wrong_answers_are_made_from_the_held_reply_alone`, 실제 제품 드라이버·시뮬레이터와의 `hbs_cli` `fx_conf`(`hbs_cli.md` 22.6.1). 두 잘못된 답의 판정은 손으로 쓴 재생 드라이버 대화록 `fixtures/s9/conformance/tcp-*.transcript`에 대고 본다. 규칙을 지키는 드라이버가 둘, 어기는 드라이버가 셋이다(다른 트랜잭션의 답 뒤에도 대응을 지킴, 예외를 `outcome_unknown`으로 냄, 예외 뒤 대응을 잃음). 시험은 `conformance::runner::tests::the_answer_to_another_transaction_must_lose_the_association`과 `an_exception_reply_must_be_the_devices_refusal_and_keep_the_association`이다. 대화록의 요청 줄은 문서이고 일지와 견주지 않는다. 시험은 상대가 드라이버에 넣은 바이트를 직접 본다.
+- **한계.** 통과는 자기 시뮬레이션과의 일치일 뿐 실장비 검증이 아니다. 실제 Modbus TCP 장비·게이트웨이는 미검증이다. 바깥 네트워크와 장비는 열지 않는다.
+
 ## 벤치 장비의 여러 끝점
 
 열기 답의 각 끝점은 식별자, 선언에 맞는 타입, 채널, 능력 그룹, 정격을 각각 보존한다. 배선에서 쓰는 끝점이 빠졌거나 식별자가 겹치면 연결을 거부한다. 저장할 안전 계획은 각 항목의 끝점과 채널을 그대로 전달한다. 안전 응답의 등록 여부와 중복을 그 쌍으로 확인하며, 보고되지 않은 항목은 확인되지 않은 채로 남는다. 복구에서도 배선마다 같은 끝점의 채널·정격·그룹과 원래 신원을 검사한다.

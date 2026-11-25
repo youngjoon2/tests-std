@@ -107,6 +107,7 @@ impl Reader<'_> {
                                     register: Some(_),
                                     ..
                                 }
+                                | ValueFormat::Integer { .. }
                         ),
                     };
                     if !valid {
@@ -124,7 +125,7 @@ impl Reader<'_> {
                             format: ValueFormat::Decimal {
                                 register: Some(_),
                                 ..
-                            },
+                            } | ValueFormat::Integer { .. },
                             ..
                         }
                     )

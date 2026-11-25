@@ -1,8 +1,9 @@
 //! FX-FMT (judgment 99, GEN-R-13): the register format `reg(...)` of contract 35, 32.3.1,
-//! against the hand expectations of `fixtures/s9/register/formats.cases`.
+//! against the hand expectations of `fixtures/s9/register/formats.cases`. FX-CONF: the
+//! integer register, a `reg` without a step.
 use hbs_bench::template::{
-    Order, Register, RegisterWidth, TemplateContext as C, TemplatePart as P, ValueFormat as F,
-    parse_template,
+    Order, Register, RegisterLayout, RegisterWidth, TemplateContext as C, TemplatePart as P,
+    ValueFormat as F, parse_template,
 };
 use hbs_schema::{Decimal, Layer, UnitTable};
 use hbs_text::ByteRange;
@@ -36,10 +37,40 @@ fn order(word: &str, first: &str, second: &str) -> Option<Order> {
 
 fn rows() -> impl Iterator<Item = Vec<&'static str>> {
     let mut lines = CASES.lines();
-    assert_eq!(lines.next(), Some("hbs-register-formats 1"));
+    assert_eq!(lines.next(), Some("hbs-register-formats 2"));
     lines
         .filter(|line| !line.starts_with('#'))
         .map(|line| line.split('|').collect())
+}
+
+/// The one placeholder's format of `text` parsed alone as a reply template.
+fn parsed(text: &str, units: &UnitTable) -> F {
+    let parsed = parse_template(text, range(), C::Reply, units);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "{text}: {:?}",
+        parsed.diagnostics
+    );
+    let Some(template) = parsed.value else {
+        panic!("{text}: no template")
+    };
+    let [part] = &template.parts[..] else {
+        panic!("{text}: one placeholder")
+    };
+    let P::Placeholder { format, .. } = &part.value else {
+        panic!("{text}: placeholder")
+    };
+    format.clone()
+}
+
+fn layout(kind: &str, bytes: &str, words: &str) -> RegisterLayout {
+    let (width, signed) = width_and_sign(kind);
+    RegisterLayout {
+        width,
+        signed,
+        byte_order: order(bytes, "msb_first", "lsb_first"),
+        word_order: order(words, "msw_first", "lsw_first"),
+    }
 }
 
 #[test]
@@ -52,41 +83,69 @@ fn every_accepted_register_declaration_keeps_its_width_sign_orders_and_exact_ste
         let [_, text, kind, bytes, words, step, symbol, precision] = row[..] else {
             panic!("hand case {row:?}");
         };
-        let parsed = parse_template(text, range(), C::Reply, &units);
-        assert!(
-            parsed.diagnostics.is_empty(),
-            "{text}: {:?}",
-            parsed.diagnostics
-        );
-        let template = parsed.value.unwrap();
-        let [part] = &template.parts[..] else {
-            panic!("{text}: one placeholder")
-        };
-        let P::Placeholder { format, .. } = &part.value else {
-            panic!("{text}: placeholder")
-        };
-        let (width, signed) = width_and_sign(kind);
         let expected = F::Decimal {
             precision: precision.parse().unwrap(),
             unit: units.lookup(symbol).unwrap().clone(),
             register: Some(Register {
-                width,
-                signed,
-                byte_order: order(bytes, "msb_first", "lsb_first"),
-                word_order: order(words, "msw_first", "lsw_first"),
+                layout: layout(kind, bytes, words),
                 step: Decimal::parse(step).unwrap(),
             }),
         };
-        assert_eq!(format, &expected, "{text}");
+        assert_eq!(parsed(text, &units), expected, "{text}");
         seen += 1;
     }
     assert_eq!(seen, 9);
 }
 
 #[test]
+fn a_register_without_a_step_is_an_integer_of_its_width_sign_and_orders() {
+    // Mutation (FX-CONF): a register without a step stays the pure layer's key-missing, gets
+    // a step of one or a unit, loses its sign, or swaps a byte or word order.
+    let units = UnitTable::product();
+    let mut seen = 0;
+    for row in rows().filter(|row| row[0] == "int") {
+        let [_, text, kind, bytes, words] = row[..] else {
+            panic!("hand case {row:?}");
+        };
+        let expected = F::Integer {
+            layout: layout(kind, bytes, words),
+        };
+        assert_eq!(parsed(text, &units), expected, "{text}");
+        seen += 1;
+    }
+    assert_eq!(seen, 6);
+}
+
+#[test]
+fn a_hand_layout_is_consistent_only_with_the_orders_its_width_needs() {
+    // Mutation: `consistent` accepts a word order on one word, a byte order on one byte, or a
+    // missing order the width needs.
+    let most = Some(Order::MostSignificantFirst);
+    for (width, byte_order, word_order, consistent) in [
+        (RegisterWidth::Bits8, None, None, true),
+        (RegisterWidth::Bits8, most, None, false),
+        (RegisterWidth::Bits16, most, None, true),
+        (RegisterWidth::Bits16, None, None, false),
+        (RegisterWidth::Bits16, most, most, false),
+        (RegisterWidth::Bits32, most, most, true),
+        (RegisterWidth::Bits32, most, None, false),
+        (RegisterWidth::Bits64, None, most, false),
+        (RegisterWidth::Bits64, most, most, true),
+    ] {
+        let layout = RegisterLayout {
+            width,
+            signed: true,
+            byte_order,
+            word_order,
+        };
+        assert_eq!(layout.consistent(), consistent, "{layout:?}");
+    }
+}
+
+#[test]
 fn each_contradictory_or_incomplete_register_declaration_has_its_one_diagnostic() {
-    // Mutation: a missing step, byte order or word order gets a default; a word order on one
-    // word or a byte order on one byte is ignored; a unitless, zero or negative step passes.
+    // Mutation: a missing byte order or word order gets a default; a word order on one word
+    // or a byte order on one byte is ignored; a unitless, zero or negative step passes.
     let units = UnitTable::product();
     let mut seen = 0;
     for row in rows().filter(|row| row[0] == "bad") {
@@ -110,7 +169,7 @@ fn each_contradictory_or_incomplete_register_declaration_has_its_one_diagnostic(
         }
         seen += 1;
     }
-    assert_eq!(seen, 23);
+    assert_eq!(seen, 26);
 }
 
 #[test]
@@ -122,6 +181,8 @@ fn register_captures_are_fixed_width_so_adjacent_replies_need_no_separator() {
         "{v:reg(s16,msb_first,0.01 V)}{i:reg(s32,msb_first,lsw_first,0.1 A)}",
         "{x}{v:reg(s16,msb_first,0.01 V)}",
         "{v:reg(u8,1 V)}{x}",
+        "{x}{n:reg(s16,msb_first)}",
+        "{n:reg(u8)}{x}",
     ] {
         for context in [C::Reply, C::SimRequest] {
             let parsed = parse_template(text, range(), context, &units);

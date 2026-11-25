@@ -22,6 +22,7 @@ mod declarations;
 mod observations;
 mod peer;
 mod peer_frame;
+mod peer_register;
 #[cfg(all(test, feature = "fixtures"))]
 #[path = "../tests/conformance_peer/mod.rs"]
 mod peer_tests;

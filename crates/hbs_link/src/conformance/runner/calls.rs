@@ -3,6 +3,7 @@ use super::super::{
     select_parameters,
 };
 use super::{Channel, Run, observe};
+use hbs_bench::descriptor::{Framing, FramingKind};
 use hbs_engine::CallKind;
 use hbs_schema::{ClockName, Name, Value};
 use hbs_wire::{
@@ -333,13 +334,11 @@ impl Run<'_> {
         .into_iter()
         .map(|selection| (selection.name, selection.value))
         .collect::<Vec<_>>();
+        let framing = &self.request.descriptor.framing;
         let expected = frame::pack(
-            &observe::template(
-                template,
-                &target,
-                frame::binary(&self.request.descriptor.framing),
-            )?,
-            &self.request.descriptor.framing,
+            &observe::template(template, &target, frame::binary(framing))?,
+            framing,
+            frame::numbered(framing, self.driver.peer_transaction()?.wrapping_add(1)),
         )?;
         let device = self
             .opened
@@ -448,50 +447,143 @@ impl Run<'_> {
 
     fn failure_cases(&mut self) -> Result<(), String> {
         let reading = self.blocking_read()?;
-        for fault in ["malformed", "cancel", "no_reply"] {
-            let args = self.parameters(&reading.params, &[])?;
-            let start = self.driver.writes.len();
-            let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
-            self.driver.until_write(&mut pending, start)?;
-            let malformed = if fault == "malformed" {
-                let mut bytes = self
-                    .driver
-                    .held
-                    .pop()
-                    .ok_or("byte peer has no reading reply to corrupt")?;
-                if frame::binary(&self.request.descriptor.framing) {
-                    bytes.pop();
-                } else if let Some(first) = bytes.first_mut() {
-                    *first = 0xff;
-                }
-                self.driver.input(bytes.clone())?;
-                Some(bytes)
-            } else {
-                None
-            };
-            if fault == "cancel" {
-                let call = self.last_call.clone().ok_or("pending call serial absent")?;
-                self.driver
-                    .notify(Method::DeviceCancel, &device::Cancel { call })?;
-            }
-            let reply = self.driver.wait(&mut pending, false)?;
-            if observe::error(&reply)? != device::ErrorKind::OutcomeUnknown {
-                return Err(format!(
-                    "{fault} did not preserve unknown outcome: {}",
-                    reply.raw()
-                ));
-            }
-            if let Some(bytes) = malformed
-                && !reply.raw().contains(&frame::hex(&bytes))
-            {
-                return Err("malformed response lost its raw bytes".into());
-            }
-            if self.driver.writes.len() != start + 1 {
-                return Err(format!("{fault} resent the byte request"));
-            }
+        let mut faults = vec!["malformed", "cancel", "no_reply"];
+        if self.request.descriptor.framing.kind == FramingKind::ModbusTcp {
+            // Contract 35, 32.5.1: the answer to another transaction loses the response
+            // association; an exception reply is the device's refusal and keeps it.
+            faults.extend(["another_transaction", "exception"]);
+        }
+        for fault in faults {
+            self.fault(&reading, fault)?;
             self.close_driver()?;
             self.open()?;
         }
         Ok(())
     }
+
+    /// One wrong case of a blocked byte exchange of `reading` on an opened device: the request
+    /// is written once, its held answer is corrupted, cancelled or withheld, and the driver's
+    /// answer is judged. The caller closes and reopens the device after it.
+    pub(super) fn fault(
+        &mut self,
+        reading: &super::super::Reading,
+        fault: &str,
+    ) -> Result<(), String> {
+        let args = self.parameters(&reading.params, &[])?;
+        let start = self.driver.writes.len();
+        let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
+        self.driver.until_write(&mut pending, start)?;
+        let wrong = if matches!(fault, "cancel" | "no_reply") {
+            None
+        } else {
+            let held = self
+                .driver
+                .held
+                .pop()
+                .ok_or("byte peer has no reading reply to corrupt")?;
+            let bytes = wrong_answer(fault, held, &self.request.descriptor.framing)?;
+            self.driver.input(bytes.clone())?;
+            Some(bytes)
+        };
+        if fault == "cancel" {
+            let call = self.last_call.clone().ok_or("pending call serial absent")?;
+            self.driver
+                .notify(Method::DeviceCancel, &device::Cancel { call })?;
+        }
+        let reply = self.driver.wait(&mut pending, false)?;
+        if self.driver.writes.len() != start + 1 {
+            return Err(format!("{fault} resent the byte request"));
+        }
+        if fault == "exception" {
+            let refused = observe::result::<device::Invoked>(&reply)
+                .is_ok_and(|answer| answer.outcome == Known::Known(device::Outcome::Rejected));
+            if !refused {
+                return Err(format!(
+                    "a Modbus TCP exception reply is not the device's refusal (outcome \
+                     rejected): {}",
+                    reply.raw()
+                ));
+            }
+            // The refusal keeps the association: the next exchange reads its own answer.
+            self.invoke(CallKind::Reading, &reading.name, &[], 0)
+                .and_then(|()| self.compare_twin())
+                .map_err(|error| {
+                    format!(
+                        "the exchange after a Modbus TCP exception reply did not read its own \
+                         answer: {error}"
+                    )
+                })?;
+            self.note(crate::text::language().label(
+                "Modbus TCP exception reply: the device's refusal (outcome rejected); the next exchange read its own answer",
+                "Modbus TCP 예외 답: 장비의 거부(outcome rejected)이고 다음 교환은 자기 답을 읽었다",
+            ));
+            return Ok(());
+        }
+        if observe::error(&reply)? != device::ErrorKind::OutcomeUnknown {
+            return Err(format!(
+                "{fault} did not preserve unknown outcome: {}",
+                reply.raw()
+            ));
+        }
+        if let Some(bytes) = wrong
+            && !reply.raw().contains(&frame::hex(&bytes))
+        {
+            return Err(format!("{fault} response lost its raw bytes"));
+        }
+        if fault == "another_transaction" {
+            // The lost association refuses the next normal exchange without a write.
+            let writes = self.driver.writes.len();
+            let mut next = self.begin_invoke(&reading.name, &args, 0)?;
+            let refused = self.driver.wait(&mut next, true)?;
+            if observe::error(&refused).is_err() || self.driver.writes.len() != writes {
+                return Err(format!(
+                    "an exchange after the answer to another transaction was not refused \
+                     before its write: {}",
+                    refused.raw()
+                ));
+            }
+            self.note(crate::text::language().label(
+                "Modbus TCP answer to another transaction: outcome_unknown with its raw bytes; the next exchange was refused before its write",
+                "Modbus TCP 다른 트랜잭션의 답: 원문과 함께 outcome_unknown이고 다음 교환은 쓰기 전에 거부됐다",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A wrong answer made from the held reply of a blocked reading alone, never from the
+/// driver's bytes: one byte short (binary) or a changed first byte (line); for Modbus TCP
+/// also the same reply numbered as the next transaction, and the exception reply (code 4,
+/// MODBUS Application Protocol V1.1b3 7) of the request's function code.
+pub(super) fn wrong_answer(
+    fault: &str,
+    mut bytes: Vec<u8>,
+    framing: &Framing,
+) -> Result<Vec<u8>, String> {
+    match fault {
+        "malformed" if frame::binary(framing) => {
+            bytes.pop();
+        }
+        "malformed" => {
+            if let Some(first) = bytes.first_mut() {
+                *first = 0xff;
+            }
+        }
+        "another_transaction" => {
+            let other = frame::transaction(&bytes, framing)?
+                .ok_or("another transaction needs a Modbus TCP reply")?
+                .wrapping_add(1);
+            bytes[..2].copy_from_slice(&other.to_be_bytes());
+        }
+        "exception" => {
+            let function = *bytes
+                .get(frame::MBAP_BYTES)
+                .ok_or("an exception needs the reply's function code")?;
+            bytes.truncate(frame::MBAP_BYTES);
+            bytes[4..6].copy_from_slice(&3_u16.to_be_bytes());
+            bytes.extend([function | 0x80, 4]);
+        }
+        _ => return Err(format!("unknown conformance fault {fault}")),
+    }
+    Ok(bytes)
 }

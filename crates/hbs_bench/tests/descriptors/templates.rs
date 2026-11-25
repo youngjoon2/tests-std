@@ -44,36 +44,40 @@ fn write_parts(template: &Template) -> String {
                     register: Some(register),
                     ..
                 } => format!(
-                    "{{{}:reg({})}}",
+                    "{{{}:reg({},{} {})}}",
                     name.as_str(),
-                    write_register(register, &unit.symbol)
+                    write_layout(&register.layout),
+                    register.step,
+                    unit.symbol
                 ),
+                F::Integer { layout } => {
+                    format!("{{{}:reg({})}}", name.as_str(), write_layout(layout))
+                }
             },
         })
         .collect()
 }
 
-/// The documented argument order: type, byte order, word order, step.
-fn write_register(register: &hbs_bench::template::Register, symbol: &str) -> String {
+/// The documented argument order: type, byte order, word order (then a quantity's step).
+fn write_layout(layout: &hbs_bench::template::RegisterLayout) -> String {
     use hbs_bench::template::{Order, RegisterWidth};
-    let bits = match register.width {
+    let bits = match layout.width {
         RegisterWidth::Bits8 => 8,
         RegisterWidth::Bits16 => 16,
         RegisterWidth::Bits32 => 32,
         RegisterWidth::Bits64 => 64,
     };
-    let mut parts = vec![format!("{}{bits}", if register.signed { 's' } else { 'u' })];
-    match register.byte_order {
+    let mut parts = vec![format!("{}{bits}", if layout.signed { 's' } else { 'u' })];
+    match layout.byte_order {
         Some(Order::MostSignificantFirst) => parts.push("msb_first".into()),
         Some(Order::LeastSignificantFirst) => parts.push("lsb_first".into()),
         None => {}
     }
-    match register.word_order {
+    match layout.word_order {
         Some(Order::MostSignificantFirst) => parts.push("msw_first".into()),
         Some(Order::LeastSignificantFirst) => parts.push("lsw_first".into()),
         None => {}
     }
-    parts.push(format!("{} {symbol}", register.step));
     parts.join(",")
 }
 
@@ -106,6 +110,9 @@ fn source() -> impl Strategy<Value = String> {
         "{i:reg(s32,lsb_first,lsw_first,0.1 A)}",
         "{t:reg(u8,0.5 degC)}",
         "{e:reg(u64,msb_first,msw_first,10 mV)}",
+        "{n:reg(s16,lsb_first)}",
+        "{n:reg(u32,msb_first,lsw_first)}",
+        "{n:reg(s8)}",
     ])
     .prop_map(str::to_owned);
     prop::collection::vec(prop_oneof![literal, placeholder], 0..32).prop_map(|parts| parts.concat())

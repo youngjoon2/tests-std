@@ -1,0 +1,39 @@
+hbs-conformance-modbus-peer 1
+# Hand Modbus TCP frames of the conformance byte peer (FX-CONF, FX-FMT request 1; contract 35,
+# hbs_bench.md 32.3.1 and 32.5.1; hbs_link.md). MBAP header: MODBUS Messaging on TCP/IP
+# Implementation Guide V1.0b 3.1.3 (transaction 2, protocol 0 2, length of the unit and the
+# PDU 2, unit 1, big-endian); PDU bound MODBUS Application Protocol V1.1b3 4.1; exception
+# reply V1.1b3 7. The runner opens the driver with the vector unit 1 (an explicit memory-test
+# representative, no device default), so every frame here has unit 01.
+# The [sim] of the hbs_link test (function codes and addresses invented):
+#   state v = "0000" (text), n = 0 (int)
+#   "04 00 10 00 01" replies "04 02 {v:reg(s16,msb_first,0.01 V)}"
+#   "06 00 20 {r:reg(s16,msb_first,0.01 V)}" sets v from r, replies "06 00 20 {v:...same}"
+#   "06 00 30 {c:reg(s16,lsb_first)}" sets n from c, replies "06 00 30 {n:reg(s16,msb_first)}"
+# exchange|request|reply      one opened device, in order: numbers 1, 2, 3, 4
+# reopen|request|reply        after the device is opened again: the number starts at 1 and
+#                             the declared state stays
+# refused|request|cause       after the four exchanges, the fifth request refused
+# wrong|fault|held reply|wrong answer   the runner's wrong answers made from a held reply
+exchange|00 01 00 00 00 06 01 04 00 10 00 01|00 01 00 00 00 05 01 04 02 00 00
+exchange|00 02 00 00 00 06 01 06 00 20 04 d2|00 02 00 00 00 06 01 06 00 20 04 d2
+exchange|00 03 00 00 00 06 01 04 00 10 00 01|00 03 00 00 00 05 01 04 02 04 d2
+exchange|00 04 00 00 00 06 01 06 00 30 2e fb|00 04 00 00 00 06 01 06 00 30 fb 2e
+reopen|00 01 00 00 00 06 01 04 00 10 00 01|00 01 00 00 00 05 01 04 02 04 d2
+refused|00 06 00 00 00 06 01 04 00 10 00 01|transaction
+refused|00 04 00 00 00 06 01 04 00 10 00 01|transaction
+refused|00 00 00 00 00 06 01 04 00 10 00 01|transaction
+refused|00 05 00 01 00 06 01 04 00 10 00 01|protocol
+refused|00 05 00 00 00 07 01 04 00 10 00 01|length
+refused|00 05 00 00 00 05 01 04 00 10 00 01|length
+refused|00 05 00 00 00 06 ff 04 00 10 00 01|unit
+refused|00 05 00 00 00 06 00 04 00 10 00 01|unit
+refused|00 05 00 00 00|short
+refused|00 05 00 00 00 01 01|PDU
+refused|00 05 00 00 00 06 01 03 00 10 00 01|rule
+refused|00 05 00 00 00 05 01 06 00 20 04|rule
+wrong|another_transaction|00 05 00 00 00 05 01 04 02 04 d2|00 06 00 00 00 05 01 04 02 04 d2
+wrong|another_transaction|ff ff 00 00 00 05 01 04 02 04 d2|00 00 00 00 00 05 01 04 02 04 d2
+wrong|exception|00 05 00 00 00 05 01 04 02 04 d2|00 05 00 00 00 03 01 84 04
+wrong|exception|00 07 00 00 00 06 01 06 00 20 04 d2|00 07 00 00 00 03 01 86 04
+wrong|malformed|00 05 00 00 00 05 01 04 02 04 d2|00 05 00 00 00 05 01 04 02 04
