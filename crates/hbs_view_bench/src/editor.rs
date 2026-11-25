@@ -205,23 +205,9 @@ impl BenchEditor {
                 editor.tree.update(cx, |t, cx| {
                     t.set_empty_label(lang.label("No settings", "설정 항목 없음"), cx)
                 });
-                if let Some(form) = editor.form.clone() {
-                    let epoch = editor.epoch.clone();
-                    let task = cx.background_spawn(async move { prepare(lang, &form) });
-                    cx.spawn(async move |v, cx| {
-                        let rows = task.await;
-                        let _ = v.update(cx, |v, cx| {
-                            if Rc::ptr_eq(&epoch, &v.epoch)
-                                && v.look.read(cx).snapshot().language == lang
-                            {
-                                v.tree.update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
-                            }
-                        });
-                    })
-                    .detach();
-                } else {
-                    editor.refresh(cx);
-                }
+                // The form's words (the drivers' pack states, the reasons of invalid values,
+                // its issues) are read in the window's language: read it again (FR-UXA-25).
+                editor.refresh(cx);
             }
         })
         .detach();
@@ -252,19 +238,29 @@ impl BenchEditor {
             t.set_source(Rc::new(Fields { rows: Vec::new() }), cx)
         });
     }
+    /// Reads the form again. The rows and the chosen field stay until the new form is read: a
+    /// value written does not empty the list or drop the choice (FR-UXA-42).
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         let epoch = Rc::new(());
         self.epoch = epoch.clone();
-        self.clear(cx);
         let Some(doc) = self.documents.read(cx).snapshot(self.id) else {
+            self.clear(cx);
             self.message = Some(lang.label("Document closed", "문서가 닫힘").into());
             cx.notify();
             return;
         };
         let state = self.registries.read(cx).state();
         let RegistryState::Ready(ready) = state.as_ref() else {
-            self.message = Some(lang.label("Searching", "찾는 중").into());
+            self.clear(cx);
+            // The words every settings view gives a registry not ready yet (FR-UXA-26).
+            self.message = Some(
+                lang.label(
+                    "Unavailable (registry not ready)",
+                    "쓸 수 없음(레지스트리 준비 중)",
+                )
+                .into(),
+            );
             cx.notify();
             return;
         };
@@ -293,11 +289,24 @@ impl BenchEditor {
                     Ok((form, rows)) => {
                         this.message =
                             (!form.issues.is_empty()).then(|| form.issues.join("\n").into());
-                        this.form = Some(Arc::new(form));
+                        let form = Arc::new(form);
+                        this.form = Some(form.clone());
                         this.tree
                             .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                        // The chosen field stays chosen, its list of values made anew for this
+                        // form.
+                        match this.selected.filter(|&i| i < form.fields.len()) {
+                            Some(index) => this.menu = this.menu_for(index, cx),
+                            None => {
+                                this.selected = None;
+                                this.menu = None;
+                            }
+                        }
                     }
-                    Err(e) => this.message = Some(e.into()),
+                    Err(e) => {
+                        this.clear(cx);
+                        this.message = Some(e.into());
+                    }
                 }
                 cx.notify();
             });
@@ -318,22 +327,73 @@ impl BenchEditor {
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()
     }
+    /// The chosen field (`None` while none is).
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+    /// What the editor says now: a refusal, a reason or an issue of the read.
+    pub fn message(&self) -> Option<&SharedString> {
+        self.message.as_ref()
+    }
+    /// Chooses the field `index` (Enter or a double press on its row): its value goes into
+    /// the input, or its words into a list, with the focus there; a row without a value of its
+    /// own says so instead of doing nothing (FR-UXA-18, FR-UXA-42).
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
-        let Some(form) = &self.form else { return };
-        if !self.current(form, cx) {
+        let Some(form) = self.form.clone() else {
+            return;
+        };
+        if !self.current(&form, cx) {
             return;
         }
         let Some(f) = form.fields.get(index) else {
             return;
         };
         self.selected = Some(index);
+        if f.kind.is_none() {
+            self.menu = None;
+            self.message = Some(
+                lang.label(
+                    "Unavailable (this row holds no value to change)",
+                    "쓸 수 없음(고칠 값이 없는 행)",
+                )
+                .into(),
+            );
+            cx.notify();
+            return;
+        }
+        self.menu = self.menu_for(index, cx);
+        let result = self.input.update(cx, |input, cx| {
+            input.set_value(f.value.as_deref().unwrap_or(""), window, cx)
+        });
+        self.message = result.err().map(|e| {
+            let e = e.message_in(lang);
+            hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
+        });
+        if self.writable(cx) {
+            match &self.menu {
+                Some(menu) => window.focus(&menu.read(cx).focus_handle(), cx),
+                None => window.focus(&self.input.focus_handle(cx), cx),
+            }
+        }
+        cx.notify();
+    }
+    /// The list of the field `index`'s words (a boolean, an enumeration); `None` for a field
+    /// typed in.
+    fn menu_for(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<hbs_ui::menu::Menu>> {
+        let lang = self.look.read(cx).snapshot().language;
+        let form = self.form.clone()?;
+        let f = form.fields.get(index)?;
         let choices: Vec<String> = match &f.kind {
             Some(ValueType::Bool) => vec!["true".into(), "false".into()],
             Some(ValueType::Enum(words)) => words.iter().map(|n| n.as_str().to_owned()).collect(),
             _ => vec![],
         };
-        self.menu = if choices.is_empty() {
+        if choices.is_empty() {
             None
         } else {
             let entries = choices
@@ -363,15 +423,7 @@ impl BenchEditor {
             })
             .detach();
             Some(menu)
-        };
-        let result = self.input.update(cx, |input, cx| {
-            input.set_value(f.value.as_deref().unwrap_or(""), window, cx)
-        });
-        self.message = result.err().map(|e| {
-            let e = e.message_in(lang);
-            hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
-        });
-        cx.notify();
+        }
     }
     pub fn apply(&mut self, value: String, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
@@ -441,35 +493,42 @@ impl Render for BenchEditor {
         let writable = self.writable(cx);
         let doc = self.documents.read(cx).snapshot(self.id);
         let mut controls = div().flex().flex_wrap();
-        for (i, (id, label, enabled)) in [
-            ("bench-file", lang.label("Open file", "파일 열기"), true),
-            (
-                "bench-undo",
-                lang.label("Undo", "되돌리기"),
-                writable && doc.as_ref().is_some_and(|s| s.can_undo),
-            ),
-            (
-                "bench-redo",
-                lang.label("Redo", "다시 하기"),
-                writable && doc.as_ref().is_some_and(|s| s.can_redo),
-            ),
-            (
-                "bench-save",
-                lang.label("Save", "저장"),
-                writable && doc.as_ref().is_some_and(|s| s.dirty && s.saving.is_none()),
-            ),
+        let reasons = hbs_workspace::document_words::form_reasons_in(
+            crate::model_language(lang),
+            writable,
+            doc.as_deref(),
+        );
+        for (i, (id, label, reason)) in [
+            ("bench-file", lang.label("Open file", "파일 열기"), None),
+            ("bench-undo", lang.label("Undo", "되돌리기"), reasons[0]),
+            ("bench-redo", lang.label("Redo", "다시 하기"), reasons[1]),
+            ("bench-save", lang.label("Save", "저장"), reasons[2]),
         ]
         .into_iter()
         .enumerate()
         {
             let entity = cx.weak_entity();
+            // A button that cannot act is drawn disabled with why; a press says it (FR-UXA-18).
+            let unavailable = reason.map(|reason| {
+                SharedString::from(hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({reason})",
+                    "쓸 수 없음({reason})"
+                ))
+            });
             controls = controls.child(
                 Button::new(id, label, &self.focus[i], self.look.clone())
-                    .disabled(!enabled)
+                    .unavailable(unavailable.clone())
                     .on_activate(move |_, cx| {
+                        let unavailable = unavailable.clone();
                         let _ = entity.update(cx, |this, cx| {
                             if i == 0 {
                                 cx.emit(BenchEditorEvent::OpenFile(this.id));
+                                return;
+                            }
+                            if let Some(reason) = unavailable {
+                                this.message = Some(reason);
+                                cx.notify();
                                 return;
                             }
                             if !this.writable(cx) {
@@ -514,6 +573,10 @@ impl Render for BenchEditor {
             .flex()
             .flex_col()
             .child(controls)
+            // As the DUT profile's view says it (FR-UXA-18).
+            .when(!writable, |v| {
+                v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
+            })
             .children(self.message.clone())
             .child(div().flex_1().min_h_0().child(self.tree.clone()));
         if let Some(f) = self

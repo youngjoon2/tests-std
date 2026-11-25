@@ -128,7 +128,11 @@ struct Control {
 /// category (or of the search) on the right, banners on top. A gpui entity that emits
 /// [`SettingsViewEvent`].
 pub struct SettingsView {
+    /// The bench's state words, drawn as a label with `bench_style` (`ux.md` 3, FR-UXA-24).
     bench_status: Option<SharedString>,
+    bench_style: (Icon, hbs_ui::StatusTone),
+    /// Why the safety button cannot send now, in the window's language (FX-UI2 request 4).
+    safety_reason: Option<SharedString>,
     bench_focus: FocusHandle,
     services: SettingsServices,
     appearance: Entity<UiAppearance>,
@@ -171,17 +175,33 @@ impl Focusable for SettingsView {
 }
 
 /// The three words of the theme mode as the combo box's candidates, in their order (49.5).
-fn word_candidates(control: SettingsControl) -> Vec<ComboBoxCandidate> {
+/// The language's candidates are its codes, each with the language's name beside it
+/// (FR-UXA-51).
+fn word_candidates(control: SettingsControl, lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
     if control == SettingsControl::Language {
         return hbs_workspace::Language::ALL
             .into_iter()
-            .map(|language| ComboBoxCandidate::new(language.code(), language.code()))
+            .map(|language| ComboBoxCandidate {
+                detail: Some(language_name(language, lang).into()),
+                ..ComboBoxCandidate::new(language.code(), language.code())
+            })
             .collect();
     }
     THEME_MODE_WORDS
         .iter()
         .map(|(_, word)| ComboBoxCandidate::new(*word, *word))
         .collect()
+}
+
+/// A language's name in the window's language `lang` (FR-UXA-51).
+pub(crate) fn language_name(
+    language: hbs_workspace::Language,
+    lang: hbs_ui::UiLanguage,
+) -> &'static str {
+    match language {
+        hbs_workspace::Language::English => lang.label("English", "영어"),
+        hbs_workspace::Language::Korean => lang.label("Korean", "한국어"),
+    }
 }
 
 /// A kit call with a fixed text of this crate (a placeholder, the mode words): the kit refuses
@@ -195,9 +215,32 @@ fn fixed<T, E: std::fmt::Debug>(result: Result<T, E>, what: &str) -> T {
 }
 
 impl SettingsView {
+    /// The bench's state words; `None` hides the row.
     pub fn set_bench_status(&mut self, status: Option<SharedString>, cx: &mut Context<Self>) {
         if self.bench_status != status {
             self.bench_status = status;
+            cx.notify();
+        }
+    }
+    /// The icon and tone the bench's state label is drawn with (FR-UXA-24); `Info` until a
+    /// first call.
+    pub fn set_bench_status_style(
+        &mut self,
+        icon: Icon,
+        tone: hbs_ui::StatusTone,
+        cx: &mut Context<Self>,
+    ) {
+        if self.bench_style != (icon, tone) {
+            self.bench_style = (icon, tone);
+            cx.notify();
+        }
+    }
+    /// Why the safety button cannot send now, in the window's language: the button is drawn
+    /// disabled with `쓸 수 없음({reason})` and a press still asks, so the main window's notice
+    /// says why nothing was sent. `None` while a request can go.
+    pub fn set_safety_unavailable(&mut self, reason: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.safety_reason != reason {
+            self.safety_reason = reason;
             cx.notify();
         }
     }
@@ -253,7 +296,14 @@ impl SettingsView {
                     });
                     fixed(
                         combo.update(cx, |combo, cx| {
-                            combo.set_candidates("", word_candidates(item.control), cx)
+                            combo.set_candidates(
+                                "",
+                                word_candidates(
+                                    item.control,
+                                    appearance.read(cx).snapshot().language,
+                                ),
+                                cx,
+                            )
                         }),
                         "mode words",
                     );
@@ -336,6 +386,8 @@ impl SettingsView {
         };
         let mut view = SettingsView {
             bench_status: None,
+            bench_style: (Icon::Info, hbs_ui::StatusTone::Info),
+            safety_reason: None,
             bench_focus: focus_handle(0, cx),
             services,
             appearance,
@@ -511,8 +563,25 @@ impl SettingsView {
                 "placeholder",
             );
             self.prepared_language = language;
+            // The languages' names follow the window's language (FR-UXA-25, FR-UXA-51).
+            for control in &self.controls {
+                if control.item.control == SettingsControl::Language
+                    && let Some(combo) = &control.combo
+                {
+                    fixed(
+                        combo.update(cx, |combo, cx| {
+                            combo.set_candidates(
+                                "",
+                                word_candidates(SettingsControl::Language, language),
+                                cx,
+                            )
+                        }),
+                        "language names",
+                    );
+                }
+            }
         }
-        self.visible = visible_items(self.category, &self.query, language);
+        self.visible = visible_items(self.category, &self.query);
         let items: Vec<ItemFrame> = self
             .visible
             .iter()
@@ -668,7 +737,10 @@ impl SettingsView {
                     combo.update(cx, |combo, cx| {
                         let answered = combo.set_candidates(
                             value.clone(),
-                            word_candidates(self.controls[index].item.control),
+                            word_candidates(
+                                self.controls[index].item.control,
+                                self.appearance.read(cx).snapshot().language,
+                            ),
                             cx,
                         );
                         // A text the view placed opens no list.
@@ -1165,6 +1237,7 @@ impl Render for SettingsView {
         }
         root = root.child(div().flex().flex_1().min_h_0().child(left).child(right));
         if let Some(status) = &self.bench_status {
+            let (icon, tone) = &self.bench_style;
             let weak = cx.weak_entity();
             let label = status.clone();
             root = root.child(
@@ -1177,6 +1250,13 @@ impl Render for SettingsView {
                             &self.bench_focus,
                             self.appearance.clone(),
                         )
+                        .unavailable(self.safety_reason.as_ref().map(|reason| {
+                            SharedString::from(hbs_ui::ui_format!(
+                                style.language,
+                                "Unavailable ({reason})",
+                                "쓸 수 없음({reason})"
+                            ))
+                        }))
                         .on_activate(move |_, cx| {
                             let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
                         }),
@@ -1184,10 +1264,50 @@ impl Render for SettingsView {
                     .child(
                         div()
                             .debug_selector(move || format!("bench-status-{label}"))
-                            .child(status.clone()),
+                            .children(
+                                hbs_ui::StatusLabel::new(
+                                    status.clone(),
+                                    *icon,
+                                    *tone,
+                                    self.appearance.clone(),
+                                )
+                                .ok(),
+                            ),
                     ),
             );
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod language_candidate_tests {
+    use super::*;
+
+    /// FR-UXA-51: catches language candidates that are codes only. Each code has its
+    /// language's name beside it, in the window's language. Before FX-UI1b the candidates
+    /// were `en` and `ko` alone.
+    #[test]
+    fn each_language_candidate_has_its_name() {
+        let named = |lang| -> Vec<_> {
+            word_candidates(SettingsControl::Language, lang)
+                .into_iter()
+                .map(|c| (c.label.to_string(), c.detail.map(|d| d.to_string())))
+                .collect()
+        };
+        assert_eq!(
+            named(hbs_ui::UiLanguage::Korean),
+            [
+                ("en".to_owned(), Some("영어".to_owned())),
+                ("ko".to_owned(), Some("한국어".to_owned()))
+            ]
+        );
+        assert_eq!(
+            named(hbs_ui::UiLanguage::English),
+            [
+                ("en".to_owned(), Some("English".to_owned())),
+                ("ko".to_owned(), Some("Korean".to_owned()))
+            ]
+        );
     }
 }

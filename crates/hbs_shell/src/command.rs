@@ -157,6 +157,10 @@ pub struct Command {
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) description: Option<OneLine>,
+    /// The key the palette's row shows, as the reader writes it (`Ctrl+F`); `None` when the
+    /// registrant names none. A command the shell's own keymap runs shows its binding without
+    /// one (`ux.md` 2.1.2, FR-UXA-27).
+    pub(crate) key: Option<SharedString>,
     pub(crate) run: CommandRun,
     pub(crate) availability: Option<AvailabilityCheck>,
 }
@@ -176,8 +180,19 @@ impl Command {
             title: title.into(),
             titles: None,
             description: None,
+            key: None,
             run: Rc::new(run),
             availability: None,
+        }
+    }
+
+    /// Gives the command the key that does what it does where the registrant's part handles
+    /// it (an editor's key table), in gpui's notation (`ctrl-f`); the palette's row shows it as
+    /// `Ctrl+F` (`ux.md` 2.1.2). Building calls nothing.
+    pub fn key(self, keystroke: &str) -> Command {
+        Command {
+            key: Some(hbs_ui::key_label(keystroke).into()),
+            ..self
         }
     }
 

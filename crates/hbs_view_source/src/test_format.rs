@@ -1,13 +1,13 @@
 //! Read-only test source and converted documents. No editor or save command
 //! is installed on this view.
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString,
-    Subscription, Task, Window,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
+    SharedString, Subscription, Task, Window,
 };
 use gpui::{div, prelude::*};
 use hbs_ui::{
     UiAppearance,
-    tree::{Tree, TreeRow, TreeSource},
+    tree::{Tree, TreeEvent, TreeRow, TreeSource},
 };
 use hbs_workspace::{
     DocumentEvent, DocumentId, Documents, Registries, RegistryEvent, RegistryState,
@@ -18,6 +18,16 @@ use std::{rc::Rc, sync::Arc};
 struct Lines {
     rows: Vec<SharedString>,
     numbered: bool,
+    /// The 1-based line of the source each row is about, for a refusal row; Enter on it goes
+    /// there (FR-UXA-57).
+    targets: Vec<Option<usize>>,
+}
+
+/// What the view asks of its owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestFormatEvent {
+    /// Show the source of the document at this 1-based line: a refusal row was activated.
+    GoToLine(usize),
 }
 impl TreeSource for Lines {
     fn len(&self) -> usize {
@@ -45,6 +55,8 @@ impl TreeSource for Lines {
 }
 pub struct TestFormatView {
     tree: Entity<Tree>,
+    /// The source lines of the rows shown (`Lines::targets`).
+    targets: Rc<Vec<Option<usize>>>,
     documents: Entity<Documents>,
     registries: Option<Entity<Registries>>,
     appearance: Entity<UiAppearance>,
@@ -75,6 +87,16 @@ impl TestFormatView {
             )
         });
         let mut watch = vec![
+            cx.subscribe(&tree, |s: &mut Self, _, e: &TreeEvent, cx| {
+                if let TreeEvent::Activated { id } = e
+                    && let Some(line) = id
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|row| s.targets.get(row.checked_sub(1)?).copied().flatten())
+                {
+                    cx.emit(TestFormatEvent::GoToLine(line));
+                }
+            }),
             cx.subscribe(&documents, move |s: &mut Self, _, e: &DocumentEvent, cx| {
                 if matches!(e,DocumentEvent::Changed{id:d,..} if *d==id) {
                     s.invalidate(cx)
@@ -87,6 +109,7 @@ impl TestFormatView {
         }
         let mut s = Self {
             tree,
+            targets: Rc::new(Vec::new()),
             documents,
             registries,
             appearance,
@@ -104,16 +127,23 @@ impl TestFormatView {
     pub fn painted_lines(&self, cx: &App) -> Vec<hbs_ui::tree::TreeRowFrame> {
         self.tree.read(cx).frame().rows
     }
+    /// The tree of the lines, for tests that activate a row as the kit does.
+    #[cfg(feature = "fixtures")]
+    pub fn tree(&self) -> Entity<Tree> {
+        self.tree.clone()
+    }
     fn invalidate(&mut self, cx: &mut Context<Self>) {
         self.task.take();
         self.pending = true;
         let lang = self.appearance.read(cx).snapshot().language;
+        self.targets = Rc::new(Vec::new());
         self.tree.update(cx, |t, cx| {
             t.set_empty_label(lang.label("Empty document", "빈 문서"), cx);
             t.set_source(
                 Rc::new(Lines {
                     rows: vec![lang.label("Loading", "읽는 중").into()],
                     numbered: false,
+                    targets: Vec::new(),
                 }),
                 cx,
             )
@@ -147,6 +177,7 @@ impl TestFormatView {
                                 .iter()
                                 .map(|e| e.label(super::model_language(lang)).into())
                                 .collect::<Vec<SharedString>>(),
+                            targets: err.iter().map(|e| Some(e.line)).collect(),
                         };
                     }
                 }
@@ -160,6 +191,7 @@ impl TestFormatView {
                         )
                         .into(),
                     ],
+                    targets: Vec::new(),
                 };
             };
             let rows = text
@@ -182,17 +214,20 @@ impl TestFormatView {
             Lines {
                 rows,
                 numbered: true,
+                targets: Vec::new(),
             }
         });
         self.task = Some(cx.spawn(async move |this, cx| {
             let lines = work.await;
             let _ = this.update(cx, |s, cx| {
+                s.targets = Rc::new(lines.targets.clone());
                 s.tree.update(cx, |t, cx| t.set_source(Rc::new(lines), cx));
                 cx.notify();
             });
         }));
     }
 }
+impl EventEmitter<TestFormatEvent> for TestFormatView {}
 impl Focusable for TestFormatView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.tree.focus_handle(cx)

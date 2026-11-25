@@ -169,7 +169,8 @@ fn the_welcome_project_refuses_an_existing_destination_without_changing_edited_f
         ["An absolute folder path is required", "절대 폴더 경로 필요"]
     );
     assert_eq!(fs::read(project.document).unwrap(), b"# edited by the user");
-    assert_eq!(fs::read_dir(project.root).unwrap().count(), 4);
+    // The four files of the example and its `.gitignore` (FR-FNB-26).
+    assert_eq!(fs::read_dir(project.root).unwrap().count(), 5);
 }
 
 fn bench_state(

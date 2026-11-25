@@ -7,9 +7,9 @@
 // same way. Contract 55 (stage 3) adds `shell_subview.rs`, `shell_dialog.rs` and
 // `shell_panel.rs`.
 use crate::{
-    Command, DialogId, FinderId, Layout, LayoutState, PROBLEMS_SHOW, PreferredSize, PreparedLayout,
-    RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState, ShellNotice, StateError,
-    SubviewFrame, TabId, TabInfo, Visibility,
+    Command, DialogId, FinderId, Layout, LayoutState, OneLine, PROBLEMS_SHOW, PreferredSize,
+    PreparedLayout, RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState,
+    ShellNotice, StateError, SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
@@ -63,6 +63,12 @@ use window::PendingClose;
 
 /// The index of the center region in the per-region arrays.
 const CENTER: usize = 1;
+/// The app's name in the window title (FR-UXA-40).
+pub const APP_NAME: &str = "hbstudio";
+/// The registrant's command that `ctrl-shift-r` runs (the review panel).
+const REVIEW_COMMAND: &str = "hbstudio.panel.review";
+/// The registrant's command that `TEST_FORMAT_KEY` runs (the test format switch).
+const SWITCH_FORMAT_COMMAND: &str = "hbstudio.test.switch-format";
 
 struct Content {
     titles: Option<(&'static str, &'static str)>,
@@ -294,12 +300,45 @@ pub struct Shell {
     /// not a layer: the keys and the palette work while it waits.
     pending_close: Option<PendingClose>,
     connected_bench: Option<u64>,
+    /// The bench's state words in the status bar, drawn with `bench_style` (`ux.md` 3: every
+    /// state label is an icon and words, FR-UXA-24).
     bench_status: Option<SharedString>,
+    bench_style: BenchStatusStyle,
+    /// Why the safety button cannot send now, in the window's language; `None` while it can
+    /// (FX-UI2 request 4, FR-UXB-5).
+    safety_reason: Option<SharedString>,
     choice_labels: Option<([SharedString; 3], bool)>,
     choice_focus: [FocusHandle; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
+    /// The command each menu entry runs, when its registrant named one: the entry is disabled
+    /// with that command's reason while it cannot run (FR-UXA-18).
+    menu_commands: Vec<Option<SharedString>>,
+    /// The menu entries' labels in both languages, as registered.
+    menu_labels: Vec<(Option<SharedString>, SharedString)>,
+    /// The reasons the menu shows now, one per entry; `None` for an enabled entry.
+    menu_reasons: Vec<Option<OneLine>>,
 }
+
+/// The icon and tone of the bench's state label in the status bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BenchStatusStyle {
+    pub icon: Icon,
+    pub tone: hbs_ui::StatusTone,
+}
+
+impl Default for BenchStatusStyle {
+    fn default() -> Self {
+        Self {
+            icon: Icon::Info,
+            tone: hbs_ui::StatusTone::Info,
+        }
+    }
+}
+
+/// The first tab index of the status bar's context choices: after the region buttons
+/// (1 to 5) and the registered items (6 on), in the order they are drawn (FR-UXA-35).
+const CHOICE_TAB_INDEX: isize = 1000;
 impl EventEmitter<LayoutChanged> for Shell {}
 impl EventEmitter<ShellNotice> for Shell {}
 
@@ -325,6 +364,13 @@ impl Shell {
         }
         let commands = registry.commands;
         let menu_callbacks = registry.menu.iter().map(|m| m.callback.clone()).collect();
+        let menu_commands: Vec<Option<SharedString>> =
+            registry.menu.iter().map(|m| m.command.clone()).collect();
+        let menu_labels: Vec<(Option<SharedString>, SharedString)> = registry
+            .menu
+            .iter()
+            .map(|m| (m.english.clone(), m.label.clone()))
+            .collect();
         let entries = registry
             .menu
             .into_iter()
@@ -393,7 +439,8 @@ impl Shell {
             title_focus: FocusRegion::new(-1, cx),
             status_focus: FocusRegion::new(5, cx),
             root: cx.focus_handle(),
-            toggles: std::array::from_fn(|i| focus_handle(i as isize, cx)),
+            // The safety button is 0; the region buttons follow it (FR-UXA-35).
+            toggles: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
             toggle_labels: std::array::from_fn(|_| "".into()),
             splitters,
             menu,
@@ -413,10 +460,15 @@ impl Shell {
             pending_close: None,
             connected_bench: None,
             bench_status: None,
+            bench_style: BenchStatusStyle::default(),
+            safety_reason: None,
             choice_labels: None,
-            choice_focus: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
+            choice_focus: std::array::from_fn(|i| focus_handle(CHOICE_TAB_INDEX + i as isize, cx)),
             bench_close: None,
             safety_focus: focus_handle(0, cx),
+            menu_reasons: vec![None; menu_commands.len()],
+            menu_commands,
+            menu_labels,
         };
         for region in Region::ALL {
             let i = region.index();
@@ -572,6 +624,8 @@ impl Shell {
             .detach();
         this.watch_window_close(window, cx);
         this.refresh(window, cx, None);
+        this.sync_menu(window, cx);
+        this.apply_window_title(window);
         let initial_focus = if this.layout.regions[Region::Center.index()].is_some() {
             this.regions[Region::Center.index()].focus_handle()
         } else {
@@ -605,18 +659,45 @@ impl Shell {
             .into()
         })
     }
+    /// The title bar's words: the open folder and the active file. The window's own title
+    /// (the taskbar's and Alt+Tab's) is the same words and the app's name after them, or the
+    /// app's name alone, which the title bar shows too when there is nothing else (FR-UXA-40).
     pub fn set_title(
         &mut self,
         folder: Option<SharedString>,
         file: Option<SharedString>,
         cx: &mut Context<Self>,
     ) {
-        self.title = match (folder, file) {
+        let title: SharedString = match (folder, file) {
             (Some(a), Some(b)) => format!("{a} / {b}").into(),
             (Some(a), None) | (None, Some(a)) => a,
             (None, None) => "".into(),
         };
+        if title == self.title {
+            return;
+        }
+        self.title = title;
+        let handle = self.window;
+        let shell = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = shell.read_with(cx, |shell, _| shell.apply_window_title(window));
+            });
+        });
         cx.notify();
+    }
+
+    /// The title the window has: the title bar's words and the app's name.
+    pub fn window_title(&self) -> SharedString {
+        if self.title.is_empty() {
+            APP_NAME.into()
+        } else {
+            format!("{} — {APP_NAME}", self.title).into()
+        }
+    }
+
+    fn apply_window_title(&self, window: &mut Window) {
+        window.set_window_title(&self.window_title());
     }
     pub fn set_open(
         &mut self,
@@ -780,7 +861,11 @@ impl Shell {
                     .window_control_area(WindowControlArea::Drag)
                     .child(TruncatedLabel::new(
                         "title-label",
-                        self.title.clone(),
+                        if self.title.is_empty() {
+                            SharedString::new_static(APP_NAME)
+                        } else {
+                            self.title.clone()
+                        },
                         self.appearance.clone(),
                     ))
                     .child(probe(self.frame.clone(), Probe::Drag)),
@@ -1017,6 +1102,15 @@ impl Shell {
                             &self.safety_focus,
                             self.appearance.clone(),
                         )
+                        // Drawn disabled with its reason while no request can go; a press
+                        // still asks, and the notice says why nothing was sent.
+                        .unavailable(self.safety_reason.as_ref().map(|reason| {
+                            SharedString::from(hbs_ui::ui_format!(
+                                style.language,
+                                "Unavailable ({reason})",
+                                "쓸 수 없음({reason})"
+                            ))
+                        }))
                         .on_activate(|window, cx| {
                             window.dispatch_action(Box::new(crate::MakeSafe), cx)
                         }),
@@ -1029,7 +1123,16 @@ impl Shell {
             content = content.child(
                 div()
                     .debug_selector(move || format!("bench-status-{label}"))
-                    .child(status.clone()),
+                    .flex_shrink_0()
+                    .children(
+                        hbs_ui::StatusLabel::new(
+                            status.clone(),
+                            self.bench_style.icon,
+                            self.bench_style.tone,
+                            self.appearance.clone(),
+                        )
+                        .ok(),
+                    ),
             );
         }
         if let Some((labels, enabled)) = &self.choice_labels {
@@ -1200,6 +1303,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenMenu, window, cx| {
                 // The menu key does nothing while the overlay is shown (46.6).
                 if this.layer.is_none() {
+                    this.sync_menu(window, cx);
                     this.menu.update(cx, |m, cx| m.toggle(window, cx))
                 }
             }))
@@ -1228,7 +1332,7 @@ impl Render for Shell {
             }))
             .on_action(
                 cx.listener(|s, _: &crate::keymap::SwitchTestFormat, w, cx| {
-                    s.command_key("hbstudio.test.switch-format", w, cx)
+                    s.command_key(SWITCH_FORMAT_COMMAND, w, cx)
                 }),
             )
             .on_action(cx.listener(|s, _: &crate::keymap::DebugContinue, w, cx| {
@@ -1266,7 +1370,7 @@ impl Render for Shell {
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenReview, window, cx| {
-                this.command_key("hbstudio.panel.review", window, cx)
+                this.command_key(REVIEW_COMMAND, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
                 this.command_key(PROBLEMS_SHOW, window, cx)

@@ -51,7 +51,7 @@ fn the_log_shows_the_newest_unseen_notice_and_activation_shows_the_next() {
             line: Some((
                 StatusKind::NoticeWarning,
                 "받지 않음: 줄바꿈 외 1건",
-                "받지 않음:\r\n줄바꿈",
+                "받지 않음:\r\n줄바꿈 외 1건",
             )),
         },
         Step {
@@ -62,7 +62,7 @@ fn the_log_shows_the_newest_unseen_notice_and_activation_shows_the_next() {
             line: Some((
                 StatusKind::NoticeError,
                 "열지 못함: c.hbt: 없음 외 2건",
-                "열지 못함: c.hbt: 없음",
+                "열지 못함: c.hbt: 없음 외 2건",
             )),
         },
         Step {
@@ -73,7 +73,7 @@ fn the_log_shows_the_newest_unseen_notice_and_activation_shows_the_next() {
             line: Some((
                 StatusKind::NoticeWarning,
                 "받지 않음: 줄바꿈 외 1건",
-                "받지 않음:\r\n줄바꿈",
+                "받지 않음:\r\n줄바꿈 외 1건",
             )),
         },
         Step {
@@ -92,7 +92,7 @@ fn the_log_shows_the_newest_unseen_notice_and_activation_shows_the_next() {
             marked: None,
             unseen: 2,
             shown: Some("d"),
-            line: Some((StatusKind::NoticeWarning, "d 외 1건", "d")),
+            line: Some((StatusKind::NoticeWarning, "d 외 1건", "d 외 1건")),
         },
         Step {
             push: None,
@@ -180,11 +180,15 @@ fn a_full_log_drops_the_oldest_notice_and_the_line_says_how_many_were_dropped() 
     assert_eq!(log.unseen(), NOTICES_MAX - 1);
     assert_eq!(
         log.line_in(hbs_ui::UiLanguage::Korean),
-        Some(StatusLine::new(
-            StatusKind::NoticeWarning,
-            &format!("더 새 알림 외 {}건 · 버린 알림 2건", NOTICES_MAX - 2),
-            "더 새 알림"
-        ))
+        // The counts are drawn uncut after the text and are in the tooltip (FR-UXA-39).
+        Some(
+            StatusLine::new(
+                StatusKind::NoticeWarning,
+                &format!("더 새 알림 외 {}건 · 버린 알림 2건", NOTICES_MAX - 2),
+                "더 새 알림"
+            )
+            .with_tail(&format!(" 외 {}건 · 버린 알림 2건", NOTICES_MAX - 2))
+        )
     );
 }
 

@@ -3,7 +3,7 @@
 
 use gpui::TestAppContext;
 use hbs_text::{ByteRange, Patch};
-use hbs_ui::editor::{EditorAction, EditorError, Selection};
+use hbs_ui::editor::{EditorAction, Selection};
 use hbs_view_source::SourceNotice;
 use hbs_workspace::fixtures::DOC_CRLF_BOM;
 use hbs_workspace::{EditMerge, NavTarget};
@@ -79,9 +79,16 @@ fn an_edit_the_service_refuses_is_a_notice_and_changes_nothing(cx: &mut TestAppC
     });
     assert_eq!(performed, Ok(()));
     harness.ui.draw();
-    assert_eq!(
-        notices(&recorder),
-        [SourceNotice::Rejected(EditorError::Refused)]
+    // The service's reason goes with the refusal (FR-UXA-34): the text changed meanwhile.
+    assert!(
+        matches!(
+            notices(&recorder).as_slice(),
+            [SourceNotice::EditRefused(
+                hbs_workspace::EditFailure::StaleBase { .. }
+            )]
+        ),
+        "{:?}",
+        notices(&recorder)
     );
     // The line break did not go in; the change made elsewhere reached the widget after it.
     assert_eq!(harness.frame().selection(), Selection::caret(0));

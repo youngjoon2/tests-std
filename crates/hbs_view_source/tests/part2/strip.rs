@@ -92,13 +92,18 @@ fn each_variant_of_the_example_gives_its_strip(cx: &mut TestAppContext) {
         (
             "DUT profile not read",
             &example.unavailable[3],
-            bench("DUT 프로필을 읽지 못함"),
+            // The cause goes with the words (FR-UXA-44).
+            bench(
+                "DUT 프로필을 읽지 못함 · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_a.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
+            ),
             [Freshness::Current; 3],
         ),
         (
             "listed profile not read",
             &example.unavailable[4],
-            bench("프로필을 읽지 못함: ecu_b"),
+            bench(
+                "프로필을 읽지 못함: ecu_b · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_b.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
+            ),
             [Freshness::Current; 3],
         ),
         (

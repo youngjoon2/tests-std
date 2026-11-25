@@ -277,13 +277,13 @@ impl Shell {
         };
         let registered = self.commands.iter().enumerate().map(|(index, command)| {
             let reason = unavailable(self.availability(Target::Registered(index), cx));
-            let hint = if reason.is_none() {
+            // The key shows also on a disabled row: the palette is where keys are learned
+            // (`ux.md` 2.1.2, FR-UXA-27, FR-UXB-29).
+            let hint = command.key.clone().or_else(|| {
                 focus
                     .as_ref()
-                    .and_then(|f| debug_hint(&command.id, f, window, cx))
-            } else {
-                None
-            };
+                    .and_then(|f| bound_hint(&command.id, f, window, cx))
+            });
             PaletteRow {
                 language,
                 id: command.id.clone(),
@@ -388,6 +388,60 @@ impl Shell {
         self.schedule(target, window, cx);
     }
 
+    /// Gives the menu its entries: an entry whose command cannot run now is shown disabled
+    /// with that command's reason in both languages, as the palette shows it (FR-UXA-18). The
+    /// entries are made anew only when a reason changed, which closes an open menu.
+    pub(super) fn sync_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let reasons: Vec<Option<OneLine>> = self
+            .menu_commands
+            .iter()
+            .map(|command| {
+                let target = self.find_command(command.as_ref()?)?;
+                unavailable(self.availability(target, cx))
+            })
+            .collect();
+        if reasons == self.menu_reasons {
+            return;
+        }
+        let entries = self
+            .menu_labels
+            .iter()
+            .zip(&reasons)
+            .map(|((english, label), reason)| {
+                let entry =
+                    hbs_ui::menu::MenuEntry::new(label.clone()).with_english(english.clone());
+                let Some(reason) = reason else {
+                    return entry;
+                };
+                let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({})",
+                        "쓸 수 없음({})",
+                        reason.text_in(lang)
+                    )
+                });
+                let disabled = entry.clone().disabled_in(english, korean);
+                // Both texts are checked one-line words, so the entry cannot be refused.
+                disabled.unwrap_or(entry)
+            })
+            .collect();
+        self.menu_reasons = reasons;
+        self.menu
+            .update(cx, |menu, cx| menu.set_entries(entries, window, cx));
+    }
+
+    /// `sync_menu` after the current update, for the calls that get no window.
+    pub(super) fn sync_menu_later(&self, cx: &mut Context<Self>) {
+        let window = self.window;
+        let shell = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                shell.update(cx, |shell, cx| shell.sync_menu(window, cx))
+            });
+        });
+    }
+
     pub(super) fn relabel_palette(
         &mut self,
         language: UiLanguage,
@@ -477,16 +531,21 @@ impl Shell {
     }
 }
 
-fn debug_hint(
+/// The key of a registrant's command that the shell's keymap runs (`KEYMAP`, the debugger's
+/// keys, `TEST_FORMAT_KEY`), as it is bound from `focus`, the place the palette was opened
+/// from: a key that does nothing there is not shown.
+fn bound_hint(
     id: &str,
     focus: &gpui::FocusHandle,
     window: &Window,
     cx: &App,
 ) -> Option<SharedString> {
     use crate::keymap::{
-        DebugContinue, DebugIn, DebugOut, DebugOver, DebugPause, ToggleBreakpoint,
+        DebugContinue, DebugIn, DebugOut, DebugOver, DebugPause, OpenReview, OpenSettings,
+        RunRerun, RunStart, RunStop, ShowProblems, SwitchTestFormat, ToggleBreakpoint,
+        ToggleFileFinder,
     };
-    let actions: [&dyn gpui::Action; 6] = [
+    let debug: [&dyn gpui::Action; 6] = [
         &DebugContinue,
         &DebugPause,
         &ToggleBreakpoint,
@@ -494,32 +553,31 @@ fn debug_hint(
         &DebugIn,
         &DebugOut,
     ];
-    let (_, action) = crate::DEBUG_COMMANDS
-        .iter()
-        .zip(actions)
-        .find(|((_, command, _), _)| *command == id)?;
+    let action: &dyn gpui::Action = match id {
+        crate::SETTINGS_OPEN => &OpenSettings,
+        crate::FILE_FINDER => &ToggleFileFinder,
+        crate::RUN_START => &RunStart,
+        crate::RUN_STOP => &RunStop,
+        crate::RUN_RERUN => &RunRerun,
+        crate::PROBLEMS_SHOW => &ShowProblems,
+        super::REVIEW_COMMAND => &OpenReview,
+        super::SWITCH_FORMAT_COMMAND => &SwitchTestFormat,
+        _ => {
+            let (_, action) = crate::DEBUG_COMMANDS
+                .iter()
+                .zip(debug)
+                .find(|((_, command, _), _)| *command == id)?;
+            action
+        }
+    };
     let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
-    Some(
-        binding
-            .keystrokes()
-            .iter()
-            .map(|key| {
-                key.unparse(cx.platform_info().os)
-                    .split('-')
-                    .map(|part| {
-                        if part == "shift" {
-                            "Shift".to_owned()
-                        } else {
-                            part.to_ascii_uppercase()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("+")
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-            .into(),
-    )
+    let keys = binding
+        .keystrokes()
+        .iter()
+        .map(|key| key.unparse(cx.platform_info().os))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(hbs_ui::key_label(&keys).into())
 }
 
 fn unavailable(availability: Availability) -> Option<OneLine> {
@@ -690,11 +748,11 @@ mod tests {
             window.draw(cx).clear(cx);
             let [shell, other] = &fields.read(cx).0;
             assert_eq!(
-                debug_hint("shell.debug.out", shell, window, cx).as_deref(),
+                bound_hint("shell.debug.out", shell, window, cx).as_deref(),
                 Some("Shift+F11")
             );
-            assert_eq!(debug_hint("shell.debug.out", other, window, cx), None);
-            assert_eq!(debug_hint("hbstudio.panel.packs", shell, window, cx), None);
+            assert_eq!(bound_hint("shell.debug.out", other, window, cx), None);
+            assert_eq!(bound_hint("hbstudio.panel.packs", shell, window, cx), None);
         });
     }
 

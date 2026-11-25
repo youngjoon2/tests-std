@@ -15,7 +15,7 @@ fn a_start_error_says_what_failed_with_the_text_it_carries() {
     );
     assert_eq!(
         StartError::Registration(RegistrationError::StatusCapacity).message_in(Korean),
-        "등록하지 못함: status row accepts at most 16 registered items"
+        "등록하지 못함: 상태 표시줄에는 등록 항목을 16개까지 둘 수 있음"
     );
     assert_eq!(
         StartError::Window("no display".into()).message_in(Korean),

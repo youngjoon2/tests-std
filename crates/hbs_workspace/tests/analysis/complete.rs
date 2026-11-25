@@ -207,12 +207,17 @@ fn each_item_carries_the_pack_of_its_declaration(cx: &mut TestAppContext) {
     let id = opened_text(&services, &folder, "members.hbt", text, cx);
     let members = completion_at(&services, id, text.len(), cx);
     assert!(!members.items.is_empty());
+    // A member names the pack of the type that declares it (FR-UXA-29: before FX-UI1b every
+    // member was `NotNamed`, drawn `팩: 알 수 없음`).
     for item in members.items.iter() {
-        assert_eq!(
-            (item.kind, &item.pack),
-            (CandidateKind::Member, &ItemPack::NotNamed)
-        );
+        assert_eq!((item.kind, &item.pack), (CandidateKind::Member, &std_pack));
     }
+    let text = "uses demo.fan cooler
+test T
+  cooler.";
+    let id = opened_text(&services, &folder, "fan_members.hbt", text, cx);
+    let fan = completion_at(&services, id, text.len(), cx);
+    assert_eq!(pack_of(&fan, "set_speed", CandidateKind::Member), demo_pack);
     let text = "uses supply main\ntest T\n  ";
     let id = opened_text(&services, &folder, "heads.hbt", text, cx);
     let heads = completion_at(&services, id, text.len(), cx);

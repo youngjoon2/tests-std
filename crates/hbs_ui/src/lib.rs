@@ -14,6 +14,7 @@ pub mod icons;
 mod input_buffer;
 mod input_focus;
 mod input_keymap;
+mod key_label;
 mod label_text;
 pub mod list;
 pub mod menu;
@@ -38,6 +39,7 @@ pub use input_keymap::{
     TEXT_INPUT_COMPOSING_CONTEXT, TEXT_INPUT_CONTEXT, install_text_input_keymap,
     install_text_input_keymap_passing,
 };
+pub use key_label::key_label;
 pub use text_area::{
     TEXT_AREA_MAX_BYTES, TEXT_AREA_MAX_LINES, TEXT_AREA_MIN_LINES, TextArea, TextAreaEvent,
     TextAreaFrame,

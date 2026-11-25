@@ -151,7 +151,7 @@ pub fn visible_rows(
     if matches!(snapshot.scan(), ScanState::Truncated { .. }) {
         rows.push(issue_row(
             SharedString::new_static(
-                lang.label("Too many items to display them all", EXPLORER_TRUNCATED),
+                lang.label("Too many entries; only some are shown", EXPLORER_TRUNCATED),
             ),
             None,
         ));

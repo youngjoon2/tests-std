@@ -318,6 +318,15 @@ fn a_context_profile_that_cannot_be_used_is_said_so(cx: &mut TestAppContext) {
         panic!("not loaded with the read error: {:?}", analysis.layers);
     };
     assert_eq!(path, &missing);
+    // The reason names its cause, so the file is on screen without opening it (FR-UXA-44:
+    // before FX-UI1b it was `DUT 프로필을 읽지 못함` alone).
+    let korean = hbs_schema::language::Language::Korean;
+    let text = bench_reason_text(&analysis, korean);
+    assert!(
+        text.starts_with("DUT 프로필을 읽지 못함 · ")
+            && text.contains(&missing.display().to_string()),
+        "{text}"
+    );
     assert_eq!(
         analysis.layers[CheckLayer::Registry.index()],
         LayerState::Done
@@ -350,9 +359,30 @@ fn a_context_profile_that_cannot_be_used_is_said_so(cx: &mut TestAppContext) {
         kinds,
         [("name-mismatch", token(CASE, &document, 2, "\"ecu_a\"", 1))]
     );
+    // The first error finding with its file and line is the cause (FR-UXA-44).
+    assert_eq!(
+        bench_reason_text(&analysis, korean),
+        format!(
+            "DUT 프로필을 읽지 못함 · ecu_c.dut.toml:2: {}",
+            file.diagnostics[0].message_in(korean)
+        )
+    );
     assert_eq!(analysis.plan, None);
     assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
     scratch.finish();
+}
+
+/// The text of the bench layer's reason in `language`.
+fn bench_reason_text(
+    analysis: &DocumentAnalysis,
+    language: hbs_schema::language::Language,
+) -> String {
+    match &analysis.layers[CheckLayer::Bench.index()] {
+        LayerState::Unavailable(reason) => {
+            hbs_workspace::layer_reason_with_cause_in(reason, language)
+        }
+        LayerState::Done => panic!("the bench layer ran"),
+    }
 }
 
 /// A profile a `duts` line names that is not beside the context's profile: the bench layer is

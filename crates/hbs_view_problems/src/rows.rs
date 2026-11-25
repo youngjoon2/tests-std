@@ -11,6 +11,7 @@ use hbs_workspace::{
     CheckLayer, DocumentAnalysis, DocumentId, DocumentSnapshot, Freshness, LayerState, Now,
     freshness,
 };
+use std::path::Path;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -18,6 +19,9 @@ pub(crate) struct Input {
     pub document: Arc<DocumentSnapshot>,
     pub analysis: Option<Arc<DocumentAnalysis>>,
     pub now: Option<Now>,
+    /// The files the analysis read from their saved bytes while they are open with unsaved
+    /// edits (`Analysis::unsaved_inputs`, FR-UXA-43).
+    pub unsaved: Arc<[Arc<Path>]>,
 }
 impl Input {
     pub fn group(&self, lang: hbs_ui::UiLanguage) -> Result<FileGroupRecord, ProblemsError> {
@@ -69,6 +73,8 @@ impl Input {
                     severity: diagnostic.severity,
                     layer: f.layer,
                     kind: Arc::from(diagnostic.kind.0),
+                    // Every line of the message, joined: the row's detail is cut at its end
+                    // with the whole text in its tooltip (FR-UXA-32).
                     message: Arc::from(
                         diagnostic
                             .message_in(match lang {
@@ -80,8 +86,8 @@ impl Input {
                                 }
                             })
                             .lines()
-                            .next()
-                            .unwrap_or(""),
+                            .collect::<Vec<_>>()
+                            .join(" / "),
                     ),
                     line: u32::try_from(pos.line).map_err(|_| {
                         ProblemsError::Unavailable(
@@ -124,6 +130,12 @@ impl Input {
             path: self.document.path.clone(),
             layers,
             rows: rows.into(),
+            unsaved: self.unsaved.clone(),
+            profile: self
+                .analysis
+                .as_ref()
+                .filter(|a| a.key.revision == self.document.revision)
+                .and_then(|a| a.profile.clone()),
         })
     }
 }
@@ -210,8 +222,21 @@ impl Rows {
         Some((file.document, offset.checked_sub(4)?))
     }
 }
-fn layer_text(lang: hbs_ui::UiLanguage, layer: CheckLayer, record: &LayerRecord) -> String {
-    let label = layer_name(layer.index(), lang);
+fn layer_text(
+    lang: hbs_ui::UiLanguage,
+    layer: CheckLayer,
+    record: &LayerRecord,
+    profile: Option<&Path>,
+) -> String {
+    // The bench layer names the profile it checked against (GEN-R-7).
+    let label = match (layer, profile.and_then(Path::file_name)) {
+        (CheckLayer::Bench, Some(name)) => format!(
+            "{} · {}",
+            layer_name(layer.index(), lang),
+            name.to_string_lossy()
+        ),
+        _ => layer_name(layer.index(), lang).to_owned(),
+    };
     match record {
         LayerRecord::Searching => {
             hbs_ui::ui_format!(lang, "{label}: Searching", "{label}: 찾는 중")
@@ -226,7 +251,8 @@ fn layer_text(lang: hbs_ui::UiLanguage, layer: CheckLayer, record: &LayerRecord)
                 lang,
                 "{label}: Unavailable ({}){stale}",
                 "{label}: 쓸 수 없음({}){stale}",
-                hbs_workspace::layer_reason_text_in(
+                // With the cause of a profile that could not be used (FR-UXA-44).
+                hbs_workspace::layer_reason_with_cause_in(
                     reason,
                     match lang {
                         hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
@@ -249,6 +275,29 @@ fn layer_text(lang: hbs_ui::UiLanguage, layer: CheckLayer, record: &LayerRecord)
         }
     }
 }
+/// `저장된 내용 기준: {이름}, {이름}` for the files read from their saved bytes; `None` when there
+/// are none (`ux.md` 3, the message `저장된 내용 기준`).
+fn saved_bytes_text(lang: hbs_ui::UiLanguage, paths: &[Arc<Path>]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    Some(hbs_ui::ui_format!(
+        lang,
+        "Based on saved content: {}",
+        "저장된 내용 기준: {}",
+        names.join(", ")
+    ))
+}
+
 fn age(lang: hbs_ui::UiLanguage, f: Freshness) -> &'static str {
     match f {
         Freshness::Current => hbs_schema::language::StatusWord::Current.label_with(lang.labels()),
@@ -262,9 +311,20 @@ impl TreeSource for Rows {
     fn row(&self, index: usize) -> Option<TreeRow> {
         let (file, offset, _) = self.locate(index)?;
         let (label, detail, icon) = match offset {
-            0 => (file.path.display().to_string(), None, Icon::File),
+            // A file whose findings were made from saved bytes of open files says so, as the
+            // source view's strip does (FR-UXA-43).
+            0 => (
+                file.path.display().to_string(),
+                saved_bytes_text(self.lang, &file.unsaved).map(SharedString::from),
+                Icon::File,
+            ),
             1..=3 => (
-                layer_text(self.lang, LAYERS[offset - 1].0, &file.layers[offset - 1]),
+                layer_text(
+                    self.lang,
+                    LAYERS[offset - 1].0,
+                    &file.layers[offset - 1],
+                    file.profile.as_deref(),
+                ),
                 None,
                 match &file.layers[offset - 1] {
                     LayerRecord::Searching => Icon::Search,

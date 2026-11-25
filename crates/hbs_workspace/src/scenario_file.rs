@@ -12,6 +12,12 @@ pub enum FileError {
     Registry,
     Limit(hbs_files::InputLimitExceeded),
     Format,
+    /// The name ends in `.hbt` or `.csv` in other letter case (`TC.CSV`): file kinds match
+    /// their suffix exactly, so it is no test file (FR-UXA-48). `found` is the name's suffix
+    /// as written.
+    LetterCase {
+        found: String,
+    },
     Read(hbs_files::InputError),
     Text(hbs_text::TextError),
     Conversion(Vec<Refusal>),
@@ -33,6 +39,11 @@ impl FileError {
                     "테스트 .hbt 또는 CSV 파일을 고르세요",
                 )
                 .into(),
+            Self::LetterCase { found } => hbs_schema::human_format!(
+                lang,
+                "Not a test file: the extension {found} is not lowercase .hbt or .csv",
+                "테스트 파일이 아님: 확장자 {found}는 소문자 .hbt나 .csv가 아님"
+            ),
             Self::Read(e) => e.message_in(lang),
             Self::Text(hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }) => {
                 hbs_schema::human_format!(
@@ -71,12 +82,35 @@ pub fn format(path: &Path) -> Option<Format> {
         _ => None,
     }
 }
+
+/// The test format of `path`, or why it has none: a name whose suffix is `.hbt` or `.csv` in
+/// other letter case is `LetterCase` (the kinds match exactly, `hbs_files::kind_of`), any other
+/// name `Format` (FR-UXA-48).
+pub fn format_of(path: &Path) -> Result<Format, FileError> {
+    if let Some(format) = format(path) {
+        return Ok(format);
+    }
+    match letter_case_suffix(path) {
+        Some(found) => Err(FileError::LetterCase { found }),
+        None => Err(FileError::Format),
+    }
+}
+
+/// The suffix of a file name that is `.hbt` or `.csv` but for its letter case (`.CSV`,
+/// `.Hbt`), as written; `None` for any other name, an exact one included.
+pub fn letter_case_suffix(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let dot = name.rfind('.').filter(|&dot| dot > 0)?;
+    let suffix = &name[dot..];
+    let lower = suffix.to_ascii_lowercase();
+    (suffix != lower && (lower == ".hbt" || lower == ".csv")).then(|| suffix.to_owned())
+}
 pub fn read(
     path: &Path,
     to: Format,
     registry: Option<&Registry>,
 ) -> Result<(Vec<u8>, bool), FileError> {
-    let from = format(path).ok_or(FileError::Format)?;
+    let from = format_of(path)?;
     let input =
         hbs_files::read_limited_exact(path, hbs_files::InputClass::Test.limits()).map_err(|e| {
             match e

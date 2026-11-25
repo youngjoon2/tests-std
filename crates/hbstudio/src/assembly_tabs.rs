@@ -260,11 +260,15 @@ impl Assembly {
         if let Some(open) = self.tabs.get(&id) {
             let (tab, view) = (open.tab.clone(), open.view.clone());
             let source_id = self.fixed.view_ids[0].clone();
+            // A place in the text is shown in the source (a problem's or an outline row's,
+            // FR-UXA-16); the start of a document already open is no place: its tab comes
+            // forward with the caret where it was (FR-UXA-47).
+            let place = !matches!(target, NavTarget::Start);
             let shown = self.in_main_window(cx, |shell, window, cx| {
                 shell
                     .update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
                     .map_err(ShowFailed::Tab)?;
-                if source
+                if (source || place)
                     && shell
                         .read(cx)
                         .subview(&tab)
@@ -273,6 +277,9 @@ impl Assembly {
                     shell
                         .update(cx, |s, cx| s.set_subview(&tab, &source_id, window, cx))
                         .map_err(ShowFailed::Tab)?;
+                }
+                if !place {
+                    return Ok(());
                 }
                 view.update(cx, |view, cx| view.reveal(target, window, cx))
                     .map_err(ShowFailed::View)
@@ -379,6 +386,16 @@ impl Assembly {
                             cx,
                         )
                     });
+                    // A refusal row of the converted view leads to its line of the source
+                    // (FR-UXA-57).
+                    let weak = self_weak.clone();
+                    form_events.push(cx.subscribe(
+                        &derived,
+                        move |_, event: &hbs_view_source::TestFormatEvent, cx| {
+                            let hbs_view_source::TestFormatEvent::GoToLine(number) = *event;
+                            let _ = weak.update(cx, |a, cx| a.go_to_source_line(id, number, cx));
+                        },
+                    ));
                     let label = if format == Format::Hbt {
                         fixed.csv_label.clone()
                     } else {
@@ -524,6 +541,27 @@ impl Assembly {
                 if let Some(kind) = kind {
                     self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
                 }
+                // A name like `TC.CSV` opens as a plain document: say why it is no test
+                // file (FR-UXA-48).
+                if let Some(found) =
+                    hbs_workspace::scenario_file::letter_case_suffix(&snapshot.path)
+                {
+                    let path = snapshot.path.clone();
+                    self.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| {
+                            format!(
+                                "{}: {}",
+                                path.display(),
+                                hbs_workspace::scenario_file::FileError::LetterCase {
+                                    found: found.clone()
+                                }
+                                .message(crate::text::model_language(lang))
+                            )
+                        },
+                        cx,
+                    );
+                }
                 let mut subscriptions = vec![
                     notices,
                     cx.subscribe(
@@ -571,6 +609,39 @@ impl Assembly {
         };
         self.refresh_title(cx);
         result
+    }
+
+    /// Shows the source of `id` at its 1-based line `number` (a refusal row of a converted
+    /// view, FR-UXA-57); a line the text no longer has is a notice.
+    pub(super) fn go_to_source_line(
+        &mut self,
+        id: DocumentId,
+        number: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let line = self
+            .models
+            .documents
+            .read(cx)
+            .snapshot(id)
+            .and_then(|snapshot| {
+                snapshot
+                    .text
+                    .lines()
+                    .get(number.checked_sub(1)?)
+                    .map(|line| line.id)
+            });
+        let Some(line) = line else {
+            self.error_notice(
+                NoticeLevel::Warning,
+                &ShowFailed::View(hbs_view_source::SourceViewError::UnknownDocument),
+                cx,
+            );
+            return;
+        };
+        if let Err(error) = self.try_show_document(id, &NavTarget::Line(line), true, cx) {
+            self.error_notice(NoticeLevel::Warning, &error, cx);
+        }
     }
 
     /// The view's notice, with its text (49.4 item 7, 49.23 item 2). A refusal the user can

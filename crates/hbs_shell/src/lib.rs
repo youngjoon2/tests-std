@@ -46,7 +46,9 @@ pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text
 pub use notice::ShellNotice;
 pub use prompt::PromptEvent;
 pub use registry::{Panel, RegistrationError, Registry, StatusItem};
-pub use shell::{ContextChoice, LayoutChanged, Shell, ShellFrame, ShellOverlay};
+pub use shell::{
+    APP_NAME, BenchStatusStyle, ContextChoice, LayoutChanged, Shell, ShellFrame, ShellOverlay,
+};
 pub use state::{
     INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PlacementAdjusted, PreferredSize,
     PreparedLayout, Rect, Region, RegionState, RejectedState, STATE_VERSION, StateError,

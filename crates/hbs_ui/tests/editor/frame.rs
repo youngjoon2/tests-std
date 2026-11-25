@@ -730,6 +730,64 @@ fn debug_gutter_keeps_both_marks_and_never_applies_a_stale_row(cx: &mut TestAppC
     );
 }
 
+/// FR-UXA-31: catches gutter marks that typing wipes. With a breakpoint on row 2 and the
+/// position on row 3, a letter typed on row 0 keeps both where they are, and a line break
+/// typed on row 0 moves both one row down; the owner's next marks replace them. Before
+/// FX-UI1b every edit cleared the marks until the owner's next answer.
+#[gpui::test]
+fn gutter_marks_move_with_typed_text(cx: &mut TestAppContext) {
+    use hbs_ui::debug_display::GutterMark::*;
+    use std::{collections::BTreeMap, sync::Arc};
+    let mut editor = Editor::new(cx, super::lines(&["a", "b", "c", "d"]), &[]);
+    editor.harness.update(|widget, _, cx| {
+        let generation = widget.generation();
+        assert_eq!(
+            widget.set_debug_gutter(
+                generation,
+                Arc::new(BTreeMap::from([(2, Breakpoint)])),
+                Some(3),
+                cx
+            ),
+            Ok(true)
+        );
+    });
+    editor.settle();
+    let marks = |editor: &mut Editor| {
+        frame(editor)
+            .rows
+            .iter()
+            .map(|row| row.debug_marks)
+            .collect::<Vec<_>>()
+    };
+    editor.select(hbs_ui::editor::Selection::caret(1));
+    editor.harness.keys("x");
+    editor.settle();
+    assert_eq!(
+        editor.bytes(),
+        "ax
+b
+c
+d"
+    );
+    let shown = marks(&mut editor);
+    assert_eq!(shown[2], [Some(Breakpoint), None]);
+    assert_eq!(shown[3], [None, Some(Position)]);
+    editor.harness.key("enter");
+    editor.settle();
+    assert_eq!(
+        editor.bytes(),
+        "ax
+
+b
+c
+d"
+    );
+    let shown = marks(&mut editor);
+    assert_eq!(shown[2], [None, None]);
+    assert_eq!(shown[3], [Some(Breakpoint), None]);
+    assert_eq!(shown[4], [None, Some(Position)]);
+}
+
 #[gpui::test]
 fn strip_paints_only_neighbors_and_keeps_an_isolated_measurement(cx: &mut TestAppContext) {
     use gpui::{AppContext, Context, Entity, IntoElement, Render};
@@ -790,4 +848,29 @@ fn strip_paints_only_neighbors_and_keeps_an_isolated_measurement(cx: &mut TestAp
         h.draw();
         assert_eq!(&*trace.frame().unwrap().strokes, &expected);
     }
+}
+
+/// FR-UXA-34: catches the kit's own words in the notices a reader gets. A request made for a
+/// text that changed meanwhile and an edit the document did not take say so in plain words
+/// (before FX-UI1b: `지난 글에 대해 만든 요청입니다`, `글의 주인이 편집을 거부했습니다`).
+#[test]
+fn the_stale_and_refused_edits_are_said_in_plain_words() {
+    use hbs_ui::UiLanguage::{English, Korean};
+    use hbs_ui::editor::EditorError;
+    assert_eq!(
+        EditorError::Stale.message_in(Korean),
+        "글이 그사이 바뀌어 아무것도 바꾸지 않았습니다"
+    );
+    assert_eq!(
+        EditorError::Stale.message_in(English),
+        "The text changed before this was done; nothing changed"
+    );
+    assert_eq!(
+        EditorError::Refused.message_in(Korean),
+        "문서가 이 편집을 받지 않았습니다"
+    );
+    assert_eq!(
+        EditorError::Refused.message_in(English),
+        "The document did not take the edit"
+    );
 }

@@ -60,6 +60,8 @@ impl StatusItem {
 pub(crate) struct MenuItem {
     pub english: Option<SharedString>,
     pub label: SharedString,
+    /// The command the entry runs, whose reason disables it while it cannot run.
+    pub command: Option<SharedString>,
     pub callback: MenuCallback,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,6 +85,37 @@ impl fmt::Display for RegistrationError {
     }
 }
 impl std::error::Error for RegistrationError {}
+impl RegistrationError {
+    /// The refusal in `lang`, as the screen shows it (the `Display` text is the English one, for
+    /// logs; the device of FX-UI1b lists a `Display` shown on screen).
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::EmptyName => lang
+                .label(
+                    "registration names must not be empty",
+                    "등록 이름이 비어 있으면 안 됨",
+                )
+                .into(),
+            Self::DuplicateId(id) => hbs_ui::ui_format!(
+                lang,
+                "duplicate registration ID: {id}",
+                "등록 식별이 겹침: {id}"
+            ),
+            Self::StatusCapacity => lang
+                .label(
+                    "status row accepts at most 16 registered items",
+                    "상태 표시줄에는 등록 항목을 16개까지 둘 수 있음",
+                )
+                .into(),
+            Self::InvalidTitle => lang
+                .label(
+                    "command titles must be one line that is not empty or blank",
+                    "명령 제목은 비지 않은 한 줄이어야 함",
+                )
+                .into(),
+        }
+    }
+}
 
 /// Filled before creating the root. No cross-panel lookup is exposed.
 #[derive(Default)]
@@ -123,7 +156,7 @@ impl Registry {
         label: impl Into<SharedString>,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
-        self.add_menu_labels(None, label.into(), callback)
+        self.add_menu_labels(None, label.into(), None, callback)
     }
     pub fn add_translated_menu(
         &mut self,
@@ -131,12 +164,31 @@ impl Registry {
         korean: &'static str,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
-        self.add_menu_labels(Some(english.into()), korean.into(), callback)
+        self.add_menu_labels(Some(english.into()), korean.into(), None, callback)
+    }
+    /// A menu entry in both languages that does what the command `command` does (the
+    /// callback runs it): while that command cannot run, the entry is shown disabled with
+    /// its reason, as the palette shows it (`ux.md` 3, FR-UXA-18). The command is looked up
+    /// when the menu's entries are made, so it may be registered after the entry.
+    pub fn add_command_menu(
+        &mut self,
+        english: &'static str,
+        korean: &'static str,
+        command: &'static str,
+        callback: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Result<(), RegistrationError> {
+        self.add_menu_labels(
+            Some(english.into()),
+            korean.into(),
+            Some(command.into()),
+            callback,
+        )
     }
     fn add_menu_labels(
         &mut self,
         english: Option<SharedString>,
         label: SharedString,
+        command: Option<SharedString>,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
         if label.trim().is_empty() || english.as_ref().is_some_and(|s| s.trim().is_empty()) {
@@ -145,6 +197,7 @@ impl Registry {
         self.menu.push(MenuItem {
             english,
             label,
+            command,
             callback: Rc::new(callback),
         });
         Ok(())

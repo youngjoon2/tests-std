@@ -68,9 +68,16 @@ pub struct StepsFrame {
     pub rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub layer: Option<SharedString>,
     pub highlighted: Option<LineId>,
+    /// The card the move buttons and the structure editor act on: the highlighted line's own
+    /// card, or the card it belongs to (FR-UXA-20). The view names it beside the buttons.
+    pub card: Option<LineId>,
     pub folded: Arc<[LineId]>,
     pub reparented: Arc<[LineId]>,
     pub reindented: Arc<[LineId]>,
+    /// The 1-based numbers, in the text the last move made, of the lines of `reparented` and
+    /// `reindented`: where they stand now (FR-ALL-20, FR-GAP-20 (2)).
+    pub reparented_lines: Arc<[usize]>,
+    pub reindented_lines: Arc<[usize]>,
     pub message: Option<SharedString>,
 }
 
@@ -198,9 +205,12 @@ pub fn create_steps(
                 rows: Arc::from([]),
                 layer: None,
                 highlighted: None,
+                card: None,
                 folded: Arc::from([]),
                 reparented: Arc::from([]),
                 reindented: Arc::from([]),
+                reparented_lines: Arc::from([]),
+                reindented_lines: Arc::from([]),
                 message: None,
             },
             _subscriptions: subscriptions,
@@ -223,6 +233,7 @@ impl StepsView {
                 .collect();
         }
         frame.rows = painted.rows.into();
+        frame.card = self.selected_card();
         frame
     }
     pub fn document(&self) -> DocumentId {
@@ -623,19 +634,24 @@ impl StepsView {
         let task = cx.background_spawn(async move {
             let plan =
                 crate::move_card::plan(lang, &snapshot.text, &script, &cards, line, direction)?;
-            // Where the card's line stands in the lines that move with it.
-            let head = hbs_script::block_of(&snapshot.text, &script, line)
-                .ok()
-                .and_then(|block| {
-                    let first = snapshot.text.line(block.first)?.number;
-                    snapshot.text.line(line)?.number.checked_sub(first)
-                });
-            Ok::<_, String>((plan, head))
+            // Where a line stands in the lines that move with the card; `None` outside them.
+            let block = hbs_script::block_of(&snapshot.text, &script, line).ok();
+            let place = |id: LineId| {
+                let block = block.as_ref()?;
+                let first = snapshot.text.line(block.first)?.number;
+                let last = snapshot.text.line(block.last)?.number;
+                let number = snapshot.text.line(id)?.number;
+                (first..=last).contains(&number).then(|| number - first)
+            };
+            let head = place(line);
+            let places = |ids: &[LineId]| ids.iter().map(|&id| (id, place(id))).collect::<Vec<_>>();
+            let reported = (places(&plan.reparented), places(&plan.reindented));
+            Ok::<_, String>((plan, head, reported))
         });
         cx.spawn(async move |view, cx| {
             let result = task.await;
             view.update(cx, |view, cx| match result {
-                Ok((plan, head)) => {
+                Ok((plan, head, (reparented, reindented))) => {
                     let edited = view.services.documents.update(cx, |documents, cx| {
                         documents.edit(view.document, base, &plan.patches, EditMerge::NewStep, cx)
                     });
@@ -649,6 +665,28 @@ impl StepsView {
                                 view.choose_moved(moved, edited.revision, cx);
                             }
                             view.moved_revision = Some(edited.revision);
+                            // Where the reported lines stand now: a line that moved with the
+                            // card is a new line at its new place; any other keeps its id.
+                            let now = |lines: &[(LineId, Option<usize>)]| -> Arc<[usize]> {
+                                let mut numbers: Vec<usize> = lines
+                                    .iter()
+                                    .filter_map(|&(id, place)| {
+                                        let id = match place {
+                                            Some(place) => crate::move_card::moved_line(
+                                                &plan,
+                                                place,
+                                                &edited.text,
+                                            )?,
+                                            None => id,
+                                        };
+                                        Some(edited.text.line(id)?.number)
+                                    })
+                                    .collect();
+                                numbers.sort_unstable();
+                                numbers.into()
+                            };
+                            view.frame.reparented_lines = now(&reparented);
+                            view.frame.reindented_lines = now(&reindented);
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
                             view.frame.state = DerivedState::Stale;
@@ -699,6 +737,23 @@ impl StepsView {
                 cx,
             )
         });
+    }
+    /// A move button: the chosen card moves, or the notice says there is none (FR-UXA-19).
+    fn move_chosen(
+        &mut self,
+        direction: MoveDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.selected_card() {
+            Some(line) => {
+                let _ = self.move_card(line, direction, window, cx);
+            }
+            None => {
+                let lang = self.appearance.read(cx).snapshot().language;
+                self.notice(StepsError::Unavailable(no_card_reason(lang).into()), cx);
+            }
+        }
     }
     fn notice(&mut self, error: StepsError, cx: &mut Context<Self>) {
         let lang = self.appearance.read(cx).snapshot().language;
@@ -859,6 +914,8 @@ impl StepsView {
                 if self.moved_revision != Some(snapshot.revision) {
                     self.frame.reparented = Arc::from([]);
                     self.frame.reindented = Arc::from([]);
+                    self.frame.reparented_lines = Arc::from([]);
+                    self.frame.reindented_lines = Arc::from([]);
                     self.moved_revision = None;
                 }
                 if let Some(now) = &mut self.now {
@@ -929,6 +986,13 @@ impl Render for StepsView {
         .on_activate(move |_, cx| {
             let _ = weak.update(cx, |s, cx| cx.emit(AuthorCard(s.selected_card())));
         });
+        // Without a chosen card the move buttons are drawn disabled with the reason, and a
+        // press says it (FR-UXA-19).
+        let card = self.selected_card();
+        let no_card: Option<SharedString> = card.is_none().then(|| {
+            hbs_schema::language::unavailable(crate::model_language(lang), no_card_reason(lang))
+                .into()
+        });
         let weak = cx.weak_entity();
         let up = Button::new(
             "move-up",
@@ -936,11 +1000,10 @@ impl Render for StepsView {
             &self.up,
             self.appearance.clone(),
         )
+        .unavailable(no_card.clone())
         .on_activate(move |window, cx| {
             let _ = weak.update(cx, |view, cx| {
-                if let Some(line) = view.selected_card() {
-                    let _ = view.move_card(line, MoveDirection::Up, window, cx);
-                }
+                view.move_chosen(MoveDirection::Up, window, cx)
             });
         });
         let weak = cx.entity().downgrade();
@@ -950,27 +1013,45 @@ impl Render for StepsView {
             &self.down,
             self.appearance.clone(),
         )
+        .unavailable(no_card)
         .on_activate(move |window, cx| {
             let _ = weak.update(cx, |view, cx| {
-                if let Some(line) = view.selected_card() {
-                    let _ = view.move_card(line, MoveDirection::Down, window, cx);
-                }
+                view.move_chosen(MoveDirection::Down, window, cx)
             });
+        });
+        // The chosen card by its words, so that what the buttons act on is on screen
+        // (FR-UXA-20).
+        let chosen = card.and_then(|line| {
+            let record = self.frame.cards.iter().find(|c| c.source.line == line)?;
+            let words = record.title.clone().unwrap_or_else(|| record.raw.clone());
+            Some(SharedString::from(hbs_ui::ui_format!(
+                lang,
+                "Card: {words}",
+                "카드: {words}"
+            )))
         });
         let moved = (!self.frame.reparented.is_empty()).then(|| {
             hbs_ui::ui_format!(
                 lang,
-                "Parent changed: {} lines",
-                "소속 바뀜: {}줄",
-                self.frame.reparented.len()
+                "Parent changed: {}",
+                "소속 바뀜: {}",
+                line_list(
+                    lang,
+                    &self.frame.reparented_lines,
+                    self.frame.reparented.len()
+                )
             )
         });
         let indented = (!self.frame.reindented.is_empty()).then(|| {
             hbs_ui::ui_format!(
                 lang,
-                "Indentation only: {} lines",
-                "들여쓰기만 바뀜: {}줄",
-                self.frame.reindented.len()
+                "Indentation only: {}",
+                "들여쓰기만 바뀜: {}",
+                line_list(
+                    lang,
+                    &self.frame.reindented_lines,
+                    self.frame.reindented.len()
+                )
             )
         });
         focus_scope("steps", &focus, style)
@@ -987,7 +1068,16 @@ impl Render for StepsView {
                     .children(badge)
                     .child(author)
                     .child(up)
-                    .child(down),
+                    .child(down)
+                    .children(chosen.map(|words| {
+                        div()
+                            .debug_selector(|| "steps-chosen-card".into())
+                            .flex()
+                            .items_center()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(words)
+                    })),
             )
             .children(
                 notice.and_then(|s| {
@@ -1018,5 +1108,24 @@ impl Render for StepsView {
                 |root| root.child(lang.label("No steps to display", "표시할 단계 없음")),
             )
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
+    }
+}
+
+/// Why the move buttons have nothing to move (FR-UXA-19).
+fn no_card_reason(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label("No card chosen", "고른 카드 없음")
+}
+
+/// The lines of a report by their numbers (`lines 4, 7` / `4줄, 7줄`); their count alone when
+/// a number is not known, so no line of the report is dropped silently.
+fn line_list(lang: hbs_ui::UiLanguage, numbers: &[usize], count: usize) -> String {
+    if numbers.len() == count {
+        numbers
+            .iter()
+            .map(|n| hbs_ui::ui_format!(lang, "line {n}", "{n}줄"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        hbs_ui::ui_format!(lang, "{count} lines", "{count}개 줄")
     }
 }

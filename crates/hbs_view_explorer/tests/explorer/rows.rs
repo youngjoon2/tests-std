@@ -327,6 +327,18 @@ fn a_truncated_scan_says_so_in_its_first_row() {
         std::slice::from_ref(&truncated)
     );
     assert_eq!(rows(&empty, &ExpandedSet::new(), "smoke"), [truncated]);
+    // FR-UXA-26: the English words are the file finder's for the same cut, as the Korean
+    // ones are. Before FX-UI1b the explorer said "Too many items to display them all".
+    let english = visible_rows(
+        hbs_ui::UiLanguage::English,
+        &empty,
+        &ExpandedSet::new(),
+        &TagFilter::new(""),
+    );
+    assert_eq!(
+        english[0].label.as_ref(),
+        "Too many entries; only some are shown"
+    );
 }
 
 /// Holds the file at `path` open, shared with nobody, so that the index cannot read it.

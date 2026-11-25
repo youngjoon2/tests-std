@@ -11,7 +11,7 @@ impl Assembly {
         self.parts.welcome.borrow().clone()
     }
     fn workspace_available(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.workspace_busy(cx) {
+        if self.welcome_busy(cx) {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| {
@@ -25,25 +25,6 @@ impl Assembly {
             return false;
         }
         true
-    }
-    /// A bench is connected or a run has not ended: the welcome actions do not change the
-    /// workspace under them.
-    fn workspace_busy(&self, cx: &Context<Self>) -> bool {
-        self.models
-            .station
-            .read(cx)
-            .snapshot()
-            .bench
-            .connection
-            .is_some()
-            || self
-                .models
-                .runs
-                .read(cx)
-                .snapshot()
-                .current
-                .as_ref()
-                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
     }
     pub(super) fn welcome_action(&mut self, action: WelcomeAction, cx: &mut Context<Self>) {
         if action == WelcomeAction::OpenFolder {
@@ -108,7 +89,7 @@ impl Assembly {
                 Ok(p) => {
                     // One that began while the files were written: the example is there and
                     // the notice says so, but it is not opened under the run or the bench.
-                    if this.workspace_busy(cx) {
+                    if this.welcome_busy(cx) {
                         let root = p.root.clone();
                         this.translated_notice(
                             NoticeLevel::Warning,

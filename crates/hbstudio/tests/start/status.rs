@@ -209,7 +209,9 @@ fn pressing_the_message_item_marks_its_notice_seen_and_shows_the_next(cx: &mut T
     let line = h.status().message.unwrap();
     assert_eq!(line.kind, StatusKind::NoticeError);
     assert_eq!(line.text, format!("{} 외 1건", notices[1].1));
-    assert_eq!(line.tooltip, notices[1].1);
+    // The counts are in the tooltip too and are drawn uncut beside the text (FR-UXA-39).
+    assert_eq!(line.tooltip, format!("{} 외 1건", notices[1].1));
+    assert_eq!(line.tail.as_deref(), Some(" 외 1건"));
 
     let mut main = h.main_window();
     press_item(&mut main, "hbstudio-status-message");

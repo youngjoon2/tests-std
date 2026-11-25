@@ -1766,3 +1766,18 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - **예제 만들기**(FR-ALL-19, FR-UXA-38). `create_welcome_example`은 예제를 통째로 만들거나 아무것도 남기지 않는다: 파일 하나를 쓰지 못하면 그 호출이 쓴 파일과 만든 폴더를 지우고 첫 원인을 돌려준다. 그래서 원인을 없앤 뒤 같은 부모를 다시 고를 수 있고, 반쯤 만든 폴더가 예제의 이름으로 남지 않는다. 지우기도 실패하면 첫 원인 뒤에 `남은 폴더 {경로}: {원인}`(`Remaining folder {path}: {cause}`)이 붙고 그 폴더는 남는다(폴더는 비었을 때만 지운다).
 - **구조 편집의 거절**(FR-UXA-7). `AuthorIssue::originals()`: 거절이 인용한 원문 글, 이유마다 하나(인용이 없으면 빈 글). 대화 상자는 그 글로 거절이 가리키는 칸을 찾는다.
 - 시험: `documents`의 잠금과 저장 한도는 `hbstudio`의 `fx_ui1::armed`와 이 크레이트의 `run_inputs::a_test_beyond_the_line_limit_is_not_saved_and_is_no_saved_input`, TOML 거절은 `analysis::text::a_toml_document_the_parser_refuses_is_not_toml`과 `derived::toml`, 예제는 `example`의 `#[cfg(test)]` 두 시험이다.
+
+## 꾸러미 FX-UI1b (물결 2)
+
+판정 96과 99의 작성 화면 지적 가운데 작업공간이 맡은 것이다. 시험은 `tests/derived/mod.rs`, `tests/derived/layers.rs`, `tests/analysis/complete.rs`, `src/example.rs`의 단위 시험이다.
+
+- **대문자 확장자**(FR-UXA-48). 파일 종류는 `hbs_files`의 정확한 대소문자 규칙 그대로다(이 꾸러미는 `hbs_files`를 고치지 않는다). `scenario_file::format_of(path)`는 테스트 형식을 묻고, `letter_case_suffix(path)`는 소문자로 쓰면 테스트 형식인 확장자(`.CSV`, `.HBT`)를 준다. 읽기와 가져오기의 거절은 `FileError::LetterCase { found }`: `테스트 파일이 아님: 확장자 {found}는 소문자 .hbt나 .csv가 아님`(`Not a test file: the extension {found} is not lowercase .hbt or .csv`)이다.
+- **문서 정리**(FR-GAP-11). `standard_form(text) -> Result<String, FormatRefusal>`은 `hbs fmt`와 같은 표준형이다(`hbs_script`의 것을 그대로 부른다). `FormatRefusal`을 다시 내보낸다.
+- **완성의 거절과 문맥**(FR-UXA-28, GEN-X-06). `ReachError`와 `reach_error_text_in(error, language)`(`명령 파일 두 개가 {이름}를 선언함`)을 내보낸다. `CompletionList.context`는 목록을 만든 문맥의 세대(`Now::context`)다. 소비자는 다른 세대의 목록을 버리고, 보인 목록도 문맥이 바뀌면 고르지 않는다.
+- **완성 항목의 팩**(FR-UXA-29). 멤버, 인자, 열거 낱말은 그 이름을 선언한 타입들의 팩이다: 선언한 타입들의 팩이 모두 같으면 그 팩, 다르거나 선언한 타입이 없으면 `NotNamed`다. `true`와 `false`는 `NoPack`이다. 계약 25가 후보의 타입을 주지 않아 이름으로 묻는다.
+- **검사한 프로필**(GEN-R-7). `DocumentAnalysis.profile`은 벤치 층이 돈 문맥의 DUT 프로필 경로다(돌지 않았으면 `None`). 문제 패널이 층 요약에 그 이름을 보인다. `CompletionList.profile`은 `$dut.` 값과 `dut.` 절차가 온 문맥의 프로필이다. 원문 뷰가 그 항목 옆에 이름을 보인다. 목록 프로필(`duts`)의 절차를 읽는 몫은 FX-GEN이다(판단 D-19).
+- **구조 편집의 팩 그룹**(GEN-X-07). 허용되지 않은 팩의 선언형 그룹(`call {팩}.{그룹}`)은 원문으로 쓸 수 있는 것처럼 고를 수 있고, `AuthorChoice.note`에 팩의 상태(`허용 안 됨 · {팩}`)를 단다. 코드 명령은 전처럼 `disabled`다.
+- **미리 보기의 자리**(FR-UXA-55). 구조 편집의 미리 보기는 바뀌는 자리를 `[{줄}:{칸}]`(범위면 `[{줄}:{칸}–{줄}:{칸}]`)로 보인다. 칸은 문제 패널과 같은 셈이다.
+- **층 이유의 원인**(FR-UXA-44). `layer_reason_with_cause_in(reason, language)`은 `layer_reason_text_in`의 글에 `DutProfileNotLoaded`와 `ProfileNotLoaded`의 원인을 ` · ` 뒤에 붙인다. 한 문서의 층을 보이는 뷰(원문 뷰의 띠와 완성의 거절, 문제 패널)가 이것을 쓰고, 짧은 글이 맞는 자리(명령 패널, 다이어그램, 실행 패널의 상태 줄)는 `layer_reason_text_in` 그대로다. 원인은 이렇다: 사슬의 오류와 절차 파일의 오류는 그 오류의 글(파일 경로와 운영체제 원문), UTF-8이 아닌 절차 파일은 `{경로}: {n}바이트에서 올바르지 않은 UTF-8`, 오류 발견은 첫 오류의 `{파일 이름}:{줄}: {메시지}`와 더 있으면 ` 외 {수}건`이다. `ProjectFile`은 원인을 싣지 않는 값이라 그대로다(보고서의 요청).
+- **설정 항목 보기의 이유**(FR-UXA-18). `document_words::form_reasons_in(language, writable, doc) -> [Option<&str>; 3]`은 [되돌리기], [다시 하기], [저장]이 쓸 수 없는 이유다: `문서가 닫힘`, `안전 항목 읽기 전용`, `되돌릴 편집 없음`, `다시 할 편집 없음`, 저장 중의 낱말, `저장할 변경 없음`.
+- **예제의 `.gitignore`**(FR-FNB-26). 예제 만들기는 다섯 파일을 쓴다. 다섯째는 `.gitignore`이고 그 글은 `.hbstudio/runs/` 한 줄이다.

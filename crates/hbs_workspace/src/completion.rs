@@ -81,6 +81,14 @@ pub struct CompletionList {
     /// The registry the candidates bound against; a consumer drops a list of another
     /// generation.
     pub registry: Option<Generation>,
+    /// The context generation (the chosen DUT profile, bench and target) the candidates were
+    /// made for (`Now::context`); a consumer drops a list of another one, and a shown list
+    /// whose context changed is no longer chosen from (GEN-X-06).
+    pub context: u64,
+    /// The DUT profile the `$dut.` values and `dut.` procedures among the items came from (the
+    /// context's, `ContextSnapshot::dut`); `None` without one. A view names it beside those
+    /// items (GEN-R-7): they are of this profile, not of the profiles a test's `duts` names.
+    pub profile: Option<Arc<Path>>,
     /// The caret the request named.
     pub offset: usize,
     /// At most `COMPLETION_ITEMS_MAX`, in contract 25's order.
@@ -107,6 +115,8 @@ pub(crate) struct Asked {
     pub(crate) registry: RegistryReady,
     /// The context's DUT profile (`ContextSnapshot::dut`).
     pub(crate) dut: Option<Arc<Path>>,
+    /// The context's generation the request was asked in.
+    pub(crate) context: u64,
 }
 
 /// The answer to `asked` (27.33 items 3 to 6), with `script` the parse of `asked.text` from the
@@ -151,6 +161,8 @@ pub(crate) fn answer(
                     document: asked.document,
                     revision: asked.base,
                     registry: Some(ready.snapshot().generation),
+                    context: asked.context,
+                    profile: asked.dut.clone(),
                     offset: asked.offset,
                     items: Arc::from([]),
                     left_out: 0,
@@ -181,6 +193,8 @@ pub(crate) fn answer(
         document: asked.document,
         revision: asked.base,
         registry: Some(ready.snapshot().generation),
+        context: asked.context,
+        profile: asked.dut.clone(),
         offset: asked.offset,
         items,
         left_out: completion.omitted,
@@ -241,10 +255,80 @@ fn item_pack(kind: CandidateKind, label: &str, registry: &Registry) -> ItemPack 
             Some((pack, _)) => pack_of(registry, pack),
             None => ItemPack::NoPack,
         },
-        CandidateKind::Member | CandidateKind::Argument | CandidateKind::Word => ItemPack::NotNamed,
+        CandidateKind::Member | CandidateKind::Argument | CandidateKind::Word => {
+            declaring_pack(kind, label, registry)
+        }
         // `Keyword`, `Role`, `DutValue`, `Reference`, and the kinds a later contract 25 adds:
         // "그 밖" of the table of 27.33 item 5.
         _ => ItemPack::NoPack,
+    }
+}
+
+/// The pack of the types that declare a member, an argument or an enumeration word named
+/// `label` (FR-UXA-29). Contract 25 does not name the type the candidate belongs to, so the
+/// registry's types are asked which declare that name: when every such type's pack is the same
+/// (or none declares a pack), that is the item's pack; when they differ, or no type declares
+/// it, the pack is not known (`NotNamed`). `true` and `false` are the words of every boolean
+/// and name no declaration.
+fn declaring_pack(kind: CandidateKind, label: &str, registry: &Registry) -> ItemPack {
+    if kind == CandidateKind::Word && matches!(label, "true" | "false") {
+        return ItemPack::NoPack;
+    }
+    let params_hold = |params: &[hbs_catalog::Param]| {
+        params.iter().any(|param| match kind {
+            CandidateKind::Argument => param.name.as_str() == label,
+            _ => matches!(
+                &param.value_type,
+                hbs_schema::ValueType::Enum(words) if words.iter().any(|w| w.as_str() == label)
+            ),
+        })
+    };
+    let mut found: Option<Option<PackNote>> = None;
+    for ty in registry.types() {
+        let vendors = registry
+            .vendors()
+            .actions
+            .iter()
+            .filter(|entry| entry.device_type == ty.id);
+        let declares = match kind {
+            CandidateKind::Member => {
+                ty.verbs.iter().any(|verb| verb.name.as_str() == label)
+                    || ty
+                        .readings
+                        .iter()
+                        .any(|reading| reading.name.as_str() == label)
+                    || ty
+                        .streams
+                        .iter()
+                        .any(|stream| stream.name.as_str() == label)
+                    || vendors.clone().any(|entry| {
+                        label.split_once('.').is_some_and(|(vendor, action)| {
+                            entry.vendor.as_str() == vendor && entry.action.as_str() == action
+                        })
+                    })
+            }
+            _ => {
+                ty.verbs.iter().any(|verb| params_hold(&verb.params))
+                    || vendors.clone().any(|entry| params_hold(&entry.params))
+            }
+        };
+        if !declares {
+            continue;
+        }
+        let note = registry.pack_of_type(&ty.id).map(|pack| PackNote {
+            pack: pack.id.clone(),
+            state: pack.state,
+        });
+        match &found {
+            None => found = Some(note),
+            Some(seen) if *seen == note => {}
+            Some(_) => return ItemPack::NotNamed,
+        }
+    }
+    match found {
+        Some(Some(note)) => ItemPack::Pack(note),
+        Some(None) => ItemPack::NoPack,
+        None => ItemPack::NotNamed,
     }
 }
 

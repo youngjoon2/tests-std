@@ -94,6 +94,10 @@ pub struct AuthorChoice {
     pub label: String,
     pub fields: Vec<AuthorField>,
     pub disabled: Option<AuthorIssue>,
+    /// What is to be known of a choice that can be made: the state of the pack a declarative
+    /// group comes from when that pack is not allowed (GEN-X-07: such a group starts no pack
+    /// process, so it is not disabled, and it is not shown as an allowed pack's either).
+    pub note: Option<AuthorIssue>,
     head: String,
     syntax: Option<Keyword>,
     uses: Option<(TypeName, Name)>,
@@ -130,6 +134,7 @@ fn recipe(head: &str, word: Option<Keyword>, fields: Vec<AuthorField>) -> Author
         uses: None,
         fields,
         disabled: None,
+        note: None,
     }
 }
 impl AuthorField {
@@ -341,10 +346,16 @@ impl AuthorSource {
                 .ok_or_else(|| issue("Invalid source range", "원문 범위를 찾을 수 없음"))?;
             let original = std::str::from_utf8(original)
                 .map_err(|_| issue("Invalid source text", "원문을 해석할 수 없음"))?;
+            // The place by line and column, as the problems panel names one (FR-UXA-55): the
+            // byte offsets of a long file say nothing to the reader.
+            let at = |offset: usize| place_of(&file.text, offset);
+            let place = if patch.range.start == patch.range.end {
+                at(patch.range.start)
+            } else {
+                format!("{}–{}", at(patch.range.start), at(patch.range.end))
+            };
             rows.push(format!(
-                "[{}..{}]\n− {}\n+ {}",
-                patch.range.start,
-                patch.range.end,
+                "[{place}]\n− {}\n+ {}",
                 excerpt(original),
                 excerpt(&patch.text)
             ));
@@ -688,8 +699,16 @@ impl Declared<'_> {
             Some(Keyword::Call),
             args,
         );
+        // A pack's code command runs the pack's process, which only an allowed pack may start;
+        // its declarative group is the pack's declarations, which a run of any state uses
+        // (`ux.md` 3 "허용되지 않은 팩"; GEN-X-07): it can be chosen, with the pack's state noted.
         if let CommandOrigin::Pack(pack) = &c.origin {
-            row.disabled = pack_reason(&self.sources.registry, pack);
+            let reason = pack_reason(&self.sources.registry, pack);
+            if matches!(c.kind, CommandKind::Code { .. }) {
+                row.disabled = reason;
+            } else {
+                row.note = reason;
+            }
         }
         row
     }
@@ -933,5 +952,24 @@ impl FormSources {
         } else {
             Err(AuthorIssue(introduced))
         }
+    }
+}
+
+/// `line:column` of the byte `offset` of `text`, both 1-based, the column in Unicode scalars
+/// from the line's start; an offset at the end of the text is after its last line.
+fn place_of(text: &hbs_text::TextDocument, offset: usize) -> String {
+    let lines = text.lines();
+    let index = lines
+        .partition_point(|line| line.range.end <= offset)
+        .min(lines.len().saturating_sub(1));
+    match lines.get(index) {
+        Some(line) if offset >= line.range.start && offset < line.range.end => {
+            let column = text
+                .as_str()
+                .get(line.range.start..offset)
+                .map_or(0, |head| head.chars().count());
+            format!("{}:{}", line.number, column + 1)
+        }
+        _ => format!("{}:1", lines.len() + 1),
     }
 }

@@ -405,6 +405,15 @@ impl ScenarioHarness {
         self.scratch.root()
     }
 
+    /// Sets the window's language, runs the pending work and draws a frame.
+    pub fn set_language(&mut self, language: hbs_ui::UiLanguage) {
+        let appearance = self.ui.read(|root, _| root.appearance.clone());
+        self.ui
+            .cx
+            .update(|_, cx| appearance.update(cx, |a, cx| a.set_language(language, cx)));
+        self.ui.draw();
+    }
+
     /// Removes the scratch folder. Call it last in a test that passed.
     pub fn finish(self) {
         self.scratch.finish();

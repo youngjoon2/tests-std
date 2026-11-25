@@ -180,6 +180,7 @@ fn done(snapshot: &DocumentSnapshot) -> DocumentAnalysis {
         plan: None,
         projection: None,
         projection_error: None,
+        profile: None,
     }
 }
 

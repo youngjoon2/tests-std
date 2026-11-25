@@ -97,7 +97,8 @@ impl Assembly {
         let prepared = match PreparedLayout::for_app(layout, cx) {
             Ok(prepared) => prepared,
             Err(error) => {
-                self.window_failed(error.to_string(), cx);
+                let text = error.text_in(self.parts.look().language).to_owned();
+                self.window_failed(text, cx);
                 return;
             }
         };
@@ -176,6 +177,12 @@ impl Assembly {
                 &welcome,
                 |this, _, action: &hbs_view_welcome::WelcomeAction, cx| {
                     this.welcome_action(*action, cx)
+                },
+            ));
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, recent: &hbs_view_welcome::WelcomeRecent, cx| {
+                    this.open_recent(recent.0, cx)
                 },
             ));
         }
@@ -269,6 +276,8 @@ impl Assembly {
         }
         self.refresh_document_status(cx);
         self.refresh_title(cx);
+        self.refresh_welcome(cx);
+        self.sync_bench_chrome(cx);
         for (id, target) in std::mem::take(&mut self.early) {
             self.show_document(id, &target, cx);
         }
@@ -363,10 +372,17 @@ impl Assembly {
                 });
             }
             self.notices.set_language(look.language);
+            if let Some(handle) = self.settings_window {
+                // `Err` when the window is gone: there is no title to change.
+                let _ = handle.update(cx, |_, window, _| {
+                    window.set_window_title(&settings_window_title(look.language))
+                });
+            }
             self.refresh_message(cx);
             self.refresh_choices(cx);
             self.refresh_document_status(cx);
             self.publish_bench_status(cx);
+            self.sync_bench_chrome(cx);
             self.applied = Some(look);
         }
         self.check_quit(cx);
@@ -419,6 +435,7 @@ impl Assembly {
                 .update(cx, |view, window, cx| {
                     let focus = view.focus_handle(cx);
                     window.focus(&focus, cx);
+                    window.set_window_title(&settings_window_title(look.language));
                     window.activate_window();
                     cx.entity()
                 })
@@ -459,6 +476,7 @@ impl Assembly {
         self.settings_window = Some(handle.into());
         self.settings_view = Some(view);
         self.publish_bench_status(cx);
+        self.sync_bench_chrome(cx);
         self.settings_appearance = made.borrow_mut().take();
     }
 
@@ -494,4 +512,13 @@ impl Assembly {
             self.main_window = None;
         }
     }
+}
+
+/// The settings window's title: its name and the app's (FR-UXA-40).
+fn settings_window_title(lang: hbs_ui::UiLanguage) -> String {
+    format!(
+        "{} — {}",
+        lang.label("Settings", "설정"),
+        hbs_shell::APP_NAME
+    )
 }

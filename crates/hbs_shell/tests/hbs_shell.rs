@@ -34,6 +34,8 @@ mod finder;
 #[cfg(feature = "fixtures")]
 mod fixture;
 #[cfg(feature = "fixtures")]
+mod fx_ui1b;
+#[cfg(feature = "fixtures")]
 mod keys3;
 #[cfg(feature = "fixtures")]
 mod palette;

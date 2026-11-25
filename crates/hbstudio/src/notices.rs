@@ -148,21 +148,19 @@ impl NoticeLog {
     /// the notice's full text. `None` when no notice is shown: the item is empty.
     pub fn line_in(&self, lang: hbs_ui::UiLanguage) -> Option<StatusLine> {
         let notice = self.shown()?;
-        let mut text = notice.text.to_string();
-        text.push_str(&more_text_in(lang, self.unseen() - 1));
+        let mut counts = more_text_in(lang, self.unseen() - 1);
         if self.dropped > 0 {
-            text.push_str(&hbs_ui::ui_format!(
+            counts.push_str(&hbs_ui::ui_format!(
                 lang,
                 " · {} discarded notices",
                 " · 버린 알림 {}건",
                 self.dropped
             ));
         }
-        Some(StatusLine::new(
-            notice.level.kind(),
-            &text,
-            notice.text.clone(),
-        ))
+        let text = format!("{}{counts}", notice.text);
+        // The counts are drawn after the cut text, never cut, and are in the tooltip too
+        // (FR-UXA-39).
+        Some(StatusLine::new(notice.level.kind(), &text, notice.text.clone()).with_tail(&counts))
     }
 }
 

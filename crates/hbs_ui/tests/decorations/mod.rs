@@ -675,6 +675,32 @@ fn a_message_with_more_lines_than_the_strip_shows_ends_with_the_rest_counted(
     assert!(editor.harness.bounds("editor-mark-more").is_none());
 }
 
+/// FR-UXA-32: catches a second mark under the caret that the strip leaves out. Two marks on
+/// the same token: the strip shows the first and a row that counts the other, which is in the
+/// frame as `others` (before FX-UI1b the second was nowhere in the editor).
+#[gpui::test]
+fn a_second_mark_under_the_caret_is_counted_in_the_strip(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, sample(), &[]);
+    let first = mark(0..3, MarkStyle::Error, "문제");
+    let mut second = mark(0..3, MarkStyle::Warning, "경고");
+    second.message = "둘째 진단".into();
+    editor.select(Selection::caret(0));
+    set(&mut editor, Vec::new(), vec![first, second], false);
+    let strip = frame(&mut editor).mark_message.unwrap();
+    assert_eq!(strip.others, 1);
+    assert!(editor.harness.bounds("editor-mark-others").is_some());
+    // One mark: no row of others.
+    set(
+        &mut editor,
+        Vec::new(),
+        vec![mark(0..3, MarkStyle::Error, "문제")],
+        false,
+    );
+    let strip = frame(&mut editor).mark_message.unwrap();
+    assert_eq!(strip.others, 0);
+    assert!(editor.harness.bounds("editor-mark-others").is_none());
+}
+
 // ---- a frame of a zero viewport (28.4) ----
 
 #[gpui::test]

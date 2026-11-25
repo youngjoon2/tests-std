@@ -326,6 +326,15 @@ fn structural_authoring_checks_selected_dut_limits_group_ranges_and_reading_type
         )
         .unwrap();
     assert_eq!(change.patches.len(), 2);
+    // The preview names its places by line and column (FR-UXA-55: before FX-UI1b they were
+    // byte ranges such as `[0..0]`): the `uses` line at 1:1 and the new action at the end of
+    // the text, line 4 column 1.
+    let preview = author.preview(&change).unwrap();
+    let places: Vec<&str> = preview
+        .lines()
+        .filter(|line| line.starts_with('['))
+        .collect();
+    assert_eq!(places, ["[1:1]", "[4:1]"], "{preview}");
     let mut buffer = hbs_text::TextBuffer::new((*initial).clone());
     buffer.apply(&change.patches).unwrap();
     assert_eq!(
@@ -374,6 +383,23 @@ fn the_authoring_list_keeps_an_unpermitted_code_command_its_role_argument_and_bi
     let why = row.disabled.as_ref().unwrap();
     assert_eq!(why.text(Language::English), "Not permitted · demo");
     assert_eq!(why.text(Language::Korean), "허용 안 됨 · demo");
+    // A group of the same pack declares its steps and starts no pack process: it can be
+    // chosen, as it can be written, and says the pack's state beside it (GEN-X-07: before
+    // FX-UI1b it was disabled with the code command).
+    let group = choices
+        .iter()
+        .find(|c| c.label == "call demo.spin_up")
+        .unwrap_or_else(|| {
+            panic!(
+                "no spin_up among {:?}",
+                choices.iter().map(|c| &c.label).collect::<Vec<_>>()
+            )
+        });
+    assert!(group.disabled.is_none());
+    assert_eq!(
+        group.note.as_ref().map(|note| note.text(Language::Korean)),
+        Some("허용 안 됨 · demo".to_owned())
+    );
     assert_eq!(text_of(&services, id, cx).as_bytes(), bytes);
     scratch.finish();
 }

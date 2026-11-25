@@ -108,8 +108,9 @@ impl StartError {
             StartError::Registration(error) => {
                 hbs_ui::ui_format!(
                     lang,
-                    "Could not register: {error}",
-                    "등록하지 못함: {error}"
+                    "Could not register: {}",
+                    "등록하지 못함: {}",
+                    error.text_in(lang)
                 )
             }
             StartError::Window(text) => {
@@ -220,6 +221,9 @@ impl Models {
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
     author: Option<(Entity<hbs_view_command::AuthorDialog>, gpui::Subscription)>,
+    /// A structure editor asked for while its document's analysis was not done: it opens when
+    /// that document's analysis is published (FR-ALL-25).
+    author_waiting: Option<(DocumentId, Option<hbs_text::LineId>)>,
     assist: assist::Runtime,
     runtime: run::Runtime,
     bench: bench::BenchRuntime,
@@ -397,7 +401,7 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) -> Assembly {
         let weak = cx.weak_entity();
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe(&models.documents, |this, _, event, cx| {
                 this.document_event(event, cx)
             }),
@@ -409,6 +413,10 @@ impl Assembly {
             }),
             cx.subscribe(&models.ui_state, |this, _, event, cx| {
                 this.ui_state_event(event, cx)
+            }),
+            // A run that starts or ends changes what the welcome page offers (FR-UXA-18).
+            cx.subscribe(&models.runs, |this, _, _: &hbs_runs::RunsEvent, cx| {
+                this.refresh_welcome(cx)
             }),
             cx.subscribe(&models.navigator, |this, _, event, cx| match event {
                 NavigatorEvent::Requested(request) => {
@@ -437,6 +445,8 @@ impl Assembly {
                 |this, _, event: &hbs_station::StationEvent, cx| {
                     if let hbs_station::StationEvent::Changed(_) = event {
                         this.sync_safety_lock(cx);
+                        this.sync_bench_chrome(cx);
+                        this.refresh_welcome(cx);
                     }
                 },
             ),
@@ -451,6 +461,14 @@ impl Assembly {
                 });
             }),
         ];
+        // A structure editor waiting for its document's analysis opens with it (FR-ALL-25).
+        if let Some(analysis) = models.analysis() {
+            subscriptions.push(cx.subscribe(analysis, |this, _, event, cx| {
+                if let hbs_workspace::AnalysisEvent::Updated { id, .. } = event {
+                    this.author_analysed(*id, cx);
+                }
+            }));
+        }
         let mut assembly = Assembly {
             models,
             services,
@@ -487,6 +505,7 @@ impl Assembly {
             recent_folders: Vec::new(),
             finder: FinderState::default(),
             author: None,
+            author_waiting: None,
             assist: Default::default(),
             runtime: run::Runtime::default(),
             bench: Default::default(),
@@ -627,8 +646,80 @@ impl Assembly {
         self.recent_folders.retain(|folder| **folder != *root);
         self.recent_folders.insert(0, root);
         self.recent_folders.truncate(RECENT_FOLDERS_MAX);
+        self.refresh_welcome(cx);
         self.refresh_title(cx);
         Ok(())
+    }
+
+    /// The welcome page's recent folders and why its example and bench setup cannot be used
+    /// now (FR-UXA-18, FR-UXA-36); the palette's check of `프로젝트: 최근 폴더 열기` reads the
+    /// count.
+    pub(super) fn refresh_welcome(&mut self, cx: &mut App) {
+        self.parts.recent.set(self.recent_folders.len());
+        let Some(welcome) = self.parts.welcome.borrow().clone() else {
+            return;
+        };
+        let recent = self
+            .recent_folders
+            .iter()
+            .map(|folder| {
+                (
+                    name_of(folder),
+                    SharedString::from(folder.display().to_string()),
+                )
+            })
+            .collect();
+        let busy = self.welcome_busy(cx).then_some(hbs_ui::UiPhrase::new(
+            "bench connected or run in progress",
+            "벤치 연결 또는 실행 중",
+        ));
+        welcome.update(cx, |view, cx| {
+            view.set_recent(recent, cx);
+            view.set_unavailable(busy, cx);
+        });
+    }
+
+    /// A bench is connected or a run has not ended: the welcome actions do not change the
+    /// workspace under them.
+    pub(super) fn welcome_busy(&self, cx: &App) -> bool {
+        self.models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some()
+            || self
+                .models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+    }
+
+    /// The bench's state label style and the safety button's reason, in the status bar and the
+    /// settings window (FR-UXA-24, FX-UI2 request 4): what the bench's words say, with an icon,
+    /// and why a press of `안전 상태로` would send nothing now.
+    pub(super) fn sync_bench_chrome(&mut self, cx: &mut App) {
+        let bench = &self.models.station.read(cx).snapshot().bench;
+        let labels = crate::text::model_language(self.parts.look().language).labels();
+        let (icon, tone) = bench_style(bench);
+        let safety: Option<SharedString> =
+            bench.safety_request_unavailable_in(labels).map(Into::into);
+        self.in_main_window(cx, |shell, _, cx| {
+            shell.update(cx, |s, cx| {
+                s.set_bench_status_style(hbs_shell::BenchStatusStyle { icon, tone }, cx);
+                s.set_safety_unavailable(safety.clone(), cx);
+            })
+        });
+        if let Some(view) = &self.settings_view {
+            view.update(cx, |v, cx| {
+                v.set_bench_status_style(icon, tone, cx);
+                v.set_safety_unavailable(safety, cx);
+            });
+        }
     }
 
     /// A folder other than the open one was opened (FR-UXA-3): a DUT profile or bench file
@@ -810,5 +901,29 @@ fn name_of(path: &Path) -> SharedString {
     match path.file_name() {
         Some(name) => name.to_string_lossy().into_owned().into(),
         None => path.display().to_string().into(),
+    }
+}
+
+/// The icon and tone of the bench's state label (`ux.md` 3: every state label is an icon and
+/// words; FR-UXA-24, FR-UXB-10). A stale state, one not observed, and a known state in which
+/// the bench may be powered are warnings; disarmed, confirmed safe and no connection are
+/// information. The words say which state it is; the icon is not the only sign.
+fn bench_style(bench: &hbs_station::BenchSnapshot) -> (hbs_ui::icons::Icon, hbs_ui::StatusTone) {
+    use hbs_station::{BenchPhase, Known};
+    use hbs_ui::{StatusTone, icons::Icon};
+    if bench.stale || bench.selection_changed {
+        return (Icon::Refresh, StatusTone::Warning);
+    }
+    // The state the words name: the last observation of the open connection, also while a
+    // request waits for its answer.
+    let state = bench
+        .observation
+        .as_ref()
+        .filter(|r| !r.closed && bench.connection == Some(r.session))
+        .map(|r| &r.state);
+    match state {
+        None | Some(Known::Known(BenchPhase::Disarmed)) => (Icon::Info, StatusTone::Info),
+        Some(Known::Known(BenchPhase::SafeConfirmed)) => (Icon::Success, StatusTone::Info),
+        Some(_) => (Icon::Warning, StatusTone::Warning),
     }
 }

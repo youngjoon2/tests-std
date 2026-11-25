@@ -294,13 +294,10 @@ fn the_items_carry_their_pack_notes(cx: &mut TestAppContext) {
         panic!("no menu after main.");
     };
     assert!(!members.items.is_empty());
+    // The members are of `supply`, declared by the verified product pack `std`: no note
+    // (FR-UXA-29: before FX-UI1b each was `팩: 알 수 없음`).
     for item in members.items.iter() {
-        assert_eq!(
-            item.note.as_deref(),
-            Some("팩: 알 수 없음"),
-            "{}",
-            item.label
-        );
+        assert_eq!(item.note.as_deref(), None, "{}", item.label);
         assert!(item.help.is_some(), "{}", item.label);
     }
     harness.finish();

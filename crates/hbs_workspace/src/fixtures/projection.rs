@@ -996,5 +996,6 @@ pub fn projected_analysis(
         plan: None,
         projection: Some(Arc::new(projection)),
         projection_error: None,
+        profile: None,
     })
 }

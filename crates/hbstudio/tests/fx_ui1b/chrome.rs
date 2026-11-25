@@ -1,0 +1,172 @@
+//! The window's chrome through the assembly: the palette's keys (FR-UXA-27, FR-ALL-22,
+//! FR-UXB-29), the menu's disabled entry (FR-UXA-18), the safety button's reason (FX-UI2
+//! request 4), the bench's state label (FR-UXA-24) and the window titles (FR-UXA-40).
+
+use std::sync::Arc;
+
+use gpui::TestAppContext;
+use hbs_station::{
+    BenchObservation, BenchOperation, BenchPhase, Known,
+    fixtures::{BenchBarrier, attach_bench, publish},
+};
+use hbs_workspace::NavTarget;
+
+use crate::scenario::{open, palette_query, start_scenario};
+use crate::support::{AppHarness, ScratchApp};
+
+/// Makes the station hold an open bench connection `7` observed in `phase`, with `pending`.
+fn bench(h: &mut AppHarness, phase: BenchPhase, pending: Option<BenchOperation>) -> BenchBarrier {
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let peer = BenchBarrier::default();
+    station.update(&mut h.cx, |s, cx| attach_bench(s, 7, peer.clone(), cx));
+    observe(h, phase, pending);
+    peer
+}
+
+/// A new observation of the open connection `7` in `phase`, with `pending`.
+fn observe(h: &mut AppHarness, phase: BenchPhase, pending: Option<BenchOperation>) {
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station.update(&mut h.cx, |s, cx| {
+        let mut snapshot = (*s.snapshot()).clone();
+        snapshot.bench.connection = Some(7);
+        snapshot.bench.pending = pending;
+        snapshot.bench.observation = Some(Arc::new(BenchObservation {
+            session: 7,
+            revision: Some(1),
+            idle_time: None,
+            closed: false,
+            state: Known::Known(phase),
+            fingerprint: Some("a".repeat(64)),
+            devices: vec![],
+            channels: vec![],
+            permit: None,
+            evidence: vec![],
+            detail: None,
+        }));
+        publish(s, snapshot, cx);
+    });
+    h.settle();
+}
+
+/// FR-UXA-27, FR-ALL-22, FR-UXB-29: catches palette rows of the assembly's commands without
+/// their keys. Opened from the editor, `편집기: 찾기` shows Ctrl+F (the editor's table), and
+/// `실행: 실행 시작`, `테스트 형식 전환` and `검토: 변경 열기` show the shell's F4, Ctrl+Alt+V and
+/// Ctrl+Shift+R. Before FX-UI1b these rows had no key.
+#[gpui::test]
+fn the_palette_shows_the_keys_of_the_assemblys_commands(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-ui1b-palette-keys");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let mut h = start_scenario(cx, &scratch, None);
+    let id = open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
+    crate::scenario::focus_view(&mut h, id);
+    for (title, key) in [
+        ("편집기: 찾기", "Ctrl+F"),
+        ("편집기: 다음 진단", "F8"),
+        ("실행: 실행 시작", "F4"),
+        ("테스트 형식 전환", "Ctrl+Alt+V"),
+        ("검토: 변경 열기", "Ctrl+Shift+R"),
+    ] {
+        let picker = palette_query(&mut h, title);
+        let hint = h.read(|_, cx| {
+            picker
+                .read(cx)
+                .items()
+                .iter()
+                .find(|item| item.label.as_ref() == title)
+                .and_then(|item| item.hint.clone())
+        });
+        assert_eq!(hint.as_deref(), Some(key), "{title}");
+        h.main_window().key("escape");
+        h.settle();
+    }
+}
+
+/// FR-UXA-18: catches the app menu's `저장` drawn enabled with no document tab. Without one it
+/// is disabled with `쓸 수 없음(열린 문서 탭 없음)`; with a document tab in front it is enabled.
+/// Before FX-UI1b it was always enabled and a press only gave a notice.
+#[gpui::test]
+fn the_menus_save_is_disabled_without_a_document_tab(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-ui1b-menu-save");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let mut h = start_scenario(cx, &scratch, None);
+    let entries = |h: &AppHarness| {
+        let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+        h.read(|_, cx| {
+            menu.read(cx)
+                .entries()
+                .iter()
+                .map(|entry| (entry.label().to_owned(), entry.is_enabled()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let save = |entries: &[(String, bool)]| entries[2].clone();
+    assert_eq!(
+        save(&entries(&h)),
+        ("저장 — 쓸 수 없음(열린 문서 탭 없음)".to_owned(), false)
+    );
+    assert!(
+        entries(&h)
+            .iter()
+            .enumerate()
+            .all(|(i, (_, on))| i == 2 || *on)
+    );
+    open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
+    assert_eq!(save(&entries(&h)), ("저장".to_owned(), true));
+}
+
+/// FX-UI2 request 4 (FR-UXB-5) and FR-UXA-24 (the status bar's part): catches a safety button
+/// drawn enabled while no request can go, and the bench's state word without its icon. While a
+/// safety request waits for the engine the button is drawn disabled with
+/// `쓸 수 없음(엔진 응답 대기)`, and the state word is a warning label; with nothing pending the
+/// button is plain. Before FX-UI1b the button always looked enabled and the word was bare text.
+#[gpui::test]
+fn the_safety_button_and_the_bench_state_say_what_holds(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-ui1b-safety-button");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let mut h = start_scenario(cx, &scratch, None);
+    let _peer = bench(&mut h, BenchPhase::Armed, Some(BenchOperation::MakeSafe));
+    let mut main = h.main_window();
+    main.draw();
+    let reason = "bench-safe-unavailable:쓸 수 없음(엔진 응답 대기)";
+    assert!(main.cx.debug_bounds(reason).is_some());
+    let labels = main
+        .cx
+        .debug_bounds("status:triangle-alert.svg:무장됨 · 안전 상태로 · 요청됨 · 엔진 응답 대기");
+    assert!(labels.is_some(), "the bench state is no warning label");
+    observe(&mut h, BenchPhase::Disarmed, None);
+    let mut main = h.main_window();
+    main.draw();
+    assert!(main.cx.debug_bounds(reason).is_none());
+    assert!(main.cx.debug_bounds("status:info.svg:무장 안 됨").is_some());
+}
+
+/// FR-UXA-40: catches windows without a title. The main window is named `hbstudio` before a
+/// folder is open and `{folder} / {file} — hbstudio` with a file in front; the settings window
+/// is `설정 — hbstudio`. Before FX-UI1b neither window had a title.
+#[gpui::test]
+fn the_windows_are_named(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-ui1b-titles");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    scratch.write_scenario();
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    let mut main = h.main_window();
+    assert_eq!(main.cx.window_title().as_deref(), Some("hbstudio"));
+    let root = scratch.project_root().to_path_buf();
+    h.update(|a, cx| a.open_folder(&root, cx)).unwrap();
+    h.settle();
+    open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
+    let folder = root.file_name().unwrap().to_string_lossy().into_owned();
+    let mut main = h.main_window();
+    assert_eq!(
+        main.cx.window_title(),
+        Some(format!("{folder} / boot.hbt — hbstudio"))
+    );
+    crate::scenario::run_title(&mut h, "설정: 설정 열기");
+    h.settle();
+    let mut settings = h.settings_window();
+    assert_eq!(
+        settings.cx.window_title().as_deref(),
+        Some("설정 — hbstudio")
+    );
+}

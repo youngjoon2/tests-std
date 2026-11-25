@@ -20,7 +20,7 @@ mod source;
 mod strip;
 mod tables;
 mod test_format;
-pub use test_format::TestFormatView;
+pub use test_format::{TestFormatEvent, TestFormatView};
 mod view;
 
 #[cfg(feature = "fixtures")]

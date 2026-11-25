@@ -36,10 +36,20 @@
 - DUT 문맥을 고른 뒤 옛 키의 검사 수와 발견은 낡고 새 키의 결과가 현재가 되는지 확인한다. 첫 분석 전에는 세 층 모두 찾는 중이다. 발견 10,000개를 담은 경우 파일에 전부 남으며 한 화면이 만드는 행 수는 100개 미만이다.
 - [출발점] 범위 머리의 자리, 파일 묶음과 행의 모양·간격·강조는 소유자 화면 확인표 2차의 문제 패널에서 본다.
 
-층이 쓸 수 없었던 분석도 층별 신선도를 보존한다. 새 분석의 행을 준비하는 동안 기존 행을 걷고 첫 준비는 찾는 중, 이전 결과가 있으면 낡음으로 표시한다. 선택은 문서와 원문 줄의 신원을 따르며 같은 발견을 다시 발행해도 유지된다. frame의 painted 행은 실제 보인 label·detail·아이콘·선택을 싣는다. 원문과 분석의 판이 맞는 짝만 줄·칸을 계산한다.
+층이 쓸 수 없었던 분석도 층별 신선도를 보존한다. 새 분석의 행을 준비하는 동안 기존 행을 그대로 두고(꾸러미 FX-UI1b, FR-UXA-49) 첫 준비는 찾는 중, 이전 결과가 있으면 낡음으로 표시한다. 선택은 문서와 원문 줄의 신원을 따르며 같은 발견을 다시 발행해도 유지된다. frame의 painted 행은 실제 보인 label·detail·아이콘·선택을 싣는다. 원문과 분석의 판이 맞는 짝만 줄·칸을 계산한다.
 
 ## 화면 언어 (S7-LANG3, ACC-7.5)
 
 - `OPEN_DOCUMENTS: (&str, &str)`는 범위 머리의 영어와 한국어(Open documents/열린 문서), `LAYERS: [(CheckLayer, &str, &str); 3]`은 층 이름의 영어와 한국어(Text/텍스트, Registry/레지스트리, DUT profile and bench/DUT 프로필과 벤치), `SEVERITIES: [(Severity, StatusWord, Icon); 4]`는 심각도마다 `ux.md` 3의 선언된 짝(문제/Problem, 경고/Warning, 풀리지 않음/Unresolved, 힌트/Hint)이다.
 - 머리는 키트의 그린 글로 그린다. 상태 줄(찾는 중, 낡음, 거절)의 아이콘과 색조는 그 글이 아니라 상태의 종류로 정한다.
 - `ProblemsError`의 한국어 `Display`를 지웠다. 시험: `hbstudio`의 `lang::panels::the_problems_panel_labels_are_drawn_in_the_window_language`.
+
+## 꾸러미 FX-UI1b (물결 2)
+
+시험은 `tests/problems/fx_ui1b.rs`, `tests/problems/mod.rs`의 `a_context_change_marks_the_previous_publication_and_a_new_key_restores_counts`, `tests/surface/tables.rs`다.
+
+- **깜박이지 않음**(FR-UXA-49). 새 분석의 행을 짓는 동안 보이던 행이 남는다. 머리 줄의 `낡음`과 새로 고침 아이콘이 준비 중임을 말한다.
+- **저장된 내용 기준**(FR-UXA-43). 분석이 열린 채 저장 안 된 파일(고른 DUT 프로필 같은 것)을 저장된 바이트로 읽었으면, 그 테스트의 파일 행의 보조 글이 `저장된 내용 기준: {이름}, …`이다. 원문 뷰의 띠와 같은 글이다.
+- **검사한 프로필**(GEN-R-7). 벤치 층의 요약은 `DUT 프로필과 벤치 · {프로필 파일 이름}: …`이다(`DocumentAnalysis.profile`).
+- **여러 줄의 메시지**(FR-UXA-32). 행의 메시지는 첫 줄만이 아니라 모든 줄을 ` / `로 이은 글이다. 행이 좁으면 끝이 줄고 툴팁에 전문이 있다.
+- **층 이유의 원인**(FR-UXA-44). 층 요약의 이유도 원인을 단다(`hbs_workspace::layer_reason_with_cause_in`, `hbs_workspace.md`의 FX-UI1b 절). 다시 내보내는 `layer_reason_text_in`은 원인 없는 글 그대로다.

@@ -58,8 +58,32 @@ impl MenuEntry {
         Ok(self)
     }
 
+    /// `disabled` with the explanation in each language: the English label gets `english`,
+    /// the Korean label `korean` (FR-UXA-18). An entry without an English label gets `english`
+    /// as its English label after the Korean one.
+    pub fn disabled_in(
+        mut self,
+        english: impl Into<SharedString>,
+        korean: impl Into<SharedString>,
+    ) -> Result<Self, &'static str> {
+        let (english, korean) = (english.into(), korean.into());
+        if english.trim().is_empty() || korean.trim().is_empty() {
+            return Err("disabled menu entry requires an explanation");
+        }
+        let base = self.english.clone().unwrap_or_else(|| self.label.clone());
+        self.english = Some(format!("{base} — {english}").into());
+        self.label = format!("{} — {korean}", self.label).into();
+        self.enabled = false;
+        Ok(self)
+    }
+
     pub fn label(&self) -> &str {
         &self.label
+    }
+
+    /// Whether the entry can be chosen.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
     }
 }
 
@@ -134,6 +158,10 @@ impl Menu {
 
     pub fn is_open(&self) -> bool {
         self.open
+    }
+    /// The entries as given, in order.
+    pub fn entries(&self) -> &[MenuEntry] {
+        &self.entries
     }
     pub fn active_index(&self) -> Option<usize> {
         self.active
