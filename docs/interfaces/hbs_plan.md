@@ -308,16 +308,26 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 ### 4.4 창과 판정 줄
 
 - 동작, `start`, `call` 줄 아래의 `within`마다, 그리고 블록 자리의 `within`마다 창 하나다(4.10절의 5). 지연(`D .. T`의 D), 길이(T), `full`은 쓴 그대로다. 길이나 지연이 묶이지 않은 `within`은 창이 없고, 그 아래 판정 줄은 여전히 묶어 진단을 낸다(15절의 19).
-- 창 안의 `expect C [for D]`, `always C`, `never C`는 `Observer`다. 왼쪽은 `role.reading[.field]`(인자와 함께)이거나 슬롯(`$name`, `let`이나 반복 변수)이다. 맨 이름은 `operand-not-allowed`(범위: 그 이름). 역할이 없으면 `role-unknown`, 읽기가 타입에 없으면 `unresolved`(범위: 읽기 이름. 심각도 `unresolved`), 필드가 그 읽기에 없으면 `field-unknown`(범위: 필드 이름). 필드를 쓰지 않으면 읽기의 기본 필드, 그것도 없으면 그 하나뿐인 필드이고, 필드가 여럿인 읽기를 필드 없이 쓰면 `field-unknown`(범위: 읽기 이름)이다.
+- 창 안의 `expect C [for D]`, `always C`, `never C`는 `Observer`다. 왼쪽은 `role.reading[.field]`(인자와 함께)다. 맨 이름은 `operand-not-allowed`(범위: 그 이름). 슬롯(`$name`)과 `call`은 `source-not-sampled`(범위: 원천 토큰, 노드 없음)다. 창 안의 `let`, `wait until`, 테스트 머리의 `watch`도 같다(4.4.1절). 역할이 없으면 `role-unknown`, 읽기가 타입에 없으면 `unresolved`(범위: 읽기 이름. 심각도 `unresolved`), 필드가 그 읽기에 없으면 `field-unknown`(범위: 필드 이름). 필드를 쓰지 않으면 읽기의 기본 필드, 그것도 없으면 그 하나뿐인 필드이고, 필드가 여럿인 읽기를 필드 없이 쓰면 `field-unknown`(범위: 읽기 이름)이다.
 - 사건 읽기에는 `always`와 머무름을 걸지 않는다(설계 6.5, 6.6절: `always C`는 구간 내내, `expect C for D`는 D 동안 참인지를 보는데 사건은 순간이다. 꾸러미 S2-C 결정 49절의 1). 창 안의 `always`가 사건을 읽으면 `always-on-event`(범위: 원천 토큰)이고, 그 줄은 조건의 시험을 묶지 않으며(창 밖 `expect`의 `needs-window`처럼 등급 규칙이 먼저다) 노드가 없다. 창 안의 `expect … for D`가 사건을 읽으면 `hold-on-event`(범위: 그 시간 값)이고 노드가 없다. 테스트 머리의 `watch always`가 사건을 읽어도 `always-on-event`이고 관측자가 없다(4.10절의 6). 사건은 창 안의 머무름 없는 `expect`, `never`, `let`과 `watch never`로 읽는다.
 - 조건의 값은 그 필드의 타입으로 묶는다(4.3절의 값 진단과 같다). 양에 허용 오차 없는 `==`나 `!=`는 `eq-needs-tolerance`(범위: 연산자).
 - 동작 줄에 지연 없이 붙은 창의 `always`와 `never`마다 경고 `window-from-send`(범위: 키워드)를 하나 낸다: 보내는 순간부터 판정한다(설계 6.5절). 경고는 계획을 멈추지 않는다. `call` 아래와 블록 자리의 창은 받지 않는다(4.13절).
 - 창 밖의 `always`와 `never`, 창 밖의 `expect … for D`, `always`·`never`의 `for D`, 아래에 줄이 없는 `within`은 스크립트의 진단(`structure`, `hbs_script.md` 19.3절)이 대신한다: 결합은 진단을 더하지 않고, 앞의 셋은 노드가 없으며 빈 창은 관측자 없이 남는다(4.12절, 꾸러미 S2-C 결정 29절의 4).
 - `Observation`은 `ObservedSource::Reading { role, reading, field, args(쓴 인자, 그다음 선언된 기본값), class(타입이 선언한 등급), poll_period(레벨의 선언된 주기, 사건은 없음), effective_period(3.5절) }`이나 `ObservedSource::Slot`과, `Compare`, `InRange`, `Near`, `Contains`, `Matches`, `Occurs` 가운데 하나(값은 쓴 그대로)다.
 
+#### 4.4.1 시간에 걸쳐 읽는 줄의 원천 (FX-ENG2, FR 판정 96의 D-4, FR-FNA-9)
+
+창 안의 판정 줄과 `let`, `wait until`, 테스트 머리의 `watch`는 원천을 시간에 걸쳐 읽는다: 표본 순간마다 읽거나(레벨), 스트림의 항목을 받는다(사건). 그런 줄의 원천은 역할의 읽기여야 한다.
+
+- `$name`은 실행에서 값 하나를 지닌다(`let`이 한 번 채우고 바꾸지 않는다, 반복 변수는 계획이 쓴 값이다). 그 값은 창이나 대기 동안 바뀌지 않는다.
+- `call`(코드 명령의 출력)은 표본 순간이 없다. 선언에 폴 주기가 없고 스트림도 아니다(`hbs_catalog.md`의 코드 명령 선언).
+- 설계 6.4~6.6절은 그런 줄에 뜻을 정하지 않았다. 그래서 계획이 `source-not-sampled`(error, 범위: 원천 토큰, 데이터 없음)로 거부하고 그 줄은 노드가 없다. 엔진은 그런 줄을 만나지 않는다(엔진이 받으면 `Engine::new`가 `UnexpectedInput`으로 거부한다, `hbs_engine.md` 3절).
+- 창 밖의 `expect`와 `let`은 그 자리에서 한 번 읽는다. 원천이 `$name`이나 `call`이어도 지금처럼 받는다(4.5절).
+- 원천을 묶은 뒤, 등급 규칙(`wait-until-event`, `always-on-event`)과 시험보다 먼저 본다.
+
 ### 4.5 창 밖의 `expect`
 
-창 밖의 `expect C`는 `Check(Observation)` 노드다(설계 6.6절: 그 자리에서 한 번 읽어 판정한다, 레벨만. 사건은 `needs-window`). 왼쪽과 값의 규칙은 4.4절과 같다.
+창 밖의 `expect C`는 `Check(Observation)` 노드다(설계 6.6절: 그 자리에서 한 번 읽어 판정한다, 레벨만. 사건은 `needs-window`). 왼쪽과 값의 규칙은 4.4절과 같다. 왼쪽은 슬롯(`$name`, `let`이나 반복 변수)이나 `call`(코드 명령의 하나뿐인 출력)일 수도 있다(설계 6.4절).
 
 ### 4.6 `wait`
 
@@ -424,10 +434,11 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `needs-window` | error | 창 밖에서 사건을 `expect`하거나 `let`으로 읽는다 | 원천 토큰 |
 | `occurs-needs-event` | error | 레벨에 원천만 쓴 조건 | 원천 토큰 |
 | `wait-until-event` | error | 사건에 `wait until` | 원천 토큰 |
+| `source-not-sampled` | error | 시간에 걸쳐 읽는 줄(창 안의 판정 줄과 `let`, `wait until`, `watch`)의 원천이 `$name`이나 `call`이다(4.4.1절, FX-ENG2) | 원천 토큰 |
 | `hold-on-event` | error | 사건에 `for D` | 그 시간 값 |
 | `always-on-event` | error | 창 안의 `always`나 `watch always`가 사건을 읽는다(S2-N9c, 4.4절) | 원천 토큰 |
 | `needs-hold` | warning | 창 안에서 레벨을 범위나 순서로 `for` 없이 견준다(설계 6.9절) | 그 줄의 노드 범위 |
-| `order-on-word` | error | 낱말, 글, 참거짓에 순서 비교나 범위 | 연산자, 범위면 `in` |
+| `order-on-word` | error | 양, 정수, 주소가 아닌 값(낱말, 글, 참거짓, 바이트, 경로, 역할, 단위)에 순서 비교나 범위. FX-ENG2(판단 D-5)가 바이트와 그 밖을 더했다: 엔진은 양, 정수, 주소의 차례만 판정한다(`hbs_engine.md` 5.3절) | 연산자, 범위면 `in` |
 | `let-duplicate` | error | 한 범위의 같은 이름 둘째 `let` | 이름 |
 | `ref-unknown` | error | 없는 `$name` | `$` 토큰 |
 | `ref-type` | error | 자리에 맞지 않는 타입의 `$name` | `$` 토큰 |
@@ -503,7 +514,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | 타입 | `path-needs-raw` | 선언된 타입이 `path`나 `image`인 자리의 `"…"` 글. `'…'`(원문)와 `$dut.image.<이름>`은 받는다(설계 6.3절: `"…"` 안의 `\`는 탈출로 읽힌다) | 값 | 없음 | 없음 | |
 | 타입 | `ref-unknown` | `$이름`이 둘러싼 그룹의 `param`, 둘러싼 `for each`의 변수, 같은 범위에서 앞선 `let`의 어느 것도 아니다 | `$` 토큰(`$이름`) | 없음 | 없음 | |
 | 타입 | `ref-type` | `$이름`의 값 타입(`let`은 원천 필드의 타입, 반복 변수는 나열한 값의 타입, `param`은 선언 타입)이 자리의 타입에 맞지 않는다. 맞음의 규칙은 쓴 값의 것과 같다 | `$` 토큰 | 없음 | 없음 | |
-| 타입 | `order-on-word` | 왼쪽의 타입이 열거, 글, 참거짓인 조건에 `<`, `<=`, `>`, `>=`나 `in a .. b` | 연산자, 범위면 `in` | 없음 | 없음 | |
+| 타입 | `order-on-word` | 왼쪽의 타입이 양, 정수, 주소가 아닌(열거, 글, 참거짓, 바이트, 경로, 역할, 단위) 조건에 `<`, `<=`, `>`, `>=`나 `in a .. b` | 연산자, 범위면 `in` | 없음 | 없음 | |
 | 범위 | `range-exceeded` | 매개변수의 선언된 범위(그룹의 `param … in lo .. hi`, 타입이 선언한 범위) 밖의 값. 쓴 값, `$dut` 값, 그 매개변수에 닿는 `for each`의 값마다 본다. 두 끝은 안이다. 슬롯의 값은 실행 때의 일이다 | 값(`for each`면 그 값) | 목록의 프로필에서 읽은 `$dut` 값이면 `Profile { profile }` | 남음 | |
 | 한계 | `limit-exceeded`, `limit-negative` | 4.3절. 계약 25가 더한 것: `$dut` 값(`from`은 `arg:<인자>`), 한계에 묶인 인자에 닿는 `for each`의 값마다, 그룹에 넘긴 값(펼친 줄에서), 줄이 쓰지 않아 선언된 기본값으로 보내는 인자(범위는 `ROLE.VERB`, FR-FNA-20: 설계 7장, 같은 한계를 계획에서도 본다). 슬롯의 값에는 정적 한계 검사가 없다(부록 A 4.8절) | 값(`$dut` 토큰, 그 값) | `limit-exceeded`: `Limit(note)`, 목록의 프로필이면 `Profile { profile, limit: Some(note) }`. `limit-negative`: 없음(15절의 6), 목록의 프로필이면 `Profile { profile, limit: None }`(4.12절) | 남음 | 예 |
 | 한계 | `limit-unbound` | 4.3절: 한계에 묶인 인자마다(쓴 차례, 그다음 선언된 기본값으로 보내는 인자의 선언 차례, FR-FNA-20), 그다음 `requires_fresh` 필드마다 | `ROLE.VERB` | 없음 | 남음 | 예 |
@@ -618,6 +629,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 #### 4.13.5 사례가 없는 검사
 
 - `vendor-action`: 19절의 선택 팩 벤더 선언을 결합한 줄에 힌트 하나를 낸다. 선언 없는 줄은 unresolved이며 기본 동작을 대신 고르지 않는다.
+- 꾸러미 FX-ENG2(FR 판정 96의 D-4, D-5)가 더하고 넓힌 검사도 사례 파일 없이 시험으로 쓴다: `source-not-sampled`의 자리 여섯(`watch`, `wait until`의 `$name`과 `call`, 창 안의 `never`·`expect`·`let`)과 창 밖에서 받는 둘, 바이트의 순서와 범위의 `order-on-word`, 바이트의 `contains`와 주소의 순서·범위를 받는 것(`tests/scenarios/binding/fx_eng2`). 판단 D-4 앞에 코드 명령 아래의 `never call …`을 읽던 FX-PLAN의 `stimulus-unconfirmed` 시험은 레벨 `fan.speed`를 읽는다(그 시험의 깃발은 자극에서 온다).
 - 꾸러미 FX-PLAN(FR 판정 96)이 더하고 넓힌 검사는 사례 파일 없이 시험으로 쓴다: `test-name-ambiguous`와 사전 점검의 `TestNameAmbiguous`(`tests/preflight`), `window-reversed`, 목록의 프로필의 `$dut` 값의 한계·범위·타입, 절차 줄과 목록의 프로필(판단 D-7), 건너뛴 테스트의 `watch`와 그룹, 기본값의 한계, 코드 명령 아래의 `stimulus-unconfirmed`(`tests/scenarios/binding/fx_plan`), 시뮬레이션의 `GroupNotOffered`, 해제 동작의 쌍둥이 항목과 `ModelRoleUnknown`(`tests/preflight`).
 - 모델 조건의 사건(꾸러미 S2-C 결정 23절의 8): 결정 31절의 1이 사전 점검의 거절로 정했다. `build`의 입력에는 모델이 없다. 사례는 `tests/preflight`의 `a_model_condition_that_reads_an_event_cannot_simulate`이고, 답은 `CannotSimulate`(`subject`는 `역할.읽기`, 6.2절)다. 결정이 말한 "모델 파일의 범위"는 싣지 못한다: `SimModel`의 조건은 범위가 그 조건 글 안의 것이고 파일의 자리를 지니지 않으며, `Refusal::source`는 계획 파일의 자리다. 2단계에는 이 꼴(`source: None`, `CannotSimulate`, `subject`는 `역할.읽기`)로 둔다(꾸러미 S2-C 결정 42절의 3). 이것은 한계다(10절): 모델 규칙의 파일 범위는 나중 계약의 후보다(15절의 82).
 
