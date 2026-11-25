@@ -93,6 +93,85 @@ fn monitor_subscription_correlates_the_current_generation_in_both_directions() {
     }
 }
 
+/// FX-SIMMON: the hand transcript of a simulation run's monitor. Every batch names the run
+/// (member `run`, the bench's `session` absent) and reads back to its own bytes, as every credit
+/// and the subscribed start do; a batch or a credit with both sessions or none, an empty run, and
+/// a bench start that subscribes are refused. The slips: a run batch written with `session`, a
+/// batch read that takes either member, the subscription accepted on a bench start.
+#[test]
+fn a_runs_batches_and_credits_name_the_run_and_only_a_simulated_start_subscribes() {
+    let hand = include_str!("../../../../fixtures/s9/sim_monitor/run-monitor.transcript");
+    let params = |line: &str| -> Option<String> {
+        let message = line
+            .strip_prefix("< ")
+            .or_else(|| line.strip_prefix("> "))?;
+        let (_, body) = message.split_once("\"params\":")?;
+        body.strip_suffix('}').map(str::to_owned)
+    };
+    let lines: Vec<&str> = hand.lines().skip(1).collect();
+    let with = |method: Method| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|line| line.contains(&format!("\"method\":\"{}\"", method.as_str())))
+            .filter_map(|line| params(line))
+            .collect()
+    };
+    let batches = with(Method::RunMonitorChanged);
+    assert_eq!(batches.len(), 5);
+    for (n, bytes) in batches.iter().enumerate() {
+        let batch = MonitorUpdate::decode(&raw(bytes)).unwrap().value;
+        assert_eq!(batch.session, MonitorSession::Run("*".into()));
+        assert_eq!(batch.sequence, n as u64 + 1);
+        assert_eq!(batch.clock, Known::Known(hbs_schema::ClockName::Virtual));
+        assert!(
+            batch
+                .readings
+                .iter()
+                .all(|r| r.source == Known::Known(hbs_schema::Source::Simulated))
+        );
+        check(batch, bytes);
+    }
+    let credits = with(Method::RunMonitorCredit);
+    assert_eq!(credits.len(), 5);
+    for (n, bytes) in credits.iter().enumerate() {
+        let credit = MonitorCredit::decode(&raw(bytes)).unwrap().value;
+        assert_eq!(
+            credit,
+            MonitorCredit {
+                session: MonitorSession::Run("*".into()),
+                sequence: n as u64 + 1,
+            }
+        );
+        check(credit, bytes);
+    }
+    let start = &with(Method::Start)[0];
+    let subscribed = Start::decode(&raw(start)).unwrap().value;
+    assert_eq!(subscribed.monitor, Some(true));
+    check(subscribed.clone(), start);
+    // The bench connection's credit keeps its bytes.
+    let bench = MonitorCredit {
+        session: MonitorSession::Bench(7),
+        sequence: 2,
+    };
+    check(bench, r#"{"session":7,"sequence":2}"#);
+    for refused in [
+        r#"{"session":7,"run":"00000001","sequence":2}"#,
+        r#"{"sequence":2}"#,
+        r#"{"run":"","sequence":2}"#,
+    ] {
+        assert!(MonitorCredit::decode(&raw(refused)).is_err(), "{refused}");
+    }
+    let mut bench_start = subscribed;
+    bench_start.target = Known::Known(Target::Bench);
+    bench_start.bench_session = Some(7);
+    assert!(bench_start.encode().is_err());
+    let read_back = start.replace(
+        r#""target":"simulated""#,
+        r#""target":"bench","bench_session":7"#,
+    );
+    assert!(Start::decode(&raw(&read_back)).is_err());
+}
+
 #[test]
 fn a_lost_answer_cannot_be_read_as_a_device_rejection_or_a_not_sent() {
     let cases = include_str!("../../../../fixtures/s5/control/manual-results.cases");

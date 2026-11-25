@@ -592,6 +592,7 @@ impl DeviceType {
 | `ReadingField` | 새 멤버 `not_known` |
 | `Twin` | 새 멤버 `tables`, `groups`, `streams`, `rating`, `rules` |
 | `TwinVerb` | 새 멤버 `put`, `emit`, `later` |
+| `TwinReading` | 새 멤버 `cases`(꾸러미 FX-TWIN, 16.6.1절). 새 구조체 `TwinCase`. `TwinReading`의 구조체 글자는 이 크레이트와 `hbs_sim`(시험)에만 있어 함께 고쳤다 |
 | `TwinExpr` | 새 갈래 `Lookup`, `Masked`(`#[non_exhaustive]`라 더하기만 했다) |
 | `CatalogKind` | 새 갈래 열둘(16.11절). `#[non_exhaustive]`가 아니다: 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 없다 |
 
@@ -805,7 +806,7 @@ pub mod extract {
 | `rating` | 표 | 한계 종류마다 `{ min, max }`, `max`는 필수이고 둘 다 그 종류의 양이다(`limit-kind-undeclared`) |
 | `rule` | 표 배열 | `[[twin.rule]]` 하나마다 규칙: `when`(필수, 하나 이상), `set`, `emit`(둘 가운데 하나 이상) |
 
-쌍둥이 동작 표 `[twin.verb.<v>]`: `set`(필수, 비어도 된다), `put`(배열, 원소 `{ table, key, value }`), `emit`(표, 16.6절), `later`(배열, 원소 `{ after, set, emit }`, `after`는 필수). 쌍둥이 읽기 표는 4.2절 그대로이고, 그 읽기의 인자를 `{p}`로 쓸 수 있다.
+쌍둥이 동작 표 `[twin.verb.<v>]`: `set`(필수, 비어도 된다), `put`(배열, 원소 `{ table, key, value }`), `emit`(표, 16.6절), `later`(배열, 원소 `{ after, set, emit }`, `after`는 필수). 쌍둥이 읽기 표는 4.2절 그대로이고, 그 읽기의 인자를 `{p}`로 쓸 수 있다. 꾸러미 FX-TWIN이 쌍둥이 읽기 표에 `case`(배열, 원소 `{ when, value }`, `when`은 필수)를 더했다(16.6.1절).
 
 #### 16.5.1 그룹이 지키는 것: `protects`, `armed` (FX-D26, FR 판정 99의 판단 D-26)
 
@@ -833,8 +834,8 @@ impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
 - 파생 trait은 `Clone, Debug, PartialEq, Eq`다. 불변식(`decode_type`이 낸 값에서): `protections`는 선언한 그룹마다 하나, 그룹의 파일 차례이고, 그 그룹은 `groups`에 있다. `armed`는 위의 참조 규칙을 지킨다. `protects(g)`는 선언한 그룹이면 그 선언, 보통 그룹과 타입에 없는 이름이면 `None`이다.
 - **모양 바뀜(W-3).** `DeviceType`에 멤버 하나를 더했다. `groups`의 모양(`Vec<Name>`)은 그대로다: 그것을 읽는 하류(계획, 작업공간, 시뮬레이터, 드라이버, 링크)가 많아서 멤버를 따로 두었다. `DeviceType`의 구조체 글자는 이 크레이트(복호기, fixture, 시험)와 `hbs_wire`의 지식 정적 입력 복원에만 있어 함께 고쳤다(`hbs_wire.md`의 「지식 정적 입력의 보호 선언」). 빌더(`fixtures::device_type`)와 손 fixture는 "선언 없음"(빈 목록)으로 채운다.
 - **읽는 곳.** 엔진의 무장(무장할 동작, 하드웨어와 워치독의 구별, 무장 상태의 되읽기), 가드의 무장 입구, 세션의 kick 용량(`hbs_engine.md` 17.15.1절), 벤치 호스트의 보호 되읽기 여부와 "소프트웨어 한계뿐" 근거(`hbs_cli.md`의 「벤치 호스트의 보호 선언」), 지식 정적 입력. 그룹 이름 글자로 고르는 곳은 남지 않았다.
-- **fixture.** `fixtures::product_supply_v1()`은 제품이 싣는 std 0.6.0의 `supply@1`이다: 동결 supply(`std_supply_v1()`)에 두 그룹의 선언을 더한 손 값(17.5절). `TEXT_PRODUCT_SUPPLY`(`packs/std/types/supply.type.toml`), `digest_product_supply()`(손 계산), `std_registry_declared()`(동결 std 레지스트리에서 supply만 그 값으로 바꾼 것: 엔진의 무장 시험이 쓴다), `std_registry_with_supply(타입)`(같은 자리에 다른 supply 값, 제품 팩 안). `std_supply_v1()`은 동결 0.3.0 파일의 값이라 `protections`가 비었다.
-- **시험.** `tests/protects`: 두 선언의 복호와 `protects`의 답(이름 `protection`, `watchdog`인 보통 그룹 포함), `armed` 없는 워치독, 두 키의 꼴(`value-type`, `key-unknown`, `key-missing`, `name-invalid`), 참조(`member-unknown`: 없는 읽기와 사건 읽기, `field-unknown`, `word-unknown`: 없는 낱말, 모름 낱말, 열거가 아닌 필드 둘), 뿌리 읽기의 `armed`, 실린 supply 파일이 동결 파일에 다섯 줄만 더했고 진단 없이 `product_supply_v1()`로 복호된다는 것, 그 다이제스트가 `fixtures/s7/csv/std.digests`의 줄이라는 것. `tests/properties`: 실린 supply 트리를 편집·제거·다른 타입으로 바꾼 트리에서도 성질이 지켜지고, 값의 불변식에 위의 선언 규칙을 더했다.
+- **fixture.** `fixtures::product_supply_v1()`은 제품이 싣는 std의 `supply@1`이다: 동결 supply(`std_supply_v1()`)에 두 그룹의 선언을 더한 손 값(0.6.0, 17.5절)이고, 0.7.0부터 그 쌍둥이가 전류 제한을 적는다(17.6절). `TEXT_PRODUCT_SUPPLY`(`packs/std/types/supply.type.toml`), `digest_product_supply()`(손 계산), `std_registry_declared()`(동결 std 레지스트리에서 supply만 그 값으로 바꾼 것: 엔진의 무장 시험이 쓴다), `std_registry_with_supply(타입)`(같은 자리에 다른 supply 값, 제품 팩 안). `std_supply_v1()`은 동결 0.3.0 파일의 값이라 `protections`가 비었다.
+- **시험.** `tests/protects`: 두 선언의 복호와 `protects`의 답(이름 `protection`, `watchdog`인 보통 그룹 포함), `armed` 없는 워치독, 두 키의 꼴(`value-type`, `key-unknown`, `key-missing`, `name-invalid`), 참조(`member-unknown`: 없는 읽기와 사건 읽기, `field-unknown`, `word-unknown`: 없는 낱말, 모름 낱말, 열거가 아닌 필드 둘), 뿌리 읽기의 `armed`, 실린 supply 파일이 두 선언의 다섯 줄을 그 그룹의 첫 표 바로 앞에 두고 진단 없이 `product_supply_v1()`로 복호된다는 것(파일 전체를 동결 파일과 줄마다 견주는 것은 0.7.0부터 `tests/std_limit`이다, 17.6절), 그 다이제스트가 `fixtures/s7/csv/std.digests`의 줄이라는 것. `tests/properties`: 실린 supply 트리를 편집·제거·다른 타입으로 바꾼 트리에서도 성질이 지켜지고, 값의 불변식에 위의 선언 규칙을 더했다.
 
 ### 16.6 쌍둥이의 글 (4.4절을 넓힌다)
 
@@ -861,6 +862,31 @@ impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
 **사건**(`emit`): 표이고 키는 그 타입의 사건 읽기다(`twin-name-unknown`). 값이 문자열이면 그 읽기의 기본 필드(필드가 하나면 그 필드)의 식, 표이면 필드 이름마다 식이다. 적지 않은 필드는 싣지 않는다(지어내지 않는다).
 
 **단위 기호의 값**(S2-C 결정 9절 행 a의 4가 이 행에 맡겼다): `ValueType::Unit`인 인자의 값은 그 실행의 단위 표에서 쓴 기호가 가리키는 `Unit`(기호, 차원, 배율) 그 자체다. 기호의 글이 아니고, 표에 없는 기호는 결합의 지적이다(계약 25). 그 값의 갈래 `Value::Unit(Unit)`는 `hbs_schema`(계약 14)에 아직 없다: 이 행의 범위 밖이라 더하지 않았고, 주도 세션에 요청했다. 기록과 전송의 철자는 계약 29b/29c의 것이다.
+
+#### 16.6.1 읽기의 더한 갈래 `case` (FX-TWIN, 판정 99의 GEN-V-12)
+
+GEN-V-12: std 전원 쌍둥이가 전류 제한을 모델하지 않았다. `main.set limit=100mA` 뒤에 모델이 150 mA를 몰면 `main.current`가 0.15 A로 읽혀서, 벤치에서 걸릴 테스트가 시뮬레이션에서 통과했다. 쌍둥이 읽기의 `when`과 `otherwise`는 갈래가 둘뿐이라 "꺼짐 / 제한 안 / 제한에 걸림"의 셋을 적을 수 없었다. 키 `case`가 그 사이에 갈래를 더한다. 선언형이다: 비교(조건)와 값의 대응이고, 식, 함수, 반복이 없다(설계 13장).
+
+```toml
+[twin.reading.current]
+when = ["output == on", "current <= $limit"]
+value = "current"
+case = [{ when = ["output == on"], value = "limit" }]
+otherwise = "0 A"
+[twin.reading.voltage]
+when = ["output == on", "current <= $limit"]
+value = "voltage"
+case = [{ when = ["output == on"] }]
+otherwise = "0 V"
+```
+
+- **꼴.** `case`는 쌍둥이 읽기 표의 키이고 표의 배열이다(`case = [{ … }]` 또는 `[[twin.reading.<r>.case]]`). 원소는 하나 이상이다(빈 배열은 `value-type`). 원소마다 키 `when`(필수, 조건 하나 이상, 쌍둥이 읽기의 `when`과 같은 꼴과 이름 규칙)과 `value`(선택, 그 읽기의 한 필드에 놓이는 식, 엔트리의 `value`와 같은 꼴: 열거 필드의 낱말 규칙과 `{p}`가 그대로다)다. 그 밖의 키는 `key-unknown`, 표가 아닌 원소는 `value-type`, `when`이 없으면 그 원소 표의 `key-missing`이다.
+- **함께 쓰는 키.** `case`는 `value` 꼴(값 하나짜리 읽기)에서만 받는다. `fields`와 함께면 뒤의 키가 `key-conflict`이고 그 `case`는 더 보지 않는다(`when`, `otherwise`와 같다). `case`는 `when`과 `otherwise`를 함께 요구한다: 없는 쪽마다 그 읽기 표의 `key-missing`이다.
+- **뜻.** 엔트리의 `when`이 모두 성립하면 `value`다. 아니면 `case`를 쓴 차례로 보아, 조건이 모두 성립하는 첫 원소가 값을 준다: `value`가 있으면 그 식의 값이고, 없으면 **값이 없다**(그 읽기의 답에 필드가 없다. 쌍둥이가 그 값을 모르는 갈래이고, 0이나 `otherwise`로 채우지 않는다. AGENTS 2절의 2와 6). 성립하는 원소가 없으면 `otherwise`다. 차례는 적은 대로의 우선이다(if, else if, else). 세계가 하는 일과 확인은 `hbs_sim.md` 5.6절이다.
+- **모델.** `TwinReading::cases: Vec<TwinCase>`(파일 순서), `pub struct TwinCase { pub when: Vec<Condition>, pub value: Option<TwinExpr> }`(파생 trait은 2절 그대로). 불변식: `cases`가 비지 않으면 `when`이 비지 않고(`otherwise`도 있다), 원소마다 `when`이 비지 않는다. `case`가 없는 파일은 이 절 앞과 같은 값(`cases`가 빈 목록)으로 복호된다. 빌더(`fixtures::twin_reading`)와 손 fixture는 빈 목록으로 채운다.
+- **판.** 타입 파일의 판(`type`의 major)은 그대로다. `case`는 이 절 앞에 `key-unknown`이어서 그런 파일은 값을 내지 않았고, 지금 파일은 그대로 읽힌다.
+- **std 팩.** FX-TWIN은 std `supply`의 타입 파일을 바꾸지 않았다(std 팩 다이제스트와 판을 고정한 표와 시험이 그 꾸러미의 범위 밖이었다). 그 개정이 std 0.7.0이다(꾸러미 FX-STD7, 17.6절): 제품 std의 `supply`가 이 꼴로 전류 제한을 적는다. 회귀 프로젝트 `fixtures/s9/twin`의 팩 타입 `rig.psu@1`도 같은 꼴을 쓰고, 제한에 걸린 것을 보이는 레벨 `mode`가 더 있다(std에는 없다, 17.6절).
+- **시험.** `hbs_catalog/tests/twin_cases`: 그 팩 타입 파일이 갈래를 파일 순서로 낸다(값 없는 갈래, 상태 변수, 열거 낱말), 두 갈래의 차례, 꼴의 지적(`fields`와의 충돌, `when`과 `otherwise`의 `key-missing`, 빈 배열, 표가 아닌 원소, 원소의 `when` 없음, 모르는 키, 빈 `when`). `tests/properties`의 키 목록에 `case`가 들고 값의 불변식에 위의 규칙이 들었다.
 
 ### 16.7 단위
 
@@ -1014,16 +1040,43 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 
 ### 17.5 제품 개정 0.6.0: 보호 그룹의 선언 (FX-D26, FR 판정 99의 판단 D-26)
 
-제품이 싣는 std(`packs/std/`)는 0.6.0이다(0.4.0은 `can@1`의 그룹 `extended`, 0.5.0은 CSV 대응표). 17.1~17.4절의 표와 19절의 fixture는 동결 입력 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 것이고 그대로다.
+이 개정 때 제품이 싣는 std(`packs/std/`)는 0.6.0이었다(0.4.0은 `can@1`의 그룹 `extended`, 0.5.0은 CSV 대응표). 지금 판은 0.7.0이다(17.6절). 17.1~17.4절의 표와 19절의 fixture는 동결 입력 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 것이고 그대로다.
 
 | 파일 | 바뀐 줄 |
 |---|---|
 | `pack.toml` | `version = "0.6.0"`(0.5.0) |
 | `types/supply.type.toml` | `[group.protection.verb.set_ovp]` 바로 앞에 `[group.protection]`, `protects = "hardware"`. `[group.watchdog.verb.arm]` 바로 앞에 `[group.watchdog]`, `protects = "watchdog"`, `armed = { reading = "watchdog_state", field = "state", word = "armed" }` |
 
-- 다섯 줄 밖의 줄과 다른 파일의 바이트는 그대로다(시험 `protects::the_shipped_supply_declares_its_two_protecting_groups_and_changes_nothing_else`가 동결 파일과 견준다). 그래서 무장이 쓰고 되읽는 동작, 읽기, 필드, 출처는 이름으로 고르던 때와 같다(`hbs_engine.md` 17.15.1절의 5).
-- 손 계산(Git Bash `sha256sum`과 `Get-FileHash -Algorithm SHA256`이 같았다. 팩 다이제스트는 `hbs_files.md` 20절의 `file` 줄을 정렬해 해시했고, 같은 방법으로 0.5.0의 `1fd7237f…ddfbc`를 먼저 재현했다): `types/supply.type.toml` 4236바이트 177줄 `f22c9f8f1f5844062b4eabda6d46a987aece7c3cb489bb907b07903190152b08`, `pack.toml` 550바이트 32줄 `75fd5e2ae13128f24de4b185a5aa04e7a4458e7c6200db55ca0d36969b819315`, 팩 다이제스트 `25be8f8819a9fdb28a6353e2c2caf60123dfba9d762d951f2ce087594145e8b9`. 기대 표는 `hbs_files.md` 33절, 파일별 줄은 `fixtures/s7/csv/std.digests`다.
+- 0.6.0에서 다섯 줄 밖의 줄과 다른 파일의 바이트는 그대로였다. 그래서 무장이 쓰고 되읽는 동작, 읽기, 필드, 출처는 이름으로 고르던 때와 같다(`hbs_engine.md` 17.15.1절의 5). 0.7.0은 쌍둥이의 줄만 더 바꿨다(17.6절). 두 선언의 자리는 시험 `protects::the_shipped_supply_declares_its_two_protecting_groups`가, 실린 파일 전체를 동결 파일과 줄마다 견주는 것은 `std_limit::the_shipped_supply_is_the_frozen_file_with_its_declarations_and_its_current_limit`가 본다(FX-STD7 앞에는 `protects`의 한 시험이 "다섯 줄만 더했다"를 보았다).
+- 손 계산(Git Bash `sha256sum`과 `Get-FileHash -Algorithm SHA256`이 같았다. 팩 다이제스트는 `hbs_files.md` 20절의 `file` 줄을 정렬해 해시했고, 같은 방법으로 0.5.0의 `1fd7237f…ddfbc`를 먼저 재현했다): `types/supply.type.toml` 4236바이트 177줄 `f22c9f8f1f5844062b4eabda6d46a987aece7c3cb489bb907b07903190152b08`, `pack.toml` 550바이트 32줄 `75fd5e2ae13128f24de4b185a5aa04e7a4458e7c6200db55ca0d36969b819315`, 팩 다이제스트 `25be8f8819a9fdb28a6353e2c2caf60123dfba9d762d951f2ce087594145e8b9`. 그때의 기대 표(`hbs_files.md` 33절)와 파일별 줄(`fixtures/s7/csv/std.digests`)은 0.7.0이 바꿨다.
 - 동결 0.3.0의 `protection`, `watchdog`은 선언이 없어 이 판의 복호기와 엔진에서 보통 그룹이다. 동결 입력은 지금 제품의 확인을 받지 않으므로(`ProductUnverified`) 실장비 무장에 쓰이지 않는다. 그것을 읽는 1~3단계 기준의 바이트는 그대로다.
+
+### 17.6 제품 개정 0.7.0: 전원 쌍둥이의 전류 제한 (FX-STD7, 판정 99의 GEN-V-12)
+
+GEN-V-12의 남은 몫이다. 0.6.0의 `supply` 쌍둥이는 전류 제한을 모델하지 않았다: `main.set limit=100mA` 뒤에 모델이 150 mA를 몰면 `main.current`가 0.15 A로 읽혀서, 벤치에서 걸릴 테스트가 시뮬레이션에서 통과했다. 꾸러미 FX-TWIN이 읽기의 갈래 `case`(16.6.1절)를 더했고, 이 개정이 그 꼴로 std `supply`의 쌍둥이에 전류 제한을 적는다(FX-TWIN 보고의 제안 글 그대로, 판정 「FX-TWIN의 요청에 대한 판정」의 1).
+
+| 파일 | 바뀐 줄 |
+|---|---|
+| `pack.toml` | `version = "0.7.0"`(0.6.0) |
+| `types/supply.type.toml` | `[twin.reading.voltage]`와 `[twin.reading.current]`의 `when = ["output == on"]`이 `when = ["output == on", "current <= $limit"]`. 각 `value` 줄 바로 뒤에 `case = [{ when = ["output == on"] }]`(전압), `case = [{ when = ["output == on"], value = "limit" }]`(전류). `[[twin.rule]]`의 `when = ["output == on", "current > $ocp"]`가 `when = ["output == on", "current > $ocp", "limit > $ocp"]` |
+
+- **뜻.** 출력이 켜진 동안 모델이 모는 전류(입력 `current`)가 설정한 제한(상태 `limit`) 이하면 전류는 그 전류이고 전압은 설정값이다. 제한을 넘으면 전류는 제한이다(필드의 단위로, `100 mA`는 `0.1 A`). 전압은 **값이 없다**: 제한에 걸린 전원의 단자 전압은 부하가 정하고 쌍둥이는 그것을 모른다. 0이나 설정값으로 채우지 않는다(AGENTS 2절의 2와 6). 출력이 꺼졌거나 트립했으면 `otherwise`(`0 V`, `0 A`) 그대로다.
+- **트립.** 과전류 보호는 실제로 흐르는 전류, 곧 모는 전류와 제한 가운데 작은 쪽이 OCP를 넘을 때 선다. 작은 쪽이 OCP보다 큰 것은 둘 다 OCP보다 큰 것과 같으므로 조건 둘(`current > $ocp`, `limit > $ocp`)로 적는다. 제한이 OCP 이하인 전원은 부하가 얼마든 트립하지 않는다. 트립의 효과(`output = tripped`, 사건 `trip{cause = ocp}`)는 그대로다.
+- **바꾸지 않은 것.** 타입의 다른 선언(동작, 읽기, 그룹, 안전, 정격, 상태와 입력, 다른 쌍둥이 항목)과 다른 파일의 바이트는 그대로다. 제한에 걸린 것을 보이는 새 읽기(`rig.psu@1`의 `mode` 같은 것)는 더하지 않았다: 타입의 읽기를 더하면 드라이버가 그 읽기를 내야 하고 실장비 확인이 없다(판정). 제한에 걸린 것은 전류가 제한으로 읽히는 것과 전압의 결과 모름으로 보인다. 타입의 판(`supply@1`)은 그대로다: 0.6.0과 같은 멤버이고, 쌍둥이의 줄은 이미 받는 꼴이다.
+- **값 없는 전압의 하류.** 모델의 조건이 그 전압을 읽으면 성립하지 않는다(`hbs_sim.md` 5.6절, 7.3절). 그래서 `main.voltage >= 9 V`를 조건으로 제한보다 많이 모는 보드의 규칙은 몰기 시작한 그 시각에 다시 쉬고(그 `draw`가 빠진다) 지연을 다시 기다린다: 고르기를 마친 어느 시각에도 보드는 몰지 않으므로 전류는 `0 A`, 전압은 설정값으로 읽힌다. 지연이 0인 그런 규칙은 한 시각에서 껐다 켜기를 되풀이하므로 그 시각을 고를 수 없다(`Unsettled`, `hbs_sim.md` 6.2절의 3): 오류로 드러나고 값을 지어내지 않는다. 제한을 넘는 부하를 시험하는 모델은 `fixtures/s9/twin`의 `std_load.sim.toml`처럼 출력만을 조건으로 몬다. 명령줄 호스트는 필드 없는 답을 결과 모름(`not_understood`, 받은 원문)으로 적고 그 판정 줄은 오류다(`hbs_sim.md` 5.6절).
+- **기록.** 1~3단계와 S4 뒤의 손 기준 기록은 동결 입력 0.3.0을 읽으므로 바이트가 그대로다. 제품 std로 도는 실행은 기록 머리의 std 판과 팩 다이제스트가 바뀐다(손 기준에 적힌 곳은 없다). 제한에 걸리지 않는 실행의 줄은 0.6.0과 같다.
+- **손 계산.** 바이트와 줄은 `wc -lc`, 다이제스트는 Git Bash `sha256sum`과, 따로 지은 바이트를 `Get-FileHash -Algorithm SHA256`으로 셌고 같았다. 같은 두 방법으로 0.6.0의 팩 다이제스트 `25be8f88…5e8b9`와 레지스트리 내용 다이제스트 `f70005a3…2a26c`를 먼저 재현했다. 해시한 글은 꾸러미 worktree의 `target\` 아래에 두었다.
+
+| 값 | 해시한 것 | sha256 |
+|---|---|---|
+| `types/supply.type.toml` | 파일(4385바이트, 179줄) | `6cd9b849d8b34877902b516c74f2687b621d0622a2d48587c25efb5ebd2ebc14` |
+| `pack.toml` | 파일(550바이트, 32줄) | `22f5390b197bbca943c7f4fca6a257e65237f56e32505ace620c8e24d08d9b5e` |
+| 팩 `std 0.7.0` | `hbs_files.md` 20절: 나열된 파일 여덟의 `file` 줄을 정렬한 글 | `0fce93037d0403fa2f7841f364c8eced2e959ab29f053cff26233bd87af5f8e7` |
+| 레지스트리 내용 | `hbs_files.md` 29.2절: `pack demo 0.2.0 sha256:af8f0d56…14f9d`, `pack std 0.7.0 sha256:0fce9303…5f8e7`, `pin demo.fan 1` | `d3c1344d83854a29f81da93d5bbe64982b2e1154bdea9a23f0e6e23248c98c31` |
+
+- 다른 여섯 파일(`csv-map.toml`, `relay`, `debugger`, `console`, `can`, `raw`)의 다이제스트는 0.6.0 그대로다. 기대 표는 `hbs_files.md` 33절, 파일별 줄은 `fixtures/s7/csv/std.digests`다.
+- **fixture.** `fixtures::product_supply_v1()`의 쌍둥이가 이 개정의 손 값이다(동결 쌍둥이에서 두 읽기 항목과 규칙을 손으로 다시 적었다). `digest_product_supply()`는 위 표의 값이다. `std_registry_declared()`가 그 supply를 쓰므로 엔진의 무장 시험이 같은 쌍둥이를 본다.
+- **시험.** `hbs_catalog/tests/std_limit`: 실린 파일이 동결 파일에 0.6.0의 다섯 줄과 0.7.0의 다섯 줄만 그 자리에 더하고 바꾼 것이고, 진단 없이 `product_supply_v1()`로 복호되며, 두 읽기의 `when`과 갈래, 규칙의 조건이 위와 같고, 그 밖의 타입과 쌍둥이는 동결의 것과 같다(새 읽기 없음). `tests/protects`가 다이제스트를 `std.digests`와 견준다. `hbs_sim/tests/shipped_supply`(주입한 가상 시계): 그 타입의 세계가 제한 안에서 부하를, 제한 위에서 제한과 필드 없는 전압을 읽고, 실제 전류가 OCP를 넘을 때만 트립한다(제한 100 mA와 OCP 50 mA는 트립, 제한 40 mA와 같은 OCP는 트립하지 않고 `0.04 A`). 같은 경우를 동결 supply는 부하로 읽고 트립한다. 전압을 조건으로 제한보다 많이 모는 보드는 지연 10 ms면 고른 뒤에 몰지 않고(`0 A`, `12 V`, 다음 바뀜 20 ms), 지연이 0이면 `on`이 `Unsettled { at: 0 }`이다. `hbs_cli/tests/fx_std7`: 실제 `hbs.exe run --simulated`로 `fixtures/s9/twin`의 프로필 `std_load`(std `supply` 역할 `main`, 150 mA를 모는 보드)와 `tests/std_limit.hbt`를 돌려, 1 A 제한은 통과하고 100 mA 제한에서 전류의 읽기 줄이 `0.1 A`이고 부하를 기대한 테스트가 실패하며, 그 제한의 전압은 결과 모름이고 오류다(종료 2). 기록 머리의 std는 0.7.0, 위의 팩 다이제스트, `product`다. `hbs_files/tests/product_check`가 표와 `std.digests`를 견주고 0.6.0의 판과 지문을 이 판의 제품이 아니라고 본다.
 
 ## 18. 하류에 둔 적응 (계약 24의 W-3)
 

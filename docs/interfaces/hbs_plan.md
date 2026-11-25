@@ -780,7 +780,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - 두 대상 모두, 선택(판단 D-16, FR-ALL-01): `tests`의 이름 가운데 계획의 한 테스트의 제목이면서 다른 테스트의 `id`인 것은 `TestNameAmbiguous`(`subject`는 쓴 이름, 원천 없음)이고 다른 거절 뒤에 선다(`ambiguous_names`). 첫 일치를 고르지 않고 둘 다 돌리지도 않는다. 한 파일 안의 그런 이름은 이미 결합의 `test-name-ambiguous`이므로 이 거절은 여러 파일의 실행에서 선다.
 - 시뮬레이션 대상, 프로필의 그룹(FR-FNA-21, 설계 3장: 그룹이 없으면 오류): 계획의 역할마다 프로필 역할의 `needs`에 그 타입이 선언하지 않은 그룹이 있으면 `GroupNotOffered`(`subject`는 `역할.그룹`, 원천 없음)다. 벤치에서는 그런 그룹을 어느 드라이버도 선언하지 않으므로 같은 거절이다. 그런 오타는 결합이 보지 않는다(프로필의 `needs`는 실행의 대상이 정하는 장비에 대한 것이다).
 - 시뮬레이션 대상, 해제 동작(FR-FNA-22, `hbs_engine.md` 17.14): 줄이 쓰는 동작이 `released_by`를 선언하면 범위 끝이 그 동작을 스스로 부르므로, 그 동작과 그것의 `requires_fresh` 읽기에도 쌍둥이 항목이 있어야 한다(없으면 원천 없는 `CannotSimulate`).
-- 시뮬레이션 대상, 모델(FR-VER-4): 시뮬레이션 모델이 프로필에 없는 역할을 쓰면(시작 상태, 규칙의 조건, 규칙의 효과) `ModelRoleUnknown`(`subject`는 그 역할, 원천 없음, 역할마다 한 번)이고 시뮬레이터를 띄우기 전에 거절한다. `model_refusals(dut, model)`이 계획 없이 같은 거절을 준다: 모델을 읽는 검사가 부를 수 있다.
+- 시뮬레이션 대상, 모델(FR-VER-4): 시뮬레이션 모델이 프로필에 없는 역할을 쓰면(시작 상태, 규칙의 조건, 규칙의 효과. 응답 규칙의 `on`도 효과의 자리에서, 꾸러미 FX-STD7) `ModelRoleUnknown`(`subject`는 그 역할, 원천 없음, 역할마다 한 번)이고 시뮬레이터를 띄우기 전에 거절한다. `model_refusals(dut, model)`이 계획 없이 같은 거절을 준다: 모델을 읽는 검사가 부를 수 있다.
 - 코드 명령은 6.2.1절이다(계약 39가 결합을 넣었다. 이 문장이 적던 `NotSupportedYet`은 없어졌다).
 - **줄 검사의 적용 범위(FX-ENG3 요청 5, 꾸러미 FX-GEN2).** 줄을 보는 점검(시뮬레이션 대상의 멤버와 스트림, 코드 명령, 신원, 이미지, 벤치의 그룹)은 실행이 적용하는 부분의 줄만 본다: 파일 범위마다 선택이 고른 테스트 가운데 건너뛰지 않은 것이 있으면 그 파일의 `setup`, 그 테스트들, 그 파일의 `teardown`이다. 엔진의 맞춤과 같은 범위다(`hbs_engine.md` 3절, FR 판정 96의 판단 2). 선택이 뺀 테스트, 건너뛴 테스트, 적용되는 테스트가 없는 파일의 `setup`·`teardown`의 줄은 거절을 낳지 않는다. 역할마다의 점검(타입의 쌍둥이, 프로필의 그룹, 안전 동작)과 모델의 점검은 지금처럼 계획의 모든 역할을 본다. 시험: `tests/preflight/fx_eng3.rs`의 `a_line_of_a_test_the_selection_left_out_refuses_nothing`.
 - 시뮬레이션 대상, 모델의 쌍둥이 이름은 6.2.2절이다.
@@ -811,6 +811,17 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - 없는 이름마다 `ModelNameUnknown`(`model-name-unknown`, `subject`는 `역할.이름`, 원천 없음: 모델의 이름에는 자리가 없다)이고, 같은 것은 한 번, 모델의 차례(시작 상태, 그다음 규칙마다 조건과 효과)다.
 - 타입이 사건으로 선언한 읽기를 읽는 조건은 여기서 보지 않는다(그것은 `CannotSimulate`). 프로필에 없는 역할은 `ModelRoleUnknown`이고, 타입이 레지스트리에 없거나 쌍둥이가 없는 역할은 여기서 볼 것이 없다. 값의 종류, 차원, 단위는 세계가 본다(이 거절은 이름만이다).
 - 시험: `tests/preflight/fx_eng3.rs`의 `a_model_name_the_twin_does_not_have_is_refused_with_role_and_name`, `hbs_cli`의 `fx_eng3::a_model_name_the_twin_lacks_is_refused_before_the_simulator_starts`.
+
+##### 6.2.2.1 응답 규칙 `on`의 이름 (FX-STD7, FX-TWIN의 요청 2, 판정 99)
+
+응답 규칙의 `on`(`hbs_bench.md` 5.5절, `RuleEffect::On { role, verb, args }`)은 FX-TWIN 때 이 점검이 건너뛰었다: 틀린 이름은 시뮬레이터가 세계를 지을 때에야 거부되었다(`hbs-sim: … the world cannot be built: role uart has no reboot where it is used`, 실행 종료 2). 이제 계획이 같은 이름을 같은 뜻으로 먼저 본다(`hbs_sim.md` 6.5절의 확인 1).
+
+- **역할.** `on`의 `role`은 그 규칙의 효과의 자리(효과의 파일 차례)에서 `model_refusals`가 다른 효과의 역할처럼 본다: 프로필에 없으면 `ModelRoleUnknown`(`subject`는 그 역할)이다. 그런 역할의 동작과 인자는 볼 쌍둥이가 없어 보지 않는다.
+- **동작.** `model_name_refusals`가 효과의 자리에서 본다. `verb`가 그 역할 타입의 동작이 아니거나(`DeviceType::verb`, 그룹의 동작 포함) 쌍둥이에 그 동작의 항목(`[twin.verb.<동작>]`)이 없으면 `ModelNameUnknown`이고 `subject`는 `역할.동작`이다. 항목이 없는 동작은 쌍둥이가 수행하지 않으므로(`Unsupported`) 답할 호출이 없다: 세계와 같은 뜻이다.
+- **인자.** 그다음 `args`의 인자마다(모델의 차례) 그 동작이 선언한 인자가 아니면 `ModelNameUnknown`이고 `subject`는 `역할.인자`다(다른 이름과 같은 꼴: 그 동작의 이름은 붙이지 않는다). 타입이 그 동작을 선언하지 않으면 인자는 보지 않는다(견줄 인자 목록이 없다). 타입이 선언했으나 쌍둥이 항목이 없는 동작의 인자는 본다.
+- 같은 `subject`는 한 번이고 차례는 위의 모델의 차례다. 인자의 글이 그 타입으로 읽히는지, 같은 인자를 두 번 쓴 것, 둘째 `on`과 `draw`는 이름이 아니므로 세계가 본다(`Mismatch`).
+- 모든 거절의 철자는 이 절 앞의 둘(`model-role-unknown`, `model-name-unknown`)이고 새 종류는 없다. `hbs check`의 줄과 사전 점검의 `refused` 줄도 그대로다(`hbs_cli.md` 20.5절의 2).
+- 시험: `tests/preflight/fx_std7.rs`의 `an_answer_rule_s_role_verb_and_arguments_are_held_against_the_profile_and_the_twin`(없는 역할, 타입에 없는 동작과 그 인자, 쌍둥이 항목이 없는 그룹 동작과 그 인자, 없는 인자, 같은 거절 한 번, 맞는 `on`은 거절 없음, `preflight`가 같은 답). `hbs_cli`의 `fx_std7::hbs_check_says_each_name_an_answer_rule_gives_that_the_profile_or_the_twin_lacks`(실제 `hbs check`가 역할, 동작, 항목 없는 동작, 인자를 따로 말하고 종료 1, 바꾸지 않은 프로젝트는 깨끗하다), `fx_std7::a_run_with_an_answer_rule_of_a_verb_the_type_lacks_is_refused_before_the_simulator_starts`(사전 점검의 `refused` 줄, 종료 2, 시뮬레이터를 띄우지 않음).
 
 ### 6.3 거절의 철자와 기록 (꾸러미 S2-C3 행 j0)
 

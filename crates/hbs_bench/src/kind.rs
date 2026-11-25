@@ -10,7 +10,7 @@ use hbs_schema::{Layer, Severity};
 pub enum BenchKind {
     /// A key that no schema of the design knows.
     KeyUnknown,
-    /// A required key is absent.
+    /// A required key is absent (also the verb key of an `on`).
     KeyMissing,
     /// A value of another TOML kind than the key takes.
     ValueType,
@@ -36,8 +36,8 @@ pub enum BenchKind {
     /// A condition whose left operand is a kind the context does not take. The same name as
     /// in the other contexts of the grammar.
     OperandNotAllowed,
-    /// A rule without an effect, a `draw` without an input, an `emit` without its reading, or
-    /// an empty table of event fields.
+    /// A rule without an effect (an answer rule without `emit` or `put`), a `draw` without an
+    /// input, an `emit` without its reading, or an empty table of event fields.
     EffectMissing,
     /// Warning: the profile names no simulation model.
     SimModelMissing,
@@ -87,7 +87,8 @@ pub enum BenchKind {
     /// A version or a version requirement that the reading rule does not take.
     VersionInvalid,
     /// Two keys of which exactly one may be written (`descriptor` and `run`, `file` and
-    /// `run`), or a second reading key of an `emit`.
+    /// `run`, `on` and `draw` of a rule), a second reading key of an `emit`, or a second verb
+    /// key of an `on`.
     KeyConflict,
     /// `[[unit]]` in a manifest: pack units are declared in type files in stage 2.
     UnitInManifest,

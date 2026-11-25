@@ -127,6 +127,13 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 동시 벤치 요청의 응답 순서는 보장하지 않는다. 호출자는 요청 id로 답을 대응한다. EngineEnd와 ClientError의 detail_in(Language)은 알려진 원인을 양 언어로 설명하고 엔진이 준 원문을 구별한다. 기본 언어는 없다: 한국어를 고르던 `EngineEnd::detail()`, `ClientError::detail()`, `bench_reason(raw)`를 지웠고(S7-LANG4, ACC-7.5), 화면은 `detail_in(Language)`와 `bench_reason_in(BenchLabels, raw)`에 자기 창의 언어를 준다. 띄우기와 통로의 원인(`Launch`, `Transport`)은 작업 이름과 시스템의 글 그대로라 두 언어에서 같다.
 
+### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97)
+
+- **구독.** `StartRequest::monitor`(`Some(true)`)가 그 실행의 모니터를 구독한다(`start`와 `start_debug`의 `start`). 시작 답 `Started`부터 그 실행의 `run.finished`까지 그 실행의 `run.monitor`를 받는다.
+- **사건.** 실행의 배치도 `ClientEvent::Monitor(Arc<MonitorUpdate>)`이고, 누구의 것인지는 `MonitorUpdate::session`(`MonitorSession::Bench(n)` 또는 `Run(id)`, 다시 내보낸다)이 말한다. `run.monitor`는 구독한 시작의 실행 중에, 그 실행의 id와 양의 순번일 때만 받는다. 그 밖(구독하지 않은 시작, 다른 실행, 끝난 뒤, 순번 0)은 원문을 가진 프로토콜 끝이다. `bench.monitor`는 앞과 같이 벤치 대상을 받아들인 연결에서 양의 연결 세대(`Bench(n)`, n > 0)여야 한다.
+- **확인.** `next_event`가 배치를 넘길 때 그 배치의 세션으로 확인 하나를 돌려준다: 벤치는 `bench.monitor_credit`(`session`), 실행은 `run.monitor_credit`(`run`). 호출자가 따로 보내는 표면은 없다.
+- **시험.** `tests/run_monitor`: 손 대화록 `fixtures/s9/sim_monitor/run-monitor.transcript`의 재생 상대로 배치 다섯이 차례로 호출자에게 가고 보낸 줄(확인 포함)이 대화록의 줄과 같음, 구독하지 않은 시작의 배치는 원문을 가진 프로토콜 끝이고 확인을 보내지 않음.
+
 ## FR 수정 FX-CLI (판정 96)
 
 - `bench_reason_in`은 이 판의 엔진이 내는 철자를 모두 낱말로 보인다(FR-FNB-9): `bench_connected`(연결됨), `safety_pending`(안전화 중), `stale_session`, `inputs_changed`, `digest_mismatch`, `reconnect_required`, `wiring_missing`, `wiring_duplicate`, `wired_device_missing`, `invalid_body`, `invalid_utf8`, `bench_request_refused`, `engine_refused`, `store_busy`, `store_format`, `machine_store_failed`, `link_failed`, `driver_exit_unknown`, `driver_still_running`(`Unavailable (<이유>)` / `쓸 수 없음(<이유>)`). 표에 없는 철자만 「이 버전이 모르는 값」이다.

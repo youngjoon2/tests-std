@@ -80,11 +80,17 @@ impl ControlEvents {
                     run: progress.run.clone(),
                 },
             ),
+            // The batch's own session names the credit's method (FX-SIMMON): a bench
+            // connection's goes back on `bench.monitor_credit`, a simulation run's on
+            // `run.monitor_credit`.
             ClientEvent::Monitor(batch) => requests::notify(
                 &self.session,
-                c::Method::MonitorCredit,
+                match batch.session {
+                    c::MonitorSession::Bench(_) => c::Method::MonitorCredit,
+                    c::MonitorSession::Run(_) => c::Method::RunMonitorCredit,
+                },
                 &c::MonitorCredit {
-                    session: batch.session,
+                    session: batch.session.clone(),
                     sequence: batch.sequence,
                 },
             ),
@@ -124,7 +130,23 @@ impl ControlEvents {
                 return Err(codec::unexpected(message));
             }
             let update: c::MonitorUpdate = codec::body(message, "params")?;
-            if update.session == 0 || update.sequence == 0 {
+            if !matches!(update.session, c::MonitorSession::Bench(n) if n != 0)
+                || update.sequence == 0
+            {
+                return Err(codec::unexpected(message));
+            }
+            return Ok(ClientEvent::Monitor(std::sync::Arc::new(update)));
+        }
+        // FX-SIMMON: the monitor of the active simulation run whose start subscribed it. The
+        // engine sends every batch of a run before its `run.finished`.
+        if c::Method::parse(method) == Some(c::Method::RunMonitorChanged) {
+            let update: c::MonitorUpdate = codec::body(message, "params")?;
+            let subscribed = state.monitored
+                && match (&update.session, &state.active) {
+                    (c::MonitorSession::Run(run), Some(active)) => *run == active.run,
+                    _ => false,
+                };
+            if !subscribed || update.sequence == 0 {
                 return Err(codec::unexpected(message));
             }
             return Ok(ClientEvent::Monitor(std::sync::Arc::new(update)));
@@ -175,6 +197,7 @@ impl ControlEvents {
                 state.active = None;
                 state.debug = false;
                 state.debug_token = None;
+                state.monitored = false;
                 Ok(ClientEvent::Finished(finished))
             }
             _ => Err(codec::unexpected(message)),

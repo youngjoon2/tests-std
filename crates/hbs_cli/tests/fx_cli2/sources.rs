@@ -8,7 +8,8 @@
 //! `human_format!`). The slip it catches: a Korean-only literal written again in these files,
 //! which a console with `--lang en` would show.
 
-/// The files of the brief (FX-CLI2 goal 3) and `bench/monitor.rs`, as compiled.
+/// The files of the brief (FX-CLI2 goal 3) and `monitor.rs` (the bench monitor's projection,
+/// which FX-SIMMON moved out of `bench/` to share it with a simulation run's), as compiled.
 const FILES: [(&str, &str); 10] = [
     (
         "bench/interactive.rs",
@@ -39,10 +40,7 @@ const FILES: [(&str, &str); 10] = [
         "bench/drive/commands.rs",
         include_str!("../../src/bench/drive/commands.rs"),
     ),
-    (
-        "bench/monitor.rs",
-        include_str!("../../src/bench/monitor.rs"),
-    ),
+    ("monitor.rs", include_str!("../../src/monitor.rs")),
     ("machine.rs", include_str!("../../src/machine.rs")),
 ];
 

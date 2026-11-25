@@ -55,6 +55,26 @@ DUT·벤치 선택이 바뀌거나 사전 점검을 다시 요청하면 직전 �
 
 수동 호출은 연결의 현재 판과 정지 중이면 실행 위치 토큰에 묶인다. 관측은 장비 선언의 읽기·관측 효과만, 변경은 무장과 안전 가드가 허용한 때만 보낸다. 실행 중인 본문과 안전화 중에는 수동 변경을 보낼 수 없다. 배선 밖 끝점은 직접 선택하고 세션 한계·신원·보호·안전 계획을 별도로 확인해야 한다. 화면에서 보낸 수락으로 측정값·채널 상태를 만들지 않는다. 세션 교체 뒤 도착한 답·배치와 같은 순번의 배치는 현재 관찰을 바꾸지 않는다.
 
+### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97)
+
+station은 시뮬레이션 실행의 배치(`ClientEvent::Monitor`, 세션 `MonitorSession::Run`)도 받는다. 벤치 연결의 배치는 앞과 같이 `BenchSnapshot::monitor`(현재 연결의 것만)에 간다.
+
+```rust
+pub struct StationSnapshot { /* 앞의 넷 */ pub run_monitor: Option<Arc<RunMonitor>>, pub monitor_shown: MonitorShown }
+pub struct RunMonitor { pub generation: u64, pub run: Arc<str>, pub monitor: Arc<MonitorSnapshot> }
+pub enum MonitorShown { Bench, Run }                       // 기본 Bench
+pub enum ShownMonitor<'a> { Bench(&'a Arc<MonitorSnapshot>), Run(&'a RunMonitor) }
+impl StationSnapshot { pub fn monitor(&self) -> ShownMonitor<'_> }
+impl ShownMonitor<'_> { pub fn snapshot(self) -> &Arc<MonitorSnapshot> }
+// MonitorSnapshot::session: Option<MonitorSession> (앞은 Option<u64>)
+```
+
+- **실행의 모니터.** 엔진 세션 `generation`의 실행 `run`의 배치는 그 실행의 `RunMonitor`에 쌓인다(같은 순번 규칙, 128개 보관). 다른 실행(다른 id이거나 다른 엔진 세션의 같은 id)의 배치는 새 `RunMonitor`를 열어 앞의 것을 바꾼다. 두 실행의 배치는 한 스냅샷에 섞이지 않는다. 실행의 모니터는 `BenchSnapshot` 밖에 있어 실행이 끝나도, 그 엔진 세션이 끝나고 새 세션이 시작해도 남는다.
+- **보이는 세션(고르는 규칙).** 모니터는 첫 배치가 가장 늦게 온 세션의 값을 보인다(`monitor_shown`): 실행 모니터가 열리면 `Run`, 벤치 연결의 모니터가 첫 배치를 받으면 `Bench`. 한 세션의 그 뒤 배치는 보이는 세션을 바꾸지 않는다. 그래서 한 세션의 값은 다음 세션의 값이 올 때까지 남고, 앞 세션의 늦은 배치가 모니터를 되돌리지 않는다. 엔진은 벤치 연결 중의 시뮬레이션 시작과 실행 중의 연결을 거부하므로 두 세션이 함께 배치를 보내는 일은 없다.
+- **띠.** 세션이 바뀌면 스냅샷이 바뀐다(`MonitorSnapshot::session`이 다르다). 그래서 두 세션의 값은 한 띠에 이어지지 않는다(지금 규칙: 원천·시계가 달라지면 잇지 않는다).
+- **끝.** station은 실행의 끝을 낱말로 짓지 않는다(정지를 받아들였는지는 `hbs_runs`가 안다). 머리의 끝 낱말은 조립이 `hbs_runs`에서 가져와 모니터에 준다(`hbs_view_monitor.md`).
+- **시험.** `tests/monitor/runs.rs`(`src/monitor.rs`의 시험 모듈): 실행의 첫 배치가 모니터를 열고 보임, 같은 배치는 한 번, 새 엔진 세션 뒤에도 남음, 벤치 연결의 첫 배치가 연결을 보이고 앞 실행의 늦은 배치가 되돌리지 않음, 다른 실행과 다른 세션의 같은 id는 새 모니터, 벤치 배치는 벤치 규칙(현재 연결만, 실행 모니터를 열지 않음).
+
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
 
 ## 화면 언어 (S7-LANG3, ACC-7.5)

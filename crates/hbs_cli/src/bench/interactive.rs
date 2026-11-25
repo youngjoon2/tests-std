@@ -214,7 +214,7 @@ fn connect(
     let mut live = Live {
         env,
         selection: &selection,
-        monitor: super::monitor::Monitor::new(generation),
+        monitor: crate::monitor::Monitor::bench(generation),
         observing: false,
         manual: None,
         evidence: Arc::new(evidence),
@@ -264,7 +264,7 @@ pub(super) struct Running {
 pub(super) struct Live<'a> {
     pub env: Environment<'a>,
     pub selection: &'a Selection,
-    pub monitor: super::monitor::Monitor,
+    pub monitor: crate::monitor::Monitor,
     pub observing: bool,
     pub manual: Option<super::manual::Active>,
     evidence: Arc<OpenEvidence>,

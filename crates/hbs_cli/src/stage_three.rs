@@ -177,15 +177,36 @@ pub fn run_console(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<hbs_record::ExitCode, CliError> {
+    run_console_observed(request, install, limits, tool_version, out, err).0
+}
+
+/// [`run_console`] and the bridge of the run: the run folder it started (`RunBridge::identity`)
+/// and the first console or power signal it was given, which the runs of several profiles read
+/// (`hbs_cli.md` 20.7.1).
+pub(crate) fn run_console_observed(
+    request: &crate::RunRequest,
+    install: &Install,
+    limits: &crate::HostLimits,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> (
+    Result<hbs_record::ExitCode, CliError>,
+    std::sync::Arc<crate::run_bridge::RunBridge>,
+) {
     let bridge = std::sync::Arc::new(crate::run_bridge::RunBridge::default());
     // A notification that cannot be installed or removed is said (8.5, 22.3; FR-FNB-12). A
     // removal failure after the run does not replace the run's folded code.
-    let mut guard = crate::console::ConsoleGuard::install(bridge.clone()).inspect_err(|error| {
-        crate::text::say(
-            err,
-            &crate::engine_control::error_message_in(crate::presentation::language(), error),
-        );
-    })?;
+    let mut guard = match crate::console::ConsoleGuard::install(bridge.clone()) {
+        Ok(guard) => guard,
+        Err(error) => {
+            crate::text::say(
+                err,
+                &crate::engine_control::error_message_in(crate::presentation::language(), &error),
+            );
+            return (Err(error), bridge);
+        }
+    };
     let result = crate::run::run_observed(
         request,
         install,
@@ -202,7 +223,7 @@ pub fn run_console(
             &crate::engine_control::error_message_in(crate::presentation::language(), &error),
         );
     }
-    result
+    (result, bridge)
 }
 
 pub fn pack_test(

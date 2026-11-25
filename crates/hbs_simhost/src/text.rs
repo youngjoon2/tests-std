@@ -159,6 +159,11 @@ pub fn sim_error(error: &SimError) -> String {
         SimError::EventOverflow { limit } => {
             format!("more than {limit} events would wait to be taken; the call is not taken")
         }
+        // Package FX-TWIN (`hbs_sim.md` 6.5): the answers of the model's answer rules.
+        SimError::AnswerOverflow { limit } => format!(
+            "more than {limit} answers of the model would wait for their instant; the call is \
+             not taken"
+        ),
         // Contracts 24 and 44 widened (`hbs_sim.md` 28.2, plan W-3): only a world built with a
         // fault plan gives these, and only the fault simulator builds one.
         SimError::DuplicateFault(at) => format!(

@@ -6,7 +6,7 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
-use hbs_runs::{AcceptedStops, EndCause, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
+use hbs_runs::{AcceptedStops, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
 use hbs_station::{SessionState, StationEvent};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use std::sync::Arc;
@@ -202,18 +202,7 @@ impl RunPanel {
         let lang = self.appearance.read(cx).snapshot().language;
         let current = snapshot.current.as_deref();
         let phase = current.map(|r| r.phase);
-        let status = current.map(|r| match r.phase {
-            Phase::Starting => hbs_schema::language::StatusWord::Starting
-                .label_with(lang.labels())
-                .to_owned(),
-            Phase::Running => hbs_schema::language::StatusWord::Running
-                .label_with(lang.labels())
-                .to_owned(),
-            Phase::StopRequested => hbs_schema::language::StatusWord::StopRequested
-                .label_with(lang.labels())
-                .to_owned(),
-            Phase::Ended => ended_status(lang, r),
-        });
+        let status = current.map(|r| r.state_words(crate::model_language(lang)));
         let st = self.services.station.read(cx).snapshot();
         let start =
             if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
@@ -505,20 +494,6 @@ fn round_text(lang: hbs_ui::UiLanguage, round: u32, total: Option<Option<u32>>) 
 fn disabled(s: &str) -> ActionState {
     ActionState::Unavailable(Arc::from(s))
 }
-/// The run status of a finished run, the same words in the panel's status line and the debug
-/// toolbar (ux 3 run status and end cause; FR-UXB-14).
-pub(crate) fn ended_status(lang: hbs_ui::UiLanguage, r: &hbs_runs::RunView) -> String {
-    r.outcome.as_ref().map_or_else(
-        || {
-            format!(
-                "{} · {}",
-                hbs_schema::language::StatusWord::Finished.text(crate::model_language(lang)),
-                hbs_schema::language::StatusWord::OutcomeUnknown.text(crate::model_language(lang))
-            )
-        },
-        |outcome| outcome.message_in(crate::model_language(lang)),
-    )
-}
 /// The panel's first line while there is no run: the target of the next run, labelled as the
 /// settings label it (FR-ALL-11).
 fn next_target(lang: hbs_ui::UiLanguage, target: Option<hbs_workspace::Target>) -> SharedString {
@@ -670,22 +645,12 @@ impl Render for RunPanel {
             .status
             .as_deref()
             .unwrap_or(hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()));
-        let icon = match self.snapshot.current.as_deref() {
-            Some(run) if run.phase == Phase::StopRequested => Icon::Warning,
-            Some(run) if run.phase == Phase::Ended => {
-                match run.outcome.as_ref().map(|o| &o.cause) {
-                    Some(EndCause::OutcomeUnknown(_)) => crate::OUTCOME_UNKNOWN_ICON,
-                    Some(
-                        EndCause::ControlLost(_)
-                        | EndCause::ClientError(_)
-                        | EndCause::EngineEnded(_)
-                        | EndCause::Refused(_),
-                    ) => Icon::Error,
-                    Some(EndCause::Stopped) => Icon::Warning,
-                    _ => Icon::Info,
-                }
-            }
-            _ => Icon::Info,
+        // The run's state words and their icon level are the run's (`RunView::state_tone`), as
+        // the monitor's head draws them (FX-SIMMON fix F3).
+        let icon = match self.snapshot.current.as_deref().map(|run| run.state_tone()) {
+            Some(hbs_runs::RunTone::Warning) => Icon::Warning,
+            Some(hbs_runs::RunTone::Error) => Icon::Error,
+            Some(hbs_runs::RunTone::Info) | None => Icon::Info,
         };
         focus_scope("run-panel", &self.focus[0], style)
             .size_full()

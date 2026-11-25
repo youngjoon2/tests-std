@@ -198,9 +198,10 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `draw` | 표 | 아니오 | `effects`의 `Draw` | 아래 |
 | `emit` | 표 | 아니오 | `effects`의 `Emit` | 5.1절 |
 | `put` | 표 | 아니오 | `effects`의 `Put` | 5.1절 |
+| `on` | 표 | 아니오 | `effects`의 `On`(응답 규칙) | 5.5절(FX-TWIN) |
 | 그 밖 | | | | `key-unknown` |
 
-- `draw`, `emit`, `put`이 모두 없으면 `effect-missing`이고 범위는 그 규칙 표의 범위다. 효과의 차례는 키의 파일 순서다(5.1절).
+- `draw`, `emit`, `put`이 모두 없으면 `effect-missing`이고 범위는 그 규칙 표의 범위다. 효과의 차례는 키의 파일 순서다(5.1절). `on`이 있는 규칙(응답 규칙)의 효과 키는 `emit`과 `put`이다(5.5절).
 - `when`의 원소마다 `hbs_script::parse_condition(글)`을 부른다. 범위는 모두 그 원소(글 값)의 범위다. 조건의 위치를 파일의 위치로 옮기지 않는다: 글 안에 탈출 문자가 있으면 두 위치가 어긋나기 때문이다(`hbs_script.md` 10절).
 
   | `parse_condition`의 결과 | 복호 |
@@ -298,6 +299,28 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | 6 | S1에서는 디버거가 붙지 않으므로 `probe.state`가 `disconnected`다. 설계 14장의 규칙(`probe.state == running`)만으로는 S1의 배너가 나지 않아 `M2`를 두었다 | 설계 6.11절 S1은 `probe`를 쓰지 않는다. `debugger`의 쌍둥이는 `disconnected`에서 시작한다(`hbs_catalog.md` 17.2절) |
 | 7 | S2-N7 뒤의 모델 조건은 읽기 인자와 정수, 글, 바이트 값을 받는다. 그 밖의 계약 22 꼴은 받지 않는다 | 부록 B D-3.6: "Conditions may use reading arguments once contract 22 has them (`probe.read32 addr=0x20000000 == 1`)" |
 
+### 5.5 응답 규칙 `on` (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11)
+
+GEN-R-10과 GEN-V-11은 std `console`·`can` 쌍둥이와 DUT 모델이 테스트가 보낸 것에 답하지 못한다고 적었다. 그래서 요청과 응답이 있는 보드(셸, AT 명령, 진단 요청)를 시뮬레이션할 수 없었다. 규칙 표의 키 `on`이 그 규칙을 **응답 규칙**으로 만든다. 응답 규칙은 한 역할의 한 동작이 불릴 때마다 한 번 답한다. 같은 글을 두 번 보내면 두 번 답한다. 세계가 하는 일은 `hbs_sim.md` 6.5절이다. 이 절은 꼴과 복호다.
+
+```toml
+[[rule]]
+on = { role = "uart", send_line = { text = "version?" } }
+when = ["main.output == on"]
+after = "20 ms"
+emit = { role = "uart", line = "version 1.0" }
+```
+
+- `on = { role = "<역할>", <동작> = { <인자> = "<글>", ... } }`: 키 `role`(글, 이름, 필수)과 그 밖의 키 정확히 하나다. 그 키가 답할 동작이다. 값은 인자 글의 표이고 파일 순서다. 적은 인자는 호출이 같은 값으로 주어야 하는 인자다. 적지 않은 인자는 보지 않는다. 빈 표 `{}`는 그 동작의 모든 호출에 답한다(`on = { role = "bus", send = { id = "0x7E0" } }`는 `data`를 보지 않는다).
+  - `role`이 없으면 `key-missing`(그 `on` 표). 동작 키가 없어도 `key-missing`(그 `on` 표)이다. 둘째 동작 키부터는 `key-conflict`(그 키).
+  - 이름이 아닌 `role`, 동작 키, 인자 키는 `name-invalid`다. 표가 아닌 `on`과 동작의 값, 글이 아닌 인자 값은 `value-type`이다.
+- 응답 규칙의 효과는 `emit`과 `put`이다. 둘 다 없으면 `effect-missing`(그 규칙 표)이다. `draw`는 받지 않는다: `on`과 `draw` 가운데 뒤에 쓴 키가 `key-conflict`다. 응답은 한 순간의 일이고, `draw`는 규칙이 살아 있는 동안 입력을 몰지만 응답 규칙은 살아 있음이 되지 않는다.
+- `when`과 `after`는 다른 규칙처럼 필수이고 꼴이 같다. `after = "0 s"`도 받는다(호출의 순간에 답한다).
+- **모델.** `RuleEffect::On { role, verb, args }`가 그 키의 자리(효과의 파일 순서)에 든다. `args`는 `(인자, 글)`의 목록이고, 글은 5.1절의 글처럼 쓴 그대로 범위와 함께 남는다. 복호기는 역할의 타입을 모른다: 동작과 인자가 있는지, 그 동작에 쌍둥이 항목이 있는지, 글이 인자의 타입으로 읽히는지는 `hbs_sim`의 `World::new`가 본다(`hbs_sim.md` 6.5절).
+- **효과 목록 안의 자리.** `On`은 효과가 아니다. 그래도 `Rule`의 멤버가 아니라 `RuleEffect`(`#[non_exhaustive]`)의 갈래다: `Rule`과 `SimModel`은 다른 크레이트의 시험(`hbs_plan`, `hbs_engine`)이 구조체 글자로 짓고, 멤버를 더하면 그 크레이트가 깨진다(W-3). 그래서 효과를 차례로 보는 계획의 모델 점검(`hbs_plan.md` 6.2.2절의 `model-name-unknown`, `model-role-unknown`)은 이 갈래를 보지 않는다. `on`의 역할, 동작, 인자를 처음 보는 것은 시뮬레이터의 세계다(`UnknownRole`, `UnknownName`, `Mismatch`). 계획이 같은 이름을 먼저 보게 하는 일은 이 꾸러미의 범위 밖이라 주도 세션에 요청했다(꾸러미 FX-TWIN의 보고).
+- **판.** 모델 파일의 `schema`는 1 그대로다. `on`은 이 절 앞에 `key-unknown`이어서 그런 파일은 값을 내지 않았다. `on`이 없는 파일은 이 절 앞과 같은 값으로 복호된다. 지금 파일은 그대로 읽히므로 판을 올리지 않는다(5.1절의 `emit`, `put`과 같다).
+- **시험.** `hbs_bench/tests/model_answers`: 역할, 동작, 인자 글과 범위, 효과 목록 안의 자리(앞의 `emit` 뒤, 뒤의 `emit` 앞), 빈 인자 표. 위의 지적마다 종류와 층과 범위. `draw`와의 충돌(뒤에 쓴 키)과 `effect-missing`. `tests/properties`의 키 목록에 `on`이 들어 임의의 나무에서도 복호기의 성질이 지켜진다.
+
 ## 6. 진단
 
 `Diagnostic::kind`는 `DiagnosticKind(kind.as_str())`이고 `kind`는 `BenchKind`의 갈래다. `data`는 언제나 `DiagnosticData::None`이다. `message`는 사람이 읽는 한국어 문장이고 계약이 아니다.
@@ -319,7 +342,7 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | `rail-order` | error | structure | 그 레일의 표 | 4절 |
 | `condition-invalid` | error | syntax | `when`이나 `check`의 그 원소 | 5절, 16.4절 |
 | `operand-not-allowed` | error | structure | `when`이나 `check`의 그 원소 | 5절, 16.4절 |
-| `effect-missing` | error | structure | 그 규칙의 표, 입력 키가 없는 `draw` 표, 읽기 키가 없는 `emit` 표, 또는 빈 필드 표 | 5절, 5.1절 |
+| `effect-missing` | error | structure | 그 규칙의 표(응답 규칙은 `emit`과 `put`이 없을 때), 입력 키가 없는 `draw` 표, 읽기 키가 없는 `emit` 표, 또는 빈 필드 표 | 5절, 5.1절, 5.5절 |
 | `sim-model-missing` | warning | structure | 뿌리 표(문서 전체). 사슬이면 잎의 뿌리 표 | 4절, 17절 |
 
 - 값 하나에 지적은 하나다. 지적을 받은 값에 기대는 확인은 하지 않는다(읽지 못한 레일 값이 있으면 `rail-order`를 보지 않고, 이름이 아닌 `feeds`에는 `rail-unknown`을 내지 않는다).
@@ -855,7 +878,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `id-namespace` | error | binding | 그 id의 값 | 24절 |
 | `features-dropped` | hint | binding | 잎의 `features` 값, 조상이 썼으면 잎의 `extends` 값 | 17절(판단 D-27) |
 | `version-invalid` | error | syntax | 그 값 | 23, 24절 |
-| `key-conflict` | error | structure | 뒤에 쓴 키 | 24절 |
+| `key-conflict` | error | structure | 뒤에 쓴 키 | 24절. 모델의 `emit`(5.1절)과 `on`(5.5절: 둘째 동작 키, `on`과 `draw` 가운데 뒤의 키) |
 | `unit-in-manifest` | error | structure | `unit` 키 | 24절 |
 | `word-unknown` | error | structure | 그 값(배열이면 그 원소) | 24절, 16.5절(`format`, S3-CB) |
 
@@ -1258,7 +1281,7 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 |---|---|
 | `Descriptor` | `range`, `framing`, 선택 `channels`, 선택 `transport`, `settings`, `target`, `open_effects`, `identify`, `verbs`, `readings`, 선택 `safe`, 선택 `kick`, 선택 `health`, `streams`, `vendor`, 선택 `sim` |
 | `Framing` | `range`, `kind`, 선택 `terminator`, `reply_timeout`, 선택 `command_interval`, `opc`, 선택 `error_drain`, 선택 `checksum` |
-| `FramingKind` | `Ascii`, `Scpi`, `HexFrame`, `ModbusRtu` |
+| `FramingKind` | `Ascii`, `Scpi`, `HexFrame`, `ModbusRtu`, `ModbusTcp`(32.5.1) |
 | `Checksum` | `Sum8`, `Xor8`, `Crc16Modbus` |
 | `Channels` | `first`, `count`: 범위를 가진 u32 |
 | `TransportSettings` | 범위를 가진 `kind`, `(Name, SettingAtom)` 값 목록 |
@@ -1284,7 +1307,12 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 pub struct Template { pub text: String, pub range: ByteRange,
     pub parts: Vec<Spanned<TemplatePart>> }
 pub enum TemplatePart { Literal(String), Placeholder { name: Name, format: ValueFormat } }
-pub enum ValueFormat { Natural, Decimal { precision: u8, unit: Unit }, Hex { width: u8 }, Word }
+pub enum ValueFormat { Natural, Decimal { precision: u8, unit: Unit, register: Option<Register> },
+    Hex { width: u8 }, Word }
+pub struct Register { pub width: RegisterWidth, pub signed: bool, pub byte_order: Option<Order>,
+    pub word_order: Option<Order>, pub step: Decimal }               // 32.3.1
+pub enum RegisterWidth { Bits8, Bits16, Bits32, Bits64 }              // bytes(): 1, 2, 4, 8
+pub enum Order { MostSignificantFirst, LeastSignificantFirst }
 pub enum TemplateContext { Send, Reply, SimRequest, SimReply }
 pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, units: &UnitTable)
     -> Decoded<Template>;
@@ -1324,7 +1352,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 
 ### 32.3 템플릿 문법과 위치
 
-고정 글과 `{이름}`이 이어진다. 이름은 `Name` 문법이고 점 경로·표현식·코드는 없다. `{{`와 `}}`는 고정 중괄호 한 개, 홀로 열린/닫힌 괄호는 `template-syntax`다. 정규식 엔진은 없다. 형식 지정은 `{이름:dec(자릿수,단위)}`, `{이름:hex(폭)}`, `{이름:word}`다. 자릿수는 0~9, 폭은 짝수 2~16이며 앞의 0 없는 십진수다. 단위는 주어진 `UnitTable`에서 찾는다. 명시한 형식이 없으면 Natural로 남겨 타입 검사에 넘긴다.
+고정 글과 `{이름}`이 이어진다. 이름은 `Name` 문법이고 점 경로·표현식·코드는 없다. `{{`와 `}}`는 고정 중괄호 한 개, 홀로 열린/닫힌 괄호는 `template-syntax`다. 정규식 엔진은 없다. 형식 지정은 `{이름:dec(자릿수,단위)}`, `{이름:hex(폭)}`, `{이름:word}`, 바이너리 프레임의 `{이름:reg(...)}`(32.3.1)다. 자릿수는 0~9, 폭은 짝수 2~16이며 앞의 0 없는 십진수다. 단위는 주어진 `UnitTable`에서 찾는다. 명시한 형식이 없으면 Natural로 남겨 타입 검사에 넘긴다.
 
 - `dec(3,V)`는 선언된 양을 V로 정확히 환산하고 소수 셋으로 적는다. 단위 표의 배율만 쓰며 새로운 배율을 만들지 않는다. 정확히 표현할 수 없으면 보내기 전에 거부한다(반올림·잘라내기 없음). 응답은 그 단위의 양이다.
 - `hex(4)`는 부호 없는 값의 16진 숫자 넷이다. 소문자로 보내고 응답의 양쪽 대소문자를 받는다. 폭을 넘는 값은 거부한다. hex 프레임에서는 숫자 둘당 바이트 하나, 높은 바이트부터다.
@@ -1339,6 +1367,34 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 
 상수 `MAX_TEMPLATES = 256`, `MAX_PLACEHOLDERS = 64`, `MAX_TEMPLATE_BYTES = 4096`: 파일의 모든 query/send/reply/start/stop와 sim 요청을 합쳐 세며, safe의 일치 선언도 하나다. 각 템플릿의 해석한 글 바이트와 자리 수를 먼저 제한한다. 과도한 할당/맞춤 경우를 제한하면서 수십 채널의 명령 집합을 담는 코드 상수다. 파일 바이트 한도와 별개이며 `hbs_files.md` 35·40절을 따른다.
 
+#### 32.3.1 레지스터 형식 `reg` (FX-FMT, 판정 99의 GEN-R-13)
+
+바이너리 프레임(`hex`, `modbus_rtu`, `modbus_tcp`)의 자리는 `{이름:reg(형,[바이트 차례,][워드 차례,]배율)}`로 선언된 양을 고정 폭 정수 하나로 싣는다. 선언형 지정의 넓힘이며 식·함수·산술은 없다(설계 13장). 인자는 쉼표로만 나누고 둘레에 공백이 없으며(`dec`와 같다), 차례는 형, 바이트 차례, 워드 차례, 배율로 고정이다. 폭이 요구하는 인자는 모두 쓰고 그 밖의 인자는 쓰지 않는다. 기본값은 없다.
+
+| 인자 | 받는 글 | 뜻 |
+|---|---|---|
+| 형 | `u8`, `s8`, `u16`, `s16`, `u32`, `s32`, `u64`, `s64` | 폭(비트)과 부호. `s`는 2의 보수, `u`는 부호 없음 |
+| 바이트 차례 | `msb_first`, `lsb_first` | 16비트 워드 하나의 두 바이트 가운데 높은 쪽 또는 낮은 쪽이 먼저. 16비트 이상에 필수, 8비트에는 없다 |
+| 워드 차례 | `msw_first`, `lsw_first` | 32·64비트 값의 16비트 워드 가운데 높은 쪽 또는 낮은 쪽이 먼저. 32·64비트에 필수, 그 밖에는 없다 |
+| 배율 | 양의 글(`0.01 V`, `10 mV`) | 한 단위(count)가 그 단위로 얼마인지. `Quantity::parse`로 단위 표의 단위와 정확한 십진수를 읽고, 0보다 커야 한다 |
+
+- 모델은 `ValueFormat::Decimal { precision, unit, register: Some(Register) }`다. `unit`은 배율의 단위, `register.step`은 배율의 수, `precision`은 배율의 소수 자릿수(받은 값의 자릿수)다. `register: None`은 기존 `dec`다. 그래서 호스트 타입 검사(`hbs_plan`)는 기존 `Decimal` 규칙 그대로 같은 차원의 양 자리에만 맞춘다. 정수·enum·bytes 자리의 `reg`는 binding 층의 template-type(형식이 그 값을 받지 않음)이다.
+- 보내기: 값을 배율의 단위로 정확히 바꾸고(`Quantity::convert`) 배율로 나눈 몫이 정수여야 한다. 그 정수가 형의 범위(`s16`이면 −32768..32767) 밖이어도 거부한다. 둘 다 보내기 전이며 반올림·잘라내기·감싸기는 없다(`dec`와 같다). 정수를 높은 바이트부터 쓴 뒤 `lsw_first`면 16비트 워드의 차례를 뒤집고, `lsb_first`면 각 워드의 두 바이트를 바꾼다. 예: `reg(s32,msb_first,lsw_first,0.1 A)`의 100000.0 A는 정수 1000000 = 0x000F4240이고 바이트는 `42 40 00 0f`다.
+- 받기: 같은 배치를 거꾸로 풀어 정수를 얻고(`s`면 2의 보수), 값은 정수 × 배율이다. 배율의 단위로 된 정확한 십진 양이며 소수 자릿수는 배율의 것이다(`0.01 V`의 1234는 `12.34 V`). 폭이 다른 답은 원문과 함께 실패다.
+- 자리는 고정 폭이므로 Reply·SimRequest에서 다른 캡처와 구분자 없이 이웃할 수 있다. 양이므로 map을 붙일 수 없다(template-type). 줄 프레이밍(`ascii`, `scpi`, `slcan`)의 `reg`는 template-type이다.
+- 진단은 모두 받은 토큰 전체 범위의 error 하나다(32.6의 규칙).
+
+| 선언 | 종류 |
+|---|---|
+| 배율이 없음(양에 배율 없음) | key-missing |
+| 16비트 이상에 바이트 차례가 없음, 32·64비트에 워드 차례가 없음 | key-missing |
+| 8·16비트에 워드 차례, 8비트에 바이트 차례(폭과 워드 수가 맞지 않음) | key-conflict |
+| 단위 없는 배율(`100`), 배율의 단위 뒤의 글, 인자의 차례나 반복, 빈 인자 | template-syntax |
+| 0 이하의 배율 | value-out-of-range |
+| 모르는 형·차례 낱말, 단위 표에 없는 단위, 닫히지 않은 괄호 | word-unknown |
+
+손 기준은 `fixtures/s9/register/formats.cases`(받는 꼴과 진단, 이 크레이트의 시험), `values.cases`(보내기·받기 바이트와 거부, `hbs_driver_std`의 시험)다. 이 판에 없는 것: 부호와 바이트 차례를 가진 **정수** 자리. `hex(폭)`은 그대로 부호 없는 높은 바이트부터이고, 정수 레지스터 형식은 `hbs_plan`의 형식·타입 표와 적합성 상대(`hbs_link`)의 형식 표를 함께 넓혀야 한다. 부동소수점(IEEE 754)과 BCD 레지스터도 없다.
+
 ### 32.4 안전 요청: 타입이 동작을 정한다
 
 S3-C 판정 29의 확정 규칙이다. 위치가 있는 타입은 역할의 안전 위치에 있는 `[safe.position.<낱말>].verb`, 고정 상태 타입은 safe의 verb를 고른다. 그 동작의 **`[verb.<동작>].send`**가 안전 요청의 바이트다. relay@1의 open 위치는 verb.open, closed 위치는 verb.close를 사용한다. `reach: None` 위치에는 요청 바이트가 없다. 기술 파일의 safe 표로 이를 대신하지 않는다.
@@ -1351,7 +1407,7 @@ S3-C 판정 29의 확정 규칙이다. 위치가 있는 타입은 역할의 안�
 
 ### 32.5 프레이밍과 sim
 
-`kind`는 `ascii`, `scpi`, `hex`, `modbus_rtu`다. HID/SLCAN은 4단계이며 이 판에서는 `word-unknown`이다. `reply_timeout`은 양수 duration, `command_interval`은 0 이상 duration이다. 줄의 terminator는 빈 글이 아닌 ASCII 1~8바이트다. 줄 본문과 끼울 text에 terminator/CR/LF가 있으면 보내기 전에 거부해 명령을 추가할 수 없게 한다. 명령 간격은 선언한 최소 간격이며 호출의 절대 기한을 늘리지 않는다.
+`kind`는 `ascii`, `scpi`, `hex`, `modbus_rtu`, `modbus_tcp`(32.5.1)다. HID/SLCAN은 4단계이며 이 판에서는 `word-unknown`이다. `reply_timeout`은 양수 duration, `command_interval`은 0 이상 duration이다. 줄의 terminator는 빈 글이 아닌 ASCII 1~8바이트다. 줄 본문과 끼울 text에 terminator/CR/LF가 있으면 보내기 전에 거부해 명령을 추가할 수 없게 한다. 명령 간격은 선언한 최소 간격이며 호출의 절대 기한을 늘리지 않는다.
 
 ASCII/SCPI는 템플릿 본문 뒤에 terminator를 정확히 한 번 붙인다. 응답에서는 끝 terminator 한 번만 벗긴다. SCPI의 선택 `opc = true`는 동작의 응답 뒤 `*OPC?` 질의와 `1` 답을 요구한다. 없음은 false이며 ASCII에서 opc를 쓰면 key-conflict다. 선택 `error_drain = { query, reply }`는 동작 전 한 번 하는 명시한 오류 확인 질의다. reply는 오류가 없음을 뜻하는 고정 글이어야 하고, 다른 응답이면 원문과 함께 그 호출을 거부한다. 반복해서 비우거나 초기화 명령을 만들지 않는다. 이 두 보조 교환도 같은 절대 기한 안이며 열기 때에는 수행하지 않는다.
 
@@ -1367,6 +1423,19 @@ C3b e의 작은 계약 보완: SCPI 전원의 `[sim]`이 요청 값을 기억하
 - `reply_cases = { state = "output_state", values = { on = "{v}", off = "0.000" } }`: `SimReplies`가 선언된 글 상태 이름과 각 글 값의 답 템플릿을 보존한다. set 뒤의 상태와 **정확히 일치하는** 가지 하나를 고른다. 현재 값의 가지가 없으면 상대 실패이며 기본 답을 만들지 않는다. reply/map과 함께 쓰지 못하고 각 가지는 기존 SimReply 문법·자리·한도를 따른다. 모든 가지를 템플릿 256개 상한에 포함한다. 가지 이름의 on/off에서 뜻을 읽지 않는다.
 
 이 보완은 `templates/scpi_supply`, `templates/hex_relay`, `templates/modbus_relay`와 `hbs_cli/tests/conformance_data`가 데이터·진단·타입으로 확인한다. 실제 바이트 실행/독립 상대의 대입·분기는 N5c/N6c이며 기존 S2 기술 파일 바이트는 그대로다.
+
+#### 32.5.1 Modbus TCP (FX-FMT, 판정 99의 GEN-R-13)
+
+`modbus_tcp`는 send의 hex 본문을 PDU로 두고 MBAP 머리를 앞에 붙인다. 근거는 공개 규격 **MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3**(MBAP 머리)과 **MODBUS Application Protocol V1.1b3 4.1**(PDU 253바이트), **7**(예외 응답)뿐이며 드라이버 코드는 가져오지 않았다.
+
+- 머리는 7바이트이고 모두 big-endian이다: 트랜잭션 번호(2), 프로토콜 번호 0(2), 길이(2: 뒤따르는 유닛 번호와 PDU의 바이트 수), 유닛 번호(1). PDU는 1~253바이트이며 밖이면 보내기 전에 거부한다. checksum은 없다(전송이 무결성을 진다).
+- 트랜잭션 번호는 열린 장비의 IO 소유자가 쓰기 직전에 매긴다. 장비에 닿았을 수 있는 쓰기(다 쓴 것, 일부 쓰거나 결과를 모르는 것)만 번호를 쓰고, 한 바이트도 쓰기 전에 끝난 요청(간격을 기다리는 동안의 기한·취소, 철회된 안전 전송, 쓰기 전 거부)은 번호를 쓰지 않는다. 그래서 장비가 받는 번호는 1부터 빈틈없이 하나씩 크고 0xFFFF 다음은 0이다. 쓴 번호는 다시 쓰지 않는다. `device.open` 답의 `sent`는 번호를 매긴 실제 바이트다.
+- 유닛 번호는 벤치 장비의 `unit`(`device.open.unit`) 하나이며 0~255다. IP 주소로 부르는 서버는 흔히 255, 게이트웨이 뒤의 직렬 장비는 그 국번이다. 이 판단을 기본값으로 대신하지 않는다: 없거나 범위 밖이면 열기 전에 거부한다. target.unit은 두 원천이므로 RTU처럼 복호의 key-conflict이자 열기 거부다.
+- 전송은 `tcp`뿐이다. `transport.kind`를 썼다면 `tcp`여야 하고(아니면 그 값의 key-conflict), 열 때의 주소도 tcp여야 한다. 적합성 터널은 다른 프레이밍과 같다.
+- 답의 끝은 reply 템플릿이 아니라 머리의 길이가 정한다. 그래서 9바이트 예외 응답도 그 길이에서 끝난다. 길이가 2~254 밖이면 머리 6바이트를 받은 원문으로 실패하고 응답 대응을 잃은 것으로 남긴다. 트랜잭션·프로토콜·유닛 번호가 요청과 같고 길이가 프레임과 맞아야 한다. 기능 코드가 요청과 같으면 머리 뒤의 PDU를 reply 템플릿에 맞춘다(reply 템플릿은 RTU처럼 기능 코드부터 쓴다). 기능 코드에 0x80을 더한 코드와 예외 코드 하나는 장비의 거부이며 응답 대응은 그대로다.
+- 트랜잭션 번호가 다른 답은 원문과 함께 실패(`outcome_unknown`)이고, 이 요청의 답이 뒤에 올 수 있으므로 응답 대응을 잃은 것으로 남긴다: 다음 정상 교환은 거부되고 close가 필요하며 안전 지령은 계속 쓴다(`hbs_driver_std.md` 5절). 맞지 않은 답을 버리고 다음 답을 기다리지 않는다.
+- 모든 요청에 답이 온다. 그래서 답을 기다리지 않는 `kick`은 key-conflict, reply가 없는 verb(벤더 verb 포함)는 그 verb 표의 key-missing이다. reply가 잘못 쓰였으면 그 템플릿의 진단만 둔다. terminator·opc·error_drain·checksum과 stream은 key-conflict다.
+- 손 기준: `fixtures/s9/register/mbap.cases`(프레임과 거부), `session.lines`, `replies.lines`와 `pack/`(127.0.0.1 루프백 상대와의 실제 교환). 실제 장비, 게이트웨이, 바깥 네트워크와의 동작은 미검증이다. 이 판의 적합성 바이트 상대(`hbs_link`, `hbs pack test`)는 `modbus_tcp`와 `reg`를 아직 읽지 않으므로 이 둘을 쓰는 기술 파일의 적합성 통과를 주장하지 않는다.
 
 ### 32.6 진단, 말뭉치와 시험
 
@@ -1406,7 +1475,7 @@ desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8�
 - 숫자 형식의 기호·앞 0·빠진 문법은 TemplateSyntax, 수치 범위 초과는 ValueOutOfRange, 모르는 형식/단위는 WordUnknown이다. 정확한 duration 환산은 schema의 Quantity::to_nanos를 공유하고 소수 나노초를 반올림하지 않는다.
 - 매칭하는 Reply·SimRequest는 인접한 가변 길이 캡처 둘을 거부한다. Hex는 폭이 고정되어 이 경우에서 제외한다. Send·SimReply는 값을 쓰는 쪽이라 같은 인접 모양을 문법 오류로 만들지 않는다. 응답에서 구분자가 실제 값 안에 나타나 여러 답이 되는 경우는 N5c 실행기가 거부한다.
 - map은 하나의 Natural/Word 캡처 이름에만 붙는다. 같은 이름의 반복은 같은 한 값이고 실제 반복값 일치는 실행 때 검사한다. map 양쪽 낱말의 중복(health의 출력 낱말 중복은 제외), reply 선언 없는 map은 KeyConflict다. 잘못된 reply 토큰에는 그 진단만 두고 없는 reply라고 덧붙이지 않는다. 상태 set의 미선언 이름은 KeyUnknown, 종류 변경은 ValueType, sim reply의 없는/두 출처 이름은 TemplateType이다. 신원·건강·동작의 이름에서 상태 동작을 추론하지 않는다.
-- hex/RTU의 템플릿은 두 자리 바이트 고정 글과 고정 폭 hex 자리만 허용하고 어기면 토큰 전체의 TemplateSyntax다. 줄 프레이밍의 error_drain은 명시한 질의/고정 답을 받으며, ASCII에서 배제한 보조 키는 opc다. hex/RTU는 error_drain을 받지 않는다. health reply는 status 자리 하나이며 건강의 뜻은 필수 map만 정한다. 드라이버는 local·remote·tripped 같은 낱말에서 건강을 추론하지 않는다.
+- hex/RTU/TCP의 템플릿은 두 자리 바이트 고정 글과 고정 폭 hex 또는 `reg`(32.3.1) 자리만 허용하고 어기면 토큰 전체의 TemplateSyntax다. 줄 프레이밍의 error_drain은 명시한 질의/고정 답을 받으며, ASCII에서 배제한 보조 키는 opc다. hex/RTU는 error_drain을 받지 않는다. health reply는 status 자리 하나이며 건강의 뜻은 필수 map만 정한다. 드라이버는 local·remote·tripped 같은 낱말에서 건강을 추론하지 않는다.
 - serial 상수의 구조 종류는 baud/data_bits 정수, parity/stop_bits/flow 글, dtr/rts bool이다. 값의 지원 목록과 병합한 완전성은 transport/driver 검사이며 이 복호기가 암묵적인 직렬 설정을 넣지 않는다. 벤더 선언의 구조는 보존하되 팩 신원을 받지 않는 이 함수가 이름공간을 추측하지 않는다. N5d 수용 5의 팩 대조는 pack 인자를 받는 plan 19.2절의 같은 검사로 N9d에서 닫는다.
 - 새 손 파일 `fixtures/s3/descriptors/complete.driver.toml`은 모든 구조 가지를 읽는 시험의 입력이다. 실제 장비 설정이나 타입 유효성의 기준이 아니다. 기존 relay8·말뭉치·해시 바이트는 변경하지 않았다. 두 순수 모듈의 단계 오류는 제거됐다.
 

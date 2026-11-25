@@ -199,6 +199,7 @@ pub fn demo_fan_v1() -> DeviceType {
                     reading: name("speed"),
                     when: vec![is("state == running", "state", "running")],
                     values: vec![(name("speed"), from_var("target"))],
+                    cases: Vec::new(),
                     otherwise: Some(Value::Quantity(rpm(0))),
                 },
                 twin_reading("state", vec![("state", from_var("state"))]),

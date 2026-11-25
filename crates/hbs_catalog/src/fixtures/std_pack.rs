@@ -12,8 +12,9 @@ use hbs_script::{CompareOp, Condition};
 
 use crate::{
     Derived, DeviceType, EffectDecl, GroupProtection, Param, Protects, Reading, ReadingClass,
-    ReadingField, SafeDecl, SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr,
-    TwinLater, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WatchdogArmed, WriteSpan,
+    ReadingField, SafeDecl, SafePosition, SafeState, Stream, Timing, Twin, TwinCase, TwinEmit,
+    TwinExpr, TwinLater, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WatchdogArmed,
+    WriteSpan,
 };
 
 /// `packs/std/pack.toml`: the manifest of the std pack.
@@ -100,26 +101,32 @@ pub fn digest_std_raw() -> Digest {
 }
 
 /// `packs/std/types/supply.type.toml`: the supply type file of the std pack this build ships
-/// (std 0.6.0, judgment D-26). It is the frozen file [`TEXT_STD_SUPPLY`] with five lines more:
-/// the tables `[group.protection]` (`protects = "hardware"`) and `[group.watchdog]`
-/// (`protects = "watchdog"` and its `armed`), each right before the first table of its group.
+/// (std 0.7.0). It is the frozen file [`TEXT_STD_SUPPLY`] with five lines more (0.6.0,
+/// judgment D-26): the tables `[group.protection]` (`protects = "hardware"`) and
+/// `[group.watchdog]` (`protects = "watchdog"` and its `armed`), each right before the first
+/// table of its group; and with the current limit of its twin (0.7.0, FX-STD7, GEN-V-12): the
+/// condition `current <= $limit` added to the `when` of the twin readings `voltage` and
+/// `current`, one `case` line after the `value` of each, and the condition `limit > $ocp` added
+/// to the trip rule's `when`.
 pub const TEXT_PRODUCT_SUPPLY: &str = include_str!("../../../../packs/std/types/supply.type.toml");
 
 /// The digest of [`TEXT_PRODUCT_SUPPLY`], computed by hand with Git Bash `sha256sum` and
-/// `Get-FileHash -Algorithm SHA256` (`fixtures/s7/csv/std.digests`, FX-D26).
+/// `Get-FileHash -Algorithm SHA256` (`fixtures/s7/csv/std.digests`, FX-STD7).
 pub fn digest_product_supply() -> Digest {
     known(
         "digest_product_supply",
-        "sha256:f22c9f8f1f5844062b4eabda6d46a987aece7c3cb489bb907b07903190152b08",
+        "sha256:6cd9b849d8b34877902b516c74f2687b621d0622a2d48587c25efb5ebd2ebc14",
     )
 }
 
 /// The type of [`TEXT_PRODUCT_SUPPLY`]: [`std_supply_v1`] with what its two protecting groups
 /// declare (judgment D-26): `protection` protects the hardware, and `watchdog` is a watchdog
-/// that is armed when the field `state` of the reading `watchdog_state` is `armed`. Written by
+/// that is armed when the field `state` of the reading `watchdog_state` is `armed`; and with
+/// the twin of [`product_supply_twin`], which holds its load at its current limit. Written by
 /// hand; nothing is read from the text.
 pub fn product_supply_v1() -> DeviceType {
     DeviceType {
+        twin: Some(product_supply_twin()),
         protections: vec![
             GroupProtection {
                 group: name("protection"),
@@ -137,6 +144,66 @@ pub fn product_supply_v1() -> DeviceType {
             },
         ],
         ..std_supply_v1()
+    }
+}
+
+/// The twin of the shipped supply (std 0.7.0, FX-STD7, GEN-V-12, `hbs_catalog.md` 17.6): the
+/// frozen supply's twin whose readings `voltage` and `current` hold while the output is on and
+/// the drawn current is within the setting `limit`, with one more case while the output is on
+/// (above the limit): the voltage without a value, since the twin does not know it while the
+/// supply limits its current, and the current at `limit`. Its trip rule holds while the output
+/// is on and the current that flows, the smaller of the drawn current and `limit`, is above
+/// `ocp`: both are (`current > $ocp`, `limit > $ocp`). The other entries are the frozen ones.
+fn product_supply_twin() -> Twin {
+    let powered = || is("output == on", "output", "on");
+    let above_ocp = |text: &str, left: &str| {
+        condition(
+            text,
+            &[left],
+            compare(CompareOp::Gt, reference("$ocp", "ocp", None)),
+        )
+    };
+    let limited = |entry: TwinReading, value: Option<TwinExpr>| TwinReading {
+        when: vec![
+            powered(),
+            condition(
+                "current <= $limit",
+                &["current"],
+                compare(CompareOp::Le, reference("$limit", "limit", None)),
+            ),
+        ],
+        cases: vec![TwinCase {
+            when: vec![powered()],
+            value,
+        }],
+        ..entry
+    };
+    let Some(frozen) = std_supply_v1().twin else {
+        panic!("product_supply_twin: the frozen supply has no twin");
+    };
+    Twin {
+        readings: frozen
+            .readings
+            .into_iter()
+            .map(|entry| match entry.reading.as_str() {
+                "voltage" => limited(entry, None),
+                "current" => limited(entry, Some(from_var("limit"))),
+                _ => entry,
+            })
+            .collect(),
+        rules: vec![TwinRule {
+            when: vec![
+                powered(),
+                above_ocp("current > $ocp", "current"),
+                above_ocp("limit > $ocp", "limit"),
+            ],
+            set: assignments(vec![("output", literal_word("tripped"))]),
+            emit: vec![TwinEmit {
+                reading: name("trip"),
+                fields: assignments(vec![("cause", literal_word("ocp"))]),
+            }],
+        }],
+        ..frozen
     }
 }
 
@@ -379,12 +446,14 @@ pub fn std_supply_v1() -> DeviceType {
                     reading: name("voltage"),
                     when: vec![is("output == on", "output", "on")],
                     values: vec![(name("voltage"), from_var("voltage"))],
+                    cases: Vec::new(),
                     otherwise: Some(Value::Quantity(volts(0, 0))),
                 },
                 TwinReading {
                     reading: name("current"),
                     when: vec![is("output == on", "output", "on")],
                     values: vec![(name("current"), from_var("current"))],
+                    cases: Vec::new(),
                     otherwise: Some(Value::Quantity(amps(0, 0))),
                 },
                 twin_reading(
@@ -1213,6 +1282,7 @@ pub(super) fn twin_reading(reading_name: &str, values: Vec<(&str, TwinExpr)>) ->
         reading: name(reading_name),
         when: Vec::new(),
         values: assignments(values),
+        cases: Vec::new(),
         otherwise: None,
     }
 }

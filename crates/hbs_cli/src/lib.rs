@@ -11,12 +11,16 @@
 //! module `load_text`, write the diagnostics and either the tests a check skipped or the plan
 //! text, and start no simulator. [`run`] loads with the same loader (several test files, the
 //! selection of `--test` and `--tag`, section 20.7); the module `run_inputs` makes of what it
-//! read the simulator's inputs, the run input digest and the header of 20.8. The
+//! read the simulator's inputs, the run input digest and the header of 20.8.
+//! [`run_profiles`] and [`check_profiles`] run and check one profile after another when `--dut`
+//! is given more than once (judgment D-28, 20.5.3, 20.7.1), and [`check_bench`] checks a bench
+//! file without equipment (20.5.2). The
 //! user-visible texts (usage, load, decode and store errors, the result lines) are fixed by the
 //! tables of the description document; nothing in the crates below this one prints an error
 //! value to a user.
 
 mod bench;
+mod bench_check;
 mod check;
 mod command;
 mod console;
@@ -42,6 +46,7 @@ pub use machine::{
 };
 #[cfg(test)]
 mod loader_cases;
+mod monitor;
 mod output;
 mod packs;
 #[cfg(test)]
@@ -49,6 +54,7 @@ mod peer;
 mod permits;
 pub use permits::{PermitListCode, PermitListFormat, PermitListRequest, permit_list};
 pub mod probe_report;
+mod profiles;
 mod reading;
 mod reply;
 mod run;
@@ -60,10 +66,11 @@ mod text;
 mod utc;
 mod why;
 
+pub use bench_check::check_bench;
 pub use check::{CheckCode, check, plan};
 pub use command::{
-    BenchRunRequest, CheckRequest, Command, FmtRequest, InputRef, PlanRequest, RunRequest,
-    UsageError, command_language, parse_args,
+    BenchRunRequest, CheckBenchRequest, CheckRequest, Command, EachProfile, FmtRequest, InputRef,
+    PlanRequest, RunRequest, UsageError, command_language, parse_args,
 };
 pub use error::CliError;
 pub use fmt::{FmtCode, fmt};
@@ -71,6 +78,7 @@ pub use install::Install;
 pub use limits::{
     CALL_DEADLINE_MS, HostLimits, LOG_LINES_MAX, STREAM_BUDGET, STREAM_CREDIT, TYPE_INPUTS_MAX,
 };
+pub use profiles::{check_profiles, run_profiles};
 pub use run::{run, run_bench, run_bench_console};
 pub use stage_three::{
     ConsoleSignal, EngineCode, ExpectedInput, ImageOverride, PackEnableCode, PackEnableRequest,

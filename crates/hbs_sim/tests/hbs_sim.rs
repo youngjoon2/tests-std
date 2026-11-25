@@ -19,10 +19,17 @@
 //! value, plan validation and per-call faults, no fault ahead in a world `World::new` builds
 //! (`faults`), and the exported bound of one advance (`activations`).
 //!
+//! And for package FX-TWIN (sections 5.6 and 6.5): the model's answer rules, which answer each
+//! call of a twin's verb (`answer_rules`), and the further cases of a twin reading, with which a
+//! supply twin reads its limit (`reading_cases`). And for package FX-STD7: the supply of the std
+//! pack this build ships (0.7.0), which reads its limit and trips on the current that flows
+//! (`shipped_supply`).
+//!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
 mod activations;
+mod answer_rules;
 mod answers;
 mod conditions_s2;
 mod demo_twin;
@@ -37,10 +44,12 @@ mod properties;
 mod pulse;
 mod rating_reply;
 mod ratings;
+mod reading_cases;
 mod refusals;
 mod s2_surface;
 mod scenarios;
 mod settling;
+mod shipped_supply;
 mod start;
 mod support;
 mod support_s2;

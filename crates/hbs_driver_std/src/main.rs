@@ -9,6 +9,7 @@ mod format;
 mod frame;
 mod io;
 mod load;
+mod register;
 mod slcan;
 mod template;
 mod worker;

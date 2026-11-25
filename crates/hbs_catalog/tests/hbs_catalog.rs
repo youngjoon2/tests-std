@@ -18,7 +18,9 @@
 //! grammar of type words, typed values and ranges, against its tables and against the decoder
 //! (`grammar`). Judgment D-26: what a group protects, `protects` and `armed`, by declaration and
 //! never by a group's name, and the supply type file of the std pack this build ships
-//! (`protects`).
+//! (`protects`). Package FX-TWIN: the further cases of a twin reading (`twin_cases`). Package
+//! FX-STD7: the std pack's revision 0.7.0, whose supply twin holds its load at its current limit
+//! (`std_limit`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -83,11 +85,15 @@ mod std_decode;
 #[cfg(feature = "fixtures")]
 mod std_files;
 #[cfg(feature = "fixtures")]
+mod std_limit;
+#[cfg(feature = "fixtures")]
 mod std_types;
 #[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]
 mod surface;
+#[cfg(feature = "fixtures")]
+mod twin_cases;
 #[cfg(feature = "fixtures")]
 mod twin_complete;
 #[cfg(feature = "fixtures")]

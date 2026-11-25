@@ -494,7 +494,9 @@ impl BenchSnapshot {
         if op == BenchOperation::Connect && !report.closed {
             self.connection = Some(session);
             self.observing = None;
-            self.monitor = Arc::new(monitor::MonitorSnapshot::for_session(session));
+            self.monitor = Arc::new(monitor::MonitorSnapshot::for_session(
+                monitor::MonitorSession::Bench(session),
+            ));
             self.halt = None;
             self.last_manual = None;
         }

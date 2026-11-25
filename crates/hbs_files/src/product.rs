@@ -20,12 +20,12 @@ pub struct ExpectedPack {
     pub digest: &'static str,
 }
 
-/// This build ships std 0.6.0. Its independent file and pack digests are listed in
+/// This build ships std 0.7.0. Its independent file and pack digests are listed in
 /// `fixtures/s7/csv/std.digests`. Older installations require their own build.
 pub const PRODUCT_PACK_TABLE: &[ExpectedPack] = &[ExpectedPack {
     id: "std",
-    version: "0.6.0",
-    digest: "sha256:25be8f8819a9fdb28a6353e2c2caf60123dfba9d762d951f2ce087594145e8b9",
+    version: "0.7.0",
+    digest: "sha256:0fce93037d0403fa2f7841f364c8eced2e959ab29f053cff26233bd87af5f8e7",
 }];
 
 /// The state of a pack found in the product place: `Product` when an entry of

@@ -1,0 +1,13 @@
+schema = 1
+name = "std_load"
+sim = "std_load.sim.toml"
+
+[rail.vbat]
+nominal = "12 V"
+min = "9 V"
+max = "16 V"
+max_current = "1 A"
+
+[role.main]
+type = "supply"
+feeds = "vbat"

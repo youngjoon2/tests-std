@@ -1,4 +1,6 @@
 #![cfg(test)]
+mod modbus_tcp;
+mod registers;
 use crate::{format, frame, template};
 use hbs_bench::descriptor::{Checksum, Descriptor, decode_descriptor};
 use hbs_schema::{Decimal, Name, Quantity, UnitTable, Value, ValueType};
@@ -78,6 +80,7 @@ fn exact_decimal_width_and_full_reply_do_not_round_truncate_or_accept_prefixes()
     let decimal = hbs_bench::template::ValueFormat::Decimal {
         precision: 3,
         unit: unit.clone(),
+        register: None,
     };
     let quantity = |text| {
         Value::Quantity(Quantity {

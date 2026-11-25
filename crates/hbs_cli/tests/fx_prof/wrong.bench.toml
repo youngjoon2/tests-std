@@ -1,0 +1,20 @@
+schema = 1
+name = "wrong"
+
+[device.dmm1]
+driver = "lab.dmm_scpi"
+address = "tcp:192.0.2.10:5025"
+
+[device.psu1]
+driver = "acme.psu"
+address = "tcp:192.0.2.11:5025"
+
+[wiring]
+meter = "dmm1"
+
+[dut.orion.wiring]
+btn = "dmm1"
+main = "psu1"
+uart = "scope"
+meter = "dmm1"
+vessel = "dmm1"

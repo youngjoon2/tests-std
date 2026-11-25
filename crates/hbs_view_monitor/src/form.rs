@@ -44,7 +44,19 @@ pub struct ManualFormFrame {
     pub effect: Option<(SharedString, bool)>,
     /// Why [Manual request] is off: `Unavailable (reason)`.
     pub unavailable: Option<SharedString>,
+    /// The monitor shows a simulation run's values and no bench is connected (FX-SIMMON): the
+    /// manual controls ([Read], [Verb], [Manual request], [Enter manual session limit]) are off
+    /// and `unavailable` says [`SIMULATION_SESSION`].
+    pub simulation: bool,
 }
+
+/// Why the manual read and change controls are off while the monitor shows a simulation
+/// run's values (FX-SIMMON; S5-OD-10 keeps manual operation in a simulation open). A screen
+/// label, not a state word: it is shown as `쓸 수 없음(<label>)`.
+pub const SIMULATION_SESSION: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
+    "No manual operation in a simulation session",
+    "시뮬레이션 세션에는 수동 조작이 없음",
+);
 
 /// The list of a picker: the kit's combo box, and what it was last given.
 struct Pick {
@@ -185,6 +197,8 @@ pub(super) struct Controls {
     last: Option<SharedString>,
     direct: Option<direct::Direct>,
     focus: [FocusHandle; 5],
+    /// The monitor shows a simulation run's values and no bench is connected (FX-SIMMON).
+    simulation: bool,
 }
 impl Controls {
     pub fn new(
@@ -230,6 +244,7 @@ impl Controls {
             last: None,
             direct: None,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab + 2 + i as isize, cx)),
+            simulation: false,
         }
     }
     fn field(&self, which: MonitorPick) -> Option<&Field> {
@@ -485,6 +500,7 @@ impl MonitorPanel {
                 .as_ref()
                 .map(|(class, words)| (words.clone(), names::effect_warns(*class))),
             unavailable: f.request.as_ref().err().cloned(),
+            simulation: f.simulation,
         })
     }
     fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
@@ -635,12 +651,19 @@ impl MonitorPanel {
                 )
             });
         let reg = self.registry.as_deref();
-        let request = reg
-            .ok_or_else(|| {
+        // The values shown are a simulation run's and no bench is connected (FX-SIMMON): there
+        // is nothing to read or change by hand, and the controls say why.
+        f.simulation = matches!(s.monitor(), hbs_station::monitor::ShownMonitor::Run(_))
+            && b.connection.is_none();
+        let request = if f.simulation {
+            Err(SIMULATION_SESSION.text(lang).to_owned())
+        } else {
+            reg.ok_or_else(|| {
                 lang.label("No type registry", "타입 레지스트리 없음")
                     .to_owned()
             })
-            .and_then(|reg| draft(lang, f, b, reg, self.out.as_deref(), w, cx));
+            .and_then(|reg| draft(lang, f, b, reg, self.out.as_deref(), w, cx))
+        };
         f.request = request.map(Arc::new).map_err(|why| {
             hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into()
         });
@@ -719,6 +742,12 @@ impl MonitorPanel {
     pub(super) fn controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let lang = self.look.read(cx).snapshot().language;
         let f = self.form.as_ref()?;
+        // In a simulation session every manual control is off with the one reason (FX-SIMMON):
+        // drawn inert, its tooltip the reason, and a press does nothing.
+        let off = f
+            .simulation
+            .then(|| f.request.as_ref().err().cloned())
+            .flatten();
         let mut toolbar = div().flex().flex_wrap();
         for (i, (key, title, kind)) in [
             ("monitor-read", lang.label("Read", "읽기"), ManualKind::Read),
@@ -735,6 +764,8 @@ impl MonitorPanel {
             toolbar = toolbar.child(
                 Button::new(key, title, &f.focus[i], self.look.clone())
                     .selected(f.kind == kind)
+                    .disabled(f.simulation)
+                    .unavailable(off.clone())
                     .on_activate(move |w, cx| {
                         let _ = view.update(cx, |p, cx| {
                             if let Some(f) = &mut p.form {
@@ -772,6 +803,7 @@ impl MonitorPanel {
                 self.look.clone(),
             )
             .disabled(req.is_none())
+            .unavailable(off.clone())
             .on_activate(move |_, cx| {
                 if let Some(req) = &req {
                     let _ = view.update(cx, |p, cx| {
@@ -791,6 +823,8 @@ impl MonitorPanel {
                 self.look.clone(),
             )
             .selected(f.direct.is_some())
+            .disabled(f.simulation)
+            .unavailable(off)
             .on_activate(move |w, cx| {
                 let _ = view.update(cx, |p, cx| {
                     if let Some(f) = &mut p.form

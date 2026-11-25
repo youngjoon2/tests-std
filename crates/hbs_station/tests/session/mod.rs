@@ -231,6 +231,7 @@ async fn only_a_ready_foreground_advances_the_replay_heartbeat(cx: &mut TestAppC
             tags: vec![],
         },
         output_parent: scratch.display().to_string(),
+        monitor: None,
     });
     let StartOutcome::Started(started) = start.await.unwrap_or_else(|error| panic!("{error:?}"))
     else {

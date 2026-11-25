@@ -56,13 +56,38 @@ pub(crate) type DebugReply = Result<(), (control::ErrorKind, String)>;
 
 pub(crate) enum Update {
     Started(control::Started),
-    Rejected { error: CliError, message: String },
+    Rejected {
+        error: CliError,
+        message: String,
+    },
     Progress(Vec<Frame>),
     Finished(control::Finished),
     Diagnostic(Vec<u8>),
     DiagnosticFailed,
     Debug(Box<control::DebugChanged>),
     DebugReply(hbs_rpc::Id, DebugReply),
+    /// A batch of the run's monitor (`run.monitor`, FX-SIMMON).
+    Monitor(Box<control::MonitorUpdate>),
+}
+
+/// The most bytes of one console line of the simulator's connection held for the run's monitor
+/// before its line feed comes [출발점]; a longer line goes to the console in pieces of this
+/// size. A code constant (RS-5), not a setting.
+pub(crate) const CONSOLE_LINE_BYTES_MAX: usize = 4096;
+
+/// The monitor a simulated start asked for (FX-SIMMON): the projection is made at the run's
+/// first projected line, when the run's id and clock are known, and its batches wait in the
+/// queue the bench connection's monitor uses.
+#[derive(Default)]
+struct RunMonitor {
+    projection: Option<crate::monitor::Monitor>,
+    queue: crate::monitor::MonitorQueue,
+    /// What the simulator's connection wrote after its last line feed (a line is written in
+    /// pieces: `writeln!` writes its text and then its line feed, stderr comes as received),
+    /// with the host time and clock of its last bytes. It goes to the console once its line
+    /// ends, or at the run's end as it is.
+    partial: Vec<u8>,
+    partial_at: Option<(Nanos, hbs_schema::ClockName)>,
 }
 
 #[derive(Default)]
@@ -74,6 +99,7 @@ struct State {
     has_first: bool,
     finished: Option<control::Finished>,
     debug: debug::State,
+    monitor: Option<RunMonitor>,
     signals: VecDeque<Signal>,
     overflow: bool,
     diagnostics: Vec<u8>,
@@ -81,6 +107,9 @@ struct State {
     scopes: Vec<hbs_record::Enter>,
     last_frames: Vec<Frame>,
     completed: bool,
+    /// The first console or power signal given to this run, kept after the run took it: the
+    /// runs of several profiles end with the run it reached (`hbs_cli.md` 20.7.1).
+    console: Option<ConsoleSignal>,
 }
 
 #[derive(Default)]
@@ -101,6 +130,9 @@ impl RunBridge {
 
     pub(crate) fn signal(&self, signal: Signal) {
         let mut state = self.state();
+        if let Signal::Console(console) = signal {
+            state.console.get_or_insert(console);
+        }
         if state.signals.len() < SIGNALS_MAX {
             state.signals.push_back(signal);
         } else {
@@ -131,6 +163,11 @@ impl RunBridge {
         self.state().identity.clone()
     }
 
+    /// The first console or power signal this run was given, if any.
+    pub(crate) fn console_signal(&self) -> Option<ConsoleSignal> {
+        self.state().console
+    }
+
     pub(crate) fn rejected(&self, error: CliError, message: String) {
         self.state().start = Some(Err((error, message)));
         self.to_owner.wake();
@@ -139,6 +176,15 @@ impl RunBridge {
     pub(crate) fn finished(&self, finished: control::Finished) {
         let mut state = self.state();
         state.debug.close();
+        // The simulator's last line that no line feed ended is still a line it wrote.
+        if let Some(monitor) = &mut state.monitor
+            && let Some((now, clock)) = monitor.partial_at.take()
+        {
+            let tail = std::mem::take(&mut monitor.partial);
+            project(&mut state, clock, |monitor| {
+                monitor.diagnostic(None, &tail, now).map(Some)
+            });
+        }
         state.finished = Some(finished);
         drop(state);
         self.complete();
@@ -154,6 +200,71 @@ impl RunBridge {
         let _completed_or_expired = self
             .done
             .wait_timeout_while(self.state(), limit, |state| !state.completed);
+    }
+
+    /// The bridge of a simulated start that asked for its run's monitor (FX-SIMMON).
+    pub(crate) fn with_monitor(mut self) -> Self {
+        self.state
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .monitor = Some(RunMonitor::default());
+        self
+    }
+
+    /// A line the record accepted, at the host's time `now` of the run's clock `clock`, for
+    /// the run's monitor when its start asked for one: the same projection as a bench
+    /// connection's, with the source `simulated` (the host runs the simulator). It never
+    /// schedules a read and never touches the record.
+    pub(crate) fn monitored(&self, body: &EventBody, now: Nanos, clock: hbs_schema::ClockName) {
+        let mut state = self.state();
+        if project(&mut state, clock, |monitor| monitor.record(body, now, true)) {
+            drop(state);
+            self.to_owner.wake();
+        }
+    }
+
+    /// What the simulator's connection wrote besides its messages (its stderr, its `log`
+    /// lines, what the link said of them), for the run's monitor console: a simulation has one
+    /// connection and names no device. The bytes come in pieces; a batch carries the lines
+    /// they ended, each whole, and a piece that ends no line makes no batch.
+    pub(crate) fn monitored_lines(&self, bytes: &[u8], now: Nanos, clock: hbs_schema::ClockName) {
+        let mut state = self.state();
+        if state.identity.is_none() {
+            return;
+        }
+        let Some(monitor) = &mut state.monitor else {
+            return;
+        };
+        monitor.partial.extend_from_slice(bytes);
+        let lines = match monitor.partial.iter().rposition(|byte| *byte == b'\n') {
+            Some(end) => monitor.partial.drain(..=end).collect(),
+            None if monitor.partial.len() >= CONSOLE_LINE_BYTES_MAX => {
+                std::mem::take(&mut monitor.partial)
+            }
+            None => Vec::new(),
+        };
+        monitor.partial_at = (!monitor.partial.is_empty()).then_some((now, clock));
+        if lines.is_empty() {
+            return;
+        }
+        if project(&mut state, clock, |monitor| {
+            monitor.diagnostic(None, &lines, now).map(Some)
+        }) {
+            drop(state);
+            self.to_owner.wake();
+        }
+    }
+
+    /// The consumer's credit of a batch of the run's monitor; another run's or sequence's has
+    /// no effect.
+    pub(crate) fn monitor_credit(&self, credit: &control::MonitorCredit) {
+        let mut state = self.state();
+        if let Some(monitor) = &mut state.monitor
+            && monitor.queue.credit(credit)
+        {
+            drop(state);
+            self.to_owner.wake();
+        }
     }
 
     /// Called only after the record accepted a line. Stack depth has the engine/record bound.
@@ -237,6 +348,19 @@ impl RunBridge {
         if let Some(debug) = state.debug.next() {
             return Poll::Ready(debug);
         }
+        // The run's monitor (FX-SIMMON): one batch unconfirmed while it runs; once it ended,
+        // what the queue kept goes out before `run.finished` without waiting for credits.
+        let ended = state.finished.is_some();
+        if let Some(monitor) = &mut state.monitor {
+            let batch = if ended {
+                monitor.queue.flush()
+            } else {
+                monitor.queue.next()
+            };
+            if let Some(batch) = batch {
+                return Poll::Ready(Update::Monitor(Box::new(batch)));
+            }
+        }
         if credit {
             if let Some(frames) = state.first.take() {
                 return Poll::Ready(Update::Progress(frames));
@@ -253,6 +377,40 @@ impl RunBridge {
         }
         Poll::Pending
     }
+}
+
+/// One batch of the run's monitor made by `make` with the run's projection, queued; `true` when
+/// the owner has something new (a batch, or the diagnostic line of a monitor that ended).
+fn project(
+    state: &mut State,
+    clock: hbs_schema::ClockName,
+    make: impl FnOnce(&mut crate::monitor::Monitor) -> Result<Option<control::MonitorUpdate>, CliError>,
+) -> bool {
+    let Some(run) = state.identity.as_ref().map(|started| started.run.clone()) else {
+        return false;
+    };
+    let Some(monitor) = &mut state.monitor else {
+        return false;
+    };
+    let projection = monitor.projection.get_or_insert_with(|| {
+        crate::monitor::Monitor::new(
+            control::MonitorSession::Run(run),
+            hbs_schema::Source::Simulated,
+            clock,
+        )
+    });
+    match make(projection) {
+        Ok(Some(batch)) => monitor.queue.push(batch),
+        Ok(None) => return false,
+        // The monitor ends; the run and its record go on. Its reason is the engine's
+        // diagnostic line.
+        Err(error) => {
+            state.monitor = None;
+            let line = format!("{}\n", crate::text::bench_error(&error));
+            state.diagnostics.extend_from_slice(line.as_bytes());
+        }
+    }
+    true
 }
 
 pub(crate) struct Diagnostics(pub Arc<RunBridge>);

@@ -144,6 +144,7 @@ fn debugger_with_levels() -> DeviceType {
             reading: name(reading),
             when: Vec::new(),
             values: vec![(name(reading), TwinExpr::Literal(given))],
+            cases: Vec::new(),
             otherwise: None,
         });
     }
@@ -401,6 +402,7 @@ fn an_integer_variable_is_tested_by_number_in_a_twin() {
             in_range(number("2", 2, 0), number("3", 3, 0)),
         )],
         values: vec![(name("reg"), TwinExpr::Param(name("mask")))],
+        cases: Vec::new(),
         otherwise: Some(Value::Int(0)),
     });
     let mut world = crate::support_s2::one("probe", debugger);

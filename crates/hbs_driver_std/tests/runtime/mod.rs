@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod modbus_tcp;
 mod relay_eof;
 mod slcan;
 use hbs_testkit::{Limits, Role, Started};
@@ -70,6 +71,19 @@ impl Layout {
                 "fan.driver.toml",
                 "demo.fan_ascii".into(),
                 DEMO_HASH.into(),
+            )
+        } else if family == "register" {
+            let driver = "example.register_supply";
+            let prefix = format!("pack|{driver}|sha256:");
+            (
+                root().join("fixtures/s9/register/pack"),
+                "supply.driver.toml",
+                driver.into(),
+                include_str!("../../../../fixtures/s9/register/pack.digest")
+                    .lines()
+                    .find_map(|line| line.strip_prefix(&prefix))
+                    .unwrap()
+                    .into(),
             )
         } else if family == "health" || family == "drain" {
             let hashes = if family == "health" {

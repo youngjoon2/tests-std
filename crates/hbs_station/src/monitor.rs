@@ -1,17 +1,18 @@
 //! Bounded batches are shared across snapshots. Reception never opens a device.
-use crate::{BenchPhase, BenchSnapshot, StationError};
+use crate::{BenchPhase, BenchSnapshot, StationError, StationSnapshot};
 use hbs_engine_client::{ClientEvent, DebugState, Known, Target};
 pub use hbs_engine_client::{ManualArgument, ManualCompletion, manual_argument};
 pub use hbs_engine_client::{
     ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
-    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorUpdate,
+    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorSession, MonitorUpdate,
 };
 use std::{collections::VecDeque, sync::Arc};
 const HISTORY_BATCHES: usize = 128;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonitorSnapshot {
-    pub session: Option<u64>,
+    /// Whose batches these are: a bench connection or a simulation run (FX-SIMMON).
+    pub session: Option<MonitorSession>,
     pub batches: VecDeque<Arc<MonitorUpdate>>,
     /// Missing measurement batches and losses declared in delivered batches.
     pub missing_batches: u64,
@@ -20,7 +21,7 @@ pub struct MonitorSnapshot {
     pub evicted: u64,
 }
 impl MonitorSnapshot {
-    pub(crate) fn for_session(session: u64) -> Self {
+    pub(crate) fn for_session(session: MonitorSession) -> Self {
         Self {
             session: Some(session),
             ..Self::default()
@@ -28,7 +29,7 @@ impl MonitorSnapshot {
     }
     fn push(&mut self, next: Arc<MonitorUpdate>) -> bool {
         let current = self.batches.back().map_or(0, |b| b.sequence);
-        if self.session != Some(next.session) || next.sequence <= current {
+        if self.session.as_ref() != Some(&next.session) || next.sequence <= current {
             return false;
         }
         self.missing_batches = self
@@ -43,10 +44,107 @@ impl MonitorSnapshot {
         true
     }
 }
+
+/// The monitor of a simulation run (FX-SIMMON, FR judgment 97): the run's batches as its
+/// engine session delivered them, kept after the run ended and after its engine session
+/// ended, until the first batch of another session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunMonitor {
+    /// The engine session (the station's generation) whose run this is.
+    pub generation: u64,
+    /// The run's id, as the engine names it.
+    pub run: Arc<str>,
+    pub monitor: Arc<MonitorSnapshot>,
+}
+
+/// Whose values the monitor shows (FX-SIMMON): the session whose first batch came last. Its
+/// header names it; the other session's batches stay where they are and do not join its strips.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MonitorShown {
+    #[default]
+    Bench,
+    Run,
+}
+
+/// The values the monitor shows: the current bench connection's, or a simulation run's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownMonitor<'a> {
+    Bench(&'a Arc<MonitorSnapshot>),
+    Run(&'a RunMonitor),
+}
+impl<'a> ShownMonitor<'a> {
+    pub fn snapshot(self) -> &'a Arc<MonitorSnapshot> {
+        match self {
+            Self::Bench(monitor) => monitor,
+            Self::Run(run) => &run.monitor,
+        }
+    }
+}
+
+impl StationSnapshot {
+    /// The values the monitor shows (FX-SIMMON): the session whose first batch came last, a
+    /// bench connection's or a simulation run's. Before any run batch, the bench connection's.
+    pub fn monitor(&self) -> ShownMonitor<'_> {
+        match (&self.monitor_shown, &self.run_monitor) {
+            (MonitorShown::Run, Some(run)) => ShownMonitor::Run(run),
+            _ => ShownMonitor::Bench(&self.bench.monitor),
+        }
+    }
+    /// A control event of the engine session `generation` for the monitor and the manual
+    /// position. A bench batch goes to the current connection's monitor as before; a run's
+    /// batch to that run's monitor, which a batch of another run replaces. The first batch of a
+    /// session makes it the shown one. `true` when the snapshot changed.
+    pub(super) fn observe_monitor(&mut self, generation: u64, event: &ClientEvent) -> bool {
+        let ClientEvent::Monitor(batch) = event else {
+            return self.bench.observe_monitor(event);
+        };
+        match &batch.session {
+            MonitorSession::Bench(_) => {
+                let first = self.bench.monitor.batches.is_empty();
+                let pushed = self.bench.observe_monitor(event);
+                if pushed && first {
+                    self.monitor_shown = MonitorShown::Bench;
+                }
+                pushed
+            }
+            MonitorSession::Run(run) => {
+                let same = self
+                    .run_monitor
+                    .as_ref()
+                    .is_some_and(|m| m.generation == generation && *m.run == **run);
+                let mut monitor = match self.run_monitor.take() {
+                    Some(m) if same => m,
+                    kept => {
+                        let fresh = MonitorSnapshot::for_session(batch.session.clone());
+                        let mut next = RunMonitor {
+                            generation,
+                            run: run.as_str().into(),
+                            monitor: Arc::new(fresh),
+                        };
+                        // A batch that is no first one of a run this station never saw start
+                        // still opens its monitor: the gap before it is its lost batches.
+                        if !Arc::make_mut(&mut next.monitor).push(batch.clone()) {
+                            self.run_monitor = kept;
+                            return false;
+                        }
+                        self.run_monitor = Some(Arc::new(next));
+                        self.monitor_shown = MonitorShown::Run;
+                        return true;
+                    }
+                };
+                let pushed =
+                    Arc::make_mut(&mut Arc::make_mut(&mut monitor).monitor).push(batch.clone());
+                self.run_monitor = Some(monitor);
+                pushed
+            }
+        }
+    }
+}
+
 impl BenchSnapshot {
     pub(super) fn observe_monitor(&mut self, event: &ClientEvent) -> bool {
         match event {
-            ClientEvent::Monitor(value) if self.connection == Some(value.session) => {
+            ClientEvent::Monitor(value) if matches!(value.session, MonitorSession::Bench(n) if self.connection == Some(n)) => {
                 Arc::make_mut(&mut self.monitor).push(value.clone())
             }
             ClientEvent::Debug(d)
@@ -152,6 +250,10 @@ impl BenchSnapshot {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/monitor/runs.rs"]
+mod run_tests;
 
 #[cfg(test)]
 mod language_tests {

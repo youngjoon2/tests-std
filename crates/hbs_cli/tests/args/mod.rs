@@ -170,7 +170,9 @@ fn the_first_argument_is_the_command() {
 #[test]
 fn every_row_after_run_has_its_answer() {
     let row = |args: &[&str]| parse_args(&words(args));
-    // `--dut`, `--out`: the next argument; none or an empty one is missing; twice is repeated.
+    // `--dut`, `--out`: the next argument; none or an empty one is missing; `--out` twice is
+    // repeated. `--dut` is taken again since FX-PROF (judgment D-28, 20.3.1): a second one is
+    // repeated only in a bench run (`fx_prof::args` has the rows of several profiles).
     assert_eq!(
         row(&["run", "t.hbt", "--dut"]),
         Err(UsageError::Missing { option: "--dut" })
@@ -180,7 +182,15 @@ fn every_row_after_run_has_its_answer() {
         Err(UsageError::Missing { option: "--out" })
     );
     assert_eq!(
-        row(&["run", "--dut", "a.dut.toml", "--dut", "b.dut.toml"]),
+        row(&[
+            "run",
+            "--bench",
+            "b.bench.toml",
+            "--dut",
+            "a.dut.toml",
+            "--dut",
+            "b.dut.toml"
+        ]),
         Err(UsageError::Repeated { option: "--dut" })
     );
     assert_eq!(
@@ -414,8 +424,9 @@ fn check_and_plan_read_their_test_files_and_dut_in_any_order() {
     );
 }
 
-/// Every row of 20.3 after `check` and after `plan` has its answer. Slips: `--dut` twice or
-/// without a value not refused, an option of stage 3 read as unknown or as a file, an option of
+/// Every row of 20.3 after `check` and after `plan` has its answer. Slips: `--dut` without a
+/// value not refused, a second `--dut` of `plan` not refused (`check` takes it again since
+/// FX-PROF, judgment D-28), an option of stage 3 read as unknown or as a file, an option of
 /// `run` (`--simulated`, `--out`, `--test`, `--tag`) taken, a second file of `plan` taken or
 /// said as a later form, a reading that goes on after the first error.
 #[test]
@@ -432,10 +443,17 @@ fn every_row_after_check_and_plan_has_its_answer() {
             Err(UsageError::Missing { option: "--dut" }),
             "{command}"
         );
+        // A second `--dut`: `plan` refuses it before its value is looked for; `check` takes it,
+        // so its missing value is what is said (20.3.1).
+        let second = if command == "plan" {
+            UsageError::Repeated { option: "--dut" }
+        } else {
+            UsageError::Missing { option: "--dut" }
+        };
         assert_eq!(
             row(&[command, "--dut", "a.dut.toml", "--dut"]),
-            Err(UsageError::Repeated { option: "--dut" }),
-            "{command}: a second --dut is repeated before its value is looked for"
+            Err(second),
+            "{command}"
         );
         for option in ["--bench", "--arm", "--image", "--require"] {
             assert_eq!(

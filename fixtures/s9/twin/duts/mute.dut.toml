@@ -1,0 +1,4 @@
+schema = 1
+name = "mute"
+extends = "board"
+sim = "mute.sim.toml"

@@ -1,0 +1,12 @@
+# hbs-driver-fixture 1 - Invented register map, no hardware claim.
+id = "example.register_supply"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "supply.driver.toml"]
+[[driver]]
+id = "example.register_supply"
+implements = ["supply@1"]
+groups = []
+transports = ["tcp"]
+descriptor = "supply.driver.toml"

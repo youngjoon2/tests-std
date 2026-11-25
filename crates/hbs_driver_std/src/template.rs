@@ -18,6 +18,17 @@ pub fn send(
         match &part.value {
             TemplatePart::Literal(literal) => text.push_str(literal),
             TemplatePart::Placeholder { name, format } => {
+                if !binary
+                    && matches!(
+                        format,
+                        ValueFormat::Decimal {
+                            register: Some(_),
+                            ..
+                        }
+                    )
+                {
+                    return Err("register format needs binary framing".into());
+                }
                 text.push_str(&format::spell(format::named(values, name)?, format)?)
             }
         }
@@ -56,6 +67,15 @@ fn parts(template: &Template, binary: bool) -> Result<Vec<Part>, String> {
                 let width = match format {
                     ValueFormat::Hex { width } => {
                         Some(usize::from(*width) / if binary { 2 } else { 1 })
+                    }
+                    ValueFormat::Decimal {
+                        register: Some(register),
+                        ..
+                    } => {
+                        if !binary {
+                            return Err("register format needs binary framing".into());
+                        }
+                        Some(register.width.bytes())
                     }
                     _ => None,
                 };

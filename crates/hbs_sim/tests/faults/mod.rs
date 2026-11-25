@@ -358,6 +358,7 @@ fn replacement_texts_follow_every_model_value_type_and_reject_wrong_forms() {
             .push(TwinReading {
                 reading: name("sample"),
                 when: Vec::new(),
+                cases: Vec::new(),
                 otherwise: None,
                 values: vec![(name("value"), TwinExpr::Literal(initial.clone()))],
             });

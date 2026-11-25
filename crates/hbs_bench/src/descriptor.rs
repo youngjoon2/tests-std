@@ -55,6 +55,8 @@ pub enum FramingKind {
     Scpi,
     HexFrame,
     ModbusRtu,
+    /// MBAP header and transaction identifier over `tcp` (contract 35, 32.5.1).
+    ModbusTcp,
     Slcan,
 }
 

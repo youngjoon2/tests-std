@@ -1,5 +1,6 @@
 //! A simulation model (`*.sim.toml`): start states of twins and rules that join them. The
-//! effects `emit` and `put` are contract 24's (`hbs_bench.md` 5.1).
+//! effects `emit` and `put` are contract 24's (`hbs_bench.md` 5.1); a rule that answers the
+//! calls of a twin's verb (`on`) is package FX-TWIN's (`hbs_bench.md` 5.5).
 
 use hbs_schema::{Name, Nanos, Quantity, Spanned, Value};
 use hbs_script::Condition;
@@ -60,5 +61,21 @@ pub enum RuleEffect {
         table: Name,
         key: Spanned<String>,
         value: Spanned<String>,
+    },
+    /// No effect of its own: it makes the rule an answer rule (package FX-TWIN, `hbs_bench.md`
+    /// 5.5). The rule answers each call of the verb `verb` of the role `role`'s twin that the
+    /// twin carries out with each argument written here equal to the call's: its other effects
+    /// (`emit`, `put`) apply once per such call, the rule's delay after it, while its
+    /// conditions hold from the call to then. A rule holds at most one, and no `Draw`. Each
+    /// argument is the text as written, with its range in the file, in file order; the twin
+    /// world reads it by the parameter's type. No argument answers every call of the verb.
+    ///
+    /// It stands among the effects, at the place of its key, because a rule's other parts are
+    /// fields that other crates build by name, and this enumeration is the open part of a rule
+    /// (`#[non_exhaustive]`, W-3).
+    On {
+        role: Name,
+        verb: Name,
+        args: Vec<(Name, Spanned<String>)>,
     },
 }

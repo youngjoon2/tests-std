@@ -348,6 +348,33 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `transcripts/adc_read.transcript` | `hbs-transcript 1` | 명령 프로세스의 손 대화록: 팩 다이제스트(`@HASH@`)로 인사, `command.run` 둘이 한 연결에서, 각각 `host.invoke`(쌍둥이 값)와 `host.wait` |
 | `transcripts/adc_stall.transcript` | 같다 | `command.run`을 받고 답하지 않는다(`! stall`): 실제 시간 한도 |
 
+### s9/sim_monitor (FX-SIMMON, FR 판정 97)
+
+시뮬레이션 실행의 모니터(`run.monitor`, `run.monitor_credit`, 시작의 `monitor`)의 손 기준이다. 모두 손으로 썼다. 엔진 쪽은 `hbs_cli`의 `tests/fx_simmon/`이 실제 `hbs.exe`와 `hbs-sim.exe`로 돌려 견주고, 클라이언트 쪽은 `hbs_engine_client`의 `tests/run_monitor/`가 재생 상대로 견주고, `hbs_wire`의 `tests/control/monitor.rs`가 복호하고 다시 쓴다. 벤치의 손 대화록 `fixtures/s5/control/`은 그대로다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `project/duts/board_m.dut.toml` | UTF-8, LF | std `supply` 역할 `main`(`feeds = "vbat"`)과 `console` 역할 `uart`, 모델 `board_m.sim.toml` |
+| `project/duts/board_m.sim.toml` | UTF-8, LF | 출력이 켜지고 9 V 이상이면 300 ms 뒤 `uart`에 `READY`, 250 mA를 끈다 |
+| `project/tests/monitor.hbt` | UTF-8, LF | 설정, 켜기와 `within 1 s expect uart.line contains "READY"`, 전류 판정, 정리의 끄기 |
+| `run-monitor.transcript` | `hbs-transcript 1` | 시작(`"monitor":true`, 다이제스트 자리 `a…`·`c…`·`b…`)과 답, 배치 다섯(설정값 되읽기 12 V·2 A, 줄 `READY` 300 ms, 전류 0.25 A, 끄기의 출력 `off`, 정리가 닫은 `uart`의 상태 `closed`)과 각 크레딧. 배치는 모두 `run.finished` 전에 온다. 끝(종료 코드 0), 마지막 크레딧, 끝내기 |
+
+### s9/twin (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11, GEN-V-12. FX-STD7)
+
+테스트가 보낸 것에 답하는 보드 모델(응답 규칙 `on`, `hbs_bench.md` 5.5절, `hbs_sim.md` 6.5절)과 전류 제한을 읽는 전원 쌍둥이(읽기의 갈래 `case`, `hbs_catalog.md` 16.6.1절, `hbs_sim.md` 5.6절)의 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_twin/`이 실제 `hbs.exe`와 실제 시뮬레이터로 돌리고, `hbs_catalog`의 `tests/twin_cases/`가 팩 타입 파일을 복호한다. FX-STD7이 제품 std 0.7.0의 `supply`(`hbs_catalog.md` 17.6절)로 같은 전류 제한을 돌리는 프로필과 테스트 파일을 더했고, `hbs_cli`의 `tests/fx_std7/`이 그것과, 응답 규칙의 이름을 바꾼 `board.sim.toml`의 사본으로 `hbs check`와 사전 점검을 돌린다(`hbs_plan.md` 6.2.2.1절). 기존 파일은 바꾸지 않았다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `hbstudio.toml` | UTF-8, LF | 프로젝트: std `supply`, `console`, `can`과 팩 `rig`(`=0.1.0`)의 `rig.psu`를 고정한다 |
+| `.hbstudio/packs/rig/pack.toml`, `types/psu.type.toml` | UTF-8, LF, 주석 없음(`tree_of`의 좁은 꼴) | 코드 없는 프로젝트 팩 `rig`의 전원 타입 `rig.psu@1`: std `supply`의 기본 멤버와 레벨 `mode`(`off cv cc`). 쌍둥이의 `voltage`, `current`, `mode`가 `case`로 전류 제한을 적는다: 제한을 넘으면 전류는 제한, 모드는 `cc`, 전압은 값 없음 |
+| `duts/load.dut.toml`, `duts/load.sim.toml` | UTF-8, LF | 역할 `main`(`rig.psu`) 하나의 프로필과, 전원이 켜지면 150 mA를 모는 모델 |
+| `tests/limit.hbt` | UTF-8, LF | 테스트 셋: 1 A 제한에서 부하와 설정 전압(통과), 100 mA 제한에서 부하를 기대함(실패: `cc`, `0.1 A`), 100 mA 제한의 전압(값 없음, 그 읽기는 결과 모름이고 줄은 오류) |
+| `duts/board.dut.toml`, `duts/board.sim.toml` | UTF-8, LF | 역할 `main`(supply), `uart`(console), `bus`(can)의 프로필과 그 모델: 부팅 규칙 하나와 응답 규칙 둘(`uart.send_line text="version?"`에 20 ms 뒤 줄 `version 1.0`, `bus.send id=0x7E0`에 10 ms 뒤 프레임 `0x7E8`, 전원이 켜진 동안 요청마다) |
+| `duts/mute.dut.toml`, `duts/mute.sim.toml` | UTF-8, LF | `board`를 물려받고 모델만 바꾼 프로필: 부팅하고 아무것에도 답하지 않는다 |
+| `tests/ask.hbt` | UTF-8, LF | 테스트 셋: 버전을 묻고 답을 기다림, 두 번 묻고 두 번 답을 기다림, CAN 진단 요청과 응답 프레임. `board`에서 모두 통과, `mute`에서 답을 기다리는 창마다 실패 |
+| `duts/std_load.dut.toml`, `duts/std_load.sim.toml` | UTF-8, LF | FX-STD7: 역할 `main`(std `supply`) 하나의 프로필과, 전원이 켜지면 150 mA를 모는 모델(조건은 출력뿐) |
+| `tests/std_limit.hbt` | UTF-8, LF | FX-STD7: 테스트 셋: 1 A 제한에서 부하와 설정 전압(통과), 100 mA 제한에서 부하를 기대함(실패: 전류의 읽기 줄이 `0.1 A`), 100 mA 제한의 전압(값 없음, 그 읽기는 결과 모름이고 줄은 오류). std에는 `mode`가 없다 |
+
 ### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
 
 새 프로젝트 마법사가 쓰는 파일의 손 기준이다(`hbs_workspace.md` 27.3.2). 모두 손으로 썼다. 경우는 수용 기준 1의 것이다: DUT 프로필 `board`, std `supply@1`의 역할 `main`과 `aux`, `main`의 한계 `voltage`를 `9 V` .. `16 V`로 친 것. `hbs_workspace`의 `tests/new_project/`와 `hbstudio`의 `tests/fx_newprj/`가 쓴 바이트를 견준다. 판 필드는 각 형식의 것이다(`schema = 1`. 테스트 파일은 `hbt` 줄이 없어 판 1).
@@ -373,6 +400,20 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `recovery.lines` | `hbs-lines 1 control` | 요청 하나(한글과 공백이 든 경로), 답 셋(빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산·어댑터 까닭과 모르는 outcome `future_outcome`), 거부되는 꼴 둘(`reason` 없는 장애, 빈 경로의 요청) |
 | `energize.json` | PC 저장 판 1 | 통전 기록부: 벤치 `desk3`(예제 `s2/example/benches/desk3.bench.toml`의 이름)의 `psu1 output` 채널 1(`main`)과 2(`aux`) |
 | `energize-after.json` | 같다 | 엔진이 채널 1을 확인해 지운 뒤의 기록부: 채널 2와, 그 사이 다른 세션(`EXAMPLE_LATER`)이 남긴 벤치 `lab2`의 `psu9 output` 채널 1(`main`, 192.0.2.11). 답으로 센 기록부(채널 2만)와 다르다(수정 회차 1의 F3) |
+
+### s9/register (FX-FMT, 판정 99의 GEN-R-13)
+
+레지스터 형식 `reg`(`docs/interfaces/hbs_bench.md` 32.3.1)와 프레이밍 `modbus_tcp`(32.5.1)의 손 기준이다. 모두 손으로 썼다: 바이트는 규격의 머리 표와 정수의 손 계산에서 옮겼고 시험 대상 코덱이 낸 것을 쓰지 않았다. 레지스터 주소와 값은 지어낸 것이고 실장비 값은 없다. 모두 UTF-8, LF, 마지막 LF다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `formats.cases` | `hbs-register-formats 1` | `ok` 줄은 받는 꼴(형, 바이트 차례, 워드 차례, 배율, 단위, 자릿수), `bad` 줄은 모순이나 빠진 선언마다 하나의 진단 종류. `hbs_bench`의 `tests/descriptors/registers.rs`가 읽는다 |
+| `values.cases` | `hbs-register-values 1` | 부호 있는 16·32·64비트와 부호 없는 값, 네 바이트·워드 차례, 배율 0.01 V·0.1 A·10 mV·0.5 degC의 보내기·받기 바이트, 범위·배율·단위 밖의 거부, 폭이 다른 답. `hbs_driver_std`의 `tests/codecs/registers.rs`가 읽는다 |
+| `mbap.cases` | `hbs-modbus-tcp-frames 1` | MBAP 머리를 붙이고 번호를 매긴 요청, 답의 본문, 예외 응답, 머리 필드마다 어긋난 답의 거부. `tests/codecs/modbus_tcp.rs`가 읽는다 |
+| `pack/pack.toml`, `pack/supply.driver.toml` | 매니페스트 0.1.0, `# hbs-descriptor 1` | 시험 팩 `example.register_supply`: std `supply@1`을 지어낸 레지스터 지도의 Modbus TCP 기술 파일로 구현한다(16비트 0.01 V, 워드 차례가 다른 32비트 0.1 A 둘). 신원 질의는 모델 코드 레지스터의 고정 답이다 |
+| `pack.digest` | `hbs-driver-digests 1` | 두 파일과 팩의 SHA-256. 파일은 `Get-FileHash`, 팩은 정렬한 `file <경로> sha256:<값>` 두 줄(끝 LF)을 메모리에서 `Get-FileHash -InputStream`과 .NET `SHA256`으로 따로 셌다 |
+| `session.lines` | `hbs-register-session 1` | 그 팩을 127.0.0.1 루프백 상대에 붙인 세션: 프로토콜 글 조각과, 상대가 받을 여섯 요청과 쓸 답. 첫 요청은 열기의 신원 질의(번호 1)이고 다섯째 답은 다른 트랜잭션 번호다. `hbs_driver_std`의 `tests/runtime/modbus_tcp.rs`가 읽는다 |
+| `replies.lines` | `hbs-register-replies 1` | 같은 팩의 세션 셋: 템플릿보다 짧은 9바이트 예외 응답, 그 뒤의 정상 답, 길이 필드 0·1·255인 답과 그때 받은 머리 6바이트. 같은 시험 파일이 읽는다 |
 
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 

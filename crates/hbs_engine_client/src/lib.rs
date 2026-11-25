@@ -157,5 +157,5 @@ impl Drop for EngineControl {
 
 pub use hbs_wire::control::{
     ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
-    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorUpdate,
+    MonitorIssue, MonitorIssueKind, MonitorReading, MonitorSession, MonitorUpdate,
 };

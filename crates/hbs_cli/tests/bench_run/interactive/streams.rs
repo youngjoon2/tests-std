@@ -114,7 +114,7 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
         }
         client.read();
     };
-    assert_eq!(speed.0.session, id.session);
+    assert_eq!(speed.0.session, c::MonitorSession::Bench(id.session));
     assert!(speed.0.sequence > 0);
     assert_eq!(speed.0.clock, Known::Known(hbs_schema::ClockName::Engine));
     assert_eq!(

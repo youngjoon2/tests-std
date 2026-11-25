@@ -10,6 +10,7 @@ use hbs_bench::{
 use hbs_schema::{Nanos, UnitTable};
 use hbs_text::ByteRange;
 
+mod registers;
 mod templates;
 
 #[test]
