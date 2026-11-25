@@ -1,0 +1,15 @@
+# FX-GEN-W: multi-profile in the workspace and the screens (FR judgment 96, 99)
+base e83a3068540637cd4abed1050a813ae07c8b8984
+path crates/hbs_workspace/**
+path crates/hbs_view_problems/**
+path crates/hbs_view_source/**
+path crates/hbs_view_command/**
+path crates/hbs_view_diagram/**
+path crates/hbs_view_steps/**
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_view_problems.md
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbs_view_command.md
+path docs/interfaces/hbs_view_diagram.md
+path docs/interfaces/hbs_view_steps.md
+crate hbstudio
