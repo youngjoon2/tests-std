@@ -365,3 +365,4 @@ FX-CLI5는 FX-BENCH 수정 회차와 FX-END가 병합된 뒤에 띄운다. FX-CM
 
 - 검토의 F1(차단), F3, F4를 고쳤다. 호스트는 대기의 사본을 두지 않고 엔진(`Engine::waiting_until`)에 묻는다. 앞당김은 표본 순간의 격자이고, 같은 순간의 남은 읽기(5.5)가 선다. 가벼운 절차(ADR 0026)대로 재검토 없이 받는다.
 - 요청 1(걸린 교환이 없을 때 온 `Stream`이 `lost_place` 엔진 오류로 실행을 끝냄): 받는다. 벤치에서 스트림 메시지는 언제든 온다. 엔진이 오류로 끝내지 않고 기록에 남긴다. FX-END에 더했다.
+| FX-MRG4(병합 간섭) | 2 | FX-GEN2와 FX-BENCH를 병합한 main `9c87637f`의 전체 gate가 clippy에서 실패. FX-GEN2가 `hbs_plan::identity_refusals`에 `selection` 인자를 더했고, `hbs_engine/tests/stage_two/guard.rs` 1173행이 옛 꼴로 부른다. FX-GEN2의 핵심 gate는 `hbs_engine` 시험을 고르지 않아 보지 못했다. main은 push하지 않고 FX-MRG4(n3)가 고친다 |
