@@ -507,10 +507,19 @@ impl BreakpointList {
     }
 
     /// Makes the rows again on the background executor from what the workspace holds now. A
-    /// newer refresh replaces an older one that has not ended.
+    /// newer refresh replaces an older one that has not ended. With no breakpoint in any open
+    /// document there is nothing to make: the list is emptied at once and no work is started
+    /// (no idle work for a workspace without breakpoints).
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let lang = self.language;
         let docs = self.services.documents.read(cx);
+        if docs.breakpoint_documents().is_empty() {
+            self.work = None;
+            if !self.rows.borrow().is_empty() {
+                self.place(Vec::new(), cx);
+            }
+            return;
+        }
         let analysis = self.services.analysis.read(cx);
         let root = project_root(&self.services.project.read(cx).state());
         let mut sources = Vec::new();
