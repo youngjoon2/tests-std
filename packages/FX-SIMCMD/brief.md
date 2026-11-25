@@ -50,7 +50,8 @@
 1. 설계 14장의 `acme.adc_read` 꼴인 `host_only` 코드 명령으로 실제 `hbs.exe`를 돌린다. `hbs run --simulated`에서 그 명령이 돌고, 판정과 기록을 낸다.
 2. 같은 명령에서 `host_only`를 빼면 「시뮬레이션할 수 없음」이다.
 3. 한도를 넘는 명령 프로세스는 끝나고, 그 줄은 이유가 보이는 오류다.
-4. 앱의 엔진 모드(`hbs.exe engine`)도 같은 동작이다. 시험은 재생 상대나 기존 엔진 모드 시험의 꼴로 한다.
+4. `let s = call …`(코드 명령의 출력)과 `let t = $s`(이름 복사)를 실제 `hbs.exe`로 돌리면, 기록에 `let` 줄이 원천과 함께 남는다. 원천은 `command`와 `from`이다(`packages/FX-ENG4/report.md`의 요청 2, `hbs_record.md`의 `LetSource`). FX-ENG4가 아직 병합되지 않았으면 이 기준은 보고에 남은 것으로 적는다.
+5. 앱의 엔진 모드(`hbs.exe engine`)도 같은 동작이다. 시험은 재생 상대나 기존 엔진 모드 시험의 꼴로 한다.
 
 ## 보고
 

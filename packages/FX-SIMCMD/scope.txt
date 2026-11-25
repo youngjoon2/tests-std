@@ -1,5 +1,5 @@
 # FX-SIMCMD: host_only code commands in a simulated run, the command line's share of D-8 (FR judgment 96, FX-ENG3 request 1)
-base PENDING
+base 8665f0c188aa8d42cddea53fca644dddd388a060
 path crates/hbs_cli/src/run.rs
 path crates/hbs_cli/src/session.rs
 path crates/hbs_cli/src/session/**
