@@ -389,3 +389,13 @@ FX-CLI5는 FX-BENCH 수정 회차와 FX-END가 병합된 뒤에 띄운다. FX-CM
 | FX-MRG5(병합 간섭) | 2 | main `81fe5542`의 전체 gate에서 `hbs_wire` `pin::the_protocol_is_version_1_and_the_record_version_2`가 실패. FX-GEN2가 기록 판을 3으로 올렸고 그 시험이 2를 손 값으로 박아 두었다. 전체 시험(`--no-fail-fast`)에서 실패는 이것 하나. 앞으로 공개 서명이나 동결 표면(기록 판 등)을 바꾸는 꾸러미의 범위에는 그것에 기대는 크레이트를 `crate` 줄로 넣는다 |
 | 문서 2차에 더함 | 3 | FX-MRG5: `hbs_wire.md` 14절(377, 381행)의 "`PROTOCOL`, `RECORD_VERSION`, 판 줄은 오르지 않는다"(2단계 규칙)가 낡았다. 기록 판은 FX-STOP이 2로, FX-GEN2가 3으로 올렸다 |
 | (절차) | - | FX-UI2e는 보고 뒤 g1이 FX-GEN-W2로 바뀌어 그 가지의 트리가 없다. 주도 세션의 핵심 gate 재실행 대신 에이전트의 핵심 gate PASS(b46802d2)와 병합 뒤 main의 전체 gate로 확인한다 |
+
+### FX-GEN-W2의 요청에 대한 판정 (2026-11-25)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. 팔레트 가용성(FX-BRK 요청 2) | FX-BRK가 병합되었다. 중단점 명령 넷의 가용성을 `BreakpointList::reason`으로 묻는다 | FX-UI3 |
+| 2. 정리(`RunInputFiles`의 `Option`, `Listed::NotLoaded`의 한 글) | 받는다. `hbs_cli/tests/run_digests`, `hbs_knowledge_mcp/src/calculate.rs`를 함께 고친다 | FX-CLI5 |
+| 3. `Binder::new`의 갈래 | 받는다. `with_layers` 하나로 둔다 | FX-CLI5 |
+| 4. 풀 수 없는 사슬의 표시 | 받는다. 프로필 문서가 잎일 때 먼 층을 읽지 못하거나 사슬이 돌면, 그 `extends` 값에 원인을 단 진단이 선다(새 진단 종류, 두 언어 글). 이름에서 뜻을 짓지 않는다 | FX-UI3 |
+| 소유자 화면 확인에 더함 | 문제 패널 행의 ` · DUT 프로필 {이름}` 길이, 원문 뷰 진단 띠의 프로필 줄, nova_c의 `features-dropped` 밑줄, 구조 편집의 `개발 중 · {팩}` 메모 | - |

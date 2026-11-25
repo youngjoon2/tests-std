@@ -10,6 +10,7 @@
 |---|---|
 | FX-MRG2 요청 1 (뿌리 표시, 쓰는 쪽) | 기록 머리의 입력 경로만 보고는 그것이 프로젝트 뿌리에서 쓴 상대 경로인지, 받은 글 그대로인지 알 수 없다. 그래서 결과 화면이 기록과 문서를 대어 보지 못하는 경우가 남는다. 머리의 경로는 FX-STOP이 정했다. 뿌리 안이면 상대 경로이고, 밖이면 받은 글이다 |
 | FX-CLI3 요청 4, FX-GEN2 요청 2 | `CliError::ExpectedChain.detail`이 콘솔 언어 하나로 지은 글이라, 두 언어 거부 글 안에 한 언어 세부가 섞인다. 관련 자리는 `run.rs`의 `verify_expected`, `bench/selection.rs`의 `pin`, `engine_control.rs`의 `error_message_in`, `text.rs`의 `bench_error_in`이다 |
+| FX-GEN-W2 요청 2·3 (정리) | 지난 꼴이 남아 있다. `RunInputFiles`의 `Option` 꼴(`hbs_files`의 형식 매개변수와 `impl ProcedureFiles for Option<&InputFile>`)과 `Listed::NotLoaded`의 한 글 꼴(`hbs_knowledge_mcp/src/calculate.rs`가 짓는다)이다. `hbs_plan/src/bind.rs`의 `Binder::new`와 `build.rs`의 그 갈래도 `with_layers`와 겹친다 |
 | FX-SIMCMD 요청 2 | 코드 명령 호스트가 둘이다: 벤치의 `bench/drive/commands.rs`의 `Host`와 시뮬레이션의 `sim_commands.rs`의 `Host`. 프로그램 찾기, 연결 다시 쓰기, 콜백 답, 증거 상한을 두 번 구현한다. 벤치는 출력 시계를 늘 `Engine`으로 찍는 `finished`를 쓴다 |
 
 ## 목표
@@ -44,6 +45,7 @@
    - 벤치의 동작은 바뀌지 않는다. 같은 대화록과 같은 기록이 나와야 한다. 다만 출력 시계 이름은 바뀔 수 있다. 실행 시계가 벤치에서는 `engine`이라 같다.
    - 시뮬레이션의 동작도 바뀌지 않는다.
 4. **공개 표면을 바꿀 때.** `InputRef` 같은 공개 구조체에 필드를 더하면 다른 크레이트의 리터럴이 깨질 수 있다. 그 크레이트들을 범위 파일의 `crate` 줄로 골라 핵심 gate가 보게 했다. 깨지는 자리는 이 꾸러미가 함께 고친다.
+5. **정리(FX-GEN-W2 요청 2·3).** `RunInputFiles`의 `procedure`를 절차 파일 목록 하나의 꼴로 두고, `hbs_cli/tests/run_digests`의 `procedure: None`을 빈 목록으로 바꾼다. `Listed::NotLoaded.reason`을 두 언어 글로 바꾸고 `hbs_knowledge_mcp`를 함께 고친다. `Binder::new`를 지우고 `with_layers` 하나로 둔다. 호환 분기를 남기지 않는다.
 
 ## 범위
 
