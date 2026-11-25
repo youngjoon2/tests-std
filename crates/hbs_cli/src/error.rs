@@ -36,8 +36,11 @@ pub enum CliError {
         path: PathBuf,
         detail: hbs_schema::language::LocalizedText,
     },
+    /// The profile chain a controlled run read is not the one its caller saved (`hbs_cli.md`
+    /// 22.3): why, in both languages (FX-CLI5), so that a refusal in either language says it in
+    /// that language alone.
     ExpectedChain {
-        detail: String,
+        detail: hbs_schema::language::LocalizedText,
     },
     InputDigest {
         expected: hbs_schema::Digest,

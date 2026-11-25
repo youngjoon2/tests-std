@@ -339,10 +339,10 @@ pub(crate) fn bench_error_in(
             None => kind.as_str().into(),
         },
         E::MachineHost { detail, .. } => detail.text(lang).to_owned(),
-        E::Control { detail }
-        | E::GroupReach { detail }
-        | E::ExpectedChain { detail }
-        | E::Output { detail, .. } => detail.clone(),
+        E::Control { detail } | E::GroupReach { detail } | E::Output { detail, .. } => {
+            detail.clone()
+        }
+        E::ExpectedChain { detail } => detail.text(lang).to_owned(),
         E::Link(e) => e.detail.clone(),
         E::Machine(e) => machine_error_in(lang, e),
         E::Input(e) => input_in(lang, e),

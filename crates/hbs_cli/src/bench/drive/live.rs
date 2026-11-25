@@ -4,11 +4,11 @@ use hbs_engine::SessionControl;
 
 impl Drive<'_, '_, '_> {
     pub(super) fn finish_round(&mut self) -> Result<bool, CliError> {
-        self.commands.finish_round();
+        self.commands.reap_closed(crate::HostLimits::PRODUCT.reap);
         let Output::Live(live) = &mut self.host else {
             return Ok(true);
         };
-        self.commands = super::commands::Host::new(Vec::new());
+        self.commands = super::commands::host(Vec::new());
         let was_run = live.running.is_some();
         if let Some(error) = &self.record_error {
             if !was_run {
@@ -236,7 +236,7 @@ impl Drive<'_, '_, '_> {
                     ) {
                         Ok(false) => return Ok(()),
                         Ok(true) => {
-                            self.commands = super::commands::Host::new(commands);
+                            self.commands = super::commands::host(commands);
                             let opened = self
                                 .bound
                                 .session

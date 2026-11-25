@@ -17,7 +17,8 @@
 //! each item's text as received (package S2-RF-N). And the record lines of version 2: a
 //! person's stop and the tests it left unrun (FX-STOP), the tests any other end left unrun, and the
 //! `let` of a code command's output and of a copied name (FX-ENG4). And the line of version 3 that
-//! says the run's end without a line of its own, with the hand record of a "make safe" (FX-END).
+//! says the run's end without a line of its own, with the hand record of a "make safe" (FX-END),
+//! and the member of version 3 that says what an input's path is (FX-CLI5).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -34,6 +35,7 @@ mod knowledge;
 mod line_values;
 mod lines;
 mod masks;
+mod path_kinds;
 mod pin;
 mod reading;
 mod received_events;

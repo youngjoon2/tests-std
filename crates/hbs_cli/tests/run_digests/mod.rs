@@ -415,7 +415,7 @@ fn the_common_collector_preserves_all_seventeen_run_blocks() {
             tests: &tests,
             dut: &dut,
             sim: Some(&sim),
-            procedure: None,
+            procedure: &[],
             listed: &[&listed],
             registry: &registry,
         });

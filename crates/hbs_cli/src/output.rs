@@ -790,6 +790,7 @@ mod tests {
                 path: "tests/two.hbt".to_owned(),
                 input: fake('a'),
             }],
+            path_kinds: Vec::new(),
             roles: Vec::new(),
             flags: Vec::new(),
             packs: Vec::new(),

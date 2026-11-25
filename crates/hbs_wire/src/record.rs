@@ -21,8 +21,16 @@ use hbs_record::{Event, Header, PackUnit};
 use hbs_schema::{TypeName, UnitDecl, UnitProblem, UnitTable};
 
 /// The header members that differ between runs, written [`MASK`] in the reference records
-/// (TS-15). Nothing else is masked.
-pub const MASKED_HEADER_FIELDS: [&str; 4] = ["tool.version", "run", "started_utc", "inputs[].path"];
+/// (TS-15). Nothing else is masked. An input's `path_kind` (record version 3, FX-CLI5) goes with
+/// its path: both are what the folder the run was given and the place it was started from make
+/// of the file, so a reference masks both.
+pub const MASKED_HEADER_FIELDS: [&str; 5] = [
+    "tool.version",
+    "run",
+    "started_utc",
+    "inputs[].path",
+    "inputs[].path_kind",
+];
 
 /// What a masked member holds in a reference record.
 pub const MASK: &str = "*";

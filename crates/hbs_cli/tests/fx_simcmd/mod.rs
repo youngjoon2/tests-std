@@ -344,8 +344,9 @@ fn assert_named_and_copied(lines: &[EventBody]) {
 
 /// Acceptance 2: the same command without `host_only`, run by the real `hbs.exe`, is
 /// `cannot-simulate` on its line before the simulator or the command's process starts (exit 2,
-/// a record of the refusal). Catches a host that admits any code command in a simulation (the
-/// command would run) or that says `code-host-unavailable` for it.
+/// a record of the refusal); the line says the fixed words of ux 3 with the spelling (FX-CLI5).
+/// Catches a host that admits any code command in a simulation (the command would run) or that
+/// says `code-host-unavailable` for it, and a line with the spelling alone.
 #[test]
 fn without_host_only_the_command_cannot_be_simulated() {
     if supervised("fx_simcmd::without_host_only_the_command_cannot_be_simulated") {
@@ -361,7 +362,9 @@ fn without_host_only_the_command_cannot_be_simulated() {
     let err = String::from_utf8(ran.stderr.clone()).unwrap();
     assert_eq!(ran.exit_code, Some(2), "{err}");
     assert!(
-        err.contains("cannot-simulate: acme.adc_read@1") && !err.contains("code-host-unavailable"),
+        err.lines().any(|line| line
+            == "hbs: [사전 점검] 시뮬레이션할 수 없음 · cannot-simulate: acme.adc_read@1")
+            && !err.contains("code-host-unavailable"),
         "{err}"
     );
     assert!(

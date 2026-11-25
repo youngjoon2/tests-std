@@ -151,7 +151,13 @@ fn the_mask_lists_are_the_contracted_members() {
     );
     assert_eq!(
         MASKED_HEADER_FIELDS,
-        ["tool.version", "run", "started_utc", "inputs[].path"]
+        [
+            "tool.version",
+            "run",
+            "started_utc",
+            "inputs[].path",
+            "inputs[].path_kind"
+        ]
     );
     assert_eq!(MASK, "*");
 }

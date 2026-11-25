@@ -297,13 +297,16 @@ fn run_target(
         .map_err(|stopped| said(err, stopped))?;
     let input_digest = run_inputs::input_digest(&inputs);
     verify_expected(request, &inputs, &input_digest).inspect_err(|error| match error {
-        CliError::ExpectedChain { detail } => say(
-            err,
-            &crate::console_format!(
-                "hbs: profile chain: Unavailable ({detail})",
-                "hbs: 프로필 사슬: 쓸 수 없음({detail})"
-            ),
-        ),
+        CliError::ExpectedChain { detail } => {
+            let detail = detail.text(crate::presentation::language());
+            say(
+                err,
+                &crate::console_format!(
+                    "hbs: profile chain: Unavailable ({detail})",
+                    "hbs: 프로필 사슬: 쓸 수 없음({detail})"
+                ),
+            )
+        }
         CliError::InputDigest { expected, actual } => say(
             err,
             &crate::console_format!(
@@ -428,7 +431,10 @@ fn run_target(
             let store = equipment.root().or(install.machine_root());
             for id in hbs_plan::required_commands(&runnable) {
                 if !equipment.has_bench()
-                    && !crate::sim_commands::runs_in_simulation(&inputs.snapshot.registry, &id)
+                    && !crate::packs::command::host::runs_in_simulation(
+                        &inputs.snapshot.registry,
+                        &id,
+                    )
                 {
                     continue;
                 }
@@ -691,16 +697,15 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     };
     if request.tests.iter().any(|test| test.expected.is_none()) {
         return Err(CliError::ExpectedChain {
-            detail: crate::presentation::label(
+            detail: hbs_schema::human_text!(
                 "a test file of a controlled run has no digest",
                 "제어 실행의 테스트 파일에 다이제스트가 없다",
-            )
-            .to_owned(),
+            ),
         });
     }
     if expected.profile_chain.len() != inputs.dut.len() {
         return Err(CliError::ExpectedChain {
-            detail: crate::console_format!(
+            detail: hbs_schema::human_text!(
                 "expected {} files, read {}",
                 "기대 {}개, 읽은 {}개",
                 expected.profile_chain.len(),
@@ -711,7 +716,7 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     for (expected, actual) in expected.profile_chain.iter().zip(&inputs.dut) {
         if expected.path != actual.path {
             return Err(CliError::ExpectedChain {
-                detail: crate::console_format!(
+                detail: hbs_schema::human_text!(
                     "expected {}, read {}",
                     "기대 {}, 읽은 {}",
                     expected.path.display(),
@@ -819,6 +824,8 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
                 input: file.file.digest.clone(),
             })
             .collect(),
+        // Every input says what its path is (record version 3, FX-CLI5).
+        path_kinds: of.files.iter().map(|file| Some(file.path_kind)).collect(),
         roles: of
             .plan
             .roles()
@@ -1161,12 +1168,37 @@ mod tests {
                 _ => changed.tests[0].expected = None,
             }
             let error = super::verify_expected(&changed, inputs, &digest).unwrap_err();
+            // FX-CLI5: the cause of a chain refusal is in both languages, each alone.
+            let chain = |english: String, korean: String| CliError::ExpectedChain {
+                detail: hbs_schema::language::LocalizedText { english, korean },
+            };
+            let (parent, read) = (case.path(DUT), &inputs.dut[0].path);
             match mutation {
+                0 => assert_eq!(
+                    error,
+                    chain(
+                        "expected 1 files, read 2".into(),
+                        "기대 1개, 읽은 2개".into()
+                    )
+                ),
+                1 => assert_eq!(
+                    error,
+                    chain(
+                        format!("expected {}, read {}", parent.display(), read.display()),
+                        format!("기대 {}, 읽은 {}", parent.display(), read.display())
+                    )
+                ),
                 2 => assert!(
                     matches!(error, CliError::Input(hbs_files::InputError::DigestMismatch { path, .. }) if path == case.path(DUT))
                 ),
                 3 => assert!(matches!(error, CliError::InputDigest { .. })),
-                _ => assert!(matches!(error, CliError::ExpectedChain { .. })),
+                _ => assert_eq!(
+                    error,
+                    chain(
+                        "a test file of a controlled run has no digest".into(),
+                        "제어 실행의 테스트 파일에 다이제스트가 없다".into()
+                    )
+                ),
             }
             assert!(!request.out.exists());
         }
@@ -1289,7 +1321,7 @@ mod tests {
         };
         assert_eq!(
             refusal_line(&images, &refusal(PreflightKind::CannotSimulate, "fw")),
-            "hbs: [사전 점검] cannot-simulate: fw"
+            "hbs: [사전 점검] 시뮬레이션할 수 없음 · cannot-simulate: fw"
         );
         assert_eq!(
             refusal_line(&images, &refusal(PreflightKind::ImageUnreadable, "fw")),

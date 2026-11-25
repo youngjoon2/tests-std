@@ -273,13 +273,10 @@ pub(crate) struct Binder<'a> {
 }
 
 impl<'a> Binder<'a> {
-    /// The binder of one input: `map` gives each input file's index in the plan's files, and
-    /// the slots it makes are numbered from `slot_base`.
-    pub(crate) fn new(input: &PlanInput<'a>, map: &[u32], slot_base: u32) -> Binder<'a> {
-        Binder::with_layers(input, ProcedureLayers::default(), map, slot_base)
-    }
-
-    /// [`Binder::new`] with the procedure files of the farther layers of the input's profiles.
+    /// The binder of one input with the procedure files of the farther layers of the input's
+    /// profiles (judgment D-22; [`ProcedureLayers::default`] for an input without one): `map`
+    /// gives each input file's index in the plan's files, and the slots it makes are numbered
+    /// from `slot_base`.
     pub(crate) fn with_layers(
         input: &PlanInput<'a>,
         layers: ProcedureLayers<'_>,

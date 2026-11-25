@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem, ReleaseCause};
 use hbs_files::{ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, TomlError};
 use hbs_plan::PreflightKind;
+use hbs_schema::language::StatusWord;
 use hbs_schema::{Diagnostic, Name, TypeName, UnitProblem};
 use hbs_text::Position;
 use hbs_wire::WireError;
@@ -371,12 +372,25 @@ fn format_word(format: ImageFormat) -> &'static str {
 /// static checks whose lines carry a severity.
 const PREFLIGHT: &str = "사전 점검";
 
+/// The fixed words of `spec/ux.md` 3 for the spellings of preflight's refusals that have one
+/// (FX-DOC1 6e, FX-CLI5): a role without a twin, a profile without a model, a driver of a pack
+/// this PC does not permit. They are the facts of the results screen's table
+/// (`hbs_runs::preflight_refusal_text_in`), which this crate cannot use; a test holds the two
+/// tables against each other. A spelling ux 3 has no word for has no entry.
+pub(crate) const PREFLIGHT_WORDS: [(&str, StatusWord); 3] = [
+    ("cannot-simulate", StatusWord::CannotSimulate),
+    ("dut-model-missing", StatusWord::NoDutModel),
+    ("driver-not-enabled", StatusWord::NotPermitted),
+];
+
 /// One refusal of preflight as one line of the error stream: the rule of 8 (`hbs: ` first), the
-/// stage label in brackets as one token, then the kind's spelling (`PreflightKind::as_str`; a
-/// kind a later contract adds keeps its spelling) and the subject, `hbs: [사전 점검] <종류의
-/// 철자>: <subject>`. The severity slot of a diagnostic line (7.3) is not used. `detail` is what
-/// the fact of an unreadable image of the profile says (`ImageState::Unreadable`), at the end in
-/// one bracket; the caller gives it only to a refusal `image-unreadable` of that image.
+/// stage label in brackets as one token, then the kind (`PreflightKind::as_str`; a kind a later
+/// contract adds keeps its spelling) and the subject, `hbs: [사전 점검] <종류>: <subject>`. The
+/// kind is its word of ux 3 and its spelling, `<낱말> · <철자>` ([`PREFLIGHT_WORDS`]), or its
+/// spelling alone when ux 3 has no word for it. The severity slot of a diagnostic line (7.3) is
+/// not used. `detail` is what the fact of an unreadable image of the profile says
+/// (`ImageState::Unreadable`), at the end in one bracket; the caller gives it only to a refusal
+/// `image-unreadable` of that image.
 pub(crate) fn refusal(kind: PreflightKind, subject: &str, detail: Option<&str>) -> String {
     refusal_spelling(kind.as_str(), subject, detail)
 }
@@ -391,7 +405,10 @@ pub(crate) fn refusal_spelling_in(
     detail: Option<&str>,
 ) -> String {
     let stage = lang.label("Preflight", PREFLIGHT);
-    let mut line = format!("hbs: [{stage}] {spelling}: {subject}");
+    let mut line = match PREFLIGHT_WORDS.iter().find(|(known, _)| *known == spelling) {
+        Some((_, word)) => format!("hbs: [{stage}] {} · {spelling}: {subject}", word.text(lang)),
+        None => format!("hbs: [{stage}] {spelling}: {subject}"),
+    };
     if let Some(detail) = detail {
         line.push_str(&format!(" ({detail})"));
     }
@@ -920,21 +937,26 @@ mod tests {
     }
 
     // One case of every kind of refusal (S2-C decisions 40 item 3 as 51 C5 fixed it), against
-    // the line written again by hand: `hbs: `, the stage label in brackets, the kind's spelling,
-    // the subject, and the fact's detail in brackets when one is given. Slips: another label or
-    // none, the label in the severity slot of 7.3 (`사전 점검[<종류>]`), the line without
-    // `hbs: `, the kind's spelling left out or another kind's, the subject left out, the detail
-    // dropped or written without its brackets.
+    // the line written again by hand: `hbs: `, the stage label in brackets, the kind (its word of
+    // ux 3 and its spelling, FX-CLI5, or its spelling alone), the subject, and the fact's detail
+    // in brackets when one is given. Slips: another label or none, the label in the severity slot
+    // of 7.3 (`사전 점검[<종류>]`), the line without `hbs: `, the kind's spelling left out or
+    // another kind's, a word of ux 3 left out, put on a kind that has none or another kind's,
+    // the subject left out, the detail dropped or written without its brackets.
     #[test]
     fn the_refusals_of_preflight_have_the_words_of_20_9() {
         crate::presentation::korean_transcript();
         for (kind, spelling, subject) in [
             (
                 PreflightKind::CannotSimulate,
-                "cannot-simulate",
+                "시뮬레이션할 수 없음 · cannot-simulate",
                 "main.flash",
             ),
-            (PreflightKind::DutModelMissing, "dut-model-missing", "ecu_b"),
+            (
+                PreflightKind::DutModelMissing,
+                "DUT 모델 없음 · dut-model-missing",
+                "ecu_b",
+            ),
             (PreflightKind::ImageMissing, "image-missing", "app"),
             (
                 PreflightKind::ImageUnreadable,
@@ -970,7 +992,7 @@ mod tests {
             ),
             (
                 PreflightKind::DriverNotEnabled,
-                "driver-not-enabled",
+                "허용 안 됨 · driver-not-enabled",
                 "acme.psu",
             ),
         ] {
@@ -991,6 +1013,90 @@ mod tests {
             ),
             "hbs: [사전 점검] image-unreadable: app (이진 파일에 base가 없다)"
         );
+    }
+
+    /// FX-CLI5 (FX-END request 1, FX-DOC1 6e): a refusal whose kind has a word of ux 3 says the
+    /// word and the spelling in the console language, the English words of ux 3 in English. The
+    /// slips: the English line with the Korean word (or the other way round), the spelling left
+    /// out, a kind without a word given one.
+    #[test]
+    fn a_refusal_says_its_word_of_ux_3_in_each_language_and_its_spelling() {
+        use super::refusal_spelling_in;
+        use hbs_schema::language::Language;
+        for (spelling, english, korean) in [
+            (
+                "cannot-simulate",
+                "hbs: [Preflight] Cannot simulate · cannot-simulate: probe.step",
+                "hbs: [사전 점검] 시뮬레이션할 수 없음 · cannot-simulate: probe.step",
+            ),
+            (
+                "dut-model-missing",
+                "hbs: [Preflight] No DUT model · dut-model-missing: probe.step",
+                "hbs: [사전 점검] DUT 모델 없음 · dut-model-missing: probe.step",
+            ),
+            (
+                "driver-not-enabled",
+                "hbs: [Preflight] Not permitted · driver-not-enabled: probe.step",
+                "hbs: [사전 점검] 허용 안 됨 · driver-not-enabled: probe.step",
+            ),
+            (
+                "code-host-unavailable",
+                "hbs: [Preflight] code-host-unavailable: probe.step",
+                "hbs: [사전 점검] code-host-unavailable: probe.step",
+            ),
+        ] {
+            assert_eq!(
+                refusal_spelling_in(Language::English, spelling, "probe.step", None),
+                english
+            );
+            assert_eq!(
+                refusal_spelling_in(Language::Korean, spelling, "probe.step", None),
+                korean
+            );
+        }
+    }
+
+    /// FX-CLI5: the words of the command line's refusals are the facts of the results screen's
+    /// table (`hbs_runs::preflight_refusal_text_in`, `hbs_runs/src/words.rs`), which this crate
+    /// cannot depend on: the arms of that function, `"<spelling>" => W::<word>,`, are read from
+    /// its source (the file as it is in the repository, read when the test runs: a source of
+    /// another crate is not compiled into this one) and held against [`super::PREFLIGHT_WORDS`],
+    /// in the same order. The slips: a spelling one table has and the other not, the same
+    /// spelling given another word, and a screen table this test does not find (no arm read).
+    #[test]
+    fn the_refusal_words_are_the_results_screens() {
+        use hbs_schema::language::StatusWord;
+        let words = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("hbs_runs")
+            .join("src")
+            .join("words.rs");
+        let source = std::fs::read_to_string(&words)
+            .unwrap_or_else(|error| panic!("{}: {error}", words.display()));
+        let source = source.as_str();
+        let Some(start) = source.find("pub fn preflight_refusal_text_in(") else {
+            panic!("the screen's table is not in hbs_runs/src/words.rs");
+        };
+        let Some(length) = source[start..].find("\n}\n") else {
+            panic!("the screen's table has no end");
+        };
+        let screen: Vec<(&str, StatusWord)> = source[start..start + length]
+            .lines()
+            .filter_map(|line| {
+                let (spelling, word) = line.trim().split_once(" => W::")?;
+                let spelling = spelling.strip_prefix('"')?.strip_suffix('"')?;
+                let word = word.strip_suffix(',')?;
+                let Some(word) = StatusWord::ALL
+                    .iter()
+                    .find(|known| format!("{known:?}") == word)
+                else {
+                    panic!("the screen's table names a word ux 3 has not: {word}");
+                };
+                Some((spelling, *word))
+            })
+            .collect();
+        assert_eq!(screen.as_slice(), super::PREFLIGHT_WORDS.as_slice());
     }
 
     /// FX-ENG1's request 2: the subject of a safe-order refusal is the engine's English record

@@ -13,7 +13,9 @@ use hbs_files::{
     run_inputs_digest,
 };
 use hbs_plan::{ImageFact, ImageState, Selection};
-use hbs_record::{ImageRef, InputKind, PackItem, PackPlace, PackRef, PackUnit, RunSelection};
+use hbs_record::{
+    ImageRef, InputKind, PackItem, PackPlace, PackRef, PackUnit, PathKind, RunSelection,
+};
 use hbs_schema::{Digest, TypeId};
 use hbs_wire::record::encode_units;
 use std::path::{Component, Path};
@@ -184,10 +186,11 @@ pub(crate) fn type_file(registry: &Registry, packs: &[PackFiles], id: &TypeId) -
 }
 
 /// One input file of the run as the record header lists it (20.8): its kind, its path as the
-/// text the header keeps ([`header_path`]), and the file.
+/// text the header keeps and what that text is ([`header_path`]), and the file.
 pub(crate) struct RunFile<'a> {
     pub(crate) kind: InputKind,
     pub(crate) text: String,
+    pub(crate) path_kind: PathKind,
     pub(crate) file: &'a InputFile,
 }
 
@@ -225,11 +228,15 @@ pub(crate) fn run_files<'a>(
     files
         .into_iter()
         .map(|(kind, file)| match file.path.to_str() {
-            Some(text) => Ok(RunFile {
-                kind,
-                text: header_path(&file.path, text, root),
-                file,
-            }),
+            Some(received) => {
+                let (text, path_kind) = header_path(&file.path, received, root);
+                Ok(RunFile {
+                    kind,
+                    text,
+                    path_kind,
+                    file,
+                })
+            }
             None => Err(Stopped {
                 message: text::not_unicode(&file.path),
                 error: CliError::NotUnicode {
@@ -240,23 +247,26 @@ pub(crate) fn run_files<'a>(
         .collect()
 }
 
-/// The text the header keeps for the path of an input file (20.8, GEN-R-18): under the project
-/// root, its path from the root with `/` between the segments, so that a record names its files
-/// the same on every PC and however the caller wrote them (`tests\boot.hbt`, `.\tests\boot.hbt`
-/// or the absolute path the app sends); otherwise, outside the project or without one, the path
-/// as received. The path is made absolute as A2 makes the test files' (`std::path::absolute`,
-/// which takes `.` and `..` away on Windows); one that cannot be, or whose part under the root is
-/// not plain names, is not shown under the root: it keeps the text received. The comparison is
-/// by path components as written; a file named in another letter case than the root is outside.
-pub(crate) fn header_path(path: &Path, received: &str, root: Option<&Path>) -> String {
+/// The text the header keeps for the path of an input file (20.8, GEN-R-18) and what that text
+/// is, the input's `path_kind` (record version 3, FX-CLI5): under the project root, its path from
+/// the root with `/` between the segments, [`PathKind::FromRoot`], so that a record names its
+/// files the same on every PC and however the caller wrote them (`tests\boot.hbt`,
+/// `.\tests\boot.hbt` or the absolute path the app sends); otherwise, outside the project or
+/// without one, the path as received, [`PathKind::AsReceived`]. The path is made absolute as A2
+/// makes the test files' (`std::path::absolute`, which takes `.` and `..` away on Windows); one
+/// that cannot be, or whose part under the root is not plain names, is not shown under the root:
+/// it keeps the text received. The comparison is by path components as written; a file named in
+/// another letter case than the root is outside.
+pub(crate) fn header_path(path: &Path, received: &str, root: Option<&Path>) -> (String, PathKind) {
+    let as_received = || (received.to_owned(), PathKind::AsReceived);
     let Some(root) = root else {
-        return received.to_owned();
+        return as_received();
     };
     let Ok(absolute) = std::path::absolute(path) else {
-        return received.to_owned();
+        return as_received();
     };
     let Ok(rest) = absolute.strip_prefix(root) else {
-        return received.to_owned();
+        return as_received();
     };
     let names: Option<Vec<&str>> = rest
         .components()
@@ -266,8 +276,8 @@ pub(crate) fn header_path(path: &Path, received: &str, root: Option<&Path>) -> S
         })
         .collect();
     match names {
-        Some(names) if !names.is_empty() => names.join("/"),
-        _ => received.to_owned(),
+        Some(names) if !names.is_empty() => (names.join("/"), PathKind::FromRoot),
+        _ => as_received(),
     }
 }
 
@@ -365,13 +375,16 @@ pub(crate) fn images(facts: &[ImageFact]) -> Vec<ImageRef> {
 
 #[cfg(test)]
 mod tests {
-    //! The paths of the header (GEN-R-18's record share): from the project root with `/`,
-    //! however the caller wrote them; as received outside the root or without one. The slips
-    //! each catches: the received text kept under the root (a record that differs by PC and by
-    //! how the path was written), `\` between the segments, a `.` or `..` segment kept, a path
-    //! outside the root cut or invented, and no root taken as the current folder.
+    //! The paths of the header (GEN-R-18's record share) and what each is (FX-CLI5): from the
+    //! project root with `/`, however the caller wrote them, `from_root`; as received outside the
+    //! root or without one, `as_received`. The slips each catches: the received text kept under
+    //! the root (a record that differs by PC and by how the path was written), `\` between the
+    //! segments, a `.` or `..` segment kept, a path outside the root cut or invented, no root
+    //! taken as the current folder, and a kind that does not say which of the two the text is
+    //! (a received text called a path from the root, or the other way round).
 
     use super::header_path;
+    use hbs_record::PathKind::{AsReceived, FromRoot};
     use std::path::Path;
 
     #[test]
@@ -385,7 +398,7 @@ mod tests {
         ] {
             assert_eq!(
                 header_path(Path::new(written), written, Some(&root)),
-                "tests/boot.hbt",
+                ("tests/boot.hbt".to_owned(), FromRoot),
                 "{written}"
             );
         }
@@ -393,20 +406,26 @@ mod tests {
         let text = absolute.to_str().unwrap();
         assert_eq!(
             header_path(&absolute, text, Some(&root)),
-            "duts/board_a.dut.toml"
+            ("duts/board_a.dut.toml".to_owned(), FromRoot)
         );
         for outside in [r"C:\EXAMPLE\packs\std\supply.toml", r"EXAMPLE-other\a.hbt"] {
             assert_eq!(
                 header_path(Path::new(outside), outside, Some(&root)),
-                outside
+                (outside.to_owned(), AsReceived)
             );
         }
-        assert_eq!(
-            header_path(Path::new(r"tests\boot.hbt"), r"tests\boot.hbt", None),
-            r"tests\boot.hbt"
-        );
+        // Without a project, a text that reads as a path from a root is still the text received.
+        for received in [r"tests\boot.hbt", "tests/boot.hbt"] {
+            assert_eq!(
+                header_path(Path::new(received), received, None),
+                (received.to_owned(), AsReceived)
+            );
+        }
         // The root itself names no file under it.
         let text = root.to_str().unwrap();
-        assert_eq!(header_path(&root, text, Some(&root)), text);
+        assert_eq!(
+            header_path(&root, text, Some(&root)),
+            (text.to_owned(), AsReceived)
+        );
     }
 }

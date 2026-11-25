@@ -91,19 +91,11 @@ pub(crate) fn lost(cause: UnknownCause, detail: String) -> CallReply {
         },
     }
 }
-pub(crate) fn finished(
-    launch: &Launch,
-    done: Finished,
-    reg: &Registry,
-    evidence: &[Observed],
-    now: Nanos,
-) -> Result<CallReply, String> {
-    finished_on(launch, done, reg, evidence, now, ClockName::Engine)
-}
-
-/// [`finished`] on the run clock `run_clock`: an output below `setpoint_readback` is stamped
-/// `now` on it. A bench's clock is the engine's; a simulation's is virtual (FR judgment D-8). A
-/// measured or read-back output keeps the instant and the clock of its callback evidence.
+/// The reply of a command's `finished` message, checked against its declaration and its callback
+/// evidence, on the run clock `run_clock`: an output below `setpoint_readback` is stamped `now`
+/// on it. A bench's clock is the engine's; a simulation's is virtual (FR judgment D-8), as is a
+/// pack test's. A measured or read-back output keeps the instant and the clock of its callback
+/// evidence.
 pub(crate) fn finished_on(
     launch: &Launch,
     done: Finished,
