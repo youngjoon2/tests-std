@@ -1,5 +1,5 @@
 # FX-SAFE: the notice of channels left energized and making safe without a connection (wave 3: FR-GAP-12, safety)
-base 7f231b866ece1c0a6b1242eefcc56c06786a0344
+base 22c9a7d99b176b513ab0a5e5bb879dda01b4f717
 path crates/hbs_wire/**
 path crates/hbs_cli/src/**
 path crates/hbs_cli/tests/**
