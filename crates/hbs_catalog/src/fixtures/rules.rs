@@ -411,6 +411,7 @@ fn kind_of(safe: &SafeOf, verbs: &[VerbOf]) -> DeviceType {
         safe,
         limit_kinds: Vec::new(),
         groups: Vec::new(),
+        protections: Vec::new(),
         verbs: verbs_built,
         readings: vec![level(
             None,

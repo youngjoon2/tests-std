@@ -55,7 +55,7 @@ fn injected_suspend_disarms_the_rehearsal_and_releases_its_power_request() {
     let mut power = Power::<Port>::default();
     let mut engine = Engine::new(
         hbs_plan::fixtures::runnable_pass_s2(),
-        Arc::new(hbs_catalog::fixtures::std_registry()),
+        Arc::new(hbs_catalog::fixtures::std_registry_declared()),
         Arc::new(hbs_bench::fixtures::dut_board_a()),
         fixtures::rehearsal_config(1000),
     )

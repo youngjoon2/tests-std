@@ -6,7 +6,7 @@ use crate::{
     ArmRequest, CallReply, CallSerial, EngineError, Observed, WATCHDOG_MIN_PERIOD, WATCHDOG_PERIOD,
 };
 use hbs_bench::LimitLookup;
-use hbs_catalog::{EffectDecl, ReadingClass};
+use hbs_catalog::{EffectDecl, Protects, ReadingClass};
 use hbs_schema::{Decimal, Detail, Dimension, EffectClass, Name, Nanos, Quantity, Value};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
@@ -57,6 +57,9 @@ pub(crate) struct Check {
     bounds: Vec<Bound>,
     touched: bool,
     watchdog: bool,
+    /// For a watchdog: the field of the readback that tells it is armed and the word that
+    /// means armed, as the type declares them (`armed`, judgment D-26).
+    armed: Option<(Name, Name)>,
 }
 
 #[derive(Clone, Debug)]
@@ -92,7 +95,7 @@ impl Arming {
         session: &Session,
         request: ArmRequest,
     ) -> Result<Self, Detail> {
-        session.check_arm(&request)?;
+        session.check_arm(cx, &request)?;
         let mut arming = Self::prepare(cx, session, Some(&request.approve_unreadable_protection))?;
         if let Some(permit) = &request.permit {
             Self::check_permit_packs(cx, session)?;
@@ -161,9 +164,14 @@ impl Arming {
                     let Some(group) = &verb.group else {
                         continue;
                     };
-                    let watchdog = group.as_str() == "watchdog";
+                    // What a group protects is the type's declaration, never its name
+                    // (judgment D-26): a group that declares nothing is an ordinary group,
+                    // which arming neither writes nor refuses.
+                    let Some(protects) = kind.protects(group) else {
+                        continue;
+                    };
+                    let watchdog = matches!(protects, Protects::Watchdog { .. });
                     if !opened.groups.contains(group)
-                        || !(watchdog || group.as_str() == "protection")
                         || verb.effect != EffectDecl::Always(EffectClass::Setpoint)
                     {
                         continue;
@@ -182,6 +190,24 @@ impl Arming {
                             ),
                         ));
                     }
+                    // Whether a watchdog is armed is known only from what its type declares;
+                    // without the declaration it is not known, and that is not taken as armed.
+                    let armed = match protects {
+                        Protects::Hardware => None,
+                        Protects::Watchdog { armed: Some(armed) } => Some(armed),
+                        Protects::Watchdog { armed: None } => {
+                            return Err(reason(
+                                "protection_unconfirmed",
+                                format!(
+                                    "{}.{}: the type {} declares no armed state of its watchdog group {}",
+                                    opened.role.as_str(),
+                                    verb.name.as_str(),
+                                    kind.id,
+                                    group.as_str()
+                                ),
+                            ));
+                        }
+                    };
                     let mut bounds = Vec::new();
                     let mut desired = Vec::new();
                     let declared = if description.protection_readback {
@@ -279,6 +305,28 @@ impl Arming {
                     let reading = declared
                         .filter(|_| bounds.iter().all(|bound| bound.field.is_some()))
                         .map(|r| r.name.clone());
+                    // A readback confirms a watchdog only when it reads the declared armed
+                    // state: the declared reading, with its field.
+                    if let (Some(armed), Some(readback)) =
+                        (armed, declared.filter(|_| reading.is_some()))
+                        && (armed.reading != readback.name
+                            || !readback
+                                .fields
+                                .iter()
+                                .any(|field| field.name == armed.field))
+                    {
+                        return Err(reason(
+                            "protection_unconfirmed",
+                            format!(
+                                "{}.{}: the armed state {}.{} is not read by {}, the reading that confirms it",
+                                opened.role.as_str(),
+                                verb.name.as_str(),
+                                armed.reading.as_str(),
+                                armed.field.as_str(),
+                                readback.name.as_str()
+                            ),
+                        ));
+                    }
                     if reading.is_none() {
                         if approved.is_some_and(|names| !names.contains(&description.name)) {
                             return Err(reason(
@@ -333,6 +381,7 @@ impl Arming {
                         bounds,
                         touched: false,
                         watchdog,
+                        armed: armed.map(|armed| (armed.field.clone(), armed.word.clone())),
                     });
                 }
             }
@@ -595,13 +644,16 @@ impl Arming {
             }
         }
         if check.watchdog && !prior {
-            let state = reading
-                .fields
-                .iter()
-                .find(|f| f.name.as_str() == "state")
-                .and_then(|field| one(values, &field.name));
-            if !matches!(state, Some(Observed { value: Value::Word(word), origin, .. }) if word.as_str() == "armed" && *origin == reading.origin)
-            {
+            // The field and the word are the type's declaration (`armed`, judgment D-26).
+            let confirmed = check.armed.as_ref().is_some_and(|(field, armed)| {
+                let state = reading
+                    .fields
+                    .iter()
+                    .find(|f| f.name == *field)
+                    .and_then(|field| one(values, &field.name));
+                matches!(state, Some(Observed { value: Value::Word(word), origin, .. }) if word == armed && *origin == reading.origin)
+            });
+            if !confirmed {
                 failure = Some("watchdog armed state was not confirmed".to_owned());
             }
         }

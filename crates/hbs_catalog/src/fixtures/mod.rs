@@ -28,6 +28,12 @@
 //!   [`std_relay_v1`], [`std_debugger_v1`], [`std_console_v1`], [`std_can_v1`],
 //!   [`std_raw_v1`]). The stage-1 values above keep their meaning: they are the frozen
 //!   stage-1 file's.
+//! - The std pack this build ships (std 0.6.0, judgment D-26): the supply type file
+//!   [`TEXT_PRODUCT_SUPPLY`] (`packs/std/types/supply.type.toml`), its digest
+//!   [`digest_product_supply`], its type [`product_supply_v1`] (the frozen supply with what its
+//!   two protecting groups declare), [`std_registry_declared`], the std registry with that
+//!   supply type (the frozen supply declares no protection), and [`std_registry_with_supply`],
+//!   the std registry with a supply type of a test's own.
 //! - The pack `demo` of contract 30 (`fixtures/s2/demo/`, `docs/interfaces/demo-pack.md`):
 //!   [`TEXT_DEMO_FAN_TYPE`] and [`TEXT_DIGESTS_DEMO`], the digests of the type file, of the
 //!   pack and of the demo project's registry content, the type [`demo_fan_v1`], the unit
@@ -73,14 +79,16 @@ pub use registry::{
     alpha_fan_v1, beta_pump_v1, digest_example_registry, digest_std_pack, digest_std_registry,
     parts_two_dimensions, parts_unit_conflict, registry_pinned, registry_std,
     registry_two_dimensions, registry_two_majors, registry_unit_conflict,
-    registry_with_destructive, std_pack_entry, std_registry, std_snapshot, tree_alpha_fan,
-    tree_alpha_fan_rpm, tree_beta_pump, tree_beta_pump_rpm,
+    registry_with_destructive, std_pack_entry, std_registry, std_registry_declared,
+    std_registry_with_supply, std_snapshot, tree_alpha_fan, tree_alpha_fan_rpm, tree_beta_pump,
+    tree_beta_pump_rpm,
 };
 pub use rules::{SafeVerbCase, safe_verb_cases};
 pub use std_pack::{
-    TEXT_DIGESTS_STD, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_MANIFEST,
-    TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_std_can, digest_std_console,
-    digest_std_debugger, digest_std_manifest, digest_std_raw, digest_std_relay, digest_std_supply,
-    std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1,
+    TEXT_DIGESTS_STD, TEXT_PRODUCT_SUPPLY, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER,
+    TEXT_STD_MANIFEST, TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_product_supply,
+    digest_std_can, digest_std_console, digest_std_debugger, digest_std_manifest, digest_std_raw,
+    digest_std_relay, digest_std_supply, product_supply_v1, std_can_v1, std_console_v1,
+    std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1,
 };
 pub use supply::{TEXT_DIGESTS_TYPES, TEXT_SUPPLY_V1, digest_supply_v1, supply_v1, tree_supply_v1};

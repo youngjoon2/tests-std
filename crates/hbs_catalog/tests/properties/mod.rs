@@ -7,9 +7,10 @@
 //! range of the tree; the findings in the order of section 5.4; the same result twice; and a
 //! type that keeps the invariants of sections 3 and 16.1.
 
-use hbs_catalog::fixtures::tree_supply_v1;
+use hbs_catalog::fixtures::{TEXT_PRODUCT_SUPPLY, tree_supply_v1};
 use hbs_catalog::{
-    DeviceType, EffectDecl, Param, ReadingClass, SafeDecl, SafeState, TwinExpr, decode_type,
+    DeviceType, EffectDecl, Param, Protects, ReadingClass, SafeDecl, SafeState, TwinExpr,
+    decode_type,
 };
 use hbs_schema::{
     Decoded, DiagnosticData, Name, Severity, Tree, TreeEntry, TreeKind, TreeTable, TreeValue,
@@ -298,6 +299,38 @@ fn invariants(value: &DeviceType) {
         assert!(in_groups(&stream.group));
         if let Some(records) = &stream.records {
             assert!(event(records));
+        }
+    }
+    // Judgment D-26: a declaration is of a group of the type, once; an `armed` names a level,
+    // its field, and a word of the field's enumeration that does not mean "not known".
+    for (index, protection) in value.protections.iter().enumerate() {
+        assert!(value.groups.contains(&protection.group));
+        assert!(
+            value.protections[index + 1..]
+                .iter()
+                .all(|later| later.group != protection.group)
+        );
+        if let Protects::Watchdog { armed: Some(armed) } = &protection.protects {
+            assert!(
+                level(&armed.reading),
+                "{} is no level",
+                armed.reading.as_str()
+            );
+            let field = value
+                .reading(&armed.reading)
+                .and_then(|reading| reading.fields.iter().find(|f| f.name == armed.field));
+            let Some(field) = field else {
+                panic!(
+                    "{} is no field of {}",
+                    armed.field.as_str(),
+                    armed.reading.as_str()
+                );
+            };
+            let ValueType::Enum(words) = &field.value_type else {
+                panic!("{} declares no words", armed.field.as_str());
+            };
+            assert!(words.contains(&armed.word));
+            assert!(!field.not_known.contains(&armed.word));
         }
     }
     let Some(twin) = &value.twin else {
@@ -632,8 +665,9 @@ fn dedupe(tree: &mut Tree) {
     walk_table(&mut tree.root);
 }
 
-/// The trees of the stage-1 file and of the six stage-2 std files (`hbs_catalog.md` 20: the
-/// properties hold on the trees of the std files too).
+/// The trees of the stage-1 file, of the six stage-2 std files (`hbs_catalog.md` 20: the
+/// properties hold on the trees of the std files too), and of the supply type file this build
+/// ships, whose two groups declare what they protect (judgment D-26).
 fn trees() -> Vec<Tree> {
     let mut trees = vec![tree_supply_v1()];
     trees.extend(
@@ -641,6 +675,7 @@ fn trees() -> Vec<Tree> {
             .iter()
             .map(|(label, text, _)| tree_of(label, text)),
     );
+    trees.push(tree_of("shipped supply", TEXT_PRODUCT_SUPPLY));
     trees
 }
 
@@ -658,7 +693,7 @@ proptest! {
 
     #[test]
     fn every_edit_of_a_stage_2_std_tree_keeps_the_properties(
-        which in 1usize..7,
+        which in 1usize..8,
         edits in proptest::collection::vec(edit(), 1..5),
     ) {
         let mut tree = trees().swap_remove(which);

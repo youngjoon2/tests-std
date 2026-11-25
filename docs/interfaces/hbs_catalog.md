@@ -585,7 +585,7 @@ impl DeviceType {
 
 | 타입 | 바뀐 것 |
 |---|---|
-| `DeviceType` | `safe: SafeState` → `safe: SafeDecl`. `twin: Twin` → `twin: Option<Twin>`(`None`은 `twin = "none"`뿐). 새 멤버 `title`, `help`, `groups`, `streams`, `units` |
+| `DeviceType` | `safe: SafeState` → `safe: SafeDecl`. `twin: Twin` → `twin: Option<Twin>`(`None`은 `twin = "none"`뿐). 새 멤버 `title`, `help`, `groups`, `streams`, `units`. FX-D26이 `protections`를 더했다(16.5.1절) |
 | `Verb` | `effect: EffectClass` → `effect: EffectDecl`. 새 멤버 `group`, `outputs`, `confirmed_by`, `pair`, `timing`, `typical`, `title`, `help` |
 | `Param` | 새 멤버 `default`, `primary`, `range`, `filter`, `help` |
 | `Reading` | 새 멤버 `group`, `default_field`, `params`, `derived`, `title`, `help` |
@@ -748,7 +748,36 @@ pub mod extract {
 - 문자열 `"none"`: `None`. 다른 글은 `value-type`.
 - 표 `{ position, default }`: `ByRole`. `position`은 필수이고 낱말마다 위치 표 하나, 하나 이상이다. `default`는 선택이고 위치의 낱말이다(`safe-word-unknown`). 위치 표의 키는 `verb`, `confirm`이고 둘 다 있거나(그 위치에서 보내는 것) 둘 다 없다(아무것도 보내지 않는다). 하나만 있으면 없는 쪽의 `key-missing`. `verb`, `confirm`이 `position`과 한 표에 있으면 뒤의 것이 `key-conflict`다.
 
-**그룹** `[group.<g>]`: `title`, `help`, 그리고 뿌리와 같은 꼴의 `verb`, `reading`, `stream`. 멤버가 없는 그룹(능력 표지, `relay`의 `readback`)도 받는다. 그룹 안의 멤버는 그 그룹을 `group`으로 갖는다.
+**그룹** `[group.<g>]`: `title`, `help`, 그리고 뿌리와 같은 꼴의 `verb`, `reading`, `stream`. 멤버가 없는 그룹(능력 표지, `relay`의 `readback`)도 받는다. 그룹 안의 멤버는 그 그룹을 `group`으로 갖는다. 그룹이 지키는 것의 선언 `protects`, `armed`는 16.5.1절이다(FX-D26).
+
+#### 16.5.1 그룹이 지키는 것: `protects`, `armed` (FX-D26, FR 판정 99의 판단 D-26)
+
+엔진과 벤치 호스트는 하드웨어 보호와 계측기 워치독을 그룹 이름 글자로 알아보지 않는다(AGENTS 2절의 1, GEN-R-12). 그룹의 뜻은 그룹 표의 선언에서만 온다.
+
+| 키 | TOML | 필수 | 내용 |
+|---|---|---|---|
+| `protects` | 문자열 | 아니오 | `"hardware"`: 계측기 자체의 보호(OVP, OCP). `"watchdog"`: 계측기 워치독. 다른 글은 `value-type`(읽기의 `class`와 같은 꼴) |
+| `armed` | 표 | 아니오 | `protects = "watchdog"`인 그룹에서만 받는다. `{ reading, field, word }`, 셋 다 필수인 이름이다(`key-missing`, `name-invalid`, 그 밖의 키는 `key-unknown`). 워치독은 레벨 읽기 `reading`의 필드 `field`가 낱말 `word`일 때 무장되어 있다. `protects`가 없거나 `"hardware"`인 그룹에서는 `key-unknown`이다(그 표가 받지 않는 키, 26.3절의 `span`과 같은 꼴). `protects`에 진단이 있으면 보지 않는다(5.1절의 원칙 3) |
+
+- **이름 참조**(16.10절의 표에 더한 행): `armed.reading`은 그 타입의 레벨 읽기다(뿌리와 그룹 어디의 읽기든, `member-unknown`). `armed.field`는 그 읽기의 필드다(`field-unknown`). `armed.word`는 그 필드의 `values` 낱말이고 그 필드의 `not_known` 낱말이 아니다(`word-unknown`: 모름을 뜻하는 낱말은 무장을 뜻할 수 없다. 열거가 아닌 필드도 무장을 뜻하는 낱말이 없어 같은 종류다). 진단 종류는 새로 없다. 참조가 가리키는 자리가 쓴 대로 깨졌거나 그 읽기가 복호되지 않았으면 보지 않는다(원칙 3).
+- **선언이 없는 그룹은 보통 그룹이다.** 이름이 `protection`이나 `watchdog`이어도 같다. 다른 이름의 그룹도 선언하면 보호 그룹이다.
+- `protects = "watchdog"`이고 `armed`가 없는 그룹은 복호된다(값 `armed: None`). 무장 여부를 모르는 것이고, 무장이 그 이유로 거부한다(`hbs_engine.md` 17.15.1절).
+
+**모델**(진짜 본문, 표지 없음):
+
+```rust
+pub struct DeviceType { /* 16.1절과 26절의 멤버 */ pub protections: Vec<GroupProtection> }
+pub struct GroupProtection { pub group: Name, pub protects: Protects }
+pub enum Protects { Hardware, Watchdog { armed: Option<WatchdogArmed> } }
+pub struct WatchdogArmed { pub reading: Name, pub field: Name, pub word: Name }
+impl DeviceType { pub fn protects(&self, group: &Name) -> Option<&Protects>; }
+```
+
+- 파생 trait은 `Clone, Debug, PartialEq, Eq`다. 불변식(`decode_type`이 낸 값에서): `protections`는 선언한 그룹마다 하나, 그룹의 파일 차례이고, 그 그룹은 `groups`에 있다. `armed`는 위의 참조 규칙을 지킨다. `protects(g)`는 선언한 그룹이면 그 선언, 보통 그룹과 타입에 없는 이름이면 `None`이다.
+- **모양 바뀜(W-3).** `DeviceType`에 멤버 하나를 더했다. `groups`의 모양(`Vec<Name>`)은 그대로다: 그것을 읽는 하류(계획, 작업공간, 시뮬레이터, 드라이버, 링크)가 많아서 멤버를 따로 두었다. `DeviceType`의 구조체 글자는 이 크레이트(복호기, fixture, 시험)와 `hbs_wire`의 지식 정적 입력 복원에만 있어 함께 고쳤다(`hbs_wire.md`의 「지식 정적 입력의 보호 선언」). 빌더(`fixtures::device_type`)와 손 fixture는 "선언 없음"(빈 목록)으로 채운다.
+- **읽는 곳.** 엔진의 무장(무장할 동작, 하드웨어와 워치독의 구별, 무장 상태의 되읽기), 가드의 무장 입구, 세션의 kick 용량(`hbs_engine.md` 17.15.1절), 벤치 호스트의 보호 되읽기 여부와 "소프트웨어 한계뿐" 근거(`hbs_cli.md`의 「벤치 호스트의 보호 선언」), 지식 정적 입력. 그룹 이름 글자로 고르는 곳은 남지 않았다.
+- **fixture.** `fixtures::product_supply_v1()`은 제품이 싣는 std 0.6.0의 `supply@1`이다: 동결 supply(`std_supply_v1()`)에 두 그룹의 선언을 더한 손 값(17.5절). `TEXT_PRODUCT_SUPPLY`(`packs/std/types/supply.type.toml`), `digest_product_supply()`(손 계산), `std_registry_declared()`(동결 std 레지스트리에서 supply만 그 값으로 바꾼 것: 엔진의 무장 시험이 쓴다), `std_registry_with_supply(타입)`(같은 자리에 다른 supply 값, 제품 팩 안). `std_supply_v1()`은 동결 0.3.0 파일의 값이라 `protections`가 비었다.
+- **시험.** `tests/protects`: 두 선언의 복호와 `protects`의 답(이름 `protection`, `watchdog`인 보통 그룹 포함), `armed` 없는 워치독, 두 키의 꼴(`value-type`, `key-unknown`, `key-missing`, `name-invalid`), 참조(`member-unknown`: 없는 읽기와 사건 읽기, `field-unknown`, `word-unknown`: 없는 낱말, 모름 낱말, 열거가 아닌 필드 둘), 뿌리 읽기의 `armed`, 실린 supply 파일이 동결 파일에 다섯 줄만 더했고 진단 없이 `product_supply_v1()`로 복호된다는 것, 그 다이제스트가 `fixtures/s7/csv/std.digests`의 줄이라는 것. `tests/properties`: 실린 supply 트리를 편집·제거·다른 타입으로 바꾼 트리에서도 성질이 지켜지고, 값의 불변식에 위의 선언 규칙을 더했다.
 
 **동작** `[verb.<v>]`, `[group.<g>.verb.<v>]`
 
@@ -878,6 +907,7 @@ pub mod extract {
 | `pair` | 16.3절의 규칙 | `pair-incomplete` |
 | `released_by` | 그 타입의 동작(3단계, 26.2절) | `member-unknown` |
 | 양을 쓴 단위 기호 | 제품 단위나 이 팩의 단위(`Registry::build`가 볼 때, D-24) | `unit-foreign` |
+| 그룹의 `armed`의 `reading`, `field`, `word` | 그 타입의 레벨 읽기, 그 읽기의 필드, 그 필드의 `values` 가운데 `not_known`이 아닌 낱말(16.5.1절, D-26) | `member-unknown`, `field-unknown`, `word-unknown` |
 
 ### 16.11 진단 (계약 24의 종류)
 
@@ -981,6 +1011,19 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 - **`clear_trip`의 쌍둥이**(부록 1 1.7절 CS-b의 1). 16.9절의 완전성은 `requires_fresh`가 이름 붙인 읽기에 쌍둥이 항목을 요구한다. `setpoint`의 항목 `[twin.reading.setpoint]`은 `on`의 `requires_fresh` 때문에 이미 있다. 그래서 쌍둥이 쪽에 더할 것이 없다: `[twin.verb.clear_trip]`(`output = on`)도 그대로다. 그 읽기로 실행 때 무엇을 하는지(무효화 사건 뒤의 다시 읽기)는 엔진의 몫이다(S3-N2).
 - 여섯 타입은 진단 없이 복호되고 `hbs_catalog::fixtures`의 `std_supply_v1()`, `std_debugger_v1()`(손으로 지은 값, 이 개정을 실었다)과 같다(`tests/std_decode`, `hbs_files`의 `tests/data_files`). 안전 동작의 규칙과 놓는 동작의 규칙에 걸리지 않는다(`tests/std_types`, 레지스트리 시험).
 - 바이트와 줄 수는 `wc -lc`, 다이제스트는 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. 팩 다이제스트 `c3af9032…dbe3c`(`registry.txt`의 `pack std 0.3.0`)와 그것을 담은 1·2단계 기준은 같은 꾸러미의 행 CS-c가 제자리에서 다시 냈다(`fixtures/README.md` 2단계 절의 덧붙임 7).
+
+### 17.5 제품 개정 0.6.0: 보호 그룹의 선언 (FX-D26, FR 판정 99의 판단 D-26)
+
+제품이 싣는 std(`packs/std/`)는 0.6.0이다(0.4.0은 `can@1`의 그룹 `extended`, 0.5.0은 CSV 대응표). 17.1~17.4절의 표와 19절의 fixture는 동결 입력 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 것이고 그대로다.
+
+| 파일 | 바뀐 줄 |
+|---|---|
+| `pack.toml` | `version = "0.6.0"`(0.5.0) |
+| `types/supply.type.toml` | `[group.protection.verb.set_ovp]` 바로 앞에 `[group.protection]`, `protects = "hardware"`. `[group.watchdog.verb.arm]` 바로 앞에 `[group.watchdog]`, `protects = "watchdog"`, `armed = { reading = "watchdog_state", field = "state", word = "armed" }` |
+
+- 다섯 줄 밖의 줄과 다른 파일의 바이트는 그대로다(시험 `protects::the_shipped_supply_declares_its_two_protecting_groups_and_changes_nothing_else`가 동결 파일과 견준다). 그래서 무장이 쓰고 되읽는 동작, 읽기, 필드, 출처는 이름으로 고르던 때와 같다(`hbs_engine.md` 17.15.1절의 5).
+- 손 계산(Git Bash `sha256sum`과 `Get-FileHash -Algorithm SHA256`이 같았다. 팩 다이제스트는 `hbs_files.md` 20절의 `file` 줄을 정렬해 해시했고, 같은 방법으로 0.5.0의 `1fd7237f…ddfbc`를 먼저 재현했다): `types/supply.type.toml` 4236바이트 177줄 `f22c9f8f1f5844062b4eabda6d46a987aece7c3cb489bb907b07903190152b08`, `pack.toml` 550바이트 32줄 `75fd5e2ae13128f24de4b185a5aa04e7a4458e7c6200db55ca0d36969b819315`, 팩 다이제스트 `25be8f8819a9fdb28a6353e2c2caf60123dfba9d762d951f2ce087594145e8b9`. 기대 표는 `hbs_files.md` 33절, 파일별 줄은 `fixtures/s7/csv/std.digests`다.
+- 동결 0.3.0의 `protection`, `watchdog`은 선언이 없어 이 판의 복호기와 엔진에서 보통 그룹이다. 동결 입력은 지금 제품의 확인을 받지 않으므로(`ProductUnverified`) 실장비 무장에 쓰이지 않는다. 그것을 읽는 1~3단계 기준의 바이트는 그대로다.
 
 ## 18. 하류에 둔 적응 (계약 24의 W-3)
 
@@ -1754,6 +1797,8 @@ S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet�
 ## 29. std supply의 보호 되읽기 (S3-N2 작은 계약 변경, 판정 30)
 
 `protection` 그룹의 level 읽기 `protection_state`는 `voltage`(V, voltage 한계)와 `current`(A, current 한계)를 `setpoint_readback`으로 보고한다. `set_ovp`와 `set_ocp`의 `confirmed_by`는 이 읽기다. `watchdog` 그룹의 level 읽기 `watchdog_state`는 `state`(armed/disarmed/unknown, unknown은 미확인)와 `period`(s)를 같은 출처로 보고하며 `arm.confirmed_by`가 가리킨다. 둘 다 poll_period는 100 ms다. 쌍둥이는 기존 ovp/ocp/watchdog/period 상태에서 읽는다. 새로운 물리 의미나 실장비 검증을 만들지 않는다.
+
+판단 D-26(FX-D26) 뒤로, 이 두 그룹이 보호와 워치독이라는 것과 `watchdog_state.state`의 `armed`가 무장이라는 뜻은 그룹 이름이 아니라 0.6.0의 선언(`protects`, `armed`, 16.5.1절과 17.5절)에서 온다.
 
 현재 std 팩 파일과 독립 손 타입, 명령 표, 공급 팩 기대 다이제스트, 연결된 레지스트리/실행 입력 다이제스트와 기준 기록·대화록을 함께 다시 냈다. 바이트 해시는 PowerShell의 SHA-256으로 계산했고 제품 코덱으로 기준을 만들지 않았다. 앞 단계의 실행 사건 기대는 같고 새 입력을 가리키는 해시만 바뀐다. 1·2단계 명령 목록의 마지막 항목과 supply 읽기 수를 고친 이유도 이 두 선언이다(판정 24.13).
 

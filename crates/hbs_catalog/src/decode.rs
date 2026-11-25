@@ -8,13 +8,16 @@
 use crate::findings::wording;
 use hbs_schema::{
     Decimal, Decoded, Name, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitDecl, UnitTable,
+    ValueType,
 };
 use hbs_text::ByteRange;
 
 use crate::declared::{Class, Declared, Lookup, SafeForm, Written, members};
 use crate::findings::{Findings, slots, written};
 use crate::kind::CatalogKind;
-use crate::model::{DeviceType, Reading, SafeDecl, Stream, Verb};
+use crate::model::{
+    DeviceType, GroupProtection, Protects, Reading, SafeDecl, Stream, Verb, WatchdogArmed,
+};
 use crate::rules::safe_verb_faults;
 
 /// Decodes the tree of one type file with the unit table of its registry. `value` is `None`
@@ -50,6 +53,7 @@ pub(crate) fn decode_type_of_pack(
         ambiguous,
         findings: Findings::default(),
         decoded_verbs: Vec::new(),
+        armed: Vec::new(),
     };
     let value = decoder.root(&tree.root);
     let diagnostics = decoder.findings.into_diagnostics();
@@ -76,6 +80,9 @@ pub(crate) struct Decoder<'d, 't> {
     /// Every verb that decoded without a finding, root and groups, in decoding order: what the
     /// rule of safe verbs is held against (`hbs_catalog.md` 26.1).
     pub(crate) decoded_verbs: Vec<Verb>,
+    /// Every `armed` of a watchdog group whose form decoded, with the ranges of its `reading`,
+    /// `field` and `word` values: what [`Decoder::armed_rule`] holds against the readings.
+    armed: Vec<(WatchdogArmed, [ByteRange; 3])>,
 }
 
 /// The keys of the root table, in the order of the table of keys.
@@ -96,17 +103,31 @@ const ROOT_KEYS: [&str; 13] = [
 ];
 
 /// The keys of a group table.
-const GROUP_KEYS: [&str; 5] = ["title", "help", "verb", "reading", "stream"];
+const GROUP_KEYS: [&str; 7] = [
+    "title", "help", "verb", "reading", "stream", "protects", "armed",
+];
+
+/// The keys of the `armed` table of a watchdog group, in the order of the table of keys.
+const ARMED_KEYS: [&str; 3] = ["reading", "field", "word"];
 
 /// The one format version of the type file.
 const SCHEMA: i128 = 1;
 
-/// The members of every group, in group order, and the group names.
+/// The members of every group, in group order, the group names, and what the groups that
+/// protect declare.
 struct Groups {
     names: Vec<Name>,
     verbs: Vec<Verb>,
     readings: Vec<Reading>,
     streams: Vec<Stream>,
+    protections: Vec<GroupProtection>,
+}
+
+/// A word of `protects` (judgment D-26).
+#[derive(Clone, Copy)]
+enum ProtectsWord {
+    Hardware,
+    Watchdog,
 }
 
 impl Decoder<'_, '_> {
@@ -172,9 +193,16 @@ impl Decoder<'_, '_> {
                 verbs: Vec::new(),
                 readings: Vec::new(),
                 streams: Vec::new(),
+                protections: Vec::new(),
             }),
             Some(entry) => self.groups(&entry.value),
         };
+        let decoded: Vec<&Reading> = readings
+            .iter()
+            .flatten()
+            .chain(groups.iter().flat_map(|groups| &groups.readings))
+            .collect();
+        self.armed_rule(&decoded);
         self.members_apart(root);
         let twin = self
             .findings
@@ -193,6 +221,7 @@ impl Decoder<'_, '_> {
             verbs: group_verbs,
             readings: group_readings,
             streams: group_streams,
+            protections,
         } = groups?;
         let mut verbs = verbs?;
         verbs.extend(group_verbs);
@@ -208,6 +237,7 @@ impl Decoder<'_, '_> {
             safe: safe?,
             limit_kinds: limit_kinds?,
             groups,
+            protections,
             verbs,
             readings,
             streams,
@@ -305,13 +335,14 @@ impl Decoder<'_, '_> {
         all(declarations)
     }
 
-    /// `group`: a group per name, each with its title, help and members.
+    /// `group`: a group per name, each with its title, help, members, and what it protects.
     fn groups(&mut self, value: &TreeValue) -> Option<Groups> {
         let table = self.findings.table(value)?;
         let mut names = Some(Vec::with_capacity(table.entries.len()));
         let mut verbs = Some(Vec::new());
         let mut readings = Some(Vec::new());
         let mut streams = Some(Vec::new());
+        let mut protections = Some(Vec::new());
         for entry in &table.entries {
             let name = self.findings.key_name(entry);
             let Some(inner) = self.findings.table(&entry.value) else {
@@ -320,7 +351,19 @@ impl Decoder<'_, '_> {
             };
             let keys = slots(inner, GROUP_KEYS);
             self.findings.unknown_keys(&keys.unknown);
-            let [title, help, verb, reading, stream] = keys.found;
+            let [title, help, verb, reading, stream, protects, armed] = keys.found;
+            match (self.protection(protects, armed), &name) {
+                (Some(None), _) => {}
+                (Some(Some(protects)), Some(group)) => {
+                    if let Some(protections) = &mut protections {
+                        protections.push(GroupProtection {
+                            group: group.clone(),
+                            protects,
+                        });
+                    }
+                }
+                (None, _) | (Some(Some(_)), None) => protections = None,
+            }
             // A group's title and help have no place in the model of stage 2; their form is
             // still the file's.
             let title = self.optional(title, |decoder, value| decoder.string(value));
@@ -355,7 +398,167 @@ impl Decoder<'_, '_> {
             verbs: verbs?,
             readings: readings?,
             streams: streams?,
+            protections: protections?,
         })
+    }
+
+    /// What one group protects (`protects`, `armed`, judgment D-26): `Some(None)` for an
+    /// ordinary group (no `protects`), `None` when a finding was reported.
+    ///
+    /// - `protects` is `"hardware"` or `"watchdog"`; another string is `value-type`, as a
+    ///   reading's `class` is.
+    /// - `armed` is a key of a watchdog group only: beside `protects = "hardware"`, or without
+    ///   `protects`, it is `key-unknown` (the table does not take it there, as `span` in 26.3).
+    ///   Beside a `protects` with a finding it is not looked at (principle 3).
+    fn protection(
+        &mut self,
+        protects: Option<&TreeEntry>,
+        armed: Option<&TreeEntry>,
+    ) -> Option<Option<Protects>> {
+        let Some(protects) = protects else {
+            if let Some(armed) = armed {
+                self.findings.unknown_keys(&[armed]);
+                return None;
+            }
+            return Some(None);
+        };
+        match (self.protects_word(&protects.value)?, armed) {
+            (ProtectsWord::Hardware, None) => Some(Some(Protects::Hardware)),
+            (ProtectsWord::Hardware, Some(armed)) => {
+                self.findings.unknown_keys(&[armed]);
+                None
+            }
+            (ProtectsWord::Watchdog, None) => Some(Some(Protects::Watchdog { armed: None })),
+            (ProtectsWord::Watchdog, Some(armed)) => {
+                let armed = self.armed(&armed.value)?;
+                Some(Some(Protects::Watchdog { armed: Some(armed) }))
+            }
+        }
+    }
+
+    /// `protects`: `hardware` or `watchdog`.
+    fn protects_word(&mut self, value: &TreeValue) -> Option<ProtectsWord> {
+        let text = self.findings.text(value)?;
+        match text {
+            "hardware" => Some(ProtectsWord::Hardware),
+            "watchdog" => Some(ProtectsWord::Watchdog),
+            other => {
+                self.findings.report(
+                    CatalogKind::ValueType,
+                    value.range,
+                    wording!(
+                        "Unknown protection {other}. Expected hardware or watchdog.",
+                        "보호 낱말이 아니다: `{other}`. 낱말은 `hardware`, `watchdog`다"
+                    ),
+                );
+                None
+            }
+        }
+    }
+
+    /// `armed`: a table of the three names `reading`, `field` and `word`, all required. What
+    /// they name is held by [`Decoder::armed_rule`] once every reading is decoded.
+    fn armed(&mut self, value: &TreeValue) -> Option<WatchdogArmed> {
+        let table = self.findings.table(value)?;
+        let keys = slots(table, ARMED_KEYS);
+        self.findings.unknown_keys(&keys.unknown);
+        let mut parts = Vec::with_capacity(ARMED_KEYS.len());
+        for ((entry, key), place) in keys.found.into_iter().zip(ARMED_KEYS).zip(0..) {
+            parts.push(
+                self.findings
+                    .required(table, entry, place, key)
+                    .and_then(|entry| {
+                        let name = self.findings.value_name(&entry.value)?;
+                        Some((name, entry.value.range))
+                    }),
+            );
+        }
+        let [
+            Some((reading, at_reading)),
+            Some((field, at_field)),
+            Some((word, at_word)),
+        ] = <[Option<(Name, ByteRange)>; 3]>::try_from(parts).ok()?
+        else {
+            return None;
+        };
+        let armed = WatchdogArmed {
+            reading,
+            field,
+            word,
+        };
+        self.armed
+            .push((armed.clone(), [at_reading, at_field, at_word]));
+        Some(armed)
+    }
+
+    /// What every decoded `armed` names (judgment D-26): `reading` is a level reading of the
+    /// type (`member-unknown`), `field` is a field of it (`field-unknown`), and `word` is a word
+    /// of that field's `values` and not one of its `not_known` words (`word-unknown`: a word
+    /// that means "not known" cannot mean "armed"). A reference into a place that is broken
+    /// as written, or into a reading that did not decode, is not looked at (principle 3).
+    fn armed_rule(&mut self, readings: &[&Reading]) {
+        let declared = self.declared;
+        for (armed, [at_reading, at_field, at_word]) in std::mem::take(&mut self.armed) {
+            let reading = armed.reading.as_str();
+            match declared.reading_of_class(reading, Class::Level) {
+                Lookup::Declared => {}
+                Lookup::Undeclared => {
+                    self.findings.report(
+                        CatalogKind::MemberUnknown,
+                        at_reading,
+                        wording!(
+                            "{reading} is not a level reading of this type.",
+                            "`{reading}`는 이 타입의 레벨 읽기가 아니다"
+                        ),
+                    );
+                    continue;
+                }
+                Lookup::Unknown => continue,
+            }
+            let field = armed.field.as_str();
+            match declared.shape(reading).field(reading, field) {
+                Lookup::Declared => {}
+                Lookup::Undeclared => {
+                    self.findings.report(
+                        CatalogKind::FieldUnknown,
+                        at_field,
+                        wording!(
+                            "{field} is not a field of the reading {reading}.",
+                            "`{field}`는 읽기 `{reading}`의 필드가 아니다"
+                        ),
+                    );
+                    continue;
+                }
+                Lookup::Unknown => continue,
+            }
+            let Some(decoded) = readings
+                .iter()
+                .find(|decoded| decoded.name == armed.reading)
+                .and_then(|decoded| decoded.fields.iter().find(|f| f.name == armed.field))
+            else {
+                continue;
+            };
+            let word = armed.word.as_str();
+            let fault = match &decoded.value_type {
+                ValueType::Enum(words) if !words.contains(&armed.word) => Some(wording!(
+                    "{word} is not a word of the values of {reading}.{field}.",
+                    "`{word}`는 `{reading}.{field}`의 낱말(`values`)이 아니다"
+                )),
+                ValueType::Enum(_) if decoded.not_known.contains(&armed.word) => Some(wording!(
+                    "{word} means not known in {reading}.{field}; it cannot mean armed.",
+                    "`{word}`는 `{reading}.{field}`에서 모름을 뜻한다. 무장을 뜻할 수 없다"
+                )),
+                ValueType::Enum(_) => None,
+                _ => Some(wording!(
+                    "{reading}.{field} declares no words (values), so no word of it means armed.",
+                    "`{reading}.{field}`는 낱말(`values`)을 선언하지 않아 무장을 뜻하는 낱말이 없다"
+                )),
+            };
+            if let Some(fault) = fault {
+                self.findings
+                    .report(CatalogKind::WordUnknown, at_word, fault);
+            }
+        }
     }
 
     /// Verbs, readings and streams are one name space, groups included (OD-2, 16.1): every

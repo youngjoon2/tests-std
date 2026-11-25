@@ -540,11 +540,23 @@ impl Session {
             .find(|d| d.description.roles.iter().any(|r| r.role == *role))
     }
 
-    pub(crate) fn has_group(&self, device: &SessionDevice, group: &str) -> bool {
+    /// Whether an opened role of `device` offers a group its type declares a watchdog
+    /// (`protects = "watchdog"`, judgment D-26): a device arming may kick. The group's name
+    /// means nothing. A role whose type is not known counts, so that a kick lane is never
+    /// filled past its capacity by a device left uncounted.
+    pub(crate) fn offers_watchdog(&self, cx: &Context, device: &SessionDevice) -> bool {
         device.roles.iter().any(|role| {
-            self.opened
-                .iter()
-                .any(|r| r.role == role.role && r.groups.iter().any(|g| g.as_str() == group))
+            self.opened.iter().any(|r| {
+                r.role == role.role
+                    && cx.kind(&r.role).map_or(true, |kind| {
+                        r.groups.iter().any(|group| {
+                            matches!(
+                                kind.protects(group),
+                                Some(hbs_catalog::Protects::Watchdog { .. })
+                            )
+                        })
+                    })
+            })
         })
     }
 
@@ -559,7 +571,7 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn check_arm(&self, request: &ArmRequest) -> Result<(), Detail> {
+    pub(crate) fn check_arm(&self, cx: &Context, request: &ArmRequest) -> Result<(), Detail> {
         if request.fingerprint != self.description.fingerprint {
             return Err(reason(
                 "fingerprint_mismatch",
@@ -631,7 +643,7 @@ impl Session {
                 .iter()
                 .filter(|d| {
                     d.description.connection == connection.name
-                        && self.has_group(&d.description, "watchdog")
+                        && self.offers_watchdog(cx, &d.description)
                 })
                 .count()
                 > MAX_KICK_DEVICES_PER_CONNECTION

@@ -530,7 +530,7 @@ fn a_mismatch_in_the_cleanup_of_a_first_stop_is_said_and_leaves_the_stop_as_the_
         },
     }];
     let (mut drive, started) = Drive::simulated_imaged(
-        hbs_catalog::fixtures::std_registry(),
+        hbs_catalog::fixtures::std_registry_declared(),
         text,
         images,
         |_| {},

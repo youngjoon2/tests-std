@@ -128,6 +128,7 @@ pub fn demo_fan_v1() -> DeviceType {
         }),
         limit_kinds: vec![name("speed")],
         groups: Vec::new(),
+        protections: Vec::new(),
         verbs: vec![
             Verb {
                 help: Some("목표 속도를 정한다. 돌고 있으면 바로 그 속도로 돈다".to_owned()),

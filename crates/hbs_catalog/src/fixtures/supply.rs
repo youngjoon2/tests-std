@@ -146,6 +146,7 @@ pub fn supply_v1() -> DeviceType {
         }),
         limit_kinds: vec![name("voltage"), name("current")],
         groups: Vec::new(),
+        protections: Vec::new(),
         verbs: vec![
             stage_one_verb(
                 "set",

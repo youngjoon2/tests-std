@@ -1455,7 +1455,13 @@ mod stop {
         let folder = std::env::current_dir().unwrap().join(case);
         let install = folder.join("install");
         let project = folder.join("project");
-        copy_tree(&root.join("packs"), &install.join("packs"));
+        // The scripts cite the type-set digest of the frozen std supply, as the tests that
+        // install the frozen product with them do (`tests/control`, `tests/fx_stop`): the supply
+        // of the std this build ships declares its protecting groups and has other bytes (FX-D26).
+        copy_tree(
+            &root.join("fixtures/s4/frozen-product/packs"),
+            &install.join("packs"),
+        );
         copy_tree(&root.join("fixtures/s1/project"), &project);
         let test = project.join("tests").join("two.hbt");
         fs::write(&test, TWO).unwrap();

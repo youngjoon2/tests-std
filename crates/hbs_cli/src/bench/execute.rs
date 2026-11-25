@@ -777,23 +777,15 @@ fn bind(
             )
             .map_err(CliError::Link)?;
         let declared = &d.driver.groups;
-        let readback = kind
-            .verbs
-            .iter()
-            .filter(|v| {
-                v.effect == hbs_catalog::EffectDecl::Always(hbs_schema::EffectClass::Setpoint)
-                    && v.group.as_ref().is_some_and(|g| {
-                        matches!(g.as_str(), "protection" | "watchdog")
-                            && declared.contains(g)
-                            && roles.iter().any(|r| r.groups.contains(g))
-                    })
+        let readback = super::observation::arming_verbs(kind, declared, |g| {
+            roles.iter().any(|r| r.groups.contains(g))
+        })
+        .all(|v| {
+            v.confirmed_by.as_ref().is_some_and(|r| {
+                d.descriptor()
+                    .is_some_and(|desc| desc.readings.iter().any(|t| t.name.value == *r))
             })
-            .all(|v| {
-                v.confirmed_by.as_ref().is_some_and(|r| {
-                    d.descriptor()
-                        .is_some_and(|desc| desc.readings.iter().any(|t| t.name.value == *r))
-                })
-            });
+        });
         devices.push(SessionDevice {
             name: name.clone(),
             connection: name.clone(),

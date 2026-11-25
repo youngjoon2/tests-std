@@ -118,3 +118,45 @@ fn a_future_shape_reports_its_revision_before_decoding_entries_and_oversize_is_n
         matches!(Snapshot::decode(&bytes),Err(hbs_wire::knowledge::Error::Bytes{size}) if size==bytes.len())
     );
 }
+
+/// Judgment D-26: the static input carries what a type's groups protect, so that the type the
+/// knowledge server restores keeps it. The member is written by hand here: the shipped std
+/// supply's two declarations, in file order. A type that declares none has no member (the
+/// bytes of a device of a snapshot written before it are unchanged), and a device read without
+/// the member restores no protection. Mutations caught: `protects` dropped on capture or on
+/// restore, `armed` dropped, an empty member written.
+#[test]
+fn the_static_input_carries_what_a_group_protects() {
+    use hbs_catalog::RegistrySnapshot;
+    use hbs_catalog::fixtures::{product_supply_v1, std_registry_declared, std_snapshot};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let supply = hbs_schema::fixtures::type_id("supply", 1);
+    let declared = RegistrySnapshot {
+        registry: Arc::new(std_registry_declared()),
+        ..std_snapshot()
+    };
+    let snapshot = hbs_wire::knowledge::project(&declared, None, &BTreeMap::new());
+    let bytes = snapshot.encode().unwrap();
+    let text = std::str::from_utf8(&bytes).unwrap();
+    let member = r#","protections":[{"group":"protection","protects":"hardware"},{"group":"watchdog","protects":{"watchdog":{"armed":{"reading":"watchdog_state","field":"state","word":"armed"}}}}]}"#;
+    assert_eq!(text.matches(member).count(), 1, "{text}");
+    assert_eq!(text.matches(r#""protections""#).count(), 1);
+    let restored = Snapshot::decode(&bytes).unwrap().bindings().unwrap();
+    let kind = restored.registry.type_by_id(&supply).unwrap();
+    assert_eq!(kind.protections, product_supply_v1().protections);
+
+    let frozen = hbs_wire::knowledge::project(&std_snapshot(), None, &BTreeMap::new());
+    let bytes = frozen.encode().unwrap();
+    assert!(!std::str::from_utf8(&bytes).unwrap().contains("protections"));
+    let restored = Snapshot::decode(&bytes).unwrap().bindings().unwrap();
+    assert!(
+        restored
+            .registry
+            .type_by_id(&supply)
+            .unwrap()
+            .protections
+            .is_empty()
+    );
+}
