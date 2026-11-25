@@ -56,3 +56,12 @@ SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘,
 ## FX-UI2 · 발급한 무인 실행 허가 (판정 96, FR-GAP-1)
 
 `BenchSnapshot::permits: Arc<[IssuedPermit]>`는 이 앱 실행에서 엔진이 발급한 허가다. 허가 요청의 답 관찰이 이름(`BenchObservation::permit`)을 실으면, 그 이름(`hbs run --arm <id>`가 받는 id), 관찰의 연결 세대, 사람이 요청한 만료(`expires_utc`, UTC 초), 테스트 묶음 다이제스트와 워치독 예외를 하나 더한다. 오래된 것이 앞이다. 새 엔진 세대도 목록을 지닌다(허가는 엔진이 이 PC에 저장했다). 이 목록은 허가의 유효함을 뜻하지 않는다: 허가의 검사는 엔진이 실행 때 한다.
+
+## FX-UI2b · 상태의 심각도 (판정 96, FR-UXB-10)
+
+화면은 상태 낱말 곁에 아이콘을 그린다(ux 3절: 모든 상태 라벨은 아이콘과 문구). 그 아이콘을 고르는 값이 `Severity`(`Info`, `Success`, `Warning`, `Error`)다. 낱말이 여전히 유일한 완전한 신호다.
+
+- `phase_severity(&BenchPhase)`: `안전(확인됨)`만 `Success`, `안전 미확인`은 `Error`, `무장 안 됨`은 `Info`, 그 밖(`무장됨`, `실행 중`, `일시 정지`, `안전화 중`, `안전 지령됨(확인 불가)`)은 `Warning`이다.
+- `channel_severity(&ChannelOutcome)`: `확인됨`만 `Success`, `실패`는 `Error`, `지령됨(확인 불가)`와 `알 수 없음`은 `Warning`이다.
+- `BenchSnapshot::status_severity()`는 `status_in`의 글의 심각도다: 결함이 있으면 `Error`, 낡음·바뀐 선택·답을 기다리는 요청·확인하지 못한 앞 벤치가 있으면 `Warning`, 그 밖에는 지금 벤치 상태의 것이고 닫혔거나 관찰이 없으면(`연결 안 됨`) `Info`다. 모르는 철자는 `Warning`이다.
+- 시험: `src/words.rs`의 `a_state_is_a_success_only_when_confirmed_and_an_error_when_safety_is_not`.

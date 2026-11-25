@@ -9,3 +9,10 @@
 ## 대화 기록 (FX-UI2, 판정 96: FR-ALL-14, FR-GAP-8, FR-UXB-3)
 
 대화 기록의 행은 메시지가 아니라 메시지의 줄이다. 메시지마다 머리 글 한 행, 그 아래 본문의 줄마다 행이 있고, `HISTORY_LINE_CHARS`(72)자보다 긴 줄은 다음 행으로 이어진다. 모든 행은 높이가 같고(UI 글꼴 한 줄) 가상화한다. 행은 대화나 화면 언어가 바뀔 때 짓고 그리는 동안에는 짓지 않는다. 그래서 긴 답의 끝 줄까지 스크롤해 읽을 수 있다. 기록 영역은 Tab 차례에 있고, 포커스가 있으면 위·아래(한 행), Page Up·Page Down(10행), Home·End가 움직인다. 새 행이 오면 기록이 끝에 있었을 때(또는 다 보일 때)만 끝을 따라가고, 사람이 위로 올려 읽는 중이면 그 자리에 둔다. 좁은 패널에서 72자 한 행이 잘리는지는 소유자가 실제 화면에서 확인한다. 시험: `src/tests.rs`의 `a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row`.
+
+## FX-UI2b · 권한 카드의 대상, 세션 상태의 아이콘, 칩의 가린 필드 (판정 96)
+
+- **권한 카드(FR-UXB-16).** 카드의 머리는 도구의 제목이고(없으면 호출 id), 그 밑에 `종류 · <ACP 종류>`, 위치마다 `대상 · <경로>`, `도구 호출 · <id>`가 온다. 에이전트가 알리지 않은 종류와 위치는 `에이전트가 알리지 않음`이다.
+- **세션 상태의 아이콘(FR-UXB-10).** `에이전트 세션 닫힘`은 Info, `에이전트 세션 여는 중`·`닫는 중`은 Refresh, 패널의 `쓸 수 없음(이유)`(세션과 에이전트의 거부)는 Warning 아이콘과 함께 그린다.
+- **칩의 가린 필드(FR-UXB-32).** 가린 사본의 칩은 `가린 사본`이고 그 사본이 싣지 않은 키를 `가린 필드 · <키>, …`로 보인다(`AttachmentChoice::hidden`, `hidden_text`; 계약 42의 `hidden_fields`). 키를 읽지 못했으면 `가린 필드 · 알 수 없음`이다. 첨부 고르기 목록도 같은 낱말을 쓴다(`가린 사본 · 가린 필드 · …`). 전에는 칩이 `보호된 필드 생략`, 목록이 `보호 필드 가림`으로 같은 일에 두 낱말을 썼다.
+- 시험: `src/tests.rs`의 `a_permission_card_shows_the_tool_title_kind_and_targets`, `the_session_state_words_have_an_icon`, `a_redacted_chip_names_its_hidden_fields`. 조립이 칩에 가린 필드를 싣는 것은 `hbstudio`의 `stage6`이 본다.

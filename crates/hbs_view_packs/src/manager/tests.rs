@@ -341,6 +341,35 @@ fn the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first
 fn a_chosen_pack_shows_its_detail_and_its_state_has_an_icon(cx: &mut TestAppContext) {
     use hbs_workspace::{Documents, PackPlaceInputs, Project, ScanLimits};
     let product = hbs_testkit::scratch_dir("packs-choose-detail");
+    // One pack in the product place: no confirmation table knows it, so it is
+    // `제품 자리(미검증)`.
+    std::fs::create_dir_all(product.join("example")).unwrap();
+    std::fs::write(
+        product.join("example").join("pack.toml"),
+        "id='example'
+version='1.0.0'
+host_api='^1'
+license='MIT'
+files=['pack.toml','marker.type.toml']
+[[type]]
+file='marker.type.toml'
+",
+    )
+    .unwrap();
+    std::fs::write(
+        product.join("example").join("marker.type.toml"),
+        "type='example.marker@1'
+per_channel=false
+safe='none'
+[verb.mark]
+effect='stimulate'
+[twin]
+state={}
+[twin.verb.mark]
+set={}
+",
+    )
+    .unwrap();
     let documents = cx.new(Documents::new);
     let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
     let places = PackPlaceInputs::new(Arc::from(product.as_path()));
@@ -354,15 +383,9 @@ fn a_chosen_pack_shows_its_detail_and_its_state_has_an_icon(cx: &mut TestAppCont
         p
     });
     w.run_until_parked();
-    w.update(|_, cx| {
-        panel.update(cx, |p, cx| {
-            p.set_registry(Arc::new(hbs_catalog::fixtures::demo_snapshot()), cx)
-        })
-    });
-    w.run_until_parked();
     w.update(|w, cx| w.draw(cx).clear(cx));
     let row = w.update(|_, cx| panel.read(cx).rows.borrow()[0].label.clone());
-    assert!(row.contains("허용 안 됨"), "{row}");
+    assert!(row.contains("제품 자리(미검증)"), "{row}");
     let selector: &'static str =
         Box::leak(format!("status:triangle-alert.svg:{row}").into_boxed_str());
     assert!(w.debug_bounds(selector).is_some(), "{row}");
@@ -373,25 +396,25 @@ fn a_chosen_pack_shows_its_detail_and_its_state_has_an_icon(cx: &mut TestAppCont
     assert!(
         detail
             .iter()
-            .any(|(line, icon)| line.as_ref() == "허용 안 됨"
+            .any(|(line, icon)| line.as_ref() == "제품 자리(미검증)"
                 && *icon == Some(hbs_ui::icons::Icon::Warning)),
         "{detail:?}"
     );
     assert!(
         detail
             .iter()
-            .any(|(line, _)| line.as_ref() == "팩 자리 · 프로젝트"),
+            .any(|(line, _)| line.as_ref() == "팩 자리 · 제품"),
         "{detail:?}"
     );
     assert!(
         detail
             .iter()
-            .any(|(line, _)| line.as_ref() == "타입 · demo.fan@1"),
+            .any(|(line, _)| line.as_ref() == "타입 · example.marker@1"),
         "{detail:?}"
     );
     w.update(|w, cx| w.draw(cx).clear(cx));
     assert!(
-        w.debug_bounds("status:triangle-alert.svg:허용 안 됨")
+        w.debug_bounds("status:triangle-alert.svg:제품 자리(미검증)")
             .is_some(),
         "the state line has no icon"
     );

@@ -99,3 +99,7 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
 - `read_history`의 부모 폴더가 없으면(한 번도 실행하지 않은 프로젝트) 이력은 `Ready`의 빈 목록이다. 그 밖에 부모를 읽지 못하면 지금처럼 `Failed`다.
 
 시험: `src/reviewed_input.rs`의 단위 시험, `tests/reviewed_input`(세션을 넘는 기록, 읽지 못한 기록, 쓰지 못한 기록), `tests/results`(거부된 호출, 빈 이력과 머리), `tests/runs/second_stop.rs`(정지 응답 대기).
+
+## FX-UI2b · 시각의 글 (판정 96, FR-UXB-26)
+
+`time_text`는 기록과 엔진이 나노초로 센 값을 화면이 읽을 수 있는 글로 짓는다. 그 값이 닿는 가장 큰 단위(`s`, `ms`, `us`, `ns`)로 쓰고, 반올림하지 않으며, 끝의 0만 뺀다: `1500000000`은 `1.5 s`, `130`은 `130 ns`, `2000000130`은 `2.00000013 s`다. `unit_for(n)`이 단위를, `number_in(n, unit)`이 그 단위의 수를, `nanos_text(n)`이 둘을 함께 준다. 구간의 두 끝은 늦은 끝의 단위 하나로 쓴다(결과 보기). 위치 낱말과 시계 이름은 지금처럼 그 곁에 붙는다. 시험: `src/time_text.rs`의 `a_count_reads_in_its_largest_unit_and_keeps_every_nanosecond`.
