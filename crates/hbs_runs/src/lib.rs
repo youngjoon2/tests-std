@@ -154,6 +154,11 @@ pub struct RunView {
     /// Shared receipt time. A newly opened panel uses the original engine sample.
     pub debug_received: Option<std::time::Instant>,
     pub id: RunId,
+    /// The engine session (the station's generation) the run was started in, and the run's id
+    /// as the engine named it once it started (FX-SIMMON): with them a view finds the run's
+    /// own monitor. `None` before the start's answer, and for a start the engine refused.
+    pub generation: u64,
+    pub engine_run: Option<Arc<str>>,
     pub request: Arc<RunRequest>,
     pub phase: Phase,
     pub stops: AcceptedStops,
@@ -357,6 +362,8 @@ impl RunError {
 }
 pub struct Runs {
     reviewed: reviewed_input::ReviewLedger,
+    /// Simulated runs subscribe their monitor ([`Runs::subscribe_run_monitors`], FX-SIMMON).
+    monitor_runs: bool,
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
@@ -372,6 +379,7 @@ impl Runs {
     pub fn new(_: &mut Context<Self>) -> Self {
         Self {
             reviewed: Default::default(),
+            monitor_runs: false,
             active: None,
             next_id: 0,
             history_generation: 0,
@@ -388,6 +396,12 @@ impl Runs {
     }
     pub fn snapshot(&self) -> Arc<RunsSnapshot> {
         self.snapshot.clone()
+    }
+    /// From the next start on, every simulated run's start subscribes the run's monitor
+    /// (`run.start` member `monitor`, FX-SIMMON): the composition that shows a monitor calls it
+    /// once. Without it a start's bytes are those of before.
+    pub fn subscribe_run_monitors(&mut self) {
+        self.monitor_runs = true;
     }
     /// Pure lookup in the immutable result. A recorded input that failed to load keeps its error.
     pub fn input_text(

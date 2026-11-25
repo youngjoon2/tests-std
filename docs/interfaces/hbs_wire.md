@@ -1392,6 +1392,18 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 직접 선택한 끝점은 연결 때 저장한 안전 계획과 확인한 신원, 같은 지문에 대한 무장의 적용을 받는다. 조작마다 연결에서 승인한 끝점과 한계가 일치해야 한다. 유휴 조작 기록은 manual_session 종류로 선택 본문의 바이트를 보관한다. 전용 세션은 시험을 시작하거나 재사용 허가를 발급하지 않는다.
 
+#### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97, 묶음 C의 더하기)
+
+시뮬레이션 실행의 쌍둥이 값도 모니터 배치로 보낸다. 벤치 연결의 배치와 같은 투영이고 세션만 다르다. 기존 요청·통지의 바이트(`fixtures/s5/control/`)는 그대로다.
+
+- **구독.** `run.start`(그리고 `run.debug_start`의 `start`)에 선택 멤버 `monitor`(불, `output_parent` 뒤)를 더한다. `"monitor":true`가 그 실행의 모니터를 구독한다. 없으면 시작의 바이트는 앞과 같고 엔진은 그 실행의 배치를 보내지 않는다(구독하지 않은 세션에는 보내지 않는다). 시뮬레이션 대상의 시작만 실을 수 있다: 벤치 대상의 시작에 있으면 읽기와 쓰기가 `WrongType { field: "monitor" }`로 거부한다(벤치 실행의 증거는 그 연결의 모니터이고 `bench.observe`가 구독한다). `Start::monitor: Option<bool>`.
+- **통지 `run.monitor`(엔진 → 클라이언트).** 몸은 `bench.monitor`의 배치와 같은 꼴이고 첫 멤버만 다르다: `run, sequence, at_ns, clock, readings, device?, console, issues?, lost`. `run`은 그 실행의 id다. 읽기마다 원천은 `simulated`, 시계는 그 값의 시계(가상)이고, `at_ns`와 `clock`은 호스트의 지금(그 실행의 가상 시계)이다. `console`은 시뮬레이터 연결이 메시지 밖에 쓴 줄이고 `device`는 없다(시뮬레이션의 연결은 하나다).
+- **확인 `run.monitor_credit`(클라이언트 → 엔진, 흐름 차선).** `run, sequence`. 받은 배치의 실행 id와 순번을 돌려준다. 다른 실행이나 순번의 확인, 끝난 실행의 확인은 효력이 없다.
+- **흐름.** 벤치와 같다: 확인되지 않은 배치는 하나, 보내지 않은 배치는 여덟 개까지 보관하고 넘치면 오래된 것부터 버려 다음 배치의 `lost`에 더한다. 실행이 끝나면 보관한 배치를 확인을 기다리지 않고 모두 보낸 뒤 `run.finished`를 보낸다. 그래서 한 실행의 배치는 모두 그 실행의 `run.finished` 앞에 온다. 끝 사건은 확인을 기다리지 않는다.
+- **Rust.** `control::MonitorSession { Bench(u64), Run(String) }`이 배치(`MonitorUpdate::session`)와 확인(`MonitorCredit::session`)의 세션이다. 벤치는 `session`(수), 실행은 `run`(글)으로 쓰고, 읽을 때 둘 가운데 하나만 있어야 한다(둘 다면 거부, 둘 다 없으면 `Missing { field: "session" }`). 빈 실행 id는 거부한다. 메서드 `Method::RunMonitorChanged`(`run.monitor`), `Method::RunMonitorCredit`(`run.monitor_credit`, 흐름 차선). 가림(25.4절)은 두 메서드의 `run`을 가린다.
+- **손 기준.** [`fixtures/s9/sim_monitor/run-monitor.transcript`](../../fixtures/s9/sim_monitor/run-monitor.transcript): 같은 폴더의 손 프로젝트(`project/`)를 구독한 시작, 배치 다섯(공급기 `on`의 사전 조건 읽기 `setpoint`, 콘솔의 줄 `READY`, `current` 읽기, 안전 확인 읽기 둘)과 확인, `run.finished`. 시작 줄의 다이제스트는 자리 표시이고 엔진 쪽 시험이 스크래치 파일의 다이제스트로 고정한다. 정책: `tools/policy/wire-fields.txt`에 두 메서드, `wire-keys.txt`에 `monitor`.
+- **시험.** `tests/control`의 메서드 표(두 메서드의 방향·종류·차선). 엔진 쪽 `hbs_cli` `tests/fx_simmon`, 클라이언트 쪽 `hbs_engine_client` `tests/run_monitor`가 손 기준과 견준다.
+
 ### 팩 관리자
 
 pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript)

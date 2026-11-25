@@ -1,0 +1,18 @@
+hbs-transcript 1 control · the monitor of a simulation run (FX-SIMMON, FR judgment 97): project/tests/monitor.hbt on project/duts/board_m.dut.toml
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*","monitor":true}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
+< {"jsonrpc":"2.0","method":"run.monitor","params":{"run":"*","sequence":1,"at_ns":0,"clock":"virtual","readings":[{"role":"main","reading":"setpoint","field":"voltage","value":{"type":"quantity","value":12,"unit":"V"},"origin":"setpoint_readback","source":"simulated","clock":"virtual","t":[0,0]},{"role":"main","reading":"setpoint","field":"limit","value":{"type":"quantity","value":2,"unit":"A"},"origin":"setpoint_readback","source":"simulated","clock":"virtual","t":[0,0]}],"console":[],"lost":0}}
+> {"jsonrpc":"2.0","method":"run.monitor_credit","params":{"run":"*","sequence":1}}
+< {"jsonrpc":"2.0","method":"run.monitor","params":{"run":"*","sequence":2,"at_ns":300000000,"clock":"virtual","readings":[{"role":"uart","reading":"line","field":"text","value":{"type":"text","value":"READY"},"origin":"measured","source":"simulated","clock":"virtual","t":[300000000,300000000]}],"console":[],"lost":0}}
+> {"jsonrpc":"2.0","method":"run.monitor_credit","params":{"run":"*","sequence":2}}
+< {"jsonrpc":"2.0","method":"run.monitor","params":{"run":"*","sequence":3,"at_ns":300000000,"clock":"virtual","readings":[{"role":"main","reading":"current","field":"current","value":{"type":"quantity","value":0.25,"unit":"A"},"origin":"measured","source":"simulated","clock":"virtual","t":[300000000,300000000]}],"console":[],"lost":0}}
+> {"jsonrpc":"2.0","method":"run.monitor_credit","params":{"run":"*","sequence":3}}
+< {"jsonrpc":"2.0","method":"run.monitor","params":{"run":"*","sequence":4,"at_ns":300000000,"clock":"virtual","readings":[{"role":"main","reading":"output","field":"output","value":{"type":"text","value":"off"},"origin":"setpoint_readback","source":"simulated","clock":"virtual","t":[300000000,300000000]}],"console":[],"lost":0}}
+> {"jsonrpc":"2.0","method":"run.monitor_credit","params":{"run":"*","sequence":4}}
+< {"jsonrpc":"2.0","method":"run.monitor","params":{"run":"*","sequence":5,"at_ns":300000000,"clock":"virtual","readings":[{"role":"uart","reading":"state","field":"state","value":{"type":"text","value":"closed"},"origin":"setpoint_readback","source":"simulated","clock":"virtual","t":[300000000,300000000]}],"console":[],"lost":0}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":0,"complete":true,"directory":"*"}}
+> {"jsonrpc":"2.0","method":"run.monitor_credit","params":{"run":"*","sequence":5}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{}}

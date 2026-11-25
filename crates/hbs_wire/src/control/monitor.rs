@@ -93,9 +93,17 @@ pub struct MonitorIssue {
     pub previous: Option<u64>,
     pub detail: Option<hbs_schema::Detail>,
 }
+/// Whose evidence a monitor batch projects (FX-SIMMON): a bench connection by its generation
+/// (`bench.monitor`, member `session`) or a simulation run by its id (`run.monitor`, member
+/// `run`). The two are different sessions: their batches never join one strip.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MonitorSession {
+    Bench(u64),
+    Run(String),
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorUpdate {
-    pub session: u64,
+    pub session: MonitorSession,
     pub sequence: u64,
     pub at: Nanos,
     pub clock: Known<ClockName>,
@@ -107,8 +115,10 @@ pub struct MonitorUpdate {
 }
 pub const MONITOR_BATCH_MAX: usize = 128;
 
+/// The consumer's credit of one batch: `bench.monitor_credit` for a bench connection's,
+/// `run.monitor_credit` for a simulation run's (FX-SIMMON), with the batch's own session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorCredit {
-    pub session: u64,
+    pub session: MonitorSession,
     pub sequence: u64,
 }

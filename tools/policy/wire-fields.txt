@@ -106,6 +106,9 @@ bench.observe
 bench.monitor
 bench.monitor_credit
 pack.manage
+# FX-SIMMON (FR judgment 97): the monitor of a simulation run and its credit.
+run.monitor
+run.monitor_credit
 duration_ns
 safe_position
 pause_on_failure

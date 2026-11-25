@@ -158,8 +158,7 @@ struct State {
     stopped: bool,
     replies: VecDeque<(Id, Box<Response>)>,
     changed: Option<Arc<c::BenchObservation>>,
-    monitor: VecDeque<c::MonitorUpdate>,
-    monitor_in_flight: Option<(u64, u64)>,
+    monitor: crate::monitor::MonitorQueue,
     ended: Option<Result<(), String>>,
     connected: bool,
     normal_busy: Option<Id>,
@@ -255,25 +254,11 @@ impl Mailbox {
     }
     /// The consumer sees evictions as gaps in the producer's per-session sequence.
     pub fn monitor(&self, batch: c::MonitorUpdate) {
-        const QUEUED_BATCHES: usize = 8;
         let mut state = self.state();
         if state.lost {
             return;
         }
-        if state
-            .monitor
-            .back()
-            .is_some_and(|last| last.session != batch.session)
-        {
-            state.monitor.clear();
-        }
-        if state.monitor.len() == QUEUED_BATCHES
-            && let Some(evicted) = state.monitor.pop_front()
-            && let Some(next) = state.monitor.front_mut()
-        {
-            next.lost = next.lost.saturating_add(evicted.lost).saturating_add(1);
-        }
-        state.monitor.push_back(batch);
+        state.monitor.push(batch);
         drop(state);
         self.owner.wake();
     }
@@ -338,10 +323,7 @@ impl Mailbox {
         if let Some(reason) = s.ended.take() {
             return Poll::Ready(Update::Ended(reason));
         }
-        if s.monitor_in_flight.is_none()
-            && let Some(batch) = s.monitor.pop_front()
-        {
-            s.monitor_in_flight = Some((batch.session, batch.sequence));
+        if let Some(batch) = s.monitor.next() {
             return Poll::Ready(Update::Monitor(Arc::new(batch)));
         }
         Poll::Pending
@@ -386,8 +368,7 @@ impl Service {
     }
     pub fn monitor_credit(&self, credit: c::MonitorCredit) {
         let mut s = self.mail.state();
-        if s.monitor_in_flight == Some((credit.session, credit.sequence)) {
-            s.monitor_in_flight = None;
+        if s.monitor.credit(&credit) {
             drop(s);
             self.mail.owner.wake();
         }

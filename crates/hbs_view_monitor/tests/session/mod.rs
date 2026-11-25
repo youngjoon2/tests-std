@@ -1,0 +1,303 @@
+//! FX-SIMMON (FR judgment 97, FR-GAP-22): the monitor of a simulation run. The station's
+//! snapshot is published by hand, as the station holds a run's batches (`hbs_station`'s
+//! `RunMonitor`); the composition's facts of the run are given as the assembly gives them.
+use super::*;
+use gpui::{TestAppContext, VisualTestContext};
+use hbs_schema::{ClockName, Nanos, Origin, Source, TimeInterval};
+use hbs_station::monitor::{MonitorReading, MonitorShown, MonitorUpdate};
+use hbs_ui::debug_display::StripSample;
+
+const RUN: &str = "00000001";
+
+fn reading(
+    role: &str,
+    reading: &str,
+    field: &str,
+    value: EvidenceValue,
+    at: u64,
+) -> MonitorReading {
+    MonitorReading {
+        role: role.into(),
+        reading: reading.into(),
+        field: field.into(),
+        value: Some(value),
+        origin: Known::Known(Origin::Measured),
+        source: Known::Known(Source::Simulated),
+        clock: Known::Known(ClockName::Virtual),
+        interval: Some(TimeInterval {
+            earliest: Some(Nanos(at)),
+            latest: Nanos(at),
+        }),
+    }
+}
+
+/// Three batches of the run: two reads of the supply's level `current`, the console's line, and
+/// a line of the simulator's connection.
+fn run_batches() -> std::collections::VecDeque<Arc<MonitorUpdate>> {
+    let batch = |sequence, at, readings, console: Vec<String>| {
+        Arc::new(MonitorUpdate {
+            session: MonitorSession::Run(RUN.into()),
+            sequence,
+            at: Nanos(at),
+            clock: Known::Known(ClockName::Virtual),
+            readings,
+            device: None,
+            console,
+            issues: vec![],
+            lost: 0,
+        })
+    };
+    [
+        batch(
+            1,
+            100,
+            vec![reading(
+                "main",
+                "current",
+                "current",
+                EvidenceValue::Integer(2),
+                100,
+            )],
+            vec![],
+        ),
+        batch(
+            2,
+            300,
+            vec![reading(
+                "uart",
+                "line",
+                "text",
+                EvidenceValue::Text("READY".into()),
+                300,
+            )],
+            vec!["hbs-sim: a note".into()],
+        ),
+        batch(
+            3,
+            400,
+            vec![reading(
+                "main",
+                "current",
+                "current",
+                EvidenceValue::Integer(3),
+                400,
+            )],
+            vec![],
+        ),
+    ]
+    .into()
+}
+
+fn facts(generation: u64) -> RunFacts {
+    let role = |name: &str, id: &str| {
+        (
+            hbs_schema::Name::new(name).unwrap(),
+            hbs_schema::TypeId::parse(id).unwrap(),
+        )
+    };
+    RunFacts {
+        generation,
+        run: RUN.into(),
+        roles: Some(Arc::from([
+            role("main", "supply@1"),
+            role("uart", "console@1"),
+        ])),
+        state: Some((
+            hbs_schema::language::LocalizedText {
+                english: "Finished".into(),
+                korean: "끝남".into(),
+            },
+            Severity::Info,
+        )),
+    }
+}
+
+/// A station whose monitor shows the run of engine session 1, without a bench connection.
+fn station(cx: &mut TestAppContext) -> Entity<Station> {
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| {
+        let mut state = (*s.snapshot()).clone();
+        state.generation = 1;
+        state.run_monitor = Some(Arc::new(RunMonitor {
+            generation: 1,
+            run: RUN.into(),
+            monitor: Arc::new(MonitorSnapshot {
+                session: Some(MonitorSession::Run(RUN.into())),
+                batches: run_batches(),
+                ..Default::default()
+            }),
+        }));
+        state.monitor_shown = MonitorShown::Run;
+        hbs_station::fixtures::publish(s, state, cx);
+    });
+    station
+}
+
+fn panel<'c>(
+    cx: &'c mut TestAppContext,
+    station: &Entity<Station>,
+    facts: Option<RunFacts>,
+) -> (Entity<MonitorPanel>, &'c mut VisualTestContext) {
+    let station = station.clone();
+    let (panel, window) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = MonitorPanel::new(look, 0, cx);
+        p.bind(station, w, cx);
+        p.set_inputs(
+            Some(Arc::new(hbs_catalog::fixtures::std_snapshot())),
+            Some(std::path::Path::new("C:/example/records").into()),
+            w,
+            cx,
+        );
+        p.set_visible(true, w, cx);
+        p.set_run(facts, w, cx);
+        p
+    });
+    window.run_until_parked();
+    (panel, window)
+}
+
+fn row<'a>(rows: &'a [Row], start: &str) -> &'a Row {
+    rows.iter()
+        .find(|r| r.label.starts_with(start))
+        .unwrap_or_else(|| panic!("no row {start}: {rows:#?}"))
+}
+
+/// Goals 1 and 2: the run's values with the source `시뮬레이션` and the virtual clock, the level
+/// reading as a strip (its type is the plan's), the console's line and the simulator's line, and
+/// the head names the run with its state. The slips: a run's reading labelled as a bench
+/// driver's or with a verification level, a strip drawn without the type's declaration or none
+/// with it, a head that names no session or the bench, the run's state left out.
+#[gpui::test]
+fn a_runs_values_are_shown_with_their_source_clock_and_the_runs_head(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    let (rows, head) = window.update(|_, cx| {
+        let p = panel.read(cx);
+        (p.rows(), p.head().cloned())
+    });
+    assert_eq!(
+        head,
+        Some(MonitorHead {
+            text: "시뮬레이션 실행 00000001 · 끝남".into(),
+            severity: Severity::Info,
+        })
+    );
+    let current = row(
+        &rows,
+        "main.current.current · 3 · 측정 · 시뮬레이션 · 가상 시계",
+    );
+    assert!(!current.label.contains("검증 수준"), "{}", current.label);
+    assert!(current.label.contains("나이 0 ns (가상 시계 400 ns 기준)"));
+    assert_eq!(
+        current.strip.as_ref().unwrap().samples(),
+        &[StripSample::Level(2.), StripSample::Level(3.)]
+    );
+    let line = row(
+        &rows,
+        "uart.line.text · READY · 측정 · 시뮬레이션 · 가상 시계",
+    );
+    assert!(line.strip.is_none());
+    row(&rows, "콘솔 · 가상 시계 300 ns · hbs-sim: a note");
+    // The head is a status label: its icon and words.
+    window.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        window
+            .debug_bounds("status:info.svg:시뮬레이션 실행 00000001 · 끝남")
+            .is_some()
+    );
+}
+
+/// Goal 3 and acceptance 2: in a simulation session the manual controls are off with the one
+/// reason, in both languages, and a press of them sends nothing. The slips: the bench's reason
+/// (`연결 안 됨`) shown for a run, a control left on, the label in one language.
+#[gpui::test]
+fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    let form = window.update(|_, cx| panel.read(cx).manual_form().unwrap());
+    assert!(form.simulation);
+    let reason = "쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)";
+    assert_eq!(form.unavailable.as_deref(), Some(reason));
+    window.update(|w, cx| w.draw(cx).clear(cx));
+    for button in [
+        "monitor-read",
+        "monitor-verb",
+        "manual-send",
+        "manual-direct",
+    ] {
+        let selector: &'static str =
+            Box::leak(format!("{button}-unavailable:{reason}").into_boxed_str());
+        assert!(window.debug_bounds(selector).is_some(), "{selector}");
+    }
+    // A press of the manual session limit opens nothing.
+    let bounds = window
+        .debug_bounds("manual-direct-label")
+        .unwrap_or_else(|| panic!("the manual session limit button is drawn"));
+    window.simulate_click(bounds.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+    assert!(window.update(|_, cx| panel.read(cx).picker(MonitorPick::Device).is_none()));
+    let look = window.update(|_, cx| panel.read(cx).look.clone());
+    window.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx)));
+    window.run_until_parked();
+    let (form, head) = window.update(|_, cx| {
+        let p = panel.read(cx);
+        (p.manual_form().unwrap(), p.head().cloned())
+    });
+    assert_eq!(
+        form.unavailable.as_deref(),
+        Some("Unavailable (No manual operation in a simulation session)")
+    );
+    assert_eq!(
+        head.map(|h| h.text),
+        Some("Simulation run 00000001 · Finished".into())
+    );
+}
+
+/// The facts of another run (another engine session's) do not apply: the head names the run
+/// shown without a state, and no strip is drawn without that run's types. The slips: the newest
+/// run's state put on an older run's values, a strip from a plan that is not the run's.
+#[gpui::test]
+fn the_facts_of_another_run_do_not_apply(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(2)));
+    let (rows, head) = window.update(|_, cx| {
+        let p = panel.read(cx);
+        (p.rows(), p.head().cloned())
+    });
+    assert_eq!(
+        head.map(|h| h.text),
+        Some("시뮬레이션 실행 00000001".into())
+    );
+    assert!(row(&rows, "main.current.current").strip.is_none());
+}
+
+/// A bench connection's values keep their head: the connection's number. The slip: a head that
+/// calls a bench connection's values a run's, or none at all.
+#[gpui::test]
+fn a_bench_connections_values_are_headed_by_the_connection(cx: &mut TestAppContext) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| {
+        let mut state = (*s.snapshot()).clone();
+        state.bench.connection = Some(8);
+        state.bench.monitor = Arc::new(MonitorSnapshot {
+            session: Some(MonitorSession::Bench(8)),
+            ..Default::default()
+        });
+        hbs_station::fixtures::publish(s, state, cx);
+    });
+    let (panel, window) = panel(cx, &station, None);
+    let (head, form) = window.update(|_, cx| {
+        let p = panel.read(cx);
+        (p.head().cloned(), p.manual_form().unwrap())
+    });
+    assert_eq!(
+        head,
+        Some(MonitorHead {
+            text: "벤치 연결 8".into(),
+            severity: Severity::Info,
+        })
+    );
+    assert!(!form.simulation);
+}

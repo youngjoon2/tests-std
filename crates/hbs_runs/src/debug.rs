@@ -240,6 +240,8 @@ mod live_tests {
         });
         let mut view = RunView {
             id: RunId(1),
+            generation: 1,
+            engine_run: Some("example-run".into()),
             request,
             phase: Phase::Running,
             stops: crate::AcceptedStops::None,

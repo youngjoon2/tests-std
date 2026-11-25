@@ -329,6 +329,9 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
   - `BreakpointPrompt`: 셸의 `open_prompt`로 물음을 연다. 첫 물음 때 셸의 `PromptEvent`를 구독해 답을 `answer_remove_all`로 돌려준다(다른 물음의 답은 목록이 `false`로 넘긴다). 물음을 열지 못하면 `취소`로 답하고 알림 `쓸 수 없음(중단점 모두 지우기 확인 창을 열 수 없음)`을 낸다.
   - 거절의 알림은 실행 패널의 `RunPanelEvent::Notice`로 온다(49.33).
 - 시험: `tests/fx_brk/`(두 테스트 파일과 그룹 파일, gutter와 같은 상태, 키와 팔레트, 셸의 물음, 실제 엔진의 디버그 실행). 등록한 명령의 수는 `scenario::commands`가 센다(`+ 4`).
+- **FX-SIMMON · 목록에서 지운 중단점의 시험(FX-BRK 보고의 흔들림).** 앞의 시험 하나가 엔진의 답 전의 줄(`중단점 확인 대기`)과 답 뒤의 줄을 한 실제 엔진 실행에서 보았다. 목록의 줄은 배경 실행기에서 지어지고 엔진의 답이 빠르면 답 뒤의 줄이 답 전의 줄을 덮어 답 전의 줄을 볼 수 없었다(동작은 맞고 시험이 시간에 기댔다). 둘로 나눴다. 동작은 그대로다.
+  - `a_breakpoint_removed_in_the_list_is_gone_from_the_run`(실제 엔진): 목록에서 지운 중단점이 실행의 중단점에서 빠지고 실행이 거기서 서지 않는다. 기다림은 문서 서비스의 `LiveLineChanged` 사건이다.
+  - `a_breakpoint_removed_in_the_list_awaits_the_engines_answer`(재생 상대 `tests/fx_simmon/brk-replace.peer`): 상대가 `replace-breakpoints`의 답을 시험의 신호(`! event before`) 뒤로 미룬다. 신호 전에 앱의 일이 다 끝난 상태에서 줄이 `중단점 확인 대기`이고 gutter가 대기이며, 신호 뒤 새 토큰의 같은 멈춘 자리에서 줄과 gutter가 실행의 것으로 돌아온다.
 
 ## 49.12 파일 찾기의 목록 (계획 7.4의 14)
 
@@ -880,6 +883,15 @@ impl Models {
 - **원천을 섞지 않는다.** 실행이 시작되면 패널이 재생을 끝낸다(계약 58). 결과 보기의 기록 걷기가 같은 기록에서 움직이면(`register_run_events`의 관찰: 보인 기록이 같고 위치가 다름) 조립이 패널의 `end_replay`를 부른다. 그 뒤 위치는 기록의 것이다.
 - 새 화면 라벨(두 언어): `Plan replay opening`/`계획 재생을 여는 중`, `The plan replay position does not match the source`/`계획 재생 위치와 원문이 일치하지 않음`. 보기의 글 `Plan · Line {n}`/`계획 · 줄 {n}`, `Plan · Stale`/`계획 · 낡음`은 ux 3절의 위치 낱말과 신선도 낱말이다.
 - 시험: `tests/fx_replay/`. 예제의 `tests/boot.hbt`를 F10으로 열어 재생 표의 칸을 손으로 옮긴 차례로 걷고(그룹 파일로 들어가고 나옴, 계획 끝의 이유, Stop), 테스트 파일과 그룹 파일의 중단점에서 서고, 편집으로 낡아 이유와 함께 거절되고(영어 창), 결과 패널의 기록 걷기가 움직이면 재생이 끝나고, 재생 중 시작한 디버그 실행이 위치와 키를 가져가는 것(한도 있는 감독기 아래의 실제 엔진)을 본다. 열기를 거절하는 알림과 보기의 글의 두 언어는 `assembly_stage5.rs`의 단위 시험이 본다.
+
+### 시뮬레이션 실행의 모니터 (꾸러미 FX-SIMMON, FR 판정 97, FR-GAP-22)
+
+모니터 패널이 있는 창에서 조립이 시뮬레이션 실행의 값을 모니터에 잇는다. 값 자체는 station이 받는다(`hbs_station.md`의 같은 이름 절). 조립은 실행의 사실만 준다.
+
+- **구독.** 모니터 패널을 지을 때 `Runs::subscribe_run_monitors()`를 부른다. 그 뒤의 시뮬레이션 시작(실행과 디버그)이 실행의 모니터를 구독한다(`hbs_runs.md`).
+- **실행의 사실**(`assembly_stage5.rs`의 `monitor_run`). `RunsEvent::Changed`마다 현재 실행이 시뮬레이션이고 엔진의 실행 id를 받았으면 `MonitorPanel::set_run(RunFacts)`을 준다: 실행의 세대와 엔진 실행 id, 실행 상태 낱말과 심각도(도는 동안 `실행 중`, 끝나면 `RunOutcome::message_in`, 실행 패널과 같은 낱말), 그 실행 계획의 역할과 타입. 벤치 실행과 id 없는 실행(답 전, 거부된 시작)은 사실을 바꾸지 않는다: 끝난 시뮬레이션 실행의 사실은 다음 시뮬레이션 실행의 사실이 올 때까지 그 값과 함께 남는다.
+- **계획의 역할.** 실행 요청의 파일을 연 문서의 분석 계획에서 읽는다(`plan.roles()`). 그 문서의 첫 파일 다이제스트가 요청의 다이제스트와 같을 때만 쓴다(다르면 없음: 띠 없이 값만 보인다). 실행마다 한 번 읽고 `Runtime::monitor_roles`에 (세대, 실행 id)로 둔다. 새로 읽는 파일은 없다.
+- 시험: `tests/fx_simmon/mod.rs`(한도 있는 감독기 아래의 실제 엔진과 `hbs-sim.exe`). 예제 `tests/boot.hbt`에 손으로 쓴 스크립트를 두고 11줄에 F9, 디버그 시작. 멈춘 동안 모니터의 머리가 `시뮬레이션 실행 <id> · 실행 중`이고 행이 `main.setpoint.voltage · 12 V · 설정값 되읽기 · 시뮬레이션 · 가상 시계`(띠 12), `uart.line.text · BOOT OK · 측정 · 시뮬레이션 · 가상 시계`이며 `벤치 드라이버`가 없고, 수동 조작이 `시뮬레이션 세션에는 수동 조작이 없음`으로 꺼진다. F5로 끝낸 뒤 머리가 `… · 끝남`이고 값(`main.current.current · 0.25 A …`, 띠 0.25)이 남는다.
 
 ## 6단계 조립 (계약 49)
 

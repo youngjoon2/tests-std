@@ -65,9 +65,14 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                     }
                 }
             }
-            Some(Method::Stop | Method::Credit | Method::DebugControl | Method::DebugChanged) => {
-                targets.extend(member(params, "run"))
-            }
+            Some(
+                Method::Stop
+                | Method::Credit
+                | Method::DebugControl
+                | Method::DebugChanged
+                | Method::RunMonitorChanged
+                | Method::RunMonitorCredit,
+            ) => targets.extend(member(params, "run")),
             Some(Method::Progress) => {
                 targets.extend(member(params, "run"));
             }

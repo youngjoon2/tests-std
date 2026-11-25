@@ -348,6 +348,17 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `transcripts/adc_read.transcript` | `hbs-transcript 1` | 명령 프로세스의 손 대화록: 팩 다이제스트(`@HASH@`)로 인사, `command.run` 둘이 한 연결에서, 각각 `host.invoke`(쌍둥이 값)와 `host.wait` |
 | `transcripts/adc_stall.transcript` | 같다 | `command.run`을 받고 답하지 않는다(`! stall`): 실제 시간 한도 |
 
+### s9/sim_monitor (FX-SIMMON, FR 판정 97)
+
+시뮬레이션 실행의 모니터(`run.monitor`, `run.monitor_credit`, 시작의 `monitor`)의 손 기준이다. 모두 손으로 썼다. 엔진 쪽은 `hbs_cli`의 `tests/fx_simmon/`이 실제 `hbs.exe`와 `hbs-sim.exe`로 돌려 견주고, 클라이언트 쪽은 `hbs_engine_client`의 `tests/run_monitor/`가 재생 상대로 견주고, `hbs_wire`의 `tests/control/monitor.rs`가 복호하고 다시 쓴다. 벤치의 손 대화록 `fixtures/s5/control/`은 그대로다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `project/duts/board_m.dut.toml` | UTF-8, LF | std `supply` 역할 `main`(`feeds = "vbat"`)과 `console` 역할 `uart`, 모델 `board_m.sim.toml` |
+| `project/duts/board_m.sim.toml` | UTF-8, LF | 출력이 켜지고 9 V 이상이면 300 ms 뒤 `uart`에 `READY`, 250 mA를 끈다 |
+| `project/tests/monitor.hbt` | UTF-8, LF | 설정, 켜기와 `within 1 s expect uart.line contains "READY"`, 전류 판정, 정리의 끄기 |
+| `run-monitor.transcript` | `hbs-transcript 1` | 시작(`"monitor":true`, 다이제스트 자리 `a…`·`c…`·`b…`)과 답, 배치 다섯(설정값 되읽기 12 V·2 A, 줄 `READY` 300 ms, 전류 0.25 A, 끄기의 출력 `off`, 정리가 닫은 `uart`의 상태 `closed`)과 각 크레딧. 배치는 모두 `run.finished` 전에 온다. 끝(종료 코드 0), 마지막 크레딧, 끝내기 |
+
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
 정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.

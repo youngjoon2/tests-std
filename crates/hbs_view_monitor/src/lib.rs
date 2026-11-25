@@ -1,19 +1,45 @@
 //! Live observations and explicit manual requests for the selected generation.
 mod form;
 mod series;
-pub use form::{ManualFormFrame, MonitorPick, ScopeRequest, guard_effect};
+pub use form::{ManualFormFrame, MonitorPick, SIMULATION_SESSION, ScopeRequest, guard_effect};
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
     Window, div, prelude::*,
 };
 use hbs_catalog::{ReadingClass, RegistrySnapshot, TypeLookup};
 use hbs_station::{
-    BenchRequest, EvidenceKind, EvidenceValue, Known, Station, StationEvent,
-    monitor::MonitorSnapshot,
+    BenchRequest, EvidenceKind, EvidenceValue, Known, Severity, Station, StationEvent,
+    monitor::{MonitorSession, MonitorSnapshot, RunMonitor, ShownMonitor},
 };
 use hbs_ui::{UiAppearance, debug_display::StripChart, list::VirtualList};
 pub use series::Row;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+/// What the composition knows of a simulation run whose values the monitor may show
+/// (FX-SIMMON): which run it is, the roles its plan binds, and its state in the run's words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunFacts {
+    /// The engine session (the station's generation) and the run's id: the run monitor they
+    /// name is this run's.
+    pub generation: u64,
+    pub run: Arc<str>,
+    /// The roles of the run's plan with the type each binds: the monitor draws a strip for a
+    /// reading its type declares a level. `None` when no plan of the run's own bytes is known:
+    /// the values are shown without strips.
+    pub roles: Option<Arc<[(hbs_schema::Name, hbs_schema::TypeId)]>>,
+    /// The run's state in the fixed words of the run state axis (`실행 중`, `정지 요청됨`, and
+    /// at its end `끝남`, `정지 완료`, …, ux 3) with the severity of its icon. `None` while the
+    /// composition knows none.
+    pub state: Option<(hbs_schema::language::LocalizedText, Severity)>,
+}
+
+/// The monitor's head (FX-SIMMON): whose values it shows, a bench connection or a simulation
+/// run with its state, and the severity of its icon.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorHead {
+    pub text: SharedString,
+    pub severity: Severity,
+}
 
 pub struct MonitorPanel {
     list: Entity<VirtualList>,
@@ -32,6 +58,9 @@ pub struct MonitorPanel {
     out: Option<Arc<std::path::Path>>,
     subscription: Option<Subscription>,
     authority: Option<Arc<hbs_station::StationSnapshot>>,
+    /// The simulation run the composition last told of ([`MonitorPanel::set_run`]).
+    run: Option<RunFacts>,
+    head: Option<MonitorHead>,
 }
 impl MonitorPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
@@ -95,7 +124,30 @@ impl MonitorPanel {
             out: None,
             subscription: None,
             authority: None,
+            run: None,
+            head: None,
         }
+    }
+    /// What the composition knows of the simulation run it last started (FX-SIMMON): the
+    /// monitor of that run draws strips from its plan's role types and names its state in its
+    /// head. Facts of another run do not apply to the run monitor shown.
+    pub fn set_run(&mut self, facts: Option<RunFacts>, w: &mut Window, cx: &mut Context<Self>) {
+        if self.run == facts {
+            return;
+        }
+        self.run = facts;
+        self.authority = None;
+        self.station_changed(w, cx);
+    }
+    /// The head as made last: whose values the monitor shows. `None` while it shows none.
+    pub fn head(&self) -> Option<&MonitorHead> {
+        self.head.as_ref()
+    }
+    /// The facts the composition gave of the run `shown`, when they are that run's.
+    fn facts_of(&self, shown: &RunMonitor) -> Option<&RunFacts> {
+        self.run
+            .as_ref()
+            .filter(|f| f.generation == shown.generation && f.run == shown.run)
     }
     pub fn bind(&mut self, station: Entity<Station>, w: &mut Window, cx: &mut Context<Self>) {
         let mut previous = self.look.read(cx).snapshot().language;
@@ -163,8 +215,17 @@ impl MonitorPanel {
             if old.generation != state.generation {
                 return false;
             }
+            // Whose values are shown (FX-SIMMON): the session and, for a run, which run.
+            let same_session = match (old.monitor(), state.monitor()) {
+                (ShownMonitor::Run(a), ShownMonitor::Run(b)) => {
+                    a.generation == b.generation && a.run == b.run
+                }
+                (ShownMonitor::Bench(_), ShownMonitor::Bench(_)) => true,
+                _ => false,
+            };
             let old = &old.bench;
-            old.connection == bench.connection
+            same_session
+                && old.connection == bench.connection
                 && old.pending == bench.pending
                 && match (&old.error, &bench.error) {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -185,11 +246,21 @@ impl MonitorPanel {
                     _ => false,
                 }
         });
+        let shown = state.monitor();
         let mut changed = false;
         if !same {
-            let levels = match (&bench.observation, &self.registry) {
-                (Some(report), Some(registry)) => reading_levels(lang, report, &registry.registry),
-                _ => series::Levels::new(),
+            let levels = match (shown, &self.registry) {
+                (ShownMonitor::Bench(_), Some(registry)) => bench
+                    .observation
+                    .as_ref()
+                    .map(|report| reading_levels(lang, report, &registry.registry))
+                    .unwrap_or_default(),
+                (ShownMonitor::Run(run), Some(registry)) => self
+                    .facts_of(run)
+                    .and_then(|f| f.roles.as_deref())
+                    .map(|roles| run_levels(roles, &registry.registry))
+                    .unwrap_or_default(),
+                (_, None) => series::Levels::new(),
             };
             changed = *self.levels != levels;
             if changed {
@@ -197,8 +268,10 @@ impl MonitorPanel {
             }
             self.rebuild_form(w, cx);
         }
-        if changed || !Arc::ptr_eq(&bench.monitor, &self.snapshot) {
-            self.set_snapshot_inner(bench.monitor.clone(), cx);
+        self.head = head(lang, shown, |run| self.facts_of(run));
+        let monitor = shown.snapshot().clone();
+        if changed || !Arc::ptr_eq(&monitor, &self.snapshot) {
+            self.set_snapshot_inner(monitor, cx);
         }
         if let Some(id) = bench.connection
             && self.attempted != Some(id)
@@ -255,6 +328,7 @@ impl MonitorPanel {
                 if v.look.read(cx).snapshot().language != lang
                     || !Arc::ptr_eq(&snapshot, &v.snapshot)
                     || !Arc::ptr_eq(&levels, &v.levels)
+                    || generation != v.authority.as_ref().map(|s| s.generation)
                 {
                     v.set_snapshot_inner(v.snapshot.clone(), cx);
                 }
@@ -277,11 +351,24 @@ impl Focusable for MonitorPanel {
 }
 impl Render for MonitorPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The head is a status: icon and words (ux.md 3).
+        let head = self.head.as_ref().and_then(|head| {
+            let (icon, tone) = match head.severity {
+                Severity::Info => (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info),
+                Severity::Success => (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success),
+                Severity::Warning => (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning),
+                Severity::Error => (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error),
+            };
+            hbs_ui::StatusLabel::new(head.text.clone(), icon, tone, self.look.clone())
+                .ok()
+                .map(IntoElement::into_any_element)
+        });
         div()
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
+            .children(head)
             .children(self.controls(cx))
             .children(self.message.clone())
             .child(div().min_h_0().flex_1().child(self.list.clone()))
@@ -351,9 +438,71 @@ fn reading_levels(
     levels
 }
 
+/// The level readings of a simulation run's roles (FX-SIMMON): each role's type, by the exact
+/// version its plan binds, declares which of its readings are levels. The run's values have no
+/// verification level (their source is the simulation).
+fn run_levels(
+    roles: &[(hbs_schema::Name, hbs_schema::TypeId)],
+    registry: &hbs_catalog::Registry,
+) -> series::Levels {
+    let mut levels = series::Levels::new();
+    for (role, id) in roles {
+        let Some(t) = registry.type_by_id(id) else {
+            continue;
+        };
+        for r in &t.readings {
+            levels.insert(
+                (role.as_str().into(), r.name.as_str().into()),
+                series::ReadingInfo {
+                    level: r.class == ReadingClass::Level,
+                    verification: String::new(),
+                },
+            );
+        }
+    }
+    levels
+}
+
+/// The head of the values `shown` (FX-SIMMON): `벤치 연결 <n>` for a bench connection's;
+/// `시뮬레이션 실행 <run>` for a run's, with its state in the run's words when the composition
+/// gave that run's facts. No head while no session sent values.
+fn head<'a>(
+    lang: hbs_ui::UiLanguage,
+    shown: ShownMonitor<'a>,
+    facts: impl FnOnce(&'a RunMonitor) -> Option<&'a RunFacts>,
+) -> Option<MonitorHead> {
+    match shown {
+        ShownMonitor::Bench(monitor) => match monitor.session.as_ref()? {
+            MonitorSession::Bench(n) => Some(MonitorHead {
+                text: hbs_ui::ui_format!(lang, "Bench connection {n}", "벤치 연결 {n}").into(),
+                severity: Severity::Info,
+            }),
+            MonitorSession::Run(_) => None,
+        },
+        ShownMonitor::Run(run) => {
+            let stage = hbs_schema::language::StatusWord::SimulationRun.label_with(lang.labels());
+            let mut text = format!("{stage} {}", run.run);
+            let mut severity = Severity::Info;
+            if let Some((words, level)) = facts(run).and_then(|f| f.state.as_ref()) {
+                text.push_str(" · ");
+                text.push_str(words.text(schema_language(lang)));
+                severity = *level;
+            }
+            Some(MonitorHead {
+                text: text.into(),
+                severity,
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/levels/verification.rs"]
 mod verification_tests;
+
+#[cfg(test)]
+#[path = "../tests/session/mod.rs"]
+mod session_tests;
 
 /// The language of the station's texts for the panel's language.
 pub(crate) fn schema_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {

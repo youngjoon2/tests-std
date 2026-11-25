@@ -44,6 +44,11 @@ pub struct Start {
     pub target: Known<Target>,
     pub selection: Selection,
     pub output_parent: String,
+    /// The client's subscription to the run's monitor (FX-SIMMON, member `monitor` after
+    /// `output_parent`): `Some(true)` asks the engine to send `run.monitor` batches of this
+    /// simulation run. Absent, the start's bytes are those of before and nothing is sent. Only a
+    /// simulated start carries it: a bench run's evidence is its connection's (`bench.observe`).
+    pub monitor: Option<bool>,
 }
 
 /// A folder exists. This says nothing about preflight, execution or the result.

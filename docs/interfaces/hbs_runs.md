@@ -18,6 +18,12 @@
 - 없으면(`digest_mismatch`, `busy`, 앞 판의 엔진) 영어 창은 자기 글뿐이다. 엔진의 한국어 `message`를 영어 창에 붙이지 않는다. 한국어 창은 지금처럼 ` · 엔진 원문 · <message>`다. `message`는 엔진이 쓴 한국어 글이다.
 - 시험: `tests/runs/refusal_words.rs`.
 
+### FX-SIMMON · 실행의 이름과 모니터 구독 (판정 97)
+
+- `RunView`에 두 필드를 더했다: `generation: u64`(실행을 시작한 Station 세대)와 `engine_run: Option<Arc<str>>`(시작 답 `Started`가 준 엔진의 실행 id, 답 전과 거부된 시작에는 없음). 조립이 그 둘로 모니터가 보이는 실행 모니터가 이 실행의 것인지 가린다(`hbs_station`의 `RunMonitor`의 세대와 id). `RunId`는 여전히 앱 안의 핸들이다.
+- `Runs::subscribe_run_monitors()`: 그 뒤의 시뮬레이션 시작은 실행의 모니터를 구독한다(`StartRequest::monitor = Some(true)`, `hbs_wire.md`의 「FX-SIMMON · 시뮬레이션 실행의 모니터」). 모니터를 보이는 조립이 한 번 부른다. 부르지 않으면 시작의 바이트는 앞과 같다(N 차선의 손 대화록과 견주는 이 크레이트의 시험이 그대로다). 벤치 실행은 구독하지 않는다(그 증거는 연결의 모니터다). 모니터의 배치(`ClientEvent::Monitor`)는 실행의 진행이 아니라 `receive`가 받지 않는다.
+- 시험: `src/control.rs`의 `file_single_test_and_tag_send_the_saved_paths_and_unchanged_digests`(구독은 시뮬레이션 시작에만, 그 밖의 바이트는 같음).
+
 ## 원천과 증거
 
 끝 알림이 준 폴더와 `open_record(folder,cx)`는 같은 읽기를 사용한다. 기록의 머리와 `RecordFold`로 접은 `RunResult`가 결과다. `RunResults`는 이를 머리·접기·판정 줄·첨부·입력으로 나누어 읽게 한다. 기록에 거부가 있으면 `refusal()`이 단계와 진단을 포함한 원래 사건을 준다. 머리가 준 대상, 장비 역할의 원천·드라이버·검증 수준을 표시한다. `RecordedVerdict`에는 원래 줄 번호, 호스트가 찍은 원천과 `VerdictEvent`의 값·단위·출처·구간·시계·표본 수·최장 간격·미평가 이유가 남는다. G3의 읽기는 기록 줄을 접을 때 머리·거부·판정·첨부의 필요한 원문 정보를 함께 모은다. 전송의 끝남만으로 통과를 만들지 않는다. 마지막 완전한 줄 뒤에 tail 사건이 없으면 미완이다. LF가 없는 마지막 바이트가 있으면 접기 결과를 발행하지 않고 `ResultsError::MissingLf`에 파일 경로·1부터 센 줄 번호·원문 바이트를 함께 보존한다. 상태 글은 줄 번호와 바이트 수를 보인다. 첨부의 LF 없는 끝줄도 문자 인코딩과 관계없이 원문 바이트와 이 짧은 이유를 함께 보존한다. LF 포함 4 MiB를 넘으면 `ResultsError::LineTooLong`에 파일 경로·줄 번호·한도를 남긴다. 판정 없음·미평가·판정 불가·건너뜀은 각 값으로 남는다. 파일 범위 setup·teardown의 판정과 호출은 `FileResult.setup/teardown`에 있고 채널별 끝 상태는 `RunResult.end_states`에 있다. `end_states()`는 각 원래 줄의 번호, 원천과 `EndStateEvent`의 역할·채널·상태·선택 이유(종류와 글)를 보존한다. 이유가 비었으면 그 사실을 보인다.

@@ -349,7 +349,7 @@ mod tests {
     use hbs_station::monitor::MonitorUpdate;
     fn batch(seq: u64, at: u64, clock: ClockName, value: i128) -> Arc<MonitorUpdate> {
         Arc::new(MonitorUpdate {
-            session: 2,
+            session: hbs_station::monitor::MonitorSession::Bench(2),
             sequence: seq,
             clock: Known::Known(ClockName::Engine),
             at: Nanos(at),
@@ -382,7 +382,7 @@ mod tests {
             },
         )]);
         let mut snap = MonitorSnapshot {
-            session: Some(2),
+            session: Some(hbs_station::monitor::MonitorSession::Bench(2)),
             missing_batches: 1,
             ..Default::default()
         };

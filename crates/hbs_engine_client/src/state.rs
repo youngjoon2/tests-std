@@ -32,6 +32,9 @@ pub(crate) struct State {
     pub(crate) active: Option<Started>,
     pub(crate) debug: bool,
     pub(crate) debug_token: Option<u64>,
+    /// The active run's start asked for its monitor (FX-SIMMON): its `run.monitor` batches are
+    /// expected until its `run.finished`.
+    pub(crate) monitored: bool,
     pub(crate) transition: Option<Transition>,
     pub(crate) end: Option<EngineEnd>,
     end_sender: Option<oneshot::Sender<EngineEnd>>,
@@ -55,6 +58,7 @@ impl Session {
                 active: None,
                 debug: false,
                 debug_token: None,
+                monitored: false,
                 transition: None,
                 end: None,
                 end_sender: Some(sender),

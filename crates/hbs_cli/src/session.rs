@@ -938,6 +938,30 @@ enum Driven {
     Effect(Box<Effect>),
 }
 
+/// The error stream the link writes the simulator's connection to while the engine runs: its
+/// stderr as received, its `log` lines and the link's notes of them go to the host's error
+/// stream as before and, when the run's start asked for its monitor, to the monitor's console
+/// (FX-SIMMON): the lines a bench driver's connection gives a bench monitor. The host's own
+/// lines do not pass here.
+struct Lines<'w, 'b> {
+    err: &'w mut (dyn Write + 'b),
+    bridge: Option<&'w crate::run_bridge::RunBridge>,
+    now: Nanos,
+    clock: ClockName,
+}
+impl Write for Lines<'_, '_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let written = self.err.write(bytes)?;
+        if let Some(bridge) = self.bridge {
+            bridge.monitored_lines(&bytes[..written], self.now, self.clock);
+        }
+        Ok(written)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.err.flush()
+    }
+}
+
 impl Drive<'_, '_, '_> {
     /// Feeds the engine until it finishes.
     fn run(&mut self, opened: Vec<OpenedRole>) -> Result<(RunEnd, Option<Failure>), Stop> {
@@ -1056,9 +1080,13 @@ impl Drive<'_, '_, '_> {
                     if let std::task::Poll::Ready(wake) = self.commands.poll(cx) {
                         return std::task::Poll::Ready(Idle::Command(Box::new(wake)));
                     }
-                    self.link
-                        .poll_idle(self.host.err, end, cx)
-                        .map(Idle::Device)
+                    let mut lines = Lines {
+                        err: &mut *self.host.err,
+                        bridge: self.host.bridge.as_deref(),
+                        now: self.now,
+                        clock: self.clock,
+                    };
+                    self.link.poll_idle(&mut lines, end, cx).map(Idle::Device)
                 });
                 match due {
                     None => futures::executor::block_on(next),
@@ -1182,8 +1210,14 @@ impl Drive<'_, '_, '_> {
                         ),
                         error,
                     })?;
-                    if let Err(error) = self.host.append(&body) {
-                        self.record_failure = Some(self.host.record_failure(error));
+                    match self.host.append(&body) {
+                        Err(error) => self.record_failure = Some(self.host.record_failure(error)),
+                        // The run's monitor projects what the record accepted (FX-SIMMON).
+                        Ok(()) => {
+                            if let Some(bridge) = &self.host.bridge {
+                                bridge.monitored(&body, self.now, self.clock);
+                            }
+                        }
                     }
                 }
                 Effect::Capture { handle, body } => {
@@ -1508,10 +1542,16 @@ impl Drive<'_, '_, '_> {
                         .as_ref()
                         .map_or(std::task::Poll::Pending, |bridge| bridge.poll_signal(cx))
                 });
+                let mut lines = Lines {
+                    err: &mut *self.host.err,
+                    bridge: self.host.bridge.as_deref(),
+                    now: self.now,
+                    clock: self.clock,
+                };
                 let interrupted =
                     match self
                         .link
-                        .next_or(&mut exchange, self.host.err, &mut signal, wait)
+                        .next_or(&mut exchange, &mut lines, &mut signal, wait)
                     {
                         Ok(Some(next)) => Some(next),
                         Err(signal) => {
@@ -1553,7 +1593,13 @@ impl Drive<'_, '_, '_> {
                 };
                 next
             } else {
-                self.link.next(&mut exchange, self.host.err)
+                let mut lines = Lines {
+                    err: &mut *self.host.err,
+                    bridge: self.host.bridge.as_deref(),
+                    now: self.now,
+                    clock: self.clock,
+                };
+                self.link.next(&mut exchange, &mut lines)
             };
             match next {
                 Next::Answer(answer) => {

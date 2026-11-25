@@ -119,8 +119,10 @@ impl Client {
                         let update = c::MonitorUpdate::decode(message.field("params").unwrap())
                             .unwrap()
                             .value;
-                        if self.credit_monitor {
-                            self.monitor_credit(update.session, update.sequence);
+                        if self.credit_monitor
+                            && let c::MonitorSession::Bench(session) = update.session
+                        {
+                            self.monitor_credit(session, update.sequence);
                         }
                         self.monitor.push(update);
                     }
@@ -440,6 +442,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
             tags: vec![],
         },
         output_parent: req.run.out.to_str().unwrap().into(),
+        monitor: None,
     };
     let mut previous_generation = start.clone();
     previous_generation.bench_session = Some(id.session + 1);

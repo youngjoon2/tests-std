@@ -53,6 +53,30 @@ pub fn guard_effect(declared: EffectClass, product_type: bool) -> EffectClass;  
 
 시험: `tests/form/names.rs`(이름과 등급), `tests/form/pickers.rs`(창 없는 패널: 칸마다의 목록, 효과 등급 줄, 목록에 없는 이름의 거부, 키보드로 고르기, 직접 선택), `crates/hbstudio/tests/fx_mon`(조립: std 팩의 레지스트리에서 역할과 동사를 키보드로 고르고, 보내기 전에 `energize`를 보고, 보낸다).
 
+### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97, FR-GAP-22)
+
+모니터는 station이 보이는 세션(`StationSnapshot::monitor()`, `hbs_station.md`의 같은 이름 절)의 값을 보인다: 벤치 연결의 것, 또는 시뮬레이션 실행의 것. 행과 띠, 나이, 유실 줄은 앞과 같은 코드가 짓는다. 실행의 값에는 원천 `시뮬레이션`과 그 값의 시계(가상)가 붙고 검증 수준은 붙지 않는다(벤치 드라이버의 값에만 붙는다).
+
+```rust
+pub struct RunFacts { pub generation: u64, pub run: Arc<str>,
+    pub roles: Option<Arc<[(Name, TypeId)]>>, pub state: Option<(LocalizedText, Severity)> }
+pub struct MonitorHead { pub text: SharedString, pub severity: Severity }
+impl MonitorPanel {
+    pub fn set_run(&mut self, facts: Option<RunFacts>, w: &mut Window, cx: &mut Context<Self>);   // 새것
+    pub fn head(&self) -> Option<&MonitorHead>;                                                   // 새것
+}
+pub const SIMULATION_SESSION: UiPhrase;                                                          // 새것
+// ManualFormFrame::simulation: bool (새 필드)
+```
+
+- **머리.** 목록 위의 상태 라벨이 지금 보이는 값이 누구의 것인지 말한다. 벤치 연결은 `벤치 연결 <세대>` / `Bench connection <n>`, 시뮬레이션 실행은 `시뮬레이션 실행 <실행 id>` / `Simulation run <id>`(단계 낱말 `시뮬레이션 실행`)이고, 조립이 그 실행의 사실을 주었으면 ` · <실행 상태 낱말>`을 붙인다: 도는 동안 `실행 중`, 끝나면 `hbs_runs`의 끝 낱말(`끝남`, `정지 완료`, `끝남 · 제어 상실 · <철자>`, …, `RunOutcome::message_in`). 아이콘은 그 낱말의 심각도다(실행 패널과 같다: 끝남·실행 중 `Info`, 정지 요청됨·정지 완료·결과 불명 `Warning`, 엔진 종료·제어 오류·시작 거부·제어 상실 `Error`). 아무 세션도 값을 보내지 않았으면 머리가 없다.
+- **실행의 사실.** 조립이 현재 시뮬레이션 실행의 사실을 준다(`set_run`): 엔진 세션과 실행 id, 그 실행 계획의 역할과 타입, 실행 상태 낱말. 보이는 실행 모니터와 세대·id가 같을 때만 쓴다. 다른 실행의 사실은 쓰지 않는다(머리는 실행 id뿐, 띠 없음).
+- **띠.** 실행의 레벨 읽기는 그 실행 계획이 역할에 묶은 타입(정확한 판, `Registry::type_by_id`)이 레벨로 선언한 읽기다. 계획을 모르면 값은 보이고 띠는 없다. 세션이 바뀌면 행을 비우고 새로 지으므로 두 세션의 값이 한 띠에 이어지지 않는다.
+- **끝난 뒤.** 실행이 끝나도, 그 엔진 세션이 끝나도 그 값과 머리가 남는다. 다른 세션의 첫 배치가 오면 그 세션으로 바뀐다.
+- **수동 조작.** 보이는 값이 실행의 것이고 벤치가 연결되어 있지 않으면 수동 조작의 컨트롤([읽기], [동사], [수동 요청], [수동 세션 한계 입력])이 이유와 함께 꺼진다: `쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)` / `Unavailable (No manual operation in a simulation session)`. 꺼진 단추의 툴팁과 폼의 `쓸 수 없음` 줄이 그 글이고 누름은 아무것도 하지 않는다. 시뮬레이션의 수동 조작은 열린 결정이다(S5-OD-10). 벤치가 연결되면 벤치의 규칙이 그대로다.
+- **화면 라벨(두 언어).** `벤치 연결 <n>` / `Bench connection <n>`, `시뮬레이션 세션에는 수동 조작이 없음` / `No manual operation in a simulation session`. 상태 낱말은 고정 어휘(`시뮬레이션 실행`, 실행 상태 축)뿐이다.
+- **시험.** `tests/session/mod.rs`(창 없는 패널): 실행의 값의 원천·시계·나이, 계획 타입의 띠, 콘솔 줄, 머리의 실행과 상태와 아이콘, 꺼진 컨트롤의 이유(두 언어, 누름이 여는 것 없음), 다른 실행의 사실은 쓰지 않음, 벤치 연결의 머리. 조립의 시험은 `crates/hbstudio/tests/fx_simmon`.
+
 ### 화면 언어 (S7-LANG3)
 
 수동 조작 폼의 거절 이유(`StationError::reason_in`), 벤치 상태(`BenchSnapshot::status_in`), 벤치 오류(`BenchFault::description_in`), 요청 거절(`StationError::message_in`)은 화면 언어로 보인다.

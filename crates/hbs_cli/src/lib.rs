@@ -42,6 +42,7 @@ pub use machine::{
 };
 #[cfg(test)]
 mod loader_cases;
+mod monitor;
 mod output;
 mod packs;
 #[cfg(test)]
