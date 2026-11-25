@@ -850,9 +850,53 @@ impl Models {
 
 벤치 패널·벤치 문서와 설정 흐름, DUT 프로필 쪽과 환영 쪽을 기존 작업공간 모델에 연결한다. 실제 연결·무장의 수명은 같은 Station에 묶인다.
 
+### 49.22.1 새 프로젝트 (꾸러미 FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
+
+- **여는 길.** 환영 쪽의 `새 프로젝트`(`WelcomeAction::NewProject`, `hbs_view_welcome.md` 38.4.1)를 받으면 조립(`assembly_welcome.rs`)이 예제 열기처럼 먼저 벤치 연결과 실행을 본다(`쓸 수 없음(벤치 연결 또는 실행 중)` 알림). 그다음 시스템 폴더 창(`새 프로젝트를 만들 폴더 선택` / `Choose the folder to make the new project in`, 창의 언어)을 띄우고, 고른 폴더로 주 창에 대화상자 `hbstudio.new_project`를 연다: `hbs_view_dut::NewProjectWizard`(`hbs_view_dut.md` 38.3.1)이고 레지스트리 공급은 창의 것이다. 고르지 않고 닫으면 아무 일도 없다. 레지스트리 공급이 없으면 `쓸 수 없음(레지스트리 없음)`이다.
+- **만든 뒤.** 마법사의 `Created`에 대화상자를 닫고 곧바로 연다: `open_folder(프로젝트 폴더)`, 작업공간 문맥을 그 DUT 프로필과 대상 시뮬레이션으로(`WorkspaceContext::set(프로필, 벤치 없음, Simulation)`), 시작 테스트를 탭으로(`open_document`). 예제를 여는 길과 같다. 쓰는 사이에 벤치가 연결되었거나 실행이 시작되었으면 프로젝트는 남고 열지 않으며 경고 알림 `프로젝트를 {폴더}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)` / `Project created at {folder} and not opened: Unavailable (bench connected or run in progress)`이다. `Cancel`에는 대화상자만 닫는다.
+- **실행.** 연 프로젝트의 시작 테스트는 앱의 시뮬레이션 실행(F4의 실행 설정, `hbs_view_run`)으로 돈다. 따로 짓는 길은 없다.
+- **팔레트(수정 회차 1, F1).** 명령 `hbstudio.project.new_project`(`Project: New project` / `프로젝트: 새 프로젝트`)가 환영 쪽 단추와 같은 길로 마법사를 연다(`welcome_action(WelcomeAction::NewProject)`: 같은 확인, 같은 폴더 창, 같은 대화상자). 그래서 환영 쪽을 닫았거나 프로젝트를 연 뒤에도 닿는다.
+  - 표는 조립 자신의 것이고 `assembly_commands.rs`의 `newprj` 모듈에 있다(`lib.rs`가 범위 밖이라 FX-RES의 표처럼 내보내지 않는다). 등록 차례는 FX-PRJ의 명령 다음이다.
+  - id는 그 표에 한 번 적힌다(FX-CLEAN의 규칙). 팔레트의 가용성 검사(`assembly_register.rs`)가 표의 상수를 부른다.
+  - 가용성: 벤치가 연결되었거나 끝나지 않은 실행이 있으면 `쓸 수 없음(벤치 연결 또는 실행 중)`으로 꺼진다. 환영 쪽 단추가 꺼진 모양으로 그려지는 이유와 같다. 그 밖에는 늘 켜진다.
+  - 팔레트의 줄 수 시험(`tests/scenario/commands.rs`)이 이 명령 하나를 센다(`+ 1`).
+- 시험: `tests/fx_newprj`의 다음 시험이다.
+  - `a_new_project_is_written_opened_checked_and_run_in_simulation`: 빈 폴더, 한 타입의 역할 둘, 한계 하나, [만들기]. 손 기준과 바이트로 같은 파일, 열린 프로젝트, 실제 `hbs.exe check`의 종료 0, 앱의 시뮬레이션 실행의 판정 줄 둘을 본다.
+  - `steps::each_step_refuses_what_the_declarations_do_not_hold_and_writes_nothing`
+  - `steps::under_a_bench_connection_the_new_project_is_not_opened`
+  - `palette::the_palettes_new_project_opens_the_wizard_and_is_off_while_a_bench_is_connected`
+  - `palette::the_new_project_commands_id_is_written_once`
+
 ## 5단계 · 디버그와 패널
 
 셸이 모니터와 팩 관리자에 기존 창의 station·workspace 상태를 주고, 실행/기록·소스 보기와 공통 선택을 연결한다. 실제 장비나 외부 프로그램에 직접 접속하는 뷰는 없다.
+
+### 계획 재생 (꾸러미 FX-REPLAY, 판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09)
+
+실행도 기록 걷기도 없을 때 디버그 키가 테스트 파일의 계획 재생을 열고 걷는다(설계 8장, DEB-6, ux 7절). 재생은 실행·디버그 패널이 지닌다(계약 58의 FX-REPLAY 절). 자리와 답은 `hbs_debug`의 것이다(계약 54).
+
+- **키의 차례**(`assembly_stage5.rs`의 `walker`, 지시의 판단 3). 디버그 명령 다섯(F5 계속, F6 일시 정지, F10, F11, Shift+F11)이 걷는 것은 이 차례로 정한다. 팔레트의 가용성과 키·명령의 동작이 같은 차례다.
+  1. 진행 중인 실행(현재 실행이 끝나지 않음): 그 실행의 디버그 조작(전과 같다, 계약 54의 실행 중 표). 결과 패널에 포커스가 있어도 실행이 먼저다.
+  2. 결과 패널에 포커스가 있으면 그 기록 걷기(전과 같다: 위치가 없거나 기록 끝이면 `쓸 수 없음(진행할 기록 위치 없음)`).
+  3. 패널이 계획 재생을 지니면 그 재생(재생 표의 칸: 켜짐, 또는 재생의 이유 `계획 끝`, `낡음`, `진행 중인 실행 없음` 따위).
+  4. 활성 탭이 `.hbt` 문서이면 그 문서의 새 계획 재생. 첫 키는 재생을 열고 첫 자리에 세운다(그 키의 조작은 하지 않는다). 일시 정지는 재생에 할 일이 없어 이 경우 켜지지 않는다.
+  5. 그 밖은 지금처럼 `쓸 수 없음(현재 디버그 위치에서 쓸 수 없음)`이다.
+  - 정지(Shift+F5, `shell.run.stop`)는 실행 패널의 정지다: 진행 중인 실행이 없고 재생이 있으면 재생의 Stop이다(계약 58).
+- **재생 열기**(`open_plan_replay`). 엔진을 띄우지 않는다. 계획은 작업공간이 그 문서에 이미 지은 분석의 계획이다(문제 패널과 다이어그램이 쓰는 것). 열지 못하면 `계획 재생: 쓸 수 없음(<이유>)` / `Plan replay: Unavailable (<reason>)` 알림이다.
+  - 분석이 아직 없으면 `찾는 중`, 실행 입력이 없으면 실행 설정과 같은 이유(`run_inputs_reason`: 저장 안 된 파일, DUT 프로필 없음 따위), 분석이 지금 것이 아니면 `문서 또는 분석 판이 바뀜`, 계획이 없거나 실행할 수 없으면 `실행 가능한 계획 없음`, 앞의 열기가 아직 진행 중이면 `계획 재생을 여는 중`이다.
+  - 고르는 테스트는 그 문서의 디버그 범위다(`Documents::debug_scope`, 실행 설정이 마지막에 고른 것. 없으면 파일 전체). gutter와 중단점 목록이 같은 범위로 중단점을 푼다.
+  - 중단점은 디버그 실행이 엔진에 보내는 것과 같다: `BreakpointBasis { analysis, saved, selection }`의 `capture`와 `resolve`가 그 문서와 계획 파일인 열린 문서의 중단점을 머리 줄과 함께 풀고, 정리 줄을 뺀 노드(`steps`)를 준다. 재생은 그 노드로 연다(`Replay::start_at_nodes`, 계약 54의 4.4절).
+  - 재생의 바탕은 계획 파일인 열린 문서(그 문서는 0번, 가져온 파일은 `RunInputs::script_paths`의 자리)와 그 판이다.
+  - 계획을 실행할 수 있게 하고, 고른 테스트를 정하고, 재생의 색인을 짓는 일은 배경 실행기에서 한다. 그 뒤 패널의 `start_replay`가 재생을 받는다.
+- **드러내기와 표시**(`assembly_live_line.rs`의 `plan_replay_changed`). 패널의 `ReplayChanged`마다 재생의 자리를 실행 중 위치처럼 드러낸다.
+  - 자리의 파일(그 다이제스트를 가진 실행 입력 하나)을 문서 서비스에 열고, 문서의 바이트가 그 자리의 바이트일 때만(`live_source_row`, 배경 실행기) 그 줄을 찾는다. 아니면 알림 `계획 재생 위치와 원문이 일치하지 않음` / `The plan replay position does not match the source`이다.
+  - 그 탭을 앞으로 내되 보던 하위 보기(원문, 단계 카드, 다이어그램)를 바꾸지 않는다. 그 줄을 재생의 태그로 공유 선택에 낸다: 원문의 캐럿, 단계 카드와 다이어그램의 강조가 따른다.
+  - 그 문서의 원문 보기, 단계 카드, 다이어그램에 `set_plan_position(줄, 계획 · 줄 n)`을 주고 다른 문서의 보기에는 없음을 준다. gutter는 실행 중 위치와 같은 표식을 그린다(계약 28·56·57의 FX-REPLAY 절).
+  - 낡은 재생: 자리를 보였던 문서의 보기에 줄 없이 `계획 · 낡음`을 준다. 계획 끝이나 자리를 모를 때와 재생이 끝날 때는 모든 보기에서 지운다.
+  - 실행이 멈춘 위치의 드러내기는 전과 같다. 멈추지 않은 실행은 기다리던 실행의 드러내기만 지우고 재생의 것은 그대로 둔다.
+- **원천을 섞지 않는다.** 실행이 시작되면 패널이 재생을 끝낸다(계약 58). 결과 보기의 기록 걷기가 같은 기록에서 움직이면(`register_run_events`의 관찰: 보인 기록이 같고 위치가 다름) 조립이 패널의 `end_replay`를 부른다. 그 뒤 위치는 기록의 것이다.
+- 새 화면 라벨(두 언어): `Plan replay opening`/`계획 재생을 여는 중`, `The plan replay position does not match the source`/`계획 재생 위치와 원문이 일치하지 않음`. 보기의 글 `Plan · Line {n}`/`계획 · 줄 {n}`, `Plan · Stale`/`계획 · 낡음`은 ux 3절의 위치 낱말과 신선도 낱말이다.
+- 시험: `tests/fx_replay/`. 예제의 `tests/boot.hbt`를 F10으로 열어 재생 표의 칸을 손으로 옮긴 차례로 걷고(그룹 파일로 들어가고 나옴, 계획 끝의 이유, Stop), 테스트 파일과 그룹 파일의 중단점에서 서고, 편집으로 낡아 이유와 함께 거절되고(영어 창), 결과 패널의 기록 걷기가 움직이면 재생이 끝나고, 재생 중 시작한 디버그 실행이 위치와 키를 가져가는 것(한도 있는 감독기 아래의 실제 엔진)을 본다. 열기를 거절하는 알림과 보기의 글의 두 언어는 `assembly_stage5.rs`의 단위 시험이 본다.
 
 ## 6단계 조립 (계약 49)
 

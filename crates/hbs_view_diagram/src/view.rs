@@ -94,6 +94,10 @@ pub struct DiagramFrame {
     /// `상대`, the scale and the span); `None` without a known length (FX-LANE).
     pub axis: Option<hbs_ui::lane::Axis>,
     pub axis_caption: Option<SharedString>,
+    /// The plan replay's place in this document in the view's language (FX-REPLAY):
+    /// `계획 · 줄 n`, or `계획 · 낡음` for a stale replay. Its row is the one the shared
+    /// selection highlights, as for a running position.
+    pub position: Option<SharedString>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +119,10 @@ pub struct DiagramView {
     generation: u64,
     drawing_generation: u64,
     echo: Option<SharedString>,
+    /// The plan replay's place in this document and its words, from the host (FX-REPLAY);
+    /// `frame.position` is the words in the view's language.
+    plan_line: Option<LineId>,
+    plan_words: Option<hbs_schema::language::LocalizedText>,
     frame: DiagramFrame,
     _subscriptions: Vec<Subscription>,
 }
@@ -177,6 +185,7 @@ pub fn create_diagram(
                                 cx,
                             )
                         });
+                        v.frame.position = plan_note(lang, v.plan_words.as_ref());
                         let model = v.services.analysis.read(cx);
                         let analysis = model.snapshot(v.document);
                         let now = model.now(v.document);
@@ -206,6 +215,8 @@ pub fn create_diagram(
             echo: None,
             tag,
             selected: None,
+            plan_line: None,
+            plan_words: None,
             frame: DiagramFrame {
                 state: DerivedState::Searching,
                 key: None,
@@ -220,6 +231,7 @@ pub fn create_diagram(
                 painted: Vec::new(),
                 axis: None,
                 axis_caption: None,
+                position: None,
             },
             _subscriptions: subscriptions,
         };
@@ -227,12 +239,39 @@ pub fn create_diagram(
         view
     })
 }
+/// The plan replay's words in `lang` (FX-REPLAY), made when they or the language change.
+fn plan_note(
+    lang: hbs_ui::UiLanguage,
+    words: Option<&hbs_schema::language::LocalizedText>,
+) -> Option<SharedString> {
+    words.map(|words| words.text(crate::model_language(lang)).to_owned().into())
+}
 impl DiagramView {
     pub fn services(&self) -> &DiagramServices {
         &self.services
     }
     pub fn document(&self) -> DocumentId {
         self.document
+    }
+    /// The plan replay's place in this document, from the host (FX-REPLAY; `hbs_debug.md`
+    /// 4.2): its `line` and the `words` the view shows (`계획 · 줄 n`). A stale replay has
+    /// `words` (`계획 · 낡음`) and no `line`. `None` and `None`: no replay place here. The row
+    /// is the one the shared selection highlights: the host selects the replay's line, as it
+    /// does a running position's.
+    pub fn set_plan_position(
+        &mut self,
+        line: Option<LineId>,
+        words: Option<hbs_schema::language::LocalizedText>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.plan_line == line && self.plan_words == words {
+            return;
+        }
+        let lang = self.appearance.read(cx).snapshot().language;
+        self.frame.position = plan_note(lang, words.as_ref());
+        self.plan_line = line;
+        self.plan_words = words;
+        cx.notify();
     }
     pub fn frame(&self, cx: &App) -> DiagramFrame {
         let mut f = self.frame.clone();
@@ -669,6 +708,16 @@ impl Render for DiagramView {
             .flex_col()
             .children(self.frame.message.clone().and_then(|text| {
                 let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
+                hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
+            }))
+            // The plan replay's place: the position word `계획` with its line, or `낡음`
+            // (FX-REPLAY, `ux.md` 3).
+            .children(self.frame.position.clone().and_then(|text| {
+                let (icon, tone) = if self.plan_line.is_some() {
+                    (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                } else {
+                    (hbs_ui::icons::Icon::Refresh, hbs_ui::StatusTone::Hint)
+                };
                 hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
             }))
             .children(self.frame.dut_layer.clone().and_then(|text| {

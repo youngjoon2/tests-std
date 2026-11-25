@@ -87,11 +87,19 @@ fn stage_options_validate_declarations_conflicts_and_preserve_equal_signs() {
     );
     for command in ["check", "plan"] {
         for option in ["--image", "--require", "--arm", "--bench"] {
+            // `check --bench <file>` is the bench file check since FX-PROF (`hbs_cli.md`
+            // 20.5.2): there `--bench` without its value is missing, not unknown.
+            let answer = if command == "check" && option == "--bench" {
+                UsageError::Missing { option: "--bench" }
+            } else {
+                UsageError::Unknown {
+                    argument: option.into(),
+                }
+            };
             assert_eq!(
                 parse_args(&args(&[command, option])),
-                Err(UsageError::Unknown {
-                    argument: option.into()
-                })
+                Err(answer),
+                "{command} {option}"
             );
         }
     }

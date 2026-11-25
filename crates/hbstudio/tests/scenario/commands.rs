@@ -75,6 +75,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 4
         // The project check of FX-PRJ (`src/commands_prj.rs`, not exported either).
         + 1
+        // The new project of FX-NEWPRJ (`assembly_commands.rs`'s `newprj`, not exported either).
+        + 1
         + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");

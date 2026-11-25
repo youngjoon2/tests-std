@@ -555,6 +555,44 @@ impl UiStateStore {
 - **`new_test_skeleton(language)`**는 새 테스트 파일이 시작하는 글이다: 설계 6.2의 가장 작은 테스트, `test` 줄 하나와 줄바꿈(LF) 하나다. 제목은 `NEW_TEST_TITLE`의 그 언어 쪽(`New test`, `새 테스트`)이고, 사용자가 바꿀 자리다. 역할, 장비, 값은 짐작해 넣지 않는다. 그 글은 표준 꼴이고(`standard_form`이 패치를 내지 않는다) 해석기의 진단도 정적 검사의 오류도 없다(시험 `fx_auth::the_skeleton_is_one_test_in_the_standard_form_without_a_finding`).
 - 조립이 이것을 쓰는 길은 `hbstudio.md` 49.11.2다.
 
+#### 27.3.2 장비 없이 시작하는 새 프로젝트 (꾸러미 FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
+
+예제가 아닌 새 보드를 장비 없이 시뮬레이션으로 시작한다(UC-7.8 흐름 1~2, DUT-5). 마법사(`hbs_view_dut.md`의 FX-NEWPRJ 절)가 단계마다 이 표면의 선언에서 고르고, 이 크레이트가 파일을 짓고 쓴다. 파일 형식은 지금 계약(`hbs_bench.md` 4·16·23절, `hbs_sim.md`, 설계 6장)의 것이다. 새 형식이나 필드는 없다.
+
+```rust
+pub fn new_project_types(ready: &RegistryReady) -> Vec<NewProjectType>;
+pub struct NewProjectType { pub id: TypeId, pub title: Option<String>, pub limit_kinds: Vec<Name>,
+    pub safe_positions: Vec<Name>, pub safe_default: Option<Name>, pub refused: Option<LocalizedText> }
+impl NewProjectType { pub fn needs_safe_position(&self) -> bool; }
+pub struct NewProject { pub dut: Name, pub roles: Vec<NewProjectRole>, pub limits: Vec<NewProjectLimit> }
+pub struct NewProjectRole { pub name: Name, pub kind: TypeId, pub safe: Option<Name> }
+pub struct NewProjectLimit { pub role: Name, pub kind: Name, pub min: Option<String>, pub max: String }
+impl NewProjectLimit { pub fn limit_name(&self) -> String; }               // <역할>_<종류>
+impl NewProject { pub fn compose(&self, ready: &RegistryReady) -> Result<NewProjectFiles, LocalizedText>; }
+impl NewProjectFiles { pub fn files(&self) -> &[(String, String)]; pub fn profile(&self) -> &str; pub fn test(&self) -> &str; }
+pub fn new_project_place(folder: &Path, name: &str) -> Result<PathBuf, LocalizedText>;
+pub fn create_new_project(folder: &Path, name: &str, files: &NewProjectFiles) -> Result<CreatedProject, LocalizedText>;
+pub struct CreatedProject { pub root: PathBuf, pub profile: PathBuf, pub test: PathBuf }
+pub const NEW_PROJECT_TEST_FILE: &str = "start.hbt";
+pub const NEW_PROJECT_TEST_TITLE: &str = "Safe state";
+pub const NEW_PROJECT_GITIGNORE: &str;    // 한 줄 ".hbstudio/runs/"
+pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = space", "indent_size = 2"
+```
+
+- **고르는 목록(`new_project_types`).** 레지스트리의 타입, 그 차례다. 타입마다 선언한 한계 종류(선언 차례), 역할이 고르는 안전 위치(`[safe.position.<낱말>]`, 파일 차례. 고정된 안전 상태 하나나 없음이면 빈다)와 기본 위치다. 새 프로젝트의 역할이 쓸 수 없는 타입은 이유와 함께 선다(`refused`): 쌍둥이가 없는 타입(`twin = "none"`: `시뮬레이션 쌍둥이 없음(타입이 twin = "none"을 선언함)`), 제품 자리에 없는 팩의 타입(`제품 팩이 아님: {팩} · 새 프로젝트는 제품 팩만 찾음`: 새 폴더에는 프로젝트 팩이 없고 사용자 팩을 고정하지 않는다), 레지스트리가 팩을 말하지 않는 타입(`타입의 팩을 알 수 없음`). 이름에서 뜻을 짓지 않는다.
+- **짓기(`compose`).** 순수하다. 고른 것을 선언에 다시 대어 본다: 역할이 하나 이상, 역할 이름이 겹치지 않음, 레지스트리가 선언하고 새 프로젝트가 쓸 수 있는 타입, 그 타입의 안전 위치(기본 위치가 없는 타입은 필요), 한 타입 이름의 두 판이 아님, 한계는 있는 역할의 것이고 그 역할 타입이 선언한 종류이며 역할·종류마다 하나, 최대값이 있음, 한계 이름이 겹치지 않음. 거부는 두 언어의 이유다. 그다음 파일을 짓고, 그 형식의 복호기로 다시 읽는다: 프로젝트 파일(`decode_project`), DUT 프로필(`decode_dut_profile`, 레지스트리의 단위 표, 기대 이름), 모델(`decode_sim_model`), 시작 테스트의 해석(`hbs_script::parse`). 오류나 풀리지 않음의 발견 하나가 있으면 `<파일> · <그 발견의 글>`로 거부한다. 그래서 사람이 친 값과 단위를 단위 표가 읽지 못하거나 최소가 최대보다 크면 그 단계에서 거부된다. 바이트는 화면 언어를 따르지 않는다.
+- **지은 파일**은 이 차례다. 벤치 파일은 짓지 않는다(벤치는 벤치 설정 마법사의 일이다).
+  1. `hbstudio.toml`: `schema = 1`과 `[type]`에 역할의 타입마다 주 버전 고정(역할 차례, 한 번씩. 점이 든 팩 타입 이름은 따옴표 키).
+  2. `<dut>.dut.toml`: `schema = 1`, `name`, `sim = "<dut>.sim.toml"`, 역할마다 `[role.<r>]`의 `type`(판 없는 이름)과 고른 `safe`, 묶은 한계가 있으면 `[role.<r>.limits]`의 `<종류> = "<r>_<종류>"`(타입의 종류 차례), 그다음 `[limit.<r>_<종류>]`의 사람이 친 `min`(있을 때)과 `max`. 한계를 적지 않은 역할은 한계 없이 쓴다. 레일, 변수, 신원 확인은 쓰지 않는다: 사람이 적은 값이 아니다.
+  3. `<dut>.sim.toml`: `schema = 1` 한 줄. 규칙 없는 모델이라 쌍둥이는 타입이 선언한 기본 동작을 한다.
+  4. `start.hbt`: 시작 테스트(아래).
+  5. `.gitignore`: `.hbstudio/runs/` 한 줄. 설계 7장("프로젝트를 만들 때 `.hbstudio\runs\`를 git에서 빼는 줄을 넣는다")이고 예제와 같은 바이트다.
+  6. `.editorconfig`: 설계 6.10("새 프로젝트에는 `.editorconfig`가 들어가고")이다. 설계 6.2의 규칙만 적는다: `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(들여쓰기는 공백, 도구는 2칸).
+- **시작 테스트.** 고른 역할만 부르고 타입이 선언한 동사와 읽기만 쓴다. 역할의 안전 상태(타입의 고정된 `safe = { verb, confirm }`, 또는 역할이 고른 위치, 없으면 타입의 기본 위치)가 동사를 보내면, 그 역할마다 `<r>.<동사>` 한 줄과 `expect <r>.<확인 조건>` 한 줄이다. 확인 조건은 타입의 `confirm`을 역할 앞에 붙여 쓴 것이다(`expect main.output == off`). 그래서 판정 줄이 역할마다 하나이고, 모든 동작이 안전 쪽이다(`de_energize`). 위치가 아무것도 보내지 않는 역할(debugger의 기본 `leave`)과 안전 상태가 없는 타입의 역할은 부르지 않고 `uses` 줄도 없다. 판정 줄이 하나도 없으면 `시작 테스트가 확인할 안전 상태가 있는 역할이 없음`으로 거부한다(설계 6.7: 판정 줄이 없는 테스트는 판정 없음이다). 제목은 `Safe state`다.
+- **자리(`new_project_place`).** 프로젝트 폴더는 `<폴더>\<이름>`이다: 사람이 폴더를 고르고 프로젝트에 이름을 준다(예제가 고른 폴더 아래에 만들어지는 것과 같은 자리). 파일 형식에 프로젝트 이름의 필드는 없다. 이름은 설계 6.2의 이름 꼴이다. 거부: `절대 폴더 경로 필요`, `프로젝트 이름 형식이 아님 {이름}: …`, `폴더 없음 · {폴더}`, `폴더가 아님 · {경로}`(파일이나 링크), `폴더가 비어 있지 않음 · {경로}`, 시스템 오류(`{경로} · {시스템의 글}`). 없거나 빈 폴더만 받는다. 아무것도 쓰지 않는다. 배경 실행기에서 부른다.
+- **쓰기(`create_new_project`).** 자리를 같은 규칙으로 다시 본다(그 사이 생긴 파일도 거부한다). 없는 폴더는 만들고, 파일마다 새 파일로 쓴다(`create_new`: 그 사이 생긴 파일을 바꾸지 않고 실패한다). 통째로 만들거나 아무것도 남기지 않는다(FR-ALL-19, 예제와 같다): 쓰지 못하면 이 호출이 쓴 파일과, 이 호출이 만든 폴더면 그 폴더를 지우고 첫 원인을 돌려준다. 원래 있던 빈 폴더는 남는다. 지우기도 실패하면 `{원인} · 남은 폴더 {경로 · 원인}`이다. 숨은 저장은 없다: 마법사의 마지막 단계에서 사람이 [만들기]를 누를 때만 부른다.
+- 시험: 이 크레이트의 `tests/new_project`의 `the_new_project_is_the_hand_reference`(손 기준 `fixtures/s9/new_project/`와 바이트로 같고 폴더에 그 여섯뿐), `the_types_offered_are_the_registrys_with_why_one_cannot_be_chosen`, `the_start_test_sends_each_role_to_its_declared_safe_state`, `the_writer_refuses_what_the_declarations_do_not_hold`, `the_place_is_an_absent_or_empty_folder`, `src/new_project/place.rs`의 단위 시험 둘(쓰기 실패 뒤 아무것도 남지 않음, 원래 있던 빈 폴더는 남음).
+
 ### 27.4 프로젝트
 
 1. **상태.** `ProjectState`는 넷이다: `NoFolder`(연 폴더 없음), `Scanning { root, previous }`(훑는 중. `previous`는 같은 뿌리의 마지막 스냅샷이고, 처음 훑기이면 `None`), `Ready(스냅샷)`, `Failed { root, failure }`(뿌리를 나열하지 못함). `state()`는 바뀔 때까지 같은 `Arc`이고, 바뀔 때마다 `Changed(새 상태)`가 한 번 나온다. 쓰는 쪽은 `Scanning` 동안 `찾는 중`을 보이고 "폴더 없음"이나 "일치 없음"으로 보이지 않는다(FB-5, `ux.md` 2.1.3절).

@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use hbs_debug::*;
+use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::{runnable_s1_boot, runnable_s3_cycle, runnable_suite};
+use hbs_schema::StepRef;
 use hbs_text::{LineId, fixtures::document_lf};
 use proptest::prelude::*;
 
@@ -273,6 +275,86 @@ fn steps_stop_at_first_crossed_breakpoint_and_report_all_aliases_in_set_order() 
             Location::Before(step(&plan, 12, None))
         );
     }
+}
+
+/// The plan-form nodes `set` resolves to in the first file of `plan` (section 3.2): what a
+/// caller that resolved its documents itself gives `Replay::start_at_nodes`.
+fn resolved_nodes(plan: &RunnablePlan, set: &Breakpoints) -> Vec<StepRef> {
+    let document = DebugDocument {
+        file: 0,
+        breakpoints: set,
+        heads: &[],
+    };
+    let resolved = match resolve_breakpoints(plan, &document) {
+        Ok(resolved) => resolved,
+        Err(error) => panic!("hand plan: {error:?}"),
+    };
+    resolved
+        .into_iter()
+        .flat_map(|(_, resolution)| match resolution {
+            Resolution::At { nodes } | Resolution::Moved { nodes, .. } => nodes,
+            Resolution::NotSettable(_) | Resolution::Lost => Vec::new(),
+        })
+        .collect()
+}
+
+/// FX-REPLAY (section 4.4). A replay opened at the nodes its documents' breakpoints resolve to
+/// stops where the replay opened with those documents stops, Continue after Continue to the
+/// end, with every test chosen and with the first test only; each stop's `hit` names the line of
+/// the node it stops at. Catches a replay that ignores the nodes it was given, one that stops
+/// at a node of a test the run does not choose, and a `hit` that names another line.
+#[test]
+fn a_replay_opened_at_resolved_nodes_stops_where_the_documents_replay_stops() {
+    let ids = suite_ids();
+    let mut set = Breakpoints::new();
+    for line in [23, 17, 19, 29, 38] {
+        set.set(ids[line - 1]);
+    }
+    let all = runnable_suite();
+    assert!(all.plan().tests().len() > 1, "the hand plan has two tests");
+    // The nodes of every test, given to a replay that chooses the first test only too.
+    let nodes = resolved_nodes(&all, &set);
+    let first = all.clone().with_selected(vec![0]).expect("in plan order");
+    let mut stops = Vec::new();
+    for plan in [all, first] {
+        let document = DebugDocument {
+            file: 0,
+            breakpoints: &set,
+            heads: &[],
+        };
+        let mut by_documents =
+            Replay::start(Arc::new(plan.clone()), basis(), &[document]).expect("known plan");
+        let mut by_nodes =
+            Replay::start_at_nodes(Arc::new(plan.clone()), basis(), &nodes).expect("known plan");
+        let mut lines = Vec::new();
+        loop {
+            let expected = by_documents.execute(Operation::Continue);
+            let actual = by_nodes.execute(Operation::Continue);
+            assert_eq!(by_nodes.position(), by_documents.position());
+            match (expected, actual) {
+                (ReplayOutcome::Moved { hit: expected }, ReplayOutcome::Moved { hit: actual }) => {
+                    assert_eq!(expected.is_empty(), actual.is_empty());
+                    let Location::Before(at) = by_nodes.position().location else {
+                        assert!(actual.is_empty(), "the end has no node");
+                        continue;
+                    };
+                    lines.push(at.line);
+                    let named: Vec<_> = actual
+                        .iter()
+                        .map(|(file, line)| (*file, ids.iter().position(|id| id == line)))
+                        .collect();
+                    assert_eq!(named, [(0, Some(at.line as usize - 1))]);
+                }
+                (ReplayOutcome::Unavailable(expected), ReplayOutcome::Unavailable(actual)) => {
+                    assert_eq!(actual, expected);
+                    break;
+                }
+                other => panic!("the two replays answered apart: {other:?}"),
+            }
+        }
+        stops.push(lines);
+    }
+    assert!(stops[0].len() > stops[1].len(), "{stops:?}");
 }
 
 #[test]

@@ -177,6 +177,12 @@ impl Recorder {
 }
 
 use crate::{DebugOperation, DebugState, Phase, RunView};
+/// The plan replay of contract 54 (`hbs_debug.md` 4.2, 4.4, 5.3, 5.4), passed on for the run
+/// panel and the assembly (FX-REPLAY), which do not depend on `hbs_debug`. The replay's rules
+/// are that crate's; nothing here works out a place.
+pub use hbs_debug::{
+    Basis, BasisChange, Freshness, Location, Position, Replay, ReplayOutcome, ReplayRow,
+};
 use hbs_debug::{LiveCell, LiveState, Request};
 pub use hbs_debug::{Operation as DebugCommand, Unavailable as DebugUnavailable};
 

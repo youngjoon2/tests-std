@@ -146,6 +146,11 @@ pub struct SourceView {
     gutter_work: Option<Arc<()>>,
     debug_note: Option<gpui::SharedString>,
     debug_rows: Arc<[hbs_workspace::BreakpointRow]>,
+    /// The plan replay's place in this document and its words, from the host (FX-REPLAY), and
+    /// those words in the window's language, made in `refresh_debug_gutter`.
+    plan_line: Option<LineId>,
+    plan_words: Option<hbs_schema::language::LocalizedText>,
+    plan_note: Option<gpui::SharedString>,
     services: SourceServices,
     document: DocumentId,
     appearance: Entity<UiAppearance>,
@@ -228,6 +233,16 @@ impl Render for SourceView {
                     self.appearance.clone(),
                 )
                 .ok()
+            }))
+            // The plan replay's place: the position word `계획` with its line, or `낡음` without
+            // one (FX-REPLAY, `ux.md` 3).
+            .children(self.plan_note.clone().and_then(|note| {
+                let (icon, tone) = if self.plan_line.is_some() {
+                    (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                } else {
+                    (hbs_ui::icons::Icon::Refresh, hbs_ui::StatusTone::Hint)
+                };
+                StatusLabel::new(note, icon, tone, self.appearance.clone()).ok()
             }));
         div()
             .size_full()
@@ -386,6 +401,9 @@ impl SourceView {
         let mut view = SourceView {
             gutter_work: None,
             debug_note: None,
+            plan_line: None,
+            plan_words: None,
+            plan_note: None,
             debug_rows: Arc::from([]),
             services,
             document: id,

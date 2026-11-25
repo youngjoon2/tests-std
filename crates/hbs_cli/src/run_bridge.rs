@@ -81,6 +81,9 @@ struct State {
     scopes: Vec<hbs_record::Enter>,
     last_frames: Vec<Frame>,
     completed: bool,
+    /// The first console or power signal given to this run, kept after the run took it: the
+    /// runs of several profiles end with the run it reached (`hbs_cli.md` 20.7.1).
+    console: Option<ConsoleSignal>,
 }
 
 #[derive(Default)]
@@ -101,6 +104,9 @@ impl RunBridge {
 
     pub(crate) fn signal(&self, signal: Signal) {
         let mut state = self.state();
+        if let Signal::Console(console) = signal {
+            state.console.get_or_insert(console);
+        }
         if state.signals.len() < SIGNALS_MAX {
             state.signals.push_back(signal);
         } else {
@@ -129,6 +135,11 @@ impl RunBridge {
 
     pub(crate) fn identity(&self) -> Option<control::Started> {
         self.state().identity.clone()
+    }
+
+    /// The first console or power signal this run was given, if any.
+    pub(crate) fn console_signal(&self) -> Option<ConsoleSignal> {
+        self.state().console
     }
 
     pub(crate) fn rejected(&self, error: CliError, message: String) {

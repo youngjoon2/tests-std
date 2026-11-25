@@ -47,6 +47,21 @@ pub(super) mod prj;
 #[path = "assembly_problems.rs"]
 mod problems;
 
+/// The palette command of package FX-NEWPRJ (FR-GAP-3): the welcome page's `새 프로젝트`. The
+/// table is the assembly's own, here, for the same reason as FX-RES's (`lib.rs` is outside the
+/// package). The palette's availability check (`assembly_register.rs`) names its id from here:
+/// the id is written once (FX-CLEAN's rule).
+pub(super) mod newprj {
+    /// The system folder window, then the new project wizard, as the welcome page's button
+    /// (`Assembly::welcome_action`, `hbstudio.md` 49.22.1).
+    pub(crate) const COMMAND_NEW_PROJECT: &str = "hbstudio.project.new_project";
+    /// The commands of FX-NEWPRJ, registered after FX-PRJ's.
+    pub(crate) const COMMANDS_NEWPRJ: [(&str, hbs_ui::UiPhrase); 1] = [(
+        COMMAND_NEW_PROJECT,
+        hbs_ui::UiPhrase::new("Project: New project", "프로젝트: 새 프로젝트"),
+    )];
+}
+
 /// The id of the bench panel (`assembly_register.rs`).
 const BENCH_PANEL: &str = "hbstudio.panel.bench";
 
@@ -130,6 +145,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(crate::COMMANDS_WAVE2)
         // FX-PRJ: the project check of the problems panel.
         .chain(prj::COMMANDS_PRJ)
+        // FX-NEWPRJ: the welcome page's new project.
+        .chain(newprj::COMMANDS_NEWPRJ)
         .chain(wave3::COMMANDS_WAVE3)
         .chain(super::stage5::commands())
         .chain(brk::COMMANDS_BRK)
@@ -202,6 +219,10 @@ impl Assembly {
                 self.run_command(id, context, window, cx)
             }
             COMMAND_OPEN_FOLDER => self.choose_folder(cx),
+            // What the welcome page's button does: its checks, the folder window, the wizard.
+            newprj::COMMAND_NEW_PROJECT => {
+                self.welcome_action(hbs_view_welcome::WelcomeAction::NewProject, cx)
+            }
             COMMAND_RESCAN => self.rescan(cx),
             FILE_FINDER => self.open_file_finder(window, cx),
             COMMAND_NEW_DOCUMENT => self.choose_new_document(cx),
