@@ -1,0 +1,15 @@
+schema = 1
+name = "board"
+sim = "board.sim.toml"
+
+[role.main]
+type = "supply"
+[role.main.limits]
+voltage = "main_voltage"
+
+[role.aux]
+type = "supply"
+
+[limit.main_voltage]
+min = "9 V"
+max = "16 V"

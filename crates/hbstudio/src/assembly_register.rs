@@ -770,6 +770,38 @@ fn list_availability(
     Some(reason.map_or(Availability::Available, phrase))
 }
 
+/// Whether `프로젝트: 새 프로젝트` can run now (FX-NEWPRJ): not while a bench is connected or a
+/// run has not ended, with the reason the welcome page's button is drawn off with
+/// (`Assembly::welcome_busy`'s state, `ux.md` 2.1.2): a project made is opened in place of the
+/// open folder.
+fn new_project_availability(models: &Models, fixed: &Fixed, cx: &App) -> Availability {
+    let connected = models
+        .station
+        .read(cx)
+        .snapshot()
+        .bench
+        .connection
+        .is_some();
+    let running = models
+        .runs
+        .read(cx)
+        .snapshot()
+        .current
+        .as_ref()
+        .is_some_and(|run| run.phase != hbs_runs::Phase::Ended);
+    if connected || running {
+        Availability::Unavailable(
+            OneLine::bilingual(
+                "bench connected or run in progress",
+                "벤치 연결 또는 실행 중",
+            )
+            .unwrap_or_else(|| fixed.pending.clone()),
+        )
+    } else {
+        Availability::Available
+    }
+}
+
 /// The key of the editor's tables (`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`) that does what the
 /// editor command `id` does; `None` for a command the editor has no key for. Read from the
 /// tables, so the palette shows the key the editor takes.
@@ -837,6 +869,9 @@ fn availability(
     }
     if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
         return Availability::Available;
+    }
+    if id == super::commands::newprj::COMMAND_NEW_PROJECT {
+        return new_project_availability(models, fixed, cx);
     }
     if let Some(available) = list_availability(id, models, fixed, parts, cx) {
         return available;

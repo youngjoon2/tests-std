@@ -1,0 +1,8 @@
+uses supply main
+uses supply aux
+
+test Safe state
+  main.off
+  expect main.output == off
+  aux.off
+  expect aux.output == off

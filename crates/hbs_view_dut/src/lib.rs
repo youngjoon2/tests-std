@@ -1,6 +1,7 @@
 //! DUT profile form. Each displayed edit belongs to one document and registry revision.
 mod comparison;
 mod fields;
+mod new_project;
 use comparison::Comparison;
 use fields::FieldKind;
 pub use fields::{ProfileField, ProfileFields};
@@ -18,6 +19,10 @@ use hbs_ui::{
 use hbs_workspace::{
     DocumentEvent, DocumentId, Documents, DutDocumentReader, EditMerge, Registries, RegistryEvent,
     RegistryReady, RegistryState,
+};
+pub use new_project::{
+    NewProjectAct, NewProjectEvent, NewProjectField, NewProjectOffer, NewProjectStep,
+    NewProjectWizard,
 };
 use std::{rc::Rc, sync::Arc};
 

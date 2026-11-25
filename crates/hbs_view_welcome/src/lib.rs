@@ -10,10 +10,18 @@ pub enum WelcomeAction {
     OpenExample,
     SetUpBench,
     OpenFolder,
+    /// A new project that starts in simulation, without devices (FX-NEWPRJ, FR-GAP-3). After the
+    /// three of contract 38.4, so their places on the page stay.
+    NewProject,
 }
 
 impl WelcomeAction {
-    pub const ALL: [Self; 3] = [Self::OpenExample, Self::SetUpBench, Self::OpenFolder];
+    pub const ALL: [Self; 4] = [
+        Self::OpenExample,
+        Self::SetUpBench,
+        Self::OpenFolder,
+        Self::NewProject,
+    ];
     pub fn label(self, language: hbs_ui::UiLanguage) -> &'static str {
         match self {
             Self::OpenExample => language.label(
@@ -22,6 +30,7 @@ impl WelcomeAction {
             ),
             Self::SetUpBench => language.label("Set up my bench", "내 벤치 설정"),
             Self::OpenFolder => language.label("Open folder", "폴더 열기"),
+            Self::NewProject => language.label("New project", "새 프로젝트"),
         }
     }
 }
@@ -38,11 +47,11 @@ pub const RECENT_HEADING: UiPhrase = UiPhrase::new("Recent folders", "최근 폴
 pub struct WelcomeView {
     look: Entity<UiAppearance>,
     root: FocusHandle,
-    buttons: [FocusHandle; 3],
+    buttons: [FocusHandle; 4],
     tab_index: isize,
-    /// Why the example and the bench setup cannot be used now; `None` while they can. The two
-    /// buttons are drawn disabled with it, and a press still asks the assembly, which says why
-    /// (FR-UXA-18).
+    /// Why the example, the bench setup and the new project cannot be used now; `None` while
+    /// they can. Their buttons are drawn disabled with it, and a press still asks the assembly,
+    /// which says why (FR-UXA-18).
     unavailable: Option<UiPhrase>,
     /// The recent folders as `(name, whole path)`, the latest first.
     recent: Vec<(SharedString, SharedString)>,
@@ -92,7 +101,7 @@ impl WelcomeView {
         while self.recent_focus.len() < recent.len() {
             let order = self
                 .tab_index
-                .saturating_add((3 + self.recent_focus.len()) as isize);
+                .saturating_add((WelcomeAction::ALL.len() + self.recent_focus.len()) as isize);
             self.recent_focus.push(focus_handle(order, cx));
         }
         self.recent = recent;

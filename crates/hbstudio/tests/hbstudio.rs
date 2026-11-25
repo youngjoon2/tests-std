@@ -51,6 +51,8 @@ mod start;
 mod support;
 mod surface;
 
+mod fx_newprj;
+
 mod fx_auth;
 mod fx_brk;
 mod fx_lane;
