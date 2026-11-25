@@ -8,3 +8,4 @@ crate hbs_runs
 crate hbs_view_run
 crate hbs_view_results
 crate hbstudio
+path crates/hbs_view_run/tests/run/mod.rs
