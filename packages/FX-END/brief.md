@@ -45,7 +45,8 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
    - 판정 줄의 미평가 이유는 FX-ENG2의 `stopped`를 그 끝의 이유로 넓힐지, 새 이유를 둘지 네가 정한다. 새 상태 낱말은 짓지 않는다.
    - 종료 2다.
    - 판 1 기록과 FX-STOP·FX-ENG4 기준 기록을 지금처럼 접는 시험이 남는다.
-3. **`let`의 걷기 시험.** 시뮬레이션에서 `host_only` 코드 명령으로 `let s = call …`과 `let w = $s`를 돌린다. 기록의 `let` 줄(원천 `command`와 `from`)을 엔진 시험으로 본다.
+3. **`let`의 걷기 시험.** 시뮬레이션에서 `host_only` 코드 명령으로 `let s = call …`과 `let w = $s`를 돌린다. 기록의 `let` 줄(원천 `command`와 `from`)을 엔진 시험으로 본다. FX-SIMCMD가 병합되었으면 그 꾸러미의 `fx_simcmd::a_host_only_code_command_runs_to_its_verdict_and_record`의 둘째 테스트에 같은 단정을 더한다(`packages/FX-SIMCMD/report.md`의 남은 것 2).
+5. **낡은 문장(FX-SIMCMD 요청 1).** `hbs_engine.md` 「시뮬레이션 세션의 `host_only` 코드 명령」의 호스트 항목("범위 밖이라 아직 없다 … `code-host-unavailable`")을 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절을 가리키게 고친다. `fixtures/README.md`에 `s8/multi_profile`과 `s9/sim_command` 행을 더한다.
 4. **고정 어휘(6c·6e).** 명령줄은 끝 상태와 사전 점검 거부를 ux 3절의 고정 어휘로 보이고, 철자를 함께 적는다.
 
 ## 범위

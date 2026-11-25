@@ -9,6 +9,7 @@ path crates/hbs_cli/src/output.rs
 path crates/hbs_cli/src/text.rs
 path crates/hbs_cli/tests/hbs_cli.rs
 path crates/hbs_cli/tests/fx_end/**
+path crates/hbs_cli/tests/fx_simcmd/**
 path fixtures/s7/ends/**
 path fixtures/s9/**
 path fixtures/README.md
