@@ -17,43 +17,140 @@ struct Rig {
     services: BenchEditorServices,
 }
 fn rig(cx: &mut TestAppContext, name: &str) -> Rig {
+    rig_of(
+        cx,
+        name,
+        &[],
+        &[
+            (
+                ".hbstudio/packs/demo/pack.toml",
+                include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/pack.toml"),
+            ),
+            (
+                ".hbstudio/packs/demo/fan.driver.toml",
+                include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/fan.driver.toml"),
+            ),
+            (
+                ".hbstudio/packs/demo/types/fan.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s3/demo/.hbstudio/packs/demo/types/fan.type.toml"
+                ),
+            ),
+            (
+                ".hbstudio/packs/demo/commands/fan.hbt",
+                include_bytes!(
+                    "../../../../fixtures/s3/demo/.hbstudio/packs/demo/commands/fan.hbt"
+                ),
+            ),
+            (
+                "hbstudio.toml",
+                include_bytes!("../../../../fixtures/s3/demo/hbstudio.toml"),
+            ),
+        ],
+        None,
+    )
+}
+/// The example project's pack `acme.relay8` (FX-WIZ2: `channels = { first = 1, count = 8 }`,
+/// `identify = "none"`, design 14), allowed by a trust record of its listed digest as
+/// `fixtures/s2/digests/registry.txt` gives it, over the frozen std 0.3.0 product place (its
+/// `relay@1` lets a role name the safe position `open` or `closed`, no default).
+fn relay_rig(cx: &mut TestAppContext, name: &str) -> Rig {
+    rig_of(
+        cx,
+        name,
+        &[
+            (
+                "std/pack.toml",
+                include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/pack.toml"),
+            ),
+            (
+                "std/types/can.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s4/frozen-product/packs/std/types/can.type.toml"
+                ),
+            ),
+            (
+                "std/types/console.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s4/frozen-product/packs/std/types/console.type.toml"
+                ),
+            ),
+            (
+                "std/types/debugger.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s4/frozen-product/packs/std/types/debugger.type.toml"
+                ),
+            ),
+            (
+                "std/types/raw.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s4/frozen-product/packs/std/types/raw.type.toml"
+                ),
+            ),
+            (
+                "std/types/relay.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s4/frozen-product/packs/std/types/relay.type.toml"
+                ),
+            ),
+            (
+                "std/types/supply.type.toml",
+                include_bytes!(
+                    "../../../../fixtures/s4/frozen-product/packs/std/types/supply.type.toml"
+                ),
+            ),
+        ],
+        &[
+            (
+                "hbstudio.toml",
+                include_bytes!("../../../../fixtures/s2/example/hbstudio.toml"),
+            ),
+            (
+                ".hbstudio/packs/acme.relay8/pack.toml",
+                include_bytes!(
+                    "../../../../fixtures/s2/example/.hbstudio/packs/acme.relay8/pack.toml"
+                ),
+            ),
+            (
+                ".hbstudio/packs/acme.relay8/relay8.driver.toml",
+                include_bytes!(
+                    "../../../../fixtures/s2/example/.hbstudio/packs/acme.relay8/relay8.driver.toml"
+                ),
+            ),
+        ],
+        Some(
+            br#"{"store_revision":1,"admissions":[{"pack_name":"acme.relay8","pack_version":"0.1.0","pack_place":"project","listed_digest":"sha256:fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05","interpreter_path":null}]}"#,
+        ),
+    )
+}
+/// A project folder of the files `project`, a product place of the files `product` (paths below
+/// each), a trust store holding `trust` when given, the registry over them and the station's
+/// hand-driven peer; the wizard writes into an empty `workspace` folder.
+fn rig_of(
+    cx: &mut TestAppContext,
+    name: &str,
+    product: &[(&str, &[u8])],
+    project: &[(&str, &[u8])],
+    trust_record: Option<&[u8]>,
+) -> Rig {
     let root = hbs_testkit::scratch_dir(name);
     let registry_project = root.join("registry-project");
-    let pack = registry_project.join(".hbstudio/packs/demo");
     fs::create_dir(root.join("product")).unwrap();
     let trust = root.join("machine");
     fs::create_dir(&trust).unwrap();
-    fs::create_dir_all(pack.join("types")).unwrap();
-    fs::create_dir_all(pack.join("commands")).unwrap();
-    for (name, bytes) in [
-        (
-            "pack.toml",
-            include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/pack.toml")
-                .as_slice(),
-        ),
-        (
-            "fan.driver.toml",
-            include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/fan.driver.toml")
-                .as_slice(),
-        ),
-        (
-            "types/fan.type.toml",
-            include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/types/fan.type.toml")
-                .as_slice(),
-        ),
-        (
-            "commands/fan.hbt",
-            include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/commands/fan.hbt")
-                .as_slice(),
-        ),
+    for (base, files) in [
+        (root.join("product"), product),
+        (registry_project.clone(), project),
     ] {
-        fs::write(pack.join(name), bytes).unwrap();
+        for (relative, bytes) in files {
+            let path = base.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
     }
-    fs::write(
-        registry_project.join("hbstudio.toml"),
-        include_bytes!("../../../../fixtures/s3/demo/hbstudio.toml"),
-    )
-    .unwrap();
+    if let Some(record) = trust_record {
+        fs::write(trust.join("trust.json"), record).unwrap();
+    }
     let folder = root.join("workspace");
     fs::create_dir(&folder).unwrap();
     let docs = cx.new(Documents::new);
@@ -140,7 +237,9 @@ fn offers(
 /// writer composes compared with the hand-written reference (`fixtures/s9/bench_wizard`).
 /// Catches a wizard that lays its fields out on one screen again (no step), a picker that offers
 /// nothing or names the meaning of a name, a typed name accepted at its step and refused only on
-/// save, a back step that empties fields, and bytes that drift from the reference.
+/// save, a back step that empties fields, and bytes that drift from the reference. FX-WIZ2: an
+/// identity field, a channel or a safe position the declarations do not have, accepted (before,
+/// they were text fields that took any name).
 #[gpui::test]
 fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery(
     cx: &mut TestAppContext,
@@ -312,7 +411,8 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     assert_eq!(step(&mut v, &wizard), SetupStep::Identity);
 
     // Step 4: the clues of the chosen address are offered as expected values; the person types
-    // what the device must have.
+    // what the device must have. The identity fields are those the driver's identity reply
+    // captures (`DEMO,{serial}`); another is refused at the step (FX-WIZ2).
     assert_eq!(
         offers(&mut v, &wizard, SetupField::IdentityValue),
         [(
@@ -321,13 +421,28 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
             None
         )]
     );
+    assert_eq!(
+        offers(&mut v, &wizard, SetupField::IdentityKey),
+        [(
+            "serial".to_owned(),
+            Some("신원 항목 · demo.fan_ascii".to_owned()),
+            None
+        )]
+    );
     for (field, value) in [
         (SetupField::Device, "fan"),
-        (SetupField::IdentityKey, "serial"),
+        (SetupField::IdentityKey, "maker"),
         (SetupField::IdentityValue, "EXAMPLE_APPROVED"),
     ] {
         type_in(&mut v, &wizard, field, value);
     }
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Identity);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "기대 신원 항목 · 쓸 수 없음(드라이버가 선언하지 않은 신원 항목 maker)"
+    );
+    type_in(&mut v, &wizard, SetupField::IdentityKey, "serial");
     next(&mut v, &wizard);
     assert_eq!(step(&mut v, &wizard), SetupStep::Role);
 
@@ -350,17 +465,23 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     }
     assert_eq!(step(&mut v, &wizard), SetupStep::Role);
 
-    // Step 5: the type's limit kinds and the driver's groups; others are refused at the step.
+    // Step 5: the type's limit kinds and safe positions, the driver's channels and groups; others
+    // are refused at the step, in the order of the fields. The demo driver declares no channel and
+    // the fan one fixed safe state, so neither list has a name (FX-WIZ2).
     assert_eq!(
         offers(&mut v, &wizard, SetupField::LimitKind),
         [("speed".to_owned(), None, None)]
     );
     assert!(offers(&mut v, &wizard, SetupField::Groups).is_empty());
+    assert!(offers(&mut v, &wizard, SetupField::Route).is_empty());
+    assert!(offers(&mut v, &wizard, SetupField::Safe).is_empty());
     for (field, value) in [
         (SetupField::Dut, "board"),
         (SetupField::Bench, "desk"),
         (SetupField::Role, "cooler"),
+        (SetupField::Route, "1"),
         (SetupField::Groups, "protection"),
+        (SetupField::Safe, "stopped"),
         (SetupField::LimitKind, "torque"),
         (SetupField::LimitName, "speed_bound"),
         (SetupField::Max, "2500 rpm"),
@@ -370,9 +491,21 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
     assert_eq!(
         refused,
+        "끝점·채널 · 선택 · 쓸 수 없음(드라이버가 선언하지 않은 끝점·채널 1)"
+    );
+    type_in(&mut v, &wizard, SetupField::Route, "");
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    assert_eq!(
+        refused,
         "필요한 그룹 · 쉼표 구분 · 쓸 수 없음(드라이버가 선언하지 않은 그룹 protection)"
     );
     type_in(&mut v, &wizard, SetupField::Groups, "");
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    assert_eq!(
+        refused,
+        "안전 위치 · 선택 · 쓸 수 없음(타입이 선언하지 않은 안전 위치 stopped)"
+    );
+    type_in(&mut v, &wizard, SetupField::Safe, "");
     let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
     assert_eq!(
         refused,
@@ -550,6 +683,192 @@ fn a_step_is_picked_with_the_keyboard_and_only_its_fields_are_drawn(cx: &mut Tes
     v.update(|w, cx| w.draw(cx).clear(cx));
     assert!(v.debug_bounds("text:드라이버").is_some());
     assert!(v.debug_bounds("text:장비 타입").is_none());
+}
+
+/// FX-WIZ2 (FR judgment 96 on the FX-WIZ requests 1 and 2): the expected identity field, the
+/// endpoint or channel and the safe position are pickers of the declarations. With the example
+/// project's `acme.relay8` (channels 1 to 8, no identity query) and std's `relay@1` (safe
+/// positions `open`, `closed`): no identity field is offered and one typed is refused at its step;
+/// the channels are offered by their decimal names and the safe positions by their words, a name
+/// in neither list refused at the role step; the chosen channel and position are the files'
+/// wiring `relay1.3` and `safe = "open"`. Catches the three as text fields again (any name taken),
+/// a channel list made from the descriptor's numbers wrongly (`9`, `03`), and an identity field
+/// accepted for a driver that cannot be asked one.
+#[gpui::test]
+fn declared_channels_and_safe_positions_are_picked_and_an_identity_without_a_query_is_refused(
+    cx: &mut TestAppContext,
+) {
+    let rig = relay_rig(cx, "bench-wizard-relay");
+    let (wizard, mut v) = open(cx, &rig);
+    for field in [SetupField::IdentityKey, SetupField::Route, SetupField::Safe] {
+        assert!(field.picks(), "{field:?}");
+        assert!(
+            v.update(|_, cx| wizard.read(cx).picker(field)).is_some(),
+            "{field:?}"
+        );
+    }
+    type_in(&mut v, &wizard, SetupField::Type, "relay@1");
+    next(&mut v, &wizard);
+    assert_eq!(
+        step(&mut v, &wizard),
+        SetupStep::Driver,
+        "{}",
+        message(&mut v, &wizard)
+    );
+    let drivers = offers(&mut v, &wizard, SetupField::Driver);
+    assert_eq!(
+        drivers
+            .iter()
+            .map(|d| (d.0.as_str(), d.2.as_deref()))
+            .collect::<Vec<_>>(),
+        [("acme.relay8", None)]
+    );
+    type_in(&mut v, &wizard, SetupField::Driver, "acme.relay8");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Address);
+    type_in(&mut v, &wizard, SetupField::Transport, "serial");
+    v.update(|_, cx| wizard.update(cx, |s, cx| s.discover(cx).unwrap()));
+    let Some(BenchCall::Discover(query, reply)) = rig.peer.next_call() else {
+        panic!("missing inventory request")
+    };
+    assert_eq!(
+        (query.driver.as_str(), query.transport.as_str()),
+        ("acme.relay8", "serial")
+    );
+    let address = "serial:usb=FFFF:0002:EXAMPLE0002";
+    assert!(
+        reply
+            .send(Ok(DiscoveryResult {
+                issues: vec![],
+                candidates: vec![DiscoveryCandidate {
+                    address: address.into(),
+                    hint: DiscoveryHint::default(),
+                }]
+            }))
+            .is_ok()
+    );
+    v.run_until_parked();
+    type_in(&mut v, &wizard, SetupField::Address, address);
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Identity);
+
+    // `identify = "none"`: no identity field to pick, and one typed is refused at the step.
+    assert!(offers(&mut v, &wizard, SetupField::IdentityKey).is_empty());
+    for (field, value) in [
+        (SetupField::Device, "relay1"),
+        (SetupField::IdentityKey, "serial"),
+        (SetupField::IdentityValue, "EXAMPLE0002"),
+    ] {
+        type_in(&mut v, &wizard, field, value);
+    }
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Identity);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "기대 신원 항목 · 쓸 수 없음(드라이버가 신원 질의를 선언하지 않음)"
+    );
+    type_in(&mut v, &wizard, SetupField::IdentityKey, "");
+    type_in(&mut v, &wizard, SetupField::IdentityValue, "");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Role);
+
+    // The channels `first = 1, count = 8` by their names; the type's safe positions.
+    let channels = offers(&mut v, &wizard, SetupField::Route);
+    assert_eq!(
+        channels.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(),
+        ["1", "2", "3", "4", "5", "6", "7", "8"]
+    );
+    assert!(
+        channels
+            .iter()
+            .all(|c| c.1.as_deref() == Some("채널 · acme.relay8") && c.2.is_none()),
+        "{channels:?}"
+    );
+    assert_eq!(
+        offers(&mut v, &wizard, SetupField::Safe),
+        [
+            ("open".to_owned(), None, None),
+            ("closed".to_owned(), None, None)
+        ]
+    );
+    for (field, value) in [
+        (SetupField::Dut, "board"),
+        (SetupField::Bench, "desk"),
+        (SetupField::Role, "ign"),
+        (SetupField::Route, "9"),
+        (SetupField::Safe, "open"),
+    ] {
+        type_in(&mut v, &wizard, field, value);
+    }
+    for route in ["9", "03", "0", "ep1.3"] {
+        type_in(&mut v, &wizard, SetupField::Route, route);
+        let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+        assert_eq!(
+            refused,
+            format!("끝점·채널 · 선택 · 쓸 수 없음(드라이버가 선언하지 않은 끝점·채널 {route})")
+        );
+    }
+    type_in(&mut v, &wizard, SetupField::Route, "3");
+    type_in(&mut v, &wizard, SetupField::Safe, "leave");
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    assert_eq!(
+        refused,
+        "안전 위치 · 선택 · 쓸 수 없음(타입이 선언하지 않은 안전 위치 leave)"
+    );
+    type_in(&mut v, &wizard, SetupField::Safe, "open");
+    v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap()));
+    v.run_until_parked();
+    v.update(|_, cx| {
+        wizard.update(cx, |s, cx| {
+            assert_eq!(s.roles.len(), 1, "{}", s.status);
+            s.save(cx).unwrap();
+        })
+    });
+    v.run_until_parked();
+    // The chosen channel is the wiring's last segment and the position the role's `safe`.
+    assert_eq!(
+        fs::read_to_string(rig.folder.join("board.dut.toml")).unwrap(),
+        "schema = 1\nname = \"board\"\n\n[role.ign]\ntype = \"relay\"\nsafe = \"open\"\n"
+    );
+    assert_eq!(
+        fs::read_to_string(rig.folder.join("desk.bench.toml")).unwrap(),
+        "schema = 1\nname = \"desk\"\n\n[device.relay1]\ndriver = \"acme.relay8\"\naddress = \"serial:usb=FFFF:0002:EXAMPLE0002\"\n\n[wiring]\nign = \"relay1.3\"\n"
+    );
+    assert!(rig.peer.next_call().is_none());
+}
+
+/// FX-WIZ2: the safe positions a type lets a role name are offered in file order with the
+/// default marked in the window's language (the std debugger's shape: `leave` by default); a type
+/// with no positions to name offers none. Catches a lost or misplaced default mark.
+#[test]
+fn the_safe_positions_are_offered_with_the_default_marked() {
+    let word = |w: &str| Name::new(w).unwrap();
+    let by_role = SafeDecl::ByRole {
+        positions: ["halt", "leave"]
+            .map(|w| SafePosition {
+                word: word(w),
+                reach: None,
+            })
+            .into(),
+        default: Some(word("leave")),
+    };
+    for (lang, mark) in [
+        (UiLanguage::Korean, "기본"),
+        (UiLanguage::English, "Default"),
+    ] {
+        let offered: Vec<_> = safe_offers(lang, &by_role)
+            .into_iter()
+            .map(|o| (o.name, o.detail, o.refused))
+            .collect();
+        assert_eq!(
+            offered,
+            [
+                ("halt".to_owned(), None, None),
+                ("leave".to_owned(), Some(mark.to_owned()), None)
+            ]
+        );
+    }
+    assert!(safe_offers(UiLanguage::Korean, &SafeDecl::None).is_empty());
 }
 
 #[gpui::test]

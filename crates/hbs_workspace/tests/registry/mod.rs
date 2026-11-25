@@ -8,7 +8,9 @@
 //! - `project_file`: a project file that cannot be used builds without the project.
 //! - `rebuild`: when the supply builds again and when it gives a new generation, the merged
 //!   requests, `Loading` and its `previous`, a result for a folder that is no longer open.
+//! - `drivers`: the channels and identity fields of each bench driver's descriptor (FX-WIZ2).
 
+mod drivers;
 mod places;
 mod project_file;
 mod rebuild;

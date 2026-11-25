@@ -14,6 +14,9 @@ hbs_ui.workspace = true
 hbs_station.workspace = true
 hbs_workspace.workspace = true
 hbs_schema.workspace = true
+# FX-WIZ2 (FR judgment 96 on the FX-WIZ request 1): the setup wizard's safe position picker reads
+# the chosen type's `SafeDecl::ByRole` positions (a view on a pure crate, `layers.json`).
+hbs_catalog.workspace = true
 
 [dev-dependencies]
 hbs_testkit.workspace = true

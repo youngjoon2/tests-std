@@ -700,7 +700,9 @@ fn wave2_availability(
             }
             let action = super::commands::bench_action_of(id)?;
             let bench = &models.station.read(cx).snapshot().bench;
-            match bench_reason(action, bench) {
+            // The reason the panel's off button and the bench page's give for the same state:
+            // one function (FX-WIZ2, FR-GAP-17).
+            match action.unavailable(bench) {
                 Some(phrase) => reason(phrase),
                 None => Availability::Available,
             }
@@ -771,47 +773,6 @@ fn list_availability(
     let list = panel.read(cx).breakpoints();
     let reason = list.read(cx).reason(action, cx);
     Some(reason.map_or(Availability::Available, phrase))
-}
-
-/// Why the bench panel's `action` cannot run in `bench`'s state, in both languages; `None`
-/// while it can (`BenchAction::enabled`). The palette's row names the reason the panel's
-/// disabled button stands for (FR-GAP-17).
-pub(super) fn bench_reason(
-    action: hbs_view_bench::BenchAction,
-    bench: &hbs_station::BenchSnapshot,
-) -> Option<hbs_ui::UiPhrase> {
-    use hbs_view_bench::BenchAction as A;
-    if action.enabled(bench) {
-        return None;
-    }
-    if action == A::MakeSafe {
-        let [english, korean] =
-            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
-                bench.safety_request_unavailable_in(crate::text::model_language(lang).labels())
-            });
-        return Some(hbs_ui::UiPhrase::new(english?, korean?));
-    }
-    let needs_none = matches!(action, A::Setup | A::Preflight | A::Connect | A::Discover);
-    Some(if bench.pending.is_some() {
-        hbs_ui::UiPhrase::new(
-            "Waiting for a bench reply",
-            "벤치 요청의 응답을 기다리는 중",
-        )
-    } else if bench.stale || bench.selection_changed {
-        hbs_ui::UiPhrase::new(
-            "The current bench state is unknown",
-            "현재 벤치 상태를 확인할 수 없음",
-        )
-    } else if needs_none && bench.connection.is_some() {
-        hbs_ui::UiPhrase::new("A bench is connected", "벤치가 연결되어 있음")
-    } else if !needs_none && bench.connection.is_none() {
-        hbs_ui::UiPhrase::new("Disconnected", "연결 안 됨")
-    } else {
-        hbs_ui::UiPhrase::new(
-            "Not possible in the current bench state",
-            "현재 벤치 상태에서는 할 수 없음",
-        )
-    })
 }
 
 /// The key of the editor's tables (`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`) that does what the

@@ -9,9 +9,12 @@
 //! The finding, reading, loading and building of one registry (`build`) blocks and runs on
 //! the gpui background executor; the service places the result on the foreground.
 
+mod drivers;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{ErrorKind, Read};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -24,7 +27,7 @@ use hbs_files::{
     FindProjectError, PROJECT_FILE, PackPlaces, TomlError, find_project,
     load_registry_with_drivers, parse_toml, project_pack_place, registry_content_digest,
 };
-use hbs_schema::{Diagnostic, Digest, TypeName, UnitTable};
+use hbs_schema::{Diagnostic, Digest, Name, TypeName, UnitTable};
 use hbs_script::Script;
 use hbs_text::TextDocument;
 
@@ -139,6 +142,9 @@ pub struct RegistryReady {
     /// See [`RegistryReady::group_command_files`].
     group_files: Arc<[PathBuf]>,
     drivers: Arc<[crate::BenchDriverFields]>,
+    /// What each of `drivers` declares in its descriptor besides its fields, in the same order
+    /// (FX-WIZ2).
+    declared: Arc<[drivers::Declared]>,
     trust_problem: Option<Arc<crate::StoreError>>,
     offers: Arc<[GroupOffer]>,
     group_problem: Option<hbs_plan::ReachError>,
@@ -161,6 +167,7 @@ impl RegistryReady {
             pack_groups,
             group_files: Arc::from([]),
             drivers: Arc::from([]),
+            declared: Arc::from([]),
             trust_problem: None,
         }
     }
@@ -182,6 +189,28 @@ impl RegistryReady {
 
     pub fn bench_drivers(&self) -> &[crate::BenchDriverFields] {
         &self.drivers
+    }
+
+    /// The channels the descriptor of the bench driver `driver` declares (`channels = { first,
+    /// count }`, `hbs_bench.md` 32.2): the numbers its channels are named by, in decimal (design
+    /// 14: `channels = { first = 1, count = 8 }` and the wiring `relay1.3`). `None` when the
+    /// descriptor declares no channels, and when no bench driver has the id. Of two declarations
+    /// of one id, the first one's in the order of [`RegistryReady::bench_drivers`] (FX-WIZ2).
+    pub fn bench_driver_channels(&self, driver: &TypeName) -> Option<Range<u32>> {
+        self.declared_by(driver)?.channels.clone()
+    }
+
+    /// The identity fields the descriptor of the bench driver `driver` declares: the names its
+    /// `identify` reply captures (`hbs_bench.md` 32.3), in the reply's order, each once. `None`
+    /// when it declares no identity query (`identify = "none"`), and when no bench driver has the
+    /// id. Of two declarations of one id, the first one's (FX-WIZ2).
+    pub fn bench_driver_identity(&self, driver: &TypeName) -> Option<&[Name]> {
+        self.declared_by(driver)?.identity.as_deref()
+    }
+
+    fn declared_by(&self, driver: &TypeName) -> Option<&drivers::Declared> {
+        let index = self.drivers.iter().position(|d| d.driver == *driver)?;
+        self.declared.get(index)
     }
 
     pub fn group_problem(&self) -> Option<&hbs_plan::ReachError> {
@@ -513,6 +542,7 @@ impl Registries {
                         pack_groups: built.pack_groups.into(),
                         group_files: built.declared_group_files.into(),
                         drivers: built.drivers.into(),
+                        declared: built.declared.into(),
                         trust_problem: built.trust_problem,
                         offers: built.offers.into(),
                         group_problem: built.group_problem,
@@ -563,6 +593,7 @@ struct Built {
     pack_groups: Vec<PackGroupFile>,
     declared_group_files: Vec<PathBuf>,
     drivers: Vec<crate::BenchDriverFields>,
+    declared: Vec<drivers::Declared>,
     watched: Watched,
     /// The content, the project file and the registry's problems are those of the registry
     /// published when the build started (27.30 item 6).
@@ -647,7 +678,7 @@ fn build(
         })
         .collect();
     let registry = Registry::build(parts, UnitTable::product());
-    let drivers: Vec<_> = loaded
+    let (drivers, declared): (Vec<_>, Vec<_>) = loaded
         .drivers
         .into_iter()
         .filter_map(|d| {
@@ -656,19 +687,24 @@ fn build(
                     && p.id == d.pack
                     && p.drivers.iter().any(|driver| driver.id == d.driver.id)
             })?;
-            Some(crate::BenchDriverFields {
-                pack: d.pack,
-                state: pack.state,
-                unverified_template: d.descriptor.unverified_template,
-                driver: d.driver.id,
-                implements: d.driver.implements,
-                groups: d.driver.groups,
-                transports: d.driver.transports,
-                settings: d.descriptor.settings,
-                target: d.descriptor.target,
-            })
+            // Read before the descriptor's schemas move into the fields (FX-WIZ2).
+            let declared = drivers::Declared::of(&d.descriptor);
+            Some((
+                crate::BenchDriverFields {
+                    pack: d.pack,
+                    state: pack.state,
+                    unverified_template: d.descriptor.unverified_template,
+                    driver: d.driver.id,
+                    implements: d.driver.implements,
+                    groups: d.driver.groups,
+                    transports: d.driver.transports,
+                    settings: d.descriptor.settings,
+                    target: d.descriptor.target,
+                },
+                declared,
+            ))
         })
-        .collect();
+        .unzip();
     let selected: Vec<(TypeName, String, Digest)> = registry
         .packs()
         .iter()
@@ -734,6 +770,7 @@ fn build(
         pack_groups,
         declared_group_files,
         drivers,
+        declared,
         watched,
         unchanged,
     }

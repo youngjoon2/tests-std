@@ -3,9 +3,10 @@
 //! roles and limits (design 10, ux.md 2.1, DUT-7).
 //!
 //! - A step's pickers offer what the registry declares for the choices of the steps before it
-//!   (types, drivers, transports, groups, limit kinds) and what the discovery found (addresses
-//!   and the clues the system gave of them). The lists are made when a field's text or a choice
-//!   changes, never in render, and searched by the text typed.
+//!   (types, drivers, transports, the driver's identity fields, channels and groups, the type's
+//!   safe positions and limit kinds) and what the discovery found (addresses and the clues the
+//!   system gave of them). The lists are made when a field's text or a choice changes, never in
+//!   render, and searched by the text typed.
 //! - A value typed that is in no list is refused at its step with the reason; the next step is
 //!   reached only through [Next], which checks the step. Going back keeps what was typed.
 //! - Inventory is read-only, and a clue the system gave stays apart from the expected identity a
@@ -15,6 +16,7 @@ use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
+use hbs_catalog::{SafeDecl, SafePosition};
 use hbs_schema::{Name, TypeId, TypeName};
 use hbs_station::{BenchRequest, DiscoveryCandidate, DiscoveryQuery, SessionState, StationEvent};
 use hbs_ui::{
@@ -144,8 +146,11 @@ impl SetupField {
                 | Self::Driver
                 | Self::Transport
                 | Self::Address
+                | Self::IdentityKey
                 | Self::IdentityValue
+                | Self::Route
                 | Self::Groups
+                | Self::Safe
                 | Self::LimitKind
         )
     }
@@ -247,6 +252,30 @@ fn names(field: SetupField, text: &str) -> Vec<&str> {
             .into_iter()
             .collect(),
     }
+}
+/// The safe positions a type declares for a role to name (`SafeDecl::ByRole`), in file order;
+/// none for a type with one fixed safe state or none (FX-WIZ2).
+fn positions(safe: &SafeDecl) -> &[SafePosition] {
+    match safe {
+        SafeDecl::ByRole { positions, .. } => positions,
+        SafeDecl::Fixed(_) | SafeDecl::None => &[],
+    }
+}
+/// What the safe position picker offers for a type's declaration: its positions, the default
+/// marked `Default` (FX-WIZ2).
+fn safe_offers(lang: UiLanguage, safe: &SafeDecl) -> Vec<Offer> {
+    let default = match safe {
+        SafeDecl::ByRole { default, .. } => default.as_ref(),
+        SafeDecl::Fixed(_) | SafeDecl::None => None,
+    };
+    positions(safe)
+        .iter()
+        .map(|p| Offer {
+            name: p.word.as_str().to_owned(),
+            detail: (default == Some(&p.word)).then(|| lang.label("Default", "기본").to_owned()),
+            refused: None,
+        })
+        .collect()
 }
 
 struct Pick {
@@ -565,6 +594,24 @@ impl BenchSetupWizard {
                         .collect()
                 })
                 .unwrap_or_default(),
+            // The fields the driver's identity reply captures (FX-WIZ2).
+            SetupField::IdentityKey => {
+                let Some(id) = &self.chosen.driver else {
+                    return Vec::new();
+                };
+                let detail =
+                    hbs_ui::ui_format!(lang, "Identity field · {}", "신원 항목 · {}", id.as_str());
+                ready
+                    .bench_driver_identity(id)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|field| Offer {
+                        name: field.as_str().to_owned(),
+                        detail: Some(detail.clone()),
+                        refused: None,
+                    })
+                    .collect()
+            }
             SetupField::IdentityValue => {
                 let Some(address) = &self.chosen.address else {
                     return Vec::new();
@@ -595,10 +642,28 @@ impl BenchSetupWizard {
                 })
                 .collect()
             }
+            // The channels the driver's descriptor declares, by their decimal names (FX-WIZ2).
+            SetupField::Route => {
+                let Some(id) = &self.chosen.driver else {
+                    return Vec::new();
+                };
+                let detail = hbs_ui::ui_format!(lang, "Channel · {}", "채널 · {}", id.as_str());
+                ready
+                    .bench_driver_channels(id)
+                    .into_iter()
+                    .flatten()
+                    .map(|number| Offer {
+                        name: number.to_string(),
+                        detail: Some(detail.clone()),
+                        refused: None,
+                    })
+                    .collect()
+            }
             SetupField::Groups => self
                 .driver(&ready)
                 .map(|d| d.groups.iter().map(|g| Offer::named(g.as_str())).collect())
                 .unwrap_or_default(),
+            SetupField::Safe => kind.map(|t| safe_offers(lang, &t.safe)).unwrap_or_default(),
             SetupField::LimitKind => kind
                 .map(|t| {
                     t.limit_kinds
@@ -957,7 +1022,42 @@ impl BenchSetupWizard {
                     .label("Expected identity value required", "기대 신원 값 필요")
                     .into());
             }
-            expect.push((name(SetupField::IdentityKey)?, value.to_owned()));
+            let key = name(SetupField::IdentityKey)?;
+            // A field the chosen driver's identity reply captures (FX-WIZ2).
+            let ready = self
+                .ready(cx)
+                .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+            let driver = self
+                .chosen
+                .driver
+                .as_ref()
+                .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+            match ready.bench_driver_identity(driver) {
+                Some(fields) if fields.contains(&key) => {}
+                Some(_) => {
+                    return Err(refused(
+                        lang,
+                        SetupField::IdentityKey,
+                        &hbs_ui::ui_format!(
+                            lang,
+                            "Identity field {} is not declared by the driver",
+                            "드라이버가 선언하지 않은 신원 항목 {}",
+                            key.as_str()
+                        ),
+                    ));
+                }
+                None => {
+                    return Err(refused(
+                        lang,
+                        SetupField::IdentityKey,
+                        lang.label(
+                            "The driver declares no identity query",
+                            "드라이버가 신원 질의를 선언하지 않음",
+                        ),
+                    ));
+                }
+            }
+            expect.push((key, value.to_owned()));
         }
         let (Some(driver), Some(address)) =
             (self.chosen.driver.clone(), self.chosen.address.clone())
@@ -1143,6 +1243,32 @@ impl BenchSetupWizard {
             .driver(&ready)
             .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
         let role = name(SetupField::Role)?;
+        // A channel the driver's descriptor declares, by its decimal name (FX-WIZ2): the wiring
+        // `<device>.<channel>`; an endpoint is declared by no registry value.
+        let route = self.value(SetupField::Route, cx);
+        let route = if route.is_empty() {
+            vec![]
+        } else {
+            let declared = ready
+                .bench_driver_channels(&driver.driver)
+                .is_some_and(|channels| {
+                    route.parse::<u32>().is_ok_and(|number| {
+                        channels.contains(&number) && number.to_string() == route
+                    })
+                });
+            if !declared {
+                return Err(refused(
+                    lang,
+                    SetupField::Route,
+                    &hbs_ui::ui_format!(
+                        lang,
+                        "Endpoint or channel {route} is not declared by the driver",
+                        "드라이버가 선언하지 않은 끝점·채널 {route}"
+                    ),
+                ));
+            }
+            vec![route.to_owned()]
+        };
         let mut needs = Vec::new();
         for group in names(SetupField::Groups, self.value(SetupField::Groups, cx)) {
             let group = Name::new(group)
@@ -1160,6 +1286,32 @@ impl BenchSetupWizard {
                 })?;
             needs.push(group);
         }
+        // A safe position the chosen type declares (FX-WIZ2).
+        let safe = self.value(SetupField::Safe, cx);
+        let safe = if safe.is_empty() {
+            None
+        } else {
+            let declared = ready
+                .snapshot()
+                .registry
+                .type_by_id(&kind)
+                .map(|t| positions(&t.safe))
+                .unwrap_or_default();
+            let word = Name::new(safe)
+                .filter(|word| declared.iter().any(|p| p.word == *word))
+                .ok_or_else(|| {
+                    refused(
+                        lang,
+                        SetupField::Safe,
+                        &hbs_ui::ui_format!(
+                            lang,
+                            "Safe position {safe} is not declared by the type",
+                            "타입이 선언하지 않은 안전 위치 {safe}"
+                        ),
+                    )
+                })?;
+            Some(word)
+        };
         let limits = if [
             SetupField::LimitKind,
             SetupField::LimitName,
@@ -1226,7 +1378,6 @@ impl BenchSetupWizard {
                 max_current: self.value(SetupField::Current, cx).into(),
             })
         };
-        let route = self.value(SetupField::Route, cx);
         let binding = SetupRole {
             rail,
             feeds: optional(SetupField::Feeds)?,
@@ -1234,13 +1385,9 @@ impl BenchSetupWizard {
             role: role.clone(),
             kind,
             device: declaration.name.clone(),
-            route: if route.is_empty() {
-                vec![]
-            } else {
-                route.split('.').map(str::to_owned).collect()
-            },
+            route,
             needs,
-            safe: optional(SetupField::Safe)?,
+            safe,
             limits,
         };
         let mut devices = self.devices.clone();
