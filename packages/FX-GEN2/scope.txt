@@ -1,0 +1,21 @@
+# FX-GEN2: multi-profile on the run side and the command line's leftovers (FR judgment 96, 99)
+base PENDING
+path crates/hbs_cli/**
+path crates/hbs_files/**
+path crates/hbs_record/**
+path crates/hbs_bench/**
+path crates/hbs_plan/**
+path crates/hbs_script/tests/**
+path crates/hbs_workspace/tests/derived/**
+path fixtures/**
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbs_bench.md
+path docs/interfaces/hbs_plan.md
+protected tools/policy/wire-fields.txt
+protected tools/policy/wire-keys.txt
+crate hbs_cli
+crate hbs_simhost
+crate hbs_engine_client
+crate hbs_workspace

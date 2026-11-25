@@ -1,0 +1,70 @@
+# FX-GEN2 멀티 프로필: 실행 쪽과 명령줄의 남은 것
+
+## 문제
+
+FX-GEN이 범용성 판단을 명령줄의 검사와 계획에서 고쳤다. 실행과 기록 쪽은 범위 밖이라 남겼다(`packages/FX-GEN/report.md`의 "리드에게 요청" 1·2·4). 그 밖에 FX-GEN-W와 FX-CLI3, FX-MRG2가 명령줄 쪽에 남긴 것이 있다.
+
+| 지적 | 판단 | 지금의 실패 방식 |
+|---|---|---|
+| FX-GEN 요청 1 | D-20의 선택 몫 | `--test`·`--tag`로 고르지 않은 테스트만 쓰는 역할을 실행 프로필이 선언하지 않으면, 계획이 그것을 오류로 본다. 선택이 적재 요청(`run.rs`의 `loader::Request`)을 거쳐 계획까지 오지 않기 때문이다 |
+| FX-GEN 요청 2 | D-22의 기록 몫 | 기록 머리는 절차 파일을 하나만 적는다. 그래서 계획이 먼 층의 절차 파일이나 절차 파일이 import한 파일의 줄을 돌리면, `hbs run`이 「쓸 수 없음」으로 멈춘다(적재기의 `unlisted_procedures`, 종료 2) |
+| FX-GEN 요청 4 | D-27의 `[var]` | 프로필 상속에서 `[var]`이 키 단위로 합쳐지지 않는다. 지금은 층 전체가 바뀐다 |
+| GEN-X-05의 명령줄 몫 | - | `hbs check`가 벤치 파일에 남은, 지운 DUT 프로필의 이름을 진단하지 않는다. 작업공간 쪽은 FX-GEN-W가 한다 |
+| FX-MRG2 요청 1의 쓰는 쪽 | - | 기록 머리의 입력 경로만 보고는 뿌리에서 쓴 상대 경로인지 받은 글 그대로인지 알 수 없다. 그래서 결과 화면이 기록과 문서를 대어 보지 못하는 경우가 남는다. 읽는 쪽은 FX-UI2e가 한다 |
+| FX-CLI3 요청 2 | - | 시작이 거부될 때, 함께 쌓인 실행의 진단 줄이 stderr에 나오지 않을 수 있다. `run_bridge.rs`의 `poll_output`이 시작 결과를 진단보다 먼저 주기 때문이다 |
+| FX-CLI3 요청 4 | - | `CliError::ExpectedChain.detail`이 콘솔 언어 하나로 지은 글이라, 두 언어 거부 글 안에 한 언어 세부가 섞인다 |
+
+## 목표
+
+위 실패 방식이 나오지 않는다. 판단대로 계약 문서가 바뀐다.
+
+## 필독
+
+- `AGENTS.md`
+- `D:\hbstudio-wt\coord\packages\FR\fix-common.md`(공통 규칙). 계약 문서의 절은 파일 끝에 붙이지 않는다.
+- `D:\hbstudio-wt\coord\packages\FR\judgment.md`의 8절(D-20, D-22, D-27), 9절의 FX-GEN2 행
+- 보고:
+  - `packages/FX-GEN/report.md`(설계 결정, 요청 1·2·4)
+  - `packages/FX-GEN-W/report.md`(GEN-X-05의 코드와 글)
+  - `packages/FX-MRG2/report.md`(요청 1)
+  - `packages/FX-CLI3/report.md`(요청 2·4)
+  - `packages/FX-STOP/report.md`(기록 판 2와 입력 경로)
+- 검토 원문: `GEN-X\review.md`(GEN-X-02, 04, 05), `GEN-C\review-GEN-R.md`(GEN-R-4, 5), `GEN-C\review-GEN-V.md`(GEN-V-06, 08)
+- 설계 2장, 6.9절, 7장(기록)
+- `docs/interfaces/hbs_cli.md`(20절, 22절), `hbs_record.md`, `hbs_files.md`, `hbs_bench.md`(17·24·25절), `hbs_plan.md`
+
+## 판단 (주도 세션)
+
+1. **선택(D-20).**
+   - `--test`·`--tag` 선택이 계획까지 온다.
+   - 적용 범위는 `duts`, `needs`, 선택의 셋이다.
+   - 고르지 않은 테스트만 쓰는 역할은 오류가 아니다. 고르지 않은 테스트는 건너뜀으로도 보이지 않는다. 고른 것이 아니기 때문이다.
+2. **기록 머리의 절차 파일(D-22).**
+   - 기록 머리는 실행에 쓰인 절차 파일을 모두 싣는다. 실행 프로필 사슬의 층마다의 절차 파일과 그 import 닫힘이고, 다이제스트가 함께 실린다.
+   - 그 뒤 적재기의 `unlisted_procedures` 멈춤을 지운다.
+   - 기록 판을 올려야 하면 올린다. 접기는 앞의 판을 모두 받는다. 판 1·2 기록을 지금처럼 접는 시험이 남는다.
+3. **입력 경로의 뿌리 표시(FX-MRG2 요청 1).** 기록 머리의 입력마다 그 경로가 프로젝트 뿌리에서 쓴 상대 경로인지, 받은 글 그대로인지 싣는다. 2의 판 올림과 함께 한다.
+4. **`[var]`(D-27).**
+   - 키 단위로 합친다. 가까운 층의 같은 키가 이긴다.
+   - 함께 바꿀 기대: 설계 6.9 오류 말뭉치(`fixtures/s2/errors/cycle.hbt`, `boot.messages`), `fixtures/s7/diagnostics/boot.en.messages`, `hbs_bench`의 `fixtures::dut_ecu_b`, `hbs_workspace/tests/derived/layers.rs`, 그것을 읽는 `hbs_plan`·`hbs_cli`·`hbs_script` 시험이다. 기준 파일은 손으로 쓴다.
+   - 설계 6.9의 `ecu_b` 예시는 문서 꾸러미가 고친다. 바뀐 기대와 이유를 보고에 적는다.
+5. **GEN-X-05.** 진단의 코드와 글은 FX-GEN-W가 작업공간에 쓴 것과 같다.
+6. **FX-CLI3 요청 2·4.** 진단 줄은 시작 거부와 함께 반드시 stderr에 나온다. 그 뒤 `control::start_refusals_carry_the_engines_words_in_both_languages`의 stderr 대조를 엄격하게 한다. 사슬 거부의 세부는 두 언어다.
+
+## 범위
+
+- 범위 파일의 경로다.
+- 이 꾸러미는 FX-ENG2와 FX-GEN-W 뒤에 그 결과 위에서 시작한다.
+- 같은 때 FX-ENG3이 `hbs_engine`, `hbs_plan`, `hbs_sim`, `hbs_record`(결과 줄), `tests/fx_gen`의 `code` 칸을 고칠 수 있다. 이 꾸러미는 `tests/fx_gen`의 `procedures` 칸과 선택 칸만 바꾼다. `hbs_record`에서는 머리만 고친다.
+
+## 수용 기준
+
+공통 규칙 4절. 더해서:
+
+1. `fixtures/s8/multi_profile/`의 `procedures` 칸(먼 층의 절차와 import한 절차)이 `hbs run --simulated`에서 돌고, 기록 머리가 쓰인 절차 파일을 모두 싣는다.
+2. 고르지 않은 테스트만 쓰는 역할이 있는 파일에서 `--test`로 다른 테스트를 고르면 check 0, run 0이다.
+3. 판 1·2 기록을 접는 시험이 남고, 새 판의 손 기준 기록이 있다.
+
+## 보고
+
+`D:\hbstudio-wt\coord\packages\FX-GEN2\report.md`
