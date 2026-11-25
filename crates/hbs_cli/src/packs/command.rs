@@ -24,10 +24,16 @@ pub(crate) fn selected(
     root: &StoreRoot,
 ) -> Result<Program, LocalizedText> {
     let CommandLookup::Found(def) = registry.command(&id.name) else {
-        return Err(hbs_schema::human_text!("no declaration of the command", "명령 선언 없음"));
+        return Err(hbs_schema::human_text!(
+            "no declaration of the command",
+            "명령 선언 없음"
+        ));
     };
     let (CommandOrigin::Pack(name), CommandKind::Code { .. }) = (&def.origin, &def.kind) else {
-        return Err(hbs_schema::human_text!("not a code command of an external pack", "외부 팩의 코드 명령이 아님"));
+        return Err(hbs_schema::human_text!(
+            "not a code command of an external pack",
+            "외부 팩의 코드 명령이 아님"
+        ));
     };
     let pack = registry
         .packs()

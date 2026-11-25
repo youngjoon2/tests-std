@@ -309,7 +309,9 @@ fn refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_
             p.write(format!("{}\n", item(RPC, "cancel")).as_bytes());
         }
         if fault == "remote_error" {
-            reply(&mut p, 20, "rejected");
+            // FR-FNB-17: the stub answered `E01`: the call's outcome is the device's refusal,
+            // not an error that it was refused before it reached the device.
+            reply(&mut p, 20, r#""outcome":"rejected""#);
             invoke(&mut p, 21, "go", "{}");
             reply(&mut p, 21, item(RPC, "invoke_done"));
         } else {

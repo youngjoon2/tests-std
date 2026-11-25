@@ -26,12 +26,15 @@ pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Projec
     })?;
     root.map(|root| {
         let path = root.join(hbs_files::PROJECT_FILE);
-        let input =
-            crate::reading::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
-                .map_err(|error| match error {
-                    hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
-                    other => CliError::Input(other),
-                })?;
+        let input = crate::reading::read_input_limited(
+            &path,
+            None,
+            hbs_files::InputClass::Project.limits(),
+        )
+        .map_err(|error| match error {
+            hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+            other => CliError::Input(other),
+        })?;
         let tree = hbs_files::parse_toml(&input.bytes)
             .map_err(|error| bad(&path, super::not_toml(&input.bytes, &error)))?;
         let decoded = hbs_bench::decode_project(&tree);
@@ -112,10 +115,9 @@ fn not_enabled(err: &mut dyn Write, id: &str, ended: bool) {
 /// program, or the interpreter and its arguments (FR-FNB-16).
 fn run_text(run: &RunSpec) -> String {
     match run {
-        RunSpec::Program { program } => crate::console_format!(
-            "program {program}",
-            "프로그램 {program}"
-        ),
+        RunSpec::Program { program } => {
+            crate::console_format!("program {program}", "프로그램 {program}")
+        }
         RunSpec::Interpreter { interpreter, args } => crate::console_format!(
             "interpreter {} with {}",
             "인터프리터 {}, 인자 {}",
@@ -189,11 +191,7 @@ fn enable_inner(
     for run in &runs {
         line(
             out,
-            crate::console_format!(
-                "Execution declaration: {}",
-                "실행 선언: {}",
-                run_text(run)
-            ),
+            crate::console_format!("Execution declaration: {}", "실행 선언: {}", run_text(run)),
         )?;
     }
     if let Some(path) = &request.interpreter {
@@ -436,8 +434,15 @@ pub(crate) fn apply_trust(
         if part.place == PackPlace::Product {
             continue;
         }
-        let version = hbs_bench::Version::parse(&manifest.version)
-            .ok_or_else(|| bad(root.as_path(), hbs_schema::human_text!("the version of a loaded pack is not well formed", "적재된 팩 판의 꼴이 올바르지 않음")))?;
+        let version = hbs_bench::Version::parse(&manifest.version).ok_or_else(|| {
+            bad(
+                root.as_path(),
+                hbs_schema::human_text!(
+                    "the version of a loaded pack is not well formed",
+                    "적재된 팩 판의 꼴이 올바르지 않음"
+                ),
+            )
+        })?;
         let candidate = PackCandidate {
             pack: manifest.id.clone(),
             version,
@@ -448,7 +453,12 @@ pub(crate) fn apply_trust(
             pack_states_in_project(&trust, &[candidate], project_place).map_err(machine)?;
         part.state = states
             .first()
-            .ok_or_else(|| bad(root.as_path(), hbs_schema::human_text!("no pack trust state", "팩 신뢰 상태 없음")))?
+            .ok_or_else(|| {
+                bad(
+                    root.as_path(),
+                    hbs_schema::human_text!("no pack trust state", "팩 신뢰 상태 없음"),
+                )
+            })?
             .state;
     }
     Ok(())

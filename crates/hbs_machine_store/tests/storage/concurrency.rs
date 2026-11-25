@@ -255,11 +255,22 @@ fn issuing_a_permit_removes_the_expired_grants_and_keeps_the_valid_ones() {
         permit.expires_utc = expires_utc;
         permit
     };
-    store.issue_permit(grant("old_one", NOW - 1), NOW - 10).unwrap();
+    store
+        .issue_permit(grant("old_one", NOW - 1), NOW - 10)
+        .unwrap();
     store.issue_permit(grant("at_now", NOW), NOW - 10).unwrap();
-    store.issue_permit(grant("valid", NOW + 1), NOW - 10).unwrap();
-    store.issue_permit(grant("new_one", NOW + 100), NOW).unwrap();
-    for (id, kept) in [("old_one", false), ("at_now", false), ("valid", true), ("new_one", true)] {
+    store
+        .issue_permit(grant("valid", NOW + 1), NOW - 10)
+        .unwrap();
+    store
+        .issue_permit(grant("new_one", NOW + 100), NOW)
+        .unwrap();
+    for (id, kept) in [
+        ("old_one", false),
+        ("at_now", false),
+        ("valid", true),
+        ("new_one", true),
+    ] {
         let id = hbs_schema::Name::new(id).unwrap();
         assert_eq!(store.read_permit(&id).unwrap().is_some(), kept, "{id:?}");
     }

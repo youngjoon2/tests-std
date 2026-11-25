@@ -46,8 +46,8 @@ mod output;
 mod packs;
 #[cfg(test)]
 mod peer;
-mod reading;
 pub mod probe_report;
+mod reading;
 mod reply;
 mod run;
 mod run_bridge;

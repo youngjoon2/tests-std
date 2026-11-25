@@ -153,7 +153,10 @@ impl Ready<'_> {
                     self.name.as_str(),
                     key.endpoint.as_str(),
                     key.channel,
-                    crate::output::end_state(state).unwrap_or("확인됨"),
+                    crate::output::end_state(state).unwrap_or(
+                        hbs_schema::language::StatusWord::Confirmed
+                            .text(crate::presentation::language())
+                    ),
                     reason
                         .map(|r| format!(
                             " {}{}",
@@ -432,7 +435,10 @@ pub(crate) fn safe(
                     format!(
                         "{} · bus_on · {}",
                         device.name.as_str(),
-                        crate::output::end_state(state).unwrap_or("안전(확인됨)")
+                        crate::output::end_state(state).unwrap_or(
+                            hbs_schema::language::StatusWord::SafeConfirmed
+                                .text(crate::presentation::language())
+                        )
                     ),
                 )?;
                 confirmed &= state == EndState::Confirmed;
@@ -608,7 +614,8 @@ fn prepare<'a>(
             let confirm = match check {
                 Ok(confirm) => confirm,
                 Err(e) => {
-                    skipped.push(format!(
+                    skipped.push(crate::console_format!(
+                        "{} {} {}: Unavailable ({})",
                         "{} {} {}: 쓸 수 없음({})",
                         device.name.as_str(),
                         key.endpoint.as_str(),

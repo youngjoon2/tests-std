@@ -91,7 +91,12 @@ pub fn load_registry_with_drivers(
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> crate::LoadedRegistry {
-    load_registry_with_drivers_in(places, project, states, hbs_schema::language::Language::English)
+    load_registry_with_drivers_in(
+        places,
+        project,
+        states,
+        hbs_schema::language::Language::English,
+    )
 }
 
 /// [`load_registry_with_drivers`] whose detail of a listed file over its input limit is in

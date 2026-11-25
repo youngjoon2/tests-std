@@ -17,17 +17,16 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::reading::{read_import, read_input_limited, read_profile_chain};
 use hbs_bench::{DutProfile, Image, Project, SimModel, decode_project, decode_sim_model};
 use hbs_catalog::{
     CommandId, CommandKind, CommandOrigin, Generation, PackPlace, Registry, RegistrySnapshot,
 };
 use hbs_files::{
     ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
-    TomlError, decode_profile_chain, find_project, image_segments, import_source,
-    parse_toml, profile_beside, profile_name_of, project_pack_place,
-    registry_content_digest, resolve_sibling,
+    TomlError, decode_profile_chain, find_project, image_segments, import_source, parse_toml,
+    profile_beside, profile_name_of, project_pack_place, registry_content_digest, resolve_sibling,
 };
-use crate::reading::{read_import, read_input_limited, read_profile_chain};
 use hbs_plan::{
     DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, RootFile, SourceFile,
     close_imports, listed_profiles,

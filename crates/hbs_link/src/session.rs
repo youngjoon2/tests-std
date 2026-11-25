@@ -244,13 +244,20 @@ pub enum Next {
     Answer(Answer),
 }
 
-/// The lines said of the simulator's own messages in a run (`hbs_cli.md` 21.5).
-#[derive(Clone, Copy, Debug, Default)]
+/// The last bytes of the simulator's stderr the link keeps for the record of a start that
+/// failed (FR-VER-4): its own words of why it stopped serving.
+pub const STDERR_TAIL_BYTES: usize = 1024;
+
+/// The lines said of the simulator's own messages in a run (`hbs_cli.md` 21.5), and the last
+/// [`STDERR_TAIL_BYTES`] bytes of its stderr.
+#[derive(Clone, Debug, Default)]
 struct Said {
     /// Lines written, up to `LOG_LINES_MAX`.
     shown: usize,
     /// Messages received past that bound and not written.
     unshown: u64,
+    /// The last bytes of stderr as received.
+    stderr: Vec<u8>,
 }
 
 impl Said {
@@ -298,6 +305,8 @@ pub struct Ended {
     pub unsaid: u64,
     pub unserved: Unserved,
     pub unanswered: u64,
+    /// The last [`STDERR_TAIL_BYTES`] bytes the simulator wrote to stderr, as received.
+    pub stderr: Vec<u8>,
 }
 
 /// The lane a request or notification of `method` is written on: the one its class names.
@@ -857,6 +866,7 @@ impl Link {
             unsaid: self.said.unshown,
             unserved: self.unserved,
             unanswered: self.unanswered,
+            stderr: std::mem::take(&mut self.said.stderr),
         }
     }
 }
@@ -1052,6 +1062,9 @@ fn report(event: Event, said: &mut Said, err: &mut dyn Write) -> Option<Message>
             // As received: no prefix, nothing changed. A failure to write is not reported, as
             // for every message (`text::say`).
             let _unreported = err.write_all(&bytes);
+            said.stderr.extend_from_slice(&bytes);
+            let over = said.stderr.len().saturating_sub(STDERR_TAIL_BYTES);
+            said.stderr.drain(..over);
             None
         }
         Event::Message(message) => match intake::received(&message) {
@@ -1709,5 +1722,22 @@ mod waiting {
         assert!(!batch(&mut ended, &mut said, &mut err, &mut context));
         assert_eq!(err, b"a\x00\xff\r\n");
         assert!(ended.is_none());
+    }
+}
+
+#[cfg(test)]
+mod lanes {
+    use super::*;
+
+    /// FR-FNB-20: the lane of each host method is the one its class names. The conformance
+    /// connection writes with this same function, so a `device.cancel` there cannot pass queued
+    /// kicks and credits on the urgent lane as it did before the fix.
+    #[test]
+    fn each_host_method_goes_on_the_lane_of_its_class() {
+        assert_eq!(lane(Method::DeviceCancel), Lane::Flow);
+        assert_eq!(lane(Method::DeviceCredit), Lane::Flow);
+        assert_eq!(lane(Method::DeviceKick), Lane::Kick);
+        assert_eq!(lane(Method::DeviceSafe), Lane::Urgent);
+        assert_eq!(lane(Method::DeviceInvoke), Lane::Normal);
     }
 }

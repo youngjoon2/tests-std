@@ -288,7 +288,7 @@ impl<'a> BenchDriver<'a> {
     pub(super) fn open_effects(&self) -> String {
         let effects = self.open_effect_names();
         if effects.is_empty() {
-            "없음".into()
+            crate::presentation::label("none", "없음").into()
         } else {
             effects.join(", ")
         }
@@ -453,7 +453,11 @@ impl DriverHost {
             .iter()
             .filter_map(|(name, state)| match state {
                 hbs_rpc::Reaped::Exited(_) => None,
-                hbs_rpc::Reaped::StillRunning => Some(format!("{}: 아직 실행 중", name.as_str())),
+                hbs_rpc::Reaped::StillRunning => Some(crate::console_format!(
+                    "{}: still running",
+                    "{}: 아직 실행 중",
+                    name.as_str()
+                )),
                 hbs_rpc::Reaped::Failed(e) => Some(format!("{}: {}", name.as_str(), e.detail)),
             })
             .collect::<Vec<_>>();
@@ -598,30 +602,43 @@ pub(super) fn exchange_failure(name: &Name, why: &hbs_link::why::Why) -> CliErro
 }
 pub(super) fn event_error(event: Option<LinkEvent>) -> String {
     match event {
-        None => "응답 기한이 지남".into(),
+        None => crate::presentation::label("reply deadline passed", "응답 기한이 지남").into(),
         Some(LinkEvent::Lost {
             endpoint, detail, ..
-        }) => format!(
+        }) => crate::console_format!(
+            "{} connection lost · {}",
             "{} 연결 상실 · {}",
             endpoint.as_str(),
             crate::text::detail_text(&detail)
         ),
         Some(LinkEvent::Answer { answer, .. }) => match answer {
-            Answer::Reply(message) => format!("다른 요청의 답 · {}", message.raw()),
+            Answer::Reply(message) => crate::console_format!(
+                "reply of another request · {}",
+                "다른 요청의 답 · {}",
+                message.raw()
+            ),
             Answer::Lost(reason) | Answer::NotWritten(reason) => {
                 reason.reason(HostLimits::PRODUCT.sim_reply)
             }
-            Answer::Elapsed => "응답 기한이 지남".into(),
+            Answer::Elapsed => {
+                crate::presentation::label("reply deadline passed", "응답 기한이 지남").into()
+            }
         },
         Some(LinkEvent::Stream { endpoint, message }) => {
             format!("{} · {}", endpoint.as_str(), message.raw())
         }
         Some(LinkEvent::Diagnostic { bytes, .. }) => String::from_utf8_lossy(&bytes).into_owned(),
         Some(LinkEvent::Device { endpoint, .. }) => {
-            format!("{}의 장비 사건 · 요청한 답을 받지 못함", endpoint.as_str())
+            crate::console_format!(
+                "device event of {} · the reply asked for did not come",
+                "{}의 장비 사건 · 요청한 답을 받지 못함",
+                endpoint.as_str()
+            )
         }
-        Some(LinkEvent::Host(_) | LinkEvent::Engine(_)) => {
-            "호스트 사건 · 요청한 답을 받지 못함".into()
-        }
+        Some(LinkEvent::Host(_) | LinkEvent::Engine(_)) => crate::presentation::label(
+            "host event · the reply asked for did not come",
+            "호스트 사건 · 요청한 답을 받지 못함",
+        )
+        .into(),
     }
 }

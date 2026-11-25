@@ -233,8 +233,14 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
             "쓸 수 없음(다른 벤치 연결)",
         ),
         "inputs_changed" => lang("Unavailable (inputs changed)", "쓸 수 없음(입력이 바뀜)"),
-        "digest_mismatch" => lang("Unavailable (digest mismatch)", "쓸 수 없음(다이제스트 불일치)"),
-        "reconnect_required" => lang("Unavailable (reconnect required)", "쓸 수 없음(다시 연결 필요)"),
+        "digest_mismatch" => lang(
+            "Unavailable (digest mismatch)",
+            "쓸 수 없음(다이제스트 불일치)",
+        ),
+        "reconnect_required" => lang(
+            "Unavailable (reconnect required)",
+            "쓸 수 없음(다시 연결 필요)",
+        ),
         "wiring_missing" => lang("Unavailable (wiring missing)", "쓸 수 없음(배선 없음)"),
         "wiring_duplicate" => lang("Unavailable (wired twice)", "쓸 수 없음(중복 배선)"),
         "wired_device_missing" => lang(
@@ -245,12 +251,30 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
         "invalid_utf8" => lang("Unavailable (not UTF-8)", "쓸 수 없음(UTF-8이 아님)"),
         "bench_request_refused" => lang("Unavailable (request refused)", "쓸 수 없음(요청 거부)"),
         "engine_refused" => lang("Unavailable (engine refused)", "쓸 수 없음(엔진 거부)"),
-        "store_busy" => lang("Unavailable (PC store busy)", "쓸 수 없음(PC 저장소 사용 중)"),
-        "store_format" => lang("Unavailable (PC store format)", "쓸 수 없음(PC 저장소 형식)"),
-        "machine_store_failed" => lang("Unavailable (PC store failed)", "쓸 수 없음(PC 저장소 실패)"),
-        "link_failed" => lang("Unavailable (device link failed)", "쓸 수 없음(장비 연결 실패)"),
-        "driver_exit_unknown" => lang("Unavailable (driver exit unknown)", "쓸 수 없음(드라이버 종료 모름)"),
-        "driver_still_running" => lang("Unavailable (driver still running)", "쓸 수 없음(드라이버 실행 중)"),
+        "store_busy" => lang(
+            "Unavailable (PC store busy)",
+            "쓸 수 없음(PC 저장소 사용 중)",
+        ),
+        "store_format" => lang(
+            "Unavailable (PC store format)",
+            "쓸 수 없음(PC 저장소 형식)",
+        ),
+        "machine_store_failed" => lang(
+            "Unavailable (PC store failed)",
+            "쓸 수 없음(PC 저장소 실패)",
+        ),
+        "link_failed" => lang(
+            "Unavailable (device link failed)",
+            "쓸 수 없음(장비 연결 실패)",
+        ),
+        "driver_exit_unknown" => lang(
+            "Unavailable (driver exit unknown)",
+            "쓸 수 없음(드라이버 종료 모름)",
+        ),
+        "driver_still_running" => lang(
+            "Unavailable (driver still running)",
+            "쓸 수 없음(드라이버 실행 중)",
+        ),
         _ => {
             return format!(
                 "{} {raw}",

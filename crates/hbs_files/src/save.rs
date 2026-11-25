@@ -482,9 +482,14 @@ mod tests {
             missing: MissingFile::Refuse,
         };
         let mut second = None;
-        let first = save_between(prepare_save(&path).unwrap(), b"first", baseline, &mut || {
-            second = Some(save_file(prepare_save(&path).unwrap(), b"second", baseline));
-        });
+        let first = save_between(
+            prepare_save(&path).unwrap(),
+            b"first",
+            baseline,
+            &mut || {
+                second = Some(save_file(prepare_save(&path).unwrap(), b"second", baseline));
+            },
+        );
         assert_eq!(first, Ok(()));
         let Some(Err(SaveFailure::Step {
             step: SaveStep::Compare,
@@ -540,7 +545,10 @@ mod tests {
                 &mut || attempt = Some(writer(&path, &theirs)),
             );
             assert_eq!(saved, Ok(()), "{name}");
-            assert!(attempt.unwrap().is_err(), "{name}: the other writer is refused");
+            assert!(
+                attempt.unwrap().is_err(),
+                "{name}: the other writer is refused"
+            );
             assert_eq!(fs::read(&path).unwrap(), b"mine", "{name}");
             let _ = fs::remove_file(&theirs);
         }

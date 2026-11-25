@@ -181,10 +181,10 @@ pub fn run_console(
     // A notification that cannot be installed or removed is said (8.5, 22.3; FR-FNB-12). A
     // removal failure after the run does not replace the run's folded code.
     let mut guard = crate::console::ConsoleGuard::install(bridge.clone()).inspect_err(|error| {
-        crate::text::say(err, &crate::engine_control::error_message_in(
-            crate::presentation::language(),
-            error,
-        ));
+        crate::text::say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), error),
+        );
     })?;
     let result = crate::run::run_observed(
         request,

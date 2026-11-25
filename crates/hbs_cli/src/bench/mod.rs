@@ -54,8 +54,9 @@ pub(super) fn invalid(
 pub(super) fn load_bench(
     path: &Path,
 ) -> Result<(hbs_files::InputFile, hbs_bench::Bench), CliError> {
-    let file = crate::reading::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
-        .map_err(CliError::Input)?;
+    let file =
+        crate::reading::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
+            .map_err(CliError::Input)?;
     let tree = hbs_files::parse_toml(&file.bytes).map_err(|error| CliError::Toml {
         path: file.path.clone(),
         error,
@@ -184,11 +185,14 @@ fn distinct_ports<'a>(
             )
         })?;
         if let Some((_, other)) = seen.iter().find(|(used, _)| used == &key) {
-            return Err(format!(
-                "같은 포트 {}에 장비 {}와 {}가 있음. 한 어댑터의 여러 인스턴스는 4단계에서 지원한다",
-                key.as_str(),
+            // The fact, not a stage of development (FR-FNB-6): one adapter does not yet serve
+            // several instances on one port.
+            return Err(crate::console_format!(
+                "devices {} and {} are on the same port {}; this version opens one device per port",
+                "장비 {}와 {}가 같은 포트 {}에 있다. 이 판은 포트 하나에 장비 하나만 연다",
                 other,
-                device.name.as_str()
+                device.name.as_str(),
+                key.as_str()
             ));
         }
         seen.push((key, device.name.as_str()));

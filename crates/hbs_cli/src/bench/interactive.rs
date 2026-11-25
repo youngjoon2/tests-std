@@ -822,26 +822,29 @@ impl Live<'_> {
         .ok_or_else(|| error("허가 이름"))?;
         use hbs_machine_store::write as m;
         store
-            .issue_permit(m::Permit {
-                id: name.clone(),
-                expires_utc: data.expires_utc,
-                without_watchdog: exception,
-                binding: m::PermitBinding {
-                    safety_digest: binding.fingerprint,
-                    bench: binding.bench,
-                    profile: binding.profile,
-                    test_bundle: binding.test_bundle,
-                    identities: binding
-                        .identities
-                        .into_iter()
-                        .map(|i| m::PermitIdentity {
-                            device: i.device,
-                            state: i.state,
-                            reported: i.reported,
-                        })
-                        .collect(),
+            .issue_permit(
+                m::Permit {
+                    id: name.clone(),
+                    expires_utc: data.expires_utc,
+                    without_watchdog: exception,
+                    binding: m::PermitBinding {
+                        safety_digest: binding.fingerprint,
+                        bench: binding.bench,
+                        profile: binding.profile,
+                        test_bundle: binding.test_bundle,
+                        identities: binding
+                            .identities
+                            .into_iter()
+                            .map(|i| m::PermitIdentity {
+                                device: i.device,
+                                state: i.state,
+                                reported: i.reported,
+                            })
+                            .collect(),
+                    },
                 },
-            }, request.utc_seconds)
+                request.utc_seconds,
+            )
             .map_err(|e| CliError::Machine(Box::new(e)))?;
         self.report.permit = Some(name.as_str().into());
         self.publish()

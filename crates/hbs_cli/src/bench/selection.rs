@@ -113,8 +113,8 @@ impl Selection {
             )));
         }
         let (file, mut bench) = super::load_bench(Path::new(&files.bench.path))?;
-        let chain =
-            crate::reading::read_profile_chain(Path::new(&leaf.path), &[]).map_err(CliError::Chain)?;
+        let chain = crate::reading::read_profile_chain(Path::new(&leaf.path), &[])
+            .map_err(CliError::Chain)?;
         let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
         let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
             .map_err(|e| {

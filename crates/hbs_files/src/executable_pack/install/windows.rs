@@ -108,7 +108,9 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
     {
         return Err("the user pack location must be an absolute path".into());
     }
-    let base = user.parent().ok_or("the user pack location has no parent path")?;
+    let base = user
+        .parent()
+        .ok_or("the user pack location has no parent path")?;
     let mut held = BTreeMap::new();
     directory(user, &mut held)?;
     let id = user.join(files.manifest.id.as_str());
@@ -175,8 +177,8 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
                 at.push(part);
                 ancestors.push(pin(&at, true)?);
             }
-            let child =
-                guarded(&path, dir).map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
+            let child = guarded(&path, dir)
+                .map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
             if identity(&child)? != id {
                 return Err(format!("{reason} · a staged file changed"));
             }

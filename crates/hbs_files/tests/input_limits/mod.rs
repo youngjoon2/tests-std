@@ -236,8 +236,7 @@ fn import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths() 
         read_profile_chain(&leaf, &[]),
         Err(hbs_files::ChainError::Input(InputError::Read {
             path: ancestor.clone(),
-            detail: "Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes"
-                .to_owned(),
+            detail: "Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes".to_owned(),
         }))
     );
     assert_eq!(

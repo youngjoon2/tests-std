@@ -61,23 +61,20 @@ pub(super) fn run(
             Ok::<_, String>(first)
         })();
         match result {
-            Ok(n) => line(
-                out,
-                {
-                    let lost = if n == 0 {
-                        crate::presentation::label("Not applicable", "해당 없음")
-                    } else {
-                        crate::presentation::label("Passed", "통과")
-                    };
-                    let replies = crate::text::plural(n, "reply", "replies");
-                    crate::console_format!(
-                        "{} {} passed · memory conformance · {n} simulated device {replies} · lost-reply vector {lost}",
-                        "{} {} passed · 메모리 적합성 · 장비 호출 모의 응답 {n}건 · 응답 유실 벡터 {lost}",
-                        c.id.value,
-                        pack.digest.as_str()
-                    )
-                },
-            )?,
+            Ok(n) => line(out, {
+                let lost = if n == 0 {
+                    crate::presentation::label("Not applicable", "해당 없음")
+                } else {
+                    crate::presentation::label("Passed", "통과")
+                };
+                let replies = crate::text::plural(n, "reply", "replies");
+                crate::console_format!(
+                    "{} {} passed · memory conformance · {n} simulated device {replies} · lost-reply vector {lost}",
+                    "{} {} passed · 메모리 적합성 · 장비 호출 모의 응답 {n}건 · 응답 유실 벡터 {lost}",
+                    c.id.value,
+                    pack.digest.as_str()
+                )
+            })?,
             Err(e) => {
                 passed = false;
                 line(
@@ -131,7 +128,13 @@ pub(super) fn pinned_for_test(
     let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
         .map_err(|e| bad(&pack.found.folder, e))?;
     if pinned.digest != pack.digest {
-        return Err(bad(&pack.found.folder, hbs_schema::human_text!("the pack changed before conformance started", "적합성 시작 전 팩이 바뀜")));
+        return Err(bad(
+            &pack.found.folder,
+            hbs_schema::human_text!(
+                "the pack changed before conformance started",
+                "적합성 시작 전 팩이 바뀜"
+            ),
+        ));
     }
     Ok((pinned, entry))
 }

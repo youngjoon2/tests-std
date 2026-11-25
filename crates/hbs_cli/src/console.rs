@@ -173,7 +173,9 @@ mod native {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
             if power.is_some_and(|error| error.0 != 0) || console.is_err() {
                 let power = power.map_or_else(|| "-".to_owned(), |error| error.0.to_string());
-                let console = console.err().map_or_else(|| "-".to_owned(), |e| e.to_string());
+                let console = console
+                    .err()
+                    .map_or_else(|| "-".to_owned(), |e| e.to_string());
                 return Err(crate::engine_control::failure(format!(
                     "notification removal: power={power}, console={console}"
                 )));

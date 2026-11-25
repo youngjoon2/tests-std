@@ -98,6 +98,9 @@ fn installed_version_contains_only_pinned_files_and_explicit_permission_survives
     assert!(apply(&install_next, &install, &root).is_err());
     let zip = tmp.join("input.zip");
     fs::write(&zip, b"PK").unwrap();
-    assert!(format!("{:?}", apply(&ask(&zip), &install, &root).unwrap_err()).contains("compressed input is not supported"));
+    assert!(
+        format!("{:?}", apply(&ask(&zip), &install, &root).unwrap_err())
+            .contains("compressed input is not supported")
+    );
     fs::remove_dir_all(tmp).unwrap();
 }

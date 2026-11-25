@@ -256,6 +256,19 @@ fn run_target(
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
+    if !equipment.has_bench() {
+        run_folder_fits(&parent).inspect_err(|error| {
+            if let CliError::RunOption { option, detail } = error {
+                say(
+                    err,
+                    &crate::console_format!(
+                        "hbs: {option}: Unavailable ({detail})",
+                        "hbs: {option}: 쓸 수 없음({detail})"
+                    ),
+                );
+            }
+        })?;
+    }
     apply_images(request, &mut inputs).inspect_err(|error| {
         if let CliError::RunOption { option, detail } = error {
             say(
@@ -483,7 +496,10 @@ fn run_target(
                 .map_err(|error| host.store_failed(error))?;
                 host.tail()?;
                 for refusal in &checked.refusals {
-                    match shown.iter().find(|(recorded, _)| *recorded == refusal.subject) {
+                    match shown
+                        .iter()
+                        .find(|(recorded, _)| *recorded == refusal.subject)
+                    {
                         Some((_, subject)) => {
                             say(host.err, &load_text::refusal(refusal.kind, subject, None))
                         }
@@ -508,14 +524,12 @@ fn run_target(
                     std::mem::take(&mut inputs.images),
                 )?;
                 if let Destination::Session(_, _) = equipment {
-                    let header = header
-                        .take()
-                        .ok_or_else(|| {
-                            crate::bench::error(hbs_schema::human_text!(
-                                "Bench run has no header",
-                                "벤치 실행 머리 없음"
-                            ))
-                        })?;
+                    let header = header.take().ok_or_else(|| {
+                        crate::bench::error(hbs_schema::human_text!(
+                            "Bench run has no header",
+                            "벤치 실행 머리 없음"
+                        ))
+                    })?;
                     return Ok(RunOutcome::Prepared(Box::new(PreparedSessionRun {
                         store: host.store,
                         prepared: crate::bench::BenchPlan {
@@ -528,14 +542,12 @@ fn run_target(
                 } else if let (Destination::Cli(request, root), Some((_, bench))) =
                     (equipment, bench)
                 {
-                    let base = header
-                        .take()
-                        .ok_or_else(|| {
-                            crate::bench::error(hbs_schema::human_text!(
-                                "Bench run has no header",
-                                "벤치 실행 머리 없음"
-                            ))
-                        })?;
+                    let base = header.take().ok_or_else(|| {
+                        crate::bench::error(hbs_schema::human_text!(
+                            "Bench run has no header",
+                            "벤치 실행 머리 없음"
+                        ))
+                    })?;
                     crate::bench::execute(
                         &mut host,
                         root,
@@ -580,6 +592,31 @@ fn write_header(host: &mut Host<'_, '_>, header: &mut Option<Header>) -> Result<
             .map_err(|e| host.store_failed(e))?;
     }
     Ok(())
+}
+
+/// The longest folder, in UTF-16 units, that Windows starts a process in: `MAX_PATH` less the
+/// terminator and the backslash the system adds (FR-VER-3). The simulator starts in the run
+/// folder (6.4), so a longer one would only fail at the launch, after the folder was made.
+const RUN_FOLDER_UNITS_MAX: usize = 258;
+
+/// The form of a run folder's name `<started_utc>-<run>` (`hbs_run_store.md` 3): 16 + 1 + 8.
+const RUN_FOLDER_NAME_UNITS: usize = 25;
+
+/// A simulation run whose run folder under `parent` would be longer than the simulator can
+/// start in is refused before the folder is made, with the length and the limit (FR-VER-3).
+fn run_folder_fits(parent: &std::path::Path) -> Result<(), CliError> {
+    use std::os::windows::ffi::OsStrExt;
+    let units = parent.as_os_str().encode_wide().count() + 1 + RUN_FOLDER_NAME_UNITS;
+    if units <= RUN_FOLDER_UNITS_MAX {
+        return Ok(());
+    }
+    Err(CliError::RunOption {
+        option: "--out",
+        detail: crate::console_format!(
+            "the run folder would be {units} characters long; the simulator cannot start in a folder longer than {RUN_FOLDER_UNITS_MAX}",
+            "실행 폴더가 {units}자가 된다. 시뮬레이터는 {RUN_FOLDER_UNITS_MAX}자보다 긴 폴더에서 시작하지 못한다"
+        ),
+    })
 }
 
 fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {

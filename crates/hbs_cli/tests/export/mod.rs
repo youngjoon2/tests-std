@@ -158,8 +158,7 @@ fn export_in(cwd: &Path, folder: &str, lang: Option<&str>) -> hbs_testkit::Bound
 /// nothing.
 #[test]
 fn a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete() {
-    if supervised("export::a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete")
-    {
+    if supervised("export::a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete") {
         return;
     }
     let cwd = case_folder();

@@ -85,7 +85,9 @@ fn cleanup(temporary: &Path, result: Result<PathBuf, StoreError>) -> Result<Path
                     "input published: {}; removing the temporary file failed: {error}",
                     published.display()
                 ),
-                Err(original) => format!("{original:?}; removing the temporary file failed: {error}"),
+                Err(original) => {
+                    format!("{original:?}; removing the temporary file failed: {error}")
+                }
             },
         }),
     }

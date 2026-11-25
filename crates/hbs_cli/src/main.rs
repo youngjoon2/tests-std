@@ -219,7 +219,10 @@ fn main() -> ExitCode {
         && (only == "help" || only == "--help")
     {
         let mut stdout = std::io::stdout().lock();
-        return match stdout.write_all(help().as_bytes()).and_then(|()| stdout.flush()) {
+        return match stdout
+            .write_all(help().as_bytes())
+            .and_then(|()| stdout.flush())
+        {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::from(USAGE_ERROR),
         };

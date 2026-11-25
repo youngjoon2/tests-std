@@ -47,7 +47,10 @@ fn only_the_two_stage_three_levels_and_verdict_words_are_exposed() {
         level_text_in(CapabilityLevel::SelfSimulated, Korean),
         "자기 시뮬레이션과 일치"
     );
-    assert_eq!(level_text_in(CapabilityLevel::Declared, English), "Declared");
+    assert_eq!(
+        level_text_in(CapabilityLevel::Declared, English),
+        "Declared"
+    );
     assert_eq!(
         level_text_in(CapabilityLevel::SelfSimulated, English),
         "Matches own simulation"

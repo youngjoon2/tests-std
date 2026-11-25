@@ -173,7 +173,12 @@ pub fn read_input_limited(
     expected: Option<&Digest>,
     limits: InputLimits,
 ) -> Result<InputFile, InputError> {
-    read_input_limited_in(path, expected, limits, hbs_schema::language::Language::English)
+    read_input_limited_in(
+        path,
+        expected,
+        limits,
+        hbs_schema::language::Language::English,
+    )
 }
 
 /// [`read_input_limited`] whose detail of an exceeded limit is in `lang` (FR-ALL-18).
