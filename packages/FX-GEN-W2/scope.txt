@@ -1,5 +1,5 @@
 # FX-GEN-W2: multi-profile, the workspace's rest and the editing screens' defects (FR judgment 96, 99)
-base PENDING
+base 81fe55422561d132ff1ffc7a04b84794751356f2
 path crates/hbs_workspace/**
 path crates/hbs_plan/src/assemble.rs
 path crates/hbs_plan/src/assemble/**
