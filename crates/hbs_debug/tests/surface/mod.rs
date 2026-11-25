@@ -135,6 +135,7 @@ fn the_functions_and_tables_have_their_listed_signatures() {
 #[test]
 fn the_sessions_have_their_listed_signatures() {
     let _: fn(Arc<RunnablePlan>, Basis, &[DebugDocument<'_>]) -> Opened = Replay::start;
+    let _: fn(Arc<RunnablePlan>, Basis, &[StepRef]) -> Opened = Replay::start_at_nodes;
     let _: fn(&Replay) -> Position = Replay::position;
     let _: fn(&Replay) -> ReplayRow = Replay::row;
     let _: fn(&Replay, Operation) -> Result<(), Unavailable> = Replay::availability;

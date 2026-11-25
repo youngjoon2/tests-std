@@ -43,8 +43,35 @@ impl SourceView {
     pub fn breakpoint_rows(&self) -> Arc<[BreakpointRow]> {
         self.debug_rows.clone()
     }
+    /// The place of the plan replay in this document, from the host (FX-REPLAY; `hbs_debug.md`
+    /// 4.2): `line` gets the gutter's mark of the running position, and the strip shows
+    /// `words` (`계획 · 줄 n`). A stale replay has `words` (`계획 · 낡음`) and no `line`: its
+    /// place is not drawn as a current one. `None` and `None`: no replay place here.
+    pub fn set_plan_position(
+        &mut self,
+        line: Option<LineId>,
+        words: Option<hbs_schema::language::LocalizedText>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.plan_line == line && self.plan_words == words {
+            return;
+        }
+        self.plan_line = line;
+        self.plan_words = words;
+        self.refresh_debug_gutter(cx);
+    }
+    /// The plan replay's place as the view holds it (`set_plan_position`), and the words its
+    /// strip shows now.
+    pub fn plan_position(&self) -> (Option<LineId>, Option<gpui::SharedString>) {
+        (self.plan_line, self.plan_note.clone())
+    }
     pub(super) fn refresh_debug_gutter(&mut self, cx: &mut Context<Self>) {
         let lang = crate::model_language(self.appearance.read(cx).snapshot().language);
+        // The replay's words in the window's language, made here and not while drawing.
+        self.plan_note = self
+            .plan_words
+            .as_ref()
+            .map(|words| words.text(lang).to_owned().into());
         let id = self.document;
         let docs = self.services.documents().read(cx);
         let Some(doc) = docs.snapshot(id) else {
@@ -54,6 +81,7 @@ impl SourceView {
             return;
         };
         let position = docs.live_step();
+        let plan = self.plan_line;
         // The rows the breakpoint list of the run panel draws too: one answer, so the gutter and
         // the list show the same state (package FX-BRK, judgment 1).
         let analysis = self.services.analysis().map(|service| service.read(cx));
@@ -62,7 +90,7 @@ impl SourceView {
         };
         self.gutter_work = None;
         let generation = self.editor.read(cx).generation();
-        if entries.entries().is_empty() && position.is_none() {
+        if entries.entries().is_empty() && position.is_none() && plan.is_none() {
             self.debug_rows = Arc::from([]);
             self.debug_note = None;
             self.editor
@@ -76,9 +104,12 @@ impl SourceView {
         let ticket = Arc::new(());
         self.gutter_work = Some(ticket.clone());
         let work = cx.background_spawn(async move {
+            // The running position, or else the plan replay's: the same mark (FX-REPLAY). A run
+            // ends the replay, so the two are never both there.
             let row = position
                 .as_deref()
-                .and_then(|step| hbs_workspace::live_source_row(&doc, step));
+                .and_then(|step| hbs_workspace::live_source_row(&doc, step))
+                .or_else(|| plan.and_then(|line| doc.text.line(line)?.number.checked_sub(1)));
             let (rows, reason) = shown();
             let mut marks = BTreeMap::new();
             let mut notes = Vec::new();

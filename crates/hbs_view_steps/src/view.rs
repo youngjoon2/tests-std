@@ -90,6 +90,10 @@ pub struct StepsFrame {
     /// chosen card or for a card without a window (FX-LANE, FR-UXA-14).
     pub lanes: Option<Arc<CardLanes>>,
     pub message: Option<SharedString>,
+    /// The plan replay's place in this document in the view's language (FX-REPLAY):
+    /// `계획 · 줄 n`, or `계획 · 낡음` for a stale replay. Its card is the one the shared
+    /// selection highlights, as for a running position.
+    pub position: Option<SharedString>,
 }
 
 /// The most lane rows the lane pane shows at once; more scroll in its virtual list.
@@ -167,6 +171,10 @@ pub struct StepsView {
     /// The lane pane's rows and the lanes they draw (FX-LANE).
     lanes: Entity<VirtualList>,
     shown_lanes: Rc<RefCell<Option<Arc<CardLanes>>>>,
+    /// The plan replay's place in this document and its words, from the host (FX-REPLAY);
+    /// `frame.position` is the words in the view's language.
+    plan_line: Option<LineId>,
+    plan_words: Option<hbs_schema::language::LocalizedText>,
     frame: StepsFrame,
     _subscriptions: Vec<Subscription>,
 }
@@ -214,6 +222,7 @@ pub fn create_steps(
                         prior = lang;
                         v.lanes
                             .update(cx, |list, cx| list.set_empty_label(no_window(lang), cx));
+                        v.frame.position = plan_note(lang, v.plan_words.as_ref());
                         let _ = v.set_analysis(v.analysis.clone(), v.now, window, cx);
                     }
                 },
@@ -250,6 +259,8 @@ pub fn create_steps(
             go: Vec::new(),
             lanes,
             shown_lanes,
+            plan_line: None,
+            plan_words: None,
             frame: StepsFrame {
                 state: DerivedState::Searching,
                 key: None,
@@ -269,6 +280,7 @@ pub fn create_steps(
                 reparented_at: Arc::from([]),
                 lanes: None,
                 message: None,
+                position: None,
             },
             _subscriptions: subscriptions,
         };
@@ -299,6 +311,26 @@ impl StepsView {
     }
     pub fn services(&self) -> &StepsServices {
         &self.services
+    }
+    /// The plan replay's place in this document, from the host (FX-REPLAY; `hbs_debug.md`
+    /// 4.2): its `line` and the `words` the view shows (`계획 · 줄 n`). A stale replay has
+    /// `words` (`계획 · 낡음`) and no `line`. `None` and `None`: no replay place here. The card
+    /// is the one the shared selection highlights: the host selects the replay's line, as it
+    /// does a running position's.
+    pub fn set_plan_position(
+        &mut self,
+        line: Option<LineId>,
+        words: Option<hbs_schema::language::LocalizedText>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.plan_line == line && self.plan_words == words {
+            return;
+        }
+        let lang = self.appearance.read(cx).snapshot().language;
+        self.frame.position = plan_note(lang, words.as_ref());
+        self.plan_line = line;
+        self.plan_words = words;
+        cx.notify();
     }
     fn selected_card(&self) -> Option<LineId> {
         let built = self.built.as_ref()?;
@@ -1205,6 +1237,15 @@ impl Render for StepsView {
                             .child(words)
                     })),
             )
+            // The plan replay's place: the position word `계획` with its line, or `낡음`
+            // (FX-REPLAY, `ux.md` 3).
+            .children(self.frame.position.clone().and_then(|s| {
+                if self.plan_line.is_some() {
+                    note(s, hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                } else {
+                    note(s, hbs_ui::icons::Icon::Refresh, hbs_ui::StatusTone::Hint)
+                }
+            }))
             .children(
                 notice.and_then(|s| {
                     note(s, hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
@@ -1290,6 +1331,14 @@ impl Render for StepsView {
                     )
             }))
     }
+}
+
+/// The plan replay's words in `lang` (FX-REPLAY), made when they or the language change.
+fn plan_note(
+    lang: hbs_ui::UiLanguage,
+    words: Option<&hbs_schema::language::LocalizedText>,
+) -> Option<SharedString> {
+    words.map(|words| words.text(crate::model_language(lang)).to_owned().into())
 }
 
 /// The words of the lane pane's empty list. The pane is shown only for a card with lanes.

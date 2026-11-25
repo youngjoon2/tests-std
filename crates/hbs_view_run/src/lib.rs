@@ -176,6 +176,8 @@ mod end_facts;
 pub use end_facts::END_FACTS_MAX;
 mod launch;
 mod panel;
+mod replay;
+pub use replay::{PLAN_REPLAY, ReplayChanged, ReplayFrame, ReplayStart};
 mod review;
 mod settings;
 pub use panel::{RevealReview, RunPanel, ShowResults, create_run_panel};

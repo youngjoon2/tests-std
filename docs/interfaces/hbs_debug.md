@@ -5,7 +5,7 @@
 - 크레이트: `hbs_debug`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_plan`에 의존한다. 같은 층의 `hbs_engine`, `hbs_record`, `hbs_sim`에는 의존하지 않는다(`tools/policy/layers.json`의 `pureOrder`). 외부 크레이트가 없고 시험에서만 `proptest`를 쓴다. 매니페스트와 `clippy.toml`은 꾸러미 S3-C0의 것이다. `fixtures` 기능이 없다: 다른 크레이트의 시험이 이 크레이트의 fixture를 쓰지 않는다.
 - 하는 일: 문서의 줄에 건 중단점을 모으고(`Breakpoints`) 계획에 대어 푼다(`resolve_breakpoints`). 파일을 다시 읽은 뒤 부르는 쪽이 지은 줄 대응으로 중단점을 다시 붙인다(`reattach`). 원천 넷(계획 재생, 시뮬레이션 실행, 벤치 실행, 기록)이 함께 쓰는 위치 값을 가진다(`Position`). 조작 여섯(Continue, Step Over, Step In, Step Out, Pause, Stop)마다 무엇이 되는지를 두 표로 가진다: 계획 재생의 자리마다 도착이나 쓸 수 없는 이유(재생 표, 5.4절), 실행 중 상태마다 보낼 요청이나 쓸 수 없는 이유(실행 중 조작 표, 5.5절). 계획 재생을 걷고(`Replay`), 실행 중 위치와 상태를 거울로 지닌다(`Live`).
 - 하지 않는 일: 파일을 읽지 않고, 시계를 읽지 않고, 장비와 엔진을 부르지 않는다. 엔진의 사건과 기록을 읽지 않는다: 그것을 이 크레이트의 입력 어휘로 옮기는 것은 부르는 쪽이다(5단계). 줄 비교를 부르지 않는다: 다시 붙이기는 부르는 쪽이 지은 줄 대응을 받는다. 판정을 내지 않는다. 화면 낱말을 짓지 않는다: 이유는 코드 철자뿐이다.
-- 소비자: 3단계에는 제품 소비자가 없다(S3-CG 계획 D-20, 부록 `part-views.md`의 B-15). 디버그 화면과 그 낱말, 엔진의 디버그 메시지(묶음 C)는 5단계다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) I의 2). 3단계의 규범은 ACC-3.12이고, S3-N7이 이 문서의 두 표에서 시험을 쓴다.
+- 소비자: 3단계에는 제품 소비자가 없다(S3-CG 계획 D-20, 부록 `part-views.md`의 B-15). 디버그 화면과 그 낱말, 엔진의 디버그 메시지(묶음 C)는 5단계다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) I의 2). 3단계의 규범은 ACC-3.12이고, S3-N7이 이 문서의 두 표에서 시험을 쓴다. 수정 물결 3의 꾸러미 FX-REPLAY부터 계획 재생(`Replay`)의 제품 소비자는 실행·디버그 패널이다(`hbs_runs`가 다시 내보내고 `hbs_view_run`이 지닌다, 4.4절).
 - 상태: 중단점 해석과 다시 붙이기, 반복을 펼치지 않는 재생, 실행 상태 거울을 구현했다. 두 조작 표와 기존 철자는 유지하고 판정 16절이 허용한 중단점 이유 둘을 더했다.
 
 ## 1. 근거
@@ -93,6 +93,8 @@ pub struct Replay { /* 비공개 */ }                                           
 impl Replay {
     pub fn start(plan: Arc<RunnablePlan>, basis: Basis, documents: &[DebugDocument<'_>])
         -> Result<Replay, DebugError>;
+    pub fn start_at_nodes(plan: Arc<RunnablePlan>, basis: Basis, nodes: &[StepRef])
+        -> Result<Replay, DebugError>;                                              // 4.4절
     pub fn position(&self) -> Position;
     pub fn row(&self) -> ReplayRow;
     pub fn availability(&self, operation: Operation) -> Result<(), Unavailable>;
@@ -225,6 +227,17 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 - `observe_basis(Input)`: 판 밖의 입력(DUT 프로필, 벤치, 대상, 레지스트리, 버퍼 없이 읽은 파일)이 바뀌었다고 부르는 쪽이 알린다. 낡음이 된다. 이 크레이트는 그 입력을 보지 않으므로 부르는 쪽이 알린 것만 안다.
 - 한 번 낡으면 다시 현재가 되지 않는다. 같은 글로 되돌아와도(되돌리기는 새 판이다, `hbs_text.md` 4.4절) 처음의 판을 다시 알려도 낡음이다. 답은 그 알림 뒤의 신선도다.
 - 재생이 낡으면 재생 표의 행이 `stale`이 된다(Stop만 된다). 거울에서는 낡음이 위치 값의 신선도만 바꾸고 실행 중 조작 표의 행을 바꾸지 않는다: 실행은 엔진의 것이고, 낡은 요청은 엔진이 토큰으로 거른다.
+
+### 4.4 풀린 노드로 여는 재생 (`Replay::start_at_nodes`, 꾸러미 FX-REPLAY)
+
+판정 96 물결 3의 계획 재생 화면(FR-GAP-4, FR-UXB-2, FR-ALL-09)을 위해 넓힌 표면이다. 앞의 `start`는 넓히지 않고 그대로다.
+
+- **왜.** `start`는 문서의 중단점을 스스로 푼다(3.2절). 그러려면 `setup`·`teardown` 머리의 줄을 `BlockHead`로 받아야 하는데, 그 줄은 스크립트를 가진 쪽(작업공간)만 안다(11절의 7). 화면의 재생은 디버그 실행과 같은 중단점을 써야 한다: 작업공간이 이미 그 머리와 함께 풀어 둔 노드(`hbs_workspace::BreakpointBasis::resolve`의 `steps`, 디버그 실행이 엔진에 보내는 그 목록)다. 그래서 풀린 노드를 그대로 받는 입구를 둔다.
+- **입력.** `nodes`는 계획 꼴의 단계 참조(`iter:` 조각 없음)이고 3.2절의 `At`·`Moved`가 주는 `nodes`와 같은 꼴이다. 차례와 중복은 뜻이 없다. 부르는 쪽이 어떤 중단점을 어떻게 풀었는지(정리 줄을 뺐는지 같은 것)는 이 크레이트가 보지 않는다.
+- **중단점 자리.** 고른 테스트의 자리 노드 가운데 단계 참조가 `nodes`에 있는 것의 자리다(모든 회차). 고르지 않은 테스트의 노드, 자리 노드가 아닌 노드(반복 줄), 계획에 없는 참조는 자리가 되지 않는다(지어내지 않는다, 7절의 5). 그 밖은 `start`와 같다: 첫 자리에서 열고, 바탕과 신선도(4.3절), 재생 표(5.4절), 도착 규칙(5.3절)도 같다.
+- **`hit`.** `start`의 `hit`은 그 자리를 가리킨 중단점의 줄이다. 이 입구로 연 재생에서는 그 자리 노드 자신의 (파일, 줄) 하나다(`SourceMap`). 어느 중단점이 그 노드를 가리켰는지는 그 노드를 푼 부르는 쪽이 안다. 중단점에 섰는지(`hit`이 비었는지)는 두 입구가 같다.
+- **오류.** `start`와 같다: 바탕의 `NoSuchFile`, `FileTwice`, 계획의 `UnknownNode`. 문서가 없으므로 문서의 오류는 없다.
+- 시험: `tests/resolution/`의 `a_replay_opened_at_resolved_nodes_stops_where_the_documents_replay_stops`(같은 중단점을 문서로 연 재생과 Continue마다 같은 자리, 고르지 않은 테스트의 노드는 자리가 아님, `hit`은 노드의 줄), `tests/surface/`의 서명.
 
 ## 5. 조작과 두 표
 

@@ -18,6 +18,14 @@ pub(super) struct Runtime {
     /// The shell's answers to the breakpoint list's remove-all question, taken from the first
     /// question on (FX-BRK).
     breakpoint_answers: Option<Subscription>,
+    /// A plan replay is being made on the background executor (FX-REPLAY).
+    pub(super) replay_opening: bool,
+    /// The record the results view shows and where its walk stands, as last seen: a move of
+    /// that walk takes the debug keys from a plan replay (FX-REPLAY).
+    walked: Option<(
+        Arc<hbs_view_results::ShownRecord>,
+        hbs_runs::debug::RecordedPoint,
+    )>,
 }
 impl Assembly {
     pub(super) fn register_run_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
@@ -73,6 +81,32 @@ impl Assembly {
                     this.ask_remove_all(list, e, cx)
                 },
             ));
+        }
+        // The plan replay of the run panel (FX-REPLAY): its place is revealed and marked in the
+        // document's views. A move of the results view's record walk ends the replay: the
+        // position is the record's then, as it is a run's once a run starts.
+        if let Some(panel) = self.run_panel() {
+            subs.push(
+                cx.subscribe(&panel, |this, _, _: &hbs_view_run::ReplayChanged, cx| {
+                    this.plan_replay_changed(cx)
+                }),
+            );
+        }
+        if let Some(results) = self.results_view() {
+            subs.push(cx.observe(&results, |this, results, cx| {
+                let frame = results.read(cx).frame();
+                let now = frame.shown.clone().zip(frame.position.clone());
+                let moved = match (&this.runtime.walked, &now) {
+                    (Some((shown, at)), Some((now_shown, now_at))) => {
+                        Arc::ptr_eq(shown, now_shown) && at != now_at
+                    }
+                    _ => false,
+                };
+                this.runtime.walked = now;
+                if moved && let Some(panel) = this.run_panel() {
+                    panel.update(cx, |panel, cx| panel.end_replay(cx));
+                }
+            }));
         }
         // [결과 보기] of a finished run brings the results panel forward (FX-RES, FR-UXB-33);
         // the results view already shows that run's record (`runs_event`).

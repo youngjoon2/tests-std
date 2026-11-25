@@ -1,14 +1,16 @@
 //! The replay of a plan: positions in plan order without devices, walked with the six
 //! manipulations by the replay table (sections 4.2, 5.3 and 5.4 of the description document).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use hbs_plan::RunnablePlan;
+use hbs_schema::StepRef;
 use hbs_text::LineId;
 
 use crate::breakpoint::DebugDocument;
 use crate::error::DebugError;
-use crate::index::{Index, Kind};
+use crate::index::{Entry, Index, Kind};
 use crate::operation::{Operation, Unavailable};
 use crate::position::{
     Basis, BasisChange, Freshness, Location, Position, PositionClock, PositionSource,
@@ -72,22 +74,54 @@ impl Replay {
                         Resolution::NotSettable(_) | Resolution::Lost => continue,
                     };
                     for (at, entry) in index.entries.iter().enumerate() {
-                        if entry.selected
-                            && matches!(entry.kind, Kind::Place { .. })
-                            && nodes.contains(&entry.step)
-                        {
+                        if breaks_at(entry) && nodes.contains(&entry.step) {
                             hits[at].push((document.file, line));
                         }
                     }
                 }
             }
         }
+        Ok(Self::opened(index, basis, hits))
+    }
+
+    /// Opens a replay of `plan` at its first place, on `basis`, whose breakpoint places are the
+    /// places of the nodes `nodes` names (section 4.4): plan-form step references of place
+    /// nodes, as the resolution of section 3.2 gives them in `At` and `Moved`. The caller
+    /// resolved its documents' breakpoints itself (with the block heads only it knows) and gives
+    /// what they name. A reference that names no place node of a selected test names no place.
+    /// The `hit` of a move names the node's own line (its plan file and line): which breakpoint
+    /// named the node is the caller's to know.
+    pub fn start_at_nodes(
+        plan: Arc<RunnablePlan>,
+        basis: Basis,
+        nodes: &[StepRef],
+    ) -> Result<Replay, DebugError> {
+        basis.validate(&plan)?;
+        let index = Arc::new(Index::new(&plan)?);
+        let named: HashSet<&StepRef> = nodes.iter().collect();
+        let hits = index
+            .entries
+            .iter()
+            .map(|entry| {
+                if breaks_at(entry) && named.contains(&entry.step) {
+                    vec![(entry.source.file, entry.source.line)]
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect();
+        Ok(Self::opened(index, basis, hits))
+    }
+
+    /// The replay at the first place of `index`, current and not stopped, with a breakpoint at
+    /// every place `hits` names one for.
+    fn opened(index: Arc<Index>, basis: Basis, hits: Vec<Vec<(u32, LineId)>>) -> Replay {
         let (cursor, opening) = match index.first_cursor() {
             Ok(cursor) => (cursor, None),
             Err(reason) => (None, Some(reason)),
         };
         let breaks = hits.iter().map(|hits| !hits.is_empty()).collect();
-        Ok(Self {
+        Self {
             index,
             basis,
             cursor,
@@ -96,7 +130,7 @@ impl Replay {
             stopped: false,
             breaks,
             hits,
-        })
+        }
     }
 
     /// The position of the replay: source `PlanReplay`, clock `Plan`.
@@ -180,6 +214,11 @@ impl Replay {
             }
         }
     }
+}
+
+/// Whether a breakpoint can stop at `entry`: a place node of a selected test.
+fn breaks_at(entry: &Entry) -> bool {
+    entry.selected && matches!(entry.kind, Kind::Place { .. })
 }
 
 #[cfg(test)]

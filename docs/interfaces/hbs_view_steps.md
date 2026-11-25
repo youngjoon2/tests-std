@@ -115,6 +115,13 @@ navigator의 규칙("글이 더 새로우면 `line`만 쓴다")대로, 편집 �
 그 줄이 카드에 없으면 강조하는 카드가 없다. 접힌 조상의 경우
 선택 줄을 드러내기 위해 그 조상을 편다. 다른 뷰의 포커스는 가져오지 않는다.
 
+### 4.1 계획 재생의 자리 (꾸러미 FX-REPLAY, 판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09)
+
+`set_plan_position(line: Option<LineId>, words: Option<LocalizedText>, cx)`는 조립이 주는 계획 재생의 이 문서 안 자리다.
+그 카드는 공유 선택이 강조하는 카드다: 조립이 재생의 줄을 공유 선택으로 내는 것은 실행 중 위치를 드러낼 때와 같다.
+뷰는 머리 줄 아래에 `words`를 상태 라벨로 보인다: `계획 · 줄 n`(Info). 낡은 재생은 `line` 없이 `계획 · 낡음`(Refresh, Hint 색조)이다.
+`StepsFrame.position`이 그 글을 뷰의 언어로 지닌다. 글은 받을 때와 언어가 바뀔 때 짓는다. 시험은 `hbstudio`의 `fx_replay`다.
+
 ## 5. 이동과 키
 
 이동은 `hbs_script::edit`의 `MoveBlock`만 사용한다. 위아래 이웃 카드의 구조 위치를

@@ -4,10 +4,11 @@ use super::{
     tabs::TabViews,
 };
 use crate::NoticeLevel;
-use gpui::{App, Context, Entity, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, Subscription, Window};
 use hbs_runs::debug::{DebugCommand as D, RecordedPlace};
 use hbs_shell::{Availability, CommandContext, Region, Shell};
 use hbs_ui::UiPhrase;
+use hbs_workspace::DocumentId;
 use std::sync::Arc;
 
 pub(super) const PACKS: &str = "hbstudio.panel.packs";
@@ -41,6 +42,22 @@ enum StageFailure {
     Breakpoint(hbs_workspace::BreakpointError),
     Results(hbs_view_results::ResultsViewError),
     Run(hbs_view_run::RunPanelError),
+    /// A plan replay could not open (FX-REPLAY), for this reason.
+    Replay(ReplayRefusal),
+}
+
+/// Why a plan replay of the active test document did not open (FX-REPLAY).
+enum ReplayRefusal {
+    /// The last request still opens one.
+    Opening,
+    /// The document's analysis has not come yet.
+    Searching,
+    /// The document has no run inputs: the run settings' reason.
+    Inputs(hbs_workspace::RunInputsReason),
+    /// The plan or the breakpoints could not be had.
+    Breakpoint(hbs_workspace::BreakpointError),
+    /// The run panel refused the replay.
+    Panel(hbs_view_run::RunPanelError),
 }
 
 impl crate::notices::NoticeError for StageFailure {
@@ -56,8 +73,68 @@ impl crate::notices::NoticeError for StageFailure {
             StageFailure::Breakpoint(error) => error.message_in(crate::text::model_language(lang)),
             StageFailure::Results(error) => error.notice_text(lang),
             StageFailure::Run(error) => error.notice_text(lang),
+            StageFailure::Replay(refusal) => {
+                let model = crate::text::model_language(lang);
+                let reason = match refusal {
+                    ReplayRefusal::Opening => lang
+                        .label("Plan replay opening", "계획 재생을 여는 중")
+                        .to_owned(),
+                    ReplayRefusal::Searching => lang.label("Searching", "찾는 중").to_owned(),
+                    ReplayRefusal::Inputs(reason) => hbs_view_run::run_inputs_reason(lang, reason),
+                    ReplayRefusal::Breakpoint(error) => error.message_in(model),
+                    ReplayRefusal::Panel(error) => return error.notice_text(lang),
+                };
+                crate::text::command_failed_text(
+                    hbs_view_run::PLAN_REPLAY.text(lang),
+                    &hbs_schema::language::unavailable(model, &reason),
+                )
+            }
         }
     }
+}
+
+/// What the debug keys walk now (FX-REPLAY; judgment 3 of its brief): a run in progress, else
+/// the record the results panel walks while it has the focus, else the run panel's plan replay,
+/// else a new plan replay of the active test document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Walker {
+    Run,
+    Record,
+    Replay,
+    NewReplay,
+    Nothing,
+}
+
+fn walker(context: &CommandContext, models: &Models, parts: &WindowParts, cx: &App) -> Walker {
+    let running = models
+        .runs
+        .read(cx)
+        .snapshot()
+        .current
+        .as_ref()
+        .is_some_and(|run| run.phase != hbs_runs::Phase::Ended);
+    if running {
+        return Walker::Run;
+    }
+    if context.focused_panel.as_deref() == Some(crate::PANEL_RESULTS) {
+        return Walker::Record;
+    }
+    if parts
+        .run
+        .borrow()
+        .as_ref()
+        .is_some_and(|panel| panel.read(cx).replay().is_some())
+    {
+        return Walker::Replay;
+    }
+    if context
+        .active_tab
+        .as_ref()
+        .is_some_and(|tab| matches!(parts.subviews.borrow().get(tab), Some(TabViews::Script)))
+    {
+        return Walker::NewReplay;
+    }
+    Walker::Nothing
 }
 
 /// Why the confirmation of a pack change was not shown.
@@ -134,7 +211,8 @@ pub(super) fn availability(
         );
     }
     let command = operation(id)?;
-    if context.focused_panel.as_deref() == Some(crate::PANEL_RESULTS) {
+    let walking = walker(context, models, parts, cx);
+    if walking == Walker::Record {
         let point = parts
             .results
             .borrow()
@@ -148,14 +226,35 @@ pub(super) fn availability(
             },
         );
     }
-    Some(
-        if models
-            .runs
-            .read(cx)
-            .snapshot()
-            .current
+    // The plan replay's own answer: on, or off with its reason (`낡음`, `계획 끝`, ...).
+    if walking == Walker::Replay {
+        let replay = parts
+            .run
+            .borrow()
             .as_ref()
-            .is_some_and(|r| r.debug_action(command).is_ok())
+            .and_then(|panel| panel.read(cx).replay());
+        return Some(match replay.as_ref().map(|r| r.action(command)) {
+            Some(hbs_view_run::ActionState::Enabled) => Availability::Available,
+            Some(hbs_view_run::ActionState::Unavailable(reason)) => Availability::Unavailable(
+                hbs_shell::OneLine::new(crate::status::one_line(reason))
+                    .unwrap_or_else(|| fixed.pending.clone()),
+            ),
+            None => Availability::Unavailable(fixed.pending.clone()),
+        });
+    }
+    // A debug key on a test document opens its plan replay; there is nothing to pause in one.
+    if walking == Walker::NewReplay && command != D::Pause {
+        return Some(Availability::Available);
+    }
+    Some(
+        if walking == Walker::Run
+            && models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.debug_action(command).is_ok())
         {
             Availability::Available
         } else {
@@ -208,18 +307,25 @@ impl Assembly {
                         .map_err(StageFailure::Breakpoint)
                 })
         } else if let Some(cmd) = operation(id) {
-            if context.focused_panel.as_deref() == Some(crate::PANEL_RESULTS) {
-                self.results_view()
+            match walker(context, &self.models, &self.parts, cx) {
+                Walker::Record => self
+                    .results_view()
                     .ok_or(StageFailure::NoRecord)
                     .and_then(|v| {
                         v.update(cx, |v, cx| v.record_command(cmd, cx))
                             .map_err(StageFailure::Results)
-                    })
-            } else {
-                self.run_panel().ok_or(StageFailure::NoRun).and_then(|v| {
-                    v.update(cx, |v, cx| v.debug_command(cmd, cx))
+                    }),
+                Walker::Replay => self.run_panel().ok_or(StageFailure::NoRun).and_then(|v| {
+                    v.update(cx, |v, cx| v.replay_command(cmd, cx))
                         .map_err(StageFailure::Run)
-                })
+                }),
+                Walker::NewReplay => self.open_plan_replay(context.active_tab.as_ref(), cx),
+                Walker::Run | Walker::Nothing => {
+                    self.run_panel().ok_or(StageFailure::NoRun).and_then(|v| {
+                        v.update(cx, |v, cx| v.debug_command(cmd, cx))
+                            .map_err(StageFailure::Run)
+                    })
+                }
             }
         } else {
             return false;
@@ -228,6 +334,138 @@ impl Assembly {
             self.error_notice(NoticeLevel::Warning, &e, cx);
         }
         true
+    }
+    /// Opens a plan replay of the document of `tab` (FX-REPLAY; `hbs_debug.md` 4.2): on the plan
+    /// the workspace made of its current analysis, with the tests of its debug selection and the
+    /// breakpoints its documents resolve to against that plan (the same as a debug run's,
+    /// `BreakpointBasis`). No engine starts. The plan and the replay's index are made on the
+    /// background executor; the run panel then holds the replay at its first place.
+    fn open_plan_replay(
+        &mut self,
+        tab: Option<&hbs_shell::TabId>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), StageFailure> {
+        use hbs_workspace::{BreakpointBasis, BreakpointError, RunInputsState};
+        let refuse = |why| Err(StageFailure::Replay(why));
+        let document = tab
+            .and_then(|tab| self.document_of(tab))
+            .ok_or(StageFailure::NoSourceEditor)?;
+        let panel = self.run_panel().ok_or(StageFailure::NoRun)?;
+        if self.runtime.replay_opening {
+            return refuse(ReplayRefusal::Opening);
+        }
+        let Some(analysis) = self.models.analysis().cloned() else {
+            return refuse(ReplayRefusal::Breakpoint(BreakpointError::NoPlan));
+        };
+        let (published, inputs, now) = {
+            let analysis = analysis.read(cx);
+            (
+                analysis.snapshot(document),
+                analysis.run_inputs(document),
+                analysis.now(document),
+            )
+        };
+        let Some(published) = published else {
+            return refuse(ReplayRefusal::Searching);
+        };
+        let saved = match inputs {
+            RunInputsState::Ready(saved) => saved,
+            RunInputsState::Unavailable(reason) => return refuse(ReplayRefusal::Inputs(reason)),
+        };
+        // The plan of the analysis that holds now: a stale one is no current plan.
+        let current = now.is_some_and(|now| {
+            hbs_workspace::freshness(&published.key, &now)
+                .iter()
+                .all(|f| *f == hbs_workspace::Freshness::Current)
+        });
+        if !current {
+            return refuse(ReplayRefusal::Breakpoint(BreakpointError::Stale));
+        }
+        let Some(plan) = published.plan.clone() else {
+            return refuse(ReplayRefusal::Breakpoint(BreakpointError::NoPlan));
+        };
+        let documents = self.models.documents.read(cx);
+        let selection = documents.debug_scope(document).cloned().unwrap_or_default();
+        let basis = Arc::new(BreakpointBasis {
+            analysis: published.clone(),
+            saved: saved.clone(),
+            selection: selection.clone(),
+        });
+        let marked = basis.capture(documents);
+        // The replay's basis: the open documents of the plan's files, by their numbers in the
+        // plan's files (the root, then the files its imports reach, in `script_paths`' order).
+        let files: Arc<[(DocumentId, u32, hbs_text::Revision)]> = documents
+            .ids()
+            .into_iter()
+            .filter_map(|id| {
+                let file = if id == document {
+                    0
+                } else {
+                    let path = documents.document_file(id)?;
+                    let at = saved
+                        .script_paths
+                        .iter()
+                        .position(|p| p.as_deref() == Some(path.as_ref()))?;
+                    u32::try_from(at).ok().filter(|at| *at != 0)?
+                };
+                Some((id, file, documents.snapshot(id)?.revision))
+            })
+            .collect();
+        let inputs: Arc<[(hbs_schema::Digest, Arc<std::path::Path>)]> =
+            std::iter::once(&saved.test)
+                .chain(saved.files.iter())
+                .chain(saved.profile_chain.iter())
+                .map(|input| (input.digest.clone(), input.path.clone()))
+                .collect();
+        let key = published.key;
+        let numbered = files.clone();
+        let work = cx.background_spawn(async move {
+            let resolved = basis.resolve(marked)?;
+            let selected = hbs_plan::selected_tests(&plan, &selection);
+            let runnable = hbs_plan::Plan::clone(&plan)
+                .into_runnable()
+                .map_err(|_| BreakpointError::NoPlan)?
+                .with_selected(selected)
+                .map_err(|_| BreakpointError::NoPlan)?;
+            let basis = hbs_runs::debug::Basis {
+                documents: numbered
+                    .iter()
+                    .map(|(_, file, rev)| (*file, *rev))
+                    .collect(),
+            };
+            hbs_runs::debug::Replay::start_at_nodes(Arc::new(runnable), basis, &resolved.steps)
+                .map_err(BreakpointError::Resolution)
+        });
+        self.runtime.replay_opening = true;
+        cx.spawn(async move |this, cx| {
+            let replay = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.runtime.replay_opening = false;
+                let started = replay
+                    .map_err(ReplayRefusal::Breakpoint)
+                    .and_then(|replay| {
+                        panel
+                            .update(cx, |panel, cx| {
+                                panel.start_replay(
+                                    hbs_view_run::ReplayStart {
+                                        document,
+                                        key,
+                                        replay,
+                                        files,
+                                        inputs,
+                                    },
+                                    cx,
+                                )
+                            })
+                            .map_err(ReplayRefusal::Panel)
+                    });
+                if let Err(why) = started {
+                    this.error_notice(NoticeLevel::Warning, &StageFailure::Replay(why), cx);
+                }
+            });
+        })
+        .detach();
+        Ok(())
     }
     pub(super) fn stage5_events(
         &self,
@@ -361,5 +599,57 @@ mod failure_words {
             assert_eq!(failure.notice_text(English), english);
             assert_eq!(failure.notice_text(Korean), korean);
         }
+    }
+
+    /// FX-REPLAY: a plan replay that does not open says why in the window's language, named as
+    /// the replay and in the fixed form `쓸 수 없음(이유)`. Catches a refusal in one language
+    /// only, and one without the replay's name.
+    #[test]
+    fn a_plan_replay_that_does_not_open_says_why_in_both_languages() {
+        use super::ReplayRefusal;
+        use hbs_workspace::{BreakpointError, RunInputsReason};
+        let cases = [
+            (
+                StageFailure::Replay(ReplayRefusal::Opening),
+                "Plan replay: Unavailable (Plan replay opening)",
+                "계획 재생: 쓸 수 없음(계획 재생을 여는 중)",
+            ),
+            (
+                StageFailure::Replay(ReplayRefusal::Searching),
+                "Plan replay: Unavailable (Searching)",
+                "계획 재생: 쓸 수 없음(찾는 중)",
+            ),
+            (
+                StageFailure::Replay(ReplayRefusal::Inputs(RunInputsReason::NoDutProfile)),
+                "Plan replay: Unavailable (No DUT profile selected)",
+                "계획 재생: 쓸 수 없음(DUT 프로필을 고르지 않음)",
+            ),
+            (
+                StageFailure::Replay(ReplayRefusal::Breakpoint(BreakpointError::NoPlan)),
+                "Plan replay: Unavailable (No runnable plan)",
+                "계획 재생: 쓸 수 없음(실행 가능한 계획 없음)",
+            ),
+        ];
+        for (failure, english, korean) in cases {
+            assert_eq!(failure.notice_text(English), english);
+            assert_eq!(failure.notice_text(Korean), korean);
+        }
+    }
+
+    /// FX-REPLAY: the words of the replay's place in a document's views are the position word
+    /// and the line, or the position word and `낡음`, in both languages (`ux.md` 3). Catches a
+    /// place word other than `계획` and a stale place that keeps its line.
+    #[test]
+    fn the_replay_place_words_are_the_plan_position_word() {
+        let current = super::super::live_line::plan_words(Some(12));
+        assert_eq!(
+            (current.english.as_str(), current.korean.as_str()),
+            ("Plan · Line 12", "계획 · 줄 12")
+        );
+        let stale = super::super::live_line::plan_words(None);
+        assert_eq!(
+            (stale.english.as_str(), stale.korean.as_str()),
+            ("Plan · Stale", "계획 · 낡음")
+        );
     }
 }

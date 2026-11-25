@@ -33,6 +33,10 @@ pub struct RunPanel {
     results_focus: FocusHandle,
     /// The breakpoint list (FX-BRK).
     breakpoints: Entity<crate::BreakpointList>,
+    /// The plan replay the debug keys walk while there is no run (FX-REPLAY), and what the
+    /// panel shows of it, made in `show`.
+    pub(super) replaying: Option<crate::replay::Replaying>,
+    pub(super) replay_frame: Option<crate::ReplayFrame>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_panel(
@@ -77,6 +81,20 @@ pub fn create_run_panel(
             cx.subscribe(&s.context, |this: &mut RunPanel, _, _, cx| {
                 let _ = this.show(this.snapshot.clone(), cx);
             }),
+            // The basis of a plan replay (FX-REPLAY, `hbs_debug.md` 4.3): an edit of one of its
+            // documents, or another analysis of its test document, makes it stale.
+            cx.subscribe(
+                &s.documents,
+                |this: &mut RunPanel, _, e: &hbs_workspace::DocumentEvent, cx| {
+                    this.replay_document_event(e, cx)
+                },
+            ),
+            cx.subscribe(
+                &s.analysis,
+                |this: &mut RunPanel, _, e: &hbs_workspace::AnalysisEvent, cx| {
+                    this.replay_analysis_event(e, cx)
+                },
+            ),
             cx.subscribe(
                 &s.station,
                 |this: &mut RunPanel, _, _: &StationEvent, cx| {
@@ -116,6 +134,8 @@ pub fn create_run_panel(
             end_basis: None,
             results_focus: focus_handle(tab_index + 9, cx),
             breakpoints,
+            replaying: None,
+            replay_frame: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -232,6 +252,15 @@ impl RunPanel {
                 }
                 _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
             },
+        };
+        // A run takes the debug keys from a plan replay: the replay ends and the position is the
+        // run's (FX-REPLAY). Without a run in progress the stop ends the replay.
+        let in_progress = current.is_some_and(|r| r.phase != Phase::Ended);
+        let replay_ended = in_progress && self.replaying.take().is_some();
+        self.replay_frame = self.replay_frame_in(lang);
+        let stop = match &self.replay_frame {
+            Some(replay) if !in_progress => replay.stop.clone(),
+            _ => stop,
         };
         // A rerun runs the last DUT and target or nothing: one the workspace no longer has is
         // off with the last run's DUT and target, before the key is pressed (FR-UXB-28).
@@ -386,12 +415,19 @@ impl RunPanel {
                 )
             });
         }
+        if replay_ended {
+            cx.emit(crate::ReplayChanged);
+        }
         cx.notify();
         Ok(())
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
         // The key and the command answer as the button shows: off, with its reason.
         available(self.frame.stop.as_ref())?;
+        // Without a run in progress the stop is the plan replay's: it ends the replay.
+        if !self.run_in_progress() && self.replaying.is_some() {
+            return self.replay_command(hbs_runs::debug::DebugCommand::Stop, cx);
+        }
         if let Some(d) = &self.frame.debug {
             return self.send_debug(
                 d.id,
@@ -577,10 +613,13 @@ impl Render for RunPanel {
             .is_some_and(|run| run.phase == Phase::Ended);
         for (i, (label, state)) in cells.into_iter().enumerate() {
             let this = cx.weak_entity();
+            // The token drawn is the one the press sends; a finished run's last report sends
+            // nothing (its Stop is off, or the plan replay's).
             let drawn = self
                 .frame
                 .debug
                 .as_ref()
+                .filter(|_| self.run_in_progress())
                 .map(|d| (d.id, d.observation.token));
             toolbar = toolbar.child(
                 Button::new(
@@ -686,7 +725,13 @@ impl Render for RunPanel {
                     .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             )
             .child(toolbar)
-            .children(self.debug_toolbar(cx))
+            // One source of a position at a time (FX-REPLAY): the plan replay's toolbar in place of
+            // a finished run's debug toolbar; a run in progress has ended the replay.
+            .children(if self.replay_frame.is_some() {
+                self.replay_toolbar(cx)
+            } else {
+                self.debug_toolbar(cx)
+            })
             .children(
                 self.positions
                     .iter()
