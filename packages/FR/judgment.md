@@ -207,3 +207,11 @@
 | FX-ENG2에 더함 | 2 | FX-STOP 요청 1: `hbs_schema::NotEvaluatedReason`에 `stopped`를 더하고, 엔진이 정지가 끊은 판정 줄을 `not_evaluated(stopped)`로 쓴다(지금은 `earlier_error`. 오류가 없었으므로 정직하지 않다). 기록 판 2의 철자 표를 넓히는 작은 계약 변경이다. FX-STOP 요청 2: "안전 상태로"(`SessionControl::Safety`), 제어 상실, 포트 상실로 끝난 실행도 남은 선택 테스트를 `not_run`으로 남긴다. 이유 철자를 더한다(판단 D-1을 넓힌다) |
 
 판정: FX-STOP 요청 4(`protocol_message`)는 FX-CLI3 행에 이미 있다. 요청 5(gate의 시험 실행 파일)는 main `bcc7e4c`에서 했다. 그 worktree의 기준(`d644c1e`)에는 들어 있었다.
+| FX-UI2d에 더함 | 2 | FX-UI1b 요청 1: 기록 삭제와 기록 걷기의 팔레트 명령(`hbs_view_results`에 조립이 부를 공개 표면). FX-UI1b 요청 3: 한 언어 장치의 셋째 규칙이 `LEFT_TO_OTHERS`에 적은 자리를 고치고 목록에서 지운다(`hbs_assist/src/display.rs`, `peer.rs`, `hbs_runs/src/load.rs`, `reviewed_input.rs`, `hbs_view_monitor/src/form.rs`, `form/direct.rs`, `hbstudio/src/assembly_assist.rs`). FX-UI1b 요청 4: 결과, 대화, 팩 상세, 근거 트리에서 행의 글 복사(키트의 `set_copy_text`) |
+| FX-GEN-W에 더함 | 2 | FX-UI1b 요청 2: `LayerReason::ProjectFile`이 원인을 싣는다(공개 열거의 계약 변경) |
+
+판정:
+- FX-UI1b의 이의 둘을 받아들인다.
+  - 찾기 막대의 `찾는 중`·`일치 없음`은 ux 4절의 메시지이고 상태 라벨이 아니다.
+  - 대문자 확장자는 `hbs_files::kind_of`의 대소문자 규칙을 따라 명령줄·엔진과 같게 둔다. 열 때의 경고와 거절 글로 충분하다.
+- FX-UI1b 수정 회차가 병합 확인에 `cmd /c` 리디렉션을 한 번 썼다(AGENTS 4절의 셸 문자열 조립). 남긴 것과 커밋한 것이 없음을 보고했다. 기록으로 남기고, 다음 띄우는 글에서 병합 확인은 `git merge-tree`만 쓰게 한다.
