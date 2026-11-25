@@ -90,10 +90,11 @@ fn unmatched(port: u16) -> c::RecoveredChannel {
     }
 }
 
-/// FX-SAFE fix F1. Catches a bench file that matches none, or only some, of its bench's ledger
-/// entries answered as all confirmed, or with the unmatched entries left unsaid: each is named
-/// without an end state and with why, after the matched channels' results, and stays in the
-/// ledger. The console command keeps its line and exit 0 for the same file (unchanged).
+/// FX-SAFE fix F1 and F6. Catches a bench file that matches none, or only some, of its bench's
+/// ledger entries answered as all confirmed (exit 0), or with the unmatched entries left
+/// unsaid: the console command writes a `안전 미확인` line with each entry and why and exits 4,
+/// not the line "no entry matches" and exit 0; the engine's answer, made where those lines are
+/// written, names each without an end state in the lines' order; the entry stays in the ledger.
 #[test]
 fn an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_confirmed() {
     if support::supervised(
@@ -106,7 +107,12 @@ fn an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_c
     let peer = case.peer("partial-recover.bytes", &[(12, b"STOPPED\n")]);
     let bench = case.bench(peer.port());
     let (left, _) = survivor_of(&case, "example", 2, "demo.fan_ascii", "EXAMPLE0001");
-    assert!(safe_result(&case, bench.clone(), SafeCode::Confirmed).contains("항목 없음"));
+    let said = safe_result(&case, bench.clone(), SafeCode::Unconfirmed);
+    assert!(
+        said.contains("original_2 ep1 ep1 · 안전 미확인 · 저장한 주소와 unit에 해당하는 장비 없음")
+            && !said.contains("이 벤치에 주소가 일치하는 통전 기록부 항목 없음"),
+        "{said}"
+    );
     let mut client = Client::open(&case.folder);
     let report: c::RecoveryReport = client.ok(c::Method::Recover, &recovery(&bench));
     assert_eq!(
@@ -131,11 +137,11 @@ fn an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_c
         c::RecoveryReport {
             all_confirmed: false,
             channels: vec![
+                unmatched(2),
                 c::RecoveredChannel {
                     bench: "example".into(),
                     ..recorded(peer.port(), c::ChannelOutcome::Confirmed, true)
                 },
-                unmatched(2),
             ],
             buses: vec![],
             faults: vec![],

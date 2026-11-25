@@ -18,17 +18,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What a recovery did for each intent the bench file's addresses matched, in the order the
-/// lines say it, and the entries of that bench the file did not match. The engine sends it as
-/// the answer of `bench.recover`; the console command leaves it.
+/// What a recovery did for each energize intent of the bench file's addresses, and for each
+/// one of its bench that no device of the file matched, in the order the lines say it. The
+/// engine sends it as the answer of `bench.recover`; the console command leaves it.
 #[derive(Debug, Default)]
 pub(crate) struct Report {
     channels: Vec<c::RecoveredChannel>,
     buses: Vec<c::RecoveredBus>,
     faults: Vec<c::RecoveryFault>,
-    /// FX-SAFE fix F1: the energize entries of the file's bench (by its name) that no device
-    /// of the file matched. Nothing was sent to them; they follow the matched channels.
-    left: Vec<c::RecoveredChannel>,
 }
 fn words(text: LocalizedText) -> Box<c::ErrorReason> {
     Box::new(c::ErrorReason {
@@ -44,26 +41,6 @@ fn outcome(state: EndState) -> Known<c::ChannelOutcome> {
         EndState::Unknown => c::ChannelOutcome::Unknown,
     })
 }
-/// The answer's element for the ledger channel `key`.
-fn recovered(
-    key: &m::ChannelKey,
-    state: Option<EndState>,
-    settled: bool,
-    detail: Option<String>,
-    reason: Option<LocalizedText>,
-) -> c::RecoveredChannel {
-    c::RecoveredChannel {
-        bench: key.bench.as_str().into(),
-        device: key.device.as_str().into(),
-        endpoint: key.endpoint.as_str().into(),
-        channel: key.channel.clone(),
-        role: key.role.as_str().into(),
-        outcome: state.map(outcome),
-        settled,
-        detail,
-        reason: reason.map(words),
-    }
-}
 impl Report {
     fn channel(
         &mut self,
@@ -73,13 +50,17 @@ impl Report {
         detail: Option<String>,
         reason: Option<LocalizedText>,
     ) {
-        self.channels
-            .push(recovered(key, state, settled, detail, reason));
-    }
-    /// An entry of the file's bench that no device of the file matched, with `why`. The
-    /// console command writes no line for it (its lines and exit code are as they were).
-    fn left(&mut self, key: &m::ChannelKey, why: LocalizedText) {
-        self.left.push(recovered(key, None, false, None, Some(why)));
+        self.channels.push(c::RecoveredChannel {
+            bench: key.bench.as_str().into(),
+            device: key.device.as_str().into(),
+            endpoint: key.endpoint.as_str().into(),
+            channel: key.channel.clone(),
+            role: key.role.as_str().into(),
+            outcome: state.map(outcome),
+            settled,
+            detail,
+            reason: reason.map(words),
+        });
     }
     /// The channels of `entries` this report does not hold yet, with no end state and `why`.
     fn unreached(&mut self, entries: &[&m::Survivor], why: &LocalizedText) {
@@ -110,13 +91,10 @@ impl Report {
             reason: words(reason),
         });
     }
-    /// The answer: `all_confirmed` is the console's exit 0 with no entry of the bench left
-    /// unmatched (a file that matches nothing is not a bench made safe).
-    pub(crate) fn finish(mut self, code: SafeCode) -> c::RecoveryReport {
-        let all_confirmed = code == SafeCode::Confirmed && self.left.is_empty();
-        self.channels.append(&mut self.left);
+    /// The answer: `all_confirmed` is the console's exit 0.
+    pub(crate) fn finish(self, code: SafeCode) -> c::RecoveryReport {
         c::RecoveryReport {
-            all_confirmed,
+            all_confirmed: code == SafeCode::Confirmed,
             channels: self.channels,
             buses: self.buses,
             faults: self.faults,
@@ -425,25 +403,37 @@ pub(crate) fn recover(
             )?;
         }
     }
-    // FX-SAFE fix F1: an entry the ledger recorded for this bench that no device of the file
-    // matched (another address or unit, a device the file no longer has, no recorded plan) is
-    // named in the answer without an end state; the console's lines stay as they were.
+    // FX-SAFE fix F1 and F6: an energize entry the ledger recorded for this bench that no
+    // device of the file matched (another address or unit, a device the file no longer has, no
+    // recorded plan) is safety unconfirmed: a line with the entry and why, no end state in the
+    // answer, and exit 4, as a bus-open intent no device matches.
     for entry in entries.iter().filter(|entry| {
         entry.intent == m::IntentKind::Energize
             && entry.channel.bench == bench.name
             && !groups.iter().any(|(_, matched)| matched.contains(entry))
     }) {
-        report.left(
-            &entry.channel,
-            if entry.recovery.is_none() {
-                hbs_schema::human_text!("No safety plan", "안전 계획 없음")
-            } else {
-                hbs_schema::human_text!(
-                    "no device matches the stored address and unit",
-                    "저장한 주소와 unit에 해당하는 장비 없음"
-                )
-            },
-        );
+        let why = if entry.recovery.is_none() {
+            hbs_schema::human_text!("No safety plan", "안전 계획 없음")
+        } else {
+            hbs_schema::human_text!(
+                "no device matches the stored address and unit",
+                "저장한 주소와 unit에 해당하는 장비 없음"
+            )
+        };
+        confirmed = false;
+        let said = why.text(crate::presentation::language());
+        let key = &entry.channel;
+        line(
+            out,
+            crate::console_format!(
+                "{} {} {} · Safety unconfirmed · {said}",
+                "{} {} {} · 안전 미확인 · {said}",
+                key.device.as_str(),
+                key.endpoint.as_str(),
+                key.channel
+            ),
+        )?;
+        report.channel(key, None, false, None, Some(why));
     }
     for entry in opens.iter().filter(|entry| {
         entry.bench == bench.name && !pending_opens.iter().any(|(_, found)| *found == *entry)
