@@ -1,0 +1,37 @@
+hbs-register-formats 1
+# Hand expectations of the register format (contract 35, hbs_bench.md 32.3.1; FX-FMT, GEN-R-13).
+# Each placeholder is parsed alone as a reply template with the product unit table.
+# ok|placeholder|type|byte order|word order|step|unit|precision   ("-" where the width has none)
+# bad|placeholder|diagnostic kind|what the declaration does wrong
+ok|{v:reg(s16,msb_first,0.01 V)}|s16|msb_first|-|0.01|V|2
+ok|{v:reg(s16,lsb_first,0.01V)}|s16|lsb_first|-|0.01|V|2
+ok|{v:reg(u16,msb_first,10 mV)}|u16|msb_first|-|10|mV|0
+ok|{i:reg(s32,msb_first,lsw_first,0.1 A)}|s32|msb_first|lsw_first|0.1|A|1
+ok|{i:reg(u32,lsb_first,msw_first,0.1 A)}|u32|lsb_first|msw_first|0.1|A|1
+ok|{t:reg(u8,0.5 degC)}|u8|-|-|0.5|degC|1
+ok|{t:reg(s8,1 degC)}|s8|-|-|1|degC|0
+ok|{e:reg(u64,msb_first,msw_first,1 mV)}|u64|msb_first|msw_first|1|mV|0
+ok|{p:reg(s64,lsb_first,lsw_first,0.001 W)}|s64|lsb_first|lsw_first|0.001|W|3
+bad|{v:reg(s16,msb_first)}|key-missing|a quantity without a step
+bad|{v:reg(s16,0.01 V)}|key-missing|a 16-bit word without a byte order
+bad|{i:reg(s32,msb_first,0.1 A)}|key-missing|two words without a word order
+bad|{e:reg(u64,lsb_first,1 mV)}|key-missing|four words without a word order
+bad|{v:reg(s16,msb_first,lsw_first,0.01 V)}|key-conflict|one word with a word order
+bad|{t:reg(u8,lsw_first,0.5 degC)}|key-conflict|one byte with a word order
+bad|{t:reg(u8,msb_first,0.5 degC)}|key-conflict|one byte with a byte order
+bad|{v:reg(s16,msb_first,100)}|template-syntax|a step without a unit
+bad|{v:reg(s16,msb_first,0.01 V volts)}|template-syntax|text after the step's unit
+bad|{v:reg(s16,0.01 V,msb_first)}|template-syntax|the byte order after the step
+bad|{i:reg(s32,lsw_first,msb_first,0.1 A)}|template-syntax|the word order before the byte order
+bad|{v:reg(s16,msb_first,msb_first,0.01 V)}|template-syntax|a repeated byte order
+bad|{v:reg(s16,msb_first,0.01 V,0.02 V)}|template-syntax|two steps
+bad|{v:reg(s16,,0.01 V)}|template-syntax|an empty argument
+bad|{v:reg()}|template-syntax|no arguments
+bad|{v:reg(s16,msb_first,0 V)}|value-out-of-range|a zero step
+bad|{v:reg(s16,msb_first,-0.01 V)}|value-out-of-range|a negative step
+bad|{v:reg(s24,msb_first,0.01 V)}|word-unknown|a width outside 8, 16, 32 and 64
+bad|{v:reg(i16,msb_first,0.01 V)}|word-unknown|a signedness letter other than s and u
+bad|{v:reg(s16,big_endian,0.01 V)}|word-unknown|an order word outside the four
+bad|{v:reg(s16, msb_first,0.01 V)}|word-unknown|a space before an argument
+bad|{v:reg(s16,msb_first,0.01 EXAMPLE_UNIT)}|word-unknown|a step unit outside the table
+bad|{v:reg(s16,msb_first,0.01 V}|word-unknown|no closing parenthesis

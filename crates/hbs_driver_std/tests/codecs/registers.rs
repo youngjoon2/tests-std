@@ -1,0 +1,223 @@
+//! FX-FMT (judgment 99, GEN-R-13): register quantities against the hand bytes of
+//! `fixtures/s9/register/values.cases`, and through whole binary templates.
+use super::descriptor;
+use crate::{format, template};
+use hbs_bench::template::{Order, Register, RegisterWidth, TemplatePart, ValueFormat};
+use hbs_schema::{Decimal, Name, Quantity, UnitTable, Value, ValueType};
+
+const CASES: &str = include_str!("../../../../fixtures/s9/register/values.cases");
+const PACK: &str = include_str!("../../../../fixtures/s9/register/pack/supply.driver.toml");
+
+/// The declared format as a hex-framed reply of one register reads it.
+fn declared(text: &str) -> ValueFormat {
+    let desc = descriptor(&format!(
+        "framing = {{ kind = \"hex\", reply_timeout = \"1 s\" }}\nidentify = \"none\"\n[reading.r]\nquery = \"00\"\nreply = \"{{v:{text}}}\"\n"
+    ));
+    match &desc.readings[0].exchange.reply.parts[..] {
+        [part] => match &part.value {
+            TemplatePart::Placeholder { format, .. } => format.clone(),
+            TemplatePart::Literal(_) => panic!("{text}: no placeholder"),
+        },
+        _ => panic!("{text}: one part"),
+    }
+}
+
+/// The hand bytes as the binary matcher hands a capture over: compact hexadecimal digits.
+fn digits(wire: &str) -> String {
+    wire.split_ascii_whitespace().collect()
+}
+
+fn quantity(text: &str) -> Quantity {
+    Quantity::parse(text, &UnitTable::product()).unwrap()
+}
+
+#[test]
+fn register_quantities_spell_and_read_exactly_the_hand_bytes_and_refuse_the_rest() {
+    // Mutation: a byte or word order is swapped, two's complement is dropped, a value is
+    // rounded or clamped into the width, or a reply of another width is accepted.
+    let units = UnitTable::product();
+    let mut lines = CASES.lines();
+    assert_eq!(lines.next(), Some("hbs-register-values 1"));
+    let mut counts = [0; 4];
+    for line in lines.filter(|line| !line.starts_with('#')) {
+        let cells = line.split('|').collect::<Vec<_>>();
+        let format = declared(cells[1]);
+        let ValueFormat::Decimal { unit, .. } = &format else {
+            panic!("{line}: not a quantity format")
+        };
+        let kind = ValueType::Quantity(unit.dimension.clone());
+        match cells[..] {
+            ["both", _, value, wire] => {
+                let value = Value::Quantity(quantity(value));
+                assert_eq!(
+                    format::spell(&value, &format).unwrap(),
+                    digits(wire),
+                    "{line}"
+                );
+                assert_eq!(
+                    format::parse(&digits(wire), &format, &kind, &[], &units).unwrap(),
+                    value,
+                    "{line}"
+                );
+                counts[0] += 1;
+            }
+            ["send", _, value, wire] => {
+                let value = Value::Quantity(quantity(value));
+                assert_eq!(
+                    format::spell(&value, &format).unwrap(),
+                    digits(wire),
+                    "{line}"
+                );
+                counts[1] += 1;
+            }
+            ["refuse", _, value, cause] => {
+                let refused =
+                    format::spell(&Value::Quantity(quantity(value)), &format).unwrap_err();
+                let expected = match cause {
+                    "range" => "outside the register range",
+                    "step" => "no whole number of register steps",
+                    "unit" => "unit conversion",
+                    _ => panic!("{line}: hand cause"),
+                };
+                assert!(refused.contains(expected), "{line}: {refused}");
+                counts[2] += 1;
+            }
+            ["width", _, wire] => {
+                let refused =
+                    format::parse(&digits(wire), &format, &kind, &[], &units).unwrap_err();
+                assert!(refused.contains("register width"), "{line}: {refused}");
+                counts[3] += 1;
+            }
+            _ => panic!("hand case {line}"),
+        }
+    }
+    assert_eq!(counts, [27, 3, 10, 3]);
+}
+
+#[test]
+fn a_register_format_carries_only_a_quantity_and_only_a_consistent_declaration() {
+    // Mutation: an integer field is spelled through a step, or a hand-built register whose
+    // orders do not fit its width is written.
+    let units = UnitTable::product();
+    let format = declared("reg(s16,msb_first,0.01 V)");
+    assert!(format::spell(&Value::Int(1234), &format).is_err());
+    assert!(format::parse("04d2", &format, &ValueType::Int, &[], &units).is_err());
+    let ValueFormat::Decimal {
+        precision, unit, ..
+    } = format
+    else {
+        panic!("quantity format")
+    };
+    for register in [
+        Register {
+            width: RegisterWidth::Bits16,
+            signed: true,
+            byte_order: Some(Order::MostSignificantFirst),
+            word_order: Some(Order::MostSignificantFirst),
+            step: Decimal::parse("0.01").unwrap(),
+        },
+        Register {
+            width: RegisterWidth::Bits32,
+            signed: true,
+            byte_order: Some(Order::MostSignificantFirst),
+            word_order: None,
+            step: Decimal::parse("0.01").unwrap(),
+        },
+        Register {
+            width: RegisterWidth::Bits8,
+            signed: true,
+            byte_order: Some(Order::MostSignificantFirst),
+            word_order: None,
+            step: Decimal::parse("0.01").unwrap(),
+        },
+        Register {
+            width: RegisterWidth::Bits16,
+            signed: true,
+            byte_order: Some(Order::MostSignificantFirst),
+            word_order: None,
+            step: Decimal::parse("0").unwrap(),
+        },
+    ] {
+        let format = ValueFormat::Decimal {
+            precision,
+            unit: unit.clone(),
+            register: Some(register),
+        };
+        let value = Value::Quantity(quantity("12.34 V"));
+        assert!(
+            format::spell(&value, &format)
+                .unwrap_err()
+                .contains("inconsistent register declaration")
+        );
+        assert!(format::parse("04d2", &format, &value_type(&value), &[], &units).is_err());
+    }
+}
+
+fn value_type(value: &Value) -> ValueType {
+    match value {
+        Value::Quantity(quantity) => ValueType::Quantity(quantity.unit.dimension.clone()),
+        _ => panic!("quantity"),
+    }
+}
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap()
+}
+
+#[test]
+fn whole_binary_templates_place_each_register_at_its_fixed_width() {
+    // Mutation: a register capture takes a hex width or no fixed width, so the second
+    // register of one reply reads the wrong bytes, or a register is written in a line frame.
+    let desc = descriptor(PACK);
+    let units = UnitTable::product();
+    let set = &desc
+        .verbs
+        .iter()
+        .find(|v| v.name.value == name("set"))
+        .unwrap()
+        .send;
+    let values = [
+        (name("voltage"), Value::Quantity(quantity("-12.34 V"))),
+        (name("limit"), Value::Quantity(quantity("2.5 A"))),
+    ];
+    assert_eq!(
+        template::send(set, &values, true).unwrap(),
+        [0x10, 0, 0x20, 0, 3, 6, 0xfb, 0x2e, 0, 0x19, 0, 0]
+    );
+    assert!(
+        template::send(set, &values, false)
+            .unwrap_err()
+            .contains("binary framing")
+    );
+    let setpoint = &desc
+        .readings
+        .iter()
+        .find(|r| r.name.value == name("setpoint"))
+        .unwrap()
+        .exchange
+        .reply;
+    let fields = [
+        (
+            name("voltage"),
+            ValueType::Quantity(hbs_schema::Dimension::Voltage),
+        ),
+        (
+            name("limit"),
+            ValueType::Quantity(hbs_schema::Dimension::Current),
+        ),
+    ];
+    let reply = [3, 6, 0xfb, 0x2e, 0, 0x19, 0, 0];
+    assert_eq!(
+        template::reply(setpoint, &reply, &fields, &[], &units, true).unwrap(),
+        values
+    );
+    assert_eq!(template::fixed_bytes(setpoint).unwrap(), 8);
+    for wrong in [&reply[..7], &[3, 6, 0xfb, 0x2e, 0, 0x19, 0, 0, 0][..]] {
+        assert!(template::reply(setpoint, wrong, &fields, &[], &units, true).is_err());
+    }
+    assert!(
+        template::reply(setpoint, &reply, &fields, &[], &units, false)
+            .unwrap_err()
+            .contains("binary framing")
+    );
+}

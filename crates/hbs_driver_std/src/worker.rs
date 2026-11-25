@@ -67,6 +67,9 @@ pub struct Worker {
     tainted: bool,
     idle_raw: Vec<u8>,
     unclaimed_can_frames: u64,
+    /// The last Modbus TCP transaction identifier written: the first request is 1, each
+    /// later one the next number, 0xFFFF followed by 0.
+    transaction: u16,
 }
 impl Worker {
     pub fn new(
@@ -91,6 +94,7 @@ impl Worker {
             tainted: false,
             idle_raw: Vec::new(),
             unclaimed_can_frames: 0,
+            transaction: 0,
         }
     }
     pub fn serve(mut self) {
@@ -139,6 +143,7 @@ impl Worker {
                     outcome: Outcome::Done,
                     values: Vec::new(),
                     raw: Vec::new(),
+                    sent: action.bytes.clone(),
                 })
             }
             Work::Exchange(action) => self.execute(action, job.deadline, job.safety, None),
@@ -153,6 +158,7 @@ impl Worker {
                         outcome: Outcome::Done,
                         values: Vec::new(),
                         raw: Vec::new(),
+                        sent: Vec::new(),
                     },
                 };
                 self.streams.push(Stream {
@@ -180,6 +186,7 @@ impl Worker {
                     outcome: Outcome::Done,
                     values: Vec::new(),
                     raw: Vec::new(),
+                    sent: Vec::new(),
                 })
             }
         }
@@ -254,6 +261,7 @@ impl Worker {
                                     outcome: Outcome::Done,
                                     values: Vec::new(),
                                     raw: Vec::new(),
+                                    sent: action.bytes.clone(),
                                 }
                             }),
                         _ => Err(io::rejected("another exchange is awaiting its reply")),
@@ -432,19 +440,32 @@ impl Worker {
         safety: bool,
         main_sent: Option<&io::SafeWrite>,
     ) -> Result<Answer, DeviceError> {
+        let modbus_tcp = self.loaded.descriptor.framing.kind == FramingKind::ModbusTcp;
+        let request = if modbus_tcp {
+            self.transaction = self.transaction.wrapping_add(1);
+            frame::stamp(&action.bytes, self.transaction).map_err(io::rejected)?
+        } else {
+            action.bytes.clone()
+        };
         let Some(reply) = &action.reply else {
-            self.write_marked(&action.bytes, deadline, safety, main_sent)?;
+            self.write_marked(&request, deadline, safety, main_sent)?;
             return Ok(Answer {
                 outcome: Outcome::Done,
                 values: Vec::new(),
                 raw: Vec::new(),
+                sent: request,
             });
         };
         let length = if frame::binary(&self.loaded.descriptor.framing) {
+            let address = match self.loaded.descriptor.framing.kind {
+                FramingKind::ModbusRtu => 1,
+                FramingKind::ModbusTcp => frame::MBAP_BYTES,
+                _ => 0,
+            };
             Some(
                 template::fixed_bytes(&reply.template).map_err(io::rejected)?
                     + frame::trailer(&self.loaded.descriptor.framing)
-                    + usize::from(self.loaded.descriptor.framing.kind == FramingKind::ModbusRtu),
+                    + address,
             )
         } else {
             None
@@ -456,7 +477,7 @@ impl Worker {
                 "declared reply does not fill exactly one HID input report",
             ));
         }
-        self.write_marked(&action.bytes, deadline, safety, main_sent)?;
+        self.write_marked(&request, deadline, safety, main_sent)?;
         if self.tainted {
             return Err(io::error(
                 ErrorKind::OutcomeUnknown,
@@ -470,12 +491,16 @@ impl Worker {
             } else {
                 raw.as_slice()
             };
-            let decoded = frame::decode(
+            let decoded = frame::decode_reply(
                 payload,
                 &self.loaded.descriptor.framing,
                 self.unit,
-                action.bytes.get(1).copied(),
+                &request,
             );
+            if modbus_tcp && decoded.is_err() && payload.get(..2) != request.get(..2) {
+                // The answer to another transaction: this request's own answer may still come.
+                self.tainted = true;
+            }
             let values = match decoded {
                 Ok(frame::Response::SlcanRefused) => {
                     self.log(DeviceError {
@@ -487,18 +512,24 @@ impl Worker {
                         outcome: Outcome::Rejected,
                         values: Vec::new(),
                         raw,
+                        sent: request,
                     });
                 }
                 Ok(frame::Response::DeviceRefused(code)) => {
                     self.log(DeviceError {
                         kind: ErrorKind::Rejected,
-                        detail: Some(format!("RTU exception {code}")),
+                        detail: Some(if modbus_tcp {
+                            format!("Modbus TCP exception {code}")
+                        } else {
+                            format!("RTU exception {code}")
+                        }),
                         received: Some(raw.clone()),
                     });
                     return Ok(Answer {
                         outcome: Outcome::Rejected,
                         values: Vec::new(),
                         raw,
+                        sent: request,
                     });
                 }
                 Ok(frame::Response::Body(body)) => {
@@ -557,6 +588,7 @@ impl Worker {
                 outcome: Outcome::Done,
                 values,
                 raw,
+                sent: request,
             });
         }
     }
@@ -630,6 +662,20 @@ impl Worker {
                 && raw[1] & 0x80 != 0
             {
                 length = Some(5);
+            }
+            if self.loaded.descriptor.framing.kind == FramingKind::ModbusTcp && raw.len() == 6 {
+                // The MBAP length field frames the reply (an exception reply included): a
+                // unit identifier and a PDU of 1..253 bytes.
+                let following = usize::from(u16::from_be_bytes([raw[4], raw[5]]));
+                if !(2..=frame::MAX_PDU + 1).contains(&following) {
+                    self.tainted = true;
+                    return Err(DeviceError {
+                        kind: ErrorKind::OutcomeUnknown,
+                        detail: Some("Modbus TCP reply length field is outside 2..254".into()),
+                        received: Some(raw),
+                    });
+                }
+                length = Some(6 + following);
             }
             if self.loaded.descriptor.framing.kind == FramingKind::Slcan && raw.last() == Some(&7) {
                 if raw.len() == 1 {

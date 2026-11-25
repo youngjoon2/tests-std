@@ -23,6 +23,7 @@ pub(super) fn decode(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> {
     }
     let mut reader = Reader {
         units,
+        framing_kind: None,
         diagnostics: Vec::new(),
     };
     let value = reader.descriptor(&tree.root);
@@ -45,6 +46,8 @@ pub(super) fn decode(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> {
 
 struct Reader<'a> {
     units: &'a UnitTable,
+    /// The framing kind once `framing` is read; the tables after it are read under it.
+    framing_kind: Option<FramingKind>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -83,6 +86,7 @@ impl Reader<'_> {
         let framing = table
             .get("framing")
             .and_then(|entry| self.framing(&entry.value));
+        self.framing_kind = framing.as_ref().map(|framing| framing.kind);
         let channels = table
             .get("channels")
             .and_then(|entry| self.channels(&entry.value));
@@ -91,16 +95,40 @@ impl Reader<'_> {
             .and_then(|entry| self.transport(&entry.value));
         let settings = self.schemas(table.get("settings"));
         let target = self.schemas(table.get("target"));
-        if framing
-            .as_ref()
-            .is_some_and(|framing| framing.kind == FramingKind::ModbusRtu)
-            && let Some(unit) = target.iter().find(|entry| entry.name.as_str() == "unit")
-        {
-            self.add(
-                DescriptorKind::KeyConflict,
-                unit.type_word.range,
-                "RTU forbids target.unit; declare unit on the device in the bench file",
-            );
+        let kind = self.framing_kind;
+        if let Some(unit) = target.iter().find(|entry| entry.name.as_str() == "unit") {
+            match kind {
+                Some(FramingKind::ModbusRtu) => self.add(
+                    DescriptorKind::KeyConflict,
+                    unit.type_word.range,
+                    "RTU forbids target.unit; declare unit on the device in the bench file",
+                ),
+                Some(FramingKind::ModbusTcp) => self.add(
+                    DescriptorKind::KeyConflict,
+                    unit.type_word.range,
+                    "Modbus TCP forbids target.unit; declare unit on the device in the bench file",
+                ),
+                _ => {}
+            }
+        }
+        if kind == Some(FramingKind::ModbusTcp) {
+            if let Some(declared) = &transport
+                && declared.kind.value.as_str() != "tcp"
+            {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    declared.kind.range,
+                    "Modbus TCP framing runs over the tcp transport only",
+                );
+            }
+            // Every Modbus TCP request is answered: a write-only kick leaves a reply unread.
+            if let Some(kick) = table.get("kick") {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    kick.key_range,
+                    "Modbus TCP answers every request; a write-only kick would leave its reply unread",
+                );
+            }
         }
         let mut unverified_template = false;
         if let Some(entry) = table.get("template_status")
@@ -185,7 +213,10 @@ impl Reader<'_> {
             }
         }
         if let Some(framing) = &framing
-            && matches!(framing.kind, FramingKind::HexFrame | FramingKind::ModbusRtu)
+            && matches!(
+                framing.kind,
+                FramingKind::HexFrame | FramingKind::ModbusRtu | FramingKind::ModbusTcp
+            )
             && let Some(streams) = table.get("stream")
         {
             self.add(

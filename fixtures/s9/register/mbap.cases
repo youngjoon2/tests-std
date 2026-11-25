@@ -1,0 +1,24 @@
+hbs-modbus-tcp-frames 1
+# Hand frames of the modbus_tcp framing (contract 35, hbs_bench.md 32.5.1; FX-FMT, GEN-R-13).
+# MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3: transaction identifier (2),
+# protocol identifier 0 (2), length of the unit identifier and the PDU (2), unit identifier
+# (1), all big-endian, then the PDU. MODBUS Application Protocol V1.1b3 6.4 (04 Read Input
+# Registers), 6.12 (16 Write Multiple registers), 6.1 (01 Read Coils) and 7 (an exception
+# reply is the function code with 0x80 and one exception code). Addresses and values invented.
+# request|unit|transaction|pdu|frame        the PDU framed and numbered
+# reply|request|reply|body                  the reply's PDU after its MBAP header
+# exception|request|reply|code              the device's exception reply
+# refused|request|reply|cause               a refused reply
+request|255|1|04 00 10 00 01|00 01 00 00 00 06 ff 04 00 10 00 01
+request|1|65535|10 00 20 00 03 06 04 d2 00 19 00 00|ff ff 00 00 00 0d 01 10 00 20 00 03 06 04 d2 00 19 00 00
+request|0|0|01 00 00 00 01|00 00 00 00 00 06 00 01 00 00 00 01
+reply|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 05 ff 04 02 04 d2|04 02 04 d2
+exception|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 03 ff 84 02|2
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 02 00 00 00 05 ff 04 02 04 d2|transaction
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|01 01 00 00 00 05 ff 04 02 04 d2|transaction
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 01 00 05 ff 04 02 04 d2|protocol
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 06 ff 04 02 04 d2|length
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 05 01 04 02 04 d2|unit
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 05 ff 03 02 04 d2|function
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 04 ff 84 02 00|exception
+refused|00 01 00 00 00 06 ff 04 00 10 00 01|00 01 00 00 00 01 ff|short

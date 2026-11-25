@@ -1,0 +1,34 @@
+# hbs-descriptor 1 - Invented register map over Modbus TCP, no hardware claim.
+# Standard: MODBUS Application Protocol V1.1b3 6.1 (01 Read Coils), 6.3 (03 Read Holding
+# Registers), 6.4 (04 Read Input Registers), 6.5 (05 Write Single Coil), 6.12 (16 Write
+# Multiple registers); MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3 (MBAP).
+# Invented: channel 1; coil 0 is the output; holding register 0x0020 the voltage setpoint
+# (s16, 0.01 V), 0x0021..0x0022 the current limit (s32, 0.1 A, low word first); input
+# register 0x0010 the measured voltage (s16, 0.01 V), 0x0011..0x0012 the measured current
+# (s32, 0.1 A, high word first). The unit identifier is the bench device's unit.
+framing = { kind = "modbus_tcp", reply_timeout = "1 s" }
+channels = { first = 1, count = 1 }
+transport = { kind = "tcp" }
+identify = "none"
+[verb.set]
+send = "10 00 20 00 03 06 {voltage:reg(s16,msb_first,0.01 V)} {limit:reg(s32,msb_first,lsw_first,0.1 A)}"
+reply = "10 00 20 00 03"
+[verb.on]
+send = "05 00 00 ff 00"
+reply = "05 00 00 ff 00"
+[verb.off]
+send = "05 00 00 00 00"
+reply = "05 00 00 00 00"
+[reading.voltage]
+query = "04 00 10 00 01"
+reply = "04 02 {voltage:reg(s16,msb_first,0.01 V)}"
+[reading.current]
+query = "04 00 11 00 02"
+reply = "04 04 {current:reg(s32,msb_first,msw_first,0.1 A)}"
+[reading.setpoint]
+query = "03 00 20 00 03"
+reply = "03 06 {voltage:reg(s16,msb_first,0.01 V)} {limit:reg(s32,msb_first,lsw_first,0.1 A)}"
+[reading.output]
+query = "01 00 00 00 01"
+reply = "01 01 {output:hex(2)}"
+map = { "00" = "off", "01" = "on" }

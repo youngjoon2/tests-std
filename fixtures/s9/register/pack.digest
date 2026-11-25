@@ -1,0 +1,4 @@
+hbs-driver-digests 1
+file|pack.toml|sha256:cf478a0a547453bd9366d58bb484305a73e1802562f53fe01a75ec81f3fa0280
+file|supply.driver.toml|sha256:d9d4bf28e7de5fb3238f8691aeb8225591368c09fd2d02190e03325be7c042e0
+pack|example.register_supply|sha256:de9e5ff2ecc170155391070f419b7c2e4f81a303fd93d8360d161aee20c93e2a

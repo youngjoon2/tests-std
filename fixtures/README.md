@@ -361,6 +361,19 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
 
+### s9/register (FX-FMT, 판정 99의 GEN-R-13)
+
+레지스터 형식 `reg`(`docs/interfaces/hbs_bench.md` 32.3.1)와 프레이밍 `modbus_tcp`(32.5.1)의 손 기준이다. 모두 손으로 썼다: 바이트는 규격의 머리 표와 정수의 손 계산에서 옮겼고 시험 대상 코덱이 낸 것을 쓰지 않았다. 레지스터 주소와 값은 지어낸 것이고 실장비 값은 없다. 모두 UTF-8, LF, 마지막 LF다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `formats.cases` | `hbs-register-formats 1` | `ok` 줄은 받는 꼴(형, 바이트 차례, 워드 차례, 배율, 단위, 자릿수), `bad` 줄은 모순이나 빠진 선언마다 하나의 진단 종류. `hbs_bench`의 `tests/descriptors/registers.rs`가 읽는다 |
+| `values.cases` | `hbs-register-values 1` | 부호 있는 16·32·64비트와 부호 없는 값, 네 바이트·워드 차례, 배율 0.01 V·0.1 A·10 mV·0.5 degC의 보내기·받기 바이트, 범위·배율·단위 밖의 거부, 폭이 다른 답. `hbs_driver_std`의 `tests/codecs/registers.rs`가 읽는다 |
+| `mbap.cases` | `hbs-modbus-tcp-frames 1` | MBAP 머리를 붙이고 번호를 매긴 요청, 답의 본문, 예외 응답, 머리 필드마다 어긋난 답의 거부. `tests/codecs/modbus_tcp.rs`가 읽는다 |
+| `pack/pack.toml`, `pack/supply.driver.toml` | 매니페스트 0.1.0, `# hbs-descriptor 1` | 시험 팩 `example.register_supply`: std `supply@1`을 지어낸 레지스터 지도의 Modbus TCP 기술 파일로 구현한다(16비트 0.01 V, 워드 차례가 다른 32비트 0.1 A 둘) |
+| `pack.digest` | `hbs-driver-digests 1` | 두 파일과 팩의 SHA-256. 파일은 `Get-FileHash`, 팩은 정렬한 `file <경로> sha256:<값>` 두 줄을 `Get-FileHash`와 .NET `SHA256`으로 따로 셌다 |
+| `session.lines` | `hbs-register-session 1` | 그 팩을 127.0.0.1 루프백 상대에 붙인 세션: 프로토콜 글 조각과, 상대가 받을 다섯 요청과 쓸 답(넷째 답은 다른 트랜잭션 번호). `hbs_driver_std`의 `tests/runtime/modbus_tcp.rs`가 읽는다 |
+
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
 정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.

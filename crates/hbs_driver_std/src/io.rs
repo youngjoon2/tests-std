@@ -61,6 +61,9 @@ pub struct Answer {
     pub outcome: Outcome,
     pub values: Vec<(Name, Value)>,
     pub raw: Vec<u8>,
+    /// The request bytes the IO owner wrote for this job (a Modbus TCP request with the
+    /// transaction identifier it assigned); empty for a job that wrote no single request.
+    pub sent: Vec<u8>,
 }
 pub struct Stream {
     pub id: String,

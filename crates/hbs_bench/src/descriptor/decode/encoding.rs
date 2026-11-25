@@ -92,7 +92,7 @@ impl Reader<'_> {
         }
         if matches!(
             descriptor.framing.kind,
-            FramingKind::HexFrame | FramingKind::ModbusRtu
+            FramingKind::HexFrame | FramingKind::ModbusRtu | FramingKind::ModbusTcp
         ) {
             for template in templates(descriptor) {
                 for part in &template.parts {
@@ -100,14 +100,40 @@ impl Reader<'_> {
                         TemplatePart::Literal(text) => text.split_ascii_whitespace().all(|byte| {
                             byte.len() == 2 && byte.bytes().all(|digit| digit.is_ascii_hexdigit())
                         }),
-                        TemplatePart::Placeholder { format, .. } => {
-                            matches!(format, ValueFormat::Hex { .. })
-                        }
+                        TemplatePart::Placeholder { format, .. } => matches!(
+                            format,
+                            ValueFormat::Hex { .. }
+                                | ValueFormat::Decimal {
+                                    register: Some(_),
+                                    ..
+                                }
+                        ),
                     };
                     if !valid {
-                        self.add(DescriptorKind::TemplateSyntax, template.range, "hex framing needs two-digit byte literals and fixed-width hex placeholders");
+                        self.add(DescriptorKind::TemplateSyntax, template.range, "hex framing needs two-digit byte literals and fixed-width hex or register placeholders");
                         break;
                     }
+                }
+            }
+        } else {
+            for template in templates(descriptor) {
+                if template.parts.iter().any(|part| {
+                    matches!(
+                        &part.value,
+                        TemplatePart::Placeholder {
+                            format: ValueFormat::Decimal {
+                                register: Some(_),
+                                ..
+                            },
+                            ..
+                        }
+                    )
+                }) {
+                    self.add(
+                        DescriptorKind::TemplateType,
+                        template.range,
+                        "register format needs hex, modbus_rtu or modbus_tcp framing",
+                    );
                 }
             }
         }
