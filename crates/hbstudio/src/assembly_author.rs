@@ -10,9 +10,11 @@ impl Assembly {
     }
     pub(super) fn author_focus_line(&self, id: DocumentId, cx: &App) -> Option<LineId> {
         let tab = self.tabs.get(&id)?;
+        // In the steps view the editor opens on the chosen card, as its button does
+        // (FR-UXA-20): the card a row belongs to, not the row.
         if self.shell.as_ref()?.read(cx).subview(&tab.tab).as_ref() == Some(&self.fixed.view_ids[1])
         {
-            return tab.steps.as_ref()?.read(cx).frame(cx).highlighted;
+            return tab.steps.as_ref()?.read(cx).frame(cx).card;
         }
         let frame = tab.view.read(cx).frame(cx);
         let doc = frame.text()?;
@@ -26,6 +28,21 @@ impl Assembly {
                     .filter(|l| l.ending == hbs_text::LineEnding::None)
             })
             .map(|l| l.id)
+    }
+    /// The analysis of `id` was published: a structure editor that waits for it opens now,
+    /// unless the document was closed or another editor opened meanwhile (FR-ALL-25).
+    pub(super) fn author_analysed(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let Some((waiting, line)) = self.author_waiting else {
+            return;
+        };
+        if waiting != id {
+            return;
+        }
+        if self.author.is_some() || !self.tabs.contains_key(&id) {
+            self.author_waiting = None;
+            return;
+        }
+        self.schedule_author(id, line, cx);
     }
     pub(super) fn schedule_author(
         &self,
@@ -59,6 +76,22 @@ impl Assembly {
         };
         let source = match analysis.read(cx).author_source(id) {
             Ok(v) => v,
+            // The analysis is not done: the editor opens when it is, and the notice says so
+            // (FR-ALL-25).
+            Err(hbs_workspace::AnalysisError::AnalysisPending) => {
+                self.author_waiting = Some((id, line));
+                self.translated_notice(
+                    crate::NoticeLevel::Warning,
+                    |lang| {
+                        lang.label(
+                            "Scenario: Edit structure: Searching · it opens when the analysis is done",
+                            "시나리오: 구조 편집: 찾는 중 · 분석이 끝나면 열립니다",
+                        )
+                    },
+                    cx,
+                );
+                return;
+            }
             Err(e) => {
                 self.translated_notice(
                     crate::NoticeLevel::Warning,
@@ -73,6 +106,7 @@ impl Assembly {
                 return;
             }
         };
+        self.author_waiting = None;
         let docs = self.models.documents.clone();
         let view = cx.new(|cx| AuthorDialog::new(source, line, docs, analysis, look, w, cx));
         let key = self.fixed.author_dialog.clone();

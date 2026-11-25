@@ -21,6 +21,9 @@ pub struct Button {
     icon: Option<Icon>,
     icon_only: bool,
     disabled: bool,
+    /// Drawn as disabled with this reason in the tooltip, and still activated: the owner says
+    /// why it cannot run (`ux.md` 3).
+    reason: Option<SharedString>,
     selected: bool,
     activate: Option<Activate>,
 }
@@ -40,6 +43,7 @@ impl Button {
             icon: None,
             icon_only: false,
             disabled: false,
+            reason: None,
             selected: false,
             activate: None,
         }
@@ -58,6 +62,13 @@ impl Button {
         self.disabled = disabled;
         self
     }
+    /// Draws the button as disabled, its tooltip the label and `reason` (the owner's
+    /// `쓸 수 없음(이유)`, `ux.md` 3), while a press or Enter still calls the owner: what it
+    /// cannot do now is told, not silently dropped. `None` leaves the button as it is.
+    pub fn unavailable(mut self, reason: Option<SharedString>) -> Self {
+        self.reason = reason;
+        self
+    }
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -73,9 +84,11 @@ impl RenderOnce for Button {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
+        // `disabled` stops the owner's call; `inert` is the look of either.
         let disabled = self.disabled;
+        let inert = disabled || self.reason.is_some();
         let ghost = self.icon_only;
-        let background = if disabled {
+        let background = if inert {
             if ghost {
                 Token::GhostDisabled
             } else {
@@ -95,10 +108,17 @@ impl RenderOnce for Button {
         let click = self.activate.clone();
         let key = self.activate;
         let focus = self.focus.clone();
-        let tip = self.label.clone();
+        let tip = match &self.reason {
+            Some(reason) => SharedString::from(format!("{} · {reason}", self.label)),
+            None => self.label.clone(),
+        };
         let appearance = self.appearance;
         let icon_selector = format!("{}-icon", self.id);
         let label_selector = format!("{}-label", self.id);
+        let reason_selector = self
+            .reason
+            .as_ref()
+            .map(|reason| format!("{}-unavailable:{reason}", self.id));
         let mut button = div()
             .id(self.id)
             .track_focus(&self.focus)
@@ -116,7 +136,7 @@ impl RenderOnce for Button {
             .bg(theme.color(background))
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
-            .text_color(theme.color(if disabled {
+            .text_color(theme.color(if inert {
                 Token::TextDisabled
             } else if self.selected {
                 Token::TextAccent
@@ -157,7 +177,15 @@ impl RenderOnce for Button {
                     cx.stop_propagation();
                 }
             });
-        if !disabled {
+        if let Some(selector) = reason_selector {
+            button = button.child(
+                div()
+                    .debug_selector(move || selector.clone())
+                    .absolute()
+                    .size_0(),
+            );
+        }
+        if !inert {
             button = button
                 .cursor_pointer()
                 .hover(move |s| {
@@ -184,7 +212,7 @@ impl RenderOnce for Button {
                     .flex_shrink_0()
                     .child(icon.draw(
                         theme,
-                        if disabled {
+                        if inert {
                             Token::IconDisabled
                         } else if self.selected {
                             Token::IconAccent
@@ -212,7 +240,7 @@ impl RenderOnce for Button {
                             self.label,
                             style,
                             false,
-                            if disabled {
+                            if inert {
                                 Token::TextDisabled
                             } else if self.selected {
                                 Token::TextAccent
@@ -225,7 +253,7 @@ impl RenderOnce for Button {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusTone {
     Error,
     Warning,

@@ -105,6 +105,10 @@ impl AuthorDialog {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+    /// The line the dialog was opened on (its target for every operation but the first).
+    pub fn line(&self) -> Option<LineId> {
+        self.line
+    }
     /// The focus handles of the buttons, in the Tab order after the list or field: [다음] or
     /// [적용], [이전], [취소] (a button the screen does not show takes no focus). For keyboard
     /// conformance tests.
@@ -194,8 +198,13 @@ impl AuthorDialog {
             .enumerate()
             .map(|(i, (en, ko))| Row {
                 label: lang.label(en, ko).into(),
-                reason: (i > 0 && self.line.is_none())
-                    .then(|| lang.label("No selected line", "선택한 줄 없음").into()),
+                // The reason in the availability's form, as the declarations' (FR-UXA-26).
+                reason: (i > 0 && self.line.is_none()).then(|| {
+                    hbs_schema::language::unavailable(
+                        crate::model_language(lang),
+                        lang.label("No selected line", "선택한 줄 없음"),
+                    )
+                }),
             })
             .collect();
         self.show_picker(rows, self.op_row, w, cx);
@@ -207,7 +216,12 @@ impl AuthorDialog {
             .choices
             .iter()
             .map(|c| Row {
-                label: c.label.clone(),
+                // A note is part of what is chosen: a group of a pack that is not allowed
+                // says so (GEN-X-07).
+                label: match &c.note {
+                    Some(note) => format!("{} · {}", c.label, author_reason(note, lang)),
+                    None => c.label.clone(),
+                },
                 reason: c.disabled.as_ref().map(|why| {
                     hbs_schema::language::unavailable(
                         crate::model_language(lang),
@@ -455,6 +469,22 @@ impl AuthorDialog {
             cx.notify();
         }
     }
+    /// [다음] on a field: a list field takes the item it highlights, as Enter does, before
+    /// the value is checked (FR-UXA-21); a text field goes on with what it holds.
+    fn next(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = &self.picker
+            && let Some(row) = picker
+                .read(cx)
+                .active_index()
+                .and_then(|index| self.visible.get(index))
+                .copied()
+        {
+            if self.rows.get(row).is_some_and(|r| r.reason.is_none()) {
+                self.values[self.field_index] = self.rows[row].label.clone();
+            }
+        }
+        self.advance(w, cx);
+    }
     fn advance(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(f) = self
             .selected
@@ -692,7 +722,7 @@ impl Render for AuthorDialog {
                             if s.screen == Screen::Preview {
                                 s.commit(cx);
                             } else {
-                                s.advance(w, cx);
+                                s.next(w, cx);
                             }
                         });
                     },

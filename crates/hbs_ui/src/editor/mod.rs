@@ -814,6 +814,9 @@ pub struct MarkMessageFrame {
     /// The message lines shown (at most [`MARK_MESSAGE_LINES_MAX`]) and the lines it has.
     pub lines_shown: usize,
     pub lines_total: usize,
+    /// The other marks under the caret, counted on their own line with their words in its
+    /// tooltip (FR-UXA-32).
+    pub others: usize,
     /// The strip shows [`MARK_STALE_LABEL`] before the label.
     pub stale: bool,
 }
@@ -1706,10 +1709,37 @@ impl DocumentEditor {
         {
             self.held = None;
         }
+        // The gutter's marks move with the edit, as the decorations do, until the owner gives
+        // the marks of the new text (FR-UXA-31): a row above the edit stays, a row below it
+        // moves by the lines the edit added or took, and the edit's first row keeps its mark.
+        // A mark inside the replaced rows goes; without a shift every mark goes.
+        let rows = shift.and_then(|shift| {
+            let first = self.source.line_at(shift.start)?;
+            let last = self.source.line_at(shift.old_end)?;
+            let new_last = source.line_at(shift.new_end)?;
+            let delta = isize::try_from(new_last).ok()? - isize::try_from(last).ok()?;
+            Some((first, last, delta, source.line_count()))
+        });
+        let moved = |row: usize| -> Option<usize> {
+            let (first, last, delta, count) = rows?;
+            let row = if row <= first {
+                row
+            } else if row > last {
+                row.checked_add_signed(delta)?
+            } else {
+                return None;
+            };
+            (row < count).then_some(row)
+        };
+        self.breakpoints = Arc::new(
+            self.breakpoints
+                .iter()
+                .filter_map(|(&row, &mark)| Some((moved(row)?, mark)))
+                .collect(),
+        );
+        self.debug_position = self.debug_position.and_then(moved);
         self.source = source;
         self.generation += 1;
-        self.breakpoints = Arc::default();
-        self.debug_position = None;
         self.view.rows.clear();
         self.search(cx);
         cx.notify();

@@ -99,10 +99,13 @@ impl StripItem {
 ///
 /// 1. No published analysis (`None`): one item, [`StripKind::Pending`].
 /// 2. The count of each severity, in the order of [`SEVERITY_LABELS`], over the findings of the
-///    layers that ran. A count that is not 0 is always shown; a count of 0 only when all three
-///    layers ran, so that a 0 never speaks for a layer that did not run.
+///    layers that ran. A count that is not 0 is always shown; a count of 0 only when every
+///    layer the file's kind has ran (at least one), so that a 0 never speaks for a layer that
+///    did not run (FR-UXA-30: a clean DUT profile shows `문제 0`).
 /// 3. For each layer in the order of `CHECK_LAYERS`: its reason when it did not run, then
-///    `낡음` when its `freshness` is `Stale`.
+///    `낡음` when its `freshness` is `Stale`. A layer the file's kind does not have
+///    (`NotThisKind`) is no layer that did not run and is not listed; a file of a kind with no
+///    layer at all has one item that says so ([`no_layer_text_in`]).
 /// 4. One item per pack note that has a state word ([`pack_note_text_in`]), in the analysis'
 ///    order: [`StripKind::VerifiedPack`] for a `Product` note, [`StripKind::Pack`] for another.
 /// 5. When `unsaved` is not empty, one item that names those files ([`unsaved_inputs_text_in`]).
@@ -122,10 +125,17 @@ pub fn strip_items_in(
         )];
     };
     let mut items = Vec::new();
-    let all_ran = analysis
-        .layers
-        .iter()
-        .all(|state| matches!(state, LayerState::Done));
+    let not_this_kind =
+        |state: &LayerState| matches!(state, LayerState::Unavailable(LayerReason::NotThisKind));
+    let applies = analysis.layers.iter().filter(|state| !not_this_kind(state));
+    let all_ran = applies.clone().count() > 0
+        && applies.clone().all(|state| matches!(state, LayerState::Done));
+    if analysis.layers.iter().all(not_this_kind) {
+        items.push(StripItem::new(
+            StripKind::Unavailable(CheckLayer::Text),
+            no_layer_text_in(lang),
+        ));
+    }
     for (severity, _) in SEVERITY_LABELS {
         let count = analysis
             .findings
@@ -140,7 +150,9 @@ pub fn strip_items_in(
         }
     }
     for layer in CHECK_LAYERS {
-        if let LayerState::Unavailable(reason) = &analysis.layers[layer.index()] {
+        if let LayerState::Unavailable(reason) = &analysis.layers[layer.index()]
+            && *reason != LayerReason::NotThisKind
+        {
             items.push(StripItem::new(
                 StripKind::Unavailable(layer),
                 unavailable_text_in(lang, layer, reason),
@@ -209,6 +221,16 @@ pub fn unavailable_text_in(
         "{}: 쓸 수 없음({})",
         layer_name_in(lang, layer),
         layer_reason_text_in(lang, reason)
+    )
+}
+
+/// `검사: 쓸 수 없음(이 파일 종류에는 없음)`: the file's kind has no check layer at all.
+pub fn no_layer_text_in(lang: hbs_ui::UiLanguage) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "Checks: Unavailable ({})",
+        "검사: 쓸 수 없음({})",
+        layer_reason_text_in(lang, &LayerReason::NotThisKind)
     )
 }
 

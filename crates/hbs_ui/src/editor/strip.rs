@@ -24,6 +24,11 @@ struct Message {
     /// The first lines of the message, at most `MARK_MESSAGE_LINES_MAX`.
     lines: Vec<SharedString>,
     total: usize,
+    /// The whole message, for the tooltip of the lines not shown.
+    whole: SharedString,
+    /// The other marks under the caret, each as `label: message`, for the line that counts
+    /// them and its tooltip (FR-UXA-32).
+    others: Vec<String>,
     stale: bool,
 }
 
@@ -33,8 +38,14 @@ impl DocumentEditor {
     /// proportion to the message, not to the text.
     fn mark_message(&self) -> Option<Message> {
         let held = self.held.as_ref()?;
-        let mark = *held.under(self.selection.head).first()?;
+        let under = held.under(self.selection.head);
+        let mark = *under.first()?;
         let given = held.decorations.marks().get(mark)?;
+        let others = under[1..]
+            .iter()
+            .filter_map(|&other| held.decorations.marks().get(other))
+            .map(|other| format!("{}: {}", other.label, other.message))
+            .collect();
         let lines = given
             .message
             .lines()
@@ -47,6 +58,8 @@ impl DocumentEditor {
             label: given.label.clone(),
             lines,
             total: given.message.lines().count(),
+            whole: SharedString::from(given.message.to_string()),
+            others,
             stale: held.stale(),
         })
     }
@@ -93,6 +106,10 @@ pub(super) fn strip(
         .flatten();
     let shown = message.lines.len();
     let more = message.total - shown;
+    // The lines not shown and the other marks are not out of reach: their words are in a
+    // tooltip (FR-UXA-32).
+    let whole = message.whole.clone();
+    let tip_appearance = appearance.clone();
     let line_row = |index: usize, line: SharedString| {
         let row = div()
             .flex()
@@ -104,12 +121,18 @@ pub(super) fn strip(
                     .color(Token::Text),
             );
         if more > 0 && index + 1 == shown {
+            let whole = whole.clone();
+            let tip = tip_appearance.clone();
             row.child(
                 div()
                     .id("editor-mark-more")
                     .debug_selector(|| "editor-mark-more".to_owned())
                     .flex_shrink_0()
                     .text_color(theme.color(Token::TextMuted))
+                    .tooltip(move |_, cx| {
+                        cx.new(|cx| crate::Tooltip::new(whole.clone(), tip.clone(), cx))
+                            .into()
+                    })
                     .child(crate::painted_text(mark_more_lines_text(
                         style.language,
                         more,
@@ -130,6 +153,23 @@ pub(super) fn strip(
     if let Some((index, line)) = lines.next() {
         first = first.child(line_row(index, line).flex_1());
     }
+    let others = (!message.others.is_empty()).then(|| {
+        let listed = SharedString::from(message.others.join("\n"));
+        let tip = appearance.clone();
+        div()
+            .id("editor-mark-others")
+            .debug_selector(|| "editor-mark-others".to_owned())
+            .flex_shrink_0()
+            .text_color(theme.color(Token::TextMuted))
+            .tooltip(move |_, cx| {
+                cx.new(|cx| crate::Tooltip::new(listed.clone(), tip.clone(), cx))
+                    .into()
+            })
+            .child(crate::painted_text(mark_more_marks_text(
+                style.language,
+                message.others.len(),
+            )))
+    });
     let entity = cx.entity();
     let record = MarkMessageFrame {
         bounds: Default::default(),
@@ -137,6 +177,7 @@ pub(super) fn strip(
         label: message.label,
         lines_shown: shown,
         lines_total: message.total,
+        others: message.others.len(),
         stale: message.stale,
     };
     Some(
@@ -184,6 +225,15 @@ pub(super) fn strip(
             )
             .child(first)
             .children(lines.map(|(index, line)| line_row(index, line)))
+            .children(others)
             .into_any_element(),
     )
+}
+
+/// `외 진단 {n}건`: the other marks under the caret, which the strip does not show (FR-UXA-32).
+fn mark_more_marks_text(language: crate::UiLanguage, more: usize) -> String {
+    match (language, more) {
+        (crate::UiLanguage::English, 1) => "1 more diagnostic here".to_owned(),
+        _ => crate::ui_format!(language, "{more} more diagnostics here", "외 진단 {more}건"),
+    }
 }

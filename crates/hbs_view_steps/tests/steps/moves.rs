@@ -125,16 +125,21 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
     let frame = harness.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.reparented.as_ref(), &[lines[3].id]);
     assert_eq!(frame.reindented.as_ref(), &[lines[4].id, lines[5].id]);
+    // Where the reported lines stand in the moved text (FR-ALL-20, FR-GAP-20 (2)): the comment
+    // stayed on line 4; the step's two lines moved to lines 7 and 8. Before FX-UI1b only their
+    // counts were shown.
+    assert_eq!(frame.reparented_lines.as_ref(), &[4]);
+    assert_eq!(frame.reindented_lines.as_ref(), &[7, 8]);
     assert!(
         harness
             .cx
-            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 4줄")
             .is_some()
     );
     assert!(
         harness
             .cx
-            .debug_bounds("status:info.svg:들여쓰기만 바뀜: 2줄")
+            .debug_bounds("status:info.svg:들여쓰기만 바뀜: 7줄, 8줄")
             .is_some()
     );
     harness.draw();
@@ -144,13 +149,13 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
     assert!(
         harness
             .cx
-            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 4줄")
             .is_none()
     );
     assert!(
         harness
             .cx
-            .debug_bounds("status:info.svg:들여쓰기만 바뀜: 2줄")
+            .debug_bounds("status:info.svg:들여쓰기만 바뀜: 7줄, 8줄")
             .is_none()
     );
     let documents = harness.services.documents.clone();
@@ -174,7 +179,7 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
     assert!(
         harness
             .cx
-            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 4줄")
             .is_none()
     );
     harness.finish();
@@ -217,7 +222,7 @@ fn a_step_under_a_comment_less_deep_than_it_has_no_loop_to_leave(cx: &mut TestAp
     assert!(
         harness
             .cx
-            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 4줄")
             .is_none()
     );
     let documents = harness.services.documents.clone();

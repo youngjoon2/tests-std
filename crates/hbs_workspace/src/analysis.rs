@@ -314,6 +314,10 @@ pub struct DocumentAnalysis {
     pub projection: Option<Arc<hbs_plan::Projection>>,
     /// A projection refusal, including its source. Mutually exclusive with `projection`.
     pub projection_error: Option<hbs_plan::ProjectionError>,
+    /// The DUT profile the bench layer checked this document against: the context's profile
+    /// (`ContextSnapshot::dut`) when that layer ran, else `None` (GEN-R-7: a summary says which
+    /// profile its findings are of).
+    pub profile: Option<Arc<Path>>,
 }
 
 /// Why `Analysis::complete` asked for nothing.
@@ -632,6 +636,9 @@ impl Job {
             Some(Err(e)) => (None, Some(e)),
             None => (None, None),
         };
+        let profile = matches!(beyond.layers[CheckLayer::Bench.index()], LayerState::Done)
+            .then(|| self.dut.clone())
+            .flatten();
         let analysis = DocumentAnalysis {
             key: self.key,
             kind: self.kind,
@@ -647,6 +654,7 @@ impl Job {
             plan,
             projection,
             projection_error,
+            profile,
         };
         let read = reader.learned();
         Made {
@@ -887,6 +895,7 @@ impl Analysis {
             path: Arc::clone(&open.path),
             registry,
             dut: self.context.dut.clone(),
+            context: self.context.generation,
         };
         // The parse of `base` that is published or running is the one the answer uses; one
         // that waits is used when it runs (27.33 item 2: no revision is parsed twice).

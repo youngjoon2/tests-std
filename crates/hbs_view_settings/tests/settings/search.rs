@@ -46,11 +46,20 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
         [SettingKey::UiFontSize, SettingKey::ContentFontSize]
     );
     assert_eq!(h.frame().empty, None);
-    // A query that only the descriptions of two items of the other category hold.
+    // A query of the other category: the Korean descriptions of two agent items hold it, and
+    // the English names of all five and the English description of the UI font size do; the
+    // search looks at both languages (FR-UXA-51).
     search_for(&mut h, "PATH");
     assert_eq!(
         drawn(&mut h),
-        [SettingKey::ClaudePath, SettingKey::CopilotPath]
+        [
+            SettingKey::UiFontSize,
+            SettingKey::ClaudePath,
+            SettingKey::CodexNodePath,
+            SettingKey::CodexEntryPath,
+            SettingKey::CodexCliPath,
+            SettingKey::CopilotPath
+        ]
     );
     // A query across both categories, in the order of the items: every description has its
     // letters (the Codex note scattered: "비었거나 ... 없으면").

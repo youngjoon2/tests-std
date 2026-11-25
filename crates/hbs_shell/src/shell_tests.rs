@@ -648,3 +648,50 @@ fn the_connected_safety_button_stays_before_the_scrolling_status_items(cx: &mut 
     f.draw();
     assert!(f.cx.debug_bounds("shell-safe-first").is_none());
 }
+
+/// FR-UXA-35: catches a Tab order of the status bar that is not its drawn order. From the
+/// status region Tab goes through the safety button, the five region buttons, the registered
+/// item and the three context choices, left to right. Before FX-UI1b the choices took the
+/// region buttons' indexes 1 to 3, so Tab went between the bar's two ends.
+#[gpui::test]
+fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    f.cx.update(|w, cx| {
+        f.view.update(cx, |s, cx| {
+            s.set_connected_bench(Some(1), w, cx);
+            s.set_context_choices(["DUT · 가".into(), "벤치 · 나".into(), "대상 · 다".into()], true, cx);
+        })
+    });
+    f.draw();
+    f.cx.update(|w, cx| {
+        let h = f.view.read(cx).status_focus.focus_handle();
+        w.focus(&h, cx);
+    });
+    f.draw();
+    let mut order = Vec::new();
+    for _ in 0..10 {
+        f.key("tab");
+        let at = f.cx.update(|w, cx| {
+            let s = f.view.read(cx);
+            if s.safety_focus.is_focused(w) {
+                "safe".to_owned()
+            } else if let Some(i) = s.toggles.iter().position(|t| t.is_focused(w)) {
+                format!("region {i}")
+            } else if s.status[0].focus.contains_focused(w, cx) {
+                "item".to_owned()
+            } else if let Some(i) = s.choice_focus.iter().position(|c| c.is_focused(w)) {
+                format!("choice {i}")
+            } else {
+                "elsewhere".to_owned()
+            }
+        });
+        order.push(at);
+    }
+    assert_eq!(
+        order,
+        [
+            "safe", "region 0", "region 1", "region 2", "region 3", "region 4", "item",
+            "choice 0", "choice 1", "choice 2"
+        ]
+    );
+}

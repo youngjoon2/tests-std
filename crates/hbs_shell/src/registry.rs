@@ -60,6 +60,8 @@ impl StatusItem {
 pub(crate) struct MenuItem {
     pub english: Option<SharedString>,
     pub label: SharedString,
+    /// The command the entry runs, whose reason disables it while it cannot run.
+    pub command: Option<SharedString>,
     pub callback: MenuCallback,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,7 +125,7 @@ impl Registry {
         label: impl Into<SharedString>,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
-        self.add_menu_labels(None, label.into(), callback)
+        self.add_menu_labels(None, label.into(), None, callback)
     }
     pub fn add_translated_menu(
         &mut self,
@@ -131,12 +133,31 @@ impl Registry {
         korean: &'static str,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
-        self.add_menu_labels(Some(english.into()), korean.into(), callback)
+        self.add_menu_labels(Some(english.into()), korean.into(), None, callback)
+    }
+    /// A menu entry in both languages that does what the command `command` does (the
+    /// callback runs it): while that command cannot run, the entry is shown disabled with
+    /// its reason, as the palette shows it (`ux.md` 3, FR-UXA-18). The command is looked up
+    /// when the menu's entries are made, so it may be registered after the entry.
+    pub fn add_command_menu(
+        &mut self,
+        english: &'static str,
+        korean: &'static str,
+        command: &'static str,
+        callback: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Result<(), RegistrationError> {
+        self.add_menu_labels(
+            Some(english.into()),
+            korean.into(),
+            Some(command.into()),
+            callback,
+        )
     }
     fn add_menu_labels(
         &mut self,
         english: Option<SharedString>,
         label: SharedString,
+        command: Option<SharedString>,
         callback: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Result<(), RegistrationError> {
         if label.trim().is_empty() || english.as_ref().is_some_and(|s| s.trim().is_empty()) {
@@ -145,6 +166,7 @@ impl Registry {
         self.menu.push(MenuItem {
             english,
             label,
+            command,
             callback: Rc::new(callback),
         });
         Ok(())

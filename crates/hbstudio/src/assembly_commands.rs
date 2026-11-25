@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, Focusable, PathPromptOptions, Window};
+use gpui::{AppContext, Context, Focusable, PathPromptOptions, Window};
 use hbs_shell::{CommandContext, FILE_FINDER, SETTINGS_OPEN, ShellError};
 use hbs_ui::editor::EditorAction;
 use hbs_view_source::SourceViewError;
@@ -26,6 +26,40 @@ use crate::text::{
     command_failed_text, create_refused_text_in, folder_refused_text_in, menu_refused_text_in,
 };
 
+/// The id of the bench panel (`assembly_register.rs`).
+const BENCH_PANEL: &str = "hbstudio.panel.bench";
+
+/// The name the new-document window offers (FR-UXA-58).
+const NEW_DOCUMENT_NAME: &str = "new.hbt";
+
+/// `path` with `.hbt` after its name when the name has no extension (FR-UXA-58); a name with
+/// any extension is kept as given.
+fn with_test_extension(path: PathBuf) -> PathBuf {
+    if path.extension().is_some() || path.file_name().is_none() {
+        return path;
+    }
+    let mut name = path.file_name().map(std::ffi::OsStr::to_os_string).unwrap_or_default();
+    name.push(".hbt");
+    path.with_file_name(name)
+}
+
+/// The bench panel's action a command of `COMMANDS_WAVE2` runs; `None` for another id.
+pub(super) fn bench_action_of(id: &str) -> Option<hbs_view_bench::BenchAction> {
+    use hbs_view_bench::BenchAction as A;
+    Some(match id {
+        crate::COMMAND_BENCH_SETUP => A::Setup,
+        crate::COMMAND_BENCH_DISCOVER => A::Discover,
+        crate::COMMAND_BENCH_PREFLIGHT => A::Preflight,
+        crate::COMMAND_BENCH_CONNECT => A::Connect,
+        crate::COMMAND_BENCH_ARM => A::Arm,
+        crate::COMMAND_BENCH_KEEP => A::Keep,
+        crate::COMMAND_BENCH_SAFE => A::MakeSafe,
+        crate::COMMAND_BENCH_PERMIT => A::IssuePermit,
+        crate::COMMAND_BENCH_CLOSE => A::Close,
+        _ => return None,
+    })
+}
+
 /// What a system path window answered.
 enum Chosen<T> {
     /// A path was chosen.
@@ -44,6 +78,7 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(COMMANDS_PART2)
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
+        .chain(crate::COMMANDS_WAVE2)
         .chain(super::stage5::commands())
         .chain(
             super::register::INTERACTION_COMMANDS
@@ -81,6 +116,9 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         if self.test_file_command(id, context, window, cx) {
+            return;
+        }
+        if self.wave2_command(id, context, window, cx) {
             return;
         }
         if id == super::author::COMMAND {
@@ -194,6 +232,160 @@ impl Assembly {
             ),
             // Every id registered by the three command tables is handled above.
             _ => {}
+        }
+    }
+
+    /// Runs a command of `COMMANDS_WAVE2`; `false` for another id.
+    fn wave2_command(
+        &mut self,
+        id: &str,
+        context: &CommandContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let panel = match id {
+            crate::COMMAND_SHOW_EXPLORER => Some((crate::COMMAND_SHOW_EXPLORER, super::register::EXPLORER_PANEL)),
+            crate::COMMAND_SHOW_OUTLINE => Some((crate::COMMAND_SHOW_OUTLINE, super::register::OUTLINE_PANEL)),
+            crate::COMMAND_SHOW_COMMAND => Some((crate::COMMAND_SHOW_COMMAND, crate::PANEL_COMMAND)),
+            crate::COMMAND_SHOW_BENCH => Some((crate::COMMAND_SHOW_BENCH, BENCH_PANEL)),
+            crate::COMMAND_SHOW_RUN => Some((crate::COMMAND_SHOW_RUN, crate::PANEL_RUN)),
+            crate::COMMAND_SHOW_RESULTS => Some((crate::COMMAND_SHOW_RESULTS, crate::PANEL_RESULTS)),
+            _ => None,
+        };
+        if let Some((command, panel)) = panel {
+            self.show_panel(command, panel, window, cx);
+            return true;
+        }
+        if let Some(action) = bench_action_of(id) {
+            // The same way as the bench panel's button: its handling, its notices.
+            if let Some(view) = self.parts.bench.borrow().clone() {
+                view.update(cx, |_, cx| cx.emit(action));
+            }
+            return true;
+        }
+        match id {
+            crate::COMMAND_OPEN_RECENT => self.open_recent_finder(window, cx),
+            // As the status bar's buttons do, after the window's update: the target's question
+            // opens in the main window, which this command runs in now.
+            crate::COMMAND_PICK_BENCH | crate::COMMAND_PICK_TARGET => {
+                let choice = if id == crate::COMMAND_PICK_BENCH {
+                    hbs_shell::ContextChoice::Bench
+                } else {
+                    hbs_shell::ContextChoice::Target
+                };
+                let weak = cx.weak_entity();
+                cx.defer(move |cx| {
+                    // `Err` only when the assembly is gone: nothing is left to choose for.
+                    let _ = weak.update(cx, |this, cx| this.pick_context(choice, cx));
+                });
+            }
+            crate::COMMAND_FORMAT_DOCUMENT => self.format_document(context, cx),
+            crate::COMMAND_CONVERSATION_ATTACH => {
+                self.conversation_command(hbs_view_conversation::ConversationAction::ChooseAttachments, cx)
+            }
+            crate::COMMAND_CONVERSATION_CLOSE => {
+                self.conversation_command(hbs_view_conversation::ConversationAction::Close, cx)
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The conversation panel's own action, as its button sends it.
+    fn conversation_command(
+        &mut self,
+        action: hbs_view_conversation::ConversationAction,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = self.parts.conversation.borrow().clone() {
+            view.update(cx, |_, cx| cx.emit(action));
+        }
+    }
+
+    /// Shows the registered panel `panel` with the focus in it; its refusal is a notice.
+    fn show_panel(
+        &mut self,
+        id: &'static str,
+        panel: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        if let Err(error) = shell.update(cx, |shell, cx| shell.activate_panel(panel, true, window, cx)) {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| command_failed_text(command_title_in(id, lang), &error.text_in(lang)),
+                cx,
+            );
+        }
+    }
+
+    /// `편집기: 문서 정리` (FR-GAP-11): the standard form `hbs fmt` writes, worked out on the
+    /// background executor from the active document's text and applied as one undo step. A
+    /// text with a syntax or structure error is not changed and the notice says why; a text
+    /// in the standard form already is left as it is.
+    fn format_document(&mut self, context: &CommandContext, cx: &mut Context<Self>) {
+        let Some(id) = context.active_tab.as_ref().and_then(|tab| self.document_of(tab)) else {
+            return;
+        };
+        let Some(snapshot) = self.models.documents.read(cx).snapshot(id) else {
+            return;
+        };
+        let text = snapshot.text.clone();
+        let revision = snapshot.revision;
+        let work = cx.background_spawn(async move { hbs_workspace::standard_form(&text) });
+        cx.spawn(async move |this, cx| {
+            let patches = work.await;
+            // `Err` only when the assembly is gone: no document is left to change.
+            let _ = this.update(cx, |this, cx| this.formatted(id, revision, patches, cx));
+        })
+        .detach();
+    }
+
+    fn formatted(
+        &mut self,
+        id: hbs_workspace::DocumentId,
+        revision: hbs_text::Revision,
+        patches: Result<Vec<hbs_text::Patch>, hbs_workspace::FormatRefusal>,
+        cx: &mut Context<Self>,
+    ) {
+        let title = |lang| command_title_in(crate::COMMAND_FORMAT_DOCUMENT, lang);
+        let patches = match patches {
+            Ok(patches) => patches,
+            Err(hbs_workspace::FormatRefusal::HasErrors) => {
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        let reason = lang.label(
+                            "Unavailable (the text has a syntax or structure error)",
+                            "쓸 수 없음(글에 문법이나 구조 오류가 있음)",
+                        );
+                        command_failed_text(title(lang), &reason)
+                    },
+                    cx,
+                );
+                return;
+            }
+        };
+        if patches.is_empty() {
+            return;
+        }
+        let edited = self.models.documents.update(cx, |documents, cx| {
+            documents.edit(id, revision, &patches, hbs_workspace::EditMerge::NewStep, cx)
+        });
+        if let Err(error) = edited {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    command_failed_text(
+                        title(lang),
+                        &hbs_workspace::edit_failure_text_in(&error, crate::text::model_language(lang)),
+                    )
+                },
+                cx,
+            );
         }
     }
 
@@ -328,7 +520,9 @@ impl Assembly {
     pub(super) fn system_new_document(&mut self, cx: &mut Context<Self>) {
         let state = self.models.project.read(cx).state();
         let directory = folder_root(&state).map_or_else(PathBuf::new, |root| root.to_path_buf());
-        let answer = cx.prompt_for_new_path(&directory, None);
+        // A test is what a new document of this app is: the window offers a test's name, and a
+        // name given without an extension gets `.hbt` (FR-UXA-58).
+        let answer = cx.prompt_for_new_path(&directory, Some(NEW_DOCUMENT_NAME));
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
                 Ok(Ok(Some(path))) => Chosen::Path(path),
@@ -344,7 +538,7 @@ impl Assembly {
 
     fn new_document_chosen(&mut self, chosen: Chosen<PathBuf>, cx: &mut Context<Self>) {
         match chosen {
-            Chosen::Path(path) => self.create_document(&path, cx),
+            Chosen::Path(path) => self.create_document(&with_test_extension(path), cx),
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
                 self.translated_notice(
@@ -417,14 +611,18 @@ impl Assembly {
         else {
             return;
         };
-        if id == COMMAND_EDITOR_COMPLETIONS {
-            let named = context
-                .active_tab
-                .as_ref()
-                .is_some_and(|tab| self.parts.subviews.borrow().contains_key(tab));
-            if named && !self.choose_subview(context, 0, window, cx) {
-                return;
-            }
+        // Every editor command works on the source the user then sees: a tab that shows
+        // another subview shows its source first, with the focus in it (FR-UXA-16).
+        let named = context
+            .active_tab
+            .as_ref()
+            .is_some_and(|tab| self.parts.subviews.borrow().contains_key(tab));
+        let elsewhere = named
+            && context.active_subview.as_ref() != Some(&self.fixed.view_ids[0]);
+        if elsewhere && !self.choose_subview(context, 0, window, cx) {
+            return;
+        }
+        if elsewhere || id == COMMAND_EDITOR_COMPLETIONS {
             window.focus(&view.read(cx).focus_handle(cx), cx);
         }
         if let Err(error) = view.update(cx, |view, cx| view.perform(action, window, cx)) {

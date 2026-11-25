@@ -141,8 +141,8 @@ impl Assembly {
                     let _ = this.update(cx, |s, cx| match result {
                         Ok(Some(paths)) => {
                             if let Some(path) = paths.into_iter().next() {
-                                if scenario_file::format(&path).is_none() {
-                                    s.file_error(&scenario_file::FileError::Format, cx)
+                                if let Err(error) = scenario_file::format_of(&path) {
+                                    s.file_error(&error, cx)
                                 } else if s.project_folder(cx) == root {
                                     s.begin_file_path(
                                         PathPurpose::ImportDestination(path, root),
@@ -226,7 +226,7 @@ impl Assembly {
             match input {
                 Input::External(p) => scenario_file::read(&p, to, selected),
                 Input::Open(d) => scenario_file::prepare(
-                    scenario_file::format(&d.path).ok_or(scenario_file::FileError::Format)?,
+                    scenario_file::format_of(&d.path)?,
                     &d.text,
                     to,
                     selected,

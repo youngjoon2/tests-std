@@ -116,9 +116,32 @@ impl Shell {
             cx.notify();
         }
     }
+    /// The bench's state words the status bar shows; `None` hides them. They are drawn as a
+    /// state label with the icon and tone of `set_bench_status_style` (`ux.md` 3).
     pub fn set_bench_status(&mut self, status: Option<gpui::SharedString>, cx: &mut Context<Self>) {
         if self.bench_status != status {
             self.bench_status = status;
+            cx.notify();
+        }
+    }
+    /// The icon and tone of the bench's state label (FR-UXA-24, FR-UXB-10). Until a first call
+    /// the label is drawn with `Info`.
+    pub fn set_bench_status_style(&mut self, style: super::BenchStatusStyle, cx: &mut Context<Self>) {
+        if self.bench_style != style {
+            self.bench_style = style;
+            cx.notify();
+        }
+    }
+    /// Why the safety button cannot send a request now, in the window's language: the button
+    /// is drawn disabled with `쓸 수 없음({reason})`, and a press still runs `MakeSafe`, whose
+    /// handler says why nothing was sent. `None` while a request can go (FX-UI2 request 4).
+    pub fn set_safety_unavailable(
+        &mut self,
+        reason: Option<gpui::SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.safety_reason != reason {
+            self.safety_reason = reason;
             cx.notify();
         }
     }

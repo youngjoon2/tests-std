@@ -303,6 +303,11 @@ impl Picker {
     }
 
     /// The index of the active item; `None` while no enabled item is shown.
+    /// The accepted set, as given (its labels, keys and reasons).
+    pub fn items(&self) -> &[PickerItem] {
+        &self.items
+    }
+
     pub fn active_index(&self) -> Option<usize> {
         self.active
     }

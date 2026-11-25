@@ -210,7 +210,17 @@ impl Render for SourceView {
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
             .children(labels)
-            .children(self.debug_note.clone());
+            // The breakpoints' words are state words (`ux.md` 3): a label with its icon
+            // (FR-UXA-24).
+            .children(self.debug_note.clone().and_then(|note| {
+                StatusLabel::new(
+                    note,
+                    hbs_ui::icons::Icon::Warning,
+                    hbs_ui::StatusTone::Warning,
+                    self.appearance.clone(),
+                )
+                .ok()
+            }));
         div()
             .size_full()
             .flex()
@@ -325,6 +335,8 @@ impl SourceView {
                 if previous != lang {
                     previous = lang;
                     v.refresh_strip(cx);
+                    // The breakpoints' notes are words of the window's language (FR-UXA-25).
+                    v.refresh_debug_gutter(cx);
                     let current = v
                         .language
                         .as_ref()
@@ -1078,6 +1090,7 @@ impl SourceView {
                     language.asked = Some(Asked {
                         request,
                         generation,
+                        typed,
                     });
                 }
             }
@@ -1110,10 +1123,14 @@ impl SourceView {
             return;
         };
         language.asked = None;
-        let registry = language.service.read(cx).now(id).map(|now| now.registry);
+        let now = language.service.read(cx).now(id);
+        let registry = now.map(|now| now.registry);
+        // A list made for another chosen DUT profile names that profile's procedures and
+        // values: it is dropped as one of another text is (GEN-X-06).
         let current = list.document == id
             && Some(list.revision) == held
             && registry == Some(list.registry)
+            && now.map(|now| now.context) == Some(list.context)
             && generation == asked.generation;
         if !current {
             return;
@@ -1125,8 +1142,9 @@ impl SourceView {
             return;
         }
         if list.items.is_empty() {
-            // Nothing to choose from: no menu and no notice; a completion menu still shown
-            // holds the items of an earlier text and closes [출발점].
+            // Nothing to choose from: no menu; a completion menu still shown holds the items
+            // of an earlier text and closes [출발점]. An explicit request says why, or that
+            // there is nothing (FR-UXA-28, FR-UXA-52); a typed one stays silent (`ux.md` 4.8).
             if matches!(language.menu, Some(MenuShown::Completion { .. })) {
                 language.menu = None;
                 let closed = self.editor.update(cx, |editor, cx| {
@@ -1135,6 +1153,15 @@ impl SourceView {
                 if let Err(error) = closed {
                     self.notice(SourceNotice::Rejected(error), cx);
                 }
+            }
+            if !asked.typed {
+                let notice = match &list.problem {
+                    Some(problem) => SourceNotice::CompletionUnavailable(
+                        CompletionUnavailable::Ambiguous(problem.clone()),
+                    ),
+                    None => SourceNotice::NoCompletions,
+                };
+                self.notice(notice, cx);
             }
             return;
         }
@@ -1248,10 +1275,23 @@ impl SourceView {
                     generation: shown,
                     list,
                 }),
-            ) if shown == generation => match list.items.get(index) {
-                Some(item) => patch_edits(&item.patches),
-                None => return,
-            },
+            ) if shown == generation => {
+                // Candidates of another chosen DUT profile are not taken (GEN-X-06).
+                let now = language.service.read(cx).now(id);
+                if now.map(|now| now.context) != Some(list.context) {
+                    let closed = self.editor.update(cx, |editor, cx| {
+                        editor.set_menu(generation, None, window, cx)
+                    });
+                    if let Err(error) = closed {
+                        self.notice(SourceNotice::Rejected(error), cx);
+                    }
+                    return;
+                }
+                match list.items.get(index) {
+                    Some(item) => patch_edits(&item.patches),
+                    None => return,
+                }
+            }
             (
                 MenuPurpose::QuickFix,
                 Some(MenuShown::QuickFix {

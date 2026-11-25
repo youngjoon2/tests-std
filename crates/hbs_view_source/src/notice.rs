@@ -72,6 +72,9 @@ pub enum SourceNotice {
     /// can act on: a DUT profile or bench file is read-only while the bench is armed
     /// (`SafetyLocked`). Nothing changed (FR-UXA-2).
     EditRefused(hbs_workspace::EditFailure),
+    /// An explicit request for completion was answered with no candidate: the key did work
+    /// (FR-UXA-52).
+    NoCompletions,
 }
 
 /// The reason of [`SourceNotice::FixStale`] [출발점].
@@ -99,6 +102,9 @@ pub enum CompletionUnavailable {
     NoAnalysis,
     /// `Analysis::complete` refused the request: its error (`hbs_workspace.md` 27.33 item 1).
     Refused(AnalysisError),
+    /// The answer had no candidates because two supplied command files declare one group
+    /// (`CompletionList::problem`, FR-UXA-28).
+    Ambiguous(hbs_workspace::ReachError),
 }
 
 impl CompletionUnavailable {
@@ -121,6 +127,9 @@ impl CompletionUnavailable {
             }
             // A refusal this version does not know (`AnalysisError` is `#[non_exhaustive]`).
             Self::Refused(other) => unknown_text_in(lang, other),
+            Self::Ambiguous(error) => {
+                hbs_workspace::reach_error_text_in(error, crate::model_language(lang))
+            }
         }
     }
 }
@@ -175,6 +184,9 @@ impl SourceNotice {
                 "빠른 수정: {}",
                 unavailable(FIX_STALE_REASON.text(lang))
             ),
+            Self::NoCompletions => lang
+                .label("Completion: No candidates", "완성: 후보 없음")
+                .into(),
             Self::EditRefused(failure) => hbs_ui::ui_format!(
                 lang,
                 "Edit: {}",

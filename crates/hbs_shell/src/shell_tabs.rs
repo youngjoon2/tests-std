@@ -69,6 +69,11 @@ impl Shell {
     }
 
     /// The palette's picker while the palette is shown.
+    /// The app menu of the title bar.
+    pub fn menu(&self) -> Entity<hbs_ui::menu::Menu> {
+        self.menu.clone()
+    }
+
     pub fn palette(&self) -> Option<Entity<Picker>> {
         match &self.layer {
             Some(Layer {
@@ -419,6 +424,7 @@ impl Shell {
         }
         self.history.retain(|entry| *entry != item);
         self.history.push(item);
+        self.sync_menu_later(cx);
         cx.notify();
         changed
     }
@@ -515,6 +521,7 @@ impl Shell {
         };
         self.prepare_tabs();
         self.sync_strip(window, cx);
+        self.sync_menu(window, cx);
         let asked = matches!(
             &self.layer,
             Some(Layer { kind: LayerKind::Confirm { tab, .. }, .. }) if *tab == id

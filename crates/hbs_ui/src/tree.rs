@@ -15,13 +15,14 @@ use crate::{
     TruncatedLabel, UiAppearance,
     icons::Icon,
     metrics::FONT_FAMILY,
+    scrollbar::{ScrollAxis, Scrollbar, ScrollbarFrame},
     table::{list_key_target, page_rows},
     theme::Token,
 };
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
-    canvas, div, prelude::*, px, uniform_list,
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, EventEmitter,
+    FocusHandle, Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window, canvas, div, prelude::*, px, relative, uniform_list,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -177,7 +178,22 @@ pub struct Tree {
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    /// The vertical bar over the rows: where the rows stand and how many are left (Zed's
+    /// project panel shows one, reference 15; FR-UXA-23).
+    scrollbar: Scrollbar,
     frame: Rc<RefCell<TreeFrame>>,
+}
+
+/// The widest share of a row the label takes while the row has a detail: the label comes
+/// first, the detail gets the rest and is cut with a tooltip (FR-UXA-22).
+const LABEL_SHARE: f32 = 0.6;
+
+/// The text of a row a copy gives: its label, then its detail after ` · ` (FR-UXB-13).
+pub fn row_text(row: &TreeRow) -> String {
+    match &row.detail {
+        Some(detail) => format!("{} · {detail}", row.label),
+        None => row.label.to_string(),
+    }
 }
 
 impl EventEmitter<TreeEvent> for Tree {}
@@ -294,6 +310,7 @@ impl Tree {
             cx.notify();
         })
         .detach();
+        let scroll = UniformListScrollHandle::new();
         Self {
             source: Rc::new(NoRows),
             generation: 0,
@@ -301,9 +318,16 @@ impl Tree {
             empty_label: empty_label.into(),
             appearance,
             focus: crate::focus_handle(tab_index, cx),
-            scroll: UniformListScrollHandle::new(),
+            scrollbar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
+            scroll,
             frame: Rc::new(RefCell::new(TreeFrame::default())),
         }
+    }
+
+    /// Where the last paint drew the scroll bar; `None` while every row fits or nothing was
+    /// painted (`hbs_ui.md` 46.18).
+    pub fn scrollbar_frame(&self) -> Option<ScrollbarFrame> {
+        self.scrollbar.frame()
     }
 
     /// The id of the selected row; `None` without a selection and while the selection is on a
@@ -422,6 +446,22 @@ impl Tree {
 
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let m = event.keystroke.modifiers;
+        if m.control
+            && !(m.alt || m.platform || m.function || m.shift)
+            && event.keystroke.key == "c"
+        {
+            // The selected row's text to the clipboard (FR-UXB-13). A faulty row's text is the
+            // source's answer, which the row shows too.
+            if let Some(row) = self
+                .selected
+                .as_ref()
+                .and_then(|selection| self.source.row(selection.index))
+            {
+                cx.write_to_clipboard(ClipboardItem::new_string(row_text(&row)));
+                cx.stop_propagation();
+            }
+            return;
+        }
         if m.control || m.alt || m.platform || m.function || m.shift {
             return;
         }
@@ -585,15 +625,24 @@ impl Tree {
                         metrics,
                     )));
                 }
-                // The label as the source gave it, also when it is the fault.
-                element = element.child(
-                    TruncatedLabel::new(
-                        ("tree-label", index),
-                        row.label.clone(),
-                        self.appearance.clone(),
-                    )
-                    .content_style(true),
-                );
+                // The label as the source gave it, also when it is the fault. With a detail
+                // the label is laid out first, up to its share of the row (FR-UXA-22).
+                let label = TruncatedLabel::new(
+                    ("tree-label", index),
+                    row.label.clone(),
+                    self.appearance.clone(),
+                )
+                .content_style(true);
+                let place = div()
+                    .debug_selector(move || format!("tree-label-{index}"))
+                    .min_w_0()
+                    .flex()
+                    .overflow_hidden();
+                element = element.child(if row.detail.is_some() {
+                    place.flex_shrink_0().max_w(relative(LABEL_SHARE)).child(label)
+                } else {
+                    place.flex_1().child(label)
+                });
             }
             if let Some(fault) = fault {
                 // The fault in words with its icon; colour is not the only signal.
@@ -609,12 +658,23 @@ impl Tree {
                 );
             }
             if let Some(detail) = row.as_ref().and_then(|row| row.detail.clone()) {
+                // The rest of the row, cut at its end with the whole text in a tooltip.
                 element = element.child(
                     div()
+                        .debug_selector(move || format!("tree-detail-{index}"))
+                        .flex_1()
                         .min_w_0()
+                        .flex()
                         .overflow_hidden()
-                        .text_color(theme.color(Token::TextMuted))
-                        .child(detail),
+                        .child(
+                            TruncatedLabel::new(
+                                ("tree-detail", index),
+                                detail,
+                                self.appearance.clone(),
+                            )
+                            .content_style(true)
+                            .color(Token::TextMuted),
+                        ),
                 );
             }
             let label = row.as_ref().map(|r| r.label.clone());
@@ -700,6 +760,7 @@ impl Render for Tree {
                 .size_full(),
             );
         root = if count == 0 {
+            self.scrollbar.clear();
             root.child(
                 div()
                     .size_full()
@@ -717,6 +778,7 @@ impl Render for Tree {
                     .min_h_0()
                     .w_full(),
             )
+            .child(self.scrollbar.element(style))
         };
         root
     }

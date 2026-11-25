@@ -115,6 +115,9 @@ pub(crate) struct Decorated {
 pub(crate) struct Asked {
     pub(crate) request: CompletionRequest,
     pub(crate) generation: u64,
+    /// A typed character asked, not the user explicitly: such a request stays silent when it
+    /// has nothing to show (`ux.md` 4.8).
+    pub(crate) typed: bool,
 }
 
 /// What a menu the view gave the widget offers.

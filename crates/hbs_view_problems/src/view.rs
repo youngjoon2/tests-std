@@ -80,6 +80,10 @@ pub struct FileGroupRecord {
     pub path: Arc<Path>,
     pub layers: [LayerRecord; 3],
     pub rows: Arc<[ProblemRecord]>,
+    /// The files its findings were made from the saved bytes of (FR-UXA-43).
+    pub unsaved: Arc<[Arc<Path>]>,
+    /// The DUT profile its bench layer checked against (GEN-R-7).
+    pub profile: Option<Arc<Path>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +190,7 @@ pub fn create_problems(
                     document,
                     analysis,
                     now: services.analysis.read(cx).now(id),
+                    unsaved: services.analysis.read(cx).unsaved_inputs(id),
                 })
             })
             .collect();
@@ -261,6 +266,7 @@ impl ProblemsView {
                     self.lang.label("Document is closed", "문서가 닫힘").into(),
                 )
             })?;
+        let unsaved = self.services.analysis.read(cx).unsaved_inputs(document);
         let previous = self.inputs.iter_mut().find(|i| i.document.id == document);
         if analysis
             .as_ref()
@@ -269,11 +275,13 @@ impl ProblemsView {
             // Keep the original text of the last publication so its coordinates stay meaningful.
             if let Some(input) = previous {
                 input.now = now;
+                input.unsaved = unsaved;
             } else {
                 self.inputs.push(Input {
                     document: snapshot,
                     analysis: None,
                     now,
+                    unsaved,
                 });
             }
         } else {
@@ -281,6 +289,7 @@ impl ProblemsView {
                 document: snapshot,
                 analysis,
                 now,
+                unsaved,
             };
             if let Some(slot) = previous {
                 let old = std::mem::replace(slot, input);
@@ -296,7 +305,9 @@ impl ProblemsView {
         self.generation += 1;
         let generation = self.generation;
         let lang = self.lang;
-        let had_files = self.frame.files.take().is_some();
+        // The rows shown stay until the new ones are made: the panel does not blink to one line
+        // at each keystroke, and `낡음` says what they are (FR-UXA-49).
+        let had_files = self.frame.files.is_some();
         if had_files || self.message_kind == Some(MessageKind::Stale) {
             self.set_message(
                 MessageKind::Stale,
@@ -355,6 +366,13 @@ impl ProblemsView {
             AnalysisEvent::Updated { id, analysis } => {
                 let now = self.services.analysis.read(cx).now(*id);
                 let _ = self.set_analysis(*id, Some(analysis.clone()), now, window, cx);
+            }
+            // The files read from saved bytes changed: the file's header says it (FR-UXA-43).
+            AnalysisEvent::UnsavedInputs { id, paths } => {
+                if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
+                    input.unsaved = paths.clone();
+                    self.prepare(cx);
+                }
             }
             AnalysisEvent::Stale { id } => {
                 if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {

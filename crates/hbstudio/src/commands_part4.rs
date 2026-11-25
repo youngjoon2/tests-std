@@ -16,3 +16,120 @@ pub const COMMANDS_STAGE4: [(&str, hbs_ui::UiPhrase); 3] = [
         hbs_ui::UiPhrase::new("Run: Rerun last run", "실행: 마지막 실행 다시"),
     ),
 ];
+
+/// `프로젝트: 최근 폴더 열기`: a finder over the recent folders (FR-UXA-36, FR-GAP-16).
+pub const COMMAND_OPEN_RECENT: &str = "hbstudio.project.open_recent";
+/// The panels the palette shows (FR-UXA-56, FR-GAP-17).
+pub const COMMAND_SHOW_EXPLORER: &str = "hbstudio.show.explorer";
+pub const COMMAND_SHOW_OUTLINE: &str = "hbstudio.show.outline";
+pub const COMMAND_SHOW_COMMAND: &str = "hbstudio.show.command";
+pub const COMMAND_SHOW_BENCH: &str = "hbstudio.show.bench";
+pub const COMMAND_SHOW_RUN: &str = "hbstudio.show.run";
+pub const COMMAND_SHOW_RESULTS: &str = "hbstudio.show.results";
+/// The status bar's other two choices (FR-UXA-56, FR-GAP-17).
+pub const COMMAND_PICK_BENCH: &str = "hbstudio.workspace.pick_bench";
+pub const COMMAND_PICK_TARGET: &str = "hbstudio.workspace.pick_target";
+/// `편집기: 문서 정리`: the standard form of `hbs fmt` as one undo step (FR-GAP-11).
+pub const COMMAND_FORMAT_DOCUMENT: &str = "hbstudio.editor.format_document";
+/// The bench panel's buttons (FR-GAP-17), in the panel's order.
+pub const COMMAND_BENCH_SETUP: &str = "hbstudio.bench.setup";
+pub const COMMAND_BENCH_DISCOVER: &str = "hbstudio.bench.discover";
+pub const COMMAND_BENCH_PREFLIGHT: &str = "hbstudio.bench.preflight";
+pub const COMMAND_BENCH_CONNECT: &str = "hbstudio.bench.connect";
+pub const COMMAND_BENCH_ARM: &str = "hbstudio.bench.arm";
+pub const COMMAND_BENCH_KEEP: &str = "hbstudio.bench.keep";
+pub const COMMAND_BENCH_SAFE: &str = "hbstudio.bench.safe";
+pub const COMMAND_BENCH_PERMIT: &str = "hbstudio.bench.permit";
+pub const COMMAND_BENCH_CLOSE: &str = "hbstudio.bench.close";
+/// The conversation's attachments and its close (FR-GAP-17).
+pub const COMMAND_CONVERSATION_ATTACH: &str = "hbstudio.conversation.attach";
+pub const COMMAND_CONVERSATION_CLOSE: &str = "hbstudio.conversation.close";
+
+/// The commands package FX-UI1b adds (FR-UXA-56, FR-GAP-11, FR-GAP-16, FR-GAP-17): the ways
+/// to what had no palette row. Each is listed disabled with its reason while it cannot run.
+pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 21] = [
+    (
+        COMMAND_OPEN_RECENT,
+        hbs_ui::UiPhrase::new("Project: Open recent folder", "프로젝트: 최근 폴더 열기"),
+    ),
+    (
+        COMMAND_SHOW_EXPLORER,
+        hbs_ui::UiPhrase::new("Explorer: Show explorer", "탐색: 탐색 보기"),
+    ),
+    (
+        COMMAND_SHOW_OUTLINE,
+        hbs_ui::UiPhrase::new("Outline: Show outline", "개요: 개요 보기"),
+    ),
+    (
+        COMMAND_SHOW_COMMAND,
+        hbs_ui::UiPhrase::new("Command: Show command panel", "명령: 명령 패널 보기"),
+    ),
+    (
+        COMMAND_SHOW_BENCH,
+        hbs_ui::UiPhrase::new("Bench: Show bench panel", "벤치: 벤치 패널 보기"),
+    ),
+    (
+        COMMAND_SHOW_RUN,
+        hbs_ui::UiPhrase::new("Run: Show run and debug", "실행: 실행·디버그 보기"),
+    ),
+    (
+        COMMAND_SHOW_RESULTS,
+        hbs_ui::UiPhrase::new("Results: Show results", "결과: 결과 보기"),
+    ),
+    (
+        COMMAND_PICK_BENCH,
+        hbs_ui::UiPhrase::new("Workspace: Choose bench file", "작업공간: 벤치 파일 고르기"),
+    ),
+    (
+        COMMAND_PICK_TARGET,
+        hbs_ui::UiPhrase::new("Workspace: Choose target", "작업공간: 대상 고르기"),
+    ),
+    (
+        COMMAND_FORMAT_DOCUMENT,
+        hbs_ui::UiPhrase::new("Editor: Format document", "편집기: 문서 정리"),
+    ),
+    (
+        COMMAND_BENCH_SETUP,
+        hbs_ui::UiPhrase::new("Bench: Bench setup", "벤치: 벤치 설정"),
+    ),
+    (
+        COMMAND_BENCH_DISCOVER,
+        hbs_ui::UiPhrase::new("Bench: Discover", "벤치: 탐색"),
+    ),
+    (
+        COMMAND_BENCH_PREFLIGHT,
+        hbs_ui::UiPhrase::new("Bench: Run preflight", "벤치: 사전 점검 시작"),
+    ),
+    (
+        COMMAND_BENCH_CONNECT,
+        hbs_ui::UiPhrase::new("Bench: Connect", "벤치: 연결"),
+    ),
+    (
+        COMMAND_BENCH_ARM,
+        hbs_ui::UiPhrase::new("Bench: Arm", "벤치: 무장"),
+    ),
+    (
+        COMMAND_BENCH_KEEP,
+        hbs_ui::UiPhrase::new("Bench: Keep armed", "벤치: 무장 유지"),
+    ),
+    (
+        COMMAND_BENCH_SAFE,
+        hbs_ui::UiPhrase::new("Bench: Make safe", "벤치: 안전 상태로"),
+    ),
+    (
+        COMMAND_BENCH_PERMIT,
+        hbs_ui::UiPhrase::new("Bench: Unattended permit", "벤치: 무인 실행 허가"),
+    ),
+    (
+        COMMAND_BENCH_CLOSE,
+        hbs_ui::UiPhrase::new("Bench: Close connection", "벤치: 연결 닫기"),
+    ),
+    (
+        COMMAND_CONVERSATION_ATTACH,
+        hbs_ui::UiPhrase::new("Conversation: Choose attachments", "대화: 첨부 고르기"),
+    ),
+    (
+        COMMAND_CONVERSATION_CLOSE,
+        hbs_ui::UiPhrase::new("Conversation: Close session", "대화: 세션 닫기"),
+    ),
+];

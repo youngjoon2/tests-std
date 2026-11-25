@@ -127,6 +127,8 @@ pub(super) struct WindowParts {
     /// Tabs with named subviews. A script has three, a TOML tab only the source.
     pub(super) subviews: RefCell<HashMap<hbs_shell::TabId, TabViews>>,
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
+    /// How many recent folders the assembly holds, for `프로젝트: 최근 폴더 열기`'s check.
+    pub(super) recent: Cell<usize>,
 }
 
 impl WindowParts {
@@ -148,6 +150,7 @@ impl WindowParts {
             problems: RefCell::default(),
             subviews: RefCell::default(),
             items: RefCell::new(Vec::new()),
+            recent: Cell::new(0),
         }
     }
 
@@ -215,6 +218,13 @@ pub(super) struct Fixed {
     pub(super) finder_placeholder: OneLine,
     pub(super) finder_empty: OneLine,
     pub(super) truncated: OneLine,
+    /// The finder over the recent folders (FR-UXA-36, FR-GAP-16).
+    pub(super) recent_finder: FinderId,
+    pub(super) recent_placeholder: OneLine,
+    pub(super) recent_empty: OneLine,
+    pub(super) no_recent: OneLine,
+    pub(super) no_session: OneLine,
+    pub(super) closing_session: OneLine,
 }
 
 impl Fixed {
@@ -269,6 +279,13 @@ impl Fixed {
             finder_placeholder: phrase(FINDER_PLACEHOLDER)?,
             finder_empty: phrase(FINDER_EMPTY)?,
             truncated: bilingual("Too many entries; only some are shown", EXPLORER_TRUNCATED)?,
+            recent_finder: FinderId::new(crate::COMMAND_OPEN_RECENT)
+                .ok_or(RegistrationError::EmptyName)?,
+            recent_placeholder: bilingual("Choose a recent folder", "최근 폴더 고르기")?,
+            recent_empty: bilingual("No matching folders", "일치하는 폴더 없음")?,
+            no_recent: bilingual("No recent folder", "최근 폴더 없음")?,
+            no_session: bilingual("No open agent session", "열린 에이전트 세션 없음")?,
+            closing_session: bilingual("Closing agent session", "에이전트 세션 닫는 중")?,
         })
     }
 }
@@ -560,23 +577,28 @@ pub(super) fn registry(
         let check_parts = Rc::clone(parts);
         let check_models = models.clone();
         let check_fixed = Rc::clone(fixed);
-        registry.add_command(
-            Command::new(id, title.korean, move |context, window, cx| {
-                // `Err` only when the assembly is gone: the app is ending.
-                let _ = run_assembly.update(cx, |assembly, cx| {
-                    assembly.run_command_id(id, context, window, cx)
-                });
-            })
-            .titles(Some((title.english, title.korean)))
-            .available_when(move |context, cx| {
-                availability(id, context, &check_models, &check_fixed, &check_parts, cx)
-            }),
-        )?;
+        let command = Command::new(id, title.korean, move |context, window, cx| {
+            // `Err` only when the assembly is gone: the app is ending.
+            let _ = run_assembly.update(cx, |assembly, cx| {
+                assembly.run_command_id(id, context, window, cx)
+            });
+        })
+        .titles(Some((title.english, title.korean)))
+        .available_when(move |context, cx| {
+            availability(id, context, &check_models, &check_fixed, &check_parts, cx)
+        });
+        // The palette's row shows the key the editor gives the command (FR-UXA-27).
+        let command = match editor_key(id) {
+            Some(key) => command.key(key),
+            None => command,
+        };
+        registry.add_command(command)?;
     }
     for (label, id) in MENU {
         let menu_assembly = assembly.clone();
         let (english, korean) = (label.english, label.korean);
-        registry.add_translated_menu(english, korean, move |window, cx| {
+        // The entry is disabled with its command's reason while it cannot run (FR-UXA-18).
+        registry.add_command_menu(english, korean, id, move |window, cx| {
             // `Err` only when the assembly is gone: the app is ending.
             let _ = menu_assembly.update(cx, |assembly, cx| {
                 assembly.run_menu(english, korean, id, window, cx)
@@ -584,6 +606,137 @@ pub(super) fn registry(
         })?;
     }
     Ok(registry)
+}
+
+/// Whether a command of `COMMANDS_WAVE2` can run now, and why not; `None` for another id.
+fn wave2_availability(
+    id: &str,
+    tab_kind: Option<TabViews>,
+    models: &Models,
+    fixed: &Fixed,
+    parts: &WindowParts,
+    cx: &App,
+) -> Option<Availability> {
+    let reason = |phrase: hbs_ui::UiPhrase| {
+        Availability::Unavailable(
+            OneLine::bilingual(phrase.english, phrase.korean)
+                .unwrap_or_else(|| fixed.pending.clone()),
+        )
+    };
+    let answer = match id {
+        crate::COMMAND_OPEN_RECENT => {
+            if parts.recent.get() == 0 {
+                Availability::Unavailable(fixed.no_recent.clone())
+            } else {
+                Availability::Available
+            }
+        }
+        crate::COMMAND_SHOW_EXPLORER | crate::COMMAND_SHOW_BENCH | crate::COMMAND_SHOW_RESULTS => {
+            Availability::Available
+        }
+        // These panels follow the analysis; without it they are not registered (49.22).
+        crate::COMMAND_SHOW_OUTLINE | crate::COMMAND_SHOW_COMMAND | crate::COMMAND_SHOW_RUN => {
+            if models.analysis().is_some() {
+                Availability::Available
+            } else {
+                Availability::Unavailable(fixed.no_packs.clone())
+            }
+        }
+        crate::COMMAND_PICK_BENCH => match super::selection::choice_reason(models, cx) {
+            Some(phrase) => reason(phrase),
+            None => match &*models.project.read(cx).state() {
+                ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
+                ProjectState::Failed { .. } => Availability::Unavailable(fixed.unreadable.clone()),
+                ProjectState::Scanning { .. } | ProjectState::Ready(_) => Availability::Available,
+            },
+        },
+        crate::COMMAND_PICK_TARGET => match super::selection::choice_reason(models, cx) {
+            Some(phrase) => reason(phrase),
+            None => Availability::Available,
+        },
+        crate::COMMAND_FORMAT_DOCUMENT => match tab_kind {
+            Some(TabViews::Script) => Availability::Available,
+            Some(_) => Availability::Unavailable(fixed.no_such_view.clone()),
+            None => Availability::Unavailable(fixed.no_document_tab.clone()),
+        },
+        crate::COMMAND_CONVERSATION_ATTACH => match models.assist.read(cx).conversation().phase {
+            hbs_assist::Phase::Ready(_) | hbs_assist::Phase::Prompt(_) => Availability::Available,
+            _ => Availability::Unavailable(fixed.no_session.clone()),
+        },
+        crate::COMMAND_CONVERSATION_CLOSE => match models.assist.read(cx).conversation().phase {
+            hbs_assist::Phase::Closed | hbs_assist::Phase::Unavailable(_) => {
+                Availability::Unavailable(fixed.no_session.clone())
+            }
+            hbs_assist::Phase::Closing => Availability::Unavailable(fixed.closing_session.clone()),
+            _ => Availability::Available,
+        },
+        _ => {
+            let action = super::commands::bench_action_of(id)?;
+            let bench = &models.station.read(cx).snapshot().bench;
+            match bench_reason(action, bench) {
+                Some(phrase) => reason(phrase),
+                None => Availability::Available,
+            }
+        }
+    };
+    Some(answer)
+}
+
+/// Why the bench panel's `action` cannot run in `bench`'s state, in both languages; `None`
+/// while it can (`BenchAction::enabled`). The palette's row names the reason the panel's
+/// disabled button stands for (FR-GAP-17).
+pub(super) fn bench_reason(
+    action: hbs_view_bench::BenchAction,
+    bench: &hbs_station::BenchSnapshot,
+) -> Option<hbs_ui::UiPhrase> {
+    use hbs_view_bench::BenchAction as A;
+    if action.enabled(bench) {
+        return None;
+    }
+    if action == A::MakeSafe {
+        let english = bench.safety_request_unavailable_in(|english, _| english)?;
+        let korean = bench.safety_request_unavailable_in(|_, korean| korean)?;
+        return Some(hbs_ui::UiPhrase::new(english, korean));
+    }
+    let needs_none = matches!(action, A::Setup | A::Preflight | A::Connect | A::Discover);
+    Some(if bench.pending.is_some() {
+        hbs_ui::UiPhrase::new("Waiting for a bench reply", "벤치 요청의 응답을 기다리는 중")
+    } else if bench.stale || bench.selection_changed {
+        hbs_ui::UiPhrase::new(
+            "The current bench state is unknown",
+            "현재 벤치 상태를 확인할 수 없음",
+        )
+    } else if needs_none && bench.connection.is_some() {
+        hbs_ui::UiPhrase::new("A bench is connected", "벤치가 연결되어 있음")
+    } else if !needs_none && bench.connection.is_none() {
+        hbs_ui::UiPhrase::new("Disconnected", "연결 안 됨")
+    } else {
+        hbs_ui::UiPhrase::new(
+            "Not possible in the current bench state",
+            "현재 벤치 상태에서는 할 수 없음",
+        )
+    })
+}
+
+/// The key of the editor's tables (`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`) that does what the
+/// editor command `id` does; `None` for a command the editor has no key for. Read from the
+/// tables, so the palette shows the key the editor takes.
+fn editor_key(id: &str) -> Option<&'static str> {
+    use hbs_ui::editor::{EDITOR_KEYMAP, EditorAction, LANGUAGE_KEYMAP};
+    let action = match id {
+        COMMAND_EDITOR_FIND => EditorAction::OpenFind,
+        COMMAND_EDITOR_REPLACE => EditorAction::OpenReplace,
+        COMMAND_EDITOR_COMPLETIONS => EditorAction::ShowCompletions,
+        COMMAND_EDITOR_QUICK_FIX => EditorAction::ShowQuickFixes,
+        COMMAND_EDITOR_NEXT_DIAGNOSTIC => EditorAction::NextDiagnostic,
+        COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => EditorAction::PreviousDiagnostic,
+        _ => return None,
+    };
+    EDITOR_KEYMAP
+        .iter()
+        .chain(LANGUAGE_KEYMAP.iter())
+        .find(|(_, bound)| *bound == action)
+        .map(|(key, _)| *key)
 }
 
 /// Whether the command `id` can run now, and why not (49.11, `ux.md` 2.1.2). The check runs in
@@ -609,7 +762,9 @@ fn availability(
     }
     let readonly = context.active_subview.as_ref() == Some(&fixed.format_id)
         || tab_kind == Some(TabViews::Csv);
+    // `보기: 원문` is the way back from a read-only view (FR-UXA-17).
     if readonly
+        && id != crate::COMMAND_VIEW_SOURCE
         && (id == super::author::COMMAND
             || id.starts_with("hbstudio.editor.")
             || id == crate::COMMAND_VIEW_STEPS
@@ -632,6 +787,9 @@ fn availability(
         return Availability::Available;
     }
     if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {
+        return available;
+    }
+    if let Some(available) = wave2_availability(id, tab_kind, models, fixed, parts, cx) {
         return available;
     }
     if crate::COMMANDS_STAGE4

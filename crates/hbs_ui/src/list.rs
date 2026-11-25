@@ -14,6 +14,7 @@ use gpui::{
 use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
 
 type RowRenderer = dyn Fn(usize, UiStyle, &mut Window, &mut App) -> AnyElement;
+type RowText = dyn Fn(usize, &App) -> Option<SharedString>;
 
 /// A selection made by a pointer, keyboard, or `select` call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,6 +67,8 @@ pub struct VirtualList {
     scroll: UniformListScrollHandle,
     scrollbar: Option<Scrollbar>,
     renderer: Rc<RowRenderer>,
+    /// The text Ctrl+C copies for a row; `None` when the owner gives none (FR-UXB-13).
+    copy: Option<Rc<RowText>>,
     frame: Rc<RefCell<ListFrame>>,
 }
 
@@ -104,8 +107,16 @@ impl VirtualList {
             scroll: UniformListScrollHandle::new(),
             scrollbar: None,
             renderer: Rc::new(renderer),
+            copy: None,
             frame: Rc::new(RefCell::new(ListFrame::default())),
         }
+    }
+
+    /// Gives the text Ctrl+C puts on the clipboard for the selected row (FR-UXB-13). The owner
+    /// draws the rows, so it says what a row's text is; a row it answers `None` for copies
+    /// nothing. Without it the list takes no Ctrl+C.
+    pub fn set_copy_text(&mut self, text: impl Fn(usize, &App) -> Option<SharedString> + 'static) {
+        self.copy = Some(Rc::new(text));
     }
 
     pub fn count(&self) -> usize {
@@ -181,6 +192,17 @@ impl VirtualList {
 
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let modifiers = event.keystroke.modifiers;
+        if modifiers.control
+            && !(modifiers.alt || modifiers.platform || modifiers.function || modifiers.shift)
+            && event.keystroke.key == "c"
+            && let Some(copy) = self.copy.clone()
+        {
+            if let Some(text) = self.selected.and_then(|index| copy(index, cx)) {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+                cx.stop_propagation();
+            }
+            return;
+        }
         if modifiers.control
             || modifiers.alt
             || modifiers.platform
@@ -392,6 +414,29 @@ mod tests {
                 "row bottom: {row:?}; viewport: {viewport:?}"
             );
         });
+    }
+
+    /// FR-UXB-13: catches a list whose selected row cannot be copied. With the owner's text,
+    /// Ctrl+C copies the selected row's; without a selection nothing is copied. Before FX-UI1b
+    /// the list took no Ctrl+C.
+    #[gpui::test]
+    fn ctrl_c_copies_the_text_the_owner_gives_for_the_selected_row(cx: &mut TestAppContext) {
+        let (view, cx) = add_list(3, cx);
+        view.update(cx, |list, _| {
+            list.set_copy_text(|index, _| Some(format!("항목 Item {index}").into()))
+        });
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("전".into()));
+        cx.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some("전".into())
+        );
+        view.update(cx, |list, cx| list.select(2, cx).expect("valid row"));
+        cx.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some("항목 Item 2".into())
+        );
     }
 
     #[gpui::test]

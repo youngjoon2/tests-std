@@ -14,33 +14,43 @@ pub(super) struct WiringChange {
     session: Option<u64>,
     revision: Option<u64>,
 }
+/// Why the DUT profile, the bench file and the target cannot be chosen now, in both
+/// languages; `None` while they can. The status bar's buttons and the palette's commands give
+/// the same reason (FR-GAP-17).
+pub(super) fn choice_reason(models: &super::Models, cx: &App) -> Option<hbs_ui::UiPhrase> {
+    let station = models.station.read(cx).snapshot();
+    if models
+        .runs
+        .read(cx)
+        .snapshot()
+        .current
+        .as_ref()
+        .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+    {
+        let running = hbs_schema::language::StatusWord::Running;
+        Some(hbs_ui::UiPhrase::new(
+            running.label_with(hbs_ui::UiLanguage::English.labels()),
+            running.label_with(hbs_ui::UiLanguage::Korean.labels()),
+        ))
+    } else if station.bench.stale {
+        Some(hbs_ui::UiPhrase::new(
+            "The current bench state is unknown",
+            "현재 벤치 상태를 확인할 수 없음",
+        ))
+    } else if station.bench.pending.is_some() {
+        Some(hbs_ui::UiPhrase::new(
+            "Waiting for a bench reply",
+            "벤치 요청의 응답을 기다리는 중",
+        ))
+    } else {
+        None
+    }
+}
+
 impl Assembly {
     fn choice_unavailable(&self, cx: &App) -> Option<&'static str> {
         let lang = self.parts.look().language;
-        let station = self.models.station.read(cx).snapshot();
-        if self
-            .models
-            .runs
-            .read(cx)
-            .snapshot()
-            .current
-            .as_ref()
-            .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
-        {
-            Some(hbs_schema::language::StatusWord::Running.label_with(lang.labels()))
-        } else if station.bench.stale {
-            Some(lang.label(
-                "The current bench state is unknown",
-                "현재 벤치 상태를 확인할 수 없음",
-            ))
-        } else if station.bench.pending.is_some() {
-            Some(lang.label(
-                "Waiting for a bench reply",
-                "벤치 요청의 응답을 기다리는 중",
-            ))
-        } else {
-            None
-        }
+        choice_reason(&self.models, cx).map(|reason| reason.text(lang))
     }
     pub(super) fn refresh_choices(&self, cx: &mut Context<Self>) {
         let lang = self.parts.look().language;
@@ -147,12 +157,15 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         if self.choice_unavailable(cx).is_some() {
-            self.notice(
+            // In both languages, so the notice follows the window's (FR-UXA-25).
+            self.translated_notice(
                 NoticeLevel::Warning,
-                self.parts.look().language.label(
-                    "Wiring cannot change in the current state",
-                    "현재 상태에서 배선을 바꿀 수 없음",
-                ),
+                |lang| {
+                    lang.label(
+                        "Wiring cannot change in the current state",
+                        "현재 상태에서 배선을 바꿀 수 없음",
+                    )
+                },
                 cx,
             );
             return;
@@ -258,12 +271,14 @@ impl Assembly {
                         .connection
                         .is_some()
                 {
-                    self.notice(
+                    self.translated_notice(
                         NoticeLevel::Warning,
-                        self.parts.look().language.label(
-                            "Close the bench connection before simulation",
-                            "시뮬레이션 전에 벤치 연결을 닫아야 함",
-                        ),
+                        |lang| {
+                            lang.label(
+                                "Close the bench connection before simulation",
+                                "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                            )
+                        },
                         cx,
                     );
                     return true;

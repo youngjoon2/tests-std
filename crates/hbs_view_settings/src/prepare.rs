@@ -199,15 +199,25 @@ pub(crate) fn field_refusal(error: &SettingsError) -> FieldRefusal {
     }
 }
 
-/// Whether an item is shown for `query` (49.8): its label or its note matches by the kit's
-/// `match_label`.
+/// Whether an item is shown for `query` (49.8): its label or its note in either language
+/// matches by the kit's `match_label`, so a reader who searches in the other language than the
+/// window's finds the item too (FR-UXA-51). `language` is the window's.
 pub(crate) fn matches_query(
     query: &str,
     item: &SettingsItem,
     language: hbs_ui::UiLanguage,
 ) -> bool {
-    match_label(query, item.label_in(language)).is_some()
-        || match_label(query, item.note_in(language)).is_some()
+    [language, other_language(language)].into_iter().any(|lang| {
+        match_label(query, item.label_in(lang)).is_some()
+            || match_label(query, item.note_in(lang)).is_some()
+    })
+}
+
+fn other_language(language: hbs_ui::UiLanguage) -> hbs_ui::UiLanguage {
+    match language {
+        hbs_ui::UiLanguage::English => hbs_ui::UiLanguage::Korean,
+        hbs_ui::UiLanguage::Korean => hbs_ui::UiLanguage::English,
+    }
 }
 
 /// The indices into `SETTINGS_ITEMS` of the items the right column shows, in its order: those
@@ -433,5 +443,30 @@ pub(crate) fn item_frame(
         disabled,
         buttons,
         lines,
+    }
+}
+
+#[cfg(test)]
+mod search_language_tests {
+    use super::*;
+    use crate::items::SETTINGS_ITEMS;
+    use hbs_ui::UiLanguage::{English, Korean};
+    use hbs_workspace::SettingKey;
+
+    fn keys(query: &str, language: hbs_ui::UiLanguage) -> Vec<SettingKey> {
+        visible_items(SettingsCategory::Appearance, query, language)
+            .into_iter()
+            .map(|index| SETTINGS_ITEMS[index].key)
+            .collect()
+    }
+
+    /// FR-UXA-51: catches a search that matches the window's language only. In an English
+    /// window `언어` finds the language item, and in a Korean window `Language` does. Before
+    /// FX-UI1b each query found nothing in the other language's window.
+    #[test]
+    fn a_query_in_either_language_finds_the_item() {
+        assert_eq!(keys("언어", English), [SettingKey::Language]);
+        assert_eq!(keys("Language", Korean), [SettingKey::Language]);
+        assert_eq!(keys("언어", Korean), [SettingKey::Language]);
     }
 }

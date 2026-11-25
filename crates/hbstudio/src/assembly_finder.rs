@@ -323,6 +323,63 @@ impl Assembly {
         }
     }
 
+    /// `프로젝트: 최근 폴더 열기` (FR-UXA-36, FR-GAP-16): a finder over the recent folders,
+    /// the latest first; each row is the folder's name with its whole path.
+    pub(super) fn open_recent_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let items: Arc<[FinderItem]> = self
+            .recent_folders
+            .iter()
+            .enumerate()
+            .filter_map(|(index, folder)| {
+                let label = line_of(&super::name_of(folder))?;
+                Some(FinderItem {
+                    id: index.to_string().into(),
+                    label,
+                    detail: line_of(&folder.display().to_string()),
+                })
+            })
+            .collect();
+        let fixed = Rc::clone(&self.fixed);
+        let spec = FinderSpec {
+            id: fixed.recent_finder.clone(),
+            placeholder: fixed.recent_placeholder.clone(),
+            empty: fixed.recent_empty.clone(),
+            items,
+            pending: false,
+            incomplete: None,
+        };
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        if let Err(error) = shell.update(cx, |shell, cx| shell.open_finder(spec, window, cx)) {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    command_failed_text(
+                        command_title_in(crate::COMMAND_OPEN_RECENT, lang),
+                        &error.text_in(lang),
+                    )
+                },
+                cx,
+            );
+        }
+    }
+
+    /// Opens the recent folder at `index` of the list the finder or the welcome page showed;
+    /// the project's refusal is a notice, as the system path window's choice is.
+    pub(super) fn open_recent(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(folder) = self.recent_folders.get(index).cloned() else {
+            return;
+        };
+        if let Err(error) = self.open_folder(&folder, cx) {
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| crate::text::folder_refused_text_in(lang, &folder, &error),
+                cx,
+            );
+        }
+    }
+
     /// The finder's answer (49.12): a chosen file goes to its start through the navigator,
     /// so an open file's tab becomes active (49.4 item 2).
     pub(super) fn finder_event(&mut self, event: &FinderEvent, cx: &mut Context<Self>) {
@@ -330,6 +387,12 @@ impl Assembly {
             FinderEvent::Confirmed { finder, item } => (finder, Some(item)),
             FinderEvent::Dismissed { finder } => (finder, None),
         };
+        if *finder == self.fixed.recent_finder {
+            if let Some(index) = item.and_then(|item| item.parse::<usize>().ok()) {
+                self.open_recent(index, cx);
+            }
+            return;
+        }
         let kind = if *finder == self.fixed.finder {
             FinderKind::File
         } else if *finder == self.fixed.bench_finder {

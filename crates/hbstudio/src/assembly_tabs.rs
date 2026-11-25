@@ -260,11 +260,15 @@ impl Assembly {
         if let Some(open) = self.tabs.get(&id) {
             let (tab, view) = (open.tab.clone(), open.view.clone());
             let source_id = self.fixed.view_ids[0].clone();
+            // A place in the text is shown in the source (a problem's or an outline row's,
+            // FR-UXA-16); the start of a document already open is no place: its tab comes
+            // forward with the caret where it was (FR-UXA-47).
+            let place = !matches!(target, NavTarget::Start);
             let shown = self.in_main_window(cx, |shell, window, cx| {
                 shell
                     .update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
                     .map_err(ShowFailed::Tab)?;
-                if source
+                if (source || place)
                     && shell
                         .read(cx)
                         .subview(&tab)
@@ -273,6 +277,9 @@ impl Assembly {
                     shell
                         .update(cx, |s, cx| s.set_subview(&tab, &source_id, window, cx))
                         .map_err(ShowFailed::Tab)?;
+                }
+                if !place {
+                    return Ok(());
                 }
                 view.update(cx, |view, cx| view.reveal(target, window, cx))
                     .map_err(ShowFailed::View)
@@ -523,6 +530,26 @@ impl Assembly {
             Some(Ok((revealed, steps, diagram))) => {
                 if let Some(kind) = kind {
                     self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
+                }
+                // A name like `TC.CSV` opens as a plain document: say why it is no test
+                // file (FR-UXA-48).
+                if let Some(found) = hbs_workspace::scenario_file::letter_case_suffix(&snapshot.path)
+                {
+                    let path = snapshot.path.clone();
+                    self.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| {
+                            format!(
+                                "{}: {}",
+                                path.display(),
+                                hbs_workspace::scenario_file::FileError::LetterCase {
+                                    found: found.clone()
+                                }
+                                .message(crate::text::model_language(lang))
+                            )
+                        },
+                        cx,
+                    );
                 }
                 let mut subscriptions = vec![
                     notices,
