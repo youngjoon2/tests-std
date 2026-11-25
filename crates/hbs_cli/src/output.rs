@@ -41,10 +41,11 @@ fn verdict(verdict: Verdict) -> String {
 // The reason enums are `#[non_exhaustive]`: a later contract that adds a reason adds its word
 // here with it. Every reason this build reads from a record is one of the arms (`hbs_record`
 // reads only the spellings of this build; `stopped` of a not-evaluated line came with record
-// version 2, FX-ENG2 and FX-ENG4), and so is every skip reason of a plan this build's `hbs_plan`
-// builds (`hbs check`), so the last arm is a broken invariant (ER-5). The reasons of an unrun
-// test are shown otherwise ([`not_run_word_in`]): a spelling this build has no word for keeps
-// its spelling, marked unknown (FR judgment 96 on the FX-ENG2 request 1).
+// version 2, FX-ENG2 and FX-ENG4, and the other ends with version 3, FX-ENG5, each with the word
+// of its end), and so is every skip reason of a plan this build's `hbs_plan` builds (`hbs
+// check`), so the last arm is a broken invariant (ER-5). The reasons of an unrun test are shown
+// otherwise ([`not_run_word_in`]): a spelling this build has no word for keeps its spelling,
+// marked unknown (FR judgment 96 on the FX-ENG2 request 1).
 
 fn inconclusive(reason: InconclusiveReason) -> &'static str {
     match reason {
@@ -67,16 +68,20 @@ fn inconclusive(reason: InconclusiveReason) -> &'static str {
 }
 
 fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
+    not_evaluated_in(crate::presentation::language(), reason)
+}
+
+/// The word of why a judging line was not evaluated, in `lang` (7.2): the failure or the error
+/// before it, or the end of the run that cut it with that end's word (7.6): a person's stop
+/// (FX-ENG2: 미평가(정지)), and every other end (FX-ENG5: 미평가(안전 상태로), ...).
+pub(crate) fn not_evaluated_in(lang: Language, reason: NotEvaluatedReason) -> &'static str {
     match reason {
-        NotEvaluatedReason::EarlierFailure => {
-            crate::presentation::label("Previous failure", "앞의 실패")
-        }
-        NotEvaluatedReason::EarlierError => {
-            crate::presentation::label("Previous error", "앞의 오류")
-        }
-        // A line a person's stop cut (FX-ENG2): the word of the stop (FX-STOP), 미평가(정지).
-        NotEvaluatedReason::Stopped => crate::presentation::label("Stop", "정지"),
-        other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
+        NotEvaluatedReason::EarlierFailure => lang.label("Previous failure", "앞의 실패"),
+        NotEvaluatedReason::EarlierError => lang.label("Previous error", "앞의 오류"),
+        other => match NotRunReason::of_cut_line(other).and_then(|end| end_word_in(lang, end)) {
+            Some(word) => word,
+            None => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
+        },
     }
 }
 
@@ -106,7 +111,21 @@ fn stop_word(kind: StopKind) -> &'static str {
 /// A reason this build has no word for is shown as unknown with its spelling (ux 3), not
 /// dropped: the table grows with the record's.
 pub(crate) fn not_run_word_in(lang: Language, reason: NotRunReason) -> String {
-    let word = match reason {
+    match end_word_in(lang, reason) {
+        Some(word) => word.to_owned(),
+        None => format!(
+            "{} {}",
+            StatusWord::ValueUnknownToThisVersion.text(lang),
+            reason.as_str()
+        ),
+    }
+}
+
+/// The word of an end of the run, in `lang` (7.6): the reason of a test it left unrun, of a test
+/// it cut, of a judging line it cut, and the name of its own line. `None` for a reason this build
+/// has no word for.
+fn end_word_in(lang: Language, reason: NotRunReason) -> Option<&'static str> {
+    Some(match reason {
         NotRunReason::Stopped => lang.label("Stop", "정지"),
         NotRunReason::SafetyRequested => lang.label("Make safe", "안전 상태로"),
         NotRunReason::ControlLost => lang.label("Control lost", "제어 상실"),
@@ -119,15 +138,8 @@ pub(crate) fn not_run_word_in(lang: Language, reason: NotRunReason) -> String {
         NotRunReason::Suspended => lang.label("Suspend", "절전"),
         NotRunReason::IdentityMismatch => lang.label("Identity mismatch", "신원 불일치"),
         NotRunReason::RunError => lang.label("Run error", "실행 오류"),
-        other => {
-            return format!(
-                "{} {}",
-                StatusWord::ValueUnknownToThisVersion.text(lang),
-                other.as_str()
-            );
-        }
-    };
-    word.to_owned()
+        _ => return None,
+    })
 }
 
 fn not_run_word(reason: NotRunReason) -> String {
@@ -884,6 +896,69 @@ mod tests {
         for (reason, english, korean) in words {
             assert_eq!(super::not_run_word_in(Language::English, reason), english);
             assert_eq!(super::not_run_word_in(Language::Korean, reason), korean);
+        }
+    }
+
+    /// FX-ENG5 (FR judgment 96 on the FX-END request 3b): a judging line an end of the run cut is
+    /// 미평가 with the word of that end, in both languages, the same word as the end's unrun
+    /// test; and the line of a test whose verdict is one says it. Slips: a reason without a word
+    /// (the console panics on a record of version 3), another word than the end's, one language.
+    #[test]
+    fn every_end_has_its_word_for_the_lines_it_cut() {
+        use hbs_record::NotRunReason as End;
+        use hbs_schema::language::Language;
+        let words = [
+            (NotEvaluatedReason::Stopped, "Stop", "정지"),
+            (
+                NotEvaluatedReason::SafetyRequested,
+                "Make safe",
+                "안전 상태로",
+            ),
+            (NotEvaluatedReason::ControlLost, "Control lost", "제어 상실"),
+            (NotEvaluatedReason::PortLost, "Port lost", "포트 상실"),
+            (
+                NotEvaluatedReason::IdleExpired,
+                "Idle limit expired",
+                "유휴 한계 만료",
+            ),
+            (
+                NotEvaluatedReason::PauseExpired,
+                "Pause limit expired",
+                "일시 정지 한계 만료",
+            ),
+            (
+                NotEvaluatedReason::SafePlanUnstored,
+                "Safe plan not stored",
+                "안전 계획 저장 안 됨",
+            ),
+            (NotEvaluatedReason::Suspended, "Suspend", "절전"),
+            (
+                NotEvaluatedReason::IdentityMismatch,
+                "Identity mismatch",
+                "신원 불일치",
+            ),
+            (NotEvaluatedReason::RunError, "Run error", "실행 오류"),
+        ];
+        crate::presentation::korean_transcript();
+        for (reason, english, korean) in words {
+            assert_eq!(super::not_evaluated_in(Language::English, reason), english);
+            assert_eq!(super::not_evaluated_in(Language::Korean, reason), korean);
+            let end = End::of_cut_line(reason).unwrap();
+            assert_eq!(super::not_run_word_in(Language::Korean, end), korean);
+            let shown = result_lines(
+                &result(
+                    Source::Simulated,
+                    vec![test(Verdict::NotEvaluated(reason), false, false)],
+                    vec![],
+                ),
+                true,
+                &[],
+                Path::new("f"),
+            );
+            assert_eq!(
+                shown[0],
+                format!("[시뮬레이션 실행] 미평가({korean}): 전원 켜기")
+            );
         }
     }
 

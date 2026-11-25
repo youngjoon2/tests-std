@@ -3,7 +3,7 @@
 
 use crate::LineValue;
 use crate::spelling::spellings;
-use hbs_schema::{ClockName, Detail, Digest, Name, Nanos, StepRef};
+use hbs_schema::{ClockName, Detail, Digest, Name, Nanos, NotEvaluatedReason, StepRef};
 
 /// Includes header and tail. A finite ceiling also bounds a streaming fold's result.
 pub const MAX_RECORD_LINES: u64 = 1_000_000;
@@ -327,6 +327,44 @@ impl NotRunReason {
             NotRunReason::Stopped | NotRunReason::ControlLost | NotRunReason::PortLost
         )
     }
+
+    /// The reason a judging line this end cut is not evaluated for, when nothing failed before
+    /// it (FR judgment 96 on the FX-END request 3b, FX-ENG5): the end itself, with the same
+    /// spelling. A person's stop is `stopped` (record version 2, FX-ENG2); every other end is of
+    /// record version 3.
+    pub fn cut_line(&self) -> NotEvaluatedReason {
+        match self {
+            NotRunReason::Stopped => NotEvaluatedReason::Stopped,
+            NotRunReason::SafetyRequested => NotEvaluatedReason::SafetyRequested,
+            NotRunReason::ControlLost => NotEvaluatedReason::ControlLost,
+            NotRunReason::PortLost => NotEvaluatedReason::PortLost,
+            NotRunReason::IdleExpired => NotEvaluatedReason::IdleExpired,
+            NotRunReason::PauseExpired => NotEvaluatedReason::PauseExpired,
+            NotRunReason::SafePlanUnstored => NotEvaluatedReason::SafePlanUnstored,
+            NotRunReason::Suspended => NotEvaluatedReason::Suspended,
+            NotRunReason::IdentityMismatch => NotEvaluatedReason::IdentityMismatch,
+            NotRunReason::RunError => NotEvaluatedReason::RunError,
+        }
+    }
+
+    /// The end whose cut a not-evaluated line says ([`NotRunReason::cut_line`] backwards).
+    /// `None` for a line a failure or an error before it stopped.
+    pub fn of_cut_line(reason: NotEvaluatedReason) -> Option<NotRunReason> {
+        match reason {
+            NotEvaluatedReason::Stopped => Some(NotRunReason::Stopped),
+            NotEvaluatedReason::SafetyRequested => Some(NotRunReason::SafetyRequested),
+            NotEvaluatedReason::ControlLost => Some(NotRunReason::ControlLost),
+            NotEvaluatedReason::PortLost => Some(NotRunReason::PortLost),
+            NotEvaluatedReason::IdleExpired => Some(NotRunReason::IdleExpired),
+            NotEvaluatedReason::PauseExpired => Some(NotRunReason::PauseExpired),
+            NotEvaluatedReason::SafePlanUnstored => Some(NotRunReason::SafePlanUnstored),
+            NotEvaluatedReason::Suspended => Some(NotRunReason::Suspended),
+            NotEvaluatedReason::IdentityMismatch => Some(NotRunReason::IdentityMismatch),
+            NotEvaluatedReason::RunError => Some(NotRunReason::RunError),
+            // A failure or an error before the line (and no reason this build does not read).
+            _ => None,
+        }
+    }
 }
 
 /// Record version 3 (FX-END, FR judgment 96 on the FX-ENG4 request 1): the end of the run that
@@ -334,8 +372,10 @@ impl NotRunReason {
 /// limit, a suspend, an unstored safe plan, an identity mismatch, an error that ended the run),
 /// as the engine accepted it. The same shape as a person's stop ([`StopEvent`]): `step` is where
 /// the run was then (the node of a setup, a body or a teardown, or the test while its watches
-/// are being armed), absent outside them; the time is the engine's on the record's clock. One
-/// line, for the run's first end; the tests it leaves unrun are `not_run` lines with its reason.
+/// are being armed), absent outside them; the time is the engine's on the record's clock. A line
+/// for the run's first end (the tests it leaves unrun are `not_run` lines with its reason), and
+/// one for each later end that skipped what was left of the run (FX-ENG5: a "make safe" during
+/// the cleanup of a person's first stop); each end once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunEndEvent {
     pub reason: NotRunReason,

@@ -292,6 +292,21 @@ pub mod record {
 
 `tools/policy/wire-fields.txt`에 줄 종류 `run_end`를 더했다. 멤버 이름(`reason`, `step`, `at`, `clock`)은 이미 `wire-keys.txt`의 일반 이름이다. 손 기준 기록 `fixtures/s7/ends/make-safe.run.jsonl`은 줄마다 읽고 같은 바이트로 다시 쓴다. 시험: `tests/run_end_lines/`(손 바이트의 읽기와 쓰기, 이유·시각·시계가 없거나 모르는 이유의 거부, 손 기준 기록의 왕복과 접기와 보고).
 
+### 8.4 FX-ENG5: 끝이 끊은 판정 줄 (판정 96의 FX-END 요청 3a·3b)
+
+기록 판 3에서 `verdict` 줄의 `not_evaluated`의 `reason`에 끝의 철자를 더한다(`hbs_record.md` 기록 판 2 절의 「끝이 끊은 판정 줄과 뒤의 끝」). 줄의 멤버와 차례, 다른 줄의 바이트는 그대로다. 읽기와 쓰기는 지금처럼 `Verdict::from_parts`와 `Verdict::reason`이다: 철자 표가 `hbs_schema::NotEvaluatedReason`에서 넓어졌을 뿐이다. 판을 보지 않으므로 판 1·2 기록의 그 줄은 접기가 `Misplaced`로 거부한다.
+
+- **철자.** `stopped` 다음에 `safety_requested`, `control_lost`, `port_lost`, `idle_expired`, `pause_expired`, `safe_plan_unstored`, `suspended`, `identity_mismatch`, `run_error`. 8.2절 `not_run`의 철자와 같다. 다른 철자는 지금처럼 `WrongType { field: "reason" }`이다.
+- **뒤의 끝.** `run_end` 줄(8.3절)은 꼴이 그대로다. 한 기록에 이유가 다른 `run_end`가 여럿 설 수 있다(뒤의 끝).
+
+손 바이트(실제 기준, `tests/cut_lines/`):
+
+```text
+{"k":"verdict","n":24,"step":{"in":"sha256:7777…","line":12,"path":["file","test:1"]},"mode":"expect","samples":0,"verdict":"not_evaluated","reason":"safety_requested","source":"simulated"}
+```
+
+`tools/policy/wire-fields.txt`와 `wire-keys.txt`는 그대로다: 이유의 철자는 값이다. 손 기준 기록 `fixtures/s7/ends/cut-lines.run.jsonl`과 `stop-then-make-safe.run.jsonl`은 줄마다 읽고 같은 바이트로 다시 쓴다. 시험: `tests/cut_lines/`(끝마다의 손 바이트와 모르는 철자의 거부, 손 기준 기록의 왕복과 접기와 보고).
+
 ## 9. 기준 대화록 (주인: 계약 18)
 
 `fixtures/s1/transcripts/`. `.gitattributes`의 `* -text` 아래에서 바이트 그대로다. 모두 ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 손으로 썼고 제품 코드가 만든 것을 옮기지 않았다(15절).

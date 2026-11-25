@@ -147,6 +147,11 @@ spellings!(InconclusiveReason {
 });
 
 /// Why a judging line was not evaluated.
+///
+/// Besides the failure or the error before it, the reason is the end of the run that cut the
+/// line when nothing failed before it: a person's stop (record version 2), or another end
+/// (record version 3, FX-ENG5). The spelling of an end is the one of `hbs_record`'s
+/// `NotRunReason`, and its word is that end's: 미평가(안전 상태로) / Not evaluated (Make safe).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NotEvaluatedReason {
@@ -155,12 +160,39 @@ pub enum NotEvaluatedReason {
     /// A person's stop cut the line: no failure and no error came before it (record version 2,
     /// FR judgment D-1). Its word is the stop's: 미평가(정지) / Not evaluated (Stop).
     Stopped,
+    /// A person's "make safe" cut the line (record version 3, FX-ENG5).
+    SafetyRequested,
+    /// The lost control side cut the line (record version 3, FX-ENG5).
+    ControlLost,
+    /// The lost port or connection cut the line (record version 3, FX-ENG5).
+    PortLost,
+    /// The expired idle limit cut the line (record version 3, FX-ENG5).
+    IdleExpired,
+    /// The expired pause limit cut the line (record version 3, FX-ENG5).
+    PauseExpired,
+    /// A safe plan that was not stored cut the line (record version 3, FX-ENG5).
+    SafePlanUnstored,
+    /// The host's suspend cut the line (record version 3, FX-ENG5).
+    Suspended,
+    /// An identity mismatch cut the line (record version 3, FX-ENG5).
+    IdentityMismatch,
+    /// Another error that ended the run cut the line (record version 3, FX-ENG5).
+    RunError,
 }
 
 spellings!(NotEvaluatedReason {
     EarlierFailure => "earlier_failure",
     EarlierError => "earlier_error",
     Stopped => "stopped",
+    SafetyRequested => "safety_requested",
+    ControlLost => "control_lost",
+    PortLost => "port_lost",
+    IdleExpired => "idle_expired",
+    PauseExpired => "pause_expired",
+    SafePlanUnstored => "safe_plan_unstored",
+    Suspended => "suspended",
+    IdentityMismatch => "identity_mismatch",
+    RunError => "run_error",
 });
 
 /// Why a test was skipped.

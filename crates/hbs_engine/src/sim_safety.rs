@@ -81,6 +81,7 @@ impl Run {
                 "safe_plan_unstored",
                 "the simulator did not store the release plan",
             ));
+            self.emergency_end = Some(hbs_record::NotRunReason::SafePlanUnstored);
             return Ok(true);
         }
         previous.revision = previous

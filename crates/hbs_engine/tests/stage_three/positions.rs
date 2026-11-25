@@ -800,7 +800,23 @@ fn failed_setup_and_interrupted_setup_keep_distinct_evidence_for_the_same_plan()
             );
             assert_eq!(lines[0].blocked_by.as_ref().unwrap().line, 9);
         } else {
-            assert!(lines.is_empty());
+            // FX-ENG5: the control loss cut the setup, so the group's line it left unrun is not
+            // evaluated for it, at its planned place and blocked by no line (no line failed). A
+            // lost port leaves its scopes `port_lost` and writes no such line (`hbs_engine.md`
+            // 17.12.3).
+            if matches!(fault, Fault::ControlEof) {
+                let [line] = lines.as_slice() else {
+                    panic!("{lines:#?}");
+                };
+                assert_eq!(
+                    line.verdict,
+                    Verdict::NotEvaluated(hbs_schema::NotEvaluatedReason::ControlLost)
+                );
+                assert_eq!(line.step.line, 5);
+                assert!(line.blocked_by.is_none());
+            } else {
+                assert!(lines.is_empty());
+            }
             let interruption = events
                 .iter()
                 .position(|e| match (&e.body, fault) {

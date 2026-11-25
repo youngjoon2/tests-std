@@ -174,6 +174,8 @@ pub struct RunResult { pub complete: bool, pub refused: bool, pub faults: Vec<Fa
     pub ends: Vec<RunEndEvent> }                                                               // FX-END
 pub struct RunEndEvent { pub reason: NotRunReason, pub step: Option<StepRef>, pub at: Nanos, pub clock: ClockName }   // FX-END
 impl NotRunReason { pub fn has_own_line(&self) -> bool; }                                      // FX-END: stopped, control_lost, port_lost
+impl NotRunReason { pub fn cut_line(&self) -> NotEvaluatedReason;                                // FX-ENG5: 끝이 끊은 판정 줄의 이유, 같은 철자
+    pub fn of_cut_line(reason: NotEvaluatedReason) -> Option<NotRunReason>; }                    // FX-ENG5: 거꾸로. 앞의 실패·오류는 None
 pub enum ExitCode { Clean = 0, Failed = 1, Errored = 2, NothingRan = 3, Unconfirmed = 4 }       // + Copy
 pub enum FoldError { NoHeader, UnknownRecordVersion { record: u32 }, OutOfOrder { n: u64 }, AfterTail { n: u64 },
     MixedSource { n: u64 }, Misplaced { n: u64 },
@@ -1291,7 +1293,7 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 |---|---|---|
 | `run_end` | `reason`, `step`?, `at`, `clock` | `RunEndEvent`. 자기 줄이 없는 실행의 끝을 엔진이 받아들였다. 꼴은 `stop` 줄과 같다. `reason`은 `NotRunReason`의 철자이고 자기 줄이 없는 끝의 것만 선다(`NotRunReason::has_own_line`이 거짓: `safety_requested`, `idle_expired`, `pause_expired`, `safe_plan_unstored`, `suspended`, `identity_mismatch`, `run_error`). `step`은 받아들인 때의 위치다: 정지 줄과 같은 규칙(준비·본문·정리에서 걷던 노드, 또는 watch를 무장하던 테스트. 테스트 사이, watch를 닫는 중, 해제 중, 걷기 밖에는 없다). `at`은 엔진이 그 끝을 받아들인 시각, `clock`은 기록의 시계다 |
 
-엔진은 실행의 첫 끝(`not_run`의 이유가 되는 끝)에만 이 줄을 쓴다: 한 실행에 많아야 하나다. 그 끝이 자기 줄이 있는 끝(사람의 정지, 제어 상실, 포트 상실)이면 쓰지 않는다. 그 뒤의 끝은 실행의 끝을 바꾸지 않는다(`hbs_engine.md` 17.12.2절).
+엔진은 실행의 첫 끝(`not_run`의 이유가 되는 끝)에 이 줄을 쓴다. 그 끝이 자기 줄이 있는 끝(사람의 정지, 제어 상실, 포트 상실)이면 쓰지 않는다. 그 뒤의 끝은 실행의 끝을 바꾸지 않는다(`hbs_engine.md` 17.12.2절). FX-END 때는 그래서 한 실행에 많아야 하나였다. FX-ENG5부터는 남은 절차를 건너뛰게 한 뒤의 끝도 이 줄이 있고, 같은 끝은 한 번이다(아래 「끝이 끊은 판정 줄과 뒤의 끝」).
 
 **접기.**
 
@@ -1304,13 +1306,44 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 7. `RunResult::ends`가 `run_end` 줄을 기록 순서로 지닌다. 종료 코드(7절 2행): `run_end` 줄이 하나라도 있으면 2다(끊은 테스트가 없어도). 미완이나 미확인 끝 상태의 4가 먼저다.
 8. `not_run` 줄의 규칙(위 FX-ENG4 하위 절)은 그대로다. `run_end` 없이 쓴 판 3 기록(FX-END 전)도 지금처럼 접힌다.
 
-**판정 줄의 미평가 이유.** 늘리지 않았다. 자기 줄이 없는 끝이 걷기를 끊으면 엔진은 열린 범위를 `stopped_on_error`로 떠날 뿐이고 남은 판정 줄을 쓰지 않는다(정지와 달리). 그래서 그 줄들의 이유가 설 자리가 없다(`hbs_engine.md` 17.12.2절).
+**판정 줄의 미평가 이유.** FX-END 때는 늘리지 않았다. 자기 줄이 없는 끝이 걷기를 끊으면 엔진은 열린 범위를 `stopped_on_error`로 떠날 뿐이고 남은 판정 줄을 쓰지 않았다(정지와 달리). FX-ENG5가 그 줄을 그 끝의 미평가로 넓혔다(아래 하위 절).
 
 **내보내기(판 2 그대로, 아래 절).** 그 끝이 끊은 테스트의 `reason`과 JUnit `error`의 `message`는 그 끝의 철자다. `[run]`의 이유에는 `run_end`의 철자를 한 번 더한다(fault 종류 다음, 같은 철자는 한 번).
 
 **손 기준.** `fixtures/s7/ends/make-safe.run.jsonl`(손으로 씀): 1단계 `no_verdict.hbt`의 하나뿐인 테스트의 `wait`에서 "안전 상태로"가 온 시뮬레이션 실행. 그 보고는 `make-safe.csv`, `make-safe.xml`이다. 같은 기록에서 `run_end` 줄만 빼면(FX-END 전의 기록) 판정 없음과 종료 0으로 접힌다. `fixtures/s7/ends/identity-mismatch.csv`·`.xml`은 실제 `hbs.exe`와 `hbs-sim.exe`의 신원 불일치 실행의 보고다(`hbs_cli.md` 7.7절).
 
 **시험.** `tests/run_end/`(끝마다 본문을 끊음, 준비와 step, 정리의 끝, 자리 없는 끝, 첫 끝이 이유, 판 1·2와 자기 줄이 있는 이유의 자리 없음), `hbs_wire`의 `tests/run_end_lines/`(손 바이트, 없는 꼴의 거부, 손 기준 기록의 왕복·접기·보고), `hbs_engine`의 `tests/stage_three/fx_end.rs`(끝마다 마지막 테스트를 끊는 시뮬레이션·연습 실행: 줄, 접기, 종료 코드, JUnit·CSV), `tests/stage_two/guard.rs`의 `a_mismatched_identity_stops_the_run`, `hbs_cli`의 `tests/fx_end/`.
+
+### 끝이 끊은 판정 줄과 뒤의 끝 (FX-ENG5, FR 판정 96의 FX-END 요청 3a·3b)
+
+판 3의 철자 표를 넓히는 작은 계약 변경이다. `RECORD_VERSION`은 3 그대로다. 판 1·2 기록에는 아래의 새 철자가 설 자리가 없다(`Misplaced`). 엔진 쪽은 `hbs_engine.md` 17.12.3절이다.
+
+**끝이 끊은 판정 줄의 이유(3b).** `not_evaluated`의 이유에 끝의 철자를 더한다(`hbs_schema::NotEvaluatedReason`): `safety_requested`, `control_lost`, `port_lost`, `idle_expired`, `pause_expired`, `safe_plan_unstored`, `suspended`, `identity_mismatch`, `run_error`. `NotRunReason`의 철자와 같다(`NotRunReason::cut_line`, `NotRunReason::of_cut_line`). 사람의 정지가 끊은 줄의 `stopped`(판 2, FX-ENG2)와 같은 규칙이다: 실행의 끝이 준비나 본문을 끊었고 그 앞에 실패도 오류도 없었다. 새 상태 낱말이 아니라 이유의 철자다. 판정 낱말은 ux 3절의 `미평가`이고 이유의 낱말은 그 끝의 것이다(`미평가(안전 상태로)`, `hbs_cli.md` 7.8절).
+
+**접기(그 줄).**
+
+1. 그 줄은 판 3에서만 선다. 판 1·2에서는 `Misplaced`다. 판 1에도 있는 `control_lost`, `fault` `port_lost` 줄 뒤라도 그렇다.
+2. 그 끝의 줄이 이 열린 테스트나 파일 범위의 준비나 본문을 끊은 뒤에만 선다. 그 줄은 `run_end`(`step`이 준비나 본문), `control_lost`(`step`이 준비나 본문), `stop`(판 2, 위 FX-ENG2 하위 절 그대로)이다. 끝의 줄 앞, 다른 끝의 줄 뒤, 정리 문맥, `unrun`이 있는 줄, 값·증거·표본·시각이 있는 줄은 `Misplaced`다.
+   - `port_lost`는 철자만 있고 자리가 없다: `fault` `port_lost` 줄에는 위치가 없고, 엔진은 포트 상실이 끊은 줄을 쓰지 않는다(범위를 `port_lost` 흐름으로 떠난다, `hbs_engine.md` 17.12.3절). 그 꼴을 바꾸려면 1·2단계 기준 기록이 함께 움직인다(FX-ENG5 보고의 요청).
+3. 자리는 정지의 규칙 3과 같다: 들어간 범위의 줄은 제자리, 아직 들어가지 않은 범위의 줄은 가장 가까운 열린 범위에 계획 경로로. 무게가 없어 검사 수를 늘리지 않고, 준비 실패를 세우지 않는다. 제어 상실은 지금처럼 그것이 선 준비의 실패다(20.3절).
+4. 6.5절 규칙 8(아직 들어가지 않은 범위의 미평가 줄)을 정지에서 모든 끝으로 넓힌다: 끝이 준비나 본문을 끊은 범위에서는 앞선 실패나 오류의 줄(`earlier_failure`, `earlier_error`)도 계획 경로로 선다. 엔진은 끝이 오기 전에 실패나 오류가 그 부분을 멈추게 했으면 그 이유로 쓴다.
+
+**뒤의 끝(3a).** `run_end` 줄은 실행의 첫 끝에만 서지 않는다. 그 뒤에 받아들인 끝이 남은 절차를 건너뛰게 했으면(예: 사람의 첫 정지가 이어 가게 한 정리 중의 "안전 상태로") 그 끝도 `run_end` 줄이 있다. 건너뛰게 한 것이 없는 뒤의 끝(앞 끝의 안전 순서 중에 온 끝)은 줄이 없다.
+
+1. 같은 이유의 `run_end` 줄이 둘이면 둘째는 `Misplaced`다: 같은 끝은 한 번이다.
+2. 테스트의 이유(`TestResult::cut_by`)는 그 테스트의 준비나 본문을 끊은 첫 끝 그대로다. 뒤의 끝은 기록의 사실이다(`RunResult::ends`, 결과 줄 2e행).
+3. 정리에 선 뒤의 끝은 남은 정리를 건너뛴 것이다: 정리 실패이고 `cleanup_failures`에 그 끝의 철자로 남는다(위 「끝 자체를 적는 줄」의 규칙 5 그대로). 본문 판정은 그대로다.
+4. 종료 코드 규칙은 그대로다: `run_end` 줄이 있으면 2, 미완이나 미확인 끝 상태의 4가 먼저다.
+5. 내보내기(판 2 그대로): `[run]`의 이유는 `run_end` 줄마다 그 철자를 더한다(같은 철자는 한 번). 사람의 정지 뒤의 "안전 상태로"는 `stop; safety_requested`다.
+
+**판 1·2와 앞의 기준 기록.** 바이트를 바꾸지 않았고 지금처럼 접힌다: 판 1 기준 기록, FX-STOP·FX-ENG4·FX-END의 손 기준(`fixtures/s7/stop/`, `fixtures/s7/ends/`의 `port-lost`, `make-safe`)과 그 시험(`tests/stop/`, `tests/ends/`, `tests/run_end/`, `hbs_wire`의 `tests/stop_lines/`, `tests/end_lines/`, `tests/run_end_lines/`).
+
+**손 기준(새 파일).** 1단계 `s1/project/tests/pass.hbt`를 `board_a`로 도는 시뮬레이션 실행의 기록과 그 보고다. 손으로 썼다(머리와 창의 줄은 1단계 기준 기록 `fixtures/s1/runs/pass.run.jsonl`의 1~22행을 판 3 머리 아래에 옮겼다).
+
+- `fixtures/s7/ends/cut-lines.run.jsonl`, `.csv`, `.xml`: `wait`(11행) 중 "안전 상태로". `run_end` 다음에 그 끝이 끊은 12행의 `expect`가 `not_evaluated(safety_requested)`다. 접으면 `중단(안전 상태로)`, 검사 2, 종료 2.
+- `fixtures/s7/ends/stop-then-make-safe.run.jsonl`, `.csv`, `.xml`: `wait`(11행) 중 사람의 첫 정지, 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 "안전 상태로"의 `run_end`. 접으면 `중단(정지)`, 정리 실패 `safety_requested`, `RunResult::ends`에 그 끝, 종료 2. `[run]`은 `stop; safety_requested`.
+
+**시험.** `tests/cut_lines/`(끝마다 끊은 줄의 접기, 자리 없는 꼴, 판 1·2, 뒤의 끝과 같은 끝 두 번), `hbs_wire`의 `tests/cut_lines/`(손 바이트, 손 기준 기록의 왕복·접기·보고, 그 줄이 없던 기록과의 차이), `hbs_engine`의 `tests/stage_three/fx_eng5.rs`, `hbs_cli`의 `tests/fx_end/`.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

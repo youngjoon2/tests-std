@@ -158,6 +158,15 @@ fn reasons_have_their_spellings() {
         (NotEvaluatedReason::EarlierFailure, "earlier_failure"),
         (NotEvaluatedReason::EarlierError, "earlier_error"),
         (NotEvaluatedReason::Stopped, "stopped"),
+        (NotEvaluatedReason::SafetyRequested, "safety_requested"),
+        (NotEvaluatedReason::ControlLost, "control_lost"),
+        (NotEvaluatedReason::PortLost, "port_lost"),
+        (NotEvaluatedReason::IdleExpired, "idle_expired"),
+        (NotEvaluatedReason::PauseExpired, "pause_expired"),
+        (NotEvaluatedReason::SafePlanUnstored, "safe_plan_unstored"),
+        (NotEvaluatedReason::Suspended, "suspended"),
+        (NotEvaluatedReason::IdentityMismatch, "identity_mismatch"),
+        (NotEvaluatedReason::RunError, "run_error"),
     ];
     for (label, spelling) in not_evaluated {
         assert_eq!(label.as_str(), spelling);
@@ -184,7 +193,7 @@ fn reasons_have_their_spellings() {
 }
 
 /// Every verdict with its word and the spelling of its reason.
-fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 16] {
+fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 25] {
     [
         (Verdict::Pass, VerdictKind::Pass, None),
         (Verdict::Fail, VerdictKind::Fail, None),
@@ -232,6 +241,51 @@ fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 16] {
             Verdict::NotEvaluated(NotEvaluatedReason::Stopped),
             VerdictKind::NotEvaluated,
             Some("stopped"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::SafetyRequested),
+            VerdictKind::NotEvaluated,
+            Some("safety_requested"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::ControlLost),
+            VerdictKind::NotEvaluated,
+            Some("control_lost"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::PortLost),
+            VerdictKind::NotEvaluated,
+            Some("port_lost"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::IdleExpired),
+            VerdictKind::NotEvaluated,
+            Some("idle_expired"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::PauseExpired),
+            VerdictKind::NotEvaluated,
+            Some("pause_expired"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::SafePlanUnstored),
+            VerdictKind::NotEvaluated,
+            Some("safe_plan_unstored"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::Suspended),
+            VerdictKind::NotEvaluated,
+            Some("suspended"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::IdentityMismatch),
+            VerdictKind::NotEvaluated,
+            Some("identity_mismatch"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::RunError),
+            VerdictKind::NotEvaluated,
+            Some("run_error"),
         ),
         (Verdict::Error, VerdictKind::Error, None),
         (
@@ -311,13 +365,13 @@ fn a_word_that_carries_no_reason_is_no_verdict_with_one() {
 
 #[test]
 fn a_verdict_is_a_key_with_its_reason_and_a_copy_is_the_same_verdict() {
-    // Sixteen verdicts, sixteen keys: two reasons of one word are two keys, so a hash or an
-    // equality that looked at the word alone would merge them.
+    // Twenty-five verdicts, twenty-five keys: two reasons of one word are two keys, so a hash or
+    // an equality that looked at the word alone would merge them.
     let keys: HashSet<Verdict> = verdicts()
         .into_iter()
         .map(|(verdict, _, _)| verdict)
         .collect();
-    assert_eq!(keys.len(), 16);
+    assert_eq!(keys.len(), 25);
     for (verdict, _, _) in verdicts() {
         let copy = verdict;
         assert_eq!(copy, verdict);

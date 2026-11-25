@@ -227,6 +227,7 @@ impl Run {
                     self.end_pause(cx, &mut out);
                 } else {
                     self.emergency = Some(reason("control_lost", loss.as_str()));
+                    self.emergency_end = Some(hbs_record::NotRunReason::ControlLost);
                 }
             }
             SafetyInput::Suspend { now } => {
@@ -237,6 +238,7 @@ impl Run {
                 self.control
                     .end(hbs_record::NotRunReason::Suspended, self.now);
                 self.emergency = Some(reason("suspended", "host is suspending"));
+                self.emergency_end = Some(hbs_record::NotRunReason::Suspended);
             }
             SafetyInput::Invalidated {
                 now,
@@ -347,7 +349,7 @@ impl Run {
                     .clone();
                 // A queued refusal carries the notification's send time.
                 self.now = self.now.max(now);
-                self.begin_scoped_safety(cx, Some(detail), Some(&connection), &mut out)?;
+                self.begin_scoped_safety(cx, Some(detail), None, Some(&connection), &mut out)?;
             }
             SafetyInput::Wake { now } => {
                 self.session_time(now)?;
@@ -579,6 +581,7 @@ impl Run {
             self.control
                 .end(hbs_record::NotRunReason::SafePlanUnstored, self.now);
             self.emergency = Some(detail);
+            self.emergency_end = Some(hbs_record::NotRunReason::SafePlanUnstored);
         }
         Ok(())
     }
@@ -645,8 +648,10 @@ impl Run {
                 RevocationReason::IdleExpired
             };
             session.revoke(cx, now, why, out);
-            self.control.end(crate::control::expired(why), self.now);
+            let end = crate::control::expired(why);
+            self.control.end(end, self.now);
             self.emergency = Some(reason(why.as_str(), "session duration expired"));
+            self.emergency_end = Some(end);
             return Ok(());
         }
         if session.kick_at.is_some_and(|at| now >= at) {

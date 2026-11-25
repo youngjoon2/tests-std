@@ -160,6 +160,10 @@ pub(crate) struct Run {
     pub(crate) authorization: Option<crate::journal::Authorization>,
     pub(crate) journal: crate::journal::Journal,
     pub(crate) emergency: Option<Detail>,
+    /// The end of the run `emergency` is for, when the place that set it named one (FX-ENG5):
+    /// set with it and taken with it. Without one, the emergency is an error that ended the run
+    /// (`run_error`, [`crate::ladder`]'s `begin_scoped_safety`).
+    pub(crate) emergency_end: Option<hbs_record::NotRunReason>,
     pub(crate) safety: Option<crate::ladder::Safety>,
     pub(crate) record_failed: bool,
     pub(crate) control: crate::control::Control,
@@ -525,6 +529,7 @@ impl Run {
             authorization: None,
             journal: crate::journal::Journal::new(),
             emergency: None,
+            emergency_end: None,
             safety: None,
             record_failed: false,
             control: crate::control::Control::default(),
@@ -785,7 +790,8 @@ impl Run {
             }
             self.journal.advance(out)?;
             if let Some(detail) = self.emergency.take() {
-                self.begin_safety(cx, Some(detail), out)?;
+                let end = self.emergency_end.take();
+                self.begin_safety(cx, Some(detail), end, out)?;
             }
             if self.safety.is_some() {
                 return self.advance_safety(cx, out);
@@ -809,6 +815,7 @@ impl Run {
                         "safe_plan_unstored",
                         device.description.name.as_str(),
                     ));
+                    self.emergency_end = Some(hbs_record::NotRunReason::SafePlanUnstored);
                     self.control
                         .end(hbs_record::NotRunReason::SafePlanUnstored, self.now);
                     continue;
@@ -850,7 +857,7 @@ impl Run {
                     walk::Stepped::Over => {
                         self.completed_release_ends(cx, out)?;
                         if self.session.is_some() {
-                            self.begin_safety(cx, None, out)?;
+                            self.begin_safety(cx, None, None, out)?;
                             Stage::Safing(self.safing(cx))
                         } else {
                             Stage::Safing(self.safing(cx))
@@ -1081,6 +1088,7 @@ impl Run {
                     self.emergency = Some(detail.unwrap_or_else(|| {
                         crate::session::reason("safe_plan_unstored", role.as_str())
                     }));
+                    self.emergency_end = Some(hbs_record::NotRunReason::SafePlanUnstored);
                 }
             }
             _ => return Err(lost_place()),

@@ -7,7 +7,7 @@ use hbs_record::{
     ArmEvent, ArmState, EventBody, Flow, NotRunReason, PauseAction, PauseEvent, RevocationReason,
     RunEndEvent, StopEvent, StopKind,
 };
-use hbs_schema::Nanos;
+use hbs_schema::{Nanos, StepRef};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Control {
@@ -26,16 +26,40 @@ pub(crate) struct Control {
     pub(crate) ended_at: Option<Nanos>,
     /// The `run_end` line of that end was written (FX-END): it is written once.
     pub(crate) end_said: bool,
+    /// The ends accepted after the run's end, each once, with the time the engine accepted it,
+    /// till [`say_end`] weighs them (FX-ENG5).
+    later: Vec<(NotRunReason, Nanos)>,
+    /// The later ends [`say_end`] weighed: said, or found nothing left to skip. The same end is
+    /// weighed once.
+    weighed: Vec<NotRunReason>,
+    /// The end whose cut leaves the judging lines of the part the walk stands in unrun (FX-ENG5):
+    /// the run's end, or a later end that came while the walk went on (it cut what the first end
+    /// left running, a person's first stop the cleanup). `None` while the run goes on.
+    pub(crate) cutting: Option<NotRunReason>,
 }
 
 impl Control {
-    /// The run ends for `reason`, accepted at `now`, unless an earlier end came first: the tests
-    /// it leaves unrun are said unrun because of that one, and only that one has its `run_end`
-    /// line ([`say_end`]).
-    pub(crate) fn end(&mut self, reason: NotRunReason, now: Nanos) {
-        if self.unrun.is_none() {
-            self.unrun = Some(reason);
-            self.ended_at = Some(now);
+    /// The run ends for `reason`, accepted at `now`. The first end is the run's end: the tests it
+    /// leaves unrun are said unrun because of that one. A later end is kept, once, for
+    /// [`say_end`] to weigh (FX-ENG5): it has its `run_end` line when it skips what the walk had
+    /// left to do. Gives the run's end.
+    pub(crate) fn end(&mut self, reason: NotRunReason, now: Nanos) -> NotRunReason {
+        match self.unrun {
+            None => {
+                self.unrun = Some(reason);
+                self.ended_at = Some(now);
+                self.cutting = Some(reason);
+                reason
+            }
+            Some(first) => {
+                let known = first == reason
+                    || self.weighed.contains(&reason)
+                    || self.later.iter().any(|(later, _)| *later == reason);
+                if !known {
+                    self.later.push((reason, now));
+                }
+                first
+            }
         }
     }
 }
@@ -46,30 +70,51 @@ impl Control {
 /// is said at, [`crate::walk::stop_step`]; none outside the walk), the time the engine accepted
 /// it, and the record's clock. It is written before the walk leaves the scopes the end cut, so
 /// the fold finds the test it cut open.
+///
+/// Then the later ends (FR judgment 96 on the FX-END request 3a, FX-ENG5), each weighed once:
+/// one that came while the walk `goes_on` (the run's end let it go on: a person's first stop and
+/// a control loss in a cleanup run the cleanup) skips what the walk had left, so it cuts the walk
+/// ([`Control::cutting`]) and, without a line of its own, has its `run_end` line in the same
+/// shape. One that came after the walk was cut or over (the safety sequence of an earlier end
+/// under way) skips nothing and has no line.
 pub(crate) fn say_end(
     control: &mut Control,
     walk: Option<&crate::walk::Walk>,
+    goes_on: bool,
     cx: &Context,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
-    let (Some(reason), Some(at)) = (control.unrun, control.ended_at) else {
-        return Ok(());
+    let place = |walk: Option<&crate::walk::Walk>| match walk {
+        Some(walk) => crate::walk::stop_step(walk, cx),
+        None => Ok(None),
     };
-    if control.end_said || reason.has_own_line() {
-        return Ok(());
+    if let (Some(reason), Some(at)) = (control.unrun, control.ended_at)
+        && !control.end_said
+        && !reason.has_own_line()
+    {
+        control.end_said = true;
+        out.push(run_end(reason, place(walk)?, at, cx));
     }
-    let step = match walk {
-        Some(walk) => crate::walk::stop_step(walk, cx)?,
-        None => None,
-    };
-    control.end_said = true;
-    out.push(Effect::Record(EventBody::RunEnd(RunEndEvent {
+    for (reason, at) in std::mem::take(&mut control.later) {
+        control.weighed.push(reason);
+        if !goes_on {
+            continue;
+        }
+        control.cutting = Some(reason);
+        if !reason.has_own_line() {
+            out.push(run_end(reason, place(walk)?, at, cx));
+        }
+    }
+    Ok(())
+}
+
+fn run_end(reason: NotRunReason, step: Option<StepRef>, at: Nanos, cx: &Context) -> Effect {
+    Effect::Record(EventBody::RunEnd(RunEndEvent {
         reason,
         step,
         at,
         clock: cx.clock(),
-    })));
-    Ok(())
+    }))
 }
 
 /// The end of a run whose session limit expired: the pause limit or the idle limit.
@@ -105,6 +150,7 @@ impl Run {
                 self.control.pause_requested = false;
                 if self.control.stops > 1 {
                     self.emergency = Some(reason("safety_requested", "second stop"));
+                    self.emergency_end = Some(NotRunReason::Stopped);
                 }
                 // The record says the stop the engine accepted, first or second, and where it
                 // found the run (record version 2, FR judgment D-1). A stop beyond the second
@@ -134,7 +180,8 @@ impl Run {
             }
             SessionControl::Safety => {
                 self.control.end(NotRunReason::SafetyRequested, self.now);
-                self.emergency = Some(reason("safety_requested", "explicit safety request"))
+                self.emergency = Some(reason("safety_requested", "explicit safety request"));
+                self.emergency_end = Some(NotRunReason::SafetyRequested);
             }
             SessionControl::Pause => {
                 if self.control.paused || self.control.pause_requested {
@@ -262,6 +309,7 @@ impl Run {
                 why.as_str(),
                 "session duration expired before the next action",
             ));
+            self.emergency_end = Some(expired(why));
             true
         } else {
             false
@@ -311,7 +359,9 @@ impl Run {
     /// The run ends before its plan does (FR judgment D-1, widened by FX-ENG4): the walk leaves
     /// every scope it has open with `flow`, then each selected test it did not enter is a
     /// `not_run` line with the end that came first. Before the walk began (while the simulator
-    /// stores the first safe plans) that is every selected test. After the walk, nothing.
+    /// stores the first safe plans) that is every selected test. After the walk, nothing. The
+    /// judging lines of the part the walk stands in that do not run are not evaluated for the end
+    /// that cuts it (FX-ENG5, [`crate::walk::leave_all`]).
     pub(crate) fn cut_walk(
         &mut self,
         cx: &Context,
@@ -324,7 +374,15 @@ impl Run {
         let before;
         let unentered = match &self.stage {
             Stage::Walking(walk) => {
-                crate::walk::leave_all(walk, cx, flow, self.control.unrun, now, out)?;
+                crate::walk::leave_all(
+                    walk,
+                    cx,
+                    flow,
+                    self.control.unrun,
+                    self.control.cutting,
+                    now,
+                    out,
+                )?;
                 walk
             }
             Stage::SafePlans { .. } => {
@@ -339,8 +397,10 @@ impl Run {
         }
     }
 
-    /// The `run_end` line of the run's end, if it has none yet ([`say_end`]): where the walk
-    /// stands. Not before the run started (it has no record yet) and not after it finished.
+    /// The `run_end` line of the run's end, if it has none yet, and of the later ends ([`say_end`]):
+    /// where the walk stands. Not before the run started (it has no record yet) and not after it
+    /// finished. The walk goes on while it walks and no safety sequence is under way to cut it
+    /// (the session's ladder, the simulator's cut at the next boundary).
     pub(crate) fn say_end(
         &mut self,
         cx: &Context,
@@ -351,7 +411,8 @@ impl Run {
             Stage::SafePlans { .. } | Stage::Safing(_) => None,
             Stage::Unstarted | Stage::Finished => return Ok(()),
         };
-        say_end(&mut self.control, walk, cx, out)
+        let goes_on = walk.is_some() && self.safety.is_none() && !self.control.simulator_safety;
+        say_end(&mut self.control, walk, goes_on, cx, out)
     }
 
     pub(crate) fn simulator_safety(

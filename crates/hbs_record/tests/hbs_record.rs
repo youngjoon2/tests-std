@@ -14,7 +14,8 @@
 //! preflight, a safe plan that sends nothing); the lines of a person's stop of record version
 //! 2 and their fold (FX-STOP); the `not_run` line of every other end of a run and the `let`
 //! lines of a code command's output and of a copied name (FX-ENG4); the line of version 3 that says
-//! the run's end without a line of its own and its fold (FX-END).
+//! the run's end without a line of its own and its fold (FX-END); the judging lines an end cut
+//! and the line of a later end (FX-ENG5).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -26,6 +27,8 @@ compile_error!(
 
 #[cfg(feature = "fixtures")]
 mod builders;
+#[cfg(feature = "fixtures")]
+mod cut_lines;
 #[cfg(feature = "fixtures")]
 mod ends;
 #[cfg(feature = "fixtures")]

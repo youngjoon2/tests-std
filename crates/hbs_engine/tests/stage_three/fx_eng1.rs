@@ -74,9 +74,22 @@ impl Drive {
         port: impl FnOnce(Twin) -> Twin,
         opened: &mut dyn FnMut(&mut OpenedRole),
     ) -> (Drive, Input) {
+        Drive::simulated_imaged(registry, text, Vec::new(), edit, port, opened)
+    }
+
+    /// [`Drive::simulated_in`] whose plan holds these image facts (a `load` of `$dut.image.*`,
+    /// FX-ENG5).
+    pub(super) fn simulated_imaged(
+        registry: Registry,
+        text: &str,
+        images: Vec<hbs_plan::ImageFact>,
+        edit: impl FnOnce(&mut DutProfile),
+        port: impl FnOnce(Twin) -> Twin,
+        opened: &mut dyn FnMut(&mut OpenedRole),
+    ) -> (Drive, Input) {
         let mut dut = dut_ecu_a();
         edit(&mut dut);
-        let plan = runnable(&[text], &registry, &dut);
+        let plan = runnable(&[text], &registry, &dut).with_images(images);
         let port = port(Twin::new(&registry, &dut, Some(&sim_ecu_a())));
         let started = started_for(&port, &plan, &registry, &dut, opened);
         let engine = match crate::stage_two::new(plan, registry, dut) {
