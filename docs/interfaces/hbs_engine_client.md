@@ -122,3 +122,8 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 `observe`는 현재 벤치의 모니터 구독을 요청한다. 모니터 통지는 벤치 대상을 수락한 연결에서 양의 세션 번호와 순번을 가져야 한다. 소비한 순번은 `bench.monitor_credit`으로 돌려준다. `manual`은 표시한 세션·판과 유휴 폴더 또는 정지 토큰을 전하며, `manage_pack`은 검사 때 본 팩 내용과 확인 정보를 전한다. 오류와 결과는 엔진이 준 종류와 원문을 보존한다.
 
 동시 벤치 요청의 응답 순서는 보장하지 않는다. 호출자는 요청 id로 답을 대응한다. EngineEnd와 ClientError의 detail_in(Language)은 알려진 원인을 양 언어로 설명하고 엔진이 준 원문을 구별한다. 기본 언어는 없다: 한국어를 고르던 `EngineEnd::detail()`, `ClientError::detail()`, `bench_reason(raw)`를 지웠고(S7-LANG4, ACC-7.5), 화면은 `detail_in(Language)`와 `bench_reason_in(BenchLabels, raw)`에 자기 창의 언어를 준다. 띄우기와 통로의 원인(`Launch`, `Transport`)은 작업 이름과 시스템의 글 그대로라 두 언어에서 같다.
+
+## FR 수정 FX-CLI (판정 96)
+
+- `bench_reason_in`은 이 판의 엔진이 내는 철자를 모두 낱말로 보인다(FR-FNB-9): `bench_connected`(연결됨), `safety_pending`(안전화 중), `stale_session`, `inputs_changed`, `digest_mismatch`, `reconnect_required`, `wiring_missing`, `wiring_duplicate`, `wired_device_missing`, `invalid_body`, `invalid_utf8`, `bench_request_refused`, `engine_refused`, `store_busy`, `store_format`, `machine_store_failed`, `link_failed`, `driver_exit_unknown`, `driver_still_running`(`Unavailable (<이유>)` / `쓸 수 없음(<이유>)`). 표에 없는 철자만 「이 버전이 모르는 값」이다.
+- `ClientError::detail_in(lang)`은 오류 답의 `data.reason`(`hbs_wire.md`)이 있으면 그 언어의 글을 ` · Reason · <글>` / ` · 이유 · <글>`로 덧붙인다(FR-FNB-3).
