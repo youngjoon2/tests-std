@@ -468,3 +468,14 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | 3. 가드 등급이 모든 std 동사에 붙음 | 지금대로 둔다. 화면은 엔진이 실제로 다루는 등급을 보이므로 정직하다. std를 `Product`로 확인하는 설치 목록(OD-46 (a))이 생기면 사라진다. 그 한계를 설명서와 ux에 적는다 | 문서 2차 |
 | 4. 문서 | ux 1절(검토는 가운데 탭), 2.1 문제 행(뺀 파일), 3절 아이콘 표(모니터는 가드의 등급으로 경고), 설명서의 영어 `… row`, `중단(<끝>)`과 끝의 줄, 프로젝트 검사의 뺀 파일, `profile-chain-unresolved`, 모니터의 `가드 <등급>` | 문서 2차 |
 | 소유자 화면 확인에 더함 | 가운데 띠의 `검토` 탭, 보조 영역 12rem의 대화 패널, 문제 패널의 뺀 파일 줄, 결과 보기의 끝 행 길이, 모니터의 `· 가드 energize` 길이 | - |
+
+### FX-WIZ의 요청에 대한 판정 (2026-11-26)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. `hbs_view_bench`의 `hbs_catalog` 의존 | 받는다(계층이 허용한다: 뷰 → 순수). 보호 경로 `crates/hbs_view_bench/Cargo.toml`을 그 꾸러미의 `protected` 줄로 연다. 마법사의 안전 위치 칸이 고른 타입의 선언에서 고르고, 목록 밖 낱말은 역할 단계에서 거부한다 | FX-WIZ2 |
+| 2. 드라이버가 선언한 채널과 신원 필드 | 받는다. `hbs_workspace::BenchDriverFields`가 기술 파일의 `channels`와 `identify.reply`의 필드 이름을 싣고, 마법사의 끝점·채널과 기대 신원 항목이 고르는 칸이 된다 | FX-WIZ2 |
+| 3. 꺼진 단추의 이유를 한 함수로 | 받는다. `assembly_register.rs`의 `bench_reason`이 `BenchAction::unavailable`을 부른다 | FX-WIZ2 |
+| 4·5. 문서 | 설명서의 벤치 패널 단추 표, 사전 점검과 연결의 차례(이어 가기), 설정 항목 보기의 단추와 행, 마법사의 단계. `fixtures/README.md`의 `s9/bench_wizard` 행 | 문서 2차 |
+| (절차) | FX-WIZ 에이전트가 PowerShell `[IO.File]`에 상대 경로를 주어 main worktree의 `crates/hbs_view_bench/src/editor.rs` 한 줄을 고쳤다가 `git checkout --`으로 되돌렸다(FX-BENCH와 같은 사고, AGENTS 7절). 주도 세션이 main이 깨끗함을 확인했다. 앞으로 띄우는 글에 ".NET 호출의 현재 폴더는 main일 수 있으니 절대 경로만 쓴다"를 넣는다 | - |
+| 소유자 화면 확인에 더함 | 마법사의 단계 줄과 콤보박스 목록, 역할 단계의 칸 수, 벤치 쪽 단추 일곱의 감김, 신원·탐색 행의 잘림, 탐색 찾기 창, 실제 한글 입력기 | - |
