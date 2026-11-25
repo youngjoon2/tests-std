@@ -1,7 +1,9 @@
 //! The command line: `hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder>
 //! [--test <제목>]... [--tag <태그>]...` (`hbs_cli.md` sections 3 and 20.3), `hbs fmt
 //! <file.hbt>... [--check]` (section 19), and `hbs check <test.hbt>... --dut <file.dut.toml>`
-//! and `hbs plan <test.hbt> --dut <file.dut.toml>` of contract 50 (section 20.3).
+//! and `hbs plan <test.hbt> --dut <file.dut.toml>` of contract 50 (section 20.3). `run
+//! --simulated` and `check` take `--dut` more than once (judgment D-28, 20.3.1), and `hbs check
+//! --bench <file>` checks a bench file (20.5.2).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -69,6 +71,26 @@ pub struct PlanRequest {
     pub selection: Selection,
 }
 
+/// `hbs run … --simulated` or `hbs check` with `--dut` given more than once (judgment D-28,
+/// `hbs_cli.md` 20.3.1): each profile is run (or checked) on its own, one after another, in the
+/// order given. `request` is the request every profile shares, with the first `--dut` as its
+/// `dut`; the runner gives each profile its own `dut` and, for a run, its own folder
+/// (`hbs_cli.md` 20.7.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EachProfile<R> {
+    pub request: R,
+    /// Every `--dut`, in command-line order, the first included: two or more. A file given
+    /// twice stands twice.
+    pub duts: Vec<InputRef>,
+}
+
+/// What `hbs check --bench <file>` is asked to do (`hbs_cli.md` 20.5.2): the bench file, as
+/// received.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckBenchRequest {
+    pub bench: PathBuf,
+}
+
 /// What `hbs fmt` is asked to do (`hbs_cli.md` 19): the files in the order they were given,
 /// a file given twice standing twice, and whether only to check.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,9 +104,15 @@ pub struct FmtRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Run(RunRequest),
+    /// `hbs run … --simulated` with two or more `--dut` (judgment D-28).
+    RunProfiles(EachProfile<RunRequest>),
     BenchRun(BenchRunRequest),
     Fmt(FmtRequest),
     Check(CheckRequest),
+    /// `hbs check` with two or more `--dut` (judgment D-28).
+    CheckProfiles(EachProfile<CheckRequest>),
+    /// `hbs check --bench <file>` (GEN-V-13, `hbs_cli.md` 20.5.2).
+    CheckBench(CheckBenchRequest),
     Plan(PlanRequest),
     Engine,
     Export {
@@ -118,6 +146,7 @@ pub enum UsageError {
         option: &'static str,
     },
     /// An option given twice, or a second test file of `plan` (`<test.hbt>`, `hbs_cli.md` 20.3).
+    /// A second `--dut` is this only for `plan` and a bench run (20.3.1).
     Repeated {
         option: &'static str,
     },
@@ -155,6 +184,8 @@ const COMMAND: &str = "<command>";
 const TEST_FILE: &str = "<test.hbt>";
 const DUT: &str = "--dut";
 const OUT: &str = "--out";
+/// The bench file of a bench run (contract 52) and of `hbs check --bench` (20.5.2).
+const BENCH: &str = "--bench";
 const SIMULATED: &str = "--simulated";
 /// The command of `hbs_cli.md` 19.
 const FMT: &str = "fmt";
@@ -207,7 +238,8 @@ pub fn command_language(
 /// argument of `run` the missing ones are looked for in this order: the test file, `--dut`,
 /// `--simulated`, `--out`; after those of `check` and `plan`: the test file, `--dut`. A path is
 /// taken as the text it was given: nothing is normalized, unquoted or looked up. The test files
-/// of `run` and `check` stay in the order given, a file given twice standing twice.
+/// of `run` and `check` stay in the order given, a file given twice standing twice; so do the
+/// `--dut` values of `run --simulated` and `check` (judgment D-28, `hbs_cli.md` 20.3.1).
 pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     let mut rest = args.iter();
     let Some(command) = rest.next() else {
@@ -239,18 +271,41 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         return stage_args::bench_command(word, rest);
     }
     if word == CHECK {
-        let (tests, dut, selection) = checked_args(rest, Files::Many)?;
-        return Ok(Command::Check(CheckRequest {
+        // `hbs check --bench <file>` is the form whose first argument is `--bench` (20.5.2);
+        // after a test file `--bench` is no option of `check` (20.3).
+        if rest.as_slice().first().is_some_and(|first| first == BENCH) {
+            return bench_check_args(rest);
+        }
+        let (tests, duts, selection) = checked_args(rest, Files::Many)?;
+        let mut duts = duts.into_iter().map(given);
+        let Some(dut) = duts.next() else {
+            unreachable!("checked_args gives at least one --dut");
+        };
+        let request = CheckRequest {
             tests: tests.into_iter().map(given).collect(),
-            dut: given(dut),
+            dut,
             selection,
+        };
+        let more: Vec<InputRef> = duts.collect();
+        if more.is_empty() {
+            return Ok(Command::Check(request));
+        }
+        let mut each = vec![request.dut.clone()];
+        each.extend(more);
+        return Ok(Command::CheckProfiles(EachProfile {
+            request,
+            duts: each,
         }));
     }
     if word == PLAN {
-        let (tests, dut, selection) = checked_args(rest, Files::One)?;
+        let (tests, duts, selection) = checked_args(rest, Files::One)?;
         let mut tests = tests.into_iter();
         let (Some(test), None) = (tests.next(), tests.next()) else {
             unreachable!("checked_args gives plan exactly one test file");
+        };
+        let mut duts = duts.into_iter();
+        let (Some(dut), None) = (duts.next(), duts.next()) else {
+            unreachable!("checked_args gives plan exactly one --dut");
         };
         return Ok(Command::Plan(PlanRequest {
             test: given(test),
@@ -306,14 +361,16 @@ fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, Usag
     })
 }
 
-/// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` and `--out` with the
-/// value rule of 3.3 and once each; `--simulated` once; `--test` and `--tag` with the value
-/// rule and as often as given, a `--tag` value a name; stage-three values follow contract 52;
-/// any other argument that starts with `-` and the empty one unknown; every
-/// other argument a test file, in the order given.
+/// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` with the value rule
+/// of 3.3, as often as given (judgment D-28, 20.3.1) but once for a bench run: a second `--dut`
+/// with `--bench` is repeated, wherever `--bench` stands; `--out` with the value rule and once;
+/// `--simulated` once; `--test` and `--tag` with the value rule and as often as given, a `--tag`
+/// value a name; stage-three values follow contract 52; any other argument that starts with `-`
+/// and the empty one unknown; every other argument a test file, in the order given. One `--dut`
+/// is [`Command::Run`] as before; two or more are [`Command::RunProfiles`].
 fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
     let mut tests = Vec::new();
-    let mut dut = None;
+    let mut duts: Vec<OsString> = Vec::new();
     let mut simulated = false;
     let mut out = None;
     let mut selection = Selection::default();
@@ -324,7 +381,13 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
     while let Some(argument) = rest.next() {
         let word = text(argument)?;
         match word {
-            DUT => dut = Some(value(DUT, dut.is_some(), rest.next())?),
+            // A bench run is one profile: a person changes the board between profiles, so the
+            // runs of several profiles are never made one after another on a bench (20.3.1).
+            DUT => duts.push(value(
+                DUT,
+                bench.is_some() && !duts.is_empty(),
+                rest.next(),
+            )?),
             OUT => out = Some(value(OUT, out.is_some(), rest.next())?),
             SIMULATED if simulated => {
                 return Err(UsageError::Repeated { option: SIMULATED });
@@ -346,14 +409,17 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 }
                 simulated = true;
             }
-            "--bench" => {
+            BENCH => {
                 if simulated {
                     return Err(UsageError::Conflict {
                         first: SIMULATED,
-                        second: "--bench",
+                        second: BENCH,
                     });
                 }
-                bench = Some(value("--bench", bench.is_some(), rest.next())?);
+                if duts.len() > 1 {
+                    return Err(UsageError::Repeated { option: DUT });
+                }
+                bench = Some(value(BENCH, bench.is_some(), rest.next())?);
             }
             "--arm" => {
                 if simulated {
@@ -403,9 +469,11 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
     if tests.is_empty() {
         return Err(UsageError::Missing { option: TEST_FILE });
     }
-    let Some(dut) = dut else {
+    let mut duts = duts.into_iter().map(given);
+    let Some(dut) = duts.next() else {
         return Err(UsageError::Missing { option: DUT });
     };
+    let more: Vec<InputRef> = duts.collect();
     if !simulated && bench.is_none() {
         return Err(UsageError::Missing { option: SIMULATED });
     }
@@ -414,7 +482,7 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
     };
     let run = RunRequest {
         tests: tests.into_iter().map(given).collect(),
-        dut: given(dut),
+        dut,
         target: if bench.is_some() {
             RunTarget::Bench
         } else {
@@ -439,8 +507,36 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 permit,
             }))
         }
-        None => Ok(Command::Run(run)),
+        None if more.is_empty() => Ok(Command::Run(run)),
+        None => {
+            let mut each = vec![run.dut.clone()];
+            each.extend(more);
+            Ok(Command::RunProfiles(EachProfile {
+                request: run,
+                duts: each,
+            }))
+        }
     }
+}
+
+/// The arguments after `check` when the first of them is `--bench` (`hbs_cli.md` 20.5.2):
+/// `--bench` with the value rule of 3.3 and once; any other argument is no argument of this form
+/// (`--dut`, a test file, `--test` among them) and unknown.
+fn bench_check_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let mut bench = None;
+    while let Some(argument) = rest.next() {
+        if text(argument)? == BENCH {
+            bench = Some(value(BENCH, bench.is_some(), rest.next())?);
+            continue;
+        }
+        return Err(UsageError::Unknown {
+            argument: argument.clone(),
+        });
+    }
+    let bench = bench.ok_or(UsageError::Missing { option: BENCH })?;
+    Ok(Command::CheckBench(CheckBenchRequest {
+        bench: PathBuf::from(bench),
+    }))
 }
 
 /// The arguments after `fmt` (`hbs_cli.md` 19.1), read by the rules of `run` (3.3): any order,
@@ -485,21 +581,24 @@ enum Files {
 }
 
 /// The arguments after `check` or `plan` (`hbs_cli.md` 20.3), read by the rules of 3.3: any
-/// order, `--dut` with the value rule of 3.3, `--test` and `--tag` as for `run` (judgment
-/// D-20), any other argument that starts with `-` (`--simulated` and `--out` among them) and
-/// the empty one unknown, every other argument a test file. After the last argument the missing
-/// ones are looked for in this order: the test file, `--dut`.
+/// order, `--dut` with the value rule of 3.3 (as often as given for `check`, judgment D-28;
+/// once for `plan`, a second one repeated), `--test` and `--tag` as for `run` (judgment D-20),
+/// any other argument that starts with `-` (`--simulated` and `--out` among them) and the empty
+/// one unknown, every other argument a test file. After the last argument the missing ones are
+/// looked for in this order: the test file, `--dut`. The `--dut` values are in the order given,
+/// at least one.
 fn checked_args(
     mut rest: std::slice::Iter<'_, OsString>,
     files: Files,
-) -> Result<(Vec<OsString>, OsString, Selection), UsageError> {
+) -> Result<(Vec<OsString>, Vec<OsString>, Selection), UsageError> {
     let mut tests = Vec::new();
-    let mut dut = None;
+    let mut duts = Vec::new();
     let mut selection = Selection::default();
     while let Some(argument) = rest.next() {
         let word = text(argument)?;
         if word == DUT {
-            dut = Some(value(DUT, dut.is_some(), rest.next())?);
+            let repeated = files == Files::One && !duts.is_empty();
+            duts.push(value(DUT, repeated, rest.next())?);
             continue;
         }
         if word == TEST || word == TAG {
@@ -519,10 +618,10 @@ fn checked_args(
     if tests.is_empty() {
         return Err(UsageError::Missing { option: TEST_FILE });
     }
-    let Some(dut) = dut else {
+    if duts.is_empty() {
         return Err(UsageError::Missing { option: DUT });
-    };
-    Ok((tests, dut, selection))
+    }
+    Ok((tests, duts, selection))
 }
 
 /// The value of `--test` (`option` is `TEST`) or `--tag` (`TAG`) into `selection`, by the value

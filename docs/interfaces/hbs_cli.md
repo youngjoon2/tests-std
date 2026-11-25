@@ -52,6 +52,8 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError>;
 // FmtRequest, FmtCode, fmt: 19.1절
 // CheckRequest, PlanRequest, CheckCode, check, plan, Install::packs, STREAM_CREDIT, STREAM_BUDGET,
 // LOG_LINES_MAX, TYPE_INPUTS_MAX: 20.2절
+// EachProfile, Command::RunProfiles, Command::CheckProfiles, run_profiles, check_profiles: 20.3.1절,
+// 20.5.3절, 20.7.1절. CheckBenchRequest, Command::CheckBench, check_bench: 20.5.2절 (FX-PROF)
 
 pub struct Install { /* 비공개 */ }
 impl Install {
@@ -97,8 +99,8 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 
 1. 인자는 `std::env::args_os()`에서 프로그램 이름을 뺀 것이다. `parse_args`가 `Err(e)`면 8.1절의 메시지와 사용법 줄을 stderr에 쓰고 종료 코드 2다. `Ok(Command::Fmt(request))`면 설치를 찾지 않고 `fmt(&request, stdout, stderr)`를 부르고 그 코드의 수로 끝난다(19.3절). 아래 2~4는 `run`, `check`, `plan`의 것이다.
 2. `std::env::current_exe()`로 자기 경로를 얻어 `Install::beside`에 준다. 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다. 다른 길로 배치를 찾지 않는다. 그다음 `hbs_files::app_places(경로)`의 `folders`에서 사용자 팩 자리(`AppFolders::user_packs`)를 얻어 `Install::with_user_packs`로 준다(계약 변경 S3-CS, 4절). known-folder 호출이 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다: 다른 폴더를 세우지 않고, 사용자 자리 없이 돌지도 않는다.
-3. `run(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`. `<빌드의 판>`은 `hbs_cli` 패키지의 판(`CARGO_PKG_VERSION`, 컴파일할 때 정해진다)이다. `check`와 `plan`은 `check(&request, &install, stdout, stderr)`, `plan(&request, &install, stdout, stderr)`이다(20.5절, 20.6절).
-4. `Ok(code)`면 `code`의 수(`run`은 0~4, `check`와 `plan`은 0과 1)로, `Err(e)`면 `e.exit_code()`의 수로 끝난다. `Err(e)`의 메시지는 그 함수가 이미 썼으므로 다시 쓰지 않는다.
+3. `run(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`. `<빌드의 판>`은 `hbs_cli` 패키지의 판(`CARGO_PKG_VERSION`, 컴파일할 때 정해진다)이다. `check`와 `plan`은 `check(&request, &install, stdout, stderr)`, `plan(&request, &install, stdout, stderr)`이다(20.5절, 20.6절). `--dut`가 둘 이상인 `run`과 `check`는 `run_profiles(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`, `check_profiles(&request, &install, stdout, stderr)`이고, `check --bench`는 `check_bench(&request, &install, stdout, stderr)`이다(FX-PROF, 20.7.1절, 20.5.3절, 20.5.2절).
+4. `Ok(code)`면 `code`의 수(`run`과 `run_profiles`는 0~4, `check`, `check_profiles`, `check_bench`, `plan`은 0과 1)로, `Err(e)`면 `e.exit_code()`의 수로 끝난다. `Err(e)`의 메시지는 그 함수가 이미 썼으므로 다시 쓰지 않는다.
 5. run과 engine의 실행 작업자는 22.5절의 콘솔·절전 알림을 설치한다(S3-N4e). 재시도는 없다. safe 길의 설치는 그 명령을 구현할 때 잇는다.
 
 ## 3. 명령줄
@@ -106,13 +108,13 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 ### 3.1 꼴
 
 ```
-hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
+hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
 ```
 
-첫 인자가 `run`이거나 없거나 다른 어느 명령도 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(지금의 줄. 계약 52가 22.2절의 선택을 넣었다. 1단계는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`, S2-N16b부터 3단계 전까지는 `--test`, `--tag`까지였다). 영어 줄은 `Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]`이다. `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절, 그 밖의 명령의 줄은 22.2절과 FX-CLI 절이다(FX-GEN2가 지금 동작에 맞췄다, FX-DOC1 요청).
+첫 인자가 `run`이거나 없거나 다른 어느 명령도 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(지금의 줄. 꾸러미 FX-PROF가 `--dut`를 `(--dut <file.dut.toml>)...`로 넓혔다, 20.3.1절. 그 앞의 줄은 `--dut <file.dut.toml>`이었다. 계약 52가 22.2절의 선택을 넣었다. 1단계는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`, S2-N16b부터 3단계 전까지는 `--test`, `--tag`까지였다). 영어 줄은 `Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]`이다. `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절, 그 밖의 명령의 줄은 22.2절과 FX-CLI 절이다(FX-GEN2가 지금 동작에 맞췄다, FX-DOC1 요청).
 
 ```
-사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
+사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
 ```
 
 ### 3.2 이 단계가 받는 것
@@ -142,7 +144,7 @@ hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --ar
 
 | 인자 | 결과 |
 |---|---|
-| `--dut`, `--out` | 다음 인자가 그 값이다(무엇이든 그대로: `-`로 시작해도 값이다). 다음 인자가 없거나 빈 글이면 `Missing { option: "--dut" }`(`"--out"`). 두 번째면 `Repeated { option }` |
+| `--dut`, `--out` | 다음 인자가 그 값이다(무엇이든 그대로: `-`로 시작해도 값이다). 다음 인자가 없거나 빈 글이면 `Missing { option: "--dut" }`(`"--out"`). 두 번째면 `Repeated { option }`. 다만 FX-PROF부터 `--dut`는 여러 번 받고 받은 차례로 든다(판단 D-28): 둘째 `--dut`가 `Repeated`인 것은 벤치 실행뿐이다(20.3.1절) |
 | `--simulated` | 대상 `RunTarget::Simulated`. 두 번째면 `Repeated { option: "--simulated" }` |
 | `--test`, `--tag` | 20.3절의 행(S2-N16b부터. 그때까지는 아래 행의 답이었다) |
 | `--bench`, `--arm`, `--image`, `--require` | 22.2절의 규칙(계약 52. 2단계까지 `NotSupportedYet { option: <그 글> }`이었다) |
@@ -152,7 +154,7 @@ hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --ar
 다 읽은 뒤 이 순서로 빠진 것을 본다: 테스트 파일(`Missing { option: "<test.hbt>" }`), `--dut`, `--simulated`, `--out`.
 
 - 경로 인자는 받은 글 그대로 `PathBuf`가 된다. 정규화, 대소문자 바꿈, 따옴표 풀기가 없다. 한글과 공백이 든 경로가 동작한다(WU-4). 기록 머리의 `inputs[].path`(`hbs_record::InputRef::path`, 글)는 그 글 그대로다(6.3절). 유니코드가 아닌 경로는 손실 없이 글로 담을 수 없으므로 위의 `NotUnicode`로 거부하고, 다른 글(U+FFFD로 바꾼 글 같은 것)로 바꿔 담지 않는다.
-- 결과는 `Command::Run(RunRequest { tests: <테스트마다 InputRef { path: <테스트>, expected: None }, 받은 차례>, dut: InputRef { path: <dut>, expected: None }, target: RunTarget::Simulated, out: <out>, selection: <--test와 --tag의 값, 받은 차례> })`다.
+- 결과는 `Command::Run(RunRequest { tests: <테스트마다 InputRef { path: <테스트>, expected: None }, 받은 차례>, dut: InputRef { path: <dut>, expected: None }, target: RunTarget::Simulated, out: <out>, selection: <--test와 --tag의 값, 받은 차례> })`다. `--dut`가 둘 이상이면 `Command::RunProfiles`다(20.3.1절).
 - 명령줄에는 다이제스트를 주는 선택이 없다. `InputRef::expected`는 다른 호출자(GUI의 엔진 모드, 3단계)를 위한 것이다.
 - 파일을 읽지 않고, 환경 변수를 읽지 않고, 있는지 보지 않는다.
 
@@ -507,7 +509,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` | `hbs: missing argument: test file` |
 | `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) | `hbs: missing argument: {option}` |
 | `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` | `hbs: two test files supplied. plan accepts one test file` |
-| `Repeated { option }` (그 밖) | `hbs: 두 번 쓴 인자: <option>` | `hbs: argument specified twice: {option}` |
+| `Repeated { option }` (그 밖. 둘째 `--dut`는 `plan`과 벤치 실행에서만이다, 20.3.1절) | `hbs: 두 번 쓴 인자: <option>` | `hbs: argument specified twice: {option}` |
 | `NotHbt { argument }` (`hbs fmt`의 파일, 19.1절) | `hbs: .hbt 파일이 아니다: <인자>` | `hbs: expected an .hbt file: {}` |
 | `NotAName { option, argument }` (`--tag`의 값, 20.3절) | `hbs: <option>의 값이 이름이 아니다: <인자>` | `hbs: {option} requires a name: {}` |
 
@@ -1051,31 +1053,54 @@ pub const TYPE_INPUTS_MAX: usize = 32;                                          
 S2-N16a(`check`, `plan`)와 S2-N16b(`run`의 넓힘)부터의 꼴이다. `check`와 `plan`은 S2-N16a가 이었다(20.18절): 첫 인자 `check`, `plan`의 박아 둔 답(`NotSupportedYet { option: <그 글> }`)과 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 `check` 행)이 아래 표의 답으로 바뀌었다(넘김, 결정 34절의 12). S2-N16b까지 `parse_args`와 실행 파일은 `run`에 1단계에 박아 둔 답을 그대로 주었다(계획 W-2 (a)): `run`의 `--test`, `--tag`는 `NotSupportedYet { option: <그 글> }`, `run`의 둘째 테스트 파일은 `NotSupportedYet { option: "<test.hbt>" }`이었다. S2-N16b가 아래 표의 `run` 행과 사용법 줄을 이으며 그것을 고정한 시험(`tests/args`의 `run` 뒤 인자의 표, `tests/binary`의 둘째 테스트 파일 행과 `run`의 사용법 줄)을 함께 바꿨다(20.19절의 14).
 
 ```
-hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...
+hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]...
+hbs check --bench <파일>
 hbs plan  <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...
-hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
+hbs run   <test.hbt>... (--dut <file.dut.toml>)... --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
 ```
+
+`--dut`를 여러 번 받는 것(판단 D-28)과 `check --bench`는 꾸러미 FX-PROF부터다(20.3.1절, 20.5.2절). 그 앞의 `check`와 `run`은 `--dut` 하나였고 둘째는 `Repeated`였다.
 
 규칙은 3.3절 그대로다: 왼쪽부터 하나씩 읽고 첫 오류에서 멈추며 순서는 자유다. 유니코드가 아닌 인자는 그 자리가 무엇이든 `NotUnicode`다. 파일을 읽지 않고 있는지 보지 않는다. 경로는 받은 글 그대로다.
 
 | 명령 | 인자 | 결과 |
 |---|---|---|
 | `check` | 테스트 파일 | 하나 이상, 받은 차례로. 같은 파일 둘은 둘이다 |
-| | `--dut` | 3.3절의 값 규칙. 두 번째면 `Repeated` |
+| | `--dut` | 3.3절의 값 규칙. 여러 번 받는다(FX-PROF, 20.3.1절. 그 앞에는 두 번째면 `Repeated`였다) |
+| | 첫 인자 `--bench` | 벤치 파일 검사의 꼴이다(20.5.2절). 테스트 파일 뒤의 `--bench`는 아래 행대로 `Unknown`이다 |
 | | `--test`, `--tag` | `run`의 행과 같다(FX-GEN2, 판단 D-20: 검사는 실행이 적용하는 것을 적용한다). `CheckRequest::selection`, `PlanRequest::selection` |
 | | `--bench`, `--arm`, `--image`, `--require` | `Unknown { argument }`(22.2절. 2단계에는 `NotSupportedYet { option }`이었다. FX-GEN2가 이 행을 지금 동작에 맞췄다) |
 | | 그 밖의 `-`로 시작하는 인자(`--simulated`, `--out` 포함), 빈 글 | `Unknown { argument }`: `check`의 선택이 아니다 |
 | `plan` | 테스트 파일 | 정확히 하나. 둘째는 `Repeated { option: "<test.hbt>" }`다: `plan`은 계획 하나를 보이는 명령이라 둘째 파일은 나중의 꼴이 아니다 |
-| | `--dut`, 나중의 선택, 그 밖 | `check`와 같다 |
+| | `--dut` | 3.3절의 값 규칙. 두 번째면 값을 보기 전에 `Repeated { option: "--dut" }`다(FX-PROF 뒤에도 하나다, 20.3.1절) |
+| | 나중의 선택, 그 밖 | `check`와 같다(`--bench`는 어느 자리든 `Unknown`이다) |
 | `run` | 테스트 파일 | 하나 이상(OD-66 (a)), 받은 차례로 |
 | | `--test` | 다음 인자가 값이다(3.3절의 값 규칙: 무엇이든 그대로, 없거나 빈 글이면 `Missing { option: "--test" }`). 여러 번 쓸 수 있고 받은 차례로 `selection.tests`에 든다. 값은 테스트의 제목이나 id이고 쓴 그대로다. 무엇을 고르는지는 사전 점검이 정한다(`hbs_plan.md` 6.2절) |
 | | `--tag` | 같다. 값은 이름이어야 하고(`hbs_schema::Name`) 아니면 `NotAName { option: "--tag", argument }`다. 받은 차례로 `selection.tags` |
 | | `--dut`, `--simulated`, `--out`, 그 밖 | 3.3절 그대로다. 나중의 선택 목록에서 `--test`와 `--tag`가 빠진다 |
 
 - 빠진 것을 보는 차례: `check`와 `plan`은 테스트 파일(`Missing { option: "<test.hbt>" }`), `--dut`. `run`은 3.3절 그대로다.
-- 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다): `check`면 `사용법: hbs check <test.hbt>... --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`, `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`(FX-GEN2부터. 영어 줄은 `Usage: …`에 `[--test <id or title>]... [--tag <tag>]...`), `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
+- 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다): `check`면 `사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>`(FX-PROF부터. 영어 줄은 `Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>`. 그 앞의 줄은 `--dut <file.dut.toml>`이고 `| --bench`가 없었다), `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`(FX-GEN2부터. 영어 줄은 `Usage: …`에 `[--test <id or title>]... [--tag <tag>]...`), `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
 - **명령 없음의 글**(결정 22절: 병합 때마다 사실이어야 한다). 계약 행은 `parse_args`에 명령을 더하지 않았으므로 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` 그대로였다. `check`와 `plan`을 명령으로 만든 S2-N16a가 그 글을 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`로, 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 8.1절 행)과 함께 바꿨다(8.1절, `src/main.rs`의 단위 시험).
 - `run`이 받는 테스트 파일이 하나 이상이 되어(S2-N16b) 1단계의 `TestCount { count: 2 }`와 그 글을 고정한 시험(`tests/load`의 `a_request_without_exactly_one_test_file_stops_at_once`, `src/text.rs`의 `the_load_errors_have_the_words_of_8_2`)이 바뀌었다: `TestCount`는 0개일 때만이고 글은 20.9절이다. 종료 코드(2)는 그대로다. 적재 길이 바뀌어 기대가 바뀐 다른 1단계 시험은 20.14절의 넘김 목록과 20.19절의 14에 있다.
+
+### 20.3.1 프로필 축의 명령줄 (꾸러미 FX-PROF, 판정 99의 판단 D-28)
+
+같은 테스트를 `duts`의 프로필마다 돌리거나 검사하는 일을 명령 하나로 한다. 여러 프로필은 실행(검사)을 여러 번 하는 것이다: 프로필마다 따로 돌고, 한 기록에 두 프로필을 섞지 않는다. 엔진, 기록 형식, 내보내기 형식은 그대로다(판정 99의 FX-PROF 지시, 판단 1).
+
+```rust
+pub struct EachProfile<R> { pub request: R, pub duts: Vec<InputRef> }        // FX-PROF
+pub enum Command { /* 그 밖의 갈래와 */ RunProfiles(EachProfile<RunRequest>),
+    CheckProfiles(EachProfile<CheckRequest>), CheckBench(CheckBenchRequest) }   // #[non_exhaustive]
+```
+
+- **받는 것.** `hbs run … --simulated`과 `hbs check`는 `--dut`를 여러 번 받는다. 값마다 3.3절의 값 규칙이다(없거나 빈 글이면 `Missing { option: "--dut" }`). 받은 차례로 든다. 같은 파일 둘은 둘이다(테스트 파일과 같다). 자리는 자유다.
+- **답.** `--dut`가 하나면 지금 그대로 `Command::Run`, `Command::Check`다. 둘 이상이면 `Command::RunProfiles`, `Command::CheckProfiles`다. `EachProfile`의 `request`는 프로필 모두가 함께 쓰는 요청이고, 그 `dut`는 첫 `--dut`다. `duts`는 첫 것을 넣은 모든 `--dut`이고 받은 차례다. 실행기는 프로필마다 `dut`(실행은 폴더도, 20.7.1절)를 바꾼 요청으로 돈다.
+- **`plan`은 하나다**(지시의 목표 4). 둘째 `--dut`는 지금처럼 값을 보기 전에 `Repeated { option: "--dut" }`다.
+- **벤치 실행은 프로필 하나다.** `--bench`와 함께 둘째 `--dut`는 `Repeated { option: "--dut" }`다. `--bench`가 먼저 왔으면 둘째 `--dut`의 자리에서(그 값을 보기 전), 뒤에 오면 `--bench`의 자리에서(그 값을 보기 전)다. 이유: 벤치에서 프로필을 바꾸는 것은 사람이 보드를 바꿔 끼우는 일이다. 실행기가 프로필을 차례로 돌면 앞 프로필의 보드에 뒤 프로필의 테스트가 무장된다. 프로필을 차례로 도는 실행은 시뮬레이션뿐이다.
+- **`check --bench`.** `check` 다음의 첫 인자가 `--bench`면 벤치 파일 검사의 꼴이다(20.5.2절).
+- **사용법 줄**(8.1절의 메시지 뒤): `run`은 3.1절의 줄, `check`는 20.3절의 줄이다. 둘 다 `(--dut <file.dut.toml>)...`이고 `check`는 `| --bench <파일>`을 더 가진다. `plan`의 줄은 그대로다. 도움말(`hbs help`)은 그 줄들이다.
+- 시험: `tests/fx_prof/args.rs`(`run`과 `check`의 여러 `--dut`, 벤치 실행과 `plan`의 하나, `check --bench`의 꼴), `src/main.rs`의 `the_usage_line_is_the_one_of_the_first_argument`.
 
 ### 20.4 적재 (세 명령이 같이 쓴다)
 
@@ -1105,7 +1130,7 @@ S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(3
 - **프로젝트는 실행에 하나다.** 테스트 파일들이 서로 다른 프로젝트에 있으면(한쪽만 프로젝트에 있어도) 어느 프로젝트도 고르지 않고 멈춘다: 팩 자리와 고정이 다르면 같은 줄이 다른 타입으로 풀린다(설계 4: 같은 id를 두 쪽이 내면 말없이 이기지 않는다).
 - **프로젝트 파일은 실행의 입력이 아니다.** `inputs`와 실행 입력 다이제스트에 줄이 없다(`hbs_files.md` 29.3절의 줄 목록). 그것이 실행에 주는 것(프로젝트 팩 자리의 팩, `[type]` 고정, `[pack]` 고정이 고른 것)은 레지스트리 내용 다이제스트와 머리의 `packs`가 덮는다.
 - **레지스트리의 문제는 멈추지 않는다**(`hbs_catalog.md` 23.4절: 문제는 내용이다). 그 문제가 테스트에 닿으면(쓰는 타입이 없다, 충돌로 고르지 않은 팩의 타입) 그 줄의 계획 진단이 말한다. 사용자 자리를 읽지 않았다는 문제(`PlaceNotRead { place: User }`, 사용자 자리가 없는 배치)도 줄 하나로 보인다(정직성 규칙 6). 사용자 자리의 고정하지 않은 팩과 자리 안의 링크도 줄 하나씩이다(계약 변경 S3-CS, 20.9절).
-- **TOML 복호기에 주는 이름.** `decode_dut_layer`(A4, A8)에 주는 이름은 그 층의 파일의 이름이다: `hbs_files::profile_name_of(그 파일)`. 벤치 파일의 복호기(`decode_bench`)도 같은 규칙으로 그 파일의 이름을 준다(꾸러미 S2-CG 결정 27절의 7, 20.17절의 4). 다만 **2단계 명령줄은 벤치 파일을 복호하지 않는다**: 시뮬레이션 실행에는 벤치 파일이 필요 없고(설계 14장의 2) `check`, `plan`, `run` 어느 것도 벤치 파일을 읽지 않는다(아래 "읽는 것"). 그래서 2단계에는 이 규칙을 따르는 명령줄 코드가 없고, 벤치 파일의 이름(`<이름>.bench.toml`의 `<이름>`)을 복호기에 주는 것은 벤치 파일을 읽는 3단계의 명령줄이다. 같은 한계의 편집기 쪽(작업공간의 레지스트리 층도 2단계에는 벤치 파일에 그 이름을 주지 않는다)은 G 차선의 계약이 적는다(단계 전체 검토의 e2e-5). 목록의 프로필의 파일은 `hbs_files::profile_beside(실행 프로필의 잎, 이름)`이다(같은 결정의 6, `hbs_files.md` 32절).
+- **TOML 복호기에 주는 이름.** `decode_dut_layer`(A4, A8)에 주는 이름은 그 층의 파일의 이름이다: `hbs_files::profile_name_of(그 파일)`. 벤치 파일의 복호기(`decode_bench`)도 같은 규칙으로 그 파일의 이름을 준다(꾸러미 S2-CG 결정 27절의 7, 20.17절의 4). 다만 **2단계 명령줄은 벤치 파일을 복호하지 않는다**: 시뮬레이션 실행에는 벤치 파일이 필요 없고(설계 14장의 2) `check`, `plan`, `run` 어느 것도 벤치 파일을 읽지 않는다(아래 "읽는 것"). 그래서 2단계에는 이 규칙을 따르는 명령줄 코드가 없고, 벤치 파일의 이름(`<이름>.bench.toml`의 `<이름>`)을 복호기에 주는 것은 벤치 파일을 읽는 3단계의 명령줄이다. 같은 한계의 편집기 쪽(작업공간의 레지스트리 층도 2단계에는 벤치 파일에 그 이름을 주지 않는다)은 G 차선의 계약이 적는다(단계 전체 검토의 e2e-5). 목록의 프로필의 파일은 `hbs_files::profile_beside(실행 프로필의 잎, 이름)`이다(같은 결정의 6, `hbs_files.md` 32절). `hbs check --bench`(FX-PROF)는 벤치 파일을 복호하고 그 파일 이름의 `<이름>`을 준다(20.5.2절).
 - **조상이 쓴 경로.** 모델, 절차 파일, 이미지의 상대 경로는 그 값을 쓴 층의 파일 폴더에서 푼다: 풀린 프로필의 값과 범위는 그 파일의 것이고(`hbs_bench.md`의 `inherited`, `source_of`), 조상의 경로를 잎의 폴더에서 풀면 다른 파일을 읽는다.
 - **적재가 읽은 바이트.** 타입 파일과 팩 그룹 파일의 바이트는 `load_registry`가 읽은 바이트(조각의 글, 꾸러미 S2-C4가 조각에 실었다)를 쓴다. 다시 읽으면 레지스트리가 복호한 바이트와 시뮬레이터가 받는 바이트가 다를 수 있다.
 - **읽는 것.** 테스트 파일, 프로젝트 파일, 팩 자리(제품, 배치가 준 사용자 자리, 프로젝트. 사용자 자리는 계약 변경 S3-CS부터이고 프로젝트가 고정한 팩만 읽는다), 실행 프로필과 목록의 프로필의 사슬, 모델, 절차 파일, import한 파일, 이미지. 그 밖은 읽지 않고, 환경 변수와 설정을 읽지 않으며, `run`의 실행 폴더 밖에 쓰지 않는다. 공통 import 매핑과 사슬 복호는 이때 읽은 바이트만 쓰고 다시 읽지 않는다(S3-CX c). A8도 같은 사슬 복호를 쓴다.
@@ -1128,6 +1153,81 @@ S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(3
 - **모르면 보지 않는다.** 프로젝트가 없거나, 나열하지 못한 폴더가 있거나, 한도를 넘으면 이 줄은 하나도 없다. 읽지 못하거나 TOML이 아닌 벤치 파일은 보지 않는다. 이름이 아닌 키는 벤치 복호기의 지적뿐이다(`check`는 벤치 파일을 복호하지 않는다, 20.4절의 "읽는 것"을 넓힌다: 이 훑기와 벤치 파일의 TOML 나무).
 - 경고라 종료 코드에 세지 않는다(20.5절의 4).
 - 시험: `tests/fx_gen/fx_gen2.rs`의 `a_bench_file_that_names_a_removed_profile_is_warned`.
+- 같은 경고를 `hbs check --bench`가 그 벤치 파일 하나에 대해 쓴다(20.5.2절의 5).
+
+### 20.5.2 `hbs check --bench` (꾸러미 FX-PROF, 판정 99의 GEN-V-13 둘째)
+
+```
+hbs check --bench <파일>
+```
+
+```rust
+pub struct CheckBenchRequest { pub bench: PathBuf }                             // FX-PROF
+pub fn check_bench(request: &CheckBenchRequest, install: &Install, out: &mut dyn Write,
+    err: &mut dyn Write) -> Result<CheckCode, CliError>;
+```
+
+벤치 파일을 장비 없이 검사한다. 장비, 포트, 드라이버 프로세스를 열지 않는다. 쓰는 것은 두 스트림뿐이다.
+
+**명령줄.** `check` 다음의 첫 인자가 `--bench`일 때의 꼴이다. `--bench`는 3.3절의 값 규칙으로 한 번 받는다(값이 없거나 빈 글이면 `Missing { option: "--bench" }`, 둘째는 `Repeated { option: "--bench" }`). 그 밖의 인자는 모두 `Unknown`이다: 테스트 파일, `--dut`, `--test`, `--tag`도 이 꼴의 인자가 아니다. 테스트 파일 뒤의 `--bench`는 지금처럼 `check`의 선택이 아니고 `Unknown`이다. 경로는 받은 글 그대로다.
+
+**차례.** 처음 실패한 곳에서 멈춘다. 실패는 그 글을 쓰고 종료 2이며 그 전까지 쓴 진단은 남는다.
+
+1. 경로와 설치의 `packs()`가 유니코드인지 본다(A0처럼). 벤치 파일을 `InputClass::Bench`의 한도로 읽고 TOML로 읽는다(8.2절의 `Input`, `Toml`의 글).
+2. 파일 이름이 `<이름>.bench.toml`(이름은 비지 않음)이 아니면 `hbs: <경로>: 벤치 파일의 파일 이름은 <이름>.bench.toml이어야 한다` / `hbs: {}: bench file name must be <name>.bench.toml`이고 종료 2다(`CliError::RunOption { option: "--bench", .. }`). `<이름>.bench.toml`은 글자 그대로다.
+3. `hbs_bench::decode_bench(나무, Some(<이름>))`의 진단을 7.3절의 꼴로 쓴다(경로는 받은 글).
+4. 프로젝트와 레지스트리: 벤치 파일의 경로로 A2(그 프로젝트 파일)와 A3(제품 자리, 설치의 사용자 자리, 프로젝트 자리, `check`처럼 이 PC의 신뢰 기록)를 한다. 프로젝트 파일의 진단과 레지스트리 문제의 줄(20.9절)을 쓴다. 실패는 8.2절과 20.9절의 글이다.
+5. 20.5.1절의 경고를 이 벤치 파일에 쓴다. 프로젝트의 프로필은 20.5.1절의 훑기다. 모르면(프로젝트 없음, 훑기 실패, 한도) 보지 않는다.
+6. 복호한 벤치가 있으면, 벤치만의 찾기: 장비마다 그 `driver`를 고른(`selected`) 팩 가운데 정확히 하나가 선언하는지(아니면 `driver-unknown`), 배선마다(`[wiring]`, 그다음 `[dut.<p>.wiring]`마다, 파일 차례) 그 장비가 벤치에 있는지(아니면 `wire-device-unknown`).
+7. 검사하는 프로필: `dut` 표가 이름 짓는 프로필마다(그 표의 차례, 이름마다 한 번) 그 이름의 프로젝트 프로필 파일마다(훑기의 차례, 경로 순). 이름은 `profile_name_of`다: `wires_for`가 프로필을 이름으로 고르므로 그 이름의 파일은 모두 이 배선을 받는다. 프로필마다 stdout에 `[정적 검사] DUT 프로필: <이름> (<경로>)` / `[Static check] DUT profile: <name> (<path>)`를 쓰고, A8이 목록 프로필을 읽듯 사슬을 읽는다. 사슬 파일의 진단은 쓰고 센다. 읽지 못하거나 쓸 수 없으면 그 `dut` 키에 `dut-profile-unreadable` 경고다(이유는 A8의 두 언어 이유). 읽었으면 8이다. 검사한 프로필이 없으면(복호하지 못한 벤치도) stdout에 `[정적 검사] 검사한 DUT 프로필 없음` / `[Static check] No DUT profiles checked`이다: 검사하지 않은 배선이 깨끗한 검사로 보이지 않는다.
+8. 한 프로필의 배선(`wires_for`: `[wiring]`, 그다음 그 프로필의 표):
+   - 프로필의 역할마다(프로필 차례): 배선이 없으면 `role-not-wired` 힌트(그 `dut` 키). 둘 이상이면 뒤의 배선마다 `wire-duplicate`(어느 것도 고르지 않는다). 하나면 아래.
+   - 배선 하나: 장비가 벤치에 없거나 그 드라이버를 정확히 한 팩이 선언하지 않으면 6이 이미 말했고 더 보지 않는다. 역할의 타입 이름을 레지스트리가 하나로 주지 않으면(`Missing`, `Ambiguous`) `role-type-unknown` 경고이고 그 배선의 타입을 보지 않는다. 드라이버의 `implements`에 그 타입 id가 없으면 `driver-type-mismatch`. 있으면 역할의 `needs`의 그룹마다 드라이버의 `groups`에 없으면 `group-not-offered`, 그리고 **한계**: 역할이 한계에 묶이고(`feeds`나 `limits`) 드라이버가 선언한 그룹 가운데 그 타입이 `protects = "hardware"`로 선언한 것(`DeviceType::protects`)이 없으면 `software-limit-only` 경고다. 판단 D-26대로 그룹을 이름으로 고르지 않는다. 선언만으로 아는 것이다: 선언이 없으면 벤치 실행에서도 소프트웨어 한계뿐이다(「벤치 호스트의 보호 선언」 절). 선언이 있어도 연 끝점이 그 그룹을 알려야 장비의 보호다(그것은 무장의 관찰이다).
+   - 그 프로필의 표(`[dut.<p>.wiring]`)의 배선 가운데 그 프로필에 없는 역할의 것마다 `role-unknown` 경고(쓰이지 않는 배선). `[wiring]`의 배선은 모든 프로필이 함께 쓰므로 한 프로필에 없는 역할의 것은 찾기가 아니다.
+9. 종료: 쓴 진단 가운데 심각도 `error`나 `unresolved`가 있거나, 프로젝트 파일이 고정한 팩의 레지스트리 문제가 있으면(20.5절의 4) `Findings`(1), 아니면 `Clean`(0). 적재 오류는 2다.
+
+**보지 않는 것.** 끝점, 채널, 정격과 그 교집합(`resolve_wiring`, `intersect`)은 연 장비가 알리는 것이라 벤치 실행의 사전 점검과 무장의 몫이다. 이 PC의 팩 허용(`driver-not-enabled`)도 실행의 사전 점검이다: 검사는 파일을 본다. 장비의 `settings`와 역할의 `target`을 드라이버 스키마에 대는 검사, 주소의 꼴(`TransportAddress::read`)도 이 꼴이 하지 않는다.
+
+**진단.** 모두 그 벤치 파일의 경로, 층 `binding`, 데이터 없음이다. 범위는 장비의 `driver` 값, 배선의 값, 또는 `dut` 표의 키다. 종류의 철자는 같은 사실에 계획이나 사전 점검이 쓰는 것이 있으면 그것이다(`role-not-wired`, `driver-type-mismatch`, `group-not-offered`, `role-unknown`, `dut-profile-unreadable`). 나머지 다섯(`driver-unknown`, `wire-device-unknown`, `wire-duplicate`, `role-type-unknown`, 그리고 ux 3의 고정 문구에서 온 `software-limit-only`)은 이 꾸러미가 정했다.
+
+| 종류 | 심각도 | 한국어 | English |
+|---|---|---|---|
+| `driver-unknown`(없음) | error | ``장비 `<장비>`의 드라이버 `<드라이버>`: 고른 팩 가운데 그 드라이버를 선언한 것이 없다.`` | `Device <device>: driver <driver>: no selected pack declares it.` |
+| `driver-unknown`(둘 이상) | error | ``장비 `<장비>`의 드라이버 `<드라이버>`: 팩 <팩들>가 함께 선언했다. 어느 쪽도 쓰지 않는다.`` | `Device <device>: driver <driver>: declared by multiple packs (<packs>). No declaration selected.` |
+| `wire-device-unknown` | error | ``배선 `<대상>`의 장비 `<장비>`가 이 벤치 파일에 없다.`` | `Wire <target>: device <device> is not in this bench file.` |
+| `wire-duplicate` | error | ``DUT 프로필 `<프로필>`의 역할 `<역할>`이 두 번 이상 배선되었다: <대상들>. 어느 쪽도 쓰지 않는다.`` | `DUT profile <profile>: role <role> is wired more than once: <targets>. No wire selected.` |
+| `role-not-wired` | hint | ``DUT 프로필 `<프로필>`의 역할 `<역할>`에 배선이 없다. 그 역할을 쓰는 테스트는 이 벤치에서 사전 점검이 거부한다.`` | `DUT profile <profile>: role <role> has no wire. Preflight refuses a test that uses it on this bench.` |
+| `role-type-unknown` | warning | ``DUT 프로필 `<프로필>`의 역할 `<역할>`: 레지스트리가 타입 `<타입>`를 하나로 주지 않아 그 배선의 타입을 보지 않았다.`` | `DUT profile <profile>: role <role>: the registry gives no single type <type>, so the type of its wire was not checked.` |
+| `driver-type-mismatch` | error | ``DUT 프로필 `<프로필>`의 역할 `<역할>`(타입 <id>): 장비 `<장비>`의 드라이버 `<드라이버>`가 이 타입을 구현하지 않는다(구현: <id들 또는 ->).`` | `DUT profile <profile>: role <role> (type <id>): driver <driver> of device <device> does not implement it (implements: <ids or ->).` |
+| `group-not-offered` | error | ``DUT 프로필 `<프로필>`의 역할 `<역할>`이 쓰는 그룹 `<그룹>`: 장비 `<장비>`의 드라이버 `<드라이버>`가 선언하지 않는다.`` | `DUT profile <profile>: role <role> needs group <group>; driver <driver> of device <device> does not declare it.` |
+| `software-limit-only` | warning | ``DUT 프로필 `<프로필>`의 역할 `<역할>`: 소프트웨어 한계뿐. 장비 `<장비>`의 드라이버 `<드라이버>`가 선언한 그룹 가운데 타입 <id>이 하드웨어 보호(protects = "hardware")로 선언한 것이 없다.`` | `DUT profile <profile>: role <role>: Software limit only. Driver <driver> of device <device> declares no group that type <id> declares as hardware protection (protects = "hardware").` |
+| `role-unknown` | warning | ``DUT 프로필 `<프로필>`에 역할 `<역할>`이 없다. 이 배선은 쓰이지 않는다.`` | `DUT profile <profile> has no role <role>. This wire is not used.` |
+| `dut-profile-unreadable` | warning | ``DUT 프로필 `<프로필>`(<경로>)을 읽지 못했다: <이유>. 이 프로필의 배선을 보지 않았다.`` | `DUT profile <profile> (<path>): could not read it: <reason>. Its wiring was not checked.` |
+
+`<대상>`은 배선의 글(`<장비>[.<조각>]…`), 목록은 `, `로 잇는다. 「소프트웨어 한계뿐」(`Software limit only`)은 ux 3의 고정 문구이고 다른 글은 상태 낱말이 아니다.
+
+- 시험: `tests/fx_prof/bench.rs`. 회귀 fixture `fixtures/s8/multi_profile`의 사본에 이 꾸러미가 손으로 쓴 벤치 파일 `tests/fx_prof/desk.bench.toml`(그 fixture에는 벤치 파일이 없다)을 두고 그 진단과 종료 0, nova_b를 지운 사본에서 20.5.1절의 경고와 종료 0(`the_fixture_bench_and_a_copy_without_a_board`), 배선의 잘못마다 그 찾기와 종료 1(`wrong.bench.toml`, `each_fault_of_the_wiring_is_its_finding`), 손 팩 `fixtures/s7/d26`의 그룹 `guard`와 `protection`으로 한계의 경고(`guarded.bench.toml`, `a_limit_without_a_protection_the_driver_declares_is_the_software_s_alone`), 적재 오류의 종료 2와 프로젝트 밖의 벤치(`a_load_error_is_2_and_no_project_checks_no_profile`).
+
+### 20.5.3 프로필 여럿의 검사 (꾸러미 FX-PROF, 판정 99의 판단 D-28)
+
+```rust
+pub fn check_profiles(request: &EachProfile<CheckRequest>, install: &Install, out: &mut dyn Write,
+    err: &mut dyn Write) -> Result<CheckCode, CliError>;                       // FX-PROF
+```
+
+`hbs check`에 `--dut`가 둘 이상이면(20.3.1절) 프로필마다 차례로(받은 차례) 20.5절의 검사를 따로 한다.
+
+1. 프로필마다 먼저 stderr에 `hbs: DUT 프로필 <n>/<전체>: <경로>` / `hbs: DUT profile <n>/<total>: <path>`(경로는 받은 글)를 쓴다. 그 뒤 그 프로필의 진단과 거절 줄은 그 프로필 하나의 검사의 것 그대로다.
+2. 그 프로필의 stdout은 적재가 끝나면 `[정적 검사] DUT 프로필: <이름>` / `[Static check] DUT profile: <name>`(이름은 풀린 프로필의 것)로 시작하고, 그 뒤는 20.5절의 3 그대로다(건너뛴 테스트의 줄, 테스트 없음의 줄). 프로필 하나의 `check`에는 이 줄이 없다(지금 그대로).
+3. 테스트가 적용되지 않는 프로필(`duts` 밖, `needs`)은 지금 프로필 하나일 때와 같다: 그 테스트는 `건너뜀(<이유>)`의 줄이고 찾기가 아니다(판단 D-20).
+4. 마지막 프로필 뒤에 stdout에 프로필마다 요약 행 하나, 받은 차례로:
+   - 검사가 끝났으면 `[정적 검사] 요약 <이름>: 종료 <코드>, 테스트 <n>[, 건너뜀(<이유>) <k>]…` / `[Static check] Summary <name>: exit <code>, tests <n>[, Skipped (<reason>) <k>]…`. `<n>`은 계획의 테스트 수(선택이 뺀 테스트는 계획에 없다), 이유마다의 수는 건너뛴 줄의 이유 낱말(7.2절)로 처음 나온 차례다. 적용되지 않는 프로필의 행은 그 이유를 보인다(지시의 목표 2).
+   - 적재가 멈췄으면 `요약 <이름>: 종료 2` / `Summary <name>: exit 2`. 그 오류의 글은 1의 줄 뒤에 있다.
+   - `<이름>`은 그 `--dut` 파일 이름이 주는 이름(`profile_name_of`)이고, 주지 않으면 받은 경로 글이다.
+5. 종료: 적재가 멈춘 프로필이 있으면 처음의 그 오류(종료 2)다. 모든 프로필을 검사하고 요약 행을 쓴 뒤다. 없으면 어느 프로필이든 `Findings`면 1, 아니면 0. 2, 1, 0의 차례로 가장 나쁜 것이다(20.7.1절의 차례와 같다).
+6. 요약 행을 쓰지 못하면 8.5절의 `Output` 줄을 한 번 쓰고 코드는 그대로다.
+
+- 시험: `tests/fx_prof/check.rs`(적용되지 않는 프로필이 섞인 `orion_io.hbt`, 한 프로필만 찾기가 있는 `limits_static.hbt`, 없는 프로필 파일).
 
 ### 20.6 `hbs plan`
 
@@ -1156,6 +1256,38 @@ S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(3
 - **테스트 파일 여럿**(OD-66 (a)). 계획 하나, 엔진 하나, 열기 한 번, 저장하는 안전 계획 한 번, 끝 안전화 한 번이다(`hbs_engine.md` 16.9절). 역할의 합은 계획이 짓고 어긋남은 계획 오류다.
 - **선택이 뺀 테스트**는 기록에 줄이 없다. 머리의 `selection`이 선택을 쓴 그대로 싣는다(20.8절). 결과 줄(7.1절)도 기록의 fold이므로 그 테스트의 줄이 없다.
 - **중단 길의 차례**(결정 5절의 safety-4). 호스트는 켠 차례를 모른다. 그래서 엔진이 저장할 때 아는 것(선언한 `safe_order`, 연 차례)으로 정한다: 그 차례는 쌍둥이와 어댑터가 실행할 안전 계획의 차례이고, 엔진의 끝 안전화가 켠 차례로 정하는 것과 다를 수 있다(`safe_order`가 없을 때). 1단계의 입력(`safe_order` 없음)에서는 연 차례 그대로라 1단계의 시험과 대화록이 그대로다(W-1). S2-N16b가 그 차례를 둘로 본다: `safing_order`의 단위 시험(`session::aborted::the_safing_of_an_aborted_run_follows_the_stored_safe_plan`, 차례를 손으로 준다)과, 수정 회차부터 `run`으로 중단한 실행의 재생 상대의 일지(`tests/streams/safe_order`, 결정 51절의 F2): `ecu_a`가 선언한 `safe_order = ["ign", "main"]`과 그것을 `["uart", "main"]`으로 바꾼 프로필로, 둘 다 연 차례(`main`, `ign`, `uart`)와 다르다(21.11절).
+
+### 20.7.1 프로필 여럿의 실행 (꾸러미 FX-PROF, 판정 99의 판단 D-28)
+
+```rust
+pub fn run_profiles(request: &EachProfile<RunRequest>, install: &Install, limits: &HostLimits,
+    tool_version: &str, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitCode, CliError>;
+```
+
+`hbs run … --simulated`에 `--dut`가 둘 이상이면(20.3.1절) 프로필마다 차례로(받은 차례) 실행을 따로 한다. 프로필 하나의 실행은 그 `--dut` 하나로 돈 `hbs run`과 같다(`run_console`: 그 실행 동안의 콘솔·절전 알림, 22.5절). 엔진, 기록, 기록 형식, 내보내기는 프로필 하나의 것 그대로이고, 한 기록에 두 프로필이 들지 않는다.
+
+1. **기록 폴더.** 프로필 `<이름>`(그 `--dut` 파일 이름 `<이름>.dut.toml`, `profile_name_of`)의 실행은 `--out`이 `<out>\<이름>`인 실행이다. 그래서 실행 폴더는 `<out>\<이름>\<started_utc>-<run>`(6.1절 7번), 입력 저장소는 `<out>\<이름>\inputs`이다. CI가 프로필의 기록을 이름으로 찾는다. 같은 프로필 파일을 두 번 받으면 두 번 돌고 같은 `<out>\<이름>` 안에 실행 폴더 둘이다(실행 id가 다르다, 6.1절). 파일 이름이 이름을 주지 않는 프로필은 `<out>`을 바꾸지 않고 돌고, A4가 8.2절의 글로 멈춘다(그 앞의 A0~A3는 프로필과 상관없고 폴더를 만들지 않는다): 폴더가 없다.
+2. **차례와 줄.** 프로필마다 먼저 stderr에 `hbs: DUT 프로필 <n>/<전체>: <경로>` / `hbs: DUT profile <n>/<total>: <path>`(경로는 받은 글). 그 뒤 그 실행의 stderr와 stdout은 프로필 하나의 것 그대로다: stdout의 결과 줄은 7.1절의 0행(`[<단계>] DUT 프로필: <이름>`)으로 시작하고 `기록: <실행 폴더>`로 끝난다.
+3. **적용되지 않는 프로필**(`duts` 밖, `needs`, 선택)은 지금 프로필 하나일 때와 같다: 테스트마다 `건너뜀(<이유>)`의 결과 줄과 기록, 그 실행의 종료 3(지시의 목표 2, 판단 D-20).
+4. **요약 행.** 마지막 프로필 뒤에 stdout에 프로필마다 한 줄, 받은 차례로:
+
+   | 그 프로필 | 한국어 | English |
+   |---|---|---|
+   | 기록이 접혔다 | `[<단계>] 요약 <이름>: 종료 <코드>, 테스트 <n>[, <판정 낱말> <k>]…, 기록: <실행 폴더>` | `[<stage>] Summary <name>: exit <code>, tests <n>[, <verdict> <k>]…, Record: <run folder>` |
+   | 실행 폴더는 있고 그 기록이 접히지 않는다 | `요약 <이름>: 종료 <코드>, 기록: <실행 폴더>` | `Summary <name>: exit <code>, Record: <run folder>` |
+   | 실행 폴더가 없다(적재 오류, 폴더를 만들지 못함) | `요약 <이름>: 종료 <코드>, 기록 없음` | `Summary <name>: exit <code>, No record` |
+   | 앞 프로필의 실행에서 콘솔·절전 신호를 받아 돌지 않았다(7) | `[<단계>] 요약 <이름>: 미평가(<끝>)` | `[<stage>] Summary <name>: Not evaluated (<end>)` |
+
+   - `<코드>`는 그 실행의 종료 코드(접은 기록의 코드, 또는 멈춘 오류의 `exit_code`)다. `<실행 폴더>`는 그 실행이 만든 폴더(6.1절 7번, 절대 경로)이고, 기록을 다시 읽어 접는다(결과는 기록의 투영이다).
+   - `<n>`은 기록이 말하는 테스트의 수: 들어간 테스트마다(`RunResult::tests`)와 실행의 끝이 남긴 선택 테스트마다(`not_run`). `<판정 낱말> <k>`는 판정 낱말마다 그 수다. 낱말은 결과 줄의 것 그대로 이유를 포함한다(7.2절: `건너뜀(해당 없음)`, `중단(정지)`, 남긴 테스트는 `미평가(<끝>)`). 차례는 ux 3 판정 축의 차례(통과, 실패, 판정 불가, 미평가, 오류, 건너뜀, 중단, 판정 없음)이고, 한 판정의 이유끼리는 처음 나온 차례다. 수가 0인 낱말은 없다. 거부된 실행은 `테스트 0`이다. 그래서 적용되지 않는 프로필의 행은 그 이유를 보인다(`건너뜀(해당 없음) 4`).
+   - 판정 낱말은 언제나 단계 라벨(`<단계>`, 그 기록의 원천, 7.1절)과 함께다. 판정 낱말이 없는 행은 단계 라벨이 없다. 「요약」, 「종료」, 「테스트」, 「기록 없음」은 화면 라벨이다.
+   - `<이름>`은 1의 이름, 이름을 주지 않는 파일이면 받은 경로 글이다.
+5. **종료 코드**는 프로필 가운데 가장 나쁜 것이고, 나쁜 차례는 **4, 2, 1, 0, 3**이다. 3은 모든 프로필이 3일 때만이다: 기록의 규칙(`hbs_record.md` 7절)이 테스트마다 "돈 테스트가 없을 때만 3"인 것을 프로필 위로 올린 것이다. 그래서 적용되지 않는 프로필(3)이 돈 프로필의 0을 가리지 않는다(GEN-R-8: CI가 3을 따로 거르지 않는다). 돌지 않은 프로필(7)은 코드가 없고 세지 않는다(그 신호를 받은 실행이 2다).
+6. **요약 행을 쓰지 못하면** 8.5절의 `Output` 줄을 쓰고 `Err(Output { detail, code })`이다. `code`는 5의 코드다.
+7. **콘솔·절전 신호.** 한 프로필의 실행이 콘솔이나 절전 신호(Ctrl+C, Ctrl+Break, 창 닫기, 로그오프, 종료, 절전)를 받으면 그 실행은 프로필 하나일 때처럼 끝나고(22.5절), 뒤의 프로필은 돌지 않는다. 그 행은 그 신호가 낸 끝의 낱말(7.6절)이다: Ctrl+C와 Ctrl+Break는 `정지`, 창 닫기·로그오프·종료는 `안전 상태로`, 절전은 `절전`. 사람이 멈춘 명령이 다음 프로필로 넘어가지 않는다. 실행과 실행 사이(한 실행의 알림을 치운 뒤 다음 실행이 설치하기 전)의 Ctrl+C는 운영 체제의 기본 처리이고, 그때는 장비도 시뮬레이터도 없다.
+8. **벤치 실행에는 없다**(20.3.1절): 프로필을 바꾸는 것은 사람이 보드를 바꿔 끼우는 일이다.
+
+- 시험: `src/profiles.rs`의 단위 시험(프로필마다의 요청과 폴더, 신호 뒤에 돌지 않음, 4·2·1·0·3의 차례, 행의 글), `tests/fx_prof/mod.rs`(실제 `hbs.exe`와 시뮬레이터, 회귀 fixture: `all_boards.hbt`를 nova_a, nova_b, orion으로 돌린 폴더·결과 줄·요약 행·종료 0과 각 기록이 프로필 하나로 돈 기록과 같음(머리를 가림), 적용되지 않는 프로필과 없는 프로필 파일이 섞인 `orion_io.hbt`(종료 2, 그 프로필 없이 0, 적용되지 않는 프로필뿐이면 3), 프로필마다 다른 `nova_can.hbt`의 낱말 수와 종료 1).
 
 ### 20.8 기록 머리와 시뮬레이터의 인자 (S2-N16b)
 
