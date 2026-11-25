@@ -482,11 +482,12 @@ fn the_record_walk_steps_back_and_goes_to_its_start(cx: &mut TestAppContext) {
 }
 
 /// FR-UXB-35, judgment 97 4: records marked in the history with Shift and the keys are counted
-/// with their size; one confirmation deletes them, leaving out with why the record the view has
-/// open and a folder that is not a run's; a record that changed after it was inspected is not
-/// deleted and the answer says which and why. Catches deleting records one at a time only
-/// (before FX-RES), a deletion of the open record or of a folder that is not a run's, and a
-/// failure that goes unsaid.
+/// with their size; one confirmation deletes them, leaving out with why a folder that is not a
+/// run's; the record the view has open is deleted with them and closed, as the deletion of one
+/// record does (FX-UI2e, FX-RES request 3), and the marks and the confirmation say so; a record
+/// that changed after it was inspected is not deleted and the answer says which and why. Catches
+/// deleting records one at a time only (before FX-RES), a deletion of a folder that is not a
+/// run's, the open record always left out (before FX-UI2e), and a failure that goes unsaid.
 #[gpui::test]
 fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut TestAppContext) {
     let root = hbs_testkit::scratch_dir("results-delete-marked");
@@ -540,7 +541,7 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     assert!(
         marks.starts_with("고른 기록 4개 · 알 수 있는 크기 ")
             && marks.contains(" B · 크기 알 수 없음 1개")
-            && marks.ends_with(" · 결과 보기가 연 기록은 지우지 않음"),
+            && marks.ends_with(" · 결과 보기가 연 기록도 지우고 닫음"),
         "{marks}"
     );
     assert!(v.debug_bounds("text:고른 기록 4개 삭제").is_some());
@@ -552,14 +553,13 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     assert!(prompt.id.starts_with("hbstudio.remove-records."));
     assert_eq!(
         prompt.spec.message(),
-        "실행 기록 2개와 그 첨부를 삭제할까요?"
+        "실행 기록 3개와 그 첨부를 삭제할까요?"
     );
     let detail = prompt.spec.detail().unwrap_or_default().to_owned();
     assert!(
         detail.starts_with("선택 당시 ")
-            && detail.contains(&format!(
-                " B · 빠짐 2개: {}: 결과 보기가 연 기록; {}: 실행 기록으로 나열되지 않은 폴더",
-                a.display(),
+            && detail.ends_with(&format!(
+                " B · 결과 보기가 연 기록도 지우고 닫음 · 빠짐 1개: {}: 실행 기록으로 나열되지 않은 폴더",
                 old.display()
             )),
         "{detail}"
@@ -579,16 +579,17 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     });
     answer(&mut v, &view, &prompt.id, 1);
     draw(&mut v);
-    assert!(!b.exists(), "B was not deleted");
-    assert!(a.is_dir() && c.is_dir() && old.is_dir());
+    assert!(!a.exists() && !b.exists(), "A or B was not deleted");
+    assert!(c.is_dir() && old.is_dir());
     let said = message(&mut v, &view);
     assert!(
         said.starts_with(&format!(
-            "기록 1개 삭제함 · 1개 삭제하지 못함: {}: ",
+            "기록 2개 삭제함 · 결과 보기가 연 기록을 닫음 · 1개 삭제하지 못함: {}: ",
             c.display()
         )),
         "{said}"
     );
+    assert!(v.update(|_, cx| view.read(cx).frame().shown).is_none());
     assert_eq!(notices.borrow().as_slice(), [said]);
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }

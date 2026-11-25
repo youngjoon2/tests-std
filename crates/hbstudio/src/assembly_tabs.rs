@@ -583,6 +583,20 @@ impl Assembly {
                         let hbs_view_steps::StepsEvent::Notice(message) = event;
                         this.notice(NoticeLevel::Warning, message.clone(), cx);
                     }));
+                    // A [Go to line] of a move's report shows that line in the source subview
+                    // (FX-UI2e, FX-LANE request 3). The line is the shared selection already,
+                    // which the source follows with its caret at the line's start (49.31 item
+                    // 6): the tab comes forward with its source subview, no other place is set.
+                    subscriptions.push(cx.subscribe(
+                        view,
+                        move |this, _, _: &hbs_view_steps::GoToLine, cx| {
+                            if let Err(error) =
+                                this.try_show_document(id, &NavTarget::Start, true, cx)
+                            {
+                                this.error_notice(NoticeLevel::Warning, &error, cx);
+                            }
+                        },
+                    ));
                 }
                 self.tabs.insert(
                     id,

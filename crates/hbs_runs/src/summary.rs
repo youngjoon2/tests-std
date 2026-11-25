@@ -46,7 +46,7 @@ pub fn verdict_counts_in(lang: Language, result: &RunResult) -> Vec<VerdictCount
     for test in &result.tests {
         let word = match (test.verdict, test.stopped) {
             (Verdict::Aborted, Some(kind)) => crate::aborted_by_stop_in(lang, kind),
-            (verdict, _) => verdict_text_in(lang, verdict),
+            (verdict, _) => crate::verdict_text_in(lang, verdict),
         };
         add(test.verdict.kind(), word);
     }
@@ -58,54 +58,4 @@ pub fn verdict_counts_in(lang: Language, result: &RunResult) -> Vec<VerdictCount
     }
     counts.sort_by_key(|c| ORDER.iter().position(|kind| *kind == c.kind));
     counts
-}
-
-/// A verdict with its reason in `lang`, as `hbs run` writes it (`hbs_cli.md` 7.2; the results
-/// view's rows use the same words). A reason this version has no words for keeps its spelling,
-/// marked unknown.
-pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
-    use hbs_schema::language::StatusWord as W;
-    use hbs_schema::{InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S};
-    let unknown =
-        |spelling: &str| format!("{} {spelling}", W::ValueUnknownToThisVersion.text(lang));
-    let (word, reason) = match verdict {
-        Verdict::Pass => return W::Passed.text(lang).to_owned(),
-        Verdict::Fail => return W::Failed.text(lang).to_owned(),
-        Verdict::Error => return W::Error.text(lang).to_owned(),
-        Verdict::Aborted => return W::Aborted.text(lang).to_owned(),
-        Verdict::NoVerdict => return W::NoVerdict.text(lang).to_owned(),
-        Verdict::Inconclusive(reason) => (
-            lang.label("Indeterminate", "판정 불가"),
-            match reason {
-                I::PausedInWindow => lang
-                    .label("Paused within window", "창 안에서 일시 정지")
-                    .into(),
-                I::NoSample => lang.label("No samples", "표본 없음").into(),
-                I::EdgeStraddle => lang.label("Straddled boundary", "가장자리에 걸침").into(),
-                I::ObservationGap => lang.label("Observation gap", "관측 공백").into(),
-                I::TooFewSamples => lang.label("Insufficient samples", "표본 부족").into(),
-                I::WeakOrigin => lang.label("Weak evidence", "약한 근거").into(),
-                other => unknown(other.as_str()),
-            },
-        ),
-        Verdict::NotEvaluated(reason) => (
-            lang.label("Not evaluated", "미평가"),
-            match reason {
-                N::EarlierFailure => lang.label("Previous failure", "앞의 실패").into(),
-                N::EarlierError => lang.label("Previous error", "앞의 오류").into(),
-                other => unknown(other.as_str()),
-            },
-        ),
-        Verdict::Skipped(reason) => (
-            lang.label("Skipped", "건너뜀"),
-            match reason {
-                S::NotApplicable => lang.label("Not applicable", "해당 없음").into(),
-                S::FeatureMissing => lang
-                    .label("Required feature missing", "필요한 기능 없음")
-                    .into(),
-                other => unknown(other.as_str()),
-            },
-        ),
-    };
-    hbs_schema::human_format!(lang, "{word} ({reason})", "{word}({reason})")
 }

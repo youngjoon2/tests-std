@@ -61,6 +61,7 @@ impl RunSettingsFrame {
     - 패널의 줄은 가상 목록이 아니므로 앞의 셋은 종류마다 `END_FACTS_MAX`(8)줄까지 보인다. 나머지는 `외 <n>건 · 결과에 있음` / `<n> more in the results` 한 줄로 센다. 전부는 결과 보기에 있다.
     - 줄은 결과가 바뀌거나 언어가 바뀔 때 `show`에서 짓고 그리기에서 짓지 않는다. `RunPanel::end_facts()`가 그 줄과 아이콘이다.
     - 시험: `tests/run/fx_ui2d.rs`(`hbs_runs::fixtures`의 손 기록을 실행 폴더에서 읽고 `fixtures::stopped`로 끝난 실행을 보인다).
+  - **FX-UI2e · 모든 끝의 낱말(판정 96; FX-UI2d 요청 2, FX-ENG4 요청 3, FX-RES 요청 2).** 실행의 끝(FX-ENG4)이 남긴 돌지 않은 테스트의 줄과 아래 판정 요약의 `미평가(<끝>)`는 그 끝의 낱말이다(`hbs_cli.md` 7.6절의 표): `미평가(안전 상태로) · <제목>`, `판정 · 미평가(포트 상실) 1 · 오류 1` / `Verdicts · Not evaluated (Port lost) 1 · Error 1`. 전에는 정지 밖의 끝이 `미평가(이 버전이 모르는 값 <철자>)`였다. 낱말은 결과 보기와 같은 `hbs_runs`의 표 하나다(계약 36의 FX-UI2e 절). 패널의 소스는 바뀌지 않았다: 이미 그 표의 함수(`not_run_verdict_in`, `verdict_counts_in`)를 불렀다. 시험: `tests/run/fx_ui2e.rs`(손 기록 `ENDS_RECORD`와 `PORT_LOST_RECORD`를 실행 폴더에서 읽고 `fixtures::finished`로 끝난 실행을 보인다. 두 언어).
   - **FX-RES · 판정 요약과 결과로 가는 길(판정 97 1, FR-UXB-33).** 끝난 실행의 실행 상태 줄 바로 아래, 기록 사실 위에 그 기록의 테스트 판정을 센 줄이 온다: `판정 · 통과 2 · 실패 1 · 중단(정지) 1` / `Verdicts · Passed 2 · Failed 1 · Aborted (Stop) 1`.
     - 낱말은 ux 3절 판정 축의 고정 어휘와 그 이유다(`hbs_runs::verdict_counts_in`, 계약 36의 FX-RES 절). 차례는 판정 축의 차례이고, 한 판정의 이유들은 기록에 처음 나온 차례다. 정지가 끊은 테스트는 `중단(<정지>)`, 정지로 돌지 않은 선택 테스트는 `미평가(<이유>)`다. 어떤 테스트도 갖지 않은 판정은 적지 않는다(0을 적지 않는다).
     - 기록이 끝나지 않았으면 ` · 기록 미완`을 붙인다.

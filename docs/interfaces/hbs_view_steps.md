@@ -12,7 +12,8 @@
 `StepsServices::new(documents, navigator, analysis)`는 세 엔티티 손잡이를 가진다.
 필드는 비공개이며 접근자 셋은 같은 엔티티의 싼 사본을 준다. 서비스는 `Clone`이다.
 `create_steps(document, services, appearance, tab_index, window, cx)`는 실패하지 않고
-`Entity<StepsView>`를 준다. `Render`, `Focusable`, `EventEmitter<StepsEvent>`다.
+`Entity<StepsView>`를 준다. `Render`, `Focusable`, `EventEmitter<StepsEvent>`다(`AuthorCard`와
+꾸러미 FX-UI2e의 `GoToLine`도 낸다, 5.1절).
 `document()`는 정해진 문서, `services()`는 손잡이, `frame(cx)`은 마지막 그리기의 기록이다.
 `frame(cx)`의 App은 하위 키트가 마지막 paint에서 기록한 행 수를 읽기 위한 것이다.
 이전 프레임의 수를 대신 보고하지 않도록 원문 뷰의 방식을 따른다.
@@ -136,7 +137,14 @@ navigator의 규칙("글이 더 새로우면 `line`만 쓴다")대로, 편집 �
 - 「소속 바뀜」 알림 곁에 그 줄마다 [`{n}줄로 가기`] / [`Go to line {n}`] 단추가 있다. `n`은 옮긴 글의
   줄 번호이고 `StepsFrame.reparented_at`이 그 줄의 식별자다. 누르면 그 줄이 이 뷰의 태그로 공유
   선택이 된다. 원문 뷰가 공유 선택을 따라 그 줄로 간다. 단계 보기의 하위 보기를 원문으로 바꾸는 것은
-  조립의 몫이고 이 꾸러미에 없다.
+  조립의 몫이다(아래 FX-UI2e).
+- **꾸러미 FX-UI2e(FX-LANE 요청 3).** 단추가 그 줄을 공유 선택으로 만들면 뷰는 `GoToLine(LineId)`
+  사건을 한 번 낸다(`pub struct GoToLine(pub LineId)`, `EventEmitter<GoToLine> for StepsView`.
+  `StepsEvent`는 그대로다). 선택이 거절되면(문서가 닫힘, 줄이 없음) 사건이 없고 지금처럼
+  `StepsEvent::Notice`다. 조립은 이 사건에 그 문서의 탭을 원문 하위 보기로 바꾼다(`hbstudio.md`
+  49.31.1). 원문은 공유 선택을 따라 그 줄을 보이고 캐럿을 줄 맨 앞에 둔다. 시험:
+  `tests/steps/fx_ui2e.rs`의 `go_to_line_asks_the_host_for_the_line`(사건과 그 줄, 이동만으로는
+  사건이 없음), `hbstudio`의 `fx_ui2e::go_to_line_of_the_steps_view_shows_the_line_in_the_source`.
 - 알림은 옮긴 판에 속한다. 옮긴 판의 분석이 와도 남는다. 그래야 그 줄로 갈 수 있다. 다른 편집,
   되돌리기, 다른 판의 분석, 문서 닫기로 끝난다. FX-LANE 전에는 옮긴 판의 분석이 오는 즉시 알림이
   끝났다.

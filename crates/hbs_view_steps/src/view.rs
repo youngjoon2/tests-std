@@ -113,6 +113,12 @@ pub enum StepsEvent {
 
 pub struct AuthorCard(pub Option<LineId>);
 impl EventEmitter<AuthorCard> for StepsView {}
+/// A [Go to line] button of a move's report was pressed (FX-UI2e, FX-LANE request 3): the line,
+/// by its id in the document's text, is the shared selection now, and the host shows it in the
+/// document's source subview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GoToLine(pub LineId);
+impl EventEmitter<GoToLine> for StepsView {}
 enum FoldChange {
     Set(Vec<FoldKey>, bool),
 }
@@ -1211,7 +1217,8 @@ impl Render for StepsView {
             )
             .children(moved.map(|s| {
                 // The report, then a button for each of its lines: a press makes that line the
-                // shared selection, so the source shows it (FX-LANE, FR-GAP-20 (2)).
+                // shared selection, so the source shows it (FX-LANE, FR-GAP-20 (2)), and asks
+                // the host to show the source subview there (FX-UI2e).
                 let go = self
                     .frame
                     .reparented_at
@@ -1228,7 +1235,11 @@ impl Render for StepsView {
                             self.appearance.clone(),
                         )
                         .on_activate(move |window, cx| {
-                            let _ = weak.update(cx, |view, cx| view.select_line(line, window, cx));
+                            let _ = weak.update(cx, |view, cx| {
+                                if view.select_line(line, window, cx).is_ok() {
+                                    cx.emit(GoToLine(line));
+                                }
+                            });
                         })
                     });
                 div()

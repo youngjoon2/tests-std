@@ -1,0 +1,201 @@
+//! FX-UI2e: the one table of the screens' words for a record's facts (`src/words.rs`). The words
+//! are written here by hand from `hbs_cli.md` 7.2, 7.5 and 7.6 and ux 3. Each test names the slip
+//! it catches.
+use super::*;
+use hbs_schema::Name;
+use hbs_schema::language::Language::{English, Korean};
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap_or_else(|| panic!("`{text}` is not a name"))
+}
+
+/// Every reason of `hbs_cli.md` 7.6 (the order of its table), with its English and Korean.
+const ENDS: [(NotRunReason, &str, &str); 10] = [
+    (NotRunReason::Stopped, "Stop", "정지"),
+    (NotRunReason::SafetyRequested, "Make safe", "안전 상태로"),
+    (NotRunReason::ControlLost, "Control lost", "제어 상실"),
+    (NotRunReason::PortLost, "Port lost", "포트 상실"),
+    (
+        NotRunReason::IdleExpired,
+        "Idle limit expired",
+        "유휴 한계 만료",
+    ),
+    (
+        NotRunReason::PauseExpired,
+        "Pause limit expired",
+        "일시 정지 한계 만료",
+    ),
+    (
+        NotRunReason::SafePlanUnstored,
+        "Safe plan not stored",
+        "안전 계획 저장 안 됨",
+    ),
+    (NotRunReason::Suspended, "Suspend", "절전"),
+    (
+        NotRunReason::IdentityMismatch,
+        "Identity mismatch",
+        "신원 불일치",
+    ),
+    (NotRunReason::RunError, "Run error", "실행 오류"),
+];
+
+/// Each end that leaves a selected test unrun has the words of `hbs_cli.md` 7.6 in both
+/// languages, as the reason and in the verdict `미평가(<끝>)`. Catches the words FX-UI2d had only
+/// for `stopped`: before FX-UI2e every other reason read `이 버전이 모르는 값 safety_requested`.
+#[test]
+fn every_end_has_its_words_in_both_languages() {
+    for (reason, english, korean) in ENDS {
+        assert_eq!(not_run_text_in(English, reason), english, "{reason:?}");
+        assert_eq!(not_run_text_in(Korean, reason), korean, "{reason:?}");
+        assert_eq!(
+            not_run_verdict_in(English, reason),
+            format!("Not evaluated ({english})")
+        );
+        assert_eq!(
+            not_run_verdict_in(Korean, reason),
+            format!("미평가({korean})")
+        );
+    }
+}
+
+/// The verdict words and their reasons (`hbs_cli.md` 7.2): a line a person's stop cut is
+/// `미평가(정지)`, and the English keeps the space of ux 3's verdict axis. Catches the reason
+/// `stopped` FX-ENG2 added read as `미평가(이 버전이 모르는 값 stopped)` (FX-UI2d request 1).
+#[test]
+fn every_verdict_has_its_words_and_its_reason() {
+    use hbs_schema::{InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S, Verdict};
+    for (verdict, english, korean) in [
+        (Verdict::Pass, "Passed", "통과"),
+        (Verdict::Fail, "Failed", "실패"),
+        (Verdict::Error, "Error", "오류"),
+        (Verdict::Aborted, "Aborted", "중단"),
+        (Verdict::NoVerdict, "No verdict", "판정 없음"),
+        (
+            Verdict::Inconclusive(I::PausedInWindow),
+            "Indeterminate (Paused within window)",
+            "판정 불가(창 안에서 일시 정지)",
+        ),
+        (
+            Verdict::Inconclusive(I::NoSample),
+            "Indeterminate (No samples)",
+            "판정 불가(표본 없음)",
+        ),
+        (
+            Verdict::Inconclusive(I::EdgeStraddle),
+            "Indeterminate (Straddled boundary)",
+            "판정 불가(가장자리에 걸침)",
+        ),
+        (
+            Verdict::Inconclusive(I::ObservationGap),
+            "Indeterminate (Observation gap)",
+            "판정 불가(관측 공백)",
+        ),
+        (
+            Verdict::Inconclusive(I::TooFewSamples),
+            "Indeterminate (Insufficient samples)",
+            "판정 불가(표본 부족)",
+        ),
+        (
+            Verdict::Inconclusive(I::WeakOrigin),
+            "Indeterminate (Weak evidence)",
+            "판정 불가(약한 근거)",
+        ),
+        (
+            Verdict::NotEvaluated(N::EarlierFailure),
+            "Not evaluated (Previous failure)",
+            "미평가(앞의 실패)",
+        ),
+        (
+            Verdict::NotEvaluated(N::EarlierError),
+            "Not evaluated (Previous error)",
+            "미평가(앞의 오류)",
+        ),
+        (
+            Verdict::NotEvaluated(N::Stopped),
+            "Not evaluated (Stop)",
+            "미평가(정지)",
+        ),
+        (
+            Verdict::Skipped(S::NotApplicable),
+            "Skipped (Not applicable)",
+            "건너뜀(해당 없음)",
+        ),
+        (
+            Verdict::Skipped(S::FeatureMissing),
+            "Skipped (Required feature missing)",
+            "건너뜀(필요한 기능 없음)",
+        ),
+    ] {
+        assert_eq!(verdict_text_in(English, verdict), english);
+        assert_eq!(verdict_text_in(Korean, verdict), korean);
+    }
+    assert_eq!(
+        aborted_by_stop_in(Korean, StopKind::SecondStop),
+        "중단(두 번째 정지)"
+    );
+    assert_eq!(
+        aborted_by_stop_in(English, StopKind::Stop),
+        "Aborted (Stop)"
+    );
+}
+
+/// What a `let` took its value from (FR-FNA-25): the reading of a role, the command's id and its
+/// output, the copied name. Catches a source that says nothing of where the value came from
+/// (before FX-UI2e the screens showed no `let` at all) and a command without its output.
+#[test]
+fn a_let_names_its_source_in_both_languages() {
+    for (source, english, korean) in [
+        (
+            LetSource::Reading {
+                role: name("main"),
+                reading: name("voltage"),
+            },
+            "Reading main.voltage",
+            "읽기 main.voltage",
+        ),
+        (
+            LetSource::Command {
+                command: "demo.spin_sample@1".to_owned(),
+                output: name("speed"),
+            },
+            "Code command demo.spin_sample@1 · Output speed",
+            "코드 명령 demo.spin_sample@1 · 출력 speed",
+        ),
+        (LetSource::From(name("s")), "Name copy $s", "이름 복사 $s"),
+    ] {
+        assert_eq!(let_source_text_in(English, &source), english);
+        assert_eq!(let_source_text_in(Korean, &source), korean);
+    }
+}
+
+/// A refusal of preflight in ux 3's fixed words with its spelling, and a spelling ux 3 has no
+/// word for marked unknown with the spelling (FX-DOC1 6e). Catches the bare spelling
+/// `cannot-simulate` of before FX-UI2e, and a word made up for `image-missing`.
+#[test]
+fn a_preflight_refusal_is_in_the_fixed_words_with_its_spelling() {
+    for (kind, english, korean) in [
+        (
+            "cannot-simulate",
+            "Cannot simulate · cannot-simulate",
+            "시뮬레이션할 수 없음 · cannot-simulate",
+        ),
+        (
+            "dut-model-missing",
+            "No DUT model · dut-model-missing",
+            "DUT 모델 없음 · dut-model-missing",
+        ),
+        (
+            "driver-not-enabled",
+            "Not permitted · driver-not-enabled",
+            "허용 안 됨 · driver-not-enabled",
+        ),
+        (
+            "image-missing",
+            "Value unknown to this version image-missing",
+            "이 버전이 모르는 값 image-missing",
+        ),
+    ] {
+        assert_eq!(preflight_refusal_text_in(English, kind), english);
+        assert_eq!(preflight_refusal_text_in(Korean, kind), korean);
+    }
+}

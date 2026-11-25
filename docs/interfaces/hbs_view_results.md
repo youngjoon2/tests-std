@@ -77,11 +77,11 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
   - 끝나면 `내보냄 · <JUnit XML|CSV> · <경로>` / `Exported · …`(Info)다. 실패는 알림이다: `내보내기 실패 · <경로> · <단계> · <시스템의 글>`(단계는 `있던 파일 읽기`, `임시 파일 쓰기`, `파일을 제자리에 두기`, 남은 임시 파일이 있으면 그 경로), `내보내기 실패 · <경로> · 실행 기록 폴더 <폴더> 안`, `내보내기 실패 · 입력 <다이제스트> · <이유>`, 경로 창의 실패.
   - 내보내는 동안(경고, 경로 창, 쓰기, 바꾸기 물음) 두 내보내기는 `쓸 수 없음(기록을 내보내는 중)`이다. 내보내는 기록과 폴더는 요청한 때의 것이다. 그 사이 다른 기록을 골라도 바뀌지 않는다.
 - **여러 기록 지우기(판정 97 4).** 이력 트리는 표시를 허용한다(키트 트리의 `allow_marks`, `hbs_ui.md` 46.18의 FX-RES): Ctrl과 누르기나 Ctrl+Space로 한 행씩, Shift와 누르기나 목록의 키로 범위를 표시한다. 표시는 고르기가 아니어서 기록을 열지 않는다. 그냥 누르거나 키로 고르면 그 기록을 열고 표시를 지운다.
-  - 표시가 있으면 `고른 기록 <n>개 · <합계> B` / `<n> records marked · <total> B`(Info)가 보인다. 이력이 읽은 크기다. 크기를 모르는 기록이 있으면 합계에 넣지 않고 `고른 기록 <n>개 · 알 수 있는 크기 <합계> B · 크기 알 수 없음 <k>개`다. 결과 보기가 연 기록이 표시에 있으면 ` · 결과 보기가 연 기록은 지우지 않음`이 붙는다.
+  - 표시가 있으면 `고른 기록 <n>개 · <합계> B` / `<n> records marked · <total> B`(Info)가 보인다. 이력이 읽은 크기다. 크기를 모르는 기록이 있으면 합계에 넣지 않고 `고른 기록 <n>개 · 알 수 있는 크기 <합계> B · 크기 알 수 없음 <k>개`다. 결과 보기가 연 기록이 표시에 있으면 ` · 결과 보기가 연 기록도 지우고 닫음` / ` · The record open in the results view is deleted and closed too`가 붙는다(FX-UI2e, 아래 FX-UI2e 절. 전에는 ` · 결과 보기가 연 기록은 지우지 않음`이었다).
   - 삭제 단추는 `고른 기록 <n>개 삭제` / `Delete <n> marked records`가 되고, `RecordAction::Remove`는 표시한 기록을 지운다. 표시가 없으면 지금처럼 연 기록 하나다(위 5단계 절).
-  - 빠지는 기록과 그 이유: 결과 보기가 연 기록(`결과 보기가 연 기록` / `Open in the results view`), 모델이 거절한 기록(진행 중인 실행 기록, 실행 기록으로 나열되지 않은 폴더, 이력에 없거나 바뀐 기록, 검사하지 못한 기록. `Runs::select_removals`), 크기를 읽지 못한 기록.
-  - 확인은 한 번이다: `실행 기록 삭제` / `Delete run records`, `실행 기록 <n>개와 그 첨부를 삭제할까요?`, 세부 `선택 당시 <합계> B · 빠짐 <k>개: <폴더>: <이유>; …`(앞의 8개를 적고 나머지는 `외 <n>건`). 크기는 저장소가 다시 검사한 값이다. 첫 초점과 Escape는 취소다. 지울 수 있는 기록이 없으면 확인 없이 `쓸 수 없음(지울 수 있는 기록 없음) · <폴더>: <이유>; …` 알림이다.
-  - 답(`RunsEvent::RemovalsFinished`): 모두 지웠으면 `기록 <n>개 삭제함`(Info), 하나라도 못 지웠으면 `기록 <n>개 삭제함 · <m>개 삭제하지 못함: <폴더>: <이유>; …` 알림이다. 지우는 것은 실행 폴더뿐이다(저장소의 정리).
+  - 빠지는 기록과 그 이유: 모델이 거절한 기록(진행 중인 실행 기록, 실행 기록으로 나열되지 않은 폴더, 이력에 없거나 바뀐 기록, 검사하지 못한 기록. `Runs::select_removals`), 크기를 읽지 못한 기록. 결과 보기가 연 기록은 빠지지 않는다(FX-UI2e. 전에는 `결과 보기가 연 기록` / `Open in the results view`로 빠졌다).
+  - 확인은 한 번이다: `실행 기록 삭제` / `Delete run records`, `실행 기록 <n>개와 그 첨부를 삭제할까요?`, 세부 `선택 당시 <합계> B[ · 결과 보기가 연 기록도 지우고 닫음] · 빠짐 <k>개: <폴더>: <이유>; …`(앞의 8개를 적고 나머지는 `외 <n>건`). 크기는 저장소가 다시 검사한 값이다. 첫 초점과 Escape는 취소다. 지울 수 있는 기록이 없으면 확인 없이 `쓸 수 없음(지울 수 있는 기록 없음) · <폴더>: <이유>; …` 알림이다.
+  - 답(`RunsEvent::RemovalsFinished`): 모두 지웠으면 `기록 <n>개 삭제함`(Info), 하나라도 못 지웠으면 `기록 <n>개 삭제함 · <m>개 삭제하지 못함: <폴더>: <이유>; …` 알림이다. 결과 보기가 연 기록을 지웠으면 그 기록을 닫고(한 기록 삭제와 같다) ` · 결과 보기가 연 기록을 닫음` / ` · The record open in the results view was closed`가 `삭제함` 뒤에 붙는다. 지우는 것은 실행 폴더뿐이다(저장소의 정리).
 - **물음.** `RemovalPrompt`는 이 보기의 물음이다: 기록 하나와 여럿의 삭제 확인, 내보내기의 경로 창 경고와 바꾸기. 식별은 `hbstudio.remove-record.<n>`, `hbstudio.remove-records.<n>`, `hbstudio.export-record.path.<n>`, `hbstudio.export-record.replace.<n>`이고, 답은 모두 `removal_answer(id, choice)`가 받는다. 조립의 길은 그대로다.
 - 시험: `tests/results/fx_res.rs`. 기록은 판 1(`fixtures/s1/runs`의 `fail_current`, `pass`, `no_verdict`, `fixtures/s2/runs/s3_cycle`)과 판 2(`hbs_runs::fixtures`의 `STOPPED_RECORD`, `SECOND_STOP_RECORD`, `FIRST_STOP_RECORD`)의 손 기록을 실행 폴더에 두고 연다. 내보낸 바이트의 기대는 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`과 `fixtures/s7/export/no-verdict.csv`·`.xml`이다. 단추가 늘어 시험 창을 1000×720으로 키웠다(800×600에서는 FX-UI2d 시험이 읽는 아래 행이 단추 줄에 밀렸다).
 
@@ -101,7 +101,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 기록 판 2(`hbs_record.md`의 "기록 판 2" 절)의 정지 사실을 보인다. 낱말은 `hbs run`의 결과 줄과 같다(`hbs_cli.md` 7.5). 두 언어의 짝은 `hbs_runs`의 `stop_text_in`, `not_run_text_in`, `aborted_by_stop_in`, `not_run_verdict_in`이다(계약 36의 FX-UI2d 절).
 
 - **끊긴 테스트.** `TestResult::stopped`가 있는 `중단` 테스트의 행은 `<단계> · 중단(정지) · <제목>` 또는 `중단(두 번째 정지)`다. 영어는 `Aborted (Stop)`, `Aborted (Second stop)`다. `ResultRowRecord::word`도 그 글이고 `verdict`는 `Aborted` 그대로다.
-- **돌지 않은 테스트.** `RunResult::not_run`마다 `<단계> · 미평가(정지) · <제목>` 행이다(영어 `Not evaluated (Stop)`, Info 아이콘).
+- **돌지 않은 테스트.** `RunResult::not_run`마다 `<단계> · 미평가(정지) · <제목>` 행이다(영어 `Not evaluated (Stop)`, Info 아이콘). 정지 밖의 끝(FX-ENG4)은 그 끝의 낱말이다: `미평가(포트 상실)` 따위(아래 FX-UI2e 절).
   - 그 파일의 들어간 테스트 뒤, 파일 정리 앞에 온다.
   - `ShownRecord::unrun`(`UnrunRowRecord`: 테스트 줄, 제목, 이유, 낱말, 파일, 연결 상태)이다.
   - 세부는 결과 행처럼 `<파일> · 줄 <n> · <연결 상태>`다.
@@ -111,9 +111,24 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **노드 오류.** 정지한 기록에서도 원인 행(FX-UI2·FX-UI2b, `RunResults::problems`)이 노드 오류를 보인다: `노드 오류 · 줄 <n> · <단계> · <원인> · 기록 · 사건 <n> · <원천>`. `RunResult::node_errors`와 같은 줄이다.
 - 시험: `tests/results/fx_ui2d.rs`. 기록은 `hbs_runs::fixtures`의 손 기록 `STOPPED_RECORD`, `SECOND_STOP_RECORD`이고 디스크에서 연다.
 
+#### FX-UI2e · 모든 끝, `let`의 원천, 사전 점검 거부, 연 기록의 삭제 (판정 96; FX-UI2d 요청 1·2, FX-ENG4 요청 3, FX-RES 요청 2·3, FX-DOC1 6e)
+
+- **낱말 표 하나(FX-RES 요청 2).** 행의 판정과 이유, 끝의 낱말, `let`의 원천, 사전 점검 거부의 낱말은 `hbs_runs`의 표에서 온다(계약 36의 FX-UI2e 절). 실행 패널(계약 58)도 같은 함수를 쓴다. 이 보기의 `words.rs`에 있던 판정·이유 표(`verdict_reason`)는 지웠다. 보기가 정하는 것은 아이콘뿐이다(통과 Success, 실패·오류 Error, 판정 불가·중단 Warning, 미평가·건너뜀·판정 없음 Info, 전과 같다).
+- **모든 끝(FX-UI2d 요청 2, FX-ENG4 요청 3).** 돌지 않은 테스트의 행은 `<단계> · 미평가(<끝>) · <제목>`이다. 끝의 낱말은 `hbs_cli.md` 7.6절의 표다: `정지`, `안전 상태로`, `제어 상실`, `포트 상실`, `유휴 한계 만료`, `일시 정지 한계 만료`, `안전 계획 저장 안 됨`, `절전`, `신원 불일치`, `실행 오류`(영어 `Not evaluated (Make safe)` 따위). 전에는 정지 밖의 끝이 `미평가(이 버전이 모르는 값 <철자>)`였다. 이 판이 모르는 철자는 지금도 그 꼴이다.
+- **정지가 끊은 판정 줄(FX-UI2d 요청 1).** `not_evaluated(stopped)`인 판정 줄의 행은 `<단계> · 미평가(정지) · <줄>`이다(영어 `Not evaluated (Stop)`).
+- **`let` 행(FR-FNA-25, 판단 2).** 기록의 `let` 줄(`RunResults::lets`)마다 Info 아이콘의 행이다: `let <이름> · <원천> · 값 <값> · 출처 <출처> · 기록 · 사건 <n> · <원천 라벨>`, 증거 구간이 있으면 ` · 측정 · <구간> · <시계>`가 붙는다. 영어는 `let <name> · <source> · Value <value> · Origin <origin> · Record · event <n> · <source label>[ · Measurement · <span> · <clock>]`(위치 낱말은 ux 3절의 `측정` / `Measurement`)이다.
+  - `<원천>`은 `읽기 main.voltage`, `코드 명령 demo.spin_sample@1 · 출력 speed`, `이름 복사 $s`다(`hbs_runs::let_source_text_in`).
+  - 출처가 없는 복사(반복 변수의 값)는 `출처 없음` / `No origin`이다. 출처를 짓지 않는다.
+  - 행은 그 줄이 선 테스트의 판정 줄 행들 뒤(테스트의 준비 실패 같은 표지 앞)에 온다. 파일 준비·정리의 `let`은 그 파일 정리 행 뒤에 온다. 어디에도 들지 않는 `let`(접기가 받는 기록에는 없다)은 끝에 온다. 지우지 않는다.
+  - 행의 세부는 `<파일> · 줄 <n>`이다(연결 상태와 Enter는 없다).
+- **기록 걷기의 `let`(판단 2).** 걷기가 `let` 줄에 서 있으면 위치 줄 끝에 그 행의 글이 붙는다: `기록 · <원천> · 사건 <n> · <시각> · <시계> 시계 · <프레임> · let <이름> · <원천> · 값 …`. 줄은 기록의 `let_line(사건 번호)`로 찾는다. `ResultsFrame::position_words`가 위치 줄의 글이다(새 칸. 전에는 보기 안에만 있었다).
+- **사전 점검 거부(FX-DOC1 6e, 판단 4).** 거부 행은 `<단계> · <고정 어휘> · <철자> · <대상>`이다: `사전 점검 · 시뮬레이션할 수 없음 · cannot-simulate · main`, `사전 점검 · DUT 모델 없음 · dut-model-missing · board_a`, `사전 점검 · 허용 안 됨 · driver-not-enabled · <역할>`. 고정 어휘에 대응이 없는 철자는 `사전 점검 · 이 버전이 모르는 값 image-missing · app`이다. 전에는 철자만 보였다(`사전 점검 · cannot-simulate · main`).
+- **여러 기록 지우기의 연 기록(FX-RES 요청 3, 판단 3).** 결과 보기가 연 기록도 표시되면 함께 지운다. 표시 줄과 확인 세부가 `결과 보기가 연 기록도 지우고 닫음`을 말한다. 지웠으면 보기는 그 기록을 닫는다(행, 걷기, 줄 요청을 버리고 고른 기록이 없다). 한 기록 삭제와 같다. 답은 `기록 <n>개 삭제함 · 결과 보기가 연 기록을 닫음`이다. 위 FX-RES 절의 「여러 기록 지우기」를 이 판단대로 고쳤다.
+- 시험: `tests/results/fx_ui2e.rs`(손 기록 `ENDS_RECORD`, `PORT_LOST_RECORD`, `PREFLIGHT_REFUSED_RECORD`, `STOPPED_RECORD`, `SECOND_STOP_RECORD`를 실행 폴더에서 연다. 두 언어), `tests/results/words.rs`의 `the_rows_verdict_words_are_the_one_tables`, 바꾼 `tests/results/fx_res.rs`의 `marked_records_are_deleted_after_one_confirmation_that_counts_them`.
+
 ### FX-UI2b · 이유의 낱말, 행의 파일, 시각, 원인 행에서 줄로 (판정 96)
 
-- **판정 이유(FR-UXB-11).** 판정 불가·미평가·건너뜀의 이유는 화면 언어의 낱말이다. `hbs run`의 결과 줄과 같은 글이다(`hbs_cli.md` 7.2): 예를 들어 `판정 불가(창 안에서 일시 정지)`, `미평가(앞의 실패)`, `건너뜀(해당 없음)`. 영어 꼴은 괄호 앞에 빈칸이 있다(`Indeterminate (Paused within window)`, ux 3절의 판정 축). 이 판이 낱말을 모르는 이유는 `이 버전이 모르는 값 <철자>`다. 기록과 내보내기의 철자는 그대로다(설계 7장).
+- **판정 이유(FR-UXB-11).** 판정 불가·미평가·건너뜀의 이유는 화면 언어의 낱말이다. `hbs run`의 결과 줄과 같은 글이다(`hbs_cli.md` 7.2): 예를 들어 `판정 불가(창 안에서 일시 정지)`, `미평가(앞의 실패)`, `건너뜀(해당 없음)`. 영어 꼴은 괄호 앞에 빈칸이 있다(`Indeterminate (Paused within window)`, ux 3절의 판정 축). 이 판이 낱말을 모르는 이유는 `이 버전이 모르는 값 <철자>`다. 기록과 내보내기의 철자는 그대로다(설계 7장). FX-UI2e부터 그 낱말은 `hbs_runs::verdict_text_in`의 것이다(위 FX-UI2e 절).
 - **행의 파일(FR-UXB-26).** 결과 행과 원인 행의 세부는 `<파일> · 줄 <n> · <연결 상태>`다. 파일은 기록 머리의 입력에서 다이제스트로 찾은 이름(`ResultRowRecord::file`, `CauseRowRecord::file`)이고, 기록이 정하지 못하면 `파일 알 수 없음`이다.
 - **시각(FR-UXB-26).** 증거의 창·측정 구간·가장 긴 간격·유지·장벽, 수동 조작 기록의 시각, 무장 거부의 시각, 기록 걷기의 시각은 `time_text`의 글이다(계약 36). 구간의 두 끝은 늦은 끝의 단위 하나로 쓴다: `기록 · 창 0.2..1 s · 가상`. 모르는 시작은 `알 수 없음`이다.
 - **원인 행에서 줄로(FR-GAP-7의 남은 몫).** 노드 오류와 가드 거부 행은 `ShownRecord::causes`(`CauseRowRecord`: 줄, 글, 파일, 연결 상태)다. 결과 행과 같은 줄 비교로 연결 상태를 얻고, 그 행에서 Enter(`ResultsView::go_to_cause`)는 결과 행과 같이 Navigator의 `request_line`에 그 줄을 넘긴다.

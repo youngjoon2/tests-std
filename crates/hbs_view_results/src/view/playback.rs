@@ -103,11 +103,12 @@ fn marks(
 impl ResultsView {
     pub(super) fn update_position(&mut self) {
         let lang = self.language;
+        let record = self.record.as_deref();
         self.frame.position = self
             .cursor
             .as_ref()
             .and_then(|walk| walk.current().cloned());
-        self.position_label = self.cursor.as_ref().and_then(|walk| {
+        self.frame.position_words = self.cursor.as_ref().and_then(|walk| {
             let p = walk.current()?;
             let at = p
                 .time
@@ -146,18 +147,21 @@ impl ResultsView {
                     .collect::<Vec<_>>()
                     .join(" › "),
             };
-            Some(
-                hbs_ui::ui_format!(
-                    lang,
-                    "Record · {} · event {} · {} · {}",
-                    "기록 · {} · 사건 {} · {} · {}",
-                    words::source(lang, walk.source),
-                    p.number,
-                    at,
-                    position
-                )
-                .into(),
-            )
+            let mut label = hbs_ui::ui_format!(
+                lang,
+                "Record · {} · event {} · {} · {}",
+                "기록 · {} · 사건 {} · {} · {}",
+                words::source(lang, walk.source),
+                p.number,
+                at,
+                position
+            );
+            // At a `let` line, what it took its value from (FX-UI2e): the record walk shows the
+            // row's words, found by the line's number.
+            if let Some(line) = record.and_then(|r| r.let_line(p.number)) {
+                label.push_str(&format!(" · {}", words::binding(lang, line)));
+            }
+            Some(label.into())
         });
     }
     pub fn record_command(
@@ -318,6 +322,6 @@ impl ResultsView {
     /// Where the record walk stands, under the buttons.
     pub(super) fn position_line(&self) -> Option<gpui::SharedString> {
         self.frame.position.as_ref()?;
-        self.position_label.clone()
+        self.frame.position_words.clone()
     }
 }

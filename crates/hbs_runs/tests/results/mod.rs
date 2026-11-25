@@ -8,6 +8,8 @@ use std::fs;
 use std::{path::Path, sync::Arc};
 #[cfg(feature = "fixtures")]
 mod fx_res;
+#[cfg(feature = "fixtures")]
+mod fx_ui2e;
 
 async fn open_result(
     service: &Entity<Runs>,

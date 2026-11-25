@@ -4,77 +4,20 @@ use hbs_runs::RecordedVerdict;
 use hbs_schema::{ClockName, Detail, Origin, Source, Value, Verdict};
 use hbs_ui::icons::Icon;
 
+/// A verdict's words with its reason and its icon. The words are `hbs_runs::verdict_text_in`'s,
+/// the one table the run panel and `hbs run`'s result lines share (FX-RES request 2, FX-UI2e):
+/// this view keeps no copy of them. Only the icon is the view's.
 pub(crate) fn verdict(lang: hbs_ui::UiLanguage, v: Verdict) -> (String, Icon) {
-    let (word, icon) = match v {
-        Verdict::Pass => (
-            hbs_schema::language::StatusWord::Passed.label_with(lang.labels()),
-            Icon::Success,
-        ),
-        Verdict::Fail => (
-            hbs_schema::language::StatusWord::Failed.label_with(lang.labels()),
-            Icon::Error,
-        ),
-        Verdict::Inconclusive(_) => (lang.label("Indeterminate", "판정 불가"), Icon::Warning),
-        Verdict::NotEvaluated(_) => (lang.label("Not evaluated", "미평가"), Icon::Info),
-        Verdict::Error => (
-            hbs_schema::language::StatusWord::Error.label_with(lang.labels()),
-            Icon::Error,
-        ),
-        Verdict::Skipped(_) => (lang.label("Skipped", "건너뜀"), Icon::Info),
-        Verdict::Aborted => (
-            hbs_schema::language::StatusWord::Aborted.label_with(lang.labels()),
-            Icon::Warning,
-        ),
-        Verdict::NoVerdict => (
-            hbs_schema::language::StatusWord::NoVerdict.label_with(lang.labels()),
-            Icon::Info,
-        ),
+    use hbs_schema::VerdictKind as K;
+    let icon = match v.kind() {
+        K::Pass => Icon::Success,
+        K::Fail | K::Error => Icon::Error,
+        K::Inconclusive | K::Aborted => Icon::Warning,
+        K::NotEvaluated | K::Skipped | K::NoVerdict => Icon::Info,
     };
-    // The reason in the screen's words, as `hbs run` writes it (FR-UXB-11); the English form
-    // keeps a space before the parenthesis (ux.md 3, the verdict axis).
     (
-        verdict_reason(lang, v).map_or_else(
-            || word.to_owned(),
-            |reason| hbs_ui::ui_format!(lang, "{word} ({reason})", "{word}({reason})"),
-        ),
+        hbs_runs::verdict_text_in(crate::model_language(lang), v),
         icon,
-    )
-}
-/// The words of a verdict's reason, the same as `hbs run`'s result lines (`hbs_cli.md` 7.2). A
-/// reason this version has no words for keeps its record spelling, marked unknown.
-fn verdict_reason(lang: hbs_ui::UiLanguage, v: Verdict) -> Option<String> {
-    use hbs_schema::{InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S};
-    let word = match v {
-        Verdict::Inconclusive(r) => match r {
-            I::PausedInWindow => lang.label("Paused within window", "창 안에서 일시 정지"),
-            I::NoSample => lang.label("No samples", "표본 없음"),
-            I::EdgeStraddle => lang.label("Straddled boundary", "가장자리에 걸침"),
-            I::ObservationGap => lang.label("Observation gap", "관측 공백"),
-            I::TooFewSamples => lang.label("Insufficient samples", "표본 부족"),
-            I::WeakOrigin => lang.label("Weak evidence", "약한 근거"),
-            other => return Some(unknown_reason(lang, other.as_str())),
-        },
-        Verdict::NotEvaluated(r) => match r {
-            N::EarlierFailure => lang.label("Previous failure", "앞의 실패"),
-            N::EarlierError => lang.label("Previous error", "앞의 오류"),
-            other => return Some(unknown_reason(lang, other.as_str())),
-        },
-        Verdict::Skipped(r) => match r {
-            S::NotApplicable => lang.label("Not applicable", "해당 없음"),
-            S::FeatureMissing => lang.label("Required feature missing", "필요한 기능 없음"),
-            other => return Some(unknown_reason(lang, other.as_str())),
-        },
-        Verdict::Pass | Verdict::Fail | Verdict::Error | Verdict::Aborted | Verdict::NoVerdict => {
-            return None;
-        }
-    };
-    Some(word.to_owned())
-}
-fn unknown_reason(lang: hbs_ui::UiLanguage, spelling: &str) -> String {
-    hbs_ui::ui_format!(
-        lang,
-        "Value unknown to this version {spelling}",
-        "이 버전이 모르는 값 {spelling}"
     )
 }
 pub(crate) fn source(lang: hbs_ui::UiLanguage, s: Source) -> &'static str {
@@ -110,6 +53,37 @@ fn origin(lang: hbs_ui::UiLanguage, s: Origin) -> &'static str {
         }
         Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
+}
+/// A `let` line of the record (FR-FNA-25, FX-UI2e): the name, what it took its value from (the
+/// words of `hbs_runs::let_source_text_in`), the value and its origin, the record line and its
+/// source, and when the value was observed on which clock. A copy of a name that holds no origin
+/// (a loop variable) says `출처 없음`: no origin is made up for it.
+pub(crate) fn binding(lang: hbs_ui::UiLanguage, line: &hbs_runs::RecordedLet) -> String {
+    let e = &line.event;
+    let from = hbs_runs::let_source_text_in(crate::model_language(lang), &e.source);
+    let origin = e.origin.map_or_else(
+        || lang.label("No origin", "출처 없음").to_owned(),
+        |o| hbs_ui::ui_format!(lang, "Origin {}", "출처 {}", origin(lang, o)),
+    );
+    let mut text = hbs_ui::ui_format!(
+        lang,
+        "let {} · {from} · Value {} · {origin} · Record · event {} · {}",
+        "let {} · {from} · 값 {} · {origin} · 기록 · 사건 {} · {}",
+        e.name.as_str(),
+        value(lang, &e.value),
+        line.number,
+        source(lang, line.source)
+    );
+    // The position word of ux 3 (`측정` / `Measurement`) on the evidence's interval and clock.
+    if let (Some(t), Some(c)) = (e.evidence, e.clock) {
+        text.push_str(&format!(
+            " · {} · {} · {}",
+            hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
+            span_text(lang, t.earliest.map(|v| v.0), t.latest.0),
+            clock(lang, c)
+        ));
+    }
+    text
 }
 pub(crate) fn clock(lang: hbs_ui::UiLanguage, c: ClockName) -> &'static str {
     match c {

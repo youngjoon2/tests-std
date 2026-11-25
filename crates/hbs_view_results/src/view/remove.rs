@@ -3,15 +3,25 @@
 //! FX-RES (judgment 97 4): records marked in the history (Ctrl and Shift with a press or a list
 //! key) are deleted after one confirmation that counts them and their size and names the ones
 //! left out and why: the record of the running run, a folder not listed as a run or one that
-//! cannot be inspected, and the record this view has open. Only run folders are deleted, and
-//! the answer names each one that was not and why.
+//! cannot be inspected. Only run folders are deleted, and the answer names each one that was not
+//! and why. The record this view has open is deleted with the others when it is marked, and the
+//! view closes it, as the deletion of the one selected record does (FX-UI2e, FX-RES request 3):
+//! the marks' line and the confirmation say so.
 use super::*;
 use crate::{RecordAction, RemovalPrompt};
 use gpui::SharedString;
 use hbs_ui::UiPhrase;
 
-/// The record the results view has open is left out of a deletion of marked records.
-const OPEN_IN_VIEW: UiPhrase = UiPhrase::new("Open in the results view", "결과 보기가 연 기록");
+/// The record the results view has open is among the marked ones: it is deleted and closed.
+const OPEN_CLOSED: UiPhrase = UiPhrase::new(
+    "The record open in the results view is deleted and closed too",
+    "결과 보기가 연 기록도 지우고 닫음",
+);
+/// The answer of a deletion of marked records that deleted the record the view had open.
+const OPEN_DELETED: UiPhrase = UiPhrase::new(
+    "The record open in the results view was closed",
+    "결과 보기가 연 기록을 닫음",
+);
 /// How many left-out or undeleted records a confirmation or an answer names; the rest are
 /// counted.
 const NAMED_MAX: usize = 8;
@@ -121,10 +131,7 @@ impl ResultsView {
                 .iter()
                 .any(|folder| self.wanted.as_ref() == Some(folder))
             {
-                text.push_str(lang.label(
-                    " · the record open in the results view is not deleted",
-                    " · 결과 보기가 연 기록은 지우지 않음",
-                ));
+                text.push_str(&format!(" · {}", OPEN_CLOSED.text(lang)));
             }
             text.into()
         });
@@ -237,9 +244,10 @@ impl ResultsView {
         cx.notify();
         Ok(())
     }
-    /// The deletion of the marked history records: the record this view has open is left out,
-    /// the model checks and inspects the others on the background executor, and one question
-    /// counts the ones it can delete and their size when inspected and names the ones left out.
+    /// The deletion of the marked history records: the model checks and inspects them on the
+    /// background executor, and one question counts the ones it can delete and their size when
+    /// inspected, names the ones left out, and says when the record this view has open is among
+    /// them (it is deleted and closed).
     fn ask_removals(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
         let lang = self.language;
         if self.selecting_removal || self.removal.is_some() || self.removals.is_some() {
@@ -248,19 +256,7 @@ impl ResultsView {
                     .into(),
             ));
         }
-        let mut left_out: Vec<LeftOut> = Vec::new();
-        let mut asked = Vec::new();
-        for folder in self.frame.marked.iter() {
-            if self.wanted.as_ref() == Some(folder) {
-                let why = [
-                    OPEN_IN_VIEW.english.to_owned(),
-                    OPEN_IN_VIEW.korean.to_owned(),
-                ];
-                left_out.push((folder.clone(), why));
-            } else {
-                asked.push(folder.clone());
-            }
-        }
+        let asked = self.frame.marked.to_vec();
         let task = self
             .services
             .runs
@@ -268,23 +264,20 @@ impl ResultsView {
         self.selecting_removal = true;
         cx.spawn(async move |view, cx| {
             let selected = task.await;
-            let _ = view.update(cx, |v, cx| v.removals_selected(selected, left_out, cx));
+            let _ = view.update(cx, |v, cx| v.removals_selected(selected, cx));
         })
         .detach();
         cx.notify();
         Ok(())
     }
-    fn removals_selected(
-        &mut self,
-        selected: hbs_runs::SelectedRemovals,
-        mut left_out: Vec<LeftOut>,
-        cx: &mut Context<Self>,
-    ) {
+    fn removals_selected(&mut self, selected: hbs_runs::SelectedRemovals, cx: &mut Context<Self>) {
         let lang = self.language;
         self.selecting_removal = false;
-        for (folder, error) in &selected.excluded {
-            left_out.push((folder.clone(), both(error)));
-        }
+        let mut left_out: Vec<LeftOut> = selected
+            .excluded
+            .iter()
+            .map(|(folder, error)| (folder.clone(), both(error)))
+            .collect();
         // A record whose size cannot be read is not deleted: the question says what it deletes.
         let mut chosen = Vec::new();
         let mut size = 0u64;
@@ -309,8 +302,15 @@ impl ResultsView {
             return;
         }
         let n = chosen.len();
+        let open = self
+            .wanted
+            .as_ref()
+            .is_some_and(|open| chosen.iter().any(|record| record.folder() == open.as_ref()));
         let detail = |lang: hbs_ui::UiLanguage| -> SharedString {
             let mut text = hbs_ui::ui_format!(lang, "{size} B when selected", "선택 당시 {size} B");
+            if open {
+                text.push_str(&format!(" · {}", OPEN_CLOSED.text(lang)));
+            }
             if !left_out.is_empty() {
                 let k = left_out.len();
                 text.push_str(&hbs_ui::ui_format!(
@@ -364,7 +364,8 @@ impl ResultsView {
         cx.notify();
     }
     /// What the model answered for a deletion of several records: how many were deleted, and
-    /// each one that was not with why.
+    /// each one that was not with why. When the record this view has open was deleted, the view
+    /// closes it, as after the deletion of the one selected record, and says so.
     pub(super) fn removals_finished(
         &mut self,
         results: &[(Arc<Path>, Result<(), hbs_runs::RunError>)],
@@ -378,6 +379,15 @@ impl ResultsView {
             .collect();
         let mut text =
             hbs_ui::ui_format!(lang, "{deleted} records deleted", "기록 {deleted}개 삭제함");
+        let open = self.wanted.as_ref().is_some_and(|open| {
+            results
+                .iter()
+                .any(|(folder, answer)| folder == open && answer.is_ok())
+        });
+        if open {
+            self.clear_record(cx);
+            text.push_str(&format!(" · {}", OPEN_DELETED.text(lang)));
+        }
         if failed.is_empty() {
             self.message_icon = Icon::Info;
             self.frame.message = Some(text.into());

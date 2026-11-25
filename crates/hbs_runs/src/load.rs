@@ -222,6 +222,7 @@ fn read_record(
     let mut control_loss = None;
     let mut manual_intervention = false;
     let mut manual = Vec::new();
+    let mut lets = Vec::new();
     let mut recorder = crate::debug::Recorder::default();
     // A last line cut without its LF ends the fold instead of failing it (judgment D-11): the
     // whole lines before it are the result, which has no tail and so is incomplete.
@@ -261,6 +262,11 @@ fn read_record(
                     });
                 }
             }
+            EventBody::Let(binding) => lets.push(RecordedLet {
+                number: event.n,
+                source: event.source,
+                event: binding.clone(),
+            }),
             EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
                 attachments.push(attachment(folder, event.n, event.source, resource));
             }
@@ -343,6 +349,7 @@ fn read_record(
     results.control_loss = control_loss;
     results.manual_intervention |= manual_intervention;
     results.manual = manual.into();
+    results.lets = lets.into();
     results.walk = Some(walk);
     results.torn = torn;
     results.project = record_project(folder);
