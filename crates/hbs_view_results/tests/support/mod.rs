@@ -18,7 +18,9 @@ pub fn open_in(
         cx.new(Documents::new),
         cx.new(Navigator::new),
     );
-    let window = cx.open_window(size(px(800.), px(600.)), |window, cx| {
+    // The view's buttons wrap over the record (FX-RES added the results flow's and the walk's):
+    // the window is tall enough for the rows the tests read under them.
+    let window = cx.open_window(size(px(1000.), px(720.)), |window, cx| {
         let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
         appearance.update(cx, |a, cx| a.set_language(language, cx));
         Host(create_results(services.clone(), appearance, 0, window, cx))

@@ -150,6 +150,8 @@ pub fn complete(input: &CompletionInput<'_>) -> Completion;                     
 
 // 사전 점검 (preflight.rs)
 #[non_exhaustive] pub enum PreflightTarget<'a> { Simulated { model: Option<&'a SimModel> }, Bench(&'a Bench) }   // + Copy, Debug
+// FX-ENG3(D-8)가 더했다. BenchCommands는 계약 39가 더했다(6.2.1절)
+//   SimulatedCommands { model: Option<&'a SimModel>, admitted: &'a [CommandId] }
 pub struct PreflightInput<'a> { pub target: PreflightTarget<'a>, pub registry: &'a Registry, pub dut: &'a DutProfile,
     pub images: &'a [ImageFact], pub selection: &'a Selection }                  // Clone, Copy, Debug
 pub struct ImageFact { pub name: Name, pub state: ImageState }
@@ -163,6 +165,7 @@ pub struct Refusal { pub kind: PreflightKind, pub source: Option<SourceMap>, pub
 impl PreflightKind { pub fn as_str(&self) -> &'static str; }                    // 행 j0. 진짜(6.3절)
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight; // 실제(R), S2-N9b
 pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal>;   // S2-RF-N 행 r1, 6.4절
+pub fn model_name_refusals(dut: &DutProfile, registry: &Registry, model: &SimModel) -> Vec<Refusal>;   // FX-ENG3, 6.2.2절. PreflightKind::ModelNameUnknown
 
 // [identify]의 묶음 (identity.rs, 꾸러미 S2-RF-N 행 r1, 6.4절)
 pub struct IdentityCheck { pub role: Name, pub reading: Name, pub field: Name, pub args: Vec<(Name, Value)>,
@@ -325,6 +328,15 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 - 창 밖의 `expect`와 `let`은 그 자리에서 한 번 읽는다. 원천이 `$name`이나 `call`이어도 지금처럼 받는다(4.5절).
 - 원천을 묶은 뒤, 등급 규칙(`wait-until-event`, `always-on-event`)과 시험보다 먼저 본다.
 
+#### 4.4.2 파생 읽기의 패턴 (FX-ENG3, FR 판정 96의 판단 3, FR-ALL-07)
+
+추출기가 읽는 파생 읽기(`hbs_catalog.md` 16.4.1절의 `number_source`, std의 `console.number`)의 입력 `pattern`은 엔진이 그 읽기의 항목을 뽑는 패턴이다. 계획은 엔진과 같은 함수(`hbs_catalog::extract::NumberPattern::parse`)로 본다.
+
+- `pattern` 인자의 값은 계획을 지을 때 알려진 값이어야 하고(쓴 값, `$dut.` 값, `for each`가 나열한 값마다) 그 값이 패턴이어야 한다(`{}` 정확히 한 번). 아니면 `pattern-invalid`(error, 범위: 그 인자의 값, 데이터 없음)다. `$name`(실행이 채우는 값)은 계획 때 알 수 없으므로 `pattern-invalid`다.
+- 묶이지 않은 인자(타입이 틀린 값 등)는 그 진단만 선다. 추출기가 읽지 못하는 선언의 파생 읽기는 이 검사를 받지 않는다(엔진이 돌리지 않는다, `hbs_engine.md` 3절).
+- 읽기의 값 타입은 지금처럼 `unit` 인자가 준 단위의 차원이다.
+- 시험: `tests/scenarios/binding/fx_eng3`의 `a_pattern_holds_one_placeholder_and_is_known_when_the_plan_is_made`.
+
 ### 4.5 창 밖의 `expect`
 
 창 밖의 `expect C`는 `Check(Observation)` 노드다(설계 6.6절: 그 자리에서 한 번 읽어 판정한다, 레벨만. 사건은 `needs-window`). 왼쪽과 값의 규칙은 4.4절과 같다. 왼쪽은 슬롯(`$name`, `let`이나 반복 변수)이나 `call`(코드 명령의 하나뿐인 출력)일 수도 있다(설계 6.4절).
@@ -435,6 +447,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `occurs-needs-event` | error | 레벨에 원천만 쓴 조건 | 원천 토큰 |
 | `wait-until-event` | error | 사건에 `wait until` | 원천 토큰 |
 | `source-not-sampled` | error | 시간에 걸쳐 읽는 줄(창 안의 판정 줄과 `let`, `wait until`, `watch`)의 원천이 `$name`이나 `call`이다(4.4.1절, FX-ENG2) | 원천 토큰 |
+| `pattern-invalid` | error | 추출기가 읽는 파생 읽기의 `pattern`이 `{}`를 정확히 한 번 품은 글이 아니거나 계획 때 알 수 없는 값이다(4.4.2절, FX-ENG3) | 그 인자의 값 |
 | `hold-on-event` | error | 사건에 `for D` | 그 시간 값 |
 | `always-on-event` | error | 창 안의 `always`나 `watch always`가 사건을 읽는다(S2-N9c, 4.4절) | 원천 토큰 |
 | `needs-hold` | warning | 창 안에서 레벨을 범위나 순서로 `for` 없이 견준다(설계 6.9절) | 그 줄의 노드 범위 |
@@ -728,7 +741,35 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - 시뮬레이션 대상, 프로필의 그룹(FR-FNA-21, 설계 3장: 그룹이 없으면 오류): 계획의 역할마다 프로필 역할의 `needs`에 그 타입이 선언하지 않은 그룹이 있으면 `GroupNotOffered`(`subject`는 `역할.그룹`, 원천 없음)다. 벤치에서는 그런 그룹을 어느 드라이버도 선언하지 않으므로 같은 거절이다. 그런 오타는 결합이 보지 않는다(프로필의 `needs`는 실행의 대상이 정하는 장비에 대한 것이다).
 - 시뮬레이션 대상, 해제 동작(FR-FNA-22, `hbs_engine.md` 17.14): 줄이 쓰는 동작이 `released_by`를 선언하면 범위 끝이 그 동작을 스스로 부르므로, 그 동작과 그것의 `requires_fresh` 읽기에도 쌍둥이 항목이 있어야 한다(없으면 원천 없는 `CannotSimulate`).
 - 시뮬레이션 대상, 모델(FR-VER-4): 시뮬레이션 모델이 프로필에 없는 역할을 쓰면(시작 상태, 규칙의 조건, 규칙의 효과) `ModelRoleUnknown`(`subject`는 그 역할, 원천 없음, 역할마다 한 번)이고 시뮬레이터를 띄우기 전에 거절한다. `model_refusals(dut, model)`이 계획 없이 같은 거절을 준다: 모델을 읽는 검사가 부를 수 있다.
-- 코드 명령은 `NotSupportedYet`이다. 이 판의 계획은 코드 명령을 담지 않는다: 그 줄은 결합의 `not-supported-yet`이라 `into_runnable`이 계획을 돌려주고 사전 점검에 닿지 않는다(4.12절, 시험 `tests/preflight`).
+- 코드 명령은 6.2.1절이다(계약 39가 결합을 넣었다. 이 문장이 적던 `NotSupportedYet`은 없어졌다).
+- 시뮬레이션 대상, 모델의 쌍둥이 이름은 6.2.2절이다.
+
+#### 6.2.1 코드 명령과 대상 (FX-ENG3, FR 판정 96의 D-8, FR-FNA-16)
+
+설계 5장: 코드 명령은 `sim = "host_only"`일 때만 시뮬레이션 세션에서 돈다. 판단 D-8이 설계 16장 5.8의 S5-OD-3을 닫는다. 줄의 코드 명령마다(`required_commands`의 차례, 원천은 그 첫 줄):
+
+| 대상 | `host_only` 선언 | 호스트가 허락함(`admitted`) | 답 |
+|---|---|---|---|
+| `Simulated { model }` | 아니오 | (없음) | `CannotSimulate` |
+| `Simulated { model }` | 예 | (없음: 이 대상의 호스트는 코드 명령을 돌리지 않는다) | `CodeHostUnavailable` |
+| `SimulatedCommands { model, admitted }` | 아니오 | 상관없음 | `CannotSimulate` |
+| `SimulatedCommands { model, admitted }` | 예 | 예 / 아니오 | 거절 없음 / `CodeHostUnavailable` |
+| `Bench(bench)` | 상관없음 | (없음) | `CodeHostUnavailable` |
+| `BenchCommands { bench, admitted }` | 상관없음 | 예 / 아니오 | 거절 없음 / `CodeHostUnavailable` |
+
+- `SimulatedCommands`는 `Simulated`의 모든 점검(쌍둥이, 모델)을 그대로 하고, 호스트가 이 세션에서 돌릴 코드 명령(다이제스트, 자리, 인터프리터의 증거를 세운 것)을 더 받는다. 벤치의 `BenchCommands`와 같은 꼴이다.
+- 명령의 콜백이 부르는 역할은 쌍둥이가 받고 가드를 지난다(`hbs_engine.md`의 "시뮬레이션 세션의 `host_only` 코드 명령").
+- `hbs run --simulated`는 지금 `Simulated { model }`로 부른다(`hbs_cli`가 시뮬레이션에서 코드 명령의 호스트를 세우지 않는다. FX-ENG3 보고의 요청). 그래서 `host_only` 명령은 지금 `code-host-unavailable`이다.
+- 시험: `tests/preflight/fx_eng3.rs`의 `a_host_only_code_command_runs_on_a_simulated_target_the_host_admitted_it_to`. `tests/preflight`의 `an_external_callback_command_keeps_a_target_refusal_at_the_bound_line`은 `host_only` 명령에 `cannot-simulate`를 박아 두었으므로 이 표대로 `code-host-unavailable`로 바꿨다.
+
+#### 6.2.2 모델의 쌍둥이 이름 (FX-ENG3, FX-MRG 요청 2, FR 판정 96의 9절)
+
+시뮬레이션 대상의 모델(`model`이 있을 때), `ModelRoleUnknown` 다음, `CannotSimulate`(모델 조건의 사건 읽기) 앞에 선다. `model_name_refusals(dut, registry, model)`이 계획 없이 같은 거절을 준다. `hbs check`와 `hbs plan`이 그것을 쓰고 센다(`hbs_cli.md` 20.5절의 2, 모델 파일을 자세한 것에 싣는다).
+
+- 대어 보는 이름은 세계를 지을 때 쌍둥이가 찾는 이름이다(`hbs_sim.md` 4.6절의 `UnknownName`): 시작 상태의 값마다 그 역할 쌍둥이의 상태 변수(`[twin] state`. 입력은 아니다), 규칙 조건의 읽기(쌍둥이가 값을 주는 읽기 항목)와 그 필드(쓰지 않으면 읽기 자신의 이름. 그 읽기의 필드이고 쌍둥이 항목이 값을 주는 것), `draw`의 입력(`[twin] input`), `put`의 표.
+- 없는 이름마다 `ModelNameUnknown`(`model-name-unknown`, `subject`는 `역할.이름`, 원천 없음: 모델의 이름에는 자리가 없다)이고, 같은 것은 한 번, 모델의 차례(시작 상태, 그다음 규칙마다 조건과 효과)다.
+- 타입이 사건으로 선언한 읽기를 읽는 조건은 여기서 보지 않는다(그것은 `CannotSimulate`). 프로필에 없는 역할은 `ModelRoleUnknown`이고, 타입이 레지스트리에 없거나 쌍둥이가 없는 역할은 여기서 볼 것이 없다. 값의 종류, 차원, 단위는 세계가 본다(이 거절은 이름만이다).
+- 시험: `tests/preflight/fx_eng3.rs`의 `a_model_name_the_twin_does_not_have_is_refused_with_role_and_name`, `hbs_cli`의 `fx_eng3::a_model_name_the_twin_lacks_is_refused_before_the_simulator_starts`.
 
 ### 6.3 거절의 철자와 기록 (꾸러미 S2-C3 행 j0)
 
@@ -751,6 +792,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 | `NotSupportedYet` | `not-supported-yet` |
 | `TestNameAmbiguous` | `test-name-ambiguous` |
 | `ModelRoleUnknown` | `model-role-unknown` |
+| `ModelNameUnknown` | `model-name-unknown` |
 
 - 철자는 진단 종류(4.12절)처럼 소문자와 `-`다. `not-supported-yet`은 결합의 같은 철자와 같은 글이고 둘을 가르는 것은 단계다: 결합의 진단은 `refused`의 `diagnostics`에 층과 함께, 사전 점검의 거절은 `refusals`에 층 없이 선다.
 - **층.** 사전 점검의 거절에는 층(`hbs_schema::Layer`)이 없다. `Layer`의 셋(`syntax`, `structure`, `binding`)은 계획을 짓는 검사의 층이고 사전 점검은 그 뒤의 단계다(설계 1장의 규칙 3, 7장). 기록에서는 `refusals`라는 목록이 그 단계다.

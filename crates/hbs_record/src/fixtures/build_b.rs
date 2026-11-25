@@ -15,8 +15,8 @@ use hbs_schema::{
 
 use crate::{
     ActionEvent, ActionOutcome, EndState, EndStateEvent, Enter, EventBody, FaultEvent, FaultKind,
-    Flow, IterInfo, Leave, LetEvent, LineOutcome, LineResult, LineThrough, LineValue, MarkEvent,
-    Mode, ReadCause, ReadEvent, ReadValue, ResourceEvent, ResourceOp, ResourceOutcome,
+    Flow, IterInfo, Leave, LetEvent, LetSource, LineOutcome, LineResult, LineThrough, LineValue,
+    MarkEvent, Mode, ReadCause, ReadEvent, ReadValue, ResourceEvent, ResourceOp, ResourceOutcome,
     SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, ScopeResult,
     StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, TestResult, VerdictEvent, VerdictNote,
     WaitEvent,
@@ -442,10 +442,12 @@ pub(crate) fn let_line(
     EventBody::Let(LetEvent {
         step,
         name: name(slot),
-        role: name(role),
-        reading: name(reading),
+        source: LetSource::Reading {
+            role: name(role),
+            reading: name(reading),
+        },
         value,
-        origin,
+        origin: Some(origin),
         evidence: Some(TimeInterval {
             earliest: Some(Nanos(earliest)),
             latest: Nanos(latest),

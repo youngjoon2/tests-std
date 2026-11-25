@@ -24,7 +24,7 @@ use gpui::{
     Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
     Window, canvas, div, prelude::*, px, relative, uniform_list,
 };
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 /// One visible row. `expanded` is `None` for a leaf, `Some(state)` for a row that can expand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +129,12 @@ pub enum TreeEvent {
     Activated { id: SharedString },
 }
 
+/// The rows a person marked in a tree that allows marks ([`Tree::allow_marks`]) changed; the
+/// owner reads them with [`Tree::marked`] (FX-RES, judgment 97 4). Its own event, so that the
+/// owners that match every [`TreeEvent`] are not touched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeMarked;
+
 /// One painted row. A faulty row records its fault; a missing row is drawn at depth 0 as a
 /// leaf.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +147,8 @@ pub struct TreeRowFrame {
     pub depth: u16,
     pub expanded: Option<bool>,
     pub selected: bool,
+    /// The row is marked ([`Tree::allow_marks`]); always `false` in a tree without marks.
+    pub marked: bool,
     pub fault: Option<TreeError>,
 }
 
@@ -160,6 +168,15 @@ pub struct TreeFrame {
 struct Selection {
     index: usize,
     id: Option<SharedString>,
+}
+
+/// The marked rows of a tree that allows marks: each marked row of the current source by its
+/// number, with its id (only a row that passed its checks is marked), and the row a range with
+/// Shift starts from.
+#[derive(Clone, Debug, Default)]
+struct Marks {
+    rows: BTreeMap<usize, SharedString>,
+    anchor: Option<usize>,
 }
 
 /// Fixed-height, virtualized rows of a tree with one keyboard selection, kept by id.
@@ -182,6 +199,8 @@ pub struct Tree {
     /// project panel shows one, reference 15; FR-UXA-23).
     scrollbar: Scrollbar,
     frame: Rc<RefCell<TreeFrame>>,
+    /// `Some` once marks are allowed ([`Tree::allow_marks`]).
+    marks: Option<Marks>,
 }
 
 /// The widest share of a row the label takes while the row has a detail: the label comes
@@ -197,6 +216,7 @@ pub fn row_text(row: &TreeRow) -> String {
 }
 
 impl EventEmitter<TreeEvent> for Tree {}
+impl EventEmitter<TreeMarked> for Tree {}
 
 impl Focusable for Tree {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -321,7 +341,86 @@ impl Tree {
             scrollbar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
             scroll,
             frame: Rc::new(RefCell::new(TreeFrame::default())),
+            marks: None,
         }
+    }
+
+    /// Lets a person mark several rows besides the selection (FX-RES, judgment 97 4; Zed's
+    /// project panel marks more entries with Shift and the arrows, reference 15.2). Ctrl with a
+    /// press, or Ctrl+Space on the selected row, marks or unmarks one row; Shift with a press or
+    /// a list key marks the rows from the row the range starts at to that row; Ctrl with a list
+    /// key moves the selection and leaves the marks. None of these sends `Selected`: they mark,
+    /// they do not choose. A plain press or list key selects as before and clears the marks.
+    /// Each change of the marks sends [`TreeMarked`].
+    pub fn allow_marks(&mut self, cx: &mut Context<Self>) {
+        if self.marks.is_none() {
+            self.marks = Some(Marks::default());
+            cx.notify();
+        }
+    }
+
+    /// The ids of the marked rows in row order; empty without marks.
+    pub fn marked(&self) -> Vec<SharedString> {
+        self.marks
+            .as_ref()
+            .map(|marks| marks.rows.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Unmarks every row; [`TreeMarked`] when there was a mark.
+    pub fn clear_marks(&mut self, cx: &mut Context<Self>) {
+        self.change_marks(cx, |marks, _| marks.rows.clear());
+    }
+
+    /// Changes the marks with `change`; [`TreeMarked`] when the marked rows changed.
+    fn change_marks(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Marks, &Self)) {
+        let Some(mut marks) = self.marks.take() else {
+            return;
+        };
+        let before: Vec<usize> = marks.rows.keys().copied().collect();
+        change(&mut marks, self);
+        let changed = marks.rows.keys().copied().ne(before);
+        self.marks = Some(marks);
+        if changed {
+            cx.emit(TreeMarked);
+        }
+        cx.notify();
+    }
+
+    /// Marks or unmarks the row at `index` and starts the next range there. A faulty row is
+    /// not marked.
+    fn toggle_mark(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.change_marks(cx, |marks, tree| {
+            marks.anchor = Some(index);
+            if marks.rows.remove(&index).is_none()
+                && let Ok(row) = tree.checked(index)
+            {
+                marks.rows.insert(index, row.id);
+            }
+        });
+    }
+
+    /// Marks the rows from the range's start to `index` and only those; the start stays. The
+    /// rows of the range are asked for and checked: the work is the range's, not the source's.
+    fn mark_range(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.change_marks(cx, |marks, tree| {
+            let anchor = *marks.anchor.get_or_insert(index);
+            marks.rows.clear();
+            for at in anchor.min(index)..=anchor.max(index) {
+                if let Ok(row) = tree.checked(at) {
+                    marks.rows.insert(at, row.id);
+                }
+            }
+        });
+    }
+
+    /// Moves the selection to `index` and brings it into view without `Selected`: a move that
+    /// marks, or that leaves the marks, is not a choice.
+    fn move_cursor(&mut self, index: usize, cx: &mut Context<Self>) {
+        let id = self.checked(index).ok().map(|row| row.id);
+        self.selected = Some(Selection { index, id });
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        cx.notify();
     }
 
     /// Where the last paint drew the scroll bar; `None` while every row fits or nothing was
@@ -381,6 +480,25 @@ impl Tree {
                 .scroll_to_item(selection.index, ScrollStrategy::Nearest);
         }
         self.selected = kept;
+        // The marks follow their ids, as the selection does: a marked row the new source does
+        // not have, or has as a faulty row, is unmarked. The work is the marks', one row each.
+        if self
+            .marks
+            .as_ref()
+            .is_some_and(|marks| !marks.rows.is_empty())
+        {
+            self.change_marks(cx, |marks, tree| {
+                let ids = std::mem::take(&mut marks.rows);
+                marks.anchor = None;
+                for id in ids.into_values() {
+                    if let Some(index) = tree.source.position(&id)
+                        && tree.checked(index).is_ok_and(|row| row.id == id)
+                    {
+                        marks.rows.insert(index, id);
+                    }
+                }
+            });
+        }
         cx.notify();
     }
 
@@ -441,6 +559,11 @@ impl Tree {
         if changed && let Some(id) = id {
             cx.emit(TreeEvent::Selected { id });
         }
+        // A choice is not a mark: it clears the marks and the next range starts at it.
+        self.change_marks(cx, |marks, _| {
+            marks.rows.clear();
+            marks.anchor = Some(index);
+        });
         cx.notify();
     }
 
@@ -458,6 +581,28 @@ impl Tree {
                 .and_then(|selection| self.source.row(selection.index))
             {
                 cx.write_to_clipboard(ClipboardItem::new_string(row_text(&row)));
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.marks.is_some() && !(m.alt || m.platform || m.function) && m.control != m.shift {
+            // Marks: Ctrl+Space marks or unmarks the selected row, Shift with a list key marks
+            // a range to the row it moves to, Ctrl with a list key moves without marking.
+            let key = event.keystroke.key.as_str();
+            let selected = self.selected.as_ref().map(|selection| selection.index);
+            if m.control && key == "space" {
+                if let Some(index) = selected {
+                    self.toggle_mark(index, cx);
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            let page = page_rows(self.frame.borrow().viewport, &self.appearance, cx);
+            if let Some(index) = list_key_target(key, selected, self.source.len(), page) {
+                self.move_cursor(index, cx);
+                if m.shift {
+                    self.mark_range(index, cx);
+                }
                 cx.stop_propagation();
             }
             return;
@@ -519,11 +664,27 @@ impl Tree {
         }
     }
 
-    /// The press on the row at `index` drawn for `generation`.
-    fn press(&mut self, index: usize, generation: u64, clicks: usize, cx: &mut Context<Self>) {
+    /// The press on the row at `index` drawn for `generation`, with the keys `modifiers` held.
+    fn press(
+        &mut self,
+        index: usize,
+        generation: u64,
+        clicks: usize,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         // The rows may have changed since the frame of the press: a row of an earlier source
         // is not the row at that index now.
         if generation != self.generation {
+            return;
+        }
+        if self.marks.is_some() && clicks < 2 && modifiers.control != modifiers.shift {
+            self.move_cursor(index, cx);
+            if modifiers.control {
+                self.toggle_mark(index, cx);
+            } else {
+                self.mark_range(index, cx);
+            }
             return;
         }
         let checked = self.checked(index);
@@ -546,6 +707,7 @@ impl Tree {
         let source = self.source.clone();
         let generation = self.generation;
         let selected = self.selected.as_ref().map(|selection| selection.index);
+        let marks = self.marks.as_ref().map(|marks| &marks.rows);
         let range = range.start..range.end.min(source.len());
         self.frame.borrow_mut().constructed += range.len();
         // The row before the first one and its parent are asked for once, to check the first
@@ -563,6 +725,9 @@ impl Tree {
             };
             let sound = fault.is_none();
             let is_selected = selected == Some(index);
+            let is_marked = marks
+                .as_ref()
+                .is_some_and(|marks| marks.contains_key(&index));
             let depth = row.as_ref().map_or(0, |row| row.depth);
             let expanded = row.as_ref().and_then(|row| row.expanded);
             let mut chevron = div()
@@ -606,7 +771,7 @@ impl Tree {
                 .gap(px(metrics.space()))
                 .pl(px(metrics.padding() + metrics.rem_pixels(f32::from(depth))))
                 .pr(px(metrics.padding()))
-                .bg(theme.color(if is_selected {
+                .bg(theme.color(if is_selected || is_marked {
                     Token::GhostSelected
                 } else {
                     Token::GhostBackground
@@ -614,7 +779,13 @@ impl Tree {
                 .hover(move |element| element.bg(theme.color(Token::GhostHover)))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     window.focus(&this.focus, cx);
-                    this.press(index, generation, event.click_count(), cx);
+                    this.press(
+                        index,
+                        generation,
+                        event.click_count(),
+                        event.modifiers(),
+                        cx,
+                    );
                 }))
                 .child(chevron);
             if let Some(row) = &row {
@@ -698,6 +869,7 @@ impl Tree {
                                     depth,
                                     expanded,
                                     selected: is_selected,
+                                    marked: is_marked,
                                     fault,
                                 })
                             },

@@ -69,6 +69,61 @@ pub(crate) fn lines(lang: hbs_ui::UiLanguage, outcome: &RunOutcome) -> Arc<[(Sha
     out.into()
 }
 
+/// The verdicts of a finished run's tests counted, the line under its status (FX-RES, judgment
+/// 97 1; FR-UXB-33): `판정 · 통과 2 · 실패 1 · 중단(정지) 1`, each verdict of ux 3 with its reason
+/// and how many tests have it, a verdict no test has left out; ` · 기록 미완` when the record
+/// did not end. Its icon is the worst: `Error` for a failure or an error, `Warning` for an
+/// indeterminate or aborted test or an incomplete record, `Success` when every test passed,
+/// else `Info`. A run without a record has no counts made up: the line is `결과 · <why>`. A
+/// record without tests has no line: its end and the facts above say what happened.
+pub(crate) fn summary(
+    lang: hbs_ui::UiLanguage,
+    outcome: &RunOutcome,
+) -> Option<(SharedString, Icon)> {
+    let model = crate::model_language(lang);
+    let record = match &outcome.results {
+        Ok(record) => record,
+        Err(error) => {
+            return Some((
+                format!(
+                    "{} · {}",
+                    lang.label("Results", "결과"),
+                    error.message_in(model)
+                )
+                .into(),
+                Icon::Warning,
+            ));
+        }
+    };
+    let counts = hbs_runs::verdict_counts_in(model, record.result());
+    if counts.is_empty() {
+        return None;
+    }
+    use hbs_schema::VerdictKind as K;
+    let complete = record.result().complete;
+    let has = |kinds: &[K]| counts.iter().any(|c| kinds.contains(&c.kind));
+    let icon = if has(&[K::Fail, K::Error]) {
+        Icon::Error
+    } else if has(&[K::Inconclusive, K::Aborted]) || !complete {
+        Icon::Warning
+    } else if counts.iter().all(|c| c.kind == K::Pass) {
+        Icon::Success
+    } else {
+        Icon::Info
+    };
+    let mut text = lang.label("Verdicts", "판정").to_owned();
+    for count in &counts {
+        text.push_str(&format!(" · {} {}", count.word, count.count));
+    }
+    if !complete {
+        text.push_str(&format!(
+            " · {}",
+            lang.label("Incomplete record", "기록 미완")
+        ));
+    }
+    Some((text.into(), icon))
+}
+
 /// The first [`END_FACTS_MAX`] of `rows` with `icon`, then how many more the results hold.
 fn bounded(
     lang: hbs_ui::UiLanguage,

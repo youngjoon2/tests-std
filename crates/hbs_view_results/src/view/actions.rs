@@ -1,18 +1,21 @@
 //! The view's buttons as actions the palette can ask for (FR-GAP-17): each one's reason for not
 //! running now is the reason its button is drawn off with, and running it is what a press does.
+use super::playback::Walk;
 use super::*;
 use crate::RecordAction;
 use hbs_runs::debug::{DebugCommand, RecordedPosition};
 use hbs_ui::UiPhrase;
 
 /// No record is selected: there is nothing to delete or walk.
-const NO_RECORD: UiPhrase = UiPhrase::new("No record selected", "고른 기록 없음");
+pub(super) const NO_RECORD: UiPhrase = UiPhrase::new("No record selected", "고른 기록 없음");
 /// The selected record has no position to walk from (no record walk was read).
 const NO_POSITION: UiPhrase = UiPhrase::new("No record position selected", "고른 기록 위치 없음");
 /// A walk step is being worked out off the foreground.
 const MOVING: UiPhrase = UiPhrase::new("Locating record position", "기록 위치를 찾는 중");
 /// The walk stands at the record's end.
 const AT_END: UiPhrase = UiPhrase::new("End of record", "기록 끝");
+/// The walk stands at the record's start (FX-RES).
+pub(super) const AT_START: UiPhrase = UiPhrase::new("Start of record", "기록 처음");
 /// The position is no source line (the run's start or end, the safe sequence).
 const NO_SOURCE_LINE: UiPhrase = UiPhrase::new(
     "No source line at the selected record position",
@@ -20,9 +23,13 @@ const NO_SOURCE_LINE: UiPhrase = UiPhrase::new(
 );
 /// A deletion's confirmation is being made or is open.
 const CONFIRMING: UiPhrase = UiPhrase::new("Awaiting deletion confirmation", "삭제 확인 중");
+/// The chosen record's rows are still being made (a message, ux 3).
+const SEARCHING: UiPhrase = UiPhrase::new("Searching", "찾는 중");
+/// An export of a record is under way (FX-RES).
+const EXPORTING: UiPhrase = UiPhrase::new("Exporting a record", "기록을 내보내는 중");
 
 impl RecordAction {
-    /// The walk's command of a walk action; `None` for the deletion and the source line.
+    /// The walk's command of a walk action; `None` for the others.
     pub(super) fn command(self) -> Option<DebugCommand> {
         Some(match self {
             Self::Continue => DebugCommand::Continue,
@@ -30,8 +37,15 @@ impl RecordAction {
             Self::StepIn => DebugCommand::StepIn,
             Self::StepOut => DebugCommand::StepOut,
             Self::End => DebugCommand::Stop,
-            Self::Remove | Self::SourceLine => return None,
+            _ => return None,
         })
+    }
+    /// The place of the action's button focus among the view's ([`RecordAction::ALL`]).
+    pub(super) fn slot(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|action| *action == self)
+            .unwrap_or_default()
     }
 }
 
@@ -39,11 +53,30 @@ impl ResultsView {
     /// Why `action` cannot run now, in both languages; `None` while it can. The palette's row
     /// and the action's button give the same reason (FR-GAP-17, `ux.md` 3: off, with why).
     pub fn action_reason(&self, action: RecordAction) -> Option<UiPhrase> {
-        if action == RecordAction::Remove {
-            if self.wanted.is_none() {
-                return Some(NO_RECORD);
+        match action {
+            RecordAction::Remove => return self.removal_reason(),
+            RecordAction::FailuresOnly
+            | RecordAction::PreviousFailure
+            | RecordAction::NextFailure => {
+                if self.record.is_none() {
+                    return Some(NO_RECORD);
+                }
+                if self.rows_data.shown.is_none() {
+                    return Some(SEARCHING);
+                }
+                return match action {
+                    RecordAction::NextFailure => self.failure_target(true).err(),
+                    RecordAction::PreviousFailure => self.failure_target(false).err(),
+                    _ => None,
+                };
             }
-            return (self.selecting_removal || self.removal.is_some()).then_some(CONFIRMING);
+            RecordAction::ExportJunit | RecordAction::ExportCsv => {
+                if self.record.is_none() || self.wanted.is_none() {
+                    return Some(NO_RECORD);
+                }
+                return self.export.is_some().then_some(EXPORTING);
+            }
+            _ => {}
         }
         let Some(position) = self.frame.position.as_ref() else {
             return Some(if self.record.is_none() {
@@ -55,10 +88,26 @@ impl ResultsView {
         if self.moving {
             return Some(MOVING);
         }
-        if action == RecordAction::SourceLine {
-            return position.step.is_none().then_some(NO_SOURCE_LINE);
+        match action {
+            RecordAction::SourceLine => position.step.is_none().then_some(NO_SOURCE_LINE),
+            RecordAction::Start | RecordAction::StepBack => self
+                .cursor
+                .as_ref()
+                .is_none_or(|walk| walk.index() == 0)
+                .then_some(AT_START),
+            _ => (position.position == RecordedPosition::End).then_some(AT_END),
         }
-        (position.position == RecordedPosition::End).then_some(AT_END)
+    }
+    /// Why the deletion cannot run now: the marked records' when rows are marked, else the
+    /// selected record's.
+    fn removal_reason(&self) -> Option<UiPhrase> {
+        if self.selecting_removal || self.removal.is_some() || self.removals.is_some() {
+            return Some(CONFIRMING);
+        }
+        if self.marked.is_empty() && self.wanted.is_none() {
+            return Some(NO_RECORD);
+        }
+        None
     }
     /// Does what the button of `action` does. While it cannot run, nothing happens and the
     /// error says why, as the palette's row does.
@@ -72,10 +121,22 @@ impl ResultsView {
                 reason.text(self.language).into(),
             ));
         }
-        match (action, action.command()) {
-            (_, Some(command)) => self.record_command(command, cx),
-            (RecordAction::SourceLine, None) => self.follow_position(cx),
-            (_, None) => self.ask_removal(cx),
+        if let Some(command) = action.command() {
+            return self.record_command(command, cx);
+        }
+        match action {
+            RecordAction::SourceLine => self.follow_position(cx),
+            RecordAction::Start => self.walk_record(Walk::Start, cx),
+            RecordAction::StepBack => self.walk_record(Walk::Back, cx),
+            RecordAction::FailuresOnly => {
+                self.toggle_failures_only(cx);
+                Ok(())
+            }
+            RecordAction::NextFailure => self.go_to_failure(true, cx),
+            RecordAction::PreviousFailure => self.go_to_failure(false, cx),
+            RecordAction::ExportJunit => self.ask_export(hbs_runs::ExportFormat::Junit, cx),
+            RecordAction::ExportCsv => self.ask_export(hbs_runs::ExportFormat::Csv, cx),
+            _ => self.ask_removal(cx),
         }
     }
     /// The reason of [`Self::action_reason`] as the off button shows it, in the view's language.
@@ -84,6 +145,34 @@ impl ResultsView {
         self.action_reason(action).map(|reason| {
             let reason = reason.text(lang);
             hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into()
+        })
+    }
+    /// The button of `action` with `label` and `id`, drawn off with its reason, doing what
+    /// [`Self::perform`] does.
+    pub(super) fn action_button(
+        &self,
+        action: RecordAction,
+        id: &'static str,
+        label: impl Into<gpui::SharedString>,
+        cx: &mut Context<Self>,
+    ) -> hbs_ui::Button {
+        let view = cx.weak_entity();
+        let generation = self.generation;
+        hbs_ui::Button::new(
+            id,
+            label,
+            &self.actions[action.slot()],
+            self.appearance.clone(),
+        )
+        .unavailable(self.button_reason(action))
+        .on_activate(move |_, cx| {
+            let _ = view.update(cx, |v, cx| {
+                if v.generation == generation
+                    && let Err(e) = v.perform(action, cx)
+                {
+                    v.notice(e.text_in(v.language), cx);
+                }
+            });
         })
     }
 }

@@ -12,7 +12,8 @@
 //! of `s3_cycle`, their result fixtures and their fold (row j1, second run; S2-N11); the
 //! record forms of row j0 (identity, regions, groups, refused reads, the refusals of
 //! preflight, a safe plan that sends nothing); the lines of a person's stop of record version
-//! 2 and their fold (FX-STOP).
+//! 2 and their fold (FX-STOP); the `not_run` line of every other end of a run and the `let`
+//! lines of a code command's output and of a copied name (FX-ENG4).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -24,6 +25,8 @@ compile_error!(
 
 #[cfg(feature = "fixtures")]
 mod builders;
+#[cfg(feature = "fixtures")]
+mod ends;
 #[cfg(feature = "fixtures")]
 mod exit;
 mod export;

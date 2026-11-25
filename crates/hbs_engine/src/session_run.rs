@@ -213,6 +213,7 @@ impl Run {
                     at: now,
                     clock: cx.clock(),
                 })));
+                self.control.end(hbs_record::NotRunReason::ControlLost);
                 if cleanup {
                     // Cleanup is already bounded by its one absolute deadline. A control
                     // loss marks that cleanup but still lets its remaining releases run.
@@ -232,6 +233,7 @@ impl Run {
                 if let Some(session) = &mut self.session {
                     session.revoke(cx, now, RevocationReason::Suspended, &mut out);
                 }
+                self.control.end(hbs_record::NotRunReason::Suspended);
                 self.emergency = Some(reason("suspended", "host is suspending"));
             }
             SafetyInput::Invalidated {
@@ -572,6 +574,7 @@ impl Run {
         if self.authorization.is_some()
             && let Some(detail) = detail
         {
+            self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
             self.emergency = Some(detail);
         }
         Ok(())
@@ -639,6 +642,7 @@ impl Run {
                 RevocationReason::IdleExpired
             };
             session.revoke(cx, now, why, out);
+            self.control.end(crate::control::expired(why));
             self.emergency = Some(reason(why.as_str(), "session duration expired"));
             return Ok(());
         }

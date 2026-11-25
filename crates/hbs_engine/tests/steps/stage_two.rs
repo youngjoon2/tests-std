@@ -410,8 +410,11 @@ fn check_line(
                 "{id}: name of {n}"
             );
             assert_eq!(
-                (line.role.clone(), line.reading.clone()),
-                read,
+                line.source,
+                hbs_record::LetSource::Reading {
+                    role: read.0,
+                    reading: read.1,
+                },
                 "{id}: reading of {n}"
             );
         }

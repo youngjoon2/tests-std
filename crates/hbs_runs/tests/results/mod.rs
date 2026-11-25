@@ -6,6 +6,8 @@ use hbs_runs::RunResults;
 use hbs_runs::{EntryState, HistoryState, Runs, RunsEvent};
 use std::fs;
 use std::{path::Path, sync::Arc};
+#[cfg(feature = "fixtures")]
+mod fx_res;
 
 async fn open_result(
     service: &Entity<Runs>,

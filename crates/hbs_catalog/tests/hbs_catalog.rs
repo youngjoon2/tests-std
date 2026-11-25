@@ -43,6 +43,8 @@ mod device_type;
 #[cfg(feature = "fixtures")]
 mod diagnostics;
 #[cfg(feature = "fixtures")]
+mod extract;
+#[cfg(feature = "fixtures")]
 mod forms;
 #[cfg(feature = "fixtures")]
 mod gate_rules;

@@ -234,13 +234,15 @@ fn let_line(step: StepRef) -> EventBody {
     EventBody::Let(LetEvent {
         step,
         name: name("idle"),
-        role: name("main"),
-        reading: name("current"),
+        source: hbs_record::LetSource::Reading {
+            role: name("main"),
+            reading: name("current"),
+        },
         value: hbs_record::LineValue::UnknownUnit(UnknownUnit {
             value: decimal(1200, 0),
             symbol: "rpm".to_owned(),
         }),
-        origin: Origin::Measured,
+        origin: Some(Origin::Measured),
         evidence: Some(instant()),
         clock: Some(ClockName::Virtual),
     })

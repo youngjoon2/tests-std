@@ -169,6 +169,7 @@ impl Run {
             match action.advance(self, cx, Owner::Manual, out)? {
                 CommandProgress::Refused => return Ok(()),
                 CommandProgress::IdentityMismatch => {
+                    self.control.end(hbs_record::NotRunReason::IdentityMismatch);
                     self.emergency = Some(Detail {
                         kind: "identity_mismatch".into(),
                         text: None,

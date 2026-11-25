@@ -36,12 +36,12 @@ use crate::fixtures::REFERENCE_RECORD;
 use crate::fixtures::build::numbered;
 use crate::{
     ActionEvent, ActionOutcome, DutRef, Enter, Event, EventBody, ExitCode, Flow, Header, ImageRef,
-    InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LineLimitNote, LineOutcome,
-    LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit,
-    PreconditionCause, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage, Refused,
-    RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef,
-    RunResult, RunSelection, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent,
-    Tool, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
+    InputKind, InputRef, IterInfo, Leave, LetEvent, LetSource, LimitRefusal, LineLimitNote,
+    LineOutcome, LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace,
+    PackRef, PackUnit, PreconditionCause, ReadCause, ReadEvent, ReadValue, RefusalError,
+    RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp,
+    ResourceOutcome, RoleRef, RunResult, RunSelection, ScopeKind, StreamEvent, StreamItemLine,
+    StreamRef, SubscribeEvent, Tool, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
 
 /// `fixtures/s2/demo/runs/demo_fan_limit.run.jsonl`.
@@ -1043,30 +1043,36 @@ pub fn line_variants_b() -> Vec<Event> {
         EventBody::Let(LetEvent {
             step: at(12, &test_path(1)),
             name: name("idle"),
-            role: name("main"),
-            reading: name("current"),
+            source: LetSource::Reading {
+                role: name("main"),
+                reading: name("current"),
+            },
             value: amp(0, 0),
-            origin: Origin::Measured,
+            origin: Some(Origin::Measured),
             evidence: evidence(0, 0),
             clock: virt(),
         }),
         EventBody::Let(LetEvent {
             step: at(14, &test_path(1)),
             name: name("banner"),
-            role: name("uart"),
-            reading: name("line"),
+            source: LetSource::Reading {
+                role: name("uart"),
+                reading: name("line"),
+            },
             value: text("BOOT OK"),
-            origin: Origin::Measured,
+            origin: Some(Origin::Measured),
             evidence: Some(interval(None, 300 * MS)),
             clock: virt(),
         }),
         EventBody::Let(LetEvent {
             step: at(29, &test_path(1)),
             name: name("limit"),
-            role: name("main"),
-            reading: name("setpoint"),
+            source: LetSource::Reading {
+                role: name("main"),
+                reading: name("setpoint"),
+            },
             value: amp(2, 0),
-            origin: Origin::SetpointReadback,
+            origin: Some(Origin::SetpointReadback),
             evidence: None,
             clock: None,
         }),

@@ -7,11 +7,13 @@
 //! held against the hand-written expectation of each cell. The variants change a copy (a board
 //! removed, a board added, the common group edited, the pack's descriptor broken) and run again.
 //!
-//! What is not yet the design's answer is written as today's answer with the package that will
-//! change it: a code command `host_only` is FX-ENG3's (judgment D-8), a run of a farther
-//! layer's procedure file waits for the record to name every procedure file (judgment D-22,
-//! `run_inputs.rs` after FX-STOP). A negative limit at run time is the guard's since FX-ENG2
-//! (judgment D-25).
+//! What is not yet the design's answer is written as today's answer with what will change it: a
+//! code command `host_only` may run in a simulation since FX-ENG3 (judgment D-8: the engine
+//! starts it and preflight takes it when the host admits it), and `hbs run --simulated` admits
+//! no code command yet, so preflight says `code-host-unavailable` (FX-ENG3's request to the
+//! lead); a run of a farther layer's procedure file waits for the record to name every
+//! procedure file (judgment D-22, `run_inputs.rs` after FX-STOP). A negative limit at run time
+//! is the guard's since FX-ENG2 (judgment D-25).
 
 use std::ffi::OsString;
 use std::fs;
@@ -481,11 +483,13 @@ fn each_profile_has_its_own_procedures_and_roles() {
 /// The types of the project pack: a gauge type that reads kPa another type file of the pack
 /// declares (D-24); a negative setpoint under a limit whose `min` is below zero, which the plan
 /// and the engine's guard take (D-25, the guard since FX-ENG2: the test has no judging line, so
-/// it has no verdict); a `host_only` code command the simulation refuses until FX-ENG3 (D-8);
+/// it has no verdict); a `host_only` code command a simulation may run (D-8) and that
+/// `hbs run --simulated` refuses as `code-host-unavailable`, since it admits no code host yet;
 /// unresolved lines; orion, which has no cell, holds the test that applies to it as an error.
 /// Catches: the gauge type removed by a file-scoped unit rule, `limit-negative` in the plan of
 /// the nova boards, the guard's `negative` refusal of -1 kPa under min -2 kPa (the error of
-/// before FX-ENG2).
+/// before FX-ENG2), `cannot-simulate` for a `host_only` code command (the answer of before
+/// FX-ENG3, against judgment D-8).
 #[test]
 fn the_pack_types_at_run_time() {
     if supervised("fx_gen::the_pack_types_at_run_time") {
@@ -520,7 +524,8 @@ fn the_pack_types_at_run_time() {
                 true,
             ),
             expect("signed", "orion", [0, 1, 1, 2], &[], true),
-            // FX-ENG3 (D-8): `host_only` will run in simulation; today preflight refuses it.
+            // D-8: `host_only` may run in a simulation; `hbs run --simulated` admits no code
+            // host yet (FX-ENG3's request), so preflight refuses it as `code-host-unavailable`.
             expect("code", "nova_a", [0, 0, 0, 2], &[], true),
             expect("broken", "nova_a", [0, 1, 1, 2], &[], true),
             expect("broken", "orion", [0, 1, 1, 2], &[], true),
@@ -532,7 +537,10 @@ fn the_pack_types_at_run_time() {
         ran[3].check_err
     );
     assert!(
-        ran[5].run_err.contains("cannot-simulate: lab.sample@1"),
+        ran[5]
+            .run_err
+            .contains("code-host-unavailable: lab.sample@1")
+            && !ran[5].run_err.contains("cannot-simulate"),
         "{}",
         ran[5].run_err
     );

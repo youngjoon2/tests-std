@@ -168,6 +168,10 @@ pub enum PlanKind {
     /// the run and a code command's output has no sample instants; design 6.4 to 6.6 give such
     /// a line no meaning, so the plan refuses it rather than the engine.
     SourceNotSampled,
+    /// The `pattern` input of a derived reading the extractor `number` reads is not a pattern
+    /// (`{}` exactly once, `hbs_catalog::extract`), or is not known when the plan is made (a
+    /// `$name`). The engine takes values out of the reading's items by that pattern (FX-ENG3).
+    PatternInvalid,
 }
 
 impl PlanKind {
@@ -246,6 +250,7 @@ impl PlanKind {
             PlanKind::WindowReversed => "window-reversed",
             PlanKind::RecordLinesExceeded => "record-lines-exceeded",
             PlanKind::SourceNotSampled => "source-not-sampled",
+            PlanKind::PatternInvalid => "pattern-invalid",
         }
     }
 
@@ -325,7 +330,8 @@ impl PlanKind {
             | PlanKind::ToleranceBelowZero
             | PlanKind::TestNameAmbiguous
             | PlanKind::WindowReversed
-            | PlanKind::SourceNotSampled => Severity::Error,
+            | PlanKind::SourceNotSampled
+            | PlanKind::PatternInvalid => Severity::Error,
         }
     }
 
@@ -608,6 +614,10 @@ impl PlanKind {
             PlanKind::SourceNotSampled => Phrase::new(
                 "This line reads its source over time, and a $name or a call is not read over time. Read a reading of a role here, or judge the value with expect outside a window.",
                 "이 줄은 원천을 시간에 걸쳐 읽는데 `$이름`과 `call`은 시간에 걸쳐 읽지 않는다. 여기에는 역할의 읽기를 쓰거나, 창 밖의 `expect`로 그 값을 판정한다",
+            ),
+            PlanKind::PatternInvalid => Phrase::new(
+                "The pattern is a text with one {} where the number stands, and it is known when the plan is made.",
+                "패턴은 수가 설 자리에 `{}`를 하나 둔 글이고, 계획을 지을 때 알려진 값이다",
             ),
         }
     }

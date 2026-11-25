@@ -43,6 +43,7 @@ pub use csv::{
 };
 mod declared;
 mod decode;
+pub mod extract;
 mod findings;
 mod forms;
 mod group;

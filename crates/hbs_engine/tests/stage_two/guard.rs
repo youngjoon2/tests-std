@@ -191,6 +191,51 @@ fn a_mismatched_identity_stops_the_run() {
     );
 }
 
+/// FX-ENG4 (the FX-ENG2 request 1, FR judgment D-1 widened): a mismatch that stops the run
+/// before a later selected test leaves that test unrun for the mismatch (`not_run`, reason
+/// `identity_mismatch`), after the scopes it left; the record folds and exits 2. Before FX-ENG4
+/// the later test was not in the record at all.
+#[test]
+fn a_mismatched_identity_leaves_the_later_tests_unrun() {
+    let text = format!("{FLASH}\ntest Later\n  expect main.output == off\n");
+    let run = Case::ecu(&[&text])
+        .images(present())
+        .hook(answer_read(
+            "read32",
+            int("read32", 0xDEAD, Origin::Measured),
+        ))
+        .run();
+    let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
+    let unrun: Vec<_> = run
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::NotRun(test) => Some((test.step.line, test.title.as_str(), test.reason)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        unrun,
+        [(14, "Later", hbs_record::NotRunReason::IdentityMismatch)],
+        "{lines:#?}"
+    );
+    let left = run
+        .lines
+        .iter()
+        .position(|line| matches!(line, EventBody::Leave(_)));
+    let said = run
+        .lines
+        .iter()
+        .position(|line| matches!(line, EventBody::NotRun(_)));
+    assert!(left < said, "{lines:#?}");
+    let result = crate::lines::folded(&run.lines);
+    assert_eq!(result.not_run.len(), 1);
+    assert_eq!(
+        hbs_record::exit_code(&result),
+        hbs_record::ExitCode::Errored
+    );
+}
+
 /// An answer a hook gives for a read at an instant.
 type Answer = Box<dyn Fn(Nanos) -> CallReply>;
 

@@ -17,11 +17,13 @@
 //! numbered within its file, in the same table. The store does not look at what a line says
 //! (the order of the kinds, and when reading `n` and the source: that is `hbs_record::fold`),
 //! never reuses an existing run and leaves shared inputs intact. Only explicit selected-run cleanup
-//! removes a run and its attachments. The caller chooses the run id and start time.
+//! removes a run and its attachments. The caller chooses the run id and start time. A record's
+//! export goes to a file the person chose, written by [`write_export`] (FX-RES).
 
 mod cleanup;
 #[cfg(windows)]
 pub use cleanup::delete_selected;
+mod export_file;
 mod input;
 mod read;
 mod stage_three;
@@ -34,6 +36,7 @@ use hbs_wire::WireError;
 use std::path::{Path, PathBuf};
 
 pub use cleanup::{CleanupError, RunSelection, select_run};
+pub use export_file::{ExportStep, ExportVersion, ExportWriteError, write_export};
 pub use read::{AttachmentLine, read_attachment, read_attachment_lines, read_run};
 pub use stage_three::{
     FoldedRun, ListedRun, RunEntry, TornLine, fold_run, fold_run_to_torn, fold_run_with,

@@ -56,7 +56,7 @@ pub(crate) enum Place {
 }
 
 /// The extractors the engine knows (`hbs_catalog.md` 16.4).
-const EXTRACTORS: [&str; 1] = ["number"];
+const EXTRACTORS: [&str; 1] = [crate::extract::NUMBER];
 
 impl Decoder<'_, '_> {
     /// `type`: a type id `<name>@<major>`.

@@ -1881,6 +1881,32 @@ impl Tree {
   `space`에 미리보기를 연다, 참고서 §9.5)는 탐색 화면이 자기 참고서 절과 함께 정한다.
 - 기록(`frame()`)은 만든 행 수, 그린 행마다 번호·깊이·펼침·선택·결함, 보이는 영역, 빈 상태다. 걸린
   행의 깊이와 펼침은 원천이 준 값이고, 행이 없는 자리는 깊이 0과 `None`이다.
+- **FX-RES · 여러 행 표시(판정 97 4).** 주인이 허용하면(`allow_marks`) 선택 하나 곁에 여러 행을 표시할 수
+  있다. Zed의 프로젝트 패널이 Shift와 위아래 화살표로 항목을 더 표시하는 것과 같다(참고서 15.2절).
+
+  ```rust
+  pub struct TreeMarked;                                   // + Copy. EventEmitter<TreeMarked> for Tree
+  impl Tree {
+      pub fn allow_marks(&mut self, cx: &mut Context<Self>);
+      pub fn marked(&self) -> Vec<SharedString>;            // 표시한 행의 식별, 행 차례
+      pub fn clear_marks(&mut self, cx: &mut Context<Self>);
+  }
+  // TreeRowFrame::marked: bool (표시를 허용하지 않은 트리에서는 늘 false)
+  ```
+
+  - Ctrl과 누르기, 고른 행의 Ctrl+Space: 한 행을 표시하거나 푼다. 다음 범위가 그 행에서 시작한다.
+  - Shift와 누르기, Shift와 목록의 키: 범위의 시작부터 그 행까지만 표시한다. 시작은 남는다.
+  - Ctrl과 목록의 키: 선택만 옮기고 표시는 그대로다.
+  - 이 셋은 고르기가 아니다: `Selected`를 보내지 않는다(선택은 그 행으로 옮겨 그린다). 그냥 누르기와 목록의
+    키, `select`는 지금처럼 고르고 표시를 지운다. 범위는 그 고른 행에서 시작한다.
+  - 표시가 바뀔 때마다 `TreeMarked` 하나다. `TreeEvent`에 갈래를 더하지 않았다: 모든 갈래를 맞추는 주인이
+    있다.
+  - 걸린 행은 표시하지 않는다(식별이 없다). 새 원천에서 표시는 식별을 따라간다: 그 식별의 행이 없거나 걸리면
+    풀린다(`TreeMarked`). 범위를 표시하는 키와 누르기는 그 범위의 행을, 새 원천은 표시한 행을 묻는다:
+    원천의 행 수가 아니라 표시의 수에 비례한다.
+  - 표시한 행은 고른 행과 같은 배경(`GhostSelected`)으로 그린다. 허용하지 않은 트리는 1단계 그대로다
+    (Ctrl·Shift와 함께 온 키는 받지 않는다).
+  - 시험: `tests/tree/fx_res.rs`.
 
 **보장.**
 

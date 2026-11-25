@@ -268,17 +268,53 @@ pub struct StopEvent {
     pub clock: ClockName,
 }
 
-/// Why a selected test did not run. A reason, not a verdict word: the test is 미평가 with it.
+/// Why a selected test did not run: the end of the run that came before the test began. A
+/// reason, not a verdict word: the test is 미평가 with it. The table grows with the ends a run
+/// can have (FX-ENG4); a reader shows a spelling it does not know as such, with the spelling.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotRunReason {
-    /// A person's stop ended the run before the test began (화면 글 「정지」/「Stop」).
+    /// A person's stop (화면 글 「정지」/「Stop」).
     Stopped,
+    /// A person's "make safe" (`SessionControl::Safety`, also a console closed): the run went
+    /// to its safety sequence without the cleanup.
+    SafetyRequested,
+    /// The control side was lost (`control_lost` line).
+    ControlLost,
+    /// The port of the run or a connection of its session was lost (`fault` line `port_lost`).
+    PortLost,
+    /// The idle limit of the armed session expired.
+    IdleExpired,
+    /// The pause limit expired.
+    PauseExpired,
+    /// A safe plan the run needed was not stored.
+    SafePlanUnstored,
+    /// The host is suspending.
+    Suspended,
+    /// The identity read before a destructive call did not match the profile.
+    IdentityMismatch,
+    /// Another error the engine met that ended the run with its safety sequence (a failed write
+    /// of the energize journal, a code command or a manual call that did not end, a connection
+    /// that changed, an arming deadline): its cause is in the lines before.
+    RunError,
 }
 
-spellings!(NotRunReason { Stopped => "stopped" });
+spellings!(NotRunReason {
+    Stopped => "stopped",
+    SafetyRequested => "safety_requested",
+    ControlLost => "control_lost",
+    PortLost => "port_lost",
+    IdleExpired => "idle_expired",
+    PauseExpired => "pause_expired",
+    SafePlanUnstored => "safe_plan_unstored",
+    Suspended => "suspended",
+    IdentityMismatch => "identity_mismatch",
+    RunError => "run_error",
+});
 
-/// Record version 2 (FR judgment D-1): a test the run selected that did not run, with why. The
-/// step is the test's (`[file, test:<k>]`), the title the one its `enter` would have had.
+/// Record version 2 (FR judgment D-1, FX-ENG4): a test the run selected that did not run, with
+/// the end that came before it. The step is the test's (`[file, test:<k>]`), the title the one
+/// its `enter` would have had.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotRunEvent {
     pub step: StepRef,

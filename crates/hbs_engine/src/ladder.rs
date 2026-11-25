@@ -158,6 +158,11 @@ impl Run {
         affected: Option<&Name>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
+        // An error that ends the run with its safety sequence; the ends that have a reason of
+        // their own said it before they came here (FX-ENG4).
+        if detail.is_some() {
+            self.control.end(hbs_record::NotRunReason::RunError);
+        }
         if let Some(safety) = &mut self.safety {
             if let (Some(connection), Some(cause)) = (affected, &detail)
                 && let Some(lane) = safety
@@ -922,12 +927,7 @@ impl Run {
             .all(|lane| matches!(lane.phase, Phase::Done))
             && self.journal.is_idle()
         {
-            if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out)?;
-                if self.control.person.is_some() {
-                    crate::walk::stopped_unrun(walk, cx, self.now, out)?;
-                }
-            }
+            self.cut_walk(cx, safety.leave_flow, self.now, out)?;
             self.stage = Stage::Finished;
             out.push(Effect::Finished(if safety.abnormal {
                 RunEnd::Interrupted
@@ -1449,6 +1449,7 @@ impl Run {
         // cannot replace the original interruption or rewrite an earlier body verdict.
         let interrupted_walk = self.safety.is_none()
             && matches!(&self.stage, Stage::Walking(walk) if !crate::walk::in_cleanup(walk));
+        self.control.end(hbs_record::NotRunReason::PortLost);
         self.begin_safety(cx, Some(detail.clone()), out)?;
         let mut safety = self
             .safety
