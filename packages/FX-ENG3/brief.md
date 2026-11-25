@@ -29,7 +29,7 @@
 - 지적 원문: `FR-C\review-FNA.md`(FR-FNA-16, 17), `FR-X\review.md`(FR-ALL-06, 07), `GEN-X\review.md`(GEN-X-09)
 - `packages/FX-ENG2/report.md`, `packages/FX-GEN/report.md`(요청 6)
 - 설계 3장(효과 등급), 5장(코드 명령), 6.4절, 7장, 14장의 `acme.adc_read`, 16장 5.8(S5-OD-3)
-- `docs/interfaces/hbs_engine.md`(16.33 포함), `hbs_plan.md`(사전 점검), `hbs_sim.md`, `hbs_catalog.md`(`sim`), `hbs_record.md`
+- `docs/interfaces/hbs_engine.md`(16.33 포함), `hbs_plan.md`(사전 점검), `hbs_sim.md`(시뮬레이터 `hbs-sim.exe`도 여기), `hbs_catalog.md`(`sim`), `hbs_record.md`
 
 ## 판단 (주도 세션)
 

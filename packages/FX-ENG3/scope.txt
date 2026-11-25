@@ -14,7 +14,6 @@ path fixtures/**
 path docs/interfaces/hbs_engine.md
 path docs/interfaces/hbs_plan.md
 path docs/interfaces/hbs_sim.md
-path docs/interfaces/hbs_simhost.md
 path docs/interfaces/hbs_catalog.md
 path docs/interfaces/hbs_record.md
 crate hbs_cli
