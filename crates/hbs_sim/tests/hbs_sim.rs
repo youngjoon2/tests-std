@@ -19,10 +19,14 @@
 //! value, plan validation and per-call faults, no fault ahead in a world `World::new` builds
 //! (`faults`), and the exported bound of one advance (`activations`).
 //!
+//! And for package FX-TWIN (section 6.5): the model's answer rules, which answer each call of a
+//! twin's verb (`answer_rules`).
+//!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
 mod activations;
+mod answer_rules;
 mod answers;
 mod conditions_s2;
 mod demo_twin;

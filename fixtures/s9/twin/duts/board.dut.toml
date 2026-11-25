@@ -1,0 +1,19 @@
+schema = 1
+name = "board"
+sim = "board.sim.toml"
+
+[rail.vbat]
+nominal = "12 V"
+min = "9 V"
+max = "16 V"
+max_current = "1 A"
+
+[role.main]
+type = "supply"
+feeds = "vbat"
+
+[role.uart]
+type = "console"
+
+[role.bus]
+type = "can"

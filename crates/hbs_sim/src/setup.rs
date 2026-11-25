@@ -26,8 +26,25 @@ pub(crate) struct Setup {
     /// In the order of the roles given to the world. No two have one role name.
     pub(crate) twins: Vec<TwinSetup>,
     /// The rule list of the world (section 3.1): the model's rules in file order, then, in role
-    /// order, the rules of each twin in list order.
+    /// order, the rules of each twin in list order. The answer rules are not in it.
     pub(crate) rules: Vec<RuleSetup>,
+    /// The model's answer rules, in file order (section 6.5).
+    pub(crate) answers: Vec<AnswerSetup>,
+}
+
+/// An answer rule of the model (section 6.5): the calls it answers, the conditions that must
+/// hold from such a call to its answer, the delay of the answer, and what the answer does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AnswerSetup {
+    pub(crate) role: Name,
+    /// A verb of the role's type with a twin entry.
+    pub(crate) verb: Name,
+    /// The arguments a call must give, each read by its parameter's type, in model order.
+    pub(crate) args: Vec<(Name, Value)>,
+    pub(crate) when: Vec<FieldTest>,
+    pub(crate) after: Nanos,
+    /// The writes and events of one answer, in model order.
+    pub(crate) effects: Vec<Effect>,
 }
 
 /// The twin of one role.
@@ -210,17 +227,17 @@ pub(crate) fn build(
         twin_rules.extend(rules);
     }
     let mut state: Vec<RoleState> = twins.iter().map(start).collect();
-    let mut rules = match model {
-        None => Vec::new(),
-        Some(model) => {
-            initial(model, &mut state)?;
-            model
-                .rules
-                .iter()
-                .map(|rule| rule_setup(rule, &twins, units))
-                .collect::<Result<Vec<_>, _>>()?
+    let mut rules = Vec::new();
+    let mut answers = Vec::new();
+    if let Some(model) = model {
+        initial(model, &mut state)?;
+        for rule in &model.rules {
+            match model_rule(rule, &twins, units)? {
+                Checked::Rule(rule) => rules.push(rule),
+                Checked::Answer(answer) => answers.push(answer),
+            }
         }
-    };
+    }
     rules.extend(twin_rules.into_iter().map(|rule| RuleSetup {
         after: Nanos(0),
         body: RuleBody::Twin(rule),
@@ -232,8 +249,16 @@ pub(crate) fn build(
             roles: state,
         },
         blocks: Vec::new(),
+        answers: Vec::new(),
     };
-    Ok((Setup { twins, rules }, live))
+    Ok((
+        Setup {
+            twins,
+            rules,
+            answers,
+        },
+        live,
+    ))
 }
 
 /// The start state of one twin: the type's start values and empty tables.
@@ -684,18 +709,40 @@ fn initial(model: &SimModel, state: &mut [RoleState]) -> Result<(), SimError> {
     Ok(())
 }
 
-/// One rule of the model (sections 4.3, item 2, and 4.6): its conditions, then its effects, each
-/// in list order.
-fn rule_setup(rule: &Rule, twins: &[TwinSetup], units: &UnitTable) -> Result<RuleSetup, SimError> {
+/// A rule of the model as checked: a rule of the rule list, or an answer rule.
+enum Checked {
+    Rule(RuleSetup),
+    Answer(AnswerSetup),
+}
+
+/// The calls an answer rule answers, as checked.
+struct Trigger {
+    role: Name,
+    verb: Name,
+    args: Vec<(Name, Value)>,
+}
+
+/// One rule of the model (sections 4.3, item 2, 4.6 and 6.5): its conditions, then its effects,
+/// each in list order. A rule with an `on` is an answer rule: its `on` is checked at its place
+/// among the effects, a second `on` is `Mismatch` at its verb, and a `draw` is `Mismatch` at its
+/// input (an answer applies at an instant; a draw lasts while a rule is active, which an answer
+/// rule never is).
+fn model_rule(rule: &Rule, twins: &[TwinSetup], units: &UnitTable) -> Result<Checked, SimError> {
     let when = rule
         .when
         .iter()
         .map(|condition| field_test(condition, twins, units))
         .collect::<Result<Vec<_>, _>>()?;
+    let answers = rule
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, RuleEffect::On { .. }));
     let mut draws = Vec::new();
     let mut effects = Vec::new();
+    let mut trigger: Option<Trigger> = None;
     for effect in &rule.effects {
         match effect {
+            RuleEffect::Draw { role, input, .. } if answers => return Err(mismatch(role, input)),
             RuleEffect::Draw { role, input, value } => draws.push(draw(role, input, value, twins)?),
             RuleEffect::Emit {
                 role,
@@ -708,18 +755,70 @@ fn rule_setup(rule: &Rule, twins: &[TwinSetup], units: &UnitTable) -> Result<Rul
                 key,
                 value,
             } => effects.push(model_put(role, table, key, value, twins, units)?),
+            RuleEffect::On { role, verb, .. } if trigger.is_some() => {
+                return Err(mismatch(role, verb));
+            }
+            RuleEffect::On { role, verb, args } => {
+                trigger = Some(answered(role, verb, args, twins, units)?);
+            }
             // An effect form of a later contract cannot be applied, so the rules cannot be
             // settled with it at the time the world starts (section 4.4).
             _ => return Err(SimError::Unsettled { at: Nanos(0) }),
         }
     }
-    Ok(RuleSetup {
-        after: rule.after,
-        body: RuleBody::Model(ModelRule {
+    Ok(match trigger {
+        Some(Trigger { role, verb, args }) => Checked::Answer(AnswerSetup {
+            role,
+            verb,
+            args,
             when,
-            draws,
+            after: rule.after,
             effects,
         }),
+        None => Checked::Rule(RuleSetup {
+            after: rule.after,
+            body: RuleBody::Model(ModelRule {
+                when,
+                draws,
+                effects,
+            }),
+        }),
+    })
+}
+
+/// The `on` of an answer rule (section 6.5): the role is in the world, the verb is a verb of its
+/// type with a twin entry (a verb without one is never carried out, so it has no call to
+/// answer), and each argument (in model order) is a parameter of the verb, given once, whose
+/// text the parameter's type reads (section 4.6, "모델의 글을 타입으로 읽기").
+fn answered(
+    role: &Name,
+    verb: &Name,
+    args: &[(Name, Spanned<String>)],
+    twins: &[TwinSetup],
+    units: &UnitTable,
+) -> Result<Trigger, SimError> {
+    let twin = twin_of(twins, role)?;
+    let declared = twin
+        .device_type
+        .verb(verb)
+        .filter(|_| twin.verbs.iter().any(|entry| entry.verb == *verb))
+        .ok_or_else(|| unknown(role, verb))?;
+    let mut given: Vec<(Name, Value)> = Vec::new();
+    for (name, text) in args {
+        let Some(param) = declared.params.iter().find(|param| param.name == *name) else {
+            return Err(unknown(role, name));
+        };
+        if given.iter().any(|(earlier, _)| earlier == name) {
+            return Err(mismatch(role, name));
+        }
+        let value = typed_text(&text.value, &param.value_type, units)
+            .ok_or_else(|| mismatch(role, name))?;
+        given.push((name.clone(), value));
+    }
+    Ok(Trigger {
+        role: role.clone(),
+        verb: verb.clone(),
+        args: given,
     })
 }
 

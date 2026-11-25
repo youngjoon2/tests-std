@@ -1,0 +1,43 @@
+uses supply main
+uses console uart
+uses can bus
+
+# Package FX-TWIN: a test asks the board and waits for its answer. With the profile `board`
+# whose model answers each request, every test passes; with `mute`, whose model answers
+# nothing, every test fails at the window that waits for the answer.
+
+test Shell answers its version
+  id version
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  uart.send_line text="version?"
+    within 100 ms
+      expect uart.line contains "version 1.0"
+  teardown
+    main.off
+
+test Asked twice, answered twice
+  id twice
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  uart.send_line text="version?"
+    within 100 ms
+      expect uart.line contains "version 1.0"
+  uart.send_line text="version?"
+    within 100 ms
+      expect uart.line contains "version 1.0"
+  teardown
+    main.off
+
+test Diagnostic request on the bus
+  id request
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  bus.send id=0x7E0 data=hex"02 10 01"
+    within 100 ms
+      expect bus.frame id=0x7E8 == hex"02 50 01"
+  teardown
+    main.off

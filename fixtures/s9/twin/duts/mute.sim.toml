@@ -1,0 +1,10 @@
+schema = 1
+
+# The board of `board.sim.toml` that boots and answers nothing it is sent (package FX-TWIN):
+# the tests that wait for an answer fail with it, for that reason.
+
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "100 ms"
+emit = { role = "uart", line = "BOARD READY" }
+draw = { role = "main", current = "120 mA" }

@@ -31,6 +31,7 @@ mod fx_gen;
 
 mod fx_eng3;
 mod fx_simcmd;
+mod fx_twin;
 
 mod export;
 mod fmt;

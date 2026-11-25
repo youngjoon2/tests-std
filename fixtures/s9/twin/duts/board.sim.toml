@@ -1,0 +1,23 @@
+schema = 1
+
+# A board that answers what the bench sends (package FX-TWIN). Its shell answers `version?`
+# on the console and its diagnostic service answers the request frame 0x7E0 on the bus, once
+# per request, while it is powered.
+
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "100 ms"
+emit = { role = "uart", line = "BOARD READY" }
+draw = { role = "main", current = "120 mA" }
+
+[[rule]]
+on = { role = "uart", send_line = { text = "version?" } }
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "20 ms"
+emit = { role = "uart", line = "version 1.0" }
+
+[[rule]]
+on = { role = "bus", send = { id = "0x7E0" } }
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "10 ms"
+emit = { role = "bus", frame = { id = "0x7E8", data = 'hex"02 50 01"', dlc = "3" } }

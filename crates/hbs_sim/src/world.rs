@@ -144,9 +144,10 @@ impl World {
     }
 
     /// Moves the virtual time to `to`, applying in time order every change up to and including
-    /// `to`: at each change instant the blocks that wait for it, then the rules settled
-    /// (sections 6.3 and 6.4). Answers `to`. One advance passes at most as many change instants
-    /// as a bound of the crate; when one more comes before `to`, the answer is
+    /// `to`: at each change instant the blocks that wait for it, then the answers that wait for
+    /// it, then the rules settled, then the waiting answers whose conditions no longer hold
+    /// dropped (sections 6.3, 6.4 and 6.5). Answers `to`. One advance passes at most as many
+    /// change instants as a bound of the crate; when one more comes before `to`, the answer is
     /// `TooManyActivations` at that time. An error leaves the world as it was, the time and the
     /// events included.
     pub fn advance(&mut self, to: Nanos) -> Result<Nanos, SimError> {
@@ -168,7 +169,9 @@ impl World {
                 passed += 1;
                 live.now = at;
                 setup.run_blocks(live, events, at)?;
+                setup.run_answers(live, events, at)?;
                 setup.settle(live, events, at)?;
+                setup.keep_held(live)?;
             }
             live.now = to;
             Ok(to)
@@ -298,8 +301,8 @@ impl World {
     }
 
     /// The next instant, after the current time and not after `limit`, at which something
-    /// scheduled changes the world: a waiting rule's activation or a waiting `later` block
-    /// (section 6.4). `None` when nothing is scheduled up to `limit`, also when `limit` is not
+    /// scheduled changes the world: a waiting rule's activation, a waiting `later` block
+    /// (section 6.4) or a waiting answer of an answer rule (section 6.5). `None` when nothing is scheduled up to `limit`, also when `limit` is not
     /// after the current time. It does not say whether a twin produces an event then: a host
     /// advances to it, takes the events, and asks again.
     pub fn next_event_time(&self, limit: Nanos) -> Option<Nanos> {

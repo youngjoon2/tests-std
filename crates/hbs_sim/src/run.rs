@@ -30,6 +30,17 @@ pub(crate) struct Live {
     pub(crate) standing: Standing,
     /// The `later` blocks that wait, in the order they were scheduled (section 3.1).
     pub(crate) blocks: Vec<Block>,
+    /// The answers that wait for their instant, in the order the calls scheduled them (section
+    /// 6.5). Never more than `MAX_PENDING_ANSWERS` when a call ends.
+    pub(crate) answers: Vec<Waiting>,
+}
+
+/// An answer of an answer rule that waits for its instant (section 6.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Waiting {
+    /// The place of the rule among the setup's answer rules.
+    pub(crate) answer: usize,
+    pub(crate) at: Nanos,
 }
 
 /// What settling one instant changes and compares between its rounds (section 6.4): the state
@@ -99,7 +110,7 @@ impl Phase {
 }
 
 /// The activation time `since + after`. `None` beyond `u64`: that time is never reached.
-fn due(since: Nanos, after: Nanos) -> Option<Nanos> {
+pub(crate) fn due(since: Nanos, after: Nanos) -> Option<Nanos> {
     since.0.checked_add(after.0).map(Nanos)
 }
 
@@ -185,7 +196,7 @@ impl Setup {
         self.twins.iter().find(|twin| twin.role == *role)
     }
 
-    fn twin_or_unknown(&self, role: &Name) -> Result<&TwinSetup, SimError> {
+    pub(crate) fn twin_or_unknown(&self, role: &Name) -> Result<&TwinSetup, SimError> {
         self.twin(role)
             .ok_or_else(|| SimError::UnknownRole(role.clone()))
     }
@@ -358,25 +369,34 @@ impl Setup {
     /// evaluated, so the answer and its errors do not depend on the order of the conditions.
     fn holds(&self, standing: &Standing, rule: &RuleSetup) -> Result<bool, SimError> {
         match &rule.body {
-            RuleBody::Model(model) => {
-                let mut holds = true;
-                for test in &model.when {
-                    // A model condition takes no `$name` (it was checked without variables).
-                    let no_vars =
-                        |name: &Name| -> Result<Value, SimError> { Err(unknown(&test.role, name)) };
-                    holds &= match self.field(standing, test)? {
-                        None => false,
-                        Some(Value::Word(word)) if test.not_known.contains(&word) => false,
-                        Some(left) => test.test.holds(&left, &no_vars, &test.role, &test.field)?,
-                    };
-                }
-                Ok(holds)
-            }
+            RuleBody::Model(model) => self.model_holds(standing, &model.when),
             RuleBody::Twin(rule) => {
                 let twin = self.twin_or_unknown(&rule.role)?;
                 self.when_holds(standing, twin, &rule.when)
             }
         }
+    }
+
+    /// Whether every condition of a model rule or an answer rule holds (sections 7.2 and 7.3):
+    /// a condition whose field has no value, or holds a word its field declares "not known",
+    /// does not hold. All of them are evaluated.
+    pub(crate) fn model_holds(
+        &self,
+        standing: &Standing,
+        when: &[FieldTest],
+    ) -> Result<bool, SimError> {
+        let mut holds = true;
+        for test in when {
+            // A model condition takes no `$name` (it was checked without variables).
+            let no_vars =
+                |name: &Name| -> Result<Value, SimError> { Err(unknown(&test.role, name)) };
+            holds &= match self.field(standing, test)? {
+                None => false,
+                Some(Value::Word(word)) if test.not_known.contains(&word) => false,
+                Some(left) => test.test.holds(&left, &no_vars, &test.role, &test.field)?,
+            };
+        }
+        Ok(holds)
     }
 
     /// Settles the rules at `at` (sections 6.2 and 6.4): rounds that evaluate every rule on the
@@ -537,9 +557,9 @@ impl Setup {
         })
     }
 
-    /// The earliest change instant after `after` and not after `up_to` (sections 6.3 and
-    /// 6.4): a waiting rule's activation or a waiting block. An activation beyond `u64` is never
-    /// reached.
+    /// The earliest change instant after `after` and not after `up_to` (sections 6.3, 6.4 and
+    /// 6.5): a waiting rule's activation, a waiting block or a waiting answer. An activation
+    /// beyond `u64` is never reached.
     pub(crate) fn next_change(&self, live: &Live, after: Nanos, up_to: Nanos) -> Option<Nanos> {
         let activations =
             self.rules
@@ -550,8 +570,10 @@ impl Setup {
                     Phase::Resting | Phase::Active => None,
                 });
         let blocks = live.blocks.iter().map(|block| block.at);
+        let answers = live.answers.iter().map(|answer| answer.at);
         activations
             .chain(blocks)
+            .chain(answers)
             .filter(|at| after < *at && *at <= up_to)
             .min()
     }
@@ -606,7 +628,8 @@ impl Setup {
     /// Carries out a verb whose arguments fit (section 5.5, item 3): every expression of its
     /// `set`, `put`, `emit` and `later` on the state before the verb, then the `set`, the `put`
     /// in list order, the events at the current time, the blocks of this call in place of the
-    /// ones this verb of this role scheduled before, and the rules settled at the current time.
+    /// ones this verb of this role scheduled before, and the rules settled at the current time;
+    /// then the answers of the model to this call (section 6.5).
     /// A delay that is not above 0 or not a whole number of nanoseconds refuses the call and
     /// changes nothing; a block beyond `u64` is not scheduled, it is never reached.
     pub(crate) fn carry_out(
@@ -667,6 +690,7 @@ impl Setup {
         live.blocks.extend(blocks);
         let now = live.now;
         self.settle(live, events, now)?;
+        self.answer_call(live, events, twin, entry, args)?;
         Ok(TwinReply::Done { values: Vec::new() })
     }
 }
@@ -714,7 +738,7 @@ fn assign(
 
 /// Writes an entry into a table of a twin: the key and the value must be of the table's types
 /// (a word of its list among them), and a key the table holds gets the new value in its place.
-fn write(
+pub(crate) fn write(
     roles: &mut [RoleState],
     twin: &TwinSetup,
     table: &Name,
@@ -744,7 +768,7 @@ fn write(
 /// Whether two keys of one table are one key: quantities by number (`9 V` is `9000 mV`, as a
 /// condition compares them), every other value by sameness (section 16, item 36 of the
 /// description document).
-fn same_key(known: &Value, key: &Value) -> Result<bool, SimError> {
+pub(crate) fn same_key(known: &Value, key: &Value) -> Result<bool, SimError> {
     match (known, key) {
         (Value::Quantity(known), Value::Quantity(key)) => {
             Ok(known.compare(key).map_err(SimError::Value)? == Ordering::Equal)
