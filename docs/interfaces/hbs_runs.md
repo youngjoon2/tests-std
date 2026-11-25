@@ -114,6 +114,21 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
 - `RunResults::problems()`(`RecordedDetails::problems`)는 기록 차례의 `RecordedProblem`이다: `NodeError { number, source, event }`는 노드 오류 사건, `Refused { number, source, action, refusal }`는 가드가 거부한 동작 줄과 그 `RefusalError`다. 원래 줄의 번호와 원천을 그대로 둔다.
 - `read_history`의 부모 폴더가 없으면(한 번도 실행하지 않은 프로젝트) 이력은 `Ready`의 빈 목록이다. 그 밖에 부모를 읽지 못하면 지금처럼 `Failed`다.
 
+#### FX-UI2d · 정지의 낱말과 손 기록 (판정 96, 판단 D-1의 화면 몫)
+
+- **두 화면이 함께 쓰는 낱말.** 결과 보기와 실행 패널(계약 58)이 정지한 실행의 결과를 같은 글로 보이도록 이 크레이트가 짝을 둔다. `hbs run`의 결과 줄과 같은 낱말이다(`hbs_cli.md` 7.5). 화면 라벨이고 새 상태 낱말이 아니다.
+  - `stop_text_in(Language, StopKind)`: `정지` / `Stop`, `두 번째 정지` / `Second stop`.
+  - `not_run_text_in(Language, NotRunReason) -> String`: `stopped`는 `정지` / `Stop`이다. 이 판이 모르는 이유 철자(기록의 이유 표가 넓어질 수 있다, FX-STOP 요청 2)는 `이 버전이 모르는 값 <철자>`다.
+  - `aborted_by_stop_in(Language, StopKind)`: `중단(정지)`, `중단(두 번째 정지)`. 영어는 ux 3절 판정 축의 빈칸이 있는 `Aborted (Stop)`다.
+  - `not_run_verdict_in(Language, NotRunReason)`: `미평가(정지)` / `Not evaluated (Stop)`.
+- **기록 줄이 아닌 줄의 이유.** `StoreError::Line`의 이유는 `<n>행 · 기록 줄이 아님(<코덱의 철자>)` / `Line <n> · Not a record line (<spelling>)`이다. 철자는 `hbs_wire::WireError`의 `Debug`(`NotObject`, `Missing { field: "step" }`)다. 그 `Display`는 영어뿐이라 한국어 글에 넣지 않는다(한 언어 장치의 셋째 규칙, FX-UI1b 요청 3).
+- **손 기록(`fixtures`).** 기록 판 2의 손 기록 둘이다. 둘 다 테스트 파일 `tests/two.hbt`를 쓰고, `Power on`(10행)을 끊고, `Output is off`(20행)를 돌리지 않았다.
+  - `STOPPED_RECORD`: 실행 `00000001`, 폴더 `20260101T000000Z-00000001`. 첫 정지가 12행의 본문을 끊는다. 정리 15행에 노드 오류(`teardown_expired`)가 있다. 두 번째 정지는 위치가 없다.
+  - `SECOND_STOP_RECORD`: 실행 `00000002`. 두 정지 모두 12행에 온다.
+  - `read_record(folder)`는 그 폴더의 기록을 `open_record`처럼 이 스레드에서 읽는다.
+  - `stopped(folder, results)`는 사람이 정지했고 그 기록으로 끝난 실행의 스냅샷이다(`EndCause::Stopped`, 종료 코드는 접은 결과의 것).
+- 시험: `tests/results/input_reads.rs`(`load`의 단위 시험)의 `a_line_that_is_no_record_line_is_said_in_both_languages`. 손 기록은 `hbs_view_results`와 `hbs_view_run`의 FX-UI2d 시험이 연다.
+
 시험: `src/reviewed_input.rs`의 단위 시험, `tests/reviewed_input`(세션을 넘는 기록, 읽지 못한 기록, 쓰지 못한 기록), `tests/results`(거부된 호출, 빈 이력과 머리), `tests/runs/second_stop.rs`(정지 응답 대기).
 
 ## FX-UI2b · 시각의 글 (판정 96, FR-UXB-26)

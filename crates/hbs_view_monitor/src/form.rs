@@ -297,10 +297,24 @@ fn draft(
         .map_err(|e| format!("{} · {}", param.name.as_str(), e.as_str()))?;
         req.args.push((
             param.name.as_str().into(),
-            manual_argument(&typed).map_err(|e| format!("{} · {e}", param.name.as_str()))?,
+            manual_argument(&typed)
+                .map_err(|fault| unsendable(lang, param.name.as_str(), &fault))?,
         ));
     }
     Ok(req)
+}
+/// A value the wire cannot carry (`hbs_wire`'s `WireError`, whose own `Display` is English
+/// only): what it is, in the window's language, and the codec's fault as its spelling.
+pub(super) fn unsendable(
+    lang: hbs_ui::UiLanguage,
+    what: &str,
+    fault: &impl std::fmt::Debug,
+) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "{what} · Value cannot be sent ({fault:?})",
+        "{what} · 보낼 수 없는 값({fault:?})"
+    )
 }
 impl MonitorPanel {
     fn submit(&mut self, req: &Arc<ManualRequest>, cx: &mut Context<Self>) {

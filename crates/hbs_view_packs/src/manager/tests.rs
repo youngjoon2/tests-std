@@ -1,5 +1,5 @@
 use super::*;
-use gpui::TestAppContext;
+use gpui::{Focusable, TestAppContext};
 use hbs_station::PackPin;
 const FOLDER: &str = "C:/example/project/packs/example";
 fn report() -> PackReport {
@@ -417,6 +417,30 @@ set={}
         w.debug_bounds("status:triangle-alert.svg:제품 자리(미검증)")
             .is_some(),
         "the state line has no icon"
+    );
+    // FX-UI2d (FR-UXB-13): Ctrl+C copies the chosen row's words, of the pack list and of the
+    // detail. Before FX-UI2d neither list took Ctrl+C and the clipboard kept what it had.
+    let details = w.update(|_, cx| panel.read(cx).details.clone());
+    let place = detail
+        .iter()
+        .position(|(line, _)| line.as_ref() == "팩 자리 · 제품")
+        .unwrap();
+    w.update(|_, cx| details.update(cx, |l, cx| l.select(place, cx).unwrap()));
+    w.update(|w, cx| w.focus(&details.read(cx).focus_handle(cx), cx));
+    w.simulate_keystrokes("ctrl-c");
+    assert_eq!(
+        w.read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some("팩 자리 · 제품")
+    );
+    w.update(|w, cx| w.focus(&list.read(cx).focus_handle(cx), cx));
+    w.simulate_keystrokes("ctrl-c");
+    assert_eq!(
+        w.read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some(row.as_ref())
     );
     std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
 }

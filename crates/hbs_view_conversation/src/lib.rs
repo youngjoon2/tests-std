@@ -52,13 +52,17 @@ fn history_row_height(style: &hbs_ui::UiStyle) -> gpui::Pixels {
 /// a line of a pending permission card, or one of that card's choices.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum HistoryLine {
+    /// A piece of the message `row` of the conversation's rows: its caption or a piece of a line
+    /// of its body.
     Text {
         text: SharedString,
         caption: bool,
+        row: usize,
     },
     /// The card's title, kind, targets and call id (FR-UXB-16), drawn at its tool's place.
     Card {
         text: SharedString,
+        token: hbs_assist::acp::PermissionToken,
     },
     /// The choice `choice` of the card of `token`: its button and why it is off, if it is.
     Choice {
@@ -102,7 +106,10 @@ fn history_lines(
         let title = card.title.clone().unwrap_or_else(|| card.tool.clone());
         for line in std::iter::once(title.to_string()).chain(card_lines(language, card)) {
             for text in pieces(&line) {
-                lines.push(HistoryLine::Card { text });
+                lines.push(HistoryLine::Card {
+                    text,
+                    token: card.token,
+                });
             }
         }
         for choice in 0..card.choices.len() {
@@ -118,12 +125,14 @@ fn history_lines(
                 .label(row.caption.english, row.caption.korean)
                 .into(),
             caption: true,
+            row: index,
         });
         for line in row.body_in(domain_language(language)).split('\n') {
             for text in pieces(line) {
                 lines.push(HistoryLine::Text {
                     text,
                     caption: false,
+                    row: index,
                 });
             }
         }
@@ -154,6 +163,9 @@ pub struct ConversationPanel {
     summary_task: Option<gpui::Task<()>>,
     history_scroll: UniformListScrollHandle,
     history_focus: FocusHandle,
+    /// The history row the person chose (a click, or the keys while the history has focus):
+    /// Ctrl+C copies the words of its message or card (FR-UXB-13).
+    history_chosen: Option<usize>,
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
@@ -281,6 +293,7 @@ impl ConversationPanel {
             summary_task: None,
             history_scroll: UniformListScrollHandle::new(),
             history_focus: focus_handle(0, cx),
+            history_chosen: None,
             painted: Default::default(),
             model,
             input,
@@ -347,7 +360,13 @@ impl ConversationPanel {
             return;
         }
         let follow = self.history_scroll.is_scrolled_to_end() != Some(false);
-        self.history = history_lines(&rows, &cards, language).into();
+        let history: Arc<[HistoryLine]> = history_lines(&rows, &cards, language).into();
+        // The chosen row stays chosen while it is the same row; one the rebuild moved or
+        // removed is no longer chosen (no other row is chosen in its place).
+        self.history_chosen = self
+            .history_chosen
+            .filter(|&i| history.get(i).is_some() && history.get(i) == self.history.get(i));
+        self.history = history;
         self.history_basis = Some(rows);
         self.history_cards = Some(cards);
         self.history_language = language;
@@ -372,21 +391,71 @@ impl ConversationPanel {
             0
         }
     }
-    /// The history's keys while it has focus: a row up or down, a page, the first or last row.
+    /// The words Ctrl+C copies for the history row `index` (FR-UXB-13): the whole body of its
+    /// message in the window's language (its caption when the body is empty), not the piece the
+    /// row draws; for a permission card's row, the card's lines.
+    fn history_copy_text(&self, index: usize, cx: &App) -> Option<String> {
+        let language = self.appearance.read(cx).snapshot().language;
+        match self.history.get(index)? {
+            HistoryLine::Text { row, .. } => {
+                let row = self.history_basis.as_ref()?.get(*row)?;
+                let body = row.body_in(domain_language(language));
+                Some(if body.is_empty() {
+                    language
+                        .label(row.caption.english, row.caption.korean)
+                        .to_owned()
+                } else {
+                    body.to_string()
+                })
+            }
+            HistoryLine::Card { token, .. } | HistoryLine::Choice { token, .. } => {
+                let card = self
+                    .history_cards
+                    .as_ref()?
+                    .iter()
+                    .find(|card| card.token == *token)?;
+                let title = card.title.clone().unwrap_or_else(|| card.tool.clone());
+                let mut lines = vec![title.to_string()];
+                lines.extend(card_lines(language, card));
+                Some(lines.join("\n"))
+            }
+        }
+    }
+    /// The history's keys while it has focus: the chosen row up or down, a page, the first or
+    /// last row (the view follows), and Ctrl+C for the chosen row's words.
     fn history_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        let copy = gpui::Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        if key.modifiers == copy && key.key == "c" {
+            if let Some(text) = self
+                .history_chosen
+                .and_then(|index| self.history_copy_text(index, cx))
+            {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                cx.stop_propagation();
+            }
+            return;
+        }
         if key.modifiers != gpui::Modifiers::default() {
             return;
         }
         let top = self.history_top(cx);
         let last = self.history.len().saturating_sub(1);
-        let row = match key.key.as_str() {
-            "up" => top.saturating_sub(1),
-            "down" => top.saturating_add(1).min(last),
-            "pageup" => top.saturating_sub(HISTORY_PAGE_ROWS),
-            "pagedown" => top.saturating_add(HISTORY_PAGE_ROWS).min(last),
-            "home" => 0,
+        let chosen = self.history_chosen.unwrap_or(top);
+        let (row, strategy) = match key.key.as_str() {
+            "up" => (chosen.saturating_sub(1), ScrollStrategy::Nearest),
+            "down" => (chosen.saturating_add(1).min(last), ScrollStrategy::Nearest),
+            "pageup" => (top.saturating_sub(HISTORY_PAGE_ROWS), ScrollStrategy::Top),
+            "pagedown" => (
+                top.saturating_add(HISTORY_PAGE_ROWS).min(last),
+                ScrollStrategy::Top,
+            ),
+            "home" => (0, ScrollStrategy::Top),
             "end" => {
+                self.history_chosen = (!self.history.is_empty()).then_some(last);
                 self.history_scroll.scroll_to_bottom();
                 cx.stop_propagation();
                 cx.notify();
@@ -394,8 +463,8 @@ impl ConversationPanel {
             }
             _ => return,
         };
-        self.history_scroll
-            .scroll_to_item_strict(row, ScrollStrategy::Top);
+        self.history_chosen = (!self.history.is_empty()).then_some(row);
+        self.history_scroll.scroll_to_item_strict(row, strategy);
         cx.stop_propagation();
         cx.notify();
     }
@@ -515,6 +584,8 @@ fn card_lines(language: hbs_ui::UiLanguage, card: &hbs_assist::PermissionCard) -
 }
 /// The debug selector of the history region, for windowless tests of what is drawn in it.
 pub const HISTORY_SELECTOR: &str = "conversation-history";
+/// The debug selector of the chosen history row (FR-UXB-13), for windowless tests.
+pub const HISTORY_CHOSEN_SELECTOR: &str = "conversation-history-chosen";
 /// Words drawn and recorded in the frame, with the kit's text selector for their bounds.
 fn card_text(painted: &hbs_ui::TextFrame, text: impl Into<SharedString>) -> gpui::Div {
     let text = text.into();
@@ -796,6 +867,8 @@ impl Render for ConversationPanel {
                 let painted = self.painted.clone();
                 let appearance = self.appearance.clone();
                 let view = cx.weak_entity();
+                let chosen = self.history_chosen;
+                let chosen_background = style.theme.color(hbs_ui::theme::Token::ElementSelected);
                 ui = ui.child(
                     div()
                         .id("conversation-history-region")
@@ -811,20 +884,38 @@ impl Render for ConversationPanel {
                                 move |range, _, _| {
                                     range
                                         .map(|i| {
-                                            let row = div()
+                                            let choose = view.clone();
+                                            let mut row = div()
                                                 .id(("conversation-history-row", i))
                                                 .h(row_height)
                                                 .overflow_hidden()
-                                                .whitespace_nowrap();
+                                                .whitespace_nowrap()
+                                                // A click chooses the row for Ctrl+C (FR-UXB-13).
+                                                .on_mouse_down(
+                                                    gpui::MouseButton::Left,
+                                                    move |_, window, cx| {
+                                                        let _ = choose.update(cx, |this, cx| {
+                                                            this.history_chosen = Some(i);
+                                                            window.focus(&this.history_focus, cx);
+                                                            cx.notify();
+                                                        });
+                                                    },
+                                                );
+                                            if chosen == Some(i) {
+                                                row = row.bg(chosen_background).debug_selector(
+                                                    || HISTORY_CHOSEN_SELECTOR.into(),
+                                                );
+                                            }
                                             match &history[i] {
                                                 HistoryLine::Text {
                                                     text,
                                                     caption: true,
+                                                    ..
                                                 } => row.child(hbs_ui::painted_text(text.clone())),
                                                 HistoryLine::Text { text, .. } => row
                                                     .pl(gpui::px(12.))
                                                     .child(hbs_ui::painted_text(text.clone())),
-                                                HistoryLine::Card { text } => row
+                                                HistoryLine::Card { text, .. } => row
                                                     .pl(gpui::px(24.))
                                                     .child(card_text(&painted, text.clone())),
                                                 HistoryLine::Choice { token, choice } => {

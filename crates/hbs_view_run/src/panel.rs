@@ -23,6 +23,10 @@ pub struct RunPanel {
     launch: Entity<Launch>,
     positions: Arc<[gpui::SharedString]>,
     rounds: Option<crate::LoopRounds>,
+    /// The facts of the finished run's record beside its status (judgment D-1), made from
+    /// `end_basis` when the outcome or the language changes, never while drawing.
+    end_facts: Arc<[(SharedString, Icon)]>,
+    end_basis: Option<(Arc<hbs_runs::RunOutcome>, hbs_ui::UiLanguage)>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_panel(
@@ -91,6 +95,8 @@ pub fn create_run_panel(
             snapshot: snapshot.clone(),
             positions: Arc::from([]),
             rounds: None,
+            end_facts: Arc::from([]),
+            end_basis: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -122,6 +128,16 @@ impl RunPanel {
     /// and each round with its loop's total (FR-UXB-26, FR-GAP-20 (3)).
     pub fn positions(&self) -> Arc<[gpui::SharedString]> {
         self.positions.clone()
+    }
+    /// The facts of the finished run's record the panel shows under its status, with their
+    /// icons (judgment D-1, FX-STOP's request 3): each test a person's stop cut
+    /// (`중단(정지) · <제목>`), each selected test it left unrun (`미평가(정지) · <제목>`), each
+    /// node error (`노드 오류 · <파일> · 줄 <n> · <단계> · <원인>`) and each accepted stop
+    /// (`정지 · <파일> · 줄 <n>`, `두 번째 정지 · 위치 없음`). At most
+    /// [`crate::END_FACTS_MAX`] of each of the first three kinds, then how many more the results
+    /// hold. Empty while the run is not finished or has no record.
+    pub fn end_facts(&self) -> Arc<[(SharedString, Icon)]> {
+        self.end_facts.clone()
     }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
@@ -198,6 +214,25 @@ impl RunPanel {
                 None => start.clone(),
             },
         };
+        // The record's facts of a finished run, made again only for a new outcome or language.
+        match current
+            .filter(|r| r.phase == Phase::Ended)
+            .and_then(|r| r.outcome.clone())
+        {
+            Some(outcome) => {
+                let made = self.end_basis.as_ref().is_some_and(|(basis, made_in)| {
+                    Arc::ptr_eq(basis, &outcome) && *made_in == lang
+                });
+                if !made {
+                    self.end_facts = crate::end_facts::lines(lang, &outcome);
+                    self.end_basis = Some((outcome, lang));
+                }
+            }
+            None => {
+                self.end_facts = Arc::from([]);
+                self.end_basis = None;
+            }
+        }
         // A finished run has no execution position: the frames of its last debug report are
         // not shown as running (the record holds where it ended).
         self.positions = current
@@ -583,6 +618,11 @@ impl Render for RunPanel {
                 icon,
                 &self.appearance,
             ))
+            .children(
+                self.end_facts
+                    .iter()
+                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
+            )
             .child(toolbar)
             .children(self.debug_toolbar(cx))
             .children(

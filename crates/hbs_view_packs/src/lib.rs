@@ -128,8 +128,9 @@ impl PacksPanel {
         let lang = look.read(cx).snapshot().language;
         let rows = Rc::new(RefCell::new(Arc::<[Item]>::default()));
         let visible = rows.clone();
+        let copied = rows.clone();
         let list = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 lang.label("No packs to display", "표시할 팩 없음"),
                 look.clone(),
@@ -139,12 +140,16 @@ impl PacksPanel {
                     None => div().into_any_element(),
                 },
                 cx,
-            )
+            );
+            // Ctrl+C copies the chosen row's words (FR-UXB-13): its id, version and state.
+            list.set_copy_text(move |i, _| copied.borrow().get(i).map(|r| r.label.clone()));
+            list
         });
         let detail = Rc::new(RefCell::new(Arc::<[DetailLine]>::default()));
         let lines = detail.clone();
+        let copied = detail.clone();
         let details = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 lang.label("No details for the selected pack", "선택한 팩의 상세 없음"),
                 look.clone(),
@@ -154,7 +159,10 @@ impl PacksPanel {
                     None => div().into_any_element(),
                 },
                 cx,
-            )
+            );
+            // Ctrl+C copies the chosen detail line as drawn (FR-UXB-13): a digest, a path.
+            list.set_copy_text(move |i, _| copied.borrow().get(i).map(|(text, _)| text.clone()));
+            list
         });
         let mut last = lang;
         cx.observe(&look, move |panel, look, cx| {

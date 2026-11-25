@@ -167,6 +167,8 @@ fn label(
 }
 mod debug_controls;
 pub use debug_controls::DebugFrame;
+mod end_facts;
+pub use end_facts::END_FACTS_MAX;
 mod launch;
 mod panel;
 mod review;

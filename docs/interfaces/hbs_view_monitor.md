@@ -13,3 +13,7 @@ station이 발행한 역할별 읽기와 콘솔을 받는다. 고정 높이 가�
 ### FX-UI2b · 벤치 상태의 아이콘 (판정 96, FR-UXB-10)
 
 수동 조작 폼의 벤치 상태 줄은 키트의 상태 라벨이고 아이콘은 `BenchSnapshot::status_severity`(계약 37)를 따른다. 시험: `tests/form/controls.rs`의 `the_form_bench_state_has_the_icon_of_its_state`.
+
+### FX-UI2d · 보낼 수 없는 값 (판정 96 9절, FX-UI1b 요청 3)
+
+통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`.

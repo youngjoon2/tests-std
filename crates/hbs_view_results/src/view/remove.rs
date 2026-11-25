@@ -16,12 +16,12 @@ impl ResultsView {
                 &self.actions[6],
                 self.appearance.clone(),
             )
-            .disabled(self.selecting_removal || self.removal.is_some())
+            .unavailable(self.button_reason(crate::RecordAction::Remove))
             .on_activate(move |_, cx| {
                 let _ = view.update(cx, |v, cx| {
                     if v.generation == generation
                         && v.wanted.as_ref() == Some(&folder)
-                        && let Err(e) = v.ask_removal(cx)
+                        && let Err(e) = v.perform(crate::RecordAction::Remove, cx)
                     {
                         v.notice(e.text_in(lang), cx);
                     }

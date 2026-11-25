@@ -7,6 +7,21 @@ use hbs_schema::fixtures::{digest, step};
 
 pub const INCOMPLETE_RECORD: &str = include_str!("incomplete.run.jsonl");
 pub const MISMATCH_ATTACHMENT: &str = include_str!("mismatch.trace.jsonl");
+/// A hand record of version 2 (judgment D-1) of a run a person stopped: the first stop cut the
+/// body of test 1 at line 12 (`Power on`, `중단(정지)`), its teardown had a node error at line 15
+/// (`teardown_expired`), a second stop came where no test stood, and test 2 (`Output is off`,
+/// line 20) did not run (`미평가(정지)`). The test file is `tests/two.hbt`; the run is `00000001`
+/// started `20260101T000000Z`, so its folder is `20260101T000000Z-00000001`.
+pub const STOPPED_RECORD: &str = include_str!("stopped.run.jsonl");
+/// A hand record of version 2 of a run whose two stops both came while the body of test 1
+/// stood at line 12: the test is `중단(두 번째 정지)` and test 2 did not run. Its folder is
+/// `20260101T000000Z-00000002`.
+pub const SECOND_STOP_RECORD: &str = include_str!("second-stop.run.jsonl");
+
+/// The record in `folder` read as `Runs::open_record` reads it, on this thread.
+pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
+    crate::load::record(folder)
+}
 
 /// Present a hand-authored snapshot through the same entity event as a live run.
 pub fn publish(runs: &mut Runs, snapshot: RunsSnapshot, cx: &mut Context<Runs>) {
@@ -184,6 +199,21 @@ pub fn ended() -> RunsSnapshot {
             results: Ok(Arc::new(pass_results())),
         }),
     )
+}
+/// A run a person stopped and that ended with `results` read from its record folder `folder`.
+pub fn stopped(folder: &Path, results: Arc<RunResults>) -> RunsSnapshot {
+    let mut ended = view(
+        Phase::Ended,
+        vec![],
+        Some(folder),
+        Some(RunOutcome {
+            cause: EndCause::Stopped,
+            exit: Some(hbs_record::exit_code(results.result())),
+            results: Ok(results),
+        }),
+    );
+    ended.stops = AcceptedStops::Cleanup;
+    from_view(ended)
 }
 pub fn outcome_unknown() -> RunsSnapshot {
     snapshot(

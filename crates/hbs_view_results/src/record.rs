@@ -25,6 +25,8 @@ pub(crate) struct Item {
     pub result: Option<usize>,
     /// The cause row ([`crate::ShownRecord::causes`]) this item draws.
     pub cause: Option<usize>,
+    /// The unrun test's row ([`crate::ShownRecord::unrun`]) this item draws.
+    pub unrun: Option<usize>,
 }
 impl Item {
     pub fn new(text: impl Into<gpui::SharedString>, icon: Icon) -> Self {
@@ -34,14 +36,17 @@ impl Item {
             icon,
             result: None,
             cause: None,
+            unrun: None,
         }
     }
 }
-/// The row a line request is for: a result row or a cause row, by its index.
+/// The row a line request is for: a result row, a cause row or an unrun test's row, by its
+/// index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowRef {
     Result(usize),
     Cause(usize),
+    Unrun(usize),
 }
 #[derive(Clone, Default)]
 pub(crate) struct Items {
@@ -72,10 +77,12 @@ impl TreeSource for Items {
         let detail = match (
             item.result.and_then(|n| shown?.rows.get(n)),
             item.cause.and_then(|n| shown?.causes.get(n)),
+            item.unrun.and_then(|n| shown?.unrun.get(n)),
         ) {
-            (Some(row), _) => place(&row.file, row.step.line, &row.link),
-            (None, Some(cause)) => place(&cause.file, cause.step.line, &cause.link),
-            (None, None) => item.detail.clone(),
+            (Some(row), _, _) => place(&row.file, row.step.line, &row.link),
+            (None, Some(cause), _) => place(&cause.file, cause.step.line, &cause.link),
+            (None, None, Some(unrun)) => place(&unrun.file, unrun.step.line, &unrun.link),
+            (None, None, None) => item.detail.clone(),
         };
         Some(TreeRow {
             id: format!("{}:{i}", self.generation).into(),
@@ -115,6 +122,8 @@ struct Builder<'a> {
     events: HashMap<&'a StepRef, VecDeque<&'a RecordedVerdict>>,
 }
 impl Builder<'_> {
+    /// A result row; `reason` is the words that stand for the verdict's when the record gives
+    /// the verdict a reason of its own (a test a person's stop aborted: `중단(정지)`).
     fn add(
         &mut self,
         step: &StepRef,
@@ -122,9 +131,11 @@ impl Builder<'_> {
         verdict: Verdict,
         iterations: &[IterInfo],
         evidence: Option<RecordedVerdict>,
+        reason: Option<String>,
     ) {
         let lang = self.lang;
         let (word, icon) = words::verdict(lang, verdict);
+        let word = reason.unwrap_or(word);
         let index = self.rows.len();
         let mut label = format!("{} · {word} · {title}", self.stage);
         for it in iterations {
@@ -180,7 +191,7 @@ impl Builder<'_> {
                     .map(str::to_owned)
             })
             .unwrap_or_else(|| hbs_ui::ui_format!(lang, "Line {}", "줄 {}", line.step.line));
-        self.add(&line.step, title, line.verdict, it, evidence);
+        self.add(&line.step, title, line.verdict, it, evidence, None);
     }
     fn scope(&mut self, s: &ScopeResult, it: &mut Vec<IterInfo>, direct_lines: bool) {
         if let Some(info) = &s.iter {
@@ -190,7 +201,7 @@ impl Builder<'_> {
             .title
             .clone()
             .unwrap_or_else(|| s.scope.as_str().to_owned());
-        self.add(&s.step, title, s.verdict, it, None);
+        self.add(&s.step, title, s.verdict, it, None, None);
         if direct_lines {
             for line in &s.lines {
                 self.line(line, it);
@@ -361,6 +372,13 @@ pub(crate) fn read(
             link: LinkState::Searching,
         });
     }
+    // Each stop a person asked for and the engine accepted (judgment D-1): where it found the
+    // run and when, on the record's clock.
+    for stop in &r.result().stops {
+        builder
+            .items
+            .push(Item::new(words::stop(lang, r, stop), Icon::Warning));
+    }
     let mut notices = Vec::new();
     if !r.result().complete {
         notices.push(Arc::from(
@@ -400,11 +418,16 @@ pub(crate) fn read(
     let folded = r.result();
     let mut files = HashMap::new();
     let mut tests = HashMap::<_, Vec<_>>::new();
+    let mut unrun_tests = HashMap::<_, Vec<_>>::new();
+    let mut unrun = Vec::new();
     for file in &folded.files {
         files.insert(&file.input, file);
     }
     for test in &folded.tests {
         tests.entry(&test.step.input).or_default().push(test);
+    }
+    for test in &folded.not_run {
+        unrun_tests.entry(&test.step.input).or_default().push(test);
     }
     for input in h
         .inputs
@@ -412,6 +435,7 @@ pub(crate) fn read(
         .filter(|i| i.kind == hbs_record::InputKind::Test)
         .map(|i| &i.input)
         .chain(folded.tests.iter().map(|test| &test.step.input))
+        .chain(folded.not_run.iter().map(|test| &test.step.input))
         .chain(folded.files.iter().map(|file| &file.input))
     {
         let file = files.remove(input);
@@ -419,7 +443,19 @@ pub(crate) fn read(
             builder.scope(setup, &mut Vec::new(), true);
         }
         for test in tests.remove(input).into_iter().flatten() {
-            builder.add(&test.step, test.title.clone(), test.verdict, &[], None);
+            // A test a person's stop cut is 중단 with the stop as its reason (judgment D-1).
+            let reason = test
+                .stopped
+                .filter(|_| test.verdict == Verdict::Aborted)
+                .map(|kind| hbs_runs::aborted_by_stop_in(crate::model_language(lang), kind));
+            builder.add(
+                &test.step,
+                test.title.clone(),
+                test.verdict,
+                &[],
+                None,
+                reason,
+            );
             let mut rounds = HashMap::new();
             for scope in &test.scopes {
                 builder.scope(scope, &mut Vec::new(), false);
@@ -452,6 +488,25 @@ pub(crate) fn read(
                         .push(Item::new(format!("{} · {word}", test.title), Icon::Warning));
                 }
             }
+        }
+        // The file's selected tests a stop left unrun, after the ones that ran (judgment D-1):
+        // 미평가 with the reason, never dropped.
+        for test in unrun_tests.remove(input).into_iter().flatten() {
+            let word = hbs_runs::not_run_verdict_in(crate::model_language(lang), test.reason);
+            let mut item = Item::new(
+                format!("{} · {word} · {}", builder.stage, test.title),
+                Icon::Info,
+            );
+            item.unrun = Some(unrun.len());
+            builder.items.push(item);
+            unrun.push(crate::UnrunRowRecord {
+                step: test.step.clone(),
+                title: test.title.as_str().into(),
+                reason: test.reason,
+                word: word.into(),
+                file: file_name(r, &test.step.input),
+                link: LinkState::Searching,
+            });
         }
         if let Some(f) = file {
             if let Some(end) = &f.teardown {
@@ -597,6 +652,7 @@ pub(crate) fn read(
         folder,
         rows: builder.rows.into(),
         causes: causes.into(),
+        unrun: unrun.into(),
         channels: channels.into(),
         refusal,
         notices: notices.into(),
@@ -697,6 +753,9 @@ pub(crate) fn compare(
     }
     for (index, cause) in Arc::make_mut(&mut shown.causes).iter_mut().enumerate() {
         cause.link = link(&cause.step, pending == Some(RowRef::Cause(index)));
+    }
+    for (index, row) in Arc::make_mut(&mut shown.unrun).iter_mut().enumerate() {
+        row.link = link(&row.step, pending == Some(RowRef::Unrun(index)));
     }
     items
 }

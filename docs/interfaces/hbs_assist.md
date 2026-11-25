@@ -33,3 +33,11 @@
 - **도구의 자리(ux 8.1, FR-UXB-16의 둘째 몫).** `ConversationRow::tool_call()`은 그 행이 알리는 도구 호출의 `toolCallId`다: 도구 호출과 갱신의 보고 행(머리, 내용, 비교, 터미널, 원문)과 권한 요청 행이 그 id를 갖고, 다른 행은 `None`이다. 대화 패널은 대기 중인 권한 카드를 그 도구의 마지막 행 뒤, 기록 안에 그린다(계약 42의 대화 패널). 시험: `src/session.rs`의 `the_rows_of_a_tool_call_and_its_permission_request_name_that_call`(손 갱신 `fixtures/s6/acp/titled-tool-call.json`).
 - **변경 요약(ux 8.1 [출발점], FR-UXB-17의 셋째 몫).** `ReviewSnapshot::summary() -> Option<ReviewSummary>`는 검토가 제안하는 것을 센다: `files`(제안이 있는 파일 수, 행이 아니라 파일), `removed`·`added`(비교한 조각의 지우는 줄과 넣는 줄, `changes`의 줄 수), `uncounted`(비교하지 못한 파일 수. 그 줄은 세지 않는다. 0줄로 치지 않는다). 제안이 없으면 `None`이다. 행마다 `changes`를 읽으므로 뷰는 그리기 밖에서 부른다. 시험: `src/proposal/tests.rs`의 `the_change_summary_counts_files_and_compared_lines_and_keeps_the_uncompared_apart`.
 - **위치 없음 거절.** 계약 42(`hbs_agent`)의 `Denial::NoLocation`은 기록 행 `권한 거절(사본 폴더 안의 위치 없음)` / `Permission refused (no location in the copy folder)`이다.
+
+### FX-UI2d · 한 언어 장치의 자리 (판정 96 9절, FX-UI1b 요청 3)
+
+- **호스트 행의 두 언어.** `ConversationRow`는 호스트가 쓴 행의 글을 두 언어의 짝(`HostMessage`)으로 쥔다. `body`는 그 영어다. `body_in(언어)`는 짝에서 그 언어를 읽는다. 사람과 에이전트의 글은 지금처럼 쓴 그대로다. 행의 바이트 한도는 두 언어를 센다(같은 글이면 한 번).
+- **통신 고장.** `HostMessage::transport(머리, 고장)`은 에이전트 통신의 고장(`acp::TransportError`, 계약 42의 `hbs_agent`)을 두 언어의 머리 아래 그 원문으로 쓴다: `<머리> · <operation> · <kind의 철자> · <detail>`, 있으면 ` · <경로>`, ` · <남긴 바이트>`. 통신의 `Display`는 그 둘레에 영어 낱말(`[excerpt: …]`)을 붙이므로 쓰지 않는다.
+  - 기록 행 「통신 오류」(Transport error)의 본문은 `통신 원문 · …` / `Transport message · …`다.
+  - 제어 메시지를 보내지 못한 알림은 `제어 메시지를 보내지 못함 · …`이다.
+- 시험: `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`.

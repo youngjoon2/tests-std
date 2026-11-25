@@ -66,9 +66,16 @@ pub(super) fn store_reason(
                 path.display()
             )
         }
-        hbs_run_store::StoreError::Line { number, error } => {
-            hbs_schema::human_text!("Line {number} · {error}", "{number}행 · {error}")
-        }
+        // The codec's own `Display` is English only (`hbs_wire`'s `WireError`, which this crate
+        // does not name): the screen says what the line is not in its language and keeps the
+        // codec's fault as its spelling.
+        hbs_run_store::StoreError::Line {
+            number,
+            error: fault,
+        } => hbs_schema::human_text!(
+            "Line {number} · Not a record line ({fault:?})",
+            "{number}행 · 기록 줄이 아님({fault:?})"
+        ),
         hbs_run_store::StoreError::Exists { path } => {
             hbs_schema::human_text!(
                 "Path already exists · {}",

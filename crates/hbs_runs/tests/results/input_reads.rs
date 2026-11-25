@@ -136,3 +136,32 @@ fn constructed_results_keep_duplicate_values_and_return_the_first_one() {
         assert_eq!(results.input_text(&absent), Ok(None));
     }
 }
+
+/// FX-UI2d (FX-UI1b's request 3, the third rule of the one-language device): a record line that
+/// is no record line is said in the screen's language, with the codec's fault as its spelling.
+/// Catches the codec's English `Display` put into the Korean words (`3행 · Expected a JSON
+/// object`), as before FX-UI2d.
+#[test]
+fn a_line_that_is_no_record_line_is_said_in_both_languages() {
+    use hbs_schema::language::Language::{English, Korean};
+    use hbs_wire::WireError as W;
+    for (fault, english, korean) in [
+        (
+            W::NotObject,
+            "Line 3 · Not a record line (NotObject)",
+            "3행 · 기록 줄이 아님(NotObject)",
+        ),
+        (
+            W::Missing { field: "step" },
+            "Line 3 · Not a record line (Missing { field: \"step\" })",
+            "3행 · 기록 줄이 아님(Missing { field: \"step\" })",
+        ),
+    ] {
+        let reason = store_reason(&hbs_run_store::StoreError::Line {
+            number: 3,
+            error: fault,
+        });
+        assert_eq!(reason.text(English), english);
+        assert_eq!(reason.text(Korean), korean);
+    }
+}

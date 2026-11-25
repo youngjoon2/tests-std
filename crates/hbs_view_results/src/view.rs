@@ -303,6 +303,16 @@ impl ResultsView {
     ) -> Result<(), ResultsViewError> {
         self.follow(RowRef::Cause(cause), cx)
     }
+    /// Enter on the row of a selected test a person's stop left unrun (judgment D-1): its `test`
+    /// line in the open document, as a result row goes to its own.
+    pub fn go_to_unrun(
+        &mut self,
+        unrun: usize,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ResultsViewError> {
+        self.follow(RowRef::Unrun(unrun), cx)
+    }
     fn follow(&mut self, n: RowRef, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
         let lang = self.language;
         let previous = self.pending.take();
@@ -313,6 +323,9 @@ impl ResultsView {
                 .map(|row| (row.step.clone(), row.link.clone())),
             RowRef::Cause(i) => shown
                 .and_then(|r| r.causes.get(i))
+                .map(|row| (row.step.clone(), row.link.clone())),
+            RowRef::Unrun(i) => shown
+                .and_then(|r| r.unrun.get(i))
                 .map(|row| (row.step.clone(), row.link.clone())),
         }
         .ok_or_else(|| {
@@ -628,10 +641,11 @@ impl ResultsView {
         else {
             return;
         };
-        let result = match (item.result, item.cause) {
-            (Some(i), _) => self.go_to(i, w, cx),
-            (None, Some(i)) => self.go_to_cause(i, w, cx),
-            (None, None) => return,
+        let result = match (item.result, item.cause, item.unrun) {
+            (Some(i), _, _) => self.go_to(i, w, cx),
+            (None, Some(i), _) => self.go_to_cause(i, w, cx),
+            (None, None, Some(i)) => self.go_to_unrun(i, w, cx),
+            (None, None, None) => return,
         };
         if let Err(e) = result {
             self.notice(e.text_in(self.language), cx);
@@ -770,5 +784,6 @@ impl Render for ResultsView {
 #[path = "../tests/results/history_selection.rs"]
 mod history_selection;
 
+mod actions;
 mod playback;
 mod remove;

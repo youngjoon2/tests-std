@@ -206,3 +206,21 @@ fn the_form_bench_state_has_the_icon_of_its_state(cx: &mut TestAppContext) {
         assert!(window.debug_bounds(selector).is_some(), "{selector}");
     }
 }
+
+/// FX-UI2d (the third rule of the one-language device): a value the wire cannot carry is said
+/// in the window's language, with the codec's fault as its spelling, for a typed argument and
+/// for a limit of the direct form. Catches the codec's English `Display` in the Korean words
+/// (`voltage · a kind of value this version does not know`), as before FX-UI2d.
+#[test]
+fn a_value_the_wire_cannot_carry_is_said_in_the_windows_language() {
+    #[derive(Debug)]
+    struct Fault;
+    assert_eq!(
+        unsendable(hbs_ui::UiLanguage::Korean, "voltage", &Fault),
+        "voltage · 보낼 수 없는 값(Fault)"
+    );
+    assert_eq!(
+        unsendable(hbs_ui::UiLanguage::English, "voltage", &Fault),
+        "voltage · Value cannot be sent (Fault)"
+    );
+}

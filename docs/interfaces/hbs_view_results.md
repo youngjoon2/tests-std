@@ -27,6 +27,8 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 
 목록과 줄 비교는 배경에서 준비한다. 한 파일의 같은 입력 다이제스트에 속한 줄은 동일한 비교 표를 쓴다. 찾는 도중의 결과와 한도 초과, 닫힌 문서, 바뀐 판을 구별한다. 키트 트리의 마지막 paint가 만든 가시 행의 글·세부·아이콘과 행 수를 프레임에 돌려준다.
 
+**행의 복사(FR-UXB-13, FX-UI2d).** 이력과 기록의 두 트리는 키트의 트리라 Ctrl+C가 고른 행의 글(`<글> · <세부>`)을 복사한다. 이력 행의 글에는 실행 폴더의 경로가 있어 설명서의 내보내기 명령줄에 옮길 수 있다. 시험: `tests/results/fx_ui2d.rs`의 `ctrl_c_copies_the_chosen_history_row_with_its_folder_and_a_record_row`.
+
 - `tests/surface`에서 서비스, 두 경고 낱말과 아이콘, 단계 낱말을 확인한다. `tests/results`는 손 기록의 증거와 끝 상태, 미완, 판정 없음과 이유 있는 판정, 행이 없는 정적·사전 점검 거부의 머리를 확인한다.
 - 같은 한글 CRLF 줄, 위에 줄을 넣어 옮긴 줄, 지운 줄과 비교 한도를 각각 확인한다. 열린 경로의 별칭, 함께 열린 다른 문서, 늦은 답, 기록 교체, 닫기와 열기 실패를 번호 붙은 탐색 사건으로 구별한다.
 - 10,000개 검사 행을 가진 기록에서도 한 화면이 만드는 행의 수는 100개 미만이다.
@@ -39,6 +41,19 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 
 끝난 기록의 위치는 각 보기에서 독립적으로 걷는다. 사건 번호, 실제 줄과 호출 프레임, 원천, 기록한 시계를 보인다. 줄 연결은 결과 행과 같은 무손실 비교를 사용한다. 미완 기록과 정상 끝 프레임의 표시는 구분한다. 이력에서 고른 실행의 삭제 확인에는 대상 폴더와 시작 UTC가 보이고 첫 초점은 취소다. 확인을 닫거나 선택이 달라지면 해당 확인 대상은 폐기한다. 모델의 삭제 완료 사건을 받은 보기는 지워진 폴더의 행과 위치를 닫는다.
 
+#### FX-UI2d · 단추의 이유와 팔레트의 조작 (판정 96, FR-GAP-17, FX-UI1b 요청 1)
+
+- **`RecordAction`.** 보기의 단추 일곱이다: `Remove`([선택한 기록 삭제]), `Continue`([계속]), `StepOver`, `StepIn`, `StepOut`, `End`([기록 끝으로]), `SourceLine`([원본 줄]). `RecordAction::ALL`이 이 차례다.
+- **`ResultsView::action_reason(action) -> Option<UiPhrase>`.** 지금 쓸 수 없으면 그 이유의 두 언어 짝, 쓸 수 있으면 `None`이다. 단추와 팔레트가 같은 이유를 보인다.
+  - 고른 기록이 없으면 모두 `고른 기록 없음` / `No record selected`.
+  - 삭제: 확인을 짓거나 연 동안 `삭제 확인 중` / `Awaiting deletion confirmation`.
+  - 걷기와 원본 줄: 기록에 걷기 위치가 없으면 `고른 기록 위치 없음`, 걸음을 배경에서 찾는 동안 `기록 위치를 찾는 중`.
+  - 걷기 다섯: 기록 끝에 서 있으면 `기록 끝` / `End of record`.
+  - 원본 줄: 그 위치에 원본 줄이 없으면 `고른 기록 위치에 원본 줄 없음`.
+- **`ResultsView::perform(action, cx)`.** 단추를 누른 것과 같다. 쓸 수 없으면 아무것도 하지 않고 `ResultsViewError::Unavailable(이유)`다(`쓸 수 없음(이유)`).
+- **단추.** 쓸 수 없는 단추는 `Button::unavailable(쓸 수 없음(이유))`로 꺼진 모양과 이유를 보인다. 누르면 그 알림이다. 전에는 이유 없이 `disabled`였다.
+- 시험: `tests/results/fx_ui2d.rs`의 `the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do`. 조립의 팔레트 명령은 `hbstudio.md`의 FX-UI2d 절이다.
+
 ### 화면 언어 (S7-LANG3)
 
 `ResultsViewError`에는 한국어만 내던 `Display`가 없다. 보기의 알림(기록 걷기, 원본 줄로 가기)은 `text_in(화면 언어)`이고 `Unavailable(이유)`는 선언된 짝 `쓸 수 없음(이유)`로 보인다.
@@ -49,6 +64,21 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 - **이력 행의 문맥.** 이력 행의 세부는 `DUT <이름> · <테스트 파일 이름>… · <선택>`이고, 플래그가 있으면 그것, 허용되지 않은 채 쓰인 팩마다 `팩 <id> · <상태>`가 뒤에 붙는다. 머리를 읽지 못한 행에는 세부가 없다(모르는 것을 짓지 않는다).
 - **원인(FR-GAP-7).** 기록의 노드 오류와 가드가 거부한 호출(`RunResults::problems`, 계약 36)은 Error 아이콘의 행이다: `노드 오류 · 줄 <n> · <단계> · <원인 종류> · <원인 글> · 기록 · 사건 <n> · <원천>`(값이 있으면 `· 값 <값>`), `가드 거부 · 줄 <n> · <역할>.<동사> · <규칙> · 기록 · 사건 <n> · <원천>`. 한계 거부의 규칙은 `최대 초과 · <한계> · <값> > <경계> · <출처>`, `정격 하한 미만 · <한계> · <값> < <하한> · <출처>`(ux 3절 고정 문구; 기록이 하한과 견준 값이 있는 자리), `음수 값 · …`, `한계와 견줄 수 없음 · …`이다. 그 밖의 거부는 기록 철자와 그 사실이다.
 - 시험은 `tests/results/fx_ui2.rs`에 있다.
+
+#### FX-UI2d · 정지한 실행의 결과 (판정 96, 판단 D-1의 화면 몫, FX-STOP 요청 3)
+
+기록 판 2(`hbs_record.md`의 "기록 판 2" 절)의 정지 사실을 보인다. 낱말은 `hbs run`의 결과 줄과 같다(`hbs_cli.md` 7.5). 두 언어의 짝은 `hbs_runs`의 `stop_text_in`, `not_run_text_in`, `aborted_by_stop_in`, `not_run_verdict_in`이다(계약 36의 FX-UI2d 절).
+
+- **끊긴 테스트.** `TestResult::stopped`가 있는 `중단` 테스트의 행은 `<단계> · 중단(정지) · <제목>` 또는 `중단(두 번째 정지)`다. 영어는 `Aborted (Stop)`, `Aborted (Second stop)`다. `ResultRowRecord::word`도 그 글이고 `verdict`는 `Aborted` 그대로다.
+- **돌지 않은 테스트.** `RunResult::not_run`마다 `<단계> · 미평가(정지) · <제목>` 행이다(영어 `Not evaluated (Stop)`, Info 아이콘).
+  - 그 파일의 들어간 테스트 뒤, 파일 정리 앞에 온다.
+  - `ShownRecord::unrun`(`UnrunRowRecord`: 테스트 줄, 제목, 이유, 낱말, 파일, 연결 상태)이다.
+  - 세부는 결과 행처럼 `<파일> · 줄 <n> · <연결 상태>`다.
+  - Enter(`ResultsView::go_to_unrun`)는 결과 행처럼 그 `test` 줄을 `request_line`에 넘긴다.
+  - 판정을 짓지 않는다: 그 테스트는 들어가지 않았다.
+- **정지 줄.** `RunResult::stops`마다 원인 행 다음에 Warning 아이콘의 행이다: `정지 · <파일> · 줄 <n> · 기록 · <시각> · <시계>`, 위치가 없으면 `두 번째 정지 · 위치 없음 · 기록 · …`. 영어는 `Stop · <file> · Line <n> · Record · …`, `Second stop · No position · …`다.
+- **노드 오류.** 정지한 기록에서도 원인 행(FX-UI2·FX-UI2b, `RunResults::problems`)이 노드 오류를 보인다: `노드 오류 · 줄 <n> · <단계> · <원인> · 기록 · 사건 <n> · <원천>`. `RunResult::node_errors`와 같은 줄이다.
+- 시험: `tests/results/fx_ui2d.rs`. 기록은 `hbs_runs::fixtures`의 손 기록 `STOPPED_RECORD`, `SECOND_STOP_RECORD`이고 디스크에서 연다.
 
 ### FX-UI2b · 이유의 낱말, 행의 파일, 시각, 원인 행에서 줄로 (판정 96)
 

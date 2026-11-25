@@ -957,7 +957,7 @@ fn the_screen_crates_show_no_text_in_korean_only() {
 /// The places of the third rule whose value is the operating system's, the standard library's
 /// or gpui's text, which the screen shows as it is (`ux.md` 1: "시스템의 글"), or the kit's
 /// own words already made in the window's language, as `(file, text as listed, reason)`.
-const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 22] = [
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1007,6 +1007,16 @@ const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
         "hbs_ui/src/text_input.rs",
         "\"입력창 글자 그리기 실패: {error}\"",
         "gpui's paint error",
+    ),
+    (
+        "hbs_runs/src/reviewed_input.rs",
+        "error.to_string()",
+        "the operating system's I/O error of the record of accepted changes",
+    ),
+    (
+        "hbs_runs/src/reviewed_input.rs",
+        "e.to_string()",
+        "the operating system's I/O error of the record of accepted changes",
     ),
     (
         "hbs_view_command/src/author.rs",
@@ -1061,7 +1071,12 @@ const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
 ];
 
 /// More places of the third rule that are the system's text, in the files of the assembly.
-const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 3] = [
+const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 4] = [
+    (
+        "hbstudio/src/assembly_assist.rs",
+        "e.to_string()",
+        "the kit's render failure of the conversation's input, made in the window's language",
+    ),
     (
         "hbstudio/src/assembly_welcome.rs",
         "e.to_string()",
@@ -1079,76 +1094,12 @@ const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 3] = [
     ),
 ];
 
-/// The places of the third rule in files another package of the wave owns (FX-UI1b's report
-/// asks the lead for them): `(file, text as listed, what is to be looked at)`. Each must still
-/// stand where it is listed, so that one fixed leaves this list.
-const LEFT_TO_OTHERS: [(&str, &str, &str); 10] = [
-    (
-        "hbs_assist/src/display.rs",
-        "self.korean",
-        "a Korean half read alone",
-    ),
-    (
-        "hbs_assist/src/display.rs",
-        "error.to_string()",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_assist/src/peer.rs",
-        "e.to_string()",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_runs/src/load.rs",
-        "\"Line {number} · {error}\"",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_runs/src/load.rs",
-        "\"{number}행 · {error}\"",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_runs/src/reviewed_input.rs",
-        "error.to_string()",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_runs/src/reviewed_input.rs",
-        "e.to_string()",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_view_monitor/src/form/direct.rs",
-        "\"Limit quantity {text} · {e}\"",
-        "a Display of unknown language",
-    ),
-    (
-        "hbs_view_monitor/src/form.rs",
-        "\"{} · {e}\"",
-        "a Display of unknown language",
-    ),
-    (
-        "hbstudio/src/assembly_assist.rs",
-        "e.to_string()",
-        "a Display of unknown language",
-    ),
-];
-
-/// One more place left to another package (its Korean twin of the place above).
-const LEFT_TO_OTHERS_MORE: [(&str, &str, &str); 1] = [(
-    "hbs_view_monitor/src/form/direct.rs",
-    "\"한계 수량 {text} · {e}\"",
-    "a Display of unknown language",
-)];
-
-/// Every listed place of the third rule: the system's text and the places left to others.
+/// Every listed place of the third rule: the system's text. The places FX-UI1b left to the
+/// packages of other files (`LEFT_TO_OTHERS`) were fixed by FX-UI2d and are no longer listed.
 fn third_rule_listed() -> impl Iterator<Item = (&'static str, &'static str)> {
     SYSTEM_TEXT
         .into_iter()
         .chain(SYSTEM_TEXT_ASSEMBLY)
-        .chain(LEFT_TO_OTHERS)
-        .chain(LEFT_TO_OTHERS_MORE)
         .map(|(file, text, _)| (file, text))
 }
 

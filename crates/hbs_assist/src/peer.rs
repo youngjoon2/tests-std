@@ -443,12 +443,12 @@ async fn drive_turn(
             command=commands.next().fuse()=>match command{
                 None=>return false,
                 Some(PeerCommand::Cancel(t)) if turn.same(&t)=>{
-                    let result=match active.cancel(){Ok(reply)=>reply.await.notification.map_err(|e|HostMessage::detail(Caption::new("Control message delivery failed","제어 메시지를 보내지 못함"), &e.to_string())),Err(e)=>Err(acp_message(&e))};
+                    let result=match active.cancel(){Ok(reply)=>reply.await.notification.map_err(|fault|HostMessage::transport(Caption::new("Control message delivery failed","제어 메시지를 보내지 못함"), &fault)),Err(e)=>Err(acp_message(&e))};
                     if let Err(e)=result{emit(events,PeerEvent::Notice(e)).await;}
                 }
                 Some(PeerCommand::Decide{turn:t,token,decision}) if turn.same(&t)=>{
                     let result=match active.decide(token,decision){
-                        Ok(reply)=>match reply.await{acp::DecisionResult::Replied(r)=>r.written,acp::DecisionResult::NoRejectOption(c)=>c.notification}.map_err(|e|HostMessage::detail(Caption::new("Control message delivery failed","제어 메시지를 보내지 못함"), &e.to_string())),Err(e)=>Err(acp_message(&e))};
+                        Ok(reply)=>match reply.await{acp::DecisionResult::Replied(r)=>r.written,acp::DecisionResult::NoRejectOption(c)=>c.notification}.map_err(|fault|HostMessage::transport(Caption::new("Control message delivery failed","제어 메시지를 보내지 못함"), &fault)),Err(e)=>Err(acp_message(&e))};
                     if let Err(e)=result{emit(events,PeerEvent::Notice(e)).await;}
                 }
                 Some(_)=>{emit(events,PeerEvent::Notice(HostMessage::new(Caption::new("Request does not belong to this turn","이 턴에 속하지 않는 요청")))).await;}
