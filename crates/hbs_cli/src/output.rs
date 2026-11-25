@@ -3,7 +3,10 @@
 
 use std::path::Path;
 
-use hbs_record::{EndState, FileResult, InputKind, InputRef, RunResult, TestResult};
+use hbs_record::{
+    EndState, FileResult, Header, InputKind, InputRef, NodeErrorEvent, NotRunEvent, NotRunReason,
+    RunResult, StopEvent, StopKind, TestResult,
+};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
 
 /// The stage label of a result's source.
@@ -83,6 +86,22 @@ pub(crate) fn skipped(reason: SkipReason) -> &'static str {
     }
 }
 
+/// The word of a person's stop (record version 2, FX-STOP): the reason of a test it aborted and
+/// the name of its own line. Labels, not state words: the person's action of design 7.
+fn stop_word(kind: StopKind) -> &'static str {
+    match kind {
+        StopKind::Stop => crate::presentation::label("Stop", "정지"),
+        StopKind::SecondStop => crate::presentation::label("Second stop", "두 번째 정지"),
+    }
+}
+
+/// The word of why a selected test did not run (FR judgment D-1: 「정지」/「Stop」).
+fn not_run_word(reason: NotRunReason) -> &'static str {
+    match reason {
+        NotRunReason::Stopped => crate::presentation::label("Stop", "정지"),
+    }
+}
+
 /// The word of an end state that is not confirmed.
 pub(super) fn end_state(state: EndState) -> Option<&'static str> {
     match state {
@@ -99,7 +118,13 @@ pub(super) fn end_state(state: EndState) -> Option<&'static str> {
 /// The line of one test: the stage label, the verdict word and the words of a failed file
 /// setup, a failed setup and a failed cleanup, in that order, and the title as written.
 fn test_line(label: &str, test: &TestResult) -> String {
-    let mut words = verdict(test.verdict);
+    let mut words = match (test.verdict, test.stopped) {
+        // A test a person's stop aborted carries the stop as its reason: 중단(정지).
+        (Verdict::Aborted, Some(kind)) => {
+            crate::console_format!("Aborted ({})", "중단({})", stop_word(kind))
+        }
+        (verdict_of, _) => verdict(verdict_of),
+    };
     if test.file_setup_failed {
         words.push_str(crate::presentation::label(
             ", File setup failed",
@@ -151,11 +176,64 @@ fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<Stri
     ))
 }
 
-/// The result lines of a folded record, without their line ends: `DUT 모델 없음` when the run
-/// had no model, a line per test, per file scope whose setup or cleanup went wrong (`inputs` is
-/// the header's, which names the test files) and per end state that is not confirmed, each in
-/// the fold's order, and last the run folder.
-pub(crate) fn lines(
+/// A selected test a person's stop left unrun: 미평가 with its reason, and its title.
+fn not_run_line(label: &str, test: &NotRunEvent) -> String {
+    crate::console_format!(
+        "[{label}] Not evaluated ({}): {}",
+        "[{label}] 미평가({}): {}",
+        not_run_word(test.reason),
+        test.title
+    )
+}
+
+/// A person's stop the engine accepted, and where it found the run.
+fn stop_line(label: &str, stop: &StopEvent, inputs: &[InputRef]) -> String {
+    let at = stop.step.as_ref().map_or_else(
+        || crate::presentation::label("No position", "위치 없음").to_owned(),
+        |step| position(step, inputs),
+    );
+    format!("[{label}] {}: {at}", stop_word(stop.kind))
+}
+
+/// The error of a node without a verdict line (FR-GAP-7): where, the phase and the cause as the
+/// record spells it, and its text when it has one.
+fn node_error_line(label: &str, error: &NodeErrorEvent, inputs: &[InputRef]) -> String {
+    let cause = match &error.cause.text {
+        Some(text) => format!("{} · {text}", error.cause.kind),
+        None => error.cause.kind.clone(),
+    };
+    crate::console_format!(
+        "[{label}] Node error: {} ({}: {cause})",
+        "[{label}] 노드 오류: {} ({}: {cause})",
+        position(&error.step, inputs),
+        error.phase.as_str()
+    )
+}
+
+/// The result lines of a folded record and its header, without their line ends: first the DUT
+/// profile the run used (GEN-X-08, once a run), then [`result_lines`].
+pub(crate) fn lines(result: &RunResult, header: &Header, folder: &Path) -> Vec<String> {
+    let label = stage(result.source);
+    let mut lines = vec![crate::console_format!(
+        "[{label}] DUT profile: {}",
+        "[{label}] DUT 프로필: {}",
+        header.dut.name.as_str()
+    )];
+    lines.extend(result_lines(
+        result,
+        header.sim_model.is_some(),
+        &header.inputs,
+        folder,
+    ));
+    lines
+}
+
+/// The result lines of a folded record after the profile's, without their line ends:
+/// `DUT 모델 없음` when the run had no model, a line per test, per selected test a person's stop
+/// left unrun, per file scope whose setup or cleanup went wrong (`inputs` is the header's, which
+/// names the test files), per failed cleanup, per node error, per stop and per end state that is
+/// not confirmed, each in the fold's order, and last the run folder.
+pub(crate) fn result_lines(
     result: &RunResult,
     model: bool,
     inputs: &[InputRef],
@@ -191,6 +269,7 @@ pub(crate) fn lines(
                 .filter_map(|line| unrun_line(label, line, inputs)),
         );
     }
+    lines.extend(result.not_run.iter().map(|test| not_run_line(label, test)));
     for file in &result.files {
         for root in [file.setup.as_deref(), file.teardown.as_deref()]
             .into_iter()
@@ -225,6 +304,18 @@ pub(crate) fn lines(
             failure.kind
         ));
     }
+    lines.extend(
+        result
+            .node_errors
+            .iter()
+            .map(|error| node_error_line(label, error, inputs)),
+    );
+    lines.extend(
+        result
+            .stops
+            .iter()
+            .map(|stop| stop_line(label, stop, inputs)),
+    );
     lines.extend(result.end_states.iter().filter_map(|end| {
         end_state(end.state).map(|word| {
             crate::console_format!(
@@ -288,7 +379,7 @@ mod tests {
         StepRef, Verdict,
     };
 
-    use super::lines;
+    use super::{lines, result_lines};
 
     fn fake(letter: char) -> Digest {
         Digest::new(&format!("sha256:{}", letter.to_string().repeat(64))).unwrap()
@@ -310,6 +401,7 @@ mod tests {
             scopes: vec![],
             engine_released: false,
             file_setup_failed: false,
+            stopped: None,
         }
     }
 
@@ -334,6 +426,9 @@ mod tests {
             files: vec![],
             cleanup_failures: Vec::new(),
             attachments: vec![],
+            stops: Vec::new(),
+            not_run: Vec::new(),
+            node_errors: Vec::new(),
         }
     }
 
@@ -389,7 +484,7 @@ mod tests {
         ];
         let folder = Path::new(r"C:\기록\20261120T010203Z-00000001");
         for (verdict, word) in cases {
-            let shown = lines(
+            let shown = result_lines(
                 &result(Source::Simulated, vec![test(verdict, false, false)], vec![]),
                 true,
                 &[],
@@ -408,7 +503,7 @@ mod tests {
     #[test]
     fn a_failed_setup_and_a_failed_cleanup_follow_the_verdict_word_in_that_order() {
         crate::presentation::korean_transcript();
-        let shown = lines(
+        let shown = result_lines(
             &result(
                 Source::Simulated,
                 vec![
@@ -462,7 +557,7 @@ mod tests {
                 input: fake('b'),
             },
         ];
-        let shown = lines(
+        let shown = result_lines(
             &result(Source::Simulated, vec![test], vec![]),
             true,
             &inputs,
@@ -477,7 +572,7 @@ mod tests {
     #[test]
     fn bench_end_states_follow_the_tests_and_model_status_belongs_to_simulation() {
         crate::presentation::korean_transcript();
-        let shown = lines(
+        let shown = result_lines(
             &result(
                 Source::Bench,
                 vec![test(Verdict::NoVerdict, false, false)],
@@ -513,7 +608,7 @@ mod tests {
         kept.file_setup_failed = true;
         let mut all = test(Verdict::Error, true, true);
         all.file_setup_failed = true;
-        let shown = lines(
+        let shown = result_lines(
             &result(Source::Simulated, vec![kept, all], vec![]),
             true,
             &[],
@@ -572,7 +667,7 @@ mod tests {
             input(InputKind::Test, r"tests\c.hbt", 'c'),
             input(InputKind::Test, r"tests\d.hbt", 'd'),
         ];
-        let shown = lines(&run, true, &inputs, Path::new("f"));
+        let shown = result_lines(&run, true, &inputs, Path::new("f"));
         assert_eq!(
             shown,
             [
@@ -588,5 +683,107 @@ mod tests {
                 "기록: f".to_owned(),
             ]
         );
+    }
+
+    /// FX-STOP (FR judgment D-1, GEN-X-08, FR-GAP-7): the result lines of a stopped run. First
+    /// the DUT profile once; a test the stop aborted with the stop as its reason; a selected test
+    /// it left unrun as 미평가(정지); the node error with its place, phase and cause; each stop with
+    /// where it found the run, or 위치 없음. The slips each catches: no profile, an aborted test
+    /// without its reason (or with the wrong stop), the unrun test missing (the run reads as one
+    /// test), the node error silent, a stop without its line or its place.
+    #[test]
+    fn a_stopped_run_shows_its_profile_its_cut_and_unrun_tests_its_stops_and_node_errors() {
+        use hbs_record::{DutRef, Header, RunSelection, Tool};
+        use hbs_record::{
+            NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason, StopEvent, StopKind,
+        };
+        use hbs_schema::{ClockName, Detail, Nanos};
+        crate::presentation::korean_transcript();
+        // The header members the result lines read: the profile, the model, the test input.
+        let mut header = Header {
+            record: hbs_record::RECORD_VERSION,
+            protocol: 1,
+            tool: Tool {
+                name: "hbs".to_owned(),
+                version: "0.0.0".to_owned(),
+            },
+            run: "00000001".to_owned(),
+            started_utc: "20261120T010203Z".to_owned(),
+            target: Source::Simulated,
+            clock: ClockName::Virtual,
+            checked: Vec::new(),
+            dut: DutRef {
+                name: Name::new("board_a").unwrap(),
+                input: fake('d'),
+            },
+            sim_model: Some(fake('e')),
+            registry: fake('f'),
+            input_digest: fake('c'),
+            inputs: vec![InputRef {
+                kind: InputKind::Test,
+                path: "tests/two.hbt".to_owned(),
+                input: fake('a'),
+            }],
+            roles: Vec::new(),
+            flags: Vec::new(),
+            packs: Vec::new(),
+            units: Vec::new(),
+            selection: RunSelection::default(),
+            images: Vec::new(),
+            arming: None,
+            bench: None,
+        };
+        let at = |line, path: &[ScopeSeg]| StepRef {
+            input: fake('a'),
+            line,
+            path: path.to_vec(),
+        };
+        let mut cut = test(Verdict::Aborted, false, false);
+        cut.stopped = Some(StopKind::SecondStop);
+        let mut run = result(Source::Simulated, vec![cut], vec![EndState::Confirmed]);
+        run.not_run.push(NotRunEvent {
+            step: at(11, &[ScopeSeg::File, ScopeSeg::Test(2)]),
+            title: "Second".to_owned(),
+            reason: NotRunReason::Stopped,
+        });
+        run.node_errors.push(NodeErrorEvent {
+            step: at(9, &[ScopeSeg::File, ScopeSeg::Test(1)]),
+            phase: NodePhase::Repeat,
+            cause: Detail {
+                kind: "rounds_unbound".to_owned(),
+                text: Some("-1".to_owned()),
+            },
+            value: None,
+        });
+        for (kind, step) in [
+            (
+                StopKind::Stop,
+                Some(at(5, &[ScopeSeg::File, ScopeSeg::Test(1)])),
+            ),
+            (StopKind::SecondStop, None),
+        ] {
+            run.stops.push(StopEvent {
+                kind,
+                step,
+                at: Nanos(0),
+                clock: ClockName::Virtual,
+            });
+        }
+        assert_eq!(
+            lines(&run, &header, Path::new("f")),
+            [
+                "[시뮬레이션 실행] DUT 프로필: board_a",
+                "[시뮬레이션 실행] 중단(두 번째 정지): 전원 켜기",
+                "[시뮬레이션 실행] 미평가(정지): Second",
+                "[시뮬레이션 실행] 노드 오류: tests/two.hbt:9 [file/test:1] (repeat: rounds_unbound · -1)",
+                "[시뮬레이션 실행] 정지: tests/two.hbt:5 [file/test:1]",
+                "[시뮬레이션 실행] 두 번째 정지: 위치 없음",
+                "기록: f",
+            ]
+        );
+        // A run without a model says so after the profile, before the tests.
+        header.sim_model = None;
+        let shown = lines(&run, &header, Path::new("f"));
+        assert_eq!(shown[1], "[시뮬레이션 실행] DUT 모델 없음");
     }
 }

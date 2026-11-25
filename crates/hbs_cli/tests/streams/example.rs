@@ -84,6 +84,7 @@ fn the_boot_test_of_design_14_runs_with_exit_code_0() {
     assert_eq!(
         ran.stdout,
         result_lines(
+            "ecu_a",
             &[
                 "[시뮬레이션 실행] 통과: Boot banner and current",
                 "[시뮬레이션 실행] 통과: Marker in RAM",
@@ -192,10 +193,12 @@ fn a_file_scope_that_went_wrong_is_on_the_result_lines() {
     assert_eq!(
         cleanup.stdout,
         result_lines(
+            "ecu_a",
             &[
                 "[시뮬레이션 실행] 통과: Output on",
-                r"[시뮬레이션 실행] 파일 tests\정리 실패.hbt: 정리 실패",
-                r"[시뮬레이션 실행] 정리 실패: tests\정리 실패.hbt:9 [file/teardown] (fail)",
+                // The header names the file from the project root (GEN-R-18).
+                "[시뮬레이션 실행] 파일 tests/정리 실패.hbt: 정리 실패",
+                "[시뮬레이션 실행] 정리 실패: tests/정리 실패.hbt:9 [file/teardown] (fail)",
             ],
             &cleanup.folder
         )
@@ -210,10 +213,11 @@ fn a_file_scope_that_went_wrong_is_on_the_result_lines() {
     assert_eq!(
         setup.stdout,
         result_lines(
+            "ecu_a",
             &[
                 "[시뮬레이션 실행] 오류, 파일 준비 실패: First",
                 "[시뮬레이션 실행] 오류, 파일 준비 실패: Second",
-                r"[시뮬레이션 실행] 파일 tests\준비 실패.hbt: 파일 준비 실패",
+                "[시뮬레이션 실행] 파일 tests/준비 실패.hbt: 파일 준비 실패",
             ],
             &setup.folder
         )
@@ -242,7 +246,7 @@ fn a_selection_that_chooses_no_test_says_so() {
         &|_| {},
     );
     assert_eq!(ran.code, Some(3), "{:#?}", ran.stderr);
-    assert_eq!(ran.stdout, result_lines(&[], &ran.folder));
+    assert_eq!(ran.stdout, result_lines("ecu_a", &[], &ran.folder));
     assert_eq!(
         host_lines(&ran.stderr),
         ["hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다"]

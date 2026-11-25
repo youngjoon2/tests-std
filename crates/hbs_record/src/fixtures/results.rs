@@ -56,6 +56,9 @@ fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResul
         files: Vec::new(),
         cleanup_failures: Vec::new(),
         attachments: Vec::new(),
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     }
 }
 
@@ -80,6 +83,7 @@ fn test(
         scopes: Vec::new(),
         engine_released: false,
         file_setup_failed: false,
+        stopped: None,
     }
 }
 

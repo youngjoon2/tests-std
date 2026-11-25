@@ -10,6 +10,7 @@ use crate::event::{
     ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
     LineOutcome, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
+use crate::stage_three::{ControlLoss, NodeErrorEvent, NotRunEvent, StopEvent, StopKind};
 use crate::value::LineValue;
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
@@ -106,6 +107,11 @@ pub struct TestResult {
     pub engine_released: bool,
     /// The test did not run because the file's setup failed.
     pub file_setup_failed: bool,
+    /// Record version 2: a person's stop cut the test's setup or body; the test is
+    /// [`Verdict::Aborted`] and this is its reason, the kind of the last stop that came while
+    /// the setup or the body was under way. `None` when no stop cut it (a first stop during the
+    /// teardown lets the teardown go on and cuts nothing).
+    pub stopped: Option<StopKind>,
 }
 
 /// The fold of the file scope of one test file.
@@ -170,6 +176,16 @@ pub struct RunResult {
     /// in record order.
     pub attachments: Vec<String>,
     pub cleanup_failures: Vec<CleanupFailure>,
+    /// Record version 2: the person's stops the engine accepted, in record order.
+    pub stops: Vec<StopEvent>,
+    /// Record version 2: the selected tests a person's stop left unrun, in record order. Each is
+    /// 미평가 with its reason (`stopped`); none is in [`RunResult::tests`], which holds only the
+    /// tests that were entered.
+    pub not_run: Vec<NotRunEvent>,
+    /// The errors of nodes without a verdict line (`node_error`), in record order. They gave
+    /// their scope and test an `Error` (sections 6.5 and 20.3); here they are kept for the
+    /// result lines, which show where and why (FR-GAP-7).
+    pub node_errors: Vec<NodeErrorEvent>,
 }
 
 /// The exit code of `hbs run` (design 7).
@@ -346,6 +362,8 @@ pub(crate) struct Folder {
     /// The header's target: every line must carry it.
     pub(crate) source: Source,
     rehearsal: bool,
+    /// The header's record version: a line of version 2 has no place in a record of version 1.
+    version: u32,
     control_lost: bool,
     /// The tail was read.
     pub(crate) complete: bool,
@@ -361,13 +379,17 @@ pub(crate) struct Folder {
     files: Vec<FileResult>,
     attachments: Vec<String>,
     cleanup_failures: Vec<CleanupFailure>,
+    stops: Vec<StopEvent>,
+    not_run: Vec<NotRunEvent>,
+    node_errors: Vec<NodeErrorEvent>,
 }
 
 impl Folder {
-    pub(crate) fn new(source: Source, rehearsal: bool) -> Folder {
+    pub(crate) fn new(source: Source, rehearsal: bool, version: u32) -> Folder {
         Folder {
             source,
             rehearsal,
+            version,
             control_lost: false,
             complete: false,
             refused: false,
@@ -379,6 +401,9 @@ impl Folder {
             files: Vec::new(),
             attachments: Vec::new(),
             cleanup_failures: Vec::new(),
+            stops: Vec::new(),
+            not_run: Vec::new(),
+            node_errors: Vec::new(),
         }
     }
 
@@ -407,6 +432,10 @@ impl Folder {
             | EventBody::Connection(_)
             | EventBody::JournalFailure(_) => {}
             EventBody::ControlLost(loss) => {
+                // The loss of a wrong control line is a spelling of record version 2.
+                if self.version < 2 && loss.reason == ControlLoss::ProtocolFault {
+                    return Err(Refusal::Misplaced);
+                }
                 self.control_lost = true;
                 if let Some(scope) = loss.engine_release {
                     let step = loss.step.as_ref().ok_or(Refusal::Misplaced)?;
@@ -438,7 +467,7 @@ impl Folder {
                     self.cleanup(n, Some(step), loss.reason.as_str());
                 } else if let Some(step) = &loss.step {
                     let open = self.open()?;
-                    let place = open.place(step)?;
+                    let place = open.position(step)?;
                     open.interrupted(n, place);
                     if place.context == Context::Teardown {
                         self.cleanup(n, Some(step), loss.reason.as_str());
@@ -470,6 +499,22 @@ impl Folder {
                 if place.context == Context::Teardown {
                     self.cleanup(n, Some(&error.step), &error.cause.kind);
                 }
+                self.node_errors.push(error.clone());
+            }
+            EventBody::Stop(stop) => self.stop(n, stop)?,
+            EventBody::NotRun(test) => {
+                // Outside every test and file scope, after a stop, and naming a test.
+                if self.version < 2
+                    || self.open.is_some()
+                    || self.stops.is_empty()
+                    || !matches!(
+                        test.step.path.as_slice(),
+                        [ScopeSeg::File, ScopeSeg::Test(_)]
+                    )
+                {
+                    return Err(Refusal::Misplaced);
+                }
+                self.not_run.push(test.clone());
             }
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
@@ -587,6 +632,35 @@ impl Folder {
         Ok(())
     }
 
+    /// A person's stop (record version 2, the FX-STOP section of `hbs_record.md`). With a step it
+    /// stands in the open test or file scope there. In a setup or a body it cuts the test or the
+    /// file's setup: [`Verdict::Aborted`] for the scope it stands in and for the test (or the
+    /// file's root), the stop's kind as the test's reason, and the not-evaluated lines the engine
+    /// writes for what did not run are no failed setup and may stand under the scopes the stop
+    /// left unentered (section 6.5 rule 8, widened to a stop). In a teardown a first stop cuts
+    /// nothing (the cleanup goes on); a second stop skips the rest of the cleanup, a failed
+    /// cleanup of that kind. Without a step it changes no test. Every stop folds the exit code 2.
+    fn stop(&mut self, n: u64, stop: &StopEvent) -> Result<(), Refusal> {
+        if self.version < 2 {
+            return Err(Refusal::Misplaced);
+        }
+        if let Some(step) = &stop.step {
+            let open = self.open()?;
+            let place = open.position(step)?;
+            match place.context {
+                Context::Setup | Context::Body => open.stopped(n, place, stop.kind),
+                Context::Teardown => {
+                    if stop.kind == StopKind::SecondStop {
+                        open.cleanup_cut();
+                        self.cleanup(n, Some(step), stop.kind.as_str());
+                    }
+                }
+            }
+        }
+        self.stops.push(stop.clone());
+        Ok(())
+    }
+
     /// An `enter` line. A test or a file's setup or teardown opens when nothing is open; a
     /// step, a call or an iteration opens inside the innermost open scope.
     fn enter(&mut self, enter: &Enter) -> Result<(), Refusal> {
@@ -613,6 +687,7 @@ impl Folder {
         self.open = Some(Open {
             outer,
             inner: Vec::new(),
+            stopped: false,
         });
         Ok(())
     }
@@ -763,6 +838,9 @@ impl Folder {
             files: self.files,
             attachments: self.attachments,
             cleanup_failures: self.cleanup_failures,
+            stops: self.stops,
+            not_run: self.not_run,
+            node_errors: self.node_errors,
         }
     }
 }
@@ -780,6 +858,8 @@ struct Open {
     outer: Outer,
     /// Outermost first.
     inner: Vec<OpenScope>,
+    /// A person's stop cut its setup or body (record version 2).
+    stopped: bool,
 }
 
 enum Outer {
@@ -840,6 +920,14 @@ impl Open {
             scope: None,
             context,
         })
+    }
+
+    /// Where the run stood when a stop or a control loss came (`step` of `stop` and of
+    /// `control_lost`): a line's place, or the node that was about to open a step or a call not
+    /// entered yet (a breakpoint before a group call), which stands in its nearest open scope.
+    fn position(&self, step: &StepRef) -> Result<Place, Refusal> {
+        self.place(step)
+            .or_else(|_| self.planned_owner(step).map(|(_, place)| place))
     }
 
     /// Locate an unentered descendant. Only a group call can cross input files.
@@ -937,6 +1025,11 @@ impl Open {
             return Ok(place);
         }
         let (_, place) = self.planned_owner(&verdict.step)?;
+        // Rule 8 widened to a person's stop: the stop cut a setup or a body, and what it left
+        // unentered stands under its nearest open scope with its planned path.
+        if self.stopped && place.context != Context::Teardown {
+            return Ok(place);
+        }
         let Outer::Test(test) = &self.outer else {
             return Err(Refusal::Misplaced);
         };
@@ -1079,9 +1172,13 @@ impl Open {
 
     /// A verdict line. It is a line of its scope and of the test. In the body it is a check
     /// when it carries a weight; in a setup or a teardown it is no check, and one that is not
-    /// `pass` fails the setup or the cleanup.
+    /// `pass` fails the setup or the cleanup. A not-evaluated line of a setup a person's stop cut
+    /// is what the stop left unrun: it fails no setup.
     fn judged(&mut self, at: u64, place: Place, event: &crate::VerdictEvent) {
         let verdict = event.verdict;
+        let cut = self.stopped
+            && place.context == Context::Setup
+            && matches!(verdict, Verdict::NotEvaluated(_));
         let line = LineResult {
             blocked_by: event.unrun.as_ref().map(|unrun| unrun.blocked_by.clone()),
             step: event
@@ -1104,7 +1201,7 @@ impl Open {
                     // keeps the fold free of a panic on any input.
                     test.checks = test.checks.saturating_add(1);
                 }
-                if place.context == Context::Body || verdict != Verdict::Pass {
+                if place.context == Context::Body || (verdict != Verdict::Pass && !cut) {
                     test.given(at, place, verdict);
                 }
             }
@@ -1113,10 +1210,39 @@ impl Open {
                     file.root.lines.push(line);
                     file.root.weighing.give(at, verdict);
                 }
-                if verdict != Verdict::Pass {
+                if verdict != Verdict::Pass && !cut {
                     file.went_wrong();
                 }
             }
+        }
+    }
+
+    /// A person's stop cut a setup or a body (record version 2): the scope it stands in and the
+    /// test, or the file's root, are aborted, and the test keeps the stop's kind as its reason.
+    /// No check is counted and no failed setup is set: nothing failed.
+    fn stopped(&mut self, at: u64, place: Place, kind: StopKind) {
+        self.stopped = true;
+        if let Some(scope) = self.scope_at(place) {
+            scope.weighing.give(at, Verdict::Aborted);
+        }
+        match &mut self.outer {
+            Outer::Test(test) => {
+                test.weighing.give(at, Verdict::Aborted);
+                test.stopped = Some(kind);
+            }
+            Outer::File(file) => {
+                if place.scope.is_none() {
+                    file.root.weighing.give(at, Verdict::Aborted);
+                }
+            }
+        }
+    }
+
+    /// A second stop in a teardown skips the rest of that cleanup: a failed cleanup.
+    fn cleanup_cut(&mut self) {
+        match &mut self.outer {
+            Outer::Test(test) => test.cleanup_failed = true,
+            Outer::File(file) => file.result.cleanup_failed = true,
         }
     }
 
@@ -1149,6 +1275,7 @@ struct OpenTest {
     scopes: Vec<ScopeResult>,
     engine_released: bool,
     file_setup_failed: bool,
+    stopped: Option<StopKind>,
 }
 
 impl OpenTest {
@@ -1164,6 +1291,7 @@ impl OpenTest {
             scopes: Vec::new(),
             engine_released: false,
             file_setup_failed: false,
+            stopped: None,
         }
     }
 
@@ -1199,6 +1327,7 @@ impl OpenTest {
             scopes: self.scopes,
             engine_released: self.engine_released,
             file_setup_failed: self.file_setup_failed,
+            stopped: self.stopped,
         }
     }
 }
@@ -1312,8 +1441,8 @@ impl OpenScope {
 /// The exit code of a folded record: the first rule that matches.
 ///
 /// 1. [`ExitCode::Unconfirmed`] for an incomplete record or an unconfirmed bench/rehearsal end.
-/// 2. [`ExitCode::Errored`] for an unconfirmed simulated end, lost control, refusal, fault, or test whose verdict
-///    is `Error` or `Aborted`.
+/// 2. [`ExitCode::Errored`] for an unconfirmed simulated end, lost control, a person's stop
+///    (record version 2), refusal, fault, or test whose verdict is `Error` or `Aborted`.
 /// 3. [`ExitCode::Failed`] when a test's verdict is `Fail` or `Inconclusive`.
 /// 4. [`ExitCode::NothingRan`] when no test ran: none was entered, or every test's verdict is
 ///    `Skipped` (a skipped test did not run, section 6.5 rule 6).
@@ -1337,6 +1466,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
         };
     }
     let errored = result.control_lost
+        || !result.stops.is_empty()
         || result.arm_refusal.is_some()
         || result.refused
         || !result.faults.is_empty()

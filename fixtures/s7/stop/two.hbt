@@ -1,0 +1,15 @@
+uses supply main
+
+test Power on draws nominal current
+  setup
+    main.set voltage=12V limit=2A
+  main.on
+    within 1 s
+      expect main.current in 0.1 A .. 0.5 A
+  step Output stays on
+    expect main.output == on
+  teardown
+    main.off
+
+test Output is off between tests
+  expect main.output == off

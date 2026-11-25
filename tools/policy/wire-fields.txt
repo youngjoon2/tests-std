@@ -60,6 +60,11 @@ blocked_by
 planned_step
 engine_release
 received
+# Record version 2 (FX-STOP, FR judgment D-1): the line kind of a selected test a person's stop
+# left unrun. The stop line's kind `stop` and the members (`kind`, `step`, `at`, `clock`,
+# `title`, `reason`) are generic names of wire-keys.txt; the spellings `second_stop`, `stopped`
+# and `protocol_fault` are values that hbs_record's closed tables spell.
+not_run
 # Stage 4 bundle C additions (hbs_wire.md 29-31, S3-C decisions 77): bench control and candidate inquiry.
 bench.discover
 bench.preflight

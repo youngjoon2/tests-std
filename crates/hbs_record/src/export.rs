@@ -1,13 +1,18 @@
 //! Report projections of a folded run, contract 19.
-use crate::{Capability, EndState, Header, LineResult, LineValue, RunResult, TestResult};
-use hbs_schema::{Digest, Name, Source, Value, Verdict};
+use crate::{
+    Capability, EndState, Header, LineResult, LineValue, NotRunEvent, RunResult, TestResult,
+};
+use hbs_schema::{Digest, Name, Source, Value, Verdict, VerdictKind};
 use hbs_script::{NodeKind, parse};
 use hbs_text::TextDocument;
 use std::collections::HashMap;
 
 /// Version 2 (FR-VER-13, GEN-X-08): the DUT profile the run used (the header's name and
 /// digest), the simulation's DUT model, and the evidence of a failed, inconclusive or erring
-/// test (its deciding line, the line as written, the value and origin it recorded).
+/// test (its deciding line, the line as written, the value and origin it recorded). FX-STOP
+/// adds to version 2, in its columns, a person's stop (record version 2): the kind of the stop
+/// as the reason of a test it aborted and of the `[run]` row, and a row per selected test it
+/// left unrun (`not_evaluated`, `stopped`).
 pub const EXPORT_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +60,24 @@ struct Outcome<'a> {
     word: &'static str,
     reason: &'a str,
 }
+/// The outcome of an entered test: its verdict, and for a test a person's stop aborted the
+/// kind of that stop as its reason (`stop`, `second_stop`; record version 2).
+fn test_outcome(test: &TestResult) -> Outcome<'static> {
+    let mut outcome = verdict_outcome(test.verdict);
+    if let (Verdict::Aborted, Some(kind)) = (test.verdict, test.stopped) {
+        outcome.reason = kind.as_str();
+    }
+    outcome
+}
+/// The outcome of a selected test that did not run (record version 2): 미평가 with its
+/// reason, a skipped test case like every other not-evaluated one.
+fn not_run_outcome(test: &NotRunEvent) -> Outcome<'static> {
+    Outcome {
+        kind: "skipped",
+        word: VerdictKind::NotEvaluated.as_str(),
+        reason: test.reason.as_str(),
+    }
+}
 fn verdict_outcome(verdict: Verdict) -> Outcome<'static> {
     let word = verdict.kind().as_str();
     let kind = match verdict {
@@ -77,6 +100,9 @@ fn run_outcome(run: &RunResult) -> Option<(bool, String)> {
     }
     if run.control_lost {
         reasons.push("control_lost".into());
+    }
+    for stop in &run.stops {
+        reasons.push(stop.kind.as_str().into());
     }
     if run.refused {
         reasons.push("refused".into());
@@ -325,11 +351,16 @@ pub fn export(
     }
     let mut documents: HashMap<&Digest, TextDocument> = HashMap::new();
     let mut inputs = HashMap::new();
-    for test in &run.tests {
-        if let std::collections::hash_map::Entry::Vacant(entry) = inputs.entry(&test.step.input) {
-            let document = checked(&test.step.input, &mut load)?;
-            entry.insert(test_ids(&test.step.input, &document)?);
-            documents.insert(&test.step.input, document);
+    let steps = run
+        .tests
+        .iter()
+        .map(|test| &test.step)
+        .chain(run.not_run.iter().map(|test| &test.step));
+    for step in steps {
+        if let std::collections::hash_map::Entry::Vacant(entry) = inputs.entry(&step.input) {
+            let document = checked(&step.input, &mut load)?;
+            entry.insert(test_ids(&step.input, &document)?);
+            documents.insert(&step.input, document);
         }
     }
     let mut evidence = Vec::with_capacity(run.tests.len());
@@ -386,11 +417,34 @@ pub fn export(
                 title: &t.title,
                 line: Some(t.step.line),
                 checks: Some(t.checks),
-                outcome: verdict_outcome(t.verdict),
+                outcome: test_outcome(t),
                 evidence,
             })
         })
         .collect::<Result<_, ExportError>>()?;
+    // The selected tests a person's stop left unrun follow the entered ones, in record order:
+    // no judging line of theirs ran, so they count no check.
+    for t in &run.not_run {
+        let id = inputs
+            .get(&t.step.input)
+            .and_then(|index| index.get(&t.step.line))
+            .ok_or_else(|| ExportError::MissingTest {
+                digest: t.step.input.clone(),
+                line: t.step.line,
+            })?;
+        rows.push(Row {
+            id: id.as_ref(),
+            file: files
+                .get(&t.step.input)
+                .and_then(|path| path.as_deref())
+                .unwrap_or(t.step.input.as_str()),
+            title: &t.title,
+            line: Some(t.step.line),
+            checks: Some(0),
+            outcome: not_run_outcome(t),
+            evidence: None,
+        });
+    }
     if let Some((empty, reason)) = &issues {
         rows.push(Row {
             file: "",

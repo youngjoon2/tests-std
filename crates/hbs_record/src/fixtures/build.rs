@@ -11,11 +11,12 @@ use hbs_schema::{
     TimeSpan, Value, Verdict,
 };
 
+use crate::fixtures::REFERENCE_RECORD;
 use crate::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody, Flow,
-    Header, InputKind, InputRef, Leave, LineOutcome, Mode, RECORD_VERSION, ReadCause, ReadEvent,
-    ReadValue, RoleRef, RunSelection, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine,
-    ScopeKind, Tool, VerdictEvent, WaitEvent,
+    Header, InputKind, InputRef, Leave, LineOutcome, Mode, ReadCause, ReadEvent, ReadValue,
+    RoleRef, RunSelection, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind,
+    Tool, VerdictEvent, WaitEvent,
 };
 
 /// The poll period of every reading of `supply@1`: 100 ms.
@@ -146,7 +147,7 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
         arming: None,
         bench: None,
 
-        record: RECORD_VERSION,
+        record: REFERENCE_RECORD,
         protocol: 1,
         tool: Tool {
             name: "hbs".to_owned(),

@@ -32,13 +32,14 @@ use hbs_schema::{
 use hbs_script::fixtures::digest_demo_fan_limit;
 use hbs_text::{ByteRange, Position};
 
+use crate::fixtures::REFERENCE_RECORD;
 use crate::fixtures::build::numbered;
 use crate::{
     ActionEvent, ActionOutcome, DutRef, Enter, Event, EventBody, ExitCode, Flow, Header, ImageRef,
     InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LineLimitNote, LineOutcome,
     LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit,
-    PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
-    Refused, RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef,
+    PreconditionCause, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage, Refused,
+    RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef,
     RunResult, RunSelection, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent,
     Tool, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
@@ -103,7 +104,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
             arming: None,
             bench: None,
 
-            record: RECORD_VERSION,
+            record: REFERENCE_RECORD,
             protocol: 1,
             tool: Tool {
                 name: "hbs".to_owned(),
@@ -210,6 +211,9 @@ pub fn result_demo_fan_limit() -> RunResult {
         files: Vec::new(),
         cleanup_failures: Vec::new(),
         attachments: Vec::new(),
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     }
 }
 
@@ -311,7 +315,7 @@ fn variant_header(
         arming: None,
         bench: None,
 
-        record: RECORD_VERSION,
+        record: REFERENCE_RECORD,
         protocol: 1,
         tool: Tool {
             name: "hbs".to_owned(),

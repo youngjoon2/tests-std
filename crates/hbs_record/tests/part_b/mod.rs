@@ -334,6 +334,9 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
         files: Vec::new(),
         cleanup_failures: Vec::new(),
         attachments: Vec::new(),
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     })
 }
 

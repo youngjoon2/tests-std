@@ -225,6 +225,22 @@ pub(super) fn body(
                 out.object("value", |out| w.line_value(out, value))?;
             }
         }
+        // Record version 2 (FX-STOP): a person's stop and a test it left unrun.
+        EventBody::Stop(value) => {
+            out.string("kind", value.kind.as_str());
+            if let Some(position) = &value.step {
+                step(out, position)?;
+            }
+            timestamp(out, value.at, value.clock);
+        }
+        EventBody::NotRun(value) => {
+            step(out, &value.step)?;
+            if value.title.is_empty() {
+                return Err(unencodable("title: an empty title in place of the test's"));
+            }
+            out.string("title", &value.title);
+            out.string("reason", value.reason.as_str());
+        }
         _ => return Err(unencodable("a line kind this version does not know")),
     }
     Ok(())

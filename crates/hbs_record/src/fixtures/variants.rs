@@ -12,15 +12,16 @@ use hbs_schema::{
 };
 use hbs_text::{ByteRange, Position};
 
+use crate::fixtures::REFERENCE_RECORD;
 use crate::fixtures::build::{
     Action, Judged, MASKED, Read, a, action, at_line, body, detail, end_state, instant, interval,
     numbered, read, safe, setup, span, v, value_at, verdict, wait, word,
 };
 use crate::{
     ActionOutcome, DutRef, EndState, Event, EventBody, FaultEvent, FaultKind, Header, InputKind,
-    InputRef, LimitRefusal, LineOutcome, Mode, PreconditionCause, RECORD_VERSION, ReadCause,
-    ReadValue, RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, RunSelection,
-    SafePlanEvent, SafePlanLine, Tool, UnboundNote,
+    InputRef, LimitRefusal, LineOutcome, Mode, PreconditionCause, ReadCause, ReadValue,
+    RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, RunSelection, SafePlanEvent,
+    SafePlanLine, Tool, UnboundNote,
 };
 
 /// The file every step reference of the variants cites.
@@ -34,7 +35,7 @@ fn header() -> EventBody {
         arming: None,
         bench: None,
 
-        record: RECORD_VERSION,
+        record: REFERENCE_RECORD,
         protocol: 1,
         tool: Tool {
             name: "hbs".to_owned(),

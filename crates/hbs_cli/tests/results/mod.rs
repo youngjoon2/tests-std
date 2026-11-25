@@ -97,6 +97,7 @@ fn a_profile_without_a_model_says_so_first() {
     assert_eq!(
         lines_of(&out),
         [
+            crate::support::profile_line("board_a"),
             "[시뮬레이션 실행] DUT 모델 없음".to_owned(),
             format!("기록: {}", folder.display())
         ]
@@ -168,7 +169,13 @@ fn a_simulator_that_cannot_be_launched_is_launch_failed() {
     let (result, out, err) = case.run(&request);
     assert_eq!(result, Ok(ExitCode::Errored));
     let folder = run_folder(&case.out);
-    assert_eq!(lines_of(&out), [format!("기록: {}", folder.display())]);
+    assert_eq!(
+        lines_of(&out),
+        [
+            crate::support::profile_line("board_a"),
+            format!("기록: {}", folder.display())
+        ]
+    );
     let lines = record_lines(&folder);
     assert_eq!(
         mask_header(&lines[0]).unwrap(),

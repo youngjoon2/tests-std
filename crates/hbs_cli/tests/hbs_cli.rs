@@ -29,6 +29,7 @@ mod exit;
 mod export;
 mod fmt;
 mod fx_cli;
+mod fx_stop;
 mod gate;
 mod headers;
 mod install;

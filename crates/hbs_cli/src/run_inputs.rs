@@ -16,6 +16,7 @@ use hbs_plan::{ImageFact, ImageState, Selection};
 use hbs_record::{ImageRef, InputKind, PackItem, PackPlace, PackRef, PackUnit, RunSelection};
 use hbs_schema::{Digest, TypeId};
 use hbs_wire::record::encode_units;
+use std::path::{Component, Path};
 
 use crate::error::CliError;
 use crate::limits::TYPE_INPUTS_MAX;
@@ -183,7 +184,7 @@ pub(crate) fn type_file(registry: &Registry, packs: &[PackFiles], id: &TypeId) -
 }
 
 /// One input file of the run as the record header lists it (20.8): its kind, its path as the
-/// text the header keeps, and the file.
+/// text the header keeps ([`header_path`]), and the file.
 pub(crate) struct RunFile<'a> {
     pub(crate) kind: InputKind,
     pub(crate) text: String,
@@ -196,10 +197,12 @@ pub(crate) struct RunFile<'a> {
 /// the listed profiles that were read (in A8's order, leaf first), the type files (A11). A file
 /// in two lists is in each (S2-C decisions 23 item 6). A path that is not Unicode is refused,
 /// not written as another text (13 item 12): only a path the run made can be one, a type file
-/// of a project place under a folder whose name is not Unicode.
+/// of a project place under a folder whose name is not Unicode. `root` is the project root of
+/// the test files (A2): the texts are [`header_path`]s from it.
 pub(crate) fn run_files<'a>(
     inputs: &'a Inputs,
     types: &'a [(TypeId, InputFile)],
+    root: Option<&Path>,
 ) -> Result<Vec<RunFile<'a>>, Stopped> {
     let mut files: Vec<(InputKind, &InputFile)> = Vec::new();
     files.extend(inputs.tests.iter().map(|(test, _)| (InputKind::Test, test)));
@@ -223,7 +226,7 @@ pub(crate) fn run_files<'a>(
         .map(|(kind, file)| match file.path.to_str() {
             Some(text) => Ok(RunFile {
                 kind,
-                text: text.to_owned(),
+                text: header_path(&file.path, text, root),
                 file,
             }),
             None => Err(Stopped {
@@ -234,6 +237,37 @@ pub(crate) fn run_files<'a>(
             }),
         })
         .collect()
+}
+
+/// The text the header keeps for the path of an input file (20.8, GEN-R-18): under the project
+/// root, its path from the root with `/` between the segments, so that a record names its files
+/// the same on every PC and however the caller wrote them (`tests\boot.hbt`, `.\tests\boot.hbt`
+/// or the absolute path the app sends); otherwise, outside the project or without one, the path
+/// as received. The path is made absolute as A2 makes the test files' (`std::path::absolute`,
+/// which takes `.` and `..` away on Windows); one that cannot be, or whose part under the root is
+/// not plain names, is not shown under the root: it keeps the text received. The comparison is
+/// by path components as written; a file named in another letter case than the root is outside.
+pub(crate) fn header_path(path: &Path, received: &str, root: Option<&Path>) -> String {
+    let Some(root) = root else {
+        return received.to_owned();
+    };
+    let Ok(absolute) = std::path::absolute(path) else {
+        return received.to_owned();
+    };
+    let Ok(rest) = absolute.strip_prefix(root) else {
+        return received.to_owned();
+    };
+    let names: Option<Vec<&str>> = rest
+        .components()
+        .map(|component| match component {
+            Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect();
+    match names {
+        Some(names) if !names.is_empty() => names.join("/"),
+        _ => received.to_owned(),
+    }
 }
 
 /// A12: the run input digest (`hbs_files.md` 29.3) of the files of [`run_files`] but the type
@@ -326,4 +360,52 @@ pub(crate) fn images(facts: &[ImageFact]) -> Vec<ImageRef> {
             ImageState::Missing | ImageState::Unreadable { .. } => None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    //! The paths of the header (GEN-R-18's record share): from the project root with `/`,
+    //! however the caller wrote them; as received outside the root or without one. The slips
+    //! each catches: the received text kept under the root (a record that differs by PC and by
+    //! how the path was written), `\` between the segments, a `.` or `..` segment kept, a path
+    //! outside the root cut or invented, and no root taken as the current folder.
+
+    use super::header_path;
+    use std::path::Path;
+
+    #[test]
+    fn a_header_path_is_from_the_project_root_or_as_received() {
+        let root = std::path::absolute("EXAMPLE-root").unwrap();
+        for written in [
+            r"EXAMPLE-root\tests\boot.hbt",
+            r".\EXAMPLE-root\tests\boot.hbt",
+            r"EXAMPLE-root\tests\..\tests\.\boot.hbt",
+            "EXAMPLE-root/tests/boot.hbt",
+        ] {
+            assert_eq!(
+                header_path(Path::new(written), written, Some(&root)),
+                "tests/boot.hbt",
+                "{written}"
+            );
+        }
+        let absolute = root.join(r"duts\board_a.dut.toml");
+        let text = absolute.to_str().unwrap();
+        assert_eq!(
+            header_path(&absolute, text, Some(&root)),
+            "duts/board_a.dut.toml"
+        );
+        for outside in [r"C:\EXAMPLE\packs\std\supply.toml", r"EXAMPLE-other\a.hbt"] {
+            assert_eq!(
+                header_path(Path::new(outside), outside, Some(&root)),
+                outside
+            );
+        }
+        assert_eq!(
+            header_path(Path::new(r"tests\boot.hbt"), r"tests\boot.hbt", None),
+            r"tests\boot.hbt"
+        );
+        // The root itself names no file under it.
+        let text = root.to_str().unwrap();
+        assert_eq!(header_path(&root, text, Some(&root)), text);
+    }
 }

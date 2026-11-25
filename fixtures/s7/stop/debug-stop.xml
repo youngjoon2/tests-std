@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="hbs [simulated]" tests="4" failures="0" errors="2" skipped="2">
+  <properties>
+    <property name="export_version" value="2"/>
+    <property name="run" value="00000001"/>
+    <property name="clock" value="virtual"/>
+    <property name="dut" value="ecu_a"/>
+    <property name="dut_digest" value="sha256:6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7"/>
+    <property name="dut_model" value="sha256:26dd6dc39341bae4f97e129c6359737ee8d4af7d1bc9b4c0295fc55a6041e345"/>
+  </properties>
+  <testcase classname="tests/suite.hbt" name="Boot windows" line="13" checks="0">
+    <error type="aborted" message="stop"/>
+  </testcase>
+  <testcase classname="tests/suite.hbt" name="Second profile only" line="49" checks="0">
+    <skipped type="skipped" message="not_applicable"/>
+  </testcase>
+  <testcase classname="tests/suite.hbt" name="Ignition glitch" line="32" checks="0">
+    <skipped type="not_evaluated" message="stopped"/>
+  </testcase>
+  <testcase classname="hbs.run" name="[run]">
+    <error type="error" message="stop"/>
+  </testcase>
+</testsuite>

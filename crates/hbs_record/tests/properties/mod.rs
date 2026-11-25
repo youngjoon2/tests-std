@@ -10,8 +10,8 @@
 
 use hbs_record::{
     ActionOutcome, EndState, EndStateResult, Event, EventBody, FaultKind, Flow, FoldError,
-    LineOutcome, LineResult, RECORD_VERSION, ReadCause, RefusalStage, Refused, RunResult,
-    exit_code, fold,
+    LineOutcome, LineResult, RECORD_VERSION, RECORD_VERSIONS_READ, ReadCause, RefusalStage,
+    Refused, RunResult, exit_code, fold,
 };
 use hbs_schema::fixtures::{digest, step};
 use hbs_schema::{ScopeSeg, Source, StepRef, Verdict};
@@ -226,10 +226,10 @@ fn check_error(events: &[Event], error: &FoldError) -> Result<(), TestCaseError>
         }
         (FoldError::UnknownRecordVersion { record }, Some(header)) => {
             prop_assert_eq!(*record, header.record);
-            prop_assert_ne!(*record, RECORD_VERSION);
+            prop_assert!(!RECORD_VERSIONS_READ.contains(record));
             return Ok(());
         }
-        (_, Some(header)) => prop_assert_eq!(header.record, RECORD_VERSION),
+        (_, Some(header)) => prop_assert!(RECORD_VERSIONS_READ.contains(&header.record)),
     }
     let Some(place) = error_place(events, error) else {
         return Err(TestCaseError::fail(format!("{error:?} names no line")));

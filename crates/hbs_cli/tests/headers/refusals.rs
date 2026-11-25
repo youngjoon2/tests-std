@@ -97,7 +97,13 @@ fn a_missing_image_refuses_the_run_without_a_place() {
     let test = case.project.join("tests").join("s2_flash.hbt");
     let (code, out, err, events) = case.run(&test);
     assert_eq!(code, ExitCode::Errored);
-    assert_eq!(out.len(), 1, "only the folder line: {out:?}");
+    // The profile line, then the folder line (FX-STOP: the profile is shown once a run).
+    assert_eq!(
+        out.len(),
+        2,
+        "only the profile and the folder line: {out:?}"
+    );
+    assert_eq!(out[0], crate::support::profile_line("ecu_a"));
     assert_eq!(
         events,
         [
@@ -330,7 +336,13 @@ fn an_identify_condition_that_does_not_bind_refuses_the_run_before_the_simulator
     let test = case.project.join("tests").join("s2_flash.hbt");
     let (code, out, err, events) = case.run(&test);
     assert_eq!(code, ExitCode::Errored, "{err:?}");
-    assert_eq!(out.len(), 1, "only the folder line: {out:?}");
+    // The profile line, then the folder line (FX-STOP: the profile is shown once a run).
+    assert_eq!(
+        out.len(),
+        2,
+        "only the profile and the folder line: {out:?}"
+    );
+    assert_eq!(out[0], crate::support::profile_line("ecu_a"));
     assert_eq!(
         events,
         [

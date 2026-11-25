@@ -265,6 +265,26 @@ pub fn error_message_in(lang: hbs_schema::language::Language, error: &CliError) 
 fn error_message(error: &CliError) -> String {
     error_message_in(crate::presentation::language(), error)
 }
+/// The control loss an end or a fault of the control channel is (`hbs_cli.md` 22.5, FR-FNB-13):
+/// a write that failed is `output_failed`; an input that ended, by its EOF, a read that failed or
+/// a last line cut off by its end, is `eof`; a line the engine control cannot take while the
+/// input stays open (no JSON, no UTF-8, over its bound, a reply nothing asked for, a message of
+/// no protocol) is `protocol_fault`. The diagnostic line names the same fault with its transport
+/// text ("Transport message: …").
+fn control_loss(event: &Event) -> ControlLoss {
+    match event {
+        Event::Fault(error) | Event::Ended(hbs_rpc::EndReason::Fault(error)) => match error.kind {
+            hbs_rpc::ErrorKind::Write => ControlLoss::OutputFailed,
+            hbs_rpc::ErrorKind::Read | hbs_rpc::ErrorKind::UnterminatedLine => ControlLoss::Eof,
+            _ => ControlLoss::ProtocolFault,
+        },
+        Event::Ended(_) => ControlLoss::Eof,
+        Event::Message(_) | Event::Stderr(_) | Event::StderrDropped(_) | Event::Dropped(_) => {
+            ControlLoss::ProtocolFault
+        }
+    }
+}
+
 fn protocol_message(error: &CliError) -> String {
     if let CliError::Input(hbs_files::InputError::DigestMismatch {
         path,
@@ -910,13 +930,8 @@ fn serve(
                 }
             }
             Ready::Control(Some(Event::Ended(reason))) => {
-                let loss = if matches!(reason, hbs_rpc::EndReason::Fault(ref error) if error.kind == hbs_rpc::ErrorKind::Write)
-                {
-                    output_failed = true;
-                    ControlLoss::OutputFailed
-                } else {
-                    ControlLoss::Eof
-                };
+                let loss = control_loss(&Event::Ended(reason));
+                output_failed |= loss == ControlLoss::OutputFailed;
                 lost = Some(loss);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(loss));
@@ -972,13 +987,8 @@ fn serve(
                         "hbs: 엔진 제어: 쓸 수 없음({reason})"
                     ),
                 );
-                let loss = if matches!(event, Event::Fault(ref error) if error.kind == hbs_rpc::ErrorKind::Write)
-                {
-                    output_failed = true;
-                    ControlLoss::OutputFailed
-                } else {
-                    ControlLoss::Eof
-                };
+                let loss = control_loss(&event);
+                output_failed |= loss == ControlLoss::OutputFailed;
                 lost = Some(loss);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(loss));

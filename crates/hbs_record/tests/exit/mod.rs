@@ -19,6 +19,7 @@ fn test(verdict: Verdict) -> TestResult {
         scopes: Vec::new(),
         engine_released: false,
         file_setup_failed: false,
+        stopped: None,
     }
 }
 
@@ -45,6 +46,9 @@ fn run(tests: Vec<TestResult>) -> RunResult {
         files: Vec::new(),
         cleanup_failures: Vec::new(),
         attachments: Vec::new(),
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     }
 }
 

@@ -1275,13 +1275,13 @@ RecordFailed 뒤에는 정리 대신 안전 순서로 가며 Record와 Capture�
 
 연습·벤치의 `engine`은 호스트가 주입하는 시스템 공통 단조 카운터다. `common_counter`는 **설치 배치로 제품 런타임을 확인하고 initialize 선언도 확인한 호스트**만 참으로 준다. 그 연결의 adapter 시각만 같은 기준으로 옮길 수 있고, E3/B16의 증거는 변환이 확인된 시각에만 적용한다. 장비 시계, 바깥 코드 어댑터, 결함 상대의 시각은 기록만 한다. 시뮬레이터의 virtual 규칙은 그대로다. `Stream::at`은 연습에서 호스트 수신 순간이며, 변환 신뢰가 없는 watermark가 관측 공백을 메우지 않는다. 받은 시각이 없는 사건은 도착 시각과 이른 쪽 미지 경계로 적는다. 시계 이름을 지워서 비교하지 않는다.
 
-기록은 **hbs_record의 기존 타입**을 쓴다: ArmEvent, PauseEvent, LadderEvent, ConnectionEvent, ControlLostEvent, JournalFailureEvent, NodeErrorEvent와 머리의 ArmingHeader/BenchHeader/CapabilityVerification. 검증은 Declared/SelfSimulated 둘뿐이다. 새 EventBody나 임의 상태 철자를 엔진에 정의하지 않는다. 시뮬레이터의 예전 머리에는 새 선택 칸을 채우지 않는다.
+기록은 **hbs_record의 기존 타입**을 쓴다: ArmEvent, PauseEvent, LadderEvent, ConnectionEvent, ControlLostEvent, JournalFailureEvent, NodeErrorEvent와 머리의 ArmingHeader/BenchHeader/CapabilityVerification. 검증은 Declared/SelfSimulated 둘뿐이다. 새 EventBody나 임의 상태 철자를 엔진에 정의하지 않는다. 기록 판 2의 `StopEvent`와 `NotRunEvent`도 `hbs_record`의 타입이다(FX-STOP 절). 시뮬레이터의 예전 머리에는 새 선택 칸을 채우지 않는다.
 
 무장 성공 시 실제 검사 결과가 있으면 `ArmEvent.reason = Detail { kind: "arming_checks", text: Some(실제 검사 상세) }`로 남긴다. 상세에는 장비별 안전 예산의 계산 항과 합, 보호 설정/되읽기 결과, nominal이 없어 아래쪽 검사 안 한 칸, 검사하지 않은 건강 능력, 두 장비별 승인 목록, 허가의 without_watchdog 사실을 명시한다. 없는 검사 결과를 성공으로 채우지 않는다. 이것은 거부 원인이 아니라 성공에 이른 **실제 검사 기록**이다. 계약 53의 열린 Detail에 뜻을 추가한 작은 계약 변경이며 53 문서 20.2절도 함께 명시한다. 원문 text는 소비자가 상태 판정을 위해 해석하는 새 프로토콜이 아니다. 기계 판정은 engine의 값과 state, 거부 kind로 한다. Job과 신원 원문/수준은 머리의 정식 필드를 쓴다.
 
 ### 17.12 종료 경로
 
-`RunEnd::Interrupted`는 제어·세션 안전으로 실행을 끝낸 경우다. 성공을 뜻하는 Completed로 바꾸지 않는다. 기존 `Flow::StoppedOnError`는 중단으로 남은 본문이 실행되지 않은 범위에도 사용한다. 제어를 잃은 원인은 ControlLost 사건으로, 무장 해제 원인은 Arm 사건으로 보존한다. 사람의 첫 Stop은 호스트의 제어 입력과 Interrupted 결과로 구별하며 가짜 제어 상실 사건을 만들지 않는다. 시뮬레이터의 두 번째 Stop/Safety는 `SafetyEffect::CancelSimulator { serial }`로 한 포트의 기존 device.cancel을 요청한다. 접속점 이름이나 연습 SessionDescription을 만들어 넣지 않는다. 첫 Stop은 현재 교환 뒤 정리를 거치고, 두 번째 Stop/Safety는 취소와 요청 기한 뒤 정리를 건너뛴다. 시뮬레이터를 새 세계로 다시 띄워 안전을 확인했다고 하지 않는다.
+`RunEnd::Interrupted`는 제어·세션 안전으로 실행을 끝낸 경우다. 성공을 뜻하는 Completed로 바꾸지 않는다. 기존 `Flow::StoppedOnError`는 중단으로 남은 본문이 실행되지 않은 범위에도 사용한다. 제어를 잃은 원인은 ControlLost 사건으로, 무장 해제 원인은 Arm 사건으로 보존한다. 사람의 첫 Stop은 호스트의 제어 입력과 Interrupted 결과로 구별하며 가짜 제어 상실 사건을 만들지 않는다. 기록 판 2부터 엔진은 받아들인 첫·두 번째 Stop을 `stop` 줄로 쓰고, 그 정지로 돌지 않은 선택 테스트를 `not_run` 줄로 쓴다(FX-STOP 절). 시뮬레이터의 두 번째 Stop/Safety는 `SafetyEffect::CancelSimulator { serial }`로 한 포트의 기존 device.cancel을 요청한다. 접속점 이름이나 연습 SessionDescription을 만들어 넣지 않는다. 첫 Stop은 현재 교환 뒤 정리를 거치고, 두 번째 Stop/Safety는 취소와 요청 기한 뒤 정리를 건너뛴다. 시뮬레이터를 새 세계로 다시 띄워 안전을 확인했다고 하지 않는다.
 
 | 계기 | 엔진 동작 | 검증 경로와 한계 |
 |---|---|---|
@@ -1420,5 +1420,15 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
   - 재시작 회차에서 한 장비의 안전 요청이 `done`으로 끝나지 않아도 같은 접속점의 다음 장비는 안전 요청과 확인 읽기를 받는다. 실패한 장비는 그 뒤 T2까지 기다려 `unknown`으로 끝난다. 앞 회차에서 끝 상태를 얻은 역할은 재시작 회차에서 다시 읽지 않는다(끝 상태 줄은 채널마다 하나다).
 - **확인 읽기가 읽지 않는 해제(FR-FNA-7, 17.14절).** 안전 위치가 있는 역할이 그 위치의 동작과 다른 `released_by` 동작으로 놓는 보유를 끝 안전화에 지니거나, 실행 중에 그런 해제가 `done`으로 끝났으면(그 뒤 다시 energize하지 않았다), 그 채널의 끝 상태는 위치의 확인 읽기와 해제 몫(안전 답의 지령, 5.7절 표의 "쓸 수 없음" 행) 가운데 약한 쪽이다. `failed`는 `failed`로 남는다. 위치가 확인되어도 해제 몫은 지령됨이므로 끝 상태는 `commanded`이고 확인됨이 아니다.
 - **엔진 글(FR-FNA-28의 엔진 몫).** `safe_order_interleaved`의 `subject`와 무인 허가의 `pack_not_allowed` 자세한 것은 기록에 남는 글이다. 엔진의 다른 자세한 것처럼 영어로 쓰고, 화면 언어로 옮기는 것은 철자(`kind`)를 보이는 쪽이다. `safe_order_incomplete`의 `subject`는 `hbs_cli` 시험이 한국어 글을 박아 두어 이 꾸러미에서 바꾸지 않았다(보고의 요청).
-- **사람의 정지(FR-FNA-2, FR-FNA-3, D-1).** 이 꾸러미에서 고치지 않았다. 정지의 사실을 싣는 새 기록 줄과 기록 판 올림은 `hbs_wire`의 쓰기·읽기와 판 고정 시험을 바꿔야 하고, 그 크레이트는 이 꾸러미의 범위 밖이다. 17.12절의 "가짜 제어 상실 사건을 만들지 않는다"와 17.11절의 "새 EventBody를 엔진에 정의하지 않는다"는 그 계약 변경 때 함께 바꾼다.
+- **사람의 정지(FR-FNA-2, FR-FNA-3, D-1).** 이 꾸러미에서 고치지 않았다(FX-STOP이 고쳤다, 아래 절). 정지의 사실을 싣는 새 기록 줄과 기록 판 올림은 `hbs_wire`의 쓰기·읽기와 판 고정 시험을 바꿔야 하고, 그 크레이트는 이 꾸러미의 범위 밖이다. 17.12절의 "가짜 제어 상실 사건을 만들지 않는다"와 17.11절의 "새 EventBody를 엔진에 정의하지 않는다"는 그 계약 변경 때 함께 바꾼다.
 - **시험.** `tests/stage_three/fx_eng1.rs`(시뮬레이션과 연습 세션), `tests/stage_three/control.rs`의 safe order 두 시험, `tests/stage_three/arming.rs`의 0 기한 사례.
+
+## FX-STOP: 사람의 정지와 기록 (FR 판정 96, D-1)
+
+기록 판 2의 줄을 엔진이 쓴다(`hbs_record.md`의 "기록 판 2" 절).
+
+- **정지의 줄.** `SessionControl::Stop`(실행 정지, 디버그 Stop, 콘솔의 Ctrl+C·Ctrl+Break)을 받아들이면 `stop` 줄을 쓴다. 엔진이 센 정지가 1이면 `stop`, 2이면 `second_stop`이고, 그 뒤의 정지는 아무것도 더 바꾸지 않아 줄이 없다. 위치는 받아들인 때 걷던 노드다(`control_lost`와 같은 위치). 해제 중, 테스트의 watch를 닫는 중, 걷기 밖(시작 전, 끝 안전화)에는 위치가 없다. 시각은 그때의 엔진 시계다. 제어 상실과 "안전 상태로"는 이 줄을 쓰지 않는다.
+- **정지가 끊은 것.** 지금처럼 끊은 부분의 남은 판정 줄은 미평가(`earlier_error`)이고 범위는 `stopped_on_error`로 떠난다. 걷기 안의 사유는 오류와 다른 `Stop::Person`이다: 파일 준비를 정지가 끊으면 그 파일의 테스트를 파일 준비 실패로 쓰지 않는다.
+- **돌지 않은 테스트.** 사람의 정지 뒤 걷기가 끝날 때(첫 정지의 정리 뒤, 두 번째 정지의 안전화 끝) 아직 들어가지 않은 선택 테스트마다 `not_run`(이유 `stopped`)을 한 번 쓴다: 현재 파일의 남은 테스트, 그 뒤 파일의 테스트. `duts`·`needs`로 건너뛰는 테스트는 건너뜀 그대로다. 파일 준비가 실패한 파일의 테스트는 그 파일의 파일 준비 실패 그대로다.
+- **`safe_order_incomplete`의 글(FR-FNA-28의 남은 몫, FX-ENG1 요청 2).** 거부의 `subject`는 다른 엔진 글처럼 영어 기록 글이다(`role <r> of device <d> on connection <c> is not in safe_order, which names other roles of that connection`). `safe_order_interleaved`의 `subject`에서 할 일의 문장을 뺐다. 할 일은 명령줄이 콘솔 언어로 붙인다(`hbs_cli.md` FX-STOP 절).
+- **시험.** `tests/stage_three/fx_stop.rs`(첫 정지, 두 번째 정지, 준비의 정지, 파일 준비의 정지를 쌍둥이 상대로), `tests/debug/`의 `a_debug_stop_at_a_breakpoint_is_the_stop_line_of_any_run`, `tests/stage_three/control.rs`의 safe order 글.
