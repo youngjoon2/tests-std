@@ -17,6 +17,7 @@ use crate::bind::{Binder, Ctx, GroupKey, Named, RoleRef, Roles};
 use crate::input::{ImportTarget, Listed};
 use crate::kind::PlanKind;
 use crate::limits::MAX_PLAN_NODES;
+use crate::message;
 use crate::node::{CallOrigin, PlanCall, PlanNode, PlanNodeKind, PlanValue, WindowAnchor};
 use crate::sequence::Owner;
 use crate::value::Known;
@@ -51,6 +52,14 @@ struct Target<'a> {
     group: Group<'a>,
     origin: CallOrigin,
     def: Option<&'a CommandDef>,
+}
+
+/// What a profile's procedure files give for `dut.<name>` (judgment D-22).
+pub(crate) enum Procedure<'a> {
+    Found(Group<'a>),
+    /// The nearest layer that has the name has two groups of it: its finding stands.
+    Ambiguous,
+    Missing,
 }
 
 /// The `group` lines at file level of a script, with their names.
@@ -324,21 +333,32 @@ impl<'a> Binder<'a> {
             ["dut", procedure] => {
                 let name = Name::new(procedure)?;
                 self.procedure_in_listed(ctx, &name, written.range);
-                self.dut?;
-                let procedures = self.procedures;
-                let found = match procedures {
-                    Some(file) if self.usable(file) => {
-                        self.own_group(file, &name).map(|node| (file, node))
+                let dut = self.dut?;
+                let files = self.procedures.clone();
+                let group = match self.procedure_group(&files, &name) {
+                    Procedure::Found(group) => group,
+                    // Two groups of one name in one layer: that finding stands for the call.
+                    Procedure::Ambiguous => return None,
+                    Procedure::Missing => {
+                        let words = message::procedure_missing(
+                            dut.name.as_str(),
+                            procedure,
+                            !files.is_empty(),
+                        );
+                        let at = ctx.at.unwrap_or(written.range);
+                        self.findings.report_message(
+                            ctx.file,
+                            PlanKind::Unresolved,
+                            at,
+                            DiagnosticData::None,
+                            words,
+                        );
+                        return None;
                     }
-                    _ => None,
                 };
-                let Some((file, node)) = found else {
-                    self.report(ctx, PlanKind::Unresolved, written.range);
-                    return None;
-                };
-                let index = self.units.get(file)?.index;
+                let index = self.units.get(group.file)?.index;
                 Some(Target {
-                    group: Group { file, node },
+                    group,
                     origin: CallOrigin::Procedure { file: index },
                     def: None,
                 })
@@ -386,27 +406,53 @@ impl<'a> Binder<'a> {
         })
     }
 
-    /// `unresolved` with the profile for every listed profile of the test whose procedure file
-    /// does not define `name` (design 6.8: every profile of `duts` must have it).
-    fn procedure_in_listed(&mut self, ctx: &Ctx, name: &Name, range: ByteRange) {
+    /// The group `dut.<name>` of a profile whose procedure files are `files`, nearest layer
+    /// first (judgment D-22): the first layer whose name space (its own groups and those it
+    /// imports) has the name gives it; a farther layer's group of that name is not seen.
+    pub(crate) fn procedure_group(&mut self, files: &[usize], name: &Name) -> Procedure<'a> {
+        for file in files {
+            if !self.usable(*file) {
+                continue;
+            }
+            match self.visible(*file, name) {
+                Ok(Some(group)) => return Procedure::Found(group),
+                Ok(None) => return Procedure::Ambiguous,
+                Err(()) => {}
+            }
+        }
+        Procedure::Missing
+    }
+
+    /// `unresolved` with the profile for every listed profile of the test whose procedure
+    /// files do not define `name` (design 6.8: every profile of `duts` must have it; judgment
+    /// D-19: each listed profile with its own procedure files). The words name the profile
+    /// and say that its procedure file has no group of the name.
+    pub(crate) fn procedure_in_listed(&mut self, ctx: &Ctx, name: &Name, range: ByteRange) {
         let listed = self.listed;
-        for index in &ctx.check {
-            let Some(Listed::Profile(input)) = listed.get(*index) else {
+        for index in ctx.check.clone() {
+            let Some(Listed::Profile(input)) = listed.get(index) else {
                 continue;
             };
-            let defined = input.procedures.is_some_and(|file| {
-                self.units.get(file).is_some_and(|unit| unit.matched)
-                    && self.own_group(file, name).is_some()
-            });
-            if !defined {
-                self.report_with(
-                    ctx,
+            let files = self
+                .listed_procedures
+                .get(index)
+                .cloned()
+                .unwrap_or_default();
+            if let Procedure::Missing = self.procedure_group(&files, name) {
+                let words = message::procedure_missing(
+                    input.profile.name.as_str(),
+                    name.as_str(),
+                    !files.is_empty(),
+                );
+                self.findings.report_message(
+                    ctx.file,
                     PlanKind::Unresolved,
-                    range,
+                    ctx.at.unwrap_or(range),
                     DiagnosticData::Profile {
                         profile: input.profile.name.clone(),
                         limit: None,
                     },
+                    words,
                 );
             }
         }

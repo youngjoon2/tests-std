@@ -82,13 +82,29 @@ fn the_table_of_the_contract() {
                 dimension: type_name("demo.speed"),
             }],
         ),
+        // Judgment D-24: a declaration that means the product unit is that unit, no problem.
         (
             vec![("demo", vec![declared("V", "voltage", 1, 0)])],
+            vec![],
+            vec![],
+        ),
+        // Another meaning of a product symbol is refused, as before.
+        (
+            vec![("demo", vec![declared("V", "voltage", 2, 0)])],
             vec![],
             vec![UnitProblem::SymbolTaken {
                 symbol: "V".to_owned(),
                 packs: packs(&["demo"]),
             }],
+        ),
+        // Two packs that declare one unit of a product dimension alike give it once.
+        (
+            vec![
+                ("a", vec![declared("kPa", "pressure", 1000, 0)]),
+                ("b", vec![declared("kPa", "pressure", 1000, 0)]),
+            ],
+            vec![appended("kPa", Dimension::Pressure, 1000, 0)],
+            vec![],
         ),
         (
             vec![
@@ -209,11 +225,12 @@ fn several_packs_come_in_one_call_and_a_symbol_declared_twice_is_refused_for_bot
 
 #[test]
 fn a_symbol_twice_in_one_pack_is_taken_too_and_named_with_its_pack_once() {
+    // Two meanings of `rpm` in one pack (two type files of it): refused, the pack named once.
     let input = [(
         "demo",
         vec![
             declared("rpm", "demo.speed", 1, 0),
-            declared("rpm", "demo.speed", 1, 0),
+            declared("rpm", "demo.speed", 2, 0),
             declared("rps", "demo.speed", 60, 0),
         ],
     )];
@@ -233,6 +250,48 @@ fn a_symbol_twice_in_one_pack_is_taken_too_and_named_with_its_pack_once() {
         ]
     );
     assert_eq!(table, UnitTable::product());
+}
+
+/// Judgment D-24: the type files of one pack that declare the same unit alike (`Pa` in a
+/// pressure cell and in a gauge) give one unit, and no problem. Catches: a second equal
+/// declaration taken as a conflict, which removed the unit for both files (GEN-X-11).
+#[test]
+fn a_unit_two_files_of_one_pack_declare_alike_is_one_unit() {
+    let input = [(
+        "lab",
+        vec![
+            declared("bar", "lab.pressure", 1, 0),
+            declared("bar", "lab.pressure", 1, 0),
+            declared("mbar", "lab.pressure", 1, 3),
+        ],
+    )];
+    let (table, problems) = add(&UnitTable::product(), &input);
+    assert_eq!(problems, []);
+    assert_eq!(
+        table.units(),
+        product_and(&[
+            appended("bar", pack("lab.pressure"), 1, 0),
+            appended("mbar", pack("lab.pressure"), 1, 3),
+        ])
+        .as_slice()
+    );
+}
+
+/// Judgment D-24: a symbol two packs declare with different meanings is left out, and its
+/// problem names both packs (what a place that writes it shows as ambiguous). Catches: one of
+/// the two meanings kept.
+#[test]
+fn a_symbol_of_two_meanings_is_left_out_with_its_packs() {
+    let input = [
+        ("lab", vec![declared("lx", "lab.light", 1, 0)]),
+        ("optics", vec![declared("lx", "optics.light", 1, 0)]),
+    ];
+    let (table, problems) = add(&UnitTable::product(), &input);
+    assert!(problems.contains(&UnitProblem::SymbolTaken {
+        symbol: "lx".to_owned(),
+        packs: packs(&["lab", "optics"]),
+    }));
+    assert_eq!(table.lookup("lx"), None);
 }
 
 /// Every stage at once: the problems come by stage, within a stage in the order of their
@@ -259,8 +318,9 @@ fn the_stages_come_in_order_and_what_one_leaves_out_takes_no_part_in_the_next() 
             "q",
             vec![
                 declared("twice", "q.len", 1, 0),
-                // Stage 2: the table has `V`.
-                declared("V", "voltage", 1, 0),
+                // Stage 2: the table has `V` with another factor (an equal `V` would be the
+                // product's own unit, judgment D-24).
+                declared("V", "voltage", 2, 0),
                 // Stage 1: the symbol.
                 declared("x y", "q.len", 1, 0),
                 // Added.
@@ -351,18 +411,13 @@ fn a_table_with_pack_units_takes_none_of_them_again() {
             ],
         )],
     );
+    // `rpm` means the unit the table has (judgment D-24): it is that unit, no problem.
     assert_eq!(
         problems,
-        [
-            UnitProblem::SymbolTaken {
-                symbol: "rpm".to_owned(),
-                packs: packs(&["demo"]),
-            },
-            UnitProblem::DimensionTaken {
-                dimension: type_name("demo.speed"),
-                packs: packs(&["demo"]),
-            },
-        ]
+        [UnitProblem::DimensionTaken {
+            dimension: type_name("demo.speed"),
+            packs: packs(&["demo"]),
+        },]
     );
     assert_eq!(
         second.units(),
@@ -610,7 +665,7 @@ fn names(problem: &UnitProblem, pack: &str, declaration: &UnitDecl) -> bool {
 /// Whether a unit of `table` is what this declaration declares.
 fn is_declared_as(table: &UnitTable, unit: &Unit, declaration: &UnitDecl) -> bool {
     unit.symbol == declaration.symbol
-        && unit.factor == declaration.factor
+        && unit.factor.cmp_value(&declaration.factor) == Ordering::Equal
         && table.dimension_name(&unit.dimension) == Some(declaration.dimension.as_str())
 }
 
@@ -664,7 +719,12 @@ proptest! {
         }
         for (id, declarations) in &input {
             for declaration in declarations {
-                let is_added = added.iter().any(|unit| is_declared_as(&table, unit, declaration));
+                // Judgment D-24: a declaration that means a unit the table holds (a product
+                // unit, or an equal declaration) is that unit.
+                let is_added = table
+                    .units()
+                    .iter()
+                    .any(|unit| is_declared_as(&table, unit, declaration));
                 let is_named = problems.iter().any(|problem| names(problem, id, declaration));
                 prop_assert!(is_added || is_named, "{id}: {declaration:?} is gone silently");
             }

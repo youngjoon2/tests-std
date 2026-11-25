@@ -65,6 +65,20 @@ pub struct DutInput<'a> {
     pub procedures: Option<usize>,
 }
 
+/// The procedure files of the farther layers of each profile of an input, beyond the one
+/// [`DutInput::procedures`] names (judgment D-22): an `extends` chain merges its procedures by
+/// group name, the nearer layer's group of a name first and a farther layer's other groups
+/// kept. Each list is nearest first, as indices into [`PlanInput::files`]; a layer that writes
+/// no `procedures` has no entry. The default is no farther layer anywhere, which is what
+/// [`build`](crate::build) and [`build_run`](crate::build_run) take.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ProcedureLayers<'a> {
+    /// The run's profile.
+    pub run: &'a [usize],
+    /// Each entry of [`PlanInput::listed`], in its order; an entry past the end has none.
+    pub listed: &'a [&'a [usize]],
+}
+
 /// A profile a `duts` line of the test file names, other than the run's.
 #[derive(Clone, Debug)]
 pub enum Listed<'a> {

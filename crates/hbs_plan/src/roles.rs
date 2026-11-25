@@ -108,8 +108,15 @@ impl<'a> Binder<'a> {
         if self.dut.is_some() {
             match declared {
                 None => {
-                    self.findings
-                        .report(self.role_file, PlanKind::RoleUndeclared, uses.role.range);
+                    // Judgment D-20: `role-undeclared` stands only when a line the run binds
+                    // names the role ([`Binder::report_undeclared`]); a role only tests that
+                    // do not apply to this run use is no error.
+                    self.undeclared.push(crate::bind::Undeclared {
+                        role: uses.role.value.clone(),
+                        range: uses.role.range,
+                        bound: std::cell::Cell::new(false),
+                        skipped: false,
+                    });
                     bound = false;
                 }
                 Some(role) if role.type_name.as_str() != uses.type_name.value.as_str() => {
@@ -150,6 +157,24 @@ impl<'a> Binder<'a> {
             SafeAnswer::Known(safe) if bound => (Some(kind), Some(role(*safe))),
             SafeAnswer::NotKnown if bound => (Some(kind), Some(role(RoleSafe::NotKnown))),
             _ => (None, None),
+        }
+    }
+
+    /// Judgment D-20: `role-undeclared` on the role token of each `uses` line whose role the
+    /// run's profile does not declare, unless only tests the run skips (`duts`, `needs`) use
+    /// it: those tests show their skip and its reason, and the role is no error. A role a line
+    /// the run binds names (the file `setup` and `teardown`, a test that applies, the groups
+    /// they call), and one no test uses at all (design 6.9), keep the error.
+    pub(crate) fn report_undeclared(&mut self) {
+        let named: Vec<ByteRange> = self
+            .undeclared
+            .iter()
+            .filter(|undeclared| undeclared.bound.get() || !undeclared.skipped)
+            .map(|undeclared| undeclared.range)
+            .collect();
+        for range in named {
+            self.findings
+                .report(self.role_file, PlanKind::RoleUndeclared, range);
         }
     }
 

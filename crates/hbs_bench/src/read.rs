@@ -51,6 +51,26 @@ impl Findings {
         });
     }
 
+    /// One finding of `kind` on `range` with its own sentence (the names it is about are in
+    /// it), in English and Korean.
+    pub(crate) fn add_words(
+        &mut self,
+        kind: BenchKind,
+        range: ByteRange,
+        english: String,
+        korean: String,
+    ) {
+        self.found.push(Diagnostic {
+            translation: Some((hbs_schema::language::Language::English, english.into())),
+            severity: kind.severity(),
+            layer: kind.layer(),
+            kind: DiagnosticKind(kind.as_str()),
+            range,
+            message: korean,
+            data: DiagnosticData::None,
+        });
+    }
+
     /// The result of the file: the findings in the order of their range starts, and the value
     /// only when no finding is an error. Findings that start at the same byte keep the order
     /// they were made in.

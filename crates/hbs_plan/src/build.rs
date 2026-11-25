@@ -10,7 +10,7 @@ use hbs_schema::{Diagnostic, DiagnosticData, Digest, EffectClass, Name};
 use hbs_text::ByteRange;
 
 use crate::bind::Binder;
-use crate::input::PlanInput;
+use crate::input::{PlanInput, ProcedureLayers};
 use crate::kind::PlanKind;
 use crate::plan::{FileScope, Plan, PlanParts, PlanRole, PlanTest};
 
@@ -34,6 +34,19 @@ pub fn build(input: &PlanInput<'_>) -> Plan {
 /// The diagnostics of the first test file are the plan's [`Plan::diagnostics`]; those of every
 /// other file, the other test files included, are [`Plan::foreign_diagnostics`].
 pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
+    build_run_with(inputs, &[])
+}
+
+/// [`build`] with the procedure files of the farther layers of the input's profiles
+/// (judgment D-22, [`ProcedureLayers`]).
+pub fn build_with(input: &PlanInput<'_>, layers: ProcedureLayers<'_>) -> Plan {
+    build_run_with(std::slice::from_ref(input), std::slice::from_ref(&layers))
+}
+
+/// [`build_run`] with the procedure files of the farther layers of each input's profiles, one
+/// [`ProcedureLayers`] per input in the same order (judgment D-22). An input without an entry
+/// has no farther layer.
+pub fn build_run_with(inputs: &[PlanInput<'_>], layers: &[ProcedureLayers<'_>]) -> Plan {
     let mut files: Vec<Digest> = Vec::new();
     let mut maps: Vec<Vec<u32>> = Vec::new();
     for input in inputs {
@@ -67,7 +80,8 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
         };
         let test_digest = test_source.digest;
         let slot_base = u32::try_from(slots.len()).unwrap_or(u32::MAX);
-        let mut binder = Binder::new(input, map, slot_base);
+        let farther = layers.get(place).copied().unwrap_or_default();
+        let mut binder = Binder::with_layers(input, farther, map, slot_base);
         let mut bound_roles = Vec::new();
         let mut parts = None;
         let usable = binder.usable(0);
@@ -75,6 +89,7 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
             bound_roles = binder.bind_roles();
             binder.imports();
             parts = Some(binder.bind_file());
+            binder.report_undeclared();
         }
         // The roles: the run's set is the union; a role bound otherwise is a conflict, which
         // names the earlier test file whose binding stands (S2-C decisions 39 item 2).

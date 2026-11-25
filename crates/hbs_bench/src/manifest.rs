@@ -231,10 +231,12 @@ impl Declared {
         let Some(pack) = pack else {
             return;
         };
-        let namespace = first_segment(pack.as_str());
-        if namespace == STD_PACK {
+        // GEN-R-15: the one exception is the pack whose id is exactly `std`; `std.extra` is
+        // of the name space `std` like any other pack of it.
+        if pack.as_str() == STD_PACK {
             return;
         }
+        let namespace = first_segment(pack.as_str());
         for id in &self.ids {
             let text = id.value.as_str();
             let inside = text.contains('.') && first_segment(text) == namespace;

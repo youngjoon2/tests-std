@@ -264,9 +264,9 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
 #[test]
 fn events_that_consume_shared_evidence_cannot_be_converted() {
     use hbs_schema::fixtures::{TreeBuilder, TreeItem};
-    const TYPE: &str = "type = \"example.pulse@1\"\nper_channel = false\nsafe = \"none\"\n[reading.edge]\nclass = \"event\"\norigin = \"measured\"\n[reading.edge.field.text]\ntype = \"text\"\n[twin]\n";
+    const TYPE: &str = "type = \"alpha.pulse@1\"\nper_channel = false\nsafe = \"none\"\n[reading.edge]\nclass = \"event\"\norigin = \"measured\"\n[reading.edge.field.text]\ntype = \"text\"\n[twin]\n";
     let tree = TreeBuilder::new("pulse", TYPE)
-        .pair("type", TreeItem::text("example.pulse@1"))
+        .pair("type", TreeItem::text("alpha.pulse@1"))
         .pair("per_channel", TreeItem::boolean(false))
         .pair("safe", TreeItem::text("none"))
         .header(&["reading", "edge"])
@@ -289,7 +289,7 @@ fn events_that_consume_shared_evidence_cannot_be_converted() {
         range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec!["Receive".into()],
         kind: CsvKind::Event,
-        device: hbs_schema::TypeId::parse("example.pulse@1"),
+        device: hbs_schema::TypeId::parse("alpha.pulse@1"),
         member: name("edge"),
         role: CsvRole::Fixed(name("input")),
         omit: ["text".to_owned()].into(),
@@ -298,14 +298,14 @@ fn events_that_consume_shared_evidence_cannot_be_converted() {
     let reg = Registry::build(parts, UnitTable::product());
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,Receive,text=second,8,\n1,1,Receive,,11,\n");
-    let hbt = "uses example.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect input.edge == \"second\"\n      expect input.edge\n";
+    let hbt = "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect input.edge == \"second\"\n      expect input.edge\n";
     let errors = convert(&doc(&csv), Format::Csv, &reg).unwrap_err();
     assert_eq!(errors.iter().map(|e| e.line).collect::<Vec<_>>(), [2, 3]);
     assert!(errors.iter().all(|e| e.reason == Reason::Timing));
     assert!(convert(&doc(hbt), Format::Hbt, &reg).is_err());
     let single = format!("{header}\n1,1,Receive,text=second,11,\n");
     let projected = convert(&doc(&single), Format::Csv, &reg).unwrap();
-    assert_window(&projected, &reg, "input", "example.pulse", None, 11, 1);
+    assert_window(&projected, &reg, "input", "alpha.pulse", None, 11, 1);
     assert_eq!(
         convert(&doc(&projected), Format::Hbt, &reg).unwrap(),
         single
@@ -380,14 +380,22 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
         .pair("type", TreeItem::text("text"))
         .header(&["twin"])
         .finish();
+    // The type of the fixture is `example.pulse`: it comes in a pack of the name space
+    // `example` (GEN-R-15: a type id is of its pack's name space).
     let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
-    let pack = &mut parts.packs[0];
-    pack.types.push(hbs_catalog::TypeFilePart {
+    let mut example = parts.packs[0].clone();
+    example.folder = "example".into();
+    if let Some(manifest) = example.manifest.as_mut() {
+        manifest.id = hbs_schema::TypeName::new("example").unwrap();
+    }
+    example.types = vec![hbs_catalog::TypeFilePart {
         file: "pulse.type.toml".into(),
         digest: digest('f'),
         tree,
         text: TYPE.into(),
-    });
+    }];
+    parts.packs.push(example);
+    let pack = parts.packs.last_mut().unwrap();
     let mapped =
         |alias: &str, kind, member: &str, args: &[(&str, &str)], omit: &[&str]| CsvCommand {
             range: hbs_text::ByteRange { start: 0, end: 0 },

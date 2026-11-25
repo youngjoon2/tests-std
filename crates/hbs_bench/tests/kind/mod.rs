@@ -5,7 +5,7 @@
 use hbs_bench::BenchKind;
 
 /// Every kind with its name, written by hand from the description document.
-const KINDS: [(BenchKind, &str); 37] = [
+const KINDS: [(BenchKind, &str); 38] = [
     (BenchKind::KeyUnknown, "key-unknown"),
     (BenchKind::KeyMissing, "key-missing"),
     (BenchKind::ValueType, "value-type"),
@@ -39,6 +39,7 @@ const KINDS: [(BenchKind, &str); 37] = [
     (BenchKind::PathForm, "path-form"),
     (BenchKind::FileNotListed, "file-not-listed"),
     (BenchKind::IdNamespace, "id-namespace"),
+    (BenchKind::FeaturesDropped, "features-dropped"),
     (BenchKind::VersionInvalid, "version-invalid"),
     (BenchKind::KeyConflict, "key-conflict"),
     (BenchKind::UnitInManifest, "unit-in-manifest"),
@@ -101,6 +102,7 @@ fn the_table_holds_every_kind() {
             | BenchKind::PathForm
             | BenchKind::FileNotListed
             | BenchKind::IdNamespace
+            | BenchKind::FeaturesDropped
             | BenchKind::VersionInvalid
             | BenchKind::KeyConflict
             | BenchKind::UnitInManifest

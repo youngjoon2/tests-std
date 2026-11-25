@@ -20,7 +20,7 @@ use proptest::prelude::*;
 use crate::decimal::canonical_text;
 
 /// Symbol, dimension, mantissa and scale of the factor, in table order.
-const EXPECTED: [(&str, Dimension, i128, u8); 35] = [
+const EXPECTED: [(&str, Dimension, i128, u8); 42] = [
     // voltage, base V
     ("uV", Dimension::Voltage, 1, 6),
     ("mV", Dimension::Voltage, 1, 3),
@@ -66,10 +66,20 @@ const EXPECTED: [(&str, Dimension, i128, u8); 35] = [
     ("bps", Dimension::DataRate, 1, 0),
     ("kbps", Dimension::DataRate, 1000, 0),
     ("Mbps", Dimension::DataRate, 1_000_000, 0),
+    // Judgment D-24: the base units of seven common SI dimensions; a pack declares the others
+    // (`kPa`, `mm`, `kg`) with the product dimension word.
+    ("Pa", Dimension::Pressure, 1, 0),
+    ("N", Dimension::Force, 1, 0),
+    ("m", Dimension::Length, 1, 0),
+    ("g", Dimension::Mass, 1, 0),
+    ("J", Dimension::Energy, 1, 0),
+    ("F", Dimension::Capacitance, 1, 0),
+    ("H", Dimension::Inductance, 1, 0),
 ];
 
 /// The twenty-six units of stage 1 keep their places and values at the start of the widened
-/// table; the nine new ones follow in the order of the contract.
+/// table; the nine new ones follow in the order of the contract, then the seven of judgment
+/// D-24.
 #[test]
 fn the_product_table_is_the_widened_table_in_its_order() {
     let table = UnitTable::product();
@@ -187,6 +197,13 @@ fn every_dimension_has_one_unit_with_the_factor_one_but_the_ratio_and_the_temper
             ("K", Dimension::Temperature),
             ("bit", Dimension::Data),
             ("bps", Dimension::DataRate),
+            ("Pa", Dimension::Pressure),
+            ("N", Dimension::Force),
+            ("m", Dimension::Length),
+            ("g", Dimension::Mass),
+            ("J", Dimension::Energy),
+            ("F", Dimension::Capacitance),
+            ("H", Dimension::Inductance),
         ]
     );
 }

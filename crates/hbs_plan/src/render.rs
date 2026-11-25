@@ -585,6 +585,13 @@ fn dimension_text(dimension: &Dimension) -> String {
         Dimension::Temperature => "temperature",
         Dimension::Data => "data",
         Dimension::DataRate => "data_rate",
+        Dimension::Pressure => "pressure",
+        Dimension::Force => "force",
+        Dimension::Length => "length",
+        Dimension::Mass => "mass",
+        Dimension::Energy => "energy",
+        Dimension::Capacitance => "capacitance",
+        Dimension::Inductance => "inductance",
         Dimension::Pack(name) => name.as_str(),
         _ => "?",
     };

@@ -32,7 +32,7 @@ use crate::example_trees;
 /// Every kind with its severity and layer, written by hand from the description document
 /// (sections 6 and 25). Since S2-N7 the two decoders of contract 16 read every key of
 /// contracts 23 and 24 and give their kinds too; no decoder gives a stage marker.
-const KINDS: [(&str, Severity, Layer); 37] = [
+const KINDS: [(&str, Severity, Layer); 38] = [
     ("key-unknown", Severity::Error, Layer::Structure),
     ("key-missing", Severity::Error, Layer::Structure),
     ("value-type", Severity::Error, Layer::Structure),
@@ -66,6 +66,7 @@ const KINDS: [(&str, Severity, Layer); 37] = [
     ("path-form", Severity::Error, Layer::Syntax),
     ("file-not-listed", Severity::Error, Layer::Binding),
     ("id-namespace", Severity::Error, Layer::Binding),
+    ("features-dropped", Severity::Hint, Layer::Binding),
     ("version-invalid", Severity::Error, Layer::Syntax),
     ("key-conflict", Severity::Error, Layer::Structure),
     ("unit-in-manifest", Severity::Error, Layer::Structure),

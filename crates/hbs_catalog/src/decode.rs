@@ -21,12 +21,27 @@ use crate::rules::safe_verb_faults;
 /// when any diagnostic is reported: a file is never decoded with a part ignored. Every
 /// diagnostic carries a byte range of the file the tree was read from.
 pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType> {
+    decode_type_of_pack(tree, units, &[], &[])
+}
+
+/// [`decode_type`] for a type file of a pack whose other type files declare the unit symbols
+/// `pack_units`: a unit of these is the pack's own in this file too (judgment D-24,
+/// `hbs_catalog.md` 16.7). A symbol a `SymbolTaken` problem of `ambiguous` names is told
+/// ambiguous where the file writes it, not unknown.
+pub(crate) fn decode_type_of_pack(
+    tree: &Tree,
+    units: &UnitTable,
+    pack_units: &[String],
+    ambiguous: &[crate::registry::RegistryProblem],
+) -> Decoded<DeviceType> {
     let declared = Declared::of(&tree.root);
     let product = UnitTable::product();
     let mut decoder = Decoder {
         units,
         product: &product,
         declared: &declared,
+        pack_units,
+        ambiguous,
         findings: Findings::default(),
         decoded_verbs: Vec::new(),
     };
@@ -46,6 +61,10 @@ pub(crate) struct Decoder<'d, 't> {
     /// the file is another file's (`unit-foreign`).
     pub(crate) product: &'d UnitTable,
     pub(crate) declared: &'d Declared<'t>,
+    /// The unit symbols the other type files of the file's pack declare (judgment D-24).
+    pub(crate) pack_units: &'d [String],
+    /// The unit problems of the registry: a `SymbolTaken` symbol is ambiguous (D-24).
+    pub(crate) ambiguous: &'d [crate::registry::RegistryProblem],
     pub(crate) findings: Findings,
     /// Every verb that decoded without a finding, root and groups, in decoding order: what the
     /// rule of safe verbs is held against (`hbs_catalog.md` 26.1).

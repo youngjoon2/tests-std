@@ -81,6 +81,9 @@ pub enum BenchKind {
     FileNotListed,
     /// An id a pack declares that does not start with the first segment of the pack id.
     IdNamespace,
+    /// A hint: the `features` a layer writes leave out features of the layer it replaces
+    /// (judgment D-27). The profile still decodes.
+    FeaturesDropped,
     /// A version or a version requirement that the reading rule does not take.
     VersionInvalid,
     /// Two keys of which exactly one may be written (`descriptor` and `run`, `file` and
@@ -129,6 +132,7 @@ impl BenchKind {
             BenchKind::PathForm => "path-form",
             BenchKind::FileNotListed => "file-not-listed",
             BenchKind::IdNamespace => "id-namespace",
+            BenchKind::FeaturesDropped => "features-dropped",
             BenchKind::VersionInvalid => "version-invalid",
             BenchKind::KeyConflict => "key-conflict",
             BenchKind::UnitInManifest => "unit-in-manifest",
@@ -141,6 +145,7 @@ impl BenchKind {
     pub(crate) fn severity(self) -> Severity {
         match self {
             BenchKind::SimModelMissing => Severity::Warning,
+            BenchKind::FeaturesDropped => Severity::Hint,
             _ => Severity::Error,
         }
     }
@@ -169,7 +174,8 @@ impl BenchKind {
             | BenchKind::ExtendsInvalid
             | BenchKind::ExtendsNeedsChain
             | BenchKind::FileNotListed
-            | BenchKind::IdNamespace => Layer::Binding,
+            | BenchKind::IdNamespace
+            | BenchKind::FeaturesDropped => Layer::Binding,
             BenchKind::KeyUnknown
             | BenchKind::KeyMissing
             | BenchKind::ValueType
@@ -312,6 +318,10 @@ impl BenchKind {
             BenchKind::IdNamespace => Phrase::new(
                 "The ID must start with the pack ID's first component.",
                 "팩 id의 첫 마디로 시작하지 않는 id다",
+            ),
+            BenchKind::FeaturesDropped => Phrase::new(
+                "This layer's features leave out inherited features.",
+                "이 층의 features가 물려받은 기능을 뺀다",
             ),
             BenchKind::VersionInvalid => Phrase::new(
                 "Unsupported version or version range syntax.",

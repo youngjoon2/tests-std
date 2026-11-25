@@ -11,7 +11,7 @@ use hbs_text::ByteRange;
 
 use crate::bind::{Binder, Ctx, Roles};
 use crate::input::Listed;
-use crate::kind::{PlanKind, finding};
+use crate::kind::PlanKind;
 use crate::node::{ObservedSource, PlanNode};
 use crate::plan::PlanTest;
 use crate::sequence::{LineWalk, Owner};
@@ -165,7 +165,171 @@ fn procedure_calls(node: &Node, found: &mut Vec<(Name, ByteRange)>) {
     }
 }
 
+/// The names a line and the lines under it may give as a role: the role of an action and of
+/// a `start`, the role of a reading, and every word value of a `call` (a role argument).
+/// Only the roles of the `uses` lines among them are looked at (judgment D-23).
+fn role_words<'n>(node: &'n Node, found: &mut Vec<&'n Name>) {
+    fn words<'n>(arguments: &'n [hbs_script::Argument], found: &mut Vec<&'n Name>) {
+        for argument in arguments {
+            if let ValueExpr::Word(name) = &argument.value.value {
+                found.push(name);
+            }
+        }
+    }
+    fn call_words<'n>(call: &'n hbs_script::Call, found: &mut Vec<&'n Name>) {
+        words(&call.args, found);
+        if let Some(primary) = &call.primary
+            && let ValueExpr::Word(name) = &primary.value
+        {
+            found.push(name);
+        }
+    }
+    fn operand<'n>(operand: &'n Operand, found: &mut Vec<&'n Name>) {
+        match operand {
+            Operand::Reading { role, .. } => found.push(&role.value),
+            Operand::Call(call) => call_words(call, found),
+            _ => {}
+        }
+    }
+    match &node.kind {
+        NodeKind::Action(action) => found.push(&action.role.value),
+        NodeKind::Start(start) => found.push(&start.role.value),
+        NodeKind::Call(call) => call_words(call, found),
+        NodeKind::ArgumentLine(arguments) => words(arguments, found),
+        NodeKind::WaitUntil { condition, .. } | NodeKind::Watch { condition, .. } => {
+            operand(&condition.left, found);
+        }
+        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+            operand(&judge.condition.left, found);
+        }
+        NodeKind::Let { source, .. } => operand(source, found),
+        _ => {}
+    }
+    for child in &node.children {
+        role_words(child, found);
+    }
+}
+
 impl<'a> Binder<'a> {
+    /// Judgment D-23: the roles that the lines `nodes` use, held against each listed profile
+    /// of `check` that they apply to (`needs`: the profile declares every feature): the role
+    /// is declared (`role-undeclared`), of the `uses` line's type (`role-type-mismatch`) and
+    /// needs the line's groups (`group-missing`), on the `uses` line's tokens, each with the
+    /// profile (`Profile { profile }`) and its name in the words. Each finding once per profile
+    /// and token.
+    fn listed_roles(&mut self, check: &[usize], needs: &[&Spanned<Name>], nodes: &'a [Node]) {
+        let Some(unit) = self.units.get(self.role_file) else {
+            return;
+        };
+        let script = unit.source.script;
+        let mut named: Vec<&Name> = Vec::new();
+        for node in nodes {
+            role_words(node, &mut named);
+        }
+        let listed = self.listed;
+        for index in check {
+            let Some(Listed::Profile(input)) = listed.get(*index) else {
+                continue;
+            };
+            let profile = input.profile;
+            let applies = needs
+                .iter()
+                .all(|feature| profile.features.contains(&feature.value));
+            if !applies {
+                continue;
+            }
+            for node in &script.nodes {
+                let NodeKind::Uses(uses) = &node.kind else {
+                    continue;
+                };
+                if !named.contains(&&uses.role.value) {
+                    continue;
+                }
+                let role = uses.role.value.as_str();
+                let name = profile.name.as_str();
+                let declared = profile
+                    .roles
+                    .iter()
+                    .find(|declared| declared.name == uses.role.value);
+                let Some(declared) = declared else {
+                    self.listed_role_finding(
+                        *index,
+                        PlanKind::RoleUndeclared,
+                        uses.role.range,
+                        crate::message::Wording {
+                            english: format!(
+                                "DUT profile {name} does not declare the role {role}."
+                            ),
+                            korean: format!("DUT 프로필 `{name}`에 역할 `{role}`이 없다."),
+                        },
+                    );
+                    continue;
+                };
+                if declared.type_name.as_str() != uses.type_name.value.as_str() {
+                    let theirs = declared.type_name.as_str();
+                    let ours = uses.type_name.value.as_str();
+                    self.listed_role_finding(
+                        *index,
+                        PlanKind::RoleTypeMismatch,
+                        uses.type_name.range,
+                        crate::message::Wording {
+                            english: format!(
+                                "DUT profile {name} gives the role {role} the type {theirs}, not {ours}."
+                            ),
+                            korean: format!(
+                                "DUT 프로필 `{name}`은 역할 `{role}`에 타입 `{theirs}`를 준다(`{ours}`가 아니다)."
+                            ),
+                        },
+                    );
+                    continue;
+                }
+                for group in &uses.needs {
+                    if declared.needs.contains(&group.value) {
+                        continue;
+                    }
+                    let wanted = group.value.as_str();
+                    self.listed_role_finding(
+                        *index,
+                        PlanKind::GroupMissing,
+                        group.range,
+                        crate::message::Wording {
+                            english: format!(
+                                "In DUT profile {name} the role {role} does not need the group {wanted}."
+                            ),
+                            korean: format!(
+                                "DUT 프로필 `{name}`의 역할 `{role}`의 needs에 그룹 `{wanted}`이 없다."
+                            ),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// One finding of [`Binder::listed_roles`] on the `uses` line, once per listed profile and
+    /// range.
+    fn listed_role_finding(
+        &mut self,
+        index: usize,
+        kind: PlanKind,
+        range: ByteRange,
+        words: crate::message::Wording,
+    ) {
+        if self.listed_roles_reported.contains(&(index, range)) {
+            return;
+        }
+        self.listed_roles_reported.push((index, range));
+        let Some(Listed::Profile(input)) = self.listed.get(index) else {
+            return;
+        };
+        let data = DiagnosticData::Profile {
+            profile: input.profile.name.clone(),
+            limit: None,
+        };
+        self.findings
+            .report_message(self.role_file, kind, range, data, words);
+    }
+
     /// The listed profiles (indices into `listed`) that the `duts` names `names` give, other
     /// than the run's.
     fn listed_of(&self, names: &[&Name]) -> Vec<usize> {
@@ -217,6 +381,13 @@ impl<'a> Binder<'a> {
             }
         }
         let file_check = self.listed_of(&every);
+        // Judgment D-23: the roles the file `setup` and `teardown` use, against every profile
+        // a test of the file lists.
+        for node in &script.nodes {
+            if let NodeKind::Setup | NodeKind::Teardown = node.kind {
+                self.listed_roles(&file_check, &[], &node.children);
+            }
+        }
         // The lines are walked in the order a run reaches them (4.13): the file `setup`, each
         // test from the state the file `setup` leaves, then the file `teardown` from that same
         // state; what the file scope still holds at its end is `left-held`.
@@ -346,6 +517,7 @@ impl<'a> Binder<'a> {
         }
         let check = self.listed_of(&names);
         self.features(&duts, &needs);
+        self.listed_roles(&check, &needs, &node.children);
         let skip = self.dut.and_then(|dut| {
             if !names.is_empty() && !names.contains(&&dut.name) {
                 Some(SkipReason::NotApplicable)
@@ -379,6 +551,16 @@ impl<'a> Binder<'a> {
         let mut lines = Vec::new();
         let mut teardown = Vec::new();
         if skip.is_some() {
+            // Judgment D-20: the roles a skipped test uses are no error of this run.
+            let mut used: Vec<&Name> = Vec::new();
+            for child in &node.children {
+                role_words(child, &mut used);
+            }
+            for undeclared in &mut self.undeclared {
+                if used.contains(&&undeclared.role) {
+                    undeclared.skipped = true;
+                }
+            }
             self.skipped(&ctx, node);
         } else {
             // The `watch` lines first: the lines of the test are sampled beside them (3.5).
@@ -445,9 +627,11 @@ impl<'a> Binder<'a> {
         })
     }
 
-    /// The `duts` names the caller gave no profile for (`dut-profile-unknown`) or could not
-    /// read (`dut-profile-unreadable`, with the loader's reason), on the name (plan OD-69 (a)).
-    /// Without a profile of the run these are not looked at.
+    /// The `duts` names the caller gave no profile for (`dut-profile-unknown`: no profile of
+    /// that name is there) or could not read (`dut-profile-unreadable`, with the loader's
+    /// reason), on the name (plan OD-69 (a)). Judgment D-21: both are warnings that name the
+    /// profile and the cause; the test and the file still run on the run's profile. Without a
+    /// profile of the run these are not looked at.
     fn duts_profiles(&mut self, duts: &[&Spanned<Name>]) {
         let Some(run) = self.dut else {
             return;
@@ -463,23 +647,39 @@ impl<'a> Binder<'a> {
             match found {
                 Some(Listed::Profile(_)) => {}
                 Some(Listed::NotLoaded { reason, .. }) => {
-                    let mut diagnostic = finding(
+                    let profile = name.value.as_str();
+                    self.findings.report_message(
+                        0,
                         PlanKind::DutProfileUnreadable,
                         name.range,
                         DiagnosticData::None,
+                        crate::message::Wording {
+                            english: format!(
+                                "DUT profile {profile}: could not read it: {reason}. The test runs on the other profiles of this line."
+                            ),
+                            korean: format!(
+                                "DUT 프로필 `{profile}`을 읽지 못했다: {reason}. 이 테스트는 이 줄의 다른 프로필로 돈다."
+                            ),
+                        },
                     );
-                    let english = format!(
-                        "{}: {reason}",
-                        diagnostic.message_in(hbs_schema::language::Language::English)
-                    );
-                    diagnostic.translation =
-                        Some((hbs_schema::language::Language::English, english.into()));
-                    diagnostic.message = format!("{}: {reason}", diagnostic.message);
-                    self.findings.push(0, diagnostic);
                 }
-                None => self
-                    .findings
-                    .report(0, PlanKind::DutProfileUnknown, name.range),
+                None => {
+                    let profile = name.value.as_str();
+                    self.findings.report_message(
+                        0,
+                        PlanKind::DutProfileUnknown,
+                        name.range,
+                        DiagnosticData::None,
+                        crate::message::Wording {
+                            english: format!(
+                                "DUT profile {profile}: missing (there is no profile of this name). The test runs on the other profiles of this line."
+                            ),
+                            korean: format!(
+                                "DUT 프로필 `{profile}`이 없다(이 이름의 프로필이 없다). 이 테스트는 이 줄의 다른 프로필로 돈다."
+                            ),
+                        },
+                    );
+                }
             }
         }
     }
@@ -536,32 +736,8 @@ impl<'a> Binder<'a> {
         }
         let mut seen = Vec::new();
         self.skipped_groups(ctx, &test.children, 0, &mut seen);
-        let listed = self.listed;
         for (name, range) in calls {
-            for index in &ctx.check {
-                let Some(Listed::Profile(input)) = listed.get(*index) else {
-                    continue;
-                };
-                let defined = input.procedures.is_some_and(|file| {
-                    self.units.get(file).is_some_and(|unit| {
-                        unit.matched
-                            && unit.source.script.nodes.iter().any(|node| {
-                                matches!(&node.kind, NodeKind::Group(group) if group.value == name)
-                            })
-                    })
-                });
-                if !defined {
-                    self.report_with(
-                        ctx,
-                        PlanKind::Unresolved,
-                        range,
-                        DiagnosticData::Profile {
-                            profile: input.profile.name.clone(),
-                            limit: None,
-                        },
-                    );
-                }
-            }
+            self.procedure_in_listed(ctx, &name, range);
         }
     }
     /// The groups the lines `nodes` of file `ctx.file` call (by a name of the file's name
