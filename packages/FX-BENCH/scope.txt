@@ -22,3 +22,4 @@ path docs/interfaces/safety-gate.md
 crate hbs_cli
 crate hbs_simhost
 crate hbs_engine_client
+path crates/hbs_engine/**
