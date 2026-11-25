@@ -9,7 +9,8 @@
 //! simulation model of the example project, its fixture and the effects `emit` and `put`; and
 //! contract 30: the files of the demo project this crate decodes and their fixtures; and
 //! contract change S3-CB: the form and normal form of an address, a device's identity state,
-//! the source of an intersected minimum and the declared format of an image.
+//! the source of an intersected minimum and the declared format of an image; and package
+//! FX-TWIN: the answer rules of a model (`on`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -55,6 +56,8 @@ mod kind;
 mod limit;
 #[cfg(feature = "fixtures")]
 mod manifest_files;
+#[cfg(feature = "fixtures")]
+mod model_answers;
 #[cfg(feature = "fixtures")]
 mod model_effects;
 #[cfg(feature = "fixtures")]

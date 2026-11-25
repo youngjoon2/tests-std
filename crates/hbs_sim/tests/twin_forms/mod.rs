@@ -936,6 +936,7 @@ fn a_model_condition_does_not_read_an_event() {
             reading: name("halted"),
             when: Vec::new(),
             values: pairs(vec![("reason", literal(word("request")))]),
+            cases: Vec::new(),
             otherwise: None,
         });
     });

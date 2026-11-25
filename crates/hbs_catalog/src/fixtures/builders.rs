@@ -163,7 +163,7 @@ pub fn twin_verb(verb: Name, set: Vec<(Name, TwinExpr)>) -> TwinVerb {
 }
 
 /// Where the values of a reading come from in the twin, without a value for when a `when`
-/// condition does not hold.
+/// condition does not hold and without further cases (package FX-TWIN).
 pub fn twin_reading(
     reading: Name,
     when: Vec<Condition>,
@@ -173,6 +173,7 @@ pub fn twin_reading(
         reading,
         when,
         values,
+        cases: Vec::new(),
         otherwise: None,
     }
 }

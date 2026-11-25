@@ -12,8 +12,8 @@ use crate::findings::slots;
 use crate::forms::{Params, Place, TypePlace};
 use crate::kind::CatalogKind;
 use crate::model::{
-    Twin, TwinEmit, TwinExpr, TwinLater, TwinPut, TwinReading, TwinRule, TwinTable, TwinVar,
-    TwinVerb,
+    Twin, TwinCase, TwinEmit, TwinExpr, TwinLater, TwinPut, TwinReading, TwinRule, TwinTable,
+    TwinVar, TwinVerb,
 };
 
 /// The keys of the twin table.
@@ -556,9 +556,9 @@ impl Decoder<'_, '_> {
             _ => (&Shape::Unknown, Written::broken()),
         };
         let table = self.findings.table(&entry.value)?;
-        let keys = slots(table, ["when", "value", "fields", "otherwise"]);
+        let keys = slots(table, ["when", "value", "fields", "otherwise", "case"]);
         self.findings.unknown_keys(&keys.unknown);
-        let [when, value, fields, otherwise] = keys.found;
+        let [when, value, fields, otherwise, case] = keys.found;
 
         // `value` or `fields`, exactly one; the later of two is the conflict.
         let kept = match (value, fields) {
@@ -583,23 +583,26 @@ impl Decoder<'_, '_> {
         };
         let with_fields = kept.is_some_and(|kept| kept.key == "fields");
         if with_fields {
-            // `otherwise` is one value: `when` and `otherwise` go with `value` only.
-            for entry in [when, otherwise].into_iter().flatten() {
+            // `otherwise` is one value: `when`, `case` and `otherwise` go with `value` only.
+            for entry in [when, otherwise, case].into_iter().flatten() {
                 self.findings.conflict(entry, "fields");
             }
         } else {
-            match (when, otherwise) {
-                (Some(_), None) => self.findings.missing(
+            // `when` and `otherwise` come together, and a `case` takes both (section 16.6.1).
+            let paired = when.is_some() || otherwise.is_some() || case.is_some();
+            if paired && otherwise.is_none() {
+                self.findings.missing(
                     table,
                     OTHERWISE_PLACE,
                     crate::findings::Wording::same("`otherwise`".into()),
-                ),
-                (None, Some(_)) => self.findings.missing(
+                );
+            }
+            if paired && when.is_none() {
+                self.findings.missing(
                     table,
                     WHEN_PLACE,
                     crate::findings::Wording::same("`when`".into()),
-                ),
-                _ => {}
+                );
             }
         }
 
@@ -629,6 +632,11 @@ impl Decoder<'_, '_> {
             None => Some(None),
             Some(entry) => self.literal(&entry.value).map(Some),
         };
+        // A `case` beside `fields` has its conflict and is not read further.
+        let cases = match case {
+            Some(case) if !with_fields => self.cases(&case.value, &entry.key, &params),
+            _ => Some(Vec::new()),
+        };
 
         let reading = reading?;
         let values = match (kept?.key.as_str(), value, fields) {
@@ -640,8 +648,52 @@ impl Decoder<'_, '_> {
             reading,
             when: when?,
             values,
+            cases: cases?,
             otherwise: otherwise?,
         })
+    }
+
+    /// `case` (package FX-TWIN, section 16.6.1): an array of one table or more, in file order,
+    /// each with `when` (one condition or more on state variables and inputs) and an optional
+    /// `value`, the expression of the reading's one field in that case. A case without `value`
+    /// is one in which the twin does not know the value.
+    fn cases(
+        &mut self,
+        value: &TreeValue,
+        reading: &str,
+        params: &Written<'_>,
+    ) -> Option<Vec<TwinCase>> {
+        let items = self.findings.array(value)?;
+        if items.is_empty() {
+            self.findings.empty(value.range);
+            return None;
+        }
+        let cases = items
+            .iter()
+            .map(|item| {
+                let table = self.findings.table(item)?;
+                let keys = slots(table, ["when", "value"]);
+                self.findings.unknown_keys(&keys.unknown);
+                let [when, written] = keys.found;
+                let when = self
+                    .findings
+                    .required(table, when, 0, "when")
+                    .and_then(|entry| self.when(&entry.value));
+                // The field of a single-valued reading has the reading's name, as for the
+                // entry's own `value`.
+                let value = match written {
+                    None => Some(None),
+                    Some(written) => self
+                        .field_expression(&written.value, Params::Of(params), reading, reading)
+                        .map(Some),
+                };
+                Some(TwinCase {
+                    when: when?,
+                    value: value?,
+                })
+            })
+            .collect();
+        all(cases)
     }
 
     /// `when`: one condition or more on state variables and inputs.

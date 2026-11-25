@@ -396,6 +396,20 @@ fn invariants(value: &DeviceType) {
             assert!(reading.fields.iter().any(|f| f.name == *field));
             assert!(ok(expr, &params));
         }
+        // Further cases (package FX-TWIN, 16.6.1): only beside a `when`, each with a condition
+        // or more on the twin's variables and a value of the parameters' expressions or none.
+        assert!(twin_reading.cases.is_empty() || !twin_reading.when.is_empty());
+        for case in &twin_reading.cases {
+            assert!(!case.when.is_empty());
+            for condition in &case.when {
+                assert!(
+                    matches!(&condition.left, Operand::Bare(left) if vars.contains(&left.value.as_str()))
+                );
+            }
+            if let Some(expr) = &case.value {
+                assert!(ok(expr, &params));
+            }
+        }
     }
     for rule in &twin.rules {
         assert!(!rule.when.is_empty());
@@ -488,7 +502,7 @@ const TEXTS: [&str; 62] = [
 ];
 
 /// Keys of every table of the type file, and some that no table takes.
-const KEYS: [&str; 62] = [
+const KEYS: [&str; 63] = [
     "schema",
     "type",
     "per_channel",
@@ -515,6 +529,7 @@ const KEYS: [&str; 62] = [
     "value",
     "fields",
     "otherwise",
+    "case",
     "confirm",
     "voltage",
     "current",

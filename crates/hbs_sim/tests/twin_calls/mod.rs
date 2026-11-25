@@ -173,6 +173,7 @@ fn debugger_counting() -> DeviceType {
             reading: name("reg"),
             when: Vec::new(),
             values: vec![(name("reg"), masked(var("count"), param("mask")))],
+            cases: Vec::new(),
             otherwise: None,
         });
     debugger
@@ -420,6 +421,7 @@ fn debugger_with_levels() -> DeviceType {
                     param("mask"),
                 ),
             )],
+            cases: Vec::new(),
             otherwise: None,
         });
     debugger

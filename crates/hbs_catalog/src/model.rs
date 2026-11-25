@@ -385,9 +385,24 @@ pub struct TwinReading {
     pub when: Vec<Condition>,
     /// Field name and expression, in file order.
     pub values: Vec<(Name, TwinExpr)>,
-    /// The value while a `when` condition does not hold. Present exactly when `when` is not
-    /// empty; then the reading is single-valued.
+    /// The further cases (`case`, package FX-TWIN, section 16.6.1), in file order: while a
+    /// `when` condition does not hold, the first case whose conditions all hold gives the
+    /// reading's value, and `otherwise` only when none holds. Empty unless `when` is not empty.
+    pub cases: Vec<TwinCase>,
+    /// The value while a `when` condition does not hold (and no case holds). Present exactly
+    /// when `when` is not empty; then the reading is single-valued.
     pub otherwise: Option<Value>,
+}
+
+/// A further case of a single-valued twin reading (`case = [{ when = [...], value = "..." }]`,
+/// package FX-TWIN, section 16.6.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TwinCase {
+    /// Conditions over state variables and inputs, one or more; all must hold.
+    pub when: Vec<Condition>,
+    /// The expression of the reading's field in this case. `None`: in this case the twin does
+    /// not know the value, and the reading's answer has no field (it is not made up).
+    pub value: Option<TwinExpr>,
 }
 
 /// One expression of the twin.

@@ -1,5 +1,6 @@
 //! Decoding the tree of a simulation model (`*.sim.toml`): start states and rules with the
-//! effects `draw`, `emit` and `put` (contract 16 section 5, contract 24 section 5.1).
+//! effects `draw`, `emit` and `put` (contract 16 section 5, contract 24 section 5.1), and the
+//! answer rules, whose `on` names the verb calls they answer (package FX-TWIN, section 5.5).
 
 use hbs_schema::{
     Decoded, Dimension, Name, Nanos, Spanned, Tree, TreeEntry, TreeKind, TreeTable, TreeValue,
@@ -13,6 +14,10 @@ use crate::read::{self, Findings, element_of, every, place_of};
 
 /// The keys of a rule that give it an effect.
 const EFFECT_KEYS: [&str; 3] = ["draw", "emit", "put"];
+
+/// The keys of an answer rule (one with `on`) that give it an effect: an answer happens at an
+/// instant, and a `draw` lasts while a rule is active, which an answer rule never is.
+const ANSWER_EFFECT_KEYS: [&str; 2] = ["emit", "put"];
 
 /// Decodes the tree of a `*.sim.toml`.
 ///
@@ -99,7 +104,10 @@ fn rules_of(found: &mut Findings, entry: &TreeEntry, units: &UnitTable) -> Optio
 }
 
 /// One rule: its conditions, its delay and its effects. The effects are in the file order of
-/// their keys, and the inputs of a `draw` in their order at its place.
+/// their keys, and the inputs of a `draw` in their order at its place. A rule with `on` is an
+/// answer rule (section 5.5): its `on` stands among the effects at the place of its key, it
+/// takes no `draw` (the later of the two keys is `key-conflict`), and its effects are `emit`
+/// and `put`.
 fn rule(found: &mut Findings, table: &TreeTable, units: &UnitTable, place: &str) -> Option<Rule> {
     let mut when = None;
     let mut after = None;
@@ -114,11 +122,31 @@ fn rule(found: &mut Findings, table: &TreeTable, units: &UnitTable, place: &str)
             "draw" => effects.push(draws(found, value, units, &at)),
             "emit" => effects.push(emit(found, value, &at).map(|effect| vec![effect])),
             "put" => effects.push(put(found, value, &at).map(|effect| vec![effect])),
+            "on" => effects.push(trigger(found, value, &at).map(|effect| vec![effect])),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
         }
     }
     read::require(found, table, place, &["when", "after"]);
-    if EFFECT_KEYS.iter().all(|key| table.get(key).is_none()) {
+    let keyed = |key: &str| table.entries.iter().find(|entry| entry.key == key);
+    let effect_keys: &[&str] = match (keyed("on"), keyed("draw")) {
+        (None, _) => &EFFECT_KEYS,
+        (Some(on), draw) => {
+            if let Some(draw) = draw {
+                let later = if on.key_range.start < draw.key_range.start {
+                    draw
+                } else {
+                    on
+                };
+                found.add(
+                    BenchKind::KeyConflict,
+                    later.key_range,
+                    &place_of(place, &later.key),
+                );
+            }
+            &ANSWER_EFFECT_KEYS
+        }
+    };
+    if effect_keys.iter().all(|key| table.get(key).is_none()) {
         found.add(BenchKind::EffectMissing, table.range, place);
     }
     let effects = every(effects.into_iter())?;
@@ -336,6 +364,59 @@ fn put(found: &mut Findings, value: &TreeValue, place: &str) -> Option<RuleEffec
         key: key?,
         value: written?,
     })
+}
+
+/// The arguments of a call an answer rule answers, each with the parameter it is for.
+type Arguments = Vec<(Name, Spanned<String>)>;
+
+/// `on = { role = "<role>", <verb> = { <parameter> = "<text>", ... } }` (section 5.5): `role`
+/// and exactly one other key, the verb whose calls the rule answers. Its value is a table of
+/// argument texts, in file order; an empty table answers every call of the verb. A second verb
+/// key is `key-conflict`; without one the `on` table has `key-missing`.
+fn trigger(found: &mut Findings, value: &TreeValue, place: &str) -> Option<RuleEffect> {
+    let table = read::table(found, value, place)?;
+    let mut role = None;
+    let mut verb: Option<Option<(Name, Arguments)>> = None;
+    for entry in &table.entries {
+        let at = place_of(place, &entry.key);
+        if entry.key == "role" {
+            role = read::name(found, &entry.value, &at);
+        } else if verb.is_some() {
+            found.add(BenchKind::KeyConflict, entry.key_range, &at);
+        } else {
+            let name = read::key_name(found, entry, &at);
+            let args = arguments(found, &entry.value, &at);
+            verb = Some(name.zip(args));
+        }
+    }
+    read::require(found, table, place, &["role"]);
+    let Some(verb) = verb else {
+        found.add_words(
+            BenchKind::KeyMissing,
+            table.range,
+            format!("{place}: Missing the verb whose calls the rule answers."),
+            format!("{place}: 규칙이 답할 호출의 동작 키가 없다"),
+        );
+        return None;
+    };
+    let (verb, args) = verb?;
+    Some(RuleEffect::On {
+        role: role?,
+        verb,
+        args,
+    })
+}
+
+/// The value of the verb key of `on`: a table of argument texts, each under the name of its
+/// parameter, in file order. It may be empty.
+fn arguments(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Arguments> {
+    let table = read::table(found, value, place)?;
+    every(table.entries.iter().map(|arg| {
+        let at = place_of(place, &arg.key);
+        let name = read::key_name(found, arg, &at);
+        let text = read::spanned_text(found, &arg.value, &at);
+        name.zip(text)
+    }))
 }
 
 #[cfg(test)]

@@ -1,0 +1,93 @@
+type = "rig.psu@1"
+per_channel = false
+safe = { verb = "off", confirm = "output == off" }
+limit_kinds = ["voltage", "current"]
+
+[verb.set]
+effect = "setpoint"
+confirmed_by = "setpoint"
+[verb.set.param.voltage]
+type = "voltage"
+limit = "voltage"
+[verb.set.param.limit]
+type = "current"
+limit = "current"
+
+[verb.on]
+effect = "energize"
+requires_fresh = ["setpoint"]
+confirmed_by = "output"
+pair = "output"
+
+[verb.off]
+effect = "de_energize"
+confirmed_by = "output"
+pair = "output"
+
+[reading.voltage]
+class = "level"
+unit = "V"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.current]
+class = "level"
+unit = "A"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.mode]
+class = "level"
+values = ["off", "cv", "cc"]
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.setpoint]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[reading.setpoint.field.voltage]
+unit = "V"
+limit = "voltage"
+[reading.setpoint.field.limit]
+unit = "A"
+limit = "current"
+
+[reading.output]
+class = "level"
+values = ["on", "off"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[twin]
+state = { voltage = "0 V", limit = "0 A", output = "off" }
+input = { current = "0 A" }
+[twin.verb.set]
+set = { voltage = "{voltage}", limit = "{limit}" }
+[twin.verb.on]
+set = { output = "on" }
+[twin.verb.off]
+set = { output = "off" }
+[twin.reading.voltage]
+when = ["output == on", "current <= $limit"]
+value = "voltage"
+case = [{ when = ["output == on"] }]
+otherwise = "0 V"
+[twin.reading.current]
+when = ["output == on", "current <= $limit"]
+value = "current"
+case = [{ when = ["output == on"], value = "limit" }]
+otherwise = "0 A"
+[twin.reading.mode]
+when = ["output == on", "current <= $limit"]
+value = "cv"
+case = [{ when = ["output == on"], value = "cc" }]
+otherwise = "off"
+[twin.reading.setpoint]
+fields = { voltage = "voltage", limit = "limit" }
+[twin.reading.output]
+value = "output"
+[twin.rating.voltage]
+max = "30 V"
+[twin.rating.current]
+max = "5 A"

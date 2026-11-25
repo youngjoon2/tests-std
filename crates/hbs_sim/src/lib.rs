@@ -28,7 +28,13 @@
 //! [`World::with_faults`] validates a plan and applies each fault at its counted call.
 //! A world [`World::new`] builds has no fault
 //! plan, and nothing it does changes with this widening.
+//!
+//! Package FX-TWIN adds the model's answer rules (section 6.5): a rule whose `on` names a verb
+//! of a role answers each call of that verb the twin carries out with the arguments it names,
+//! the rule's delay later, while its conditions hold; so a board model answers what a test
+//! sends, once per send. The answers wait in a bounded list, as the events do.
 
+mod answer;
 mod arguments;
 mod condition;
 mod error;
