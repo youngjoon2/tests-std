@@ -1,7 +1,18 @@
 use hbs_record::{EndStateEvent, Event, Header, Refused, RunResult, VerdictEvent};
 use hbs_schema::{Digest, Source};
 use hbs_text::TextDocument;
-use std::{collections::HashMap, fmt, path::Path, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    fmt,
+    path::{Component, Path},
+    sync::Arc,
+};
+
+/// The first record version whose header writes an input under the project root as its path
+/// from that root, its names joined by `/` (`hbs_cli.md` 7.5, GEN-R-18). An earlier record keeps
+/// the path as the run received it.
+const PATHS_FROM_THE_ROOT_SINCE: u32 = 2;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum ResultsError {
@@ -191,6 +202,8 @@ pub struct RunResults {
     pub(crate) manual: Arc<[(u64, Source, hbs_record::ManualEvent)]>,
     pub(crate) walk: Option<crate::debug::RecordedWalk>,
     pub(crate) torn: Option<TornRecordLine>,
+    /// See [`RunResults::project_root`].
+    pub(crate) project: Option<Arc<Path>>,
 }
 impl RunResults {
     pub fn new(
@@ -220,7 +233,40 @@ impl RunResults {
             first_input: Arc::new(first_input),
             walk: None,
             torn: None,
+            project: None,
         }
+    }
+    /// The project the record's header paths are written from (FX-MRG2, GEN-R-18): the folder
+    /// P when the record was read from `P\.hbstudio\runs\<run>`, the run folder place of the
+    /// project P, and P then held the project file `hbstudio.toml`. `None` when the record's
+    /// folder does not say so; a record built here without a read has none.
+    pub fn project_root(&self) -> Option<&Path> {
+        self.project.as_deref()
+    }
+    /// The file of the recorded input `digest` on this PC (FX-MRG2): the path the header writes
+    /// for it, when every header entry of that digest writes the same one (the digest cannot
+    /// tell two paths of identical bytes apart); otherwise `None`.
+    ///
+    /// In a record of version 2 or later a path of plain names joined by `/` is from the
+    /// project root ([`RunResults::project_root`]): with a root it is that root and those names,
+    /// without one it stays as written. Any other path (absolute, written with `\`, `.` or `..`,
+    /// or of a version 1 record, which keeps the path the run received) is as written, so a
+    /// relative one names no file here.
+    pub fn input_path(&self, digest: &Digest) -> Option<Cow<'_, Path>> {
+        let mut inputs = self.header.inputs.iter().filter(|i| &i.input == digest);
+        let first = inputs.next()?;
+        if !inputs.all(|i| i.path == first.path) {
+            return None;
+        }
+        let from_root = (self.header.record >= PATHS_FROM_THE_ROOT_SINCE)
+            .then(|| names_from_the_root(&first.path))
+            .flatten();
+        Some(match (self.project.as_deref(), from_root) {
+            (Some(root), Some(names)) => {
+                Cow::Owned(names.fold(root.to_path_buf(), |path, name| path.join(name)))
+            }
+            _ => Cow::Borrowed(Path::new(&first.path)),
+        })
     }
     /// The record's last line when it ended without its LF (judgment D-11). The result holds
     /// the whole lines before it, and has no tail, so it is incomplete.
@@ -268,4 +314,17 @@ impl RunResults {
             .map(|&index| self.inputs[index].text.clone())
             .transpose()
     }
+}
+
+/// The names of `written` when it has the form of a header path from the project root: one or
+/// more names joined by `/`, each one plain path component (no `\`, `.`, `..`, drive or root).
+fn names_from_the_root(written: &str) -> Option<std::str::Split<'_, char>> {
+    let plain = |name: &str| {
+        let mut parts = Path::new(name).components();
+        matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(part)), None) if part.to_str() == Some(name)
+        )
+    };
+    written.split('/').all(plain).then(|| written.split('/'))
 }
