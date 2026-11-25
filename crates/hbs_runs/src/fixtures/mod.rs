@@ -76,6 +76,12 @@ pub fn pass_results() -> RunResults {
         Arc::from([]),
     )
 }
+/// `results` as a read of its record from the run folder place of the project `root` gives it
+/// (FX-MRG2): [`RunResults::project_root`] is `root`. Nothing on disk is looked at.
+pub fn in_project(mut results: RunResults, root: &Path) -> RunResults {
+    results.project = Some(root.into());
+    results
+}
 fn snapshot(
     phase: Phase,
     frames: Vec<Frame>,

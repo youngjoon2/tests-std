@@ -97,21 +97,9 @@ impl TreeSource for Items {
         i.parse::<usize>().ok().filter(|i| *i < self.len())
     }
 }
-pub(crate) fn input_path<'a>(results: &'a RunResults, digest: &Digest) -> Option<&'a Path> {
-    let mut inputs = results
-        .header()
-        .inputs
-        .iter()
-        .filter(|i| &i.input == digest);
-    let first = inputs.next()?;
-    // The digest cannot distinguish two different paths with identical bytes.
-    inputs
-        .all(|i| i.path == first.path)
-        .then(|| Path::new(&first.path))
-}
 /// The file name of the recorded input `digest`, when the record settles its path.
 pub(crate) fn file_name(results: &RunResults, digest: &Digest) -> Option<Arc<str>> {
-    let path = input_path(results, digest)?;
+    let path = results.input_path(digest)?;
     Some(
         path.file_name()
             .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
@@ -645,7 +633,9 @@ pub(crate) fn compare(
     let mut files = HashMap::new();
     let mut link = |step: &StepRef, waiting: bool| {
         let (absent, links) = files.entry(step.input.clone()).or_insert_with(|| {
-            let Some(path) = input_path(record, &step.input) else {
+            // A header path from the project root is that file of the record's project
+            // (FX-MRG2); one that names no file here links to no open document.
+            let Some(path) = record.input_path(&step.input) else {
                 return (
                     LinkState::Unavailable(
                         lang.label(
@@ -657,10 +647,9 @@ pub(crate) fn compare(
                     None,
                 );
             };
-            let Some(doc) = documents
-                .iter()
-                .find(|d| d.path.as_ref() == path || aliases.get(path) == Some(&d.id))
-            else {
+            let Some(doc) = documents.iter().find(|d| {
+                d.path.as_ref() == path.as_ref() || aliases.get(path.as_ref()) == Some(&d.id)
+            }) else {
                 return (LinkState::NotOpen, None);
             };
             match record.input_text(&step.input) {

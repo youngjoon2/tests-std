@@ -37,10 +37,10 @@ fn marks(
             continue;
         }
         for input in record.inputs() {
-            let Some(path) = record::input_path(record, &input.digest) else {
+            let Some(path) = record.input_path(&input.digest) else {
                 continue;
             };
-            if path != doc.path.as_ref() && aliases.get(path) != Some(&doc.id) {
+            if path.as_ref() != doc.path.as_ref() && aliases.get(path.as_ref()) != Some(&doc.id) {
                 continue;
             }
             let old = record
@@ -228,7 +228,8 @@ impl ResultsView {
             .record
             .as_ref()
             .ok_or_else(|| reason(lang.label("No record selected", "고른 기록 없음")))?;
-        let path: Arc<Path> = record::input_path(record, &step.input)
+        let path: Arc<Path> = record
+            .input_path(&step.input)
             .filter(|p| p.is_absolute())
             .ok_or_else(|| {
                 reason(lang.label(
@@ -236,6 +237,7 @@ impl ResultsView {
                     "기록의 원본 경로 없음",
                 ))
             })?
+            .as_ref()
             .into();
         let bytes = record
             .input_text(&step.input)

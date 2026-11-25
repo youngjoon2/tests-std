@@ -338,7 +338,41 @@ fn read_record(
     results.manual = manual.into();
     results.walk = Some(walk);
     results.torn = torn;
+    results.project = record_project(folder);
     Ok(Arc::new(results))
+}
+
+/// The project file of design 2 (`hbs_files::PROJECT_FILE`; this crate does not depend on
+/// `hbs_files`).
+const PROJECT_FILE: &str = "hbstudio.toml";
+/// The folders of the run folder place below a project (`hbs_files::run_folder_place`).
+const RUN_FOLDER_PLACE: [&str; 2] = [".hbstudio", "runs"];
+
+/// The project a record folder is in (FX-MRG2), the root its header paths are written from: P
+/// when `folder` is `P\.hbstudio\runs\<run>`, the run folder place of P, and P holds a file
+/// named `hbstudio.toml` now. The folder must be absolute without a `..` segment, as the
+/// project of a test file is looked for (`hbs_files::find_project`). The place is also that
+/// of an opened folder with no project, so a P without the project file is no project; so is
+/// one whose project file cannot be looked at. Nothing is guessed beyond that: `None`.
+fn record_project(folder: &Path) -> Option<Arc<Path>> {
+    if !folder.is_absolute()
+        || folder
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+    {
+        return None;
+    }
+    let runs = folder.parent()?;
+    let place = runs.parent()?;
+    let project = place.parent()?;
+    let named = |path: &Path, name: &str| path.file_name().and_then(|n| n.to_str()) == Some(name);
+    if !(named(place, RUN_FOLDER_PLACE[0]) && named(runs, RUN_FOLDER_PLACE[1])) {
+        return None;
+    }
+    std::fs::metadata(project.join(PROJECT_FILE))
+        .ok()
+        .filter(std::fs::Metadata::is_file)?;
+    Some(project.into())
 }
 
 fn history(out: Arc<Path>) -> HistoryState {
@@ -501,3 +535,6 @@ impl Runs {
 #[cfg(test)]
 #[path = "../tests/results/input_reads.rs"]
 mod input_reads;
+#[cfg(test)]
+#[path = "../tests/results/record_paths.rs"]
+mod record_paths;

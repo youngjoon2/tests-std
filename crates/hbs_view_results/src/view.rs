@@ -332,7 +332,8 @@ impl ResultsView {
         let record = self.record.as_ref().ok_or_else(|| {
             ResultsViewError::Unavailable(lang.label("No record selected", "고른 기록 없음").into())
         })?;
-        let path: Arc<Path> = record::input_path(record, &step.input)
+        let path: Arc<Path> = record
+            .input_path(&step.input)
             .ok_or_else(|| {
                 ResultsViewError::Unavailable(
                     lang.label(
@@ -342,6 +343,7 @@ impl ResultsView {
                     .into(),
                 )
             })?
+            .as_ref()
             .into();
         if !path.is_absolute() {
             return Err(ResultsViewError::Unavailable(
