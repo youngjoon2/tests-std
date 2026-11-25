@@ -1,5 +1,5 @@
 # FX-STD7: std supply's current limit and the static check of answer rules (judgment 99, GEN-V-12 rest, FX-TWIN requests 1-2)
-base PENDING
+base d8515c2e674762d73c994e5e929234201a99b505
 path packs/std/**
 path crates/hbs_files/src/product.rs
 path crates/hbs_files/tests/**
