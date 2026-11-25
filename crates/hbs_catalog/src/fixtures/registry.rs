@@ -152,10 +152,11 @@ pub fn std_registry() -> Registry {
 
 /// [`std_registry`] with the supply type of the std pack this build ships
 /// ([`product_supply_v1`]), whose groups `protection` and `watchdog` declare what they protect
-/// (judgment D-26). The frozen supply declares nothing, so in [`std_registry`] those are
-/// ordinary groups and arming writes none of them. The pack entry and the five other types
-/// stay [`std_registry`]'s: the supply is the one std type with a protecting group. It is the
-/// registry the tests of arming with the std supply use.
+/// (judgment D-26) and whose twin holds its load at its current limit (FX-STD7). The frozen
+/// supply declares nothing, so in [`std_registry`] those are ordinary groups and arming writes
+/// none of them. The pack entry and the five other types stay [`std_registry`]'s: the supply is
+/// the one std type with a protecting group. It is the registry the tests of arming with the
+/// std supply use.
 pub fn std_registry_declared() -> Registry {
     std_registry_with_supply(product_supply_v1())
 }

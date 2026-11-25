@@ -4,6 +4,7 @@
 //! known (no image fact, an undeclared driver) is a refusal, never a pass.
 
 mod fx_eng3;
+mod fx_std7;
 
 use hbs_bench::fixtures::{bench_desk3, dut_ecu_a, rule, sim_model};
 use hbs_bench::{Bench, DutProfile, SimModel};

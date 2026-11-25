@@ -65,11 +65,11 @@ fn exact_pin_and_machine_record_control_user_admission_without_changing_product_
     assert_eq!(state(&admission, "demo"), PackState::Enabled);
     assert_eq!(state(&admission, "std"), PackState::Product);
     assert!(admission.trust_problem().is_none());
-    // The registry content digest over the lines of demo 0.2.0, std 0.6.0 and `pin demo.fan 1`,
-    // hashed by hand (`hbs_files.md` 29.2 and 33, FX-D26).
+    // The registry content digest over the lines of demo 0.2.0, std 0.7.0 and `pin demo.fan 1`,
+    // hashed by hand (`hbs_files.md` 29.2 and 33, FX-STD7).
     assert_eq!(
         admission.snapshot().content.hex(),
-        "f70005a39299c0bafd2686ffee176a5aa9eb91c204f6bd2135068617fe72a26c"
+        "d3c1344d83854a29f81da93d5bbe64982b2e1154bdea9a23f0e6e23248c98c31"
     );
     assert!(admission.snapshot().registry.problems().iter().any(|p|matches!(p,RegistryProblem::Place(PlaceProblem::NotPinned{place:PackPlace::User,folder}) if folder.contains("unlisted"))));
     let selected = admission

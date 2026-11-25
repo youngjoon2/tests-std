@@ -359,9 +359,9 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `project/tests/monitor.hbt` | UTF-8, LF | 설정, 켜기와 `within 1 s expect uart.line contains "READY"`, 전류 판정, 정리의 끄기 |
 | `run-monitor.transcript` | `hbs-transcript 1` | 시작(`"monitor":true`, 다이제스트 자리 `a…`·`c…`·`b…`)과 답, 배치 다섯(설정값 되읽기 12 V·2 A, 줄 `READY` 300 ms, 전류 0.25 A, 끄기의 출력 `off`, 정리가 닫은 `uart`의 상태 `closed`)과 각 크레딧. 배치는 모두 `run.finished` 전에 온다. 끝(종료 코드 0), 마지막 크레딧, 끝내기 |
 
-### s9/twin (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11, GEN-V-12)
+### s9/twin (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11, GEN-V-12. FX-STD7)
 
-테스트가 보낸 것에 답하는 보드 모델(응답 규칙 `on`, `hbs_bench.md` 5.5절, `hbs_sim.md` 6.5절)과 전류 제한을 읽는 전원 쌍둥이(읽기의 갈래 `case`, `hbs_catalog.md` 16.6.1절, `hbs_sim.md` 5.6절)의 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_twin/`이 실제 `hbs.exe`와 실제 시뮬레이터로 돌리고, `hbs_catalog`의 `tests/twin_cases/`가 팩 타입 파일을 복호한다.
+테스트가 보낸 것에 답하는 보드 모델(응답 규칙 `on`, `hbs_bench.md` 5.5절, `hbs_sim.md` 6.5절)과 전류 제한을 읽는 전원 쌍둥이(읽기의 갈래 `case`, `hbs_catalog.md` 16.6.1절, `hbs_sim.md` 5.6절)의 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_twin/`이 실제 `hbs.exe`와 실제 시뮬레이터로 돌리고, `hbs_catalog`의 `tests/twin_cases/`가 팩 타입 파일을 복호한다. FX-STD7이 제품 std 0.7.0의 `supply`(`hbs_catalog.md` 17.6절)로 같은 전류 제한을 돌리는 프로필과 테스트 파일을 더했고, `hbs_cli`의 `tests/fx_std7/`이 그것과, 응답 규칙의 이름을 바꾼 `board.sim.toml`의 사본으로 `hbs check`와 사전 점검을 돌린다(`hbs_plan.md` 6.2.2.1절). 기존 파일은 바꾸지 않았다.
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
@@ -372,6 +372,8 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `duts/board.dut.toml`, `duts/board.sim.toml` | UTF-8, LF | 역할 `main`(supply), `uart`(console), `bus`(can)의 프로필과 그 모델: 부팅 규칙 하나와 응답 규칙 둘(`uart.send_line text="version?"`에 20 ms 뒤 줄 `version 1.0`, `bus.send id=0x7E0`에 10 ms 뒤 프레임 `0x7E8`, 전원이 켜진 동안 요청마다) |
 | `duts/mute.dut.toml`, `duts/mute.sim.toml` | UTF-8, LF | `board`를 물려받고 모델만 바꾼 프로필: 부팅하고 아무것에도 답하지 않는다 |
 | `tests/ask.hbt` | UTF-8, LF | 테스트 셋: 버전을 묻고 답을 기다림, 두 번 묻고 두 번 답을 기다림, CAN 진단 요청과 응답 프레임. `board`에서 모두 통과, `mute`에서 답을 기다리는 창마다 실패 |
+| `duts/std_load.dut.toml`, `duts/std_load.sim.toml` | UTF-8, LF | FX-STD7: 역할 `main`(std `supply`) 하나의 프로필과, 전원이 켜지면 150 mA를 모는 모델(조건은 출력뿐) |
+| `tests/std_limit.hbt` | UTF-8, LF | FX-STD7: 테스트 셋: 1 A 제한에서 부하와 설정 전압(통과), 100 mA 제한에서 부하를 기대함(실패: 전류의 읽기 줄이 `0.1 A`), 100 mA 제한의 전압(값 없음, 그 읽기는 결과 모름이고 줄은 오류). std에는 `mode`가 없다 |
 
 ### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
 

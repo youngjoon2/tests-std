@@ -284,12 +284,14 @@ fn armed_names_a_level_its_field_and_a_word_that_is_known() {
 }
 
 /// The frozen std supply (0.3.0) declares nothing: its groups `protection` and `watchdog` are
-/// ordinary groups. The supply this build ships (`packs/std`, 0.6.0) is the frozen file with
-/// the five lines of the two declarations and nothing else changed, and it decodes, without a
-/// finding, to its hand-made type. Mutations caught: a declaration dropped or misspelt in the
-/// pack, another line of the pack changed with it, a protection read from a group's name.
+/// ordinary groups. The supply this build ships (`packs/std`) has the five lines of the two
+/// declarations (0.6.0), each right before its group's first table, and it decodes, without a
+/// finding, to its hand-made type, whose declarations are the two. Its other lines are the frozen
+/// file's but for the current limit of its twin (0.7.0): `std_limit` holds the whole file line by
+/// line. Mutations caught: a declaration dropped or misspelt in the pack, a protection read from
+/// a group's name.
 #[test]
-fn the_shipped_supply_declares_its_two_protecting_groups_and_changes_nothing_else() {
+fn the_shipped_supply_declares_its_two_protecting_groups() {
     let frozen = std_supply_v1();
     assert!(frozen.protections.is_empty());
     for group in ["protection", "watchdog"] {
@@ -305,13 +307,14 @@ fn the_shipped_supply_declares_its_two_protecting_groups_and_changes_nothing_els
         "armed = { reading = \"watchdog_state\", field = \"state\", word = \"armed\" }",
     ];
     let shipped = lines(TEXT_PRODUCT_SUPPLY);
-    let kept: Vec<&str> = shipped
-        .iter()
-        .copied()
-        .filter(|line| !added.contains(line))
-        .collect();
-    assert_eq!(kept, lines(TEXT_STD_SUPPLY));
-    assert_eq!(shipped.len(), lines(TEXT_STD_SUPPLY).len() + added.len());
+    for line in added {
+        assert_eq!(
+            shipped.iter().filter(|written| **written == line).count(),
+            1,
+            "{line}"
+        );
+        assert!(!lines(TEXT_STD_SUPPLY).contains(&line), "{line}");
+    }
     let at = |line: &str| {
         shipped
             .iter()
@@ -338,6 +341,7 @@ fn the_shipped_supply_declares_its_two_protecting_groups_and_changes_nothing_els
     assert_eq!(
         DeviceType {
             protections: Vec::new(),
+            twin: frozen.twin.clone(),
             ..product_supply_v1()
         },
         frozen
@@ -346,7 +350,7 @@ fn the_shipped_supply_declares_its_two_protecting_groups_and_changes_nothing_els
 
 /// The digest of the shipped supply file is the one `fixtures/s7/csv/std.digests` lists for it
 /// (the bytes are hashed against that file by `hbs_files`' `tests/product_check`). Mutation
-/// caught: a fixture digest left at the frozen file's.
+/// caught: a fixture digest left at the frozen file's, or at the file of 0.6.0.
 #[test]
 fn the_shipped_supply_digest_is_the_listed_one() {
     let listed = include_str!("../../../../fixtures/s7/csv/std.digests")
@@ -354,8 +358,10 @@ fn the_shipped_supply_digest_is_the_listed_one() {
         .find_map(|line| line.strip_prefix("file|packs/std/types/supply.type.toml|"))
         .and_then(Digest::new);
     assert_eq!(listed, Some(digest_product_supply()));
-    assert_ne!(
-        Some(digest_product_supply()),
-        Digest::new("sha256:7bab472fe7684813d5b2d46039ce1b77cc6c780e1f5214ad511666eb5528cc37")
-    );
+    for earlier in [
+        "sha256:7bab472fe7684813d5b2d46039ce1b77cc6c780e1f5214ad511666eb5528cc37",
+        "sha256:f22c9f8f1f5844062b4eabda6d46a987aece7c3cb489bb907b07903190152b08",
+    ] {
+        assert_ne!(Some(digest_product_supply()), Digest::new(earlier));
+    }
 }
