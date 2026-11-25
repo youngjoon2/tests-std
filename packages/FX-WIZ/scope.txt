@@ -1,0 +1,14 @@
+# FX-WIZ: the bench side's actions and the bench setup's order, wave 3 (FR judgment 96)
+base 3f841f50f2d1469571095dfed197c33d00e75d3e
+path crates/hbs_view_bench/**
+path crates/hbs_station/src/**
+path crates/hbs_station/tests/**
+path crates/hbstudio/src/assembly_bench.rs
+path crates/hbstudio/tests/hbstudio.rs
+path crates/hbstudio/tests/fx_wiz/**
+path crates/hbstudio/tests/stage4/**
+path fixtures/s9/**
+path docs/interfaces/hbs_view_bench.md
+path docs/interfaces/hbs_station.md
+path docs/spec/ux.md
+crate hbstudio
