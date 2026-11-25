@@ -848,6 +848,27 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 - **첨부 후보의 가린 필드(FR-UXB-32).** 첨부 후보를 지을 때(배경 작업) 조립은 가린 사본이 싣지 않는 키를 원본에서 읽는다: DUT 프로필은 `hbs_assist::profile_attachment::hidden_fields`, 벤치 파일은 장비마다 `bench_attachment::hidden_fields`. 대화 패널의 칩과 고르기 목록이 `가린 사본 · 가린 필드 · <키>, …`로 보인다(`hbs_view_conversation.md`). 읽지 못하면 그 후보의 가린 필드는 `None`이고 칩은 `가린 필드 · 알 수 없음`이다(`없음`으로 보이지 않는다).
 - 시험: `tests/fx_ui2`의 `a_new_request_over_unreviewed_proposals_is_told_first_and_goes_when_sent_again`, `src/assembly_assist.rs`의 `documents_with_one_file_name_get_distinct_copy_names`, `tests/stage6`의 `a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation`(조립이 내놓은 DUT 칩의 가린 필드).
 
+### 대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부 (꾸러미 FX-AI, 판정 96 물결 3; FR-UXB-24, FR-GAP-18)
+
+- **자리(FR-UXB-24).** 대화(`hbstudio.panel.conversation`)와 검토(`hbstudio.panel.review`)는 보조 영역의 패널이다(설계 16장 6.2, `ux.md` 1절). 오른쪽 영역에는 명령 패널(`hbstudio.panel.command`)이 남는다. 그래서 대화나 검토를 보는 동안 명령 도움말과 인자 폼이 보인다.
+  - 앞 판은 둘을 오른쪽에 등록했다. 둘 다 `Panel::formerly_in(Region::Right)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"). 저장된 배치가 그 패널을 오른쪽 영역의 활성 패널로 가리키면 오른쪽에 연다. 숨은 이주는 없다. 그 밖에는 보조 영역이다.
+  - 둘이 같은 영역에 있으면 탭이라 한 번에 하나만 보인다. [변경 검토 열기]는 보조 영역에서 대화를 검토로 바꾼다.
+- **첨부 후보(FR-GAP-18, UC-6.2 흐름 1).** [첨부]의 목록은 이 차례다.
+  1. 공유 선택(원문 보기와 단계 보기가 두는 `Navigator`의 선택)의 줄이 열린 테스트 파일의 step 안에 있으면 그 step 범위(`hbs_assist::step_attachment::step_at`, 배경 작업). 선택이 step 밖이면 없다.
+  2. 열린 문서(지금처럼).
+  3. 연 폴더 안에서 탭으로 열지 않은 파일. 목록은 탐색이 보이는 프로젝트 스냅샷의 파일 목록이다(`ProjectState::Ready`, 다시 찾는 중이면 앞 스냅샷). 첨부할 수 있는 종류(테스트, DUT 프로필, 시뮬레이션 모델, 팩 매니페스트, 타입 파일, 드라이버 기술 파일, 벤치)만이다. 벤치 파일은 장비를 나열하려고 목록을 지을 때 읽는다. 다른 파일은 고를 때 읽는다.
+  - 목록을 다시 지어도 고른 step 범위와 열지 않은 파일은 남는다. 선택이 옮겨 가도 칩이 말없이 사라지지 않는다.
+- **열지 않은 파일의 읽기.** 고르면 배경에서 `hbs_assist::unopened::read_unopened`로 읽고, 읽기가 끝나면 칩이 나온다. 한도는 탭이 여는 문서의 한도다. 넘으면 칩을 만들지 않고 대화에 `첨부하지 않음 · <이름> · <이유>` / `Not attached · <name> · <reason>`(이유는 `쓸 수 없음(입력 한도): 크기 <n>바이트, 한도 <m>바이트` 같은 것)를 남기고 알린다. 잘라서 붙이지 않는다. 다시 고르면 다시 읽는다.
+- **칩의 기준 판과 낡음.**
+  - 열린 문서 전체: 지금처럼 보낸 판, 보내기 전이면 지금 판이다. 낡지 않는다(보낼 때마다 지금 글을 보낸다).
+  - step 범위: 고른 때의 판이다. 문서의 판이 그와 다르거나 문서가 닫히면 `낡음`이다.
+  - 열지 않은 파일: 읽은 바이트의 다이제스트 `sha256:<16진 12자>…`다. 사본과 검토는 다이제스트 전체를 쓴다. 탭이 그 파일을 열었고 글이 같으면, 그때부터 그 문서의 첨부다(열린 문서 전체와 같다). 글이 다르면 `낡음`이다.
+- **보내기.** 낡은 첨부가 있으면 아무것도 보내지 않고 `<이름> · 낡음 · 다시 첨부하세요` / `<name> · Stale · attach it again`을 대화에 남긴다. step 범위의 사본 이름은 `<줄기>.lines-<a>-<b><.확장자>`이고 내용은 `hbs_assist.md`의 FX-AI 절이다. 열지 않은 파일의 사본은 읽은 바이트 그대로다. 사본은 지금처럼 작업공간 밖에 있다.
+- **검토.** step 범위의 사본은 회수할 때 step 자리로 되돌려 문서 전체의 검토가 된다(`StepAttachment::whole`).
+  - 열지 않은 파일의 조각은 그 파일을 탭이 같은 글로 열 때까지 수락할 수 없다: `쓸 수 없음(파일을 열어야 수락할 수 있음) · <이름>` / `Unavailable (open the file to accept) · <name>`. 수락은 열린 문서에 되돌릴 수 있는 편집 하나로 들어가야 하기 때문이다. [모두 수락]도 그런 파일이 있으면 아무것도 반영하지 않고 같은 글을 보인다.
+  - 탭이 같은 글로 열면 그 파일의 검토가 그 문서의 판으로 묶이고(`ReviewedDocument::measured_in`) 수락할 수 있다. 다른 글로 열리면 그 조각은 `낡음`이다.
+- 시험: `tests/fx_ai/place.rs`의 `the_conversation_and_the_review_open_in_the_auxiliary_region_beside_the_command_panel`, `a_layout_saved_with_the_conversation_on_the_right_opens_it_there`. `tests/fx_ai/attach.rs`의 `a_step_range_and_an_unopened_file_go_to_the_agent_as_copies`(대역 에이전트 `fixtures/s6/scenario/review.script`), `an_unopened_file_has_the_limits_of_an_open_document`.
+
 ## 7단계 · 두 언어의 화면 글 (S7-LANG2)
 
 조립이 그리거나 건네는 고정 글은 모두 영어와 한국어의 짝이고, 창의 언어로 고른다. 언어가 바뀌면 열린 창과 떠 있는 겹침 층(찾기 막대, 파일 찾기, 탭 띠의 툴팁, 설정 창의 단추)이 다시 열지 않아도 바뀐다(UI-14, ACC-7.5).

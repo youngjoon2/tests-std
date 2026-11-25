@@ -25,6 +25,8 @@
 #[cfg(not(feature = "fixtures"))]
 compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-features");
 
+mod fx_ai;
+
 mod finder;
 mod fixture;
 mod fx_res;

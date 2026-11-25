@@ -18,6 +18,17 @@
 
 창 없는 조립 시험은 [편집 전](../../fixtures/s6/scenario/before.hbt), [일괄 수락 뒤](../../fixtures/s6/scenario/eligible.hbt), [개별 확인 뒤](../../fixtures/s6/scenario/proposed.hbt)의 바이트, 사용자 실행 전 장비·실행 모델 상태, 시뮬레이션 뒤 기록과 사본 정리를 확인한다. 주 창과 설정 창에서의 언어 전환, 첨부·권한·취소의 초점, 대화 입력의 한국어 조합, 구조 폼으로 작성하고 저장·실행하는 흐름은 소유자 화면 확인 항목이다.
 
+### FX-AI · step 범위의 사본, 열지 않은 파일 (판정 96 물결 3, FR-GAP-18)
+
+UC-6.2 흐름 1의 「열린 `.hbt` 파일이나 step 범위」와 연 폴더 안의 열지 않은 파일을 붙인다. 두 경우 모두 에이전트는 작업공간 밖의 사본을 고치고 원본에 쓰지 않는다(1번).
+
+- **step 범위.** `step_attachment::step_at(문서, 줄)`은 그 줄을 담는 가장 안쪽의 `step` 블록이다. test 안의 step만이고, 그 밖의 줄(머리 줄, setup, teardown, step 사이의 줄)은 `None`이다. `StepRange`는 test의 제목, step의 제목(없으면 `None`), `step` 줄의 `LineId`, 첫 줄과 끝 줄(1부터), 바이트 범위다. 범위는 검토 단위와 같은 `hbs_script::review_blocks`의 것이다: 그 step에 붙은 위 주석, 그 줄들, 끝 줄의 줄 끝.
+- **사본.** `StepAttachment::new(원본, 범위, 파일 이름)`의 사본은 첫 줄 하나와 그 범위의 바이트 그대로다. 첫 줄은 스크립트 주석이고 에이전트에게 쓰는 글이라 영어다: `# hbstudio: lines <a>-<b> of <파일> (test <T>, step <S>), base <원본의 다이제스트>. The lines below this one take the place of those lines. Keep this line as it is.` 제목 없는 step은 `untitled step`이다. 첫 줄의 줄 끝은 step의 첫 줄을 따른다(CRLF 또는 LF). 사본의 이름은 `step_attachment::copy_name`의 `<줄기>.lines-<a>-<b><.확장자>`다.
+- **되돌려 놓기.** `StepAttachment::whole(제안)`은 사본의 제안을 문서 전체의 제안으로 바꾼다: 기준은 원본이고, 대상은 원본의 그 범위 자리에 사본의 첫 줄 아래 바이트를 넣은 것이다(`merge`). 그래서 검토는 지금처럼 문서 전체를 step 단위로 본다(조각과 반영). 범위가 줄 끝으로 끝났는데 사본의 마지막 줄에 줄 끝이 없으면 범위의 줄 끝으로 닫는다. 그래야 범위 다음 줄이 제 줄로 남는다. 첫 줄이 바뀐 사본은 거부한다: `사본의 step 범위 첫 줄이 바뀜` / `The first line of the step range copy changed`. 이 사본이 아닌 바이트의 제안은 `낡음`이다.
+- **열지 않은 파일.** `unopened::read_unopened(경로)`는 IO 계층(`hbs_files::read_limited_exact`)으로 `ATTACHMENT_LIMITS` 아래에서 읽는다. 그 한도는 탭이 여는 문서의 한도(`hbs_workspace::DOCUMENT_MAX_BYTES`, `LINE_MAX_BYTES`)와 같은 두 수다. 열린 문서가 아닌 첨부도 같은 한도를 받는다. 잘라서 읽지 않는다. 거부의 글은 셋이다: 한도를 넘으면 `쓸 수 없음(입력 한도): 크기 <n>바이트, 한도 <m>바이트`(줄이면 `<l>행 길이 …`), UTF-8이 아니면 `UTF-8이 아님: <n>바이트째`, 읽지 못하면 `파일을 읽지 못함 · <시스템의 글>`. 돌려주는 `UnopenedFile`은 글, 바이트의 다이제스트, 그 글로 만든 버퍼의 판이다. 이 판은 그 버퍼 밖에서 뜻이 없다. 조립은 첨부를 판이 아니라 바이트로 문서에 묶는다.
+- **판 바꾸기.** `ReviewedDocument::measured_in(판)`은 같은 기준 바이트의 같은 검토를 다른 버퍼의 판으로 잰 것이다. 열지 않은 파일의 검토를, 같은 바이트로 그 파일을 연 탭의 문서에 묶을 때 쓴다. 바이트가 같은지는 부르는 쪽이 본다.
+- 시험: `src/step_attachment/tests.rs`의 `the_step_of_a_selected_line_is_its_innermost_step_with_its_test_lines_and_bytes`, `the_copy_is_one_first_line_and_the_step_bytes_and_the_edit_goes_back_in_place`, `a_crlf_step_keeps_its_line_endings`, `the_copy_name_holds_the_lines`. 읽기와 한도, 대역 에이전트에 가는 사본은 `hbstudio`의 `tests/fx_ai`가 본다.
+
 ## 강제 종료 뒤 남는 대화 사본
 
 정상 종료에서는 상대 프로세스 회수를 확인한 뒤 그 대화의 작업 사본과 지식 스냅샷을 지운다. 앱의 강제 종료 또는 프로세스 회수 미확인 시 Local AppData 아래 hbstudio/conversations/session-*에 붙인 파일과 스냅샷이 남을 수 있다. 다음 시작에서 이 폴더를 자동 정리하지 않는다. 에이전트 로그인의 전용 홈은 대화 폴더와 수명이 다르다.

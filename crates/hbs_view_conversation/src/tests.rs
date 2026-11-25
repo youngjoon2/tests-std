@@ -635,6 +635,9 @@ fn a_redacted_chip_names_its_hidden_fields() {
         selected: true,
         revision: None,
         hidden,
+        step: None,
+        unopened: None,
+        stale: false,
     };
     let keys: Arc<[SharedString]> = Arc::from(["role".into(), "identify".into()]);
     assert_eq!(
@@ -659,6 +662,131 @@ fn a_redacted_chip_names_its_hidden_fields() {
         })
     });
     assert!(drawn(&mut cx, "가린 필드 · role, identify"));
+}
+
+/// FR-GAP-18 (UC-6.2 flow 1, package FX-AI): a step range chip names its file, its test, its
+/// step and its lines and its base revision; an unopened file's chip says it is read from disk
+/// and where; a chip whose source changed shows `낡음` with its icon. The picker's list says
+/// the same. Catches a step range drawn as `파일 전체`, a chip without its lines or its base,
+/// an unopened file drawn as an open one, and a stale chip drawn as current.
+#[test]
+fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
+    let (_app, _model, panel, mut cx) = ready_panel();
+    let step = AttachmentChoice {
+        id: hbs_assist::AttachmentId(1),
+        name: "example.hbt".into(),
+        redacted: false,
+        selected: true,
+        revision: Some("7".into()),
+        hidden: Some(Arc::from([])),
+        step: Some(StepLabel {
+            test: "Review".into(),
+            step: Some("Delay".into()),
+            first: 4,
+            last: 5,
+        }),
+        unopened: None,
+        stale: false,
+    };
+    let unopened = AttachmentChoice {
+        id: hbs_assist::AttachmentId(2),
+        name: "other.hbt".into(),
+        step: None,
+        unopened: Some("tests".into()),
+        revision: Some("sha256:0123456789ab…".into()),
+        selected: false,
+        ..step.clone()
+    };
+    for (lang, range, file) in [
+        (
+            hbs_ui::UiLanguage::Korean,
+            "step 범위 · test Review · step Delay · 줄 4–5",
+            "열지 않은 파일 · tests",
+        ),
+        (
+            hbs_ui::UiLanguage::English,
+            "Step range · test Review · step Delay · lines 4–5",
+            "Unopened file · tests",
+        ),
+    ] {
+        assert_eq!(step.step_text(lang).as_deref(), Some(range));
+        assert_eq!(unopened.unopened_text(lang).as_deref(), Some(file));
+        assert_eq!(unopened.step_text(lang), None);
+        assert_eq!(step.unopened_text(lang), None);
+    }
+    let untitled = AttachmentChoice {
+        step: Some(StepLabel {
+            test: "Review".into(),
+            step: None,
+            first: 9,
+            last: 9,
+        }),
+        ..step.clone()
+    };
+    assert_eq!(
+        untitled.step_text(hbs_ui::UiLanguage::Korean).as_deref(),
+        Some("step 범위 · test Review · step (제목 없음) · 줄 9")
+    );
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.attachment_labels(vec![step.clone(), unopened.clone()], cx)
+        })
+    });
+    assert!(drawn(
+        &mut cx,
+        "step 범위 · test Review · step Delay · 줄 4–5"
+    ));
+    assert!(drawn(&mut cx, "기준 판 7"));
+    assert!(drawn(&mut cx, "열지 않은 파일 · tests"));
+    assert!(drawn(&mut cx, "기준 판 sha256:0123456789ab…"));
+    assert!(
+        cx.debug_bounds(status_selector(hbs_ui::icons::Icon::Refresh, "낡음"))
+            .is_none()
+    );
+    let stale = AttachmentChoice {
+        stale: true,
+        ..step.clone()
+    };
+    cx.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(vec![stale.clone()], cx)));
+    assert!(drawn(
+        &mut cx,
+        "step 범위 · test Review · step Delay · 줄 4–5"
+    ));
+    assert!(
+        cx.debug_bounds(status_selector(hbs_ui::icons::Icon::Refresh, "낡음"))
+            .is_some()
+    );
+    // The list of the picker says the same of each row.
+    cx.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.attachment_choices(Arc::from([stale, unopened]), w, cx)
+        })
+    });
+    cx.run_until_parked();
+    let details = cx.update(|_, cx| {
+        let p = panel.read(cx);
+        let picker = p.attachment_picker.as_ref().unwrap().picker.read(cx);
+        picker
+            .items()
+            .iter()
+            .map(|item| item.detail.as_ref().map(|d| d.to_string()))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        details,
+        [
+            Some(
+                "첨부됨 · 선택하여 제거 · step 범위 · test Review · step Delay · 줄 4–5 · 낡음"
+                    .to_owned()
+            ),
+            Some("열지 않은 파일 · tests".to_owned()),
+        ]
+    );
+}
+
+/// The kit's status selector of a state line with `icon` and `words`.
+fn status_selector(icon: hbs_ui::icons::Icon, words: &str) -> &'static str {
+    Box::leak(format!("status:{}:{words}", icon.file_name()).into_boxed_str())
 }
 
 /// The index of the first history row of `panel` that `matches`.

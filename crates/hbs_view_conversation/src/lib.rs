@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 mod chips;
 mod config;
-pub use chips::AttachmentChoice;
+pub use chips::{AttachmentChoice, StepLabel};
 pub const CONTEXT: &str = "HbsConversation";
 actions!(hbs_conversation, [AllowOnce, RejectOnce]);
 pub fn install_keymap(cx: &mut App) {
@@ -1007,21 +1007,45 @@ impl Render for ConversationPanel {
                 }
                 let chips = self.chips.clone();
                 if !chips.is_empty() {
+                    let painted = self.painted.clone();
                     ui = ui.child(
                         uniform_list("attached-copies", chips.len(), move |range, _, _| {
                             range
                                 .map(|i| {
                                     let c = &chips[i];
-                                    let scope = if c.redacted {
-                                        language.label("Redacted copy", "가린 사본")
-                                    } else {
-                                        language.label("Whole file", "파일 전체")
+                                    // What the copy holds (FR-GAP-18): a step range with its
+                                    // test, step and lines, a redacted copy or the whole file.
+                                    let scope = match c.step_text(language) {
+                                        Some(step) => step,
+                                        None if c.redacted => {
+                                            language.label("Redacted copy", "가린 사본").to_owned()
+                                        }
+                                        None => {
+                                            language.label("Whole file", "파일 전체").to_owned()
+                                        }
                                     };
-                                    let mut row = div().child(c.name.clone()).child(scope);
+                                    let mut row = div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(hbs_ui::painted_text(c.name.clone()))
+                                        .child(hbs_ui::painted_text(scope));
+                                    if let Some(unopened) = c.unopened_text(language) {
+                                        row = row.child(hbs_ui::painted_text(unopened));
+                                    }
                                     if let Some(rev) = &c.revision {
-                                        row = row.child(format!(
+                                        row = row.child(hbs_ui::painted_text(format!(
                                             "{} {rev}",
                                             language.label("Base revision", "기준 판")
+                                        )));
+                                    }
+                                    // The source changed since it was taken (FR-GAP-18).
+                                    if c.stale {
+                                        row = row.child(state_line(
+                                            &painted,
+                                            word(language, hbs_assist::StatusWord::Stale),
+                                            hbs_ui::icons::Icon::Refresh,
+                                            &style,
                                         ));
                                     }
                                     // What the copy hides, by name (FR-UXB-32).

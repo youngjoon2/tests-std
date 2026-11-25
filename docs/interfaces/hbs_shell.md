@@ -222,6 +222,24 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 `NoUsableDisplay` 오류이며 화면 밖의 창을 열지 않는다. GPUI가 알려준 display bounds를
 사용하며 실제 창의 스냅·작업 표시줄과 최대화 여백은 사용자 확인 대상이다.
 
+### 옛 자리에 등록된 패널 (꾸러미 FX-AI, 판정 96 물결 3, FR-UXB-24)
+
+등록하는 쪽이 패널의 영역을 바꾸면, 앞 판이 저장한 배치는 그 패널을 옛 영역의 활성 패널로
+가리킬 수 있다. 위의 규칙대로면 그 영역은 `패널 없음`이 되고 패널은 말없이 새 자리로 간다.
+그래서 등록에 옛 영역을 적는다.
+
+- `Panel::formerly_in(region)`은 이 패널을 앞 판이 `region`에 등록했다고 적는다.
+- `Shell::new`는 패널마다 자리를 한 번 정한다. 시작하는 배치 상태(`PreparedLayout::state`)가
+  그 패널을 옛 영역의 `active_panel`로 가리키고 제 영역의 `active_panel`로는 가리키지 않으면,
+  패널은 그 실행 동안 옛 영역에 놓인다. 저장된 배치가 보이던 대로 연다. 숨은 이주는 없다.
+- 그 밖에는 제 영역에 놓인다: 처음 띄울 때(저장된 배치 없음), 거부된 배치(기본 배치),
+  다른 패널을 가리키는 배치, 옛 영역이 아닌 영역에서 가리키는 배치(그 영역은 위 규칙대로
+  `패널 없음`).
+- 한 영역 안의 차례는 등록 차례다. 자리를 정한 뒤에 패널을 옮기는 API는 여전히 없다.
+  배치 상태 값과 그 글의 형식(48.11)은 그대로다.
+- 시험: `src/shell_tests.rs`의 `a_panel_opens_where_the_saved_layout_shows_it_in_its_former_region`.
+  조립의 쓰임은 `hbstudio.md`의 "대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부"에 있다.
+
 ## 접점 4.4의 보장과 대조
 
 | 4.4의 줄 | 이 표면 |
