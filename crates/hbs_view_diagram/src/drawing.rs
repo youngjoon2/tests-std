@@ -1,7 +1,7 @@
 use crate::{MarkKind, MarkRecord, PlanInterval, TIMELINE};
 use gpui::{AnyElement, Bounds, canvas, div, fill, point, prelude::*, px, size};
 use hbs_plan::Lane;
-use hbs_ui::{UiStyle, theme::Token};
+use hbs_ui::{UiStyle, lane::TRACK, theme::Token};
 
 pub(crate) fn interval_text(lang: hbs_ui::UiLanguage, span: PlanInterval) -> String {
     let mut label = hbs_workspace::plan_interval_text_in(
@@ -69,9 +69,38 @@ pub(crate) fn mark_label(
     label
 }
 
+/// The width of the timeline's track, in rem: one width for every row, so the places of the
+/// rows' marks on the one axis compare (FX-LANE).
+pub(crate) const TRACK_REM: f32 = 12.;
+
+/// The words of the timeline's axis: the position `계획`, the clock `상대`, the scale and the span
+/// from the anchor, and the hatched lead when the axis has one (FX-LANE).
+pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) -> String {
+    let length = |value| hbs_workspace::plan_length_text_in(value, crate::model_language(lang));
+    let mut caption = hbs_ui::ui_format!(
+        lang,
+        "{} · {} · {} · Anchor ━ {}",
+        "{} · {} · {} · 기준 ━ {}",
+        crate::PLAN_POSITION.label_with(lang.labels()),
+        lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean),
+        axis.scale().label(lang),
+        length(hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())))
+    );
+    if axis.has_lead() {
+        caption.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · Hatched: command to response, {}",
+            " · 빗금: 지령부터 응답까지, {}",
+            length(hbs_plan::Length::Unknown(hbs_plan::LengthUnknown::Action))
+        ));
+    }
+    caption
+}
+
 pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> AnyElement {
     let kind = mark.kind;
     let lane = mark.lane_span;
+    let shape = mark.shape;
     let glyph = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -90,36 +119,66 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
             };
             let unit = style.metrics.space().max(1.);
             let middle = height / 2.;
-            match kind {
-                MarkKind::ActionTick => rect(unit, middle - unit, 1., 2. * unit),
-                MarkKind::WaitGap => {
-                    rect(unit, middle - unit / 2., 1., unit);
-                    rect(width - unit, middle - unit / 2., 1., unit);
+            // The pixel of a place of the snapshot's shape: a share of the track, no length is
+            // computed here.
+            let at = |place: u16| (width * f32::from(place) / f32::from(TRACK)).min(width - 1.);
+            let mut dashes = |from: f32, to: f32, top: f32| {
+                let mut x = from;
+                while x + unit <= to {
+                    rect(x, top, unit, 1.);
+                    x += 2. * unit;
                 }
-                MarkKind::WindowBar => rect(unit, middle - unit / 2., width - 2. * unit, unit),
-                MarkKind::Delay => {
-                    let mut at = unit;
-                    while at + unit < width {
-                        rect(at, middle, unit, 1.);
-                        at += 2. * unit;
+            };
+            match (kind, shape) {
+                (MarkKind::ActionTick, _) => rect(unit, middle - unit, 1., 2. * unit),
+                (MarkKind::WaitGap, Some(s)) => {
+                    rect(at(s.start), middle - unit / 2., 1., unit);
+                    rect(at(s.end), middle - unit / 2., 1., unit);
+                }
+                (MarkKind::WindowBar, Some(s)) => {
+                    if s.lead {
+                        // The sending to the reply: a length nobody knows, hatched.
+                        dashes(at(s.start), at(s.origin), middle - unit / 2.);
+                        dashes(at(s.start), at(s.origin), middle + unit / 2.);
+                    } else {
+                        dashes(at(s.origin), at(s.start), middle);
                     }
+                    let from = at(if s.lead { s.origin } else { s.start });
+                    rect(from, middle - unit / 2., (at(s.end) - from).max(1.), unit);
+                    rect(at(s.start), middle - unit, 1., 2. * unit);
                 }
-                MarkKind::AlwaysBand => rect(unit, middle - unit, width - 2. * unit, 2. * unit),
-                MarkKind::NeverHatch => {
-                    let mut at = unit;
-                    while at + unit < width {
+                (MarkKind::Delay, Some(s)) => {
+                    let mut dots = dashes;
+                    dots(at(s.origin), at(s.start), middle);
+                    rect(at(s.start), middle - unit, 1., 2. * unit);
+                }
+                (MarkKind::AlwaysBand, Some(s)) => {
+                    let from = at(if s.lead { s.origin } else { s.start });
+                    rect(from, middle - unit, (at(s.end) - from).max(1.), 2. * unit);
+                }
+                // A `watch` of a test's head: it stands through the whole test.
+                (MarkKind::AlwaysBand, None) => {
+                    rect(unit, middle - unit, width - 2. * unit, 2. * unit)
+                }
+                (MarkKind::NeverHatch, shape) => {
+                    let (from, to) = shape.map_or((unit, width - unit), |s| {
+                        (at(if s.lead { s.origin } else { s.start }), at(s.end))
+                    });
+                    let mut at = from;
+                    while at + unit < to {
                         for d in 0..(unit as usize) {
                             rect(at + d as f32, middle + unit / 2. - d as f32, 1., 1.);
                         }
                         at += 2. * unit;
                     }
                 }
-                MarkKind::HoldMark => {
-                    rect(unit, middle - 1., width - 2. * unit, 1.);
-                    rect(unit, middle - unit, 1., unit);
-                    rect(width - unit, middle - unit, 1., unit);
+                (MarkKind::HoldMark, Some(s)) => {
+                    let (from, to) = (at(s.start), at(s.end));
+                    rect(from, middle - 1., (to - from).max(1.), 1.);
+                    rect(from, middle - unit, 1., unit);
+                    rect(to, middle - unit, 1., unit);
                 }
-                MarkKind::ResourceLane => {
+                (MarkKind::ResourceLane, _) => {
                     let Some(lane) = lane else {
                         return;
                     };
@@ -128,10 +187,13 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
                     let end = width * lane.1 as f32 / denom;
                     rect(left, middle, (end - left).max(1.), 2.);
                 }
+                // A length the plan does not know: no length is drawn; the label says `모름`.
+                (MarkKind::WaitGap | MarkKind::WindowBar | MarkKind::Delay, None)
+                | (MarkKind::HoldMark, None) => {}
             }
         },
     )
-    .w(px(style.metrics.space() * 16.))
+    .w(px(style.metrics.rem_pixels(TRACK_REM)))
     .h_full()
     .flex_shrink_0();
     div()
@@ -142,4 +204,35 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
         .child(glyph)
         .child(hbs_ui::painted_text(mark.label.clone()))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::axis_caption;
+    use hbs_ui::{UiLanguage, lane::Axis};
+
+    /// The axis words in both languages: a proportional axis without a lead, and a logarithmic
+    /// one with the hatched lead of an action's own time. Catches a caption in one language,
+    /// a scale word that does not follow the axis, and a lead left unnamed.
+    #[test]
+    fn the_axis_words_name_the_scale_the_span_and_the_lead_in_both_languages() {
+        let plain = Axis::new([200_000_000, 1_000_000_000], false);
+        let wide = Axis::new([1_000_000, 10_000_000_000], true);
+        assert_eq!(
+            axis_caption(UiLanguage::Korean, &plain),
+            "계획 · 상대 · 비례 축 · 기준 ━ 1 s"
+        );
+        assert_eq!(
+            axis_caption(UiLanguage::English, &plain),
+            "Plan · Relative · Proportional axis · Anchor ━ 1 s"
+        );
+        assert_eq!(
+            axis_caption(UiLanguage::Korean, &wide),
+            "계획 · 상대 · 로그 축 · 기준 ━ 10 s · 빗금: 지령부터 응답까지, 모름(장비 동작)"
+        );
+        assert_eq!(
+            axis_caption(UiLanguage::English, &wide),
+            "Plan · Relative · Logarithmic axis · Anchor ━ 10 s · Hatched: command to response, Unknown (device action)"
+        );
+    }
 }

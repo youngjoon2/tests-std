@@ -66,7 +66,7 @@ fn both_directions_preserve_bytes_save_and_one_undo(cx: &mut TestAppContext) {
 
 /// The hand projection of `test Sweep`: the step `Check` (line 5) in the `repeat 2` of line 2,
 /// after its `wait 1 s` (line 3), and `after` (the line index of a wait) after the loop.
-fn sweep(lines: &[hbs_text::Line], after: usize) -> hbs_plan::Projection {
+pub(super) fn sweep(lines: &[hbs_text::Line], after: usize) -> hbs_plan::Projection {
     use hbs_plan::{Count, ProjectedKind};
     let mut step = wait(&lines[4], 0);
     step.kind = ProjectedKind::Step {
@@ -142,21 +142,24 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
             .debug_bounds("status:info.svg:들여쓰기만 바뀜: 7줄, 8줄")
             .is_some()
     );
+    // The analysis of the moved text keeps the report (FX-LANE): it belongs to that text, and
+    // its lines stay reachable until the next edit (the undo below).
     harness.draw();
     let analyzed = harness.frame(|view, cx| view.frame(cx));
     assert_eq!(analyzed.key.map(|key| key.revision), Some(moved.revision));
-    assert!(analyzed.reparented.is_empty() && analyzed.reindented.is_empty());
+    assert_eq!(analyzed.reparented.as_ref(), &[lines[3].id]);
+    assert_eq!(analyzed.reindented.as_ref(), &[lines[4].id, lines[5].id]);
     assert!(
         harness
             .cx
             .debug_bounds("status:triangle-alert.svg:소속 바뀜: 4줄")
-            .is_none()
+            .is_some()
     );
     assert!(
         harness
             .cx
             .debug_bounds("status:info.svg:들여쓰기만 바뀜: 7줄, 8줄")
-            .is_none()
+            .is_some()
     );
     let documents = harness.services.documents.clone();
     let id = harness.id;
