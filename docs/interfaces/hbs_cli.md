@@ -2055,7 +2055,8 @@ probe는 지정한 벤치의 장비에 대해 선언된 열기 효과를 보이�
 
 - FX-FMT의 시험 팩 `fixtures/s9/register/pack/`(상대의 `[sim]`을 더했다)과 새 제품 템플릿 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, 지어낸 레지스터 지도, 16비트 부호 없는 0.01 V·0.001 A)가 실제 제품 드라이버와 독립 시뮬레이터에 대어 모든 능력 `자기 시뮬레이션과 일치`로 통과한다. 실장비 검증이 아니다.
 - 틀린 답을 넣은 템플릿 사본은 `failed`이고 실패 줄이 원인과 송수신 원문을 말한다: 예외 답(`the device refused the call (outcome rejected)`), 틀린 레지스터 값(`independent twin differs`), 길이가 다른 답(`reply does not match the whole declared template`). 트랜잭션 번호의 어긋남은 상대가 이름 붙인다(`hbs_link.md`).
-- 시험: `tests/fx_conf`. pack test는 `hbs.exe pack test`가 부르는 함수(`hbs_cli::pack_test`)를 시험의 사례 폴더 아래 PC 저장 뿌리로 부르며, 드라이버(`hbs-driver-std.exe`)와 시뮬레이터(`hbs-sim.exe`)는 실제 프로세스다. 실행 파일 `hbs.exe` 자체로 끝까지 돌리면 이 PC의 실제 PC 저장소에 결과를 쓰므로 시험은 그렇게 하지 않는다. 템플릿의 파일·팩 digest 손 기준은 `fixtures/s9/conformance/template.digests`다.
+- 시험: `tests/fx_conf`. pack test는 `hbs.exe pack test`가 부르는 함수(`hbs_cli::pack_test`)를 시험의 사례 폴더 아래 PC 저장 뿌리로 부르며, 드라이버(`hbs-driver-std.exe`)와 시뮬레이터(`hbs-sim.exe`)는 실제 프로세스다. 실행 파일 `hbs.exe` 자체로 끝까지 돌리면 이 PC의 실제 PC 저장소에 결과를 쓰므로 시험은 그렇게 하지 않는다. 템플릿은 실리는 템플릿 모음의 여덟째이며, 파일·팩 digest 손 기준은 `fixtures/s4/transport/templates.digests` 판 3이고 `tests/conformance_data`가 다른 일곱과 함께 본다(FX-CONF 수정 회차 1).
+- 통과 실행은 Modbus TCP의 잘못된 답 둘(`hbs_link.md`)이 돌았다는 노트를 남긴다: `Modbus TCP answer to another transaction: …` / `Modbus TCP 다른 트랜잭션의 답: …`, `Modbus TCP exception reply: …` / `Modbus TCP 예외 답: …`. 통과 시험이 두 노트를 본다.
 
 ### 22.7 b2 검증과 다음 행
 

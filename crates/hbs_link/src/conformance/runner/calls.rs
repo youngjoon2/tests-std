@@ -454,70 +454,98 @@ impl Run<'_> {
             faults.extend(["another_transaction", "exception"]);
         }
         for fault in faults {
-            let args = self.parameters(&reading.params, &[])?;
-            let start = self.driver.writes.len();
-            let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
-            self.driver.until_write(&mut pending, start)?;
-            let wrong = if matches!(fault, "cancel" | "no_reply") {
-                None
-            } else {
-                let held = self
-                    .driver
-                    .held
-                    .pop()
-                    .ok_or("byte peer has no reading reply to corrupt")?;
-                let bytes = wrong_answer(fault, held, &self.request.descriptor.framing)?;
-                self.driver.input(bytes.clone())?;
-                Some(bytes)
-            };
-            if fault == "cancel" {
-                let call = self.last_call.clone().ok_or("pending call serial absent")?;
-                self.driver
-                    .notify(Method::DeviceCancel, &device::Cancel { call })?;
-            }
-            let reply = self.driver.wait(&mut pending, false)?;
-            if self.driver.writes.len() != start + 1 {
-                return Err(format!("{fault} resent the byte request"));
-            }
-            if fault == "exception" {
-                let answer: device::Invoked = observe::result(&reply)?;
-                if answer.outcome != Known::Known(device::Outcome::Rejected) {
-                    return Err(format!(
-                        "a Modbus TCP exception reply is not the device's refusal: {}",
-                        reply.raw()
-                    ));
-                }
-                // The refusal keeps the association: the next exchange reads its own answer.
-                self.invoke(CallKind::Reading, &reading.name, &[], 0)?;
-                self.compare_twin()?;
-            } else {
-                if observe::error(&reply)? != device::ErrorKind::OutcomeUnknown {
-                    return Err(format!(
-                        "{fault} did not preserve unknown outcome: {}",
-                        reply.raw()
-                    ));
-                }
-                if let Some(bytes) = wrong
-                    && !reply.raw().contains(&frame::hex(&bytes))
-                {
-                    return Err(format!("{fault} response lost its raw bytes"));
-                }
-            }
-            if fault == "another_transaction" {
-                // The lost association refuses the next normal exchange without a write.
-                let writes = self.driver.writes.len();
-                let mut next = self.begin_invoke(&reading.name, &args, 0)?;
-                let refused = self.driver.wait(&mut next, true)?;
-                if observe::error(&refused).is_err() || self.driver.writes.len() != writes {
-                    return Err(format!(
-                        "an exchange after the answer to another transaction was not refused \
-                         before its write: {}",
-                        refused.raw()
-                    ));
-                }
-            }
+            self.fault(&reading, fault)?;
             self.close_driver()?;
             self.open()?;
+        }
+        Ok(())
+    }
+
+    /// One wrong case of a blocked byte exchange of `reading` on an opened device: the request
+    /// is written once, its held answer is corrupted, cancelled or withheld, and the driver's
+    /// answer is judged. The caller closes and reopens the device after it.
+    pub(super) fn fault(
+        &mut self,
+        reading: &super::super::Reading,
+        fault: &str,
+    ) -> Result<(), String> {
+        let args = self.parameters(&reading.params, &[])?;
+        let start = self.driver.writes.len();
+        let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
+        self.driver.until_write(&mut pending, start)?;
+        let wrong = if matches!(fault, "cancel" | "no_reply") {
+            None
+        } else {
+            let held = self
+                .driver
+                .held
+                .pop()
+                .ok_or("byte peer has no reading reply to corrupt")?;
+            let bytes = wrong_answer(fault, held, &self.request.descriptor.framing)?;
+            self.driver.input(bytes.clone())?;
+            Some(bytes)
+        };
+        if fault == "cancel" {
+            let call = self.last_call.clone().ok_or("pending call serial absent")?;
+            self.driver
+                .notify(Method::DeviceCancel, &device::Cancel { call })?;
+        }
+        let reply = self.driver.wait(&mut pending, false)?;
+        if self.driver.writes.len() != start + 1 {
+            return Err(format!("{fault} resent the byte request"));
+        }
+        if fault == "exception" {
+            let refused = observe::result::<device::Invoked>(&reply)
+                .is_ok_and(|answer| answer.outcome == Known::Known(device::Outcome::Rejected));
+            if !refused {
+                return Err(format!(
+                    "a Modbus TCP exception reply is not the device's refusal (outcome \
+                     rejected): {}",
+                    reply.raw()
+                ));
+            }
+            // The refusal keeps the association: the next exchange reads its own answer.
+            self.invoke(CallKind::Reading, &reading.name, &[], 0)
+                .and_then(|()| self.compare_twin())
+                .map_err(|error| {
+                    format!(
+                        "the exchange after a Modbus TCP exception reply did not read its own \
+                         answer: {error}"
+                    )
+                })?;
+            self.note(crate::text::language().label(
+                "Modbus TCP exception reply: the device's refusal (outcome rejected); the next exchange read its own answer",
+                "Modbus TCP 예외 답: 장비의 거부(outcome rejected)이고 다음 교환은 자기 답을 읽었다",
+            ));
+            return Ok(());
+        }
+        if observe::error(&reply)? != device::ErrorKind::OutcomeUnknown {
+            return Err(format!(
+                "{fault} did not preserve unknown outcome: {}",
+                reply.raw()
+            ));
+        }
+        if let Some(bytes) = wrong
+            && !reply.raw().contains(&frame::hex(&bytes))
+        {
+            return Err(format!("{fault} response lost its raw bytes"));
+        }
+        if fault == "another_transaction" {
+            // The lost association refuses the next normal exchange without a write.
+            let writes = self.driver.writes.len();
+            let mut next = self.begin_invoke(&reading.name, &args, 0)?;
+            let refused = self.driver.wait(&mut next, true)?;
+            if observe::error(&refused).is_err() || self.driver.writes.len() != writes {
+                return Err(format!(
+                    "an exchange after the answer to another transaction was not refused \
+                     before its write: {}",
+                    refused.raw()
+                ));
+            }
+            self.note(crate::text::language().label(
+                "Modbus TCP answer to another transaction: outcome_unknown with its raw bytes; the next exchange was refused before its write",
+                "Modbus TCP 다른 트랜잭션의 답: 원문과 함께 outcome_unknown이고 다음 교환은 쓰기 전에 거부됐다",
+            ));
         }
         Ok(())
     }

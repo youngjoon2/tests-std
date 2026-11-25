@@ -340,3 +340,150 @@ fn driver_clock_is_checked_before_an_independent_value_can_be_compared() {
     run.driver.cleanup().unwrap();
     run.twin.as_mut().unwrap().cleanup().unwrap();
 }
+
+// FX-CONF F1: the two Modbus TCP wrong answers of the runner against replayed drivers that
+// keep and that break the rules of contract 35, 32.5.1 (fixtures/s9/conformance/tcp-*).
+const TCP_TWIN: &str = include_str!("../../../../fixtures/s9/conformance/tcp-twin.transcript");
+const TCP_ANOTHER: &str =
+    include_str!("../../../../fixtures/s9/conformance/tcp-another.transcript");
+const TCP_ANOTHER_KEPT: &str =
+    include_str!("../../../../fixtures/s9/conformance/tcp-another-kept.transcript");
+const TCP_EXCEPTION: &str =
+    include_str!("../../../../fixtures/s9/conformance/tcp-exception.transcript");
+const TCP_EXCEPTION_UNKNOWN: &str =
+    include_str!("../../../../fixtures/s9/conformance/tcp-exception-unknown.transcript");
+const TCP_EXCEPTION_LOST: &str =
+    include_str!("../../../../fixtures/s9/conformance/tcp-exception-lost.transcript");
+
+/// The relay request over Modbus TCP: the byte peer's one [sim] rule answers the state query
+/// `01 00 00 00 01` with `01 01 00`.
+fn tcp_request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
+    use hbs_bench::{
+        descriptor::{FramingKind, SimRule},
+        template::{TemplateContext, parse_template},
+    };
+    let mut request = request(folder, driver, twin);
+    let range = request.descriptor.range;
+    let template = |text: &str, context| {
+        parse_template(text, range, context, &UnitTable::product())
+            .value
+            .unwrap()
+    };
+    request.descriptor.framing.kind = FramingKind::ModbusTcp;
+    request.descriptor.framing.terminator = None;
+    request.descriptor.sim.as_mut().unwrap().rules = vec![SimRule {
+        request: template("01 00 00 00 01", TemplateContext::SimRequest),
+        set: Vec::new(),
+        captures: Vec::new(),
+        reply: Some(template("01 01 00", TemplateContext::SimReply)),
+        reply_cases: None,
+        map: Vec::new(),
+    }];
+    request
+}
+
+/// One wrong answer of the runner on a freshly opened Modbus TCP device of `driver`, in the
+/// case folder's subfolder `label` (each replay peer writes its own journal): the verdict, the
+/// notes and the bytes the runner put into the driver's tunnel.
+fn tcp_fault(
+    label: &str,
+    driver: &str,
+    fault: &str,
+) -> (Result<(), String>, Vec<String>, Vec<Vec<u8>>) {
+    let folder = std::env::current_dir().unwrap().join(label);
+    fs::create_dir_all(&folder).unwrap();
+    let request = tcp_request(&folder, driver, TCP_TWIN);
+    let kind = &request.declarations.types[0];
+    let mut run = Run::new(&request, &request.vectors[0], kind, 0).unwrap();
+    run.handshake(1).unwrap();
+    run.open().unwrap();
+    let reads = run.driver.reads.len();
+    let verdict = run.fault(&kind.readings[0], fault);
+    let notes = run.notes.iter().map(|note| note.text.clone()).collect();
+    let input = run.driver.reads[reads..].to_vec();
+    run.driver.cleanup().unwrap();
+    run.twin.as_mut().unwrap().cleanup().unwrap();
+    (verdict, notes, input)
+}
+
+fn hex(wire: &str) -> Vec<u8> {
+    super::super::peer_frame::unhex(wire).unwrap()
+}
+
+#[test]
+fn the_answer_to_another_transaction_must_lose_the_association() {
+    // Mutation: the runner leaves the case out or takes it as passed, does not renumber the
+    // held answer, or lets a driver that keeps the association after it pass.
+    if supervised(
+        "conformance::runner::tests::the_answer_to_another_transaction_must_lose_the_association",
+    ) {
+        return;
+    }
+    let (verdict, notes, input) = tcp_fault("lost", TCP_ANOTHER, "another_transaction");
+    assert_eq!(verdict, Ok(()));
+    assert_eq!(input, [hex("00 02 00 00 00 04 01 01 01 00")]);
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.starts_with("Modbus TCP answer to another transaction")),
+        "{notes:?}"
+    );
+    let (verdict, notes, _) = tcp_fault("kept", TCP_ANOTHER_KEPT, "another_transaction");
+    let kept = verdict.unwrap_err();
+    // The failure carries the wrong driver's whole answer: its last scripted reply line.
+    let answer = TCP_ANOTHER_KEPT
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("< "))
+        .unwrap();
+    assert!(
+        kept.contains(
+            "an exchange after the answer to another transaction was not refused before its write"
+        ) && kept.contains(answer),
+        "{kept}"
+    );
+    assert!(!notes.iter().any(|note| note.starts_with("Modbus TCP")));
+}
+
+#[test]
+fn an_exception_reply_must_be_the_devices_refusal_and_keep_the_association() {
+    // Mutation: the runner leaves the case out or takes it as passed, builds another
+    // exception, or lets a driver pass that answers the exception with outcome_unknown or
+    // loses the association after it.
+    if supervised(
+        "conformance::runner::tests::an_exception_reply_must_be_the_devices_refusal_and_keep_the_association",
+    ) {
+        return;
+    }
+    let (verdict, notes, input) = tcp_fault("kept", TCP_EXCEPTION, "exception");
+    assert_eq!(verdict, Ok(()));
+    assert_eq!(
+        input,
+        [
+            hex("00 01 00 00 00 03 01 81 04"),
+            hex("00 02 00 00 00 04 01 01 01 00")
+        ]
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.starts_with("Modbus TCP exception reply")),
+        "{notes:?}"
+    );
+    let (verdict, _, _) = tcp_fault("unknown", TCP_EXCEPTION_UNKNOWN, "exception");
+    let unknown = verdict.unwrap_err();
+    assert!(
+        unknown.contains("a Modbus TCP exception reply is not the device's refusal")
+            && unknown.contains("outcome_unknown"),
+        "{unknown}"
+    );
+    let (verdict, notes, _) = tcp_fault("lost", TCP_EXCEPTION_LOST, "exception");
+    let lost = verdict.unwrap_err();
+    assert!(
+        lost.contains(
+            "the exchange after a Modbus TCP exception reply did not read its own answer"
+        ) && lost.contains("response association was lost"),
+        "{lost}"
+    );
+    assert!(!notes.iter().any(|note| note.starts_with("Modbus TCP")));
+}

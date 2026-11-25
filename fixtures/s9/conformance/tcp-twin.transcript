@@ -1,0 +1,8 @@
+hbs-transcript 1 independent typed relay twin of the Modbus TCP wrong answers (FX-CONF F1)
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs-conformance","version":"@VERSION@"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"replay-twin","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"relay_role","driver":"sim","address":"sim:relay_role","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"independent","identity":null,"endpoints":[{"id":"twin","type":"relay@1","groups":["readback"],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c3","verb":"state","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"outcome":"done","values":{"state":{"value":"open","origin":"acknowledged","t":[0,0],"clock":"virtual"}}}}
+! hold

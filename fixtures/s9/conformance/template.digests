@@ -1,7 +1,0 @@
-hbs-template-digests 1
-# SHA-256 of the product template templates/modbus_tcp_supply (FX-CONF), outside the code under
-# test: each file with Get-FileHash, the pack over the sorted lines `file <path> sha256:<hex>`
-# (each ending LF) in memory with Get-FileHash -InputStream and .NET SHA256, both the same.
-file|templates/modbus_tcp_supply/pack.toml|sha256:0ee1acdca8c36d102b5c79118d0b97daa01c23e54d54875f24b3bc05005e8da2
-file|templates/modbus_tcp_supply/supply.driver.toml|sha256:ca74e8185f3152aa1cadbfe309ebd97405941f835293695b384805c6eca09910
-pack|example.modbus_tcp_supply|sha256:b79c05b059f78e0b1ce6993fa38db6e4eb2cf75d232cc0b2280639f0a49a3314

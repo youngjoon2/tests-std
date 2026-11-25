@@ -1,6 +1,6 @@
 #![cfg(test)]
 //! FX-CONF (judgment 99, FX-FMT requests 1-3; contract 35 32.3.1 and 32.5.1, `hbs_link.md`
-//! "적합성 상대의 Modbus TCP와 레지스터", `hbs_cli.md` 22.9.1): `hbs pack test` of descriptor
+//! "적합성 상대의 Modbus TCP와 레지스터", `hbs_cli.md` 22.6.1): `hbs pack test` of descriptor
 //! files that use `modbus_tcp` and `reg` (the function `hbs.exe pack test` runs, with the
 //! product driver `hbs-driver-std.exe` and the independent simulator `hbs-sim.exe` as real
 //! processes over the conformance tunnel; no port, device or network is opened), copies with
@@ -15,7 +15,6 @@ use std::{fs, path::Path};
 
 const TEMPLATE_PACK: &str = include_str!("../../../../templates/modbus_tcp_supply/pack.toml");
 const TEMPLATE: &str = include_str!("../../../../templates/modbus_tcp_supply/supply.driver.toml");
-const DIGESTS: &str = include_str!("../../../../fixtures/s9/conformance/template.digests");
 
 /// An install with the real product driver beside `hbs.exe` and the real simulator.
 fn installed(root: &Path) -> Install {
@@ -58,7 +57,8 @@ fn test_pack(install: &Install, root: &Path, folder: &Path, label: &str) -> (Pac
 fn the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver() {
     // Mutation: the byte peer leaves out the MBAP header or its transaction matching, the
     // runner opens without the TCP unit, the peer cannot spell a register, or the template
-    // fails its own simulation: each fails a vector and the result is Failed.
+    // fails its own simulation: each fails a vector and the result is Failed. The runner
+    // leaves out the two Modbus TCP wrong answers (FX-CONF F1): their notes are missing.
     if support::supervised(
         "fx_conf::the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver",
     ) {
@@ -85,6 +85,13 @@ fn the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_d
             !output.contains("선언됨") && !output.contains("실장비 검증"),
             "{output}"
         );
+        // Both Modbus TCP wrong answers ran against the product driver and held their rule.
+        for note in [
+            "declared_base step 3: Modbus TCP 다른 트랜잭션의 답: 원문과 함께 outcome_unknown이고 다음 교환은 쓰기 전에 거부됐다",
+            "declared_base step 3: Modbus TCP 예외 답: 장비의 거부(outcome rejected)이고 다음 교환은 자기 답을 읽었다",
+        ] {
+            assert!(output.contains(note), "{source}: {note}: {output}");
+        }
     }
 }
 
@@ -193,57 +200,12 @@ fn checked(text: &str) -> Vec<(String, hbs_schema::Layer)> {
 }
 
 #[test]
-fn the_modbus_tcp_template_is_unverified_typed_and_its_digests_are_the_hand_ones() {
-    // Mutation: the template loses its unverified marking, a field of it fails the host's
-    // type check, or a file changes without its hand digest.
-    assert!(TEMPLATE_PACK.contains("템플릿(미검증)") && TEMPLATE.contains("템플릿(미검증)"));
-    for text in [TEMPLATE_PACK, TEMPLATE] {
-        assert!(!text.as_bytes().contains(&b'\r') && text.ends_with('\n'));
-    }
-    let tree = hbs_files::parse_toml(TEMPLATE.as_bytes()).unwrap();
-    assert!(
-        decode_descriptor(&tree, &UnitTable::product())
-            .value
-            .unwrap()
-            .unverified_template
-    );
-    assert_eq!(checked(TEMPLATE), []);
-    let mut lines = DIGESTS.lines();
-    assert_eq!(lines.next(), Some("hbs-template-digests 1"));
-    let rows = lines
-        .filter(|line| !line.starts_with('#'))
-        .map(|line| line.split('|').collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-    let file = |path: &str| {
-        rows.iter()
-            .find(|row| row[0] == "file" && row[1] == path)
-            .map(|row| row[2])
-            .unwrap()
-    };
-    let listed = [
-        ("pack.toml", TEMPLATE_PACK),
-        ("supply.driver.toml", TEMPLATE),
-    ]
-    .map(|(path, text)| (path.to_owned(), hbs_files::digest(text.as_bytes())));
-    for (path, digest) in &listed {
-        assert_eq!(
-            file(&format!("templates/modbus_tcp_supply/{path}")),
-            digest.as_str()
-        );
-    }
-    let pack = rows
-        .iter()
-        .find(|row| row[0] == "pack" && row[1] == "example.modbus_tcp_supply")
-        .unwrap();
-    assert_eq!(pack[2], hbs_files::pack_digest(&listed).as_str());
-    assert_eq!(rows.len(), 3);
-}
-
-#[test]
 fn a_register_written_for_another_kind_of_field_is_the_binding_layers_template_type() {
     // Mutation (FX-FMT request 3): a quantity register in the enum field `output` or an
     // integer register in the quantity field `voltage` passes the whole decode and type check,
-    // or the diagnostic leaves the binding layer.
+    // or the diagnostic leaves the binding layer. The template itself is the accepted control;
+    // its unverified marking, type check and hand digests are `conformance_data`'s (FX-CONF R3).
+    assert_eq!(checked(TEMPLATE), []);
     for (from, to) in [
         (
             "reply = \"01 01 {output:hex(2)}\"\nmap = { \"00\" = \"off\", \"01\" = \"on\" }",

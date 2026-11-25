@@ -17,7 +17,7 @@ fn std_registry() -> hbs_catalog::Registry {
 use hbs_link::conformance::{VectorStep, builtin_vectors};
 use hbs_schema::UnitTable;
 
-const TEMPLATES: [(&str, &str, &str); 7] = [
+const TEMPLATES: [(&str, &str, &str); 8] = [
     (
         "scpi_supply",
         include_str!("../../../../templates/scpi_supply/pack.toml"),
@@ -53,6 +53,12 @@ const TEMPLATES: [(&str, &str, &str); 7] = [
         include_str!("../../../../templates/scpi_serial_supply/pack.toml"),
         include_str!("../../../../templates/scpi_serial_supply/supply.driver.toml"),
     ),
+    // FX-CONF: Modbus TCP and register quantities (contract 35, 32.3.1 and 32.5.1).
+    (
+        "modbus_tcp_supply",
+        include_str!("../../../../templates/modbus_tcp_supply/pack.toml"),
+        include_str!("../../../../templates/modbus_tcp_supply/supply.driver.toml"),
+    ),
 ];
 
 #[test]
@@ -63,7 +69,7 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         .parent()
         .unwrap();
     let mut lines = include_str!("../../../../fixtures/s4/transport/templates.digests").lines();
-    assert_eq!(lines.next(), Some("hbs-conformance-digests 2"));
+    assert_eq!(lines.next(), Some("hbs-conformance-digests 3"));
     let mut files = std::collections::BTreeMap::new();
     let mut packs = std::collections::BTreeMap::new();
     for line in lines {
@@ -78,8 +84,8 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         };
         assert!(destination.insert(*path, *hash).is_none());
     }
-    assert_eq!(files.len(), 25);
-    assert_eq!(packs.len(), 7);
+    assert_eq!(files.len(), 27);
+    assert_eq!(packs.len(), 8);
     for (path, expected) in &files {
         assert!(
             !path.contains("..")
