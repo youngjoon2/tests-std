@@ -15,8 +15,8 @@ use crate::check::{CHECK_USAGE, PLAN_USAGE};
 use crate::support::{PROGRAM, case_folder, supervised};
 
 /// The usage line of `run`, `hbs_cli.md` 3.1 as 20.3 widens it from S2-N16b on (the several
-/// test files and the selection).
-const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
+/// test files and the selection) and 20.3.1 from FX-PROF on (`--dut` once or more).
+const USAGE: &str = "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
 
 fn words(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
