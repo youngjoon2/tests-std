@@ -95,6 +95,9 @@ pub fn spell(value: &Value, format: &ValueFormat) -> Result<String, String> {
             },
             Value::Quantity(value),
         ) => hex(&crate::register::spell(value, unit, register)?),
+        (ValueFormat::Integer { layout }, Value::Int(value)) => {
+            hex(&crate::register::spell_integer(*value, layout)?)
+        }
         (ValueFormat::Hex { width }, Value::Bytes(bytes))
             if bytes.len() * 2 == usize::from(*width) =>
         {
@@ -190,6 +193,9 @@ pub fn parse(
                 },
                 Some(register) => crate::register::read(&unhex(raw)?, unit, register)?,
             })
+        }
+        (ValueFormat::Integer { layout }, ValueType::Int) => {
+            Value::Int(crate::register::read_integer(&unhex(raw)?, layout)?)
         }
         (ValueFormat::Hex { .. }, ValueType::Int) => {
             Value::Int(i128::from_str_radix(raw, 16).map_err(|_| "integer reply overflow")?)

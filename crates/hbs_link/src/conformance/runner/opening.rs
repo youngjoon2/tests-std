@@ -110,12 +110,17 @@ impl Run<'_> {
                 Self::shown(&value.value)
             ));
         }
+        // The bench device's unit of an RTU address or an MBAP unit identifier: the vector's
+        // explicit representative, never a device default (32.5, 32.5.1).
         let body = device::DeviceOpen {
             instance: "conformance".into(),
             driver: self.request.key.driver.as_str().into(),
             address: TUNNEL.into(),
-            unit: (self.request.descriptor.framing.kind == FramingKind::ModbusRtu)
-                .then(|| frame::RTU_UNIT.to_string()),
+            unit: matches!(
+                self.request.descriptor.framing.kind,
+                FramingKind::ModbusRtu | FramingKind::ModbusTcp
+            )
+            .then(|| frame::MODBUS_UNIT.to_string()),
             settings: observe::settings(&settings)?,
             target: (!target.is_empty())
                 .then(|| observe::settings(&target))
@@ -125,6 +130,7 @@ impl Run<'_> {
         };
         let writes = self.driver.writes.len();
         let reads = self.driver.reads.len();
+        self.driver.peer_opened()?;
         let reply = self.exchange(Method::DeviceOpen, &body)?;
         let opened: device::DeviceOpened = observe::result(&reply)?;
         if opened.device.is_empty()
@@ -249,17 +255,20 @@ impl Run<'_> {
         if identify.is_none() && opened.identity.is_some() {
             return Err("identify none produced an identity".into());
         }
-        for (exchange, identity) in identify.into_iter().map(|e| (e, true)).chain(
-            self.request
-                .descriptor
-                .normal_open
-                .iter()
-                .map(|e| (e, false)),
+        // The open's requests are the first of the new connection: Modbus TCP numbers 1, 2.
+        for (number, (exchange, identity)) in (1_u16..).zip(
+            identify.into_iter().map(|e| (e, true)).chain(
+                self.request
+                    .descriptor
+                    .normal_open
+                    .iter()
+                    .map(|e| (e, false)),
+            ),
         ) {
             let query = observe::template(&exchange.query, &target, frame::binary(framing))?;
             let query = super::super::reports::envelope(
                 self.reports.output,
-                frame::pack(&query, framing)?,
+                frame::pack(&query, framing, frame::numbered(framing, number))?,
             )?;
             if writes.next() != Some(&frame::hex(&query)) {
                 return Err("open sent differs from declared exchange order".into());

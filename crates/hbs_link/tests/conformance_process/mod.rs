@@ -156,6 +156,34 @@ fn journal(program: &Path, script: &str) {
 }
 
 #[test]
+fn wrong_answers_are_made_from_the_held_reply_alone() {
+    // Mutation (FX-CONF): the answer to another transaction keeps its number or breaks at
+    // 0xFFFF, the exception keeps the reply's PDU, length or function code, or a fault is
+    // made from anything but the held reply.
+    let mut framing = hbs_bench::fixtures::descriptor_relay8().framing;
+    framing.kind = hbs_bench::descriptor::FramingKind::ModbusTcp;
+    framing.terminator = None;
+    let bytes = |wire: &str| super::super::peer_frame::unhex(wire).unwrap();
+    let mut lines = include_str!("../../../../fixtures/s9/conformance/peer.cases").lines();
+    assert_eq!(lines.next(), Some("hbs-conformance-modbus-peer 1"));
+    let mut seen = 0;
+    for line in lines.filter(|line| line.starts_with("wrong|")) {
+        let [_, fault, held, wrong] = line.split('|').collect::<Vec<_>>()[..] else {
+            panic!("{line}")
+        };
+        assert_eq!(
+            super::calls::wrong_answer(fault, bytes(held), &framing).unwrap(),
+            bytes(wrong),
+            "{line}"
+        );
+        seen += 1;
+    }
+    assert_eq!(seen, 5);
+    let line = hbs_bench::fixtures::descriptor_relay8().framing;
+    assert!(super::calls::wrong_answer("another_transaction", b"on\r\n".to_vec(), &line).is_err());
+}
+
+#[test]
 fn replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_journals() {
     if supervised(
         "conformance::runner::tests::replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_journals",

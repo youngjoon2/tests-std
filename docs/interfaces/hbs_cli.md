@@ -2049,6 +2049,14 @@ pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고�
 
 probe는 지정한 벤치의 장비에 대해 선언된 열기 효과를 보이고 장비 잠금, 열기, 제어선 보고와 신원 질의를 수행한다. TRACE32는 5단계 몫이다. 탐침은 보낸 바이트, 받은 원문, 신원 상태를 보여도 검증 수준을 올리거나 저장하지 않는다. 글은 `hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)`이다. 소유자의 실제 실행은 소유자 확인 필요다.
 
+#### 22.6.1 Modbus TCP와 레지스터의 pack test (FX-CONF, 판정 99의 GEN-R-13)
+
+`modbus_tcp` 프레이밍과 `reg` 자리(`hbs_bench.md` 32.3.1, 32.5.1)를 쓰는 기술 파일도 pack test가 시험한다. CLI의 몫은 바뀌지 않는다(선언의 투영, 수치 입력 1의 투영, 결과 저장). 프레이밍·트랜잭션·유닛·레지스터 철자는 적합성 상대의 몫이다(`hbs_link.md` 「적합성 상대의 Modbus TCP와 레지스터」).
+
+- FX-FMT의 시험 팩 `fixtures/s9/register/pack/`(상대의 `[sim]`을 더했다)과 새 제품 템플릿 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, 지어낸 레지스터 지도, 16비트 부호 없는 0.01 V·0.001 A)가 실제 제품 드라이버와 독립 시뮬레이터에 대어 모든 능력 `자기 시뮬레이션과 일치`로 통과한다. 실장비 검증이 아니다.
+- 틀린 답을 넣은 템플릿 사본은 `failed`이고 실패 줄이 원인과 송수신 원문을 말한다: 예외 답(`the device refused the call (outcome rejected)`), 틀린 레지스터 값(`independent twin differs`), 길이가 다른 답(`reply does not match the whole declared template`). 트랜잭션 번호의 어긋남은 상대가 이름 붙인다(`hbs_link.md`).
+- 시험: `tests/fx_conf`. pack test는 `hbs.exe pack test`가 부르는 함수(`hbs_cli::pack_test`)를 시험의 사례 폴더 아래 PC 저장 뿌리로 부르며, 드라이버(`hbs-driver-std.exe`)와 시뮬레이터(`hbs-sim.exe`)는 실제 프로세스다. 실행 파일 `hbs.exe` 자체로 끝까지 돌리면 이 PC의 실제 PC 저장소에 결과를 쓰므로 시험은 그렇게 하지 않는다. 템플릿의 파일·팩 digest 손 기준은 `fixtures/s9/conformance/template.digests`다.
+
 ### 22.7 b2 검증과 다음 행
 
 명령 시험은 인자 충돌·오류 코드·설치 옆 실행 파일 위치와 실제 팩·탐침·단독 안전 명령의 결과를 확인한다. 벤치 실행의 안전 관문과 각 시험의 확인 범위는 `safety-gate.md`에 있다. 5단계 코드 명령의 사전 점검 거부는 그 계약을 따른다.

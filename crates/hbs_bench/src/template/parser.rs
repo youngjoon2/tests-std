@@ -1,5 +1,5 @@
 use super::{
-    MAX_PLACEHOLDERS, MAX_TEMPLATE_BYTES, Order, Register, RegisterWidth, Template,
+    MAX_PLACEHOLDERS, MAX_TEMPLATE_BYTES, Order, Register, RegisterLayout, RegisterWidth, Template,
     TemplateContext, TemplatePart, ValueFormat,
 };
 use crate::descriptor::{DescriptorKind as K, diagnostic};
@@ -130,7 +130,7 @@ fn parts(
 }
 
 fn variable(part: &TemplatePart) -> bool {
-    matches!(part, TemplatePart::Placeholder { format, .. } if !matches!(format, ValueFormat::Hex { .. } | ValueFormat::Decimal { register: Some(_), .. } | ValueFormat::SlcanAutoId | ValueFormat::SlcanId { .. } | ValueFormat::SlcanDlc))
+    matches!(part, TemplatePart::Placeholder { format, .. } if !matches!(format, ValueFormat::Hex { .. } | ValueFormat::Decimal { register: Some(_), .. } | ValueFormat::Integer { .. } | ValueFormat::SlcanAutoId | ValueFormat::SlcanId { .. } | ValueFormat::SlcanDlc))
 }
 
 fn format_value(text: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
@@ -185,8 +185,10 @@ fn format_value(text: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
     Err((K::WordUnknown, "unknown template format"))
 }
 
-/// `reg(type,[byte order,][word order,]step)` (32.3.1). Every part the width needs is written
-/// and nothing else: no order or step is defaulted, and no part is read from a name.
+/// `reg(type,[byte order,][word order,]step)` (32.3.1). Every order the width needs is
+/// written and nothing else: no order is defaulted, and no part is read from a name. With a
+/// step it is a quantity; without one, an integer. Which of the two a field takes is the
+/// binding layer's check (a quantity field needs the step, an int field takes none).
 fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
     if body.split(',').any(str::is_empty) {
         return Err((
@@ -254,17 +256,22 @@ fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
             "a register of two or four words needs a word order",
         ));
     }
-    let step = step.ok_or((K::KeyMissing, "a register quantity needs a step"))?;
-    Ok(ValueFormat::Decimal {
-        precision: step.value.scale(),
-        unit: step.unit,
-        register: Some(Register {
-            width,
-            signed,
-            byte_order,
-            word_order,
-            step: step.value,
-        }),
+    let layout = RegisterLayout {
+        width,
+        signed,
+        byte_order,
+        word_order,
+    };
+    Ok(match step {
+        Some(step) => ValueFormat::Decimal {
+            precision: step.value.scale(),
+            unit: step.unit,
+            register: Some(Register {
+                layout,
+                step: step.value,
+            }),
+        },
+        None => ValueFormat::Integer { layout },
     })
 }
 

@@ -185,6 +185,7 @@ impl Run<'_> {
             .clone();
         let writes = self.driver.writes.len();
         let reads = self.driver.reads.len();
+        let numbered = self.driver.peer_transaction()?;
         let reply = self.exchange(
             Method::DeviceSafe,
             &device::Safe {
@@ -210,7 +211,7 @@ impl Run<'_> {
                 reply.raw()
             ));
         }
-        self.check_safe_bytes(writes)?;
+        self.check_safe_bytes(writes, numbered)?;
         self.remember(reply, writes, reads);
         let safety_observation = self.last.take();
         self.twin_safe()?;
@@ -241,10 +242,13 @@ impl Run<'_> {
         Ok(values)
     }
 
-    fn check_safe_bytes(&self, start: usize) -> Result<(), String> {
+    /// The written frames from `start` are the saved plan's bytes in order. `numbered` is the
+    /// last Modbus TCP transaction before them: each safe request takes the next (32.5.1).
+    fn check_safe_bytes(&self, start: usize, numbered: u16) -> Result<(), String> {
         let framing = &self.request.descriptor.framing;
         let frames = &self.driver.writes[start..];
         let mut at = 0;
+        let mut number = numbered;
         for item in &self.plan {
             let verb = self
                 .request
@@ -285,15 +289,18 @@ impl Run<'_> {
                 let expected = frame::pack(
                     &observe::template(&drain.query, &inputs, frame::binary(framing))?,
                     framing,
+                    None,
                 )?;
                 let expected = super::super::reports::envelope(self.reports.output, expected)?;
                 if frames.get(at).is_some_and(|frame| frame.bytes == expected) {
                     at += 1;
                 }
             }
+            number = number.wrapping_add(1);
             let expected = frame::pack(
                 &observe::template(&verb.send, &inputs, frame::binary(framing))?,
                 framing,
+                frame::numbered(framing, number),
             )?;
             let expected = super::super::reports::envelope(self.reports.output, expected)?;
             if frames.get(at).is_none_or(|frame| frame.bytes != expected) {
@@ -308,7 +315,7 @@ impl Run<'_> {
             if framing.opc {
                 let opc = super::super::reports::envelope(
                     self.reports.output,
-                    frame::pack("*OPC?", framing)?,
+                    frame::pack("*OPC?", framing, None)?,
                 )?;
                 // EOF prevents tunnel replies. Only the first pending OPC may be written;
                 // subsequent safety writes must not trust an unassociated late answer.
@@ -376,13 +383,14 @@ impl Run<'_> {
                     .ok_or("safe confirmation template absent")?;
                 let mut inputs = self.inputs(&self.channels[channel].channel)?;
                 inputs.extend(args);
+                // The model query is the byte peer's next request; its answer echoes it.
+                let framing = &self.request.descriptor.framing;
+                let number =
+                    frame::numbered(framing, self.driver.peer_transaction()?.wrapping_add(1));
                 let query = frame::pack(
-                    &observe::template(
-                        &template.exchange.query,
-                        &inputs,
-                        frame::binary(&self.request.descriptor.framing),
-                    )?,
-                    &self.request.descriptor.framing,
+                    &observe::template(&template.exchange.query, &inputs, frame::binary(framing))?,
+                    framing,
+                    number,
                 )?;
                 let actual = self
                     .driver
@@ -412,6 +420,7 @@ impl Run<'_> {
                         frame::binary(&self.request.descriptor.framing),
                     )?,
                     &self.request.descriptor.framing,
+                    number,
                 )?;
                 let expected = super::super::reports::envelope(self.reports.input, expected)?;
                 if actual != expected {
@@ -466,9 +475,10 @@ impl Run<'_> {
             None
         };
         let start = self.driver.writes.len();
+        let numbered = self.driver.peer_transaction()?;
         let (eof_at, exit) = self.driver.eof(limit)?;
         self.eof = true;
-        self.check_safe_bytes(start)?;
+        self.check_safe_bytes(start, numbered)?;
         let needs_reply =
             !self.plan.is_empty()
                 && (self.request.descriptor.framing.opc

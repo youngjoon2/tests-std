@@ -66,10 +66,11 @@ impl Run<'_> {
         );
         let binary = frame::binary(&self.request.descriptor.framing);
         let framing = &self.request.descriptor.framing;
+        // Streams are line framing only (32.2): no frame of theirs takes a transaction number.
         let (start, stop, spontaneous) = match &template.commands {
             Some((start, stop)) => (
-                frame::pack(&observe::template(start, &inputs, binary)?, framing)?,
-                frame::pack(&observe::template(stop, &inputs, binary)?, framing)?,
+                frame::pack(&observe::template(start, &inputs, binary)?, framing, None)?,
+                frame::pack(&observe::template(stop, &inputs, binary)?, framing, None)?,
                 None,
             ),
             None => {
@@ -83,7 +84,7 @@ impl Run<'_> {
                 (
                     Vec::new(),
                     Vec::new(),
-                    Some(frame::pack(&sample.1.value, framing)?),
+                    Some(frame::pack(&sample.1.value, framing, None)?),
                 )
             }
         };

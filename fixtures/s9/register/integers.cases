@@ -1,0 +1,45 @@
+hbs-register-integers 1
+# Hand bytes of integer registers, a `reg` without a step (contract 35, hbs_bench.md 32.3.1;
+# FX-CONF, FX-FMT request 2). The integer is the count itself: an s type writes it in two's
+# complement, a u type as it is. It is written most significant byte first, then lsw_first
+# reverses the 16-bit words and lsb_first swaps the two bytes of every word. Values invented;
+# the bytes are worked by hand from the hexadecimal of each integer.
+# both|format|integer|bytes     the integer spells to the bytes and the bytes read back to it
+# refuse|format|integer         refused before any byte: outside the width
+# width|format|bytes            a reply of another width is refused
+both|reg(s16,msb_first)|1234|04 d2
+both|reg(s16,msb_first)|-1234|fb 2e
+both|reg(s16,lsb_first)|-1234|2e fb
+both|reg(s16,msb_first)|32767|7f ff
+both|reg(s16,msb_first)|-32768|80 00
+both|reg(s16,msb_first)|0|00 00
+both|reg(u16,msb_first)|65535|ff ff
+both|reg(u16,lsb_first)|4660|34 12
+both|reg(u8)|200|c8
+both|reg(s8)|-1|ff
+both|reg(s8)|-128|80
+both|reg(s8)|127|7f
+both|reg(s32,msb_first,msw_first)|1000000|00 0f 42 40
+both|reg(s32,msb_first,lsw_first)|1000000|42 40 00 0f
+both|reg(s32,lsb_first,msw_first)|1000000|0f 00 40 42
+both|reg(s32,lsb_first,lsw_first)|1000000|40 42 0f 00
+both|reg(s32,msb_first,msw_first)|-2|ff ff ff fe
+both|reg(u32,msb_first,lsw_first)|4294967295|ff ff ff ff
+both|reg(s64,msb_first,msw_first)|72623859790382856|01 02 03 04 05 06 07 08
+both|reg(s64,lsb_first,lsw_first)|72623859790382856|08 07 06 05 04 03 02 01
+both|reg(s64,msb_first,msw_first)|-9223372036854775808|80 00 00 00 00 00 00 00
+both|reg(u64,msb_first,msw_first)|18446744073709551615|ff ff ff ff ff ff ff ff
+refuse|reg(s16,msb_first)|32768
+refuse|reg(s16,msb_first)|-32769
+refuse|reg(u16,msb_first)|-1
+refuse|reg(u16,msb_first)|65536
+refuse|reg(u8)|256
+refuse|reg(s8)|128
+refuse|reg(s8)|-129
+refuse|reg(s32,msb_first,msw_first)|2147483648
+refuse|reg(s64,msb_first,msw_first)|9223372036854775808
+refuse|reg(u64,msb_first,msw_first)|18446744073709551616
+width|reg(s16,msb_first)|04
+width|reg(s16,msb_first)|04 d2 00
+width|reg(u8)|04 d2
+width|reg(s32,msb_first,lsw_first)|04 d2 00

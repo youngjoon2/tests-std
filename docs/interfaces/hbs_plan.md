@@ -1618,6 +1618,18 @@ sim 요청의 캡처 타입은 같은 고정 글/자리 모양의 선언된 send
 | 미제공 벤더 동작/시뮬레이션 | 미제공/시뮬레이션할 수 없음, 대신 실행 없음 |
 | descriptor와 manifest 양쪽 설정 선언 | key-conflict, 각 파일 범위 |
 | desk3의 미선언 settings | UnknownKey, bench 32.7의 설계 후보 |
+| 배율 있는 `reg`를 int·enum 자리에, 배율 없는 `reg`를 양·enum·bytes 자리에 씀 | template-type(binding), 19.3.1 |
+
+#### 19.3.1 레지스터 형식의 타입 검사 (FX-CONF, FX-FMT의 요청 2·3)
+
+`reg`(bench 32.3.1)의 두 꼴을 형식·타입 표가 이렇게 맞춘다. 순수 층은 배율 유무로 양(`Decimal { register: Some }`)과 정수(`Integer { layout }`)를 가를 뿐이고, 자리의 타입에 맞는지는 이 검사가 본다.
+
+| 형식 | 받는 자리 | 나머지 |
+|---|---|---|
+| 배율 있는 `reg` | 배율 단위와 같은 차원의 양(기존 `Decimal` 규칙), sim reply의 text 상태(캡처한 토큰) | int·enum·bytes·address·bool·text 자리, sim reply의 int 상태: template-type |
+| 배율 없는 `reg` | int(모든 문맥), sim reply의 text 상태(캡처한 토큰) | 양(배율이 없다)·enum(바이너리 낱말은 `hex`와 map)·bytes·address·bool·text 자리: template-type |
+
+sim 요청 캡처의 타입은 기존 규칙대로 같은 모양의 send/query에서 온다: 양 자리의 `reg` 캡처는 text 상태에만, 정수 레지스터 캡처는 int 또는 text 상태에 담긴다. 진단 글은 사람용이며 기대값이 아니다(배율 없는 레지스터의 양, 배율 있는 레지스터의 다른 값을 따로 말한다). 시험은 `tests/descriptor_contract/registers.rs`(손으로 지은 기술 파일)와 `hbs_cli`의 `tests/fx_conf`(실제 파일의 해석부터)다.
 
 S3-N9d의 시험은 위 표와 말뭉치 세 binding 사례를 실제 함수에 대고 적재→검사→색인→폼/계획의 연결을 확인한다. 진단은 bench 32.6의 같은 종류를 쓰며 사람용 문장을 기대값으로 고정하지 않는다. 실리는 제품 템플릿과 데모 2부의 파일은 C3b f/N6의 몫이다.
 

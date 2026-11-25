@@ -1,7 +1,8 @@
 //! Match [sim] request templates and print its declared state; no device value parser.
+use super::{peer_frame as frame, peer_register as register};
 use hbs_bench::{
     descriptor::{SettingAtom, WordMap},
-    template::{Template, TemplatePart, ValueFormat},
+    template::{RegisterLayout, Template, TemplatePart, ValueFormat},
 };
 use hbs_schema::Name;
 
@@ -53,6 +54,12 @@ fn valid(text: &str, format: &ValueFormat) -> bool {
         ValueFormat::Hex { width } => {
             text.len() == usize::from(*width) && text.bytes().all(|c| c.is_ascii_hexdigit())
         }
+        ValueFormat::Decimal {
+            register: Some(_), ..
+        }
+        | ValueFormat::Integer { .. } => layout(format).is_some_and(|layout| {
+            text.len() == 2 * layout.width.bytes() && text.bytes().all(|c| c.is_ascii_hexdigit())
+        }),
         ValueFormat::Decimal { precision, .. } => {
             let unsigned = text.strip_prefix('-').unwrap_or(text);
             let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
@@ -130,17 +137,51 @@ pub(super) fn atom_text(value: &SettingAtom) -> String {
     }
 }
 
-pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i128, String> {
-    let hex = template.parts.iter().any(|part| {
-        matches!(&part.value,
-        TemplatePart::Placeholder { name: field, format: ValueFormat::Hex { .. } } if field == name)
-    });
-    if hex {
-        i128::from_str_radix(raw, 16).map_err(|_| "peer: invalid captured integer".into())
-    } else {
-        raw.parse()
-            .map_err(|_| "peer: invalid captured integer".into())
+/// The width, sign and orders of a register format: with a step or without.
+fn layout(format: &ValueFormat) -> Option<&RegisterLayout> {
+    match format {
+        ValueFormat::Decimal {
+            register: Some(register),
+            ..
+        } => Some(&register.layout),
+        ValueFormat::Integer { layout } => Some(layout),
+        _ => None,
     }
+}
+
+pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i128, String> {
+    let format = template.parts.iter().find_map(|part| match &part.value {
+        TemplatePart::Placeholder {
+            name: field,
+            format,
+        } if field == name => Some(format),
+        _ => None,
+    });
+    match format {
+        Some(ValueFormat::Hex { .. }) => {
+            i128::from_str_radix(raw, 16).map_err(|_| "peer: invalid captured integer".into())
+        }
+        // The integer an integer register carries; a register with a step is a quantity.
+        Some(ValueFormat::Integer { layout }) => register::integer(&frame::unhex(raw)?, layout),
+        Some(ValueFormat::Decimal {
+            register: Some(_), ..
+        }) => Err("peer: a register with a step is a quantity, not an integer".into()),
+        _ => raw
+            .parse()
+            .map_err(|_| "peer: invalid captured integer".into()),
+    }
+}
+
+/// A text state written back into a register: the exact captured token, `2 × width` hex
+/// digits. No unit, count or meaning is read from it.
+fn token(value: &SettingAtom, layout: &RegisterLayout) -> Result<String, String> {
+    let SettingAtom::Text(text) = value else {
+        return Err("peer: a register state is the captured text token".into());
+    };
+    if text.len() != 2 * layout.width.bytes() || !text.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("peer: register text state has another width".into());
+    }
+    Ok(text.to_ascii_lowercase())
 }
 
 fn decimal(raw: &str, precision: u8) -> Result<String, String> {
@@ -189,7 +230,11 @@ pub(super) fn render(
                     .ok_or_else(|| format!("peer: absent state {}", name.as_str()))?
                     .1;
                 let raw = atom_text(value);
-                let mapped = if !map.is_empty() && !matches!(format, ValueFormat::Decimal { .. }) {
+                let mapped = if !map.is_empty()
+                    && !matches!(
+                        format,
+                        ValueFormat::Decimal { .. } | ValueFormat::Integer { .. }
+                    ) {
                     Some(
                         map.iter()
                             .find(|entry| entry.written.value == raw)
@@ -232,6 +277,16 @@ pub(super) fn render(
                         }
                     }
                     ValueFormat::Natural | ValueFormat::Word => mapped.unwrap_or(&raw).to_owned(),
+                    ValueFormat::Decimal {
+                        register: Some(register),
+                        ..
+                    } => token(value, &register.layout)?,
+                    ValueFormat::Integer { layout } => match value {
+                        SettingAtom::Integer(number) => {
+                            frame::hex(&register::bytes(*number, layout)?)
+                        }
+                        _ => token(value, layout)?,
+                    },
                     ValueFormat::Decimal { precision, .. } => decimal(&raw, *precision)?,
                     ValueFormat::Hex { width } => {
                         let text = match (mapped, value) {

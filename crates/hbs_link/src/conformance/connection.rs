@@ -231,6 +231,24 @@ impl Child {
         Ok(())
     }
 
+    /// The driver opens the device anew: the byte peer numbers Modbus TCP requests from 1.
+    pub(super) fn peer_opened(&mut self) -> Result<(), String> {
+        self.peer
+            .as_mut()
+            .ok_or("independent byte peer absent")?
+            .opened();
+        Ok(())
+    }
+
+    /// The last Modbus TCP transaction number the byte peer accepted since the open.
+    pub(super) fn peer_transaction(&self) -> Result<u16, String> {
+        Ok(self
+            .peer
+            .as_ref()
+            .ok_or("independent byte peer absent")?
+            .transaction())
+    }
+
     /// A model observation after EOF, deliberately outside the actual IO journal.
     pub(super) fn inspect_peer(&mut self, query: &[u8]) -> Result<Option<Vec<u8>>, String> {
         self.peer

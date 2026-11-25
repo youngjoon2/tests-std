@@ -1,0 +1,48 @@
+# hbs-descriptor 1 - 템플릿(미검증)
+# Standard: MODBUS Application Protocol V1.1b3 6.1 (01 Read Coils), 6.3 (03 Read Holding
+# Registers), 6.4 (04 Read Input Registers), 6.5 (05 Write Single Coil), 6.12 (16 Write
+# Multiple registers), 7 (exception replies); MODBUS Messaging on TCP/IP Implementation Guide
+# V1.0b 3.1.3 (MBAP header).
+# https://www.modbus.org/file/secure/modbusprotocolspecification.pdf
+# Invented: one channel numbered 1; coil 0 is the output; holding registers 0x0000 the
+# voltage setpoint and 0x0001 the current limit, input registers 0x0010 the measured voltage
+# and 0x0011 the measured current, each one unsigned 16-bit register, high byte first, 0.01 V
+# and 0.001 A per count; 250 ms timeout; the ideal unloaded model of [sim]. The unit
+# identifier is the bench device's unit. These choices identify no real device.
+template_status = "unverified"
+framing = { kind = "modbus_tcp", reply_timeout = "250 ms" }
+channels = { first = 1, count = 1 }
+transport = { kind = "tcp" }
+identify = "none"
+[verb.set]
+send = "10 00 00 00 02 04 {voltage:reg(u16,msb_first,0.01 V)} {limit:reg(u16,msb_first,0.001 A)}"
+reply = "10 00 00 00 02"
+[verb.on]
+send = "05 00 00 ff 00"
+reply = "05 00 00 ff 00"
+[verb.off]
+send = "05 00 00 00 00"
+reply = "05 00 00 00 00"
+[reading.voltage]
+query = "04 00 10 00 01"
+reply = "04 02 {voltage:reg(u16,msb_first,0.01 V)}"
+[reading.current]
+query = "04 00 11 00 01"
+reply = "04 02 {current:reg(u16,msb_first,0.001 A)}"
+[reading.setpoint]
+query = "03 00 00 00 02"
+reply = "03 04 {voltage:reg(u16,msb_first,0.01 V)} {limit:reg(u16,msb_first,0.001 A)}"
+[reading.output]
+query = "01 00 00 00 01"
+reply = "01 01 {output:hex(2)}"
+map = { "00" = "off", "01" = "on" }
+[sim]
+per_channel = true
+state = { v = "0000", limit = "0000", output_state = "off" }
+"10 00 00 00 02 04 {requested_v:reg(u16,msb_first,0.01 V)} {requested_limit:reg(u16,msb_first,0.001 A)}" = { set = { v = { capture = "requested_v" }, limit = { capture = "requested_limit" } }, reply = "10 00 00 00 02" }
+"05 00 00 ff 00" = { set = { output_state = "on" }, reply = "05 00 00 ff 00" }
+"05 00 00 00 00" = { set = { output_state = "off" }, reply = "05 00 00 00 00" }
+"04 00 10 00 01" = { reply_cases = { state = "output_state", values = { on = "04 02 {v:reg(u16,msb_first,0.01 V)}", off = "04 02 00 00" } } }
+"04 00 11 00 01" = { reply = "04 02 00 00" }
+"03 00 00 00 02" = { reply = "03 04 {v:reg(u16,msb_first,0.01 V)} {limit:reg(u16,msb_first,0.001 A)}" }
+"01 00 00 00 01" = { reply = "01 01 {output_state:hex(2)}", map = { off = "00", on = "01" } }

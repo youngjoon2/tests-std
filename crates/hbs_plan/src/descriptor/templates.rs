@@ -233,14 +233,22 @@ impl Check {
                 {
                     true
                 }
-                (ValueFormat::Hex { .. }, ValueType::Text)
-                    if context == TemplateContext::SimReply =>
-                {
-                    true
-                }
+                // A sim reply's text state is the exact token a request captured: it writes the
+                // fixed-width bytes back as they came, without a unit or a count (32.3.1).
+                (
+                    ValueFormat::Hex { .. }
+                    | ValueFormat::Decimal {
+                        register: Some(_), ..
+                    }
+                    | ValueFormat::Integer { .. },
+                    ValueType::Text,
+                ) if context == TemplateContext::SimReply => true,
                 (ValueFormat::Decimal { unit, .. }, ValueType::Quantity(dimension)) => {
                     unit.dimension == *dimension
                 }
+                // An integer register carries an int only: no quantity (no step), no enum
+                // (a binary word takes `hex` and a map), no bytes or address.
+                (ValueFormat::Integer { .. }, ValueType::Int) => true,
                 (
                     ValueFormat::Natural,
                     ValueType::Int | ValueType::Bool | ValueType::Text | ValueType::Enum(_),
@@ -253,14 +261,31 @@ impl Check {
                 _ => false,
             };
             if !compatible {
-                self.bad(
-                    template.range,
-                    hbs_schema::human_text!(
+                let text = match (format, value_type) {
+                    (ValueFormat::Integer { .. }, ValueType::Quantity(_)) => {
+                        hbs_schema::human_text!(
+                            "register without a step does not accept the quantity {}",
+                            "배율 없는 레지스터가 양 {}를 받지 않음",
+                            name.as_str()
+                        )
+                    }
+                    (
+                        ValueFormat::Decimal {
+                            register: Some(_), ..
+                        },
+                        kind,
+                    ) if !matches!(kind, ValueType::Quantity(_)) => hbs_schema::human_text!(
+                        "register with a step carries a quantity, not {}",
+                        "배율 있는 레지스터는 양만 싣고 {}를 받지 않음",
+                        name.as_str()
+                    ),
+                    _ => hbs_schema::human_text!(
                         "format does not accept {}",
                         "형식이 {} 값을 받지 않음",
                         name.as_str()
                     ),
-                );
+                };
+                self.bad(template.range, text);
                 continue;
             }
             self.result.placeholders.push(TypedPlaceholder {
