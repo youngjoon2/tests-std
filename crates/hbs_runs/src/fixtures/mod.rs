@@ -209,6 +209,7 @@ pub fn unsuccessful_ends() -> [RunsSnapshot; 3] {
                 detail: "선택이 없음".into(),
             },
             message: "엔진이 시작 요청을 거부함 · 선택이 없음".into(),
+            words: None,
         }),
         EndCause::EngineEnded(EngineEnd::Unknown),
         EndCause::ClientError(Arc::new(ClientError::NotReady)),

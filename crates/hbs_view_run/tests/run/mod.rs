@@ -143,7 +143,7 @@ fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut
         (
             hbs_ui::UiLanguage::English,
             [
-                "status:circle-alert.svg:Engine detail · 선택이 없음 · Engine text · 엔진이 시작 요청을 거부함 · 선택이 없음",
+                "status:circle-alert.svg:Engine detail · 선택이 없음",
                 "status:circle-alert.svg:Engine ended · Unknown",
                 "status:circle-alert.svg:Control error · Control channel not ready",
             ],

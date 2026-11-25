@@ -209,11 +209,25 @@ impl RunOutcome {
                         format!("{} {kind}", W::ValueUnknownToThisVersion.text(lang))
                     }
                 };
-                format!(
-                    "{why} · {} · {}",
-                    lang.label("Engine text", "엔진 원문"),
-                    reason.message
-                )
+                // The engine's words in the window's language (FX-CLI3). Without them only the
+                // Korean window adds the engine's `message`, which is Korean (FX-MRG3).
+                use hbs_schema::language::Language;
+                let engine = match lang {
+                    Language::English => reason.words.as_ref().map(|words| &words.english),
+                    Language::Korean => Some(
+                        reason
+                            .words
+                            .as_ref()
+                            .map_or(&reason.message, |words| &words.korean),
+                    ),
+                };
+                match engine {
+                    Some(text) => format!(
+                        "{why} · {} · {text}",
+                        lang.label("Engine text", "엔진 원문")
+                    ),
+                    None => why,
+                }
             }
             EndCause::EngineEnded(reason) => format!(
                 "{} · {}",

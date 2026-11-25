@@ -10,6 +10,14 @@
 
 `receive(generation,event,cx)`는 Station의 단일 수신자에서 온 현재 세대 사건을 받는다. 진행은 최신 위치이고 프레임은 바깥부터 테스트·그룹·step이다. 모델은 33d Frame의 제목, step 참조와 반복 경로를 그대로 보존한다. 모르는 종류에는 받은 철자가 남는다. 위치 낱말은 `실행 중`이다. 건너간 진행 알림을 전부 복원하지 않는다. `stop(id,cx)`는 정지(`run.stop`)를 보낸다. 엔진이 요청됨을 답한 뒤 `StopRequested`이고, 엔진이 실행을 끝낸 뒤에 `Ended(Stopped)`다. 받아들여진 첫 정지는 정리를 거치고, 그 뒤의 두 번째 정지는 정리를 건너뛰고 안전 순서로 간다. 같은 정지를 두 번 보내지 않는다: 첫 정지와 두 번째 정지는 각각 한 번 가고, 정지의 응답을 기다리는 동안에는 아무 정지도 보내지 않는다(아래 「정지 요청, 실행의 끝과 그 원인」). 실행 도중 제어가 끝나면 원인을 `EngineEnded`에 적고 기록에 없는 판정을 만들지 않는다. 실제 프로세스의 종료는 Station이 따로 관찰한다.
 
+### FX-MRG3 · 시작 거부의 글 (FX-CLI3)
+
+`Ended(Refused)`의 `NotStarted`는 엔진이 실은 두 언어의 글 `words`(전송 `reason {en, ko}`, `hbs_wire.md`의 「FR 수정 FX-CLI3」)를 지닐 수 있다. 모델은 그 값을 받은 그대로 두고 분석하지 않는다. `RunOutcome::message_in(lang)`은 거부의 종류와 자료로 지은 자기 글(입력 해시 불일치, 실행 중인 테스트가 있음, 엔진 세부 원문, 이 버전이 모르는 값) 뒤에 엔진의 글을 창의 언어로만 붙인다.
+
+- `words`가 있으면(엔진은 `usage`와 `load`에 싣는다) 그 언어의 글이다: ` · Engine text · <영어>` / ` · 엔진 원문 · <한국어>`.
+- 없으면(`digest_mismatch`, `busy`, 앞 판의 엔진) 영어 창은 자기 글뿐이다. 엔진의 한국어 `message`를 영어 창에 붙이지 않는다. 한국어 창은 지금처럼 ` · 엔진 원문 · <message>`다. `message`는 엔진이 쓴 한국어 글이다.
+- 시험: `tests/runs/refusal_words.rs`.
+
 ## 원천과 증거
 
 끝 알림이 준 폴더와 `open_record(folder,cx)`는 같은 읽기를 사용한다. 기록의 머리와 `RecordFold`로 접은 `RunResult`가 결과다. `RunResults`는 이를 머리·접기·판정 줄·첨부·입력으로 나누어 읽게 한다. 기록에 거부가 있으면 `refusal()`이 단계와 진단을 포함한 원래 사건을 준다. 머리가 준 대상, 장비 역할의 원천·드라이버·검증 수준을 표시한다. `RecordedVerdict`에는 원래 줄 번호, 호스트가 찍은 원천과 `VerdictEvent`의 값·단위·출처·구간·시계·표본 수·최장 간격·미평가 이유가 남는다. G3의 읽기는 기록 줄을 접을 때 머리·거부·판정·첨부의 필요한 원문 정보를 함께 모은다. 전송의 끝남만으로 통과를 만들지 않는다. 마지막 완전한 줄 뒤에 tail 사건이 없으면 미완이다. LF가 없는 마지막 바이트가 있으면 접기 결과를 발행하지 않고 `ResultsError::MissingLf`에 파일 경로·1부터 센 줄 번호·원문 바이트를 함께 보존한다. 상태 글은 줄 번호와 바이트 수를 보인다. 첨부의 LF 없는 끝줄도 문자 인코딩과 관계없이 원문 바이트와 이 짧은 이유를 함께 보존한다. LF 포함 4 MiB를 넘으면 `ResultsError::LineTooLong`에 파일 경로·줄 번호·한도를 남긴다. 판정 없음·미평가·판정 불가·건너뜀은 각 값으로 남는다. 파일 범위 setup·teardown의 판정과 호출은 `FileResult.setup/teardown`에 있고 채널별 끝 상태는 `RunResult.end_states`에 있다. `end_states()`는 각 원래 줄의 번호, 원천과 `EndStateEvent`의 역할·채널·상태·선택 이유(종류와 글)를 보존한다. 이유가 비었으면 그 사실을 보인다.
@@ -118,6 +126,6 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
 - `RunEntry::started_utc`는 `Option<Arc<str>>`다(공개 표면의 바꿈. 쓰는 곳은 이 크레이트와 `hbs_view_results`뿐이다).
 - **지우기.** `select_removal`은 `list_run_folders`의 실행 항목에서 고른 폴더를 다시 찾는다. 그래서 다른 폴더의 이름 꼴이 틀려도 실행은 지워진다. `started_utc`가 없는 항목은 지우지 않는다: `RunError::InvalidInput(「실행 기록으로 나열되지 않은 폴더」 / "Folder not listed as a run record")`.
 - **찢긴 마지막 줄(D-11).** 기록 열기(`open_record`)와 이력 행의 접기는 `fold_run_to_torn`을 쓴다. 끝 LF가 없는 마지막 줄은 접기를 끝낼 뿐이다: 결과는 그 앞의 온전한 줄까지이고 꼬리가 없으므로 `complete = false`(기록 미완)다. `RunResults::torn_line()`은 그 줄의 `TornRecordLine { path: <폴더>\run.jsonl, number(1부터), raw }`이고, 바이트는 받은 그대로이며 복호하지 않는다. `Debug`는 바이트 수만 적는다. 첫 줄이 찢겼으면(머리가 없다) 지금처럼 `ResultsError::MissingLf`이고, 온전한 줄의 오류(`LineTooLong` 등)도 지금처럼 오류다.
-- **엄격한 읽기의 남은 쓰임.** 이 크레이트는 `list_runs`와 `fold_run_with`를 더 쓰지 않는다. `list_runs`는 `hbs_run_store` 자신의 시험만, `fold_run_with`는 같은 크레이트의 `fold_run`이 쓴다(`fold_run`은 `hbs_cli`가 쓴다).
+- **엄격한 읽기의 남은 쓰임.** 이 크레이트는 `fold_run_with`를 더 쓰지 않는다. `fold_run_with`는 같은 크레이트의 `fold_run`이 쓴다(`fold_run`은 `hbs_cli`가 쓴다). 엄격한 나열 `list_runs`는 쓰는 곳이 없어 FX-CLI3이 지웠다(`hbs_run_store.md`).
 
 시험: `tests/results`의 `a_torn_last_line_opens_as_an_incomplete_record_with_its_whole_lines_and_the_torn_line`, `a_misnamed_folder_is_one_unreadable_entry_and_the_other_runs_stay_listed_and_deletable`.
