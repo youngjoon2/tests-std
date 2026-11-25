@@ -283,7 +283,10 @@ fn a_listed_profile_that_was_not_loaded_keeps_its_name_and_reason() {
         }),
         Listed::NotLoaded {
             name: name("ecu_c"),
-            reason: "not found".to_owned(),
+            reason: hbs_schema::language::LocalizedText {
+                english: "not found".to_owned(),
+                korean: "찾지 못함".to_owned(),
+            },
         },
     ];
     let Listed::NotLoaded { name: missing, .. } = &listed[1] else {

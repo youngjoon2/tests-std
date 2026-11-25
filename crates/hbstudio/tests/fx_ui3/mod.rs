@@ -9,7 +9,9 @@
 //! - `words`: every refusal of preflight this version writes is known to the results screen
 //!   (FX-CLI5 request 4).
 //! - `monitor`: the monitor's guard class is the rule of the engine's guard (FX-MON request 2).
+//! - `clean` (package FX-CLEAN, the FX-UI3 request 2): the project check's id is written once.
 
+mod clean;
 mod monitor;
 pub(crate) mod palette;
 mod review;

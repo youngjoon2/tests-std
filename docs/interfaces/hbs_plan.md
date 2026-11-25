@@ -31,7 +31,7 @@
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `TypeId`, `EffectClass`, `Nanos`, `Value`, `ValueType`, `LimitNote`, `StepRef`, `ScopeSeg`, `Digest`, `Diagnostic`, `SkipReason`, `AddressRange`는 `hbs_schema`의 것, `LineId`, `ByteRange`, `TextDocument`, `Patch`는 `hbs_text`의 것, `Script`, `CompareOp`, `OnFail`은 `hbs_script`의 것, `Registry`, `CommandId`, `ReadingClass`는 `hbs_catalog`의 것, `DutProfile`, `SimModel`, `Bench`는 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다.
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `TypeId`, `EffectClass`, `Nanos`, `Value`, `ValueType`, `LimitNote`, `StepRef`, `ScopeSeg`, `Digest`, `Diagnostic`, `SkipReason`, `AddressRange`는 `hbs_schema`의 것, `LineId`, `ByteRange`, `TextDocument`, `Patch`는 `hbs_text`의 것, `Script`, `CompareOp`, `OnFail`은 `hbs_script`의 것, `Registry`, `CommandId`, `ReadingClass`는 `hbs_catalog`의 것, `DutProfile`, `SimModel`, `Bench`는 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다. 하나의 예외는 `Listed::NotLoaded`의 이유의 타입 `LocalizedText`(`hbs_schema::language`)다: `hbs_schema`에 의존하지 않고 입력을 손으로 짓는 호출자(`hbs_knowledge_mcp`)가 두 언어로 짓도록 `hbs_plan::LocalizedText`로 다시 내보낸다(꾸러미 FX-CLEAN, 4.10의 27).
 
 ```rust
 // 입력 (input.rs)
@@ -41,7 +41,8 @@ impl<'a> SourceFile<'a> { pub fn new(document, script, digest) -> Self; }       
 pub enum ImportTarget { File(usize), Missing, CaseMismatch { on_disk: String }, NotText,
     PathForm { text: String }, Unreadable { detail: String } }
 pub struct DutInput<'a> { pub profile: &'a DutProfile, pub procedures: Option<usize> }   // Clone, Copy, Debug
-pub enum Listed<'a> { Profile(DutInput<'a>), NotLoaded { name: Name, reason: String } }  // Clone, Debug
+pub enum Listed<'a> { Profile(DutInput<'a>), NotLoaded { name: Name, reason: LocalizedText } }  // Clone, Debug
+pub use hbs_schema::language::LocalizedText;                                      // FX-CLEAN: NotLoaded의 이유
 pub struct PlanInput<'a> { pub files: &'a [SourceFile<'a>], pub pack_groups: &'a [(CommandId, usize)],
     pub registry: &'a Registry, pub dut: Option<DutInput<'a>>, pub listed: &'a [Listed<'a>] }   // Clone, Copy, Debug
 pub fn build(input: &PlanInput<'_>) -> Plan;                                     // 실제(R)
@@ -399,7 +400,8 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 24. **정적 검사로 넘긴 것.** 1단계 시험과 하류의 시험이 박아 둔 답을 바꾸는 판단(`needs-hold`, `order-on-word`, `effective_period`)과 그 밖의 정적 검사(4.13절)는 S2-N9b가 냈다(13.5절). 바뀐 하류의 시험은 13.5절에 있다. `stimulus_unconfirmed` 깃발(3.6절)은 노드의 일부라서 S2-N9a가 세우고, 그 경고는 S2-N9b가 낸다.
 25. **선택(판단 D-20의 선택 몫, 꾸러미 FX-GEN2).** `build_run_selected(입력들, 층들, 선택)`과 `build_selected`는 실행의 선택(`Selection`, `--test`·`--tag`)을 받는다. 선택이 고르는 규칙은 `selected_tests`의 것 하나다(제목이나 `id`, 태그). 선택이 뺀 테스트는 이 실행에 적용되지 않는다: 그 테스트의 줄이 부르는 역할은 실행이 묶은 것으로 세지 않아, 실행의 프로필이 선언하지 않은 역할을 그런 테스트만 쓰면 `uses` 줄의 `role-undeclared`가 서지 않는다(건너뛴 테스트와 같다). 그 테스트는 계획에 그대로 있고(차례와 번호가 같다, 사전 점검의 `selected`가 그 번호를 쓴다) 자기 진단을 위해 묶이며, `skip`은 없다: 고른 것이 아니라서 건너뜀으로도 보이지 않는다. 적용되는 테스트(고른 것 가운데 건너뛰지 않은 것)나 파일 `setup`·`teardown`이 그 역할을 쓰면, 그리고 어느 테스트도 쓰지 않는 역할은 지금처럼 오류다. 빈 선택은 모든 테스트를 고르고 `build_run_with`의 계획과 같다. 시험: `tests/scenarios/binding/fx_gen2`의 `a_role_only_tests_the_selection_leaves_out_use_is_no_error`.
 26. **목록 프로필의 값의 글(FX-DOC1 요청 6b, 꾸러미 FX-GEN2).** 목록 프로필의 값에 대한 진단(`DiagnosticData::Profile`을 지니고 종류의 글을 쓰는 것: `limit-exceeded`, `range-exceeded`, `limit-negative`, `value-type`, `dimension-mismatch` 같은 것)의 글은 그 프로필을 종류의 글 앞에 든다: `DUT profile <이름>: <종류의 글>` / ``DUT 프로필 `<이름>`: <종류의 글>``. 데이터는 그대로다. `dut-value-missing`과 역할의 진단(판단 D-23)은 전부터 자기 글이 프로필을 든다. 시험: `fx_gen2`의 `a_finding_about_a_listed_profiles_value_names_the_profile`.
-27. **목록 프로필의 이유의 두 언어(FX-GEN-W 요청 2, 꾸러미 FX-GEN2).** `assemble`(4.10.1)이 지은 입력에서 읽지 못한 목록 프로필의 `dut-profile-unreadable` 글은 각 언어의 문장에 그 언어의 이유를 든다(`ListedSource::Unreadable`의 두 언어 글). `Listed::NotLoaded { name, reason }`의 `reason`은 영어 이유다. 손으로 지은 `PlanInput`의 `NotLoaded`는 지금처럼 그 글 하나를 두 언어 문장에 든다. `Listed`의 꼴을 바꾸지 않은 까닭: `hbs_workspace`가 `Listed`를 빠짐없이 가르고(`form.rs`) `NotLoaded`를 글 하나로 짓는다. 꾸러미 FX-GEN-W2가 그 크레이트를 `assemble`로 옮겨 앱의 벤치 층도 두 언어를 준다. `Listed::NotLoaded`의 한 글 꼴은 그대로다: `hbs_knowledge_mcp`(`calculate.rs`)가 글 하나로 짓고, 그 크레이트는 FX-GEN-W2의 범위 밖이다(그 꾸러미 보고의 요청). 시험: `fx_gen2`의 `the_reason_of_an_unreadable_listed_profile_is_said_in_each_language`.
+27. **목록 프로필의 이유의 두 언어(FX-GEN-W 요청 2, 꾸러미 FX-GEN2).** `assemble`(4.10.1)이 지은 입력에서 읽지 못한 목록 프로필의 `dut-profile-unreadable` 글은 각 언어의 문장에 그 언어의 이유를 든다(`ListedSource::Unreadable`의 두 언어 글). 시험: `fx_gen2`의 `the_reason_of_an_unreadable_listed_profile_is_said_in_each_language`.
+    - **이유는 `NotLoaded`의 두 언어 글이다(꾸러미 FX-CLEAN, 판정 96의 FX-CLI5 요청 2).** `Listed::NotLoaded { name, reason }`의 `reason`은 `LocalizedText`다. 누가 입력을 지었든(`assemble`, 손으로 지은 `PlanInput`) 계획은 각 언어의 문장에 `reason`의 그 언어 글을 든다. 그 앞에는 `reason`이 영어 이유 하나(`String`)였고, 두 언어의 이유는 `assemble`이 따로 쥐어 `build_assembled`만 계획에 건넸다(`Assembly`의 이름별 목록, 결합기의 `listed_words`, `build_run_worded`). 그 따로 쥔 길을 지웠다: `build_assembled`는 `build_run_selected`를 부른다. 손으로 입력을 짓는 곳도 두 언어를 준다: 작업공간의 폼(`hbs_workspace`의 `form.rs`, 벤치 층이 준 이유를 그대로 옮긴다)과 지식 서버(`hbs_knowledge_mcp`의 `calculate.rs`, 스냅샷 밖의 프로필: `the snapshot holds only the selected profile` / `스냅샷에는 고른 프로필만 있다`). 시험: `tests/scenarios/binding/fx_clean`의 `a_hand_input_says_the_reason_of_an_unreadable_listed_profile_in_each_language`(손으로 지은 입력의 두 문장, 같은 입력을 `assemble`이 지은 계획의 문장과 같음).
 
 #### 4.10.1 입력 조립 `assemble` (꾸러미 FX-GEN2, FX-GEN-W 요청 1)
 
@@ -426,7 +428,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 ```
 
 - `files`의 차례: 닫힘(`closure`, 테스트 파일이 0), 실행 프로필의 층마다(가까운 층부터) 그 절차 파일과 그 닫힘, `listed_profiles(테스트 파일)`의 이름마다(실행 프로필의 이름은 빼고, 그 차례로) `listed`가 준 프로필의 같은 꼴의 파일들, 그다음 팩 그룹의 도달(`reached_pack_groups`)이 고른 명령 파일(`group_file(제공 번호)`). 층의 파일의 `import`는 그 층이 놓인 자리부터 다시 센다. 팩 그룹의 도달은 닫힘과 실행 프로필의 절차 파일에서만 찾는다(목록 프로필의 절차 파일은 검사만 한다).
-- 가장 가까운 층의 절차 파일이 `DutInput::procedures`, 먼 층의 것이 `ProcedureLayers::run`이다. 목록 프로필도 같다(`Listed::Profile`과 `ProcedureLayers::listed`). `Unreadable`은 파일 없는 `Listed::NotLoaded`(영어 이유)와 두 언어의 이유(4.10의 27), `Missing`은 항목이 없다(계획이 `dut-profile-unknown`).
+- 가장 가까운 층의 절차 파일이 `DutInput::procedures`, 먼 층의 것이 `ProcedureLayers::run`이다. 목록 프로필도 같다(`Listed::Profile`과 `ProcedureLayers::listed`). `Unreadable`은 파일 없는 `Listed::NotLoaded`이고 그 `reason`이 두 언어의 이유다(4.10의 27). `Missing`은 항목이 없다(계획이 `dut-profile-unknown`).
 - `origins`는 `files`의 파일마다 어디서 왔는지를 말한다: 호출자가 경로와 바이트를 다시 놓지 않고 이름 짓게 하려는 것이다(진단의 파일, 기록의 입력).
 - `run`이 없으면 프로필이 없다: 절차 파일도 목록 항목도 없다(OD-70 (a)).
 - 명령줄이 이것을 부른다(`hbs_cli` 적재기). 작업공간도 부른다(꾸러미 FX-GEN-W2, `hbs_workspace.md` 27.40.2): 벤치 층과 레지스트리 층(`run` 없이), 완성, 구조 편집의 넣기 검사, 저장한 실행 입력이 같은 읽기로 지은 입력을 이 함수로 놓는다. 두 쪽에 따로 적은 조립은 없다.

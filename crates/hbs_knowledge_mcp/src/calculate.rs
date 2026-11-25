@@ -1,4 +1,4 @@
-use hbs_plan::{DutInput, Listed, PlanInput, SourceFile};
+use hbs_plan::{DutInput, Listed, LocalizedText, Plan, PlanInput, SourceFile};
 use hbs_text::TextDocument;
 use hbs_wire::knowledge::{Bindings, Snapshot, calculation, mcp::Fault};
 use serde_json::json;
@@ -43,26 +43,7 @@ pub(super) fn query(
     }
     let source = hbs_files::digest(text.as_bytes());
     let script = hbs_script::parse(&doc);
-    let files = [SourceFile::new(&doc, &script, &source)];
-    let dut = b.profile.as_ref().map(|profile| DutInput {
-        profile,
-        procedures: None,
-    });
-    let listed = hbs_plan::listed_profiles(&script)
-        .into_iter()
-        .filter(|name| b.profile.as_ref().is_none_or(|p| p.name != *name))
-        .map(|name| Listed::NotLoaded {
-            name,
-            reason: "profile_outside_snapshot".into(),
-        })
-        .collect::<Vec<_>>();
-    let plan = hbs_plan::build(&PlanInput {
-        files: &files,
-        registry: &b.registry,
-        dut,
-        listed: &listed,
-        pack_groups: &[],
-    });
+    let plan = plan_of(b, &SourceFile::new(&doc, &script, &source));
     Ok(
         match calculation::response(s, &b.unavailable, &doc, &plan, &source, include_plan) {
             Ok(text) => mcp::content(text),
@@ -70,3 +51,42 @@ pub(super) fn query(
         },
     )
 }
+
+/// The plan of the one test file `file` on the snapshot's declarations: its registry and its
+/// selected profile, without procedure files or other files (contract 41). Every other profile a
+/// `duts` line names is outside the snapshot: the plan says it could not be read, with why in
+/// both languages (FX-CLEAN, FR judgment 96 on the FX-CLI5 request 2).
+fn plan_of(b: &Bindings, file: &SourceFile<'_>) -> Plan {
+    let dut = b.profile.as_ref().map(|profile| DutInput {
+        profile,
+        procedures: None,
+    });
+    let listed = hbs_plan::listed_profiles(file.script)
+        .into_iter()
+        .filter(|name| b.profile.as_ref().is_none_or(|p| p.name != *name))
+        .map(|name| Listed::NotLoaded {
+            name,
+            reason: outside_snapshot(),
+        })
+        .collect::<Vec<_>>();
+    hbs_plan::build(&PlanInput {
+        files: std::slice::from_ref(file),
+        registry: &b.registry,
+        dut,
+        listed: &listed,
+        pack_groups: &[],
+    })
+}
+
+/// Why a profile other than the selected one is not read: the snapshot holds the selected
+/// profile's declarations only.
+fn outside_snapshot() -> LocalizedText {
+    LocalizedText {
+        english: "the snapshot holds only the selected profile".to_owned(),
+        korean: "스냅샷에는 고른 프로필만 있다".to_owned(),
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/calculate.rs"]
+mod tests;

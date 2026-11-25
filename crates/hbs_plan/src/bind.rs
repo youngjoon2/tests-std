@@ -221,10 +221,6 @@ pub(crate) struct Binder<'a> {
     /// (judgment D-20).
     pub(crate) applied: bool,
     pub(crate) listed: &'a [Listed<'a>],
-    /// The reason of each `Listed::NotLoaded` entry in both languages, by its name, when the
-    /// input was put together by `assemble` (FX-GEN-W request 2). An entry without one says its
-    /// one text in both.
-    pub(crate) listed_words: &'a [(Name, hbs_schema::language::LocalizedText)],
     pub(crate) pack_groups: &'a [(CommandId, usize)],
     pub(crate) units: Vec<Unit<'a>>,
     pub(crate) findings: Findings,
@@ -321,7 +317,6 @@ impl<'a> Binder<'a> {
             selection: None,
             applied: true,
             listed: input.listed,
-            listed_words: &[],
             pack_groups: input.pack_groups,
             units,
             findings: Findings::default(),

@@ -15,7 +15,7 @@ use hbs_schema::Name;
 use hbs_schema::language::LocalizedText;
 use hbs_script::Script;
 
-use crate::build::build_run_worded;
+use crate::build::build_run_selected;
 use crate::closure::listed_profiles;
 use crate::input::{DutInput, ImportTarget, Listed, PlanInput, ProcedureLayers, SourceFile};
 use crate::plan::Plan;
@@ -78,8 +78,6 @@ pub struct Assembly<'a> {
     listed: Vec<Listed<'a>>,
     /// For each entry of `listed`, its farther layers' procedure files.
     listed_layers: Vec<Vec<usize>>,
-    /// The reason of each entry that could not be used, in both languages, by its name.
-    words: Vec<(Name, LocalizedText)>,
     /// How many files the pack group reach was looked for from.
     reaching: usize,
 }
@@ -94,8 +92,8 @@ pub struct Assembly<'a> {
 /// 3. for each profile the test file's `duts` lines name ([`listed_profiles`]), in that order,
 ///    but `run`'s own name, what `listed` gives for the name (A8, judgments D-19, D-21): a
 ///    profile read is a [`Listed::Profile`] with its procedure files placed as in 2; one that
-///    could not be used is a [`Listed::NotLoaded`] with no file, its reason in English and, for
-///    the plan's sentences, in both languages; one that is not there has no entry;
+///    could not be used is a [`Listed::NotLoaded`] with no file and its reason in both
+///    languages; one that is not there has no entry;
 /// 4. the command files of the pack groups the `call` lines of 1 and 2 reach (not those of 3:
 ///    a listed profile's procedure files are only checked), each once
 ///    ([`reached_pack_groups`]): `group_file` gives the file of an offered group by its index.
@@ -121,7 +119,6 @@ pub fn assemble<'s, 'a>(
     let reaching = files.len();
     let mut entries: Vec<Listed<'a>> = Vec::new();
     let mut listed_layers: Vec<Vec<usize>> = Vec::new();
-    let mut words: Vec<(Name, LocalizedText)> = Vec::new();
     if let (Some(run), Some(test)) = (run, closure.first()) {
         for name in listed_profiles(test.script) {
             if name == run.profile.name {
@@ -141,10 +138,9 @@ pub fn assemble<'s, 'a>(
                 }
                 ListedSource::Unreadable(reason) => {
                     entries.push(Listed::NotLoaded {
-                        name: name.clone(),
-                        reason: reason.english.clone(),
+                        name,
+                        reason: reason.clone(),
                     });
-                    words.push((name, reason.clone()));
                     listed_layers.push(Vec::new());
                 }
                 ListedSource::Missing => {}
@@ -178,7 +174,6 @@ pub fn assemble<'s, 'a>(
         run_layers: run_roots.iter().skip(1).copied().collect(),
         listed: entries,
         listed_layers,
-        words,
         reaching,
     })
 }
@@ -273,7 +268,8 @@ impl<'a> Assembly<'a> {
 
 /// The run-level plan of the test files whose inputs are `assemblies`, in that order, for a run
 /// that selects `selection` ([`build_run_selected`](crate::build_run_selected)), each listed
-/// profile that could not be used said with its reason in each language.
+/// profile that could not be used said with its reason in each language (its
+/// [`Listed::NotLoaded`] entry holds both).
 pub fn build_assembled(assemblies: &[Assembly<'_>], selection: &Selection) -> Plan {
     let views: Vec<Vec<&[usize]>> = assemblies
         .iter()
@@ -288,9 +284,5 @@ pub fn build_assembled(assemblies: &[Assembly<'_>], selection: &Selection) -> Pl
             listed,
         })
         .collect();
-    let words: Vec<&[(Name, LocalizedText)]> = assemblies
-        .iter()
-        .map(|assembly| assembly.words.as_slice())
-        .collect();
-    build_run_worded(&inputs, &layers, selection, &words)
+    build_run_selected(&inputs, &layers, selection)
 }

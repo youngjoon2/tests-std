@@ -709,12 +709,6 @@ fn wave2_availability(
     Some(answer)
 }
 
-/// The id of FX-PRJ's command `문제: 프로젝트 검사` (`commands_prj.rs`). That table is a private
-/// module of `assembly_commands.rs`, which this file cannot name; `hbstudio`'s test
-/// `fx_ui3::palette::the_project_check_is_off_with_its_reason_until_a_check_would_start` holds
-/// the palette's row of that title to this check.
-const CHECK_PROJECT: &str = "hbstudio.problems.check_project";
-
 /// Whether a command of the breakpoint list (FX-BRK) or the project check (FX-PRJ) can run now,
 /// and why not; `None` for another id (FX-UI3; FR judgment 96 on the FX-GEN-W2 request 1 and the
 /// FX-PRJ request 1, `ux.md` 2.1.2: a command that cannot run is listed off with its reason, not
@@ -728,6 +722,7 @@ fn list_availability(
     cx: &App,
 ) -> Option<Availability> {
     use super::commands::brk;
+    use super::commands::prj::COMMAND_PROBLEMS_CHECK_PROJECT;
     use hbs_workspace::ProjectCheckRefusal as R;
     let phrase = |words: hbs_ui::UiPhrase| {
         Availability::Unavailable(
@@ -735,7 +730,7 @@ fn list_availability(
                 .unwrap_or_else(|| fixed.pending.clone()),
         )
     };
-    if id == CHECK_PROJECT {
+    if id == COMMAND_PROBLEMS_CHECK_PROJECT {
         // The problems panel and its check follow the analysis; without it there is none.
         let Some(analysis) = models.analysis() else {
             return Some(Availability::Unavailable(fixed.no_packs.clone()));

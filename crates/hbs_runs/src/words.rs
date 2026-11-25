@@ -36,9 +36,11 @@ fn verdict_word_in(lang: Language, kind: VerdictKind) -> &'static str {
 }
 
 /// A verdict with its reason in `lang`, as `hbs run` writes it (`hbs_cli.md` 7.2): the results
-/// view's rows and the run panel's counts use these words. A line a person's stop cut is
-/// `미평가(정지)`, the stop's word (FX-ENG2, judgment D-1). A reason this version has no words
-/// for keeps its spelling, marked unknown.
+/// view's rows and the run panel's counts use these words. A line an end of the run cut is
+/// `미평가(<끝>)` with that end's word of [`not_run_text_in`] (`hbs_cli.md` 7.8): a person's
+/// stop `미평가(정지)` (FX-ENG2, judgment D-1), any other end `미평가(안전 상태로)` and so on
+/// (FX-ENG5's reasons; FX-CLEAN). A reason this version has no words for keeps its spelling,
+/// marked unknown.
 pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
     let reason = match verdict {
         Verdict::Pass | Verdict::Fail | Verdict::Error | Verdict::Aborted | Verdict::NoVerdict => {
@@ -60,8 +62,11 @@ pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
         Verdict::NotEvaluated(reason) => match reason {
             N::EarlierFailure => lang.label("Previous failure", "앞의 실패").to_owned(),
             N::EarlierError => lang.label("Previous error", "앞의 오류").to_owned(),
-            N::Stopped => stop_text_in(lang, StopKind::Stop).to_owned(),
-            other => unknown(lang, other.as_str()),
+            // The end that cut the line, by the one table of the ends' words.
+            other => match NotRunReason::of_cut_line(other) {
+                Some(end) => not_run_text_in(lang, end),
+                None => unknown(lang, other.as_str()),
+            },
         },
         Verdict::Skipped(reason) => match reason {
             S::NotApplicable => lang.label("Not applicable", "해당 없음").to_owned(),

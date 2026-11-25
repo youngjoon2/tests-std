@@ -6,6 +6,7 @@
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{CommandId, Registry};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Digest, Name};
 use hbs_script::Script;
 use hbs_text::{LineId, TextDocument};
@@ -85,11 +86,12 @@ pub enum Listed<'a> {
     /// The profile, read and resolved.
     Profile(DutInput<'a>),
     /// The loader could not read or resolve it: the name the `duts` line writes and the reason
-    /// in the loader's words (plan OD-69 (a)). Never left out of the input. The plan's sentence
-    /// in both languages carries this one text; an input put together by
-    /// [`assemble`](crate::assemble) carries the reason in both languages beside it (FX-GEN-W
-    /// request 2, [`ListedSource::Unreadable`](crate::ListedSource::Unreadable)).
-    NotLoaded { name: Name, reason: String },
+    /// in the loader's words, in both languages (plan OD-69 (a); FX-CLEAN, FR judgment 96 on the
+    /// FX-CLI5 request 2). Never left out of the input. The plan's sentence of each language
+    /// carries the reason of that language, whoever put the input together
+    /// ([`assemble`](crate::assemble) from
+    /// [`ListedSource::Unreadable`](crate::ListedSource::Unreadable), or a caller by hand).
+    NotLoaded { name: Name, reason: LocalizedText },
 }
 
 impl Listed<'_> {

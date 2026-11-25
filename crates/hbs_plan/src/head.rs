@@ -659,16 +659,9 @@ impl<'a> Binder<'a> {
                 .find(|listed| *listed.name() == name.value);
             let reason = match found {
                 Some(Listed::Profile(_)) => continue,
-                Some(Listed::NotLoaded { reason, .. }) => Some(
-                    match self
-                        .listed_words
-                        .iter()
-                        .find(|(named, _)| *named == name.value)
-                    {
-                        Some((_, words)) => (words.english.as_str(), words.korean.as_str()),
-                        None => (reason.as_str(), reason.as_str()),
-                    },
-                ),
+                Some(Listed::NotLoaded { reason, .. }) => {
+                    Some((reason.english.as_str(), reason.korean.as_str()))
+                }
                 None => None,
             };
             match reason {
