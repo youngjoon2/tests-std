@@ -154,6 +154,11 @@ pub struct RunView {
     /// Shared receipt time. A newly opened panel uses the original engine sample.
     pub debug_received: Option<std::time::Instant>,
     pub id: RunId,
+    /// The engine session (the station's generation) the run was started in, and the run's id
+    /// as the engine named it once it started (FX-SIMMON): with them a view finds the run's
+    /// own monitor. `None` before the start's answer, and for a start the engine refused.
+    pub generation: u64,
+    pub engine_run: Option<Arc<str>>,
     pub request: Arc<RunRequest>,
     pub phase: Phase,
     pub stops: AcceptedStops,
@@ -253,6 +258,57 @@ impl RunOutcome {
                 W::OutcomeUnknown.text(lang),
                 reason.detail_in(lang)
             ),
+        }
+    }
+}
+/// How a run's state words read at a glance, for the icon a screen draws beside them (ux 3:
+/// every status label is an icon and words). The words stay the only full signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunTone {
+    Info,
+    Warning,
+    Error,
+}
+impl RunView {
+    /// The run's state words (ux 3, the run state axis) in `lang`: its phase while it runs, its
+    /// end words once it ended (`RunOutcome::message_in`; `끝남 · 결과 불명` for an end without an
+    /// outcome). The one mapping every screen that names a run's state uses (the run panel, its
+    /// debug toolbar, the monitor's head; FX-SIMMON fix F3).
+    pub fn state_words(&self, lang: hbs_schema::language::Language) -> String {
+        use hbs_schema::language::StatusWord as W;
+        match self.phase {
+            Phase::Starting => W::Starting.text(lang).to_owned(),
+            Phase::Running => W::Running.text(lang).to_owned(),
+            Phase::StopRequested => W::StopRequested.text(lang).to_owned(),
+            Phase::Ended => self.outcome.as_ref().map_or_else(
+                || {
+                    format!(
+                        "{} · {}",
+                        W::Finished.text(lang),
+                        W::OutcomeUnknown.text(lang)
+                    )
+                },
+                |outcome| outcome.message_in(lang),
+            ),
+        }
+    }
+    /// The icon level of [`RunView::state_words`]: a stop and an unknown outcome warn, an end
+    /// the engine or the control did not bring (lost control, a control error, the engine's
+    /// end, a refused start) is an error, the rest is information.
+    pub fn state_tone(&self) -> RunTone {
+        match self.phase {
+            Phase::Starting | Phase::Running => RunTone::Info,
+            Phase::StopRequested => RunTone::Warning,
+            Phase::Ended => match self.outcome.as_ref().map(|o| &o.cause) {
+                None | Some(EndCause::Stopped | EndCause::OutcomeUnknown(_)) => RunTone::Warning,
+                Some(
+                    EndCause::ControlLost(_)
+                    | EndCause::ClientError(_)
+                    | EndCause::EngineEnded(_)
+                    | EndCause::Refused(_),
+                ) => RunTone::Error,
+                Some(EndCause::Finished) => RunTone::Info,
+            },
         }
     }
 }
@@ -357,6 +413,8 @@ impl RunError {
 }
 pub struct Runs {
     reviewed: reviewed_input::ReviewLedger,
+    /// Simulated runs subscribe their monitor ([`Runs::subscribe_run_monitors`], FX-SIMMON).
+    monitor_runs: bool,
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
@@ -372,6 +430,7 @@ impl Runs {
     pub fn new(_: &mut Context<Self>) -> Self {
         Self {
             reviewed: Default::default(),
+            monitor_runs: false,
             active: None,
             next_id: 0,
             history_generation: 0,
@@ -388,6 +447,12 @@ impl Runs {
     }
     pub fn snapshot(&self) -> Arc<RunsSnapshot> {
         self.snapshot.clone()
+    }
+    /// From the next start on, every simulated run's start subscribes the run's monitor
+    /// (`run.start` member `monitor`, FX-SIMMON): the composition that shows a monitor calls it
+    /// once. Without it a start's bytes are those of before.
+    pub fn subscribe_run_monitors(&mut self) {
+        self.monitor_runs = true;
     }
     /// Pure lookup in the immutable result. A recorded input that failed to load keeps its error.
     pub fn input_text(

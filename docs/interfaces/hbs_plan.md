@@ -31,7 +31,7 @@
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `TypeId`, `EffectClass`, `Nanos`, `Value`, `ValueType`, `LimitNote`, `StepRef`, `ScopeSeg`, `Digest`, `Diagnostic`, `SkipReason`, `AddressRange`는 `hbs_schema`의 것, `LineId`, `ByteRange`, `TextDocument`, `Patch`는 `hbs_text`의 것, `Script`, `CompareOp`, `OnFail`은 `hbs_script`의 것, `Registry`, `CommandId`, `ReadingClass`는 `hbs_catalog`의 것, `DutProfile`, `SimModel`, `Bench`는 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다. 하나의 예외는 `Listed::NotLoaded`의 이유의 타입 `LocalizedText`(`hbs_schema::language`)다: `hbs_schema`에 의존하지 않고 입력을 손으로 짓는 호출자(`hbs_knowledge_mcp`)가 두 언어로 짓도록 `hbs_plan::LocalizedText`로 다시 내보낸다(꾸러미 FX-CLEAN, 4.10의 27).
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `TypeId`, `EffectClass`, `Nanos`, `Value`, `ValueType`, `LimitNote`, `StepRef`, `ScopeSeg`, `Digest`, `Diagnostic`, `SkipReason`, `AddressRange`는 `hbs_schema`의 것, `LineId`, `ByteRange`, `TextDocument`, `Patch`는 `hbs_text`의 것, `Script`, `CompareOp`, `OnFail`은 `hbs_script`의 것, `Registry`, `CommandId`, `ReadingClass`는 `hbs_catalog`의 것, `DutProfile`, `SimModel`, `Bench`는 `hbs_bench`의 것, `LocalizedText`는 `hbs_schema::language`의 것이다. 이 크레이트는 다시 내보내지 않는다(꾸러미 FX-MEAS가 FX-CLEAN의 `hbs_plan::LocalizedText` 다시 내보내기를 지웠다: 입력을 손으로 짓는 `hbs_knowledge_mcp`가 `hbs_schema`에 의존해 그 타입을 부른다. 판정 「FX-CLEAN의 요청에 대한 판정」 1).
 
 ```rust
 // 입력 (input.rs)
@@ -41,8 +41,7 @@ impl<'a> SourceFile<'a> { pub fn new(document, script, digest) -> Self; }       
 pub enum ImportTarget { File(usize), Missing, CaseMismatch { on_disk: String }, NotText,
     PathForm { text: String }, Unreadable { detail: String } }
 pub struct DutInput<'a> { pub profile: &'a DutProfile, pub procedures: Option<usize> }   // Clone, Copy, Debug
-pub enum Listed<'a> { Profile(DutInput<'a>), NotLoaded { name: Name, reason: LocalizedText } }  // Clone, Debug
-pub use hbs_schema::language::LocalizedText;                                      // FX-CLEAN: NotLoaded의 이유
+pub enum Listed<'a> { Profile(DutInput<'a>), NotLoaded { name: Name, reason: LocalizedText } }  // Clone, Debug. FX-CLEAN: 이유가 두 언어
 pub struct PlanInput<'a> { pub files: &'a [SourceFile<'a>], pub pack_groups: &'a [(CommandId, usize)],
     pub registry: &'a Registry, pub dut: Option<DutInput<'a>>, pub listed: &'a [Listed<'a>] }   // Clone, Copy, Debug
 pub fn build(input: &PlanInput<'_>) -> Plan;                                     // 실제(R)
@@ -259,6 +258,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 
 - 쓴 값은 쓴 그대로다(1단계 규칙). 시간도 ns로 바꾸지 않는다: `wait 100 ms`의 값은 양 `100 ms`다. 결합은 그 시간이 ns의 정수배인지 본다(4.6절).
 - `$dut.<path>`는 실행의 프로필에서 읽은 값(`DutProfile::value_at`)이다: 양, 글, 정수, 참거짓. 이미지(`image.<이름>`)는 그 항목이 쓴 경로(`Value::Path`, 프로필 폴더가 기준)다. 이미지가 읽히는지는 이미지 사실(6절)이 말한다.
+  - **역할이 대는 레일(FX-MEAS, 판정 99의 GEN-V-09).** `$dut.role.<역할>.rail.<필드>`(필드는 `nominal`, `min`, `max`, `max_current`)는 그 역할이 `feeds`로 대는 레일의 그 필드다(`hbs_bench.md` 18.1절). 다른 `$dut.` 값과 같은 길이고 새 문법이 아니다: 값은 `PlanValue::Dut { path: "role.main.rail.min", value }`이고, 역할에 `feeds`가 없거나 프로필에 그 역할이 없으면 `dut-value-missing`(4.10절의 4)이다. 목록의 프로필은 각자의 역할과 레일로 본다. 완성은 `values()`의 차례로 그 경로를 낸다(8절). 시험: `tests/scenarios/binding/fx_meas`.
 - `$<이름>`은 `param`이면 부르는 쪽의 값으로(`Literal`이나 그 값 그대로) 갈아 끼우고, 반복 변수나 `let`이면 그 슬롯(`Slot`)이다.
 
 ### 3.4 선언된 기본값
@@ -899,7 +899,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, sel
 - **`$name`**(계약 27 행 b). 값 자리에서 친 글이 `$`로 시작하면 `$dut.` 값 뒤에 캐럿 줄이 읽을 수 있는 `$name` 가운데 타입이 맞는 것을 선언한 줄의 차례로 낸다(`CandidateKind::Reference`, 도움말 없음). 이름의 범위는 4.10절의 15다: 그룹 안이면 그 그룹의 값 매개변수(타입은 `hbs_catalog::group_command`가 정의한 것. 역할 매개변수는 값이 아니다), 캐럿 줄을 품은 `for each`의 변수, 그 그룹 안에서 캐럿 줄 위의 `let`. 테스트 안이면 파일 `setup`의 `let`, 그다음 캐럿 줄을 품은 `for each`의 변수와 테스트 안에서 캐럿 줄 위의 `let`. 파일 `setup`이면 그 안의 앞선 `let`, 파일 `teardown`이면 파일 `setup`의 `let`과 그 안의 앞선 `let`. `repeat`나 `for each` 안에서 선언한 이름은 그 안에서만 보인다(결합이 그 몸을 나가며 이름을 버린다).
   - 타입: `let`은 원천 읽기의 필드(쓴 필드, 아니면 기본 필드, 아니면 하나뿐인 필드)나 앞선 `$name`의 타입, 반복 변수는 나열한 값들의 타입을 결합처럼 합친 것(`value::listed`와 `unify`), 매개변수는 선언 타입이다. 맞음은 결합의 `ref-type`과 같은 규칙(`value::fits`)이다. 타입을 여기서 알 수 없는 이름(`call`의 출력을 읽는 `let`, 글로 쓴 값이 아닌 것을 나열한 반복)은 내지 않는다: 결합에서도 어느 타입에도 맞지 않는다(`ref-type`). 조건의 왼쪽의 `$name`은 이 판이 내지 않는다(15절의 100).
 - `call` 뒤의 그룹에서 파일의 그룹과 절차의 `help`는 없다(`None`). 그룹의 `about`을 그 후보의 도움말로 볼지는 정해지지 않았다: 레지스트리의 그룹 명령은 `hbs_catalog::group_command`가 `about`을 `help`로 옮기지만 파일의 그룹에는 그런 선언이 없다. 표의 경우는 `about` 없는 그룹이다(주도 세션에 요청).
-- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). G 차선은 이 표를 다시 쓰지 않는다.
+- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). 꾸러미 FX-MEAS가 `dut_values_of_the_type`과 `references_in_a_group`(그룹의 값 자리)의 기대에 `ecu_a`의 `main`이 대는 레일의 전압 셋(`$dut.role.main.rail.nominal`, `.min`, `.max`)을 프로필의 다른 값 뒤, `$name` 앞에 더했다(3.3절의 역할이 대는 레일). 그래서 그룹의 값 자리는 `$dut.` 값 여섯과 값 매개변수다. G 차선은 이 표를 다시 쓰지 않는다.
 - **먼 층의 `dut.` 후보**(꾸러미 FX-GEN-W2, FX-GEN-W 요청 3, 판단 D-22). `CompletionInput::layers`는 `dut`의 프로필의 먼 층 절차 파일이다(`ProcedureLayers::run`, 가까운 층부터. `listed`는 읽지 않는다: 후보는 `dut`이 이름 짓는 한 프로필의 것이다). `call` 뒤의 `dut.<이름>` 후보는 결합이 찾는 그룹이다(4.10의 20): 층마다(`DutInput::procedures`, 그다음 `layers.run`) 그 절차 파일의 그룹과 그 `import`가 들여온 그룹, 이름마다 한 번(가까운 층의 같은 이름이 먼 층의 것을 대신한다). 그 앞에는 가장 가까운 층의 절차 파일 자기 그룹만 냈다. 기본값(먼 층 없음)은 그 앞의 입력이다. 작업공간은 이 입력을 `assemble`(4.10.1)의 `Assembly::with_input`으로 짓는다. 시험: `tests/scenarios/binding/fx_gen_w2`의 `the_dut_candidates_are_those_of_every_layer_nearest_first`.
 
 ## 9. 보장

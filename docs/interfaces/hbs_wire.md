@@ -1289,6 +1289,24 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 `run.start`는 25.1절의 `target` 바로 다음에 `bench_session`을 쓴다. 대상 `bench`에는 세대가 필요하고 `simulated`에는 세대를 실을 수 없다. 3단계 요청과 응답은 기존 바이트 그대로다.
 
+### 29.1 연결 없이 안전 상태로 `bench.recover` (꾸러미 FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+제어 통로의 넓힘이다(묶음 C의 더하기). 앞 세션이 남긴 통전 기록부의 채널을 벤치 연결 없이 안전 상태로 보낸다. 엔진은 명령줄 `hbs safe --bench <파일>`의 길을 그대로 돈다(`hbs_cli.md`의 「연결 없이 안전 상태로」): 같은 기록부 대조, 잠금, SafeOnly 열기, 저장된 안전 계획, 선언된 읽기로의 확인, 확인된 것만의 정산이다. 새 안전 구현이나 우회로가 아니다.
+
+| 메서드 | 방향·종류·칸 | params | 성공 result |
+|---|---|---|---|
+| `bench.recover` | C→E 요청 Urgent | `bench:{path}` | 복구 답 |
+
+- **요청.** `{"bench":{"path":"<벤치 파일>"}}`. 엔진은 그 경로의 저장된 파일을 읽는다(명령줄처럼 다이제스트를 싣지 않는다: 파일은 기록부 항목을 고르는 주소와 드라이버만 주고, 엔진은 기록부에 적힌 계획·주소·unit·드라이버·신원과 대조한 것만 한다). 빈 경로는 형식 오류다(쓰기 `Unencodable`, 읽기 `WrongType { field: "path" }`). 세대를 싣지 않는다: 벤치가 열려 있으면 엔진은 `busy / bench_connected`로 거부한다(29절의 「세대가 없는 탐색·점검·팩 요청」과 같다). 벤치 제어를 협상하지 않은 연결에서는 `unsupported`다. Urgent 칸이라 걸린 일반 요청(연결 열기, 탐색)을 기다리지 않는다. 전송 오류나 응답 유실 뒤에 다시 보내지 않는다.
+- **답.** `all_confirmed, channels, buses, faults` 차례다. `all_confirmed`는 `hbs safe`의 종료 0이다: 맞은 의도가 모두 확인되고 남은 것이 없으며, 기록부가 이 벤치(벤치 파일의 이름)로 적은 통전 항목을 파일의 장비가 모두 맞혔을 때만 참이다. 기록부에 이 벤치의 항목도, 파일의 주소에 맞는 항목도 없을 때에만 참이고 세 목록이 비었다.
+  - **맞지 않은 이 벤치의 항목(수정 회차 1의 F1, 회차 2의 F6).** 기록부가 이 벤치 이름으로 적은 통전 항목 가운데 파일의 어느 장비의 주소와 unit에도 맞지 않은 것(앞 세션 뒤 고친 파일, 같은 벤치 이름의 다른 파일, 장비 하나를 뺀 파일)과 안전 계획이 없는 것은 `channels`의 원소로 온다. 명령줄이 그 항목의 `안전 미확인` 줄을 쓰는 차례대로, 곧 맞은 장비의 채널 결과보다 앞이다. `outcome`이 없고 `settled`는 거짓이며 `reason`은 `no device matches the stored address and unit` / `저장한 주소와 unit에 해당하는 장비 없음`(계획이 없으면 `No safety plan` / `안전 계획 없음`)이다. 그런 항목이 하나라도 있으면 `hbs safe`는 종료 4이고 `all_confirmed`는 거짓이다. 아무것도 맞지 않은 파일의 답은 참과 빈 목록이 아니다. 꼴은 바뀌지 않았다(끝 상태 없는 채널은 앞에도 있었다).
+  - `channels`의 원소: `bench, device, endpoint, channel, role, outcome?, settled, detail?, reason?`. 이름 다섯은 기록부가 적은 채널 키 그대로다(벤치 파일의 장비 이름이 아니다). `outcome`은 엔진이 이른 끝 상태(29절의 채널 outcome 철자)이고, 그 채널에 안전 동작을 보내지 않았으면 없다. `settled`는 엔진이 그 결과로 기록부 항목을 지웠는지다(확인됨, 또는 확인 능력이 없는 장비의 지령됨만). `detail`은 어댑터가 그 채널에 준 까닭(`<kind>` 또는 `<kind> · <글>`), `reason`은 엔진이 지령·확인·정산하지 못한 까닭의 두 언어 글(`{en, ko}`, FR 수정 FX-CLI의 꼴)이다.
+  - `buses`의 원소: `device, outcome?, reason?`. 계획 저장 전 버스 열기 의도(`hbs_machine_store.md`)의 결과다.
+  - `faults`의 원소: `device, reason`. 채널의 결과 뒤 장비를 닫거나 어댑터의 끝을 확인하지 못한 것이다. `reason`은 필수다(없으면 `Missing { field: "reason" }`).
+- **명령 자체의 오류.** 벤치 파일을 읽지 못함, PC 저장소를 열지 못함처럼 장비에 닿기 전의 오류(`hbs safe` 종료 2)는 오류 답이다(29절의 요청·저장 실패 철자와 `data.reason`). 장비에 닿은 뒤의 결과는 언제나 답에 있다: 엔진은 사람이 읽을 줄을 진단 출력에 쓰고, 그 줄을 쓰지 못해도 복구를 끊지 않는다.
+- **가림.** 25.4절의 가림에 `bench.recover`의 `bench.path`를 더한다(사전 점검과 같은 자리). 답에는 가릴 값이 없다.
+- 손 기준(`fixtures/s9/safe/`, `hbs-transcript 1`·`hbs-lines 1 control`): `recover.transcript`(벤치 제어 악수, 채널 1 확인·정산, 채널 2 실패, shutdown), `recover-lost.script`(같은 악수와 복구 요청 뒤 답 없이 `! exit 1`), `recovery.lines`(요청, 빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산과 어댑터 까닭과 모르는 outcome, `reason` 없는 장애, 빈 경로). 시험: `tests/control/recover.rs`(손 바이트 왕복, 거부, 가림), 메서드 표 `control_methods_and_targets_are_fixed_and_independent`. 정책: `tools/policy/wire-fields.txt`에 `bench.recover`, `wire-keys.txt`에 `all_confirmed`, `settled`, `buses`, `faults`.
+
 ## 30. 묶음 C 확장, 장비를 열지 않는 후보 조회
 
 설계 4장의 `driver.discover`는 호스트 → 어댑터의 일반 요청이다. `initialize` 뒤에만 받는다. 입력의 필수 문자열은 순서대로 `driver`, `transport`다. 출력은 필수 배열 `candidates`다. 각 후보는 주소 `address`와 필수 객체 `hint`를 갖는다. 단서의 선택 문자열은 순서대로 `vendor`, `model`, `serial`, `location`이다. 값이 하나도 없으면 빈 객체다. 필드가 없으면 신원을 모르는 것으로 남긴다. 후보를 장비 신원 질의 결과와 구별한다.
@@ -1391,6 +1409,18 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 배선 밖 장비를 열 때는 사전 점검과 연결에 같은 선택 항목인 manual_session을 보낸다. 세션 안에서만 쓰는 역할 이름, 판을 포함한 타입, 장비·끝점·채널과 사람이 입력한 한계를 명시한다. 위치에 따라 안전 동작이 달라지는 타입은 안전 위치도 명시한다. 이 필드를 모르는 엔진은 알 수 없는 요청 멤버로 거부한다. [직접 선택 손 대화록](../../fixtures/s5/control/manual-scope.transcript)
 
 직접 선택한 끝점은 연결 때 저장한 안전 계획과 확인한 신원, 같은 지문에 대한 무장의 적용을 받는다. 조작마다 연결에서 승인한 끝점과 한계가 일치해야 한다. 유휴 조작 기록은 manual_session 종류로 선택 본문의 바이트를 보관한다. 전용 세션은 시험을 시작하거나 재사용 허가를 발급하지 않는다.
+
+#### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97, 묶음 C의 더하기)
+
+시뮬레이션 실행의 쌍둥이 값도 모니터 배치로 보낸다. 벤치 연결의 배치와 같은 투영이고 세션만 다르다. 기존 요청·통지의 바이트(`fixtures/s5/control/`)는 그대로다.
+
+- **구독.** `run.start`(그리고 `run.debug_start`의 `start`)에 선택 멤버 `monitor`(불, `output_parent` 뒤)를 더한다. `"monitor":true`가 그 실행의 모니터를 구독한다. 없으면 시작의 바이트는 앞과 같고 엔진은 그 실행의 배치를 보내지 않는다(구독하지 않은 세션에는 보내지 않는다). 시뮬레이션 대상의 시작만 실을 수 있다: 벤치 대상의 시작에 있으면 읽기와 쓰기가 `WrongType { field: "monitor" }`로 거부한다(벤치 실행의 증거는 그 연결의 모니터이고 `bench.observe`가 구독한다). `Start::monitor: Option<bool>`.
+- **통지 `run.monitor`(엔진 → 클라이언트).** 몸은 `bench.monitor`의 배치와 같은 꼴이고 첫 멤버만 다르다: `run, sequence, at_ns, clock, readings, device?, console, issues?, lost`. `run`은 그 실행의 id다. 읽기마다 원천은 `simulated`, 시계는 그 값의 시계(가상)이고, `at_ns`와 `clock`은 호스트의 지금(그 실행의 가상 시계)이다. `console`은 시뮬레이터 연결이 메시지 밖에 쓴 줄이고(온전한 줄마다 한 항목. 조각으로 쓰인 줄은 호스트가 줄바꿈까지 모은다, `hbs_cli.md`) `device`는 없다(시뮬레이션의 연결은 하나다).
+- **확인 `run.monitor_credit`(클라이언트 → 엔진, 흐름 차선).** `run, sequence`. 받은 배치의 실행 id와 순번을 돌려준다. 다른 실행이나 순번의 확인, 끝난 실행의 확인은 효력이 없다.
+- **흐름.** 벤치와 같다: 확인되지 않은 배치는 하나, 보내지 않은 배치는 여덟 개까지 보관하고 넘치면 오래된 것부터 버려 다음 배치의 `lost`에 더한다. 실행이 끝나면 보관한 배치를 확인을 기다리지 않고 모두 보낸 뒤 `run.finished`를 보낸다. 그래서 한 실행의 배치는 모두 그 실행의 `run.finished` 앞에 온다. 끝 사건은 확인을 기다리지 않는다.
+- **Rust.** `control::MonitorSession { Bench(u64), Run(String) }`이 배치(`MonitorUpdate::session`)와 확인(`MonitorCredit::session`)의 세션이다. 벤치는 `session`(수), 실행은 `run`(글)으로 쓰고, 읽을 때 둘 가운데 하나만 있어야 한다(둘 다면 거부, 둘 다 없으면 `Missing { field: "session" }`). 빈 실행 id는 거부한다. 메서드 `Method::RunMonitorChanged`(`run.monitor`), `Method::RunMonitorCredit`(`run.monitor_credit`, 흐름 차선). 가림(25.4절)은 두 메서드의 `run`을 가린다.
+- **손 기준.** [`fixtures/s9/sim_monitor/run-monitor.transcript`](../../fixtures/s9/sim_monitor/run-monitor.transcript): 같은 폴더의 손 프로젝트(`project/`)를 구독한 시작, 배치 다섯(공급기 `on`의 사전 조건 읽기 `setpoint`, 콘솔의 줄 `READY`, `current` 읽기, 안전 확인 읽기 둘)과 확인, `run.finished`. 시작 줄의 다이제스트는 자리 표시이고 엔진 쪽 시험이 스크래치 파일의 다이제스트로 고정한다. 정책: `tools/policy/wire-fields.txt`에 두 메서드, `wire-keys.txt`에 `monitor`.
+- **시험.** `tests/control`의 메서드 표(두 메서드의 방향·종류·차선). 엔진 쪽 `hbs_cli` `tests/fx_simmon`, 클라이언트 쪽 `hbs_engine_client` `tests/run_monitor`가 손 기준과 견준다.
 
 ### 팩 관리자
 

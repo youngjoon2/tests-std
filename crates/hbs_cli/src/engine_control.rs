@@ -751,6 +751,7 @@ fn serve(
                                 | c::Method::Keep
                                 | c::Method::MakeSafe
                                 | c::Method::CloseBench
+                                | c::Method::Recover
                                 | c::Method::Manual
                                 | c::Method::Observe
                                 | c::Method::IssuePermit),
@@ -780,6 +781,7 @@ fn serve(
                                     c::Method::Keep => body(&message).map(Command::Keep),
                                     c::Method::MakeSafe => body(&message).map(Command::Safe),
                                     c::Method::CloseBench => body(&message).map(Command::Close),
+                                    c::Method::Recover => body(&message).map(Command::Recover),
                                     c::Method::IssuePermit => body(&message).map(Command::Permit),
                                     _ => unreachable!(),
                                 };
@@ -849,7 +851,15 @@ fn serve(
                                         Some(control_words(&why)),
                                     )),
                                     Ok((start, debug)) => {
-                                        let bridge = Arc::new(RunBridge::configured(debug));
+                                        // The client's subscription to the run's monitor
+                                        // (FX-SIMMON); the wire takes it only on a simulated
+                                        // start.
+                                        let bridge = RunBridge::configured(debug);
+                                        let bridge = Arc::new(if start.monitor == Some(true) {
+                                            bridge.with_monitor()
+                                        } else {
+                                            bridge
+                                        });
                                         let target = start.target.clone();
                                         let session = start.bench_session;
                                         match request(start) {
@@ -1001,6 +1011,19 @@ fn serve(
                             }
                             None
                         }
+                        // A credit of the active run's monitor (FX-SIMMON); one of another run
+                        // or of a run that ended has no effect.
+                        (Some(c::Method::RunMonitorCredit), None) => {
+                            match body_in::<c::MonitorCredit>(&message) {
+                                Ok(credit) => {
+                                    if let Some(active) = &active {
+                                        active.bridge.monitor_credit(&credit);
+                                    }
+                                }
+                                Err(why) => say_body_fault(err, &why),
+                            }
+                            None
+                        }
                         (Some(c::Method::Credit), None) => {
                             match body_in::<c::Credit>(&message) {
                                 Ok(credit) => {
@@ -1134,6 +1157,7 @@ fn serve(
                 service::Response::Pack(data) => respond(&server, &id, &data),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
+                service::Response::Recovery(data) => respond(&server, &id, &data),
                 service::Response::Error(kind, detail, reason) => {
                     refuse(&server, &id, kind, detail, reason)
                 }
@@ -1183,6 +1207,9 @@ fn serve(
             }
             Ready::Run(Update::Debug(changed)) => {
                 Some(notify(&server, c::Method::DebugChanged, &*changed))
+            }
+            Ready::Run(Update::Monitor(batch)) => {
+                Some(notify(&server, c::Method::RunMonitorChanged, &*batch))
             }
             Ready::Run(Update::DebugReply(id, result)) => Some(match result {
                 Ok(()) => respond(&server, &id, &c::StopRequested {}),
@@ -1304,6 +1331,7 @@ mod refusal_words_tests {
                 tags: vec![],
             },
             output_parent: "runs".into(),
+            monitor: None,
         }
     }
 

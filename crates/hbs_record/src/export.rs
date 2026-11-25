@@ -169,7 +169,7 @@ struct Evidence {
 
 /// The value as the record spells it, in one text: a quantity as its number and symbol, a word
 /// or a text as written, bytes in lowercase hex, an address in decimal (`hbs_record.md` 4.5).
-fn value_text(value: &LineValue) -> String {
+pub(crate) fn value_text(value: &LineValue) -> String {
     match value {
         LineValue::Known(known) => match known {
             Value::Quantity(quantity) => quantity.to_string(),
@@ -188,7 +188,7 @@ fn value_text(value: &LineValue) -> String {
     }
 }
 
-fn line_text(document: &TextDocument, line: u32) -> Option<String> {
+pub(crate) fn line_text(document: &TextDocument, line: u32) -> Option<String> {
     let index = usize::try_from(line).ok()?.checked_sub(1)?;
     let found = document.lines().get(index)?;
     document
@@ -209,7 +209,7 @@ fn deciding_line(test: &TestResult) -> Option<&LineResult> {
 /// the same however the caller wrote it (`/` between segments, no `.` segment, a `..` taken
 /// back over the segment before it), or nothing when the path is absolute: a path of one PC
 /// (it may hold a user's folder) is no identity of the test, and the digest names it instead.
-fn portable(path: &str) -> Option<String> {
+pub(crate) fn portable(path: &str) -> Option<String> {
     let separators = ['/', '\\'];
     let rooted = path.starts_with(separators)
         || path
@@ -261,7 +261,7 @@ fn xml_attr(raw: &str) -> Result<String, ExportError> {
     }
     Ok(out)
 }
-fn csv_row(out: &mut String, fields: &[&str]) {
+pub(crate) fn csv_row(out: &mut String, fields: &[&str]) {
     for (i, field) in fields.iter().enumerate() {
         if i != 0 {
             out.push(',');
@@ -300,7 +300,7 @@ pub struct ExportSource {
     pub document: TextDocument,
 }
 
-fn checked(
+pub(crate) fn checked(
     digest: &Digest,
     load: &mut impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
 ) -> Result<TextDocument, ExportError> {
@@ -314,7 +314,7 @@ fn checked(
     Ok(source.document)
 }
 
-fn test_ids(
+pub(crate) fn test_ids(
     digest: &Digest,
     document: &TextDocument,
 ) -> Result<HashMap<u32, Option<Name>>, ExportError> {
@@ -346,16 +346,9 @@ fn test_ids(
     Ok(ids)
 }
 
-/// Project only recorded facts. Machine report bytes have a fixed language in both CLI modes.
-pub fn export(
-    header: &Header,
-    run: &RunResult,
-    format: ExportFormat,
-    mut load: impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
-) -> Result<String, ExportError> {
-    if header.target != run.source {
-        return Err(ExportError::SourceMismatch);
-    }
+/// The name of each input of the header in a report: its portable path, or `None` when the
+/// path is absolute or two different paths name the same digest (the digest names it then).
+pub(crate) fn file_names(header: &Header) -> HashMap<&Digest, Option<String>> {
     let mut files: HashMap<&Digest, Option<String>> = HashMap::new();
     for input in &header.inputs {
         let path = portable(&input.path);
@@ -368,6 +361,20 @@ pub fn export(
             })
             .or_insert(path);
     }
+    files
+}
+
+/// Project only recorded facts. Machine report bytes have a fixed language in both CLI modes.
+pub fn export(
+    header: &Header,
+    run: &RunResult,
+    format: ExportFormat,
+    mut load: impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
+) -> Result<String, ExportError> {
+    if header.target != run.source {
+        return Err(ExportError::SourceMismatch);
+    }
+    let files = file_names(header);
     let mut documents: HashMap<&Digest, TextDocument> = HashMap::new();
     let mut inputs = HashMap::new();
     let steps = run

@@ -1,0 +1,20 @@
+uses supply main
+
+setup
+  main.set voltage=12V limit=2A
+  main.on
+  expect main.output == on
+
+teardown
+  main.off
+
+test Rail and measurements
+  id rails
+  wait 400 ms
+  let floor = main.current
+  expect main.voltage in $dut.role.main.rail.min .. $dut.role.main.rail.max
+  expect main.current < 0.5 A
+  expect main.voltage == 12 V +- 5 %
+  expect main.current >= $floor
+  expect main.current in 1 A .. 2 A
+  expect main.output == on

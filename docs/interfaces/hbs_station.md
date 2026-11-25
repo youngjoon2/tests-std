@@ -38,6 +38,15 @@
 
 `BenchSnapshot::discovery: Option<DiscoveryQuery>`는 이 엔진 세대에서 마지막으로 보낸 탐색 요청의 질의(드라이버와 전송)다. `candidates`와 `discovery_issues`는 그 질의의 답이다. 새 탐색 요청은 질의를 바꾸고 앞 질의의 답을 지운다(`candidates`는 `None`, 문제는 빈 목록): 답이 오기 전과 거부된 탐색(`error`에 결함)은 `None`이고, 주소가 없는 답은 빈 목록이라 다른 값이다. 벤치 패널, 벤치 쪽, 설정 마법사가 이 질의로 답이 어느 드라이버와 전송의 것인지 보인다. 요청과 답의 길(`request_bench(BenchRequest::Discover)`, 한 번에 하나, 세대와 순번 검사)은 그대로다. 시험: `tests/bench`의 `a_discovery_answer_belongs_to_its_query_and_a_new_query_drops_the_old_answer`.
 
+### FX-SAFE · 연결 없이 안전 상태로 (판정 96 물결 3, FR-GAP-12)
+
+- **기록부의 읽기(수정 회차 1의 F2).** `Station::note_ledger(LedgerReading, cx)`: 앱이 이 PC의 통전 기록부를 읽을 때마다, 누가 읽었든(조립의 시작·프로젝트·답 뒤 읽기, 벤치 패널의 처음과 [통전 기록부 다시 읽기]) 그 읽기를 준다. `LedgerReading`은 `Read(Arc<[LedgerChannel]>)`(통전 의도가 있는 채널, 기록부 차례) 또는 `Failed(Arc<LocalizedText>)`(저장소의 두 언어 글)다. 마지막 읽기를 `BenchSnapshot::ledger: Option<LedgerReading>`에 둔다(읽기 전에는 `None`). 같은 읽기는 사건을 내지 않는다. 패널의 `통전 가능성 남음` 행, 연결 없는 "안전 상태로"의 가용성, 그것이 묻는 채널이 모두 이 한 값에서 온다: `ledger_channels()`는 그 채널(읽기 전과 실패한 읽기는 없음)이다. 채널의 상태가 아니고, 엔진의 답으로 세지 않는다.
+- **요청.** `BenchRequest::Recover(RecoveryRequest { bench, asked })`: 저장된 벤치 파일의 경로와, 앱이 묻는 기록부 채널(`LedgerChannel`, 기록된 이름 다섯)이다. 엔진 세션이 `Ready`여야 하고 연결은 필요 없다. 걸린 벤치 요청이 있으면 `BenchPending`이다(다른 요청의 답을 버리지 않는다). 보내면 `pending = Recover`이고 `BenchSnapshot::recovery`가 새 번호(`LedgerRecovery::number`, 이 Station에서 늘어난다)의 `RecoveryAnswer::Pending`이다. 한 번만 보낸다.
+- **답.** `Answered(엔진의 답)`, 엔진의 오류 답은 `Refused`(채널에 손대지 않았다), 이 세션이 실을 수 없으면 `NotSent`, 그 밖의 끝(통로·프로토콜·엔진의 끝)은 `Lost`다: 엔진이 한 일을 모른다. 엔진 세션이 답 전에 끝나면 그 끝으로 `Lost`가 되고, 늦게 온 답이 있으면 그 답이 낫게 말한다. 답은 번호로만 맞춘다. 새 엔진 세대도 `recovery`와 `ledger`를 지닌다(PC의 기록부 일이다). 연결, 관찰, 낡음은 바뀌지 않는다.
+- **답과 물은 채널(수정 회차 1의 F1).** `LedgerRecovery::unanswered()`는 엔진이 답했을 때 물은 채널 가운데 답이 이름 다섯으로 부르지 않은 것이다(답하지 않았으면 없다). `LedgerRecovery::confirmed()`는 답의 `all_confirmed`가 참이고 물은 채널을 답이 모두 불렀을 때만 참이다: 아무것도 맞지 않은 답은 안전 상태로 보낸 벤치가 아니다. `LedgerChannel::is(&RecoveredChannel)`가 이름 다섯을 맞춘다.
+- **안전 상태로의 가용성.** `safety_request_unavailable_in`은 연결된 벤치의 `bench.safe`가 갈 수 있거나 `recovery_available()`이면 `None`이다. `recovery_unavailable(bench: Option<&str>) -> Option<LocalizedText>`는 연결 없는 "안전 상태로"가 그 벤치(없으면 모든 벤치)의 채널을 지금 보낼 수 없는 까닭이고, 차례대로 지금의 사실이다: 살아 있는 엔진 세션에 벤치가 연결됨(`A bench is connected` / `벤치가 연결되어 있음`, 그 벤치는 `bench.safe`가 받는다. 연결의 엔진 세션이 끝났으면 이 까닭이 아니다), 복구가 답을 기다림(`Awaiting engine response` / `엔진 응답 대기`), 기록부를 읽지 않음(`the energization ledger has not been read` / `통전 기록부를 읽지 않음`), 읽지 못함(`the energization ledger could not be read: <글>` / `통전 기록부를 읽지 못함: <글>`), 마지막 읽기에 채널 없음(`no channel in the energization ledger at last read` / `마지막 조회의 통전 기록부에 채널 없음`), 그 벤치의 채널 없음(`no channel of bench <b> in the energization ledger at last read` / `마지막 조회의 통전 기록부에 벤치 <b>의 채널 없음`). `recovery_available()`은 `recovery_unavailable(None)`이 없을 때다. 복구가 기다리는 동안 `safety_request_unavailable_in`은 `엔진 응답 대기`다. `session_safety_available()`은 연결의 `bench.safe` 몫만이다. `status_in`은 복구가 기다리는 동안 ` · 안전 상태로 · 요청됨 · 엔진 응답 대기`를 붙인다.
+- 다시 내보내는 것: `ClientError`, `EngineEnd`(화면이 잃은 답의 까닭을 적는다), 그리고 wire의 복구 타입. 시험 장치 `BenchBarrier`에 `BenchCall::Recover`가 있다. 시험: `tests/bench/recovery.rs`의 `a_recovery_goes_without_a_connection_once_and_keeps_the_engines_answer`(읽지 않음·읽지 못함·채널 없음·그 벤치의 채널 없음의 까닭도), `a_lost_refused_or_unsent_recovery_keeps_its_cause_and_is_not_sent_again`, `a_connection_whose_engine_is_gone_does_not_hold_back_a_recovery`(F2의 b), `an_answer_that_leaves_a_channel_asked_for_unnamed_is_not_confirmed`(F1).
+
 ## 5단계 · 모니터와 수동 조작
 
 측정은 역할·읽기 이름·출처·원천·시계·시각 구간을 갖는다. 시각이 없거나 다른 시계의 현재 시각이라면 나이는 알 수 없다. 수동 변경 요청은 현재 엔진 세대·무장 확인과 기존 가드에 의존한다. 실행 중 자동 갱신은 새 사건이 올 때만 한다.
@@ -45,6 +54,26 @@
 DUT·벤치 선택이 바뀌거나 사전 점검을 다시 요청하면 직전 사전 점검 관찰과 그 판을 보존하고 낡음을 표시한다. 새로 고른 파일의 답을 받을 때만 낡음을 지운다. 연결 검토는 현재 세대의 신선한 사전 점검을 요구한다.
 
 수동 호출은 연결의 현재 판과 정지 중이면 실행 위치 토큰에 묶인다. 관측은 장비 선언의 읽기·관측 효과만, 변경은 무장과 안전 가드가 허용한 때만 보낸다. 실행 중인 본문과 안전화 중에는 수동 변경을 보낼 수 없다. 배선 밖 끝점은 직접 선택하고 세션 한계·신원·보호·안전 계획을 별도로 확인해야 한다. 화면에서 보낸 수락으로 측정값·채널 상태를 만들지 않는다. 세션 교체 뒤 도착한 답·배치와 같은 순번의 배치는 현재 관찰을 바꾸지 않는다.
+
+### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97)
+
+station은 시뮬레이션 실행의 배치(`ClientEvent::Monitor`, 세션 `MonitorSession::Run`)도 받는다. 벤치 연결의 배치는 앞과 같이 `BenchSnapshot::monitor`(현재 연결의 것만)에 간다.
+
+```rust
+pub struct StationSnapshot { /* 앞의 넷 */ pub run_monitor: Option<Arc<RunMonitor>>, pub monitor_shown: MonitorShown }
+pub struct RunMonitor { pub generation: u64, pub run: Arc<str>, pub monitor: Arc<MonitorSnapshot> }
+pub enum MonitorShown { Bench, Run }                       // 기본 Bench
+pub enum ShownMonitor<'a> { Bench(&'a Arc<MonitorSnapshot>), Run(&'a RunMonitor) }
+impl StationSnapshot { pub fn monitor(&self) -> ShownMonitor<'_> }
+impl ShownMonitor<'_> { pub fn snapshot(self) -> &Arc<MonitorSnapshot> }
+// MonitorSnapshot::session: Option<MonitorSession> (앞은 Option<u64>)
+```
+
+- **실행의 모니터.** 엔진 세션 `generation`의 실행 `run`의 배치는 그 실행의 `RunMonitor`에 쌓인다(같은 순번 규칙, 128개 보관). 다른 실행(다른 id이거나 다른 엔진 세션의 같은 id)의 배치는 새 `RunMonitor`를 열어 앞의 것을 바꾼다. 두 실행의 배치는 한 스냅샷에 섞이지 않는다. 실행의 모니터는 `BenchSnapshot` 밖에 있어 실행이 끝나도, 그 엔진 세션이 끝나고 새 세션이 시작해도 남는다.
+- **보이는 세션(고르는 규칙).** 모니터는 첫 배치가 가장 늦게 온 세션의 값을 보인다(`monitor_shown`): 실행 모니터가 열리면 `Run`, 벤치 연결의 모니터가 첫 배치를 받으면 `Bench`. 한 세션의 그 뒤 배치는 보이는 세션을 바꾸지 않는다. 그래서 한 세션의 값은 다음 세션의 값이 올 때까지 남고, 앞 세션의 늦은 배치가 모니터를 되돌리지 않는다. 엔진은 벤치 연결 중의 시뮬레이션 시작과 실행 중의 연결을 거부하므로 두 세션이 함께 배치를 보내는 일은 없다.
+- **띠.** 세션이 바뀌면 스냅샷이 바뀐다(`MonitorSnapshot::session`이 다르다). 그래서 두 세션의 값은 한 띠에 이어지지 않는다(지금 규칙: 원천·시계가 달라지면 잇지 않는다).
+- **끝.** station은 실행의 끝을 낱말로 짓지 않는다(정지를 받아들였는지는 `hbs_runs`가 안다). 머리의 끝 낱말은 조립이 `hbs_runs`에서 가져와 모니터에 준다(`hbs_view_monitor.md`).
+- **시험.** `tests/monitor/runs.rs`(`src/monitor.rs`의 시험 모듈): 실행의 첫 배치가 모니터를 열고 보임, 같은 배치는 한 번, 새 엔진 세션 뒤에도 남음, 벤치 연결의 첫 배치가 연결을 보이고 앞 실행의 늦은 배치가 되돌리지 않음, 다른 실행과 다른 세션의 같은 id는 새 모니터, 벤치 배치는 벤치 규칙(현재 연결만, 실행 모니터를 열지 않음).
 
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
 

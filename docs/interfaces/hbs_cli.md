@@ -2006,7 +2006,7 @@ S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe
 | pack enable | 허용함(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
 | pack list | 표시함(Listed) | 없음 | 오류 | 없음 |
 | probe | 모든 질의 답함(Answered) | 답하지 않은 질의(Unanswered) | 오류 | 없음 |
-| safe | 모든 채널 확인됨(Confirmed) | 없음 | 오류 | 확인되지 않은 채널(Unconfirmed) |
+| safe | 모든 채널 확인됨이고 파일이 맞히지 못한 이 벤치의 통전 항목 없음(Confirmed) | 없음 | 오류 | 확인되지 않은 채널, 또는 파일이 맞히지 못한 이 벤치의 통전 항목(Unconfirmed, FX-SAFE 수정 회차 2의 F6) |
 
 각 코드의 repr은 u8이며 Errored=2다. run의 0~4 표는 그대로다. safe가 지령만 한 것을 확인됨으로 바꾸지 않는다. 출력 쓰기가 실패하면 성공을 표시했다고 주장하지 않고 원인과 오류를 돌려준다.
 
@@ -2101,7 +2101,13 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 
 `probe --bench <파일>`은 선언한 target 기본값만 쓰며 각 장비를 열기 전에 선언한 열기 효과를 표시한다. 기본값 없는 필수 키가 있으면 그 장비를 열기 전에 키를 이름 댄다. 장비마다 보낸 바이트, 실제 읽은 바이트(있으면 순서대로 16진수와 해석 가능한 글), 어댑터가 보고한 신원 객체와 비교 상태를 따로 보인다. 받은 바이트가 없으면 없다고 보인다. 탐침은 검증 수준을 올리지 않는다.
 
-`safe --bench <파일>`은 DUT 인자 없이 정규형 벤치 주소와 unit에 해당하는 통전 기록부를 읽는다. 장비마다 선언한 열기 효과를 열기 요청 전에 표시한다. 장비 잠금을 받고 드라이버, 기록한 열기 target과 현재 선언, 신원을 대조한다. 열기 값이 없거나 받아들일 수 없거나 신원이 불일치하면 그 장비에 지령하지 않고 이유를 보인다. 기록한 끝점과 채널에 저장된 차례·시작 지연·유예로 안전 동작을 보내고 엔진의 선언된 읽기로 확인한다. 지령하지 못하면 장비·채널·까닭을 보인다. 확인됨 또는 확인 능력이 없는 장비의 지령됨에서 해당 의도를 정산한다. 장비의 모든 채널을 정산한 뒤에만 `device.close`를 보낸다. 확인이나 기록부 정산이 실패하거나 끝 상태가 정해지지 않은 채널이 남으면 연결의 EOF로 저장된 안전 계획을 실행한다(판정 70). 모두 확인됨과 해당 주소의 빈 기록부는 종료 0, 일부 미확인·미지령은 4, 명령 자체의 오류는 2다.
+`safe --bench <파일>`은 DUT 인자 없이 정규형 벤치 주소와 unit에 해당하는 통전 기록부를 읽는다. 장비마다 선언한 열기 효과를 열기 요청 전에 표시한다. 장비 잠금을 받고 드라이버, 기록한 열기 target과 현재 선언, 신원을 대조한다. 열기 값이 없거나 받아들일 수 없거나 신원이 불일치하면 그 장비에 지령하지 않고 이유를 보인다. 기록한 끝점과 채널에 저장된 차례·시작 지연·유예로 안전 동작을 보내고 엔진의 선언된 읽기로 확인한다. 지령하지 못하면 장비·채널·까닭을 보인다. 확인됨 또는 확인 능력이 없는 장비의 지령됨에서 해당 의도를 정산한다. 장비의 모든 채널을 정산한 뒤에만 `device.close`를 보낸다. 확인이나 기록부 정산이 실패하거나 끝 상태가 정해지지 않은 채널이 남으면 연결의 EOF로 저장된 안전 계획을 실행한다(판정 70). 기록부가 이 벤치(파일의 이름)로 적은 통전 항목 가운데 파일의 어느 장비 주소·unit에도 맞지 않은 것(앞 세션 뒤 고친 파일, 같은 이름의 다른 파일, 장비를 뺀 파일)과 안전 계획이 없는 것은 항목마다 줄 `<장비> <끝점> <채널> · Safety unconfirmed · <까닭>` / `<장비> <끝점> <채널> · 안전 미확인 · <까닭>`이다(이름은 기록부의 것, 까닭은 `no device matches the stored address and unit` / `저장한 주소와 unit에 해당하는 장비 없음` 또는 `No safety plan` / `안전 계획 없음`). 그 항목에는 지령하지 않고 기록부에 남긴다. 같은 경우의 버스 열기 의도와 같다(FX-SAFE 수정 회차 2의 F6). 모두 확인됨, 해당 주소의 빈 기록부, 이 벤치의 맞지 않은 항목 없음이 함께일 때 종료 0이다. 일부 미확인·미지령과 맞지 않은 항목은 4, 명령 자체의 오류는 2다. 그래서 맞는 것도 맞지 않은 이 벤치의 항목도 없을 때에만 줄 「이 벤치에 주소가 일치하는 통전 기록부 항목 없음」과 종료 0이다.
+
+#### 연결 없이 안전 상태로: 엔진 모드의 `bench.recover` (꾸러미 FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+- **한 길.** 엔진 모드의 `bench.recover`(`hbs_wire.md` 29.1)는 `safe --bench <파일>`과 같은 함수(`bench/recovery.rs`의 `recover`)를 돈다. 그 함수가 줄을 쓰는 자리에서 같은 사실을 답(`RecoveryReport`)에 적는다: 기록부 항목마다 기록된 이름 다섯, 이른 끝 상태(안전 동작을 보내지 않았으면 없음), 엔진이 그 항목을 지웠는지, 어댑터의 까닭, 엔진의 두 언어 까닭. 버스 열기 의도와, 채널 결과 뒤의 장비 장애(닫기·어댑터 끝 확인 실패)도 따로 적는다. 기록부가 파일의 벤치 이름으로 적은 통전 항목 가운데 파일의 장비가 맞히지 못한 것(다른 주소나 unit, 파일에 없는 장비, 계획 없음)은 그 `안전 미확인` 줄을 쓰는 자리에서, 곧 맞은 장비의 결과보다 먼저 끝 상태 없이 까닭과 함께 적는다(FX-SAFE 수정 회차 1의 F1, 회차 2의 F6). `all_confirmed`는 명령줄의 종료 0이다. 장치 포트가 겹치는 까닭(`distinct_ports`)은 이제 두 언어 글이고, 명령줄은 고른 언어의 것을 쓴다.
+- **엔진 모드.** 벤치 작업자가 받는다(`Command::Recover`, Urgent 칸, 세대 없음). 열린 벤치가 있으면 `busy / bench_connected`다. 줄은 엔진의 진단 출력으로 가고, 그 큐가 넘쳐도 복구를 끊지 않는다(큐가 제 장애로 알린다). 명령 자체의 오류(파일, 저장소)는 다른 벤치 요청처럼 오류 답이다. 장비·잠금·기록부의 동작은 명령줄과 같아서, 실장비의 관문 상태와 가드도 그대로다.
+- 시험: `tests/bench_run/interactive/recovery.rs`(실제 `hbs.exe engine` 라이브러리, 표준 드라이버, 루프백 재생 상대, 시험의 PC 저장소): 확인과 정산, 명령줄과 같은 장비 바이트, 없는 벤치 파일의 `io` 거부(`a_recovery_without_a_connection_confirms_by_readback_and_clears_only_that_channel`), 실패한 확인 읽기와 남는 항목과 EOF의 둘째 STOP(`a_failed_readback_is_failed_in_the_answer_and_leaves_the_ledger_entry`), 닿지 못한 채널의 두 언어 까닭(`a_channel_the_engine_cannot_reach_has_no_end_state_and_its_cause_in_both_languages`), 파일이 맞히지 못한 이 벤치의 항목(아무것도 맞지 않을 때와 일부만 맞을 때의 답, 같은 파일의 명령줄 `안전 미확인` 줄과 종료 4, 「항목 없음」 줄이 없음)(`an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_confirmed`). `src/bench/service.rs`의 `a_recovery_takes_the_urgent_slot_and_names_no_session`. 명령줄 `safe`의 기존 시험(`bench_run::standalone_safe_*`, `unreadable_equipment_registry_names_each_unconfirmed_channel`, `two_units_on_one_port_are_refused_by_name_before_opening` 등)은 그대로 통과한다.
 
 테스트 시작 전 마지막 무장 사건이 거부로 남으면 요약은 그 까닭과 장비·한계의 글을 보이고 종료 2다. 미확인 끝 상태는 4가 우선한다. 같은 사실의 기록 줄을 추가하지 않는다(판정 48).
 
@@ -2132,6 +2138,16 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 연결은 주소 잠금, 드라이버 열기, 신원 관찰과 전체 안전 계획 저장을 거쳐 미무장 상태를 발행한다. 무장·실행·무인 허가 발급 때 저장된 입력을 다시 읽는다. 기존 연결의 장비 열기 조건·신원·배선과 새 입력의 안전 지문을 대조한다. 안전 조건 변경은 승인을 철회하고 안전 확인을 시작한다. 주석·변수 등 안전과 무관한 편집 뒤에도 같은 승인이 유효하다. 각 실행은 그 실행이 지정한 최신 입력 바이트를 따로 고정한다. 발급은 엔진이 현재 확인한 신원·안전 지문 및 만료에 묶인다. 시험을 지정한 허가에는 같은 벤치에서 검증한 입력 묶음 지문이 필요하다.
 
 실행 중과 실행 사이 모두 제어 통로 유실과 심장박동 만료는 저장한 안전 계획을 구동한다. 안전 요청의 채널별 종결과 연결 해제는 별도 관찰이다. 정상 닫기는 확인 뒤 장비를 해제하고 잠금을 반환한 다음 응답한다. 실행 종료 알림은 기록을 접은 결과를 싣는다.
+
+### 엔진 제어의 시뮬레이션 실행 모니터 (FX-SIMMON, FR 판정 97)
+
+`"monitor":true`로 구독한 시뮬레이션 시작(`run.start`, `run.debug_start`)의 쌍둥이 값을 `run.monitor`로 보낸다(꼴과 흐름은 `hbs_wire.md`의 「FX-SIMMON · 시뮬레이션 실행의 모니터」).
+
+- **같은 투영.** 벤치 연결의 투영(`bench/monitor.rs`)을 크레이트의 `src/monitor.rs`로 옮겨 두 세션이 함께 쓴다. 세션(`MonitorSession`), 원천, 배치 시계만 다르다: 벤치는 `Monitor::bench(세대)`(원천 `bench`, 엔진 시계), 실행은 `Monitor::new(Run(id), simulated, 실행 시계)`다. 기록이 받은 증거만 비춘다: 읽기 줄은 그 값들, 구독한 스트림의 사건은 그 항목, 장비 연결이 메시지 밖에 쓴 줄은 콘솔이다. 읽기를 새로 일정에 넣지 않는다. 보내지 않은 배치의 대기열(`MonitorQueue`: 확인 없는 배치 하나, 여덟 개 보관, 넘친 배치의 유실 수)도 같은 코드다.
+- **실행 쪽.** 구독한 시작의 실행 다리(`RunBridge::with_monitor`)가 그 실행의 투영과 대기열을 가진다. 시뮬레이션 세션(`session.rs`)이 기록이 받은 줄마다 호스트의 지금(가상)과 실행 시계로 다리에 넘기고(`monitored`), 링크가 시뮬레이터 연결에 대해 `err`에 쓰는 것(그 stderr, `log` 줄, 링크의 알림)을 같은 다리의 콘솔로 넘긴다(`monitored_lines`. 호스트 자신의 줄은 넘기지 않는다). 그 바이트는 조각으로 온다(링크가 말하는 줄은 글과 줄바꿈 두 번에 쓰이고, stderr는 받은 그대로다). 다리가 줄바꿈까지 모아 온전한 줄만 배치에 싣는다: 줄을 끝내지 않은 조각은 배치를 짓지 않고, 한 번의 쓰기가 끝낸 줄들이 배치 하나이며, 줄바꿈 없이 남은 마지막 줄은 실행의 끝(`run.finished` 전)에 그대로 간다. 줄바꿈 없는 한 줄은 `CONSOLE_LINE_BYTES_MAX`(4096 바이트, 코드 상수) 조각으로 간다. 시뮬레이터가 그런 줄을 쓰지 않는 보통 실행에서는 콘솔이 비고, 쌍둥이 콘솔(`console` 타입 역할)이 낸 줄은 그 구독의 스트림 항목이라 읽기 행(`uart.line.text`)으로 비친다(벤치의 콘솔 장비와 같다).
+- **제어 소유자.** 다리의 대기열이 확인을 받으면 다음 배치를 내고(`run.monitor_credit`은 실행 중인 실행의 다리에만 간다), 실행이 끝나 `run.finished`가 서 있으면 남은 배치를 확인 없이 먼저 보낸다. 끝난 실행의 확인은 효력이 없다. 투영이 순번을 다 쓰면 모니터만 끝나고 그 까닭이 엔진 진단 줄이다. 실행과 기록은 그대로 간다.
+- **기록과 무관.** 모니터는 기록을 읽거나 쓰지 않는다. 같은 실행을 구독하든 않든 기록 줄(머리의 실행 id·시작 시각·입력 경로를 가린 것), 끝, 종료 코드가 같다.
+- **시험.** `src/monitor.rs`의 단위 시험(실행의 원천·시계·콘솔, 대기열의 확인·유실·끝의 보냄), `src/session.rs`의 `monitor_lines`(링크가 말한 한 줄이 배치 하나, 여러 쓰기와 호출에 나뉜 줄, 쓰기 사이에 나뉜 CR LF, 끝의 남은 줄과 긴 줄의 조각), `tests/fx_simmon`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 프로젝트 `fixtures/s9/sim_monitor/project`: 배치와 `run.finished`가 손 대화록의 바이트, 구독한 실행과 하지 않은 실행의 기록이 같음, 구독하지 않으면 배치 없음). 벤치의 시험(`tests/bench_run`의 모니터 스트림, `tests/fx_cli2`의 두 언어 소스 검사는 `monitor.rs`를 읽는다)은 그대로다.
 
 ## 5단계 계약 39 · 코드 명령
 
@@ -2213,7 +2229,16 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 작성부터 시뮬레이션과 내보내기까지의 예는 [시나리오 작성에서 실행 기록 내보내기까지](../spec/scenario-and-export.md)에 있다.
 
-전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, ExportFormat과 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.
+### FX-MEAS · 줄 단위 내보내기 `--format csv-lines` (판정 99의 GEN-R-17)
+
+- `hbs export <실행 폴더> --format csv-lines`는 그 기록의 판정 줄과 측정 줄(`let`)을 한 행씩 싣는 줄 단위 CSV(`hbs_record.md` 「줄 단위 내보내기 판 1」)를 stdout에 쓴다. 읽기, 사본의 확인, 찢긴 마지막 줄(판단 D-11), 원인 글과 종료 코드는 `junit`, `csv`와 같다. 바이트는 언어 선택에 독립이다.
+- 기록은 줄마다 접으며(`fold_run_to_torn`의 `observe`) 그 줄을 `hbs_record::RecordLines`에도 넘긴다. 기록 전체를 쥐지 않는다.
+- `--format`의 값은 `junit`, `csv`, `csv-lines`의 셋이고 그 밖은 지금처럼 `InvalidValue { option: "--format" }`(종료 2)다. 대소문자가 다른 철자도 그 밖이다.
+- **표면.** `Command::Export { folder, format }`의 `format`은 `export::ExportKind`다: `Report(ExportFormat)`(판 2의 `junit`, `csv`) 또는 `Lines`. `export_record(folder, format: impl Into<ExportKind>, out)`는 `ExportFormat`도 받는다(`From<ExportFormat>`). `lib.rs`가 범위 밖이라 `ExportKind`를 다시 내보내지 않는다: 크레이트 밖에서는 `parse_args`가 지은 값이나 `ExportFormat`으로만 닿는다(보고의 요청).
+- **사용법 줄.** `Usage: hbs export <run-folder> --format junit|csv`(와 도움말의 그 줄)는 바꾸지 않았다: 그 글을 박아 둔 `tests/fx_cli`가 범위 밖이다(보고의 요청).
+- 시험: `tests/fx_meas/`(판 1·3 손 기록의 손 기준, 두 언어, 판 2의 형식과 모르는 형식, `rails.hbt`의 실제 실행, 회귀 fixture 다섯 보드).
+
+전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, 내보내기의 종류(`ExportKind`: 판 2의 `ExportFormat`이나 줄 단위, FX-MEAS)와 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.
 
 ## FR 수정 FX-CLI (판정 96)
 

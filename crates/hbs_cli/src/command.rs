@@ -115,9 +115,10 @@ pub enum Command {
     CheckBench(CheckBenchRequest),
     Plan(PlanRequest),
     Engine,
+    /// `hbs export <folder> --format junit|csv|csv-lines` (FX-MEAS: `csv-lines`).
     Export {
         folder: PathBuf,
-        format: hbs_record::ExportFormat,
+        format: crate::export::ExportKind,
     },
     PackTest(crate::PackTestRequest),
     PackEnable(crate::PackEnableRequest),
@@ -330,8 +331,9 @@ fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, Usag
         if word == "--format" {
             let raw = value("--format", format.is_some(), args.next())?;
             format = Some(match text(&raw)? {
-                "junit" => hbs_record::ExportFormat::Junit,
-                "csv" => hbs_record::ExportFormat::Csv,
+                "junit" => hbs_record::ExportFormat::Junit.into(),
+                "csv" => hbs_record::ExportFormat::Csv.into(),
+                "csv-lines" => crate::export::ExportKind::Lines,
                 _ => {
                     return Err(UsageError::InvalidValue {
                         option: "--format",

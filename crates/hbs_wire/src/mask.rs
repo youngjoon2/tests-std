@@ -65,9 +65,16 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                     }
                 }
             }
-            Some(Method::Stop | Method::Credit | Method::DebugControl | Method::DebugChanged) => {
-                targets.extend(member(params, "run"))
-            }
+            // FX-SAFE: the bench file a recovery names, as in a preflight (`hbs_wire.md` 29.1).
+            Some(Method::Recover) => targets.extend(within(params, &["bench", "path"])),
+            Some(
+                Method::Stop
+                | Method::Credit
+                | Method::DebugControl
+                | Method::DebugChanged
+                | Method::RunMonitorChanged
+                | Method::RunMonitorCredit,
+            ) => targets.extend(member(params, "run")),
             Some(Method::Progress) => {
                 targets.extend(member(params, "run"));
             }

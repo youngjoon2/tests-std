@@ -115,6 +115,10 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 `final_stderr_loss`는 사건 스트림을 끝까지 소비한 호출자가 프로세스와 파이프 회수 뒤의 누적 stderr 유실을 관찰하는 경로다. 낱개 누락 사건에 다시 더하지 않는다.
 
+### FX-SAFE · 연결 없이 안전 상태로 (판정 96 물결 3, FR-GAP-12)
+
+`BenchControl::recover(&BenchRecovery) -> Reply<RecoveryReport>`는 `bench.recover`(`hbs_wire.md` 29.1)를 Urgent 칸으로 한 번 보낸다. 세대를 싣지 않고 연결이 없어도 된다. 벤치 제어를 협상하지 않은 연결에서는 보내지 않고 `NotReady`다. 엔진의 답을 그대로 주고, 오류 답은 `Remote`, 답 전에 통로가 끝나면 `Ended`다. 결과 불명 뒤에 다시 보내지 않는다. 다시 내보내는 wire 타입: `BenchRecovery`, `RecoveryReport`, `RecoveredChannel`, `RecoveredBus`, `RecoveryFault`, `ErrorReason`, 그리고 `Remote`가 싣는 `ErrorObject`, `ErrorData`, `ErrorKind`(`ControlErrorKind`로). 시험: `tests/bench`의 `a_recovery_is_sent_once_and_its_answer_or_its_loss_is_kept`(`fixtures/s9/safe/`의 손 대화록 둘, 시뮬레이션만 협상한 연결).
+
 ## 5단계 연결과 사건
 
 `start_debug`가 수락된 실행만 디버그 관찰을 받는다. `debug_control`은 현재 실행과 마지막 관찰 토큰을 사용한다. 수신한 run·target이 시작 답과 다르거나 token이 이전과 같거나 작으면 원문을 가진 프로토콜 오류로 세션이 끝난다. 디버그 없이 시작한 실행에 들어온 디버그 통지도 같은 오류다.
@@ -122,6 +126,13 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 `observe`는 현재 벤치의 모니터 구독을 요청한다. 모니터 통지는 벤치 대상을 수락한 연결에서 양의 세션 번호와 순번을 가져야 한다. 소비한 순번은 `bench.monitor_credit`으로 돌려준다. `manual`은 표시한 세션·판과 유휴 폴더 또는 정지 토큰을 전하며, `manage_pack`은 검사 때 본 팩 내용과 확인 정보를 전한다. 오류와 결과는 엔진이 준 종류와 원문을 보존한다.
 
 동시 벤치 요청의 응답 순서는 보장하지 않는다. 호출자는 요청 id로 답을 대응한다. EngineEnd와 ClientError의 detail_in(Language)은 알려진 원인을 양 언어로 설명하고 엔진이 준 원문을 구별한다. 기본 언어는 없다: 한국어를 고르던 `EngineEnd::detail()`, `ClientError::detail()`, `bench_reason(raw)`를 지웠고(S7-LANG4, ACC-7.5), 화면은 `detail_in(Language)`와 `bench_reason_in(BenchLabels, raw)`에 자기 창의 언어를 준다. 띄우기와 통로의 원인(`Launch`, `Transport`)은 작업 이름과 시스템의 글 그대로라 두 언어에서 같다.
+
+### FX-SIMMON · 시뮬레이션 실행의 모니터 (FR 판정 97)
+
+- **구독.** `StartRequest::monitor`(`Some(true)`)가 그 실행의 모니터를 구독한다(`start`와 `start_debug`의 `start`). 시작 답 `Started`부터 그 실행의 `run.finished`까지 그 실행의 `run.monitor`를 받는다.
+- **사건.** 실행의 배치도 `ClientEvent::Monitor(Arc<MonitorUpdate>)`이고, 누구의 것인지는 `MonitorUpdate::session`(`MonitorSession::Bench(n)` 또는 `Run(id)`, 다시 내보낸다)이 말한다. `run.monitor`는 구독한 시작의 실행 중에, 그 실행의 id와 양의 순번일 때만 받는다. 그 밖(구독하지 않은 시작, 다른 실행, 끝난 뒤, 순번 0)은 원문을 가진 프로토콜 끝이다. `bench.monitor`는 앞과 같이 벤치 대상을 받아들인 연결에서 양의 연결 세대(`Bench(n)`, n > 0)여야 한다.
+- **확인.** `next_event`가 배치를 넘길 때 그 배치의 세션으로 확인 하나를 돌려준다: 벤치는 `bench.monitor_credit`(`session`), 실행은 `run.monitor_credit`(`run`). 호출자가 따로 보내는 표면은 없다.
+- **시험.** `tests/run_monitor`: 손 대화록 `fixtures/s9/sim_monitor/run-monitor.transcript`의 재생 상대로 배치 다섯이 차례로 호출자에게 가고 보낸 줄(확인 포함)이 대화록의 줄과 같음, 구독하지 않은 시작의 배치는 원문을 가진 프로토콜 끝이고 확인을 보내지 않음.
 
 ## FR 수정 FX-CLI (판정 96)
 

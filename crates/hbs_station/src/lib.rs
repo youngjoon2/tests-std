@@ -8,7 +8,10 @@ pub mod fixtures;
 mod session;
 pub use bench::*;
 use gpui::{Context, EventEmitter, Task};
-use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
+/// The client's error a refused, unsent or lost recovery keeps (FX-SAFE), so that a view can
+/// word it, with the end of the engine it may name.
+pub use hbs_engine_client::{ClientError, EngineEnd};
+use hbs_engine_client::{ClientEvent, EngineControl};
 pub use hbs_engine_client::{ControlMethod, HEARTBEAT_INTERVAL_MS};
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
@@ -78,6 +81,11 @@ pub struct StationSnapshot {
     pub session: SessionState,
     pub bench: BenchSnapshot,
     pub generation: u64,
+    /// The monitor of the last simulation run that sent its values (FX-SIMMON). It outlives
+    /// the run and its engine session until another run's first batch replaces it.
+    pub run_monitor: Option<Arc<monitor::RunMonitor>>,
+    /// Whose values the monitor shows ([`StationSnapshot::monitor`]).
+    pub monitor_shown: monitor::MonitorShown,
 }
 
 #[derive(Clone)]
@@ -169,6 +177,8 @@ pub struct Station {
     abandoned: bool,
     bench_port: Option<Rc<RefCell<dyn hbs_engine_client::BenchControl>>>,
     bench_serial: u64,
+    /// The number of the last recovery without a connection (FX-SAFE).
+    recovery_number: u64,
 }
 impl EventEmitter<StationEvent> for Station {}
 impl Station {
@@ -179,12 +189,15 @@ impl Station {
             abandoned: false,
             bench_port: None,
             bench_serial: 0,
+            recovery_number: 0,
             place: place.clone(),
             snapshot: Arc::new(StationSnapshot {
                 engine: place.ok_or(EngineUnavailable::NoPlace),
                 session: SessionState::Idle,
                 bench: BenchSnapshot::default(),
                 generation: 0,
+                run_monitor: None,
+                monitor_shown: monitor::MonitorShown::Bench,
             }),
         }
     }

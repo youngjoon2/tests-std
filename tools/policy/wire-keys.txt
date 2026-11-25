@@ -243,6 +243,8 @@ development
 grant
 revoke
 conflict
+# FX-SIMMON (FR judgment 97): the subscription of a simulated start to its run's monitor.
+monitor
 
 # Stage 6 (contracts 41 and 42, S3-C decision 86.3): ACP, knowledge MCP and snapshot v2 members that
 # are also common words. pack stays out: hbs_simhost tests hold it as a JSON key.
@@ -323,6 +325,13 @@ tools
 # FR fix FX-CLI (judgment 96, FR-FNB-3): the two-language reason of a control error (data.reason).
 en
 ko
+
+# FR fix FX-SAFE (judgment 96, FR-GAP-12; hbs_wire.md 29.1): the answer of bench.recover, the
+# channels made safe without a bench connection (the other members are listed above).
+all_confirmed
+settled
+buses
+faults
 
 # Record version 2 (FX-ENG4, FR-FNA-25): the member of the `command` source of a `let` line that
 # names the code command's output (`command`, `id` and `from` are listed above).

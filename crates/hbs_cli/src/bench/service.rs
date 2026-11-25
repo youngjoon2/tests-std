@@ -24,6 +24,9 @@ pub(crate) enum Command {
     Keep(c::BenchConnection),
     Safe(c::BenchConnection),
     Close(c::BenchConnection),
+    /// `hbs safe --bench` of a bench file without a connection (FX-SAFE, `hbs_wire.md` 29.1).
+    /// It names no session: an open bench refuses it (`busy / bench_connected`).
+    Recover(c::BenchRecovery),
     Permit(c::BenchPermitRequest),
     Start {
         session: u64,
@@ -33,7 +36,7 @@ pub(crate) enum Command {
 }
 impl Command {
     fn urgent(&self) -> bool {
-        matches!(self, Self::Safe(_) | Self::Close(_))
+        matches!(self, Self::Safe(_) | Self::Close(_) | Self::Recover(_))
     }
     pub(super) fn session(&self) -> Option<u64> {
         match self {
@@ -52,6 +55,7 @@ pub(crate) enum Response {
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
     Observation(c::BenchObservation),
+    Recovery(c::RecoveryReport),
     /// A refusal: the kind, the detail of 29 (original data or a contract spelling) and the
     /// host's two-language reason when those do not say why ([`control_reason`]).
     Error(
@@ -158,8 +162,7 @@ struct State {
     stopped: bool,
     replies: VecDeque<(Id, Box<Response>)>,
     changed: Option<Arc<c::BenchObservation>>,
-    monitor: VecDeque<c::MonitorUpdate>,
-    monitor_in_flight: Option<(u64, u64)>,
+    monitor: crate::monitor::MonitorQueue,
     ended: Option<Result<(), String>>,
     connected: bool,
     normal_busy: Option<Id>,
@@ -255,25 +258,11 @@ impl Mailbox {
     }
     /// The consumer sees evictions as gaps in the producer's per-session sequence.
     pub fn monitor(&self, batch: c::MonitorUpdate) {
-        const QUEUED_BATCHES: usize = 8;
         let mut state = self.state();
         if state.lost {
             return;
         }
-        if state
-            .monitor
-            .back()
-            .is_some_and(|last| last.session != batch.session)
-        {
-            state.monitor.clear();
-        }
-        if state.monitor.len() == QUEUED_BATCHES
-            && let Some(evicted) = state.monitor.pop_front()
-            && let Some(next) = state.monitor.front_mut()
-        {
-            next.lost = next.lost.saturating_add(evicted.lost).saturating_add(1);
-        }
-        state.monitor.push_back(batch);
+        state.monitor.push(batch);
         drop(state);
         self.owner.wake();
     }
@@ -338,10 +327,7 @@ impl Mailbox {
         if let Some(reason) = s.ended.take() {
             return Poll::Ready(Update::Ended(reason));
         }
-        if s.monitor_in_flight.is_none()
-            && let Some(batch) = s.monitor.pop_front()
-        {
-            s.monitor_in_flight = Some((batch.session, batch.sequence));
+        if let Some(batch) = s.monitor.next() {
             return Poll::Ready(Update::Monitor(Arc::new(batch)));
         }
         Poll::Pending
@@ -386,8 +372,7 @@ impl Service {
     }
     pub fn monitor_credit(&self, credit: c::MonitorCredit) {
         let mut s = self.mail.state();
-        if s.monitor_in_flight == Some((credit.session, credit.sequence)) {
-            s.monitor_in_flight = None;
+        if s.monitor.credit(&credit) {
             drop(s);
             self.mail.owner.wake();
         }
@@ -424,5 +409,48 @@ impl Drop for Service {
     fn drop(&mut self) {
         self.lose(ControlLoss::Eof);
         let _joined = self.join();
+    }
+}
+
+#[cfg(test)]
+mod recovery_lane {
+    //! FX-SAFE (`hbs_wire.md` 29.1): where a recovery waits in the session mailbox.
+    use super::*;
+
+    fn recovery() -> Command {
+        Command::Recover(c::BenchRecovery {
+            bench: "EXAMPLE.bench.toml".into(),
+        })
+    }
+
+    /// Catches a recovery queued behind a normal request (a connection being opened, a
+    /// discovery), which safing must outrun as `bench.safe` does, and a recovery that names a
+    /// session, which an open bench would then take instead of refusing as `bench_connected`.
+    #[test]
+    fn a_recovery_takes_the_urgent_slot_and_names_no_session() {
+        assert!(recovery().urgent());
+        assert_eq!(recovery().session(), None);
+        let mail = Mailbox::default();
+        let query = c::DiscoveryQuery {
+            driver: "example".into(),
+            transport: "serial".into(),
+        };
+        mail.submit(Id::Number("1".into()), Command::Discover(query.clone()))
+            .unwrap();
+        assert_eq!(
+            mail.submit(Id::Number("2".into()), Command::Discover(query)),
+            Err(c::ErrorKind::Busy)
+        );
+        mail.submit(Id::Number("3".into()), recovery()).unwrap();
+        assert_eq!(
+            mail.submit(Id::Number("4".into()), recovery()),
+            Err(c::ErrorKind::Busy)
+        );
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        let Poll::Ready(Input::Request(first)) = mail.poll(&mut cx) else {
+            panic!("no request is waiting")
+        };
+        assert!(matches!(first.command, Command::Recover(_)));
     }
 }

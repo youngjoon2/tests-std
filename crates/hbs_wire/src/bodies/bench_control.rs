@@ -6,8 +6,143 @@ bodies!(
     c::BenchConnection,
     c::BenchApproval,
     c::BenchPermitRequest,
-    c::BenchObservation
+    c::BenchObservation,
+    c::BenchRecovery,
+    c::RecoveryReport
 );
+
+/// `{"bench":{"path":…}}` (FX-SAFE, `hbs_wire.md` 29.1): the bench of `bench.preflight`
+/// without a digest, as `hbs safe --bench` takes a path. An empty path is not a bench file.
+impl Shape for c::BenchRecovery {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        if self.bench.is_empty() {
+            return Err(bad("bench.path: empty"));
+        }
+        out.object("bench", |out| {
+            out.string("path", &self.bench);
+            Ok(())
+        })
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let bench = fields.object("bench", |fields| fields.string("path"))?;
+        if bench.is_empty() {
+            return Err(WireError::WrongType { field: "path" });
+        }
+        Ok(Self { bench })
+    }
+}
+
+fn write_outcome(
+    out: &mut Object<'_>,
+    outcome: Option<&Known<c::ChannelOutcome>>,
+) -> Result<(), WireError> {
+    if let Some(v) = outcome {
+        out.string(
+            "outcome",
+            spelling(
+                "outcome",
+                v,
+                c::ChannelOutcome::as_str,
+                c::ChannelOutcome::parse,
+            )?,
+        );
+    }
+    Ok(())
+}
+fn read_outcome(
+    fields: &mut Fields<'_, '_>,
+) -> Result<Option<Known<c::ChannelOutcome>>, WireError> {
+    fields
+        .opt("outcome")
+        .map(|n| known_of(n, "outcome", c::ChannelOutcome::parse))
+        .transpose()
+}
+
+impl Shape for c::RecoveredChannel {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("bench", &self.bench);
+        out.string("device", &self.device);
+        out.string("endpoint", &self.endpoint);
+        out.string("channel", &self.channel);
+        out.string("role", &self.role);
+        write_outcome(out, self.outcome.as_ref())?;
+        out.bool("settled", self.settled);
+        if let Some(v) = &self.detail {
+            out.string("detail", v);
+        }
+        write_words(out, self.reason.as_deref())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            bench: fields.string("bench")?,
+            device: fields.string("device")?,
+            endpoint: fields.string("endpoint")?,
+            channel: fields.string("channel")?,
+            role: fields.string("role")?,
+            outcome: read_outcome(fields)?,
+            settled: fields.bool("settled")?,
+            detail: fields.opt_string("detail")?,
+            reason: read_words(fields)?,
+        })
+    }
+}
+
+impl Shape for c::RecoveredBus {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("device", &self.device);
+        write_outcome(out, self.outcome.as_ref())?;
+        write_words(out, self.reason.as_deref())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            device: fields.string("device")?,
+            outcome: read_outcome(fields)?,
+            reason: read_words(fields)?,
+        })
+    }
+}
+
+impl Shape for c::RecoveryFault {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("device", &self.device);
+        write_words(out, Some(&self.reason))
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            device: fields.string("device")?,
+            reason: read_words(fields)?.ok_or(WireError::Missing { field: "reason" })?,
+        })
+    }
+}
+
+impl Shape for c::RecoveryReport {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.bool("all_confirmed", self.all_confirmed);
+        out.array("channels", |items| {
+            self.channels
+                .iter()
+                .try_for_each(|v| items.object(|out| v.write(out)))
+        })?;
+        out.array("buses", |items| {
+            self.buses
+                .iter()
+                .try_for_each(|v| items.object(|out| v.write(out)))
+        })?;
+        out.array("faults", |items| {
+            self.faults
+                .iter()
+                .try_for_each(|v| items.object(|out| v.write(out)))
+        })
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            all_confirmed: fields.bool("all_confirmed")?,
+            channels: fields.objects("channels", c::RecoveredChannel::read)?,
+            buses: fields.objects("buses", c::RecoveredBus::read)?,
+            faults: fields.objects("faults", c::RecoveryFault::read)?,
+        })
+    }
+}
 
 impl Shape for c::BenchFiles {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {

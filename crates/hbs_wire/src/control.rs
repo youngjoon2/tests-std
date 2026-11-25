@@ -41,7 +41,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 25, {
+spelling_table!(Method, 28, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -57,6 +57,9 @@ spelling_table!(Method, 25, {
     Keep => "bench.keep",
     MakeSafe => "bench.safe",
     CloseBench => "bench.close",
+    // FX-SAFE (FR-GAP-12): the channels this PC's energization ledger holds for a bench
+    // file's addresses, made safe without a bench connection (`hbs safe --bench`).
+    Recover => "bench.recover",
     IssuePermit => "bench.permit",
     BenchChanged => "bench.changed",
     DebugStart => "run.debug_start",
@@ -67,6 +70,10 @@ spelling_table!(Method, 25, {
     MonitorCredit => "bench.monitor_credit",
     Observe => "bench.observe",
     ManagePack => "pack.manage",
+    // FX-SIMMON: the monitor of a simulation run whose start asked for it (`monitor`), and
+    // its credit. The bench connection's pair above is unchanged.
+    RunMonitorChanged => "run.monitor",
+    RunMonitorCredit => "run.monitor_credit",
 });
 
 impl Method {
@@ -76,7 +83,8 @@ impl Method {
             | Self::Finished
             | Self::BenchChanged
             | Self::DebugChanged
-            | Self::MonitorChanged => Direction::EngineToClient,
+            | Self::MonitorChanged
+            | Self::RunMonitorChanged => Direction::EngineToClient,
             _ => Direction::ClientToEngine,
         }
     }
@@ -87,18 +95,22 @@ impl Method {
             | Self::Progress
             | Self::Credit
             | Self::MonitorCredit
+            | Self::RunMonitorCredit
             | Self::Finished
             | Self::BenchChanged
             | Self::DebugChanged
-            | Self::MonitorChanged => MessageKind::Notification,
+            | Self::MonitorChanged
+            | Self::RunMonitorChanged => MessageKind::Notification,
             _ => MessageKind::Request,
         }
     }
 
     pub fn class(&self) -> MessageClass {
         match self {
-            Self::Stop | Self::MakeSafe | Self::CloseBench => MessageClass::Urgent,
-            Self::Heartbeat | Self::Credit | Self::MonitorCredit => MessageClass::Flow,
+            Self::Stop | Self::MakeSafe | Self::CloseBench | Self::Recover => MessageClass::Urgent,
+            Self::Heartbeat | Self::Credit | Self::MonitorCredit | Self::RunMonitorCredit => {
+                MessageClass::Flow
+            }
             _ => MessageClass::Normal,
         }
     }

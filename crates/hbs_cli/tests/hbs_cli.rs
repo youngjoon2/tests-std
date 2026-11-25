@@ -28,6 +28,7 @@ mod demo_v2;
 mod exit;
 
 mod fx_conf;
+mod fx_meas;
 
 mod fx_gen;
 mod fx_prof;
@@ -36,6 +37,8 @@ mod fx_eng3;
 mod fx_simcmd;
 mod fx_std7;
 mod fx_twin;
+
+mod fx_simmon;
 
 mod export;
 mod fmt;

@@ -1,0 +1,8 @@
+schema = 1
+
+# 300 ms after power is on, the board says it is ready on its console and draws its current.
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "300 ms"
+emit = { role = "uart", line = "READY" }
+draw = { role = "main", current = "250 mA" }

@@ -1,0 +1,283 @@
+//! FX-SAFE (FR judgment 96, FR-GAP-12; `hbs_station.md` "연결 없이 안전 상태로"): the
+//! channels this PC's energization ledger holds, made safe through the engine without a bench
+//! connection (`bench.recover`, `hbs safe --bench`'s path). The app reads the ledger and gives
+//! the station what it read; only the engine's answer says what was done.
+use super::*;
+pub use hbs_engine_client::{
+    BenchRecovery, ErrorReason, RecoveredBus, RecoveredChannel, RecoveryFault, RecoveryReport,
+};
+use hbs_schema::language::LocalizedText;
+
+/// One channel of the energization ledger, by the names it recorded (contract 51's channel
+/// key): what the app asked the engine to make safe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerChannel {
+    pub bench: String,
+    pub device: String,
+    pub endpoint: String,
+    pub channel: String,
+    pub role: String,
+}
+impl LedgerChannel {
+    /// Whether the engine's answer element names this channel (all five recorded names).
+    pub fn is(&self, answered: &RecoveredChannel) -> bool {
+        self.bench == answered.bench
+            && self.device == answered.device
+            && self.endpoint == answered.endpoint
+            && self.channel == answered.channel
+            && self.role == answered.role
+    }
+}
+
+/// This PC's energization ledger as the app last read it, by whichever read came last (the
+/// assembly's at start, for a project and after an answer; the bench panel's on its own and
+/// on its button). The panel's `통전 가능성 남음` rows, whether "안전 상태로" goes without a
+/// connection, and the channels it asks for all come from this one value (FX-SAFE fix F2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LedgerReading {
+    /// The channels with an energize intent, in the ledger's order.
+    Read(Arc<[LedgerChannel]>),
+    /// The ledger could not be read: the store's words.
+    Failed(Arc<LocalizedText>),
+}
+
+/// A recovery to ask for: the saved bench file the engine reads, and the ledger channels the
+/// app asks it for (the engine takes every entry at that file's addresses).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryRequest {
+    pub bench: Arc<str>,
+    pub asked: Arc<[LedgerChannel]>,
+}
+
+/// What came of a recovery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecoveryAnswer {
+    /// Sent; the engine has not answered.
+    Pending,
+    /// The engine's answer: per channel what it reached and whether it cleared the entry.
+    Answered(Arc<RecoveryReport>),
+    /// The engine refused the request with its error reply, before it acted on a channel.
+    Refused(ClientError),
+    /// Not sent: this engine session cannot carry it (no bench control).
+    NotSent(ClientError),
+    /// The answer was lost: what the engine did to each channel is unknown. Not sent again.
+    Lost(ClientError),
+}
+
+/// The last recovery of this app run. A new engine session keeps it: it is about this PC's
+/// ledger, not about a connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerRecovery {
+    /// Increases with every recovery this station asked for.
+    pub number: u64,
+    pub bench: Arc<str>,
+    pub asked: Arc<[LedgerChannel]>,
+    pub answer: RecoveryAnswer,
+}
+impl LedgerRecovery {
+    /// The channels asked for that the engine's answer does not name: it reached none of
+    /// them, and they have no end state. Empty unless the engine answered.
+    pub fn unanswered(&self) -> impl Iterator<Item = &LedgerChannel> {
+        let report = match &self.answer {
+            RecoveryAnswer::Answered(report) => Some(report),
+            _ => None,
+        };
+        self.asked.iter().filter(move |asked| {
+            report.is_some_and(|report| !report.channels.iter().any(|c| asked.is(c)))
+        })
+    }
+    /// Whether the recovery made safe what it asked for: the engine answered with all of its
+    /// intents confirmed and named every channel asked for (FX-SAFE fix F1: an answer that
+    /// matched nothing is no bench made safe).
+    pub fn confirmed(&self) -> bool {
+        matches!(&self.answer, RecoveryAnswer::Answered(report) if report.all_confirmed)
+            && self.unanswered().next().is_none()
+    }
+}
+
+/// Why a press of "안전 상태로" cannot go without a connection now.
+enum Blocked<'a> {
+    Connected,
+    Awaiting,
+    NotRead,
+    Failed(&'a LocalizedText),
+    NoChannel,
+    NoChannelOf(&'a str),
+}
+impl Blocked<'_> {
+    fn text(&self) -> LocalizedText {
+        match self {
+            Self::Connected => {
+                hbs_schema::human_text!("A bench is connected", "벤치가 연결되어 있음")
+            }
+            Self::Awaiting => {
+                hbs_schema::human_text!("Awaiting engine response", "엔진 응답 대기")
+            }
+            Self::NotRead => hbs_schema::human_text!(
+                "the energization ledger has not been read",
+                "통전 기록부를 읽지 않음"
+            ),
+            Self::Failed(why) => hbs_schema::human_text!(
+                |lang| "the energization ledger could not be read: {}",
+                "통전 기록부를 읽지 못함: {}",
+                why.text(lang)
+            ),
+            Self::NoChannel => hbs_schema::human_text!(
+                "no channel in the energization ledger at last read",
+                "마지막 조회의 통전 기록부에 채널 없음"
+            ),
+            Self::NoChannelOf(bench) => hbs_schema::human_text!(
+                "no channel of bench {bench} in the energization ledger at last read",
+                "마지막 조회의 통전 기록부에 벤치 {bench}의 채널 없음"
+            ),
+        }
+    }
+}
+
+impl BenchSnapshot {
+    /// Whether a press of "안전 상태로" makes the ledger's channels safe without a connection
+    /// ([`Self::recovery_unavailable`] has no reason).
+    pub fn recovery_available(&self) -> bool {
+        self.recovery_blocked(None).is_none()
+    }
+    /// Why "안전 상태로" cannot make the ledger's channels (those of `bench`, or all) safe
+    /// without a connection now, in both languages; `None` when it can. A bench connected in a
+    /// live engine session takes `bench.safe` instead; a recovery that waits for its answer is
+    /// not sent beside it; the channels are those of the last read ([`Self::ledger`]).
+    pub fn recovery_unavailable(&self, bench: Option<&str>) -> Option<LocalizedText> {
+        self.recovery_blocked(bench).map(|blocked| blocked.text())
+    }
+    fn recovery_blocked<'a>(&'a self, bench: Option<&'a str>) -> Option<Blocked<'a>> {
+        if self.connection.is_some() && !self.control_lost {
+            return Some(Blocked::Connected);
+        }
+        if self.pending == Some(BenchOperation::Recover) {
+            return Some(Blocked::Awaiting);
+        }
+        let channels = match &self.ledger {
+            None => return Some(Blocked::NotRead),
+            Some(LedgerReading::Failed(why)) => return Some(Blocked::Failed(why)),
+            Some(LedgerReading::Read(channels)) => channels,
+        };
+        if channels
+            .iter()
+            .any(|c| bench.is_none_or(|bench| c.bench == bench))
+        {
+            return None;
+        }
+        Some(bench.map_or(Blocked::NoChannel, Blocked::NoChannelOf))
+    }
+    /// The channels of the last ledger read; none before a read or after a failed one.
+    pub fn ledger_channels(&self) -> &[LedgerChannel] {
+        match &self.ledger {
+            Some(LedgerReading::Read(channels)) => channels,
+            _ => &[],
+        }
+    }
+    /// Whether a press of "안전 상태로" goes to the connected bench (`bench.safe`).
+    pub fn session_safety_available(&self) -> bool {
+        self.session_safety_unavailable_in(|english, _| english)
+            .is_none()
+    }
+}
+
+impl Station {
+    /// What the app read of this PC's energization ledger, every time it reads it. It is no
+    /// state of a channel and nothing here counts one off.
+    pub fn note_ledger(&mut self, reading: LedgerReading, cx: &mut Context<Self>) {
+        if self.snapshot.bench.ledger.as_ref() == Some(&reading) {
+            return;
+        }
+        Arc::make_mut(&mut self.snapshot).bench.ledger = Some(reading);
+        cx.emit(StationEvent::Changed(self.snapshot()));
+    }
+
+    /// Sends `bench.recover` for `request` once (`BenchRequest::Recover`; the common checks of
+    /// `request_bench` passed). Not sent again when its answer is lost.
+    pub(super) fn request_recovery(
+        &mut self,
+        request: RecoveryRequest,
+        cx: &mut Context<Self>,
+    ) -> Result<(), StationError> {
+        let port = self.bench_port.as_ref().ok_or(StationError::NoSession)?;
+        let serial = self
+            .bench_serial
+            .checked_add(1)
+            .ok_or(StationError::GenerationExhausted)?;
+        let number = self
+            .recovery_number
+            .checked_add(1)
+            .ok_or(StationError::GenerationExhausted)?;
+        let reply = port.borrow_mut().recover(&BenchRecovery {
+            bench: request.bench.to_string(),
+        });
+        self.bench_serial = serial;
+        self.recovery_number = number;
+        let data = &mut Arc::make_mut(&mut self.snapshot).bench;
+        data.recovery = Some(Arc::new(LedgerRecovery {
+            number,
+            bench: request.bench,
+            asked: request.asked,
+            answer: RecoveryAnswer::Pending,
+        }));
+        data.pending = Some(BenchOperation::Recover);
+        cx.emit(StationEvent::Changed(self.snapshot()));
+        cx.spawn(async move |this, cx| {
+            let result = reply.await;
+            let _ = this.update(cx, |station, cx| {
+                station.recovery_answered(number, serial, result, cx)
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// The reply of recovery `number`. An engine end may have called it lost first; the reply
+    /// then says better what came of it (the engine's answer, or the end's own cause).
+    fn recovery_answered(
+        &mut self,
+        number: u64,
+        serial: u64,
+        result: Result<RecoveryReport, ClientError>,
+        cx: &mut Context<Self>,
+    ) {
+        let data = &mut Arc::make_mut(&mut self.snapshot).bench;
+        let Some(recovery) = data.recovery.as_mut().filter(|r| r.number == number) else {
+            return;
+        };
+        if !matches!(
+            recovery.answer,
+            RecoveryAnswer::Pending | RecoveryAnswer::Lost(_)
+        ) {
+            return;
+        }
+        Arc::make_mut(recovery).answer = match result {
+            Ok(report) => RecoveryAnswer::Answered(Arc::new(report)),
+            Err(error @ ClientError::Remote(_)) => RecoveryAnswer::Refused(error),
+            Err(error @ ClientError::NotReady) => RecoveryAnswer::NotSent(error),
+            Err(error) => RecoveryAnswer::Lost(error),
+        };
+        if data.pending == Some(BenchOperation::Recover) && self.bench_serial == serial {
+            data.pending = None;
+        }
+        cx.emit(StationEvent::Changed(self.snapshot()));
+    }
+}
+
+impl BenchSnapshot {
+    /// The engine session ended with a recovery waiting: its answer is lost.
+    pub(super) fn recovery_lost(&mut self, end: &SessionState) {
+        let Some(recovery) = self
+            .recovery
+            .as_mut()
+            .filter(|r| r.answer == RecoveryAnswer::Pending)
+        else {
+            return;
+        };
+        let end = match end {
+            SessionState::ControlEnded(end) => end.clone(),
+            _ => hbs_engine_client::EngineEnd::Unknown,
+        };
+        Arc::make_mut(recovery).answer = RecoveryAnswer::Lost(ClientError::Ended(end));
+    }
+}

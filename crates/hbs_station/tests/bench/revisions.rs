@@ -171,7 +171,7 @@ fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_evicti
     state.answered(BenchOperation::Connect, None, report(5, Some(1), false));
     let push = |s: &mut BenchSnapshot, session, sequence, lost| {
         s.observe_monitor(&ClientEvent::Monitor(Arc::new(MonitorUpdate {
-            session,
+            session: hbs_engine_client::MonitorSession::Bench(session),
             sequence,
             lost,
             at: Nanos(sequence),
@@ -203,7 +203,10 @@ fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_evicti
     assert_eq!(old.batches[0].console, ["example 2"]);
     state.answered(BenchOperation::Connect, None, report(6, Some(1), false));
     assert!(!push(&mut state, 5, 140, 2));
-    assert_eq!(state.monitor.session, Some(6));
+    assert_eq!(
+        state.monitor.session,
+        Some(hbs_engine_client::MonitorSession::Bench(6))
+    );
     assert!(state.monitor.batches.is_empty());
 }
 

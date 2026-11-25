@@ -11,7 +11,7 @@ impl Station {
             state,
             SessionState::ControlEnded(_) | SessionState::Ending | SessionState::Ended(_)
         ) {
-            self.bench_control_lost();
+            self.bench_control_lost(&state);
         }
         Arc::make_mut(&mut self.snapshot).session = state;
         cx.emit(StationEvent::Changed(self.snapshot()));
@@ -124,7 +124,8 @@ impl Station {
                                     | ClientEvent::Debug(_)
                                     | ClientEvent::Finished(_)
                                     | ClientEvent::Ended(_)
-                            ) && Arc::make_mut(&mut s.snapshot).bench.observe_monitor(&event)
+                            ) && Arc::make_mut(&mut s.snapshot)
+                                .observe_monitor(generation, &event)
                             {
                                 cx.emit(StationEvent::Changed(s.snapshot()));
                             }

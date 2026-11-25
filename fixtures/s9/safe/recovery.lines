@@ -1,0 +1,7 @@
+hbs-lines 1 control
+{"bench":{"path":"C:\\EXAMPLE\\project 한글\\benches\\desk3.bench.toml"}}
+{"all_confirmed":true,"channels":[],"buses":[],"faults":[]}
+{"all_confirmed":false,"channels":[{"bench":"desk3","device":"psu1","endpoint":"output","channel":"1","role":"main","settled":false,"reason":{"en":"psu1 [1]: Unavailable (Driver mismatch: example.different, rigol.dp800)","ko":"psu1 [1]: 쓸 수 없음(드라이버가 다름: example.different, rigol.dp800)"}}],"buses":[{"device":"relay1","reason":{"en":"no device matches the stored address and unit","ko":"저장한 주소와 unit에 해당하는 장비 없음"}},{"device":"can1","outcome":"confirmed"}],"faults":[{"device":"psu1","reason":{"en":"psu1 [1]: could not confirm termination (EXAMPLE)","ko":"psu1 [1]: 종료 확인 실패(EXAMPLE)"}}]}
+{"all_confirmed":false,"channels":[{"bench":"desk3","device":"psu1","endpoint":"output","channel":"1","role":"main","outcome":"commanded","settled":true,"detail":"not_confirmable · EXAMPLE"},{"bench":"desk3","device":"psu1","endpoint":"output","channel":"2","role":"aux","outcome":"future_outcome","settled":false}],"buses":[],"faults":[]}
+{"all_confirmed":false,"channels":[],"buses":[],"faults":[{"device":"psu1"}]}
+{"bench":{"path":""}}

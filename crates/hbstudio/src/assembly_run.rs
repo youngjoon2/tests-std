@@ -26,6 +26,10 @@ pub(super) struct Runtime {
         Arc<hbs_view_results::ShownRecord>,
         hbs_runs::debug::RecordedPoint,
     )>,
+    /// The roles of the current simulation run's plan, found once per run (FX-SIMMON): the
+    /// run's engine session and id, and the roles with their types (`None`: no plan of the run's
+    /// own bytes was open).
+    pub(super) monitor_roles: Option<super::stage5::KnownRoles>,
 }
 impl Assembly {
     pub(super) fn register_run_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {

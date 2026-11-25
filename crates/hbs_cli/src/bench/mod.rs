@@ -9,10 +9,12 @@ mod drive;
 mod interactive;
 mod manual;
 mod manual_scope;
-mod monitor;
 mod observation;
 mod selection;
 pub(crate) mod service;
+/// A recorded value as the control protocol carries it; the monitor's projection shares it
+/// (`crate::monitor`, FX-SIMMON).
+pub(crate) use observation::domain_value;
 pub(crate) use selection::pin as verify_input;
 
 mod execute;
@@ -178,22 +180,25 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
     })
 }
 
+/// Why two of `devices` cannot be opened together, in both languages: the console says one,
+/// the engine's answer of a recovery carries both (FX-SAFE).
 fn distinct_ports<'a>(
     devices: impl IntoIterator<Item = &'a hbs_bench::Device>,
-) -> Result<(), String> {
+) -> Result<(), hbs_schema::language::LocalizedText> {
     let mut seen = Vec::new();
     for device in devices {
         let key = hbs_machine_store::write::DeviceKey::for_device(device).map_err(|e| {
-            format!(
+            hbs_schema::human_text!(
+                |lang| "{}: {}",
                 "{}: {}",
                 device.name.as_str(),
-                e.description_in(crate::presentation::language())
+                e.description_in(lang)
             )
         })?;
         if let Some((_, other)) = seen.iter().find(|(used, _)| used == &key) {
             // The fact, not a stage of development (FR-FNB-6): one adapter does not yet serve
             // several instances on one port.
-            return Err(crate::console_format!(
+            return Err(hbs_schema::human_text!(
                 "devices {} and {} are on the same port {}; this version opens one device per port",
                 "장비 {}와 {}가 같은 포트 {}에 있다. 이 판은 포트 하나에 장비 하나만 연다",
                 other,
@@ -321,7 +326,7 @@ pub(crate) fn probe(
     let (_, bench) = load_bench(&request.bench)?;
     before_lock(root, err)?;
     distinct_ports(&bench.devices).map_err(|why| {
-        crate::text::say(err, &why);
+        crate::text::say(err, why.text(crate::presentation::language()));
         error(why)
     })?;
     let registry = crate::loader::equipment_registry(&request.bench, install, root, err)?;

@@ -135,6 +135,95 @@ fn value_at_reads_exactly_the_readable_set() {
     assert_eq!(profile.value_at(&[]), DutValue::NotAValue);
 }
 
+/// FX-MEAS (GEN-V-09): `role.<r>.rail.<field>` reads the field of the rail the role feeds, so a
+/// common test names the rail of the supply on every board without knowing the rail's name.
+/// Catches: the path read as `NotAValue` (the gap), a field of another rail, a field mixed up.
+#[test]
+fn a_role_reads_the_four_fields_of_the_rail_it_feeds() {
+    let mut profile = profile();
+    profile.rails.push(rail(
+        name("vaux"),
+        volts(5, 0),
+        volts(4, 0),
+        volts(6, 0),
+        amps(1, 0),
+    ));
+    let at =
+        |profile: &DutProfile, path: &str| profile.value_at(&path.split('.').collect::<Vec<_>>());
+    for (field, want) in [
+        ("nominal", volts(12, 0)),
+        ("min", volts(6, 0)),
+        ("max", volts(16, 0)),
+        ("max_current", amps(3, 0)),
+    ] {
+        assert_eq!(
+            at(&profile, &format!("role.main.rail.{field}")),
+            DutValue::Quantity(want),
+            "{field}"
+        );
+        assert_eq!(
+            at(&profile, &format!("role.main.rail.{field}")),
+            at(&profile, &format!("rail.vbat.{field}")),
+            "{field}"
+        );
+    }
+    // Another board feeds the role from another rail: the same path reads that rail.
+    profile.roles[1].feeds = Some(name("vaux"));
+    assert_eq!(
+        at(&profile, "role.main.rail.min"),
+        DutValue::Quantity(volts(4, 0))
+    );
+}
+
+/// A role without `feeds` holds no rail: `Missing`, as a rail the profile does not hold. A role
+/// the profile does not declare, a field that is not a rail's and every other `role` path are
+/// `NotAValue`, the rule every `role` path had before. Catches: an unknown role or another
+/// field read as a value, a role without `feeds` read as `NotAValue` or as some rail.
+#[test]
+fn a_role_without_feeds_is_missing_and_other_role_paths_are_no_value() {
+    let mut profile = profile();
+    let at =
+        |profile: &DutProfile, path: &str| profile.value_at(&path.split('.').collect::<Vec<_>>());
+    for field in ["nominal", "min", "max", "max_current"] {
+        assert_eq!(
+            at(&profile, &format!("role.cooler.rail.{field}")),
+            DutValue::Missing,
+            "{field}"
+        );
+        assert_eq!(
+            at(&profile, &format!("role.ghost.rail.{field}")),
+            DutValue::NotAValue,
+            "{field}"
+        );
+    }
+    for other in [
+        "role",
+        "role.main",
+        "role.main.rail",
+        "role.main.rail.typical",
+        "role.main.rail.min.x",
+        "role.main.feeds",
+        "role.main.type",
+        "role.main.limit.power.max",
+        "role.Main.rail.min",
+        "Role.main.rail.min",
+    ] {
+        assert_eq!(at(&profile, other), DutValue::NotAValue, "{other}");
+    }
+    // A role that names a rail the profile does not hold (a decoded profile has the finding
+    // `rail-unknown` for it) holds no value either.
+    profile.roles[1].feeds = Some(name("vaux"));
+    assert_eq!(at(&profile, "role.main.rail.min"), DutValue::Missing);
+    assert!(
+        profile
+            .values()
+            .iter()
+            .all(|(path, _)| !path.starts_with("role.")),
+        "{:?}",
+        profile.values()
+    );
+}
+
 /// `values` lists every path `value_at` answers with a value, in the order of the description
 /// document, and nothing else.
 #[test]
@@ -155,6 +244,11 @@ fn values_lists_every_readable_path_in_order() {
             "var.banner",
             "var.level",
             "image.app",
+            // FX-MEAS (GEN-V-09): the rail `main` feeds; `cooler` feeds none.
+            "role.main.rail.nominal",
+            "role.main.rail.min",
+            "role.main.rail.max",
+            "role.main.rail.max_current",
         ]
     );
     for (path, value) in &listed {

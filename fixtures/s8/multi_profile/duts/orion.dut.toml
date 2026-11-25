@@ -37,6 +37,5 @@ banner = "ORION READY"
 tp_nominal = { quantity = "5 V" }
 tp_lo = { quantity = "4.5 V" }
 tp_hi = { quantity = "5.5 V" }
-rail_floor = { quantity = "4.5 V" }
 idle_lo = { quantity = "40 mA" }
 idle_hi = { quantity = "80 mA" }

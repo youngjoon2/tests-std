@@ -729,9 +729,17 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `limit.<n>.min`, `limit.<n>.max` | 그 한계의 양. 한계가 없거나 `min`이 없으면 `Missing` |
 | `var.<v>` | 그 변수의 값(`VarValue`의 갈래가 같은 이름의 `DutValue`가 된다). 없으면 `Missing` |
 | `image.<i>` | `Image(<i>)`. 없으면 `Missing`. 파일을 읽을 수 있는지는 말하지 않는다 |
+| `role.<r>.rail.nominal`, `.min`, `.max`, `.max_current` | 역할 `<r>`이 대는 레일(`[role.<r>]`의 `feeds`)의 그 필드. 그 레일의 `rail.<레일>.<필드>`와 같은 양이다. 역할에 `feeds`가 없거나 `feeds`가 든 레일이 프로필에 없으면 `Missing`. 프로필에 없는 역할은 아래 「그 밖」의 `NotAValue`다(FX-MEAS 전의 모든 `role` 경로와 같은 규칙) |
 | 그 밖 | `NotAValue`. 위 꼴의 앞부분만이거나 더 긴 경로, 다른 필드 이름, 대소문자가 다른 첫 조각 모두다. 역할의 타입이나 배선은 `$dut`로 읽지 않는다 |
 
-`values()`는 `value_at`이 값으로 답하는 모든 경로와 그 값이다(완성용): 레일마다 네 필드, 한계마다 `min`(있을 때)과 `max`, 변수마다, 이미지마다, 이 차례이고 각각 프로필의 차례다. `Missing`과 `NotAValue`는 들지 않는다.
+`values()`는 `value_at`이 값으로 답하는 모든 경로와 그 값이다(완성용): 레일마다 네 필드, 한계마다 `min`(있을 때)과 `max`, 변수마다, 이미지마다, 그리고 대는 레일이 있는 역할마다 그 레일의 네 필드(`role.<r>.rail.<필드>`), 이 차례이고 각각 프로필의 차례다. `Missing`과 `NotAValue`는 들지 않는다.
+
+### 18.1 역할이 대는 레일 (FX-MEAS, 판정 99의 GEN-V-09)
+
+- **고친 틈.** 레일 이름은 보드마다 다르다(`vbat`, `v5`). `$dut.rail.<이름>`만 있어서 여러 보드에 쓰는 공통 테스트는 레일 값을 프로필 변수로 겹쳐 적어야 했다(`var.rail_floor`). 레일과 변수가 따로라 한쪽만 고치면 어긋났다.
+- **경로.** `$dut.role.<역할>.rail.<필드>`는 역할이 `feeds`로 대는 레일을 따라 읽는다. 새 문법(함수, 식)이 아니라 `value_at`과 `values`의 경로 하나다(설계 6.3절의 `$dut.<경로>`). 필드는 레일의 넷이다. `extends` 사슬의 프로필은 풀린 프로필의 역할과 레일로 읽는다: 잎이 `[rail.vbat]`만 바꿨으면 물려받은 `main`은 잎의 `vbat`를 읽는다.
+- **계획.** `hbs_plan`은 다른 `$dut.` 값처럼 `value_at`으로 읽는다: `Missing`과 `NotAValue`는 모두 `dut-value-missing`이다(`hbs_plan.md` 4.10의 4). 완성은 `values()`의 차례로 `$dut.role.<역할>.rail.<필드>`도 낸다.
+- **시험.** `tests/dut_values`의 `a_role_reads_the_four_fields_of_the_rail_it_feeds`, `a_role_without_feeds_is_missing_and_other_role_paths_are_no_value`, 바꾼 `values_lists_every_readable_path_in_order`. 계획과 실행은 `hbs_plan`의 `tests/scenarios/binding/fx_meas`, `hbs_cli`의 `tests/fx_meas`(회귀 fixture의 다섯 보드).
 
 ## 19. 벤치 파일 (S2-N7 뒤의 `decode_bench`)
 

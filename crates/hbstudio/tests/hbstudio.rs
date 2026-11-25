@@ -56,8 +56,12 @@ mod fx_newprj;
 mod fx_auth;
 mod fx_brk;
 mod fx_lane;
+mod fx_simmon;
+
 mod fx_replay;
 mod fx_ui1;
 mod fx_ui1b;
+
+mod fx_safe;
 mod stage6;
 mod test_formats;

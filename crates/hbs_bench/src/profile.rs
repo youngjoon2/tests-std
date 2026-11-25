@@ -259,21 +259,32 @@ impl DutProfile {
     /// The value `$dut.<path>` reads, `path` split at its dots.
     ///
     /// The readable set is exactly `rail.<r>.nominal|min|max|max_current`,
-    /// `limit.<n>.min|max`, `var.<v>` and `image.<i>`. A path of that set that this profile
-    /// does not hold is `Missing` (a limit without `min` included); every other path is
-    /// `NotAValue`. Nothing else of a profile is a value.
+    /// `limit.<n>.min|max`, `var.<v>`, `image.<i>` and `role.<r>.rail.nominal|min|max|
+    /// max_current` (the rail the role feeds, FX-MEAS, GEN-V-09). A path of that set that this
+    /// profile does not hold is `Missing` (a limit without `min` included, a role that feeds no
+    /// rail); every other path is `NotAValue`, a role the profile does not declare included
+    /// (the rule every `role` path had before). Nothing else of a profile is a value.
     pub fn value_at(&self, path: &[&str]) -> DutValue {
         match path {
             ["rail", rail, field] => {
                 let Some(field) = RailField::of(field) else {
                     return DutValue::NotAValue;
                 };
-                match self
-                    .rails
+                self.rail_value(rail, field)
+            }
+            ["role", role, "rail", field] => {
+                let Some(field) = RailField::of(field) else {
+                    return DutValue::NotAValue;
+                };
+                let Some(found) = self
+                    .roles
                     .iter()
-                    .find(|candidate| candidate.name.as_str() == *rail)
-                {
-                    Some(found) => DutValue::Quantity(field.of_rail(found).clone()),
+                    .find(|candidate| candidate.name.as_str() == *role)
+                else {
+                    return DutValue::NotAValue;
+                };
+                match &found.feeds {
+                    Some(rail) => self.rail_value(rail.as_str(), field),
                     None => DutValue::Missing,
                 }
             }
@@ -314,7 +325,9 @@ impl DutProfile {
 
     /// Every path that [`DutProfile::value_at`] answers with a value, with that value, for
     /// completion: the rails' four fields, each limit's `min` (when it has one) and `max`,
-    /// every variable and every image, in this order and in the order of the profile.
+    /// every variable, every image, and the four fields of the rail each role feeds (a role
+    /// without `feeds`, or whose rail the profile does not hold, has none), in this order and
+    /// in the order of the profile.
     pub fn values(&self) -> Vec<(String, DutValue)> {
         let mut values = Vec::new();
         for rail in &self.rails {
@@ -349,7 +362,36 @@ impl DutProfile {
                 DutValue::Image(image.name.clone()),
             ));
         }
+        for role in &self.roles {
+            let Some(rail) = role
+                .feeds
+                .as_ref()
+                .and_then(|feeds| self.rail(feeds.as_str()))
+            else {
+                continue;
+            };
+            for field in RailField::ALL {
+                values.push((
+                    format!("role.{}.rail.{}", role.name.as_str(), field.word()),
+                    DutValue::Quantity(field.of_rail(rail).clone()),
+                ));
+            }
+        }
         values
+    }
+
+    /// The rail named `name`.
+    fn rail(&self, name: &str) -> Option<&Rail> {
+        self.rails
+            .iter()
+            .find(|candidate| candidate.name.as_str() == name)
+    }
+
+    /// The `field` of the rail named `rail`; `Missing` when the profile holds no such rail.
+    fn rail_value(&self, rail: &str, field: RailField) -> DutValue {
+        self.rail(rail).map_or(DutValue::Missing, |found| {
+            DutValue::Quantity(field.of_rail(found).clone())
+        })
     }
 
     /// The ancestor that wrote the top-level item at `path` (`rail.vbat`, `sim`), from

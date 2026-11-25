@@ -1,3 +1,5 @@
+mod recovery;
+
 use gpui::{AppContext, TestAppContext};
 use hbs_engine_client::{
     BenchFiles, BenchObservation, BenchPhase, ClientError, EngineEnd, InputFile, Known,

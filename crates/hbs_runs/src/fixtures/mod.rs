@@ -179,6 +179,9 @@ fn view(
         debug: None,
         debug_received: None,
         id: RunId(1),
+        generation: 1,
+        // A run with a folder started: the engine named it (the hand folders end in `example`).
+        engine_run: folder.map(|_| Arc::from("example")),
         request: Arc::new(request()),
         phase,
         stops: AcceptedStops::None,

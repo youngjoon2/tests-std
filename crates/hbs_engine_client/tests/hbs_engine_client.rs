@@ -6,6 +6,7 @@ mod bench;
 mod protocol;
 mod real;
 mod replay;
+mod run_monitor;
 mod support;
 
 use futures::{executor::block_on, future::BoxFuture};

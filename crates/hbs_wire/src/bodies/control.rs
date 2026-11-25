@@ -167,6 +167,10 @@ impl Shape for c::Start {
         }
         out.object("selection", |out| self.selection.write(out))?;
         out.string("output_parent", &self.output_parent);
+        check_monitor(&self.target, self.monitor)?;
+        if let Some(monitor) = self.monitor {
+            out.bool("monitor", monitor);
+        }
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -186,6 +190,11 @@ impl Shape for c::Start {
             .map(|v| v.u64("bench_session"))
             .transpose()?;
         check_bench_session(&target, bench_session)?;
+        let monitor = fields
+            .opt("monitor")
+            .map(|v| v.bool("monitor"))
+            .transpose()?;
+        check_monitor(&target, monitor)?;
         Ok(Self {
             bench_session,
             tests,
@@ -194,7 +203,16 @@ impl Shape for c::Start {
             target,
             selection: fields.object("selection", c::Selection::read)?,
             output_parent: fields.string("output_parent")?,
+            monitor,
         })
+    }
+}
+/// The run monitor's subscription belongs to a simulated start (FX-SIMMON): a bench run's
+/// evidence is its connection's monitor, which `bench.observe` subscribes.
+fn check_monitor(target: &Known<c::Target>, monitor: Option<bool>) -> Result<(), WireError> {
+    match (target, monitor) {
+        (Known::Known(c::Target::Bench), Some(_)) => Err(WireError::WrongType { field: "monitor" }),
+        _ => Ok(()),
     }
 }
 

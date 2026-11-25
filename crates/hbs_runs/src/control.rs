@@ -39,17 +39,20 @@ fn input(file: &RunInputFile) -> Result<InputFile, RunError> {
         sha256: file.digest.hex().into(),
     })
 }
-fn message(request: &RunRequest) -> Result<StartRequest, RunError> {
+fn message(request: &RunRequest, monitored: bool) -> Result<StartRequest, RunError> {
     let (tests, tags) = match &request.scope {
         RunScope::File => (Vec::new(), Vec::new()),
         RunScope::Test(title) => (vec![title.to_string()], Vec::new()),
         RunScope::Tag(name) => (Vec::new(), vec![name.as_str().into()]),
     };
-    let (target, bench_session) = match request.target {
-        RunTarget::Simulated => (Target::Simulated, None),
-        RunTarget::Bench { session } => (Target::Bench, Some(session)),
+    // A simulated run of a model that shows run monitors subscribes its monitor (FX-SIMMON). A
+    // bench run's evidence is its connection's monitor (`bench.observe`).
+    let (target, bench_session, monitor) = match request.target {
+        RunTarget::Simulated => (Target::Simulated, None, monitored.then_some(true)),
+        RunTarget::Bench { session } => (Target::Bench, Some(session), None),
     };
     Ok(StartRequest {
+        monitor,
         bench_session,
         tests: vec![input(&request.file)?],
         profile_chain: request
@@ -115,7 +118,7 @@ impl Runs {
         if let Some(review) = self.run_review(&request, debugging) {
             return Err(RunError::ReviewRequired(review));
         }
-        let message = message(&request)?;
+        let message = message(&request, self.monitor_runs)?;
         self.next_id = self.next_id.checked_add(1).ok_or_else(|| {
             RunError::InvalidInput(hbs_schema::human_text!(
                 "Run identifiers exhausted",
@@ -156,6 +159,8 @@ impl Runs {
             debug: None,
             debug_received: None,
             id,
+            generation,
+            engine_run: None,
             request,
             phase: Phase::Starting,
             stops: AcceptedStops::None,
@@ -184,12 +189,14 @@ impl Runs {
         active.starting = false;
         match answer {
             Ok(StartOutcome::Started(started)) => {
+                let engine_run: Arc<str> = started.run.as_str().into();
                 active.engine_run = Some(started.run);
                 let folder = std::path::PathBuf::from(started.directory);
                 self.update_current(
                     |run| {
                         run.phase = Phase::Running;
                         run.folder = Some(folder.into());
+                        run.engine_run = Some(engine_run);
                     },
                     cx,
                 );
@@ -577,7 +584,8 @@ mod tests {
             (RunScope::Tag(tag), vec![], vec!["fast"]),
         ] {
             request.scope = scope;
-            let header = message(&request).unwrap_or_else(|error| panic!("request: {error:?}"));
+            let header =
+                message(&request, false).unwrap_or_else(|error| panic!("request: {error:?}"));
             assert_eq!(header.selection.tests, tests);
             assert_eq!(header.selection.tags, tags);
             assert_eq!(header.tests.len(), 1);
@@ -595,10 +603,23 @@ mod tests {
             assert_eq!(header.output_parent, "example/out");
             assert_eq!(header.target, Known::Known(Target::Simulated));
             assert_eq!(header.bench_session, None);
+            // FX-SIMMON: a simulated run subscribes its monitor only for a model that shows run
+            // monitors; a bench run never does (its connection's monitor is subscribed apart).
+            assert_eq!(header.monitor, None);
+            let monitored = message(&request, true).unwrap();
+            assert_eq!(monitored.monitor, Some(true));
+            assert_eq!(
+                StartRequest {
+                    monitor: None,
+                    ..monitored
+                },
+                header
+            );
             request.target = RunTarget::Bench { session: 42 };
-            let bench = message(&request).unwrap();
+            let bench = message(&request, false).unwrap();
             assert_eq!(bench.target, Known::Known(Target::Bench));
             assert_eq!(bench.bench_session, Some(42));
+            assert_eq!(message(&request, true).unwrap().monitor, None);
             assert_eq!(bench.selection, header.selection);
             assert_eq!(bench.tests, header.tests);
             assert_eq!(bench.profile_chain, header.profile_chain);

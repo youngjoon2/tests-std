@@ -348,6 +348,17 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `transcripts/adc_read.transcript` | `hbs-transcript 1` | 명령 프로세스의 손 대화록: 팩 다이제스트(`@HASH@`)로 인사, `command.run` 둘이 한 연결에서, 각각 `host.invoke`(쌍둥이 값)와 `host.wait` |
 | `transcripts/adc_stall.transcript` | 같다 | `command.run`을 받고 답하지 않는다(`! stall`): 실제 시간 한도 |
 
+### s9/sim_monitor (FX-SIMMON, FR 판정 97)
+
+시뮬레이션 실행의 모니터(`run.monitor`, `run.monitor_credit`, 시작의 `monitor`)의 손 기준이다. 모두 손으로 썼다. 엔진 쪽은 `hbs_cli`의 `tests/fx_simmon/`이 실제 `hbs.exe`와 `hbs-sim.exe`로 돌려 견주고, 클라이언트 쪽은 `hbs_engine_client`의 `tests/run_monitor/`가 재생 상대로 견주고, `hbs_wire`의 `tests/control/monitor.rs`가 복호하고 다시 쓴다. 벤치의 손 대화록 `fixtures/s5/control/`은 그대로다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `project/duts/board_m.dut.toml` | UTF-8, LF | std `supply` 역할 `main`(`feeds = "vbat"`)과 `console` 역할 `uart`, 모델 `board_m.sim.toml` |
+| `project/duts/board_m.sim.toml` | UTF-8, LF | 출력이 켜지고 9 V 이상이면 300 ms 뒤 `uart`에 `READY`, 250 mA를 끈다 |
+| `project/tests/monitor.hbt` | UTF-8, LF | 설정, 켜기와 `within 1 s expect uart.line contains "READY"`, 전류 판정, 정리의 끄기 |
+| `run-monitor.transcript` | `hbs-transcript 1` | 시작(`"monitor":true`, 다이제스트 자리 `a…`·`c…`·`b…`)과 답, 배치 다섯(설정값 되읽기 12 V·2 A, 줄 `READY` 300 ms, 전류 0.25 A, 끄기의 출력 `off`, 정리가 닫은 `uart`의 상태 `closed`)과 각 크레딧. 배치는 모두 `run.finished` 전에 온다. 끝(종료 코드 0), 마지막 크레딧, 끝내기 |
+
 ### s9/twin (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11, GEN-V-12. FX-STD7)
 
 테스트가 보낸 것에 답하는 보드 모델(응답 규칙 `on`, `hbs_bench.md` 5.5절, `hbs_sim.md` 6.5절)과 전류 제한을 읽는 전원 쌍둥이(읽기의 갈래 `case`, `hbs_catalog.md` 16.6.1절, `hbs_sim.md` 5.6절)의 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_twin/`이 실제 `hbs.exe`와 실제 시뮬레이터로 돌리고, `hbs_catalog`의 `tests/twin_cases/`가 팩 타입 파일을 복호한다. FX-STD7이 제품 std 0.7.0의 `supply`(`hbs_catalog.md` 17.6절)로 같은 전류 제한을 돌리는 프로필과 테스트 파일을 더했고, `hbs_cli`의 `tests/fx_std7/`이 그것과, 응답 규칙의 이름을 바꾼 `board.sim.toml`의 사본으로 `hbs check`와 사전 점검을 돌린다(`hbs_plan.md` 6.2.2.1절). 기존 파일은 바꾸지 않았다.
@@ -376,6 +387,19 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
 | `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
+
+### s9/safe (FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+연결 없이 안전 상태로(`bench.recover`, `hbs_wire.md` 29.1)의 손 기준이다. 모두 손으로 썼다. 주소는 문서용(192.0.2.0/24), 세션은 `EXAMPLE_SESSION`과 `EXAMPLE_LATER`다. `hbs_wire`의 `tests/control/recover.rs`, `hbs_engine_client`의 `tests/bench`, `hbs_view_bench`의 `tests/panel/fx_safe.rs`(`energize.json`), `hbstudio`의 `tests/fx_safe/`가 읽는다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `recover.transcript` | `hbs-transcript 1`(heartbeat aside) | 벤치 제어 악수, `bench.recover` 하나(벤치 경로는 `*`)와 그 답: 벤치 `desk3`의 `psu1 output 1 main` 확인·정산, `2 aux` 실패. 그 뒤 shutdown |
+| `recover-lost.script` | 같다 | 같은 악수와 `bench.recover` 뒤 답 없이 `! exit 1`(답을 잃음) |
+| `recover-after-discover.transcript` | 같다 | 같은 악수, 먼저 보낸 `bench.discover`(`rigol.dp800`, `tcp`)와 빈 답, 그 뒤에 간 `bench.recover`와 `recover.transcript`의 답, shutdown(수정 회차 1의 F4: 다른 벤치 요청 뒤에서 기다린 복구) |
+| `recovery.lines` | `hbs-lines 1 control` | 요청 하나(한글과 공백이 든 경로), 답 셋(빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산·어댑터 까닭과 모르는 outcome `future_outcome`), 거부되는 꼴 둘(`reason` 없는 장애, 빈 경로의 요청) |
+| `energize.json` | PC 저장 판 1 | 통전 기록부: 벤치 `desk3`(예제 `s2/example/benches/desk3.bench.toml`의 이름)의 `psu1 output` 채널 1(`main`)과 2(`aux`) |
+| `energize-after.json` | 같다 | 엔진이 채널 1을 확인해 지운 뒤의 기록부: 채널 2와, 그 사이 다른 세션(`EXAMPLE_LATER`)이 남긴 벤치 `lab2`의 `psu9 output` 채널 1(`main`, 192.0.2.11). 답으로 센 기록부(채널 2만)와 다르다(수정 회차 1의 F3) |
 
 ### s9/register (FX-FMT, 판정 99의 GEN-R-13)
 

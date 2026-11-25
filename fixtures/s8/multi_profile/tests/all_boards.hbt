@@ -45,7 +45,7 @@ test Soak without panic
   id soak
   tags soak
   watch never uart.line contains "PANIC"
-  watch always main.voltage > $dut.var.rail_floor
+  watch always main.voltage > $dut.role.main.rail.min
   setup
     call dut.boot psu=main con=uart
   wait 2 s

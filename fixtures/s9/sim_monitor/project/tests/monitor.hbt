@@ -1,0 +1,11 @@
+uses supply main
+uses console uart
+
+test Monitor values
+  main.set voltage=12V limit=2A
+  main.on
+    within 1 s
+      expect uart.line contains "READY"
+  expect main.current in 0.1 A .. 0.5 A
+  teardown
+    main.off
