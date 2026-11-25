@@ -2,10 +2,11 @@ use crate::{ChainRecord, MarkKind, MarkRecord, PlanAnchor, PlanInterval};
 use gpui::SharedString;
 use hbs_plan::{
     Count, Lane, Length, MarkMode, Projected, ProjectedKind, ProjectedMark, ProjectedWindow,
-    Projection, SlotId, SourceMap,
+    Projection, SlotId, SourceMap, WindowAnchor,
 };
 use hbs_schema::StepRef;
 use hbs_text::{LineId, TextDocument};
+use hbs_ui::lane::{Axis, LaneStart};
 use hbs_ui::tree::{TreeRow, TreeSource};
 use std::{
     collections::{HashMap, HashSet},
@@ -25,6 +26,35 @@ pub(crate) struct Layout {
     pub file: u32,
     pub nodes: Vec<Node>,
     pub lines: HashMap<LineId, usize>,
+    /// The one axis of the timeline's known lengths and its words (FX-LANE); `None` without
+    /// a known length.
+    pub axis: Option<Axis>,
+    pub caption: Option<SharedString>,
+    /// The marks with a known length, before the axis is known.
+    timed: Vec<Timed>,
+}
+/// A mark with a known length: its node and place in the node's marks, where it starts and
+/// where it ends from its anchor, in nanoseconds.
+struct Timed {
+    node: usize,
+    mark: usize,
+    start: LaneStart,
+    end: u64,
+}
+/// Where a window starts and ends from its anchor, when the plan knows both (design 6.5): under
+/// an action or a `start` a window without a delay starts at the sending, before the reply by a
+/// time the plan does not know.
+fn window_ends(w: &ProjectedWindow) -> Option<(LaneStart, u64)> {
+    let start = match w.delay {
+        None if w.anchor == WindowAnchor::Action => LaneStart::Lead,
+        None => LaneStart::At(0),
+        Some(Length::Known(delay)) => LaneStart::At(delay.0),
+        Some(Length::Unknown(_)) => return None,
+    };
+    match w.length {
+        Length::Known(end) => Some((start, end.0)),
+        Length::Unknown(_) => None,
+    }
 }
 impl Layout {
     pub fn build(
@@ -38,6 +68,9 @@ impl Layout {
             file: projection.file,
             nodes: Vec::new(),
             lines: HashMap::new(),
+            axis: None,
+            caption: None,
+            timed: Vec::new(),
         };
         layout.parts(&projection.setup, None, text);
         for test in &projection.tests {
@@ -55,7 +88,7 @@ impl Layout {
                 layout.nodes[root].chain.icon = Some(hbs_ui::icons::Icon::Info);
             }
             for mark in &test.watches {
-                layout.observation(mark, root, text);
+                layout.observation(mark, root, text, None);
             }
             layout.parts(&test.setup, Some(root), text);
             layout.parts(&test.body, Some(root), text);
@@ -66,8 +99,34 @@ impl Layout {
             }
         }
         layout.parts(&projection.teardown, None, text);
+        // The axis is placed before raw rows join: they move nodes, not their marks.
+        layout.place_on_axis();
         layout.add_unresolved(analysis, text);
         layout
+    }
+    /// One axis for every known length of the timeline (FX-LANE): the rule of
+    /// `hbs_ui::lane::Axis`, with a lead when a window starts at the sending of its action.
+    fn place_on_axis(&mut self) {
+        let timed = std::mem::take(&mut self.timed);
+        if timed.is_empty() {
+            return;
+        }
+        let lead = timed.iter().any(|t| t.start == LaneStart::Lead);
+        let axis = Axis::new(
+            timed.iter().flat_map(|t| {
+                let start = match t.start {
+                    LaneStart::At(start) => start,
+                    LaneStart::Lead => 0,
+                };
+                [start, t.end]
+            }),
+            lead,
+        );
+        for t in timed {
+            self.nodes[t.node].marks[t.mark].shape = Some(axis.shape(t.start, t.end));
+        }
+        self.caption = Some(crate::drawing::axis_caption(self.lang, &axis).into());
+        self.axis = Some(axis);
     }
     fn add_unresolved(&mut self, analysis: &hbs_workspace::DocumentAnalysis, text: &TextDocument) {
         let lang = self.lang;
@@ -279,13 +338,18 @@ impl Layout {
                         self.window(w, Some(i), text);
                     }
                 }
-                ProjectedKind::Wait { length } => self.mark(
-                    i,
-                    p.source,
-                    MarkKind::WaitGap,
-                    Some((PlanAnchor::PreviousLine, *length)),
-                    None,
-                ),
+                ProjectedKind::Wait { length } => {
+                    let mark = self.mark(
+                        i,
+                        p.source,
+                        MarkKind::WaitGap,
+                        Some((PlanAnchor::PreviousLine, *length)),
+                        None,
+                    );
+                    if let Length::Known(length) = length {
+                        self.timed(i, mark, LaneStart::At(0), length.0);
+                    }
+                }
                 ProjectedKind::WaitUntil { length, timeout } => {
                     self.mark(
                         i,
@@ -350,20 +414,37 @@ impl Layout {
     fn window_marks(&mut self, w: &ProjectedWindow, i: usize, text: &TextDocument) {
         let anchor = PlanAnchor::Window(w.anchor);
         if let Some(delay) = w.delay {
-            self.mark(i, w.source, MarkKind::Delay, Some((anchor, delay)), None);
+            let mark = self.mark(i, w.source, MarkKind::Delay, Some((anchor, delay)), None);
+            if let Length::Known(delay) = delay {
+                self.timed(i, mark, LaneStart::At(delay.0), delay.0);
+            }
         }
-        self.mark(
+        let mark = self.mark(
             i,
             w.source,
             MarkKind::WindowBar,
             Some((anchor, w.length)),
             None,
         );
+        // The bar is the window's actual interval: from its start mark (the sending, or the
+        // delay) to its end, with the start delay drawn before it.
+        let ends = window_ends(w);
+        if let Some((start, end)) = ends {
+            self.timed(i, mark, start, end);
+        }
         for m in &w.marks {
-            self.observation(m, i, text);
+            self.observation(m, i, text, ends);
         }
     }
-    fn observation(&mut self, m: &ProjectedMark, parent: usize, text: &TextDocument) {
+    /// A judging line under the node `parent`; `window` is the interval of the window it is in
+    /// (`None` for a `watch` of a test's head, or a window the plan does not know the ends of).
+    fn observation(
+        &mut self,
+        m: &ProjectedMark,
+        parent: usize,
+        text: &TextDocument,
+        window: Option<(LaneStart, u64)>,
+    ) {
         let i = self.push(
             m.source,
             &m.step,
@@ -372,18 +453,33 @@ impl Layout {
             Some(parent),
         );
         match m.mode {
-            MarkMode::Expect { hold: Some(length) } => self.mark(
-                i,
-                m.source,
-                MarkKind::HoldMark,
-                Some((PlanAnchor::ConditionStart, length)),
-                None,
-            ),
-            MarkMode::Always => self.mark(i, m.source, MarkKind::AlwaysBand, None, None),
-            MarkMode::Never => self.mark(i, m.source, MarkKind::NeverHatch, None, None),
+            MarkMode::Expect { hold: Some(length) } => {
+                let mark = self.mark(
+                    i,
+                    m.source,
+                    MarkKind::HoldMark,
+                    Some((PlanAnchor::ConditionStart, length)),
+                    None,
+                );
+                if let Length::Known(length) = length {
+                    self.timed(i, mark, LaneStart::At(0), length.0);
+                }
+            }
+            MarkMode::Always | MarkMode::Never => {
+                let kind = match m.mode {
+                    MarkMode::Always => MarkKind::AlwaysBand,
+                    _ => MarkKind::NeverHatch,
+                };
+                let mark = self.mark(i, m.source, kind, None, None);
+                // The band and the hatching stand over the interval of their window.
+                if let Some((start, end)) = window {
+                    self.timed(i, mark, start, end);
+                }
+            }
             MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {}
         }
     }
+    /// Pushes a mark onto the node `i` and gives its place among the node's marks.
     fn mark(
         &mut self,
         i: usize,
@@ -391,14 +487,26 @@ impl Layout {
         kind: MarkKind,
         span: Option<(PlanAnchor, Length)>,
         lane: Option<(SlotId, Lane)>,
-    ) {
-        self.nodes[i].marks.push(MarkRecord {
+    ) -> usize {
+        let marks = &mut self.nodes[i].marks;
+        marks.push(MarkRecord {
             source,
             kind,
             label: Arc::from(""),
             lane_span: None,
             interval: span.map(|(anchor, length)| PlanInterval { anchor, length }),
             lane,
+            shape: None,
+        });
+        marks.len() - 1
+    }
+    /// The mark `mark` of the node `node` has a known length: it gets a place on the axis.
+    fn timed(&mut self, node: usize, mark: usize, start: LaneStart, end: u64) {
+        self.timed.push(Timed {
+            node,
+            mark,
+            start,
+            end,
         });
     }
 }

@@ -41,6 +41,8 @@ pub(crate) struct Built {
     pub(crate) rows: Arc<[Row]>,
     pub(crate) lines: HashMap<LineId, usize>,
     pub(crate) card_lines: HashSet<LineId>,
+    /// The window lanes of each card of this file that has a window (FX-LANE).
+    pub(crate) lanes: crate::lanes::LanesByCard,
 }
 
 /// The immutable visible row index. Every TreeSource lookup is independent of document size.
@@ -139,6 +141,12 @@ struct Builder<'a> {
     rows: Vec<Row>,
     cards: Vec<CardRecord>,
     lines: HashMap<LineId, usize>,
+    /// The card whose parts the walk is in.
+    card: Option<SourceMap>,
+    /// The words of the loops around the walk, outermost first.
+    loops: Vec<String>,
+    /// The lanes of the windows met, with their card, in line order.
+    lanes: Vec<(SourceMap, crate::lanes::Pending)>,
 }
 impl Built {
     pub(crate) fn new(
@@ -153,6 +161,9 @@ impl Built {
             rows: Vec::new(),
             cards: Vec::new(),
             lines: HashMap::new(),
+            card: None,
+            loops: Vec::new(),
+            lanes: Vec::new(),
         };
         if let Some(projection) = &analysis.projection {
             builder.file = projection.file;
@@ -324,6 +335,28 @@ impl Built {
                 .unwrap_or(builder.cards.len());
             builder.cards.insert(index, card);
         }
+        // One axis per card: the lanes of the card's windows, in line order.
+        let mut grouped = Vec::<(SourceMap, Vec<crate::lanes::Pending>)>::new();
+        let mut at = HashMap::<LineId, usize>::new();
+        for (card, lane) in std::mem::take(&mut builder.lanes) {
+            if card.file != builder.file {
+                continue;
+            }
+            let index = *at.entry(card.line).or_insert_with(|| {
+                grouped.push((card, Vec::new()));
+                grouped.len() - 1
+            });
+            grouped[index].1.push(lane);
+        }
+        let lanes = grouped
+            .into_iter()
+            .map(|(card, lanes)| {
+                (
+                    card.line,
+                    Arc::new(crate::lanes::card_lanes(lang, card, lanes)),
+                )
+            })
+            .collect();
         Self {
             card_lines: builder
                 .cards
@@ -334,6 +367,7 @@ impl Built {
             cards: builder.cards.into(),
             rows: builder.rows.into(),
             lines: builder.lines,
+            lanes,
         }
     }
 
@@ -453,6 +487,8 @@ impl Builder<'_> {
         };
         let lang = self.lang;
         let raw = self.raw(&part.source);
+        // The card the walk was in before this part, when this part is a card of its own.
+        let mut outer = None;
         if !inside_step || matches!(part.kind, ProjectedKind::Step { .. }) {
             let (title, parts) = match &part.kind {
                 ProjectedKind::Step { title, parts } => {
@@ -467,6 +503,7 @@ impl Builder<'_> {
                 unresolved: false,
                 parts,
             });
+            outer = Some(self.card.replace(part.source));
         }
         let (detail, container, folded) = match &part.kind {
             ProjectedKind::Action(action) => (
@@ -489,23 +526,7 @@ impl Builder<'_> {
                 false,
                 false,
             ),
-            ProjectedKind::Repeat { count, .. } => (
-                match count {
-                    Count::Known(count) => {
-                        hbs_ui::ui_format!(lang, "Repeat {count}", "반복 {count}")
-                    }
-                    Count::Slot(slot) => {
-                        hbs_ui::ui_format!(
-                            lang,
-                            "Repeat unknown (slot {})",
-                            "반복 모름(슬롯 {})",
-                            slot.0
-                        )
-                    }
-                },
-                true,
-                true,
-            ),
+            ProjectedKind::Repeat { count, .. } => (repeat_words(lang, *count), true, true),
             ProjectedKind::ForEach { values, .. } => (
                 hbs_ui::ui_format!(
                     lang,
@@ -610,37 +631,55 @@ impl Builder<'_> {
             }
         };
         let index = self.row(&part.source, parent, label, Some(detail), container, folded);
+        let owner = Some(part.source);
         match &part.kind {
             ProjectedKind::Action(action) => {
                 for window in &action.windows {
-                    self.window(window, index);
+                    self.window(window, index, owner);
                 }
             }
             ProjectedKind::Start(start) => {
                 for window in &start.windows {
-                    self.window(window, index);
+                    self.window(window, index, owner);
                 }
             }
             ProjectedKind::Window(window) => {
+                self.lane(window, None);
                 for mark in &window.marks {
                     self.mark(mark, index);
                 }
             }
             ProjectedKind::Step { parts, .. } => self.parts(parts, Some(index), true),
-            ProjectedKind::Repeat { parts, .. } | ProjectedKind::ForEach { parts, .. } => {
-                self.parts(parts, Some(index), inside_step)
+            ProjectedKind::Repeat { count, parts } => {
+                self.loops.push(repeat_words(lang, *count));
+                self.parts(parts, Some(index), inside_step);
+                self.loops.pop();
+            }
+            ProjectedKind::ForEach { values, parts, .. } => {
+                self.loops.push(hbs_ui::ui_format!(
+                    lang,
+                    "Repeat {} values",
+                    "반복 값 {}개",
+                    values.len()
+                ));
+                self.parts(parts, Some(index), inside_step);
+                self.loops.pop();
             }
             ProjectedKind::Call(call) => {
                 self.parts(&call.parts, Some(index), inside_step);
                 for window in &call.windows {
-                    self.window(window, index);
+                    self.window(window, index, owner);
                 }
             }
             _ => {}
         }
+        if let Some(outer) = outer {
+            self.card = outer;
+        }
     }
-    fn window(&mut self, window: &ProjectedWindow, parent: usize) {
+    fn window(&mut self, window: &ProjectedWindow, parent: usize, owner: Option<SourceMap>) {
         let lang = self.lang;
+        self.lane(window, owner);
         let index = self.row(
             &window.source,
             Some(parent),
@@ -652,6 +691,19 @@ impl Builder<'_> {
         for mark in &window.marks {
             self.mark(mark, index);
         }
+    }
+    /// The lane of `window` under `owner` in the card the walk is in (FX-LANE).
+    fn lane(&mut self, window: &ProjectedWindow, owner: Option<SourceMap>) {
+        let Some(card) = self.card else {
+            return;
+        };
+        let words = |source: &SourceMap| self.raw(source).trim().to_owned();
+        let label = match &owner {
+            Some(owner) => format!("{} · {}", words(owner), words(&window.source)),
+            None => words(&window.source),
+        };
+        let lane = crate::lanes::pending(self.lang, window, owner, label, &self.loops);
+        self.lanes.push((card, lane));
     }
     fn mark(&mut self, mark: &ProjectedMark, parent: usize) {
         let interval = |anchor, value| {
@@ -678,8 +730,19 @@ impl Builder<'_> {
     }
 }
 
+/// The words of a `repeat`'s count: the row's detail and the loop of a lane inside it.
+fn repeat_words(lang: hbs_ui::UiLanguage, count: Count) -> String {
+    match count {
+        Count::Known(count) => hbs_ui::ui_format!(lang, "Repeat {count}", "반복 {count}"),
+        Count::Slot(slot) => hbs_ui::ui_format!(
+            lang,
+            "Repeat unknown (slot {})",
+            "반복 모름(슬롯 {})",
+            slot.0
+        ),
+    }
+}
 fn window_detail(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> String {
-    let length = |value| hbs_workspace::plan_length_text_in(value, crate::model_language(lang));
     let anchor = match window.anchor {
         WindowAnchor::Action => lang.label(
             "Action command (command to response)",
@@ -688,15 +751,11 @@ fn window_detail(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> String {
         WindowAnchor::Call => PlanAnchor::CallEnd.label_in(crate::model_language(lang)),
         WindowAnchor::Block => PlanAnchor::WindowStart.label_in(crate::model_language(lang)),
     };
-    let start = window
-        .delay
-        .map_or_else(|| lang.label("Anchor", "기준").to_owned(), length);
     hbs_ui::ui_format!(
         lang,
-        "Plan · Relative · Anchor {anchor} | {start} ━ {}{}",
-        "계획 · 상대 · 기준 {anchor} | {start} ━ {}{}",
-        length(window.length),
-        if window.full { " · full" } else { "" }
+        "Plan · Relative · Anchor {anchor} | {}",
+        "계획 · 상대 · 기준 {anchor} | {}",
+        crate::lanes::window_span(lang, window)
     )
 }
 fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
