@@ -256,7 +256,10 @@ fn a_listed_profile_that_is_not_there_is_a_warning_and_the_tests_run() {
     let run = dut_ecu_a();
     let listed = [Listed::NotLoaded {
         name: name("ecu_b"),
-        reason: "duts\\ecu_b.dut.toml: not TOML".to_owned(),
+        reason: hbs_schema::language::LocalizedText {
+            english: "duts\\ecu_b.dut.toml: not TOML".to_owned(),
+            korean: "duts\\ecu_b.dut.toml: TOML이 아니다".to_owned(),
+        },
     }];
     let plan = build(&PlanInput {
         files: &[file.source()],

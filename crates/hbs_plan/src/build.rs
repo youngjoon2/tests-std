@@ -76,17 +76,6 @@ pub fn build_run_selected(
     layers: &[ProcedureLayers<'_>],
     selection: &Selection,
 ) -> Plan {
-    build_run_worded(inputs, layers, selection, &[])
-}
-
-/// [`build_run_selected`] with the reason of each input's `Listed::NotLoaded` entries in both
-/// languages, by name, one list per input (`assemble`, FX-GEN-W request 2).
-pub(crate) fn build_run_worded(
-    inputs: &[PlanInput<'_>],
-    layers: &[ProcedureLayers<'_>],
-    selection: &Selection,
-    words: &[&[(hbs_schema::Name, hbs_schema::language::LocalizedText)]],
-) -> Plan {
     let mut files: Vec<Digest> = Vec::new();
     let mut maps: Vec<Vec<u32>> = Vec::new();
     for input in inputs {
@@ -124,7 +113,6 @@ pub(crate) fn build_run_worded(
         let farther = layers.get(place).copied().unwrap_or_default();
         let mut binder = Binder::with_layers(input, farther, map, slot_base);
         binder.selection = Some(selection);
-        binder.listed_words = words.get(place).copied().unwrap_or_default();
         let mut bound_roles = Vec::new();
         let mut parts = None;
         let usable = binder.usable(0);

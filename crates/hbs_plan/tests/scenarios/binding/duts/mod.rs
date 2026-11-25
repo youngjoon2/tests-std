@@ -83,7 +83,10 @@ fn a_duts_name_without_a_profile_is_unknown_and_one_not_read_unreadable() {
     let run = dut_ecu_a();
     let listed = [Listed::NotLoaded {
         name: hbs_schema::fixtures::name("ecu_d"),
-        reason: "no such file".to_owned(),
+        reason: hbs_schema::language::LocalizedText {
+            english: "no such file".to_owned(),
+            korean: "그런 파일이 없다".to_owned(),
+        },
     }];
     let plan = build(&PlanInput {
         files: &[file.source()],
@@ -103,7 +106,17 @@ fn a_duts_name_without_a_profile_is_unknown_and_one_not_read_unreadable() {
             at(3, "ecu_d", "dut-profile-unreadable"),
         ]
     );
-    assert!(plan.diagnostics()[1].message.contains("no such file"));
+    let unreadable = &plan.diagnostics()[1];
+    assert!(
+        unreadable
+            .message_in(hbs_schema::language::Language::English)
+            .contains("no such file")
+    );
+    assert!(
+        unreadable
+            .message_in(hbs_schema::language::Language::Korean)
+            .contains("그런 파일이 없다")
+    );
 }
 
 #[test]

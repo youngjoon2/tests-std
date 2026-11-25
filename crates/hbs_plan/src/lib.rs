@@ -70,6 +70,10 @@ pub use descriptor::{
 pub use form::{
     FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,
 };
+/// The type of the reason of [`Listed::NotLoaded`], in both languages (FX-CLEAN): named here so
+/// that a caller that puts a [`PlanInput`] together by hand without `hbs_schema`
+/// (`hbs_knowledge_mcp`) gives both.
+pub use hbs_schema::language::LocalizedText;
 pub use identity::{
     IdentityCheck, bench_role, code_needs_identity, identity_check, identity_check_for_type,
     needs_identity,

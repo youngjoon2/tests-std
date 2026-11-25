@@ -7,7 +7,7 @@ use super::*;
 use hbs_ui::UiLanguage::{English, Korean};
 
 /// The run folder `<scratch>\20260101T000000Z-<run>` with `record`, and the record as read.
-fn read(name: &str, run: &str, record: &str) -> (PathBuf, Arc<hbs_runs::RunResults>) {
+pub(super) fn read(name: &str, run: &str, record: &str) -> (PathBuf, Arc<hbs_runs::RunResults>) {
     let scratch = hbs_testkit::scratch_dir(name);
     let folder = scratch.join(format!("20260101T000000Z-{run}"));
     fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
@@ -17,7 +17,7 @@ fn read(name: &str, run: &str, record: &str) -> (PathBuf, Arc<hbs_runs::RunResul
 }
 
 /// The end facts and the counts of the finished run of `record` in `lang`.
-fn ended(
+pub(super) fn ended(
     cx: &mut TestAppContext,
     lang: hbs_ui::UiLanguage,
     folder: &std::path::Path,

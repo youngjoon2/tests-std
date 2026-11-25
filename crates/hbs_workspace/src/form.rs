@@ -116,7 +116,8 @@ enum FormProfile {
         procedures: Option<usize>,
         farther: Vec<usize>,
     },
-    Unavailable(hbs_schema::Name, String),
+    /// The profile could not be used: its name and why, in both languages.
+    Unavailable(hbs_schema::Name, hbs_schema::language::LocalizedText),
 }
 
 struct FormFile {

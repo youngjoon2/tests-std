@@ -67,6 +67,19 @@ pub const MAKE_SAFE_RECORD: &str = include_str!("../../../../fixtures/s7/ends/ma
 /// cleanup of that spelling), and test 2 (`Output is off`, line 20) did not run. The test file is
 /// `tests/two.hbt`; the run is `00000006`.
 pub const LATER_END_RECORD: &str = include_str!("later-end.run.jsonl");
+/// FX-ENG5's hand reference of record version 3, `fixtures/s7/ends/cut-lines.run.jsonl`
+/// (FX-CLEAN): a "make safe" came at line 11 of the body of the only test (`Power on draws
+/// nominal current`, `tests/pass.hbt`; `중단(안전 상태로)`) and cut the judging line 12 it left
+/// (`not_evaluated(safety_requested)`, `미평가(안전 상태로)`). The run is `00000001` started
+/// `20260101T000000Z`.
+pub const CUT_LINES_RECORD: &str = include_str!("../../../../fixtures/s7/ends/cut-lines.run.jsonl");
+/// FX-ENG5's hand reference of record version 3, `fixtures/s7/ends/stop-then-make-safe.run.jsonl`
+/// (FX-CLEAN): a person's stop at line 11 of the body of the only test (`Power on draws nominal
+/// current`; `중단(정지)`) cut the judging line 12 (`not_evaluated(stopped)`, `미평가(정지)`),
+/// and a "make safe" came after it in the teardown at line 14 (a later end). The run is
+/// `00000001` started `20260101T000000Z`.
+pub const STOP_THEN_MAKE_SAFE_RECORD: &str =
+    include_str!("../../../../fixtures/s7/ends/stop-then-make-safe.run.jsonl");
 
 /// The record in `folder` read as `Runs::open_record` reads it, on this thread.
 pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {

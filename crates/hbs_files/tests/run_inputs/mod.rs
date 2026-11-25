@@ -132,3 +132,18 @@ fn the_shared_import_reference_is_well_formed_and_hashes_its_hand_written_text()
         blocks[0].digest
     );
 }
+
+/// FX-CLEAN (FR judgment 96 on the FX-CLI5 request 3): the procedure files of a run's profile
+/// are a list of read files (`RunInputFiles::procedure: &[InputFile]`), with no name of their
+/// own: the alias `ProcedureFiles` FX-CLI5 left for `lib.rs` to export again is gone from the
+/// crate's source. Catches the alias and its export kept after the type it named was removed.
+#[test]
+fn the_procedure_files_have_no_name_of_their_own() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for name in ["lib.rs", "run_inputs.rs"] {
+        let path = src.join(name);
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(!text.contains("ProcedureFiles"), "{}", path.display());
+    }
+}

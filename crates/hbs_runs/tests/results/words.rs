@@ -139,6 +139,60 @@ fn every_verdict_has_its_words_and_its_reason() {
     );
 }
 
+/// The reason of each judging line an end of `hbs_cli.md` 7.6 cut (`hbs_cli.md` 7.8; the stop's
+/// of FX-ENG2 and the others of FX-ENG5), in the order of `ENDS`, with its English and Korean.
+const CUT_LINES: [(hbs_schema::NotEvaluatedReason, &str, &str); 10] = {
+    use hbs_schema::NotEvaluatedReason as N;
+    [
+        (N::Stopped, "Stop", "정지"),
+        (N::SafetyRequested, "Make safe", "안전 상태로"),
+        (N::ControlLost, "Control lost", "제어 상실"),
+        (N::PortLost, "Port lost", "포트 상실"),
+        (N::IdleExpired, "Idle limit expired", "유휴 한계 만료"),
+        (
+            N::PauseExpired,
+            "Pause limit expired",
+            "일시 정지 한계 만료",
+        ),
+        (
+            N::SafePlanUnstored,
+            "Safe plan not stored",
+            "안전 계획 저장 안 됨",
+        ),
+        (N::Suspended, "Suspend", "절전"),
+        (N::IdentityMismatch, "Identity mismatch", "신원 불일치"),
+        (N::RunError, "Run error", "실행 오류"),
+    ]
+};
+
+/// FX-CLEAN (FR judgment 96 on the FX-UI3 request 1): a judging line an end of the run cut is
+/// `미평가(<끝>)` with that end's word of `hbs_cli.md` 7.8 in both languages, the words the same
+/// end gives the tests it left unrun. Catches `미평가(이 버전이 모르는 값 safety_requested)` of
+/// before FX-CLEAN (only `stopped` had words), a word that is not the end's, and a table of its
+/// own drifting from the ends'.
+#[test]
+fn every_end_has_its_words_for_the_lines_it_cut() {
+    use hbs_schema::Verdict;
+    for ((reason, english, korean), (end, ..)) in CUT_LINES.into_iter().zip(ENDS) {
+        let verdict = Verdict::NotEvaluated(reason);
+        assert_eq!(
+            verdict_text_in(English, verdict),
+            format!("Not evaluated ({english})")
+        );
+        assert_eq!(
+            verdict_text_in(Korean, verdict),
+            format!("미평가({korean})")
+        );
+        for lang in [English, Korean] {
+            assert_eq!(
+                verdict_text_in(lang, verdict),
+                not_run_verdict_in(lang, end),
+                "{reason:?}"
+            );
+        }
+    }
+}
+
 /// What a `let` took its value from (FR-FNA-25): the reading of a role, the command's id and its
 /// output, the copied name. Catches a source that says nothing of where the value came from
 /// (before FX-UI2e the screens showed no `let` at all) and a command without its output.

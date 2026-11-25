@@ -38,9 +38,10 @@ pub(super) mod brk;
 
 /// The palette command of package FX-PRJ (`src/commands_prj.rs`), the project check of the
 /// problems panel; read here for the same reason as FX-RES's table. `assembly_problems.rs`
-/// runs it.
+/// runs it, and the palette's availability check (`assembly_register.rs`) names its id from
+/// here (FX-CLEAN: the id is written once).
 #[path = "commands_prj.rs"]
-mod prj;
+pub(super) mod prj;
 
 /// What the command of FX-PRJ does.
 #[path = "assembly_problems.rs"]

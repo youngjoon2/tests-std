@@ -146,8 +146,9 @@ fn a_finding_about_a_listed_profiles_value_names_the_profile() {
 
 /// FX-GEN-W request 2: a listed profile that could not be read, given to `assemble` with its
 /// reason in both languages, is said with the reason in each language in the plan's sentence
-/// of that language; the `Listed::NotLoaded` entry holds the English reason (its one text).
-/// Catches: the English reason inside the Korean sentence (the one text of before).
+/// of that language; the `Listed::NotLoaded` entry holds the reason in both languages
+/// (FX-CLEAN; before, its English alone). Catches: the English reason inside the Korean
+/// sentence (the one text of before).
 #[test]
 fn the_reason_of_an_unreadable_listed_profile_is_said_in_each_language() {
     let file = written(
@@ -174,7 +175,7 @@ fn the_reason_of_an_unreadable_listed_profile_is_said_in_each_language() {
     .unwrap();
     assert!(matches!(
         assembled.listed(),
-        [Listed::NotLoaded { reason, .. }] if *reason == "duts\\ecu_b.dut.toml: invalid TOML"
+        [Listed::NotLoaded { reason: held, .. }] if *held == reason
     ));
     let plan = build_assembled(&[assembled], &Selection::default());
     let [found] = plan.diagnostics() else {
@@ -284,7 +285,7 @@ fn assemble_places_the_files_of_an_input_as_the_loader_does() {
     assert_eq!(names, ["ecu_b", "ecu_d"]);
     assert!(matches!(
         &assembled.listed()[1],
-        Listed::NotLoaded { reason, .. } if *reason == "not read"
+        Listed::NotLoaded { reason, .. } if *reason == unreadable
     ));
     let by_hand_files = [
         root.source(),
@@ -300,7 +301,7 @@ fn assemble_places_the_files_of_an_input_as_the_loader_does() {
         }),
         Listed::NotLoaded {
             name: name("ecu_d"),
-            reason: "not read".to_owned(),
+            reason: unreadable.clone(),
         },
     ];
     let by_hand = build_with(
