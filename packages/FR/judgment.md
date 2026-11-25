@@ -328,3 +328,12 @@
 | 3. `sample.py`의 머리 글 | 지금 문장은 사실이다. 팩 다이제스트가 움직이므로 바꾸지 않는다 | - |
 | (남은 것) `let` 줄 단정 | FX-ENG4가 병합되었다. `fx_simcmd::a_host_only_code_command_runs_to_its_verdict_and_record`의 둘째 테스트에 기록의 `let` 줄 둘과 원천(`command`, `from`) 단정을 더한다 | FX-END |
 | (기록) 기계 의존 | `tests/fx_gen`의 `code` 칸 기대는 "이 PC의 저장소가 `lab` 팩을 허용하지 않음"에 기댄다(S3-CS와 같은 종류). 소유자가 이 PC에서 `lab`을 허용하면 바뀐다. 문서 2차가 `fixtures/README.md`와 시험 주석에 적는다 | 문서 2차 |
+
+### FX-BENCH의 요청에 대한 판정 (2026-11-25)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. D-26의 범위 | 받는다. 판단은 그대로다(`[group.<g>]`의 `protects`, 모델 `DeviceType`의 그룹 필드, std `supply` 판 올림). 계약 변경 꾸러미로 한다. 범위: `hbs_wire`의 지식 정적 입력(`protects`를 싣는다. 버리지 않는다), `supply` 다이제스트와 거기서 나온 다이제스트를 지닌 파일(보고의 목록), 제품 팩 표, 엔진의 무장·가드·세션, 벤치 호스트의 되읽기·근거. 다이제스트는 `hbs_files.md` 20절의 손 계산. 워치독 되읽기가 필드 이름 `state`와 낱말 `armed`에 기대는 것(남은 것 5)도 같은 선언으로 옮긴다. 다른 꾸러미와 겹치는 파일이 많아 FX-END·FX-GEN2 뒤에 혼자 돈다. 안전이라 따로 검토한다 | FX-D26 |
+| 2. 계획 쪽 모호한 단위 글 | 받는다. `hbs_plan/src/message.rs`의 글과 `fx_gen` 시험 주석을 카탈로그와 같은 사실로 고친다 | FX-GEN2(알림) |
+| 3. 벤치의 사건 `expect` | 둘째 길. 벤치에서 지연 없는 창의 항목 증거의 이른 쪽은 장벽의 끝이 아니라 엔진이 동작을 보낸 순간이다(FX-ENG2가 `counted_from_send`로 그 순간을 안다). 보낸 뒤에 받은 항목만 그 창의 증거다. 보내기 전에 받은 항목은 지금처럼 다룬다 | FX-END |
+| (절차) | FX-BENCH 에이전트가 상대 경로로 main worktree의 `crates/hbs_engine/src/walk.rs`를 한 번 고쳤다가 `git checkout --`으로 되돌렸다(자기 worktree 밖 쓰기, AGENTS 7절). 주도 세션이 main이 깨끗함을 확인했다(`git status` 비었음). 그 사이의 main gate 결과는 병합된 커밋의 트리로 다시 확인된다(뒤의 전체 gate) | - |
