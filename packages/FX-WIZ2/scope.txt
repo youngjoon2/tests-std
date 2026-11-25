@@ -12,5 +12,4 @@ path docs/interfaces/hbs_workspace.md
 path docs/interfaces/hbstudio.md
 protected crates/hbs_view_bench/Cargo.toml
 protected Cargo.lock
-protected tools/policy/layers.json
 crate hbstudio

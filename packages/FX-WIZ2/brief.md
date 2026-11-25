@@ -16,7 +16,7 @@ FX-WIZ가 마법사를 단계로 나누고 칸을 고르는 칸으로 바꿨다.
 
 ## 판단 (주도 세션)
 
-1. **의존.** `crates/hbs_view_bench/Cargo.toml`에 `hbs_catalog`(워크스페이스 의존)를 더한다. 계층(뷰 → 순수)이 허용한다. 범위 파일의 `protected` 줄이 그 파일 하나를 연다. `Cargo.lock`이 바뀌면 그것도 보고에 적는다.
+1. **의존.** `crates/hbs_view_bench/Cargo.toml`에 `hbs_catalog`(워크스페이스 의존)를 더한다. 계층(뷰 → 순수, `layers.json`의 `@pure_data`)이 이미 허용한다. 범위 파일의 `protected` 줄이 그 파일 하나를 연다. `Cargo.lock`이 바뀌면 그것도 보고에 적는다.
 2. **이름의 출처는 선언뿐이다.** 기술 파일의 선언을 `hbs_bench`가 이미 읽는다. 작업공간은 그것을 레지스트리 스냅샷에 싣기만 한다. 이름에서 뜻을 짓지 않는다.
 3. **쓰기는 그대로다.** 벤치 파일을 쓰는 `BenchSetup::compose`의 바이트는 FX-WIZ의 손 기준(`fixtures/s9/bench_wizard/`)과 같다.
 
