@@ -347,12 +347,17 @@ fn a_cr_before_a_line_feed_stays_in_its_line() {
 
 /// The result lines `hbs run` writes: the lines of `hbs_cli.md` 10 before the folder line, and
 /// the folder line.
-pub fn result_lines(before: &[&str], folder: &Path) -> Vec<String> {
-    before
-        .iter()
-        .map(|line| (*line).to_owned())
+pub fn result_lines(dut: &str, before: &[&str], folder: &Path) -> Vec<String> {
+    std::iter::once(profile_line(dut))
+        .chain(before.iter().map(|line| (*line).to_owned()))
         .chain(std::iter::once(format!("기록: {}", folder.display())))
         .collect()
+}
+
+/// The first result line of a simulated run (GEN-X-08's console share, FX-STOP): the DUT
+/// profile the run used, by its name, once.
+pub fn profile_line(dut: &str) -> String {
+    format!("[시뮬레이션 실행] DUT 프로필: {dut}")
 }
 
 /// The digest file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`, package S2-C3
@@ -398,6 +403,25 @@ pub fn archived_header(header: &str) -> String {
         header.matches(then).count(),
         1,
         "expected exactly the historical std pack"
+    );
+    reissued_header(&header.replacen(then, now, 1))
+}
+
+/// The header of a reference record of record version 1 as a writer of this version writes it
+/// (`fixtures/s7/stop/record-version.cases`, by hand): the one member `record` is the version
+/// this build writes (FX-STOP raised it to 2; the lines a version-1 record holds are written as
+/// before). Nothing else of the header changes.
+pub fn reissued_header(header: &str) -> String {
+    let mut cases = include_str!("../../../../fixtures/s7/stop/record-version.cases").lines();
+    let (Some("hbs-record-version 1"), Some(then), Some(now), None) =
+        (cases.next(), cases.next(), cases.next(), cases.next())
+    else {
+        panic!("record version fixture shape");
+    };
+    assert_eq!(hbs_record::RECORD_VERSION, 2, "the fixture names version 2");
+    assert!(
+        header.starts_with(then),
+        "a reference header of record version 1: {header}"
     );
     header.replacen(then, now, 1)
 }

@@ -191,7 +191,7 @@ fn run_with_the_late_raw_watermark(clock: &str) {
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     assert_eq!(
         ran.stdout,
-        result_lines(&lines, &ran.folder),
+        result_lines("ecu_a", &lines, &ran.folder),
         "{id}: stdout"
     );
     assert_eq!(

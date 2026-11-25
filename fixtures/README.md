@@ -280,3 +280,15 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 ### user
 
 `s3/user/packs/demo/0.1.0/`은 s2 팩의 세 파일 그대로, `0.2.0/`은 s3 팩의 네 파일 그대로다. 정확한 고정이 두 판 가운데 하나를 고르고, 프로젝트와 같은 바이트는 두 자리의 하나인 팩이며, 다른 바이트는 어느 쪽도 고르지 않는 충돌이다. 사용자 자리 복사본의 존재는 신뢰 허용을 뜻하지 않는다.
+
+### s7/stop (FX-STOP, 기록 판 2)
+
+사람의 정지의 손 기준이다. 모두 손으로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `two.hbt` | UTF-8, LF | 테스트 둘(첫째는 setup, 창, 그 뒤의 `step`, teardown). `stop_safe_sim.script`·`cancel_safe_sim.script`의 요청과 맞는다 |
+| `first-stop.csv`, `first-stop.xml` | 내보내기 판 2, CSV는 CRLF | `two.hbt`를 `board_a`로, 재생 상대의 current 읽기 중 첫 정지: 첫 테스트 `aborted`·`stop`, 둘째 `not_evaluated`·`stopped`, `[run]`의 `stop`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |
+| `second-stop.csv`, `second-stop.xml` | 같다 | 같은 실행의 두 번째 정지: 이유 `second_stop`, `[run]`의 `stop; second_stop` |
+| `debug-stop.csv`, `debug-stop.xml` | 같다 | 예제 `suite.hbt`를 `ecu_a`로, 실제 시뮬레이터의 디버그 Stop(17행 중단점): `Boot windows` `aborted`·`stop`, `Second profile only` 건너뜀 그대로, `Ignition glitch` `not_evaluated`·`stopped`. 경로는 프로젝트 상대(`tests/suite.hbt`) |
+| `record-version.cases` | `hbs-record-version 1` | 판 1 기준 기록의 머리를 판 2로 견줄 때 바꾸는 한 멤버(`record`)의 앞과 뒤 |

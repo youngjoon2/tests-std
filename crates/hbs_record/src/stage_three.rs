@@ -234,11 +234,57 @@ pub enum ControlLoss {
     Eof,
     HeartbeatExpired,
     OutputFailed,
+    /// Record version 2 (FR-FNB-13): the control side sent a line the engine control cannot
+    /// take (no JSON, a reply nothing asked for, a line over its bound). The control input was
+    /// not closed. The diagnostic line names the same fault with its transport text.
+    ProtocolFault,
 }
 
 spellings!(ControlLoss {
     Eof => "eof", HeartbeatExpired => "heartbeat_expired", OutputFailed => "output_failed",
+    ProtocolFault => "protocol_fault",
 });
+
+/// Which of a person's stops the engine accepted (design 7, the end paths): the first goes on
+/// to the cleanup after the current call, the second cancels it and skips the cleanup. A Stop
+/// of a debug run and a Stop of a run are the same line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopKind {
+    Stop,
+    SecondStop,
+}
+
+spellings!(StopKind { Stop => "stop", SecondStop => "second_stop" });
+
+/// Record version 2 (FR judgment D-1): a person asked the run to stop and the engine accepted
+/// it. `step` is where the run was when the engine accepted it (the node of a setup, a body or
+/// a teardown, or the test while its watches are being armed); absent outside them. The time is
+/// the engine's on the record's clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StopEvent {
+    pub kind: StopKind,
+    pub step: Option<StepRef>,
+    pub at: Nanos,
+    pub clock: ClockName,
+}
+
+/// Why a selected test did not run. A reason, not a verdict word: the test is 미평가 with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotRunReason {
+    /// A person's stop ended the run before the test began (화면 글 「정지」/「Stop」).
+    Stopped,
+}
+
+spellings!(NotRunReason { Stopped => "stopped" });
+
+/// Record version 2 (FR judgment D-1): a test the run selected that did not run, with why. The
+/// step is the test's (`[file, test:<k>]`), the title the one its `enter` would have had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotRunEvent {
+    pub step: StepRef,
+    pub title: String,
+    pub reason: NotRunReason,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReleaseScope {

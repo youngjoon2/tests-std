@@ -32,6 +32,7 @@ use hbs_script::fixtures::{
     digest_s2_flash, digest_s3_cycle, digest_stream_faults, digest_suite,
 };
 
+use crate::fixtures::REFERENCE_RECORD;
 use crate::fixtures::build::numbered;
 use crate::fixtures::build_b::{
     Judge, MS, act, adr, detail, end_state, enter, event, hex, int, item, leave, let_line, mark,
@@ -40,8 +41,8 @@ use crate::fixtures::build_b::{
 };
 use crate::{
     DutRef, EndState, Event, EventBody, Flow, Header, ImageRef, InputKind, InputRef, LineOutcome,
-    Mode, PackItem, PackRef, PackUnit, RECORD_VERSION, ReadCause, ResourceOp, RoleRef,
-    RunSelection, ScopeKind, StreamItemLine, Tool, VerdictNote,
+    Mode, PackItem, PackRef, PackUnit, ReadCause, ResourceOp, RoleRef, RunSelection, ScopeKind,
+    StreamItemLine, Tool, VerdictNote,
 };
 
 /// `fixtures/s2/runs/s1_boot.run.jsonl`.
@@ -225,7 +226,7 @@ fn example_header(
         arming: None,
         bench: None,
 
-        record: RECORD_VERSION,
+        record: REFERENCE_RECORD,
         protocol: 1,
         tool: Tool {
             name: "hbs".to_owned(),
@@ -274,7 +275,7 @@ fn demo_header() -> EventBody {
         arming: None,
         bench: None,
 
-        record: RECORD_VERSION,
+        record: REFERENCE_RECORD,
         protocol: 1,
         tool: Tool {
             name: "hbs".to_owned(),

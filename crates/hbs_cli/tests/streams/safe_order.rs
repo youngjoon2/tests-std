@@ -223,10 +223,12 @@ fn partial_safe_order_is_a_recorded_preflight_refusal_before_the_first_plan() {
         &|_| {},
     );
     assert_eq!(ran.code, Some(2), "{:?}", ran.stderr);
-    let subject = "접속점 simulator의 장비 d1에서 safe_order에 빠진 역할 uart. 열 역할 전체를 장비별로 붙여 적어야 한다";
+    // FX-ENG1's request 2: the record keeps the engine's English text; the console adds what to
+    // do in its language.
+    let subject = "role uart of device d1 on connection simulator is not in safe_order, which names other roles of that connection";
     assert!(
         ran.stderr.contains(&format!(
-            "hbs: [사전 점검] safe_order_incomplete: {subject}"
+            "hbs: [사전 점검] safe_order_incomplete: {subject} · 이 실행이 여는 역할을 모두 safe_order에 적는다. 한 장비의 역할은 붙여 적는다"
         )),
         "{:?}",
         ran.stderr

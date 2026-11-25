@@ -438,7 +438,8 @@ fn incomplete_order_depends_on_the_opened_routing() {
         validate_session_order(&roles[..2], &roles, &bindings),
         Err(EngineError::SafeOrderRefused(item))
             if item.kind == "safe_order_incomplete" && item.place.is_none()
-                && item.subject == "접속점 c1의 장비 B에서 safe_order에 빠진 역할 b. 열 역할 전체를 장비별로 붙여 적어야 한다"
+                // Record text in English (FX-ENG1's request 2); the command line adds the guide.
+                && item.subject == "role b of device B on connection c1 is not in safe_order, which names other roles of that connection"
     ));
     assert!(matches!(
         validate_session_order(&[], &[roles[0].clone(), roles[2].clone(), roles[1].clone()], &bindings),

@@ -20,32 +20,32 @@ use crate::harness::{Port, Twin, observed, time_of};
 use crate::stage_two::{runnable, started_for};
 
 /// What a test puts to the engine besides the port's answers.
-type Before = Box<dyn FnMut(&Effect, Nanos, &[EventBody]) -> Vec<Input>>;
-type Idle = Box<dyn FnMut(Nanos, &[EventBody]) -> Vec<Input>>;
-type Answer = Box<dyn FnMut(&CallParts, Nanos) -> Option<CallReply>>;
-type SafeAnswer = Box<dyn FnMut(&hbs_schema::Name, Nanos) -> Option<Input>>;
+pub(super) type Before = Box<dyn FnMut(&Effect, Nanos, &[EventBody]) -> Vec<Input>>;
+pub(super) type Idle = Box<dyn FnMut(Nanos, &[EventBody]) -> Vec<Input>>;
+pub(super) type Answer = Box<dyn FnMut(&CallParts, Nanos) -> Option<CallReply>>;
+pub(super) type SafeAnswer = Box<dyn FnMut(&hbs_schema::Name, Nanos) -> Option<Input>>;
 
 /// The run of a session: every effect answered by the twins (calls, stored plans, safe
 /// requests, waits) or by the session facts of a rehearsal host (`Safed` with the commanded
 /// channel, done plan storage and journal), with the inputs `before` gives put in first and
 /// `idle` asked when nothing is outstanding.
-struct Drive {
+pub(super) struct Drive {
     engine: Engine,
     port: Twin,
-    before: Before,
+    pub(super) before: Before,
     idle: Idle,
     answer: Answer,
     safe: SafeAnswer,
 }
 
-struct Driven {
-    lines: Vec<EventBody>,
-    end: Option<RunEnd>,
-    calls: Vec<CallParts>,
+pub(super) struct Driven {
+    pub(super) lines: Vec<EventBody>,
+    pub(super) end: Option<RunEnd>,
+    pub(super) calls: Vec<CallParts>,
 }
 
 impl Drive {
-    fn simulated(text: &str, edit: impl FnOnce(&mut DutProfile)) -> (Drive, Input) {
+    pub(super) fn simulated(text: &str, edit: impl FnOnce(&mut DutProfile)) -> (Drive, Input) {
         Drive::simulated_opened(text, edit, &mut |_| {})
     }
 
@@ -96,7 +96,7 @@ impl Drive {
         }
     }
 
-    fn run(mut self, started: Input) -> Driven {
+    pub(super) fn run(mut self, started: Input) -> Driven {
         let mut lines = Vec::new();
         let mut calls = Vec::new();
         let mut queue: VecDeque<Effect> = Drive::handle(&mut self.engine, started, &lines).into();
@@ -228,7 +228,7 @@ fn paused(lines: &[EventBody]) -> bool {
     }) == Some(true)
 }
 
-fn control(control: SessionControl, now: Nanos) -> Input {
+pub(super) fn control(control: SessionControl, now: Nanos) -> Input {
     Input::Safety(Box::new(SafetyInput::Control { now, control }))
 }
 

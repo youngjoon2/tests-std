@@ -343,8 +343,10 @@ fn every_reference_run_writes_the_header_of_its_reference_record() {
 
 /// The paths of the type files (20.8 `type`): the file of the pack folder at the place the
 /// registry found the pack in, `/` as `\`, in the order the profile's roles first use the
-/// types; the other inputs as given and as read. Slips: a type path of the stage-1 layout or of
-/// another place, the types in plan order, a path made absolute or normalized.
+/// types; the other inputs from the project root with `/` (GEN-R-18), and a file outside the
+/// project (the product's packs) as given. Slips: a type path of the stage-1 layout or of
+/// another place, the types in plan order, a path under the project kept as the caller wrote it,
+/// a path outside it cut.
 #[test]
 fn the_type_files_are_the_files_of_the_pack_folders_the_registry_was_built_from() {
     let pair = REFERENCES
@@ -359,8 +361,6 @@ fn the_type_files_are_the_files_of_the_pack_folders_the_registry_was_built_from(
         .iter()
         .map(|input| (input.kind, input.path.clone()))
         .collect();
-    let tests = ran_pair.project.join("tests");
-    let duts = ran_pair.project.join("duts");
     let std_file = |name: &str| {
         (
             InputKind::Type,
@@ -370,10 +370,10 @@ fn the_type_files_are_the_files_of_the_pack_folders_the_registry_was_built_from(
     assert_eq!(
         paths,
         [
-            (InputKind::Test, text_of(&tests.join("pair_a.hbt"))),
-            (InputKind::Test, text_of(&tests.join("pair_b.hbt"))),
-            (InputKind::Dut, text_of(&duts.join("ecu_a.dut.toml"))),
-            (InputKind::Sim, text_of(&duts.join("ecu_a.sim.toml"))),
+            (InputKind::Test, "tests/pair_a.hbt".to_owned()),
+            (InputKind::Test, "tests/pair_b.hbt".to_owned()),
+            (InputKind::Dut, "duts/ecu_a.dut.toml".to_owned()),
+            (InputKind::Sim, "duts/ecu_a.sim.toml".to_owned()),
             // `ecu_a`'s roles, in profile order: main, ign, probe, uart, bus.
             std_file("supply"),
             std_file("relay"),
@@ -398,17 +398,10 @@ fn the_type_files_are_the_files_of_the_pack_folders_the_registry_was_built_from(
         .filter(|input| input.kind == InputKind::Type)
         .map(|input| input.path.clone())
         .collect();
-    let fan = ran_demo
-        .project
-        .join(".hbstudio")
-        .join("packs")
-        .join("demo")
-        .join("types")
-        .join("fan.type.toml");
     assert_eq!(
         types,
         [
-            text_of(&fan),
+            ".hbstudio/packs/demo/types/fan.type.toml".to_owned(),
             text_of(
                 &ran_demo
                     .install
@@ -419,7 +412,8 @@ fn the_type_files_are_the_files_of_the_pack_folders_the_registry_was_built_from(
             ),
         ]
     );
-    assert!(Path::new(&types[0]).is_file());
+    // The project pack's type file, named from the project root (GEN-R-18).
+    assert!(ran_demo.project.join(&types[0]).is_file());
     fs::remove_dir_all(ran_demo.root.parent().unwrap()).unwrap();
 }
 

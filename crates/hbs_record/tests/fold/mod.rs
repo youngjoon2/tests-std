@@ -5,7 +5,7 @@
 use hbs_record::fixtures::{events_pass, events_truncated, line_variants, result_truncated};
 use hbs_record::{
     EndState, Event, EventBody, ExitCode, FaultKind, Flow, FoldError, LineOutcome, RECORD_VERSION,
-    ReadCause, exit_code, fold,
+    RECORD_VERSIONS_READ, ReadCause, exit_code, fold,
 };
 use hbs_schema::fixtures::{digest, step};
 use hbs_schema::{ScopeSeg, Source, Verdict};
@@ -17,9 +17,16 @@ use crate::support::record::{
 };
 use crate::support::scenarios;
 
+/// FX-STOP raised the record version to 2 and the fold reads version 1 as before. The slip it
+/// catches: a writer of the old version, or a fold that no longer reads the version-1 records.
 #[test]
-fn the_record_version_is_1() {
-    assert_eq!(RECORD_VERSION, 1);
+fn the_record_version_is_2_and_version_1_is_still_read() {
+    assert_eq!(RECORD_VERSION, 2);
+    assert_eq!(RECORD_VERSIONS_READ, [1, 2]);
+    for version in RECORD_VERSIONS_READ {
+        let folded = fold(&numbered(vec![header_version(version), EventBody::Tail])).unwrap();
+        assert!(folded.complete && folded.tests.is_empty());
+    }
 }
 
 #[test]
@@ -110,18 +117,18 @@ fn no_line_or_a_first_line_that_is_no_header_is_no_header() {
 
 #[test]
 fn a_header_of_another_record_version_is_refused() {
-    for version in [0, 2, u32::MAX] {
+    for version in [0, 3, u32::MAX] {
         assert_eq!(
             fold(&numbered(vec![header_version(version), EventBody::Tail])),
             Err(FoldError::UnknownRecordVersion { record: version })
         );
     }
     // Nothing else of such a record is read: not its numbers.
-    let mut events = numbered(vec![header_version(2), EventBody::Tail]);
+    let mut events = numbered(vec![header_version(3), EventBody::Tail]);
     events[0].n = 9;
     assert_eq!(
         fold(&events),
-        Err(FoldError::UnknownRecordVersion { record: 2 })
+        Err(FoldError::UnknownRecordVersion { record: 3 })
     );
 }
 

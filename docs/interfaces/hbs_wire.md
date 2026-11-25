@@ -1361,3 +1361,25 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.
 
 **`WireError`의 `Display`(FR-ALL-18).** 제품 기본 언어인 영어다(`Expected a JSON object`, `Duplicate key: <key>`, `Missing member: <field>`, `Invalid member type: <field>`). 언어를 고른 호스트는 갈래를 스스로 옮긴다.
+
+## FX-STOP: 기록 판 2의 줄 (판정 96, D-1, FR-FNB-13)
+
+기록 형식의 계약 변경이다(`hbs_record.md`의 "기록 판 2" 절). `RECORD_VERSION`은 2이고 쓰는 쪽은 머리의 `record`에 2를 쓴다. 판 1의 줄은 바이트가 그대로다. 읽기(`decode_line`)는 줄마다 읽으므로 판을 보지 않는다: 판 1 기록에 판 2의 줄이 서면 접기가 `Misplaced`로 거부한다.
+
+| `k` | `n`과 `source` 사이의 멤버, 이 차례 | 규칙 |
+|---|---|---|
+| `stop` | `kind`, `step`?, `at`, `clock` | `kind`는 `stop` 또는 `second_stop`(`StopKind`). 다른 철자는 `WrongType { field: "kind" }`. `step`은 위치가 없으면 없다. `at`(ns)과 `clock`은 언제나 있고, 없으면 `Missing` |
+| `not_run` | `step`, `title`, `reason` | `reason`은 `stopped`(`NotRunReason`)뿐이고 다른 철자는 `WrongType { field: "reason" }`. 빈 `title`은 읽기가 `WrongType { field: "title" }`, 쓰기가 `Unencodable`이다 |
+
+`control_lost`의 `reason`에 `protocol_fault`를 더한다(`ControlLoss::ProtocolFault`). 멤버의 차례는 그대로다.
+
+손 바이트(실제 기준):
+
+```text
+{"k":"stop","n":7,"kind":"stop","step":{"in":"sha256:7777…","line":12,"path":["file","test:1"]},"at":5,"clock":"virtual","source":"simulated"}
+{"k":"stop","n":8,"kind":"second_stop","at":9,"clock":"virtual","source":"simulated"}
+{"k":"not_run","n":9,"step":{"in":"sha256:7777…","line":20,"path":["file","test:2"]},"title":"Output is off","reason":"stopped","source":"simulated"}
+{"k":"control_lost","n":10,"reason":"protocol_fault","at":9,"clock":"engine","source":"bench"}
+```
+
+`tools/policy/wire-fields.txt`에 줄 종류 `not_run`을 더했다. 멤버 이름(`kind`, `step`, `at`, `clock`, `title`, `reason`)은 이미 `wire-keys.txt`의 일반 이름이다. 시험: `tests/stop_lines/`(손 바이트의 읽기와 쓰기, 없는 꼴의 거부), `tests/pin/`(기록 판 2).

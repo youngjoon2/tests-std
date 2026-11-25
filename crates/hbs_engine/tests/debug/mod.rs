@@ -193,3 +193,53 @@ fn resuming_a_failed_check_preserves_the_failed_scope_and_skips_its_remaining_bo
         }
     }
 }
+
+/// FX-STOP (FR judgment D-1): a Stop of a debug run is the same line as a run's stop. At the
+/// breakpoint before the group call the stop stands at the call, the cleanup runs, and the
+/// record folds with the test aborted by the stop and exit 2. The old engine wrote no stop line:
+/// the test folded to 미평가 without a reason a person could see, and the run to exit 0.
+#[test]
+fn a_debug_stop_at_a_breakpoint_is_the_stop_line_of_any_run() {
+    let (mut t, started, call) = Trial::open(PROGRAM, false);
+    let held = t.drive(started);
+    assert_eq!(held.state, P::AtBreakpoint);
+    assert_eq!(t.command(held.token, A::Stop).state, P::Ended);
+    assert!(t.calls.iter().any(|v| v == "off"));
+    let stops: Vec<_> = t
+        .record
+        .iter()
+        .filter_map(|e| match e {
+            EventBody::Stop(stop) => Some((stop.kind, stop.step.clone(), stop.clock)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stops.len(), 1, "{:#?}", t.record);
+    assert_eq!(stops[0].0, hbs_record::StopKind::Stop);
+    assert_eq!(stops[0].1.as_ref().map(|step| step.line), Some(call.line));
+    assert_eq!(stops[0].2, ClockName::Virtual);
+    let Some(EventBody::Header(mut header)) = hbs_record::fixtures::events_pass()
+        .into_iter()
+        .next()
+        .map(|e| e.body)
+    else {
+        panic!("events_pass() has no header");
+    };
+    header.record = hbs_record::RECORD_VERSION;
+    let events: Vec<_> = std::iter::once(EventBody::Header(header))
+        .chain(t.record.iter().cloned())
+        .chain(std::iter::once(EventBody::Tail))
+        .zip(0u64..)
+        .map(|(body, n)| hbs_record::Event {
+            n,
+            source: hbs_schema::Source::Simulated,
+            body,
+        })
+        .collect();
+    let result = hbs_record::fold(&events).unwrap_or_else(|e| panic!("{e:?} {:#?}", t.record));
+    assert_eq!(result.tests[0].verdict, hbs_schema::Verdict::Aborted);
+    assert_eq!(result.tests[0].stopped, Some(hbs_record::StopKind::Stop));
+    assert_eq!(
+        hbs_record::exit_code(&result),
+        hbs_record::ExitCode::Errored
+    );
+}

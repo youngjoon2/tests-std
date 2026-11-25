@@ -120,6 +120,9 @@ pub(crate) struct Walk {
     watches: Vec<Watcher>,
     /// The handles of the run by slot.
     handles: Vec<(SlotId, HandleState)>,
+    /// The `not_run` lines of a person's stop were written (record version 2): the selected
+    /// tests it left unrun are said once.
+    unrun_said: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -211,6 +214,11 @@ enum Stop {
     Error,
     /// A `watch` was violated (T2).
     Watch,
+    /// A person's stop (record version 2, FX-STOP). It ends the part as an error does: the
+    /// lines that do not run are not evaluated and the scopes left `stopped_on_error`. But it is
+    /// no failure: a file setup it cut did not fail, and the file's tests are unrun, not
+    /// 파일 준비 실패.
+    Person,
 }
 
 /// Judged observers in record order, each paired with the source line that may stop setup.
@@ -668,6 +676,7 @@ impl Walk {
             sampling: None,
             watches: Vec::new(),
             handles: Vec::new(),
+            unrun_said: false,
         }
     }
 }
@@ -1051,14 +1060,28 @@ pub(crate) fn step(
         return Ok(Stepped::On);
     }
     if run.control.stops != 0 {
+        // A person's stop cuts what it finds as an error does, but it is said as itself.
+        let person = run.control.person.is_some();
+        let why = if person { Stop::Person } else { Stop::Error };
         if matches!(walk.at, FileAt::Begin) {
+            if person && !walk.unrun_said {
+                stopped_unrun(walk, cx, run.now, out)?;
+                walk.unrun_said = true;
+            }
             return Ok(Stepped::Over);
         }
         if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
             && !section.part.goes_on()
             && !section.frames.is_empty()
         {
-            run_stop(run, cx, section, ctx, Stop::Error, None, out)?;
+            run_stop(run, cx, section, ctx, why, None, out)?;
+        }
+        let unrun = person
+            && !walk.unrun_said
+            && matches!(&walk.at, FileAt::Tests(tests) if tests.test.is_none() && !tests.failed);
+        if unrun {
+            stopped_unrun(walk, cx, run.now, out)?;
+            walk.unrun_said = true;
         }
         if let FileAt::Tests(tests) = &mut walk.at {
             if tests.test.is_none() && !tests.failed {
@@ -1067,7 +1090,7 @@ pub(crate) fn step(
             if let Some(test) = &mut tests.test
                 && matches!(test.at, TestAt::Arm | TestAt::Arming(_))
             {
-                test.stop = Some(Stop::Error);
+                test.stop = Some(why);
                 test.at = TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
             }
         }
@@ -1165,10 +1188,11 @@ pub(crate) fn step(
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
             }
-            let failed = section.stopped.is_some();
+            // A file setup a person's stop cut did not fail: its tests are unrun (FX-STOP).
+            let failed = section.stopped.is_some_and(|stop| stop != Stop::Person);
             let scope = scopes.get(file).ok_or_else(lost_place)?;
             let step = first_step(&scope.setup, ScopeSeg::Setup).ok_or_else(lost_place)?;
-            let flow = if failed {
+            let flow = if section.stopped.is_some() {
                 Flow::StoppedOnError
             } else {
                 Flow::RanToEnd
@@ -1314,6 +1338,66 @@ fn mismatched(
     walk.file = usize::MAX;
     walk.at = FileAt::Begin;
     Ok(Stepped::Over)
+}
+
+/// The selected tests a person's stop leaves unrun, from where the walk stands (record
+/// version 2, FX-STOP, FR judgment D-1): the tests of the current file not entered yet, then
+/// every selected test of the later files, each a `not_run` line with the reason `stopped`. A
+/// test a `duts` or `needs` line skips is skipped as ever (its `enter` and `leave`): the stop is
+/// not why it does not run. The tests of a file whose setup failed are that file's (the walk
+/// says them `file_setup_failed`); a later file's are unrun.
+pub(crate) fn stopped_unrun(
+    walk: &Walk,
+    cx: &Context,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    if walk.unrun_said {
+        return Ok(());
+    }
+    let script = cx.script()?;
+    let plan = script.plan();
+    let (first, from) = match &walk.at {
+        FileAt::Begin | FileAt::Setup(_) => (walk.file, 0),
+        FileAt::Tests(tests) if tests.failed => (walk.file.saturating_add(1), 0),
+        FileAt::Tests(tests) => (
+            walk.file,
+            tests.next.saturating_add(usize::from(tests.test.is_some())),
+        ),
+        FileAt::Teardown(_) | FileAt::Release(..) => (walk.file.saturating_add(1), 0),
+    };
+    for file in first..plan.scopes().len() {
+        let skip = if file == walk.file { from } else { 0 };
+        for index in chosen(script, file).into_iter().skip(skip) {
+            let test = plan.tests().get(index).ok_or_else(lost_place)?;
+            match test.skip {
+                Some(reason) => not_run(out, cx, test, Flow::Skipped, Some(reason), now),
+                None => record(
+                    out,
+                    EventBody::NotRun(hbs_record::NotRunEvent {
+                        step: test.step.clone(),
+                        title: test.title.clone(),
+                        reason: hbs_record::NotRunReason::Stopped,
+                    }),
+                ),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where a person's stop finds the run (record version 2): the node of a setup, a body or a
+/// teardown under way, or the test whose watches are being armed (the stop cuts it before its
+/// body). Nothing between parts, while a test's watches close after its body, or during a
+/// release: the stop cuts nothing there that the record could place.
+pub(crate) fn stop_step(walk: &Walk, cx: &Context) -> Result<Option<StepRef>, EngineError> {
+    match &walk.at {
+        FileAt::Release(..) => Ok(None),
+        FileAt::Tests(Tests {
+            test: Some(test), ..
+        }) if matches!(test.at, TestAt::Release(_) | TestAt::Disarm(_)) => Ok(None),
+        _ => control_loss_step(walk, cx),
+    }
 }
 
 /// The selected tests of a file scope, in plan order.
@@ -1518,7 +1602,7 @@ fn test_step(
             let flow = match test.stop {
                 None | Some(Stop::StepFailure) => Flow::RanToEnd,
                 Some(Stop::Failure) => Flow::StoppedOnFail,
-                Some(Stop::Error) => Flow::StoppedOnError,
+                Some(Stop::Error | Stop::Person) => Flow::StoppedOnError,
                 Some(Stop::Watch) => Flow::StoppedOnWatch,
             };
             leave(

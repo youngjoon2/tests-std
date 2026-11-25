@@ -419,6 +419,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
             scopes: Vec::new(),
             engine_released: false,
             file_setup_failed: false,
+            stopped: None,
         }
     );
     let end = || end_state_result(name("main"), "1".to_owned(), EndState::Confirmed);
@@ -452,6 +453,9 @@ fn the_results_of_a_fold_hold_their_arguments() {
             files: Vec::new(),
             cleanup_failures: Vec::new(),
             attachments: Vec::new(),
+            stops: Vec::new(),
+            not_run: Vec::new(),
+            node_errors: Vec::new(),
         }
     );
 }

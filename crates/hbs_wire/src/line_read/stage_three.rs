@@ -5,7 +5,8 @@ use hbs_record::{
     ArmEvent, ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification,
     ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
     IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
-    NodeErrorEvent, NodePhase, PauseAction, PauseEvent, VerificationLevel,
+    NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason, PauseAction, PauseEvent, StopEvent,
+    StopKind, VerificationLevel,
 };
 
 pub(super) fn optional<'n, 'a, T>(
@@ -246,6 +247,30 @@ pub(super) fn body(
             cause: fields.object("cause", detail_members)?,
             value: optional(fields, "value", |fields| r.line_value(fields))?,
         }),
+        // Record version 2 (FX-STOP): a person's stop and a test it left unrun.
+        "stop" => {
+            let kind = fields.parsed("kind", StopKind::parse)?;
+            let step = optional(fields, "step", step_members)?;
+            let (at, clock) = timestamp(fields)?;
+            EventBody::Stop(StopEvent {
+                kind,
+                step,
+                at,
+                clock,
+            })
+        }
+        "not_run" => {
+            let step = step(fields)?;
+            let title = fields.string("title")?;
+            if title.is_empty() {
+                return Err(WireError::WrongType { field: "title" });
+            }
+            EventBody::NotRun(NotRunEvent {
+                step,
+                title,
+                reason: fields.parsed("reason", NotRunReason::parse)?,
+            })
+        }
         _ => return Err(WireError::WrongType { field: "k" }),
     })
 }

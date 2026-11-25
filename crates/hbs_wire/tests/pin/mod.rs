@@ -11,10 +11,11 @@ use hbs_wire::device::{
 };
 use hbs_wire::record::{MASK, MASKED_HEADER_FIELDS};
 
+/// FX-STOP raised the record version to 2 (the lines of a person's stop); the protocol stays.
 #[test]
-fn the_protocol_and_the_record_are_version_1() {
+fn the_protocol_is_version_1_and_the_record_version_2() {
     assert_eq!(PROTOCOL, 1);
-    assert_eq!(RECORD_VERSION, 1);
+    assert_eq!(RECORD_VERSION, 2);
 }
 
 #[test]

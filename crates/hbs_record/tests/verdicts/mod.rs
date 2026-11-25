@@ -50,6 +50,9 @@ fn exit_of(test: TestResult) -> ExitCode {
         files: Vec::new(),
         cleanup_failures: Vec::new(),
         attachments: Vec::new(),
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     })
 }
 
@@ -644,6 +647,9 @@ fn the_run_parts_are_copied_from_the_lines() {
             files: Vec::new(),
             cleanup_failures: Vec::new(),
             attachments: Vec::new(),
+            stops: Vec::new(),
+            not_run: Vec::new(),
+            node_errors: Vec::new(),
         })
     );
     // The source is the header's target.

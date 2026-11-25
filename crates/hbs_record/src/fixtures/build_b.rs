@@ -568,5 +568,6 @@ pub(crate) fn test_result(
         scopes,
         engine_released,
         file_setup_failed: false,
+        stopped: None,
     }
 }

@@ -191,7 +191,7 @@ pub fn assert_scenario(scenario: &Scenario, ran: &Ran) {
     assert_unmasked_header(scenario, ran);
     assert_eq!(
         ran.stdout,
-        result_lines(scenario.lines, &ran.folder),
+        result_lines(scenario.dut, scenario.lines, &ran.folder),
         "{id}: stdout"
     );
     let (diagnostics, messages) = expected_stderr(id, &ran.test);

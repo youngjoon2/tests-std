@@ -289,6 +289,13 @@ fn host_lines(stderr: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// The profile name of a reference's profile file: the file name without `.dut.toml` (the
+/// example's and the demo's profiles are named as their files).
+fn profile(file: &str) -> &str {
+    file.strip_suffix(".dut.toml")
+        .unwrap_or_else(|| panic!("a profile file: {file}"))
+}
+
 /// Everything 20.14 asks of one reference run: the exit code of the reference's fold, the record
 /// against the reference after `mask_header` (and the attachment of `s3_cycle` against its
 /// reference), the result lines of the fold with the folder line last, and the `hbs:` lines
@@ -321,7 +328,7 @@ fn assert_reference(reference: &Reference, ran: &Ran, said: &[String]) {
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     assert_eq!(
         ran.stdout,
-        result_lines(&lines, &ran.folder),
+        result_lines(profile(reference.dut), &lines, &ran.folder),
         "{id}: stdout"
     );
     let expected: Vec<&str> = said.iter().map(String::as_str).collect();
@@ -593,7 +600,11 @@ fn demo_fan_limit_is_refused_and_starts_no_child() {
         "{id}: a child was started"
     );
     // No test line: the plan was refused (`hbs_cli.md` 7.1); the folder line.
-    assert_eq!(ran.stdout, result_lines(&[], &ran.folder), "{id}: stdout");
+    assert_eq!(
+        ran.stdout,
+        result_lines("rig_a", &[], &ran.folder),
+        "{id}: stdout"
+    );
     assert!(
         host_lines(&ran.stderr)
             .iter()

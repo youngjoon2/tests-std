@@ -27,11 +27,12 @@ pub use event::{
     IdentityNote, ImageCause, ImageRef, InputKind, InputRef, IterInfo, Leave, LetEvent,
     LimitRefusal, LimitRule, LineOutcome, LineThrough, ManualEvent, ManualMember, ManualOutcome,
     MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit, PreconditionCause, PreflightRefusal,
-    RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage, Refused,
-    RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote, ResourceEvent, ResourceOp,
-    ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent,
-    SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, Tool,
-    UnboundNote, UnfitArg, UnrunPlan, VerdictEvent, VerdictNote, WaitEvent, WriteSpanCause,
+    RECORD_VERSION, RECORD_VERSIONS_READ, ReadCause, ReadEvent, ReadValue, RefusalError,
+    RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote,
+    ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent,
+    SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef,
+    SubscribeEvent, Tool, UnboundNote, UnfitArg, UnrunPlan, VerdictEvent, VerdictNote, WaitEvent,
+    WriteSpanCause,
 };
 pub use fold::{
     CleanupFailure, EndStateResult, ExitCode, FileResult, FoldError, LineEvidence, LineResult,
@@ -41,8 +42,9 @@ pub use stage_three::{
     ArmEvent, ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification,
     ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
     IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
-    MAX_RECORD_LINE_BYTES, MAX_RECORD_LINES, NodeErrorEvent, NodePhase, PauseAction, PauseEvent,
-    ReleaseScope, RevocationReason, RunFlag, StageThreeDetail, UnknownMember, VerificationLevel,
+    MAX_RECORD_LINE_BYTES, MAX_RECORD_LINES, NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason,
+    PauseAction, PauseEvent, ReleaseScope, RevocationReason, RunFlag, StageThreeDetail, StopEvent,
+    StopKind, UnknownMember, VerificationLevel,
 };
 pub use streaming::RecordFold;
 pub use value::{LineLimitNote, LineQuantity, LineValue, UnknownUnit};

@@ -436,7 +436,7 @@ fn the_common_collector_matches_the_hand_hashed_import_run() {
         run_hbs, supervised,
     };
     use hbs_record::InputKind;
-    use std::{fs, path::Path};
+    use std::fs;
 
     if supervised("run_digests::the_common_collector_matches_the_hand_hashed_import_run") {
         return;
@@ -481,7 +481,8 @@ fn the_common_collector_matches_the_hand_hashed_import_run() {
         .iter()
         .find(|input| input.kind == InputKind::Import)
         .unwrap_or_else(|| panic!("run did not record the import"));
-    assert_eq!(Path::new(&input.path), commands);
+    // Under the project root, the header names the file from it (GEN-R-18).
+    assert_eq!(input.path, "tests/commands.hbt");
     assert_eq!(
         hbs_run_store::read_input(&out, &input.input).unwrap(),
         imported

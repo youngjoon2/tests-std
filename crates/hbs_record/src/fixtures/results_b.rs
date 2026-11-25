@@ -75,6 +75,9 @@ fn run(
         files,
         cleanup_failures: Vec::new(),
         attachments,
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     }
 }
 

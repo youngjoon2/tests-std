@@ -3,7 +3,7 @@
 use crate::run::{Context, Pending, Run, Stage, unexpected};
 use crate::session::{after, duration_deadline, reason};
 use crate::{Effect, EngineError, SafetyEffect, SessionControl};
-use hbs_record::{ArmEvent, ArmState, EventBody, PauseAction, PauseEvent};
+use hbs_record::{ArmEvent, ArmState, EventBody, PauseAction, PauseEvent, StopEvent, StopKind};
 use hbs_schema::Nanos;
 
 #[derive(Clone, Debug, Default)]
@@ -13,6 +13,9 @@ pub(crate) struct Control {
     pub(crate) paused: bool,
     pub(crate) simulator_safety: bool,
     pub(crate) cancel_at: Option<Nanos>,
+    /// The last of a person's stops the engine accepted and recorded (record version 2): the
+    /// tests the run leaves unrun are said unrun because of it.
+    pub(crate) person: Option<StopKind>,
 }
 
 impl Run {
@@ -35,6 +38,27 @@ impl Run {
                 self.control.pause_requested = false;
                 if self.control.stops > 1 {
                     self.emergency = Some(reason("safety_requested", "second stop"));
+                }
+                // The record says the stop the engine accepted, first or second, and where it
+                // found the run (record version 2, FR judgment D-1). A stop beyond the second
+                // changes nothing more and is not a line of its own.
+                let kind = match self.control.stops {
+                    1 => Some(StopKind::Stop),
+                    2 => Some(StopKind::SecondStop),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    let step = match &self.stage {
+                        Stage::Walking(walk) => crate::walk::stop_step(walk, cx)?,
+                        _ => None,
+                    };
+                    out.push(Effect::Record(EventBody::Stop(StopEvent {
+                        kind,
+                        step,
+                        at: self.now,
+                        clock: cx.clock(),
+                    })));
+                    self.control.person = Some(kind);
                 }
                 if matches!(self.pending, Pending::Wait { .. }) {
                     self.pending = Pending::Nothing;
@@ -182,6 +206,9 @@ impl Run {
         if self.control.simulator_safety {
             if let Stage::Walking(walk) = &self.stage {
                 crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out)?;
+                if self.control.person.is_some() {
+                    crate::walk::stopped_unrun(walk, cx, self.now, out)?;
+                }
             }
             self.stage = Stage::Safing(self.safing(cx));
             self.control.simulator_safety = false;

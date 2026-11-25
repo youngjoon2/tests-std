@@ -389,7 +389,28 @@ pub(crate) fn refusal_spelling_in(
     if let Some(detail) = detail {
         line.push_str(&format!(" ({detail})"));
     }
+    if let Some(guide) = refusal_guide(lang, spelling) {
+        line.push_str(" · ");
+        line.push_str(guide);
+    }
     line
+}
+
+/// What to do about a refusal whose subject is the engine's record text (English, the same in
+/// every language, FX-ENG1's request 2): said after it in the console language. The spellings of
+/// the safe order the engine checks when a session opens (`hbs_engine.md` 17.9).
+fn refusal_guide(lang: hbs_schema::language::Language, spelling: &str) -> Option<&'static str> {
+    match spelling {
+        "safe_order_incomplete" => Some(lang.label(
+            "Write every role the run opens in safe_order, the roles of each device together",
+            "이 실행이 여는 역할을 모두 safe_order에 적는다. 한 장비의 역할은 붙여 적는다",
+        )),
+        "safe_order_interleaved" => Some(lang.label(
+            "Write the roles of each device together in safe_order, the roles it leaves out included",
+            "safe_order에 장비마다 그 장비의 역할을 붙여 적는다. 빠진 역할도 함께 적는다",
+        )),
+        _ => None,
+    }
 }
 
 // 20.9: the registry problems. They do not stop a load and are no diagnostics of the checked
@@ -953,6 +974,48 @@ mod tests {
                 Some("이진 파일에 base가 없다")
             ),
             "hbs: [사전 점검] image-unreadable: app (이진 파일에 base가 없다)"
+        );
+    }
+
+    /// FX-ENG1's request 2: the subject of a safe-order refusal is the engine's English record
+    /// text, and the line says what to do in the console language after it. The slip each
+    /// catches: the guide in one language only, a guide on another spelling, and the guide
+    /// written before the subject or without its separator.
+    #[test]
+    fn a_safe_order_refusal_says_what_to_do_in_the_console_language() {
+        use super::refusal_spelling_in;
+        use hbs_schema::language::Language;
+        let subject = "role uart of device d1 on connection simulator is not in safe_order";
+        for (lang, line) in [
+            (
+                Language::English,
+                format!(
+                    "hbs: [Preflight] safe_order_incomplete: {subject} · Write every role the run opens in safe_order, the roles of each device together"
+                ),
+            ),
+            (
+                Language::Korean,
+                format!(
+                    "hbs: [사전 점검] safe_order_incomplete: {subject} · 이 실행이 여는 역할을 모두 safe_order에 적는다. 한 장비의 역할은 붙여 적는다"
+                ),
+            ),
+        ] {
+            assert_eq!(
+                refusal_spelling_in(lang, "safe_order_incomplete", subject, None),
+                line
+            );
+        }
+        assert_eq!(
+            refusal_spelling_in(Language::Korean, "safe_order_interleaved", "x", None),
+            "hbs: [사전 점검] safe_order_interleaved: x · safe_order에 장비마다 그 장비의 역할을 붙여 적는다. 빠진 역할도 함께 적는다"
+        );
+        assert_eq!(
+            refusal_spelling_in(Language::English, "safe_order_interleaved", "x", None),
+            "hbs: [Preflight] safe_order_interleaved: x · Write the roles of each device together in safe_order, the roles it leaves out included"
+        );
+        assert_eq!(
+            refusal_spelling_in(Language::English, "permit-missing", "x", None),
+            "hbs: [Preflight] permit-missing: x"
         );
     }
 

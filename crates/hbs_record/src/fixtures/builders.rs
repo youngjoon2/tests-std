@@ -371,6 +371,7 @@ pub fn test_result(
         scopes: Vec::new(),
         engine_released: false,
         file_setup_failed: false,
+        stopped: None,
     }
 }
 
@@ -405,5 +406,8 @@ pub fn run_result(
         files: Vec::new(),
         cleanup_failures: Vec::new(),
         attachments: Vec::new(),
+        stops: Vec::new(),
+        not_run: Vec::new(),
+        node_errors: Vec::new(),
     }
 }

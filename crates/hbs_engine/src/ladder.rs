@@ -924,6 +924,9 @@ impl Run {
         {
             if let Stage::Walking(walk) = &self.stage {
                 crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out)?;
+                if self.control.person.is_some() {
+                    crate::walk::stopped_unrun(walk, cx, self.now, out)?;
+                }
             }
             self.stage = Stage::Finished;
             out.push(Effect::Finished(if safety.abnormal {

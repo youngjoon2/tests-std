@@ -1,7 +1,7 @@
 //! One bounded fold shared by streaming and slice callers.
 
 use crate::fold::{Folder, Refusal};
-use crate::{Event, EventBody, FoldError, MAX_RECORD_LINES, RECORD_VERSION, RunResult};
+use crate::{Event, EventBody, FoldError, MAX_RECORD_LINES, RECORD_VERSIONS_READ, RunResult};
 
 /// Keeps only open scopes and accumulated results, never the event log or its header.
 pub struct RecordFold {
@@ -15,7 +15,7 @@ impl RecordFold {
         let EventBody::Header(header) = &event.body else {
             return Err(FoldError::NoHeader);
         };
-        if header.record != RECORD_VERSION {
+        if !RECORD_VERSIONS_READ.contains(&header.record) {
             return Err(FoldError::UnknownRecordVersion {
                 record: header.record,
             });
@@ -33,6 +33,7 @@ impl RecordFold {
                     .arming
                     .as_ref()
                     .is_some_and(|arming| arming.rehearsal),
+                header.record,
             ),
             next: 1,
             failed: None,

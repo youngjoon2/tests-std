@@ -315,9 +315,13 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 | 순서 | 줄 | 언제 |
 |---|---|---|
+| 0 | `[<단계>] DUT 프로필: <이름>` | 언제나, 첫 줄. 머리의 `dut.name`(GEN-X-08의 콘솔 몫, FX-STOP) |
 | 1 | `[<단계>] DUT 모델 없음` | 머리의 `sim_model`이 없을 때 |
-| 2 | `[<단계>] <판정>: <제목>` | 테스트마다, fold의 순서로 |
+| 2 | `[<단계>] <판정>: <제목>` | 테스트마다, fold의 순서로. 사람의 정지가 끊은 테스트는 `중단(<정지>)`(FX-STOP) |
+| 2b | `[<단계>] 미평가(정지): <제목>` | 선택했으나 사람의 정지 때문에 돌지 않은 테스트마다(`RunResult::not_run`), 기록 순서로(FX-STOP) |
 | 2a | `[<단계>] 파일 <경로>: <낱말>` | 준비나 정리가 잘못된 파일 범위(`RunResult::files`의 `setup_failed`나 `cleanup_failed`가 참)마다, fold의 순서로(꾸러미 S2-RF-N 행 r2) |
+| 2c | `[<단계>] 노드 오류: <위치> (<phase>: <원인>[ · <글>])` | 노드 오류마다(`RunResult::node_errors`), 기록 순서로, 정리 실패의 줄 뒤(FR-GAP-7의 콘솔 몫, FX-STOP) |
+| 2d | `[<단계>] 정지: <위치>`, `[<단계>] 두 번째 정지: <위치>` | 엔진이 받아들인 사람의 정지마다(`RunResult::stops`), 기록 순서로. 위치가 없으면 `위치 없음`(FX-STOP) |
 | 3 | `[<단계>] 끝 상태 <역할> 채널 <채널>: <끝 상태>` | 확인됨이 아닌 끝 상태마다, fold의 순서로 |
 | 4 | `기록: <실행 폴더>` | 언제나, 마지막 줄 |
 
@@ -343,7 +347,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류. 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
 | `Error` | `오류` |
 | `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
-| `Aborted` | `중단` |
+| `Aborted` | `중단`. 사람의 정지가 끊은 테스트는 `중단(정지)`, `중단(두 번째 정지)`(`TestResult::stopped`, FX-STOP) |
 | `NoVerdict` | `판정 없음` |
 
 - 이유의 낱말은 `hbs_schema.md` 7절의 설계 낱말이다. `FeatureMissing`의 낱말은 설계에 없어 주도 세션이 정했다(꾸러미 S1-C 결정 9절 73, 18절 6).
@@ -1761,6 +1765,7 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 | run.credit | 전송할 진행의 credit, 장비 credit과 별개 |
 | engine.shutdown | 한가할 때만 종료. 실행 중이면 busy이며 정지나 kill의 대신이 아님 |
 | 제어 EOF/심장박동 끊김/출력 칸 넘침 | 같은 ControlLost 중단 길, 성공으로 끝내지 않음 |
+| 받을 수 없는 제어 줄(JSON 아님, 묻지 않은 응답, 줄 길이 넘침 등, 입력은 열림) | 같은 중단 길, 원인 `protocol_fault`(FR-FNB-13, FX-STOP). 진단 줄 `hbs: 엔진 제어: 쓸 수 없음(통신 원문: …)`이 같은 고장을 말한다 |
 
 진행은 최신 위치로 합칠 수 있으며 판정이 아니다. run.finished는 실행 기록의 접힌 결과이며 GUI가 성공을 다시 판정하지 않는다. 제어 대화록과 가린 s1_boot 기록은 기존 run 기준과 같아야 한다(P-6). 제어 메시지 "안전 상태로"와 c_safe 대화록은 3단계에 없다(판정 5절, S3-C2a a2, wire 25절). 엔진 내부의 SessionControl::Safety를 제품 제어 프로토콜에 추가하지 않는다.
 
@@ -1926,3 +1931,27 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 **제어 줄의 결함(FR-FNB-13).** 잘못된 제어 줄의 원인을 기록에 이름으로 남기려면 `hbs_record::ControlLoss`에 갈래가 더 필요하다. 이 꾸러미의 범위 밖이라 바꾸지 않았다. 진단 줄(`Transport message: …`)은 지금처럼 원인을 보인다.
 
 시험: `tests/fx_cli`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/export`, `tests/stage_options`, `tests/bench_run/interactive/safety`, `console::tests::flow::a_console_owner_that_cannot_install_says_why_and_runs_nothing`.
+
+## FR 수정 FX-STOP (판정 96, D-1, GEN-X-08·GEN-R-18의 몫, FR-GAP-7의 콘솔 몫, FR-FNB-13)
+
+**결과 줄(7.1, 7.2).** 표의 0, 2, 2b, 2c, 2d행이다. 사람용 글은 두 언어다(영어/한국어):
+
+| 줄 | English | 한국어 |
+|---|---|---|
+| 0 | `[<stage>] DUT profile: <name>` | `[<단계>] DUT 프로필: <이름>` |
+| 2 | `Aborted (Stop)`, `Aborted (Second stop)` | `중단(정지)`, `중단(두 번째 정지)` |
+| 2b | `[<stage>] Not evaluated (Stop): <title>` | `[<단계>] 미평가(정지): <제목>` |
+| 2c | `[<stage>] Node error: <position> (<phase>: <kind>[ · <text>])` | `[<단계>] 노드 오류: <위치> (<phase>: <kind>[ · <글>])` |
+| 2d | `[<stage>] Stop: <position>`, `[<stage>] Second stop: <position>`, 위치 없음은 `No position` | `[<단계>] 정지: <위치>`, `[<단계>] 두 번째 정지: <위치>`, `위치 없음` |
+
+`<위치>`는 정리 실패 줄의 꼴이다(`<입력>:<줄> [<범위>]`). 「정지」「두 번째 정지」는 사람의 조작(설계 7장의 Stop, 두 번째 Stop)의 이름이고 상태 낱말이 아니다. 「DUT 프로필」「노드 오류」「위치 없음」은 화면 라벨이다. 판정 낱말은 ux 3절의 고정 어휘(`중단`, `미평가`)다. 거부, 고장으로 결과 줄이 없던 실행도 이제 0행과 폴더 줄을 쓴다.
+
+**종료 코드.** 사람의 정지가 있는 기록은 2다(`hbs_record.md` 7절). 정지한 `hbs run`도 `run.finished`도 그 값을 말한다.
+
+**기록 머리의 경로(20.8, GEN-R-18의 기록 몫).** `inputs[].path`는 프로젝트 뿌리(A2의 `find_project`, 첫 테스트 파일로 찾은 폴더)에 대한 상대 경로이고 가름표는 `/`다. 경로는 A2처럼 `std::path::absolute`로 절대화한 뒤 뿌리 아래면 그 아래의 이름들이다. 뿌리 밖(제품 팩의 타입 파일 같은 것)이거나 프로젝트가 없으면 받은 글 그대로다. 그래서 같은 프로젝트의 기록은 PC와 호출(`tests\boot.hbt`, `.\tests\boot.hbt`, 앱이 보내는 절대 경로)에 따라 달라지지 않는다. 앱이 보내는 경로 자체는 이 꾸러미의 몫이 아니다(FX-UI2c). 시험: `src/run_inputs.rs`의 단위 시험, `tests/headers/`, `tests/run_digests/`, `tests/streams/example`.
+
+**제어 상실의 원인(22.5, FR-FNB-13).** 엔진 제어의 사건이 기록의 원인이 되는 규칙: 쓰기 실패는 `output_failed`, 입력의 끝(EOF, 읽기 실패, 끝에서 잘린 마지막 줄)은 `eof`, 입력이 열려 있는데 받을 수 없는 줄은 `protocol_fault`. 시험: `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(묻지 않은 응답 한 줄).
+
+**safe order 거부의 안내(FX-ENG1 요청 2).** `safe_order_incomplete`와 `safe_order_interleaved`의 `subject`는 엔진의 영어 기록 글이고, 사전 점검 줄은 그 뒤에 ` · `와 할 일을 콘솔 언어로 붙인다: `Write every role the run opens in safe_order, the roles of each device together` / `이 실행이 여는 역할을 모두 safe_order에 적는다. 한 장비의 역할은 붙여 적는다`, `Write the roles of each device together in safe_order, the roles it leaves out included` / `safe_order에 장비마다 그 장비의 역할을 붙여 적는다. 빠진 역할도 함께 적는다`. 시험: `src/load_text.rs`의 `a_safe_order_refusal_says_what_to_do_in_the_console_language`, `tests/streams/safe_order.rs`.
+
+**시험.** `src/output.rs`의 `a_stopped_run_shows_its_profile_its_cut_and_unrun_tests_its_stops_and_node_errors`, `src/run.rs`의 `stop`(명령줄의 Stop을 재생 상대에 넣어 첫 정지와 두 번째 정지의 결과 줄, 종료 코드, 내보내기를 손 기준 `fixtures/s7/stop/first-stop.*`, `second-stop.*`과 견준다), `tests/fx_stop/`(엔진 모드: 재생 상대의 두 번째 `run.stop`, 실제 시뮬레이터의 디버그 Stop과 그 내보내기 `fixtures/s7/stop/debug-stop.*`).

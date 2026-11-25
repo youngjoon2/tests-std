@@ -11,7 +11,8 @@
 //! variants of part B (S2-C3 row j1); the other seven stage-2 reference records, the attachment
 //! of `s3_cycle`, their result fixtures and their fold (row j1, second run; S2-N11); the
 //! record forms of row j0 (identity, regions, groups, refused reads, the refusals of
-//! preflight, a safe plan that sends nothing).
+//! preflight, a safe plan that sends nothing); the lines of a person's stop of record version
+//! 2 and their fold (FX-STOP).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -54,6 +55,8 @@ mod stage_two_records;
 mod stage_two_runs;
 #[cfg(feature = "fixtures")]
 mod steps;
+#[cfg(feature = "fixtures")]
+mod stop;
 #[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]

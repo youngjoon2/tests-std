@@ -33,6 +33,11 @@
 //! the codec's tests compare them. A helper that is given something it cannot build stops
 //! with a `panic!` that names the fixture.
 
+/// The record version of every reference record of the repository (`fixtures/s1`, `s2`, `s3`,
+/// `s5`, `s7`): they are of version 1, and the fold still reads them as they are. The writers
+/// now write [`RECORD_VERSION`](crate::RECORD_VERSION) (FX-STOP).
+pub const REFERENCE_RECORD: u32 = 1;
+
 mod arming;
 mod build;
 mod build_b;

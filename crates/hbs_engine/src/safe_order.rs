@@ -75,7 +75,7 @@ fn validate_device_groups(
             return Err(refusal(
                 "safe_order_interleaved",
                 format!(
-                    "role {} of device {} on connection {} comes back after role {} of device {} on connection {}, which follows role {} of the same device; every role of one device shares one start delay, so write the roles of each device together in safe_order, the roles it leaves out included",
+                    "role {} of device {} on connection {} comes back after role {} of device {} on connection {}, which follows role {} of the same device in safe_order; every role of one device shares one start delay",
                     role.as_str(),
                     binding.device,
                     binding.connection,
@@ -115,11 +115,13 @@ pub fn validate_session_order(
         if devices.len() > 1 && shared_device {
             return Err(refusal(
                 "safe_order_incomplete",
+                // Record text, in English like the engine's other details; the command line adds
+                // what to do in the console language (FR-FNA-28, FX-ENG1's request 2).
                 format!(
-                    "접속점 {}의 장비 {}에서 safe_order에 빠진 역할 {}. 열 역할 전체를 장비별로 붙여 적어야 한다",
-                    binding.connection,
+                    "role {} of device {} on connection {} is not in safe_order, which names other roles of that connection",
+                    binding.role.as_str(),
                     binding.device,
-                    binding.role.as_str()
+                    binding.connection
                 ),
             ));
         }

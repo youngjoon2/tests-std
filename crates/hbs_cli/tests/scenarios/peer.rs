@@ -317,7 +317,10 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
     assert_eq!(written, expected);
 
     let scenario = scenario("sim_lost");
-    assert_eq!(lines_of(&stdout), result_lines(scenario.lines, &folder));
+    assert_eq!(
+        lines_of(&stdout),
+        result_lines(scenario.dut, scenario.lines, &folder)
+    );
     assert!(
         lines_of(&stderr)
             .iter()
@@ -439,6 +442,12 @@ fn run_pass_with(script: &str, limits: &HostLimits) -> Against {
     let ran = session(script, limits, &mut stderr);
     let mut shown = lines_of(&ran.stdout);
     assert_eq!(shown.pop(), Some(format!("기록: {}", ran.folder.display())));
+    // The profile line comes first, once (FX-STOP); the lines after it are the result's.
+    assert_eq!(
+        shown.first(),
+        Some(&crate::support::profile_line("board_a"))
+    );
+    shown.remove(0);
     Against {
         result: ran.result,
         events: events_after_header(&ran.folder),

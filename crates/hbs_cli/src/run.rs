@@ -291,8 +291,9 @@ fn run_target(
     let checked = refusing(&plan, &inputs.plan_files).is_empty();
     let simulator =
         run_inputs::for_simulator(&inputs, checked).map_err(|stopped| said(err, stopped))?;
-    let files =
-        run_inputs::run_files(&inputs, &simulator.types).map_err(|stopped| said(err, stopped))?;
+    let root = project_root(request).map_err(|stopped| said(err, stopped))?;
+    let files = run_inputs::run_files(&inputs, &simulator.types, root.as_deref())
+        .map_err(|stopped| said(err, stopped))?;
     let input_digest = run_inputs::input_digest(&inputs);
     verify_expected(request, &inputs, &input_digest).inspect_err(|error| match error {
         CliError::ExpectedChain { detail } => say(
@@ -716,6 +717,33 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
 }
 
 /// What the header is made of (`hbs_cli.md` 6.3, 20.8).
+/// A2's project root of the run's test files, the folder the header's paths are written from
+/// (`run_inputs::header_path`, GEN-R-18): `find_project` of the first test file made absolute.
+/// The loader found the same root for every test file (20.4 A2); none when they are in no
+/// project. It fails as A2 fails, with A2's message.
+fn project_root(request: &RunRequest) -> Result<Option<PathBuf>, Stopped> {
+    let Some(first) = request.tests.first() else {
+        return Ok(None);
+    };
+    let absolute = std::path::absolute(&first.path).map_err(|error| {
+        let detail = error.to_string();
+        Stopped {
+            message: load_text::absolute_path(&first.path, &detail),
+            error: CliError::AbsolutePath {
+                path: first.path.clone(),
+                detail,
+            },
+        }
+    })?;
+    hbs_files::find_project(&absolute).map_err(|error| Stopped {
+        message: load_text::project(&first.path, &error),
+        error: CliError::Project {
+            path: first.path.clone(),
+            error,
+        },
+    })
+}
+
 struct HeaderOf<'a> {
     request: &'a RunRequest,
     inputs: &'a Inputs,
@@ -1019,7 +1047,7 @@ fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitC
     let code = exit_code(&result);
     let header = read.header;
     let mut text = String::new();
-    for line in output::lines(&result, header.sim_model.is_some(), &header.inputs, folder) {
+    for line in output::lines(&result, &header, folder) {
         text.push_str(&line);
         text.push('\n');
     }
@@ -1290,5 +1318,239 @@ mod tests {
         );
         drop((first, last));
         fs::remove_dir_all(&parent).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod stop {
+    //! FX-STOP (FR judgment D-1, FR-FNA-2, FR-FNA-3): `hbs run` stopped as a person stops it,
+    //! the console's Stop put to the run (the injection the console module's tests use, no
+    //! console event made) while the replay peer holds the first test's current read. Two tests
+    //! of `fixtures/s7/stop/two.hbt` on `board_a`: a first stop (the script then answers the read
+    //! and takes the cleanup's `off`), and a second stop (the script then takes the cancel and no
+    //! cleanup). Each run is held against what a person sees: the result lines, the exit code,
+    //! and the JUnit and CSV exports of its record against the hand-written references. The
+    //! slips these catch: a stopped run that folds to 0, a cut test without its reason, the
+    //! second test gone from the lines and the reports, no line for the stop.
+
+    use std::{
+        fs,
+        io::{self, Write},
+        path::{Path, PathBuf},
+        sync::Arc,
+        time::Duration,
+    };
+
+    use crate::{
+        HostLimits, InputRef, Install, RunRequest,
+        run_bridge::{RunBridge, Signal},
+    };
+    use hbs_record::{ExitCode, ExportFormat};
+
+    const FIRST: &str = include_str!("../../../fixtures/s3/control/stop_safe_sim.script");
+    const SECOND: &str = include_str!("../../../fixtures/s3/control/cancel_safe_sim.script");
+    const TWO: &str = include_str!("../../../fixtures/s7/stop/two.hbt");
+
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    /// The error stream; on the peer's ready mark it puts the stops to the run, once.
+    struct Inject {
+        bridge: Arc<RunBridge>,
+        stops: usize,
+        bytes: Vec<u8>,
+    }
+    impl Write for Inject {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.bytes.extend_from_slice(bytes);
+            if self.stops > 0
+                && self
+                    .bytes
+                    .windows(b"EXAMPLE_CONTROL_READY".len())
+                    .any(|bytes| bytes == b"EXAMPLE_CONTROL_READY")
+            {
+                for _ in 0..self.stops {
+                    self.bridge.signal(Signal::Stop);
+                }
+                self.stops = 0;
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The run of `two.hbt` against the peer with `script`, `stops` stops put at its ready mark:
+    /// the exit code, the result lines, the test file and the run folder.
+    fn stopped(case: &str, script: &str, stops: usize) -> (ExitCode, String, PathBuf, PathBuf) {
+        crate::presentation::korean_transcript();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let folder = std::env::current_dir().unwrap().join(case);
+        let install = folder.join("install");
+        let project = folder.join("project");
+        copy_tree(&root.join("packs"), &install.join("packs"));
+        copy_tree(&root.join("fixtures/s1/project"), &project);
+        let test = project.join("tests").join("two.hbt");
+        fs::write(&test, TWO).unwrap();
+        let built = std::env::current_exe().unwrap();
+        let simulator = install.join("hbs-sim.exe");
+        fs::copy(
+            built
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("hbs-peer.exe"),
+            &simulator,
+        )
+        .unwrap();
+        fs::write(hbs_testkit::peer::script_path(&simulator), script).unwrap();
+        let bridge = Arc::new(RunBridge::default());
+        let mut err = Inject {
+            bridge: bridge.clone(),
+            stops,
+            bytes: Vec::new(),
+        };
+        let request = RunRequest {
+            tests: vec![InputRef {
+                path: test.clone(),
+                expected: None,
+            }],
+            dut: InputRef {
+                path: project.join("duts").join("board_a.dut.toml"),
+                expected: None,
+            },
+            target: hbs_engine::RunTarget::Simulated,
+            out: folder.join("runs"),
+            selection: hbs_plan::Selection::default(),
+            images: Vec::new(),
+            require: None,
+            expected: None,
+        };
+        let mut out = Vec::new();
+        let code = super::run_observed(
+            &request,
+            &Install::beside(&install.join("hbs.exe")).with_user_packs(folder.join("user-packs")),
+            &HostLimits::PRODUCT,
+            "fixture",
+            &mut out,
+            &mut err,
+            Some(bridge.clone()),
+        );
+        let Ok(code) = code else {
+            panic!("{code:?}: {}", String::from_utf8_lossy(&err.bytes));
+        };
+        assert_eq!(err.stops, 0, "the injection point was not reached");
+        let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&simulator)).unwrap();
+        let sent: Vec<_> = journal
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(|line| hbs_wire::device::mask_transcript_line(line).unwrap())
+            .collect();
+        let expected: Vec<_> = script
+            .lines()
+            .filter_map(|line| line.strip_prefix("> "))
+            .collect();
+        assert_eq!(sent, expected);
+        let started = bridge.identity().unwrap();
+        let run = PathBuf::from(started.directory);
+        (code, String::from_utf8(out).unwrap(), test, run)
+    }
+
+    fn exported(folder: &Path, format: ExportFormat) -> String {
+        let mut out = Vec::new();
+        let torn = crate::export::export_record(folder, format, &mut out).unwrap();
+        assert!(torn.is_none());
+        String::from_utf8(out).unwrap()
+    }
+
+    fn supervised(name: &str) -> bool {
+        hbs_testkit::supervise(
+            name,
+            hbs_testkit::Limits {
+                case: Duration::from_secs(90),
+                reap: Duration::from_secs(30),
+            },
+        ) == hbs_testkit::Role::Supervisor
+    }
+
+    /// The first stop: the cut test is 중단(정지), the second 미평가(정지), the stop's line names
+    /// `main.on` (line 6) where the run was, the cleanup's `off` was sent (the script takes it),
+    /// exit 2, and the reports say the same.
+    #[test]
+    fn a_first_stop_of_hbs_run_is_shown_folded_and_exported() {
+        if supervised("run::stop::a_first_stop_of_hbs_run_is_shown_folded_and_exported") {
+            return;
+        }
+        let (code, out, test, folder) = stopped("first", FIRST, 1);
+        assert_eq!(code, ExitCode::Errored);
+        assert_eq!(
+            out,
+            format!(
+                "[시뮬레이션 실행] DUT 프로필: board_a\n\
+                 [시뮬레이션 실행] 중단(정지): Power on draws nominal current\n\
+                 [시뮬레이션 실행] 미평가(정지): Output is off between tests\n\
+                 [시뮬레이션 실행] 정지: {}:6 [file/test:1]\n\
+                 기록: {}\n",
+                test.display(),
+                folder.display()
+            )
+        );
+        assert_eq!(
+            exported(&folder, ExportFormat::Csv),
+            include_str!("../../../fixtures/s7/stop/first-stop.csv")
+        );
+        assert_eq!(
+            exported(&folder, ExportFormat::Junit),
+            include_str!("../../../fixtures/s7/stop/first-stop.xml")
+        );
+    }
+
+    /// The second stop: the call is cancelled (the script takes `device.cancel`), no cleanup is
+    /// sent, both stops have their lines, the cut test's reason is the second stop, exit 2, and
+    /// the reports say the same.
+    #[test]
+    fn a_second_stop_of_hbs_run_is_shown_folded_and_exported() {
+        if supervised("run::stop::a_second_stop_of_hbs_run_is_shown_folded_and_exported") {
+            return;
+        }
+        let (code, out, test, folder) = stopped("second", SECOND, 2);
+        assert_eq!(code, ExitCode::Errored);
+        assert_eq!(
+            out,
+            format!(
+                "[시뮬레이션 실행] DUT 프로필: board_a\n\
+                 [시뮬레이션 실행] 중단(두 번째 정지): Power on draws nominal current\n\
+                 [시뮬레이션 실행] 미평가(정지): Output is off between tests\n\
+                 [시뮬레이션 실행] 정지: {path}:6 [file/test:1]\n\
+                 [시뮬레이션 실행] 두 번째 정지: {path}:6 [file/test:1]\n\
+                 기록: {}\n",
+                folder.display(),
+                path = test.display()
+            )
+        );
+        assert_eq!(
+            exported(&folder, ExportFormat::Csv),
+            include_str!("../../../fixtures/s7/stop/second-stop.csv")
+        );
+        assert_eq!(
+            exported(&folder, ExportFormat::Junit),
+            include_str!("../../../fixtures/s7/stop/second-stop.xml")
+        );
     }
 }

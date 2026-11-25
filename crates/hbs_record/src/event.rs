@@ -13,13 +13,21 @@ use hbs_text::{ByteRange, Position};
 use crate::spelling::spellings;
 use crate::stage_three::{
     ArmEvent, ArmingHeader, BenchHeader, CapabilityVerification, ConnectionEvent, ControlLostEvent,
-    JournalFailureEvent, LadderEvent, NodeErrorEvent, PauseEvent, UnknownMember,
+    JournalFailureEvent, LadderEvent, NodeErrorEvent, NotRunEvent, PauseEvent, StopEvent,
+    UnknownMember,
 };
 use crate::value::{LineLimitNote, LineQuantity, LineValue};
 
-/// The version of the record format this crate reads and writes: the `record` member of the
-/// header. Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028).
-pub const RECORD_VERSION: u32 = 1;
+/// The version of the record format this crate writes: the `record` member of the header.
+/// Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028). Version 2
+/// (FX-STOP, FR judgment D-1) adds the lines of a person's stop ([`StopEvent`]) and of the
+/// selected tests the stop left unrun ([`NotRunEvent`]), and the control loss of a wrong control
+/// line ([`ControlLoss::ProtocolFault`](crate::ControlLoss::ProtocolFault)).
+pub const RECORD_VERSION: u32 = 2;
+
+/// The record versions the fold reads: version 1 as before and this version. A line that only
+/// version 2 has stands nowhere in a record of version 1 (`hbs_record.md`, FX-STOP section).
+pub const RECORD_VERSIONS_READ: [u32; 2] = [1, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -1265,6 +1273,10 @@ pub enum EventBody {
     NodeError(NodeErrorEvent),
     CommandValue(CommandValue),
     Manual(ManualEvent),
+    /// Record version 2: a person's stop the engine accepted.
+    Stop(StopEvent),
+    /// Record version 2: a selected test that did not run because of a person's stop.
+    NotRun(NotRunEvent),
 }
 
 /// A session request has no authored step. Each outcome appends a new line.
