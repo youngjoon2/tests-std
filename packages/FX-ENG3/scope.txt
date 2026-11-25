@@ -8,6 +8,8 @@ path crates/hbs_catalog/**
 path crates/hbs_record/**
 path crates/hbs_cli/tests/fx_gen/**
 path crates/hbs_cli/tests/fx_eng3/**
+path crates/hbs_cli/tests/fx_cli/**
+path crates/hbs_cli/src/check.rs
 path crates/hbs_cli/tests/hbs_cli.rs
 path packs/std/**
 path fixtures/**
