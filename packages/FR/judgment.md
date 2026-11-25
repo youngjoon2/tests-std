@@ -230,3 +230,7 @@
 | 문서 꾸러미에 더함 | 3 | FX-MRG3 요청 1: `docs/manual/README.md` 143·1341·3453행. 영어 화면에는 엔진의 영어 글(`words`)만 붙거나 아무것도 붙지 않는다. FX-CLI3 몫: `hbs help`의 `permit`, 시작 거부의 두 언어 글 |
 | (보류) | 3 | FX-MRG3 요청 2: `hbs_engine_client`가 `ErrorReason`을 다시 내보내 `hbs_runs` 손 값이 `words` 있는 거부를 짓게 하는 것. 모델 수준 시험이 이미 두 언어를 본다 |
 | FX-ENG2에 더함(병합 간섭) | 2 | main `ed6518a`의 전체 gate에서 `crates/hbs_cli/tests/fx_gen`의 7개가 실패한다. 원인: FX-GEN이 FX-STOP 앞의 기점(e569cb8)에서 만들어져, `hbs run`이 실행마다 한 번 내는 머리 줄 `[Simulation run] DUT profile: <이름>`(FX-STOP 판단 6)이 기대에 없다. `tests/fx_gen`이 FX-ENG2 범위이므로 그 꾸러미가 머리 줄을 기대에 넣는다(2026-11-25 알림). 그때까지 main은 push하지 않는다 |
+| FX-UI2e(G, FX-ENG2 뒤) | 2 | FX-UI2d 요청 1·2와 FX-MRG2 요청 1의 읽는 쪽.<br>- `NotEvaluatedReason::Stopped`가 들어가면 `hbs_view_results/src/words.rs`의 `verdict_reason`에 `정지` / `Stop`을 더한다.<br>- FX-ENG2가 더하는 `not_run`의 새 이유(안전 상태, 제어 상실, 포트 상실)의 낱말을 `hbs_runs::not_run_text_in`에 더한다.<br>- 기록 머리의 뿌리 표시를 읽는다(FX-GEN2 뒤).<br>- `hbstudio.md` FX-UI1b 절의 낡은 문장(「기록 삭제와 기록 걷기는 넣지 않았다」, `LEFT_TO_OTHERS`)을 고친다 |
+| (보류) | 3 | FX-UI2d 요청 3: `hbs_wire::WireError`의 두 언어 글(`text_in(Language)`). `hbs_runs`, `hbs_view_monitor`, `hbs_cli`가 따로 말하거나 Debug를 붙인다. 전송 크레이트의 계약 변경이라 물결 3에서 본다 |
+| 문서 꾸러미에 더함 | 3 | FX-UI2d 요청 4: 결과의 정지 행과 돌지 않은 테스트, 실행 패널의 끝 사실, 팔레트의 결과 명령 일곱, 대화 기록의 고른 행과 Ctrl+C, 팩 목록의 Ctrl+C |
+| 소유자 화면 확인에 더함 | - | FX-UI2d: 실행 패널의 끝 사실 줄의 배치와 길이, 결과 보기의 꺼진 단추 모양과 툴팁, 대화 기록의 고른 행 배경과 누름, 결과의 정지 행과 돌지 않은 테스트 행의 차례 |
