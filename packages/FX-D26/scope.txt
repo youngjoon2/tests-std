@@ -32,5 +32,3 @@ crate hbs_bench
 crate hbs_plan
 crate hbs_knowledge_mcp
 crate hbs_run_store
-crate hbs_runs
-crate hbstudio
