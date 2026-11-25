@@ -51,12 +51,12 @@ FX-GEN이 범용성 판단을 명령줄의 검사와 계획에서 고쳤다. 실
    - 함께 바꿀 기대: 설계 6.9 오류 말뭉치(`fixtures/s2/errors/cycle.hbt`, `boot.messages`), `fixtures/s7/diagnostics/boot.en.messages`, `hbs_bench`의 `fixtures::dut_ecu_b`, `hbs_workspace/tests/derived/layers.rs`, 그것을 읽는 `hbs_plan`·`hbs_cli`·`hbs_script` 시험이다. 기준 파일은 손으로 쓴다.
    - 설계 6.9의 `ecu_b` 예시는 문서 꾸러미가 고친다. 바뀐 기대와 이유를 보고에 적는다.
 5. **GEN-X-05.** 진단의 코드, 글, 규칙은 `packages/FX-GEN-W/report.md`의 "리드에게 요청" 4 그대로다.
+6. **FX-CLI3 요청 2·4.** 진단 줄은 시작 거부와 함께 반드시 stderr에 나온다. 그 뒤 `control::start_refusals_carry_the_engines_words_in_both_languages`의 stderr 대조를 엄격하게 한다. 사슬 거부의 세부는 두 언어다.
 7. **입력 조립을 한 함수로(FX-GEN-W 요청 1).**
    - A6·A8·A10의 입력 조립을 N 차선의 함수 하나로 둔다. 조립하는 것은 층별 절차 파일과 그 닫힘의 자리, `Listed`, `ProcedureLayers`, 팩 그룹 도달 범위다. 자리(`hbs_plan`이나 `hbs_files`)는 네가 정한다.
    - 파일 읽기는 함수 인자로 받아 순수하게 둔다.
    - 명령줄이 그것을 부른다. 작업공간이 그것으로 옮기는 것은 뒤의 FX-GEN-W2가 한다. 그러니 작업공간이 쓸 수 있는 꼴로 둔다.
 8. **목록 프로필의 이유를 두 언어로(FX-GEN-W 요청 2).** `Listed::NotLoaded.reason`이 두 언어 글을 지닌다. 공개 표면을 바꾸면 `hbs_workspace`의 컴파일이 깨지지 않게 넓힌다. 깨질 수밖에 없으면 그 자리를 보고한다.
-6. **FX-CLI3 요청 2·4.** 진단 줄은 시작 거부와 함께 반드시 stderr에 나온다. 그 뒤 `control::start_refusals_carry_the_engines_words_in_both_languages`의 stderr 대조를 엄격하게 한다. 사슬 거부의 세부는 두 언어다.
 
 ## 범위
 
