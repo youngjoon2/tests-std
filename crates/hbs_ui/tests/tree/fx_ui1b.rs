@@ -79,7 +79,7 @@ fn a_tree_longer_than_its_view_shows_a_scroll_bar(cx: &mut TestAppContext) {
 fn ctrl_c_copies_the_selected_row(cx: &mut TestAppContext) {
     let mut f = open(cx);
     f.show(RowSource::new(vec![
-        with_detail("run", "2026-11-25 10:00 UTC", "C:\runs\0001 · 종료 코드 0"),
+        with_detail("run", "2026-11-25 10:00 UTC", "runs/0001 · 종료 코드 0"),
         row("plain", 0, "벤치", None),
     ]));
     f.harness.set_clipboard("전");
@@ -89,7 +89,7 @@ fn ctrl_c_copies_the_selected_row(cx: &mut TestAppContext) {
     f.harness.key("ctrl-c");
     assert_eq!(
         f.harness.clipboard().as_deref(),
-        Some("2026-11-25 10:00 UTC · C:\runs\0001 · 종료 코드 0")
+        Some("2026-11-25 10:00 UTC · runs/0001 · 종료 코드 0")
     );
     f.at("plain");
     f.harness.key("ctrl-c");

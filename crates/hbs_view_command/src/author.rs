@@ -477,11 +477,11 @@ impl AuthorDialog {
                 .read(cx)
                 .active_index()
                 .and_then(|index| self.visible.get(index))
-                .copied()
+                .and_then(|&row| self.rows.get(row))
+            && row.reason.is_none()
+            && let Some(value) = self.values.get_mut(self.field_index)
         {
-            if self.rows.get(row).is_some_and(|r| r.reason.is_none()) {
-                self.values[self.field_index] = self.rows[row].label.clone();
-            }
+            *value = row.label.clone();
         }
         self.advance(w, cx);
     }

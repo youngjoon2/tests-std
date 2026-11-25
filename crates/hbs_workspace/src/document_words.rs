@@ -210,26 +210,6 @@ pub fn edit_failure_in(lang: crate::Language, error: &crate::EditFailure) -> Str
         _ => cause.into(),
     }
 }
-#[cfg(test)]
-mod edit_words {
-    use super::*;
-    #[test]
-    fn a_refused_review_edit_retains_the_two_source_ranges_in_each_language() {
-        let cause = crate::EditFailure::Text(EditError::Overlap {
-            first: hbs_text::ByteRange { start: 2, end: 6 },
-            second: hbs_text::ByteRange { start: 4, end: 7 },
-        });
-        assert_eq!(
-            edit_failure_in(crate::Language::English, &cause),
-            "Source edits overlap · 2..6 / 4..7"
-        );
-        assert_eq!(
-            edit_failure_in(crate::Language::Korean, &cause),
-            "원문 변경 범위가 겹침 · 2..6 / 4..7"
-        );
-    }
-}
-
 /// Why a settings view's undo, redo and save cannot act now, in this order; `None` for one
 /// that can (FR-UXA-18): the safety rule first, as it wins (design 10), then the document's
 /// own state. The words are the reasons of `쓸 수 없음(이유)`.
@@ -255,4 +235,24 @@ pub fn form_reasons_in(
             None
         },
     ]
+}
+
+#[cfg(test)]
+mod edit_words {
+    use super::*;
+    #[test]
+    fn a_refused_review_edit_retains_the_two_source_ranges_in_each_language() {
+        let cause = crate::EditFailure::Text(EditError::Overlap {
+            first: hbs_text::ByteRange { start: 2, end: 6 },
+            second: hbs_text::ByteRange { start: 4, end: 7 },
+        });
+        assert_eq!(
+            edit_failure_in(crate::Language::English, &cause),
+            "Source edits overlap · 2..6 / 4..7"
+        );
+        assert_eq!(
+            edit_failure_in(crate::Language::Korean, &cause),
+            "원문 변경 범위가 겹침 · 2..6 / 4..7"
+        );
+    }
 }
