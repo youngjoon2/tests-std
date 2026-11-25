@@ -201,3 +201,5 @@
 | FX-CLI3(FX-STOP 뒤) | 2 | FX-CLI2 요청 1: `hbs help`에 `permit`을 더한다(`main.rs`의 `help()`, 명령 목록 글 둘, `tests/fx_cli`의 도움말 시험, `tests/binary`, `hbs_cli.md`). FX-CLI2 요청 2: `engine_control.rs`의 `protocol_message` 두 언어(필요하면 `NotStarted`에 두 언어 멤버, 묶음 C의 더하기). FX-MRG 요청 2: 사전 점검과 `hbs check`가 모델의 쌍둥이 이름을 대어 본다. `tests/fx_cli`의 시뮬레이터 거부 시험의 입력도 함께 바꾼다 |
 
 판정: FX-CLI2 요청 3(허가 만료의 상태 낱말 축)은 하지 않는다. 사실의 글(「만료 시각 지남」, 「만료 시각 전」)로 둔다. 고정 어휘를 늘리지 않는다. FX-CLI2 요청 4(FR-GAP-7의 콘솔 몫)는 FX-STOP의 지시에 이미 있다.
+| FX-CLI3에 더함 | 2 | FX-UI2c 요청 1·2: `hbs_run_store`의 `list_runs`는 제품에서 더 쓰지 않는다. 자기 시험을 `list_run_folders`로 옮기고 지운다. `hbs_run_store.md`의 소비자 줄을 고친다 |
+| 문서 꾸러미에 더함 | 2 | FX-UI2c 요청 3: 설명서의 결과 이력(실행 아닌 폴더, 찢긴 기록의 미완), 기록 안의 권한 카드, 변경 요약 막대와 [변경 검토 열기](컨트롤 줄의 [변경 검토]는 없어짐), 위치 없는 편집 권한의 자동 거절 |
