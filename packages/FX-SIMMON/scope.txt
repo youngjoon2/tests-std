@@ -27,3 +27,5 @@ protected tools/policy/wire-keys.txt
 crate hbstudio
 crate hbs_simhost
 path crates/hbstudio/tests/fx_brk/debug.rs
+path crates/hbs_view_run/src/**
+path crates/hbs_view_run/tests/**
