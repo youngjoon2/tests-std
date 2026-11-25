@@ -86,7 +86,10 @@ pub use analysis::{
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
-pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
+pub use context::{
+    ContextEvent, ContextSnapshot, NotRestored, PROJECT_CHOICES_MAX, ProjectChoices,
+    RememberedFile, RestoreCheck, RestoreFault, RestoreRequest, Restored, Target, WorkspaceContext,
+};
 pub use display_words::{
     PLAN_CLOCK, PLAN_POSITION, PlanAnchor, edit_failure_text_in, plan_interval_text_in,
     plan_length_text_in, plan_skip_text_in, structural_edit_text_in, value_text_in,
@@ -147,6 +150,24 @@ pub use ids::{CreateRequest, DocumentId, OpenRequest};
 /// Blocking: the caller runs it on its background executor.
 pub fn standard_form(text: &hbs_text::TextDocument) -> Result<Vec<hbs_text::Patch>, FormatRefusal> {
     hbs_script::format(text, &hbs_script::parse(text))
+}
+
+/// The title of the test a new test file starts with, in each language (package FX-AUTH,
+/// FR-UXA-58): `New test`, `새 테스트`. A placeholder the user replaces; no value of the bench.
+pub const NEW_TEST_TITLE: (&str, &str) = ("New test", "새 테스트");
+
+/// The text a new test file starts with (package FX-AUTH, FR-UXA-58; `hbs_workspace.md`
+/// 27.3.1): the smallest test of design 6.2, one `test` line with the title
+/// [`NEW_TEST_TITLE`] in `language` and a line feed, and nothing else: no role, no device, no
+/// value is guessed. It is in the standard form ([`standard_form`] makes no patch) and the
+/// static check finds nothing in it.
+pub fn new_test_skeleton(language: Language) -> hbs_text::TextDocument {
+    let title = language.label(NEW_TEST_TITLE.0, NEW_TEST_TITLE.1);
+    let text = format!("test {title}\n");
+    match hbs_text::TextDocument::parse(text.as_bytes()) {
+        Ok(document) => document,
+        Err(error) => unreachable!("one short line of UTF-8 is a text: {error:?}"),
+    }
 }
 pub use navigator::{
     NavLineEvent, NavRequest, NavRequestId, NavTarget, Navigator, NavigatorEvent,

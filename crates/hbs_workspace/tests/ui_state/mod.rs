@@ -49,6 +49,7 @@ fn v1_state() -> UiState {
                 path(r"C:\hbs-fixture\프로젝트 폴더\tests\전원 시험\power cycle.hbt"),
             ],
             active: Some(path(r"C:\hbs-fixture\프로젝트 폴더\tests\boot.hbt")),
+            choices: Vec::new(),
         }),
     }
 }

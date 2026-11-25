@@ -47,7 +47,8 @@ pub use notice::ShellNotice;
 pub use prompt::PromptEvent;
 pub use registry::{Panel, RegistrationError, Registry, StatusItem};
 pub use shell::{
-    APP_NAME, BenchStatusStyle, ContextChoice, LayoutChanged, Shell, ShellFrame, ShellOverlay,
+    APP_NAME, BenchStatusStyle, CONTEXT_RESTORED, ContextChoice, LayoutChanged, Shell, ShellFrame,
+    ShellOverlay,
 };
 pub use state::{
     INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PlacementAdjusted, PreferredSize,

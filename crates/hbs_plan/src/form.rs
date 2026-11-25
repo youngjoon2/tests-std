@@ -2,6 +2,11 @@
 //! the argument form of an action, a `call` or a `start` line shows, made from the declaration
 //! the registry holds and narrowed by the DUT profile's limits with the rule of the static limit
 //! check (S3-C plan T-7). The view shows it as it is and holds no limit itself.
+//!
+//! Package FX-AUTH adds the form of a keyword line (`keyword`, 18.3.1): the values a `within`,
+//! `wait`, `expect`, `repeat`, `test` line and the like write, as fields of the same form.
+
+mod keyword;
 
 use hbs_bench::{BoundSource, EffectiveLimit, LimitLookup};
 use hbs_catalog::{CommandId, CommandOrigin, DeviceType, Param, TypeLookup, group_command};
@@ -68,6 +73,13 @@ pub enum FormCommand {
         type_id: TypeId,
         stream: Name,
     },
+    /// A keyword line whose written values the form edits (package FX-AUTH, FR-UXA-54;
+    /// 18.3.1): `within`, `wait` (also `wait until`), `expect`, `always`, `never`, `watch`,
+    /// `repeat`, `test`, `step`. No declaration: the fields are the grammar's. A duration
+    /// field is the engine's (`Quantity(Duration)`, whole nanoseconds and not below zero, as
+    /// the planner reads it); the field of `test` and `step` is the title written to the end of
+    /// the line, not a value token.
+    Keyword { keyword: hbs_script::Keyword },
 }
 
 /// One field of a form: one declared parameter.
@@ -148,11 +160,18 @@ pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnsw
     let Some((node, group)) = locate(&source.script.nodes, line, None) else {
         return Ok(FormAnswer::NotACommand);
     };
+    let map: Vec<u32> = (0..input.files.len())
+        .map(u32::try_from)
+        .collect::<Result<_, _>>()
+        .map_err(|_| FormError::FileUnknown { file })?;
+    let mut binder = Binder::new(input, &map, 0);
+    binder.role_file = file;
+    binder.bind_roles();
     let (primary, args) = match &node.kind {
         NodeKind::Action(action) => (&action.primary, &action.args),
         NodeKind::Call(call) => (&call.primary, &call.args),
         NodeKind::Start(start) => (&start.primary, &start.args),
-        _ => return Ok(FormAnswer::NotACommand),
+        _ => return keyword::keyword_form(input, &binder, file, node, group),
     };
     let mut arguments = Vec::new();
     for (name, value) in primary.iter().map(|value| (None, value)).chain(
@@ -172,19 +191,12 @@ pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnsw
             },
         });
     }
-    let map: Vec<u32> = (0..input.files.len())
-        .map(u32::try_from)
-        .collect::<Result<_, _>>()
-        .map_err(|_| FormError::FileUnknown { file })?;
-    let mut binder = Binder::new(input, &map, 0);
-    binder.role_file = file;
-    binder.bind_roles();
     let Some((command, params)) = declaration(input, &mut binder, file, node, group) else {
         return Ok(FormAnswer::Unresolved { line, arguments });
     };
     let role = match &command {
         FormCommand::Action { role, .. } | FormCommand::Start { role, .. } => Some(role),
-        FormCommand::Call { .. } => None,
+        FormCommand::Call { .. } | FormCommand::Keyword { .. } => None,
     };
     let mut fields: Vec<_> = params
         .iter()

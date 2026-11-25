@@ -65,6 +65,23 @@ use window::PendingClose;
 const CENTER: usize = 1;
 /// The app's name in the window title (FR-UXA-40).
 pub const APP_NAME: &str = "hbstudio";
+/// The words a context button adds after its label when its choice was restored at the start
+/// rather than chosen in this run (package FX-AUTH, FR-UXA-50): a screen label, not a state
+/// word of `ux.md` 3.
+pub const CONTEXT_RESTORED: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("Restored", "되살림");
+
+/// The text of a context button: `label`, then ` · Restored` / ` · 되살림` when `restored`.
+fn context_label(
+    label: &SharedString,
+    restored: bool,
+    language: hbs_ui::UiLanguage,
+) -> SharedString {
+    if restored {
+        format!("{label} · {}", CONTEXT_RESTORED.text(language)).into()
+    } else {
+        label.clone()
+    }
+}
 /// The registrant's command that `ctrl-shift-r` runs (the review panel).
 const REVIEW_COMMAND: &str = "hbstudio.panel.review";
 /// The registrant's command that `TEST_FORMAT_KEY` runs (the test format switch).
@@ -100,6 +117,12 @@ pub struct ShellFrame {
     pub controls: [Option<Rect>; 3],
     pub status: Option<Rect>,
     pub context_choices: Option<([SharedString; 3], bool)>,
+    /// Which of the three context buttons say that their choice was restored
+    /// (`set_context_restored`, package FX-AUTH).
+    pub context_restored: [bool; 3],
+    /// The texts the three context buttons drew: the label given, then ` · 되살림` when the
+    /// choice was restored (FX-AUTH); `None` while no labels were given.
+    pub context_shown: Option<[SharedString; 3]>,
     pub active_panels: [Option<SharedString>; 5],
     pub title_token: Token,
     pub too_small: bool,
@@ -133,6 +156,8 @@ impl Default for ShellFrame {
             controls: [None; 3],
             status: None,
             context_choices: None,
+            context_restored: [false; 3],
+            context_shown: None,
             active_panels: std::array::from_fn(|_| None),
             title_token: Token::TitleBarBackground,
             too_small: false,
@@ -308,6 +333,8 @@ pub struct Shell {
     /// (FX-UI2 request 4, FR-UXB-5).
     safety_reason: Option<SharedString>,
     choice_labels: Option<([SharedString; 3], bool)>,
+    /// Which choices the status bar says were restored (FX-AUTH).
+    choice_restored: [bool; 3],
     choice_focus: [FocusHandle; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
@@ -463,6 +490,7 @@ impl Shell {
             bench_style: BenchStatusStyle::default(),
             safety_reason: None,
             choice_labels: None,
+            choice_restored: [false; 3],
             choice_focus: std::array::from_fn(|i| focus_handle(CHOICE_TAB_INDEX + i as isize, cx)),
             bench_close: None,
             safety_focus: focus_handle(0, cx),
@@ -1148,7 +1176,7 @@ impl Shell {
                 content = content.child(
                     Button::new(
                         id,
-                        labels[index].clone(),
+                        context_label(&labels[index], self.choice_restored[index], style.language),
                         &self.choice_focus[index],
                         self.appearance.clone(),
                     )
@@ -1273,6 +1301,12 @@ impl Render for Shell {
             },
             too_small: self.layout.too_small,
             context_choices: self.choice_labels.clone(),
+            context_restored: self.choice_restored,
+            context_shown: self.choice_labels.as_ref().map(|(labels, _)| {
+                std::array::from_fn(|index| {
+                    context_label(&labels[index], self.choice_restored[index], style.language)
+                })
+            }),
             // While a document tab is active no registered panel is shown at the center.
             active_panels: std::array::from_fn(|i| {
                 if i == CENTER && self.active_tab.is_some() {

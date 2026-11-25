@@ -736,6 +736,15 @@ S3-G5a는 외부 선택을 받으면 그 문서의 현재 줄 id를 찾아 들�
 
 선택한 문서·판·원문 줄에서 ux 5.1절의 작성 흐름을 연다. 단계 카드의 작성 단추와 원문 줄 메뉴, 팔레트는 같은 작성 조작을 사용한다. 초점 이동·확정·취소는 키보드로 할 수 있다. 원문 밖의 시나리오 상태를 따로 저장하지 않는다.
 
+### 원문의 문맥 메뉴 (꾸러미 FX-AUTH, 판정 97, FR-UXA-53)
+
+ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추, `shift-f10`, 메뉴 키로 묻고(`LineMenuRequest`, `hbs_ui.md` 28.18) 뷰가 답한다. 전에는 오른쪽 단추가 메뉴 없이 구조 편집을 바로 열었다.
+
+- **항목.** 차례대로 위젯의 클립보드 항목 넷(`DocumentEditor::clipboard_items`: 잘라내기, 복사, 붙여넣기, 모두 선택)과 구조 편집(`CONTEXT_EDIT_STRUCTURE`, `Edit structure` / `구조 편집`)이다. 문서 종류가 테스트 파일이 아니면 구조 편집은 숨기지 않고 `쓸 수 없음(테스트 파일이 아님)`(`CONTEXT_NOT_A_TEST_FILE`)으로 꺼진다. 글은 창의 언어다.
+- **받기.** 클립보드 항목은 그 키와 같은 일을 한다(`perform`, 거절은 `Rejected` 알림). 구조 편집은 메뉴를 연 자리의 줄로 `AuthorLine`을 보낸다. 조립이 그 줄로 구조 편집 대화 상자를 연다(전과 같은 사건).
+- **닫기.** `escape`와 28.6의 닫힘이 메뉴를 닫고 포커스는 원문에 남는다. 문맥 메뉴가 완성이나 빠른 수정 메뉴를 바꾸면 그 메뉴의 상태도 버린다.
+- 시험은 `hbstudio`의 `fx_auth::context_menu`다(두 언어, 오른쪽 단추, 두 키, `escape`와 포커스, 복사와 잘라내기, 테스트 파일이 아닌 문서).
+
 ## 7단계 · 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
 뷰의 글은 그리는 창의 언어로 짓는다. 한국어를 고르던 언어 없는 함수(`strip_items`, `layer_name`, `layer_reason_text`, `count_text`, `unavailable_text`, `stale_text`, `pack_state_word`, `pack_note_text`, `item_note`, `unsaved_inputs_text`, `severity_label`, `quick_fix_title`, `finding_mark`, `completion_menu_item`, `quick_fix_menu_item`, `outline_rows`)와 `SourceViewError`, `SourceNotice`, `CompletionUnavailable`의 한국어 `Display`(그래서 `SourceViewError`의 `std::error::Error`도)를 지웠다. 공개 표면은 `_in(UiLanguage, …)` 짝이고, 9절과 9.9절의 표와 문구는 그 한국어 판이다. 이 단계 앞의 기록(된 일의 표, 묻는 것)은 그때의 이름을 그대로 둔다. `layer_reason_text_in(UiLanguage, reason)`은 `hbs_workspace::layer_reason_text_in`을 창의 언어로 부른다. 개요 패널의 트리 거절(`OutlineEvent::Refused`)도 그 창의 언어로 짓는다.

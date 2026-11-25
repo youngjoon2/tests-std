@@ -116,6 +116,16 @@ impl Shell {
             cx.notify();
         }
     }
+    /// Which of the DUT, bench and target buttons say that their choice was restored at the
+    /// start (package FX-AUTH, FR-UXA-50, principle 7 "no implicit choice"): such a button
+    /// draws its label, then ` · Restored` / ` · 되살림` ([`crate::CONTEXT_RESTORED`]) in the
+    /// window's language. All `false` until a first call.
+    pub fn set_context_restored(&mut self, restored: [bool; 3], cx: &mut Context<Self>) {
+        if self.choice_restored != restored {
+            self.choice_restored = restored;
+            cx.notify();
+        }
+    }
     /// The bench's state words the status bar shows; `None` hides them. They are drawn as a
     /// state label with the icon and tone of `set_bench_status_style` (`ux.md` 3).
     pub fn set_bench_status(&mut self, status: Option<gpui::SharedString>, cx: &mut Context<Self>) {
