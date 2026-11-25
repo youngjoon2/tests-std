@@ -1,23 +1,24 @@
 //! Record navigation keeps an independent cursor for each viewer.
 use super::*;
+use crate::RecordAction;
 use hbs_runs::debug::{DebugCommand, RecordedLimit, RecordedPosition, RecordedWalk};
 use hbs_schema::{ScopeSeg, StepRef};
 use hbs_text::{LineLink, compare_lines};
 use hbs_workspace::{Breakpoints, DocumentSnapshot};
 use std::collections::HashSet;
 
-fn actions(lang: hbs_ui::UiLanguage) -> [(DebugCommand, &'static str, &'static str); 5] {
+fn actions(lang: hbs_ui::UiLanguage) -> [(RecordAction, &'static str, &'static str); 5] {
     [
         (
-            DebugCommand::Continue,
+            RecordAction::Continue,
             "record-continue",
             lang.label("Continue", "계속"),
         ),
-        (DebugCommand::StepOver, "record-over", "Step Over"),
-        (DebugCommand::StepIn, "record-in", "Step In"),
-        (DebugCommand::StepOut, "record-out", "Step Out"),
+        (RecordAction::StepOver, "record-over", "Step Over"),
+        (RecordAction::StepIn, "record-in", "Step In"),
+        (RecordAction::StepOut, "record-out", "Step Out"),
         (
-            DebugCommand::Stop,
+            RecordAction::End,
             "record-end",
             lang.label("Go to end of record", "기록 끝으로"),
         ),
@@ -260,19 +261,24 @@ impl ResultsView {
     }
     pub(super) fn record_toolbar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let lang = self.language;
-        let position = self.frame.position.as_ref()?;
-        let end = position.position == RecordedPosition::End;
+        self.frame.position.as_ref()?;
         let generation = self.generation;
         let mut controls = div().flex().flex_wrap();
-        for (i, (cmd, id, label)) in actions(lang).into_iter().enumerate() {
+        let source = (
+            RecordAction::SourceLine,
+            "record-source",
+            lang.label("Source line", "원본 줄"),
+        );
+        // A button that cannot act now is drawn off with why; a press says it (FR-GAP-17).
+        for (i, (action, id, label)) in actions(lang).into_iter().chain([source]).enumerate() {
             let view = cx.weak_entity();
             controls = controls.child(
                 hbs_ui::Button::new(id, label, &self.actions[i], self.appearance.clone())
-                    .disabled(end || self.moving)
+                    .unavailable(self.button_reason(action))
                     .on_activate(move |_, cx| {
                         let _ = view.update(cx, |v, cx| {
                             if v.generation == generation
-                                && let Err(e) = v.record_command(cmd, cx)
+                                && let Err(e) = v.perform(action, cx)
                             {
                                 v.notice(e.text_in(v.language), cx);
                             }
@@ -280,25 +286,6 @@ impl ResultsView {
                     }),
             );
         }
-        let view = cx.weak_entity();
-        controls = controls.child(
-            hbs_ui::Button::new(
-                "record-source",
-                lang.label("Source line", "원본 줄"),
-                &self.actions[5],
-                self.appearance.clone(),
-            )
-            .disabled(position.step.is_none() || self.moving)
-            .on_activate(move |_, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    if v.generation == generation
-                        && let Err(e) = v.follow_position(cx)
-                    {
-                        v.notice(e.text_in(v.language), cx);
-                    }
-                });
-            }),
-        );
         Some(
             div()
                 .flex()

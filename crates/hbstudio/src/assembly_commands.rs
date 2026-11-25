@@ -63,6 +63,22 @@ pub(super) fn bench_action_of(id: &str) -> Option<hbs_view_bench::BenchAction> {
     })
 }
 
+/// The results panel's action a command of `COMMANDS_WAVE2` runs; `None` for another id.
+pub(super) fn results_action_of(id: &str) -> Option<hbs_view_results::RecordAction> {
+    use crate::commands_part4 as c;
+    use hbs_view_results::RecordAction as A;
+    Some(match id {
+        c::COMMAND_RESULTS_REMOVE => A::Remove,
+        c::COMMAND_RESULTS_CONTINUE => A::Continue,
+        c::COMMAND_RESULTS_STEP_OVER => A::StepOver,
+        c::COMMAND_RESULTS_STEP_IN => A::StepIn,
+        c::COMMAND_RESULTS_STEP_OUT => A::StepOut,
+        c::COMMAND_RESULTS_END => A::End,
+        c::COMMAND_RESULTS_SOURCE_LINE => A::SourceLine,
+        _ => return None,
+    })
+}
+
 /// What a system path window answered.
 enum Chosen<T> {
     /// A path was chosen.
@@ -272,6 +288,27 @@ impl Assembly {
             // The same way as the bench panel's button: its handling, its notices.
             if let Some(view) = self.parts.bench.borrow().clone() {
                 view.update(cx, |_, cx| cx.emit(action));
+            }
+            return true;
+        }
+        if let Some(action) = results_action_of(id) {
+            // What the results panel's button does; a refusal is the button's notice.
+            let done = self
+                .results_view()
+                .map(|view| view.update(cx, |v, cx| v.perform(action, cx)));
+            if let Some(Err(error)) = done {
+                let title = crate::COMMANDS_WAVE2
+                    .into_iter()
+                    .find(|(command, _)| *command == id)
+                    .map(|(_, title)| title);
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        let title = title.map_or(id, |title| title.text(lang));
+                        command_failed_text(title, &error.text_in(lang))
+                    },
+                    cx,
+                );
             }
             return true;
         }

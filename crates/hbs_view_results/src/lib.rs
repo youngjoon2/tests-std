@@ -72,6 +72,19 @@ pub struct CauseRowRecord {
     pub file: Option<Arc<str>>,
     pub link: LinkState,
 }
+/// A selected test a person's stop left unrun (record version 2, judgment D-1): `미평가(정지)`
+/// with its title, at its `test` line. Enter on the row goes to that line, as on a result row.
+/// It has no verdict of the record's: it was never entered (`RunResult::not_run`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnrunRowRecord {
+    pub step: StepRef,
+    pub title: Arc<str>,
+    pub reason: hbs_record::NotRunReason,
+    /// The words of the row's verdict place, `미평가(정지)` in the view's language.
+    pub word: Arc<str>,
+    pub file: Option<Arc<str>>,
+    pub link: LinkState,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChannelRecord {
     pub number: u64,
@@ -89,6 +102,8 @@ pub struct ShownRecord {
     pub rows: Arc<[ResultRowRecord]>,
     /// The node errors and refused calls, in record order (FR-GAP-7).
     pub causes: Arc<[CauseRowRecord]>,
+    /// The selected tests a person's stop left unrun, in record order (judgment D-1).
+    pub unrun: Arc<[UnrunRowRecord]>,
     pub channels: Arc<[ChannelRecord]>,
     pub refusal: Option<RefusalStage>,
     pub notices: Arc<[Arc<str>]>,
@@ -129,6 +144,31 @@ impl ResultsViewError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsEvent {
     Notice(SharedString),
+}
+/// What the results view does from its buttons, for the palette's commands (FR-GAP-17): delete
+/// the selected record, and the record walk's [계속], Step Over, Step In, Step Out, [기록 끝으로]
+/// and [원본 줄]. [`ResultsView::action_reason`] says why one cannot run now, the same reason its
+/// button is drawn off with; [`ResultsView::perform`] does what the button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordAction {
+    Remove,
+    Continue,
+    StepOver,
+    StepIn,
+    StepOut,
+    End,
+    SourceLine,
+}
+impl RecordAction {
+    pub const ALL: [Self; 7] = [
+        Self::Remove,
+        Self::Continue,
+        Self::StepOver,
+        Self::StepIn,
+        Self::StepOut,
+        Self::End,
+        Self::SourceLine,
+    ];
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemovalPrompt {

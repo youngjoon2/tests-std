@@ -176,7 +176,7 @@ impl Assist {
                         acp::OptionKind::AllowOnce | acp::OptionKind::RejectOnce => None,
                         acp::OptionKind::AllowAlways | acp::OptionKind::RejectAlways => {
                             Some(ConversationRow {
-                                korean: None,
+                                host: None,
                                 stream: None,
                                 turn: 0,
                                 tool_call: None,
@@ -188,7 +188,7 @@ impl Assist {
                             })
                         }
                         acp::OptionKind::Unknown(raw) => Some(ConversationRow {
-                            korean: None,
+                            host: None,
                             stream: None,
                             turn: 0,
                             tool_call: None,

@@ -1,6 +1,7 @@
 #![cfg(test)]
 mod fx_ui2;
 mod fx_ui2b;
+mod fx_ui2d;
 mod second_stop;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};

@@ -404,3 +404,36 @@ fn the_current_tests_bundle_is_offered_and_fills_the_field_or_says_why_not(
     );
     assert!(peer.next_call().is_none());
 }
+
+/// FX-UI2d (FR-UXB-13, the evidence tree's share): Ctrl+C on the arming evidence tree copies the
+/// chosen row's words, its label and its detail. The kit's tree takes the key since FX-UI1b;
+/// this keeps the dialog's tree one that copies (it must hold the focus and the row's words).
+#[gpui::test]
+fn ctrl_c_copies_the_chosen_evidence_row(cx: &mut TestAppContext) {
+    let (mut v, d, _, _) = show(cx, ApprovalPurpose::Arm);
+    let (tree, row) = v.update(|w, cx| {
+        let frame = d.read(cx).frame(cx);
+        let row = frame
+            .rows
+            .iter()
+            .find(|r| r.label.as_deref() == Some("역할 한계 · voltage"))
+            .cloned()
+            .unwrap_or_else(|| panic!("no evidence row"));
+        let tree = d.read(cx).tree.clone();
+        tree.update(cx, |tree, cx| tree.select(&row.index.to_string(), cx))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        w.focus(&tree.focus_handle(cx), cx);
+        (tree, row)
+    });
+    v.run_until_parked();
+    assert!(v.update(|w, cx| tree.focus_handle(cx).is_focused(w)));
+    v.simulate_keystrokes("ctrl-c");
+    let copied = v.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(
+        copied,
+        Some(format!(
+            "역할 한계 · voltage · {}",
+            row.detail.as_deref().unwrap_or_default()
+        ))
+    );
+}

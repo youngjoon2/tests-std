@@ -660,3 +660,84 @@ fn a_redacted_chip_names_its_hidden_fields() {
     });
     assert!(drawn(&mut cx, "가린 필드 · role, identify"));
 }
+
+/// The index of the first history row of `panel` that `matches`.
+fn history_row(
+    cx: &mut VisualTestContext,
+    panel: &gpui::Entity<ConversationPanel>,
+    matches: impl Fn(&HistoryLine) -> bool,
+) -> usize {
+    panel.read_with(cx, |p, _| {
+        p.history
+            .iter()
+            .position(&matches)
+            .unwrap_or_else(|| panic!("no such history row: {:?}", p.history))
+    })
+}
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.read_from_clipboard().and_then(|item| item.text())
+}
+
+/// FX-UI2d (FR-UXB-13, the view's share): Ctrl+C copies the words of the chosen history row.
+/// A row chosen with the keys or a click gives the whole body of its message, not the piece of
+/// a line the row draws; a permission card's row gives the card's lines; with no row chosen
+/// nothing is copied. Catches a history whose text cannot be copied (before FX-UI2d the
+/// clipboard kept what it had).
+#[test]
+fn ctrl_c_copies_the_message_or_card_of_the_chosen_history_row() {
+    let (mut app, model, panel, mut cx) = ready_panel();
+    let answer = format!("first line\n{}TAIL", "x".repeat(72));
+    note(&mut app, &model, answer.clone());
+    note(&mut app, &model, "a later note".into());
+    let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
+    cx.update(|w, cx| w.focus(&history, cx));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+    key(&mut cx, "ctrl-c");
+    assert_eq!(clipboard(&mut cx).as_deref(), Some("before"));
+    // The keys choose the row of the over-long line's second piece, which the view follows.
+    let tail = history_row(
+        &mut cx,
+        &panel,
+        |l| matches!(l, HistoryLine::Text { text, .. } if text.as_ref() == "TAIL"),
+    );
+    key(&mut cx, "home");
+    for _ in 0..tail {
+        key(&mut cx, "down");
+    }
+    assert!(drawn(&mut cx, "TAIL"));
+    assert!(cx.debug_bounds(HISTORY_CHOSEN_SELECTOR).is_some());
+    key(&mut cx, "ctrl-c");
+    assert_eq!(clipboard(&mut cx).as_deref(), Some(answer.as_str()));
+    // A click chooses the row it lands on.
+    assert!(drawn(&mut cx, "a later note"));
+    let selector: &'static str = Box::leak(hbs_ui::text_selector("a later note").into_boxed_str());
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("the later note is drawn"));
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    key(&mut cx, "ctrl-c");
+    assert_eq!(clipboard(&mut cx).as_deref(), Some("a later note"));
+    // A permission card's row gives the card.
+    observe(
+        &mut app,
+        &model,
+        &[include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned()],
+    );
+    painted(&mut cx, &panel);
+    let card = history_row(&mut cx, &panel, |l| matches!(l, HistoryLine::Card { .. }));
+    cx.update(|w, cx| w.focus(&history, cx));
+    key(&mut cx, "home");
+    for _ in 0..card {
+        key(&mut cx, "down");
+    }
+    key(&mut cx, "ctrl-c");
+    let expected = [
+        "Edit example.hbt",
+        "종류 · edit",
+        r"대상 · C:\EXAMPLE\copies\example.hbt",
+        r"대상 · C:\EXAMPLE\copies\example.dut.toml",
+        "도구 호출 · toolu_EXAMPLE",
+    ]
+    .join("\n");
+    assert_eq!(clipboard(&mut cx), Some(expected));
+}

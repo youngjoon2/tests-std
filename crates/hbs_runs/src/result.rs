@@ -316,6 +316,53 @@ impl RunResults {
     }
 }
 
+/// The word of a person's stop the engine accepted (record version 2, judgment D-1), as `hbs
+/// run`'s result lines write it (`hbs_cli.md` 7.5): the name of the stop's own line and the
+/// reason of a test it aborted. A label, not a state word: the person's action of design 7.
+pub fn stop_text_in(
+    lang: hbs_schema::language::Language,
+    kind: hbs_record::StopKind,
+) -> &'static str {
+    match kind {
+        hbs_record::StopKind::Stop => lang.label("Stop", "정지"),
+        hbs_record::StopKind::SecondStop => lang.label("Second stop", "두 번째 정지"),
+    }
+}
+/// Why a selected test did not run (judgment D-1: 「정지」/「Stop」), as `hbs run` writes it. A
+/// reason this version has no words for keeps its record spelling, marked unknown: the reasons
+/// may grow with the record's table (FX-STOP's request 2), and a new one is shown, not dropped.
+pub fn not_run_text_in(
+    lang: hbs_schema::language::Language,
+    reason: hbs_record::NotRunReason,
+) -> String {
+    match reason.as_str() {
+        "stopped" => lang.label("Stop", "정지").to_owned(),
+        other => format!(
+            "{} {other}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.text(lang)
+        ),
+    }
+}
+/// The verdict words of a test a person's stop aborted (judgment D-1): `중단(정지)`,
+/// `중단(두 번째 정지)`; in English `Aborted (Stop)` with the space of ux 3's verdict axis.
+pub fn aborted_by_stop_in(
+    lang: hbs_schema::language::Language,
+    kind: hbs_record::StopKind,
+) -> String {
+    let word = hbs_schema::language::StatusWord::Aborted.text(lang);
+    let reason = stop_text_in(lang, kind);
+    hbs_schema::human_format!(lang, "{word} ({reason})", "{word}({reason})")
+}
+/// The verdict words of a selected test a stop left unrun (judgment D-1): `미평가(정지)`,
+/// `Not evaluated (Stop)`.
+pub fn not_run_verdict_in(
+    lang: hbs_schema::language::Language,
+    reason: hbs_record::NotRunReason,
+) -> String {
+    let reason = not_run_text_in(lang, reason);
+    hbs_schema::human_format!(lang, "Not evaluated ({reason})", "미평가({reason})")
+}
+
 /// The names of `written` when it has the form of a header path from the project root: one or
 /// more names joined by `/`, each one plain path component (no `\`, `.`, `..`, drive or root).
 fn names_from_the_root(written: &str) -> Option<std::str::Split<'_, char>> {

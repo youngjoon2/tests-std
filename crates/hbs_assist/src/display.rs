@@ -9,7 +9,9 @@ use hbs_schema::language::StatusWord;
 pub struct ConversationRow {
     pub caption: Caption,
     pub body: SharedString,
-    pub(super) korean: Option<SharedString>,
+    /// The host's words of the row in both languages, when the host wrote it (`body` is their
+    /// English); `None` for the person's and the agent's words, which stay as written.
+    pub(super) host: Option<super::HostMessage>,
     pub(super) stream: Option<MessageSource>,
     pub(super) turn: u64,
     /// The `toolCallId` of the tool call or permission request the row reports, if any.
@@ -22,13 +24,14 @@ impl ConversationRow {
         self.tool_call.as_deref()
     }
     pub fn body_in(&self, lang: super::Language) -> &SharedString {
-        match lang {
-            super::Language::Korean => self.korean.as_ref().unwrap_or(&self.body),
-            super::Language::English => &self.body,
-        }
+        self.host
+            .as_ref()
+            .map_or(&self.body, |message| message.shared(lang))
     }
     fn bytes(&self) -> usize {
-        self.body.len() + self.korean.as_ref().map_or(0, |text| text.len())
+        self.host
+            .as_ref()
+            .map_or(self.body.len(), super::HostMessage::bytes)
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,17 +71,17 @@ impl ConversationSnapshot {
         self.store_row(caption, body.into(), None, Some(tool.to_owned().into()));
     }
     pub(super) fn host_row(&mut self, caption: Caption, message: super::HostMessage) {
-        let (body, korean) = message.into_bodies();
-        self.store_row(caption, body, korean, None);
+        let body = message.shared(super::Language::English).clone();
+        self.store_row(caption, body, Some(message), None);
     }
     fn store_row(
         &mut self,
         caption: Caption,
         body: SharedString,
-        korean: Option<SharedString>,
+        host: Option<super::HostMessage>,
         tool_call: Option<SharedString>,
     ) {
-        let bytes = body.len() + korean.as_ref().map_or(0, |text| text.len());
+        let bytes = host.as_ref().map_or(body.len(), super::HostMessage::bytes);
         if bytes > MAX_BYTES {
             self.dropped_rows = self.dropped_rows.saturating_add(1);
             return;
@@ -95,7 +98,7 @@ impl ConversationSnapshot {
         rows.push_back(ConversationRow {
             caption,
             body,
-            korean,
+            host,
             stream: None,
             turn: self.message_turn,
             tool_call,
@@ -363,9 +366,12 @@ impl ConversationSnapshot {
                     Caption::new("Agent stderr", "에이전트 표준 오류"),
                     String::from_utf8_lossy(bytes).into_owned(),
                 ),
-                acp::TransportEvent::Fault(error) => self.row(
+                acp::TransportEvent::Fault(fault) => self.host_row(
                     Caption::new("Transport error", "통신 오류"),
-                    error.to_string(),
+                    super::HostMessage::transport(
+                        Caption::new("Transport message", "통신 원문"),
+                        fault,
+                    ),
                 ),
                 acp::TransportEvent::Ended(reason) => self.host_row(
                     Caption::new("Connection closed", "연결 종료"),

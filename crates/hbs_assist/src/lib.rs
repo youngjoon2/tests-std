@@ -214,6 +214,60 @@ mod tests {
             .unwrap()
     }
 
+    /// FX-UI2d (the third rule of the one-language device): a host row holds its words in both
+    /// languages and a transport fault is the raw text under a caption of both. Catches the
+    /// transport's English `Display` (`write: Write: … [excerpt: …]`) in the Korean words, and a
+    /// row whose Korean is read without its English pair.
+    #[gpui::test]
+    fn a_host_row_and_a_transport_fault_read_in_each_language(cx: &mut TestAppContext) {
+        let fault = acp::TransportError {
+            kind: acp::TransportErrorKind::Write,
+            operation: "write".into(),
+            detail: "EXAMPLE pipe".into(),
+            path: None,
+            excerpt: b"partial".to_vec(),
+        };
+        let message = HostMessage::transport(
+            Caption::new(
+                "Control message delivery failed",
+                "제어 메시지를 보내지 못함",
+            ),
+            &fault,
+        );
+        assert_eq!(
+            message.text(Language::English),
+            "Control message delivery failed · write · Write · EXAMPLE pipe · partial"
+        );
+        assert_eq!(
+            message.text(Language::Korean),
+            "제어 메시지를 보내지 못함 · write · Write · EXAMPLE pipe · partial"
+        );
+        let assist = cx.new(Assist::new);
+        assist.update(cx, |model, cx| {
+            model.host_note(Caption::new("Transport error", "통신 오류"), message, cx);
+            model.host_note(
+                Caption::new("Agent", "에이전트"),
+                HostMessage::render(|_| r"C:\EXAMPLE".into()),
+                cx,
+            );
+            let rows = model.conversation().rows.clone();
+            let fault = &rows[rows.len() - 2];
+            assert_eq!(
+                fault.body_in(Language::Korean).as_ref(),
+                "제어 메시지를 보내지 못함 · write · Write · EXAMPLE pipe · partial"
+            );
+            assert_eq!(
+                fault.body_in(Language::English).as_ref(),
+                "Control message delivery failed · write · Write · EXAMPLE pipe · partial"
+            );
+            assert_eq!(fault.body, fault.body_in(Language::English).clone());
+            let same = &rows[rows.len() - 1];
+            for lang in [Language::English, Language::Korean] {
+                assert_eq!(same.body_in(lang).as_ref(), r"C:\EXAMPLE");
+            }
+        });
+    }
+
     #[gpui::test]
     fn a_replaced_dismissed_or_consumed_launch_ticket_cannot_open_a_session(
         cx: &mut TestAppContext,

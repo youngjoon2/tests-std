@@ -15,6 +15,7 @@
 - **확인 글의 한도(FR-UXB-23의 (3)).** 허용·설치·해제·개발 중 지정의 확인 글은 승인할 것을 먼저 늘 싣는다: 팩과 그 상태 바로 밑의 `샌드박스 없음`, 실행 줄과 인자, 인터프리터, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖. 해시 범위의 파일은 `CONFIRM_FILES_MAX`(8)개까지 나열하고 나머지는 `해시 범위 · 외 <n>개 파일(상세 목록에 있음)`으로 센다. 글 전체는 `CONFIRM_LINES_MAX`(32)줄까지이고 넘는 줄은 `외 <n>줄(상세 목록에 있음)`로 센다. 모든 줄은 패널의 상세 목록에 그대로 있다. 그래서 파일이 많은 팩에서도 확인 창의 단추가 손에 닿는다.
 - **상태의 아이콘(FR-UXB-10).** 목록 행과 상세 줄의 팩 상태, `코드 없음`, 검증 수준, 해시 범위 밖, `샌드박스 없음`, 충돌은 아이콘과 함께 그린다. 허용된 상태(`제품 자리(확인됨)`, `명시 허용`)와 `코드 없음`·검증 수준은 Info, 그 밖의 상태와 `샌드박스 없음`·해시 범위 밖·충돌·레지스트리 문제는 Warning이다.
 - 시험: `src/manager/tests.rs`의 `each_button_that_is_off_says_its_own_reason`, `a_chosen_pack_shows_its_detail_and_its_state_has_an_icon`, `the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first`.
+- **FX-UI2d · 행의 복사(FR-UXB-13).** 팩 목록과 상세 목록은 키트 목록의 `set_copy_text`로 Ctrl+C에 고른 행의 글을 준다: 목록 행의 글(id, 판, 상태), 상세 줄의 글 그대로(다이제스트, 경로, 드라이버 같은 것). 시험: `a_chosen_pack_shows_its_detail_and_its_state_has_an_icon`의 끝.
 
 ### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
 

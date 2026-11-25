@@ -256,6 +256,25 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 **경로 창**(OD-20). 폴더와 새 문서의 경로는 gpui의 시스템 경로 창으로 고른다. 시험은 그 창을 거치지 않고 그 뒤의 함수(`open_folder`, `Documents::create`)를 부른다. 경로 창은 소유자 화면 확인표에 오른다. 고르지 않고 닫으면 아무 일도 없다. 경로 창의 실패는 알림이다.
 
+### 49.11.1 꾸러미 FX-UI2d: 결과 패널의 단추를 팔레트에서 (판정 96 9절, FR-GAP-17, FX-UI1b 요청 1)
+
+`COMMANDS_WAVE2`는 28개다. FX-UI1b의 21개 뒤에 결과 패널의 단추 일곱이 온다.
+
+| id | 제목 | 하는 일 |
+|---|---|---|
+| `hbstudio.results.remove` | `결과: 선택한 기록 삭제` / `Results: Delete selected record` | [선택한 기록 삭제]: 삭제 확인(49.13의 겹침)을 연다 |
+| `hbstudio.results.continue` | `결과: 기록 걷기 계속` / `Results: Continue the record walk` | 기록 걷기의 [계속] |
+| `hbstudio.results.step_over` | `결과: 기록 걷기 Step Over` / `Results: Record walk Step Over` | Step Over |
+| `hbstudio.results.step_in` | `결과: 기록 걷기 Step In` / `Results: Record walk Step In` | Step In |
+| `hbstudio.results.step_out` | `결과: 기록 걷기 Step Out` / `Results: Record walk Step Out` | Step Out |
+| `hbstudio.results.end` | `결과: 기록 끝으로` / `Results: Go to end of record` | [기록 끝으로] |
+| `hbstudio.results.source_line` | `결과: 기록 위치의 원본 줄` / `Results: Source line of the record position` | [원본 줄] |
+
+- 하는 일은 결과 보기의 `perform(RecordAction)`이다(계약 58의 FX-UI2d 절). 단추를 누른 것과 같다. 거절은 `<명령 제목>: 쓸 수 없음(<이유>)` 알림이다.
+- 가용성은 `action_reason(RecordAction)`이다: 단추가 꺼진 모양으로 보이는 그 이유다(`고른 기록 없음`, `삭제 확인 중`, `고른 기록 위치 없음`, `기록 위치를 찾는 중`, `기록 끝`, `고른 기록 위치에 원본 줄 없음`).
+- 결과 패널에 포커스가 있을 때 디버그 명령(`디버그: 계속` 같은 것)이 기록을 걷는 일(5단계)은 그대로다.
+- 시험: `tests/fx_ui2d/palette.rs`. 등록한 명령의 수는 `scenario::commands`가 센다.
+
 ## 49.12 파일 찾기의 목록 (계획 7.4의 14)
 
 조립은 `ProjectSnapshot`의 세대마다 `Arc<[FinderItem]>` 하나를 배경 실행기에서 `ProjectSnapshot::files()`로 짓는다: id는 그 항목의 상대 경로(`ProjectEntry::path`, 세대 안에서 겹치지 않는다), `label`은 `name`, `detail`은 `folder`(빈 글이면 `None`). 어느 파일이 드는지는 정하지 않는다(`hbs_workspace.md` 27.4의 11). `Ctrl+P`(`FILE_FINDER`)가 그 목록을 준다. 훑는 동안(`Scanning`)은 `pending: true`이고 스냅샷이 오면 `set_finder_items`를 부른다(`FinderNotShown`이면 목록을 버린다). `Truncated`는 `incomplete`로 준다(글은 탐색의 `EXPLORER_TRUNCATED`). 고른 항목(`FinderEvent::Confirmed`)은 뿌리에 그 상대 경로를 이은 경로로 `Navigator::go_to(Start)`이고, 열린 파일이면 그 탭이 활성이 된다(49.4의 2).
@@ -765,6 +784,20 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 조립의 글은 그리는 창의 언어로 짓는다. 한국어를 고르던 언어 없는 함수(`document_status`, `settings_status`, `more_text`, `NoticeLog::line`, `changed_on_disk_message`, `open_failed_text` 같은 49.14의 문구 함수 모두)와 `StartError`의 한국어 `Display`(그래서 `std::error::Error`도)를 지웠다. 공개 표면은 `_in(UiLanguage, …)` 짝이고(작업공간에서 다시 내보내는 `io_text_in`, `unknown_text_in`, `open_error_text_in`, `save_cause_text_in`은 `hbs_workspace::Language`를 받는다), 49.14의 표는 그 한국어 판이다.
 
 컴파일러가 찾은, 한국어를 고르던 기본을 부르던 화면 경로는 이제 창의 언어를 준다: 벤치 닫기 검토의 두 언어 근거(`|_, ko| ko`를 쓰던 자리), 승인 대화상자와 연결 검토를 열지 못한 알림(셸과 모달 오류), 고르기 물음을 열지 못한 알림. 시험의 기대값은 한국어 판을 `tests/support`의 `korean` 모듈로 이름 붙여 읽는다.
+
+### 한 언어 장치의 남은 자리 (꾸러미 FX-UI2d, FX-UI1b 요청 3)
+
+FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤고 그 목록을 지웠다. 이제 셋째 규칙이 적는 것은 시스템의 글(`SYSTEM_TEXT`, `SYSTEM_TEXT_ASSEMBLY`)뿐이다.
+
+- 화면 언어로 고친 자리:
+  - `hbs_assist/src/display.rs`의 `self.korean`: 호스트 행이 두 언어의 짝을 쥔다(계약 42의 `hbs_assist` FX-UI2d 절).
+  - 같은 파일의 `error.to_string()`과 `hbs_assist/src/peer.rs`의 `e.to_string()` 둘: 통신 고장을 두 언어의 머리 아래 그 원문으로 쓴다(`HostMessage::transport`).
+  - `hbs_runs/src/load.rs`의 `{error}` 둘: 기록 줄이 아닌 줄을 두 언어로 말하고 코덱의 철자를 붙인다(계약 36의 FX-UI2d 절).
+  - `hbs_view_monitor/src/form.rs`, `form/direct.rs`의 `{e}` 셋: `보낼 수 없는 값(<철자>)`(`hbs_view_monitor.md`의 FX-UI2d 절).
+- 시스템의 글로 옮긴 자리(이유와 함께):
+  - `hbs_runs/src/reviewed_input.rs`의 `error.to_string()`, `e.to_string()`: 수락 기록 파일의 운영체제 I/O 오류.
+  - `hbstudio/src/assembly_assist.rs`의 `e.to_string()`: 대화 입력란의 키트 그리기 실패이고, 키트가 창의 언어로 지은 글이다(`hbs_view_command/src/author.rs`와 같은 꼴).
+- 시험: `tests/surface/one_language.rs`의 `the_screen_crates_read_no_half_of_a_pair_and_no_display_of_unknown_language`.
 
 ## 작성 화면의 고침 (꾸러미 FX-UI1, 판정 96)
 

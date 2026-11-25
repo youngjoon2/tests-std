@@ -19,9 +19,35 @@ impl HostMessage {
     pub fn with_source(&self, name: &str) -> Self {
         Self::render(|lang| format!("{name} · {}", self.text(lang)))
     }
-    pub(crate) fn into_bodies(self) -> (SharedString, Option<SharedString>) {
-        let korean = (self.english != self.korean).then_some(self.korean);
-        (self.english, korean)
+    /// The words in `lang`, as held.
+    pub(crate) fn shared(&self, lang: Language) -> &SharedString {
+        match lang {
+            Language::English => &self.english,
+            Language::Korean => &self.korean,
+        }
+    }
+    /// The bytes the words hold: the two languages, once when they are the same words.
+    pub(crate) fn bytes(&self) -> usize {
+        let korean = if self.korean == self.english {
+            0
+        } else {
+            self.korean.len()
+        };
+        self.english.len() + korean
+    }
+    /// A fault of the agent's transport under `label`: the caption's words in both languages,
+    /// then the fault as the transport recorded it, as its raw text (`ux.md` 1, the system's
+    /// text): its operation, the spelling of its kind, its detail, its path and the bytes it
+    /// kept. The transport's own `Display` puts English words around them.
+    pub fn transport(label: Caption, fault: &crate::acp::TransportError) -> Self {
+        let mut raw = format!("{} · {:?} · {}", fault.operation, fault.kind, fault.detail);
+        if let Some(path) = &fault.path {
+            raw.push_str(&format!(" · {}", path.display()));
+        }
+        if !fault.excerpt.is_empty() {
+            raw.push_str(&format!(" · {}", String::from_utf8_lossy(&fault.excerpt)));
+        }
+        Self::detail(label, &raw)
     }
     pub fn new(label: Caption) -> Self {
         Self::detail(label, "")

@@ -672,6 +672,18 @@ fn wave2_availability(
             _ => Availability::Available,
         },
         _ => {
+            // The results panel's buttons: the reason the panel's off button gives (FR-GAP-17).
+            if let Some(action) = super::commands::results_action_of(id) {
+                let view = parts.results.borrow().clone();
+                let why = match view {
+                    Some(view) => view.read(cx).action_reason(action),
+                    None => Some(hbs_ui::UiPhrase::new(
+                        "No record selected",
+                        "고른 기록 없음",
+                    )),
+                };
+                return Some(why.map_or(Availability::Available, reason));
+            }
             let action = super::commands::bench_action_of(id)?;
             let bench = &models.station.read(cx).snapshot().bench;
             match bench_reason(action, bench) {

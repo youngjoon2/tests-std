@@ -11,6 +11,7 @@ mod fx_mrg2;
 mod fx_ui2;
 mod fx_ui2b;
 mod fx_ui2c;
+mod fx_ui2d;
 mod navigation;
 mod painted_failures;
 use navigation::Probe;

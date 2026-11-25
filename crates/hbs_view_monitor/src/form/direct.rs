@@ -237,11 +237,8 @@ fn amount(
             "한계 수량 {text} · {cause}"
         )
     })?;
-    manual_argument(&Value::Quantity(value)).map_err(|e| {
-        hbs_ui::ui_format!(
-            lang,
-            "Limit quantity {text} · {e}",
-            "한계 수량 {text} · {e}"
-        )
+    manual_argument(&Value::Quantity(value)).map_err(|fault| {
+        let what = hbs_ui::ui_format!(lang, "Limit quantity {text}", "한계 수량 {text}");
+        super::unsendable(lang, &what, &fault)
     })
 }

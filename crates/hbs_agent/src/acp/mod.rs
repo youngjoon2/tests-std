@@ -4,6 +4,10 @@ use hbs_wire::acp::names as acp_names;
 mod display;
 mod events;
 pub use display::*;
+/// A fault of the agent's transport, as the transport recorded it (the fault of
+/// [`TransportEvent::Fault`] and of a write's receipt).
+pub use hbs_rpc::Error as TransportError;
+pub use hbs_rpc::ErrorKind as TransportErrorKind;
 pub use hbs_rpc::Event as TransportEvent;
 pub use hbs_wire::acp::config::{ConfigChoice, ConfigControl, ConfigOption};
 pub use wire::ReplayDecoder;

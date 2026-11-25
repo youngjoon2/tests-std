@@ -44,10 +44,20 @@ pub const COMMAND_BENCH_CLOSE: &str = "hbstudio.bench.close";
 /// The conversation's attachments and its close (FR-GAP-17).
 pub const COMMAND_CONVERSATION_ATTACH: &str = "hbstudio.conversation.attach";
 pub const COMMAND_CONVERSATION_CLOSE: &str = "hbstudio.conversation.close";
+/// The results panel's buttons (FR-GAP-17, package FX-UI2d): the deletion of the selected record
+/// and the record walk's [계속], Step Over, Step In, Step Out, [기록 끝으로] and [원본 줄].
+pub const COMMAND_RESULTS_REMOVE: &str = "hbstudio.results.remove";
+pub const COMMAND_RESULTS_CONTINUE: &str = "hbstudio.results.continue";
+pub const COMMAND_RESULTS_STEP_OVER: &str = "hbstudio.results.step_over";
+pub const COMMAND_RESULTS_STEP_IN: &str = "hbstudio.results.step_in";
+pub const COMMAND_RESULTS_STEP_OUT: &str = "hbstudio.results.step_out";
+pub const COMMAND_RESULTS_END: &str = "hbstudio.results.end";
+pub const COMMAND_RESULTS_SOURCE_LINE: &str = "hbstudio.results.source_line";
 
-/// The commands package FX-UI1b adds (FR-UXA-56, FR-GAP-11, FR-GAP-16, FR-GAP-17): the ways
-/// to what had no palette row. Each is listed disabled with its reason while it cannot run.
-pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 21] = [
+/// The commands packages FX-UI1b and FX-UI2d add (FR-UXA-56, FR-GAP-11, FR-GAP-16, FR-GAP-17):
+/// the ways to what had no palette row. Each is listed disabled with its reason while it cannot
+/// run. The last seven are FX-UI2d's: the results panel's buttons.
+pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 28] = [
     (
         COMMAND_OPEN_RECENT,
         hbs_ui::UiPhrase::new("Project: Open recent folder", "프로젝트: 최근 폴더 열기"),
@@ -131,5 +141,39 @@ pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 21] = [
     (
         COMMAND_CONVERSATION_CLOSE,
         hbs_ui::UiPhrase::new("Conversation: Close session", "대화: 세션 닫기"),
+    ),
+    (
+        COMMAND_RESULTS_REMOVE,
+        hbs_ui::UiPhrase::new("Results: Delete selected record", "결과: 선택한 기록 삭제"),
+    ),
+    (
+        COMMAND_RESULTS_CONTINUE,
+        hbs_ui::UiPhrase::new("Results: Continue the record walk", "결과: 기록 걷기 계속"),
+    ),
+    (
+        COMMAND_RESULTS_STEP_OVER,
+        hbs_ui::UiPhrase::new(
+            "Results: Record walk Step Over",
+            "결과: 기록 걷기 Step Over",
+        ),
+    ),
+    (
+        COMMAND_RESULTS_STEP_IN,
+        hbs_ui::UiPhrase::new("Results: Record walk Step In", "결과: 기록 걷기 Step In"),
+    ),
+    (
+        COMMAND_RESULTS_STEP_OUT,
+        hbs_ui::UiPhrase::new("Results: Record walk Step Out", "결과: 기록 걷기 Step Out"),
+    ),
+    (
+        COMMAND_RESULTS_END,
+        hbs_ui::UiPhrase::new("Results: Go to end of record", "결과: 기록 끝으로"),
+    ),
+    (
+        COMMAND_RESULTS_SOURCE_LINE,
+        hbs_ui::UiPhrase::new(
+            "Results: Source line of the record position",
+            "결과: 기록 위치의 원본 줄",
+        ),
     ),
 ];

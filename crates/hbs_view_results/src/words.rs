@@ -738,6 +738,30 @@ fn escaped(text: &str) -> String {
         })
         .collect()
 }
+/// A stop a person asked for and the engine accepted (judgment D-1), as `hbs run` names it: its
+/// word, where the engine found the run (the file and the line, or `위치 없음` when no test or
+/// file scope stood), and when, on the record's clock.
+pub(crate) fn stop(
+    lang: hbs_ui::UiLanguage,
+    record: &hbs_runs::RunResults,
+    stop: &hbs_record::StopEvent,
+) -> String {
+    let word = hbs_runs::stop_text_in(crate::model_language(lang), stop.kind);
+    let place = stop.step.as_ref().map_or_else(
+        || lang.label("No position", "위치 없음").to_owned(),
+        |step| {
+            let file = crate::record::file_name(record, &step.input);
+            line_place(lang, file.as_deref(), step.line)
+        },
+    );
+    hbs_ui::ui_format!(
+        lang,
+        "{word} · {place} · Record · {} · {}",
+        "{word} · {place} · 기록 · {} · {}",
+        nanos_text(stop.at.0),
+        clock(lang, stop.clock)
+    )
+}
 /// A node error or a refused call, with the record line, its step line and its cause.
 pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -> String {
     match p {
