@@ -31,6 +31,12 @@ pub use bench_pins::saved_bench_files;
 pub use hbs_bench::AddressProblem;
 mod example;
 pub use example::{ExampleProject, create_welcome_example};
+mod new_project;
+pub use new_project::{
+    CreatedProject, NEW_PROJECT_EDITORCONFIG, NEW_PROJECT_GITIGNORE, NEW_PROJECT_TEST_FILE,
+    NEW_PROJECT_TEST_TITLE, NewProject, NewProjectFiles, NewProjectLimit, NewProjectRole,
+    NewProjectType, create_new_project, new_project_place, new_project_types,
+};
 mod dut_document;
 pub use dut_document::DutDocumentReader;
 mod bench_setup;

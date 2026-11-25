@@ -348,6 +348,19 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `transcripts/adc_read.transcript` | `hbs-transcript 1` | 명령 프로세스의 손 대화록: 팩 다이제스트(`@HASH@`)로 인사, `command.run` 둘이 한 연결에서, 각각 `host.invoke`(쌍둥이 값)와 `host.wait` |
 | `transcripts/adc_stall.transcript` | 같다 | `command.run`을 받고 답하지 않는다(`! stall`): 실제 시간 한도 |
 
+### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
+
+새 프로젝트 마법사가 쓰는 파일의 손 기준이다(`hbs_workspace.md` 27.3.2). 모두 손으로 썼다. 경우는 수용 기준 1의 것이다: DUT 프로필 `board`, std `supply@1`의 역할 `main`과 `aux`, `main`의 한계 `voltage`를 `9 V` .. `16 V`로 친 것. `hbs_workspace`의 `tests/new_project/`와 `hbstudio`의 `tests/fx_newprj/`가 쓴 바이트를 견준다. 판 필드는 각 형식의 것이다(`schema = 1`. 테스트 파일은 `hbt` 줄이 없어 판 1).
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `hbstudio.toml` | UTF-8, LF | `[type]`의 `supply = 1` 하나 |
+| `board.dut.toml` | UTF-8, LF | `sim = "board.sim.toml"`, 역할 둘(`main`은 `[role.main.limits]`의 `voltage = "main_voltage"`), `[limit.main_voltage]`의 `min = "9 V"`, `max = "16 V"` |
+| `board.sim.toml` | UTF-8, LF | `schema = 1` 한 줄: 규칙 없는 모델 |
+| `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
+| `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
+| `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
+
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
 정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.

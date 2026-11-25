@@ -850,6 +850,14 @@ impl Models {
 
 벤치 패널·벤치 문서와 설정 흐름, DUT 프로필 쪽과 환영 쪽을 기존 작업공간 모델에 연결한다. 실제 연결·무장의 수명은 같은 Station에 묶인다.
 
+### 49.22.1 새 프로젝트 (꾸러미 FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
+
+- **여는 길.** 환영 쪽의 `새 프로젝트`(`WelcomeAction::NewProject`, `hbs_view_welcome.md` 38.4.1)를 받으면 조립(`assembly_welcome.rs`)이 예제 열기처럼 먼저 벤치 연결과 실행을 본다(`쓸 수 없음(벤치 연결 또는 실행 중)` 알림). 그다음 시스템 폴더 창(`새 프로젝트를 만들 폴더 선택` / `Choose the folder to make the new project in`, 창의 언어)을 띄우고, 고른 폴더로 주 창에 대화상자 `hbstudio.new_project`를 연다: `hbs_view_dut::NewProjectWizard`(`hbs_view_dut.md` 38.3.1)이고 레지스트리 공급은 창의 것이다. 고르지 않고 닫으면 아무 일도 없다. 레지스트리 공급이 없으면 `쓸 수 없음(레지스트리 없음)`이다.
+- **만든 뒤.** 마법사의 `Created`에 대화상자를 닫고 곧바로 연다: `open_folder(프로젝트 폴더)`, 작업공간 문맥을 그 DUT 프로필과 대상 시뮬레이션으로(`WorkspaceContext::set(프로필, 벤치 없음, Simulation)`), 시작 테스트를 탭으로(`open_document`). 예제를 여는 길과 같다. 쓰는 사이에 벤치가 연결되었거나 실행이 시작되었으면 프로젝트는 남고 열지 않으며 경고 알림 `프로젝트를 {폴더}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)` / `Project created at {folder} and not opened: Unavailable (bench connected or run in progress)`이다. `Cancel`에는 대화상자만 닫는다.
+- **실행.** 연 프로젝트의 시작 테스트는 앱의 시뮬레이션 실행(F4의 실행 설정, `hbs_view_run`)으로 돈다. 따로 짓는 길은 없다.
+- **팔레트.** 팔레트의 `프로젝트: 새 프로젝트`는 이 꾸러미에 없다: 팔레트의 줄 수를 세는 시험(`tests/scenario/commands.rs`)이 이 꾸러미의 범위 밖이라 명령 하나를 더하면 그 시험이 깨진다. FX-NEWPRJ 보고의 요청이다.
+- 시험: `tests/fx_newprj`의 `a_new_project_is_written_opened_checked_and_run_in_simulation`(빈 폴더, 한 타입의 역할 둘, 한계 하나, [만들기]: 손 기준과 바이트로 같은 파일, 열린 프로젝트, 실제 `hbs.exe check`의 종료 0, 앱의 시뮬레이션 실행의 판정 줄 둘), `steps::each_step_refuses_what_the_declarations_do_not_hold_and_writes_nothing`, `steps::under_a_bench_connection_the_new_project_is_not_opened`.
+
 ## 5단계 · 디버그와 패널
 
 셸이 모니터와 팩 관리자에 기존 창의 station·workspace 상태를 주고, 실행/기록·소스 보기와 공통 선택을 연결한다. 실제 장비나 외부 프로그램에 직접 접속하는 뷰는 없다.
