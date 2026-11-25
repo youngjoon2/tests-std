@@ -153,9 +153,10 @@ fn export_in(cwd: &Path, folder: &str, lang: Option<&str>) -> hbs_testkit::Bound
 
 /// FR-FNB-7, FR-VER-12 (judgment D-11): the no-verdict record without its tail and with a
 /// last line cut while it was written. The export holds the whole lines as an incomplete run
-/// (hand bytes `torn-tail.csv`), ends with 0 and names the torn line on stderr in the chosen
-/// language (English without `--lang`). Before the fix the export ended with 2 and wrote
-/// nothing.
+/// (hand bytes `torn-tail.csv`, export version 2: the profile, its digest and the model of the
+/// header on both rows, no evidence for a test without a verdict line), ends with 0 and names
+/// the torn line on stderr in the chosen language (English without `--lang`). Before the fix
+/// the export ended with 2 and wrote nothing.
 #[test]
 fn a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete() {
     if supervised("export::a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete") {
