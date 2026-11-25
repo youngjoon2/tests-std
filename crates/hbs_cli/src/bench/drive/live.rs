@@ -92,7 +92,10 @@ impl Drive<'_, '_, '_> {
     pub(super) fn mail(&mut self, incoming: Mail) -> Result<(), CliError> {
         let now = self.now()?;
         let Output::Live(live) = &mut self.host else {
-            return Err(error("벤치 요청에 연결된 세션 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "No session is connected to the bench request",
+                "벤치 요청에 연결된 세션 없음"
+            )));
         };
         let req = match incoming {
             Mail::Lost(reason) => {
@@ -114,7 +117,13 @@ impl Drive<'_, '_, '_> {
             return Ok(());
         }
         if command.session() != Some(live.report.session) {
-            let e = crate::bench::invalid("stale_session", "요청의 벤치 세대가 현재 연결과 다름");
+            let e = crate::bench::invalid(
+                "stale_session",
+                hbs_schema::human_text!(
+                    "The bench generation of the request differs from the current connection",
+                    "요청의 벤치 세대가 현재 연결과 다름"
+                ),
+            );
             if let Command::Start { bridge, .. } = command {
                 live.env.mail.started_request(&id);
                 crate::engine_control::finish_run(&bridge, Err(e), &mut live.diagnostics);
@@ -152,7 +161,13 @@ impl Drive<'_, '_, '_> {
                 if live.busy() || !live.armed {
                     live.env.mail.reject(
                         id,
-                        crate::bench::invalid("not_idle_armed", "유지할 유휴 무장 없음"),
+                        crate::bench::invalid(
+                            "not_idle_armed",
+                            hbs_schema::human_text!(
+                                "No idle armed bench to keep",
+                                "유지할 유휴 무장 없음"
+                            ),
+                        ),
                     );
                     return Ok(());
                 }
@@ -179,7 +194,10 @@ impl Drive<'_, '_, '_> {
     pub(super) fn verified(&mut self, outcome: Result<Verified, CliError>) -> Result<(), CliError> {
         let now = self.now()?;
         let Output::Live(live) = &mut self.host else {
-            return Err(error("검사 결과를 받을 벤치 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "No bench to take the check result",
+                "검사 결과를 받을 벤치 없음"
+            )));
         };
         let (id, bridge, cancelled) = live.prepared()?.finish()?;
         let cancelled = cancelled || live.shutdown || live.urgent.is_some();
@@ -245,7 +263,10 @@ impl Drive<'_, '_, '_> {
                 }
                 Ok(Verified::Run(crate::run::RunOutcome::Finished(code))) => Ok(code),
                 Err(e) => Err(e),
-                _ => Err(error("실행 입력과 검사 결과가 다름")),
+                _ => Err(error(hbs_schema::human_text!(
+                    "The run input and the check result differ",
+                    "실행 입력과 검사 결과가 다름"
+                ))),
             };
             crate::engine_control::finish_run(&bridge, result, &mut live.diagnostics);
             return Ok(());
@@ -258,7 +279,7 @@ impl Drive<'_, '_, '_> {
             let admission = if cancelled {
                 Err(crate::bench::invalid(
                     "preparation_cancelled",
-                    "입력 검사 중 안전 요청 또는 무장 해제",
+                    cancelled_check(),
                 ))
             } else {
                 live.manual_position(&prepared.request)
@@ -266,7 +287,7 @@ impl Drive<'_, '_, '_> {
             if let Err(e) = admission {
                 prepared.cancel(
                     hbs_record::BenchRefusalKind::SelectionRejected,
-                    &crate::text::bench_error(&e),
+                    &crate::bench::localized(&e),
                 )?;
                 live.env.mail.reject(id, e);
                 return Ok(());
@@ -281,7 +302,7 @@ impl Drive<'_, '_, '_> {
                     let e = CliError::Engine(e);
                     prepared.cancel(
                         hbs_record::BenchRefusalKind::SelectionRejected,
-                        &crate::text::bench_error(&e),
+                        &crate::bench::localized(&e),
                     )?;
                     live.env.mail.reject(id, e);
                     return Ok(());
@@ -297,21 +318,18 @@ impl Drive<'_, '_, '_> {
                     .any(|e| matches!(e, Effect::Record(EventBody::Manual(_))));
             self.effects.extend(effects);
             if !has_manual {
-                prepared.cancel(
-                    hbs_record::BenchRefusalKind::ArmLost,
-                    "수동 요청 전에 벤치 기한 만료",
-                )?;
-                live.env
-                    .mail
-                    .reject(id, error("수동 요청 전에 벤치 기한 만료"));
+                let expired = hbs_schema::human_text!(
+                    "The bench time limit expired before the manual request",
+                    "수동 요청 전에 벤치 기한 만료"
+                );
+                prepared.cancel(hbs_record::BenchRefusalKind::ArmLost, &expired)?;
+                live.env.mail.reject(id, error(expired));
                 return Ok(());
             }
             match prepared.attach(live, id.clone(), admitted) {
                 Ok(()) => return Ok(()),
                 Err(e) => {
-                    live.env
-                        .mail
-                        .reject(id, error(crate::text::bench_error(&e)));
+                    live.env.mail.reject(id, error(crate::bench::localized(&e)));
                     return self.storage_failed(e);
                 }
             }
@@ -319,10 +337,7 @@ impl Drive<'_, '_, '_> {
         if cancelled {
             live.env.mail.reject(
                 id,
-                crate::bench::invalid(
-                    "preparation_cancelled",
-                    "입력 검사 중 안전 요청 또는 무장 해제",
-                ),
+                crate::bench::invalid("preparation_cancelled", cancelled_check()),
             );
             return Ok(());
         }
@@ -360,8 +375,22 @@ impl Drive<'_, '_, '_> {
                     }))?;
                 }
             }
-            _ => live.env.mail.reject(id, error("요청과 검사 결과가 다름")),
+            _ => live.env.mail.reject(
+                id,
+                error(hbs_schema::human_text!(
+                    "The request and the check result differ",
+                    "요청과 검사 결과가 다름"
+                )),
+            ),
         }
         Ok(())
     }
+}
+
+/// The refusal of a request whose input check a safety request or a disarm made void.
+fn cancelled_check() -> hbs_schema::language::LocalizedText {
+    hbs_schema::human_text!(
+        "A safety request or a disarm during the input check",
+        "입력 검사 중 안전 요청 또는 무장 해제"
+    )
 }

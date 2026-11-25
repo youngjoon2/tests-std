@@ -17,6 +17,8 @@
 )]
 
 mod args;
+mod fx_cli2;
+
 mod bench_run;
 mod binary;
 mod check;

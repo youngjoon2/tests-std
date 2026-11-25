@@ -51,6 +51,8 @@ S3-N3이 저장 본문을 채웠다. `codec`는 엄격한 판별 JSON 읽기와 
 | finish_image | &ChannelKey, &Owner → () |
 | survivors | 없음 → Vec<Survivor> |
 
+`write`에는 호스트만 쓰는 읽기 함수 `read_permits(&StoreRoot) -> Result<Vec<Permit>, StoreError>`도 있다(FX-CLI2, `hbs permit list`). 허가 파일 하나를 4절의 규칙으로 읽어 파일의 차례로 준다. writer를 열지 않으므로 다른 네 파일을 검사하지 않고, 폴더·파일을 만들지 않고, 쓰기 차례를 잡지 않는다.
+
 읽기 표면은 허가·적합성 결과 쓰기·잠금·의도·지움·생존 목록을 제공하지 않는다. 이들이 쓰는 데이터 타입도 `write`에서만 공개한다. `fixtures`의 쓰기 두 함수는 제품에 호출부가 없고 제품 명령의 허가 발급 길이 되지 않는다.
 
 ## 4. 파일 형식, 오류와 쓰기의 보장
@@ -77,7 +79,7 @@ ConformanceKey는 pack id·Version·pack_digest·driver id다. ConformanceResult
 
 ## 6. 허가
 
-Permit은 Name id, PermitBinding, expires_utc(i64 Unix UTC 초), without_watchdog(bool)다. 묶임은 안전 지문 digest, 벤치 Name, 프로필 Name, 장비별 PermitIdentity(device Name, IdentityState, ReportedIdentity), 선택적인 테스트 묶음 digest다(OD-32 (a)). 신원은 원문 필드/오류/없음을 그대로 가지며 이름에서 유일성을 추론하지 않는다. 만료·묶임·안전 정책의 판단은 엔진이 한다. 주석이나 안전과 무관한 변수 변경으로 허가를 무조건 죽이는 파일 바이트 digest가 아니다. 제품에는 허가 발급 함수/명령이 없다. 읽기는 이름 하나에 Option이며 없음을 허용된 허가로 바꾸지 않는다.
+Permit은 Name id, PermitBinding, expires_utc(i64 Unix UTC 초), without_watchdog(bool)다. 묶임은 안전 지문 digest, 벤치 Name, 프로필 Name, 장비별 PermitIdentity(device Name, IdentityState, ReportedIdentity), 선택적인 테스트 묶음 digest다(OD-32 (a)). 신원은 원문 필드/오류/없음을 그대로 가지며 이름에서 유일성을 추론하지 않는다. 만료·묶임·안전 정책의 판단은 엔진이 한다. 주석이나 안전과 무관한 변수 변경으로 허가를 무조건 죽이는 파일 바이트 digest가 아니다. 제품에는 허가 발급 함수/명령이 없다. 읽기는 이름 하나에 Option이며 없음을 허용된 허가로 바꾸지 않는다. 호스트의 나열(`write::read_permits`)은 파일의 모든 허가를 차례대로 주며 만료를 판단하지 않는다. 파일이 없으면 빈 목록이고, 읽지 못한 파일은 오류이며 빈 목록으로 바꾸지 않는다.
 
 ## 7. 장비 잠금과 생존 관찰
 
@@ -191,3 +193,7 @@ ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, �
 
 - **허가 정리(FR-FNB-28).** 발급할 때 만료된 허가를 같은 거래에서 지운다. 유효한 허가는 남는다. 시험: `storage::concurrency::issuing_a_permit_removes_the_expired_grants_and_keeps_the_valid_ones`.
 - **같은 엔진의 잠금(FR-FNB-10).** `acquire_device`에서 기존 잠금의 소유 엔진이 요청하는 엔진과 같고(PID와 생성 표식) 기록한 어댑터가 하나 이상이며 모두 끝났음이 관찰되면, 그 잠금은 이 엔진이 앞 세션의 어댑터 종료를 확인하지 못해 남긴 것이므로 새 소유자로 바꾼다. 요청하는 엔진은 묻는 것으로 살아 있음이 드러나므로 그 엔진의 생존은 보지 않는다. 어댑터가 살아 있거나 생존이 불명이거나 기록한 어댑터가 없으면 지금처럼 `Busy`/`LifeUnknown`이다. 다른 엔진의 잠금은 지금과 같다. 시험: `storage::the_same_engine_takes_back_its_lock_once_the_recorded_adapters_are_gone`.
+
+## FR 수정 FX-CLI2 (판정 96)
+
+- **허가 나열(FR-GAP-1).** `write::read_permits(&StoreRoot)`가 허가 파일 하나만 읽어 모든 허가를 파일의 차례로 준다. writer를 열지 않으므로 다른 파일의 결함(예: 깨진 `locks.json`)이 나열을 막지 않는다. 폴더와 파일을 만들지 않고 바이트를 바꾸지 않는다. 모르는 판은 `VersionUnknown`이다. `hbs permit list`가 쓴다(`hbs_cli.md`의 FX-CLI2 절). 시험: `storage::the_permits_are_read_from_their_file_alone_and_nothing_is_written`.

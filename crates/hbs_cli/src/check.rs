@@ -3,8 +3,9 @@
 //! Both load with the loader of 20.4 (steps A0 to A10), which writes every diagnostic of the
 //! files it read and every registry problem line to the error stream, and neither starts a
 //! simulator, runs an engine or writes a file. Both then write the line of each refusal of
-//! preflight about the profile's `[identify]` (`hbs_plan::identity_refusals`, 20.5 item 2): the
-//! run would be refused before anything is opened, so the check does not read as clean.
+//! preflight about the profile's `[identify]` (`hbs_plan::identity_refusals`, 20.5 item 2) and
+//! about the roles the simulation model names (`hbs_plan::model_refusals`, FR-VER-4): the run
+//! would be refused before anything is opened, so the check does not read as clean.
 //! `check` then names on the output every test the plan skips with the given profile, under
 //! the stage label `정적 검사`; `plan` writes the plan text (`hbs_plan::render`). A load error is
 //! a [`CliError`] whose message the loader wrote.
@@ -25,8 +26,8 @@ const STAGE: &str = "정적 검사";
 
 /// The exit code of `hbs check` and `hbs plan` when they finish (`hbs_cli.md` 20.5): no
 /// diagnostic of severity `error` or `unresolved` in the checked files and no refusal of
-/// preflight about the profile's `[identify]`, or some. A load error is a [`CliError`], whose
-/// exit code is 2.
+/// preflight about the profile's `[identify]` or the roles of its model, or some. A load error
+/// is a [`CliError`], whose exit code is 2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckCode {
     Clean = 0,
@@ -49,7 +50,7 @@ impl CheckCode {
 /// `hbs check` (`hbs_cli.md` 20.5): loads the test files, in the order given, and the profile
 /// as `hbs run` does (20.4 A0 to A10, `build_run`), writes every diagnostic and registry problem
 /// line to `err`, then the line of each refusal of preflight about the profile's `[identify]`
-/// ([`identity_refused`]), and one line `[정적 검사] 건너뜀(<이유>): <제목>` on `out` for each
+/// and the roles of its model ([`preflight_refused`]), and one line `[정적 검사] 건너뜀(<이유>): <제목>` on `out` for each
 /// test the plan skips with that profile, in plan order: a test that was not checked against
 /// the profile does not read as a clean check. A plan without tests is the one line
 /// `[정적 검사] 검사한 테스트 없음` instead. Nothing else is written to `out`.
@@ -71,7 +72,7 @@ pub fn check(
         install,
         err,
     )?;
-    let refused = identity_refused(&loaded, err);
+    let refused = preflight_refused(&loaded, err);
     let mut lines = Lines { out, failed: false };
     if loaded.plan.tests().is_empty() {
         // A file without tests checks nothing: that is said, not shown as a clean check
@@ -100,8 +101,8 @@ pub fn check(
 }
 
 /// `hbs plan` (`hbs_cli.md` 20.6): loads the one test file and the profile as `hbs check` does
-/// (`build`), writes the diagnostics and the refusals of preflight about `[identify]` to `err`
-/// in the same order, and writes the plan text (`hbs-plan 1`) to `out` byte for byte, also when
+/// (`build`), writes the diagnostics and the refusals of preflight about `[identify]` and the
+/// roles of the model to `err` in the same order, and writes the plan text (`hbs-plan 1`) to `out` byte for byte, also when
 /// an error diagnostic makes the plan not runnable: the text says what was planned. The code is
 /// the one of `hbs check`.
 ///
@@ -122,20 +123,26 @@ pub fn plan(
         install,
         err,
     )?;
-    let refused = identity_refused(&loaded, err);
+    let refused = preflight_refused(&loaded, err);
     let mut lines = Lines { out, failed: false };
     lines.write(hbs_plan::render(&loaded.plan).as_bytes(), err);
     lines.flush(err);
     Ok(CheckCode::of(loaded.findings || refused))
 }
 
-/// The refusals of preflight about the profile's `[identify]` of the loaded plan, each on its
-/// line of 20.9 (`hbs: [사전 점검] identify-unbound: identify.check[<n>]`): a condition that
-/// does not bind by the engine's rule while a line makes a call the guard reads the identity
-/// before (`hbs_plan::identity_refusals`, `hbs_plan.md` 6.2). `hbs run` refuses such a plan at
-/// preflight before the simulator starts; the check shows it, and counts it. True when there
-/// is one.
-fn identity_refused(loaded: &Loaded, err: &mut dyn Write) -> bool {
+/// The refusals of preflight that need no target and no image fact, each on its line of 20.9:
+///
+/// - about the profile's `[identify]` of the loaded plan (`hbs: [사전 점검] identify-unbound:
+///   identify.check[<n>]`): a condition that does not bind by the engine's rule while a line
+///   makes a call the guard reads the identity before (`hbs_plan::identity_refusals`,
+///   `hbs_plan.md` 6.2);
+/// - then about the simulation model the profile names (FR-VER-4): each role the model names
+///   that the profile does not have (`hbs_plan::model_refusals`, `model-role-unknown`), with the
+///   model file in its detail, since the role names of a model carry no position.
+///
+/// `hbs run` refuses such a plan at preflight before the simulator starts; the check shows it,
+/// and counts it. True when there is one.
+fn preflight_refused(loaded: &Loaded, err: &mut dyn Write) -> bool {
     let refusals = hbs_plan::identity_refusals(
         &loaded.plan,
         &loaded.inputs.snapshot.registry,
@@ -147,7 +154,22 @@ fn identity_refused(loaded: &Loaded, err: &mut dyn Write) -> bool {
             &load_text::refusal(refusal.kind, &refusal.subject, None),
         );
     }
-    !refusals.is_empty()
+    let mut refused = !refusals.is_empty();
+    if let Some((file, model)) = &loaded.inputs.model {
+        let path = file.path.display();
+        let detail = crate::console_format!(
+            "named in the model {path}; the DUT profile has no such role",
+            "모델 {path}에 쓰였으나 DUT 프로필에 없는 역할"
+        );
+        for refusal in hbs_plan::model_refusals(&loaded.inputs.profile, model) {
+            say(
+                err,
+                &load_text::refusal(refusal.kind, &refusal.subject, Some(&detail)),
+            );
+            refused = true;
+        }
+    }
+    refused
 }
 
 /// The output of a check or a plan: written until it fails once; that failure is said on the

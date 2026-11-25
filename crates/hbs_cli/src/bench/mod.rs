@@ -25,6 +25,12 @@ use connection::{BenchDriver, DriverHost};
 pub(crate) use execute::{BenchPlan, execute};
 pub(crate) use recovery::safe;
 
+/// The words of `error` in both languages: what a host refusal built of another error carries,
+/// so that the console and the control reply each show their own language.
+pub(super) fn localized(error: &CliError) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText::render(|lang| crate::text::bench_error_in(lang, error))
+}
+
 pub(super) fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> CliError {
     CliError::MachineHost {
         control: None,
@@ -181,7 +187,7 @@ fn distinct_ports<'a>(
             format!(
                 "{}: {}",
                 device.name.as_str(),
-                crate::text::address_error(e)
+                e.description_in(crate::presentation::language())
             )
         })?;
         if let Some((_, other)) = seen.iter().find(|(used, _)| used == &key) {
@@ -465,6 +471,103 @@ mod language_tests {
         let (kind, detail) = super::service::control_error(&e);
         assert_eq!(kind, hbs_wire::control::ErrorKind::InvalidRequest);
         assert_eq!(detail.as_deref(), Some("bench_request_refused"));
+    }
+
+    /// The words of a host refusal of `result`, English then Korean.
+    fn words<T>(result: Result<T, crate::CliError>) -> (String, String) {
+        match result.err() {
+            Some(crate::CliError::MachineHost { detail, .. }) => (detail.english, detail.korean),
+            other => panic!("not a host refusal: {other:?}"),
+        }
+    }
+
+    /// FX-CLI request 4: an approval the host cannot read is refused with its English and its
+    /// Korean words (before the fix the Korean stood under both). Slips: a Korean text in an
+    /// English console, the two checks swapped.
+    #[test]
+    fn an_approval_the_host_cannot_read_is_refused_in_both_languages() {
+        let approval = |fingerprint: &str, unreadable: &str| hbs_wire::control::BenchApproval {
+            session: 1,
+            fingerprint: fingerprint.to_owned(),
+            unreadable_protection: vec![unreadable.to_owned()],
+            unverified_safety: Vec::new(),
+        };
+        assert_eq!(
+            words(super::interactive::approval(&approval("zz", "supply"))),
+            (
+                "Form of the approval fingerprint".to_owned(),
+                "승인 지문 형식".to_owned()
+            )
+        );
+        let fingerprint = "a".repeat(64);
+        assert_eq!(
+            words(super::interactive::approval(&approval(
+                &fingerprint,
+                "not a name"
+            ))),
+            (
+                "Device name of the approval: not a name".to_owned(),
+                "승인 장비 이름: not a name".to_owned()
+            )
+        );
+    }
+
+    /// A record carries no language: the detail of a refusal it keeps is the Korean form,
+    /// whatever the console's language, while the console and the reply take both. Slips: the
+    /// record following the console language, or the English form.
+    #[test]
+    fn the_record_keeps_one_form_and_the_console_both() {
+        let reason = super::error(hbs_schema::human_text!("EXAMPLE english", "EXAMPLE 한국어"));
+        assert_eq!(super::interactive::recorded(&reason), "EXAMPLE 한국어");
+        assert_eq!(
+            super::localized(&reason),
+            hbs_schema::human_text!("EXAMPLE english", "EXAMPLE 한국어")
+        );
+    }
+
+    /// The words of a control value that does not fit its declared type, and of a value this
+    /// version does not know (ux 3), in both languages, the received text as given.
+    #[test]
+    fn a_value_that_does_not_fit_is_said_in_both_languages() {
+        use hbs_schema::language::Language::{English, Korean};
+        use hbs_wire::device::ValueFault as F;
+        let not_of_type = F::NotOfType {
+            raw: "\"x\"".into(),
+        };
+        let unit = F::UnitUnknown {
+            symbol: "furlong".into(),
+        };
+        assert_eq!(
+            crate::text::value_fault_in(English, &not_of_type),
+            "not a value of the declared type: \"x\""
+        );
+        assert_eq!(
+            crate::text::value_fault_in(Korean, &not_of_type),
+            "선언한 타입의 값이 아님: \"x\""
+        );
+        assert_eq!(
+            crate::text::value_fault_in(English, &unit),
+            "unit furlong is not registered or not of the declared dimension"
+        );
+        assert_eq!(
+            crate::text::value_fault_in(Korean, &unit),
+            "단위 furlong이 등록되지 않았거나 선언한 차원이 아님"
+        );
+        assert_eq!(
+            crate::text::value_fault_in(English, &F::UnitMissing),
+            "a quantity without a unit"
+        );
+        assert_eq!(
+            crate::text::value_fault_in(Korean, &F::UnitMissing),
+            "단위 없는 수량"
+        );
+        assert_eq!(
+            crate::text::value_unknown("future_kind"),
+            hbs_schema::human_text!(
+                "Value unknown to this version future_kind",
+                "이 버전이 모르는 값 future_kind"
+            )
+        );
     }
 }
 

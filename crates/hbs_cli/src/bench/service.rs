@@ -78,15 +78,14 @@ pub(crate) fn control_reason(error: &CliError) -> Option<hbs_schema::language::L
         | CliError::MachineHost {
             control: Some(_), ..
         } => None,
-        CliError::Pack { .. } | CliError::MachineHost { control: None, .. } => Some(reason(error)),
+        CliError::Pack { .. } | CliError::MachineHost { control: None, .. } => {
+            Some(super::localized(error))
+        }
         _ if control_error(error).1.as_deref() == Some("bench_request_refused") => {
-            Some(reason(error))
+            Some(super::localized(error))
         }
         _ => None,
     }
-}
-fn reason(error: &CliError) -> hbs_schema::language::LocalizedText {
-    hbs_schema::language::LocalizedText::render(|lang| crate::text::bench_error_in(lang, error))
 }
 /// Only original input/OS/driver data and contract spellings cross this boundary.
 pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) {
@@ -290,8 +289,14 @@ impl Mailbox {
             if let Some(req) = s.normal.take()
                 && let Command::Start { bridge, .. } = req.command
             {
-                let fail = super::error("실행 시작 전 제어 통로 종료");
-                bridge.rejected(fail, "실행 시작 전 제어 통로 종료".into());
+                let fail = hbs_schema::human_text!(
+                    "The control channel ended before the run started",
+                    "실행 시작 전 제어 통로 종료"
+                );
+                // The message of a refused start is the control protocol's, Korean like
+                // `engine_control`'s other start refusals; the error keeps both languages.
+                let message = fail.korean.clone();
+                bridge.rejected(super::error(fail), message);
             }
         }
         drop(s);
@@ -359,7 +364,12 @@ impl Service {
                 let result = match outcome {
                     Ok(Ok(())) => Ok(()),
                     Ok(Err(e)) => Err(crate::text::bench_error(&e)),
-                    Err(_) => Err("벤치 작업자 종료".into()),
+                    // The worker's end is said on the engine's console, in its language.
+                    Err(_) => Err(crate::presentation::label(
+                        "The bench worker ended",
+                        "벤치 작업자 종료",
+                    )
+                    .into()),
                 };
                 let mut s = port.state();
                 s.stopped = true;
@@ -400,9 +410,12 @@ impl Service {
     }
     pub fn join(&mut self) -> Result<(), CliError> {
         if let Some(worker) = self.worker.take() {
-            worker
-                .join()
-                .map_err(|_| super::error("벤치 작업자 종료 확인 실패"))?;
+            worker.join().map_err(|_| {
+                super::error(hbs_schema::human_text!(
+                    "Could not confirm that the bench worker ended",
+                    "벤치 작업자 종료 확인 실패"
+                ))
+            })?;
         }
         Ok(())
     }

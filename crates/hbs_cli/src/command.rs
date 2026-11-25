@@ -91,6 +91,8 @@ pub enum Command {
     PackList(crate::PackListRequest),
     Probe(crate::ProbeRequest),
     Safe(crate::SafeRequest),
+    /// `hbs permit list [--format csv]` (FR-GAP-1): the unattended permits of this PC's store.
+    PermitList(crate::PermitListRequest),
 }
 
 /// Why the arguments are not a command of this stage. The spellings in `option` are the
@@ -224,6 +226,9 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     }
     if word == "pack" {
         return stage_args::pack(rest);
+    }
+    if word == "permit" {
+        return stage_args::permit(rest);
     }
     if word == "probe" || word == "safe" {
         return stage_args::bench_command(word, rest);

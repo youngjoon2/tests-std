@@ -46,6 +46,8 @@ mod output;
 mod packs;
 #[cfg(test)]
 mod peer;
+mod permits;
+pub use permits::{PermitListCode, PermitListFormat, PermitListRequest, permit_list};
 pub mod probe_report;
 mod reading;
 mod reply;
