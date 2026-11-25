@@ -1761,7 +1761,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 ### 작성 화면의 고침 (FX-UI1, 판정 96)
 
 - **안전 항목 잠금**(FR-UXA-2, 설계 10장 "DUT 프로필 쪽"). `Documents::set_safety_locked(bool)`과 `safety_locked()`. 잠긴 동안 종류가 `DutProfile`이나 `Bench`인 문서의 `edit`, `move_lines`, `undo`, `redo`는 `EditFailure::SafetyLocked`, `save`는 `SaveError::SafetyLocked`로 거절하고 아무것도 바꾸지 않는다. 다시 읽기는 거절하지 않는다(디스크의 바이트로 돌아갈 뿐 아무것도 쓰지 않는다). 이 서비스는 벤치를 모른다: 조립이 벤치 상태에서 정한다(`hbstudio.md`의 FX-UI1 절). 글은 `안전 항목 읽기 전용`(`Safety fields are read-only`, `display_words::SAFETY_READ_ONLY`)이다.
-- **여는 한도를 넘는 저장**(FR-UXA-33, `ux.md` 4.7). 크기가 `DOCUMENT_MAX_BYTES`를 넘거나 내용이 `LINE_MAX_BYTES`를 넘는 줄이 든 문서의 `save`는 곧바로 `SaveError::TooLarge { bytes, limit }`나 `SaveError::LineTooLong { line, bytes, limit }`(처음으로 넘은 줄)이고 아무것도 쓰지 않는다. 글은 여는 거절과 같다(`한도를 넘음: …`, `줄이 너무 긺: …`). 편집은 막지 않는다. 잴 때는 `ux.md` 4.7의 R2 측정이 그 크기의 문서에 글자를 친다.
+- **여는 한도를 넘는 저장**(FR-UXA-33, `ux.md` 4.7). 크기가 `DOCUMENT_MAX_BYTES`를 넘거나 내용이 `LINE_MAX_BYTES`를 넘는 줄이 든 문서의 `save`는 곧바로 `SaveError::TooLarge { bytes, limit }`나 `SaveError::LineTooLong { line, bytes, limit }`(처음으로 넘은 줄)이고 아무것도 쓰지 않는다. 글은 여는 거절과 같다(`한도를 넘음: …`, `줄이 너무 긺: …`). 편집은 막지 않는다: R2의 측정 예(`hbs_view_source`의 `examples/measure`)가 한도 크기의 문서에 글자를 치고, 붙여 넣은 긴 줄도 고칠 수 있게 문서에 남는다.
 - **TOML 문서의 거절**(FR-UXA-12)은 27.32의 2: 텍스트 층의 발견 `toml-syntax` 하나다.
 - **예제 만들기**(FR-ALL-19, FR-UXA-38). `create_welcome_example`은 예제를 통째로 만들거나 아무것도 남기지 않는다: 파일 하나를 쓰지 못하면 그 호출이 쓴 파일과 만든 폴더를 지우고 첫 원인을 돌려준다. 그래서 원인을 없앤 뒤 같은 부모를 다시 고를 수 있고, 반쯤 만든 폴더가 예제의 이름으로 남지 않는다. 지우기도 실패하면 첫 원인 뒤에 `남은 폴더 {경로}: {원인}`(`Remaining folder {path}: {cause}`)이 붙고 그 폴더는 남는다(폴더는 비었을 때만 지운다).
 - **구조 편집의 거절**(FR-UXA-7). `AuthorIssue::originals()`: 거절이 인용한 원문 글, 이유마다 하나(인용이 없으면 빈 글). 대화 상자는 그 글로 거절이 가리키는 칸을 찾는다.

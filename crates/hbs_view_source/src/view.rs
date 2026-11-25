@@ -615,10 +615,10 @@ impl SourceView {
             .is_some()
     }
 
-    /// Emits `notice` for the assembly to show; the view draws none (3.5 item 4).
-    /// Emits `notice`. A refusal of the host whose reason the user can act on (a DUT profile
-    /// or bench file that is read-only while the bench is armed) is `EditRefused` with that
-    /// reason, not the kit's `Rejected(Refused)` (FR-UXA-2).
+    /// Emits `notice` for the assembly to show; the view draws none (3.5 item 4). A refusal of
+    /// the host whose reason the user can act on (a DUT profile or bench file that is read-only
+    /// while the bench is armed) is `EditRefused` with that reason, not the kit's
+    /// `Rejected(Refused)` (FR-UXA-2).
     fn notice(&mut self, notice: SourceNotice, cx: &mut Context<Self>) {
         let refusal = self.refusal.borrow_mut().take();
         let notice = match (notice, refusal) {
