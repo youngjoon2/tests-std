@@ -171,10 +171,9 @@ pub enum UnitProblem {
         symbol: String,
         dimension: String,
     },
-    /// The table already has the symbol with another meaning, or two or more declarations of
-    /// different meanings carry it (judgment D-24: declarations of the same dimension and the
-    /// same factor are one unit). `packs` are the declaring packs in the order given, each
-    /// once.
+    /// The table already has the symbol, or two or more declarations carry it. `packs` are
+    /// the declaring packs in the order given, each once. A place that writes the symbol is
+    /// told it is ambiguous, with these packs (judgment D-24).
     SymbolTaken {
         symbol: String,
         packs: Vec<TypeName>,
@@ -215,10 +214,8 @@ impl UnitTable {
 
     /// This table with the units of every selected pack, given in one call: each pack's id
     /// with its declarations. The call never fails as a whole; a declaration that is not
-    /// added is a problem of the list. A symbol declared with two meanings, or a pack
-    /// dimension declared twice, is left out for every pack that declares it, never added for
-    /// one of them. Declarations of one symbol with the same dimension and a factor of the same
-    /// value are one unit (judgment D-24), also when the table has that unit already.
+    /// added is a problem of the list. A symbol or a pack dimension declared twice is left
+    /// out for every pack that declares it, never added for one of them.
     ///
     /// The declarations are looked at in stages, and a declaration one stage leaves out takes
     /// no part in the next:
@@ -226,12 +223,9 @@ impl UnitTable {
     /// 1. each by itself: the symbol is a name, the factor is above zero, the dimension is a
     ///    product dimension word or `<pack id>.<name>` of the declaring pack. The first
     ///    problem a declaration has is its one problem;
-    /// 2. a symbol this table has with another dimension or factor, or that declarations of
-    ///    different dimensions or factors carry: left out, and its problem names the packs (a
-    ///    place that writes it is told it is ambiguous, judgment D-24). A symbol whose
-    ///    declarations all mean the unit the table has takes no part in the next stages (the
-    ///    table has it); of declarations that all agree, the first of the smallest scale goes
-    ///    on;
+    /// 2. a symbol this table has, or that two or more declarations carry: left out, and its
+    ///    problem names the packs (a place that writes it is told it is ambiguous, judgment
+    ///    D-24);
     /// 3. a pack dimension this table has a unit of, or that two or more entries name;
     /// 4. a new pack dimension without a unit whose factor is one.
     ///
@@ -259,51 +253,18 @@ impl UnitTable {
         }
 
         let mut taken = BTreeSet::new();
-        let mut held = BTreeSet::new();
         for (symbol, carriers) in grouped(&left, |candidate| {
             Some(candidate.declaration.symbol.clone())
         }) {
-            let one_meaning = carriers.windows(2).all(|pair| pair[0].same_unit(pair[1]));
-            let means = |unit: &Unit| {
-                carriers.iter().all(|candidate| {
-                    candidate.dimension == unit.dimension
-                        && candidate.declaration.factor.cmp_value(&unit.factor) == Ordering::Equal
-                })
-            };
-            match self.lookup(&symbol) {
-                Some(unit) if means(unit) => {
-                    held.insert(symbol);
-                }
-                None if one_meaning => {}
-                _ => {
-                    problems.push(UnitProblem::SymbolTaken {
-                        packs: packs_of(&carriers),
-                        symbol: symbol.clone(),
-                    });
-                    taken.insert(symbol);
-                }
+            if carriers.len() > 1 || self.lookup(&symbol).is_some() {
+                problems.push(UnitProblem::SymbolTaken {
+                    packs: packs_of(&carriers),
+                    symbol: symbol.clone(),
+                });
+                taken.insert(symbol);
             }
         }
-        left.retain(|candidate| {
-            !taken.contains(&candidate.declaration.symbol)
-                && !held.contains(&candidate.declaration.symbol)
-        });
-        // Of the declarations of one meaning, the first of the smallest scale stands for the
-        // symbol: the same unit whatever the order of the packs.
-        let mut scales: BTreeMap<String, u8> = BTreeMap::new();
-        for candidate in &left {
-            let scale = candidate.declaration.factor.scale();
-            scales
-                .entry(candidate.declaration.symbol.clone())
-                .and_modify(|least| *least = (*least).min(scale))
-                .or_insert(scale);
-        }
-        let mut first: BTreeSet<String> = BTreeSet::new();
-        left.retain(|candidate| {
-            let symbol = &candidate.declaration.symbol;
-            scales.get(symbol) == Some(&candidate.declaration.factor.scale())
-                && first.insert(symbol.clone())
-        });
+        left.retain(|candidate| !taken.contains(&candidate.declaration.symbol));
 
         let mut taken = BTreeSet::new();
         for (dimension, carriers) in grouped(&left, Candidate::pack_dimension) {
@@ -440,12 +401,6 @@ impl Candidate<'_> {
             Dimension::Pack(name) => Some(name.clone()),
             _ => None,
         }
-    }
-
-    /// The same unit as `other`: the same dimension and a factor of the same value.
-    fn same_unit(&self, other: &Candidate<'_>) -> bool {
-        self.dimension == other.dimension
-            && self.declaration.factor.cmp_value(&other.declaration.factor) == Ordering::Equal
     }
 
     fn names_one_of(&self, dimensions: &BTreeSet<TypeName>) -> bool {

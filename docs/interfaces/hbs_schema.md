@@ -419,13 +419,13 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 - `UnitDecl`은 선언 하나를 쓴 그대로 담는다: `symbol`, `dimension`(제품 차원의 낱말, 또는 팩 차원의 한정 이름), 그 차원의 기준 단위에 대한 정확한 `factor`.
 - `with_units(declared)`는 고른 모든 팩의 선언을 한 번에 받는다. `declared`의 원소는 팩 id와 그 팩의 선언들이다. 결과는 이 표에 받아들인 선언을 붙인 새 표와, 받아들이지 않은 선언의 문제 목록이다. 호출 전체로는 실패하지 않는다. `self`는 바뀌지 않는다.
-- 아무것도 이기지 않는다: 뜻이 다르게 두 번 선언된 기호나 두 번 선언된 팩 차원은 선언한 모든 팩에서 빠지고, 문제가 그 팩을 모두 든다. 한쪽에만 더하지 않는다. 각 팩의 나머지 선언은 그대로 받아들인다.
-- 판단 D-24(꾸러미 FX-GEN): 같은 기호의 선언이 차원이 같고 배율이 수로 같으면(`cmp_value`가 `Equal`) 하나다. 한 팩의 두 타입 파일이나 두 팩이 같은 단위를 선언해도 빠지지 않는다. 이 표에 이미 있는 단위와 뜻이 같은 선언도 그 단위다(문제가 없다).
+- 아무것도 이기지 않는다: 두 번 선언된 기호나 팩 차원은 선언한 모든 팩에서 빠지고, 문제가 그 팩을 모두 든다. 한쪽에만 더하지 않는다. 각 팩의 나머지 선언은 그대로 받아들인다.
+- 판단 D-24의 "차원과 배율이 같은 같은 기호의 선언은 하나"는 이 판에 없다(꾸러미 FX-GEN 보고의 요청: `hbs_simhost`의 시험이 같은 선언 둘의 거절을 박아 두었다). 한 팩의 단위가 그 팩의 모든 타입 파일에서 보이므로(`hbs_catalog.md` 16.7절) 한 팩 안에서는 단위를 한 파일에만 선언한다. 빠진 기호는 그 기호를 쓰는 자리에서 "모호하다"와 선언한 팩으로 보인다.
 
 보는 차례. 앞 단계에서 빠진 선언은 뒤 단계에 들지 않는다.
 
 1. 선언마다: 기호가 이름(`[A-Za-z_][A-Za-z0-9_]*`)이 아니면 `SymbolInvalid`. `factor`가 0 이하면 `FactorNotPositive`. `dimension`이 4.5절 표의 낱말이면 그 차원이고, `<그 팩 id>.<이름>` 꼴이면 `Pack(그 글)`이고, 그 밖에는 `DimensionUnknown`(글은 쓴 그대로)이다. 선언 하나에 문제는 처음 걸린 하나다.
-2. 기호: 이 표에 이미 있는 기호를 다른 뜻(차원이나 배율)으로 선언하거나, 남은 선언 둘 이상이 서로 다른 뜻으로 가진 기호(한 팩 안에서 두 번이어도)는 `SymbolTaken { symbol, packs }`이고 그 기호의 선언은 모두 빠진다. 뜻이 모두 이 표의 단위와 같은 기호는 뒤 단계에 들지 않는다(표에 있다). 뜻이 모두 같은 선언은 그 가운데 배율의 scale이 가장 작은 첫 선언 하나로 뒤 단계에 간다(입력 차례가 답을 바꾸지 않는다). `packs`는 그 기호를 선언한 팩을 입력 순서로 한 번씩 든다. 기호마다 문제는 하나다.
+2. 기호: 이 표에 이미 있는 기호, 또는 남은 선언 둘 이상이 가진 기호(한 팩 안에서 두 번이어도)는 `SymbolTaken { symbol, packs }`이고 그 기호의 선언은 모두 빠진다. `packs`는 그 기호를 선언한 팩을 입력 순서로 한 번씩 든다. 기호마다 문제는 하나다.
 3. 팩 차원: 이 표에 이미 단위가 있는 팩 차원, 또는 입력의 두 원소 이상이 남은 선언으로 부르는 팩 차원은 `DimensionTaken { dimension, packs }`이고 그 차원의 선언은 모두 빠진다. 1번의 이름 규칙 때문에 서로 다른 두 팩은 한 팩 차원을 부르지 못한다. 같은 팩 id가 입력에 두 번 오면 여기에 걸린다.
 4. 기준 단위: 남은 선언 가운데 새 팩 차원의 단위에 `factor`가 수로 1(`cmp_value`가 `Equal`)인 것이 없으면 `BaseMissing { pack, dimension }`이고 그 차원의 선언은 모두 빠진다.
 5. 남은 선언은 입력 순서(원소의 순서, 그 안의 선언 순서)로 표의 끝에 붙는다.
@@ -438,9 +438,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 |---|---|---|
 | `acme`: `rpm` `acme.speed` 1, `krpm` `acme.speed` 1000 | `rpm`, `krpm` | 없음 |
 | `acme`: `krpm` `acme.speed` 1000 | 없음 | `BaseMissing { pack: acme, dimension: acme.speed }` |
-| `acme`: `V` `voltage` 1 | 없음(제품의 `V`와 같은 단위다, D-24) | 없음 |
-| `acme`: `V` `voltage` 2 | 없음 | `SymbolTaken { symbol: "V", packs: [acme] }` |
-| `a`: `kPa` `pressure` 1000. `b`: `kPa` `pressure` 1000 | `kPa` 하나 | 없음 |
+| `acme`: `V` `voltage` 1 | 없음 | `SymbolTaken { symbol: "V", packs: [acme] }` |
 | `a`: `rpm` `a.speed` 1. `b`: `rpm` `b.speed` 1 | 없음 | `SymbolTaken { symbol: "rpm", packs: [a, b] }` |
 | `acme`: `rpm` `beta.speed` 1 | 없음 | `DimensionUnknown { pack: acme, symbol: "rpm", dimension: "beta.speed" }` |
 | `acme`: `r p m` `acme.speed` 1 | 없음 | `SymbolInvalid { pack: acme, symbol: "r p m" }` |

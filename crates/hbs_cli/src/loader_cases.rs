@@ -1176,8 +1176,7 @@ fn each_registry_problem_row_shows_its_line() {
                     case,
                     PRODUCT,
                     "u",
-                    // Another meaning of the product's `V`: an equal one is the product unit (D-24).
-                    &unit_type("u", "\n[unit.V]\ndimension = \"voltage\"\nfactor = \"2\"\n"),
+                    &unit_type("u", "\n[unit.V]\ndimension = \"voltage\"\nfactor = \"1\"\n"),
                 );
                 vec![Want::Is(
                     "hbs: 단위 V: 이미 있거나 팩 u가 함께 선언했다. 어느 쪽도 쓰지 않는다"
@@ -1221,10 +1220,11 @@ fn each_registry_problem_row_shows_its_line() {
             "cli-problem-duptype",
             Box::new(|case: &Case| {
                 let fan = "type = \"dup.t@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
-                typed_pack(case, PRODUCT, "dup1", fan);
-                typed_pack(case, PRODUCT, "dup2", fan);
+                // Two packs of the name space `dup` (GEN-R-15: a type id is of its pack's).
+                typed_pack(case, PRODUCT, "dup", fan);
+                typed_pack(case, PRODUCT, "dup.two", fan);
                 vec![Want::Is(
-                    "hbs: 타입 dup.t@1: 팩 dup1, dup2가 함께 선언했다. 어느 쪽도 쓰지 않는다"
+                    "hbs: 타입 dup.t@1: 팩 dup, dup.two가 함께 선언했다. 어느 쪽도 쓰지 않는다"
                         .to_owned(),
                 )]
             }),

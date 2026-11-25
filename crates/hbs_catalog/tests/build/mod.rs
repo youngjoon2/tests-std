@@ -1398,34 +1398,13 @@ input = { p = \"0 Pa\" }
 value = \"p\"
 ";
 
-/// The gauge declaring `kPa` again, alike.
-const GAUGE_ALIKE: &str = "type = \"lab.gauge@1\"
-per_channel = false
-safe = \"none\"
-
-[unit.kPa]
-dimension = \"pressure\"
-factor = \"1000\"
-
-[reading.pressure]
-class = \"level\"
-unit = \"kPa\"
-origin = \"measured\"
-poll_period = \"10 ms\"
-
-[twin]
-input = { p = \"0 Pa\" }
-[twin.reading.pressure]
-value = \"p\"
-";
-
 /// Judgment D-24 (GEN-X-11, GEN-V-05 (A)): a unit one type file of a pack declares is the
-/// pack's in its other type files, and the same declaration in two files of the pack is one
-/// unit. Catches: `unit-foreign` on the gauge's `Pa` (the file rule of before), and the two
-/// equal `Pa` taken as a conflict that removes both types.
+/// pack's in its other type files: the gauge reads `kPa` without declaring it again. Catches:
+/// `unit-foreign` on the gauge's `kPa` (the file rule of before).
 #[test]
 fn a_unit_of_one_type_file_is_the_packs_in_its_other_files() {
-    for gauge in [GAUGE, GAUGE_ALIKE] {
+    {
+        let gauge = GAUGE;
         let built = Registry::build(
             parts(vec![with_types(
                 part(PackPlace::Project, "lab", Some(fake('a'))),
