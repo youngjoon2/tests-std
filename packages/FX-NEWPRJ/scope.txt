@@ -1,5 +1,5 @@
 # FX-NEWPRJ: a new project that starts in simulation without devices (FR judgment 96, wave 3: FR-GAP-3)
-base PENDING
+base e8c02317580f2ed29689d1cba09301dc64a8a903
 path crates/hbs_workspace/src/new_project.rs
 path crates/hbs_workspace/src/new_project/**
 path crates/hbs_workspace/src/lib.rs
