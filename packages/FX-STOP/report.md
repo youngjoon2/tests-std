@@ -1,10 +1,24 @@
 # FX-STOP 보고
 - rev: 16 | package: FX-STOP | status: done
-- branch: pkg/FX-STOP | commit: 5920b442f289d971006b0afdaa0908054cf98a4a | gate: PASS
+- branch: pkg/FX-STOP | commit: a1489640e4cb1c1dc0c76ac934a0732c3f0b9b6d | gate: PASS
 
-(하위 에이전트가 조율 폴더에 쓰지 못해 주도 세션이 에이전트의 마지막 메시지에 든 보고 본문을 옮겼다.)
+수정 회차 1(`fix.md`, reviewed_commit 5920b442)의 보고다. 앞 회차의 커밋 5920b442f289d971006b0afdaa0908054cf98a4a는 다시 쓰지 않았고, 그 위에 커밋 하나(a1489640)를 더했다.
 
 ## 변경 요약
+
+**F1 [주요] `docs/interfaces/hbs_cli.md`의 병합 충돌: 고침.**
+- FX-STOP 절을 파일 끝에서 7장의 끝으로 옮겼다. 자리는 7.4절 뒤, 「8. 메시지 표」 앞이고 이름은 `### 7.5 FR 수정 FX-STOP (판정 96, D-1, GEN-X-08·GEN-R-18의 몫, FR-GAP-7의 콘솔 몫, FR-FNB-13)`이다. 이 절이 다루는 7.1·7.2절 곁이다.
+- 본문 다섯 문단(결과 줄, 종료 코드, 기록 머리의 경로, 제어 상실의 원인, safe order 거부의 안내)과 시험 문단은 바이트 그대로다. 7.1·7.2·22.5절 표의 FX-STOP 행도 그대로다.
+- 절 머리에 한 문단을 더했다. 이 절이 결과 줄 밖의 것도 모은다는 것, FX-STOP 앞에 쓴 절(6.2, 6.3, 7.1, 20.8, 22.5, 뒤의 「FR 수정 FX-CLI」 절)과 다르면 이 절이 맞다는 것, 그 FX-CLI 절의 「제어 줄의 결함(FR-FNB-13)」이 남긴 것을 이 절의 「제어 상실의 원인」이 닫았다는 것이다.
+  - 이유: 절이 파일 끝에 있을 때는 FX-CLI 절보다 뒤라서 나중 글로 읽혔다. 자리를 앞으로 옮기면, 「앞 절과 다르면 이 절이 맞다」고 적은 FX-CLI 절의 「`ControlLoss`에 갈래가 더 필요하다. 바꾸지 않았다」가 이 절을 뒤집는 것처럼 읽힌다. FX-CLI 절은 고치지 않았다. 그 문단은 main의 FX-CLI2 삽입 바로 위에 있어, 고치면 충돌이 다시 날 수 있다.
+- 다른 문서가 이 절을 부르는 말은 「`hbs_cli.md` FX-STOP 절」이다(`hbs_engine.md` 1433행, `hbs_record.md` 1182행). 절 이름에 FX-STOP이 남아 있어 고치지 않았다.
+- 확인한 것:
+  - 이 커밋 뒤 `hbs_cli.md`의 마지막 40줄은 base d644c1ef와 바이트가 같다. main의 FX-CLI2 절은 바로 그 자리에 붙는다.
+  - 조율 worktree를 건드리지 않고 스크래치 폴더에서 `git merge-file`로 세 갈래 병합을 해 봤다(base d644c1ef, 이 가지, main f3d0fae3). 새 커밋은 충돌 0개로 합쳐진다. 합친 글의 절 차례는 7.5 FX-STOP, …, 「FR 수정 FX-CLI」, 「FR 수정 FX-CLI2」다. 같은 방법으로 앞 커밋 5920b442를 합치면 충돌이 하나 난다.
+  - base 뒤 main과 이 가지가 함께 바꾼 파일은 둘뿐이다. 하나는 `hbs_cli.md`이고, 다른 하나인 `crates/hbs_cli/tests/hbs_cli.rs`(main은 `mod fx_cli2;`, 이 가지는 `mod fx_stop;`)도 `git merge-file`로 충돌 없이 합쳐진다.
+- 이 회차에 바꾼 파일은 `docs/interfaces/hbs_cli.md` 하나다. 코드, 시험, fixture는 그대로다.
+
+아래 표와 절은 앞 회차(커밋 5920b442)의 내용 그대로다. `hbs_cli.md`의 절 자리와 gate 출력만 새로 적었다.
 
 | 지적 | 한 일 | 시험(잡는 변이: 고치기 전 코드에서 실패하는 것) |
 |---|---|---|
@@ -38,7 +52,7 @@
   - `hbs_record.md`: "기록 판 2" 절을 새로 쓰고, 2절 표면, 6.1절 판, 7절 2행, 20.2 철자, 내보내기 판 2 절을 고쳤다.
   - `hbs_wire.md`: FX-STOP 절.
   - `hbs_engine.md`: 17.11, 17.12, FX-ENG1 절의 D-1 항목, FX-STOP 절.
-  - `hbs_cli.md`: 7.1 표, 7.2 표, 22.5 표, FX-STOP 절.
+  - `hbs_cli.md`: 7.1 표, 7.2 표, 22.5 표, 7.5절(FX-STOP 절. 수정 회차 1에서 파일 끝에서 옮겼다).
   - `docs/spec/scenario-and-export.md`: 확인 표.
 - **공통 4절 4.** 핵심 gate PASS(아래).
 - **지시 1.** 각 실행에서 기록이 접힌다(`complete`, fold 성공). 끊긴 테스트는 `중단`과 이유, 돌지 않은 선택 테스트는 `미평가(정지)`, 종료 코드는 2다. JUnit·CSV·`hbs run` 콘솔이 같은 사실을 보인다.
@@ -91,8 +105,8 @@
 ```
 
 - 선택: 바뀐 파일의 소유 크레이트 [hbs_cli, hbs_engine, hbs_record, hbs_wire], 범위의 크레이트 항목 [hbs_cli, hbs_simhost, hbs_engine_client], 바뀐 fixture를 읽는 크레이트 [hbs_cli].
-- 전체 로그는 `D:\hbstudio-wt\n1\target\gate-fxstop-3.log`다.
-- 추가로 G 차선 소비자 `hbs_runs`, `hbs_view_results`를 `cargo check --all-features --tests`로 컴파일했다. 통과했다.
+- 위 출력은 수정 회차 1의 실행이다. 작업 트리는 커밋 a1489640과 같았고, 그 상태로 커밋했다. 전체 로그는 `D:\hbstudio-wt\n1\target\gate-fxstop-fix1.log`다. 앞 회차의 로그는 `D:\hbstudio-wt\n1\target\gate-fxstop-3.log`다.
+- 앞 회차에 G 차선 소비자 `hbs_runs`, `hbs_view_results`를 `cargo check --all-features --tests`로 컴파일했고 통과했다. 이 회차는 코드를 바꾸지 않아 다시 돌리지 않았다.
 
 ## 계약과 다른 점, 남은 것
 
@@ -142,4 +156,4 @@
 4. **`engine_control.rs`의 `protocol_message`.** FX-CLI 요청 4의 이 글(제어 통로 세부, 한국어 고정)이 남았다. FX-CLI2 지시는 `engine_control.rs`를 뺐고, 이 지시에도 없었다.
 5. **gate의 시험 실행 파일.** FX-ENG1·FX-CLI의 요청과 같다. 새 worktree에서는 `hbs_cli`의 `gate::crash`와 t32 시험에 필요한 `hbs-adapter-rig.exe`, `hbs-driver-t32.exe`를 먼저 지어야 했다(`.\tools\cargo.ps1 build --locked --all-features -p hbs_driver_t32 -p hbs_adapter --bins`).
 
-REPORT FX-STOP 5920b442f289d971006b0afdaa0908054cf98a4a gate=PASS
+REPORT FX-STOP a1489640e4cb1c1dc0c76ac934a0732c3f0b9b6d gate=PASS
