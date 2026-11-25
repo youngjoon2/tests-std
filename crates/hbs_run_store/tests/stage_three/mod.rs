@@ -407,14 +407,14 @@ fn a_torn_last_line_folds_the_whole_lines_as_an_incomplete_run() {
         bytes.push('\n');
     }
     let mut cut = bytes.clone().into_bytes();
-    cut.extend_from_slice(b"{\"n\":9");
+    cut.extend_from_slice(b"torn\xff9");
     fs::write(&path, &cut).unwrap();
     let held: Vec<_> = read_run(&root).err().into_iter().collect();
     assert_eq!(
         held,
         [StoreError::MissingLf {
             number: whole.len() as u64,
-            raw: b"{\"n\":9".to_vec()
+            raw: b"torn\xff9".to_vec()
         }]
     );
     let folded = fold_run_to_torn(&root, |_| {}).unwrap();
@@ -422,7 +422,7 @@ fn a_torn_last_line_folds_the_whole_lines_as_an_incomplete_run() {
         folded.torn,
         Some(TornLine {
             number: whole.len() as u64,
-            raw: b"{\"n\":9".to_vec()
+            raw: b"torn\xff9".to_vec()
         })
     );
     assert!(!folded.result.complete);
@@ -435,18 +435,18 @@ fn a_torn_last_line_folds_the_whole_lines_as_an_incomplete_run() {
         fold_run(&root),
         Err(StoreError::MissingLf {
             number: whole.len() as u64,
-            raw: b"{\"n\":9".to_vec()
+            raw: b"torn\xff9".to_vec()
         })
     );
-    fs::write(&path, b"{\"n\":0").unwrap();
+    fs::write(&path, b"torn\xff0").unwrap();
     assert_eq!(
         fold_run_to_torn(&root, |_| {}),
         Err(StoreError::MissingLf {
             number: 1,
-            raw: b"{\"n\":0".to_vec()
+            raw: b"torn\xff0".to_vec()
         })
     );
-    fs::write(&path, format!("{}\nnot json\n{{\"n\":9", whole[0])).unwrap();
+    fs::write(&path, format!("{}\nnot json\ntorn", whole[0])).unwrap();
     assert_eq!(
         fold_run_to_torn(&root, |_| {}),
         Err(StoreError::Line {

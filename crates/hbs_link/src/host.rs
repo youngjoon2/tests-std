@@ -55,7 +55,10 @@ pub(crate) fn admit(role: &EndpointRole) -> Result<(), LinkError> {
             ..
         } => Err(failure(
             LinkErrorKind::NotAllowed,
-            format!("{}: {:?}", detail.kind, detail.text),
+            match &detail.text {
+                Some(text) => format!("{}: {text}", detail.kind),
+                None => detail.kind.clone(),
+            },
         )),
         _ => Ok(()),
     }
@@ -191,7 +194,7 @@ impl EndpointHost {
     pub fn launch(&mut self, launch: EndpointLaunch) -> Result<(), LinkError> {
         self.admit_endpoint(&launch.name, &launch.role)?;
         let link = Link::launch_endpoint(&launch, REPLY_LIMIT)
-            .map_err(|why| failure(LinkErrorKind::Launch, format!("{:?}", why.detail())))?;
+            .map_err(|why| failure(LinkErrorKind::Launch, why.reason(REPLY_LIMIT)))?;
         self.endpoints.push(Endpoint {
             name: launch.name.clone(),
             role: launch.role.clone(),

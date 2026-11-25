@@ -268,8 +268,9 @@ pub fn probe(
         crate::text::say(
             err,
             &crate::console_format!(
-                "hbs: Probe: Unavailable ({e:?})",
-                "hbs: 탐침: 쓸 수 없음({e:?})"
+                "hbs: Probe: Unavailable ({})",
+                "hbs: 탐침: 쓸 수 없음({})",
+                crate::text::bench_error(e)
             ),
         )
     })
@@ -286,8 +287,9 @@ pub fn safe(
         crate::text::say(
             err,
             &crate::console_format!(
-                "hbs: Safing: Unavailable ({e:?})",
-                "hbs: 안전화: 쓸 수 없음({e:?})"
+                "hbs: Safing: Unavailable ({})",
+                "hbs: 안전화: 쓸 수 없음({})",
+                crate::text::bench_error(e)
             ),
         )
     })

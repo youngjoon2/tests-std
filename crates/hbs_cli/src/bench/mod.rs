@@ -467,3 +467,51 @@ mod language_tests {
         assert_eq!(detail.as_deref(), Some("bench_request_refused"));
     }
 }
+
+#[cfg(test)]
+mod reason_tests {
+    use crate::CliError;
+    use hbs_schema::language::LocalizedText;
+
+    /// FR-FNB-3: a refused pack request and a host refusal without a spelling carry the host's
+    /// reason in both languages; a refusal that is a contract spelling carries none. Before the
+    /// fix the reply held only `bench_request_refused` and the reason stayed on stderr.
+    #[test]
+    fn a_refusal_without_a_spelling_carries_the_hosts_reason_in_both_languages() {
+        let pack = CliError::Pack {
+            path: std::path::PathBuf::from("EXAMPLE"),
+            detail: hbs_schema::human_text!("no user pack location", "사용자 팩 자리 없음"),
+        };
+        assert_eq!(
+            super::service::control_reason(&pack),
+            Some(LocalizedText {
+                english: "EXAMPLE: no user pack location".into(),
+                korean: "EXAMPLE: 사용자 팩 자리 없음".into(),
+            })
+        );
+        let host = CliError::MachineHost {
+            detail: hbs_schema::human_text!("EXAMPLE host", "EXAMPLE 호스트"),
+            control: None,
+        };
+        assert_eq!(
+            super::service::control_reason(&host),
+            Some(LocalizedText {
+                english: "EXAMPLE host".into(),
+                korean: "EXAMPLE 호스트".into(),
+            })
+        );
+        let spelled = CliError::BenchRequest(
+            hbs_wire::control::ErrorKind::InvalidRequest,
+            Some("stale_session".into()),
+        );
+        assert_eq!(super::service::control_reason(&spelled), None);
+        let refused = super::error(hbs_schema::human_text!("EXAMPLE", "예시"));
+        assert_eq!(
+            super::service::control_reason(&refused),
+            Some(LocalizedText {
+                english: "EXAMPLE".into(),
+                korean: "예시".into(),
+            })
+        );
+    }
+}

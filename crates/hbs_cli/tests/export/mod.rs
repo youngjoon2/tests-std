@@ -172,12 +172,12 @@ fn a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete() {
     )
     .unwrap();
     let whole = include_str!("../../../../fixtures/s1/runs/no_verdict.run.jsonl");
-    let without_tail = whole
-        .strip_suffix("{\"k\":\"tail\",\"n\":12,\"source\":\"simulated\"}\n")
-        .unwrap();
+    // Every line but the tail, then the first 23 bytes of the tail as it was being written.
+    let tail = whole.lines().last().unwrap();
+    let without_tail = whole.strip_suffix(&format!("{tail}\n")).unwrap();
     fs::write(
         folder.join("run.jsonl"),
-        format!("{without_tail}{{\"k\":\"tail\",\"n\":12,\"sou"),
+        format!("{without_tail}{}", &tail[..23]),
     )
     .unwrap();
     let record = Path::new("torn").join("run.jsonl");

@@ -38,6 +38,22 @@ fn pick<'a>(lang: Option<&str>, english: &'a str, korean: &'a str) -> &'a str {
     if lang == Some("ko") { korean } else { english }
 }
 
+/// The one refusal line of the record of the one run in `out`.
+fn refusal(out: &Path) -> hbs_record::Refused {
+    let folder = support::run_folder(out);
+    let record = hbs_run_store::read_run(&folder).unwrap();
+    let mut refused = record
+        .events
+        .into_iter()
+        .filter_map(|event| match event.body {
+            hbs_record::EventBody::Refused(refused) => Some(refused),
+            _ => None,
+        });
+    let one = refused.next().unwrap();
+    assert!(refused.next().is_none());
+    one
+}
+
 /// An install with the real simulator and the scenario project beside it.
 fn layout(case: &Path) -> (PathBuf, PathBuf) {
     let exe = support::install(&case.join("설치"), Simulator::Real);
@@ -219,8 +235,8 @@ fn a_statically_refused_run_names_the_static_check_with_one_diagnostic() {
             )),
             "{lang:?}: {lines:?}"
         );
-        let record = fs::read_to_string(support::run_folder(&out).join("run.jsonl")).unwrap();
-        assert!(record.contains(r#""stage":"static_check""#), "{record}");
+        let refused = refusal(&out);
+        assert_eq!(refused.stage, hbs_record::RefusalStage::StaticCheck);
     }
 }
 
@@ -258,11 +274,14 @@ fn a_required_verification_is_refused_with_the_fact_in_the_chosen_language() {
             !said.contains("3단계") && !said.contains("stage 3"),
             "{said}"
         );
-        let record = fs::read_to_string(support::run_folder(&out).join("run.jsonl")).unwrap();
-        assert!(
-            record.contains(r#""subject":"--require verified""#) && !record.contains("3단계"),
-            "{record}"
-        );
+        let refused = refusal(&out);
+        assert_eq!(refused.stage, hbs_record::RefusalStage::Preflight);
+        let subjects: Vec<_> = refused
+            .preflight
+            .iter()
+            .map(|r| r.subject.as_str())
+            .collect();
+        assert_eq!(subjects, ["--require verified"]);
     }
 }
 

@@ -210,7 +210,12 @@ impl MachineLocks {
                 Err(original) => {
                     return match owned.release() {
                         Ok(()) => Err(original),
-                        Err(cleanup) => Err(error(format!("{original:?}; 잠금 정리: {cleanup:?}"))),
+                        Err(cleanup) => Err(error(hbs_schema::human_text!(
+                            |lang| "{}; lock cleanup: {}",
+                            "{}; 잠금 정리: {}",
+                            crate::text::bench_error_in(lang, &original),
+                            crate::text::bench_error_in(lang, &cleanup)
+                        ))),
                     };
                 }
             }
@@ -227,7 +232,14 @@ impl MachineLocks {
         if failures.is_empty() {
             Ok(())
         } else {
-            Err(error(format!("잠금 해제: {failures:?}")))
+            let failures: Vec<CliError> = failures.into_iter().map(lock_error).collect();
+            Err(error(hbs_schema::language::LocalizedText::render(|lang| {
+                let each: Vec<String> = failures
+                    .iter()
+                    .map(|failure| crate::text::bench_error_in(lang, failure))
+                    .collect();
+                hbs_schema::human_format!(lang, "unlock: {}", "잠금 해제: {}", each.join(" · "))
+            })))
         }
     }
 }

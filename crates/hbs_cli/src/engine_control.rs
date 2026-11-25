@@ -79,6 +79,23 @@ fn notify<T: Body>(
         .map_err(|error| failure(error.to_string()))
 }
 
+/// The answer to a bench run start (FR-FNB-14): without an open bench the refusal is
+/// `invalid_request / no_open_bench` and nothing is dispatched; a refusal of the service keeps
+/// its own kind (`io` for a closed work channel, `busy` for a request in progress) without that
+/// detail.
+fn start_refusal(
+    connected: bool,
+    dispatch: impl FnOnce() -> Result<(), c::ErrorKind>,
+) -> Result<(), (c::ErrorKind, Option<String>)> {
+    if !connected {
+        return Err((
+            c::ErrorKind::InvalidRequest,
+            Some("no_open_bench".to_owned()),
+        ));
+    }
+    dispatch().map_err(|kind| (kind, None))
+}
+
 fn reject(
     server: &Server,
     id: &Id,
@@ -694,24 +711,13 @@ fn serve(
                                         let target = start.target.clone();
                                         let session = start.bench_session;
                                         match request(start) {
-                                            Ok(request) if session.is_some() => {
-                                                // Each refusal of the start names its own cause
-                                                // (FR-FNB-14): no open bench, no session in the
-                                                // body, or the service's own kind (a closed work
-                                                // channel, a request already in progress).
-                                                match bench
-                                                    .as_ref()
-                                                    .filter(|service| service.connected())
-                                                    .ok_or((
-                                                        c::ErrorKind::InvalidRequest,
-                                                        Some("no_open_bench".to_owned()),
-                                                    ))
-                                                    .and_then(|service| {
-                                                        let session = session.ok_or((
-                                                            c::ErrorKind::InvalidRequest,
-                                                            Some("invalid_body".to_owned()),
-                                                        ))?;
+                                            Ok(request) if let Some(session) = session => {
+                                                let service = bench.as_ref();
+                                                match start_refusal(
+                                                    service.is_some_and(Service::connected),
+                                                    || {
                                                         service
+                                                            .ok_or(c::ErrorKind::InvalidRequest)?
                                                             .dispatch(
                                                                 id,
                                                                 Command::Start {
@@ -720,8 +726,8 @@ fn serve(
                                                                     bridge: bridge.clone(),
                                                                 },
                                                             )
-                                                            .map_err(|kind| (kind, None))
-                                                    }) {
+                                                    },
+                                                ) {
                                                     Ok(()) => {
                                                         active = Some(Active {
                                                             target: c::Target::Bench,
@@ -768,7 +774,7 @@ fn serve(
                                                         &server,
                                                         id,
                                                         c::ErrorKind::Io,
-                                                        Some(format!("{error:?}")),
+                                                        Some(crate::text::bench_error(&error)),
                                                     )),
                                                 }
                                             }
@@ -1090,5 +1096,33 @@ fn serve(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod start_refusals {
+    use super::*;
+
+    /// FR-FNB-14: a bench start the service refuses keeps the service's kind and no
+    /// `no_open_bench` detail; only a start without an open bench says `no_open_bench` and
+    /// dispatches nothing. Before the fix every refusal carried `no_open_bench`.
+    #[test]
+    fn each_refusal_of_a_bench_start_names_its_own_cause() {
+        let mut dispatched = false;
+        assert_eq!(
+            start_refusal(false, || {
+                dispatched = true;
+                Ok(())
+            }),
+            Err((
+                c::ErrorKind::InvalidRequest,
+                Some("no_open_bench".to_owned())
+            ))
+        );
+        assert!(!dispatched);
+        for kind in [c::ErrorKind::Busy, c::ErrorKind::Io] {
+            assert_eq!(start_refusal(true, || Err(kind)), Err((kind, None)));
+        }
+        assert_eq!(start_refusal(true, || Ok(())), Ok(()));
     }
 }
