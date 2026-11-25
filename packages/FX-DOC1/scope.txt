@@ -1,5 +1,5 @@
 # FX-DOC1: documents, first pass: the manual, design decisions, ADRs (FR judgment 96-99)
-base PENDING
+base db916bb9b4146a24212849dfa4beeb3cc97ac568
 path docs/manual/**
 path docs/spec/ux.md
 path docs/spec/requirements.md
