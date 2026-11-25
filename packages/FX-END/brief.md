@@ -48,8 +48,8 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
    - 종료 2다.
    - 판 1 기록과 FX-STOP·FX-ENG4 기준 기록을 지금처럼 접는 시험이 남는다.
 3. **`let`의 걷기 시험.** 시뮬레이션에서 `host_only` 코드 명령으로 `let s = call …`과 `let w = $s`를 돌린다. 기록의 `let` 줄(원천 `command`와 `from`)을 엔진 시험으로 본다. FX-SIMCMD가 병합되었으면 그 꾸러미의 `fx_simcmd::a_host_only_code_command_runs_to_its_verdict_and_record`의 둘째 테스트에 같은 단정을 더한다(`packages/FX-SIMCMD/report.md`의 남은 것 2).
-5. **낡은 문장(FX-SIMCMD 요청 1).** `hbs_engine.md` 「시뮬레이션 세션의 `host_only` 코드 명령」의 호스트 항목("범위 밖이라 아직 없다 … `code-host-unavailable`")을 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절을 가리키게 고친다. `fixtures/README.md`에 `s8/multi_profile`과 `s9/sim_command` 행을 더한다.
-4. **고정 어휘(6c·6e).** 명령줄은 끝 상태와 사전 점검 거부를 ux 3절의 고정 어휘로 보이고, 철자를 함께 적는다.
+4. **낡은 문장(FX-SIMCMD 요청 1).** `hbs_engine.md` 「시뮬레이션 세션의 `host_only` 코드 명령」의 호스트 항목("범위 밖이라 아직 없다 … `code-host-unavailable`")을 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절을 가리키게 고친다. `fixtures/README.md`에 `s8/multi_profile`과 `s9/sim_command` 행을 더한다.
+5. **고정 어휘(6c·6e).** 명령줄은 끝 상태와 사전 점검 거부를 ux 3절의 고정 어휘로 보이고, 철자를 함께 적는다.
 6. **벤치 사건 증거의 이른 쪽.** 벤치에서 지연 없는 창의 항목 증거의 이른 쪽은 엔진이 동작을 보낸 순간이다(FX-ENG2의 `counted_from_send`). 보낸 뒤에 받은 항목만 그 창의 증거다. 보내기 전에 받은 항목은 지금처럼 다룬다. `hbs_engine.md` 16.4를 고치고, FX-BENCH의 `fx_bench::an_event_that_decides_the_window_ends_it_on_a_bench` 기대(판정 불가)를 통과로 바꾼다.
 
 ## 범위
@@ -57,6 +57,7 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
 - 범위 파일의 경로다.
 - 같은 때 FX-SIMCMD가 `hbs_cli`의 시뮬레이션 세션(`run.rs`, `session.rs`, `engine_control.rs`)을 고칠 수 있다.
 - 같은 때 FX-GEN2가 `hbs_cli`의 적재와 선택, `hbs_record`의 머리를 고칠 수 있다.
+- 이 꾸러미는 FX-SIMCMD와 FX-BENCH가 병합된 main에서 시작한다.
 - 이 꾸러미는 엔진의 끝 경로, 기록 줄과 접기, 전송, `hbs_cli/src/output.rs`·`text.rs`의 끝 낱말만 고친다.
 - 화면 표시는 FX-UI2e가 한다. 기록 API는 넓히기만 한다.
 - 새 명령줄 시험은 `crates/hbs_cli/tests/fx_end/`에 두고, `mod fx_end;` 줄을 `tests/hbs_cli.rs`의 `mod fx_eng4;` 줄 바로 뒤에 둔다.
