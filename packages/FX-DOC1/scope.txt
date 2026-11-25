@@ -1,0 +1,18 @@
+# FX-DOC1: documents, first pass: the manual, design decisions, ADRs (FR judgment 96-99)
+base PENDING
+path docs/manual/**
+path docs/spec/ux.md
+path docs/spec/requirements.md
+path docs/spec/glossary.md
+path docs/spec/scenario-and-export.md
+path docs/architecture/quality-rules.md
+protected docs/design/04-packs.md
+protected docs/design/06-script-format.md
+protected docs/design/10-ui.md
+protected docs/design/16-stages-3-to-7.md
+protected docs/design/README.md
+protected docs/adr/0039-full-review-owner-bundles.md
+protected docs/adr/0040-multi-profile-genericity.md
+protected docs/adr/0041-host-only-code-commands-in-simulation.md
+protected docs/adr/README.md
+crate hbstudio
