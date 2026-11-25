@@ -1,5 +1,5 @@
 # FX-CONF: the conformance peer's Modbus TCP and registers, integer register fields (judgment 99, FX-FMT requests 1-3)
-base PENDING
+base 3e3a75c75d5d1540dea9d736bfe91ea0f725c975
 path crates/hbs_link/**
 path crates/hbs_bench/**
 path crates/hbs_plan/src/**
