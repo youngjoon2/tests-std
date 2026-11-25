@@ -222,9 +222,11 @@ fn expression(text: &str) -> Result<ValueExpr, ()> {
 /// Why a typed value is outside what the form allows (judgment 96 D-14, `ux.md` 5): the
 /// declared range narrowed by the DUT limit the field is bound to. The words are those the
 /// structural editor refuses the same value with (`AuthorIssue`): above the limit's maximum,
-/// outside the declared range, and a quantity below zero against a limit (the planner's
-/// `limit-negative`). A value below the limit's minimum is allowed, as the planner allows it.
-/// Two values that cannot be compared are left to the analysis.
+/// outside the declared range, and a quantity below zero against a limit whose minimum is not
+/// written below zero (the planner's `limit-negative`, judgment D-25: the planner and the guard
+/// take a value below zero only when the limit's `min` is below zero; package FX-GEN-W2). A
+/// value below the limit's minimum is allowed, as the planner allows it. Two values that cannot
+/// be compared are left to the analysis.
 fn out_of_range(value: &Value, range: Option<&RangeNote>) -> Option<hbs_ui::UiPhrase> {
     let range = range?;
     if let Some((low, high)) = &range.declared
@@ -243,7 +245,11 @@ fn out_of_range(value: &Value, range: Option<&RangeNote>) -> Option<hbs_ui::UiPh
                 "값이 DUT 한계를 넘음",
             ));
         }
-        if got.value.mantissa() < 0 {
+        let takes_negative = limit
+            .min
+            .as_ref()
+            .is_some_and(|min| min.value.mantissa() < 0);
+        if got.value.mantissa() < 0 && !takes_negative {
             return Some(hbs_ui::UiPhrase::new(
                 "Invalid declaration or argument",
                 "선언 또는 인자가 올바르지 않음",

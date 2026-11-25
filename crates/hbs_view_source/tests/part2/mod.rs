@@ -22,6 +22,7 @@ mod caret;
 mod carried;
 mod completion;
 mod decorations;
+mod fx_gen_w2;
 mod fx_ui1b;
 mod given;
 mod outline;

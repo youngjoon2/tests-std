@@ -118,7 +118,13 @@ fn loading_builds_the_vendor_index_and_retains_exact_descriptor_schema_and_prove
         1
     );
     assert!(plan.into_runnable().is_ok());
-    let form = hbs_plan::form(&input, 0, document.lines()[2].id).unwrap();
+    let form = hbs_plan::form(
+        &input,
+        hbs_plan::ProcedureLayers::default(),
+        0,
+        document.lines()[2].id,
+    )
+    .unwrap();
     assert!(
         matches!(form, hbs_plan::FormAnswer::Resolved(form) if form.vendor_specific && form.vendor_sources == [(type_name("acme.relay8"), type_name("acme.relay8"))])
     );

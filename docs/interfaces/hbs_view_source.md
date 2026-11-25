@@ -378,7 +378,7 @@ impl OutlineView {
 
 **표시와 메뉴의 행.**
 
-- `finding_mark(finding)`: 진단의 범위, 심각도의 모양과 낱말, 진단의 메시지 그대로(줄바꿈이 들 수 있다. 키트가 줄마다 보인다), `has_fix = offers_fix(finding)`.
+- `finding_mark(finding)`: 진단의 범위, 심각도의 모양과 낱말, 진단의 메시지 그대로(줄바꿈이 들 수 있다. 키트가 줄마다 보인다), `has_fix = offers_fix(finding)`. 진단의 데이터가 그 발견을 찾은 DUT 프로필을 이름 지으면(`DiagnosticData::Profile`) 메시지 뒤에 그 프로필을 이름 짓는 줄 하나가 더 있다: `DUT 프로필 {이름}` / `DUT profile {name}`(꾸러미 FX-GEN-W2, FX-DOC1 요청 6b. 시험: `tests/part2/fx_gen_w2.rs`).
 - `offers_fix(finding)`: `FixState::Fix(_)`와 `FixState::Refused(_)`에 참이다. 거절된 수정도 위젯이 `QuickFixRequested`를 내게 해서 뷰가 그 거절을 알림으로 보인다(5.3의 10, ER-4). `NoFix`와 `NoFixFunction`에는 거짓이다: 위젯이 `Rejected(NoFixUnderCaret)`로 거절한다(`hbs_ui.md` 28.7).
 - `completion_menu_item(item)`: 이름표는 `label`, 둘째 글은 없다(계약 25의 후보에 그 글이 없다), 도움말은 `help`이고 없으면 `HELP_NOT_GIVEN`(`제공 안 됨`, `ux.md` 4.8), 메모는 `item_note(&item.pack)`이다.
 - `item_note(pack)`: `NoPack`은 없음, `Pack(팩, 상태)`는 상태가 `Product`면 없음(확인된 제품 팩은 허용이 필요 없고 `ux.md` 3절이 완성 항목에 낱말을 붙이지 않는다, 계약 변경 S3-CS), 그 밖에 상태에 낱말이 있으면 `{팩}: {낱말}`(9.9), `NotNamed`는 `ITEM_PACK_UNKNOWN`(`팩: 알 수 없음`). 팩을 모르는 항목을 허용된 것으로 보이지 않는다(`hbs_workspace.md` 27.33의 5, 결정 27절의 4).

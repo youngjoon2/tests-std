@@ -166,17 +166,28 @@ pub fn offers_fix(finding: &Finding) -> bool {
 
 /// The mark of `finding` (`hbs_view_source.md` 9.3): over the diagnostic's range, in the style
 /// and with the word of its severity ([`mark_style`], [`severity_label_in`]), with the
-/// diagnostic's message as written (it may hold line breaks), and [`offers_fix`].
+/// diagnostic's message as written (it may hold line breaks), and [`offers_fix`]. A finding
+/// whose data names the DUT profile it was found against (`DiagnosticData::Profile`) has one
+/// more line after its message that names it (FX-DOC1 request 6b, package FX-GEN-W2).
 pub fn finding_mark_in(lang: hbs_ui::UiLanguage, finding: &Finding) -> Mark {
     let diagnostic = &finding.diagnostic;
+    let mut message = diagnostic
+        .message_in(super::model_language(lang))
+        .to_owned();
+    if let hbs_schema::DiagnosticData::Profile { profile, .. } = &diagnostic.data {
+        let profile = profile.as_str();
+        message.push('\n');
+        message.push_str(&hbs_ui::ui_format!(
+            lang,
+            "DUT profile {profile}",
+            "DUT 프로필 {profile}"
+        ));
+    }
     Mark {
         range: diagnostic.range.start..diagnostic.range.end,
         style: mark_style(diagnostic.severity),
         label: severity_label_in(lang, diagnostic.severity).into(),
-        message: diagnostic
-            .message_in(super::model_language(lang))
-            .to_owned()
-            .into(),
+        message: message.into(),
         has_fix: offers_fix(finding),
     }
 }

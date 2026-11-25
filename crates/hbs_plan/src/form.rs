@@ -16,7 +16,7 @@ use hbs_text::LineId;
 
 use crate::action::written_arguments;
 use crate::bind::{Binder, Ctx, Roles};
-use crate::input::PlanInput;
+use crate::input::{PlanInput, ProcedureLayers};
 use crate::node::CallOrigin;
 
 /// What [`form`] answers for one line.
@@ -146,10 +146,17 @@ pub enum FormError {
 }
 
 /// The form of line `line` of file `file` of `input`, as the binding resolves that line in
-/// that file (description document 18.3).
+/// that file (description document 18.3), with the procedure files of the farther layers of
+/// the input's profiles (`layers`, judgment D-22; package FX-GEN-W2): a `call dut.<name>` whose
+/// group a farther layer gives resolves as the plan resolves it.
 ///
 /// Written values remain text, including values the static checker refuses.
-pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError> {
+pub fn form(
+    input: &PlanInput<'_>,
+    layers: ProcedureLayers<'_>,
+    file: usize,
+    line: LineId,
+) -> Result<FormAnswer, FormError> {
     let source = input
         .files
         .get(file)
@@ -164,7 +171,7 @@ pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnsw
         .map(u32::try_from)
         .collect::<Result<_, _>>()
         .map_err(|_| FormError::FileUnknown { file })?;
-    let mut binder = Binder::new(input, &map, 0);
+    let mut binder = Binder::with_layers(input, layers, &map, 0);
     binder.role_file = file;
     binder.bind_roles();
     let (primary, args) = match &node.kind {

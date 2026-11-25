@@ -72,6 +72,10 @@ pub struct ProblemRecord {
     pub range: ByteRange,
     pub revision: Revision,
     pub freshness: Freshness,
+    /// The DUT profile the finding was found against, as its data names it
+    /// (`DiagnosticData::Profile`: the run's or one a `duts` line lists); `None` for a finding
+    /// whose data names none (FX-DOC1 request 6b, package FX-GEN-W2).
+    pub profile: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

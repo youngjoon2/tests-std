@@ -13,6 +13,19 @@ fn send(h: &mut AppHarness, p: &Entity<ConversationPanel>, e: Chat) {
     p.update(&mut h.cx, |_, cx| cx.emit(e));
     h.settle();
 }
+/// Activates the tab of the document `id` and focuses its view, so that a key reaches the
+/// shell's key context through that view (FX-BRK request 3, package FX-GEN-W2): which of two
+/// documents opened at once ends active depends on the order the background work ends in, and
+/// a key pressed into a view whose tab is not shown reaches nothing.
+fn show(h: &mut AppHarness, id: hbs_workspace::DocumentId) {
+    let tab = h.read(|a, _| a.tab_of(id)).unwrap();
+    let shell = crate::scenario::shell(h);
+    h.main_window()
+        .update(|w, cx| shell.update(cx, |s, cx| s.activate_tab(&tab, w, cx)))
+        .unwrap();
+    h.settle();
+    crate::scenario::focus_view(h, id);
+}
 #[gpui::test]
 async fn a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation(
     cx: &mut TestAppContext,
@@ -126,6 +139,16 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
             .find(|id| docs.snapshot(*id).is_some_and(|s| s.path.as_ref() == path))
             .unwrap()
     });
+    // The profile's tab active, as the two opens above leave it when the background work ends in
+    // the other order (FX-BRK request 3): the keys below reach the shell through `show`.
+    let profile_id = h.cx.read(|cx| {
+        let docs = docs.read(cx);
+        docs.ids()
+            .into_iter()
+            .find(|id| docs.snapshot(*id).is_some_and(|s| s.path.as_ref() == dut))
+            .unwrap()
+    });
+    show(&mut h, profile_id);
     assert!(!hbs_testkit::peer::journal_path(&agent).exists());
     send(&mut h, &panel, Chat::Choose(selected));
     let (ticket, preview) = model.read_with(&h.cx, |m, _| match &m.conversation().phase {
@@ -325,13 +348,13 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
         PROPOSED
     );
     h.settle();
-    crate::scenario::focus_view(&mut h, id);
+    show(&mut h, id);
     crate::scenario::press(&mut h, "f4");
     h.settle();
     crate::scenario::press(&mut h, "escape");
     h.settle();
     assert!(h.read(|a, _| a.run_settings().is_none()));
-    crate::scenario::focus_view(&mut h, id);
+    show(&mut h, id);
     crate::scenario::press(&mut h, "f4");
     h.settle();
     let dialog = h.read(|a, _| a.run_settings().unwrap());

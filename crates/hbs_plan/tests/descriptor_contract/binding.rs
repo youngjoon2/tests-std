@@ -89,7 +89,13 @@ fn selected_vendor_binds_once_with_a_hint_form_sources_and_no_simulated_substitu
     assert!(
         matches!(&invoke.kind, PlanNodeKind::Invoke(value) if value.vendor == Some(name("alpha")) && value.args == [(name("level"), PlanValue::Literal(Value::Int(2)))])
     );
-    let FormAnswer::Resolved(form) = form(&input, 0, doc.lines()[2].id).unwrap() else {
+    let FormAnswer::Resolved(form) = form(
+        &input,
+        hbs_plan::ProcedureLayers::default(),
+        0,
+        doc.lines()[2].id,
+    )
+    .unwrap() else {
         panic!("vendor form unresolved")
     };
     assert!(form.vendor_specific);
@@ -194,6 +200,7 @@ fn completion_uses_the_same_vendor_index_for_members_and_arguments() {
                 profile: &profile,
                 procedures: None,
             }),
+            layers: ProcedureLayers::default(),
         });
         assert!(
             found.candidates.iter().any(|entry| entry.label == expected),

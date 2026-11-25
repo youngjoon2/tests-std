@@ -19,9 +19,14 @@
 //!   with the reason (package S2-RF-G, `hbs_workspace.md` 27.42 item 2).
 //! - `multi_profile`: the regression project of the generality review held to what `hbs check`
 //!   says of it (package FX-GEN-W, `hbs_workspace.md` 27.40.1).
+//! - `fx_gen_w2`: the input put together by the command line's function over the same project: the
+//!   saved run inputs, the completion and the form of the farther layers, the chain's findings
+//!   on a profile document, a listed profile's reason in both languages, the structural editor
+//!   (package FX-GEN-W2).
 
 mod beside;
 mod complete;
+mod fx_gen_w2;
 mod layers;
 mod multi_profile;
 mod packs;

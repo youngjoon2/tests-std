@@ -22,7 +22,12 @@ fn answer(text: &str, line: usize) -> FormAnswer {
         }),
         listed: &[],
     };
-    match form(&input, 0, document.lines()[line - 1].id) {
+    match form(
+        &input,
+        hbs_plan::ProcedureLayers::default(),
+        0,
+        document.lines()[line - 1].id,
+    ) {
         Ok(answer) => answer,
         Err(error) => panic!("{error:?}"),
     }
@@ -102,24 +107,34 @@ fn forms_follow_the_selected_document_and_reject_unknown_lines_and_files() {
     };
     let line = other.lines()[2].id;
     assert!(
-        matches!(form(&input, 1, line), Ok(FormAnswer::Resolved(Form { command: FormCommand::Action { role, .. }, .. })) if role == name("ign"))
+        matches!(form(&input, hbs_plan::ProcedureLayers::default(), 1, line), Ok(FormAnswer::Resolved(Form { command: FormCommand::Action { role, .. }, .. })) if role == name("ign"))
     );
     assert_eq!(
-        form(&input, 8, line),
+        form(&input, hbs_plan::ProcedureLayers::default(), 8, line),
         Err(FormError::FileUnknown { file: 8 })
     );
     let unknown = document_lf("a\nb\nc\nd\ne\n").lines()[4].id;
     assert_eq!(
-        form(&input, 1, unknown),
+        form(&input, hbs_plan::ProcedureLayers::default(), 1, unknown),
         Err(FormError::LineUnknown { line: unknown })
     );
     assert_eq!(
-        form(&input, 0, root.lines()[0].id),
+        form(
+            &input,
+            hbs_plan::ProcedureLayers::default(),
+            0,
+            root.lines()[0].id
+        ),
         Ok(FormAnswer::NotACommand)
     );
     // FX-AUTH (FR-UXA-54): a `test` line has the form of its title.
     assert!(matches!(
-        form(&input, 0, root.lines()[1].id),
+        form(
+            &input,
+            hbs_plan::ProcedureLayers::default(),
+            0,
+            root.lines()[1].id
+        ),
         Ok(FormAnswer::Resolved(Form {
             command: FormCommand::Keyword {
                 keyword: hbs_script::Keyword::Test
@@ -153,6 +168,7 @@ fn forms_follow_the_selected_document_and_reject_unknown_lines_and_files() {
                 files: &broken_files,
                 ..input
             },
+            ProcedureLayers::default(),
             0,
             line
         ),
@@ -259,7 +275,15 @@ fn imported_and_pack_group_forms_keep_their_declaration_origin_and_units() {
         }),
         listed: &[],
     };
-    let value = resolved(form(&input, 0, root.lines()[7].id).expect("imported group"));
+    let value = resolved(
+        form(
+            &input,
+            hbs_plan::ProcedureLayers::default(),
+            0,
+            root.lines()[7].id,
+        )
+        .expect("imported group"),
+    );
     assert!(matches!(
         value.command,
         FormCommand::Call {
@@ -281,7 +305,15 @@ fn imported_and_pack_group_forms_keep_their_declaration_origin_and_units() {
             2, 0
         )))
     );
-    let group = resolved(form(&input, 1, power.lines()[5].id).expect("group body"));
+    let group = resolved(
+        form(
+            &input,
+            hbs_plan::ProcedureLayers::default(),
+            1,
+            power.lines()[5].id,
+        )
+        .expect("group body"),
+    );
     assert!(
         group
             .fields
@@ -315,7 +347,15 @@ fn imported_and_pack_group_forms_keep_their_declaration_origin_and_units() {
         }),
         listed: &[],
     };
-    let value = resolved(form(&input, 0, fan.lines()[12].id).expect("pack group"));
+    let value = resolved(
+        form(
+            &input,
+            hbs_plan::ProcedureLayers::default(),
+            0,
+            fan.lines()[12].id,
+        )
+        .expect("pack group"),
+    );
     assert_eq!(
         value.command,
         FormCommand::Call {
@@ -354,6 +394,7 @@ fn imported_and_pack_group_forms_keep_their_declaration_origin_and_units() {
                 pack_groups: &[],
                 ..input
             },
+            ProcedureLayers::default(),
             0,
             fan_limit.lines()[4].id,
         )
@@ -404,7 +445,15 @@ fn primary_and_child_arguments_are_kept_once_and_noncommands_have_no_form() {
         }),
         listed: &[],
     };
-    let value = resolved(form(&input, 0, doc.lines()[4].id).expect("form"));
+    let value = resolved(
+        form(
+            &input,
+            hbs_plan::ProcedureLayers::default(),
+            0,
+            doc.lines()[4].id,
+        )
+        .expect("form"),
+    );
     assert_eq!(
         value.fields[0]
             .written
@@ -436,7 +485,12 @@ fn primary_and_child_arguments_are_kept_once_and_noncommands_have_no_form() {
     );
     for line in [1, 2, 3, 6, 7] {
         assert_eq!(
-            form(&input, 0, doc.lines()[line - 1].id),
+            form(
+                &input,
+                hbs_plan::ProcedureLayers::default(),
+                0,
+                doc.lines()[line - 1].id
+            ),
             Ok(FormAnswer::NotACommand)
         );
     }
@@ -445,7 +499,15 @@ fn primary_and_child_arguments_are_kept_once_and_noncommands_have_no_form() {
         (4, hbs_script::Keyword::Test, "T"),
         (8, hbs_script::Keyword::Wait, "1 ms"),
     ] {
-        let value = resolved(form(&input, 0, doc.lines()[line - 1].id).expect("form"));
+        let value = resolved(
+            form(
+                &input,
+                hbs_plan::ProcedureLayers::default(),
+                0,
+                doc.lines()[line - 1].id,
+            )
+            .expect("form"),
+        );
         assert_eq!(value.command, FormCommand::Keyword { keyword });
         assert_eq!(
             value.fields[0]

@@ -144,7 +144,8 @@ pub fn listed_profiles(script: &Script) -> Vec<Name>;                           
 // 완성 (complete.rs)
 pub const COMPLETION_ITEMS_MAX: usize = 200;
 pub struct CompletionInput<'a> { pub files: &'a [SourceFile<'a>], pub file: usize, pub offset: usize,
-    pub pack_groups: &'a [(CommandId, usize)], pub registry: &'a Registry, pub dut: Option<DutInput<'a>> }   // Clone, Copy, Debug
+    pub pack_groups: &'a [(CommandId, usize)], pub registry: &'a Registry, pub dut: Option<DutInput<'a>>,
+    pub layers: ProcedureLayers<'a> }   // Clone, Copy, Debug. `layers`는 꾸러미 FX-GEN-W2(8절의 FX-GEN-W2 하위 절)
 #[non_exhaustive] pub enum CandidateKind { Keyword, Role, Member, Argument, Unit, Word, DutValue, Group, Type,
     Reference }                                                                  // + Copy
 pub struct Candidate { pub label: String, pub kind: CandidateKind, pub patches: Vec<Patch>, pub help: Option<String> }
@@ -398,7 +399,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 24. **정적 검사로 넘긴 것.** 1단계 시험과 하류의 시험이 박아 둔 답을 바꾸는 판단(`needs-hold`, `order-on-word`, `effective_period`)과 그 밖의 정적 검사(4.13절)는 S2-N9b가 냈다(13.5절). 바뀐 하류의 시험은 13.5절에 있다. `stimulus_unconfirmed` 깃발(3.6절)은 노드의 일부라서 S2-N9a가 세우고, 그 경고는 S2-N9b가 낸다.
 25. **선택(판단 D-20의 선택 몫, 꾸러미 FX-GEN2).** `build_run_selected(입력들, 층들, 선택)`과 `build_selected`는 실행의 선택(`Selection`, `--test`·`--tag`)을 받는다. 선택이 고르는 규칙은 `selected_tests`의 것 하나다(제목이나 `id`, 태그). 선택이 뺀 테스트는 이 실행에 적용되지 않는다: 그 테스트의 줄이 부르는 역할은 실행이 묶은 것으로 세지 않아, 실행의 프로필이 선언하지 않은 역할을 그런 테스트만 쓰면 `uses` 줄의 `role-undeclared`가 서지 않는다(건너뛴 테스트와 같다). 그 테스트는 계획에 그대로 있고(차례와 번호가 같다, 사전 점검의 `selected`가 그 번호를 쓴다) 자기 진단을 위해 묶이며, `skip`은 없다: 고른 것이 아니라서 건너뜀으로도 보이지 않는다. 적용되는 테스트(고른 것 가운데 건너뛰지 않은 것)나 파일 `setup`·`teardown`이 그 역할을 쓰면, 그리고 어느 테스트도 쓰지 않는 역할은 지금처럼 오류다. 빈 선택은 모든 테스트를 고르고 `build_run_with`의 계획과 같다. 시험: `tests/scenarios/binding/fx_gen2`의 `a_role_only_tests_the_selection_leaves_out_use_is_no_error`.
 26. **목록 프로필의 값의 글(FX-DOC1 요청 6b, 꾸러미 FX-GEN2).** 목록 프로필의 값에 대한 진단(`DiagnosticData::Profile`을 지니고 종류의 글을 쓰는 것: `limit-exceeded`, `range-exceeded`, `limit-negative`, `value-type`, `dimension-mismatch` 같은 것)의 글은 그 프로필을 종류의 글 앞에 든다: `DUT profile <이름>: <종류의 글>` / ``DUT 프로필 `<이름>`: <종류의 글>``. 데이터는 그대로다. `dut-value-missing`과 역할의 진단(판단 D-23)은 전부터 자기 글이 프로필을 든다. 시험: `fx_gen2`의 `a_finding_about_a_listed_profiles_value_names_the_profile`.
-27. **목록 프로필의 이유의 두 언어(FX-GEN-W 요청 2, 꾸러미 FX-GEN2).** `assemble`(4.10.1)이 지은 입력에서 읽지 못한 목록 프로필의 `dut-profile-unreadable` 글은 각 언어의 문장에 그 언어의 이유를 든다(`ListedSource::Unreadable`의 두 언어 글). `Listed::NotLoaded { name, reason }`의 `reason`은 영어 이유다. 손으로 지은 `PlanInput`의 `NotLoaded`는 지금처럼 그 글 하나를 두 언어 문장에 든다. `Listed`의 꼴을 바꾸지 않은 까닭: `hbs_workspace`가 `Listed`를 빠짐없이 가르고(`form.rs`) `NotLoaded`를 글 하나로 짓는다. 그 크레이트가 `assemble`로 옮기면(꾸러미 FX-GEN-W2) 두 언어를 받는다. 시험: `fx_gen2`의 `the_reason_of_an_unreadable_listed_profile_is_said_in_each_language`.
+27. **목록 프로필의 이유의 두 언어(FX-GEN-W 요청 2, 꾸러미 FX-GEN2).** `assemble`(4.10.1)이 지은 입력에서 읽지 못한 목록 프로필의 `dut-profile-unreadable` 글은 각 언어의 문장에 그 언어의 이유를 든다(`ListedSource::Unreadable`의 두 언어 글). `Listed::NotLoaded { name, reason }`의 `reason`은 영어 이유다. 손으로 지은 `PlanInput`의 `NotLoaded`는 지금처럼 그 글 하나를 두 언어 문장에 든다. `Listed`의 꼴을 바꾸지 않은 까닭: `hbs_workspace`가 `Listed`를 빠짐없이 가르고(`form.rs`) `NotLoaded`를 글 하나로 짓는다. 꾸러미 FX-GEN-W2가 그 크레이트를 `assemble`로 옮겨 앱의 벤치 층도 두 언어를 준다. `Listed::NotLoaded`의 한 글 꼴은 그대로다: `hbs_knowledge_mcp`(`calculate.rs`)가 글 하나로 짓고, 그 크레이트는 FX-GEN-W2의 범위 밖이다(그 꾸러미 보고의 요청). 시험: `fx_gen2`의 `the_reason_of_an_unreadable_listed_profile_is_said_in_each_language`.
 
 #### 4.10.1 입력 조립 `assemble` (꾸러미 FX-GEN2, FX-GEN-W 요청 1)
 
@@ -428,7 +429,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 - 가장 가까운 층의 절차 파일이 `DutInput::procedures`, 먼 층의 것이 `ProcedureLayers::run`이다. 목록 프로필도 같다(`Listed::Profile`과 `ProcedureLayers::listed`). `Unreadable`은 파일 없는 `Listed::NotLoaded`(영어 이유)와 두 언어의 이유(4.10의 27), `Missing`은 항목이 없다(계획이 `dut-profile-unknown`).
 - `origins`는 `files`의 파일마다 어디서 왔는지를 말한다: 호출자가 경로와 바이트를 다시 놓지 않고 이름 짓게 하려는 것이다(진단의 파일, 기록의 입력).
 - `run`이 없으면 프로필이 없다: 절차 파일도 목록 항목도 없다(OD-70 (a)).
-- 명령줄이 이것을 부른다(`hbs_cli` 적재기). 작업공간이 옮기는 것은 꾸러미 FX-GEN-W2다.
+- 명령줄이 이것을 부른다(`hbs_cli` 적재기). 작업공간도 부른다(꾸러미 FX-GEN-W2, `hbs_workspace.md` 27.40.2): 벤치 층과 레지스트리 층(`run` 없이), 완성, 구조 편집의 넣기 검사, 저장한 실행 입력이 같은 읽기로 지은 입력을 이 함수로 놓는다. 두 쪽에 따로 적은 조립은 없다.
 - 시험: `tests/scenarios/binding/fx_gen2`의 `assemble_places_the_files_of_an_input_as_the_loader_does`(손으로 놓은 입력의 계획과 같다).
 
 ### 4.11 여러 테스트 파일의 실행 (`build_run`, OD-66 (a))
@@ -886,6 +887,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, sel
   - 타입: `let`은 원천 읽기의 필드(쓴 필드, 아니면 기본 필드, 아니면 하나뿐인 필드)나 앞선 `$name`의 타입, 반복 변수는 나열한 값들의 타입을 결합처럼 합친 것(`value::listed`와 `unify`), 매개변수는 선언 타입이다. 맞음은 결합의 `ref-type`과 같은 규칙(`value::fits`)이다. 타입을 여기서 알 수 없는 이름(`call`의 출력을 읽는 `let`, 글로 쓴 값이 아닌 것을 나열한 반복)은 내지 않는다: 결합에서도 어느 타입에도 맞지 않는다(`ref-type`). 조건의 왼쪽의 `$name`은 이 판이 내지 않는다(15절의 100).
 - `call` 뒤의 그룹에서 파일의 그룹과 절차의 `help`는 없다(`None`). 그룹의 `about`을 그 후보의 도움말로 볼지는 정해지지 않았다: 레지스트리의 그룹 명령은 `hbs_catalog::group_command`가 `about`을 `help`로 옮기지만 파일의 그룹에는 그런 선언이 없다. 표의 경우는 `about` 없는 그룹이다(주도 세션에 요청).
 - 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). G 차선은 이 표를 다시 쓰지 않는다.
+- **먼 층의 `dut.` 후보**(꾸러미 FX-GEN-W2, FX-GEN-W 요청 3, 판단 D-22). `CompletionInput::layers`는 `dut`의 프로필의 먼 층 절차 파일이다(`ProcedureLayers::run`, 가까운 층부터. `listed`는 읽지 않는다: 후보는 `dut`이 이름 짓는 한 프로필의 것이다). `call` 뒤의 `dut.<이름>` 후보는 결합이 찾는 그룹이다(4.10의 20): 층마다(`DutInput::procedures`, 그다음 `layers.run`) 그 절차 파일의 그룹과 그 `import`가 들여온 그룹, 이름마다 한 번(가까운 층의 같은 이름이 먼 층의 것을 대신한다). 그 앞에는 가장 가까운 층의 절차 파일 자기 그룹만 냈다. 기본값(먼 층 없음)은 그 앞의 입력이다. 작업공간은 이 입력을 `assemble`(4.10.1)의 `Assembly::with_input`으로 짓는다. 시험: `tests/scenarios/binding/fx_gen_w2`의 `the_dut_candidates_are_those_of_every_layer_nearest_first`.
 
 ## 9. 보장
 
@@ -1205,7 +1207,8 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 ```rust
 // 폼 값 (form.rs, 18.3)
-pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError>;   // 본문
+pub fn form(input: &PlanInput<'_>, layers: ProcedureLayers<'_>, file: usize, line: LineId)
+    -> Result<FormAnswer, FormError>;   // 본문. `layers`는 꾸러미 FX-GEN-W2(18.3)
 pub enum FormAnswer { NotACommand, Unresolved { line: LineId, arguments: Vec<WrittenArgument> }, Resolved(Form) }
 pub struct Form { pub line: LineId, pub command: FormCommand, pub vendor_specific: bool, pub vendor_sources: Vec<(TypeName, TypeName)>,
     pub fields: Vec<FormField>, pub extra: Vec<WrittenArgument> }
@@ -1272,7 +1275,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 
 ### 18.3 폼 값 (`form`)
 
-**입력.** 계획 입력 `input`(`build`가 받는 것 그대로), 그 파일 번호 `file`(`input.files`의 번호), 그 파일의 문서 스냅샷의 줄 `line`. **답.** 줄 하나의 `FormAnswer`.
+**입력.** 계획 입력 `input`(`build`가 받는 것 그대로), 그 입력의 먼 층 절차 파일 `layers`(`ProcedureLayers`, `build_with`가 받는 것 그대로. 꾸러미 FX-GEN-W2, FX-GEN-W 요청 3: `call dut.<이름>`의 그룹이 먼 층에만 있으면 결합처럼 그 그룹으로 푼다. 그 앞에는 `layers`가 없어 그런 줄이 `Unresolved`였다. 시험: `tests/scenarios/binding/fx_gen_w2`의 `the_form_of_a_call_of_a_farther_layers_group_is_that_group`), 그 파일 번호 `file`(`input.files`의 번호), 그 파일의 문서 스냅샷의 줄 `line`. **답.** 줄 하나의 `FormAnswer`.
 
 **규칙.**
 

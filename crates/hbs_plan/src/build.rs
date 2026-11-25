@@ -120,8 +120,11 @@ pub(crate) fn build_run_worded(
         };
         let test_digest = test_source.digest;
         let slot_base = u32::try_from(slots.len()).unwrap_or(u32::MAX);
-        let farther = layers.get(place).copied().unwrap_or_default();
-        let mut binder = Binder::with_layers(input, farther, map, slot_base);
+        // An input without an entry of `layers` has no farther layer.
+        let mut binder = match layers.get(place) {
+            Some(farther) => Binder::with_layers(input, *farther, map, slot_base),
+            None => Binder::new(input, map, slot_base),
+        };
         binder.selection = Some(selection);
         binder.listed_words = words.get(place).copied().unwrap_or_default();
         let mut bound_roles = Vec::new();

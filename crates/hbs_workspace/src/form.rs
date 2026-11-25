@@ -88,6 +88,7 @@ pub struct FormAnswer {
 
 /// Immutable inputs retained by one published analysis. No form lookup reopens files.
 pub(crate) struct FormSources {
+    /// The files of the input the analysis assembled (`hbs_plan::assemble`), in its order.
     files: Vec<FormFile>,
     groups: Vec<(hbs_catalog::CommandId, usize)>,
     profile: Option<(hbs_bench::DutProfile, Option<usize>)>,
@@ -97,6 +98,13 @@ pub(crate) struct FormSources {
     farther: Vec<usize>,
     registry: Arc<hbs_catalog::Registry>,
     units: Arc<hbs_schema::UnitTable>,
+    /// How many of `files` are the document and the closure of its imports (they come first).
+    closure: usize,
+    /// What the bench layer read, when it bound (`None`: the registry layer's input, without a
+    /// profile): with `closure` and `ready`, what puts the input together again around an
+    /// edited document (`check_insertion`, package FX-GEN-W2).
+    bench: Option<Arc<crate::derived::BenchRead>>,
+    ready: crate::RegistryReady,
 }
 
 /// A profile a `duts` line names, as the bench layer gave it to the plan (judgments D-19,
@@ -118,13 +126,46 @@ struct FormFile {
     imports: Vec<(LineId, hbs_plan::ImportTarget)>,
 }
 
+impl FormFile {
+    /// The file as plan input.
+    fn source(&self) -> hbs_plan::SourceFile<'_> {
+        hbs_plan::SourceFile {
+            document: &self.text,
+            script: &self.script,
+            digest: &self.digest,
+            imports: self.imports.clone(),
+        }
+    }
+}
+
 impl FormSources {
+    /// The sources of `assembly`, the input the analysis put together for `document` (its parse
+    /// `script`) from `bench` (`None`: no profile) and `ready`.
     pub(crate) fn capture(
+        assembly: &hbs_plan::Assembly<'_>,
+        bench: Option<Arc<crate::derived::BenchRead>>,
+        ready: &crate::RegistryReady,
+        document: &Arc<hbs_text::TextDocument>,
+        script: &Arc<hbs_script::Script>,
+    ) -> Arc<Self> {
+        let closure = assembly
+            .origins()
+            .iter()
+            .take_while(|origin| matches!(origin, hbs_plan::FileOrigin::Closure(_)))
+            .count();
+        assembly.with_input(|input, layers| {
+            Self::of_input(input, layers, ready, document, script, closure, bench)
+        })
+    }
+
+    fn of_input(
         input: &hbs_plan::PlanInput<'_>,
         layers: hbs_plan::ProcedureLayers<'_>,
         ready: &crate::RegistryReady,
         document: &Arc<hbs_text::TextDocument>,
         script: &Arc<hbs_script::Script>,
+        closure: usize,
+        bench: Option<Arc<crate::derived::BenchRead>>,
     ) -> Arc<Self> {
         let by_script: std::collections::HashMap<_, _> = ready
             .offers()
@@ -184,24 +225,47 @@ impl FormSources {
             farther: layers.run.to_vec(),
             registry: ready.snapshot().registry.clone(),
             units: Arc::new(input.registry.units().clone()),
+            closure,
+            bench,
+            ready: ready.clone(),
         })
     }
 
-    /// The plan input the bench layer bound, with its farther layers' procedure files.
+    /// The input put together again by the analysis's function (`derived::assembled`) around
+    /// the document `root` (an edit of the analysed one: its imports are those the analysis
+    /// read), given to `use_input`; the reach error when the registry's pack groups cannot be
+    /// offered.
+    pub(crate) fn with_assembled<R>(
+        &self,
+        root: (
+            &hbs_text::TextDocument,
+            &hbs_script::Script,
+            &hbs_schema::Digest,
+        ),
+        use_input: impl FnOnce(&hbs_plan::Assembly<'_>) -> R,
+    ) -> Result<R, hbs_plan::ReachError> {
+        let (document, script, digest) = root;
+        let mut closure: Vec<hbs_plan::SourceFile<'_>> = self
+            .files
+            .iter()
+            .take(self.closure)
+            .map(FormFile::source)
+            .collect();
+        if let Some(first) = closure.first_mut() {
+            first.document = document;
+            first.script = script;
+            first.digest = digest;
+        }
+        let assembly = crate::derived::assembled(&closure, self.bench.as_deref(), &self.ready)?;
+        Ok(use_input(&assembly))
+    }
+
+    /// The plan input the analysis bound, with its farther layers' procedure files.
     fn with_plan_input<R>(
         &self,
         f: impl FnOnce(&hbs_plan::PlanInput<'_>, hbs_plan::ProcedureLayers<'_>) -> R,
     ) -> R {
-        let files = self
-            .files
-            .iter()
-            .map(|file| hbs_plan::SourceFile {
-                document: &file.text,
-                script: &file.script,
-                digest: &file.digest,
-                imports: file.imports.clone(),
-            })
-            .collect::<Vec<_>>();
+        let files = self.files.iter().map(FormFile::source).collect::<Vec<_>>();
         let listed = self
             .listed
             .iter()
@@ -253,7 +317,7 @@ impl FormSources {
         key: AnalysisKey,
         line: LineId,
     ) -> FormAnswer {
-        let value = self.with_plan_input(|input, _| hbs_plan::form(input, 0, line));
+        let value = self.with_plan_input(|input, layers| hbs_plan::form(input, layers, 0, line));
         let (help, help_error) = match &value {
             // A keyword line has no declaration to read help from (FX-AUTH, 18.3.1).
             Ok(hbs_plan::FormAnswer::Resolved(hbs_plan::Form {
