@@ -194,9 +194,11 @@ fn an_open_window_is_inconclusive_when_the_run_pauses() {
     assert!(!out.iter().any(|e| matches!(e, Effect::Call { .. })));
 }
 
-/// L4 / decision 31: catches silently regrouping A/B/A or rejecting independent connections.
+/// L4 / decision 31 and D-9: catches silently regrouping A/B/A, accepting A/B/A when B is on
+/// another connection (one start delay of device A cannot run B between its roles,
+/// FR-FNA-27), or rejecting another connection between two different devices.
 #[test]
-fn safe_order_rejects_only_interleaving_on_the_same_connection() {
+fn safe_order_rejects_a_device_split_by_a_role_of_another_device() {
     let order = vec![name("a1"), name("b"), name("a2")];
     let mut bindings = vec![
         SafeOrderBinding {
@@ -221,7 +223,16 @@ fn safe_order_rejects_only_interleaving_on_the_same_connection() {
             && ["a2", "b", "device_a", "device_b", "c1", "safe_order"].iter().all(|word| item.subject.contains(word)))
     );
     bindings[1].connection = "c2".to_owned();
-    assert_eq!(validate_safe_order(&order, &bindings), Ok(()));
+    let error = validate_safe_order(&order, &bindings).unwrap_err();
+    assert!(
+        matches!(error, EngineError::SafeOrderRefused(ref item) if item.kind == "safe_order_interleaved"
+            && ["a2", "a1", "b", "device_a", "device_b", "c1", "c2", "safe_order"].iter().all(|word| item.subject.contains(word))),
+        "{error:?}"
+    );
+    // Another connection between two devices of c1 keeps the written order by start delays.
+    let mut separate = bindings.clone();
+    separate[2].device = "device_c".to_owned();
+    assert_eq!(validate_safe_order(&order, &separate), Ok(()));
     bindings[1].connection = "c1".to_owned();
     assert_eq!(
         validate_safe_order(&[name("a1"), name("a2"), name("b")], &bindings),
@@ -230,11 +241,13 @@ fn safe_order_rejects_only_interleaving_on_the_same_connection() {
 }
 
 /// L4: the hand reference is independently parsed; the validator never generates its cases.
+/// Version 2 (D-9) adds the device a role of another connection splits: the old
+/// same-connection check accepted it (FR-FNA-27).
 #[test]
 fn hand_safe_order_reference_agrees_with_the_public_validator() {
     let reference = include_str!("../../../../fixtures/s3/adapter/safe-order.cases");
     let mut lines = reference.lines();
-    assert_eq!(lines.next(), Some("hbs-safe-order 1"));
+    assert_eq!(lines.next(), Some("hbs-safe-order 2"));
     let mut order = Vec::new();
     let mut bindings = Vec::new();
     let mut count = 0;
@@ -265,7 +278,7 @@ fn hand_safe_order_reference_agrees_with_the_public_validator() {
             _ => panic!("invalid hand case"),
         }
     }
-    assert_eq!(count, 3);
+    assert_eq!(count, 4);
 }
 
 /// C3: interrupt/break use first-Stop cleanup; close/logoff/shutdown use emergency cancellation.

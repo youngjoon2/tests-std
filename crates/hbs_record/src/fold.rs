@@ -4,12 +4,13 @@
 //! and 7). Nothing of a [`RunResult`] is stored in the record: it is always folded again from
 //! the lines.
 
-use hbs_schema::{Digest, Name, ScopeSeg, Source, StepRef, Verdict};
+use hbs_schema::{Digest, Name, Origin, ScopeSeg, Source, StepRef, Verdict};
 
 use crate::event::{
     ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
     LineOutcome, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
+use crate::value::LineValue;
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
 /// iteration inside it one more (a file's setup or teardown counts one, as a test does). A
@@ -32,6 +33,35 @@ pub struct LineResult {
     pub blocked_by: Option<StepRef>,
     pub step: StepRef,
     pub verdict: Verdict,
+    /// What the verdict line holds as its evidence when the line failed, was inconclusive or
+    /// erred: its `value` and `origin` as recorded (the export's failure evidence, export
+    /// version 2, FR-VER-13). `None` for any other verdict and when the line holds neither.
+    /// It changes no verdict: the fold reads no value (section 6.4).
+    pub evidence: Option<Box<LineEvidence>>,
+}
+
+/// The value and the origin a verdict line recorded, as it recorded them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineEvidence {
+    pub value: Option<LineValue>,
+    pub origin: Option<Origin>,
+}
+
+impl LineEvidence {
+    /// The evidence a verdict line keeps in its result: only a fail, an inconclusive or an
+    /// error that holds a value or an origin.
+    pub fn of(event: &crate::VerdictEvent) -> Option<Box<LineEvidence>> {
+        let kept = matches!(
+            event.verdict,
+            Verdict::Fail | Verdict::Inconclusive(_) | Verdict::Error
+        );
+        (kept && (event.value.is_some() || event.origin.is_some())).then(|| {
+            Box::new(LineEvidence {
+                value: event.value.clone(),
+                origin: event.origin,
+            })
+        })
+    }
 }
 
 /// The fold of one scope inside a test: a step, a call or an iteration.
@@ -1060,6 +1090,7 @@ impl Open {
                 .map_or(&event.step, |unrun| &unrun.planned_step)
                 .clone(),
             verdict,
+            evidence: LineEvidence::of(event),
         };
         if let Some(scope) = self.scope_at(place) {
             scope.lines.push(line.clone());

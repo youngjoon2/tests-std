@@ -220,6 +220,9 @@ impl Run {
                         session.revoke(cx, now, RevocationReason::SafetyRequested, &mut out);
                     }
                     self.control.stops = self.control.stops.max(1);
+                    // Nobody is left to resume a pause, and the revocation dropped its limit:
+                    // the cleanup goes on at once (design 7, control EOF; FR-FNA-1).
+                    self.end_pause(cx, &mut out);
                 } else {
                     self.emergency = Some(reason("control_lost", loss.as_str()));
                 }

@@ -250,7 +250,8 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 | 파일 | 판 | 비교 |
 |---|---|---|
-| `safe-order.cases`, `safety-round.cases` | 파일 머리의 1 | 장비 교차 거부와 접속점별 공통 회차, N2/N5b 주입 시각 |
+| `safe-order.cases` | `hbs-safe-order 2` | 장비 교차 거부. 판 2는 다른 접속점의 역할이 한 장비의 두 역할 사이에 낀 경우도 거부한다(FR 판정 96 D-9, FX-ENG1) |
+| `safety-round.cases` | 파일 머리의 1 | 접속점별 공통 회차, N2/N5b 주입 시각 |
 | `plan-validation.cases` | `hbs-adapter-plan-validation 1` | 구조·판·한도·선언 검사 실패 때 옛 판 보존, N5b의 필수 validate_safe_plan 콜백 계약 보완 |
 | `stream-barrier.cases` | `hbs-adapter-stream-barrier 1` | mark의 앞/뒤, credit, 손실 없는 과부하와 로그 손실, N5b의 OutputSender 계약 보완 |
 | `invalid-bodies.lines` | `hbs-adapter-invalid-bodies 1` | 같은 키 두 개의 손 원문을 실제 프로세스에 보내고 거부 뒤 다음 요청 처리 |

@@ -69,6 +69,7 @@ fn from_events(events: &[Event]) -> Copied {
                     panic!("verdict line {} before any test", event.n);
                 };
                 test.2.push(LineResult {
+                    evidence: evidence_of(verdict),
                     blocked_by: None,
                     step: verdict.step.clone(),
                     verdict: verdict.verdict,
@@ -119,4 +120,21 @@ fn checks_count_the_weighted_verdict_lines_of_the_body() {
             );
         }
     }
+}
+
+/// The evidence the result copies from a failed, inconclusive or erring verdict line (export
+/// version 2): its value and origin as written, when it has either.
+fn evidence_of(verdict: &hbs_record::VerdictEvent) -> Option<Box<hbs_record::LineEvidence>> {
+    let failing = matches!(
+        verdict.verdict,
+        hbs_schema::Verdict::Fail
+            | hbs_schema::Verdict::Inconclusive(_)
+            | hbs_schema::Verdict::Error
+    );
+    (failing && (verdict.value.is_some() || verdict.origin.is_some())).then(|| {
+        Box::new(hbs_record::LineEvidence {
+            value: verdict.value.clone(),
+            origin: verdict.origin,
+        })
+    })
 }

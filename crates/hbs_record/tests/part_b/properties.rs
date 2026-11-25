@@ -150,6 +150,7 @@ fn write(
                 let step = line_of(next_line);
                 lines.push(judged(step.clone(), *verdict));
                 let line = LineResult {
+                    evidence: None,
                     blocked_by: None,
                     step,
                     verdict: *verdict,

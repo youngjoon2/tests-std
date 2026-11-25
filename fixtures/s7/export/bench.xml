@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuite name="hbs [bench]" tests="8" failures="1" errors="3" skipped="3">
   <properties>
-    <property name="export_version" value="1"/>
+    <property name="export_version" value="2"/>
     <property name="run" value="example"/>
     <property name="clock" value="engine"/>
+    <property name="dut" value="board_a"/>
+    <property name="dut_digest" value="sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"/>
     <property name="verification.main.base" value="declared"/>
   </properties>
   <testcase classname="samples.hbt" name="A &amp; &quot;B&quot;, C" line="1" checks="1"/>

@@ -767,6 +767,20 @@ pub(crate) fn unconfirmed(safe_done: bool, commanded: Option<bool>) -> EndState 
     }
 }
 
+/// The end state of a channel two parts of whose safing are judged apart: a failure read on
+/// either part stays a failure, and otherwise the less certain part decides (confirmed, then
+/// commanded, then unknown). A release the confirm read does not read is never confirmed by
+/// the read of the position (section 17.14, FR-FNA-7).
+pub(crate) fn weaker(a: EndState, b: EndState) -> EndState {
+    let rank = |state: EndState| match state {
+        EndState::Failed => 0,
+        EndState::Unknown => 1,
+        EndState::Commanded => 2,
+        EndState::Confirmed => 3,
+    };
+    if rank(a) <= rank(b) { a } else { b }
+}
+
 /// The record mode of a polled line in a window.
 pub(crate) fn window_mode(mode: hbs_plan::ObserveMode) -> Mode {
     match mode {

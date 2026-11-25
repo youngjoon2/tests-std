@@ -1,3 +1,3 @@
-export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification
-1,test,bench,false,bench-end.hbt,1,,Check,pass,,1,main.base=declared
-1,run,bench,false,,,,,error,main/1=unknown,,main.base=declared
+export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin
+2,test,bench,false,bench-end.hbt,1,,Check,pass,,1,main.base=declared,example,sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,,,,,
+2,run,bench,false,,,,,error,main/1=unknown,,main.base=declared,example,sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,,,,,

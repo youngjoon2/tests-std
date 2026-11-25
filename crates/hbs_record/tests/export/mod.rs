@@ -287,3 +287,124 @@ fn duplicate_test_ids_fail_both_formats_and_user_characters_follow_each_encoding
         );
     }
 }
+
+fn fail_current() -> (Header, RunResult) {
+    let events = hbs_record::fixtures::events_fail_current();
+    let hbs_record::EventBody::Header(header) = &events[0].body else {
+        panic!("missing header")
+    };
+    (
+        header.clone(),
+        hbs_record::fold(&events).unwrap_or_else(|e| panic!("Invalid hand record: {e:?}")),
+    )
+}
+fn fail_current_source(_: &Digest) -> Result<ExportSource, ExportError> {
+    input(
+        &hbs_script::fixtures::digest_fail_current(),
+        include_bytes!("../../../../fixtures/s1/project/tests/fail_current.hbt"),
+    )
+}
+
+/// FR-VER-13: the failed test of `fail_current` exports its deciding line (line 9 as written
+/// in the input copy), the value and the origin its verdict line recorded. Version 1 wrote
+/// `<failure type="fail"/>` and nothing in the CSV row.
+#[test]
+fn a_failed_test_exports_its_line_value_and_origin_in_both_formats() {
+    let (header, run) = fail_current();
+    let xml = export(&header, &run, ExportFormat::Junit, fail_current_source).unwrap();
+    assert!(
+        xml.contains("<property name=\"export_version\" value=\"2\"/>"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains(
+            "<failure type=\"fail\" evidence_line=\"9\" expected=\"expect main.current in 0.4 A .. 0.5 A\" observed=\"0.25 A\" origin=\"measured\"/>"
+        ),
+        "{xml}"
+    );
+    let csv = export(&header, &run, ExportFormat::Csv, fail_current_source).unwrap();
+    assert!(
+        csv.contains(",fail,,2,,board_a,")
+            && csv.contains(",9,expect main.current in 0.4 A .. 0.5 A,0.25 A,measured\r\n"),
+        "{csv}"
+    );
+}
+
+/// FR-VER-13 and GEN-X-08: a simulation without a DUT model says `none`; the profile's name
+/// and digest are in both formats, so the same test run against another board exports other
+/// bytes. Version 1 exported the same bytes for both boards and nothing for the model.
+#[test]
+fn the_dut_profile_and_a_missing_model_are_in_both_formats() {
+    let (header, run) = no_verdict();
+    let mut other = header.clone();
+    other.dut.name = hbs_schema::fixtures::name("board_b");
+    other.dut.input = hbs_schema::fixtures::digest('e');
+    other.sim_model = None;
+    for format in [ExportFormat::Junit, ExportFormat::Csv] {
+        let one = export(&header, &run, format, sample).unwrap();
+        let two = export(&other, &run, format, sample).unwrap();
+        assert_ne!(one, two);
+        assert!(
+            two.contains("board_b") && two.contains(other.dut.input.as_str()),
+            "{two}"
+        );
+        assert!(!two.contains("board_a"), "{two}");
+    }
+    let xml = export(&other, &run, ExportFormat::Junit, sample).unwrap();
+    assert!(
+        xml.contains("<property name=\"dut_model\" value=\"none\"/>"),
+        "{xml}"
+    );
+    let csv = export(&other, &run, ExportFormat::Csv, sample).unwrap();
+    assert!(
+        csv.contains(&format!(
+            ",board_b,{},none,,,,\r\n",
+            other.dut.input.as_str()
+        )),
+        "{csv}"
+    );
+}
+
+/// GEN-R-18: the identity of a test without an `id` is its file's path as the record holds it,
+/// made the same however the caller wrote it; an absolute path (one PC's folder, perhaps a
+/// user's) is never exported and the digest names the file. Version 1 wrote the path text as
+/// received: `tests/boot.hbt` and `./tests/boot.hbt` were two classnames, and a run from the
+/// app carried the PC's folder.
+#[test]
+fn a_file_path_is_exported_the_same_however_written_and_never_as_an_absolute_path() {
+    let (mut h, r) = no_verdict();
+    let index = h
+        .inputs
+        .iter()
+        .position(|i| i.input == r.tests[0].step.input)
+        .unwrap();
+    for written in [
+        "tests/boot.hbt",
+        "./tests/boot.hbt",
+        ".\\tests\\boot.hbt",
+        "tests/./other/../boot.hbt",
+    ] {
+        h.inputs[index].path = written.into();
+        let xml = export(&h, &r, ExportFormat::Junit, sample).unwrap();
+        assert!(
+            xml.contains("classname=\"tests/boot.hbt\""),
+            "{written}: {xml}"
+        );
+        let csv = export(&h, &r, ExportFormat::Csv, sample).unwrap();
+        assert!(csv.contains(",false,tests/boot.hbt,3,"), "{written}: {csv}");
+    }
+    let digest = r.tests[0].step.input.as_str().to_owned();
+    for absolute in [
+        "C:\\work\\project\\tests\\boot.hbt",
+        "D:/work/project/tests/boot.hbt",
+        "\\\\server\\share\\project\\tests\\boot.hbt",
+        "/srv/project/tests/boot.hbt",
+    ] {
+        h.inputs[index].path = absolute.into();
+        for format in [ExportFormat::Junit, ExportFormat::Csv] {
+            let out = export(&h, &r, format, sample).unwrap();
+            assert!(!out.contains("project"), "{absolute}: {out}");
+            assert!(out.contains(&digest), "{absolute}: {out}");
+        }
+    }
+}

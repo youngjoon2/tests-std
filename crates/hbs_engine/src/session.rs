@@ -101,13 +101,17 @@ fn unique<T: PartialEq>(values: impl IntoIterator<Item = T>) -> bool {
     true
 }
 
+/// The worst safing budget of a device of `connection` (section 17.9). A declared EOF finish or
+/// latency bound must be a valid positive time (section 17.2): a missing one, and a zero one,
+/// leave the budget unknown, never a shorter one (FR-FNA-26).
 fn worst(connection: &SessionConnection, grace_ms: u64) -> Option<u64> {
+    let positive = |ms: Option<u64>| ms.filter(|ms| *ms > 0);
     connection
         .request_deadline_ms
         .max(T1_MS)
         .checked_add(connection.request_deadline_ms.max(T2_MS))?
-        .checked_add(connection.eof_finish_ms?)?
-        .checked_add(connection.latency_bound_ms?)?
+        .checked_add(positive(connection.eof_finish_ms)?)?
+        .checked_add(positive(connection.latency_bound_ms)?)?
         .checked_add(grace_ms)
 }
 

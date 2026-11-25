@@ -1,9 +1,9 @@
-export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification
-1,test,bench,false,samples.hbt,1,,"A & ""B"", C",pass,,1,main.base=declared
-1,test,bench,false,samples.hbt,2,,fail,fail,,1,main.base=declared
-1,test,bench,false,samples.hbt,3,,inconclusive,inconclusive,no_sample,1,main.base=declared
-1,test,bench,false,samples.hbt,4,,error,error,,1,main.base=declared
-1,test,bench,false,samples.hbt,5,,aborted,aborted,,0,main.base=declared
-1,test,bench,false,samples.hbt,6,,not_evaluated,not_evaluated,earlier_failure,0,main.base=declared
-1,test,bench,false,samples.hbt,7,,skipped,skipped,not_applicable,0,main.base=declared
-1,test,bench,false,samples.hbt,8,example_id,no_verdict,no_verdict,no_verdict_line,0,main.base=declared
+export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin
+2,test,bench,false,samples.hbt,1,,"A & ""B"", C",pass,,1,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,2,,fail,fail,,1,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,3,,inconclusive,inconclusive,no_sample,1,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,4,,error,error,,1,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,5,,aborted,aborted,,0,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,6,,not_evaluated,not_evaluated,earlier_failure,0,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,7,,skipped,skipped,not_applicable,0,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,
+2,test,bench,false,samples.hbt,8,example_id,no_verdict,no_verdict,no_verdict_line,0,main.base=declared,board_a,sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c,,,,,

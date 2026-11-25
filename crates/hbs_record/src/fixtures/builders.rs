@@ -342,6 +342,7 @@ pub fn event(n: u64, source: Source, body: EventBody) -> Event {
 /// The verdict of one judging line.
 pub fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult {
+        evidence: None,
         step,
         verdict,
         blocked_by: None,

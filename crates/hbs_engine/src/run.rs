@@ -167,6 +167,10 @@ pub(crate) struct Run {
     pub(crate) sim_plans: Vec<crate::sim_safety::StoredPlan>,
     pub(crate) sim_deferred: Option<crate::sim_safety::Deferred>,
     pub(crate) completed_releases: Vec<Name>,
+    /// Roles with a safe position whose `released_by` release (a verb other than the position)
+    /// ended `done` since their last energize: the confirm read does not read that part
+    /// (section 17.14).
+    pub(crate) released_unread: Vec<Name>,
     /// The engine clock: the last time an input gave.
     pub(crate) now: Nanos,
     /// The number of calls made so far; the last serial.
@@ -528,6 +532,7 @@ impl Run {
             sim_plans: Vec::new(),
             sim_deferred: None,
             completed_releases: Vec::new(),
+            released_unread: Vec::new(),
             now: Nanos(0),
             calls: 0,
             opened: Vec::new(),
@@ -903,6 +908,7 @@ impl Run {
             EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
         ) {
             self.completed_releases.retain(|role| *role != parts.role);
+            self.released_unread.retain(|role| *role != parts.role);
             self.ended.retain(|role| *role != parts.role);
         }
         if parts.effect == EffectClass::Energize && !self.energized.contains(&parts.role) {
@@ -1173,14 +1179,21 @@ impl Run {
     fn ended_holding(&mut self, cx: &Context, role: &Name, verb: &Name) -> Result<(), EngineError> {
         let safe =
             matches!(&cx.role(role)?.safe, SafeFit::Reach { verb: safe, .. } if safe == verb);
+        let released = self
+            .held
+            .iter()
+            .any(|held| held.ended_by(role, verb, false));
         if !matches!(&cx.role(role)?.safe, SafeFit::Reach { .. })
-            && self
-                .held
-                .iter()
-                .any(|held| held.ended_by(role, verb, false))
+            && released
             && !self.completed_releases.contains(role)
         {
             self.completed_releases.push(role.clone());
+        }
+        if matches!(&cx.role(role)?.safe, SafeFit::Reach { verb: position, .. } if position != verb)
+            && released
+            && !self.released_unread.contains(role)
+        {
+            self.released_unread.push(role.clone());
         }
         self.held.retain(|held| !held.ended_by(role, verb, safe));
         Ok(())
@@ -1621,12 +1634,25 @@ impl Run {
         channels: &[SafeChannelResult],
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        let SafeFit::Reach { confirm, .. } = &cx.role(role)?.safe else {
+        let SafeFit::Reach {
+            confirm,
+            verb: position,
+            ..
+        } = &cx.role(role)?.safe
+        else {
             return Err(lost_place());
         };
         let hbs_plan::ObservedSource::Reading(reading) = &confirm.source else {
             return Err(mismatch(role));
         };
+        // A holding the end safing releases with a verb other than the safe position (a
+        // `released_by` energize such as a debugger's `power_on`): the confirm read reads the
+        // position only, so that part is told by the safe answer alone (section 17.14).
+        let releasing = self.released_unread.contains(role)
+            || self.held.iter().any(|held| {
+                held.safe_entry()
+                    .is_some_and(|(held_role, release)| held_role == role && release != position)
+            });
         let declared = cx
             .kind(role)?
             .reading(&reading.reading)
@@ -1655,6 +1681,11 @@ impl Run {
             let state = match reply {
                 Some(reply) => judge::end_state(against, declared.origin, reply, done, commanded),
                 None => judge::unconfirmed(done, commanded),
+            };
+            let state = if releasing {
+                judge::weaker(state, judge::unconfirmed(done, commanded))
+            } else {
+                state
             };
             end_state(out, role, channel, state);
         }
