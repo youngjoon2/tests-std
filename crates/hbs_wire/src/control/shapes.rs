@@ -99,6 +99,12 @@ pub struct NotStarted {
     pub reason: RefusalData,
     /// Engine-authored Korean text; consumers do not branch on this string.
     pub message: String,
+    /// The engine's words of the refusal in English and Korean (wire member `reason` with `en`
+    /// and `ko` after `message`, the shape of [`ErrorData::reason`]; FX-CLI3). The engine
+    /// writes them when the kind and its data do not say why (`usage`, `load`); a
+    /// `digest_mismatch` or `busy` refusal says it in its data. The receiver shows the one of
+    /// its window's language.
+    pub words: Option<Box<ErrorReason>>,
 }
 
 /// A lost reply after transmission is a client-side outcome, never an invented reply.

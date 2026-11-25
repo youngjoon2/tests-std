@@ -1,0 +1,2 @@
+hbs-lines 1 control refused start words
+refusal = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"load","data":{"path":"*","detail":"EXAMPLE system words"},"message":"hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words","reason":{"en":"hbs: tests/example.hbt: could not read file: EXAMPLE system words","ko":"hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words"}}}

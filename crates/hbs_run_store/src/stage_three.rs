@@ -41,19 +41,6 @@ pub enum ListedRun {
     Unreadable { folder: PathBuf, error: StoreError },
 }
 
-/// Lists run folders under the caller's output root in ascending filename order. A folder
-/// whose name is not a run folder's fails the whole listing; [`list_run_folders`] lists it as
-/// its own unreadable item instead.
-pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError> {
-    list_run_folders(out)?
-        .into_iter()
-        .map(|listed| match listed {
-            ListedRun::Run(entry) => Ok(entry),
-            ListedRun::Unreadable { error, .. } => Err(error),
-        })
-        .collect()
-}
-
 /// Lists every folder under the caller's output root except `inputs` and the deletion folder:
 /// the run folders in ascending filename order (start, then run), then the folders whose name
 /// or kind cannot be read as a run folder's, in the order of their names, each with its reason

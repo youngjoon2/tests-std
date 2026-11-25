@@ -232,7 +232,7 @@ S1-13과 계약 21이 이 문서만 읽고 구현하므로 계약 단위가 1~9�
 ```rust
 pub struct RunEntry { pub folder: PathBuf, pub started_utc: String, pub run: String }
 pub struct FoldedRun { pub header: Header, pub result: RunResult }
-pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError>;
+pub fn list_run_folders(out: &Path) -> Result<Vec<ListedRun>, StoreError>;   // 판단 D-12(FX-CLI). 처음의 list_runs는 FX-CLI3이 지웠다
 pub fn read_input(out: &Path, digest: &Digest) -> Result<Vec<u8>, StoreError>;
 pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError>;
 // StoreError의 추가 갈래
@@ -254,7 +254,7 @@ MAX_RECORD_LINES는 run.jsonl과 각 첨부 파일마다 따로 적용한다. �
 
 ### 15.3 나열과 입력 읽기 (R14)
 
-list_runs는 주어진 out의 바로 아래 실행 폴더를 `<started_utc>-<run>` 파일 이름의 오름차순으로 돌려준다. 시작 시각/실행 id 문법은 3절 그대로다. inputs는 실행이 아니므로 제외한다. 실행 폴더처럼 다루려는 다른 디렉터리의 잘못된 이름은 InvalidName, 나열/메타데이터를 읽지 못하면 Read다. 판단 D-12(판정 96)부터 `list_run_folders`는 이름 꼴이 틀린 폴더를 그 항목 하나의 읽지 못함(이유)으로 내고 나머지 실행을 목록에 남긴다(아래 "FR 수정 FX-CLI"). `list_runs`는 그 첫 문제로 실패하는 엄격한 나열이다. 나열은 기록의 완전성·유효성 판정이 아니며 폴더가 존재한다는 값이다. 개별 기록을 읽지 않아 나열 비용이 전체 기록 바이트에 비례하지 않는다.
+실행 목록 `list_run_folders`는 주어진 out의 바로 아래 실행 폴더를 `<started_utc>-<run>` 파일 이름의 오름차순으로 돌려준다. 시작 시각/실행 id 문법은 3절 그대로다. inputs는 실행이 아니므로 제외한다. 판단 D-12(판정 96)부터 이름 꼴이 틀린 폴더(InvalidName)와 종류를 읽지 못한 폴더(Read)는 그 항목 하나의 읽지 못함(이유)이고 나머지 실행은 목록에 남는다(아래 "FR 수정 FX-CLI"). 뿌리를 나열하지 못하면 목록 전체가 Read다. 그 첫 문제로 실패하던 엄격한 나열 `list_runs`는 쓰는 곳이 없어 FX-CLI3이 지웠다. 나열은 기록의 완전성·유효성 판정이 아니며 폴더가 존재한다는 값이다. 개별 기록을 읽지 않아 나열 비용이 전체 기록 바이트에 비례하지 않는다.
 
 read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 확인한 뒤 바이트를 준다. 없음/IO는 Read, 내용이 다르면 DigestMismatch다. 프로젝트 원본 경로를 찾아 대신 읽거나 깨진 저장 파일을 덮어 고치지 않는다. out은 호출자가 정한다. 앱의 기본 `.hbstudio/runs` 계산은 계약 36(S3-CX)의 몫이고 저장소가 환경/PATH/현재 디렉터리를 추측하지 않는다. `.gitignore`는 프로젝트 생성이 생기는 4단계다.
 
@@ -268,7 +268,7 @@ read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 
 - 파일마다 줄 수를 따로 센다. 쓰기·읽기의 백만 번째 줄은 허용하고 다음 완전한 줄은 복호·쓰기 전에 TooManyLines다. 상한 이후 쓰기는 계속 거부되며 기존 바이트가 변하지 않는다. 상한 시험은 이미 성공한 접두의 개수를 주입하고 실제 마지막 줄 쓰기와 그 뒤 파일 바이트를 검사한다. 순수 집계 시험은 백만 줄을 실제 push한다.
 - 입력 저장은 digest를 먼저 확인하고 완전한 기존 파일을 비교한다. 없으면 같은 디렉터리의 `.hbs-input-<pid>-<번호>.tmp`를 create_new로 만든다. 프로세스 전역 원자 번호는 실패해도 재사용하지 않는다. 충돌이면 실패하며 다른 프로세스의 파일을 지우지 않는다. 바이트를 모두 쓰고 sync_all한 뒤 hard_link로 최종 이름을 배타적으로 공개한다. 같은 파일 시스템 안의 원자 이름 추가이며 덮어쓰지 않는다. 지원하지 않는 파일 시스템의 오류는 그대로 Write이고 다른 방식으로 돌리지 않는다.
 - 공개 경쟁에서 이미 최종 이름이 있으면 완전한 바이트를 다시 비교한다. 같으면 성공, 다르면 Exists다. 자기 임시 파일만 지운다. 지우기 실패는 Write로 임시 경로와 원인을 보이며, 앞 실패의 전체 원인 또는 이미 공개된 경로를 detail에 함께 보존한다. 성공 뒤 임시 파일을 남기고 조용히 성공하지 않는다. 파일을 만들지 못한 입력 시험은 이제 실제 실패한 임시 경로를 기대한다.
-- list_runs는 바로 아래 실제 디렉터리의 이름만 읽고 inputs와 일반 파일은 제외한다. 이름의 오름차순이며 개별 기록은 열지 않는다. 디렉터리 심볼릭 링크를 따라가지 않는다. read_input은 주어진 out/inputs의 바이트만 읽고 digest를 다시 검사한다.
+- 실행 목록(처음에는 list_runs, 지금은 `list_run_folders`)은 바로 아래 실제 디렉터리의 이름만 읽고 inputs와 일반 파일은 제외한다. 이름의 오름차순이며 개별 기록은 열지 않는다. 디렉터리 심볼릭 링크를 따라가지 않는다. read_input은 주어진 out/inputs의 바이트만 읽고 digest를 다시 검사한다.
 - `tests/stage_three/`: 동결된 기록 26개와 재발행한 정적 거부 둘을 읽어 통째/흐르는 결과·머리를 대조하고 각각의 뒤에 찢긴 바이트를 붙여 원문을 담은 읽기 거부를 확인한다. 새 벤치 머리와 상태 사건도 저장하고 독립 타입 값과 대조한다. 첫 잘못된 줄, 폴더 정렬·기록 없는 폴더 나열, 입력 무결성, 두 감독된 자식 프로세스의 같은 32 MiB 입력 공개를 검사한다. 최종 입력은 하나이고 임시 파일은 없다. 기존 다른 바이트 Exists·같은 바이트 재사용·단위·첨부·찢긴 접두 시험도 유지한다.
 - `src/store.rs`와 `src/read.rs`의 상한 시험, `src/input.rs`의 정리 실패 시험은 각각 쓰기 뒤 상한 검사, 상한 초과 줄 복호, 앞 오류를 삼키는 정리를 잡는다. 손 기준 `fixtures/s3/runs/storage-errors.lines`(판 `hbs-lines 1 record`)에 마지막 허용 번호·잘못된 번호·미지 멤버를 독립적으로 적었다. 전송 키 리터럴을 저장소 소스에 복제하지 않는다. 새 환경 변수·설정·의존성과 lock 변경은 없다. 실제 포트나 네트워크를 열지 않는다.
 
@@ -295,6 +295,7 @@ pub fn list_run_folders(out: &Path) -> Result<Vec<ListedRun>, StoreError>;
 ```
 
 - **찢긴 마지막 줄(D-11).** `fold_run_to_torn`은 끝 LF가 없는 마지막 줄을 복호하지 않고 접기를 멈춘다. 그 앞의 온전한 줄까지 접은 결과는 꼬리가 없으므로 `complete = false`(기록 미완)이고, `torn`에 그 줄의 번호(1부터)와 받은 바이트가 그대로 있다. 첫 줄이 찢겼으면 접을 머리가 없어 지금처럼 `MissingLf`다. 중간의 나쁜 온전한 줄은 지금처럼 그 줄의 오류다. `fold_run`과 `fold_run_with`는 `fold_run_to_torn` 위에서 `torn`을 `MissingLf`로 돌려준다(엄격한 읽기, `torn`은 늘 `None`). 시험: `stage_three::a_torn_last_line_folds_the_whole_lines_as_an_incomplete_run`.
-- **실행 목록(D-12).** `list_run_folders`는 `inputs`와 지운 폴더 격리 자리를 뺀 바로 아래 폴더를 모두 낸다. 실행 폴더는 지금의 차례(시작, 실행 id)로 먼저, 그 뒤에 이름 꼴이 틀렸거나 종류를 읽지 못한 폴더가 이름의 바이트 차례로 각각 `Unreadable { folder, error }`(`InvalidName`이나 `Read`)다. 일반 파일은 실행이 아니므로 빠진다. 뿌리를 읽지 못하거나 항목을 이어 읽지 못하는 것만 목록 전체의 실패다. `list_runs`는 `list_run_folders`의 첫 `Unreadable`을 그 오류로 돌려주는 엄격한 나열이다. 시험: `stage_three::a_misnamed_folder_is_one_unreadable_item_and_the_other_runs_stay_listed`.
-- **소비자.** `hbs export`는 `fold_run_to_torn`을 쓴다(`hbs_cli.md` "기록 내보내기"). 결과 패널의 이력과 기록 열기(`hbs_runs`)가 `list_run_folders`와 `fold_run_to_torn`을 쓰는 일은 그 크레이트의 몫이라 이 꾸러미가 바꾸지 않았다(보고의 리드에게 요청).
+- **실행 목록(D-12).** `list_run_folders`는 `inputs`와 지운 폴더 격리 자리를 뺀 바로 아래 폴더를 모두 낸다. 실행 폴더는 지금의 차례(시작, 실행 id)로 먼저, 그 뒤에 이름 꼴이 틀렸거나 종류를 읽지 못한 폴더가 이름의 바이트 차례로 각각 `Unreadable { folder, error }`(`InvalidName`이나 `Read`)다. 일반 파일은 실행이 아니므로 빠진다. 뿌리를 읽지 못하거나 항목을 이어 읽지 못하는 것만 목록 전체의 실패다. 시험: `stage_three::a_misnamed_folder_is_one_unreadable_item_and_the_other_runs_stay_listed`, `stage_three::listing_is_sorted_metadata_and_input_reading_verifies_content`.
+- **엄격한 나열은 없다(FX-CLI3).** 첫 `Unreadable`을 그 오류로 돌려주던 `list_runs`를 지웠다. 제품에서 쓰는 곳이 없어졌다(FX-UI2c). 이 크레이트의 시험은 `list_run_folders`로 나열한다.
+- **소비자.** `hbs export`는 `fold_run_to_torn`을 쓴다(`hbs_cli.md` "기록 내보내기"). 결과 패널의 이력과 기록 열기(`hbs_runs`)도 `list_run_folders`와 `fold_run_to_torn`을 쓴다(FX-UI2c).
 - 라이브러리의 글(`input published: …`, `the record size is out of range` 따위)은 제품의 기본 언어인 영어다(ADR 0037). 사람에게 보이는 호스트가 그 갈래를 자기 언어로 옮긴다.

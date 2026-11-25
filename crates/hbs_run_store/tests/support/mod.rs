@@ -16,7 +16,7 @@ use hbs_record::fixtures::{
     result_peer_faults, result_sim_lost,
 };
 use hbs_record::{Event, EventBody, ExitCode, Header, RunResult};
-use hbs_run_store::{RunStore, create_run};
+use hbs_run_store::{ListedRun, RunEntry, RunStore, create_run, list_run_folders};
 use hbs_schema::{Source, UnitTable};
 use hbs_testkit::scratch_dir;
 use hbs_wire::record::encode_line;
@@ -60,6 +60,24 @@ pub fn created(out: &Path, run: &str, source: Source) -> RunStore {
         Ok(store) => store,
         Err(error) => panic!("create_run in {} ({run}): {error:?}", out.display()),
     }
+}
+
+/// The run folders of `out` as `list_run_folders` lists them, for a test whose output root
+/// holds run folders only: a folder listed as unreadable fails the test with its reason.
+pub fn runs(out: &Path) -> Vec<RunEntry> {
+    let listed = match list_run_folders(out) {
+        Ok(listed) => listed,
+        Err(error) => panic!("listing {} failed: {error:?}", out.display()),
+    };
+    listed
+        .into_iter()
+        .map(|item| match item {
+            ListedRun::Run(entry) => entry,
+            ListedRun::Unreadable { folder, error } => {
+                panic!("{} is no run folder: {error:?}", folder.display())
+            }
+        })
+        .collect()
 }
 
 /// The names in a folder, sorted.

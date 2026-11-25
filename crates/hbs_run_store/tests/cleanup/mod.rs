@@ -1,6 +1,6 @@
 use crate::support::*;
 use hbs_record::{EventBody, fixtures::events_pass};
-use hbs_run_store::{CleanupError, RunStore, delete_selected, list_runs, select_run};
+use hbs_run_store::{CleanupError, RunStore, delete_selected, select_run};
 use hbs_schema::{Source, fixtures::name};
 use std::{fs, path::Path};
 
@@ -27,7 +27,7 @@ fn only_the_confirmed_closed_folder_is_removed_and_input_and_neighbor_remain_byt
     live.store_input(text, &digest).unwrap();
     neighbor.store_input(text, &digest).unwrap();
     drop(neighbor);
-    let entries = list_runs(&out).unwrap();
+    let entries = runs(&out);
     let other = fs::read(entries[1].folder.join(RECORD)).unwrap();
     let trace = fs::read(entries[1].folder.join("attachments/trace.jsonl")).unwrap();
     assert!(select_run(&out, &entries[0]).is_err());
@@ -40,7 +40,7 @@ fn only_the_confirmed_closed_folder_is_removed_and_input_and_neighbor_remain_byt
     assert_eq!(chosen.owned_bytes().unwrap(), owned as u64);
     assert!(entries[0].folder.is_dir());
     delete_selected(&chosen).unwrap();
-    assert_eq!(list_runs(&out).unwrap(), entries[1..]);
+    assert_eq!(runs(&out), entries[1..]);
     assert!(!entries[0].folder.exists());
     assert_eq!(fs::read(entries[1].folder.join(RECORD)).unwrap(), other);
     assert_eq!(
@@ -56,7 +56,7 @@ fn replacement_or_unknown_contents_refuse_before_deleting_any_member() {
     let root = scratch("cleanup-replaced");
     let out = out_in(&root);
     drop(sample(&out, "00000001").unwrap());
-    let e = list_runs(&out).unwrap().remove(0);
+    let e = runs(&out).remove(0);
     let chosen = select_run(&out, &e).unwrap();
     let foreign = e.folder.join("unknown.bin");
     fs::write(&foreign, b"example").unwrap();
@@ -86,7 +86,7 @@ fn occupied_removal_destination_preserves_the_record_attachment_and_existing_mar
     let root = scratch("cleanup-collision");
     let out = out_in(&root);
     drop(sample(&out, "00000001").unwrap());
-    let item = list_runs(&out).unwrap().remove(0);
+    let item = runs(&out).remove(0);
     let selection = select_run(&out, &item).unwrap();
     let bin = out.join(".hbs-removed");
     fs::create_dir(&bin).unwrap();
@@ -103,7 +103,7 @@ fn occupied_removal_destination_preserves_the_record_attachment_and_existing_mar
     assert_eq!(fs::read(item.folder.join(RECORD)).unwrap(), before);
     assert_eq!(fs::read(attachment).unwrap(), trace);
     assert_eq!(fs::read(file).unwrap(), b"independent destination");
-    assert_eq!(list_runs(&out).unwrap(), [item]);
+    assert_eq!(runs(&out), [item]);
     remove(&root);
 }
 
@@ -112,7 +112,7 @@ fn resumed_partial_cleanup_accepts_only_a_subset_of_the_original_file_identities
     let root = scratch("partial-cleanup");
     let out = out_in(&root);
     drop(sample(&out, "00000001").unwrap());
-    let entry = list_runs(&out).unwrap().remove(0);
+    let entry = runs(&out).remove(0);
     let selection = select_run(&out, &entry).unwrap();
     let bin = out.join(".hbs-removed");
     fs::create_dir(&bin).unwrap();
@@ -143,7 +143,7 @@ fn a_different_run_or_start_in_the_header_preserves_every_selected_byte() {
     let root = scratch("cleanup-ownership");
     let out = out_in(&root);
     drop(sample(&out, "00000001").unwrap());
-    let item = list_runs(&out).unwrap().remove(0);
+    let item = runs(&out).remove(0);
     let path = item.folder.join(RECORD);
     let header = fs::read_to_string(&path).unwrap();
     for mismatch in [
@@ -169,7 +169,7 @@ fn a_linked_attachment_directory_is_refused_at_selection() {
     let root = scratch("cleanup-link");
     let out = out_in(&root);
     drop(sample(&out, "00000001").unwrap());
-    let entry = list_runs(&out).unwrap().remove(0);
+    let entry = runs(&out).remove(0);
     let dir = entry.folder.join("attachments");
     let original = root.join("own-attachments");
     fs::rename(&dir, &original).unwrap();
@@ -190,7 +190,7 @@ fn empty_or_unterminated_record_heads_refuse_removal_with_the_actual_cause() {
     let root = scratch("cleanup-header");
     let out = out_in(&root);
     drop(sample(&out, "00000001").unwrap());
-    let entry = list_runs(&out).unwrap().remove(0);
+    let entry = runs(&out).remove(0);
     let path = entry.folder.join(RECORD);
     fs::write(&path, b"").unwrap();
     assert!(matches!(

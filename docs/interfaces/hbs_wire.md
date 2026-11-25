@@ -1001,7 +1001,7 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 | StartReply | result 멤버 순서 | 뜻 |
 |---|---|---|
 | Started | `status:"started", target, run, directory, started_utc` | 실행 폴더가 생겼다. 사전 점검 거절도 여기에 속하고 곧 종료 2의 finished가 온다 |
-| NotStarted | `status:"not_started", target, kind, data, message` | 실행 폴더·입력 복사를 전혀 쓰지 않았다. message는 엔진이 쓴 한국어 글 |
+| NotStarted | `status:"not_started", target, kind, data, message, reason?` | 실행 폴더·입력 복사를 전혀 쓰지 않았다. message는 엔진이 쓴 한국어 글. reason은 같은 글의 영어와 한국어다(아래 「FR 수정 FX-CLI3」) |
 | Unrecognized | 받은 status와 result 원문 | 이 판이 모르는 답. 성공이나 not_started로 바꾸지 않는다 |
 
 `started_utc`는 기록 머리의 UTC 글과 같다. 세 번째 실행 결과 **결과 불명**은 이 표의 세 번째 wire 상태가 아니다. 시작 요청을 쓴 뒤 답 전에 제어를 잃으면 `hbs_engine_client`가 돌려줄 값이다. 실행이 이미 시작했을 수 있으므로 다시 보내지 않는다. 엔진을 다시 띄워 대신하지 않는다. 시작을 보내기 전 거부와도 가른다.
@@ -1361,6 +1361,15 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.
 
 **`WireError`의 `Display`(FR-ALL-18).** 제품 기본 언어인 영어다(`Expected a JSON object`, `Duplicate key: <key>`, `Missing member: <field>`, `Invalid member type: <field>`). 언어를 고른 호스트는 갈래를 스스로 옮긴다.
+
+## FR 수정 FX-CLI3 (묶음 C의 더하기)
+
+**시작 거부의 두 언어 글(FX-CLI 요청 4, FX-CLI2 요청 2).** `control::NotStarted`에 선택 멤버 `words: Option<Box<ErrorReason>>`를 더한다. 전송 꼴은 `message` 뒤의 `reason:{en, ko}`이고, 오류 답의 `data.reason`(위 「FR 수정 FX-CLI」)과 같은 꼴이며 읽기·쓰기도 같은 코덱이다. `message`는 지금처럼 엔진이 쓴 한국어 글이고 `reason`은 같은 글의 영어와 한국어다. 수신자는 창의 언어의 글을 보인다.
+
+- 엔진은 거부의 `kind`와 `data`가 까닭을 다 말하지 못하는 `usage`와 `load`에 `reason`을 싣는다. `digest_mismatch`(경로와 두 다이제스트)와 `busy`(실행)는 `data`가 까닭을 말하므로 싣지 않고, 그 바이트(`c_digest`)는 그대로다. 글의 표는 `hbs_cli.md` 22.5절의 「시작 거부의 글」이다.
+- 읽기: `reason`이 없으면 `None`이다. 있으면 객체이고 `en`과 `ko`가 모두 글이어야 한다. 하나가 없으면 `Missing`, 객체나 글이 아니면 `WrongType`이다. 그 안의 다른 멤버는 버리지 않고 모르는 멤버(`reason.<이름>`)로 알린다. 모르는 `kind`의 거부에도 같은 규칙이다.
+- 가림(25.4절)은 바뀌지 않는다. `reason` 안의 글은 `message`처럼 그대로 대조한다.
+- 손 기준: `tests/control`의 `all_control_bodies_match_independent_hand_bytes`(`load` 거부와 `reason`의 바이트, `reason` 없는 `busy`의 바이트)와 `the_words_of_a_refused_start_are_both_languages_or_nothing`. 키 `reason`, `en`, `ko`는 이미 `tools/policy/wire-keys.txt`에 있다.
 
 ## FX-STOP: 기록 판 2의 줄 (판정 96, D-1, FR-FNB-13)
 

@@ -198,6 +198,31 @@ impl Shape for c::Start {
     }
 }
 
+/// The member `reason` of a control error's data and of a refused start: a host's words in
+/// English (`en`) and Korean (`ko`), when it has them (FR-FNB-3, FX-CLI3).
+fn write_words(out: &mut Object<'_>, words: Option<&c::ErrorReason>) -> Result<(), WireError> {
+    if let Some(words) = words {
+        out.object("reason", |out| {
+            out.string("en", &words.english);
+            out.string("ko", &words.korean);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+fn read_words(fields: &mut Fields<'_, '_>) -> Result<Option<Box<c::ErrorReason>>, WireError> {
+    if fields.opt("reason").is_none() {
+        return Ok(None);
+    }
+    let words = fields.object("reason", |fields| {
+        Ok(c::ErrorReason {
+            english: fields.string("en")?,
+            korean: fields.string("ko")?,
+        })
+    })?;
+    Ok(Some(Box::new(words)))
+}
+
 fn write_refusal(out: &mut Object<'_>, reason: &c::RefusalData) -> Result<(), WireError> {
     let kind = reason.kind();
     out.string(
@@ -295,6 +320,7 @@ impl Body for c::StartReply {
                     target(out, &refusal.target)?;
                     write_refusal(out, &refusal.reason)?;
                     out.string("message", &refusal.message);
+                    write_words(out, refusal.words.as_deref())?;
                 }
                 Self::Unrecognized { .. } => {
                     return Err(bad("unrecognized start status requires its raw object"));
@@ -318,6 +344,7 @@ impl Body for c::StartReply {
                 target: known(&mut fields, "target", c::Target::parse)?,
                 reason: read_refusal(&mut fields)?,
                 message: fields.string("message")?,
+                words: read_words(&mut fields)?,
             }),
             _ => {
                 return Ok(Received {
@@ -479,27 +506,12 @@ impl Shape for c::ErrorData {
         if let Some(detail) = &self.detail {
             out.string("detail", detail);
         }
-        if let Some(reason) = &self.reason {
-            out.object("reason", |out| {
-                out.string("en", &reason.english);
-                out.string("ko", &reason.korean);
-                Ok(())
-            })?;
-        }
-        Ok(())
+        write_words(out, self.reason.as_deref())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         let kind = known(fields, "kind", c::ErrorKind::parse)?;
         let detail = fields.opt_string("detail")?;
-        let reason = match fields.opt("reason") {
-            None => None,
-            Some(_) => Some(Box::new(fields.object("reason", |fields| {
-                Ok(c::ErrorReason {
-                    english: fields.string("en")?,
-                    korean: fields.string("ko")?,
-                })
-            })?)),
-        };
+        let reason = read_words(fields)?;
         Ok(Self {
             kind,
             detail,

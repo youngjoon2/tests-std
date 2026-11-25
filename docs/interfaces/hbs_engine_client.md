@@ -55,7 +55,7 @@ launch는 받은 실행 파일 경로 그대로 argv의 한 항목 `engine`을 �
 
 1. handshake는 독립 CONTROL_PROTOCOL을 보낸다. 상대 판이 다르면 기대/실제 값을 가진 ProtocolFault::Version이고 이후 실행 요청을 쓰지 않는다. 악수 전/실패 뒤에 실행을 허용하지 않는다. 악수의 엔진 이름·판·대상은 받은 값이며 Job 확인을 덧붙이지 않는다.
 2. Reply는 `'static` future다. 응답 대기 동안 EngineControl을 빌리지 않으므로 모델이 심장박동/정지를 보낼 수 있다. 요청을 받은 뒤 future를 버리는 것은 취소/재전송 허가가 아니다. RPC의 미결 요청 한도가 계속 적용된다.
-3. Started는 실행 폴더가 생겼다는 뜻이다. 사전 점검 거부도 Started 뒤 종료 2의 Finished가 온다. NotStarted는 기록/입력 사본을 쓰지 않았으며 reason(종류와 자료)와 엔진의 한국어 message를 함께 받는다. message를 분석하여 논리를 정하지 않는다.
+3. Started는 실행 폴더가 생겼다는 뜻이다. 사전 점검 거부도 Started 뒤 종료 2의 Finished가 온다. NotStarted는 기록/입력 사본을 쓰지 않았으며 reason(종류와 자료)와 엔진의 한국어 message를 함께 받는다. `usage`와 `load`에는 같은 글의 영어와 한국어 `words`(전송 `reason {en, ko}`, FX-CLI3)도 있다. message와 words를 분석하여 논리를 정하지 않는다.
 4. 쓰기 대기에 들어간 start의 유효한 답을 받기 전에 연결/프로토콜을 잃으면 OutcomeUnknown이다. 쓰기 전 거절만 ClientError로 준다. 모르는 시작 답을 성공이나 NotStarted로 대신하지 않는다. 결과 불명 뒤에는 **다시 보내지 않는다**. 엔진 자동 재기동도 없다.
 5. stop은 urgent 요청이다. StopRequested는 요청을 받았다는 답이고 멈춤 완료/안전 상태가 아니다. 실행의 끝은 credit 밖 Finished 하나다. 실행 id와 target을 확인하며 잘못된 실행의 답/알림은 원문을 가진 ProtocolFault다.
 6. 진행은 지금 틀의 더미이며 들어감/나감 사건 전부가 아니다. 엔진이 credit 1 아래에서 최신 위치로 합친다. ControlEvents::next_event가 Progress를 호출자에게 넘길 때 그 실행에 credit 하나를 돌려준다. 호출자가 따로 credit을 보내는 표면은 없다. 읽지 않는 소비자는 진행을 무한히 쌓지 못한다. credit을 쓰지 못한 원인은 숨기지 않고 제어의 끝으로 드러낸다.
@@ -127,3 +127,7 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 - `bench_reason_in`은 이 판의 엔진이 내는 철자를 모두 낱말로 보인다(FR-FNB-9): `bench_connected`(연결됨), `safety_pending`(안전화 중), `stale_session`, `inputs_changed`, `digest_mismatch`, `reconnect_required`, `wiring_missing`, `wiring_duplicate`, `wired_device_missing`, `invalid_body`, `invalid_utf8`, `bench_request_refused`, `engine_refused`, `store_busy`, `store_format`, `machine_store_failed`, `link_failed`, `driver_exit_unknown`, `driver_still_running`(`Unavailable (<이유>)` / `쓸 수 없음(<이유>)`). 표에 없는 철자만 「이 버전이 모르는 값」이다.
 - `ClientError::detail_in(lang)`은 오류 답의 `data.reason`(`hbs_wire.md`)이 있으면 그 언어의 글을 ` · Reason · <글>` / ` · 이유 · <글>`로 덧붙인다(FR-FNB-3).
+
+## FR 수정 FX-CLI3 (묶음 C의 더하기)
+
+- `StartOutcome::NotStarted`의 `NotStarted::words`는 엔진이 실은 두 언어의 글을 그대로 지닌다(FX-CLI3, `hbs_wire.md`의 「FR 수정 FX-CLI3」). 이 크레이트는 그 글을 고르거나 고치지 않는다. 화면이 창의 언어의 글을 고른다. 시험: `replay::a_refused_start_gives_the_caller_the_engines_words_in_both_languages`.
