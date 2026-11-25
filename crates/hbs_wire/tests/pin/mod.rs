@@ -11,11 +11,14 @@ use hbs_wire::device::{
 };
 use hbs_wire::record::{MASK, MASKED_HEADER_FIELDS};
 
-/// FX-STOP raised the record version to 2 (the lines of a person's stop); the protocol stays.
+/// FX-STOP raised the record version to 2 (the lines of a person's stop) and FX-GEN2 to 3 (the
+/// header's `procedure` inputs name every procedure file the run used, `hbs_record.md` "기록 판
+/// 3"); the protocol stays.
+/// Catches: a drift of the protocol or of the record version from its hand-written value.
 #[test]
-fn the_protocol_is_version_1_and_the_record_version_2() {
+fn the_protocol_is_version_1_and_the_record_version_3() {
     assert_eq!(PROTOCOL, 1);
-    assert_eq!(RECORD_VERSION, 2);
+    assert_eq!(RECORD_VERSION, 3);
 }
 
 #[test]
