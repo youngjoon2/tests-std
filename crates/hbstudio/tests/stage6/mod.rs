@@ -289,7 +289,9 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
     let next = model.read_with(&h.cx, |m, _| m.review());
     assert_eq!(next.rows.len(), 1);
     assert!(next.rows[0].individual);
-
+    // The person confirms the next fragment once the accepted edit is analysed: a review
+    // whose inputs are still being analysed is refused as changed (`Review inputs changed`).
+    h.settle();
     review.update(&mut h.cx, |_, cx| {
         cx.emit(ReviewAction::Accept {
             basis: next.clone(),
