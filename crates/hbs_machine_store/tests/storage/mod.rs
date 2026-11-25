@@ -39,7 +39,7 @@ const HAND: [(FileKind, &[u8]); 5] = [
 
 fn scratch() -> (PathBuf, StoreRoot) {
     let folder = hbs_testkit::scratch_dir("machine-store");
-    let root = match StoreRoot::new(folder.join("????먮━")) {
+    let root = match StoreRoot::new(folder.join("저장 자리")) {
         Ok(root) => root,
         Err(error) => panic!("root: {error:?}"),
     };
