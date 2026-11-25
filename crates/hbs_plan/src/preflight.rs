@@ -152,14 +152,16 @@ pub enum PreflightKind {
     /// subject is the name as given.
     TestNameAmbiguous,
     /// Simulated target: the profile's simulation model names a role the profile does not
-    /// have (in a start state, a rule's condition or a rule's effect). The world would not be
-    /// built and the simulator would not serve (FR-VER-4). The subject is the role.
+    /// have (in a start state, a rule's condition or a rule's effect, the `on` of an answer
+    /// rule among them). The world would not be built and the simulator would not serve
+    /// (FR-VER-4). The subject is the role.
     ModelRoleUnknown,
     /// Simulated target: the profile's simulation model gives a role's twin a name the twin of
     /// the role's type does not have where the model uses it ([`model_name_refusals`]: the
     /// input of a draw, a state variable of a start state, the reading and the field of a
-    /// rule's condition, the table of a `put`). The world would not be built (FX-MRG request
-    /// 2). The subject is `role.name`.
+    /// rule's condition, the table of a `put`, the verb and the arguments of an answer rule's
+    /// `on`). The world would not be built (FX-MRG request 2, FX-STD7). The subject is
+    /// `role.name`.
     ModelNameUnknown,
 }
 
@@ -1004,9 +1006,10 @@ pub fn ambiguous_names(plan: &Plan, selection: &Selection) -> Vec<String> {
 
 /// FR-VER-4: the roles the simulation model `model` names that the profile `dut` does not have,
 /// each once in the order the model names them (its start states, then each rule's conditions
-/// and effects), as `ModelRoleUnknown` without a line: the simulator would not build its world
-/// and would not serve. `preflight` gives the same refusals for a simulated target with that
-/// model; a check that reads the model can ask for them without a plan.
+/// and effects, the `on` of an answer rule among them at its place, FX-STD7), as
+/// `ModelRoleUnknown` without a line: the simulator would not build its world and would not
+/// serve. `preflight` gives the same refusals for a simulated target with that model; a check
+/// that reads the model can ask for them without a plan.
 pub fn model_refusals(dut: &DutProfile, model: &SimModel) -> Vec<Refusal> {
     let mut named: Vec<&Name> = Vec::new();
     named.extend(model.initial.iter().map(|initial| &initial.role));
@@ -1020,7 +1023,8 @@ pub fn model_refusals(dut: &DutProfile, model: &SimModel) -> Vec<Refusal> {
             match effect {
                 hbs_bench::RuleEffect::Draw { role, .. }
                 | hbs_bench::RuleEffect::Emit { role, .. }
-                | hbs_bench::RuleEffect::Put { role, .. } => named.push(role),
+                | hbs_bench::RuleEffect::Put { role, .. }
+                | hbs_bench::RuleEffect::On { role, .. } => named.push(role),
                 _ => {}
             }
         }
@@ -1054,7 +1058,10 @@ pub fn model_refusals(dut: &DutProfile, model: &SimModel) -> Vec<Refusal> {
 ///   entry gives. A reading the type declares as an event is not looked at here: such a
 ///   condition is `CannotSimulate` (`model_events`);
 /// - a draw: an input of the twin (`[twin] inputs`);
-/// - a `put`: a table of the twin.
+/// - a `put`: a table of the twin;
+/// - the `on` of an answer rule (FX-STD7): the verb, a verb of the type with a twin entry, and
+///   each argument it writes, a parameter of that verb (`answered_names`; the subject of an
+///   argument is `role.argument`).
 ///
 /// A role the profile does not have is [`model_refusals`]'; a role whose type the registry does
 /// not have, or whose type has no twin, has nothing to look up here (preflight refuses the role
@@ -1121,6 +1128,10 @@ pub fn model_name_refusals(
             }
         }
         for effect in &rule.effects {
+            if let hbs_bench::RuleEffect::On { role, verb, args } = effect {
+                named.extend(answered_names(twin_of(role), role, verb, args));
+                continue;
+            }
             let (role, name, known) = match effect {
                 hbs_bench::RuleEffect::Draw { role, input, .. } => (
                     role,
@@ -1152,4 +1163,37 @@ pub fn model_name_refusals(
         }
     }
     refusals
+}
+
+/// The names the `on` of an answer rule (`hbs_bench.md` 5.5, FX-STD7) gives the role `role`
+/// whose type and twin `found` are that the world would not find when it is built
+/// (`hbs_sim.md` 6.5, `UnknownName`), in this order: the verb, when the type does not declare
+/// it or its twin has no entry for it (a verb without one is never carried out, so it has no
+/// call to answer); then each argument the rule writes, in model order, that is not a
+/// parameter of the verb the type declares (looked at only when the type declares the verb).
+/// Whether an argument's text reads as its parameter's type is the world's to check, as for
+/// every value of a model. A role without a type or twin (`found` is `None`) gives nothing.
+fn answered_names<'m>(
+    found: Option<(&DeviceType, &Twin)>,
+    role: &'m Name,
+    verb: &'m Name,
+    args: &'m [(Name, hbs_schema::Spanned<String>)],
+) -> Vec<(&'m Name, &'m Name)> {
+    let Some((kind, twin)) = found else {
+        return Vec::new();
+    };
+    let declared = kind.verb(verb);
+    let carried = twin.verbs.iter().any(|entry| entry.verb == *verb);
+    let mut named = Vec::new();
+    if declared.is_none() || !carried {
+        named.push((role, verb));
+    }
+    if let Some(declared) = declared {
+        for (arg, _) in args {
+            if !declared.params.iter().any(|param| param.name == *arg) {
+                named.push((role, arg));
+            }
+        }
+    }
+    named
 }

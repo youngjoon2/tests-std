@@ -17,8 +17,8 @@ use hbs_schema::fixtures::type_name;
 use crate::support::{make, remove, scratch, write};
 
 /// The table holds the std pack once, with the version of `packs/std/pack.toml` and the pack
-/// digest computed by hand (`fixtures/s7/csv/std.digests`, the line `pack|std|…` of std 0.6.0,
-/// `sha256sum` and `Get-FileHash`, FX-D26). Slips: a table digest of other bytes (std would be
+/// digest computed by hand (`fixtures/s7/csv/std.digests`, the line `pack|std|…` of std 0.7.0,
+/// `sha256sum` and `Get-FileHash`, FX-STD7). Slips: a table digest of other bytes (std would be
 /// unverified), a version left behind by a revision of the manifest.
 #[test]
 fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
@@ -26,7 +26,7 @@ fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
         panic!("one product pack: {PRODUCT_PACK_TABLE:?}");
     };
     assert_eq!(std.id, "std");
-    assert_eq!(std.version, "0.6.0");
+    assert_eq!(std.version, "0.7.0");
     let manifest = std::fs::read_to_string(product_place().join("std/pack.toml")).unwrap();
     assert!(
         manifest
@@ -60,25 +60,35 @@ fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
 }
 
 /// `Product` only for the id, the version and the digest of an entry, byte for byte; any one of
-/// them other, or no digest, is `ProductUnverified`. Mutations caught: a field left out of the
-/// comparison (the version, the id, the digest), a pack without a digest taken as verified.
+/// them other, or no digest, is `ProductUnverified`. The previous product std (0.6.0, FX-D26)
+/// with its own pack digest is no product of this build either. Mutations caught: a field left
+/// out of the comparison (the version, the id, the digest), a pack without a digest taken as
+/// verified, the 0.6.0 entry kept in the table beside 0.7.0.
 #[test]
 fn only_the_id_the_version_and_the_digest_of_an_entry_are_product() {
     let digest = Digest::new(PRODUCT_PACK_TABLE[0].digest).unwrap();
     let Some(other) = Digest::new(&format!("sha256:{}", "0".repeat(64))) else {
         panic!("a digest of 64 zeros has the shape");
     };
+    let Some(previous) =
+        Digest::new("sha256:25be8f8819a9fdb28a6353e2c2caf60123dfba9d762d951f2ce087594145e8b9")
+    else {
+        panic!("the pack digest of std 0.6.0 has the shape");
+    };
     let std = type_name("std");
     assert_eq!(
-        product_state(&std, "0.6.0", Some(&digest)),
+        product_state(&std, "0.7.0", Some(&digest)),
         PackState::Product
     );
     for (id, version, digest, why) in [
         ("std", "0.3.1", Some(&digest), "version"),
         ("std", "0.2.0", Some(&digest), "old version"),
-        ("std2", "0.6.0", Some(&digest), "id"),
-        ("std", "0.6.0", Some(&other), "digest"),
-        ("std", "0.6.0", None, "no digest"),
+        ("std", "0.6.0", Some(&previous), "previous product"),
+        ("std", "0.6.0", Some(&digest), "previous version"),
+        ("std2", "0.7.0", Some(&digest), "id"),
+        ("std", "0.7.0", Some(&other), "digest"),
+        ("std", "0.7.0", Some(&previous), "previous digest"),
+        ("std", "0.7.0", None, "no digest"),
     ] {
         assert_eq!(
             product_state(&type_name(id), version, digest),
@@ -175,8 +185,8 @@ fn a_copy_of_the_std_pack_is_product_until_a_listed_byte_the_version_or_the_id_d
     copy_std(&place, "std");
     replace_once(
         &place.join("std").join("pack.toml"),
+        "version = \"0.7.0\"",
         "version = \"0.6.0\"",
-        "version = \"0.3.1\"",
     );
     assert_eq!(state_in(&place), PackState::ProductUnverified);
     remove_tree(&place);

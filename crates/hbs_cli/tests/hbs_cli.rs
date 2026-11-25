@@ -32,6 +32,7 @@ mod fx_prof;
 
 mod fx_eng3;
 mod fx_simcmd;
+mod fx_std7;
 mod fx_twin;
 
 mod export;

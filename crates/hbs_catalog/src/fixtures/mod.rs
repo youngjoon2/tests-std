@@ -28,10 +28,11 @@
 //!   [`std_relay_v1`], [`std_debugger_v1`], [`std_console_v1`], [`std_can_v1`],
 //!   [`std_raw_v1`]). The stage-1 values above keep their meaning: they are the frozen
 //!   stage-1 file's.
-//! - The std pack this build ships (std 0.6.0, judgment D-26): the supply type file
+//! - The std pack this build ships (std 0.7.0; judgment D-26 and FX-STD7): the supply type file
 //!   [`TEXT_PRODUCT_SUPPLY`] (`packs/std/types/supply.type.toml`), its digest
 //!   [`digest_product_supply`], its type [`product_supply_v1`] (the frozen supply with what its
-//!   two protecting groups declare), [`std_registry_declared`], the std registry with that
+//!   two protecting groups declare and a twin that holds its load at its current limit),
+//!   [`std_registry_declared`], the std registry with that
 //!   supply type (the frozen supply declares no protection), and [`std_registry_with_supply`],
 //!   the std registry with a supply type of a test's own.
 //! - The pack `demo` of contract 30 (`fixtures/s2/demo/`, `docs/interfaces/demo-pack.md`):
