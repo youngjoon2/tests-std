@@ -24,7 +24,7 @@ fn missing_inputs_and_runs_report_read_errors_without_creating_paths() {
     let missing = scratch.join("absent");
     let digest = hbs_record::fixtures::run_input_digest_pass();
     assert!(matches!(
-        hbs_run_store::list_runs(&missing),
+        hbs_run_store::list_run_folders(&missing),
         Err(StoreError::Read { .. })
     ));
     assert!(matches!(

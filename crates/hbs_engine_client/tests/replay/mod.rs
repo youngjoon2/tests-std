@@ -85,6 +85,70 @@ fn every_hand_transcript_matches_the_actual_client_journal() {
     }
 }
 
+/// The refusal of the digest exchange, as a `load` refusal with the engine's words in both
+/// languages (FX-CLI3), by hand.
+const WORDS: &str = include_str!("words.lines");
+
+/// The one reply line of [`WORDS`].
+fn words_reply() -> String {
+    assert_eq!(
+        WORDS.lines().next(),
+        Some("hbs-lines 1 control refused start words")
+    );
+    let reply = WORDS
+        .lines()
+        .skip(1)
+        .find_map(|line| line.strip_prefix("refusal = "))
+        .unwrap();
+    format!("< {reply}")
+}
+
+/// FX-CLI3: a refused start that carries the engine's words in English and Korean reaches the
+/// caller with both, beside the Korean message. The slips it catches: the new member read as an
+/// unknown one (the start would end the engine as a protocol fault), the words dropped, the two
+/// languages swapped.
+#[test]
+fn a_refused_start_gives_the_caller_the_engines_words_in_both_languages() {
+    if supervised("replay::a_refused_start_gives_the_caller_the_engines_words_in_both_languages") {
+        return;
+    }
+    let refusal = words_reply();
+    let script: String = DIGEST
+        .lines()
+        .map(|line| {
+            if line.starts_with("< ") && line.contains("\"not_started\"") {
+                refusal.as_str()
+            } else {
+                line
+            }
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(script, DIGEST, "the digest refusal was replaced");
+    let executable = install("words", format!("{script}! exit 0\n"));
+    let (mut control, mut events) = launched(&executable);
+    handshake(&mut control);
+    let outcome = block_on(control.start(request(DIGEST, c::Method::Start))).unwrap();
+    assert_eq!(
+        outcome,
+        StartOutcome::NotStarted(NotStarted {
+            target: Known::Known(Target::Simulated),
+            reason: RefusalData::Load {
+                path: Some("*".into()),
+                detail: "EXAMPLE system words".into(),
+            },
+            message: "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words".into(),
+            words: Some(Box::new(c::ErrorReason {
+                english: "hbs: tests/example.hbt: could not read file: EXAMPLE system words".into(),
+                korean: "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words".into(),
+            })),
+        })
+    );
+    block_on(control.shutdown()).unwrap();
+    ended(&mut events);
+    check_journal(&executable, &script);
+}
+
 #[test]
 fn lost_start_is_unknown_and_lost_engine_is_one_event_without_retry() {
     if supervised("replay::lost_start_is_unknown_and_lost_engine_is_one_event_without_retry") {

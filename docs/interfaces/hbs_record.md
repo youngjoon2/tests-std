@@ -1213,7 +1213,7 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 - **접기 결과.** 근거를 위해 `LineResult::evidence`가 실패, 판정 불가, 오류인 판정 줄의 `value`와 `origin`을 기록 그대로 지닌다(둘 다 없으면 `None`). 다른 판정의 줄은 `None`이다. fold는 값을 읽어 판정하지 않으므로 판정과 종료 코드는 바뀌지 않는다(6.4절).
 - CSV 머리: `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin`.
 - **사람의 정지(FX-STOP, 기록 판 2).** 판 2에 열을 더하지 않고 싣는다. 정지가 끊은 테스트(`Aborted`, `TestResult::stopped`)의 이유는 그 정지의 종류다: `reason` 열과 JUnit `error`의 `message`가 `stop`이나 `second_stop`. 선택했으나 정지 때문에 돌지 않은 테스트(`RunResult::not_run`)는 들어간 테스트들 뒤에 기록 순서로 한 행씩 온다: `verdict` `not_evaluated`, `reason` `stopped`, `checks` 0, JUnit은 `skipped`. 실행 단위 `[run]`의 이유에 정지의 종류를 기록 순서로 더한다(`control_lost` 다음). 손 기준은 `fixtures/s7/stop/`의 `first-stop`, `second-stop`(재생 상대, `hbs run`), `debug-stop`(실제 시뮬레이터, 디버그 Stop)의 csv와 xml이다.
-- 손 기준 `fixtures/s7/export/`의 xml과 csv 여덟 파일을 판 2로 손으로 고쳤다. `outcomes.tsv`(판정 대응표)는 바뀌지 않았다. 시험: `hbs_record`의 `tests/export/`(근거, DUT 프로필, 모델 없음, 경로의 신원), `hbs_cli`의 `tests/export/`(같은 손 기준).
+- 손 기준 `fixtures/s7/export/`의 xml과 csv 아홉 파일(찢긴 기록의 `torn-tail.csv` 포함, FX-CLI와 FX-MRG)을 판 2로 손으로 고쳤다. `outcomes.tsv`(판정 대응표)는 바뀌지 않았다. 시험: `hbs_record`의 `tests/export/`(근거, DUT 프로필, 모델 없음, 경로의 신원), `hbs_cli`의 `tests/export/`(같은 손 기준).
 
 ## 내보내기 판 1 (S7-CX, 기존 계약 19)
 

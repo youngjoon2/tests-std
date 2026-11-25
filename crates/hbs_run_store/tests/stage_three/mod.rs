@@ -1,6 +1,6 @@
 use crate::support::*;
 use hbs_record::{EventBody, FoldError, RecordFold, fixtures, fold};
-use hbs_run_store::{StoreError, fold_run, list_runs, read_input, read_run};
+use hbs_run_store::{ListedRun, StoreError, fold_run, list_run_folders, read_input, read_run};
 use hbs_schema::Source;
 use std::fs;
 use std::time::Duration;
@@ -235,7 +235,7 @@ fn listing_is_sorted_metadata_and_input_reading_verifies_content() {
     drop(first);
     fs::remove_file(first_record).unwrap();
     fs::write(second.folder().join("unrelated"), b"invalid").unwrap();
-    let entries = list_runs(&root).unwrap();
+    let entries = runs(&root);
     assert_eq!(
         entries
             .iter()
@@ -255,12 +255,20 @@ fn listing_is_sorted_metadata_and_input_reading_verifies_content() {
             actual: hbs_files::digest(b"changed"),
         })
     );
+    // A folder that is no run is its own item after the runs; the runs stay as they were.
     fs::create_dir(root.join("invalid")).unwrap();
     assert_eq!(
-        list_runs(&root),
-        Err(StoreError::InvalidName {
-            name: "invalid".into()
-        })
+        list_run_folders(&root).unwrap(),
+        entries
+            .into_iter()
+            .map(ListedRun::Run)
+            .chain([ListedRun::Unreadable {
+                folder: root.join("invalid"),
+                error: StoreError::InvalidName {
+                    name: "invalid".into()
+                },
+            }])
+            .collect::<Vec<_>>()
     );
     drop(second);
     remove(&root);
@@ -333,7 +341,6 @@ fn two_processes_publish_the_same_input_once_without_false_exists() {
 /// folder made the whole listing `InvalidName` and no run was listed.
 #[test]
 fn a_misnamed_folder_is_one_unreadable_item_and_the_other_runs_stay_listed() {
-    use hbs_run_store::{ListedRun, list_run_folders};
     let root = scratch("list-misnamed");
     let first = created(&root, "00000002", Source::Simulated);
     let second = created(&root, "00000001", Source::Simulated);
@@ -378,11 +385,6 @@ fn a_misnamed_folder_is_one_unreadable_item_and_the_other_runs_stay_listed() {
             .collect::<Vec<_>>()
     );
     assert_eq!(listed.len(), 5);
-    // The strict listing still names the first problem.
-    assert!(matches!(
-        list_runs(&root),
-        Err(StoreError::InvalidName { .. })
-    ));
     drop((first, second));
     remove(&root);
 }

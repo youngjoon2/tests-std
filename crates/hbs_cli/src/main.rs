@@ -38,8 +38,8 @@ fn help() -> String {
             "사용법: hbs [--lang en|ko] <명령>",
         ),
         hbs_cli::presentation::label(
-            "Commands: run, fmt, check, plan, export, engine, pack, probe, safe, help",
-            "명령: run, fmt, check, plan, export, engine, pack, probe, safe, help",
+            "Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
+            "명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
         ),
         usage_line(&[OsString::from("run")]),
         usage_line(&[OsString::from("fmt")]),
@@ -50,6 +50,7 @@ fn help() -> String {
         usage_line(&[OsString::from("pack")]),
         usage_line(&[OsString::from("probe")]),
         usage_line(&[OsString::from("safe")]),
+        usage_line(&[OsString::from("permit")]),
     ];
     let mut text = String::new();
     for line in lines {
@@ -92,7 +93,7 @@ fn usage(error: &UsageError) -> String {
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, help","hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, help이다").to_owned(),
+        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help","hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다").to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => hbs_cli::presentation::label("hbs: missing argument: test file","hbs: 빠진 인자: 테스트 파일").to_owned(),
@@ -487,7 +488,7 @@ mod tests {
             usage(&UsageError::Missing {
                 option: "<command>"
             }),
-            "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, help이다"
+            "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다"
         );
     }
 

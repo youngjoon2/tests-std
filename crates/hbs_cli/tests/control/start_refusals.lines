@@ -1,0 +1,11 @@
+hbs-lines 1 control start refusals
+no_folder = {"status":"not_started","target":"simulated","kind":"usage","data":{"detail":"tests or output parent is empty"},"message":"hbs: 엔진 제어: 쓸 수 없음(테스트나 출력 부모 폴더가 비었다)","reason":{"en":"hbs: Engine control: Unavailable (tests or output parent is empty)","ko":"hbs: 엔진 제어: 쓸 수 없음(테스트나 출력 부모 폴더가 비었다)"}}
+no_path = {"status":"not_started","target":"simulated","kind":"usage","data":{"detail":"an input path is empty"},"message":"hbs: 엔진 제어: 쓸 수 없음(입력 경로가 비었다)","reason":{"en":"hbs: Engine control: Unavailable (an input path is empty)","ko":"hbs: 엔진 제어: 쓸 수 없음(입력 경로가 비었다)"}}
+tag = {"status":"not_started","target":"simulated","kind":"usage","data":{"detail":"invalid tag: fast run"},"message":"hbs: 엔진 제어: 쓸 수 없음(태그가 올바르지 않다: fast run)","reason":{"en":"hbs: Engine control: Unavailable (invalid tag: fast run)","ko":"hbs: 엔진 제어: 쓸 수 없음(태그가 올바르지 않다: fast run)"}}
+target = {"status":"not_started","target":"future","kind":"usage","data":{"detail":"run target and bench session do not agree"},"message":"hbs: 엔진 제어: 쓸 수 없음(실행 대상과 벤치 세션이 맞지 않는다)","reason":{"en":"hbs: Engine control: Unavailable (run target and bench session do not agree)","ko":"hbs: 엔진 제어: 쓸 수 없음(실행 대상과 벤치 세션이 맞지 않는다)"}}
+not_a_start = {"tests":[],"profile_chain":[{"path":"duts/board_a.dut.toml","sha256":"3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"}],"input_sha256":"819d9885f5121711493f988b062f245b65e86b1239a1ad880c095f632b7815d2","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}
+later_start = {"tests":[{"path":"tests/pass.hbt","sha256":"c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e"}],"profile_chain":[{"path":"duts/board_a.dut.toml","sha256":"3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"}],"input_sha256":"819d9885f5121711493f988b062f245b65e86b1239a1ad880c095f632b7815d2","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs","later":1}
+request = {"id":"rpc:EXAMPLE_ID","jsonrpc":"2.0","method":"run.start","params":EXAMPLE_PARAMS}
+bare_request = {"id":"rpc:EXAMPLE_ID","jsonrpc":"2.0","method":"run.start"}
+bad_run = {"run":1}
+notification = {"jsonrpc":"2.0","method":"run.credit","params":EXAMPLE_PARAMS}

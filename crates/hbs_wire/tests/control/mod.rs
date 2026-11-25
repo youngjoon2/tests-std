@@ -303,6 +303,46 @@ fn response_and_frame_tables_preserve_their_distinctions() {
     );
 }
 
+/// FX-CLI3: the words of a refused start are both languages or nothing. A member of one
+/// language alone, words that are not an object or a language that is not text are refused
+/// with the member's name; a further member inside them is reported as unknown, not dropped.
+/// The slips these catch: a missing `ko` read as an empty text, the words ignored when they are
+/// malformed, and an unknown member inside them lost.
+#[test]
+fn the_words_of_a_refused_start_are_both_languages_or_nothing() {
+    let reply = |words: &str| {
+        raw(&format!(
+            r#"{{"status":"not_started","target":"simulated","kind":"usage","data":{{"detail":"d"}},"message":"m","reason":{words}}}"#
+        ))
+    };
+    for (words, error) in [
+        (
+            r#"{"en":"e"}"#,
+            hbs_wire::WireError::Missing { field: "ko" },
+        ),
+        (
+            r#"{"ko":"k"}"#,
+            hbs_wire::WireError::Missing { field: "en" },
+        ),
+        (r#""e""#, hbs_wire::WireError::WrongType { field: "reason" }),
+        (
+            r#"{"en":"e","ko":1}"#,
+            hbs_wire::WireError::WrongType { field: "ko" },
+        ),
+    ] {
+        assert_eq!(StartReply::decode(&reply(words)), Err(error), "{words}");
+    }
+    let read = StartReply::decode(&reply(r#"{"en":"e","ko":"k","de":"x"}"#)).unwrap();
+    assert_eq!(read.unknown_fields, ["reason.de"]);
+    let StartReply::NotStarted(refused) = read.value else {
+        panic!("not_started")
+    };
+    assert_eq!(
+        refused.words.map(|words| (words.english, words.korean)),
+        Some(("e".to_owned(), "k".to_owned()))
+    );
+}
+
 fn check<T: Body + PartialEq + std::fmt::Debug>(body: T, text: &str) {
     let written = match body.encode() {
         Ok(value) => value,
@@ -388,8 +428,26 @@ fn all_control_bodies_match_independent_hand_bytes() {
             target: simulated(),
             reason: RefusalData::Busy { run: "r1".into() },
             message: "실행 중".into(),
+            words: None,
         }),
         r#"{"status":"not_started","target":"simulated","kind":"busy","data":{"run":"r1"},"message":"실행 중"}"#,
+    );
+    // FX-CLI3: the engine's words in both languages follow the message, in the shape of an
+    // error's `data.reason`, as written by hand.
+    check(
+        StartReply::NotStarted(NotStarted {
+            target: simulated(),
+            reason: RefusalData::Load {
+                path: Some("tests/example.hbt".into()),
+                detail: "EXAMPLE detail".into(),
+            },
+            message: "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE detail".into(),
+            words: Some(Box::new(ErrorReason {
+                english: "hbs: tests/example.hbt: could not read file: EXAMPLE detail".into(),
+                korean: "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE detail".into(),
+            })),
+        }),
+        r#"{"status":"not_started","target":"simulated","kind":"load","data":{"path":"tests/example.hbt","detail":"EXAMPLE detail"},"message":"hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE detail","reason":{"en":"hbs: tests/example.hbt: could not read file: EXAMPLE detail","ko":"hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE detail"}}"#,
     );
     check(Stop { run: "r1".into() }, r#"{"run":"r1"}"#);
     check(StopRequested {}, r#"{"status":"requested"}"#);

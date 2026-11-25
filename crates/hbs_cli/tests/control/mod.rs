@@ -451,6 +451,10 @@ fn exercise_in(
     (output, stderr, messages)
 }
 
+/// The refusal of a file whose digest is not the pinned one is the hand bytes of `c_digest`
+/// with any `--lang` (FX-CLI3): its data names the file and both digests, so no words in two
+/// languages are added and the bytes of bundle C stay. The slips it catches: words added to a
+/// refusal whose data says why, and a reply that follows the console language.
 #[test]
 fn a_digest_mismatch_returns_the_hand_refusal_without_a_run_folder() {
     if support::supervised(
@@ -458,8 +462,23 @@ fn a_digest_mismatch_returns_the_hand_refusal_without_a_run_folder() {
     ) {
         return;
     }
-    let (output, _) = exercise(DIGEST, "s1_boot", "ecu_a", true, support::Simulator::Real);
-    assert!(!output.exists());
+    let mut baseline = None;
+    for language in [None, Some("en"), Some("ko")] {
+        let (output, _, messages) = exercise_in(
+            DIGEST,
+            "s1_boot",
+            "ecu_a",
+            true,
+            support::Simulator::Real,
+            language,
+        );
+        assert!(!output.exists(), "{language:?}");
+        if let Some(first) = &baseline {
+            assert_eq!(&messages, first, "{language:?}");
+        } else {
+            baseline = Some(messages);
+        }
+    }
 }
 
 #[test]
@@ -501,6 +520,277 @@ fn stop_of_a_held_exchange_matches_the_hand_control_transcript() {
         hbs_record::exit_code(&folded.result),
         hbs_record::ExitCode::Errored
     );
+}
+
+/// The hand bytes of the start refusals (FX-CLI3): the replies of the starts that are no run
+/// request, the params that are no start body, and the request line the engine receives.
+const REFUSALS: &str = include_str!("start_refusals.lines");
+
+/// The bytes of `name` in [`REFUSALS`].
+fn refusal_line(name: &str) -> &'static str {
+    assert_eq!(
+        REFUSALS.lines().next(),
+        Some("hbs-lines 1 control start refusals")
+    );
+    REFUSALS
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(" = "))
+        .find(|(key, _)| *key == name)
+        .unwrap_or_else(|| panic!("{name} is not in start_refusals.lines"))
+        .1
+}
+
+/// FX-CLI3 (FX-CLI request 4, FX-CLI2 request 2): the engine's words of a start it refuses
+/// before a run folder exists are in English and Korean (`reason {en, ko}` beside the Korean
+/// `message`), and the replies are the same bytes whatever `--lang` chose: the console language
+/// is the stderr's only (there, the lines of a fault the engine meets). Held against the real
+/// `hbs.exe engine` with no `--lang`, `en` and `ko`, every cause a client can send:
+/// - a start that is no run request (`usage`, its English detail as before): no output folder,
+///   an empty input path, a tag that is no name, a target this version does not know;
+/// - a test file that is not there: `load` with the file and the system's words;
+/// - params that are no start body, no params, members this version does not know:
+///   `invalid_request / invalid_body` with the reason;
+/// - a stop whose params are no stop body (its reply the same bytes for every `--lang`) and a
+///   credit whose params are no credit body (its stderr line in `--lang`).
+///
+/// The slips these catch: the Korean text alone (before FX-CLI3 the refusals had the message
+/// only and a body fault had the Korean text as its detail), a language swapped, words or a
+/// detail that differ with `--lang`, the detail of `usage` changed, a `Debug` form of the wire's
+/// fault on stderr, and a folder made for a refused start.
+#[test]
+fn start_refusals_carry_the_engines_words_in_both_languages() {
+    if support::supervised("control::start_refusals_carry_the_engines_words_in_both_languages") {
+        return;
+    }
+    support::assert_user_place_holds_nothing();
+    let case = support::case_folder();
+    let executable = support::frozen_install(&case.join("install"), support::Simulator::Real);
+    let project = support::project(&case.join("project"));
+    let output = case.join("runs");
+    let mut start = c::Start::decode(
+        sent(STOP, c::Method::Start.as_str())
+            .field("params")
+            .unwrap(),
+    )
+    .unwrap()
+    .value;
+    start.tests[0].path = "tests/pass.hbt".into();
+    start.profile_chain[0].path = "duts/board_a.dut.toml".into();
+    start.output_parent = output.to_str().unwrap().into();
+    let usage = {
+        let mut no_folder = start.clone();
+        no_folder.output_parent = String::new();
+        let mut no_path = start.clone();
+        no_path.tests[0].path = String::new();
+        let mut tag = start.clone();
+        tag.selection.tags = vec!["fast run".into()];
+        let mut target = start.clone();
+        target.target = hbs_wire::Known::Unrecognized("future".into());
+        [
+            (no_folder, refusal_line("no_folder")),
+            (no_path, refusal_line("no_path")),
+            (tag, refusal_line("tag")),
+            (target, refusal_line("target")),
+        ]
+    };
+    let mut missing = start.clone();
+    missing.tests[0].path = "tests/없는 테스트.hbt".into();
+    // The system's words for the file that is not there, as the engine reads them.
+    let gone = fs::read(project.join("tests/없는 테스트.hbt"))
+        .unwrap_err()
+        .to_string();
+    let mut baseline: Option<Vec<String>> = None;
+    for language in [None, Some("en"), Some("ko")] {
+        let mut args = Vec::<OsString>::new();
+        if let Some(code) = language {
+            args.extend([OsString::from("--lang"), OsString::from(code)]);
+        }
+        args.push("engine".into());
+        let (mut connection, mut events) = block_on(hbs_rpc::connect_device(
+            LaunchSpec {
+                executable: executable.clone(),
+                args,
+                cwd: project.clone(),
+                environment: Environment::ExplicitOnly(Vec::new()),
+                termination: Termination::SafeOnEof,
+            },
+            DevicePolicy {
+                classify: |_| Intake::Normal,
+                reserve: 1,
+            },
+        ))
+        .unwrap();
+        let hello = call(
+            &mut connection,
+            c::Method::Initialize,
+            sent(STOP, c::Method::Initialize.as_str())
+                .field("params")
+                .unwrap(),
+        );
+        assert!(hello.field("result").is_some(), "{}", hello.raw());
+        let mut replies = Vec::new();
+        for (start, expected) in &usage {
+            let answer = call(&mut connection, c::Method::Start, &start.encode().unwrap());
+            assert_eq!(
+                answer.field("result").map(|result| result.get()),
+                Some(*expected),
+                "{language:?}"
+            );
+            replies.push(answer.raw().to_owned());
+        }
+        let load = call(
+            &mut connection,
+            c::Method::Start,
+            &missing.encode().unwrap(),
+        );
+        let reply = c::StartReply::decode(load.field("result").unwrap()).unwrap();
+        assert!(reply.unknown_fields.is_empty());
+        assert_eq!(
+            reply.value,
+            c::StartReply::NotStarted(c::NotStarted {
+                target: hbs_wire::Known::Known(c::Target::Simulated),
+                reason: c::RefusalData::Load {
+                    path: Some("tests/없는 테스트.hbt".into()),
+                    detail: gone.clone(),
+                },
+                message: format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}"),
+                words: Some(Box::new(c::ErrorReason {
+                    english: format!("hbs: tests/없는 테스트.hbt: could not read file: {gone}"),
+                    korean: format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}"),
+                })),
+            }),
+            "{language:?}"
+        );
+        replies.push(load.raw().to_owned());
+        // The requests so far: the handshake, the starts that are no run request and the
+        // missing file. The body faults are the next three, each the line as received.
+        let first = usage.len() + 3;
+        let line = |id: usize, params: Option<&str>| match params {
+            Some(params) => refusal_line("request")
+                .replace("EXAMPLE_ID", &id.to_string())
+                .replace("EXAMPLE_PARAMS", params),
+            None => refusal_line("bare_request").replace("EXAMPLE_ID", &id.to_string()),
+        };
+        let wrong = line(first, Some(refusal_line("not_a_start")));
+        let none = line(first + 1, None);
+        let later = line(first + 2, Some(refusal_line("later_start")));
+        for (params, english, korean) in [
+            (
+                Some(refusal_line("not_a_start")),
+                format!(
+                    "the params are not the body of this method: Invalid member type: tests: {wrong}"
+                ),
+                format!("params가 이 메서드의 몸이 아니다: 멤버의 꼴이 다르다: tests: {wrong}"),
+            ),
+            (
+                None,
+                format!("the message has no params: {none}"),
+                format!("메시지에 params가 없다: {none}"),
+            ),
+            (
+                Some(refusal_line("later_start")),
+                format!("the params hold members this version does not know (later): {later}"),
+                format!("params에 이 버전이 모르는 멤버가 있다(later): {later}"),
+            ),
+        ] {
+            let raw = params.map(|text| hbs_rpc::RawValue::from_string(text.into()).unwrap());
+            let mut pending = connection
+                .request(c::Method::Start.as_str(), raw.as_deref())
+                .unwrap();
+            let answer = wait_until(&mut pending, LIMIT).unwrap().unwrap();
+            let error = c::ErrorObject::decode(answer.field("error").unwrap()).unwrap();
+            assert!(error.unknown_fields.is_empty());
+            assert_eq!(
+                error.value,
+                c::ErrorObject {
+                    code: 106,
+                    message: "invalid_request".into(),
+                    data: c::ErrorData {
+                        kind: hbs_wire::Known::Known(c::ErrorKind::InvalidRequest),
+                        detail: Some("invalid_body".into()),
+                        reason: Some(Box::new(c::ErrorReason {
+                            english: format!("hbs: Engine control: Unavailable ({english})"),
+                            korean: format!("hbs: 엔진 제어: 쓸 수 없음({korean})"),
+                        })),
+                    },
+                },
+                "{language:?}"
+            );
+            replies.push(answer.raw().to_owned());
+        }
+        // Another method's body fault keeps its reply the same whatever `--lang` chose; only
+        // the engine's stderr line of a notification's fault follows it.
+        let bad_run = hbs_rpc::RawValue::from_string(refusal_line("bad_run").into()).unwrap();
+        let stop = call(&mut connection, c::Method::Stop, &bad_run);
+        let error = c::ErrorObject::decode(stop.field("error").unwrap()).unwrap();
+        assert_eq!(
+            error.value.data.kind,
+            hbs_wire::Known::Known(c::ErrorKind::InvalidRequest)
+        );
+        replies.push(stop.raw().to_owned());
+        wait_until(
+            &mut connection
+                .notify(c::Method::Credit.as_str(), Some(&bad_run))
+                .unwrap(),
+            LIMIT,
+        )
+        .unwrap()
+        .unwrap();
+        let credit =
+            refusal_line("notification").replace("EXAMPLE_PARAMS", refusal_line("bad_run"));
+        let done = call(
+            &mut connection,
+            c::Method::Shutdown,
+            &c::Shutdown {}.encode().unwrap(),
+        );
+        assert!(done.field("result").is_some(), "{}", done.raw());
+        connection.close_stdin();
+        let mut stderr = Vec::new();
+        loop {
+            match wait_until(&mut events.next(), LIMIT).unwrap() {
+                Some(Event::Stderr(bytes)) => stderr.extend(bytes),
+                Some(Event::Ended(_)) | None => break,
+                Some(other) => panic!("{other:?}"),
+            }
+        }
+        // The line of the credit whose params are no credit body is the console's, in `--lang`.
+        // So is the run's own line for the missing file; it is there only when the engine wrote
+        // it before it answered the start: the run bridge gives the owner a rejection before a
+        // diagnostic queued with it, and the owner then lets the bridge go (`run_bridge.rs`,
+        // outside this package; the FX-CLI3 report asks for it).
+        let (load_line, credit_line) = if language == Some("ko") {
+            (
+                format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}\n"),
+                format!(
+                    "hbs: 엔진 제어: 쓸 수 없음(params가 이 메서드의 몸이 아니다: 멤버의 꼴이 다르다: run: {credit})\n"
+                ),
+            )
+        } else {
+            (
+                format!("hbs: tests/없는 테스트.hbt: could not read file: {gone}\n"),
+                format!(
+                    "hbs: Engine control: Unavailable (the params are not the body of this method: Invalid member type: run: {credit})\n"
+                ),
+            )
+        };
+        let stderr = String::from_utf8(stderr).unwrap();
+        assert_eq!(
+            stderr.strip_prefix(&load_line).unwrap_or(&stderr),
+            credit_line,
+            "{language:?}"
+        );
+        assert!(matches!(
+            connection.reap_within(LIMIT),
+            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
+        ));
+        assert!(!output.exists(), "{language:?}");
+        if let Some(first) = &baseline {
+            assert_eq!(&replies, first, "{language:?}");
+        } else {
+            baseline = Some(replies);
+        }
+    }
 }
 
 fn call(connection: &mut Connection, method: c::Method, params: &hbs_rpc::RawValue) -> Message {

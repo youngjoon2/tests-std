@@ -7,6 +7,7 @@ use crate::{
 use futures::{Stream, future::poll_fn};
 use hbs_record::ControlLoss;
 use hbs_rpc::{Event, Events, Id, Intake, Message, MessageKind, Outcome, Server};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Digest, Name};
 use hbs_wire::{
     Known, control as c,
@@ -42,19 +43,71 @@ pub(crate) fn failure(detail: impl Into<String>) -> CliError {
     }
 }
 
-fn body<T: Body>(message: &Message) -> Result<T, CliError> {
-    let raw = message
-        .field("params")
-        .ok_or_else(|| failure(format!("missing params: {}", message.raw())))?;
-    let body = T::decode(raw).map_err(|error| failure(format!("{error:?}: {}", message.raw())))?;
-    if !body.unknown_fields.is_empty() {
-        return Err(failure(format!(
-            "unknown members {:?}: {}",
-            body.unknown_fields,
+/// The body of a control request or notification, or why its params are not one, in both
+/// languages (FX-CLI3): no params, params the wire cannot read as this method's body (the
+/// wire's own fault, `text::line_fault_in`), or members this version does not know. The line
+/// received follows as it was received.
+fn body_in<T: Body>(message: &Message) -> Result<T, LocalizedText> {
+    let raw = message.field("params").ok_or_else(|| {
+        hbs_schema::human_text!(
+            "the message has no params: {}",
+            "메시지에 params가 없다: {}",
             message.raw()
-        )));
+        )
+    })?;
+    let body = T::decode(raw).map_err(|error| {
+        hbs_schema::human_text!(
+            |lang| "the params are not the body of this method: {}: {}",
+            "params가 이 메서드의 몸이 아니다: {}: {}",
+            crate::text::line_fault_in(lang, &error),
+            message.raw()
+        )
+    })?;
+    if !body.unknown_fields.is_empty() {
+        return Err(hbs_schema::human_text!(
+            "the params hold members this version does not know ({}): {}",
+            "params에 이 버전이 모르는 멤버가 있다({}): {}",
+            body.unknown_fields.join(", "),
+            message.raw()
+        ));
     }
     Ok(body.value)
+}
+
+/// [`body_in`] with the English words as a control fault: they can reach the wire as a
+/// refusal's detail, which stays the same whatever `--lang` chose.
+fn body<T: Body>(message: &Message) -> Result<T, CliError> {
+    body_in(message).map_err(|why| failure(why.english))
+}
+
+/// The engine's diagnostic line of a notification whose params are not its body, in the
+/// console's language (stderr only).
+fn say_body_fault(err: &mut dyn Write, why: &LocalizedText) {
+    crate::text::say(
+        err,
+        control_words(why).text(crate::presentation::language()),
+    );
+}
+
+/// The words of a control fault in both languages, in the form of the `Control` row of
+/// `hbs_cli.md` 22.3 (`hbs: Engine control: Unavailable (<why>)`).
+fn control_words(why: &LocalizedText) -> LocalizedText {
+    LocalizedText::render(|lang| {
+        error_message_in(
+            lang,
+            &CliError::Control {
+                detail: why.text(lang).to_owned(),
+            },
+        )
+    })
+}
+
+/// The wire form of words in both languages (`reason`, `{en, ko}`).
+fn wire_words(words: LocalizedText) -> Box<c::ErrorReason> {
+    Box::new(c::ErrorReason {
+        english: words.english,
+        korean: words.korean,
+    })
 }
 
 fn respond<T: Body>(server: &Server, id: &Id, body: &T) -> Result<hbs_rpc::Receipt, CliError> {
@@ -142,18 +195,33 @@ fn finish_output(server: &Server, mut receipt: hbs_rpc::Receipt) -> Result<(), C
         .map_err(|error| failure(error.to_string()))
 }
 
-fn request(start: c::Start) -> Result<RunRequest, CliError> {
+/// The run request of a start, or why the start cannot be one in both languages (FX-CLI3).
+/// The English text is the `usage` refusal's detail as before.
+fn request(start: c::Start) -> Result<RunRequest, LocalizedText> {
     let target = match (&start.target, start.bench_session) {
         (Known::Known(c::Target::Simulated), None) => hbs_engine::RunTarget::Simulated,
         (Known::Known(c::Target::Bench), Some(_)) => hbs_engine::RunTarget::Bench,
-        _ => return Err(failure("run target and bench session do not agree")),
-    };
-    let file = |input: c::InputFile| -> Result<ExpectedInput, CliError> {
-        if input.path.is_empty() {
-            return Err(failure("an input path is empty"));
+        _ => {
+            return Err(hbs_schema::human_text!(
+                "run target and bench session do not agree",
+                "실행 대상과 벤치 세션이 맞지 않는다"
+            ));
         }
-        let digest = Digest::new(&format!("sha256:{}", input.sha256))
-            .ok_or_else(|| failure(format!("invalid input digest: {}", input.sha256)))?;
+    };
+    let file = |input: c::InputFile| -> Result<ExpectedInput, LocalizedText> {
+        if input.path.is_empty() {
+            return Err(hbs_schema::human_text!(
+                "an input path is empty",
+                "입력 경로가 비었다"
+            ));
+        }
+        let digest = Digest::new(&format!("sha256:{}", input.sha256)).ok_or_else(|| {
+            hbs_schema::human_text!(
+                "invalid input digest: {}",
+                "입력 다이제스트가 올바르지 않다: {}",
+                input.sha256
+            )
+        })?;
         Ok(ExpectedInput {
             path: PathBuf::from(input.path),
             digest,
@@ -165,7 +233,10 @@ fn request(start: c::Start) -> Result<RunRequest, CliError> {
         .map(file)
         .collect::<Result<Vec<_>, _>>()?;
     let Some(leaf) = chain.first() else {
-        return Err(failure("profile chain is empty"));
+        return Err(hbs_schema::human_text!(
+            "profile chain is empty",
+            "프로필 사슬이 비었다"
+        ));
     };
     let dut = InputRef {
         path: leaf.path.clone(),
@@ -182,16 +253,28 @@ fn request(start: c::Start) -> Result<RunRequest, CliError> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     if tests.is_empty() || start.output_parent.is_empty() {
-        return Err(failure("tests or output parent is empty"));
+        return Err(hbs_schema::human_text!(
+            "tests or output parent is empty",
+            "테스트나 출력 부모 폴더가 비었다"
+        ));
     }
     let tags = start
         .selection
         .tags
         .iter()
-        .map(|tag| Name::new(tag).ok_or_else(|| failure(format!("invalid tag: {tag}"))))
+        .map(|tag| {
+            Name::new(tag).ok_or_else(|| {
+                hbs_schema::human_text!("invalid tag: {tag}", "태그가 올바르지 않다: {tag}")
+            })
+        })
         .collect::<Result<_, _>>()?;
-    let digest = Digest::new(&format!("sha256:{}", start.input_sha256))
-        .ok_or_else(|| failure(format!("invalid run input digest: {}", start.input_sha256)))?;
+    let digest = Digest::new(&format!("sha256:{}", start.input_sha256)).ok_or_else(|| {
+        hbs_schema::human_text!(
+            "invalid run input digest: {}",
+            "실행 입력 다이제스트가 올바르지 않다: {}",
+            start.input_sha256
+        )
+    })?;
     Ok(RunRequest {
         tests,
         dut,
@@ -285,21 +368,44 @@ fn control_loss(event: &Event) -> ControlLoss {
     }
 }
 
-fn protocol_message(error: &CliError) -> String {
+/// The engine's words of a start it refuses before a run folder exists, in both languages
+/// (FX-CLI3): a file's digest mismatch with the two hex digests, every other error as the
+/// engine's diagnostic says it. The Korean text is `NotStarted.message` (bundle C).
+fn refusal_words(error: &CliError) -> LocalizedText {
     if let CliError::Input(hbs_files::InputError::DigestMismatch {
         path,
         expected,
         actual,
     }) = error
     {
-        return format!(
+        return hbs_schema::human_text!(
+            "hbs: {}: digest mismatch: expected {}, bytes read {}",
             "hbs: {}: 다이제스트가 다르다: 기대 {}, 읽은 바이트 {}",
             path.display(),
             expected.hex(),
             actual.hex()
         );
     }
-    error_message_in(hbs_schema::language::Language::Korean, error)
+    LocalizedText::render(|lang| error_message_in(lang, error))
+}
+
+/// The reply to a start the engine refuses before a run folder exists. The engine's words in
+/// both languages go with a `usage` or `load` refusal, whose detail is the cause as the engine
+/// met it; a `digest_mismatch` (the path and the two digests) or `busy` (the run) says why in
+/// its data, and its bytes are those of bundle C (FX-CLI3, `hbs_wire.md`).
+fn not_started(target: Known<c::Target>, error: &CliError, message: String) -> c::NotStarted {
+    let reason = refusal(error);
+    let words = matches!(
+        reason,
+        c::RefusalData::Usage { .. } | c::RefusalData::Load { .. }
+    )
+    .then(|| wire_words(refusal_words(error)));
+    c::NotStarted {
+        target,
+        reason,
+        message,
+        words,
+    }
 }
 
 struct Active {
@@ -409,7 +515,7 @@ pub(crate) fn finish_run(
             Err(error) => error,
             Ok(_) => failure("run returned without creating a folder"),
         };
-        let message = protocol_message(&error);
+        let message = refusal_words(&error).korean;
         worker.rejected(error, message);
     }
 }
@@ -698,12 +804,14 @@ fn serve(
                                     Some(started) => respond(
                                         &server,
                                         id,
+                                        // The run of `busy` says why (FX-CLI3): no words.
                                         &c::StartReply::NotStarted(c::NotStarted {
                                             target: started.target.clone(),
                                             reason: c::RefusalData::Busy {
                                                 run: started.run.clone(),
                                             },
                                             message: "hbs: 실행 중인 테스트가 있다".to_owned(),
+                                            words: None,
                                         }),
                                     ),
                                     None => reject(
@@ -715,18 +823,21 @@ fn serve(
                                 })
                             } else {
                                 let start = if method == c::Method::DebugStart {
-                                    body::<c::DebugStart>(&message).map(|d| {
+                                    body_in::<c::DebugStart>(&message).map(|d| {
                                         (d.start, Some((d.breakpoints, d.pause_on_failure)))
                                     })
                                 } else {
-                                    body::<c::Start>(&message).map(|s| (s, None))
+                                    body_in::<c::Start>(&message).map(|s| (s, None))
                                 };
                                 match start {
-                                    Err(error) => Some(reject(
+                                    // The spelling of a bench method's body fault, and the
+                                    // engine's words in both languages (FX-CLI3).
+                                    Err(why) => Some(refuse(
                                         &server,
                                         id,
                                         c::ErrorKind::InvalidRequest,
-                                        Some(protocol_message(&error)),
+                                        Some("invalid_body".to_owned()),
+                                        Some(control_words(&why)),
                                     )),
                                     Ok((start, debug)) => {
                                         let bridge = Arc::new(RunBridge::configured(debug));
@@ -800,15 +911,21 @@ fn serve(
                                                     )),
                                                 }
                                             }
-                                            Err(error) => Some(respond(
-                                                &server,
-                                                id,
-                                                &c::StartReply::NotStarted(c::NotStarted {
-                                                    target,
-                                                    reason: refusal(&error),
-                                                    message: protocol_message(&error),
-                                                }),
-                                            )),
+                                            Err(why) => {
+                                                let words = control_words(&why);
+                                                Some(respond(
+                                                    &server,
+                                                    id,
+                                                    &c::StartReply::NotStarted(c::NotStarted {
+                                                        target,
+                                                        reason: c::RefusalData::Usage {
+                                                            detail: why.english,
+                                                        },
+                                                        message: words.korean.clone(),
+                                                        words: Some(wire_words(words)),
+                                                    }),
+                                                ))
+                                            }
                                         }
                                     }
                                 }
@@ -868,15 +985,15 @@ fn serve(
                         }
                         (Some(c::Method::MonitorCredit), None) => {
                             if let Some(service) = &bench {
-                                match body::<c::MonitorCredit>(&message) {
+                                match body_in::<c::MonitorCredit>(&message) {
                                     Ok(credit) => service.monitor_credit(credit),
-                                    Err(error) => crate::text::say(err, &error_message(&error)),
+                                    Err(why) => say_body_fault(err, &why),
                                 }
                             }
                             None
                         }
                         (Some(c::Method::Credit), None) => {
-                            match body::<c::Credit>(&message) {
+                            match body_in::<c::Credit>(&message) {
                                 Ok(credit) => {
                                     if let Some(active) = &mut active
                                         && active
@@ -887,7 +1004,7 @@ fn serve(
                                         active.credit = true;
                                     }
                                 }
-                                Err(error) => crate::text::say(err, &error_message(&error)),
+                                Err(why) => say_body_fault(err, &why),
                             }
                             None
                         }
@@ -1048,11 +1165,11 @@ fn serve(
                 Some(respond(
                     &server,
                     &id,
-                    &c::StartReply::NotStarted(c::NotStarted {
-                        target: Known::Known(run.target),
-                        reason: refusal(&error),
+                    &c::StartReply::NotStarted(not_started(
+                        Known::Known(run.target),
+                        &error,
                         message,
-                    }),
+                    )),
                 ))
             }
             Ready::Run(Update::Debug(changed)) => {
@@ -1136,5 +1253,203 @@ mod start_refusals {
             assert_eq!(start_refusal(true, || Err(kind)), Err((kind, None)));
         }
         assert_eq!(start_refusal(true, || Ok(())), Ok(()));
+    }
+}
+
+#[cfg(test)]
+mod refusal_words_tests {
+    //! FX-CLI3: the engine's words of a refused start in both languages. The process test
+    //! (`tests/control`, `start_refusals_carry_the_engines_words_in_both_languages`) reaches
+    //! every cause a client can send: an empty output folder, an empty input path, a tag that is
+    //! no name, an unknown target, a missing test file, and params that are no start body, none
+    //! or with unknown members. The other causes cannot come from a real client: the wire itself
+    //! refuses an empty list, a digest that is not 64 hex digits and a known target that does not
+    //! agree with its session before the engine sees them, and the run worker's other errors
+    //! (a host refusal, a control fault) need a run that fails so before its folder. These tests
+    //! hold the words of every cause of a start that is no request, and of those errors.
+
+    use super::*;
+
+    fn text(english: &str, korean: &str) -> LocalizedText {
+        LocalizedText {
+            english: english.to_owned(),
+            korean: korean.to_owned(),
+        }
+    }
+
+    fn start() -> c::Start {
+        c::Start {
+            bench_session: None,
+            tests: vec![c::InputFile {
+                path: "tests/example.hbt".into(),
+                sha256: "0".repeat(64),
+            }],
+            profile_chain: vec![c::InputFile {
+                path: "duts/example.dut.toml".into(),
+                sha256: "1".repeat(64),
+            }],
+            input_sha256: "2".repeat(64),
+            target: Known::Known(c::Target::Simulated),
+            selection: c::Selection {
+                tests: vec![],
+                tags: vec![],
+            },
+            output_parent: "runs".into(),
+        }
+    }
+
+    /// Every cause of a start that is no run request has its words in both languages, and the
+    /// English one stays the `usage` detail of before. The slips: one language for both, a
+    /// language swapped, a cause said with another cause's words.
+    #[test]
+    fn every_cause_of_a_start_that_is_no_request_is_said_in_both_languages() {
+        let mut cases: Vec<(c::Start, LocalizedText)> = Vec::new();
+        let mut session = start();
+        session.bench_session = Some(1);
+        cases.push((
+            session,
+            text(
+                "run target and bench session do not agree",
+                "실행 대상과 벤치 세션이 맞지 않는다",
+            ),
+        ));
+        let mut path = start();
+        path.tests[0].path = String::new();
+        cases.push((path, text("an input path is empty", "입력 경로가 비었다")));
+        let mut digest = start();
+        digest.profile_chain[0].sha256 = "EXAMPLE".into();
+        cases.push((
+            digest,
+            text(
+                "invalid input digest: EXAMPLE",
+                "입력 다이제스트가 올바르지 않다: EXAMPLE",
+            ),
+        ));
+        let mut chain = start();
+        chain.profile_chain.clear();
+        cases.push((
+            chain,
+            text("profile chain is empty", "프로필 사슬이 비었다"),
+        ));
+        let mut tests = start();
+        tests.tests.clear();
+        cases.push((
+            tests,
+            text(
+                "tests or output parent is empty",
+                "테스트나 출력 부모 폴더가 비었다",
+            ),
+        ));
+        let mut tag = start();
+        tag.selection.tags = vec!["fast run".into()];
+        cases.push((
+            tag,
+            text("invalid tag: fast run", "태그가 올바르지 않다: fast run"),
+        ));
+        let mut input = start();
+        input.input_sha256 = "EXAMPLE".into();
+        cases.push((
+            input,
+            text(
+                "invalid run input digest: EXAMPLE",
+                "실행 입력 다이제스트가 올바르지 않다: EXAMPLE",
+            ),
+        ));
+        for (start, expected) in cases {
+            assert_eq!(request(start).err(), Some(expected.clone()));
+            assert_eq!(
+                control_words(&expected),
+                LocalizedText {
+                    english: format!("hbs: Engine control: Unavailable ({})", expected.english),
+                    korean: format!("hbs: 엔진 제어: 쓸 수 없음({})", expected.korean),
+                }
+            );
+        }
+        assert!(request(start()).is_ok());
+    }
+
+    /// The words go with `usage` and `load` only: a digest mismatch and the run input's digest
+    /// say why in their data, so their reply keeps the bytes of bundle C. Every message is the
+    /// Korean words. The slips: words added to a refusal whose data says why, words left out of
+    /// one whose detail does not, a host's reason said in one language.
+    #[test]
+    fn the_words_go_with_a_refusal_whose_data_does_not_say_why() {
+        let a = Digest::new(&format!("sha256:{}", "a".repeat(64))).unwrap();
+        let b = Digest::new(&format!("sha256:{}", "b".repeat(64))).unwrap();
+        let target = || Known::Known(c::Target::Simulated);
+        let file = CliError::Input(hbs_files::InputError::DigestMismatch {
+            path: PathBuf::from("tests/example.hbt"),
+            expected: a.clone(),
+            actual: b.clone(),
+        });
+        let words = refusal_words(&file);
+        assert_eq!(
+            words,
+            text(
+                &format!(
+                    "hbs: tests/example.hbt: digest mismatch: expected {}, bytes read {}",
+                    a.hex(),
+                    b.hex()
+                ),
+                &format!(
+                    "hbs: tests/example.hbt: 다이제스트가 다르다: 기대 {}, 읽은 바이트 {}",
+                    a.hex(),
+                    b.hex()
+                ),
+            )
+        );
+        let refused = not_started(target(), &file, words.korean.clone());
+        assert_eq!(refused.message, words.korean);
+        assert_eq!(refused.words, None);
+        let whole = CliError::InputDigest {
+            expected: a.clone(),
+            actual: b.clone(),
+        };
+        let refused = not_started(target(), &whole, refusal_words(&whole).korean);
+        assert!(matches!(
+            refused.reason,
+            c::RefusalData::DigestMismatch { path: None, .. }
+        ));
+        assert_eq!(refused.words, None);
+        let host = CliError::MachineHost {
+            detail: text("EXAMPLE host reason", "EXAMPLE 호스트 이유"),
+            control: None,
+        };
+        let read = CliError::Input(hbs_files::InputError::Read {
+            path: PathBuf::from("tests/example.hbt"),
+            detail: "EXAMPLE system words".into(),
+        });
+        let control = failure("EXAMPLE fault");
+        for (error, english, korean) in [
+            (&host, "EXAMPLE host reason", "EXAMPLE 호스트 이유"),
+            (
+                &read,
+                "hbs: tests/example.hbt: could not read file: EXAMPLE system words",
+                "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words",
+            ),
+            (
+                &control,
+                "hbs: Engine control: Unavailable (EXAMPLE fault)",
+                "hbs: 엔진 제어: 쓸 수 없음(EXAMPLE fault)",
+            ),
+        ] {
+            let refused = not_started(target(), error, refusal_words(error).korean);
+            assert!(
+                matches!(
+                    refused.reason,
+                    c::RefusalData::Usage { .. } | c::RefusalData::Load { .. }
+                ),
+                "{error:?}"
+            );
+            assert_eq!(refused.message, korean, "{error:?}");
+            assert_eq!(
+                refused.words,
+                Some(Box::new(c::ErrorReason {
+                    english: english.into(),
+                    korean: korean.into(),
+                })),
+                "{error:?}"
+            );
+        }
     }
 }

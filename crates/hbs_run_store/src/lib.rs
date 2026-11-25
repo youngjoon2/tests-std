@@ -37,7 +37,7 @@ pub use cleanup::{CleanupError, RunSelection, select_run};
 pub use read::{AttachmentLine, read_attachment, read_attachment_lines, read_run};
 pub use stage_three::{
     FoldedRun, ListedRun, RunEntry, TornLine, fold_run, fold_run_to_torn, fold_run_with,
-    list_run_folders, list_runs, read_input,
+    list_run_folders, read_input,
 };
 pub use store::{RunStore, create_run};
 
