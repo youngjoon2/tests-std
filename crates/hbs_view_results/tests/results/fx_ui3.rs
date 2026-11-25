@@ -191,3 +191,34 @@ fn a_version_3_path_links_by_its_kind_and_a_version_2_path_by_the_rule_before(
     assert_eq!(probe.requests.borrow().len(), 3);
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
+
+/// FX-UI2e request 3: the English of [이전 실패] and [다음 실패] is `Previous failure row` and
+/// `Next failure row`, not the words of the reason `앞의 실패` (`Previous failure`); the Korean
+/// stays. Catches the buttons of before FX-UI3, whose English was the reason's words.
+#[gpui::test]
+fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
+    let root = hbs_testkit::scratch_dir("results-failure-buttons");
+    let folder = record_folder(&root, "00000001", fixtures::MAKE_SAFE_RECORD);
+    for (lang, shown, hidden) in [
+        (
+            hbs_ui::UiLanguage::English,
+            ["text:Previous failure row", "text:Next failure row"],
+            ["text:Previous failure", "text:Next failure"],
+        ),
+        (
+            hbs_ui::UiLanguage::Korean,
+            ["text:이전 실패", "text:다음 실패"],
+            ["text:Previous failure row", "text:Next failure row"],
+        ),
+    ] {
+        let (mut v, _view, services) = crate::support::open_in(cx, lang);
+        open_record(&mut v, &services, &folder);
+        for selector in shown {
+            assert!(v.debug_bounds(selector).is_some(), "{lang:?}: {selector}");
+        }
+        for selector in hidden {
+            assert!(v.debug_bounds(selector).is_none(), "{lang:?}: {selector}");
+        }
+    }
+    fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
+}
