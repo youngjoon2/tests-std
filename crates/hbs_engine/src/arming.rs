@@ -374,9 +374,11 @@ impl Arming {
                 .iter()
                 .any(|d| d.description.pack_state == hbs_catalog::PackState::Development)
         {
+            // Record text, like the other details of this refusal: the kind is what a screen
+            // translates (FR-FNA-28).
             return Err(reason(
                 "pack_not_allowed",
-                "개발 중 팩은 무인 허가로 사용할 수 없음",
+                "a pack in development cannot be used under an unattended permit",
             ));
         }
         Ok(())

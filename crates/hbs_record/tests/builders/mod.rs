@@ -389,6 +389,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
     assert_eq!(
         line(),
         LineResult {
+            evidence: None,
             blocked_by: None,
             step: at(6),
             verdict: Verdict::Pass,

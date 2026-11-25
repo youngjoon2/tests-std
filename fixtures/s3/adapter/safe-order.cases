@@ -1,16 +1,24 @@
-hbs-safe-order 1
+hbs-safe-order 2
 # role connection device; the complete order includes roles absent from safe_order.
+# Version 2 (FR judgment 96 D-9): a role of another device between two roles of one device is
+# refused on any connection, since the roles of one device share one start delay.
 case same_connection_rejected
 role a1 c1 device_a
 role b c1 device_b
 role a2 c1 device_a
 order a1 b a2
 expect safe_order_interleaved
-case different_connections_accepted
+case device_split_by_another_connection_rejected
 role a1 c1 device_a
 role b c2 device_b
 role a2 c1 device_a
 order a1 b a2
+expect safe_order_interleaved
+case different_connections_between_devices_accepted
+role a c1 device_a
+role b c2 device_b
+role c c1 device_c
+order a b c
 expect accepted
 case grouped_accepted
 role a1 c1 device_a

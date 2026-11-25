@@ -129,6 +129,28 @@ impl Run {
         Ok(())
     }
 
+    /// Ends a pause, or a pause still to take effect, without a person's Resume: the control
+    /// side is gone (a control loss in a cleanup). A pause that took effect gets its `resumed`
+    /// line, so that the record does not show the cleanup going on inside a pause.
+    pub(crate) fn end_pause(&mut self, cx: &Context, out: &mut Vec<Effect>) {
+        let was_paused = self.control.paused;
+        self.control.paused = false;
+        self.control.pause_requested = false;
+        if let Some(session) = &mut self.session {
+            session.pause_at = None;
+        }
+        // An outstanding wait (a teardown `wait`, or a watch sample asked while paused) stays
+        // outstanding: its answer continues the walk.
+        if was_paused {
+            out.push(Effect::Record(EventBody::Pause(PauseEvent {
+                action: PauseAction::Resumed,
+                at: self.now,
+                clock: cx.clock(),
+                until: None,
+            })));
+        }
+    }
+
     pub(crate) fn expire_session(&mut self, cx: &Context, out: &mut Vec<Effect>) -> bool {
         let Some(session) = &mut self.session else {
             return false;

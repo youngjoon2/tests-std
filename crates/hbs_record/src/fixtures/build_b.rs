@@ -519,6 +519,7 @@ pub(crate) fn port_lost(detail: Option<Detail>, at: u64) -> EventBody {
 
 pub(crate) fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult {
+        evidence: None,
         step,
         verdict,
         blocked_by: None,

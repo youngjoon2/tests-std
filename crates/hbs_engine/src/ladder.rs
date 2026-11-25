@@ -86,6 +86,9 @@ struct Lane {
     round_origin: Option<Nanos>,
     confirmations: VecDeque<(Name, Vec<Name>, Vec<SessionSafeResult>)>,
     confirmation_until: Option<Nanos>,
+    /// The T2 end of a safe request of the restarted round that did not end `done`: the lane
+    /// waits for it after its other devices, then ends the rest unknown.
+    failed_until: Option<Nanos>,
 }
 
 #[derive(Clone, Debug)]
@@ -384,6 +387,7 @@ impl Run {
                 round_origin: None,
                 confirmations: VecDeque::new(),
                 confirmation_until: None,
+                failed_until: None,
             });
         }
         self.safety = Some(Safety {
@@ -444,9 +448,12 @@ impl Run {
             .collect();
         for end in ends {
             // A declared confirmation must be observed. A successful safe-only send on a
-            // restarted adapter cannot substitute for that read.
+            // restarted adapter cannot substitute for that read. A channel the device cannot
+            // confirm settles at commanded, the best it reaches (section 17.10); a failure and
+            // an unknown keep their intent.
             let settlement = match end.state {
                 EndState::Confirmed => Some(JournalSettlement::Confirmed),
+                EndState::Commanded => Some(JournalSettlement::Commanded),
                 _ => None,
             };
             if let Some(settlement) = settlement {
@@ -574,6 +581,10 @@ impl Run {
                                 };
                                 continue;
                             }
+                            if let Some(until) = lane.failed_until.take() {
+                                lane.phase = Phase::WaitT2 { until };
+                                continue;
+                            }
                             break;
                         };
                         let session = self
@@ -645,6 +656,17 @@ impl Run {
                             continue;
                         };
                         roles.remove(0);
+                        // A role an earlier round already ended keeps that one end state line:
+                        // the restarted round safes its device again but reads only the rest.
+                        if self.ended.contains(&role) {
+                            lane.phase = Phase::Confirm {
+                                device,
+                                roles,
+                                channels,
+                                until,
+                            };
+                            continue;
+                        }
                         let SafeFit::Reach { confirm, .. } = &cx.role(&role)?.safe else {
                             self.commanded_release_end(cx, &role, &channels, out)?;
                             lane.phase = Phase::Confirm {
@@ -1041,6 +1063,15 @@ impl Run {
             ));
             lane.next += 1;
             lane.phase = Phase::Ready { at: self.now };
+        } else if lane.restarted {
+            // The restarted round is the ladder's last: the device whose safe request failed
+            // waits for T2 and ends unknown, but the next devices of the connection still get
+            // their safe requests and confirm reads first (design 7: one device's failure does
+            // not block the rest; FR-FNA-6).
+            lane.cause = detail;
+            lane.failed_until = Some(lane.failed_until.map_or(until, |at| at.max(until)));
+            lane.next += 1;
+            lane.phase = Phase::Ready { at: self.now };
         } else {
             lane.cause = detail;
             lane.phase = if lane.restarted {
@@ -1108,9 +1139,33 @@ impl Run {
                     &plain_channels(&channels, self.session_channel(&role)?.endpoint.as_str()),
                     &mut out,
                 )?;
-                let confirmed = out[before..].iter().any(|effect| matches!(effect, Effect::Record(EventBody::EndState(end)) if end.state == EndState::Confirmed));
-                if confirmed {
+                let states: Vec<EndState> = out[before..]
+                    .iter()
+                    .filter_map(|effect| match effect {
+                        Effect::Record(EventBody::EndState(end)) => Some(end.state),
+                        _ => None,
+                    })
+                    .collect();
+                let confirmed = states.iter().all(|state| *state == EndState::Confirmed);
+                // The end state is what the engine read (sections 5.7, 17.9). A read the device
+                // answered that cannot confirm (a weak origin, no field, a "not known" word, a
+                // release it does not read) is that device's best: another round cannot read
+                // more. A failure or an unanswered read climbs the ladder once; on the
+                // restarted round the read stands as it is, and the next device of the
+                // connection is still confirmed (FR-FNA-6).
+                let answered = matches!(reply, CallReply::Done { .. });
+                let failed = states.contains(&EndState::Failed);
+                if confirmed || (answered && !failed) || lane.restarted {
                     self.settle_ends(before, &out)?;
+                    if !confirmed {
+                        let now = self.now;
+                        self.session_mut()?.revoke(
+                            cx,
+                            now,
+                            RevocationReason::SafetyRequested,
+                            &mut out,
+                        );
+                    }
                     lane.phase = Phase::Confirm {
                         device,
                         roles,
@@ -1614,6 +1669,7 @@ impl Run {
             lane.round_origin = None;
             lane.confirmations.clear();
             lane.confirmation_until = None;
+            lane.failed_until = None;
             lane.phase = Phase::Restoring {
                 until: after(now, lane.request_ms)?,
             };

@@ -1,11 +1,14 @@
 //! Report projections of a folded run, contract 19.
-use crate::{Capability, EndState, Header, RunResult};
-use hbs_schema::{Digest, Name, Verdict};
+use crate::{Capability, EndState, Header, LineResult, LineValue, RunResult, TestResult};
+use hbs_schema::{Digest, Name, Source, Value, Verdict};
 use hbs_script::{NodeKind, parse};
 use hbs_text::TextDocument;
 use std::collections::HashMap;
 
-pub const EXPORT_VERSION: u32 = 1;
+/// Version 2 (FR-VER-13, GEN-X-08): the DUT profile the run used (the header's name and
+/// digest), the simulation's DUT model, and the evidence of a failed, inconclusive or erring
+/// test (its deciding line, the line as written, the value and origin it recorded).
+pub const EXPORT_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -106,6 +109,93 @@ struct Row<'a> {
     line: Option<u32>,
     checks: Option<u32>,
     outcome: Outcome<'a>,
+    evidence: Option<Evidence>,
+}
+
+/// The deciding line of a test that failed, was inconclusive or erred: the first of its
+/// verdict lines, in record order, whose verdict is the test's. Only recorded facts: the line
+/// as written in the input copy, and the value and origin its verdict line holds.
+struct Evidence {
+    line: u32,
+    expected: String,
+    observed: Option<String>,
+    origin: Option<&'static str>,
+}
+
+/// The value as the record spells it, in one text: a quantity as its number and symbol, a word
+/// or a text as written, bytes in lowercase hex, an address in decimal (`hbs_record.md` 4.5).
+fn value_text(value: &LineValue) -> String {
+    match value {
+        LineValue::Known(known) => match known {
+            Value::Quantity(quantity) => quantity.to_string(),
+            Value::Int(number) => number.to_string(),
+            Value::Bool(truth) => truth.to_string(),
+            Value::Text(text) | Value::Path(text) => text.clone(),
+            Value::Word(word) | Value::Role(word) => word.as_str().to_owned(),
+            Value::Bytes(bytes) => bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+            Value::Address(address) => address.to_string(),
+            Value::Unit(unit) => unit.symbol.clone(),
+            // A value of a later version: its debug text, as the screens show it (FB-2).
+            other => format!("{other:?}"),
+        },
+        LineValue::UnknownUnit(unknown) => format!("{} {}", unknown.value, unknown.symbol),
+        LineValue::UnknownUnitValue { symbol } => symbol.clone(),
+    }
+}
+
+fn line_text(document: &TextDocument, line: u32) -> Option<String> {
+    let index = usize::try_from(line).ok()?.checked_sub(1)?;
+    let found = document.lines().get(index)?;
+    document
+        .text(found.content)
+        .map(|text| text.trim().to_owned())
+}
+
+fn deciding_line(test: &TestResult) -> Option<&LineResult> {
+    matches!(
+        test.verdict,
+        Verdict::Fail | Verdict::Inconclusive(_) | Verdict::Error
+    )
+    .then(|| test.lines.iter().find(|line| line.verdict == test.verdict))
+    .flatten()
+}
+
+/// The test file's identity in a report (export version 2, GEN-R-18): its recorded path made
+/// the same however the caller wrote it (`/` between segments, no `.` segment, a `..` taken
+/// back over the segment before it), or nothing when the path is absolute: a path of one PC
+/// (it may hold a user's folder) is no identity of the test, and the digest names it instead.
+fn portable(path: &str) -> Option<String> {
+    let separators = ['/', '\\'];
+    let rooted = path.starts_with(separators)
+        || path
+            .split(separators)
+            .next()
+            .is_some_and(|first| first.contains(':'));
+    if rooted {
+        return None;
+    }
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path.split(separators) {
+        match segment {
+            "" | "." => {}
+            ".." if segments.last().is_some_and(|last| *last != "..") => {
+                segments.pop();
+            }
+            other => segments.push(other),
+        }
+    }
+    (!segments.is_empty()).then(|| segments.join("/"))
+}
+
+/// The fact of the simulation's DUT model: `none` without one (DUT 모델 없음), else the
+/// digest of the model the run used. A bench run has no such fact.
+fn dut_model(header: &Header) -> Option<String> {
+    (header.target == Source::Simulated).then(|| {
+        header
+            .sim_model
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), |model| model.as_str().to_owned())
+    })
 }
 fn xml_attr(raw: &str) -> Result<String, ExportError> {
     let mut out = String::with_capacity(raw.len());
@@ -165,10 +255,10 @@ pub struct ExportSource {
     pub document: TextDocument,
 }
 
-fn test_ids(
+fn checked(
     digest: &Digest,
     load: &mut impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
-) -> Result<HashMap<u32, Option<Name>>, ExportError> {
+) -> Result<TextDocument, ExportError> {
     let source = load(digest)?;
     if source.digest != *digest {
         return Err(ExportError::DigestMismatch {
@@ -176,14 +266,20 @@ fn test_ids(
             actual: source.digest,
         });
     }
-    let parsed = parse(&source.document);
+    Ok(source.document)
+}
+
+fn test_ids(
+    digest: &Digest,
+    document: &TextDocument,
+) -> Result<HashMap<u32, Option<Name>>, ExportError> {
+    let parsed = parse(document);
     let mut ids = HashMap::new();
     for node in &parsed.nodes {
         if !matches!(node.kind, NodeKind::Test(_)) {
             continue;
         }
-        let Some(line) = source
-            .document
+        let Some(line) = document
             .line(node.line)
             .and_then(|line| u32::try_from(line.number).ok())
         else {
@@ -215,9 +311,9 @@ pub fn export(
     if header.target != run.source {
         return Err(ExportError::SourceMismatch);
     }
-    let mut files: HashMap<&Digest, Option<&str>> = HashMap::new();
+    let mut files: HashMap<&Digest, Option<String>> = HashMap::new();
     for input in &header.inputs {
-        let path = Some(input.path.as_str());
+        let path = portable(&input.path);
         files
             .entry(&input.input)
             .and_modify(|old| {
@@ -227,17 +323,53 @@ pub fn export(
             })
             .or_insert(path);
     }
+    let mut documents: HashMap<&Digest, TextDocument> = HashMap::new();
     let mut inputs = HashMap::new();
     for test in &run.tests {
         if let std::collections::hash_map::Entry::Vacant(entry) = inputs.entry(&test.step.input) {
-            entry.insert(test_ids(&test.step.input, &mut load)?);
+            let document = checked(&test.step.input, &mut load)?;
+            entry.insert(test_ids(&test.step.input, &document)?);
+            documents.insert(&test.step.input, document);
         }
+    }
+    let mut evidence = Vec::with_capacity(run.tests.len());
+    for test in &run.tests {
+        let Some(line) = deciding_line(test) else {
+            evidence.push(None);
+            continue;
+        };
+        if !documents.contains_key(&line.step.input) {
+            let document = checked(&line.step.input, &mut load)?;
+            documents.insert(&line.step.input, document);
+        }
+        let expected = documents
+            .get(&line.step.input)
+            .and_then(|document| line_text(document, line.step.line))
+            .ok_or_else(|| ExportError::MissingTest {
+                digest: line.step.input.clone(),
+                line: line.step.line,
+            })?;
+        evidence.push(Some(Evidence {
+            line: line.step.line,
+            expected,
+            observed: line
+                .evidence
+                .as_ref()
+                .and_then(|kept| kept.value.as_ref())
+                .map(value_text),
+            origin: line
+                .evidence
+                .as_ref()
+                .and_then(|kept| kept.origin)
+                .map(|origin| origin.as_str()),
+        }));
     }
     let issues = run_outcome(run);
     let mut rows: Vec<_> = run
         .tests
         .iter()
-        .map(|t| {
+        .zip(evidence)
+        .map(|(t, evidence)| {
             let id = inputs
                 .get(&t.step.input)
                 .and_then(|index| index.get(&t.step.line))
@@ -249,13 +381,13 @@ pub fn export(
                 id: id.as_ref(),
                 file: files
                     .get(&t.step.input)
-                    .copied()
-                    .flatten()
+                    .and_then(|path| path.as_deref())
                     .unwrap_or(t.step.input.as_str()),
                 title: &t.title,
                 line: Some(t.step.line),
                 checks: Some(t.checks),
                 outcome: verdict_outcome(t.verdict),
+                evidence,
             })
         })
         .collect::<Result<_, ExportError>>()?;
@@ -266,6 +398,7 @@ pub fn export(
             id: None,
             line: None,
             checks: None,
+            evidence: None,
             outcome: if *empty {
                 Outcome {
                     kind: "skipped",
@@ -308,6 +441,11 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     property("export_version", &EXPORT_VERSION.to_string())?;
     property("run", &header.run)?;
     property("clock", header.clock.as_str())?;
+    property("dut", header.dut.name.as_str())?;
+    property("dut_digest", header.dut.input.as_str())?;
+    if let Some(model) = dut_model(header) {
+        property("dut_model", &model)?;
+    }
     for (key, level) in verification(header) {
         property(&format!("verification.{key}"), level)?;
     }
@@ -341,6 +479,19 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
             if !r.outcome.reason.is_empty() {
                 out.push_str(&format!(" message=\"{}\"", xml_attr(r.outcome.reason)?));
             }
+            if let Some(evidence) = &r.evidence {
+                out.push_str(&format!(
+                    " evidence_line=\"{}\" expected=\"{}\"",
+                    evidence.line,
+                    xml_attr(&evidence.expected)?
+                ));
+                if let Some(observed) = &evidence.observed {
+                    out.push_str(&format!(" observed=\"{}\"", xml_attr(observed)?));
+                }
+                if let Some(origin) = evidence.origin {
+                    out.push_str(&format!(" origin=\"{origin}\""));
+                }
+            }
             out.push_str("/>\n  </testcase>\n");
         }
     }
@@ -348,7 +499,7 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     Ok(out)
 }
 fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
-    const HEADER: &str = "export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification\r\n";
+    const HEADER: &str = "export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin\r\n";
     let mut out = String::from(HEADER);
     let levels = verification(header)
         .iter()
@@ -356,8 +507,14 @@ fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
         .collect::<Vec<_>>()
         .join("; ");
     let version = EXPORT_VERSION.to_string();
+    let model = dut_model(header).unwrap_or_default();
     for r in rows {
         let test = r.line.is_some();
+        let evidence_line = r
+            .evidence
+            .as_ref()
+            .map(|e| e.line.to_string())
+            .unwrap_or_default();
         csv_row(
             &mut out,
             &[
@@ -373,6 +530,16 @@ fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
                 r.outcome.reason,
                 &r.checks.map(|n| n.to_string()).unwrap_or_default(),
                 &levels,
+                header.dut.name.as_str(),
+                header.dut.input.as_str(),
+                &model,
+                &evidence_line,
+                r.evidence.as_ref().map_or("", |e| e.expected.as_str()),
+                r.evidence
+                    .as_ref()
+                    .and_then(|e| e.observed.as_deref())
+                    .unwrap_or(""),
+                r.evidence.as_ref().and_then(|e| e.origin).unwrap_or(""),
             ],
         );
     }

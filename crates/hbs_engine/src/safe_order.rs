@@ -20,9 +20,12 @@ fn refusal(kind: &str, subject: String) -> EngineError {
     }))
 }
 
-/// Decision 31: reject A/B/A within one connection, while allowing other connections to
-/// interleave. `order` is the complete opened-role order, including undeclared leftovers.
-/// Simulation hosts call this before storing their first plan or issuing any energize.
+/// Decision 31 and FR judgment 96 D-9: reject A/B/A, where B is a role of any other device, on
+/// the same connection or another one. The roles of one device share one start delay, so a role
+/// of another device written between two of them cannot run in the written order. Other
+/// connections may interleave between different devices. `order` is the complete opened-role
+/// order, including undeclared leftovers. Simulation hosts call this before storing their first
+/// plan or issuing any energize.
 pub fn validate_safe_order(
     order: &[Name],
     bindings: &[SafeOrderBinding],
@@ -54,29 +57,32 @@ fn validate_device_groups(
     order: &[Name],
     bindings: &[SafeOrderBinding],
 ) -> Result<(), EngineError> {
+    let same_device = |a: &SafeOrderBinding, b: &SafeOrderBinding| {
+        a.connection == b.connection && a.device == b.device
+    };
     let mut prior: Vec<&SafeOrderBinding> = Vec::new();
     for role in order {
         let binding = bindings
             .iter()
             .find(|b| b.role == *role)
             .ok_or_else(|| unexpected("safe order binding disappeared"))?;
-        let same_connection: Vec<_> = prior
-            .iter()
-            .filter(|b| b.connection == binding.connection)
-            .collect();
-        if let Some(previous) = same_connection.last()
-            && previous.device != binding.device
-            && same_connection.iter().any(|b| b.device == binding.device)
+        if let Some(previous) = prior.last()
+            && !same_device(previous, binding)
+            && let Some(first) = prior.iter().find(|b| same_device(b, binding))
         {
+            // Record text, not screen text: English like the engine's other details; the
+            // spelling of the kind is what a screen translates.
             return Err(refusal(
                 "safe_order_interleaved",
                 format!(
-                    "접속점 {}에서 장비 {}의 역할 {} 앞에 끼어든 장비 {}의 역할 {}. 빠진 역할까지 safe_order에 장비별로 붙여 적어야 한다",
-                    binding.connection,
-                    binding.device,
+                    "role {} of device {} on connection {} comes back after role {} of device {} on connection {}, which follows role {} of the same device; every role of one device shares one start delay, so write the roles of each device together in safe_order, the roles it leaves out included",
                     role.as_str(),
+                    binding.device,
+                    binding.connection,
+                    previous.role.as_str(),
                     previous.device,
-                    previous.role.as_str()
+                    previous.connection,
+                    first.role.as_str()
                 ),
             ));
         }

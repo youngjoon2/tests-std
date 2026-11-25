@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuite name="hbs [simulated] [rehearsal]" tests="2" failures="0" errors="1" skipped="1">
   <properties>
-    <property name="export_version" value="1"/>
+    <property name="export_version" value="2"/>
     <property name="run" value="a&#9;b&#13;c&#10;d"/>
     <property name="clock" value="virtual"/>
+    <property name="dut" value="board_a"/>
+    <property name="dut_digest" value="sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"/>
+    <property name="dut_model" value="sha256:1446f334f5d7cd2dcb114e1ac3f5becc9f222967b345d1b337f2b92b2b0cf7a8"/>
   </properties>
   <testcase classname="sha256:f58db699d50e4b9772a7039229f28206b4c6e326d81ffbf209bfc9053270b755" name="Output switches without a check" line="3" checks="0">
     <skipped type="no_verdict" message="no_verdict_line"/>

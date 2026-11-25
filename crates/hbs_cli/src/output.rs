@@ -437,6 +437,7 @@ mod tests {
         crate::presentation::korean_transcript();
         let mut test = test(Verdict::Error, true, false);
         test.lines.push(hbs_record::LineResult {
+            evidence: None,
             step: StepRef {
                 input: fake('b'),
                 line: 8,

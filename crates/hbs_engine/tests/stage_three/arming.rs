@@ -680,11 +680,15 @@ fn malformed_session_routes_and_unknown_safety_budgets_cannot_arm() {
             },
         );
     }
-    for case in ["eof", "latency", "overflow"] {
+    // FR-FNA-26: a declared zero is no valid positive bound either; the old code added it as
+    // a zero and armed with a shorter budget.
+    for case in ["eof", "latency", "overflow", "eof_zero", "latency_zero"] {
         let mut description = description();
         match case {
             "eof" => description.connections[0].eof_finish_ms = None,
             "latency" => description.connections[0].latency_bound_ms = None,
+            "eof_zero" => description.connections[0].eof_finish_ms = Some(0),
+            "latency_zero" => description.connections[0].latency_bound_ms = Some(0),
             "overflow" => description.connections[0].latency_bound_ms = Some(u64::MAX),
             _ => panic!("fixture case"),
         }
@@ -1849,7 +1853,8 @@ fn a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it() {
             .permit_binding(Nanos(0), &request(), 101, bypass_watchdog, None)
             .unwrap_err();
         assert_eq!(refusal.kind, "pack_not_allowed");
-        assert!(refusal.text.unwrap().contains("개발 중"));
+        // FR-FNA-28: record text in English like the refusal's other details.
+        assert!(refusal.text.unwrap().contains("a pack in development"));
     }
 }
 

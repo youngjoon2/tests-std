@@ -1,21 +1,36 @@
 //! The folds of the scenario records and their exit codes, written by hand from the fold rules
 //! of the description document (section 6), not from `fold`.
 
-use hbs_schema::fixtures::name;
-use hbs_schema::{Digest, NotEvaluatedReason, ScopeSeg, Source, Verdict};
+use hbs_schema::fixtures::{amps, name};
+use hbs_schema::{Digest, NotEvaluatedReason, Origin, ScopeSeg, Source, Value, Verdict};
 use hbs_script::fixtures::{
     digest_fail_current, digest_fail_teardown, digest_foreign_setpoint, digest_no_verdict,
     digest_pass, digest_peer_faults,
 };
 
 use crate::fixtures::build::{at_line, body, teardown};
-use crate::{EndState, EndStateResult, ExitCode, FaultKind, LineResult, RunResult, TestResult};
+use crate::{
+    EndState, EndStateResult, ExitCode, FaultKind, LineEvidence, LineResult, LineValue, RunResult,
+    TestResult,
+};
 
 fn line(test: &Digest, line: u32, path: &[ScopeSeg], verdict: Verdict) -> LineResult {
     LineResult {
+        evidence: None,
         blocked_by: None,
         step: at_line(test, line, path),
         verdict,
+    }
+}
+
+/// A failed line with the value and origin its verdict line records (export version 2).
+fn failed(test: &Digest, at: u32, path: &[ScopeSeg], value: Value, origin: Origin) -> LineResult {
+    LineResult {
+        evidence: Some(Box::new(LineEvidence {
+            value: Some(LineValue::Known(value)),
+            origin: Some(origin),
+        })),
+        ..line(test, at, path, Verdict::Fail)
     }
 }
 
@@ -115,7 +130,13 @@ pub fn result_fail_current() -> RunResult {
             Verdict::Fail,
             2,
             vec![
-                line(&file, 9, &body(1), Verdict::Fail),
+                failed(
+                    &file,
+                    9,
+                    &body(1),
+                    Value::Quantity(amps(25, 2)),
+                    Origin::Measured,
+                ),
                 line(&file, 10, &body(1), Verdict::Pass),
                 line(
                     &file,
@@ -145,7 +166,13 @@ pub fn result_fail_teardown() -> RunResult {
                 "Current is in range from the first sample",
                 Verdict::Fail,
                 1,
-                vec![line(&file, 8, &body(1), Verdict::Fail)],
+                vec![failed(
+                    &file,
+                    8,
+                    &body(1),
+                    Value::Quantity(amps(0, 0)),
+                    Origin::Measured,
+                )],
             ),
             power_on_passed(
                 &file,

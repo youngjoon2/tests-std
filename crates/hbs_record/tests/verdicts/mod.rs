@@ -222,21 +222,25 @@ fn the_lines_are_every_verdict_line_of_the_test_in_record_order() {
         test.lines,
         vec![
             LineResult {
+                evidence: None,
                 blocked_by: None,
                 step: in_setup(1, 1),
                 verdict: Verdict::Pass,
             },
             LineResult {
+                evidence: None,
                 blocked_by: None,
                 step: in_body(1, 3),
                 verdict: Verdict::Fail,
             },
             LineResult {
+                evidence: None,
                 blocked_by: None,
                 step: in_body(1, 4),
                 verdict: Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
             },
             LineResult {
+                evidence: None,
                 blocked_by: None,
                 step: in_teardown(1, 5),
                 verdict: Verdict::Pass,

@@ -150,7 +150,10 @@ pub struct LineLimitNote { pub limit: String, pub limit_kind: Name, pub bound: L
 impl From<LimitNote> for LineLimitNote;                                                        // 멤버 그대로, 두 양은 Known
 
 pub const MAX_SCOPE_DEPTH: usize = 64;                                                         // 29c
-pub struct LineResult { pub step: StepRef, pub verdict: Verdict, pub blocked_by: Option<StepRef> }
+pub struct LineResult { pub step: StepRef, pub verdict: Verdict, pub blocked_by: Option<StepRef>,
+    pub evidence: Option<Box<LineEvidence>> }                                                   // FX-ENG1: evidence
+pub struct LineEvidence { pub value: Option<LineValue>, pub origin: Option<Origin> }             // FX-ENG1
+impl LineEvidence { pub fn of(event: &VerdictEvent) -> Option<Box<LineEvidence>>; }            // FX-ENG1
 pub struct ScopeResult { pub step: StepRef, pub scope: ScopeKind, pub title: Option<String>, pub iter: Option<IterInfo>,
     pub verdict: Verdict, pub children: Vec<ScopeResult>, pub lines: Vec<LineResult> }         // 29c
 pub struct TestResult { pub step: StepRef, pub title: String, pub verdict: Verdict, pub checks: u32, pub setup_failed: bool,
@@ -1159,6 +1162,23 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 직접 선택한 끝점의 유휴 기록은 manual_session 종류의 공유 입력 하나에 연결 때 확정한 ManualBinding 본문을 UTF-8로 보존한다. 기록의 입력 이름은 manual-session.json이다. 입력 묶음 다이제스트에는 기존 유휴 묶음과 이 입력이 모두 들어간다. SHA-256에 넣는 글은 두 줄이며, 첫 줄은 base와 기존 묶음 다이제스트, 다음 줄은 manual_session과 이 입력 다이제스트다. 각 이름 뒤에는 공백 하나가 오고 각 줄은 LF로 끝난다. 수동 세션 한계와 DUT 파일의 한계는 서로 다른 출처로 표시한다.
 
 5단계의 머리 플래그 `development_pack`은 실행 입력에 선택된 개발 중 팩을 표시한다. 팩 id·판·내용 해시는 머리의 팩 목록에서 읽는다.
+
+## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
+
+`EXPORT_VERSION`은 2다. 판 1(아래 절)의 규칙은 그대로이고 아래를 더한다. 언어 옵션은 여전히 바이트에 영향을 주지 않는다.
+
+- **실행한 DUT 프로필(GEN-X-08).** 기록 머리의 `dut`(이름과 다이제스트)를 싣는다. JUnit은 `clock` 다음 속성 `dut`(이름)와 `dut_digest`(다이제스트 글)이다. CSV는 `verification` 다음 열 `dut`, `dut_digest`이고 모든 행에 같은 값이다. 그래서 같은 테스트를 다른 보드로 돌린 결과는 바이트가 다르다.
+- **DUT 모델(FR-VER-13).** 시뮬레이션 실행에만 있다. 머리의 `sim_model`이 없으면(DUT 모델 없음) 글 `none`, 있으면 그 모델의 다이제스트 글이다. JUnit은 `dut_digest` 다음 속성 `dut_model`, CSV는 `dut_digest` 다음 열 `dut_model`이다. 벤치 실행에는 그 속성이 없고 열은 비어 있다.
+- **실패의 근거(FR-VER-13).** 판정이 실패, 판정 불가, 오류인 테스트는 결정한 줄을 싣는다: 그 테스트의 판정 줄 가운데 판정이 테스트의 판정과 같은 첫 줄(기록 순서)이다. 그런 줄이 없으면(동작의 오류, 제어 상실 같은 것) 근거가 없다. 근거는 기록에 있는 사실뿐이다.
+  - `evidence_line`: 그 줄의 물리 줄 번호(기록의 단계).
+  - `expected`: 실행 폴더의 입력 사본에서 그 줄의 내용을 앞뒤 공백 없이 쓴 그대로. 사본은 다이제스트를 확인하고 읽으며, 없거나 다르면 판 1처럼 내보내기가 원인과 함께 실패한다.
+  - `observed`: 그 판정 줄이 기록한 `value`의 글. 양은 수와 기호(`0.25 A`), 낱말과 글은 쓴 그대로, 바이트는 소문자 16진, 주소는 십진이다. 값이 없으면 없다.
+  - `origin`: 그 판정 줄이 기록한 출처의 철자. 없으면 없다.
+  - JUnit은 `failure`나 `error` 요소의 속성 `evidence_line`, `expected`, `observed`, `origin`이다(`message` 다음, 없는 것은 쓰지 않는다). CSV는 `dut_model` 다음 열 `evidence_line`, `expected`, `observed`, `origin`이고 근거가 없으면 비어 있다.
+- **테스트 파일의 신원(GEN-R-18).** `id`가 없는 테스트의 classname과 `file`(CSV의 `file` 열, JUnit의 `file` 속성)은 머리 `inputs[].path`를 쓴 꼴에 기대지 않게 고친 글이다: 가름표는 `/`, `.` 마디는 없고, `..`는 앞 마디를 되돌린다(`tests\boot.hbt`, `./tests/boot.hbt`, `tests/x/../boot.hbt`는 모두 `tests/boot.hbt`). 절대 경로(`/`나 `\`로 시작하거나 첫 마디에 `:`가 있는 경로, 드라이브와 UNC 포함)는 그 PC의 폴더(사용자 이름이 들 수 있다)라 싣지 않고, 그 파일은 입력 다이제스트로 이름 붙인다. 고친 글이 같은 다이제스트에 둘 이상이면 판 1처럼 다이제스트다. 기록은 받은 경로 글을 그대로 지닌다(4.2절): 프로젝트 상대 경로를 기록에 쓰는 것은 기록을 쓰는 쪽(`hbs_cli`)의 몫이다.
+- **접기 결과.** 근거를 위해 `LineResult::evidence`가 실패, 판정 불가, 오류인 판정 줄의 `value`와 `origin`을 기록 그대로 지닌다(둘 다 없으면 `None`). 다른 판정의 줄은 `None`이다. fold는 값을 읽어 판정하지 않으므로 판정과 종료 코드는 바뀌지 않는다(6.4절).
+- CSV 머리: `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin`.
+- 손 기준 `fixtures/s7/export/`의 xml과 csv 여덟 파일을 판 2로 손으로 고쳤다. `outcomes.tsv`(판정 대응표)는 바뀌지 않았다. 시험: `hbs_record`의 `tests/export/`(근거, DUT 프로필, 모델 없음, 경로의 신원), `hbs_cli`의 `tests/export/`(같은 손 기준).
 
 ## 내보내기 판 1 (S7-CX, 기존 계약 19)
 

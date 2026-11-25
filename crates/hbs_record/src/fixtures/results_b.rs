@@ -5,9 +5,10 @@
 //! code, for every record, and the stage stub that answered these records before (6.4) is gone.
 
 use hbs_schema::ScopeSeg::{Call, File, Iter, Step, Test};
-use hbs_schema::fixtures::name;
+use hbs_schema::fixtures::{amps, name};
 use hbs_schema::{
-    Digest, InconclusiveReason, NotEvaluatedReason, ScopeSeg, SkipReason, Source, StepRef, Verdict,
+    Digest, InconclusiveReason, NotEvaluatedReason, Origin, ScopeSeg, SkipReason, Source, StepRef,
+    Value, Verdict,
 };
 use hbs_script::fixtures::{
     digest_demo_fan, digest_pair_a, digest_pair_b, digest_s1_boot, digest_s2_flash,
@@ -16,8 +17,8 @@ use hbs_script::fixtures::{
 
 use crate::fixtures::build_b::{line_result, q, round, scope_result, st, test_result};
 use crate::{
-    EndState, EndStateResult, ExitCode, FaultKind, FileResult, LineResult, RunResult, ScopeKind,
-    TestResult,
+    EndState, EndStateResult, ExitCode, FaultKind, FileResult, LineEvidence, LineResult, LineValue,
+    RunResult, ScopeKind, TestResult,
 };
 
 fn end(role: &str, channel: &str, state: EndState) -> EndStateResult {
@@ -83,6 +84,18 @@ fn path(segments: &[ScopeSeg]) -> Vec<ScopeSeg> {
 
 fn judged(input: &Digest, line: u32, segments: &[ScopeSeg], verdict: Verdict) -> LineResult {
     line_result(st(input, line, segments), verdict)
+}
+
+/// The line with the value and origin its failed or inconclusive verdict line records (export
+/// version 2), copied by hand from the reference record.
+fn evidenced(line: LineResult, value: Option<Value>, origin: Origin) -> LineResult {
+    LineResult {
+        evidence: Some(Box::new(LineEvidence {
+            value: value.map(LineValue::Known),
+            origin: Some(origin),
+        })),
+        ..line
+    }
 }
 
 fn stepped(input: &Digest, line: u32, segments: &[ScopeSeg]) -> StepRef {
@@ -276,7 +289,11 @@ pub fn result_suite() -> RunResult {
             vec![line],
         ));
     }
-    let timed_out = judged(&f, 39, &[File, Test(2), Step(1)], Verdict::Fail);
+    let timed_out = evidenced(
+        judged(&f, 39, &[File, Test(2), Step(1)], Verdict::Fail),
+        Some(Value::Quantity(amps(0, 0))),
+        Origin::Measured,
+    );
     let not_run = judged(
         &f,
         44,
@@ -285,7 +302,11 @@ pub fn result_suite() -> RunResult {
     );
     let second = vec![
         timed_out.clone(),
-        judged(&f, 36, &t2, Verdict::Fail),
+        evidenced(
+            judged(&f, 36, &t2, Verdict::Fail),
+            Some(Value::Text("BOOT OK".to_owned())),
+            Origin::Measured,
+        ),
         not_run.clone(),
     ];
     run(
@@ -401,7 +422,11 @@ pub fn result_stream_faults() -> RunResult {
             "Matching item of a weak origin",
             weak,
             vec![
-                judged(&f, 39, &at(6), weak),
+                evidenced(
+                    judged(&f, 39, &at(6), weak),
+                    None,
+                    Origin::CommandedUnconfirmed,
+                ),
                 judged(&f, 38, &at(6), Verdict::Pass),
             ],
         ),
@@ -473,7 +498,11 @@ pub fn result_pair() -> RunResult {
                 "Ignition still open",
                 Verdict::Fail,
                 1,
-                vec![judged(&b, 13, &t1, Verdict::Fail)],
+                vec![evidenced(
+                    judged(&b, 13, &t1, Verdict::Fail),
+                    Some(Value::Word(name("closed"))),
+                    Origin::SetpointReadback,
+                )],
                 Vec::new(),
                 false,
             ),

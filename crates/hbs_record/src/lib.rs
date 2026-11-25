@@ -34,8 +34,8 @@ pub use event::{
     UnboundNote, UnfitArg, UnrunPlan, VerdictEvent, VerdictNote, WaitEvent, WriteSpanCause,
 };
 pub use fold::{
-    CleanupFailure, EndStateResult, ExitCode, FileResult, FoldError, LineResult, MAX_SCOPE_DEPTH,
-    RunResult, ScopeResult, TestResult, exit_code, fold,
+    CleanupFailure, EndStateResult, ExitCode, FileResult, FoldError, LineEvidence, LineResult,
+    MAX_SCOPE_DEPTH, RunResult, ScopeResult, TestResult, exit_code, fold,
 };
 pub use stage_three::{
     ArmEvent, ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification,

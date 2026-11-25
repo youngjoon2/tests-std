@@ -317,6 +317,7 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
         .iter()
         .filter_map(|body| match body {
             EventBody::Verdict(verdict) => Some(LineResult {
+                evidence: evidence_of(verdict),
                 blocked_by: None,
                 step: verdict.step.clone(),
                 verdict: verdict.verdict,
@@ -639,4 +640,22 @@ proptest! {
             prop_assert!(!kept.cleanup_failed);
         }
     }
+}
+
+/// The evidence a failed, inconclusive or erring verdict line keeps in its result (export
+/// version 2): its value and origin as written, when it has either. Written here from the
+/// contract's sentence, not with the fold's own function.
+fn evidence_of(verdict: &hbs_record::VerdictEvent) -> Option<Box<hbs_record::LineEvidence>> {
+    let failing = matches!(
+        verdict.verdict,
+        hbs_schema::Verdict::Fail
+            | hbs_schema::Verdict::Inconclusive(_)
+            | hbs_schema::Verdict::Error
+    );
+    (failing && (verdict.value.is_some() || verdict.origin.is_some())).then(|| {
+        Box::new(hbs_record::LineEvidence {
+            value: verdict.value.clone(),
+            origin: verdict.origin,
+        })
+    })
 }

@@ -2290,7 +2290,14 @@ fn serve(
         return Ok(true);
     }
     let armed: &[Watcher] = if watching { watches } else { &[] };
-    let found = candidates(armed, section.as_deref());
+    // A pause holds the lines of the current node (design 8: no line goes on while paused);
+    // only the watches keep sampling (FR-FNA-24).
+    let current = if run.control.paused {
+        None
+    } else {
+        section.as_deref()
+    };
+    let found = candidates(armed, current);
     let stopping = section.as_deref().and_then(|section| section.stopping);
     let due = match stopping {
         Some((_, instant)) => found
@@ -4224,10 +4231,18 @@ fn action_step(
     match state {
         Acting::Admitted(admitted) => {
             let ask = cx.ask(&run.opened, run.session.as_ref(), &action.line.role)?;
-            match admitted
-                .next(&ask)
-                .map_err(|_| mismatch(&action.line.role))?
-            {
+            let next = match admitted.next(&ask) {
+                Ok(next) => next,
+                // The arming changed while a precondition or identity read was out (a
+                // control loss in a teardown revokes the token): the action is refused at its
+                // line, as at its admission (section 5.6), and its part goes on.
+                Err(guard::Refusal::Refused(error)) => {
+                    refused_action(out, cx, run.now, &action.line, error);
+                    return Ok(Progress::Refused);
+                }
+                Err(guard::Refusal::Undeclared) => return Err(mismatch(&action.line.role)),
+            };
+            match next {
                 Next::Read(cleared, awaiting) => {
                     let line = CallLine::Read {
                         step: action.line.step(),
