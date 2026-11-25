@@ -11,6 +11,7 @@
 - 넷째 동작 `새 프로젝트`(`New project`, `WelcomeAction::NewProject`, 단추 `welcome-action-3`)가 세 동작 뒤에 선다. 앞의 셋의 차례와 자리, 초기 포커스는 그대로다. `WelcomeAction::ALL`은 넷이다.
 - 누르면 조립이 시스템 폴더 창(`새 프로젝트를 만들 폴더 선택` / `Choose the folder to make the new project in`)을 띄우고, 고른 폴더로 새 프로젝트 마법사를 연다(`hbstudio.md` 49.22.1, 마법사는 `hbs_view_dut.md` 38.3.1). 장비 없이 시뮬레이션으로 도는 프로젝트를 빈 폴더에 만든다.
 - 벤치 연결 중이나 실행 중에는 예제 열기, 내 벤치 설정처럼 `쓸 수 없음(벤치 연결 또는 실행 중)`으로 꺼진 모양이다. 누르면 조립의 알림이 이유를 말한다.
+- 팔레트의 `프로젝트: 새 프로젝트`가 이 단추와 같은 길로 마법사를 열고, 같은 때 같은 이유로 꺼진다(`hbstudio.md` 49.22.1, 수정 회차 1).
 - 시험: `hbstudio`의 `fx_newprj::a_new_project_is_written_opened_checked_and_run_in_simulation`(누름에서 열린 프로젝트까지), `fx_newprj::steps::under_a_bench_connection_the_new_project_is_not_opened`(꺼진 단추의 이유와 알림).
 
 ## 꾸러미 FX-UI1b (물결 2)

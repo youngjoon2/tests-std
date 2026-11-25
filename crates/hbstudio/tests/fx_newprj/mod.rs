@@ -1,7 +1,7 @@
 //! Package FX-NEWPRJ (judgment 96, wave 3, FR-GAP-3): a new project that starts in simulation,
-//! without devices, made by the welcome page's `새 프로젝트`, through the assembly, windowless.
-//! The registry is the scratch install's product place (the std pack); the folder is a scratch
-//! folder.
+//! without devices, made by the welcome page's and the palette's `새 프로젝트`, through the
+//! assembly, windowless. The registry is the scratch install's product place (the std pack); the
+//! folder is a scratch folder.
 //!
 //! - this module: the whole flow (criteria 1 and 2): an empty folder, two roles of one type, one
 //!   limit, [Create]; the files are the hand reference `fixtures/s9/new_project/` byte for byte,
@@ -10,7 +10,10 @@
 //! - `steps`: each step refuses what the declarations do not hold, with the reason, and writes
 //!   nothing (criterion 3); under a bench connection the button is off with its reason and a
 //!   project made meanwhile is not opened.
+//! - `palette`: the palette's command (fix round 1, F1): the button's way, its reason while a
+//!   bench is connected, its id written once.
 
+mod palette;
 mod steps;
 
 use std::cell::RefCell;

@@ -20,7 +20,7 @@ use crate::support::{AppHarness, ScratchApp};
 
 /// The assembly over the product place of the tests (the repository's std pack, read in place),
 /// with no engine: nothing here starts a process.
-fn launch(cx: &mut TestAppContext, scratch: &ScratchApp) -> AppHarness {
+pub(super) fn launch(cx: &mut TestAppContext, scratch: &ScratchApp) -> AppHarness {
     let places = PackPlaceInputs::new(Arc::from(hbs_workspace::fixtures::product_place()));
     let mut h = AppHarness::start(cx, scratch.inputs().with_pack_places(places))
         .unwrap_or_else(|e| panic!("{e:?}"));
@@ -277,7 +277,7 @@ fn each_step_refuses_what_the_declarations_do_not_hold_and_writes_nothing(cx: &m
 }
 
 /// Connects the station's hand-driven peer as the open bench connection `7`, disarmed.
-fn connect(h: &mut AppHarness) -> BenchBarrier {
+pub(super) fn connect(h: &mut AppHarness) -> BenchBarrier {
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     let peer = BenchBarrier::default();
     station.update(&mut h.cx, |s, cx| {

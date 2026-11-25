@@ -8,7 +8,7 @@
 
 ### 38.3.1 새 프로젝트 마법사 (꾸러미 FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
 
-DUT 프로필 쪽은 이미 적힌 값만 고친다. 장비 없이 시뮬레이션으로 시작하는 새 보드의 프로필, 모델, 프로젝트 파일, 시작 테스트를 만드는 길은 `NewProjectWizard`다(UC-7.8 흐름 1~2, DUT-5). 환영 쪽의 `새 프로젝트`가 연다(`hbs_view_welcome.md` 38.4.1, `hbstudio.md` 49.22.1. 팔레트의 명령은 그 절의 요청이다). 짓기와 쓰기는 `hbs_workspace.md` 27.3.2다.
+DUT 프로필 쪽은 이미 적힌 값만 고친다. 장비 없이 시뮬레이션으로 시작하는 새 보드의 프로필, 모델, 프로젝트 파일, 시작 테스트를 만드는 길은 `NewProjectWizard`다(UC-7.8 흐름 1~2, DUT-5). 환영 쪽과 팔레트의 `새 프로젝트`가 연다(`hbs_view_welcome.md` 38.4.1, `hbstudio.md` 49.22.1). 짓기와 쓰기는 `hbs_workspace.md` 27.3.2다.
 
 ```rust
 pub struct NewProjectWizard;   // + Render, Focusable, EventEmitter<NewProjectEvent>
