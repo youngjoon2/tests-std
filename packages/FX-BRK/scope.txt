@@ -1,0 +1,20 @@
+# FX-BRK: the breakpoint list, wave 3 (FR judgment 96)
+base 0f3cc0bf9ec77798dd4d55099c57608ddcf9aa73
+path crates/hbs_workspace/src/breakpoints.rs
+path crates/hbs_workspace/src/breakpoints/**
+path crates/hbs_workspace/tests/**
+path crates/hbs_view_run/**
+path crates/hbs_view_source/src/**
+path crates/hbs_view_source/tests/**
+path crates/hbstudio/src/commands_brk.rs
+path crates/hbstudio/src/assembly_commands.rs
+path crates/hbstudio/src/assembly_run.rs
+path crates/hbstudio/tests/hbstudio.rs
+path crates/hbstudio/tests/fx_brk/**
+path crates/hbstudio/tests/scenario/**
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbstudio.md
+path docs/spec/ux.md
+crate hbstudio
