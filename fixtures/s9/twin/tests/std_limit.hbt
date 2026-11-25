@@ -1,0 +1,39 @@
+uses supply main
+
+# Package FX-STD7 (GEN-V-12): the std supply's twin holds its load at its current limit (std
+# 0.7.0). The board of `std_load` draws 150 mA once powered. Under a limit of 1 A the supply
+# reads the load and its set voltage. Under a limit of 100 mA the current reads the limit, so a
+# test that expects the load fails. The voltage then has no value: the twin does not make it up,
+# and its read is not known.
+
+test Load below the limit
+  id below
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  wait 10 ms
+  expect main.current in 140 mA .. 160 mA
+  expect main.voltage in 11.9 V .. 12.1 V
+  teardown
+    main.off
+
+test Load above the limit
+  id above
+  on fail continue
+  setup
+    main.set voltage=12V limit=100mA
+    main.on
+  wait 10 ms
+  expect main.current in 140 mA .. 160 mA
+  teardown
+    main.off
+
+test Voltage at the limit
+  id unknown_voltage
+  setup
+    main.set voltage=12V limit=100mA
+    main.on
+  wait 10 ms
+  expect main.voltage in 11.9 V .. 12.1 V
+  teardown
+    main.off
