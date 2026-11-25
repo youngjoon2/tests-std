@@ -8,9 +8,10 @@
 //! removed, a board added, the common group edited, the pack's descriptor broken) and run again.
 //!
 //! What is not yet the design's answer is written as today's answer with the package that will
-//! change it: a code command `host_only` and a negative limit at run time are FX-ENG2's
-//! (judgments D-8, D-25), a run of a farther layer's procedure file waits for the record to
-//! name every procedure file (judgment D-22, `run_inputs.rs` after FX-STOP).
+//! change it: a code command `host_only` is FX-ENG3's (judgment D-8), a run of a farther
+//! layer's procedure file waits for the record to name every procedure file (judgment D-22,
+//! `run_inputs.rs` after FX-STOP). A negative limit at run time is the guard's since FX-ENG2
+//! (judgment D-25).
 
 use std::ffi::OsString;
 use std::fs;
@@ -144,7 +145,8 @@ fn cell(exe: &Path, project: &Path, file: &str, dut: &str) -> Ran {
 }
 
 /// One expected cell: the four exit codes, the verdict lines of the run (`<word>: <title>`
-/// after `[Simulation run] `), and whether the run wrote a record. The exported rows are the
+/// after `[Simulation run] `, after the run's line of its DUT profile when it wrote a record),
+/// and whether the run wrote a record. The exported rows are the
 /// verdict lines again (`pass`, `fail`, `no_verdict`, `error`, `skipped`) with the DUT profile;
 /// a run refused before its tests is the one `run` row `error`.
 struct Expect {
@@ -198,10 +200,18 @@ fn hold(exe: &Path, project: &Path, table: &[Expect]) -> Vec<Ran> {
             ran.check_err,
             ran.run_err
         );
-        let lines: Vec<String> = want
-            .lines
-            .iter()
-            .map(|line| format!("[Simulation run] {line}"))
+        // A run that wrote a record shows its DUT profile once, before its verdict lines
+        // (FX-STOP, `hbs_cli.md` 7.5); FX-GEN was written before it (FX-ENG2 fixes the merge).
+        let profile = want
+            .record
+            .then(|| format!("[Simulation run] DUT profile: {}", want.dut));
+        let lines: Vec<String> = profile
+            .into_iter()
+            .chain(
+                want.lines
+                    .iter()
+                    .map(|line| format!("[Simulation run] {line}")),
+            )
             .collect();
         assert_eq!(ran.run_out, lines, "{at}: {}", ran.run_err);
         match (&ran.export, want.record) {
@@ -470,13 +480,15 @@ fn each_profile_has_its_own_procedures_and_roles() {
 
 /// The types of the project pack: a gauge type that reads kPa another type file of the pack
 /// declares (D-24); a negative setpoint under a limit whose `min` is below zero, which the plan
-/// takes (D-25) and the engine's guard refuses at run time until FX-ENG2; a `host_only` code
-/// command the simulation refuses until FX-ENG2 (D-8); unresolved lines; orion, which has no
-/// cell, holds the test that applies to it as an error. Catches: the gauge type removed by a
-/// file-scoped unit rule, `limit-negative` in the plan of the nova boards.
+/// and the engine's guard take (D-25, the guard since FX-ENG2: the test has no judging line, so
+/// it has no verdict); a `host_only` code command the simulation refuses until FX-ENG3 (D-8);
+/// unresolved lines; orion, which has no cell, holds the test that applies to it as an error.
+/// Catches: the gauge type removed by a file-scoped unit rule, `limit-negative` in the plan of
+/// the nova boards, the guard's `negative` refusal of -1 kPa under min -2 kPa (the error of
+/// before FX-ENG2).
 #[test]
-fn the_pack_types_and_what_fx_eng2_will_change() {
-    if supervised("fx_gen::the_pack_types_and_what_fx_eng2_will_change") {
+fn the_pack_types_at_run_time() {
+    if supervised("fx_gen::the_pack_types_at_run_time") {
         return;
     }
     let (exe, project) = layout(&case_folder());
@@ -499,16 +511,16 @@ fn the_pack_types_and_what_fx_eng2_will_change() {
                 true,
             ),
             expect("cell", "orion", [0, 1, 1, 2], &[], true),
-            // FX-ENG2 (D-25): the guard will take -1 kPa under min -2 kPa; today it errs.
+            // D-25: the guard takes -1 kPa under min -2 kPa (FX-ENG2).
             expect(
                 "signed",
                 "nova_a",
-                [0, 0, 0, 2],
-                &["Error: Vacuum setpoint"],
+                [0, 0, 0, 0],
+                &["No verdict: Vacuum setpoint"],
                 true,
             ),
             expect("signed", "orion", [0, 1, 1, 2], &[], true),
-            // FX-ENG2 (D-8): `host_only` will run in simulation; today preflight refuses it.
+            // FX-ENG3 (D-8): `host_only` will run in simulation; today preflight refuses it.
             expect("code", "nova_a", [0, 0, 0, 2], &[], true),
             expect("broken", "nova_a", [0, 1, 1, 2], &[], true),
             expect("broken", "orion", [0, 1, 1, 2], &[], true),

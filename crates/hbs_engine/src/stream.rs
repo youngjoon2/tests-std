@@ -109,8 +109,7 @@ enum Arm {
     NoBarrier,
 }
 
-/// What an item decided: the members of the verdict line, or the value of a `let`; or, for an
-/// `expect`, an item that is neither true nor false and decides nothing (FR judgment D-3).
+/// What an item decided: the members of the verdict line, or the value of a `let`.
 #[derive(Clone, Debug)]
 enum Found {
     Judged {
@@ -122,9 +121,6 @@ enum Found {
         through: Option<Nanos>,
     },
     Valued(Valued),
-    /// An item inside of a weak origin that matched, an item whose field holds a "not known"
-    /// word, or any item when an operand rests on a weak ground: the origin of the weak ground.
-    Weak(Origin),
 }
 
 /// The items of an armed line that came before its window opened (the end of the window is not
@@ -136,17 +132,15 @@ enum Found {
 /// latest instant are held against a window that starts then. Once the action of a window
 /// without a delay is sent, `js` is known (the send instant `s`): every item that comes before
 /// the answer is held against `[s, …]`, and it counts (design 6.5 "응답과 경주하는 사건도 세고",
-/// FR judgment D-2; on a simulated run the send and the answer are one instant, so this is
-/// the same instant). When the window opens at `at`, the items count; when it opens later, they
-/// were before it. The decision of such an item is written when the window opens: its verdict
-/// line names the window, which is not known before.
+/// FR judgment D-2; on a simulated run the send and the answer are one instant). When the window
+/// opens at `at`, the items count: the count of those inside, and what the first deciding one
+/// decided; when it opens later, they were before it. The decision of such an item is written
+/// when the window opens: its verdict line names the window, which is not known before.
 #[derive(Clone, Debug)]
 struct Early {
     at: Nanos,
     samples: u32,
     found: Option<Found>,
-    /// A weak item among them (D-3).
-    weak: Option<Origin>,
 }
 
 /// What a line's judging gave: its verdict line, or the value a `let` got.
@@ -184,10 +178,8 @@ pub(crate) struct EventLine {
     pub(crate) place: (usize, usize),
     /// The line's window has no delay, so `js` is the send instant of its action.
     from_send: bool,
-    /// `js`, once the action of a window without a delay was sent (D-2).
+    /// `js`, once the action of a window without a delay was sent (FR judgment D-2).
     known_start: Option<Nanos>,
-    /// The origin of the last weak item inside that decided nothing (D-3).
-    weak_seen: Option<Origin>,
     /// A value of the line that holds none (X3): the line is judged by that when it opens.
     pub(crate) unfilled: Option<Unfilled>,
     /// Its subscription, an index into the run's subscriptions.
@@ -254,7 +246,6 @@ impl EventLine {
             place,
             from_send: false,
             known_start: None,
-            weak_seen: None,
             unfilled: None,
             stream: None,
             span: None,
@@ -397,17 +388,10 @@ impl EventLine {
             return None;
         }
         self.samples = self.samples.saturating_add(early.samples);
-        if let Some(origin) = early.weak {
-            self.weak_seen = Some(origin);
-        }
         match early.found? {
             Found::Valued(valued) => {
                 self.decided = true;
                 Some(Outcome::Valued(valued))
-            }
-            Found::Weak(origin) => {
-                self.weak_seen = Some(origin);
-                None
             }
             Found::Judged {
                 verdict,
@@ -462,23 +446,26 @@ impl EventLine {
                 let mut samples = self.samples;
                 let found = self.found(span, evidence, item, &mut samples, watermark);
                 self.samples = samples;
-                self.outcome(found?, at)
+                let found = found?;
+                Some(self.outcome(found, at))
             }
             None => {
                 // Held against a window that starts at the send instant of its action when that
-                // is known (D-2), else at the instant the item came, and is not over before the
-                // answer.
+                // is known (D-2), else at the instant the item came, and that is not over before
+                // the answer.
                 let start = self.known_start.unwrap_or(at);
-                let fresh = Early {
+                let early = self.early.get_or_insert(Early {
                     at: start,
                     samples: 0,
                     found: None,
-                    weak: None,
-                };
-                let early = self.early.get_or_insert(fresh.clone());
+                });
                 if early.at < start {
                     // The items of the earlier instant came before the window.
-                    *early = fresh;
+                    *early = Early {
+                        at: start,
+                        samples: 0,
+                        found: None,
+                    };
                 }
                 if early.found.is_some() {
                     return None;
@@ -491,10 +478,7 @@ impl EventLine {
                 let found = self.found(span, evidence, item, &mut samples, watermark);
                 if let Some(early) = &mut self.early {
                     early.samples = samples;
-                    match found {
-                        Some(Found::Weak(origin)) => early.weak = Some(origin),
-                        found => early.found = found,
-                    }
+                    early.found = found;
                 }
                 None
             }
@@ -575,20 +559,12 @@ impl EventLine {
             return Some(judged(edge, Some(evidence), None, None, *samples));
         }
         // L5 and X3: a condition over a "not known" word, or with an operand on a weak ground,
-        // is neither true nor false. It decides a `never` at once; an `expect` goes on and is
-        // inconclusive at its end only when no item held (FR judgment D-3).
+        // is neither true nor false.
         let weak = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
-        let expect = self.kind == EventKind::Expect;
         if judge::not_known(value, &self.not_known) {
-            if expect {
-                return Some(Found::Weak(item.origin));
-            }
             return Some(judged(weak, None, None, Some(item.origin), *samples));
         }
         if let Some(origin) = self.weak {
-            if expect {
-                return Some(Found::Weak(origin));
-            }
             return Some(judged(weak, None, None, Some(origin), *samples));
         }
         let matched = match &self.test {
@@ -604,12 +580,8 @@ impl EventLine {
         if !matched {
             return None;
         }
-        // E8: a matching item of a weak origin would decide the line. It decides a `never`; it
-        // does not end an `expect` (D-3).
+        // E8: a matching item of a weak origin would decide the line.
         if item.origin.is_weak() {
-            if expect {
-                return Some(Found::Weak(item.origin));
-            }
             return Some(judged(weak, None, None, Some(item.origin), *samples));
         }
         if across {
@@ -628,17 +600,11 @@ impl EventLine {
         ))
     }
 
-    /// What an item found does to the line: the value of a `let` or the verdict line; a weak
-    /// item of an `expect` decides nothing, and the line keeps its origin for its end (D-3).
-    fn outcome(&mut self, found: Found, at: Nanos) -> Option<Outcome> {
-        Some(match found {
+    fn outcome(&mut self, found: Found, at: Nanos) -> Outcome {
+        match found {
             Found::Valued(valued) => {
                 self.decided = true;
                 Outcome::Valued(valued)
-            }
-            Found::Weak(origin) => {
-                self.weak_seen = Some(origin);
-                return None;
             }
             Found::Judged {
                 verdict,
@@ -651,15 +617,14 @@ impl EventLine {
                 self.samples = samples;
                 Outcome::Judged(self.judged(verdict, evidence, value, origin, through, at))
             }
-        })
+        }
     }
 
     /// The line at the end of its judging interval, undecided (E6, E7, X2, T3): complete
     /// coverage (the watermark at or above `je`, no gap, no item not understood) fails an
-    /// `expect` and a `let` and passes a `never`, but an `expect` that saw a weak item inside is
-    /// inconclusive (weak evidence) instead of failed (FR judgment D-3); nothing seen since the
-    /// barrier (no message, no rise of the watermark) is inconclusive (no sample); else
-    /// inconclusive (observation gap). Only a watermark above the barrier's own is shown (C2).
+    /// `expect` and a `let` and passes a `never`; nothing seen since the barrier (no message,
+    /// no rise of the watermark) is inconclusive (no sample); else inconclusive (observation
+    /// gap). Only a watermark above the barrier's own is shown (C2).
     pub(crate) fn at_end(&mut self, watermark: Option<Nanos>) -> Option<Outcome> {
         if self.decided {
             return None;
@@ -675,15 +640,10 @@ impl EventLine {
             (None, _) => false,
         };
         let shown = self.above_barrier(watermark);
-        let mut origin = None;
         let verdict = if covered {
-            match (self.kind, self.weak_seen) {
-                (EventKind::Never, _) => Verdict::Pass,
-                (EventKind::Expect, Some(weak)) => {
-                    origin = Some(weak);
-                    Verdict::Inconclusive(InconclusiveReason::WeakOrigin)
-                }
-                (EventKind::Expect | EventKind::Let, _) => Verdict::Fail,
+            match self.kind {
+                EventKind::Never => Verdict::Pass,
+                EventKind::Expect | EventKind::Let => Verdict::Fail,
             }
         } else if !self.seen && !risen {
             Verdict::Inconclusive(InconclusiveReason::NoSample)
@@ -691,7 +651,7 @@ impl EventLine {
             Verdict::Inconclusive(InconclusiveReason::ObservationGap)
         };
         Some(Outcome::Judged(
-            self.judged(verdict, None, None, origin, shown, span.end),
+            self.judged(verdict, None, None, None, shown, span.end),
         ))
     }
 

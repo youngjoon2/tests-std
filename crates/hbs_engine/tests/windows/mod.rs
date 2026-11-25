@@ -53,11 +53,13 @@ test Weak sample
   expect main.output == on
 ";
 
-/// `weak_origin`: a sample whose origin is `commanded_unconfirmed` makes its line inconclusive
-/// at once, in a window and outside one; the line names the origin and no value. The test is
-/// inconclusive.
+/// `weak_origin`: a sample whose origin is `commanded_unconfirmed` is neither true nor false.
+/// Outside a window it makes its line inconclusive at once. In a window it does not end the
+/// `expect` (FR judgment D-3): every sample of the window is weak here, so the line is
+/// inconclusive at the end of the window, with its eleven samples. Either line names the origin
+/// and no value. The test is inconclusive.
 #[test]
-fn weak_origin_is_inconclusive_at_once() {
+fn weak_origin_is_inconclusive() {
     let ran = run(WEAK, &registry_std(), |call, now| {
         if call.member.as_str() != "output" {
             return Hooked::Twin;
@@ -84,11 +86,11 @@ fn weak_origin_is_inconclusive_at_once() {
         Mode::Expect,
         Judged {
             window: Some(span(0, SECOND)),
-            evidence: Some(interval(0, 0)),
+            evidence: Some(interval(0, SECOND)),
             value: None,
             origin: Some(Origin::CommandedUnconfirmed),
-            samples: 1,
-            gap: Some(0),
+            samples: 11,
+            gap: Some(P),
             verdict: weak,
         },
     ));
@@ -97,7 +99,7 @@ fn weak_origin_is_inconclusive_at_once() {
         Mode::Expect,
         Judged {
             window: None,
-            evidence: Some(interval(0, 0)),
+            evidence: Some(interval(SECOND, SECOND)),
             value: None,
             origin: Some(Origin::CommandedUnconfirmed),
             samples: 1,
@@ -275,14 +277,16 @@ fn a_breaking_always_sample_across_the_end_is_an_edge_straddle() {
     );
 }
 
-/// A sample of the `always` that meets the test but lies across `d + T` is no evidence for a
-/// pass: at the end of the window the line is inconclusive (edge straddle). That reason comes
-/// after an incomplete coverage (observation gap) and before too few samples: a window of 1 s
-/// whose last sample straddles, a window of length 0 whose only sample straddles, and a window
-/// with a late first sample whose last sample straddles.
+/// A sample of the `always` that meets the test but lies across `d + T` is no evidence: the
+/// pass rests on the samples inside the window, and that sample, asked at `je`, shows that the
+/// time passed the end of the window (FX-ENG2, FR judgment D-2: on a bench or in a rehearsal no
+/// sample is a point, so the one of `je` always lies across or after the end). A window of 1 s
+/// whose last sample straddles passes on its ten samples inside; a window of length 0 whose
+/// only sample straddles has no sample inside (too few samples); a window with a late first
+/// sample whose last sample straddles is an observation gap first. Catches: the edge straddle
+/// the engine gave before, which no bench run could get past.
 #[test]
-fn a_meeting_always_sample_across_the_end_is_an_edge_straddle() {
-    let straddle = InconclusiveReason::EdgeStraddle;
+fn a_meeting_always_sample_across_the_end_is_no_evidence() {
     let after = SECOND + 50_000_000;
     let ran = run(ALWAYS_VOLTAGE, &registry_std(), move |call, now| {
         if voltage_at(call, now, SECOND) {
@@ -290,7 +294,19 @@ fn a_meeting_always_sample_across_the_end_is_an_edge_straddle() {
         }
         Hooked::Twin
     });
-    let expected = always_inconclusive((0, SECOND), (0, after), 11, P, straddle);
+    let expected = the(verdict(
+        at(8, In::Body(1)),
+        Mode::Always,
+        Judged {
+            window: Some(span(0, SECOND)),
+            evidence: Some(interval(0, 9 * P)),
+            value: Some(v(12, 0)),
+            origin: Some(Origin::Measured),
+            samples: 10,
+            gap: Some(P),
+            verdict: Verdict::Pass,
+        },
+    ));
     assert_eq!(verdicts(&ran.lines), [&expected], "a window of 1 s");
 
     let after = 50_000_000;
@@ -300,7 +316,8 @@ fn a_meeting_always_sample_across_the_end_is_an_edge_straddle() {
         }
         Hooked::Twin
     });
-    let expected = always_inconclusive((0, 0), (0, after), 1, 0, straddle);
+    let too_few = InconclusiveReason::TooFewSamples;
+    let expected = always_inconclusive((0, 0), (0, after), 1, 0, too_few);
     assert_eq!(verdicts(&ran.lines), [&expected], "a window of length 0");
 
     let late = 250_000_000;
