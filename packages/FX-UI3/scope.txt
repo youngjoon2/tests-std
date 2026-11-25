@@ -1,5 +1,5 @@
 # FX-UI3: the screens' rest, waves 2 and 3 (FR judgment 96)
-base 28ed0dadc6ea4e6717340b9aaab616e2e4935e8c
+base 3f841f50f2d1469571095dfed197c33d00e75d3e
 path crates/hbs_runs/**
 path crates/hbs_view_results/**
 path crates/hbs_view_run/**
