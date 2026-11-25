@@ -219,3 +219,11 @@
 
 판정: FX-MRG2 요청 2(`hbs_runs`가 `hbs_files`의 이름 상수를 다시 적음)는 지금처럼 둔다. 원래 자리를 주석이 가리키고, 계층 규칙(`hbs_runs`는 `hbs_files`에 의존하지 않는다)을 깨지 않는다.
 | FX-CLI4(뒤) | 2 | FX-CLI3 요청 2: `run_bridge.rs`의 `poll_output`이 시작 결과를 쌓인 진단보다 먼저 주어, 시작 거부와 함께 쌓인 실행의 진단 줄이 stderr에 나오지 않을 수 있다(이미 있던 결함). 고친 뒤 `control::start_refusals_carry_the_engines_words_in_both_languages`의 stderr 대조를 엄격하게 한다. FX-CLI3 요청 4: `CliError::ExpectedChain.detail`을 두 언어로 |
+| FX-GEN2(N, FX-ENG2 뒤) | 2 | FX-GEN 요청 1·2와 FX-MRG2 요청 1의 쓰는 쪽.<br>- D-20의 선택 몫: `--test`·`--tag` 선택이 계획까지 와서, 고르지 않은 테스트만 쓰는 역할도 오류가 아니다(`run.rs`의 적재 요청).<br>- D-22의 기록 몫: 기록 머리가 실행에 쓰인 절차 파일을 모두 싣는다(먼 층과 import 닫힘). `hbs_files::RunInputFiles.procedure`를 목록으로 바꾼다. 그 뒤 적재기의 `unlisted_procedures` 멈춤을 지우고, `tests/fx_gen`의 `procedures` 기대(run 2)를 바꾼다.<br>- FX-MRG2 요청 1의 쓰는 쪽: 기록 머리의 각 입력에 뿌리에서 쓴 경로인지 표시한다. 읽는 쪽(`hbs_runs`)은 FX-UI2e가 한다 |
+| FX-ENG2에 더함 | 2 | FX-GEN 요청 6: 가드의 D-25 규칙과 D-8(`host_only`)이 들어가면 `crates/hbs_cli/tests/fx_gen`의 `signed`와 `code` 칸의 기대를 바꾼다(그 칸 주석에 적혀 있다) |
+| FX-GEN-W(G)에 더함 | 2 | FX-GEN 요청 4·5.<br>- 작업공간이 `hbs_plan::build_with`와 목록 프로필의 절차 파일을 쓴다(D-19, D-22).<br>- D-21의 「DUT 프로필과 벤치」 층(목록 프로필 하나를 못 읽어도 층 전체를 「쓸 수 없음」으로 만들지 않는다).<br>- `hbs_workspace.md`의 목록 프로필 절, GEN-X-05(벤치 파일에 남은 지운 프로필 이름의 진단), FX-UI1b 요청 2(`LayerReason::ProjectFile`의 원인).<br>- D-27의 `[var]` 키 단위 합침: `hbs_bench`의 층 합침과 `fixtures::dut_ecu_b`, 오류 말뭉치 `fixtures/s2/errors/cycle.hbt`와 `boot.messages`, `fixtures/s7/diagnostics/boot.en.messages`, `hbs_workspace/tests/derived/layers.rs`를 함께 바꾼다. 설계 6.9의 `ecu_b` 예시는 문서 꾸러미가 고친다 |
+
+판정: D-24의 남은 몫 둘을 보류한다.
+- 같은 차원·배율인 같은 기호의 선언을 하나로 보는 것: `hbs_simhost`의 "rpm declared twice" 기대를 바꿔야 한다.
+- 모호한 기호를 쓰지 않는 멤버를 남기는 부분 복호: 복호기 설계를 바꿔야 한다.
+지금은 팩 안에서 단위가 보이므로 다시 선언할 일이 없다. 모호함은 쓰는 자리에서 진단된다.
