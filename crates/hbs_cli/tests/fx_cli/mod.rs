@@ -477,10 +477,14 @@ fn a_pack_manifest_that_is_not_toml_is_said_with_its_place() {
     }
 }
 
-/// FR-VER-4 (the record's part): a model that names a role the profile does not have makes the
-/// simulator refuse to serve and say why on its stderr; the run's `handshake_failed` fault keeps
-/// those words in its detail. Before the fix the fault held only `stdout_closed` and the cause
-/// was nowhere in the record.
+/// FR-VER-4 (the record's part): a model whose rule draws on an input the twin of its role does
+/// not have makes the simulator refuse to serve and say why on its stderr; the run's
+/// `handshake_failed` fault keeps those words in its detail. Before the fix the fault held only
+/// `stdout_closed` and the cause was nowhere in the record.
+///
+/// The preflight holds the roles the model names against the profile (`model-role-unknown`)
+/// and does not read the twin of a role, so a model of a known role with an input its twin
+/// lacks reaches the simulator, which refuses to build the world with it.
 #[test]
 fn a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault() {
     if supervised("fx_cli::a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault") {
@@ -490,7 +494,13 @@ fn a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault() {
     let (exe, project) = layout(&case);
     let model = project.join("duts").join("board_a.sim.toml");
     let text = fs::read_to_string(&model).unwrap();
-    fs::write(&model, text.replace(r#"role = "main""#, r#"role = "nope""#)).unwrap();
+    let drawn = r#"draw = { role = "main", current = "250 mA" }"#;
+    assert!(text.contains(drawn), "{text}");
+    fs::write(
+        &model,
+        text.replace(drawn, r#"draw = { role = "main", nope = "250 mA" }"#),
+    )
+    .unwrap();
     let out = case.join("기록");
     let ran = run(&exe, &project, "pass.hbt", &[], None, &out);
     assert_eq!(ran.exit_code, Some(2), "{}", self::text(&ran.stderr));
