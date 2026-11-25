@@ -1,5 +1,5 @@
 # FX-CLI3: the rest of the command line (FR judgment 96, 9)
-base 3efe2cad0000000000000000000000000000000000
+base 3efe2cada1d0369c6fc1cf5bce676a561882a481
 path crates/hbs_cli/src/main.rs
 path crates/hbs_cli/src/command.rs
 path crates/hbs_cli/src/command/**
