@@ -354,6 +354,64 @@ fn word(language: hbs_ui::UiLanguage, word: hbs_assist::StatusWord) -> &'static 
     let phrase = word.phrase();
     language.label(phrase.english, phrase.korean)
 }
+/// A state line of the panel: its icon beside its painted words (ux.md 3: every status label
+/// is an icon and words; FR-UXB-10). It carries the kit's status selector,
+/// `status:<icon file>:<words>`, for windowless tests.
+fn state_line(
+    painted: &hbs_ui::TextFrame,
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    style: &hbs_ui::UiStyle,
+) -> gpui::AnyElement {
+    use hbs_ui::{icons::Icon, theme::Token};
+    let text = text.into();
+    let token = match icon {
+        Icon::Warning => Token::Warning,
+        Icon::Error => Token::Error,
+        Icon::Success => Token::Success,
+        _ => Token::Info,
+    };
+    let words = text.clone();
+    div()
+        .debug_selector(move || format!("status:{}:{words}", icon.file_name()))
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(icon.draw(style.theme, token, style.metrics))
+        .child(painted.label(text))
+        .into_any_element()
+}
+/// The lines of a permission card under its title (FR-UXB-16): the tool's kind as the agent
+/// wrote it, each location it acts on, and its call id. What the agent did not say is said to
+/// be unsaid.
+fn card_lines(language: hbs_ui::UiLanguage, card: &hbs_assist::PermissionCard) -> Vec<String> {
+    let unsaid = language.label("Not reported by the agent", "에이전트가 알리지 않음");
+    let mut lines = vec![hbs_ui::ui_format!(
+        language,
+        "Kind · {}",
+        "종류 · {}",
+        card.kind.as_deref().unwrap_or(unsaid)
+    )];
+    match card.locations.as_deref() {
+        Some(paths) if !paths.is_empty() => lines.extend(
+            paths
+                .iter()
+                .map(|p| hbs_ui::ui_format!(language, "Target · {p}", "대상 · {p}")),
+        ),
+        _ => lines.push(hbs_ui::ui_format!(
+            language,
+            "Target · {unsaid}",
+            "대상 · {unsaid}"
+        )),
+    }
+    lines.push(hbs_ui::ui_format!(
+        language,
+        "Tool call · {}",
+        "도구 호출 · {}",
+        card.tool
+    ));
+    lines
+}
 impl Render for ConversationPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = self.frame(cx);
@@ -363,16 +421,20 @@ impl Render for ConversationPanel {
         match &frame.phase {
             Phase::Closed | Phase::Unavailable(_) => {
                 if matches!(frame.phase, Phase::Closed) {
-                    ui = ui.child(
-                        self.painted
-                            .label(word(style.language, hbs_assist::StatusWord::AgentClosed)),
-                    );
+                    ui = ui.child(state_line(
+                        &self.painted,
+                        word(style.language, hbs_assist::StatusWord::AgentClosed),
+                        hbs_ui::icons::Icon::Info,
+                        &style,
+                    ));
                 }
                 if let Phase::Unavailable(reason) = &frame.phase {
-                    ui = ui.child(
-                        self.painted
-                            .label(reason.unavailable(domain_language(style.language))),
-                    );
+                    ui = ui.child(state_line(
+                        &self.painted,
+                        reason.unavailable(domain_language(style.language)),
+                        hbs_ui::icons::Icon::Warning,
+                        &style,
+                    ));
                 }
                 for (index, (agent, name)) in [
                     (Agent::Claude, "Claude"),
@@ -408,10 +470,12 @@ impl Render for ConversationPanel {
                         }),
                     );
                     if let Some(why) = why {
-                        ui = ui.child(
-                            self.painted
-                                .label(why.unavailable(domain_language(style.language))),
-                        );
+                        ui = ui.child(state_line(
+                            &self.painted,
+                            why.unavailable(domain_language(style.language)),
+                            hbs_ui::icons::Icon::Warning,
+                            &style,
+                        ));
                         if why.login == Some(agent) {
                             let view = cx.weak_entity();
                             ui = ui.child(
@@ -487,18 +551,22 @@ impl Render for ConversationPanel {
                 }
             }
             Phase::Closing => {
-                ui = ui.child(
-                    self.painted
-                        .label(word(style.language, hbs_assist::StatusWord::AgentClosing)),
-                );
+                ui = ui.child(state_line(
+                    &self.painted,
+                    word(style.language, hbs_assist::StatusWord::AgentClosing),
+                    hbs_ui::icons::Icon::Refresh,
+                    &style,
+                ));
             }
             Phase::Opening(_) => {
                 let weak = cx.weak_entity();
                 ui = ui
-                    .child(
-                        self.painted
-                            .label(word(style.language, hbs_assist::StatusWord::AgentOpening)),
-                    )
+                    .child(state_line(
+                        &self.painted,
+                        word(style.language, hbs_assist::StatusWord::AgentOpening),
+                        hbs_ui::icons::Icon::Refresh,
+                        &style,
+                    ))
                     .child(
                         Button::new(
                             "close-opening",
@@ -559,9 +627,14 @@ impl Render for ConversationPanel {
                     let Some(handles) = self.permission_focus.get(&card.token) else {
                         continue;
                     };
-                    let mut group = div()
-                        .id(("permission-card", card_index))
-                        .child(card.tool.clone());
+                    // What the tool is and what it acts on (FR-UXB-16), then its call id.
+                    let mut group = div().id(("permission-card", card_index)).child(
+                        self.painted
+                            .label(card.title.clone().unwrap_or_else(|| card.tool.clone())),
+                    );
+                    for line in card_lines(language, card) {
+                        group = group.child(self.painted.label(line));
+                    }
                     for (i, (opt, focus)) in card.choices.iter().zip(handles).enumerate() {
                         let action = ConversationAction::Select(card.token, opt.id.clone());
                         let view = cx.weak_entity();
@@ -664,7 +737,7 @@ impl Render for ConversationPanel {
                                 .map(|i| {
                                     let c = &chips[i];
                                     let scope = if c.redacted {
-                                        language.label("Projected fields", "가림 사본의 필드")
+                                        language.label("Redacted copy", "가린 사본")
                                     } else {
                                         language.label("Whole file", "파일 전체")
                                     };
@@ -675,12 +748,9 @@ impl Render for ConversationPanel {
                                             language.label("Base revision", "기준 판")
                                         ));
                                     }
-                                    if c.redacted {
-                                        row =
-                                            row.child(language.label(
-                                                "Protected fields omitted",
-                                                "보호된 필드 생략",
-                                            ));
+                                    // What the copy hides, by name (FR-UXB-32).
+                                    if let Some(hidden) = c.hidden_text(language) {
+                                        row = row.child(hbs_ui::painted_text(hidden));
                                     }
                                     row
                                 })

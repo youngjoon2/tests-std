@@ -54,6 +54,7 @@ impl Controls {
     }
 }
 use hbs_station::{DigestExclusion, PackConflict, ReportPlace, ReportState, VerificationLevel};
+use hbs_ui::icons::Icon;
 
 fn word<T>(
     lang: hbs_ui::UiLanguage,
@@ -87,75 +88,102 @@ fn conflict(lang: hbs_ui::UiLanguage, value: &Known<PackConflict>) -> String {
         }
     })
 }
-fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
+/// The icon of a reported pack state: permitted is information, every other is a warning.
+fn reported_icon(value: &Known<ReportState>) -> Icon {
+    match value {
+        Known::Known(ReportState::Product | ReportState::Enabled) => Icon::Info,
+        _ => Icon::Warning,
+    }
+}
+/// The lines of an inspected folder, each with the icon of a state it says (FR-UXB-10): the
+/// pack state, a conflict, `코드 없음`, the verification levels, what the digest leaves out
+/// and `샌드박스 없음`.
+fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<Icon>)> {
     let mut lines = vec![
-        format!("{} {} · {}", r.pin.id, r.pin.version, r.pin.digest),
-        r.folder.clone(),
-        reported_state(lang, &r.state),
+        (
+            format!("{} {} · {}", r.pin.id, r.pin.version, r.pin.digest),
+            None,
+        ),
+        (r.folder.clone(), None),
+        (reported_state(lang, &r.state), Some(reported_icon(&r.state))),
     ];
     if let Some(g) = &r.grant {
-        lines.push(format!(
-            "{} · {}",
-            if g.development {
-                lang.label("Allow development in this folder", "이 폴더의 개발 중 허용")
-            } else {
-                lang.label("Permitted content", "허용한 내용")
-            },
-            g.pin.digest
+        lines.push((
+            format!(
+                "{} · {}",
+                if g.development {
+                    lang.label("Allow development in this folder", "이 폴더의 개발 중 허용")
+                } else {
+                    lang.label("Permitted content", "허용한 내용")
+                },
+                g.pin.digest
+            ),
+            None,
         ));
         if let Some(p) = &g.interpreter {
-            lines.push(hbs_ui::ui_format!(
-                lang,
-                "Granted interpreter · {p}",
-                "허용 기록의 인터프리터 · {p}"
+            lines.push((
+                hbs_ui::ui_format!(
+                    lang,
+                    "Granted interpreter · {p}",
+                    "허용 기록의 인터프리터 · {p}"
+                ),
+                None,
             ));
         }
     }
     if let Some(reason) = &r.conflict {
-        lines.push(conflict(lang, reason));
+        lines.push((conflict(lang, reason), Some(Icon::Warning)));
     }
     let Some(d) = &r.inspection else {
         return lines;
     };
-    lines.push(hbs_ui::ui_format!(
-        lang,
-        "License · {}",
-        "라이선스 · {}",
-        d.license
+    lines.push((
+        hbs_ui::ui_format!(lang, "License · {}", "라이선스 · {}", d.license),
+        None,
     ));
     if d.commands.is_empty() {
-        lines.push(
+        lines.push((
             hbs_schema::language::StatusWord::NoCode
                 .label_with(lang.labels())
                 .into(),
-        );
+            Some(Icon::Info),
+        ));
     }
     for cmd in &d.commands {
-        lines.push(cmd.program.as_ref().map_or_else(
-            || {
-                lang.label(
-                    "Executable · Interpreter required",
-                    "실행 파일 · 인터프리터 지정 필요",
-                )
-                .into()
-            },
-            |p| hbs_ui::ui_format!(lang, "Executable · {p}", "실행 파일 · {p}"),
+        lines.push((
+            cmd.program.as_ref().map_or_else(
+                || {
+                    lang.label(
+                        "Executable · Interpreter required",
+                        "실행 파일 · 인터프리터 지정 필요",
+                    )
+                    .into()
+                },
+                |p| hbs_ui::ui_format!(lang, "Executable · {p}", "실행 파일 · {p}"),
+            ),
+            None,
         ));
         lines.extend(cmd.args.iter().enumerate().map(|(i, arg)| {
-            hbs_ui::ui_format!(lang, "Argument {} · {arg}", "인자 {} · {arg}", i + 1)
+            (
+                hbs_ui::ui_format!(lang, "Argument {} · {arg}", "인자 {} · {arg}", i + 1),
+                None,
+            )
         }));
     }
     lines.extend(d.transports.iter().map(|t| {
-        hbs_ui::ui_format!(
-            lang,
-            "Transport · {} · {}",
-            "통신 수단 · {} · {}",
-            t.driver,
-            t.transport
+        (
+            hbs_ui::ui_format!(
+                lang,
+                "Transport · {} · {}",
+                "통신 수단 · {} · {}",
+                t.driver,
+                t.transport
+            ),
+            None,
         )
     }));
-    lines.extend(
-        d.verification.iter().map(|v| {
+    lines.extend(d.verification.iter().map(|v| {
+        (
             format!(
                 "{}.{} · {}",
                 v.driver,
@@ -167,40 +195,106 @@ fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
                         hbs_schema::language::StatusWord::MatchesOwnSimulation
                             .label_with(lang.labels()),
                 })
-            )
-        }),
-    );
+            ),
+            Some(Icon::Info),
+        )
+    }));
     lines.extend(d.files.iter().map(|f| {
-        hbs_ui::ui_format!(
-            lang,
-            "Included in digest · {} · {}",
-            "해시 범위 · {} · {}",
-            f.path,
-            f.digest
+        (
+            hbs_ui::ui_format!(
+                lang,
+                "Included in digest · {} · {}",
+                "해시 범위 · {} · {}",
+                f.path,
+                f.digest
+            ),
+            None,
         )
     }));
     lines.extend(d.digest_exclusions.iter().map(|x| {
-        hbs_ui::ui_format!(
-            lang,
-            "Excluded from digest · {}",
-            "해시 범위 밖 · {}",
-            word(lang, x, |v| match v {
-                DigestExclusion::ExternalCode => lang.label("External code", "외부 코드"),
-                DigestExclusion::SitePackages => "Python site-packages",
-                DigestExclusion::Interpreter => lang.label("Interpreter", "인터프리터"),
-                DigestExclusion::VendorDll => lang.label("Vendor DLL", "벤더 DLL"),
-                DigestExclusion::Equipment => lang.label("Physical device", "실제 장비"),
-            })
+        (
+            hbs_ui::ui_format!(
+                lang,
+                "Excluded from digest · {}",
+                "해시 범위 밖 · {}",
+                word(lang, x, |v| match v {
+                    DigestExclusion::ExternalCode => lang.label("External code", "외부 코드"),
+                    DigestExclusion::SitePackages => "Python site-packages",
+                    DigestExclusion::Interpreter => lang.label("Interpreter", "인터프리터"),
+                    DigestExclusion::VendorDll => lang.label("Vendor DLL", "벤더 DLL"),
+                    DigestExclusion::Equipment => lang.label("Physical device", "실제 장비"),
+                })
+            ),
+            Some(Icon::Warning),
         )
     }));
     if !d.sandbox {
-        lines.push(
+        lines.push((
             hbs_schema::language::StatusWord::NoSandbox
                 .label_with(lang.labels())
                 .into(),
-        );
+            Some(Icon::Warning),
+        ));
     }
     lines
+}
+#[cfg(test)]
+fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
+    report_rows(lang, r).into_iter().map(|(line, _)| line).collect()
+}
+/// How many files of the digest the confirmation lists one by one; the rest are counted.
+pub const CONFIRM_FILES_MAX: usize = 8;
+/// How many lines the confirmation's text has at most; the rest are counted.
+pub const CONFIRM_LINES_MAX: usize = 32;
+/// The confirmation's text (FR-UXB-23): what the person approves first and always (the pack and
+/// its state, `샌드박스 없음`, the run lines and interpreter, the transports, the license, what
+/// the digest leaves out), then the files of the digest, at most [`CONFIRM_FILES_MAX`] of them
+/// and at most [`CONFIRM_LINES_MAX`] lines in all. A line left out is counted and is in the
+/// manager's detail list, so the dialog's buttons stay in reach of a pack of many files.
+fn confirmation_text(lang: hbs_ui::UiLanguage, r: &PackReport, interpreter: Option<&str>) -> String {
+    let mut first = Vec::new();
+    let mut files = Vec::new();
+    for (line, _) in report_rows(lang, r) {
+        if line.starts_with(lang.label("Included in digest · ", "해시 범위 · ")) {
+            files.push(line);
+        } else {
+            first.push(line);
+        }
+    }
+    if let Some(sandbox) = first.iter().position(|l| {
+        l == hbs_schema::language::StatusWord::NoSandbox.label_with(lang.labels())
+    }) {
+        // `샌드박스 없음` right under the pack's state, where it cannot be scrolled out.
+        let line = first.remove(sandbox);
+        first.insert(3.min(first.len()), line);
+    }
+    if let Some(path) = interpreter {
+        first.push(hbs_ui::ui_format!(
+            lang,
+            "Interpreter · {path}",
+            "인터프리터 · {path}"
+        ));
+    }
+    let listed = files.len().min(CONFIRM_FILES_MAX);
+    let more_files = files.len() - listed;
+    first.extend(files.into_iter().take(listed));
+    if more_files > 0 {
+        first.push(hbs_ui::ui_format!(
+            lang,
+            "Included in digest · {more_files} more files (in the detail list)",
+            "해시 범위 · 외 {more_files}개 파일(상세 목록에 있음)"
+        ));
+    }
+    if first.len() > CONFIRM_LINES_MAX {
+        let more = first.len() - (CONFIRM_LINES_MAX - 1);
+        first.truncate(CONFIRM_LINES_MAX - 1);
+        first.push(hbs_ui::ui_format!(
+            lang,
+            "{more} more lines (in the detail list)",
+            "외 {more}줄(상세 목록에 있음)"
+        ));
+    }
+    first.join("\n")
 }
 fn operations(lang: hbs_ui::UiLanguage) -> [(Op, &'static str, &'static str); 5] {
     [
@@ -253,20 +347,15 @@ impl PacksPanel {
         self.refresh_buttons(cx);
         cx.notify();
     }
+    /// Each operation's button and, when it is off, its own reason (FR-UXB-23, FR-ALL-21):
+    /// before, one line said only the reason of [Inspect folder] or [Allow].
     pub(super) fn refresh_buttons(&mut self, cx: &App) {
         let lang = self.look.read(cx).snapshot().language;
-        let selected = if self.report.is_some() {
-            Op::Enable
-        } else {
-            Op::Inspect
-        };
         let actions = operations(lang).map(|(op, _, _)| self.action(op, cx).err());
-        self.disabled_reason = operations(lang)
-            .iter()
-            .position(|(op, _, _)| *op == selected)
-            .and_then(|i| actions[i].as_ref())
-            .map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into());
-        self.disabled = actions.map(|e| e.is_some());
+        self.disabled = actions.each_ref().map(Option::is_some);
+        self.reasons = actions.map(|e| {
+            e.map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
+        });
     }
     fn action(&self, op: Op, cx: &App) -> Result<PackAction, String> {
         let lang = self.look.read(cx).snapshot().language;
@@ -426,14 +515,7 @@ impl PacksPanel {
         let Some(report) = &self.report else {
             return;
         };
-        let mut details = report_lines(lang, report);
-        if let Some(path) = &action.interpreter {
-            details.push(hbs_ui::ui_format!(
-                lang,
-                "Interpreter · {path}",
-                "인터프리터 · {path}"
-            ));
-        }
+        let details = confirmation_text(lang, report, action.interpreter.as_deref());
         let Some(next) = self.next_prompt.checked_add(1) else {
             self.message = Some(
                 lang.label(
@@ -450,7 +532,7 @@ impl PacksPanel {
             serial: self.next_prompt,
             revision: self.revision,
             title: (*title).into(),
-            text: details.join("\n").into(),
+            text: details.into(),
             action,
         };
         self.confirmation = Some(prompt.clone());
@@ -600,9 +682,9 @@ impl PacksPanel {
         self.refresh_buttons(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
-            report_lines(lang, &data)
+            report_rows(lang, &data)
                 .into_iter()
-                .map(SharedString::from)
+                .map(|(line, icon)| (SharedString::from(line), icon))
                 .collect::<Arc<[_]>>()
         });
         cx.spawn(async move |v, cx| {
@@ -646,12 +728,24 @@ impl PacksPanel {
         for (i, (op, key, title)) in operations(lang).iter().copied().enumerate() {
             let v = cx.weak_entity();
             let disabled = self.disabled[i];
+            // A button that is off has its own reason beside it.
             buttons = buttons.child(
-                Button::new(key, title, &c.focus[i], self.look.clone())
-                    .disabled(disabled)
-                    .on_activate(move |_, cx| {
-                        let _ = v.update(cx, |p, cx| p.request(op, cx));
-                    }),
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        Button::new(key, title, &c.focus[i], self.look.clone())
+                            .disabled(disabled)
+                            .on_activate(move |_, cx| {
+                                let _ = v.update(cx, |p, cx| p.request(op, cx));
+                            }),
+                    )
+                    .children(
+                        self.reasons[i]
+                            .clone()
+                            .filter(|_| disabled)
+                            .map(hbs_ui::painted_text),
+                    ),
             );
         }
         let view = cx.weak_entity();
@@ -670,14 +764,12 @@ impl PacksPanel {
                 });
             }),
         );
-        let reason = self.disabled_reason.clone();
         Some(
             div()
                 .flex()
                 .flex_col()
                 .child(form)
                 .child(buttons)
-                .children(reason)
                 .into_any_element(),
         )
     }

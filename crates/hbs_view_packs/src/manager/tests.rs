@@ -221,3 +221,172 @@ fn the_unreadable_trust_record_line_follows_the_language_at_once(cx: &mut TestAp
         Some("later message".into())
     );
 }
+
+/// FR-UXB-23 (1), FR-ALL-21: every operation that is off says its own reason beside its
+/// button. Catches the one reason line that, with a folder typed and nothing inspected, gave
+/// only [Inspect folder]'s reason (none) and so said nothing of why [Install] was off.
+#[gpui::test]
+fn each_button_that_is_off_says_its_own_reason(cx: &mut TestAppContext) {
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = PacksPanel::new(look.clone(), 0, cx);
+        p.controls = Some(Controls::new(&look, 2, w, cx));
+        p
+    });
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            let c = p.controls.as_ref().unwrap();
+            c.folder
+                .update(cx, |v, cx| v.set_value(FOLDER, w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    let inspect_first = "쓸 수 없음(선택한 폴더의 검사 결과 필요)";
+    let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
+    assert_eq!(reasons[0], None, "[Inspect folder] is on");
+    for reason in &reasons[1..] {
+        assert_eq!(reason.as_deref(), Some(inspect_first));
+    }
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let selector: &'static str =
+        Box::leak(hbs_ui::text_selector(inspect_first).into_boxed_str());
+    assert!(w.debug_bounds(selector).is_some(), "the reason is not drawn");
+    // After the inspection each button has its own reason, or none.
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+    w.run_until_parked();
+    let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
+    let typed_id = Some("쓸 수 없음(표시한 팩 id 입력 필요)".into());
+    assert_eq!(
+        reasons,
+        [None, None, typed_id.clone(), None, typed_id],
+        "Inspect, Install, Allow, Revoke, Mark as in development"
+    );
+}
+
+/// FR-UXB-23 (3): the confirmation of a pack of many files keeps what the person approves in
+/// reach: `샌드박스 없음` under the pack's state, the run lines, and a bounded count of lines
+/// with the files left out counted. Catches a text that grows with the files and puts
+/// `샌드박스 없음` last.
+#[gpui::test]
+fn the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first(
+    cx: &mut TestAppContext,
+) {
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = PacksPanel::new(look.clone(), 0, cx);
+        p.controls = Some(Controls::new(&look, 2, w, cx));
+        p
+    });
+    let mut many = report();
+    let inspection = many.inspection.as_mut().unwrap();
+    inspection.files = (0..40)
+        .map(|i| hbs_station::PackMember {
+            path: format!("file{i:02}.bin"),
+            digest: format!("sha256:{}", "c".repeat(64)),
+        })
+        .collect();
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            let c = p.controls.as_ref().unwrap();
+            c.folder
+                .update(cx, |v, cx| v.set_value(FOLDER, w, cx))
+                .unwrap();
+            c.interpreter
+                .update(cx, |v, cx| v.set_value("C:/example/runtime.exe", w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.show_report(many, cx);
+            p.controls
+                .as_ref()
+                .unwrap()
+                .id
+                .update(cx, |v, cx| v.set_value("example", w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| panel.update(cx, |p, cx| p.request(Op::Enable, cx)));
+    let text = w.update(|_, cx| panel.read(cx).confirmation.clone().unwrap().text);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines.len() <= CONFIRM_LINES_MAX, "{}", lines.len());
+    assert_eq!(lines[3], "샌드박스 없음", "{lines:?}");
+    for literal in [
+        "실행 파일 · C:/example/runtime.exe",
+        "인자 1 · entry.py",
+        "통신 수단 · example · loopback",
+        "라이선스 · MIT",
+        "인터프리터 · C:/example/runtime.exe",
+        "해시 범위 밖 · 인터프리터",
+        "해시 범위 · file00.bin",
+        "해시 범위 · 외 32개 파일(상세 목록에 있음)",
+    ] {
+        assert!(text.contains(literal), "{literal}: {text}");
+    }
+    assert!(!text.contains("file08.bin"), "{text}");
+}
+
+/// FR-UXB-23 (2), FR-UXB-10: choosing a pack in the list shows its detail at once, from the
+/// registry, and the list and detail rows say a state with an icon. Catches a choice that only
+/// fills the folder field and a state drawn as bare words.
+#[gpui::test]
+fn a_chosen_pack_shows_its_detail_and_its_state_has_an_icon(cx: &mut TestAppContext) {
+    use hbs_workspace::{Documents, PackPlaceInputs, Project, ScanLimits};
+    let product = hbs_testkit::scratch_dir("packs-choose-detail");
+    let documents = cx.new(Documents::new);
+    let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+    let places = PackPlaceInputs::new(Arc::from(product.as_path()));
+    let registries = cx.new(|cx| Registries::new(places, project, documents, cx));
+    let station = cx.new(|cx| Station::new(None, cx));
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = PacksPanel::new(look, 0, cx);
+        p.bind(station, registries, w, cx);
+        p
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_registry(Arc::new(hbs_catalog::fixtures::demo_snapshot()), cx)
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let row = w.update(|_, cx| panel.read(cx).rows.borrow()[0].label.clone());
+    assert!(row.contains("허용 안 됨"), "{row}");
+    let selector: &'static str =
+        Box::leak(format!("status:triangle-alert.svg:{row}").into_boxed_str());
+    assert!(w.debug_bounds(selector).is_some(), "{row}");
+    let list = w.update(|_, cx| panel.read(cx).list.clone());
+    w.update(|_, cx| list.update(cx, |l, cx| l.select(0, cx).unwrap()));
+    w.run_until_parked();
+    let detail: Vec<_> = w.update(|_, cx| panel.read(cx).detail.borrow().iter().cloned().collect());
+    assert!(
+        detail
+            .iter()
+            .any(|(line, icon)| line.as_ref() == "허용 안 됨"
+                && *icon == Some(hbs_ui::icons::Icon::Warning)),
+        "{detail:?}"
+    );
+    assert!(
+        detail.iter().any(|(line, _)| line.as_ref() == "팩 자리 · 프로젝트"),
+        "{detail:?}"
+    );
+    assert!(
+        detail.iter().any(|(line, _)| line.as_ref() == "타입 · demo.fan@1"),
+        "{detail:?}"
+    );
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        w.debug_bounds("status:triangle-alert.svg:허용 안 됨").is_some(),
+        "the state line has no icon"
+    );
+    std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
+}

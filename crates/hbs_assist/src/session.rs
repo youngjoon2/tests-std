@@ -15,7 +15,14 @@ pub struct Choice {
 #[derive(Clone, Debug)]
 pub struct PermissionCard {
     pub token: acp::PermissionToken,
+    /// The tool call id the agent gave the request.
     pub tool: SharedString,
+    /// What the agent says the tool is and does it to, as the agent wrote it (FR-UXB-16): its
+    /// title, its kind (the ACP spelling) and its locations. `None` and an empty list are what
+    /// the agent did not say; the card says so rather than leaving them out.
+    pub title: Option<SharedString>,
+    pub kind: Option<SharedString>,
+    pub locations: Option<Arc<[SharedString]>>,
     pub choices: Vec<Choice>,
 }
 
@@ -198,6 +205,12 @@ impl Assist {
             Arc::make_mut(&mut snapshot.permissions).push(PermissionCard {
                 token: permission.token,
                 tool: permission.tool_call_id.clone().into(),
+                title: permission.title.clone().map(Into::into),
+                kind: permission.kind.clone().map(Into::into),
+                locations: permission
+                    .locations
+                    .as_ref()
+                    .map(|paths| paths.iter().cloned().map(SharedString::from).collect()),
                 choices,
             });
         }
@@ -334,6 +347,48 @@ impl Assist {
 mod tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
+
+    /// FR-UXB-16: a permission card keeps what the tool is (its title and kind) and what it
+    /// acts on (its locations), not only the call id. Catches a card of a bare `toolu_…`.
+    #[gpui::test]
+    fn a_permission_card_keeps_the_tool_title_kind_and_locations(cx: &mut TestAppContext) {
+        let assist = cx.new(Assist::new);
+        let mut decoder = acp::ReplayDecoder::new("example".into());
+        let titled = decoder
+            .event(include_str!("../../../fixtures/s6/acp/titled-permission.json"))
+            .unwrap();
+        let bare = decoder
+            .event(include_str!("../../../fixtures/s6/acp/id-only-permission.json").replace("sample", "example").as_str())
+            .unwrap();
+        assist.update(cx, |model, cx| {
+            let ticket = model.ask_to_launch(crate::tests::preview(Agent::Claude), cx).unwrap();
+            model.accept_launch(&ticket, cx).unwrap();
+            assert!(model.opened(&ticket, cx));
+            let t = model.begin_prompt("첫 글".into(), cx).unwrap();
+            model.observe_turn(&t, &acp::DisplayEvent::decode(Arc::new(titled)), cx);
+            model.observe_turn(&t, &acp::DisplayEvent::decode(Arc::new(bare)), cx);
+            let cards = model.conversation().permissions.clone();
+            assert_eq!(cards.len(), 2);
+            assert_eq!(cards[0].tool.as_ref(), "toolu_EXAMPLE");
+            assert_eq!(cards[0].title.as_deref(), Some("Edit example.hbt"));
+            assert_eq!(cards[0].kind.as_deref(), Some("edit"));
+            assert_eq!(
+                cards[0]
+                    .locations
+                    .as_deref()
+                    .map(|l| l.iter().map(|p| p.to_string()).collect::<Vec<_>>()),
+                Some(vec![
+                    r"C:\EXAMPLE\copies\example.hbt".to_owned(),
+                    r"C:\EXAMPLE\copies\example.dut.toml".to_owned()
+                ])
+            );
+            // What the agent did not say stays unsaid, not invented.
+            assert_eq!(
+                (cards[1].title.clone(), cards[1].kind.clone(), cards[1].locations.clone()),
+                (None, None, None)
+            );
+        });
+    }
 
     #[gpui::test]
     fn only_the_current_turn_can_update_usage_answer_permissions_or_confirm_cancellation(

@@ -50,6 +50,19 @@ fn lookup<'a>(tree: &'a Tree, path: &[&str]) -> Option<&'a TreeEntry> {
     }
     here.get(key)
 }
+/// The keys of `original` the copy leaves out (FR-UXB-32): every key of the profile's root but
+/// `features` and `var`, in file order. The copy has those two and nothing else; the chip of the
+/// attachment names the rest, so the panel shows what was hidden.
+pub fn hidden_fields(original: &TextDocument) -> Result<Vec<String>, ReviewRefusal> {
+    let tree = parse_toml(original.as_bytes()).map_err(ReviewRefusal::Toml)?;
+    Ok(tree
+        .root
+        .entries
+        .iter()
+        .filter(|e| e.key != "features" && e.key != "var")
+        .map(|e| e.key.clone())
+        .collect())
+}
 impl ProfileAttachment {
     pub fn new(original: Arc<TextDocument>) -> Result<Self, ReviewRefusal> {
         let tree = parse_toml(original.as_bytes()).map_err(ReviewRefusal::Toml)?;
@@ -151,5 +164,23 @@ impl ProfileAttachment {
             .into_iter()
             .map(|c| c.patch(&target).ok_or(ReviewRefusal::InvalidRange))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// FR-UXB-32: the chip names what the copy of a DUT profile leaves out. Catches a list that
+    /// drops a table the copy does not carry, or that names `features` or `var`, which it does.
+    #[test]
+    fn a_profile_copy_names_every_key_it_leaves_out() {
+        let profile = TextDocument::parse(
+            b"schema = 1\nname = \"example\"\nfeatures = [\"sleep\"]\n[var]\nlevel = 3\n[role.main]\ntype = \"supply\"\n[identify]\nread = \"serial\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            hidden_fields(&profile).unwrap(),
+            ["schema", "name", "role", "identify"]
+        );
     }
 }

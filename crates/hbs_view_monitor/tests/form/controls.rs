@@ -143,3 +143,61 @@ fn typed_verb_uses_the_current_revision_and_an_old_button_cannot_send(cx: &mut T
         );
     });
 }
+
+/// FR-UXB-10: the manual form's bench state is drawn with an icon beside its words, the icon
+/// following the state. Catches the words drawn alone, and one icon for an armed bench and a
+/// bench confirmed safe.
+#[gpui::test]
+fn the_form_bench_state_has_the_icon_of_its_state(cx: &mut TestAppContext) {
+    let peer = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    let publish = |station: &gpui::Entity<Station>, phase, cx: &mut gpui::App| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.bench.connection = Some(8);
+            state.bench.observing = Some(8);
+            state.bench.observation = Some(Arc::new(BenchObservation {
+                session: 8,
+                revision: Some(3),
+                closed: false,
+                idle_time: None,
+                state: Known::Known(phase),
+                fingerprint: None,
+                devices: vec![],
+                channels: vec![],
+                permit: None,
+                detail: None,
+                evidence: vec![],
+            }));
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    };
+    station.update(cx, |s, cx| hbs_station::fixtures::attach_bench(s, 1, peer.clone(), cx));
+    cx.update(|cx| publish(&station, BenchPhase::Armed, cx));
+    let (panel, window) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = MonitorPanel::new(look, 0, cx);
+        p.bind(station.clone(), w, cx);
+        p.set_inputs(
+            Some(Arc::new(hbs_catalog::fixtures::demo_snapshot())),
+            Some(std::path::Path::new("C:/example/records").into()),
+            w,
+            cx,
+        );
+        p.set_visible(true, w, cx);
+        p
+    });
+    for (phase, selector) in [
+        (BenchPhase::Armed, "status:triangle-alert.svg:무장됨"),
+        (BenchPhase::SafeConfirmed, "status:circle-check.svg:안전(확인됨)"),
+    ] {
+        window.update(|w, cx| {
+            publish(&station, phase, cx);
+            panel.update(cx, |p, cx| p.rebuild_form(w, cx));
+        });
+        window.run_until_parked();
+        window.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(window.debug_bounds(selector).is_some(), "{selector}");
+    }
+}

@@ -11,6 +11,7 @@ use hbs_catalog::{PackEntry, PackPlace, PackState, RegistrySnapshot};
 use hbs_station::{Known, PackAction, PackOperation as Op, PackReport, Station};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    icons::Icon,
     list::{ListSelection, VirtualList},
 };
 use hbs_workspace::{ProjectFileState, Registries, RegistryEvent, RegistryState};
@@ -25,7 +26,45 @@ use std::{
 #[derive(Clone)]
 struct Item {
     label: SharedString,
+    /// The icon of the state the row says (FR-UXB-10): its pack state, or a registry problem.
+    icon: Option<Icon>,
     pack: Option<(usize, PackPlace)>,
+}
+/// One drawn line of the selected pack's detail, with the icon of a state it says.
+pub(crate) type DetailLine = (SharedString, Option<Icon>);
+/// The icon of a pack state: a pack that runs as permitted is information, every other state
+/// is a warning (ux.md 3: the state words are not alone; a pack not permitted must not look
+/// like a permitted one).
+fn state_icon(s: PackState) -> Icon {
+    match s {
+        PackState::Product | PackState::Enabled => Icon::Info,
+        PackState::ProductUnverified
+        | PackState::Development
+        | PackState::Changed
+        | PackState::NotEnabled => Icon::Warning,
+    }
+}
+/// A list or detail row: the icon of its state beside its words. The row carries the kit's
+/// status selector, `status:<icon file>:<words>`, for windowless tests.
+fn icon_row(text: SharedString, icon: Option<Icon>, style: hbs_ui::UiStyle) -> gpui::AnyElement {
+    let Some(icon) = icon else {
+        return div().child(text).into_any_element();
+    };
+    let token = match icon {
+        Icon::Warning => hbs_ui::theme::Token::Warning,
+        Icon::Error => hbs_ui::theme::Token::Error,
+        Icon::Success => hbs_ui::theme::Token::Success,
+        _ => hbs_ui::theme::Token::Info,
+    };
+    let words = text.clone();
+    div()
+        .debug_selector(move || format!("status:{}:{words}", icon.file_name()))
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(icon.draw(style.theme, token, style.metrics))
+        .child(text)
+        .into_any_element()
 }
 fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
     match s {
@@ -69,10 +108,11 @@ pub struct PacksPanel {
     subscriptions: Vec<Subscription>,
     report: Option<Arc<PackReport>>,
     details: Entity<VirtualList>,
-    detail: Rc<RefCell<Arc<[SharedString]>>>,
+    detail: Rc<RefCell<Arc<[DetailLine]>>>,
     busy: bool,
     disabled: [bool; 5],
-    disabled_reason: Option<SharedString>,
+    /// Why each operation's button is off, beside that button (FR-UXB-23, FR-ALL-21).
+    reasons: [Option<SharedString>; 5],
     next_prompt: u64,
     revision: u64,
     message: Option<SharedString>,
@@ -94,15 +134,14 @@ impl PacksPanel {
                 lang.label("No packs to display", "표시할 팩 없음"),
                 look.clone(),
                 tab,
-                move |i, _, _, _| {
-                    div()
-                        .children(visible.borrow().get(i).map(|r| r.label.clone()))
-                        .into_any_element()
+                move |i, style, _, _| match visible.borrow().get(i) {
+                    Some(r) => icon_row(r.label.clone(), r.icon, style),
+                    None => div().into_any_element(),
                 },
                 cx,
             )
         });
-        let detail = Rc::new(RefCell::new(Arc::<[SharedString]>::default()));
+        let detail = Rc::new(RefCell::new(Arc::<[DetailLine]>::default()));
         let lines = detail.clone();
         let details = cx.new(|cx| {
             VirtualList::new(
@@ -110,10 +149,9 @@ impl PacksPanel {
                 lang.label("No details for the selected pack", "선택한 팩의 상세 없음"),
                 look.clone(),
                 tab + 12,
-                move |i, _, _, _| {
-                    div()
-                        .children(lines.borrow().get(i).cloned())
-                        .into_any_element()
+                move |i, style, _, _| match lines.borrow().get(i) {
+                    Some((text, icon)) => icon_row(text.clone(), *icon, style),
+                    None => div().into_any_element(),
                 },
                 cx,
             )
@@ -170,7 +208,7 @@ impl PacksPanel {
             detail,
             busy: false,
             disabled: [true; 5],
-            disabled_reason: None,
+            reasons: Default::default(),
             next_prompt: 0,
             revision: 0,
             message: None,
@@ -223,6 +261,12 @@ impl PacksPanel {
                     if let Err(e) = c.folder.update(cx, |f, cx| f.set_value(path, w, cx)) {
                         v.message = Some(e.message_in(lang).into());
                     }
+                }
+                // The chosen pack's detail at once, from the registry (FR-UXB-23): after the
+                // folder's own change has cleared the last report.
+                if let Some((index, place)) = item {
+                    let registry = v.registry.clone();
+                    cx.defer_in(w, move |v, _, cx| v.show_entry(registry, index, place, cx));
                 }
             },
         ));
@@ -311,6 +355,7 @@ impl PacksPanel {
                 .enumerate()
                 .flat_map(|(i, p)| {
                     p.places.iter().map(move |place| Item {
+                        icon: Some(state_icon(p.state)),
                         label: format!(
                             "{} {} · {} · {} · {} · {}",
                             p.id.as_str(),
@@ -334,6 +379,7 @@ impl PacksPanel {
                         problems::label(lang, p)
                     )
                     .into(),
+                    icon: Some(Icon::Warning),
                     pack: None,
                 }
             }));
@@ -354,6 +400,30 @@ impl PacksPanel {
         })
         .detach();
     }
+    /// Shows the registry's detail of the pack `index` at `place` while no folder report
+    /// replaced it and the registry is still the one it was chosen from.
+    fn show_entry(
+        &mut self,
+        registry: Option<Arc<RegistrySnapshot>>,
+        index: usize,
+        place: PackPlace,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(reg) = registry.filter(|r| {
+            self.report.is_none() && self.registry.as_ref().is_some_and(|now| Arc::ptr_eq(now, r))
+        }) else {
+            return;
+        };
+        let Some(pack) = reg.registry.packs().get(index) else {
+            return;
+        };
+        let lang = self.look.read(cx).snapshot().language;
+        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place).into();
+        let n = lines.len();
+        *self.detail.borrow_mut() = lines;
+        self.details.update(cx, |l, cx| l.set_count(n, cx));
+        cx.notify();
+    }
     pub fn selected(&self, cx: &App) -> Option<&PackEntry> {
         let (i, _) = self
             .rows
@@ -362,6 +432,79 @@ impl PacksPanel {
             .pack?;
         self.registry.as_ref()?.registry.packs().get(i)
     }
+}
+/// The detail of a pack the registry lists, before any folder inspection: what the registry
+/// itself read (FR-UXB-23). [Inspect folder] adds what only the engine reads (the run lines,
+/// the interpreter, the files in the digest).
+fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec<DetailLine> {
+    let mut lines: Vec<DetailLine> = vec![
+        (
+            format!("{} {} · {}", p.id.as_str(), p.version, p.digest.as_str()).into(),
+            None,
+        ),
+        (
+            hbs_ui::ui_format!(
+                lang,
+                "Pack location · {}",
+                "팩 자리 · {}",
+                place_name(lang, place)
+            )
+            .into(),
+            None,
+        ),
+        (state(lang, p.state).into(), Some(state_icon(p.state))),
+        (
+            hbs_ui::ui_format!(lang, "License · {}", "라이선스 · {}", p.license).into(),
+            None,
+        ),
+    ];
+    if !p.selected {
+        lines.push((
+            lang.label(
+                "Declarations not contributed (conflict or pin)",
+                "선언을 주지 않음(충돌 또는 고정)",
+            )
+            .into(),
+            Some(Icon::Warning),
+        ));
+    }
+    for d in &p.drivers {
+        lines.push((
+            hbs_ui::ui_format!(
+                lang,
+                "Driver · {} · Implements {} · Transport {}",
+                "드라이버 · {} · 구현 {} · 통신 수단 {}",
+                d.id.as_str(),
+                d.implements
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                d.transports
+                    .iter()
+                    .map(|t| t.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+            .into(),
+            None,
+        ));
+    }
+    for t in &p.types {
+        lines.push((
+            hbs_ui::ui_format!(lang, "Type · {t}", "타입 · {t}").into(),
+            None,
+        ));
+    }
+    lines.push((
+        lang.label(
+            "Inspect folder for the run lines, interpreter and files",
+            "실행 줄·인터프리터·파일은 폴더 검사로 봄",
+        )
+        .into(),
+        Some(Icon::Info),
+    ));
+    lines
 }
 /// The message line of a trust record that cannot be read for `reason`, in `lang`.
 fn trust_text(lang: hbs_ui::UiLanguage, reason: &str) -> SharedString {
