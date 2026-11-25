@@ -40,6 +40,17 @@ impl Assembly {
                     this.show_run_panel(cx)
                 }),
             );
+            // A running round shows its loop's total, from the plan of the run's own bytes
+            // (FR-GAP-20 (3)): the panel has no plan of its own.
+            let services = panel.read(cx).services().clone();
+            panel.update(cx, |panel, cx| {
+                panel.set_loop_rounds(
+                    std::rc::Rc::new(move |request, step, cx| {
+                        loop_rounds(&services, request, step, cx)
+                    }),
+                    cx,
+                )
+            });
         }
         if let Some(reg) = self.models.registries() {
             subs.push(
@@ -231,4 +242,98 @@ impl Assembly {
             self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
+}
+/// The declared rounds of each loop around the line `step`, outermost first, in the plan of the
+/// open document of the run's test file. Only a plan of the run's own bytes answers: its first
+/// file is the run's test file digest. `None`: no such plan, or no line of it is `step`.
+fn loop_rounds(
+    services: &hbs_view_run::RunServices,
+    request: &hbs_runs::RunRequest,
+    step: &hbs_schema::StepRef,
+    cx: &gpui::App,
+) -> Option<Arc<[Option<u32>]>> {
+    let documents = services.documents();
+    let documents = documents.read(cx);
+    let id = documents.ids().into_iter().find(|id| {
+        documents
+            .snapshot(*id)
+            .is_some_and(|d| d.path == request.file.path)
+    })?;
+    let analysis = services.analysis().read(cx).snapshot(id)?;
+    let plan = analysis.plan.as_ref()?;
+    if plan.files().first() != Some(&request.file.digest) {
+        return None;
+    }
+    plan_loop_rounds(plan, step).map(Into::into)
+}
+/// The loops around the plan line `step` (its path without the rounds the engine adds),
+/// outermost first: a `repeat` with the count it writes, a `for each` with its number of values,
+/// a count the run gives as `None`.
+pub(crate) fn plan_loop_rounds(
+    plan: &hbs_plan::Plan,
+    step: &hbs_schema::StepRef,
+) -> Option<Vec<Option<u32>>> {
+    use hbs_plan::{PlanNode, PlanNodeKind, PlanValue};
+    use hbs_schema::{ScopeSeg, Value};
+    let path: Vec<ScopeSeg> = step
+        .path
+        .iter()
+        .filter(|s| !matches!(s, ScopeSeg::Iter(_)))
+        .copied()
+        .collect();
+    fn count(value: &PlanValue) -> Option<u32> {
+        match value {
+            PlanValue::Literal(Value::Int(n))
+            | PlanValue::Dut {
+                value: Value::Int(n),
+                ..
+            }
+            | PlanValue::Default(Value::Int(n)) => u32::try_from(*n).ok(),
+            _ => None,
+        }
+    }
+    fn walk(
+        nodes: &[PlanNode],
+        loops: &mut Vec<Option<u32>>,
+        step: &hbs_schema::StepRef,
+        path: &[ScopeSeg],
+    ) -> Option<Vec<Option<u32>>> {
+        for node in nodes {
+            if node.step.input == step.input
+                && node.step.line == step.line
+                && node.step.path == path
+            {
+                return Some(loops.clone());
+            }
+            let (round, inner) = match &node.kind {
+                PlanNodeKind::Repeat { count: c, nodes } => (Some(count(c)), nodes),
+                PlanNodeKind::ForEach { values, nodes, .. } => {
+                    (Some(u32::try_from(values.len()).ok()), nodes)
+                }
+                PlanNodeKind::Step(s) => (None, &s.nodes),
+                PlanNodeKind::Call(c) => (None, &c.nodes),
+                _ => continue,
+            };
+            if let Some(round) = round {
+                loops.push(round);
+            }
+            if let Some(found) = walk(inner, loops, step, path) {
+                return Some(found);
+            }
+            if round.is_some() {
+                loops.pop();
+            }
+        }
+        None
+    }
+    let mut loops = Vec::new();
+    plan.scopes()
+        .iter()
+        .flat_map(|s| [&s.setup, &s.teardown])
+        .chain(
+            plan.tests()
+                .iter()
+                .flat_map(|t| [&t.setup, &t.body, &t.teardown]),
+        )
+        .find_map(|nodes| walk(nodes, &mut loops, step, &path))
 }

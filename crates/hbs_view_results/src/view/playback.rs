@@ -95,9 +95,9 @@ impl ResultsView {
                 .map(|(n, c)| {
                     hbs_ui::ui_format!(
                         lang,
-                        "{} ns · {} clock",
-                        "{} ns · {} 시계",
-                        n.0,
+                        "{} · {} clock",
+                        "{} · {} 시계",
+                        words::nanos_text(n.0),
                         words::clock(lang, c)
                     )
                 })

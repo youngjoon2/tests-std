@@ -1,5 +1,6 @@
 #![cfg(test)]
 mod fx_ui2;
+mod fx_ui2b;
 mod second_stop;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
@@ -83,9 +84,9 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         assert!(frame.status.as_ref().unwrap().starts_with(word));
         if phase == Phase::Running {
             for selector in [
-                "status:info.svg:실행 중 · 테스트 · Power · 줄 3",
-                "status:info.svg:실행 중 · 그룹 · group · 줄 6",
-                "status:info.svg:실행 중 · step · step · 줄 8",
+                "status:info.svg:실행 중 · 테스트 · Power · example.hbt · 줄 3",
+                "status:info.svg:실행 중 · 그룹 · group · example.hbt · 줄 6",
+                "status:info.svg:실행 중 · step · step · example.hbt · 줄 8",
             ] {
                 assert!(v.debug_bounds(selector).is_some(), "{selector}");
             }

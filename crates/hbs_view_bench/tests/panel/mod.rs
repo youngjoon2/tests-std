@@ -414,3 +414,82 @@ fn an_issued_permit_shows_its_id_expiry_and_the_command_line_that_takes_it(
             .is_some()
     );
 }
+
+/// FR-UXB-10: the state lines of the panel (the bench state, the idle countdown, the fault and
+/// the energization ledger) are drawn with an icon beside their words, the icon following the
+/// state. Catches words drawn alone, and one icon for a confirmed safe bench and an
+/// unconfirmed one.
+#[gpui::test]
+fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        BenchPanel::new(station.clone(), None, look, 0, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let observed = |state| {
+        let mut snap = BenchSnapshot::default();
+        snap.connection = Some(7);
+        snap.observation = Some(Arc::new(BenchObservation {
+            idle_time: None,
+            session: 7,
+            revision: Some(1),
+            closed: false,
+            state: Known::Known(state),
+            fingerprint: Some("c".repeat(64)),
+            permit: None,
+            evidence: vec![],
+            detail: None,
+            devices: vec![],
+            channels: vec![],
+        }));
+        snap
+    };
+    let mut faulted = observed(BenchPhase::Disarmed);
+    faulted.error = Some(Arc::new(hbs_station::BenchFault::ReplySession {
+        expected: Some(7),
+        reported: 8,
+    }));
+    for (snap, lines) in [
+        (
+            observed(BenchPhase::Armed),
+            vec![
+                "status:triangle-alert.svg:무장됨",
+                "status:triangle-alert.svg:유휴 한계 · 남은 시간 알 수 없음",
+            ],
+        ),
+        (
+            observed(BenchPhase::SafeConfirmed),
+            vec!["status:circle-check.svg:안전(확인됨)"],
+        ),
+        (
+            observed(BenchPhase::SafeUnconfirmed),
+            vec!["status:circle-alert.svg:안전 미확인"],
+        ),
+        (
+            observed(BenchPhase::Disarmed),
+            vec!["status:info.svg:무장 안 됨"],
+        ),
+        (faulted, vec!["status:circle-alert.svg:무장 안 됨"]),
+    ] {
+        visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
+        visual.run_until_parked();
+        visual.update(|w, cx| w.draw(cx).clear(cx));
+        for line in lines {
+            let selector: &'static str = Box::leak(line.to_owned().into_boxed_str());
+            assert!(visual.debug_bounds(selector).is_some(), "{line}");
+        }
+    }
+    // The fault line itself is an error, and the ledger without a store is a warning.
+    let detail = visual.update(|_, cx| panel.read(cx).detail.clone().unwrap());
+    let selector: &'static str =
+        Box::leak(format!("status:circle-alert.svg:{detail}").into_boxed_str());
+    assert!(visual.debug_bounds(selector).is_some(), "{detail}");
+    assert!(
+        visual
+            .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+            .is_some()
+    );
+}

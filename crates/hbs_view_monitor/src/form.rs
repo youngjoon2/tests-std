@@ -82,6 +82,8 @@ pub(super) struct Controls {
     parameter_key: Option<(String, String, ManualKind, hbs_schema::Digest)>,
     params: Vec<(Param, Field)>,
     bench_status: Option<SharedString>,
+    /// How the bench status reads: the icon beside its words (FR-UXB-10).
+    bench_severity: hbs_station::Severity,
     scope_status: Option<SharedString>,
     request: Result<Arc<ManualRequest>, SharedString>,
     summary: Option<SharedString>,
@@ -103,6 +105,7 @@ impl Controls {
             look,
             parameter_tab: tab + 8,
             bench_status: None,
+            bench_severity: hbs_station::Severity::Info,
             scope_status: None,
             kind: ManualKind::Read,
             parameter_key: None,
@@ -330,6 +333,7 @@ impl MonitorPanel {
         let s = station.read(cx).snapshot();
         let b = &s.bench;
         f.summary = None;
+        f.bench_severity = b.status_severity();
         f.bench_status = Some(match &b.error {
             Some(e) => format!(
                 "{} · {}",
@@ -514,7 +518,26 @@ impl MonitorPanel {
         let mut body = div()
             .flex()
             .flex_col()
-            .children(f.bench_status.clone())
+            // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).
+            .children(f.bench_status.clone().and_then(|text| {
+                let (icon, tone) = match f.bench_severity {
+                    hbs_station::Severity::Info => {
+                        (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                    }
+                    hbs_station::Severity::Success => {
+                        (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success)
+                    }
+                    hbs_station::Severity::Warning => {
+                        (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+                    }
+                    hbs_station::Severity::Error => {
+                        (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error)
+                    }
+                };
+                hbs_ui::StatusLabel::new(text, icon, tone, self.look.clone())
+                    .ok()
+                    .map(IntoElement::into_any_element)
+            }))
             .children(f.scope_status.clone())
             .child(toolbar)
             .child(fields)

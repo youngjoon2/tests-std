@@ -123,11 +123,12 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
     let position = if run.phase == Phase::Ended {
         state
     } else if let Some(step) = &d.step {
+        // The file of the line too: a group of another file can hold it (FR-UXB-26).
         hbs_ui::ui_format!(
             lang,
-            "{state} · Execution position · Line {}",
-            "{state} · 실행 중 위치 · 줄 {}",
-            step.line
+            "{state} · Execution position · {}",
+            "{state} · 실행 중 위치 · {}",
+            crate::line_place(lang, &run.request, step)
         )
     } else {
         state
@@ -149,11 +150,12 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
                         .label_with(lang.labels())
                 ),
             };
+            // In its largest unit, exactly, with its clock (FR-UXB-26).
             hbs_ui::ui_format!(
                 lang,
-                "Observation time · {} ns · {clock} clock",
-                "관찰 시각 · {} ns · {clock} 시계",
-                n.0
+                "Observation time · {} · {clock} clock",
+                "관찰 시각 · {} · {clock} 시계",
+                hbs_runs::time_text::nanos_text(n.0)
             )
         }
         None => lang
@@ -323,9 +325,19 @@ impl RunPanel {
                     Icon::Info,
                     &self.appearance,
                 ))
-                .children(d.bench_power.clone())
+                // The powered bench and the pause limit are states: icon and words (ux.md 3,
+                // FR-UXB-10).
+                .children(
+                    d.bench_power
+                        .clone()
+                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+                )
                 .child(d.timestamp.clone())
-                .children(d.remaining.clone())
+                .children(
+                    d.remaining
+                        .clone()
+                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+                )
                 .child(controls)
                 .into_any_element(),
         )

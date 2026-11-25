@@ -25,6 +25,62 @@ pub struct ReviewRow {
     pub stale: bool,
     pub individual: bool,
 }
+/// Which side of a fragment's comparison a line is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffSide {
+    /// A line of the document the fragment replaces.
+    Removed,
+    /// A line the proposal puts in its place.
+    Added,
+}
+/// One changed line of a fragment (FR-UXB-17): its side, its 1-based line in that side's
+/// document and its text. When a change is in line endings only, the text ends with the
+/// ending's mark (`␍␊`, `␊`), as the row's excerpts do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffLine {
+    pub side: DiffSide,
+    pub line: u32,
+    pub text: SharedString,
+}
+/// The line by line comparison of one review row (FR-UXB-17, FR-ALL-24): the lines it replaces
+/// and those it proposes, change by change, and the first and last line of each side, which
+/// tell two fragments of one file apart in the list. A side with no line is `None`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowChanges {
+    pub before: Option<(u32, u32)>,
+    pub after: Option<(u32, u32)>,
+    pub lines: Arc<[DiffLine]>,
+}
+/// The lines of `document` whose content starts in `range`, with their 1-based numbers and
+/// text; the ending's mark is added when `endings` says the change is in line endings only.
+fn lines_in(
+    document: &hbs_text::TextDocument,
+    range: hbs_text::ByteRange,
+    side: DiffSide,
+    endings: bool,
+    out: &mut Vec<DiffLine>,
+) {
+    let lines = document.lines();
+    let first = lines.partition_point(|l| l.content.start < range.start);
+    for line in lines.iter().skip(first) {
+        if line.content.start >= range.end {
+            break;
+        }
+        let mut text = document.text(line.content).unwrap_or_default().to_owned();
+        if endings {
+            text.push_str(match line.ending {
+                hbs_text::LineEnding::CrLf => "␍␊",
+                hbs_text::LineEnding::Lf => "␊",
+                hbs_text::LineEnding::None => "",
+            });
+        }
+        out.push(DiffLine {
+            side,
+            line: u32::try_from(line.number).unwrap_or(u32::MAX),
+            text: text.into(),
+        });
+    }
+}
 pub fn refusal_message(reason: &ReviewRefusal) -> crate::HostMessage {
     crate::HostMessage::render(|lang| {
         let (caption, raw) = refusal_in(reason, lang);
@@ -124,6 +180,46 @@ fn risk(kind: ImpactKind) -> Caption {
     }
 }
 impl ReviewSnapshot {
+    /// The line by line comparison of `row` (FR-UXB-17): `None` for a row without a fragment
+    /// (a refused file) or whose file has no comparison. It reads the row's fragment in the
+    /// documents the review holds; a view computes it off the render.
+    pub fn changes(&self, row: usize) -> Option<RowChanges> {
+        let row = self.rows.get(row)?;
+        let doc = self.files.get(row.file)?.comparison.as_ref().ok()?;
+        let fragment = &doc.units.get(row.unit?)?.fragment;
+        let proposal = doc.base();
+        let mut lines = Vec::new();
+        for c in fragment.changes.iter() {
+            let (before, after) = (proposal.base.text(c.before), proposal.target.text(c.after));
+            let endings = before
+                .zip(after)
+                .is_some_and(|(b, a)| b != a && b.lines().eq(a.lines()));
+            lines_in(
+                &proposal.base,
+                c.before,
+                DiffSide::Removed,
+                endings,
+                &mut lines,
+            );
+            lines_in(
+                &proposal.target,
+                c.after,
+                DiffSide::Added,
+                endings,
+                &mut lines,
+            );
+        }
+        let span = |side| {
+            let mut numbers = lines.iter().filter(|l| l.side == side).map(|l| l.line);
+            let first = numbers.next()?;
+            Some((first, numbers.next_back().unwrap_or(first)))
+        };
+        Some(RowChanges {
+            before: span(DiffSide::Removed),
+            after: span(DiffSide::Added),
+            lines: lines.into(),
+        })
+    }
     pub fn invalidate_revisions(
         &mut self,
         revision: impl Fn(AttachmentId) -> Option<hbs_text::Revision>,

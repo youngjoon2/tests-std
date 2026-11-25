@@ -13,7 +13,8 @@ use gpui::{
 };
 use hbs_station::{BenchObservation, BenchPhase, BenchSnapshot, Known, Station, StationEvent};
 use hbs_ui::{
-    UiAppearance,
+    StatusTone, UiAppearance,
+    icons::Icon,
     tree::{Tree, TreeEvent, TreeFrame},
 };
 use rows::Rows;
@@ -135,6 +136,10 @@ pub struct BenchPanel {
     collapsed: Arc<HashSet<SharedString>>,
     projection: Rc<()>,
     status: SharedString,
+    /// How [`BenchPanel::status`] reads: the icon beside its words (FR-UXB-10).
+    status_severity: hbs_station::Severity,
+    /// Whether [`BenchPanel::detail`] is a fault (an error) or a reported reason.
+    detail_fault: bool,
     /// One line per issued permit, with the id the command line takes (FR-GAP-1).
     permits: Arc<[SharedString]>,
     countdown: Option<SharedString>,
@@ -219,6 +224,8 @@ impl BenchPanel {
             clock: None,
             tick: None,
             status: "".into(),
+            status_severity: hbs_station::Severity::Info,
+            detail_fault: false,
             permits: Arc::default(),
         };
         panel.refresh(&station.read(cx).snapshot().bench, cx);
@@ -234,12 +241,17 @@ impl BenchPanel {
     fn refresh(&mut self, snapshot: &BenchSnapshot, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         self.status = snapshot.status_in(crate::bench_labels(lang)).into();
+        self.status_severity = snapshot.status_severity();
         self.permits = snapshot
             .permits
             .iter()
             .map(|p| approval::permit_line(lang, p).into())
             .collect();
         if snapshot.preflight_stale {
+            self.status_severity = match self.status_severity {
+                hbs_station::Severity::Error => hbs_station::Severity::Error,
+                _ => hbs_station::Severity::Warning,
+            };
             self.status = hbs_ui::ui_format!(
                 lang,
                 "{} · Preflight · Stale",
@@ -297,6 +309,7 @@ impl BenchPanel {
             .filter(|r| !r.closed)
             .or(snapshot.preflight.as_ref())
             .or(snapshot.observation.as_ref());
+        self.detail_fault = snapshot.error.is_some();
         self.detail = snapshot
             .error
             .as_deref()
@@ -491,15 +504,42 @@ impl Render for BenchPanel {
                     }),
             );
         }
+        // Every state line has its icon beside its words (ux.md 3, FR-UXB-10).
+        let look = &self.look;
+        let ledger_severity = match self.ledger_state {
+            LedgerState::Searching => None,
+            LedgerState::Missing | LedgerState::Failed(_) => Some(hbs_station::Severity::Warning),
+            LedgerState::Read if self.ledger.is_empty() => Some(hbs_station::Severity::Info),
+            LedgerState::Read => Some(hbs_station::Severity::Warning),
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(self.status.clone())
+            .children(state_label(
+                self.status.clone(),
+                severity_style(self.status_severity),
+                look,
+            ))
             .children(self.permits.iter().cloned().map(hbs_ui::painted_text))
-            .children(self.countdown.clone())
-            .children(self.detail.clone())
-            .child(self.ledger_status.clone())
+            .children(
+                self.countdown
+                    .clone()
+                    .and_then(|c| state_label(c, (Icon::Warning, StatusTone::Warning), look)),
+            )
+            .children(self.detail.clone().and_then(|d| {
+                let style = if self.detail_fault {
+                    (Icon::Error, StatusTone::Error)
+                } else {
+                    (Icon::Warning, StatusTone::Warning)
+                };
+                state_label(d, style, look)
+            }))
+            .children(state_label(
+                self.ledger_status.clone(),
+                ledger_severity.map_or((Icon::Search, StatusTone::Info), severity_style),
+                look,
+            ))
             .child(ledger_button)
             .child(controls)
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
@@ -510,6 +550,25 @@ impl Render for BenchPanel {
 #[path = "../tests/panel/mod.rs"]
 mod tests;
 
+/// The icon and tone of a status of the given severity (FR-UXB-10).
+pub(crate) fn severity_style(severity: hbs_station::Severity) -> (Icon, StatusTone) {
+    match severity {
+        hbs_station::Severity::Info => (Icon::Info, StatusTone::Info),
+        hbs_station::Severity::Success => (Icon::Success, StatusTone::Success),
+        hbs_station::Severity::Warning => (Icon::Warning, StatusTone::Warning),
+        hbs_station::Severity::Error => (Icon::Error, StatusTone::Error),
+    }
+}
+/// A state line drawn by the kit's status label: icon and words. A blank line draws nothing.
+pub(crate) fn state_label(
+    text: SharedString,
+    (icon, tone): (Icon, StatusTone),
+    look: &Entity<UiAppearance>,
+) -> Option<gpui::AnyElement> {
+    hbs_ui::StatusLabel::new(text, icon, tone, look.clone())
+        .ok()
+        .map(IntoElement::into_any_element)
+}
 /// The language of the model's and the station's texts for the window's language.
 pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
     lang.select(

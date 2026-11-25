@@ -80,6 +80,41 @@ impl StatusWord for ChannelOutcome {
     }
 }
 
+/// How a status reads at a glance, for the icon a screen draws beside its words (ux.md 3:
+/// every status label is an icon and words; FR-UXB-10). The words stay the only full signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    /// Nothing to act on: disarmed, disconnected, confirmed state words of no risk.
+    Info,
+    /// A state confirmed safe by the engine's own reading.
+    Success,
+    /// Power may be on, a state is not confirmed, or a value this version does not know.
+    Warning,
+    /// A failure or an unconfirmed safety.
+    Error,
+}
+/// The severity of a bench state word.
+pub fn phase_severity(phase: &BenchPhase) -> Severity {
+    match phase {
+        BenchPhase::Disarmed => Severity::Info,
+        BenchPhase::SafeConfirmed => Severity::Success,
+        BenchPhase::Armed
+        | BenchPhase::Running
+        | BenchPhase::Paused
+        | BenchPhase::MakingSafe
+        | BenchPhase::SafeCommanded => Severity::Warning,
+        BenchPhase::SafeUnconfirmed => Severity::Error,
+    }
+}
+/// The severity of a channel's end state: only a confirmed channel is a success.
+pub fn channel_severity(outcome: &ChannelOutcome) -> Severity {
+    match outcome {
+        ChannelOutcome::Confirmed => Severity::Success,
+        ChannelOutcome::Commanded | ChannelOutcome::Unknown => Severity::Warning,
+        ChannelOutcome::Failed => Severity::Error,
+    }
+}
+
 pub(super) fn label(
     lang: hbs_engine_client::BenchLabels,
     word: hbs_schema::language::StatusWord,
@@ -91,6 +126,36 @@ pub(super) fn label(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// FR-UXB-10: the icon of a state follows its meaning. Catches a safe-confirmed bench drawn
+    /// like an unconfirmed one, and a channel that is only commanded drawn as confirmed.
+    #[test]
+    fn a_state_is_a_success_only_when_confirmed_and_an_error_when_safety_is_not() {
+        assert_eq!(
+            BenchPhase::ALL.map(|p| phase_severity(&p)).to_vec(),
+            BenchPhase::ALL
+                .map(|p| match p {
+                    BenchPhase::Disarmed => Severity::Info,
+                    BenchPhase::SafeConfirmed => Severity::Success,
+                    BenchPhase::SafeUnconfirmed => Severity::Error,
+                    _ => Severity::Warning,
+                })
+                .to_vec()
+        );
+        assert_eq!(
+            ChannelOutcome::ALL.map(|c| channel_severity(&c)).to_vec(),
+            ChannelOutcome::ALL
+                .map(|c| match c {
+                    ChannelOutcome::Confirmed => Severity::Success,
+                    ChannelOutcome::Failed => Severity::Error,
+                    _ => Severity::Warning,
+                })
+                .to_vec()
+        );
+        let mut snapshot = crate::BenchSnapshot::default();
+        assert_eq!(snapshot.status_severity(), Severity::Info);
+        snapshot.stale = true;
+        assert_eq!(snapshot.status_severity(), Severity::Warning);
+    }
     #[test]
     fn four_axes_match_the_independent_display_vocabulary_and_preserve_unknown_values() {
         let fixture = include_str!("../../../fixtures/s4/bench/status-words.txt");

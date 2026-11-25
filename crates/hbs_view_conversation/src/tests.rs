@@ -362,3 +362,130 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
     note(&mut app, &model, "the newest note".into());
     assert!(drawn(&mut cx, "the newest note"));
 }
+
+/// FR-UXB-16: a permission card says what the tool is and what it acts on: its title, its
+/// kind and each location, then its call id. What the agent did not say is said to be unsaid.
+/// Catches a card of a bare `toolu_…` id.
+#[test]
+fn a_permission_card_shows_the_tool_title_kind_and_targets() {
+    let (mut app, model, panel, mut cx) = ready_panel();
+    model.update(&mut app, |m, cx| {
+        let turn = m.begin_prompt("example".into(), cx).unwrap();
+        let mut decoder = hbs_assist::acp::ReplayDecoder::new("example".into());
+        for request in [
+            include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned(),
+            include_str!("../../../fixtures/s6/acp/id-only-permission.json")
+                .replace("sample", "example"),
+        ] {
+            let event = decoder.event(&request).unwrap();
+            m.observe_turn(
+                &turn,
+                &hbs_assist::acp::DisplayEvent::decode(Arc::new(event)),
+                cx,
+            );
+        }
+    });
+    cx.update(|w, cx| {
+        panel.update(cx, |_, cx| cx.notify());
+        w.refresh();
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let drawn = panel.read_with(&cx, |p, _| p.painted_text());
+    for line in [
+        "Edit example.hbt",
+        "종류 · edit",
+        r"대상 · C:\EXAMPLE\copies\example.hbt",
+        r"대상 · C:\EXAMPLE\copies\example.dut.toml",
+        "도구 호출 · toolu_EXAMPLE",
+        "종류 · 에이전트가 알리지 않음",
+        "대상 · 에이전트가 알리지 않음",
+        "도구 호출 · example",
+    ] {
+        assert!(
+            drawn.iter().any(|t| t.as_ref() == line),
+            "{line}: {drawn:?}"
+        );
+    }
+}
+
+/// FR-UXB-10: the session's state words are drawn with an icon. Catches `에이전트 세션 닫힘`
+/// and `에이전트 세션 여는 중` drawn as bare words.
+#[test]
+fn the_session_state_words_have_an_icon() {
+    let mut app = TestAppContext::single();
+    let model = app.new(Assist::new);
+    let sender = model.clone();
+    let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        ConversationPanel::new(sender, appearance, w, cx)
+    });
+    let _panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("status:info.svg:에이전트 세션 닫힘")
+            .is_some(),
+        "closed"
+    );
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE").join("example.exe")),
+            copilot: Err(()),
+            codex: Err::<CodexPaths, _>(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("status:refresh-cw.svg:에이전트 세션 여는 중")
+            .is_some(),
+        "opening"
+    );
+}
+
+/// FR-UXB-32: the chip of a redacted copy names the fields it hides, in one word for one
+/// thing (`가린`), and says when they could not be read. Catches `보호된 필드 생략` with no
+/// field named, and `보호 필드 가림` in the list beside it.
+#[test]
+fn a_redacted_chip_names_its_hidden_fields() {
+    let (_app, _model, panel, mut cx) = ready_panel();
+    let chip = |hidden: Option<Arc<[SharedString]>>, redacted| AttachmentChoice {
+        id: hbs_assist::AttachmentId(1),
+        name: "example.dut.toml".into(),
+        redacted,
+        selected: true,
+        revision: None,
+        hidden,
+    };
+    let keys: Arc<[SharedString]> = Arc::from(["role".into(), "identify".into()]);
+    assert_eq!(
+        chip(Some(keys.clone()), true).hidden_text(hbs_ui::UiLanguage::Korean),
+        Some("가린 필드 · role, identify".into())
+    );
+    assert_eq!(
+        chip(Some(keys.clone()), true).hidden_text(hbs_ui::UiLanguage::English),
+        Some("Hidden fields · role, identify".into())
+    );
+    assert_eq!(
+        chip(None, true).hidden_text(hbs_ui::UiLanguage::Korean),
+        Some("가린 필드 · 알 수 없음".into())
+    );
+    assert_eq!(
+        chip(Some(Arc::from([])), false).hidden_text(hbs_ui::UiLanguage::Korean),
+        None
+    );
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.attachment_labels(vec![chip(Some(keys), true)], cx)
+        })
+    });
+    assert!(drawn(&mut cx, "가린 필드 · role, identify"));
+}

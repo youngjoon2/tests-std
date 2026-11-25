@@ -80,8 +80,8 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
     for exact in [
         "main · base · 선언됨",
         "main · safety_eof · 자기 시뮬레이션과 일치",
-        "사건 21 · 시뮬레이션 · 값 BOOT OK · 출처 측정 · 기록 · 창 0..3000000000 ns · 가상 · 측정 · 알 수 없음..300000000 ns · 가상 · 표본 1 · 가장 긴 간격 알 수 없음 · 기록 · 장벽 300000000 ns · 가상",
-        "사건 27 · 시뮬레이션 · 값 알 수 없음 · 출처 알 수 없음 · 기록 · 창 200000000..1000000000 ns · 가상 · 표본 0 · 가장 긴 간격 알 수 없음 · 기록 · 장벽 1000000000 ns · 가상 · 자극 미확인",
+        "사건 21 · 시뮬레이션 · 값 BOOT OK · 출처 측정 · 기록 · 창 0..3 s · 가상 · 측정 · 알 수 없음..300 ms · 가상 · 표본 1 · 가장 긴 간격 알 수 없음 · 기록 · 장벽 300 ms · 가상",
+        "사건 27 · 시뮬레이션 · 값 알 수 없음 · 출처 알 수 없음 · 기록 · 창 0.2..1 s · 가상 · 표본 0 · 가장 긴 간격 알 수 없음 · 기록 · 장벽 1 s · 가상 · 자극 미확인",
     ] {
         assert!(labels.iter().any(|label| label == exact), "{exact}");
     }
@@ -90,10 +90,10 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
         .find(|label| label.starts_with("사건 26 · "))
         .unwrap();
     for field in [
-        "기록 · 창 200000000..1000000000 ns · 가상",
-        "측정 · 300000000..500000000 ns · 가상",
-        "기록 · 가장 긴 간격 100000000 ns · 가상",
-        "기록 · 유지 200000000 ns · 가상",
+        "기록 · 창 0.2..1 s · 가상",
+        "측정 · 300..500 ms · 가상",
+        "기록 · 가장 긴 간격 100 ms · 가상",
+        "기록 · 유지 200 ms · 가상",
     ] {
         assert!(hold.contains(field), "{field}");
     }

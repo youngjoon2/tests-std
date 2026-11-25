@@ -477,26 +477,17 @@ impl BenchSetupWizard {
                 } else {
                     ""
                 };
+            // A clue the operating system did not give is unknown, not absent: the device may
+            // well have a serial (FR-UXB-22, ux.md 3).
+            let unknown = hbs_schema::language::StatusWord::Unknown.label_with(lang.labels());
             hbs_ui::ui_format!(
                 lang,
                 "Discovery clue · Manufacturer {} · Model {} · Serial {} · Location {}{usb_limit}",
                 "탐색 단서 · 제조사 {} · 모델 {} · 시리얼 {} · 위치 {}{usb_limit}",
-                c.hint
-                    .vendor
-                    .as_deref()
-                    .unwrap_or(lang.label("None", "없음")),
-                c.hint
-                    .model
-                    .as_deref()
-                    .unwrap_or(lang.label("None", "없음")),
-                c.hint
-                    .serial
-                    .as_deref()
-                    .unwrap_or(lang.label("None", "없음")),
-                c.hint
-                    .location
-                    .as_deref()
-                    .unwrap_or(lang.label("None", "없음"))
+                c.hint.vendor.as_deref().unwrap_or(unknown),
+                c.hint.model.as_deref().unwrap_or(unknown),
+                c.hint.serial.as_deref().unwrap_or(unknown),
+                c.hint.location.as_deref().unwrap_or(unknown)
             )
             .into()
         } else if matches!(choice, Choice::Driver) {

@@ -2,7 +2,7 @@
 mod bench;
 pub mod monitor;
 mod words;
-pub use words::{StatusWord, status_text_in};
+pub use words::{Severity, StatusWord, channel_severity, phase_severity, status_text_in};
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod session;

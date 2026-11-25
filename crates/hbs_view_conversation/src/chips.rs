@@ -7,6 +7,32 @@ pub struct AttachmentChoice {
     pub redacted: bool,
     pub selected: bool,
     pub revision: Option<SharedString>,
+    /// The keys a redacted copy leaves out, by name (FR-UXB-32); `None` when they could not be
+    /// read. A whole-file attachment hides nothing.
+    pub hidden: Option<Arc<[SharedString]>>,
+}
+impl AttachmentChoice {
+    /// What the copy hides, in one word for the panel and the list (FR-UXB-32): `가린 필드 ·
+    /// <keys>`, `가린 필드 · 알 수 없음` when the keys could not be read, `None` for a whole file.
+    pub fn hidden_text(&self, lang: hbs_ui::UiLanguage) -> Option<String> {
+        if !self.redacted {
+            return None;
+        }
+        let keys = match self.hidden.as_deref() {
+            Some([]) => lang.label("None", "없음").to_owned(),
+            Some(keys) => keys
+                .iter()
+                .map(|k| k.as_ref())
+                .collect::<Vec<_>>()
+                .join(", "),
+            None => word(lang, hbs_assist::StatusWord::Unknown).to_owned(),
+        };
+        Some(hbs_ui::ui_format!(
+            lang,
+            "Hidden fields · {keys}",
+            "가린 필드 · {keys}"
+        ))
+    }
 }
 pub(super) struct AttachPicker {
     pub picker: Entity<Picker>,
@@ -119,12 +145,17 @@ impl ConversationPanel {
             .filter_map(|c| {
                 let m = match_label(q, &c.name)?;
                 ids.push(c.id);
+                // One word for one thing: the chip and the list both say what is hidden
+                // (FR-UXB-32).
                 let note = if c.selected {
-                    Some(lang.label("Attached · select to remove", "첨부됨 · 선택하여 제거"))
-                } else if c.redacted {
-                    Some(lang.label("Protected fields omitted", "보호 필드 가림"))
+                    Some(
+                        lang.label("Attached · select to remove", "첨부됨 · 선택하여 제거")
+                            .to_owned(),
+                    )
                 } else {
-                    None
+                    c.hidden_text(lang).map(|hidden| {
+                        hbs_ui::ui_format!(lang, "Redacted copy · {hidden}", "가린 사본 · {hidden}")
+                    })
                 };
                 Some(PickerItem {
                     id: c.id.0.to_string().into(),

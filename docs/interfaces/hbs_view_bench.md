@@ -41,3 +41,9 @@
 - **허가의 id(FR-GAP-1).** 벤치 패널은 발급한 허가마다(`BenchSnapshot::permits`, 계약 51의 Station 몫) 한 줄을 그린다: `무인 실행 허가 · <id> · 만료 <YYYY-MM-DD HH:MM:SS UTC> · <테스트 묶음 sha256:… | 테스트 묶음 없음> · 명령줄: hbs run … --arm <id>`, 워치독 예외가 있으면 `· 워치독 없는 무인 실행 허용`.
 - **만료는 사람이 읽는 시각이다(FR-UXB-8).** 허가 양식의 만료 칸은 `만료 · 지금부터 시간 수`다: 1부터 `PERMIT_HOURS_MAX`(24 × 366)까지의 정수 시간이다. 적은 시간에서 그때의 UTC 시각을 계산해 `만료 시각 · <YYYY-MM-DD HH:MM:SS UTC> · UTC 초 <n>`으로 보이고, 보낸 만료는 보인 그 값이다. 범위 밖이나 정수가 아닌 값은 `만료 · 쓸 수 없음(1부터 8784까지의 정수 시간)`으로 거절한다. 확인할 때 그 시각이 이미 지났으면 다시 적게 한다.
 - **테스트 묶음 제안(FR-UXB-8).** 조립은 지금 테스트의 실행 입력 다이제스트(그 테스트의 실행이 내는 묶음, 설계 7장)를 `ApprovalDialog::offer_test_bundle`로 준다. 양식은 `지금 테스트의 입력으로 채우기 · <경로>` 단추로 칸을 채운다(Tab 차례는 묶음 칸 다음). 다이제스트가 없으면 `지금 테스트의 입력 · 쓸 수 없음(<이유>)`이다.
+
+### FX-UI2b · 상태의 아이콘과 탐색 단서 (판정 96)
+
+- **상태의 아이콘(FR-UXB-10).** 벤치 패널의 상태 줄, 유휴 카운트다운, 상세, 통전 기록부 줄은 키트의 상태 라벨(아이콘과 문구)이다. 상태 줄의 아이콘은 `BenchSnapshot::status_severity`(계약 37)를 따르고 사전 점검이 낡았으면 적어도 Warning이다. 카운트다운은 Warning, 상세는 결함이면 Error이고 보고된 이유면 Warning이다. 통전 기록부 줄은 찾는 중 Search, 쓸 수 없음 Warning, 남은 채널이 있으면 Warning, 없으면 Info다. 채널 행의 아이콘은 그 끝 상태의 것이다(`channel_severity`: 확인됨 Success, 실패 Error, 그 밖 Warning). 장비 행에 매이지 않은 채널 행은 적어도 Warning이다. 허가 줄은 지금처럼 글이다.
+- **탐색 단서(FR-UXB-22).** 운영체제가 주지 않은 제조사·모델·시리얼·위치는 `알 수 없음`이다(전에는 `없음`). 장비에 그 값이 없다는 뜻이 아니다.
+- 시험: `tests/panel`의 `the_panel_state_lines_have_the_icon_of_their_state`, `src/rows.rs`의 `a_channel_row_has_the_icon_of_its_end_state`, `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`(탐색 단서).

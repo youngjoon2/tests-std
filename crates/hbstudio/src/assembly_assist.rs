@@ -35,6 +35,9 @@ struct Target {
     device: Option<String>,
     kind: ReviewKind,
     chosen: bool,
+    /// The keys the redacted copy leaves out, for its chip (FR-UXB-32); `None` when the
+    /// document could not be read for them.
+    hidden: Option<Arc<[SharedString]>>,
 }
 impl Target {
     fn project(
@@ -66,6 +69,7 @@ impl Target {
             ),
             selected: self.chosen,
             revision: revision.map(|rev| rev.to_string().into()),
+            hidden: self.hidden.clone(),
         }
     }
 }
@@ -566,6 +570,12 @@ impl Assembly {
         let work = cx.background_spawn(async move {
             let mut choices = Vec::new();
             let mut errors = Vec::new();
+            // What a redacted copy leaves out, for the chip (FR-UXB-32).
+            let hidden = |result: Result<Vec<String>, _>| -> Option<Arc<[SharedString]>> {
+                result
+                    .ok()
+                    .map(|keys| keys.into_iter().map(SharedString::from).collect())
+            };
             for (doc, k) in entries {
                 let Some(name) = doc.path.file_name().and_then(|n| n.to_str()) else {
                     errors.push(HostMessage::detail(
@@ -578,13 +588,20 @@ impl Assembly {
                     match bench_attachment::devices(&doc.text) {
                         Ok(devices) => {
                             for d in devices {
-                                choices.push((doc.id, k, format!("{name} · {d}"), Some(d)));
+                                let left = hidden(bench_attachment::hidden_fields(&doc.text, &d));
+                                choices.push((doc.id, k, format!("{name} · {d}"), Some(d), left));
                             }
                         }
                         Err(e) => errors.push(hbs_assist::refusal_message(&e).with_source(name)),
                     }
                 } else {
-                    choices.push((doc.id, k, name.to_owned(), None));
+                    let left = match k {
+                        ReviewKind::DutProfile => {
+                            hidden(hbs_assist::profile_attachment::hidden_fields(&doc.text))
+                        }
+                        _ => Some(Arc::from([])),
+                    };
+                    choices.push((doc.id, k, name.to_owned(), None, left));
                 }
             }
             (choices, errors)
@@ -599,14 +616,17 @@ impl Assembly {
                     s.host_chat_notice(e, cx);
                 }
                 let mut targets = Vec::new();
-                for (doc, kind, name, device) in choices {
+                for (doc, kind, name, device, hidden) in choices {
                     if let Some(old) = s
                         .assist
                         .targets
                         .iter()
                         .find(|t| t.doc == doc && t.device == device)
                     {
-                        targets.push(old.clone());
+                        targets.push(Target {
+                            hidden,
+                            ..old.clone()
+                        });
                         continue;
                     }
                     let Some(next) = s.assist.next.checked_add(1) else {
@@ -627,6 +647,7 @@ impl Assembly {
                         device,
                         name: name.into(),
                         chosen: false,
+                        hidden,
                     });
                 }
                 s.assist.targets = targets;

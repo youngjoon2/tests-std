@@ -9,3 +9,7 @@ station이 발행한 역할별 읽기와 콘솔을 받는다. 고정 높이 가�
 수동 조작 폼의 거절 이유(`StationError::reason_in`), 벤치 상태(`BenchSnapshot::status_in`), 벤치 오류(`BenchFault::description_in`), 요청 거절(`StationError::message_in`)은 화면 언어로 보인다.
 
 한국어를 고르던 기본을 지운 뒤(S7-LANG4): 마지막 수동 기록 줄의 결과 낱말은 `manual_outcome_in(창의 언어, …)`이다(전에는 언제나 한국어였다). 한계 수량의 읽기 실패는 `QuantityParseError::message_in`, 입력 거절은 `InputError::message_in`의 창의 언어다.
+
+### FX-UI2b · 벤치 상태의 아이콘 (판정 96, FR-UXB-10)
+
+수동 조작 폼의 벤치 상태 줄은 키트의 상태 라벨이고 아이콘은 `BenchSnapshot::status_severity`(계약 37)를 따른다. 시험: `tests/form/controls.rs`의 `the_form_bench_state_has_the_icon_of_its_state`.

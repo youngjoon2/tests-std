@@ -196,6 +196,29 @@ impl BenchSnapshot {
             None
         }
     }
+    /// The severity of [`BenchSnapshot::status_in`]'s words: a fault is an error; a
+    /// stale or replaced observation, a pending safety request and an unconfirmed earlier bench
+    /// are warnings; otherwise the current bench state's own, and a closed or absent
+    /// observation (disconnected) is information.
+    pub fn status_severity(&self) -> super::Severity {
+        if self.error.is_some() {
+            return super::Severity::Error;
+        }
+        if self.stale
+            || self.selection_changed
+            || self.pending.is_some()
+            || !self.unconfirmed.is_empty()
+        {
+            return super::Severity::Warning;
+        }
+        match self.observation.as_deref() {
+            Some(r) if !r.closed => match &r.state {
+                Known::Known(phase) => super::phase_severity(phase),
+                Known::Unrecognized(_) => super::Severity::Warning,
+            },
+            _ => super::Severity::Info,
+        }
+    }
     pub fn status_in(&self, lang: hbs_engine_client::BenchLabels) -> String {
         let mut status = match self.observation.as_ref() {
             Some(r) if !r.closed => super::status_text_in(lang, &r.state).into_owned(),

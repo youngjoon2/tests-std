@@ -1,0 +1,65 @@
+//! FX-UI2b (judgment 96): the words of a verdict's reason (FR-UXB-11) and of a recorded time
+//! and place (FR-UXB-26).
+use super::*;
+use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason};
+use hbs_ui::UiLanguage::{English, Korean};
+
+/// Catches the record spelling (`paused_in_window`) on the screen and an English word glued to
+/// its parenthesis (`Indeterminate(…)`): the reason is in the screen's words, as `hbs run`
+/// writes it, and the English form has its space.
+#[test]
+fn a_verdict_reason_is_in_the_screen_language_and_english_keeps_its_space() {
+    for (given, korean, english) in [
+        (
+            Verdict::Inconclusive(InconclusiveReason::PausedInWindow),
+            "판정 불가(창 안에서 일시 정지)",
+            "Indeterminate (Paused within window)",
+        ),
+        (
+            Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
+            "판정 불가(약한 근거)",
+            "Indeterminate (Weak evidence)",
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
+            "미평가(앞의 실패)",
+            "Not evaluated (Previous failure)",
+        ),
+        (
+            Verdict::Skipped(SkipReason::NotApplicable),
+            "건너뜀(해당 없음)",
+            "Skipped (Not applicable)",
+        ),
+        (
+            Verdict::Skipped(SkipReason::FeatureMissing),
+            "건너뜀(필요한 기능 없음)",
+            "Skipped (Required feature missing)",
+        ),
+        (Verdict::Pass, "통과", "Passed"),
+    ] {
+        assert_eq!(verdict(Korean, given).0, korean);
+        assert_eq!(verdict(English, given).0, english);
+    }
+}
+
+/// Catches a recorded time left as a bare count of nanoseconds, a span whose ends are in two
+/// units, an unknown start shown as zero and a line without its file.
+#[test]
+fn recorded_times_read_in_one_unit_and_a_line_names_its_file() {
+    assert_eq!(
+        span_text(Korean, Some(200_000_000), 1_000_000_000),
+        "0.2..1 s"
+    );
+    assert_eq!(span_text(Korean, None, 300_000_000), "알 수 없음..300 ms");
+    assert_eq!(span_text(English, None, 300_000_000), "Unknown..300 ms");
+    assert_eq!(nanos_text(1_500_000_000), "1.5 s");
+    assert_eq!(
+        line_place(Korean, Some("group.hbt"), 12),
+        "group.hbt · 줄 12"
+    );
+    assert_eq!(
+        line_place(English, Some("group.hbt"), 12),
+        "group.hbt · Line 12"
+    );
+    assert_eq!(line_place(Korean, None, 12), "파일 알 수 없음 · 줄 12");
+}

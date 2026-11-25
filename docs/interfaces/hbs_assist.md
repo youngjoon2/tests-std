@@ -21,3 +21,9 @@
 ## 강제 종료 뒤 남는 대화 사본
 
 정상 종료에서는 상대 프로세스 회수를 확인한 뒤 그 대화의 작업 사본과 지식 스냅샷을 지운다. 앱의 강제 종료 또는 프로세스 회수 미확인 시 Local AppData 아래 hbstudio/conversations/session-*에 붙인 파일과 스냅샷이 남을 수 있다. 다음 시작에서 이 폴더를 자동 정리하지 않는다. 에이전트 로그인의 전용 홈은 대화 폴더와 수명이 다르다.
+
+## FX-UI2b · 권한 카드, 검토의 줄 비교, 가린 필드 (판정 96)
+
+- **권한 카드(FR-UXB-16).** `PermissionCard`는 도구 호출 id(`tool`) 곁에 에이전트가 그 호출에 대해 알린 제목(`title`), 종류(`kind`, ACP 철자 그대로), 위치(`locations`)를 싣는다. 값은 같은 턴의 도구 호출과 갱신을 합친 것(계약 42의 범위 합치기)이다. 알리지 않은 값은 `None`이고 짓지 않는다. 시험: `src/session.rs`의 `a_permission_card_keeps_the_tool_title_kind_and_locations`(손 요청 `fixtures/s6/acp/titled-permission.json`).
+- **검토의 줄 비교(FR-UXB-17, FR-ALL-24).** `ReviewSnapshot::changes(row) -> Option<RowChanges>`는 행의 조각이 바꾸는 줄과 제안하는 줄을 변경마다 차례로 준다. `DiffLine`은 쪽(`DiffSide::Removed`, `Added`), 그 쪽 문서의 1부터 센 줄 번호, 글이다. 줄 끝만 바뀐 변경은 글 끝에 그 줄 끝의 표시(`␍␊`, `␊`)를 붙인다(행의 발췌와 같다). `RowChanges::before`와 `after`는 각 쪽의 첫 줄과 끝 줄이고, 줄이 없는 쪽은 `None`이다. 조각이 없는 행(거부된 파일)은 `None`이다. 문서 크기에 비례하는 일이므로 뷰는 그리기 밖에서 부른다.
+- **가린 필드(FR-UXB-32).** `profile_attachment::hidden_fields(원본)`은 DUT 프로필 사본이 싣지 않는 뿌리 키(`features`와 `var` 밖의 모든 키)를 파일 차례로 준다. `bench_attachment::hidden_fields(원본, 장비)`는 벤치 사본이 싣지 않는 키를 준다: 뿌리의 `device` 밖의 키, 다른 장비(`device.<이름>`), 고른 장비의 `driver` 밖의 키(`device.<장비>.<키>`). 첨부 칩이 이 이름들을 보인다. 시험: 두 모듈의 `a_profile_copy_names_every_key_it_leaves_out`, `a_bench_copy_names_every_key_it_leaves_out`.

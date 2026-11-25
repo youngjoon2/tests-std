@@ -59,6 +59,18 @@ pub struct ResultRowRecord {
     pub iterations: Arc<[IterInfo]>,
     pub evidence: Arc<[RecordedVerdict]>,
     pub link: LinkState,
+    /// The name of the file that holds the line, from the record's inputs; `None` when the
+    /// record does not settle it (FR-UXB-26).
+    pub file: Option<Arc<str>>,
+}
+/// A cause row of the record: a node error or a call the guard refused, with the line it
+/// happened on (FR-GAP-7). Enter on the row goes to that line, as on a result row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CauseRowRecord {
+    pub step: StepRef,
+    pub text: Arc<str>,
+    pub file: Option<Arc<str>>,
+    pub link: LinkState,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChannelRecord {
@@ -75,6 +87,8 @@ pub struct ShownRecord {
     pub stage: gpui::SharedString,
     pub folder: Arc<Path>,
     pub rows: Arc<[ResultRowRecord]>,
+    /// The node errors and refused calls, in record order (FR-GAP-7).
+    pub causes: Arc<[CauseRowRecord]>,
     pub channels: Arc<[ChannelRecord]>,
     pub refusal: Option<RefusalStage>,
     pub notices: Arc<[Arc<str>]>,

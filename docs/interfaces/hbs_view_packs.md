@@ -7,3 +7,11 @@
 ## 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
 레지스트리가 기계 저장소를 읽지 못한 문제(`RegistryReady::trust_problem`)는 `허용 기록을 읽지 못함 · {이유}`/`Cannot read the grant · {reason}`이고 이유는 `StoreError::message_in`의 창의 언어다(전에는 저장소의 한국어 `Display`였다). 폴더·식별 칸의 입력 거절도 `InputError::message_in`의 창의 언어다. 시험: `src/manager/tests.rs`의 `the_grant_problem_is_worded_in_the_window_language`(뿌리가 절대 경로가 아닌 저장소, 두 언어의 창). 패널은 이 문제를 값으로 쥐고, 화면 언어가 바뀌면 그 줄이 아직 보이는 동안 곧바로 새 언어로 다시 짓는다(보드의 후속 후보, FX-UI2). 그 뒤의 다른 알림은 덮지 않는다. 시험: `src/manager/tests.rs`의 `the_unreadable_trust_record_line_follows_the_language_at_once`.
+
+## FX-UI2b · 단추마다의 이유, 고른 팩의 상세, 확인 글의 한도, 상태의 아이콘 (판정 96)
+
+- **단추마다의 이유(FR-UXB-23의 (1), FR-ALL-21).** 꺼진 단추([폴더 검사], [이 판 설치], [허용], [허용 해제], [개발 중으로 지정])는 저마다 자기 이유를 그 단추 곁에 `쓸 수 없음(<이유>)`으로 보인다. 전에는 [폴더 검사]나 [허용]의 이유 하나만 보였다.
+- **고른 팩의 상세(FR-UXB-23의 (2)).** 목록에서 팩을 고르면 레지스트리가 읽은 그 팩의 상세가 곧바로 상세 목록에 나온다: id·판·다이제스트, 팩 자리, 상태, 라이선스, 선언을 주지 않는 팩이면 그 사실, 드라이버(구현하는 타입, 통신 수단), 타입, 그리고 실행 줄·인터프리터·파일은 [폴더 검사]가 보인다는 안내. [폴더 검사]의 답이 오면 엔진이 읽은 상세가 그것을 바꾼다.
+- **확인 글의 한도(FR-UXB-23의 (3)).** 허용·설치·해제·개발 중 지정의 확인 글은 승인할 것을 먼저 늘 싣는다: 팩과 그 상태 바로 밑의 `샌드박스 없음`, 실행 줄과 인자, 인터프리터, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖. 해시 범위의 파일은 `CONFIRM_FILES_MAX`(8)개까지 나열하고 나머지는 `해시 범위 · 외 <n>개 파일(상세 목록에 있음)`으로 센다. 글 전체는 `CONFIRM_LINES_MAX`(32)줄까지이고 넘는 줄은 `외 <n>줄(상세 목록에 있음)`로 센다. 모든 줄은 패널의 상세 목록에 그대로 있다. 그래서 파일이 많은 팩에서도 확인 창의 단추가 손에 닿는다.
+- **상태의 아이콘(FR-UXB-10).** 목록 행과 상세 줄의 팩 상태, `코드 없음`, 검증 수준, 해시 범위 밖, `샌드박스 없음`, 충돌은 아이콘과 함께 그린다. 허용된 상태(`제품 자리(확인됨)`, `명시 허용`)와 `코드 없음`·검증 수준은 Info, 그 밖의 상태와 `샌드박스 없음`·해시 범위 밖·충돌·레지스트리 문제는 Warning이다.
+- 시험: `src/manager/tests.rs`의 `each_button_that_is_off_says_its_own_reason`, `a_chosen_pack_shows_its_detail_and_its_state_has_an_icon`, `the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first`.

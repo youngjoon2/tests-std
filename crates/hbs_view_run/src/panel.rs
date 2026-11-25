@@ -22,6 +22,7 @@ pub struct RunPanel {
     pub(super) snapshot: Arc<RunsSnapshot>,
     launch: Entity<Launch>,
     positions: Arc<[gpui::SharedString]>,
+    rounds: Option<crate::LoopRounds>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_panel(
@@ -89,6 +90,7 @@ pub fn create_run_panel(
             launch,
             snapshot: snapshot.clone(),
             positions: Arc::from([]),
+            rounds: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -115,6 +117,17 @@ impl RunPanel {
     }
     pub fn frame(&self) -> RunFrame {
         self.frame.clone()
+    }
+    /// The lines of the running frames as the panel draws them: kind, title, file and line,
+    /// and each round with its loop's total (FR-UXB-26, FR-GAP-20 (3)).
+    pub fn positions(&self) -> Arc<[gpui::SharedString]> {
+        self.positions.clone()
+    }
+    /// The host's answer to how many rounds each loop around a running line has
+    /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
+    pub fn set_loop_rounds(&mut self, rounds: crate::LoopRounds, cx: &mut Context<Self>) {
+        self.rounds = Some(rounds);
+        let _ = self.show(self.snapshot.clone(), cx);
     }
     pub fn show(
         &mut self,
@@ -175,10 +188,15 @@ impl RunPanel {
                 _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
             },
         };
-        let rerun = if snapshot.last.is_none() {
-            disabled(lang.label("No previous run", "마지막 실행 없음"))
-        } else {
-            start.clone()
+        // A rerun runs the last DUT and target or nothing: one the workspace no longer has is
+        // off with the last run's DUT and target, before the key is pressed (FR-UXB-28).
+        let context = self.services.context.read(cx).snapshot();
+        let rerun = match snapshot.last.as_deref() {
+            None => disabled(lang.label("No previous run", "마지막 실행 없음")),
+            Some(last) => match crate::launch::rerun_differs(lang, last, &context) {
+                Some(reason) => disabled(&reason),
+                None => start.clone(),
+            },
         };
         // A finished run has no execution position: the frames of its last debug report are
         // not shown as running (the record holds where it ended).
@@ -189,6 +207,8 @@ impl RunPanel {
                     .as_ref()
                     .map(|d| d.observation.frames.as_slice())
                     .unwrap_or(r.frames.as_ref());
+                let rounds = self.rounds.clone();
+                let app: &App = cx;
                 frames
                     .iter()
                     .map(|f| {
@@ -206,18 +226,25 @@ impl RunPanel {
                                 .into();
                             }
                         };
+                        // The file and line of the frame (FR-UXB-26), then each round with the
+                        // loop's total (FR-GAP-20 (3)): `iteration 37 / 1000`, `37회 / 1000회`.
                         let mut label = hbs_ui::ui_format!(
                             lang,
-                            "Running · {kind} · {} · Line {}",
-                            "실행 중 · {kind} · {} · 줄 {}",
+                            "Running · {kind} · {} · {}",
+                            "실행 중 · {kind} · {} · {}",
                             f.title,
-                            f.step.line
+                            crate::line_place(lang, &r.request, &f.step)
                         );
-                        for n in &f.iteration {
-                            label.push_str(&hbs_ui::ui_format!(
+                        // An answer that does not name every loop of the frame is no answer.
+                        let totals = (!f.iteration.is_empty())
+                            .then(|| rounds.as_ref().and_then(|of| of(&r.request, &f.step, app)))
+                            .flatten()
+                            .filter(|t| t.len() == f.iteration.len());
+                        for (depth, n) in f.iteration.iter().enumerate() {
+                            label.push_str(&round_text(
                                 lang,
-                                " · {n} iterations",
-                                " · {n}회"
+                                *n,
+                                totals.as_ref().map(|t| t.get(depth).copied().flatten()),
                             ));
                         }
                         label.into()
@@ -350,6 +377,27 @@ impl RunPanel {
         self.last_notice = Some(s.clone());
         cx.emit(RunPanelEvent::Notice(s));
         cx.notify();
+    }
+}
+/// One round of a running loop with its total: known, given by the run, or unknown because no
+/// plan of the run's bytes is at hand (`모름(이유)`, ux.md 3; never a bare count).
+fn round_text(lang: hbs_ui::UiLanguage, round: u32, total: Option<Option<u32>>) -> String {
+    match total {
+        Some(Some(total)) => hbs_ui::ui_format!(
+            lang,
+            " · iteration {round} / {total}",
+            " · {round}회 / {total}회"
+        ),
+        Some(None) => hbs_ui::ui_format!(
+            lang,
+            " · iteration {round} / Unknown duration or count (count given by the run)",
+            " · {round}회 / 모름(실행이 정하는 횟수)"
+        ),
+        None => hbs_ui::ui_format!(
+            lang,
+            " · iteration {round} / Unknown duration or count (no plan of this run)",
+            " · {round}회 / 모름(이 실행의 계획 없음)"
+        ),
     }
 }
 fn disabled(s: &str) -> ActionState {

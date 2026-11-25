@@ -79,6 +79,39 @@ impl BenchAttachment {
     }
 }
 
+/// The keys of `original` a copy of `device` leaves out (FR-UXB-32), in file order: the keys of
+/// the bench's root but `device`, the other devices as `device.<name>`, and the device's own
+/// keys but `driver` as `device.<device>.<key>` (its identity, transport, address, settings).
+pub fn hidden_fields(original: &TextDocument, device: &str) -> Result<Vec<String>, ReviewRefusal> {
+    let tree = hbs_files::parse_toml(original.as_bytes()).map_err(ReviewRefusal::Toml)?;
+    let mut hidden = Vec::new();
+    for entry in &tree.root.entries {
+        if entry.key != "device" {
+            hidden.push(entry.key.clone());
+            continue;
+        }
+        let TreeKind::Table(devices) = &entry.value.kind else {
+            return Err(ReviewRefusal::RedactedBench);
+        };
+        for other in &devices.entries {
+            if other.key != device {
+                hidden.push(format!("device.{}", other.key));
+                continue;
+            }
+            let TreeKind::Table(keys) = &other.value.kind else {
+                return Err(ReviewRefusal::RedactedBench);
+            };
+            hidden.extend(
+                keys.entries
+                    .iter()
+                    .filter(|k| k.key != "driver")
+                    .map(|k| format!("device.{device}.{}", k.key)),
+            );
+        }
+    }
+    Ok(hidden)
+}
+
 /// Only declared device keys are offered for explicit attachment.
 pub fn devices(document: &TextDocument) -> Result<Vec<String>, ReviewRefusal> {
     let tree = hbs_files::parse_toml(document.as_bytes()).map_err(ReviewRefusal::Toml)?;
@@ -93,4 +126,28 @@ pub fn devices(document: &TextDocument) -> Result<Vec<String>, ReviewRefusal> {
         .iter()
         .map(|entry| entry.key.clone())
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// FR-UXB-32: the chip names what the copy of a bench device leaves out. Catches a list
+    /// that drops the device's address and serial, the other devices or the wiring.
+    #[test]
+    fn a_bench_copy_names_every_key_it_leaves_out() {
+        let bench = TextDocument::parse(
+            b"schema = 1\n[device.psu]\ndriver = \"std.scpi\"\naddress = \"tcp:192.0.2.10:5025\"\nserial = \"EXAMPLE0001\"\n[device.dmm]\ndriver = \"std.scpi\"\n[wiring]\nmain = \"psu/output/1\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            hidden_fields(&bench, "psu").unwrap(),
+            [
+                "schema",
+                "device.psu.address",
+                "device.psu.serial",
+                "device.dmm",
+                "wiring"
+            ]
+        );
+    }
 }

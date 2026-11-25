@@ -152,6 +152,24 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
                 .iter()
                 .any(|c| c.name.ends_with(".dut.toml") && c.redacted)
         );
+        // The redacted profile names what its copy hides, from the profile's own keys
+        // (FR-UXB-32): never the two it carries.
+        let profile = choices
+            .iter()
+            .find(|c| c.name.ends_with(".dut.toml") && c.redacted)
+            .unwrap();
+        let hidden = profile
+            .hidden
+            .as_deref()
+            .unwrap_or_else(|| panic!("the hidden fields of {} were not read", profile.name));
+        assert!(
+            !hidden.is_empty()
+                && hidden.iter().any(|k| k.as_ref() == "name")
+                && hidden
+                    .iter()
+                    .all(|k| k.as_ref() != "features" && k.as_ref() != "var"),
+            "{hidden:?}"
+        );
         assert!(
             choices
                 .iter()
@@ -271,7 +289,9 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
     let next = model.read_with(&h.cx, |m, _| m.review());
     assert_eq!(next.rows.len(), 1);
     assert!(next.rows[0].individual);
-
+    // The person confirms the next fragment once the accepted edit is analysed: a review
+    // whose inputs are still being analysed is refused as changed (`Review inputs changed`).
+    h.settle();
     review.update(&mut h.cx, |_, cx| {
         cx.emit(ReviewAction::Accept {
             basis: next.clone(),

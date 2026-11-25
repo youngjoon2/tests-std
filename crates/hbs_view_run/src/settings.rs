@@ -445,6 +445,7 @@ pub fn create_run_settings(
                 bench: lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE),
                 confirm: None,
                 message: None,
+                saves: Arc::from([]),
             },
             choices: Rc::default(),
             generation: 0,
@@ -564,7 +565,15 @@ impl RunSettingsView {
                 &self.services.context.read(cx).snapshot(),
             ) {
                 Ok(_) => {
-                    launch::confirm_state(lang, self.services.analysis.read(cx).run_inputs(id))
+                    let inputs = self.services.analysis.read(cx).run_inputs(id);
+                    // The documents [Save and run] writes are named beside it (FR-UXB-27).
+                    self.frame.saves = match &inputs {
+                        hbs_workspace::RunInputsState::Unavailable(
+                            hbs_workspace::RunInputsReason::Unsaved(paths),
+                        ) => paths.clone(),
+                        _ => Arc::from([]),
+                    };
+                    launch::confirm_state(lang, inputs)
                 }
                 Err(RunPanelError::Unavailable(reason)) => {
                     ConfirmState::Unavailable(reason.text(crate::model_language(lang)).into())
@@ -894,6 +903,36 @@ impl RunSettingsFrame {
         }
     }
 
+    /// The documents [Save and run] saves before it runs, beside the button (FR-UXB-27): the
+    /// test, its imports and the DUT profile, whichever are unsaved. `None` when the button
+    /// saves nothing.
+    pub fn save_list(&self) -> Option<String> {
+        let lang = self.language;
+        if !matches!(
+            self.confirm,
+            Some(ConfirmState::SaveAndRun | ConfirmState::Working(WorkStep::Saving))
+        ) || self.saves.is_empty()
+        {
+            return None;
+        }
+        let names = self
+            .saves
+            .iter()
+            .map(|p| {
+                p.file_name().map_or_else(
+                    || p.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(hbs_ui::ui_format!(
+            lang,
+            "Documents to save · {names}",
+            "저장할 문서 · {names}"
+        ))
+    }
+
     /// What the confirm operation is doing, beside its button: the review it waits for, the
     /// state words `저장 중` and `세션 시작 중` (ux.md 3, from their declared pairs), or the
     /// message `찾는 중` while an answer has not come; `None` while it is not working.
@@ -964,48 +1003,52 @@ impl Render for RunSettingsView {
         .on_activate(move |_, cx| {
             let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
         });
-        let body = div()
-            .on_key_down(cx.listener(Self::traverse_controls))
-            .size_full()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(crate::label(
-                lang,
-                self.frame.target,
-                Icon::Info,
-                &self.appearance,
-            ))
-            .child(crate::label(
-                lang,
-                self.frame.bench,
-                Icon::Warning,
-                &self.appearance,
-            ))
-            .child(
-                self.frame
-                    .dut
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| {
-                        lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
-                            .into()
-                    }),
-            )
-            .child(div().min_h_0().flex_1().child(self.tree.clone()))
-            .children(
-                self.frame
-                    .message
-                    .clone()
-                    .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-            )
-            .child(
-                div().flex().child(confirm).child(close).children(
+        let body =
+            div()
+                .on_key_down(cx.listener(Self::traverse_controls))
+                .size_full()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(crate::label(
+                    lang,
+                    self.frame.target,
+                    Icon::Info,
+                    &self.appearance,
+                ))
+                .child(crate::label(
+                    lang,
+                    self.frame.bench,
+                    Icon::Warning,
+                    &self.appearance,
+                ))
+                .child(
                     self.frame
-                        .confirm_status()
-                        .map(|status| crate::label(lang, status, Icon::Refresh, &self.appearance)),
-                ),
-            );
+                        .dut
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| {
+                            lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                                .into()
+                        }),
+                )
+                .child(div().min_h_0().flex_1().child(self.tree.clone()))
+                .children(
+                    self.frame
+                        .message
+                        .clone()
+                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .child(confirm)
+                        .child(close)
+                        .children(self.frame.confirm_status().map(|status| {
+                            crate::label(lang, status, Icon::Refresh, &self.appearance)
+                        }))
+                        .children(self.frame.save_list().map(hbs_ui::painted_text)),
+                );
         self.region
             .element("run-settings", style, body)
             .size_full()
@@ -1033,6 +1076,7 @@ mod confirm_words {
             bench: "",
             confirm: Some(ConfirmState::Working(step)),
             message: None,
+            saves: Arc::from([]),
         }
     }
 
