@@ -31,6 +31,7 @@
 | FR-FNA-27 | 경미 | 장비 사이에 낀 `safe_order`가 적힌 차례대로 돌지 않는다(판단 D-9) |
 | FR-FNA-28의 엔진 몫 | 경미 | `crates/hbs_engine/src/safe_order.rs`, `arming.rs`의 한국어 전용 글 |
 | FR-VER-13 | 경미 | 내보낸 JUnit·CSV에 실패의 근거(기대, 관측값)와 "DUT 모델 없음"이 없다. 내보내기 판을 올리는 계약 변경이다 |
+| GEN-X-08 | 주요 | 내보낸 JUnit·CSV에 실행한 DUT 프로필이 없어, 같은 테스트를 다른 보드로 돌린 결과가 바이트까지 같다. 기록 머리의 프로필(이름과 다이제스트)이 두 형식에 실린다. FR-VER-13과 같은 판 올림에 넣는다. 지적 원문은 `D:\hbstudio-wt\coord\packages\GEN-X\review.md`(2026-11-25 추가, 판정 98) |
 
 ## 계약과 접점
 
