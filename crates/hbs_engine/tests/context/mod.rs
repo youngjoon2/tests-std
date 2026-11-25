@@ -150,6 +150,18 @@ fn setup_stopped(
     not_run: &[(u32, In)],
     teardown: u32,
 ) -> Vec<EventBody> {
+    setup_stopped_at(title, before, not_run, teardown, 0)
+}
+
+/// [`setup_stopped`] whose setup stops at `stop` ns: the teardown, the `leave` and the safing are
+/// then.
+fn setup_stopped_at(
+    title: &str,
+    before: Vec<EventBody>,
+    not_run: &[(u32, In)],
+    teardown: u32,
+    stop: u64,
+) -> Vec<EventBody> {
     let mut lines = vec![
         safe_plan("main", LineOutcome::Done, None),
         enter(at(3, In::Body(1)), title, 0),
@@ -163,9 +175,9 @@ fn setup_stopped(
             EARLIER_ERROR,
         ));
     }
-    lines.push(done(at(teardown, In::Teardown(1)), "off", Vec::new(), 0));
-    lines.push(leave(at(3, In::Body(1)), Flow::StoppedOnError, 0));
-    lines.extend(safed(0));
+    lines.push(done(at(teardown, In::Teardown(1)), "off", Vec::new(), stop));
+    lines.push(leave(at(3, In::Body(1)), Flow::StoppedOnError, stop));
+    lines.extend(safed(stop));
     lines
 }
 
@@ -192,39 +204,45 @@ test Setup window
 /// setup stops at once, and the other line of the window is not evaluated. Either way the body
 /// does not run, its judging lines are not evaluated (an earlier error), the teardown runs, and
 /// the test errs with a failed setup.
+///
+/// FX-ENG2 (FR judgment D-3): a weak sample does not end the `expect`; every sample of the
+/// window is weak here, so the line is inconclusive (weak evidence) at the end of the window,
+/// with its three samples.
 #[test]
 fn an_inconclusive_or_erring_window_of_the_setup_stops_before_the_body() {
     let window = Some(span(0, 2 * P));
     let body = [(11, In::Body(1)), (12, In::Body(1))];
 
-    let weak = unconfirmed(vec![("voltage", v(12, 0)), ("limit", a(2, 0))]);
-    let ran = run(SETUP_WINDOW, Some(("setpoint", CallCause::Window, weak)));
-    let before = vec![
+    let registry = registry_std();
+    let dut = dut_board_a();
+    let mut engine = engine(runnable_of(SETUP_WINDOW, &registry, &dut), &registry, &dut);
+    let mut twin = Twin::new(&registry, &dut, None).on_call(|call: &CallParts, now: Nanos| {
+        if call.member.as_str() == "setpoint" && call.cause == CallCause::Window {
+            return Hooked::Instead(Input::Reply {
+                serial: call.serial,
+                reply: unconfirmed(vec![("voltage", v(12, 0)), ("limit", a(2, 0))]),
+                at: point(now),
+            });
+        }
+        Hooked::Twin
+    });
+    let ran = drive(&mut engine, started(&["main"]), &mut twin);
+    let weak_read = |ns: u64| {
         read(
             Some(at(7, In::Setup(1))),
             "setpoint",
             ReadCause::Window,
-            Some(span(0, 0)),
+            Some(span(ns, ns)),
             LineOutcome::Done,
             vec![
                 value("voltage", v(12, 0), Origin::CommandedUnconfirmed, 0),
                 value("limit", a(2, 0), Origin::CommandedUnconfirmed, 0),
             ],
             None,
-        ),
-        verdict(
-            at(7, In::Setup(1)),
-            Mode::Expect,
-            Judged {
-                window,
-                evidence: Some(interval(0, 0)),
-                value: None,
-                origin: Some(Origin::CommandedUnconfirmed),
-                samples: 1,
-                gap: Some(0),
-                verdict: WEAK,
-            },
-        ),
+        )
+    };
+    let before = vec![
+        weak_read(0),
         read_one(
             Some(at(8, In::Setup(1))),
             "output",
@@ -246,12 +264,27 @@ fn an_inconclusive_or_erring_window_of_the_setup_stops_before_the_body() {
                 verdict: Verdict::Pass,
             },
         ),
+        weak_read(P),
+        weak_read(2 * P),
+        verdict(
+            at(7, In::Setup(1)),
+            Mode::Expect,
+            Judged {
+                window,
+                evidence: Some(interval(0, 2 * P)),
+                value: None,
+                origin: Some(Origin::CommandedUnconfirmed),
+                samples: 3,
+                gap: Some(P),
+                verdict: WEAK,
+            },
+        ),
     ];
-    let expected = setup_stopped("Setup window", before, &body, 14);
-    assert_lines(&ran.lines, &expected, "a weak sample in the setup");
+    let expected = setup_stopped_at("Setup window", before, &body, 14, 2 * P);
+    assert_lines(&ran.lines, &expected, "weak samples in the setup");
     assert_eq!(
         ran.members(),
-        ["set", "setpoint", "output", "off", "output"]
+        ["set", "setpoint", "output", "setpoint", "setpoint", "off", "output"]
     );
     assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
 

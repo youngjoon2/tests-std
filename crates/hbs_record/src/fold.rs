@@ -977,25 +977,42 @@ impl Open {
     }
 
     fn verdict_place(&self, verdict: &crate::VerdictEvent) -> Result<Place, Refusal> {
+        use hbs_schema::NotEvaluatedReason::{EarlierError, EarlierFailure, Stopped};
+        let bare = verdict.samples == 0
+            && verdict.value.is_none()
+            && verdict.window.is_none()
+            && verdict.evidence.is_none()
+            && verdict.origin.is_none()
+            && verdict.clock.is_none()
+            && verdict.gap.is_none()
+            && verdict.through.is_none()
+            && verdict.hold.is_none()
+            && verdict.notes.is_empty();
+        // A line a person's stop cut (`not_evaluated(stopped)`, record version 2, FR judgment
+        // D-1): it comes after a stop that cut this scope's setup or body, it holds nothing, no
+        // line blocked it, and it is no line of a teardown (a first stop cuts no cleanup).
+        if verdict.verdict == Verdict::NotEvaluated(Stopped) {
+            if !self.stopped || verdict.unrun.is_some() || !bare {
+                return Err(Refusal::Misplaced);
+            }
+            let place = match self.place(&verdict.step) {
+                Ok(place) => place,
+                Err(_) => self.planned_owner(&verdict.step)?.1,
+            };
+            if place.context == Context::Teardown {
+                return Err(Refusal::Misplaced);
+            }
+            return Ok(place);
+        }
         if verdict.unrun.is_none()
             && let Ok(place) = self.place(&verdict.step)
         {
             return Ok(place);
         }
-        use hbs_schema::NotEvaluatedReason::{EarlierError, EarlierFailure};
         if !matches!(
             verdict.verdict,
             Verdict::NotEvaluated(EarlierError | EarlierFailure)
-        ) || verdict.samples != 0
-            || verdict.value.is_some()
-            || verdict.window.is_some()
-            || verdict.evidence.is_some()
-            || verdict.origin.is_some()
-            || verdict.clock.is_some()
-            || verdict.gap.is_some()
-            || verdict.through.is_some()
-            || verdict.hold.is_some()
-            || !verdict.notes.is_empty()
+        ) || !bare
         {
             return Err(Refusal::Misplaced);
         }

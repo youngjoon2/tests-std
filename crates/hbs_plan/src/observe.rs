@@ -240,9 +240,24 @@ impl<'a> Binder<'a> {
         })
     }
 
+    /// Whether `source` can be read over time, as a line of a window, a `wait until` and a
+    /// `watch` read theirs: a reading of a role. A `$name` (one value for the run) and a `call`
+    /// (a code command's output, which has no sample instants) are `source-not-sampled` on
+    /// their token (FR judgment D-4: design 6.4 to 6.6 give such a line no meaning).
+    pub(crate) fn sampled(&mut self, ctx: &Ctx, source: &Source) -> bool {
+        match source.source {
+            ObservedSource::Reading(_) => true,
+            _ => {
+                self.report(ctx, PlanKind::SourceNotSampled, source.range);
+                false
+            }
+        }
+    }
+
     /// The observation of a condition of a line whose node range is `line`, at `site`: the
     /// class rules of design 6.6 first (`needs-window`, `wait-until-event`, `always-on-event`),
-    /// then the test.
+    /// then the test. A `wait until` and a `watch` read their source over time
+    /// ([`Binder::sampled`]).
     pub(crate) fn observation(
         &mut self,
         ctx: &Ctx,
@@ -251,6 +266,9 @@ impl<'a> Binder<'a> {
         site: Site,
     ) -> Option<Observation> {
         let source = self.source(ctx, &condition.left, line)?;
+        if site != Site::Check && !self.sampled(ctx, &source) {
+            return None;
+        }
         if source.event {
             let refused = match site {
                 Site::Check => Some(PlanKind::NeedsWindow),
@@ -276,7 +294,8 @@ impl<'a> Binder<'a> {
     /// operator), which binds as `Near` and is checked with `hbs_schema::Tolerance`. A source
     /// alone ("it occurs") reads an event (`occurs-needs-event` on the source token).
     /// `contains` takes a text or bytes, `matches` a text. An order (`<`, `<=`, `>`, `>=`) or a
-    /// range on a word, a text or a `bool` is `order-on-word` on the operator or on `in`, and
+    /// range on a value other than a quantity, an integer or an address (a word, a text, a
+    /// `bool`, bytes, a path, a role, a unit) is `order-on-word` on the operator or on `in`, and
     /// the line has no node (4.13.1).
     pub(crate) fn test(
         &mut self,
@@ -303,9 +322,12 @@ impl<'a> Binder<'a> {
             return None;
         };
         let quantity = matches!(declared, ValueType::Quantity(_));
-        let word = matches!(
+        // Only quantities, integers and addresses have an order the engine judges (design 6.4,
+        // `hbs_engine.md` 5.3, FR judgment D-5); an order or a range on any other value (a word,
+        // a text, a `bool`, bytes, a path, a role, a unit) is `order-on-word`.
+        let word = !matches!(
             declared,
-            ValueType::Enum(_) | ValueType::Text | ValueType::Bool
+            ValueType::Quantity(_) | ValueType::Int | ValueType::Address
         );
         match test {
             ConditionTest::Compare { op, value } => {
@@ -775,6 +797,9 @@ impl<'a> Binder<'a> {
         hold: Option<&'a Spanned<ValueExpr>>,
     ) -> Option<(Observer, ByteRange)> {
         let source = self.source(ctx, &condition.left, node.range)?;
+        if !self.sampled(ctx, &source) {
+            return None;
+        }
         if source.event && mode == ObserveMode::Always {
             self.report(ctx, PlanKind::AlwaysOnEvent, source.range);
             return None;

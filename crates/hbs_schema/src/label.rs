@@ -152,11 +152,15 @@ spellings!(InconclusiveReason {
 pub enum NotEvaluatedReason {
     EarlierFailure,
     EarlierError,
+    /// A person's stop cut the line: no failure and no error came before it (record version 2,
+    /// FR judgment D-1). Its word is the stop's: 미평가(정지) / Not evaluated (Stop).
+    Stopped,
 }
 
 spellings!(NotEvaluatedReason {
     EarlierFailure => "earlier_failure",
     EarlierError => "earlier_error",
+    Stopped => "stopped",
 });
 
 /// Why a test was skipped.

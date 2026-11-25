@@ -223,10 +223,11 @@ fn with_delay() -> hbs_catalog::Registry {
 }
 
 /// F7: a time a `let` read that is no duration (below zero) is the node's error with nothing
-/// sent: a `wait $d` writes no `wait` line and stops the body; an action whose window is
-/// `within $d` is not called, its window line errs. Catches: a negative time taken as an input
+/// sent: a `wait $d` writes no `wait` line, writes its `node_error` with the value (FX-ENG2,
+/// FR-FNA-4: the node has no judging line to err on) and stops the body; an action whose window
+/// is `within $d` is not called, its window line errs. Catches: a negative time taken as an input
 /// the run does not wait for (the engine refusing the host's answer), the action sent before its
-/// window is known, a time clipped to 0.
+/// window is known, a time clipped to 0, an error of the wait the record does not hold.
 #[test]
 fn a_time_a_let_read_below_zero_is_the_nodes_error() {
     let waits = "\
@@ -245,6 +246,7 @@ test Waits
         &part,
         &[
             "let d file/test:1 main.delay=-1 s measured",
+            "node_error file/test:1 wait invalid_duration=-1 s",
             "verdict expect file/test:1 not_evaluated:earlier_error samples=0",
             "leave test file/test:1 stopped_on_error @0",
         ],

@@ -235,6 +235,9 @@ struct Effective {
     max: Quantity,
     min: Option<Quantity>,
     rating_min: Option<Quantity>,
+    /// The DUT limit writes its `min` below zero: a value below zero is held against the limit
+    /// like any other (FR judgment D-25). A rating never makes it so.
+    takes_negative: bool,
     /// The `limit` an `above_max` entry names: the binding's origin, or `rating` when the
     /// rating set the maximum.
     max_label: String,
@@ -257,6 +260,10 @@ fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
         LimitLookup::Bound(binding) => binding,
         LimitLookup::Unbound | LimitLookup::NoSuchRole => return Limit::Unbound,
     };
+    let takes_negative = binding
+        .min
+        .as_ref()
+        .is_some_and(|min| min.value.mantissa() < 0);
     let Some(rating) = ask
         .opened
         .ratings
@@ -267,6 +274,7 @@ fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
             max: binding.max,
             min: binding.min,
             rating_min: None,
+            takes_negative,
             max_label: binding.origin,
             min_origin: binding.min_origin,
         }));
@@ -280,6 +288,7 @@ fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
             max: effective.max,
             min: effective.min,
             rating_min: effective.rating_min,
+            takes_negative,
             min_origin: effective.min_origin,
         })),
         // No nominal is given, so `Short` cannot come; a kind that differs cannot either.
@@ -1065,8 +1074,9 @@ pub(crate) fn identity(
 
 /// One value against the role's effective limit of one limit kind; the first rule of the
 /// table that fits is the answer: not comparable with the maximum or the minimum (or no
-/// effective limit can be found), below zero, above the maximum, below the minimum (allowed and
-/// noted). `got` is the value as given, unconverted.
+/// effective limit can be found), below zero (unless the DUT limit writes its `min` below zero,
+/// FR judgment D-25), above the maximum, below the minimum (allowed and noted). `got` is the
+/// value as given, unconverted.
 fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
     let incomparable = |from| {
         Held::Refused(LimitRefusal::Incomparable {
@@ -1091,7 +1101,7 @@ fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
     let (Ok(to_max), Ok(to_min), Ok(to_rating)) = (to_max, to_min, to_rating) else {
         return incomparable(from);
     };
-    if got.value.mantissa() < 0 {
+    if got.value.mantissa() < 0 && !limit.takes_negative {
         return Held::Refused(LimitRefusal::Negative {
             limit_kind: limit_kind.clone(),
             got: got.clone().into(),

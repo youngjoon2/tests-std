@@ -585,6 +585,19 @@ pub fn describe(body: &EventBody) -> String {
             line.state.as_str()
         ),
         EventBody::Fault(line) => format!("fault {}", line.kind.as_str()),
+        EventBody::NodeError(line) => format!(
+            "node_error {} {} {}{}{}",
+            path(&line.step),
+            line.phase.as_str(),
+            line.cause.kind,
+            line.cause
+                .text
+                .as_ref()
+                .map_or(String::new(), |text| format!(" ({text})")),
+            line.value
+                .as_ref()
+                .map_or(String::new(), |held| format!("={}", value(held)))
+        ),
         other => format!("{other:?}"),
     }
 }

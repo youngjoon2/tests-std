@@ -73,7 +73,8 @@ pub enum PlanKind {
     AlwaysOnEvent,
     /// Warning: a level compared by a range or an order in a window without `for`.
     NeedsHold,
-    /// An ordered comparison or a range on a word, a text or a `bool`.
+    /// An ordered comparison or a range on a value that has no order: anything but a quantity,
+    /// an integer or an address (a word, a text, a `bool`, bytes, a path, a role, a unit).
     OrderOnWord,
     /// A second `let` of one name in one scope.
     LetDuplicate,
@@ -162,6 +163,11 @@ pub enum PlanKind {
     /// GEN-R-19: a test whose run writes more record lines than a record holds, counted from
     /// its plan as a lower bound ([`warn_record_lines`](crate::warn_record_lines)).
     RecordLinesExceeded,
+    /// FR judgment D-4: a `$name` or a `call` as the source of a line that reads its source
+    /// over time (a line of a window, a `wait until`, a `watch`). A name holds one value for
+    /// the run and a code command's output has no sample instants; design 6.4 to 6.6 give such
+    /// a line no meaning, so the plan refuses it rather than the engine.
+    SourceNotSampled,
 }
 
 impl PlanKind {
@@ -239,6 +245,7 @@ impl PlanKind {
             PlanKind::TestNameAmbiguous => "test-name-ambiguous",
             PlanKind::WindowReversed => "window-reversed",
             PlanKind::RecordLinesExceeded => "record-lines-exceeded",
+            PlanKind::SourceNotSampled => "source-not-sampled",
         }
     }
 
@@ -317,7 +324,8 @@ impl PlanKind {
             | PlanKind::RatioOfTemperature
             | PlanKind::ToleranceBelowZero
             | PlanKind::TestNameAmbiguous
-            | PlanKind::WindowReversed => Severity::Error,
+            | PlanKind::WindowReversed
+            | PlanKind::SourceNotSampled => Severity::Error,
         }
     }
 
@@ -442,8 +450,8 @@ impl PlanKind {
                 "레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for`나 `always`를 써라",
             ),
             PlanKind::OrderOnWord => Phrase::new(
-                "Ordering and ranges are unavailable for words, text and Boolean values.",
-                "낱말, 글, 참거짓에는 순서 비교와 범위를 쓰지 않는다",
+                "Ordering and ranges are available only for quantities, integers and addresses.",
+                "순서 비교와 범위는 양, 정수, 주소에만 쓴다",
             ),
             PlanKind::LetDuplicate => Phrase::new(
                 "This scope already has a let with the same name.",
@@ -596,6 +604,10 @@ impl PlanKind {
             PlanKind::RecordLinesExceeded => Phrase::new(
                 "A run of this test writes more record lines than a record holds.",
                 "이 테스트의 실행은 기록 하나가 담는 줄보다 많은 줄을 쓴다",
+            ),
+            PlanKind::SourceNotSampled => Phrase::new(
+                "This line reads its source over time, and a $name or a call is not read over time. Read a reading of a role here, or judge the value with expect outside a window.",
+                "이 줄은 원천을 시간에 걸쳐 읽는데 `$이름`과 `call`은 시간에 걸쳐 읽지 않는다. 여기에는 역할의 읽기를 쓰거나, 창 밖의 `expect`로 그 값을 판정한다",
             ),
         }
     }

@@ -96,7 +96,9 @@ fn not_run(lines: &[EventBody]) -> Vec<(u32, String)> {
 /// line of the stop and nothing of the second test: the record folded `pass`-less test 1 to
 /// 미평가 and exit 0, the second test vanished; and its not-evaluated line of the step it left
 /// unentered made the fold refuse the record. Now the stop stands at `main.on` (line 5), the
-/// cleanup runs, test 2 is unrun, and the record folds: aborted (stop), exit 2.
+/// cleanup runs, test 2 is unrun, and the record folds: aborted (stop), exit 2. The line the
+/// stop left unentered is not evaluated with the reason `stopped` (FX-ENG2, FR judgment D-1):
+/// FX-STOP wrote `earlier_error`, an error that never came.
 #[test]
 fn a_first_stop_records_itself_cleans_up_and_leaves_the_next_test_unrun() {
     let driven = stopped(TWO, "on", 1);
@@ -107,7 +109,7 @@ fn a_first_stop_records_itself_cleans_up_and_leaves_the_next_test_unrun() {
     let unentered = driven.lines.iter().any(|line| {
         matches!(line, EventBody::Verdict(v) if v.step.line == 7
             && v.step.path == [ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Step(1)]
-            && v.verdict == Verdict::NotEvaluated(NotEvaluatedReason::EarlierError))
+            && v.verdict == Verdict::NotEvaluated(NotEvaluatedReason::Stopped))
     });
     assert!(unentered, "{:#?}", driven.lines);
     let result = folded(&driven.lines);
