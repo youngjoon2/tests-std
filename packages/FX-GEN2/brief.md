@@ -74,6 +74,7 @@ FX-GEN이 범용성 판단을 명령줄의 검사와 계획에서 고쳤다. 실
 - 이 꾸러미는 FX-ENG3·FX-ENG4·FX-GEN-W 뒤에 그 결과 위에서 시작한다.
 - 같은 때 FX-END가 `hbs_cli/src/output.rs`와 `text.rs`의 끝 낱말, `hbs_record`의 끝 줄과 접기를 고칠 수 있다. 이 꾸러미가 `text.rs`에 글을 더할 때는 새 함수로 더하고, 끝 낱말의 자리는 고치지 않는다.
 - 같은 때 FX-SIMCMD가 `hbs_cli`의 시뮬레이션 세션과 코드 명령(`run.rs`의 시뮬레이션 대상 허락, `session.rs`, `engine_control.rs`)을 고칠 수 있다. 같은 때 FX-BENCH가 `hbs_cli/src/bench/`를 고칠 수 있다. 이 꾸러미는 그 자리를 고치지 않는다. `run.rs`에서는 선택과 적재 요청만 고친다. `tests/fx_gen`에서는 `procedures` 칸과 선택 칸만 바꾼다.
+- 새 명령줄 시험은 `crates/hbs_cli/tests/fx_gen/` 아래의 새 하위 모듈로 둔다. `tests/hbs_cli.rs`의 `mod` 줄은 고치지 않는다. 같은 때 FX-SIMCMD, FX-BENCH, FX-END가 그 파일에 줄을 더한다.
 
 ## 수용 기준
 
