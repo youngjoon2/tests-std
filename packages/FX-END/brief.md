@@ -60,7 +60,8 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
 - 같은 때 FX-GEN2가 `hbs_cli`의 적재와 선택, `hbs_record`의 머리를 고칠 수 있다.
 - 이 꾸러미는 FX-SIMCMD와 FX-BENCH가 병합된 main에서 시작한다.
 - 이 꾸러미는 엔진의 끝 경로, 기록 줄과 접기, 전송, `hbs_cli/src/output.rs`·`text.rs`의 끝 낱말만 고친다.
-- 화면 표시는 FX-UI2e가 한다. 기록 API는 넓히기만 한다.
+- 화면(`hbs_runs`, `hbs_view_*`)은 고치지 않는다(N 차선). FX-UI2e가 화면 낱말을 `hbs_runs/src/words.rs` 한 표에 모았다. 끝의 새 이유나 `TestResult::stopped`의 꼴이 바뀌면 그 표와 쓰는 곳이 따라야 한다. 그 일은 뒤의 G 꾸러미가 한다. 기록 API는 넓히기만 해서 그 크레이트들이 컴파일되게 한다. 깨질 수밖에 없으면 그 자리를 보고한다.
+- 기록 판은 FX-GEN2가 3으로 올렸다. 끝의 줄을 판 3의 새 철자로 더할지, 판을 올릴지 네가 정한다. 판을 올리면 `hbs_wire`의 고정 시험(`pin`)과 판을 박은 시험을 함께 바꾼다.
 - 새 명령줄 시험은 `crates/hbs_cli/tests/fx_end/`에 두고, `mod fx_end;` 줄을 `tests/hbs_cli.rs`의 `mod fx_eng4;` 줄 바로 뒤에 둔다.
 
 ## 수용 기준

@@ -1,5 +1,5 @@
 # FX-END: a line for the end itself (FR judgment 96, FX-ENG4 request 1)
-base 1903d2fba8bb93d8e1382d7dd6d36a6357bb5f67
+base d7d573b5595ca6c68e296718cc5a9c4e7a377b6b
 path crates/hbs_engine/**
 path crates/hbs_record/**
 path crates/hbs_wire/**
@@ -24,3 +24,7 @@ protected tools/policy/wire-keys.txt
 crate hbs_cli
 crate hbs_simhost
 crate hbs_engine_client
+crate hbs_engine
+crate hbs_record
+crate hbs_wire
+crate hbs_run_store
