@@ -1,0 +1,19 @@
+# FX-DOC2: documents, pass 2 part 1 (manual, design, decisions, ux, fixture guide, conformance)
+base 88b264caf51f07c609131ada8dbcd409ae7350c6
+path docs/manual/**
+path docs/spec/ux.md
+path docs/spec/requirements.md
+path docs/spec/glossary.md
+path docs/interfaces/conformance.md
+path fixtures/README.md
+protected docs/design/README.md
+protected docs/design/03-device-types.md
+protected docs/design/06-script-format.md
+protected docs/design/07-engine.md
+protected docs/design/08-debugging.md
+protected docs/design/10-ui.md
+protected docs/design/14-example.md
+protected docs/design/16-stages-3-to-7.md
+protected docs/adr/README.md
+protected docs/adr/0042-project-scope-of-the-problems-panel.md
+crate hbstudio
