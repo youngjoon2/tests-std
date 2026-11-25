@@ -695,6 +695,36 @@ impl DeviceType {
 - 추출기의 입력은 필터가 아니다. 파생 읽기에는 필드가 없어서(16.5절) 좁힐 것이 없다. 그래서 `filter`를 쓰면 `field-unknown`이다(16.10절). 기본값이 없으면 필수다(16.1절의 `Param::required`).
 - 이 계약에는 파생 읽기의 인자를 추출기의 입력과 견주는 규칙이 없다. `decode_type`은 그 인자를 다른 읽기의 인자처럼 16.5절로만 복호한다. 엔진이 이 이름으로 입력을 읽는다(계약 29d).
 
+#### 16.4.1 추출기 `number`의 규칙 (FX-ENG3, FR 판정 96의 판단 3, FR-ALL-07)
+
+뽑는 규칙은 `hbs_catalog::extract` 하나다. 계획(패턴 검사, `hbs_plan.md` 4.4.2절)과 엔진(값 뽑기, `hbs_engine.md` 3.1절)이 같은 함수를 부른다. 위 문단의 "패턴의 문법은 엔진의 것"을 이 절이 대신한다.
+
+```rust
+pub mod extract {
+    pub const NUMBER: &str = "number";        // 추출기 목록의 낱말
+    pub const PATTERN: &str = "pattern";      // 입력: text
+    pub const UNIT: &str = "unit";            // 입력: unit
+    pub const PLACEHOLDER: &str = "{}";
+    pub enum PatternFault { NoPlaceholder, ManyPlaceholders }
+    pub struct NumberPattern { /* {} 앞의 글, 뒤의 글 */ }
+    impl NumberPattern {
+        pub fn parse(text: &str) -> Result<NumberPattern, PatternFault>;
+        pub fn extract(&self, text: &str) -> Extracted;
+    }
+    pub enum Extracted { Number(Decimal), Unread, Other }
+    pub struct NumberSource<'t> { pub from: &'t Reading, pub field: &'t ReadingField }
+    pub fn number_source<'t>(kind: &'t DeviceType, reading: &Reading) -> Option<NumberSource<'t>>;
+    pub fn number_value(number: Decimal, unit: &Unit) -> Value;   // Value::Quantity
+}
+```
+
+- **패턴.** `{}`를 정확히 한 번 품은 글이다. 없으면 `NoPlaceholder`, 둘 이상이면 `ManyPlaceholders`다. `{}` 앞의 글과 뒤의 글은 쓴 그대로 맞춘다(와일드카드도 정규식도 아니다). 앞뒤 글은 비어도 된다.
+- **수.** `[+|-] 숫자들 [. 숫자들]`(ASCII 숫자)이다. 지수, 16진, 자릿수 묶음은 수가 아니다. 점 뒤에 숫자가 없으면 점은 수에 들지 않는다. 정수부 앞의 0은 읽어 버리고(`007`은 7), 점 뒤의 자릿수는 쓴 그대로 둔다(`3.30`은 `3.30`). `Decimal`이 담지 못하는 수(점 뒤 30자리 초과, 가수 범위 밖)는 읽지 못한 수다.
+- **뽑기.** 글의 어느 자리에서 앞 글, 수, 뒤 글이 바로 이어 나오면 그 수가 값이다. 가장 왼쪽 자리가 값을 주고, 그 자리의 수는 가장 긴 수다. 앞 글의 자리는 겹친 자리도 본다(`aa{}`는 `aaa5`에서 5). 값은 그 수에 `unit` 입력의 단위를 붙인 양이다(`number_value`, 바꾸지 않는다).
+- **값이 없는 글.** 그런 자리가 없으면 값이 없다. 앞 글이 있고 그 뒤에 뒤 글이 있는데 그 사이에서 수를 읽지 못하면 `Unread`(그 읽기에 대한 글이지만 값을 읽지 못함), 아니면 `Other`(그 읽기에 대한 글이 아님)다. 둘 다 파생 읽기의 항목이 아니다. 엔진이 `Unread`를 어떻게 보이는지는 `hbs_engine.md` 3.1절이다. 0이나 다른 값으로 채우지 않는다.
+- **선언(`number_source`).** 추출기가 읽을 수 있는 파생 읽기는 이 꼴뿐이다: 그 타입의 사건 읽기이고 `extract`가 `number`이며 필드가 없고 입력이 정확히 `pattern`(`text`)과 `unit`(`unit`)이다. 그리고 `from`이 그 타입의 사건 읽기이고 파생이 아니며, 그 기본 필드(없으면 하나뿐인 필드)가 `text`다. std의 `console.number`(`from = "line"`, 필드 `text`)가 그렇다. 다른 꼴은 `None`이다: 계획은 그 패턴을 보지 않고, 엔진은 그 읽기를 돌리지 않는다(`Unsupported`의 `DerivedReading`). 복호기는 이 규칙을 보지 않는다(위 문단 그대로, 팩 파일의 바이트를 바꾸지 않는다).
+- **시험.** `tests/extract`: 패턴의 문법, 손으로 쓴 표(가장 왼쪽 자리, 가장 긴 수, 앞 0, 점 뒤 자릿수, 부호, 겹친 자리, `Unread`와 `Other`), 쓴 수를 그대로 되읽는 속성, `number_source`가 받는 선언과 받지 않는 선언.
+
 ### 16.5 타입 파일의 키 전체 (S2-N6 뒤의 `decode_type`)
 
 4.2절의 규칙(필수 키, 모르는 키, TOML의 종류, 인라인 표와 머리 표가 같다)이 그대로다. 아래 표가 표마다 받는 키의 전부다. 1단계의 키는 뜻이 그대로다.

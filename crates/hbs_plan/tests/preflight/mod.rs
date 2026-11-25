@@ -3,6 +3,8 @@
 //! not reaching it (it takes a `RunnablePlan`), and nothing skipped silently: what is not
 //! known (no image fact, an undeclared driver) is a refusal, never a pass.
 
+mod fx_eng3;
+
 use hbs_bench::fixtures::{bench_desk3, dut_ecu_a, rule, sim_model};
 use hbs_bench::{Bench, DutProfile, SimModel};
 use hbs_catalog::fixtures::std_registry;
@@ -706,6 +708,12 @@ fn preflight_needs_the_entries_of_what_the_engine_calls_and_no_other() {
     assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
 }
 
+/// A code command line keeps its target refusal at the line that binds it. Judgment D-8
+/// (FX-ENG3): on a simulated target a command without `host_only` is `cannot-simulate`; a
+/// `host_only` one may run there, and the plain simulated target admits no code host, so it is
+/// `code-host-unavailable` at that line (`fx_eng3` holds the admitted target).
+/// Catches: the refusal without its line, `cannot-simulate` for a `host_only` command (the
+/// answer before FX-ENG3).
 #[test]
 fn an_external_callback_command_keeps_a_target_refusal_at_the_bound_line() {
     use hbs_catalog::{CodeDeclaration, CodeOutput};
@@ -758,12 +766,15 @@ fn an_external_callback_command_keeps_a_target_refusal_at_the_bound_line() {
         assert_eq!(planned.plan.tests()[0].body.len(), 1);
         let result = simulated(&planned.runnable(), &registry, &profile, None, &[]);
         let refusals = planned.said(&result.refusals);
+        let kind = if host_only {
+            PreflightKind::CodeHostUnavailable
+        } else {
+            PreflightKind::CannotSimulate
+        };
         assert!(
-            refusals
-                .iter()
-                .any(|(k, id, source)| *k == PreflightKind::CannotSimulate
-                    && *id == "acme.sample@1"
-                    && source.as_deref().is_some_and(|s| s.trim() == line.trim())),
+            refusals.iter().any(|(k, id, source)| *k == kind
+                && *id == "acme.sample@1"
+                && source.as_deref().is_some_and(|s| s.trim() == line.trim())),
             "{refusals:?}"
         );
     }

@@ -516,14 +516,17 @@ fn a_pack_manifest_that_is_not_toml_is_said_with_its_place() {
     }
 }
 
-/// FR-VER-4 (the record's part): a model whose rule draws on an input the twin of its role does
-/// not have makes the simulator refuse to serve and say why on its stderr; the run's
-/// `handshake_failed` fault keeps those words in its detail. Before the fix the fault held only
-/// `stdout_closed` and the cause was nowhere in the record.
+/// FR-VER-4 (the record's part): a model whose rule draws a value of another dimension on an
+/// input of its role's twin makes the simulator refuse to serve and say why on its stderr; the
+/// run's `handshake_failed` fault keeps those words in its detail. Before the fix the fault held
+/// only `stdout_closed` and the cause was nowhere in the record.
 ///
 /// The preflight holds the roles the model names against the profile (`model-role-unknown`)
-/// and does not read the twin of a role, so a model of a known role with an input its twin
-/// lacks reaches the simulator, which refuses to build the world with it.
+/// and the names it gives the twins against the twins (`model-name-unknown`, FX-MRG request 2,
+/// package FX-ENG3), not the kinds and units of its values: a draw of millivolts on the input
+/// `current` reaches the simulator, which refuses to build the world with it (a draw on an
+/// input the twin lacks, this test's input before, is preflight's now:
+/// `fx_eng3::a_model_name_the_twin_lacks_is_refused_before_the_simulator_starts`).
 #[test]
 fn a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault() {
     if supervised("fx_cli::a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault") {
@@ -537,7 +540,7 @@ fn a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault() {
     assert!(text.contains(drawn), "{text}");
     fs::write(
         &model,
-        text.replace(drawn, r#"draw = { role = "main", nope = "250 mA" }"#),
+        text.replace(drawn, r#"draw = { role = "main", current = "250 mV" }"#),
     )
     .unwrap();
     let out = case.join("기록");
@@ -558,6 +561,6 @@ fn a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault() {
     assert_eq!(fault.kind, hbs_record::FaultKind::HandshakeFailed);
     let detail = fault.detail.as_ref().unwrap();
     let words = detail.text.as_deref().unwrap_or_default();
-    assert!(words.contains("nope"), "{detail:?}");
+    assert!(words.contains("current"), "{detail:?}");
     assert!(words.starts_with("hbs-sim: "), "{detail:?}");
 }

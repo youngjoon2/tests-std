@@ -135,18 +135,38 @@ pub enum RunEnd { Completed, PortLost }                                         
 5. 동작 노드(`Invoke`)의 인자 이름이 그 동작의 선언(`Verb::params`)과 맞는다: 선언에 없는 이름이 없고, 선언의 필수 인자(`Param::required`)가 모두 있다. 문제가 있으면 `ContextMismatch { role }`(그 노드의 역할)이다.
 
 - 계획의 역할을 모두 본 뒤, 계획이 묶지 않은 역할을 부르는 노드가 있으면 계획 순서로 첫 그런 노드의 역할이 `role`이다.
-- `new`는 계획을 낮추지 않는다(꾸러미 S2-N14 행 r1): `src/fit.rs`가 계약 25의 계획 IR을 그대로 선언에 대 보고, 실행이 그 노드를 걷는다. 위 1~5번은 계약 25의 모든 꼴에 선다: 역할의 안전 상태는 프로필의 역할이 쓴 위치(`hbs_bench::Role::safe`)에 대한 타입의 안전 상태(`DeviceType::safe_for`)이고, 계획의 위치가 그 위치와 같아야 한다. 동작은 그 역할에 대해 쪽을 알아야 하고(`effect_of`가 `Some`, 16.11절의 1), 관측과 `let`과 `wait until`의 읽기는 계획이 든 등급과 폴 주기와 필드와 인자(읽기의 매개변수)로, `start`의 스트림은 타입의 스트림과 그 매개변수로 맞는다. 계획에 `destructive` 호출이 있으면 `[identify]`의 조건을 묶는다(16.11절의 "조건의 묶음"). 사건 읽기의 인자는 거르개이고 저마다 좁히는 필드를 이름 붙여야 한다(`Param::filter`, E4). 맞춤 앞에, 이 판이 모르는 꼴(계약 25 뒤의 `#[non_exhaustive]` 갈래)이 든 계획은 역할을 대지 않는 오류 `Err(EngineError::UnexpectedInput { detail })`다(16.2절). 이것이 꾸러미 S1-11 수정 전달의 F5 보류(어느 역할을 댈지)를 닫는다(꾸러미 S2-C 계획 9절: "the wildcard arm answers an error variant without a role"). 파생 읽기(`console.number`)의 관찰도 4번대로 그 선언에 대 본다: 읽기가 그 타입의 것이고 등급과 인자(추출기의 입력이고 거르개가 아니다)가 맞아야 한다. 파생 읽기에는 필드가 없으므로(`hbs_catalog.md` 16.5절) 그 줄은 계획기가 짓는 꼴대로 읽기 자신의 이름을 읽는다. 맞는 그 관찰은 아래의 "이 판의 엔진이 돌리지 않는 선언"이다(꾸러미 S2-C 결정 47절의 C8). 그다음, 설계가 사건 읽기를 두지 않는 자리(창 밖 `expect`, `wait until`, 창 밖 `let`, 창 안의 `always`와 `for D`, `watch always`)에서 사건 읽기를 관찰하는 계획은 그 줄의 역할로 `ContextMismatch`다(E9, 설계 6.6절. 엔진에는 그 길이 없다, 16.27절의 16).
+- `new`는 계획을 낮추지 않는다(꾸러미 S2-N14 행 r1): `src/fit.rs`가 계약 25의 계획 IR을 그대로 선언에 대 보고, 실행이 그 노드를 걷는다. 위 1~5번은 계약 25의 모든 꼴에 선다: 역할의 안전 상태는 프로필의 역할이 쓴 위치(`hbs_bench::Role::safe`)에 대한 타입의 안전 상태(`DeviceType::safe_for`)이고, 계획의 위치가 그 위치와 같아야 한다. 동작은 그 역할에 대해 쪽을 알아야 하고(`effect_of`가 `Some`, 16.11절의 1), 관측과 `let`과 `wait until`의 읽기는 계획이 든 등급과 폴 주기와 필드와 인자(읽기의 매개변수)로, `start`의 스트림은 타입의 스트림과 그 매개변수로 맞는다. 계획에 `destructive` 호출이 있으면 `[identify]`의 조건을 묶는다(16.11절의 "조건의 묶음"). 사건 읽기의 인자는 거르개이고 저마다 좁히는 필드를 이름 붙여야 한다(`Param::filter`, E4). 맞춤 앞에, 이 판이 모르는 꼴(계약 25 뒤의 `#[non_exhaustive]` 갈래)이 든 계획은 역할을 대지 않는 오류 `Err(EngineError::UnexpectedInput { detail })`다(16.2절). 이것이 꾸러미 S1-11 수정 전달의 F5 보류(어느 역할을 댈지)를 닫는다(꾸러미 S2-C 계획 9절: "the wildcard arm answers an error variant without a role"). 파생 읽기(`console.number`)의 관찰도 4번대로 그 선언에 대 본다: 읽기가 그 타입의 것이고 등급과 인자(추출기의 입력이고 거르개가 아니다)가 맞아야 한다. 파생 읽기에는 필드가 없으므로(`hbs_catalog.md` 16.5절) 그 줄은 계획기가 짓는 꼴대로 읽기 자신의 이름을 읽는다. 추출기가 읽는 선언이면(`hbs_catalog.md` 16.4.1절의 `number_source`) 입력 `pattern`은 계획 때 아는 값(쓴 값, `$dut.` 값, 기본값)이고 추출기가 읽는 패턴이며 `unit`은 단위 값이어야 한다(3.1절, FX-ENG3). 추출기가 읽지 못하는 선언의 관찰은 아래의 "이 판의 엔진이 돌리지 않는 선언"이다(꾸러미 S2-C 결정 47절의 C8). 그다음, 설계가 사건 읽기를 두지 않는 자리(창 밖 `expect`, `wait until`, 창 밖 `let`, 창 안의 `always`와 `for D`, `watch always`)에서 사건 읽기를 관찰하는 계획은 그 줄의 역할로 `ContextMismatch`다(E9, 설계 6.6절. 엔진에는 그 길이 없다, 16.27절의 16).
 - 사건 읽기의 자리 다음에, 시간에 걸쳐 읽는 줄(창 안의 판정 줄과 `let`, `wait until`, `watch`)의 원천이 `$name`이나 `call`인 계획은 역할을 대지 않는 `Err(EngineError::UnexpectedInput { detail })`다(FX-ENG2, FR 판정 96의 D-4). 설계가 그런 줄에 뜻을 정하지 않았고 계획기가 `source-not-sampled`로 거부하므로(`hbs_plan.md` 4.4.1절) 계획기를 거친 계획은 여기 닿지 않는다. 엔진은 그런 줄을 돌리는 길이 없고, 실행 중의 엔진 오류로 끝나지 않도록 짓기에서 거부한다.
 - 이 점검으로 가드와 판정 규칙의 찾기는 실패하지 않는다. 계획이 틀렸거나 계획기를 돌아 지은 계획이어도, 장비 호출의 점검은 계획이 아니라 선언에서 온다(6절). 안전 동작, 확인 읽기, 폴 주기도 선언과 다른 계획으로는 바꿀 수 없다.
 - 가드는 선언이 기술하지 않는 호출을 지나보내지 않는다(계획 2.3절). 선언에 없는 인자를 단 호출과 필수 인자가 빠진 호출은 장비 쪽의 판단에 맡기지 않고 엔진이 생기기 전에 거부한다(5번). 계획기는 같은 것을 `arg-unknown`과 `arg-missing`으로 거부하므로, 이 점검에 걸리는 계획은 계획을 지은 선언과 엔진에 준 선언이 다른 것뿐이다.
 - `new`는 인자의 값을 보지 않는다. 한계가 붙은 인자의 값은 호출마다 가드가 본다(6.1절). 1단계 `supply@1`의 인자는 모두 한계가 붙어 있다.
 - `new`는 한계를 보지 않는다. 한계는 호출마다 가드가 본다. 그래서 계획기가 넓은 한계로 지은 계획도 좁은 프로필로 돌면 가드가 거부한다(11절의 `limit_runtime`).
 - **이 판의 엔진이 돌리지 않는 선언**(꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 2와 3은 계약 변경 S3-CS 행 CS-a). 위의 모든 `ContextMismatch` 뒤에, 계획의 역할 차례로 아래 셋 가운데 하나가 있는 첫 역할이 `Err(EngineError::Unsupported { role, member, cause })`다. 한 역할 안에서는 1, 2, 3의 차례다.
-  1. 그 역할의 파생 읽기(`Reading::derived`)를 관찰하는 줄이 있다(창의 `expect`와 `never`, 창 안 `let`, `watch never`): `member`는 계획 차례로 첫 그런 줄의 읽기이고 `cause`는 `UnsupportedCause::DerivedReading`이다. 그 값을 셈할 추출기(`hbs_catalog.md` 16.4절의 `number`: 패턴의 문법, 뽑는 수, 단위를 붙이는 규칙, 맞지 않는 줄의 답)의 글이 이 문서에 없고, 엔진은 그것을 지어내지 않는다. 선언이 그 읽기에 필드를 달아도(복호기가 내지 않는 손 지은 타입) 같다. 설계가 사건 읽기를 두지 않는 자리의 관찰은 그 앞의 `ContextMismatch`다(E9).
+  1. 그 역할의 파생 읽기(`Reading::derived`) 가운데 추출기가 그 선언을 읽지 못하는 것(`hbs_catalog::extract::number_source`가 `None`: 다른 추출기 낱말, `pattern`·`unit` 밖의 입력, 필드, 텍스트 필드가 없는 원천)을 관찰하는 줄이 실행이 적용하는 부분에 있다(창의 `expect`와 `never`, 창 안 `let`, `watch never`. 3.1절): `member`는 계획 차례로 첫 그런 줄의 읽기이고 `cause`는 `UnsupportedCause::DerivedReading`이다. 엔진은 그 선언으로 값을 지어내지 않는다. 선언이 그 읽기에 필드를 달면(복호기가 내지 않는 손 지은 타입) 이 갈래다. 추출기가 읽는 선언(std의 `console.number`)은 엔진이 돌린다(3.1절, FX-ENG3가 결정 47절의 C8 한계를 닫았다). 설계가 사건 읽기를 두지 않는 자리의 관찰은 그 앞의 `ContextMismatch`다(E9).
   2. 그 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3, ADR 0032 F)을 어긴다: 타입의 안전 상태(고정 안전 상태, 또는 동작을 보내는 위치 모두. 역할이 고른 위치만이 아니다) 가운데 그 동작이 안전 쪽으로 `de_energize`가 아니거나 매개변수(필수든 기본값이 있든)를 선언하는 것이 있다. 규칙은 `hbs_catalog::safe_verb_faults(&타입.safe, &타입.verbs)` 하나이고 타입 파일의 복호기가 같은 함수를 부른다(N 계획 T-7). `member`는 선언 차례로 첫 그런 안전 상태의 동작이고 `cause`는 `UnsupportedCause::SafeVerbRule`이다. 엔진은 안전 동작을 인자 없이 부르고(범위의 해제 H2, 저장하는 안전 계획 16.12절) 선언된 기본값을 채우지 않는다(꾸러미 S2-C 결정 49절의 4). 팩 자리에서 온 타입은 복호기가 이미 거부하므로 이 갈래는 손으로 지은 타입에만 선다. 2단계의 갈래 `SafeVerbParams`(필수 매개변수만, 역할의 위치만, 결정 47절의 C10)를 이것이 대신한다.
   3. 그 역할의 `start` 줄이 스트림에 인자를 준다(`PlanStart::args`가 비지 않았다. 계획기가 채운 선언된 기본값도 인자다): `member`는 계획 차례로 첫 그런 줄의 스트림이고 `cause`는 `UnsupportedCause::StartArguments`다. `Effect::Subscribe`에는 인자가 없어 엔진은 그 인자를 보낼 수 없고, 보내지 않은 채 도는 실행은 그 줄이 말한 실행이 아니다(묶음 B 동결의 이름 붙인 한계 7, 꾸러미 S2-C 결정 57절의 3, 16.26절의 3). 인자 없는 `start`는 그대로 돈다.
 
   세 경우 모두 선언과 계획은 맞으므로 `ContextMismatch`(`hbs_cli.md` 8.4절의 "내부 결함")가 아니다. 1과 3은 단계 골격이 아니라 이 판의 엔진에 적힌 한계이고, 2는 타입이 어긴 안전 규칙이다. 사용자 글은 `hbs_cli.md` 8.4절의 `쓸 수 없음(<역할>.<멤버>: <까닭>)`이다. `roles_to_open`도 같은 답을 준다(16.9절): 호스트는 아무것도 열기 전에 그 오류로 멈춘다.
+
+### 3.1 적용되는 부분과 파생 읽기 (FX-ENG3, FR 판정 96의 판단 2·3, FR-ALL-06, FR-ALL-07)
+
+**맞춤의 범위(판단 2, FR-ALL-06).** `new`와 `roles_to_open`의 줄 점검은 실행이 적용하는 부분만 본다(`src/fit.rs`의 `applied`).
+
+- 적용하는 부분은 파일 범위마다, 선택이 고른 테스트 가운데 건너뛰지 않는 것(`duts`, `needs`. 건너뛴 테스트에는 노드가 없다)과, 그런 테스트가 있는 파일의 `setup`과 `teardown`이다. 16.9절의 "실행이 돌리지 않는 부분"이 아닌 것이다.
+- 그 부분의 줄에만 3절의 4·5번, 이 판이 모르는 꼴(`UnexpectedInput`), E9의 자리, D-4의 원천, 코드 명령의 선언, 계획이 묶지 않은 역할, `[identify]`의 묶음, 위의 "이 판의 엔진이 돌리지 않는 선언"의 1과 3이 선다.
+- 선택이 남긴 테스트의 무엇도 고른 테스트의 시작을 막지 않는다. 그 테스트는 기록에 `not_run`이나 미평가로도 나타나지 않는다. 고르지 않은 것이기 때문이다.
+- 계획의 역할은 모두 1~3번으로 맞춘다(`uses` 줄이 묶은 역할이고, 선언과 계획이 같은지의 점검이다). 안전 동작의 규칙(위의 2)도 계획의 모든 역할에 선다: 줄이 아니라 역할 타입의 안전 규칙이다(`tests/stage_two/guard.rs`의 `a_type_with_a_destructive_safe_verb_is_refused_by_engine_new`).
+- 열 역할(16.9절)은 그대로다.
+
+**파생 읽기(판단 3, FR-ALL-07).** 추출기가 읽는 선언(`hbs_catalog.md` 16.4.1절)의 파생 읽기를 관찰하는 줄(창의 `expect`와 `never`, 창 안 `let`, `watch never`)을 엔진이 돌린다. 뽑는 함수는 계획과 같은 `hbs_catalog::extract`다.
+
+1. **구독.** 그 줄은 파생 읽기가 계산되는 원천 읽기(`from`, std에서 `uart.line`)를 구독하고 장벽을 친다. 파생 읽기는 구독하지 않는다(쌍둥이가 거부한다, `hbs_sim.md` H50). `subscribe` 줄의 읽기는 원천이다. 같은 원천을 읽는 다른 줄과 구독 하나를 함께 쓴다(B4).
+2. **항목.** 원천의 항목마다 그 텍스트 필드에 줄의 `pattern`으로 `NumberPattern::extract`를 한다. 수가 나오면 그것이 파생 읽기의 항목 하나다: 값은 그 수에 줄의 `unit`을 붙인 양(바꾸지 않는다), 출처와 시각과 시계는 원천 항목의 것이다. 수가 나오지 않는 항목은 파생 읽기의 항목이 아니다(거르개에 걸리지 않은 항목처럼 표본도 증거도 아니다). 원천 항목에 그 텍스트 필드가 없으면 E4대로 오류다.
+3. **판정.** 그 항목으로 16.4절의 사건 줄 규칙이 그대로 판정한다(E1~E10, 창 안 `let`). 기록의 판정 줄과 `let` 줄의 값은 단위가 붙은 양이고, `let` 줄의 `reading`은 파생 읽기(`uart.number`)다. 원문은 원천의 `event` 줄에 그대로 있다.
+4. **값을 뽑지 못한 응답.** 판정 구간 안에 그 읽기에 대한 줄(`Extracted::Unread`: 패턴의 앞 글과 뒤 글이 있으나 그 사이가 수가 아님)이 왔고 줄이 창 끝에 실패로 끝나면(완전한 관측의 `expect`와 `let`), 그 판정 줄의 `value`는 구간 안의 마지막 그런 줄의 원문(글)이고 `origin`은 그 줄의 출처다. 실패의 이유가 원문과 함께 기록에 실린다. 0이나 통과로 채우지 않는다. `let`이 값을 얻지 못하면 그 이름을 읽는 뒤의 줄은 미평가다(5.5절). 판정 불가와 통과에는 이 값이 없다. 기록 형식은 바꾸지 않았다(`value`는 판정 줄의 기존 멤버다).
+5. **입력.** 엔진은 `pattern`과 `unit`을 줄을 지을 때 풀고(`$dut.` 값 포함), 맞춤이 계획 때 아는 값인지 보았다(3절). 계획기는 같은 함수로 `pattern-invalid`를 낸다(`hbs_plan.md` 4.4.2절).
+
+**시험.** `tests/stage_two/fx_eng3.rs`: `a_test_the_selection_left_out_does_not_stop_the_chosen_one`(FR-ALL-06), `a_derived_reading_is_judged_on_the_number_its_pattern_finds`, `a_line_whose_number_cannot_be_read_fails_with_its_text`, `never_on_a_derived_reading_meets_only_its_numbers`(FR-ALL-07). `tests/stage_two/streams.rs`의 파생 읽기 셋은 이 절에 맞게 바꿨다: 추출기가 읽는 선언은 맞고 돌며(`a_derived_reading_fits_and_always_on_an_event_is_refused_by_the_planner`), 필드를 단 손 지은 선언은 `Unsupported`다.
 
 ## 4. 구동
 
@@ -1047,6 +1067,8 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 검토(`review.md`, `53aaa6f`)의 결함과 계약의 문제를 결정 47절이 판정했고(`fix.md`), 행 r3이 그 가운데 F5, F6(C8, C10의 정직한 갈래), F13~F17, C1과 문서를 고쳤다. 판정은 결정의 것이고, 아래 자리와 꼴은 이 행의 읽기다. 주도 세션이 확인했다(꾸러미 S2-C 결정 49절).
 
+(꾸러미 FX-ENG3가 파생 읽기의 한계를 닫았다: 추출기가 읽는 선언의 파생 읽기는 엔진이 돌리고, `Unsupported`의 `DerivedReading`은 추출기가 읽지 못하는 선언에만 선다. 3절과 3.1절. 아래는 그때의 결정이다.)
+
 | # | 정한 것 | 근거 |
 |---|---|---|
 | 1 | 파생 읽기의 관찰도 맞춤(3절 4번)에서 선언에 대 본다: 그 타입의 읽기, 등급, 인자(그 읽기의 매개변수. 추출기의 입력이고 거르개가 아니다), 필드(필드가 없는 파생 읽기는 계획기가 짓는 꼴대로 읽기 자신의 이름, 필드를 단 손 지은 선언은 그 필드). 맞지 않으면 그 역할의 `ContextMismatch`다. 맞으면 모든 `ContextMismatch` 뒤에 `Unsupported { role, member: <읽기>, cause: DerivedReading }`이다. 관찰하는 자리는 창의 `expect`와 `never`, 창 안 `let`, `watch never`이고, 설계가 사건 읽기를 두지 않는 자리는 그 앞의 `ContextMismatch`다(E9) | 결정 47절의 C8("그 선언을 이름 짓는 정직한 갈래로 `Engine::new`가 거부"), F6, `hbs_catalog.md` 16.4~16.5절, 계획기의 읽기 원천(필드 없는 파생 읽기의 필드 이름은 그 읽기의 이름) |
@@ -1406,6 +1428,16 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 ## 5단계 계약 39 · 코드 명령
 
 엔진은 활성 명령 ID, 기한, 역할 바인딩, 효과, 출력 선언을 소유한다. host.invoke는 실제 역할의 동사나 읽기에 기존 가드·무장·한계·기록 순서를 적용한다. 부모 명령 밖, 다른 역할, 선언 밖 효과, 지나간 기한의 콜백으로 장비 호출이 생기지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
+
+### 시뮬레이션 세션의 `host_only` 코드 명령 (FX-ENG3, FR 판정 96의 D-8, FR-FNA-16)
+
+설계 5장대로 `sim = "host_only"`인 코드 명령은 시뮬레이션 세션에서 돈다. 설계 16장 5.8의 S5-OD-3을 판단 D-8이 닫는다(ADR은 문서 꾸러미가 쓴다).
+
+- **엔진.** `RunTarget::Simulated`의 실행이 `host_only`를 선언한 코드 명령을 시작한다(`Effect::Command(Launch)`). 그 밖의 코드 명령은 시뮬레이션 대상에서 시작하지 않는다: 엔진 오류(`UnexpectedInput`)이고, 사전 점검이 그 계획을 먼저 `cannot-simulate`로 거부한다(`hbs_plan.md` 6.2.1절). 벤치는 전과 같다.
+- **콜백.** 시뮬레이션 세션에서도 콜백은 벤치와 같은 길이다. `host.invoke`는 가드를 지나 `CheckedCall`이 되고(`cause` `line`, 단계는 명령의 줄) 호스트가 그것을 쌍둥이에 보낸다. `host.wait`는 가상 시계의 대기다. 출력은 선언과 콜백 근거를 넘지 못한다(위 표의 "측정").
+- **기록.** 원천(`source`)은 시뮬레이션 세션이다(`RunTarget::source`). 코드 명령의 줄(`command_value`)과 장비 호출의 줄(`read`, `action`)은 지금 기록 형식대로 각자 남는다.
+- **호스트.** 코드 명령은 호스트에서 팩이 선언한 인터프리터로 돈다(AGENTS 4절의 argv 규칙). 명령 자신이 장비나 포트를 열지 않는다는 것이 `host_only`의 선언이고 엔진은 그 선언을 믿는다. 시뮬레이션 세션의 호스트가 명령 프로세스를 띄우고 `Effect::Command`를 잇는 일은 `hbs_cli`의 몫이다. 이 꾸러미의 범위 밖이라 아직 없다(FX-ENG3 보고의 요청): 그때까지 `hbs run --simulated`는 코드 명령을 허락하지 않으므로 사전 점검이 `host_only` 명령을 `code-host-unavailable`로 거부한다.
+- **시험.** `tests/stage_two/fx_eng3.rs`의 `a_host_only_code_command_runs_in_a_simulated_session`: 시뮬레이션 세션에서 `host_only` 명령의 콜백 하나가 가드를 지난 읽기 호출이 되고 그 답이 명령에 돌아가 출력이 판정되고 기록된다. `host_only`가 아닌 같은 명령은 시작하지 않는다.
 
 ### 계약 39의 디버그·수동·코드 명령 제어 (판정 80)
 

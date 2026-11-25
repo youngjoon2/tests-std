@@ -4,8 +4,9 @@
 //! files it read and every registry problem line to the error stream, and neither starts a
 //! simulator, runs an engine or writes a file. Both then write the line of each refusal of
 //! preflight about the profile's `[identify]` (`hbs_plan::identity_refusals`, 20.5 item 2) and
-//! about the roles the simulation model names (`hbs_plan::model_refusals`, FR-VER-4): the run
-//! would be refused before anything is opened, so the check does not read as clean.
+//! about the roles and the twin names the simulation model names (`hbs_plan::model_refusals`,
+//! FR-VER-4; `hbs_plan::model_name_refusals`, FX-MRG request 2): the run would be refused
+//! before anything is opened, so the check does not read as clean.
 //! `check` then names on the output every test the plan skips with the given profile, under
 //! the stage label `정적 검사`; `plan` writes the plan text (`hbs_plan::render`). A load error is
 //! a [`CliError`] whose message the loader wrote.
@@ -184,8 +185,10 @@ pub fn plan(
 ///   makes a call the guard reads the identity before (`hbs_plan::identity_refusals`,
 ///   `hbs_plan.md` 6.2);
 /// - then about the simulation model the profile names (FR-VER-4): each role the model names
-///   that the profile does not have (`hbs_plan::model_refusals`, `model-role-unknown`), with the
-///   model file in its detail, since the role names of a model carry no position.
+///   that the profile does not have (`hbs_plan::model_refusals`, `model-role-unknown`), then
+///   each name it gives a role's twin that the twin of the role's type does not have where the
+///   model uses it (`hbs_plan::model_name_refusals`, `model-name-unknown`, FX-MRG request 2),
+///   with the model file in its detail, since the names of a model carry no position.
 ///
 /// `hbs run` refuses such a plan at preflight before the simulator starts; the check shows it,
 /// and counts it. True when there is one.
@@ -209,6 +212,21 @@ fn preflight_refused(loaded: &Loaded, err: &mut dyn Write) -> bool {
             "모델 {path}에 쓰였으나 DUT 프로필에 없는 역할"
         );
         for refusal in hbs_plan::model_refusals(&loaded.inputs.profile, model) {
+            say(
+                err,
+                &load_text::refusal(refusal.kind, &refusal.subject, Some(&detail)),
+            );
+            refused = true;
+        }
+        let detail = crate::console_format!(
+            "named in the model {path}; the twin of the role's type has no such name there",
+            "모델 {path}에 쓰였으나 그 역할 타입의 쌍둥이에 그 자리의 이름이 없다"
+        );
+        for refusal in hbs_plan::model_name_refusals(
+            &loaded.inputs.profile,
+            &loaded.inputs.snapshot.registry,
+            model,
+        ) {
             say(
                 err,
                 &load_text::refusal(refusal.kind, &refusal.subject, Some(&detail)),

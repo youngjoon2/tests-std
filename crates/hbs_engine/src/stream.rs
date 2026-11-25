@@ -9,10 +9,11 @@
 //! (section 16.16): the items inside counted, the first item that decides, whether anything was
 //! seen since the barrier and whether the coverage broke. Items are not kept.
 
+use hbs_catalog::extract::{Extracted, NumberPattern, number_value};
 use hbs_plan::SlotId;
 use hbs_record::{Mode, VerdictNote};
 use hbs_schema::{
-    ClockName, Detail, InconclusiveReason, Name, Nanos, Origin, StepRef, TimeInterval, Value,
+    ClockName, Detail, InconclusiveReason, Name, Nanos, Origin, StepRef, TimeInterval, Unit, Value,
     Verdict,
 };
 use hbs_script::CompareOp;
@@ -150,6 +151,66 @@ pub(crate) enum Outcome {
     Valued(Valued),
 }
 
+/// How the line of a derived reading takes its items (section 3.1, `hbs_catalog::extract`):
+/// from the items of the event reading the derived one is computed from, by the extractor
+/// `number` with the line's pattern and unit.
+#[derive(Clone, Debug)]
+pub(crate) struct Derive {
+    /// The event reading the line subscribes: the one the derived reading is computed from.
+    pub(crate) from: Name,
+    /// The text field of `from` the extractor reads.
+    pub(crate) field: Name,
+    pub(crate) pattern: NumberPattern,
+    pub(crate) unit: Unit,
+}
+
+/// What one item of `from` is to the derived reading.
+enum Taken {
+    /// An item of the derived reading. Without a value when the item of `from` carries no text
+    /// in the field the extractor reads: E4 makes that an error, as for any field missing.
+    Item(StreamItem),
+    /// The item is about the reading and its value cannot be read (`Extracted::Unread`): its
+    /// text, as received.
+    Unread(String),
+    /// The item is not about the reading.
+    Other,
+}
+
+impl Derive {
+    /// The item of the derived reading `reading` that `item` of `from` gives (section 3.1): the
+    /// number the pattern finds in its text, in the line's unit, with the item's origin and
+    /// time.
+    fn take(&self, reading: &Name, item: &StreamItem) -> Taken {
+        let derived = |values| StreamItem {
+            values,
+            origin: item.origin,
+            t: item.t,
+            clock: item.clock,
+        };
+        let Some(Value::Text(text)) = field_of(item, &self.field) else {
+            return Taken::Item(derived(Vec::new()));
+        };
+        match self.pattern.extract(text) {
+            Extracted::Number(number) => Taken::Item(derived(vec![(
+                reading.clone(),
+                number_value(number, &self.unit),
+            )])),
+            Extracted::Unread => Taken::Unread(text.clone()),
+            Extracted::Other => Taken::Other,
+        }
+    }
+}
+
+/// The last item of a derived reading's line, after its barrier, whose value the extractor
+/// could not read: its text, origin and evidence. A line that fails at the end of its window
+/// shows it as what it observed (section 3.1).
+#[derive(Clone, Debug)]
+struct Unread {
+    text: String,
+    origin: Origin,
+    evidence: TimeInterval,
+}
+
 /// One line that observes an event reading: an observer of a window, a `let` in a window, or a
 /// `watch` (sections 16.4, 16.7, 16.8).
 #[derive(Clone, Debug)]
@@ -196,6 +257,10 @@ pub(crate) struct EventLine {
     broken: bool,
     decided: bool,
     early: Option<Early>,
+    /// A derived reading's line: how it takes its items from the reading it subscribes.
+    derive: Option<Derive>,
+    /// The last item after the barrier whose value the extractor could not read.
+    unread: Option<Unread>,
 }
 
 /// The value of an item's field.
@@ -255,7 +320,24 @@ impl EventLine {
             broken: false,
             decided: false,
             early: None,
+            derive: None,
+            unread: None,
         }
+    }
+
+    /// The line of a derived reading: it subscribes `derive.from` and takes its items from that
+    /// reading's items (section 3.1).
+    pub(crate) fn derived(mut self, derive: Derive) -> EventLine {
+        self.derive = Some(derive);
+        self
+    }
+
+    /// The event reading the line's stream carries: the one a derived reading is computed from,
+    /// else the line's own.
+    pub(crate) fn subscribes(&self) -> &Name {
+        self.derive
+            .as_ref()
+            .map_or(&self.reading, |derive| &derive.from)
     }
 
     /// A line one of whose values is a name that holds none (X3). It needs no stream.
@@ -439,6 +521,26 @@ impl EventLine {
         let evidence = TimeInterval {
             earliest: Some(earliest.min(at)),
             latest: at,
+        };
+        // A derived reading's line judges the items the extractor takes (section 3.1).
+        let taken;
+        let item = match &self.derive {
+            None => item,
+            Some(derive) => match derive.take(&self.reading, item) {
+                Taken::Item(made) => {
+                    taken = made;
+                    &taken
+                }
+                Taken::Unread(text) => {
+                    self.unread = Some(Unread {
+                        text,
+                        origin: item.origin,
+                        evidence,
+                    });
+                    return None;
+                }
+                Taken::Other => return None,
+            },
         };
         let watermark = self.above_barrier(watermark);
         match self.span {
@@ -650,9 +752,27 @@ impl EventLine {
         } else {
             Verdict::Inconclusive(InconclusiveReason::ObservationGap)
         };
+        let (value, origin) = self.unread_inside(span, verdict);
         Some(Outcome::Judged(
-            self.judged(verdict, None, None, None, shown, span.end),
+            self.judged(verdict, None, value, origin, shown, span.end),
         ))
+    }
+
+    /// What a derived reading's line that fails at the end of its window observed (section
+    /// 3.1): the text of the last item inside the judging interval whose value the extractor
+    /// could not read, as received, with its origin. Nothing for another verdict, another line,
+    /// or when no such item came inside.
+    fn unread_inside(&mut self, span: Span, verdict: Verdict) -> (Option<Value>, Option<Origin>) {
+        let inside = |evidence: &TimeInterval| {
+            evidence.earliest.unwrap_or(evidence.latest) >= span.start
+                && evidence.latest <= span.end
+        };
+        match self.unread.take() {
+            Some(unread) if verdict == Verdict::Fail && inside(&unread.evidence) => {
+                (Some(Value::Text(unread.text)), Some(unread.origin))
+            }
+            _ => (None, None),
+        }
     }
 
     /// The line judged now (the table of section 16.13). A watch decided before it is disarmed
