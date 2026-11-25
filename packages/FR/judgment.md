@@ -229,3 +229,4 @@
 지금은 팩 안에서 단위가 보이므로 다시 선언할 일이 없다. 모호함은 쓰는 자리에서 진단된다.
 | 문서 꾸러미에 더함 | 3 | FX-MRG3 요청 1: `docs/manual/README.md` 143·1341·3453행. 영어 화면에는 엔진의 영어 글(`words`)만 붙거나 아무것도 붙지 않는다. FX-CLI3 몫: `hbs help`의 `permit`, 시작 거부의 두 언어 글 |
 | (보류) | 3 | FX-MRG3 요청 2: `hbs_engine_client`가 `ErrorReason`을 다시 내보내 `hbs_runs` 손 값이 `words` 있는 거부를 짓게 하는 것. 모델 수준 시험이 이미 두 언어를 본다 |
+| FX-ENG2에 더함(병합 간섭) | 2 | main `ed6518a`의 전체 gate에서 `crates/hbs_cli/tests/fx_gen`의 7개가 실패한다. 원인: FX-GEN이 FX-STOP 앞의 기점(e569cb8)에서 만들어져, `hbs run`이 실행마다 한 번 내는 머리 줄 `[Simulation run] DUT profile: <이름>`(FX-STOP 판단 6)이 기대에 없다. `tests/fx_gen`이 FX-ENG2 범위이므로 그 꾸러미가 머리 줄을 기대에 넣는다(2026-11-25 알림). 그때까지 main은 push하지 않는다 |
