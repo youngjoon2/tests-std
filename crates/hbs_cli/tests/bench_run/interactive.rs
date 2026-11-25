@@ -5,6 +5,7 @@ mod callback_faults;
 mod debug_faults;
 mod dll_fault;
 mod exchange_faults;
+mod fx_bench;
 mod manual;
 mod opening;
 mod packs;

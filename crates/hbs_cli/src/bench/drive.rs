@@ -64,7 +64,6 @@ struct Drive<'a, 'e, 'w> {
     lost: BTreeSet<Name>,
     awaiting_loss: BTreeSet<Name>,
     timers: BTreeSet<Nanos>,
-    wait: Option<Nanos>,
     streams: Vec<(StreamRef, Name)>,
     credit: Option<(Name, String)>,
     arm_after_store: Option<Vec<Name>>,
@@ -143,7 +142,6 @@ fn begin<'a, 'e, 'w>(
         lost: BTreeSet::new(),
         awaiting_loss: BTreeSet::new(),
         timers: BTreeSet::new(),
-        wait: None,
         streams: Vec::new(),
         credit: None,
         arm_after_store: Some(waiting),
@@ -237,8 +235,10 @@ impl Drive<'_, '_, '_> {
                 self.input(safety(SafetyInput::Wake { now }))?;
                 continue;
             }
-            if self.wait.is_some_and(|at| at <= now) {
-                self.wait = None;
+            // The engine's own outstanding wait, never a copy: the engine withdraws a wait
+            // without an effect (a stop, a pause, a resume, safing), and a time for a withdrawn
+            // wait is an input it refuses (`hbs_engine.md` 4.1, FX-BENCH F1).
+            if self.engine.waiting_until().is_some_and(|at| at <= now) {
                 self.input(Input::TimeReached { now })?;
                 continue;
             }
@@ -280,7 +280,7 @@ impl Drive<'_, '_, '_> {
                 .first()
                 .copied()
                 .into_iter()
-                .chain(self.wait)
+                .chain(self.engine.waiting_until())
                 .chain(self.commands.deadline())
                 .min();
             let delay = due
@@ -371,7 +371,6 @@ impl Drive<'_, '_, '_> {
             self.record_error = Some(e);
             self.emergency = true;
             self.arm_after_store = None;
-            self.wait = None;
             if !self.engine.is_finished() {
                 self.input(safety(SafetyInput::RecordFailed {
                     now: self.now()?,
@@ -518,7 +517,8 @@ impl Drive<'_, '_, '_> {
                     });
                 }
             }
-            Effect::WaitUntil { at } => self.wait = Some(at),
+            // The engine holds the wait it asks for; the loop reads it there (`waiting_until`).
+            Effect::WaitUntil { .. } => {}
             Effect::Safety(SafetyEffect::WakeAt { at }) => {
                 self.timers.insert(at);
             }
@@ -580,7 +580,6 @@ impl Drive<'_, '_, '_> {
                         live.begin_safety()?;
                     }
                     self.arm_after_store = None;
-                    self.wait = None;
                 }
                 // These requests have engine-owned replies. Cancel, credit and kick are notifications.
                 let request = match &other {
@@ -756,7 +755,6 @@ impl Drive<'_, '_, '_> {
         self.pending.retain(|p| p.device != name);
         self.emergency = true;
         self.arm_after_store = None;
-        self.wait = None;
         self.input(safety(SafetyInput::ConnectionFailed {
             now: self.now()?,
             connection: name,
@@ -1030,7 +1028,9 @@ impl Drive<'_, '_, '_> {
                         // at once, so a window whose lines are all decided ends at the message
                         // and not at the wait's instant. The engine asks for a new wait when it
                         // still has one (`hbs_engine.md` 16.3, V5; FR judgment 96, D-2 (c)).
-                        if self.wait.take().is_some() {
+                        // Only a wait the engine still has: one it withdrew (a stop, a pause, a
+                        // resume) has no answer (FX-BENCH F1).
+                        if self.engine.waiting_until().is_some() {
                             self.input(Input::TimeReached { now })?;
                         }
                     }

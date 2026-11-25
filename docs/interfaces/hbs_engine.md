@@ -49,6 +49,7 @@ impl Engine {
     pub fn new(plan: RunnablePlan, registry: Arc<Registry>, dut: Arc<DutProfile>, config: RunConfig) -> Result<Engine, EngineError>;
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError>;
     pub fn is_finished(&self) -> bool;
+    pub fn waiting_until(&self) -> Option<Nanos>;                                       // FX-BENCH: 걸린 대기의 at, 4.1절의 "거둔 대기"
 }
 pub fn roles_to_open(plan: &RunnablePlan, registry: &Registry, dut: &DutProfile)
     -> Result<Vec<Name>, EngineError>;                                                 // 29d(행 j0), 16.9절. S2-N14 수정 회차(결정 47의 C4): 뒤의 둘
@@ -185,6 +186,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 - 실행의 첫 입력은 `Started`다. 어느 끝 효과에도 `PortLost`가 답이 될 수 있다(5.8절).
 - 효과는 목록의 순서로 한다. `Record`는 그 자리에서 기록에 덧붙인다.
 - 엔진은 지금과 같은 시각을 요청하지 않는다: `WaitUntil { at }`의 `at`은 언제나 엔진의 지금보다 늦다.
+- **거둔 대기 (FX-BENCH, 검토의 F1).** 엔진은 걸린 대기를 효과 없이 거둔다: 사람의 정지(`SessionControl::Stop`), 일시 정지 요청(`Pause`), 재개(`Resume`), 안전화의 시작(안전 사다리, 시뮬레이터 안전화), 포트를 잃음. 거둔 대기에는 답이 없다: 그 뒤의 `TimeReached`는 `UnexpectedInput`("no wait is outstanding")이다. 그래서 호스트는 대기의 사본을 두지 않고 `Engine::waiting_until() -> Option<Nanos>`로 걸린 대기를 읽는다. 그것은 걸린 교환이 대기일 때 마지막 `WaitUntil`의 `at`이고, 아니면 `None`이다. 벤치 호스트는 이것으로 대기의 시각을 재고(그 시각이 지나면 `TimeReached`), 스트림 메시지 뒤의 이른 답(16.3절의 V5)도 이것이 `Some`일 때만 준다. 전에는 호스트가 `WaitUntil`의 사본을 들고 있어, 정지·일시 정지·재개 뒤에 그 사본의 시각이 지나거나 스트림 메시지가 오면 거둔 대기에 답해 실행이 끊겼다(`IncompleteBench`, 정리와 끝 안전화가 기록되지 않음). 시험: `tests/stage_three/fx_bench.rs`의 `a_stop_a_pause_and_a_resume_withdraw_the_wait`, `hbs_cli`의 `bench_run::interactive::fx_bench`.
 
 ### 4.2 엔진의 시계
 
@@ -276,12 +278,13 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 앞당김은 주기의 1/4이다(코드 상수 `judge::POLL_LEAD_DIVISOR = 4`, 크레이트 안의 것이고 공개 표면이 아니다).
 
-- **자리.** 가상 시계가 아닌 실행(무장하는 실행: 벤치와 연습)에서, 폴링하는 판정 줄(창의 줄, 감시, `wait until`, 창 안의 `let`)의 다음 표본 순간은 앞 표본을 물은 순간 + (p − p / `POLL_LEAD_DIVISOR`)이고, 늦어도 d + T(줄의 끝)다. 첫 표본의 순간(d, 지연 창의 d + D, 감시를 무장한 순간, `wait until`의 시작)은 그대로다.
-- **여유.** 그래서 호스트가 대기에 p / `POLL_LEAD_DIVISOR`까지 늦게 답해도 두 표본을 물은 거리는 p를 넘지 않는다. 그보다 늦은 답은 거리가 p를 넘어 판정 불가(관측 공백)다. 허용 폭은 없다: 덮임의 규칙(5.3절)은 바뀌지 않는다.
+- **자리.** 가상 시계가 아닌 실행(무장하는 실행: 벤치와 연습)에서, 폴링하는 판정 줄(창의 줄, 감시, `wait until`, 창 안의 `let`)의 다음 표본 순간은 앞 표본의 순간 + (p − p / `POLL_LEAD_DIVISOR`)이고, 늦어도 d + T(줄의 끝)다. 첫 표본의 순간(d, 지연 창의 d + D, 감시를 무장한 순간, `wait until`의 시작)은 그대로다. 순간은 첫 순간에서 시작하는 한 격자에 있고, 표본을 물은 순간(호스트의 늦음)에 따라 움직이지 않는다. 지난 순간은 5.3절대로 건너뛰지 않고 늦게 찾아간다.
+- **여유.** 두 표본을 물은 거리는 (p − p / `POLL_LEAD_DIVISOR`) + (이 표본이 제 순간보다 늦게 물린 만큼) − (앞 표본이 제 순간보다 늦게 물린 만큼)이다. 첫 표본은 d에 곧바로 묻는다. 그래서 호스트가 대기마다 p / `POLL_LEAD_DIVISOR`까지 늦게 답해도 거리는 p를 넘지 않는다. 첫 대기에 그보다 늦거나, 늦음이 앞 대기보다 그보다 더 늘면 거리가 p를 넘어 판정 불가(관측 공백)다. 허용 폭은 없다: 덮임의 규칙(5.3절)은 바뀌지 않는다.
+- **같은 순간의 읽기(5.5절).** 한 창에서 주기와 첫 순간이 같은 줄들은 모든 순간을 함께 갖는다. 그래서 창 안의 실패는 시간표에서처럼 그 표본 순간의 남은 읽기를 마친 뒤 멈추고, 그 읽기가 다른 줄을 판정할 수 있다(FX-BENCH 수정 회차, 검토의 F4. 첫 회차는 다음 순간을 물은 순간에서 잡아 줄마다 순간이 갈라졌다).
 - **시뮬레이션.** 가상 시계에서는 호스트가 시각에 정확히 닿는다(`sim.advance { to_ns: at }`). 늦음이 없으므로 앞당기지 않고 5.3절의 시간표 그대로 묻는다. 점 시각의 기준 기록은 바이트 그대로다.
 - **최소 읽기 간격.** 타입 파일은 읽기의 주기(`poll_period`)만 선언하고, 최소 읽기 간격을 선언하는 키는 타입 파일에도 기술 파일에도 없다. 기술 파일의 `command_interval`은 한 연결의 명령 사이 간격이고 드라이버가 스스로 지킨다(`hbs_bench.md`의 기술 파일). 엔진에 오지 않고, 한 줄의 표본 간격이 아니다. 그래서 앞당김은 비율만 쓴다.
 - 앞당긴 만큼 벤치의 표본이 는다(주기 p의 줄은 늦음이 없으면 0.75p마다 묻는다).
-- 시험: `tests/stage_three/fx_bench.rs`(연습 세션이 재생하는 호스트다: 여유 안의 늦음에서 `always` 통과, 여유를 넘는 늦음에서 관측 공백과 그 간격, 늦음이 없을 때의 간격). 바꾼 기대는 `tests/stage_three/fx_eng2.rs`의 `a_rehearsal_window_passes_an_always_and_fails_an_expect`(표본 수)다.
+- 시험: `tests/stage_three/fx_bench.rs`(연습 세션이 재생하는 호스트다: 여유 안의 늦음에서 `always` 통과, 여유를 넘는 늦음에서 관측 공백과 그 간격, 늦음이 없을 때의 간격, 한 창의 두 줄이 실패의 순간에 함께 읽힘). 바꾼 기대는 `tests/stage_three/fx_eng2.rs`의 `a_rehearsal_window_passes_an_always_and_fails_an_expect`(표본 수)다.
 
 ### 5.4 판정 줄이 적는 것
 
@@ -611,7 +614,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 - 엔진 시계(4.2절)에 더한다: `Subscribed::at.end`, `Marked::at.end`, `Stream::at`이 엔진 시계를 준다. 4.2절의 규칙(지금보다 이른 시각은 받지 않는다)이 이 셋에도 선다.
 - `TimeReached { now }`의 `now`가 걸린 `WaitUntil { at }`의 `at`보다 이르면, 그 `WaitUntil`을 낸 뒤 `Stream`을 하나 이상 받았을 때만 받는다(V5). 엔진은 그 순간까지 판정하고, 아직 기다려야 하면 새 `WaitUntil`을 낸다. 아니면 1단계처럼 `UnexpectedInput`이다.
 - 엔진은 credit을 모른다(B8은 호스트의 것). `seq`(B12), 장벽(B13), 워터마크(B16)는 안다: 판정이 그것으로 정해지고, 주입한 시계로 시험한다(TS-13).
-- 사건이 정한 판정은 그 사건을 받을 때 기록된다(판정 줄이 그 `event` 줄 뒤에 온다). 예외는 창이 열리기 전에(장벽의 답 뒤, 동작의 답 앞, 또는 감시를 무장하는 동안) 온 항목이 정한 판정이다: 그 판정은 창이 열릴 때(그 동작 줄 뒤, 감시는 무장이 끝날 때) 쓴다. 판정 줄의 `window`가 `d`를 알아야 하기 때문이다(16.27절의 3, 꾸러미 S2-C 결정 47절의 C7). 다음 노드로는 걸린 교환의 답이 온 뒤에만 간다. 그래서 시뮬레이션 실행에서는 창이 사건의 순간에 끝나고(V3), 벤치에서는 대기가 그 끝까지 간다. 그것은 계약 32의 취소할 수 있는 대기가 푼다. 2단계는 그것을 막지 않는다: 기록에서 다음 노드가 언제 시작하는지에 기대는 것은 그 노드 자신의 시각뿐이다. (FX-BENCH: 벤치 호스트는 대기 중 스트림 메시지를 넘긴 뒤 곧 `TimeReached`를 주어, 벤치에서도 창이 그 사건의 순간에 끝난다. 5.3.1절.)
+- 사건이 정한 판정은 그 사건을 받을 때 기록된다(판정 줄이 그 `event` 줄 뒤에 온다). 예외는 창이 열리기 전에(장벽의 답 뒤, 동작의 답 앞, 또는 감시를 무장하는 동안) 온 항목이 정한 판정이다: 그 판정은 창이 열릴 때(그 동작 줄 뒤, 감시는 무장이 끝날 때) 쓴다. 판정 줄의 `window`가 `d`를 알아야 하기 때문이다(16.27절의 3, 꾸러미 S2-C 결정 47절의 C7). 다음 노드로는 걸린 교환의 답이 온 뒤에만 간다. 시뮬레이션 실행에서는 창이 사건의 순간에 끝난다(V3). 벤치에서도 그렇다: 벤치 호스트는 대기 중에 받은 스트림 메시지를 넘긴 뒤 곧 엔진이 아직 가진 그 대기에 `TimeReached`를 주고(V5), 엔진은 그 순간까지 판정해 다음 노드로 간다(FX-BENCH, 5.3.1절). 기록에서 다음 노드가 언제 시작하는지에 기대는 것은 그 노드 자신의 시각뿐이다.
 - 결정성(8절의 4)은 스트림 입력도 담는다: 같은 입력을 같은 차례로 넣으면 같은 효과다.
 - 설계 8장이 뒤에 요구하는 것을 막지 않는다: 명령 사이의 일시 정지는 그것을 걸친 창을 판정 불가(창 안에서 일시 정지)로 만들고, 그동안의 스트림 자료는 증거 없이 기록된다. 그래서 관찰자는 "무장됨"과 "세는 중"을 "기록 중"과 따로 둔다(T4). `InconclusiveReason::PausedInWindow`는 남겨 둔다. 중단점은 관측 줄에서 창이 붙은 줄로 옮긴다: `MarkEvent::step`과 관찰자의 단계가 둘을 가른다.
 

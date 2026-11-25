@@ -360,9 +360,9 @@ pub(crate) enum Sampled {
 }
 
 /// The share of its poll period by which a polled line asks its next sample early where the
-/// host reaches a wait late (a bench run, a rehearsal): the next sample is due `p - p /
-/// POLL_LEAD_DIVISOR` after the sample before was asked, so a host that answers a wait up to
-/// `p / POLL_LEAD_DIVISOR` late keeps the distance between two asks within `p`
+/// host reaches a wait late (a bench run, a rehearsal): the next sample instant is `p - p /
+/// POLL_LEAD_DIVISOR` after the instant before, so a host that answers each wait up to `p /
+/// POLL_LEAD_DIVISOR` later than the one before keeps the distance between two asks within `p`
 /// (`hbs_engine.md` 5.3.2, FR judgment 96 on the FX-ENG2 request 5). The rule of the distance
 /// is not loosened: a later answer is a gap.
 pub(crate) const POLL_LEAD_DIVISOR: u64 = 4;
@@ -375,7 +375,9 @@ pub(crate) enum Cadence {
     /// timetable of section 5.3).
     Timetable,
     /// A clock the host reaches late (a bench run, a rehearsal): the next instant is `p - p /
-    /// POLL_LEAD_DIVISOR` after the previous sample was asked, and `je` at the latest.
+    /// POLL_LEAD_DIVISOR` after the instant before, and `je` at the latest. The instants stay
+    /// on one grid from the first: lines of one window with one period and one first instant
+    /// share every instant, so the reads of an instant are read together (section 5.5).
     Ahead,
 }
 
@@ -549,7 +551,7 @@ impl Line {
         self.next = match self.cadence {
             Cadence::Timetable => following(instant, span.end, self.period),
             Cadence::Ahead => following(
-                at.start,
+                instant,
                 span.end,
                 Nanos(self.period.0 - self.period.0 / POLL_LEAD_DIVISOR),
             ),
