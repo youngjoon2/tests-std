@@ -16,6 +16,8 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
 - 명령줄이 사전 점검 거부를 철자(`cannot-simulate`)로만 보인다. ux 3절의 `시뮬레이션할 수 없음`, `DUT 모델 없음` 같은 고정 어휘가 그 자리에 나오지 않는다.
 - 계약: `hbs_record.md` 「내보내기 판 2」가 `dut` 등을 「clock 다음 속성」이라 적는다. 손 기준에서는 `<properties>` 안의 `<property>` 요소다.
 
+벤치의 사건 `expect`도 이 꾸러미가 고친다(판정 「FX-BENCH의 요청에 대한 판정」 3, `packages/FX-BENCH/report.md`의 남은 것 2). 벤치에서 지연 없는 창의 항목 증거의 이른 쪽이 장벽의 끝이다. 그 시각은 동작을 보내기 전이라 항목이 늘 `js`에 걸친다. 그래서 공통 계수기가 검증되지 않은 벤치에서는 사건 `expect`가 통과할 수 없다(`hbs_engine.md` 16.4의 E3와 그 예외).
+
 또 FX-ENG4가 남긴 시험 하나가 있다(요청 2). `let x = call …`의 `let` 줄을 걷기를 거쳐 보는 시험이다. FX-ENG3이 시뮬레이션에서 `host_only` 코드 명령을 돌리게 했으므로 이제 더할 수 있다.
 
 ## 목표
@@ -48,6 +50,7 @@ FX-DOC1이 찾은 결함 둘도 이 꾸러미가 고친다(판정의 「FX-DOC1�
 3. **`let`의 걷기 시험.** 시뮬레이션에서 `host_only` 코드 명령으로 `let s = call …`과 `let w = $s`를 돌린다. 기록의 `let` 줄(원천 `command`와 `from`)을 엔진 시험으로 본다. FX-SIMCMD가 병합되었으면 그 꾸러미의 `fx_simcmd::a_host_only_code_command_runs_to_its_verdict_and_record`의 둘째 테스트에 같은 단정을 더한다(`packages/FX-SIMCMD/report.md`의 남은 것 2).
 5. **낡은 문장(FX-SIMCMD 요청 1).** `hbs_engine.md` 「시뮬레이션 세션의 `host_only` 코드 명령」의 호스트 항목("범위 밖이라 아직 없다 … `code-host-unavailable`")을 `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절을 가리키게 고친다. `fixtures/README.md`에 `s8/multi_profile`과 `s9/sim_command` 행을 더한다.
 4. **고정 어휘(6c·6e).** 명령줄은 끝 상태와 사전 점검 거부를 ux 3절의 고정 어휘로 보이고, 철자를 함께 적는다.
+6. **벤치 사건 증거의 이른 쪽.** 벤치에서 지연 없는 창의 항목 증거의 이른 쪽은 엔진이 동작을 보낸 순간이다(FX-ENG2의 `counted_from_send`). 보낸 뒤에 받은 항목만 그 창의 증거다. 보내기 전에 받은 항목은 지금처럼 다룬다. `hbs_engine.md` 16.4를 고치고, FX-BENCH의 `fx_bench::an_event_that_decides_the_window_ends_it_on_a_bench` 기대(판정 불가)를 통과로 바꾼다.
 
 ## 범위
 
