@@ -212,7 +212,7 @@ impl ReviewSnapshot {
         let span = |side| {
             let mut numbers = lines.iter().filter(|l| l.side == side).map(|l| l.line);
             let first = numbers.next()?;
-            Some((first, numbers.last().unwrap_or(first)))
+            Some((first, numbers.next_back().unwrap_or(first)))
         };
         Some(RowChanges {
             before: span(DiffSide::Removed),

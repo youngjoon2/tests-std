@@ -19,7 +19,7 @@ impl AttachmentChoice {
             return None;
         }
         let keys = match self.hidden.as_deref() {
-            Some(keys) if keys.is_empty() => lang.label("None", "없음").to_owned(),
+            Some([]) => lang.label("None", "없음").to_owned(),
             Some(keys) => keys
                 .iter()
                 .map(|k| k.as_ref())
