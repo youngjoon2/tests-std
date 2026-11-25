@@ -76,6 +76,88 @@ fn a_recovery_without_a_connection_confirms_by_readback_and_clears_only_that_cha
     );
 }
 
+/// The entry of the file's own bench `example` at `port`, as the answer names it when no
+/// device of the file matched it: no end state, and why.
+fn unmatched(port: u16) -> c::RecoveredChannel {
+    c::RecoveredChannel {
+        bench: "example".into(),
+        outcome: None,
+        reason: Some(Box::new(c::ErrorReason {
+            english: "no device matches the stored address and unit".into(),
+            korean: "저장한 주소와 unit에 해당하는 장비 없음".into(),
+        })),
+        ..recorded(port, c::ChannelOutcome::Unknown, false)
+    }
+}
+
+/// FX-SAFE fix F1. Catches a bench file that matches none, or only some, of its bench's ledger
+/// entries answered as all confirmed, or with the unmatched entries left unsaid: each is named
+/// without an end state and with why, after the matched channels' results, and stays in the
+/// ledger. The console command keeps its line and exit 0 for the same file (unchanged).
+#[test]
+fn an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_confirmed() {
+    if support::supervised(
+        "bench_run::interactive::recovery::an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_confirmed",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("partial-recover.bytes", &[(12, b"STOPPED\n")]);
+    let bench = case.bench(peer.port());
+    let (left, _) = survivor_of(&case, "example", 2, "demo.fan_ascii", "EXAMPLE0001");
+    assert!(safe_result(&case, bench.clone(), SafeCode::Confirmed).contains("항목 없음"));
+    let mut client = Client::open(&case.folder);
+    let report: c::RecoveryReport = client.ok(c::Method::Recover, &recovery(&bench));
+    assert_eq!(
+        report,
+        c::RecoveryReport {
+            all_confirmed: false,
+            channels: vec![unmatched(2)],
+            buses: vec![],
+            faults: vec![],
+        }
+    );
+    let (matched, _) = survivor_of(
+        &case,
+        "example",
+        peer.port(),
+        "demo.fan_ascii",
+        "EXAMPLE0001",
+    );
+    let report: c::RecoveryReport = client.ok(c::Method::Recover, &recovery(&bench));
+    assert_eq!(
+        report,
+        c::RecoveryReport {
+            all_confirmed: false,
+            channels: vec![
+                c::RecoveredChannel {
+                    bench: "example".into(),
+                    ..recorded(peer.port(), c::ChannelOutcome::Confirmed, true)
+                },
+                unmatched(2),
+            ],
+            buses: vec![],
+            faults: vec![],
+        }
+    );
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let survivors = store.survivors().unwrap();
+    assert!(survivors.iter().any(|s| s.channel == left));
+    assert!(survivors.iter().all(|s| s.channel != matched));
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(case.folder.join("partial-recover.bytes"))
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        ["ID?", "STOP", "STATE?"]
+    );
+}
+
 /// Catches a failed readback answered as confirmed or commanded, a ledger entry cleared after
 /// it, and a recovery that closes the device and so erases the adapter's stored plan before
 /// its EOF can send the second STOP (as `hbs safe` does not).

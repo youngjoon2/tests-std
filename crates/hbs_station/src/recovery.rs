@@ -1,11 +1,12 @@
 //! FX-SAFE (FR judgment 96, FR-GAP-12; `hbs_station.md` "연결 없이 안전 상태로"): the
 //! channels this PC's energization ledger holds, made safe through the engine without a bench
-//! connection (`bench.recover`, `hbs safe --bench`'s path). The app reads the ledger and tells
-//! the station how many channels it held; only the engine's answer says what was done.
+//! connection (`bench.recover`, `hbs safe --bench`'s path). The app reads the ledger and gives
+//! the station what it read; only the engine's answer says what was done.
 use super::*;
 pub use hbs_engine_client::{
     BenchRecovery, ErrorReason, RecoveredBus, RecoveredChannel, RecoveryFault, RecoveryReport,
 };
+use hbs_schema::language::LocalizedText;
 
 /// One channel of the energization ledger, by the names it recorded (contract 51's channel
 /// key): what the app asked the engine to make safe.
@@ -16,6 +17,28 @@ pub struct LedgerChannel {
     pub endpoint: String,
     pub channel: String,
     pub role: String,
+}
+impl LedgerChannel {
+    /// Whether the engine's answer element names this channel (all five recorded names).
+    pub fn is(&self, answered: &RecoveredChannel) -> bool {
+        self.bench == answered.bench
+            && self.device == answered.device
+            && self.endpoint == answered.endpoint
+            && self.channel == answered.channel
+            && self.role == answered.role
+    }
+}
+
+/// This PC's energization ledger as the app last read it, by whichever read came last (the
+/// assembly's at start, for a project and after an answer; the bench panel's on its own and
+/// on its button). The panel's `통전 가능성 남음` rows, whether "안전 상태로" goes without a
+/// connection, and the channels it asks for all come from this one value (FX-SAFE fix F2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LedgerReading {
+    /// The channels with an energize intent, in the ledger's order.
+    Read(Arc<[LedgerChannel]>),
+    /// The ledger could not be read: the store's words.
+    Failed(Arc<LocalizedText>),
 }
 
 /// A recovery to ask for: the saved bench file the engine reads, and the ledger channels the
@@ -51,15 +74,105 @@ pub struct LedgerRecovery {
     pub asked: Arc<[LedgerChannel]>,
     pub answer: RecoveryAnswer,
 }
+impl LedgerRecovery {
+    /// The channels asked for that the engine's answer does not name: it reached none of
+    /// them, and they have no end state. Empty unless the engine answered.
+    pub fn unanswered(&self) -> impl Iterator<Item = &LedgerChannel> {
+        let report = match &self.answer {
+            RecoveryAnswer::Answered(report) => Some(report),
+            _ => None,
+        };
+        self.asked.iter().filter(move |asked| {
+            report.is_some_and(|report| !report.channels.iter().any(|c| asked.is(c)))
+        })
+    }
+    /// Whether the recovery made safe what it asked for: the engine answered with all of its
+    /// intents confirmed and named every channel asked for (FX-SAFE fix F1: an answer that
+    /// matched nothing is no bench made safe).
+    pub fn confirmed(&self) -> bool {
+        matches!(&self.answer, RecoveryAnswer::Answered(report) if report.all_confirmed)
+            && self.unanswered().next().is_none()
+    }
+}
+
+/// Why a press of "안전 상태로" cannot go without a connection now.
+enum Blocked<'a> {
+    Connected,
+    Awaiting,
+    NotRead,
+    Failed(&'a LocalizedText),
+    NoChannel,
+    NoChannelOf(&'a str),
+}
+impl Blocked<'_> {
+    fn text(&self) -> LocalizedText {
+        match self {
+            Self::Connected => {
+                hbs_schema::human_text!("A bench is connected", "벤치가 연결되어 있음")
+            }
+            Self::Awaiting => {
+                hbs_schema::human_text!("Awaiting engine response", "엔진 응답 대기")
+            }
+            Self::NotRead => hbs_schema::human_text!(
+                "the energization ledger has not been read",
+                "통전 기록부를 읽지 않음"
+            ),
+            Self::Failed(why) => hbs_schema::human_text!(
+                |lang| "the energization ledger could not be read: {}",
+                "통전 기록부를 읽지 못함: {}",
+                why.text(lang)
+            ),
+            Self::NoChannel => hbs_schema::human_text!(
+                "no channel in the energization ledger at last read",
+                "마지막 조회의 통전 기록부에 채널 없음"
+            ),
+            Self::NoChannelOf(bench) => hbs_schema::human_text!(
+                "no channel of bench {bench} in the energization ledger at last read",
+                "마지막 조회의 통전 기록부에 벤치 {bench}의 채널 없음"
+            ),
+        }
+    }
+}
 
 impl BenchSnapshot {
-    /// Whether a press of "안전 상태로" makes the ledger's channels safe without a connection:
-    /// there is no bench connection to ask (none, or its engine session is gone), the ledger
-    /// held channels at the app's last read, and no recovery waits for its answer.
+    /// Whether a press of "안전 상태로" makes the ledger's channels safe without a connection
+    /// ([`Self::recovery_unavailable`] has no reason).
     pub fn recovery_available(&self) -> bool {
-        (self.connection.is_none() || self.control_lost)
-            && self.pending != Some(BenchOperation::Recover)
-            && self.left_energized.is_some_and(|n| n > 0)
+        self.recovery_blocked(None).is_none()
+    }
+    /// Why "안전 상태로" cannot make the ledger's channels (those of `bench`, or all) safe
+    /// without a connection now, in both languages; `None` when it can. A bench connected in a
+    /// live engine session takes `bench.safe` instead; a recovery that waits for its answer is
+    /// not sent beside it; the channels are those of the last read ([`Self::ledger`]).
+    pub fn recovery_unavailable(&self, bench: Option<&str>) -> Option<LocalizedText> {
+        self.recovery_blocked(bench).map(|blocked| blocked.text())
+    }
+    fn recovery_blocked<'a>(&'a self, bench: Option<&'a str>) -> Option<Blocked<'a>> {
+        if self.connection.is_some() && !self.control_lost {
+            return Some(Blocked::Connected);
+        }
+        if self.pending == Some(BenchOperation::Recover) {
+            return Some(Blocked::Awaiting);
+        }
+        let channels = match &self.ledger {
+            None => return Some(Blocked::NotRead),
+            Some(LedgerReading::Failed(why)) => return Some(Blocked::Failed(why)),
+            Some(LedgerReading::Read(channels)) => channels,
+        };
+        if channels
+            .iter()
+            .any(|c| bench.is_none_or(|bench| c.bench == bench))
+        {
+            return None;
+        }
+        Some(bench.map_or(Blocked::NoChannel, Blocked::NoChannelOf))
+    }
+    /// The channels of the last ledger read; none before a read or after a failed one.
+    pub fn ledger_channels(&self) -> &[LedgerChannel] {
+        match &self.ledger {
+            Some(LedgerReading::Read(channels)) => channels,
+            _ => &[],
+        }
     }
     /// Whether a press of "안전 상태로" goes to the connected bench (`bench.safe`).
     pub fn session_safety_available(&self) -> bool {
@@ -69,14 +182,13 @@ impl BenchSnapshot {
 }
 
 impl Station {
-    /// How many channels this PC's energization ledger held when the app last read it; `None`
-    /// when it could not be read. It decides whether "안전 상태로" can go without a
-    /// connection; it is no state of a channel.
-    pub fn note_left_energized(&mut self, left: Option<usize>, cx: &mut Context<Self>) {
-        if self.snapshot.bench.left_energized == left {
+    /// What the app read of this PC's energization ledger, every time it reads it. It is no
+    /// state of a channel and nothing here counts one off.
+    pub fn note_ledger(&mut self, reading: LedgerReading, cx: &mut Context<Self>) {
+        if self.snapshot.bench.ledger.as_ref() == Some(&reading) {
             return;
         }
-        Arc::make_mut(&mut self.snapshot).bench.left_energized = left;
+        Arc::make_mut(&mut self.snapshot).bench.ledger = Some(reading);
         cx.emit(StationEvent::Changed(self.snapshot()));
     }
 

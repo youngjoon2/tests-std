@@ -168,11 +168,18 @@ pub struct LedgerSafe {
 }
 pub struct BenchPanel {
     machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
-    ledger: Arc<[hbs_workspace::ChannelKey]>,
+    /// The station the panel's own ledger reads are given to.
+    station: Entity<Station>,
+    /// The station's last read of this PC's energization ledger, whoever read it (FX-SAFE fix
+    /// F2): the `통전 가능성 남음` rows, the ledger line and what a row asks for are this read.
+    ledger: Option<hbs_station::LedgerReading>,
+    /// The panel's own read is under way.
+    ledger_searching: bool,
     /// The station's last recovery without a connection, shown with its answer (FX-SAFE).
     recovery: Option<Arc<hbs_station::LedgerRecovery>>,
     ledger_status: SharedString,
-    ledger_state: LedgerState,
+    /// The icon of the ledger line; `None` while it is searched for.
+    ledger_severity: Option<hbs_station::Severity>,
     ledger_read: Option<gpui::Task<()>>,
     ledger_focus: FocusHandle,
     tree: Entity<Tree>,
@@ -198,13 +205,6 @@ pub struct BenchPanel {
     countdown: Option<SharedString>,
     clock: Option<(std::time::Instant, hbs_station::BenchIdleTime)>,
     tick: Option<gpui::Task<()>>,
-}
-enum LedgerState {
-    Searching,
-    Missing,
-    /// The store's error, worded in the panel's language when the line is drawn (S7-LANG4).
-    Failed(hbs_workspace::StoreError),
-    Read,
 }
 impl EventEmitter<BenchAction> for BenchPanel {}
 impl EventEmitter<LedgerSafe> for BenchPanel {}
@@ -243,12 +243,12 @@ impl BenchPanel {
             // FX-SAFE: the `통전 가능성 남음` row's own action.
             TreeEvent::Activated { id } => {
                 if let Some(key) = panel
-                    .ledger
+                    .ledger_channels()
                     .iter()
                     .find(|key| rows::energize_id(key) == *id)
                 {
                     cx.emit(LedgerSafe {
-                        bench: key.bench.as_str().to_owned().into(),
+                        bench: key.bench.clone().into(),
                     });
                 }
             }
@@ -273,10 +273,12 @@ impl BenchPanel {
         .detach();
         let mut panel = Self {
             machine_root,
-            ledger: Arc::default(),
+            station: station.clone(),
+            ledger: None,
+            ledger_searching: false,
             recovery: None,
-            ledger_state: LedgerState::Searching,
             ledger_status: lang.label("Searching", "찾는 중").into(),
+            ledger_severity: None,
             ledger_read: None,
             ledger_focus: hbs_ui::focus_handle(tab_index + 12, cx),
             tree,
@@ -417,18 +419,16 @@ impl BenchPanel {
             _ => true,
         };
         if recovery_changed {
-            // The engine answered (or its answer was lost): the ledger says what is left, so
-            // it is read again rather than counted down from the answer (FX-SAFE).
-            let answered = snapshot
-                .recovery
-                .as_ref()
-                .is_some_and(|r| r.answer != hbs_station::RecoveryAnswer::Pending);
             self.recovery = snapshot.recovery.clone();
-            if answered {
-                self.read_ledger(cx);
-            }
         }
-        if changed || seen_changed || recovery_changed {
+        // What is left after an answer is the ledger's next read (the assembly's), never the
+        // answer counted off the rows (FX-SAFE).
+        let ledger_changed = self.ledger != snapshot.ledger;
+        if ledger_changed {
+            self.ledger = snapshot.ledger.clone();
+            self.refresh_ledger_text(cx);
+        }
+        if changed || seen_changed || recovery_changed || ledger_changed {
             self.report = report.cloned();
             self.project(cx);
         }
@@ -476,7 +476,10 @@ impl BenchPanel {
         self.projection = stamp.clone();
         let report = self.report.clone();
         let collapsed = self.collapsed.clone();
-        let ledger = self.ledger.clone();
+        let ledger: Arc<[hbs_station::LedgerChannel]> = match &self.ledger {
+            Some(hbs_station::LedgerReading::Read(channels)) => channels.clone(),
+            _ => Arc::default(),
+        };
         let seen = self.seen.clone();
         let recovery = self.recovery.clone();
         let work = cx.background_spawn(async move {
@@ -500,70 +503,108 @@ impl BenchPanel {
         })
         .detach();
     }
+    /// The channels of the station's last ledger read: the `통전 가능성 남음` rows.
+    fn ledger_channels(&self) -> &[hbs_station::LedgerChannel] {
+        match &self.ledger {
+            Some(hbs_station::LedgerReading::Read(channels)) => channels,
+            _ => &[],
+        }
+    }
     fn refresh_ledger_text(&mut self, cx: &App) {
+        use hbs_station::{LedgerReading, Severity};
         let lang = self.look.read(cx).snapshot().language;
-        self.ledger_status = match &self.ledger_state {
-            LedgerState::Searching => lang
-                .label("Energization ledger · Searching", "통전 기록부 · 찾는 중")
+        let searching: (SharedString, Option<Severity>) = (
+            lang.label("Energization ledger · Searching", "통전 기록부 · 찾는 중")
                 .into(),
-            LedgerState::Missing => lang
-                .label(
+            None,
+        );
+        (self.ledger_status, self.ledger_severity) = match (&self.machine_root, &self.ledger) {
+            _ if self.ledger_searching => searching,
+            (None, _) => (
+                lang.label(
                     "Energization ledger · Unavailable (no store location)",
                     "통전 기록부 · 쓸 수 없음(저장소 위치 없음)",
                 )
                 .into(),
-            LedgerState::Failed(error) => {
+                Some(Severity::Warning),
+            ),
+            // No ledger can be read at a store location that is itself an error: its own words.
+            (Some(Err(error)), _) => {
                 let error = error.message_in(model_language(lang));
+                (
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Energization ledger · Unavailable ({error})",
+                        "통전 기록부 · 쓸 수 없음({error})"
+                    )
+                    .into(),
+                    Some(Severity::Warning),
+                )
+            }
+            (_, None) => searching,
+            (_, Some(LedgerReading::Failed(read))) => {
+                let why = lang.select(&read.english, &read.korean);
+                (
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Energization ledger · Unavailable ({why})",
+                        "통전 기록부 · 쓸 수 없음({why})"
+                    )
+                    .into(),
+                    Some(Severity::Warning),
+                )
+            }
+            (_, Some(LedgerReading::Read(channels))) => (
                 hbs_ui::ui_format!(
                     lang,
-                    "Energization ledger · Unavailable ({error})",
-                    "통전 기록부 · 쓸 수 없음({error})"
+                    "Energization ledger · {} channels at last read",
+                    "통전 기록부 · 마지막 조회 {}채널",
+                    channels.len()
                 )
-                .into()
-            }
-            LedgerState::Read => hbs_ui::ui_format!(
-                lang,
-                "Energization ledger · {} channels at last read",
-                "통전 기록부 · 마지막 조회 {}채널",
-                self.ledger.len()
-            )
-            .into(),
+                .into(),
+                Some(if channels.is_empty() {
+                    Severity::Info
+                } else {
+                    Severity::Warning
+                }),
+            ),
         };
     }
-    fn read_ledger(&mut self, cx: &mut Context<Self>) {
+    /// The panel's [통전 기록부 다시 읽기]: reads this PC's energization ledger in the background
+    /// and gives the station what it read, so the station's availability of "안전 상태로"
+    /// without a connection and its channels are those of the rows shown (FX-SAFE fix F2).
+    pub fn read_ledger(&mut self, cx: &mut Context<Self>) {
         let root = match &self.machine_root {
             Some(Ok(root)) => root.clone(),
-            other => {
-                self.ledger_state = match other {
-                    Some(Err(e)) => LedgerState::Failed(e.clone()),
-                    _ => LedgerState::Missing,
-                };
+            Some(Err(error)) => {
+                let reading = ledger::reading(&Err(error.clone()));
+                self.ledger_read_done(reading, cx);
+                return;
+            }
+            None => {
                 self.refresh_ledger_text(cx);
                 cx.notify();
                 return;
             }
         };
-        self.ledger_state = LedgerState::Searching;
+        self.ledger_searching = true;
         self.refresh_ledger_text(cx);
         let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
         self.ledger_read = Some(cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |panel, cx| {
-                match result {
-                    Ok(channels) => {
-                        panel.ledger = channels.into();
-                        panel.ledger_state = LedgerState::Read;
-                    }
-                    Err(error) => {
-                        panel.ledger = Arc::default();
-                        panel.ledger_state = LedgerState::Failed(error);
-                    }
-                }
-                panel.refresh_ledger_text(cx);
-                panel.project(cx);
-                cx.notify();
+                panel.ledger_read_done(ledger::reading(&result), cx)
             });
         }));
+        cx.notify();
+    }
+    fn ledger_read_done(&mut self, reading: hbs_station::LedgerReading, cx: &mut Context<Self>) {
+        self.ledger_searching = false;
+        self.station
+            .update(cx, |s, cx| s.note_ledger(reading.clone(), cx));
+        self.ledger = Some(reading);
+        self.refresh_ledger_text(cx);
+        self.project(cx);
         cx.notify();
     }
     pub fn frame(&self, cx: &App) -> TreeFrame {
@@ -615,12 +656,7 @@ impl Render for BenchPanel {
         }
         // Every state line has its icon beside its words (ux.md 3, FR-UXB-10).
         let look = &self.look;
-        let ledger_severity = match self.ledger_state {
-            LedgerState::Searching => None,
-            LedgerState::Missing | LedgerState::Failed(_) => Some(hbs_station::Severity::Warning),
-            LedgerState::Read if self.ledger.is_empty() => Some(hbs_station::Severity::Info),
-            LedgerState::Read => Some(hbs_station::Severity::Warning),
-        };
+        let ledger_severity = self.ledger_severity;
         div()
             .size_full()
             .flex()

@@ -28,6 +28,7 @@ const LEDGER: &[u8] = include_bytes!("../../../../fixtures/s9/safe/energize.json
 const AFTER: &[u8] = include_bytes!("../../../../fixtures/s9/safe/energize-after.json");
 const ANSWERED: &str = include_str!("../../../../fixtures/s9/safe/recover.transcript");
 const LOST: &str = include_str!("../../../../fixtures/s9/safe/recover-lost.script");
+const BEHIND: &str = include_str!("../../../../fixtures/s9/safe/recover-after-discover.transcript");
 const PROMPT: &str = "hbstudio.bench.left-energized";
 const CHANNEL_1: &str = "벤치 desk3 · 장비 psu1 · 끝점 output · 채널 1 · 역할 main";
 const CHANNEL_2: &str = "벤치 desk3 · 장비 psu1 · 끝점 output · 채널 2 · 역할 aux";
@@ -167,7 +168,8 @@ fn notices(h: &AppHarness) -> Vec<String> {
     })
 }
 
-fn left_energized(h: &AppHarness) -> Option<usize> {
+/// The channels of the station's last ledger read, as `<bench> <channel>`.
+fn ledger(h: &AppHarness) -> Vec<String> {
     h.read(|a, cx| {
         a.models()
             .station()
@@ -175,8 +177,16 @@ fn left_energized(h: &AppHarness) -> Option<usize> {
             .read(cx)
             .snapshot()
             .bench
-            .left_energized
+            .ledger_channels()
+            .iter()
+            .map(|c| format!("{} {}", c.bench, c.channel))
+            .collect()
     })
+}
+
+/// The bench panel the harness opened.
+fn panel(h: &AppHarness) -> gpui::Entity<hbs_view_bench::BenchPanel> {
+    h.read(|a, _| a.bench_panel().unwrap())
 }
 
 /// The requests the peer received, masked, without the heartbeats: those of `script`.
@@ -205,8 +215,10 @@ fn open_project(h: &mut AppHarness, scratch: &ScratchApp) {
 /// Catches a start that names no channel or no bench file, a project opened without the
 /// ledger read again for it, a prompt whose [안전 상태로] does not reach the engine (or needs a
 /// connection), a result said in other words than the engine's, and a ledger counted down
-/// from the answer: the stand-in engine clears channel 1 from the file as the real one does
-/// when it confirms it, and only the read after the answer finds that.
+/// from the answer (fix F3): the stand-in engine clears channel 1 from the file as the real one
+/// does when it confirms it, and meanwhile another session left a channel of bench `lab2`; only
+/// the read after the answer finds both, while the answer counted off the first read leaves
+/// channel 2 alone.
 #[gpui::test]
 async fn the_ledger_is_named_with_its_bench_file_and_the_prompt_makes_it_safe_without_a_connection(
     cx: &mut TestAppContext,
@@ -228,7 +240,12 @@ async fn the_ledger_is_named_with_its_bench_file_and_the_prompt_makes_it_safe_wi
              통전 가능성 남음 · {CHANNEL_2} · 벤치 파일 · 쓸 수 없음(열린 프로젝트 없음)"
         )
     );
-    assert_eq!(left_energized(&h), Some(2));
+    assert_eq!(ledger(&h), ["desk3 1", "desk3 2"]);
+    // R1: the start notice says the way without a connection.
+    let start = format!(
+        "통전 가능성 남음 · {CHANNEL_1}; {CHANNEL_2} · [안전 상태로]로 벤치를 연결하지 않고 저장된 안전 계획을 보내거나 장비를 직접 확인하세요"
+    );
+    assert!(notices(&h).contains(&start), "{:?}", notices(&h));
     crate::scenario::press(&mut h, "escape");
     h.settle();
     assert_eq!(overlay(&h), None);
@@ -260,7 +277,7 @@ async fn the_ledger_is_named_with_its_bench_file_and_the_prompt_makes_it_safe_wi
             .as_str()
         )
     );
-    assert_eq!(left_energized(&h), Some(1));
+    assert_eq!(ledger(&h), ["desk3 2", "lab2 1"]);
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     let snap = station.read_with(&h.cx, |s, _| s.snapshot());
     assert_eq!(
@@ -318,7 +335,7 @@ async fn a_lost_answer_leaves_each_channel_unknown_and_in_the_ledger(cx: &mut Te
             "{said}"
         );
     }
-    assert_eq!(left_energized(&h), Some(2));
+    assert_eq!(ledger(&h), ["desk3 1", "desk3 2"]);
     assert_eq!(states.exit(&h).await, SessionEnd::Exited { code: 1 });
     check_journal(&program, LOST);
     drop(h);
@@ -341,7 +358,7 @@ async fn a_ledger_row_of_the_bench_panel_makes_its_bench_safe(cx: &mut TestAppCo
     crate::scenario::press(&mut h, "escape");
     h.settle();
     let states = States::watch(&mut h);
-    let panel = h.read(|a, _| a.bench_panel().unwrap());
+    let panel = panel(&h);
     panel.update(&mut h.cx, |_, cx| {
         cx.emit(hbs_view_bench::LedgerSafe {
             bench: "desk3".into(),
@@ -364,6 +381,141 @@ async fn a_ledger_row_of_the_bench_panel_makes_its_bench_safe(cx: &mut TestAppCo
         .unwrap();
     assert_eq!(states.exit(&h).await, SessionEnd::Exited { code: 0 });
     check_journal(&program, ANSWERED);
+    drop(h);
+    scratch.finish();
+}
+
+/// FX-SAFE fix F2 (a, c). Catches "안전 상태로" without a connection that goes by another read
+/// of the ledger than the bench panel's rows: the app starts with an empty ledger, an earlier
+/// engine leaves bench `desk3`'s channels in it meanwhile, and only the panel's [통전 기록부 다시
+/// 읽기] finds them. Before that read a row's press says the present reason; after it a press
+/// for a bench the read does not hold is said, not dropped, and the status bar's [안전 상태로]
+/// asks the engine for the channels of the panel's read.
+#[gpui::test]
+async fn the_bench_panels_ledger_read_is_what_make_safe_goes_by(cx: &mut TestAppContext) {
+    if supervisor("fx_safe::the_bench_panels_ledger_read_is_what_make_safe_goes_by") {
+        return;
+    }
+    let (scratch, inputs, program) = scratch("fx-safe-reread", ANSWERED);
+    let file = scratch.root().join("station/energize.json");
+    fs::remove_file(&file).unwrap();
+    cx.executor().allow_parking();
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    open_project(&mut h, &scratch);
+    assert_eq!(overlay(&h), None);
+    assert!(ledger(&h).is_empty());
+    let press = |h: &mut AppHarness, bench: &str| {
+        let bench = bench.to_owned();
+        panel(h).update(&mut h.cx, |_, cx| {
+            cx.emit(hbs_view_bench::LedgerSafe {
+                bench: bench.into(),
+            })
+        });
+        h.settle();
+        notices(h).last().cloned().unwrap()
+    };
+    assert_eq!(
+        press(&mut h, "desk3"),
+        "연결 없이 안전 상태로 · 쓸 수 없음(마지막 조회의 통전 기록부에 벤치 desk3의 채널 없음)"
+    );
+    scratch.write(&file, LEDGER);
+    panel(&h).update(&mut h.cx, |p, cx| p.read_ledger(cx));
+    h.settle();
+    assert_eq!(ledger(&h), ["desk3 1", "desk3 2"]);
+    assert_eq!(
+        press(&mut h, "ghost"),
+        "연결 없이 안전 상태로 · 쓸 수 없음(마지막 조회의 통전 기록부에 벤치 ghost의 채널 없음)"
+    );
+    let states = States::watch(&mut h);
+    crate::scenario::press(&mut h, "ctrl-shift-f12");
+    let answer = states.answer(&h).await;
+    assert!(matches!(answer, RecoveryAnswer::Answered(_)), "{answer:?}");
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let recovery = station.read_with(&h.cx, |s, _| s.snapshot().bench.recovery.clone().unwrap());
+    assert_eq!(
+        recovery
+            .asked
+            .iter()
+            .map(|c| (c.bench.as_str(), c.channel.as_str()))
+            .collect::<Vec<_>>(),
+        [("desk3", "1"), ("desk3", "2")]
+    );
+    station
+        .update(&mut h.cx, |s, cx| s.end_session(cx))
+        .unwrap();
+    assert_eq!(states.exit(&h).await, SessionEnd::Exited { code: 0 });
+    check_journal(&program, ANSWERED);
+    drop(h);
+    scratch.finish();
+}
+
+/// FX-SAFE fix F4. Catches a press of [안전 상태로] behind another bench request (a discovery)
+/// that shows nothing until that answer, or that is sent beside it or dropped: the press says
+/// at once, in the fixed words, that it waits, and it goes after the discovery's answer.
+#[gpui::test]
+async fn a_press_behind_another_bench_request_says_it_waits_and_goes_after_it(
+    cx: &mut TestAppContext,
+) {
+    if supervisor("fx_safe::a_press_behind_another_bench_request_says_it_waits_and_goes_after_it") {
+        return;
+    }
+    let (scratch, inputs, program) = scratch("fx-safe-behind", BEHIND);
+    cx.executor().allow_parking();
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    crate::scenario::press(&mut h, "escape");
+    open_project(&mut h, &scratch);
+    crate::scenario::press(&mut h, "escape");
+    h.settle();
+    let states = States::watch(&mut h);
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station
+        .update(&mut h.cx, |s, cx| s.start_session(cx))
+        .unwrap();
+    states.until(&h, |s| s.session == SessionState::Ready).await;
+    let bench_panel = panel(&h);
+    h.update(|_, cx| {
+        station
+            .update(cx, |s, cx| {
+                s.request_bench(
+                    hbs_station::BenchRequest::Discover(hbs_station::DiscoveryQuery {
+                        driver: "rigol.dp800".into(),
+                        transport: "tcp".into(),
+                    }),
+                    cx,
+                )
+            })
+            .unwrap();
+        bench_panel.update(cx, |_, cx| {
+            cx.emit(hbs_view_bench::LedgerSafe {
+                bench: "desk3".into(),
+            })
+        });
+    });
+    let bench = scratch.project_path("benches/desk3.bench.toml");
+    assert_eq!(
+        notices(&h).last().map(String::as_str),
+        Some(
+            format!(
+                "연결 없이 안전 상태로 · 벤치 파일 {} · 요청됨 · 엔진 응답 대기 · 앞선 벤치 요청의 답 뒤에 보냄",
+                bench.display()
+            )
+            .as_str()
+        )
+    );
+    let snap = station.read_with(&h.cx, |s, _| s.snapshot());
+    assert_eq!(
+        (snap.bench.pending, &snap.bench.recovery),
+        (Some(hbs_station::BenchOperation::Discover), &None)
+    );
+    let answer = states.answer(&h).await;
+    assert!(matches!(answer, RecoveryAnswer::Answered(_)), "{answer:?}");
+    station
+        .update(&mut h.cx, |s, cx| s.end_session(cx))
+        .unwrap();
+    assert_eq!(states.exit(&h).await, SessionEnd::Exited { code: 0 });
+    check_journal(&program, BEHIND);
     drop(h);
     scratch.finish();
 }
@@ -414,7 +566,8 @@ fn a_bench_without_its_file_in_the_project_is_said_and_not_sent(cx: &mut TestApp
 }
 
 /// Catches a recovery whose engine session does not start, retried with a session after
-/// session or dropped silently: one start, its end said with what to do, nothing waits after.
+/// session or dropped silently: the press says at once that it waits for the session (fix F4),
+/// one start, its end said with what to do, nothing waits after.
 #[gpui::test]
 fn an_engine_that_does_not_start_is_said_once_and_nothing_waits(cx: &mut TestAppContext) {
     if supervisor("fx_safe::an_engine_that_does_not_start_is_said_once_and_nothing_waits") {
@@ -441,6 +594,12 @@ fn an_engine_that_does_not_start_is_said_once_and_nothing_waits(cx: &mut TestApp
     );
     assert_eq!(snap.generation, 1);
     assert_eq!(snap.bench.recovery, None);
+    let waits = format!(
+        "연결 없이 안전 상태로 · 벤치 파일 {} · 요청됨 · 엔진 응답 대기 · 엔진 세션이 준비되면 보냄",
+        scratch.project_path("benches/desk3.bench.toml").display()
+    );
+    let all = notices(&h);
+    assert_eq!(all.iter().filter(|n| **n == waits).count(), 1, "{all:?}");
     let said = notices(&h).last().cloned().unwrap();
     assert!(
         said.starts_with("연결 없이 안전 상태로 · 쓸 수 없음(엔진 세션이 끝남: ")

@@ -6,6 +6,8 @@ use hbs_ui::{
 };
 use std::collections::{HashMap, HashSet};
 
+use super::ledger::names;
+
 #[derive(Default)]
 pub(super) struct Rows {
     lang: hbs_ui::UiLanguage,
@@ -13,19 +15,8 @@ pub(super) struct Rows {
     positions: HashMap<SharedString, usize>,
 }
 
-/// The five names of a ledger channel, in the ledger's order.
-fn names(key: &hbs_workspace::ChannelKey) -> [&str; 5] {
-    [
-        key.bench.as_str(),
-        key.device.as_str(),
-        key.endpoint.as_str(),
-        &key.channel,
-        key.role.as_str(),
-    ]
-}
-
 /// The row id of a ledger channel's `통전 가능성 남음` row.
-pub(super) fn energize_id(key: &hbs_workspace::ChannelKey) -> SharedString {
+pub(super) fn energize_id(key: &hbs_station::LedgerChannel) -> SharedString {
     let [bench, device, endpoint, channel, role] = names(key);
     id(&["energize", bench, device, endpoint, channel, role])
 }
@@ -78,7 +69,7 @@ impl Rows {
             );
         }
     }
-    pub(super) fn add_energize_channels(&mut self, channels: &[hbs_workspace::ChannelKey]) {
+    pub(super) fn add_energize_channels(&mut self, channels: &[hbs_station::LedgerChannel]) {
         let lang = self.lang;
         for key in channels {
             self.push(

@@ -137,9 +137,9 @@ pub struct BenchSnapshot {
     early: Option<Arc<BenchObservation>>,
     /// FX-SAFE: the last recovery without a connection and what came of it.
     pub recovery: Option<Arc<LedgerRecovery>>,
-    /// FX-SAFE: how many channels the PC's energization ledger held at the app's last read
-    /// (`Station::note_left_energized`); `None` before a read or after a failed one.
-    pub left_energized: Option<usize>,
+    /// FX-SAFE: this PC's energization ledger as the app last read it
+    /// (`Station::note_ledger`); `None` before any read.
+    pub ledger: Option<LedgerReading>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,7 +163,7 @@ impl BenchSnapshot {
             permits: std::mem::take(&mut self.permits),
             // The PC's ledger and a recovery of it are not of one engine session.
             recovery: self.recovery.take(),
-            left_energized: self.left_energized,
+            ledger: self.ledger.take(),
             ..Self::default()
         };
     }

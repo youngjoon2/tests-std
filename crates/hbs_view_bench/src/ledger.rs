@@ -2,12 +2,49 @@
 //! a recovery of the ledger's channels without a connection, one place for the bench panel's
 //! rows and the assembly's notice. Only the engine's answer gives a channel an end state; a
 //! channel the engine did not reach, or whose answer was lost, is `알 수 없음`.
-use hbs_schema::language::StatusWord as W;
+use hbs_schema::language::{LocalizedText, StatusWord as W};
 use hbs_station::{
-    ChannelOutcome, ClientError, Known, LedgerRecovery, RecoveredBus, RecoveredChannel,
-    RecoveryAnswer, Severity,
+    ChannelOutcome, ClientError, Known, LedgerChannel, LedgerReading, LedgerRecovery, RecoveredBus,
+    RecoveredChannel, RecoveryAnswer, Severity,
 };
 use hbs_ui::UiLanguage;
+use std::sync::Arc;
+
+/// What a read of this PC's energization ledger gives the station (FX-SAFE fix F2): the
+/// channels with an energize intent by their recorded names, or the store's words in both
+/// languages. The bench panel and the assembly read it the same way.
+pub fn reading(
+    result: &Result<Vec<hbs_workspace::ChannelKey>, hbs_workspace::StoreError>,
+) -> LedgerReading {
+    match result {
+        Ok(channels) => LedgerReading::Read(
+            channels
+                .iter()
+                .map(|key| LedgerChannel {
+                    bench: key.bench.as_str().into(),
+                    device: key.device.as_str().into(),
+                    endpoint: key.endpoint.as_str().into(),
+                    channel: key.channel.clone(),
+                    role: key.role.as_str().into(),
+                })
+                .collect(),
+        ),
+        Err(error) => LedgerReading::Failed(Arc::new(LocalizedText::render(|lang| {
+            error.message_in(lang)
+        }))),
+    }
+}
+
+/// The five names of a ledger channel, in the ledger's order.
+pub fn names(channel: &LedgerChannel) -> [&str; 5] {
+    [
+        &channel.bench,
+        &channel.device,
+        &channel.endpoint,
+        &channel.channel,
+        &channel.role,
+    ]
+}
 
 /// `Bench … · Device … · Endpoint … · Channel … · Role …`: the names a ledger channel recorded,
 /// as the ledger's rows say them.
@@ -103,7 +140,8 @@ pub fn bus_result(lang: UiLanguage, bus: &RecoveredBus) -> (String, String, Seve
 
 /// `Bench file {경로} · {상태}`: the state of a recovery as a whole after its bench file:
 /// requested and awaiting the engine, the bench words of the answer (`안전(확인됨)` only when
-/// every matched intent was confirmed), `쓸 수 없음(이유)` for a refusal or a request not sent,
+/// the engine confirmed all it matched and named every channel asked for,
+/// [`LedgerRecovery::confirmed`]), `쓸 수 없음(이유)` for a refusal or a request not sent,
 /// `알 수 없음` for a lost answer.
 pub fn recovery_state(lang: UiLanguage, recovery: &LedgerRecovery) -> (String, Severity) {
     let labels = lang.labels();
@@ -117,7 +155,7 @@ pub fn recovery_state(lang: UiLanguage, recovery: &LedgerRecovery) -> (String, S
             ),
             Severity::Warning,
         ),
-        RecoveryAnswer::Answered(report) if report.all_confirmed => (
+        RecoveryAnswer::Answered(_) if recovery.confirmed() => (
             W::SafeConfirmed.label_with(labels).to_owned(),
             Severity::Success,
         ),
@@ -145,9 +183,27 @@ pub fn recovery_state(lang: UiLanguage, recovery: &LedgerRecovery) -> (String, S
     )
 }
 
-/// The channels' lines of a recovery: the engine's per channel, bus and fault when it answered;
-/// each channel asked for as `알 수 없음` when the answer was lost; none when the request was
-/// refused or not sent (nothing was done, and the ledger's rows still say what is left).
+/// One channel asked for that the engine's answer does not name: `알 수 없음` with
+/// `쓸 수 없음(…)`, no safety action is known to have reached it.
+fn unanswered(lang: UiLanguage, asked: &LedgerChannel) -> (String, String, Severity) {
+    let why = hbs_schema::language::unavailable(
+        crate::model_language(lang),
+        lang.label(
+            "the engine's answer has no result for this channel",
+            "엔진의 답에 이 채널의 결과 없음",
+        ),
+    );
+    (
+        W::Unknown.label_with(lang.labels()).to_owned(),
+        format!("{} · {why}", channel_names(lang, names(asked))),
+        Severity::Warning,
+    )
+}
+
+/// The channels' lines of a recovery: the engine's per channel, then each channel asked for
+/// that the answer does not name, then its buses and faults, when it answered; each channel
+/// asked for as `알 수 없음` when the answer was lost; none when the request was refused or not
+/// sent (nothing was done, and the ledger's rows still say what is left).
 pub fn recovery_lines(
     lang: UiLanguage,
     recovery: &LedgerRecovery,
@@ -157,6 +213,7 @@ pub fn recovery_lines(
             .channels
             .iter()
             .map(|channel| channel_result(lang, channel))
+            .chain(recovery.unanswered().map(|asked| unanswered(lang, asked)))
             .chain(report.buses.iter().map(|bus| bus_result(lang, bus)))
             .chain(report.faults.iter().map(|fault| {
                 (
@@ -175,14 +232,7 @@ pub fn recovery_lines(
             .map(|c| {
                 (
                     W::Unknown.label_with(lang.labels()).to_owned(),
-                    format!(
-                        "{} · {}",
-                        channel_names(
-                            lang,
-                            [&c.bench, &c.device, &c.endpoint, &c.channel, &c.role]
-                        ),
-                        lost(lang, error)
-                    ),
+                    format!("{} · {}", channel_names(lang, names(c)), lost(lang, error)),
                     Severity::Warning,
                 )
             })

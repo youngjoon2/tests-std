@@ -133,7 +133,8 @@ fn make_safe_that_cannot_be_sent_says_why_and_what_to_do(cx: &mut TestAppContext
 }
 
 /// FR-GAP-12: the channels an earlier session left with an energize intent are named at start,
-/// with what to do, without opening the bench panel.
+/// with what to do, without opening the bench panel: [안전 상태로] without a connection, or a
+/// direct check (FX-SAFE R1).
 #[gpui::test]
 fn channels_left_energized_by_an_earlier_session_are_named_at_start(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("fx-ui2-left-energized");
@@ -148,7 +149,7 @@ fn channels_left_energized_by_an_earlier_session_are_named_at_start(cx: &mut Tes
     h.settle();
     assert!(
         notices(&h).iter().any(|n| n
-            == "May still be energized · Bench example_bench · Device supply · Endpoint output · Channel 1 · Role main · Connect the bench and make it safe, or check the devices directly"),
+            == "May still be energized · Bench example_bench · Device supply · Endpoint output · Channel 1 · Role main · Make safe sends their saved safety plan without connecting the bench, or check the devices directly"),
         "{:?}",
         notices(&h)
     );

@@ -79,13 +79,13 @@ enum LedgerRead {
     /// The engine answered a recovery: what is left.
     Answer,
 }
-/// FX-SAFE (FR judgment 96, FR-GAP-12): this PC's energization ledger as the assembly last read
-/// it, the prompt that named it, and the bench files waiting to be made safe without a
-/// connection. The ledger is read again after every answer; nothing here counts a channel off.
+/// FX-SAFE (FR judgment 96, FR-GAP-12): the prompt that named this PC's energization ledger,
+/// and the bench files waiting to be made safe without a connection. What the ledger holds is
+/// the station's last read (`BenchSnapshot::ledger`, the assembly's or the bench panel's), so
+/// the panel's rows, the availability and the channels asked for are one read (fix F2). The
+/// ledger is read again after every answer; nothing here counts a channel off.
 #[derive(Default)]
 struct LeftEnergized {
-    /// The channels of the last successful read; `None` before one or after a failed one.
-    channels: Option<Arc<[hbs_workspace::ChannelKey]>>,
     /// The project folder the ledger was last read for.
     folder: Option<Arc<Path>>,
     /// The channels and folder the last prompt named: the same are not asked again.
@@ -100,12 +100,12 @@ struct LeftEnergized {
     opening: bool,
 }
 /// The ledger channels a prompt named, with the project folder it named their files in.
-type Prompted = (Arc<[hbs_workspace::ChannelKey]>, Option<Arc<Path>>);
+type Prompted = (Vec<hbs_station::LedgerChannel>, Option<Arc<Path>>);
 /// A bench file to make safe without a connection, with the ledger channels asked for.
 #[derive(Clone)]
 struct Waiting {
     bench: Arc<Path>,
-    channels: Vec<hbs_workspace::ChannelKey>,
+    channels: Vec<hbs_station::LedgerChannel>,
 }
 impl Assembly {
     pub fn bench_panel(&self) -> Option<Entity<BenchPanel>> {
@@ -235,24 +235,31 @@ impl Assembly {
     }
     /// The energization ledger's channels left by an earlier session: at start they are named
     /// in a notice, with what to do: the bench panel lists them too, but only once it is opened
-    /// (FR-GAP-12). A ledger that cannot be read says so. Every read tells the station how many
-    /// channels it held; a read at start or for an opened project names them in the prompt with
-    /// its action, a read after an answer does not ask again (FX-SAFE).
+    /// (FR-GAP-12). A ledger that cannot be read says so. Every read is given to the station
+    /// (`Station::note_ledger`), the one read the panel's rows and "안전 상태로" without a
+    /// connection go by; a read at start or for an opened project names its channels in the
+    /// prompt with its action, a read after an answer does not ask again (FX-SAFE).
     fn read_left_energized(&self, why: LedgerRead, cx: &mut Context<Self>) {
         let root = match &self.models.machine_root {
             Some(Ok(root)) => root.clone(),
-            _ => return,
+            Some(Err(error)) => {
+                let reading = hbs_view_bench::ledger::reading(&Err(error.clone()));
+                self.models
+                    .station
+                    .update(cx, |s, cx| s.note_ledger(reading, cx));
+                return;
+            }
+            None => return,
         };
         let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
-                let count = result.as_ref().ok().map(Vec::len);
-                this.bench.left.channels = result.as_ref().ok().map(|c| Arc::from(c.as_slice()));
+                let reading = hbs_view_bench::ledger::reading(&result);
                 this.models
                     .station
-                    .update(cx, |s, cx| s.note_left_energized(count, cx));
-                this.say_left_energized(result, why == LedgerRead::Start, cx);
+                    .update(cx, |s, cx| s.note_ledger(reading.clone(), cx));
+                this.say_left_energized(reading, why == LedgerRead::Start, cx);
                 if why != LedgerRead::Answer {
                     this.offer_left_energized(cx);
                 }
@@ -260,52 +267,49 @@ impl Assembly {
         })
         .detach();
     }
+    /// The start notice of the ledger's channels, with the way without a connection (the
+    /// prompt's and the status bar's [안전 상태로]) and the direct check (FX-SAFE R1); a read
+    /// that failed is said whenever it happens.
     fn say_left_energized(
         &mut self,
-        result: Result<Vec<hbs_workspace::ChannelKey>, hbs_workspace::StoreError>,
+        reading: hbs_station::LedgerReading,
         start: bool,
         cx: &mut Context<Self>,
     ) {
-        match result {
-            Ok(_) if !start => {}
-            Ok(channels) if channels.is_empty() => {}
-            Ok(channels) => self.translated_notice(
+        match reading {
+            hbs_station::LedgerReading::Read(_) if !start => {}
+            hbs_station::LedgerReading::Read(channels) if channels.is_empty() => {}
+            hbs_station::LedgerReading::Read(channels) => self.translated_notice(
                     NoticeLevel::Warning,
-                    |lang| {
+                    move |lang| {
                         let word = hbs_schema::language::StatusWord::MayStillBeEnergized
                             .label_with(lang.labels());
                         let names = channels
                             .iter()
-                            .map(|key| {
-                                hbs_ui::ui_format!(
+                            .map(|channel| {
+                                hbs_view_bench::ledger::channel_names(
                                     lang,
-                                    "Bench {} · Device {} · Endpoint {} · Channel {} · Role {}",
-                                    "벤치 {} · 장비 {} · 끝점 {} · 채널 {} · 역할 {}",
-                                    key.bench.as_str(),
-                                    key.device.as_str(),
-                                    key.endpoint.as_str(),
-                                    key.channel,
-                                    key.role.as_str()
+                                    hbs_view_bench::ledger::names(channel),
                                 )
                             })
                             .collect::<Vec<_>>()
                             .join("; ");
                         hbs_ui::ui_format!(
                             lang,
-                            "{word} · {names} · Connect the bench and make it safe, or check the devices directly",
-                            "{word} · {names} · 벤치를 연결해 안전 상태로 보내거나 장비를 직접 확인하세요"
+                            "{word} · {names} · Make safe sends their saved safety plan without connecting the bench, or check the devices directly",
+                            "{word} · {names} · [안전 상태로]로 벤치를 연결하지 않고 저장된 안전 계획을 보내거나 장비를 직접 확인하세요"
                         )
                     },
                     cx,
                 ),
-            Err(error) => self.translated_notice(
+            hbs_station::LedgerReading::Failed(read) => self.translated_notice(
                 NoticeLevel::Warning,
-                |lang| {
-                    let error = error.message_in(crate::text::model_language(lang));
+                move |lang| {
+                    let why = lang.select(&read.english, &read.korean);
                     hbs_ui::ui_format!(
                         lang,
-                        "Energization ledger · Unavailable ({error})",
-                        "통전 기록부 · 쓸 수 없음({error})"
+                        "Energization ledger · Unavailable ({why})",
+                        "통전 기록부 · 쓸 수 없음({why})"
                     )
                 },
                 cx,
@@ -1156,10 +1160,15 @@ impl Assembly {
     /// yet), not twice for the same channels and folder, not over another prompt: then the
     /// same words go to the notices.
     fn offer_left_energized(&mut self, cx: &mut Context<Self>) {
-        let Some(channels) = self.bench.left.channels.clone().filter(|c| !c.is_empty()) else {
-            return;
-        };
-        if self.bench.left.prompting || self.main_window.is_none() {
+        let channels = self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .ledger_channels()
+            .to_vec();
+        if channels.is_empty() || self.bench.left.prompting || self.main_window.is_none() {
             return;
         }
         let state = self.models.project.read(cx).state();
@@ -1177,7 +1186,7 @@ impl Assembly {
             channels
                 .iter()
                 .map(|key| {
-                    let file = match bench_file(&state, key.bench.as_str()) {
+                    let file = match bench_file(&state, &key.bench) {
                         Ok(path) => hbs_ui::ui_format!(
                             lang,
                             "Bench file {}",
@@ -1197,7 +1206,10 @@ impl Assembly {
                         "{} · {} · {file}",
                         hbs_schema::language::StatusWord::MayStillBeEnergized
                             .label_with(lang.labels()),
-                        hbs_view_bench::ledger::channel_names(lang, names(key))
+                        hbs_view_bench::ledger::channel_names(
+                            lang,
+                            hbs_view_bench::ledger::names(key)
+                        )
                     )
                 })
                 .collect::<Vec<_>>()
@@ -1253,22 +1265,18 @@ impl Assembly {
     }
 
     /// Makes the ledger's channels safe without a connection: those of `bench` (a ledger row's
-    /// bench name), or of every bench. Each bench name's file is looked up in the open project;
-    /// one that cannot be found is said and not sent. The rest wait for the engine one by one.
+    /// bench name), or of every bench, as the station's last ledger read holds them (the read
+    /// the panel's rows show). When they cannot go, the notice gives the present reason. Each
+    /// bench name's file is looked up in the open project; one that cannot be found is said and
+    /// not sent. The rest wait for the engine one by one; one that cannot go at once says that
+    /// it waits (fix F4).
     fn make_ledger_safe(&mut self, bench: Option<&str>, cx: &mut Context<Self>) {
         let snap = self.models.station.read(cx).snapshot();
-        if !snap.bench.recovery_available() {
+        if let Some(reason) = snap.bench.recovery_unavailable(bench) {
             self.translated_notice(
                 NoticeLevel::Warning,
                 move |lang| {
-                    let labels = crate::text::model_language(lang).labels();
-                    let reason = if snap.bench.connection.is_some() {
-                        lang.label("A bench is connected", "벤치가 연결되어 있음")
-                    } else {
-                        snap.bench
-                            .safety_request_unavailable_in(labels)
-                            .unwrap_or(lang.label("Disconnected", "연결 안 됨"))
-                    };
+                    let reason = lang.select(&reason.english, &reason.korean);
                     hbs_ui::ui_format!(
                         lang,
                         "Make safe without a connection · Unavailable ({reason})",
@@ -1279,12 +1287,9 @@ impl Assembly {
             );
             return;
         }
-        let Some(channels) = self.bench.left.channels.clone() else {
-            return;
-        };
         let state = self.models.project.read(cx).state();
-        let mut benches: Vec<(&str, Vec<hbs_workspace::ChannelKey>)> = Vec::new();
-        for key in channels.iter() {
+        let mut benches: Vec<(&str, Vec<hbs_station::LedgerChannel>)> = Vec::new();
+        for key in snap.bench.ledger_channels() {
             let name = key.bench.as_str();
             if bench.is_some_and(|wanted| wanted != name) {
                 continue;
@@ -1294,22 +1299,23 @@ impl Assembly {
                 None => benches.push((name, vec![key.clone()])),
             }
         }
+        let mut pressed = Vec::new();
         for (name, keys) in benches {
             match bench_file(&state, name) {
                 Ok(path) => {
-                    let waiting = self.bench.left.queue.iter().any(|w| w.bench == path)
-                        || self
-                            .bench
-                            .left
-                            .sent
-                            .as_ref()
-                            .is_some_and(|(_, w)| w.bench == path);
-                    if !waiting {
+                    let sent = self
+                        .bench
+                        .left
+                        .sent
+                        .as_ref()
+                        .is_some_and(|(_, w)| w.bench == path);
+                    if !sent && !self.bench.left.queue.iter().any(|w| w.bench == path) {
                         self.bench.left.queue.push_back(Waiting {
-                            bench: path,
+                            bench: path.clone(),
                             channels: keys,
                         });
                     }
+                    pressed.push(path);
                 }
                 Err(why) => self.translated_notice(
                     NoticeLevel::Warning,
@@ -1326,6 +1332,43 @@ impl Assembly {
             }
         }
         self.pump_recovery(cx);
+        // A press that did not go at once is not silent: it waits for the engine session or
+        // for the answer of the bench request before it (fix F4).
+        let ready = self.models.station.read(cx).snapshot().session == SessionState::Ready;
+        for path in pressed {
+            if !self.bench.left.queue.iter().any(|w| w.bench == path) {
+                continue;
+            }
+            self.translated_notice(
+                NoticeLevel::Warning,
+                move |lang| {
+                    let labels = lang.labels();
+                    let words = format!(
+                        "{} · {}",
+                        hbs_schema::language::StatusWord::Requested.label_with(labels),
+                        hbs_schema::language::StatusWord::AwaitingEngineResponse.label_with(labels)
+                    );
+                    let why = if ready {
+                        lang.label(
+                            "sent after the answer of the bench request before it",
+                            "앞선 벤치 요청의 답 뒤에 보냄",
+                        )
+                    } else {
+                        lang.label(
+                            "sent once the engine session is ready",
+                            "엔진 세션이 준비되면 보냄",
+                        )
+                    };
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Make safe without a connection · Bench file {} · {words} · {why}",
+                        "연결 없이 안전 상태로 · 벤치 파일 {} · {words} · {why}",
+                        path.display()
+                    )
+                },
+                cx,
+            );
+        }
     }
 
     /// Sends the next waiting recovery when an engine session is ready and no bench request
@@ -1395,17 +1438,7 @@ impl Assembly {
         };
         let request = hbs_station::RecoveryRequest {
             bench: Arc::from(path),
-            asked: waiting
-                .channels
-                .iter()
-                .map(|key| hbs_station::LedgerChannel {
-                    bench: key.bench.as_str().into(),
-                    device: key.device.as_str().into(),
-                    endpoint: key.endpoint.as_str().into(),
-                    channel: key.channel.clone(),
-                    role: key.role.as_str().into(),
-                })
-                .collect(),
+            asked: Arc::from(waiting.channels.as_slice()),
         };
         match self.models.station.update(cx, |s, cx| {
             s.request_bench(BenchRequest::Recover(request), cx)
@@ -1441,11 +1474,10 @@ impl Assembly {
         };
         if answered && let Some(recovery) = snap.bench.recovery.clone() {
             self.bench.left.sent = None;
-            let level = match &recovery.answer {
-                hbs_station::RecoveryAnswer::Answered(report) if report.all_confirmed => {
-                    NoticeLevel::Warning
-                }
-                _ => NoticeLevel::Error,
+            let level = if recovery.confirmed() {
+                NoticeLevel::Warning
+            } else {
+                NoticeLevel::Error
             };
             self.translated_notice(
                 level,
@@ -1468,17 +1500,6 @@ impl Assembly {
         }
         self.pump_recovery(cx);
     }
-}
-
-/// The five names of a ledger channel, in the ledger's order.
-fn names(key: &hbs_workspace::ChannelKey) -> [&str; 5] {
-    [
-        key.bench.as_str(),
-        key.device.as_str(),
-        key.endpoint.as_str(),
-        &key.channel,
-        key.role.as_str(),
-    ]
 }
 
 /// The bench file of bench `name` in the open project: the one file `<name>.bench.toml`
