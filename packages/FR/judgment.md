@@ -198,3 +198,6 @@
 | 문서 꾸러미에 더함 | 2 | FX-UI2b 요청 2·3: ux 3절의 "라벨의 아이콘" 표에 실행 쪽 상태의 아이콘을 적는다(`packages/FX-UI2b/report.md`의 "고른 아이콘"). `hbstudio.md`에 `LoopRounds`와 첨부 후보의 가린 필드를 적는다. 설명서의 해당 흐름을 고친다 |
 
 판정: FX-UI2b 요청 5의 동작은 그대로 둔다. 분석이 바뀐 뒤의 검토 확인은 「Review inputs changed」로 거절하고 다시 하게 한다. 설계대로다(낡은 근거로 수락하지 않는다).
+| FX-CLI3(FX-STOP 뒤) | 2 | FX-CLI2 요청 1: `hbs help`에 `permit`을 더한다(`main.rs`의 `help()`, 명령 목록 글 둘, `tests/fx_cli`의 도움말 시험, `tests/binary`, `hbs_cli.md`). FX-CLI2 요청 2: `engine_control.rs`의 `protocol_message` 두 언어(필요하면 `NotStarted`에 두 언어 멤버, 묶음 C의 더하기). FX-MRG 요청 2: 사전 점검과 `hbs check`가 모델의 쌍둥이 이름을 대어 본다. `tests/fx_cli`의 시뮬레이터 거부 시험의 입력도 함께 바꾼다 |
+
+판정: FX-CLI2 요청 3(허가 만료의 상태 낱말 축)은 하지 않는다. 사실의 글(「만료 시각 지남」, 「만료 시각 전」)로 둔다. 고정 어휘를 늘리지 않는다. FX-CLI2 요청 4(FR-GAP-7의 콘솔 몫)는 FX-STOP의 지시에 이미 있다.
