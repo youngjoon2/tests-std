@@ -49,6 +49,7 @@ FX-ENG4가 비정상 끝마다 남은 선택 테스트를 `not_run`으로 남기
 - 같은 때 FX-GEN2가 `hbs_cli`의 적재와 선택, `hbs_record`의 머리를 고칠 수 있다.
 - 이 꾸러미는 엔진의 끝 경로, 기록 줄과 접기, 전송, `hbs_cli/src/output.rs`·`text.rs`의 끝 낱말만 고친다.
 - 화면 표시는 FX-UI2e가 한다. 기록 API는 넓히기만 한다.
+- 새 명령줄 시험은 `crates/hbs_cli/tests/fx_end/`에 두고, `mod fx_end;` 줄을 `tests/hbs_cli.rs`의 `mod fx_eng4;` 줄 바로 뒤에 둔다.
 
 ## 수용 기준
 
