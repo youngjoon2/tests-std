@@ -101,6 +101,17 @@ fn panel(h: &AppHarness) -> Entity<ProblemsView> {
         .unwrap_or_else(|| panic!("the problems panel is made"))
 }
 
+/// Scrolls the project section's tree to its row `id` and draws. The section's head has the
+/// line of the files a declaration leaves out since FX-UI3, so a low panel shows a row fewer.
+fn reveal(h: &mut AppHarness, id: &str) {
+    let tree = h.cx.read(|cx| panel(h).read(cx).project_tree());
+    h.main_window().update(|_, cx| {
+        let selected = tree.update(cx, |t, cx| t.select(id, cx));
+        assert_eq!(selected, Ok(()), "{id}");
+    });
+    h.main_window().draw();
+}
+
 fn project(h: &mut AppHarness) -> ProjectFrame {
     let view = panel(h);
     h.cx.read(|cx| view.read(cx).frame(cx).project)
@@ -150,7 +161,15 @@ fn the_palette_checks_every_file_as_hbs_check_and_a_saved_profile_makes_it_stale
     let nova_a = choose(&mut h, &scratch, "nova_a");
     check_project(&mut h);
     let shown = project(&mut h);
-    assert_eq!(shown.header.as_ref(), "프로젝트 · 파일 18개");
+    // The three procedure files nova_base, nova_b and orion declare are left out (FX-UI3), and
+    // the head of the section says so.
+    assert_eq!(shown.header.as_ref(), "프로젝트 · 파일 15개");
+    assert_eq!(
+        shown.left_out.as_deref(),
+        Some(
+            "따로 검사하지 않은 파일 3개 · DUT 프로필의 절차 파일 3개 · 그것을 쓰는 테스트 파일의 검사가 읽음"
+        )
+    );
     assert_eq!(shown.freshness, Some(Freshness::Current));
     assert!(
         shown
@@ -175,7 +194,9 @@ fn the_palette_checks_every_file_as_hbs_check_and_a_saved_profile_makes_it_stale
             assert_eq!(counted, [("role-undeclared", 1), ("unresolved", 11)]);
         }
     }
-    let painted: Vec<String> = shown
+    // The bench layer row of the first file, scrolled to.
+    reveal(&mut h, "project:0:layer:2");
+    let painted: Vec<String> = project(&mut h)
         .painted
         .iter()
         .filter_map(|r| r.label.as_deref().map(str::to_owned))
@@ -188,7 +209,7 @@ fn the_palette_checks_every_file_as_hbs_check_and_a_saved_profile_makes_it_stale
     );
     let mut main = h.main_window();
     main.draw();
-    assert_painted(&mut main, &["프로젝트 · 파일 18개", "프로젝트 검사"], &[]);
+    assert_painted(&mut main, &["프로젝트 · 파일 15개", "프로젝트 검사"], &[]);
     drop(main);
     // The profile file saved.
     let profile = editor::open(
@@ -225,7 +246,7 @@ fn the_palette_checks_every_file_as_hbs_check_and_a_saved_profile_makes_it_stale
     let stale = project(&mut h);
     assert_eq!(stale.freshness, Some(Freshness::Stale));
     assert_eq!(stale.generations, shown.generations, "the report is kept");
-    assert_eq!(stale.files.map(|f| f.len()), Some(18));
+    assert_eq!(stale.files.map(|f| f.len()), Some(15));
     assert!(
         stale
             .painted
@@ -327,10 +348,12 @@ fn a_finding_opens_its_unopened_file_at_its_line(cx: &mut TestAppContext) {
     main.draw();
     assert_painted(
         &mut main,
-        &["Project · 18 files", "Check project"],
-        &["프로젝트 · 파일 18개", "프로젝트 검사"],
+        &["Project · 15 files", "Check project"],
+        &["프로젝트 · 파일 15개", "프로젝트 검사"],
     );
     drop(main);
+    // The bench layer row of the file, scrolled to.
+    reveal(&mut h, &format!("project:{at}:layer:2"));
     let english = project(&mut h);
     assert!(
         english

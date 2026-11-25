@@ -1,8 +1,8 @@
 use crate::{
     OPEN_DOCUMENTS,
     project_labels::{
-        CHECK_PROJECT, PROJECT_NO_TEST_FILES, project_generations_in, project_header_in,
-        project_refusal_text_in,
+        CHECK_PROJECT, PROJECT_NO_TEST_FILES, left_out_text_in, project_generations_in,
+        project_header_in, project_refusal_text_in,
     },
     project_rows::ProjectRows,
     rows::{Input, Rows},
@@ -146,6 +146,10 @@ pub struct ProjectFrame {
     pub header: SharedString,
     /// The input generations the report was made with; `None` without a report.
     pub generations: Option<SharedString>,
+    /// The files the report left out because a declaration says they are no test files of their
+    /// own, with how many of each and why (FX-UI3, `left_out_text_in`); `None` when it left none
+    /// out, and without a report.
+    pub left_out: Option<SharedString>,
     /// The report's freshness, shown as its word beside the header.
     pub freshness: Option<Freshness>,
     pub phase: ProjectCheckPhase,
@@ -335,6 +339,7 @@ pub fn create_problems(
                 project: ProjectFrame {
                     header: project_header_in(lang, None).into(),
                     generations: None,
+                    left_out: None,
                     freshness: None,
                     phase: ProjectCheckPhase::Idle,
                     message: None,
@@ -419,6 +424,9 @@ impl ProblemsView {
         ProjectFrame {
             header: project_header_in(self.lang, report.map(|r| r.files.len())).into(),
             generations: report.map(|r| project_generations_in(self.lang, &r.key).into()),
+            left_out: report
+                .and_then(|r| left_out_text_in(self.lang, &r.left_out))
+                .map(Into::into),
             freshness: snapshot.freshness,
             phase: snapshot.phase.clone(),
             message_icon: message.as_ref().map(|(kind, _)| message_style(*kind).0),
@@ -937,6 +945,12 @@ impl Render for ProblemsView {
                 .flex_col()
                 .children(
                     report.map(|r| hbs_ui::painted_text(project_generations_in(lang, &r.key))),
+                )
+                // What the check left out by declaration, and why (FX-UI3).
+                .children(
+                    report
+                        .and_then(|r| left_out_text_in(lang, &r.left_out))
+                        .map(hbs_ui::painted_text),
                 )
                 .children(
                     self.project_message()

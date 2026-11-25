@@ -1,6 +1,7 @@
 //! What a finished run's record says beside its status (judgment D-1, FX-STOP's request 3): the
-//! tests a person's stop cut with the stop as their reason, the selected tests it left unrun,
-//! each stop the engine accepted and where, and the record's node errors. The same facts as the
+//! tests an end cut with that end as their reason, the selected tests it left unrun, each stop
+//! the engine accepted and each end without a line of its own (FX-END, FX-UI3) and where, and
+//! the record's node errors. The same facts as the
 //! results view and `hbs run`'s result lines, in the panel's language; the whole lists are in the
 //! results.
 use gpui::SharedString;
@@ -14,7 +15,8 @@ use std::sync::Arc;
 pub const END_FACTS_MAX: usize = 8;
 
 /// The facts of `outcome`'s record in `lang`, in the order of `hbs run`'s result lines: cut
-/// tests, unrun tests, node errors, stops. Nothing when the run has no record.
+/// tests, unrun tests, node errors, stops, the ends without a line of their own. Nothing when the
+/// run has no record.
 pub(crate) fn lines(lang: hbs_ui::UiLanguage, outcome: &RunOutcome) -> Arc<[(SharedString, Icon)]> {
     let Ok(record) = &outcome.results else {
         return Arc::from([]);
@@ -22,13 +24,12 @@ pub(crate) fn lines(lang: hbs_ui::UiLanguage, outcome: &RunOutcome) -> Arc<[(Sha
     let model = crate::model_language(lang);
     let result = record.result();
     let mut out = Vec::new();
+    // A test an end cut, with that end as its reason: a person's stop by its kind, an end
+    // without a line of its own by its word (`중단(안전 상태로)`; FX-END, FX-UI3).
     let cut = result.tests.iter().filter_map(|test| {
-        let kind = test
-            .stopped
-            .filter(|_| test.verdict == hbs_schema::Verdict::Aborted)?;
         Some(format!(
             "{} · {}",
-            hbs_runs::aborted_by_stop_in(model, kind),
+            hbs_runs::aborted_by_end_in(model, test)?,
             test.title
         ))
     });
@@ -57,16 +58,45 @@ pub(crate) fn lines(lang: hbs_ui::UiLanguage, outcome: &RunOutcome) -> Arc<[(Sha
     bounded(lang, &mut out, errors, Icon::Error);
     // A run has at most a first and a second stop: each is shown.
     for stop in &result.stops {
-        let at = stop.step.as_ref().map_or_else(
-            || lang.label("No position", "위치 없음").to_owned(),
-            |step| place(lang, record, step),
-        );
         out.push((
-            format!("{} · {at}", hbs_runs::stop_text_in(model, stop.kind)).into(),
+            end_row(
+                lang,
+                record,
+                hbs_runs::stop_text_in(model, stop.kind),
+                stop.step.as_ref(),
+            ),
+            Icon::Warning,
+        ));
+    }
+    // Each end without a line of its own (the `run_end` lines of record version 3), the first
+    // and any that came after it, as a stop is shown (FX-END, FX-UI3; `hbs_cli.md` 7.7 line 2e).
+    for end in &result.ends {
+        out.push((
+            end_row(
+                lang,
+                record,
+                &hbs_runs::not_run_text_in(model, end.reason),
+                end.step.as_ref(),
+            ),
             Icon::Warning,
         ));
     }
     out.into()
+}
+
+/// The row of an end the record names: its word and where it found the run, `정지 · two.hbt ·
+/// 줄 12`, or `위치 없음` when no test or file scope stood.
+fn end_row(
+    lang: hbs_ui::UiLanguage,
+    record: &RunResults,
+    word: &str,
+    step: Option<&StepRef>,
+) -> SharedString {
+    let at = step.map_or_else(
+        || lang.label("No position", "위치 없음").to_owned(),
+        |step| place(lang, record, step),
+    );
+    format!("{word} · {at}").into()
 }
 
 /// The verdicts of a finished run's tests counted, the line under its status (FX-RES, judgment

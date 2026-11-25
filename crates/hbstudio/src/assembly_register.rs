@@ -444,10 +444,13 @@ pub(super) fn registry(
             view
         },
     ))?;
-    // The conversation and the review are panels of the auxiliary region (design 16, 6.2;
-    // `ux.md` 1): the command panel keeps the right region beside them (FR-UXB-24). Earlier
-    // builds registered them in the right region; a saved layout that still shows one there
-    // opens it there (`Panel::formerly_in`, judgment 96 wave 3: no hidden move).
+    // The conversation is a panel of the auxiliary region (design 16, 6.2; `ux.md` 1): the
+    // command panel keeps the right region beside it (FR-UXB-24). The review is a tab of the
+    // center, so the two are seen together (FX-UI3, FR judgment 96 on the FX-AI request 1: as Zed
+    // shows an agent's changes in the editor area). Earlier builds registered both in the right
+    // region, and the review then in the auxiliary region; a saved layout that still shows one
+    // in a former place opens it there (`Panel::formerly_in`, judgment 96 wave 3: no hidden
+    // move).
     let panel = parts.clone();
     let assist = models.assist.clone();
     registry.add_panel(
@@ -473,7 +476,7 @@ pub(super) fn registry(
             super::assist::REVIEW,
             "Review",
             "검토",
-            Region::Auxiliary,
+            Region::Center,
             move |w, cx| {
                 let style = panel.appearance(w, cx);
                 let view = cx.new(|cx| hbs_view_review::ReviewPanel::new(assist, style, cx));
@@ -481,7 +484,8 @@ pub(super) fn registry(
                 view
             },
         )
-        .formerly_in(Region::Right),
+        .formerly_in(Region::Right)
+        .formerly_in(Region::Auxiliary),
     )?;
     let results_services = hbs_view_results::ResultsServices::new(
         models.runs.clone(),
@@ -705,6 +709,70 @@ fn wave2_availability(
     Some(answer)
 }
 
+/// The id of FX-PRJ's command `문제: 프로젝트 검사` (`commands_prj.rs`). That table is a private
+/// module of `assembly_commands.rs`, which this file cannot name; `hbstudio`'s test
+/// `fx_ui3::palette::the_project_check_is_off_with_its_reason_until_a_check_would_start` holds
+/// the palette's row of that title to this check.
+const CHECK_PROJECT: &str = "hbstudio.problems.check_project";
+
+/// Whether a command of the breakpoint list (FX-BRK) or the project check (FX-PRJ) can run now,
+/// and why not; `None` for another id (FX-UI3; FR judgment 96 on the FX-GEN-W2 request 1 and the
+/// FX-PRJ request 1, `ux.md` 2.1.2: a command that cannot run is listed off with its reason, not
+/// run to say so). The reasons are the ones the list's buttons and the problems panel's line
+/// give (`BreakpointList::reason`, `ProjectCheck::refusal`).
+fn list_availability(
+    id: &str,
+    models: &Models,
+    fixed: &Fixed,
+    parts: &WindowParts,
+    cx: &App,
+) -> Option<Availability> {
+    use super::commands::brk;
+    use hbs_workspace::ProjectCheckRefusal as R;
+    let phrase = |words: hbs_ui::UiPhrase| {
+        Availability::Unavailable(
+            OneLine::bilingual(words.english, words.korean)
+                .unwrap_or_else(|| fixed.pending.clone()),
+        )
+    };
+    if id == CHECK_PROJECT {
+        // The problems panel and its check follow the analysis; without it there is none.
+        let Some(analysis) = models.analysis() else {
+            return Some(Availability::Unavailable(fixed.no_packs.clone()));
+        };
+        let check = analysis.read(cx).project_check();
+        let refusal = check.read(cx).refusal(cx);
+        return Some(match refusal {
+            None => Availability::Available,
+            Some(R::NoFolder) => phrase(hbs_view_problems::PROJECT_NO_FOLDER),
+            Some(R::Scanning) => phrase(hbs_view_problems::PROJECT_SCANNING),
+            // The reason holds the system's text: in the window's language, on one line.
+            Some(refusal) => {
+                let words =
+                    hbs_view_problems::project_refusal_reason_in(parts.look().language, &refusal);
+                Availability::Unavailable(
+                    OneLine::new(crate::status::one_line(&words))
+                        .unwrap_or_else(|| fixed.unreadable.clone()),
+                )
+            }
+        });
+    }
+    if !brk::COMMANDS_BRK.iter().any(|(command, _)| *command == id) {
+        return None;
+    }
+    // The list is the run panel's, which follows the analysis (49.22).
+    let Some(panel) = parts.run.borrow().clone() else {
+        return Some(Availability::Unavailable(fixed.no_packs.clone()));
+    };
+    let Some(action) = brk::action_of(id) else {
+        // `중단점: 목록 보기` brings the panel forward: it can while there is one.
+        return Some(Availability::Available);
+    };
+    let list = panel.read(cx).breakpoints();
+    let reason = list.read(cx).reason(action, cx);
+    Some(reason.map_or(Availability::Available, phrase))
+}
+
 /// Why the bench panel's `action` cannot run in `bench`'s state, in both languages; `None`
 /// while it can (`BenchAction::enabled`). The palette's row names the reason the panel's
 /// disabled button stands for (FR-GAP-17).
@@ -813,6 +881,9 @@ fn availability(
     }
     if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
         return Availability::Available;
+    }
+    if let Some(available) = list_availability(id, models, fixed, parts, cx) {
+        return available;
     }
     if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {
         return available;

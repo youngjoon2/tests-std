@@ -82,13 +82,14 @@ impl ResultsView {
                 .child(self.action_button(
                     crate::RecordAction::PreviousFailure,
                     "record-previous-failure",
-                    lang.label("Previous failure", "이전 실패"),
+                    // Not the words of the reason `앞의 실패` / `Previous failure` (FX-UI3).
+                    lang.label("Previous failure row", "이전 실패"),
                     cx,
                 ))
                 .child(self.action_button(
                     crate::RecordAction::NextFailure,
                     "record-next-failure",
-                    lang.label("Next failure", "다음 실패"),
+                    lang.label("Next failure row", "다음 실패"),
                     cx,
                 ))
                 .child(self.action_button(

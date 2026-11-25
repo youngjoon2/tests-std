@@ -145,7 +145,10 @@ fn the_monitor_picks_role_and_verb_and_shows_the_effect_class_before_sending(
         "psu"
     );
 
-    // The verb: the registry's verbs of `supply@1`, each with its effect class.
+    // The verb: the registry's verbs of `supply@1`, each with its effect class. The std pack of
+    // the scratch product place is `제품 자리(미검증)`, no product pack the install list verified:
+    // the bench guard takes a verb that does not put power on as `energize`, said beside the
+    // declared class (FX-UI3, FR judgment 96 on the FX-MON request 2).
     click(&mut main, hbs_ui::text_selector("동사"));
     let focus = main.update(|_, cx| member.read(cx).focus_handle(cx));
     main.focus(&focus);
@@ -156,7 +159,10 @@ fn the_monitor_picks_role_and_verb_and_shows_the_effect_class_before_sending(
         rows[..2],
         [
             ("on".to_owned(), Some("효과 등급 · energize".to_owned())),
-            ("off".to_owned(), Some("효과 등급 · de_energize".to_owned())),
+            (
+                "off".to_owned(),
+                Some("효과 등급 · de_energize · 가드 energize".to_owned())
+            ),
         ]
     );
     main.key("down");
@@ -177,7 +183,11 @@ fn the_monitor_picks_role_and_verb_and_shows_the_effect_class_before_sending(
     assert_eq!(form.effect, Some(("효과 등급 · energize".into(), true)));
     let summary = form.summary.unwrap();
     assert!(summary.starts_with("psu · supply@1 · 읽기 "), "{summary}");
-    for verb in ["set (setpoint)", "on (energize)", "off (de_energize)"] {
+    for verb in [
+        "set (setpoint · 가드 energize)",
+        "on (energize)",
+        "off (de_energize · 가드 energize)",
+    ] {
         assert!(summary.contains(verb), "{summary}");
     }
     assert_eq!(form.unavailable, None);

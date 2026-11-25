@@ -18,6 +18,12 @@
 - **기록.** `frame(&App)`의 `scope`가 보이는 범위이고, 보이지 않는 범위의 `painted`는 비었다. `project: ProjectFrame`이 머리 글, 입력 세대의 글, 신선도, 단계, 상태 줄과 그 아이콘, 파일 기록(`ProjectFileRecord`: 경로, 읽은 글, 세 층 또는 읽지 못한 이유, 위치순 `ProjectProblemRecord`, 프로필, 신선도), 넘은 사실(`over: (limit, left)`), 지은 행 수, 그린 행이다.
 - **시험.** `tests/problems/fx_prj.rs`: 예제 프로젝트의 아홉 파일(열린 `suite.hbt`는 편집기의 글과 그 줄 5의 발견, 나머지는 디스크의 파일), 범위의 바뀜과 열린 문서 행의 분리, 문맥을 바꾼 뒤의 `낡음`과 남은 보고, Enter가 검사한 글로 낸 줄 요청과 거절의 답, 새 글의 두 언어.
 
+#### 1.1.1 뺀 파일의 줄, 거절의 이유 (꾸러미 FX-UI3, 판정 96의 FX-PRJ 요청 1·3)
+
+- **뺀 파일의 줄.** 보고가 선언으로 뺀 파일(`ProjectCheckReport::left_out`, `hbs_workspace.md` 27.32.1.1)이 있으면 프로젝트 범위의 머리, 입력 세대 줄 아래에 그 수와 까닭이 한 줄로 온다(`left_out_text_in`, `ProjectFrame::left_out`): `따로 검사하지 않은 파일 {n}개 · DUT 프로필의 절차 파일 {p}개 · 팩의 그룹 명령 파일 {g}개 · 그것을 쓰는 테스트 파일의 검사가 읽음` / `Files not checked on their own: {n} · procedure files of DUT profiles: {p} · group command files of packs: {g} · the checks of the test files that use them read them`. 수가 0인 까닭은 쓰지 않는다. 뺀 파일이 없으면 줄이 없다.
+- **거절의 이유.** `project_refusal_reason_in(lang, refusal)`은 `쓸 수 없음(…)`을 뺀 이유이고, 상태 줄의 `project_refusal_text_in`이 그것을 싼다. 상수 `PROJECT_NO_FOLDER`(`No folder open` / `열린 폴더 없음`), `PROJECT_SCANNING`(`The folder is being scanned` / `폴더를 훑는 중`)이 그 글이다. 조립의 팔레트가 `문제: 프로젝트 검사`를 같은 이유로 끈다(`hbstudio.md` 49.31.2).
+- **시험.** `tests/problems/fx_ui3.rs`(줄의 두 언어와 까닭마다의 수, 팔레트와 패널의 같은 이유). 조립을 지난 줄은 `hbstudio`의 `fx_prj::the_palette_checks_every_file_as_hbs_check_and_a_saved_profile_makes_it_stale`가 본다.
+
 ## 2. 기록과 위치로 가기
 
 `frame(&App)`는 마지막 그리기의 `ProblemsFrame`이다. 이 절의 범위는 `ProblemsScope::OpenDocuments`다(`Project`는 1.1). `files`가 있으면 각 `FileGroupRecord`에 문서 id와 전체 경로, 검사 순서의 세 층, 위치순 발견 행이 있다. 목록과 행은 불변 Arc 사본을 공유한다. `rows_built`는 화면이 실제로 만든 행 수다. 목록이 준비되지 않았거나 그리기 전이라 그 수를 모를 때는 선택 멤버로 남긴다. render는 정렬·파일 읽기·복호를 하지 않는다. 1 ms를 넘는 준비는 배경 실행기로 보내며 고정 높이 목록은 보이는 행만 짓는다.

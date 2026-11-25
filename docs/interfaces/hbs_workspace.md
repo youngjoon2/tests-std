@@ -1398,6 +1398,25 @@ impl Analysis { pub fn project_check(&self) -> Entity<ProjectCheck>; }   // 앱�
 6. **바뀐 것.** `Job::run`의 `.hbt` 갈래를 `script_beyond`로 떼어 분석과 이 검사가 함께 부른다(동작은 그대로다). `usable`은 크레이트 안에 열었다.
 7. **시험.** `tests/project_check/`: `fixtures/s8/multi_profile` 사본의 모든 `.hbt`(nova_a로, 열린 `listed.hbt`는 편집기의 글과 그 분석의 발견 그대로, 나머지는 디스크의 바이트로, `crates/hbs_cli/tests/fx_gen`이 적은 `hbs check` 종료 코드와 `selftest_listed`의 1·11행), 프로필 바꿈·프로필 파일 저장·열린 파일 편집·팩을 바꾼 레지스트리 다시 짓기 뒤의 `낡음`과 남은 보고, 상한 3의 `left`, 문서로 열 수 없는 파일 둘(`TooLarge`, `InvalidUtf8`), 연이은 두 요청의 보고 하나, 다른 폴더의 보고 버림, 거절 둘.
 
+#### 27.32.1.1 선언으로 뺀 파일, 시작 전에 묻는 거절 (꾸러미 FX-UI3, 판정 96의 FX-PRJ 요청 1·3)
+
+```rust
+#[non_exhaustive] pub enum NotOnItsOwn { ProcedureFile, PackGroupFile }          // + Copy, Hash
+pub struct LeftOut { pub path: Arc<Path>, pub why: NotOnItsOwn }
+pub struct ProjectCheckReport { /* 위의 일곱 */, pub left_out: Arc<[LeftOut]> }   // 필드 하나 더함
+impl ProjectCheck { pub fn refusal(&self, cx: &App) -> Option<ProjectCheckRefusal>; }
+impl RegistryReady { pub fn group_command_files(&self) -> &[PathBuf]; }
+```
+
+1. **선언으로 가른다(요청 3).** 2의 `FileKind::Test` 파일 가운데 선언이 테스트 파일이 아니라고 말하는 파일은 따로 검사하지 않는다. 이름에서 짓지 않는다(`*.proc.hbt` 같은 이름은 아무것도 말하지 않는다).
+   - **절차 파일.** 프로젝트 폴더 아래 훑기가 보인 DUT 프로필 파일마다, 그 파일이 스스로 적은 `procedures`(`hbs_bench::DutLayer::procedures`)가 가리키는 파일(`resolve_sibling`)이다. 사슬의 층은 같은 폴더의 파일이라 저마다 적는다. 복호는 레지스트리의 단위 표로 하고, 쓸 레지스트리가 없으면 제품 단위 표로 한다. 읽거나 복호하지 못한 프로필은 선언을 알 수 없어 아무것도 빼지 않는다(그 문서가 이유를 말한다).
+   - **팩의 그룹 명령 파일.** 레지스트리가 찾은 모든 팩(고르지 않은 팩도)의 매니페스트 `[[command]]`의 `file` 가운데 읽은 것이다: `RegistryReady::group_command_files`(`<자리>\<팩 폴더>\<파일>`, 로더의 차례. 손으로 지은 `RegistryReady::new`에는 없다). 쓸 레지스트리가 없으면 알 수 없어 빼지 않는다.
+   - 두 쪽 모두 정규 경로(`Documents`가 파일을 이름 짓는 규칙)로 견준다.
+   - 뺀 파일은 `left_out`에 훑기의 차례로 그 까닭과 함께 든다. 검사하지 않고 상한(`limit`, `left`)에 세지 않는다. 그것을 쓰는 테스트 파일의 검사가 그 파일을 읽는다(2: 절차 파일과 import의 닫힘).
+   - `import`로만 닿는 파일(예: `duts/family.hbt`, `commands/common.hbt`)은 선언이 없어 지금처럼 검사한다.
+2. **시작 전에 묻는 거절(요청 1).** `refusal()`은 `check`가 지금 거절할 이유다(1의 셋: 폴더 없음, 훑는 중, 뿌리를 읽지 못함). `check`도 같은 함수로 거절한다. 조립의 팔레트가 이것으로 명령을 이유와 함께 끈다(`hbstudio.md` 49.31.2).
+3. **시험.** `tests/project_check/fx_ui3.rs`: 팩 자리 폴더(`.hbstudio\packs`)를 연 프로젝트에서 `lab`의 그룹 명령 파일 셋이 빠지고 검사한 파일이 없음, 프로필이 다른 이름으로 선언한 `steps.hbt`는 빠지고 이름이 `.proc.hbt`인 선언 없는 파일은 검사함, 시작 전의 거절(폴더 없음, 훑는 중, 없음). 바꾼 `tests/project_check/mod.rs`의 `every_test_file_is_checked_as_hbs_check_checks_it`: nova_base·nova_b·orion이 선언한 절차 파일 셋이 `left_out`이다.
+
 ### 27.33 완성 (`Analysis::complete`)
 
 [계획 4.3의 23, OD-3, B-5]
@@ -1683,9 +1702,31 @@ impl Analysis { pub fn project_check(&self) -> Entity<ProjectCheck>; }   // 앱�
 4. **완성과 폼의 먼 층**(FX-GEN-W 요청 3, 판단 D-22). 완성은 벤치 층과 같은 입력을 `Assembly::with_input`으로 `CompletionInput`에 주고 먼 층은 `CompletionInput::layers`다(`hbs_plan.md` 8절). 그래서 `call` 뒤의 `dut.` 후보는 층마다의 절차 파일과 그 import의 그룹이다(가까운 층의 같은 이름이 이긴다). 폼(`hbs_plan::form`)은 분석이 쥔 입력과 그 `ProcedureLayers`를 받는다: 먼 층에만 있는 그룹을 부르는 `call dut.<이름>` 줄의 폼은 그 그룹의 칸이다. 구조 편집의 그룹 목록(`call dut.<이름>`)도 같은 규칙으로 층마다의 그룹과 그 import의 그룹을 이름마다 한 번 보인다.
 5. **넣기 검사**(`check_insertion`). 편집한 문서 둘레로 분석의 읽기(`BenchRead`, 레지스트리)에서 `assemble`을 다시 부르고 `build_assembled`로 검사한다. 그래서 문서가 아직 부르지 않던 팩 그룹을 부르는 줄을 넣어도 그 명령 파일이 입력에 든다(그 앞에는 분석한 입력의 팩 그룹 파일 그대로라 그 줄이 `unresolved`로 거절되었다). 편집이 `duts` 줄에 분석이 읽지 않은 이름을 더하면 그 이름은 「분석이 이 검사를 위해 이 프로필을 읽지 않았다」 / `the analysis did not read this profile for this check` 이유의 `Unreadable`이다(경고라 넣기를 막지 않는다. 없는 프로필로 짓지 않는다). 팩 그룹을 줄 수 없으면 거절 `둘 이상의 파일이 같은 팩 그룹을 선언함 · {id}` / `Multiple files declare the same pack group · {id}`다.
 6. **`개발 중` 팩의 코드 명령**(FX-DOC1 요청 6d). 구조 편집은 코드 명령을 사전 점검과 호스트(`packs::command::selected`)가 받는 상태(`Enabled`, `Development`, `Product`)에서 켠다. 그 밖의 상태는 지금처럼 그 상태 낱말로 끈다. 켠 행도 팩의 상태가 제품·허용이 아니면 그 낱말을 메모로 단다(`개발 중 · {팩}`).
-7. **프로필 문서의 사슬 풀이**(FX-GEN-W 요청 5, 27.32의 2를 넓힌다). DUT 프로필 문서의 레지스트리 층은 복호기의 지적 뒤에, 그 문서를 잎으로 하는 사슬의 풀이(`hbs_bench::resolve_profile`)가 낸 지적을 단다. 잎은 편집기의 그 문서이고, 그것이 `extends`로 이름 짓는 층부터는 그 옆의 저장된 바이트를 `read_profile_chain`의 규칙으로 읽어(`profile_beside`, 표의 사슬 읽기) 그 파일 이름의 이름으로 복호한다. 풀이의 지적(`features-dropped` 힌트, `sim-model-missing` 경고, 해석된 프로필의 검사)은 잎의 범위라 명령줄이 `--dut <그 파일>`의 사슬을 복호할 때(`decode_profile_chain`, `hbs_cli.md` 20.4 A4) 쓰는 그 줄에 선다. 사슬을 풀 수 없으면(먼 층을 읽거나 복호하지 못함, 잎의 이름이 다시 나옴, `PROFILE_CHAIN_MAX`를 넘음) 풀이의 지적은 없다: 그것은 풀이의 지적이 아니고, 읽지 못한 층은 그 층의 문서와 그 프로필로 검사한 테스트의 벤치 층(`DutProfileNotLoaded`와 그 원인)이 말한다. 읽은 먼 층의 파일은 그 문서의 `inputs`다(저장 안 된 편집이 있으면 `저장된 내용 기준`, 읽기 9).
+7. **프로필 문서의 사슬 풀이**(FX-GEN-W 요청 5, 27.32의 2를 넓힌다). DUT 프로필 문서의 레지스트리 층은 복호기의 지적 뒤에, 그 문서를 잎으로 하는 사슬의 풀이(`hbs_bench::resolve_profile`)가 낸 지적을 단다. 잎은 편집기의 그 문서이고, 그것이 `extends`로 이름 짓는 층부터는 그 옆의 저장된 바이트를 `read_profile_chain`의 규칙으로 읽어(`profile_beside`, 표의 사슬 읽기) 그 파일 이름의 이름으로 복호한다. 풀이의 지적(`features-dropped` 힌트, `sim-model-missing` 경고, 해석된 프로필의 검사)은 잎의 범위라 명령줄이 `--dut <그 파일>`의 사슬을 복호할 때(`decode_profile_chain`, `hbs_cli.md` 20.4 A4) 쓰는 그 줄에 선다. 사슬을 풀 수 없으면(먼 층을 읽거나 복호하지 못함, 사슬이 돎, `PROFILE_CHAIN_MAX`를 넘음) 풀이의 지적 대신 `profile-chain-unresolved` 하나가 잎의 `extends` 값에 원인과 함께 선다(꾸러미 FX-UI3, 27.40.2.1. 그 앞에는 아무 지적도 없었다). 읽은 먼 층의 파일은 그 문서의 `inputs`다(저장 안 된 편집이 있으면 `저장된 내용 기준`, 읽기 9).
 8. **정리하지 않은 것.** `RunInputFiles`의 `Option` 꼴과 `Listed::NotLoaded`의 한 글 꼴은 그대로다. `hbs_cli`의 시험(`tests/run_digests`)이 `procedure: None`을, `hbs_knowledge_mcp`(`calculate.rs`)가 글 하나의 `NotLoaded`를 짓는다. 둘 다 이 꾸러미의 범위 밖이다(보고의 요청).
 9. **시험.** `tests/derived/fx_gen_w2.rs`: 저장한 실행 입력의 파일과 다이제스트(손으로 적은 A12 차례, 명령줄 `fx_gen2`의 `procedures`가 기록 머리에 적는 절차 파일), 먼 층의 `dut.` 후보와 그 `call`의 폼, nova_c 문서의 `features-dropped`(4행), 읽지 못한 목록 프로필의 두 언어 이유, `개발 중` 팩의 코드 명령, 넣은 팩 그룹 `call`의 검사. `tests/derived/multi_profile.rs`의 실행 입력 시험은 실행 프로필의 절차 파일에 `family.hbt`를 더해 기대한다.
+
+#### 27.40.2.1 풀 수 없는 사슬의 지적 (꾸러미 FX-UI3, 판정 96의 FX-GEN-W2 요청 4)
+
+```rust
+pub const PROFILE_CHAIN_UNRESOLVED: DiagnosticKind = DiagnosticKind("profile-chain-unresolved");
+```
+
+DUT 프로필 문서가 잎이고 그 사슬을 풀 수 없으면, 7의 풀이 지적 대신 이 종류의 지적 하나가 그 문서의 레지스트리 층에 선다.
+
+- **자리.** 잎의 `extends` 값의 범위다(따옴표를 포함한 값, `DutLayer::extends`).
+- **심각도와 층.** `error`, `binding`(다른 파일, 곧 먼 층과 견주는 값이다). 그 프로필은 쓸 수 없고, 그것으로 검사한 테스트의 벤치 층이 `DutProfileNotLoaded`로 말한다.
+- **원인과 글.** 글은 `프로필 사슬을 풀 수 없다: <원인>` / `The profile chain cannot be resolved: <cause>`이고 원인은 넷이다. 이름에서 뜻을 짓지 않는다.
+
+  | 원인 | 언제 | 한국어 | 영어 |
+  |---|---|---|---|
+  | 먼 층을 읽지 못함 | 사슬 읽기의 `ChainError::Input` | `먼 층을 읽지 못한다(<읽기의 글>)` | `a farther layer cannot be read (<reader's words>)` |
+  | 복호 실패 | 사슬 읽기의 `Toml`, `NotText`, `ExtendsForm`, 또는 먼 층의 이름이나 TOML이나 층(`decode_dut_layer`)을 읽지 못함 | `먼 층을 복호하지 못한다(<읽기의 글 또는 그 층의 파일>)` | `a farther layer cannot be decoded (<…>)` |
+  | 사슬이 돎 | 사슬 읽기의 `Cycle`, 또는 먼 층의 이름이 잎의 이름 | `사슬이 돈다(<잎> → … → <다시 나온 이름>)` | `the chain comes back to a profile it holds (<…>)` |
+  | 길이 한도 | 사슬 읽기의 `TooDeep`, 또는 잎과 먼 층이 `PROFILE_CHAIN_MAX`를 넘음 | `사슬이 길이 한도 <n>층을 넘는다` | `the chain is longer than its limit of <n> layers` |
+
+  사슬이 돈 이름의 목록은 잎부터이고, 잎의 이름이 다시 나오면 거기서 끝난다(`ring_a → ring_b → ring_a`).
+- 시험: `tests/derived/fx_ui3.rs`의 `a_profile_whose_chain_cannot_be_resolved_says_why_on_its_extends`(원인마다 손으로 쓴 프로필 문서: 없는 먼 층, TOML이 아닌 먼 층, 이름 없는 먼 층, 서로 가리키는 둘, 아홉 층. 3행의 `extends` 값, 두 언어. 풀리는 nova_a에는 없음).
 
 ## 2단계 끝 손질 (꾸러미 S2-GD)
 

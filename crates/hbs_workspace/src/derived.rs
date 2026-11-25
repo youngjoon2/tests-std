@@ -812,6 +812,100 @@ fn bench_profiles(tree: &Tree, path: &Path, profiles: &ProjectProfiles) -> Vec<D
         .collect()
 }
 
+/// The procedure file the DUT profile file at `path` declares itself (its own `procedures`, not
+/// its ancestors'; `hbs_bench::DutLayer::procedures`), beside it (`hbs_files::resolve_sibling`):
+/// the declaration by which the project check leaves the file out of the test files it checks
+/// on their own (FX-UI3, FR judgment 96 on the FX-PRJ request 3). `None` when it declares none,
+/// or when its bytes, its TOML or its layer cannot be read: it then declares nothing that is
+/// known (its own document says why).
+pub(crate) fn declared_procedures(
+    path: &Path,
+    units: &UnitTable,
+    reader: &mut Reader<'_>,
+) -> Option<PathBuf> {
+    let name = profile_name_of(path).ok()?;
+    let file = reader.file(path, InputClass::DutLayer);
+    let file = file.as_ref().as_ref().ok()?;
+    let tree = parse_toml(&file.bytes).ok()?;
+    let layer = decode_dut_layer(&tree, units, Some(&name)).value?;
+    let written = layer.procedures()?;
+    resolve_sibling(path, &written.value).ok()
+}
+
+/// The kind of the finding on the `extends` value of a profile document whose chain cannot be
+/// resolved (FX-UI3, FR judgment 96 on the FX-GEN-W2 request 4): a farther layer cannot be read,
+/// cannot be decoded, the chain comes back to a name it holds, or it is longer than
+/// `PROFILE_CHAIN_MAX`. The profile cannot be used; a test checked against it says so in its
+/// bench layer (`DutProfileNotLoaded`).
+pub const PROFILE_CHAIN_UNRESOLVED: DiagnosticKind = DiagnosticKind("profile-chain-unresolved");
+
+/// Why the chain of a profile document cannot be resolved, with what the reader or the decoder
+/// said of it.
+enum Unresolved {
+    /// A farther layer cannot be read: the reader's words.
+    Unreadable(ChainError),
+    /// A farther layer is not a profile file the reader parses (its words), or not one the
+    /// decoder takes (the layer's file, whose own findings say why).
+    Undecoded(Result<ChainError, PathBuf>),
+    /// The chain comes back to a name it holds: its names in order, the repeated one last.
+    Cycle(Vec<String>),
+    /// The chain is longer than its limit of layers.
+    TooLong(usize),
+}
+
+impl Unresolved {
+    /// The finding on the leaf's `extends` value at `range`, in both languages.
+    fn finding(&self, range: ByteRange) -> Diagnostic {
+        let cause = |lang| match self {
+            Self::Unreadable(error) => hbs_schema::human_format!(
+                lang,
+                "a farther layer cannot be read ({})",
+                "먼 층을 읽지 못한다({})",
+                error.message_in(lang)
+            ),
+            Self::Undecoded(why) => {
+                let detail = match why {
+                    Ok(error) => error.message_in(lang),
+                    Err(file) => file.display().to_string(),
+                };
+                hbs_schema::human_format!(
+                    lang,
+                    "a farther layer cannot be decoded ({detail})",
+                    "먼 층을 복호하지 못한다({detail})"
+                )
+            }
+            Self::Cycle(names) => hbs_schema::human_format!(
+                lang,
+                "the chain comes back to a profile it holds ({})",
+                "사슬이 돈다({})",
+                names.join(" → ")
+            ),
+            Self::TooLong(limit) => hbs_schema::human_format!(
+                lang,
+                "the chain is longer than its limit of {limit} layers",
+                "사슬이 길이 한도 {limit}층을 넘는다"
+            ),
+        };
+        let text = LocalizedText::render(|lang| {
+            hbs_schema::human_format!(
+                lang,
+                "The profile chain cannot be resolved: {}",
+                "프로필 사슬을 풀 수 없다: {}",
+                cause(lang)
+            )
+        });
+        Diagnostic {
+            severity: Severity::Error,
+            layer: Layer::Binding,
+            kind: PROFILE_CHAIN_UNRESOLVED,
+            range,
+            message: text.korean,
+            translation: Some((hbs_schema::language::Language::English, text.english.into())),
+            data: DiagnosticData::None,
+        }
+    }
+}
+
 /// The findings of the resolution of the profile chain whose leaf is the profile document at
 /// `path`, decoded as `leaf` (FX-GEN-W request 5; package FX-GEN-W2): the leaf is the document
 /// as it is in the editor, the layers it extends are read from their saved bytes beside it, as
@@ -820,11 +914,11 @@ fn bench_profiles(tree: &Tree, path: &Path, profiles: &ProjectProfiles) -> Vec<D
 /// the chain, `features-dropped` among them) on the leaf's ranges: the lines `hbs check` writes
 /// them on (`hbs_cli.md` 20.4 A4, `decode_profile_chain`).
 ///
-/// Nothing is said when the chain cannot be resolved: a layer it extends cannot be read or
-/// decoded, the chain holds the leaf's name again (a cycle), or it is longer than
-/// `PROFILE_CHAIN_MAX`. Those are not findings of the resolution: the layer that cannot be read
-/// says so in its own document and in the bench layer of a test checked against this profile
-/// (`DutProfileNotLoaded` with its cause).
+/// A chain that cannot be resolved has one finding instead, [`PROFILE_CHAIN_UNRESOLVED`] on the
+/// leaf's `extends` value with its cause (FX-UI3): a layer it extends cannot be read or decoded,
+/// the chain holds the leaf's name again or comes back to a name it holds (a cycle), or it is
+/// longer than `PROFILE_CHAIN_MAX`. The layer that cannot be read or decoded also says so in its
+/// own document.
 fn chain_findings(
     path: &Path,
     leaf: DutLayer,
@@ -832,37 +926,70 @@ fn chain_findings(
     reader: &mut Reader<'_>,
     inputs: &mut Inputs,
 ) -> Vec<Diagnostic> {
-    let own = leaf.name().clone();
-    let extends = leaf.extends().map(|extends| extends.value.clone());
-    let mut layers = vec![leaf];
-    if let Some(parent) = extends {
-        let chain = reader.chain(&profile_beside(path, &parent));
-        let Ok(chain) = &*chain else {
-            return Vec::new();
-        };
-        for file in &chain.files {
-            inputs.add(&file.path, &file.digest);
-        }
-        if chain.files.len() >= PROFILE_CHAIN_MAX {
-            return Vec::new();
-        }
-        for file in &chain.files {
-            let Ok(name) = profile_name_of(&file.path) else {
-                return Vec::new();
-            };
-            if name == own.as_str() {
-                return Vec::new();
-            }
-            let Ok(tree) = parse_toml(&file.bytes) else {
-                return Vec::new();
-            };
-            let Some(layer) = decode_dut_layer(&tree, units, Some(&name)).value else {
-                return Vec::new();
-            };
-            layers.push(layer);
-        }
+    let Some(extends) = leaf.extends().cloned() else {
+        return resolve_profile(&[leaf]).diagnostics;
+    };
+    match chain_layers(path, leaf, &extends.value, units, reader, inputs) {
+        Ok(layers) => resolve_profile(&layers).diagnostics,
+        Err(why) => vec![why.finding(extends.range)],
     }
-    resolve_profile(&layers).diagnostics
+}
+
+/// The leaf and the layers its `extends` (`parent`) reaches, read beside `path` and decoded,
+/// leaf first; or why they cannot be resolved.
+fn chain_layers(
+    path: &Path,
+    leaf: DutLayer,
+    parent: &Name,
+    units: &UnitTable,
+    reader: &mut Reader<'_>,
+    inputs: &mut Inputs,
+) -> Result<Vec<DutLayer>, Unresolved> {
+    let own = leaf.name().as_str().to_owned();
+    let chain = reader.chain(&profile_beside(path, parent));
+    let chain = match &*chain {
+        Ok(chain) => chain,
+        // The names from the leaf: up to the leaf's own name again when the chain comes back to
+        // it, else the reader's names, which end with the one that came again.
+        Err(ChainError::Cycle { names, .. }) => {
+            let back = names.iter().position(|name| *name == own);
+            let names = names[..back.map_or(names.len(), |at| at + 1)]
+                .iter()
+                .cloned();
+            return Err(Unresolved::Cycle(
+                std::iter::once(own.clone()).chain(names).collect(),
+            ));
+        }
+        Err(ChainError::TooDeep { limit, .. }) => return Err(Unresolved::TooLong(*limit)),
+        Err(
+            error @ (ChainError::Toml { .. }
+            | ChainError::NotText { .. }
+            | ChainError::ExtendsForm { .. }),
+        ) => return Err(Unresolved::Undecoded(Ok(error.clone()))),
+        Err(error) => return Err(Unresolved::Unreadable(error.clone())),
+    };
+    for file in &chain.files {
+        inputs.add(&file.path, &file.digest);
+    }
+    let mut names = vec![own.clone()];
+    let mut layers = vec![leaf];
+    for file in &chain.files {
+        let undecoded = || Unresolved::Undecoded(Err(file.path.clone()));
+        let name = profile_name_of(&file.path).map_err(|_| undecoded())?;
+        names.push(name.clone());
+        if name == own {
+            return Err(Unresolved::Cycle(names));
+        }
+        if names.len() > PROFILE_CHAIN_MAX {
+            return Err(Unresolved::TooLong(PROFILE_CHAIN_MAX));
+        }
+        let tree = parse_toml(&file.bytes).map_err(|_| undecoded())?;
+        let layer = decode_dut_layer(&tree, units, Some(&name))
+            .value
+            .ok_or_else(undecoded)?;
+        layers.push(layer);
+    }
+    Ok(layers)
 }
 
 /// The registry layer of a TOML document (27.32 item 2): the findings of the decoder of its

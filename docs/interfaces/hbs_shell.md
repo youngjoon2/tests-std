@@ -239,6 +239,7 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
   배치 상태 값과 그 글의 형식(48.11)은 그대로다.
 - 시험: `src/shell_tests.rs`의 `a_panel_opens_where_the_saved_layout_shows_it_in_its_former_region`.
   조립의 쓰임은 `hbstudio.md`의 "대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부"에 있다.
+- **여러 번 옮긴 패널(꾸러미 FX-UI3).** `formerly_in`은 여러 번 부를 수 있다: 패널이 거쳐 온 옛 영역을 저마다 적는다(검토는 오른쪽 영역, 보조 영역, 이제 가운데다). 저장된 배치가 제 영역의 `active_panel`로 그 패널을 가리키면 제 영역이다. 아니면 옛 영역 가운데 적은 차례로 처음 그 패널을 가리키는 영역이다. 같은 영역을 두 번 적어도 한 번이다. 가운데 영역의 등록 패널도 같은 규칙이다(가운데의 `active_panel`). 시험: `src/shell_tests.rs`의 `a_panel_moved_twice_opens_in_the_former_region_the_saved_layout_shows`.
 
 ## 접점 4.4의 보장과 대조
 

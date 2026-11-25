@@ -282,15 +282,11 @@ fn the_list_and_the_gutter_show_and_change_the_same_breakpoints(cx: &mut TestApp
     }
     assert_eq!(gutter(&mut h, &scratch, PAIR, 12), None);
     assert_eq!(gutter(&mut h, &scratch, GROUP, 6), None);
-    // Nothing to remove: the palette's remove-all says why.
-    editor::run_title(&mut h, "중단점: 모두 지우기");
-    h.settle();
-    assert!(
-        editor::notices(&h)
-            .iter()
-            .any(|(_, text)| text == "중단점: 모두 지우기: 쓸 수 없음(중단점 없음)"),
-        "{:?}",
-        editor::notices(&h)
+    // Nothing to remove: the palette's remove-all is off with the list's reason (FX-UI3, `ux.md`
+    // 2.1.2; before it ran and said why in a notice).
+    assert_eq!(
+        crate::fx_ui3::palette::reason(&mut h, "중단점: 모두 지우기").as_deref(),
+        Some("쓸 수 없음(중단점 없음)")
     );
     drop(h);
     scratch.finish();

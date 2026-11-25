@@ -20,11 +20,13 @@ use hbs_schema::language::Language;
 use hbs_text::{ByteRange, Patch, TextDocument};
 use hbs_workspace::{
     CheckLayer, CheckedText, DocumentId, EditMerge, FileCheck, Finding, Freshness, LayerState,
-    OpenError, ProjectCheck, ProjectCheckEvent, ProjectCheckPhase, ProjectCheckRefusal,
-    ProjectCheckReport, ProjectCheckSnapshot,
+    NotOnItsOwn, OpenError, ProjectCheck, ProjectCheckEvent, ProjectCheckPhase,
+    ProjectCheckRefusal, ProjectCheckReport, ProjectCheckSnapshot,
 };
 
 use crate::support::{Recorder, Scratch, Services, copy_folder, product_place};
+
+mod fx_ui3;
 
 /// The regression project of the generality review, copied as `project`.
 fn multi_profile(scratch: &Scratch) -> PathBuf {
@@ -226,17 +228,33 @@ fn every_test_file_is_checked_as_hbs_check_checks_it(cx: &mut TestAppContext) {
         .map(|(name, _)| format!("tests/{name}.hbt"))
         .collect();
     tests.sort();
+    // The procedure files the profiles declare are no test files of their own (FX-UI3): they
+    // are left out, with their declaration. `family.hbt` and `common.hbt` are imported, which
+    // declares nothing of what they are, so they are checked.
     let mut expected = vec![
         "commands/common.hbt".to_owned(),
         "duts/family.hbt".to_owned(),
-        "duts/nova.proc.hbt".to_owned(),
-        "duts/nova_b.proc.hbt".to_owned(),
-        "duts/orion.proc.hbt".to_owned(),
     ];
     expected.extend(tests);
     assert_eq!(
         names, expected,
-        "every .hbt under the project, in the scan's order"
+        "every .hbt under the project no declaration leaves out, in the scan's order"
+    );
+    let left_out: Vec<(String, NotOnItsOwn)> = report
+        .left_out
+        .iter()
+        .map(|file| (relative(&project, &file.path), file.why))
+        .collect();
+    assert_eq!(
+        left_out,
+        [
+            ("duts/nova.proc.hbt".to_owned(), NotOnItsOwn::ProcedureFile),
+            (
+                "duts/nova_b.proc.hbt".to_owned(),
+                NotOnItsOwn::ProcedureFile
+            ),
+            ("duts/orion.proc.hbt".to_owned(), NotOnItsOwn::ProcedureFile),
+        ]
     );
     let live = services
         .analysis

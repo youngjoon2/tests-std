@@ -91,6 +91,8 @@ pub use context::{
     ContextEvent, ContextSnapshot, NotRestored, PROJECT_CHOICES_MAX, ProjectChoices,
     RememberedFile, RestoreCheck, RestoreFault, RestoreRequest, Restored, Target, WorkspaceContext,
 };
+/// The finding of a profile document whose chain cannot be resolved (FX-UI3).
+pub use derived::PROFILE_CHAIN_UNRESOLVED;
 pub use display_words::{
     PLAN_CLOCK, PLAN_POSITION, PlanAnchor, edit_failure_text_in, plan_interval_text_in,
     plan_length_text_in, plan_skip_text_in, structural_edit_text_in, value_text_in,
@@ -180,9 +182,9 @@ pub use project::{
     TestEntry, TestKey,
 };
 pub use project_check::{
-    CheckedFile, CheckedText, FileCheck, PROJECT_CHECK_FILES_MAX, ProjectCheck, ProjectCheckEvent,
-    ProjectCheckKey, ProjectCheckPhase, ProjectCheckRefusal, ProjectCheckReport,
-    ProjectCheckSnapshot,
+    CheckedFile, CheckedText, FileCheck, LeftOut, NotOnItsOwn, PROJECT_CHECK_FILES_MAX,
+    ProjectCheck, ProjectCheckEvent, ProjectCheckKey, ProjectCheckPhase, ProjectCheckRefusal,
+    ProjectCheckReport, ProjectCheckSnapshot,
 };
 pub use registry::{
     FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,

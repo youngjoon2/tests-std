@@ -2,7 +2,7 @@
 //! record have each verdict, for the run panel's line under the run's end. The words are ux 3's
 //! verdict axis with their reasons, the words of `hbs run`'s result lines.
 use hbs_record::RunResult;
-use hbs_schema::{Verdict, VerdictKind, language::Language};
+use hbs_schema::{VerdictKind, language::Language};
 
 /// One verdict of the record's tests and how many have it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +28,8 @@ const ORDER: [VerdictKind; 8] = [
 ];
 
 /// The verdicts of `result`'s tests in `lang`: each entered test by its verdict and reason (a
-/// test a person's stop cut by the stop, `중단(정지)`), each selected test a stop left unrun as
+/// test an end cut by that end, `중단(정지)`, `중단(안전 상태로)`; [`crate::aborted_by_end_in`]),
+/// each selected test an end left unrun as
 /// `미평가(<reason>)`. In the axis' order; the reasons of one verdict in the order they first
 /// come in the record. A verdict no test has is not listed: the list of a record without tests
 /// is empty, never a count of 0.
@@ -44,10 +45,10 @@ pub fn verdict_counts_in(lang: Language, result: &RunResult) -> Vec<VerdictCount
         }),
     };
     for test in &result.tests {
-        let word = match (test.verdict, test.stopped) {
-            (Verdict::Aborted, Some(kind)) => crate::aborted_by_stop_in(lang, kind),
-            (verdict, _) => crate::verdict_text_in(lang, verdict),
-        };
+        // A test an end cut is aborted with that end as its reason: `중단(정지)`,
+        // `중단(안전 상태로)` (FX-UI3).
+        let word = crate::aborted_by_end_in(lang, test)
+            .unwrap_or_else(|| crate::verdict_text_in(lang, test.verdict));
         add(test.verdict.kind(), word);
     }
     for test in &result.not_run {

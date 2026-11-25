@@ -35,6 +35,7 @@ mod fx_ui2b;
 mod fx_ui2c;
 mod fx_ui2d;
 mod fx_ui2e;
+mod fx_ui3;
 mod lang;
 
 mod fx_prj;

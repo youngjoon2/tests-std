@@ -1,7 +1,9 @@
-//! FR-UXB-24 (design 16 6.2 "자리는 보조 영역이다", UC-6.1, `ux.md` 1): the conversation and the
-//! review are panels of the auxiliary region and the command panel keeps the right region; a
-//! layout an earlier build saved with the conversation on the right opens it there (judgment 96
-//! wave 3, decision 1: no hidden move).
+//! FR-UXB-24 (design 16 6.2 "자리는 보조 영역이다", UC-6.1, `ux.md` 1): the conversation is a
+//! panel of the auxiliary region and the command panel keeps the right region; a layout an
+//! earlier build saved with the conversation on the right opens it there (judgment 96 wave 3,
+//! decision 1: no hidden move). The review was a panel of the auxiliary region too, until
+//! FX-UI3 made it a tab of the center (FR judgment 96 on the FX-AI request 1;
+//! `fx_ui3::review`).
 
 use gpui::TestAppContext;
 use hbs_shell::Region;
@@ -40,7 +42,8 @@ fn show(h: &mut AppHarness, id: &str) -> (Option<Region>, Option<String>) {
 }
 
 /// Catches the conversation or the review registered in the right region again (then the
-/// command panel is hidden while one of them is shown), and either of them not drawn.
+/// command panel is hidden while one of them is shown), and either of them not drawn. Since
+/// FX-UI3 the review is a tab of the center.
 #[gpui::test]
 fn the_conversation_and_the_review_open_in_the_auxiliary_region_beside_the_command_panel(
     cx: &mut TestAppContext,
@@ -51,13 +54,10 @@ fn the_conversation_and_the_review_open_in_the_auxiliary_region_beside_the_comma
         show(&mut h, hbstudio::PANEL_COMMAND),
         (Some(Region::Right), Some(hbstudio::PANEL_COMMAND.into()))
     );
-    for id in [CONVERSATION, REVIEW] {
+    for (id, region) in [(CONVERSATION, Region::Auxiliary), (REVIEW, Region::Center)] {
         assert_eq!(
             show(&mut h, id),
-            (
-                Some(Region::Auxiliary),
-                Some(hbstudio::PANEL_COMMAND.into())
-            ),
+            (Some(region), Some(hbstudio::PANEL_COMMAND.into())),
             "{id}"
         );
     }
@@ -89,10 +89,10 @@ fn a_layout_saved_with_the_conversation_on_the_right_opens_it_there(cx: &mut Tes
         first.active_panels[Region::Right.index()].as_deref(),
         Some(CONVERSATION)
     );
-    // The review is still in the auxiliary region, so the two are seen together.
+    // The review is a tab of the center (FX-UI3), so the two are seen together.
     assert_eq!(
         show(&mut h, REVIEW),
-        (Some(Region::Auxiliary), Some(CONVERSATION.into()))
+        (Some(Region::Center), Some(CONVERSATION.into()))
     );
     assert_eq!(
         show(&mut h, CONVERSATION),

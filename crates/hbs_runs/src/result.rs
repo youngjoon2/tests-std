@@ -272,20 +272,37 @@ impl RunResults {
     /// for it, when every header entry of that digest writes the same one (the digest cannot
     /// tell two paths of identical bytes apart); otherwise `None`.
     ///
-    /// In a record of version 2 or later a path of plain names joined by `/` is from the
-    /// project root ([`RunResults::project_root`]): with a root it is that root and those names,
-    /// without one it stays as written. Any other path (absolute, written with `\`, `.` or `..`,
-    /// or of a version 1 record, which keeps the path the run received) is as written, so a
-    /// relative one names no file here.
+    /// The header says what each path is when it has the `path_kind` member (record version 3,
+    /// FX-CLI5; FX-UI3): `from_root` is the path from the project root
+    /// ([`RunResults::project_root`]), that root and those names when the root is known;
+    /// `as_received` is the text the run was given, as written, even when it has the form of a
+    /// path from the root. Every entry of the digest must then say the same.
+    ///
+    /// Without the member (every record of version 1 or 2, and one of version 3 before the
+    /// member) the rule of FX-MRG2 stays: in a record of version 2 or later a path of plain names
+    /// joined by `/` is from the project root, with a root that root and those names, without
+    /// one as written. Any other path (absolute, written with `\`, `.` or `..`, or of a version
+    /// 1 record, which keeps the path the run received) is as written, so a relative one names
+    /// no file here.
     pub fn input_path(&self, digest: &Digest) -> Option<Cow<'_, Path>> {
-        let mut inputs = self.header.inputs.iter().filter(|i| &i.input == digest);
-        let first = inputs.next()?;
-        if !inputs.all(|i| i.path == first.path) {
+        let mut inputs = self
+            .header
+            .inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| &i.input == digest);
+        let (at, first) = inputs.next()?;
+        let kind = self.header.path_kind(at);
+        if !inputs.all(|(index, i)| i.path == first.path && self.header.path_kind(index) == kind) {
             return None;
         }
-        let from_root = (self.header.record >= PATHS_FROM_THE_ROOT_SINCE)
-            .then(|| names_from_the_root(&first.path))
-            .flatten();
+        let from_root = match kind {
+            Some(hbs_record::PathKind::FromRoot) => names_from_the_root(&first.path),
+            Some(hbs_record::PathKind::AsReceived) => None,
+            None => (self.header.record >= PATHS_FROM_THE_ROOT_SINCE)
+                .then(|| names_from_the_root(&first.path))
+                .flatten(),
+        };
         Some(match (self.project.as_deref(), from_root) {
             (Some(root), Some(names)) => {
                 Cow::Owned(names.fold(root.to_path_buf(), |path, name| path.join(name)))

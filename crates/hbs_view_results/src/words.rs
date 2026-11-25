@@ -189,11 +189,12 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
             span_text(lang, Some(w.start.0), w.end.0)
         ));
     }
+    // The position word of ux 3's position axis, `측정` / `Measurement` (FX-UI3; the `let` row's
+    // word too), on the evidence's interval and clock.
     if let Some(t) = j.evidence {
-        parts.push(hbs_ui::ui_format!(
-            lang,
-            "Measured · {} · {clock}",
-            "측정 · {} · {clock}",
+        parts.push(format!(
+            "{} · {} · {clock}",
+            hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
             span_text(lang, t.earliest.map(|v| v.0), t.latest.0)
         ));
     }
@@ -721,7 +722,37 @@ pub(crate) fn stop(
     stop: &hbs_record::StopEvent,
 ) -> String {
     let word = hbs_runs::stop_text_in(crate::model_language(lang), stop.kind);
-    let place = stop.step.as_ref().map_or_else(
+    end_row(
+        lang,
+        record,
+        word,
+        stop.step.as_ref(),
+        stop.at.0,
+        stop.clock,
+    )
+}
+/// An end of the run without a line of its own (record version 3, a `run_end` line; FX-END,
+/// FX-UI3), as a stop's row: its word (`hbs_cli.md` 7.6, `hbs_runs::not_run_text_in`), where it
+/// found the run or `위치 없음`, and when, on the record's clock:
+/// `안전 상태로 · two.hbt · 줄 12 · 기록 · 3 ms · 가상`.
+pub(crate) fn run_end(
+    lang: hbs_ui::UiLanguage,
+    record: &hbs_runs::RunResults,
+    end: &hbs_record::RunEndEvent,
+) -> String {
+    let word = hbs_runs::not_run_text_in(crate::model_language(lang), end.reason);
+    end_row(lang, record, &word, end.step.as_ref(), end.at.0, end.clock)
+}
+/// The row of an end the record names: `<word> · <place> · 기록 · <at> · <clock>`.
+fn end_row(
+    lang: hbs_ui::UiLanguage,
+    record: &hbs_runs::RunResults,
+    word: &str,
+    step: Option<&hbs_schema::StepRef>,
+    at: u64,
+    on: ClockName,
+) -> String {
+    let place = step.map_or_else(
         || lang.label("No position", "위치 없음").to_owned(),
         |step| {
             let file = crate::record::file_name(record, &step.input);
@@ -732,8 +763,8 @@ pub(crate) fn stop(
         lang,
         "{word} · {place} · Record · {} · {}",
         "{word} · {place} · 기록 · {} · {}",
-        nanos_text(stop.at.0),
-        clock(lang, stop.clock)
+        nanos_text(at),
+        clock(lang, on)
     )
 }
 /// A node error or a refused call, with the record line, its step line and its cause.

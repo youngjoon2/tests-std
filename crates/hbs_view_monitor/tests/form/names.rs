@@ -157,16 +157,17 @@ fn an_effect_by_safe_side_is_known_only_with_the_roles_safe_word() {
 /// unknown class drawn as plain information.
 #[test]
 fn the_effect_class_is_its_spelling_and_unknown_is_the_fixed_word() {
+    let product = |class| Effect::of_verb(class, true);
     assert_eq!(
-        effect_label(KO, Some(EffectClass::Energize)),
+        effect_label(KO, product(Some(EffectClass::Energize))),
         "효과 등급 · energize"
     );
     assert_eq!(
-        effect_label(EN, Some(EffectClass::DeEnergize)),
+        effect_label(EN, product(Some(EffectClass::DeEnergize))),
         "Effect class · de_energize"
     );
-    assert_eq!(effect_label(KO, None), "효과 등급 · 알 수 없음");
-    assert_eq!(effect_label(EN, None), "Effect class · Unknown");
+    assert_eq!(effect_label(KO, product(None)), "효과 등급 · 알 수 없음");
+    assert_eq!(effect_label(EN, product(None)), "Effect class · Unknown");
     for (class, warns) in [
         (None, true),
         (Some(EffectClass::Energize), true),
@@ -177,7 +178,7 @@ fn the_effect_class_is_its_spelling_and_unknown_is_the_fixed_word() {
         (Some(EffectClass::Stimulate), false),
         (Some(EffectClass::DeEnergize), false),
     ] {
-        assert_eq!(effect_warns(class), warns, "{class:?}");
+        assert_eq!(effect_warns(product(class)), warns, "{class:?}");
     }
 }
 
@@ -213,13 +214,13 @@ fn the_roles_are_the_observed_ones_with_their_types() {
 #[test]
 fn the_members_are_the_declared_ones_with_their_effect_classes() {
     let fan = ty("demo.fan@1");
-    let reads = members(KO, ManualKind::Read, &fan, None);
+    let reads = members(KO, ManualKind::Read, &fan, None, false);
     assert_eq!(names_of(&reads), ["speed", "state"]);
     assert_eq!(
         details_of(&reads),
         [Some("효과 등급 · observe"), Some("효과 등급 · observe")]
     );
-    let verbs = members(KO, ManualKind::Invoke, &fan, None);
+    let verbs = members(KO, ManualKind::Invoke, &fan, None, true);
     assert_eq!(names_of(&verbs), ["set_speed", "start", "stop"]);
     assert_eq!(
         details_of(&verbs),
@@ -232,7 +233,13 @@ fn the_members_are_the_declared_ones_with_their_effect_classes() {
     let relay = ty("relay@1");
     let closed = word("closed");
     assert_eq!(
-        details_of(&members(EN, ManualKind::Invoke, &relay, Some(&closed))),
+        details_of(&members(
+            EN,
+            ManualKind::Invoke,
+            &relay,
+            Some(&closed),
+            true
+        )),
         [
             Some("Effect class · de_energize"),
             Some("Effect class · energize"),
@@ -240,7 +247,7 @@ fn the_members_are_the_declared_ones_with_their_effect_classes() {
         ]
     );
     assert_eq!(
-        details_of(&members(KO, ManualKind::Invoke, &relay, None)),
+        details_of(&members(KO, ManualKind::Invoke, &relay, None, true)),
         [
             Some("효과 등급 · 알 수 없음"),
             Some("효과 등급 · 알 수 없음"),
@@ -373,4 +380,62 @@ fn the_search_keeps_the_names_that_hold_the_text_in_order() {
         ]
     );
     assert!(candidates("ghost", &offers).is_empty());
+}
+
+/// FX-UI3 (FR judgment 96 on the FX-MON request 2): on a bench the guard takes a verb of a type of
+/// no product pack as `energize` unless its class already puts power on, cannot be undone or
+/// cannot be checked; the form says the guard's class beside the declared one and warns by it.
+/// A type of a product pack, a read and a class the guard keeps have no guard's class. The demo
+/// registry's `demo.fan` is of the pack `demo` (not enabled), the std types of the product pack.
+/// Catches the declared class alone for a verb the guard raises (`setpoint` shown as
+/// information while the guard takes it as `energize`), a guard's class beside a type of a
+/// product pack, and a raised class drawn as information.
+#[test]
+fn the_guards_class_stands_beside_a_class_it_raises() {
+    use EffectClass::*;
+    for class in [Observe, Setpoint, Stimulate, DeEnergize] {
+        assert_eq!(guard_effect(class, false), Energize, "{class:?}");
+        assert_eq!(guard_effect(class, true), class, "{class:?}");
+    }
+    for class in [Energize, Destructive, Unguarded] {
+        assert_eq!(guard_effect(class, false), class, "{class:?}");
+        assert_eq!(guard_effect(class, true), class, "{class:?}");
+    }
+    let registry = demo_snapshot();
+    let fan = ty("demo.fan@1");
+    let relay = ty("relay@1");
+    assert!(!product_type(&registry, &fan));
+    assert!(product_type(&registry, &relay));
+    let raised = Effect::of_verb(Some(Setpoint), false);
+    assert_eq!(
+        effect_label(KO, raised),
+        "효과 등급 · setpoint · 가드 energize"
+    );
+    assert_eq!(
+        effect_label(EN, raised),
+        "Effect class · setpoint · Guard energize"
+    );
+    assert!(effect_warns(raised));
+    assert!(!effect_warns(Effect::of_verb(Some(Setpoint), true)));
+    assert_eq!(
+        effect_label(KO, Effect::of_verb(Some(Energize), false)),
+        "효과 등급 · energize"
+    );
+    assert_eq!(
+        effect_label(KO, Effect::of_verb(None, false)),
+        "효과 등급 · 알 수 없음"
+    );
+    assert_eq!(effect_label(KO, Effect::read()), "효과 등급 · observe");
+    assert_eq!(
+        details_of(&members(KO, ManualKind::Invoke, &fan, None, false)),
+        [
+            Some("효과 등급 · setpoint · 가드 energize"),
+            Some("효과 등급 · energize"),
+            Some("효과 등급 · de_energize · 가드 energize"),
+        ]
+    );
+    assert_eq!(
+        details_of(&members(KO, ManualKind::Read, &fan, None, false)),
+        [Some("효과 등급 · observe"), Some("효과 등급 · observe")]
+    );
 }

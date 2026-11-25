@@ -2,7 +2,7 @@
 use super::*;
 use gpui::{AnyElement, EventEmitter};
 use hbs_catalog::{DeviceType, Param};
-use hbs_schema::{EffectClass, Name, TreeKind, TypeName, UnitTable, ValueType};
+use hbs_schema::{Name, TreeKind, TypeName, UnitTable, ValueType};
 use hbs_station::{
     BenchSnapshot,
     monitor::{ManualAt, ManualBinding, ManualKind, ManualRequest, ManualTarget, manual_argument},
@@ -13,6 +13,7 @@ use hbs_ui::{
 };
 mod direct;
 mod names;
+pub use names::guard_effect;
 
 #[derive(Clone, Debug)]
 pub struct ScopeRequest(pub ManualBinding);
@@ -180,7 +181,7 @@ pub(super) struct Controls {
     summary: Option<SharedString>,
     /// The effect class of the member the form would send, and its words (FR-UXB-18). `None`:
     /// the form names no declared member of the role's type.
-    effect: Option<(Option<EffectClass>, SharedString)>,
+    effect: Option<(names::Effect, SharedString)>,
     last: Option<SharedString>,
     direct: Option<direct::Direct>,
     focus: [FocusHandle; 5],
@@ -324,6 +325,7 @@ fn draft(
         .unwrap_or_else(|| f.role.text(cx).to_owned());
     let ty = role_type(lang, obs, &role, reg)?;
     let safe = names::safe_word(obs, &role);
+    let product = names::product_type(reg, ty);
     let member = f.member.text(cx).to_owned();
     // Each verb with the effect class its type declares for the role (FR-UXB-18).
     f.summary = Some(
@@ -344,7 +346,10 @@ fn draft(
                 .map(|v| format!(
                     "{} ({})",
                     v.name.as_str(),
-                    names::effect_words(lang, names::effect(ty, v, safe.as_ref()))
+                    names::effect_words(
+                        lang,
+                        names::Effect::of_verb(names::effect(ty, v, safe.as_ref()), product)
+                    )
                 ))
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -356,12 +361,16 @@ fn draft(
         f.params.clear();
     })?;
     // What the request would do, before it is sent: a read is `observe` (`hbs_engine.md` 16.11),
-    // a verb the class its type declares, `알 수 없음` when that is not known.
+    // a verb the class its type declares, `알 수 없음` when that is not known, and beside it the
+    // class the guard takes it as when it raises it (FX-UI3).
     let class = match f.kind {
-        ManualKind::Read => Some(EffectClass::Observe),
-        ManualKind::Invoke => Name::new(&member)
-            .and_then(|name| ty.verb(&name))
-            .and_then(|verb| names::effect(ty, verb, safe.as_ref())),
+        ManualKind::Read => names::Effect::read(),
+        ManualKind::Invoke => names::Effect::of_verb(
+            Name::new(&member)
+                .and_then(|name| ty.verb(&name))
+                .and_then(|verb| names::effect(ty, verb, safe.as_ref())),
+            product,
+        ),
     };
     f.effect = Some((class, names::effect_label(lang, class).into()));
     let key = (role.clone(), member.clone(), f.kind, reg.content.clone());
@@ -682,6 +691,7 @@ impl MonitorPanel {
                     f.kind,
                     ty,
                     names::safe_word(o, &role).as_ref(),
+                    names::product_type(reg, ty),
                 ))
             })
             .unwrap_or_default();

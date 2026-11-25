@@ -31,7 +31,18 @@ station이 발행한 역할별 읽기와 콘솔을 받는다. 고정 높이 가�
 - `energize`, `destructive`, `unguarded`와 `알 수 없음`은 아이콘 `Warning`과 색조 `Warning`, 그 밖은 `Info`와 `Info`다.
 - 역할의 요약 줄은 동사마다 `<동사> (<등급>)`을 붙인다.
 
-**가드는 그대로다.** 이 절은 무엇을 보낼지 고르는 화면만 바꾼다. 보내는 요청(`ManualRequest`), 가용성 검사(`BenchSnapshot::manual_available`), 가드, 한계, 확인, 무장의 규칙과 길은 바꾸지 않는다. 엔진이 제품이 정의하지 않은 타입의 동작을 무장에서 `energize`로 다루는 규칙(설계 3장, 가드의 `bench_effect`)은 화면이 보이는 선언 등급과 따로 그대로 돈다.
+**가드는 그대로다.** 이 절은 무엇을 보낼지 고르는 화면만 바꾼다. 보내는 요청(`ManualRequest`), 가용성 검사(`BenchSnapshot::manual_available`), 가드, 한계, 확인, 무장의 규칙과 길은 바꾸지 않는다. 엔진이 제품이 정의하지 않은 타입의 동작을 무장에서 `energize`로 다루는 규칙(설계 3장, 가드의 `bench_effect`)은 아래 FX-UI3 절대로 화면이 선언 등급 곁에 보인다.
+
+#### FX-UI3 · 가드의 등급 (판정 96, FX-MON 요청 2)
+
+```rust
+pub fn guard_effect(declared: EffectClass, product_type: bool) -> EffectClass;   // 새것
+```
+
+- **규칙.** 벤치에서 가드는 제품 팩이 아닌 타입의 동작을 무장 시 `energize`로 다룬다. 다만 선언이 이미 `energize`, `destructive`, `unguarded`이면 그대로다(설계 3장). 수동 요청의 가드가 쓰는 엔진의 규칙(`hbs_engine` `guard::bench_effect(declared, !product_type)`, `manual.rs`)이고, 타입이 제품 팩의 것인지는 레지스트리의 팩 상태다(`Registry::pack_of_type`의 `PackState::Product`. 팩이 없는 타입은 아니다). 읽기는 `observe`이고 올리지 않는다.
+- **보임.** 가드가 등급을 올리면 등급의 글이 선언 등급 곁에 가드의 등급을 단다: `효과 등급 · setpoint · 가드 energize` / `Effect class · setpoint · Guard energize`. [수동 요청] 앞의 줄, 멤버 칸의 목록, 요약 줄(`set_speed (setpoint · 가드 energize)`)이 같은 글이다. 경고는 실제로 다뤄질 등급, 곧 가드의 등급으로 정한다(`energize`면 `Warning`). 가드가 올리지 않으면 지금처럼 선언 등급뿐이다. `ManualFormFrame::effect`는 그 글과 경고 여부다.
+- **같은 규칙인지.** 모니터는 엔진에 의존할 수 없다(`layers.json`). `hbstudio`의 시험 `fx_ui3::monitor::the_guard_class_is_the_engines_bench_effect`가 엔진 원문의 `bench_effect`, `power_effect`, 수동 요청의 호출, 타입의 신뢰를 실행 때 읽어 모든 등급에서 `guard_effect`와 견준다. 엔진의 줄이 바뀌면 이 시험이 모니터가 따를 때까지 실패한다.
+- 시험: `tests/form/names.rs`의 `the_guards_class_stands_beside_a_class_it_raises`(규칙의 표, 데모 레지스트리의 `demo.fan`(팩 `demo`, 허용 안 됨)과 std 타입, 두 언어), `tests/form/pickers.rs`의 `the_effect_line_says_the_guards_class_beside_the_declared_one`(창 없는 패널), 바꾼 `the_role_and_member_pickers_list_the_observed_roles_and_the_declared_members`(`demo.fan`의 동사 목록과 요약 줄).
 
 공개 표면(더하기만):
 

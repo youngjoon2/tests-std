@@ -1,6 +1,7 @@
 mod fx_gen_w2;
 mod fx_prj;
 mod fx_ui1b;
+mod fx_ui3;
 
 use crate::support::Harness;
 use gpui::{Focusable, TestAppContext};

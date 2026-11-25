@@ -55,6 +55,19 @@ pub const PORT_LOST_RECORD: &str = include_str!("port-lost.run.jsonl");
 /// (`image-missing`, a kind ux 3 has no word for). The run is `00000005`.
 pub const PREFLIGHT_REFUSED_RECORD: &str = include_str!("preflight-refused.run.jsonl");
 
+/// FX-END's hand reference of record version 3, `fixtures/s7/ends/make-safe.run.jsonl`: a "make
+/// safe" cut the only test (`Output switches without a check`, `tests/no_verdict.hbt`) at line 7
+/// of its body, with its own `run_end` line (`safety_requested`); the test is
+/// `중단(안전 상태로)`. The run is `00000001` started `20260101T000000Z`.
+pub const MAKE_SAFE_RECORD: &str = include_str!("../../../../fixtures/s7/ends/make-safe.run.jsonl");
+/// A hand record of version 3 of an end that came after the run's first end (FX-UI3, the screens'
+/// part of FX-ENG5's later end; the fold of this build takes it): a person's stop cut the body of
+/// test 1 at line 12 (`Power on`, `중단(정지)`) and the line it cut (13), then a "make safe" came
+/// in its teardown at line 15 and skipped the rest of it (`run_end` `safety_requested`: a failed
+/// cleanup of that spelling), and test 2 (`Output is off`, line 20) did not run. The test file is
+/// `tests/two.hbt`; the run is `00000006`.
+pub const LATER_END_RECORD: &str = include_str!("later-end.run.jsonl");
+
 /// The record in `folder` read as `Runs::open_record` reads it, on this thread.
 pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
     crate::load::record(folder)
