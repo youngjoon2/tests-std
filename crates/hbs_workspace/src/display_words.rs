@@ -100,6 +100,10 @@ pub fn structural_edit_text_in(
         NotOneLine => lang.label("One line of source is required", "한 줄의 원문이 필요함"),
     }
 }
+/// The reason of a refused edit or save of a DUT profile or bench file while the bench is armed
+/// (`EditFailure::SafetyLocked`, `SaveError::SafetyLocked`), the words of the DUT view.
+pub const SAFETY_READ_ONLY: &str = "안전 항목 읽기 전용";
+
 pub fn edit_failure_text_in(
     error: &crate::EditFailure,
     lang: hbs_schema::language::Language,
@@ -107,6 +111,7 @@ pub fn edit_failure_text_in(
     use crate::EditFailure::*;
     match error {
         ReadOnlyCsv => lang.label("CSV source is read-only", "CSV 원문은 읽기 전용"),
+        SafetyLocked => lang.label("Safety fields are read-only", SAFETY_READ_ONLY),
         UnknownDocument => lang.label("Document is closed", "문서가 닫힘"),
         StaleBase { .. } => lang.label(
             "Current text analysis required",

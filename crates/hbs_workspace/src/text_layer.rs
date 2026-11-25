@@ -8,7 +8,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use hbs_files::{FileKind, TomlError};
-use hbs_schema::{Tree, TreeKind, TreeTable, TreeValue};
+use hbs_schema::{
+    Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, Tree, TreeKind, TreeTable,
+    TreeValue,
+};
 use hbs_script::{FixRefusal, Node, NodeKind, Script};
 use hbs_text::{ByteRange, LineId, TextDocument};
 
@@ -88,11 +91,23 @@ impl TextLayer {
 
     /// The text layer of a TOML document from what `hbs_files::parse_toml` answered for its
     /// bytes (27.32 item 2): the tree's tokens and tables, or the parser's refusal with no
-    /// token and no entry. Either way the layer ran; the refusal is no diagnostic.
+    /// token and no entry. Either way the layer ran. The refusal is also the layer's one
+    /// finding, `toml-syntax` at the place the parser names, so the place shows where findings
+    /// show (FR-UXA-12).
     pub(crate) fn of_toml(document: &TextDocument, parsed: &Result<Tree, TomlError>) -> TextLayer {
-        let (not_toml, tokens, outline) = match parsed {
-            Ok(tree) => (None, toml_tokens(tree), toml_outline(document, tree)),
-            Err(error) => (Some(error.clone()), Arc::from([]), Arc::from([])),
+        let (not_toml, tokens, outline, findings) = match parsed {
+            Ok(tree) => (
+                None,
+                toml_tokens(tree),
+                toml_outline(document, tree),
+                Arc::from([]),
+            ),
+            Err(error) => (
+                Some(error.clone()),
+                Arc::from([]),
+                Arc::from([]),
+                Arc::from([toml_syntax_finding(document, error)]),
+            ),
         };
         TextLayer {
             script: None,
@@ -100,7 +115,7 @@ impl TextLayer {
             tokens,
             outline,
             indent_unit: None,
-            findings: Arc::from([]),
+            findings,
         }
     }
 
@@ -142,6 +157,45 @@ impl TextLayer {
             indent_unit: analysis.indent_unit,
             findings,
         }
+    }
+}
+
+/// The kind of the finding of a TOML document the parser refused (FR-UXA-12): the spelling the
+/// descriptor corpus of `hbs_files` gives the same refusal.
+pub(crate) const TOML_SYNTAX: DiagnosticKind = DiagnosticKind("toml-syntax");
+
+/// The finding of the parser's refusal of a TOML document (27.32 item 2): an error of the text
+/// layer at the range the parser names, its message the parser's own after the words of the
+/// command line (`TOML이 아니다` / `invalid TOML`). A parser that names no place, and bytes that
+/// are not UTF-8 (a document never is), put it at the start of the text. No fix.
+fn toml_syntax_finding(document: &TextDocument, error: &TomlError) -> Finding {
+    let size = document.as_bytes().len();
+    let (range, detail) = match error {
+        TomlError::Syntax { range, detail, .. } => (
+            range.map_or(ByteRange { start: 0, end: 0 }, |range| ByteRange {
+                start: range.start.min(size),
+                end: range.end.clamp(range.start.min(size), size),
+            }),
+            detail.as_str(),
+        ),
+        TomlError::InvalidUtf8 { valid_up_to } => {
+            let at = (*valid_up_to).min(size);
+            (ByteRange { start: at, end: at }, "UTF-8")
+        }
+    };
+    let text = hbs_schema::human_text!("Invalid TOML: {detail}", "TOML이 아니다: {detail}");
+    Finding {
+        diagnostic: Diagnostic {
+            severity: Severity::Error,
+            layer: Layer::Syntax,
+            kind: TOML_SYNTAX,
+            range,
+            message: text.korean,
+            translation: Some((hbs_schema::language::Language::English, text.english.into())),
+            data: DiagnosticData::None,
+        },
+        layer: CheckLayer::Text,
+        fix: FixState::NoFixFunction,
     }
 }
 

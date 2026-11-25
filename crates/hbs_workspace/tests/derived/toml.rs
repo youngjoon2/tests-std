@@ -177,7 +177,14 @@ fn a_toml_document_that_is_no_tree_has_nothing_to_decode(cx: &mut TestAppContext
             LayerState::Unavailable(LayerReason::NotThisKind),
         ]
     );
-    assert!(analysis.findings.is_empty());
+    // The refusal's own finding is the text layer's; the decoder found nothing.
+    assert!(
+        analysis
+            .findings
+            .iter()
+            .all(|finding| finding.layer == CheckLayer::Text
+                && finding.diagnostic.kind.0 == "toml-syntax")
+    );
     // The same file once it is a tree: the decoder reads it.
     let text = text_of(&services, id, cx);
     let edited = services.documents.update(cx, |documents, cx| {

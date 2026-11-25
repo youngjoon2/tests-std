@@ -54,6 +54,10 @@ pub enum OpenError {
 #[non_exhaustive]
 pub enum EditFailure {
     ReadOnlyCsv,
+    /// The document is a DUT profile or a bench file and the bench is armed or its state is
+    /// not known to be safe: the safety fields are read-only (`Documents::set_safety_locked`;
+    /// design 10, FR-UXA-2).
+    SafetyLocked,
     /// No open document has this id.
     UnknownDocument,
     /// The patches or the line move were made for `base`, but the document is at `current`.
@@ -77,6 +81,23 @@ pub use hbs_files::SaveStep;
 #[non_exhaustive]
 pub enum SaveError {
     ReadOnlyCsv,
+    /// The document is a DUT profile or a bench file and the safety fields are read-only
+    /// (`Documents::set_safety_locked`; FR-UXA-2). Nothing was written.
+    SafetyLocked,
+    /// The document is `bytes` long, more than `limit` (`DOCUMENT_MAX_BYTES`): open would refuse
+    /// the file, so it is not written (`ux.md` 4.7, FR-UXA-33).
+    TooLarge {
+        bytes: u64,
+        limit: u64,
+    },
+    /// Line `line` (from 1) holds `bytes` bytes of content, more than `limit`
+    /// (`LINE_MAX_BYTES`; ADR 0029): open would refuse the file, so it is not written
+    /// (FR-UXA-33).
+    LineTooLong {
+        line: usize,
+        bytes: u64,
+        limit: u64,
+    },
     /// No open document has this id.
     UnknownDocument,
     /// A save of this document is running.

@@ -48,7 +48,22 @@ impl Global for Installed {}
 /// Call once after ALL application's context-qualified bindings, before windows.
 /// Later/context-free registrations violate the input contract; do not register
 /// bindings from a view constructor or render. No OS input is consumed here.
+/// It is [`install_text_input_keymap_passing`] with no key passing the protection.
 pub fn install_text_input_keymap(cx: &mut App) -> Result<(), String> {
+    install_text_input_keymap_passing(cx, &[])
+}
+
+/// [`install_text_input_keymap`], except that the whole keys of `passing` (written as gpui
+/// parses them, `ctrl-shift-f12`) are not protected while a field composes: their
+/// application binding still runs then. They are the application's dedicated keys that no
+/// field may swallow (`ux.md` 2.2: "안전 상태로"). A binding that passes runs its action
+/// while the field's composition is still open; the action commits or keeps it. A key of
+/// `passing` that no binding has, or that is not one keystroke, is an error and nothing is
+/// installed.
+pub fn install_text_input_keymap_passing(
+    cx: &mut App,
+    passing: &[&'static str],
+) -> Result<(), String> {
     if cx.has_global::<Installed>() {
         return Ok(());
     }
@@ -76,6 +91,16 @@ pub fn install_text_input_keymap(cx: &mut App) -> Result<(), String> {
         }
     }
     drop(existing);
+    for key in passing {
+        let parsed = gpui::Keystroke::parse(key)
+            .map_err(|error| format!("Passing key not understood ({key}): {error}"))?;
+        let whole = parsed.unparse(cx.platform_info().os);
+        if !protected.remove(&whole) {
+            return Err(format!(
+                "Passing key has no application binding of one keystroke ({key})"
+            ));
+        }
+    }
     // Also protect complete multi-key bindings, so their first key does not
     // become pending input. Prefixes alone cannot disable a longer binding.
     let predicate =

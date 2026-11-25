@@ -296,7 +296,8 @@ impl Assembly {
         hbs_view_review::install_keymap(cx);
         hbs_view_conversation::install_keymap(cx);
         hbs_view_settings::install_keymap(cx);
-        hbs_ui::install_text_input_keymap(cx).map_err(|text| StartError::Keymap(text.into()))?;
+        hbs_ui::install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)
+            .map_err(|text| StartError::Keymap(text.into()))?;
         let folders = inputs.folders().clone();
         let documents = cx.new(Documents::new);
         let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
@@ -429,6 +430,16 @@ impl Assembly {
                     }
                 },
             ),
+            // The DUT profiles and bench files are read-only while the bench is not known to be
+            // safe, whichever view edits or saves them (design 10, FR-UXA-2).
+            cx.subscribe(
+                &models.station,
+                |this, _, event: &hbs_station::StationEvent, cx| {
+                    if let hbs_station::StationEvent::Changed(_) = event {
+                        this.sync_safety_lock(cx);
+                    }
+                },
+            ),
             // A window that closes: the settings window by its own close button, or either
             // window when the assembly removes it. The callback runs inside the update that
             // removed the window, maybe one of this entity's, so it defers.
@@ -489,7 +500,26 @@ impl Assembly {
         }
         let snapshot = assembly.models.settings.read(cx).snapshot();
         assembly.status.settings = settings_status_in(assembly.parts.look().language, &snapshot);
+        assembly.sync_safety_lock(cx);
         assembly
+    }
+
+    /// Locks the DUT profiles and bench files in the documents service exactly while the
+    /// bench's safety fields are not editable (`BenchState::safety_editable`, the rule the DUT
+    /// and bench setting views follow): then no view edits or saves them (FR-UXA-2).
+    fn sync_safety_lock(&mut self, cx: &mut Context<Self>) {
+        let locked = !self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .safety_editable();
+        if self.models.documents.read(cx).safety_locked() != locked {
+            self.models
+                .documents
+                .update(cx, |documents, _| documents.set_safety_locked(locked));
+        }
     }
 
     /// The model entities.
@@ -586,15 +616,41 @@ impl Assembly {
     /// first recent folder and the session's folder. The project's refusal is returned and
     /// nothing else changes. A root that cannot be listed is a notice when the scan says so.
     pub fn open_folder(&mut self, root: &Path, cx: &mut Context<Self>) -> Result<(), ProjectError> {
+        let before = folder_root(&self.models.project.read(cx).state()).cloned();
         self.models
             .project
             .update(cx, |project, cx| project.open_folder(root, cx))?;
+        if before.as_deref() != Some(root) {
+            self.leave_other_folder_choices(root, cx);
+        }
         let root: Arc<Path> = Arc::from(root);
         self.recent_folders.retain(|folder| **folder != *root);
         self.recent_folders.insert(0, root);
         self.recent_folders.truncate(RECENT_FOLDERS_MAX);
         self.refresh_title(cx);
         Ok(())
+    }
+
+    /// A folder other than the open one was opened (FR-UXA-3): a DUT profile or bench file
+    /// chosen outside `root` is no choice of this project, so it is cleared, and the target
+    /// goes with them. The target stays only beside a chosen file that is inside `root`; a
+    /// target chosen with no file is cleared too. Nothing chosen stays as it is (no new
+    /// generation).
+    fn leave_other_folder_choices(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let context = self.models.context.read(cx).snapshot();
+        let inside =
+            |path: &Option<Arc<Path>>| path.as_ref().filter(|path| path.starts_with(root)).cloned();
+        let dut = inside(&context.dut);
+        let bench = inside(&context.bench);
+        let kept_all = dut == context.dut && bench == context.bench;
+        let target = context
+            .target
+            .filter(|_| kept_all && (dut.is_some() || bench.is_some()));
+        if dut != context.dut || bench != context.bench || target != context.target {
+            self.models
+                .context
+                .update(cx, |context, cx| context.set(dut, bench, target, cx));
+        }
     }
 
     /// Opens the document at `path`, or activates its tab, and reveals `target` (49.4): what a

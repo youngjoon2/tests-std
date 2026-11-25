@@ -11,6 +11,11 @@ impl AuthorIssue {
     fn at(reason: Phrase, original: impl Into<String>) -> Self {
         Self(vec![(reason, original.into())])
     }
+    /// The source texts the refusal quotes, one per reason, in order; empty for a reason that
+    /// quotes none. The structural editor finds the field a refusal is about with them.
+    pub fn originals(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|(_, raw)| raw.as_str())
+    }
     pub fn text(&self, language: Language) -> String {
         self.0
             .iter()

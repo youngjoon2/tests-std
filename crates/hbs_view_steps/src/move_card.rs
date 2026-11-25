@@ -101,6 +101,43 @@ pub(crate) fn plan(
         )
     })
 }
+/// The line of the moved card in `after`, the text the move made: the structural editor writes
+/// a moved block as an insertion of its lines (with their new leading spaces) and a removal of
+/// the old ones, so their line ids are new. `head` is the card's line's place in the block (0
+/// for the block's first line). `None` for a plan of another shape (a block that stays where it
+/// is changes only leading spaces: its line ids stay).
+pub(crate) fn moved_line(plan: &EditPlan, head: usize, after: &TextDocument) -> Option<LineId> {
+    let [a, b] = plan.patches.as_slice() else {
+        return None;
+    };
+    let (insert, remove) = if b.text.is_empty() {
+        (a, b)
+    } else if a.text.is_empty() {
+        (b, a)
+    } else {
+        return None;
+    };
+    if insert.range.start != insert.range.end {
+        return None;
+    }
+    let removed = remove.range.end - remove.range.start;
+    let start = if insert.range.start <= remove.range.start {
+        insert.range.start
+    } else {
+        insert.range.start.checked_sub(removed)?
+    };
+    let offset = start
+        + insert
+            .text
+            .split_inclusive('\n')
+            .take(head)
+            .map(str::len)
+            .sum::<usize>();
+    let lines = after.lines();
+    lines
+        .get(lines.partition_point(|line| line.range.end <= offset))
+        .map(|line| line.id)
+}
 type Parents = HashMap<LineId, Option<LineId>>;
 type Children = HashMap<Option<LineId>, Vec<LineId>>;
 fn hierarchy(script: &Script) -> (Parents, Children) {

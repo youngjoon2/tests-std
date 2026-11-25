@@ -36,5 +36,6 @@ mod start;
 mod support;
 mod surface;
 
+mod fx_ui1;
 mod stage6;
 mod test_formats;

@@ -16,6 +16,8 @@ type PreviewResult = Option<(usize, Result<Arc<[Patch]>, String>)>;
 pub(crate) struct Mounted {
     pub(crate) input: Entity<TextInput>,
     apply: FocusHandle,
+    /// The field text the input was last given; a value other than it is the user's draft.
+    shown: Arc<str>,
     _subscription: Subscription,
 }
 impl CommandView {
@@ -224,6 +226,43 @@ impl CommandView {
             ),
         }
     }
+    /// An input kept from the form before (FR-UXA-9) follows the field text of the new one:
+    /// an input that shows the text it was given takes the new text; one that holds a draft
+    /// keeps it, and the draft is previewed against the new form (deferred: this runs while a
+    /// row is built).
+    fn follow_record(
+        &mut self,
+        field: usize,
+        text: Arc<str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mounted) = self.mounted.get_mut(&field) else {
+            return;
+        };
+        let input = mounted.input.read(cx);
+        if input.composition().is_some() {
+            return;
+        }
+        let value: Arc<str> = Arc::from(input.value());
+        if value == text {
+            mounted.shown = text;
+        } else if value == mounted.shown {
+            mounted.shown = text.clone();
+            let input = mounted.input.clone();
+            // Rejected is observed by the subscription.
+            let _ = input.update(cx, |input, cx| input.set_value(&text, window, cx));
+        } else if self
+            .frame
+            .fields
+            .get(field)
+            .is_some_and(|record| record.text != value)
+        {
+            cx.defer_in(window, move |view, window, cx| {
+                let _ = view.set_field(field, &value, window, cx);
+            });
+        }
+    }
     pub(crate) fn row(
         &mut self,
         index: usize,
@@ -316,9 +355,12 @@ impl CommandView {
                         Mounted {
                             input,
                             apply: focus_handle(tab_index + 1, cx),
+                            shown: text,
                             _subscription: subscription,
                         },
                     );
+                } else if let Some(record) = self.frame.fields.get(field) {
+                    self.follow_record(field, record.text.clone(), window, cx);
                 }
                 let Some(mounted) = self.mounted.get(&field) else {
                     return div().into_any_element();

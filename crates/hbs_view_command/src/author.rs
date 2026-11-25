@@ -34,9 +34,38 @@ pub struct AuthorDialog {
     visible: Vec<usize>,
     plan: Option<EditPlan>,
     preview: String,
+    /// What went wrong last in the dialog's language, as `error()` hands it out.
     error: Option<String>,
+    /// The cause of `error`, so that a language change writes it again (FR-UXA-10).
+    cause: Option<DialogError>,
+    /// The row of the operation list the user picked last, highlighted again when the list
+    /// comes back (FR-UXA-7).
+    op_row: Option<usize>,
+    /// The dialog was handed to the shell: before that it takes no focus, so the layer
+    /// remembers the place it opened from (FR-UXA-8).
+    opened: bool,
     focus: [FocusHandle; 3],
     subscription: Option<Subscription>,
+}
+/// Why the dialog shows an error, in no language yet.
+#[derive(Clone)]
+enum DialogError {
+    Issue(AuthorIssue),
+    Input(hbs_ui::InputError),
+    Words(&'static str, &'static str),
+    Picker(hbs_ui::picker::PickerError),
+    Raw(String),
+}
+impl DialogError {
+    fn text(&self, lang: UiLanguage) -> String {
+        match self {
+            Self::Issue(issue) => author_reason(issue, lang),
+            Self::Input(error) => input_reason(lang, error),
+            Self::Words(english, korean) => lang.label(english, korean).into(),
+            Self::Picker(error) => error.text_in(lang),
+            Self::Raw(text) => text.clone(),
+        }
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
@@ -76,6 +105,18 @@ impl AuthorDialog {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+    /// The focus handles of the buttons, in the Tab order after the list or field: [다음] or
+    /// [적용], [이전], [취소] (a button the screen does not show takes no focus). For keyboard
+    /// conformance tests.
+    pub fn buttons(&self) -> [FocusHandle; 3] {
+        self.focus.clone()
+    }
+    /// Shows the error of `cause`, or none, in the dialog's language.
+    fn set_error(&mut self, cause: Option<DialogError>, cx: &App) {
+        let lang = self.lang(cx);
+        self.error = cause.as_ref().map(|cause| cause.text(lang));
+        self.cause = cause;
+    }
     pub fn new(
         source: AuthorSource,
         line: Option<LineId>,
@@ -105,10 +146,14 @@ impl AuthorDialog {
             plan: None,
             preview: String::new(),
             error: None,
+            cause: None,
+            op_row: None,
+            opened: false,
             focus: std::array::from_fn(|i| focus_handle(4 + i as isize, cx)),
             subscription: None,
         };
         dialog.operations(w, cx);
+        dialog.opened = true;
         let mut language = dialog.lang(cx);
         cx.observe_in(&look, w, move |s, _, w, cx| {
             let next = s.lang(cx);
@@ -121,6 +166,7 @@ impl AuthorDialog {
                     _ => (),
                 }
                 s.translating = false;
+                s.error = s.cause.as_ref().map(|cause| cause.text(next));
             }
             cx.notify();
         })
@@ -152,7 +198,7 @@ impl AuthorDialog {
                     .then(|| lang.label("No selected line", "선택한 줄 없음").into()),
             })
             .collect();
-        self.show_picker(rows, w, cx);
+        self.show_picker(rows, self.op_row, w, cx);
     }
     fn declarations(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.screen = Screen::Declarations;
@@ -170,9 +216,17 @@ impl AuthorDialog {
                 }),
             })
             .collect();
-        self.show_picker(rows, w, cx);
+        self.show_picker(rows, self.selected, w, cx);
     }
-    fn show_picker(&mut self, rows: Vec<Row>, w: &mut Window, cx: &mut Context<Self>) {
+    /// Shows `rows` in a new list, the row `active` highlighted when it is shown and enabled
+    /// (the choice made before, FR-UXA-7), else the first enabled row.
+    fn show_picker(
+        &mut self,
+        rows: Vec<Row>,
+        active: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let lang = self.lang(cx);
         if self.translating
             && let Some(p) = self.picker.clone()
@@ -201,14 +255,17 @@ impl AuthorDialog {
         }
         let look = self.look.clone();
         let picker = cx.new(|cx| {
-            Picker::new(
+            let mut picker = Picker::new(
                 look,
                 lang.label("Choose", "선택"),
                 lang.label("No matches", "일치 없음"),
                 0,
                 w,
                 cx,
-            )
+            );
+            // The dialog's Tab order goes on to its buttons (FR-UXA-6).
+            picker.set_tab_passes(true);
+            picker
         });
         self.rows = rows;
         self.input = None;
@@ -222,16 +279,21 @@ impl AuthorDialog {
             }
             PickerEvent::Dismissed => cx.emit(AuthorClosed),
             PickerEvent::Rejected(e) => {
-                s.error = Some(input_reason(s.lang(cx), e));
+                s.set_error(Some(DialogError::Input(*e)), cx);
                 cx.notify();
             }
             PickerEvent::RenderFailed(e) => {
-                s.error = Some(e.to_string());
+                s.set_error(Some(DialogError::Raw(e.to_string())), cx);
                 cx.notify();
             }
         }));
         self.filter("", cx);
-        picker.focus_handle(cx).focus(w, cx);
+        if let Some(index) = active.and_then(|row| self.visible.iter().position(|i| *i == row)) {
+            picker.update(cx, |p, cx| p.activate_index(index, cx));
+        }
+        if self.opened {
+            picker.focus_handle(cx).focus(w, cx);
+        }
         cx.notify();
     }
     fn filter(&mut self, query: &str, cx: &mut Context<Self>) {
@@ -261,6 +323,7 @@ impl AuthorDialog {
             Ok(false) => {}
             Err(e) => {
                 self.error = Some(e.text_in(self.lang(cx)));
+                self.cause = Some(DialogError::Picker(e));
                 self.visible.clear();
             }
         }
@@ -269,9 +332,10 @@ impl AuthorDialog {
         if self.rows.get(i).is_none_or(|r| r.reason.is_some()) {
             return;
         }
-        self.error = None;
+        self.set_error(None, cx);
         match self.screen {
             Screen::Operations => {
+                self.op_row = Some(i);
                 let op = match (i, self.line) {
                     (0, _) => AuthorOp::Insert(WritePlace::Root),
                     (1, Some(l)) => AuthorOp::Insert(WritePlace::Before(l)),
@@ -298,7 +362,7 @@ impl AuthorDialog {
                             }
                             Err(e) => {
                                 s.operations(w, cx);
-                                s.error = Some(author_reason(&e, s.lang(cx)));
+                                s.set_error(Some(DialogError::Issue(e)), cx);
                                 cx.notify();
                             }
                         });
@@ -346,6 +410,8 @@ impl AuthorDialog {
         };
         self.screen = Screen::Field;
         if !f.choices.is_empty() {
+            let value = &self.values[self.field_index];
+            let chosen = f.choices.iter().position(|choice| choice == value);
             let rows = f
                 .choices
                 .iter()
@@ -354,14 +420,14 @@ impl AuthorDialog {
                     reason: None,
                 })
                 .collect();
-            self.show_picker(rows, w, cx);
+            self.show_picker(rows, chosen, w, cx);
         } else {
             let look = self.look.clone();
             let input = cx.new(|cx| TextInput::new(look, InputTextStyle::Content, 0, w, cx));
             if let Err(error) = input.update(cx, |i, cx| {
                 i.set_value(&self.values[self.field_index], w, cx)
             }) {
-                self.error = Some(input_reason(self.lang(cx), &error));
+                self.set_error(Some(DialogError::Input(error)), cx);
             }
             self.picker = None;
             self.input = Some(input.clone());
@@ -375,15 +441,17 @@ impl AuthorDialog {
                 }
                 TextInputEvent::Cancelled => cx.emit(AuthorClosed),
                 TextInputEvent::Rejected(e) => {
-                    s.error = Some(input_reason(s.lang(cx), e));
+                    s.set_error(Some(DialogError::Input(*e)), cx);
                     cx.notify();
                 }
                 TextInputEvent::RenderFailed(e) => {
-                    s.error = Some(e.to_string());
+                    s.set_error(Some(DialogError::Raw(e.to_string())), cx);
                     cx.notify();
                 }
             }));
-            input.focus_handle(cx).focus(w, cx);
+            if self.opened {
+                input.focus_handle(cx).focus(w, cx);
+            }
             cx.notify();
         }
     }
@@ -396,11 +464,11 @@ impl AuthorDialog {
             return;
         };
         if let Err(e) = f.validate(&self.values[self.field_index], self.source.units()) {
-            self.error = Some(author_reason(&e, self.lang(cx)));
+            self.set_error(Some(DialogError::Issue(e)), cx);
             cx.notify();
             return;
         }
-        self.error = None;
+        self.set_error(None, cx);
         self.field_index += 1;
         self.field(w, cx);
     }
@@ -430,14 +498,16 @@ impl AuthorDialog {
                     }
                     Err(e) => {
                         if !s.values.is_empty() {
-                            s.field_index = 0;
+                            // The field whose value the refusal names, else the last one
+                            // (FR-UXA-7): not the first field.
+                            s.field_index = s.field_of(&e);
                             s.field(w, cx);
                         } else if s.selected.is_some() {
                             s.declarations(w, cx);
                         } else {
                             s.operations(w, cx);
                         }
-                        s.error = Some(author_reason(&e, s.lang(cx)));
+                        s.set_error(Some(DialogError::Issue(e)), cx);
                     }
                 }
                 cx.notify();
@@ -456,13 +526,12 @@ impl AuthorDialog {
             .author_source(key.document)
             .is_ok_and(|s| s.key == key)
         {
-            self.error = Some(
-                self.lang(cx)
-                    .label(
-                        "Source changed. Reopen the editor.",
-                        "원문 또는 문맥이 바뀜. 다시 열어 주세요.",
-                    )
-                    .into(),
+            self.set_error(
+                Some(DialogError::Words(
+                    "Source changed. Reopen the editor.",
+                    "원문 또는 문맥이 바뀜. 다시 열어 주세요.",
+                )),
+                cx,
             );
             cx.notify();
             return;
@@ -478,17 +547,38 @@ impl AuthorDialog {
         }) {
             Ok(_) => cx.emit(AuthorClosed),
             Err(_) => {
-                self.error = Some(
-                    self.lang(cx)
-                        .label("Could not apply this edit", "편집을 반영할 수 없음")
-                        .into(),
+                self.set_error(
+                    Some(DialogError::Words(
+                        "Could not apply this edit",
+                        "편집을 반영할 수 없음",
+                    )),
+                    cx,
                 );
                 cx.notify();
             }
         }
     }
+    /// The field a refusal of the prepared edit belongs to: the first whose value the
+    /// refusal quotes as written, then the last whose value is in a quoted text (a quote of a
+    /// whole line holds every value; the later field is the one entered later); else the last
+    /// field, the one entered last.
+    fn field_of(&self, issue: &AuthorIssue) -> usize {
+        let quoted: Vec<&str> = issue.originals().filter(|text| !text.is_empty()).collect();
+        let filled = || {
+            self.values
+                .iter()
+                .enumerate()
+                .filter(|(_, value)| !value.trim().is_empty())
+        };
+        filled()
+            .find(|(_, value)| quoted.iter().any(|text| text.trim() == value.trim()))
+            .or_else(|| {
+                filled().rfind(|(_, value)| quoted.iter().any(|text| text.contains(value.trim())))
+            })
+            .map_or(self.values.len().saturating_sub(1), |(index, _)| index)
+    }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.error = None;
+        self.set_error(None, cx);
         match self.screen {
             Screen::Field if self.field_index > 0 => {
                 self.field_index -= 1;
@@ -640,14 +730,63 @@ impl Render for AuthorDialog {
                 }),
             ),
         )
-        .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
-            if event.keystroke.key == "escape"
-                && event.keystroke.modifiers == gpui::Modifiers::default()
-            {
-                cx.emit(AuthorClosed);
-                cx.stop_propagation();
+        .on_key_down(
+            cx.listener(|dialog, event: &gpui::KeyDownEvent, window, cx| {
+                let keystroke = &event.keystroke;
+                if keystroke.key == "escape" && keystroke.modifiers == gpui::Modifiers::default() {
+                    cx.emit(AuthorClosed);
+                    cx.stop_propagation();
+                } else if keystroke.key == "tab" {
+                    dialog.traverse(keystroke.modifiers, window, cx);
+                }
+            }),
+        )
+    }
+}
+impl AuthorDialog {
+    /// Tab and Shift+Tab go round the dialog's own stops in the order of the manual: the list
+    /// or field, then [다음] or [적용], [이전], [취소], each when the screen shows it (FR-UXA-6).
+    /// The layer the dialog stands in shares its tab indices with the regions under it, so the
+    /// window's order would leave the dialog. A field that composes keeps focus: its Tab only
+    /// ends the composition (`ux.md` 4.5). Tab with Ctrl, Alt or the platform key is not taken.
+    fn traverse(
+        &mut self,
+        modifiers: gpui::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+            return;
+        }
+        cx.stop_propagation();
+        let field = match (&self.picker, &self.input) {
+            (Some(picker), _) => Some(picker.focus_handle(cx)),
+            (None, Some(input)) => {
+                if input.read(cx).composition().is_some() {
+                    return;
+                }
+                Some(input.focus_handle(cx))
             }
-        }))
+            (None, None) => None,
+        };
+        let mut order: Vec<FocusHandle> = field.into_iter().collect();
+        if matches!(self.screen, Screen::Field | Screen::Preview) {
+            order.push(self.focus[0].clone());
+        }
+        if matches!(
+            self.screen,
+            Screen::Field | Screen::Preview | Screen::Declarations
+        ) {
+            order.push(self.focus[1].clone());
+        }
+        order.push(self.focus[2].clone());
+        let next = match order.iter().position(|handle| handle.is_focused(window)) {
+            Some(at) if modifiers.shift => (at + order.len() - 1) % order.len(),
+            Some(at) => (at + 1) % order.len(),
+            None if modifiers.shift => order.len() - 1,
+            None => 0,
+        };
+        window.focus(&order[next], cx);
     }
 }
 fn input_reason(lang: UiLanguage, e: &hbs_ui::InputError) -> String {

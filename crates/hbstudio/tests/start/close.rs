@@ -100,7 +100,8 @@ fn dont_save_quits_only_after_the_ui_state_write_answered(cx: &mut TestAppContex
     scratch.finish();
 }
 
-/// Saving while the editor still owns the preedit writes the committed syllable once.
+/// Saving while the editor still owns the preedit writes the committed syllable once, by
+/// the key (it passes the composing protection, FR-UXA-1) and by the command.
 #[gpui::test]
 fn save_includes_a_pending_hangul_syllable(cx: &mut TestAppContext) {
     use gpui::EntityInputHandler;
@@ -123,7 +124,17 @@ fn save_includes_a_pending_hangul_syllable(cx: &mut TestAppContext) {
         })
     });
     main.key("ctrl-s");
-    assert!(main.update(|_, cx| editor.read(cx).composition().is_some()));
+    h.settle();
+    assert!(main.update(|_, cx| editor.read(cx).composition().is_none()));
+    assert_eq!(
+        scratch.read(&path).unwrap(),
+        "한# 예제 프로젝트\n\n벤치 시험 둘.\n".as_bytes()
+    );
+    main.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.replace_and_mark_text_in_range(None, "글", Some(1..1), window, cx);
+        })
+    });
     let shell = super::shell(&h);
     main.update(|window, cx| {
         shell.update(cx, |shell, cx| {
@@ -134,7 +145,7 @@ fn save_includes_a_pending_hangul_syllable(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(
         scratch.read(&path).unwrap(),
-        "한# 예제 프로젝트\n\n벤치 시험 둘.\n".as_bytes()
+        "한글# 예제 프로젝트\n\n벤치 시험 둘.\n".as_bytes()
     );
     drop(main);
     drop(h);

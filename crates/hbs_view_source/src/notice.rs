@@ -68,6 +68,10 @@ pub enum SourceNotice {
     /// A quick fix was asked for while the text layer of the analysis it belongs to is stale:
     /// nothing was applied (`ux.md` 4.8; `hbs_view_source.md` 9.6). Contract row c2.
     FixStale,
+    /// The documents service refused an edit, a move, an undo or a redo for a reason the user
+    /// can act on: a DUT profile or bench file is read-only while the bench is armed
+    /// (`SafetyLocked`). Nothing changed (FR-UXA-2).
+    EditRefused(hbs_workspace::EditFailure),
 }
 
 /// The reason of [`SourceNotice::FixStale`] [출발점].
@@ -170,6 +174,15 @@ impl SourceNotice {
                 "Quick fix: {}",
                 "빠른 수정: {}",
                 unavailable(FIX_STALE_REASON.text(lang))
+            ),
+            Self::EditRefused(failure) => hbs_ui::ui_format!(
+                lang,
+                "Edit: {}",
+                "편집: {}",
+                unavailable(hbs_workspace::edit_failure_text_in(
+                    failure,
+                    crate::model_language(lang)
+                ))
             ),
         }
     }

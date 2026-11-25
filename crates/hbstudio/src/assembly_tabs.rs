@@ -46,6 +46,8 @@ pub(super) struct OpenTab {
     pub(super) view: Entity<SourceView>,
     pub(super) steps: Option<Entity<hbs_view_steps::StepsView>>,
     pub(super) diagram: Option<Entity<hbs_view_diagram::DiagramView>>,
+    /// The tab was activated once: its opening's activation came (FR-UXA-13).
+    pub(super) shown: bool,
     _notices: Vec<Subscription>,
 }
 
@@ -551,6 +553,7 @@ impl Assembly {
                         view,
                         steps,
                         diagram,
+                        shown: false,
                         _notices: subscriptions,
                     },
                 );
@@ -605,14 +608,58 @@ impl Assembly {
     pub(super) fn tab_event(&mut self, event: &TabEvent, cx: &mut Context<Self>) {
         match event {
             TabEvent::Opened { .. } => {}
-            TabEvent::Activated { .. } => {
+            TabEvent::Activated { id } => {
                 self.refresh_document_status(cx);
                 self.refresh_title(cx);
+                // The visible document is the one the shared selection names (FR-UXA-4).
+                if let Some(view) = self.source_view(id) {
+                    view.update(cx, |view, cx| view.share_selection(cx));
+                }
+                // A CSV test has no edit to lose: coming back to its tab reads the file again,
+                // so its views show the bytes an import reads now (FR-UXA-13). The activation
+                // of its opening comes right after the read.
+                let again =
+                    self.tabs.iter_mut().find(|(_, open)| open.tab == *id).map(
+                        |(document, open)| (*document, std::mem::replace(&mut open.shown, true)),
+                    );
+                if let Some((document, true)) = again {
+                    self.reload_csv(document, cx);
+                }
             }
             TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
             TabEvent::Closed { id } => self.tab_closed(id, cx),
             // Subviews share the document and dirty flag. The shell owns their focus and redraw.
             TabEvent::SubviewChanged { .. } => {}
+        }
+    }
+
+    /// Reads the CSV test `id` again from its file (`Documents::reload`): a CSV test is
+    /// read-only, so there is no edit to lose, and its views show what is on disk now
+    /// (FR-UXA-13). A document of another kind, and one that is saving, is left as it is.
+    pub(super) fn reload_csv(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .models
+            .documents
+            .read(cx)
+            .snapshot(id)
+            .filter(|snapshot| {
+                hbs_workspace::kind_of(&snapshot.path) == hbs_workspace::FileKind::TestCsv
+                    && snapshot.saving.is_none()
+            })
+            .map(|snapshot| snapshot.path.clone())
+        else {
+            return;
+        };
+        if let Err(error) = self
+            .models
+            .documents
+            .update(cx, |documents, cx| documents.reload(id, cx))
+        {
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| reload_refused_text_in(lang, &path, &error),
+                cx,
+            );
         }
     }
 

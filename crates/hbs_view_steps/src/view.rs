@@ -621,17 +621,33 @@ impl StepsView {
         let cards = self.frame.cards.clone();
         let base = snapshot.revision;
         let task = cx.background_spawn(async move {
-            crate::move_card::plan(lang, &snapshot.text, &script, &cards, line, direction)
+            let plan =
+                crate::move_card::plan(lang, &snapshot.text, &script, &cards, line, direction)?;
+            // Where the card's line stands in the lines that move with it.
+            let head = hbs_script::block_of(&snapshot.text, &script, line)
+                .ok()
+                .and_then(|block| {
+                    let first = snapshot.text.line(block.first)?.number;
+                    snapshot.text.line(line)?.number.checked_sub(first)
+                });
+            Ok::<_, String>((plan, head))
         });
         cx.spawn(async move |view, cx| {
             let result = task.await;
             view.update(cx, |view, cx| match result {
-                Ok(plan) => {
+                Ok((plan, head)) => {
                     let edited = view.services.documents.update(cx, |documents, cx| {
                         documents.edit(view.document, base, &plan.patches, EditMerge::NewStep, cx)
                     });
                     match edited {
                         Ok(edited) => {
+                            // The moved card stays the chosen one (FR-UXA-5): a move writes its
+                            // lines anew, so its line is the new line at its new place.
+                            if let Some(moved) = head.and_then(|head| {
+                                crate::move_card::moved_line(&plan, head, &edited.text)
+                            }) {
+                                view.choose_moved(moved, edited.revision, cx);
+                            }
                             view.moved_revision = Some(edited.revision);
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
@@ -666,6 +682,23 @@ impl StepsView {
         })
         .detach();
         Ok(())
+    }
+    /// Makes the moved card's new line the shared selection, measured in the revision the
+    /// move made: the view keeps the card it moved highlighted.
+    fn choose_moved(&mut self, line: LineId, revision: hbs_text::Revision, cx: &mut Context<Self>) {
+        self.frame.highlighted = Some(line);
+        self.services.navigator.update(cx, |navigator, cx| {
+            navigator.select(
+                SelectionSnapshot {
+                    document: self.document,
+                    line,
+                    range: None,
+                    revision,
+                    by: self.tag,
+                },
+                cx,
+            )
+        });
     }
     fn notice(&mut self, error: StepsError, cx: &mut Context<Self>) {
         let lang = self.appearance.read(cx).snapshot().language;
@@ -751,16 +784,9 @@ impl StepsView {
             });
             return;
         };
-        if self
-            .services
-            .documents
-            .read(cx)
-            .snapshot(self.document)
-            .is_none_or(|snapshot| snapshot.revision != selection.revision)
-        {
-            self.reveal_selection = false;
-            return;
-        }
+        // The navigator's rule (D-13): a text newer than the selection's revision uses only its
+        // `line`, which stays the same line across edits (I2). A line the cards do not hold is
+        // highlighted on no card.
         self.frame.highlighted = Some(selection.line);
         if let Some(built) = &self.built {
             let mut parent = built

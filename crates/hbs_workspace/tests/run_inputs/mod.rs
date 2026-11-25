@@ -46,15 +46,17 @@ fn state(s: &Services, id: DocumentId, cx: &mut TestAppContext) -> State {
     s.analysis.read_with(cx, |a, _| a.run_inputs(id))
 }
 
+/// FR-UXA-33: catches a save that writes a test the line limit of `open` and of the run inputs
+/// refuses. The save is refused with the line and its length, the file keeps its bytes, the
+/// document stays unsaved, and the run inputs are not those of a saved test (an import beyond
+/// the limit is `unread_imports_and_the_closure_limit_name_the_failed_input`).
 #[gpui::test]
-fn a_saved_test_that_exceeds_the_cli_line_limit_keeps_its_input_error(cx: &mut TestAppContext) {
+fn a_test_beyond_the_line_limit_is_not_saved_and_is_no_saved_input(cx: &mut TestAppContext) {
     let scratch = Scratch::new("run-input-edited-limit");
     let project = example_project(&scratch);
     let services = Services::new(&product_place(&scratch), cx);
-    let test = scratch.write(
-        &["example", "tests", "limit.hbt"],
-        b"test Example\n  wait 1 ms\n",
-    );
+    let original = b"test Example\n  wait 1 ms\n";
+    let test = scratch.write(&["example", "tests", "limit.hbt"], original);
     services
         .project
         .update(cx, |p, cx| p.open_folder(&project, cx))
@@ -71,20 +73,21 @@ fn a_saved_test_that_exceeds_the_cli_line_limit_keeps_its_input_error(cx: &mut T
     assert!(matches!(state(&services, id, cx), State::Ready(_)));
     let comment = format!("#{}\n", "x".repeat(hbs_files::TEXT_INPUT_LINE_MAX));
     append(&services, id, &comment, cx);
-    services
-        .documents
-        .update(cx, |d, cx| d.save(id, cx))
-        .unwrap_or_else(|error| panic!("saving the long line: {error:?}"));
+    let refused = services.documents.update(cx, |d, cx| d.save(id, cx));
+    assert_eq!(
+        refused,
+        Err(hbs_workspace::SaveError::LineTooLong {
+            line: 3,
+            bytes: hbs_files::TEXT_INPUT_LINE_MAX as u64 + 1,
+            limit: hbs_files::TEXT_INPUT_LINE_MAX as u64,
+        })
+    );
     cx.run_until_parked();
     let bytes = std::fs::read(&test).unwrap_or_else(|error| panic!("saved bytes: {error}"));
-    let Err(error) = hbs_files::check_input_limits(&bytes, hbs_files::InputClass::Test.limits())
-    else {
-        panic!("saved test did not exceed its line limit");
-    };
-    assert!(
-        matches!(state(&services, id, cx), State::Unavailable(Reason::Input(detail))
-        if detail.korean.contains(test.to_string_lossy().as_ref()) && detail.korean.contains(&error.to_string()))
-    );
+    assert_eq!(bytes, original);
+    let snapshot = services.documents.read_with(cx, |d, _| d.snapshot(id));
+    assert!(snapshot.is_some_and(|snapshot| snapshot.dirty && snapshot.saving.is_none()));
+    assert!(!matches!(state(&services, id, cx), State::Ready(_)));
     scratch.finish();
 }
 

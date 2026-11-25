@@ -211,7 +211,8 @@ fn a_toml_document_has_the_tokens_and_tables_of_its_tree(cx: &mut TestAppContext
 }
 
 /// A TOML document the parser refuses: the layer ran, the refusal is `not_toml` with its
-/// excerpt, and there is no token, no entry and no finding (the refusal is no diagnostic).
+/// excerpt, there is no token and no entry, and the refusal is the layer's one finding
+/// `toml-syntax` at the parser's place (FR-UXA-12: catches a refusal whose place shows nowhere).
 #[gpui::test]
 fn a_toml_document_the_parser_refuses_is_not_toml(cx: &mut TestAppContext) {
     let scratch = Scratch::new("analysis-not-toml");
@@ -229,7 +230,27 @@ fn a_toml_document_the_parser_refuses_is_not_toml(cx: &mut TestAppContext) {
     assert_eq!(analysis.layers[CheckLayer::Text.index()], LayerState::Done);
     assert!(analysis.tokens.is_empty());
     assert!(analysis.outline.is_empty());
-    assert!(analysis.findings.is_empty());
+    let [finding] = &analysis.findings[..] else {
+        panic!("one finding of the refusal: {:?}", analysis.findings);
+    };
+    assert_eq!(finding.layer, CheckLayer::Text);
+    assert_eq!(finding.diagnostic.kind.0, "toml-syntax");
+    assert_eq!(finding.diagnostic.severity, hbs_schema::Severity::Error);
+    assert_eq!(finding.diagnostic.layer, hbs_schema::Layer::Syntax);
+    // `port = ` ends the second line, which starts at byte 11: the place is on that line.
+    assert!(
+        (11..=19).contains(&finding.diagnostic.range.start),
+        "{:?}",
+        finding.diagnostic.range
+    );
+    assert!(finding.diagnostic.message.starts_with("TOML이 아니다: "));
+    assert!(
+        finding
+            .diagnostic
+            .message_in(hbs_schema::language::Language::English)
+            .starts_with("Invalid TOML: ")
+    );
+    assert_eq!(finding.fix, hbs_workspace::FixState::NoFixFunction);
     scratch.finish();
 }
 

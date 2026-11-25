@@ -44,6 +44,9 @@ pub struct Documents {
     next_request: u64,
     /// The raw value of the next create request number; numbers are never reused.
     next_create: u64,
+    /// The DUT profiles and bench files are read-only: no edit, move, undo, redo or save of
+    /// one (`set_safety_locked`, FR-UXA-2).
+    safety_locked: bool,
 }
 
 /// One open document.
@@ -93,6 +96,35 @@ impl Documents {
             next_document: FIRST_DOCUMENT,
             next_request: 1,
             next_create: 1,
+            safety_locked: false,
+        }
+    }
+
+    /// Makes the DUT profiles and bench files read-only (`locked`) or writable again (design
+    /// 10 "DUT 프로필 쪽": while the bench is armed the safety fields are read-only and the
+    /// safety rule wins; FR-UXA-2). While locked, `edit`, `move_lines`, `undo` and `redo` of a
+    /// document of kind `DutProfile` or `Bench` answer `EditFailure::SafetyLocked` and `save`
+    /// answers `SaveError::SafetyLocked`; nothing changes. A reload is not refused: it makes
+    /// the document the bytes on disk and writes nothing. The caller (the assembly) sets it
+    /// from the bench state; this service knows no bench.
+    pub fn set_safety_locked(&mut self, locked: bool) {
+        self.safety_locked = locked;
+    }
+
+    /// Whether the DUT profiles and bench files are read-only (`set_safety_locked`).
+    pub fn safety_locked(&self) -> bool {
+        self.safety_locked
+    }
+
+    /// Why the document at `index` takes no edit, or `Ok`: a CSV test is read-only, and a DUT
+    /// profile or bench file while the safety fields are locked.
+    fn check_writable(&self, index: usize) -> Result<(), EditFailure> {
+        match hbs_files::kind_of(&self.entries[index].snapshot.path) {
+            hbs_files::FileKind::TestCsv => Err(EditFailure::ReadOnlyCsv),
+            hbs_files::FileKind::DutProfile | hbs_files::FileKind::Bench if self.safety_locked => {
+                Err(EditFailure::SafetyLocked)
+            }
+            _ => Ok(()),
         }
     }
 
@@ -304,9 +336,7 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
-        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
-            return Err(EditFailure::ReadOnlyCsv);
-        }
+        self.check_writable(index)?;
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
         let before = entry.buffer.snapshot();
@@ -364,9 +394,7 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
-        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
-            return Err(EditFailure::ReadOnlyCsv);
-        }
+        self.check_writable(index)?;
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
         if base != current {
@@ -427,11 +455,26 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Revision, SaveError> {
         let index = self.index(id).ok_or(SaveError::UnknownDocument)?;
-        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
-            return Err(SaveError::ReadOnlyCsv);
+        match self.check_writable(index) {
+            Err(EditFailure::ReadOnlyCsv) => return Err(SaveError::ReadOnlyCsv),
+            Err(_) => return Err(SaveError::SafetyLocked),
+            Ok(()) => {}
         }
         if self.entries[index].snapshot.saving.is_some() {
             return Err(SaveError::InProgress);
+        }
+        // A file that open would refuse is not written (`ux.md` 4.7, FR-UXA-33): the document
+        // stays unsaved and the cause is the one an open would show.
+        let text = &self.entries[index].snapshot.text;
+        let size = text.as_bytes().len() as u64;
+        if size > DOCUMENT_MAX_BYTES {
+            return Err(SaveError::TooLarge {
+                bytes: size,
+                limit: DOCUMENT_MAX_BYTES,
+            });
+        }
+        if let Some(OpenError::LineTooLong { line, bytes, limit }) = disk::long_line(text) {
+            return Err(SaveError::LineTooLong { line, bytes, limit });
         }
         // Reserve a single-use name in the shared per-process sequence before dispatch.
         let prepared = hbs_files::prepare_save(&self.entries[index].file);
@@ -562,9 +605,7 @@ impl Documents {
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
         let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
-        if hbs_files::kind_of(&self.entries[index].snapshot.path) == hbs_files::FileKind::TestCsv {
-            return Err(EditFailure::ReadOnlyCsv);
-        }
+        self.check_writable(index)?;
         let entry = &mut self.entries[index];
         let current = entry.snapshot.revision;
         let before = entry.buffer.snapshot();

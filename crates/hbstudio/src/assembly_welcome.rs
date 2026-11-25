@@ -11,8 +11,25 @@ impl Assembly {
         self.parts.welcome.borrow().clone()
     }
     fn workspace_available(&mut self, cx: &mut Context<Self>) -> bool {
-        if self
-            .models
+        if self.workspace_busy(cx) {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Unavailable (bench connected or run in progress)",
+                        "쓸 수 없음(벤치 연결 또는 실행 중)",
+                    )
+                },
+                cx,
+            );
+            return false;
+        }
+        true
+    }
+    /// A bench is connected or a run has not ended: the welcome actions do not change the
+    /// workspace under them.
+    fn workspace_busy(&self, cx: &Context<Self>) -> bool {
+        self.models
             .station
             .read(cx)
             .snapshot()
@@ -27,20 +44,6 @@ impl Assembly {
                 .current
                 .as_ref()
                 .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
-        {
-            self.translated_notice(
-                NoticeLevel::Warning,
-                |lang| {
-                    lang.label(
-                        "Unavailable (bench connected or run in progress)",
-                        "쓸 수 없음(벤치 연결 또는 실행 중)",
-                    )
-                },
-                cx,
-            );
-            return false;
-        }
-        true
     }
     pub(super) fn welcome_action(&mut self, action: WelcomeAction, cx: &mut Context<Self>) {
         if action == WelcomeAction::OpenFolder {
@@ -89,13 +92,36 @@ impl Assembly {
                 let _ = this.update(cx, |this, cx| this.setup_at(&path, cx));
                 return;
             }
+            // A run or a bench connection that began while the folder was chosen: nothing is
+            // written (FR-UXA-38 (b)).
+            if !this
+                .update(cx, |this, cx| this.workspace_available(cx))
+                .unwrap_or(false)
+            {
+                return;
+            }
             let result = cx
                 .background_executor()
                 .spawn(async move { hbs_workspace::create_welcome_example(&path) })
                 .await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok(p) => {
-                    if !this.workspace_available(cx) {
+                    // One that began while the files were written: the example is there and
+                    // the notice says so, but it is not opened under the run or the bench.
+                    if this.workspace_busy(cx) {
+                        let root = p.root.clone();
+                        this.translated_notice(
+                            NoticeLevel::Warning,
+                            move |lang| {
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Example project created at {} and not opened: Unavailable (bench connected or run in progress)",
+                                    "예제 프로젝트를 {}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)",
+                                    root.display()
+                                )
+                            },
+                            cx,
+                        );
                         return;
                     }
                     if let Err(e) = this.open_folder(&p.root, cx) {
