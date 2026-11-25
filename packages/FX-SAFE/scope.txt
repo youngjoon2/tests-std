@@ -28,3 +28,4 @@ path docs/interfaces/hbstudio.md
 protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 crate hbstudio
+path crates/hbstudio/tests/fx_ui2/**
