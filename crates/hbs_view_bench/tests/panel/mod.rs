@@ -493,3 +493,279 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
             .is_some()
     );
 }
+
+fn discovered() -> (hbs_station::DiscoveryQuery, hbs_station::DiscoveryCandidate) {
+    (
+        hbs_station::DiscoveryQuery {
+            driver: "demo.fan_ascii".into(),
+            transport: "serial".into(),
+        },
+        hbs_station::DiscoveryCandidate {
+            address: "serial:usb=FFFF:0001:EXAMPLE0001".into(),
+            hint: hbs_station::DiscoveryHint {
+                serial: Some("EXAMPLE0001".into()),
+                ..Default::default()
+            },
+        },
+    )
+}
+
+/// FX-WIZ, FR-UXB-20: the panel's tree shows the last discovery under the driver and transport
+/// it asked for, each address with the clue the system gave, and its buttons that cannot act say
+/// why, as the palette does. Catches a discovery the panel does not show (its [Discover] used to
+/// open the setup wizard), an address shown without its query, and an off button with no reason.
+#[gpui::test]
+fn the_panel_shows_a_discovery_under_its_query_and_says_why_a_button_is_off(
+    cx: &mut TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        BenchPanel::new(station.clone(), None, look, 0, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let (query, candidate) = discovered();
+    let mut snap = BenchSnapshot::default();
+    snap.discovery = Some(query);
+    snap.candidates = Some(Arc::from([candidate]));
+    visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
+    visual.run_until_parked();
+    visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let frame = panel.read(cx).frame(cx);
+        let rows: Vec<_> = frame
+            .rows
+            .iter()
+            .map(|r| {
+                (
+                    r.depth,
+                    r.label.as_deref().unwrap().to_owned(),
+                    r.detail.as_deref().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    0,
+                    "탐색 · demo.fan_ascii · serial".to_owned(),
+                    "탐색된 주소 1개".to_owned()
+                ),
+                (
+                    1,
+                    "serial:usb=FFFF:0001:EXAMPLE0001".to_owned(),
+                    "탐색 단서 · 제조사 알 수 없음 · 모델 알 수 없음 · 시리얼 EXAMPLE0001 · 위치 알 수 없음 · USB 시리얼 주소 · 실장비 미검증".to_owned()
+                )
+            ]
+        );
+    });
+    // Disconnected: arming says why; connected: discovery, preflight and connection say why.
+    assert!(
+        visual
+            .debug_bounds("bench-arm-unavailable:쓸 수 없음(연결 안 됨)")
+            .is_some()
+    );
+    assert!(
+        visual
+            .debug_bounds("bench-connect-unavailable:쓸 수 없음(연결 안 됨)")
+            .is_none()
+    );
+    snap.connection = Some(7);
+    visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    for id in ["bench-discover", "bench-inspect", "bench-connect"] {
+        let selector: &'static str = Box::leak(
+            format!("{id}-unavailable:쓸 수 없음(벤치가 연결되어 있음)").into_boxed_str(),
+        );
+        assert!(visual.debug_bounds(selector).is_some(), "{selector}");
+    }
+}
+
+/// FX-WIZ, FR-UXA-46: the bench page has the panel's [Discover], [Identity check] and [Connect].
+/// A press asks for the panel's own action for the page's document; a button that cannot act is
+/// off for the panel's reason and asks nothing; the page shows each device's identity with the
+/// stage it comes from and the last discovery. Catches a page without the actions, a press that
+/// asks for another action or document, an off button that still asks, its reason differing from
+/// the panel's, and a preflight's identity shown as if read from a device.
+#[cfg(feature = "fixtures")]
+#[gpui::test]
+fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery(
+    cx: &mut TestAppContext,
+) {
+    use std::fs;
+    let root = hbs_testkit::scratch_dir("bench-page-actions");
+    fs::create_dir(root.join("product")).unwrap();
+    let bench = root.join("settings.bench.toml");
+    fs::write(
+        &bench,
+        include_str!("../../../../fixtures/s4/bench/settings.bench.toml"),
+    )
+    .unwrap();
+    let docs = cx.new(Documents::new);
+    let project = cx.new(|cx| Project::new(docs.clone(), ScanLimits::PRODUCT, cx));
+    let regs = cx.new(|cx| {
+        Registries::new(
+            PackPlaceInputs::new(Arc::<std::path::Path>::from(root.join("product"))),
+            project.clone(),
+            docs.clone(),
+            cx,
+        )
+    });
+    docs.update(cx, |d, cx| d.open(&bench, cx)).unwrap();
+    let station = cx.new(|cx| Station::new(None, cx));
+    cx.run_until_parked();
+    let id = docs.read_with(cx, |d, _| d.ids()[0]);
+    let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        BenchEditor::new(
+            BenchEditorServices {
+                documents: docs.clone(),
+                registries: regs.clone(),
+                station: station.clone(),
+            },
+            id,
+            look,
+            0,
+            window,
+            cx,
+        )
+    });
+    let editor = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = asked.clone();
+    let _watch = visual.update(|_, cx| {
+        cx.subscribe(&editor, move |_, request: &BenchPageAction, _| {
+            sink.borrow_mut().push(*request)
+        })
+    });
+    visual.run_until_parked();
+    let press = |visual: &mut VisualTestContext, id: &str| {
+        visual.update(|w, cx| w.draw(cx).clear(cx));
+        let selector: &'static str = Box::leak(format!("{id}-label").into_boxed_str());
+        let bounds = visual
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing {selector}"));
+        visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+    };
+    for id in [
+        "bench-page-discover",
+        "bench-page-identify",
+        "bench-page-connect",
+    ] {
+        press(&mut visual, id);
+    }
+    assert_eq!(
+        *asked.borrow(),
+        [
+            BenchAction::Discover,
+            BenchAction::Preflight,
+            BenchAction::Connect
+        ]
+        .map(|action| BenchPageAction {
+            action,
+            document: id
+        })
+    );
+    // A preflight and a discovery: their rows on the page.
+    let (query, candidate) = discovered();
+    let preflight = Arc::new(BenchObservation {
+        idle_time: None,
+        session: 0,
+        revision: None,
+        closed: false,
+        state: Known::Known(BenchPhase::Disarmed),
+        fingerprint: None,
+        devices: vec![BenchDevice {
+            device: "sensor".into(),
+            connection: "sensor".into(),
+            state: Known::Known(DevicePhase::Disconnected),
+            identity: Known::Known(DeviceIdentity::Unverifiable),
+            unreadable_protection: None,
+            unverified_safety: None,
+            evidence: vec![],
+        }],
+        channels: vec![],
+        permit: None,
+        evidence: vec![],
+        detail: None,
+    });
+    visual.update(|_, cx| {
+        let mut snapshot = (*station.read(cx).snapshot()).clone();
+        snapshot.bench.preflight = Some(preflight);
+        snapshot.bench.discovery = Some(query);
+        snapshot.bench.candidates = Some(Arc::from([candidate]));
+        station.update(cx, |s, cx| hbs_station::fixtures::publish(s, snapshot, cx));
+    });
+    visual.run_until_parked();
+    let rows = visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        editor
+            .read(cx)
+            .frame(cx)
+            .rows
+            .iter()
+            .map(|r| {
+                (
+                    r.label.as_deref().unwrap().to_owned(),
+                    r.detail.as_deref().unwrap_or("").to_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    let tail = &rows[rows.len() - 3..];
+    assert_eq!(
+        tail,
+        [
+            (
+                "sensor · 신원".to_owned(),
+                "연결 안 됨 · 확인할 수 없음 · 사전 점검".to_owned()
+            ),
+            (
+                "탐색 · demo.fan_ascii · serial".to_owned(),
+                "탐색된 주소 1개".to_owned()
+            ),
+            (
+                "serial:usb=FFFF:0001:EXAMPLE0001".to_owned(),
+                "탐색 단서 · 제조사 알 수 없음 · 모델 알 수 없음 · 시리얼 EXAMPLE0001 · 위치 알 수 없음 · USB 시리얼 주소 · 실장비 미검증".to_owned()
+            )
+        ]
+    );
+    // Connected: the three are off for the panel's reason, and a press asks nothing.
+    let snap = visual.update(|_, cx| {
+        let mut snapshot = (*station.read(cx).snapshot()).clone();
+        snapshot.bench.connection = Some(4);
+        station.update(cx, |s, cx| {
+            hbs_station::fixtures::publish(s, snapshot.clone(), cx)
+        });
+        snapshot.bench
+    });
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    for (id, action) in [
+        ("bench-page-discover", BenchAction::Discover),
+        ("bench-page-identify", BenchAction::Preflight),
+        ("bench-page-connect", BenchAction::Connect),
+    ] {
+        let reason = action
+            .unavailable(&snap)
+            .unwrap()
+            .text(hbs_ui::UiLanguage::Korean);
+        assert_eq!(reason, "벤치가 연결되어 있음");
+        let selector: &'static str =
+            Box::leak(format!("{id}-unavailable:쓸 수 없음({reason})").into_boxed_str());
+        assert!(visual.debug_bounds(selector).is_some(), "{selector}");
+    }
+    press(&mut visual, "bench-page-connect");
+    assert_eq!(asked.borrow().len(), 3);
+    assert_eq!(
+        visual.update(|_, cx| editor.read(cx).message().map(|m| m.to_string())),
+        Some("쓸 수 없음(벤치가 연결되어 있음)".to_owned())
+    );
+}

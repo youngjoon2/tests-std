@@ -1,4 +1,5 @@
 //! Schema-driven document controls. Each edit belongs to a published document revision.
+use crate::{BenchAction, found};
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Window, div, prelude::*,
@@ -20,8 +21,39 @@ use std::{rc::Rc, sync::Arc};
 pub enum BenchEditorEvent {
     OpenFile(DocumentId),
 }
+/// A press of the bench page's [Discover], [Identity check] or [Connect] (FX-WIZ, FR-UXA-46):
+/// the bench panel's own action, asked for the bench file of `document`. Whoever assembles the
+/// window does it the way it does the panel's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BenchPageAction {
+    pub action: BenchAction,
+    pub document: DocumentId,
+}
+/// The bench page's actions: the panel's action each one is, its id and its label.
+fn page_actions(lang: hbs_ui::UiLanguage) -> [(BenchAction, &'static str, &'static str); 3] {
+    [
+        (
+            BenchAction::Discover,
+            "bench-page-discover",
+            lang.label("Discover", "탐색"),
+        ),
+        // The preflight of the saved files: the identity it shows is the declaration's until the
+        // device is opened (ux.md 2.1, the identity's two steps).
+        (
+            BenchAction::Preflight,
+            "bench-page-identify",
+            lang.label("Identity check", "신원 확인"),
+        ),
+        (
+            BenchAction::Connect,
+            "bench-page-connect",
+            lang.label("Connect", "연결"),
+        ),
+    ]
+}
 struct Fields {
     rows: Vec<TreeRow>,
+    parents: Vec<Option<usize>>,
 }
 impl TreeSource for Fields {
     fn len(&self) -> usize {
@@ -30,16 +62,51 @@ impl TreeSource for Fields {
     fn row(&self, i: usize) -> Option<TreeRow> {
         self.rows.get(i).cloned()
     }
-    fn parent(&self, _: usize) -> Option<usize> {
-        None
+    fn parent(&self, i: usize) -> Option<usize> {
+        self.parents.get(i).copied().flatten()
     }
     fn position(&self, id: &str) -> Option<usize> {
         let i: usize = id.parse().ok()?;
         (i < self.len()).then_some(i)
     }
 }
-fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm) -> Fields {
-    let mut rows: Vec<TreeRow> = form
+impl Fields {
+    fn push(&mut self, parent: Option<usize>, label: String, detail: String, icon: Icon) -> usize {
+        let index = self.rows.len();
+        self.rows.push(TreeRow {
+            id: index.to_string().into(),
+            depth: u16::from(parent.is_some()),
+            label: label.into(),
+            detail: Some(detail.into()),
+            expanded: None,
+            icon: Some(icon),
+        });
+        self.parents.push(parent);
+        index
+    }
+    /// After the file's rows: what the shown observation says of each device's identity, and
+    /// the last discovery with the addresses it found (FX-WIZ). The row ids stay their indices:
+    /// a row past the fields chooses no field.
+    fn add_seen(&mut self, lang: hbs_ui::UiLanguage, seen: &found::Seen) {
+        for (label, detail) in seen.identities(lang) {
+            self.push(None, label, detail, Icon::Info);
+        }
+        let (Some(label), Some((state, icon, _))) = (seen.label(lang), seen.state(lang)) else {
+            return;
+        };
+        let root = self.push(None, label, state, icon);
+        for c in seen.candidates() {
+            self.push(
+                Some(root),
+                c.address.clone(),
+                found::clue(lang, c),
+                Icon::Link,
+            );
+        }
+    }
+}
+fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm, seen: &found::Seen) -> Fields {
+    let rows: Vec<TreeRow> = form
         .fields
         .iter()
         .enumerate()
@@ -88,17 +155,18 @@ fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm) -> Fields {
             }
         })
         .collect();
+    let parents = vec![None; rows.len()];
+    let mut fields = Fields { rows, parents };
     for (device, driver) in &form.drivers {
-        rows.push(TreeRow {
-            id: rows.len().to_string().into(),
-            depth: 0,
-            label: hbs_ui::ui_format!(lang, "{} · Driver", "{} · 드라이버", device.as_str()).into(),
-            detail: Some(driver.clone().into()),
-            expanded: None,
-            icon: Some(Icon::Info),
-        });
+        fields.push(
+            None,
+            hbs_ui::ui_format!(lang, "{} · Driver", "{} · 드라이버", device.as_str()),
+            driver.clone(),
+            Icon::Info,
+        );
     }
-    Fields { rows }
+    fields.add_seen(lang, seen);
+    fields
 }
 #[derive(Clone)]
 pub struct BenchEditorServices {
@@ -115,15 +183,20 @@ pub struct BenchEditor {
     look: Entity<UiAppearance>,
     tree: Entity<Tree>,
     input: Entity<TextInput>,
-    focus: [FocusHandle; 4],
+    focus: [FocusHandle; 7],
     form: Option<Arc<BenchForm>>,
     selected: Option<usize>,
     epoch: Rc<()>,
+    /// The latest rows asked for after a bench change; an older answer is not shown.
+    projection: Rc<()>,
+    /// What the station's bench snapshot says of the identities and the last discovery.
+    seen: found::Seen,
     message: Option<SharedString>,
     menu: Option<Entity<hbs_ui::menu::Menu>>,
     menu_tab: isize,
 }
 impl EventEmitter<BenchEditorEvent> for BenchEditor {}
+impl EventEmitter<BenchPageAction> for BenchEditor {}
 impl Focusable for BenchEditor {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.tree.focus_handle(cx)
@@ -191,8 +264,13 @@ impl BenchEditor {
             this.refresh(cx)
         })
         .detach();
-        cx.subscribe(&station, |_, _, e: &StationEvent, cx| {
-            if matches!(e, StationEvent::Changed(_)) {
+        cx.subscribe(&station, |this, _, e: &StationEvent, cx| {
+            if let StationEvent::Changed(snapshot) = e {
+                let seen = found::Seen::of(&snapshot.bench);
+                if seen != this.seen {
+                    this.seen = seen;
+                    this.reproject(cx);
+                }
                 cx.notify()
             }
         })
@@ -211,6 +289,7 @@ impl BenchEditor {
             }
         })
         .detach();
+        let seen = found::Seen::of(&station.read(cx).snapshot().bench);
         let mut editor = Self {
             documents,
             id,
@@ -223,9 +302,11 @@ impl BenchEditor {
             form: None,
             selected: None,
             epoch: Rc::new(()),
+            projection: Rc::new(()),
+            seen,
             message: None,
             menu: None,
-            menu_tab: tab + 6,
+            menu_tab: tab + 9,
         };
         editor.refresh(cx);
         editor
@@ -235,8 +316,36 @@ impl BenchEditor {
         self.form = None;
         self.menu = None;
         self.tree.update(cx, |t, cx| {
-            t.set_source(Rc::new(Fields { rows: Vec::new() }), cx)
+            t.set_source(
+                Rc::new(Fields {
+                    rows: Vec::new(),
+                    parents: Vec::new(),
+                }),
+                cx,
+            )
         });
+    }
+    /// The rows again for the form read last, after the bench's identities or discovery
+    /// changed: made on the background, the latest asked for shown.
+    fn reproject(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.form.clone() else {
+            return;
+        };
+        let lang = self.look.read(cx).snapshot().language;
+        let seen = self.seen.clone();
+        let stamp = Rc::new(());
+        self.projection = stamp.clone();
+        let work = cx.background_spawn(async move { prepare(lang, &form, &seen) });
+        cx.spawn(async move |this, cx| {
+            let rows = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if Rc::ptr_eq(&stamp, &this.projection) {
+                    this.tree
+                        .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                }
+            });
+        })
+        .detach();
     }
     /// Reads the form again. The rows and the chosen field stay until the new form is read: a
     /// value written does not empty the list or drop the choice (FR-UXA-42).
@@ -265,6 +374,7 @@ impl BenchEditor {
             return;
         };
         let ready = ready.clone();
+        let seen = self.seen.clone();
         let work = cx.background_spawn(async move {
             BenchForm::read(
                 doc,
@@ -275,8 +385,8 @@ impl BenchEditor {
                 ),
             )
             .map(|form| {
-                let rows = prepare(lang, &form);
-                (form, rows)
+                let rows = prepare(lang, &form, &seen);
+                (form, rows, seen)
             })
         });
         cx.spawn(async move |this, cx| {
@@ -286,13 +396,19 @@ impl BenchEditor {
                     return;
                 }
                 match result {
-                    Ok((form, rows)) => {
+                    Ok((form, rows, seen)) => {
                         this.message =
                             (!form.issues.is_empty()).then(|| form.issues.join("\n").into());
                         let form = Arc::new(form);
                         this.form = Some(form.clone());
                         this.tree
                             .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                        // Rows asked for with the form before this one are not shown; a bench
+                        // change while this form was read is shown again with it.
+                        this.projection = Rc::new(());
+                        if seen != this.seen {
+                            this.reproject(cx);
+                        }
                         // The chosen field stays chosen, its list of values made anew for this
                         // form.
                         match this.selected.filter(|&i| i < form.fields.len()) {
@@ -564,6 +680,38 @@ impl Render for BenchEditor {
                             });
                             this.message = result.err().map(Into::into);
                             cx.notify();
+                        });
+                    }),
+            );
+        }
+        // The bench panel's discovery, preflight and connection for this file, off for the
+        // reason the panel's button is (FX-WIZ, FR-UXA-46).
+        let bench = self.station.read(cx).snapshot();
+        for (i, (action, id, label)) in page_actions(lang).into_iter().enumerate() {
+            let entity = cx.weak_entity();
+            let unavailable = action.unavailable(&bench.bench).map(|reason| {
+                let reason = reason.text(lang);
+                SharedString::from(hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({reason})",
+                    "쓸 수 없음({reason})"
+                ))
+            });
+            controls = controls.child(
+                Button::new(id, label, &self.focus[4 + i], self.look.clone())
+                    .unavailable(unavailable.clone())
+                    .on_activate(move |_, cx| {
+                        let unavailable = unavailable.clone();
+                        let _ = entity.update(cx, |this, cx| {
+                            if let Some(reason) = unavailable {
+                                this.message = Some(reason);
+                                cx.notify();
+                                return;
+                            }
+                            cx.emit(BenchPageAction {
+                                action,
+                                document: this.id,
+                            });
                         });
                     }),
             );

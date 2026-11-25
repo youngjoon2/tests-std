@@ -2,11 +2,12 @@
 mod approval;
 mod editor;
 mod evidence;
+mod found;
 mod setup;
 pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
-pub use setup::{BenchSetupWizard, SetupWizardEvent};
+pub use setup::{BenchSetupWizard, SetupField, SetupStep, SetupWizardEvent};
 mod rows;
-pub use editor::{BenchEditor, BenchEditorEvent, BenchEditorServices};
+pub use editor::{BenchEditor, BenchEditorEvent, BenchEditorServices, BenchPageAction};
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Window, div, prelude::*,
@@ -118,6 +119,43 @@ impl BenchAction {
             Self::Close => s.connection.is_some() && s.pending.is_none(),
         }
     }
+    /// Why the action cannot run in `s`'s state, in both languages; `None` while it can
+    /// ([`BenchAction::enabled`]). The bench panel's buttons, the bench page's and the palette's
+    /// rows give this reason for the same state (FR-GAP-17, FX-WIZ).
+    pub fn unavailable(self, s: &BenchSnapshot) -> Option<hbs_ui::UiPhrase> {
+        if self.enabled(s) {
+            return None;
+        }
+        if self == Self::MakeSafe {
+            let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                .map(|lang| s.safety_request_unavailable_in(lang.labels()));
+            return Some(hbs_ui::UiPhrase::new(english?, korean?));
+        }
+        let needs_none = matches!(
+            self,
+            Self::Setup | Self::Preflight | Self::Connect | Self::Discover | Self::PickDocument
+        );
+        Some(if s.pending.is_some() {
+            hbs_ui::UiPhrase::new(
+                "Waiting for a bench reply",
+                "벤치 요청의 응답을 기다리는 중",
+            )
+        } else if s.stale || s.selection_changed {
+            hbs_ui::UiPhrase::new(
+                "The current bench state is unknown",
+                "현재 벤치 상태를 확인할 수 없음",
+            )
+        } else if needs_none && s.connection.is_some() {
+            hbs_ui::UiPhrase::new("A bench is connected", "벤치가 연결되어 있음")
+        } else if !needs_none && s.connection.is_none() {
+            hbs_ui::UiPhrase::new("Disconnected", "연결 안 됨")
+        } else {
+            hbs_ui::UiPhrase::new(
+                "Not possible in the current bench state",
+                "현재 벤치 상태에서는 할 수 없음",
+            )
+        })
+    }
 }
 pub struct BenchPanel {
     machine_root: Option<Result<hbs_workspace::StoreRoot, hbs_workspace::StoreError>>,
@@ -130,6 +168,10 @@ pub struct BenchPanel {
     look: Entity<UiAppearance>,
     focus: [FocusHandle; 11],
     enabled: [bool; 11],
+    /// Why each button is off: `쓸 수 없음(이유)`, as the palette and the bench page say it.
+    reasons: [Option<SharedString>; 11],
+    /// The last discovery the station holds: rows of the tree (FX-WIZ).
+    seen: found::Seen,
     safe_label: SharedString,
     detail: Option<SharedString>,
     report: Option<Arc<BenchObservation>>,
@@ -215,6 +257,8 @@ impl BenchPanel {
             look,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
             enabled: [false; 11],
+            reasons: Default::default(),
+            seen: found::Seen::default(),
             safe_label: lang.label("Make safe", "안전 상태로").into(),
             detail: None,
             report: None,
@@ -303,12 +347,21 @@ impl BenchPanel {
                 },
             );
         self.enabled = BenchAction::items(lang).map(|(action, _, _)| action.enabled(snapshot));
-        let report = snapshot
-            .observation
-            .as_ref()
-            .filter(|r| !r.closed)
-            .or(snapshot.preflight.as_ref())
-            .or(snapshot.observation.as_ref());
+        // `안전 상태로` carries its reason in its label.
+        self.reasons = BenchAction::items(lang).map(|(action, _, _)| {
+            action
+                .unavailable(snapshot)
+                .filter(|_| action != BenchAction::MakeSafe)
+                .map(|reason| {
+                    let reason = reason.text(lang);
+                    hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+                        .into()
+                })
+        });
+        let seen = found::Seen::of(snapshot);
+        let seen_changed = seen != self.seen;
+        self.seen = seen;
+        let report = found::shown(snapshot).map(|(report, _)| report);
         self.detail_fault = snapshot.error.is_some();
         self.detail = snapshot
             .error
@@ -331,7 +384,7 @@ impl BenchPanel {
             (None, None) => false,
             _ => true,
         };
-        if changed {
+        if changed || seen_changed {
             self.report = report.cloned();
             self.project(cx);
         }
@@ -380,8 +433,10 @@ impl BenchPanel {
         let report = self.report.clone();
         let collapsed = self.collapsed.clone();
         let ledger = self.ledger.clone();
+        let seen = self.seen.clone();
         let work = cx.background_spawn(async move {
             let mut rows = Rows::prepare(lang, report.as_deref(), &collapsed);
+            rows.add_discovery(&seen, &collapsed);
             rows.add_energize_channels(&ledger);
             rows
         });
@@ -500,6 +555,7 @@ impl Render for BenchPanel {
             controls = controls.child(
                 hbs_ui::Button::new(id, label, &self.focus[i], self.look.clone())
                     .disabled(!self.enabled[i])
+                    .unavailable(self.reasons[i].clone())
                     .on_activate(move |_, cx| {
                         let _ = this.update(cx, |panel, cx| {
                             if panel.enabled[i] {

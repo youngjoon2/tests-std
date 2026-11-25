@@ -23,6 +23,44 @@ fn id(parts: &[&str]) -> SharedString {
 }
 
 impl Rows {
+    /// The last discovery: a row naming its driver and transport with its state, and under it
+    /// one row per address found with the clue the system gave (FX-WIZ). Nothing is opened.
+    pub(super) fn add_discovery(
+        &mut self,
+        seen: &super::found::Seen,
+        collapsed: &HashSet<SharedString>,
+    ) {
+        let lang = self.lang;
+        let (Some(query), Some(label), Some((state, icon, _))) =
+            (seen.query(), seen.label(lang), seen.state(lang))
+        else {
+            return;
+        };
+        let key = id(&["discovery", &query.driver, &query.transport]);
+        let found = seen.candidates();
+        let open = !collapsed.contains(&key);
+        let root = self.push(
+            None,
+            key,
+            &label,
+            state,
+            (!found.is_empty()).then_some(open),
+            icon,
+        );
+        if !open {
+            return;
+        }
+        for c in found {
+            self.push(
+                Some(root),
+                id(&["discovered", &query.driver, &query.transport, &c.address]),
+                &c.address,
+                super::found::clue(lang, c),
+                None,
+                Icon::Link,
+            );
+        }
+    }
     pub(super) fn add_energize_channels(&mut self, channels: &[hbs_workspace::ChannelKey]) {
         let lang = self.lang;
         for key in channels {

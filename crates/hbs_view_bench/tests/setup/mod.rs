@@ -1,16 +1,23 @@
 use super::*;
-use gpui::{TestAppContext, VisualTestContext, px, size};
+use gpui::{Focusable, TestAppContext, VisualTestContext, px, size};
 use hbs_station::{
     DiscoveryHint, Station,
     fixtures::{BenchBarrier, BenchCall, DiscoveryResult, attach_bench},
 };
 use hbs_workspace::{Documents, PackPlaceInputs, Project, Registries, ScanLimits};
 use std::fs;
-#[gpui::test]
-fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery(
-    cx: &mut TestAppContext,
-) {
-    let root = hbs_testkit::scratch_dir("bench-wizard");
+
+/// The demo pack's project (a fan type with the limit kind `speed` and no groups, one driver on
+/// `serial` and `tcp`), an empty product place and an empty trust store.
+struct Rig {
+    folder: PathBuf,
+    trust: PathBuf,
+    regs: Entity<Registries>,
+    peer: BenchBarrier,
+    services: BenchEditorServices,
+}
+fn rig(cx: &mut TestAppContext, name: &str) -> Rig {
+    let root = hbs_testkit::scratch_dir(name);
     let registry_project = root.join("registry-project");
     let pack = registry_project.join(".hbstudio/packs/demo");
     fs::create_dir(root.join("product")).unwrap();
@@ -67,19 +74,81 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     let peer = BenchBarrier::default();
     station.update(cx, |s, cx| attach_bench(s, 3, peer.clone(), cx));
     cx.run_until_parked();
-    let services = BenchEditorServices {
-        documents: docs.clone(),
-        registries: regs.clone(),
-        station: station.clone(),
-    };
+    Rig {
+        folder,
+        trust,
+        regs: regs.clone(),
+        peer,
+        services: BenchEditorServices {
+            documents: docs,
+            registries: regs,
+            station,
+        },
+    }
+}
+fn open(cx: &mut TestAppContext, rig: &Rig) -> (Entity<BenchSetupWizard>, VisualTestContext) {
+    let services = rig.services.clone();
+    let folder = rig.folder.clone();
     let win = cx.open_window(size(px(720.), px(680.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
-        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
-        BenchSetupWizard::new(services.clone(), Arc::from(folder.clone()), look, w, cx)
+        look.update(cx, |a, cx| a.set_language(UiLanguage::Korean, cx));
+        BenchSetupWizard::new(services, Arc::from(folder), look, w, cx)
     });
     let wizard = win.root(cx).unwrap();
-    let mut v = VisualTestContext::from_window(win.into(), cx);
+    let v = VisualTestContext::from_window(win.into(), cx);
+    (wizard, v)
+}
+fn type_in(
+    v: &mut VisualTestContext,
+    wizard: &Entity<BenchSetupWizard>,
+    field: SetupField,
+    text: &str,
+) {
+    v.update(|w, cx| {
+        let input = wizard.read(cx).input(field);
+        input.update(cx, |i, cx| i.set_value(text, w, cx)).unwrap();
+    });
+}
+fn next(v: &mut VisualTestContext, wizard: &Entity<BenchSetupWizard>) {
+    v.update(|w, cx| wizard.update(cx, |s, cx| s.next(w, cx)));
+    v.run_until_parked();
+}
+fn step(v: &mut VisualTestContext, wizard: &Entity<BenchSetupWizard>) -> SetupStep {
+    v.update(|_, cx| wizard.read(cx).step())
+}
+fn message(v: &mut VisualTestContext, wizard: &Entity<BenchSetupWizard>) -> String {
+    v.update(|_, cx| wizard.read(cx).message().to_owned())
+}
+fn offers(
+    v: &mut VisualTestContext,
+    wizard: &Entity<BenchSetupWizard>,
+    field: SetupField,
+) -> Vec<(String, Option<String>, Option<String>)> {
+    v.update(|_, cx| {
+        wizard
+            .read(cx)
+            .offers(field, cx)
+            .into_iter()
+            .map(|o| (o.name, o.detail, o.refused))
+            .collect()
+    })
+}
+
+/// The wizard of FR-UXB-21: the steps in the design's order, each picker offering what the
+/// registry declares for the choices before it and what the discovery found, a value in no list
+/// refused at its step with the reason, the values kept when going back, and the two files the
+/// writer composes compared with the hand-written reference (`fixtures/s9/bench_wizard`).
+/// Catches a wizard that lays its fields out on one screen again (no step), a picker that offers
+/// nothing or names the meaning of a name, a typed name accepted at its step and refused only on
+/// save, a back step that empties fields, and bytes that drift from the reference.
+#[gpui::test]
+fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery(
+    cx: &mut TestAppContext,
+) {
+    let rig = rig(cx, "bench-wizard");
+    let (wizard, mut v) = open(cx, &rig);
     let cancelled = std::rc::Rc::new(std::cell::Cell::new(0));
+    // Escape in the type's field, its list closed, closes the wizard.
     v.update(|w, cx| {
         let count = cancelled.clone();
         wizard.update(cx, |s, cx| {
@@ -89,49 +158,96 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
                 }
             })
             .detach();
-            if let Some(menu) = s.menus.iter().flatten().next() {
-                menu.read(cx).focus_handle().focus(w, cx);
-            }
+            s.input(SetupField::Type)
+                .read(cx)
+                .focus_handle(cx)
+                .focus(w, cx);
         });
-        w.dispatch_event(
-            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
-                keystroke: gpui::Keystroke::parse("escape").unwrap(),
-                is_held: false,
-                prefer_character_input: false,
-            }),
-            cx,
-        );
     });
+    v.simulate_keystrokes("escape");
     v.run_until_parked();
     assert_eq!(cancelled.get(), 1);
-    v.update(|w, cx| {
-        wizard.update(cx, |s, cx| {
-            s.choose(Choice::Type, "demo.fan@1", cx);
-            let menu = s.menus[Choice::Driver as usize].clone().unwrap();
-            menu.update(cx, |m, cx| m.toggle(w, cx));
-            assert!(menu.read(cx).is_open());
-            assert_eq!(menu.read(cx).active_index(), None);
-            s.choose(Choice::Driver, "demo.fan_ascii", cx);
-            assert!(s.selection.driver.is_none());
-        })
-    });
+
+    // Step 1: the registry's types. A name it does not declare is refused at the step.
+    assert_eq!(step(&mut v, &wizard), SetupStep::Type);
+    assert_eq!(
+        offers(&mut v, &wizard, SetupField::Type)
+            .into_iter()
+            .map(|o| o.0)
+            .collect::<Vec<_>>(),
+        ["demo.fan@1"]
+    );
+    type_in(&mut v, &wizard, SetupField::Type, "demo.pump@1");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Type);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "장비 타입 · 쓸 수 없음(레지스트리가 선언한 타입이 아님)"
+    );
+    type_in(&mut v, &wizard, SetupField::Type, "demo.fan@1");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+
+    // Step 2: the drivers of that type, a driver of a pack this PC does not allow offered with
+    // its state and refused.
+    let drivers = offers(&mut v, &wizard, SetupField::Driver);
+    assert_eq!(drivers.len(), 1);
+    assert_eq!(drivers[0].0, "demo.fan_ascii");
+    assert_eq!(drivers[0].2.as_deref(), Some("허용 안 됨"));
+    type_in(&mut v, &wizard, SetupField::Driver, "demo.fan_ascii");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "드라이버 · 쓸 수 없음(허용 안 됨)"
+    );
     fs::write(
-        trust.join("trust.json"),
+        rig.trust.join("trust.json"),
         include_bytes!("../../../../fixtures/s3/demo/store/trust.json"),
     )
     .unwrap();
-    v.update(|_, cx| regs.update(cx, |r, cx| r.reload(cx)));
+    v.update(|_, cx| rig.regs.update(cx, |r, cx| r.reload(cx)));
     v.run_until_parked();
-    v.update(|_, cx| {
-        wizard.update(cx, |s, cx| {
-            s.choose(Choice::Type, "demo.fan@1", cx);
-            s.choose(Choice::Driver, "demo.fan_ascii", cx);
-            assert!(s.status.contains("명시 허용"));
-            s.choose(Choice::Transport, "serial", cx);
-            s.discover(cx).unwrap();
-        })
-    });
-    let Some(BenchCall::Discover(query, reply)) = peer.next_call() else {
+    // The declarations changed: back to the first step, with what was typed kept.
+    assert_eq!(step(&mut v, &wizard), SetupStep::Type);
+    next(&mut v, &wizard);
+    let drivers = offers(&mut v, &wizard, SetupField::Driver);
+    assert!(
+        drivers[0].1.as_deref().unwrap().contains("명시 허용"),
+        "{drivers:?}"
+    );
+    assert_eq!(drivers[0].2, None);
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Address);
+
+    // Step 3: the driver's transports; an undeclared one is refused. A TCP address, which no
+    // driver enumerates, is typed and checked by the writer's composition at the step.
+    let transports: Vec<_> = offers(&mut v, &wizard, SetupField::Transport)
+        .into_iter()
+        .map(|o| o.0)
+        .collect();
+    assert_eq!(transports, ["serial", "tcp"]);
+    type_in(&mut v, &wizard, SetupField::Transport, "hid");
+    type_in(&mut v, &wizard, SetupField::Address, "hid:usb=FFFF:0001");
+    next(&mut v, &wizard);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "전송 · 쓸 수 없음(드라이버에 선언되지 않은 전송)"
+    );
+    type_in(&mut v, &wizard, SetupField::Transport, "tcp");
+    type_in(&mut v, &wizard, SetupField::Address, "tcp:127.0.0.1:65536");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Address);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "장비 주소 · tcp:127.0.0.1:65536 · 포트 번호가 범위 밖"
+    );
+    assert!(rig.peer.next_call().is_none());
+
+    // Discovery for the serial transport: read-only, its issues and clues kept as given.
+    type_in(&mut v, &wizard, SetupField::Transport, "serial");
+    v.update(|_, cx| wizard.update(cx, |s, cx| s.discover(cx).unwrap()));
+    let Some(BenchCall::Discover(query, reply)) = rig.peer.next_call() else {
         panic!("missing inventory request")
     };
     assert_eq!(
@@ -161,78 +277,131 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
             .is_ok()
     );
     v.run_until_parked();
-    v.update(|w, cx| {
-        wizard.update(cx, |s, cx| {
-            assert!(
-                s.status
-                    .contains("입출력 오류 · 인터페이스 2 · 코드 13 · EXAMPLE original")
-            );
-            s.choose(Choice::Address, address, cx);
-            assert!(
-                s.status.contains("EXAMPLE0001")
-                    && s.status.contains("USB 시리얼 주소 · 실장비 미검증")
-            );
-            // The clues the system did not give are unknown, not absent (FR-UXB-22).
-            assert!(
-                s.status.contains(
-                    "제조사 알 수 없음 · 모델 알 수 없음 · 시리얼 EXAMPLE0001 · 위치 알 수 없음"
-                ),
-                "{}",
-                s.status
-            );
-            for (key, value) in [
-                (Field::Dut, "board"),
-                (Field::Bench, "desk"),
-                (Field::Instance, "fan"),
-                (Field::Role, "cooler"),
-                (Field::IdentityKey, "serial"),
-                (Field::IdentityValue, "EXAMPLE_APPROVED"),
-                (Field::LimitKind, "speed"),
-                (Field::LimitName, "speed_bound"),
-                (Field::Max, "2500 rpm"),
-            ] {
-                s.inputs[key as usize]
-                    .update(cx, |i, cx| i.set_value(value, w, cx))
-                    .unwrap();
-            }
-            s.add(cx).unwrap();
-        })
-    });
+    let status = message(&mut v, &wizard);
+    assert!(
+        status.contains("입출력 오류 · 인터페이스 2 · 코드 13 · EXAMPLE original"),
+        "{status}"
+    );
+    // The clues the system did not give are unknown, not absent (FR-UXB-22).
+    assert_eq!(
+        offers(&mut v, &wizard, SetupField::Address),
+        [(
+            address.to_owned(),
+            Some(
+                "탐색 단서 · 제조사 알 수 없음 · 모델 알 수 없음 · 시리얼 EXAMPLE0001 · 위치 알 수 없음 · USB 시리얼 주소 · 실장비 미검증"
+                    .to_owned()
+            ),
+            None
+        )]
+    );
+    // An address the discovery did not find is refused at the step.
+    type_in(
+        &mut v,
+        &wizard,
+        SetupField::Address,
+        "serial:usb=FFFF:0002:EXAMPLE0002",
+    );
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Address);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "주소 · 쓸 수 없음(이 드라이버와 전송으로 탐색한 주소가 아님)"
+    );
+    type_in(&mut v, &wizard, SetupField::Address, address);
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Identity);
+
+    // Step 4: the clues of the chosen address are offered as expected values; the person types
+    // what the device must have.
+    assert_eq!(
+        offers(&mut v, &wizard, SetupField::IdentityValue),
+        [(
+            "EXAMPLE0001".to_owned(),
+            Some("탐색 단서 · 시리얼".to_owned()),
+            None
+        )]
+    );
+    for (field, value) in [
+        (SetupField::Device, "fan"),
+        (SetupField::IdentityKey, "serial"),
+        (SetupField::IdentityValue, "EXAMPLE_APPROVED"),
+    ] {
+        type_in(&mut v, &wizard, field, value);
+    }
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Role);
+
+    // Back to the first step: every field keeps its text, and the steps pass again.
+    v.update(|w, cx| wizard.update(cx, |s, cx| s.back_to(SetupStep::Type, w, cx)));
+    assert_eq!(step(&mut v, &wizard), SetupStep::Type);
+    for (field, kept) in [
+        (SetupField::Type, "demo.fan@1"),
+        (SetupField::Driver, "demo.fan_ascii"),
+        (SetupField::Transport, "serial"),
+        (SetupField::Address, address),
+        (SetupField::Device, "fan"),
+        (SetupField::IdentityValue, "EXAMPLE_APPROVED"),
+    ] {
+        let text = v.update(|_, cx| wizard.read(cx).input(field).read(cx).value().to_owned());
+        assert_eq!(text, kept, "{field:?}");
+    }
+    for _ in 0..4 {
+        next(&mut v, &wizard);
+    }
+    assert_eq!(step(&mut v, &wizard), SetupStep::Role);
+
+    // Step 5: the type's limit kinds and the driver's groups; others are refused at the step.
+    assert_eq!(
+        offers(&mut v, &wizard, SetupField::LimitKind),
+        [("speed".to_owned(), None, None)]
+    );
+    assert!(offers(&mut v, &wizard, SetupField::Groups).is_empty());
+    for (field, value) in [
+        (SetupField::Dut, "board"),
+        (SetupField::Bench, "desk"),
+        (SetupField::Role, "cooler"),
+        (SetupField::Groups, "protection"),
+        (SetupField::LimitKind, "torque"),
+        (SetupField::LimitName, "speed_bound"),
+        (SetupField::Max, "2500 rpm"),
+    ] {
+        type_in(&mut v, &wizard, field, value);
+    }
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    assert_eq!(
+        refused,
+        "필요한 그룹 · 쉼표 구분 · 쓸 수 없음(드라이버가 선언하지 않은 그룹 protection)"
+    );
+    type_in(&mut v, &wizard, SetupField::Groups, "");
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    assert_eq!(
+        refused,
+        "한계 종류 · 선택 · 쓸 수 없음(타입이 선언하지 않은 한계 종류 torque)"
+    );
+    type_in(&mut v, &wizard, SetupField::LimitKind, "speed");
+    v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap()));
     v.run_until_parked();
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&rig.folder).unwrap().count(), 0);
     v.update(|_, cx| {
         wizard.update(cx, |s, cx| {
             assert_eq!(s.roles.len(), 1, "{}", s.status);
-            let mut devices = s.devices.clone();
-            devices[0].address = "tcp:127.0.0.1:65536".into();
-            let invalid = hbs_workspace::BenchSetup {
-                dut: hbs_schema::Name::new("board").unwrap(),
-                bench: hbs_schema::Name::new("desk").unwrap(),
-                devices,
-                roles: s.roles.clone(),
-            };
-            assert_eq!(
-                invalid
-                    .compose(&s.ready(cx).unwrap(), hbs_workspace::Language::Korean)
-                    .unwrap_err(),
-                "장비 주소 · tcp:127.0.0.1:65536 · 포트 번호가 범위 밖"
-            );
             s.save(cx).unwrap();
         })
     });
     v.run_until_parked();
-    let dut = fs::read_to_string(folder.join("board.dut.toml")).unwrap();
-    let bench = fs::read_to_string(folder.join("desk.bench.toml")).unwrap();
+    // The bytes of the hand-written reference.
+    let dut = fs::read(rig.folder.join("board.dut.toml")).unwrap();
+    let bench = fs::read(rig.folder.join("desk.bench.toml")).unwrap();
     assert_eq!(
         dut,
-        "schema = 1\nname = \"board\"\n\n[role.cooler]\ntype = \"demo.fan\"\n[role.cooler.limits]\nspeed = \"speed_bound\"\n\n[limit.speed_bound]\nmax = \"2500 rpm\"\n"
+        include_bytes!("../../../../fixtures/s9/bench_wizard/board.dut.toml")
     );
     assert_eq!(
         bench,
-        "schema = 1\nname = \"desk\"\n\n[device.fan]\ndriver = \"demo.fan_ascii\"\naddress = \"serial:usb=FFFF:0001:EXAMPLE0001\"\nexpect = { serial = \"EXAMPLE_APPROVED\" }\n\n[wiring]\ncooler = \"fan\"\n"
+        include_bytes!("../../../../fixtures/s9/bench_wizard/desk.bench.toml")
     );
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
-    assert!(peer.next_call().is_none());
+    assert_eq!(fs::read_dir(&rig.folder).unwrap().count(), 2);
+    assert!(rig.peer.next_call().is_none());
 
     // The bytes the wizard writes do not follow the screen language (ADR 0037 A.5): the two
     // texts of one setup composed in English and in Korean are the written files, byte for byte.
@@ -259,9 +428,9 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
                     ),
                     (
                         b"board.dut.toml".as_slice(),
-                        dut.as_bytes(),
+                        dut.as_slice(),
                         b"desk.bench.toml".as_slice(),
-                        bench.as_bytes()
+                        bench.as_slice()
                     ),
                     "{language:?}"
                 );
@@ -273,8 +442,8 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     // (S7-LANG3; `저장됨` is the declared pair of `Saved`, `ux.md` 3).
     let look = v.update(|_, cx| wizard.read(cx).look.clone());
     for (lang, saved, other) in [
-        (hbs_ui::UiLanguage::Korean, "저장됨", "Saved"),
-        (hbs_ui::UiLanguage::English, "Saved", "저장됨"),
+        (UiLanguage::Korean, "저장됨", "Saved"),
+        (UiLanguage::English, "Saved", "저장됨"),
     ] {
         v.update(|_, cx| look.update(cx, |a, cx| a.set_language(lang, cx)));
         v.run_until_parked();
@@ -282,8 +451,8 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
         let states = |word: &str| {
             format!(
                 "{} · {word}\n{} · {word}",
-                folder.join("board.dut.toml").display(),
-                folder.join("desk.bench.toml").display()
+                rig.folder.join("board.dut.toml").display(),
+                rig.folder.join("desk.bench.toml").display()
             )
         };
         let painted = |v: &mut VisualTestContext, text: &str| {
@@ -302,6 +471,87 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
         );
     }
 }
+
+/// A picker is the kit's combo box: typing opens its list of the declared names, searched by
+/// the text, and Down and Enter choose one into the field, the list closed. Only the step on
+/// screen is drawn, and a later step cannot be reached from the step strip. Catches the fields
+/// as plain text again, a list that is not searched, a step strip that skips [Next], and the
+/// fields of every step drawn at once.
+#[gpui::test]
+fn a_step_is_picked_with_the_keyboard_and_only_its_fields_are_drawn(cx: &mut TestAppContext) {
+    let rig = rig(cx, "bench-wizard-keys");
+    fs::write(
+        rig.trust.join("trust.json"),
+        include_bytes!("../../../../fixtures/s3/demo/store/trust.json"),
+    )
+    .unwrap();
+    cx.update(|cx| rig.regs.update(cx, |r, cx| r.reload(cx)));
+    cx.run_until_parked();
+    cx.update(|cx| hbs_ui::install_text_input_keymap(cx).unwrap());
+    let (wizard, mut v) = open(cx, &rig);
+    let combo = v.update(|_, cx| wizard.read(cx).picker(SetupField::Type).unwrap());
+    // The test window starts inactive; a list opens only in an active window.
+    v.update(|w, _| w.activate_window());
+    let draw = |v: &mut VisualTestContext| {
+        v.run_until_parked();
+        v.update(|w, cx| w.draw(cx).clear(cx));
+        v.run_until_parked();
+    };
+    draw(&mut v);
+    v.update(|w, cx| w.focus(&combo.read(cx).focus_handle(cx), cx));
+    draw(&mut v);
+    v.simulate_input("FAN");
+    draw(&mut v);
+    assert!(v.update(|_, cx| combo.read(cx).is_open()));
+    let painted: Vec<_> = v.update(|_, cx| {
+        combo
+            .read(cx)
+            .frame()
+            .rows
+            .iter()
+            .map(|r| (r.candidate.label.to_string(), r.candidate.matches.clone()))
+            .collect()
+    });
+    assert_eq!(
+        painted.first(),
+        Some(&(
+            "demo.fan@1".to_owned(),
+            std::iter::once(5..8).collect::<Vec<_>>()
+        ))
+    );
+    v.simulate_keystrokes("down enter");
+    v.run_until_parked();
+    assert!(!v.update(|_, cx| combo.read(cx).is_open()));
+    assert_eq!(
+        v.update(|_, cx| wizard
+            .read(cx)
+            .input(SetupField::Type)
+            .read(cx)
+            .value()
+            .to_owned()),
+        "demo.fan@1"
+    );
+    // The type's field is drawn, the driver's is not (the strip's button is `2 드라이버`); the
+    // later steps say why they are off.
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(v.debug_bounds("text:1 장비 타입").is_some());
+    assert!(v.debug_bounds("text:장비 타입").is_some());
+    assert!(v.debug_bounds("text:드라이버").is_none());
+    assert!(
+        v.debug_bounds("setup-step-2-unavailable:쓸 수 없음(앞 단계를 먼저 마쳐야 함)")
+            .is_some()
+    );
+    let Some(next) = v.debug_bounds("text:다음") else {
+        panic!("no [다음]");
+    };
+    v.simulate_click(next.center(), gpui::Modifiers::none());
+    v.run_until_parked();
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(v.debug_bounds("text:드라이버").is_some());
+    assert!(v.debug_bounds("text:장비 타입").is_none());
+}
+
 #[gpui::test]
 fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut TestAppContext) {
     let root = hbs_testkit::scratch_dir("setup-create-conflict");

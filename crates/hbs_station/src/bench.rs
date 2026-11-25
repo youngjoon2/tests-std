@@ -100,6 +100,11 @@ pub struct BenchSnapshot {
     pub monitor: Arc<monitor::MonitorSnapshot>,
     pub last_manual: Option<Arc<monitor::ManualResult>>,
     pub(super) halt: Option<(String, u64)>,
+    /// The query of the last discovery request of this engine session (FX-WIZ): the driver
+    /// and the transport `candidates` and `discovery_issues` answer. `None` before any.
+    pub discovery: Option<DiscoveryQuery>,
+    /// The answer to `discovery`; `None` while it is not answered (pending, or refused with
+    /// `error`). An answer with no address is an empty list, a different value.
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
     pub discovery_issues: Arc<[DiscoveryIssue]>,
     pub observation: Option<Arc<BenchObservation>>,
@@ -647,6 +652,12 @@ impl Station {
         }
         if op == BenchOperation::Preflight {
             data.bench.preflight_stale = data.bench.preflight.is_some();
+        }
+        // A new query: the answer of another one is not its answer (FX-WIZ).
+        if let BenchRequest::Discover(query) = &request {
+            data.bench.discovery = Some(query.clone());
+            data.bench.candidates = None;
+            data.bench.discovery_issues = Arc::default();
         }
         data.bench.pending = Some(op);
         data.bench.error = None;
