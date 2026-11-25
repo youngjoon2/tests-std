@@ -11,6 +11,8 @@
 
 mod export;
 pub use export::{EXPORT_VERSION, ExportError, ExportFormat, ExportSource, export};
+mod lines;
+pub use lines::{LINE_EXPORT_VERSION, RecordLines, export_lines};
 mod event;
 mod fold;
 mod spelling;

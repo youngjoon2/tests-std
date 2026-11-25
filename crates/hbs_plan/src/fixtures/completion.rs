@@ -376,6 +376,10 @@ pub fn completion_cases() -> Vec<CompletionCase> {
                     "$dut.rail.vbat.nominal",
                     "$dut.rail.vbat.min",
                     "$dut.rail.vbat.max",
+                    // FX-MEAS (GEN-V-09): the rail `main` feeds, after the profile's values.
+                    "$dut.role.main.rail.nominal",
+                    "$dut.role.main.rail.min",
+                    "$dut.role.main.rail.max",
                 ],
             ),
         ),
@@ -460,6 +464,10 @@ pub fn completion_cases() -> Vec<CompletionCase> {
                     "$dut.rail.vbat.nominal",
                     "$dut.rail.vbat.min",
                     "$dut.rail.vbat.max",
+                    // FX-MEAS (GEN-V-09): the rail `main` feeds, before the names.
+                    "$dut.role.main.rail.nominal",
+                    "$dut.role.main.rail.min",
+                    "$dut.role.main.rail.max",
                 ],
             )
             .into_iter()
