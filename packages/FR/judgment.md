@@ -337,3 +337,16 @@
 | 2. 계획 쪽 모호한 단위 글 | 받는다. `hbs_plan/src/message.rs`의 글과 `fx_gen` 시험 주석을 카탈로그와 같은 사실로 고친다 | FX-GEN2(알림) |
 | 3. 벤치의 사건 `expect` | 둘째 길. 벤치에서 지연 없는 창의 항목 증거의 이른 쪽은 장벽의 끝이 아니라 엔진이 동작을 보낸 순간이다(FX-ENG2가 `counted_from_send`로 그 순간을 안다). 보낸 뒤에 받은 항목만 그 창의 증거다. 보내기 전에 받은 항목은 지금처럼 다룬다 | FX-END |
 | (절차) | FX-BENCH 에이전트가 상대 경로로 main worktree의 `crates/hbs_engine/src/walk.rs`를 한 번 고쳤다가 `git checkout --`으로 되돌렸다(자기 worktree 밖 쓰기, AGENTS 7절). 주도 세션이 main이 깨끗함을 확인했다(`git status` 비었음). 그 사이의 main gate 결과는 병합된 커밋의 트리로 다시 확인된다(뒤의 전체 gate) | - |
+
+### FX-GEN2의 요청에 대한 판정 (2026-11-25)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. 뿌리 표시(FX-MRG2 요청 1) | 기록 판 3 머리 입력의 선택 멤버로 더한다(판 3은 아직 내보낸 적이 없는 판이다). 멤버가 없으면 지금처럼 받은 글 그대로의 뜻이다. `hbs_wire`의 머리 읽기·쓰기, 정책 파일, `InputRef`를 짓는 곳을 함께 바꾼다. 읽는 쪽(`hbs_runs`)은 FX-UI2e | FX-CLI5 |
+| 2. `ExpectedChain.detail`의 두 언어 | 받는다. FX-BENCH·FX-SIMCMD 뒤에 `bench/selection.rs`, `engine_control.rs`, `run.rs`, `text.rs`를 함께 고친다 | FX-CLI5 |
+| 3. 작업공간의 `assemble` | 받는다. 작업공간이 `assemble`과 `build_assembled`로 옮기고, 저장한 실행 입력이 모든 절차 파일을 싣는다(앱의 엔진 모드 실행이 `digest_mismatch`로 거부되지 않게). 그 뒤 `RunInputFiles`의 `Option` 꼴과 `Listed::NotLoaded`의 한 글 꼴을 정리한다 | FX-GEN-W2 |
+| 4. 문서 | 설계 6.9 오류 목록의 `cycle.hbt:10:27` 줄과 `ecu_b` 예시, 14장 207행, 설명서의 `[var]` 상속과 `hbs check --test` | 문서 2차 |
+| (병합) | FX-SIMCMD와 `crates/hbs_cli/tests/fx_gen/mod.rs`에서 충돌. 수정 회차에서 main을 합쳐 푼다 | FX-GEN2 수정 회차 |
+| (한때의 동작) | FX-GEN2 병합부터 FX-GEN-W2 병합까지, 먼 층이나 import한 절차 파일이 있는 프로필로 앱의 엔진 모드 실행을 하면 `digest_mismatch`로 거부된다(전에는 `Unavailable`로 멈췄다). FX-GEN-W2를 다음 G 꾸러미로 띄운다 | FX-GEN-W2 |
+
+FX-CLI5는 FX-BENCH 수정 회차와 FX-END가 병합된 뒤에 띄운다. FX-CMDHOST(명령 호스트 하나로)도 같은 자리(`bench/**`, `sim_commands.rs`)를 고치므로 FX-CLI5에 합친다.
