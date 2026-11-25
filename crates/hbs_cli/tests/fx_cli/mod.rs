@@ -476,3 +476,39 @@ fn a_pack_manifest_that_is_not_toml_is_said_with_its_place() {
         );
     }
 }
+
+/// FR-VER-4 (the record's part): a model that names a role the profile does not have makes the
+/// simulator refuse to serve and say why on its stderr; the run's `handshake_failed` fault keeps
+/// those words in its detail. Before the fix the fault held only `stdout_closed` and the cause
+/// was nowhere in the record.
+#[test]
+fn a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault() {
+    if supervised("fx_cli::a_simulator_that_refuses_to_serve_leaves_its_words_in_the_fault") {
+        return;
+    }
+    let case = case_folder();
+    let (exe, project) = layout(&case);
+    let model = project.join("duts").join("board_a.sim.toml");
+    let text = fs::read_to_string(&model).unwrap();
+    fs::write(&model, text.replace(r#"role = "main""#, r#"role = "nope""#)).unwrap();
+    let out = case.join("기록");
+    let ran = run(&exe, &project, "pass.hbt", &[], None, &out);
+    assert_eq!(ran.exit_code, Some(2), "{}", self::text(&ran.stderr));
+    let record = hbs_run_store::read_run(&support::run_folder(&out)).unwrap();
+    let faults: Vec<_> = record
+        .events
+        .iter()
+        .filter_map(|event| match &event.body {
+            hbs_record::EventBody::Fault(fault) => Some(fault),
+            _ => None,
+        })
+        .collect();
+    let [fault] = faults.as_slice() else {
+        panic!("one fault: {faults:?}")
+    };
+    assert_eq!(fault.kind, hbs_record::FaultKind::HandshakeFailed);
+    let detail = fault.detail.as_ref().unwrap();
+    let words = detail.text.as_deref().unwrap_or_default();
+    assert!(words.contains("nope"), "{detail:?}");
+    assert!(words.starts_with("hbs-sim: "), "{detail:?}");
+}

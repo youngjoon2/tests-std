@@ -247,8 +247,10 @@ fn changed_now(
 
 /// Opens the target's own name (a link itself, not what it points to) with read and DELETE
 /// access, sharing only reading: until the handle closes nobody else writes, renames or
-/// deletes it. `None` when nothing is there. A failure is one of the comparison: the file
-/// cannot be held for it.
+/// deletes it. `None` when nothing is there. When it cannot be held, the step is the one that
+/// could not be done: a target that can still be read for the comparison cannot be replaced
+/// (another handle does not share its deletion), else the comparison fails with the read's
+/// own error.
 #[cfg(windows)]
 fn pin(path: &Path) -> Result<Option<File>, SaveFailure> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -261,7 +263,10 @@ fn pin(path: &Path) -> Result<Option<File>, SaveFailure> {
     {
         Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(failed(SaveStep::Compare, error, None)),
+        Err(held) => match File::open(path) {
+            Ok(_) => Err(failed(SaveStep::Replace, held, None)),
+            Err(error) => Err(failed(SaveStep::Compare, error, None)),
+        },
     }
 }
 
@@ -470,8 +475,8 @@ mod tests {
     /// FR-ALL-02 (judgment D-18): two editors read the same bytes and save; the second
     /// saves while the first is between its comparison and its replacement. Before the fix
     /// both saves succeeded and the first replacement removed the second editor's bytes
-    /// unseen. Now the second save is refused at its comparison (the name is held) and
-    /// the bytes on disk are exactly the one successful save's.
+    /// unseen. Now the second save cannot replace the held name (it is refused before its
+    /// temporary file) and the bytes on disk are exactly the one successful save's.
     #[test]
     fn a_save_between_another_saves_comparison_and_replacement_is_refused_not_lost() {
         let root = hbs_testkit::scratch_dir("files-save-race");
@@ -492,12 +497,12 @@ mod tests {
         );
         assert_eq!(first, Ok(()));
         let Some(Err(SaveFailure::Step {
-            step: SaveStep::Compare,
+            step: SaveStep::Replace,
             failure,
             leftover: None,
         })) = second
         else {
-            panic!("the second save is refused at its comparison: {second:?}")
+            panic!("the second save cannot replace the held target: {second:?}")
         };
         assert_eq!(failure.os_code, Some(32), "sharing violation");
         assert_eq!(fs::read(&path).unwrap(), b"first");
