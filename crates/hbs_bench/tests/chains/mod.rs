@@ -34,6 +34,36 @@ fn clean(decoded: Decoded<DutProfile>) -> DutProfile {
     decoded.value.unwrap_or_else(|| panic!("no profile"))
 }
 
+/// The profile of a chain whose one finding is the hint `features-dropped` (judgment D-27)
+/// naming the features `named`, each with the layer it was lost from.
+fn dropped(decoded: Decoded<DutProfile>, named: &str) -> DutProfile {
+    let [finding] = decoded.diagnostics.as_slice() else {
+        panic!("findings: {:#?}", decoded.diagnostics);
+    };
+    assert_eq!(finding.kind.0, "features-dropped");
+    assert_eq!(finding.severity, Severity::Hint);
+    assert_eq!(finding.layer, Layer::Binding);
+    let english = finding
+        .translation
+        .as_ref()
+        .map(|(_, text)| text.to_string())
+        .unwrap_or_default();
+    assert!(
+        english.contains(&format!("features: {named}.")),
+        "{english}"
+    );
+    decoded.value.unwrap_or_else(|| panic!("no profile"))
+}
+
+/// [`dropped`] for the chain of `three_layers_inherit_from_the_nearest_ancestor_first`: `r`
+/// of `root`, on the leaf's `extends` value.
+fn dropped_on_extends(decoded: Decoded<DutProfile>) -> DutProfile {
+    let at = decoded.diagnostics.first().map(|finding| finding.range);
+    let profile = dropped(decoded, "r (root)");
+    assert_eq!(at, Some(hbs_text::ByteRange { start: 35, end: 40 }));
+    profile
+}
+
 fn texts(values: &[&str]) -> TreeItem {
     TreeItem::array(values.iter().map(|value| TreeItem::text(value)).collect())
 }
@@ -143,10 +173,11 @@ fn rail_of(rail: &str, values: [(i128, u8); 3], current: i128) -> Rail {
 fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
     let base = base_text();
     let leaf = leaf_text();
-    let resolved = clean(resolve_profile(&[
-        layer(&leaf_tree(&leaf)),
-        layer(&base_tree(&base)),
-    ]));
+    // The leaf's `features` replace the base's `a` and `b`: one hint names them (D-27).
+    let resolved = dropped(
+        resolve_profile(&[layer(&leaf_tree(&leaf)), layer(&base_tree(&base))]),
+        "a (base), b (base)",
+    );
     let inherited = [
         "sim",
         "pause_limit",
@@ -266,7 +297,9 @@ fn three_layers_inherit_from_the_nearest_ancestor_first() {
         .pair("name", TreeItem::text("leaf"))
         .pair("extends", TreeItem::text("mid"))
         .finish();
-    let resolved = clean(resolve_profile(&[
+    // `mid`'s `features` replace `root`'s `r`; the leaf writes none, so the hint is on its
+    // `extends` value (D-27).
+    let resolved = dropped_on_extends(resolve_profile(&[
         layer(&leaf_tree),
         layer(&mid_tree),
         layer(&root_tree),

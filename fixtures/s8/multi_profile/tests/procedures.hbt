@@ -1,0 +1,18 @@
+uses supply main
+uses lab.cell vessel
+
+# The procedures of the Nova family (judgment D-22). settle is in duts/family.hbt, which
+# duts/nova.proc.hbt imports. nova_b names its own procedure file for boot and keeps the
+# other groups of nova_base's (purge). The check and the plan take both; a run of a line of
+# those files is refused until the record names every procedure file it runs.
+
+test Family settle
+  id settle
+  duts nova_a nova_b
+  call dut.settle
+  expect main.output == off
+
+test Purge from the family
+  id purge
+  duts nova_b
+  call dut.purge chamber=vessel

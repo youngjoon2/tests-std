@@ -1,0 +1,18 @@
+group check_voltage
+  about Selects DC volts, waits for the reading to settle, then judges it against a window
+  param meter lab.dmm
+  param lo voltage
+  param hi voltage
+  param settle duration in 0 s .. 5 s = 100 ms
+    about Time between selecting the function and reading
+  meter.configure function=dcv
+  wait $settle
+  expect meter.dcv in $lo .. $hi
+
+group check_light
+  about Measures illuminance in the pack's own unit
+  param meter lab.dmm
+  param lo lab.illuminance = 100 lx
+  param hi lab.illuminance = 2 klx
+  meter.configure function=lux
+  expect meter.light in $lo .. $hi

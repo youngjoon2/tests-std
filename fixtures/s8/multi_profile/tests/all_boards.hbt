@@ -1,0 +1,64 @@
+import '../commands/common.hbt'
+uses supply main
+uses console uart
+uses lab.dmm meter
+
+# One file for every board. Board differences live in the profiles (values) and in
+# each profile's procedure file (dut.boot). Common groups come from commands/common.hbt.
+
+test Boot and idle current
+  id boot_idle
+  about Boot through the board's own procedure, then judge the idle current from its profile
+  tags smoke
+  call dut.boot psu=main con=uart
+  wait 300 ms
+  expect main.current in $dut.var.idle_lo .. $dut.var.idle_hi
+  teardown
+    call shutdown psu=main
+
+test Test point voltage
+  id test_point
+  tags smoke meter
+  call dut.boot psu=main con=uart
+  call lab.check_voltage meter=meter lo=$dut.var.tp_lo hi=$dut.var.tp_hi
+  call lab.check_voltage meter=meter lo=$dut.var.tp_lo hi=$dut.var.tp_hi settle=20ms
+  expect meter.dcv == $dut.var.tp_nominal +- 5 %
+  teardown
+    call shutdown psu=main
+
+test Measurement series
+  id series
+  tags meter
+  call dut.boot psu=main con=uart
+  meter.configure function=dcv
+  for each settle in 10 ms, 50 ms, 200 ms
+    wait $settle
+    expect meter.dcv == $dut.var.tp_nominal +- 2 %
+  repeat 3
+    let v = meter.dcv
+    expect meter.dcv > 1 V
+  teardown
+    meter.idle
+    call shutdown psu=main
+
+test Soak without panic
+  id soak
+  tags soak
+  watch never uart.line contains "PANIC"
+  watch always main.voltage > $dut.var.rail_floor
+  setup
+    call dut.boot psu=main con=uart
+  wait 2 s
+  expect main.output == on
+  teardown
+    call shutdown psu=main
+
+test Light sensor on the nova fixture
+  id light
+  tags meter
+  needs nova_family
+  call dut.boot psu=main con=uart
+  call lab.check_light meter=meter
+  expect meter.light == 0.5 klx +- 10 %
+  teardown
+    call shutdown psu=main

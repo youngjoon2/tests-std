@@ -1,0 +1,61 @@
+type = "lab.cell@1"
+title = "Pressure test cell (test pack)"
+help = "Invented pressure cell of the multi-profile fixture. It declares kPa of the product dimension pressure for the whole pack."
+per_channel = false
+safe = { verb = "vent", confirm = "state == idle" }
+limit_kinds = ["pressure"]
+
+[unit.kPa]
+dimension = "pressure"
+factor = "1000"
+
+[verb.adjust]
+effect = "setpoint"
+[verb.adjust.param.amount]
+type = "pressure"
+limit = "pressure"
+
+[verb.apply]
+effect = "energize"
+pair = "active"
+confirmed_by = "state"
+
+[verb.vent]
+effect = "de_energize"
+pair = "active"
+confirmed_by = "state"
+
+[reading.state]
+class = "level"
+values = ["idle", "active"]
+origin = "setpoint_readback"
+poll_period = "10 ms"
+
+[reading.pressure]
+class = "level"
+unit = "Pa"
+origin = "measured"
+poll_period = "10 ms"
+
+[reading.threshold]
+class = "event"
+origin = "measured"
+[reading.threshold.field.code]
+type = "int"
+
+[twin]
+state = { target = "0 Pa", state = "idle" }
+[twin.verb.adjust]
+set = { target = "{amount}" }
+[twin.verb.apply]
+set = { state = "active" }
+[twin.verb.vent]
+set = { state = "idle" }
+[twin.reading.pressure]
+when = ["state == active"]
+value = "target"
+otherwise = "0 Pa"
+[twin.reading.state]
+value = "state"
+[twin.rating.pressure]
+max = "10 kPa"

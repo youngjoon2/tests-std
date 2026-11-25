@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use hbs_bench::{DutProfile, decode_dut_layer, resolve_profile};
-use hbs_schema::{Diagnostic, UnitTable};
+use hbs_schema::{Diagnostic, Spanned, UnitTable};
 
 use crate::{ChainError, ProfileChain, profile_name_of};
 
@@ -13,6 +13,10 @@ pub struct ProfileLayerFindings {
     pub path: PathBuf,
     pub name: String,
     pub diagnostics: Vec<Diagnostic>,
+    /// The `procedures` value this layer writes, with its range in this file; `None` when it
+    /// writes none or the layer did not decode (judgment D-22: the procedure files of a chain
+    /// merge by group name, so the caller reads every layer's).
+    pub procedures: Option<Spanned<String>>,
 }
 
 /// A profile, when every layer and the resolution succeeded, and every file's findings.
@@ -52,6 +56,10 @@ pub fn decode_profile_chain(
             path: file.path.clone(),
             name,
             diagnostics: layer.diagnostics,
+            procedures: layer
+                .value
+                .as_ref()
+                .and_then(|layer| layer.procedures().cloned()),
         });
         if let Some(layer) = layer.value {
             decoded.push(layer);

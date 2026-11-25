@@ -1,0 +1,59 @@
+id = "lab"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = [
+    "pack.toml",
+    "types/dmm.type.toml",
+    "types/gpio.type.toml",
+    "types/cell.type.toml",
+    "types/gauge.type.toml",
+    "commands/check.hbt",
+    "commands/toggle.hbt",
+    "commands/charge.hbt",
+    "dmm.driver.toml",
+    "sample.py",
+]
+
+[[type]]
+file = "types/dmm.type.toml"
+
+[[type]]
+file = "types/gpio.type.toml"
+
+[[type]]
+file = "types/cell.type.toml"
+
+[[type]]
+file = "types/gauge.type.toml"
+
+[[command]]
+id = "lab.check_voltage@1"
+file = "commands/check.hbt"
+
+[[command]]
+id = "lab.check_light@1"
+file = "commands/check.hbt"
+
+[[command]]
+id = "lab.toggle@1"
+file = "commands/toggle.hbt"
+
+[[command]]
+id = "lab.charge@1"
+file = "commands/charge.hbt"
+
+[[command]]
+id = "lab.sample@1"
+run = { interpreter = "python", args = ["sample.py"] }
+roles = { cell = "lab.cell" }
+outputs = { pressure = { unit = "Pa", origin = "measured", class = "level" } }
+effects = ["observe"]
+sim = "host_only"
+
+[[driver]]
+id = "lab.dmm_scpi"
+implements = ["lab.dmm@1"]
+groups = []
+transports = ["tcp"]
+descriptor = "dmm.driver.toml"

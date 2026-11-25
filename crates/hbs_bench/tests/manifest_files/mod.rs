@@ -491,6 +491,28 @@ fn ids_keep_the_pack_namespace() {
             error("name-invalid", Layer::Syntax, only(&text, "\"acme.cmd\"")),
         ],
     );
+
+    // GEN-R-15: the exception is the pack whose id is exactly `std`. `std.extra` is of the
+    // name space `std`: the ids of `other` and `acme` and the bare `cmd@1` are outside it.
+    // Catches: the exception taken for every pack whose first segment is `std`.
+    let (text, tree) = manifest_of("std_extra", "std.extra", &["pack.toml"], rest, declare);
+    let decoded = decode_manifest(&tree, None);
+    assert!(decoded.value.is_none());
+    assert_findings(
+        &decoded.diagnostics,
+        &[
+            error("id-namespace", Layer::Binding, only(&text, "\"other.drv\"")),
+            error("name-invalid", Layer::Syntax, only(&text, "\"drv\"")),
+            error(
+                "id-namespace",
+                Layer::Binding,
+                only(&text, "\"other.cmd@1\""),
+            ),
+            error("id-namespace", Layer::Binding, only(&text, "\"cmd@1\"")),
+            error("name-invalid", Layer::Syntax, only(&text, "\"acme.cmd\"")),
+            error("id-namespace", Layer::Binding, only(&text, "\"acme.ok@1\"")),
+        ],
+    );
 }
 
 /// A driver has exactly one of `descriptor` and `run`: neither is `key-missing` on its table,

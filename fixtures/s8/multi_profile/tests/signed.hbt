@@ -1,0 +1,10 @@
+uses lab.cell vessel
+
+# A gauge pressure below zero. The nova limit ceiling writes min -2 kPa, so the plan takes
+# -1 kPa (judgment D-25). The engine guard still refuses it at run time until package FX-ENG2
+# gives it the same rule.
+
+test Vacuum setpoint
+  id vacuum
+  tags limits
+  vessel.adjust amount=-1kPa

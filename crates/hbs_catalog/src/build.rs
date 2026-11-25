@@ -13,7 +13,7 @@ use hbs_text::{TextDocument, TextError};
 use crate::command::{
     CommandDef, CommandId, CommandOrigin, Effects, MAX_CALL_DEPTH, member_commands,
 };
-use crate::decode::decode_type;
+use crate::decode::decode_type_of_pack;
 use crate::group::{Callee, DefineError, Defined, define, derive, line_number};
 use crate::model::DeviceType;
 use crate::pack::{PackEntry, PackPlace};
@@ -119,11 +119,19 @@ pub(crate) fn build(
         })
         .collect();
 
-    // 6. The type files of the selected packs.
+    // 6. The type files of the selected packs. A unit one type file of a pack declares is
+    // the pack's in its every type file (judgment D-24).
     let mut decoded: Vec<(DeviceType, TypeName)> = Vec::new();
     for pack in chosen.iter().filter(|pack| pack.entry.selected) {
+        let pack_units: Vec<String> = pack
+            .part
+            .types
+            .iter()
+            .flat_map(|file| unit_declarations(&file.tree.root))
+            .map(|declaration| declaration.symbol)
+            .collect();
         for file in &pack.part.types {
-            let result = decode_type(&file.tree, &units);
+            let result = decode_type_of_pack(&file.tree, &units, Some(&pack_units), &problems);
             let Some(kind) = result.value else {
                 problems.push(RegistryProblem::Pack {
                     place: pack.part.place,
@@ -136,6 +144,20 @@ pub(crate) fn build(
                 });
                 continue;
             };
+            // GEN-R-15: a type id is of its pack's name space as every other id of the pack
+            // is (`hbs_bench.md` 24); the one exception is the pack whose id is exactly `std`.
+            if let Some(diagnostic) = outside_name_space(&pack.entry.id, &kind.id, file) {
+                problems.push(RegistryProblem::Pack {
+                    place: pack.part.place,
+                    folder: pack.part.folder.clone(),
+                    problem: PartProblem::Findings {
+                        file: file.file.clone(),
+                        diagnostics: vec![diagnostic],
+                        text: file.text.clone(),
+                    },
+                });
+                continue;
+            }
             if kind.twin.is_none() && !pack.entry.places.contains(&PackPlace::Product) {
                 problems.push(RegistryProblem::TwinNoneOutsideProduct {
                     id: kind.id.clone(),
@@ -476,6 +498,49 @@ fn version_order(left: &str, right: &str) -> Ordering {
 /// The declarations of a type file's `[unit.<symbol>]` that have the form of a declaration:
 /// two keys `dimension` and `factor`, both strings, the factor a decimal (`hbs_catalog.md`
 /// 23.4, step 5). A declaration of another form is a finding of the decoder and is not given.
+/// The finding `type-id-invalid` on the `type` value of a type file whose id is not of its
+/// pack's name space: the id's name starts with the first segment of the pack id and a dot
+/// (`lab` gives `lab.dmm`), unless the pack's id is exactly `std` (GEN-R-15). `None` for an id
+/// inside it.
+fn outside_name_space(
+    pack: &TypeName,
+    id: &TypeId,
+    file: &crate::parts::TypeFilePart,
+) -> Option<hbs_schema::Diagnostic> {
+    if pack.as_str() == "std" {
+        return None;
+    }
+    let space = pack.as_str().split('.').next().unwrap_or(pack.as_str());
+    let inside = id
+        .name
+        .as_str()
+        .strip_prefix(space)
+        .is_some_and(|rest| rest.starts_with('.'));
+    if inside {
+        return None;
+    }
+    let range = file
+        .tree
+        .root
+        .get("type")
+        .map_or(hbs_text::ByteRange { start: 0, end: 0 }, |entry| {
+            entry.value.range
+        });
+    let mut found = crate::findings::Findings::default();
+    found.report(
+        crate::kind::CatalogKind::TypeIdInvalid,
+        range,
+        crate::findings::wording!(
+            "Type {} is outside the name space of pack {}: its id must start with {}.",
+            "타입 `{}`가 팩 `{}`의 이름공간 밖이다: id가 `{}.`으로 시작해야 한다",
+            id.name.as_str(),
+            pack.as_str(),
+            space
+        ),
+    );
+    found.into_diagnostics().into_iter().next()
+}
+
 pub(crate) fn unit_declarations(root: &TreeTable) -> Vec<UnitDecl> {
     let Some(TreeKind::Table(units)) = root.get("unit").map(|entry| &entry.value.kind) else {
         return Vec::new();

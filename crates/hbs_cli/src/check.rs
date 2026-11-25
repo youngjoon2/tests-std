@@ -97,7 +97,54 @@ pub fn check(
         }
     }
     lines.flush(err);
-    Ok(CheckCode::of(loaded.findings || refused))
+    let pinned = pinned_pack_problems(&loaded);
+    Ok(CheckCode::of(loaded.findings || refused || pinned))
+}
+
+/// GEN-V-13: whether a registry problem names a pack the project file pins (`[pack]`): a
+/// problem of its files (a type file, a descriptor, a command file), of its pin or its
+/// places, of its types, commands or units. The problem lines are written already (20.9);
+/// `hbs check` counts these, so a change that breaks the project's own pack does not read as
+/// a clean check. A problem of a pack the project does not pin stays uncounted (20.5 item 4).
+fn pinned_pack_problems(loaded: &Loaded) -> bool {
+    use hbs_catalog::RegistryProblem;
+    use hbs_schema::UnitProblem;
+    let pinned = &loaded.inputs.pinned_packs;
+    let is_pinned = |pack: &str| pinned.iter().any(|pin| pin.as_str() == pack);
+    loaded
+        .inputs
+        .snapshot
+        .registry
+        .problems()
+        .iter()
+        .any(|problem| match problem {
+            // The folder of a pack is its id, then its version in the user place.
+            RegistryProblem::Pack { folder, .. } => {
+                folder.split(['/', '\\']).next().is_some_and(is_pinned)
+            }
+            RegistryProblem::PackConflict { id, .. }
+            | RegistryProblem::PackPinUnsatisfied { id, .. }
+            | RegistryProblem::PackPinAmbiguous { id, .. } => is_pinned(id.as_str()),
+            RegistryProblem::TwinNoneOutsideProduct { pack, .. }
+            | RegistryProblem::ReleaseUnfit { pack, .. }
+            | RegistryProblem::GroupNotDefinedOnce { pack, .. } => is_pinned(pack.as_str()),
+            RegistryProblem::DuplicateType { packs, .. }
+            | RegistryProblem::DuplicateCommand { packs, .. } => {
+                packs.iter().any(|pack| is_pinned(pack.as_str()))
+            }
+            RegistryProblem::Unit(problem) => match problem {
+                UnitProblem::SymbolInvalid { pack, .. }
+                | UnitProblem::FactorNotPositive { pack, .. }
+                | UnitProblem::DimensionUnknown { pack, .. }
+                | UnitProblem::BaseMissing { pack, .. } => is_pinned(pack.as_str()),
+                UnitProblem::SymbolTaken { packs, .. }
+                | UnitProblem::DimensionTaken { packs, .. } => {
+                    packs.iter().any(|pack| is_pinned(pack.as_str()))
+                }
+                _ => false,
+            },
+            _ => false,
+        })
 }
 
 /// `hbs plan` (`hbs_cli.md` 20.6): loads the one test file and the profile as `hbs check` does

@@ -1,0 +1,10 @@
+group toggle
+  about Drives a pin high and low a number of times
+  param pin lab.gpio
+  param count int in 1 .. 50 = 3
+  param hold duration in 1 ms .. 1 s = 10 ms
+  repeat $count
+    pin.drive_high
+    wait $hold
+    pin.drive_low
+    wait $hold

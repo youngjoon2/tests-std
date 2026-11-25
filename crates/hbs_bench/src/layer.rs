@@ -47,6 +47,16 @@ impl DutLayer {
     pub fn extends(&self) -> Option<&Spanned<Name>> {
         self.extends.as_ref()
     }
+
+    /// The `procedures` this layer writes, with the range of the value in its file; `None`
+    /// when it writes none. The procedure files of a chain merge by group name, the nearer
+    /// layer's first (judgment D-22): a caller reads each layer's.
+    pub fn procedures(&self) -> Option<&Spanned<String>> {
+        self.file.items.iter().find_map(|item| match &item.part {
+            Part::Procedures(Some(procedures)) => Some(procedures),
+            _ => None,
+        })
+    }
 }
 
 /// Decodes one profile file of a chain as a layer: the keys of the file, each checked by
@@ -130,6 +140,7 @@ pub(crate) fn resolve(found: &mut Findings, files: &[&DutFile]) -> Option<DutPro
     let leaf = files.first()?;
     let chosen = chosen_items(files);
     check(found, files, &chosen);
+    features_dropped(found, files, &chosen);
     if !chosen
         .iter()
         .any(|(_, item)| matches!(item.part, Part::Sim(_)))
@@ -196,12 +207,75 @@ fn chosen_items<'f>(files: &[&'f DutFile]) -> Vec<(usize, &'f Item)> {
         .collect()
 }
 
+/// Judgment D-27: `features` is replaced as a whole, so a layer that writes it may leave out
+/// a feature the layer it replaces declares. The features lost that way are named in one hint
+/// `features-dropped`: on the leaf's `features` value when the leaf wrote the features the
+/// profile has, else on the leaf's `extends` value (an ancestor's key caused it).
+fn features_dropped(found: &mut Findings, files: &[&DutFile], chosen: &[(usize, &Item)]) {
+    let Some((by, range, kept)) = chosen.iter().find_map(|(by, item)| match &item.part {
+        Part::Features(Some(features), range) => Some((*by, *range, features)),
+        _ => None,
+    }) else {
+        return;
+    };
+    // The features the chosen layer replaces: those of the next farther layer that writes
+    // `features`.
+    let replaced = files.iter().skip(by + 1).find_map(|file| {
+        file.items.iter().find_map(|item| match &item.part {
+            Part::Features(Some(features), _) => Some((features, file.name.as_ref())),
+            _ => None,
+        })
+    });
+    let mut lost: Vec<(&Name, Option<&Name>)> = Vec::new();
+    if let Some((features, from)) = replaced {
+        for feature in features {
+            if !kept.contains(feature) {
+                lost.push((feature, from));
+            }
+        }
+    }
+    if lost.is_empty() {
+        return;
+    }
+    let at = if by == 0 {
+        range
+    } else {
+        let Some(leaf) = files.first() else {
+            return;
+        };
+        leaf.extends.as_ref().map_or(leaf.root, |extends| {
+            extends
+                .value
+                .as_ref()
+                .map_or(extends.key, |value| value.range)
+        })
+    };
+    let names: Vec<String> = lost
+        .iter()
+        .map(|(feature, from)| match from {
+            Some(from) => format!("{} ({})", feature.as_str(), from.as_str()),
+            None => feature.as_str().to_owned(),
+        })
+        .collect();
+    let names = names.join(", ");
+    found.add_words(
+        BenchKind::FeaturesDropped,
+        at,
+        format!(
+            "features: these inherited features are not in this profile's features: {names}. A layer's features replace the inherited ones."
+        ),
+        format!(
+            "features: 물려받은 기능 가운데 이 프로필의 features에 없는 것: {names}. 층의 features는 물려받은 것을 통째로 바꾼다"
+        ),
+    );
+}
+
 /// Puts one item into the profile. `None` when the item has a finding.
 fn fill(profile: &mut DutProfile, part: &Part) -> Option<()> {
     match part {
         Part::Sim(sim) => profile.sim = Some(sim.clone()?),
         Part::Procedures(procedures) => profile.procedures = Some(procedures.clone()?),
-        Part::Features(features) => profile.features = features.clone()?,
+        Part::Features(features, _) => profile.features = features.clone()?,
         Part::SafeOrder(order) => {
             let names = order
                 .as_ref()?

@@ -1,0 +1,42 @@
+schema = 1
+name = "orion"
+features = ["gpio_button"]
+sim = "orion.sim.toml"
+procedures = "orion.proc.hbt"
+safe_order = ["btn", "main"]
+
+[rail.v5]
+nominal = "5 V"
+min = "4.5 V"
+max = "5.5 V"
+max_current = "500 mA"
+
+[limit.io_ref]
+min = "1.8 V"
+max = "3.6 V"
+
+[role.main]
+type = "supply"
+feeds = "v5"
+
+[role.uart]
+type = "console"
+
+[role.meter]
+type = "lab.dmm"
+
+[role.btn]
+type = "lab.gpio"
+needs = ["pulse", "vref"]
+safe = "hiz"
+[role.btn.limits]
+vref = "io_ref"
+
+[var]
+banner = "ORION READY"
+tp_nominal = { quantity = "5 V" }
+tp_lo = { quantity = "4.5 V" }
+tp_hi = { quantity = "5.5 V" }
+rail_floor = { quantity = "4.5 V" }
+idle_lo = { quantity = "40 mA" }
+idle_hi = { quantity = "80 mA" }

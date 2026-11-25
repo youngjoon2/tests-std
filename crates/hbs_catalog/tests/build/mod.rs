@@ -19,7 +19,7 @@ use hbs_catalog::{
     ReleaseFault, TypeFilePart,
 };
 use hbs_schema::fixtures::{digest as fake, name, type_id, type_name};
-use hbs_schema::{Digest, TypeId, UnitProblem, UnitTable};
+use hbs_schema::{Digest, Dimension, TypeId, UnitProblem, UnitTable};
 use hbs_script::fixtures::{TEXT_DEMO_SPIN_UP, digest_demo_spin_up};
 
 use crate::support::tree_of;
@@ -960,8 +960,9 @@ fn one_type_id_twice_is_neither_and_a_pin_of_no_type_is_a_problem() {
                     part(PackPlace::Project, "acme", Some(fake('a'))),
                     &[("types/fan.type.toml", FAN)],
                 ),
+                // Of the name space `acme` too (GEN-R-15: a type id is of its pack's).
                 with_types(
-                    part(PackPlace::Project, "acme2", Some(fake('b'))),
+                    part(PackPlace::Project, "acme.two", Some(fake('b'))),
                     &[("types/fan.type.toml", FAN_AGAIN)],
                 ),
             ])
@@ -974,7 +975,7 @@ fn one_type_id_twice_is_neither_and_a_pin_of_no_type_is_a_problem() {
         [
             RegistryProblem::DuplicateType {
                 id: type_id("acme.fan", 1),
-                packs: vec![type_name("acme"), type_name("acme2")],
+                packs: vec![type_name("acme"), type_name("acme.two")],
             },
             RegistryProblem::TypePinUnsatisfied {
                 name: type_name("acme.fan"),
@@ -1352,4 +1353,190 @@ fn a_registry_of_given_types_does_not_hold_the_release_rule() {
     let registry = Registry::new(vec![stage_one], UnitTable::product())
         .unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(type_ids(&registry), [type_id("supply", 1)]);
+}
+
+/// A pressure cell type that declares the pack's units of the product dimension `pressure`
+/// (judgment D-24) and reads `psi` (GEN-X-11).
+const CELL: &str = "type = \"lab.cell@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.kPa]
+dimension = \"pressure\"
+factor = \"1000\"
+
+[unit.psi]
+dimension = \"pressure\"
+factor = \"6894.757\"
+
+[reading.pressure]
+class = \"level\"
+unit = \"psi\"
+origin = \"measured\"
+poll_period = \"10 ms\"
+
+[twin]
+input = { p = \"0 Pa\" }
+[twin.reading.pressure]
+value = \"p\"
+";
+
+/// A gauge type of the same pack that reads `kPa` without declaring it.
+const GAUGE: &str = "type = \"lab.gauge@1\"
+per_channel = false
+safe = \"none\"
+
+[reading.pressure]
+class = \"level\"
+unit = \"kPa\"
+origin = \"measured\"
+poll_period = \"10 ms\"
+
+[twin]
+input = { p = \"0 Pa\" }
+[twin.reading.pressure]
+value = \"p\"
+";
+
+/// Judgment D-24 (GEN-X-11, GEN-V-05 (A)): a unit one type file of a pack declares is the
+/// pack's in its other type files: the gauge reads `kPa` without declaring it again. Catches:
+/// `unit-foreign` on the gauge's `kPa` (the file rule of before).
+#[test]
+fn a_unit_of_one_type_file_is_the_packs_in_its_other_files() {
+    {
+        let gauge = GAUGE;
+        let built = Registry::build(
+            parts(vec![with_types(
+                part(PackPlace::Project, "lab", Some(fake('a'))),
+                &[
+                    ("types/cell.type.toml", CELL),
+                    ("types/gauge.type.toml", gauge),
+                ],
+            )]),
+            UnitTable::product(),
+        );
+        assert_eq!(built.problems(), [], "{gauge}");
+        assert_eq!(
+            type_ids(&built),
+            [type_id("lab.cell", 1), type_id("lab.gauge", 1)],
+            "{gauge}"
+        );
+        let pressure: Vec<&str> = built
+            .units_of(&Dimension::Pressure)
+            .iter()
+            .map(|unit| unit.symbol.as_str())
+            .collect();
+        assert_eq!(pressure, ["Pa", "kPa", "psi"], "{gauge}");
+    }
+    // A unit of another pack is still not this pack's.
+    let built = Registry::build(
+        parts(vec![
+            with_types(
+                part(PackPlace::Project, "lab", Some(fake('a'))),
+                &[("types/cell.type.toml", CELL)],
+            ),
+            with_types(
+                part(PackPlace::Project, "other", Some(fake('b'))),
+                &[("types/gauge.type.toml", OTHER_GAUGE)],
+            ),
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(type_ids(&built), [type_id("lab.cell", 1)]);
+    let foreign = built.problems().iter().any(|problem| match problem {
+        RegistryProblem::Pack {
+            problem: PartProblem::Findings { diagnostics, .. },
+            ..
+        } => diagnostics
+            .iter()
+            .any(|found| found.kind.0 == "unit-foreign"),
+        _ => false,
+    });
+    assert!(foreign, "{:?}", built.problems());
+}
+
+/// `GAUGE` in the pack `other`.
+const OTHER_GAUGE: &str = "type = \"other.gauge@1\"
+per_channel = false
+safe = \"none\"
+
+[reading.pressure]
+class = \"level\"
+unit = \"kPa\"
+origin = \"measured\"
+poll_period = \"10 ms\"
+
+[twin]
+input = { p = \"0 Pa\" }
+[twin.reading.pressure]
+value = \"p\"
+";
+
+/// GEN-R-15: a type id is of the name space of its pack (the first segment of the pack id
+/// and a dot); the exception is exactly the pack `std`. A type outside is refused with
+/// `type-id-invalid` on its `type` value and does not take a type of another pack away.
+/// Catches: a project pack's bare `supply@1` that removes the std supply (`DuplicateType`),
+/// and a pack `std.extra` read as `std`.
+#[test]
+fn a_type_id_outside_its_packs_name_space_is_refused() {
+    let bare = "type = \"fan@1\"
+per_channel = false
+safe = \"none\"
+
+[verb.spin]
+effect = \"stimulate\"
+
+[twin]
+";
+    for pack in ["acme", "std.extra"] {
+        let built = Registry::build(
+            parts(vec![with_types(
+                part(PackPlace::Project, pack, Some(fake('a'))),
+                &[("types/fan.type.toml", bare), ("types/ok.type.toml", FAN)],
+            )]),
+            UnitTable::product(),
+        );
+        let refused: Vec<(&str, &str)> = built
+            .problems()
+            .iter()
+            .filter_map(|problem| match problem {
+                RegistryProblem::Pack {
+                    problem:
+                        PartProblem::Findings {
+                            file, diagnostics, ..
+                        },
+                    ..
+                } => diagnostics
+                    .first()
+                    .map(|found| (file.as_str(), found.kind.0)),
+                _ => None,
+            })
+            .collect();
+        // `std.extra` is of the name space `std`: `acme.fan` is outside it too.
+        let (outside, inside) = if pack == "acme" {
+            (
+                vec![("types/fan.type.toml", "type-id-invalid")],
+                vec![type_id("acme.fan", 1)],
+            )
+        } else {
+            (
+                vec![
+                    ("types/fan.type.toml", "type-id-invalid"),
+                    ("types/ok.type.toml", "type-id-invalid"),
+                ],
+                Vec::new(),
+            )
+        };
+        assert_eq!(refused, outside, "{pack}");
+        assert_eq!(type_ids(&built), inside, "{pack}");
+    }
+    // The pack `std` declares bare ids.
+    let built = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Product, "std", Some(fake('a'))),
+            &[("types/fan.type.toml", bare)],
+        )]),
+        UnitTable::product(),
+    );
+    assert_eq!(type_ids(&built), [type_id("fan", 1)]);
 }

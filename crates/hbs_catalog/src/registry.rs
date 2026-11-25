@@ -277,6 +277,16 @@ impl Registry {
         &self.problems
     }
 
+    /// The packs whose declarations of different meanings carry the unit `symbol` the table
+    /// does not have (judgment D-24): the symbol is ambiguous where it is written, not
+    /// unknown. `None` for a symbol the table has and for one no such problem names.
+    pub fn ambiguous_unit(&self, symbol: &str) -> Option<&[TypeName]> {
+        if self.units.lookup(symbol).is_some() {
+            return None;
+        }
+        ambiguous_in(&self.problems, symbol)
+    }
+
     /// The type with this bare name. A pinned name answers its pinned major only: `Found`
     /// when a type has that id, else `Missing`. An unpinned name: `Found` when exactly one
     /// major has it, `Missing` when none has, `Ambiguous` with every such id when two or more
@@ -413,6 +423,20 @@ impl Content {
             dropped: Vec::new(),
         }
     }
+}
+
+/// The packs of the `SymbolTaken` problem of `symbol` among `problems` (judgment D-24).
+pub(crate) fn ambiguous_in<'p>(
+    problems: &'p [RegistryProblem],
+    symbol: &str,
+) -> Option<&'p [TypeName]> {
+    problems.iter().find_map(|problem| match problem {
+        RegistryProblem::Unit(hbs_schema::UnitProblem::SymbolTaken {
+            symbol: taken,
+            packs,
+        }) if taken == symbol => Some(packs.as_slice()),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

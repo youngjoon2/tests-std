@@ -1,0 +1,6 @@
+group charge
+  about Sets the cell to an amount and applies it
+  param chamber lab.cell
+  param amount pressure in 0 Pa .. 10 kPa = 1 kPa
+  chamber.adjust amount=$amount
+  chamber.apply

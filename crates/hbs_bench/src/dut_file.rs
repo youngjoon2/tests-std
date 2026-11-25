@@ -109,7 +109,8 @@ pub(crate) struct Item {
 pub(crate) enum Part {
     Sim(Option<Spanned<String>>),
     Procedures(Option<Spanned<String>>),
-    Features(Option<Vec<Name>>),
+    /// The features and the range of the array (for `features-dropped`, judgment D-27).
+    Features(Option<Vec<Name>>, ByteRange),
     /// The elements with their ranges; an element with a finding is `None`.
     SafeOrder(Option<Vec<Option<Spanned<Name>>>>),
     PauseLimit(Option<Quantity>),
@@ -133,7 +134,7 @@ impl Part {
         match self {
             Part::Sim(_) => "sim".to_owned(),
             Part::Procedures(_) => "procedures".to_owned(),
-            Part::Features(_) => "features".to_owned(),
+            Part::Features(..) => "features".to_owned(),
             Part::SafeOrder(_) => "safe_order".to_owned(),
             Part::PauseLimit(_) => "pause_limit".to_owned(),
             Part::IdleLimit(_) => "idle_limit".to_owned(),
@@ -245,7 +246,7 @@ pub(crate) fn read_dut_file(
             }
             "sim" => Part::Sim(read::spanned_text(found, value, key)),
             "procedures" => Part::Procedures(read::spanned_text(found, value, key)),
-            "features" => Part::Features(features(found, value, key)),
+            "features" => Part::Features(features(found, value, key), value.range),
             "safe_order" => Part::SafeOrder(safe_order(found, value, key)),
             "pause_limit" => Part::PauseLimit(duration_limit(found, value, units, key)),
             "idle_limit" => Part::IdleLimit(duration_limit(found, value, units, key)),

@@ -1,0 +1,20 @@
+import '../commands/common.hbt'
+uses supply main
+uses console uart
+uses lab.gpio btn
+uses lab.dmm meter
+
+# Orion only. A value the static check cannot see goes over the pin's reference limit
+# (limit.io_ref max 3.6 V): the guard must refuse it at run time, not clip it.
+
+test Reference from a measured value
+  id vref_refused
+  tags negative limits
+  duts orion
+  call dut.boot psu=main con=uart
+  meter.configure function=dcv
+  let measured = meter.dcv
+  btn.set_vref voltage=$measured
+  teardown
+    meter.idle
+    call shutdown psu=main

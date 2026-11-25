@@ -1,0 +1,53 @@
+# hbs-descriptor 1
+# Multi-profile fixture only: invented SCPI-like multimeter commands. No real instrument is claimed.
+framing = { kind = "scpi", terminator = "\n", reply_timeout = "500 ms", opc = false }
+transport = { kind = "tcp" }
+open_effects = ["bytes"]
+identify = { query = "*IDN?", reply = "{maker},{model},{serial},{firmware}" }
+
+[verb.configure]
+send = "FUNC {function:word}"
+
+[verb.idle]
+send = "CONF:IDLE"
+
+[verb.autozero]
+send = "ZERO:AUTO ONCE"
+
+[reading.mode]
+query = "CONF?"
+reply = "{mode:word}"
+map = { IDLE = "idle", DCV = "dcv", DCI = "dci", OHM = "ohm", TEMP = "temp", LUX = "lux" }
+
+[reading.dcv]
+query = "MEAS:VOLT:DC?"
+reply = "{dcv:dec(6,V)}"
+
+[reading.dci]
+query = "MEAS:CURR:DC?"
+reply = "{dci:dec(9,A)}"
+
+[reading.ohm]
+query = "MEAS:RES?"
+reply = "{ohm:dec(3,ohm)}"
+
+[reading.temp]
+query = "MEAS:TEMP?"
+reply = "{temp:dec(2,degC)}"
+
+[reading.light]
+query = "MEAS:LUX?"
+reply = "{light:dec(1,lx)}"
+
+[sim]
+state = { mode = "idle", zeroed = false }
+"*IDN?" = { reply = "EXAMPLE,DMM,EXAMPLE0001,1" }
+"FUNC {f:word}" = { set = { mode = { capture = "f" } } }
+"CONF:IDLE" = { set = { mode = "idle" } }
+"ZERO:AUTO ONCE" = { set = { zeroed = true } }
+"CONF?" = { reply = "{mode:word}", map = { idle = "IDLE", dcv = "DCV", dci = "DCI", ohm = "OHM", temp = "TEMP", lux = "LUX" } }
+"MEAS:VOLT:DC?" = { reply = "0.000000" }
+"MEAS:CURR:DC?" = { reply = "0.000000000" }
+"MEAS:RES?" = { reply = "0.000" }
+"MEAS:TEMP?" = { reply = "25.00" }
+"MEAS:LUX?" = { reply = "0.0" }

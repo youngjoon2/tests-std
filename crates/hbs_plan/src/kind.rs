@@ -88,9 +88,11 @@ pub enum PlanKind {
     /// A `$dut.<path>` that a profile of the run or of a `duts` line does not hold. Carries the
     /// profile.
     DutValueMissing,
-    /// A `duts` name for which the caller supplied no profile.
+    /// A `duts` name for which the caller supplied no profile: no profile of that name is
+    /// there (judgment D-21: a warning; the test runs on the other profiles).
     DutProfileUnknown,
-    /// A `duts` name whose profile the loader could not read or resolve.
+    /// A `duts` name whose profile the loader could not read or resolve (judgment D-21: a
+    /// warning with the loader's reason).
     DutProfileUnreadable,
     /// A `needs` feature no profile of the test declares.
     FeatureMissing,
@@ -157,6 +159,9 @@ pub enum PlanKind {
     TestNameAmbiguous,
     /// A window `within D .. T` whose start `D` is later than its end `T`.
     WindowReversed,
+    /// GEN-R-19: a test whose run writes more record lines than a record holds, counted from
+    /// its plan as a lower bound ([`warn_record_lines`](crate::warn_record_lines)).
+    RecordLinesExceeded,
 }
 
 impl PlanKind {
@@ -233,6 +238,7 @@ impl PlanKind {
             PlanKind::ToleranceBelowZero => "tolerance-below-zero",
             PlanKind::TestNameAmbiguous => "test-name-ambiguous",
             PlanKind::WindowReversed => "window-reversed",
+            PlanKind::RecordLinesExceeded => "record-lines-exceeded",
         }
     }
 
@@ -249,7 +255,10 @@ impl PlanKind {
             | PlanKind::WindowTooShort
             | PlanKind::LeftHeld
             | PlanKind::StimulusUnconfirmed
-            | PlanKind::SafeOrderIncomplete => Severity::Warning,
+            | PlanKind::SafeOrderIncomplete
+            | PlanKind::DutProfileUnknown
+            | PlanKind::DutProfileUnreadable
+            | PlanKind::RecordLinesExceeded => Severity::Warning,
             PlanKind::VendorAction => Severity::Hint,
             PlanKind::RoleUndeclared
             | PlanKind::RoleTypeMismatch
@@ -284,8 +293,6 @@ impl PlanKind {
             | PlanKind::RangeExceeded
             | PlanKind::PathNeedsRaw
             | PlanKind::DutValueMissing
-            | PlanKind::DutProfileUnknown
-            | PlanKind::DutProfileUnreadable
             | PlanKind::FeatureMissing
             | PlanKind::ImportMissing
             | PlanKind::ImportCase
@@ -462,8 +469,8 @@ impl PlanKind {
                 "이 DUT 프로필에 이 값이 없다",
             ),
             PlanKind::DutProfileUnknown => Phrase::new(
-                "No DUT profile with this name was supplied.",
-                "이 이름의 DUT 프로필을 받지 못했다",
+                "There is no DUT profile of this name.",
+                "이 이름의 DUT 프로필이 없다",
             ),
             PlanKind::DutProfileUnreadable => Phrase::new(
                 "Could not read this DUT profile.",
@@ -585,6 +592,10 @@ impl PlanKind {
             PlanKind::WindowReversed => Phrase::new(
                 "The window starts after it ends: in within D .. T, D must not be later than T.",
                 "창이 끝보다 늦게 시작한다. `within D .. T`의 D는 T보다 늦지 않아야 한다",
+            ),
+            PlanKind::RecordLinesExceeded => Phrase::new(
+                "A run of this test writes more record lines than a record holds.",
+                "이 테스트의 실행은 기록 하나가 담는 줄보다 많은 줄을 쓴다",
             ),
         }
     }

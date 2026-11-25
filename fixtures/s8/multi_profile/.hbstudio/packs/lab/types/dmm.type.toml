@@ -1,0 +1,100 @@
+type = "lab.dmm@1"
+title = "Bench multimeter (test pack)"
+help = "Invented multimeter type of the multi-profile fixture. Measures only; idle is the safe state."
+per_channel = false
+safe = { verb = "idle", confirm = "mode == idle" }
+
+[unit.nA]
+dimension = "current"
+factor = "0.000000001"
+
+[unit.lx]
+dimension = "lab.illuminance"
+factor = "1"
+
+[unit.klx]
+dimension = "lab.illuminance"
+factor = "1000"
+
+[verb.configure]
+effect = "setpoint"
+confirmed_by = "mode"
+help = "Selects the measuring function"
+[verb.configure.param.function]
+type = "(dcv|dci|ohm|temp|lux)"
+primary = true
+
+[verb.idle]
+effect = "de_energize"
+confirmed_by = "mode"
+
+[verb.autozero]
+effect = "stimulate"
+
+[reading.mode]
+class = "level"
+values = ["idle", "dcv", "dci", "ohm", "temp", "lux", "unknown"]
+not_known = ["unknown"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[reading.dcv]
+class = "level"
+unit = "V"
+origin = "measured"
+poll_period = "50 ms"
+
+[reading.dci]
+class = "level"
+unit = "A"
+origin = "measured"
+poll_period = "50 ms"
+
+[reading.ohm]
+class = "level"
+unit = "ohm"
+origin = "measured"
+poll_period = "200 ms"
+
+[reading.temp]
+class = "level"
+unit = "degC"
+origin = "measured"
+poll_period = "500 ms"
+
+[reading.light]
+class = "level"
+unit = "lx"
+origin = "measured"
+poll_period = "200 ms"
+
+[reading.overload]
+class = "event"
+origin = "measured"
+default_field = "function"
+[reading.overload.field.function]
+values = ["dcv", "dci", "ohm", "temp", "lux"]
+[reading.overload.field.detail]
+type = "text"
+
+[twin]
+state = { mode = "idle" }
+input = { v = "0 V", i = "0 A", r = "0 ohm", t = "25 degC", lux = "0 lx" }
+[twin.verb.configure]
+set = { mode = "{function}" }
+[twin.verb.idle]
+set = { mode = "idle" }
+[twin.verb.autozero]
+set = {}
+[twin.reading.mode]
+value = "mode"
+[twin.reading.dcv]
+value = "v"
+[twin.reading.dci]
+value = "i"
+[twin.reading.ohm]
+value = "r"
+[twin.reading.temp]
+value = "t"
+[twin.reading.light]
+value = "lux"

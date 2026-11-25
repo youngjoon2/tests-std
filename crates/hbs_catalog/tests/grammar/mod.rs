@@ -246,7 +246,7 @@ fn a_value_reads_with_its_declared_type() {
 }
 
 /// The public grammar does not hold the rule of a type file's own units: a unit of the table
-/// another pack declared is a unit of the table (`unit-foreign` is the decoder's, 16.7).
+/// another pack declared is a unit of the table (`unit-foreign` is the registry's, 16.7, D-24).
 #[test]
 fn a_unit_of_the_table_is_a_unit_whoever_declared_it() {
     let acme = type_name("acme");

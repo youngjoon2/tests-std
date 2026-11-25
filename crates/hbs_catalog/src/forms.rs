@@ -23,6 +23,7 @@ use crate::decode::Decoder;
 use crate::findings::{Fail, written};
 use crate::kind::CatalogKind;
 use crate::model::TwinExpr;
+use crate::registry::RegistryProblem;
 
 /// What `{name}` may name where a twin expression stands.
 #[derive(Clone, Copy)]
@@ -125,7 +126,7 @@ impl Decoder<'_, '_> {
     }
 
     fn duration_text(&self, text: &str) -> Result<Nanos, Fail> {
-        let quantity = quantity_text(text, self.units)?;
+        let quantity = quantity_text(text, self.units, self.ambiguous)?;
         if quantity.unit.dimension != Dimension::Duration {
             return Err(Fail::new(
                 CatalogKind::DimensionMismatch,
@@ -159,23 +160,27 @@ impl Decoder<'_, '_> {
 
     /// A quantity, held against the file's own declarations.
     fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
-        let quantity = quantity_text(text, self.units)?;
+        let quantity = quantity_text(text, self.units, self.ambiguous)?;
         self.foreign(&quantity.unit)?;
         Ok(quantity)
     }
 
     /// `unit-foreign` for a unit of the table that is neither a product unit nor declared by
-    /// this file (`hbs_catalog.md` 16.7). Not looked at when the file's `unit` table is
-    /// broken.
+    /// this file or another type file of its pack (`hbs_catalog.md` 16.7, judgment D-24). Not
+    /// looked at when the file's `unit` table is broken.
     pub(crate) fn foreign(&self, unit: &Unit) -> Result<(), Fail> {
+        let Some(pack_units) = self.pack_units else {
+            return Ok(());
+        };
         if self.product.lookup(&unit.symbol).is_none()
             && self.declared.units.lookup(&unit.symbol) == Lookup::Undeclared
+            && !pack_units.contains(&unit.symbol)
         {
             return Err(Fail::new(
                 CatalogKind::UnitForeign,
                 wording!(
-                    "Unit {} is outside the product units and the units declared by this file.",
-                    "단위 `{}`는 제품 단위도 이 파일이 선언한 단위도 아니다",
+                    "Unit {} is outside the product units and the units declared by this pack.",
+                    "단위 `{}`는 제품 단위도 이 팩의 타입 파일이 선언한 단위도 아니다",
                     unit.symbol
                 ),
             ));
@@ -187,13 +192,7 @@ impl Decoder<'_, '_> {
     pub(crate) fn unit(&mut self, value: &TreeValue) -> Option<Unit> {
         let symbol = self.findings.text(value)?;
         let result = match self.units.lookup(symbol) {
-            None => Err(Fail::new(
-                CatalogKind::UnitUnknown,
-                wording!(
-                    "Unknown unit: {symbol}",
-                    "단위 표에 없는 철자다: `{symbol}`"
-                ),
-            )),
+            None => Err(unit_unknown(symbol, self.ambiguous)),
             Some(unit) => self.foreign(unit).map(|()| unit.clone()),
         };
         self.findings.kept(value.range, result)
@@ -568,7 +567,37 @@ fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<Val
 
 /// A quantity of the unit table, with the findings of its three failures. The unit is not
 /// held against a file's own declarations here.
-fn quantity_text(text: &str, units: &UnitTable) -> Result<Quantity, Fail> {
+/// `unit-unknown` for a symbol the table does not have: in the words of an ambiguous symbol
+/// when packs declare it with different meanings (judgment D-24), so the place that writes it
+/// says so.
+pub(crate) fn unit_unknown(symbol: &str, ambiguous: &[RegistryProblem]) -> Fail {
+    match crate::registry::ambiguous_in(ambiguous, symbol) {
+        Some(packs) => {
+            let packs: Vec<&str> = packs.iter().map(|pack| pack.as_str()).collect();
+            let packs = packs.join(", ");
+            Fail::new(
+                CatalogKind::UnitUnknown,
+                wording!(
+                    "Unit {symbol} is ambiguous: the packs {packs} declare it with different meanings",
+                    "단위 `{symbol}`는 모호하다: 팩 {packs}가 서로 다른 뜻으로 선언했다"
+                ),
+            )
+        }
+        None => Fail::new(
+            CatalogKind::UnitUnknown,
+            wording!(
+                "Unknown unit: {symbol}",
+                "단위 표에 없는 철자다: `{symbol}`"
+            ),
+        ),
+    }
+}
+
+fn quantity_text(
+    text: &str,
+    units: &UnitTable,
+    ambiguous: &[RegistryProblem],
+) -> Result<Quantity, Fail> {
     match Quantity::parse(text, units) {
         Ok(quantity) => Ok(quantity),
         Err(QuantityParseError::UnitMissing) => Err(Fail::new(
@@ -578,13 +607,7 @@ fn quantity_text(text: &str, units: &UnitTable) -> Result<Quantity, Fail> {
                 "단위가 없는 양이다: `{text}`"
             ),
         )),
-        Err(QuantityParseError::UnitUnknown { symbol }) => Err(Fail::new(
-            CatalogKind::UnitUnknown,
-            wording!(
-                "Unknown unit: {symbol}",
-                "단위 표에 없는 철자다: `{symbol}`"
-            ),
-        )),
+        Err(QuantityParseError::UnitUnknown { symbol }) => Err(unit_unknown(&symbol, ambiguous)),
         Err(QuantityParseError::Number(_) | QuantityParseError::Trailing { .. }) => Err(Fail::new(
             CatalogKind::ValueType,
             wording!("Invalid quantity: {text}", "양이 아니다: `{text}`"),
@@ -635,7 +658,7 @@ fn typed_text(
 ) -> Option<Result<Value, Fail>> {
     let value = match value_type {
         ValueType::Quantity(dimension) => {
-            let quantity = match quantity_text(text, units) {
+            let quantity = match quantity_text(text, units, &[]) {
                 Ok(quantity) => quantity,
                 Err(fail) => return Some(Err(fail)),
             };

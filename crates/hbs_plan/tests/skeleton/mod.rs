@@ -351,12 +351,14 @@ const ADDED: [(PlanKind, &str, Severity); 45] = [
     (
         PlanKind::DutProfileUnknown,
         "dut-profile-unknown",
-        Severity::Error,
+        // Judgment D-21: a listed profile that is not there or cannot be read is a warning.
+        Severity::Warning,
     ),
     (
         PlanKind::DutProfileUnreadable,
         "dut-profile-unreadable",
-        Severity::Error,
+        // Judgment D-21: a listed profile that is not there or cannot be read is a warning.
+        Severity::Warning,
     ),
     (PlanKind::FeatureMissing, "feature-missing", Severity::Error),
     (PlanKind::ImportMissing, "import-missing", Severity::Error),

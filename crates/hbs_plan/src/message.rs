@@ -30,6 +30,13 @@ fn dimension_word(dimension: &Dimension, units: &UnitTable) -> String {
         Dimension::Temperature => "온도",
         Dimension::Data => "자료",
         Dimension::DataRate => "속도",
+        Dimension::Pressure => "압력",
+        Dimension::Force => "힘",
+        Dimension::Length => "길이",
+        Dimension::Mass => "질량",
+        Dimension::Energy => "에너지",
+        Dimension::Capacitance => "정전용량",
+        Dimension::Inductance => "인덕턴스",
         other => {
             let named = match other {
                 Dimension::Pack(name) => Some(name.as_str()),
@@ -46,7 +53,7 @@ fn dimension_word(dimension: &Dimension, units: &UnitTable) -> String {
 
 /// The names of the product units (design 6.3's table, in its order), for the suggestion of a
 /// unit word written in another letter case.
-const UNIT_NAMES: [(&str, &str); 35] = [
+const UNIT_NAMES: [(&str, &str); 42] = [
     ("uV", "마이크로볼트"),
     ("mV", "밀리볼트"),
     ("V", "볼트"),
@@ -82,6 +89,13 @@ const UNIT_NAMES: [(&str, &str); 35] = [
     ("bps", "초당 비트"),
     ("kbps", "초당 킬로비트"),
     ("Mbps", "초당 메가비트"),
+    ("Pa", "파스칼"),
+    ("N", "뉴턴"),
+    ("m", "미터"),
+    ("g", "그램"),
+    ("J", "줄"),
+    ("F", "패럿"),
+    ("H", "헨리"),
 ];
 
 /// `은` after a word whose last syllable ends in a consonant, `는` after any other.
@@ -150,7 +164,26 @@ pub(crate) fn unit_missing(
 
 /// `unit-unknown` (design 6.9): the word as written, and the one product unit it spells in
 /// another letter case, with its name.
-pub(crate) fn unit_unknown(word: &str, units: &UnitTable) -> Wording {
+/// With the packs whose declarations of different meanings carry `word` (judgment D-24,
+/// `Registry::ambiguous_unit`), the word is ambiguous here, not missing, and the packs are
+/// named.
+pub(crate) fn unit_unknown_of(
+    word: &str,
+    units: &UnitTable,
+    ambiguous: Option<&[hbs_schema::TypeName]>,
+) -> Wording {
+    if let Some(packs) = ambiguous {
+        let packs: Vec<&str> = packs.iter().map(|pack| pack.as_str()).collect();
+        let packs = packs.join(", ");
+        return Wording {
+            english: format!(
+                "Unit {word} is ambiguous: the packs {packs} declare it with different meanings."
+            ),
+            korean: format!(
+                "`{word}` 단위는 모호하다: 팩 {packs}가 서로 다른 뜻으로 선언했다. {NOTHING_ASSUMED}"
+            ),
+        };
+    }
     let mut text = format!("`{word}`라는 단위는 없다.");
     let mut english = format!("Unknown unit: {word}.");
     let lower = word.to_ascii_lowercase();
@@ -259,6 +292,25 @@ fn count_word(count: usize) -> String {
     }
 }
 
+/// `unresolved` on `dut.<name>` that a profile's procedure files do not define (judgment
+/// D-19, GEN-V-07): the profile and the group, and whether the profile names a procedure file
+/// at all.
+pub(crate) fn procedure_missing(profile: &str, group: &str, has_file: bool) -> Wording {
+    if has_file {
+        Wording {
+            english: format!("DUT profile {profile}: its procedure file has no group {group}."),
+            korean: format!("DUT 프로필 `{profile}`의 절차 파일에 그룹 `{group}`이 없다."),
+        }
+    } else {
+        Wording {
+            english: format!(
+                "DUT profile {profile} names no procedure file, so it has no group {group}."
+            ),
+            korean: format!("DUT 프로필 `{profile}`에 절차 파일이 없어 그룹 `{group}`도 없다."),
+        }
+    }
+}
+
 /// `dut-value-missing` (design 6.9): the profile without the value, the path, the profiles of
 /// the same check that hold it, and the profiles the test's `duts` line names with its line.
 pub(crate) fn dut_value_missing(
@@ -294,7 +346,7 @@ pub(crate) fn dut_value_missing(
 mod tests {
     use hbs_schema::{Dimension, UnitTable};
 
-    use super::{count_word, topic, unit_missing, unit_unknown};
+    use super::{count_word, topic, unit_missing, unit_unknown_of};
 
     #[test]
     fn the_particle_follows_the_last_syllable() {
@@ -307,26 +359,32 @@ mod tests {
     fn a_unit_word_of_another_case_is_suggested_only_when_one_unit_spells_it() {
         let units = UnitTable::product();
         assert_eq!(
-            unit_unknown("Ms", &units).korean,
+            unit_unknown_of("Ms", &units, None).korean,
             "`Ms`라는 단위는 없다. 밀리초는 `ms`다."
         );
         assert_eq!(
-            unit_unknown("OHM", &units).korean,
+            unit_unknown_of("OHM", &units, None).korean,
             "`OHM`라는 단위는 없다. 옴은 `ohm`다."
         );
         assert_eq!(
-            unit_unknown("Ms", &units).english,
+            unit_unknown_of("Ms", &units, None).english,
             "Unknown unit: Ms. Did you mean ms?"
         );
-        assert_eq!(unit_unknown("MOHM", &units).english, "Unknown unit: MOHM.");
-        assert_eq!(unit_unknown("Volt", &units).english, "Unknown unit: Volt.");
+        assert_eq!(
+            unit_unknown_of("MOHM", &units, None).english,
+            "Unknown unit: MOHM."
+        );
+        assert_eq!(
+            unit_unknown_of("Volt", &units, None).english,
+            "Unknown unit: Volt."
+        );
         // `mohm` and `Mohm` both spell `MOHM`: no guess.
         assert_eq!(
-            unit_unknown("MOHM", &units).korean,
+            unit_unknown_of("MOHM", &units, None).korean,
             "`MOHM`라는 단위는 없다."
         );
         assert_eq!(
-            unit_unknown("Volt", &units).korean,
+            unit_unknown_of("Volt", &units, None).korean,
             "`Volt`라는 단위는 없다."
         );
     }

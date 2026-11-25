@@ -398,6 +398,15 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `duration` | `Duration` |
 | `temperature` | `Temperature` |
 | `ratio` | `Ratio` |
+| `pressure` | `Pressure` (판단 D-24, 기준 `Pa`) |
+| `force` | `Force` (기준 `N`) |
+| `length` | `Length` (기준 `m`) |
+| `mass` | `Mass` (기준 `g`) |
+| `energy` | `Energy` (기준 `J`) |
+| `capacitance` | `Capacitance` (기준 `F`) |
+| `inductance` | `Inductance` (기준 `H`) |
+
+- 판단 D-24(꾸러미 FX-GEN): 흔한 SI 차원 일곱을 제품 차원으로 더했다. 제품 표(`UnitTable::product()`, 4.1절의 표 끝)에는 각 차원의 기준 단위 하나만 붙는다(`Pa`, `N`, `m`, `g`, `J`, `F`, `H`, 배율 1). 다른 단위(`kPa`, `mm`, `kg`)는 팩이 그 차원의 낱말로 선언한다.
 
 - `dimension_named(word)`는 위 표의 낱말이면 그 차원이다. 그 밖에는 이 표에 그 차원의 단위가 있는 팩 차원의 한정 이름이면 `Pack(그 이름)`이다. 그 밖의 글은 `None`이다. 대소문자를 가리고 앞뒤의 공백을 받지 않는다.
 - `dimension_name(d)`는 그 역이다: 위 표의 낱말, 또는 이 표에 단위가 있는 팩 차원의 한정 이름. `Data`와 `DataRate`는 `None`이다: 설계 6.8절의 타입 낱말에 자료의 차원이 없다. 이 표에 단위가 없는 팩 차원도 `None`이다.
@@ -411,6 +420,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `UnitDecl`은 선언 하나를 쓴 그대로 담는다: `symbol`, `dimension`(제품 차원의 낱말, 또는 팩 차원의 한정 이름), 그 차원의 기준 단위에 대한 정확한 `factor`.
 - `with_units(declared)`는 고른 모든 팩의 선언을 한 번에 받는다. `declared`의 원소는 팩 id와 그 팩의 선언들이다. 결과는 이 표에 받아들인 선언을 붙인 새 표와, 받아들이지 않은 선언의 문제 목록이다. 호출 전체로는 실패하지 않는다. `self`는 바뀌지 않는다.
 - 아무것도 이기지 않는다: 두 번 선언된 기호나 팩 차원은 선언한 모든 팩에서 빠지고, 문제가 그 팩을 모두 든다. 한쪽에만 더하지 않는다. 각 팩의 나머지 선언은 그대로 받아들인다.
+- 판단 D-24의 "차원과 배율이 같은 같은 기호의 선언은 하나"는 이 판에 없다(꾸러미 FX-GEN 보고의 요청: `hbs_simhost`의 시험이 같은 선언 둘의 거절을 박아 두었다). 한 팩의 단위가 그 팩의 모든 타입 파일에서 보이므로(`hbs_catalog.md` 16.7절) 한 팩 안에서는 단위를 한 파일에만 선언한다. 빠진 기호는 그 기호를 쓰는 자리에서 "모호하다"와 선언한 팩으로 보인다.
 
 보는 차례. 앞 단계에서 빠진 선언은 뒤 단계에 들지 않는다.
 

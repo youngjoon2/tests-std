@@ -1,0 +1,37 @@
+import '../commands/common.hbt'
+uses supply main
+uses console uart
+uses lab.dmm meter
+
+# Deliberate failures on every board.
+
+test Deliberate current failure
+  id fail_current
+  tags negative
+  call dut.boot psu=main con=uart
+  wait 300 ms
+  expect main.current < 1 mA
+  teardown
+    call shutdown psu=main
+
+test Line that never comes
+  id fail_line
+  tags negative
+  on fail continue
+  step Power
+    call dut.boot psu=main con=uart
+  step Ask for a line the firmware never prints
+    uart.send_line text="version?"
+      within 300 ms
+        expect uart.line contains "NEVER PRINTED"
+  step Runs after the failure because of on fail continue
+    expect main.output == on
+  teardown
+    call shutdown psu=main
+
+test Nothing judged
+  id no_verdict
+  tags negative
+  meter.configure function=dcv
+  teardown
+    meter.idle

@@ -40,6 +40,7 @@ mod plan;
 mod preflight;
 mod projection;
 mod reach;
+mod record_lines;
 mod render;
 mod roles;
 pub mod scenario_csv;
@@ -50,7 +51,7 @@ mod value;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
-pub use build::{build, build_run};
+pub use build::{build, build_run, build_run_with, build_with};
 pub use closure::{
     Closure, ClosureLimit, ImportSource, MAX_CLOSURE_FILES, RootFile, close_imports,
     listed_profiles,
@@ -69,7 +70,7 @@ pub use identity::{
     IdentityCheck, bench_role, code_needs_identity, identity_check, identity_check_for_type,
     needs_identity,
 };
-pub use input::{DutInput, ImportTarget, Listed, PlanInput, SourceFile};
+pub use input::{DutInput, ImportTarget, Listed, PlanInput, ProcedureLayers, SourceFile};
 pub use kind::PlanKind;
 pub use limits::{MAX_EACH_VALUES, MAX_LOOP_DEPTH, MAX_PLAN_NODES, MAX_REPEAT};
 pub use node::{
@@ -89,6 +90,7 @@ pub use projection::{
     TestProjection, project,
 };
 pub use reach::{OfferedGroup, ReachError, ReachedGroups, reached_pack_groups};
+pub use record_lines::warn_record_lines;
 pub use render::render;
 pub use settings::{
     DeviceCheck, DriverSchema, KeyCheck, KeyState, SchemaPart, SettingsError, TableCheck,

@@ -1,0 +1,16 @@
+type = "lab.gauge@1"
+title = "Pressure gauge (test pack)"
+help = "Invented gauge of the multi-profile fixture. It reads in kPa, which another type file of the pack declares."
+per_channel = false
+safe = "none"
+
+[reading.pressure]
+class = "level"
+unit = "kPa"
+origin = "measured"
+poll_period = "10 ms"
+
+[twin]
+input = { p = "0 kPa" }
+[twin.reading.pressure]
+value = "p"

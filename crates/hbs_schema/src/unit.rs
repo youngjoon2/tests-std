@@ -28,13 +28,28 @@ pub enum Dimension {
     Data,
     /// Data per time (`bps`, `kbps`, `Mbps`).
     DataRate,
+    /// Judgment D-24: the common SI dimensions a pack had to declare as its own. Pressure,
+    /// base `Pa`.
+    Pressure,
+    /// Force, base `N`.
+    Force,
+    /// Length, base `m`.
+    Length,
+    /// Mass, base `g` (the unit the judgment names).
+    Mass,
+    /// Energy, base `J`.
+    Energy,
+    /// Capacitance, base `F`.
+    Capacitance,
+    /// Inductance, base `H`.
+    Inductance,
     /// A dimension a pack declares, by its qualified name (`acme.speed`).
     Pack(TypeName),
 }
 
-/// The words of the product dimensions that have one (design 6.8). `Data` and `DataRate`
-/// have no word: the design names none.
-const DIMENSION_WORDS: [(&str, Dimension); 8] = [
+/// The words of the product dimensions that have one (design 6.8, then the seven of judgment
+/// D-24). `Data` and `DataRate` have no word: the design names none.
+const DIMENSION_WORDS: [(&str, Dimension); 15] = [
     ("voltage", Dimension::Voltage),
     ("current", Dimension::Current),
     ("power", Dimension::Power),
@@ -43,6 +58,13 @@ const DIMENSION_WORDS: [(&str, Dimension); 8] = [
     ("duration", Dimension::Duration),
     ("temperature", Dimension::Temperature),
     ("ratio", Dimension::Ratio),
+    ("pressure", Dimension::Pressure),
+    ("force", Dimension::Force),
+    ("length", Dimension::Length),
+    ("mass", Dimension::Mass),
+    ("energy", Dimension::Energy),
+    ("capacitance", Dimension::Capacitance),
+    ("inductance", Dimension::Inductance),
 ];
 
 /// One spelled unit.
@@ -64,11 +86,12 @@ pub struct UnitTable {
 }
 
 /// The product table, in the order `UnitTable::units` gives it: the twenty-six units of
-/// stage 1, then the temperature and data units of contract 14 widened. Base units have the
+/// stage 1, then the temperature and data units of contract 14 widened, then the base units of
+/// the seven dimensions of judgment D-24 (a pack declares their other units). Base units have the
 /// factor 1; the base of a ratio is the pure number. A temperature has no base unit: `degC`
 /// and `K` have the factor 1 each, and their zero points differ, which no factor says (the
 /// temperature rule of [`Quantity::compare`]). `kB` and `MB` are 1000 times, not 1024 times.
-const PRODUCT_UNITS: [(&str, Dimension, Decimal); 35] = [
+const PRODUCT_UNITS: [(&str, Dimension, Decimal); 42] = [
     ("uV", Dimension::Voltage, Decimal::constant(1, 6)),
     ("mV", Dimension::Voltage, Decimal::constant(1, 3)),
     ("V", Dimension::Voltage, Decimal::constant(1, 0)),
@@ -112,6 +135,13 @@ const PRODUCT_UNITS: [(&str, Dimension, Decimal); 35] = [
     ("bps", Dimension::DataRate, Decimal::constant(1, 0)),
     ("kbps", Dimension::DataRate, Decimal::constant(1000, 0)),
     ("Mbps", Dimension::DataRate, Decimal::constant(1_000_000, 0)),
+    ("Pa", Dimension::Pressure, Decimal::constant(1, 0)),
+    ("N", Dimension::Force, Decimal::constant(1, 0)),
+    ("m", Dimension::Length, Decimal::constant(1, 0)),
+    ("g", Dimension::Mass, Decimal::constant(1, 0)),
+    ("J", Dimension::Energy, Decimal::constant(1, 0)),
+    ("F", Dimension::Capacitance, Decimal::constant(1, 0)),
+    ("H", Dimension::Inductance, Decimal::constant(1, 0)),
 ];
 
 /// One unit a pack declares, as the declaration writes it: the symbol, the dimension (a
@@ -142,7 +172,8 @@ pub enum UnitProblem {
         dimension: String,
     },
     /// The table already has the symbol, or two or more declarations carry it. `packs` are
-    /// the declaring packs in the order given, each once.
+    /// the declaring packs in the order given, each once. A place that writes the symbol is
+    /// told it is ambiguous, with these packs (judgment D-24).
     SymbolTaken {
         symbol: String,
         packs: Vec<TypeName>,
@@ -192,7 +223,9 @@ impl UnitTable {
     /// 1. each by itself: the symbol is a name, the factor is above zero, the dimension is a
     ///    product dimension word or `<pack id>.<name>` of the declaring pack. The first
     ///    problem a declaration has is its one problem;
-    /// 2. a symbol this table has, or that two or more declarations carry;
+    /// 2. a symbol this table has, or that two or more declarations carry: left out, and its
+    ///    problem names the packs (a place that writes it is told it is ambiguous, judgment
+    ///    D-24);
     /// 3. a pack dimension this table has a unit of, or that two or more entries name;
     /// 4. a new pack dimension without a unit whose factor is one.
     ///
@@ -281,7 +314,8 @@ impl UnitTable {
     }
 
     /// The dimension a type word names: a product dimension word (`voltage`, `current`,
-    /// `power`, `resistance`, `frequency`, `duration`, `temperature`, `ratio`), or the
+    /// `power`, `resistance`, `frequency`, `duration`, `temperature`, `ratio`, and judgment
+    /// D-24's `pressure`, `force`, `length`, `mass`, `energy`, `capacitance`, `inductance`), or the
     /// qualified name of a pack dimension this table has a unit of. `None` for every other
     /// text. Letter case counts.
     pub fn dimension_named(&self, word: &str) -> Option<Dimension> {

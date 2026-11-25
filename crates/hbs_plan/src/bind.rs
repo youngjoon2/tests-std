@@ -17,7 +17,7 @@ use hbs_script::{Judge, Node, NodeKind, Operand, ValueExpr};
 use hbs_text::{ByteRange, LineId};
 
 use crate::expand::Space;
-use crate::input::{Listed, PlanInput, SourceFile};
+use crate::input::{Listed, PlanInput, ProcedureLayers, SourceFile};
 use crate::kind::{Findings, PlanKind};
 use crate::limits::{MAX_EACH_VALUES, MAX_LOOP_DEPTH, MAX_REPEAT};
 use crate::message;
@@ -185,6 +185,16 @@ impl BoundRole<'_> {
     }
 }
 
+/// A `uses` line whose role the run's profile does not declare (judgment D-20): its role and
+/// the range of the role token, whether a line the run binds names the role, and whether a
+/// test the run skips does.
+pub(crate) struct Undeclared {
+    pub(crate) role: Name,
+    pub(crate) range: ByteRange,
+    pub(crate) bound: std::cell::Cell<bool>,
+    pub(crate) skipped: bool,
+}
+
 /// The state of the binding of one input.
 pub(crate) struct Binder<'a> {
     /// The file whose `uses` lines supply the role scope (zero for a plan input; the
@@ -193,8 +203,14 @@ pub(crate) struct Binder<'a> {
     pub(crate) registry: &'a Registry,
     /// The profile of the run.
     pub(crate) dut: Option<&'a DutProfile>,
-    /// The procedure file of the run's profile, as an input file.
-    pub(crate) procedures: Option<usize>,
+    /// The procedure files of the run's profile, as input files: the one its nearest layer
+    /// names, then those of the farther layers (judgment D-22), nearest first.
+    pub(crate) procedures: Vec<usize>,
+    /// The same for each entry of `listed`.
+    pub(crate) listed_procedures: Vec<Vec<usize>>,
+    /// The roles whose `uses` line names a role the run's profile does not declare, with the
+    /// range of the role token (judgment D-20).
+    pub(crate) undeclared: Vec<Undeclared>,
     pub(crate) listed: &'a [Listed<'a>],
     pub(crate) pack_groups: &'a [(CommandId, usize)],
     pub(crate) units: Vec<Unit<'a>>,
@@ -225,6 +241,9 @@ pub(crate) struct Binder<'a> {
     /// The lines a `left-held` was given for: a group line left held by two tests is one
     /// finding of the group's file.
     pub(crate) left_reported: Vec<(usize, ByteRange)>,
+    /// The findings of the roles held against listed profiles (judgment D-23) made so far: the
+    /// listed profile and the range.
+    pub(crate) listed_roles_reported: Vec<(usize, ByteRange)>,
     /// The polled level observers of each role among the `watch` lines of the test being
     /// bound (section 3.5).
     pub(crate) watch_polls: Vec<(Name, u64)>,
@@ -244,6 +263,37 @@ impl<'a> Binder<'a> {
     /// The binder of one input: `map` gives each input file's index in the plan's files, and
     /// the slots it makes are numbered from `slot_base`.
     pub(crate) fn new(input: &PlanInput<'a>, map: &[u32], slot_base: u32) -> Binder<'a> {
+        Binder::with_layers(input, ProcedureLayers::default(), map, slot_base)
+    }
+
+    /// [`Binder::new`] with the procedure files of the farther layers of the input's profiles.
+    pub(crate) fn with_layers(
+        input: &PlanInput<'a>,
+        layers: ProcedureLayers<'_>,
+        map: &[u32],
+        slot_base: u32,
+    ) -> Binder<'a> {
+        let mut procedures: Vec<usize> = input
+            .dut
+            .and_then(|dut| dut.procedures)
+            .into_iter()
+            .collect();
+        procedures.extend(layers.run.iter().copied());
+        let listed_procedures = input
+            .listed
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let mut files: Vec<usize> = match entry {
+                    Listed::Profile(dut) => dut.procedures.into_iter().collect(),
+                    Listed::NotLoaded { .. } => Vec::new(),
+                };
+                if let Some(farther) = layers.listed.get(index) {
+                    files.extend(farther.iter().copied());
+                }
+                files
+            })
+            .collect();
         let units: Vec<Unit<'a>> = input
             .files
             .iter()
@@ -255,7 +305,9 @@ impl<'a> Binder<'a> {
             role_file: 0,
             registry: input.registry,
             dut: input.dut.map(|dut| dut.profile),
-            procedures: input.dut.and_then(|dut| dut.procedures),
+            procedures,
+            listed_procedures,
+            undeclared: Vec::new(),
             listed: input.listed,
             pack_groups: input.pack_groups,
             units,
@@ -274,6 +326,7 @@ impl<'a> Binder<'a> {
             seq: LineWalk::new(Owner::File),
             expansions: 0,
             left_reported: Vec::new(),
+            listed_roles_reported: Vec::new(),
             watch_polls: Vec::new(),
             line_polls: Vec::new(),
             holds: Vec::new(),
@@ -290,7 +343,11 @@ impl<'a> Binder<'a> {
             Some(_) => None,
         };
         let message = written.and_then(|text| match kind {
-            PlanKind::UnitUnknown => Some(message::unit_unknown(text, self.registry.units())),
+            PlanKind::UnitUnknown => Some(message::unit_unknown_of(
+                text,
+                self.registry.units(),
+                self.registry.ambiguous_unit(text),
+            )),
             PlanKind::PathNeedsRaw => Some(message::path_needs_raw(text)),
             PlanKind::NeedsWindow => Some(message::needs_window(text)),
             PlanKind::AlwaysOnEvent => Some(message::always_on_event(text)),
@@ -476,7 +533,18 @@ impl<'a> Binder<'a> {
                 position: slot.position,
                 safe: slot.safe,
             }),
-            None => RoleRef::Unbound,
+            None => {
+                // A line the run binds names a role its profile does not declare: that `uses`
+                // line's `role-undeclared` stands (judgment D-20).
+                if let Some(undeclared) = self
+                    .undeclared
+                    .iter()
+                    .find(|undeclared| undeclared.role == *slot.name)
+                {
+                    undeclared.bound.set(true);
+                }
+                RoleRef::Unbound
+            }
         }
     }
 

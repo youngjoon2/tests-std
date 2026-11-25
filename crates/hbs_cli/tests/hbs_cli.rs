@@ -26,6 +26,9 @@ mod conformance_data;
 mod control;
 mod demo_v2;
 mod exit;
+
+mod fx_gen;
+
 mod export;
 mod fmt;
 mod fx_cli;

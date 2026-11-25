@@ -1,0 +1,51 @@
+schema = 1
+
+# Nova family model. One file for both variants: the 24 V variant (nova_b) is told
+# apart only by the supply voltage, because a model cannot read the profile's values.
+
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V", "main.voltage < 20 V"]
+after = "200 ms"
+emit = { role = "uart", line = "NOVA BOOT" }
+draw = { role = "main", current = "150 mA" }
+
+[[rule]]
+when = ["main.output == on", "main.voltage >= 20 V"]
+after = "400 ms"
+emit = { role = "uart", line = "NOVA BOOT" }
+draw = { role = "main", current = "300 mA" }
+
+# The test point the meter probes.
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "50 ms"
+draw = { role = "meter", v = "3.3 V" }
+
+# A light sensor on the fixture, lit while the board is powered.
+[[rule]]
+when = ["main.output == on"]
+after = "0 s"
+draw = { role = "meter", lux = "500 lx" }
+
+# Heartbeat frame after boot.
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "300 ms"
+emit = { role = "bus", frame = { id = "0x100", data = 'hex"AA 55"', dlc = "2" } }
+
+# The pressure cell: an applied cell sends a frame and reports its threshold.
+[[rule]]
+when = ["vessel.state == active"]
+after = "30 ms"
+emit = { role = "bus", frame = { id = "0x321", data = 'hex"01 02"', dlc = "2" } }
+
+[[rule]]
+when = ["vessel.state == active"]
+after = "50 ms"
+emit = { role = "vessel", threshold = { code = "7" } }
+
+# The gauge on the cell line reads 1.5 kPa while the cell is applied.
+[[rule]]
+when = ["vessel.state == active"]
+after = "10 ms"
+draw = { role = "gauge", p = "1.5 kPa" }

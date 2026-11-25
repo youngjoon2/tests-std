@@ -1,0 +1,55 @@
+import '../commands/common.hbt'
+uses supply main
+uses console uart
+uses lab.gpio btn
+uses lab.dmm meter
+
+# Orion only. The nova boards declare no btn: only tests they skip use it (judgment D-20).
+
+test Button self test
+  id selftest
+  tags smoke io
+  duts orion
+  call dut.boot psu=main con=uart
+  call dut.selftest pin=btn con=uart
+  teardown
+    call shutdown psu=main
+
+test Pull-up edge after power
+  id edge
+  tags io
+  duts orion
+  main.set voltage=5V limit=500mA
+  main.on
+    within 1 s
+      expect btn.edge.dir == rising
+    within 500 ms .. 1 s
+      expect btn.pin_voltage > 3 V for 100 ms
+  teardown
+    main.off
+
+test Toggle and pulse
+  id toggle
+  tags io
+  duts orion
+  call dut.boot psu=main con=uart
+  call lab.toggle pin=btn count=4
+  btn.pulse width=50ms
+    within 0 s .. 100 ms
+      expect btn.level == low
+  teardown
+    btn.release
+    call shutdown psu=main
+
+test Meter overload event
+  id overload
+  tags meter
+  duts orion
+  meter.configure function=ohm
+    within 100 ms
+      expect meter.overload == ohm
+      expect meter.overload.detail contains "open"
+  meter.configure function=dci
+  expect meter.dci < 100 nA
+  teardown
+    meter.idle

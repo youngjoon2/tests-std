@@ -1,0 +1,21 @@
+schema = 1
+name = "nova_b"
+extends = "nova_base"
+procedures = "nova_b.proc.hbt"
+features = ["can_bus", "nova_family", "wake_line"]
+
+[rail.vbat]
+nominal = "24 V"
+min = "18 V"
+max = "32 V"
+max_current = "2 A"
+
+[var]
+banner = "NOVA BOOT"
+tp_nominal = { quantity = "3.3 V" }
+tp_lo = { quantity = "3 V" }
+tp_hi = { quantity = "3.6 V" }
+rail_floor = { quantity = "18 V" }
+idle_lo = { quantity = "250 mA" }
+idle_hi = { quantity = "350 mA" }
+heartbeat_id = 0x100

@@ -471,7 +471,8 @@ impl<'a> Binder<'a> {
 
     /// The value of a limit-bound argument against the role's binding of the limit kind, for
     /// every value it can have, in the order of the guard's rules (`hbs_engine.md` 6.1): a
-    /// value that cannot be held against the binding, a value below zero (`limit-negative`), a
+    /// value that cannot be held against the binding, a value below zero (`limit-negative`,
+    /// unless the binding's `min` is written below zero: judgment D-25, [`takes_negative`]), a
     /// value above the maximum (`limit-exceeded` with its note), a value below the minimum
     /// (allowed, its note pushed to `below_min`). No binding of the kind is `limit-unbound` on
     /// `head`. A slot's value is the guard's matter at run time (annex A 4.8).
@@ -525,7 +526,7 @@ impl<'a> Binder<'a> {
                     continue;
                 }
             };
-            if got.value.mantissa() < 0 {
+            if got.value.mantissa() < 0 && !takes_negative(&binding) {
                 self.findings.report(file, PlanKind::LimitNegative, range);
                 continue;
             }
@@ -591,7 +592,7 @@ impl<'a> Binder<'a> {
                     let data = value::profile_data(profile, None);
                     self.report_with(ctx, kind, bound.range, data);
                 }
-                Ok(_) if got.value.mantissa() < 0 => {
+                Ok(_) if got.value.mantissa() < 0 && !takes_negative(&binding) => {
                     let data = value::profile_data(profile, None);
                     self.report_with(ctx, PlanKind::LimitNegative, bound.range, data);
                 }
@@ -687,4 +688,14 @@ impl<'a> Binder<'a> {
             .chain(marks)
             .any(|group| !needed(group))
     }
+}
+
+/// Judgment D-25: a value below zero of a limit-bound argument is taken only when the DUT
+/// limit it is held against writes a `min` below zero (a gauge pressure from -2 kPa). Every
+/// other binding refuses it (`limit-negative`), as before.
+fn takes_negative(binding: &hbs_bench::LimitBinding) -> bool {
+    binding
+        .min
+        .as_ref()
+        .is_some_and(|min| min.value.mantissa() < 0)
 }

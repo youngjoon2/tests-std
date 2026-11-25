@@ -321,7 +321,7 @@ impl Registry {
 | `dimension-mismatch` | `structure` | 시간이 아닌 `poll_period` | 그 값 |
 | `operand-not-allowed` | `structure` | 조건의 왼쪽이 맨 이름이 아니다 | 그 문자열 값 |
 | `name-invalid` | `syntax` | 이름이어야 하는 키나 글이 이름이 아니다 | 그 키, 또는 그 값 |
-| `type-id-invalid` | `syntax` | `type`이 타입 id가 아니다 | 그 값 |
+| `type-id-invalid` | `syntax` | `type`이 타입 id가 아니다. `Registry::build`에서는 그 팩의 이름공간 밖의 id도 이 종류다(GEN-R-15, 23.4절의 6) | 그 값 |
 | `condition-invalid` | `syntax` | 조건 문법에 맞지 않는 글 | 그 문자열 값 |
 | `effect-unknown` | `syntax` | 제품에 없는 효과 등급 철자 | 그 값 |
 | `origin-unknown` | `syntax` | 제품에 없는 출처 철자 | 그 값 |
@@ -806,7 +806,8 @@ impl DeviceType {
 ### 16.7 단위
 
 - 팩 단위는 그 단위를 쓰는 타입 파일에 `[unit.<기호>]`로 선언한다: `dimension = "<차원 낱말이나 팩 차원의 한정 이름>"`, `factor = "<정확한 십진수>"`(차원의 기준 단위에 대한 배율, 0보다 크다). 규칙과 문제의 차례는 `hbs_schema.md` 4.6절(`with_units`)이다. 매니페스트의 `[[unit]]`은 2단계에 받지 않는다(OD-41 (a), `hbs_bench.md` 24절).
-- 타입 파일은 제품 단위와 자기가 선언한 단위만 쓴다. 단위 표에 있어도 다른 파일이 선언한 기호면 `unit-foreign`이다(계획 2절의 22).
+- 타입 파일은 제품 단위와 자기 팩의 단위만 쓴다(판단 D-24, 꾸러미 FX-GEN): 한 팩의 어느 타입 파일이 선언한 단위든 그 팩의 모든 타입 파일에서 보인다. 단위 표에 있어도 다른 팩이 선언한 기호면 `unit-foreign`이다(계획 2절의 22). 이 규칙은 팩을 아는 `Registry::build`의 것이다(23.4절의 6). `decode_type`은 받은 표의 모든 단위를 받는다: 레지스트리가 받은 타입 파일을 실행의 표로 다시 복호하는 쪽(시뮬레이터)의 길이다.
+- 뜻이 다른 같은 기호(`hbs_schema.md` 4.6절의 `SymbolTaken`)는 그 기호를 쓰는 자리에서만 진단이다: 그 자리의 `unit-unknown`의 글이 "모호하다"와 선언한 팩을 든다(`Registry::ambiguous_unit`). 그 기호를 쓰지 않는 타입은 빠지지 않는다. 그 기호를 쓰는 타입 파일은 파일 전체가 복호되지 않는다(5.4절: 한 부분을 뺀 채 복호하지 않는다). 그 기호를 쓰지 않는 멤버만 남기는 것은 이 판에 없다(꾸러미 FX-GEN 보고의 요청).
 - 선언을 모든 선택된 팩에서 모아 표 하나를 짓고 그 표로 타입 파일을 복호하는 것은 `Registry::build`(계약 26, 행 f)다. `decode_type`이 받는 `units`는 그 표다.
 - std 팩의 타입 파일은 단위를 선언하지 않는다.
 
@@ -846,7 +847,7 @@ impl DeviceType {
 | `BySafeSide` | `safe`가 `"none"`이 아니다 | `effect-side-unknown` |
 | `pair` | 16.3절의 규칙 | `pair-incomplete` |
 | `released_by` | 그 타입의 동작(3단계, 26.2절) | `member-unknown` |
-| 양을 쓴 단위 기호 | 제품 단위나 이 파일의 단위 | `unit-foreign` |
+| 양을 쓴 단위 기호 | 제품 단위나 이 팩의 단위(`Registry::build`가 볼 때, D-24) | `unit-foreign` |
 
 ### 16.11 진단 (계약 24의 종류)
 
@@ -859,7 +860,7 @@ impl DeviceType {
 | `safe-word-unknown` | `binding` | `safe.default`가 위치가 아니다 | 그 값 |
 | `word-unknown` | `binding` | `not_known`의 낱말이 `values`에 없다 | 그 원소 |
 | `extract-unknown` | `syntax` | 추출기 목록에 없는 낱말 | 그 값 |
-| `unit-foreign` | `binding` | 다른 파일이 선언한 단위 기호 | 그 값 |
+| `unit-foreign` | `binding` | 다른 팩이 선언한 단위 기호(D-24. `Registry::build`가 낸다) | 그 값 |
 | `primary-conflict` | `binding` | 주 인자 둘, 또는 같은 값 타입의 다른 인자가 있는 주 인자 | 뒤의 `primary` |
 | `range-invalid` | `syntax` | `range`가 `"<아래> .. <위>"`가 아니다 | 그 값 |
 | `range-order` | `structure` | 아래 끝이 위 끝보다 크다 | 그 값 |
@@ -1201,7 +1202,7 @@ impl Registry {
    - 다이제스트 없음: `digest`가 `None`인 조각(나열된 파일 가운데 읽지 못한 것이 있다). 그 바이트를 이름 붙일 다이제스트가 없어서 `PackEntry`도, 내용 다이제스트의 줄(23.8절)도 지을 수 없다. 다이제스트를 지어내지 않는다. 따로 된 문제는 없다: 적재기는 `None`과 함께 읽지 못한 파일의 `Missing`이나 `Unreadable`을 그 조각의 `problems`에 준다(`hbs_files.md` 29.1절의 3).
 4. **팩 고정.** 남은 팩 가운데 충돌하지 않은 것에서 `pin`이 `Unfit { wanted }`인 팩은 고르지 않고 `PackPinUnsatisfied { id, wanted }`다. `unmatched_pins`의 항목마다 `PackPinUnsatisfied`다. 나머지는 고른다(`selected: true`).
 5. **단위.** 고른 팩마다 타입 파일의 트리에서 꼴이 맞는 `[unit.<기호>]` 선언(16.7절: 키는 `dimension`과 `factor` 둘이고, 둘 다 문자열이며, `factor`가 십진수다)을 읽어 `product_units.with_units`에 한 번에 넘긴다. 차례는 팩 id 차례, 그 안에서 매니페스트의 차례다. 꼴이 틀린 선언은 넘기지 않는다: 그 꼴의 지적(`key-missing`, `key-unknown`, `value-type`)은 6의 복호가 그 파일에 낸다. 넘긴 선언 가운데 받지 않은 것은 `Unit(UnitProblem)`이다(`hbs_schema.md` 4.6절의 차례: 이름이 아닌 기호, 0 이하의 배율, 그 팩의 것이 아닌 차원, 겹친 기호 등). 받은 표가 레지스트리의 단위 표다.
-6. **복호.** 고른 팩의 타입 파일마다 5의 표로 `decode_type`. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics, text } }`다. `text`는 그 조각의 `TypeFilePart::text`이고 진단의 범위는 그 글 안이다(계약 변경 S2-C4, `hbs_files.md` 16.1절의 적재의 문제). 꼴이 맞는 선언 표 `[unit.<기호>]`에는 복호가 지적을 더하지 않는다: `with_units`가 받지 않은 선언의 문제는 5의 `Unit` 하나다. 그 기호를 쓰는 양은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 복호한 타입의 `twin`이 `None`이고 그 팩의 `places`에 `Product`가 없으면 그 타입은 없고 `TwinNoneOutsideProduct { id, pack, file }`다(16.11절, 부록 B D-3.2). 그다음 놓는 동작의 규칙(3단계, 26.2절): `release_faults(타입)`이 비지 않으면 그 타입은 없고 잘못마다 `ReleaseUnfit { id, pack, file, fault }`다(동작의 차례). 남은 타입 가운데 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다.
+6. **복호.** 고른 팩의 타입 파일마다 5의 표로, 그 팩의 모든 타입 파일이 선언한 기호를 그 팩의 단위로 보고 복호한다(16.7절, D-24). 타입 id는 그 팩의 이름공간이어야 한다(GEN-R-15, 꾸러미 FX-GEN): id의 이름이 팩 id의 첫 마디와 점으로 시작한다. 예외는 id가 정확히 `std`인 팩뿐이다. 밖이면 그 파일의 `type` 값에 `type-id-invalid`인 `Findings`이고 그 타입은 없다: 다른 팩의 같은 id를 `DuplicateType`으로 지우지 않는다. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics, text } }`다. `text`는 그 조각의 `TypeFilePart::text`이고 진단의 범위는 그 글 안이다(계약 변경 S2-C4, `hbs_files.md` 16.1절의 적재의 문제). 꼴이 맞는 선언 표 `[unit.<기호>]`에는 복호가 지적을 더하지 않는다: `with_units`가 받지 않은 선언의 문제는 5의 `Unit` 하나다. 그 기호를 쓰는 양은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 복호한 타입의 `twin`이 `None`이고 그 팩의 `places`에 `Product`가 없으면 그 타입은 없고 `TwinNoneOutsideProduct { id, pack, file }`다(16.11절, 부록 B D-3.2). 그다음 놓는 동작의 규칙(3단계, 26.2절): `release_faults(타입)`이 비지 않으면 그 타입은 없고 잘못마다 `ReleaseUnfit { id, pack, file, fault }`다(동작의 차례). 남은 타입 가운데 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다.
 7. **명령.** 남은 타입마다 멤버 명령(23.5절). 고른 팩의 그룹(`groups`)마다 글을 `hbs_script::parse`로 읽는다. 진단이 있으면 모두 `Pack { place, folder, problem: Findings { file, diagnostics, text } }` 하나이고(`text`는 `GroupFilePart::text`), 심각도 `error`인 것이 있으면 그 파일에서 명령을 만들지 않는다. 아니면 그 파일의 `group` 줄 가운데 이름이 id의 마지막 조각인 것을 찾는다. 정확히 하나면 그 정의를 23.6절로 만든다(출처 `Pack(팩 id)`). 없거나 둘 이상이면 명령은 없고 `GroupNotDefinedOnce { id, pack, file, lines }`다(`lines`는 그런 줄의 1부터 센 번호, 오름차순, 없으면 빈 목록). 첫 줄을 고르지 않는다. 같은 id의 명령이 둘이면 둘 다 빠지고 `DuplicateCommand`다.
 8. **타입 고정.** `type_pins`의 `(이름, major)`마다 그 id의 타입이 없으면 `TypePinUnsatisfied`다. 고정은 `pins()`에 그대로 남는다.
 9. **안 읽은 자리.** `not_read`의 자리마다 `PlaceNotRead`(3단계에는 적재기가 사용자 자리를 받지 않았을 때만이다, 23.3절).

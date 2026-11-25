@@ -1,0 +1,5 @@
+group shutdown
+  about Common to every board: switch the supply off and confirm it
+  param psu supply
+  psu.off
+  expect psu.output == off

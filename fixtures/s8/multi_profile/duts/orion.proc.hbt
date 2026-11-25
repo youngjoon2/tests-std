@@ -1,0 +1,18 @@
+group boot
+  about Orion boot: 5 V rail, banner within 1 s
+  param psu supply
+  param con console
+  psu.set voltage=$dut.rail.v5.nominal limit=$dut.rail.v5.max_current
+  psu.on
+    within 1 s
+      expect con.line contains $dut.var.banner
+
+group selftest
+  about Orion only: press the button through the GPIO pin and wait for the firmware line
+  param pin lab.gpio
+  param con console
+  pin.set_vref voltage=3.3V
+  pin.drive_high
+    within 200 ms
+      expect con.line contains "BTN DOWN"
+  pin.release

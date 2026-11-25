@@ -1015,7 +1015,7 @@ NotText의 위치·발췌와 Unreadable의 OS 경로를 ImportSource가 갖는�
 
 `decode_profile_chain(&ProfileChain, &UnitTable) -> Result<DecodedProfileChain, ProfileDecodeError>`:
 
-- DecodedProfileChain은 `profile: Option<DutProfile>`, `layers: Vec<ProfileLayerFindings>`를 지닌다. 각 층은 `path: PathBuf`, `name: String`, `diagnostics: Vec<Diagnostic>`이고 입력의 잎 먼저 차례 그대로다. 진단 없는 파일도 남겨 호출자가 입력 파일과 일대일로 대응할 수 있다.
+- DecodedProfileChain은 `profile: Option<DutProfile>`, `layers: Vec<ProfileLayerFindings>`를 지닌다. 각 층은 `path: PathBuf`, `name: String`, `diagnostics: Vec<Diagnostic>`, `procedures: Option<Spanned<String>>`(그 층이 쓴 `procedures` 값과 그 파일 안의 범위, 쓰지 않았거나 층이 복호되지 않았으면 `None`. 판단 D-22: 사슬의 절차는 층마다 읽어 그룹 이름 단위로 합친다, 꾸러미 FX-GEN이 더함)이고 입력의 잎 먼저 차례 그대로다. 진단 없는 파일도 남겨 호출자가 입력 파일과 일대일로 대응할 수 있다.
 - 각 파일 이름의 profile_name_of를 expected_name으로 decode_dut_layer에 준다. 한 층이 값을 주지 않아도 뒤 층을 모두 복호한다. 모든 층이 값을 주었을 때만 resolve_profile을 부르고 그 진단을 잎 진단 뒤에 붙인다. 경고뿐이면 profile을 유지하고, 오류가 있으면 None이다. 해석 못한 값을 기본값으로 바꾸거나 깨진 층을 뺀 사슬을 풀이하지 않는다.
 - ProfileDecodeError는 `EmptyChain` 또는 `File(ChainError)`다. read_profile_chain의 성공 결과는 비어 있지 않고 이름/UTF-8/TOML이 이미 유효하지만, 호출자가 직접 만든 잘못된 사슬도 panic 없이 거부한다. 파일 오류는 원래 경로·UTF-8 위치·발췌/TOML 이유를 보존한다. 이 오류는 층 스키마의 진단과 다르며 층 복호 결과를 뜻하지 않는다.
 - 이 함수는 extends의 파일을 찾아 읽지 않는다. 끊긴 연결은 resolve_profile의 extends-needs-chain 진단이다. 바이트, 경로, digest를 고치거나 다시 계산하지 않는다. 읽개 한도/사슬 한도/사이클 검사는 read_profile_chain의 몫이며 이 함수가 IO로 검증한다고 가정하지 않는다.

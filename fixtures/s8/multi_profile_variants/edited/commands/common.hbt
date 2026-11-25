@@ -1,0 +1,6 @@
+group shutdown
+  about Common to every board: switch the supply off and confirm it, after the edit
+  param psu supply
+  wait 5 ms
+  psu.off
+  expect psu.output == off

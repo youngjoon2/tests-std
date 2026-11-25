@@ -1,0 +1,4 @@
+schema = 1
+name = "nova_c"
+extends = "nova_base"
+features = ["can_bus"]

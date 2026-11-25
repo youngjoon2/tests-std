@@ -220,7 +220,14 @@ fn import_and_listed_profile_keep_refusals_in_plan_findings() {
         ] {
             fs::write(&path, bytes).unwrap();
             let (result, err) = checked(&case, &test, &dut);
-            assert_eq!(result, Ok(hbs_cli::CheckCode::Findings), "{err}");
+            // A listed profile over its limit is unreadable: a warning (judgment D-21). An
+            // import over its limit stays an error of the test file.
+            let code = if imported {
+                hbs_cli::CheckCode::Findings
+            } else {
+                hbs_cli::CheckCode::Clean
+            };
+            assert_eq!(result, Ok(code), "{err}");
             assert!(err.contains("쓸 수 없음(입력 한도)"), "{err}");
             let named = if imported {
                 "commands.hbt".to_owned()

@@ -150,6 +150,24 @@ impl Plan {
         }
     }
 
+    /// The findings `made` (each with its plan file) added to the plan's: those of file 0 to
+    /// [`Plan::diagnostics`], the others to [`Plan::foreign_diagnostics`], each list kept in
+    /// the order of its files and the starts of the ranges (a finding made later stands after
+    /// one of the same start).
+    pub(crate) fn add_diagnostics(&mut self, made: Vec<(usize, Diagnostic)>) {
+        for (file, diagnostic) in made {
+            match u32::try_from(file) {
+                Ok(0) => self.diagnostics.push(diagnostic),
+                Ok(file) => self.foreign.push((file, diagnostic)),
+                Err(_) => {}
+            }
+        }
+        self.diagnostics
+            .sort_by_key(|diagnostic| diagnostic.range.start);
+        self.foreign
+            .sort_by_key(|(file, diagnostic)| (*file, diagnostic.range.start));
+    }
+
     /// A plan from its parts, unchecked: for the hand-made plans of the fixture module.
     #[cfg(feature = "fixtures")]
     pub(crate) fn assemble(parts: PlanParts) -> Plan {

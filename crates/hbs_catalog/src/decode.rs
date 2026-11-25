@@ -20,13 +20,34 @@ use crate::rules::safe_verb_faults;
 /// Decodes the tree of one type file with the unit table of its registry. `value` is `None`
 /// when any diagnostic is reported: a file is never decoded with a part ignored. Every
 /// diagnostic carries a byte range of the file the tree was read from.
+///
+/// Every unit of `units` is one the file may write: which pack's units a type file may use
+/// (its own pack's, judgment D-24) is the rule of [`Registry::build`](crate::Registry::build),
+/// which knows the packs (`unit-foreign`, `hbs_catalog.md` 16.7). A caller that decodes a type
+/// file the registry took (the simulator, with the run's table) gives that table.
 pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType> {
+    decode_type_of_pack(tree, units, None, &[])
+}
+
+/// [`decode_type`] for a type file of a pack whose type files declare the unit symbols
+/// `pack_units`: a unit of the table that is neither a product unit nor one of these is
+/// `unit-foreign` (judgment D-24, `hbs_catalog.md` 16.7); `None` holds no such rule. A symbol a
+/// `SymbolTaken` problem of `ambiguous` names is told ambiguous where the file writes it, not
+/// unknown.
+pub(crate) fn decode_type_of_pack(
+    tree: &Tree,
+    units: &UnitTable,
+    pack_units: Option<&[String]>,
+    ambiguous: &[crate::registry::RegistryProblem],
+) -> Decoded<DeviceType> {
     let declared = Declared::of(&tree.root);
     let product = UnitTable::product();
     let mut decoder = Decoder {
         units,
         product: &product,
         declared: &declared,
+        pack_units,
+        ambiguous,
         findings: Findings::default(),
         decoded_verbs: Vec::new(),
     };
@@ -46,6 +67,11 @@ pub(crate) struct Decoder<'d, 't> {
     /// the file is another file's (`unit-foreign`).
     pub(crate) product: &'d UnitTable,
     pub(crate) declared: &'d Declared<'t>,
+    /// The unit symbols the type files of the file's pack declare (judgment D-24); `None`:
+    /// every unit of the table is the file's to use.
+    pub(crate) pack_units: Option<&'d [String]>,
+    /// The unit problems of the registry: a `SymbolTaken` symbol is ambiguous (D-24).
+    pub(crate) ambiguous: &'d [crate::registry::RegistryProblem],
     pub(crate) findings: Findings,
     /// Every verb that decoded without a finding, root and groups, in decoding order: what the
     /// rule of safe verbs is held against (`hbs_catalog.md` 26.1).

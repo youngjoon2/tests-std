@@ -1,0 +1,11 @@
+uses lab.gpio btn
+uses console uart
+
+# orion has a selftest procedure and a btn role; nova_a has neither. Each profile is held
+# against its own procedure file and roles, and the words name the profile that lacks them
+# (judgments D-19, D-23).
+
+test Self test on the listed boards
+  id selftest_listed
+  duts nova_a orion
+  call dut.selftest pin=btn con=uart

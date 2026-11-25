@@ -1,0 +1,15 @@
+import 'family.hbt'
+
+group boot
+  about Nova family boot: rail to nominal, output on, banner within 1 s
+  param psu supply
+  param con console
+  psu.set voltage=$dut.rail.vbat.nominal limit=$dut.rail.vbat.max_current
+  psu.on
+    within 1 s
+      expect con.line contains $dut.var.banner
+
+group purge
+  about Nova family: vent the pressure cell
+  param chamber lab.cell
+  chamber.vent
