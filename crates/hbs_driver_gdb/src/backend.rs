@@ -26,15 +26,41 @@ fn remote(error: Error) -> DeviceError {
         match &error {
             Error::Unsupported => ErrorKind::Unsupported,
             Error::Address | Error::Width => ErrorKind::OutOfRange,
-            Error::Rejected(_) | Error::State | Error::Disconnected => ErrorKind::Rejected,
+            // Refused before the device was reached.
+            Error::State | Error::Disconnected => ErrorKind::Rejected,
+            Error::CancelledUnsent => ErrorKind::NotSent,
+            // The request reached the stub; here no outcome can say what it did.
             _ => ErrorKind::OutcomeUnknown,
         },
         format!("RSP: {error:?}"),
     );
-    if let Error::Received(bytes) | Error::Rejected(bytes) | Error::Partial { bytes, .. } = error {
+    if let Error::Received(bytes)
+    | Error::Rejected(bytes)
+    | Error::Answered(bytes)
+    | Error::Partial { bytes, .. } = error
+    {
         detail.received = Some(bytes);
     }
     detail
+}
+
+/// Why a call has no result: a failure, or the stub's refusal of the written request (its
+/// `-` or its error reply `E NN`), which is the call's outcome `rejected` with the bytes kept
+/// in a log (FR-FNB-17; the same as a declared device refusal of `hbs_driver_std`).
+enum Failure {
+    Device(DeviceError),
+    Refused(Vec<u8>),
+}
+impl From<DeviceError> for Failure {
+    fn from(error: DeviceError) -> Self {
+        Self::Device(error)
+    }
+}
+fn call_failure(error: Error) -> Failure {
+    match error {
+        Error::Answered(bytes) | Error::Rejected(bytes) => Failure::Refused(bytes),
+        other => Failure::Device(remote(other)),
+    }
 }
 #[derive(Default)]
 struct Control {
@@ -236,7 +262,28 @@ impl Device for Backend {
         let answer = perform(&self.files, opened, call, end, self.output.as_ref());
         opened.session.cancellation(None);
         self.control.end()?;
-        answer
+        match answer {
+            Ok(output) => Ok(output),
+            Err(Failure::Device(error)) => Err(error),
+            Err(Failure::Refused(bytes)) => {
+                let sender = self
+                    .output
+                    .as_ref()
+                    .ok_or_else(|| failure(ErrorKind::Io, "missing event sender"))?;
+                sender.try_send(hbs_adapter::DriverOutput::Log(device::Log {
+                    level: Known::Known(device::LogLevel::Error),
+                    text: format!(
+                        "RSP refusal of {}: received_hex={}",
+                        call.verb,
+                        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+                    ),
+                }))?;
+                Ok(CallOutput {
+                    outcome: device::Outcome::Rejected,
+                    values: Vec::new(),
+                })
+            }
+        }
     }
     fn validate_safe_plan(&self, plan: &device::SafePlan) -> Result<(), DeviceError> {
         self.opened(&plan.device)?;
@@ -375,7 +422,7 @@ fn perform(
     call: &device::Invoke,
     end: Instant,
     sender: Option<&OutputSender>,
-) -> Result<CallOutput, DeviceError> {
+) -> Result<CallOutput, Failure> {
     let mut values = Vec::new();
     match call.verb.as_str() {
         "state" => {
@@ -384,7 +431,7 @@ fn perform(
             let state = if last == State::Disconnected {
                 "disconnected"
             } else {
-                let observed = o.session.poll_stop(end).map_err(remote)?;
+                let observed = o.session.poll_stop(end).map_err(call_failure)?;
                 if last == State::RunningUnconfirmed
                     && let Some(stop) = observed.as_ref()
                 {
@@ -411,30 +458,36 @@ fn perform(
             target::names(call, &[])?;
             match call.verb.as_str() {
                 "connect" => {
-                    o.session.query_stop(end).map_err(remote)?;
+                    o.session.query_stop(end).map_err(call_failure)?;
                 }
                 "halt" => {
                     let previously_halted = o.session.state() == State::Halted;
-                    let observed = o.session.halt(end).map_err(remote)?;
+                    let observed = o.session.halt(end).map_err(call_failure)?;
                     if !previously_halted {
                         announce(o, &observed, sender)?;
                     }
                 }
-                "go" | "step" => o.session.resume(call.verb == "step", end).map_err(remote)?,
-                _ => o.session.detach(end).map_err(remote)?,
+                "go" | "step" => o
+                    .session
+                    .resume(call.verb == "step", end)
+                    .map_err(call_failure)?,
+                _ => o.session.detach(end).map_err(call_failure)?,
             }
         }
         "break_set" | "break_clear" => {
             target::names(call, &["addr"])?;
             let Value::Address(address) = target::arg(call, "addr", ValueType::Address)? else {
-                return Err(failure(ErrorKind::Rejected, "invalid breakpoint address"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid breakpoint address",
+                )));
             };
             let (mechanism, kind) = o.layout.breakpoint.ok_or_else(|| {
                 unsupported("target breakpoint mechanism and size are undeclared")
             })?;
             o.session
                 .breakpoint(call.verb == "break_set", mechanism == 1, address, kind, end)
-                .map_err(remote)?;
+                .map_err(call_failure)?;
         }
         "write8" | "write16" | "write32" | "write64" | "write_reg" => {
             let big = || {
@@ -445,7 +498,10 @@ fn perform(
             let location = if call.verb == "write_reg" {
                 target::names(call, &["name", "value"])?;
                 let Value::Text(name) = target::arg(call, "name", ValueType::Text)? else {
-                    return Err(failure(ErrorKind::Rejected, "invalid register name"));
+                    return Err(Failure::Device(failure(
+                        ErrorKind::Rejected,
+                        "invalid register name",
+                    )));
                 };
                 o.layout.register_word(&name, big()?).ok_or_else(|| {
                     failure(ErrorKind::Rejected, "not a declared writable data register")
@@ -453,7 +509,10 @@ fn perform(
             } else {
                 target::names(call, &["addr", "value"])?;
                 let Value::Address(address) = target::arg(call, "addr", ValueType::Address)? else {
-                    return Err(failure(ErrorKind::Rejected, "invalid scalar address"));
+                    return Err(Failure::Device(failure(
+                        ErrorKind::Rejected,
+                        "invalid scalar address",
+                    )));
                 };
                 let width = match call.verb.as_str() {
                     "write8" => 1,
@@ -471,7 +530,10 @@ fn perform(
                     })?
             };
             let Value::Int(value) = target::arg(call, "value", ValueType::Int)? else {
-                return Err(failure(ErrorKind::Rejected, "invalid scalar value"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid scalar value",
+                )));
             };
             o.session
                 .write_scalar(
@@ -481,12 +543,15 @@ fn perform(
                     })?,
                     end,
                 )
-                .map_err(remote)?;
+                .map_err(call_failure)?;
         }
         "reg" => {
             target::names(call, &["name", "mask"])?;
             let Value::Text(name) = target::arg(call, "name", ValueType::Text)? else {
-                return Err(failure(ErrorKind::Rejected, "invalid register name"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid register name",
+                )));
             };
             let r = o
                 .layout
@@ -496,7 +561,10 @@ fn perform(
                 .ok_or_else(|| unsupported("register has no declared number and width"))?;
             let mask = if call.args.iter().any(|(n, _)| n == "mask") {
                 let Value::Int(n) = target::arg(call, "mask", ValueType::Int)? else {
-                    return Err(failure(ErrorKind::Rejected, "invalid register mask"));
+                    return Err(Failure::Device(failure(
+                        ErrorKind::Rejected,
+                        "invalid register mask",
+                    )));
                 };
                 u64::try_from(n).map_err(|_| failure(ErrorKind::OutOfRange, "register mask"))?
             } else {
@@ -509,7 +577,7 @@ fn perform(
             let value = o
                 .session
                 .read_register(r.number, r.bytes, big, end)
-                .map_err(remote)?
+                .map_err(call_failure)?
                 & mask;
             values.push(returned(
                 "reg",
@@ -528,7 +596,10 @@ fn perform(
                     .collect(),
             );
             let Value::Word(mode) = target::arg(call, "mode", ty)? else {
-                return Err(failure(ErrorKind::Rejected, "invalid reset mode"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid reset mode",
+                )));
             };
             let server = o
                 .layout
@@ -539,9 +610,14 @@ fn perform(
                 (Server::PyOcd, "run") => Reset::PyOcdRun,
                 (Server::OpenOcd, "run") => Reset::OpenOcdRun,
                 (_, "halt") => Reset::Halt,
-                _ => return Err(failure(ErrorKind::Rejected, "invalid reset mode")),
+                _ => {
+                    return Err(Failure::Device(failure(
+                        ErrorKind::Rejected,
+                        "invalid reset mode",
+                    )));
+                }
             };
-            let console = o.session.reset(reset, end).map_err(remote)?;
+            let console = o.session.reset(reset, end).map_err(call_failure)?;
             for bytes in console {
                 let log = device::Log {
                     level: Known::Known(device::LogLevel::Info),
@@ -552,15 +628,15 @@ fn perform(
                     .try_send(hbs_adapter::DriverOutput::Log(log))?;
             }
             if mode.as_str() == "halt" || server == Server::JLink {
-                let stop = o.session.query_stop(end).map_err(remote)?;
+                let stop = o.session.query_stop(end).map_err(call_failure)?;
                 if !matches!(stop, Stopped::Signal(_)) {
-                    return Err(failure(
+                    return Err(Failure::Device(failure(
                         ErrorKind::OutcomeUnknown,
                         "reset has no confirmed stopped target",
-                    ));
+                    )));
                 }
                 if mode.as_str() == "run" {
-                    o.session.resume(false, end).map_err(remote)?;
+                    o.session.resume(false, end).map_err(call_failure)?;
                 }
             }
         }
@@ -569,7 +645,10 @@ fn perform(
             let Value::Quantity(duration) =
                 target::arg(call, "timeout", ValueType::Quantity(Dimension::Duration))?
             else {
-                return Err(failure(ErrorKind::Rejected, "invalid wait_halt duration"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid wait_halt duration",
+                )));
             };
             let duration = duration
                 .to_nanos()
@@ -577,19 +656,22 @@ fn perform(
             let end = Instant::now()
                 .checked_add(Duration::from_nanos(duration.0))
                 .map_or(end, |at| at.min(end));
-            let observed = o.session.wait_for_stop(end).map_err(remote)?;
+            let observed = o.session.wait_for_stop(end).map_err(call_failure)?;
             if !matches!(observed, Stopped::Signal(_)) {
-                return Err(failure(
+                return Err(Failure::Device(failure(
                     ErrorKind::OutcomeUnknown,
                     format!("target exited: {observed:?}"),
-                ));
+                )));
             }
             announce(o, &observed, sender)?;
         }
         "read8" | "read16" | "read32" | "read64" => {
             target::names(call, &["addr", "mask"])?;
             let Value::Address(addr) = target::arg(call, "addr", ValueType::Address)? else {
-                return Err(failure(ErrorKind::Rejected, "invalid address"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid address",
+                )));
             };
             let width = match call.verb.as_str() {
                 "read8" => 1,
@@ -600,7 +682,10 @@ fn perform(
             let max = u64::MAX >> (64 - width * 8);
             let mask = if call.args.iter().any(|(n, _)| n == "mask") {
                 let Value::Int(n) = target::arg(call, "mask", ValueType::Int)? else {
-                    return Err(failure(ErrorKind::Rejected, "invalid mask"));
+                    return Err(Failure::Device(failure(
+                        ErrorKind::Rejected,
+                        "invalid mask",
+                    )));
                 };
                 u64::try_from(n)
                     .ok()
@@ -619,7 +704,7 @@ fn perform(
             let value = o
                 .session
                 .read_integer(addr, width, big, end)
-                .map_err(remote)?
+                .map_err(call_failure)?
                 & mask;
             values.push(returned(
                 &call.verb,
@@ -630,7 +715,10 @@ fn perform(
         "var" => {
             target::names(call, &["name"])?;
             let Value::Text(name) = target::arg(call, "name", ValueType::Text)? else {
-                return Err(failure(ErrorKind::Rejected, "invalid symbol name"));
+                return Err(Failure::Device(failure(
+                    ErrorKind::Rejected,
+                    "invalid symbol name",
+                )));
             };
             let path = o
                 .config
@@ -644,17 +732,17 @@ fn perform(
                 .map_err(|e| failure(ErrorKind::Rejected, format!("ELF object: {e:?}")))?
                 .ok_or_else(|| failure(ErrorKind::Rejected, "no global object with this name"))?;
             if o.config.big != Some(object.big_endian) || o.config.machine != Some(object.machine) {
-                return Err(failure(
+                return Err(Failure::Device(failure(
                     ErrorKind::Rejected,
                     "symbol file differs from the declared target",
-                ));
+                )));
             }
             let width = usize::try_from(object.size)
                 .map_err(|_| failure(ErrorKind::OutOfRange, "object width"))?;
             let value = o
                 .session
                 .read_integer(object.address, width, object.big_endian, end)
-                .map_err(remote)?;
+                .map_err(call_failure)?;
             values.push(returned(
                 "var",
                 Value::Int(i128::from(value)),
@@ -662,10 +750,10 @@ fn perform(
             )?);
         }
         _ => {
-            return Err(unsupported(format!(
+            return Err(Failure::Device(unsupported(format!(
                 "no declared target-specific implementation for {}",
                 call.verb
-            )));
+            ))));
         }
     }
     Ok(CallOutput {

@@ -50,7 +50,9 @@ mod save_version;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
-pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
+pub use chain::{
+    ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain, read_profile_chain_in,
+};
 pub use codec::{TomlError, parse_toml};
 pub use decode_chain::{
     DecodedProfileChain, ProfileDecodeError, ProfileLayerFindings, decode_profile_chain,
@@ -67,7 +69,7 @@ pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
 pub use image::{
     ElfObject, IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, elf_object, image_segments,
 };
-pub use import::{ImportRead, import_source, read_import};
+pub use import::{ImportRead, import_source, read_import, read_import_in};
 pub use input::{
     InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,
 };
@@ -75,9 +77,12 @@ pub use kind::{FileKind, kind_of};
 pub use limits::{
     INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
     TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
-    read_limited_exact,
+    read_input_limited_in, read_limited_exact,
 };
-pub use load::{load_pack_test, load_registry, load_registry_with_drivers, read_pack_files};
+pub use load::{
+    load_pack_test, load_registry, load_registry_with_drivers, load_registry_with_drivers_in,
+    read_pack_files, read_pack_files_in,
+};
 pub use patch::{
     PatchError, TomlScalar, basic_string, patch_append_table, patch_insert_key, patch_remove_key,
     patch_set_value,

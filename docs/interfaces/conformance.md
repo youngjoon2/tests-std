@@ -14,7 +14,7 @@ decode_vectors(text)는 벡터 목록을 준다. ConformanceSession::open(Confor
 
 ConformanceKey는 pack id, version, 현재 pack_digest, driver id다. 팩 digest는 매니페스트 files의 기술 파일·타입·관련 자료를 덮는 기존 팩 해시다. 다른 digest의 결과를 현재 증거로 쓰지 않는다. 실행 결과를 run.jsonl로 만들지 않고 CLI가 PC 저장소의 같은 키에 능력별 결과를 저장한다.
 
-Capability는 기존 기록의 Base, Group(Name), SafetyEof다. CapabilityLevel은 기존 VerificationLevel을 재사용하며 Declared / SelfSimulated 두 값뿐이다. 고정 문구는 `선언됨` / `자기 시뮬레이션과 일치`다. 실장비 읽기/동작·안전 검증이나 `--require verified` 충족을 뜻하지 않는다. 저장소의 SelfSimulation과 기록의 SelfSimulated는 같은 두 번째 수준으로 호스트가 명시적으로 대응한다.
+Capability는 기존 기록의 Base, Group(Name), SafetyEof다. CapabilityLevel은 기존 VerificationLevel을 재사용하며 Declared / SelfSimulated 두 값뿐이다. 고정 문구는 영어와 한국어의 짝이다: `Declared` / `선언됨`, `Matches own simulation` / `자기 시뮬레이션과 일치`(판단 D-17, ux 3절). `hbs_link::conformance::level_text_in(level, lang)`이 고른 언어의 문구를 주고, `level_text`는 명령줄이 고른 언어를 쓴다. 적합성 결과의 노트(`형식만 본다` / `Form only`, `제공 안 됨` / `Not provided`와 그 본문)도 고른 언어 하나다. 적합성 연결은 제품 링크와 같은 칸에 쓴다: `device.cancel`과 credit은 flow 칸이다(`hbs_link::session::lane`, FR-FNB-20). 실장비 읽기/동작·안전 검증이나 `--require verified` 충족을 뜻하지 않는다. 저장소의 SelfSimulation과 기록의 SelfSimulated는 같은 두 번째 수준으로 호스트가 명시적으로 대응한다.
 
 judge(key, vectors, results)는 ConformanceReport를 준다. VectorResult는 정확한 벡터, 실행을 끝낸 단계 수, 실패와 주석이다. 실패 목록만으로 실행을 입증하지 않는다. 보고에는 key, Verdict(Passed=`passed`, Failed=`failed`), 능력별 수준, 실패한 타입/능력/vector id/0부터 세는 step/원인/송신·수신 원문 바이트와 단계별 주석이 있다. 필수 벡터 하나라도 실패하거나 누락되면 그 능력은 Declared다. 빈 벡터·실행하지 않은 단계·알 수 없는 결과는 통과가 아니다. 해당 능력의 모든 필수 벡터를 실행해 통과했을 때만 SelfSimulated다. 전체 판정은 하나라도 실패하면 Failed다. C3b e가 SafetyEof 필수 벡터를 명시한다. 현재 해시로 이 능력이 통과하지 않으면 엔진은 observe를 넘는 무장을 거부한다(HB-27).
 

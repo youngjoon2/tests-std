@@ -10,13 +10,29 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The RSP error reply: `E` and exactly two hexadecimal digits (`E NN`). A value reply of `m`
+/// or `p` in upper-case hexadecimal may start with `E` too (`E5A0B1C2`) and is no error
+/// (FR-FNB-18).
+pub fn is_error_reply(body: &[u8]) -> bool {
+    matches!(body, [b'E', high, low] if high.is_ascii_hexdigit() && low.is_ascii_hexdigit())
+}
+
 #[derive(Debug)]
 pub enum Error {
     Transport(TransportError),
     Frame(FrameError),
     Received(Vec<u8>),
-    Partial { bytes: Vec<u8>, cause: Box<Error> },
+    Partial {
+        bytes: Vec<u8>,
+        cause: Box<Error>,
+    },
+    /// The stub refused the packet with `-` after it was written.
     Rejected(Vec<u8>),
+    /// The stub answered the request with its error reply `E NN` (FR-FNB-17): the device
+    /// received the request and refused it.
+    Answered(Vec<u8>),
+    /// The call was cancelled before any byte of the request was written (FR-FNB-17).
+    CancelledUnsent,
     Unsupported,
     Unknown,
     Disconnected,
@@ -120,7 +136,7 @@ impl Session {
             return Err(Error::Disconnected);
         }
         if self.cancelled() {
-            return Err(Error::Cancelled);
+            return Err(Error::CancelledUnsent);
         }
         if self.desynchronized {
             return Err(Error::Unknown);
@@ -227,8 +243,8 @@ impl Session {
         if body.is_empty() {
             return Err(Error::Unsupported);
         }
-        if body.starts_with(b"E") {
-            return Err(Error::Rejected(body));
+        if is_error_reply(&body) {
+            return Err(Error::Answered(body));
         }
         Ok(body)
     }
@@ -619,6 +635,54 @@ fn integer(bytes: &[u8], width: usize, big: bool) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FR-FNB-18: an upper-case value reply that starts with `E` is a value; only `E NN` is the
+    /// stub's error reply. Before the fix every reply that started with `E` was an error.
+    #[test]
+    fn only_e_and_two_hex_digits_is_an_error_reply() {
+        use std::time::Duration;
+        for (body, error) in [
+            (b"E01".as_slice(), true),
+            (b"Eff", true),
+            (b"E5A0B1C2", false),
+            (b"E5", false),
+            (b"EXX", false),
+            (b"e01", false),
+        ] {
+            assert_eq!(is_error_reply(body), error, "{body:?}");
+        }
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut session = Session::new(Box::new(channel));
+        peer.write_all(b"+$S05#b8+$E5A0B1C2#d3+$E01#a6", end)
+            .unwrap();
+        assert_eq!(session.query_stop(end).unwrap(), Stopped::Signal(5));
+        assert_eq!(
+            session.read_integer(0x2000, 4, true, end).unwrap(),
+            0xE5A0_B1C2
+        );
+        assert!(matches!(
+            session.read_integer(0x2000, 1, true, end),
+            Err(Error::Answered(body)) if body == b"E01"
+        ));
+    }
+
+    /// FR-FNB-17: a call cancelled before its request is written is unsent and writes no byte.
+    /// Before the fix it was `Cancelled`, which the backend reports as an unknown outcome.
+    #[test]
+    fn a_cancel_before_the_write_sends_nothing_and_is_unsent() {
+        use std::time::Duration;
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut session = Session::new(Box::new(channel));
+        session.cancellation(Some(Arc::new(AtomicBool::new(true))));
+        assert!(matches!(
+            session.query_stop(end),
+            Err(Error::CancelledUnsent)
+        ));
+        let mut bytes = [0; 8];
+        assert_eq!(peer.read_available(&mut bytes, end).unwrap(), 0);
+    }
     #[test]
     fn stop_status_requires_an_entire_reply_and_memory_uses_target_byte_order() {
         assert_eq!(stop_reply(b"S05"), Some(Stopped::Signal(5)));

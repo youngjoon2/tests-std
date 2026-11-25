@@ -597,7 +597,7 @@ fn demo_fan_limit_is_refused_and_starts_no_child() {
     assert!(
         host_lines(&ran.stderr)
             .iter()
-            .any(|line| line.starts_with("hbs: 사전 점검이 계획을 거부했다(진단 ")),
+            .any(|line| line.starts_with("hbs: 정적 검사가 계획을 거부했다(진단 ")),
         "{id}: {:?}",
         ran.stderr
     );

@@ -233,8 +233,9 @@ pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> Stri
 /// A DUT profile, a model or a type file has error diagnostics (`errors` of them); they were
 /// written above the message.
 pub(crate) fn decode(path: &Path, errors: usize) -> String {
+    let noun = plural(errors, "error", "errors");
     crate::console_format!(
-        "hbs: {}: cannot use contents ({errors} errors listed above)",
+        "hbs: {}: cannot use contents ({errors} {noun} listed above)",
         "hbs: {}: 내용을 쓸 수 없다(문제 진단 {errors}개, 위에 적었다)",
         path.display()
     )
@@ -331,7 +332,7 @@ pub(crate) fn bench_error_in(
         E::OutPath { path, detail } => out_path_in(lang, path, detail),
         E::AbsolutePath { path, detail } => crate::load_text::absolute_path_in(lang, path, detail),
         E::RunOption { option, detail } => format!("{option}: {detail}"),
-        E::Pack { path, detail } => format!("{}: {detail}", path.display()),
+        E::Pack { path, detail } => format!("{}: {}", path.display(), detail.text(lang)),
         E::InputDigest { expected, actual } => hbs_schema::human_format!(
             lang,
             "Run input digest mismatch: expected {}, actual {}",
@@ -898,10 +899,27 @@ pub(crate) fn sim_reap_failed(text: &str) -> String {
     )
 }
 
+/// The line of a run whose plan the static check refused (the record's refusal stage
+/// `static_check`, FR-VER-2): the stage word of ux 3 and the count of its diagnostics.
 pub(crate) fn refused(diagnostics: usize) -> String {
+    let noun = plural(diagnostics, "diagnostic", "diagnostics");
     crate::console_format!(
-        "hbs: preflight refused the plan ({diagnostics} diagnostics). Tests did not run",
-        "hbs: 사전 점검이 계획을 거부했다(진단 {diagnostics}개). 테스트를 돌리지 않았다"
+        "hbs: static check refused the plan ({diagnostics} {noun}). Tests did not run",
+        "hbs: 정적 검사가 계획을 거부했다(진단 {diagnostics}개). 테스트를 돌리지 않았다"
+    )
+}
+
+/// The English noun for `count` things: `one` for exactly one, else `many` (FR-VER-9).
+pub(crate) fn plural(count: usize, one: &'static str, many: &'static str) -> &'static str {
+    if count == 1 { one } else { many }
+}
+
+/// Why `--require verified` refuses every run (FR-GAP-6, FR-FNB-24): the fact, not a stage of
+/// development. The record keeps the subject `--require verified` only.
+pub(crate) fn verification_unavailable() -> &'static str {
+    crate::presentation::label(
+        "no driver of this run is verified on real equipment: this version records only the levels Declared and Matches own simulation",
+        "이 실행의 드라이버 가운데 실장비에서 검증된 것이 없다. 이 판이 기록하는 수준은 선언됨과 자기 시뮬레이션과 일치뿐이다",
     )
 }
 
@@ -1099,8 +1117,9 @@ pub(crate) fn output(detail: &str) -> String {
 
 /// A file `format` refused (`HasErrors`); its `errors` error diagnostics were written above.
 pub(crate) fn fmt_refused(path: &Path, errors: usize) -> String {
+    let noun = plural(errors, "error", "errors");
     crate::console_format!(
-        "hbs: {}: formatting refused ({errors} errors listed above)",
+        "hbs: {}: formatting refused ({errors} {noun} listed above)",
         "hbs: {}: 정리하지 않았다(문제 진단 {errors}개, 위에 적었다)",
         path.display()
     )
@@ -1602,7 +1621,7 @@ mod tests {
         );
         assert_eq!(
             refused(1),
-            "hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"
+            "hbs: 정적 검사가 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"
         );
         assert_eq!(no_tests(), "hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다");
         assert_eq!(

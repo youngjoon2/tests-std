@@ -38,7 +38,7 @@ C3b e의 바이너리 enum 보완도 32절을 따른다. 응답의 `hex(폭)` en
 
 - 값의 타입/단위/폭/정확 표현/문자·길이 검사에 실패하면 보내기 전에 `rejected` 또는 `out_of_range`다. 값을 깎지 않는다.
 - 응답 없는 동작은 선언한 쓰기가 끝나면 지령 사실만 반환한다. 응답/OPC를 선언했으면 그것까지 받아야 호출이 끝난다.
-- 바이트를 보낸 뒤 답이 기한 안에 없으면 `outcome_unknown`이다. 쓰기 일부 진행, 닫힘과 IO 오류도 전송 진행에 따라 보낸 사실을 보존한다. 재송신하지 않는다.
+- 바이트를 보낸 뒤 답이 기한 안에 없으면 `outcome_unknown`이다. 쓰기 일부 진행, 닫힘과 IO 오류도 전송 진행에 따라 보낸 사실을 보존한다. 재송신하지 않는다. 주 동작을 다 쓴 뒤 `*OPC?` 단계(쓰기 전의 취소·기한·간격 대기, 0바이트 쓰기 오류, 답 없음)가 실패해도 `not_sent`나 `rejected`가 아니라 `outcome_unknown`이고 세부는 `main action sent; OPC confirmation failed: <까닭>`이다(FR-FNB-1, 판정 96. 시험 `runtime::an_opc_step_that_fails_after_the_main_write_keeps_the_sent_action_unknown`).
 - 템플릿/길이/CRC/주소에 맞지 않는 응답은 해당 호출의 타입 있는 실패와 받은 바이트 전체다. adapter의 received_hex detail 규칙을 따른다. 응답을 버리거나 0/빈 값/성공으로 바꾸지 않는다.
 - 명시한 장비 거부(예: Modbus 예외)는 `Outcome::Rejected`다. 요청을 건드리기 전 거절인 오류 종류 Rejected와 구별한다.
 - kick/health는 없으면 제공 안 됨이며 임의 바이트/정상 상태를 만들지 않는다. 상태 변화는 원문과 출처를 유지한다.

@@ -57,7 +57,18 @@ pub fn rename_handle_no_replace(file: &File, target: &Path) -> io::Result<()> {
             bytes,
         )
     }
-    .map_err(io::Error::from)
+    .map_err(system_error)
+}
+
+/// The system's own error: a Win32 code carried in an HRESULT (`0x8007xxxx`) becomes that
+/// code, so that its kind is the standard one (`AlreadyExists` for an existing destination).
+pub(crate) fn system_error(error: windows::core::Error) -> io::Error {
+    let code = error.code().0 as u32;
+    if code & 0xFFFF_0000 == 0x8007_0000 {
+        io::Error::from_raw_os_error((code & 0xFFFF) as i32)
+    } else {
+        io::Error::from(error)
+    }
 }
 
 #[cfg(test)]

@@ -176,13 +176,16 @@ fn explicit_safety_while_idle_revokes_once() {
     }
 }
 
-/// The adapter is still live after an acknowledged STOP whose confirmation reading
-/// belongs to a group the driver does not offer. Hold its *EOF* STOP acknowledgement
-/// to observe the process and the machine lock before and after completion.
+/// FR-FNB-2 (judgment D-10): an acknowledged STOP whose confirmation reading belongs to a
+/// group the driver does not offer is commanded and cannot be confirmed, the best its
+/// channel can reach. [Close connection] ends there: the answer is closed, its state stays
+/// `SafeCommanded` and the channel `Commanded`; the adapter ran its saved plan on EOF (the
+/// second STOP) and ended before the answer, and the lock is free. Before the fix the answer
+/// stayed open (`closed` false) and the lock and the adapter stayed until the control EOF.
 #[test]
-fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes() {
+fn an_unconfirmable_close_ends_at_commanded_after_the_adapter_eof_plan() {
     if support::supervised(
-        "bench_run::interactive::safety::unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes",
+        "bench_run::interactive::safety::an_unconfirmable_close_ends_at_commanded_after_the_adapter_eof_plan",
     ) {
         return;
     }
@@ -230,7 +233,6 @@ fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes
         String::from_utf8_lossy(&diag)
     );
     let peer = case.peer("eof-close.bytes", &[(5, b"ACK\n"), (5, b"ACK\n")]);
-    peer.hold_reply(14);
     let files = inputs(&case, case.bench(peer.port()));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let mut client = Client::open(&case.folder);
@@ -240,8 +242,9 @@ fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes
     };
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
     assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
+    let adapter = store.device_locks().unwrap()[0].owner.adapters[0].process;
     let response: c::BenchObservation = client.ok(c::Method::CloseBench, &id);
-    assert!(!response.closed);
+    assert!(response.closed, "{response:?}");
     assert_eq!(
         response.state,
         Known::Known(c::BenchPhase::SafeCommanded),
@@ -251,39 +254,14 @@ fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes
         response.channels[0].outcome,
         Some(Known::Known(c::ChannelOutcome::Commanded))
     );
-    let locks = store.device_locks().unwrap();
-    assert_eq!(locks.len(), 1);
-    let adapter = locks[0].owner.adapters[0].process;
-    assert_eq!(
-        hbs_cli::SystemProcesses.observe(adapter),
-        m::ProcessLife::Alive
-    );
     let journal = case.folder.join("eof-close.bytes");
-    let before = fs::read_to_string(&journal).unwrap();
-    assert_eq!(before.lines().skip(1).collect::<Vec<_>>(), ["ID?", "STOP"]);
-    assert!(store.survivors().unwrap().is_empty());
-    client.child.close_input();
-    peer.wait_received(14);
     assert_eq!(
-        hbs_cli::SystemProcesses.observe(adapter),
-        m::ProcessLife::Alive
-    );
-    assert_eq!(store.device_locks().unwrap(), locks);
-    peer.release_reply();
-    let finished = client.child.finish();
-    assert_eq!(finished.exit_code, Some(0));
-    assert_eq!(
-        std::str::from_utf8(&finished.stderr)
+        fs::read_to_string(&journal)
             .unwrap()
             .lines()
-            .filter(|s| s.starts_with("idle_control_loss="))
+            .skip(1)
             .collect::<Vec<_>>(),
-        ["idle_control_loss=eof"]
-    );
-    peer.finish();
-    assert_eq!(
-        fs::read_to_string(journal).unwrap().strip_prefix(&before),
-        Some("STOP\n")
+        ["ID?", "STOP", "STOP"]
     );
     assert_eq!(
         hbs_cli::SystemProcesses.observe(adapter),
@@ -291,6 +269,14 @@ fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes
     );
     assert!(store.device_locks().unwrap().is_empty());
     assert!(store.survivors().unwrap().is_empty());
+    client.child.close_input();
+    let finished = client.child.finish();
+    assert_eq!(finished.exit_code, Some(0));
+    assert!(
+        !String::from_utf8_lossy(&finished.stderr).contains("idle_control_loss="),
+        "the bench was closed before the control EOF"
+    );
+    peer.finish();
 }
 
 #[test]

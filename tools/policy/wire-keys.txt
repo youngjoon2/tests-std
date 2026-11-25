@@ -319,3 +319,7 @@ watches
 excerpt
 offset
 tools
+
+# FR fix FX-CLI (judgment 96, FR-FNB-3): the two-language reason of a control error (data.reason).
+en
+ko

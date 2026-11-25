@@ -258,7 +258,7 @@ fn a_plan_the_checks_of_its_second_file_refuse_holds_that_file_s_diagnostic() {
     assert!(err.iter().any(|line| line.starts_with(&at)), "{err:?}");
     assert_eq!(
         err.last().map(String::as_str),
-        Some("hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"),
+        Some("hbs: 정적 검사가 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"),
         "{err:?}"
     );
     case.remove();

@@ -144,12 +144,16 @@ impl MachineStore {
         })
     }
 
-    /// Insert a newly issued permit. A repeated name cannot overwrite an earlier grant.
-    pub fn issue_permit(&self, permit: Permit) -> Result<(), StoreError> {
+    /// Insert a newly issued permit. A repeated name cannot overwrite an earlier grant. The
+    /// grants that expired at `now_utc` (Unix seconds on the UTC clock of the issuing host: a
+    /// grant is expired when `now_utc >= expires_utc`, the engine's rule) leave the file in the
+    /// same transaction, so that the file does not grow with grants nobody can use (FR-FNB-28).
+    pub fn issue_permit(&self, permit: Permit, now_utc: i64) -> Result<(), StoreError> {
         transaction(&self.root, FileKind::Permits, |data| {
             let Data::Permits(entries) = data else {
                 return Err(wrong_kind(&self.root, FileKind::Permits));
             };
+            entries.retain(|p| p.expires_utc > now_utc);
             if entries.iter().any(|p| p.id == permit.id) {
                 return Err(conflict(
                     &self.root,
@@ -187,7 +191,7 @@ impl MachineStore {
             };
             let requested = DeviceLock { key, owner };
             if let Some(existing) = entries.iter_mut().find(|entry| entry.key == requested.key) {
-                owner_gone(&existing.owner, observations)?;
+                owner_gone(&existing.owner, &requested.owner, observations)?;
                 *existing = requested.clone();
             } else {
                 entries.push(requested.clone());
@@ -367,9 +371,23 @@ fn same_conformance(left: &ConformanceKey, right: &ConformanceKey) -> bool {
     left.pack == right.pack && left.version == right.version && left.driver == right.driver
 }
 
-fn owner_gone(owner: &Owner, observations: &[ProcessObservation]) -> Result<(), LockError> {
-    let required =
-        std::iter::once(owner.engine).chain(owner.adapters.iter().map(|adapter| adapter.process));
+/// Whether the recorded owner of a lock is gone for `requester`. Every recorded process must be
+/// observed exactly once and gone. The engine that asks is alive by asking: a lock that the
+/// same engine (same PID and creation stamp) recorded for one or more adapters that are all
+/// gone is its own lock of an earlier session whose adapter end it could not confirm then
+/// (FR-FNB-10), not another session's.
+fn owner_gone(
+    owner: &Owner,
+    requester: &Owner,
+    observations: &[ProcessObservation],
+) -> Result<(), LockError> {
+    // Only a lock with recorded adapters can show that its session ended; one without any
+    // stays the engine's live lock.
+    let own = owner.engine == requester.engine && !owner.adapters.is_empty();
+    let engine = (!own).then_some(owner.engine);
+    let required = engine
+        .into_iter()
+        .chain(owner.adapters.iter().map(|adapter| adapter.process));
     let mut alive = false;
     let mut unknown = false;
     for process in required {

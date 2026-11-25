@@ -42,9 +42,12 @@ impl Run<'_> {
                 .map_err(|error| format!("vector argument: {error:?}"))?;
             device::arg_from_wire(&raw, &param.value_type, &self.request.declarations.units)
                 .map_err(|error| format!("vector argument type: {error:?}"))?;
-            self.note(format!(
-                "argument {}: {source} ({value:?})",
-                param.name.as_str()
+            self.note(hbs_schema::human_format!(
+                crate::text::language(),
+                "argument {}: {source} ({})",
+                "인자 {}: {source} ({})",
+                param.name.as_str(),
+                Self::shown(&value)
             ));
             selected.push((param.name.clone(), value));
         }
@@ -182,8 +185,10 @@ impl Run<'_> {
         let twin = if kind == CallKind::Reading
             && observe::error(&twin_reply) == Ok(device::ErrorKind::Unsupported)
         {
-            self.note(format!(
-                "형식만 본다: {} has no independent twin value; {}",
+            self.note(hbs_schema::human_format!(
+                crate::text::language(),
+                "Form only: {} has no independent twin value; {}",
+                "형식만 본다: {}에는 독립 쌍둥이 값이 없다. {}",
                 member.as_str(),
                 twin_reply.raw()
             ));
@@ -223,9 +228,10 @@ impl Run<'_> {
                 ));
             }
         } else {
-            self.note(
-                "형식만 본다: independently reported unsupported reading; no value-equality claim",
-            );
+            self.note(crate::text::language().label(
+                "Form only: the twin reports the reading unsupported on its own; no claim that the values are equal",
+                "형식만 본다: 쌍둥이가 그 읽기를 지원하지 않는다고 따로 답했다. 값이 같다고 주장하지 않는다",
+            ));
         }
         Ok(())
     }
@@ -281,8 +287,10 @@ impl Run<'_> {
                         self.invoke(CallKind::Reading, confirm, &[], channel)?;
                         self.compare_twin()?;
                     } else {
-                        self.note(format!(
+                        self.note(hbs_schema::human_format!(
+                            crate::text::language(),
                             "confirmation {} is not in the provided groups",
+                            "확인 읽기 {}는 제공하는 그룹에 없다",
                             confirm.as_str()
                         ));
                     }
@@ -312,7 +320,10 @@ impl Run<'_> {
         let before = self.driver.writes.len();
         let Some(template) = self.request.descriptor.kick.as_ref() else {
             self.remember(None, before, reads);
-            self.note("제공 안 됨: 기술 파일에 kick 선언 없음");
+            self.note(crate::text::language().label(
+                "Not provided: the descriptor declares no kick",
+                "제공 안 됨: 기술 파일에 kick 선언 없음",
+            ));
             return Ok(());
         };
         let target = select_parameters(
@@ -373,7 +384,10 @@ impl Run<'_> {
                     "absent health must report unknown with a reason and no device IO".into(),
                 );
             }
-            self.note("제공 안 됨: 기술 파일에 health 선언 없음");
+            self.note(crate::text::language().label(
+                "Not provided: the descriptor declares no health",
+                "제공 안 됨: 기술 파일에 health 선언 없음",
+            ));
             return Ok(());
         };
         let body: device::HealthDone = observe::result(&reply)?;

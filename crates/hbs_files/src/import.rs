@@ -71,6 +71,19 @@ pub fn import_source(read: &ImportRead) -> hbs_plan::ImportSource {
 /// folder that cannot be listed for another reason than not being there is
 /// [`ImportRead::Unreadable`].
 pub fn read_import(importing_file: &Path, written: &str) -> ImportRead {
+    read_import_in(
+        importing_file,
+        written,
+        hbs_schema::language::Language::English,
+    )
+}
+
+/// [`read_import`] whose detail of an exceeded limit is in `lang` (FR-ALL-18).
+pub fn read_import_in(
+    importing_file: &Path,
+    written: &str,
+    lang: hbs_schema::language::Language,
+) -> ImportRead {
     let formed = match resolve_sibling(importing_file, written) {
         Ok(formed) => formed,
         Err(_) => {
@@ -114,7 +127,7 @@ pub fn read_import(importing_file: &Path, written: &str) -> ImportRead {
         Err(error) => {
             return ImportRead::Unreadable {
                 path: formed,
-                detail: error.to_string(),
+                detail: crate::limits::read_detail(&error, lang),
             };
         }
     };

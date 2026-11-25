@@ -49,7 +49,8 @@ pub(super) fn run(
             if def.id.as_text() != c.id.value {
                 return Err("command major differs".into());
             }
-            let (spec, _pin) = command::launch(&pinned, Some(&entry), &c.run)?;
+            let (spec, _pin) = command::launch(&pinned, Some(&entry), &c.run)
+                .map_err(|why| why.text(crate::presentation::language()).to_owned())?;
             let mut peer = hbs_rpc::wait_until(&mut Box::pin(PackProcess::open(spec)), LIMIT)
                 .map_err(|_| "command initialize deadline")??;
             let first = exercise(&mut peer, Invocation(1), def, reg, false)?;
@@ -60,15 +61,20 @@ pub(super) fn run(
             Ok::<_, String>(first)
         })();
         match result {
-            Ok(n) => line(
-                out,
-                format!(
-                    "{} {} passed · 메모리 적합성 · 장비 호출 모의 응답 {n}건 · 응답 유실 벡터 {}",
+            Ok(n) => line(out, {
+                let lost = if n == 0 {
+                    crate::presentation::label("Not applicable", "해당 없음")
+                } else {
+                    crate::presentation::label("Passed", "통과")
+                };
+                let replies = crate::text::plural(n, "reply", "replies");
+                crate::console_format!(
+                    "{} {} passed · memory conformance · {n} simulated device {replies} · lost-reply vector {lost}",
+                    "{} {} passed · 메모리 적합성 · 장비 호출 모의 응답 {n}건 · 응답 유실 벡터 {lost}",
                     c.id.value,
-                    pack.digest.as_str(),
-                    if n == 0 { "해당 없음" } else { "통과" }
-                ),
-            )?,
+                    pack.digest.as_str()
+                )
+            })?,
             Err(e) => {
                 passed = false;
                 line(
@@ -113,13 +119,22 @@ pub(super) fn pinned_for_test(
         .ok_or_else(|| {
             bad(
                 &pack.found.folder,
-                "실행 드라이버·코드 명령 적합성에는 현재 팩의 허용 기록이 필요함",
+                hbs_schema::human_text!(
+                    "conformance of an executable driver or a code command needs the permission record of the current pack",
+                    "실행 드라이버·코드 명령 적합성에는 현재 팩의 허용 기록이 필요함"
+                ),
             )
         })?;
     let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
         .map_err(|e| bad(&pack.found.folder, e))?;
     if pinned.digest != pack.digest {
-        return Err(bad(&pack.found.folder, "적합성 시작 전 팩이 바뀜"));
+        return Err(bad(
+            &pack.found.folder,
+            hbs_schema::human_text!(
+                "the pack changed before conformance started",
+                "적합성 시작 전 팩이 바뀜"
+            ),
+        ));
     }
     Ok((pinned, entry))
 }

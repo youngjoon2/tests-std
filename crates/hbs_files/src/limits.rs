@@ -105,9 +105,24 @@ pub enum InputLimitExceeded {
     },
 }
 
+/// The message in the product's default language, English (ADR 0037). A caller that shows
+/// another language reads with a `_in` reader ([`read_input_limited_in`]) or takes the value
+/// from [`read_limited_exact`] and calls [`InputLimitExceeded::message_in`].
 impl fmt::Display for InputLimitExceeded {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
+        f.write_str(&self.message_in(hbs_schema::language::Language::English))
+    }
+}
+
+/// The detail of a failed limited read in `lang`: the words of an exceeded limit in that
+/// language, else the system's message as written.
+pub(crate) fn read_detail(error: &io::Error, lang: hbs_schema::language::Language) -> String {
+    match error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<InputLimitExceeded>())
+    {
+        Some(exceeded) => exceeded.message_in(lang),
+        None => error.to_string(),
     }
 }
 
@@ -158,9 +173,24 @@ pub fn read_input_limited(
     expected: Option<&Digest>,
     limits: InputLimits,
 ) -> Result<InputFile, InputError> {
+    read_input_limited_in(
+        path,
+        expected,
+        limits,
+        hbs_schema::language::Language::English,
+    )
+}
+
+/// [`read_input_limited`] whose detail of an exceeded limit is in `lang` (FR-ALL-18).
+pub fn read_input_limited_in(
+    path: &Path,
+    expected: Option<&Digest>,
+    limits: InputLimits,
+    lang: hbs_schema::language::Language,
+) -> Result<InputFile, InputError> {
     let file = read_limited_exact(path, limits).map_err(|error| InputError::Read {
         path: path.to_path_buf(),
-        detail: error.to_string(),
+        detail: read_detail(&error, lang),
     })?;
     check_digest(file, expected)
 }

@@ -178,7 +178,14 @@ pub fn run_console(
     err: &mut dyn Write,
 ) -> Result<hbs_record::ExitCode, CliError> {
     let bridge = std::sync::Arc::new(crate::run_bridge::RunBridge::default());
-    let mut guard = crate::console::ConsoleGuard::install(bridge.clone())?;
+    // A notification that cannot be installed or removed is said (8.5, 22.3; FR-FNB-12). A
+    // removal failure after the run does not replace the run's folded code.
+    let mut guard = crate::console::ConsoleGuard::install(bridge.clone()).inspect_err(|error| {
+        crate::text::say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), error),
+        );
+    })?;
     let result = crate::run::run_observed(
         request,
         install,
@@ -189,7 +196,12 @@ pub fn run_console(
         Some(bridge.clone()),
     );
     bridge.complete();
-    guard.close()?;
+    if let Err(error) = guard.close() {
+        crate::text::say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), &error),
+        );
+    }
     result
 }
 
@@ -256,8 +268,9 @@ pub fn probe(
         crate::text::say(
             err,
             &crate::console_format!(
-                "hbs: Probe: Unavailable ({e:?})",
-                "hbs: 탐침: 쓸 수 없음({e:?})"
+                "hbs: Probe: Unavailable ({})",
+                "hbs: 탐침: 쓸 수 없음({})",
+                crate::text::bench_error(e)
             ),
         )
     })
@@ -274,8 +287,9 @@ pub fn safe(
         crate::text::say(
             err,
             &crate::console_format!(
-                "hbs: Safing: Unavailable ({e:?})",
-                "hbs: 안전화: 쓸 수 없음({e:?})"
+                "hbs: Safing: Unavailable ({})",
+                "hbs: 안전화: 쓸 수 없음({})",
+                crate::text::bench_error(e)
             ),
         )
     })

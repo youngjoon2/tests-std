@@ -325,3 +325,134 @@ fn two_processes_publish_the_same_input_once_without_false_exists() {
     assert_eq!(read_input(&root, &digest).unwrap(), contents);
     remove(&root);
 }
+
+/// FR-VER-1, FR-FNB-25 (judgment D-12): beside two runs the output root holds a copied run
+/// folder, a backup folder, a run name whose id is not hexadecimal and a plain file. The
+/// listing keeps both runs in their order and gives each misnamed folder as its own
+/// unreadable item with its name; the plain file is no run. Before the fix the first misnamed
+/// folder made the whole listing `InvalidName` and no run was listed.
+#[test]
+fn a_misnamed_folder_is_one_unreadable_item_and_the_other_runs_stay_listed() {
+    use hbs_run_store::{ListedRun, list_run_folders};
+    let root = scratch("list-misnamed");
+    let first = created(&root, "00000002", Source::Simulated);
+    let second = created(&root, "00000001", Source::Simulated);
+    let names = [
+        format!(
+            "{} - copy",
+            first.folder().file_name().unwrap().to_str().unwrap()
+        ),
+        "old".to_owned(),
+        "20261125T013622Z-0000000G".to_owned(),
+    ];
+    for name in &names {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    fs::write(root.join("notes.txt"), b"not a run").unwrap();
+    let listed = list_run_folders(&root).unwrap();
+    let runs: Vec<_> = listed
+        .iter()
+        .filter_map(|item| match item {
+            ListedRun::Run(entry) => Some(entry.run.as_str()),
+            ListedRun::Unreadable { .. } => None,
+        })
+        .collect();
+    assert_eq!(runs, ["00000001", "00000002"]);
+    let mut sorted = names.clone();
+    sorted.sort();
+    let unreadable: Vec<_> = listed
+        .iter()
+        .filter_map(|item| match item {
+            ListedRun::Unreadable { folder, error } => Some((folder.clone(), error.clone())),
+            ListedRun::Run(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        unreadable,
+        sorted
+            .iter()
+            .map(|name| (
+                root.join(name),
+                StoreError::InvalidName { name: name.clone() }
+            ))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(listed.len(), 5);
+    // The strict listing still names the first problem.
+    assert!(matches!(
+        list_runs(&root),
+        Err(StoreError::InvalidName { .. })
+    ));
+    drop((first, second));
+    remove(&root);
+}
+
+/// FR-FNB-7, FR-VER-12 (judgment D-11): a record whose last line was cut while it was being
+/// written (no LF) folds up to its whole lines as an incomplete run and keeps the torn line's
+/// number and bytes. The strict fold still refuses it, a torn first line leaves nothing to fold,
+/// and a bad whole line before the end is still its own error. Before the fix the whole record
+/// was `MissingLf` and none of its whole lines could be shown or exported.
+#[test]
+fn a_torn_last_line_folds_the_whole_lines_as_an_incomplete_run() {
+    use hbs_run_store::{TornLine, fold_run_to_torn};
+    let root = scratch("torn-last-line");
+    let path = root.join(RECORD);
+    let text = fixtures::TEXT_RUN_PASS;
+    let whole: Vec<&str> = text.lines().collect();
+    assert!(whole.len() > 2 && whole.last().unwrap().contains("tail"));
+    // Every line but the tail, then a cut line.
+    let mut bytes = String::new();
+    for line in &whole[..whole.len() - 1] {
+        bytes.push_str(line);
+        bytes.push('\n');
+    }
+    let mut cut = bytes.clone().into_bytes();
+    cut.extend_from_slice(b"torn\xff9");
+    fs::write(&path, &cut).unwrap();
+    let held: Vec<_> = read_run(&root).err().into_iter().collect();
+    assert_eq!(
+        held,
+        [StoreError::MissingLf {
+            number: whole.len() as u64,
+            raw: b"torn\xff9".to_vec()
+        }]
+    );
+    let folded = fold_run_to_torn(&root, |_| {}).unwrap();
+    assert_eq!(
+        folded.torn,
+        Some(TornLine {
+            number: whole.len() as u64,
+            raw: b"torn\xff9".to_vec()
+        })
+    );
+    assert!(!folded.result.complete);
+    fs::write(&path, bytes.as_bytes()).unwrap();
+    let untorn = fold_run(&root).unwrap();
+    assert_eq!(folded.result, untorn.result);
+    assert_eq!(folded.header, untorn.header);
+    fs::write(&path, &cut).unwrap();
+    assert_eq!(
+        fold_run(&root),
+        Err(StoreError::MissingLf {
+            number: whole.len() as u64,
+            raw: b"torn\xff9".to_vec()
+        })
+    );
+    fs::write(&path, b"torn\xff0").unwrap();
+    assert_eq!(
+        fold_run_to_torn(&root, |_| {}),
+        Err(StoreError::MissingLf {
+            number: 1,
+            raw: b"torn\xff0".to_vec()
+        })
+    );
+    fs::write(&path, format!("{}\nnot json\ntorn", whole[0])).unwrap();
+    assert_eq!(
+        fold_run_to_torn(&root, |_| {}),
+        Err(StoreError::Line {
+            number: 2,
+            error: hbs_wire::WireError::NotObject,
+        })
+    );
+    remove(&root);
+}

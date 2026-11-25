@@ -19,7 +19,11 @@ fn install_rejects_count_and_size_before_reading_the_member_bodies() {
         .map(|i| format!("member{i}"))
         .collect::<Vec<_>>();
     manifest(&root, &many).unwrap();
-    assert!(Files::for_install(&root).unwrap_err().contains("목록 상한"));
+    assert!(
+        Files::for_install(&root)
+            .unwrap_err()
+            .contains("install list exceeds its limit")
+    );
     let names = (0..4).map(|i| format!("part{i}")).collect::<Vec<_>>();
     manifest(&root, &names).unwrap();
     for name in &names {
@@ -35,7 +39,7 @@ fn install_rejects_count_and_size_before_reading_the_member_bodies() {
     assert!(
         Files::for_install(&root)
             .unwrap_err()
-            .contains("전체 바이트 상한")
+            .contains("exceeds its total byte limit")
     );
     drop(locked);
     manifest(&root, &names[..1]).unwrap();
@@ -48,7 +52,7 @@ fn install_rejects_count_and_size_before_reading_the_member_bodies() {
     assert!(
         Files::for_install(&root)
             .unwrap_err()
-            .contains("한도 67108864바이트")
+            .contains("limit 67108864 bytes")
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -70,7 +74,11 @@ fn install_refuses_windows_aliases_and_directory_traversal_before_opening_the_me
         assert!(!error.contains("pin pack path"), "{name}: {error}");
     }
     manifest(&root, &["Part.txt".into(), "part.txt".into()]).unwrap();
-    assert!(Files::for_install(&root).unwrap_err().contains("파일 경로"));
+    assert!(
+        Files::for_install(&root)
+            .unwrap_err()
+            .contains("file path that cannot be installed")
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

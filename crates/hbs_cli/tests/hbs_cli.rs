@@ -26,6 +26,7 @@ mod demo_v2;
 mod exit;
 mod export;
 mod fmt;
+mod fx_cli;
 mod gate;
 mod headers;
 mod install;

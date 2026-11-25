@@ -72,11 +72,11 @@ pub fn load_pack_test(product: &Path, found: &FoundPack, id: &TypeName) -> crate
     base.parts.packs.push(pack_part(
         PackPlace::Project,
         found,
-        id.as_str(),
-        id.as_str(),
+        (id.as_str(), id.as_str()),
         None,
         &[],
         &mut pending,
+        hbs_schema::language::Language::English,
     ));
     let mut loaded = crate::driver_descriptors::finish(base.parts, pending);
     loaded.drivers.extend(base.drivers);
@@ -89,6 +89,22 @@ pub fn load_registry_with_drivers(
     places: &PackPlaces,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
+) -> crate::LoadedRegistry {
+    load_registry_with_drivers_in(
+        places,
+        project,
+        states,
+        hbs_schema::language::Language::English,
+    )
+}
+
+/// [`load_registry_with_drivers`] whose detail of a listed file over its input limit is in
+/// `lang` (FR-ALL-18).
+pub fn load_registry_with_drivers_in(
+    places: &PackPlaces,
+    project: Option<&Project>,
+    states: &[(TypeName, PackState)],
+    lang: hbs_schema::language::Language,
 ) -> crate::LoadedRegistry {
     let mut descriptors = crate::driver_descriptors::PendingDrivers::default();
     let pinned: Vec<TypeName> = project.map_or_else(Vec::new, |project| {
@@ -106,11 +122,11 @@ pub fn load_registry_with_drivers(
         packs.push(pack_part(
             PackPlace::Product,
             pack,
-            &folder,
-            &name_of(&pack.folder),
+            (&folder, &name_of(&pack.folder)),
             project,
             states,
             &mut descriptors,
+            lang,
         ));
     }
     let mut unknown: Vec<(TypeName, String)> = discovery
@@ -133,11 +149,11 @@ pub fn load_registry_with_drivers(
         let part = pack_part(
             PackPlace::User,
             pack,
-            &folder,
-            &id_folder,
+            (&folder, &id_folder),
             project,
             states,
             &mut descriptors,
+            lang,
         );
         if part.manifest.is_none() {
             unknown.push((id.clone(), folder));
@@ -150,11 +166,11 @@ pub fn load_registry_with_drivers(
         packs.push(pack_part(
             PackPlace::Project,
             pack,
-            &folder,
-            &name_of(&pack.folder),
+            (&folder, &name_of(&pack.folder)),
             project,
             states,
             &mut descriptors,
+            lang,
         ));
     }
     let (type_pins, unmatched_pins) = match project {
@@ -310,11 +326,11 @@ fn place_state(place: PackPlace) -> PackState {
 fn pack_part(
     place: PackPlace,
     found: &FoundPack,
-    folder: &str,
-    id: &str,
+    (folder, id): (&str, &str),
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
     descriptors: &mut crate::driver_descriptors::PendingDrivers,
+    lang: hbs_schema::language::Language,
 ) -> PackPart {
     let mut part = PackPart {
         place,
@@ -342,7 +358,7 @@ fn pack_part(
             }
         };
     }
-    let listed = read_listed(found, &manifest, &mut part.problems);
+    let listed = read_listed(found, &manifest, &mut part.problems, lang);
     if listed.len() == manifest.files.len() {
         let lines: Vec<(String, Digest)> = listed
             .iter()
@@ -483,6 +499,7 @@ fn read_listed<'m>(
     found: &FoundPack,
     manifest: &'m PackManifest,
     problems: &mut Vec<PartProblem>,
+    lang: hbs_schema::language::Language,
 ) -> Vec<(&'m str, InputFile)> {
     let mut listed = Vec::new();
     for path in &manifest.files {
@@ -529,7 +546,7 @@ fn read_listed<'m>(
             }
             Err(error) => problems.push(PartProblem::Unreadable {
                 file: written.to_owned(),
-                detail: error.to_string(),
+                detail: crate::limits::read_detail(&error, lang),
             }),
         }
     }
@@ -543,8 +560,17 @@ pub fn read_pack_files(
     found: &FoundPack,
     manifest: &PackManifest,
 ) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>> {
+    read_pack_files_in(found, manifest, hbs_schema::language::Language::English)
+}
+
+/// [`read_pack_files`] whose detail of a file over its input limit is in `lang` (FR-ALL-18).
+pub fn read_pack_files_in(
+    found: &FoundPack,
+    manifest: &PackManifest,
+    lang: hbs_schema::language::Language,
+) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>> {
     let mut problems = Vec::new();
-    let files = read_listed(found, manifest, &mut problems);
+    let files = read_listed(found, manifest, &mut problems, lang);
     if problems.is_empty() {
         Ok(files
             .into_iter()

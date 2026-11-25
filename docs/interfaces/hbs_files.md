@@ -935,10 +935,10 @@ pub fn read_input_limited(path: &Path, expected: Option<&Digest>, limits: InputL
 
 줄 끝은 LF 또는 CRLF다. 홀로 있는 CR은 내용의 한 바이트다. 줄바꿈과 첫 줄의 UTF-8 BOM만 빼고 내용의 바이트를 센다. 두 번째 줄의 BOM은 내용이다. 같은 길이는 허용하고 처음 넘은 줄의 번호(1부터)·길이·한도를 낸다. 성공하면 경로·원본 바이트·BOM·줄바꿈·다이제스트가 그대로이고 `expected`를 기존과 같이 견준다.
 
-한도 초과는 `InputError::Read { path, detail }`의 글에 싣는다. 기존 빠짐없는 match를 깨지 않고 같은 읽기 실패 길로 전달하기 위해서다. 글은 아래 두 꼴이고 시스템 오류와 달리 고정이다.
+한도 초과는 `InputError::Read { path, detail }`의 글에 싣는다. 기존 빠짐없는 match를 깨지 않고 같은 읽기 실패 길로 전달하기 위해서다. 글은 아래 두 꼴의 짝이고 시스템 오류와 달리 고정이다. 언어를 받지 않는 읽기와 `Display`는 제품 기본 언어인 영어를 쓰고, `_in` 읽기(`read_input_limited_in`, `read_profile_chain_in`, `read_import_in`, `load_registry_with_drivers_in`, `read_pack_files_in`)는 받은 언어를 쓴다(FR-ALL-18, 판정 96). 언어를 고른 호스트는 `_in` 읽기를 쓰거나 `read_limited_exact`의 값을 `message_in(lang)`으로 보인다.
 
-- `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트`
-- `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`
+- `Unavailable (input limit): size <size> bytes, limit <limit> bytes` / `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트`
+- `Unavailable (input limit): line <line> is <size> bytes, limit <limit> bytes` / `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`
 
 채택: CLI A1 Test, A2 Project, A4/A8의 `read_profile_chain`은 층마다 DutLayer, A5 SimModel, A6 Procedure, A7 `read_import`는 Import, A9 Image, fmt Test다. 팩 발견은 Manifest, 적재기는 선언된 타입/그룹에 TypeFile/CommandFile을 쓴다. `read_import`의 초과는 Unreadable, 사슬은 ChainError::Input, 나열 파일은 PartProblem::Unreadable이다. 발견의 기존 TooLarge는 유지한다: 그 값이 가진 크기 정보는 `limit`보다 크다는 하한이고 정확한 크기를 지어내지 않는다. CLI도 그 기존 관계를 보인다.
 
@@ -974,7 +974,7 @@ pub enum SaveFailure {
 }
 ```
 
-`SaveTarget`은 이동해서 한 번만 소비한다. 실패해도 같은 이름을 다시 쓸 수 없다. 배정은 프로세스 전체의 AtomicU64 하나이며 스레드/호출자/폴더와 상관없이 1부터 증가한다. 이름은 대상 옆 `.hbs-save-<프로세스 번호>-<n>.tmp`다. 배정한 뒤 쓰지 않았어도 번호는 돌아오지 않는다. u64 번호를 모두 썼으면 WriteTemporary의 오류 `임시 파일 번호를 모두 사용했다`이고 0으로 돌리지 않는다. 파일이 이미 있는 이름이면 배타 생성이 실패하며, 그 파일을 지우거나 다른 이름으로 재시도하지 않는다.
+`SaveTarget`은 이동해서 한 번만 소비한다. 실패해도 같은 이름을 다시 쓸 수 없다. 배정은 프로세스 전체의 AtomicU64 하나이며 스레드/호출자/폴더와 상관없이 1부터 증가한다. 이름은 대상 옆 `.hbs-save-<프로세스 번호>-<n>.tmp`다. 배정한 뒤 쓰지 않았어도 번호는 돌아오지 않는다. u64 번호를 모두 썼으면 WriteTemporary의 오류 `temporary file numbers are used up`이고 0으로 돌리지 않는다. 파일이 이미 있는 이름이면 배타 생성이 실패하며, 그 파일을 지우거나 다른 이름으로 재시도하지 않는다.
 
 | 부르는 쪽/사례 | baseline | 없을 때 | 있을 때 |
 |---|---|---|---|
@@ -986,13 +986,13 @@ pub enum SaveFailure {
 
 Replace는 자동 선택/실패 대체가 아니다. 호출자가 전체 교체를 의도하거나 자기 잠금으로 읽기·수정을 보호하는 경우에 명시한다. PC 저장의 잠금·파일 형식·폴더 생성 규칙은 계약 51이다. `save_file`은 폴더를 만들지 않고 저장 길/부모 폴더를 고르지 않는다.
 
-비교는 한 번 연 파일을 64 KiB씩 읽고, Unchanged는 바이트를 직접 견준다(길이까지 같아야 한다). Absent는 파일이 있으면 거부한다. Seen은 전체 판을 견준다. 비교 실패에는 그때 읽은 전체 판을 실으며 파일이 없으면 missing이다. 읽기 실패는 Compare의 Io이고 임시 파일을 만들지 않는다. 비교를 마치면 핸들을 닫는다. Replace는 비교를 생략한다.
+비교는 한 번 연 파일을 64 KiB씩 읽고, Unchanged는 바이트를 직접 견준다(길이까지 같아야 한다). Absent는 파일이 있으면 거부한다. Seen은 전체 판을 견준다. 비교 실패에는 그때 읽은 전체 판을 실으며 파일이 없으면 missing이다. 읽기 실패는 Compare의 Io이고 임시 파일을 만들지 않는다. Replace는 비교를 생략한다. 판단 D-18(판정 96)부터 Unchanged와 Seen은 비교 전에 대상의 이름을 붙잡고(아래 "FR 수정 FX-CLI") 교체할 때까지 놓지 않는다.
 
 `SaveVersion`은 Clone/Eq/Hash인 불투명한 판이다. `of(bytes)`, `missing()`, `is_missing()`을 제공한다. 판의 알고리즘은 기존 작업공간 DiskVersion과 같다: 빈 바이트의 digest로 시작해 앞 digest의 글과 64 KiB 조각을 이은 바이트를 차례로 digest한다. 마지막 조각만 짧을 수 있다. 읽기 조각의 경계에 기대지 않고 전체 파일을 메모리에 올리지 않는다. 파일 없음과 빈 파일은 다르다. 실행 입력 digest와 이 판은 다른 값이다. GW2에서 G의 판 구현도 이 표면을 채택한다.
 
 비교 뒤에는 임시 파일을 create_new로 만들고 모든 바이트를 쓰고 sync_all한다. 존재하는 대상의 교체는 임시 파일을 닫고 rename한다. Windows의 Absent 기준은 임시 파일의 열린 핸들로 덮어쓰기 없는 이름 바꾸기를 한다. 비교할 때 있던 대상은 ChangedOnDisk로, 비교 뒤 게시 전에 생긴 대상은 Step(Replace, AlreadyExists)로 알린다. 두 경우 모두 기존 바이트를 보존한다. 부분 바이트를 대상에 쓰지 않는다. 실패하면 자신이 만든 임시 파일을 지우며, 지우기도 실패하면 primary step/failure와 남은 경로·둘째 failure를 함께 돌려준다. 만든 적 없는 파일은 지우지 않는다. 새 파일의 권한·속성으로 교체하며 원래 속성을 옮기지 않는다(기존 계약 그대로).
 
-보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 기존 대상을 교체할 때 비교와 교체 사이의 바깥 변경까지 잠그지는 않는다. 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
+보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 판단 D-18부터 Unchanged와 Seen의 기존 대상은 비교와 교체 사이에 다른 작성자가 쓰거나, 이름을 바꾸거나, 지우지 못한다(아래 "FR 수정 FX-CLI"). 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
 
 시험은 실제 Windows 공유 모드로 비교 불가/교체 불가, 읽기 전용 속성, 같은 바이트·바뀜·없어짐·다른 판, 선점된 임시 파일, 스레드별 이름을 검사한다. 실패한 교체의 cleanup도 실패하도록 완성된 임시 파일을 공유 모드로 잡아, 두 원인과 남은 바이트 및 다음 저장의 다른 이름을 본다. 이 경우는 저장의 공통 마지막 걸음 `replace`를 직접 부른다. 임시 쓰기 도중의 장치 오류는 실제 디스크로 강제하지 않았다. CLI는 같은 다섯 대상 상태를 공통 함수와 대조하고 기존 fmt 시나리오를 유지한다. 번호 1의 충돌 시험은 다른 fmt 시험의 프로세스 번호 흐름과 섞이지 않게 한도 있는 감독기 안의 독립 작업자에서 돈다.
 
@@ -1133,3 +1133,16 @@ Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸
 팩의 files에 선언되어 해시에 들어간 csv-map.toml을 일반 팩 입력으로 읽는다. [CSV 형식 계약](scenario-csv.md).
 
 입력 오류 InputError, TomlError, ChainError, InputLimitExceeded의 message_in(Language)은 파일, 위치와 원문을 보존한다. read_limited_exact(path, limits)는 읽기 실패와 InputLimitExceeded를 구별할 수 있는 io::Result<InputFile>을 준다.
+
+## FR 수정 FX-CLI (판정 96, 판단 D-18)
+
+**동시 저장(FR-ALL-02).** `Unchanged`와 `Seen`은 비교 전에 대상의 이름을 핸들 하나로 붙잡는다: 읽기와 DELETE 권한, 공유는 읽기만, 링크는 따라가지 않고 링크 자체를 붙잡는다. 그 핸들이 열린 동안 다른 작성자는 대상을 쓰거나, 다른 파일로 이름을 바꿔 덮거나, 지우지 못하고 시스템의 공유 위반을 받는다. 비교는 지금처럼 따로 연 읽기 핸들로 한다. 교체는 붙잡은 이름을 옆의 `.hbs-save-<pid>-<n>.old`로 옮기고 지움 표지를 단 뒤, 내려 쓴 임시 파일을 덮어쓰기 없이 대상 이름으로 게시한다. 핸들을 닫으면 옛 바이트가 지워진다. 게시 전에 실패하면 붙잡은 파일을 제 이름으로 되돌린다(되돌리지 못하면 남은 경로가 `leftover`다). 이름이 비어 있던 잠깐 사이에 다른 작성자가 대상을 만들었으면 그 파일이 남고 답은 그 판의 `ChangedOnDisk`다. 읽기 전용 파일은 지움 표지가 거부되어 되돌린 뒤 `Step(Replace)`다.
+
+- 대상을 붙잡을 수 없으면 할 수 없는 걸음이 답이다: 읽을 수는 있으나 다른 핸들이 지움을 공유하지 않으면 `Step(Replace)`, 읽을 수도 없으면(공유하지 않는 열린 핸들) 그 읽기의 오류로 `Step(Compare)`다. 지금까지의 걸음 구분과 같고, 어느 쪽도 임시 파일을 만들지 않는다.
+- 비교할 때 없던 대상(`Unchanged { Create }`, 본 판이 missing인 `Seen`)은 덮어쓰기 없이 게시한다. 그 사이 생긴 대상은 남고 답은 그 판의 `ChangedOnDisk`다(이전에는 그 위에 이름을 바꿔 덮었다). `Absent`는 지금처럼 `Step(Replace)`다.
+- `rename_handle_no_replace`의 오류는 시스템의 Win32 코드다(이미 있는 대상은 `AlreadyExists`).
+- 비Windows에는 이름을 붙잡는 호출이 없으므로 비교하는 저장을 `Unsupported`로 거부한다.
+
+시험: `save::tests::a_save_between_another_saves_comparison_and_replacement_is_refused_not_lost`, `save::tests::other_writers_cannot_change_the_held_target_before_the_replacement`, `save::tests::a_file_created_after_a_compared_absence_stays_and_is_a_change_on_disk`, `saves::exclusive_lock_delete_lock_and_read_only_fail_at_their_steps_without_temp_files`.
+
+**라이브러리 글의 언어(FR-FNB-15).** 실행 팩 설치(`executable_pack`)와 저장의 고정 글은 영어다(`compressed input is not supported · a pack folder is required`, `conflicts with an installed version of the pack` 따위). 언어를 고른 호스트가 그 갈래를 옮길 수 없는 글은 받은 그대로 보인다.

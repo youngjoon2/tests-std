@@ -77,7 +77,7 @@ fn guarded(path: &Path, directory: bool) -> Result<File, String> {
         || (directory && !meta.is_dir())
         || (!directory && !meta.is_file())
     {
-        return Err("설치 준비 경로가 바뀜".into());
+        return Err("the install staging path changed".into());
     }
     Ok(file)
 }
@@ -90,13 +90,13 @@ fn inventory(scratch: &Path, known: &BTreeMap<PathBuf, bool>) -> Result<(), Stri
             match known.get(&path) {
                 Some(true) => pending.push(path),
                 Some(false) => {}
-                None => return Err("나열하지 않은 설치 준비 파일".into()),
+                None => return Err("a staged install file that is not listed".into()),
             }
             count += 1;
         }
     }
     if count != known.len() {
-        return Err("설치 준비 파일 누락".into());
+        return Err("a staged install file is missing".into());
     }
     Ok(())
 }
@@ -106,9 +106,11 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err("사용자 팩 자리는 절대 경로여야 함".into());
+        return Err("the user pack location must be an absolute path".into());
     }
-    let base = user.parent().ok_or("사용자 팩 자리의 상위 경로 없음")?;
+    let base = user
+        .parent()
+        .ok_or("the user pack location has no parent path")?;
     let mut held = BTreeMap::new();
     directory(user, &mut held)?;
     let id = user.join(files.manifest.id.as_str());
@@ -116,7 +118,7 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
     let v = files.manifest.version;
     let target = id.join(format!("{}.{}.{}", v.major, v.minor, v.patch));
     match fs::symlink_metadata(&target) {
-        Ok(_) => return Err("이미 설치된 팩 판과 충돌".into()),
+        Ok(_) => return Err("conflicts with an installed version of the pack".into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.to_string()),
     }
@@ -164,25 +166,25 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
     drop(handles);
     if let Err(reason) = prepared.and_then(|()| {
         crate::rename_handle_no_replace(&stage, &target)
-            .map_err(|e| format!("팩 판 폴더 게시 · {e}"))
+            .map_err(|e| format!("publishing the pack version folder · {e}"))
     }) {
         for (path, dir, id) in owned.into_iter().rev() {
             let mut ancestors = Vec::new();
-            let parent = path.parent().ok_or("팩 경로 없음")?;
+            let parent = path.parent().ok_or("no pack path")?;
             let relative = parent.strip_prefix(&scratch).map_err(|e| e.to_string())?;
             let mut at = scratch.clone();
             for part in relative.components() {
                 at.push(part);
                 ancestors.push(pin(&at, true)?);
             }
-            let child =
-                guarded(&path, dir).map_err(|e| format!("{reason} · 준비 파일 정리 {e}"))?;
+            let child = guarded(&path, dir)
+                .map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
             if identity(&child)? != id {
-                return Err(format!("{reason} · 준비 파일이 바뀜"));
+                return Err(format!("{reason} · a staged file changed"));
             }
-            dispose(child).map_err(|e| format!("{reason} · 준비 파일 정리 {e}"))?;
+            dispose(child).map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
         }
-        dispose(stage).map_err(|e| format!("{reason} · 준비 폴더 정리 {e}"))?;
+        dispose(stage).map_err(|e| format!("{reason} · cleaning up a staging folder {e}"))?;
         return Err(reason);
     }
     Ok(target)

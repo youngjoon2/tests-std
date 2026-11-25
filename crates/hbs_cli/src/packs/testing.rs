@@ -86,7 +86,7 @@ fn run(
     {
         return Err(bad(
             &request.folder,
-            crate::console_format!(
+            hbs_schema::human_text!(
                 "{}: no independent conformance peer declared for the executable driver",
                 "{}: 실행 드라이버의 독립 적합성 상대 선언 없음",
                 driver.id.as_str()
@@ -102,7 +102,7 @@ fn run(
     if pack.manifest.drivers.is_empty() && !has_code {
         return Err(bad(
             &request.folder,
-            crate::presentation::label(
+            hbs_schema::human_text!(
                 "No descriptor driver to test",
                 "시험할 기술 파일 드라이버 없음",
             ),
@@ -116,9 +116,30 @@ fn run(
         .filter(|problem| !matches!(problem, RegistryProblem::PlaceNotRead { .. }))
         .collect::<Vec<_>>();
     if !problems.is_empty() {
+        // Each problem in the words `hbs check` gives it (FR-FNB-16).
+        let folder_of = |_: hbs_catalog::PackPlace, folder: &str| request.folder.join(folder);
+        let lines = problems
+            .iter()
+            .map(
+                |problem| match crate::load_text::registry_problem(problem, &folder_of) {
+                    crate::load_text::ProblemLines::Line(text) => text,
+                    crate::load_text::ProblemLines::Diagnostics {
+                        path,
+                        text,
+                        diagnostics,
+                    } => format!(
+                        "{}: {}",
+                        path.display(),
+                        super::findings(text.as_bytes(), diagnostics)
+                            .text(crate::presentation::language())
+                    ),
+                },
+            )
+            .collect::<Vec<_>>()
+            .join("; ");
         return Err(bad(
             &request.folder,
-            crate::console_format!("Static check: {problems:?}", "정적 검사: {problems:?}"),
+            hbs_schema::human_text!("Static check: {lines}", "정적 검사: {lines}"),
         ));
     }
     let store = machine::MachineStore::open_writer(root.clone())
@@ -138,7 +159,7 @@ fn run(
                     .ok_or_else(|| {
                         bad(
                             &request.folder,
-                            crate::console_format!(
+                            hbs_schema::human_text!(
                                 "No checked descriptor: {}",
                                 "검사된 기술 파일 없음: {}",
                                 driver.id.as_str()
@@ -157,7 +178,7 @@ fn run(
                 let tree = driver.test_peer.as_ref().ok_or_else(|| {
                     bad(
                         &request.folder,
-                        crate::presentation::label(
+                        hbs_schema::human_text!(
                             "No independent conformance peer",
                             "독립 적합성 상대 없음",
                         ),
@@ -165,12 +186,13 @@ fn run(
                 })?;
                 let decoded = hbs_bench::descriptor::decode_descriptor(tree, registry.units());
                 let peer = decoded.value.ok_or_else(|| {
+                    let found = super::findings(&pack.found.manifest.bytes, &decoded.diagnostics);
                     bad(
                         &request.folder,
-                        crate::console_format!(
-                            "Conformance peer: {:?}",
-                            "적합성 상대: {:?}",
-                            decoded.diagnostics
+                        hbs_schema::human_text!(
+                            |lang| "Conformance peer: {}",
+                            "적합성 상대: {}",
+                            found.text(lang)
                         ),
                     )
                 })?;
@@ -181,7 +203,7 @@ fn run(
                         registry.type_by_id(id).cloned().ok_or_else(|| {
                             bad(
                                 &request.folder,
-                                crate::console_format!(
+                                hbs_schema::human_text!(
                                     "Selected type missing: {id}",
                                     "선택한 타입 없음: {id}"
                                 ),
@@ -198,12 +220,13 @@ fn run(
                     registry.units(),
                 );
                 if checked.value.is_none() || !checked.diagnostics.is_empty() {
+                    let found = super::findings(&pack.found.manifest.bytes, &checked.diagnostics);
                     return Err(bad(
                         &request.folder,
-                        crate::console_format!(
-                            "Conformance peer type: {:?}",
-                            "적합성 상대의 타입: {:?}",
-                            checked.diagnostics
+                        hbs_schema::human_text!(
+                            |lang| "Conformance peer type: {}",
+                            "적합성 상대의 타입: {}",
+                            found.text(lang)
                         ),
                     ));
                 }
@@ -212,7 +235,7 @@ fn run(
                 {
                     return Err(bad(
                         &request.folder,
-                        crate::presentation::label(
+                        hbs_schema::human_text!(
                             "Conformance peer and driver settings or target declarations differ",
                             "적합성 상대와 드라이버의 settings·target 선언이 다름",
                         ),
@@ -236,7 +259,7 @@ fn run(
         if count > 1024 {
             return Err(bad(
                 &request.folder,
-                crate::presentation::label(
+                hbs_schema::human_text!(
                     "Conformance channel limit exceeded (1024)",
                     "적합성 채널 상한 1024 초과",
                 ),
@@ -254,7 +277,7 @@ fn run(
                     .ok_or_else(|| {
                         bad(
                             &request.folder,
-                            crate::console_format!(
+                            hbs_schema::human_text!(
                                 "Selected type missing: {id}",
                                 "선택한 타입 없음: {id}"
                             ),
@@ -282,9 +305,11 @@ fn run(
             (Err(original), Err(cleanup)) => {
                 return Err(bad(
                     &request.folder,
-                    crate::console_format!(
-                        "{original:?}; cleanup: {cleanup:?}",
-                        "{original:?}; 정리: {cleanup:?}"
+                    hbs_schema::human_text!(
+                        |lang| "{}; cleanup: {}",
+                        "{}; 정리: {}",
+                        crate::text::bench_error_in(lang, &original),
+                        crate::text::bench_error_in(lang, &cleanup)
                     ),
                 ));
             }
@@ -351,12 +376,18 @@ fn run(
             line(
                 out,
                 format!(
-                    "{} {} {} step {}: {:?}; sent={}; received={}",
+                    "{} {} {} step {}: {}{}; sent={}; received={}",
                     failure.kind,
                     capability_name(&failure.capability)?.as_str(),
                     failure.vector.as_str(),
                     failure.step,
-                    failure.detail,
+                    failure.detail.kind,
+                    failure
+                        .detail
+                        .text
+                        .as_deref()
+                        .map(|text| format!(" ({text})"))
+                        .unwrap_or_default(),
                     hex(&failure.sent),
                     hex(&failure.received)
                 ),
@@ -383,7 +414,7 @@ pub(crate) fn capability_name(capability: &c::Capability) -> Result<Name, CliErr
     Name::new(&text).ok_or_else(|| {
         bad(
             Path::new("conformance"),
-            crate::console_format!(
+            hbs_schema::human_text!(
                 "Invalid capability name: {text}",
                 "능력 이름의 꼴이 올바르지 않음: {text}"
             ),
@@ -428,7 +459,7 @@ fn execute(
         let provider = registry.pack_of_type(&kind.id).ok_or_else(|| {
             bad(
                 &pack.found.folder,
-                crate::console_format!(
+                hbs_schema::human_text!(
                     "No pack provides the selected type: {}",
                     "선택한 타입 제공 팩 없음: {}",
                     kind.id
@@ -453,7 +484,7 @@ fn execute(
             .ok_or_else(|| {
                 bad(
                     &pack.found.folder,
-                    crate::console_format!(
+                    hbs_schema::human_text!(
                         "No source for twin type: {}",
                         "쌍둥이 타입 원문 없음: {}",
                         kind.id

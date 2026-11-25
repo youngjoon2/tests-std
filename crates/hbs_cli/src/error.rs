@@ -34,7 +34,7 @@ pub enum CliError {
     },
     Pack {
         path: PathBuf,
-        detail: String,
+        detail: hbs_schema::language::LocalizedText,
     },
     ExpectedChain {
         detail: String,

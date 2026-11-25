@@ -2,7 +2,7 @@
 use super::{TunnelCall, peer::Peer};
 use futures::{Stream, future::poll_fn};
 use hbs_rpc::{
-    Connection, DevicePolicy, Event, Events, Intake, Lane, LaunchSpec, Message, MessageKind,
+    Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, MessageKind,
     PendingResponse, Reaped, StderrCapture, Termination, connect_device_capturing_stderr,
     wait_until,
 };
@@ -111,12 +111,9 @@ impl Child {
         let raw = body
             .encode()
             .map_err(|error| format!("notification encoding: {error:?}"))?;
-        let lane = match method {
-            Method::DeviceCancel => Lane::Urgent,
-            Method::DeviceKick => Lane::Kick,
-            Method::DeviceCredit => Lane::Flow,
-            _ => Lane::Normal,
-        };
+        // The product link's lane of the method (FR-FNB-20): `device.cancel` and credit are on
+        // the flow lane, so conformance checks the order the product writes.
+        let lane = crate::session::lane(method);
         let mut receipt = self
             .connection
             .notify_in(lane, method.as_str(), Some(&raw))

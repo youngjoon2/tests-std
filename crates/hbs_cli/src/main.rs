@@ -19,9 +19,45 @@ use hbs_cli::{
 };
 use hbs_files::{AppFolderError, KnownFolder};
 
-/// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3), written after a usage error
-/// whose first argument is `run`, none, or no command of `check`, `plan` and `fmt`.
-const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...";
+/// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3 and 22.2 to the whole command
+/// line of design 7, FR-FNB-22), written after a usage error whose first argument is `run`,
+/// none, or no other command.
+const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
+
+/// The English usage line of `run`.
+const USAGE_EN: &str = "Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]";
+
+const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더> --format junit|csv";
+
+/// The help of `hbs help` and `hbs --help` (FR-VER-11): the language option and every
+/// command's usage line, each line of its usage error.
+fn help() -> String {
+    let lines = [
+        hbs_cli::presentation::label(
+            "Usage: hbs [--lang en|ko] <command>",
+            "사용법: hbs [--lang en|ko] <명령>",
+        ),
+        hbs_cli::presentation::label(
+            "Commands: run, fmt, check, plan, export, engine, pack, probe, safe, help",
+            "명령: run, fmt, check, plan, export, engine, pack, probe, safe, help",
+        ),
+        usage_line(&[OsString::from("run")]),
+        usage_line(&[OsString::from("fmt")]),
+        usage_line(&[OsString::from("check")]),
+        usage_line(&[OsString::from("plan")]),
+        usage_line(&[OsString::from("export")]),
+        usage_line(&[OsString::from("engine")]),
+        usage_line(&[OsString::from("pack")]),
+        usage_line(&[OsString::from("probe")]),
+        usage_line(&[OsString::from("safe")]),
+    ];
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
 
 /// The usage line of `hbs_cli.md` 19.1, written after a usage error whose first argument is
 /// the command `fmt`.
@@ -54,7 +90,7 @@ fn usage(error: &UsageError) -> String {
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe","hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다").to_owned(),
+        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, help","hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, help이다").to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => hbs_cli::presentation::label("hbs: missing argument: test file","hbs: 빠진 인자: 테스트 파일").to_owned(),
@@ -92,7 +128,7 @@ fn usage_line(args: &[OsString]) -> &'static str {
     match args.first().and_then(|command| command.to_str()) {
         Some("export") => hbs_cli::presentation::label(
             "Usage: hbs export <run-folder> --format junit|csv",
-            "사용법: hbs export <실행 폴더> --format junit|csv",
+            EXPORT_USAGE,
         ),
         Some("fmt") => {
             hbs_cli::presentation::label("Usage: hbs fmt <file.hbt>... [--check]", FMT_USAGE)
@@ -115,10 +151,7 @@ fn usage_line(args: &[OsString]) -> &'static str {
             PROBE_USAGE,
         ),
         Some("safe") => hbs_cli::presentation::label("Usage: hbs safe --bench <file>", SAFE_USAGE),
-        _ => hbs_cli::presentation::label(
-            "Usage: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <title>]... [--tag <tag>]...",
-            USAGE,
-        ),
+        _ => hbs_cli::presentation::label(USAGE_EN, USAGE),
     }
 }
 
@@ -177,17 +210,34 @@ fn main() -> ExitCode {
             return ExitCode::from(USAGE_ERROR);
         }
     };
-    let parsed = parse_args(args);
     if hbs_cli::presentation::select(language).is_err() {
         tell(&["Console language already selected"]);
         return ExitCode::from(USAGE_ERROR);
     }
+    // `hbs help` and `hbs --help` alone show the commands (FR-VER-11); nothing is read.
+    if let [only] = args
+        && (only == "help" || only == "--help")
+    {
+        let mut stdout = std::io::stdout().lock();
+        return match stdout
+            .write_all(help().as_bytes())
+            .and_then(|()| stdout.flush())
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(USAGE_ERROR),
+        };
+    }
+    let parsed = parse_args(args);
     let command = match parsed {
         Ok(Command::Export { folder, format }) => {
             let mut out = std::io::stdout().lock();
             let result = hbs_cli::export_record(&folder, format, &mut out);
             return match result {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(None) => ExitCode::SUCCESS,
+                Ok(Some(torn)) => {
+                    tell(&[&hbs_cli::torn_note(&folder, &torn)]);
+                    ExitCode::SUCCESS
+                }
                 Err(error) => {
                     tell(&[&format!("hbs export · {} · {error}", folder.display())]);
                     ExitCode::from(2)
@@ -222,7 +272,7 @@ fn main() -> ExitCode {
             return ExitCode::from(USAGE_ERROR);
         }
     };
-    let install = Install::beside(&executable).with_user_packs(folders.user_packs.clone());
+    let mut install = Install::beside(&executable).with_user_packs(folders.user_packs.clone());
     if command == Command::Engine {
         let mut stderr = match hbs_cli::EngineDiagnostics::open() {
             Ok(stderr) => stderr,
@@ -269,6 +319,7 @@ fn main() -> ExitCode {
         Ok(root) => root,
         Err(error) => return ExitCode::from(error.exit_code() as u8),
     };
+    install = install.with_machine_root(root.clone());
     let code = match command {
         Command::Run(request) => match run_console(
             &request,
@@ -424,7 +475,7 @@ mod tests {
             usage(&UsageError::Missing {
                 option: "<command>"
             }),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, export, engine, pack, probe, safe이다"
+            "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, help이다"
         );
     }
 
@@ -438,7 +489,7 @@ mod tests {
         let line = |args: &[&str]| usage_line(&args.iter().map(OsString::from).collect::<Vec<_>>());
         assert_eq!(
             USAGE,
-            "사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]..."
+            "사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]"
         );
         assert_eq!(
             CHECK_USAGE,

@@ -162,6 +162,18 @@ pub struct ShutdownAccepted {}
 pub struct ErrorData {
     pub kind: Known<ErrorKind>,
     pub detail: Option<String>,
+    /// The host's words of why, in both product languages, when the kind and the detail do
+    /// not carry them (FR-FNB-3: a refused pack request, a store or host refusal without a
+    /// spelling of its own). The receiver shows the one of its window's language.
+    pub reason: Option<Box<ErrorReason>>,
+}
+
+/// A host's reason in English and Korean (wire member `reason` with `en` and `ko`). Values the
+/// host takes from files, devices or the system are in both texts as received.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorReason {
+    pub english: String,
+    pub korean: String,
 }
 
 /// The device error envelope shape, with the independent control kind/code table.

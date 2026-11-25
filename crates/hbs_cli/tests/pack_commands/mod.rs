@@ -241,7 +241,7 @@ fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_n
             _ => {
                 assert!(matches!(
                     result,
-                    Err(hbs_cli::CliError::Pack { ref detail,.. }) if detail.contains("독립 적합성 상대 선언 없음")
+                    Err(hbs_cli::CliError::Pack { ref detail,.. }) if detail.korean.contains("독립 적합성 상대 선언 없음") && detail.english.contains("no independent conformance peer declared")
                 ));
                 assert!(!store.as_path().exists());
                 let run = hbs_testkit::run_bounded(

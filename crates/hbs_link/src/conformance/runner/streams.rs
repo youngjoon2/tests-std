@@ -141,7 +141,12 @@ impl Run<'_> {
         {
             return Err("stream barrier has no typed item".into());
         }
-        self.note(format!("형식만 본다: stream {} uses the explicit [sim] sample; no DUT-timed event equality claim", member.as_str()));
+        self.note(hbs_schema::human_format!(
+            crate::text::language(),
+            "Form only: stream {} uses the explicit [sim] sample; no claim that events timed by the DUT are equal",
+            "형식만 본다: 스트림 {}은 명시한 [sim] 표본을 쓴다. DUT가 시각을 정한 사건이 같다고 주장하지 않는다",
+            member.as_str()
+        ));
         Ok(())
     }
 

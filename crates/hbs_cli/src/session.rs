@@ -318,13 +318,20 @@ impl Host<'_, '_> {
     /// the `device.event` messages no engine took that failed a check (21.9 item 5), and the
     /// answers `unsupported` refused while the connection was alive (21.9 item 6).
     fn finish(&mut self, link: Link, record: bool) -> Result<(), StoreError> {
+        let ended = link.finish(self.limits.reap, self.err);
+        self.settle(ended, record)
+    }
+
+    /// What [`Link::finish`] found, said and, when `record`, recorded (6.6).
+    fn settle(&mut self, ended: Ended, record: bool) -> Result<(), StoreError> {
         let reap = self.limits.reap;
         let Ended {
             reaped,
             unsaid,
             unserved,
             unanswered,
-        } = link.finish(reap, self.err);
+            ..
+        } = ended;
         let stored = match reaped {
             Reaped::Exited(_) => Ok(()),
             Reaped::StillRunning => {
@@ -497,14 +504,20 @@ impl Host<'_, '_> {
     /// closed and the bounded wait, writing nothing more to the record; then the failure's
     /// message and the line that says the record is incomplete (`hbs_cli.md` 6.1).
     fn give_up(&mut self, link: Link, failure: Failure) -> CliError {
+        // Nothing more is recorded, so the end of the wait has nothing to add to the record.
+        let ended = link.finish(self.limits.reap, self.err);
+        self.gave_up(ended, failure)
+    }
+
+    /// [`Host::give_up`] once the link has ended.
+    fn gave_up(&mut self, ended: Ended, failure: Failure) -> CliError {
         if let Err(error) = self.power.changed(false) {
             say(
                 self.err,
                 &crate::engine_control::error_message_in(crate::presentation::language(), &error),
             );
         }
-        // Nothing more is recorded, so the end of the wait has nothing to add to the record.
-        let _nothing = self.finish(link, false);
+        let _nothing = self.settle(ended, false);
         let folder = self.store.folder().to_path_buf();
         say(self.err, &failure.said);
         say(self.err, &text::incomplete(&folder));
@@ -763,18 +776,29 @@ fn end_early(
     close: bool,
     safe_order: &[Name],
 ) -> Result<(), CliError> {
-    if let Err(error) = host.fault(kind, Some(why.detail())) {
-        let failure = host.record_failure(error);
-        return Err(if close {
-            host.abort(link, failure.into(), safe_order)
-        } else {
-            host.give_up(link, failure)
-        });
-    }
     if close {
+        if let Err(error) = host.fault(kind, Some(why.detail())) {
+            let failure = host.record_failure(error);
+            return Err(host.abort(link, failure.into(), safe_order));
+        }
         host.close_all(&mut link, Phase::NotRunning);
+        host.finish(link, true)
+            .map_err(|error| host.store_failed(error))?;
+        return host.tail();
     }
-    host.finish(link, true)
+    // Nothing was opened. A simulator that stopped serving said why on its stderr: the link
+    // ends first so that all its words are there, and the fault keeps them when its own detail
+    // has no text (FR-VER-4); the record still holds the fault before what the end found.
+    let ended = link.finish(host.limits.reap, host.err);
+    let mut detail = why.detail();
+    if detail.text.is_none() && !ended.stderr.is_empty() {
+        detail.text = Some(String::from_utf8_lossy(&ended.stderr).trim_end().to_owned());
+    }
+    if let Err(error) = host.fault(kind, Some(detail)) {
+        let failure = host.record_failure(error);
+        return Err(host.gave_up(ended, failure));
+    }
+    host.settle(ended, true)
         .map_err(|error| host.store_failed(error))?;
     host.tail()
 }

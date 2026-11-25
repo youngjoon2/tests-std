@@ -168,3 +168,56 @@ fn injected_interrupt_matches_stop_and_close_uses_only_safety() {
             .any(|event| matches!(event, EventBody::EndState(_)))
     );
 }
+
+/// FR-FNB-12: when the console and power notifications cannot be installed (here a second
+/// owner in this process), `run_console` says why with the 22.3 line of the engine control in
+/// the console language and makes no run. Before the fix the error went back without a word,
+/// so `hbs run` ended with 2 and an empty stderr.
+#[test]
+fn a_console_owner_that_cannot_install_says_why_and_runs_nothing() {
+    if hbs_testkit::supervise(
+        "console::tests::flow::a_console_owner_that_cannot_install_says_why_and_runs_nothing",
+        hbs_testkit::Limits {
+            case: Duration::from_secs(60),
+            reap: Duration::from_secs(30),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    crate::presentation::korean_transcript();
+    let held = crate::console::ConsoleGuard::install(Arc::new(RunBridge::default())).unwrap();
+    let folder = std::env::current_dir().unwrap();
+    let request = RunRequest {
+        tests: vec![InputRef {
+            path: folder.join("missing.hbt"),
+            expected: None,
+        }],
+        dut: InputRef {
+            path: folder.join("missing.dut.toml"),
+            expected: None,
+        },
+        target: hbs_engine::RunTarget::Simulated,
+        out: folder.join("runs"),
+        selection: hbs_plan::Selection::default(),
+        images: Vec::new(),
+        require: None,
+        expected: None,
+    };
+    let mut err = Vec::new();
+    let result = crate::run_console(
+        &request,
+        &Install::beside(&folder.join("hbs.exe")),
+        &HostLimits::PRODUCT,
+        "fixture",
+        &mut io::sink(),
+        &mut err,
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        "hbs: 엔진 제어: 쓸 수 없음(console owner already exists)\n"
+    );
+    assert!(!folder.join("runs").exists());
+    drop(held);
+}

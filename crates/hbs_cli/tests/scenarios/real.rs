@@ -100,7 +100,7 @@ fn expected_stderr(id: &str, test: &Path) -> (Vec<(String, &'static str)>, Vec<S
                 at(5, 22, "error[limit-exceeded]"),
                 " (한계 rail.vbat.max 16 V, arg:voltage 20 V)",
             )],
-            said(&["hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"]),
+            said(&["hbs: 정적 검사가 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"]),
         ),
         "nothing" => (
             vec![],

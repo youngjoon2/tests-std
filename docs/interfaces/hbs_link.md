@@ -105,3 +105,10 @@ EOF 안전화는 자식이 쓴 바이트를 [RPC의 유한 stderr 수집](hbs_rp
 활성 명령 하나에 대한 팩 연결이 host.invoke·host.wait·host.record 요청을 상단에 전달한다. 결과가 오거나 연결이 끝나면 해당 ID의 콜백 수명을 닫는다. 링크는 팩이 보내는 장비 핸들을 받지 않으며 장비에는 기존 CheckedCall만 보낸다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
 
 console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링크 진단이 공유하는 프로세스별 선택이다. 선택 전 영어이고, 같은 값은 다시 선택할 수 있다. Why::reason_in(sim_reply, language)은 기한과 원문이 있는 연결 이유를 선택한 언어로 표시한다. 기존 reason과 detail은 기록용 표현을 유지한다.
+
+## FR 수정 FX-CLI (판정 96)
+
+- **글의 언어(FR-FNB-15, 판단 D-17).** `Why::reason`은 호스트가 고른 콘솔 언어(`text::select`)를 쓴다(이전에는 한국어 고정). `conformance::level_text`도 그 언어이고 `level_text_in(level, lang)`이 고른 언어의 짝을 준다. 적합성 노트는 고른 언어 하나이고 값은 Debug 꼴이 아닌 전송 글이다.
+- **적합성 연결의 칸(FR-FNB-20).** 적합성 연결은 제품 링크의 `lane(method)`로 쓴다: `device.cancel`과 credit은 flow 칸이다. 시험: `lanes::each_host_method_goes_on_the_lane_of_its_class`.
+- **시뮬레이터의 stderr(FR-VER-4).** 링크는 시뮬레이터가 stderr에 쓴 마지막 1024바이트(`STDERR_TAIL_BYTES`)를 받은 그대로 지니고 `Ended::stderr`로 준다. 호스트가 시작 실패의 결함 `detail.text`에 싣는다(`hbs_cli.md`). stderr를 받은 그대로 오류 흐름에 쓰는 것은 그대로다.
+- 장비 열기 답의 끝점 불일치 글은 영어다(`endpoints of device <d>: opened [..], wired [..]`).

@@ -101,11 +101,13 @@ impl Run<'_> {
             &self.request.declarations.units,
         )?;
         for value in settings.iter().chain(&target) {
-            self.note(format!(
-                "open input {}: {} ({:?})",
+            self.note(hbs_schema::human_format!(
+                crate::text::language(),
+                "open input {}: {} ({})",
+                "열기 입력 {}: {} ({})",
                 value.name.as_str(),
                 value.source,
-                value.value
+                Self::shown(&value.value)
             ));
         }
         let body = device::DeviceOpen {

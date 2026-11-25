@@ -20,19 +20,27 @@ fn version(version: hbs_bench::Version) -> String {
 
 pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Project)>, CliError> {
     let start = absolute(start)?;
-    let root =
-        hbs_files::find_project(&start).map_err(|error| bad(&start, format!("{error:?}")))?;
+    let root = hbs_files::find_project(&start).map_err(|error| CliError::Project {
+        path: start.clone(),
+        error,
+    })?;
     root.map(|root| {
         let path = root.join(hbs_files::PROJECT_FILE);
-        let input =
-            hbs_files::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
-                .map_err(|error| bad(&path, format!("{error:?}")))?;
+        let input = crate::reading::read_input_limited(
+            &path,
+            None,
+            hbs_files::InputClass::Project.limits(),
+        )
+        .map_err(|error| match error {
+            hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+            other => CliError::Input(other),
+        })?;
         let tree = hbs_files::parse_toml(&input.bytes)
-            .map_err(|error| bad(&path, format!("{error:?}")))?;
+            .map_err(|error| bad(&path, super::not_toml(&input.bytes, &error)))?;
         let decoded = hbs_bench::decode_project(&tree);
         let value = decoded
             .value
-            .ok_or_else(|| bad(&path, format!("{:?}", decoded.diagnostics)))?;
+            .ok_or_else(|| bad(&path, super::findings(&input.bytes, &decoded.diagnostics)))?;
         Ok((root, value))
     })
     .transpose()
@@ -43,7 +51,7 @@ pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliErro
     if folder == &absolute(install.packs())?.join(pack.manifest.id.as_str()) {
         return Err(bad(
             folder,
-            crate::presentation::label(
+            hbs_schema::human_text!(
                 "Product packs are verified against the installation manifest",
                 "제품 팩은 설치 확인 표로만 확인한다",
             ),
@@ -64,7 +72,7 @@ pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliErro
     }
     Err(bad(
         folder,
-        crate::presentation::label(
+        hbs_schema::human_text!(
             "Folder is outside the user and project pack locations",
             "사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님",
         ),
@@ -79,11 +87,44 @@ pub(crate) fn enable(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<PackEnableCode, CliError> {
-    let result = enable_inner(request, install, root, input, out);
+    let result = enable_inner(request, install, root, input, out, err);
     if let Err(error) = &result {
         report(error, err);
     }
     result
+}
+
+/// The line of an enable that records nothing because the confirmation was not the pack id
+/// (FR-FNB-21): the line read was another text, or the input ended before a whole line.
+fn not_enabled(err: &mut dyn Write, id: &str, ended: bool) {
+    let text = if ended {
+        crate::console_format!(
+            "hbs: Pack {id}: permission not recorded: the input ended before a line with the pack id",
+            "hbs: 팩 {id}: 허용을 기록하지 않았다: 팩 id의 줄 전에 입력이 끝났다"
+        )
+    } else {
+        crate::console_format!(
+            "hbs: Pack {id}: permission not recorded: the line read is not the pack id",
+            "hbs: 팩 {id}: 허용을 기록하지 않았다: 읽은 줄이 팩 id가 아니다"
+        )
+    };
+    crate::text::say(err, &text);
+}
+
+/// What a pack's run declaration starts, as the person allowing it reads it: the listed
+/// program, or the interpreter and its arguments (FR-FNB-16).
+fn run_text(run: &RunSpec) -> String {
+    match run {
+        RunSpec::Program { program } => {
+            crate::console_format!("program {program}", "프로그램 {program}")
+        }
+        RunSpec::Interpreter { interpreter, args } => crate::console_format!(
+            "interpreter {} with {}",
+            "인터프리터 {}, 인자 {}",
+            interpreter.as_str(),
+            args.join(" ")
+        ),
+    }
 }
 
 fn enable_inner(
@@ -92,6 +133,7 @@ fn enable_inner(
     root: &StoreRoot,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
+    err: &mut dyn Write,
 ) -> Result<PackEnableCode, CliError> {
     let pack = read(&request.folder)?;
     let place = place(&pack, install)?;
@@ -124,7 +166,7 @@ fn enable_inner(
     {
         return Err(bad(
             &request.folder,
-            crate::presentation::label(
+            hbs_schema::human_text!(
                 "A declared interpreter requires one explicit absolute path. A pack without an interpreter declaration accepts no path",
                 "인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 선언이 없으면 경로를 받지 않음",
             ),
@@ -149,7 +191,7 @@ fn enable_inner(
     for run in &runs {
         line(
             out,
-            crate::console_format!("Execution declaration: {run:?}", "실행 선언: {run:?}"),
+            crate::console_format!("Execution declaration: {}", "실행 선언: {}", run_text(run)),
         )?;
     }
     if let Some(path) = &request.interpreter {
@@ -199,7 +241,7 @@ fn enable_inner(
     out.flush().map_err(|error| {
         bad(
             &request.folder,
-            crate::console_format!("Output: {error}", "출력: {error}"),
+            hbs_schema::human_text!("Output: {error}", "출력: {error}"),
         )
     })?;
     let mut confirmation = Vec::new();
@@ -209,10 +251,11 @@ fn enable_inner(
         .map_err(|error| {
             bad(
                 &request.folder,
-                crate::console_format!("Confirmation input: {error}", "확인 입력: {error}"),
+                hbs_schema::human_text!("Confirmation input: {error}", "확인 입력: {error}"),
             )
         })?;
     if confirmation.len() > 4096 || confirmation.last() != Some(&b'\n') {
+        not_enabled(err, pack.manifest.id.as_str(), confirmation.len() <= 4096);
         return Ok(PackEnableCode::IdMismatch);
     }
     if confirmation.last() == Some(&b'\n') {
@@ -222,13 +265,14 @@ fn enable_inner(
         }
     }
     if confirmation != pack.manifest.id.as_str().as_bytes() {
+        not_enabled(err, pack.manifest.id.as_str(), false);
         return Ok(PackEnableCode::IdMismatch);
     }
     let current = read(&request.folder)?;
     if current.digest != pack.digest {
         return Err(bad(
             &request.folder,
-            crate::presentation::label(
+            hbs_schema::human_text!(
                 "Pack bytes changed during confirmation",
                 "확인하는 동안 팩 바이트가 바뀜",
             ),
@@ -287,7 +331,7 @@ fn list_inner(
     {
         return Err(bad(
             folder,
-            crate::presentation::label("No project file", "프로젝트 파일 없음"),
+            hbs_schema::human_text!("No project file", "프로젝트 파일 없음"),
         ));
     }
     let places = hbs_files::PackPlaces {
@@ -336,15 +380,36 @@ fn list_inner(
     }
     let registry = hbs_catalog::Registry::build(parts, hbs_schema::UnitTable::product());
     let mut failed = false;
+    // Each problem in the words `hbs check` gives it (FR-VER-6): its line, or the 7.3 lines
+    // of the diagnostics of its pack file.
+    let folder_of = |place: PackPlace, folder: &str| {
+        let root = match place {
+            PackPlace::Product => places.product.clone(),
+            PackPlace::User => places.user.clone(),
+            PackPlace::Project => places.project.clone(),
+        };
+        root.map_or_else(|| PathBuf::from(folder), |root| root.join(folder))
+    };
     for problem in registry.problems() {
         failed |= !matches!(problem, hbs_catalog::RegistryProblem::PlaceNotRead { .. });
-        line(
-            out,
-            crate::console_format!(
-                "hbs: registry problem: {problem:?}",
-                "hbs: 레지스트리 문제: {problem:?}"
-            ),
-        )?;
+        match crate::load_text::registry_problem(problem, &folder_of) {
+            crate::load_text::ProblemLines::Line(text) => line(out, text)?,
+            crate::load_text::ProblemLines::Diagnostics {
+                path,
+                text,
+                diagnostics,
+            } => {
+                let Ok(document) = hbs_text::TextDocument::parse(text.as_bytes()) else {
+                    continue;
+                };
+                for diagnostic in diagnostics {
+                    line(
+                        out,
+                        crate::diagnostic::line(&path, &document, diagnostic, &[]),
+                    )?;
+                }
+            }
+        }
     }
     Ok(if failed {
         PackListCode::Errored
@@ -369,8 +434,15 @@ pub(crate) fn apply_trust(
         if part.place == PackPlace::Product {
             continue;
         }
-        let version = hbs_bench::Version::parse(&manifest.version)
-            .ok_or_else(|| bad(root.as_path(), "적재된 팩 판의 꼴이 올바르지 않음"))?;
+        let version = hbs_bench::Version::parse(&manifest.version).ok_or_else(|| {
+            bad(
+                root.as_path(),
+                hbs_schema::human_text!(
+                    "the version of a loaded pack is not well formed",
+                    "적재된 팩 판의 꼴이 올바르지 않음"
+                ),
+            )
+        })?;
         let candidate = PackCandidate {
             pack: manifest.id.clone(),
             version,
@@ -381,7 +453,12 @@ pub(crate) fn apply_trust(
             pack_states_in_project(&trust, &[candidate], project_place).map_err(machine)?;
         part.state = states
             .first()
-            .ok_or_else(|| bad(root.as_path(), "팩 신뢰 상태 없음"))?
+            .ok_or_else(|| {
+                bad(
+                    root.as_path(),
+                    hbs_schema::human_text!("no pack trust state", "팩 신뢰 상태 없음"),
+                )
+            })?
             .state;
     }
     Ok(())

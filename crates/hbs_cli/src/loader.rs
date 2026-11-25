@@ -17,15 +17,15 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::reading::{read_import, read_input_limited, read_profile_chain};
 use hbs_bench::{DutProfile, Image, Project, SimModel, decode_project, decode_sim_model};
 use hbs_catalog::{
     CommandId, CommandKind, CommandOrigin, Generation, PackPlace, Registry, RegistrySnapshot,
 };
 use hbs_files::{
     ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
-    TomlError, decode_profile_chain, find_project, image_segments, import_source,
-    load_registry_with_drivers, parse_toml, profile_beside, profile_name_of, project_pack_place,
-    read_import, read_input_limited, read_profile_chain, registry_content_digest, resolve_sibling,
+    TomlError, decode_profile_chain, find_project, image_segments, import_source, parse_toml,
+    profile_beside, profile_name_of, project_pack_place, registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
     DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, RootFile, SourceFile,
@@ -483,7 +483,7 @@ impl Loader<'_, '_> {
             mut parts,
             drivers,
             programs,
-        } = load_registry_with_drivers(
+        } = hbs_files::load_registry_with_drivers_in(
             &PackPlaces {
                 product: given(PackPlace::Product),
                 user: given(PackPlace::User),
@@ -491,6 +491,7 @@ impl Loader<'_, '_> {
             },
             project.map(|(_, project)| project),
             &[],
+            crate::presentation::language(),
         );
         if let Some(root) = root {
             crate::packs::apply_trust(&mut parts, root, given(PackPlace::Project).as_deref())?;
@@ -798,7 +799,13 @@ pub(crate) fn load_at(
         packs,
         groups,
         drivers,
-    } = loader.registry(install, project.as_ref(), root)?;
+    } = loader.registry(
+        install,
+        project.as_ref(),
+        // A simulation run reads this PC's trust record too (FR-FNB-4), so that its packs are
+        // named in the state they are used in; `root` itself says a bench run.
+        root.or(install.machine_root()),
+    )?;
     let registry = Arc::clone(&snapshot.registry);
     let units = registry.units();
 
@@ -875,9 +882,17 @@ pub(crate) fn load_at(
         })
         .collect::<Result<_, _>>()
         .map_err(|error| {
-            let detail = format!("{error:?}");
+            let hbs_plan::ReachError::OfferedTwice { id } = &error;
+            let detail = crate::console_format!(
+                "two pack files offer the command group {}",
+                "팩 파일 두 개가 명령 그룹 {}을 준다",
+                id.as_text()
+            );
             loader.stop(Stop::new(
-                format!("hbs: 팩 명령 도달: 쓸 수 없음({detail})"),
+                crate::console_format!(
+                    "hbs: pack command reach: Unavailable ({detail})",
+                    "hbs: 팩 명령 도달: 쓸 수 없음({detail})"
+                ),
                 CliError::GroupReach { detail },
             ))
         })?;

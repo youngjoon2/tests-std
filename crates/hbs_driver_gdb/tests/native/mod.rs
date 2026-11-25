@@ -309,7 +309,19 @@ fn refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_
             p.write(format!("{}\n", item(RPC, "cancel")).as_bytes());
         }
         if fault == "remote_error" {
-            reply(&mut p, 20, "rejected");
+            // FR-FNB-17: the stub answered `E01`: its bytes are logged first, then the call's
+            // outcome is the device's refusal, not an error that it was refused before it
+            // reached the device.
+            let log = String::from_utf8(p.read_line()).unwrap();
+            assert!(
+                log.contains("RSP refusal of read8: received_hex=453031"),
+                "{log}"
+            );
+            reply(
+                &mut p,
+                20,
+                &item(RPC, "invoke_done").replace("done", "rejected"),
+            );
             invoke(&mut p, 21, "go", "{}");
             reply(&mut p, 21, item(RPC, "invoke_done"));
         } else {

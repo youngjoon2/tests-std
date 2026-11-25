@@ -210,7 +210,12 @@ impl MachineLocks {
                 Err(original) => {
                     return match owned.release() {
                         Ok(()) => Err(original),
-                        Err(cleanup) => Err(error(format!("{original:?}; 잠금 정리: {cleanup:?}"))),
+                        Err(cleanup) => Err(error(hbs_schema::human_text!(
+                            |lang| "{}; lock cleanup: {}",
+                            "{}; 잠금 정리: {}",
+                            crate::text::bench_error_in(lang, &original),
+                            crate::text::bench_error_in(lang, &cleanup)
+                        ))),
                     };
                 }
             }
@@ -227,7 +232,14 @@ impl MachineLocks {
         if failures.is_empty() {
             Ok(())
         } else {
-            Err(error(format!("잠금 해제: {failures:?}")))
+            let failures: Vec<CliError> = failures.into_iter().map(lock_error).collect();
+            Err(error(hbs_schema::language::LocalizedText::render(|lang| {
+                let each: Vec<String> = failures
+                    .iter()
+                    .map(|failure| crate::text::bench_error_in(lang, failure))
+                    .collect();
+                hbs_schema::human_format!(lang, "unlock: {}", "잠금 해제: {}", each.join(" · "))
+            })))
         }
     }
 }
@@ -315,7 +327,11 @@ impl OrphanRecovery {
                 .any(|lock| life(lock.owner.engine) != Some(&m::ProcessLife::Gone))
             {
                 self.first_seen.retain(|(seen, _)| *seen != process);
-                "소유 엔진의 종료가 확인되지 않음".into()
+                crate::presentation::label(
+                    "the end of the owner engine is not confirmed",
+                    "소유 엔진의 종료가 확인되지 않음",
+                )
+                .into()
             } else {
                 let first = if let Some((_, at)) =
                     self.first_seen.iter().find(|(seen, _)| *seen == process)
@@ -337,26 +353,46 @@ impl OrphanRecovery {
                     .and_then(|bound| bound.checked_mul(1_000_000))
                     .and_then(|bound| first.0.checked_add(bound))
                 {
-                    None => "EOF 종료 기한을 알 수 없음; 종료하지 않음".into(),
+                    None => crate::presentation::label(
+                        "the EOF finish bound is unknown; not ended",
+                        "EOF 종료 기한을 알 수 없음; 종료하지 않음",
+                    )
+                    .into(),
                     Some(deadline) if now.0 < deadline => {
                         self.pending_until = Some(
                             self.pending_until
                                 .map_or(Nanos(deadline), |last| last.max(Nanos(deadline))),
                         );
-                        "EOF 안전 계획의 선언 기한이 지나지 않음".into()
+                        crate::presentation::label(
+                            "the declared bound of the EOF safety plan has not passed",
+                            "EOF 안전 계획의 선언 기한이 지나지 않음",
+                        )
+                        .into()
                     }
                     Some(_) => match processes.end(process) {
                         Ok(result) => {
                             self.first_seen.retain(|(seen, _)| *seen != process);
                             match result {
-                                hbs_rpc::Recorded::Ended => "고아 종료 확인".into(),
-                                hbs_rpc::Recorded::NotThatProcess => {
-                                    "다른 생성 시각의 프로세스 · 종료하지 않음".into()
+                                hbs_rpc::Recorded::Ended => crate::presentation::label(
+                                    "orphan end confirmed",
+                                    "고아 종료 확인",
+                                )
+                                .into(),
+                                hbs_rpc::Recorded::NotThatProcess => crate::presentation::label(
+                                    "a process of another creation stamp · not ended",
+                                    "다른 생성 시각의 프로세스 · 종료하지 않음",
+                                )
+                                .into(),
+                                hbs_rpc::Recorded::Gone => {
+                                    crate::presentation::label("already ended", "이미 종료됨")
+                                        .into()
                                 }
-                                hbs_rpc::Recorded::Gone => "이미 종료됨".into(),
                             }
                         }
-                        Err(reason) => format!("고아 종료 실패: {reason}"),
+                        Err(reason) => crate::console_format!(
+                            "ending the orphan failed: {reason}",
+                            "고아 종료 실패: {reason}"
+                        ),
                     },
                 }
             };

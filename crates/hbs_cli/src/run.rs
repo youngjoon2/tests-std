@@ -126,7 +126,13 @@ pub fn run_bench_console(
     )
     .and_then(RunOutcome::exit);
     bridge.complete();
-    guard.close()?;
+    // A removal failure is said and does not replace the run's folded code (FR-FNB-12).
+    if let Err(error) = guard.close() {
+        say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), &error),
+        );
+    }
     result
 }
 
@@ -217,7 +223,11 @@ fn run_target(
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
             option: "--bench",
-            detail: "벤치 파일과 PC 저장소가 필요한 실행".into(),
+            detail: crate::presentation::label(
+                "a bench run needs a bench file and the PC store",
+                "벤치 파일과 PC 저장소가 필요한 실행",
+            )
+            .into(),
         });
     }
     // Engine mode compares the complete chain below, after one read of each file. A leaf-only
@@ -246,6 +256,19 @@ fn run_target(
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
+    if !equipment.has_bench() {
+        run_folder_fits(&parent).inspect_err(|error| {
+            if let CliError::RunOption { option, detail } = error {
+                say(
+                    err,
+                    &crate::console_format!(
+                        "hbs: {option}: Unavailable ({detail})",
+                        "hbs: {option}: 쓸 수 없음({detail})"
+                    ),
+                );
+            }
+        })?;
+    }
     apply_images(request, &mut inputs).inspect_err(|error| {
         if let CliError::RunOption { option, detail } = error {
             say(
@@ -428,19 +451,31 @@ fn run_target(
                     selection: &request.selection,
                 },
             );
+            // The record keeps the cause in English, the language of its values; the console line
+            // names it in the console language (FR-VER-5).
+            let mut shown = Vec::new();
             for refusal in &mut checked.refusals {
                 if refusal.kind == PreflightKind::CodeHostUnavailable
                     && let Some((_, detail)) =
                         failures.iter().find(|(id, _)| *id == refusal.subject)
                 {
-                    refusal.subject = format!("{}: {}", refusal.subject, detail);
+                    let recorded = format!("{}: {}", refusal.subject, detail.english);
+                    shown.push((
+                        recorded.clone(),
+                        format!(
+                            "{}: {}",
+                            refusal.subject,
+                            detail.text(crate::presentation::language())
+                        ),
+                    ));
+                    refusal.subject = recorded;
                 }
             }
             if request.require == Some(crate::RunRequirement::Verified) {
                 checked.refusals.push(Refusal {
                     kind: PreflightKind::VerificationUnavailable,
                     source: None,
-                    subject: "--require verified: 3단계에는 실장비 검증 증거가 없음".into(),
+                    subject: "--require verified".into(),
                 });
             }
             if !equipment.has_bench() || !checked.refusals.is_empty() {
@@ -461,7 +496,15 @@ fn run_target(
                 .map_err(|error| host.store_failed(error))?;
                 host.tail()?;
                 for refusal in &checked.refusals {
-                    say(host.err, &refusal_line(&inputs.images, refusal));
+                    match shown
+                        .iter()
+                        .find(|(recorded, _)| *recorded == refusal.subject)
+                    {
+                        Some((_, subject)) => {
+                            say(host.err, &load_text::refusal(refusal.kind, subject, None))
+                        }
+                        None => say(host.err, &refusal_line(&inputs.images, refusal)),
+                    }
                 }
             } else if runnable.plan().tests().is_empty() && !equipment.has_bench() {
                 // 9: nothing to run.
@@ -481,9 +524,12 @@ fn run_target(
                     std::mem::take(&mut inputs.images),
                 )?;
                 if let Destination::Session(_, _) = equipment {
-                    let header = header
-                        .take()
-                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                    let header = header.take().ok_or_else(|| {
+                        crate::bench::error(hbs_schema::human_text!(
+                            "Bench run has no header",
+                            "벤치 실행 머리 없음"
+                        ))
+                    })?;
                     return Ok(RunOutcome::Prepared(Box::new(PreparedSessionRun {
                         store: host.store,
                         prepared: crate::bench::BenchPlan {
@@ -496,9 +542,12 @@ fn run_target(
                 } else if let (Destination::Cli(request, root), Some((_, bench))) =
                     (equipment, bench)
                 {
-                    let base = header
-                        .take()
-                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                    let base = header.take().ok_or_else(|| {
+                        crate::bench::error(hbs_schema::human_text!(
+                            "Bench run has no header",
+                            "벤치 실행 머리 없음"
+                        ))
+                    })?;
                     crate::bench::execute(
                         &mut host,
                         root,
@@ -545,6 +594,31 @@ fn write_header(host: &mut Host<'_, '_>, header: &mut Option<Header>) -> Result<
     Ok(())
 }
 
+/// The longest folder, in UTF-16 units, that Windows starts a process in: `MAX_PATH` less the
+/// terminator and the backslash the system adds (FR-VER-3). The simulator starts in the run
+/// folder (6.4), so a longer one would only fail at the launch, after the folder was made.
+const RUN_FOLDER_UNITS_MAX: usize = 258;
+
+/// The form of a run folder's name `<started_utc>-<run>` (`hbs_run_store.md` 3): 16 + 1 + 8.
+const RUN_FOLDER_NAME_UNITS: usize = 25;
+
+/// A simulation run whose run folder under `parent` would be longer than the simulator can
+/// start in is refused before the folder is made, with the length and the limit (FR-VER-3).
+fn run_folder_fits(parent: &std::path::Path) -> Result<(), CliError> {
+    use std::os::windows::ffi::OsStrExt;
+    let units = parent.as_os_str().encode_wide().count() + 1 + RUN_FOLDER_NAME_UNITS;
+    if units <= RUN_FOLDER_UNITS_MAX {
+        return Ok(());
+    }
+    Err(CliError::RunOption {
+        option: "--out",
+        detail: crate::console_format!(
+            "the run folder would be {units} characters long; the simulator cannot start in a folder longer than {RUN_FOLDER_UNITS_MAX}",
+            "실행 폴더가 {units}자가 된다. 시뮬레이터는 {RUN_FOLDER_UNITS_MAX}자보다 긴 폴더에서 시작하지 못한다"
+        ),
+    })
+}
+
 fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {
     for (index, image) in request.images.iter().enumerate() {
         if request.images[..index]
@@ -553,7 +627,11 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
         {
             return Err(CliError::RunOption {
                 option: "--image",
-                detail: format!("두 번 쓴 이미지: {}", image.name.as_str()),
+                detail: crate::console_format!(
+                    "image specified twice: {}",
+                    "두 번 쓴 이미지: {}",
+                    image.name.as_str()
+                ),
             });
         }
         let declaration = inputs
@@ -563,7 +641,11 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
             .find(|declared| declared.name == image.name)
             .ok_or_else(|| CliError::RunOption {
                 option: "--image",
-                detail: format!("프로필에 없는 이미지: {}", image.name.as_str()),
+                detail: crate::console_format!(
+                    "the profile declares no image {}",
+                    "프로필에 없는 이미지: {}",
+                    image.name.as_str()
+                ),
             })?;
         let fact = inputs
             .images
@@ -571,7 +653,11 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
             .find(|fact| fact.name == image.name)
             .ok_or_else(|| CliError::RunOption {
                 option: "--image",
-                detail: format!("이미지 읽기 상태 없음: {}", image.name.as_str()),
+                detail: crate::console_format!(
+                    "no read state of image {}",
+                    "이미지 읽기 상태 없음: {}",
+                    image.name.as_str()
+                ),
             })?;
         fact.state = loader::image_at(&image.path, declaration);
     }
@@ -584,12 +670,17 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     };
     if request.tests.iter().any(|test| test.expected.is_none()) {
         return Err(CliError::ExpectedChain {
-            detail: "제어 실행의 테스트 파일에 다이제스트가 없다".to_owned(),
+            detail: crate::presentation::label(
+                "a test file of a controlled run has no digest",
+                "제어 실행의 테스트 파일에 다이제스트가 없다",
+            )
+            .to_owned(),
         });
     }
     if expected.profile_chain.len() != inputs.dut.len() {
         return Err(CliError::ExpectedChain {
-            detail: format!(
+            detail: crate::console_format!(
+                "expected {} files, read {}",
                 "기대 {}개, 읽은 {}개",
                 expected.profile_chain.len(),
                 inputs.dut.len()
@@ -599,7 +690,8 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     for (expected, actual) in expected.profile_chain.iter().zip(&inputs.dut) {
         if expected.path != actual.path {
             return Err(CliError::ExpectedChain {
-                detail: format!(
+                detail: crate::console_format!(
+                    "expected {}, read {}",
                     "기대 {}, 읽은 {}",
                     expected.path.display(),
                     actual.path.display()
@@ -791,6 +883,13 @@ fn preflight_refusal(
 /// same name: the fact belongs to the image, F6). The place of a refusal that names a line is
 /// in the record's `refused` line, not on this line.
 fn refusal_line(images: &[ImageFact], refusal: &Refusal) -> String {
+    if refusal.kind == PreflightKind::VerificationUnavailable {
+        return load_text::refusal(
+            refusal.kind,
+            &refusal.subject,
+            Some(text::verification_unavailable()),
+        );
+    }
     let detail = if refusal.kind == PreflightKind::ImageUnreadable && refusal.source.is_none() {
         images.iter().find_map(|fact| match &fact.state {
             ImageState::Unreadable { detail } if fact.name.as_str() == refusal.subject => {

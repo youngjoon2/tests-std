@@ -110,9 +110,10 @@ impl Run<'_> {
             }
         }
         if self.kind.safe.is_empty() {
-            self.note(
-                "type declares no safe action; explicit empty contribution to the device plan",
-            );
+            self.note(crate::text::language().label(
+                "the type declares no safe action; an explicit empty part of the device plan",
+                "타입이 안전 동작을 선언하지 않는다. 장비 계획에 빈 몫을 명시한다",
+            ));
         }
         self.store_plan(revision, plan)
     }
@@ -337,7 +338,10 @@ impl Run<'_> {
             .cloned()
             .collect::<Vec<_>>();
         if readings.is_empty() {
-            self.note("형식만 본다: no provided level reading can confirm the declared safe verbs; byte/order proof retained");
+            self.note(crate::text::language().label(
+                "Form only: no provided level reading can confirm the declared safe verbs; the proof of bytes and order stays",
+                "형식만 본다: 선언한 안전 동작을 확인할 제공 읽기가 없다. 바이트와 차례의 증명은 남는다",
+            ));
         }
         for channel in 0..self.channels.len() {
             for reading in &readings {
@@ -349,8 +353,10 @@ impl Run<'_> {
                 let args = self.parameters(&reading.params, &[])?;
                 let twin = self.twin_invoke(&reading.name, &args, channel)?;
                 if observe::error(&twin) == Ok(device::ErrorKind::Unsupported) {
-                    self.note(format!(
-                        "형식만 본다: EOF state reading {} has no independent twin value",
+                    self.note(hbs_schema::human_format!(
+                        crate::text::language(),
+                        "Form only: EOF state reading {} has no independent twin value",
+                        "형식만 본다: EOF 상태 읽기 {}에는 독립 쌍둥이 값이 없다",
                         reading.name.as_str()
                     ));
                     continue;
@@ -416,7 +422,12 @@ impl Run<'_> {
                         frame::hex(&actual)
                     ));
                 }
-                self.note(format!("EOF {}: independent twin value agrees with byte-peer state; no post-EOF device reply claimed", reading.name.as_str()));
+                self.note(hbs_schema::human_format!(
+                    crate::text::language(),
+                    "EOF {}: the independent twin value agrees with the state of the byte peer; no device reply after EOF is claimed",
+                    "EOF {}: 독립 쌍둥이 값이 바이트 상대의 상태와 같다. EOF 뒤의 장비 답은 주장하지 않는다",
+                    reading.name.as_str()
+                ));
             }
         }
         Ok(())

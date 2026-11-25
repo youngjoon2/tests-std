@@ -28,10 +28,7 @@ impl Drive<'_, '_, '_> {
                 }
             }
             if let Some(active) = live.manual.take() {
-                let (kind, detail) = crate::bench::service::control_error(error);
-                live.env
-                    .mail
-                    .reply(active.id, Response::Error(kind, detail));
+                live.env.mail.reply(active.id, Response::refusal(error));
             }
         } else {
             live.finish_manual(true)?;
@@ -47,9 +44,13 @@ impl Drive<'_, '_, '_> {
         live.finish_run(self.record_error.take())?;
         let result = crate::bench::observation::final_state(&live.report);
         live.report.state = Known::Known(result);
-        let connected_after = !live.shutdown
-            && !(live.closing && result == c::BenchPhase::SafeConfirmed)
-            && failure.is_none();
+        // [Close connection] ends at the best state the channels can reach (judgment D-10):
+        // confirmed, or commanded where the device cannot confirm. The state stays as found.
+        let reached = matches!(
+            result,
+            c::BenchPhase::SafeConfirmed | c::BenchPhase::SafeCommanded
+        );
+        let connected_after = !live.shutdown && !(live.closing && reached) && failure.is_none();
         if !connected_after {
             if let Some(detail) = failure {
                 live.report.detail = Some(detail);
@@ -108,7 +109,7 @@ impl Drive<'_, '_, '_> {
         if command.session().is_none() {
             live.env.mail.reply(
                 id,
-                Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
+                Response::Error(c::ErrorKind::Busy, Some("bench_connected".into()), None),
             );
             return Ok(());
         }
@@ -130,7 +131,7 @@ impl Drive<'_, '_, '_> {
                 if live.urgent.is_some() {
                     live.env.mail.reply(
                         id,
-                        Response::Error(c::ErrorKind::Busy, Some("safety_pending".into())),
+                        Response::Error(c::ErrorKind::Busy, Some("safety_pending".into()), None),
                     );
                     return Ok(());
                 }
@@ -169,7 +170,7 @@ impl Drive<'_, '_, '_> {
             _ => {
                 live.env.mail.reply(
                     id,
-                    Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
+                    Response::Error(c::ErrorKind::Busy, Some("bench_connected".into()), None),
                 );
                 Ok(())
             }
@@ -250,8 +251,7 @@ impl Drive<'_, '_, '_> {
             return Ok(());
         }
         if let Ok(Verified::ManualRecordFailed(error)) = outcome {
-            let (kind, detail) = crate::bench::service::control_error(&error);
-            live.env.mail.reply(id, Response::Error(kind, detail));
+            live.env.mail.reply(id, Response::refusal(&error));
             return self.storage_failed(error);
         }
         if let Ok(Verified::Manual(mut prepared)) = outcome {
