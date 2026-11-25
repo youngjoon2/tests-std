@@ -302,7 +302,16 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `hbstudio.toml`, `duts/base.dut.toml`, `duts/leaf.dut.toml` | UTF-8, LF | 프로젝트와 사슬 `leaf` → `base`. 층마다 `procedures`를 쓴다. `base`는 역할 `main`(`supply`) 하나를 둔다(시뮬레이터는 타입 하나 이상을 받는다) |
 | `duts/leaf.proc.hbt`, `duts/base.proc.hbt`, `duts/common.hbt` | UTF-8, LF | 잎의 `boot`(3 ms), 부모의 `boot`(1 ms, 잎의 것에 가려진다)와 `settle`(`pause`를 부르고 5 ms), 부모가 import한 `pause`(2 ms) |
 | `tests/layers.hbt` | UTF-8, LF | `call dut.boot`, `call dut.settle` |
-| `layers.run.jsonl` | 기록 판 3 | 고정 제품 자리(std 0.3.0, `product_unverified`)로 `leaf`를 도는 `hbs run --simulated`의 기록. 머리의 가릴 필드는 `*`. 머리의 `procedure` 입력 셋(잎, 부모, 부모가 import한 파일)과 실행 입력 다이제스트(그 셋을 `procedure` 줄로)를 손으로 해시했다 |
+| `layers.run.jsonl` | 기록 판 3 | 고정 제품 자리(std 0.3.0, `product_unverified`)로 `leaf`를 도는 `hbs run --simulated`의 기록. 머리의 가릴 필드는 `*`(FX-CLI5부터 입력마다의 `path_kind`도 가린 `*`로 있다). 머리의 `procedure` 입력 셋(잎, 부모, 부모가 import한 파일)과 실행 입력 다이제스트(그 셋을 `procedure` 줄로)를 손으로 해시했다 |
+
+### s7/paths (FX-CLI5, 기록 판 3)
+
+머리 입력의 경로 종류(`path_kind`, `hbs_record.md` 「기록 판 3: 입력 경로의 종류」)의 손 기준이다. 모두 손으로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `paths.run.jsonl` | 기록 판 3, LF | 1단계 `s1/runs/nothing.run.jsonl`(머리와 꼬리)을 판 3으로 다시 쓴 것: 테스트·프로필·모델의 경로는 프로젝트 뿌리에서(`tests/nothing.hbt` 등, `from_root`), 타입 파일은 문서용 절대 경로 `C:\EXAMPLE\packs\std\types\supply.type.toml`을 받은 그대로(`as_received`). 다이제스트는 그 1단계 기록의 것이다(파일은 `s1/project`의 것). `run`과 `started_utc`는 문서용 값이다. `hbs_wire`의 `tests/path_kinds/`가 줄마다 왕복하고 접는다 |
+| `path-kind.cases` | `hbs-input-path-kind 1` | 판 1 기준 기록의 가린 머리를 이 판이 쓴 가린 머리로 견줄 때(`hbs_cli`의 `support::reissued_header`) 입력마다 더하는 가린 멤버: 입력 배열의 여는 글, 닫는 글, 입력 하나의 끝(앞과 뒤) |
 
 ### s8/multi_profile (FX-GEN, 판정 99)
 

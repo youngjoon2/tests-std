@@ -71,6 +71,7 @@ pub fn header(
         registry,
         input_digest,
         inputs,
+        path_kinds: Vec::new(),
         roles,
         flags,
         packs: Vec::new(),

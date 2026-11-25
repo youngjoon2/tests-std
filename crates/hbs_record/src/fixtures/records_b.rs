@@ -245,6 +245,7 @@ fn example_header(
         registry: digest_example_registry(),
         input_digest,
         inputs,
+        path_kinds: Vec::new(),
         roles: roles
             .iter()
             .map(|(role_name, type_text)| role(role_name, type_text))
@@ -300,6 +301,7 @@ fn demo_header() -> EventBody {
             input(InputKind::Type, digest_demo_fan_type()),
             input(InputKind::Type, digest_std_supply()),
         ],
+        path_kinds: Vec::new(),
         roles: vec![role("main", "supply"), role("cooler", "demo.fan")],
         flags: Vec::new(),
         packs: vec![

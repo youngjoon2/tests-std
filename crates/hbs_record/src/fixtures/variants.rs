@@ -71,6 +71,7 @@ fn header() -> EventBody {
                 input: digest('5'),
             },
         ],
+        path_kinds: Vec::new(),
         roles: vec![RoleRef {
             verification: Vec::new(),
 

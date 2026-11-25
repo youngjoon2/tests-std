@@ -55,7 +55,6 @@ mod run;
 mod run_bridge;
 mod run_inputs;
 mod session;
-mod sim_commands;
 mod stage_three;
 mod text;
 mod utc;

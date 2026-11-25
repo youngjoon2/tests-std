@@ -1055,18 +1055,16 @@ CLI는 옛 import match와 층 복호/풀이 본문을 제거하고 두 함수�
 
 ```rust
 pub struct RunTestFiles<'a> { pub test: &'a InputFile, pub imports: &'a [InputFile] }
-pub struct RunInputFiles<'a, P = Option<&'a InputFile>> {     // FX-GEN2: P
+pub struct RunInputFiles<'a> {                                 // FX-CLI5: 형식 매개변수를 지움
     pub tests: &'a [RunTestFiles<'a>],
     pub dut: &'a [InputFile],
     pub sim: Option<&'a InputFile>,
-    pub procedure: P,                                           // FX-GEN2: ProcedureFiles
+    pub procedure: ProcedureFiles<'a>,                          // 모든 절차 파일(판단 D-22)
     pub listed: &'a [&'a [InputFile]],
     pub registry: &'a Digest,
 }
-pub trait ProcedureFiles { fn procedure_files(&self) -> &[InputFile]; }   // FX-GEN2
-impl ProcedureFiles for &[InputFile] { .. }                    // 모든 절차 파일(판단 D-22)
-impl ProcedureFiles for Option<&InputFile> { .. }              // 그 앞의 파일 하나
-pub fn collect_run_inputs<P: ProcedureFiles>(files: RunInputFiles<'_, P>) -> RunInputDigests;
+pub type ProcedureFiles<'a> = &'a [InputFile];                  // FX-CLI5: 트레잇에서 목록의 이름으로
+pub fn collect_run_inputs(files: RunInputFiles<'_>) -> RunInputDigests;
 impl RunInputDigests { pub fn as_inputs(&self) -> RunInputs<'_>; }
 ```
 
@@ -1074,7 +1072,7 @@ RunTestFiles/RunInputFiles는 빌리는 입력이고 Clone/Copy/Debug다. RunInp
 
 1. tests는 받은 테스트 차례, dut는 실행 프로필의 잎 먼저 차례다.
 2. imports는 tests 차례로 각 테스트의 닫힘 파일을 이어 붙인다. 각 목록은 뿌리 파일을 제외하고 닫힘의 차례다.
-3. sim은 있으면 그 파일의 digest, 없으면 None이다. procedure는 `ProcedureFiles`가 주는 파일마다의 digest를 그 차례로 모은다(FX-GEN2, 판단 D-22: 명령줄은 실행 프로필의 절차 파일 모두를 `&[InputFile]`로 준다. 파일 하나를 읽는 호출자, 곧 꾸러미 FX-GEN-W2 전의 작업공간은 그 앞의 꼴 `Option<&InputFile>`로 주고 그 답은 그 파일 하나의 목록과 같다. 공개 표면을 넓히기만 하려고 형식 매개변수로 두었다). 꾸러미 FX-GEN-W2부터 작업공간도 `&[InputFile]`(모든 절차 파일, `assemble`이 놓은 차례)을 준다(`hbs_workspace.md` 27.40.2의 3). `Option` 꼴은 남는다: `hbs_cli`의 시험(`tests/run_digests`)이 절차 파일 없는 입력을 `procedure: None`으로 짓는다. 그 꼴을 지우는 정리는 그 크레이트를 고치는 꾸러미의 일이다(FX-GEN-W2 보고의 요청). listed는 A8의 프로필 차례로 각 사슬의 잎 먼저 목록을 이어 붙인다.
+3. sim은 있으면 그 파일의 digest, 없으면 None이다. procedure는 실행 프로필의 절차 파일 모두(판단 D-22, `ProcedureFiles`)의 파일마다의 digest를 그 차례로 모은다. 명령줄과 작업공간(꾸러미 FX-GEN-W2부터, `assemble`이 놓은 차례, `hbs_workspace.md` 27.40.2의 3)이 같은 목록을 준다. 절차 파일이 없는 입력은 빈 목록이다. FX-GEN2가 공개 표면을 넓히기만 하려고 두었던 형식 매개변수와 파일 하나의 꼴(`Option<&InputFile>`, 그 트레잇 `ProcedureFiles`)은 FX-CLI5가 지웠다(FX-GEN-W2 요청 2의 판정): `hbs_cli`의 시험(`tests/run_digests`)과 이 크레이트의 시험(`tests/run_inputs`)이 `procedure: None` 대신 빈 목록을 준다. 이름 `ProcedureFiles`는 그 목록의 타입 이름으로 남는다(`lib.rs`의 다시 내보내기가 이 꾸러미의 범위 밖이다). listed는 A8의 프로필 차례로 각 사슬의 잎 먼저 목록을 이어 붙인다.
 4. registry는 제공한 레지스트리 내용 digest다. 타입 집합 digest로 바꾸지 않는다. 순서를 정렬하거나 같은 경로/바이트/digest를 중복 제거하지 않는다. 같은 파일이 서로 다른 목록 또는 두 테스트의 닫힘에 있으면 모두 남는다.
 5. 제공된 InputFile.digest를 쓴다. 바이트와 digest가 맞는지는 적재기의 계약이며 이 함수가 다시 읽거나 재해시한다고 가정하지 않는다. 입력 유효성/프로필/계획/실행 대상의 검사는 별도 단계다. 한도가 넘는 목록을 여기서 자르지 않는다. 빈 목록은 그대로이며 성공한 계획을 뜻하지 않는다.
 

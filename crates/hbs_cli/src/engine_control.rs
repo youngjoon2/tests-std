@@ -316,6 +316,12 @@ fn refusal(error: &CliError) -> c::RefusalData {
             path: Some(path.to_string_lossy().into_owned()),
             detail: detail.clone(),
         },
+        // The detail is the cause in English, the same whatever `--lang` chose; the words of
+        // the refusal say it in each language (FX-CLI5).
+        CliError::ExpectedChain { detail } => c::RefusalData::Load {
+            path: None,
+            detail: detail.english.clone(),
+        },
         _ => c::RefusalData::Load {
             path: None,
             detail: format!("{error:?}"),
@@ -325,11 +331,14 @@ fn refusal(error: &CliError) -> c::RefusalData {
 
 pub fn error_message_in(lang: hbs_schema::language::Language, error: &CliError) -> String {
     match error {
-        CliError::ExpectedChain { detail } => hbs_schema::human_format!(
-            lang,
-            "hbs: Profile chain: Unavailable ({detail})",
-            "hbs: 프로필 사슬: 쓸 수 없음({detail})"
-        ),
+        CliError::ExpectedChain { detail } => {
+            let detail = detail.text(lang);
+            hbs_schema::human_format!(
+                lang,
+                "hbs: Profile chain: Unavailable ({detail})",
+                "hbs: 프로필 사슬: 쓸 수 없음({detail})"
+            )
+        }
         CliError::InputDigest { expected, actual } => hbs_schema::human_format!(
             lang,
             "hbs: run input digest mismatch: expected {}, actual {}",
@@ -1451,5 +1460,47 @@ mod refusal_words_tests {
                 "{error:?}"
             );
         }
+    }
+
+    /// FX-CLI5 (FX-CLI3 request 4, FX-GEN2 request 2): a refusal of the profile chain says its
+    /// cause in each language of its words, the English one in English and the Korean one in
+    /// Korean, and its detail is the English cause whatever the console language. The slips:
+    /// the cause in the console's language inside the words of the other (the two-language
+    /// refusal of before), a detail that follows `--lang`, the error's `Debug` form as the detail.
+    #[test]
+    fn a_profile_chain_refusal_says_its_cause_in_the_language_of_each_word() {
+        let chain = CliError::ExpectedChain {
+            detail: text("expected 2 files, read 1", "기대 2개, 읽은 1개"),
+        };
+        let english = "hbs: Profile chain: Unavailable (expected 2 files, read 1)";
+        let korean = "hbs: 프로필 사슬: 쓸 수 없음(기대 2개, 읽은 1개)";
+        assert_eq!(
+            error_message_in(hbs_schema::language::Language::English, &chain),
+            english
+        );
+        assert_eq!(
+            error_message_in(hbs_schema::language::Language::Korean, &chain),
+            korean
+        );
+        let refused = not_started(
+            Known::Known(c::Target::Simulated),
+            &chain,
+            refusal_words(&chain).korean,
+        );
+        assert_eq!(
+            refused.reason,
+            c::RefusalData::Load {
+                path: None,
+                detail: "expected 2 files, read 1".into(),
+            }
+        );
+        assert_eq!(refused.message, korean);
+        assert_eq!(
+            refused.words,
+            Some(Box::new(c::ErrorReason {
+                english: english.into(),
+                korean: korean.into(),
+            }))
+        );
     }
 }

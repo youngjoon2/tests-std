@@ -417,6 +417,72 @@ fn the_type_files_are_the_files_of_the_pack_folders_the_registry_was_built_from(
     fs::remove_dir_all(ran_demo.root.parent().unwrap()).unwrap();
 }
 
+/// FX-CLI5 (FR judgment 96 on the FX-GEN2 request 1, acceptance 1): every input of the header
+/// says what its path is (`path_kind`, record version 3), read back through the codec from the
+/// record the run wrote. A run whose inputs are inside and outside the project root holds both
+/// kinds: in the example project the test files, the profile and its model are under the root
+/// and written from it, the std type files of the product place are outside it and written as
+/// received; in the demo project the type file of the project place is under the root and from
+/// it, the product's std one as received. A stage-1 run has no project: every path is as
+/// received, also those that read as written from a root. Catches: a kind left off an input,
+/// a path from the root called received or the other way round, the kinds out of step with the
+/// inputs, and a run without a project given a root.
+#[test]
+fn every_input_says_whether_its_path_is_from_the_root_or_as_received() {
+    use hbs_record::PathKind::{AsReceived, FromRoot};
+    let kinds = |ran: &Ran| -> Vec<(InputKind, Option<hbs_record::PathKind>)> {
+        assert_eq!(ran.header.path_kinds.len(), ran.header.inputs.len());
+        ran.header
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(index, input)| (input.kind, ran.header.path_kind(index)))
+            .collect()
+    };
+    let find = |id: &str| {
+        REFERENCES
+            .iter()
+            .find(|reference| reference.id == id)
+            .unwrap()
+    };
+
+    let pair = ran(find("pair"));
+    let from_root = Some(FromRoot);
+    let received = Some(AsReceived);
+    assert_eq!(
+        kinds(&pair),
+        [
+            (InputKind::Test, from_root),
+            (InputKind::Test, from_root),
+            (InputKind::Dut, from_root),
+            (InputKind::Sim, from_root),
+            (InputKind::Type, received),
+            (InputKind::Type, received),
+            (InputKind::Type, received),
+            (InputKind::Type, received),
+            (InputKind::Type, received),
+        ]
+    );
+    fs::remove_dir_all(pair.root.parent().unwrap()).unwrap();
+
+    let demo = ran(find("demo_fan"));
+    let types: Vec<_> = kinds(&demo)
+        .into_iter()
+        .filter(|(kind, _)| *kind == InputKind::Type)
+        .collect();
+    assert_eq!(
+        types,
+        [(InputKind::Type, from_root), (InputKind::Type, received)]
+    );
+    fs::remove_dir_all(demo.root.parent().unwrap()).unwrap();
+
+    let stage_one = ran(find("a_pass"));
+    let all = kinds(&stage_one);
+    assert!(!all.is_empty());
+    assert!(all.iter().all(|(_, kind)| *kind == received), "{all:?}");
+    fs::remove_dir_all(stage_one.root.parent().unwrap()).unwrap();
+}
+
 /// A pack the registry did not select (a project pack whose `[pack]` pin it does not fit) was
 /// not used: it is in no entry of the header's `packs` and not in the registry content digest
 /// (`hbs_cli.md` 20.8, 20.15 item 13), so the header of `s2_flash` stays its reference's byte

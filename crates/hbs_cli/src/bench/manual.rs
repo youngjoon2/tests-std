@@ -9,7 +9,8 @@ use super::{
 use crate::CliError;
 use hbs_record::{
     ArmingHeader, BenchHeader, BenchRefusalKind, DutRef, EventBody, Header, InputKind, InputRef,
-    LineOutcome, ManualEvent, ManualMember, ManualOutcome, PackUnit, RoleRef, RunFlag, Tool,
+    LineOutcome, ManualEvent, ManualMember, ManualOutcome, PackUnit, PathKind, RoleRef, RunFlag,
+    Tool,
 };
 use hbs_rpc::Id;
 use hbs_run_store::RunStore;
@@ -405,6 +406,9 @@ impl Idle {
             sim_model: None,
             registry: content.clone(),
             input_digest,
+            // The paths of a manual record are the texts the bench selection was given: every
+            // input says so (record version 3, FX-CLI5).
+            path_kinds: vec![Some(PathKind::AsReceived); inputs.len()],
             inputs,
             roles: Vec::new(),
             flags: crate::run_inputs::pack_flags(registry),

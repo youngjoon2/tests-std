@@ -131,6 +131,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
                 masked_input(InputKind::Type, digest_demo_fan_type()),
                 masked_input(InputKind::Type, digest_std_supply()),
             ],
+            path_kinds: Vec::new(),
             roles: vec![RoleRef {
                 verification: Vec::new(),
 
@@ -335,6 +336,7 @@ fn variant_header(
         registry: digest('3'),
         input_digest: digest('4'),
         inputs,
+        path_kinds: Vec::new(),
         roles: vec![RoleRef {
             verification: Vec::new(),
 

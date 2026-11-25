@@ -352,8 +352,16 @@ fn exercise(
                         if successful == loss || (loss && v.invokes != 1) {
                             return Err(format!("unexpected command result for vector: {raw}"));
                         }
-                        values::finished(&v.launch, done, reg, &v.evidence, v.now)
-                            .map_err(|e| format!("{e}: {raw}"))?;
+                        // The vector's clock is virtual, as its stimuli's are.
+                        values::finished_on(
+                            &v.launch,
+                            done,
+                            reg,
+                            &v.evidence,
+                            v.now,
+                            ClockName::Virtual,
+                        )
+                        .map_err(|e| format!("{e}: {raw}"))?;
                     }
                     Err(e) => return Err(format!("command completion: {e:?}")),
                 }

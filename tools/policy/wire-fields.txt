@@ -69,6 +69,10 @@ not_run
 # end that has no line of its own. Its members (`reason`, `step`, `at`, `clock`) are generic names
 # of wire-keys.txt; the reason spellings are values of hbs_record's `NotRunReason` table.
 run_end
+# Record version 3 (FX-CLI5, FR judgment 96 on the FX-GEN2 request 1): the header input member that
+# says what its path is. Its spellings `from_root` and `as_received` are values of hbs_record's
+# `PathKind` table.
+path_kind
 # Stage 4 bundle C additions (hbs_wire.md 29-31, S3-C decisions 77): bench control and candidate inquiry.
 bench.discover
 bench.preflight

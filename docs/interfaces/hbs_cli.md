@@ -415,6 +415,16 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 **시험.** `src/output.rs`의 `a_stopped_run_shows_its_profile_its_cut_and_unrun_tests_its_stops_and_node_errors`, `src/run.rs`의 `stop`(명령줄의 Stop을 재생 상대에 넣어 첫 정지와 두 번째 정지의 결과 줄, 종료 코드, 내보내기를 손 기준 `fixtures/s7/stop/first-stop.*`, `second-stop.*`과 견준다), `tests/fx_stop/`(엔진 모드: 재생 상대의 두 번째 `run.stop`, 실제 시뮬레이터의 디버그 Stop과 그 내보내기 `fixtures/s7/stop/debug-stop.*`).
 
+#### 7.5.1 FR 수정 FX-CLI5: 기록 머리 경로의 종류 (판정 96의 FX-GEN2 요청 1, FX-MRG2 요청 1)
+
+위 「기록 머리의 경로」의 두 꼴은 글만으로 가려지지 않는다(뿌리 밖에서 받은 `other/x.hbt`는 뿌리에서 쓴 경로와 꼴이 같다). 그래서 기록을 쓰는 쪽이 입력마다 그 경로가 무엇인지 적는다: 기록 판 3 머리 `inputs`의 선택 멤버 `path_kind`(`from_root` / `as_received`, `hbs_record.md` 「기록 판 3: 입력 경로의 종류」, `hbs_wire.md` 8.4절).
+
+- **`hbs run`과 엔진 모드의 실행.** 모든 입력에 싣는다. `run_inputs::header_path`가 경로의 글과 함께 그 종류를 정한다: 뿌리 아래의 보통 이름이면 `from_root`, 그 밖(뿌리 밖, 프로젝트 없음, 절대화할 수 없음, 뿌리 아래가 보통 이름이 아님)은 받은 글 그대로이고 `as_received`다.
+- **수동 기록**(`bench/manual.rs`). 입력의 경로는 벤치 선택이 받은 글 그대로라 모두 `as_received`다.
+- 기준과 견줄 때 그 멤버는 경로와 함께 가린다(`MASKED_HEADER_FIELDS`). 판 1 기준에 견주는 시험은 `support::reissued_header`가 입력마다 가린 멤버를 더한다(`fixtures/s7/paths/path-kind.cases`, 손으로 씀).
+- 읽는 쪽(결과 화면이 기록과 문서를 대는 일)은 FX-UI3의 몫이다. `hbs_runs`는 바꾸지 않았다(`Header`에 필드를 더했고 `hbs_runs`는 머리를 구조체 식으로 짓지 않는다).
+- 시험: `src/run_inputs.rs`의 `a_header_path_is_from_the_project_root_or_as_received`, `tests/headers/`의 `every_input_says_whether_its_path_is_from_the_root_or_as_received`(예제 프로젝트의 테스트·프로필·모델은 `from_root`, 제품 자리의 타입 파일은 `as_received`; 데모 프로젝트의 프로젝트 자리 타입 파일은 `from_root`; 프로젝트 없는 1단계 실행은 모두 `as_received`), 그리고 머리를 기준과 견주는 시험 모두(입력마다 멤버가 있다).
+
 ### 7.6 FR 수정 FX-ENG4 (판정 96의 FX-ENG2 요청 1·6, FX-STOP 요청 2)
 
 **돌지 않은 테스트의 끝(7.1의 2b행).** 실행의 끝이 남긴 선택 테스트는 그 끝의 낱말로 보인다(`hbs_record::NotRunReason`, `hbs_record.md` 기록 판 2 절의 FX-ENG4 하위 절). 낱말은 이유 라벨이고 상태 낱말이 아니다(판정 낱말은 ux 3절의 `미평가`/`Not evaluated`).
@@ -1207,10 +1217,11 @@ S3-CX d의 A12는 공통 `collect_run_inputs`로 아래 차례대로 다이제�
 
 **사전 점검의 거절(`hbs run`, 20.7절의 8. 꾸러미 S2-C 결정 40절의 3, 그 꼴은 결정 51절의 C5)**
 
-거절마다 한 줄이다. 8절의 규칙대로 `hbs: `로 시작하고, 단계 라벨 `사전 점검`(`ux.md` 3절)을 대괄호로 묶은 한 토막, 그다음 종류의 철자(`PreflightKind::as_str`, `hbs_plan.md` 6.3절)와 `subject`다. 7.3절의 심각도 자리를 쓰지 않는다: 진단 줄이 아니고, 7.3절의 줄을 첫 빈칸에서 가르는 도구가 단계 라벨을 심각도로 읽지 않는다. 프로필의 이미지에 대한 `image-unreadable`(줄을 가리키지 않고 `subject`가 그 이미지 이름인 거절)만, 그 이미지의 사실이 `Unreadable`이면 그 `detail`(아래 "이미지의 사실")을 줄 끝에 괄호 하나로 붙인다. 다른 거절은 `subject`가 이미지 이름과 같아도 붙이지 않는다(역할 이름과 이미지 이름은 프로필에서 다른 표다, 결정 51절의 F6).
+거절마다 한 줄이다. 8절의 규칙대로 `hbs: `로 시작하고, 단계 라벨 `사전 점검`(`ux.md` 3절)을 대괄호로 묶은 한 토막, 그다음 종류(`PreflightKind::as_str`의 철자, `hbs_plan.md` 6.3절)와 `subject`다. 종류는 `ux.md` 3절의 고정 어휘에 그 뜻의 낱말이 있으면 `<낱말> · <철자>`이고, 없으면 철자만이다(FX-CLI5, 판정 96의 FX-END 요청 1, FX-DOC1 6e). 아래 「사전 점검 거절의 고정 어휘」. 7.3절의 심각도 자리를 쓰지 않는다: 진단 줄이 아니고, 7.3절의 줄을 첫 빈칸에서 가르는 도구가 단계 라벨을 심각도로 읽지 않는다. 프로필의 이미지에 대한 `image-unreadable`(줄을 가리키지 않고 `subject`가 그 이미지 이름인 거절)만, 그 이미지의 사실이 `Unreadable`이면 그 `detail`(아래 "이미지의 사실")을 줄 끝에 괄호 하나로 붙인다. 다른 거절은 `subject`가 이미지 이름과 같아도 붙이지 않는다(역할 이름과 이미지 이름은 프로필에서 다른 표다, 결정 51절의 F6).
 
 ```
 hbs: [사전 점검] <종류의 철자>: <subject>
+hbs: [사전 점검] <고정 어휘> · <종류의 철자>: <subject>
 hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 ```
 
@@ -1218,6 +1229,18 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 - 이 판이 모르는 종류(`PreflightKind`는 `#[non_exhaustive]`)도 그 철자로 쓴다.
 - 거절이 가리키는 줄(`Refusal::source`)의 자리는 기록의 `refused` 줄이 지닌다(20.7절의 8). 이 줄에는 자리가 없다. 결정 51절 앞의 판(S2-N16b 행 r1)은 7.3절의 꼴(`<경로>:<줄>:<칸> 사전 점검[<종류>] <글>: <subject>`)에 종류마다의 한국어 글을 썼다.
 - 사전 점검이 거절한 실행에는 8.5절의 거부 줄(`진단 <n>개`)을 쓰지 않는다: 그 줄은 `refused` 줄의 진단을 세고, 사전 점검이 거절한 줄의 `diagnostics`는 비어 있다(20.19절의 8).
+
+**사전 점검 거절의 고정 어휘 (FX-CLI5, 판정 96의 FX-END 요청 1, FX-DOC1 6e)**
+
+결과 화면의 거부 행(`hbs_runs::preflight_refusal_text_in`, FX-UI2e)과 같은 사실의 표다. `hbs_cli`는 `hbs_runs`에 의존하지 않으므로 표는 명령줄 쪽에 따로 있고(`load_text::PREFLIGHT_WORDS`), 두 표가 같다는 것을 시험이 본다. 낱말은 콘솔 언어다. 화면이 대응 없는 철자에 쓰는 `이 버전이 모르는 값 <철자>`는 명령줄에 쓰지 않는다: 그 철자는 이 판이 아는 종류이고 ux 3절에 낱말이 없을 뿐이다. 명령줄은 지금처럼 철자만 쓴다.
+
+| 철자 | English | 한국어 |
+|---|---|---|
+| `cannot-simulate` | `Cannot simulate · cannot-simulate` | `시뮬레이션할 수 없음 · cannot-simulate` |
+| `dut-model-missing` | `No DUT model · dut-model-missing` | `DUT 모델 없음 · dut-model-missing` |
+| `driver-not-enabled` | `Not permitted · driver-not-enabled` | `허용 안 됨 · driver-not-enabled` |
+
+시험: `src/load_text.rs`의 `the_refusals_of_preflight_have_the_words_of_20_9`, `a_refusal_says_its_word_of_ux_3_in_each_language_and_its_spelling`, `the_refusal_words_are_the_results_screens`(화면 표의 원문 `hbs_runs/src/words.rs`를 읽어 견준다), `src/run.rs`의 `refusal_line` 시험, `tests/headers/refusals.rs`, `tests/fx_simcmd`의 `without_host_only_the_command_cannot_be_simulated`(실제 `hbs.exe`의 줄).
 
 **레지스트리의 문제(멈추지 않는다)**
 
@@ -1817,7 +1840,7 @@ S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe
 | Control | hbs: 엔진 제어: 쓸 수 없음(<이유>), 2 |
 | Pack { path, detail } | hbs: 팩 <경로>: 쓸 수 없음(<이유>), 2 |
 | CodePackUnsupported | hbs: 팩 <id>: 쓸 수 없음(3단계 적합성은 기술 파일 드라이버만 지원), 2 |
-| ExpectedChain | hbs: 프로필 사슬: 쓸 수 없음(<경로·개수·순서 차이>), 2 |
+| ExpectedChain | hbs: 프로필 사슬: 쓸 수 없음(<경로·개수·순서 차이>), 2. 차이의 글은 두 언어다(FX-CLI5): 그 줄의 언어로 쓴다 |
 | InputDigest | hbs: 실행 입력 다이제스트가 다르다: 기대 <digest>, 실제 <digest>, 2 |
 
 오류의 원문/OS 코드/경로를 지우지 않는다. 제어 통로에는 한국어 진단 대신 계약 33c의 구조화한 거부와 원인 글을 싣고, 사람이 읽는 진단은 stderr만 쓴다. 실행 기록 쓰기/접기 실패의 기존 우선순위와 종료 4는 이 표가 바꾸지 않는다.
@@ -1852,7 +1875,7 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 
 진행은 최신 위치로 합칠 수 있으며 판정이 아니다. run.finished는 실행 기록의 접힌 결과이며 GUI가 성공을 다시 판정하지 않는다. 제어 대화록과 가린 s1_boot 기록은 기존 run 기준과 같아야 한다(P-6). 제어 메시지 "안전 상태로"와 c_safe 대화록은 3단계에 없다(판정 5절, S3-C2a a2, wire 25절). 엔진 내부의 SessionControl::Safety를 제품 제어 프로토콜에 추가하지 않는다.
 
-**시작 거부의 글(FX-CLI3, FX-CLI 요청 4와 FX-CLI2 요청 2).** 엔진이 실행 폴더를 만들기 전에 거부한 시작의 글은 영어와 한국어의 짝이다. 답의 바이트는 `--lang`과 상관없다. `--lang`은 엔진 stderr의 진단에만 쓴다(실행이 쓰는 적재 오류 줄 같은 것). FX-GEN2(FX-CLI3 요청 2): 실행이 폴더 전에 쓴 진단 줄은 시작 거부와 함께 언제나 엔진 stderr에 나온다. 실행 다리(`run_bridge.rs`의 `poll_output`)가 쌓인 진단을 시작의 답보다 먼저 준다(그 앞에는 답을 먼저 주어, 답을 받은 제어 소유자가 다리를 놓으면 함께 쌓인 진단이 사라질 수 있었다). 시험 `control::start_refusals_carry_the_engines_words_in_both_languages`는 stderr를 그 줄과 credit 줄 그대로 견준다. 사슬 거부(`CliError::ExpectedChain`)의 세부는 아직 콘솔 언어 하나다: 그 세부를 짓는 `bench/selection.rs`와 두 언어로 옮기는 `engine_control.rs`의 `error_message_in`이 같은 물결의 다른 꾸러미 자리라서 FX-GEN2가 고치지 않았다(FX-GEN2 보고의 요청).
+**시작 거부의 글(FX-CLI3, FX-CLI 요청 4와 FX-CLI2 요청 2).** 엔진이 실행 폴더를 만들기 전에 거부한 시작의 글은 영어와 한국어의 짝이다. 답의 바이트는 `--lang`과 상관없다. `--lang`은 엔진 stderr의 진단에만 쓴다(실행이 쓰는 적재 오류 줄 같은 것). FX-GEN2(FX-CLI3 요청 2): 실행이 폴더 전에 쓴 진단 줄은 시작 거부와 함께 언제나 엔진 stderr에 나온다. 실행 다리(`run_bridge.rs`의 `poll_output`)가 쌓인 진단을 시작의 답보다 먼저 준다(그 앞에는 답을 먼저 주어, 답을 받은 제어 소유자가 다리를 놓으면 함께 쌓인 진단이 사라질 수 있었다). 시험 `control::start_refusals_carry_the_engines_words_in_both_languages`는 stderr를 그 줄과 credit 줄 그대로 견준다. 사슬 거부(`CliError::ExpectedChain`)의 세부는 FX-CLI5부터 두 언어 글이다(`detail: LocalizedText`). 짓는 곳(`run.rs`의 `verify_expected`, `bench/selection.rs`의 `pin`)이 두 언어로 짓고, 쓰는 곳(`error_message_in`, `text::bench_error_in`, `run.rs`의 콘솔 줄)이 그 줄의 언어로 고른다. 그래서 두 언어 거부 글 안에 다른 언어의 세부가 섞이지 않는다. 시작 거부의 `data.detail`은 그 영어 세부다(`load`, 경로 없음: 앞에는 오류의 `Debug` 꼴이었다). 까닭은 `expected <n> files, read <m>` / `기대 <n>개, 읽은 <m>개`, `expected <경로>, read <경로>` / `기대 <경로>, 읽은 <경로>`, `a test file of a controlled run has no digest` / `제어 실행의 테스트 파일에 다이제스트가 없다`다. 시험: `src/run.rs`의 `expected_inputs_cover_each_profile_in_leaf_first_order_and_the_bundle`, `src/engine_control.rs`의 `a_profile_chain_refusal_says_its_cause_in_the_language_of_each_word`, `tests/fx_cli5/`의 `a_profile_chain_refusal_says_its_cause_in_one_language`(실제 `hbs.exe engine`, `--lang en`과 `ko`).
 
 - `NotStarted.message`는 지금처럼 한국어 글이다(묶음 C). 거부의 `kind`와 `data`가 까닭을 다 말하지 못하는 `usage`와 `load`에는 같은 글의 두 언어가 답의 `reason {en, ko}`로 실린다(`hbs_wire.md`의 「FR 수정 FX-CLI3」). `digest_mismatch`(파일과 두 다이제스트)와 `busy`(실행)는 `data`가 까닭을 말하므로 `reason`이 없고 바이트가 그대로다(`c_digest`).
 - 시작 요청이 실행 요청이 되지 못하는 까닭(`usage`)은 22.3절의 `Control` 글 꼴이다: `hbs: Engine control: Unavailable (<까닭>)` / `hbs: 엔진 제어: 쓸 수 없음(<까닭>)`. 까닭은 `run target and bench session do not agree` / `실행 대상과 벤치 세션이 맞지 않는다`, `an input path is empty` / `입력 경로가 비었다`, `invalid input digest: <원문>` / `입력 다이제스트가 올바르지 않다: <원문>`, `profile chain is empty` / `프로필 사슬이 비었다`, `tests or output parent is empty` / `테스트나 출력 부모 폴더가 비었다`, `invalid tag: <원문>` / `태그가 올바르지 않다: <원문>`, `invalid run input digest: <원문>` / `실행 입력 다이제스트가 올바르지 않다: <원문>`이다. `data.detail`은 앞처럼 영어 까닭이다.
@@ -1946,16 +1969,31 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 
 ### 시뮬레이션 실행의 `host_only` 코드 명령 (FX-SIMCMD, FR 판정 96의 D-8, FX-ENG3 요청 1의 판정)
 
-설계 5장대로 `sim = "host_only"`를 선언한 코드 명령은 시뮬레이션 실행(`hbs run --simulated`, 앱의 시뮬레이션 = `hbs.exe engine`의 시뮬레이션 실행)에서 돈다. 엔진과 사전 점검의 몫은 FX-ENG3이 했다(`hbs_engine.md`의 같은 이름 절, `hbs_plan.md` 6.2.1절). 이 절은 호스트의 몫이다(`src/run.rs`, `src/session.rs`, `src/sim_commands.rs`).
+설계 5장대로 `sim = "host_only"`를 선언한 코드 명령은 시뮬레이션 실행(`hbs run --simulated`, 앱의 시뮬레이션 = `hbs.exe engine`의 시뮬레이션 실행)에서 돈다. 엔진과 사전 점검의 몫은 FX-ENG3이 했다(`hbs_engine.md`의 같은 이름 절, `hbs_plan.md` 6.2.1절). 이 절은 호스트의 몫이다(`src/run.rs`, `src/session.rs`, `src/packs/command/host.rs`. FX-CLI5부터 벤치와 같은 호스트다: 아래 「코드 명령 호스트 하나」).
 
 - **허락.** 벤치와 같은 규칙이다. 계획이 묶은 코드 명령(`required_commands`)마다 `packs::command::selected`로 허락을 세운다: 사람이 이 PC에서 허용한 팩(제품 자리(확인됨), 명시 허용, 그 프로젝트의 개발 중 허용)의 현재 바이트와 그 실행 선언이다. 허용 기록은 설치가 주는 PC 저장소에서 읽는다(`Install::with_machine_root`. `hbs.exe`는 이 PC의 저장소를 주고, 엔진 모드는 `engine_at`의 뿌리를 준다). 시뮬레이션에서는 `host_only`를 선언한 명령만 허락을 세운다. 그 밖의 명령은 프로세스를 띄울 일이 없고 사전 점검이 `cannot-simulate`로 거부한다(「시뮬레이션할 수 없음」).
 - **사전 점검.** `PreflightTarget::SimulatedCommands { model, admitted }`로 부른다(20.7절의 8). 허락하지 못한 `host_only` 명령은 `code-host-unavailable`이고, 거절의 `subject`는 벤치처럼 `<명령 id>: <까닭>`이다(기록은 영어 까닭, 콘솔 줄은 콘솔 언어의 까닭. FR-VER-5). 저장소를 받지 못한 라이브러리 호출자의 까닭은 `the run was given no PC store, so no pack permission can be read` / `실행에 PC 저장소가 주어지지 않아 팩 허용을 읽을 수 없음`이다.
-- **잇기.** 시뮬레이션 세션이 엔진의 `Effect::Command`를 잇는다. 띄우는 법은 벤치(`bench/drive/commands.rs`)와 같다: 허락한 실행 선언의 argv로, 팩마다 연결 하나(`hbs_link::command::PackProcess`, 프로세스 트리를 소유한다)를 두고 같은 팩의 다음 호출도 그 연결에서 돈다. `command.run`의 `deadline_ms`는 엔진이 정한 명령 기한(가상 시계)의 남은 몫이다. 콜백 `host.invoke`는 엔진 입력 `Callback`이 되어 엔진의 `Call`로 쌍둥이에 간다(가드를 지난다. `cause` `line`). 콜백 `host.wait`는 엔진의 `WaitUntil`이 되어 `sim.advance`로 가상 시계를 전진시킨다. `host.record`는 엔진의 `command_value` 줄이다. 측정·되읽기 출력은 그 호출의 콜백 값에 대조하고, 그보다 낮은 출처의 출력은 실행 시계(가상)의 지금으로 찍는다.
+- **잇기.** 시뮬레이션 세션이 엔진의 `Effect::Command`를 잇는다. 띄우는 법은 벤치와 같다(같은 호스트다): 허락한 실행 선언의 argv로, 팩마다 연결 하나(`hbs_link::command::PackProcess`, 프로세스 트리를 소유한다)를 두고 같은 팩의 다음 호출도 그 연결에서 돈다. `command.run`의 `deadline_ms`는 엔진이 정한 명령 기한(가상 시계)의 남은 몫이다. 콜백 `host.invoke`는 엔진 입력 `Callback`이 되어 엔진의 `Call`로 쌍둥이에 간다(가드를 지난다. `cause` `line`). 콜백 `host.wait`는 엔진의 `WaitUntil`이 되어 `sim.advance`로 가상 시계를 전진시킨다. `host.record`는 엔진의 `command_value` 줄이다. 측정·되읽기 출력은 그 호출의 콜백 값에 대조하고, 그보다 낮은 출처의 출력은 실행 시계(가상)의 지금으로 찍는다.
 - **기다림.** 엔진이 장비 교환 없이 명령을 기다리는 동안 세션은 제어 통로, 시뮬레이터의 스트림과 끝, 그 명령 프로세스를 함께 섬긴다. 가상 시계는 그동안 움직이지 않는다.
-- **실제 시간 한도.** 호출 하나는 띄운 때부터 실제 시간 `sim_commands::PROCESS_LIMIT`(= `CALL_DEADLINE_MS`, 5000 ms. 벤치가 같은 명령에 주는 시간이다. 코드 상수이고 설정은 없다) 안에 끝나야 한다. 가상 시계는 프로세스가 답하지 않는 동안 움직이지 않으므로 실제 시계가 막는다. 넘으면 그 프로세스를 끝내고(연결을 닫고 버린다. 소유한 트리가 끝난다), 엔진에 그 호출의 결과를 모른다고 준다(`Unknown`, 원인 `deadline`). 그 줄은 이유가 보이는 오류다: 기록의 `node_error`(단계 `command`, 원인 `{kind: deadline, text: "the command process did not end within 5000 ms of real time and was ended"}`)와 판정 오류, 결과 줄의 `노드 오류`. 콘솔에는 `hbs: <명령 id>: the command process did not end within <한도> of real time and was ended` / `hbs: <명령 id>: 명령 프로세스가 실제 시간 <한도> 안에 끝나지 않아 끝냈다`를 쓴다. 한도가 지난 뒤에는 프로세스가 무엇을 더 써도 받지 않는다.
+- **실제 시간 한도.** 호출 하나는 띄운 때부터 실제 시간 `packs::command::host::PROCESS_LIMIT`(= `CALL_DEADLINE_MS`, 5000 ms. 벤치가 같은 명령에 주는 시간이다. 코드 상수이고 설정은 없다) 안에 끝나야 한다. 가상 시계는 프로세스가 답하지 않는 동안 움직이지 않으므로 실제 시계가 막는다. 넘으면 그 프로세스를 끝내고(연결을 닫고 버린다. 소유한 트리가 끝난다), 엔진에 그 호출의 결과를 모른다고 준다(`Unknown`, 원인 `deadline`). 그 줄은 이유가 보이는 오류다: 기록의 `node_error`(단계 `command`, 원인 `{kind: deadline, text: "the command process did not end within 5000 ms of real time and was ended"}`)와 판정 오류, 결과 줄의 `노드 오류`. 콘솔에는 `hbs: <명령 id>: the command process did not end within <한도> of real time and was ended` / `hbs: <명령 id>: 명령 프로세스가 실제 시간 <한도> 안에 끝나지 않아 끝냈다`를 쓴다. 한도가 지난 뒤에는 프로세스가 무엇을 더 써도 받지 않는다.
 - **끝.** 실행이 끝나면 명령 연결마다 stdin을 닫고 `limits.reap`까지 기다린다. 그때까지 나가지 않은 프로세스는 연결을 버릴 때 트리와 함께 끝난다. 중단 길에서는 기다리지 않고 버린다. 명령 프로세스는 장비를 열지 않는다는 것이 `host_only`의 선언이다(엔진은 그 선언을 믿는다).
 - **프로세스의 말.** 명령 프로세스의 stderr와 받지 못한 메시지는 `err`에 `<팩>: <글>` 줄로 옮긴다(벤치와 같다).
 - **시험.** `tests/fx_simcmd`: 설계 14장 `acme.adc_read` 꼴의 명령(`fixtures/s9/sim_command`, 명령의 프로그램은 `hbs_testkit`의 재생 상대와 손 대화록)으로 끝까지 도는 실행(판정·기록·연결 하나의 두 호출, `let s = call …`과 `let t = $s`), `host_only`를 뺀 같은 명령의 `cannot-simulate`(실제 `hbs.exe`), 저장소 없는 호출자의 까닭, 실제 시간 한도를 넘는 프로세스, 엔진 모드. 실제 `hbs.exe`는 이 PC의 저장소를 읽고 시험은 그곳에 쓰지 않으므로(AGENTS 4절), 허용이 필요한 실행은 `hbs.exe`가 부르는 라이브러리(`hbs_cli::run`, 이 시험 실행 파일의 프로세스 안의 `engine_at`)를 스크래치 저장소로 부른다. `tests/fx_gen`의 `code` 칸은 실제 `hbs.exe`가 이 PC의 저장소에서 픽스처의 팩 허용을 찾지 못해 `code-host-unavailable: lab.sample@1: the selected pack is not permitted to run`이다.
+
+### 코드 명령 호스트 하나 (FX-CLI5, 판정 96의 FX-SIMCMD 요청 2)
+
+벤치 실행과 시뮬레이션 실행이 같은 코드 명령 호스트를 쓴다: `src/packs/command/host.rs`의 `Host`. 앞에는 벤치(`bench/drive/commands.rs`)와 시뮬레이션(`src/sim_commands.rs`)이 프로그램 찾기, 팩마다 연결 하나와 그 재사용, 콜백 답, 증거 상한(호출마다 콜백 값 1024개)을 따로 구현했다. `sim_commands.rs`는 지웠고 `bench/drive/commands.rs`는 벤치 루프가 그 호스트를 부르는 자리만 남았다.
+
+- **실행마다 다른 것은 둘이다.** 호출 하나의 끝(`Bound`): 벤치는 엔진이 그 호출에 준 기한(실행 시계 = 엔진 시계, 실제 시간으로 간다, `Bound::Deadline`)이고, 시뮬레이션은 띄운 때부터 실제 시간 `PROCESS_LIMIT`(`Bound::RealTime`, 위 「실제 시간 한도」)다. 그리고 실행 시계다: 측정 아래 출처의 출력은 그 실행 시계의 지금으로 찍는다(`packs::command::values::finished_on`. 벤치는 `engine`, 시뮬레이션은 `virtual`). 늘 `engine`으로 찍던 `finished`는 지웠다. 팩 시험(`packs/command_test.rs`)의 대조도 `finished_on`이고 그 벡터의 시계(`virtual`)로 찍는다(그 답은 대조의 성패만 쓴다).
+- **기한이 지난 호출.** 벤치: 엔진에 그 호출의 끝을 기한 뒤의 지금으로 준다. 프로세스는 거기서 거두지 않는다: 엔진이 아직 진 콜백 답을 주고 그 호출을 취소하면(`Effect::Cancel`) 그때 거둔다(앞과 같다). 시뮬레이션: 위 「실제 시간 한도」 그대로다.
+- **콘솔.** 호스트는 직접 쓰지 않고 줄을 돌려준다(`Woke::said`): 프로세스의 말은 줄마다 `<팩>: <글>`, 한도를 넘어 끝낸 프로세스의 줄. 벤치는 그 줄을 지금처럼 쓰고(쓰지 못하면 실행이 그 오류로 멈춘다), 시뮬레이션 세션도 지금처럼 쓴다(쓰지 못한 줄은 알리지 않는다).
+- **같은 대화록과 같은 기록.** 벤치의 코드 명령 시험(`tests/bench_run/commands.rs`)과 시뮬레이션의 시험(`tests/fx_simcmd`)이 이 호스트로 그대로 통과한다. 출력 시계의 이름은 벤치에서 `engine` 그대로다.
+- **하나로 맞춘 세부(시험이 닿지 않는 오류 길).** 두 구현이 달랐던 곳은 시뮬레이션 쪽으로 맞췄다. 벤치에서 다음이 바뀌었다.
+  - 열린 연결에 호출을 쓰다 실패하면 그 연결을 닫는다(앞의 벤치는 그 호출을 기다리는 것으로 세지 않아 깨진 연결을 남겼다).
+  - 같은 팩의 새 실행 선언이 옛 연결을 대신하거나 끝 거부로 연결을 닫으면, 그 프로세스는 닫은 목록에 들어 회차 끝에 `reap`까지 기다린다(앞의 벤치는 옛 연결을 곧바로 버렸고, 끝 거부한 프로세스는 회차에 하나만 남겨 둘째가 첫째를 버렸다).
+  - 기다리는 호출이 없는 콜백은 `parent_closed`로 거절한다(앞의 벤치는 내부 오류로 실행을 멈췄다). 연결의 교환이 실행 중인 명령 아래의 콜백만 받으므로 실제로는 닿지 않는다.
+  - 프로세스의 stderr 조각에 줄이 여럿이면 줄마다 `<팩>: `을 붙인다(앞의 벤치는 조각 하나를 한 줄로 썼다).
+- **시험.** `tests/bench_run/commands.rs`(재생 상대의 대화록, 기록, 측정 출처), `tests/fx_simcmd`(시뮬레이션의 끝까지 도는 실행, 한도, 엔진 모드), `src/packs/command/values.rs`의 단위 시험. 두 번째 호스트 구현이 남지 않았음은 `tests/fx_cli5`의 `one_host_starts_the_code_commands_of_every_run`이 소스에서 본다: 이 크레이트에서 팩의 프로세스를 여는 파일은 이 호스트(`packs/command/host.rs`)와 실행이 아닌 팩 시험(`packs/command_test.rs`, `hbs pack test`)뿐이다.
 
 ## 5단계 · 가린 탐침 보고
 

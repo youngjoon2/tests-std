@@ -118,7 +118,8 @@ pub mod device {
     pub fn event_from_wire(params: &RawValue) -> Result<ReceivedEvent, WireError>;               // 호스트(23절)
 }
 pub mod record {
-    pub const MASKED_HEADER_FIELDS: [&str; 4] = ["tool.version", "run", "started_utc", "inputs[].path"];
+    pub const MASKED_HEADER_FIELDS: [&str; 5] = ["tool.version", "run", "started_utc", "inputs[].path",
+        "inputs[].path_kind"];                                                                 // FX-CLI5: inputs[].path_kind
     pub const MASK: &str = "*";
     pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError>;           // 29c: units
     pub fn decode_line(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError>;     // 29c: units
@@ -244,7 +245,7 @@ pub mod record {
 - **쓰지 않는 것.** `encode_line`이 `Unencodable`로 거절하는 것은 다시 읽으면 같은 값이 되지 않는 값이다: 시각과 시계의 어긋남, `done`이 아닌 읽기의 값, 거부된 동작이나 읽기의 `detail`, 항목이 없는 `limit_refused`, `limit_unbound`, `outside_region`, `arg_unfit`(꾸러미 S2-N14 수정 회차), 빈 `detail.text`, 빈 `resource`의 `path`(다시 읽으면 빈 값으로 쓴 `?` 멤버의 `WrongType { field: "path" }`), 이름이 같은 인자, 값, 회차 변수, 항목 필드 둘, 단위가 받은 단위 표의 그 기호의 단위가 아닌 양과 단위 값(읽을 때 같은 표로 읽기 때문이다), 그 줄의 결과·범위·흐름·연산이 배제하는 멤버(16절의 48), 이 판이 모르는 줄 종류, 값, 거부. 다시 읽으면 같은 `UnknownUnit`이 되지 않는 둘도 `Unencodable`이다(8.1절): 빈 기호(다시 읽으면 `WrongType { field: "unit" }`)와 쓰는 표가 가진 기호(다시 읽으면 `Known`). 쓴 그대로 지닌 단위 값(`UnknownUnitValue`)도 같은 둘이 `Unencodable`이다: 빈 기호(다시 읽으면 `WrongType { field: "value" }`)와 쓰는 표가 가진 기호(다시 읽으면 `Known`의 `Value::Unit`). S2-N12 전에는 `Int`·`Bool`·`Text`와 `as`가 붙는 값, `UnknownUnit`, 계약 29c의 줄과 멤버도 쓰지 않았다(22절). 본문의 `encode`도 같은 뜻으로 거절한다: 이 판이 아는 철자를 `Known::Unrecognized`로 든 값, 이름이 같은 인자나 값이나 필드 둘, 객체가 아닌 `identity`(3절), JSON 문자열도 `as`가 있는 참거짓도 아닌 인자의 `value`(4.1절), 항목이 `EVENT_ITEMS_MAX`를 넘는 `device.event`(17.1절).
 - **계약 29c의 줄과 멤버.** `hbs_record`가 넓힌 철자 표(`InputKind`, `ScopeKind`, `Flow`, `ReadCause`, `Mode`, `hbs_record.md` 4.3절)는 그 표로 쓰고 읽는다. 단계 경로는 `ScopeSeg`의 일곱 마디를 모두 쓰고 읽는다(`hbs_record.md` 4.1절, S2-C 결정 11절과 12절의 1). 계약 29c의 새 줄 종류(`subscribe`, `mark`, `event`, `let`, `resource`)와 새 멤버(머리의 `packs`, `units`, `selection`, `images`, 제목이 없거나 `iter`가 있는 `enter`, `leave`의 `reason`, 동작의 `release`, 읽기의 `args`, `late`가 없거나 `until`이 있는 `wait`, 판정의 `hold`, `through`, `notes`, 행 j0의 멤버와 거부 철자, `refused` 진단의 데이터 `profile`·`safe_order`·`file`, `event`의 `through_raw`)는 `hbs_record.md` 4.2절과 18.1절의 표의 자리와 차례로 쓰고 읽는다(S2-N12, 22절). 표가 자리를 적지 않은 둘째 묶음의 거부 멤버(`group`, `region`, `image`, `identity`)는 `error` 바로 뒤, `refusal`과 `precondition`의 자리다(16절의 55).
 - **같은 바이트.** `encode_line(decode_line(줄).value) == 줄`이 1단계와 2단계의 모든 기준 기록, 첨부, 두 `variants.lines`의 모든 줄에서 성립한다(2단계 기록은 그 머리의 표로, 22절). 기록 줄에 모르는 멤버가 있으면 `unknown_fields`에 적는다(5절). 기록을 읽는 쪽(`hbs_run_store`)이 그것을 받지 않는다.
-- **머리 가림** `mask_header(line)`: `k`가 `header`인 줄에서 `MASKED_HEADER_FIELDS`의 네 자리(`tool.version`, `run`, `started_utc`, 모든 `inputs[].path`)의 값을 글 `"*"`로 바꾸고 다른 바이트는 그대로 둔다. 정한 자리의 값이 문자열이 아니어도 바꾼다. 다른 줄은 그대로 돌려준다. JSON 객체가 아닌 줄은 `NotObject`다. 같은 키가 둘인 줄은 `DuplicateKey`다: 어긋남 없이 읽을 수 없는 줄은 가리지도 그대로 돌려주지도 않는다(그대로 돌려주면 가릴 머리 멤버가 가려지지 않은 채 남을 수 있다). 그 밖의 무엇도 가리지 않는다(TS-15, 계획 5장 규칙 7).
+- **머리 가림** `mask_header(line)`: `k`가 `header`인 줄에서 `MASKED_HEADER_FIELDS`의 자리(`tool.version`, `run`, `started_utc`, 모든 `inputs[].path`, 있는 모든 `inputs[].path_kind`. 마지막은 FX-CLI5, 8.4절)의 값을 글 `"*"`로 바꾸고 다른 바이트는 그대로 둔다. 정한 자리의 값이 문자열이 아니어도 바꾼다. 다른 줄은 그대로 돌려준다. JSON 객체가 아닌 줄은 `NotObject`다. 같은 키가 둘인 줄은 `DuplicateKey`다: 어긋남 없이 읽을 수 없는 줄은 가리지도 그대로 돌려주지도 않는다(그대로 돌려주면 가릴 머리 멤버가 가려지지 않은 채 남을 수 있다). 그 밖의 무엇도 가리지 않는다(TS-15, 계획 5장 규칙 7).
 
 ### 8.1 기록의 단위 표 (계약 29c의 저장 부분, 계획 2절의 18)
 
@@ -291,6 +292,24 @@ pub mod record {
 ```
 
 `tools/policy/wire-fields.txt`에 줄 종류 `run_end`를 더했다. 멤버 이름(`reason`, `step`, `at`, `clock`)은 이미 `wire-keys.txt`의 일반 이름이다. 손 기준 기록 `fixtures/s7/ends/make-safe.run.jsonl`은 줄마다 읽고 같은 바이트로 다시 쓴다. 시험: `tests/run_end_lines/`(손 바이트의 읽기와 쓰기, 이유·시각·시계가 없거나 모르는 이유의 거부, 손 기준 기록의 왕복과 접기와 보고).
+
+### 8.4 FX-CLI5: 머리 입력의 경로 종류 (판정 96의 FX-GEN2 요청 1, FX-MRG2 요청 1)
+
+기록 판 3의 머리 `inputs` 항목에 선택 멤버 `path_kind`를 더한다(`hbs_record.md` 「기록 판 3: 입력 경로의 종류」). 다른 멤버와 줄의 바이트는 그대로다. 읽기는 판을 보지 않는다: 판 1·2 머리에 이 멤버가 있으면 접기가 `Misplaced { n: 0 }`로 거부한다.
+
+| 자리 | 멤버, 이 차례 | 규칙 |
+|---|---|---|
+| 머리 `inputs`의 항목 | `kind`, `path`, `in`, `path_kind`? | `path_kind`는 `PathKind`의 철자(`from_root`, `as_received`)다. 다른 철자는 `WrongType { field: "path_kind" }`. 없는 항목은 `Header::path_kinds`의 그 자리가 `None`이고, 어느 항목에도 없으면 목록이 비어 있다. 쓸 때 `None`과 빈 목록은 멤버를 쓰지 않는다. 비지 않은 목록의 길이가 `inputs`와 다르면 `Unencodable`이다(종류를 다른 항목에 쓰지 않는다) |
+
+손 바이트(실제 기준 `fixtures/s7/paths/paths.run.jsonl`의 머리에서, 다이제스트는 줄임):
+
+```text
+"inputs":[{"kind":"test","path":"tests/nothing.hbt","in":"sha256:52d4…","path_kind":"from_root"},…,{"kind":"type","path":"C:\\EXAMPLE\\packs\\std\\types\\supply.type.toml","in":"sha256:cb7c…","path_kind":"as_received"}]
+```
+
+**가림.** `mask_header`는 입력마다 `path_kind`가 있으면 그 값도 `*`로 쓴다(`MASKED_HEADER_FIELDS`의 다섯째). 경로와 종류는 함께 실행이 받은 폴더와 시작한 자리에 따른다. 멤버가 없는 기준 기록(1·2단계의 모든 기준)은 가린 바이트가 그대로다.
+
+`tools/policy/wire-fields.txt`에 멤버 이름 `path_kind`를 더했다(일반 이름이 아니다). 철자는 값이다. 시험: `tests/path_kinds/`(손 기준의 왕복·접기·판 1·2의 거부, 멤버가 없는 항목과 없는 머리, 표 밖의 철자, 길이가 다른 목록, 가림), `tests/pin/`의 `the_mask_lists_are_the_contracted_members`.
 
 ## 9. 기준 대화록 (주인: 계약 18)
 

@@ -73,6 +73,60 @@ fn only_a_header_of_version_3_names_more_than_one_procedure_file() {
     }
 }
 
+/// FX-CLI5: a header of version 3 may say what each input's path is (`path_kinds`, read by
+/// `Header::path_kind`); a header of version 1 or 2 has no such member, so one kind there is
+/// `Misplaced` at the header, and the same header without it folds as before. An input without
+/// a kind, or past the end of the list, has none. The slips: a fold that refuses the kinds of
+/// version 3, one that takes them in a header of before (whose paths are all as received), and
+/// a reader that gives one input's kind for another.
+#[test]
+fn only_a_header_of_version_3_says_what_its_paths_are() {
+    use hbs_record::PathKind::{AsReceived, FromRoot};
+    let with_kinds = |version: u32, kinds: Vec<Option<hbs_record::PathKind>>| {
+        let EventBody::Header(mut header) = header_version(version) else {
+            panic!("header_version gives a header");
+        };
+        header.inputs = ["tests/a.hbt", r"C:\EXAMPLE\b.toml", "tests/c.hbt"]
+            .into_iter()
+            .zip(['1', '2', '3'])
+            .map(|(path, letter)| hbs_record::InputRef {
+                kind: hbs_record::InputKind::Test,
+                path: path.to_owned(),
+                input: digest(letter),
+            })
+            .collect();
+        header.path_kinds = kinds;
+        header
+    };
+    let header = with_kinds(3, vec![Some(FromRoot), Some(AsReceived), None]);
+    assert_eq!(header.path_kind(0), Some(FromRoot));
+    assert_eq!(header.path_kind(1), Some(AsReceived));
+    assert_eq!(header.path_kind(2), None);
+    assert_eq!(header.path_kind(3), None);
+    assert!(
+        fold(&numbered(vec![EventBody::Header(header), EventBody::Tail]))
+            .unwrap()
+            .complete
+    );
+    for version in [1, 2] {
+        for kind in [FromRoot, AsReceived] {
+            let header = with_kinds(version, vec![None, Some(kind), None]);
+            assert_eq!(
+                fold(&numbered(vec![EventBody::Header(header), EventBody::Tail])),
+                Err(FoldError::Misplaced { n: 0 }),
+                "{version} {kind:?}"
+            );
+        }
+        for kinds in [Vec::new(), vec![None, None, None]] {
+            let header = with_kinds(version, kinds);
+            assert!(
+                fold(&numbered(vec![EventBody::Header(header), EventBody::Tail])).is_ok(),
+                "{version}"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_scenario_record_folds_to_its_result_and_exit() {
     for scenario in scenarios() {
