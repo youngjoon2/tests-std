@@ -327,3 +327,8 @@ ko
 # Record version 2 (FX-ENG4, FR-FNA-25): the member of the `command` source of a `let` line that
 # names the code command's output (`command`, `id` and `from` are listed above).
 output
+
+# FR fix FX-D26 (judgment 99, D-26): the declarations of the protecting groups that the knowledge
+# static input carries (snapshot v2, member `protections` of a device and its `protects`).
+protections
+protects

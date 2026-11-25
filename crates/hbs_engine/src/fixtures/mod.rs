@@ -15,3 +15,5 @@ pub fn rehearsal_config(call_deadline_ms: u64) -> RunConfig {
 
 #[cfg(test)]
 mod command_callbacks;
+#[cfg(test)]
+mod kick_lane;

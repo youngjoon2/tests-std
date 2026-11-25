@@ -191,6 +191,7 @@ fn a_twin_holds_its_lists_and_a_twin_reading_no_otherwise() {
             safe: SafeDecl::Fixed(safe()),
             limit_kinds: vec![name("voltage")],
             groups: Vec::new(),
+            protections: Vec::new(),
             verbs: vec![verb(
                 name("off"),
                 EffectClass::DeEnergize,

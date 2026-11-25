@@ -404,7 +404,7 @@ impl Engine {
                 "the engine has no matching selected test bundle",
             ));
         }
-        session.check_arm(approval)?;
+        session.check_arm(&self.context, approval)?;
         let mut power_roles = Vec::new();
         if !without_watchdog {
             for role in &session.opened {

@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_ecu_a, sim_ecu_a};
 use hbs_catalog::Registry;
-use hbs_catalog::fixtures::std_registry;
+use hbs_catalog::fixtures::std_registry_declared;
 use hbs_engine::*;
 use hbs_record::{
     ActionOutcome, ControlLoss, EndState, EventBody, PauseAction, ReadCause, RefusalError,
@@ -63,7 +63,7 @@ impl Drive {
         edit: impl FnOnce(&mut DutProfile),
         opened: &mut dyn FnMut(&mut OpenedRole),
     ) -> (Drive, Input) {
-        Drive::simulated_in(std_registry(), text, edit, |port| port, opened)
+        Drive::simulated_in(std_registry_declared(), text, edit, |port| port, opened)
     }
 
     /// A run on the simulator with these declarations, its twin port changed by `port`.
@@ -106,7 +106,7 @@ impl Drive {
     /// [`Drive::rehearsal`] whose twin port `edit` changes (its hooks: the times of a bench).
     pub(super) fn rehearsal_with(text: &str, edit: impl FnOnce(Twin) -> Twin) -> (Drive, Input) {
         let engine = ready_for(text);
-        let registry: Registry = std_registry();
+        let registry: Registry = std_registry_declared();
         let port = edit(Twin::new(&registry, &dut_ecu_a(), Some(&sim_ecu_a())));
         let started = Input::Started {
             now: Nanos(0),

@@ -12,6 +12,68 @@ pub(super) struct Device {
     verbs: Vec<Verb>,
     readings: Vec<Reading>,
     streams: Vec<Stream>,
+    /// What the protecting groups declare (judgment D-26), carried so that the restored type
+    /// keeps them. Absent when the type has no protecting group: a device of a snapshot
+    /// written before the member is read as one without, and the bytes of such a device do not
+    /// change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    protections: Vec<Protection>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Protection {
+    group: String,
+    protects: Protects,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Protects {
+    Hardware,
+    Watchdog { armed: Option<Armed> },
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Armed {
+    reading: String,
+    field: String,
+    word: String,
+}
+impl Protection {
+    fn capture(p: &cat::GroupProtection) -> Self {
+        Self {
+            group: p.group.as_str().into(),
+            protects: match &p.protects {
+                cat::Protects::Hardware => Protects::Hardware,
+                cat::Protects::Watchdog { armed } => Protects::Watchdog {
+                    armed: armed.as_ref().map(|a| Armed {
+                        reading: a.reading.as_str().into(),
+                        field: a.field.as_str().into(),
+                        word: a.word.as_str().into(),
+                    }),
+                },
+            },
+        }
+    }
+    fn restore(&self) -> Result<cat::GroupProtection> {
+        Ok(cat::GroupProtection {
+            group: name(&self.group)?,
+            protects: match &self.protects {
+                Protects::Hardware => cat::Protects::Hardware,
+                Protects::Watchdog { armed } => cat::Protects::Watchdog {
+                    armed: armed
+                        .as_ref()
+                        .map(|a| {
+                            Ok::<_, String>(cat::WatchdogArmed {
+                                reading: name(&a.reading)?,
+                                field: name(&a.field)?,
+                                word: name(&a.word)?,
+                            })
+                        })
+                        .transpose()?,
+                },
+            },
+        })
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -383,6 +445,7 @@ impl Device {
                     })
                 })
                 .collect::<Result<_>>()?,
+            protections: t.protections.iter().map(Protection::capture).collect(),
         })
     }
     pub(super) fn restore(&self, u: &UnitTable) -> Result<cat::DeviceType> {
@@ -392,6 +455,11 @@ impl Device {
             safe: self.safe.restore()?,
             limit_kinds: names(&self.limits)?,
             groups: names(&self.groups)?,
+            protections: self
+                .protections
+                .iter()
+                .map(Protection::restore)
+                .collect::<Result<_>>()?,
             verbs: self
                 .verbs
                 .iter()

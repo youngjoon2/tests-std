@@ -2,7 +2,7 @@
 
 use super::arming::send;
 use hbs_bench::fixtures::dut_ecu_a;
-use hbs_catalog::fixtures::std_registry;
+use hbs_catalog::fixtures::std_registry_declared;
 use hbs_engine::*;
 use hbs_record::{EventBody, PauseAction};
 use hbs_schema::fixtures::{amps, name, volts};
@@ -18,7 +18,7 @@ fn input(engine: &mut Engine, input: Input) -> Vec<Effect> {
 }
 
 fn started(text: &str) -> (Engine, Vec<Effect>) {
-    let registry = std_registry();
+    let registry = std_registry_declared();
     let dut = dut_ecu_a();
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);
     let mut engine = match crate::stage_two::new(plan, registry, dut) {
@@ -388,7 +388,7 @@ fn a_teardown_observation_window_cannot_extend_its_absolute_deadline() {
 /// A1 K20: the connection owner numbers only validated confirmation reads, across roles.
 #[test]
 fn recovery_session_owns_numbers_and_only_validated_confirmation_reads() {
-    let registry = std_registry();
+    let registry = std_registry_declared();
     let supply = registry
         .types()
         .iter()

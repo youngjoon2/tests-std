@@ -28,7 +28,7 @@ fn input(engine: &mut Engine, input: Input) -> Vec<Effect> {
 }
 
 fn opened() -> (Engine, Vec<Effect>) {
-    let registry = hbs_catalog::fixtures::std_registry();
+    let registry = hbs_catalog::fixtures::std_registry_declared();
     let mut dut = hbs_bench::fixtures::dut_ecu_a();
     match dut
         .roles

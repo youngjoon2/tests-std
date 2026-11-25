@@ -54,6 +54,8 @@ not_known = ["unknown"]
 origin = "setpoint_readback"
 poll_period = "100 ms"
 
+[group.protection]
+protects = "hardware"
 [group.protection.verb.set_ovp]
 effect = "setpoint"
 confirmed_by = "protection_state"
@@ -89,6 +91,9 @@ limit = "voltage"
 unit = "A"
 limit = "current"
 
+[group.watchdog]
+protects = "watchdog"
+armed = { reading = "watchdog_state", field = "state", word = "armed" }
 [group.watchdog.verb.arm]
 effect = "setpoint"
 confirmed_by = "watchdog_state"

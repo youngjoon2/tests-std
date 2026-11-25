@@ -17,7 +17,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use hbs_bench::fixtures::{dut_ecu_a, sim_ecu_a};
-use hbs_catalog::fixtures::std_registry;
+use hbs_catalog::fixtures::std_registry_declared;
 use hbs_engine::*;
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
@@ -483,13 +483,15 @@ fn bus_run(put: impl FnMut(&Effect, Nanos) -> Vec<Input> + 'static) -> Driven {
         }
     }
     arm_with_readback(&mut engine, Nanos(0));
-    let port = Twin::new(&std_registry(), &dut_ecu_a(), Some(&sim_ecu_a())).on_call(|call, now| {
-        if call.cause == CallCause::Precondition {
-            Hooked::Late(now.0 + 5 * MS)
-        } else {
-            Hooked::Twin
-        }
-    });
+    let port = Twin::new(&std_registry_declared(), &dut_ecu_a(), Some(&sim_ecu_a())).on_call(
+        |call, now| {
+            if call.cause == CallCause::Precondition {
+                Hooked::Late(now.0 + 5 * MS)
+            } else {
+                Hooked::Twin
+            }
+        },
+    );
     let mut drive = Drive::with(engine, port);
     let mut put = put;
     drive.before = Box::new(move |effect, now, _| put(effect, now));

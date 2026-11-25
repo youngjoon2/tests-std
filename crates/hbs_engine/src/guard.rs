@@ -749,10 +749,13 @@ pub(crate) fn arming(
             effect: EffectClass::Energize,
         }));
     }
-    if !matches!(
-        verb.group.as_ref().map(Name::as_str),
-        Some("protection" | "watchdog")
-    ) || ask.kind.effect_of(&verb.name, ask.position) != Some(EffectClass::Setpoint)
+    // Only a verb of a group whose type declares what it protects (judgment D-26): the group's
+    // name means nothing.
+    if !verb
+        .group
+        .as_ref()
+        .is_some_and(|group| ask.kind.protects(group).is_some())
+        || ask.kind.effect_of(&verb.name, ask.position) != Some(EffectClass::Setpoint)
         || !verb.requires_fresh.is_empty()
         || args.len() != verb.params.len()
         || verb

@@ -1975,6 +1975,15 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 - 대화형 벤치 세션(엔진 제어)도 같은 구동 고리라 같다.
 - 시험: `fx_bench::an_event_that_decides_the_window_ends_it_on_a_bench`(실제 `hbs-driver-std.exe`와 루프백 재생 상대, 10분 창), `bench_run::interactive::fx_bench`의 둘(정지 뒤 정리의 호출 동안 온 메시지, 일시 정지 중에 온 메시지).
 
+#### 벤치 호스트의 보호 선언 (FX-D26, FR 판정 99의 판단 D-26)
+
+벤치 호스트는 보호와 워치독을 그룹 이름 글자로 고르지 않는다. 타입의 선언(`hbs_catalog.md` 16.5.1절)만 읽는다.
+
+- **보호 되읽기**(`SessionDevice::protection_readback`, 엔진의 17.5절 5): 무장이 쓸 동작(`bench::observation::arming_verbs`: 타입이 `protects`를 선언하고 드라이버가 선언하고 연 역할이 알린 그룹의 `setpoint` 동작)이 모두 `confirmed_by`를 가지고 그 읽기를 기술 파일이 선언하면 참이다. 엔진의 무장과 같은 동작을 본다.
+- **"소프트웨어 한계뿐" 근거**(관찰의 `software_only`): `feeds`나 한계가 있는 역할은, 그 끝점이 알리고 드라이버가 선언한 그룹 가운데 타입이 `protects = "hardware"`로 선언한 그룹이 없으면 그 레일과 한계마다 이 근거를 받는다(`bench::observation::protects_hardware`). 이름이 `protection`인 보통 그룹은 하드웨어 보호가 아니다. 그 판단은 역할을 묶는 자리(`bench::execute`의 `bind`)에서 그 타입으로 한 번 하고 `Route::hardware`에 둔다. 관찰(`observation::opened`)은 그것을 읽는다. 묶인 경로가 없는 역할은 보호를 알지 못하므로 소프트웨어 한계뿐이다(그런 역할은 바인딩이 만들지 않는다. 첫 회차의 "역할의 장비 타입 없음" 오류 길은 수정 회차 1에서 없어졌다: 바인딩이 이미 타입을 찾은 뒤라 지날 수 없는 길이었다, 검토 F3).
+- 제품 std 0.6.0의 `supply`는 두 그룹에 선언을 달아 결과가 이름으로 고르던 때와 같다: `bench_run::interactive::protection::arming_queries_health_and_writes_then_reads_each_protection_and_watchdog`(제품 자리의 std, 루프백 재생 상대, 장비 바이트 대조)와 `a_limit_without_device_protection_names_the_software_only_bound`가 바뀌지 않고 통과한다. std가 `Product`로 확인되므로 `pack_not_allowed`가 되지 않는다(`hbs_files.md` 33절의 시험 `the_repository_s_std_pack_is_product`).
+- 시험: `src/fixtures/protection_tests.rs`(`bench::observation`의 시험 모듈)의 둘(동결 supply의 보통 그룹, 제품 supply, 이름을 `guard`·`dog`로 바꾼 supply로 쓰일 동작과 하드웨어 보호의 답). 부르는 자리의 시험(수정 회차 1, 검토 F3): `bench_run::interactive::declared_groups`의 둘이 손 팩 `fixtures/s7/d26/`(타입 `example.psu@1`: `guard`는 `protects = "hardware"`, `protection`은 선언 없음)을 프로젝트 팩으로 허용하고 실제 `hbs-driver-std.exe`와 루프백 재생 상대로 연결한다. 드라이버 그룹이 `["guard"]`면 `software_only` 근거가 없고 보호 되읽기가 거짓이다(`cap`의 확인 읽기를 기술 파일이 선언하지 않는다). `["protection"]`이면 `rail.vbat`의 `software_only` 근거가 서고 되읽기가 참이다. 관찰이나 되읽기 거르기를 이름 `protection`·`watchdog`으로 되돌리면 실패한다.
+
 ### 엔진 제어의 벤치 세션 (4단계)
 
 제어 악수가 허용하는 대상은 시뮬레이션과 벤치다. 사전 점검은 저장한 벤치와 DUT 사슬의 모든 지문 및 프로젝트 팩을 확인한다. 탐색은 선택한 드라이버의 초기화와 후보 목록 조회만 수행하며 장비 파일을 열거나 잠금을 취하지 않는다. 빈 목록, 탐색 오류, 드라이버 종료 오류를 구분한다.

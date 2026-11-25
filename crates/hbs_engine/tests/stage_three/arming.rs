@@ -1,7 +1,7 @@
 //! Hand-driven arming exchanges. No transport, OS clock or simulator implementation.
 
 use hbs_bench::{ReportedIdentity, fixtures::dut_ecu_a};
-use hbs_catalog::{PackState, fixtures::std_registry};
+use hbs_catalog::{PackState, fixtures::std_registry_declared};
 use hbs_engine::*;
 use hbs_record::{
     ArmState, Capability, CapabilityVerification, EventBody, JobCheck, VerificationLevel,
@@ -58,7 +58,11 @@ fn engine() -> Engine {
 }
 
 pub(super) fn engine_for(text: &str) -> Engine {
-    let registry = std_registry();
+    engine_in(std_registry_declared(), text)
+}
+
+/// An engine of `text` over `registry`, for ecu_a with the rehearsal configuration.
+pub(super) fn engine_in(registry: hbs_catalog::Registry, text: &str) -> Engine {
     let dut = dut_ecu_a();
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);
     match Engine::new(
@@ -79,7 +83,7 @@ pub(super) fn send(engine: &mut Engine, input: SafetyInput) -> Vec<Effect> {
     }
 }
 
-fn opened(description: SessionDescription) -> Engine {
+pub(super) fn opened(description: SessionDescription) -> Engine {
     opened_in(engine(), description)
 }
 
@@ -118,7 +122,7 @@ pub(super) fn request() -> ArmRequest {
     }
 }
 
-fn arm(engine: &mut Engine, request: ArmRequest) -> Vec<Effect> {
+pub(super) fn arm(engine: &mut Engine, request: ArmRequest) -> Vec<Effect> {
     send(
         engine,
         SafetyInput::Arm {
@@ -141,21 +145,21 @@ pub(super) fn field(field: &str, value: Value) -> Observed {
     }
 }
 
-fn protection(voltage: i128, current: i128) -> Vec<Observed> {
+pub(super) fn protection(voltage: i128, current: i128) -> Vec<Observed> {
     vec![
         field("voltage", Value::Quantity(volts(voltage, 0))),
         field("current", Value::Quantity(amps(current, 0))),
     ]
 }
 
-fn watchdog(period: i128) -> Vec<Observed> {
+pub(super) fn watchdog(period: i128) -> Vec<Observed> {
     vec![
         field("state", Value::Word(name("armed"))),
         field("period", Value::Quantity(seconds(period, 0))),
     ]
 }
 
-fn answer(
+pub(super) fn answer(
     engine: &mut Engine,
     effects: Vec<Effect>,
     member: &str,
@@ -212,7 +216,7 @@ fn answer_ending_at(
     }
 }
 
-fn through_protection(engine: &mut Engine, effects: Vec<Effect>) -> Vec<Effect> {
+pub(super) fn through_protection(engine: &mut Engine, effects: Vec<Effect>) -> Vec<Effect> {
     let effects = answer(engine, effects, "protection_state", protection(30, 5));
     let effects = answer(engine, effects, "set_ovp", Vec::new());
     let effects = answer(engine, effects, "protection_state", protection(16, 5));
@@ -221,7 +225,7 @@ fn through_protection(engine: &mut Engine, effects: Vec<Effect>) -> Vec<Effect> 
     answer(engine, effects, "protection_state", protection(16, 3))
 }
 
-fn armed(effects: &[Effect]) -> bool {
+pub(super) fn armed(effects: &[Effect]) -> bool {
     effects
         .iter()
         .any(|e| matches!(e, Effect::Record(EventBody::Arm(arm)) if arm.state == ArmState::Armed))
@@ -246,7 +250,7 @@ pub(super) fn arm_with_readback(engine: &mut Engine, completed_at: Nanos) {
     assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Armed && a.at == completed_at)));
 }
 
-fn refusal(effects: &[Effect]) -> Option<&str> {
+pub(super) fn refusal(effects: &[Effect]) -> Option<&str> {
     effects.iter().find_map(|e| match e {
         Effect::Record(EventBody::Arm(arm)) if arm.state == ArmState::Refused => {
             arm.reason.as_ref().map(|d| d.kind.as_str())
@@ -902,7 +906,17 @@ fn watchdog_devices(count: usize, unreadable: &[usize]) -> Engine {
 
 /// The resident variant leaves exactly one supply without a watchdog.
 fn watchdog_fixture(count: usize, unreadable: &[usize], resident_without: Option<usize>) -> Engine {
-    let registry = std_registry();
+    watchdog_fixture_in(std_registry_declared(), count, unreadable, resident_without)
+}
+
+/// [`watchdog_fixture`] over `registry`: `count` devices on one connection, each opening one
+/// supply role with a group named `watchdog` offered and declared by its driver.
+pub(super) fn watchdog_fixture_in(
+    registry: hbs_catalog::Registry,
+    count: usize,
+    unreadable: &[usize],
+    resident_without: Option<usize>,
+) -> Engine {
     let mut dut = dut_ecu_a();
     let template = dut
         .roles
@@ -1029,7 +1043,7 @@ fn eight_watchdog_devices_fit_and_the_ninth_is_refused_without_dropping_one() {
     }
 }
 
-fn kicked_devices(effects: &[Effect]) -> Vec<&str> {
+pub(super) fn kicked_devices(effects: &[Effect]) -> Vec<&str> {
     effects
         .iter()
         .filter_map(|effect| match effect {
@@ -1176,7 +1190,7 @@ test Long
 /// A1 F6: driver admission alone cannot authorize protection writes for an unverified type.
 #[test]
 fn a_type_without_a_verified_product_owner_cannot_write_during_arming() {
-    let standard = std_registry();
+    let standard = std_registry_declared();
     let registry =
         hbs_catalog::Registry::new(standard.types().to_vec(), standard.units().clone()).unwrap();
     let dut = dut_ecu_a();
@@ -1213,7 +1227,7 @@ fn multichannel_admission_and_plan_delays_use_physical_devices() {
         (vec!["a2", "a1", "b"], true),
         (vec!["b", "a2", "a1"], true),
     ] {
-        let registry = std_registry();
+        let registry = std_registry_declared();
         let mut dut = dut_ecu_a();
         let role = dut
             .roles
@@ -1305,7 +1319,7 @@ test Order
 #[test]
 fn two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence() {
     for duplicate in [false, true] {
-        let registry = std_registry();
+        let registry = std_registry_declared();
         let mut profile = dut_ecu_a();
         let mut original = profile
             .roles
@@ -1518,7 +1532,7 @@ mod interactive_faults;
 mod manual;
 
 pub(super) fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
-    let registry = std_registry();
+    let registry = std_registry_declared();
     let mut profile = dut_ecu_a();
     profile.roles.retain(|r| r.name == name("main"));
     profile.safe_order = Some(vec![name("main")]);
@@ -2066,7 +2080,7 @@ fn finish_and_read_each_role(
 #[test]
 fn another_endpoints_readback_cannot_authorize_the_next_run_on_the_same_bench() {
     for right in ["off", "on"] {
-        let registry = std_registry();
+        let registry = std_registry_declared();
         let mut profile = dut_ecu_a();
         let mut first = profile
             .roles

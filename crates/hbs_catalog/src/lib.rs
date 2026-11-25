@@ -31,6 +31,10 @@
 //! elsewhere (a driver's `settings` and `target`, held against by `hbs_plan`) is read by the
 //! same functions and not by a copy: [`read_type_word`], [`read_typed_value`],
 //! [`read_typed_range`].
+//!
+//! Judgment D-26 (FX-D26) adds what a capability group protects, as the type file declares it
+//! (`protects`, `armed` of `[group.<g>]`): [`DeviceType::protections`] and
+//! [`DeviceType::protects`]. A group that declares nothing is an ordinary group whatever its name.
 
 mod build;
 mod code_command;
@@ -75,9 +79,10 @@ pub use forms::{
 pub use keyword::{KEYWORD_ENTRIES, KeywordEntry, keyword_entry};
 pub use kind::CatalogKind;
 pub use model::{
-    Derived, DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl,
-    SafeLookup, SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr, TwinLater,
-    TwinPut, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WriteSpan,
+    Derived, DeviceType, EffectDecl, GroupProtection, Param, Protects, Reading, ReadingClass,
+    ReadingField, SafeDecl, SafeLookup, SafePosition, SafeState, Stream, Timing, Twin, TwinEmit,
+    TwinExpr, TwinLater, TwinPut, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb,
+    WatchdogArmed, WriteSpan,
 };
 pub use pack::{DriverSummary, PackEntry, PackPlace, PackState};
 pub use parts::{

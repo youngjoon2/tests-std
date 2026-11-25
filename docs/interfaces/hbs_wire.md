@@ -1439,6 +1439,15 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 계약 41·42의 전송 멤버도 소유한다. knowledge::project는 대화의 논리 선언을 뽑고 static_input은 정적 검사의 선언을 복원한다. calculation은 계획 투영과 진단을 도구 결과로 쓴다. acp 모듈은 메시지의 메서드·필드와 확장 메타를 소유한다.
 
+#### 지식 정적 입력의 보호 선언 (FX-D26, FR 판정 99의 판단 D-26)
+
+`static_input.devices`의 원소에 선택 멤버 `protections`를 더했다. 타입의 그룹이 지키는 것의 선언(`hbs_catalog.md` 16.5.1절)을 버리지 않고 실어, 지식 서버가 복원한 `DeviceType`이 그것을 갖는다.
+
+- 꼴: 선언한 그룹마다 `{"group":"<그룹>","protects":<보호>}`, 그룹의 파일 차례. `<보호>`는 `"hardware"`이거나 `{"watchdog":{"armed":{"reading":"<읽기>","field":"<필드>","word":"<낱말>"}}}`이고, 무장 상태를 선언하지 않은 워치독은 `{"watchdog":{"armed":null}}`이다. 예(제품 std 0.6.0의 `supply@1`): `"protections":[{"group":"protection","protects":"hardware"},{"group":"watchdog","protects":{"watchdog":{"armed":{"reading":"watchdog_state","field":"state","word":"armed"}}}}]`. 멤버는 `streams` 뒤, 원소의 마지막이다.
+- 선언한 그룹이 없는 타입에는 멤버를 쓰지 않는다. 그래서 그런 원소의 바이트와 손 기준(`fixtures/s6/knowledge/*-v2.json`)은 그대로다. 멤버가 없는 원소는 선언 없음으로 읽는다(이 멤버 전에 쓴 판 2 스냅샷도 읽힌다). 스냅샷 판(`snapshot_version` 2)은 그대로다: 선택 멤버 하나를 더한 넓힘이고, 스냅샷은 대화마다 같은 빌드가 쓰고 읽는다. 모르는 멤버는 지금처럼 거부한다.
+- 시험: `tests/knowledge`의 `the_static_input_carries_what_a_group_protects`(손으로 쓴 멤버 글과의 대조, 복원한 supply의 선언, 선언 없는 레지스트리에는 멤버가 없음). 정책 `tools/policy/wire-keys.txt`에 `protections`, `protects`를 더했다(JSON 키로는 이 크레이트에만).
+- `hbs_knowledge_mcp.md`의 「지식 판 2의 멤버」 표의 `devices` 행과 그 아래 「판 2의 넓힘」 문단이 이 멤버를 적는다(수정 회차 1, 주도 세션의 판정: 판 2의 넓힘).
+
 ## FR 수정 FX-CLI (판정 96, 묶음 C의 더하기)
 
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.

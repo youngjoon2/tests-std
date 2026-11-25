@@ -540,12 +540,38 @@ impl Session {
             .find(|d| d.description.roles.iter().any(|r| r.role == *role))
     }
 
-    pub(crate) fn has_group(&self, device: &SessionDevice, group: &str) -> bool {
-        device.roles.iter().any(|role| {
-            self.opened
-                .iter()
-                .any(|r| r.role == role.role && r.groups.iter().any(|g| g.as_str() == group))
-        })
+    /// Whether an opened role of `device` offers a group its type declares a watchdog
+    /// (`protects = "watchdog"`, judgment D-26): a device arming may kick. The group's name
+    /// means nothing. A role whose type the engine cannot resolve is no guess either way: the
+    /// arming is refused with that role and the cause (`protection_unconfirmed`, as `prepare`
+    /// refuses it), not counted or left out of a kick lane.
+    pub(crate) fn offers_watchdog(
+        &self,
+        cx: &Context,
+        device: &SessionDevice,
+    ) -> Result<bool, Detail> {
+        for role in &device.roles {
+            for opened in self.opened.iter().filter(|r| r.role == role.role) {
+                let kind = cx.kind(&opened.role).map_err(|error| {
+                    reason(
+                        "protection_unconfirmed",
+                        format!(
+                            "{}: the type of the opened role is not known: {error:?}",
+                            opened.role.as_str()
+                        ),
+                    )
+                })?;
+                if opened.groups.iter().any(|group| {
+                    matches!(
+                        kind.protects(group),
+                        Some(hbs_catalog::Protects::Watchdog { .. })
+                    )
+                }) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     pub(crate) fn check_identities(&self) -> Result<(), Detail> {
@@ -559,7 +585,7 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn check_arm(&self, request: &ArmRequest) -> Result<(), Detail> {
+    pub(crate) fn check_arm(&self, cx: &Context, request: &ArmRequest) -> Result<(), Detail> {
         if request.fingerprint != self.description.fingerprint {
             return Err(reason(
                 "fingerprint_mismatch",
@@ -626,16 +652,17 @@ impl Session {
             }
         }
         for connection in &self.description.connections {
-            if self
+            let mut kicked = 0;
+            for state in self
                 .devices
                 .iter()
-                .filter(|d| {
-                    d.description.connection == connection.name
-                        && self.has_group(&d.description, "watchdog")
-                })
-                .count()
-                > MAX_KICK_DEVICES_PER_CONNECTION
+                .filter(|d| d.description.connection == connection.name)
             {
+                if self.offers_watchdog(cx, &state.description)? {
+                    kicked += 1;
+                }
+            }
+            if kicked > MAX_KICK_DEVICES_PER_CONNECTION {
                 return Err(reason("kick_capacity", connection.name.as_str()));
             }
         }

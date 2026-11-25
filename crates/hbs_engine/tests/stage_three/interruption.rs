@@ -3,7 +3,7 @@ mod late;
 
 use super::arming::{arm_with_readback, description, field, ready, send};
 use hbs_bench::fixtures::dut_ecu_a;
-use hbs_catalog::fixtures::std_registry;
+use hbs_catalog::fixtures::std_registry_declared;
 use hbs_engine::*;
 use hbs_record::{ControlLoss, EndState, EventBody, LineOutcome, StreamRef};
 use hbs_schema::fixtures::name;
@@ -95,7 +95,7 @@ fn pending_for(
     common_counter: bool,
     text: &str,
 ) -> (Engine, Vec<OpenedRole>, Vec<Effect>) {
-    let registry = std_registry();
+    let registry = std_registry_declared();
     let dut = dut_ecu_a();
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);
     let mut engine = match Engine::new(plan, Arc::new(registry), Arc::new(dut), config) {

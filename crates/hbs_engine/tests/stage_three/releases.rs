@@ -10,7 +10,7 @@ use hbs_schema::{Detail, Nanos, TimeSpan};
 use std::sync::Arc;
 
 fn registry() -> Registry {
-    let product = hbs_catalog::fixtures::std_registry();
+    let product = hbs_catalog::fixtures::std_registry_declared();
     let mut types = product.types().to_vec();
     let supply = match types
         .iter_mut()

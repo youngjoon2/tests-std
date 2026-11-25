@@ -1,0 +1,56 @@
+type = "example.psu@1"
+per_channel = true
+safe = { verb = "off", confirm = "output == off" }
+limit_kinds = ["voltage"]
+
+[verb.off]
+effect = "de_energize"
+confirmed_by = "output"
+
+[reading.output]
+class = "level"
+values = ["on", "off"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[group.guard]
+protects = "hardware"
+[group.guard.verb.cap]
+effect = "setpoint"
+confirmed_by = "guard_state"
+[group.guard.verb.cap.param.voltage]
+type = "voltage"
+limit = "voltage"
+[group.guard.reading.guard_state]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[group.guard.reading.guard_state.field.voltage]
+unit = "V"
+limit = "voltage"
+
+[group.protection.verb.trim]
+effect = "setpoint"
+confirmed_by = "trim_state"
+[group.protection.verb.trim.param.voltage]
+type = "voltage"
+limit = "voltage"
+[group.protection.reading.trim_state]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[group.protection.reading.trim_state.field.voltage]
+unit = "V"
+limit = "voltage"
+
+[twin]
+state = { output = "off", cap = "0 V", trim = "0 V" }
+groups = ["guard", "protection"]
+[twin.verb.off]
+set = { output = "off" }
+[twin.reading.output]
+value = "output"
+[twin.reading.guard_state]
+fields = { voltage = "cap" }
+[twin.reading.trim_state]
+fields = { voltage = "trim" }

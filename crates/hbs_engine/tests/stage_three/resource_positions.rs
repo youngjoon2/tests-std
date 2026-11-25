@@ -15,7 +15,7 @@ enum Failure {
 }
 
 fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<EventBody> {
-    let registry = hbs_catalog::fixtures::std_registry();
+    let registry = hbs_catalog::fixtures::std_registry_declared();
     let dut = hbs_bench::fixtures::dut_ecu_a();
     let text = "uses console uart\n\ntest Capture\n  start uart.capture as log\n  wait 10ms\n  stop log\n  wait 10ms\n  attach log\n  wait 10ms\n";
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);

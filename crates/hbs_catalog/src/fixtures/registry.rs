@@ -21,7 +21,8 @@ use hbs_schema::{
 use hbs_text::ByteRange;
 
 use crate::fixtures::std_pack::{
-    std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1,
+    product_supply_v1, std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1,
+    std_supply_v1,
 };
 use crate::fixtures::supply::supply_v1;
 use crate::registry::Content;
@@ -146,6 +147,35 @@ pub fn std_registry() -> Registry {
             place: PackPlace::User,
         }],
         ..Content::plain(std_types(), UnitTable::product())
+    })
+}
+
+/// [`std_registry`] with the supply type of the std pack this build ships
+/// ([`product_supply_v1`]), whose groups `protection` and `watchdog` declare what they protect
+/// (judgment D-26). The frozen supply declares nothing, so in [`std_registry`] those are
+/// ordinary groups and arming writes none of them. The pack entry and the five other types
+/// stay [`std_registry`]'s: the supply is the one std type with a protecting group. It is the
+/// registry the tests of arming with the std supply use.
+pub fn std_registry_declared() -> Registry {
+    std_registry_with_supply(product_supply_v1())
+}
+
+/// [`std_registry`] with `supply` in place of its type `supply@1`, in the std pack (`Product`):
+/// what a test of arming gives a supply type of its own declarations (judgment D-26: another
+/// group name, another declaration, none). `supply` keeps the id `supply@1`, so that the pack
+/// owns it; another id is a type no pack owns.
+pub fn std_registry_with_supply(supply: DeviceType) -> Registry {
+    let id = std_supply_v1().id;
+    let types = std_types()
+        .into_iter()
+        .map(|kind| if kind.id == id { supply.clone() } else { kind })
+        .collect();
+    Registry::assemble_with(Content {
+        packs: vec![std_pack_entry()],
+        problems: vec![RegistryProblem::PlaceNotRead {
+            place: PackPlace::User,
+        }],
+        ..Content::plain(types, UnitTable::product())
     })
 }
 
@@ -515,6 +545,7 @@ fn unit_type(
         safe: SafeDecl::None,
         limit_kinds: Vec::new(),
         groups: Vec::new(),
+        protections: Vec::new(),
         verbs: verb
             .map(|(verb, param)| Verb {
                 name: name(verb),

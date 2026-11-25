@@ -11,9 +11,9 @@ use hbs_script::fixtures::{compare, condition, reference, word};
 use hbs_script::{CompareOp, Condition};
 
 use crate::{
-    Derived, DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl,
-    SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr, TwinLater, TwinReading,
-    TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WriteSpan,
+    Derived, DeviceType, EffectDecl, GroupProtection, Param, Protects, Reading, ReadingClass,
+    ReadingField, SafeDecl, SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr,
+    TwinLater, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WatchdogArmed, WriteSpan,
 };
 
 /// `packs/std/pack.toml`: the manifest of the std pack.
@@ -99,10 +99,53 @@ pub fn digest_std_raw() -> Digest {
     )
 }
 
+/// `packs/std/types/supply.type.toml`: the supply type file of the std pack this build ships
+/// (std 0.6.0, judgment D-26). It is the frozen file [`TEXT_STD_SUPPLY`] with five lines more:
+/// the tables `[group.protection]` (`protects = "hardware"`) and `[group.watchdog]`
+/// (`protects = "watchdog"` and its `armed`), each right before the first table of its group.
+pub const TEXT_PRODUCT_SUPPLY: &str = include_str!("../../../../packs/std/types/supply.type.toml");
+
+/// The digest of [`TEXT_PRODUCT_SUPPLY`], computed by hand with Git Bash `sha256sum` and
+/// `Get-FileHash -Algorithm SHA256` (`fixtures/s7/csv/std.digests`, FX-D26).
+pub fn digest_product_supply() -> Digest {
+    known(
+        "digest_product_supply",
+        "sha256:f22c9f8f1f5844062b4eabda6d46a987aece7c3cb489bb907b07903190152b08",
+    )
+}
+
+/// The type of [`TEXT_PRODUCT_SUPPLY`]: [`std_supply_v1`] with what its two protecting groups
+/// declare (judgment D-26): `protection` protects the hardware, and `watchdog` is a watchdog
+/// that is armed when the field `state` of the reading `watchdog_state` is `armed`. Written by
+/// hand; nothing is read from the text.
+pub fn product_supply_v1() -> DeviceType {
+    DeviceType {
+        protections: vec![
+            GroupProtection {
+                group: name("protection"),
+                protects: Protects::Hardware,
+            },
+            GroupProtection {
+                group: name("watchdog"),
+                protects: Protects::Watchdog {
+                    armed: Some(WatchdogArmed {
+                        reading: name("watchdog_state"),
+                        field: name("state"),
+                        word: name("armed"),
+                    }),
+                },
+            },
+        ],
+        ..std_supply_v1()
+    }
+}
+
 /// `supply@1` of the std file: the stage-1 type with confirming readings and the state pair
 /// `output` (`on`, `off` and `clear_trip`, both energizing verbs reading `setpoint` fresh first,
 /// gate item I11), the not-known word of `output`, the five groups, and a twin with the
-/// protection, watchdog and sense state, ratings and the trip rule.
+/// protection, watchdog and sense state, ratings and the trip rule. The frozen file declares
+/// no protection (judgment D-26): its groups `protection` and `watchdog` are ordinary groups,
+/// and the declarations are [`product_supply_v1`]'s.
 pub fn std_supply_v1() -> DeviceType {
     let set_confirmed = |verb: Verb, confirmed_by: &str, pair: Option<&str>| Verb {
         confirmed_by: Some(name(confirmed_by)),
@@ -126,6 +169,7 @@ pub fn std_supply_v1() -> DeviceType {
             "ramp",
             "telemetry",
         ]),
+        protections: Vec::new(),
         verbs: vec![
             set_confirmed(
                 verb(
@@ -410,6 +454,7 @@ pub fn std_relay_v1() -> DeviceType {
         },
         limit_kinds: Vec::new(),
         groups: names(&["readback", "pulse", "metering"]),
+        protections: Vec::new(),
         verbs: vec![
             by_side("close"),
             by_side("open"),
@@ -548,6 +593,7 @@ pub fn std_debugger_v1() -> DeviceType {
         },
         limit_kinds: vec![name("voltage")],
         groups: names(&["flash", "symbols", "script", "trace", "target_power"]),
+        protections: Vec::new(),
         verbs: vec![
             confirmed(stimulate("connect", Vec::new())),
             toward_safe("disconnect"),
@@ -768,6 +814,7 @@ pub fn std_console_v1() -> DeviceType {
         }),
         limit_kinds: Vec::new(),
         groups: names(&["control_lines"]),
+        protections: Vec::new(),
         verbs: vec![
             send("send", "text", ValueType::Text),
             send("send_line", "text", ValueType::Text),
@@ -851,6 +898,7 @@ pub fn std_can_v1() -> DeviceType {
         }),
         limit_kinds: Vec::new(),
         groups: names(&["fd", "error_frames"]),
+        protections: Vec::new(),
         verbs: vec![
             verb(
                 None,
@@ -923,6 +971,7 @@ pub fn std_raw_v1() -> DeviceType {
         safe: SafeDecl::None,
         limit_kinds: Vec::new(),
         groups: Vec::new(),
+        protections: Vec::new(),
         verbs: vec![
             verb(
                 None,

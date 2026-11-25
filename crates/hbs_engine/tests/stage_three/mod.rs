@@ -5,6 +5,7 @@ mod control;
 mod durability;
 mod fault_positions;
 mod fx_bench;
+mod fx_d26;
 mod fx_end;
 mod fx_eng1;
 mod fx_eng2;

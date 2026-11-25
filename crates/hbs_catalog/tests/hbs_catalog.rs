@@ -16,7 +16,9 @@
 //! project. Stage 3's safety gate: the rule of safe verbs on its case table, the rule of the
 //! release verb, and the keys `released_by` and `span`. The contract 25 widening: the public
 //! grammar of type words, typed values and ranges, against its tables and against the decoder
-//! (`grammar`).
+//! (`grammar`). Judgment D-26: what a group protects, `protects` and `armed`, by declaration and
+//! never by a group's name, and the supply type file of the std pack this build ships
+//! (`protects`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -62,6 +64,8 @@ mod packs;
 mod principles;
 #[cfg(feature = "fixtures")]
 mod properties;
+#[cfg(feature = "fixtures")]
+mod protects;
 #[cfg(feature = "fixtures")]
 mod registry;
 #[cfg(feature = "fixtures")]

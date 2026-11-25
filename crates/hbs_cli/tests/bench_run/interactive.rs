@@ -3,6 +3,7 @@
 use super::*;
 mod callback_faults;
 mod debug_faults;
+mod declared_groups;
 mod dll_fault;
 mod exchange_faults;
 mod fx_bench;
@@ -426,8 +427,8 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     );
     let test = pin(&req.run.tests[0].path);
     // Independent input list for this hand project: one test, one leaf, no sim or imports,
-    // registry digest over the demo 0.2.0 and std 0.5.0 pack lines and the demo.fan pin.
-    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:68cab0fdbe2de5283597bcbf3fbdcbc5b3ce4d1b212efcb6ae84402fa93a16a7\n",test.sha256,fresh.sha256).as_bytes());
+    // registry digest over the demo 0.2.0 and std 0.6.0 pack lines and the demo.fan pin.
+    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:f70005a39299c0bafd2686ffee176a5aa9eb91c204f6bd2135068617fe72a26c\n",test.sha256,fresh.sha256).as_bytes());
     let start = c::Start {
         bench_session: Some(id.session),
         target: Known::Known(c::Target::Bench),

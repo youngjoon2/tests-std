@@ -558,13 +558,15 @@ pub(super) fn opened(
                 let Some(role) = dut.roles.iter().find(|r| r.name == port.role) else {
                     continue;
                 };
-                if (role.feeds.is_some() || !role.limits.is_empty())
-                    && !(ep.groups.iter().any(|g| g.as_str() == "protection")
-                        && device
-                            .declared_groups
-                            .iter()
-                            .any(|g| g.as_str() == "protection"))
-                {
+                // Whether the endpoint protects the hardware of this role was decided where the
+                // role was bound, from its type's declarations (`Route::hardware`, judgment
+                // D-26). A role without its route is not known to be protected: software only.
+                let hardware = bound
+                    .routes
+                    .iter()
+                    .find(|route| route.role == port.role)
+                    .is_some_and(|route| route.hardware);
+                if (role.feeds.is_some() || !role.limits.is_empty()) && !hardware {
                     let rail = role
                         .feeds
                         .iter()
@@ -701,6 +703,36 @@ pub(super) fn opened(
     }
     Ok(())
 }
+/// Whether an endpoint of a device of type `kind` protects the hardware: it reports a group
+/// (`reported`) that the type declares `protects = "hardware"` and the driver declares
+/// (`declared`). The group's name means nothing (judgment D-26): a role it does not protect is
+/// bound by the software only.
+pub(super) fn protects_hardware(
+    kind: &hbs_catalog::DeviceType,
+    reported: &[hbs_schema::Name],
+    declared: &[hbs_schema::Name],
+) -> bool {
+    reported.iter().any(|group| {
+        kind.protects(group) == Some(&hbs_catalog::Protects::Hardware) && declared.contains(group)
+    })
+}
+
+/// The verbs arming writes on a device of type `kind` (`hbs_engine.md` 17.5): the `setpoint`
+/// verbs of each group the type declares protecting (judgment D-26) that the driver declares
+/// (`declared`) and an opened role offers (`offered`). Never chosen by a group's name.
+pub(super) fn arming_verbs<'k>(
+    kind: &'k hbs_catalog::DeviceType,
+    declared: &'k [hbs_schema::Name],
+    offered: impl Fn(&hbs_schema::Name) -> bool + 'k,
+) -> impl Iterator<Item = &'k hbs_catalog::Verb> + 'k {
+    kind.verbs.iter().filter(move |verb| {
+        verb.effect == hbs_catalog::EffectDecl::Always(hbs_schema::EffectClass::Setpoint)
+            && verb.group.as_ref().is_some_and(|group| {
+                kind.protects(group).is_some() && declared.contains(group) && offered(group)
+            })
+    })
+}
+
 fn replace(items: &mut Vec<c::BenchEvidence>, entry: c::BenchEvidence) {
     if let Some(old) = items
         .iter_mut()
@@ -1082,3 +1114,9 @@ pub(super) fn final_state(report: &c::BenchObservation) -> c::BenchPhase {
     }
     result.unwrap_or(c::BenchPhase::SafeUnconfirmed)
 }
+
+/// Judgment D-26 on the bench host: the protection read back and the software-only bound of a
+/// role follow the type's declarations, never a group's name (`fixtures/protection_tests.rs`).
+#[cfg(test)]
+#[path = "../fixtures/protection_tests.rs"]
+mod protection_tests;

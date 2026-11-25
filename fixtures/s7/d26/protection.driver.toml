@@ -1,0 +1,14 @@
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "1 s" }
+channels = { first = 1, count = 1 }
+transport = { kind = "tcp" }
+open_effects = ["bytes"]
+identify = { query = "ID?", reply = "DEMO,{serial}" }
+
+[verb.off]
+send = "OFF"
+[reading.output]
+query = "OUT?"
+reply = "{output:word}"
+map = { OFF = "off", ON = "on" }
+[verb.trim]
+send = "TRIM {voltage:dec(0,V)}"

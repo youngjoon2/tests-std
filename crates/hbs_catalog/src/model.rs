@@ -15,7 +15,9 @@ use hbs_script::Condition;
 /// Invariants: verb, reading and stream names are unique across the three lists (base and
 /// group members share one name space); every `limit` of a parameter or a reading field is in
 /// `limit_kinds`; every `requires_fresh` and `confirmed_by` entry names a level reading; every
-/// safe verb names a verb; every `group` of a member is in `groups`.
+/// safe verb names a verb; every `group` of a member is in `groups`; every group of
+/// `protections` is in `groups`, once, and the `armed` of a watchdog names a level reading of
+/// the type, a field of it and a word of that field's enumeration that is no `not_known` word.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceType {
     pub id: TypeId,
@@ -29,6 +31,10 @@ pub struct DeviceType {
     pub limit_kinds: Vec<Name>,
     /// The capability groups the type declares (`[group.<g>]`), in file order.
     pub groups: Vec<Name>,
+    /// The groups that declare what they protect (`[group.<g>]`'s `protects`, judgment D-26),
+    /// in file order. A group without the declaration is an ordinary group, whatever its name:
+    /// nothing reads a protection from a group's name.
+    pub protections: Vec<GroupProtection>,
     /// Base verbs and group verbs, in file order (base first).
     pub verbs: Vec<Verb>,
     /// Base readings and group readings, in file order (base first).
@@ -39,6 +45,41 @@ pub struct DeviceType {
     pub units: Vec<UnitDecl>,
     /// `None` only with an explicit `twin = "none"`.
     pub twin: Option<Twin>,
+}
+
+/// One capability group that declares what it protects (`protects`, `hbs_catalog.md` 16.5,
+/// judgment D-26).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupProtection {
+    /// A group of the type.
+    pub group: Name,
+    pub protects: Protects,
+}
+
+/// What a group protects. Arming writes the `setpoint` verbs of such a group that the opened
+/// endpoint offers, and reads them back (`hbs_engine.md` 17.5); it writes no verb of another
+/// group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Protects {
+    /// `protects = "hardware"`: the instrument's own protection (OVP, OCP). Each parameter of
+    /// its `setpoint` verbs is bound to a limit kind of the role.
+    Hardware,
+    /// `protects = "watchdog"`: the instrument's watchdog. Each parameter of its `setpoint`
+    /// verbs is a duration.
+    Watchdog {
+        /// What reads "armed" (`armed`). `None`: the group declares nothing, so whether the
+        /// watchdog is armed is not known, and arming refuses it.
+        armed: Option<WatchdogArmed>,
+    },
+}
+
+/// `armed = { reading, field, word }` of a watchdog group: the watchdog is armed exactly when
+/// the field `field` of the level reading `reading` holds the word `word`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WatchdogArmed {
+    pub reading: Name,
+    pub field: Name,
+    pub word: Name,
 }
 
 /// What safing a role of the type reaches, as the type declares it.
@@ -382,6 +423,15 @@ impl DeviceType {
     /// The stream with this name.
     pub fn stream(&self, name: &Name) -> Option<&Stream> {
         self.streams.iter().find(|stream| stream.name == *name)
+    }
+
+    /// What the group `group` protects, as the type declares it. `None` for an ordinary group
+    /// and for a name that is no group of the type.
+    pub fn protects(&self, group: &Name) -> Option<&Protects> {
+        self.protections
+            .iter()
+            .find(|protection| protection.group == *group)
+            .map(|protection| &protection.protects)
     }
 
     /// The safe state of a role of this type that names `safe_word` (`safe = "<word>"` in the

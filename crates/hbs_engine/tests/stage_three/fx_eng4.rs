@@ -458,7 +458,7 @@ fn an_unstored_release_plan_leaves_the_next_test_unrun() {
 /// state (as `releases.rs` has it), so powering stores a new release plan first, and the
 /// simulator does not store it.
 pub(super) fn unstored_release_plan(text: &str) -> Driven {
-    let product = hbs_catalog::fixtures::std_registry();
+    let product = hbs_catalog::fixtures::std_registry_declared();
     let mut types = product.types().to_vec();
     let Some(supply) = types
         .iter_mut()

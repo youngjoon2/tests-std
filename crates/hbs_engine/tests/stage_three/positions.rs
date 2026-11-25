@@ -102,7 +102,7 @@ fn exercise_session(
     debug_resume: Option<DebugAction>,
     violations: &mut Vec<String>,
 ) -> (Vec<String>, Vec<Event>, hbs_record::RunResult) {
-    let registry = hbs_catalog::fixtures::std_registry();
+    let registry = hbs_catalog::fixtures::std_registry_declared();
     let mut dut = hbs_bench::fixtures::dut_ecu_a();
     if interactive {
         dut.roles.retain(|r| r.name == name("main"));

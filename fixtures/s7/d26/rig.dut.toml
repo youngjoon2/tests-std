@@ -1,0 +1,10 @@
+schema = 1
+name = "rig_a"
+[rail.vbat]
+nominal = "12 V"
+min = "6 V"
+max = "16 V"
+max_current = "3 A"
+[role.main]
+type = "example.psu"
+feeds = "vbat"

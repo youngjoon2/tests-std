@@ -39,6 +39,7 @@ pub fn device_type(
         safe: SafeDecl::Fixed(safe),
         limit_kinds,
         groups: Vec::new(),
+        protections: Vec::new(),
         verbs,
         readings,
         streams: Vec::new(),
