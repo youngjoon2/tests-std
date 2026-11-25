@@ -1,0 +1,12 @@
+# FX-FMT: physical quantities in register devices and Modbus TCP (judgment 99, GEN-R-13)
+base PENDING
+path crates/hbs_bench/**
+path crates/hbs_driver_std/**
+path crates/hbs_transport/**
+path templates/**
+path fixtures/s9/register/**
+path fixtures/README.md
+path docs/interfaces/hbs_bench.md
+path docs/interfaces/hbs_driver_std.md
+path docs/interfaces/hbs_transport.md
+crate hbs_cli

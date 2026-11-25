@@ -480,3 +480,11 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | (절차) | FX-WIZ 에이전트가 PowerShell `[IO.File]`에 상대 경로를 주어 main worktree의 `crates/hbs_view_bench/src/editor.rs` 한 줄을 고쳤다가 `git checkout --`으로 되돌렸다(FX-BENCH와 같은 사고, AGENTS 7절). 주도 세션이 main이 깨끗함을 확인했다. 앞으로 띄우는 글에 ".NET 호출의 현재 폴더는 main일 수 있으니 절대 경로만 쓴다"를 넣는다 | - |
 | 소유자 화면 확인에 더함 | 마법사의 단계 줄과 콤보박스 목록, 역할 단계의 칸 수, 벤치 쪽 단추 일곱의 감김, 신원·탐색 행의 잘림, 탐색 찾기 창, 실제 한글 입력기 | - |
 | 문서 2차에 더함 | 3 | FX-PORT: 포트 상실로 끝난 실행에서도 끊긴 판정 줄이 `미평가(포트 상실)`로 남는다. `hbs_record::fixtures::REFERENCE_RECORD`의 "모든 기준 기록은 판 1" 문장이 낡았다 |
+
+### FX-CLEAN의 요청에 대한 판정 (2026-11-26)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. `hbs_plan`의 `LocalizedText` 다시 내보내기 | (a)를 고른다: `hbs_knowledge_mcp`가 `hbs_schema`에 의존하고(계층 허용) `hbs_plan`의 다시 내보내기와 계약의 예외 문장을 지운다 | FX-MEAS |
+| 2. 문서 | `hbs_cli.md` 20.4 A8 행의 영어 이유 문장, `hbs_view_results.md`·`hbs_view_run.md`의 판정 줄 `미평가(<끝>)`, 설명서의 「미평가(이 버전이 모르는 값 stopped)」 문장들 | 문서 2차 |
+| (남은 것 1) 실행 패널에 판정 줄 행이 없다 | 설계대로다. 패널은 테스트와 끝을 말하고 판정 줄은 결과 보기가 말한다 | - |
