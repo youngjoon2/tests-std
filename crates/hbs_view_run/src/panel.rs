@@ -11,6 +11,14 @@ use hbs_station::{SessionState, StationEvent};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use std::sync::Arc;
 
+/// What the lines of a series of DUT profiles were made from: the series, the run under way
+/// (its id and whether it ended) and the language.
+type SeriesBasis = (
+    Arc<hbs_runs::RunSeries>,
+    Option<(hbs_runs::RunId, bool)>,
+    hbs_ui::UiLanguage,
+);
+
 pub struct RunPanel {
     last_notice: Option<hbs_schema::language::LocalizedText>,
     pub(super) services: RunServices,
@@ -29,6 +37,10 @@ pub struct RunPanel {
     /// The verdicts of the finished run's record counted (FX-RES), made with `end_facts`.
     end_summary: Option<(SharedString, Icon)>,
     end_basis: Option<(Arc<hbs_runs::RunOutcome>, hbs_ui::UiLanguage)>,
+    /// The runs of a choice of several DUT profiles (FX-START, judgment D-28), made in `show`
+    /// from `series_basis` when it changes.
+    series_lines: Arc<[(SharedString, Icon)]>,
+    series_basis: Option<SeriesBasis>,
     /// The focus of [결과 보기] (FX-RES).
     results_focus: FocusHandle,
     /// The breakpoint list (FX-BRK).
@@ -132,6 +144,8 @@ pub fn create_run_panel(
             end_facts: Arc::from([]),
             end_summary: None,
             end_basis: None,
+            series_lines: Arc::from([]),
+            series_basis: None,
             results_focus: focus_handle(tab_index + 9, cx),
             breakpoints,
             replaying: None,
@@ -187,6 +201,12 @@ impl RunPanel {
     /// run has no record; `None` while the run is not finished and for a record without tests.
     pub fn end_summary(&self) -> Option<(SharedString, Icon)> {
         self.end_summary.clone()
+    }
+    /// The runs of the last choice of several DUT profiles (FX-START, judgment D-28): a head
+    /// line, each ended run as `<profile> · <state> · <stage> · 판정 · …`, the worst first, the
+    /// run under way, then the profiles still to run or that did not. Empty without a series.
+    pub fn series_lines(&self) -> Arc<[(SharedString, Icon)]> {
+        self.series_lines.clone()
     }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
@@ -261,6 +281,23 @@ impl RunPanel {
                 None => start.clone(),
             },
         };
+        // Made again only when the series, the run under way or the language changes.
+        let basis = snapshot.series.clone().map(|series| {
+            let running = current.map(|r| (r.id, r.phase == Phase::Ended));
+            (series, running, lang)
+        });
+        let same = match (&self.series_basis, &basis) {
+            (Some((a, ra, la)), Some((b, rb, lb))) => Arc::ptr_eq(a, b) && ra == rb && la == lb,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.series_lines = match &snapshot.series {
+                Some(series) => crate::series::lines(lang, series, current),
+                None => Arc::from([]),
+            };
+            self.series_basis = basis;
+        }
         // The record's facts of a finished run, made again only for a new outcome or language.
         match current
             .filter(|r| r.phase == Phase::Ended)
@@ -451,7 +488,8 @@ impl RunPanel {
                 lang.label("No previous run", "마지막 실행 없음")
             }))
         })?;
-        self.launch.update(cx, |l, cx| l.rerun(last, cx))
+        let choices = self.snapshot.last_choices.clone();
+        self.launch.update(cx, |l, cx| l.rerun(last, &choices, cx))
     }
     pub(super) fn notice(
         &mut self,
@@ -686,6 +724,11 @@ impl Render for RunPanel {
             )
             .children(
                 self.end_facts
+                    .iter()
+                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
+            )
+            .children(
+                self.series_lines
                     .iter()
                     .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             )

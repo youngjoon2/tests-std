@@ -163,7 +163,7 @@ fn start(engine: &mut Engine, project: &Path, output: &Path, monitor: Option<boo
     else {
         panic!("{:?}", refused.reason);
     };
-    start.input_sha256 = actual;
+    start.input_sha256 = Some(actual);
     let answer = engine.call(c::Method::Start, &start.encode().unwrap());
     // The reply's result, masked, is the transcript's (its request id is the engine's count of
     // this connection's requests, one more for the refused start).

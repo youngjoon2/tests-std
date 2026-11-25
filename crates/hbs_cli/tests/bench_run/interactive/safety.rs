@@ -12,13 +12,16 @@ pub(super) fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -
         target: Known::Known(c::Target::Bench),
         tests: vec![test],
         profile_chain: vec![dut],
-        input_sha256: hbs_files::digest(bytes.as_bytes()).hex().into(),
+        input_sha256: Some(hbs_files::digest(bytes.as_bytes()).hex().into()),
+        test_inputs: vec![],
         selection: c::Selection {
             tests: vec![],
             tags: vec![],
         },
         output_parent: req.run.out.to_str().unwrap().into(),
         monitor: None,
+        images: vec![],
+        real_time: None,
     }
 }
 

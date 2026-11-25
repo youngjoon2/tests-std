@@ -40,7 +40,15 @@ pub struct Start {
     pub tests: Vec<InputFile>,
     /// Selected leaf profile first, followed by its parents in extends order.
     pub profile_chain: Vec<InputFile>,
-    pub input_sha256: String,
+    /// The run input digest of the whole run (`hbs_cli.md` 20.4 A12). A start of two or more
+    /// test files may give [`Start::test_inputs`] in its place (FX-START): exactly one of the
+    /// two is there.
+    pub input_sha256: Option<String>,
+    /// One run input digest per test file, in the order of `tests` (FX-START, member
+    /// `test_inputs` in the place of `input_sha256`): the digest of a run of that test file
+    /// alone with the same profile, which is what a client that analyses each file on its own
+    /// makes. Only with two or more test files; empty, the member is absent.
+    pub test_inputs: Vec<String>,
     pub target: Known<Target>,
     pub selection: Selection,
     pub output_parent: String,
@@ -49,6 +57,22 @@ pub struct Start {
     /// simulation run. Absent, the start's bytes are those of before and nothing is sent. Only a
     /// simulated start carries it: a bench run's evidence is its connection's (`bench.observe`).
     pub monitor: Option<bool>,
+    /// The image files this PC runs with in place of the profile's (FX-START, member `images`
+    /// after `monitor`), as the command line's `--image <name>=<path>`. Empty, the member is
+    /// absent. The engine reads and hashes each file when the run starts.
+    pub images: Vec<ImageInput>,
+    /// Real speed (FX-START, member `real_time` after `images`): `Some(true)` asks the engine
+    /// not to let the virtual time of this simulation run go ahead of the wall clock. Only a
+    /// simulated start carries it. It changes no byte of the record.
+    pub real_time: Option<bool>,
+}
+
+/// One image override of a start (FX-START): a name the run's DUT profile declares and the file
+/// to run with in its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageInput {
+    pub name: String,
+    pub path: String,
 }
 
 /// A folder exists. This says nothing about preflight, execution or the result.

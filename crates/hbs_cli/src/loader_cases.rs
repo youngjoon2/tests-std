@@ -509,6 +509,16 @@ fn each_test_file_gets_the_listed_profiles_it_names() {
     let load = case.load(&[TEST, "프로젝트 폴더/tests/t 2.hbt"], DUT);
     let loaded = load.loaded();
     assert_eq!(loaded.inputs.listed.len(), 1);
+    // FX-START: the first file's run alone has the listed profile it read; the second names
+    // only one that is missing. Slips: every listed profile given to every file, none at all.
+    assert_eq!(loaded.inputs.listed_of_tests, [vec![0], vec![]]);
+    // A run of each file alone has a digest of its own, and neither is the whole run's (which
+    // holds both files).
+    let each = crate::run_inputs::test_digests(&loaded.inputs);
+    let whole = crate::run_inputs::input_digest(&loaded.inputs);
+    assert_eq!(each.len(), 2);
+    assert_ne!(each[0], each[1]);
+    assert!(!each.contains(&whole));
     let second = format!(
         "{}:4:8 warning[dut-profile-unknown] ",
         case.shown("프로젝트 폴더/tests/t 2.hbt")

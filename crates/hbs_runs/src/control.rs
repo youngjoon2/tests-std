@@ -16,6 +16,8 @@ pub(super) struct Active {
     stops: AcceptedStops,
     finishing: bool,
     waiting: Vec<ClientEvent>,
+    /// The run is one of the series of DUT profiles under way (FX-START): its end is added to it.
+    in_series: bool,
 }
 impl AcceptedStops {
     fn accepted(self) -> Self {
@@ -39,31 +41,67 @@ fn input(file: &RunInputFile) -> Result<InputFile, RunError> {
         sha256: file.digest.hex().into(),
     })
 }
-fn message(request: &RunRequest, monitored: bool) -> Result<StartRequest, RunError> {
+fn message(
+    request: &RunRequest,
+    choices: &RunChoices,
+    monitored: bool,
+) -> Result<StartRequest, RunError> {
     let (tests, tags) = match &request.scope {
         RunScope::File => (Vec::new(), Vec::new()),
         RunScope::Test(title) => (vec![title.to_string()], Vec::new()),
         RunScope::Tag(name) => (Vec::new(), vec![name.as_str().into()]),
     };
     // A simulated run of a model that shows run monitors subscribes its monitor (FX-SIMMON). A
-    // bench run's evidence is its connection's monitor (`bench.observe`).
-    let (target, bench_session, monitor) = match request.target {
-        RunTarget::Simulated => (Target::Simulated, None, monitored.then_some(true)),
-        RunTarget::Bench { session } => (Target::Bench, Some(session), None),
+    // bench run's evidence is its connection's monitor (`bench.observe`). Real speed is a
+    // simulated run's (FX-START): a bench run is in real time.
+    let (target, bench_session, monitor, real_time) = match request.target {
+        RunTarget::Simulated => (
+            Target::Simulated,
+            None,
+            monitored.then_some(true),
+            choices.real_time.then_some(true),
+        ),
+        RunTarget::Bench { session } => (Target::Bench, Some(session), None, None),
     };
+    let mut files = vec![input(&request.file)?];
+    for more in choices.more.iter() {
+        files.push(input(&more.file)?);
+    }
+    // One file: the run input digest of the run, as before. Several: each file's own, the
+    // digests the workspace made of each (FX-START, `hbs_wire.md` 25.1.1).
+    let (input_sha256, test_inputs) = if choices.more.is_empty() {
+        (Some(request.input_digest.hex().into()), Vec::new())
+    } else {
+        let mut each = vec![request.input_digest.hex().to_owned()];
+        each.extend(choices.more.iter().map(|m| m.input_digest.hex().to_owned()));
+        (None, each)
+    };
+    let images = choices
+        .images
+        .iter()
+        .map(|image| {
+            Ok(hbs_engine_client::ImageInput {
+                name: image.name.as_str().to_owned(),
+                path: wire_path(&image.path)?,
+            })
+        })
+        .collect::<Result<_, RunError>>()?;
     Ok(StartRequest {
         monitor,
         bench_session,
-        tests: vec![input(&request.file)?],
+        tests: files,
         profile_chain: request
             .profile_chain
             .iter()
             .map(input)
             .collect::<Result<_, _>>()?,
-        input_sha256: request.input_digest.hex().into(),
+        input_sha256,
+        test_inputs,
         target: Known::Known(target),
         selection: Selection { tests, tags },
         output_parent: wire_path(&request.out)?,
+        images,
+        real_time,
     })
 }
 
@@ -84,7 +122,7 @@ impl Runs {
         request: RunRequest,
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
-        self.start_selection(generation, control, request, None, cx)
+        self.start_with(generation, control, request, RunChoices::default(), None, cx)
     }
     pub fn start_debug(
         &mut self,
@@ -95,19 +133,23 @@ impl Runs {
         pause_on_failure: bool,
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
-        self.start_selection(
+        self.start_with(
             generation,
             control,
             request,
+            RunChoices::default(),
             Some((breakpoints, pause_on_failure)),
             cx,
         )
     }
-    fn start_selection(
+    /// A start with the run's other test files, image overrides and real speed (FX-START), and
+    /// with the debugger's breakpoints and pause-on-failure when `debug` is given.
+    pub fn start_with(
         &mut self,
         generation: u64,
         control: Rc<RefCell<EngineControl>>,
         request: RunRequest,
+        choices: RunChoices,
         debug: Option<(Vec<hbs_schema::StepRef>, bool)>,
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
@@ -118,7 +160,8 @@ impl Runs {
         if let Some(review) = self.run_review(&request, debugging) {
             return Err(RunError::ReviewRequired(review));
         }
-        let message = message(&request, self.monitor_runs)?;
+        let message = message(&request, &choices, self.monitor_runs)?;
+        let choices = Arc::new(choices);
         self.next_id = self.next_id.checked_add(1).ok_or_else(|| {
             RunError::InvalidInput(hbs_schema::human_text!(
                 "Run identifiers exhausted",
@@ -142,6 +185,11 @@ impl Runs {
         if self.reviewed.dispatched(request.as_ref(), debugging) {
             self.save_reviews(cx);
         }
+        let snapshot = Arc::make_mut(&mut self.snapshot);
+        // A run started while a series of DUT profiles goes on is one of its runs (FX-START).
+        let in_series = snapshot.series.as_ref().is_some_and(|series| {
+            series.stopped.is_none() && series.ended.len() < series.profiles.len()
+        });
         self.active = Some(Active {
             id,
             generation,
@@ -152,9 +200,10 @@ impl Runs {
             stops: AcceptedStops::None,
             finishing: false,
             waiting: Vec::new(),
+            in_series,
         });
-        let snapshot = Arc::make_mut(&mut self.snapshot);
         snapshot.last = Some(request.clone());
+        snapshot.last_choices = choices.clone();
         snapshot.current = Some(Arc::new(RunView {
             debug: None,
             debug_received: None,
@@ -162,6 +211,7 @@ impl Runs {
             generation,
             engine_run: None,
             request,
+            choices,
             phase: Phase::Starting,
             stops: AcceptedStops::None,
             stop_pending: false,
@@ -524,24 +574,63 @@ impl Runs {
         results: Result<Arc<RunResults>, ResultsError>,
         cx: &mut Context<Self>,
     ) {
-        self.active.take();
+        let in_series = self.active.take().is_some_and(|active| active.in_series);
         let cause = match (&cause, results.as_ref().ok().and_then(|r| r.control_loss)) {
             (EndCause::Finished | EndCause::Stopped, Some(reason)) => EndCause::ControlLost(reason),
             _ => cause,
         };
-        self.update_current(
-            |run| {
-                run.phase = Phase::Ended;
-                run.stop_pending = false;
-                run.frames = Arc::from([]);
-                run.outcome = Some(Arc::new(RunOutcome {
-                    cause,
-                    exit,
-                    results,
-                }));
-            },
-            cx,
-        );
+        let snapshot = Arc::make_mut(&mut self.snapshot);
+        let Some(current) = &mut snapshot.current else {
+            return;
+        };
+        let run = Arc::make_mut(current);
+        run.phase = Phase::Ended;
+        run.stop_pending = false;
+        run.frames = Arc::from([]);
+        run.outcome = Some(Arc::new(RunOutcome {
+            cause,
+            exit,
+            results,
+        }));
+        // The series of DUT profiles keeps the run's end (FX-START), in the order of the runs.
+        if in_series && let Some(series) = &mut snapshot.series {
+            let series = Arc::make_mut(series);
+            let mut ended = series.ended.to_vec();
+            ended.push(current.clone());
+            series.ended = ended.into();
+        }
+        self.changed(cx);
+    }
+
+    /// A choice of several DUT profiles starts (FX-START, judgment D-28): the runs started from
+    /// now on are its runs, one per profile in `profiles`' order, until each has ended or
+    /// [`Runs::stop_series`]. The series before is replaced.
+    pub fn begin_series(&mut self, profiles: Arc<[Arc<Path>]>, cx: &mut Context<Self>) {
+        Arc::make_mut(&mut self.snapshot).series = Some(Arc::new(RunSeries {
+            profiles,
+            ended: Arc::from([]),
+            stopped: None,
+        }));
+        self.changed(cx);
+    }
+
+    /// The series of DUT profiles under way stops for `why` (a person's stop, a start that could
+    /// not be made): the profiles that did not run do not. A series that ended or none changes
+    /// nothing.
+    pub fn stop_series(
+        &mut self,
+        why: hbs_schema::language::LocalizedText,
+        cx: &mut Context<Self>,
+    ) {
+        let snapshot = Arc::make_mut(&mut self.snapshot);
+        let Some(series) = &mut snapshot.series else {
+            return;
+        };
+        if series.stopped.is_some() || series.ended.len() >= series.profiles.len() {
+            return;
+        }
+        Arc::make_mut(series).stopped = Some(why);
+        self.changed(cx);
     }
 }
 
@@ -584,8 +673,9 @@ mod tests {
             (RunScope::Tag(tag), vec![], vec!["fast"]),
         ] {
             request.scope = scope;
-            let header =
-                message(&request, false).unwrap_or_else(|error| panic!("request: {error:?}"));
+            let none = RunChoices::default();
+            let header = message(&request, &none, false)
+                .unwrap_or_else(|error| panic!("request: {error:?}"));
             assert_eq!(header.selection.tests, tests);
             assert_eq!(header.selection.tags, tags);
             assert_eq!(header.tests.len(), 1);
@@ -599,14 +689,17 @@ mod tests {
                     .collect::<Vec<_>>(),
                 ["example/leaf.dut.toml", "example/parent.dut.toml"]
             );
-            assert_eq!(header.input_sha256, sha);
+            assert_eq!(header.input_sha256.as_deref(), Some(sha.as_str()));
+            assert!(header.test_inputs.is_empty());
+            assert!(header.images.is_empty());
+            assert_eq!(header.real_time, None);
             assert_eq!(header.output_parent, "example/out");
             assert_eq!(header.target, Known::Known(Target::Simulated));
             assert_eq!(header.bench_session, None);
             // FX-SIMMON: a simulated run subscribes its monitor only for a model that shows run
             // monitors; a bench run never does (its connection's monitor is subscribed apart).
             assert_eq!(header.monitor, None);
-            let monitored = message(&request, true).unwrap();
+            let monitored = message(&request, &none, true).unwrap();
             assert_eq!(monitored.monitor, Some(true));
             assert_eq!(
                 StartRequest {
@@ -616,15 +709,88 @@ mod tests {
                 header
             );
             request.target = RunTarget::Bench { session: 42 };
-            let bench = message(&request, false).unwrap();
+            let bench = message(&request, &none, false).unwrap();
             assert_eq!(bench.target, Known::Known(Target::Bench));
             assert_eq!(bench.bench_session, Some(42));
-            assert_eq!(message(&request, true).unwrap().monitor, None);
+            assert_eq!(message(&request, &none, true).unwrap().monitor, None);
             assert_eq!(bench.selection, header.selection);
             assert_eq!(bench.tests, header.tests);
             assert_eq!(bench.profile_chain, header.profile_chain);
             assert_eq!(bench.input_sha256, header.input_sha256);
             request.target = RunTarget::Simulated;
         }
+    }
+
+    /// FX-START: a run of two test files, a tag, an image override and real speed is the start
+    /// of the hand transcript `fixtures/s9/start/start.transcript` (its paths masked): each
+    /// file's own run digest in `test_inputs` and no whole-run digest, the image's name and
+    /// path, `real_time`. A bench run of the same choices drops real speed. The slips: the other
+    /// files dropped or reordered, the first file's digest sent as the whole run's, the image
+    /// lost, real speed on a bench start or on a start that did not ask for it.
+    #[test]
+    fn a_run_of_two_files_an_image_and_real_speed_is_the_hand_transcripts_start() {
+        const TRANSCRIPT: &str =
+            include_str!("../../../fixtures/s9/start/start.transcript");
+        let digest = |fill: char| {
+            Digest::new(&format!("sha256:{}", fill.to_string().repeat(64)))
+                .unwrap_or_else(|| panic!("hand digest"))
+        };
+        let file = |path: &str, fill: char| RunInputFile {
+            path: Path::new(path).into(),
+            digest: digest(fill),
+        };
+        let request = RunRequest {
+            target: RunTarget::Simulated,
+            file: file("C:/EXAMPLE/project/tests/boot.hbt", '1'),
+            scope: RunScope::Tag(Name::new("smoke").unwrap_or_else(|| panic!("hand tag"))),
+            inputs: Arc::from([]),
+            profile_chain: Arc::from([file("C:/EXAMPLE/project/duts/board_a.dut.toml", '3')]),
+            input_digest: digest('4'),
+            out: Path::new("C:/EXAMPLE/project/.hbstudio/runs").into(),
+        };
+        let choices = RunChoices {
+            more: Arc::from([RunMoreFile {
+                file: file("C:/EXAMPLE/project/tests/power.hbt", '2'),
+                input_digest: digest('5'),
+            }]),
+            images: Arc::from([RunImage {
+                name: Name::new("app").unwrap_or_else(|| panic!("hand name")),
+                path: Path::new("C:/EXAMPLE/build/app.elf").into(),
+            }]),
+            real_time: true,
+        };
+        let start = message(&request, &choices, false)
+            .unwrap_or_else(|error| panic!("request: {error:?}"));
+        use hbs_wire::device::Body;
+        let line = format!(
+            r#"{{"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{}}}"#,
+            start
+                .encode()
+                .unwrap_or_else(|error| panic!("{error:?}"))
+                .get()
+        );
+        let expected = TRANSCRIPT
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("> ")
+                    .filter(|line| line.contains("\"run.start\""))
+            })
+            .unwrap_or_else(|| panic!("the transcript starts a run"));
+        assert_eq!(
+            hbs_engine_client::mask_transcript_line(&line)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+            expected
+        );
+        // Without the choices the start is the one file's, as before.
+        let one = message(&request, &RunChoices::default(), false)
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!((one.tests.len(), one.input_sha256.is_some()), (1, true));
+        assert_eq!((one.images.len(), one.real_time), (0, None));
+        let mut bench = request;
+        bench.target = RunTarget::Bench { session: 3 };
+        let bench = message(&bench, &choices, false).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(bench.real_time, None);
+        assert_eq!(bench.test_inputs, start.test_inputs);
+        assert_eq!(bench.images, start.images);
     }
 }

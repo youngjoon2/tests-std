@@ -28,6 +28,8 @@ pub use hbs_wire::control::{
     InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData, Selection,
     Start as StartRequest, Started, StopRequested, Target, mask_transcript_line,
 };
+/// FX-START (`hbs_wire.md` 25.1.1): an image override of a start.
+pub use hbs_wire::control::ImageInput;
 /// FX-SAFE (`hbs_wire.md` 29.1): the request and the answer of a recovery without a connection.
 pub use hbs_wire::control::{
     BenchRecovery, ErrorReason, RecoveredBus, RecoveredChannel, RecoveryFault, RecoveryReport,

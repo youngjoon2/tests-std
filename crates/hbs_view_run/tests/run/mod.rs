@@ -2,6 +2,7 @@
 mod fx_brk;
 mod fx_clean;
 mod fx_res;
+mod fx_start;
 mod fx_ui2;
 mod fx_ui2b;
 mod fx_ui2d;
@@ -619,16 +620,18 @@ fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
     visual.update(|w, cx| focus.focus(w, cx));
     visual.simulate_keystrokes("home enter");
     draw(&mut visual);
+    // FX-START (FR-UXB-25): the scopes are those of the chosen test files, not of an open
+    // document; without a chosen file each says so, and so does the confirm button.
     assert!(
         visual
-            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(열린 테스트 문서 없음)")
+            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(고른 테스트 파일 없음)")
             .is_some()
     );
     let frame = visual.update(|_, cx| view.read(cx).frame());
-    assert!(frame.choices.unwrap().iter().all(|choice| matches!(&choice.availability, ActionState::Unavailable(why) if why.as_ref()=="열린 테스트 문서 없음")));
+    assert!(frame.choices.unwrap().iter().all(|choice| matches!(&choice.availability, ActionState::Unavailable(why) if why.as_ref()=="고른 테스트 파일 없음")));
     assert_eq!(
         frame.confirm,
-        Some(ConfirmState::Unavailable("고른 테스트 범위 없음".into()))
+        Some(ConfirmState::Unavailable("고른 테스트 파일 없음".into()))
     );
 
     let closes = Rc::new(std::cell::Cell::new(0usize));

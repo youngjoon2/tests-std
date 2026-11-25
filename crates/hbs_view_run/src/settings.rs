@@ -1,13 +1,13 @@
 use crate::{
-    ActionState, BENCH_UNAVAILABLE, ConfirmState, RunPanelError, RunServices, RunSettingsEvent,
-    RunSettingsFrame, STAGE, ScopeChoice, WorkStep,
-    launch::{self, Launch, LaunchEvent, error},
+    ActionState, BENCH_UNAVAILABLE, ConfirmState, ImageFileWanted, RunPanelError, RunServices,
+    RunSettingsEvent, RunSettingsFrame, STAGE, ScopeChoice, WorkStep,
+    launch::{self, Launch, LaunchChoice, LaunchEvent, error},
 };
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
     Window, div, prelude::*,
 };
-use hbs_runs::RunScope;
+use hbs_runs::{RunImage, RunScope};
 use hbs_schema::Name;
 use hbs_ui::{
     Button, FocusRegion, UiAppearance, focus_handle,
@@ -17,90 +17,227 @@ use hbs_ui::{
 use hbs_workspace::{
     AnalysisEvent, ContextEvent, DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot,
     FileIndex, FileKind, NavigatorEvent, ProjectEvent, ProjectState, SelectionSnapshot, Tags,
-    Target,
+    Target, TestKey,
 };
 use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
+
+/// The images a DUT profile declares, or why they are not known (FX-START).
+type ImageNames = Result<Arc<[Name]>, Arc<str>>;
+
+/// One row of the settings' list (FX-START). The scopes stay first and the debug switches last,
+/// so that their keys are those of before; the test files, the images and real speed stand
+/// between the scopes and the DUT profiles.
+enum Row<'a> {
+    Scope(&'a ScopeChoice),
+    File(&'a Arc<Path>),
+    /// An image the first chosen profile declares; `None` is the row that says why there is
+    /// none to choose.
+    Image(Option<&'a Name>),
+    RealTime,
+    Profile(&'a Arc<Path>),
+    Target(Target),
+    Debug,
+    PauseOnFailure,
+}
 
 #[derive(Default, Clone)]
 struct Choices {
     lang: hbs_ui::UiLanguage,
     scopes: Arc<[ScopeChoice]>,
+    /// The project's test files and its folder, for the rows' names.
+    files: Arc<[Arc<Path>]>,
+    root: Option<Arc<Path>>,
+    chosen_files: Arc<[Arc<Path>]>,
+    /// `None` before the answer.
+    images: Option<ImageNames>,
+    overrides: Arc<[RunImage]>,
+    real_time: bool,
     profiles: Arc<[Arc<Path>]>,
+    chosen_profiles: Arc<[Arc<Path>]>,
     generation: u64,
     selected: Option<RunScope>,
-    dut: Option<Arc<Path>>,
     selected_target: Option<Target>,
     connected: bool,
     debug: bool,
     pause_on_failure: bool,
 }
+impl Choices {
+    fn image_rows(&self) -> usize {
+        match &self.images {
+            Some(Ok(names)) if !names.is_empty() => names.len(),
+            _ => 1,
+        }
+    }
+    fn row_of(&self, i: usize) -> Option<Row<'_>> {
+        let mut i = i;
+        if let Some(c) = self.scopes.get(i) {
+            return Some(Row::Scope(c));
+        }
+        i -= self.scopes.len();
+        if let Some(f) = self.files.get(i) {
+            return Some(Row::File(f));
+        }
+        i -= self.files.len();
+        let images = self.image_rows();
+        if i < images {
+            return Some(Row::Image(match &self.images {
+                Some(Ok(names)) => names.get(i),
+                _ => None,
+            }));
+        }
+        i -= images;
+        if i == 0 {
+            return Some(Row::RealTime);
+        }
+        i -= 1;
+        if let Some(p) = self.profiles.get(i) {
+            return Some(Row::Profile(p));
+        }
+        match i - self.profiles.len() {
+            0 => Some(Row::Target(Target::Simulation)),
+            1 => Some(Row::Target(Target::Bench)),
+            2 => Some(Row::Debug),
+            3 => Some(Row::PauseOnFailure),
+            _ => None,
+        }
+    }
+    /// A project file's name in its row: its path from the project folder with `/`.
+    fn file_name(&self, path: &Path) -> String {
+        match self.root.as_deref().and_then(|root| path.strip_prefix(root).ok()) {
+            Some(rest) => rest
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+            None => path.display().to_string(),
+        }
+    }
+}
+fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
+    Some(if on {
+        lang.label("Selected", "선택됨").into()
+    } else {
+        lang.label("Not selected", "선택 안 됨").into()
+    })
+}
 impl TreeSource for Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.profiles.len() + 4
+        self.scopes.len() + self.files.len() + self.image_rows() + 1 + self.profiles.len() + 4
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
         let lang = self.lang;
-        let (label, detail, icon) = if let Some(c) = self.scopes.get(i) {
-            let detail = match &c.availability {
-                ActionState::Unavailable(reason) => Some(
-                    hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
-                        .into(),
-                ),
-                ActionState::Enabled if self.selected.is_some() && c.scope == self.selected => {
-                    Some(lang.label("Selected", "선택됨").into())
-                }
-                _ => None,
-            };
-            (c.title.to_string(), detail, Icon::File)
-        } else if let Some(p) = self.profiles.get(i.checked_sub(self.scopes.len())?) {
-            (
-                hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
-                (self.dut.as_ref() == Some(p)).then(|| lang.label("Selected", "선택됨").into()),
-                Icon::File,
-            )
-        } else if i >= self.scopes.len() + self.profiles.len() + 2 {
-            let (label, selected) = match i - self.scopes.len() - self.profiles.len() {
-                2 => (lang.label("Debug run", "디버그 실행"), self.debug),
-                3 => (
-                    lang.label(
-                        "Pause before cleanup on failure or error",
-                        "실패나 오류가 나면 정리 전에 멈춤",
+        let (label, detail, icon) = match self.row_of(i)? {
+            Row::Scope(c) => {
+                let detail = match &c.availability {
+                    ActionState::Unavailable(reason) => Some(
+                        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+                            .into(),
                     ),
-                    self.pause_on_failure,
+                    ActionState::Enabled
+                        if self.selected.is_some() && c.scope == self.selected =>
+                    {
+                        Some(lang.label("Selected", "선택됨").into())
+                    }
+                    _ => None,
+                };
+                (c.title.to_string(), detail, Icon::File)
+            }
+            Row::File(path) => (
+                hbs_ui::ui_format!(
+                    lang,
+                    "Test file · {}",
+                    "테스트 파일 · {}",
+                    self.file_name(path)
                 ),
-                _ => return None,
-            };
-            (
-                label.to_owned(),
-                Some(if selected {
-                    lang.label("Selected", "선택됨").into()
-                } else {
-                    lang.label("Not selected", "선택 안 됨").into()
+                switch(lang, self.chosen_files.contains(path)),
+                Icon::File,
+            ),
+            Row::Image(Some(name)) => {
+                let chosen = self.overrides.iter().find(|o| o.name == *name);
+                (
+                    hbs_ui::ui_format!(lang, "Image · {}", "이미지 · {}", name.as_str()),
+                    Some(match chosen {
+                        Some(o) => o.path.display().to_string().into(),
+                        None => lang
+                            .label("The DUT profile's file", "DUT 프로필의 파일")
+                            .into(),
+                    }),
+                    Icon::File,
+                )
+            }
+            Row::Image(None) => (
+                lang.label("Image", "이미지").to_owned(),
+                Some(match &self.images {
+                    None => lang.label("Searching", "찾는 중").into(),
+                    Some(Err(reason)) => hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({reason})",
+                        "쓸 수 없음({reason})"
+                    )
+                    .into(),
+                    Some(Ok(_)) => lang
+                        .label(
+                            "Unavailable (the DUT profile declares no image)",
+                            "쓸 수 없음(DUT 프로필에 선언한 이미지 없음)",
+                        )
+                        .into(),
                 }),
                 Icon::Info,
-            )
-        } else {
-            let target = match i.checked_sub(self.scopes.len() + self.profiles.len())? {
-                0 => Target::Simulation,
-                1 => Target::Bench,
-                _ => return None,
-            };
-            let label = if target == Target::Bench {
-                lang.label("Target · Bench run", "대상 · 벤치 실행")
-            } else {
-                lang.label("Target · Simulation run", "대상 · 시뮬레이션 실행")
-            };
-            let detail = if target == Target::Bench && !self.connected {
-                Some(
-                    lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE)
+            ),
+            Row::RealTime => (
+                lang.label("Real speed", "실제 속도").to_owned(),
+                if self.selected_target == Some(Target::Bench) {
+                    Some(
+                        lang.label(
+                            "Unavailable (a bench run is in real time)",
+                            "쓸 수 없음(벤치 실행은 실제 시간)",
+                        )
                         .into(),
+                    )
+                } else {
+                    switch(lang, self.real_time)
+                },
+                Icon::Info,
+            ),
+            Row::Profile(p) => (
+                hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
+                self.chosen_profiles
+                    .contains(p)
+                    .then(|| lang.label("Selected", "선택됨").into()),
+                Icon::File,
+            ),
+            Row::Debug => (
+                lang.label("Debug run", "디버그 실행").to_owned(),
+                switch(lang, self.debug),
+                Icon::Info,
+            ),
+            Row::PauseOnFailure => (
+                lang.label(
+                    "Pause before cleanup on failure or error",
+                    "실패나 오류가 나면 정리 전에 멈춤",
                 )
-            } else if self.selected_target == Some(target) {
-                Some(lang.label("Selected", "선택됨").into())
-            } else {
-                None
-            };
-            (label.to_owned(), detail, Icon::Info)
+                .to_owned(),
+                switch(lang, self.pause_on_failure),
+                Icon::Info,
+            ),
+            Row::Target(target) => {
+                let label = if target == Target::Bench {
+                    lang.label("Target · Bench run", "대상 · 벤치 실행")
+                } else {
+                    lang.label("Target · Simulation run", "대상 · 시뮬레이션 실행")
+                };
+                let detail = if target == Target::Bench && !self.connected {
+                    Some(
+                        lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE)
+                            .into(),
+                    )
+                } else if self.selected_target == Some(target) {
+                    Some(lang.label("Selected", "선택됨").into())
+                } else {
+                    None
+                };
+                (label.to_owned(), detail, Icon::Info)
+            }
         };
         Some(TreeRow {
             id: format!("{}:{i}", self.generation).into(),
@@ -163,66 +300,232 @@ fn one_test(
         ))
     }
 }
+/// What the settings' list is made of (FX-START), made on the background executor.
+struct Computed {
+    scopes: Arc<[ScopeChoice]>,
+    files: Arc<[Arc<Path>]>,
+    root: Option<Arc<Path>>,
+    profiles: Arc<[Arc<Path>]>,
+    images: ImageNames,
+}
+/// The entry of the project's test index of `path`.
+fn index_of<'p>(project: &'p ProjectState, path: &Path) -> Option<&'p FileIndex> {
+    let ProjectState::Ready(p) = project else {
+        return None;
+    };
+    p.files().iter().find_map(|f| {
+        let entry = p.entries().get(f.entry as usize)?;
+        (p.root().join(&entry.path) == path)
+            .then(|| p.index(f.entry))
+            .flatten()
+    })
+}
+/// The images the DUT profile `profile` declares, from its saved bytes and its saved
+/// ancestors (`DutDocumentReader`, the engine's chain rules): the names to choose an override
+/// for (FR-FNB-27, design 7 "가드와 한계"). Blocking: on the background executor.
+fn image_names(lang: hbs_ui::UiLanguage, profile: Option<&Path>) -> ImageNames {
+    let Some(path) = profile else {
+        return Err(lang
+            .label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+            .into());
+    };
+    let bytes = std::fs::read(path).map_err(|e| Arc::from(format!("{} · {e}", path.display())))?;
+    let language = match lang {
+        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
+    };
+    hbs_workspace::DutDocumentReader::default()
+        .resolve(path, &bytes, &hbs_schema::UnitTable::product(), language)
+        .map(|(_, profile)| profile.images.iter().map(|image| image.name.clone()).collect())
+        .map_err(Arc::from)
+}
 fn choices(
     lang: hbs_ui::UiLanguage,
     project: &ProjectState,
     doc: Option<&DocumentSnapshot>,
     analysis: Option<&DocumentAnalysis>,
     selection: Option<&SelectionSnapshot>,
-) -> (Arc<[ScopeChoice]>, Arc<[Arc<Path>]>) {
+    chosen: &[Arc<Path>],
+    profile: Option<&Path>,
+) -> Computed {
     let mut profiles = Vec::new();
-    let mut saved = None;
+    let mut files: Vec<Arc<Path>> = Vec::new();
+    let mut root = None;
     if let ProjectState::Ready(p) = project {
+        root = Some(p.root().clone());
         for f in p.files().iter() {
             let Some(entry) = p.entries().get(f.entry as usize) else {
                 continue;
             };
             let path = p.root().join(&entry.path);
-            if p.kind(f.entry) == Some(FileKind::DutProfile) {
-                profiles.push(Arc::from(path.as_path()));
-            }
-            if doc.is_some_and(|d| d.path.as_ref() == path && !d.dirty) {
-                saved = p.index(f.entry);
+            match p.kind(f.entry) {
+                Some(FileKind::DutProfile) => profiles.push(Arc::from(path.as_path())),
+                Some(FileKind::Test) => files.push(Arc::from(path.as_path())),
+                _ => {}
             }
         }
     }
-    let current = match (doc, analysis) {
-        (None, _) => Err(lang.label("No open test document", "열린 테스트 문서 없음")),
-        (Some(_), Some(a)) if a.kind != FileKind::Test => {
-            Err(lang.label("Not a test file", "테스트 파일이 아님"))
-        }
-        (Some(d), Some(a)) if a.key.revision == d.revision => Ok((d, a)),
-        (Some(_), Some(_)) => Err(lang.label("Stale analysis", "분석이 낡음")),
-        (Some(_), None) => Err(lang.label("No current analysis", "현재 분석이 없음")),
+    // The active test file can be chosen though the project does not list it.
+    if let Some(d) = doc
+        && hbs_workspace::kind_of(&d.path) == FileKind::Test
+        && !files.contains(&d.path)
+    {
+        files.push(d.path.clone());
+    }
+    Computed {
+        scopes: scopes(lang, project, doc, analysis, selection, chosen),
+        files: files.into(),
+        root,
+        profiles: profiles.into(),
+        images: image_names(lang, profile),
+    }
+}
+/// The scopes over the chosen test files (FX-START, FR-UXB-25, FR-GAP-10 (2)): all of them, one
+/// test of any of them, a tag across them all, the test at the cursor of the active one. The
+/// active file's tests are its current analysis's (its open text); the others' are the
+/// project's test index of their saved bytes. A name selects across every file of the run, so a
+/// test's name is offered only when no other test of the chosen files has it (judgment D-16).
+fn scopes(
+    lang: hbs_ui::UiLanguage,
+    project: &ProjectState,
+    doc: Option<&DocumentSnapshot>,
+    analysis: Option<&DocumentAnalysis>,
+    selection: Option<&SelectionSnapshot>,
+    chosen: &[Arc<Path>],
+) -> Arc<[ScopeChoice]> {
+    let unavailable = |reason: &str| -> Arc<[ScopeChoice]> {
+        [
+            hbs_schema::language::StatusWord::File.label_with(lang.labels()),
+            lang.label("Test", "테스트"),
+            lang.label("Tag", "태그"),
+            lang.label("Test at cursor", "커서 위치의 테스트"),
+        ]
+        .map(|title| no(title, reason))
+        .into()
     };
-    let (doc, a) = match current {
-        Ok(pair) => pair,
-        Err(reason) => {
-            return (
-                [
-                    hbs_schema::language::StatusWord::File.label_with(lang.labels()),
-                    lang.label("Test", "테스트"),
-                    lang.label("Tag", "태그"),
-                    lang.label("Test at cursor", "커서 위치의 테스트"),
-                ]
-                .map(|title| no(title, reason))
-                .into(),
-                profiles.into(),
-            );
+    if chosen.is_empty() {
+        return unavailable(lang.label("No test file chosen", "고른 테스트 파일 없음"));
+    }
+    let name_of = |path: &Path| {
+        path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    };
+    // Every test of the chosen files with its file, and the tags across them.
+    let mut tests: Vec<(Arc<str>, TestKey, String)> = Vec::new();
+    let mut tags = Vec::new();
+    let mut unique = HashSet::new();
+    let mut unknown = false;
+    let mut cursor_of: Option<(&DocumentSnapshot, &DocumentAnalysis)> = None;
+    let mut add_tag = |n: Name, tags: &mut Vec<Name>| {
+        if unique.insert(n.clone()) {
+            tags.push(n);
         }
+    };
+    for path in chosen {
+        let file = name_of(path);
+        if let Some(d) = doc.filter(|d| d.path == *path) {
+            let a = match analysis {
+                Some(a) if a.kind != FileKind::Test => {
+                    return unavailable(lang.label("Not a test file", "테스트 파일이 아님"));
+                }
+                Some(a) if a.key.revision == d.revision => a,
+                Some(_) => return unavailable(lang.label("Stale analysis", "분석이 낡음")),
+                None => return unavailable(lang.label("No current analysis", "현재 분석이 없음")),
+            };
+            tests.extend(
+                a.outline
+                    .iter()
+                    .filter_map(|e| Some((e.title.clone()?, e.test.clone()?, file.clone()))),
+            );
+            if let Some(plan) = &a.plan {
+                for t in plan.tests() {
+                    for n in &t.tags {
+                        add_tag(n.clone(), &mut tags);
+                    }
+                }
+            } else if !d.dirty
+                && let Some(FileIndex::Tests(saved)) = index_of(project, path)
+            {
+                for test in saved.iter() {
+                    match &test.tags {
+                        Tags::Known(values) => {
+                            for v in values.iter() {
+                                if let Some(n) = Name::new(v) {
+                                    add_tag(n, &mut tags);
+                                }
+                            }
+                        }
+                        Tags::Unknown => unknown = true,
+                    }
+                }
+            } else {
+                unknown = true;
+            }
+            cursor_of = Some((d, a));
+            continue;
+        }
+        match index_of(project, path) {
+            Some(FileIndex::Tests(saved)) => {
+                for test in saved.iter() {
+                    tests.push((test.title.clone(), test.key.clone(), file.clone()));
+                    match &test.tags {
+                        Tags::Known(values) => {
+                            for v in values.iter() {
+                                if let Some(n) = Name::new(v) {
+                                    add_tag(n, &mut tags);
+                                }
+                            }
+                        }
+                        Tags::Unknown => unknown = true,
+                    }
+                }
+            }
+            Some(FileIndex::NotIndexed) => return unavailable(lang.label("Searching", "찾는 중")),
+            Some(FileIndex::Unreadable(e)) => {
+                let cause = hbs_workspace::document_words::open_error_text_in(
+                    crate::model_language(lang),
+                    e,
+                );
+                return unavailable(&format!("{file} · {cause}"));
+            }
+            Some(FileIndex::NotATest) => {
+                return unavailable(lang.label("Not a test file", "테스트 파일이 아님"));
+            }
+            None => {
+                return unavailable(lang.label(
+                    "File not in the project",
+                    "프로젝트에 없는 파일",
+                ));
+            }
+        }
+    }
+    let several = chosen.len() > 1;
+    let file_label = if several {
+        chosen
+            .iter()
+            .map(|path| name_of(path))
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        chosen[0].display().to_string()
     };
     let mut items = vec![option(
-        hbs_ui::ui_format!(lang, "File · {}", "파일 · {}", doc.path.display()),
+        hbs_ui::ui_format!(lang, "File · {}", "파일 · {}", file_label),
         RunScope::File,
     )];
-    let tests: Vec<_> = a
-        .outline
+    let named: Vec<(Arc<str>, TestKey)> = tests
         .iter()
-        .filter_map(|e| Some((e.title.clone()?, e.test.clone()?)))
+        .map(|(title, key, _)| (title.clone(), key.clone()))
         .collect();
-    for (title, key) in &tests {
-        let label = hbs_ui::ui_format!(lang, "Test · {title}", "테스트 · {title}");
-        items.push(match one_test(lang, &tests, key) {
+    for (title, key, file) in &tests {
+        let label = if several {
+            hbs_ui::ui_format!(lang, "Test · {title} · {file}", "테스트 · {title} · {file}")
+        } else {
+            hbs_ui::ui_format!(lang, "Test · {title}", "테스트 · {title}")
+        };
+        items.push(match one_test(lang, &named, key) {
             Ok(name) => option(label, RunScope::Test(name)),
             Err(reason) => no(&label, &reason),
         });
@@ -233,35 +536,33 @@ fn choices(
             lang.label("No tests to select", "고를 테스트 없음"),
         ));
     }
-    let mut tags = Vec::new();
-    let mut unique = HashSet::new();
-    let mut unknown = false;
-    if let Some(plan) = &a.plan {
-        for t in plan.tests() {
-            for n in &t.tags {
-                if unique.insert(n.clone()) {
-                    tags.push(n.clone());
-                }
-            }
+    let tests = named;
+    let Some((doc, a)) = cursor_of else {
+        if tags.is_empty() || unknown {
+            items.push(no(
+                lang.label("Tag", "태그"),
+                if unknown {
+                    lang.label("Cannot verify the tag", "태그를 확인할 수 없음")
+                } else {
+                    lang.label("No tags to select", "고를 태그 없음")
+                },
+            ));
         }
-    } else if let Some(FileIndex::Tests(tests)) = saved {
-        for test in tests.iter() {
-            match &test.tags {
-                Tags::Known(values) => {
-                    for v in values.iter() {
-                        if let Some(n) = Name::new(v)
-                            && unique.insert(n.clone())
-                        {
-                            tags.push(n);
-                        }
-                    }
-                }
-                Tags::Unknown => unknown = true,
-            }
+        for n in tags {
+            items.push(option(
+                hbs_ui::ui_format!(lang, "Tag · {}", "태그 · {}", n.as_str()),
+                RunScope::Tag(n),
+            ));
         }
-    } else {
-        unknown = true;
-    }
+        items.push(no(
+            lang.label("Test at cursor", "커서 위치의 테스트"),
+            lang.label(
+                "The cursor's file is not chosen",
+                "커서가 있는 파일을 고르지 않음",
+            ),
+        ));
+        return items.into();
+    };
     if tags.is_empty() || unknown {
         items.push(no(
             lang.label("Tag", "태그"),
@@ -312,7 +613,7 @@ fn choices(
             lang.label("Cursor outside a test", "커서가 테스트 밖에 있음"),
         ),
     });
-    (items.into(), profiles.into())
+    items.into()
 }
 
 pub struct RunSettingsView {
@@ -366,7 +667,7 @@ pub fn create_run_settings(
                     AnalysisEvent::Updated { id, .. }
                     | AnalysisEvent::Stale { id }
                     | AnalysisEvent::UnsavedInputs { id, .. }
-                        if Some(*id) == this.document =>
+                        if Some(*id) == this.document || this.chosen_document(*id, cx) =>
                     {
                         this.refresh(cx)
                     }
@@ -422,6 +723,12 @@ pub fn create_run_settings(
                 },
             ),
         ];
+        // The active tab's test file is the run's at first (FX-START): the person chooses others.
+        let chosen_files: Arc<[Arc<Path>]> = document
+            .and_then(|id| s.documents.read(cx).snapshot(id))
+            .filter(|d| hbs_workspace::kind_of(&d.path) == FileKind::Test)
+            .map(|d| Arc::from([d.path.clone()]))
+            .unwrap_or_else(|| Arc::from([]));
         let mut view = RunSettingsView {
             document,
             services: s,
@@ -446,6 +753,12 @@ pub fn create_run_settings(
                 confirm: None,
                 message: None,
                 saves: Arc::from([]),
+                files: None,
+                chosen_files,
+                chosen_profiles: Arc::from([]),
+                images: None,
+                image_overrides: Arc::from([]),
+                real_time: false,
             },
             choices: Rc::default(),
             generation: 0,
@@ -499,7 +812,14 @@ impl RunSettingsView {
             lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE)
         };
         self.frame.dut = context.dut.clone();
+        // The first chosen DUT profile is the workspace's (its analysis is the run's inputs);
+        // when the workspace's changes elsewhere, the choice is that one again.
+        if self.frame.chosen_profiles.first() != context.dut.as_ref() {
+            self.frame.chosen_profiles = context.dut.iter().cloned().collect();
+        }
         self.set_confirm(cx);
+        let chosen = self.frame.chosen_files.clone();
+        let first = self.frame.chosen_profiles.first().cloned();
         let task = cx.background_spawn(async move {
             choices(
                 lang,
@@ -507,32 +827,59 @@ impl RunSettingsView {
                 doc.as_deref(),
                 analysis.as_deref(),
                 selection.as_deref(),
+                &chosen,
+                first.as_deref(),
             )
         });
         cx.spawn(async move |this, cx| {
-            let (scopes, profiles) = task.await;
+            let computed = task.await;
             this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
                 }
+                let Computed {
+                    scopes,
+                    files,
+                    root,
+                    profiles,
+                    images,
+                } = computed;
                 if !scopes
                     .iter()
                     .any(|c| c.scope.is_some() && c.scope == this.frame.scope)
                 {
                     this.frame.scope = scopes.iter().find_map(|c| c.scope.clone());
                 }
+                // An override of an image the profile does not declare is not the run's.
+                if let Ok(names) = &images {
+                    this.frame.image_overrides = this
+                        .frame
+                        .image_overrides
+                        .iter()
+                        .filter(|o| names.contains(&o.name))
+                        .cloned()
+                        .collect();
+                }
                 this.frame.choices = Some(scopes.clone());
                 this.frame.profiles = Some(profiles.clone());
+                this.frame.files = Some(files.clone());
+                this.frame.images = Some(images.clone());
                 this.publish(
                     Choices {
                         lang,
                         scopes,
+                        files,
+                        root,
+                        chosen_files: this.frame.chosen_files.clone(),
+                        images: Some(images),
+                        overrides: this.frame.image_overrides.clone(),
+                        real_time: this.frame.real_time,
                         profiles,
+                        chosen_profiles: this.frame.chosen_profiles.clone(),
                         generation,
                         selected: this.frame.scope.clone(),
                         debug: this.frame.debug,
                         pause_on_failure: this.frame.pause_on_failure,
-                        dut: this.frame.dut.clone(),
                         selected_target: selected,
                         connected,
                     },
@@ -544,6 +891,29 @@ impl RunSettingsView {
         })
         .detach();
         cx.notify();
+    }
+    /// Whether `id` is the document of a chosen test file.
+    fn chosen_document(&self, id: DocumentId, cx: &App) -> bool {
+        self.services
+            .documents
+            .read(cx)
+            .snapshot(id)
+            .is_some_and(|d| self.frame.chosen_files.contains(&d.path))
+    }
+    /// The documents of the chosen files that are open, in the chosen order.
+    fn chosen_documents(&self, cx: &App) -> Vec<DocumentId> {
+        let documents = self.services.documents.read(cx);
+        self.frame
+            .chosen_files
+            .iter()
+            .filter_map(|path| {
+                documents.ids().into_iter().find(|id| {
+                    documents
+                        .snapshot(*id)
+                        .is_some_and(|d| d.path.as_ref() == path.as_ref())
+                })
+            })
+            .collect()
     }
     fn publish(&mut self, choices: Choices, cx: &mut Context<Self>) {
         self.choices = Rc::new(choices);
@@ -557,23 +927,72 @@ impl RunSettingsView {
             ConfirmState::Working(w.clone())
         } else if self.choices.generation != self.generation {
             ConfirmState::Working(WorkStep::Inputs)
-        } else if let Some(id) = self.document
-            && self.frame.scope.is_some()
-        {
-            match launch::authorized_target(
-                self.services.station.read(cx),
-                &self.services.context.read(cx).snapshot(),
-            ) {
+        } else if self.frame.chosen_files.is_empty() {
+            ConfirmState::Unavailable(
+                lang.label("No test file chosen", "고른 테스트 파일 없음")
+                    .into(),
+            )
+        } else if self.frame.scope.is_some() {
+            let context = self.services.context.read(cx).snapshot();
+            match launch::authorized_target(self.services.station.read(cx), &context) {
+                Ok(_) if self.frame.debug
+                    && (self.frame.chosen_files.len() > 1
+                        || self.frame.chosen_profiles.len() > 1) =>
+                {
+                    ConfirmState::Unavailable(
+                        lang.label(
+                            "A debug run takes one test file and one DUT profile",
+                            "디버그 실행은 테스트 파일 하나와 DUT 프로필 하나로 돈다",
+                        )
+                        .into(),
+                    )
+                }
+                Ok(hbs_runs::RunTarget::Bench { .. })
+                    if self.frame.chosen_profiles.len() > 1 =>
+                {
+                    ConfirmState::Unavailable(
+                        lang.label(
+                            "A bench run takes one DUT profile",
+                            "벤치 실행은 DUT 프로필 하나로 돈다",
+                        )
+                        .into(),
+                    )
+                }
                 Ok(_) => {
-                    let inputs = self.services.analysis.read(cx).run_inputs(id);
-                    // The documents [Save and run] writes are named beside it (FR-UXB-27).
-                    self.frame.saves = match &inputs {
-                        hbs_workspace::RunInputsState::Unavailable(
-                            hbs_workspace::RunInputsReason::Unsaved(paths),
-                        ) => paths.clone(),
-                        _ => Arc::from([]),
-                    };
-                    launch::confirm_state(lang, inputs)
+                    // Each chosen file that is open says what its inputs are; one that is not
+                    // open is opened and analysed when the run starts (FX-START). The documents
+                    // [Save and run] writes are named beside it (FR-UXB-27).
+                    let mut saves: Vec<Arc<Path>> = Vec::new();
+                    let mut state = ConfirmState::Run;
+                    for id in self.chosen_documents(cx) {
+                        match launch::confirm_state(
+                            lang,
+                            self.services.analysis.read(cx).run_inputs(id),
+                        ) {
+                            ConfirmState::Run => {}
+                            ConfirmState::SaveAndRun => {
+                                if let hbs_workspace::RunInputsState::Unavailable(
+                                    hbs_workspace::RunInputsReason::Unsaved(paths),
+                                ) = self.services.analysis.read(cx).run_inputs(id)
+                                {
+                                    for path in paths.iter() {
+                                        if !saves.contains(path) {
+                                            saves.push(path.clone());
+                                        }
+                                    }
+                                }
+                                if state == ConfirmState::Run {
+                                    state = ConfirmState::SaveAndRun;
+                                }
+                            }
+                            other => {
+                                state = other;
+                                break;
+                            }
+                        }
+                    }
+                    self.frame.saves = saves.into();
+                    state
                 }
                 Err(RunPanelError::Unavailable(reason)) => {
                     ConfirmState::Unavailable(reason.text(crate::model_language(lang)).into())
@@ -683,6 +1102,7 @@ impl RunSettingsView {
                 )
             })));
         }
+        self.frame.chosen_profiles = Arc::from([profile.clone()]);
         self.services.context.update(cx, |s, cx| {
             s.set(
                 Some(profile),
@@ -691,6 +1111,189 @@ impl RunSettingsView {
                 cx,
             )
         });
+        Ok(())
+    }
+    /// The run's other choices cannot change while a run starts or before the list is known.
+    fn choosable(&self, cx: &Context<Self>) -> Result<(), RunPanelError> {
+        if self.launch.read(cx).work.is_some() {
+            return Err(error(crate::words(|lang| {
+                lang.label("Preparing to start the run", "실행 시작을 준비하는 중")
+            })));
+        }
+        if self.generation != self.choices.generation {
+            return Err(error(crate::words(|lang| {
+                lang.label("Searching", "찾는 중")
+            })));
+        }
+        Ok(())
+    }
+    /// The test files of the run (FX-START, FR-UXB-25, FR-GAP-10 (2)), in this order: each one
+    /// of the project's. The scopes are then theirs.
+    pub fn select_files(
+        &mut self,
+        files: Vec<Arc<Path>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.choosable(cx)?;
+        if let Some(outside) = files.iter().find(|f| !self.choices.files.contains(f)) {
+            let outside = outside.display().to_string();
+            return Err(error(crate::words(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Not a test file of the project · {outside}",
+                    "프로젝트의 테스트 파일이 아님 · {outside}"
+                )
+            })));
+        }
+        let mut chosen: Vec<Arc<Path>> = Vec::new();
+        for file in files {
+            if !chosen.contains(&file) {
+                chosen.push(file);
+            }
+        }
+        self.frame.chosen_files = chosen.into();
+        self.refresh(cx);
+        Ok(())
+    }
+    /// The file is chosen for the run when it was not, and no longer when it was.
+    pub fn toggle_file(
+        &mut self,
+        file: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        let mut chosen = self.frame.chosen_files.to_vec();
+        match chosen.iter().position(|f| *f == file) {
+            Some(at) => {
+                chosen.remove(at);
+            }
+            None => chosen.push(file),
+        }
+        self.select_files(chosen, cx)
+    }
+    /// The DUT profiles of a simulation (judgment D-28): one run each, in the list's order. The
+    /// first is the workspace's (its analysis is the run's inputs). A bench run takes one.
+    pub fn select_duts(
+        &mut self,
+        profiles: Vec<Arc<Path>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.choosable(cx)?;
+        let Some(first) = profiles.first().cloned() else {
+            return Err(error(crate::words(|lang| {
+                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+            })));
+        };
+        if profiles.len() > 1
+            && self.services.context.read(cx).snapshot().target == Some(Target::Bench)
+        {
+            return Err(error(crate::words(|lang| {
+                lang.label(
+                    "A bench run takes one DUT profile",
+                    "벤치 실행은 DUT 프로필 하나로 돈다",
+                )
+            })));
+        }
+        if let Some(outside) = profiles.iter().find(|p| !self.choices.profiles.contains(p)) {
+            let outside = outside.display().to_string();
+            return Err(error(crate::words(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "DUT profile outside this project · {outside}",
+                    "프로젝트에 없는 DUT 프로필 · {outside}"
+                )
+            })));
+        }
+        // In the list's order, each once.
+        let chosen: Vec<Arc<Path>> = self
+            .choices
+            .profiles
+            .iter()
+            .filter(|p| profiles.contains(p))
+            .cloned()
+            .collect();
+        let first = if chosen.first() == Some(&first) {
+            first
+        } else {
+            chosen.first().cloned().unwrap_or(first)
+        };
+        self.select_dut(first, cx)?;
+        self.frame.chosen_profiles = chosen.into();
+        self.refresh(cx);
+        Ok(())
+    }
+    /// The profile is one of the runs when it was not, and no longer when it was and is not the
+    /// only one.
+    pub fn toggle_dut(
+        &mut self,
+        profile: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        let mut chosen = self.frame.chosen_profiles.to_vec();
+        match chosen.iter().position(|p| *p == profile) {
+            Some(_) if chosen.len() == 1 => return Ok(()),
+            Some(at) => {
+                chosen.remove(at);
+            }
+            None => chosen.push(profile),
+        }
+        self.select_duts(chosen, cx)
+    }
+    /// The file to run with in place of the DUT profile's image `name` (FX-START, FR-FNB-27):
+    /// the command line's `--image <name>=<path>`. The name is one the first chosen profile
+    /// declares.
+    pub fn set_image(
+        &mut self,
+        name: Name,
+        path: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.choosable(cx)?;
+        if !matches!(&self.frame.images, Some(Ok(names)) if names.contains(&name)) {
+            let shown = name.as_str().to_owned();
+            return Err(error(crate::words(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "The DUT profile declares no image · {shown}",
+                    "DUT 프로필에 선언한 이미지가 아님 · {shown}"
+                )
+            })));
+        }
+        let mut overrides: Vec<RunImage> = self
+            .frame
+            .image_overrides
+            .iter()
+            .filter(|o| o.name != name)
+            .cloned()
+            .collect();
+        overrides.push(RunImage { name, path });
+        self.frame.image_overrides = overrides.into();
+        self.refresh(cx);
+        Ok(())
+    }
+    /// The run takes the DUT profile's own file of the image `name` again.
+    pub fn clear_image(&mut self, name: &Name, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        self.choosable(cx)?;
+        self.frame.image_overrides = self
+            .frame
+            .image_overrides
+            .iter()
+            .filter(|o| o.name != *name)
+            .cloned()
+            .collect();
+        self.refresh(cx);
+        Ok(())
+    }
+    /// Real speed of a simulation run (FX-START, FR-GAP-14): its virtual time does not go
+    /// ahead of the wall clock. A bench run is in real time.
+    pub fn set_real_time(&mut self, on: bool, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        self.choosable(cx)?;
+        if on && self.services.context.read(cx).snapshot().target == Some(Target::Bench) {
+            return Err(error(crate::words(|lang| {
+                lang.label("A bench run is in real time", "벤치 실행은 실제 시간")
+            })));
+        }
+        self.frame.real_time = on;
+        self.refresh(cx);
         Ok(())
     }
     pub fn select_target(
@@ -744,25 +1347,28 @@ impl RunSettingsView {
                 lang.label("Searching", "찾는 중")
             })));
         }
-        let doc = self.document.ok_or_else(|| {
-            error(crate::words(|lang| {
-                lang.label("No open test document", "열린 테스트 문서 없음")
-            }))
-        })?;
+        if self.frame.chosen_files.is_empty() {
+            return Err(error(crate::words(|lang| {
+                lang.label("No test file chosen", "고른 테스트 파일 없음")
+            })));
+        }
         let scope = self.frame.scope.clone().ok_or_else(|| {
             error(crate::words(|lang| {
                 lang.label("No scope selected", "고른 범위 없음")
             }))
         })?;
         self.frame.message = None;
-        self.launch.update(cx, |l, cx| {
-            l.confirm(
-                doc,
-                scope,
-                self.frame.debug.then_some(self.frame.pause_on_failure),
-                cx,
-            )
-        })
+        let bench = self.services.context.read(cx).snapshot().target == Some(Target::Bench);
+        let choice = LaunchChoice {
+            files: self.frame.chosen_files.to_vec(),
+            scope,
+            profiles: self.frame.chosen_profiles.to_vec(),
+            images: self.frame.image_overrides.clone(),
+            // A bench run is in real time: the switch is a simulation's.
+            real_time: self.frame.real_time && !bench,
+            mode: self.frame.debug.then_some(self.frame.pause_on_failure),
+        };
+        self.launch.update(cx, |l, cx| l.confirm(choice, cx))
     }
     fn traverse_controls(
         &mut self,
@@ -823,23 +1429,52 @@ impl RunSettingsView {
         let Some(i) = self.choices.position(id) else {
             return;
         };
-        let result = if let Some(c) = self.choices.scopes.get(i) {
-            match &c.scope {
+        let choices = self.choices.clone();
+        let result = match choices.row_of(i) {
+            None => return,
+            Some(Row::Scope(c)) => match &c.scope {
                 Some(scope) => self.select_scope(scope.clone(), cx),
                 None => Err(error(crate::words(|lang| match &c.availability {
                     ActionState::Unavailable(r) => r.clone(),
                     _ => lang.label("Scope unavailable", "고를 수 없는 범위").into(),
                 }))),
+            },
+            Some(Row::File(file)) => self.toggle_file(file.clone(), cx),
+            Some(Row::Image(Some(name))) => {
+                if self.frame.image_overrides.iter().any(|o| o.name == *name) {
+                    self.clear_image(name, cx)
+                } else {
+                    // The host's system path window chooses the file (FR-FNB-27).
+                    cx.emit(ImageFileWanted { name: name.clone() });
+                    Ok(())
+                }
             }
-        } else if let Some(p) = self.choices.profiles.get(i - self.choices.scopes.len()) {
-            self.select_dut(p.clone(), cx)
-        } else if i >= self.choices.scopes.len() + self.choices.profiles.len() + 2 {
-            if self.launch.read(cx).work.is_some() {
+            Some(Row::Image(None)) => Err(error(crate::words(|lang| match &choices.images {
+                Some(Err(reason)) => reason.to_string(),
+                None => lang.label("Searching", "찾는 중").to_owned(),
+                Some(Ok(_)) => lang
+                    .label(
+                        "The DUT profile declares no image",
+                        "DUT 프로필에 선언한 이미지 없음",
+                    )
+                    .to_owned(),
+            }))),
+            Some(Row::RealTime) => self.set_real_time(!self.frame.real_time, cx),
+            Some(Row::Profile(p)) => {
+                // A simulation runs each chosen profile; a bench run takes one (judgment D-28).
+                if self.services.context.read(cx).snapshot().target == Some(Target::Bench) {
+                    self.select_dut(p.clone(), cx)
+                } else {
+                    self.toggle_dut(p.clone(), cx)
+                }
+            }
+            Some(Row::Debug | Row::PauseOnFailure) if self.launch.read(cx).work.is_some() => {
                 Err(error(crate::words(|lang| {
                     lang.label("Preparing run", "실행 준비 중")
                 })))
-            } else {
-                if i == self.choices.scopes.len() + self.choices.profiles.len() + 2 {
+            }
+            Some(row @ (Row::Debug | Row::PauseOnFailure)) => {
+                if matches!(row, Row::Debug) {
                     self.frame.debug = !self.frame.debug;
                     if !self.frame.debug {
                         self.frame.pause_on_failure = false;
@@ -859,15 +1494,10 @@ impl RunSettingsView {
                     },
                     cx,
                 );
+                self.set_confirm(cx);
                 Ok(())
             }
-        } else {
-            let target = if i == self.choices.scopes.len() + self.choices.profiles.len() {
-                Target::Simulation
-            } else {
-                Target::Bench
-            };
-            self.select_target(target, cx)
+            Some(Row::Target(target)) => self.select_target(target, cx),
         };
         if let Err(e) = result {
             let lang = self.appearance.read(cx).snapshot().language;
@@ -877,6 +1507,7 @@ impl RunSettingsView {
     }
 }
 impl EventEmitter<RunSettingsEvent> for RunSettingsView {}
+impl EventEmitter<ImageFileWanted> for RunSettingsView {}
 impl Focusable for RunSettingsView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.tree.focus_handle(cx)
@@ -1077,6 +1708,12 @@ mod confirm_words {
             confirm: Some(ConfirmState::Working(step)),
             message: None,
             saves: Arc::from([]),
+            files: None,
+            chosen_files: Arc::from([]),
+            chosen_profiles: Arc::from([]),
+            images: None,
+            image_overrides: Arc::from([]),
+            real_time: false,
         }
     }
 

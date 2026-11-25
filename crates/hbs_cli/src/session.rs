@@ -741,6 +741,12 @@ pub(crate) fn run(
         Bound::RealTime(PROCESS_LIMIT),
         launch.target.clock(),
     );
+    // Real speed is the engine control's start member (FX-START); `hbs run` has none.
+    let pace = host
+        .bridge
+        .as_ref()
+        .filter(|bridge| bridge.real_time())
+        .map(|_| crate::pace::Pacer::new(crate::pace::SystemWall, Nanos(0)));
     let driven = Drive {
         host: &mut *host,
         link: &mut link,
@@ -756,6 +762,7 @@ pub(crate) fn run(
         interrupted: None,
         commands: &mut commands,
         command_inputs: VecDeque::new(),
+        pace,
     }
     .run(opened);
     // The code command processes end with the engine: on the abort path their connections are
@@ -931,11 +938,16 @@ struct Drive<'s, 'a, 'b> {
     /// The inputs that end an invocation whose command effect could not be carried out, for
     /// the engine at the next point it takes one.
     command_inputs: VecDeque<Input>,
+    /// Real speed (FX-START, FR-GAP-14): the engine's waits are paced against the wall clock.
+    pace: Option<crate::pace::Pacer<crate::pace::SystemWall>>,
 }
 
 enum Driven {
     Input(Input),
     Effect(Box<Effect>),
+    /// A control signal withdrew a paced wait (FX-START): its effects were performed, and the
+    /// engine goes on from them (a pause holds it, a stop cleans up).
+    Effects(Vec<Effect>),
 }
 
 /// The error stream the link writes the simulator's connection to while the engine runs: its
@@ -999,6 +1011,7 @@ impl Drive<'_, '_, '_> {
             };
             terminal = match driven {
                 Driven::Effect(effect) => *effect,
+                Driven::Effects(effects) => self.next_effect(effects)?,
                 Driven::Input(input) => {
                     let effects = self
                         .engine
@@ -1031,7 +1044,18 @@ impl Drive<'_, '_, '_> {
     /// virtual clock then stays at the last observed instant while the pipes are served: the
     /// control pipe, the simulator's stream messages and its end, and the process, which the
     /// real-time limit of its invocation bounds (`packs::command::host::PROCESS_LIMIT`).
-    fn next_effect(&mut self, mut effects: Vec<Effect>) -> Result<Effect, Stop> {
+    fn next_effect(&mut self, effects: Vec<Effect>) -> Result<Effect, Stop> {
+        let next = self.next_effect_held(effects);
+        // At real speed the time a debugger held the run is not caught up (FX-START): the wall
+        // clock the pacing reads goes on from where the run went on.
+        if let Some(pace) = &mut self.pace {
+            pace.release();
+        }
+        next
+    }
+
+    /// [`Drive::next_effect`] before the pacing is released.
+    fn next_effect_held(&mut self, mut effects: Vec<Effect>) -> Result<Effect, Stop> {
         enum Idle {
             Control(crate::run_bridge::Signal),
             Device(Result<Message, Why>),
@@ -1060,6 +1084,9 @@ impl Drive<'_, '_, '_> {
             });
             let bridge = self.host.bridge.clone();
             let paused = suspended && bridge.is_some();
+            if paused && let Some(pace) = &mut self.pace {
+                pace.hold();
+            }
             if !paused && !self.commands.active() {
                 return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
                     detail: "no exchange or debug pause after input".into(),
@@ -1348,7 +1375,7 @@ impl Drive<'_, '_, '_> {
                     CallKind::Reading => reading(self.roles, registry, &parts.role, &parts.member),
                     CallKind::Verb => None,
                 };
-                match self.wait(started, &mut Under::Other)? {
+                match self.wait(started, &mut Under::Other, true)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         let at = self.at();
@@ -1373,7 +1400,7 @@ impl Drive<'_, '_, '_> {
                 entries,
             } => {
                 let started = self.link.safe_plan(&role, revision, &entries);
-                match self.wait(started, &mut Under::Other)? {
+                match self.wait(started, &mut Under::Other, true)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         self.host
@@ -1388,7 +1415,7 @@ impl Drive<'_, '_, '_> {
             }
             Effect::Safe { role } => {
                 let (device, started) = self.link.safe(&role);
-                match self.wait(started, &mut Under::Other)? {
+                match self.wait(started, &mut Under::Other, true)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         if self.record_failure.is_some()
@@ -1412,11 +1439,15 @@ impl Drive<'_, '_, '_> {
                     Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
             }
+            // Real speed (FX-START): the same exchanges in steps that keep behind the wall clock.
+            Effect::WaitUntil { at: to } if self.pace.is_some() && to > self.now => {
+                return self.paced(to);
+            }
             Effect::WaitUntil { at: to } => {
                 let from = self.now;
                 let started = self.link.advance(to.0);
                 let mut under = Under::Advance { streams: 0, to };
-                match self.wait(started, &mut under)? {
+                match self.wait(started, &mut under, true)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         let Under::Advance { streams, .. } = under else {
@@ -1469,7 +1500,7 @@ impl Drive<'_, '_, '_> {
                     let items = items_reading(self.roles, self.registry, &role, &reading)
                         .map(crate::link_schema::reading);
                     let started = self.link.subscribe(&role, &reading);
-                    match self.wait(started, &mut Under::Other)? {
+                    match self.wait(started, &mut Under::Other, true)? {
                         Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                         Waited::Answer(answer) => {
                             let streams = &mut self.link.streams;
@@ -1497,7 +1528,7 @@ impl Drive<'_, '_, '_> {
                     )
                 };
                 let started = self.link.mark(&subscription);
-                match self.wait(started, &mut Under::Other)? {
+                match self.wait(started, &mut Under::Other, true)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         let at = self.at();
@@ -1523,10 +1554,14 @@ impl Drive<'_, '_, '_> {
     /// stays outstanding, kept with the credit the message owed ([`Abandoned`]), and nothing
     /// more is sent unless the run fails before the engine finishes (`hbs_cli.md` 6.6 2, 21.9
     /// item 13). A failure stops the run with the exchange still outstanding (21.3 "중단 길").
+    /// `signals` false holds the control signals until after the answer (a step of a paced
+    /// wait, FX-START): they are applied at the instant the step reached, never while the
+    /// simulator is ahead of the engine.
     fn wait(
         &mut self,
         started: Result<Exchange, Answer>,
         under: &mut Under,
+        signals: bool,
     ) -> Result<Waited, Stop> {
         let mut exchange = match started {
             Ok(exchange) => exchange,
@@ -1534,7 +1569,7 @@ impl Drive<'_, '_, '_> {
         };
         loop {
             let next = if self.host.bridge.is_some() || self.wake.is_some() {
-                let bridge = self.host.bridge.clone();
+                let bridge = self.host.bridge.clone().filter(|_| signals);
                 let wait = self.wake.map_or(self.host.limits.sim_reply, |(_, due)| {
                     due.saturating_duration_since(std::time::Instant::now())
                 });
@@ -1606,7 +1641,8 @@ impl Drive<'_, '_, '_> {
                 Next::Answer(answer) => {
                     // Reading diagnostics can deliver a console/control fact while Link is
                     // taking this reply. Apply that fact before the reply advances the plan.
-                    if let Some(bridge) = self.host.bridge.clone() {
+                    // A held step leaves it for the paced wait to apply after the step.
+                    if let Some(bridge) = self.host.bridge.clone().filter(|_| signals) {
                         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
                         for _ in 0..=crate::run_bridge::SIGNALS_MAX {
                             let std::task::Poll::Ready(signal) = bridge.poll_signal(&mut cx) else {
@@ -1645,6 +1681,159 @@ impl Drive<'_, '_, '_> {
                         })));
                     }
                 },
+            }
+        }
+    }
+
+    /// The engine's wait until `to` at real speed (FX-START, FR-GAP-14; SIM-4: watching a
+    /// simulation at the speed of the wall clock is a UI state). The virtual time goes in steps
+    /// of at most [`crate::pace::PACE_STEP`]: a step's `sim.advance` is sent once the wall clock
+    /// reached its end ([`crate::pace::Pacer`]), so the simulator is never ahead of the wall
+    /// clock and never more than one step ahead of the engine. A step that delivers a stream
+    /// message, or reaches `to`, is the wait's answer as the unpaced `sim.advance { to }` would
+    /// give it (the simulator stops at the same instant: the first item after the engine's
+    /// clock): the engine takes the same inputs and the record holds the same lines. Between the
+    /// steps the control signals are applied at the instant the last step reached, the same
+    /// instant the simulator is at: a person's pause there holds the run at that moment of the
+    /// wait, a stop stops it there.
+    fn paced(&mut self, to: Nanos) -> Result<Driven, Stop> {
+        let mut end = self.link.termination();
+        loop {
+            let Some(pace) = &self.pace else {
+                unreachable!("a paced wait has its pacer")
+            };
+            let (target, due) = pace.step(self.now, to);
+            let Some(due) = due else {
+                return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
+                    detail: "host pace deadline overflows".to_owned(),
+                })));
+            };
+            if let Some(driven) = self.pace_until(due, to, &mut end)? {
+                return Ok(driven);
+            }
+            let from = self.now;
+            let started = self.link.advance(target.0);
+            let mut under = Under::Advance {
+                streams: 0,
+                to: target,
+            };
+            match self.wait(started, &mut under, false)? {
+                Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
+                Waited::Lost { why, left } => {
+                    return Ok(Driven::Input(self.lost(&why, left, Outstanding::None)));
+                }
+                Waited::Answer(answer) => {
+                    let Under::Advance { streams, .. } = under else {
+                        unreachable!("the wait only updates the advance stream count")
+                    };
+                    let advance = Advance {
+                        from,
+                        to: target,
+                        now: self.now,
+                        subscribed: !self.link.streams.is_empty(),
+                        streams,
+                    };
+                    let now = self.now;
+                    let input = self.host.answered(answer, now, |host, message| {
+                        match reply::advanced(&message, &advance) {
+                            Ok(reached) => Input::TimeReached { now: reached },
+                            Err(why) => host.lost(&why, now, Outstanding::None),
+                        }
+                    });
+                    let Input::TimeReached { now: reached } = input else {
+                        return Ok(Driven::Input(input));
+                    };
+                    self.now = reached;
+                    if reached == to || streams > 0 {
+                        return Ok(Driven::Input(input));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Until `due`, the wall instant of the next step of a paced wait until `to`: the control
+    /// signals (applied at the host's now, the instant the simulator is at) and what the
+    /// simulator writes. `Some` ends the wait: a signal withdrew it ([`Engine::waiting_until`]
+    /// is no longer `to`) or gave the next exchange, a stream message's record failed, or the
+    /// simulator was lost. `None`: the step is due.
+    fn pace_until(
+        &mut self,
+        due: std::time::Instant,
+        to: Nanos,
+        end: &mut hbs_rpc::TerminationSignal,
+    ) -> Result<Option<Driven>, Stop> {
+        enum Paced {
+            Control(crate::run_bridge::Signal),
+            Device(Result<Message, Why>),
+            Due,
+        }
+        loop {
+            let bridge = self.host.bridge.clone();
+            let left = due.saturating_duration_since(std::time::Instant::now());
+            let event = {
+                let mut next = futures::future::poll_fn(|cx| {
+                    if let Some(bridge) = &bridge
+                        && let std::task::Poll::Ready(signal) = bridge.poll_signal(cx)
+                    {
+                        return std::task::Poll::Ready(Paced::Control(signal));
+                    }
+                    let mut lines = Lines {
+                        err: &mut *self.host.err,
+                        bridge: self.host.bridge.as_deref(),
+                        now: self.now,
+                        clock: self.clock,
+                    };
+                    self.link.poll_idle(&mut lines, end, cx).map(Paced::Device)
+                });
+                hbs_rpc::wait_until(&mut next, left).unwrap_or(Paced::Due)
+            };
+            match event {
+                Paced::Due => return Ok(None),
+                Paced::Control(signal) => {
+                    let effects = signal
+                        .apply(self.now, self.engine, bridge.as_deref())
+                        .map_err(|error| self.stop(Failure::engine(error)))?;
+                    if let Some(effect) = self.perform(effects).map_err(|f| self.stop(f))? {
+                        return Ok(Some(Driven::Effect(Box::new(effect))));
+                    }
+                    if self.engine.waiting_until() != Some(to) {
+                        return Ok(Some(Driven::Effects(Vec::new())));
+                    }
+                }
+                Paced::Device(Ok(message)) => match self.stream(&message, &mut Under::Idle) {
+                    Ok(()) => {
+                        if let Some(effect) = self.interrupted.take() {
+                            return Ok(Some(Driven::Effect(Box::new(effect))));
+                        }
+                    }
+                    Err(Halt::Stop(failure, sub)) => {
+                        return Err(Stop(Box::new(Stopped {
+                            failure: *failure,
+                            credit: Some(sub),
+                            pending: None,
+                        })));
+                    }
+                    Err(Halt::Lost(why, credit)) => {
+                        if let Some(sub) = credit
+                            && let Err(failed) = self.link.credit(&sub)
+                        {
+                            say(
+                                self.host.err,
+                                &text::port_lost(&failed.reason_in(
+                                    self.host.limits.sim_reply,
+                                    crate::presentation::language(),
+                                )),
+                            );
+                        }
+                        let input = self.host.lost(&why, self.now, Outstanding::None);
+                        return Ok(Some(Driven::Input(input)));
+                    }
+                },
+                Paced::Device(Err(why)) => {
+                    let input = self.host.lost(&why, self.now, Outstanding::None);
+                    return Ok(Some(Driven::Input(input)));
+                }
             }
         }
     }
@@ -2413,6 +2602,7 @@ mod budget {
             interrupted: None,
             commands: &mut commands,
             command_inputs: std::collections::VecDeque::new(),
+            pace: None,
         }
         .exchange(Effect::Subscribe {
             stream: StreamRef(9),

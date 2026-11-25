@@ -732,13 +732,36 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
             }));
         }
     }
-    if expected.input_digest != *digest {
-        return Err(CliError::InputDigest {
-            expected: expected.input_digest.clone(),
+    match &expected.input_digest {
+        crate::ExpectedRunDigest::Whole(whole) if whole != digest => Err(CliError::InputDigest {
+            expected: whole.clone(),
             actual: digest.clone(),
-        });
+        }),
+        crate::ExpectedRunDigest::Whole(_) => Ok(()),
+        // FX-START: the run digest of each test file alone, as the app's workspace makes it
+        // for each file it analyses. A count that is not the tests' is the first file's
+        // mismatch with nothing; the first file that differs is named by its digests.
+        crate::ExpectedRunDigest::PerTest(each) => {
+            let actual = run_inputs::test_digests(inputs);
+            if each.len() != actual.len() {
+                return Err(CliError::ExpectedChain {
+                    detail: hbs_schema::human_text!(
+                        "expected the run digests of {} test files, read {}",
+                        "테스트 파일 {}개의 실행 다이제스트를 기대, 읽은 파일 {}개",
+                        each.len(),
+                        actual.len()
+                    ),
+                });
+            }
+            match each.iter().zip(&actual).find(|(e, a)| e != a) {
+                Some((expected, actual)) => Err(CliError::InputDigest {
+                    expected: expected.clone(),
+                    actual: actual.clone(),
+                }),
+                None => Ok(()),
+            }
+        }
     }
-    Ok(())
 }
 
 /// What the header is made of (`hbs_cli.md` 6.3, 20.8).
@@ -1149,10 +1172,34 @@ mod tests {
                         digest: hbs_files::digest(DUT_TEXT.as_bytes()),
                     },
                 ],
-                input_digest: digest.clone(),
+                input_digest: crate::ExpectedRunDigest::Whole(digest.clone()),
             }),
         };
         assert_eq!(super::verify_expected(&request, inputs, &digest), Ok(()));
+        // FX-START: the run digest of each test file alone. With one test file it is the run
+        // input digest A12 makes (the bundle above is a hand value, so its form is checked
+        // against the loader's digest of the same inputs).
+        let whole = crate::run_inputs::input_digest(inputs);
+        assert_eq!(crate::run_inputs::test_digests(inputs), [whole.clone()]);
+        let mut each = request.clone();
+        each.expected.as_mut().unwrap().input_digest =
+            crate::ExpectedRunDigest::PerTest(vec![whole.clone()]);
+        assert_eq!(super::verify_expected(&each, inputs, &digest), Ok(()));
+        each.expected.as_mut().unwrap().input_digest =
+            crate::ExpectedRunDigest::PerTest(vec![digest.clone()]);
+        assert_eq!(
+            super::verify_expected(&each, inputs, &digest),
+            Err(CliError::InputDigest {
+                expected: digest.clone(),
+                actual: whole.clone(),
+            })
+        );
+        each.expected.as_mut().unwrap().input_digest =
+            crate::ExpectedRunDigest::PerTest(vec![whole.clone(), whole]);
+        assert!(matches!(
+            super::verify_expected(&each, inputs, &digest),
+            Err(CliError::ExpectedChain { .. })
+        ));
         for mutation in 0..5 {
             let mut changed = request.clone();
             let expected = changed.expected.as_mut().unwrap();
@@ -1164,7 +1211,11 @@ mod tests {
                 2 => {
                     expected.profile_chain[1].digest = hbs_files::digest(b"EXAMPLE_CHANGED_PARENT")
                 }
-                3 => expected.input_digest = hbs_files::digest(b"EXAMPLE_CHANGED_BUNDLE"),
+                3 => {
+                    expected.input_digest = crate::ExpectedRunDigest::Whole(hbs_files::digest(
+                        b"EXAMPLE_CHANGED_BUNDLE",
+                    ))
+                }
                 _ => changed.tests[0].expected = None,
             }
             let error = super::verify_expected(&changed, inputs, &digest).unwrap_err();

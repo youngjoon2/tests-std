@@ -48,6 +48,7 @@ pub use machine::{
 mod loader_cases;
 mod monitor;
 mod output;
+mod pace;
 mod packs;
 #[cfg(test)]
 mod peer;
@@ -81,7 +82,8 @@ pub use limits::{
 pub use profiles::{check_profiles, run_profiles};
 pub use run::{run, run_bench, run_bench_console};
 pub use stage_three::{
-    ConsoleSignal, EngineCode, ExpectedInput, ImageOverride, PackEnableCode, PackEnableRequest,
+    ConsoleSignal, EngineCode, ExpectedInput, ExpectedRunDigest, ImageOverride, PackEnableCode,
+    PackEnableRequest,
     PackListCode, PackListRequest, PackTestCode, PackTestRequest, ProbeCode, ProbeRequest,
     RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_at,
     engine_stdio, pack_enable, pack_list, pack_test, probe, run_console, safe,

@@ -34,7 +34,17 @@ pub struct ExpectedInput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunExpectations {
     pub profile_chain: Vec<ExpectedInput>,
-    pub input_digest: Digest,
+    pub input_digest: ExpectedRunDigest,
+}
+
+/// The run digest an engine-mode start expects (FX-START, `hbs_wire.md` 25.1.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExpectedRunDigest {
+    /// The run input digest of the whole run (`hbs_cli.md` 20.4 A12).
+    Whole(Digest),
+    /// One run input digest per test file, in the order of the tests: the A12 digest of a run
+    /// of that test file alone with the same profile (`run_inputs::test_digests`).
+    PerTest(Vec<Digest>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

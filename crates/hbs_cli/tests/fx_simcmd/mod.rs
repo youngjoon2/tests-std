@@ -630,7 +630,8 @@ fn the_engine_mode_runs_the_command_too() {
         bench_session: None,
         tests: vec![pin(&case.test_file())],
         profile_chain: vec![pin(&case.profile())],
-        input_sha256: "0".repeat(64),
+        input_sha256: Some("0".repeat(64)),
+        test_inputs: Vec::new(),
         target: Known::Known(c::Target::Simulated),
         selection: c::Selection {
             tests: Vec::new(),
@@ -638,6 +639,8 @@ fn the_engine_mode_runs_the_command_too() {
         },
         output_parent: folder.join("runs").to_str().unwrap().to_owned(),
         monitor: None,
+        images: Vec::new(),
+        real_time: None,
     };
     let c::StartReply::NotStarted(refused) = client.start(&start) else {
         panic!("a start with a run input digest of zeros started");
@@ -648,7 +651,7 @@ fn the_engine_mode_runs_the_command_too() {
     else {
         panic!("{:?}", refused.reason);
     };
-    start.input_sha256 = actual;
+    start.input_sha256 = Some(actual);
     let c::StartReply::Started(started) = client.start(&start) else {
         panic!("the pinned start did not start");
     };

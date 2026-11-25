@@ -115,6 +115,9 @@ struct State {
 #[derive(Default)]
 pub(crate) struct RunBridge {
     debug_config: Option<(Vec<hbs_schema::StepRef>, bool)>,
+    /// The start asked for real speed (FX-START, FR-GAP-14): the session paces the virtual time
+    /// of the simulation against the wall clock (`session::Pacer`).
+    real_time: bool,
     state: Mutex<State>,
     to_owner: AtomicWaker,
     to_run: AtomicWaker,
@@ -200,6 +203,17 @@ impl RunBridge {
         let _completed_or_expired = self
             .done
             .wait_timeout_while(self.state(), limit, |state| !state.completed);
+    }
+
+    /// The bridge of a simulated start that asked for real speed (FX-START).
+    pub(crate) fn with_real_time(mut self) -> Self {
+        self.real_time = true;
+        self
+    }
+
+    /// Whether the run's virtual time keeps behind the wall clock (FX-START).
+    pub(crate) fn real_time(&self) -> bool {
+        self.real_time
     }
 
     /// The bridge of a simulated start that asked for its run's monitor (FX-SIMMON).

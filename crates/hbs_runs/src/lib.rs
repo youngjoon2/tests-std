@@ -119,6 +119,75 @@ pub struct RunRequest {
     pub input_digest: Digest,
     pub out: Arc<Path>,
 }
+
+/// What a run's start gives besides its [`RunRequest`] (FX-START; FR-UXB-25, FR-GAP-10 (2),
+/// FR-GAP-14, FR-FNB-27): the run's other test files, the image overrides and real speed. The
+/// default is a run of the request's one file, the profile's images and the virtual clock.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunChoices {
+    /// The test files after [`RunRequest::file`], in the order chosen, each with the run input
+    /// digest of its own saved inputs (the workspace's of that file alone with the same DUT
+    /// profile). Then [`RunRequest::input_digest`] is the first file's; the engine checks each
+    /// (`run.start` member `test_inputs`). [`RunRequest::inputs`] holds the files of all.
+    pub more: Arc<[RunMoreFile]>,
+    /// The image files this PC runs with in place of the profile's (the command line's
+    /// `--image <name>=<path>`): a name the DUT profile declares and the file chosen.
+    pub images: Arc<[RunImage]>,
+    /// A simulated run's virtual time does not go ahead of the wall clock (`run.start` member
+    /// `real_time`). A bench run is in real time and never carries it.
+    pub real_time: bool,
+}
+
+/// A test file of a run after its first (FX-START).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunMoreFile {
+    pub file: RunInputFile,
+    pub input_digest: Digest,
+}
+
+/// An image override of a run (FX-START).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunImage {
+    pub name: Name,
+    pub path: Arc<Path>,
+}
+
+/// The runs of one choice of several DUT profiles, one run each (FX-START, judgment D-28, the
+/// screen's share of `hbs run --dut a --dut b`): each its own record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunSeries {
+    /// The DUT profiles, in the order they run.
+    pub profiles: Arc<[Arc<Path>]>,
+    /// The runs of the series that ended, in the order they ran.
+    pub ended: Arc<[Arc<RunView>]>,
+    /// Why the series stopped before its last profile ran, when it did: the profiles after the
+    /// ended runs (and after the current one) do not run.
+    pub stopped: Option<hbs_schema::language::LocalizedText>,
+}
+
+impl RunSeries {
+    /// The ended runs, the worst first (the command line's exit code order of judgment D-28:
+    /// 4, 2, 1, 0, 3). A run without an exit code (a refused start, an unknown outcome, a lost
+    /// control) is worse than any: nothing says how it went. Equal runs keep their order.
+    pub fn worst_first(&self) -> Vec<Arc<RunView>> {
+        let mut runs = self.ended.to_vec();
+        runs.sort_by_key(|run| severity(run.outcome.as_ref().and_then(|o| o.exit)));
+        runs
+    }
+}
+
+/// The place of an exit code in the order of judgment D-28 (FX-PROF: 4, 2, 1, 0, 3), worst first;
+/// no code before all.
+fn severity(exit: Option<ExitCode>) -> u8 {
+    match exit {
+        None => 0,
+        Some(ExitCode::Unconfirmed) => 1,
+        Some(ExitCode::Errored) => 2,
+        Some(ExitCode::Failed) => 3,
+        Some(ExitCode::Clean) => 4,
+        Some(ExitCode::NothingRan) => 5,
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RunId(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +229,8 @@ pub struct RunView {
     pub generation: u64,
     pub engine_run: Option<Arc<str>>,
     pub request: Arc<RunRequest>,
+    /// The run's other test files, image overrides and real speed (FX-START).
+    pub choices: Arc<RunChoices>,
     pub phase: Phase,
     pub stops: AcceptedStops,
     /// A stop of the person's was sent and its reply has not come: nothing more is sent until
@@ -176,6 +247,11 @@ pub struct RunOutcome {
     pub results: Result<Arc<RunResults>, ResultsError>,
 }
 impl RunOutcome {
+    /// The run's exit code as `hbs run` gives it (design 7: 0, 1, 2, 3, 4), for a screen that
+    /// names how a run ended without the record crate (FX-START); `None` without one.
+    pub fn exit_code(&self) -> Option<u8> {
+        self.exit.map(|exit| exit as u8)
+    }
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
         use hbs_schema::language::StatusWord as W;
         match &self.cause {
@@ -347,6 +423,11 @@ pub enum HistoryState {
 pub struct RunsSnapshot {
     pub current: Option<Arc<RunView>>,
     pub last: Option<Arc<RunRequest>>,
+    /// The choices of the last run besides its request (FX-START): "마지막 실행 다시" runs the
+    /// same files, images and speed.
+    pub last_choices: Arc<RunChoices>,
+    /// The runs of the last choice of several DUT profiles (FX-START, judgment D-28).
+    pub series: Option<Arc<RunSeries>>,
     pub history: HistoryState,
 }
 /// Each record of one confirmation of several with its answer, in the confirmation's order
@@ -441,6 +522,8 @@ impl Runs {
             snapshot: Arc::new(RunsSnapshot {
                 current: None,
                 last: None,
+                last_choices: Arc::default(),
+                series: None,
                 history: HistoryState::NotRead,
             }),
         }

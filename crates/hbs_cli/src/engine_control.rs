@@ -2,7 +2,8 @@
 use crate::bench::service::{self, Command, Service};
 use crate::run_bridge::{Diagnostics, RunBridge, Signal, Update};
 use crate::{
-    CliError, EngineCode, ExpectedInput, HostLimits, InputRef, Install, RunExpectations, RunRequest,
+    CliError, EngineCode, ExpectedInput, ExpectedRunDigest, HostLimits, ImageOverride, InputRef,
+    Install, RunExpectations, RunRequest,
 };
 use futures::{Stream, future::poll_fn};
 use hbs_record::ControlLoss;
@@ -268,13 +269,51 @@ fn request(start: c::Start) -> Result<RunRequest, LocalizedText> {
             })
         })
         .collect::<Result<_, _>>()?;
-    let digest = Digest::new(&format!("sha256:{}", start.input_sha256)).ok_or_else(|| {
-        hbs_schema::human_text!(
-            "invalid run input digest: {}",
-            "실행 입력 다이제스트가 올바르지 않다: {}",
-            start.input_sha256
-        )
-    })?;
+    let run_digest = |hex: &str| {
+        Digest::new(&format!("sha256:{hex}")).ok_or_else(|| {
+            hbs_schema::human_text!(
+                "invalid run input digest: {}",
+                "실행 입력 다이제스트가 올바르지 않다: {}",
+                hex
+            )
+        })
+    };
+    // The whole run's digest, or one per test file (FX-START); the wire gives exactly one form.
+    let digest = match &start.input_sha256 {
+        Some(hex) => ExpectedRunDigest::Whole(run_digest(hex)?),
+        None => ExpectedRunDigest::PerTest(
+            start
+                .test_inputs
+                .iter()
+                .map(|hex| run_digest(hex))
+                .collect::<Result<_, _>>()?,
+        ),
+    };
+    // The image overrides are the command line's `--image <name>=<path>` (FX-START, FR-FNB-27).
+    let images = start
+        .images
+        .into_iter()
+        .map(|image| {
+            let name = Name::new(&image.name).ok_or_else(|| {
+                hbs_schema::human_text!(
+                    "invalid image name: {}",
+                    "이미지 이름이 올바르지 않다: {}",
+                    image.name
+                )
+            })?;
+            if image.path.is_empty() {
+                return Err(hbs_schema::human_text!(
+                    "the path of image {} is empty",
+                    "이미지 {}의 경로가 비었다",
+                    image.name
+                ));
+            }
+            Ok(ImageOverride {
+                name,
+                path: PathBuf::from(image.path),
+            })
+        })
+        .collect::<Result<_, _>>()?;
     Ok(RunRequest {
         tests,
         dut,
@@ -284,7 +323,7 @@ fn request(start: c::Start) -> Result<RunRequest, LocalizedText> {
             tests: start.selection.tests,
             tags,
         },
-        images: Vec::new(),
+        images,
         require: None,
         expected: Some(RunExpectations {
             profile_chain: chain,
@@ -855,8 +894,15 @@ fn serve(
                                         // (FX-SIMMON); the wire takes it only on a simulated
                                         // start.
                                         let bridge = RunBridge::configured(debug);
-                                        let bridge = Arc::new(if start.monitor == Some(true) {
+                                        let bridge = if start.monitor == Some(true) {
                                             bridge.with_monitor()
+                                        } else {
+                                            bridge
+                                        };
+                                        // Real speed (FX-START, FR-GAP-14): the wire takes it
+                                        // only on a simulated start. The record is the same.
+                                        let bridge = Arc::new(if start.real_time == Some(true) {
+                                            bridge.with_real_time()
                                         } else {
                                             bridge
                                         });
@@ -1324,7 +1370,8 @@ mod refusal_words_tests {
                 path: "duts/example.dut.toml".into(),
                 sha256: "1".repeat(64),
             }],
-            input_sha256: "2".repeat(64),
+            input_sha256: Some("2".repeat(64)),
+            test_inputs: vec![],
             target: Known::Known(c::Target::Simulated),
             selection: c::Selection {
                 tests: vec![],
@@ -1332,6 +1379,8 @@ mod refusal_words_tests {
             },
             output_parent: "runs".into(),
             monitor: None,
+            images: vec![],
+            real_time: None,
         }
     }
 
@@ -1384,7 +1433,7 @@ mod refusal_words_tests {
             text("invalid tag: fast run", "태그가 올바르지 않다: fast run"),
         ));
         let mut input = start();
-        input.input_sha256 = "EXAMPLE".into();
+        input.input_sha256 = Some("EXAMPLE".into());
         cases.push((
             input,
             text(
@@ -1403,6 +1452,66 @@ mod refusal_words_tests {
             );
         }
         assert!(request(start()).is_ok());
+    }
+
+    /// FX-START: a start's run digest of each test file, its image overrides and their
+    /// refusals reach the run request as the command line's `--image` and the per-test
+    /// expectation. The slips: the per-test digests dropped (the run checked against nothing) or
+    /// taken as the whole run's, an image override lost or its name and path swapped, an image
+    /// name that is no name or an empty path taken.
+    #[test]
+    fn the_run_digest_of_each_test_and_the_image_overrides_reach_the_run_request() {
+        let mut two = start();
+        two.tests.push(c::InputFile {
+            path: "tests/other.hbt".into(),
+            sha256: "3".repeat(64),
+        });
+        two.input_sha256 = None;
+        two.test_inputs = vec!["4".repeat(64), "5".repeat(64)];
+        two.images = vec![c::ImageInput {
+            name: "app".into(),
+            path: "images/app.elf".into(),
+        }];
+        let request = request(two.clone()).unwrap();
+        assert_eq!(request.tests.len(), 2);
+        assert_eq!(
+            request.expected.unwrap().input_digest,
+            ExpectedRunDigest::PerTest(vec![
+                Digest::new(&format!("sha256:{}", "4".repeat(64))).unwrap(),
+                Digest::new(&format!("sha256:{}", "5".repeat(64))).unwrap(),
+            ])
+        );
+        assert_eq!(
+            request.images,
+            [ImageOverride {
+                name: Name::new("app").unwrap(),
+                path: PathBuf::from("images/app.elf"),
+            }]
+        );
+        let whole = super::request(start()).unwrap();
+        assert_eq!(
+            whole.expected.unwrap().input_digest,
+            ExpectedRunDigest::Whole(Digest::new(&format!("sha256:{}", "2".repeat(64))).unwrap())
+        );
+        assert!(whole.images.is_empty());
+        let mut nameless = two.clone();
+        nameless.images[0].name = "fast app".into();
+        assert_eq!(
+            super::request(nameless).err(),
+            Some(text(
+                "invalid image name: fast app",
+                "이미지 이름이 올바르지 않다: fast app"
+            ))
+        );
+        let mut pathless = two;
+        pathless.images[0].path = String::new();
+        assert_eq!(
+            super::request(pathless).err(),
+            Some(text(
+                "the path of image app is empty",
+                "이미지 app의 경로가 비었다"
+            ))
+        );
     }
 
     /// The words go with `usage` and `load` only: a digest mismatch and the run input's digest

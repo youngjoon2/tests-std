@@ -50,7 +50,8 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                 };
                 let keys: &[&str] = if matches!(which, Method::Start | Method::DebugStart) {
                     targets.extend(member(params, "output_parent"));
-                    &["tests", "profile_chain"]
+                    // FX-START: an image override names a file of this PC, as a test does.
+                    &["tests", "profile_chain", "images"]
                 } else {
                     targets.extend(within(params, &["bench", "path"]));
                     &["profile_chain"]

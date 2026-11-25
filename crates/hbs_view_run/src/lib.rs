@@ -129,10 +129,30 @@ pub struct RunSettingsFrame {
     /// The unsaved documents [Save and run] saves first (FR-UXB-27); see
     /// [`RunSettingsFrame::save_list`].
     pub saves: Arc<[Arc<Path>]>,
+    /// The project's test files (FX-START, FR-UXB-25); `None` before they are known.
+    pub files: Option<Arc<[Arc<Path>]>>,
+    /// The test files of the run, in the order chosen: the active test file at first.
+    pub chosen_files: Arc<[Arc<Path>]>,
+    /// The DUT profiles of the run, in the order of the list: one run each (judgment D-28).
+    pub chosen_profiles: Arc<[Arc<Path>]>,
+    /// The images the first chosen DUT profile declares, or why they are not known; `None`
+    /// before the answer.
+    pub images: Option<Result<Arc<[hbs_schema::Name]>, Arc<str>>>,
+    /// The image files chosen in place of the profile's (`--image <name>=<path>`).
+    pub image_overrides: Arc<[hbs_runs::RunImage]>,
+    /// Real speed of a simulation run (FR-GAP-14).
+    pub real_time: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunSettingsEvent {
     Close,
+}
+/// The run settings ask their host for the file to run with in place of the DUT profile's image
+/// `name` (FX-START, FR-FNB-27): the system path window is the host's. The host gives the answer
+/// back with [`RunSettingsView::set_image`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageFileWanted {
+    pub name: hbs_schema::Name,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunPanelEvent {
@@ -178,6 +198,7 @@ mod panel;
 mod replay;
 pub use replay::{PLAN_REPLAY, ReplayChanged, ReplayFrame, ReplayStart};
 mod review;
+mod series;
 mod settings;
 pub use panel::{RevealReview, RunPanel, ShowResults, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};

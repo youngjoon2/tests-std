@@ -301,6 +301,34 @@ pub(crate) fn input_digest(inputs: &Inputs) -> Digest {
     run_inputs_digest(&digests.as_inputs())
 }
 
+/// The run input digest of each test file alone (FX-START, `hbs_wire.md` 25.1.1), in the order
+/// received: A12 of a run of that file with the same profile, its closure, the profile's
+/// procedure files and model, the listed profiles that file names (A10's `listed` of its plan
+/// input, `Inputs::listed_of_tests`) and the registry. With one test file it is the run's input
+/// digest. A client that analyses each file on its own (the app's workspace) makes these.
+pub(crate) fn test_digests(inputs: &Inputs) -> Vec<Digest> {
+    inputs
+        .tests
+        .iter()
+        .zip(&inputs.listed_of_tests)
+        .map(|((test, imports), listed)| {
+            let listed: Vec<&[InputFile]> = listed
+                .iter()
+                .filter_map(|at| inputs.listed.get(*at).map(Vec::as_slice))
+                .collect();
+            let digests = collect_run_inputs(RunInputFiles {
+                tests: &[RunTestFiles { test, imports }],
+                dut: &inputs.dut,
+                sim: inputs.model.as_ref().map(|(file, _)| file),
+                procedure: inputs.procedures.as_slice(),
+                listed: &listed,
+                registry: &inputs.snapshot.content,
+            });
+            run_inputs_digest(&digests.as_inputs())
+        })
+        .collect()
+}
+
 /// Mark the execution when a selected pack has a project development admission.
 pub(crate) fn pack_flags(registry: &Registry) -> Vec<String> {
     registry

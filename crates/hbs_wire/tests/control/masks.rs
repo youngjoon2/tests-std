@@ -23,6 +23,8 @@ fn only_the_listed_control_fields_change_and_all_other_bytes_stay() {
             "start.tests[].path",
             "start.profile_chain[].path",
             "start.output_parent",
+            "images[].path",
+            "start.images[].path",
             "idle.output_parent",
             "halted.run",
             "folder",
@@ -80,6 +82,16 @@ fn only_the_listed_control_fields_change_and_all_other_bytes_stay() {
         (
             r#"{"method":"run.start","params":{"tests":[{"path":"tests/한.hbt","sha256":"keep"}],"profile_chain":[{"path":"dut/leaf.toml","sha256":"leaf"},{"path":"dut/root.toml","sha256":"root"}],"input_sha256":"keep","output_parent":"runs","path":"keep"}}"#,
             r#"{"method":"run.start","params":{"tests":[{"path":"*","sha256":"keep"}],"profile_chain":[{"path":"*","sha256":"leaf"},{"path":"*","sha256":"root"}],"input_sha256":"keep","output_parent":"*","path":"keep"}}"#,
+        ),
+        // FX-START: two test files with their run digests, an image override and real speed.
+        // The image's path is this PC's and is masked; its name, the digests and the flag stay.
+        (
+            r#"{"method":"run.start","params":{"tests":[{"path":"a.hbt","sha256":"keep"},{"path":"b.hbt","sha256":"keep"}],"profile_chain":[{"path":"leaf.toml","sha256":"leaf"}],"test_inputs":["one","two"],"output_parent":"runs","images":[{"name":"app","path":"C:/EXAMPLE/app.elf"}],"real_time":true}}"#,
+            r#"{"method":"run.start","params":{"tests":[{"path":"*","sha256":"keep"},{"path":"*","sha256":"keep"}],"profile_chain":[{"path":"*","sha256":"leaf"}],"test_inputs":["one","two"],"output_parent":"*","images":[{"name":"app","path":"*"}],"real_time":true}}"#,
+        ),
+        (
+            r#"{"method":"run.debug_start","params":{"start":{"tests":[{"path":"a"}],"profile_chain":[{"path":"b"}],"output_parent":"c","images":[{"name":"app","path":"d"}]}}}"#,
+            r#"{"method":"run.debug_start","params":{"start":{"tests":[{"path":"*"}],"profile_chain":[{"path":"*"}],"output_parent":"*","images":[{"name":"app","path":"*"}]}}}"#,
         ),
         (
             r#"{"result":{"status":"started","target":"simulated","run":"r1","directory":"runs/r1","started_utc":"2026-01-01T00:00:00Z","extra":{"run":"keep"}}}"#,

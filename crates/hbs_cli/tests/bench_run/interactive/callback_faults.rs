@@ -37,7 +37,7 @@ fn with_registry(case: &Case, run: &BenchRunRequest, session: u64) -> c::Start {
         req.profile_chain[0].sha256,
         content.as_str()
     );
-    req.input_sha256 = hbs_files::digest(bound.as_bytes()).hex().to_owned();
+    req.input_sha256 = Some(hbs_files::digest(bound.as_bytes()).hex().to_owned());
     req
 }
 fn exercise(fault: &str) {

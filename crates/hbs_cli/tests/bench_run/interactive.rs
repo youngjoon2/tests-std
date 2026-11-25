@@ -437,13 +437,16 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         target: Known::Known(c::Target::Bench),
         tests: vec![test],
         profile_chain: vec![fresh],
-        input_sha256: digest.hex().into(),
+        input_sha256: Some(digest.hex().into()),
+        test_inputs: vec![],
         selection: c::Selection {
             tests: vec![],
             tags: vec![],
         },
         output_parent: req.run.out.to_str().unwrap().into(),
         monitor: None,
+        images: vec![],
+        real_time: None,
     };
     let mut previous_generation = start.clone();
     previous_generation.bench_session = Some(id.session + 1);

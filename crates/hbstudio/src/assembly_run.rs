@@ -162,6 +162,11 @@ impl Assembly {
             window,
             |this, _, _: &RunSettingsEvent, window, cx| this.close_run_settings(window, cx),
         );
+        // The file of an image override is chosen in the system path window (FX-START).
+        cx.subscribe(&view, |this, view, wanted: &hbs_view_run::ImageFileWanted, cx| {
+            this.choose_image_file(view, wanted.name.clone(), cx)
+        })
+        .detach();
         let dialog_id = self.fixed.run_dialog.clone();
         match shell.update(cx, |shell, cx| {
             shell.open_dialog(dialog_id, view.clone(), window, cx)
@@ -169,6 +174,73 @@ impl Assembly {
             Ok(()) => self.runtime.dialog = Some((view, subscription)),
             Err(error) => self.error_notice(NoticeLevel::Warning, &error, cx),
         }
+    }
+    /// The system path window for the file of the image override `name` (FX-START, FR-FNB-27);
+    /// the file chosen goes to the run settings. While a bench is connected the window is not
+    /// opened: the make-safe key does nothing while it is open, and the warning the assembly
+    /// gives before its other path windows has no place for this one (`assembly_bench.rs`).
+    fn choose_image_file(
+        &mut self,
+        view: Entity<RunSettingsView>,
+        name: hbs_schema::Name,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some()
+        {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Image file · Unavailable (no system path window while a bench is connected: the make-safe shortcut would not work)",
+                        "이미지 파일 · 쓸 수 없음(벤치가 연결된 동안 시스템 경로 창을 열지 않음: 안전 상태로 키가 듣지 않는다)",
+                    )
+                },
+                cx,
+            );
+            return;
+        }
+        let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
+                Ok(Ok(None)) => None,
+                Ok(Err(error)) => Some(Err(error.to_string())),
+                Err(canceled) => Some(Err(canceled.to_string())),
+            };
+            let _ = this.update(cx, |this, cx| match chosen {
+                Some(Ok(path)) => {
+                    let set = view.update(cx, |v, cx| v.set_image(name, Arc::from(path), cx));
+                    if let Err(error) = set {
+                        this.error_notice(NoticeLevel::Warning, &error, cx);
+                    }
+                }
+                Some(Err(detail)) => this.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Image file · Unavailable ({detail})",
+                            "이미지 파일 · 쓸 수 없음({detail})"
+                        )
+                    },
+                    cx,
+                ),
+                None => {}
+            });
+        })
+        .detach();
     }
     fn close_run_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shell) = self.shell.clone() else {
