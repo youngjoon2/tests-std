@@ -1,4 +1,5 @@
 mod fx_gen_w2;
+mod fx_prj;
 mod fx_ui1b;
 
 use crate::support::Harness;

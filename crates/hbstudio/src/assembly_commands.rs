@@ -36,6 +36,16 @@ mod wave3;
 #[path = "commands_brk.rs"]
 pub(super) mod brk;
 
+/// The palette command of package FX-PRJ (`src/commands_prj.rs`), the project check of the
+/// problems panel; read here for the same reason as FX-RES's table. `assembly_problems.rs`
+/// runs it.
+#[path = "commands_prj.rs"]
+mod prj;
+
+/// What the command of FX-PRJ does.
+#[path = "assembly_problems.rs"]
+mod problems;
+
 /// The id of the bench panel (`assembly_register.rs`).
 const BENCH_PANEL: &str = "hbstudio.panel.bench";
 
@@ -117,6 +127,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
         .chain(crate::COMMANDS_WAVE2)
+        // FX-PRJ: the project check of the problems panel.
+        .chain(prj::COMMANDS_PRJ)
         .chain(wave3::COMMANDS_WAVE3)
         .chain(super::stage5::commands())
         .chain(brk::COMMANDS_BRK)
@@ -162,6 +174,9 @@ impl Assembly {
             return;
         }
         if self.breakpoint_command(id, window, cx) {
+            return;
+        }
+        if self.project_check_command(id, window, cx) {
             return;
         }
         if id == super::author::COMMAND {

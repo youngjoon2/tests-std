@@ -34,6 +34,8 @@ mod fx_ui2c;
 mod fx_ui2d;
 mod fx_ui2e;
 mod lang;
+
+mod fx_prj;
 mod run;
 mod scenario;
 mod stage3;

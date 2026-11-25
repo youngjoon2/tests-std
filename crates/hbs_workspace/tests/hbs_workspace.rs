@@ -51,6 +51,9 @@ mod navigate;
 mod places;
 #[cfg(feature = "fixtures")]
 mod project;
+// Package FX-PRJ: the project check (`hbs_workspace.md` 27.32.1).
+#[cfg(feature = "fixtures")]
+mod project_check;
 #[cfg(feature = "fixtures")]
 mod projection;
 #[cfg(feature = "fixtures")]
