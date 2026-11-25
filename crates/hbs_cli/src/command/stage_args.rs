@@ -68,6 +68,36 @@ pub(super) fn pack(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, 
     })
 }
 
+/// `permit list [--format csv]` (FR-GAP-1): `list` is the one subcommand; `--format` once, its
+/// value `csv` only; any other argument unknown. Without `--format` the list is for a person.
+pub(super) fn permit(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let subcommand = value("<permit-command>", false, rest.next())?;
+    if text(&subcommand)? != "list" {
+        return Err(UsageError::Unknown {
+            argument: subcommand,
+        });
+    }
+    let mut format = None;
+    while let Some(argument) = rest.next() {
+        if text(argument)? != "--format" {
+            return Err(UsageError::Unknown {
+                argument: argument.clone(),
+            });
+        }
+        let given = value("--format", format.is_some(), rest.next())?;
+        if text(&given)? != "csv" {
+            return Err(UsageError::InvalidValue {
+                option: "--format",
+                argument: given,
+            });
+        }
+        format = Some(crate::PermitListFormat::Csv);
+    }
+    Ok(Command::PermitList(crate::PermitListRequest {
+        format: format.unwrap_or(crate::PermitListFormat::Text),
+    }))
+}
+
 pub(super) fn bench_command(
     word: &str,
     mut rest: std::slice::Iter<'_, OsString>,

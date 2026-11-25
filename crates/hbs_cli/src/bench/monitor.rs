@@ -36,10 +36,12 @@ impl Monitor {
         }
     }
     fn number(&mut self, mut batch: c::MonitorUpdate) -> Result<c::MonitorUpdate, CliError> {
-        self.sequence = self
-            .sequence
-            .checked_add(1)
-            .ok_or_else(|| error("모니터 순번 소진"))?;
+        self.sequence = self.sequence.checked_add(1).ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Monitor sequence numbers exhausted",
+                "모니터 순번 소진"
+            ))
+        })?;
         batch.sequence = self.sequence;
         Ok(batch)
     }

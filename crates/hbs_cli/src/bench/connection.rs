@@ -359,10 +359,10 @@ impl DriverHost {
             let name = &d.device.name;
             keys.push(machine::DeviceKey::for_device(d.device).map_err(|e| {
                 error(hbs_schema::human_text!(
-                    "Device {}: {}",
+                    |lang| "Device {}: {}",
                     "장비 {}: {}",
                     name.as_str(),
-                    crate::text::address_error(e)
+                    e.description_in(lang)
                 ))
             })?);
             if let Some(pins) = d.launch(root, &mut link)? {

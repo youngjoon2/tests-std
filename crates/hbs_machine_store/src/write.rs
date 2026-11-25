@@ -38,6 +38,19 @@ impl From<StoreError> for LockError {
     }
 }
 
+/// Every permit of the permit file, in the file's order (`hbs permit list`, FR-GAP-1). Host-only
+/// like the writer, but it reads that one file alone: it makes no folder or file, takes no write
+/// turn and does not read the other four files, so a listing is not refused for a fault of
+/// another kind. No file is no permit; a file that cannot be read, is too large, does not decode
+/// or has an unknown revision is its error, never an empty list. Whether a permit has expired is
+/// not judged here (the engine's rule, section 6).
+pub fn read_permits(root: &StoreRoot) -> Result<Vec<Permit>, StoreError> {
+    let Data::Permits(entries) = load(root, FileKind::Permits)? else {
+        return Err(wrong_kind(root, FileKind::Permits));
+    };
+    Ok(entries)
+}
+
 pub struct MachineStore {
     pub(crate) root: StoreRoot,
 }

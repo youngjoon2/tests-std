@@ -10,20 +10,39 @@ use hbs_wire::{
 use std::cmp::Ordering;
 
 fn name(s: &str) -> Result<Name, CliError> {
-    Name::new(s).ok_or_else(|| error(format!("수동 세션 식별자 오류 · {s}")))
+    Name::new(s).ok_or_else(|| {
+        error(hbs_schema::human_text!(
+            "Not a name in the manual session · {s}",
+            "수동 세션 식별자 오류 · {s}"
+        ))
+    })
 }
 fn quantity(raw: &ArgValue, units: &UnitTable) -> Result<Quantity, CliError> {
     let unit = raw
         .unit
         .as_deref()
         .and_then(|s| units.lookup(s))
-        .ok_or_else(|| error("수동 세션 한계의 단위가 등록되지 않음"))?;
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "The unit of a manual session limit is not registered",
+                "수동 세션 한계의 단위가 등록되지 않음"
+            ))
+        })?;
     let v =
         hbs_wire::device::arg_from_wire(raw, &ValueType::Quantity(unit.dimension.clone()), units)
-            .map_err(|e| error(format!("수동 세션 한계 수량 오류 · {e:?}")))?;
+            .map_err(|e| {
+            error(hbs_schema::human_text!(
+                |lang| "Invalid quantity of a manual session limit · {}",
+                "수동 세션 한계 수량 오류 · {}",
+                crate::text::value_fault_in(lang, &e)
+            ))
+        })?;
     match v {
         Value::Quantity(q) => Ok(q),
-        _ => Err(error("수동 세션 한계 수량 필요")),
+        _ => Err(error(hbs_schema::human_text!(
+            "A manual session limit needs a quantity",
+            "수동 세션 한계 수량 필요"
+        ))),
     }
 }
 pub(super) fn bind(
@@ -40,24 +59,43 @@ pub(super) fn bind(
         limits,
     } = &manual.target
     else {
-        return Err(error("수동 세션의 직접 선택 끝점 없음"));
+        return Err(error(hbs_schema::human_text!(
+            "The manual session has no directly chosen endpoint",
+            "수동 세션의 직접 선택 끝점 없음"
+        )));
     };
     let role = name(&manual.role)?;
     let endpoint = name(endpoint)?;
     let registry = &registered.snapshot.registry;
-    let id = TypeId::parse(&manual.type_id).ok_or_else(|| error("수동 세션 타입 판 오류"))?;
-    let kind = registry
-        .type_by_id(&id)
-        .ok_or_else(|| error("수동 세션 타입이 등록되지 않음"))?;
+    let id = TypeId::parse(&manual.type_id).ok_or_else(|| {
+        error(hbs_schema::human_text!(
+            "Invalid type version of the manual session",
+            "수동 세션 타입 판 오류"
+        ))
+    })?;
+    let kind = registry.type_by_id(&id).ok_or_else(|| {
+        error(hbs_schema::human_text!(
+            "The type of the manual session is not registered",
+            "수동 세션 타입이 등록되지 않음"
+        ))
+    })?;
     if !matches!(registry.lookup(&id.name),hbs_catalog::TypeLookup::Found(selected) if selected.id==id)
     {
-        return Err(error("선택한 타입 판과 현재 레지스트리가 다름"));
+        return Err(error(hbs_schema::human_text!(
+            "The chosen type version differs from the current registry",
+            "선택한 타입 판과 현재 레지스트리가 다름"
+        )));
     }
     let device = bench
         .devices
         .iter()
         .find(|d| d.name.as_str() == device)
-        .ok_or_else(|| error("직접 고른 장비가 벤치 파일에 없음"))?;
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "The device chosen directly is not in the bench file",
+                "직접 고른 장비가 벤치 파일에 없음"
+            ))
+        })?;
     let driver = BenchDriver::select(
         device,
         &registered.drivers,
@@ -66,14 +104,23 @@ pub(super) fn bind(
         install,
     )?;
     if driver.declaration.id != id || !driver.driver.implements.contains(&id) {
-        return Err(error("장비 드라이버가 선택한 타입 판을 제공하지 않음"));
+        return Err(error(hbs_schema::human_text!(
+            "The device's driver does not offer the chosen type version",
+            "장비 드라이버가 선택한 타입 판을 제공하지 않음"
+        )));
     }
     if !kind.per_channel && endpoint.as_str() != channel {
-        return Err(error("채널 없는 타입은 선택한 끝점 자체가 채널이어야 함"));
+        return Err(error(hbs_schema::human_text!(
+            "For a type without channels, the chosen endpoint must itself be the channel",
+            "채널 없는 타입은 선택한 끝점 자체가 채널이어야 함"
+        )));
     }
     let wires = hbs_bench::wires_for(bench, &dut.name);
     if dut.roles.iter().any(|r| r.name == role) || wires.iter().any(|w| w.role == role) {
-        return Err(error("수동 세션 역할이 기존 역할·배선과 겹침"));
+        return Err(error(hbs_schema::human_text!(
+            "The manual session role overlaps an existing role or wire",
+            "수동 세션 역할이 기존 역할·배선과 겹침"
+        )));
     }
     if wires.iter().any(|w| {
         w.target.value.device == device.name
@@ -84,11 +131,17 @@ pub(super) fn bind(
                 _ => true,
             }
     }) {
-        return Err(error("기존 배선의 끝점에 별도 한계를 적용할 수 없음"));
+        return Err(error(hbs_schema::human_text!(
+            "Separate limits cannot apply to the endpoint of an existing wire",
+            "기존 배선의 끝점에 별도 한계를 적용할 수 없음"
+        )));
     }
-    let raw = manual
-        .encode()
-        .map_err(|e| error(format!("수동 세션 입력 오류 · {e:?}")))?;
+    let raw = manual.encode().map_err(|e| {
+        error(hbs_schema::human_text!(
+            "Invalid manual session input · {e}",
+            "수동 세션 입력 오류 · {e}"
+        ))
+    })?;
     let range = hbs_text::ByteRange {
         start: 0,
         end: raw.get().len(),
@@ -97,14 +150,18 @@ pub(super) fn bind(
     for l in limits {
         let key = name(&l.kind)?;
         if !kind.limit_kinds.contains(&key) || bindings.iter().any(|b: &RoleLimit| b.kind == key) {
-            return Err(error(format!(
+            return Err(error(hbs_schema::human_text!(
+                "A limit kind the type does not have, or given twice · {}",
                 "타입에 없거나 중복된 한계 종류 · {}",
                 l.kind
             )));
         }
         let limit = name(&format!("{}_{}", role.as_str(), key.as_str()))?;
         if dut.limits.iter().any(|l| l.name == limit) {
-            return Err(error("수동 세션 한계 이름이 DUT 한계와 겹침"));
+            return Err(error(hbs_schema::human_text!(
+                "The manual session limit name overlaps a DUT limit",
+                "수동 세션 한계 이름이 DUT 한계와 겹침"
+            )));
         }
         let max = quantity(&l.max, registry.units())?;
         let min = l
@@ -116,7 +173,10 @@ pub(super) fn bind(
             .as_ref()
             .is_some_and(|m| !matches!(m.compare(&max), Ok(Ordering::Less | Ordering::Equal)))
         {
-            return Err(error("수동 세션 한계의 최소값과 최대값을 확인할 수 없음"));
+            return Err(error(hbs_schema::human_text!(
+                "Cannot verify the minimum and maximum of a manual session limit",
+                "수동 세션 한계의 최소값과 최대값을 확인할 수 없음"
+            )));
         }
         let constrained = kind
             .verbs
@@ -128,7 +188,10 @@ pub(super) fn bind(
             .into_iter()
             .any(|p| p.value_type != ValueType::Quantity(max.unit.dimension.clone()))
         {
-            return Err(error("수동 세션 한계의 차원이 타입 선언과 다름"));
+            return Err(error(hbs_schema::human_text!(
+                "The dimension of a manual session limit differs from the type declaration",
+                "수동 세션 한계의 차원이 타입 선언과 다름"
+            )));
         }
         dut.limits.push(Limit {
             name: limit.clone(),
@@ -142,7 +205,10 @@ pub(super) fn bind(
         .iter()
         .all(|key| bindings.iter().any(|b| &b.kind == key))
     {
-        return Err(error("타입이 선언한 수동 세션 한계를 모두 입력해야 함"));
+        return Err(error(hbs_schema::human_text!(
+            "Every manual session limit the type declares must be given",
+            "타입이 선언한 수동 세션 한계를 모두 입력해야 함"
+        )));
     }
     let safe = manual
         .safe_position
@@ -180,7 +246,12 @@ pub(super) fn bind(
 pub(super) fn scope_file(scope: &c::ManualBinding) -> Result<hbs_files::InputFile, CliError> {
     let bytes = scope
         .encode()
-        .map_err(|e| error(format!("수동 세션 입력을 기록할 수 없음 · {e:?}")))?
+        .map_err(|e| {
+            error(hbs_schema::human_text!(
+                "Cannot record the manual session input · {e}",
+                "수동 세션 입력을 기록할 수 없음 · {e}"
+            ))
+        })?
         .get()
         .as_bytes()
         .to_vec();

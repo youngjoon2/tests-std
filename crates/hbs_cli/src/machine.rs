@@ -37,7 +37,10 @@ pub fn session_evidence(
                 .any(|other| other.device == source.device)
         })
     {
-        return Err(error("장비별 적합성 키가 빠졌거나 중복됨"));
+        return Err(error(hbs_schema::human_text!(
+            "A device's conformance key is missing or given twice",
+            "장비별 적합성 키가 빠졌거나 중복됨"
+        )));
     }
     let store = m::MachineStore::open_writer(root.clone()).map_err(stored)?;
     let mut levels = Vec::new();
@@ -45,7 +48,13 @@ pub fn session_evidence(
         let source = sources
             .iter()
             .find(|source| source.device == device.name)
-            .ok_or_else(|| error(format!("장비의 적합성 키 없음: {}", device.name.as_str())))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No conformance key of the device: {}",
+                    "장비의 적합성 키 없음: {}",
+                    device.name.as_str()
+                ))
+            })?;
         let saved = store.read_conformance(&source.key).map_err(stored)?;
         let mut capabilities = vec![Capability::Base, Capability::SafetyEof];
         capabilities.extend(
@@ -120,28 +129,46 @@ impl MachineProcesses for SystemProcesses {
     fn observe(&mut self, process: m::ProcessIdentity) -> m::ProcessLife {
         match hbs_rpc::wait_until(
             &mut Box::pin(hbs_rpc::recorded_life(stamp(process))),
-            Duration::from_secs(5),
+            PROCESS_ANSWER,
         ) {
             Ok(Ok(hbs_rpc::RecordedLife::Alive)) => m::ProcessLife::Alive,
             Ok(Ok(hbs_rpc::RecordedLife::Gone | hbs_rpc::RecordedLife::NotThatProcess)) => {
                 m::ProcessLife::Gone
             }
-            other => m::ProcessLife::Unknown {
-                detail: format!("{other:?}"),
+            // The system's words, as given.
+            Ok(Err(error)) => m::ProcessLife::Unknown {
+                detail: error.to_string(),
+            },
+            Err(_) => m::ProcessLife::Unknown {
+                detail: no_answer(PROCESS_ANSWER),
             },
         }
     }
     fn end(&mut self, process: m::ProcessIdentity) -> Result<hbs_rpc::Recorded, String> {
         hbs_rpc::wait_until(
             &mut Box::pin(hbs_rpc::end_recorded(stamp(process))),
-            Duration::from_secs(5),
+            PROCESS_ANSWER,
         )
-        .map_err(|error| format!("{error:?}"))?
+        .map_err(|_| no_answer(PROCESS_ANSWER))?
         .map_err(|error| error.to_string())
     }
 }
 
+/// How long a question about a recorded process waits for the system's answer.
+const PROCESS_ANSWER: Duration = Duration::from_secs(5);
+
+/// A question about a recorded process that got no answer within `limit`, in the console
+/// language (FR-FNB-16: no `Debug` form of the wait's error).
+fn no_answer(limit: Duration) -> String {
+    let limit = crate::text::millis(limit);
+    crate::console_format!(
+        "the system did not answer within {limit}",
+        "시스템이 {limit} 안에 답하지 않음"
+    )
+}
+
 pub fn machine_owner(session: String) -> Result<m::Owner, CliError> {
+    // The system's words, as given.
     let stamp = hbs_rpc::own_stamp().map_err(|e| error(e.to_string()))?;
     Ok(m::Owner {
         session,
@@ -416,7 +443,10 @@ impl OrphanRecovery {
             let wait = Duration::from_nanos(bound.0);
             let start = std::time::Instant::now();
             if start.checked_add(wait).is_none() {
-                return Err(error("EOF 종료 기한이 단조 시계 범위를 넘음"));
+                return Err(error(hbs_schema::human_text!(
+                    "The EOF finish bound is beyond the range of the monotonic clock",
+                    "EOF 종료 기한이 단조 시계 범위를 넘음"
+                )));
             }
             std::thread::sleep(wait);
             let now = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
@@ -443,7 +473,13 @@ pub fn persist_journal(
         .devices
         .iter()
         .find(|d| d.name == channel.device)
-        .ok_or_else(|| error(format!("기록부 장비 없음: {}", channel.device.as_str())))?;
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "No device of the journal entry in the bench: {}",
+                "기록부 장비 없음: {}",
+                channel.device.as_str()
+            ))
+        })?;
     let key = m::ChannelKey {
         bench: bench.name.clone(),
         device: channel.device,
@@ -456,18 +492,31 @@ pub fn persist_journal(
             let mut actions = Vec::new();
             for (index, entry) in plan.entries {
                 if entry.channel != key.channel {
-                    return Err(error("안전 계획의 채널이 다름"));
+                    return Err(error(hbs_schema::human_text!(
+                        "A channel of the safety plan differs",
+                        "안전 계획의 채널이 다름"
+                    )));
                 }
                 actions.push(m::RecoveryAction {
-                    order: u32::try_from(index).map_err(|_| error("안전 항목 수 초과"))?,
+                    order: u32::try_from(index).map_err(|_| {
+                        error(hbs_schema::human_text!(
+                            "Too many safety entries",
+                            "안전 항목 수 초과"
+                        ))
+                    })?,
                     target: entry.target,
                     delay_ms: entry.delay_ms,
                     grace_ms: entry.grace_ms,
                 });
             }
             let recovery = m::RecoveryPlan {
-                address: m::DeviceKey::for_device(device)
-                    .map_err(|failure| error(format!("장비 주소: {failure:?}")))?,
+                address: m::DeviceKey::for_device(device).map_err(|failure| {
+                    error(hbs_schema::human_text!(
+                        |lang| "Device address: {}",
+                        "장비 주소: {}",
+                        failure.description_in(lang)
+                    ))
+                })?,
                 type_id: plan.type_id,
                 position: plan.position,
                 open_target: open_target.to_vec(),

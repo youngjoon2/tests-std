@@ -694,6 +694,13 @@ fn external_command_binding_checks_formal_roles_parameters_and_result_dimension(
         .unwrap()
         .replace("cooler", "fan");
     case.write(dut, &profile);
+    // The model names the role too: a model of a role the profile no longer has is a refusal
+    // the check shows (FR-VER-4, FX-CLI2), not this case.
+    let model = "sample/duts/rig_a.sim.toml";
+    let renamed = fs::read_to_string(case.path(model))
+        .unwrap()
+        .replace("cooler", "fan");
+    case.write(model, &renamed);
     let same_name = "uses demo.fan fan\n\ntest Declared role\n  let sample = call demo.spin_sample delay=2ms\n  expect $sample in 0 rpm .. 3000 rpm\n";
     case.write(script, same_name);
     let binding = case.plan(script, dut);

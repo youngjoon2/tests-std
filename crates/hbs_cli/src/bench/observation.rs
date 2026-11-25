@@ -184,7 +184,10 @@ pub(super) fn preflight(
             DutValue::Text(s) => text(s),
             DutValue::Image(_) => continue,
             DutValue::Missing | DutValue::NotAValue => {
-                return Err(error("해석한 DUT 값의 원천 없음"));
+                return Err(error(hbs_schema::human_text!(
+                    "No source of a resolved DUT value",
+                    "해석한 DUT 값의 원천 없음"
+                )));
             }
         };
         let manual = matches!(parts.as_slice(),["limit",key,..] if selection.manual_limit(key));
@@ -217,7 +220,12 @@ pub(super) fn preflight(
             .files
             .iter()
             .find(|input| hbs_files::profile_name_of(&input.path).is_ok_and(|name| name == source))
-            .ok_or_else(|| error(format!("이미지를 선언한 프로필 {source} 없음")))?
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No profile {source} that declares the image",
+                    "이미지를 선언한 프로필 {source} 없음"
+                ))
+            })?
             .path;
         let state = crate::loader::image_state(layer, image);
         let (actual, unavailable, detail) = match state {
@@ -431,7 +439,12 @@ pub(super) fn opened(
             .devices
             .iter_mut()
             .find(|row| row.device == device.name.as_str())
-            .ok_or_else(|| error("열린 장비의 선언 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No declaration of the opened device",
+                    "열린 장비의 선언 없음"
+                ))
+            })?;
         use hbs_bench::{IdentityState, identity_state};
         let (phase, identity) = match identity_state(&device.expected, &device.reported) {
             IdentityState::Matched => (c::DevicePhase::Connected, c::DeviceIdentity::Matched),
@@ -450,7 +463,12 @@ pub(super) fn opened(
         let adapter = adapters
             .iter()
             .find(|(name, _)| *name == device.name)
-            .ok_or_else(|| error("열린 장비의 어댑터 악수 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No adapter handshake of the opened device",
+                    "열린 장비의 어댑터 악수 없음"
+                ))
+            })?;
         row.evidence.push(observed(
             K::AdapterVersion,
             S::BenchDriver,
@@ -608,7 +626,12 @@ pub(super) fn opened(
             .connections
             .iter()
             .find(|c| c.name == device.connection)
-            .ok_or_else(|| error("장비 연결의 기한 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No deadlines of the device connection",
+                    "장비 연결의 기한 없음"
+                ))
+            })?;
         for (kind, ms) in [
             (K::DeadlineMs, con.request_deadline_ms),
             (K::T1Ms, con.request_deadline_ms.max(hbs_engine::T1_MS)),
@@ -720,7 +743,12 @@ pub(super) fn arm_preview(
             .devices
             .iter_mut()
             .find(|d| d.device == device.device.as_str())
-            .ok_or_else(|| error("안전 계획 장비가 관찰에 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "A device of the safety plan is not in the observation",
+                    "안전 계획 장비가 관찰에 없음"
+                ))
+            })?;
         row.unreadable_protection = Some(device.unreadable_protection);
         row.unverified_safety = Some(device.unverified_safety);
         replace(
@@ -875,7 +903,8 @@ pub(super) fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
         Value::Path(s) | Value::Text(s) => text(s),
         Value::Address(n) => V::Integer((*n).into()),
         Value::Bytes(bytes) => text(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()),
-        other => return Err(error(format!("이 버전이 모르는 값 {other:?}"))),
+        // A variant of a `#[non_exhaustive]` value: its spelling is its `Debug` text (ux 3).
+        other => return Err(error(crate::text::value_unknown(&format!("{other:?}")))),
     })
 }
 

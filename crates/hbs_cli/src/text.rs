@@ -507,8 +507,46 @@ pub(crate) fn wiring_error_in(
     format!("{} · {target}: {reason}", role.as_str())
 }
 
-pub(crate) fn address_error(problem: hbs_bench::AddressProblem) -> &'static str {
-    problem.description()
+/// Why an address cannot be a device key, in both languages (`AddressProblem::description_in`).
+pub(crate) fn address_error(
+    problem: hbs_bench::AddressProblem,
+) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText::render(|lang| problem.description_in(lang).to_owned())
+}
+
+/// A value this version does not know, with its spelling as received (ux 3: `Value unknown to
+/// this version {value}` / `이 버전이 모르는 값 {값}`).
+pub(crate) fn value_unknown(raw: &str) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText::render(|lang| {
+        format!(
+            "{} {raw}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.text(lang)
+        )
+    })
+}
+
+/// Why a value of the control channel does not fit its declared type, in `lang`. What was
+/// received (the JSON text, the unit symbol) is shown as given.
+pub(crate) fn value_fault_in(
+    lang: hbs_schema::language::Language,
+    fault: &hbs_wire::device::ValueFault,
+) -> String {
+    use hbs_wire::device::ValueFault as F;
+    match fault {
+        F::NotOfType { raw } => hbs_schema::human_format!(
+            lang,
+            "not a value of the declared type: {raw}",
+            "선언한 타입의 값이 아님: {raw}"
+        ),
+        F::UnitUnknown { symbol } => hbs_schema::human_format!(
+            lang,
+            "unit {symbol} is not registered or not of the declared dimension",
+            "단위 {symbol}이 등록되지 않았거나 선언한 차원이 아님"
+        ),
+        F::UnitMissing => lang
+            .label("a quantity without a unit", "단위 없는 수량")
+            .to_owned(),
+    }
 }
 pub(crate) fn exchange_error(outcome: &hbs_engine::ExchangeOutcome) -> String {
     use hbs_engine::ExchangeOutcome::*;

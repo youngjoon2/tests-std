@@ -1926,3 +1926,40 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 **제어 줄의 결함(FR-FNB-13).** 잘못된 제어 줄의 원인을 기록에 이름으로 남기려면 `hbs_record::ControlLoss`에 갈래가 더 필요하다. 이 꾸러미의 범위 밖이라 바꾸지 않았다. 진단 줄(`Transport message: …`)은 지금처럼 원인을 보인다.
 
 시험: `tests/fx_cli`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/export`, `tests/stage_options`, `tests/bench_run/interactive/safety`, `console::tests::flow::a_console_owner_that_cannot_install_says_why_and_runs_nothing`.
+
+## FR 수정 FX-CLI2 (판정 96, 99와 그 9절)
+
+이 절은 꾸러미 FX-CLI2가 바꾼 동작을 모은다. 앞 절과 다르면 이 절이 맞다.
+
+**`hbs check`와 `hbs plan`의 모델 역할(FR-VER-4).** 20.5절 2의 `[identify]` 사전 점검 거절 줄 뒤에, 프로필이 시뮬레이션 모델을 이름 대면 `hbs_plan::model_refusals(프로필, 모델)`의 거절마다 한 줄을 그 차례로 쓴다: `hbs: [Preflight] model-role-unknown: <역할> (named in the model <모델 경로>; the DUT profile has no such role)` / `hbs: [사전 점검] model-role-unknown: <역할> (모델 <모델 경로>에 쓰였으나 DUT 프로필에 없는 역할)`. 모델 경로는 적재가 프로필의 층 곁에서 푼 경로 그대로다. 모델의 역할 이름에는 범위가 없어 줄과 칸은 싣지 않는다(판정 96의 9절, 보류). 이 줄도 20.5절 4의 사전 점검 거절 줄이라 종료 코드는 `Findings`(1)다. `hbs run`은 같은 거절을 지금처럼 시뮬레이터를 띄우기 전에 낸다.
+
+**`hbs permit list [--format csv]`(FR-GAP-1).** 이 PC의 무인 실행 허가를 보인다. PC 저장소에는 쓰지 않는다.
+
+- 공개 표면: `Command::PermitList(PermitListRequest { format })`, `PermitListFormat::{Text, Csv}`, `permit_list(&PermitListRequest, &StoreRoot, out, err) -> Result<PermitListCode, CliError>`, `PermitListCode::{Listed = 0, Errored = 2}`. `hbs.exe`는 제품 뿌리(`hbs_machine_store::read::product_root`)를 준다.
+- 인자: 하위 명령은 `list` 하나다. 없으면 `Missing { <permit-command> }`, 다른 낱말은 `Unknown`이다. `--format`은 한 번이고 값은 `csv`뿐이다(다른 값 `InvalidValue`, 두 번 `Repeated`, 값 없음 `Missing`). 그 밖의 인자는 `Unknown`이다. 사용법 줄은 `Usage: hbs permit list [--format csv]` / `사용법: hbs permit list [--format csv]`다.
+- 읽기: 허가 파일 하나만 `hbs_machine_store::write::read_permits`로 읽는다. 폴더와 파일을 만들지 않고, 쓰기 차례를 잡지 않고, 다른 네 파일을 읽지 않는다. 파일이 없으면 허가가 없다. 읽지 못하거나 모양·판이 틀린 파일은 stderr의 `hbs: PC store: Unavailable (<파일>: <까닭>)` / `hbs: PC 저장소: 쓸 수 없음(<파일>: <까닭>)`이고 종료 2이며 stdout에는 아무것도 없다. stdout에 쓰지 못하면 8.5절의 `Output` 줄과 종료 2다.
+- 만료 여부는 엔진의 규칙이다: 지금의 UTC 초(내림)가 `expires_utc` 이상이면 지났다. 묶임, 신원, 워치독 정책은 판단하지 않는다(엔진이 무장할 때 본다).
+- 사람용 꼴(`--lang`의 언어): 허가가 없으면 `No unattended permits on this PC` / `이 PC에 무인 실행 허가 없음` 한 줄이다. 있으면 `Unattended permits on this PC: <n>` / `이 PC의 무인 실행 허가: <n>개` 다음에 파일의 차례로 허가마다 한 줄이다.
+  - `<id> · Expires <YYYY-MM-DD HH:MM:SS> UTC · <만료 여부> · Bench <벤치> · DUT profile <프로필> · Devices <장비> (<신원>), … · <테스트 묶음>`
+  - `<id> · 만료 <YYYY-MM-DD HH:MM:SS> UTC · <만료 여부> · 벤치 <벤치> · DUT 프로필 <프로필> · 장비 <장비>(<신원>), … · <테스트 묶음>`
+  - 만료 여부는 `Expiry time passed` / `만료 시각 지남`, `Before expiry time` / `만료 시각 전`이고, 시계를 UTC 초로 읽지 못하면 ux 3절의 `Unknown` / `알 수 없음`이다. 시스템 시각이 담지 못하는 만료는 날짜 대신 `UTC seconds <n>` / `UTC 초 <n>`이다.
+  - 신원은 ux 3절 「장비 신원」의 낱말(`Match`/`일치`, `No declaration`/`선언 없음`, `Cannot verify`/`확인할 수 없음`, `Mismatch`/`불일치`)이다. 묶인 장비가 없으면 `No devices` / `장비 없음`이다.
+  - 테스트 묶음은 `No test bundle` / `테스트 묶음 없음` 또는 `Test bundle <digest>` / `테스트 묶음 <digest>`다(벤치 패널의 허가 줄과 같은 말).
+  - 워치독 예외가 있는 허가는 줄 끝에 ` · Unattended operation without a watchdog allowed` / ` · 워치독 없는 무인 실행 허용`이 붙는다(허가 양식의 말).
+- 기계 꼴(`--format csv`): 언어와 상관없다. UTF-8, BOM 없음, CRLF(`hbs export`의 CSV와 같다). 머리 행 `permit_list_version,permit_id,expires_utc,expires_utc_seconds,expired,bench,profile,devices,test_bundle,without_watchdog`, 그다음 파일의 차례로 허가마다 한 행이다. 허가가 없으면 머리 행뿐이다.
+  - `permit_list_version`은 판 `1`이다.
+  - `expires_utc`는 `YYYY-MM-DDTHH:MM:SSZ`이고 날짜를 지을 수 없으면 빈 칸이다. `expires_utc_seconds`는 저장된 정수 그대로다.
+  - `expired`는 `true`/`false`이고 시계를 모르면 빈 칸이다.
+  - `devices`는 `<장비>=<신원>`을 `;`로 잇는다. 신원은 저장 철자(`matched`, `not_declared`, `unverifiable`, `mismatched`)다.
+  - `test_bundle`은 digest 글이고 묶음이 없으면 빈 칸이다. `without_watchdog`은 `true`/`false`다.
+  - 칸은 모두 이름, digest, 수, 날짜, 낱말이라 따옴표가 필요 없다.
+- 도움말: `hbs help`의 명령 목록·사용법 줄과 명령 없음의 글에는 아직 `permit`이 없다. 그 11줄과 목록을 박아 둔 시험(`tests/fx_cli`)이 같은 물결의 다른 꾸러미 범위라 이 꾸러미에서 바꾸지 않았다(FX-CLI2 보고의 요청).
+- 시험: `tests/fx_cli2/permits`(실제 `hbs.exe`의 빈 목록·CSV·사용법 오류, 손으로 쓴 허가 파일의 목록), `permits::tests`(두 언어, 만료의 경계, CSV), `hbs_machine_store`의 `storage::the_permits_are_read_from_their_file_alone_and_nothing_is_written`. 실제 `hbs.exe`는 이 PC의 저장소만 읽고 시험은 거기에 쓰지 않으므로, 프로세스 시험은 이 PC에 허가가 없다고 먼저 확인한다(사용자 팩 자리와 같은 기계 의존).
+
+**벤치 세션과 PC 저장소 호스트의 글(FX-CLI 요청 4).** `bench/interactive.rs`, `manual.rs`, `manual_scope.rs`, `observation.rs`, `selection.rs`, `service.rs`, `drive/live.rs`, `drive/commands.rs`, `monitor.rs`와 `machine.rs`의 사람용 글은 영어와 한국어의 짝이다.
+
+- 호스트의 거부(`CliError::MachineHost`)는 두 언어를 함께 지닌다. 엔진의 stderr는 `--lang`의 것을 쓰고, 제어 답의 `data.reason`(묶음 C)에는 두 언어가 실린다. 다른 오류에서 지은 거부도 그 오류의 두 언어 글을 싣는다(앞에는 콘솔 언어 하나가 두 칸에 들었다).
+- 기록에 실리는 값은 언어와 상관없다(ADR 0037 A.5). 벤치 세션 거절의 `detail`(실행 준비의 거절, 수동 기록의 거절)은 콘솔 언어와 상관없이 한국어 꼴이다. `execute.rs`가 거절 `subject`에 싣는 꼴과 같다. 철자(`kind`, 제어 답의 `detail`)는 그대로다.
+- 시작 거부의 제어 글(`NotStarted.message`)은 엔진 제어의 다른 시작 거부처럼 한국어다.
+- `Debug` 꼴을 사람의 글로 바꿨다. 장비 주소의 문제는 그 말(`Device address: Host names are unavailable` / `장비 주소: 호스트 이름을 사용할 수 없음`), 프로세스 생존 질문이 기한 안에 답을 받지 못한 것은 `the system did not answer within 5000 ms` / `시스템이 5000 ms 안에 답하지 않음`, 제어 값이 선언 타입에 맞지 않는 것은 그 까닭(`not a value of the declared type: <원문>` 등), 읽지 못한 DUT 사슬은 8.2절의 사슬 글, 해석에 실패한 DUT 프로필은 층마다 `<파일>: <심각도>[<종류>] <메시지>`다. 이 버전이 모르는 값은 ux 3절의 `Value unknown to this version <값>` / `이 버전이 모르는 값 <값>`이다. 장비 키로 읽지 못한 주소의 까닭은 벤치의 다른 자리(`bus_open.rs`, `connection.rs`, `mod.rs`, `recovery.rs`)에서도 두 언어다(앞에는 한국어 하나였다).
+- 시험: `tests/fx_cli2/bench_session`(실제 `hbs.exe engine`: 열린 벤치 없는 요청, 배선 없는 역할, 등록되지 않은 수동 세션 타입), `tests/fx_cli2/machine`, `tests/fx_cli2/sources`(이 파일들의 한국어 글은 모두 영어 짝의 둘째), `bench::language_tests`.

@@ -73,9 +73,12 @@ pub(super) fn serve(
                     })
             }
             Command::Connect(files) => {
-                generation = generation
-                    .checked_add(1)
-                    .ok_or_else(|| error("벤치 세대 소진"))?;
+                generation = generation.checked_add(1).ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Bench generations exhausted",
+                        "벤치 세대 소진"
+                    ))
+                })?;
                 let context = Environment {
                     mail,
                     install,
@@ -96,12 +99,12 @@ pub(super) fn serve(
                 mail.started_request(&id);
                 crate::engine_control::finish_run(
                     &bridge,
-                    Err(super::invalid("no_open_bench", "열린 벤치가 없음")),
+                    Err(super::invalid("no_open_bench", no_open_bench())),
                     &mut diagnostics,
                 );
                 continue;
             }
-            _ => Err(super::invalid("no_open_bench", "열린 벤치가 없음")),
+            _ => Err(super::invalid("no_open_bench", no_open_bench())),
         };
         match result {
             Ok(response) => mail.reply(id, response),
@@ -148,7 +151,10 @@ fn connect(
     let store =
         MachineStore::open_writer(env.root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
     if !env.mail.available() {
-        return Err(error("열기 전 제어 통로 종료"));
+        return Err(error(hbs_schema::human_text!(
+            "The control channel ended before the opening",
+            "열기 전 제어 통로 종료"
+        )));
     }
     let console = Arc::new(RunBridge::default());
     let mut guard = ConsoleGuard::install(console.clone())?;
@@ -286,7 +292,12 @@ impl Live<'_> {
                 .revision
                 .unwrap_or(0)
                 .checked_add(1)
-                .ok_or_else(|| error("벤치 상태 판 소진"))?,
+                .ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Bench state revisions exhausted",
+                        "벤치 상태 판 소진"
+                    ))
+                })?,
         );
         self.env.mail.changed(&self.report);
         Ok(())
@@ -332,9 +343,12 @@ impl Live<'_> {
         if let Some(prep) = &mut self.preparation
             && let Poll::Ready(value) = Pin::new(&mut prep.answer).poll(cx)
         {
-            return Poll::Ready(Activity::Verified(Box::new(
-                value.unwrap_or_else(|e| Err(error(format!("입력 검사 작업자 종료: {e}")))),
-            )));
+            return Poll::Ready(Activity::Verified(Box::new(value.unwrap_or_else(|e| {
+                Err(error(hbs_schema::human_text!(
+                    "The input check worker ended: {e}",
+                    "입력 검사 작업자 종료: {e}"
+                )))
+            }))));
         }
         Poll::Pending
     }
@@ -371,9 +385,21 @@ impl Live<'_> {
         };
         if !available || !permitted {
             let e = if self.report.fingerprint.is_none() {
-                super::invalid("reconnect_required", "안전 조건이 달라져 벤치 재연결 필요")
+                super::invalid(
+                    "reconnect_required",
+                    hbs_schema::human_text!(
+                        "The safety conditions changed; connect the bench again",
+                        "안전 조건이 달라져 벤치 재연결 필요"
+                    ),
+                )
             } else {
-                super::invalid("bench_state_conflict", "현재 벤치 상태에서 요청할 수 없음")
+                super::invalid(
+                    "bench_state_conflict",
+                    hbs_schema::human_text!(
+                        "Cannot be requested in the current bench state",
+                        "현재 벤치 상태에서 요청할 수 없음"
+                    ),
+                )
             };
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut self.diagnostics);
@@ -411,14 +437,26 @@ impl Live<'_> {
                         || current.dut.name != names.1
                     {
                         return Ok(Verified::SelectionChanged(
-                            super::invalid("inputs_changed", "연결한 팩·벤치·DUT가 달라짐"),
+                            super::invalid(
+                                "inputs_changed",
+                                hbs_schema::human_text!(
+                                    "The packs, bench or DUT of the connection changed",
+                                    "연결한 팩·벤치·DUT가 달라짐"
+                                ),
+                            ),
                             None,
                         ));
                     }
                     match evidence.fingerprint(&current.declarations(&install)) {
                         Ok(actual) if actual != binding => {
                             return Ok(Verified::SelectionChanged(
-                                super::invalid("fingerprint_changed", "연결한 안전 지문이 달라짐"),
+                                super::invalid(
+                                    "fingerprint_changed",
+                                    hbs_schema::human_text!(
+                                        "The safety fingerprint of the connection changed",
+                                        "연결한 안전 지문이 달라짐"
+                                    ),
+                                ),
                                 Some(actual),
                             ));
                         }
@@ -431,13 +469,20 @@ impl Live<'_> {
                                 return Ok(Verified::SelectionChanged(
                                     super::invalid(
                                         "inputs_changed",
-                                        "수동 요청의 저장 입력이 바뀜",
+                                        hbs_schema::human_text!(
+                                            "The saved inputs of the manual request changed",
+                                            "수동 요청의 저장 입력이 바뀜"
+                                        ),
                                     ),
                                     None,
                                 ));
                             }
-                            let binding = manual_binding
-                                .ok_or_else(|| error("수동 요청의 배선 정보 없음"))?;
+                            let binding = manual_binding.ok_or_else(|| {
+                                error(hbs_schema::human_text!(
+                                    "No wiring of the manual request",
+                                    "수동 요청의 배선 정보 없음"
+                                ))
+                            })?;
                             match super::manual::Prepared::new(*req, &current, binding, &version) {
                                 Ok(prepared) => Ok(Verified::Manual(Box::new(prepared))),
                                 Err(e @ CliError::Store(_)) => Ok(Verified::ManualRecordFailed(e)),
@@ -449,10 +494,12 @@ impl Live<'_> {
                         Command::Start {
                             request, bridge, ..
                         } => {
-                            let expected = request
-                                .expected
-                                .as_ref()
-                                .ok_or_else(|| error("실행 입력 묶음의 지문 없음"))?;
+                            let expected = request.expected.as_ref().ok_or_else(|| {
+                                error(hbs_schema::human_text!(
+                                    "No fingerprint of the run's input bundle",
+                                    "실행 입력 묶음의 지문 없음"
+                                ))
+                            })?;
                             if expected.profile_chain.len() != current.chain.files.len()
                                 || expected
                                     .profile_chain
@@ -462,7 +509,10 @@ impl Live<'_> {
                             {
                                 return Err(super::invalid(
                                     "profile_chain_mismatch",
-                                    "연결한 DUT 사슬과 실행의 DUT 사슬이 다름",
+                                    hbs_schema::human_text!(
+                                        "The DUT chain of the connection differs from the run's DUT chain",
+                                        "연결한 DUT 사슬과 실행의 DUT 사슬이 다름"
+                                    ),
                                 ));
                             }
                             crate::run::prepare_session_run(
@@ -476,7 +526,10 @@ impl Live<'_> {
                             )
                             .map(Verified::Run)
                         }
-                        _ => Err(error("입력 검사가 필요한 요청이 아님")),
+                        _ => Err(error(hbs_schema::human_text!(
+                            "The request needs no input check",
+                            "입력 검사가 필요한 요청이 아님"
+                        ))),
                     }
                 })();
                 let _closed = returning.send(result);
@@ -503,9 +556,12 @@ impl Live<'_> {
         Ok(())
     }
     pub fn prepared(&mut self) -> Result<Preparation, CliError> {
-        self.preparation
-            .take()
-            .ok_or_else(|| error("걸린 입력 검사 요청 없음"))
+        self.preparation.take().ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "No input check request is pending",
+                "걸린 입력 검사 요청 없음"
+            ))
+        })
     }
     pub fn record(&mut self, body: &EventBody, now: Nanos) -> Result<(), CliError> {
         self.power.recorded(body)?;
@@ -549,11 +605,18 @@ impl Live<'_> {
         if let EventBody::Manual(m) = body
             && !matches!(m.outcome, hbs_record::ManualOutcome::Requested)
         {
-            let active = self
-                .manual
-                .as_mut()
-                .ok_or_else(|| error("요청 없는 수동 결과"))?;
-            let number = written.ok_or_else(|| error("수동 결과의 기록 없음"))?;
+            let active = self.manual.as_mut().ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "A manual result without a request",
+                    "요청 없는 수동 결과"
+                ))
+            })?;
+            let number = written.ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No record of the manual result",
+                    "수동 결과의 기록 없음"
+                ))
+            })?;
             active.result = Some(super::manual::result(m, &active.directory, number)?);
         }
         if observation::record(&mut self.report, body) {
@@ -586,22 +649,35 @@ impl Live<'_> {
         let valid = if cancelled {
             Err((
                 BenchRefusalKind::PreparationCancelled,
-                error("실행 준비 중 안전 요청 또는 무장 해제"),
+                error(hbs_schema::human_text!(
+                    "A safety request or a disarm while the run was prepared",
+                    "실행 준비 중 안전 요청 또는 무장 해제"
+                )),
             ))
         } else if !self.armed {
-            Err((BenchRefusalKind::ArmLost, error("실행 준비 중 무장 해제")))
+            Err((
+                BenchRefusalKind::ArmLost,
+                error(hbs_schema::human_text!(
+                    "Disarmed while the run was prepared",
+                    "실행 준비 중 무장 해제"
+                )),
+            ))
         } else if self.retired_stream_messages.is_some() && hbs_plan::selection_uses_streams(&plan)
         {
             Err((
                 BenchRefusalKind::StreamReconnectRequired,
-                error(
+                error(hbs_schema::human_text!(
+                    "A device subscription of the previous run remains. To use streams, close the bench, connect it again and arm it",
                     "앞 실행의 장비 구독이 남아 있음. 스트림을 쓰려면 벤치를 닫고 다시 연결해 무장해야 함",
-                ),
+                )),
             ))
         } else if inputs.snapshot.content != self.selection.registry.snapshot.content {
             Err((
                 BenchRefusalKind::InputsChanged,
-                error("연결한 벤치와 실행 입력이 달라짐"),
+                error(hbs_schema::human_text!(
+                    "The bench of the connection and the run's inputs differ",
+                    "연결한 벤치와 실행 입력이 달라짐"
+                )),
             ))
         } else {
             bridge
@@ -618,7 +694,7 @@ impl Live<'_> {
             .map_err(CliError::Store)?;
         if let Err((kind, reason)) = valid {
             store
-                .append(&refused(kind, crate::text::bench_error(&reason)))
+                .append(&refused(kind, recorded(&reason)))
                 .map_err(CliError::Store)?;
             store.append(&EventBody::Tail).map_err(CliError::Store)?;
             drop(store);
@@ -638,9 +714,12 @@ impl Live<'_> {
     pub fn finish_run(&mut self, failure: Option<CliError>) -> Result<(), CliError> {
         if let Some(mut run) = self.running.take() {
             if let Some(prior) = self.folding.take() {
-                prior
-                    .join()
-                    .map_err(|_| error("이전 실행 결과 작업자 종료 실패"))?;
+                prior.join().map_err(|_| {
+                    error(hbs_schema::human_text!(
+                        "The result worker of the previous run did not end",
+                        "이전 실행 결과 작업자 종료 실패"
+                    ))
+                })?;
             }
             let outcome = match failure {
                 Some(e) => Err(e),
@@ -665,7 +744,10 @@ impl Live<'_> {
                         Err(error(e.to_string())),
                         &mut self.diagnostics,
                     );
-                    return Err(error(format!("실행 결과 작업자 생성 실패: {e}")));
+                    return Err(error(hbs_schema::human_text!(
+                        "Could not start the run result worker: {e}",
+                        "실행 결과 작업자 생성 실패: {e}"
+                    )));
                 }
             }
         }
@@ -675,14 +757,20 @@ impl Live<'_> {
         if let Some(active) = self.manual.take() {
             self.env.mail.reject(
                 active.id,
-                error("벤치 세션 종료 전에 수동 조작 결과를 확인할 수 없음"),
+                error(hbs_schema::human_text!("The result of the manual operation cannot be confirmed before the bench session ends", "벤치 세션 종료 전에 수동 조작 결과를 확인할 수 없음")),
             );
         }
-        self.finish_run(Some(error("벤치 세션 종료")))?;
+        self.finish_run(Some(error(hbs_schema::human_text!(
+            "Bench session ended",
+            "벤치 세션 종료"
+        ))))?;
         if let Some(worker) = self.folding.take() {
-            worker
-                .join()
-                .map_err(|_| error("실행 결과 작업자 종료 실패"))?;
+            worker.join().map_err(|_| {
+                error(hbs_schema::human_text!(
+                    "The run result worker did not end",
+                    "실행 결과 작업자 종료 실패"
+                ))
+            })?;
         }
         if let Some(prep) = self.preparation.take() {
             let (id, bridge, answer) = (prep.id, prep.bridge, prep.answer);
@@ -696,7 +784,11 @@ impl Live<'_> {
                         .and_then(|_| {
                             data.store.append(&refused(
                                 BenchRefusalKind::SessionEnded,
-                                "실행 준비 중 벤치 세션 종료".into(),
+                                hbs_schema::human_text!(
+                                    "The bench session ended while the run was prepared",
+                                    "실행 준비 중 벤치 세션 종료"
+                                )
+                                .korean,
                             ))
                         })
                         .and_then(|_| data.store.append(&EventBody::Tail))
@@ -708,17 +800,32 @@ impl Live<'_> {
                 };
                 crate::engine_control::finish_run(
                     &bridge,
-                    recording.and(Err(error("벤치 종료"))),
+                    recording.and(Err(error(hbs_schema::human_text!(
+                        "Bench closed",
+                        "벤치 종료"
+                    )))),
                     &mut self.diagnostics,
                 );
             } else {
                 if let Ok(Ok(Verified::Manual(prep))) = value {
-                    prep.cancel(BenchRefusalKind::SessionEnded, "수동 준비 중 세션 종료")?;
+                    prep.cancel(
+                        BenchRefusalKind::SessionEnded,
+                        &hbs_schema::human_text!(
+                            "The session ended while the manual request was prepared",
+                            "수동 준비 중 세션 종료"
+                        ),
+                    )?;
                 }
-                self.env.mail.reject(id, error("벤치 종료"));
+                self.env.mail.reject(
+                    id,
+                    error(hbs_schema::human_text!("Bench closed", "벤치 종료")),
+                );
             }
             if joined.is_err() {
-                return Err(error("입력 작업자 종료 실패"));
+                return Err(error(hbs_schema::human_text!(
+                    "The input worker did not end",
+                    "입력 작업자 종료 실패"
+                )));
             }
         }
         if let Some(count) = self.retired_stream_messages {
@@ -749,6 +856,16 @@ impl Live<'_> {
         Ok(())
     }
 }
+/// The refusal of a request that needs an open bench while none is open.
+fn no_open_bench() -> hbs_schema::language::LocalizedText {
+    hbs_schema::human_text!("No open bench", "열린 벤치가 없음")
+}
+/// The detail a record keeps of `reason`: a record carries no language (ADR 0037 A.5), so it is
+/// the Korean form whatever the console language, as `execute.rs` records a refusal's
+/// `LocalizedText::korean`. The console and the control reply show the chosen language.
+pub(super) fn recorded(reason: &CliError) -> String {
+    crate::text::bench_error_in(hbs_schema::language::Language::Korean, reason)
+}
 pub(super) fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
     EventBody::Refused(hbs_record::Refused {
         stage: hbs_record::RefusalStage::BenchSession,
@@ -761,7 +878,14 @@ pub(super) fn approval(data: &c::BenchApproval) -> Result<ArmRequest, CliError> 
     let names = |items: &[String]| {
         items
             .iter()
-            .map(|raw| Name::new(raw).ok_or_else(|| error(format!("승인 장비 이름: {raw}"))))
+            .map(|raw| {
+                Name::new(raw).ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Device name of the approval: {raw}",
+                        "승인 장비 이름: {raw}"
+                    ))
+                })
+            })
             .collect::<Result<Vec<_>, _>>()
     };
     let seconds = SystemTime::now()
@@ -771,9 +895,14 @@ pub(super) fn approval(data: &c::BenchApproval) -> Result<ArmRequest, CliError> 
     Ok(ArmRequest {
         human_requested: true,
         permit: None,
-        fingerprint: Digest::new(&format!("sha256:{}", data.fingerprint))
-            .ok_or_else(|| error("승인 지문 형식"))?,
-        utc_seconds: i64::try_from(seconds).map_err(|_| error("UTC 범위 초과"))?,
+        fingerprint: Digest::new(&format!("sha256:{}", data.fingerprint)).ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Form of the approval fingerprint",
+                "승인 지문 형식"
+            ))
+        })?,
+        utc_seconds: i64::try_from(seconds)
+            .map_err(|_| error(hbs_schema::human_text!("UTC out of range", "UTC 범위 초과")))?,
         approve_unreadable_protection: names(&data.unreadable_protection)?,
         approve_unverified_safety: names(&data.unverified_safety)?,
     })
@@ -792,7 +921,12 @@ impl Live<'_> {
             .test_bundle
             .as_ref()
             .map(|s| {
-                Digest::new(&format!("sha256:{s}")).ok_or_else(|| error("허가 묶음의 지문 형식"))
+                Digest::new(&format!("sha256:{s}")).ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Form of the permit bundle fingerprint",
+                        "허가 묶음의 지문 형식"
+                    ))
+                })
             })
             .transpose()?;
         let exception = data.without_watchdog == Some(true);
@@ -811,15 +945,17 @@ impl Live<'_> {
                     None => CliError::BenchRequest(c::ErrorKind::InvalidRequest, Some(reason.kind)),
                 }
             })?;
-        self.grant = self
-            .grant
-            .checked_add(1)
-            .ok_or_else(|| error("허가 발급 번호 소진"))?;
+        self.grant = self.grant.checked_add(1).ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Permit issue numbers exhausted",
+                "허가 발급 번호 소진"
+            ))
+        })?;
         let name = Name::new(&format!(
             "permit_{}_{}_{}_{}",
             owner.engine.pid, owner.engine.created, self.report.session, self.grant
         ))
-        .ok_or_else(|| error("허가 이름"))?;
+        .ok_or_else(|| error(hbs_schema::human_text!("Permit name", "허가 이름")))?;
         use hbs_machine_store::write as m;
         store
             .issue_permit(
@@ -853,9 +989,12 @@ impl Live<'_> {
 
 impl Preparation {
     pub fn finish(self) -> Result<(Id, Option<Arc<RunBridge>>, bool), CliError> {
-        self.worker
-            .join()
-            .map_err(|_| error("입력 검사 작업자 종료 실패"))?;
+        self.worker.join().map_err(|_| {
+            error(hbs_schema::human_text!(
+                "The input check worker did not end",
+                "입력 검사 작업자 종료 실패"
+            ))
+        })?;
         Ok((self.id, self.bridge, self.invalidated))
     }
 }

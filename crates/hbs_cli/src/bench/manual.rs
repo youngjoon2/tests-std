@@ -39,7 +39,12 @@ impl Binding {
                 .devices
                 .iter()
                 .find(|d| d.name == device.name)
-                .ok_or_else(|| error("열린 장비의 드라이버 선언 없음"))?;
+                .ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "No driver declaration of the opened device",
+                        "열린 장비의 드라이버 선언 없음"
+                    ))
+                })?;
             for route in bound.routes.iter().filter(|r| r.device == device.name) {
                 roles.push(RoleRef {
                     role: route.role.clone(),
@@ -98,43 +103,75 @@ impl Prepared {
         version: &str,
     ) -> Result<Self, CliError> {
         let role = match (&request.target, selection.files.manual.as_deref()) {
-            (c::ManualTarget::Role(raw), None) => {
-                Name::new(raw).ok_or_else(|| error("수동 역할의 이름 오류"))?
-            }
+            (c::ManualTarget::Role(raw), None) => Name::new(raw).ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "The manual role is not a name",
+                    "수동 역할의 이름 오류"
+                ))
+            })?,
             (target, Some(scope)) if target == &scope.target => {
-                Name::new(&scope.role).ok_or_else(|| error("수동 세션 역할 이름 오류"))?
+                Name::new(&scope.role).ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "The role of the manual session is not a name",
+                        "수동 세션 역할 이름 오류"
+                    ))
+                })?
             }
             _ => {
-                return Err(error(
+                return Err(error(hbs_schema::human_text!(
+                    "The endpoint or limits chosen differ from the manual session approved at the connection",
                     "직접 선택한 끝점 또는 한계가 연결 때 승인한 수동 세션과 다름",
-                ));
+                )));
             }
         };
         let bound = binding
             .roles
             .iter()
             .find(|r| r.role == role)
-            .ok_or_else(|| error("열린 배선에 수동 역할 없음"))?;
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "The opened wiring has no manual role",
+                    "열린 배선에 수동 역할 없음"
+                ))
+            })?;
         let registry = &selection.registry.snapshot.registry;
-        let kind = registry
-            .type_by_id(&bound.type_id)
-            .ok_or_else(|| error("선택한 역할의 타입 선언 없음"))?;
-        let name = Name::new(&request.member).ok_or_else(|| error("수동 멤버 이름 오류"))?;
+        let kind = registry.type_by_id(&bound.type_id).ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "No type declaration of the chosen role",
+                "선택한 역할의 타입 선언 없음"
+            ))
+        })?;
+        let name = Name::new(&request.member).ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "The manual member is not a name",
+                "수동 멤버 이름 오류"
+            ))
+        })?;
         let member = match &request.kind {
             Known::Known(op) => op.member(name),
-            Known::Unrecognized(raw) => return Err(error(format!("이 버전이 모르는 값 · {raw}"))),
+            Known::Unrecognized(raw) => return Err(error(crate::text::value_unknown(raw))),
         };
         let params = match &member {
             ManualMember::Read(n) => {
                 &kind
                     .reading(n)
-                    .ok_or_else(|| error("선언된 읽기 없음"))?
+                    .ok_or_else(|| {
+                        error(hbs_schema::human_text!(
+                            "No declared reading",
+                            "선언된 읽기 없음"
+                        ))
+                    })?
                     .params
             }
             ManualMember::Verb(n) => {
                 &kind
                     .verb(n)
-                    .ok_or_else(|| error("선언된 동사 없음"))?
+                    .ok_or_else(|| {
+                        error(hbs_schema::human_text!(
+                            "No declared verb",
+                            "선언된 동사 없음"
+                        ))
+                    })?
                     .params
             }
         };
@@ -143,16 +180,30 @@ impl Prepared {
             let param = params
                 .iter()
                 .find(|p| p.name.as_str() == raw)
-                .ok_or_else(|| error(format!("선언되지 않은 수동 인자 · {raw}")))?;
+                .ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "Undeclared manual argument · {raw}",
+                        "선언되지 않은 수동 인자 · {raw}"
+                    ))
+                })?;
             let typed = hbs_wire::device::arg_from_wire(val, &param.value_type, registry.units())
-                .map_err(|why| error(format!("수동 인자 {raw} · {why:?}")))?;
+                .map_err(|why| {
+                error(hbs_schema::human_text!(
+                    |lang| "Manual argument {raw} · {}",
+                    "수동 인자 {raw} · {}",
+                    crate::text::value_fault_in(lang, &why)
+                ))
+            })?;
             args.push((param.name.clone(), typed));
         }
         let (halted_token, idle) = match &request.at {
             c::ManualAt::Idle { output_parent } => {
                 let root = Path::new(output_parent);
                 if !root.is_absolute() {
-                    return Err(error("수동 기록 출력의 절대 경로 필요"));
+                    return Err(error(hbs_schema::human_text!(
+                        "The manual record output needs an absolute path",
+                        "수동 기록 출력의 절대 경로 필요"
+                    )));
                 }
                 (
                     None,
@@ -201,11 +252,21 @@ impl Prepared {
         let dir = store
             .as_ref()
             .or_else(|| live.running.as_ref().map(|r| &r.store))
-            .ok_or_else(|| error("수동 조작의 기록 폴더 없음"))?
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No record folder of the manual operation",
+                    "수동 조작의 기록 폴더 없음"
+                ))
+            })?
             .folder();
         let directory = dir
             .to_str()
-            .ok_or_else(|| error("수동 기록 경로를 제어 통로에 보낼 수 없음"))?
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "The manual record path cannot be sent on the control channel",
+                    "수동 기록 경로를 제어 통로에 보낼 수 없음"
+                ))
+            })?
             .to_owned();
         live.manual = Some(Active {
             id,
@@ -215,11 +276,17 @@ impl Prepared {
         });
         Ok(())
     }
-    pub fn cancel(self, kind: BenchRefusalKind, reason: &str) -> Result<(), CliError> {
+    /// Ends a prepared idle manual record with the refusal `kind`. The record keeps the Korean
+    /// form of `reason`: a record carries no language ([`super::interactive::recorded`]).
+    pub fn cancel(
+        self,
+        kind: BenchRefusalKind,
+        reason: &hbs_schema::language::LocalizedText,
+    ) -> Result<(), CliError> {
         if let Some(mut idle) = self.idle {
             for event in [
                 EventBody::Header(idle.header),
-                refused(kind, reason.into()),
+                refused(kind, reason.korean.clone()),
                 EventBody::Tail,
             ] {
                 idle.store.append(&event).map_err(CliError::Store)?;
@@ -235,11 +302,12 @@ impl Idle {
         binding: Binding,
         version: &str,
     ) -> Result<Self, CliError> {
-        let leaf = selection
-            .chain
-            .files
-            .first()
-            .ok_or_else(|| error("수동 기록의 DUT 입력 없음"))?;
+        let leaf = selection.chain.files.first().ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "No DUT input of the manual record",
+                "수동 기록의 DUT 입력 없음"
+            ))
+        })?;
         let registry = &selection.registry.snapshot.registry;
         let started_utc = crate::utc::started_utc(SystemTime::now());
         let mut store = crate::run::create_folder(root, &started_utc, Source::Bench)
@@ -249,7 +317,12 @@ impl Idle {
             let path = file
                 .path
                 .to_str()
-                .ok_or_else(|| error("수동 기록 입력의 경로를 보존할 수 없음"))?
+                .ok_or_else(|| {
+                    error(hbs_schema::human_text!(
+                        "The path of a manual record input cannot be kept",
+                        "수동 기록 입력의 경로를 보존할 수 없음"
+                    ))
+                })?
                 .into();
             store
                 .store_input(&file.bytes, &file.digest)
@@ -358,7 +431,10 @@ impl Live<'_> {
             || self.report.closed
             || self.report.fingerprint.is_none()
         {
-            return Err(error("수동 조작의 벤치 세대 또는 관찰 판이 달라짐"));
+            return Err(error(hbs_schema::human_text!(
+                "The bench generation or the observation revision of the manual operation changed",
+                "수동 조작의 벤치 세대 또는 관찰 판이 달라짐"
+            )));
         }
         let phase = &self.report.state;
         match &req.at {
@@ -381,7 +457,10 @@ impl Live<'_> {
             {
                 Ok(())
             }
-            _ => Err(error("수동 조작의 실행 위치가 달라짐")),
+            _ => Err(error(hbs_schema::human_text!(
+                "The run position of the manual operation changed",
+                "수동 조작의 실행 위치가 달라짐"
+            ))),
         }
     }
     pub fn finish_manual(&mut self, ended: bool) -> Result<(), CliError> {
@@ -399,9 +478,13 @@ impl Live<'_> {
             return Ok(());
         };
         let Some(result) = active.result.take() else {
-            self.env
-                .mail
-                .reject(active.id, error("수동 조작 완료를 확인할 수 없음"));
+            self.env.mail.reject(
+                active.id,
+                error(hbs_schema::human_text!(
+                    "The completion of the manual operation cannot be confirmed",
+                    "수동 조작 완료를 확인할 수 없음"
+                )),
+            );
             return Ok(());
         };
         if let Some(store) = &mut active.store
@@ -410,7 +493,7 @@ impl Live<'_> {
             let reason = CliError::Store(e);
             self.env
                 .mail
-                .reject(active.id, error(crate::text::bench_error(&reason)));
+                .reject(active.id, error(super::localized(&reason)));
             return Err(reason);
         }
         self.env.mail.reply(active.id, Response::Manual(result));
@@ -424,7 +507,12 @@ pub(super) fn result(
 ) -> Result<c::ManualResult, CliError> {
     use c::ManualCompletion as M;
     let (outcome, detail) = match &event.outcome {
-        ManualOutcome::Requested => return Err(error("수동 요청에 아직 결과가 없음")),
+        ManualOutcome::Requested => {
+            return Err(error(hbs_schema::human_text!(
+                "The manual request has no result yet",
+                "수동 요청에 아직 결과가 없음"
+            )));
+        }
         ManualOutcome::Refused(r) => (
             M::GuardRefused,
             Some(hbs_schema::Detail {

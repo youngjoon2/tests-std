@@ -73,6 +73,8 @@ const ENGINE_USAGE: &str = "사용법: hbs engine";
 const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]";
 const PROBE_USAGE: &str = "사용법: hbs probe --bench <파일> [--redacted]";
 const SAFE_USAGE: &str = "사용법: hbs safe --bench <파일>";
+/// The usage line after a usage error of `hbs permit` (FR-GAP-1).
+const PERMIT_USAGE: &str = "사용법: hbs permit list [--format csv]";
 
 /// The exit code of a usage error and of an executable whose own path is not known.
 const USAGE_ERROR: u8 = 2;
@@ -151,6 +153,9 @@ fn usage_line(args: &[OsString]) -> &'static str {
             PROBE_USAGE,
         ),
         Some("safe") => hbs_cli::presentation::label("Usage: hbs safe --bench <file>", SAFE_USAGE),
+        Some("permit") => {
+            hbs_cli::presentation::label("Usage: hbs permit list [--format csv]", PERMIT_USAGE)
+        }
         _ => hbs_cli::presentation::label(USAGE_EN, USAGE),
     }
 }
@@ -389,6 +394,13 @@ fn main() -> ExitCode {
                 Err(error) => error.exit_code() as u8,
             }
         }
+        // Reads this PC's permit file only; nothing is made or written (FR-GAP-1).
+        Command::PermitList(request) => {
+            match hbs_cli::permit_list(&request, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
         other => unreachable!("parse_args gives run, fmt, check and plan only: {other:?}"),
     };
     ExitCode::from(code)
@@ -505,6 +517,7 @@ mod tests {
         assert_eq!(line(&["pack"]), super::PACK_USAGE);
         assert_eq!(line(&["probe"]), super::PROBE_USAGE);
         assert_eq!(line(&["safe"]), super::SAFE_USAGE);
+        assert_eq!(line(&["permit", "show"]), super::PERMIT_USAGE);
         for args in [&[][..], &["run"][..], &["Check"][..], &["go", "check"][..]] {
             assert_eq!(line(args), USAGE, "{args:?}");
         }

@@ -272,7 +272,12 @@ impl Drive<'_, '_, '_> {
             .commands
             .active
             .as_ref()
-            .ok_or_else(|| error("만료할 코드 명령 없음"))?
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No code command to expire",
+                    "만료할 코드 명령 없음"
+                ))
+            })?
             .launch
             .invocation;
         // Let the engine settle the outstanding callback and enqueue its terminal
@@ -325,7 +330,10 @@ impl Drive<'_, '_, '_> {
                         a.launch.invocation == request.invocation && a.launch.pack == pack
                     })
                 else {
-                    return Err(error("활성 명령과 콜백 연결이 다름"));
+                    return Err(error(hbs_schema::human_text!(
+                        "The callback connection differs from the active command",
+                        "활성 명령과 콜백 연결이 다름"
+                    )));
                 };
                 match values::callback(request.body, &a.launch, self.registry, |name| {
                     self.bound

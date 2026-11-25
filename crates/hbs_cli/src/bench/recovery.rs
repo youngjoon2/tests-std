@@ -220,10 +220,11 @@ pub(crate) fn safe(
     let mut confirmed = true;
     for device in &bench.devices {
         let key = m::DeviceKey::for_device(device).map_err(|e| {
-            error(format!(
+            error(hbs_schema::human_text!(
+                |lang| "{}: {}",
                 "{}: {}",
                 device.name.as_str(),
-                crate::text::address_error(e)
+                e.description_in(lang)
             ))
         })?;
         let pending = opens

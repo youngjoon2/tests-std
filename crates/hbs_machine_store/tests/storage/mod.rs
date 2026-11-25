@@ -179,6 +179,36 @@ fn the_five_independent_hand_files_read_as_the_declared_values() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// `read_permits` (FR-GAP-1, `hbs permit list`): the permits of the hand file in its order; no
+/// file is no permit and nothing is made; a file of an unknown revision is its error, not an
+/// empty list; the other four files are not read, so a broken lock file does not refuse the
+/// listing; the bytes of the file stay as they were. Slips it catches: a listing that opens the
+/// writer (and fails on another kind's fault), one that creates the root, and a read failure
+/// turned into no permit.
+#[test]
+fn the_permits_are_read_from_their_file_alone_and_nothing_is_written() {
+    let (folder, root) = scratch();
+    assert_eq!(read_permits(&root).unwrap(), Vec::new());
+    assert!(!root.as_path().exists());
+    put_hand(&root);
+    let locks = root.as_path().join(FileKind::Locks.filename());
+    fs::write(&locks, b"{").unwrap();
+    let permits = root.as_path().join(FileKind::Permits.filename());
+    let before = fs::read(&permits).unwrap();
+    assert_eq!(read_permits(&root).unwrap(), vec![fixtures::permit()]);
+    assert_eq!(fs::read(&permits).unwrap(), before);
+    assert!(matches!(
+        MachineStore::open_writer(root.clone()),
+        Err(StoreError::Format { .. })
+    ));
+    fs::write(&permits, br#"{"store_revision":2,"grants":[]}"#).unwrap();
+    assert!(matches!(
+        read_permits(&root),
+        Err(StoreError::VersionUnknown { found, .. }) if found == "2"
+    ));
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// Catches trusting only the manifest or pack id, and a disable removing another version/place.
 #[test]
 fn trust_is_bound_to_all_listed_bytes_version_and_place() {

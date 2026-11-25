@@ -35,7 +35,13 @@ pub(crate) fn pin(file: &c::InputFile, actual: &hbs_files::InputFile) -> Result<
     let expected = digest(file)?;
     if Path::new(&file.path) != actual.path {
         return Err(CliError::ExpectedChain {
-            detail: format!("기대 {}, 읽은 {}", file.path, actual.path.display()),
+            // `ExpectedChain` keeps one text: the console's language.
+            detail: crate::console_format!(
+                "expected {}, read {}",
+                "기대 {}, 읽은 {}",
+                file.path,
+                actual.path.display()
+            ),
         });
     }
     if actual.digest != expected {
@@ -117,18 +123,39 @@ impl Selection {
             .map_err(CliError::Chain)?;
         let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
         let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
-            .map_err(|e| {
-            error(hbs_schema::human_text!(
-                "DUT chain: {e:?}",
-                "DUT 사슬: {e:?}"
-            ))
+            .map_err(|e| match e {
+            hbs_files::ProfileDecodeError::File(chain) => CliError::Chain(chain),
+            hbs_files::ProfileDecodeError::EmptyChain => error(hbs_schema::human_text!(
+                "Empty profile chain",
+                "프로필 사슬이 비어 있음"
+            )),
         })?;
+        // A refused chain: each finding of each layer, its file and its words (FR-FNB-16: no
+        // `Debug` form).
+        let layers = &decoded.layers;
         let mut dut = decoded.profile.ok_or_else(|| {
-            error(hbs_schema::human_text!(
-                "DUT profile: {:?}",
-                "DUT 프로필: {:?}",
-                decoded.layers
-            ))
+            error(hbs_schema::language::LocalizedText::render(|lang| {
+                let found: Vec<String> = layers
+                    .iter()
+                    .flat_map(|layer| {
+                        layer.diagnostics.iter().map(move |finding| {
+                            format!(
+                                "{}: {}[{}] {}",
+                                layer.path.display(),
+                                finding.severity.as_str(),
+                                finding.kind.0,
+                                finding.message_in(lang)
+                            )
+                        })
+                    })
+                    .collect();
+                hbs_schema::human_format!(
+                    lang,
+                    "DUT profile: {}",
+                    "DUT 프로필: {}",
+                    found.join(" · ")
+                )
+            }))
         })?;
         if let Some(manual) = files.manual.as_deref() {
             super::manual_scope::bind(manual, &mut bench, &mut dut, &registry, install)?;
@@ -181,13 +208,21 @@ impl Selection {
             let entry = entries.next().ok_or_else(|| {
                 super::invalid(
                     "wiring_missing",
-                    format!("역할 {} 배선 없음", role.name.as_str()),
+                    hbs_schema::human_text!(
+                        "Role {} has no wiring",
+                        "역할 {} 배선 없음",
+                        role.name.as_str()
+                    ),
                 )
             })?;
             if entries.next().is_some() {
                 return Err(super::invalid(
                     "wiring_duplicate",
-                    format!("역할 {} 중복 배선", role.name.as_str()),
+                    hbs_schema::human_text!(
+                        "Role {} is wired twice",
+                        "역할 {} 중복 배선",
+                        role.name.as_str()
+                    ),
                 ));
             }
             if !self
@@ -198,7 +233,8 @@ impl Selection {
             {
                 return Err(super::invalid(
                     "wired_device_missing",
-                    format!(
+                    hbs_schema::human_text!(
+                        "Role {}: the wired device {} is not in the bench",
                         "역할 {}의 배선에 장비 {} 없음",
                         role.name.as_str(),
                         entry.target.value.device.as_str()
