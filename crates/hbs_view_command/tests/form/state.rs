@@ -1,7 +1,7 @@
 use super::*;
 use gpui::TestAppContext;
 use hbs_view_command::{CommandTarget, DerivedState};
-use hbs_workspace::{LayerReason, LayerState};
+use hbs_workspace::{FindProjectError, LayerReason, LayerState, ProjectFileFault};
 
 /// F4: catches accepting a reply by line alone, request alone, or a partial key.
 #[gpui::test]
@@ -118,7 +118,11 @@ fn searching_stale_unavailable_and_current_keep_their_meanings(cx: &mut TestAppC
         );
     }
     let mut registry = (*checked).clone();
-    registry.layers[1] = LayerState::Unavailable(LayerReason::ProjectFile);
+    // The panel's state line keeps the short words: the cause the reason carries (FX-GEN-W) is
+    // for the views that show one document's layers.
+    registry.layers[1] = LayerState::Unavailable(LayerReason::ProjectFile(
+        ProjectFileFault::Search(FindProjectError::ParentSegment),
+    ));
     harness
         .update(|view, window, cx| {
             view.set_analysis(Some(Arc::new(registry)), Some(now(reply.key)), window, cx)

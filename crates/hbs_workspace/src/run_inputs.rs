@@ -34,7 +34,7 @@ pub enum RunInputsState {
 
 use crate::RegistryReady;
 use crate::beside::Reader;
-use crate::derived::{closure, load_profile};
+use crate::derived::{closure, load_profile, profile_input};
 use hbs_files::{
     InputClass, InputFile, RunInputFiles, RunTestFiles, collect_run_inputs, run_inputs_digest,
 };
@@ -190,21 +190,36 @@ pub(crate) fn saved(
             .map(|v| v.value.as_str()),
         InputClass::Procedure,
     )?;
-    let mut listed = Vec::new();
+    // The listed profiles as the command line's loader collects them (`hbs_cli.md` 20.4 A8,
+    // A12; judgments D-19, D-21): each one read, its chain then its procedure files with the
+    // files their imports reach; one that is not there or cannot be used gives no file (the
+    // plan says it on the name, a warning).
+    let mut listed: Vec<Vec<InputFile>> = Vec::new();
     for name in hbs_plan::listed_profiles(script) {
-        if name != profile.profile.name {
-            let path = hbs_files::profile_beside(leaf, &name);
-            let read = reader.chain(&path);
-            read.as_ref()
-                .as_ref()
-                .map_err(|e| message(&path, LocalizedText::render(|l| e.message_in(l))))?;
-            listed.push(read);
+        if name == profile.profile.name {
+            continue;
         }
+        let path = hbs_files::profile_beside(leaf, &name);
+        if reader.there(&path) == Some(false) {
+            continue;
+        }
+        let Ok(read) = profile_input(&path, ready.snapshot().registry.units(), reader) else {
+            continue;
+        };
+        let chain = reader.chain(&path);
+        let Ok(chain) = chain.as_ref() else {
+            continue;
+        };
+        let mut files = chain.files.clone();
+        files.extend(
+            read.procedures
+                .iter()
+                .flat_map(|procedures| procedures.files())
+                .map(|file| file.input_file()),
+        );
+        listed.push(files);
     }
-    let listed: Vec<_> = listed
-        .iter()
-        .filter_map(|chain| chain.as_ref().as_ref().ok().map(|v| v.files.as_slice()))
-        .collect();
+    let listed: Vec<&[InputFile]> = listed.iter().map(Vec::as_slice).collect();
     let digests = collect_run_inputs(RunInputFiles {
         tests: &[RunTestFiles {
             test: &test,

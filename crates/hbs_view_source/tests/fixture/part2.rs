@@ -30,8 +30,8 @@ use hbs_view_source::{
     mark_style, token_kind,
 };
 use hbs_workspace::{
-    AnalysisError, ChainError, InputError, LayerReason, ProcedureProblem, ProfileProblem, TestKey,
-    TokenClass,
+    AnalysisError, ChainError, InputError, LayerReason, ProcedureProblem, ProfileProblem,
+    ProjectFileFault, ProjectFileProblem, TestKey, TokenClass,
 };
 
 use super::{cells, section};
@@ -228,7 +228,13 @@ fn texts() -> Vec<(&'static str, String)> {
             "LayerReason::RegistryLoading",
             reason(LayerReason::RegistryLoading),
         ),
-        ("LayerReason::ProjectFile", reason(LayerReason::ProjectFile)),
+        (
+            "LayerReason::ProjectFile(_)",
+            cause_marked(reason(LayerReason::ProjectFile(ProjectFileFault::File {
+                path: Arc::from(std::path::Path::new(r"C:\hbs-fixture\hbstudio.toml")),
+                problem: ProjectFileProblem::Input(unreadable()),
+            }))),
+        ),
         (
             "LayerReason::NoDutProfile",
             reason(LayerReason::NoDutProfile),
@@ -246,6 +252,12 @@ fn texts() -> Vec<(&'static str, String)> {
             profile(ProfileProblem::Procedures(ProcedureProblem::Input(
                 unreadable(),
             ))),
+        ),
+        (
+            "LayerReason::DutProfileNotLoaded(Procedures(NotUnicode))",
+            profile(ProfileProblem::Procedures(ProcedureProblem::NotUnicode {
+                path: Arc::from(std::path::Path::new(r"C:\hbs-fixture\ecu_a.proc.hbt")),
+            })),
         ),
         (
             "LayerReason::PathNotUnicode",

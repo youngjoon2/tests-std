@@ -206,12 +206,12 @@ fn the_strip_words_are_the_contracts() {
         [
             "레지스트리를 읽는 중",
             "레지스트리를 읽는 중",
-            "프로젝트 파일에 문제가 있음",
-            "프로젝트 파일에 문제가 있음",
+            // The project file's cause goes with the words (FX-GEN-W).
+            "프로젝트 파일에 문제가 있음 · C:\\hbs-fixture\\프로젝트 폴더\\hbstudio.toml: 액세스가 거부되었습니다. (os error 5)",
+            "프로젝트 파일에 문제가 있음 · C:\\hbs-fixture\\프로젝트 폴더\\hbstudio.toml: 액세스가 거부되었습니다. (os error 5)",
             "DUT 프로필을 고르지 않음",
             // The cause goes with the words (FR-UXA-44).
             "DUT 프로필을 읽지 못함 · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_a.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
-            "프로필을 읽지 못함: ecu_b · C:\\hbs-fixture\\프로젝트 폴더\\duts\\ecu_b.dut.toml · 운영체제 원문: 지정된 파일을 찾을 수 없습니다. (os error 2)",
         ]
     );
     assert_eq!(
