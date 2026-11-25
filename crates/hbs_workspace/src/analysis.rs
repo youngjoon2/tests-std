@@ -29,6 +29,7 @@ use hbs_text::{ByteRange, LineId, Patch, Revision, TextDocument};
 use crate::beside::{Beside, Read};
 use crate::completion::{self, Asked, CompletionList, CompletionRequest};
 use crate::derived;
+use crate::project_check::ProjectCheck;
 use crate::registry::{
     FileFindings, ProjectFileProblem, ProjectFileState, Registries, RegistryEvent, RegistryReady,
     RegistryState,
@@ -423,6 +424,9 @@ pub struct Analysis {
     /// The canonical file of each open document with unsaved edits, among which the files
     /// `unsaved_inputs` names are found.
     dirty: HashMap<DocumentId, PathBuf>,
+    /// The check of every test file of the project, run on request over the same services
+    /// (package FX-PRJ; `hbs_workspace.md` 27.32.1).
+    project_check: Entity<ProjectCheck>,
 }
 
 /// What the current inputs make of a document: the key, and the reason when it binds against
@@ -578,38 +582,14 @@ impl Job {
         let (text, beyond) = match language(self.kind) {
             Language::Script => {
                 let text = reused.unwrap_or_else(|| TextLayer::of_script(&self.text));
-                // The text layer of a `.hbt` document holds its parse; were it to hold none,
-                // the document is parsed here.
-                let script = match &text.script {
-                    Some(script) => Arc::clone(script),
-                    None => Arc::new(hbs_script::parse(&self.text)),
-                };
-                let beyond = match &self.registry {
-                    Ok(ready) => {
-                        let layers = derived::script_layers(
-                            &self.path,
-                            &self.text,
-                            &script,
-                            ready,
-                            self.dut.as_deref(),
-                            &mut reader,
-                        );
-                        Beyond {
-                            layers: [LayerState::Done, layers.registry, layers.bench],
-                            findings: layers.findings,
-                            inputs: layers.inputs,
-                            pack_notes: layers.pack_notes,
-                            plan: layers.plan,
-                            projection: layers.projection,
-                            forms: layers.forms,
-                        }
-                    }
-                    // The bench layer does not run when the registry layer does not, for the
-                    // same reason (27.32 item 1).
-                    Err(reason) => {
-                        Beyond::only([LayerState::Done, unavailable(reason), unavailable(reason)])
-                    }
-                };
+                let beyond = script_beyond(
+                    &self.path,
+                    &self.text,
+                    &text,
+                    &self.registry,
+                    self.dut.as_deref(),
+                    &mut reader,
+                );
                 (text, beyond)
             }
             Language::Toml(decoder) => {
@@ -678,9 +658,7 @@ impl Job {
             Some(Err(e)) => (None, Some(e)),
             None => (None, None),
         };
-        let profile = matches!(beyond.layers[CheckLayer::Bench.index()], LayerState::Done)
-            .then(|| self.dut.clone())
-            .flatten();
+        let profile = checked_profile(&beyond.layers, self.dut.as_ref());
         let analysis = DocumentAnalysis {
             key: self.key,
             kind: self.kind,
@@ -711,9 +689,102 @@ impl Job {
     }
 }
 
+/// The layers past the text layer of the `.hbt` document at `path` (`document`, whose text
+/// layer is `text`) against `registry`, with the context's DUT profile `dut` (27.32 item 1): the
+/// registry and the bench layer of `derived::script_layers`, or, when the document binds
+/// against no registry, both not run for that reason. The analysis of an open document and the
+/// project check (`project_check.rs`, package FX-PRJ) run this one function.
+fn script_beyond(
+    path: &Path,
+    document: &Arc<TextDocument>,
+    text: &TextLayer,
+    registry: &Result<RegistryReady, LayerReason>,
+    dut: Option<&Path>,
+    reader: &mut crate::beside::Reader<'_>,
+) -> Beyond {
+    // The text layer of a `.hbt` document holds its parse; were it to hold none, the document
+    // is parsed here.
+    let script = match &text.script {
+        Some(script) => Arc::clone(script),
+        None => Arc::new(hbs_script::parse(document)),
+    };
+    match registry {
+        Ok(ready) => {
+            let layers = derived::script_layers(path, document, &script, ready, dut, reader);
+            Beyond {
+                layers: [LayerState::Done, layers.registry, layers.bench],
+                findings: layers.findings,
+                inputs: layers.inputs,
+                pack_notes: layers.pack_notes,
+                plan: layers.plan,
+                projection: layers.projection,
+                forms: layers.forms,
+            }
+        }
+        // The bench layer does not run when the registry layer does not, for the same reason
+        // (27.32 item 1).
+        Err(reason) => Beyond::only([
+            LayerState::Done,
+            LayerState::Unavailable(reason.clone()),
+            LayerState::Unavailable(reason.clone()),
+        ]),
+    }
+}
+
+/// The DUT profile the bench layer checked against: `dut` when that layer ran (GEN-R-7).
+fn checked_profile(layers: &[LayerState; 3], dut: Option<&Arc<Path>>) -> Option<Arc<Path>> {
+    match layers[CheckLayer::Bench.index()] {
+        LayerState::Done => dut.cloned(),
+        LayerState::Unavailable(_) => None,
+    }
+}
+
+/// What the three layers of one `.hbt` text found (package FX-PRJ): the findings of the text
+/// layer, then those of the registry and the bench layer, whether each layer ran, and the DUT
+/// profile the bench layer checked against.
+pub(crate) struct ScriptCheck {
+    pub(crate) findings: Arc<[Finding]>,
+    pub(crate) layers: [LayerState; 3],
+    pub(crate) profile: Option<Arc<Path>>,
+}
+
+/// The check of the `.hbt` text `document` of the file at `path` that the analysis of an open
+/// document makes (27.32 item 1): its text layer (`TextLayer::of_script`) and the layers past it
+/// ([`script_beyond`]), against `registry` with the context's DUT profile `dut`, reading beside
+/// it through `reader`. The project check runs it for every test file (package FX-PRJ), so a
+/// file's findings there are those its open document would have.
+pub(crate) fn check_script(
+    path: &Path,
+    document: &Arc<TextDocument>,
+    registry: &Result<RegistryReady, LayerReason>,
+    dut: Option<&Arc<Path>>,
+    reader: &mut crate::beside::Reader<'_>,
+) -> ScriptCheck {
+    let text = TextLayer::of_script(document);
+    let beyond = script_beyond(
+        path,
+        document,
+        &text,
+        registry,
+        dut.map(|dut| &**dut),
+        reader,
+    );
+    let findings: Arc<[Finding]> = text
+        .findings
+        .iter()
+        .cloned()
+        .chain(beyond.findings)
+        .collect();
+    ScriptCheck {
+        findings,
+        profile: checked_profile(&beyond.layers, dut),
+        layers: beyond.layers,
+    }
+}
+
 /// The registry a document binds against (27.31 item 3): the one of `Ready` or of
 /// `Loading { previous: Some }`, unless the project file cannot be used (27.30 item 3).
-fn usable(state: &RegistryState) -> Result<&RegistryReady, LayerReason> {
+pub(crate) fn usable(state: &RegistryState) -> Result<&RegistryReady, LayerReason> {
     let ready = match state {
         RegistryState::Ready(ready)
         | RegistryState::Loading {
@@ -784,6 +855,15 @@ impl Analysis {
                 analysis.refresh(cx);
             }),
         ];
+        let project_check = cx.new(|cx| {
+            ProjectCheck::new(
+                documents.clone(),
+                project.clone(),
+                registries.clone(),
+                context.clone(),
+                cx,
+            )
+        });
         let inputs = project.read(cx).inputs();
         let registry = registries.read(cx).state();
         let snapshot = context.read(cx).snapshot();
@@ -815,11 +895,19 @@ impl Analysis {
             context: snapshot,
             beside: Beside::new(inputs),
             dirty,
+            project_check,
         };
         for id in ids {
             analysis.track(id, cx);
         }
         analysis
+    }
+
+    /// The check of every test file of the project over the same services, which runs when it
+    /// is asked to (package FX-PRJ; `hbs_workspace.md` 27.32.1). The same entity for as long as
+    /// this service lives.
+    pub fn project_check(&self) -> Entity<ProjectCheck> {
+        self.project_check.clone()
     }
 
     /// The published analysis of `id`; `None`: not analysed yet (never "nothing found").

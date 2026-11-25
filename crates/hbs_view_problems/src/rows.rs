@@ -3,13 +3,14 @@ use crate::{
     labels::{layer_name, severity_name},
 };
 use gpui::SharedString;
+use hbs_text::TextDocument;
 use hbs_ui::{
     icons::Icon,
     tree::{TreeRow, TreeSource},
 };
 use hbs_workspace::{
-    CheckLayer, DocumentAnalysis, DocumentId, DocumentSnapshot, Freshness, LayerState, Now,
-    freshness,
+    CheckLayer, DocumentAnalysis, DocumentId, DocumentSnapshot, Finding, Freshness, LayerState,
+    Now, freshness,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -43,93 +44,24 @@ impl Input {
                 .unwrap_or([Freshness::Stale; 3]);
             let mut counts = [[0usize; 4]; 3];
             for f in analysis.findings.iter() {
-                let diagnostic = &f.diagnostic;
-                let pos = self
-                    .document
-                    .text
-                    .position(diagnostic.range.start)
-                    .ok_or_else(|| {
-                        ProblemsError::Unavailable(
-                            lang.label(
-                                "Could not read the finding position",
-                                "분석 위치를 읽지 못함",
-                            )
-                            .into(),
-                        )
-                    })?;
-                let severity = SEVERITIES
-                    .iter()
-                    .position(|(s, _, _)| *s == diagnostic.severity)
-                    .ok_or_else(|| {
-                        ProblemsError::Unavailable(
-                            hbs_schema::language::StatusWord::ValueUnknownToThisVersion
-                                .label_with(lang.labels())
-                                .into(),
-                        )
-                    })?;
-                counts[f.layer.index()][severity] += 1;
+                let placed = place(&self.document.text, f, lang)?;
+                counts[f.layer.index()][placed.severity] += 1;
                 rows.push(ProblemRecord {
-                    line_id: self.document.text.lines()[pos.line - 1].id,
-                    severity: diagnostic.severity,
+                    line_id: placed.line_id,
+                    severity: f.diagnostic.severity,
                     layer: f.layer,
-                    kind: Arc::from(diagnostic.kind.0),
-                    // Every line of the message, joined: the row's detail is cut at its end
-                    // with the whole text in its tooltip (FR-UXA-32).
-                    message: Arc::from(
-                        diagnostic
-                            .message_in(match lang {
-                                hbs_ui::UiLanguage::English => {
-                                    hbs_schema::language::Language::English
-                                }
-                                hbs_ui::UiLanguage::Korean => {
-                                    hbs_schema::language::Language::Korean
-                                }
-                            })
-                            .lines()
-                            .collect::<Vec<_>>()
-                            .join(" / "),
-                    ),
-                    line: u32::try_from(pos.line).map_err(|_| {
-                        ProblemsError::Unavailable(
-                            lang.label("Line number is too large", "줄 번호가 너무 큼")
-                                .into(),
-                        )
-                    })?,
-                    column: u32::try_from(pos.column).map_err(|_| {
-                        ProblemsError::Unavailable(
-                            lang.label("Column number is too large", "칸 번호가 너무 큼")
-                                .into(),
-                        )
-                    })?,
-                    range: diagnostic.range,
+                    kind: Arc::from(f.diagnostic.kind.0),
+                    message: placed.message,
+                    line: placed.line,
+                    column: placed.column,
+                    range: f.diagnostic.range,
                     revision: analysis.key.revision,
                     freshness: age[f.layer.index()],
-                    profile: match &diagnostic.data {
-                        hbs_schema::DiagnosticData::Profile { profile, .. } => {
-                            Some(Arc::from(profile.as_str()))
-                        }
-                        _ => None,
-                    },
+                    profile: placed.profile,
                 });
             }
             rows.sort_by_key(|r| (r.range.start, r.range.end, r.layer.index()));
-            for (layer, _, _) in LAYERS {
-                let i = layer.index();
-                layers[i] = match &analysis.layers[i] {
-                    LayerState::Done => LayerRecord::Counts {
-                        by_severity: SEVERITIES
-                            .iter()
-                            .enumerate()
-                            .map(|(s, (severity, _, _))| (*severity, counts[i][s]))
-                            .collect(),
-                        freshness: age[i],
-                    },
-                    LayerState::Unavailable(reason) => LayerRecord::Unavailable {
-                        reason: reason.clone(),
-                        freshness: age[i],
-                    },
-                };
-            }
+            layers = layer_records(&analysis.layers, &counts, age);
         }
         Ok(FileGroupRecord {
             document: self.document.id,
@@ -144,6 +76,187 @@ impl Input {
                 .and_then(|a| a.profile.clone()),
         })
     }
+}
+
+/// One finding placed in the text it was found in: its line's id, its 1-based line and column
+/// (Unicode scalars), the place of its severity in [`SEVERITIES`], every line of its message in
+/// `lang` joined, and the DUT profile its data names.
+pub(crate) struct Placed {
+    pub line_id: hbs_text::LineId,
+    pub line: u32,
+    pub column: u32,
+    pub severity: usize,
+    pub message: Arc<str>,
+    pub profile: Option<Arc<str>>,
+}
+
+/// Places `finding` in `text`, the text it was found in. The open documents' rows and the
+/// project check's rows (package FX-PRJ) are made with it.
+pub(crate) fn place(
+    text: &TextDocument,
+    finding: &Finding,
+    lang: hbs_ui::UiLanguage,
+) -> Result<Placed, ProblemsError> {
+    let diagnostic = &finding.diagnostic;
+    let pos = text.position(diagnostic.range.start).ok_or_else(|| {
+        ProblemsError::Unavailable(
+            lang.label(
+                "Could not read the finding position",
+                "분석 위치를 읽지 못함",
+            )
+            .into(),
+        )
+    })?;
+    let severity = SEVERITIES
+        .iter()
+        .position(|(s, _, _)| *s == diagnostic.severity)
+        .ok_or_else(|| {
+            ProblemsError::Unavailable(
+                hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                    .label_with(lang.labels())
+                    .into(),
+            )
+        })?;
+    let line_id = text
+        .lines()
+        .get(pos.line.wrapping_sub(1))
+        .map(|line| line.id)
+        .ok_or_else(|| {
+            ProblemsError::Unavailable(
+                lang.label(
+                    "Could not read the finding position",
+                    "분석 위치를 읽지 못함",
+                )
+                .into(),
+            )
+        })?;
+    Ok(Placed {
+        line_id,
+        line: u32::try_from(pos.line).map_err(|_| {
+            ProblemsError::Unavailable(
+                lang.label("Line number is too large", "줄 번호가 너무 큼")
+                    .into(),
+            )
+        })?,
+        column: u32::try_from(pos.column).map_err(|_| {
+            ProblemsError::Unavailable(
+                lang.label("Column number is too large", "칸 번호가 너무 큼")
+                    .into(),
+            )
+        })?,
+        severity,
+        // Every line of the message, joined: the row's detail is cut at its end with the whole
+        // text in its tooltip (FR-UXA-32).
+        message: Arc::from(
+            diagnostic
+                .message_in(model_language(lang))
+                .lines()
+                .collect::<Vec<_>>()
+                .join(" / "),
+        ),
+        profile: match &diagnostic.data {
+            hbs_schema::DiagnosticData::Profile { profile, .. } => {
+                Some(Arc::from(profile.as_str()))
+            }
+            _ => None,
+        },
+    })
+}
+
+/// The language of the model's words for the window's language.
+pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
+    match lang {
+        hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
+    }
+}
+
+/// The summary of each check layer: its counts by severity when it ran, its reason when it did
+/// not, each with the layer's freshness in `age`.
+pub(crate) fn layer_records(
+    layers: &[LayerState; 3],
+    counts: &[[usize; 4]; 3],
+    age: [Freshness; 3],
+) -> [LayerRecord; 3] {
+    let mut records = [
+        LayerRecord::Searching,
+        LayerRecord::Searching,
+        LayerRecord::Searching,
+    ];
+    for (layer, _, _) in LAYERS {
+        let i = layer.index();
+        records[i] = match &layers[i] {
+            LayerState::Done => LayerRecord::Counts {
+                by_severity: SEVERITIES
+                    .iter()
+                    .enumerate()
+                    .map(|(s, (severity, _, _))| (*severity, counts[i][s]))
+                    .collect(),
+                freshness: age[i],
+            },
+            LayerState::Unavailable(reason) => LayerRecord::Unavailable {
+                reason: reason.clone(),
+                freshness: age[i],
+            },
+        };
+    }
+    records
+}
+
+/// The icon of a layer summary row.
+pub(crate) fn layer_icon(record: &LayerRecord) -> Icon {
+    match record {
+        LayerRecord::Searching => Icon::Search,
+        LayerRecord::Counts {
+            freshness: Freshness::Stale,
+            ..
+        }
+        | LayerRecord::Unavailable {
+            freshness: Freshness::Stale,
+            ..
+        } => Icon::Refresh,
+        LayerRecord::Unavailable { .. } => Icon::Warning,
+        LayerRecord::Counts { .. } => Icon::Success,
+    }
+}
+
+/// What a finding's row shows.
+pub(crate) struct FindingRow<'a> {
+    pub severity: hbs_schema::Severity,
+    pub layer: CheckLayer,
+    pub kind: &'a str,
+    pub line: u32,
+    pub column: u32,
+    pub profile: Option<&'a str>,
+    pub message: &'a str,
+    pub freshness: Freshness,
+}
+
+/// The label, detail and icon of a finding's row: `{word} · {layer} · {kind} · {line}:{column}`
+/// with the profile its data names, then the message and the freshness word. `None` for a
+/// severity this version does not know.
+pub(crate) fn finding_row(
+    lang: hbs_ui::UiLanguage,
+    row: &FindingRow<'_>,
+) -> Option<(String, SharedString, Icon)> {
+    let index = SEVERITIES.iter().position(|(s, _, _)| *s == row.severity)?;
+    let word = severity_name(index, lang);
+    let icon = SEVERITIES[index].2;
+    // The profile the finding's data names, after its place (FX-DOC1 request 6b).
+    let profile = row.profile.map_or_else(String::new, |profile| {
+        hbs_ui::ui_format!(lang, " · DUT profile {profile}", " · DUT 프로필 {profile}")
+    });
+    Some((
+        format!(
+            "{word} · {} · {} · {}:{}{profile}",
+            layer_name(row.layer.index(), lang),
+            row.kind,
+            row.line,
+            row.column
+        ),
+        SharedString::from(format!("{} · {}", row.message, age(lang, row.freshness))),
+        icon,
+    ))
 }
 
 #[derive(Clone, Default)]
@@ -228,7 +341,7 @@ impl Rows {
         Some((file.document, offset.checked_sub(4)?))
     }
 }
-fn layer_text(
+pub(crate) fn layer_text(
     lang: hbs_ui::UiLanguage,
     layer: CheckLayer,
     record: &LayerRecord,
@@ -258,13 +371,7 @@ fn layer_text(
                 "{label}: Unavailable ({}){stale}",
                 "{label}: 쓸 수 없음({}){stale}",
                 // With the cause of a profile that could not be used (FR-UXA-44).
-                hbs_workspace::layer_reason_with_cause_in(
-                    reason,
-                    match lang {
-                        hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
-                        hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
-                    }
-                )
+                hbs_workspace::layer_reason_with_cause_in(reason, model_language(lang))
             )
         }
         LayerRecord::Counts {
@@ -304,7 +411,7 @@ fn saved_bytes_text(lang: hbs_ui::UiLanguage, paths: &[Arc<Path>]) -> Option<Str
     ))
 }
 
-fn age(lang: hbs_ui::UiLanguage, f: Freshness) -> &'static str {
+pub(crate) fn age(lang: hbs_ui::UiLanguage, f: Freshness) -> &'static str {
     match f {
         Freshness::Current => hbs_schema::language::StatusWord::Current.label_with(lang.labels()),
         Freshness::Stale => hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
@@ -332,48 +439,24 @@ impl TreeSource for Rows {
                     file.profile.as_deref(),
                 ),
                 None,
-                match &file.layers[offset - 1] {
-                    LayerRecord::Searching => Icon::Search,
-                    LayerRecord::Counts {
-                        freshness: Freshness::Stale,
-                        ..
-                    }
-                    | LayerRecord::Unavailable {
-                        freshness: Freshness::Stale,
-                        ..
-                    } => Icon::Refresh,
-                    LayerRecord::Unavailable { .. } => Icon::Warning,
-                    LayerRecord::Counts { .. } => Icon::Success,
-                },
+                layer_icon(&file.layers[offset - 1]),
             ),
             _ => {
                 let r = &file.rows[offset - 4];
-                let index = SEVERITIES.iter().position(|(s, _, _)| *s == r.severity)?;
-                let word = severity_name(index, self.lang);
-                let icon = SEVERITIES[index].2;
-                // The profile the finding's data names, after its place (FX-DOC1 request 6b).
-                let profile = r.profile.as_deref().map_or_else(String::new, |profile| {
-                    hbs_ui::ui_format!(
-                        self.lang,
-                        " · DUT profile {profile}",
-                        " · DUT 프로필 {profile}"
-                    )
-                });
-                (
-                    format!(
-                        "{word} · {} · {} · {}:{}{profile}",
-                        layer_name(r.layer.index(), self.lang),
-                        r.kind,
-                        r.line,
-                        r.column
-                    ),
-                    Some(SharedString::from(format!(
-                        "{} · {}",
-                        r.message,
-                        age(self.lang, r.freshness)
-                    ))),
-                    icon,
-                )
+                let (label, detail, icon) = finding_row(
+                    self.lang,
+                    &FindingRow {
+                        severity: r.severity,
+                        layer: r.layer,
+                        kind: &r.kind,
+                        line: r.line,
+                        column: r.column,
+                        profile: r.profile.as_deref(),
+                        message: &r.message,
+                        freshness: r.freshness,
+                    },
+                )?;
+                (label, Some(detail), icon)
             }
         };
         Some(TreeRow {
