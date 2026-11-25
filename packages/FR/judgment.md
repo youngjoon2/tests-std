@@ -173,3 +173,13 @@
 | 꾸러미 | 물결 | 넘어온 것 |
 |---|---|---|
 | FX-STOP 사람의 정지와 실행 기록 | 2 (FX-CLI 병합 뒤) | FX-ENG1이 범위 밖이라 요청한 것이다(`packages/FX-ENG1/report.md`의 "리드에게 요청").<br>- D-1(FR-FNA-2, 3): 기록 줄은 `hbs_wire`에 있으니 그 크레이트까지 범위에 넣는다. 기록 판을 올리고, 접기는 판 1도 받는다. "돌지 않음"을 어디에 둘지 정한다.<br>- 요청 2: `safe_order_incomplete`의 기록 글과 `hbs_cli`의 두 언어 안내.<br>- 요청 3: `hbs run` 결과 줄의 실행 프로필(GEN-X-08의 콘솔 몫).<br>- 요청 4: 기록을 쓰는 쪽이 `inputs[].path`에 프로젝트 상대 경로를 적는다(GEN-R-18의 기록 몫).<br>- 화면의 정지 표시는 FX-UI2b가 이 꾸러미 뒤에 한다 |
+| FX-UI2b에 더함 | 2 | FX-UI2의 요청과 남은 것.<br>- 요청 1, FR-FNB-29: 루트 `fixtures/s6/acp/`와 `fixtures/s6/scenario/review.script`의 편집 권한 요청에 사본 안 `locations`를 넣고, 위치 없는 편집·삭제·이동 권한을 거절한다.<br>- FR-GAP-7의 남은 몫: 원인 행에서 원문 줄로 가기.<br>- FR-GAP-2: 팩의 프로젝트 고정 |
+| FX-UI1b에 더함 | 2 | 두 꾸러미가 넘긴 것.<br>- FX-UI2 요청 4: 상태 표시줄의 [안전 상태로]가 보낼 수 없을 때도 늘 켜진 모양이다(`hbs_shell`).<br>- FX-UI1 요청 1, FR-FNB-26: 예제에 `.gitignore`. `crates/hbstudio/tests/stage4/mod.rs`의 파일 수 기대도 함께 바꾼다 |
+| FX-CLI2(물결 2) | 2 | FR-GAP-1의 남은 몫(허가를 나열하는 명령줄), FR-GAP-7의 콘솔 몫(`hbs run`이 노드 오류를 보인다) |
+| 문서 꾸러미 | 2 | FX-UI2 요청 2·3·6과 FX-UI1 요청 3.<br>- `docs/interfaces/hbstudio.md`에 조립의 몫을 적는다.<br>- 설명서의 해당 흐름과 "지금 판의 한계"를 고친다.<br>- `docs/architecture/quality-rules.md`의 PC 상태 표에 수락 기록 파일 `reviewed-run-inputs.txt`를 더한다. 설정이 아니라 안전 상태다 |
+| 물결 3 | 3 | FR-GAP-12의 남은 몫(연결 없이 안전 상태로 보내는 화면 경로, `hbs safe`), FR-FNB-19의 남은 몫(사본 폴더의 구조와 상대 import, FR-GAP-18과 함께) |
+
+판정:
+- FX-UI1이 바꾼 `hbs_workspace.md` 27.32의 2는 받아들인다. 해석기가 거절한 TOML은 텍스트 층의 발견 `toml-syntax`다.
+- FX-UI2가 정지 응답 대기의 이유로 쓴 「엔진 응답 대기」는 받아들인다. 이 글은 이유이지 실행 상태 축의 낱말이 아니다.
+- FX-UI2 요청 5(다음 요청이 앞 턴의 사본 위에서 일한다)는 소유자에게 묻는다. 권장은 넣는 것이다. Zed는 받지 않은 편집을 턴 사이에 남긴다.
