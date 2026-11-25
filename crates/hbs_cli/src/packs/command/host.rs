@@ -1,18 +1,20 @@
-//! The code commands of a simulation run (FR judgment D-8, `hbs_cli.md` "시뮬레이션 실행의
-//! `host_only` 코드 명령"). The run admits a command that declares `sim = "host_only"` by the
-//! bench's rule (`packs::command::selected`: a pack the person permitted on this PC); this module
-//! runs its process as the bench does (argv, one connection per pack, `hbs_link`'s
-//! [`PackProcess`]) and carries what the engine and the process say to each other. The session
-//! (`session.rs`) waits for the process only while the engine waits for it: a callback `Invoke`
-//! becomes the engine's guarded `Call` to the twin and a callback `Wait` the engine's virtual
-//! wait, both through the session's exchanges with the simulator.
+//! The host of a run's code commands (contract 39, `hbs_cli.md` "5단계 계약 39 · 코드 명령"): one
+//! for a bench run and a simulation run (FR judgment D-8, FX-CLI5). It runs the program a run
+//! admitted for each command as argv, keeps one connection per pack (`hbs_link`'s
+//! [`PackProcess`], which owns the process tree) and starts the pack's next invocation on it,
+//! and carries what the engine and the process say to each other: a callback becomes the
+//! engine's input, bound against the run's roles; the engine's answer goes back to the process;
+//! the values of device callbacks are kept, up to [`EVIDENCE_MAX`], as the evidence a measured
+//! output is held against; an output of a lower origin is stamped on the run's clock.
 //!
-//! One invocation may take [`PROCESS_LIMIT`] of real time from its launch. The simulation's
-//! clock is virtual and does not move while a process does not answer, so the real clock bounds
-//! it: past the limit the process is ended and the engine is told the command's outcome is not
-//! known, for that reason, which the record keeps on the line.
+//! What bounds one invocation is the run's ([`Bound`]): on a bench the deadline the engine gave
+//! its launch, on the engine's clock, which runs in real time; in a simulation [`PROCESS_LIMIT`]
+//! of real time, since the virtual clock does not move while a process does not answer.
+//!
+//! The host writes nothing itself: what a process says, and why one was ended, come back as
+//! lines for the caller's error stream ([`Woke::said`]), which each run writes as it writes the
+//! rest of its console.
 
-use std::io::Write;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -21,12 +23,11 @@ use hbs_catalog::{CommandId, CommandKind, CommandLookup, Registry};
 use hbs_engine::command::{self, Answer, Effect, Invocation, Launch, Terminal};
 use hbs_engine::{CallReply, Input, Observed, UnknownCause};
 use hbs_link::command::{CompletionError, PackProcess, PackProgram, ProcessEvent};
-use hbs_plan::PlanRole;
-use hbs_schema::{ClockName, Detail, Name, Nanos, TypeName};
+use hbs_schema::{ClockName, Detail, Name, Nanos, TypeId, TypeName};
 use hbs_wire::device::{Body, ErrorKind};
 
-use crate::packs::command::{Program, values};
-use crate::text::{millis, say};
+use super::{Program, values};
+use crate::text::millis;
 
 /// The real time one invocation of a code command may take in a simulation run, from its launch
 /// to its end: the time a bench gives it, the engine's call deadline [`crate::CALL_DEADLINE_MS`]
@@ -34,7 +35,7 @@ use crate::text::{millis, say};
 pub(crate) const PROCESS_LIMIT: Duration = Duration::from_millis(crate::CALL_DEADLINE_MS);
 
 /// How many values of device callbacks one invocation keeps as the evidence its measured
-/// outputs are held against: the bound of the bench's host.
+/// outputs are held against.
 const EVIDENCE_MAX: usize = 1024;
 
 /// Whether the code command `id` may run in a simulation run: its declaration, the one the plan
@@ -46,6 +47,21 @@ pub(crate) fn runs_in_simulation(registry: &Registry, id: &CommandId) -> bool {
         CommandLookup::Found(def)
             if def.id == *id && matches!(def.kind, CommandKind::Code { host_only: true, .. })
     )
+}
+
+/// What bounds one invocation of a run's code command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bound {
+    /// The deadline the engine gave its launch, on the run's clock: a bench run, whose clock is
+    /// the engine's and runs in real time. Past it the host gives the engine the invocation's
+    /// end ([`Host::expire`]); the engine, past its own deadline, ends the invocation and
+    /// cancels it, which retires its process. A callback the process is still owed is answered
+    /// before that.
+    Deadline,
+    /// This much real time from its launch: a simulation run, whose virtual clock does not move
+    /// while a process does not answer. Past it the host ends the process and gives the engine
+    /// the end, its reason the limit.
+    RealTime(Duration),
 }
 
 /// The open connection of one pack.
@@ -60,8 +76,8 @@ struct Active {
     launch: Launch,
     /// The values the device callbacks of this invocation gave.
     evidence: Vec<Observed>,
-    /// The real instant past which the process is ended ([`PROCESS_LIMIT`] after the launch).
-    due: Instant,
+    /// Under [`Bound::RealTime`], the real instant past which the process is ended.
+    due: Option<Instant>,
 }
 
 /// What woke the host.
@@ -70,24 +86,47 @@ pub(crate) enum Wake {
     Peer(TypeName, ProcessEvent),
 }
 
-/// The code command processes of one simulation session.
+/// What a wake or an expiry gives its caller.
+#[derive(Default)]
+pub(crate) struct Woke {
+    /// The engine's input: a callback of the running invocation, or that invocation's end.
+    pub(crate) input: Option<Input>,
+    /// Lines for the run's error stream, in order: what a process said, each line after its
+    /// pack (`<팩>: <글>`), or why a process was ended.
+    pub(crate) said: Vec<String>,
+}
+
+impl Woke {
+    fn input(input: Input) -> Woke {
+        Woke {
+            input: Some(input),
+            said: Vec::new(),
+        }
+    }
+}
+
+/// The code command processes of one run, or of one round of an interactive bench.
 pub(crate) struct Host {
     programs: Vec<Program>,
-    limit: Duration,
+    bound: Bound,
+    /// The run's clock: the one an output below a measurement is stamped on.
+    clock: ClockName,
     peers: Vec<Peer>,
     active: Option<Active>,
     opening: Option<(Invocation, BoxFuture<'static, Result<PackProcess, String>>)>,
-    /// Processes that were given a final refusal: their stdin is closed and they are reaped at
-    /// the end of the session.
+    /// Processes whose stdin was closed while the run goes on (a final refusal, a new program of
+    /// the same pack): reaped by [`Host::reap_closed`] or [`Host::finish`].
     closing: Vec<PackProcess>,
 }
 
 impl Host {
-    /// The host of the programs the run admitted, each invocation bounded by `limit`.
-    pub(crate) fn new(programs: Vec<Program>, limit: Duration) -> Host {
+    /// The host of the programs the run admitted, each invocation bounded by `bound`, its
+    /// outputs below a measurement stamped on the run's `clock`.
+    pub(crate) fn new(programs: Vec<Program>, bound: Bound, clock: ClockName) -> Host {
         Host {
             programs,
-            limit,
+            bound,
+            clock,
             peers: Vec::new(),
             active: None,
             opening: None,
@@ -100,13 +139,23 @@ impl Host {
         self.active.is_some()
     }
 
-    /// The real instant past which the running invocation's process is ended.
+    /// Under [`Bound::Deadline`], the deadline of the running invocation on the run's clock.
+    pub(crate) fn deadline(&self) -> Option<Nanos> {
+        match self.bound {
+            Bound::Deadline => self.active.as_ref().map(|active| active.launch.deadline),
+            Bound::RealTime(_) => None,
+        }
+    }
+
+    /// Under [`Bound::RealTime`], the real instant past which the running invocation's process
+    /// is ended.
     pub(crate) fn due(&self) -> Option<Instant> {
-        self.active.as_ref().map(|active| active.due)
+        self.active.as_ref().and_then(|active| active.due)
     }
 
     /// Carries out one command effect of the engine. `Some` is the input the engine is given
-    /// when it could not be carried out: the invocation ends, its outcome not known (`io`).
+    /// when it could not be carried out: the invocation ends, its outcome not known (`io`). A
+    /// final refusal ends the callback's parent; the engine needs no word of how it went.
     pub(crate) fn effect(&mut self, effect: Effect, now: Nanos) -> Option<Input> {
         let (invocation, result) = match effect {
             Effect::Launch(launch) => (launch.invocation, self.start(launch, now)),
@@ -115,8 +164,6 @@ impl Host {
                 ticket,
                 answer,
             } => {
-                // A final refusal ends the callback's parent; the engine needs no word of how
-                // it went (the bench's rule).
                 let last = matches!(answer, Answer::Final(_));
                 let result = self.answer(invocation, ticket, answer);
                 if last {
@@ -157,47 +204,55 @@ impl Host {
         Poll::Pending
     }
 
-    /// What `wake` means for the engine at the virtual instant `now`: `Some` is its input. A
-    /// callback is bound against the plan's roles (`roles`); a measured output is held against
-    /// the callbacks' values, and an output of a lower origin is stamped `now` on the run's
-    /// `clock`. The process's own words go to `err`, each line after its pack.
-    pub(crate) fn wake(
+    /// What `wake` means at the instant `now` of the run's clock. A callback is bound against
+    /// the run's roles (`role_type` gives the type of a role the run opened); a measured output
+    /// is held against the callbacks' values, and an output of a lower origin is stamped `now`.
+    pub(crate) fn wake<'r>(
         &mut self,
         wake: Wake,
         now: Nanos,
         registry: &Registry,
-        roles: &[PlanRole],
-        clock: ClockName,
-        err: &mut dyn Write,
-    ) -> Option<Input> {
+        role_type: impl Fn(&Name) -> Option<&'r TypeId>,
+    ) -> Woke {
         match wake {
             Wake::Opened(id, process) => {
                 if !self.waits_for(id) {
                     // A late opening: the invocation ended meanwhile; dropping it ends the tree.
-                    return None;
+                    return Woke::default();
                 }
                 match process.and_then(|process| self.opened(id, process, now)) {
-                    Ok(()) => None,
-                    Err(detail) => {
-                        Some(self.finished(id, values::lost(UnknownCause::Io, detail), true, now))
-                    }
+                    Ok(()) => Woke::default(),
+                    Err(detail) => Woke::input(self.finished(
+                        id,
+                        values::lost(UnknownCause::Io, detail),
+                        true,
+                        now,
+                    )),
                 }
             }
-            Wake::Peer(pack, ProcessEvent::Diagnostic(text) | ProcessEvent::Detail(text)) => {
-                for line in text.lines() {
-                    say(err, &format!("{}: {line}", pack.as_str()));
-                }
-                None
-            }
+            Wake::Peer(pack, ProcessEvent::Diagnostic(text) | ProcessEvent::Detail(text)) => Woke {
+                input: None,
+                said: text
+                    .lines()
+                    .map(|line| format!("{}: {line}", pack.as_str()))
+                    .collect(),
+            },
             Wake::Peer(pack, ProcessEvent::Closed(detail)) => {
                 self.peers.retain(|peer| peer.pack != pack);
-                let id = self
+                let Some(id) = self
                     .active
                     .as_ref()
-                    .filter(|active| active.launch.pack == pack)?
-                    .launch
-                    .invocation;
-                Some(self.finished(id, values::lost(UnknownCause::ReplyLost, detail), true, now))
+                    .filter(|active| active.launch.pack == pack)
+                    .map(|active| active.launch.invocation)
+                else {
+                    return Woke::default();
+                };
+                Woke::input(self.finished(
+                    id,
+                    values::lost(UnknownCause::ReplyLost, detail),
+                    true,
+                    now,
+                ))
             }
             Wake::Peer(pack, ProcessEvent::Callback(request)) => {
                 let Some(active) = self.active.as_ref().filter(|active| {
@@ -207,6 +262,7 @@ impl Host {
                     // runs, so this one has no parent the engine waits for: it is refused as
                     // under a closed parent. A refusal that cannot be written is said; the
                     // connection that failed ends as `Closed`.
+                    let mut woke = Woke::default();
                     if let Some(peer) = self.peers.iter_mut().find(|peer| peer.pack == pack)
                         && let Err(detail) = peer.process.answer(
                             request.invocation,
@@ -214,18 +270,12 @@ impl Host {
                             Err((ErrorKind::Rejected, "parent_closed")),
                         )
                     {
-                        say(err, &format!("{}: {detail}", pack.as_str()));
+                        woke.said.push(format!("{}: {detail}", pack.as_str()));
                     }
-                    return None;
-                };
-                let role_type = |role: &Name| {
-                    roles
-                        .iter()
-                        .find(|planned| planned.role == *role)
-                        .map(|planned| &planned.type_id)
+                    return woke;
                 };
                 match values::callback(request.body, &active.launch, registry, role_type) {
-                    Ok(body) => Some(Input::Command(Box::new(command::Input::Callback {
+                    Ok(body) => Woke::input(Input::Command(Box::new(command::Input::Callback {
                         invocation: request.invocation,
                         ticket: request.ticket,
                         body,
@@ -237,8 +287,8 @@ impl Host {
                             text: Some(detail),
                         });
                         match self.answer(request.invocation, request.ticket, refused) {
-                            Ok(()) => None,
-                            Err(detail) => Some(self.finished(
+                            Ok(()) => Woke::default(),
+                            Err(detail) => Woke::input(self.finished(
                                 request.invocation,
                                 values::lost(UnknownCause::Io, detail),
                                 true,
@@ -249,9 +299,11 @@ impl Host {
                 }
             }
             Wake::Peer(pack, ProcessEvent::Finished { invocation, result }) => {
-                let active = self.active.as_ref().filter(|active| {
+                let Some(active) = self.active.as_ref().filter(|active| {
                     active.launch.invocation == invocation && active.launch.pack == pack
-                })?;
+                }) else {
+                    return Woke::default();
+                };
                 let (reply, close) = match result {
                     Ok((done, raw)) => match values::finished_on(
                         &active.launch,
@@ -259,7 +311,7 @@ impl Host {
                         registry,
                         &active.evidence,
                         now,
-                        clock,
+                        self.clock,
                     ) {
                         Ok(reply) => (reply, false),
                         Err(error) => (
@@ -291,16 +343,37 @@ impl Host {
                         (values::lost(UnknownCause::ReplyLost, detail), true)
                     }
                 };
-                Some(self.finished(invocation, reply, close, now))
+                Woke::input(self.finished(invocation, reply, close, now))
             }
         }
     }
 
-    /// The running invocation past its real-time limit: its process is ended (the opening
-    /// dropped, the connection closed and dropped, which ends the process tree it owns), the
-    /// console says so on `err`, and the engine is told the outcome is not known by the
-    /// deadline, with the limit as the reason the record keeps.
-    pub(crate) fn expire(&mut self, now: Nanos, err: &mut dyn Write) -> Option<Input> {
+    /// The running invocation past its bound ([`Host::deadline`] or [`Host::due`]); `None`
+    /// when none runs.
+    /// - [`Bound::Deadline`]: the engine is given the invocation's end at `now`, past its own
+    ///   deadline. The process is not retired here: the engine answers a callback it still owes
+    ///   and cancels the invocation, and that cancel retires it.
+    /// - [`Bound::RealTime`]: the process is ended (the opening dropped, the connection closed
+    ///   and dropped, which ends the process tree it owns), a line says so, and the engine is
+    ///   told the outcome is not known by the deadline, with the limit as the reason the record
+    ///   keeps. Whatever the process writes after the limit is not taken.
+    pub(crate) fn expire(&mut self, now: Nanos) -> Option<Woke> {
+        let limit = match self.bound {
+            Bound::Deadline => {
+                let invocation = self.active.as_ref()?.launch.invocation;
+                return Some(Woke::input(Input::Command(Box::new(
+                    command::Input::Finished {
+                        invocation,
+                        reply: values::lost(
+                            UnknownCause::Deadline,
+                            "command deadline elapsed".into(),
+                        ),
+                        now,
+                    },
+                ))));
+            }
+            Bound::RealTime(limit) => millis(limit),
+        };
         let active = self.active.take()?;
         self.opening = None;
         if let Some(index) = self
@@ -312,28 +385,35 @@ impl Host {
             ended.close();
             drop(ended);
         }
-        let limit = millis(self.limit);
-        say(
-            err,
-            &crate::console_format!(
+        Some(Woke {
+            input: Some(Input::Command(Box::new(command::Input::Finished {
+                invocation: active.launch.invocation,
+                reply: values::lost(
+                    UnknownCause::Deadline,
+                    format!(
+                        "the command process did not end within {limit} of real time and was ended"
+                    ),
+                ),
+                now,
+            }))),
+            said: vec![crate::console_format!(
                 "hbs: {}: the command process did not end within {limit} of real time and was ended",
                 "hbs: {}: 명령 프로세스가 실제 시간 {limit} 안에 끝나지 않아 끝냈다",
                 active.launch.command.as_text()
-            ),
-        );
-        Some(Input::Command(Box::new(command::Input::Finished {
-            invocation: active.launch.invocation,
-            reply: values::lost(
-                UnknownCause::Deadline,
-                format!(
-                    "the command process did not end within {limit} of real time and was ended"
-                ),
-            ),
-            now,
-        })))
+            )],
+        })
     }
 
-    /// The end of the session: every process's stdin closed, each awaited up to `reap`; one
+    /// The processes whose stdin was closed while the run went on, each awaited up to `reap`;
+    /// one that has not exited by then is ended with its tree. The bench does this at the end of
+    /// each round.
+    pub(crate) fn reap_closed(&mut self, reap: Duration) {
+        for process in self.closing.drain(..) {
+            process.reap_closed(reap);
+        }
+    }
+
+    /// The end of a simulation run: every process's stdin closed, each awaited up to `reap`; one
     /// that has not exited by then is ended with its tree when its connection is dropped.
     pub(crate) fn finish(mut self, reap: Duration) {
         self.opening = None;
@@ -341,9 +421,7 @@ impl Host {
             peer.process.close();
             peer.process.reap_closed(reap);
         }
-        for process in self.closing.drain(..) {
-            process.reap_closed(reap);
-        }
+        self.reap_closed(reap);
     }
 
     fn waits_for(&self, id: Invocation) -> bool {
@@ -367,9 +445,14 @@ impl Host {
             .launch
             .clone();
         let run = values::run(&launch, now)?;
-        let due = Instant::now()
-            .checked_add(self.limit)
-            .ok_or("the command's real-time limit is not representable")?;
+        let due = match self.bound {
+            Bound::Deadline => None,
+            Bound::RealTime(limit) => Some(
+                Instant::now()
+                    .checked_add(limit)
+                    .ok_or("the command's real-time limit is not representable")?,
+            ),
+        };
         let invocation = launch.invocation;
         let pack = launch.pack.clone();
         self.active = Some(Active {
@@ -419,7 +502,7 @@ impl Host {
     }
 
     /// The engine's answer to the callback `ticket` of `invocation`, written to its process. A
-    /// final refusal closes that connection; the process is reaped at the end of the session.
+    /// final refusal closes that connection; the process is reaped with the closed ones.
     fn answer(
         &mut self,
         invocation: Invocation,
@@ -446,6 +529,8 @@ impl Host {
                 let result = self.peers[index]
                     .process
                     .answer(invocation, ticket, Err((kind, why)));
+                // Detach this parent before the next event can be dispatched: its accepted
+                // refusal drains while the run goes on (on a bench, with equipment safing).
                 let mut process = self.peers.swap_remove(index).process;
                 process.close();
                 self.closing.push(process);

@@ -33,6 +33,11 @@ impl RecordFold {
         if header.record < 3 && procedures > 1 {
             return Err(FoldError::Misplaced { n: 0 });
         }
+        // Only a header of version 3 says what an input's path is (FX-CLI5): in a header of
+        // version 1 or 2 every path is the text as received, and the member has no place.
+        if header.record < 3 && header.path_kinds.iter().any(Option::is_some) {
+            return Err(FoldError::Misplaced { n: 0 });
+        }
         if event.source != header.target {
             return Err(FoldError::MixedSource { n: event.n });
         }

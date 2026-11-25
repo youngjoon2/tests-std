@@ -270,7 +270,7 @@ pub fn record_lines(folder: &Path) -> Vec<String> {
 }
 
 /// The record in `folder` is the reference record `reference` (`fixtures/s2/runs/<id>.run.jsonl`)
-/// byte for byte, its header masked (`hbs_wire.md` 8: the four masked fields and nothing else),
+/// byte for byte, its header masked (`hbs_wire.md` 8: the masked fields and nothing else),
 /// every line end the LF of the reference ([`lf_lines`] on both).
 pub fn assert_record(folder: &Path, reference: &str, context: &str) {
     let written = record_lines(folder);
@@ -407,10 +407,12 @@ pub fn archived_header(header: &str) -> String {
     reissued_header(&header.replacen(then, now, 1))
 }
 
-/// The header of a reference record of record version 1 as a writer of this version writes it
-/// (`fixtures/s7/stop/record-version.cases`, by hand): the one member `record` is the version
-/// this build writes (FX-STOP raised it to 2, FX-GEN2 to 3; the lines a version-1 record holds
-/// are written as before). Nothing else of the header changes.
+/// The masked header of a reference record of record version 1 as a writer of this version
+/// writes it, masked (`hbs_wire.md` 8): the member `record` is the version this build writes
+/// (`fixtures/s7/stop/record-version.cases`, by hand; FX-STOP raised it to 2, FX-GEN2 to 3; the
+/// lines a version-1 record holds are written as before), and every input has its `path_kind`,
+/// masked as its path is (`fixtures/s7/paths/path-kind.cases`, by hand; FX-CLI5: the writer puts
+/// it on every input). Nothing else of the header changes.
 pub fn reissued_header(header: &str) -> String {
     let mut cases = include_str!("../../../../fixtures/s7/stop/record-version.cases").lines();
     let (Some("hbs-record-version 1"), Some(then), Some(now), None) =
@@ -423,7 +425,43 @@ pub fn reissued_header(header: &str) -> String {
         header.starts_with(then),
         "a reference header of record version 1: {header}"
     );
-    header.replacen(then, now, 1)
+    with_path_kinds(&header.replacen(then, now, 1))
+}
+
+/// `header` with the masked `path_kind` of `fixtures/s7/paths/path-kind.cases` at the end of
+/// every object of its inputs array, which has none: the opening of the array, its end (the
+/// first after the opening: an input holds no array), and the end of one input before and after.
+fn with_path_kinds(header: &str) -> String {
+    let mut cases = include_str!("../../../../fixtures/s7/paths/path-kind.cases").lines();
+    let (Some("hbs-input-path-kind 1"), Some(open), Some(close), Some(then), Some(now), None) = (
+        cases.next(),
+        cases.next(),
+        cases.next(),
+        cases.next(),
+        cases.next(),
+        cases.next(),
+    ) else {
+        panic!("path kind fixture shape");
+    };
+    assert_eq!(
+        header.matches(open).count(),
+        1,
+        "one inputs array: {header}"
+    );
+    let Some(start) = header.find(open).map(|at| at + open.len()) else {
+        panic!("no inputs array: {header}");
+    };
+    let Some(end) = header[start..].find(close).map(|at| start + at) else {
+        panic!("an inputs array without its end: {header}");
+    };
+    let inputs = &header[start..end];
+    assert!(!inputs.contains(now), "an input with a path kind: {header}");
+    format!(
+        "{}{}{}",
+        &header[..start],
+        inputs.replace(then, now),
+        &header[end..]
+    )
 }
 
 /// Select the language used by the original hand-written console transcripts.

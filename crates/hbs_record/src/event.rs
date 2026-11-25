@@ -28,8 +28,9 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// `procedures`, each followed by the files its imports reach), where a header of version 1 or
 /// 2 names at most one, the nearest layer's. A reader of an earlier version would take the
 /// first of them for the profile's one procedure file. FX-END adds to version 3 the line of a
-/// run's end that has no line of its own ([`RunEndEvent`]); it stands nowhere in a record of
-/// version 1 or 2.
+/// run's end that has no line of its own ([`RunEndEvent`]), and FX-CLI5 the optional member of
+/// each input that says what its path is ([`Header::path_kinds`]); neither stands anywhere in a
+/// record of version 1 or 2.
 pub const RECORD_VERSION: u32 = 3;
 
 /// The record versions the fold reads: versions 1 and 2 as before and this version. A line that
@@ -66,6 +67,12 @@ pub struct Header {
     /// The input files: tests in command-line order, then the DUT profile, the simulation
     /// model and the type files.
     pub inputs: Vec<InputRef>,
+    /// The `path_kind` member of each input of [`Header::inputs`], in the same place (record
+    /// version 3, FX-CLI5): what its path is, a path from the run's project root or the text as
+    /// received. `None`: the input has no such member, and its path is the text as received, as
+    /// in every record of before. Empty: no input has one (every header of version 1 or 2).
+    /// Otherwise one entry per input; [`Header::path_kind`] reads it.
+    pub path_kinds: Vec<Option<PathKind>>,
     /// The roles of the plan, in plan order.
     pub roles: Vec<RoleRef>,
     /// Run flags. None exists in stage 1.
@@ -89,6 +96,31 @@ pub struct Header {
     /// Device identity reports. No inferred bench identity in a simulation.
     pub bench: Option<Box<BenchHeader>>,
 }
+
+impl Header {
+    /// The `path_kind` member of the input at `index` of [`Header::inputs`]: `None` when it has
+    /// none (its path is then the text as received), or when there is no input at `index`.
+    pub fn path_kind(&self, index: usize) -> Option<PathKind> {
+        self.path_kinds.get(index).copied().flatten()
+    }
+}
+
+/// What the path of an input of the header is (record version 3, FX-CLI5; `hbs_cli.md` 7.5,
+/// "기록 머리의 경로"). The writer says it on every input: a reader cannot tell from the text
+/// alone, since a text received as `tests/boot.hbt` reads as one written from the root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathKind {
+    /// The path of the file from the run's project root, plain names joined by `/`.
+    FromRoot,
+    /// The text of the path as the run was given it: the file is outside the project root, or
+    /// the run had no project.
+    AsReceived,
+}
+
+spellings!(PathKind {
+    FromRoot => "from_root",
+    AsReceived => "as_received",
+});
 
 /// The selection of a run, as the command line wrote it (OD-66 (a)). The record does not say
 /// what it selected: that is the plan's (`hbs_plan::Selection`, contract 25).
@@ -210,7 +242,8 @@ spellings!(InputKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputRef {
     pub kind: InputKind,
-    /// The path as the host was given it.
+    /// The path of the file: from the run's project root or as the host was given it
+    /// (`hbs_cli.md` 7.5); the header's [`Header::path_kind`] of this input says which.
     pub path: String,
     /// The digest of the file's bytes.
     pub input: Digest,

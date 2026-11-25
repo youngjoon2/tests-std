@@ -1,4 +1,4 @@
-//! The record lines record version 3 adds for FX-ENG5 (`hbs_wire.md` 8.4, FR judgment 96 on the
+//! The record lines record version 3 adds for FX-ENG5 (`hbs_wire.md` 8.5, FR judgment 96 on the
 //! FX-END requests 3a and 3b): a judging line an end of the run cut, `not_evaluated` with that
 //! end as its reason (the spellings of `not_run`), and the hand records of stage 1's `pass.hbt`
 //! that hold them: a "make safe" during the wait that cut the check after it

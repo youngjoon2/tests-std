@@ -274,7 +274,7 @@ pub(super) struct Preparation {
     worker: JoinHandle<()>,
 }
 pub(super) enum Activity {
-    Pack(Box<super::drive::commands::Wake>),
+    Pack(Box<crate::packs::command::host::Wake>),
     Signal(crate::run_bridge::Signal),
     Mail(Mail),
     Verified(Box<Result<Verified, CliError>>),

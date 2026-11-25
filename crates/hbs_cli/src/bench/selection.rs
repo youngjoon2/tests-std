@@ -35,8 +35,7 @@ pub(crate) fn pin(file: &c::InputFile, actual: &hbs_files::InputFile) -> Result<
     let expected = digest(file)?;
     if Path::new(&file.path) != actual.path {
         return Err(CliError::ExpectedChain {
-            // `ExpectedChain` keeps one text: the console's language.
-            detail: crate::console_format!(
+            detail: hbs_schema::human_text!(
                 "expected {}, read {}",
                 "기대 {}, 읽은 {}",
                 file.path,

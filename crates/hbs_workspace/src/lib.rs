@@ -62,6 +62,7 @@ mod ids;
 mod index;
 mod navigator;
 mod project;
+mod project_check;
 mod registry;
 mod run_inputs;
 mod scan;
@@ -177,6 +178,11 @@ pub use project::{
     EntryIssue, EntryKind, FileIndex, FileListItem, Project, ProjectEntry, ProjectError,
     ProjectEvent, ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, Tags,
     TestEntry, TestKey,
+};
+pub use project_check::{
+    CheckedFile, CheckedText, FileCheck, PROJECT_CHECK_FILES_MAX, ProjectCheck, ProjectCheckEvent,
+    ProjectCheckKey, ProjectCheckPhase, ProjectCheckRefusal, ProjectCheckReport,
+    ProjectCheckSnapshot,
 };
 pub use registry::{
     FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,

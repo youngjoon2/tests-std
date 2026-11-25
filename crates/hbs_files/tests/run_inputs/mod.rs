@@ -94,7 +94,7 @@ fn input_collection_keeps_request_closure_and_chain_order_and_all_repetitions() 
         tests: &[],
         dut: &[],
         sim: None,
-        procedure: None,
+        procedure: &[],
         listed: &[],
         registry: &registry,
     });

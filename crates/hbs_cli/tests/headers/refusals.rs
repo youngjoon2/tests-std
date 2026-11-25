@@ -5,7 +5,8 @@
 //! launched. A refusal is a run: the record holds the header, the `refused` line of the stage
 //! `preflight` with no diagnostic and one item per refusal (its kind's spelling, its subject,
 //! and the place of its line when it names one), and the tail; the exit code is 2 (OD-8); the
-//! error stream has one line per refusal, `hbs: [사전 점검] <종류의 철자>: <subject>`.
+//! error stream has one line per refusal, `hbs: [사전 점검] <종류>: <subject>`, the kind its word
+//! of ux 3 and its spelling when ux 3 has a word for it (FX-CLI5), else its spelling.
 //!
 //! The slips these catch: a refused plan run anyway, a refusal recorded as a diagnostic (with a
 //! layer or a severity), a place made up for a refusal about the profile's image, a place of
@@ -199,7 +200,7 @@ fn a_member_the_twin_cannot_simulate_refuses_the_run_at_its_line() {
     // The place is the record's; the line names the kind and the member (20.9).
     assert_eq!(
         err.last().map(String::as_str),
-        Some("hbs: [사전 점검] cannot-simulate: probe.step"),
+        Some("hbs: [사전 점검] 시뮬레이션할 수 없음 · cannot-simulate: probe.step"),
         "{err:?}"
     );
     case.remove();

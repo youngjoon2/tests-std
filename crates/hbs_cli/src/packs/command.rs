@@ -1,4 +1,5 @@
 //! Immutable pack bytes and interpreter selection for one prepared bench run.
+pub(crate) mod host;
 pub(crate) mod values;
 use crate::loader::PackFiles;
 use hbs_bench::{CommandEntry, RunSpec};

@@ -236,15 +236,33 @@ impl Writer<'_> {
         }
         out.string("registry", header.registry.as_str());
         out.string("input_digest", header.input_digest.as_str());
+        // `path_kinds` is empty or holds one entry per input (`Header::path_kinds`): another
+        // length would put a kind on the wrong input, so it is not written.
+        if !header.path_kinds.is_empty() && header.path_kinds.len() != header.inputs.len() {
+            return Err(WireError::Unencodable {
+                detail: format!(
+                    "the header says the path kind of {} inputs and has {} inputs",
+                    header.path_kinds.len(),
+                    header.inputs.len()
+                ),
+            });
+        }
         out.array("inputs", |items| {
-            header.inputs.iter().try_for_each(|input| {
-                items.object(|out| {
-                    out.string("kind", input.kind.as_str());
-                    out.string("path", &input.path);
-                    out.string("in", input.input.as_str());
-                    Ok(())
+            header
+                .inputs
+                .iter()
+                .enumerate()
+                .try_for_each(|(index, input)| {
+                    items.object(|out| {
+                        out.string("kind", input.kind.as_str());
+                        out.string("path", &input.path);
+                        out.string("in", input.input.as_str());
+                        if let Some(kind) = header.path_kind(index) {
+                            out.string("path_kind", kind.as_str());
+                        }
+                        Ok(())
+                    })
                 })
-            })
         })?;
         out.array("roles", |items| {
             header.roles.iter().try_for_each(|role| {

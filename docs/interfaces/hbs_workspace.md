@@ -1360,6 +1360,44 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 4. **이름 무늬가 없는 TOML 파일**(B-3 (b), 결정 21절의 8, 지시의 4). `settings.toml`처럼 `hbs_files.md` 24절의 이름이 아닌 `.toml` 파일은 `FileKind::Other`다. 분석은 3의 `Other`가 하는 일만 한다: 확장자 `.toml`에서 TOML임을 읽지 않는다(AGENTS 2.1: 이름에서 뜻을 추론하지 않는다. 종류는 `kind_of` 하나다, 27.16의 1). 그래서 그 파일은 색 없이 그려지고 개요가 없으며, 원문 뷰는 세 층이 돌지 않았음을 그 이유(`NotThisKind`)와 함께 보인다(보이는 글은 원문 뷰의 것이다). 그 파일에 색을 입히려면 N 차선이 `FileKind`에 갈래를 더해야 한다(27.38의 묻는 것 1). `kind_of`는 바꾸지 않았다. 설정 파일을 읽는 것은 분석이 아니라 `Settings`다(27.7).
 5. 분석은 문서의 바이트를 바꾸지 않고, 프로세스를 띄우지 않고, 파일을 쓰지 않는다.
 
+### 27.32.1 프로젝트 검사 (꾸러미 FX-PRJ, 판정 96 물결 3, FR-UXA-45, FR-GAP-19)
+
+ADR 0032 Q가 「4단계를 다시 정할 때 본다」고 미룬 프로젝트 범위 분석을 주도 세션의 판단(FX-PRJ 지시의 판단 1~5)이 닫았다. 결정 기록(ADR)은 문서 꾸러미가 쓴다. 문제 패널이 그것을 보인다(`hbs_view_problems.md` 1.1), 조립의 팔레트 명령은 `hbstudio.md` 49.31.2다.
+
+```rust
+pub const PROJECT_CHECK_FILES_MAX: usize = 500;                      // [출발점]
+pub struct ProjectCheckKey { pub inputs: u64, pub registry: Option<Generation>, pub context: u64 }   // + Copy, Hash
+pub enum CheckedText { Editor { document: DocumentId, revision: Revision }, Disk }                     // + Copy
+pub enum FileCheck { Checked { text: Arc<TextDocument>, findings: Arc<[Finding]>, layers: Box<[LayerState; 3]>,
+    profile: Option<Arc<Path>> }, NotRead(OpenError) }
+pub struct CheckedFile { pub path: Arc<Path>, pub source: CheckedText, pub check: FileCheck }
+pub struct ProjectCheckReport { pub folder: Arc<Path>, pub key: ProjectCheckKey, pub dut: Option<Arc<Path>>,
+    pub files: Arc<[CheckedFile]>, pub limit: usize, pub left: usize, pub scan: ScanState }
+#[non_exhaustive] pub enum ProjectCheckRefusal { NoFolder, Scanning, FolderUnreadable(IoFailure) }
+pub enum ProjectCheckPhase { Idle, Running, Refused(ProjectCheckRefusal) }
+pub struct ProjectCheckSnapshot { pub phase: ProjectCheckPhase, pub report: Option<Arc<ProjectCheckReport>>,
+    pub freshness: Option<Freshness> }
+pub enum ProjectCheckEvent { Changed(Arc<ProjectCheckSnapshot>) }
+pub struct ProjectCheck { /* 비공개 */ }                            // impl EventEmitter<ProjectCheckEvent>
+impl ProjectCheck {
+    pub fn new(documents: Entity<Documents>, project: Entity<Project>, registries: Entity<Registries>,
+        context: Entity<WorkspaceContext>, cx: &mut Context<Self>) -> Self;            // 상한 PROJECT_CHECK_FILES_MAX
+    pub fn with_limit(/* new와 같은 넷 */, limit: usize, cx: &mut Context<Self>) -> Self;   // 시험이 작은 상한을 준다
+    pub fn snapshot(&self) -> Arc<ProjectCheckSnapshot>;
+    pub fn now(&self, cx: &App) -> ProjectCheckKey;
+    pub fn check(&mut self, cx: &mut Context<Self>) -> Result<(), ProjectCheckRefusal>;
+}
+impl Analysis { pub fn project_check(&self) -> Entity<ProjectCheck>; }   // 앱이 쓰는 하나, Analysis::new가 만든다
+```
+
+1. **요청으로 돈다.** `check`를 부를 때만 돈다: 늘 도는 배경 분석이 아니고 유휴 폴링이 없다. 열린 폴더가 없으면 `NoFolder`, 훑는 중이면 `Scanning`, 뿌리를 읽지 못했으면 `FolderUnreadable`로 거절하고 단계(`phase`)가 그 이유를 말한다. 폴더의 상태가 바뀌면 거절한 단계는 `Idle`로 돌아간다.
+2. **같은 검사.** 프로젝트 폴더(레지스트리가 찾은 프로젝트 파일의 폴더, 없으면 연 폴더) 아래에서 훑기가 보인 `FileKind::Test` 파일마다, 훑기의 차례로, 열린 문서의 분석과 같은 함수(`analysis::check_script`: 텍스트 층 `TextLayer::of_script`, 그다음 27.32의 1의 레지스트리 층과 벤치 층 `derived::script_layers`, 입력은 명령줄 A10과 같은 `hbs_plan::assemble`, 27.40.2)를 지금 문맥의 DUT 프로필과 레지스트리로 부른다. 그래서 한 파일의 발견은 같은 글의 열린 문서가 가질 발견이고, 같은 파일과 같은 프로필의 `hbs check` 진단이다. 열린 문서는 편집기의 글(`CheckedText::Editor`, 그 판), 열지 않은 파일은 문서를 여는 규칙(3.1, 27.18: `DOCUMENT_MAX_BYTES`, UTF-8, 줄 길이)으로 읽은 저장된 바이트(`Disk`)다. 문서로 열 수 없는 파일은 `NotRead(OpenError)`이고 검사하지 않는다. 문서 옆의 파일(import의 닫힘, 프로필의 사슬, 절차 파일)은 분석처럼 저장된 바이트이고, 한 검사의 읽개 하나가 같은 파일을 한 번만 읽는다.
+3. **범위와 시점.** 보고는 폴더, 문맥의 프로필, 검사한 때의 입력 세대(`key`: `Project::inputs`, 결합한 레지스트리의 세대, 문맥 세대)를 싣는다. 그 뒤 `now()`가 `key`와 다르거나(저장, 다시 훑기, 레지스트리의 새 세대, 프로필·벤치·대상의 바뀜), 검사한 파일의 열린 문서가 바뀌었거나(`Changed`), 저장 안 된 편집으로 검사한 문서가 닫혔으면 `freshness`가 `Stale`(`낡음`)이다. 보고를 지우지 않고 다시 돌리지 않는다. 다른 폴더를 열거나 폴더를 닫으면 도는 검사를 끝내고 보고를 버린다(그 폴더의 것이 아니다). 열린 문서의 분석(27.31)은 이 서비스와 따로 그대로 돈다.
+4. **상한.** 파일 수는 `PROJECT_CHECK_FILES_MAX`(코드 상수)까지 검사하고, 넘는 파일의 수가 `left`, 상한이 `limit`이다. 파일 하나의 크기는 문서를 여는 한도 `DOCUMENT_MAX_BYTES`이고 넘는 파일은 `NotRead(TooLarge { bytes, limit })`다. 훑기가 잘렸으면(`ScanState::Truncated`) `scan`이 그것을 말한다. 조용히 자르지 않는다.
+5. **배경과 끝내기.** 검사는 배경 실행기에서 돈다(전경은 문서의 스냅샷 `Arc`만 모은다). 다시 부르면 도는 검사의 멈춤 깃발을 세워 다음 파일 앞에서 끝내고, 그 결과는 놓지 않는다. 새 보고가 오기 전까지 앞 보고가 남는다(단계 `Running`).
+6. **바뀐 것.** `Job::run`의 `.hbt` 갈래를 `script_beyond`로 떼어 분석과 이 검사가 함께 부른다(동작은 그대로다). `usable`은 크레이트 안에 열었다.
+7. **시험.** `tests/project_check/`: `fixtures/s8/multi_profile` 사본의 모든 `.hbt`(nova_a로, 열린 `listed.hbt`는 편집기의 글과 그 분석의 발견 그대로, 나머지는 디스크의 바이트로, `crates/hbs_cli/tests/fx_gen`이 적은 `hbs check` 종료 코드와 `selftest_listed`의 1·11행), 프로필 바꿈·프로필 파일 저장·열린 파일 편집·팩을 바꾼 레지스트리 다시 짓기 뒤의 `낡음`과 남은 보고, 상한 3의 `left`, 문서로 열 수 없는 파일 둘(`TooLarge`, `InvalidUtf8`), 연이은 두 요청의 보고 하나, 다른 폴더의 보고 버림, 거절 둘.
+
 ### 27.33 완성 (`Analysis::complete`)
 
 [계획 4.3의 23, OD-3, B-5]

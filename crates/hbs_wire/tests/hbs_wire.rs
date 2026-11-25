@@ -18,7 +18,8 @@
 //! person's stop and the tests it left unrun (FX-STOP), the tests any other end left unrun, and the
 //! `let` of a code command's output and of a copied name (FX-ENG4). And the line of version 3 that
 //! says the run's end without a line of its own, with the hand record of a "make safe" (FX-END);
-//! the judging lines an end cut and the line of a later end, with their hand records (FX-ENG5).
+//! the member of version 3 that says what an input's path is (FX-CLI5); the judging lines an end
+//! cut and the line of a later end, with their hand records (FX-ENG5).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -36,6 +37,7 @@ mod knowledge;
 mod line_values;
 mod lines;
 mod masks;
+mod path_kinds;
 mod pin;
 mod reading;
 mod received_events;

@@ -166,6 +166,7 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
         registry: parts.registry,
         input_digest: parts.input_digest,
         inputs,
+        path_kinds: Vec::new(),
         roles: parts
             .roles
             .iter()

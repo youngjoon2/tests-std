@@ -37,7 +37,10 @@ pub struct Header { pub record: u32, pub protocol: u32, pub tool: Tool, pub run:
     pub target: Source, pub clock: ClockName, pub checked: Vec<String>, pub dut: DutRef, pub sim_model: Option<Digest>,
     pub registry: Digest, pub input_digest: Digest, pub inputs: Vec<InputRef>, pub roles: Vec<RoleRef>, pub flags: Vec<String>,
     pub packs: Vec<PackItem>, pub units: Vec<PackUnit>,                                         // 29c: packs, units
-    pub selection: RunSelection, pub images: Vec<ImageRef> }                                   // 29c(S2-C3): selection, images
+    pub selection: RunSelection, pub images: Vec<ImageRef>,                                    // 29c(S2-C3): selection, images
+    pub path_kinds: Vec<Option<PathKind>> }                                                    // FX-CLI5(기록 판 3)
+impl Header { pub fn path_kind(&self, index: usize) -> Option<PathKind>; }                      // FX-CLI5. 진짜
+pub enum PathKind { FromRoot, AsReceived }                                                     // FX-CLI5. + Copy. as_str/parse: from_root, as_received
 pub struct RunSelection { pub tests: Vec<String>, pub tags: Vec<Name> }                        // 29c(S2-C3). + Default
 impl RunSelection { pub fn is_empty(&self) -> bool; }                                          // 진짜
 pub struct ImageRef { pub name: Name, pub input: Digest }                                      // 29c(S2-C3)
@@ -296,7 +299,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 ### 4.4 가릴 머리 필드
 
-기록을 기준과 견줄 때 가리는 곳은 머리의 넷뿐이다(TS-15): `tool.version`, `run`, `started_utc`, `inputs[].path`. 계약 29c가 더한 머리 멤버(`packs`, `units`, `selection`, `images`)에는 경로가 없으므로 2단계에도 넷 그대로다(`hbs_wire.md` 14.1절). 기준 기록은 그 자리에 글 `*`을 가진다. 목록과 그것을 적용하는 함수는 `hbs_wire::record`의 `MASKED_HEADER_FIELDS`와 `mask_header`다. 그 밖의 무엇도 견줌에서 봐주지 않는다.
+기록을 기준과 견줄 때 가리는 곳은 머리의 넷뿐이다(TS-15): `tool.version`, `run`, `started_utc`, `inputs[].path`. 계약 29c가 더한 머리 멤버(`packs`, `units`, `selection`, `images`)에는 경로가 없으므로 2단계에도 넷 그대로다(`hbs_wire.md` 14.1절). 기록 판 3의 `inputs[].path_kind`(FX-CLI5)는 경로와 함께 가린다: 둘 다 실행이 받은 폴더와 시작한 자리가 그 파일을 어떻게 적느냐다(아래 「기록 판 3: 입력 경로의 종류」). 기준 기록은 그 자리에 글 `*`을 가진다. 목록과 그것을 적용하는 함수는 `hbs_wire::record`의 `MASKED_HEADER_FIELDS`와 `mask_header`다. 그 밖의 무엇도 견줌에서 봐주지 않는다.
 
 ### 4.5 값의 철자와 기록 쪽 값 (계약 29c, OD-6)
 
@@ -1277,9 +1280,34 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 
 **판 1·2와 기준 기록.** 저장소의 기준 기록(판 1)과 판 2의 손 기록은 바이트를 바꾸지 않았고 지금처럼 접힌다(`tests/fold`의 판 1·2 사례, 판 1 기준 기록의 모든 시험). 판 1 기준 기록에 견주는 `hbs_cli` 시험은 머리의 `record` 한 멤버만 판 3으로 바꿔 견준다(`fixtures/s7/stop/record-version.cases`, 손으로 고침). 새 판의 손 기준은 `fixtures/s8/procedure_layers/layers.run.jsonl`이다: 잎과 부모가 각자 `procedures`를 쓰고 부모의 절차 파일이 공통 파일을 import한 사슬로 도는 실행의 기록(머리의 가릴 필드는 `*`, 다이제스트는 제품 코드 밖에서 해시).
 
-**뿌리에서 쓴 경로의 표시(FX-MRG2 요청 1의 쓰는 쪽)는 이 판에 넣지 않았다.** 머리 입력의 멤버를 더하는 일은 `hbs_wire`(줄의 읽기와 쓰기)와 `InputRef`를 짓는 다른 크레이트의 시험을 함께 바꿔야 해서 이 꾸러미의 범위 밖이다(FX-GEN2 보고의 요청).
+**뿌리에서 쓴 경로의 표시(FX-MRG2 요청 1의 쓰는 쪽)는 FX-GEN2가 이 판에 넣지 않았다.** FX-CLI5가 판 3의 선택 멤버로 더했다(아래 하위 절).
 
 **시험.** `tests/fold/mod.rs`의 `the_record_version_is_3_and_versions_1_and_2_are_still_read`, `only_a_header_of_version_3_names_more_than_one_procedure_file`, `a_header_of_another_record_version_is_refused`. `hbs_cli`의 `tests/fx_gen/fx_gen2.rs`의 `procedures`, `the_reference_record_of_version_3`.
+
+#### 기록 판 3: 입력 경로의 종류 (FX-CLI5, FR 판정 96의 FX-GEN2 요청 1, FX-MRG2 요청 1)
+
+판 3의 머리에 선택 멤버 하나를 더하는 작은 계약 변경이다. `RECORD_VERSION`은 3 그대로다(판 3은 아직 내보낸 적이 없는 판이다).
+
+**고친 틈.** 머리의 입력 경로는 프로젝트 뿌리 안이면 뿌리에서 쓴 상대 경로이고 밖이면 받은 글 그대로다(`hbs_cli.md` 7.5절, FX-STOP). 글만으로는 어느 쪽인지 알 수 없다: 뿌리 밖에서 `other/x.hbt`로 받은 글은 뿌리에서 쓴 경로와 꼴이 같다. 그래서 읽는 쪽(결과 화면)이 기록과 문서를 대어 보지 못하는 경우가 남았다(FX-MRG2 보고의 남은 것 1·2).
+
+**멤버.** 머리 `inputs`의 항목마다 선택 멤버 `path_kind`가 그 `path`가 무엇인지 말한다. 바이트의 자리는 `hbs_wire.md` 8절의 머리 행이다.
+
+| 철자 | 뜻 |
+|---|---|
+| `from_root` | 실행의 프로젝트 뿌리에서 쓴 경로. 보통 이름을 `/`로 잇는다 |
+| `as_received` | 실행이 받은 글 그대로. 그 파일이 뿌리 밖이거나 실행에 프로젝트가 없다 |
+
+멤버가 없는 항목은 지금처럼 받은 글 그대로의 뜻이다(판 1·2의 모든 경로). 쓰는 쪽(`hbs_cli`의 `hbs run`, 엔진 모드의 실행, 수동 기록)은 모든 입력에 싣는다: 실행의 경로는 `run_inputs::header_path`가 정한 대로(`hbs_cli.md` 7.5절), 수동 기록의 경로는 모두 `as_received`다.
+
+**타입.** `Header::path_kinds: Vec<Option<PathKind>>`는 `inputs`와 같은 자리의 멤버다. `None`은 그 항목에 멤버가 없음이다. 어느 항목에도 멤버가 없으면 빈 목록이다(판 1·2의 머리, 그리고 멤버 없이 지은 머리). 그 밖에는 항목마다 하나다. 읽는 쪽은 `Header::path_kind(index)`로 읽는다(목록 밖은 `None`). 이 꼴은 `InputRef`에 필드를 더하지 않으려고 고른 것이다: `InputRef`를 구조체 식으로 짓는 범위 밖 크레이트의 시험(`hbs_runs/tests`)이 깨진다. `hbs_wire`는 길이가 `inputs`와 다른 비지 않은 목록을 쓰지 않는다(`Unencodable`).
+
+**접기.** 판 3에서 받는다. 판 1·2의 머리에 멤버가 하나라도 있으면 그 머리는 그 판에 자리가 없다: `Misplaced { n: 0 }`. 그 밖의 접기는 그대로다. 결과(`RunResult`)는 경로를 지니지 않는다: 읽는 쪽은 머리를 본다(화면은 FX-UI3).
+
+**견줌.** 기준 기록을 견줄 때 `inputs[].path_kind`는 `inputs[].path`와 함께 `*`으로 가린다(`hbs_wire::record::MASKED_HEADER_FIELDS`, 위 「견줌」). 판 1 기준 기록에 견주는 `hbs_cli` 시험은 `record` 멤버를 바꾸고(`fixtures/s7/stop/record-version.cases`) 입력마다 가린 멤버를 더해(`fixtures/s7/paths/path-kind.cases`, 손으로 씀) 견준다. 판 3 기준 `fixtures/s8/procedure_layers/layers.run.jsonl`의 입력마다 가린 멤버를 더했다.
+
+**손 기준.** `fixtures/s7/paths/paths.run.jsonl`: 뿌리 안의 테스트·프로필·모델(`from_root`)과 제품 자리의 타입 파일(`as_received`, 문서용 경로 `C:\EXAMPLE\…`)이 섞인 판 3 기록(머리와 꼬리).
+
+**시험.** `tests/fold/mod.rs`의 `only_a_header_of_version_3_says_what_its_paths_are`. `hbs_wire`의 `tests/path_kinds/`(손 기준의 왕복과 접기, 멤버 없는 항목, 표 밖의 철자와 길이가 다른 목록, 가림). `hbs_cli`의 `run_inputs::tests::a_header_path_is_from_the_project_root_or_as_received`, `tests/headers`의 `every_input_says_whether_its_path_is_from_the_root_or_as_received`(실제 실행의 머리: 예제 프로젝트, 데모 프로젝트, 프로젝트 없는 1단계 실행).
 
 ### 끝 자체를 적는 줄 (FX-END, FR 판정 96의 FX-ENG4 요청 1)
 

@@ -31,6 +31,7 @@ use crate::error::CliError;
 use crate::intake::Taken;
 use crate::limits::{CALL_DEADLINE_MS, HostLimits};
 use crate::link::{Answer, Ended, Exchange, Link, Next};
+use crate::packs::command::host::{Bound, Host as Commands, PROCESS_LIMIT, Woke};
 use crate::reply::{self, Advance, Closing, Opened};
 use crate::text::{self, RECORD_FILE, say};
 use crate::why::Why;
@@ -735,8 +736,11 @@ pub(crate) fn run(
             groups: device.groups.clone(),
         })
         .collect();
-    let mut commands =
-        crate::sim_commands::Host::new(launch.commands, crate::sim_commands::PROCESS_LIMIT);
+    let mut commands = Commands::new(
+        launch.commands,
+        Bound::RealTime(PROCESS_LIMIT),
+        launch.target.clock(),
+    );
     let driven = Drive {
         host: &mut *host,
         link: &mut link,
@@ -923,7 +927,7 @@ struct Drive<'s, 'a, 'b> {
     unconfirmed: Vec<Name>,
     interrupted: Option<Effect>,
     /// The code command processes the engine launches (FR judgment D-8).
-    commands: &'s mut crate::sim_commands::Host,
+    commands: &'s mut Commands,
     /// The inputs that end an invocation whose command effect could not be carried out, for
     /// the engine at the next point it takes one.
     command_inputs: VecDeque<Input>,
@@ -981,16 +985,32 @@ impl Drive<'_, '_, '_> {
         }
     }
 
+    /// What the code command host gave (FR judgment D-8): its lines on the error stream, each
+    /// as the session says the rest of its console (a line it cannot write is not reported), and
+    /// its input to the engine.
+    fn woken(&mut self, woke: Woke) -> Result<Vec<Effect>, Stop> {
+        for line in &woke.said {
+            say(self.host.err, line);
+        }
+        match woke.input {
+            Some(input) => self
+                .engine
+                .handle(input)
+                .map_err(|e| self.stop(Failure::engine(e))),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// The next exchange the engine gives. Between exchanges the engine may wait for no device:
     /// a debugger suspended the run, or a code command's process runs (FR judgment D-8). The
     /// virtual clock then stays at the last observed instant while the pipes are served: the
     /// control pipe, the simulator's stream messages and its end, and the process, which the
-    /// real-time limit of its invocation bounds (`sim_commands::PROCESS_LIMIT`).
+    /// real-time limit of its invocation bounds (`packs::command::host::PROCESS_LIMIT`).
     fn next_effect(&mut self, mut effects: Vec<Effect>) -> Result<Effect, Stop> {
         enum Idle {
             Control(crate::run_bridge::Signal),
             Device(Result<Message, Why>),
-            Command(Box<crate::sim_commands::Wake>),
+            Command(Box<crate::packs::command::host::Wake>),
             Expired,
         }
         let mut ended = None;
@@ -1051,26 +1071,17 @@ impl Drive<'_, '_, '_> {
             };
             effects = match event {
                 Idle::Command(wake) => {
-                    match self.commands.wake(
-                        *wake,
-                        self.now,
-                        self.registry,
-                        self.roles,
-                        self.clock,
-                        self.host.err,
-                    ) {
-                        Some(input) => self
-                            .engine
-                            .handle(input)
-                            .map_err(|e| self.stop(Failure::engine(e)))?,
-                        None => Vec::new(),
-                    }
+                    let roles = self.roles;
+                    let woke = self.commands.wake(*wake, self.now, self.registry, |role| {
+                        roles
+                            .iter()
+                            .find(|planned| planned.role == *role)
+                            .map(|planned| &planned.type_id)
+                    });
+                    self.woken(woke)?
                 }
-                Idle::Expired => match self.commands.expire(self.now, self.host.err) {
-                    Some(input) => self
-                        .engine
-                        .handle(input)
-                        .map_err(|e| self.stop(Failure::engine(e)))?,
+                Idle::Expired => match self.commands.expire(self.now) {
+                    Some(woke) => self.woken(woke)?,
                     None => Vec::new(),
                 },
                 Idle::Control(signal) => signal
@@ -2333,8 +2344,13 @@ mod budget {
                 .add(format!("u{index}"), StreamRef(number), None);
         }
         let now = Nanos(7);
-        let mut commands =
-            crate::sim_commands::Host::new(Vec::new(), crate::sim_commands::PROCESS_LIMIT);
+        let mut commands = crate::packs::command::host::Host::new(
+            Vec::new(),
+            crate::packs::command::host::Bound::RealTime(
+                crate::packs::command::host::PROCESS_LIMIT,
+            ),
+            ClockName::Virtual,
+        );
         let input = Drive {
             host: &mut host,
             link: &mut link,

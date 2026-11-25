@@ -143,6 +143,7 @@ pub(crate) fn header_line(line: &str) -> Result<String, WireError> {
         }) = member(&node, "inputs")
         {
             targets.extend(inputs.iter().filter_map(|input| member(input, "path")));
+            targets.extend(inputs.iter().filter_map(|input| member(input, "path_kind")));
         }
     }
     splice(line, &targets)

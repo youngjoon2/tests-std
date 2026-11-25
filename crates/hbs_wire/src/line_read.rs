@@ -6,12 +6,12 @@ use hbs_record::{
     FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
     InputKind, InputRef, IterInfo, Leave, LetEvent, LetSource, LimitRefusal, LimitRule,
     LineLimitNote, LineOutcome, LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem,
-    PackPlace, PackRef, PackUnit, PreconditionCause, PreflightRefusal, ReadCause, ReadEvent,
-    ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace,
-    RegionNote, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine,
-    SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine,
-    StreamRef, SubscribeEvent, Tool, UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote,
-    WaitEvent,
+    PackPlace, PackRef, PackUnit, PathKind, PreconditionCause, PreflightRefusal, ReadCause,
+    ReadEvent, ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic,
+    RefusedPlace, RegionNote, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection,
+    SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent,
+    StreamItemLine, StreamRef, SubscribeEvent, Tool, UnboundNote, UnfitArg, UnknownUnit,
+    VerdictEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     AddressRange, ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin,
@@ -285,13 +285,27 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
     };
     let registry = digest(fields, "registry")?;
     let input_digest = digest(fields, "input_digest")?;
+    let mut path_kinds = Vec::new();
     let inputs = fields.objects("inputs", |fields| {
-        Ok(InputRef {
+        let input = InputRef {
             kind: fields.parsed("kind", InputKind::parse)?,
             path: fields.string("path")?,
             input: digest(fields, "in")?,
-        })
+        };
+        path_kinds.push(
+            fields
+                .opt_string("path_kind")?
+                .map(|text| {
+                    PathKind::parse(&text).ok_or(WireError::WrongType { field: "path_kind" })
+                })
+                .transpose()?,
+        );
+        Ok(input)
     })?;
+    // A header no input of which says what its path is holds no entry (`Header::path_kinds`).
+    if path_kinds.iter().all(Option::is_none) {
+        path_kinds.clear();
+    }
     let roles = fields.objects("roles", |fields| {
         let role = name(fields, "role")?;
         let type_id = fields.parsed("type", TypeId::parse)?;
@@ -363,6 +377,7 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         registry,
         input_digest,
         inputs,
+        path_kinds,
         roles,
         flags,
         packs,

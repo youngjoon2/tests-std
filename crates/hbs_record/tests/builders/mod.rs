@@ -111,6 +111,7 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
             registry: digest('b'),
             input_digest: digest('c'),
             inputs: vec![test()],
+            path_kinds: Vec::new(),
             roles: vec![main()],
             flags: vec!["flag".to_owned()],
             packs: Vec::new(),

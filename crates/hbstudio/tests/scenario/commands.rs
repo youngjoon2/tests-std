@@ -73,6 +73,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 7
         // The breakpoint list's four of FX-BRK (`src/commands_brk.rs`, not exported either).
         + 4
+        // The project check of FX-PRJ (`src/commands_prj.rs`, not exported either).
+        + 1
         + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");
