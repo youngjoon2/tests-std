@@ -7,6 +7,7 @@ use hbs_schema::{Source, Verdict};
 use hbs_text::{ByteRange, Patch, TextDocument};
 use hbs_view_results::{LinkState, ResultsEvent, ResultsView};
 use hbs_workspace::EditMerge;
+mod fx_ui2;
 mod navigation;
 mod painted_failures;
 use navigation::Probe;
@@ -236,12 +237,23 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
     }));
     let pass = fixtures::pass_results();
     assert!(pass.result().files.iter().all(|file| file.setup.is_none()));
-    let first = 1 + pass
-        .header()
-        .roles
-        .iter()
-        .map(|r| 1 + r.verification.len())
-        .sum::<usize>();
+    // The record line, the run's context (DUT, each test file, selection, flags, each pack;
+    // FR-UXB-9), then each role with its verification lines.
+    let header = pass.header();
+    let context = 3
+        + header
+            .inputs
+            .iter()
+            .filter(|i| i.kind == hbs_record::InputKind::Test)
+            .count()
+        + header.packs.len();
+    let first = 1
+        + context
+        + header
+            .roles
+            .iter()
+            .map(|r| 1 + r.verification.len())
+            .sum::<usize>();
     let enter = |v: &mut VisualTestContext| {
         v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
         v.simulate_keystrokes("home");

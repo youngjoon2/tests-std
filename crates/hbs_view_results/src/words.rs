@@ -330,3 +330,340 @@ pub(crate) fn stage(
     }
     .into()
 }
+
+fn quantity(lang: hbs_ui::UiLanguage, q: &hbs_record::LineQuantity) -> String {
+    match q {
+        hbs_record::LineQuantity::Known(q) => {
+            value(lang, &LineValue::Known(Value::Quantity(q.clone())))
+        }
+        hbs_record::LineQuantity::UnknownUnit(u) => value(lang, &LineValue::UnknownUnit(u.clone())),
+    }
+}
+/// The pack state the record header wrote, in the words of ux 3 (FR-UXB-9). A state this
+/// version does not know keeps its spelling.
+pub(crate) fn pack_state(lang: hbs_ui::UiLanguage, state: &str) -> (String, Icon) {
+    let (word, icon) = match state {
+        "product" => (
+            lang.label("Product location (verified)", "제품 자리(확인됨)"),
+            Icon::Info,
+        ),
+        "enabled" => (lang.label("Explicitly permitted", "명시 허용"), Icon::Info),
+        "product_unverified" => (
+            lang.label("Product location (unverified)", "제품 자리(미검증)"),
+            Icon::Warning,
+        ),
+        "not_enabled" => (lang.label("Not permitted", "허용 안 됨"), Icon::Warning),
+        "changed" => (
+            lang.label("Changed since approval", "허용 뒤 바뀜"),
+            Icon::Warning,
+        ),
+        "development" => (lang.label("In development", "개발 중"), Icon::Warning),
+        other => {
+            return (
+                hbs_ui::ui_format!(
+                    lang,
+                    "Value unknown to this version {other}",
+                    "이 버전이 모르는 값 {other}"
+                ),
+                Icon::Warning,
+            );
+        }
+    };
+    (word.to_owned(), icon)
+}
+fn flag(lang: hbs_ui::UiLanguage, flag: &str) -> String {
+    match flag {
+        "debug" => lang.label("Debug run", "디버그 실행").into(),
+        "manual_intervention" => hbs_schema::language::StatusWord::ManualIntervention
+            .label_with(lang.labels())
+            .into(),
+        "development_pack" => lang.label("Pack in development", "개발 중인 팩").into(),
+        other => hbs_ui::ui_format!(
+            lang,
+            "Value unknown to this version {other}",
+            "이 버전이 모르는 값 {other}"
+        ),
+    }
+}
+fn selection(lang: hbs_ui::UiLanguage, s: &hbs_record::RunSelection) -> String {
+    if s.is_empty() {
+        return lang
+            .label("Selection · Every test", "선택 · 모든 테스트")
+            .into();
+    }
+    let mut parts = Vec::new();
+    if !s.tests.is_empty() {
+        parts.push(hbs_ui::ui_format!(
+            lang,
+            "Test {}",
+            "테스트 {}",
+            s.tests.join(", ")
+        ));
+    }
+    if !s.tags.is_empty() {
+        parts.push(hbs_ui::ui_format!(
+            lang,
+            "Tag {}",
+            "태그 {}",
+            s.tags
+                .iter()
+                .map(|t| t.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    hbs_ui::ui_format!(lang, "Selection · {}", "선택 · {}", parts.join(" · "))
+}
+fn flags(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> String {
+    if h.flags.is_empty() {
+        lang.label("Flags · None", "플래그 · 없음").into()
+    } else {
+        hbs_ui::ui_format!(
+            lang,
+            "Flags · {}",
+            "플래그 · {}",
+            h.flags
+                .iter()
+                .map(|f| flag(lang, f))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}
+fn profile_path(h: &hbs_record::Header) -> Option<&str> {
+    h.inputs
+        .iter()
+        .find(|i| i.kind == hbs_record::InputKind::Dut && i.input == h.dut.input)
+        .map(|i| i.path.as_str())
+}
+/// The run's context from its record header, one line each (FR-UXB-9): the DUT profile, the
+/// test files, the selection, the flags, and every pack with the state it was used in.
+pub(crate) fn run_context(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> Vec<(String, Icon)> {
+    let mut lines = vec![(
+        match profile_path(h) {
+            Some(path) => hbs_ui::ui_format!(
+                lang,
+                "DUT profile · {} · {path}",
+                "DUT 프로필 · {} · {path}",
+                h.dut.name.as_str()
+            ),
+            None => hbs_ui::ui_format!(
+                lang,
+                "DUT profile · {}",
+                "DUT 프로필 · {}",
+                h.dut.name.as_str()
+            ),
+        },
+        Icon::Info,
+    )];
+    for input in h
+        .inputs
+        .iter()
+        .filter(|i| i.kind == hbs_record::InputKind::Test)
+    {
+        lines.push((
+            hbs_ui::ui_format!(lang, "Test file · {}", "테스트 파일 · {}", input.path),
+            Icon::File,
+        ));
+    }
+    lines.push((selection(lang, &h.selection), Icon::Info));
+    lines.push((
+        flags(lang, h),
+        if h.flags.is_empty() {
+            Icon::Info
+        } else {
+            Icon::Warning
+        },
+    ));
+    for item in &h.packs {
+        lines.push(match item {
+            hbs_record::PackItem::Pack(p) => {
+                let (word, icon) = pack_state(lang, &p.state);
+                (
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Pack · {} {} · {word}",
+                        "팩 · {} {} · {word}",
+                        p.id.as_str(),
+                        p.version
+                    ),
+                    icon,
+                )
+            }
+            hbs_record::PackItem::NotRead { place } => (
+                hbs_ui::ui_format!(
+                    lang,
+                    "Pack place · {} · Not read",
+                    "팩 자리 · {} · 읽지 않음",
+                    place.as_str()
+                ),
+                Icon::Info,
+            ),
+        });
+    }
+    lines
+}
+/// The history row's short form of the same context: DUT, test file names, selection, the
+/// flags when there are any and each pack that was not permitted as it was used.
+pub(crate) fn run_summary(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> String {
+    let mut parts = vec![format!("DUT {}", h.dut.name.as_str())];
+    for input in h
+        .inputs
+        .iter()
+        .filter(|i| i.kind == hbs_record::InputKind::Test)
+    {
+        let name = std::path::Path::new(&input.path)
+            .file_name()
+            .map_or_else(|| input.path.clone(), |n| n.to_string_lossy().into_owned());
+        parts.push(name);
+    }
+    parts.push(selection(lang, &h.selection));
+    if !h.flags.is_empty() {
+        parts.push(flags(lang, h));
+    }
+    for item in &h.packs {
+        if let hbs_record::PackItem::Pack(p) = item {
+            let (word, icon) = pack_state(lang, &p.state);
+            if icon == Icon::Warning {
+                parts.push(hbs_ui::ui_format!(
+                    lang,
+                    "Pack {} · {word}",
+                    "팩 {} · {word}",
+                    p.id.as_str()
+                ));
+            }
+        }
+    }
+    parts.join(" · ")
+}
+fn limit_rule(lang: hbs_ui::UiLanguage, r: &hbs_record::LimitRefusal) -> String {
+    use hbs_record::LimitRefusal::*;
+    match r {
+        AboveMax(n) => hbs_ui::ui_format!(
+            lang,
+            "Above maximum · {} · {} > {} · {}",
+            "최대 초과 · {} · {} > {} · {}",
+            n.limit,
+            quantity(lang, &n.got),
+            quantity(lang, &n.bound),
+            n.from
+        ),
+        BelowRatingMin(n) => hbs_ui::ui_format!(
+            lang,
+            "Below rated minimum · {} · {} < {} · {}",
+            "정격 하한 미만 · {} · {} < {} · {}",
+            n.limit,
+            quantity(lang, &n.got),
+            quantity(lang, &n.bound),
+            n.from
+        ),
+        Negative {
+            limit_kind,
+            got,
+            from,
+        } => hbs_ui::ui_format!(
+            lang,
+            "Negative value · {} · {} · {from}",
+            "음수 값 · {} · {} · {from}",
+            limit_kind.as_str(),
+            quantity(lang, got)
+        ),
+        Incomparable {
+            limit_kind,
+            got,
+            from,
+        } => hbs_ui::ui_format!(
+            lang,
+            "Not comparable with the limit · {} · {} · {from}",
+            "한계와 견줄 수 없음 · {} · {} · {from}",
+            limit_kind.as_str(),
+            value(lang, got)
+        ),
+    }
+}
+/// Why the guard refused a call: the rule and its values for a limit refusal, and the
+/// recorded spelling with its facts for the others (FR-GAP-7).
+pub(crate) fn refusal(lang: hbs_ui::UiLanguage, e: &hbs_record::RefusalError) -> String {
+    use hbs_record::RefusalError::*;
+    match e {
+        LimitRefused(rules) => rules
+            .iter()
+            .map(|r| limit_rule(lang, r))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        LimitUnbound(notes) => hbs_ui::ui_format!(
+            lang,
+            "No limit bound · {}",
+            "한계가 묶이지 않음 · {}",
+            notes
+                .iter()
+                .map(|n| format!("{} · {}", n.limit_kind.as_str(), n.from))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        PreconditionUnverified { reading, cause } => hbs_ui::ui_format!(
+            lang,
+            "Precondition unverified · {} · {}",
+            "사전 조건 확인 불가 · {} · {}",
+            reading.as_str(),
+            cause.as_str()
+        ),
+        EffectRefused { effect } => hbs_ui::ui_format!(
+            lang,
+            "Effect not allowed on this target · {}",
+            "이 대상에서 허용되지 않는 효과 · {}",
+            effect.as_str()
+        ),
+        GroupNotOffered { group } => hbs_ui::ui_format!(
+            lang,
+            "Group not offered by the endpoint · {}",
+            "끝점이 알리지 않은 그룹 · {}",
+            group.as_str()
+        ),
+        other => format!("{} · {other:?}", other.as_str()),
+    }
+}
+/// A node error or a refused call, with the record line, its step line and its cause.
+pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -> String {
+    match p {
+        hbs_runs::RecordedProblem::NodeError {
+            number,
+            source: s,
+            event,
+        } => {
+            let mut text = hbs_ui::ui_format!(
+                lang,
+                "Node error · Line {} · {} · {} · Record · event {number} · {}",
+                "노드 오류 · 줄 {} · {} · {} · 기록 · 사건 {number} · {}",
+                event.step.line,
+                event.phase.as_str(),
+                detail(&event.cause),
+                source(lang, *s)
+            );
+            if let Some(v) = &event.value {
+                text.push_str(&hbs_ui::ui_format!(
+                    lang,
+                    " · value {}",
+                    " · 값 {}",
+                    value(lang, v)
+                ));
+            }
+            text
+        }
+        hbs_runs::RecordedProblem::Refused {
+            number,
+            source: s,
+            action,
+            refusal: why,
+        } => hbs_ui::ui_format!(
+            lang,
+            "Guard refused · Line {} · {}.{} · {} · Record · event {number} · {}",
+            "가드 거부 · 줄 {} · {}.{} · {} · 기록 · 사건 {number} · {}",
+            action.step.line,
+            action.role.as_str(),
+            action.verb.as_str(),
+            refusal(lang, why),
+            source(lang, *s)
+        ),
+    }
+}

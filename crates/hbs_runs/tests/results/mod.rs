@@ -672,3 +672,93 @@ async fn removal_requires_the_current_history_confirmation_and_keeps_the_neighbo
     ready(&mut events).await;
     fs::remove_dir_all(root).unwrap();
 }
+
+/// The refused call of a record keeps its line number, its call and the guard's rules
+/// (FR-GAP-7): the results show the cause, not only the verdict.
+#[gpui::test]
+async fn a_refused_call_of_the_record_keeps_its_line_and_rules(cx: &mut TestAppContext) {
+    let scratch = hbs_testkit::scratch_dir("runs-problems");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    fs::write(
+        scratch.join("run.jsonl"),
+        include_bytes!("../../../../fixtures/s1/runs/foreign_setpoint.run.jsonl"),
+    )
+    .unwrap();
+    let results = open(&service, &scratch, &mut events, cx).await;
+    let refused = results
+        .problems()
+        .iter()
+        .find_map(|p| match p {
+            hbs_runs::RecordedProblem::Refused {
+                number, refusal, ..
+            } => Some((*number, refusal.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the refused call was dropped: {:?}", results.problems()));
+    assert_eq!(refused.0, 4);
+    let hbs_record::RefusalError::LimitRefused(rules) = refused.1 else {
+        panic!("{:?}", refused.1)
+    };
+    assert_eq!(
+        rules.iter().map(|r| r.rule()).collect::<Vec<_>>(),
+        [
+            hbs_record::LimitRule::AboveMax,
+            hbs_record::LimitRule::AboveMax
+        ]
+    );
+    assert_eq!(results.problems()[0].step().line, 4);
+    fs::remove_dir_all(scratch).unwrap();
+}
+
+/// A project that never ran has no record folder: its history is empty, not an error
+/// (FR-FNB-8). Each read record keeps its header for the history row (FR-UXB-9).
+#[gpui::test]
+async fn a_missing_record_folder_is_an_empty_history_and_rows_keep_their_header(
+    cx: &mut TestAppContext,
+) {
+    let scratch = hbs_testkit::scratch_dir("runs-history-fx");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let never_ran = scratch.join(".hbstudio").join("runs");
+    service
+        .update(cx, |s, cx| s.read_history(&never_ran, cx))
+        .unwrap();
+    assert!(history_ready(&mut events).await.is_empty());
+    let folder = scratch.join("records").join("20260101T000000Z-00000001");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("run.jsonl"),
+        include_bytes!("../../../../fixtures/s1/runs/foreign_setpoint.run.jsonl"),
+    )
+    .unwrap();
+    service
+        .update(cx, |s, cx| s.read_history(&scratch.join("records"), cx))
+        .unwrap();
+    let entries = history_ready(&mut events).await;
+    assert_eq!(entries.len(), 1);
+    let header = entries[0]
+        .header
+        .as_ref()
+        .unwrap_or_else(|| panic!("the history row lost its header"));
+    assert_eq!(header.dut.name.as_str(), "board_a_foreign");
+    assert!(header.selection.is_empty());
+    fs::remove_dir_all(scratch).unwrap();
+}
+async fn history_ready(events: &mut UnboundedReceiver<RunsEvent>) -> Arc<[hbs_runs::RunEntry]> {
+    loop {
+        if let RunsEvent::Changed(snapshot) = events
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("model event stream closed"))
+        {
+            match &snapshot.history {
+                HistoryState::Ready(entries) => break entries.clone(),
+                HistoryState::Failed { out, detail } => {
+                    panic!("history of {} failed: {detail:?}", out.display())
+                }
+                _ => {}
+            }
+        }
+    }
+}

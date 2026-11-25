@@ -382,3 +382,35 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
         assert!(v.countdown.is_none() && v.tick.is_none());
     });
 }
+
+#[gpui::test]
+fn an_issued_permit_shows_its_id_expiry_and_the_command_line_that_takes_it(
+    cx: &mut TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        BenchPanel::new(station.clone(), None, look, 0, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let mut snap = BenchSnapshot::default();
+    snap.permits = Arc::from([hbs_station::IssuedPermit {
+        id: "permit_EXAMPLE0001".into(),
+        session: 4,
+        expires_utc: 1_764_086_400,
+        test_bundle: None,
+        without_watchdog: true,
+    }]);
+    visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        visual
+            .debug_bounds(
+                "text:무인 실행 허가 · permit_EXAMPLE0001 · 만료 2025-11-25 16:00:00 UTC · 테스트 묶음 없음 · 명령줄: hbs run … --arm permit_EXAMPLE0001 · 워치독 없는 무인 실행 허용"
+            )
+            .is_some()
+    );
+}

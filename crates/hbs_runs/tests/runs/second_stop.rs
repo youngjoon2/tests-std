@@ -209,6 +209,14 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
                 "{operation:?} while the first stop awaits its reply"
             );
         }
+        // The waiting is published: the screen shows Stop off while it lasts (FR-ALL-23).
+        assert!(
+            s.snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|run| run.stop_pending),
+            "a sent debug stop awaiting its reply"
+        );
         first
     });
     first
@@ -217,6 +225,7 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     let requested = observed(snapshots, "the accepted stop", |run| token(run) == Some(2)).await;
     assert_eq!(requested.phase, Phase::StopRequested);
     assert_eq!(requested.stops, AcceptedStops::Cleanup);
+    assert!(!requested.stop_pending, "the accepted stop no longer waits");
     assert_eq!(
         requested.debug.as_ref().map(|debug| &debug.state),
         Some(&Known::Known(DebugState::StopRequested))
@@ -378,12 +387,20 @@ async fn second_stop_of_a_run_that_is_not_a_debug_run_reaches_the_engine_once(
             Err(RunError::StopAlreadyRequested),
             "stop while the first stop awaits its reply"
         );
+        assert!(
+            s.snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|run| run.stop_pending),
+            "a sent stop awaiting its reply (FR-ALL-23)"
+        );
     });
     let requested = observed(snapshots, "the accepted stop", |run| {
         run.phase == Phase::StopRequested
     })
     .await;
     assert_eq!(requested.stops, AcceptedStops::Cleanup);
+    assert!(!requested.stop_pending, "the accepted stop no longer waits");
 
     // A second stop the engine answers with an error was not accepted: the next one goes again.
     service
@@ -412,9 +429,9 @@ async fn second_stop_of_a_run_that_is_not_a_debug_run_reaches_the_engine_once(
             .read_with(cx, |s, _| s.snapshot())
             .current
             .as_ref()
-            .map(|run| (run.phase, run.stops)),
-        Some((Phase::StopRequested, AcceptedStops::Cleanup)),
-        "stops after the refused second stop"
+            .map(|run| (run.phase, run.stops, run.stop_pending)),
+        Some((Phase::StopRequested, AcceptedStops::Cleanup, false)),
+        "stops after the refused second stop: it no longer waits"
     );
 
     // The second stop goes to the engine, once.

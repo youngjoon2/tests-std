@@ -76,6 +76,9 @@ pub struct PacksPanel {
     next_prompt: u64,
     revision: u64,
     message: Option<SharedString>,
+    /// The trust-record problem the message line shows, kept as a value so a language change
+    /// words it again at once rather than at the next registry event.
+    trust_shown: Option<hbs_workspace::StoreError>,
     after_reload: Option<(Option<PathBuf>, String)>,
     pending_read: Option<(u64, PackAction)>,
     confirmation: Option<PackConfirmation>,
@@ -119,6 +122,7 @@ impl PacksPanel {
         cx.observe(&look, move |panel, look, cx| {
             let language = look.read(cx).snapshot().language;
             if language != last {
+                let previous = last;
                 last = language;
                 panel.list.update(cx, |list, cx| {
                     list.set_empty_label(
@@ -137,6 +141,13 @@ impl PacksPanel {
                 }
                 if let Some(report) = panel.report.clone() {
                     panel.show_report((*report).clone(), cx);
+                }
+                // The trust-record line, if it is still the one shown, in the new language.
+                if let Some(problem) = &panel.trust_shown {
+                    let before = trust_line(previous, problem);
+                    if panel.message.as_ref() == Some(&before) {
+                        panel.message = Some(trust_line(language, problem));
+                    }
                 }
                 panel.refresh_buttons(cx);
                 cx.notify();
@@ -163,6 +174,7 @@ impl PacksPanel {
             next_prompt: 0,
             revision: 0,
             message: None,
+            trust_shown: None,
             after_reload: None,
             pending_read: None,
             confirmation: None,
@@ -251,19 +263,13 @@ impl PacksPanel {
                         }
                     });
                 }
+                self.trust_shown = r.trust_problem().cloned();
                 if let Some(problem) = r.trust_problem() {
                     let reason = problem.message_in(lang.select(
                         hbs_schema::language::Language::English,
                         hbs_schema::language::Language::Korean,
                     ));
-                    self.message = Some(
-                        hbs_ui::ui_format!(
-                            lang,
-                            "Cannot read the grant · {reason}",
-                            "허용 기록을 읽지 못함 · {reason}"
-                        )
-                        .into(),
-                    );
+                    self.message = Some(trust_text(lang, &reason));
                     cx.notify();
                 }
             }
@@ -356,6 +362,23 @@ impl PacksPanel {
             .pack?;
         self.registry.as_ref()?.registry.packs().get(i)
     }
+}
+/// The message line of a trust record that cannot be read for `reason`, in `lang`.
+fn trust_text(lang: hbs_ui::UiLanguage, reason: &str) -> SharedString {
+    hbs_ui::ui_format!(
+        lang,
+        "Cannot read the grant · {reason}",
+        "허용 기록을 읽지 못함 · {reason}"
+    )
+    .into()
+}
+/// The same line from the problem itself, in `lang`.
+fn trust_line(lang: hbs_ui::UiLanguage, problem: &hbs_workspace::StoreError) -> SharedString {
+    let model = lang.select(
+        hbs_schema::language::Language::English,
+        hbs_schema::language::Language::Korean,
+    );
+    trust_text(lang, &problem.message_in(model))
 }
 impl Focusable for PacksPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {

@@ -70,6 +70,7 @@ pub fn pass_results() -> RunResults {
             refusal: None,
             verdicts: verdicts.into(),
             end_states: ends.into(),
+            problems: Arc::from([]),
         },
         Arc::from([]),
         Arc::from([]),
@@ -97,6 +98,7 @@ fn view(
         request: Arc::new(request()),
         phase,
         stops: AcceptedStops::None,
+        stop_pending: false,
         frames: frames.into(),
         folder: folder.map(Arc::from),
         outcome: outcome.map(Arc::new),
@@ -232,6 +234,7 @@ pub fn history() -> RunsSnapshot {
             target: Some(hbs_schema::Source::Simulated),
             refusal: None,
             source: Some(hbs_schema::Source::Simulated),
+            header: Some(Arc::new(pass_results().header().clone())),
             state: EntryState::Recorded {
                 complete: true,
                 exit: ExitCode::Clean,
@@ -247,6 +250,7 @@ pub fn history() -> RunsSnapshot {
             target: None,
             refusal: None,
             source: None,
+            header: None,
             state: EntryState::Unreadable(ResultsError::Read {
                 path: missing,
                 detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),

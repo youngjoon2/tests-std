@@ -52,3 +52,7 @@ SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘,
 - `BenchFault::description_in(Language)`(`description()`을 바꿈): 응답의 연결 세대 불일치(Reply connection generation mismatch), 연결 세대 불일치(Connection generation mismatch), 없음(None). 통로 오류는 `ClientError::detail_in`이다.
 - `SessionEnd`의 한국어 `Display`, `BenchSnapshot::status()`·`safety_request_unavailable()`, `StatusWord::word()`, `status_text`(모두 한국어를 고르던 기본)를 지웠다. 화면은 `message_in`, `status_in`, `safety_request_unavailable_in`, `word_in`, `status_text_in`에 화면 언어를 준다.
 - 엔진 시작 실패(S7-LANG4): `EngineUnavailable::SpawnFailed { path, error: Arc<ClientError> }`는 띄우기의 오류 값을 쥔다(전에는 한국어로 지은 `detail: Arc<str>`). `EngineUnavailable::message_in(Language)`가 `Could not start engine: {경로}: {원인}`/`엔진을 띄울 수 없음: {경로}: {원인}`으로 보이고 원인은 `ClientError::detail_in`의 같은 언어다. `EngineUnavailable`의 한국어 `Display`와 `bench_reason`의 다시 내보내기를 지웠다. 시험: `tests/session/mod.rs`의 `a_failed_engine_start_is_worded_in_the_language_asked_for`.
+
+## FX-UI2 · 발급한 무인 실행 허가 (판정 96, FR-GAP-1)
+
+`BenchSnapshot::permits: Arc<[IssuedPermit]>`는 이 앱 실행에서 엔진이 발급한 허가다. 허가 요청의 답 관찰이 이름(`BenchObservation::permit`)을 실으면, 그 이름(`hbs run --arm <id>`가 받는 id), 관찰의 연결 세대, 사람이 요청한 만료(`expires_utc`, UTC 초), 테스트 묶음 다이제스트와 워치독 예외를 하나 더한다. 오래된 것이 앞이다. 새 엔진 세대도 목록을 지닌다(허가는 엔진이 이 PC에 저장했다). 이 목록은 허가의 유효함을 뜻하지 않는다: 허가의 검사는 엔진이 실행 때 한다.

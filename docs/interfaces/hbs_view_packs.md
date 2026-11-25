@@ -6,4 +6,4 @@
 
 ## 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
-레지스트리가 기계 저장소를 읽지 못한 문제(`RegistryReady::trust_problem`)는 `허용 기록을 읽지 못함 · {이유}`/`Cannot read the grant · {reason}`이고 이유는 `StoreError::message_in`의 창의 언어다(전에는 저장소의 한국어 `Display`였다). 폴더·식별 칸의 입력 거절도 `InputError::message_in`의 창의 언어다. 시험: `src/manager/tests.rs`의 `the_grant_problem_is_worded_in_the_window_language`(뿌리가 절대 경로가 아닌 저장소, 두 언어의 창). 글은 그 사건 때의 창의 언어로 짓고, 언어만 바꾼 뒤에는 다음 레지스트리 사건 때까지 남는다.
+레지스트리가 기계 저장소를 읽지 못한 문제(`RegistryReady::trust_problem`)는 `허용 기록을 읽지 못함 · {이유}`/`Cannot read the grant · {reason}`이고 이유는 `StoreError::message_in`의 창의 언어다(전에는 저장소의 한국어 `Display`였다). 폴더·식별 칸의 입력 거절도 `InputError::message_in`의 창의 언어다. 시험: `src/manager/tests.rs`의 `the_grant_problem_is_worded_in_the_window_language`(뿌리가 절대 경로가 아닌 저장소, 두 언어의 창). 패널은 이 문제를 값으로 쥐고, 화면 언어가 바뀌면 그 줄이 아직 보이는 동안 곧바로 새 언어로 다시 짓는다(보드의 후속 후보, FX-UI2). 그 뒤의 다른 알림은 덮지 않는다. 시험: `src/manager/tests.rs`의 `the_unreadable_trust_record_line_follows_the_language_at_once`.

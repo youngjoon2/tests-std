@@ -4,7 +4,7 @@
 
 `Runs::new(cx)`는 현재 실행과 마지막 요청이 없고 이력이 `NotRead`인 gpui 엔티티를 만든다. `RunsSnapshot`과 그 안의 실행·프레임·결과는 불변이며 `Arc`로 공유한다. `RunsEvent::Changed`는 새 발행본, `Opened`는 요청한 기록 폴더와 그 읽기의 성공 또는 오류다. 최초 상태에서 읽은 이력 수를 0으로 보이지 않는다.
 
-`start(generation,control,request,cx)`는 Station의 같은 세대의 송신 손잡이를 받는다. 실행은 한 번에 하나다. `RunRequest`는 저장된 테스트 파일 하나의 경로·digest, leaf부터 차례대로 적힌 DUT 프로필 사슬과 각 파일의 digest, 저장한 전체 입력 목록과 결합 digest, 선택과 출력 부모를 지닌다. 단일 테스트 선택에는 그 제목, 태그 선택에는 그 이름을 보낸다. 파일 선택은 전체다. 저장 입력을 만든 호출자가 사슬과 원문 입력을 확정한다. 모델은 이름이나 확장자로 부모를 추측하지 않는다. 바이트·포트·벤치 선택·무장 필드가 없다. `RunId`는 앱 내부의 핸들이며 기록 실행 id와 별개다.
+`start(generation,control,request,cx)`는 Station의 같은 세대의 송신 손잡이를 받는다. 실행은 한 번에 하나다. `RunRequest`는 저장된 테스트 파일 하나의 경로·digest, leaf부터 차례대로 적힌 DUT 프로필 사슬과 각 파일의 digest, 저장한 전체 입력 목록과 결합 digest, 선택과 출력 부모를 지닌다. 단일 테스트 선택에는 그 테스트 하나만 가리키는 이름(첫 `id`, 없으면 제목. 판단 D-16), 태그 선택에는 그 이름을 보낸다. 파일 선택은 전체다. 저장 입력을 만든 호출자가 사슬과 원문 입력을 확정한다. 모델은 이름이나 확장자로 부모를 추측하지 않는다. 바이트·포트·벤치 선택·무장 필드가 없다. `RunId`는 앱 내부의 핸들이며 기록 실행 id와 별개다.
 
 시작 요청이 받아들여지면 `Starting`이다. 성공 답이 폴더를 주면 `Running`이다. 시작 안 됨이면 `Ended(Refused)`이며 엔진의 분류와 자료와 글을 33d의 `NotStarted` 값으로 보존한다. 시작 뒤 답을 잃었으면 `Ended(OutcomeUnknown)`이며 알려진 폴더, 판정, 종료 코드가 없다. 요청을 다시 보내지 않는다. 시작 뒤 사전 점검이 거부되면 종료 코드 2의 `Finished`이고 거부는 기록에 있다. 결과가 없다는 사실은 `ResultsError::NoRecord`다.
 
@@ -54,7 +54,7 @@ RunRequest의 대상은 시뮬레이션이거나 엔진이 발급한 벤치 세�
 
 사람이 수락한 통전 추가·최고 설정 증가의 문서와 변경 줄을 실행 설정에 전달한다. 해당 변경을 사용하는 다음 실행은 줄 목록을 한 번 보여 주고 확인한 뒤 시작한다. 취소·거절·다른 문서 또는 다시 바뀐 입력에는 그 확인의 효력이 없다. 시뮬레이션과 벤치 모두 사용자가 선택한 기존 실행 진입점을 거친다. 벤치의 신원·무장과 장비 가드는 별도의 확인이다.
 
-ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이다. 각 줄은 저장 뒤 물리 줄과 원문, RunImpact의 Energize 또는 IncreasedSetpoint를 가진다. match_request의 InputMatch는 NotSelected, SameBytes, Changed다. RunReview는 사용자가 확인할 입력과 이 일치 상태를 전달한다. 삭제뿐인 원래 줄을 새 파일의 위치로 기록하지 않는다.
+ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이다. 각 줄은 그 줄이 든 파일(경로·digest), 저장 뒤 물리 줄과 원문, RunImpact의 Energize 또는 IncreasedSetpoint를 가진다(아래 FX-UI2 절). match_request의 InputMatch는 NotSelected, SameBytes, Changed다. RunReview는 사용자가 확인할 입력과 이 일치 상태를 전달한다. 삭제뿐인 원래 줄을 새 파일의 위치로 기록하지 않는다.
 
 ### 정지 요청, 실행의 끝과 그 원인
 
@@ -74,3 +74,28 @@ ResultsError::Read의 detail, HistoryState::Failed의 detail, RunError::InvalidI
 RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두 보관한다. 읽기·삭제의 경합과 정지 뒤 디버그 조작의 거절도 해당 원인을 두 언어로 전달한다.
 
 기본 언어는 없다(S7-LANG4, ACC-7.5): 한국어를 고르던 `stage_text(target, refusal)`와 `RunError`, `ResultsError`의 한국어 `Display`를 지웠다. 화면은 `stage_text_in(Language, …)`와 `message_in(Language)`에 자기 창의 언어를 준다. `ResultsError`의 `Debug`는 낱말 없이 갈래와 칸을 적고, `MissingLf`의 원문 바이트는 수만 적는다(원문은 `raw`가 그대로 쥔다).
+
+## FX-UI2 · 실행 모델의 결함 수정 (판정 96)
+
+### 한 테스트의 선택 (판단 D-16)
+
+`RunScope::Test(이름)`의 이름은 그 테스트를 엔진이 고르는 이름이다: 실행 설정은 테스트의 첫 `id`, 없으면 제목을 주고, 같은 파일의 다른 테스트의 제목이나 `id`가 아닌 이름만 준다(계약 58). 명령줄의 모호한 `--test`는 계획(FX-PLAN)의 몫이다.
+
+### 다음 실행 확인의 줄과 그 기록 (AST-9, FR-ALL-04, FR-ALL-05)
+
+- `ReviewedLine::file`(RunInputFile)은 그 줄이 든 저장 파일과 수락 때의 다이제스트다. 테스트·그룹 변경이면 받아들인 문서 자신이고, DUT 프로필 변경이면 그 변경이 올린 테스트의 줄이다(계획 비교가 오름을 그 동작에 붙인다). `ReviewedRunInput::file`은 받아들인 문서의 저장 뒤 경로·다이제스트이며 확인이 걸리는 실행을 정한다. 수락이 계획의 통전 증가나 설정값 증가를 찾으면 그 줄들은 모두 들어간다(바뀐 줄만이 아니다). 이름을 댈 수 없는 파일(바뀌지 않은 가져온 그룹)의 오름은 받아들인 문서의 바뀐 줄이 대신한다. 그래서 계획이 올랐는데 줄 목록이 비는 일은 없다. 삭제뿐인 원래 줄은 넣지 않는다.
+- `match_request`는 받아들인 문서가 요청의 입력에 같은 바이트로 있으면 `SameBytes`, 다른 바이트면 `Changed`다. 같은 바이트여도 나열한 줄의 파일이 요청에 다른 바이트로 있으면 `Changed`다(줄 번호와 글이 옛 바이트의 것이다).
+- `Runs::keep_reviews_in(file, cx)`는 수락한 줄을 앱의 로컬 폴더의 `RECORD_FILE`(`reviewed-run-inputs.txt`)에 둔다. 모델이 시작할 때 백그라운드에서 읽고, 바뀔 때마다(수락, 확인한 실행으로 소비) 옆에 쓰고 옮긴다. 읽기가 답하기 전에는 쓰지 않는다. 첫 줄은 `hbstudio reviewed run inputs 1`이고, 줄마다 탭으로 나눈 `input <hex> <경로>`, `line <번호> <energize|setpoint> <hex> <경로> <글>`, 앞 세션의 모름 `unknown <영어> <한국어>`이다(역슬래시·탭·LF·CR은 `\`, `\t`, `\n`, `\r`). 크기는 `RECORD_BYTES_MAX`(4 MiB)까지 읽는다. 파일이 없으면 빈 기록이다.
+- 앞 세션의 기록을 아직 읽지 못했거나(읽는 중) 읽을 수 없으면 빈 것으로 치지 않는다: 모든 실행이 그 이유(`RunReview::record`, LocalizedText)를 단 확인을 거친다. 그 확인을 받아 시작한 실행이 모름을 지운다. 읽을 수 없는 파일은 그 확인 전까지 그대로 둔다. 쓰기에 실패하면 `RunsEvent::ReviewRecordFailed { detail }`(두 언어)을 내고 조립이 알린다. 이 세션의 확인은 그대로다.
+
+### 정지 응답 대기 (FR-ALL-23)
+
+`RunView::stop_pending`은 사람의 정지(디버그가 아닌 실행의 `run.stop`, 디버그 실행의 Stop)를 보냈고 그 답이 아직 적용되지 않은 동안 참이다. 받아들여지거나 오류로 답하거나 실행이 끝나면 거짓이다. 그동안 모델은 지금처럼 정지를 보내지 않고, 화면은 정지를 `쓸 수 없음(엔진 응답 대기)`로 끈다(계약 58).
+
+### 결과의 문맥과 원인 (FR-UXB-9, FR-GAP-7, FR-FNB-8)
+
+- `RunEntry::header`는 이력 행의 기록 머리 전체다(DUT, 입력, 선택, 플래그, 팩 상태). 머리를 읽지 못한 행에는 없다.
+- `RunResults::problems()`(`RecordedDetails::problems`)는 기록 차례의 `RecordedProblem`이다: `NodeError { number, source, event }`는 노드 오류 사건, `Refused { number, source, action, refusal }`는 가드가 거부한 동작 줄과 그 `RefusalError`다. 원래 줄의 번호와 원천을 그대로 둔다.
+- `read_history`의 부모 폴더가 없으면(한 번도 실행하지 않은 프로젝트) 이력은 `Ready`의 빈 목록이다. 그 밖에 부모를 읽지 못하면 지금처럼 `Failed`다.
+
+시험: `src/reviewed_input.rs`의 단위 시험, `tests/reviewed_input`(세션을 넘는 기록, 읽지 못한 기록, 쓰지 못한 기록), `tests/results`(거부된 호출, 빈 이력과 머리), `tests/runs/second_stop.rs`(정지 응답 대기).

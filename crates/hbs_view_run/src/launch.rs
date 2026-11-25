@@ -124,7 +124,7 @@ struct LiveMarks {
 }
 pub(super) struct Launch {
     pub(super) review_for_rerun: bool,
-    pub(super) review: Option<Arc<crate::review::Prompt>>,
+    pub(super) review: Option<std::rc::Rc<crate::review::Prompt>>,
     live: Option<LiveMarks>,
     last_mode: Option<bool>,
     station: Entity<Station>,
@@ -171,11 +171,15 @@ impl Launch {
     }
     pub(super) fn answer_review(
         &mut self,
-        shown: &Arc<crate::review::Prompt>,
+        shown: &std::rc::Rc<crate::review::Prompt>,
         accepted: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.review.as_ref().is_some_and(|p| Arc::ptr_eq(p, shown)) {
+        if !self
+            .review
+            .as_ref()
+            .is_some_and(|p| std::rc::Rc::ptr_eq(p, shown))
+        {
             return;
         }
         self.review = None;

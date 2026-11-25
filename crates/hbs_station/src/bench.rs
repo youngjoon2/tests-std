@@ -81,8 +81,21 @@ impl BenchFault {
         }
     }
 }
+/// An unattended permit the engine issued during this app run: the name its reply gave
+/// (`hbs run --arm <id>` takes it), with what the person asked it to bind (FR-GAP-1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IssuedPermit {
+    pub id: String,
+    pub session: u64,
+    pub expires_utc: i64,
+    pub test_bundle: Option<String>,
+    pub without_watchdog: bool,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BenchSnapshot {
+    /// The permits issued in this app run, oldest first. A new engine session keeps them: the
+    /// engine stored them on this PC.
+    pub permits: Arc<[IssuedPermit]>,
     pub observing: Option<u64>,
     pub monitor: Arc<monitor::MonitorSnapshot>,
     pub last_manual: Option<Arc<monitor::ManualResult>>,
@@ -130,6 +143,7 @@ impl BenchSnapshot {
             generation,
             unconfirmed: std::mem::take(&mut self.unconfirmed),
             selected: self.selected.take(),
+            permits: std::mem::take(&mut self.permits),
             ..Self::default()
         };
     }
@@ -665,6 +679,19 @@ impl Station {
                     }
                     Ok(Response::Observation(report)) => {
                         let session = report.session;
+                        if let (BenchRequest::IssuePermit(asked), Some(id)) =
+                            (&request, report.permit.as_ref())
+                        {
+                            let mut permits = data.permits.to_vec();
+                            permits.push(IssuedPermit {
+                                id: id.clone(),
+                                session,
+                                expires_utc: asked.expires_utc,
+                                test_bundle: asked.test_bundle.clone(),
+                                without_watchdog: asked.without_watchdog == Some(true),
+                            });
+                            data.permits = permits.into();
+                        }
                         data.answered(op, requested_session, Arc::new(report));
                         if data.connection == Some(session)
                             && let BenchRequest::Connect(files) = &request

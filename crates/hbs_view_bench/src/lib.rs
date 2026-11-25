@@ -135,6 +135,8 @@ pub struct BenchPanel {
     collapsed: Arc<HashSet<SharedString>>,
     projection: Rc<()>,
     status: SharedString,
+    /// One line per issued permit, with the id the command line takes (FR-GAP-1).
+    permits: Arc<[SharedString]>,
     countdown: Option<SharedString>,
     clock: Option<(std::time::Instant, hbs_station::BenchIdleTime)>,
     tick: Option<gpui::Task<()>>,
@@ -217,6 +219,7 @@ impl BenchPanel {
             clock: None,
             tick: None,
             status: "".into(),
+            permits: Arc::default(),
         };
         panel.refresh(&station.read(cx).snapshot().bench, cx);
         panel.read_ledger(cx);
@@ -231,6 +234,11 @@ impl BenchPanel {
     fn refresh(&mut self, snapshot: &BenchSnapshot, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         self.status = snapshot.status_in(crate::bench_labels(lang)).into();
+        self.permits = snapshot
+            .permits
+            .iter()
+            .map(|p| approval::permit_line(lang, p).into())
+            .collect();
         if snapshot.preflight_stale {
             self.status = hbs_ui::ui_format!(
                 lang,
@@ -488,6 +496,7 @@ impl Render for BenchPanel {
             .flex()
             .flex_col()
             .child(self.status.clone())
+            .children(self.permits.iter().cloned().map(hbs_ui::painted_text))
             .children(self.countdown.clone())
             .children(self.detail.clone())
             .child(self.ledger_status.clone())

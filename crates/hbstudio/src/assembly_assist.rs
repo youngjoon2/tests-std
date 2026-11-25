@@ -88,6 +88,9 @@ pub(super) struct Runtime {
     context: Option<ReviewContext>,
     editing: bool,
     rebasing: Vec<(DocumentId, hbs_text::Revision)>,
+    /// The review and the request text the person was told a new request discards; sending
+    /// that text again over that review sends it (FR-UXB-6).
+    discard_warned: Option<(Arc<hbs_assist::ReviewSnapshot>, SharedString)>,
 }
 impl Runtime {
     fn choices_for(&mut self, agent: hbs_assist::Agent) -> &mut hbs_workspace::AgentChoices {
@@ -684,6 +687,35 @@ impl Assembly {
         text: SharedString,
         cx: &mut Context<Self>,
     ) -> Result<(), HostMessage> {
+        // A new request starts the agent's copies from the documents again and replaces the
+        // review: proposals not yet accepted would go without a word. The first send says so
+        // and sends nothing; the same request sent again over the same review goes (FR-UXB-6).
+        let review = self.models.assist.read(cx).review();
+        let unreviewed = review.rows.iter().filter(|r| r.unit.is_some()).count();
+        if unreviewed > 0
+            && !self
+                .assist
+                .discard_warned
+                .as_ref()
+                .is_some_and(|(basis, said)| Arc::ptr_eq(basis, &review) && *said == text)
+        {
+            self.assist.discard_warned = Some((review, text));
+            self.models.assist.update(cx, |m, cx| {
+                m.host_note(
+                    Caption::new("Unreviewed proposals remain", "검토하지 않은 제안이 남음"),
+                    HostMessage::render(|lang| {
+                        hbs_schema::human_format!(
+                            lang,
+                            "{unreviewed} proposed parts are not accepted yet. A new request discards them and starts from the documents. Review them first, or send the same request again to discard them.",
+                            "아직 수락하지 않은 제안 조각 {unreviewed}개가 있습니다. 새 요청은 이 제안을 버리고 문서에서 다시 시작합니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요."
+                        )
+                    }),
+                    cx,
+                )
+            });
+            return Ok(());
+        }
+        self.assist.discard_warned = None;
         let context = self.review_context(cx)?;
         let model = self.models.assist.clone();
         let docs = self.models.documents.read(cx);
@@ -705,6 +737,7 @@ impl Assembly {
         let work = cx.background_spawn(async move {
             let mut files = Vec::new();
             let mut selected = Vec::new();
+            let mut names = CopyNames::default();
             for (t, base) in chosen {
                 let projection = t
                     .project(&base.text)
@@ -725,7 +758,7 @@ impl Assembly {
                 let name = if t.device.is_some() {
                     format!("device-{}.bench.toml", t.id.0)
                 } else {
-                    name.to_string()
+                    names.unique(name, &base.path)
                 };
                 files.push(CopyAttachment {
                     id: t.id,
@@ -905,5 +938,61 @@ mod remembered_tests {
             state.next_restore(&[option("m", "other", "a"), option("s", "mode", "b")]),
             Some(("s".into(), "a".into()))
         );
+    }
+}
+
+/// The names of one turn's copies. The copy folder is flat and its names are compared without
+/// case: two documents with the same file name (two packs' `pack.toml`, `smoke.hbt` of two
+/// folders) get distinct names, the later one its parent folder's name in front (FR-FNB-19). The
+/// host maps copies back by attachment, never by name.
+#[derive(Default)]
+struct CopyNames {
+    used: std::collections::BTreeSet<String>,
+}
+impl CopyNames {
+    fn unique(&mut self, name: &str, path: &Path) -> String {
+        let parent = path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty());
+        let mut candidate = name.to_owned();
+        let mut n = 1_u32;
+        while self.used.contains(&candidate.to_uppercase()) {
+            n += 1;
+            candidate = match (parent, n) {
+                (Some(folder), 2) => format!("{folder}__{name}"),
+                (Some(folder), _) => format!("{folder}__{n}__{name}"),
+                (None, _) => format!("{n}__{name}"),
+            };
+        }
+        self.used.insert(candidate.to_uppercase());
+        candidate
+    }
+}
+#[cfg(test)]
+mod copy_name_tests {
+    use super::*;
+    #[test]
+    fn documents_with_one_file_name_get_distinct_copy_names() {
+        let mut names = CopyNames::default();
+        let got = [
+            ("pack.toml", r"C:\EXAMPLE\packs\alpha\pack.toml"),
+            ("PACK.toml", r"C:\EXAMPLE\packs\beta\PACK.toml"),
+            ("pack.toml", r"C:\EXAMPLE\other\beta\pack.toml"),
+            ("smoke.hbt", r"C:\EXAMPLE\smoke.hbt"),
+        ]
+        .map(|(name, path)| names.unique(name, Path::new(path)));
+        assert_eq!(
+            got,
+            [
+                "pack.toml",
+                "beta__PACK.toml",
+                "beta__3__pack.toml",
+                "smoke.hbt"
+            ]
+        );
+        let folded: std::collections::BTreeSet<_> = got.iter().map(|n| n.to_uppercase()).collect();
+        assert_eq!(folded.len(), got.len());
     }
 }

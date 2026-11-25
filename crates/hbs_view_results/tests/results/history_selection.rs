@@ -22,6 +22,7 @@ fn history(folder: &str) -> HistoryState {
         target: None,
         refusal: None,
         source: None,
+        header: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.clone(),
             detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),

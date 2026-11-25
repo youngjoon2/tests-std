@@ -177,6 +177,79 @@ impl Rows {
     }
 }
 pub struct ApprovalClosed;
+/// The longest permit the dialog issues, in hours: a year. A bench run outlasts no such span; a
+/// larger number is a slip (milliseconds or seconds typed as hours) and is refused (FR-UXB-8).
+pub const PERMIT_HOURS_MAX: i64 = 24 * 366;
+/// A UTC instant in seconds since 1970-01-01 as `YYYY-MM-DD HH:MM:SS UTC` (proleptic Gregorian
+/// calendar, the civil-from-days arithmetic of H. Hinnant's public domain date algorithms).
+pub(crate) fn utc_text(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400);
+    let rest = seconds.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
+        rest / 3_600,
+        rest % 3_600 / 60,
+        rest % 60
+    )
+}
+/// The expiry `hours` (as typed) after `now` (UTC seconds), or why there is none.
+pub(crate) fn permit_expiry(
+    lang: hbs_ui::UiLanguage,
+    now: i64,
+    hours: &str,
+) -> Result<i64, SharedString> {
+    let wanted = hours
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|h| (1..=PERMIT_HOURS_MAX).contains(h));
+    match wanted.and_then(|h| now.checked_add(h * 3_600)) {
+        Some(at) => Ok(at),
+        None => Err(hbs_ui::ui_format!(
+            lang,
+            "Expiry · Unavailable (a whole number of hours from 1 to {PERMIT_HOURS_MAX})",
+            "만료 · 쓸 수 없음(1부터 {PERMIT_HOURS_MAX}까지의 정수 시간)"
+        )
+        .into()),
+    }
+}
+/// The bench panel's line of an issued permit: its id as the command line takes it, its expiry
+/// and what it binds (FR-GAP-1).
+pub(crate) fn permit_line(lang: hbs_ui::UiLanguage, p: &hbs_station::IssuedPermit) -> String {
+    let bundle = p.test_bundle.as_ref().map_or_else(
+        || lang.label("No test bundle", "테스트 묶음 없음").to_owned(),
+        |hex| hbs_ui::ui_format!(lang, "Test bundle sha256:{hex}", "테스트 묶음 sha256:{hex}"),
+    );
+    let mut line = hbs_ui::ui_format!(
+        lang,
+        "Unattended permit · {} · Expires {} · {bundle} · Command line: hbs run … --arm {}",
+        "무인 실행 허가 · {} · 만료 {} · {bundle} · 명령줄: hbs run … --arm {}",
+        p.id,
+        utc_text(p.expires_utc),
+        p.id
+    );
+    if p.without_watchdog {
+        line.push_str(lang.label(
+            " · Unattended operation without a watchdog allowed",
+            " · 워치독 없는 무인 실행 허용",
+        ));
+    }
+    line
+}
+fn system_utc() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
 const SAFETY_NOTICE: &str = "소프트웨어는 비상 정지가 아니다.";
 const HARDWARE_NOTICE: &str =
     "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.";
@@ -197,8 +270,40 @@ pub struct ApprovalDialog {
     message: Option<SharedString>,
     unverified_device: Option<SharedString>,
     look: Entity<UiAppearance>,
+    /// The UTC clock in seconds; tests set a fixed one.
+    clock: fn() -> i64,
+    /// The expiry the typed hours give, computed when they were typed, with the text it was
+    /// computed from: the time shown is the time sent.
+    expiry: Option<(SharedString, Result<i64, SharedString>)>,
+    /// The current test's run input digest, offered as the test bundle, or why there is none.
+    offered_bundle: Option<Result<(Arc<std::path::Path>, String), String>>,
+    use_bundle: FocusHandle,
 }
 impl ApprovalDialog {
+    /// Offers the run input digest of the current test as the permit's test bundle (the bundle
+    /// a run of that test presents, design 7), or says why there is none (FR-UXB-8).
+    pub fn offer_test_bundle(
+        &mut self,
+        offer: Result<(Arc<std::path::Path>, hbs_schema::Digest), String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.offered_bundle = Some(offer.map(|(path, digest)| (path, digest.hex().to_owned())));
+        cx.notify();
+    }
+    fn fill_bundle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Ok((_, hex))) = &self.offered_bundle {
+            let hex = hex.clone();
+            let _ = self
+                .bundle
+                .update(cx, |input, cx| input.set_value(&hex, window, cx));
+        }
+    }
+    fn typed_expiry(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        let value = permit_expiry(lang, (self.clock)(), &text);
+        self.expiry = Some((text, value));
+        cx.notify();
+    }
     pub fn open(
         station: Entity<Station>,
         purpose: ApprovalPurpose,
@@ -247,6 +352,15 @@ impl ApprovalDialog {
             })
             .detach();
         }
+        cx.subscribe(
+            &expiration,
+            |this, _, event: &hbs_ui::TextInputEvent, cx| {
+                if let hbs_ui::TextInputEvent::Changed(text) = event {
+                    this.typed_expiry(text.clone(), cx);
+                }
+            },
+        )
+        .detach();
         cx.subscribe(&tree, |this, _, event: &TreeEvent, cx| {
             if let TreeEvent::Activated { id } = event
                 && let Some(action) = this.rows.as_ref().and_then(|r| {
@@ -310,6 +424,10 @@ impl ApprovalDialog {
             message: None,
             unverified_device,
             look,
+            clock: system_utc,
+            expiry: None,
+            offered_bundle: None,
+            use_bundle: focus_handle(3, cx),
         };
         dialog.project(cx);
         dialog
@@ -375,8 +493,11 @@ impl ApprovalDialog {
             order.extend([
                 self.expiration.focus_handle(cx),
                 self.bundle.focus_handle(cx),
-                self.toggle.clone(),
             ]);
+            if matches!(self.offered_bundle, Some(Ok(_))) {
+                order.push(self.use_bundle.clone());
+            }
+            order.push(self.toggle.clone());
         }
         if self.unverified_device.is_none() {
             order.push(self.confirm.clone());
@@ -473,15 +594,28 @@ impl ApprovalDialog {
         let req = match self.purpose {
             ApprovalPurpose::Arm => BenchRequest::Arm(approval),
             ApprovalPurpose::Permit => {
-                let expires_utc = self
-                    .expiration
-                    .read(cx)
-                    .value()
-                    .trim()
-                    .parse::<i64>()
-                    .map_err(|_| {
-                        lang.label("UTC expiry in seconds required", "만료 UTC 초 필요")
-                    })?;
+                // The expiry shown is the expiry sent: computed when the hours were typed.
+                let typed = SharedString::from(self.expiration.read(cx).value().to_owned());
+                if self.expiry.as_ref().is_none_or(|(text, _)| *text != typed) {
+                    self.typed_expiry(typed, cx);
+                }
+                let expires_utc = match self.expiry.as_ref().map(|(_, value)| value.clone()) {
+                    Some(Ok(at)) => at,
+                    Some(Err(reason)) => return Err(reason.to_string()),
+                    None => {
+                        return Err(lang
+                            .label("Expiry hours required", "만료까지의 시간 필요")
+                            .into());
+                    }
+                };
+                if (self.clock)() >= expires_utc {
+                    return Err(hbs_ui::ui_format!(
+                        lang,
+                        "Expiry {} has passed · Type the hours again",
+                        "만료 시각 {}이 지남 · 시간을 다시 적을 것",
+                        utc_text(expires_utc)
+                    ));
+                }
                 let value = self.bundle.read(cx).value().trim();
                 let test_bundle =
                     if value.is_empty() {
@@ -543,14 +677,60 @@ impl Render for ApprovalDialog {
             }
             .into();
             let this = cx.weak_entity();
+            let expiry: SharedString = match &self.expiry {
+                Some((_, Ok(at))) => hbs_ui::ui_format!(
+                    lang,
+                    "Expires · {} · UTC seconds {at}",
+                    "만료 시각 · {} · UTC 초 {at}",
+                    utc_text(*at)
+                )
+                .into(),
+                Some((_, Err(reason))) => reason.clone(),
+                None => lang
+                    .label("Expires · Unset", "만료 시각 · 설정 안 함")
+                    .into(),
+            };
+            let offer = match &self.offered_bundle {
+                Some(Ok((path, _))) => {
+                    let this = cx.weak_entity();
+                    Some(
+                        Button::new(
+                            "permit-current-bundle",
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Use the current test's inputs · {}",
+                                "지금 테스트의 입력으로 채우기 · {}",
+                                path.display()
+                            ),
+                            &self.use_bundle,
+                            self.look.clone(),
+                        )
+                        .on_activate(move |window, cx| {
+                            let _ = this.update(cx, |s, cx| s.fill_bundle(window, cx));
+                        })
+                        .into_any_element(),
+                    )
+                }
+                Some(Err(reason)) => Some(
+                    hbs_ui::painted_text(hbs_ui::ui_format!(
+                        lang,
+                        "Current test's inputs · Unavailable ({reason})",
+                        "지금 테스트의 입력 · 쓸 수 없음({reason})"
+                    ))
+                    .into_any_element(),
+                ),
+                None => None,
+            };
             view = view
-                .child(lang.label("Expiry · UTC seconds", "만료 시각 · UTC 초"))
+                .child(lang.label("Expiry · Hours from now", "만료 · 지금부터 시간 수"))
                 .child(self.expiration.clone())
+                .child(hbs_ui::painted_text(expiry))
                 .child(lang.label(
                     "Test bundle SHA-256 (optional)",
                     "테스트 묶음 SHA-256 · 선택",
                 ))
                 .child(self.bundle.clone())
+                .children(offer)
                 .child(
                     Button::new("permit-no-watchdog", label, &self.toggle, self.look.clone())
                         .on_activate(move |_, cx| {

@@ -209,6 +209,7 @@ fn read_record(
 ) -> Result<Arc<RunResults>, ResultsError> {
     let mut verdicts = Vec::new();
     let mut end_states = Vec::new();
+    let mut problems = Vec::new();
     let mut refusal = None;
     let mut attachments = Vec::new();
     let mut control_loss = None;
@@ -236,6 +237,21 @@ fn read_record(
                 channel: channel.clone(),
             }),
             EventBody::Refused(value) => refusal = Some(Arc::new(value.clone())),
+            EventBody::NodeError(value) => problems.push(RecordedProblem::NodeError {
+                number: event.n,
+                source: event.source,
+                event: value.clone(),
+            }),
+            EventBody::Action(action) => {
+                if let hbs_record::ActionOutcome::Refused(why) = &action.outcome {
+                    problems.push(RecordedProblem::Refused {
+                        number: event.n,
+                        source: event.source,
+                        action: action.clone(),
+                        refusal: why.clone(),
+                    });
+                }
+            }
             EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
                 attachments.push(attachment(folder, event.n, event.source, resource));
             }
@@ -300,6 +316,7 @@ fn read_record(
         verdicts: verdicts.into(),
         end_states: end_states.into(),
         refusal,
+        problems: problems.into(),
     };
     let walk = recorder.finish(folded.header.target, folded.header.clock);
     let mut results = RunResults::new(
@@ -317,6 +334,13 @@ fn read_record(
 }
 
 fn history(out: Arc<Path>) -> HistoryState {
+    // A project that never ran has no record folder yet: its history is empty, not an error
+    // (`실행 이력 없음`). Any other failure to look is the folder's error.
+    if let Err(error) = std::fs::symlink_metadata(&out)
+        && error.kind() == std::io::ErrorKind::NotFound
+    {
+        return HistoryState::Ready(Arc::from([]));
+    }
     match hbs_run_store::list_runs(&out) {
         Err(error) => HistoryState::Failed {
             out,
@@ -329,10 +353,12 @@ fn history(out: Arc<Path>) -> HistoryState {
                     let mut target = None;
                     let mut source = None;
                     let mut refusal = None;
+                    let mut head = None;
                     let folded = hbs_run_store::fold_run_with(&entry.folder, |event| {
                         if let EventBody::Header(header) = &event.body {
                             target = Some(header.target);
                             source = Some(event.source);
+                            head = Some(Arc::new(header.clone()));
                         } else if let EventBody::Refused(r) = &event.body {
                             refusal = Some(r.stage);
                         }
@@ -359,6 +385,7 @@ fn history(out: Arc<Path>) -> HistoryState {
                         target,
                         refusal,
                         source,
+                        header: head,
                         state,
                     }
                 })

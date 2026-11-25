@@ -183,3 +183,41 @@ fn the_grant_problem_is_worded_in_the_window_language(cx: &mut TestAppContext) {
     }
     std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
 }
+/// The board's follow-up: the line of a trust record that cannot be read follows a language
+/// change at once, not at the next registry event; a later message is not replaced by it.
+#[gpui::test]
+fn the_unreadable_trust_record_line_follows_the_language_at_once(cx: &mut TestAppContext) {
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        PacksPanel::new(look, 0, cx)
+    });
+    let problem = hbs_workspace::StoreError::RootNotAbsolute {
+        path: "example-store".into(),
+    };
+    let line = |lang| crate::trust_line(lang, &problem);
+    w.update(|_, cx| {
+        panel.update(cx, |p, _| {
+            p.trust_shown = Some(problem.clone());
+            p.message = Some(line(hbs_ui::UiLanguage::Korean));
+        })
+    });
+    let look = w.update(|_, cx| panel.read(cx).look.clone());
+    w.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx)));
+    w.run_until_parked();
+    assert_eq!(
+        w.update(|_, cx| panel.read(cx).message.clone()),
+        Some(line(hbs_ui::UiLanguage::English))
+    );
+    assert_ne!(
+        line(hbs_ui::UiLanguage::English),
+        line(hbs_ui::UiLanguage::Korean)
+    );
+    w.update(|_, cx| panel.update(cx, |p, _| p.message = Some("later message".into())));
+    w.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx)));
+    w.run_until_parked();
+    assert_eq!(
+        w.update(|_, cx| panel.read(cx).message.clone()),
+        Some("later message".into())
+    );
+}

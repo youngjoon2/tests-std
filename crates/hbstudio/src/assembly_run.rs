@@ -18,9 +18,29 @@ pub(super) struct Runtime {
 }
 impl Assembly {
     pub(super) fn register_run_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
+        // The accepted changes outlive the session (FR-ALL-05). Without app folders the app
+        // already says why nothing of the session is kept.
+        if let Ok(folders) = &self.folders {
+            let file: Arc<Path> = folders
+                .local
+                .join(hbs_runs::reviewed_input::RECORD_FILE)
+                .into();
+            self.models
+                .runs
+                .update(cx, |runs, cx| runs.keep_reviews_in(file, cx));
+        }
         let mut subs = vec![cx.subscribe(&self.models.runs, |this, _, event, cx| {
             this.runs_event(event, cx)
         })];
+        // The confirmation of Ctrl+Shift+F5 is drawn in the run panel: bring it forward
+        // (FR-UXB-4), as a new run does.
+        if let Some(panel) = self.run_panel() {
+            subs.push(
+                cx.subscribe(&panel, |this, _, _: &hbs_view_run::RevealReview, cx| {
+                    this.show_run_panel(cx)
+                }),
+            );
+        }
         if let Some(reg) = self.models.registries() {
             subs.push(
                 cx.subscribe(reg, |this, _, _: &hbs_workspace::RegistryEvent, cx| {
@@ -104,6 +124,15 @@ impl Assembly {
         }
     }
     fn runs_event(&mut self, event: &RunsEvent, cx: &mut Context<Self>) {
+        if let RunsEvent::ReviewRecordFailed { detail } = event {
+            let detail = detail.clone();
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| lang.select(detail.english.clone(), detail.korean.clone()),
+                cx,
+            );
+            return;
+        }
         let RunsEvent::Changed(s) = event else {
             return;
         };
