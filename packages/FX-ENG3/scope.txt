@@ -1,5 +1,5 @@
 # FX-ENG3: code commands and derived readings in simulation (FR judgment 96, D-8)
-base PENDING
+base d8a989707500b3e8339321519ae75b9956391f22
 path crates/hbs_engine/**
 path crates/hbs_plan/**
 path crates/hbs_sim/**
