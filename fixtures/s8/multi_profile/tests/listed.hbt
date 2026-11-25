@@ -1,0 +1,16 @@
+uses supply main
+
+# A test of the family and a test of every board in one file. When a board of the family is
+# removed, its name left in duts is a warning and both tests still run on the boards that
+# remain (judgment D-21).
+
+test Family selection
+  id family
+  tags family
+  duts nova_a nova_b
+  expect main.output == off
+
+test Any board
+  id any
+  tags all
+  expect main.output == off

@@ -1,0 +1,9 @@
+uses lab.cell vessel
+
+# A code command of the pack declared host_only. The plan binds it; a simulation run refuses
+# it at preflight until package FX-ENG2 runs host_only commands in simulation (judgment D-8).
+
+test Pack output
+  id pack_output
+  tags code
+  expect call lab.sample cell=vessel in 0 Pa .. 100 Pa

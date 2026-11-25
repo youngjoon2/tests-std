@@ -1,0 +1,49 @@
+schema = 1
+name = "nova_base"
+features = ["can_bus", "nova_family"]
+sim = "nova.sim.toml"
+procedures = "nova.proc.hbt"
+safe_order = ["vessel", "main"]
+
+[rail.vbat]
+nominal = "12 V"
+min = "9 V"
+max = "16 V"
+max_current = "1 A"
+
+[limit.ceiling]
+min = "-2 kPa"
+max = "3 kPa"
+
+[role.main]
+type = "supply"
+feeds = "vbat"
+
+[role.uart]
+type = "console"
+[role.uart.target]
+baud = 115200
+
+[role.bus]
+type = "can"
+
+[role.meter]
+type = "lab.dmm"
+
+[role.vessel]
+type = "lab.cell"
+[role.vessel.limits]
+pressure = "ceiling"
+
+[role.gauge]
+type = "lab.gauge"
+
+[var]
+banner = "NOVA BOOT"
+tp_nominal = { quantity = "3.3 V" }
+tp_lo = { quantity = "3 V" }
+tp_hi = { quantity = "3.6 V" }
+rail_floor = { quantity = "9 V" }
+idle_lo = { quantity = "100 mA" }
+idle_hi = { quantity = "200 mA" }
+heartbeat_id = 0x100

@@ -1,0 +1,11 @@
+uses supply main
+uses lab.dmm meter
+
+# Lines the registry cannot resolve. Kept as text; the run must refuse, not skip them.
+
+test Unknown verb and unknown pack command
+  id unresolved
+  tags negative
+  main.frobnicate level=3
+  call lab.no_such_group meter=meter
+  expect meter.dcv > 1 V

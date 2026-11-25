@@ -1,0 +1,32 @@
+schema = 1
+
+# Orion: a different board. 5 V rail, no CAN, a button input wired to a GPIO pin.
+
+[[rule]]
+when = ["main.output == on", "main.voltage >= 4.5 V"]
+after = "300 ms"
+emit = { role = "uart", line = "ORION READY" }
+draw = { role = "main", current = "60 mA" }
+
+[[rule]]
+when = ["main.output == on", "main.voltage >= 4.5 V"]
+after = "50 ms"
+draw = { role = "meter", v = "5 V" }
+
+# The board pulls the button line up once it runs; the pin twin reports the edge.
+[[rule]]
+when = ["main.output == on", "main.voltage >= 4.5 V"]
+after = "400 ms"
+draw = { role = "btn", v_pin = "3.3 V" }
+
+# Pressing the button (driving the pin high) makes the firmware print a line.
+[[rule]]
+when = ["main.output == on", "btn.level == high"]
+after = "20 ms"
+emit = { role = "uart", line = "BTN DOWN" }
+
+# Resistance range on an open fixture: the meter reports an overload.
+[[rule]]
+when = ["meter.mode == ohm"]
+after = "10 ms"
+emit = { role = "meter", overload = { function = "ohm", detail = "open circuit" } }

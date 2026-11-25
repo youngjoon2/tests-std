@@ -428,11 +428,13 @@ fn a_chain_error_of_the_run_s_profile_stops_with_its_excerpt() {
     );
 }
 
-/// The listed profiles: a profile that is read is given to the plan, one that is not there and
-/// one whose chain does not read are `NotLoaded` with the first line of the message their
-/// failure writes, without `hbs: `; the run's own profile is not read again. Slips: the run's
-/// profile read as a listed one, a failure that stops the load, another reason, the excerpt
-/// line in the reason, a listed profile left out.
+/// The listed profiles: a profile that is read is given to the plan; one that is not there is
+/// left out of it, so the plan says `dut-profile-unknown` (missing); one whose chain does not
+/// read is `NotLoaded` with the first line of the message its failure writes, without `hbs: `
+/// (`dut-profile-unreadable`). Both are warnings that do not count (judgment D-21). The run's
+/// own profile is not read again. Slips: the run's profile read as a listed one, a failure
+/// that stops the load or counts, another reason, the excerpt line in the reason, the two
+/// causes told alike.
 #[test]
 fn the_listed_profiles_are_read_beside_the_run_s_profile() {
     let case = Case::standard("cli-loader-listed");
@@ -457,44 +459,27 @@ fn the_listed_profiles_are_read_beside_the_run_s_profile() {
         .map(|chain| chain.iter().map(|file| file.path.clone()).collect())
         .collect();
     assert_eq!(listed, [[case.path("프로젝트 폴더/duts/board_a.dut.toml")]]);
-    assert!(loaded.findings);
-    let unreadable = |column: usize| {
-        format!(
-            "{}:4:{column} error[dut-profile-unreadable] 이 DUT 프로필을 읽지 못했다: ",
-            case.shown(TEST)
-        )
-    };
-    let missing = load.lines_at(&unreadable(22));
-    let head = format!(
-        "{}{}: 파일을 읽지 못했다: ",
-        unreadable(22),
-        case.shown("프로젝트 폴더/duts/board_c.dut.toml")
-    );
-    assert!(
-        missing.len() == 1 && missing[0].starts_with(&head),
-        "{:?}",
-        load.err
-    );
+    assert!(!loaded.findings, "{:?}", load.err);
     assert_eq!(
-        load.lines_at(&unreadable(30)),
+        load.lines_at(&format!("{}:4:22 ", case.shown(TEST))),
         [format!(
-            "{}{}:3:11: 프로필 사슬이 돈다: board_d → board_d",
-            unreadable(30),
-            case.shown("프로젝트 폴더/duts/board_d.dut.toml")
+            "{}:4:22 warning[dut-profile-unknown] DUT 프로필 `board_c`이 없다(이 이름의 프로필이 없다). 이 테스트는 이 줄의 다른 프로필로 돈다.",
+            case.shown(TEST)
         )]
     );
-    assert!(
-        load.err
-            .iter()
-            .all(|line| !line.contains("dut-profile-unknown")),
-        "{:?}",
-        load.err
+    assert_eq!(
+        load.lines_at(&format!("{}:4:30 ", case.shown(TEST))),
+        [format!(
+            "{}:4:30 warning[dut-profile-unreadable] DUT 프로필 `board_d`을 읽지 못했다: {}:3:11: 프로필 사슬이 돈다: board_d → board_d. 이 테스트는 이 줄의 다른 프로필로 돈다.",
+            case.shown(TEST),
+            case.shown("프로젝트 폴더/duts/board_d.dut.toml")
+        )]
     );
 }
 
 /// Each test file is given the listed profiles its own `duts` lines name (A10): the second
-/// file's missing profile is a finding of that file only. Slips: the names of the first file
-/// only loaded (the second's would be `dut-profile-unknown`), the finding on the first file.
+/// file's missing profile is a warning of that file only (judgment D-21). Slips: the names of
+/// the first file only looked at, the finding on the first file.
 #[test]
 fn each_test_file_gets_the_listed_profiles_it_names() {
     let case = Case::standard("cli-loader-listedtwo");
@@ -514,7 +499,7 @@ fn each_test_file_gets_the_listed_profiles_it_names() {
     let loaded = load.loaded();
     assert_eq!(loaded.inputs.listed.len(), 1);
     let second = format!(
-        "{}:4:8 error[dut-profile-unreadable] ",
+        "{}:4:8 warning[dut-profile-unknown] ",
         case.shown("프로젝트 폴더/tests/t 2.hbt")
     );
     assert_eq!(load.lines_at(&second).len(), 1, "{:?}", load.err);
@@ -1191,7 +1176,8 @@ fn each_registry_problem_row_shows_its_line() {
                     case,
                     PRODUCT,
                     "u",
-                    &unit_type("u", "\n[unit.V]\ndimension = \"voltage\"\nfactor = \"1\"\n"),
+                    // Another meaning of the product's `V`: an equal one is the product unit (D-24).
+                    &unit_type("u", "\n[unit.V]\ndimension = \"voltage\"\nfactor = \"2\"\n"),
                 );
                 vec![Want::Is(
                     "hbs: 단위 V: 이미 있거나 팩 u가 함께 선언했다. 어느 쪽도 쓰지 않는다"

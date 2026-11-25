@@ -169,9 +169,12 @@ impl Decoder<'_, '_> {
     /// this file or another type file of its pack (`hbs_catalog.md` 16.7, judgment D-24). Not
     /// looked at when the file's `unit` table is broken.
     pub(crate) fn foreign(&self, unit: &Unit) -> Result<(), Fail> {
+        let Some(pack_units) = self.pack_units else {
+            return Ok(());
+        };
         if self.product.lookup(&unit.symbol).is_none()
             && self.declared.units.lookup(&unit.symbol) == Lookup::Undeclared
-            && !self.pack_units.iter().any(|symbol| *symbol == unit.symbol)
+            && !pack_units.iter().any(|symbol| *symbol == unit.symbol)
         {
             return Err(Fail::new(
                 CatalogKind::UnitForeign,

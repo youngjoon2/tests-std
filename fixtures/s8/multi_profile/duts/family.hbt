@@ -1,0 +1,3 @@
+group settle
+  about Common to the Nova family, imported by its procedure file: let the rails settle
+  wait 12 ms

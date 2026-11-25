@@ -47,6 +47,16 @@ impl DutLayer {
     pub fn extends(&self) -> Option<&Spanned<Name>> {
         self.extends.as_ref()
     }
+
+    /// The `procedures` this layer writes, with the range of the value in its file; `None`
+    /// when it writes none. The procedure files of a chain merge by group name, the nearer
+    /// layer's first (judgment D-22): a caller reads each layer's.
+    pub fn procedures(&self) -> Option<&Spanned<String>> {
+        self.file.items.iter().find_map(|item| match &item.part {
+            Part::Procedures(Some(procedures)) => Some(procedures),
+            _ => None,
+        })
+    }
 }
 
 /// Decodes one profile file of a chain as a layer: the keys of the file, each checked by

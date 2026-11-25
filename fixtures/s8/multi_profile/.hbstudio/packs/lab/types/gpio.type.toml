@@ -1,0 +1,97 @@
+type = "lab.gpio@1"
+title = "GPIO pin (test pack)"
+help = "Invented GPIO adapter pin of the multi-profile fixture. The role names its safe position."
+per_channel = true
+limit_kinds = ["vref"]
+
+[safe.position.low]
+verb = "drive_low"
+confirm = "level == low"
+[safe.position.high]
+verb = "drive_high"
+confirm = "level == high"
+[safe.position.hiz]
+verb = "release"
+confirm = "level == hiz"
+
+[verb.drive_low]
+effect = { toward_safe = "de_energize", otherwise = "energize" }
+confirmed_by = "level"
+pair = "drive"
+
+[verb.drive_high]
+effect = { toward_safe = "de_energize", otherwise = "energize" }
+confirmed_by = "level"
+pair = "drive"
+
+[verb.release]
+effect = { toward_safe = "de_energize", otherwise = "energize" }
+confirmed_by = "level"
+pair = "drive"
+
+[reading.level]
+class = "level"
+values = ["low", "high", "hiz", "unknown"]
+not_known = ["unknown"]
+origin = "setpoint_readback"
+poll_period = "20 ms"
+
+[reading.pin_voltage]
+class = "level"
+unit = "V"
+origin = "measured"
+poll_period = "20 ms"
+
+[reading.edge]
+class = "event"
+origin = "measured"
+[reading.edge.field.dir]
+values = ["rising", "falling"]
+
+[group.pulse.verb.pulse]
+effect = "energize"
+pair = "drive"
+timing = "device_timed"
+timed_by = "width"
+[group.pulse.verb.pulse.param.width]
+type = "duration"
+range = "1 ms .. 10 s"
+
+[group.vref.verb.set_vref]
+effect = "setpoint"
+confirmed_by = "vref"
+[group.vref.verb.set_vref.param.voltage]
+type = "voltage"
+limit = "vref"
+[group.vref.reading.vref]
+class = "level"
+unit = "V"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[twin]
+state = { level = "hiz", vref = "3.3 V" }
+input = { v_pin = "0 V" }
+groups = ["pulse", "vref"]
+[twin.verb.drive_low]
+set = { level = "low" }
+[twin.verb.drive_high]
+set = { level = "high" }
+[twin.verb.release]
+set = { level = "hiz" }
+[twin.verb.pulse]
+set = { level = "high" }
+later = [{ after = "{width}", set = { level = "low" } }]
+[twin.verb.set_vref]
+set = { vref = "{voltage}" }
+[twin.reading.level]
+value = "level"
+[twin.reading.pin_voltage]
+value = "v_pin"
+[twin.reading.vref]
+value = "vref"
+[twin.rating.vref]
+max = "5 V"
+[[twin.rule]]
+when = ["v_pin > 2 V"]
+emit = { edge = { dir = "rising" } }

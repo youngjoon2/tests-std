@@ -1,0 +1,13 @@
+schema = 1
+
+[pack]
+lab = "=0.1.0"
+
+[type]
+supply = 1
+console = 1
+can = 1
+"lab.dmm" = 1
+"lab.gpio" = 1
+"lab.cell" = 1
+"lab.gauge" = 1

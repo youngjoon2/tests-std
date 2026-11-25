@@ -849,31 +849,33 @@ fn a_state_pair_holds_two_verbs_and_the_safe_verb() {
     assert_eq!(found(&nothing), [("pair-incomplete", "\"p\"".to_owned())]);
 }
 
-/// 16.7: a type file writes the product's units and its own; a unit of the table that another
-/// file declared is `unit-foreign`, on a field's `unit` and on a quantity.
+/// 16.7 with judgment D-24: which pack's units a type file may write is the registry's rule
+/// (`build::a_unit_of_one_type_file_is_the_packs_in_its_other_files`); `decode_type` alone
+/// takes every unit of the table it is given (the simulator decodes the files the registry
+/// took, with the run's table), and a symbol the table lacks is `unit-unknown`. Catches: a
+/// file-scoped rule in `decode_type` that refuses a pack unit another type file declared.
 #[test]
-fn a_unit_another_file_declared_is_foreign() {
-    let meter = "type = \"acme.meter@1\"\nper_channel = false\nsafe = \"none\"\n[reading.speed]\nclass = \"level\"\nunit = \"rpm\"\norigin = \"measured\"\npoll_period = \"1 s\"\n[twin]\nstate = { top = \"5 rpm\" }\n";
-    let other: TypeName = type_name("other");
+fn decode_type_takes_every_unit_of_the_table_it_is_given() {
+    let meter = "type = \"acme.meter@1\"
+per_channel = false
+safe = \"none\"
+[reading.speed]
+class = \"level\"
+unit = \"rpm\"
+origin = \"measured\"
+poll_period = \"1 s\"
+[twin]
+state = { top = \"5 rpm\" }
+";
+    let acme: TypeName = type_name("acme");
     let declared = [UnitDecl {
         symbol: "rpm".to_owned(),
-        dimension: "other.speed".to_owned(),
+        dimension: "acme.speed".to_owned(),
         factor: decimal(1, 0),
     }];
-    let (units, problems) = UnitTable::product().with_units(&[(&other, &declared[..])]);
+    let (units, problems) = UnitTable::product().with_units(&[(&acme, &declared[..])]);
     assert!(problems.is_empty());
-    assert_eq!(
-        found_with(meter, &units),
-        [
-            ("unit-foreign", "\"rpm\"".to_owned()),
-            ("unit-foreign", "\"5 rpm\"".to_owned())
-        ]
-    );
-    let own = meter.replace(
-        "safe = \"none\"\n",
-        "safe = \"none\"\n[unit.rpm]\ndimension = \"other.speed\"\nfactor = \"1\"\n",
-    );
-    assert_eq!(found_with(&own, &units), []);
+    assert_eq!(found_with(meter, &units), []);
     assert_eq!(
         found(meter),
         [

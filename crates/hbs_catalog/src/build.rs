@@ -131,7 +131,7 @@ pub(crate) fn build(
             .map(|declaration| declaration.symbol)
             .collect();
         for file in &pack.part.types {
-            let result = decode_type_of_pack(&file.tree, &units, &pack_units, &problems);
+            let result = decode_type_of_pack(&file.tree, &units, Some(&pack_units), &problems);
             let Some(kind) = result.value else {
                 problems.push(RegistryProblem::Pack {
                     place: pack.part.place,

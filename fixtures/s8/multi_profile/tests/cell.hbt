@@ -1,0 +1,29 @@
+uses lab.cell vessel
+uses can bus
+uses lab.gauge gauge
+
+# The pressure cell of the nova fixture: a pack group with a default argument in the product
+# unit kPa (judgment D-24), a CAN frame and a cell event in one window, a let value, a for each
+# over pressures, a repeat, and the gauge whose type reads kPa that the cell's type file
+# declares (one pack, two type files). Orion has no cell: the test applies there, so its
+# role stays an error.
+
+test Cell commands
+  id cell
+  tags cell
+  call lab.charge chamber=vessel
+    within 300 ms
+      expect bus.frame id=0x321
+      expect vessel.threshold.code == 7
+  let first = vessel.pressure
+  expect vessel.pressure == 1000 Pa +- 1 Pa
+  expect vessel.pressure == $first +- 1 Pa
+  expect gauge.pressure == 1.5 kPa +- 0.1 kPa
+  for each level in 1200 Pa, 2 kPa
+    vessel.adjust amount=$level
+    expect vessel.pressure == $level +- 1 Pa
+  repeat 2
+    expect vessel.state == active
+  bus.send id=0x210 data=hex"01 02"
+  teardown
+    vessel.vent

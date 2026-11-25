@@ -1,0 +1,39 @@
+import '../commands/common.hbt'
+uses supply main
+uses console uart
+uses can bus
+
+# CAN tests for the boards that have a bus: by feature (needs can_bus) and by naming the
+# profiles (duts). A duts line of two profiles calls dut.boot: each profile is checked with
+# its own procedure file (judgment D-19). orion declares no bus: only tests it skips use it
+# (judgment D-20).
+
+test Heartbeat frame
+  id heartbeat
+  tags smoke can
+  needs can_bus
+  call dut.boot psu=main con=uart
+    within 500 ms
+      expect bus.frame id=$dut.var.heartbeat_id
+  bus.send id=0x200 data=hex"01 02"
+  teardown
+    call shutdown psu=main
+
+test Boot on both nova boards
+  id listed_boot
+  tags can
+  duts nova_a nova_b
+  call dut.boot psu=main con=uart
+  expect main.output == on
+  teardown
+    call shutdown psu=main
+
+test Bus quiet while powered off
+  id quiet
+  tags can
+  duts nova_a nova_b
+  start bus.log as trace
+    within 0 s .. 200 ms full
+      never bus.frame id=0x100
+  stop trace
+  attach trace

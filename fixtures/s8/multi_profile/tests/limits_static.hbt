@@ -1,0 +1,14 @@
+uses supply main
+
+# One file, two answers: 20 V is over nova_a's rail (max 16 V) and inside nova_b's
+# (max 32 V). Orion has no rail vbat and a 5.5 V maximum.
+
+test Twenty volts on the rail
+  id over_rail
+  tags negative limits
+  main.set voltage=20V limit=500mA
+  main.on
+  wait 100 ms
+  expect main.voltage == 20 V +- 1 %
+  teardown
+    main.off

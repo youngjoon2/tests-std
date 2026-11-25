@@ -251,10 +251,12 @@ fn an_unresolved_line_or_an_error_is_findings_also_beside_a_skipped_test() {
 }
 
 /// The profiles a `duts` line lists are read beside the run's profile (20.4 A8): one that reads
-/// is no finding; one that is missing and one whose chain does not read are each an error on
-/// the `duts` line, so the check is `Findings`, and the test that names only an unreadable
-/// profile is still said skipped. Slips: an unreadable listed profile not counted, the load
-/// stopping on it, a test naming only that profile shown as checked.
+/// is no finding; one that is missing (`dut-profile-unknown`) and one whose chain does not read
+/// (`dut-profile-unreadable`) are each a warning on the `duts` line that names the profile and
+/// the cause, so the check stays `Clean` and the profiles that remain are checked (judgment
+/// D-21); the test that names only an unreadable profile is still said skipped. Slips: a
+/// listed profile that is gone refusing the check of the others, the load stopping on it, the
+/// two causes told alike, a test naming only that profile shown as checked.
 #[test]
 fn the_listed_profiles_count_as_the_plan_finds_them() {
     let case = Case::new("cli-check-listed");
@@ -275,27 +277,20 @@ fn the_listed_profiles_count_as_the_plan_finds_them() {
         "uses supply main\n\ntest Gone\n  duts board gone\n  main.off\n\ntest Loop only\n  duts loop\n  main.off\n",
     );
     let called = case.check(&[TEST], DUT);
-    assert_eq!(called.code(), CheckCode::Findings);
+    assert_eq!(called.code(), CheckCode::Clean, "{:?}", called.err);
     assert_eq!(called.out, skipped("해당 없음", "Loop only"));
-    let unreadable = |line: usize, column: usize| {
-        format!(
-            "{}:{line}:{column} error[dut-profile-unreadable] ",
-            case.shown(TEST)
-        )
-    };
-    let gone = called.holding(&unreadable(4, 14));
-    let looped = called.holding(&unreadable(8, 8));
+    let gone = called.holding(&format!(
+        "{}:4:14 warning[dut-profile-unknown] DUT 프로필 `gone`이 없다",
+        case.shown(TEST)
+    ));
+    let looped = called.holding(&format!(
+        "{}:8:8 warning[dut-profile-unreadable] DUT 프로필 `loop`을 읽지 못했다: ",
+        case.shown(TEST)
+    ));
     assert_eq!(gone.len(), 1, "{:?}", called.err);
-    assert!(
-        gone[0].contains(&format!(
-            "{}: 파일을 읽지 못했다: ",
-            case.shown("검사 폴더/duts/gone.dut.toml")
-        )),
-        "{gone:?}"
-    );
     assert_eq!(looped.len(), 1, "{:?}", called.err);
     assert!(
-        looped[0].ends_with("프로필 사슬이 돈다: loop → loop"),
+        looped[0].contains("프로필 사슬이 돈다: loop → loop"),
         "{looped:?}"
     );
 }
