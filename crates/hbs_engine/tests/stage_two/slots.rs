@@ -199,7 +199,7 @@ fn a_repeat_count_outside_zero_to_max_repeat_is_the_nodes_error() {
 
 /// The std types with a level `main.delay` whose one field is a duration, polled as the
 /// supply's levels are (no std reading holds a duration; the twin has none and a hook answers).
-fn with_delay() -> hbs_catalog::Registry {
+pub(super) fn with_delay() -> hbs_catalog::Registry {
     std_with(|types| {
         let Some(supply) = types
             .iter_mut()
