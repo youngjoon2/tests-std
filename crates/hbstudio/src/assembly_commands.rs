@@ -38,7 +38,10 @@ fn with_test_extension(path: PathBuf) -> PathBuf {
     if path.extension().is_some() || path.file_name().is_none() {
         return path;
     }
-    let mut name = path.file_name().map(std::ffi::OsStr::to_os_string).unwrap_or_default();
+    let mut name = path
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
     name.push(".hbt");
     path.with_file_name(name)
 }
@@ -244,12 +247,21 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) -> bool {
         let panel = match id {
-            crate::COMMAND_SHOW_EXPLORER => Some((crate::COMMAND_SHOW_EXPLORER, super::register::EXPLORER_PANEL)),
-            crate::COMMAND_SHOW_OUTLINE => Some((crate::COMMAND_SHOW_OUTLINE, super::register::OUTLINE_PANEL)),
-            crate::COMMAND_SHOW_COMMAND => Some((crate::COMMAND_SHOW_COMMAND, crate::PANEL_COMMAND)),
+            crate::COMMAND_SHOW_EXPLORER => Some((
+                crate::COMMAND_SHOW_EXPLORER,
+                super::register::EXPLORER_PANEL,
+            )),
+            crate::COMMAND_SHOW_OUTLINE => {
+                Some((crate::COMMAND_SHOW_OUTLINE, super::register::OUTLINE_PANEL))
+            }
+            crate::COMMAND_SHOW_COMMAND => {
+                Some((crate::COMMAND_SHOW_COMMAND, crate::PANEL_COMMAND))
+            }
             crate::COMMAND_SHOW_BENCH => Some((crate::COMMAND_SHOW_BENCH, BENCH_PANEL)),
             crate::COMMAND_SHOW_RUN => Some((crate::COMMAND_SHOW_RUN, crate::PANEL_RUN)),
-            crate::COMMAND_SHOW_RESULTS => Some((crate::COMMAND_SHOW_RESULTS, crate::PANEL_RESULTS)),
+            crate::COMMAND_SHOW_RESULTS => {
+                Some((crate::COMMAND_SHOW_RESULTS, crate::PANEL_RESULTS))
+            }
             _ => None,
         };
         if let Some((command, panel)) = panel {
@@ -280,9 +292,10 @@ impl Assembly {
                 });
             }
             crate::COMMAND_FORMAT_DOCUMENT => self.format_document(context, cx),
-            crate::COMMAND_CONVERSATION_ATTACH => {
-                self.conversation_command(hbs_view_conversation::ConversationAction::ChooseAttachments, cx)
-            }
+            crate::COMMAND_CONVERSATION_ATTACH => self.conversation_command(
+                hbs_view_conversation::ConversationAction::ChooseAttachments,
+                cx,
+            ),
             crate::COMMAND_CONVERSATION_CLOSE => {
                 self.conversation_command(hbs_view_conversation::ConversationAction::Close, cx)
             }
@@ -313,7 +326,9 @@ impl Assembly {
         let Some(shell) = self.shell.clone() else {
             return;
         };
-        if let Err(error) = shell.update(cx, |shell, cx| shell.activate_panel(panel, true, window, cx)) {
+        if let Err(error) = shell.update(cx, |shell, cx| {
+            shell.activate_panel(panel, true, window, cx)
+        }) {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| command_failed_text(command_title_in(id, lang), &error.text_in(lang)),
@@ -327,7 +342,11 @@ impl Assembly {
     /// text with a syntax or structure error is not changed and the notice says why; a text
     /// in the standard form already is left as it is.
     fn format_document(&mut self, context: &CommandContext, cx: &mut Context<Self>) {
-        let Some(id) = context.active_tab.as_ref().and_then(|tab| self.document_of(tab)) else {
+        let Some(id) = context
+            .active_tab
+            .as_ref()
+            .and_then(|tab| self.document_of(tab))
+        else {
             return;
         };
         let Some(snapshot) = self.models.documents.read(cx).snapshot(id) else {
@@ -373,7 +392,13 @@ impl Assembly {
             return;
         }
         let edited = self.models.documents.update(cx, |documents, cx| {
-            documents.edit(id, revision, &patches, hbs_workspace::EditMerge::NewStep, cx)
+            documents.edit(
+                id,
+                revision,
+                &patches,
+                hbs_workspace::EditMerge::NewStep,
+                cx,
+            )
         });
         if let Err(error) = edited {
             self.translated_notice(
@@ -381,7 +406,10 @@ impl Assembly {
                 |lang| {
                     command_failed_text(
                         title(lang),
-                        &hbs_workspace::edit_failure_text_in(&error, crate::text::model_language(lang)),
+                        &hbs_workspace::edit_failure_text_in(
+                            &error,
+                            crate::text::model_language(lang),
+                        ),
                     )
                 },
                 cx,
@@ -617,8 +645,7 @@ impl Assembly {
             .active_tab
             .as_ref()
             .is_some_and(|tab| self.parts.subviews.borrow().contains_key(tab));
-        let elsewhere = named
-            && context.active_subview.as_ref() != Some(&self.fixed.view_ids[0]);
+        let elsewhere = named && context.active_subview.as_ref() != Some(&self.fixed.view_ids[0]);
         if elsewhere && !self.choose_subview(context, 0, window, cx) {
             return;
         }

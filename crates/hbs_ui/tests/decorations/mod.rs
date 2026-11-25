@@ -690,7 +690,12 @@ fn a_second_mark_under_the_caret_is_counted_in_the_strip(cx: &mut TestAppContext
     assert_eq!(strip.others, 1);
     assert!(editor.harness.bounds("editor-mark-others").is_some());
     // One mark: no row of others.
-    set(&mut editor, Vec::new(), vec![mark(0..3, MarkStyle::Error, "문제")], false);
+    set(
+        &mut editor,
+        Vec::new(),
+        vec![mark(0..3, MarkStyle::Error, "문제")],
+        false,
+    );
     let strip = frame(&mut editor).mark_message.unwrap();
     assert_eq!(strip.others, 0);
     assert!(editor.harness.bounds("editor-mark-others").is_none());

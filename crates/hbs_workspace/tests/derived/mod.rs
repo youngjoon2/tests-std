@@ -389,7 +389,12 @@ fn the_authoring_list_keeps_an_unpermitted_code_command_its_role_argument_and_bi
     let group = choices
         .iter()
         .find(|c| c.label == "call demo.spin_up")
-        .unwrap_or_else(|| panic!("no spin_up among {:?}", choices.iter().map(|c| &c.label).collect::<Vec<_>>()));
+        .unwrap_or_else(|| {
+            panic!(
+                "no spin_up among {:?}",
+                choices.iter().map(|c| &c.label).collect::<Vec<_>>()
+            )
+        });
     assert!(group.disabled.is_none());
     assert_eq!(
         group.note.as_ref().map(|note| note.text(Language::Korean)),

@@ -15,7 +15,9 @@ pub enum FileError {
     /// The name ends in `.hbt` or `.csv` in other letter case (`TC.CSV`): file kinds match
     /// their suffix exactly, so it is no test file (FR-UXA-48). `found` is the name's suffix
     /// as written.
-    LetterCase { found: String },
+    LetterCase {
+        found: String,
+    },
     Read(hbs_files::InputError),
     Text(hbs_text::TextError),
     Conversion(Vec<Refusal>),

@@ -662,7 +662,12 @@ impl Assembly {
         let recent = self
             .recent_folders
             .iter()
-            .map(|folder| (name_of(folder), SharedString::from(folder.display().to_string())))
+            .map(|folder| {
+                (
+                    name_of(folder),
+                    SharedString::from(folder.display().to_string()),
+                )
+            })
             .collect();
         let busy = self.welcome_busy(cx).then_some(hbs_ui::UiPhrase::new(
             "bench connected or run in progress",
@@ -701,7 +706,8 @@ impl Assembly {
         let bench = &self.models.station.read(cx).snapshot().bench;
         let labels = crate::text::model_language(self.parts.look().language).labels();
         let (icon, tone) = bench_style(bench);
-        let safety: Option<SharedString> = bench.safety_request_unavailable_in(labels).map(Into::into);
+        let safety: Option<SharedString> =
+            bench.safety_request_unavailable_in(labels).map(Into::into);
         self.in_main_window(cx, |shell, _, cx| {
             shell.update(cx, |s, cx| {
                 s.set_bench_status_style(hbs_shell::BenchStatusStyle { icon, tone }, cx);

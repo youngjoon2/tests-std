@@ -33,7 +33,10 @@ fn key_name(key: &str) -> String {
     match key {
         "pagedown" => "PageDown".to_owned(),
         "pageup" => "PageUp".to_owned(),
-        _ if key.len() > 1 && key.starts_with('f') && key[1..].bytes().all(|b| b.is_ascii_digit()) => {
+        _ if key.len() > 1
+            && key.starts_with('f')
+            && key[1..].bytes().all(|b| b.is_ascii_digit()) =>
+        {
             key.to_ascii_uppercase()
         }
         _ => capital(key),

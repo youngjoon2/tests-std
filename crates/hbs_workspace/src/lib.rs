@@ -118,13 +118,13 @@ pub use hbs_files::{
     TomlError, excerpt, kind_of,
 };
 pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
+/// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
+/// it (`reach_error_text_in`).
+pub use hbs_plan::ReachError;
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).
 pub use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
-/// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
-/// it (`reach_error_text_in`).
-pub use hbs_plan::ReachError;
 
 /// The words of `error` in `lang` (FR-UXA-28): which group two supplied command files declare.
 pub fn reach_error_text_in(error: &ReachError, lang: Language) -> String {
@@ -137,17 +137,15 @@ pub fn reach_error_text_in(error: &ReachError, lang: Language) -> String {
         ),
     }
 }
-pub use ids::{CreateRequest, DocumentId, OpenRequest};
 /// Why a document was not put into the standard form (`standard_form`).
 pub use hbs_script::FormatRefusal;
+pub use ids::{CreateRequest, DocumentId, OpenRequest};
 
 /// The patches that put `text` into the standard form of design 6.3, what `hbs fmt` writes
 /// (`hbs_script::format` over the parse of `text`); a document with a syntax or structure
 /// error is refused whole. The editor's `문서 정리` applies them as one step (FR-GAP-11).
 /// Blocking: the caller runs it on its background executor.
-pub fn standard_form(
-    text: &hbs_text::TextDocument,
-) -> Result<Vec<hbs_text::Patch>, FormatRefusal> {
+pub fn standard_form(text: &hbs_text::TextDocument) -> Result<Vec<hbs_text::Patch>, FormatRefusal> {
     hbs_script::format(text, &hbs_script::parse(text))
 }
 pub use navigator::{

@@ -12,8 +12,8 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{SharedString, TestAppContext};
 use hbs_shell::{
-    APP_NAME, Availability, BenchStatusStyle, COMMAND_TAB_SAVE, Command, OneLine, RUN_START, Registry,
-    SETTINGS_OPEN,
+    APP_NAME, Availability, BenchStatusStyle, COMMAND_TAB_SAVE, Command, OneLine, RUN_START,
+    Registry, SETTINGS_OPEN,
 };
 use hbs_ui::{StatusTone, icons::Icon};
 
@@ -171,7 +171,10 @@ fn the_bench_state_in_the_status_bar_has_its_icon(cx: &mut TestAppContext) {
         );
     });
     h.draw();
-    assert!(h.bounds("status:triangle-alert.svg:안전 미확인 · 낡음").is_some());
+    assert!(
+        h.bounds("status:triangle-alert.svg:안전 미확인 · 낡음")
+            .is_some()
+    );
 }
 
 /// FR-UXA-40: catches a window without a title. With no folder and no file the window's title

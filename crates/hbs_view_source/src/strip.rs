@@ -129,7 +129,9 @@ pub fn strip_items_in(
         |state: &LayerState| matches!(state, LayerState::Unavailable(LayerReason::NotThisKind));
     let applies = analysis.layers.iter().filter(|state| !not_this_kind(state));
     let all_ran = applies.clone().count() > 0
-        && applies.clone().all(|state| matches!(state, LayerState::Done));
+        && applies
+            .clone()
+            .all(|state| matches!(state, LayerState::Done));
     if analysis.layers.iter().all(not_this_kind) {
         items.push(StripItem::new(
             StripKind::Unavailable(CheckLayer::Text),

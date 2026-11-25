@@ -201,7 +201,10 @@ fn the_bench_fields_follow_the_language_and_say_why(cx: &mut TestAppContext) {
         english.iter().any(|t| t.ends_with(" · No settings schema")),
         "{english:?}"
     );
-    assert!(!english.iter().any(|t| t.contains("설정 스키마 없음")), "{english:?}");
+    assert!(
+        !english.iter().any(|t| t.contains("설정 스키마 없음")),
+        "{english:?}"
+    );
     assert!(
         v.debug_bounds("bench-save-unavailable:Unavailable (No change to save)")
             .is_some()

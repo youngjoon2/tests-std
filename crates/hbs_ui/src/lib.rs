@@ -34,12 +34,12 @@ pub mod tree;
 pub use appearance::{UiAppearance, UiLanguage, UiPhrase, UiStyle};
 pub use button::{Button, DERIVED_STYLES, StatusLabel, StatusTone};
 pub use focus::{FocusRegion, focus_handle, focus_scope, restore_hidden_focus};
-pub use key_label::key_label;
 pub use input_keymap::TEXT_AREA_CONTEXT;
 pub use input_keymap::{
     TEXT_INPUT_COMPOSING_CONTEXT, TEXT_INPUT_CONTEXT, install_text_input_keymap,
     install_text_input_keymap_passing,
 };
+pub use key_label::key_label;
 pub use text_area::{
     TEXT_AREA_MAX_BYTES, TEXT_AREA_MAX_LINES, TEXT_AREA_MIN_LINES, TextArea, TextAreaEvent,
     TextAreaFrame,

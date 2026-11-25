@@ -761,9 +761,15 @@ fn not_shown(toks: &[Token<'_>]) -> Vec<(usize, usize)> {
     for (i, t) in toks.iter().enumerate() {
         let open = if t.ident("fn") && toks.get(i + 1).is_some_and(|n| n.ident("fmt")) {
             (i + 2..toks.len()).find(|&k| toks[k].is("{"))
-        } else if ["panic", "unreachable", "assert", "assert_eq", "debug_assert"]
-            .iter()
-            .any(|name| t.ident(name))
+        } else if [
+            "panic",
+            "unreachable",
+            "assert",
+            "assert_eq",
+            "debug_assert",
+        ]
+        .iter()
+        .any(|name| t.ident(name))
             && toks.get(i + 1).is_some_and(|n| n.is("!"))
             && toks.get(i + 2).is_some_and(|n| n.is("("))
         {
@@ -778,9 +784,16 @@ fn not_shown(toks: &[Token<'_>]) -> Vec<(usize, usize)> {
             None
         };
         let Some(open) = open else { continue };
-        let pair = if toks[open].is("{") { ("{", "}") } else { ("(", ")") };
+        let pair = if toks[open].is("{") {
+            ("{", "}")
+        } else {
+            ("(", ")")
+        };
         let close = group_end(toks, open, pair);
-        out.push((toks[open].start, toks.get(close).map_or(usize::MAX, |c| c.end)));
+        out.push((
+            toks[open].start,
+            toks.get(close).map_or(usize::MAX, |c| c.end),
+        ));
     }
     out
 }
@@ -800,9 +813,16 @@ fn rebound_in_language(toks: &[Token<'_>], i: usize, name: &str) -> bool {
                 .iter()
                 .take_while(|t| !t.is(";"))
                 .any(|t| {
-                    ["message_in", "text_in", "notice_text", "label", "reason_in", "ui_format"]
-                        .iter()
-                        .any(|call| t.ident(call))
+                    [
+                        "message_in",
+                        "text_in",
+                        "notice_text",
+                        "label",
+                        "reason_in",
+                        "ui_format",
+                    ]
+                    .iter()
+                    .any(|call| t.ident(call))
                 })
     })
 }
@@ -834,17 +854,15 @@ fn calls_to_string(toks: &[Token<'_>], i: usize) -> bool {
 /// What `text` (the file `file`) shows in one language by the two shapes of the third rule.
 fn one_sided(file: &str, text: &str) -> Vec<Finding> {
     let toks = tokens(text);
-    let mut skipped: Vec<(usize, usize)> =
-        gated(&toks).iter().map(|g| (g.start, g.end)).collect();
+    let mut skipped: Vec<(usize, usize)> = gated(&toks).iter().map(|g| (g.start, g.end)).collect();
     skipped.extend(not_shown(&toks));
     let mut out = Vec::new();
     for (i, t) in toks.iter().enumerate() {
         if inside(t.start, &skipped) {
             continue;
         }
-        let listed = korean_member_alone(&toks, i)
-            || shows_display(&toks, i)
-            || calls_to_string(&toks, i);
+        let listed =
+            korean_member_alone(&toks, i) || shows_display(&toks, i) || calls_to_string(&toks, i);
         if listed {
             let start = if t.kind == Kind::Ident {
                 toks[member_start(&toks, i)].start
@@ -940,7 +958,11 @@ fn the_screen_crates_show_no_text_in_korean_only() {
 /// or gpui's text, which the screen shows as it is (`ux.md` 1: "시스템의 글"), or the kit's
 /// own words already made in the window's language, as `(file, text as listed, reason)`.
 const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
-    ("hbs_ui/src/editor/element.rs", "error.to_string()", "gpui's paint error"),
+    (
+        "hbs_ui/src/editor/element.rs",
+        "error.to_string()",
+        "gpui's paint error",
+    ),
     (
         "hbs_ui/src/editor/element.rs",
         "\"Editor text could not be drawn: {error}\"",
@@ -961,7 +983,11 @@ const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
         "\"Input protection key not registered ({keys}): {error}\"",
         "gpui's keystroke parse error",
     ),
-    ("hbs_ui/src/text_area.rs", "error.to_string()", "gpui's paint error"),
+    (
+        "hbs_ui/src/text_area.rs",
+        "error.to_string()",
+        "gpui's paint error",
+    ),
     (
         "hbs_ui/src/text_area.rs",
         "\"Input text could not be drawn: {error}\"",
@@ -992,20 +1018,60 @@ const SYSTEM_TEXT: [(&str, &str, &str); 20] = [
         "e.to_string()",
         "std's formatting error of the TOML writer",
     ),
-    ("hbs_workspace/src/disk.rs", "error.to_string()", "the operating system's I/O error"),
-    ("hbs_workspace/src/example.rs", "\"{} · {e}\"", "the operating system's I/O error"),
-    ("hbs_workspace/src/example.rs", "\"{} · {error}\"", "the operating system's I/O error"),
-    ("hbs_workspace/src/registry.rs", "e.to_string()", "the operating system's I/O error"),
-    ("hbs_workspace/src/scenario_file.rs", "e.to_string()", "the operating system's I/O error"),
-    ("hbs_workspace/src/settings.rs", "error.to_string()", "std's UTF-8 error"),
-    ("hbstudio/src/assembly_commands.rs", "error.to_string()", "gpui's path window error"),
-    ("hbstudio/src/assembly_test_file.rs", "e.to_string()", "gpui's path window error"),
+    (
+        "hbs_workspace/src/disk.rs",
+        "error.to_string()",
+        "the operating system's I/O error",
+    ),
+    (
+        "hbs_workspace/src/example.rs",
+        "\"{} · {e}\"",
+        "the operating system's I/O error",
+    ),
+    (
+        "hbs_workspace/src/example.rs",
+        "\"{} · {error}\"",
+        "the operating system's I/O error",
+    ),
+    (
+        "hbs_workspace/src/registry.rs",
+        "e.to_string()",
+        "the operating system's I/O error",
+    ),
+    (
+        "hbs_workspace/src/scenario_file.rs",
+        "e.to_string()",
+        "the operating system's I/O error",
+    ),
+    (
+        "hbs_workspace/src/settings.rs",
+        "error.to_string()",
+        "std's UTF-8 error",
+    ),
+    (
+        "hbstudio/src/assembly_commands.rs",
+        "error.to_string()",
+        "gpui's path window error",
+    ),
+    (
+        "hbstudio/src/assembly_test_file.rs",
+        "e.to_string()",
+        "gpui's path window error",
+    ),
 ];
 
 /// More places of the third rule that are the system's text, in the files of the assembly.
 const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 3] = [
-    ("hbstudio/src/assembly_welcome.rs", "e.to_string()", "gpui's path window error"),
-    ("hbstudio/src/assembly_window.rs", "error.to_string()", "gpui's window error"),
+    (
+        "hbstudio/src/assembly_welcome.rs",
+        "e.to_string()",
+        "gpui's path window error",
+    ),
+    (
+        "hbstudio/src/assembly_window.rs",
+        "error.to_string()",
+        "gpui's window error",
+    ),
     (
         "hbstudio/src/main.rs",
         "\"{EXECUTABLE_UNKNOWN}: {error}\"",
@@ -1017,20 +1083,56 @@ const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 3] = [
 /// asks the lead for them): `(file, text as listed, what is to be looked at)`. Each must still
 /// stand where it is listed, so that one fixed leaves this list.
 const LEFT_TO_OTHERS: [(&str, &str, &str); 10] = [
-    ("hbs_assist/src/display.rs", "self.korean", "a Korean half read alone"),
-    ("hbs_assist/src/display.rs", "error.to_string()", "a Display of unknown language"),
-    ("hbs_assist/src/peer.rs", "e.to_string()", "a Display of unknown language"),
-    ("hbs_runs/src/load.rs", "\"Line {number} · {error}\"", "a Display of unknown language"),
-    ("hbs_runs/src/load.rs", "\"{number}행 · {error}\"", "a Display of unknown language"),
-    ("hbs_runs/src/reviewed_input.rs", "error.to_string()", "a Display of unknown language"),
-    ("hbs_runs/src/reviewed_input.rs", "e.to_string()", "a Display of unknown language"),
+    (
+        "hbs_assist/src/display.rs",
+        "self.korean",
+        "a Korean half read alone",
+    ),
+    (
+        "hbs_assist/src/display.rs",
+        "error.to_string()",
+        "a Display of unknown language",
+    ),
+    (
+        "hbs_assist/src/peer.rs",
+        "e.to_string()",
+        "a Display of unknown language",
+    ),
+    (
+        "hbs_runs/src/load.rs",
+        "\"Line {number} · {error}\"",
+        "a Display of unknown language",
+    ),
+    (
+        "hbs_runs/src/load.rs",
+        "\"{number}행 · {error}\"",
+        "a Display of unknown language",
+    ),
+    (
+        "hbs_runs/src/reviewed_input.rs",
+        "error.to_string()",
+        "a Display of unknown language",
+    ),
+    (
+        "hbs_runs/src/reviewed_input.rs",
+        "e.to_string()",
+        "a Display of unknown language",
+    ),
     (
         "hbs_view_monitor/src/form/direct.rs",
         "\"Limit quantity {text} · {e}\"",
         "a Display of unknown language",
     ),
-    ("hbs_view_monitor/src/form.rs", "\"{} · {e}\"", "a Display of unknown language"),
-    ("hbstudio/src/assembly_assist.rs", "e.to_string()", "a Display of unknown language"),
+    (
+        "hbs_view_monitor/src/form.rs",
+        "\"{} · {e}\"",
+        "a Display of unknown language",
+    ),
+    (
+        "hbstudio/src/assembly_assist.rs",
+        "e.to_string()",
+        "a Display of unknown language",
+    ),
 ];
 
 /// One more place left to another package (its Korean twin of the place above).
@@ -1091,10 +1193,19 @@ fn the_screen_crates_read_no_half_of_a_pair_and_no_display_of_unknown_language()
 fn the_detector_reads_halves_and_displays() {
     let cases: [(&str, usize); 9] = [
         ("fn f(t: P) -> &str { t.korean }", 1),
-        ("fn f(t: P) -> Command { Command::new(id, t.korean, run) }", 1),
-        ("fn f(l: L, t: P) -> &str { l.select(t.english, t.korean) }", 0),
+        (
+            "fn f(t: P) -> Command { Command::new(id, t.korean, run) }",
+            1,
+        ),
+        (
+            "fn f(l: L, t: P) -> &str { l.select(t.english, t.korean) }",
+            0,
+        ),
         ("fn f(t: P) -> (&str, &str) { (t.english, t.korean) }", 0),
-        ("fn f(t: P) -> Q { Q { english: t.english, korean: t.korean } }", 0),
+        (
+            "fn f(t: P) -> Q { Q { english: t.english, korean: t.korean } }",
+            0,
+        ),
         ("fn f(e: E) -> String { format!(\"failed: {e}\") }", 1),
         ("fn f(e: E) -> String { e.to_string() }", 1),
         ("fn f(e: E) -> String { format!(\"failed: {e:?}\") }", 0),

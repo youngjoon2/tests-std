@@ -24,11 +24,10 @@ fn without_a_chosen_card_the_move_buttons_say_why(cx: &mut TestAppContext) {
     assert_eq!(h.frame(|view, cx| view.frame(cx).card), None);
     for id in ["move-up", "move-down"] {
         assert!(
-            h.cx
-                .debug_bounds(Box::leak(
-                    format!("{id}-unavailable:쓸 수 없음(고른 카드 없음)").into_boxed_str()
-                ))
-                .is_some(),
+            h.cx.debug_bounds(Box::leak(
+                format!("{id}-unavailable:쓸 수 없음(고른 카드 없음)").into_boxed_str()
+            ))
+            .is_some(),
             "{id}"
         );
     }
@@ -45,7 +44,10 @@ fn without_a_chosen_card_the_move_buttons_say_why(cx: &mut TestAppContext) {
     };
     h.cx.simulate_click(bounds.center(), Modifiers::none());
     h.draw();
-    assert_eq!(&*notices.borrow(), &["쓸 수 없음(고른 카드 없음)".to_owned()]);
+    assert_eq!(
+        &*notices.borrow(),
+        &["쓸 수 없음(고른 카드 없음)".to_owned()]
+    );
     assert_eq!(h.snapshot().text.as_bytes(), before.text.as_bytes());
     h.finish();
 }

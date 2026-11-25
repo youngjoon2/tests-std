@@ -126,7 +126,11 @@ impl Shell {
     }
     /// The icon and tone of the bench's state label (FR-UXA-24, FR-UXB-10). Until a first call
     /// the label is drawn with `Info`.
-    pub fn set_bench_status_style(&mut self, style: super::BenchStatusStyle, cx: &mut Context<Self>) {
+    pub fn set_bench_status_style(
+        &mut self,
+        style: super::BenchStatusStyle,
+        cx: &mut Context<Self>,
+    ) {
         if self.bench_style != style {
             self.bench_style = style;
             cx.notify();

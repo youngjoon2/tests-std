@@ -20,9 +20,9 @@ use crate::{
     theme::Token,
 };
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, EventEmitter,
-    FocusHandle, Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString,
-    UniformListScrollHandle, Window, canvas, div, prelude::*, px, relative, uniform_list,
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
+    Window, canvas, div, prelude::*, px, relative, uniform_list,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -639,7 +639,10 @@ impl Tree {
                     .flex()
                     .overflow_hidden();
                 element = element.child(if row.detail.is_some() {
-                    place.flex_shrink_0().max_w(relative(LABEL_SHARE)).child(label)
+                    place
+                        .flex_shrink_0()
+                        .max_w(relative(LABEL_SHARE))
+                        .child(label)
                 } else {
                     place.flex_1().child(label)
                 });

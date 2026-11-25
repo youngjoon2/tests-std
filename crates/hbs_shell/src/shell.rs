@@ -7,9 +7,9 @@
 // same way. Contract 55 (stage 3) adds `shell_subview.rs`, `shell_dialog.rs` and
 // `shell_panel.rs`.
 use crate::{
-    Command, DialogId, OneLine, FinderId, Layout, LayoutState, PROBLEMS_SHOW, PreferredSize, PreparedLayout,
-    RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState, ShellNotice, StateError,
-    SubviewFrame, TabId, TabInfo, Visibility,
+    Command, DialogId, FinderId, Layout, LayoutState, OneLine, PROBLEMS_SHOW, PreferredSize,
+    PreparedLayout, RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState,
+    ShellNotice, StateError, SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{

@@ -38,8 +38,14 @@ fn a_long_detail_does_not_push_the_label_out(cx: &mut TestAppContext) {
     let label = width(&mut f, "tree-label-0");
     let alone = width(&mut f, "tree-label-1");
     let shown_detail = width(&mut f, "tree-detail-0");
-    assert!(label > 0. && (label - alone).abs() < 1., "{label} beside a long detail, {alone} beside a short one");
-    assert!(shown_detail > 0. && shown_detail < row_width - label, "{shown_detail} of {row_width}");
+    assert!(
+        label > 0. && (label - alone).abs() < 1.,
+        "{label} beside a long detail, {alone} beside a short one"
+    );
+    assert!(
+        shown_detail > 0. && shown_detail < row_width - label,
+        "{shown_detail} of {row_width}"
+    );
     // A label longer than the row takes at most its share and leaves the detail a place.
     let long = "가".repeat(400);
     f.show(RowSource::new(vec![with_detail("c", &long, &detail)]));

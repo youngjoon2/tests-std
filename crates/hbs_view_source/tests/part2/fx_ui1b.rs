@@ -72,7 +72,9 @@ fn the_breakpoints_note_is_a_label_in_the_windows_language(cx: &mut TestAppConte
     let documents = harness.services.documents.clone();
     let revision = harness.snapshot(id).revision;
     let toggled = harness.ui.cx.update(|_, cx| {
-        documents.update(cx, |documents, cx| documents.toggle_breakpoint(id, revision, 1, cx))
+        documents.update(cx, |documents, cx| {
+            documents.toggle_breakpoint(id, revision, 1, cx)
+        })
     });
     assert_eq!(toggled, Ok(()));
     harness.ui.draw();
@@ -92,5 +94,54 @@ fn the_breakpoints_note_is_a_label_in_the_windows_language(cx: &mut TestAppConte
             .debug_bounds("status:triangle-alert.svg:Line 2 · Breakpoint awaiting confirmation")
             .is_some()
     );
+    harness.finish();
+}
+
+/// Catches `$dut.` values offered without the profile they come from, so that a test whose
+/// `duts` names other profiles gets them as if they were its own (GEN-R-7): with `ecu_a`
+/// chosen, each `$dut.` item after `voltage=$dut.` says `ecu_a.dut.toml` beside it (before
+/// FX-UI1b the row had no second text).
+#[gpui::test]
+fn the_dut_values_name_the_profile_they_come_from(cx: &mut TestAppContext) {
+    let mut harness = ScenarioHarness::new(cx, "vs-fx-ui1b-profile");
+    super::given::write_project_file(
+        &harness,
+        "duts/ecu_a.dut.toml",
+        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.dut.toml"),
+    );
+    super::given::write_project_file(
+        &harness,
+        "duts/ecu_a.sim.toml",
+        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.sim.toml"),
+    );
+    let context = harness.services.context.clone();
+    let profile: Arc<Path> = Arc::from(harness.path("duts/ecu_a.dut.toml").as_path());
+    harness
+        .ui
+        .cx
+        .update(|_, cx| context.update(cx, |c, cx| c.set(Some(profile), None, None, cx)));
+    harness.ui.draw();
+    let bytes = b"uses supply main\ntest T\n  main.set voltage=$dut.";
+    super::given::open_file(&mut harness, "tests/values.hbt", bytes, NavTarget::Start);
+    caret_at(&mut harness, bytes.len());
+    harness.focus_view();
+    harness.ui.keys("ctrl-space");
+    let Some(shown) = menu(&mut harness) else {
+        panic!("no menu after $dut.");
+    };
+    let values: Vec<_> = shown
+        .items
+        .iter()
+        .filter(|item| item.label.starts_with("$dut."))
+        .collect();
+    assert!(!values.is_empty(), "{:?}", shown.items);
+    for item in values {
+        assert_eq!(
+            item.detail.as_deref(),
+            Some("ecu_a.dut.toml"),
+            "{}",
+            item.label
+        );
+    }
     harness.finish();
 }

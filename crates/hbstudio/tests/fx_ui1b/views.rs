@@ -89,7 +89,12 @@ fn a_refused_row_of_the_converted_view_leads_to_its_line(cx: &mut TestAppContext
     assert_ne!(subview_of(&h, id), Some(source()));
     let tree = h.read(|a, cx| {
         let tab = a.tab_of(id).unwrap();
-        let body = a.shell().unwrap().read(cx).subview_body_for_test(&tab).unwrap();
+        let body = a
+            .shell()
+            .unwrap()
+            .read(cx)
+            .subview_body_for_test(&tab)
+            .unwrap();
         match body.downcast::<hbs_view_source::TestFormatView>() {
             Ok(view) => view.read(cx).tree(),
             Err(_) => panic!("the converted view"),

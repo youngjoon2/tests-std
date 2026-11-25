@@ -695,13 +695,18 @@ pub(super) fn bench_reason(
         return None;
     }
     if action == A::MakeSafe {
-        let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-            .map(|lang| bench.safety_request_unavailable_in(crate::text::model_language(lang).labels()));
+        let [english, korean] =
+            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+                bench.safety_request_unavailable_in(crate::text::model_language(lang).labels())
+            });
         return Some(hbs_ui::UiPhrase::new(english?, korean?));
     }
     let needs_none = matches!(action, A::Setup | A::Preflight | A::Connect | A::Discover);
     Some(if bench.pending.is_some() {
-        hbs_ui::UiPhrase::new("Waiting for a bench reply", "벤치 요청의 응답을 기다리는 중")
+        hbs_ui::UiPhrase::new(
+            "Waiting for a bench reply",
+            "벤치 요청의 응답을 기다리는 중",
+        )
     } else if bench.stale || bench.selection_changed {
         hbs_ui::UiPhrase::new(
             "The current bench state is unknown",

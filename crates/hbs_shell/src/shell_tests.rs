@@ -659,7 +659,11 @@ fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
     f.cx.update(|w, cx| {
         f.view.update(cx, |s, cx| {
             s.set_connected_bench(Some(1), w, cx);
-            s.set_context_choices(["DUT · 가".into(), "벤치 · 나".into(), "대상 · 다".into()], true, cx);
+            s.set_context_choices(
+                ["DUT · 가".into(), "벤치 · 나".into(), "대상 · 다".into()],
+                true,
+                cx,
+            );
         })
     });
     f.draw();
@@ -690,8 +694,8 @@ fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
     assert_eq!(
         order,
         [
-            "safe", "region 0", "region 1", "region 2", "region 3", "region 4", "item",
-            "choice 0", "choice 1", "choice 2"
+            "safe", "region 0", "region 1", "region 2", "region 3", "region 4", "item", "choice 0",
+            "choice 1", "choice 2"
         ]
     );
 }

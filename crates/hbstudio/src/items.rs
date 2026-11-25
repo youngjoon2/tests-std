@@ -140,12 +140,9 @@ impl Render for StatusItemView {
             };
             // The kit refuses a label with no words; a line always has some (49.7), so a
             // refused line is drawn as an empty cell that still holds its tooltip.
-            if let Ok(label) = StatusLabel::new(
-                head,
-                line.icon(),
-                line.kind.tone(),
-                self.appearance.clone(),
-            ) {
+            if let Ok(label) =
+                StatusLabel::new(head, line.icon(), line.kind.tone(), self.appearance.clone())
+            {
                 cell = cell.child(label);
             }
             row = row.child(cell);

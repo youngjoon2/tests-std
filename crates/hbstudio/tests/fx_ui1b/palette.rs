@@ -50,7 +50,10 @@ fn the_palette_reaches_panels_choices_and_the_bench_panels_buttons(cx: &mut Test
     run_title(&mut h, "탐색: 탐색 보기");
     h.settle();
     assert_eq!(left_panel(&h).as_deref(), Some("hbstudio.panel.explorer"));
-    assert_eq!(reason(&mut h, "벤치: 무장").as_deref(), Some("쓸 수 없음(연결 안 됨)"));
+    assert_eq!(
+        reason(&mut h, "벤치: 무장").as_deref(),
+        Some("쓸 수 없음(연결 안 됨)")
+    );
     assert_eq!(
         reason(&mut h, "벤치: 안전 상태로").as_deref(),
         Some("쓸 수 없음(연결 안 됨)")
@@ -124,7 +127,9 @@ fn recent_folders_are_offered_in_the_palette_and_the_welcome_page(cx: &mut TestA
         offered,
         [first.display().to_string(), second.display().to_string()]
     );
-    welcome.update(&mut h.cx, |_, cx| cx.emit(hbs_view_welcome::WelcomeRecent(1)));
+    welcome.update(&mut h.cx, |_, cx| {
+        cx.emit(hbs_view_welcome::WelcomeRecent(1))
+    });
     h.settle();
     assert_eq!(root(&h), Some(second));
 }

@@ -739,7 +739,12 @@ impl StepsView {
         });
     }
     /// A move button: the chosen card moves, or the notice says there is none (FR-UXA-19).
-    fn move_chosen(&mut self, direction: MoveDirection, window: &mut Window, cx: &mut Context<Self>) {
+    fn move_chosen(
+        &mut self,
+        direction: MoveDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.selected_card() {
             Some(line) => {
                 let _ = self.move_card(line, direction, window, cx);
@@ -997,7 +1002,9 @@ impl Render for StepsView {
         )
         .unavailable(no_card.clone())
         .on_activate(move |window, cx| {
-            let _ = weak.update(cx, |view, cx| view.move_chosen(MoveDirection::Up, window, cx));
+            let _ = weak.update(cx, |view, cx| {
+                view.move_chosen(MoveDirection::Up, window, cx)
+            });
         });
         let weak = cx.entity().downgrade();
         let down = Button::new(
@@ -1008,7 +1015,9 @@ impl Render for StepsView {
         )
         .unavailable(no_card)
         .on_activate(move |window, cx| {
-            let _ = weak.update(cx, |view, cx| view.move_chosen(MoveDirection::Down, window, cx));
+            let _ = weak.update(cx, |view, cx| {
+                view.move_chosen(MoveDirection::Down, window, cx)
+            });
         });
         // The chosen card by its words, so that what the buttons act on is on screen
         // (FR-UXA-20).
@@ -1026,7 +1035,11 @@ impl Render for StepsView {
                 lang,
                 "Parent changed: {}",
                 "소속 바뀜: {}",
-                line_list(lang, &self.frame.reparented_lines, self.frame.reparented.len())
+                line_list(
+                    lang,
+                    &self.frame.reparented_lines,
+                    self.frame.reparented.len()
+                )
             )
         });
         let indented = (!self.frame.reindented.is_empty()).then(|| {
@@ -1034,7 +1047,11 @@ impl Render for StepsView {
                 lang,
                 "Indentation only: {}",
                 "들여쓰기만 바뀜: {}",
-                line_list(lang, &self.frame.reindented_lines, self.frame.reindented.len())
+                line_list(
+                    lang,
+                    &self.frame.reindented_lines,
+                    self.frame.reindented.len()
+                )
             )
         });
         focus_scope("steps", &focus, style)

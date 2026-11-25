@@ -543,7 +543,8 @@ impl Assembly {
                 }
                 // A name like `TC.CSV` opens as a plain document: say why it is no test
                 // file (FR-UXA-48).
-                if let Some(found) = hbs_workspace::scenario_file::letter_case_suffix(&snapshot.path)
+                if let Some(found) =
+                    hbs_workspace::scenario_file::letter_case_suffix(&snapshot.path)
                 {
                     let path = snapshot.path.clone();
                     self.translated_notice(
@@ -618,13 +619,18 @@ impl Assembly {
         number: usize,
         cx: &mut Context<Self>,
     ) {
-        let line = self.models.documents.read(cx).snapshot(id).and_then(|snapshot| {
-            snapshot
-                .text
-                .lines()
-                .get(number.checked_sub(1)?)
-                .map(|line| line.id)
-        });
+        let line = self
+            .models
+            .documents
+            .read(cx)
+            .snapshot(id)
+            .and_then(|snapshot| {
+                snapshot
+                    .text
+                    .lines()
+                    .get(number.checked_sub(1)?)
+                    .map(|line| line.id)
+            });
         let Some(line) = line else {
             self.error_notice(
                 NoticeLevel::Warning,

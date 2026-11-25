@@ -340,7 +340,9 @@ impl BenchEditor {
     /// own says so instead of doing nothing (FR-UXA-18, FR-UXA-42).
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
-        let Some(form) = self.form.clone() else { return };
+        let Some(form) = self.form.clone() else {
+            return;
+        };
         if !self.current(&form, cx) {
             return;
         }

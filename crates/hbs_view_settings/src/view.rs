@@ -298,7 +298,10 @@ impl SettingsView {
                         combo.update(cx, |combo, cx| {
                             combo.set_candidates(
                                 "",
-                                word_candidates(item.control, appearance.read(cx).snapshot().language),
+                                word_candidates(
+                                    item.control,
+                                    appearance.read(cx).snapshot().language,
+                                ),
                                 cx,
                             )
                         }),

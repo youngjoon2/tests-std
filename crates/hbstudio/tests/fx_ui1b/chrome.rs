@@ -104,7 +104,12 @@ fn the_menus_save_is_disabled_without_a_document_tab(cx: &mut TestAppContext) {
         save(&entries(&h)),
         ("저장 — 쓸 수 없음(열린 문서 탭 없음)".to_owned(), false)
     );
-    assert!(entries(&h).iter().enumerate().all(|(i, (_, on))| i == 2 || *on));
+    assert!(
+        entries(&h)
+            .iter()
+            .enumerate()
+            .all(|(i, (_, on))| i == 2 || *on)
+    );
     open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
     assert_eq!(save(&entries(&h)), ("저장".to_owned(), true));
 }
@@ -124,7 +129,9 @@ fn the_safety_button_and_the_bench_state_say_what_holds(cx: &mut TestAppContext)
     main.draw();
     let reason = "bench-safe-unavailable:쓸 수 없음(엔진 응답 대기)";
     assert!(main.cx.debug_bounds(reason).is_some());
-    let labels = main.cx.debug_bounds("status:triangle-alert.svg:무장됨 · 안전 상태로 · 요청됨 · 엔진 응답 대기");
+    let labels = main
+        .cx
+        .debug_bounds("status:triangle-alert.svg:무장됨 · 안전 상태로 · 요청됨 · 엔진 응답 대기");
     assert!(labels.is_some(), "the bench state is no warning label");
     observe(&mut h, BenchPhase::Disarmed, None);
     let mut main = h.main_window();

@@ -408,12 +408,18 @@ impl Shell {
             .iter()
             .zip(&reasons)
             .map(|((english, label), reason)| {
-                let entry = hbs_ui::menu::MenuEntry::new(label.clone()).with_english(english.clone());
+                let entry =
+                    hbs_ui::menu::MenuEntry::new(label.clone()).with_english(english.clone());
                 let Some(reason) = reason else {
                     return entry;
                 };
                 let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
-                    hbs_ui::ui_format!(lang, "Unavailable ({})", "쓸 수 없음({})", reason.text_in(lang))
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({})",
+                        "쓸 수 없음({})",
+                        reason.text_in(lang)
+                    )
                 });
                 let disabled = entry.clone().disabled_in(english, korean);
                 // Both texts are checked one-line words, so the entry cannot be refused.

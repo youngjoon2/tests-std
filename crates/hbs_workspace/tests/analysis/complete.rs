@@ -217,10 +217,7 @@ test T
   cooler.";
     let id = opened_text(&services, &folder, "fan_members.hbt", text, cx);
     let fan = completion_at(&services, id, text.len(), cx);
-    assert_eq!(
-        pack_of(&fan, "set_speed", CandidateKind::Member),
-        demo_pack
-    );
+    assert_eq!(pack_of(&fan, "set_speed", CandidateKind::Member), demo_pack);
     let text = "uses supply main\ntest T\n  ";
     let id = opened_text(&services, &folder, "heads.hbt", text, cx);
     let heads = completion_at(&services, id, text.len(), cx);

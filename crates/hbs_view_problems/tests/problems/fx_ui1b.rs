@@ -159,9 +159,10 @@ fn a_message_of_two_lines_is_read_whole(cx: &mut TestAppContext) {
     let shown = labels(&mut h);
     assert!(
         shown.iter().any(|(label, detail)| {
-            [label, detail]
-                .iter()
-                .any(|t| t.as_deref().is_some_and(|t| t.contains("first line / second line")))
+            [label, detail].iter().any(|t| {
+                t.as_deref()
+                    .is_some_and(|t| t.contains("first line / second line"))
+            })
         }),
         "{shown:?}"
     );

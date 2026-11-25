@@ -762,20 +762,26 @@ fn gutter_marks_move_with_typed_text(cx: &mut TestAppContext) {
     editor.select(hbs_ui::editor::Selection::caret(1));
     editor.harness.keys("x");
     editor.settle();
-    assert_eq!(editor.bytes(), "ax
+    assert_eq!(
+        editor.bytes(),
+        "ax
 b
 c
-d");
+d"
+    );
     let shown = marks(&mut editor);
     assert_eq!(shown[2], [Some(Breakpoint), None]);
     assert_eq!(shown[3], [None, Some(Position)]);
     editor.harness.key("enter");
     editor.settle();
-    assert_eq!(editor.bytes(), "ax
+    assert_eq!(
+        editor.bytes(),
+        "ax
 
 b
 c
-d");
+d"
+    );
     let shown = marks(&mut editor);
     assert_eq!(shown[2], [None, None]);
     assert_eq!(shown[3], [Some(Breakpoint), None]);

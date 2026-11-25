@@ -85,6 +85,10 @@ pub struct CompletionList {
     /// made for (`Now::context`); a consumer drops a list of another one, and a shown list
     /// whose context changed is no longer chosen from (GEN-X-06).
     pub context: u64,
+    /// The DUT profile the `$dut.` values and `dut.` procedures among the items came from (the
+    /// context's, `ContextSnapshot::dut`); `None` without one. A view names it beside those
+    /// items (GEN-R-7): they are of this profile, not of the profiles a test's `duts` names.
+    pub profile: Option<Arc<Path>>,
     /// The caret the request named.
     pub offset: usize,
     /// At most `COMPLETION_ITEMS_MAX`, in contract 25's order.
@@ -158,6 +162,7 @@ pub(crate) fn answer(
                     revision: asked.base,
                     registry: Some(ready.snapshot().generation),
                     context: asked.context,
+                    profile: asked.dut.clone(),
                     offset: asked.offset,
                     items: Arc::from([]),
                     left_out: 0,
@@ -189,6 +194,7 @@ pub(crate) fn answer(
         revision: asked.base,
         registry: Some(ready.snapshot().generation),
         context: asked.context,
+        profile: asked.dut.clone(),
         offset: asked.offset,
         items,
         left_out: completion.omitted,
@@ -287,8 +293,14 @@ fn declaring_pack(kind: CandidateKind, label: &str, registry: &Registry) -> Item
         let declares = match kind {
             CandidateKind::Member => {
                 ty.verbs.iter().any(|verb| verb.name.as_str() == label)
-                    || ty.readings.iter().any(|reading| reading.name.as_str() == label)
-                    || ty.streams.iter().any(|stream| stream.name.as_str() == label)
+                    || ty
+                        .readings
+                        .iter()
+                        .any(|reading| reading.name.as_str() == label)
+                    || ty
+                        .streams
+                        .iter()
+                        .any(|stream| stream.name.as_str() == label)
                     || vendors.clone().any(|entry| {
                         label.split_once('.').is_some_and(|(vendor, action)| {
                             entry.vendor.as_str() == vendor && entry.action.as_str() == action

@@ -1435,10 +1435,10 @@ fn profile_problem_cause(
                 .text
                 .get(..first.range.start)
                 .map_or(1, |head| head.matches('\n').count() + 1);
-            let name = file
-                .path
-                .file_name()
-                .map_or_else(|| file.path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            let name = file.path.file_name().map_or_else(
+                || file.path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
             let found = format!("{name}:{line}: {}", first.message_in(language));
             Some(if more == 0 {
                 found

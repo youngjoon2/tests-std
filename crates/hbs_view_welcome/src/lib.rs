@@ -81,7 +81,11 @@ impl WelcomeView {
 
     /// The recent folders to offer, the latest first, as `(name, whole path)`; a press on one
     /// emits its place (`WelcomeRecent`).
-    pub fn set_recent(&mut self, recent: Vec<(SharedString, SharedString)>, cx: &mut Context<Self>) {
+    pub fn set_recent(
+        &mut self,
+        recent: Vec<(SharedString, SharedString)>,
+        cx: &mut Context<Self>,
+    ) {
         if self.recent == recent {
             return;
         }

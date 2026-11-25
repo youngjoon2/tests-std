@@ -14,6 +14,7 @@
 mod gutter;
 use std::cell::RefCell;
 use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -32,8 +33,8 @@ use hbs_ui::theme::Token;
 use hbs_ui::{InputError, StatusLabel, UiAppearance};
 use hbs_workspace::{
     Analysis, AnalysisError, AnalysisEvent, AnalysisKey, ChangeCause, CompletionList,
-    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents,
-    FixState, Freshness, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
+    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents, FixState, Freshness,
+    NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
 };
 
 use crate::find::matches;
@@ -1172,7 +1173,19 @@ impl SourceView {
             items: list
                 .items
                 .iter()
-                .map(|item| completion_menu_item_in(lang, item))
+                .map(|item| {
+                    let mut row = completion_menu_item_in(lang, item);
+                    // A `$dut.` value or a `dut.` procedure names the profile it came from
+                    // (GEN-R-7): the chosen one, which need not be a profile the test runs on.
+                    if profile_item(item) {
+                        row.detail = list
+                            .profile
+                            .as_deref()
+                            .and_then(Path::file_name)
+                            .map(|name| name.to_string_lossy().into_owned().into());
+                    }
+                    row
+                })
                 .collect(),
             left_out: list.left_out,
         };
@@ -1421,4 +1434,10 @@ impl SourceView {
             self.notice(SourceNotice::Rejected(error), cx);
         }
     }
+}
+
+/// Whether a completion item comes from the chosen DUT profile: a `$dut.` value, or a `dut.`
+/// procedure (GEN-R-7).
+fn profile_item(item: &hbs_workspace::CompletionItem) -> bool {
+    item.kind == hbs_workspace::CandidateKind::DutValue || item.label.starts_with("dut.")
 }
