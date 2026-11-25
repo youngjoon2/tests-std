@@ -236,3 +236,4 @@
 | 소유자 화면 확인에 더함 | - | FX-UI2d: 실행 패널의 끝 사실 줄의 배치와 길이, 결과 보기의 꺼진 단추 모양과 툴팁, 대화 기록의 고른 행 배경과 누름, 결과의 정지 행과 돌지 않은 테스트 행의 차례 |
 | FX-GEN2에 더함 | 2 | FX-GEN 요청 4(D-27의 `[var]` 키 단위 합침: `hbs_bench` 층 합침과 `fixtures::dut_ecu_b`, 오류 말뭉치 `fixtures/s2/errors/cycle.hbt`와 `boot.messages`, `fixtures/s7/diagnostics/boot.en.messages`, `hbs_workspace/tests/derived/layers.rs`, 그것을 읽는 `hbs_plan`·`hbs_cli`·`hbs_script` 시험). GEN-X-05의 명령줄 몫(`hbs check`가 벤치 파일의 지운 프로필 이름을 진단한다. 코드와 글은 FX-GEN-W의 보고). FX-GEN-W에서 옮겼다: 그 fixture를 계획과 명령줄이 읽어서 FX-ENG2와 겹친다 |
 | FX-GEN-W에 더함(병합 간섭) | 2 | main `ed6518a`의 `hbs_workspace` `scenario_state::a_test_case_must_release_each_role_before_its_boundary_in_both_formats`: 팩 이름공간 밖 타입 id `supply`(GEN-R-15)로 CSV 대응 선언이 거부된다. 시험의 타입 id를 고친다 |
+| (정리) | 2 | FX-CLI4의 두 일(FX-CLI3 요청 2·4)은 같은 파일(`run.rs`, `run_bridge.rs`)을 고치는 FX-GEN2에 합쳤다. FX-MRG 요청 2(모델 쌍둥이 이름 검사)는 사전 점검을 고치는 FX-ENG3에 넣었다. 차례: FX-ENG2 → FX-ENG3과 FX-GEN2(FX-GEN-W 뒤) → FX-UI2e |
