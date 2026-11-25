@@ -11,7 +11,7 @@ use hbs_bench::UnguardedRef;
 use hbs_catalog::fixtures::std_registry;
 use hbs_catalog::{DeviceType, EffectDecl, Param, Registry};
 use hbs_engine::{CallReply, EngineError, Input, UnsupportedCause, roles_to_open};
-use hbs_plan::{ImageFact, ImageState};
+use hbs_plan::{ImageFact, ImageState, Selection};
 use hbs_record::{
     ActionOutcome, EventBody, IdentityCause, IdentityNote, ImageCause, LimitRefusal, LineLimitNote,
     LineOutcome, LineValue, RefusalError, RegionNote, StreamRef, SubscribeEvent, UnfitArg,
@@ -1170,7 +1170,13 @@ fn the_engine_binds_the_identity_by_the_rule_preflight_holds() {
         };
         let case = flash().dut(|dut| dut.identify = vec![condition]);
         let plan = case.plan();
-        let preflight = hbs_plan::identity_refusals(plan.plan(), &case.registry, &case.dut);
+        // No selection: every test of the plan applies, as in the plan the engine is given.
+        let preflight = hbs_plan::identity_refusals(
+            plan.plan(),
+            &case.registry,
+            &case.dut,
+            &Selection::default(),
+        );
         let engine = super::answer(plan, case.registry.clone(), case.dut.clone());
         match refused {
             Some(role) => {
