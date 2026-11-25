@@ -7,7 +7,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AppContext, Context, Entity, Focusable, WindowId, WindowOptions};
+use gpui::{AppContext, Context, Entity, Focusable, Subscription, WindowId, WindowOptions};
 use hbs_shell::{
     FinderEvent, PreparedLayout, PromptEvent, Shell, ShellNotice, TabEvent, WindowEvent,
     layout_from_text,
@@ -17,12 +17,13 @@ use hbs_view_explorer::ExplorerEvent;
 use hbs_view_settings::{SettingsServices, SettingsView, SettingsViewEvent};
 use hbs_view_source::OutlineEvent;
 use hbs_workspace::{
-    DocumentId, NavTarget, SESSION_TABS_MAX, SessionState, SettingsEvent, UiStateEvent, UiStateLoad,
+    ContextEvent, DocumentId, NavTarget, NotRestored, ProjectChoices, ProjectEvent, RememberedFile,
+    RestoreFault, SESSION_TABS_MAX, SessionState, SettingsEvent, UiStateEvent, UiStateLoad,
 };
 
 use super::register::Look;
 use super::tabs::Purpose;
-use super::{Assembly, AssemblyEvent, StartError};
+use super::{Assembly, AssemblyEvent, StartError, folder_root};
 use crate::items::{Item, ItemActivated};
 use crate::notices::NoticeLevel;
 use crate::status::settings_status_in;
@@ -77,6 +78,16 @@ impl Assembly {
             self.assist.choices = (*state.conversation_choices).clone();
             self.recent_folders = state.recent_folders.clone();
             self.layout_rejected = state.layout_rejected.clone();
+            // The last choices of each project folder, restored when that folder opens
+            // (FX-AUTH, 49.10.1).
+            let remembered = state
+                .session
+                .as_ref()
+                .map(|session| session.choices.clone())
+                .unwrap_or_default();
+            self.models
+                .context
+                .update(cx, |context, _| context.set_remembered(remembered));
             if let Some(text) = &state.layout {
                 match layout_from_text(text) {
                     Ok(value) => {
@@ -265,6 +276,7 @@ impl Assembly {
         subscriptions.extend(self.register_run_events(cx));
         subscriptions.extend(self.stage5_events(&shell, cx));
         subscriptions.extend(self.assist_events(cx));
+        subscriptions.extend(self.remembered_choice_events(&shell, cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
         self.monitor_inputs(cx);
@@ -512,6 +524,115 @@ impl Assembly {
             self.main_window = None;
         }
     }
+}
+
+impl Assembly {
+    /// The memory of the DUT, bench and target choices of each project folder (package
+    /// FX-AUTH, FR-UXA-50, FR-GAP-21; `hbstudio.md` 49.10.1):
+    /// - every change of the choices is kept as the last ones of the folder open then, and the
+    ///   status bar says which choices a restore made (` · 되살림`);
+    /// - every change of the open folder restores that folder's remembered files that are
+    ///   still there (`open_project_choices`);
+    /// - a remembered file not restored is a notice with its reason; the choice stays
+    ///   `선택 안 됨` and nothing is chosen in its place.
+    fn remembered_choice_events(
+        &mut self,
+        shell: &Entity<Shell>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        let restored_on = shell.clone();
+        let events = vec![
+            cx.subscribe(
+                &self.models.context,
+                move |this, _, ContextEvent::Changed(snapshot), cx| {
+                    let root = folder_root(&this.models.project.read(cx).state()).cloned();
+                    if let Some(folder) = root {
+                        let choices = ProjectChoices {
+                            folder,
+                            dut: snapshot.dut.clone(),
+                            bench: snapshot.bench.clone(),
+                            target: snapshot.target,
+                        };
+                        this.models
+                            .context
+                            .update(cx, |context, _| context.remember(choices));
+                    }
+                    let restored = snapshot.restored;
+                    restored_on.update(cx, |shell, cx| {
+                        shell.set_context_restored(
+                            [restored.dut, restored.bench, restored.target],
+                            cx,
+                        )
+                    });
+                },
+            ),
+            cx.subscribe(&self.models.project, |this, _, event: &ProjectEvent, cx| {
+                if let ProjectEvent::Changed(state) = event {
+                    let root = folder_root(state).cloned();
+                    this.open_project_choices(root, cx);
+                }
+            }),
+        ];
+        // A folder opened before these subscriptions is the context's folder too.
+        let root = folder_root(&self.models.project.read(cx).state()).cloned();
+        self.open_project_choices(root, cx);
+        events
+    }
+
+    /// The open folder is `root`: the context restores its remembered files that are still
+    /// there, looked at on the background executor; a file not restored is a notice
+    /// (49.10.1).
+    fn open_project_choices(&mut self, root: Option<Arc<Path>>, cx: &mut Context<Self>) {
+        let Some(request) = self
+            .models
+            .context
+            .update(cx, |context, _| context.open_project(root))
+        else {
+            return;
+        };
+        let checking = cx.background_spawn(async move { request.check() });
+        cx.spawn(async move |this, cx| {
+            let checked = checking.await;
+            // `Err` only when the assembly is gone: nothing is left to restore into.
+            let _ = this.update(cx, |this, cx| {
+                let faults = this
+                    .models
+                    .context
+                    .update(cx, |context, cx| context.finish_restore(checked, cx));
+                for fault in faults {
+                    this.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| not_restored_text_in(lang, &fault),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// The notice of a remembered file a restore did not take (FX-AUTH, 49.10.1): which choice,
+/// its path, and why: `No file` / `파일 없음`, `Not a file` / `파일이 아님`, or the system's
+/// cause.
+fn not_restored_text_in(lang: hbs_ui::UiLanguage, fault: &NotRestored) -> String {
+    let choice = match fault.file {
+        RememberedFile::Dut => lang.label("DUT profile", "DUT 프로필"),
+        RememberedFile::Bench => lang.label("Bench file", "벤치 파일"),
+    };
+    let reason = match &fault.fault {
+        RestoreFault::Missing => lang.label("No file", "파일 없음").to_owned(),
+        RestoreFault::NotAFile => lang.label("Not a file", "파일이 아님").to_owned(),
+        RestoreFault::Io(failure) => {
+            hbs_workspace::document_words::io_text_in(crate::text::model_language(lang), failure)
+        }
+    };
+    let path = fault.path.display();
+    hbs_ui::ui_format!(
+        lang,
+        "{choice} not restored: {path} · {reason}",
+        "{choice} 되살리지 않음: {path} · {reason}"
+    )
 }
 
 /// The settings window's title: its name and the app's (FR-UXA-40).

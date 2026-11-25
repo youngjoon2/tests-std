@@ -64,6 +64,15 @@ pub enum FieldKind {
         units: Arc<[Unit]>,
     },
     Raw,
+    /// A duration of the engine on a keyword line (`within`, `wait`, `timeout`, the hold
+    /// `for D`; package FX-AUTH, `hbs_view_command.md` 4.1): a quantity of time in one of `units`
+    /// that is a whole number of nanoseconds and not below zero, the planner's rule.
+    Duration {
+        units: Arc<[Unit]>,
+    },
+    /// The title of a `test` or `step` line (FX-AUTH): the text to the end of the line, read
+    /// back by the parser as that same title; not a value token.
+    Title,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RangeNote {

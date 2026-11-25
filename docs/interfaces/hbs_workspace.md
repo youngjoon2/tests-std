@@ -549,6 +549,12 @@ impl UiStateStore {
 7. **그대로인 것.** 파일 감시가 없고, 요청 없이 다시 읽지 않고, 숨은 저장이 없다(3.9절, I9). 저장은 문서의 바이트를 그대로 쓴다. 3.11절의 사건 규칙에 새 사건이 든다: 요청마다 `Created`나 `CreateFailed`가 꼭 하나, 다시 읽기마다 `Reloaded`나 `ReloadFailed`가 꼭 하나다. 문서마다 `Created`가 처음이다.
 8. **`move_lines`**는 행 a2다(계획 4.3의 6, 27.17).
 
+#### 27.3.1 골격으로 시작하는 새 테스트 파일 (꾸러미 FX-AUTH, 판정 97, FR-UXA-58)
+
+- **`create_with(path, text, cx)`**는 `create`와 같고 새 문서의 글이 빈 글 대신 `text`다. 그 글은 편집이 아니다: 문서가 그 글로 시작하고 되돌릴 것이 없다(`can_undo` 거짓). 만든 문서이므로 처음 저장할 때까지 `dirty`가 참이고 파일은 쓰지 않는다. `create`는 빈 글의 `create_with`다.
+- **`new_test_skeleton(language)`**는 새 테스트 파일이 시작하는 글이다: 설계 6.2의 가장 작은 테스트, `test` 줄 하나와 줄바꿈(LF) 하나다. 제목은 `NEW_TEST_TITLE`의 그 언어 쪽(`New test`, `새 테스트`)이고, 사용자가 바꿀 자리다. 역할, 장비, 값은 짐작해 넣지 않는다. 그 글은 표준 꼴이고(`standard_form`이 패치를 내지 않는다) 해석기의 진단도 정적 검사의 오류도 없다(시험 `fx_auth::the_skeleton_is_one_test_in_the_standard_form_without_a_finding`).
+- 조립이 이것을 쓰는 길은 `hbstudio.md` 49.11.2다.
+
 ### 27.4 프로젝트
 
 1. **상태.** `ProjectState`는 넷이다: `NoFolder`(연 폴더 없음), `Scanning { root, previous }`(훑는 중. `previous`는 같은 뿌리의 마지막 스냅샷이고, 처음 훑기이면 `None`), `Ready(스냅샷)`, `Failed { root, failure }`(뿌리를 나열하지 못함). `state()`는 바뀔 때까지 같은 `Arc`이고, 바뀔 때마다 `Changed(새 상태)`가 한 번 나온다. 쓰는 쪽은 `Scanning` 동안 `찾는 중`을 보이고 "폴더 없음"이나 "일치 없음"으로 보이지 않는다(FB-5, `ux.md` 2.1.3절).
@@ -616,8 +622,8 @@ impl UiStateStore {
 
 ### 27.8 UI 상태
 
-1. **파일.** 로컬 폴더(`AppFolders::local`)의 `ui-state.json`(`UI_STATE_FILE`) 하나다. 담는 것: 셸의 배치 글(그대로. 여기서는 뜻을 모른다), 셸이 거절한 배치 글(`layout_rejected`), 최근 폴더(가장 최근 것이 먼저, `RECENT_FOLDERS_MAX`개까지, 한 폴더는 한 번), 세션(연 폴더, 열린 문서의 경로를 탭의 차례로 `SESSION_TABS_MAX`개까지, 활성 문서의 경로). 저장 안 된 글은 담지 않는다(`ux.md` 2.1.1절). [OD-18]
-2. **글의 꼴(`ui_state_to_text`, 본문은 행 a).** JSON 한 줄이고 끝에 줄바꿈이 없다. 멤버는 이 차례다: `version`(수 1, `UI_STATE_VERSION`), `layout`, `layout_rejected`, `recent_folders`, `session`(`folder`, `open`, `active`). 없는 값은 `null`이다. 경로는 JSON 글이다. ASCII가 아닌 글은 그대로 쓰고, 따옴표와 역빗금은 JSON의 탈출로 쓴다. 손으로 쓴 예가 시험의 자료 파일 `surface/contract27/ui_state/v1.json`이다. 유니코드가 아닌 경로는 JSON 글이 될 수 없어 `Err(PathNotUnicode(그 경로))`이다(처음 것 하나). 상태는 준 그대로 쓴다: 상한을 지키는 것은 부르는 쪽의 의무이고(27.9), 상한을 넘은 글은 읽을 때 거절된다.
+1. **파일.** 로컬 폴더(`AppFolders::local`)의 `ui-state.json`(`UI_STATE_FILE`) 하나다. 담는 것: 셸의 배치 글(그대로. 여기서는 뜻을 모른다), 셸이 거절한 배치 글(`layout_rejected`), 최근 폴더(가장 최근 것이 먼저, `RECENT_FOLDERS_MAX`개까지, 한 폴더는 한 번), 세션(연 폴더, 열린 문서의 경로를 탭의 차례로 `SESSION_TABS_MAX`개까지, 활성 문서의 경로, 그리고 FX-AUTH부터 프로젝트 폴더마다의 마지막 선택, 27.8.1). 저장 안 된 글은 담지 않는다(`ux.md` 2.1.1절). [OD-18]
+2. **글의 꼴(`ui_state_to_text`, 본문은 행 a).** JSON 한 줄이고 끝에 줄바꿈이 없다. 멤버는 이 차례다: `version`(수 1, `UI_STATE_VERSION`), `layout`, `layout_rejected`, `recent_folders`, `session`(`folder`, `open`, `active`, 그리고 빈 목록이 아닐 때만 쓰는 `choices`, 27.8.1). 없는 값은 `null`이다. 경로는 JSON 글이다. ASCII가 아닌 글은 그대로 쓰고, 따옴표와 역빗금은 JSON의 탈출로 쓴다. 손으로 쓴 예가 시험의 자료 파일 `surface/contract27/ui_state/v1.json`이다. 유니코드가 아닌 경로는 JSON 글이 될 수 없어 `Err(PathNotUnicode(그 경로))`이다(처음 것 하나). 상태는 준 그대로 쓴다: 상한을 지키는 것은 부르는 쪽의 의무이고(27.9), 상한을 넘은 글은 읽을 때 거절된다.
 3. **읽기(`ui_state_from_text`, 본문은 행 a).** 차례대로 본다.
    1. 바이트가 `UI_STATE_MAX_BYTES`보다 많으면 `TooLarge { size, limit }`이다. 해석하지 않는다.
    2. `version` 멤버만 읽는다(다른 멤버는 건너뛴다). 글은 JSON 객체 하나여야 하고 `version`이 꼭 한 번 있어야 한다. 그 값이 정수로 쓴 수 1이 아니면 `Version { found }`이다. `found`는 그 값의 JSON 글이다(`2`, `"1"`, `1.0`, `null`, `0`).
@@ -629,6 +635,20 @@ impl UiStateStore {
 7. **조립이 보이는 것.** `Missing`, `Loaded`, `Saved` 밖의 모든 결과는 알림이다(계약 49의 메시지 항목). 답이 싣지 못하는 둘째 원인(옮기지 못한 까닭, 실패한 쓰기의 걸음과 남은 임시 파일)은 행 a2가 저장소의 접근자로 더했다(27.22).
 8. **`layout_rejected`**(계획 4.3의 36). 셸이 불러온 파일의 배치 글을 거절하면(`hbs_shell.md` 48.11) 조립이 그 글을 바꾸지 않고 여기에 넣고 저장마다 다시 쓴다. 거절된 글은 버린 것이 아니다. 그 시작에서 한 번 보인다.
 9. **`version`과 정책.** 멤버 이름 `version`은 `tools/policy/wire-keys.txt`의 이름이다. 제품 코드는 파생 구조라 그 글자 리터럴이 없고, `version` 멤버를 담은 시험의 글은 모두 자료 파일이다(결정 8절. 정책은 고치지 않았다).
+
+#### 27.8.1 프로젝트 폴더마다의 마지막 선택 (꾸러미 FX-AUTH, 판정 97, FR-UXA-50, FR-GAP-21)
+
+앱을 다시 띄우면 프로젝트 폴더마다 마지막 DUT 프로필, 벤치 파일, 대상이 되살아난다. 설정이 아니다(새 설정 키가 없다). 암묵적 선택 없음(설계 1장 원칙 7)과 부딪치지 않게 되살린 사실을 보인다.
+
+1. **UI 상태의 자리.** `SessionState::choices: Vec<ProjectChoices>`(`folder`, `dut`, `bench`, `target`)다. 가장 최근 것이 먼저, 한 폴더는 한 번, `PROJECT_CHOICES_MAX`(16)개까지다. 글에서는 `session`의 넷째 멤버 `choices`이고 원소는 `folder`, `dut`, `bench`, `target`의 차례로 모두 쓴다(없는 값은 `null`, 대상은 `"simulation"`이나 `"bench"`). 판 1의 선택 멤버다(`conversation_choices`와 같은 길): 빈 목록은 쓰지 않고, 멤버가 없는 글(FX-AUTH 앞의 모든 글)은 빈 목록으로 읽는다. 상한을 넘거나 한 폴더가 두 번이거나 대상이 그 두 낱말이 아니면 27.8의 3처럼 `Malformed`다. 손으로 쓴 예는 시험의 자료 파일 `fx_auth/choices.json`이다. 세션이 없으면(연 폴더 없이 끝냄) 기억도 쓰지 않는다.
+   - 이 자리를 `UiState`의 새 필드로 두지 않은 까닭: `UiState`를 짓는 범위 밖의 시험(`hbstudio`의 `fx_ui1`, `lang`, `scenario`, `surface`)이 깨진다(FX-AUTH 보고).
+2. **기억(`WorkspaceContext`).** `remembered()`, `set_remembered(목록)`(시작에서 읽은 차례대로, 두 번 나온 폴더는 처음 것, 상한까지), `remember(ProjectChoices)`(그 폴더의 것을 맨 앞에 두고 같은 폴더의 옛것을 지우고 상한을 넘는 가장 오랜 것을 버린다. DUT 프로필도 벤치 파일도 없는 선택은 되살릴 것이 없어서(대상만으로는 되살리지 않는다) 그 폴더를 목록에서 빼기만 한다: 아무것도 고르지 않은 폴더가 다른 폴더의 기억을 밀어내지 않는다). 사건을 내지 않는다.
+3. **되살림 표시.** `ContextSnapshot::restored: Restored { dut, bench, target }`. `restore(dut, bench, target)`는 `set`과 같고(세대 하나, `Changed` 하나) 준 선택마다 표시를 단다. `set`은 값이 그대로인 선택의 표시만 남긴다. 그래서 사용자가 고른 선택에는 표시가 없다.
+4. **되살리기.** `open_project(root)`는 연 폴더가 바뀌었음을 알린다. 지난번과 같은 폴더면 아무것도 묻지 않고 `None`이다. 다른 폴더이고 그 폴더의 기억에 파일이 있으면 `RestoreRequest`를 준다. 부르는 쪽은 `RestoreRequest::check()`를 배경 실행기에서 부른다(막는 IO: 파일마다 `metadata`와 읽기 열기). 그 답을 `finish_restore(check)`가 받는다.
+   - 그 사이 다른 폴더를 열었거나 선택이 바뀌었으면(세대) 아무것도 바꾸지 않고 빈 목록이다. 사용자의 선택을 늦은 되살리기가 덮지 않는다.
+   - 그 밖에는 파일이고 읽기로 열리는 것만 되살린다(`restore`). 대상은 기억한 파일을 모두 되살렸고 하나 이상일 때만 되살린다(폴더를 바꿀 때 대상을 남기는 규칙과 같다).
+   - 되살리지 않은 파일마다 `NotRestored { folder, file, path, fault }`를 돌려준다. `fault`는 `Missing`(없음), `NotAFile`(파일이 아님), `Io(IoFailure)`(시스템의 원인)다. 그 선택은 `선택 안 됨`으로 남고 다른 것을 대신 고르지 않는다.
+5. 조립이 이것을 잇는 길(언제 기억하고 언제 묻는지, 상태 표시줄과 알림)은 `hbstudio.md` 49.10.1이다.
 
 ### 27.9 보장, 호출자의 의무, 가정하면 안 되는 것
 

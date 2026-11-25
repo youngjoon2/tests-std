@@ -1,0 +1,22 @@
+uses supply main
+
+# acme.adc_read declares sim = "host_only": a simulation run starts its process, whose callback
+# reads main.voltage through the host from the twin (FR judgment D-8, package FX-SIMCMD).
+
+test ADC channel reads the rail
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  expect call acme.adc_read psu=main ch=1 in 11.9 V .. 12.1 V
+  teardown
+    main.off
+
+test Output named and copied
+  setup
+    main.set voltage=12V limit=1A
+    main.on
+  let s = call acme.adc_read psu=main ch=1
+  let t = $s
+  expect $t in 11.9 V .. 12.1 V
+  teardown
+    main.off

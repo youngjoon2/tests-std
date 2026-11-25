@@ -31,6 +31,9 @@ pub const COMMAND_PICK_BENCH: &str = "hbstudio.workspace.pick_bench";
 pub const COMMAND_PICK_TARGET: &str = "hbstudio.workspace.pick_target";
 /// `편집기: 문서 정리`: the standard form of `hbs fmt` as one undo step (FR-GAP-11).
 pub const COMMAND_FORMAT_DOCUMENT: &str = "hbstudio.editor.format_document";
+/// `파일: 새 테스트`: a new test file that starts with the skeleton of one test (package
+/// FX-AUTH, FR-UXA-58; `hbstudio.md` 49.11.1).
+pub const COMMAND_NEW_TEST: &str = "hbstudio.file.new_test";
 /// The bench panel's buttons (FR-GAP-17), in the panel's order.
 pub const COMMAND_BENCH_SETUP: &str = "hbstudio.bench.setup";
 pub const COMMAND_BENCH_DISCOVER: &str = "hbstudio.bench.discover";
@@ -56,8 +59,9 @@ pub const COMMAND_RESULTS_SOURCE_LINE: &str = "hbstudio.results.source_line";
 
 /// The commands packages FX-UI1b and FX-UI2d add (FR-UXA-56, FR-GAP-11, FR-GAP-16, FR-GAP-17):
 /// the ways to what had no palette row. Each is listed disabled with its reason while it cannot
-/// run. The last seven are FX-UI2d's: the results panel's buttons.
-pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 28] = [
+/// run. The last seven are FX-UI2d's: the results panel's buttons. Package FX-AUTH adds
+/// `파일: 새 테스트` after `편집기: 문서 정리` (FR-UXA-58).
+pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 29] = [
     (
         COMMAND_OPEN_RECENT,
         hbs_ui::UiPhrase::new("Project: Open recent folder", "프로젝트: 최근 폴더 열기"),
@@ -97,6 +101,10 @@ pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 28] = [
     (
         COMMAND_FORMAT_DOCUMENT,
         hbs_ui::UiPhrase::new("Editor: Format document", "편집기: 문서 정리"),
+    ),
+    (
+        COMMAND_NEW_TEST,
+        hbs_ui::UiPhrase::new("File: New test", "파일: 새 테스트"),
     ),
     (
         COMMAND_BENCH_SETUP,

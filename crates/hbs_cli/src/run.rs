@@ -415,24 +415,41 @@ fn run_target(
             say(host.err, &text::refused(count));
         }
         Ok(runnable) => {
-            // 8: preflight (20.7). It opens nothing and reads no file.
+            // 8: preflight (20.7). It opens nothing and reads no file. Before it, the code
+            // commands the host may run are admitted by one rule (`packs::command::selected`,
+            // a pack the person permitted on this PC, read from its store): every one on a
+            // bench, and since FR judgment D-8 those that declare `host_only` in a simulation,
+            // from the store the install names (`hbs.exe` gives this PC's). Any other command of
+            // a simulation is preflight's `cannot-simulate`; a command not admitted is its
+            // `code-host-unavailable`, its reason on the refusal.
             let mut commands = Vec::new();
             let mut admissions = Vec::new();
             let mut failures = Vec::new();
-            if let Some(root) = equipment.root() {
-                for id in hbs_plan::required_commands(&runnable) {
-                    match crate::packs::command::selected(
+            let store = equipment.root().or(install.machine_root());
+            for id in hbs_plan::required_commands(&runnable) {
+                if !equipment.has_bench()
+                    && !crate::sim_commands::runs_in_simulation(&inputs.snapshot.registry, &id)
+                {
+                    continue;
+                }
+                let selected = match store {
+                    Some(root) => crate::packs::command::selected(
                         &id,
                         &inputs.snapshot.registry,
                         &inputs.packs,
                         root,
-                    ) {
-                        Ok(p) => {
-                            admissions.push(id);
-                            commands.push(p);
-                        }
-                        Err(detail) => failures.push((id.as_text(), detail)),
+                    ),
+                    None => Err(hbs_schema::human_text!(
+                        "the run was given no PC store, so no pack permission can be read",
+                        "실행에 PC 저장소가 주어지지 않아 팩 허용을 읽을 수 없음"
+                    )),
+                };
+                match selected {
+                    Ok(p) => {
+                        admissions.push(id);
+                        commands.push(p);
                     }
+                    Err(detail) => failures.push((id.as_text(), detail)),
                 }
             }
             let mut checked = preflight(
@@ -443,8 +460,9 @@ fn run_target(
                             bench,
                             admitted: &admissions,
                         },
-                        None => PreflightTarget::Simulated {
+                        None => PreflightTarget::SimulatedCommands {
                             model: inputs.model.as_ref().map(|(_, model)| model),
+                            admitted: &admissions,
                         },
                     },
                     registry: &inputs.snapshot.registry,
@@ -570,6 +588,7 @@ fn run_target(
                         args,
                         manifest: simulator.manifest.hex(),
                         tool_version,
+                        commands,
                     };
                     session::run(
                         &mut host,

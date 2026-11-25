@@ -1,0 +1,5 @@
+hbs-transcript 1 acme.adc_read that takes its command and never answers it
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"acme","version":"1.0.0"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"command.run","params":{"command":"acme.adc_read@1","args":{"ch":{"value":"1","as":"int"}},"roles":{"psu":"main"},"deadline_ms":5000}}
+! stall

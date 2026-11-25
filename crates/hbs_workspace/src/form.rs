@@ -255,6 +255,11 @@ impl FormSources {
     ) -> FormAnswer {
         let value = self.with_plan_input(|input, _| hbs_plan::form(input, 0, line));
         let (help, help_error) = match &value {
+            // A keyword line has no declaration to read help from (FX-AUTH, 18.3.1).
+            Ok(hbs_plan::FormAnswer::Resolved(hbs_plan::Form {
+                command: hbs_plan::FormCommand::Keyword { .. },
+                ..
+            })) => (None, None),
             Ok(hbs_plan::FormAnswer::Resolved(form)) => match self.help(&form.command) {
                 Ok(help) => (Some(Arc::new(help)), None),
                 Err(reason) => (None, Some(Arc::new(reason))),
@@ -333,6 +338,7 @@ impl FormSources {
                     effects: None,
                 })
             }
+            FormCommand::Keyword { .. } => Err(no_declaration()),
             FormCommand::Call { name, origin } => {
                 let (file, group, origin) = match origin {
                     CallOrigin::Pack { id } | CallOrigin::Code { id } => {

@@ -343,6 +343,7 @@ impl Assembly {
                 });
             }
             crate::COMMAND_FORMAT_DOCUMENT => self.format_document(context, cx),
+            crate::commands_part4::COMMAND_NEW_TEST => self.choose_new_test(cx),
             crate::COMMAND_CONVERSATION_ATTACH => self.conversation_command(
                 hbs_view_conversation::ConversationAction::ChooseAttachments,
                 cx,
@@ -597,6 +598,44 @@ impl Assembly {
         }
     }
     pub(super) fn system_new_document(&mut self, cx: &mut Context<Self>) {
+        self.prompt_new_path(false, cx);
+    }
+
+    /// `파일: 새 테스트` (package FX-AUTH, FR-UXA-58): the window of `파일: 새 문서`, and a test
+    /// file made with it starts with the skeleton of one test in the window's language
+    /// (`hbs_workspace::new_test_skeleton`). While a bench is connected the window is not
+    /// opened and a notice says why: the system window would hold the make-safe key (`ux.md`
+    /// 2.2), and `파일: 새 문서` asks before it opens.
+    fn choose_new_test(&mut self, cx: &mut Context<Self>) {
+        let connected = self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some();
+        if connected {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    let reason = lang.label(
+                        "Unavailable (bench connected; File: New document asks first)",
+                        "쓸 수 없음(벤치 연결 중. 파일: 새 문서는 먼저 묻습니다)",
+                    );
+                    let title = command_title_in(crate::commands_part4::COMMAND_NEW_TEST, lang);
+                    command_failed_text(title, &reason)
+                },
+                cx,
+            );
+            return;
+        }
+        self.prompt_new_path(true, cx);
+    }
+
+    /// The system window for a new path, opened at the open folder (the system's own place when
+    /// no folder is open); with `skeleton`, a test file made starts with the skeleton.
+    fn prompt_new_path(&mut self, skeleton: bool, cx: &mut Context<Self>) {
         let state = self.models.project.read(cx).state();
         let directory = folder_root(&state).map_or_else(PathBuf::new, |root| root.to_path_buf());
         // A test is what a new document of this app is: the window offers a test's name, and a
@@ -610,31 +649,50 @@ impl Assembly {
                 Err(canceled) => Chosen::Failed(canceled.to_string()),
             };
             // `Err` only when the assembly is gone: nothing is left to make the document in.
-            let _ = this.update(cx, |this, cx| this.new_document_chosen(chosen, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.new_document_chosen(chosen, skeleton, cx)
+            });
         })
         .detach();
     }
 
-    fn new_document_chosen(&mut self, chosen: Chosen<PathBuf>, cx: &mut Context<Self>) {
+    fn new_document_chosen(
+        &mut self,
+        chosen: Chosen<PathBuf>,
+        skeleton: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let command = if skeleton {
+            crate::commands_part4::COMMAND_NEW_TEST
+        } else {
+            COMMAND_NEW_DOCUMENT
+        };
         match chosen {
-            Chosen::Path(path) => self.create_document(&with_test_extension(path), cx),
+            Chosen::Path(path) => self.create_document(&with_test_extension(path), skeleton, cx),
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
                 self.translated_notice(
                     NoticeLevel::Error,
-                    |lang| command_failed_text(command_title_in(COMMAND_NEW_DOCUMENT, lang), &text),
+                    |lang| command_failed_text(command_title_in(command, lang), &text),
                     cx,
                 );
             }
         }
     }
 
-    /// `Documents::create` at `path`; `Created` opens its tab, `CreateFailed` is a notice.
-    fn create_document(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let created = self
-            .models
-            .documents
-            .update(cx, |documents, cx| documents.create(path, cx));
+    /// `Documents::create` at `path`; `Created` opens its tab, `CreateFailed` is a notice. With
+    /// `skeleton` a test file starts with the skeleton of one test in the window's language
+    /// (`Documents::create_with`, FX-AUTH); any other document is empty.
+    fn create_document(&mut self, path: &Path, skeleton: bool, cx: &mut Context<Self>) {
+        let test = skeleton && hbs_workspace::kind_of(path) == hbs_workspace::FileKind::Test;
+        let language = crate::text::model_language(self.parts.look().language);
+        let created = self.models.documents.update(cx, |documents, cx| {
+            if test {
+                documents.create_with(path, hbs_workspace::new_test_skeleton(language), cx)
+            } else {
+                documents.create(path, cx)
+            }
+        });
         if let Err(error) = created {
             self.translated_notice(
                 NoticeLevel::Error,

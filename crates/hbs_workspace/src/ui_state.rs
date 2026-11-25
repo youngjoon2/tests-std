@@ -21,7 +21,10 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::disk::{self, io_failure};
-use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
+use crate::{
+    AppFolders, FolderError, IoFailure, Leftover, PROJECT_CHOICES_MAX, ProjectChoices, SaveStep,
+    Target,
+};
 
 /// The name of the UI state file in the local folder (OD-16).
 pub const UI_STATE_FILE: &str = "ui-state.json";
@@ -42,6 +45,11 @@ pub struct SessionState {
     pub open: Vec<Arc<Path>>,
     /// The active document's path, if a document tab was active.
     pub active: Option<Arc<Path>>,
+    /// The last DUT profile, bench file and target of each project folder, the session's
+    /// folder among them (FX-AUTH, FR-UXA-50; 27.8.1): most recent first, each folder once, at
+    /// most `PROJECT_CHOICES_MAX`. The member is written only when the list is not empty, and a
+    /// text without it reads as an empty list.
+    pub choices: Vec<ProjectChoices>,
 }
 
 /// Last acknowledged ACP choices for a provider. Identifiers and values are opaque peer text.
@@ -427,7 +435,8 @@ fn keep_aside(path: &Path) -> Result<Arc<Path>, IoFailure> {
 
 /// The text of `state`: one line of JSON without a final line break, members in this order:
 /// `version` (1), `layout`, `layout_rejected`, `recent_folders`, `session` (`folder`, `open`,
-/// `active`). An absent value is `null`. The state is written as given: keeping the bounds is
+/// `active`, and `choices` when that list is not empty, FX-AUTH: `folder`, `dut`, `bench`,
+/// `target`). An absent value is `null`. The state is written as given: keeping the bounds is
 /// the caller's duty, and a text over them is refused when it is read.
 pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
     let session = match &state.session {
@@ -440,6 +449,18 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
                 .map(|path| text_of(path))
                 .collect::<Result<_, _>>()?,
             active: session.active.as_deref().map(text_of).transpose()?,
+            choices: session
+                .choices
+                .iter()
+                .map(|choice| {
+                    Ok(TextChoices {
+                        folder: text_of(&choice.folder)?,
+                        dut: choice.dut.as_deref().map(text_of).transpose()?,
+                        bench: choice.bench.as_deref().map(text_of).transpose()?,
+                        target: choice.target.map(TextTarget::of),
+                    })
+                })
+                .collect::<Result<_, _>>()?,
         }),
     };
     let text = TextV1 {
@@ -488,6 +509,16 @@ pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
             folder: path_of(session.folder),
             open: session.open.into_iter().map(path_of).collect(),
             active: session.active.map(path_of),
+            choices: session
+                .choices
+                .into_iter()
+                .map(|choice| ProjectChoices {
+                    folder: path_of(choice.folder),
+                    dut: choice.dut.map(path_of),
+                    bench: choice.bench.map(path_of),
+                    target: choice.target.map(TextTarget::target),
+                })
+                .collect(),
         }),
     })
 }
@@ -541,6 +572,71 @@ struct TextSession {
     open: Vec<String>,
     #[serde(deserialize_with = "present")]
     active: Option<String>,
+    /// FX-AUTH (27.8.1): optional, like `conversation_choices`; an empty list is not written.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "project_choices"
+    )]
+    choices: Vec<TextChoices>,
+}
+
+/// One folder's last choices: every member written, `null` when nothing was chosen.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextChoices {
+    folder: String,
+    #[serde(deserialize_with = "present")]
+    dut: Option<String>,
+    #[serde(deserialize_with = "present")]
+    bench: Option<String>,
+    #[serde(deserialize_with = "present")]
+    target: Option<TextTarget>,
+}
+
+/// The target as the text spells it.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TextTarget {
+    Simulation,
+    Bench,
+}
+
+impl TextTarget {
+    fn of(target: Target) -> TextTarget {
+        match target {
+            Target::Simulation => TextTarget::Simulation,
+            Target::Bench => TextTarget::Bench,
+        }
+    }
+
+    fn target(self) -> Target {
+        match self {
+            TextTarget::Simulation => Target::Simulation,
+            TextTarget::Bench => Target::Bench,
+        }
+    }
+}
+
+/// `session.choices`: at most `PROJECT_CHOICES_MAX`, no folder twice (the same `Path`).
+fn project_choices<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<TextChoices>, D::Error> {
+    let choices = Vec::<TextChoices>::deserialize(deserializer)?;
+    if choices.len() > PROJECT_CHOICES_MAX {
+        return Err(D::Error::invalid_length(
+            choices.len(),
+            &"at most PROJECT_CHOICES_MAX folders",
+        ));
+    }
+    let mut seen = HashSet::new();
+    if !choices
+        .iter()
+        .all(|choice| seen.insert(Path::new(&choice.folder)))
+    {
+        return Err(D::Error::custom("a folder's choices are listed twice"));
+    }
+    Ok(choices)
 }
 
 /// An `Option` member that must be written, `null` when absent: with `deserialize_with` the

@@ -170,8 +170,9 @@ impl Assembly {
 
     /// The UI state to keep (49.6 item 2.3, 49.10): the shell's layout text, the refused one,
     /// the recent folders and the session (the open folder, the document tabs' paths in strip
-    /// order and the active one's). Never unsaved text, and never the path of a created
-    /// document no save wrote: its file does not exist (FR-UXA-37).
+    /// order and the active one's, and the last choices of each project folder, 49.10.1).
+    /// Never unsaved text, and never the path of a created document no save wrote: its file
+    /// does not exist (FR-UXA-37).
     fn ui_state_value(&self, cx: &mut Context<Self>) -> UiState {
         let shell = self.shell.as_ref().map(|shell| shell.read(cx));
         let layout = shell.map(|shell| layout_to_text(&shell.state()));
@@ -185,6 +186,8 @@ impl Assembly {
                 .map(|snapshot| Arc::clone(&snapshot.path))
         };
         let state = self.models.project.read(cx).state();
+        // The last choices of each project folder (FX-AUTH, 49.10.1), kept with the session.
+        let choices = self.models.context.read(cx).remembered().to_vec();
         let session = folder_root(&state).map(|folder| SessionState {
             folder: Arc::clone(folder),
             open: tabs
@@ -194,6 +197,7 @@ impl Assembly {
                 .take(SESSION_TABS_MAX)
                 .collect(),
             active: active.as_ref().and_then(path_of),
+            choices,
         });
         UiState {
             conversation_choices: Box::new(self.assist.choices.clone()),

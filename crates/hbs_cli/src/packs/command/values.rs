@@ -98,6 +98,20 @@ pub(crate) fn finished(
     evidence: &[Observed],
     now: Nanos,
 ) -> Result<CallReply, String> {
+    finished_on(launch, done, reg, evidence, now, ClockName::Engine)
+}
+
+/// [`finished`] on the run clock `run_clock`: an output below `setpoint_readback` is stamped
+/// `now` on it. A bench's clock is the engine's; a simulation's is virtual (FR judgment D-8). A
+/// measured or read-back output keeps the instant and the clock of its callback evidence.
+pub(crate) fn finished_on(
+    launch: &Launch,
+    done: Finished,
+    reg: &Registry,
+    evidence: &[Observed],
+    now: Nanos,
+    run_clock: ClockName,
+) -> Result<CallReply, String> {
     let CommandLookup::Found(def) = reg.command(&launch.command.name) else {
         return Err("command declaration missing".into());
     };
@@ -184,7 +198,7 @@ pub(crate) fn finished(
                     earliest: None,
                     latest: now,
                 },
-                ClockName::Engine,
+                run_clock,
             )
         };
         values.push(Observed {

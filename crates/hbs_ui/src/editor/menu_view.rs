@@ -61,7 +61,8 @@ pub(super) fn menu(
         purpose: shown.menu.purpose,
         bounds: Bounds::default(),
         rows: Vec::new(),
-        active: Some(shown.active),
+        // A context menu whose items all cannot be chosen has no active item (28.18).
+        active: shown.available(shown.active).then_some(shown.active),
         help: None,
         left_out: shown.menu.left_out,
     };
@@ -198,10 +199,14 @@ impl DocumentEditor {
             return Vec::new();
         };
         let items = shown.menu.items.clone();
-        let active = shown.active;
+        let availability: Vec<bool> = range.clone().map(|index| shown.available(index)).collect();
+        let active = shown.available(shown.active).then_some(shown.active);
         range
-            .map(|index| match items.get(index) {
-                Some(item) => self.menu_item(index, item, index == active, style, cx),
+            .zip(availability)
+            .map(|(index, available)| match items.get(index) {
+                Some(item) => {
+                    self.menu_item(index, item, Some(index) == active, available, style, cx)
+                }
                 None => left_out_row(style),
             })
             .collect()
@@ -212,12 +217,20 @@ impl DocumentEditor {
         index: usize,
         item: &MenuItem,
         active: bool,
+        available: bool,
         style: UiStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = style.theme;
         let metrics = style.metrics;
         let note = item.note.is_some();
+        // An item that cannot be chosen (28.18): disabled text, its `쓸 수 없음` note muted
+        // with the info icon, no hover.
+        let (label_color, note_color, note_icon) = if available {
+            (Token::Text, Token::Warning, Icon::Warning)
+        } else {
+            (Token::TextDisabled, Token::TextMuted, Icon::Info)
+        };
         let recorded = cx.entity();
         div()
             .id(("editor-menu-item", index))
@@ -244,8 +257,10 @@ impl DocumentEditor {
             } else {
                 Token::GhostBackground
             }))
-            .cursor_pointer()
-            .hover(move |row| row.bg(theme.color(Token::GhostHover)))
+            .when(available, |row| {
+                row.cursor_pointer()
+                    .hover(move |row| row.bg(theme.color(Token::GhostHover)))
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |editor, event: &MouseDownEvent, window, cx| {
@@ -261,7 +276,7 @@ impl DocumentEditor {
                     item.label.clone(),
                     self.appearance.clone(),
                 )
-                .color(Token::Text),
+                .color(label_color),
             )
             .children(item.detail.clone().map(|detail| {
                 div()
@@ -279,8 +294,8 @@ impl DocumentEditor {
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(metrics.space()))
-                    .text_color(theme.color(Token::Warning))
-                    .child(Icon::Warning.draw(theme, Token::Warning, metrics))
+                    .text_color(theme.color(note_color))
+                    .child(note_icon.draw(theme, note_color, metrics))
                     .child(note)
             }))
             .child(
@@ -292,6 +307,7 @@ impl DocumentEditor {
                                     index,
                                     bounds,
                                     note,
+                                    available,
                                 });
                             }
                         });

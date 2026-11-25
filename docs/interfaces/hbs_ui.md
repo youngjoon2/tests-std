@@ -2840,6 +2840,56 @@ S2-G1이 본문을 쓰며 같은 폴더에 `held.rs`(쥔 장식과 기억한 편
    3절에 적는 일.
 3. **`ux.md`의 차이 표.** 28.15의 다르게 하는 것과 28.6의 [출발점]을 `ux.md` 4.1과 4.8에 적는 일.
 
+### 28.18 문맥 메뉴 (꾸러미 FX-AUTH, 판정 97, FR-UXA-53)
+
+28.6의 메뉴를 그대로 써서 원문의 문맥 메뉴를 연다. 위젯은 무엇을 담을지 모른다: 항목과 그 일은
+주인(`hbs_view_source.md` 「원문의 문맥 메뉴」)의 것이다. 위젯이 더한 것은 여는 길, 고를 수 없는 항목,
+클립보드 항목 넷이다(`src/editor/context_menu.rs`).
+
+```rust
+pub const CONTEXT_MENU_KEYMAP: [(&str, EditorAction); 2];   // shift-f10, menu → OpenContextMenu
+pub const CONTEXT_CUT: UiPhrase;          // "Cut" / "잘라내기"
+pub const CONTEXT_COPY: UiPhrase;         // "Copy" / "복사"
+pub const CONTEXT_PASTE: UiPhrase;        // "Paste" / "붙여넣기"
+pub const CONTEXT_SELECT_ALL: UiPhrase;   // "Select all" / "모두 선택"
+pub const CONTEXT_NO_SELECTION: UiPhrase;       // "No selection" / "선택 없음"
+pub const CONTEXT_NO_CLIPBOARD_TEXT: UiPhrase;  // "No text on the clipboard" / "클립보드에 글 없음"
+pub const CONTEXT_CLIPBOARD_ACTIONS: [EditorAction; 4];   // Cut, Copy, Paste, SelectAll
+pub struct ContextItem { pub label: SharedString, pub detail: Option<SharedString>,
+    pub unavailable: Option<SharedString> }
+// EditorAction에 OpenContextMenu. MenuPurpose에 Context.
+// LineMenuRequest(오른쪽 단추의 사건, 필드는 그대로)를 키로도 보낸다. EditorMenuRowFrame에 `pub available: bool`.
+impl DocumentEditor {
+    pub fn clipboard_items(&self, cx: &App) -> Vec<ContextItem>;
+    pub fn show_context_menu(&mut self, generation: u64, anchor: usize, items: Vec<ContextItem>,
+        cx: &mut Context<Self>) -> Result<bool, EditorError>;
+}
+```
+
+- **여는 길.** 글 위의 오른쪽 단추와, 글에 포커스가 있을 때의 `shift-f10`과 메뉴 키(gpui가 Windows의
+  `VK_APPS`를 `menu`로 부른다)가 `LineMenuRequest { generation, offset }`을 보낸다. 두 키는
+  `CONTEXT_MENU_KEYMAP`이고 편집기·찾기 막대·셸의 어느 표에도 없는 키다. 키로 연 요청의 `offset`은
+  캐럿이고 캐럿을 드러낸다. 오른쪽 단추는 누른 자리가 비지 않은 선택 안이면 선택을 두고(그 잘라내기와
+  복사를 고를 수 있다), 아니면 캐럿을 그 자리로 옮긴 뒤 글에 포커스를 주고 그 자리로 묻는다.
+  참고서 §8은 문맥 메뉴(`editor::OpenContextMenu`)의 묶음을 싣지 않았다(1382행). 두 키는 판정
+  97의 것이다. 이 글이나 다른 칸이 조합하는 동안에는 아무 일도 없다.
+- **보이기.** `show_context_menu`는 `set_menu`(28.6)와 같은 검사(세대, `TooManyItems`, `EmptyMenu`,
+  `MenuAnchor`)를 하고 목적 `Context`의 메뉴를 보인다. 메뉴는 포커스를 가져가지 않으므로 `escape`로
+  닫히면 포커스는 원문에 그대로 있다. 목록, 자리, 닫힘은 28.6 그대로다.
+- **고를 수 없는 항목.** `unavailable: Some(이유)`인 항목은 숨기지 않는다. 줄은 `text.disabled`이고
+  `note` 자리에 `Icon::Info`와 `쓸 수 없음(이유)`(`Unavailable (reason)`)를 `text.muted`로 단다.
+  처음 활성 항목은 고를 수 있는 첫 항목이고 `Next`, `Previous`, `First`, `Last`는 고를 수 없는 항목을
+  건너뛴다. 고를 수 있는 항목이 없으면 활성 항목이 그대로이고 `frame().menu.active`는 `None`이다.
+  고를 수 없는 항목의 `Accept`와 누르기는 아무 일도 하지 않고 메뉴는 남는다.
+  `EditorMenuRowFrame::available`이 그것을 기록한다.
+- **누르기.** 문맥 메뉴에서는 고를 수 있는 항목을 한 번 누르면 받는다(28.6의 두 번 누르기는
+  완성 메뉴의 것이다) [출발점].
+- **클립보드 항목.** `clipboard_items`는 창의 언어로 잘라내기, 복사, 붙여넣기, 모두 선택을 이
+  차례로 준다. `detail`은 `EDITOR_KEYMAP`에서 그 동작의 첫 키(`Ctrl+X`)다. 빈 선택의 잘라내기와
+  복사는 `선택 없음`(46.7: 아무 일도 하지 않는다), 클립보드에 글이 없을 때의 붙여넣기는
+  `클립보드에 글 없음`으로 고를 수 없다. 받은 항목은 주인이 `perform(CONTEXT_CLIPBOARD_ACTIONS[i])`로
+  한다. 키와 같은 일이고 되돌리기 한 걸음이다.
+
 ## 4단계 모달 내용 (46.19 확장)
 
 `Modal::with_content(Entity<V>)`는 등록자가 이미 준비한 뷰를 설명과 답 사이에 그린다. 처음 포커스와 Escape의 답은 여전히 ModalSpec이 정한다. 벤치 연결 확인에서 내용 뷰는 배선과 채널 상태를 표시하고 확인 단추는 모달에 있다. 장비별 승인을 입력하는 무장·허가 폼은 셸의 open_dialog로 열며 폼이 확인과 취소를 소유한다. 처음 초점은 취소다.

@@ -50,6 +50,9 @@ pub struct MenuItem {
 pub enum MenuPurpose {
     Completion,
     QuickFix,
+    /// The context menu of the text (package FX-AUTH, `hbs_ui.md` 28.18): shown with
+    /// `DocumentEditor::show_context_menu`, never with `set_menu`.
+    Context,
 }
 
 /// A menu the owner shows at a caret place with `DocumentEditor::set_menu`.
@@ -106,6 +109,9 @@ pub(super) struct Shown {
     pub generation: u64,
     pub anchor: usize,
     pub active: usize,
+    /// The items that cannot be chosen, by index (a context menu's unavailable items, 28.18);
+    /// empty for the menus of `set_menu`, whose items can all be chosen.
+    pub unavailable: Arc<[bool]>,
 }
 
 impl Shown {
@@ -115,17 +121,37 @@ impl Shown {
         self.menu.items.len() + usize::from(self.menu.left_out > 0)
     }
 
+    /// Whether the item `index` can be chosen.
+    pub fn available(&self, index: usize) -> bool {
+        index < self.menu.items.len() && !self.unavailable.get(index).copied().unwrap_or(false)
+    }
+
+    /// The first item that can be chosen, or the first item when none can.
+    pub fn first_available(&self) -> usize {
+        (0..self.menu.items.len())
+            .find(|&index| self.available(index))
+            .unwrap_or(0)
+    }
+
     /// The active item after `action` (`Next` and `Previous` wrap at the ends, [출발점]);
-    /// `None` for `Accept` and `Dismiss`.
+    /// `None` for `Accept` and `Dismiss`. Items that cannot be chosen are passed over (28.18);
+    /// with none that can, the active item stays.
     pub fn moved(&self, action: MenuAction) -> Option<usize> {
         let count = self.menu.items.len();
-        match action {
-            MenuAction::Next => Some((self.active + 1) % count),
-            MenuAction::Previous => Some((self.active + count - 1) % count),
-            MenuAction::First => Some(0),
-            MenuAction::Last => Some(count - 1),
-            MenuAction::Accept | MenuAction::Dismiss => None,
-        }
+        let mut steps: Box<dyn Iterator<Item = usize>> = match action {
+            MenuAction::Next => Box::new((1..=count).map(|step| (self.active + step) % count)),
+            MenuAction::Previous => {
+                Box::new((1..=count).map(|step| (self.active + count - step) % count))
+            }
+            MenuAction::First => Box::new(0..count),
+            MenuAction::Last => Box::new((0..count).rev()),
+            MenuAction::Accept | MenuAction::Dismiss => return None,
+        };
+        Some(
+            steps
+                .find(|&index| self.available(index))
+                .unwrap_or(self.active),
+        )
     }
 }
 
