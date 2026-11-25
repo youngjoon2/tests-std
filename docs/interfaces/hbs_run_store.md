@@ -248,13 +248,13 @@ pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError>;
 
 ### 15.2 흐르는 읽기와 상한 (R10)
 
-fold_run은 run.jsonl을 줄 단위로 읽는다. 첫 머리에서 units를 얻고 같은 표로 후속 줄을 decode한 뒤 RecordFold에 넘긴다. 머리와 최종 결과, 찢긴 마지막 줄 이외의 전체 사건 Vec를 만들지 않는다. header는 실제 머리이고 result의 단위/원천을 외부 레지스트리로 대신하지 않는다. 완전한 나쁜 줄·모르는 필드·접기 오류는 각각 기존 Line/UnknownFields/새 Fold 오류다. 끝 LF가 없는 바이트는 MissingLf 오류에 보존하며 접은 결과는 발행하지 않는다.
+fold_run은 run.jsonl을 줄 단위로 읽는다. 첫 머리에서 units를 얻고 같은 표로 후속 줄을 decode한 뒤 RecordFold에 넘긴다. 머리와 최종 결과, 찢긴 마지막 줄 이외의 전체 사건 Vec를 만들지 않는다. header는 실제 머리이고 result의 단위/원천을 외부 레지스트리로 대신하지 않는다. 완전한 나쁜 줄·모르는 필드·접기 오류는 각각 기존 Line/UnknownFields/새 Fold 오류다. 끝 LF가 없는 바이트는 MissingLf 오류에 보존하며 접은 결과는 발행하지 않는다. 판단 D-11(판정 96)부터 `fold_run_to_torn`은 끝 LF가 없는 마지막 줄을 찢긴 줄로 보고, 그 앞의 온전한 줄까지 접은 미완 결과와 찢긴 줄의 번호·바이트를 함께 낸다(아래 "FR 수정 FX-CLI"). `fold_run`과 `fold_run_with`는 지금처럼 거부한다.
 
 MAX_RECORD_LINES는 run.jsonl과 각 첨부 파일마다 따로 적용한다. 머리와 꼬리도 센다. 정확히 상한까지 허용하고 다음 줄을 쓰기/접기 전에 TooManyLines로 거부한다. append 실패 뒤 그 파일은 이미 실패한 파일로 남고 줄을 버리며 계속 쓰지 않는다. read_run/read_attachment도 같은 상한을 지킨다. 호스트는 이 오류를 계약 32a의 “기록을 쓸 수 없음”으로 보낸다. 크기 제한을 숨기기 위해 부분 결과를 정상 결과로 내지 않는다.
 
 ### 15.3 나열과 입력 읽기 (R14)
 
-list_runs는 주어진 out의 바로 아래 실행 폴더를 `<started_utc>-<run>` 파일 이름의 오름차순으로 돌려준다. 시작 시각/실행 id 문법은 3절 그대로다. inputs는 실행이 아니므로 제외한다. 실행 폴더처럼 다루려는 다른 디렉터리의 잘못된 이름은 InvalidName, 나열/메타데이터를 읽지 못하면 Read다. 나열은 기록의 완전성·유효성 판정이 아니며 폴더가 존재한다는 값이다. 개별 기록을 읽지 않아 나열 비용이 전체 기록 바이트에 비례하지 않는다.
+list_runs는 주어진 out의 바로 아래 실행 폴더를 `<started_utc>-<run>` 파일 이름의 오름차순으로 돌려준다. 시작 시각/실행 id 문법은 3절 그대로다. inputs는 실행이 아니므로 제외한다. 실행 폴더처럼 다루려는 다른 디렉터리의 잘못된 이름은 InvalidName, 나열/메타데이터를 읽지 못하면 Read다. 판단 D-12(판정 96)부터 `list_run_folders`는 이름 꼴이 틀린 폴더를 그 항목 하나의 읽지 못함(이유)으로 내고 나머지 실행을 목록에 남긴다(아래 "FR 수정 FX-CLI"). `list_runs`는 그 첫 문제로 실패하는 엄격한 나열이다. 나열은 기록의 완전성·유효성 판정이 아니며 폴더가 존재한다는 값이다. 개별 기록을 읽지 않아 나열 비용이 전체 기록 바이트에 비례하지 않는다.
 
 read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 확인한 뒤 바이트를 준다. 없음/IO는 Read, 내용이 다르면 DigestMismatch다. 프로젝트 원본 경로를 찾아 대신 읽거나 깨진 저장 파일을 덮어 고치지 않는다. out은 호출자가 정한다. 앱의 기본 `.hbstudio/runs` 계산은 계약 36(S3-CX)의 몫이고 저장소가 환경/PATH/현재 디렉터리를 추측하지 않는다. `.gitignore`는 프로젝트 생성이 생기는 4단계다.
 
@@ -283,3 +283,18 @@ read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 
 선택 확인은 Windows 파일의 볼륨·파일 ID와 생성 시각, 파일별 크기·수정 시각을 비교한다. 확인한 디렉터리를 핸들로 출력 뿌리 안의 .hbs-removed로 옮기면 목록에서 사라진다. 각 파일도 확인한 핸들로 삭제한다. 정리 중 오류는 실제 경로로 돌아오고 같은 선택으로 남은 파일을 다시 정리할 수 있다. [Windows 핸들 기반 이름 변경과 삭제](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle)
 
 유휴 수동 조작의 기록은 화면에서 선택한 실행 출력 뿌리의 독립 실행 폴더에 남긴다. 테스트 없는 수동 기록은 읽은 DUT·벤치·팩과 장비의 실제 선언을 머리에 담고 무엇을 검사했는지 밝힌다. 일시 정지 중의 수동 조작은 열린 실행 기록에 덧붙인다.
+
+## FR 수정 FX-CLI (판정 96, 판단 D-11·D-12)
+
+```rust
+pub struct FoldedRun { pub header: Header, pub result: RunResult, pub torn: Option<TornLine> }   // torn을 더함
+pub struct TornLine { pub number: u64, pub raw: Vec<u8> }
+pub enum ListedRun { Run(RunEntry), Unreadable { folder: PathBuf, error: StoreError } }
+pub fn fold_run_to_torn(folder: &Path, observe: impl FnMut(&Event)) -> Result<FoldedRun, StoreError>;
+pub fn list_run_folders(out: &Path) -> Result<Vec<ListedRun>, StoreError>;
+```
+
+- **찢긴 마지막 줄(D-11).** `fold_run_to_torn`은 끝 LF가 없는 마지막 줄을 복호하지 않고 접기를 멈춘다. 그 앞의 온전한 줄까지 접은 결과는 꼬리가 없으므로 `complete = false`(기록 미완)이고, `torn`에 그 줄의 번호(1부터)와 받은 바이트가 그대로 있다. 첫 줄이 찢겼으면 접을 머리가 없어 지금처럼 `MissingLf`다. 중간의 나쁜 온전한 줄은 지금처럼 그 줄의 오류다. `fold_run`과 `fold_run_with`는 `fold_run_to_torn` 위에서 `torn`을 `MissingLf`로 돌려준다(엄격한 읽기, `torn`은 늘 `None`). 시험: `stage_three::a_torn_last_line_folds_the_whole_lines_as_an_incomplete_run`.
+- **실행 목록(D-12).** `list_run_folders`는 `inputs`와 지운 폴더 격리 자리를 뺀 바로 아래 폴더를 모두 낸다. 실행 폴더는 지금의 차례(시작, 실행 id)로 먼저, 그 뒤에 이름 꼴이 틀렸거나 종류를 읽지 못한 폴더가 이름의 바이트 차례로 각각 `Unreadable { folder, error }`(`InvalidName`이나 `Read`)다. 일반 파일은 실행이 아니므로 빠진다. 뿌리를 읽지 못하거나 항목을 이어 읽지 못하는 것만 목록 전체의 실패다. `list_runs`는 `list_run_folders`의 첫 `Unreadable`을 그 오류로 돌려주는 엄격한 나열이다. 시험: `stage_three::a_misnamed_folder_is_one_unreadable_item_and_the_other_runs_stay_listed`.
+- **소비자.** `hbs export`는 `fold_run_to_torn`을 쓴다(`hbs_cli.md` "기록 내보내기"). 결과 패널의 이력과 기록 열기(`hbs_runs`)가 `list_run_folders`와 `fold_run_to_torn`을 쓰는 일은 그 크레이트의 몫이라 이 꾸러미가 바꾸지 않았다(보고의 리드에게 요청).
+- 라이브러리의 글(`input published: …`, `the record size is out of range` 따위)은 제품의 기본 언어인 영어다(ADR 0037). 사람에게 보이는 호스트가 그 갈래를 자기 언어로 옮긴다.

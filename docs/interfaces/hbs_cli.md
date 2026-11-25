@@ -1770,7 +1770,7 @@ ConsoleSignal의 Interrupt(Ctrl+C), Break(Ctrl+Break)는 ConsoleEvent를 거쳐 
 
 pack test는 기술 파일을 읽어 공통 구조·타입 검사를 통과시킨 값과 제품 벡터를 hbs_link의 적합성 세션에 준다. 실제 포트는 열지 않는다. 허용되지 않은 기술 파일 팩도 시험할 수 있다. 매니페스트 run인 코드 어댑터 팩은 허용 상태와 관계없이 위의 CodePackUnsupported로 거부하고 아무것도 띄우지 않는다(OD-55). 그 거부는 5단계 계약 39와 관문 뒤에만 바뀐다.
 
-능력마다 `선언됨` 또는 `자기 시뮬레이션과 일치`를 출력하고, 실패는 vector id/단계/원인/송신·수신 원문 바이트를 보인다. 결과는 팩 id·판·digest·driver별 PC 저장소에 적는다. run.jsonl은 없다. 다른 digest의 증거는 Declared다. --require verified는 모든 사용 능력의 실장비 검증을 요구하므로 3단계의 시뮬레이션 및 S3-ON 뒤 벤치도 사전 점검 거부(종료 2)다.
+능력마다 고른 언어의 `Declared` / `선언됨` 또는 `Matches own simulation` / `자기 시뮬레이션과 일치`를 출력하고(판단 D-17), 실패는 vector id/단계/원인/송신·수신 원문 바이트를 보인다. 결과는 팩 id·판·digest·driver별 PC 저장소에 적는다. run.jsonl은 없다. 다른 digest의 증거는 Declared다. --require verified는 모든 사용 능력의 실장비 검증을 요구한다. 이 판이 기록하는 수준은 선언됨과 자기 시뮬레이션과 일치뿐이므로 시뮬레이션과 벤치 실행 모두 사전 점검 거부(종료 2)다. 거부 줄의 까닭은 이 사실을 고른 언어로 말하고 개발 단계 낱말을 쓰지 않는다. 기록의 거절 `subject`는 `--require verified`다(FR-FNB-24, FR-GAP-6).
 
 pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다.
 
@@ -1855,7 +1855,7 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 ### 유휴 벤치의 미확인 닫기와 제어 통로 종료 (판정 77절)
 
-실행이 없는 유휴 세션에서는 station의 마지막 채널 상태와 통전 기록부가 안전 결과를 보존한다. 이때 별도 실행 기록은 만들지 않는다. 끝 안전이 끝나도 확인되지 않은 채널이 남으면 닫기 응답에 그 상태와 열린 세대가 남는다. 이 상태에서 제어 통로가 끝나면 해당 장비의 저장 계획을 보존한 채 어댑터 표준입력을 닫는다. 어댑터가 EOF 계획을 마치고 종료한 뒤 장비 잠금을 놓는다.
+실행이 없는 유휴 세션에서는 station의 마지막 채널 상태와 통전 기록부가 안전 결과를 보존한다. 이때 별도 실행 기록은 만들지 않는다. [연결 닫기]는 채널마다 닿을 수 있는 최선의 상태에서 끝난다(판단 D-10, 판정 96): 모두 확인됨이거나, 확인할 수 없는 장비의 채널이 `안전 지령됨(확인 불가)`이면 닫기 응답은 `closed`이고 상태는 그대로(`safe_commanded`) 정직하게 남는다. 확인되지 않은 채널이 있는 장비는 정상 닫기를 보내지 않는다: 저장 계획을 보존한 채 어댑터 표준입력을 닫고, 어댑터가 EOF 계획을 마치고 종료한 뒤 장비 잠금을 놓고 나서 응답한다. 확인도 지령도 되지 않은 채널(`실패`, `알 수 없음`)이 남으면 닫기 응답에 그 상태와 열린 세대가 남는다. 이 상태에서 제어 통로가 끝나면 해당 장비의 저장 계획을 보존한 채 어댑터 표준입력을 닫는다. 어댑터가 EOF 계획을 마치고 종료한 뒤 장비 잠금을 놓는다. 시험: `bench_run::interactive::safety::an_unconfirmable_close_ends_at_commanded_after_the_adapter_eof_plan`.
 
 ### 대화형 벤치에서 이전 실행의 장비 구독
 
@@ -1890,3 +1890,39 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 작성부터 시뮬레이션과 내보내기까지의 예는 [시나리오 작성에서 실행 기록 내보내기까지](../spec/scenario-and-export.md)에 있다.
 
 전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, ExportFormat과 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.
+
+## FR 수정 FX-CLI (판정 96)
+
+이 절은 판정 96의 FX-CLI 지적이 바꾼 동작을 모은다. 앞 절과 다르면 이 절이 맞다.
+
+**사람용 글의 언어(FR-ALL-18, FR-VER-5, FR-FNB-15, 판단 D-17).** 이 꾸러미가 고친 글은 영어와 한국어의 짝이고 `--lang`이 고른 하나만 보인다(기본 영어). 한도 초과의 글은 호스트가 고른 언어로 읽는 `hbs_files`의 `_in` 읽기(`read_input_limited_in`, `read_profile_chain_in`, `read_import_in`, `load_registry_with_drivers_in`, `read_pack_files_in`)로 받는다. 팩 명령(`pack test|enable|list`)과 실행 명령 연결, `--image`, 벤치 포트 거부, 고아 정리, 장비 프로세스 종료, 콘솔 알림, 링크 사유(`Why::reason`)의 글이 그렇다. 언어를 모르는 라이브러리의 글(`hbs_files`의 실행 팩 설치, `hbs_wire::WireError`의 `Display`, `hbs_run_store`의 갈래 글)은 제품 기본 언어인 영어다. 같은 포트에 둔 장비 둘의 거부는 지난 단계를 약속하지 않고 사실을 말한다: `devices <a> and <b> are on the same port <포트>; this version opens one device per port` / `장비 <a>와 <b>가 같은 포트 <포트>에 있다. 이 판은 포트 하나에 장비 하나만 연다`(FR-FNB-6). 기록의 값은 언어와 상관없다: 코드 명령 연결 실패의 거절 `subject`는 영어 까닭을 싣는다.
+
+**Debug 꼴 없음(FR-FNB-16, FR-VER-6).** 팩 명령의 오류는 사람의 글이다. TOML이 아닌 매니페스트는 `hbs: Pack <경로>: Unavailable (<줄>:<칸>: invalid TOML: <파서의 글>)` / `hbs: 팩 <경로>: 쓸 수 없음(<줄>:<칸>: TOML이 아니다: <파서의 글>)`, 진단은 `<줄>:<칸> <심각도>[<종류>] <메시지>`, 나열 파일의 문제는 파일마다 그 까닭이다. `pack enable`의 실행 선언은 `program <파일>` 또는 `interpreter <이름> with <인자>`다. `pack list`의 레지스트리 문제는 `hbs check`와 같은 줄이다. PC 저장소 오류는 `hbs: PC store: Unavailable (<파일>: <작업>: <까닭>)` / `hbs: PC 저장소: 쓸 수 없음(…)`이다.
+
+**단계 낱말과 수(FR-VER-2, FR-ALL-08, FR-VER-9).** 정적 검사가 거부한 실행의 줄은 `hbs: static check refused the plan (<n> diagnostic[s]). Tests did not run` / `hbs: 정적 검사가 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`다(8.5절의 그 행을 바꾼다). 영어의 수는 하나일 때 단수다(`1 error listed above`). TOML과 UTF-8 오류는 줄 가운데에서 소문자(`invalid TOML`, `invalid UTF-8`)다.
+
+**`hbs check`(FR-VER-14).** 테스트가 없는 입력은 `[Static check] No tests checked` / `[정적 검사] 검사한 테스트 없음` 한 줄을 stdout에 쓴다. 종료 코드는 20.5절 그대로다.
+
+**사용법과 도움말(FR-FNB-22, FR-VER-11).** `run`의 사용법 줄은 설계 7장의 전체 꼴이다: `Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]` / `사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]`. `--arm`과 `--simulated`는 어느 차례든 `Conflict`다(22.2절의 `Missing { --bench }`는 `--simulated` 없이 `--arm`만 있을 때다). `hbs help`와 `hbs --help`(그것 하나만)는 언어 선택 줄, 명령 목록, 명령마다 사용법 줄을 stdout에 쓰고 0이다. 명령 없음의 글은 `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, help` / `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, help이다`다.
+
+**`pack enable`의 확인(FR-FNB-21).** 허용을 기록하지 않은 끝은 stderr에 한 줄을 쓰고 1이다: 읽은 줄이 팩 id가 아니면 `hbs: Pack <id>: permission not recorded: the line read is not the pack id` / `hbs: 팩 <id>: 허용을 기록하지 않았다: 읽은 줄이 팩 id가 아니다`, 줄 전에 입력이 끝나면 `… the input ended before a line with the pack id` / `… 팩 id의 줄 전에 입력이 끝났다`.
+
+**시뮬레이션 실행의 팩 상태(FR-FNB-4).** `Install::with_machine_root(root)`가 준 PC 저장소가 있으면 시뮬레이션 실행과 `check`·`plan`도 사용자·프로젝트 팩의 신뢰 기록을 읽어 기록 머리 `packs[].state`와 플래그 `development_pack`에 실제 상태를 싣는다. `hbs.exe`와 엔진은 제품 뿌리를 준다. 라이브러리 호출자가 주지 않으면 지금처럼 읽지 않는다.
+
+**실행 폴더의 길이(FR-VER-3).** 시뮬레이터는 실행 폴더에서 시작하므로(6.4절) 실행 폴더가 258자(UTF-16, `MAX_PATH`에서 끝 문자와 붙는 역슬래시를 뺀 것)보다 길면 폴더를 만들기 전에 거부한다: `hbs: --out: Unavailable (the run folder would be <n> characters long; the simulator cannot start in a folder longer than 258)` / `hbs: --out: 쓸 수 없음(실행 폴더가 <n>자가 된다. 시뮬레이터는 258자보다 긴 폴더에서 시작하지 못한다)`, 종료 2.
+
+**시뮬레이터가 말한 원인(FR-VER-4의 기록 몫).** 역할을 열기 전에 시작이 실패하면(`handshake_failed`, 시작 중 `launch_failed`) 링크를 먼저 끝내고, 결함의 `detail`에 글이 없으면 시뮬레이터가 stderr에 쓴 마지막 1024바이트를 `detail.text`로 싣는다(`hbs_link::Ended::stderr`). 결함 줄은 그대로 끝이 찾은 것(`sim_not_exited`)보다 앞이다.
+
+**콘솔 알림(FR-FNB-12).** `run_console`과 `run_bench_console`은 알림을 설치하지 못하면 22.3절의 `Control` 줄을 쓰고 실행하지 않는다. 실행 뒤 해제가 실패하면 그 줄을 쓰되 종료 코드는 기록의 접은 값이다.
+
+**무인 허가(FR-FNB-11).** `--arm <id>`의 허가가 PC 저장소에 없으면 장비를 열기 전에 사전 점검 거부 `permit-missing`(`hbs: [Preflight] permit-missing: Permit <id> not found` / `hbs: [사전 점검] permit-missing: 허가 <id> 없음`)이고 기록 머리에 그 허가를 적지 않는다(무장 기록이 생기기 전이다). 허가를 발급할 때 그 시각에 만료된 허가는 파일에서 지운다(`hbs_machine_store.md`, FR-FNB-28).
+
+**벤치 제어의 거부(FR-FNB-3, FR-FNB-14).** 팩 요청과 철자가 없는 호스트 거부(그 밖의 오류는 지금처럼 `bench_request_refused`)의 오류 답에 호스트의 이유를 영어와 한국어로 싣는다(`hbs_wire.md`의 `data.reason`). 벤치 실행 시작의 거부는 원인마다 세부가 다르다: 열린 벤치가 없으면 `invalid_request / no_open_bench`, 몸에 세대가 없으면 `invalid_request / invalid_body`, 작업 통로가 닫혔으면 `io`, 진행 중인 요청과 겹치면 `busy`(세부 없음).
+
+**`hbs export`(FR-FNB-7, FR-VER-12, FR-FNB-23, FR-VER-7, 판단 D-11).** 원인 글은 `hbs export · <폴더> · <원인>` 한 줄이고 `hbs:`가 다시 나오지 않으며, 경로는 호출자가 준 철자다(`\\?\` 접두가 없다). 마지막 줄이 찢긴 기록은 그 앞의 온전한 줄까지 미완 실행으로 내보내고(종료 0, `[run]` 항목의 `incomplete`), stderr에 `hbs export · <폴더> · <기록>:<줄>: incomplete record: the last line ends without its line feed (<n> bytes, not exported); the whole lines before it are exported` / `… 기록 미완: 마지막 줄이 줄바꿈 없이 끝났다(<n>바이트, 내보내지 않음). 그 앞의 온전한 줄까지 내보냈다`를 쓴다. 기준: `fixtures/s7/export/torn-tail.csv`. `export_record`는 찢긴 줄을 돌려주고 `torn_note`가 그 글을 짓는다.
+
+**드라이버.** driver_std는 주 동작을 보낸 뒤 `*OPC?` 단계의 실패를 `outcome_unknown`으로 낸다(`hbs_driver_std.md`, FR-FNB-1). driver_gdb는 `E NN`과 NAK를 장비의 거절 결과(`outcome: rejected`)로, 쓰기 전 취소를 `not_sent`로 낸다(`hbs_driver_gdb.md`, FR-FNB-17·18).
+
+**제어 줄의 결함(FR-FNB-13).** 잘못된 제어 줄의 원인을 기록에 이름으로 남기려면 `hbs_record::ControlLoss`에 갈래가 더 필요하다. 이 꾸러미의 범위 밖이라 바꾸지 않았다. 진단 줄(`Transport message: …`)은 지금처럼 원인을 보인다.
+
+시험: `tests/fx_cli`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/export`, `tests/stage_options`, `tests/bench_run/interactive/safety`, `console::tests::flow::a_console_owner_that_cannot_install_says_why_and_runs_nothing`.

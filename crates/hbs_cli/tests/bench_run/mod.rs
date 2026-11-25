@@ -872,3 +872,92 @@ fn development_pack_refuses_the_unattended_bench_before_open_and_records_the_pin
     assert!(store.survivors().unwrap().is_empty());
     fs::remove_dir_all(folder).unwrap();
 }
+
+/// FR-FNB-11: a permit id the PC store does not hold refuses the bench run at preflight
+/// before any lock or open, and the record's header names no permit. Before the fix the
+/// missing permit became "no permit", the devices were opened, arming was refused and the
+/// header said `arming.permit = "example_permit"`.
+#[test]
+fn an_unknown_permit_is_refused_before_any_open_and_is_not_recorded() {
+    use hbs_record::EventBody;
+    assert_eq!(
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean),
+        Ok(()),
+        "Korean library transcript"
+    );
+    let folder = hbs_testkit::scratch_dir("permit-missing");
+    let case = Case::new(&folder);
+    let req = case.request(1, START, "runs");
+    let (_, err) = case.run(&req, ExitCode::Errored);
+    assert!(
+        err.contains("hbs: [사전 점검] permit-missing: 허가 example_permit 없음"),
+        "{err}"
+    );
+    let directory = support::run_folder(&req.run.out);
+    let r = hbs_run_store::read_run(&directory).unwrap();
+    let EventBody::Header(header) = &r.events[0].body else {
+        panic!("missing header")
+    };
+    assert!(header.arming.is_none(), "{:?}", header.arming);
+    assert!(
+        r.events
+            .iter()
+            .any(|e| matches!(&e.body, EventBody::Refused(r)
+        if r.preflight.iter().any(|e| e.kind == "permit-missing")))
+    );
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    assert!(store.device_locks().unwrap().is_empty());
+    assert!(!case.install.driver_std().exists());
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// FR-FNB-4: a simulation run given this PC's store reads the trust record of its project
+/// pack: the header names the pack in development and flags it. Before the fix a simulation
+/// run read no trust record and the pack was `not_enabled` without the flag.
+#[test]
+fn a_simulation_run_records_the_trusted_state_of_its_packs() {
+    use hbs_record::{EventBody, PackItem, RunFlag};
+    let folder = hbs_testkit::scratch_dir("simulation-trust");
+    let case = Case::new(&folder);
+    let mut trust = f::trust_demo_v2();
+    trust.entries[0].development_folder =
+        Some(hbs_files::project_pack_place(&case.project).join("demo"));
+    f::write_trust(&case.root, &trust).unwrap();
+    fs::copy(support::built("hbs-sim.exe"), case.install.sim_host()).unwrap();
+    let test = case.project.join("tests/selected.hbt");
+    fs::write(&test, START).unwrap();
+    let mut request = support::request(
+        &test,
+        &case.project.join("duts/rig_a.dut.toml"),
+        &folder.join("runs"),
+    );
+    request.target = hbs_engine::RunTarget::Simulated;
+    let install = case.install.clone().with_machine_root(case.root.clone());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = hbs_cli::run(
+        &request,
+        &install,
+        &hbs_cli::HostLimits::PRODUCT,
+        "example",
+        &mut out,
+        &mut err,
+    );
+    assert!(code.is_ok(), "{code:?}: {}", String::from_utf8_lossy(&err));
+    let r = hbs_run_store::read_run(&support::run_folder(&request.out)).unwrap();
+    let EventBody::Header(header) = &r.events[0].body else {
+        panic!("missing header")
+    };
+    assert!(
+        header.packs.iter().any(|p| matches!(p, PackItem::Pack(item)
+            if item.id.as_str() == "demo" && item.state == "development")),
+        "{:?}",
+        header.packs
+    );
+    assert!(
+        header
+            .flags
+            .iter()
+            .any(|f| f == RunFlag::DevelopmentPack.as_str())
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
