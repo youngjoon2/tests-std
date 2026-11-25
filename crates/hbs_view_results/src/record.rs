@@ -27,6 +27,13 @@ pub(crate) struct Item {
     pub cause: Option<usize>,
     /// The unrun test's row ([`crate::ShownRecord::unrun`]) this item draws.
     pub unrun: Option<usize>,
+    /// A failure the next and previous failure go to (FX-RES): a result row whose verdict is
+    /// one of [`failing`], or a cause row.
+    pub failure: bool,
+    /// The row stays when only failures are shown (FX-RES): the record's head, a failure, the
+    /// evidence of a failing result, and the rows of what went wrong with the run (refusal,
+    /// stop, arming refusal, incomplete record, torn line).
+    pub kept: bool,
 }
 impl Item {
     pub fn new(text: impl Into<gpui::SharedString>, icon: Icon) -> Self {
@@ -37,8 +44,24 @@ impl Item {
             result: None,
             cause: None,
             unrun: None,
+            failure: false,
+            kept: false,
         }
     }
+    /// The item, kept when only failures are shown.
+    fn kept(mut self) -> Self {
+        self.kept = true;
+        self
+    }
+}
+/// The verdicts that are failures for the failures-only rows and the next and previous failure
+/// (FX-RES, FR-UXB-33): the ones that keep a run from being clean (design 7's exit codes 1 and
+/// 2): 실패, 판정 불가, 오류, 중단.
+pub(crate) fn failing(verdict: Verdict) -> bool {
+    matches!(
+        verdict,
+        Verdict::Fail | Verdict::Inconclusive(_) | Verdict::Error | Verdict::Aborted
+    )
 }
 /// The row a line request is for: a result row, a cause row or an unrun test's row, by its
 /// index.
@@ -54,13 +77,48 @@ pub(crate) struct Items {
     pub items: Arc<[Item]>,
     pub shown: Option<Arc<ShownRecord>>,
     pub generation: u64,
+    /// The items that are failures, in order (FX-RES).
+    pub failures: Arc<[usize]>,
+    /// The items kept when only failures are shown, in order (FX-RES).
+    pub kept: Arc<[usize]>,
+    /// The items the tree shows when only some are: `None` shows them all.
+    pub only: Option<Arc<[usize]>>,
+}
+impl Items {
+    /// The item with the tree row id `id`, and its number among [`Self::items`].
+    pub fn item_of(&self, id: &str) -> Option<(usize, &Item)> {
+        let index = self.item_index(id)?;
+        Some((index, self.items.get(index)?))
+    }
+    /// The number among [`Self::items`] of the row id `id`: `<generation>:<item>`.
+    fn item_index(&self, id: &str) -> Option<usize> {
+        let (g, i) = id.split_once(':')?;
+        if g.parse().ok() != Some(self.generation) {
+            return None;
+        }
+        i.parse::<usize>().ok().filter(|i| *i < self.items.len())
+    }
+    /// The tree row id of the item `index`.
+    pub fn id_of(&self, index: usize) -> gpui::SharedString {
+        format!("{}:{index}", self.generation).into()
+    }
+    /// The item the tree's visible row `row` draws.
+    fn visible(&self, row: usize) -> Option<usize> {
+        match &self.only {
+            Some(only) => only.get(row).copied(),
+            None => (row < self.items.len()).then_some(row),
+        }
+    }
 }
 impl TreeSource for Items {
     fn len(&self) -> usize {
-        self.items.len()
+        self.only
+            .as_ref()
+            .map_or(self.items.len(), |only| only.len())
     }
-    fn row(&self, i: usize) -> Option<TreeRow> {
+    fn row(&self, row: usize) -> Option<TreeRow> {
         let lang = self.language;
+        let i = self.visible(row)?;
         let item = self.items.get(i)?;
         // The file and the line of the row, then its link to the open document (FR-UXB-26).
         let place = |file: &Option<Arc<str>>, line: u32, link: &LinkState| {
@@ -85,7 +143,7 @@ impl TreeSource for Items {
             (None, None, None) => item.detail.clone(),
         };
         Some(TreeRow {
-            id: format!("{}:{i}", self.generation).into(),
+            id: self.id_of(i),
             depth: 0,
             label: item.label.clone(),
             detail,
@@ -96,12 +154,13 @@ impl TreeSource for Items {
     fn parent(&self, _: usize) -> Option<usize> {
         None
     }
+    /// The row of an id is a search of the shown items (they are in order): never a scan.
     fn position(&self, id: &str) -> Option<usize> {
-        let (g, i) = id.split_once(':')?;
-        if g.parse().ok() != Some(self.generation) {
-            return None;
+        let index = self.item_index(id)?;
+        match &self.only {
+            Some(only) => only.binary_search(&index).ok(),
+            None => Some(index),
         }
-        i.parse::<usize>().ok().filter(|i| *i < self.len())
     }
 }
 /// The file name of the recorded input `digest`, when the record settles its path.
@@ -152,12 +211,16 @@ impl Builder<'_> {
                 label.push_str(&format!(" · {}={}", name.as_str(), words::value(lang, val)));
             }
         }
+        let failure = failing(verdict);
         let mut item = Item::new(label, icon);
         item.result = Some(index);
+        item.failure = failure;
+        item.kept = failure;
         self.items.push(item);
         if let Some(e) = &evidence {
-            self.items
-                .push(Item::new(words::evidence(lang, e), Icon::Info));
+            let mut evidence = Item::new(words::evidence(lang, e), Icon::Info);
+            evidence.kept = failure;
+            self.items.push(evidence);
         }
         self.rows.push(ResultRowRecord {
             stage: self.stage.clone(),
@@ -266,17 +329,20 @@ pub(crate) fn read(
     };
     let h = r.header();
     let source = words::source(lang, r.result().source);
-    builder.items.push(Item::new(
-        hbs_ui::ui_format!(
-            lang,
-            "{stage} · {} · Record · {} UTC · {source} · {}",
-            "{stage} · {} · 기록 · {} UTC · {source} · {}",
-            h.run,
-            h.started_utc,
-            folder.display()
-        ),
-        Icon::Info,
-    ));
+    builder.items.push(
+        Item::new(
+            hbs_ui::ui_format!(
+                lang,
+                "{stage} · {} · Record · {} UTC · {source} · {}",
+                "{stage} · {} · 기록 · {} UTC · {source} · {}",
+                h.run,
+                h.started_utc,
+                folder.display()
+            ),
+            Icon::Info,
+        )
+        .kept(),
+    );
     for (text, icon) in words::run_context(lang, h) {
         builder.items.push(Item::new(text, icon));
     }
@@ -328,30 +394,42 @@ pub(crate) fn read(
         }
     }
     if let Some(r) = r.refusal() {
-        builder.items.push(Item::new(
-            hbs_ui::ui_format!(lang, "{stage} · Refused", "{stage} · 거부"),
-            Icon::Warning,
-        ));
-        if let Some(reason) = &r.session {
-            builder.items.push(Item::new(
-                hbs_ui::ui_format!(lang, "Bench run · {}", "벤치 실행 · {}", reason.detail),
+        builder.items.push(
+            Item::new(
+                hbs_ui::ui_format!(lang, "{stage} · Refused", "{stage} · 거부"),
                 Icon::Warning,
-            ));
+            )
+            .kept(),
+        );
+        if let Some(reason) = &r.session {
+            builder.items.push(
+                Item::new(
+                    hbs_ui::ui_format!(lang, "Bench run · {}", "벤치 실행 · {}", reason.detail),
+                    Icon::Warning,
+                )
+                .kept(),
+            );
         }
         for d in &r.diagnostics {
-            builder.items.push(Item::new(
-                format!(
-                    "{stage} · {} · {}:{}",
-                    d.kind, d.position.line, d.position.column
-                ),
-                Icon::Error,
-            ));
+            builder.items.push(
+                Item::new(
+                    format!(
+                        "{stage} · {} · {}:{}",
+                        d.kind, d.position.line, d.position.column
+                    ),
+                    Icon::Error,
+                )
+                .kept(),
+            );
         }
         for p in &r.preflight {
-            builder.items.push(Item::new(
-                format!("{stage} · {} · {}", p.kind, p.subject),
-                Icon::Warning,
-            ));
+            builder.items.push(
+                Item::new(
+                    format!("{stage} · {} · {}", p.kind, p.subject),
+                    Icon::Warning,
+                )
+                .kept(),
+            );
         }
     }
     // A cause row goes to its line as a result row does (FR-GAP-7).
@@ -362,8 +440,9 @@ pub(crate) fn read(
             hbs_runs::RecordedProblem::NodeError { event, .. } => &event.step,
             hbs_runs::RecordedProblem::Refused { action, .. } => &action.step,
         };
-        let mut item = Item::new(text.clone(), Icon::Error);
+        let mut item = Item::new(text.clone(), Icon::Error).kept();
         item.cause = Some(causes.len());
+        item.failure = true;
         builder.items.push(item);
         causes.push(crate::CauseRowRecord {
             step: step.clone(),
@@ -377,24 +456,27 @@ pub(crate) fn read(
     for stop in &r.result().stops {
         builder
             .items
-            .push(Item::new(words::stop(lang, r, stop), Icon::Warning));
+            .push(Item::new(words::stop(lang, r, stop), Icon::Warning).kept());
     }
     let mut notices = Vec::new();
     if !r.result().complete {
         notices.push(Arc::from(
             lang.label("Incomplete record", RECORD_INCOMPLETE),
         ));
-        builder.items.push(Item::new(
-            lang.label("Incomplete record", RECORD_INCOMPLETE),
-            Icon::Warning,
-        ));
+        builder.items.push(
+            Item::new(
+                lang.label("Incomplete record", RECORD_INCOMPLETE),
+                Icon::Warning,
+            )
+            .kept(),
+        );
     }
     // The line the writer was writing when it stopped (judgment D-11): the results above are
     // of the whole lines before it, and this line itself is shown as received.
     if let Some(torn) = r.torn_line() {
         let text = words::torn_line(lang, torn);
         notices.push(Arc::from(text.as_str()));
-        builder.items.push(Item::new(text, Icon::Warning));
+        builder.items.push(Item::new(text, Icon::Warning).kept());
     }
     if let Some(arm) = &r.result().arm_refusal {
         let reason = arm.reason.as_ref().map(words::detail).unwrap_or_else(|| {
@@ -402,16 +484,19 @@ pub(crate) fn read(
                 .label_with(lang.labels())
                 .into()
         });
-        builder.items.push(Item::new(
-            hbs_ui::ui_format!(
-                lang,
-                "Arming refused · {reason} · Record · {} · {}",
-                "무장 거부 · {reason} · 기록 · {} · {}",
-                words::nanos_text(arm.at.0),
-                words::clock(lang, arm.clock)
-            ),
-            Icon::Warning,
-        ));
+        builder.items.push(
+            Item::new(
+                hbs_ui::ui_format!(
+                    lang,
+                    "Arming refused · {reason} · Record · {} · {}",
+                    "무장 거부 · {reason} · 기록 · {} · {}",
+                    words::nanos_text(arm.at.0),
+                    words::clock(lang, arm.clock)
+                ),
+                Icon::Warning,
+            )
+            .kept(),
+        );
     }
     // Use the recorded test-file order so the next file's setup cannot precede the
     // previous file's tests and teardown. Older records may omit header inputs.
@@ -657,11 +742,25 @@ pub(crate) fn read(
         refusal,
         notices: notices.into(),
     };
+    let marked = |wanted: fn(&Item) -> bool| -> Arc<[usize]> {
+        builder
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| wanted(item))
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let failures = marked(|item| item.failure);
+    let kept = marked(|item| item.kept);
     Items {
         language: lang,
         items: builder.items.into(),
         shown: Some(Arc::new(shown)),
         generation,
+        failures,
+        kept,
+        only: None,
     }
 }
 

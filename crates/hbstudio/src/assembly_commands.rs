@@ -26,6 +26,11 @@ use crate::text::{
     command_failed_text, create_refused_text_in, folder_refused_text_in, menu_refused_text_in,
 };
 
+/// The palette commands of package FX-RES (`src/commands_wave3.rs`): `lib.rs`, which declares
+/// the other command tables, is outside that package, so the assembly declares this one.
+#[path = "commands_wave3.rs"]
+mod wave3;
+
 /// The id of the bench panel (`assembly_register.rs`).
 const BENCH_PANEL: &str = "hbstudio.panel.bench";
 
@@ -63,10 +68,12 @@ pub(super) fn bench_action_of(id: &str) -> Option<hbs_view_bench::BenchAction> {
     })
 }
 
-/// The results panel's action a command of `COMMANDS_WAVE2` runs; `None` for another id.
+/// The results panel's action a command of `COMMANDS_WAVE2` or FX-RES's table runs; `None` for
+/// another id.
 pub(super) fn results_action_of(id: &str) -> Option<hbs_view_results::RecordAction> {
     use crate::commands_part4 as c;
     use hbs_view_results::RecordAction as A;
+    use wave3 as w;
     Some(match id {
         c::COMMAND_RESULTS_REMOVE => A::Remove,
         c::COMMAND_RESULTS_CONTINUE => A::Continue,
@@ -75,6 +82,13 @@ pub(super) fn results_action_of(id: &str) -> Option<hbs_view_results::RecordActi
         c::COMMAND_RESULTS_STEP_OUT => A::StepOut,
         c::COMMAND_RESULTS_END => A::End,
         c::COMMAND_RESULTS_SOURCE_LINE => A::SourceLine,
+        w::COMMAND_RESULTS_START => A::Start,
+        w::COMMAND_RESULTS_STEP_BACK => A::StepBack,
+        w::COMMAND_RESULTS_FAILURES_ONLY => A::FailuresOnly,
+        w::COMMAND_RESULTS_PREVIOUS_FAILURE => A::PreviousFailure,
+        w::COMMAND_RESULTS_NEXT_FAILURE => A::NextFailure,
+        w::COMMAND_RESULTS_EXPORT_JUNIT => A::ExportJunit,
+        w::COMMAND_RESULTS_EXPORT_CSV => A::ExportCsv,
         _ => return None,
     })
 }
@@ -98,6 +112,7 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
         .chain(crate::COMMANDS_WAVE2)
+        .chain(wave3::COMMANDS_WAVE3)
         .chain(super::stage5::commands())
         .chain(
             super::register::INTERACTION_COMMANDS
@@ -254,7 +269,7 @@ impl Assembly {
         }
     }
 
-    /// Runs a command of `COMMANDS_WAVE2`; `false` for another id.
+    /// Runs a command of `COMMANDS_WAVE2` or of FX-RES's table; `false` for another id.
     fn wave2_command(
         &mut self,
         id: &str,
@@ -297,8 +312,7 @@ impl Assembly {
                 .results_view()
                 .map(|view| view.update(cx, |v, cx| v.perform(action, cx)));
             if let Some(Err(error)) = done {
-                let title = crate::COMMANDS_WAVE2
-                    .into_iter()
+                let title = command_titles()
                     .find(|(command, _)| *command == id)
                     .map(|(_, title)| title);
                 self.translated_notice(

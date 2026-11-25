@@ -52,6 +52,10 @@ impl RecordedWalk {
     pub fn current(&self) -> Option<&RecordedPoint> {
         self.points.get(self.index)
     }
+    /// The number of the current point among [`Self::points`]: 0 is the record's start.
+    pub fn index(&self) -> usize {
+        self.index
+    }
     pub fn select(&mut self, index: usize) -> bool {
         if index >= self.points.len() {
             return false;
@@ -300,6 +304,8 @@ pub enum RecordedLimit {
     NothingRunning,
     End,
     Incomplete,
+    /// The walk stands at the record's first point: there is nothing before it (FX-RES).
+    Start,
 }
 impl RecordedPoint {
     fn frames(&self) -> &[Frame] {
@@ -378,5 +384,41 @@ impl RecordedWalk {
         };
         self.index = index;
         Ok(&self.points[index])
+    }
+
+    /// Back to the record's first point (FX-RES, FR-UXB-35: 「처음으로」). A walk reads the
+    /// record, so nothing is sent anywhere; the point is the one the walk started at.
+    pub fn to_start(&mut self) -> Result<&RecordedPoint, RecordedLimit> {
+        if self.index == 0 || self.points.is_empty() {
+            return Err(RecordedLimit::Start);
+        }
+        self.index = 0;
+        Ok(&self.points[0])
+    }
+
+    /// One step back (FX-RES, FR-UXB-35: 「한 걸음 뒤로」, Zed's `StepBack`): to the stop before
+    /// the current point among the stops Step In makes from the record's start. Step In stops at
+    /// the first point after the current one that is no boundary and is on another line (or is
+    /// the end); so a Step In and then a step back come back to the same point, and the point is
+    /// the same value it was (positions are read from the record, never worked out again). From
+    /// inside a line's points the step back goes to where that line began. At the first point
+    /// there is nothing before: `Start`. The work is one pass over the points before the current
+    /// one; the viewer moves a clone on its executor.
+    pub fn step_back(&mut self) -> Result<&RecordedPoint, RecordedLimit> {
+        if self.index == 0 || self.index >= self.points.len() {
+            return Err(RecordedLimit::Start);
+        }
+        // The Step In stops from the start, up to the current point: `stop` ends as the last
+        // one before it.
+        let mut stop = 0;
+        for (index, point) in self.points.iter().enumerate().take(self.index).skip(1) {
+            let line =
+                point.place != RecordedPlace::Boundary && point.step != self.points[stop].step;
+            if point.place == RecordedPlace::End || line {
+                stop = index;
+            }
+        }
+        self.index = stop;
+        Ok(&self.points[stop])
     }
 }

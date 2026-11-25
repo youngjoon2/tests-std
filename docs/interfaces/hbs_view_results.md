@@ -54,6 +54,37 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 - **단추.** 쓸 수 없는 단추는 `Button::unavailable(쓸 수 없음(이유))`로 꺼진 모양과 이유를 보인다. 누르면 그 알림이다. 전에는 이유 없이 `disabled`였다.
 - 시험: `tests/results/fx_ui2d.rs`의 `the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do`. 조립의 팔레트 명령은 `hbstudio.md`의 FX-UI2d 절이다.
 
+#### FX-RES · 결과 흐름 (판정 97; FR-UXB-33·34·35, FR-GAP-10 (1))
+
+`RecordAction`에 일곱을 더했다: `Start`([처음으로]), `StepBack`([한 걸음 뒤로]), `FailuresOnly`([실패만 보기], 켜고 끈다), `PreviousFailure`([이전 실패]), `NextFailure`([다음 실패]), `ExportJunit`([JUnit XML로 내보내기]), `ExportCsv`([CSV로 내보내기]). `RecordAction::ALL`은 FX-UI2d의 일곱 뒤에 이 차례다. 이유와 수행은 위 절과 같은 `action_reason`과 `perform`이다.
+
+```rust
+pub type PathGuard = Rc<dyn Fn(&App) -> bool>;          // 시스템 경로 창이 안전 상태로 키를 막는지(벤치 연결)
+impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
+// ResultsFrame: failures_only: bool, marked: Arc<[Arc<Path>]>, marks: Option<SharedString>
+```
+
+- **단추 줄.** 단추는 한 줄에 감겨 놓인다: 삭제, 실패만 보기, 이전·다음 실패, 내보내기 둘, 기록 걷기의 여덟(처음으로, 한 걸음 뒤로, 계속, Step Over, Step In, Step Out, 기록 끝으로, 원본 줄). 그 아래에 기록 걷기의 위치 줄, 표시한 기록의 줄, 실패만 보기의 줄이 온다.
+- **실패만 보기.** 실패는 판정이 `실패`, `판정 불가`, `오류`, `중단`인 결과 행(실행을 깨끗하지 않게 하는 판정, 설계 7장의 종료 코드 1과 2)과 원인 행(노드 오류, 가드 거부)이다. 켜면 기록 머리 행, 실패, 실패한 결과의 증거 행, 실행이 잘못된 사정의 행(거부와 그 진단·사전 점검, 정지, 무장 거부, `기록 미완`, 찢긴 마지막 줄)만 보인다. `실패만 보기 · 전체 <n>행 중 <k>행` / `Failures only · <k> of <n> rows`(Info)가 그 사실을 말한다. 행은 한 번 지은 그대로이고 보이는 행의 목록만 다르다: 행을 다시 짓지 않고, 식별이 같아서 고른 행은 보이면 고른 채 남는다. `ResultsFrame::failures_only`.
+- **이전·다음 실패.** 기록 행의 고른 행 다음(이전)의 실패를 고르고 보이게 한다. 고른 행이 없으면 첫(마지막) 실패다. 돌아서 처음으로 가지 않는다. Enter는 결과 행처럼 그 행의 줄로 간다. 없으면 `쓸 수 없음(다음 실패 없음)`, `쓸 수 없음(이전 실패 없음)`, 실패가 없는 기록은 `쓸 수 없음(기록에 실패 없음)`이다. 기록의 행을 짓는 동안은 `쓸 수 없음(찾는 중)`이다.
+- **기록 걷기의 처음으로와 한 걸음 뒤로(판정 97 5, 참고서 20.3절의 `StepBack`).** 기록을 읽는 것이라 엔진과 장비에 아무것도 보내지 않는다. 한 걸음 뒤로는 기록 처음부터 Step In이 서는 자리들 가운데 지금 위치 바로 앞의 자리다(`RecordedWalk::step_back`, 계약 36의 FX-RES 절). 그래서 Step In 뒤의 한 걸음 뒤로는 같은 자리이고 위치의 글(프레임, 시각, 시계)도 같다. 처음으로는 첫 자리다. 처음에 서 있으면 둘은 `쓸 수 없음(기록 처음)` / `Unavailable (Start of record)`이다. 기록 끝에서도 둘은 켜져 있다. 단추 이름은 `처음으로` / `Go to start`, `한 걸음 뒤로` / `Step Back`이다.
+- **내보내기(판정 97 2, OD-7.1을 넓힘).** 명령줄 `hbs export`는 그대로이고 결과 화면의 진입점을 더했다.
+  - 바이트는 고른 기록의 `RunResults::export`다: `hbs_record::export`가 그 기록의 머리·접기와 읽을 때 확인한 입력 사본으로 짓는다. `hbs export <그 폴더>`와 같은 바이트이고(내보내기 판 2) 화면 언어와 상관없다. `hbs.exe`를 띄우지 않는다.
+  - 파일은 사람이 시스템 경로 창(`prompt_for_new_path`)에서 고른다. 창은 기록의 프로젝트(`RunResults::project_root`)를, 없으면 실행 폴더들의 폴더를 보이고 이름 `<실행 폴더 이름>.xml` / `.csv`를 제안한다. 고르지 않고 닫으면 아무 일도 없다.
+  - 벤치가 연결된 동안(조립이 준 `PathGuard`)은 창을 열기 전에 조립의 경로 창과 같은 경고(`시스템 경로 창` / `System path dialog`, 안전 상태로 키를 쓸 수 없다)를 묻는다. [경로 창 열기]에서만 연다.
+  - 쓰기는 모델이 배경에서 한다(`Runs::export_record`, 저장소의 `write_export`). 고른 자리에 파일이 있으면 쓰지 않고 `파일 바꾸기` / `Replace file` 물음(`이 경로에 이미 파일이 있습니다. 내보낸 내용으로 바꿀까요?`, 세부는 경로, 첫 초점과 Escape는 취소)을 연다. [바꾸기]면 물을 때 본 그 파일만 바꾼다. 그 사이 바뀌었으면 다시 묻는다.
+  - 실행 폴더 안의 자리는 거절한다: 그 폴더는 저장소의 것이고, 다른 파일이 있으면 그 실행 기록을 지울 수 없다.
+  - 끝나면 `내보냄 · <JUnit XML|CSV> · <경로>` / `Exported · …`(Info)다. 실패는 알림이다: `내보내기 실패 · <경로> · <단계> · <시스템의 글>`(단계는 `있던 파일 읽기`, `임시 파일 쓰기`, `파일을 제자리에 두기`, 남은 임시 파일이 있으면 그 경로), `내보내기 실패 · <경로> · 실행 기록 폴더 <폴더> 안`, `내보내기 실패 · 입력 <다이제스트> · <이유>`, 경로 창의 실패.
+  - 내보내는 동안(경고, 경로 창, 쓰기, 바꾸기 물음) 두 내보내기는 `쓸 수 없음(기록을 내보내는 중)`이다. 내보내는 기록과 폴더는 요청한 때의 것이다. 그 사이 다른 기록을 골라도 바뀌지 않는다.
+- **여러 기록 지우기(판정 97 4).** 이력 트리는 표시를 허용한다(키트 트리의 `allow_marks`, `hbs_ui.md` 46.18의 FX-RES): Ctrl과 누르기나 Ctrl+Space로 한 행씩, Shift와 누르기나 목록의 키로 범위를 표시한다. 표시는 고르기가 아니어서 기록을 열지 않는다. 그냥 누르거나 키로 고르면 그 기록을 열고 표시를 지운다.
+  - 표시가 있으면 `고른 기록 <n>개 · <합계> B` / `<n> records marked · <total> B`(Info)가 보인다. 이력이 읽은 크기다. 크기를 모르는 기록이 있으면 합계에 넣지 않고 `고른 기록 <n>개 · 알 수 있는 크기 <합계> B · 크기 알 수 없음 <k>개`다. 결과 보기가 연 기록이 표시에 있으면 ` · 결과 보기가 연 기록은 지우지 않음`이 붙는다.
+  - 삭제 단추는 `고른 기록 <n>개 삭제` / `Delete <n> marked records`가 되고, `RecordAction::Remove`는 표시한 기록을 지운다. 표시가 없으면 지금처럼 연 기록 하나다(위 5단계 절).
+  - 빠지는 기록과 그 이유: 결과 보기가 연 기록(`결과 보기가 연 기록` / `Open in the results view`), 모델이 거절한 기록(진행 중인 실행 기록, 실행 기록으로 나열되지 않은 폴더, 이력에 없거나 바뀐 기록, 검사하지 못한 기록. `Runs::select_removals`), 크기를 읽지 못한 기록.
+  - 확인은 한 번이다: `실행 기록 삭제` / `Delete run records`, `실행 기록 <n>개와 그 첨부를 삭제할까요?`, 세부 `선택 당시 <합계> B · 빠짐 <k>개: <폴더>: <이유>; …`(앞의 8개를 적고 나머지는 `외 <n>건`). 크기는 저장소가 다시 검사한 값이다. 첫 초점과 Escape는 취소다. 지울 수 있는 기록이 없으면 확인 없이 `쓸 수 없음(지울 수 있는 기록 없음) · <폴더>: <이유>; …` 알림이다.
+  - 답(`RunsEvent::RemovalsFinished`): 모두 지웠으면 `기록 <n>개 삭제함`(Info), 하나라도 못 지웠으면 `기록 <n>개 삭제함 · <m>개 삭제하지 못함: <폴더>: <이유>; …` 알림이다. 지우는 것은 실행 폴더뿐이다(저장소의 정리).
+- **물음.** `RemovalPrompt`는 이 보기의 물음이다: 기록 하나와 여럿의 삭제 확인, 내보내기의 경로 창 경고와 바꾸기. 식별은 `hbstudio.remove-record.<n>`, `hbstudio.remove-records.<n>`, `hbstudio.export-record.path.<n>`, `hbstudio.export-record.replace.<n>`이고, 답은 모두 `removal_answer(id, choice)`가 받는다. 조립의 길은 그대로다.
+- 시험: `tests/results/fx_res.rs`. 기록은 판 1(`fixtures/s1/runs`의 `fail_current`, `pass`, `no_verdict`, `fixtures/s2/runs/s3_cycle`)과 판 2(`hbs_runs::fixtures`의 `STOPPED_RECORD`, `SECOND_STOP_RECORD`, `FIRST_STOP_RECORD`)의 손 기록을 실행 폴더에 두고 연다. 내보낸 바이트의 기대는 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`과 `fixtures/s7/export/no-verdict.csv`·`.xml`이다. 단추가 늘어 시험 창을 1000×720으로 키웠다(800×600에서는 FX-UI2d 시험이 읽는 아래 행이 단추 줄에 밀렸다).
+
 ### 화면 언어 (S7-LANG3)
 
 `ResultsViewError`에는 한국어만 내던 `Display`가 없다. 보기의 알림(기록 걷기, 원본 줄로 가기)은 `text_in(화면 언어)`이고 `Unavailable(이유)`는 선언된 짝 `쓸 수 없음(이유)`로 보인다.

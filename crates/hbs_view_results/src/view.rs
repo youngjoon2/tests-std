@@ -1,5 +1,5 @@
 use crate::{
-    LinkState, ResultsEvent, ResultsFrame, ResultsServices, ResultsViewError,
+    LinkState, RecordAction, ResultsEvent, ResultsFrame, ResultsServices, ResultsViewError,
     record::{self, Item, Items, RowRef},
     words,
 };
@@ -11,7 +11,7 @@ use hbs_runs::{EntryState, HistoryState, RunEntry, RunResults, Runs, RunsEvent};
 use hbs_ui::{
     UiAppearance, focus_scope,
     icons::Icon,
-    tree::{Tree, TreeEvent, TreeSource},
+    tree::{Tree, TreeEvent, TreeMarked, TreeSource},
 };
 use hbs_workspace::{DocumentEvent, DocumentId, Documents, NavLineEvent, NavRequestId, Navigator};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
@@ -41,10 +41,24 @@ pub struct ResultsView {
     cursor: Option<hbs_runs::debug::RecordedWalk>,
     moving: bool,
     removal: Option<(gpui::SharedString, hbs_runs::SelectedRemoval)>,
+    /// The confirmation of the marked records' deletion (FX-RES): its prompt and its records.
+    removals: Option<(gpui::SharedString, Vec<hbs_runs::SelectedRemoval>)>,
     selecting_removal: bool,
     next_prompt: u64,
     position_label: Option<gpui::SharedString>,
-    actions: [FocusHandle; 7],
+    /// A button's focus for each action, in [`RecordAction::ALL`]'s order.
+    actions: [FocusHandle; RecordAction::ALL.len()],
+    /// Only the failures of the record are shown (FX-RES).
+    failures_only: bool,
+    /// The record row the rows tree has selected, by its item: the start of the next and the
+    /// previous failure (FX-RES).
+    row_selected: Option<usize>,
+    /// The entries of the history rows a person marked, by their number (FX-RES).
+    marked: Arc<[usize]>,
+    /// An export of a record under way (FX-RES).
+    export: Option<export::Export>,
+    /// Whether a system path window would leave the make-safe key without effect now.
+    path_guard: Option<crate::PathGuard>,
     record: Option<Arc<RunResults>>,
     wanted: Option<Arc<Path>>,
     cleared: bool,
@@ -68,12 +82,15 @@ pub fn create_results(
     let lang = appearance.read(cx).snapshot().language;
     cx.new(|cx| {
         let history = cx.new(|cx| {
-            Tree::new(
+            let mut tree = Tree::new(
                 lang.label("No run history", "실행 이력 없음"),
                 appearance.clone(),
                 tab_index,
                 cx,
-            )
+            );
+            // Several records can be marked to be deleted at once (FX-RES, judgment 97 4).
+            tree.allow_marks(cx);
+            tree
         });
         let rows = cx.new(|cx| {
             Tree::new(
@@ -99,6 +116,7 @@ pub fn create_results(
                 if let Some(history) = v.frame.history.clone() {
                     v.set_history(history, cx);
                 }
+                v.update_marks(cx);
                 v.update_position();
                 if let (Some(folder), Some(record)) = (v.wanted.clone(), v.record.clone()) {
                     v.project_record(folder, record, cx);
@@ -106,6 +124,9 @@ pub fn create_results(
                 cx.notify();
             }),
             cx.subscribe_in(&history, window, ResultsView::history_event),
+            cx.subscribe(&history, |v: &mut ResultsView, _, _: &TreeMarked, cx| {
+                v.update_marks(cx)
+            }),
             cx.subscribe_in(&rows, window, ResultsView::row_event),
             cx.subscribe_in(&services.runs, window, ResultsView::run_event),
             cx.subscribe_in(&services.documents, window, ResultsView::document_event),
@@ -126,9 +147,15 @@ pub fn create_results(
             moving: false,
             position_label: None,
             removal: None,
+            removals: None,
             selecting_removal: false,
             next_prompt: 0,
             actions: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 2 + i as isize, cx)),
+            failures_only: false,
+            row_selected: None,
+            marked: Arc::from([]),
+            export: None,
+            path_guard: None,
             record: None,
             wanted: None,
             cleared: false,
@@ -146,6 +173,9 @@ pub fn create_results(
                 shown: None,
                 rows_built: None,
                 message: None,
+                failures_only: false,
+                marked: Arc::from([]),
+                marks: None,
             },
             painted: Rc::default(),
             _subscriptions: subs,
@@ -227,6 +257,7 @@ impl ResultsView {
     fn replace_record(&mut self, record: Option<Arc<RunResults>>, cx: &mut Context<Self>) {
         self.moving = false;
         self.removal = None;
+        self.removals = None;
         self.selecting_removal = false;
         let old_cursor = std::mem::replace(
             &mut self.cursor,
@@ -238,7 +269,14 @@ impl ResultsView {
         cx.background_spawn(async move { drop((previous, base, old_cursor)) })
             .detach();
     }
-    fn set_rows(&mut self, items: Items, cx: &mut Context<Self>) {
+    fn set_rows(&mut self, mut items: Items, cx: &mut Context<Self>) {
+        // Only the failures, when they are asked for (FX-RES): the same items, fewer rows.
+        items.only = self.failures_only.then(|| items.kept.clone());
+        let same = items.generation == self.rows_data.generation;
+        self.row_selected = self
+            .row_selected
+            .filter(|at| same && items.only.as_ref().is_none_or(|only| only.contains(at)));
+        self.frame.failures_only = self.failures_only;
         self.frame.shown = items.shown.clone();
         self.painted.borrow_mut().count = None;
         self.painted.borrow_mut().rows = Arc::from([]);
@@ -548,8 +586,8 @@ impl ResultsView {
             Items {
                 language: lang,
                 items: rows.into(),
-                shown: None,
                 generation,
+                ..Items::default()
             }
         });
         cx.spawn(async move |this, cx| {
@@ -563,6 +601,7 @@ impl ResultsView {
                 this.history.update(cx, |tree, cx| {
                     tree.set_source(this.history_rows.clone(), cx)
                 });
+                this.update_marks(cx);
                 cx.notify();
             })
             .ok();
@@ -631,14 +670,14 @@ impl ResultsView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TreeEvent::Selected { id } = e {
+            self.row_selected = self.rows_data.item_of(id).map(|(index, _)| index);
+            return;
+        }
         let TreeEvent::Activated { id } = e else {
             return;
         };
-        let Some(item) = self
-            .rows_data
-            .position(id)
-            .and_then(|p| self.rows_data.items.get(p))
-        else {
+        let Some((_, item)) = self.rows_data.item_of(id) else {
             return;
         };
         let result = match (item.result, item.cause, item.unrun) {
@@ -684,6 +723,7 @@ impl ResultsView {
                     Err(e) => self.notice(e.message_in(crate::model_language(lang)), cx),
                 }
             }
+            RunsEvent::RemovalsFinished { results } => self.removals_finished(results, cx),
             RunsEvent::Opened { folder, results }
                 if self.wanted.as_ref().map_or(!self.cleared, |f| f == folder) =>
             {
@@ -743,8 +783,10 @@ impl Render for ResultsView {
         .min_h_0()
         .flex()
         .flex_col()
-        .children(self.remove_button(cx))
-        .children(self.record_toolbar(cx))
+        .children(self.action_row(cx))
+        .children(self.position_line())
+        .children(self.marks_line())
+        .children(self.failures_line())
         .children(self.frame.message.clone().and_then(|msg| {
             let tone = if self.message_icon == Icon::Warning {
                 hbs_ui::StatusTone::Warning
@@ -785,5 +827,7 @@ impl Render for ResultsView {
 mod history_selection;
 
 mod actions;
+mod export;
+mod failures;
 mod playback;
 mod remove;

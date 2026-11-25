@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod fx_res;
 mod fx_ui2;
 mod fx_ui2b;
 mod fx_ui2d;

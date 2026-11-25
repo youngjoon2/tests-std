@@ -173,7 +173,7 @@ mod launch;
 mod panel;
 mod review;
 mod settings;
-pub use panel::{RevealReview, RunPanel, create_run_panel};
+pub use panel::{RevealReview, RunPanel, ShowResults, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};
 /// Why a document has no run inputs, in the words of the run settings: the bench approval
 /// dialog says why it cannot offer a test bundle with them (FR-UXB-8).
