@@ -1,0 +1,13 @@
+# FX-MON: the monitor's pickers and effect classes, wave 3 (FR judgment 96)
+base PENDING
+path crates/hbs_view_monitor/**
+path crates/hbs_station/src/**
+path crates/hbs_station/tests/**
+path crates/hbs_ui/src/combobox.rs
+path crates/hbs_ui/src/combobox_tests.rs
+path crates/hbstudio/tests/hbstudio.rs
+path crates/hbstudio/tests/fx_mon/**
+path docs/interfaces/hbs_view_monitor.md
+path docs/interfaces/hbs_station.md
+path docs/interfaces/hbs_ui.md
+crate hbstudio
