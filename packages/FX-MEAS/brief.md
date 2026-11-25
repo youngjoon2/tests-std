@@ -59,6 +59,8 @@
 ## 범위
 
 - 범위 파일의 경로다.
+- 같은 때 FX-CONF(n2)가 `hbs_bench`의 기술 파일(32절)과 `hbs_plan`의 형식·타입 검사를, FX-SAFE(g1)가 벤치와 안전 길을 고친다. 이 꾸러미는 `hbs_bench`의 `$dut` 값(18절)과 `hbs_plan`의 그 경로, 내보내기만 고친다.
+- `fixtures/README.md`는 고치지 않는다(공통 규칙 3절).
 - `hbstudio`의 새 시험이 필요하면 `tests/fx_meas/` 아래에 둔다. `mod fx_meas;` 줄은 `tests/hbstudio.rs`의 `mod fx_lane;` 줄 바로 앞에 둔다.
 - 새 명령줄 시험은 `crates/hbs_cli/tests/fx_meas/` 아래에 둔다. `mod fx_meas;` 줄은 `tests/hbs_cli.rs`의 `mod fx_gen;` 줄 바로 앞에 둔다.
 

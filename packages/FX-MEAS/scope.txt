@@ -1,5 +1,5 @@
 # FX-MEAS: an export that carries measurements, and the rail a role feeds (judgment 99, GEN-R-17, GEN-V-09)
-base PENDING
+base 22c9a7d99b176b513ab0a5e5bb879dda01b4f717
 path crates/hbs_record/src/**
 path crates/hbs_record/tests/**
 path crates/hbs_bench/src/**
