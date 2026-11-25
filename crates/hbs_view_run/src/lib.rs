@@ -165,6 +165,11 @@ fn label(
             .into_any_element(),
     }
 }
+mod breakpoints;
+pub use breakpoints::{
+    BreakpointAction, BreakpointList, BreakpointListEvent, BreakpointListRow, BreakpointPrompt,
+    LINE_TEXT_CHARS_MAX,
+};
 mod debug_controls;
 pub use debug_controls::DebugFrame;
 mod end_facts;

@@ -760,4 +760,5 @@ ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추
 - **완성 항목의 프로필**(GEN-R-7). `$dut.` 값과 `dut.` 절차의 메뉴 행은 보조 글(`detail`)에 그 값이 온 프로필의 파일 이름(`CompletionList.profile`)을 단다. 고른 프로필이 테스트의 `duts`에 없어도 어느 프로필의 값인지 보인다. 목록 프로필의 값을 내놓는 것은 FX-GEN의 몫이다(판단 D-19).
 - **편집 거절의 까닭**(FR-UXA-34). 문서 서비스가 편집을 거절하면 알림은 그 까닭(`EditRefused(EditFailure)`)이다. 전에는 안전 잠금만 까닭을 달고 나머지는 `Rejected(Refused)`였다.
 - **중단점의 메모**(FR-UXA-24, FR-UXA-25). 진단 띠 끝의 중단점 메모는 경고 아이콘의 `StatusLabel`이고, 창의 언어가 바뀌면 다시 짓는다.
+  - **gutter와 중단점 목록의 한 답**(꾸러미 FX-BRK). gutter의 표식과 메모는 `Documents::shown_breakpoints`가 잡은 일의 답(`hbs_workspace::BreakpointRow::shown`)에서 짓는다. 실행·디버그 패널의 중단점 목록이 같은 답을 그리므로 두 곳은 같은 상태다(`hbs_view_run.md`의 FX-BRK 절). 표식과 메모는 전과 같다. 시험은 `hbstudio`의 `fx_brk`다.
 - **변환 보기의 거절 줄**(FR-UXA-57). `TestFormatView`는 거절 행을 누르면(트리의 `Activated`) `TestFormatEvent::GoToLine(줄)`을 낸다. 조립은 원문 보기로 바꾸고 캐럿을 그 줄로 옮긴다. `tree()`(기능 `fixtures`)는 시험이 행을 누르는 자리다.

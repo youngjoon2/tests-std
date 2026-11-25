@@ -1,7 +1,7 @@
 //! Assembly of the run settings overlay, panels and history (49.33).
 use super::Assembly;
 use crate::NoticeLevel;
-use gpui::{Context, Entity, Subscription, Window};
+use gpui::{Context, Entity, Focusable, Subscription, Window};
 use hbs_runs::{Phase, RunId, RunsEvent};
 use hbs_shell::{CommandContext, TabId};
 use hbs_station::SessionState;
@@ -15,6 +15,9 @@ pub(super) struct Runtime {
     history_scan: Option<(u64, Arc<Path>)>,
     last_phase: Option<(RunId, Phase)>,
     reveal_after_close: bool,
+    /// The shell's answers to the breakpoint list's remove-all question, taken from the first
+    /// question on (FX-BRK).
+    breakpoint_answers: Option<Subscription>,
 }
 impl Assembly {
     pub(super) fn register_run_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
@@ -51,6 +54,25 @@ impl Assembly {
                     cx,
                 )
             });
+        }
+        // The breakpoint list (FX-BRK): its row's line is shown in the source with the caret on
+        // it, and its remove-all question is the shell's, answered back to the list.
+        if let Some(panel) = self.run_panel() {
+            let list = panel.read(cx).breakpoints();
+            subs.push(cx.subscribe(
+                &list,
+                |this, _, e: &hbs_view_run::BreakpointListEvent, cx| {
+                    if let hbs_view_run::BreakpointListEvent::GoTo { document, line } = e {
+                        this.go_to_breakpoint(*document, *line, cx);
+                    }
+                },
+            ));
+            subs.push(cx.subscribe(
+                &list,
+                |this, list, e: &hbs_view_run::BreakpointPrompt, cx| {
+                    this.ask_remove_all(list, e, cx)
+                },
+            ));
         }
         // [결과 보기] of a finished run brings the results panel forward (FX-RES, FR-UXB-33);
         // the results view already shows that run's record (`runs_event`).
@@ -152,6 +174,132 @@ impl Assembly {
         });
         if let Err(error) = result {
             self.error_notice(NoticeLevel::Warning, &error, cx);
+        }
+    }
+    /// A command of FX-BRK's table (`commands_brk.rs`); `false` for another id. The show
+    /// command brings the run panel forward with the focus in its breakpoint list; the others do
+    /// what the list's key does, and a refusal is a notice with the list's reason.
+    pub(super) fn breakpoint_command(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use super::commands::brk;
+        if !brk::COMMANDS_BRK.iter().any(|(command, _)| *command == id) {
+            return false;
+        }
+        let title = super::commands::command_titles()
+            .find(|(command, _)| *command == id)
+            .map(|(_, title)| title);
+        let Some(panel) = self.run_panel() else {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    let title = title.map_or(id, |title| title.text(lang));
+                    crate::text::command_failed_text(
+                        title,
+                        &lang.label("Unavailable (no run panel)", "쓸 수 없음(실행 패널 없음)"),
+                    )
+                },
+                cx,
+            );
+            return true;
+        };
+        let list = panel.read(cx).breakpoints();
+        let done = match brk::action_of(id) {
+            Some(action) => list.update(cx, |list, cx| list.perform(action, cx)),
+            None => match self.shell.clone().map(|shell| {
+                shell.update(cx, |s, cx| {
+                    s.activate_panel(crate::PANEL_RUN, true, window, cx)
+                })
+            }) {
+                Some(Err(error)) => {
+                    self.error_notice(NoticeLevel::Warning, &error, cx);
+                    return true;
+                }
+                _ => {
+                    let handle = list.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                    Ok(())
+                }
+            },
+        };
+        if let Err(error) = done {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    let title = title.map_or(id, |title| title.text(lang));
+                    crate::text::command_failed_text(title, &error.text(lang))
+                },
+                cx,
+            );
+        }
+        true
+    }
+    /// The breakpoint list's row: its document in the source with the caret on its line, and the
+    /// focus there. A person's move ends a reveal of the run's halted line that is still opening,
+    /// as any navigation does (`open_document`).
+    fn go_to_breakpoint(
+        &mut self,
+        document: hbs_workspace::DocumentId,
+        line: hbs_text::LineId,
+        cx: &mut Context<Self>,
+    ) {
+        self.live_line.supersede();
+        self.line_navigation.latest = None;
+        if let Err(error) =
+            self.try_show_document(document, &hbs_workspace::NavTarget::Line(line), true, cx)
+        {
+            self.error_notice(NoticeLevel::Warning, &error, cx);
+            return;
+        }
+        if let Some(view) = self.tab_of(document).and_then(|tab| self.source_view(&tab)) {
+            self.in_main_window(cx, |_, window, cx| {
+                let handle = view.focus_handle(cx);
+                window.focus(&handle, cx);
+            });
+        }
+    }
+    /// Shows the breakpoint list's remove-all question in the shell; its answer goes back to the
+    /// list. A question the shell cannot show is answered "cancel" with a notice.
+    fn ask_remove_all(
+        &mut self,
+        list: Entity<hbs_view_run::BreakpointList>,
+        prompt: &hbs_view_run::BreakpointPrompt,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell.clone() else {
+            list.update(cx, |l, cx| l.answer_remove_all(&prompt.id, 0, cx));
+            return;
+        };
+        if self.runtime.breakpoint_answers.is_none() {
+            let answers = list.clone();
+            self.runtime.breakpoint_answers = Some(cx.subscribe(
+                &shell,
+                move |_, _, event: &hbs_shell::PromptEvent, cx| {
+                    let hbs_shell::PromptEvent::Answered { id, choice } = event;
+                    answers.update(cx, |l, cx| l.answer_remove_all(id, *choice, cx));
+                },
+            ));
+        }
+        let asked = self.in_main_window(cx, |shell, window, cx| {
+            shell.update(cx, |s, cx| {
+                s.open_prompt(prompt.id.clone(), prompt.spec.clone(), window, cx)
+            })
+        });
+        if !matches!(asked, Some(Ok(()))) {
+            list.update(cx, |l, cx| l.answer_remove_all(&prompt.id, 0, cx));
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Unavailable (could not open the question to remove all breakpoints)",
+                        "쓸 수 없음(중단점 모두 지우기 확인 창을 열 수 없음)",
+                    )
+                },
+                cx,
+            );
         }
     }
     fn runs_event(&mut self, event: &RunsEvent, cx: &mut Context<Self>) {

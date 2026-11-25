@@ -1,5 +1,6 @@
 //! Source identity is the editor buffer's line identity. A run receives only
 //! positions resolved for its saved input, analysis revision and selection.
+mod list;
 use crate::{AnalysisKey, DocumentAnalysis, DocumentId, DocumentSnapshot, RunInputs};
 use hbs_debug::{
     BlockHead, Breakpoint, Breakpoints, DebugDocument, HeadOf, LineMapping, NotSettable, Resolution,

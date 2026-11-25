@@ -42,6 +42,7 @@ mod support;
 mod surface;
 
 mod fx_auth;
+mod fx_brk;
 mod fx_ui1;
 mod fx_ui1b;
 mod stage6;
