@@ -237,3 +237,16 @@
 | FX-GEN2에 더함 | 2 | FX-GEN 요청 4(D-27의 `[var]` 키 단위 합침: `hbs_bench` 층 합침과 `fixtures::dut_ecu_b`, 오류 말뭉치 `fixtures/s2/errors/cycle.hbt`와 `boot.messages`, `fixtures/s7/diagnostics/boot.en.messages`, `hbs_workspace/tests/derived/layers.rs`, 그것을 읽는 `hbs_plan`·`hbs_cli`·`hbs_script` 시험). GEN-X-05의 명령줄 몫(`hbs check`가 벤치 파일의 지운 프로필 이름을 진단한다. 코드와 글은 FX-GEN-W의 보고). FX-GEN-W에서 옮겼다: 그 fixture를 계획과 명령줄이 읽어서 FX-ENG2와 겹친다 |
 | FX-GEN-W에 더함(병합 간섭) | 2 | main `ed6518a`의 `hbs_workspace` `scenario_state::a_test_case_must_release_each_role_before_its_boundary_in_both_formats`: 팩 이름공간 밖 타입 id `supply`(GEN-R-15)로 CSV 대응 선언이 거부된다. 시험의 타입 id를 고친다 |
 | (정리) | 2 | FX-CLI4의 두 일(FX-CLI3 요청 2·4)은 같은 파일(`run.rs`, `run_bridge.rs`)을 고치는 FX-GEN2에 합쳤다. FX-MRG 요청 2(모델 쌍둥이 이름 검사)는 사전 점검을 고치는 FX-ENG3에 넣었다. 차례: FX-ENG2 → FX-ENG3과 FX-GEN2(FX-GEN-W 뒤) → FX-UI2e |
+
+### FX-ENG2의 요청에 대한 판정 (2026-11-25)
+
+| 요청 | 판정 | 꾸러미 |
+|---|---|---|
+| 1. 비정상 끝의 `not_run`(FX-STOP 요청 2) | 받는다. 선택한 테스트가 모두 돌기 전에 실행이 끝나고 기록부가 아직 쓸 수 있으면, 남은 선택 테스트마다 `not_run`과 그 끝의 이유를 쓴다. 끝은 안전 상태로, 제어 상실, 포트 상실, 유휴·일시 정지 만료, 저장되지 않은 안전 계획이다. 기록부 자체가 실패하면 쓸 수 없고, 접기가 미완 기록으로 보인다(지금 그대로). `NotRunReason`은 `#[non_exhaustive]`로 하고, 명령줄과 화면은 모르는 철자를 「이 버전이 모르는 값」과 철자로 보인다. 철자는 에이전트가 정한다(제안 `safety_requested`, `control_lost`, `port_lost`) | FX-ENG4 |
+| 2. D-26 보호와 워치독의 선언 | 받는다. 타입 파일 `[group.<g>]`에 `protects = "hardware"` 또는 `"watchdog"`. 모델 `DeviceType`에 필드. 엔진의 무장·가드·세션과 벤치 호스트의 보호 되읽기·근거가 그 선언을 읽는다. std `supply`가 두 그룹에 선언을 단다(판 올림, 제품 팩 표와 지문 함께). 안전 관문의 일이라 별도 검토 에이전트가 본다(ADR 0026) | FX-BENCH |
+| 3. FR-FNA-25 `let`의 원천 | 받는다. `let` 줄의 `reading`을 선택으로 하고, 코드 명령의 출력(`command`: id와 출력 이름)이나 이름 복사(`from`)를 더한다. 기록 형식의 계약 변경이다. 화면 표시는 FX-UI2e | FX-ENG4 |
+| 4. D-2 (c) 벤치 호스트의 이른 `TimeReached` | 받는다. `hbs_cli/src/bench/drive.rs`가 대기 중 스트림 메시지를 넘긴 뒤 곧 `TimeReached { now }`를 준다 | FX-BENCH |
+| 5. 벤치 폴링 간격 | 둘째 길: 엔진이 다음 표본을 앞당겨 묻는다. 엔진은 다음 표본의 대기를 앞 표본의 순간 + p보다 코드 상수 비율만큼 일찍 끝나게 잡는다. 그래서 그 여유 안의 호스트 답 늦음은 공백이 되지 않는다. 간격 규칙(앞 표본에서 p보다 늦지 않게)은 엄격한 그대로이고, 그 여유를 넘는 늦음은 실제 공백이다. 타입이나 드라이버가 최소 읽기 간격을 선언했으면 앞당김이 그 아래로 가지 않는다. 허용 폭은 두지 않는다 | FX-BENCH |
+| 6. 화면 낱말 `stopped` | `hbs_view_results`는 FX-UI2e. `hbs_cli/src/output.rs`의 `not_evaluated` 갈래와 주석은 FX-ENG4 | FX-UI2e, FX-ENG4 |
+| 7. D-3을 사건 줄에 | 넓힌다. 약한 출처나 「모름」 낱말의 맞는 항목 하나가 사건 `expect`를 끝내지 않는다. 끝까지 강한 맞음이 없고 약한 맞음이 있었으면 판정 불가(약한 근거)다. 기준 기록 `stream_faults`는 손으로 다시 쓴다 | FX-ENG4 |
+| 8. 절차 | 토큰 스크립트를 거치지 않은 `cargo fmt --all` 한 번(빌드 없음)을 적어 둔다. 커밋에 든 것은 없다 | - |
