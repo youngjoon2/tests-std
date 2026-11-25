@@ -9,12 +9,14 @@ use hbs_assist::{
     profile_attachment::ProfileAttachment,
     proposal::RedactedAttachment,
     proposal::ReviewKind,
+    step_attachment::{StepAttachment, StepRange},
+    unopened::UnopenedFile,
 };
-use hbs_view_conversation::{AttachmentChoice, ConversationAction, ConversationPanel};
+use hbs_view_conversation::{AttachmentChoice, ConversationAction, ConversationPanel, StepLabel};
 use hbs_view_review::ReviewPanel;
 use hbs_workspace::{
-    DocumentId, DocumentSnapshot, FileKind, PathUse, ReviewContext, SettingKey, SettingState,
-    SettingValue, kind_of,
+    DocumentId, DocumentSnapshot, Documents, FileKind, PathUse, ProjectState, ReviewContext,
+    SettingKey, SettingState, SettingValue, kind_of,
 };
 use std::{
     collections::BTreeMap,
@@ -27,10 +29,31 @@ mod review;
 pub(super) const CONVERSATION: &str = "hbstudio.panel.conversation";
 pub(super) const REVIEW: &str = "hbstudio.panel.review";
 
+/// Where an attachment's bytes come from.
+#[derive(Clone)]
+enum Source {
+    /// An open document.
+    Open(DocumentId),
+    /// A file of the open folder that no tab has open (FR-GAP-18): its folder relative to the
+    /// open folder, and its bytes as the IO layer read them when it was attached (a bench file:
+    /// when it was offered, to list its devices); `None` until then.
+    Disk {
+        path: Arc<Path>,
+        folder: SharedString,
+        read: Option<UnopenedFile>,
+    },
+}
+/// A step the person picked in the source or the steps view (FR-GAP-18): where it was in the
+/// revision it was picked in. The document changing after that makes it stale (`낡음`).
+#[derive(Clone)]
+struct Picked {
+    revision: hbs_text::Revision,
+    range: StepRange,
+}
 #[derive(Clone)]
 struct Target {
     id: AttachmentId,
-    doc: DocumentId,
+    source: Source,
     name: SharedString,
     device: Option<String>,
     kind: ReviewKind,
@@ -38,6 +61,24 @@ struct Target {
     /// The keys the redacted copy leaves out, for its chip (FR-UXB-32); `None` when the
     /// document could not be read for them.
     hidden: Option<Arc<[SharedString]>>,
+    /// The step range the attachment holds; `None` for the whole file.
+    step: Option<Picked>,
+    /// The number of the read of an unopened file that runs for this target; taking the target
+    /// back before it ends drops its answer.
+    reading: Option<u64>,
+}
+/// The open document whose path is `path`, if a tab has it open.
+fn open_at(docs: &Documents, path: &Path) -> Option<Arc<DocumentSnapshot>> {
+    docs.ids()
+        .into_iter()
+        .filter_map(|id| docs.snapshot(id))
+        .find(|d| *d.path == *path)
+}
+/// The digest of an unopened file's bytes as its chip's base: `sha256:` and the first twelve
+/// hex digits, then `…` (the copy and the review hold the whole digest).
+fn short_digest(digest: &hbs_schema::Digest) -> SharedString {
+    let hex = digest.hex();
+    format!("sha256:{}…", &hex[..hex.len().min(12)]).into()
 }
 impl Target {
     fn project(
@@ -59,7 +100,7 @@ impl Target {
             _ => Ok(None),
         }
     }
-    fn choice(&self, revision: Option<hbs_text::Revision>) -> AttachmentChoice {
+    fn choice(&self, revision: Option<SharedString>, stale: bool) -> AttachmentChoice {
         AttachmentChoice {
             id: self.id,
             name: self.name.clone(),
@@ -68,16 +109,73 @@ impl Target {
                 ReviewKind::DutProfile | ReviewKind::RedactedBench
             ),
             selected: self.chosen,
-            revision: revision.map(|rev| rev.to_string().into()),
+            revision,
             hidden: self.hidden.clone(),
+            step: self.step.as_ref().map(|p| StepLabel {
+                test: p.range.test.as_ref().into(),
+                step: p.range.step.as_deref().map(SharedString::from),
+                first: p.range.first,
+                last: p.range.last,
+            }),
+            unopened: match &self.source {
+                Source::Disk { folder, .. } => Some(folder.clone()),
+                Source::Open(_) => None,
+            },
+            stale,
+        }
+    }
+    /// The same attachment as `other`: one document (or unopened file), one device, one picked
+    /// step in one revision.
+    fn same(&self, other: &Target) -> bool {
+        let source = match (&self.source, &other.source) {
+            (Source::Open(a), Source::Open(b)) => a == b,
+            (Source::Disk { path: a, .. }, Source::Disk { path: b, .. }) => a == b,
+            _ => false,
+        };
+        let step = match (&self.step, &other.step) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.revision == b.revision && a.range == b.range,
+            _ => false,
+        };
+        source && step && self.device == other.device
+    }
+}
+/// One thing the attachment list offers, made off the foreground.
+struct Offer {
+    source: Source,
+    kind: ReviewKind,
+    name: String,
+    device: Option<String>,
+    hidden: Option<Arc<[SharedString]>>,
+    step: Option<Picked>,
+}
+/// The bytes an attachment was sent with.
+#[derive(Clone)]
+struct Base {
+    /// The open document they are of; `None` for a file no tab had open, until a tab opens it
+    /// with the same bytes.
+    doc: Option<DocumentId>,
+    path: Arc<Path>,
+    text: Arc<hbs_text::TextDocument>,
+    revision: hbs_text::Revision,
+}
+impl Base {
+    fn open(d: &DocumentSnapshot) -> Self {
+        Self {
+            doc: Some(d.id),
+            path: d.path.clone(),
+            text: d.text.clone(),
+            revision: d.revision,
         }
     }
 }
 #[derive(Clone)]
 struct Attached {
     target: Target,
-    base: Arc<DocumentSnapshot>,
+    base: Base,
     projection: Option<RedactedAttachment>,
+    /// The step range's copy, which the collected copy is put back through (FR-GAP-18).
+    step: Option<StepAttachment>,
 }
 #[derive(Default)]
 pub(super) struct Runtime {
@@ -88,6 +186,8 @@ pub(super) struct Runtime {
     peer: Option<Peer>,
     targets: Vec<Target>,
     next: u64,
+    /// The number of the last read of an unopened file started (FR-GAP-18).
+    reads: u64,
     selected: Vec<Attached>,
     context: Option<ReviewContext>,
     editing: bool,
@@ -173,12 +273,16 @@ impl Assembly {
         let mut subs =
             vec![
                 cx.subscribe(&docs, |s, _, event: &hbs_workspace::DocumentEvent, cx| {
-                    if matches!(
-                        event,
+                    match event {
                         hbs_workspace::DocumentEvent::Changed { .. }
-                            | hbs_workspace::DocumentEvent::Closed { .. }
-                    ) {
-                        s.refresh_review_revisions(cx);
+                        | hbs_workspace::DocumentEvent::Closed { .. } => {
+                            s.refresh_review_revisions(cx);
+                            // A step range or an unopened file may have gone stale.
+                            s.refresh_chips(cx);
+                        }
+                        // A tab opened a file that was attached unopened (FR-GAP-18).
+                        hbs_workspace::DocumentEvent::Opened { id, .. } => s.bind_opened(*id, cx),
+                        _ => {}
                     }
                 }),
             ];
@@ -365,18 +469,7 @@ impl Assembly {
                 }
             }
             ConversationAction::ChooseAttachments => self.choose_attachments(cx),
-            ConversationAction::ToggleAttachment(id) => {
-                let entry = self
-                    .assist
-                    .targets
-                    .iter_mut()
-                    .find(|t| t.id == *id)
-                    .ok_or_else(|| {
-                        HostMessage::new(Caption::new("Attachment expired", "첨부가 만료됨"))
-                    })?;
-                entry.chosen = !entry.chosen;
-                self.refresh_chips(cx);
-            }
+            ConversationAction::ToggleAttachment(id) => self.toggle_attachment(*id, cx)?,
             ConversationAction::Submit(text) => self.submit_chat(text.clone(), cx)?,
             ConversationAction::SetOption(id, value) => {
                 self.send_chat(PeerCommand::Configure(id.clone(), value.clone()))?;
@@ -556,19 +649,59 @@ impl Assembly {
         .detach();
         Ok(())
     }
+    /// Offers what can be attached (FR-GAP-18, UC-6.2 flow 1): the step of the shared
+    /// selection when it is in a step of an open test, the open documents, and the files of
+    /// the open folder that no tab has open, from the list the explorer shows. An unopened
+    /// bench file is read here to list its devices; other unopened files are read when they are
+    /// attached. A chosen step range or unopened file stays offered while the selection or the
+    /// tabs change, so that opening the list never takes a chip away.
     fn choose_attachments(&mut self, cx: &mut Context<Self>) {
         let Some(ticket) = self.assist.peer.as_ref().map(|p| p.ticket.clone()) else {
             return;
         };
         let docs = self.models.documents.read(cx);
-        let entries: Vec<_> = docs
+        let open: Vec<_> = docs
             .ids()
             .into_iter()
             .filter_map(|id| docs.snapshot(id))
-            .filter_map(|doc| attach_kind(&doc.path).map(|k| (doc, k)))
             .collect();
+        let selection = self.models.navigator().read(cx).selection();
+        let at = selection.and_then(|s| {
+            open.iter()
+                .find(|d| d.id == s.document && kind_of(&d.path) == FileKind::Test)
+                .map(|d| (d.clone(), s.line))
+        });
+        let entries: Vec<_> = open
+            .iter()
+            .filter_map(|doc| attach_kind(&doc.path).map(|k| (doc.clone(), k)))
+            .collect();
+        let project = self.models.project().read(cx).state();
+        let unopened: Vec<_> = match &*project {
+            ProjectState::Ready(snapshot)
+            | ProjectState::Scanning {
+                previous: Some(snapshot),
+                ..
+            } => snapshot
+                .files()
+                .iter()
+                .filter_map(|file| {
+                    let entry = snapshot.entries().get(file.entry as usize)?;
+                    let path: Arc<Path> = snapshot.root().join(&entry.path).into();
+                    let kind = attach_kind(&path)?;
+                    (!open.iter().any(|d| *d.path == *path)).then(|| {
+                        (
+                            path,
+                            SharedString::from(file.name.as_ref()),
+                            SharedString::from(file.folder.as_ref()),
+                            kind,
+                        )
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let work = cx.background_spawn(async move {
-            let mut choices = Vec::new();
+            let mut offers = Vec::new();
             let mut errors = Vec::new();
             // What a redacted copy leaves out, for the chip (FR-UXB-32).
             let hidden = |result: Result<Vec<String>, _>| -> Option<Arc<[SharedString]>> {
@@ -576,6 +709,23 @@ impl Assembly {
                     .ok()
                     .map(|keys| keys.into_iter().map(SharedString::from).collect())
             };
+            // The step of the selection first: it is what the person is looking at.
+            if let Some((doc, line)) = at
+                && let Some(range) = hbs_assist::step_attachment::step_at(&doc.text, line)
+                && let Some(name) = doc.path.file_name().and_then(|n| n.to_str())
+            {
+                offers.push(Offer {
+                    source: Source::Open(doc.id),
+                    kind: ReviewKind::Script,
+                    name: name.to_owned(),
+                    device: None,
+                    hidden: Some(Arc::from([])),
+                    step: Some(Picked {
+                        revision: doc.revision,
+                        range,
+                    }),
+                });
+            }
             for (doc, k) in entries {
                 let Some(name) = doc.path.file_name().and_then(|n| n.to_str()) else {
                     errors.push(HostMessage::detail(
@@ -589,7 +739,14 @@ impl Assembly {
                         Ok(devices) => {
                             for d in devices {
                                 let left = hidden(bench_attachment::hidden_fields(&doc.text, &d));
-                                choices.push((doc.id, k, format!("{name} · {d}"), Some(d), left));
+                                offers.push(Offer {
+                                    source: Source::Open(doc.id),
+                                    kind: k,
+                                    name: format!("{name} · {d}"),
+                                    device: Some(d),
+                                    hidden: left,
+                                    step: None,
+                                });
                             }
                         }
                         Err(e) => errors.push(hbs_assist::refusal_message(&e).with_source(name)),
@@ -601,13 +758,60 @@ impl Assembly {
                         }
                         _ => Some(Arc::from([])),
                     };
-                    choices.push((doc.id, k, name.to_owned(), None, left));
+                    offers.push(Offer {
+                        source: Source::Open(doc.id),
+                        kind: k,
+                        name: name.to_owned(),
+                        device: None,
+                        hidden: left,
+                        step: None,
+                    });
                 }
             }
-            (choices, errors)
+            for (path, name, folder, k) in unopened {
+                let disk = |read| Source::Disk {
+                    path: path.clone(),
+                    folder: folder.clone(),
+                    read,
+                };
+                if k == ReviewKind::RedactedBench {
+                    let devices = hbs_assist::unopened::read_unopened(&path).and_then(|file| {
+                        bench_attachment::devices(&file.text)
+                            .map(|devices| (file, devices))
+                            .map_err(|e| hbs_assist::refusal_message(&e))
+                    });
+                    match devices {
+                        Ok((file, devices)) => {
+                            for d in devices {
+                                let left = hidden(bench_attachment::hidden_fields(&file.text, &d));
+                                offers.push(Offer {
+                                    source: disk(Some(file.clone())),
+                                    kind: k,
+                                    name: format!("{name} · {d}"),
+                                    device: Some(d),
+                                    hidden: left,
+                                    step: None,
+                                });
+                            }
+                        }
+                        Err(e) => errors.push(e.with_source(&name)),
+                    }
+                } else {
+                    // A profile's hidden keys are read with the file, when it is attached.
+                    offers.push(Offer {
+                        source: disk(None),
+                        kind: k,
+                        name: name.to_string(),
+                        device: None,
+                        hidden: (k != ReviewKind::DutProfile).then(|| Arc::from([])),
+                        step: None,
+                    });
+                }
+            }
+            (offers, errors)
         });
         cx.spawn(async move |this, cx| {
-            let (choices, errors) = work.await;
+            let (offers, errors) = work.await;
             let _ = this.update(cx, |s, cx| {
                 if !s.models.assist.read(cx).owns_session(&ticket) {
                     return;
@@ -616,16 +820,32 @@ impl Assembly {
                     s.host_chat_notice(e, cx);
                 }
                 let mut targets = Vec::new();
-                for (doc, kind, name, device, hidden) in choices {
-                    if let Some(old) = s
-                        .assist
-                        .targets
-                        .iter()
-                        .find(|t| t.doc == doc && t.device == device)
-                    {
-                        targets.push(Target {
-                            hidden,
-                            ..old.clone()
+                for o in offers {
+                    let new = Target {
+                        id: AttachmentId(0),
+                        source: o.source,
+                        name: o.name.into(),
+                        device: o.device,
+                        kind: o.kind,
+                        chosen: false,
+                        hidden: o.hidden,
+                        step: o.step,
+                        reading: None,
+                    };
+                    if let Some(old) = s.assist.targets.iter().find(|t| t.same(&new)) {
+                        // A chosen unopened file keeps the bytes it was attached with (and
+                        // the hidden keys read from them); an open document's offer is new.
+                        let attached_read = matches!(old.source, Source::Disk { .. })
+                            && (old.chosen || old.reading.is_some());
+                        targets.push(if attached_read {
+                            old.clone()
+                        } else {
+                            Target {
+                                id: old.id,
+                                chosen: old.chosen,
+                                reading: old.reading,
+                                ..new
+                            }
                         });
                         continue;
                     }
@@ -642,13 +862,17 @@ impl Assembly {
                     s.assist.next = next;
                     targets.push(Target {
                         id: AttachmentId(next),
-                        doc,
-                        kind,
-                        device,
-                        name: name.into(),
-                        chosen: false,
-                        hidden,
+                        ..new
                     });
+                }
+                // A chosen step range or unopened file the list no longer offers (the
+                // selection moved, a tab opened the file) stays, stale or not.
+                for old in &s.assist.targets {
+                    let kept = old.chosen
+                        && (old.step.is_some() || matches!(old.source, Source::Disk { .. }));
+                    if kept && !targets.iter().any(|t| t.id == old.id) {
+                        targets.push(old.clone());
+                    }
                 }
                 s.assist.targets = targets;
                 s.refresh_chips(cx);
@@ -657,15 +881,7 @@ impl Assembly {
                         .assist
                         .targets
                         .iter()
-                        .map(|t| {
-                            t.choice(
-                                s.models
-                                    .documents
-                                    .read(cx)
-                                    .snapshot(t.doc)
-                                    .map(|d| d.revision),
-                            )
-                        })
+                        .map(|t| s.chip_of(t, false, cx))
                         .collect::<Vec<_>>()
                         .into();
                     s.in_main_window(cx, |_, w, cx| {
@@ -676,32 +892,206 @@ impl Assembly {
         })
         .detach();
     }
+    /// Takes the attachment `id` or takes it back. An unopened file is read when it is taken
+    /// (FR-GAP-18): its chip comes when the read ends, and a file over the limits of an open
+    /// document is refused with the reason and not attached.
+    fn toggle_attachment(
+        &mut self,
+        id: AttachmentId,
+        cx: &mut Context<Self>,
+    ) -> Result<(), HostMessage> {
+        let ticket = self.assist.peer.as_ref().map(|p| p.ticket.clone());
+        let entry = self
+            .assist
+            .targets
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| HostMessage::new(Caption::new("Attachment expired", "첨부가 만료됨")))?;
+        if entry.chosen || entry.reading.is_some() {
+            entry.chosen = false;
+            entry.reading = None;
+            // Taken again later, an unopened file is read again.
+            if let Source::Disk { read, .. } = &mut entry.source
+                && entry.device.is_none()
+            {
+                *read = None;
+            }
+            self.refresh_chips(cx);
+            return Ok(());
+        }
+        let path = match &entry.source {
+            Source::Disk {
+                path, read: None, ..
+            } => path.clone(),
+            _ => {
+                entry.chosen = true;
+                self.refresh_chips(cx);
+                return Ok(());
+            }
+        };
+        let Some(ticket) = ticket else {
+            return Err(Self::no_conversation());
+        };
+        self.assist.reads = self.assist.reads.wrapping_add(1);
+        let number = self.assist.reads;
+        entry.reading = Some(number);
+        let profile = entry.kind == ReviewKind::DutProfile;
+        let name = entry.name.clone();
+        let work = cx.background_spawn(async move {
+            let file = hbs_assist::unopened::read_unopened(&path)?;
+            let hidden = if profile {
+                hbs_assist::profile_attachment::hidden_fields(&file.text)
+                    .ok()
+                    .map(|keys| keys.into_iter().map(SharedString::from).collect())
+            } else {
+                Some(Arc::from([]))
+            };
+            Ok::<_, HostMessage>((file, hidden))
+        });
+        cx.spawn(async move |this, cx| {
+            let read = work.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.models.assist.read(cx).owns_session(&ticket) {
+                    return;
+                }
+                let Some(t) = s
+                    .assist
+                    .targets
+                    .iter_mut()
+                    .find(|t| t.id == id && t.reading == Some(number))
+                else {
+                    return;
+                };
+                t.reading = None;
+                match read {
+                    Ok((file, hidden)) => {
+                        let path = match &mut t.source {
+                            Source::Disk { read, path, .. } => {
+                                *read = Some(file);
+                                path.clone()
+                            }
+                            Source::Open(_) => return,
+                        };
+                        t.hidden = hidden;
+                        t.chosen = true;
+                        // A tab may have opened the file meanwhile.
+                        let opened = open_at(s.models.documents.read(cx), &path);
+                        if let Some(doc) = opened {
+                            s.bind_opened(doc.id, cx);
+                        }
+                        s.refresh_chips(cx);
+                    }
+                    Err(why) => s.host_chat_notice(
+                        HostMessage::render(|lang| {
+                            format!(
+                                "{} · {}",
+                                lang.text(Caption::new("Not attached", "첨부하지 않음")),
+                                why.with_source(&name).text(lang)
+                            )
+                        }),
+                        cx,
+                    ),
+                }
+            });
+        })
+        .detach();
+        Ok(())
+    }
+    /// What the chip or the list row of `t` shows: its base (the revision of an open
+    /// document, `captured` as the last request sent it, the revision a step was picked in, the
+    /// digest of an unopened file's bytes) and whether it is stale.
+    fn chip_of(&self, t: &Target, captured: bool, cx: &App) -> AttachmentChoice {
+        let docs = self.models.documents.read(cx);
+        let (revision, stale) = match (&t.source, &t.step) {
+            (Source::Open(doc), Some(picked)) => (
+                Some(picked.revision.to_string().into()),
+                docs.snapshot(*doc)
+                    .is_none_or(|d| d.revision != picked.revision),
+            ),
+            (Source::Open(doc), None) => {
+                let sent = captured
+                    .then(|| self.assist.selected.iter().find(|a| a.target.id == t.id))
+                    .flatten()
+                    .map(|a| a.base.revision);
+                (
+                    sent.or_else(|| docs.snapshot(*doc).map(|d| d.revision))
+                        .map(|r| r.to_string().into()),
+                    false,
+                )
+            }
+            // A tab opened the file with other bytes: what was read is no longer the file.
+            (Source::Disk { path, read, .. }, _) => (
+                read.as_ref().map(|r| short_digest(&r.digest)),
+                read.is_some() && open_at(docs, path).is_some(),
+            ),
+        };
+        t.choice(revision, stale)
+    }
     fn refresh_chips(&self, cx: &mut App) {
         if let Some(panel) = self.conversation_panel() {
-            let list = self
+            let list: Vec<_> = self
                 .assist
                 .targets
                 .iter()
                 .filter(|t| t.chosen)
-                .map(|t| {
-                    let captured = self
-                        .assist
-                        .selected
-                        .iter()
-                        .find(|a| a.target.id == t.id)
-                        .map(|a| a.base.revision);
-                    let revision = captured.or_else(|| {
-                        self.models
-                            .documents
-                            .read(cx)
-                            .snapshot(t.doc)
-                            .map(|d| d.revision)
-                    });
-                    t.choice(revision)
+                .map(|t| self.chip_of(t, true, cx))
+                .collect();
+            if *panel.read(cx).attached() != *list {
+                panel.update(cx, |p, cx| p.attachment_labels(list, cx));
+            }
+        }
+    }
+    /// A tab opened the document `id`. An attachment that was read from that file while no
+    /// tab had it open becomes an attachment of the document when the bytes are the same
+    /// (FR-GAP-18): an offered or chosen one is from then on taken from the tab, and a sent
+    /// one's review is measured in the document's revision, so that its fragments can be
+    /// accepted. With other bytes it stays as it was read and is stale.
+    fn bind_opened(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.models.documents.read(cx).snapshot(id) else {
+            return;
+        };
+        for t in &mut self.assist.targets {
+            if let Source::Disk { path, read, .. } = &t.source
+                && *path == snapshot.path
+                && t.reading.is_none()
+                && read
+                    .as_ref()
+                    .is_none_or(|r| r.text.as_bytes() == snapshot.text.as_bytes())
+            {
+                t.source = Source::Open(id);
+            }
+        }
+        let mut bound = Vec::new();
+        for a in &mut self.assist.selected {
+            if a.base.doc.is_none()
+                && a.base.path == snapshot.path
+                && a.base.text.as_bytes() == snapshot.text.as_bytes()
+            {
+                a.base.doc = Some(id);
+                a.base.revision = snapshot.revision;
+                a.target.source = Source::Open(id);
+                bound.push(a.target.id);
+            }
+        }
+        if !bound.is_empty() {
+            let assist = self.models.assist.clone();
+            let basis = assist.read(cx).review();
+            let mut next = (*basis).clone();
+            next.files = next
+                .files
+                .iter()
+                .map(|f| {
+                    let mut f = f.clone();
+                    if bound.contains(&f.id) {
+                        f.comparison = f.comparison.map(|d| d.measured_in(snapshot.revision));
+                    }
+                    f
                 })
                 .collect();
-            panel.update(cx, |p, cx| p.attachment_labels(list, cx));
+            assist.update(cx, |m, cx| m.publish_review(&basis, next, cx));
         }
+        self.refresh_review_revisions(cx);
+        self.refresh_chips(cx);
     }
     fn submit_chat(
         &mut self,
@@ -745,12 +1135,7 @@ impl Assembly {
             .targets
             .iter()
             .filter(|t| t.chosen)
-            .map(|t| {
-                docs.snapshot(t.doc).map(|d| (t.clone(), d)).ok_or_else(|| {
-                    HostMessage::new(Caption::new("Document closed", "문서가 닫힘"))
-                        .with_source(&t.name)
-                })
-            })
+            .map(|t| sent_base(t, docs).map(|base| (t.clone(), base)))
             .collect::<Result<Vec<_>, _>>()?;
         let Some(turn) = model.update(cx, |m, cx| m.begin_prompt(text.clone(), cx)) else {
             return Ok(());
@@ -763,9 +1148,6 @@ impl Assembly {
                 let projection = t
                     .project(&base.text)
                     .map_err(|e| hbs_assist::refusal_message(&e).with_source(&t.name))?;
-                let document = projection
-                    .as_ref()
-                    .map_or_else(|| base.text.clone(), |p| p.copy().clone());
                 let name = base
                     .path
                     .file_name()
@@ -776,10 +1158,25 @@ impl Assembly {
                             &base.path.display().to_string(),
                         )
                     })?;
-                let name = if t.device.is_some() {
-                    format!("device-{}.bench.toml", t.id.0)
-                } else {
-                    names.unique(name, &base.path)
+                // A step range's copy is its step under one first line (FR-GAP-18).
+                let step = t
+                    .step
+                    .as_ref()
+                    .map(|p| StepAttachment::new(base.text.clone(), p.range.clone(), name))
+                    .transpose()
+                    .map_err(|e| hbs_assist::refusal_message(&e).with_source(&t.name))?;
+                let document = match (&projection, &step) {
+                    (Some(p), _) => p.copy().clone(),
+                    (None, Some(step)) => step.copy.clone(),
+                    (None, None) => base.text.clone(),
+                };
+                let name = match &step {
+                    _ if t.device.is_some() => format!("device-{}.bench.toml", t.id.0),
+                    Some(step) => names.unique(
+                        &hbs_assist::step_attachment::copy_name(name, &step.range),
+                        &base.path,
+                    ),
+                    None => names.unique(name, &base.path),
                 };
                 files.push(CopyAttachment {
                     id: t.id,
@@ -791,6 +1188,7 @@ impl Assembly {
                     target: t,
                     base,
                     projection,
+                    step,
                 });
             }
             Ok::<_, HostMessage>((selected, files))
@@ -959,6 +1357,55 @@ mod remembered_tests {
             state.next_restore(&[option("m", "other", "a"), option("s", "mode", "b")]),
             Some(("s".into(), "a".into()))
         );
+    }
+}
+
+/// The bytes `t` is sent with: the open document's, or what was read of an unopened file. A
+/// closed document, a step range whose document changed since it was picked and an unopened
+/// file a tab opened with other bytes are refused, stale (`낡음`), with the attachment's name:
+/// the person picks them again (FR-GAP-18).
+fn sent_base(t: &Target, docs: &Documents) -> Result<Base, HostMessage> {
+    let stale = || {
+        HostMessage::render(|lang| {
+            format!(
+                "{} · {}",
+                lang.text(hbs_assist::StatusWord::Stale.phrase()),
+                lang.text(Caption::new("attach it again", "다시 첨부하세요"))
+            )
+        })
+        .with_source(&t.name)
+    };
+    match &t.source {
+        Source::Open(doc) => {
+            let d = docs.snapshot(*doc).ok_or_else(|| {
+                HostMessage::new(Caption::new("Document closed", "문서가 닫힘"))
+                    .with_source(&t.name)
+            })?;
+            if t.step.as_ref().is_some_and(|p| p.revision != d.revision) {
+                return Err(stale());
+            }
+            Ok(Base::open(&d))
+        }
+        Source::Disk {
+            path,
+            read: Some(file),
+            ..
+        } => {
+            if open_at(docs, path).is_some() {
+                return Err(stale());
+            }
+            Ok(Base {
+                doc: None,
+                path: path.clone(),
+                text: file.text.clone(),
+                revision: file.revision,
+            })
+        }
+        Source::Disk { read: None, .. } => Err(HostMessage::new(Caption::new(
+            "The file is still being read",
+            "파일을 읽는 중",
+        ))
+        .with_source(&t.name)),
     }
 }
 

@@ -380,7 +380,10 @@ impl Shell {
         let mut panels: [Vec<Content>; 5] = std::array::from_fn(|_| Vec::new());
         let language = appearance.read(cx).snapshot().language;
         for p in registry.panels {
-            panels[p.region.index()].push(Content {
+            // Its own region, or the one an earlier build gave it when the saved layout still
+            // shows it there (`Panel::formerly_in`, package FX-AI).
+            let region = p.placed(&prepared.state);
+            panels[region.index()].push(Content {
                 id: p.id,
                 title: p
                     .titles

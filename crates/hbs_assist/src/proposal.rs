@@ -127,6 +127,14 @@ impl ReviewedDocument {
     pub fn base(&self) -> &Proposal {
         &self.proposal
     }
+    /// The same review of the same base bytes, measured in `revision` of another buffer: an
+    /// attachment read from a file no tab had open, whose file a tab opened later with the same
+    /// bytes (package FX-AI). The caller checks that the bytes are the same; the fragments and
+    /// their assessments are of those bytes, so they stand.
+    pub fn measured_in(mut self, revision: Revision) -> Self {
+        self.proposal.base_revision = revision;
+        self
+    }
     pub fn prepare(
         proposal: Proposal,
         kind: ReviewKind,

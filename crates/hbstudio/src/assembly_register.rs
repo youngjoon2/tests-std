@@ -444,35 +444,45 @@ pub(super) fn registry(
             view
         },
     ))?;
+    // The conversation and the review are panels of the auxiliary region (design 16, 6.2;
+    // `ux.md` 1): the command panel keeps the right region beside them (FR-UXB-24). Earlier
+    // builds registered them in the right region; a saved layout that still shows one there
+    // opens it there (`Panel::formerly_in`, judgment 96 wave 3: no hidden move).
     let panel = parts.clone();
     let assist = models.assist.clone();
-    registry.add_panel(Panel::localized(
-        super::assist::CONVERSATION,
-        "Conversation",
-        "대화",
-        Region::Right,
-        move |w, cx| {
-            let style = panel.appearance(w, cx);
-            let view =
-                cx.new(|cx| hbs_view_conversation::ConversationPanel::new(assist, style, w, cx));
-            *panel.conversation.borrow_mut() = Some(view.clone());
-            view
-        },
-    ))?;
+    registry.add_panel(
+        Panel::localized(
+            super::assist::CONVERSATION,
+            "Conversation",
+            "대화",
+            Region::Auxiliary,
+            move |w, cx| {
+                let style = panel.appearance(w, cx);
+                let view = cx
+                    .new(|cx| hbs_view_conversation::ConversationPanel::new(assist, style, w, cx));
+                *panel.conversation.borrow_mut() = Some(view.clone());
+                view
+            },
+        )
+        .formerly_in(Region::Right),
+    )?;
     let panel = parts.clone();
     let assist = models.assist.clone();
-    registry.add_panel(Panel::localized(
-        super::assist::REVIEW,
-        "Review",
-        "검토",
-        Region::Right,
-        move |w, cx| {
-            let style = panel.appearance(w, cx);
-            let view = cx.new(|cx| hbs_view_review::ReviewPanel::new(assist, style, cx));
-            *panel.review.borrow_mut() = Some(view.clone());
-            view
-        },
-    ))?;
+    registry.add_panel(
+        Panel::localized(
+            super::assist::REVIEW,
+            "Review",
+            "검토",
+            Region::Auxiliary,
+            move |w, cx| {
+                let style = panel.appearance(w, cx);
+                let view = cx.new(|cx| hbs_view_review::ReviewPanel::new(assist, style, cx));
+                *panel.review.borrow_mut() = Some(view.clone());
+                view
+            },
+        )
+        .formerly_in(Region::Right),
+    )?;
     let results_services = hbs_view_results::ResultsServices::new(
         models.runs.clone(),
         models.documents.clone(),

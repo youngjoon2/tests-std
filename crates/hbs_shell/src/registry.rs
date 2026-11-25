@@ -11,9 +11,32 @@ pub struct Panel {
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) region: Region,
+    /// The region an earlier build registered the panel in (package FX-AI): a saved layout
+    /// that names the panel as the active panel of that region opens it there.
+    pub(crate) formerly: Option<Region>,
     pub(crate) factory: Factory,
 }
 impl Panel {
+    /// The panel used to be registered in `region` (package FX-AI, `hbs_shell.md` "옛 자리에
+    /// 등록된 패널"). When the saved layout that starts the shell names this panel as the active
+    /// panel of `region`, and not of its own region, the panel is placed in `region` for that
+    /// run, as the saved layout had it: no hidden move of a place the person saw. Otherwise it
+    /// is in its own region. The place is chosen once, when the shell is made; there is still no
+    /// API that moves a panel later.
+    pub fn formerly_in(mut self, region: Region) -> Self {
+        self.formerly = Some(region);
+        self
+    }
+    /// The region the panel is placed in for a shell started from `state`.
+    pub(crate) fn placed(&self, state: &crate::LayoutState) -> Region {
+        let names = |region: Region| {
+            state.regions[region.index()].active_panel.as_deref() == Some(self.id.as_ref())
+        };
+        match self.formerly {
+            Some(old) if old != self.region && names(old) && !names(self.region) => old,
+            _ => self.region,
+        }
+    }
     /// A product panel supplies both display titles. The registration id is stable.
     pub fn localized<V: Render + 'static>(
         id: impl Into<SharedString>,
@@ -38,6 +61,7 @@ impl Panel {
             title: title.into(),
             titles: None,
             region,
+            formerly: None,
             factory: Box::new(move |w, cx| make(w, cx).into()),
         }
     }

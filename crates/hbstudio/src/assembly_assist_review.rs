@@ -193,10 +193,15 @@ fn prepare(
                             &p.id.0.to_string(),
                         )
                     })?;
-                check
-                    .as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(|check| check.document(a, p))
+                check.as_ref().map_err(Clone::clone).and_then(|check| {
+                    // A step range's copy goes back in the step's place: the review is of the
+                    // whole document (FR-GAP-18).
+                    let p = match &a.step {
+                        Some(step) => step.whole(p)?,
+                        None => p,
+                    };
+                    check.document(a, p)
+                })
             }
             Err(reason) => Err(reason),
         };
@@ -339,9 +344,20 @@ fn selection(
             .iter()
             .find(|a| a.target.id == file.id)
             .ok_or(ReviewRefusal::Stale)?;
+        // An unopened file's proposal is accepted into its document once a tab has it open
+        // with the bytes the copy was made of (FR-GAP-18).
+        let open = a.base.doc.ok_or_else(|| {
+            ReviewRefusal::Explained(
+                Caption::new(
+                    "Unavailable (open the file to accept)",
+                    "쓸 수 없음(파일을 열어야 수락할 수 있음)",
+                ),
+                a.target.name.to_string(),
+            )
+        })?;
         let now = revisions
             .iter()
-            .find(|(id, _)| *id == a.target.doc)
+            .find(|(id, _)| *id == open)
             .map(|(_, rev)| *rev)
             .ok_or(ReviewRefusal::Stale)?;
         let selected = doc.select(file.id, now, choice, |text| check.assess(a, text))?;
@@ -353,8 +369,8 @@ fn selection(
     }
     let mut documents = Vec::<Combined>::new();
     for part in &chosen {
-        let id = part.attached.target.doc;
-        if let Some(existing) = documents.iter_mut().find(|d| d.attached.target.doc == id) {
+        let id = part.attached.base.doc;
+        if let Some(existing) = documents.iter_mut().find(|d| d.attached.base.doc == id) {
             existing.patches.extend_from_slice(&part.edit.patches);
         } else {
             documents.push(Combined {
@@ -371,7 +387,9 @@ fn selection(
         let mut buf = TextBuffer::new((*d.attached.base.text).clone());
         buf.apply(&d.patches).map_err(ReviewRefusal::Patch)?;
         d.result = buf.snapshot();
-        combined.with_edit(d.attached.target.doc, d.result.clone());
+        if let Some(doc) = d.attached.base.doc {
+            combined.with_edit(doc, d.result.clone());
+        }
     }
     let full = Check::new(combined)?;
     for d in &mut documents {
@@ -442,8 +460,15 @@ impl Assembly {
         let docs = self.models.documents.read(cx);
         if next.invalidate_revisions(|id| {
             let a = self.assist.selected.iter().find(|a| a.target.id == id)?;
-            let revision = docs.snapshot(a.target.doc)?.revision;
-            if self.assist.rebasing.contains(&(a.target.doc, revision)) {
+            let Some(doc) = a.base.doc else {
+                // An unopened file stands as it was read until a tab opens it; a tab that has
+                // it open with other bytes makes it stale (FR-GAP-18).
+                return super::open_at(docs, &a.base.path)
+                    .is_none()
+                    .then_some(a.base.revision);
+            };
+            let revision = docs.snapshot(doc)?.revision;
+            if self.assist.rebasing.contains(&(doc, revision)) {
                 Some(a.base.revision)
             } else {
                 Some(revision)
@@ -478,7 +503,12 @@ impl Assembly {
         let docs = self.models.documents.read(cx);
         let revisions = selected
             .iter()
-            .filter_map(|a| docs.snapshot(a.target.doc).map(|s| (s.id, s.revision)))
+            .filter_map(|a| {
+                a.base
+                    .doc
+                    .and_then(|doc| docs.snapshot(doc))
+                    .map(|s| (s.id, s.revision))
+            })
             .collect::<Vec<_>>();
         let shown = basis.clone();
         self.assist.editing = true;
@@ -521,15 +551,19 @@ impl Assembly {
     ) -> Result<(), HostMessage> {
         let docs = self.models.documents.clone();
         if prepared.documents.iter().any(|p| {
-            docs.read(cx)
-                .snapshot(p.attached.target.doc)
+            p.attached
+                .base
+                .doc
+                .and_then(|doc| docs.read(cx).snapshot(doc))
                 .is_none_or(|s| s.revision != p.attached.base.revision)
         }) {
             return Err(Self::review_changed_message());
         }
         let mut docs_updated = Vec::new();
         for p in prepared.documents {
-            let id = p.attached.target.doc;
+            let Some(id) = p.attached.base.doc else {
+                return Err(Self::review_changed_message());
+            };
             let current = docs
                 .update(cx, |d, cx| {
                     d.edit(
@@ -569,7 +603,7 @@ impl Assembly {
                 let updated = old.and_then(|a| {
                     docs_updated
                         .iter()
-                        .find(|(id, _)| *id == a.target.doc)
+                        .find(|(id, _)| Some(*id) == a.base.doc)
                         .map(|(_, s)| (a, s))
                 });
                 let Some((old, snapshot)) = updated else {
@@ -584,7 +618,9 @@ impl Assembly {
                     continue;
                 };
                 let mut a = old.clone();
-                a.base = snapshot.clone();
+                a.base = Base::open(snapshot);
+                // The review is the whole document's from here on.
+                a.step = None;
                 let comparison = check.as_ref().map_err(Clone::clone).and_then(|check| {
                     a.projection = a.target.project(&a.base.text)?;
                     let base = a

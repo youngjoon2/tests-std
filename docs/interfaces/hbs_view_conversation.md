@@ -22,6 +22,18 @@
 - **칩의 가린 필드(FR-UXB-32).** 가린 사본의 칩은 `가린 사본`이고 그 사본이 싣지 않은 키를 `가린 필드 · <키>, …`로 보인다(`AttachmentChoice::hidden`, `hidden_text`; 계약 42의 `hidden_fields`). 키를 읽지 못했으면 `가린 필드 · 알 수 없음`이다. 첨부 고르기 목록도 같은 낱말을 쓴다(`가린 사본 · 가린 필드 · …`). 전에는 칩이 `보호된 필드 생략`, 목록이 `보호 필드 가림`으로 같은 일에 두 낱말을 썼다.
 - 시험: `src/tests.rs`의 `a_permission_card_shows_the_tool_title_kind_and_targets`, `the_session_state_words_have_an_icon`, `a_redacted_chip_names_its_hidden_fields`. 조립이 칩에 가린 필드를 싣는 것은 `hbstudio`의 `stage6`이 본다.
 
+### FX-AI · step 범위와 열지 않은 파일의 칩 (판정 96 물결 3, FR-GAP-18)
+
+- **칩의 값.** `AttachmentChoice`에 셋을 더했다. `step`(`StepLabel`: test의 제목, step의 제목(제목 없는 step은 `None`), 첫 줄과 끝 줄, 1부터 셈), `unopened`(탭으로 열지 않은 파일이면 연 폴더 안에서 그 파일의 폴더, 뿌리면 빈 글; 열린 문서는 `None`), `stale`(가져온 뒤에 그 원천이 바뀜).
+- **칩의 글.** 칩은 한 줄이고 차례는 이름, 담는 것, 열지 않은 파일, 기준 판, 낡음, 가린 필드다.
+  - 담는 것: step 범위면 `step 범위 · test <T> · step <S> · 줄 <a>–<b>` / `Step range · test <T> · step <S> · lines <a>–<b>`다. 한 줄이면 `줄 <a>` / `line <a>`, 제목 없는 step은 `step (제목 없음)` / `step (untitled)`다. `test`와 `step`은 스크립트 키워드라 두 언어에서 그대로다(ux 0절, O7). step 범위가 아니면 지금처럼 `가린 사본` 또는 `파일 전체`다.
+  - 열지 않은 파일: `열지 않은 파일` / `Unopened file`, 폴더가 있으면 ` · <폴더>`.
+  - 기준 판: `기준 판 <판>`. 무엇이 판인지는 조립이 정한다(`hbstudio.md`의 FX-AI 절).
+  - 낡음: `stale`이면 Refresh 아이콘과 ux 3절의 신선도 낱말 `낡음` / `Stale`. 새 상태 낱말은 없다.
+- **고르기 목록.** 행의 설명은 같은 낱말을 ` · `로 잇는다: `첨부됨 · 선택하여 제거`(고른 행), step 범위, 열지 않은 파일, `가린 사본 · 가린 필드 · …`(고르지 않은 가린 사본), `낡음`.
+- `ConversationPanel::attached()`는 입력란 위의 칩, 곧 조립이 마지막에 준 목록이다.
+- 시험: `src/tests.rs`의 `a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so`. 조립이 칩을 짓고 사본을 보내는 것은 `hbstudio`의 `tests/fx_ai`가 본다.
+
 ## FX-UI2c · 기록 안의 권한 카드, 변경 요약 막대 (판정 96)
 
 - **권한 카드의 자리(ux 8.1, FR-UXB-16의 둘째 몫).** 대기 중인 권한 카드는 대화 기록 안, 그 도구의 자리에 그린다: 그 도구 호출을 알리는 마지막 행(계약 42의 `ConversationRow::tool_call`, 보통 그 권한 요청의 행) 바로 뒤다. 그 도구의 행이 기록 한도로 빠졌으면 기록 끝이다. 카드의 줄(제목, 종류, 대상, 도구 호출)과 선택지마다 기록의 한 행이고, 선택지는 그 행의 단추다(꺼진 선택지는 곁에 이유). 그래서 기록의 모든 행은 단추가 드는 키트의 행 높이(`row_height`)이고 가상화한다. 카드는 결정되면 기록에서 빠지고 요청 행은 기록으로 남는다. 카드 줄은 `text:` 선택자로, 기록 영역은 `HISTORY_SELECTOR`로 찾는다. 키(Shift+Alt+A, Shift+Alt+X)와 카드 단추의 포커스는 그대로다.

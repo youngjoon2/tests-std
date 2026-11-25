@@ -8,6 +8,8 @@ pub use review_state::{
 pub mod bench_attachment;
 pub mod profile_attachment;
 pub mod proposal;
+pub mod step_attachment;
+pub mod unopened;
 pub use review::Fragment;
 mod session;
 pub use display::{Caption, ConversationRow};
