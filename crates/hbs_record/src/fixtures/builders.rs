@@ -372,6 +372,7 @@ pub fn test_result(
         engine_released: false,
         file_setup_failed: false,
         stopped: None,
+        cut_by: None,
     }
 }
 
@@ -408,6 +409,7 @@ pub fn run_result(
         attachments: Vec::new(),
         stops: Vec::new(),
         not_run: Vec::new(),
+        ends: Vec::new(),
         node_errors: Vec::new(),
     }
 }

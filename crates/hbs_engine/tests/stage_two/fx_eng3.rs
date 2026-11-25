@@ -283,7 +283,7 @@ fn never_on_a_derived_reading_meets_only_its_numbers() {
 /// A pack `acme` (enabled) with the code command `acme.speed@1`: it reads the level `speed` of
 /// a role `fan` of `alpha.fan` (`observe`) and gives `value` in rpm (`measured`). `host_only`
 /// as given. Beside it the pack `alpha` of `alpha.fan@1`.
-fn code_registry(host_only: bool) -> Registry {
+pub(super) fn code_registry(host_only: bool) -> Registry {
     let token = |text: &str| Spanned {
         value: text.to_owned(),
         range: ByteRange {
@@ -358,18 +358,23 @@ const CODE_TEST: &str =
 
 /// What one run of the code command gave: the record lines, the calls the guard let out, and
 /// how the engine ended (or the error it answered).
-struct CodeRun {
-    lines: Vec<EventBody>,
-    calls: Vec<hbs_engine::CallParts>,
-    end: Result<RunEnd, EngineError>,
+pub(super) struct CodeRun {
+    pub(super) lines: Vec<EventBody>,
+    pub(super) calls: Vec<hbs_engine::CallParts>,
+    pub(super) end: Result<RunEnd, EngineError>,
 }
 
 /// Runs `CODE_TEST` on a simulated session with an adapter that, once launched, asks the
 /// engine for `fan.speed` (one callback) and then ends with the speed it was given as `value`.
 /// The fan's twin has no entry for `speed`; the port answers that call with 1200 rpm.
 fn run_code(registry: &Registry) -> CodeRun {
+    run_code_of(registry, CODE_TEST)
+}
+
+/// [`run_code`] of another test text on the fan's profile (`uses alpha.fan fan`).
+pub(super) fn run_code_of(registry: &Registry, text: &str) -> CodeRun {
     let dut = fan_profile();
-    let plan = runnable(&[CODE_TEST], registry, &dut);
+    let plan = runnable(&[text], registry, &dut);
     // A simulated session (`config()`: `RunTarget::Simulated`, the simulator's shape).
     let mut engine = match Engine::new(
         plan,

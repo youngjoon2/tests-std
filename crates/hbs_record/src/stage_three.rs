@@ -268,9 +268,14 @@ pub struct StopEvent {
     pub clock: ClockName,
 }
 
-/// Why a selected test did not run: the end of the run that came before the test began. A
-/// reason, not a verdict word: the test is 미평가 with it. The table grows with the ends a run
-/// can have (FX-ENG4); a reader shows a spelling it does not know as such, with the spelling.
+/// The end of a run that came before its plan was over: why a selected test did not run (a
+/// `not_run` line: the test is 미평가 with it), and why a test whose setup or body the end cut is
+/// 중단 ([`crate::TestResult::cut_by`]). A reason, not a verdict word. The table grows with the
+/// ends a run can have (FX-ENG4); a reader shows a spelling it does not know as such, with the
+/// spelling. Record version 3 (FX-END): an end without a line of its own ([`has_own_line`]
+/// is false) has its `run_end` line ([`RunEndEvent`]).
+///
+/// [`has_own_line`]: NotRunReason::has_own_line
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotRunReason {
@@ -311,6 +316,33 @@ spellings!(NotRunReason {
     IdentityMismatch => "identity_mismatch",
     RunError => "run_error",
 });
+
+impl NotRunReason {
+    /// Whether the end has a line of its own in every record that says it: a person's stop
+    /// (`stop`), a lost control side (`control_lost`), a lost port (`fault` `port_lost`). Every
+    /// other end is said by its `run_end` line (record version 3, FX-END).
+    pub fn has_own_line(&self) -> bool {
+        matches!(
+            self,
+            NotRunReason::Stopped | NotRunReason::ControlLost | NotRunReason::PortLost
+        )
+    }
+}
+
+/// Record version 3 (FX-END, FR judgment 96 on the FX-ENG4 request 1): the end of the run that
+/// has no line of its own ([`NotRunReason::has_own_line`] is false: a "make safe", an expired
+/// limit, a suspend, an unstored safe plan, an identity mismatch, an error that ended the run),
+/// as the engine accepted it. The same shape as a person's stop ([`StopEvent`]): `step` is where
+/// the run was then (the node of a setup, a body or a teardown, or the test while its watches
+/// are being armed), absent outside them; the time is the engine's on the record's clock. One
+/// line, for the run's first end; the tests it leaves unrun are `not_run` lines with its reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunEndEvent {
+    pub reason: NotRunReason,
+    pub step: Option<StepRef>,
+    pub at: Nanos,
+    pub clock: ClockName,
+}
 
 /// Record version 2 (FR judgment D-1, FX-ENG4): a test the run selected that did not run, with
 /// the end that came before it. The step is the test's (`[file, test:<k>]`), the title the one

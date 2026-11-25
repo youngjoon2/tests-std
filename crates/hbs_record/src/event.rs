@@ -13,8 +13,8 @@ use hbs_text::{ByteRange, Position};
 use crate::spelling::spellings;
 use crate::stage_three::{
     ArmEvent, ArmingHeader, BenchHeader, CapabilityVerification, ConnectionEvent, ControlLostEvent,
-    JournalFailureEvent, LadderEvent, NodeErrorEvent, NotRunEvent, PauseEvent, StopEvent,
-    UnknownMember,
+    JournalFailureEvent, LadderEvent, NodeErrorEvent, NotRunEvent, PauseEvent, RunEndEvent,
+    StopEvent, UnknownMember,
 };
 use crate::value::{LineLimitNote, LineQuantity, LineValue};
 
@@ -27,7 +27,9 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// procedure file the run used (the one of each layer of the run's profile chain that writes
 /// `procedures`, each followed by the files its imports reach), where a header of version 1 or
 /// 2 names at most one, the nearest layer's. A reader of an earlier version would take the
-/// first of them for the profile's one procedure file.
+/// first of them for the profile's one procedure file. FX-END adds to version 3 the line of a
+/// run's end that has no line of its own ([`RunEndEvent`]); it stands nowhere in a record of
+/// version 1 or 2.
 pub const RECORD_VERSION: u32 = 3;
 
 /// The record versions the fold reads: versions 1 and 2 as before and this version. A line that
@@ -1298,8 +1300,10 @@ pub enum EventBody {
     Manual(ManualEvent),
     /// Record version 2: a person's stop the engine accepted.
     Stop(StopEvent),
-    /// Record version 2: a selected test that did not run because of a person's stop.
+    /// Record version 2: a selected test that did not run because of the run's end.
     NotRun(NotRunEvent),
+    /// Record version 3 (FX-END): the run's end that has no line of its own.
+    RunEnd(RunEndEvent),
 }
 
 /// A session request has no authored step. Each outcome appends a new line.

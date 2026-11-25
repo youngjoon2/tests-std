@@ -8,7 +8,7 @@
 use std::fs;
 
 use hbs_record::{EventBody, ExitCode};
-use hbs_schema::{InconclusiveReason, Verdict};
+use hbs_schema::Verdict;
 
 use crate::bench_run::Case;
 use crate::support;
@@ -28,10 +28,12 @@ test Alarm
 /// waited for the wait's instant, ten minutes on: the run was still waiting when the supervised
 /// case limit (120 s) ended it, and never reached `cooler.stop`.
 ///
-/// The verdict the alarm gives is `판정 불가(가장자리에 걸침)`: on a bench an item's evidence
-/// starts at the end of its barrier, before the action was sent (`hbs_engine.md` 16.4, E3 and the
-/// named exception), so it lies across `js`. That is the engine's rule, not this package's; the
-/// test holds that the alarm decided the line and ended the window.
+/// The alarm passes the line (FX-END, the FX-BENCH judgment 3): it was received after `START` was
+/// sent, so on a bench (no common counter) its evidence starts at the send instant, the window's
+/// `js` (`hbs_engine.md` 16.4, E3 and the named exception), and lies inside the window. The rule
+/// before FX-END started the evidence at the end of the barrier, before the send: the item lay
+/// across `js` and the line was `판정 불가(가장자리에 걸침)`, so an event `expect` could not pass on
+/// such a bench, and the run exited 1.
 #[test]
 fn an_event_that_decides_the_window_ends_it_on_a_bench() {
     if support::supervised("fx_bench::an_event_that_decides_the_window_ends_it_on_a_bench") {
@@ -46,7 +48,7 @@ fn an_event_that_decides_the_window_ends_it_on_a_bench() {
         &[(15, b"ALARM 7 overspeed\n"), (17, b"STOPPED\n")],
     );
     let req = case.request(peer.port(), EVENT_WINDOW, "run");
-    let (out, err) = case.run(&req, ExitCode::Failed);
+    let (out, err) = case.run(&req, ExitCode::Clean);
     peer.finish();
     let bytes = fs::read_to_string(case.folder.join("event.bytes")).unwrap();
     assert_eq!(
@@ -71,9 +73,19 @@ fn an_event_that_decides_the_window_ends_it_on_a_bench() {
             _ => None,
         })
         .unwrap();
+    assert_eq!(window.verdict, Verdict::Pass, "{window:?}");
+    let start = run
+        .events
+        .iter()
+        .find_map(|event| match &event.body {
+            EventBody::Action(action) if action.verb.as_str() == "start" => action.t,
+            _ => None,
+        })
+        .unwrap();
+    // The evidence starts at the send instant of `START`, the window's start.
     assert_eq!(
-        window.verdict,
-        Verdict::Inconclusive(InconclusiveReason::EdgeStraddle),
+        window.evidence.and_then(|evidence| evidence.earliest),
+        Some(start.start),
         "{window:?}"
     );
     let end = window.window.unwrap().end;

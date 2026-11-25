@@ -1198,7 +1198,7 @@ pub(crate) fn step(
                 test: None,
             };
             if part_step(run, cx, section, ctx, watches, handles, out)? {
-                return mismatched(cx, walk, run.now, out);
+                return mismatched(&mut run.control, cx, walk, run.now, out);
             }
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
@@ -1230,7 +1230,9 @@ pub(crate) fn step(
                         tests.test = None;
                         tests.next += 1;
                     }
-                    TestStepped::Mismatch => return mismatched(cx, walk, run.now, out),
+                    TestStepped::Mismatch => {
+                        return mismatched(&mut run.control, cx, walk, run.now, out);
+                    }
                 }
                 return Ok(Stepped::On);
             }
@@ -1299,7 +1301,7 @@ pub(crate) fn step(
                 test: None,
             };
             if part_step(run, cx, section, ctx, watches, handles, out)? {
-                return mismatched(cx, walk, run.now, out);
+                return mismatched(&mut run.control, cx, walk, run.now, out);
             }
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
@@ -1320,7 +1322,7 @@ pub(crate) fn step(
         FileAt::Release(releasing, inside) => {
             match release_step(run, cx, releasing, handles, out)? {
                 Released::On => return Ok(Stepped::On),
-                Released::Mismatch => return mismatched(cx, walk, run.now, out),
+                Released::Mismatch => return mismatched(&mut run.control, cx, walk, run.now, out),
                 Released::Over => {}
             }
             if *inside {
@@ -1343,14 +1345,18 @@ pub(crate) fn step(
 
 /// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
 /// innermost first, with `stopped_on_error`, and nothing else of the plan runs: each selected
-/// test not entered yet is unrun for the mismatch (FX-ENG4).
+/// test not entered yet is unrun for the mismatch (FX-ENG4). The mismatch is the run's end, said
+/// by its `run_end` line where it found the walk, before the scopes are left (FX-END).
 fn mismatched(
+    control: &mut crate::control::Control,
     cx: &Context,
     walk: &mut Walk,
     now: Nanos,
     out: &mut Vec<Effect>,
 ) -> Result<Stepped, EngineError> {
     let end = hbs_record::NotRunReason::IdentityMismatch;
+    control.end(end, now);
+    crate::control::say_end(control, Some(walk), cx, out)?;
     leave_all(walk, cx, Flow::StoppedOnError, Some(end), now, out)?;
     unrun(walk, cx, now, end, out)?;
     walk.unrun_said = true;

@@ -65,6 +65,10 @@ received
 # `title`, `reason`) are generic names of wire-keys.txt; the spellings `second_stop`, `stopped`
 # and `protocol_fault` are values that hbs_record's closed tables spell.
 not_run
+# Record version 3 (FX-END, FR judgment 96 on the FX-ENG4 request 1): the line kind of the run's
+# end that has no line of its own. Its members (`reason`, `step`, `at`, `clock`) are generic names
+# of wire-keys.txt; the reason spellings are values of hbs_record's `NotRunReason` table.
+run_end
 # Stage 4 bundle C additions (hbs_wire.md 29-31, S3-C decisions 77): bench control and candidate inquiry.
 bench.discover
 bench.preflight

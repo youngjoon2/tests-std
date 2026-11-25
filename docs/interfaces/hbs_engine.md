@@ -611,6 +611,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 
 - `Subscribe`와 `Mark`는 `Call`처럼 끝 효과다. 2단계에서도 걸린 교환은 언제나 하나다(4.1절. 병렬 안전화와 취소는 계약 32). `Capture`는 `Record`처럼 끝 효과가 아니다. 4.1절의 표에 두 줄이 더해진다: `Subscribe { stream, .. }`의 답은 `Subscribed { stream, .. }`, `Mark { stream }`의 답은 `Marked { stream, .. }`(같은 스트림)다.
 - `Input::Stream`은 효과에 답하지 않는 유일한 입력이다. `Started` 뒤 `Finished` 전 어느 때든 받는다. 그 스트림의 `Subscribed`가 `Done`이었어야 한다. `handle`은 그때 `Record`와 `Capture`를 0개 이상 돌려주고 끝 효과는 주지 않는다. 걸려 있던 교환은 그대로 걸려 있다. 모르는 스트림의 `Stream`과 `Subscribed`가 `Done`이 아니었거나 아직 오지 않은 스트림의 `Stream`은 `UnexpectedInput`이다.
+  - **걸린 교환이 없을 때(FX-END, FX-BENCH 수정 회차의 판정).** 장비와 걸린 교환이 없는 동안(동작이 통전 기록부의 쓰기나 안전 계획의 저장을 기다리는 권한 대기, 코드 명령이 도는 동안)에 온 `Stream`도 같다: `event` 줄을 쓰고, 그 항목을 줄 판정 규칙대로 다룬다(16.4절). 벤치는 스트림 메시지를 언제든 보낸다. 전에는 이것이 엔진 오류(`UnexpectedInput`, 자리 잃음)였고 벤치 실행이 안전 순서의 기록 없이 거기서 끝났다. 시험: `tests/stage_three/fx_end.rs`의 `a_message_while_no_exchange_is_outstanding_is_written_and_judged`.
 - 엔진 시계(4.2절)에 더한다: `Subscribed::at.end`, `Marked::at.end`, `Stream::at`이 엔진 시계를 준다. 4.2절의 규칙(지금보다 이른 시각은 받지 않는다)이 이 셋에도 선다.
 - `TimeReached { now }`의 `now`가 걸린 `WaitUntil { at }`의 `at`보다 이르면, 그 `WaitUntil`을 낸 뒤 `Stream`을 하나 이상 받았을 때만 받는다(V5). 엔진은 그 순간까지 판정하고, 아직 기다려야 하면 새 `WaitUntil`을 낸다. 아니면 1단계처럼 `UnexpectedInput`이다.
 - 엔진은 credit을 모른다(B8은 호스트의 것). `seq`(B12), 장벽(B13), 워터마크(B16)는 안다: 판정이 그것으로 정해지고, 주입한 시계로 시험한다(TS-13).
@@ -634,7 +635,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 - E9. 사건 읽기의 `always`와 `expect … for`는 엔진에 오지 않는다(계획의 오류, 설계 6.6절). 엔진에는 그 길이 없다.
 - E10. 창은 그 줄이 모두 판정되면 끝나고, `full`이면 `je`에 끝난다(설계 6.5절). V3로, 마지막 줄을 정한 사건은 창을 그 사건의 순간에 끝낸다.
 
-**이름 붙은 예외(8절의 7, 계획 3.4절).** E3이 항목이 알린 이른 쪽 경계를 쓰는 것과 B16 (a)가 실행 시계의 `through_ns`를 워터마크로 세는 것은 시뮬레이션 실행에서만 선다. 가상 시간이 `sim.advance`로 엔진의 것이기 때문이다. 다른 대상에서는 E3의 `e`가 언제나 장벽의 끝이고 어댑터의 워터마크를 세지 않는다. 어댑터의 시각을 엔진 시계로 옮기는 것은 계약 32다. 그래서 묶음 B와 함께 얼어붙은 뜻이 어댑터가 자기 시각으로 판정을 정하게 하지 않는다. 그 대응이 없는 것은 묶음 B 동결의 이름 붙인 한계 2다(`hbs_wire.md` 14.1절).
+**이름 붙은 예외(8절의 7, 계획 3.4절).** E3이 항목이 알린 이른 쪽 경계를 쓰는 것과 B16 (a)가 실행 시계의 `through_ns`를 워터마크로 세는 것은 시뮬레이션 실행에서만 선다. 가상 시간이 `sim.advance`로 엔진의 것이기 때문이다. 다른 대상에서는 E3의 `e`가 장벽의 끝이고 어댑터의 워터마크를 세지 않는다. 다만 지연 없는 창(`[s, d + T]`)의 줄이 그 동작을 보낸 뒤에 받은 항목은 `e`가 보낸 순간이다(FX-END, 「FX-BENCH의 요청에 대한 판정」 3): 창이 열렸으면 그 `js`(= `s`, 동작 줄의 `t`의 시작), 열리기 전이면 엔진이 그 동작을 보낸 순간(D-2의 `counted_from_send`). 보낸 뒤에 받은 항목만 그 창의 증거다. 보내기 전에 받은 항목은 지금처럼 장벽의 끝이다: 창보다 앞이거나 `js`에 걸친다. 전에는 이 경우에도 `e`가 장벽의 끝이라, 동작을 보내기 전의 시각인 그 끝 때문에 항목이 늘 `js`에 걸쳤고 공통 계수기가 검증되지 않은 벤치에서는 사건 `expect`가 통과할 수 없었다. 시험: `tests/stage_three/fx_end.rs`의 `an_event_received_after_the_send_is_evidence_from_the_send`, `an_event_received_before_the_send_is_no_evidence_of_its_window`, `hbs_cli`의 `fx_bench::an_event_that_decides_the_window_ends_it_on_a_bench`(실제 드라이버, 통과로 바뀜). 어댑터의 시각을 엔진 시계로 옮기는 것은 계약 32다. 그래서 묶음 B와 함께 얼어붙은 뜻이 어댑터가 자기 시각으로 판정을 정하게 하지 않는다. 그 대응이 없는 것은 묶음 B 동결의 이름 붙인 한계 2다(`hbs_wire.md` 14.1절).
 
 ### 16.5 레벨 관측의 더함 (부록 C 2.7절)
 
@@ -1367,7 +1368,19 @@ RecordFailed 뒤에는 정리 대신 안전 순서로 가며 Record와 Capture�
 - **`let`의 원천(FR-FNA-25, 설계 6.4절 "측정값으로 기록된다").** `let x = call …`은 명령이 출력을 주면 `let` 줄을 쓴다: 원천 `command`(그 명령의 id와 출력 이름), 값, 명령이 준 출처, 명령의 구간과 엔진 시계(`walk::output_let`). `let y = $x`는 `$x`에 값이 있으면 원천 `from`(`x`), 그 값과 `$x`가 지닌 출처로 `let` 줄을 쓴다. 증거 구간과 시계는 없다. 반복 변수처럼 출처가 없는 이름이면 출처도 없다. 값이 없는 이름을 옮기면 줄을 쓰지 않는다(그 이름의 줄이나 노드 오류가 까닭이다).
 - **사건 줄의 약한 항목.** 16.4절 E8의 FX-ENG4 항목이다. 바뀐 기준: `stream_faults`의 n 40, 41.
 - **시험.** `tests/stage_three/fx_eng4.rs`(시뮬레이션과 연습 세션의 Safety, 제어 상실, 절전, 정리 중의 제어 상실, 시뮬레이터의 포트 상실, 세션의 접속점 상실, 일시 정지 만료, 시작의 유휴 만료, 통전 기록부 실패, 저장되지 않은 해제 계획, 끊긴 파일 준비, 이름 복사의 `let`. 끝마다 `not_run`과 이유, 접기, 종료 코드, `hbs_record::export`의 JUnit·CSV), `tests/stage_two/guard.rs`의 `a_mismatched_identity_leaves_the_later_tests_unrun`, `tests/stage_two/streams.rs`의 `a_strong_match_after_weak_items_passes_the_expect`와 바꾼 `weak_item`, `src/fixtures/command_callbacks.rs`의 `the_let_of_a_command_output_names_the_command_and_its_output`. 바꾼 기대: `tests/lost`의 `port_lost_at_every_other_exchange`(첫 안전 계획 중의 포트 상실이 남긴 테스트), `tests/stage_three/positions.rs`(머리의 판 2), `tests/stage_two/scenarios.rs`의 `stream_faults` 기준.
-- **남은 것.** 코드 명령은 지금 벤치 세션에서만 돌고(`begin_command`는 `RunTarget::Bench`와 고른 제품·사용·개발 팩을 요구한다) 시험 재료에 그런 팩이 든 레지스트리가 없어, `let x = call …`의 줄은 걷기를 거쳐 시험하지 못하고 그 줄을 짓는 함수만 시험한다. 시뮬레이션의 `host_only` 코드 명령(D-8, FX-ENG3)이 들어오면 걷기를 거쳐 시험할 수 있다.
+- **남은 것(FX-END가 닫음).** FX-ENG4 때 코드 명령은 벤치 세션에서만 돌아 `let x = call …`의 줄을 걷기를 거쳐 시험하지 못했다. 시뮬레이션의 `host_only` 코드 명령(D-8, FX-ENG3)이 들어와 FX-END가 그 시험을 더했다: `tests/stage_two/fx_end.rs`의 `a_command_output_and_its_copy_leave_their_let_lines_through_the_walk`(`let s = call acme.speed …`와 `let w = $s`의 `let` 줄, 원천 `command`와 `from`), `hbs_cli`의 `fx_simcmd::a_host_only_code_command_runs_to_its_verdict_and_record`(실제 호스트, 같은 단정).
+- **끝 자체를 적는 줄.** 줄이 따로 없는 끝이 남긴 테스트가 없을 때의 틈은 17.12.2절이 닫았다.
+
+#### 17.12.2 FX-END: 끝 자체를 적는 줄 (FR 판정 96의 FX-ENG4 요청 1)
+
+기록 쪽 꼴은 `hbs_record.md` 기록 판 2 절의 「끝 자체를 적는 줄」 하위 절이다.
+
+- **줄.** 실행의 첫 끝(`Control::unrun`, 17.12.1절)이 자기 줄이 없는 끝이면(`NotRunReason::has_own_line`이 거짓) 엔진은 그 끝의 `run_end` 줄을 한 번 쓴다: 이유, 받아들인 때의 위치, 받아들인 시각(`Control::end(reason, now)`가 그 끝과 함께 둔다), 기록의 시계. 사람의 정지는 `stop`, 제어 상실은 `control_lost`, 포트 상실은 `fault` `port_lost`가 이미 적으므로 `run_end`를 쓰지 않는다. 첫 끝 뒤에 온 끝은 실행의 끝을 바꾸지 않으므로 줄이 없다(예: 첫 정지 뒤의 "안전 상태로").
+- **위치.** 정지 줄과 같은 함수(`walk::stop_step`)다: 준비·본문·정리에서 걷던 노드, watch를 무장하던 테스트. 테스트 사이, watch를 닫는 중, 해제 중, 걷기 밖(시뮬레이터가 첫 안전 계획을 저장하는 동안, 끝 안전화)에는 없다.
+- **쓰는 자리.** 끝을 받아들이는 자리는 여럿이고 그 가운데 몇은 걷기가 한 걸음을 가는 중이다(예: 걷기가 낸 동작이 해제 계획을 저장하지 못함). 그래서 받아들일 때는 이유와 시각만 두고, 줄은 걷기가 서 있을 때 쓴다: 다음 `advance`의 고리 머리, 원인 있는 안전화의 시작(`begin_scoped_safety`), 걷기를 끊는 `Run::cut_walk`(열린 범위를 떠나기 전), 걷기 안의 신원 불일치(`walk::mismatched`, 범위를 떠나기 전). 그래서 그 줄은 늘 그 끝이 끊은 범위의 `leave` 앞에 있다. `Started` 전(기록이 아직 없다)과 실행이 끝난 뒤에는 쓰지 않는다.
+- **끝마다.** "안전 상태로"(시뮬레이터와 연습 세션), 절전, 일시 정지 한계 만료(연습 세션. 시뮬레이터의 일시 정지에는 한계가 없다), 저장되지 않은 해제 계획(시뮬레이터), 신원 불일치(걷기, 코드 명령의 콜백, 수동 조작), 원인 있는 안전화의 실행 오류(예: 통전 기록부 쓰기 실패). 유휴 한계는 실행이 시작할 때 거두므로 시작에서만 끝낸다: 그 줄에는 위치가 없고 모든 선택 테스트가 `not_run`이다.
+- **끊은 부분.** 그대로다: 걷기는 열린 범위를 `stopped_on_error`로 떠나고 남은 판정 줄을 쓰지 않는다(정지의 `not_evaluated(stopped)`와 다르다). 그래서 미평가 이유를 늘리지 않았다. 접기가 끊긴 테스트를 `중단(그 끝)`으로 읽는 근거는 `run_end` 줄이다.
+- **시험.** `tests/stage_three/fx_end.rs`: 안전 상태로와 절전(시뮬레이터와 연습), 일시 정지 만료(연습), 해제 계획(시뮬레이터), 통전 기록부 실패(연습), 신원 불일치(`ecu_a`의 쌍둥이), 시작의 유휴 만료, 정리 중의 안전 상태로. 각 시험이 보는 것: `run_end` 줄과 위치·시각, 테스트를 떠나기 전, `not_run` 없음, 접기(`Aborted`, `cut_by`), 종료 코드, `hbs_record::export`의 JUnit·CSV. 바꾼 기대: `tests/stage_two/guard.rs`의 `a_mismatched_identity_stops_the_run`(`run_end` 줄이 `fault`와 `leave` 사이에 선다).
 
 ### 17.13 S3-N2가 닫을 프로세스 없는 사례
 
@@ -1469,7 +1482,7 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 - **엔진.** `RunTarget::Simulated`의 실행이 `host_only`를 선언한 코드 명령을 시작한다(`Effect::Command(Launch)`). 그 밖의 코드 명령은 시뮬레이션 대상에서 시작하지 않는다: 엔진 오류(`UnexpectedInput`)이고, 사전 점검이 그 계획을 먼저 `cannot-simulate`로 거부한다(`hbs_plan.md` 6.2.1절). 벤치는 전과 같다.
 - **콜백.** 시뮬레이션 세션에서도 콜백은 벤치와 같은 길이다. `host.invoke`는 가드를 지나 `CheckedCall`이 되고(`cause` `line`, 단계는 명령의 줄) 호스트가 그것을 쌍둥이에 보낸다. `host.wait`는 가상 시계의 대기다. 출력은 선언과 콜백 근거를 넘지 못한다(위 표의 "측정").
 - **기록.** 원천(`source`)은 시뮬레이션 세션이다(`RunTarget::source`). 코드 명령의 줄(`command_value`)과 장비 호출의 줄(`read`, `action`)은 지금 기록 형식대로 각자 남는다.
-- **호스트.** 코드 명령은 호스트에서 팩이 선언한 인터프리터로 돈다(AGENTS 4절의 argv 규칙). 명령 자신이 장비나 포트를 열지 않는다는 것이 `host_only`의 선언이고 엔진은 그 선언을 믿는다. 시뮬레이션 세션의 호스트가 명령 프로세스를 띄우고 `Effect::Command`를 잇는 일은 `hbs_cli`의 몫이다. 이 꾸러미의 범위 밖이라 아직 없다(FX-ENG3 보고의 요청): 그때까지 `hbs run --simulated`는 코드 명령을 허락하지 않으므로 사전 점검이 `host_only` 명령을 `code-host-unavailable`로 거부한다.
+- **호스트.** 코드 명령은 호스트에서 팩이 선언한 인터프리터로 돈다(AGENTS 4절의 argv 규칙). 명령 자신이 장비나 포트를 열지 않는다는 것이 `host_only`의 선언이고 엔진은 그 선언을 믿는다. 시뮬레이션 세션의 호스트가 명령 프로세스를 띄우고 `Effect::Command`를 잇는 일은 `hbs_cli`의 몫이다: `hbs_cli.md`의 「시뮬레이션 실행의 `host_only` 코드 명령」 절(FX-SIMCMD)이 허락, 사전 점검 대상, 프로세스와 실제 시간 한도를 정한다.
 - **시험.** `tests/stage_two/fx_eng3.rs`의 `a_host_only_code_command_runs_in_a_simulated_session`: 시뮬레이션 세션에서 `host_only` 명령의 콜백 하나가 가드를 지난 읽기 호출이 되고 그 답이 명령에 돌아가 출력이 판정되고 기록된다. `host_only`가 아닌 같은 명령은 시작하지 않는다.
 
 ### 계약 39의 디버그·수동·코드 명령 제어 (판정 80)

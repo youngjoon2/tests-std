@@ -32,14 +32,14 @@ type Put = Box<dyn Fn(Nanos) -> Input>;
 
 /// Where the run is when an input is put to it.
 #[derive(Clone, Copy, Debug)]
-enum At {
+pub(super) enum At {
     /// The wait of the first test's body.
     Wait,
     /// The call of the cleanup's `main.off`.
     Cleanup,
 }
 
-fn session(kind: &str, now: Nanos) -> Input {
+pub(super) fn session(kind: &str, now: Nanos) -> Input {
     Input::Safety(Box::new(match kind {
         "lost" => SafetyInput::ControlLost {
             now,
@@ -53,10 +53,21 @@ fn session(kind: &str, now: Nanos) -> Input {
 /// A run of [`TWO`] on the simulator or in a rehearsal session, with `put` put to it once when
 /// it is `at` that place (its time the run's then).
 fn ended(rehearsal: bool, at: At, put: impl Fn(Nanos) -> Input + 'static) -> Driven {
+    ended_in(TWO, rehearsal, at, put)
+}
+
+/// A run of `text` on the simulator or in a rehearsal session, with `put` put to it once when
+/// it is `at` that place (its time the run's then).
+pub(super) fn ended_in(
+    text: &str,
+    rehearsal: bool,
+    at: At,
+    put: impl Fn(Nanos) -> Input + 'static,
+) -> Driven {
     let (mut drive, started) = if rehearsal {
-        Drive::rehearsal_with(TWO, |port| port)
+        Drive::rehearsal_with(text, |port| port)
     } else {
-        Drive::simulated(TWO, |_| {})
+        Drive::simulated(text, |_| {})
     };
     let mut done = false;
     drive.before = Box::new(move |effect, now, _| {
@@ -82,9 +93,15 @@ fn ended(rehearsal: bool, at: At, put: impl Fn(Nanos) -> Input + 'static) -> Dri
     drive.run(started)
 }
 
-/// The header of the record a host writes for these lines: version 2, the test file of
+/// The header of the record a host writes for these lines: this version, the test file of
 /// [`TWO`] as its input, and the rehearsal mark of a bench-shaped run.
 fn header(rehearsal: bool) -> hbs_record::Header {
+    header_of(rehearsal, "tests/two.hbt")
+}
+
+/// The header of the record a host writes for a run of one test file at `path` (the plan's
+/// first file, `stage_two::file(0)`): this version and the rehearsal mark of a bench-shaped run.
+pub(super) fn header_of(rehearsal: bool, path: &str) -> hbs_record::Header {
     let Some(EventBody::Header(mut header)) = events_pass().into_iter().next().map(|e| e.body)
     else {
         panic!("events_pass() has no header");
@@ -92,7 +109,7 @@ fn header(rehearsal: bool) -> hbs_record::Header {
     header.record = RECORD_VERSION;
     header.inputs = vec![InputRef {
         kind: InputKind::Test,
-        path: "tests/two.hbt".to_owned(),
+        path: path.to_owned(),
         input: crate::stage_two::file(0),
     }];
     if rehearsal {
@@ -107,7 +124,7 @@ fn header(rehearsal: bool) -> hbs_record::Header {
 }
 
 /// The fold of the lines between the header and the tail the host writes.
-fn folded(lines: &[EventBody], rehearsal: bool) -> RunResult {
+pub(super) fn folded(lines: &[EventBody], rehearsal: bool) -> RunResult {
     let bodies = std::iter::once(EventBody::Header(header(rehearsal)))
         .chain(lines.iter().cloned())
         .chain(std::iter::once(EventBody::Tail));
@@ -127,6 +144,17 @@ fn folded(lines: &[EventBody], rehearsal: bool) -> RunResult {
 
 /// The JUnit and CSV reports of the folded record, the test file's copy at hand.
 fn reports(result: &RunResult, rehearsal: bool) -> (String, String) {
+    reports_of(result, rehearsal, "tests/two.hbt", TWO)
+}
+
+/// The JUnit and CSV reports of the folded record of a run of `text` at `path`, the test file's
+/// copy at hand.
+pub(super) fn reports_of(
+    result: &RunResult,
+    rehearsal: bool,
+    path: &str,
+    text: &str,
+) -> (String, String) {
     let load = |wanted: &hbs_schema::Digest| {
         if *wanted != crate::stage_two::file(0) {
             return Err(ExportError::InputUnavailable {
@@ -134,7 +162,7 @@ fn reports(result: &RunResult, rehearsal: bool) -> (String, String) {
                 detail: "not the test file".to_owned(),
             });
         }
-        match TextDocument::parse(TWO.as_bytes()) {
+        match TextDocument::parse(text.as_bytes()) {
             Ok(document) => Ok(ExportSource {
                 digest: wanted.clone(),
                 document,
@@ -142,7 +170,7 @@ fn reports(result: &RunResult, rehearsal: bool) -> (String, String) {
             Err(error) => panic!("{error:?}"),
         }
     };
-    let header = header(rehearsal);
+    let header = header_of(rehearsal, path);
     let report = |format| match export(&header, result, format, load) {
         Ok(text) => text,
         Err(error) => panic!("{format:?}: {error:?}"),
@@ -419,8 +447,17 @@ fn an_error_that_ends_the_run_leaves_the_next_test_unrun() {
 /// plan. Before FX-ENG4 the second test was not in the record.
 #[test]
 fn an_unstored_release_plan_leaves_the_next_test_unrun() {
-    // `main.on` released by `main.off` and no safe state (as `releases.rs` has it): powering
-    // stores a new release plan first.
+    let driven = unstored_release_plan(TWO);
+    assert_eq!(driven.end, Some(RunEnd::Interrupted));
+    assert!(!driven.calls.iter().any(|call| call.member == name("on")));
+    let result = shows(&driven, false, NotRunReason::SafePlanUnstored);
+    assert_eq!(exit_code(&result), ExitCode::Errored);
+}
+
+/// A run of `text` on the simulator whose `main.on` is released by `main.off` and has no safe
+/// state (as `releases.rs` has it), so powering stores a new release plan first, and the
+/// simulator does not store it.
+pub(super) fn unstored_release_plan(text: &str) -> Driven {
     let product = hbs_catalog::fixtures::std_registry();
     let mut types = product.types().to_vec();
     let Some(supply) = types
@@ -443,7 +480,7 @@ fn an_unstored_release_plan_leaves_the_next_test_unrun() {
     let mut stored = 0;
     let (drive, started) = Drive::simulated_in(
         registry,
-        TWO,
+        text,
         |_| {},
         move |port| {
             port.on_store(move |role, _| {
@@ -462,11 +499,7 @@ fn an_unstored_release_plan_leaves_the_next_test_unrun() {
         },
         &mut |_| {},
     );
-    let driven = drive.run(started);
-    assert_eq!(driven.end, Some(RunEnd::Interrupted));
-    assert!(!driven.calls.iter().any(|call| call.member == name("on")));
-    let result = shows(&driven, false, NotRunReason::SafePlanUnstored);
-    assert_eq!(exit_code(&result), ExitCode::Errored);
+    drive.run(started)
 }
 
 /// A file setup cut by an end. "Make safe" fails nothing: the file's tests are unrun for it

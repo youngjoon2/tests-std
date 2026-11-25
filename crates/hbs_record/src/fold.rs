@@ -11,7 +11,7 @@ use crate::event::{
     LineOutcome, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
 use crate::stage_three::{
-    ControlLoss, NodeErrorEvent, NotRunEvent, NotRunReason, StopEvent, StopKind,
+    ControlLoss, NodeErrorEvent, NotRunEvent, NotRunReason, RunEndEvent, StopEvent, StopKind,
 };
 use crate::value::LineValue;
 
@@ -114,6 +114,13 @@ pub struct TestResult {
     /// the setup or the body was under way. `None` when no stop cut it (a first stop during the
     /// teardown lets the teardown go on and cuts nothing).
     pub stopped: Option<StopKind>,
+    /// The end of the run that cut the test's setup or body, the first that did (FR judgment 96
+    /// on the FX-ENG4 request 1, FX-END: `TestResult::stopped` widened to the end's reason): a
+    /// person's stop ([`NotRunReason::Stopped`], its kind in [`TestResult::stopped`]), or an end
+    /// without a line of its own whose `run_end` line stood there (record version 3). The test is
+    /// [`Verdict::Aborted`] and this is its reason: 중단(<the end>). `None` when no such end cut
+    /// it. A lost control side or port is said by its own line and its flow, as before.
+    pub cut_by: Option<NotRunReason>,
 }
 
 /// The fold of the file scope of one test file.
@@ -185,6 +192,11 @@ pub struct RunResult {
     /// with the reason of that end; none is in [`RunResult::tests`], which holds only the tests
     /// that were entered.
     pub not_run: Vec<NotRunEvent>,
+    /// Record version 3 (FX-END): the `run_end` lines, in record order: the run's end that has
+    /// no line of its own ("make safe", an expired limit, a suspend, an unstored safe plan, an
+    /// identity mismatch, an error that ended the run), with where it found the run. Each folds
+    /// the exit code 2, whether or not a selected test was left.
+    pub ends: Vec<RunEndEvent>,
     /// The errors of nodes without a verdict line (`node_error`), in record order. They gave
     /// their scope and test an `Error` (sections 6.5 and 20.3); here they are kept for the
     /// result lines, which show where and why (FR-GAP-7).
@@ -199,7 +211,7 @@ pub enum ExitCode {
     /// A test failed or was inconclusive.
     Failed = 1,
     /// The run was refused, had a fault, a test erred or was aborted, or the run ended before a
-    /// selected test began.
+    /// selected test began, or by an end of its own (a stop, a "make safe", ...).
     Errored = 2,
     /// No test ran: none was entered, or every one entered was skipped.
     NothingRan = 3,
@@ -385,6 +397,7 @@ pub(crate) struct Folder {
     cleanup_failures: Vec<CleanupFailure>,
     stops: Vec<StopEvent>,
     not_run: Vec<NotRunEvent>,
+    ends: Vec<RunEndEvent>,
     node_errors: Vec<NodeErrorEvent>,
 }
 
@@ -407,6 +420,7 @@ impl Folder {
             cleanup_failures: Vec::new(),
             stops: Vec::new(),
             not_run: Vec::new(),
+            ends: Vec::new(),
             node_errors: Vec::new(),
         }
     }
@@ -419,8 +433,9 @@ impl Folder {
     /// Whether the line of the end a `not_run` line names came before it (the FX-STOP section's
     /// rule 5, widened by FX-ENG4): a person's stop after a `stop` line, a control loss after a
     /// `control_lost` line, a lost port after a `fault` line `port_lost`. The other ends have no
-    /// line of their own in every record (a simulator's "make safe" writes none), so the
-    /// `not_run` line is their record.
+    /// line of their own in every record: since FX-END the engine writes their `run_end` line
+    /// before (record version 3), and a record written before has none, so the `not_run` line
+    /// stands without it, as it did.
     fn ended_by(&self, reason: NotRunReason) -> bool {
         match reason {
             NotRunReason::Stopped => !self.stops.is_empty(),
@@ -520,6 +535,7 @@ impl Folder {
                 self.node_errors.push(error.clone());
             }
             EventBody::Stop(stop) => self.stop(n, stop)?,
+            EventBody::RunEnd(end) => self.run_end(n, end)?,
             EventBody::NotRun(test) => {
                 // Outside every test and file scope, naming a test, after the line of its end
                 // when that end has one in every record (FX-ENG4).
@@ -681,6 +697,36 @@ impl Folder {
             }
         }
         self.stops.push(stop.clone());
+        Ok(())
+    }
+
+    /// The run's end that has no line of its own (record version 3, FX-END, `hbs_record.md`
+    /// 「끝 자체를 적는 줄」). Its reason is one of those ends: a person's stop, a lost control
+    /// side and a lost port are said by their own lines, so a `run_end` line with their reason
+    /// has no place. With a step it stands where a person's stop stands (the open test or file
+    /// scope there, rule 1 of the FX-STOP section): in a setup or a body it cuts the test or the
+    /// file's setup, [`Verdict::Aborted`] for the scope it stands in and for the test (or the
+    /// file's root), and the first end that cut the test is its reason (`TestResult::cut_by`);
+    /// nothing failed, so it sets no failed setup and counts no check. In a teardown it skipped
+    /// the rest of that cleanup (design 7: such an end goes to the safety sequence without the
+    /// cleanup): a failed cleanup of the end's spelling. Without a step it changes no test.
+    /// Every such line folds the exit code 2: the run was cut (중단).
+    fn run_end(&mut self, n: u64, end: &RunEndEvent) -> Result<(), Refusal> {
+        if self.version < 3 || end.reason.has_own_line() {
+            return Err(Refusal::Misplaced);
+        }
+        if let Some(step) = &end.step {
+            let open = self.open()?;
+            let place = open.position(step)?;
+            match place.context {
+                Context::Setup | Context::Body => open.aborted(n, place, end.reason),
+                Context::Teardown => {
+                    open.cleanup_cut();
+                    self.cleanup(n, Some(step), end.reason.as_str());
+                }
+            }
+        }
+        self.ends.push(end.clone());
         Ok(())
     }
 
@@ -863,6 +909,7 @@ impl Folder {
             cleanup_failures: self.cleanup_failures,
             stops: self.stops,
             not_run: self.not_run,
+            ends: self.ends,
             node_errors: self.node_errors,
         }
     }
@@ -1262,13 +1309,23 @@ impl Open {
     /// No check is counted and no failed setup is set: nothing failed.
     fn stopped(&mut self, at: u64, place: Place, kind: StopKind) {
         self.stopped = true;
+        self.aborted(at, place, NotRunReason::Stopped);
+        if let Outer::Test(test) = &mut self.outer {
+            test.stopped = Some(kind);
+        }
+    }
+
+    /// An end of the run cut a setup or a body (a person's stop, or a `run_end` line, FX-END):
+    /// the scope it stands in and the test, or the file's root, are aborted, and the test keeps
+    /// the first end that cut it as its reason. No check is counted and no failed setup is set.
+    fn aborted(&mut self, at: u64, place: Place, end: NotRunReason) {
         if let Some(scope) = self.scope_at(place) {
             scope.weighing.give(at, Verdict::Aborted);
         }
         match &mut self.outer {
             Outer::Test(test) => {
                 test.weighing.give(at, Verdict::Aborted);
-                test.stopped = Some(kind);
+                test.cut_by.get_or_insert(end);
             }
             Outer::File(file) => {
                 if place.scope.is_none() {
@@ -1316,6 +1373,7 @@ struct OpenTest {
     engine_released: bool,
     file_setup_failed: bool,
     stopped: Option<StopKind>,
+    cut_by: Option<NotRunReason>,
 }
 
 impl OpenTest {
@@ -1332,6 +1390,7 @@ impl OpenTest {
             engine_released: false,
             file_setup_failed: false,
             stopped: None,
+            cut_by: None,
         }
     }
 
@@ -1368,6 +1427,7 @@ impl OpenTest {
             engine_released: self.engine_released,
             file_setup_failed: self.file_setup_failed,
             stopped: self.stopped,
+            cut_by: self.cut_by,
         }
     }
 }
@@ -1482,7 +1542,9 @@ impl OpenScope {
 ///
 /// 1. [`ExitCode::Unconfirmed`] for an incomplete record or an unconfirmed bench/rehearsal end.
 /// 2. [`ExitCode::Errored`] for an unconfirmed simulated end, lost control, a person's stop
-///    (record version 2), refusal, fault, or test whose verdict is `Error` or `Aborted`.
+///    (record version 2), a selected test the run's end left unrun, the run's end without a line
+///    of its own (`run_end`, record version 3), refusal, fault, or test whose verdict is `Error`
+///    or `Aborted`.
 /// 3. [`ExitCode::Failed`] when a test's verdict is `Fail` or `Inconclusive`.
 /// 4. [`ExitCode::NothingRan`] when no test ran: none was entered, or every test's verdict is
 ///    `Skipped` (a skipped test did not run, section 6.5 rule 6).
@@ -1505,10 +1567,12 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
             ExitCode::Errored
         };
     }
-    // A selected test the run's end left unrun: the run was cut (중단, design 7), whatever cut it.
+    // A selected test the run's end left unrun, or an end said by its `run_end` line (FX-END):
+    // the run was cut (중단, design 7), whatever cut it, and whether or not a test was left.
     let errored = result.control_lost
         || !result.stops.is_empty()
         || !result.not_run.is_empty()
+        || !result.ends.is_empty()
         || result.arm_refusal.is_some()
         || result.refused
         || !result.faults.is_empty()

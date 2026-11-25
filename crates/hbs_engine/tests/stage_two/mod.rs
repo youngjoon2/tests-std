@@ -13,6 +13,7 @@
 
 mod declarations;
 mod forms;
+mod fx_end;
 mod fx_eng2;
 mod fx_eng3;
 mod guard;
@@ -607,6 +608,15 @@ pub fn describe(body: &EventBody) -> String {
             line.value
                 .as_ref()
                 .map_or(String::new(), |held| format!("={}", value(held)))
+        ),
+        // FX-END: the run's end that has no line of its own, where it found the run.
+        EventBody::RunEnd(line) => format!(
+            "run_end {}{} @{}",
+            line.reason.as_str(),
+            line.step
+                .as_ref()
+                .map_or(String::new(), |step| format!(" {}", path(step))),
+            ms(line.at)
         ),
         other => format!("{other:?}"),
     }

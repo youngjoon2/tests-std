@@ -43,8 +43,8 @@ pub use stage_three::{
     ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
     IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
     MAX_RECORD_LINE_BYTES, MAX_RECORD_LINES, NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason,
-    PauseAction, PauseEvent, ReleaseScope, RevocationReason, RunFlag, StageThreeDetail, StopEvent,
-    StopKind, UnknownMember, VerificationLevel,
+    PauseAction, PauseEvent, ReleaseScope, RevocationReason, RunEndEvent, RunFlag,
+    StageThreeDetail, StopEvent, StopKind, UnknownMember, VerificationLevel,
 };
 pub use streaming::RecordFold;
 pub use value::{LineLimitNote, LineQuantity, LineValue, UnknownUnit};

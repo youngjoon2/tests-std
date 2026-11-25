@@ -52,6 +52,7 @@ fn exit_of(test: TestResult) -> ExitCode {
         attachments: Vec::new(),
         stops: Vec::new(),
         not_run: Vec::new(),
+        ends: Vec::new(),
         node_errors: Vec::new(),
     })
 }
@@ -649,6 +650,7 @@ fn the_run_parts_are_copied_from_the_lines() {
             attachments: Vec::new(),
             stops: Vec::new(),
             not_run: Vec::new(),
+            ends: Vec::new(),
             node_errors: Vec::new(),
         })
     );

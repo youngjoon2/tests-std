@@ -317,11 +317,12 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|---|
 | 0 | `[<단계>] DUT 프로필: <이름>` | 언제나, 첫 줄. 머리의 `dut.name`(GEN-X-08의 콘솔 몫, FX-STOP) |
 | 1 | `[<단계>] DUT 모델 없음` | 머리의 `sim_model`이 없을 때 |
-| 2 | `[<단계>] <판정>: <제목>` | 테스트마다, fold의 순서로. 사람의 정지가 끊은 테스트는 `중단(<정지>)`(FX-STOP) |
+| 2 | `[<단계>] <판정>: <제목>` | 테스트마다, fold의 순서로. 사람의 정지가 끊은 테스트는 `중단(<정지>)`(FX-STOP), 줄이 따로 없는 끝이 끊은 테스트는 `중단(<끝>)`(FX-END, 7.7절) |
 | 2b | `[<단계>] 미평가(<끝>): <제목>` | 선택했으나 실행의 끝 때문에 돌지 않은 테스트마다(`RunResult::not_run`), 기록 순서로. 사람의 정지는 `미평가(정지)`(FX-STOP), 다른 끝의 낱말은 7.6절(FX-ENG4) |
 | 2a | `[<단계>] 파일 <경로>: <낱말>` | 준비나 정리가 잘못된 파일 범위(`RunResult::files`의 `setup_failed`나 `cleanup_failed`가 참)마다, fold의 순서로(꾸러미 S2-RF-N 행 r2) |
 | 2c | `[<단계>] 노드 오류: <위치> (<phase>: <원인>[ · <글>])` | 노드 오류마다(`RunResult::node_errors`), 기록 순서로, 정리 실패의 줄 뒤(FR-GAP-7의 콘솔 몫, FX-STOP) |
 | 2d | `[<단계>] 정지: <위치>`, `[<단계>] 두 번째 정지: <위치>` | 엔진이 받아들인 사람의 정지마다(`RunResult::stops`), 기록 순서로. 위치가 없으면 `위치 없음`(FX-STOP) |
+| 2e | `[<단계>] <끝>: <위치>` | 줄이 따로 없는 실행의 끝마다(`RunResult::ends`, 기록 판 3의 `run_end`), 기록 순서로, 정지의 줄 뒤. `<끝>`은 7.6절의 낱말, 위치가 없으면 `위치 없음`(FX-END, 7.7절) |
 | 3 | `[<단계>] 끝 상태 <역할> 채널 <채널>: <끝 상태>` | 확인됨이 아닌 끝 상태마다, fold의 순서로 |
 | 4 | `기록: <실행 폴더>` | 언제나, 마지막 줄 |
 
@@ -347,7 +348,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류, `Stopped` 정지(사람의 정지가 끊은 줄, 기록 판 2, 7.6절). 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
 | `Error` | `오류` |
 | `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
-| `Aborted` | `중단`. 사람의 정지가 끊은 테스트는 `중단(정지)`, `중단(두 번째 정지)`(`TestResult::stopped`, FX-STOP) |
+| `Aborted` | `중단`. 사람의 정지가 끊은 테스트는 `중단(정지)`, `중단(두 번째 정지)`(`TestResult::stopped`, FX-STOP). 줄이 따로 없는 끝이 끊은 테스트는 `중단(<끝>)`(`TestResult::cut_by`, 7.6절의 낱말, FX-END) |
 | `NoVerdict` | `판정 없음` |
 
 - 이유의 낱말은 `hbs_schema.md` 7절의 설계 낱말이다. `FeatureMissing`의 낱말은 설계에 없어 주도 세션이 정했다(꾸러미 S1-C 결정 9절 73, 18절 6).
@@ -440,6 +441,25 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 **내보내기.** 돌지 않은 테스트는 끝이 무엇이든 같은 행이다(`not_evaluated`, 그 끝의 철자, 검사 0, JUnit `skipped`). `[run]` 행은 줄이 따로 없는 끝의 철자를 이유에 더한다(`hbs_record.md` 내보내기 판 2 절).
 
 **시험.** `src/output.rs`의 `every_end_has_its_word_for_the_tests_it_left_unrun`(두 언어), `a_test_left_unrun_by_any_end_has_its_line`, `every_verdict_has_its_word_and_its_reason`(`미평가(정지)`), `tests/fx_eng4/`(재생 상대가 첫 테스트의 `main.on`에서 끝나 포트를 잃는 `hbs run`: 결과 줄, 종료 코드 2, 기록의 `not_run`, `hbs export`의 손 기준 `fixtures/s7/ends/port-lost.csv`, `port-lost.xml`. 재생 각본은 `fixtures/s7/ends/port-lost.script`). 다른 끝은 `hbs run`에 콘솔 사건을 넣지 않고는 닿지 않아 엔진 시험(`hbs_engine`의 `tests/stage_three/fx_eng4.rs`)이 기록, 접기, 종료 코드, JUnit·CSV를 본다.
+
+### 7.7 FR 수정 FX-END (판정 96의 FX-ENG4 요청 1, FX-DOC1의 6c·6e)
+
+**끊긴 테스트와 끝의 줄(7.1의 2행과 2e행).** 줄이 따로 없는 끝("안전 상태로", 절전, 한계 만료, 저장되지 않은 안전 계획, 신원 불일치, 실행 오류)이 끊은 테스트는 `중단(<끝>)`이다(`TestResult::cut_by`). 그 끝은 남은 테스트가 없어도 기록의 `run_end` 줄이 있고(`hbs_record.md` 「끝 자체를 적는 줄」), 결과 줄에도 그 줄이 있다: 정지의 줄과 같은 꼴이다. `<끝>`은 7.6절의 낱말이다(이유 라벨이지 상태 낱말이 아니다). 사람의 정지는 지금처럼 정지의 종류로 보인다(`중단(정지)`, `중단(두 번째 정지)`).
+
+| 줄 | English | 한국어 |
+|---|---|---|
+| 2 | `Aborted (<end>)`, 예: `Aborted (Make safe)` | `중단(<끝>)`, 예: `중단(안전 상태로)` |
+| 2e | `[<stage>] <end>: <position>`, 위치 없음은 `No position` | `[<단계>] <끝>: <위치>`, `위치 없음` |
+
+**종료 코드.** `run_end` 줄이 있는 기록은 2다(`hbs_record.md` 7절, 4가 먼저다). 그래서 마지막 테스트를 끊은 "안전 상태로"의 시뮬레이션 실행이 0이나 1이 아니다.
+
+**내보내기.** 끊긴 테스트의 `reason`과 JUnit `message`가 그 끝의 철자이고, `[run]`이 그 끝을 말한다(`hbs_record.md` 내보내기 판 2 절의 FX-END 문장).
+
+**채널 끝 상태의 영어(FX-DOC1 6c).** 3행의 `<끝 상태>` 가운데 `지령됨(확인 불가)`의 영어는 ux 3절 고정 어휘의 `Commanded (unverifiable)`다. 전에는 출처 축의 낱말과 같은 `Commanded (unconfirmed)`였다. 한국어는 그대로다.
+
+**사전 점검 거부의 고정 어휘(FX-DOC1 6e): 고치지 못했다.** 사전 점검 거부 줄(`hbs: [사전 점검] <철자>: <subject>`)은 `src/load_text.rs`의 `refusal_spelling_in`이 짓고 `src/run.rs`·`src/bench/execute.rs`·`src/session.rs`가 부른다. 이 꾸러미의 범위(`output.rs`, `text.rs`) 밖이라 `시뮬레이션할 수 없음`(`cannot-simulate`), `DUT 모델 없음`(`dut-model-missing`), `허용 안 됨`(`driver-not-enabled`) 같은 고정 어휘를 그 줄에 넣지 못했다(FX-END 보고의 요청). 화면 쪽 표는 `hbs_runs::preflight_refusal_text_in`(FX-UI2e)이다.
+
+**시험.** `src/output.rs`의 `an_end_that_cut_the_last_test_is_its_reason_and_has_its_line`(일곱 끝, 위치 있음과 없음), `every_end_state_has_its_fixed_word_in_both_languages`, `tests/fx_end/`(실제 `hbs.exe`와 `hbs-sim.exe`: `fixtures/s7/ends/ecu_a.dut.toml`의 `[identify]`가 모델과 달라 `s2_flash.hbt`의 하나뿐인 테스트가 로드에서 끊긴 실행. 결과 줄, 종료 2, 기록의 `run_end`, 접기, `hbs export`의 손 기준 `fixtures/s7/ends/identity-mismatch.csv`·`.xml`). 다른 끝은 엔진 시험(`hbs_engine`의 `tests/stage_three/fx_end.rs`)이 기록, 접기, 종료 코드, JUnit·CSV를 본다.
 
 ## 8. 메시지 표
 

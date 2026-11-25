@@ -102,7 +102,8 @@ impl Drive {
         (Drive::with(engine, port), started)
     }
 
-    fn with(engine: Engine, port: Twin) -> Drive {
+    /// The drive of an engine made elsewhere (a session of other devices, FX-END) with this port.
+    pub(super) fn with(engine: Engine, port: Twin) -> Drive {
         Drive {
             engine,
             port,
@@ -130,6 +131,9 @@ impl Drive {
         let mut queue: VecDeque<Effect> = Drive::handle(&mut self.engine, started, &lines).into();
         let mut wake: Option<Nanos> = None;
         let mut end = None;
+        // The last `seq` the inputs put in handed over on each stream: a barrier is numbered
+        // with it (FX-END's stream messages of a bench).
+        let mut last_seq = std::collections::BTreeMap::new();
         for _ in 0..10_000 {
             let Some(effect) = queue.pop_front() else {
                 let inputs = (self.idle)(now, &lines);
@@ -150,8 +154,14 @@ impl Drive {
                 continue;
             };
             let injected = (self.before)(&effect, now, &lines);
-            let interrupted = !injected.is_empty();
+            // A stream message is no input that ends what the engine asked (FX-END).
+            let interrupted = injected
+                .iter()
+                .any(|input| !matches!(input, Input::Stream { .. }));
             for input in injected {
+                if let Input::Stream { stream, batch, .. } = &input {
+                    last_seq.insert(stream.0, batch.seq);
+                }
                 queue.extend(Drive::handle(&mut self.engine, input, &lines));
             }
             (self.peek)(&effect, interrupted, &mut self.engine);
@@ -193,6 +203,11 @@ impl Drive {
                 // A wait the injected inputs ended is no longer outstanding.
                 Effect::WaitUntil { .. } if interrupted => continue,
                 Effect::WaitUntil { at } => self.port.wait(at, now),
+                Effect::Subscribe { stream, .. } => self.port.subscribe(stream, now),
+                Effect::Mark { stream } => {
+                    let last = last_seq.get(&stream.0).copied().unwrap_or(0);
+                    self.port.mark(stream, last, now)
+                }
                 Effect::Safety(SafetyEffect::WakeAt { at }) => {
                     if at > now {
                         wake = Some(wake.map_or(at, |w| w.min(at)));

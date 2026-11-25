@@ -571,5 +571,6 @@ pub(crate) fn test_result(
         engine_released,
         file_setup_failed: false,
         stopped: None,
+        cut_by: None,
     }
 }

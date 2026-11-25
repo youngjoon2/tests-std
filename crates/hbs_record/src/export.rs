@@ -15,6 +15,8 @@ use std::collections::HashMap;
 /// as the reason of a test it aborted and of the `[run]` row, and a row per selected test it
 /// left unrun (`not_evaluated`, `stopped`). FX-ENG4: the same row for a test any other end left
 /// unrun, its reason the end's spelling (`safety_requested`, `control_lost`, `port_lost`, ...).
+/// FX-END: a test an end without a line of its own aborted has that end's spelling as its
+/// reason, and the `[run]` row names the end of a `run_end` line though no test was left unrun.
 pub const EXPORT_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,12 +64,17 @@ struct Outcome<'a> {
     word: &'static str,
     reason: &'a str,
 }
-/// The outcome of an entered test: its verdict, and for a test a person's stop aborted the
-/// kind of that stop as its reason (`stop`, `second_stop`; record version 2).
+/// The outcome of an entered test: its verdict, and for a test an end of the run aborted its
+/// reason: the kind of a person's stop (`stop`, `second_stop`; record version 2), or the
+/// spelling of the end without a line of its own that cut it (`safety_requested`, …; FX-END).
 fn test_outcome(test: &TestResult) -> Outcome<'static> {
     let mut outcome = verdict_outcome(test.verdict);
-    if let (Verdict::Aborted, Some(kind)) = (test.verdict, test.stopped) {
-        outcome.reason = kind.as_str();
+    if test.verdict == Verdict::Aborted {
+        match (test.cut_by, test.stopped) {
+            (Some(NotRunReason::Stopped) | None, Some(kind)) => outcome.reason = kind.as_str(),
+            (Some(end), _) => outcome.reason = end.as_str(),
+            (None, None) => {}
+        }
     }
     outcome
 }
@@ -115,16 +122,14 @@ fn run_outcome(run: &RunResult) -> Option<(bool, String)> {
     for f in &run.faults {
         reasons.push(f.as_str().into());
     }
-    // The end that left selected tests unrun (FX-ENG4), once, when the reasons do not say it
-    // yet: a person's stop, a lost control side and a lost port have their own lines.
-    for test in &run.not_run {
-        let end = test.reason.as_str();
-        let own_line = matches!(
-            test.reason,
-            NotRunReason::Stopped | NotRunReason::ControlLost | NotRunReason::PortLost
-        );
-        if !own_line && !reasons.iter().any(|said: &String| said == end) {
-            reasons.push(end.into());
+    // The end without a line of its own, once: from its `run_end` line (FX-END), else from the
+    // tests it left unrun (FX-ENG4, a record written before FX-END). A person's stop, a lost
+    // control side and a lost port have their own lines and are said above.
+    let ends = run.ends.iter().map(|end| end.reason);
+    for end in ends.chain(run.not_run.iter().map(|test| test.reason)) {
+        let said = end.as_str();
+        if !end.has_own_line() && !reasons.iter().any(|reason: &String| reason == said) {
+            reasons.push(said.into());
         }
     }
     for e in &run.end_states {

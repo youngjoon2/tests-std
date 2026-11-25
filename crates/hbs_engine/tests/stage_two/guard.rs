@@ -161,7 +161,9 @@ fn a_verified_identity_is_not_read_again() {
 /// does not hold refuses the call with both values, writes the fault `identity_mismatch`,
 /// leaves the open scopes `stopped_on_error`, and goes to the end safing: no teardown, nothing
 /// else to the board. Catches: a mismatch that runs the teardown, a mismatch without the fault,
-/// a mismatch that names neither value.
+/// a mismatch that names neither value. FX-END: the mismatch is the run's end, said by its
+/// `run_end` line at the refused call before the scopes are left (a mismatch that cut the last
+/// test was in no line of the record that the fold reads as the cut).
 #[test]
 fn a_mismatched_identity_stops_the_run() {
     let run = flash()
@@ -176,6 +178,7 @@ fn a_mismatched_identity_stops_the_run() {
         "read probe.read32(addr=0x1FFF0000,mask=4294967295) identity @0 read32=57005 done",
         "action probe.load(image='../build/ecu_a/app.elf',verify=true) file/test:1 refused:identity_mismatch",
         "fault identity_mismatch",
+        "run_end identity_mismatch file/test:1 @0",
         "leave test file/test:1 stopped_on_error @0",
         "safe main done",
     ];
