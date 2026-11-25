@@ -15,3 +15,4 @@ path docs/interfaces/hbs_plan.md
 path docs/interfaces/hbs_driver_std.md
 path docs/interfaces/hbs_cli.md
 crate hbs_cli
+path fixtures/s4/transport/templates.digests
