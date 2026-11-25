@@ -1,5 +1,5 @@
 # FX-D26: the declarations of protection and watchdog, contract change, safety (FR judgment 99, D-26)
-base PENDING
+base 37b8dfd9cc49a659db74bffc2e745ecfb76db6c2
 path crates/hbs_catalog/**
 path crates/hbs_engine/**
 path crates/hbs_files/**
