@@ -1,5 +1,5 @@
 # FX-UI1b: rest of the authoring screens (FR judgment 96, 99)
-base f49d9bc7be54d100ae7d47883504d9d425cdae3b
+base 7a4738e1a3bd63c57f2a0fc8bcd93e5cef351674
 path crates/hbs_ui/**
 path crates/hbs_shell/**
 path crates/hbs_workspace/**
