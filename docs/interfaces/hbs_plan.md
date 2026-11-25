@@ -46,6 +46,12 @@ pub struct PlanInput<'a> { pub files: &'a [SourceFile<'a>], pub pack_groups: &'a
     pub registry: &'a Registry, pub dut: Option<DutInput<'a>>, pub listed: &'a [Listed<'a>] }   // Clone, Copy, Debug
 pub fn build(input: &PlanInput<'_>) -> Plan;                                     // 실제(R)
 pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan;                              // 실제(R)
+// 판단 D-22(꾸러미 FX-GEN이 더함): 사슬의 먼 층의 절차 파일. build/build_run은 기본값(없음)이다
+pub struct ProcedureLayers<'a> { pub run: &'a [usize], pub listed: &'a [&'a [usize]] }  // Clone, Copy, Debug, Default
+pub fn build_with(input: &PlanInput<'_>, layers: ProcedureLayers<'_>) -> Plan;
+pub fn build_run_with(inputs: &[PlanInput<'_>], layers: &[ProcedureLayers<'_>]) -> Plan;
+// GEN-R-19(꾸러미 FX-GEN이 더함): 기록 줄 상한을 넘을 테스트에 경고. 상한은 호출자가 준다
+pub fn warn_record_lines(plan: &mut Plan, limit: u64);
 
 // 계획 (plan.rs)
 pub struct SourceMap { pub file: u32, pub line: LineId, pub range: ByteRange }   // + Copy
@@ -275,7 +281,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 
 ### 4.1 역할
 
-- `uses TYPE ROLE [needs G..]` 줄마다 역할 하나를 묶는다. DUT 프로필에 그 역할이 없으면 `role-undeclared`, 프로필이 준 타입 이름이 `uses`의 타입 이름과 다르면 `role-type-mismatch`, 레지스트리가 그 이름을 모르면 `unresolved`, 그 이름의 major가 둘 이상이면 `type-ambiguous`(OD-25), `needs`의 그룹은 그룹마다 `group-missing`이다(1단계의 결합은 그룹을 묶지 않는다). 같은 역할의 둘째 `uses` 줄은 `role-duplicate`이다.
+- `uses TYPE ROLE [needs G..]` 줄마다 역할 하나를 묶는다. DUT 프로필에 그 역할이 없으면 `role-undeclared`다. 다만 그 역할을 이 실행이 건너뛰는 테스트(`duts`, `needs`)만 쓰면 오류가 아니다(판단 D-20): 그 테스트는 건너뜀과 이유로 보이고 역할은 묶지 않는다. 실행이 묶는 줄(파일 `setup`·`teardown`, 적용되는 테스트, 그 줄이 부르는 그룹)이 그 역할을 부르거나 어느 테스트도 그 역할을 쓰지 않으면(설계 6.9절의 말뭉치) 지금처럼 오류다. 여러 파일의 실행에서도 그 판단은 파일마다다. 그리고 프로필이 준 타입 이름이 `uses`의 타입 이름과 다르면 `role-type-mismatch`, 레지스트리가 그 이름을 모르면 `unresolved`, 그 이름의 major가 둘 이상이면 `type-ambiguous`(OD-25), `needs`의 그룹은 그룹마다 `group-missing`이다(1단계의 결합은 그룹을 묶지 않는다). 같은 역할의 둘째 `uses` 줄은 `role-duplicate`이다.
 - 묶이지 않은 역할에는 `PlanRole`이 없다. 그 역할을 부르는 줄은 노드가 되지 않고 따로 진단을 받지 않는다: `uses` 줄의 진단 하나가 그 줄들을 대신한다.
 - `PlanSafe`: 타입의 `safe.verb`가 `verb`, 그 동작의 효과 등급이 `effect`다. `safe.confirm`(왼쪽이 맨 이름인 조건)은 4.4절과 같은 방법으로 이 역할의 `Observation`이 된다. S2-N9a부터 역할의 안전 상태는 `DeviceType::safe_for`, 그 효과는 `DeviceType::effect_of`(그 역할에서의 등급)로 묶는다(4.10절의 8). 1단계의 타입은 고정된 안전 상태라서 1단계 입력의 답은 그대로다.
 
@@ -344,7 +350,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 4. **값.** 3.3절. `$dut.<path>`가 실행의 프로필이나 목록의 프로필에 없으면 `dut-value-missing`(데이터: `Profile { profile }`). `$name`이 없으면 `ref-unknown`, 타입이 자리에 맞지 않으면 `ref-type`. `let`은 한 범위에서 한 번(`let-duplicate`). 허용 오차 `v +- t`는 `PlanTestExpr::Near`이고 `hbs_schema::Tolerance`로 본다.
 5. **창(설계 6.5절).** 동작, `start`, `call` 아래와 블록 자리의 `within`마다 `PlanWindow` 하나와 그 `anchor`. 한 줄 아래의 창들은 줄 순서. 지연, 길이, `full`은 쓴 그대로. 판정 구간은 엔진이 계산한다.
 6. **레벨과 사건(설계 6.6절).** `ObservedReading::class`는 타입이 선언한 등급이다. 4.12절의 종류(`needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event`, `always-on-event`, `needs-hold`, `order-on-word`)가 1.2절의 등급 규칙이다. `always-on-event`(S2-N9c)는 창 안의 `always`와 테스트 머리의 `watch always`가 사건을 읽을 때다(범위: 원천 토큰, 4.4절). 그 `watch` 줄은 관측자가 없다.
-7. **`duts`와 `needs`(설계 6.7절).** 테스트에 `duts` 줄이 있고 실행의 프로필이 거기 없으면 `skip: NotApplicable`, `needs`의 기능이 실행의 프로필에 없으면 `FeatureMissing`이다. 건너뛴 테스트는 노드가 없고 실행의 프로필에 대한 결합 진단도 없다. `$dut` 검사와 `call dut.<그룹>` 검사는 목록의 모든 프로필에 대해 돈다(OD-28 (a)). `$dut` 검사는 값이 있는지만이 아니다(FR-FNA-13, CHK-6): 목록의 프로필이 그 자리의 타입과 다른 값을 지니면 그 값의 진단(`dimension-mismatch`, `value-type`), 그 값이 선언된 범위 밖이면 `range-exceeded`, 한계에 묶인 인자의 값이 그 프로필의 그 역할 묶음의 최대를 넘으면 `limit-exceeded`(주석과 함께), 0보다 작으면 `limit-negative`다. 모두 데이터 `Profile { profile, limit }`이고(4.12절) 줄의 노드는 실행의 프로필이 묶는다. 목록의 프로필에 그 한계 종류의 묶음이 없으면 여기서는 말하지 않는다. 파일 `setup`·`teardown`은 실행의 프로필과 그 파일의 어느 테스트든 나열한 모든 프로필에 대해 본다. `listed`의 `NotLoaded`는 그 이름을 쓴 `duts` 줄의 이름 토큰에 `dut-profile-unreadable`이고, 호출자가 아무것도 주지 않은 이름은 `dut-profile-unknown`이다(OD-69 (a)).
+7. **`duts`와 `needs`(설계 6.7절).** 테스트에 `duts` 줄이 있고 실행의 프로필이 거기 없으면 `skip: NotApplicable`, `needs`의 기능이 실행의 프로필에 없으면 `FeatureMissing`이다. 건너뛴 테스트는 노드가 없고 실행의 프로필에 대한 결합 진단도 없다. `$dut` 검사와 `call dut.<그룹>` 검사는 목록의 모든 프로필에 대해 돈다(OD-28 (a)). `$dut` 검사는 값이 있는지만이 아니다(FR-FNA-13, CHK-6): 목록의 프로필이 그 자리의 타입과 다른 값을 지니면 그 값의 진단(`dimension-mismatch`, `value-type`), 그 값이 선언된 범위 밖이면 `range-exceeded`, 한계에 묶인 인자의 값이 그 프로필의 그 역할 묶음의 최대를 넘으면 `limit-exceeded`(주석과 함께), 0보다 작으면 `limit-negative`다. 모두 데이터 `Profile { profile, limit }`이고(4.12절) 줄의 노드는 실행의 프로필이 묶는다. 목록의 프로필에 그 한계 종류의 묶음이 없으면 여기서는 말하지 않는다. 파일 `setup`·`teardown`은 실행의 프로필과 그 파일의 어느 테스트든 나열한 모든 프로필에 대해 본다. 역할도 목록의 프로필마다 본다(판단 D-23): 테스트(그리고 파일 `setup`·`teardown`)가 쓰는 역할(동작과 `start`의 역할, 읽기의 역할, `call`의 낱말 인자)마다, 그 테스트가 적용되는(`needs`의 기능을 모두 선언한) 목록 프로필에 그 역할이 없으면 `role-undeclared`, 타입이 다르면 `role-type-mismatch`, `uses … needs`의 그룹이 그 역할의 `needs`에 없으면 `group-missing`이다. 자리는 `uses` 줄의 토큰이고 데이터는 `Profile { profile, limit: None }`, 글은 그 프로필의 이름을 든다. 프로필과 토큰마다 한 번이다. `listed`의 `NotLoaded`는 그 이름을 쓴 `duts` 줄의 이름 토큰에 `dut-profile-unreadable`이고, 호출자가 아무것도 주지 않은 이름은 `dut-profile-unknown`이다(OD-69 (a)). 판단 D-21: 둘 다 경고이고 글은 프로필의 이름과 원인(없음, 읽지 못함과 적재기의 이유)을 든다. 그 테스트와 같은 파일의 다른 테스트는 실행의 프로필로 그대로 돈다.
 8. **역할의 안전 상태.** `DeviceType::safe_for`로 역할의 위치를 묶는다: `Reach`(위치가 있으면 `position`도), `Nothing`, `NoneDeclared`. 타입에 없는 위치는 `safe-word-unknown`, 기본값이 없는데 위치를 쓰지 않으면 `safe-word-missing`이다(범위: `uses` 줄의 역할 토큰).
 9. **진단.** 4.9절. 돌 수 있다는 것은 펼친 노드가 온 어느 파일에도 오류와 풀리지 않음이 없고 프로필이 있다는 것이다. 힌트와 경고는 계획을 멈추지 않는다.
 10. **프로필 없는 결합(OD-70 (a)).** `dut`가 없으면 역할은 `uses` 줄이 쓴 타입에 묶고, 프로필이 있어야 하는 검사는 하지 않는다. 계획의 `profile()`이 없음이 그것을 값으로 말하고, `into_runnable`은 그 계획을 돌려준다.
@@ -360,7 +366,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 17. **값의 꼴.** `0x`·`0b` 수는 `int`과 `address`에, 소수점 없는 수는 `address`에도 받는다. `'…'`는 `text`에도 받는다. `unit` 타입에는 단위 표의 기호인 낱말이고(없으면 `unit-unknown`, 범위: 그 값), 파생 읽기(`console.number`)의 값은 그 `unit` 인자의 차원의 양이다. 허용 오차는 `==`, `!=`의 값으로만 받는다(다른 자리는 `value-type`, 범위: 그 값). 허용 오차의 차원은 중심과 같거나 비율이어야 하고(`dimension-mismatch`, 범위: 허용 오차), 두 값이 알려지면 `hbs_schema::Tolerance::bounds`의 오류를 허용 오차에 낸다.
 18. **역할의 안전 상태와 프로필.** 프로필이 없으면 `safe_for(None)`이다. 위치를 프로필이 골라야 하고 기본값이 없는 타입(`relay`)의 역할은 그 줄들을 타입에 묶고, 계획에 그 타입과 `RoleSafe::NotKnown`(위치 없음)의 `PlanRole`로 남는다: 빠지지 않고 "모름"으로 보인다(꾸러미 S2-C 결정 35절의 3, 계약 변경, S2-N9b). 계획 글은 ` safe unknown`이다(5절). 그 계획은 프로필이 없어 돌지 않는다.
 19. **들여오기.** 입력이 답을 주지 않은 `import` 줄(그 파일의 `SourceFile::imports`에 줄 id가 없다)은 `import-missing`이다. 한 파일이 같은 이름의 그룹을 둘 정의하면 둘째 `group` 줄의 이름에 `group-duplicate`이다. 같은 이름이 둘 보이는 그룹의 `call` 줄은 노드도 진단도 없다: 그 줄의 진단이 그것을 대신한다. 시험 파일과 그 `import`가 닿는 모든 파일의 `import` 줄을 본다.
-20. **이름의 풀이.** `call` 줄의 이름 하나는 그 줄이 든 파일의 이름 공간이다. `dut.<이름>`은 실행의 프로필의 절차 파일의 그룹이고, 프로필이 없으면 노드도 진단도 없다(판단 D-7, FR-FNA-14). 목록의 다른 프로필은 자기 절차 파일에 그 그룹이 있는지만 본다(없으면 그 프로필과 함께 `unresolved`). 실행의 프로필의 절차 줄은 그 프로필의 값으로만 검사한다: 목록의 다른 프로필의 값으로 남의 절차 줄을 검사하지 않는다. 그 프로필의 절차는 그 프로필로 도는 실행이 검사한다. 점이 든 다른 이름은 레지스트리의 그룹 명령이고, 멤버 명령이나 `pack_groups`가 그 명령 파일을 주지 않은 그룹 명령은 `unresolved`다. 벤더 동작은 19절의 색인에 선언된 경우 결합하고, 선언이 없거나 충돌하면 `unresolved`(범위: `VENDOR.VERB`)다. 그룹의 정의(매개변수)는 `hbs_catalog::group_command`의 것이고, 그것이 거절한 `param` 줄은 그룹 파일의 `unit-unknown`이나 `value-type`이며 그 `call` 줄은 `call-has-errors`다.
+20. **이름의 풀이.** `call` 줄의 이름 하나는 그 줄이 든 파일의 이름 공간이다. `dut.<이름>`은 실행의 프로필의 절차 파일의 그룹이고, 프로필이 없으면 노드도 진단도 없다(판단 D-7, FR-FNA-14). 판단 D-22: 절차 파일의 이름 공간은 테스트 파일처럼 자기 그룹과 그 `import`가 들여온 그룹이고, 프로필의 절차 파일이 여럿이면(`DutInput::procedures` 다음에 `ProcedureLayers`의 먼 층의 것, 가까운 층부터) 그 이름을 가진 첫 층의 그룹이다: 가까운 층의 같은 이름 그룹이 이기고 먼 층의 다른 그룹은 남는다. 한 층 안에 그 이름이 둘이면 그 층의 `group-duplicate`가 대신한다. 목록의 다른 프로필은 같은 규칙으로 자기 절차 파일들에 그 그룹이 있는지만 본다(판단 D-19, 없으면 그 프로필과 함께 `unresolved`). 그 글은 그룹이 없는 프로필의 이름과 "그 절차 파일에 이 그룹이 없음"(절차 파일이 없으면 그 사실)을 말한다. 실행의 프로필에 없을 때도 같은 글이다(GEN-V-07). 실행의 프로필의 절차 줄은 그 프로필의 값으로만 검사한다: 목록의 다른 프로필의 값으로 남의 절차 줄을 검사하지 않는다. 그 프로필의 절차는 그 프로필로 도는 실행이 검사한다. 점이 든 다른 이름은 레지스트리의 그룹 명령이고, 멤버 명령이나 `pack_groups`가 그 명령 파일을 주지 않은 그룹 명령은 `unresolved`다. 벤더 동작은 19절의 색인에 선언된 경우 결합하고, 선언이 없거나 충돌하면 `unresolved`(범위: `VENDOR.VERB`)다. 그룹의 정의(매개변수)는 `hbs_catalog::group_command`의 것이고, 그것이 거절한 `param` 줄은 그룹 파일의 `unit-unknown`이나 `value-type`이며 그 `call` 줄은 `call-has-errors`다.
 21. **역할 인자.** 역할 매개변수의 인자는 부르는 쪽의 역할 이름(낱말)이고, 그 역할의 타입 이름이 매개변수의 타입이어야 한다(아니면 `value-type`, 범위: 그 값). 그룹이 역할 매개변수가 아닌 역할을 쓰면 `role-unknown`이다(설계 6.8절).
 22. **프로필 없는 `$dut.`.** 실행의 프로필이 없으면 `$dut.` 값은 알려지지 않아 그 줄은 노드가 없고 진단도 없다: 계획의 `profile()`이 없음이 그것을 말한다.
 23. **한 실행의 파일들.** `role-conflict`는 두 파일의 `PlanRole`이 타입 id나 위치에서 다를 때이고, 앞 파일의 것이 실행의 역할이다. 그 진단의 데이터는 그 역할을 처음 묶은 시험 파일이다(`File { input: <그 파일의 다이제스트> }`, 꾸러미 S2-C 결정 39절의 2, `fix.md`의 C2): 바로 앞 입력이 아니라 실행의 역할이 온 파일이다. 두 입력이 한 파일을 함께 가지면 그 파일의 같은 진단은 한 번이다.
@@ -402,7 +408,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `dimension-mismatch` | error | 다른 차원의 양 | 값 |
 | `value-type` | error | 선언한 값 타입에 맞지 않는 값 | 값 |
 | `limit-exceeded` | error | 한계에 묶인 값이 묶음의 최대를 넘는다 | 값 |
-| `limit-negative` | error | 한계에 묶인 값이 0보다 작다 | 값 |
+| `limit-negative` | error | 한계에 묶인 값이 0보다 작다. 그 묶음의 `min`이 0보다 작게 쓰였으면 받는다(판단 D-25) | 값 |
 | `limit-unbound` | error | 인자나 `requires_fresh` 필드의 한계 종류에 역할의 묶음이 없다 | `ROLE.VERB` |
 | `field-unknown` | error | 읽기에 없는 필드, 필드가 여럿인 읽기를 필드 없이 | 필드 이름, 또는 읽기 이름 |
 | `operand-not-allowed` | error | `.hbt` 조건의 왼쪽이 맨 이름. 계약 25: 시뮬레이션 모델의 `when` 조건이 사건을 읽는다(부록 B D-3.6, 꾸러미 S2-C 결정 23절 8. 그 검사의 사례는 행 h2다. 세계는 `UnknownName`을 그대로 둔다) | 그 이름 |
@@ -428,8 +434,8 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `range-exceeded` | error | 선언된 범위 밖의 값(글자, `$dut`, `for each`의 값) | 값 |
 | `path-needs-raw` | error | 경로 자리의 `"…"` 글(설계 6.9절. 계약 24의 `debugger@1`이 `load`의 `image`를 이미지 타입으로 선언하므로 결합의 종류다) | 값 |
 | `dut-value-missing` | error | 실행이나 목록의 프로필에 없는 `$dut.<path>`. 데이터 `Profile { profile }` | `$dut` 토큰 |
-| `dut-profile-unknown` | error | 호출자가 프로필을 주지 않은 `duts`의 이름 | 그 이름 |
-| `dut-profile-unreadable` | error | 적재기가 읽지 못한 목록의 프로필(`Listed::NotLoaded`, 메시지에 이유) | 그 이름 |
+| `dut-profile-unknown` | warning | 호출자가 프로필을 주지 않은 `duts`의 이름: 그 이름의 프로필이 없다(판단 D-21, 메시지에 프로필 이름과 없음) | 그 이름 |
+| `dut-profile-unreadable` | warning | 적재기가 읽지 못한 목록의 프로필(`Listed::NotLoaded`, 판단 D-21, 메시지에 프로필 이름과 적재기의 이유) | 그 이름 |
 | `feature-missing` | error | `needs`의 기능을 그 테스트의 어느 프로필도 선언하지 않았다(OD-29 (b)) | 그 기능 |
 | `import-missing` | error | 들여올 파일이 없거나 글이 아니다 | 경로 토큰 |
 | `import-case` | error | 경로의 대소문자가 디스크의 이름과 다르다 | 경로 토큰 |
@@ -461,6 +467,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `tolerance-below-zero` | error | 0보다 작은 허용 오차 | 허용 오차 |
 | `test-name-ambiguous` | error | 테스트 제목이 파일의 다른 테스트의 `id`다, 또는 그 거꾸로(판단 D-16, 4.10절의 14) | 뒤의 제목이나 `id` 이름 |
 | `window-reversed` | error | `within D .. T`의 D가 T보다 늦다(나열한 값의 어느 짝이든, FR-FNA-18). 판정 구간 `[d + D, d + T]`가 시작보다 먼저 끝난다 | `within` 줄의 노드 범위 |
+| `record-lines-exceeded` | warning | GEN-R-19: 파일 `setup`·`teardown`과 테스트의 줄이 쓰는 기록 줄이 `warn_record_lines`의 상한(호출자가 주는 `hbs_record::MAX_RECORD_LINES`)보다 많다. 아래쪽 어림이다: 동작, 대기, 판정하는 줄, `let`, 자원 줄, 창의 판정 줄마다 한 줄, 계획이 아는 `repeat`의 횟수와 `for each`의 값 수를 곱한다. 횟수를 실행이 채우는 반복은 한 회차도 세지 않는다. 건너뛴 테스트는 세지 않는다. 계획을 거절하지 않는다 | 테스트 제목 줄의 노드 범위 |
 
 **두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
 

@@ -683,6 +683,8 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 `extends = "<프로필 이름>"`은 같은 폴더의 `<이름>.dut.toml`을 가리킨다(설계 14의 파일 이름 규칙). 사슬을 읽고, 길이를 제한하고, 순환과 없는 파일을 알리는 것은 `hbs_files::read_profile_chain`이다. `resolve_profile(leaf_first)`는 복호한 층들을 받는다. 잎(사용자가 준 파일)이 먼저이고, 그다음은 앞의 것이 물려받는 프로필이다.
 
 - 뿌리의 스칼라 키(`sim`, `procedures`, `pause_limit`, `idle_limit`)는 그 키를 쓴 가장 가까운 층의 값이다. 뿌리의 배열(`features`, `safe_order`, `allow_unguarded`)은 통째로 바뀌고 이어 붙이지 않는다.
+- `procedures`(판단 D-22, 꾸러미 FX-GEN): 풀린 프로필의 `procedures`는 가장 가까운 층의 값이지만, 사슬의 절차는 그룹 이름 단위로 합친다. `procedures`를 쓴 층마다 그 파일이 절차를 주고, 가까운 층의 같은 이름 그룹이 이기며 먼 층의 다른 그룹은 남는다. 각 층의 값은 `DutLayer::procedures()`이고(적재기는 `hbs_files::ProfileLayerFindings::procedures`로 받는다), 합치는 것은 계획이다(`hbs_plan.md` 4.10의 20). 절차 파일은 테스트 파일처럼 `import`를 쓴다.
+- `features`(판단 D-27, 꾸러미 FX-GEN): 통째로 바뀌는 것은 그대로다. 층이 쓴 `features`가 그 층이 바꾸는 층(그 키를 쓴 다음 먼 층)의 기능을 빠뜨리면, 빠진 기능과 그것을 쓴 층의 이름을 든 힌트 `features-dropped`(심각도 hint, 층 binding) 하나가 선다. 자리는 잎이 그 `features`를 썼으면 그 값, 조상이 썼으면 잎의 `extends` 값이다. 프로필은 그대로 풀린다.
 - `rail`, `limit`, `role`에서 바꾸는 단위는 이름 붙은 항목이다. `[rail.vbat]`를 쓴 층은 물려받은 레일 `vbat` 전체를 바꾸고(네 키가 다시 필수다) 다른 레일은 물려받는다. `[role.<r>]`를 쓴 층은 그 역할을 `limits`, `target`과 함께 바꾼다.
 - `image`, `var`, `identify`는 쓰면 통째로 바뀐다("적은 표는 통째로 바뀐다(합치지 않는다)", 설계 14).
 - `name`과 `extends`는 잎의 것이다.
@@ -822,7 +824,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 - `run`: `{ program = "<경로>" }` 또는 `{ interpreter = "<이름>", args = ["..", ..] }`. 다른 꼴은 `value-type`이나 `key-unknown`. 설계 4의 `bin\\adapter.exe`처럼 `\`가 든 경로는 `path-form`이다(구분자는 `/`, OD-17).
 - 경로 규칙: 매니페스트의 모든 경로는 팩 폴더에서의 상대 경로이고 `/`로 나눈다. `..` 조각, 드라이브, `:`, 앞의 `/`, `\`, 빈 조각이 있으면 `path-form`이다. 그리고 `files`에 나열되어야 한다(`file-not-listed`, 설계 4: "나열되지 않은 파일은 호스트가 읽지 않는다").
-- id 규칙(OD-17, 부록 B OD-D-13 (a)): 팩이 선언하는 모든 id(드라이버, 명령, 그룹 명령)는 팩 id의 첫 점 조각으로 시작한다. 아니면 `id-namespace`. 팩 `std`만 예외이고 맨 이름을 선언한다. 드라이버의 `id`는 `std`에서도 점으로 한정한 이름이다(위 `[[driver]]`).
+- id 규칙(OD-17, 부록 B OD-D-13 (a)): 팩이 선언하는 모든 id(드라이버, 명령, 그룹 명령)는 팩 id의 첫 점 조각으로 시작한다. 아니면 `id-namespace`. 팩 `std`만 예외이고 맨 이름을 선언한다. GEN-R-15(꾸러미 FX-GEN): 예외는 id가 정확히 `std`인 팩이다. `std.extra`는 이름공간 `std`의 팩이라 `std.`로 시작하는 id만 선언한다. 타입 id는 타입 파일에 있어서 `Registry::build`가 같은 규칙으로 본다(`hbs_catalog.md` 23.4절의 6). 드라이버의 `id`는 `std`에서도 점으로 한정한 이름이다(위 `[[driver]]`).
 - 코드 명령은 복호하고 나열한다. 계약 39 전에는 아무것도 그것을 돌리지 않는다.
 - 이 크레이트는 매니페스트가 가리키는 파일을 읽지 않는다. 타입 파일을 복호하는 것은 `Registry::build`(계약 26), 팩 다이제스트는 `hbs_files::pack_digest`다.
 
@@ -850,6 +852,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `path-form` | error | syntax | 그 경로의 값 | 24절 |
 | `file-not-listed` | error | binding | 그 경로의 값, 또는 `files`의 값(`pack.toml`이 없을 때) | 24절 |
 | `id-namespace` | error | binding | 그 id의 값 | 24절 |
+| `features-dropped` | hint | binding | 잎의 `features` 값, 조상이 썼으면 잎의 `extends` 값 | 17절(판단 D-27) |
 | `version-invalid` | error | syntax | 그 값 | 23, 24절 |
 | `key-conflict` | error | structure | 뒤에 쓴 키 | 24절 |
 | `unit-in-manifest` | error | structure | `unit` 키 | 24절 |
