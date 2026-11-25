@@ -159,7 +159,13 @@ fn walking_reaches_only_a_recorded_tail_and_a_replacement_discards_pending_motio
                 (point.number, point.position, point.time),
                 (13, RecordedPosition::End, None)
             );
-            assert!(v.position_label.as_deref().unwrap().contains("기록 끝"));
+            assert!(
+                v.frame
+                    .position_words
+                    .as_deref()
+                    .unwrap()
+                    .contains("기록 끝")
+            );
             assert!(!v.moving);
         })
     });

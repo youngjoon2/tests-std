@@ -9,9 +9,14 @@ mod summary;
 pub mod time_text;
 pub use export::{ExportFailure, ExportFormat, ExportStep, ExportVersion};
 pub use removal::{SelectedRemoval, SelectedRemovals};
-pub use summary::{VerdictCount, verdict_counts_in, verdict_text_in};
+pub use summary::{VerdictCount, verdict_counts_in};
 mod result;
 pub use result::*;
+mod words;
+pub use words::{
+    aborted_by_stop_in, let_source_text_in, not_run_text_in, not_run_verdict_in,
+    preflight_refusal_text_in, stop_text_in, verdict_text_in,
+};
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 

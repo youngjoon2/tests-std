@@ -31,6 +31,30 @@ pub const FIRST_STOP_INPUT: &[u8] = include_bytes!("../../../../fixtures/s7/stop
 pub const FIRST_STOP_INPUT_NAME: &str =
     "51c3ecdd2fe2ca552b6ebd23b6eb034f82830b66e175d4368aefea8517b858d0";
 
+/// A hand record of version 2 for the screens' words of every end and every `let` source
+/// (FX-UI2e). It is no run an engine writes: one run has one end. It puts the ends side by side
+/// so that both screens show each one's words at once, and the fold takes it. Test 1 (`Power
+/// on`, line 10 of `tests/two.hbt`) holds the `let` of a reading (`v = main.voltage`, line 11),
+/// of a code command's output (`s`, `demo.spin_sample@1` output `speed`, line 12), of a copied
+/// name with its origin (`w = $s`, line 13) and of one without (`l = $level`, a loop variable,
+/// line 14); a passing line (15), a person's stop (16) and the line it cut,
+/// `not_evaluated(stopped)` (17). Then a lost control side, a lost port and one `not_run` line
+/// for each reason of `hbs_cli.md` 7.6 in its table's order: `Test 2` (`stopped`) to `Test 11`
+/// (`run_error`), lines 20 to 29. The run is `00000004`.
+pub const ENDS_RECORD: &str = include_str!("ends.run.jsonl");
+/// A hand record of version 2 of FX-ENG4's port-lost run, whose export is that package's hand
+/// references `fixtures/s7/ends/port-lost.csv` and `port-lost.xml`: `fixtures/s7/stop/two.hbt`
+/// on `board_a`, the port lost while `main.on` (line 6) was outstanding, the first test an error,
+/// `Output is off between tests` (line 14) unrun for the lost port, the end state unknown. The
+/// test file is [`FIRST_STOP_INPUT`] at an absolute path, so the export names it by its digest.
+/// The run is `00000001`.
+pub const PORT_LOST_RECORD: &str = include_str!("port-lost.run.jsonl");
+/// A hand record of version 2 of a simulation run preflight refused (FX-DOC1 6e): the profile
+/// `board_a` names no simulation model (`dut-model-missing`, the header has no `sim_model`), the
+/// role `main` cannot be simulated (`cannot-simulate`) and the image `app` is missing
+/// (`image-missing`, a kind ux 3 has no word for). The run is `00000005`.
+pub const PREFLIGHT_REFUSED_RECORD: &str = include_str!("preflight-refused.run.jsonl");
+
 /// The record in `folder` read as `Runs::open_record` reads it, on this thread.
 pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
     crate::load::record(folder)

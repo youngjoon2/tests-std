@@ -35,10 +35,51 @@ fn a_verdict_reason_is_in_the_screen_language_and_english_keeps_its_space() {
             "건너뜀(필요한 기능 없음)",
             "Skipped (Required feature missing)",
         ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::Stopped),
+            "미평가(정지)",
+            "Not evaluated (Stop)",
+        ),
         (Verdict::Pass, "통과", "Passed"),
     ] {
         assert_eq!(verdict(Korean, given).0, korean);
         assert_eq!(verdict(English, given).0, english);
+    }
+}
+
+/// FX-UI2e (FX-RES request 2): the row's words of every verdict are the one table's,
+/// `hbs_runs::verdict_text_in`, which the run panel's counts use too. Catches a copy of the table
+/// in this view that lacks a reason the other has (before FX-UI2e `stopped` read
+/// `미평가(이 버전이 모르는 값 stopped)` here and `미평가(정지)` nowhere).
+#[test]
+fn the_rows_verdict_words_are_the_one_tables() {
+    use hbs_schema::language::Language;
+    use hbs_schema::{InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S};
+    for given in [
+        Verdict::Pass,
+        Verdict::Fail,
+        Verdict::Error,
+        Verdict::Aborted,
+        Verdict::NoVerdict,
+        Verdict::Inconclusive(I::PausedInWindow),
+        Verdict::Inconclusive(I::NoSample),
+        Verdict::Inconclusive(I::EdgeStraddle),
+        Verdict::Inconclusive(I::ObservationGap),
+        Verdict::Inconclusive(I::TooFewSamples),
+        Verdict::Inconclusive(I::WeakOrigin),
+        Verdict::NotEvaluated(N::EarlierFailure),
+        Verdict::NotEvaluated(N::EarlierError),
+        Verdict::NotEvaluated(N::Stopped),
+        Verdict::Skipped(S::NotApplicable),
+        Verdict::Skipped(S::FeatureMissing),
+    ] {
+        for (ui, model) in [(Korean, Language::Korean), (English, Language::English)] {
+            assert_eq!(
+                verdict(ui, given).0,
+                hbs_runs::verdict_text_in(model, given),
+                "{given:?}"
+            );
+        }
     }
 }
 

@@ -147,7 +147,7 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
 
 - **두 화면이 함께 쓰는 낱말.** 결과 보기와 실행 패널(계약 58)이 정지한 실행의 결과를 같은 글로 보이도록 이 크레이트가 짝을 둔다. `hbs run`의 결과 줄과 같은 낱말이다(`hbs_cli.md` 7.5). 화면 라벨이고 새 상태 낱말이 아니다.
   - `stop_text_in(Language, StopKind)`: `정지` / `Stop`, `두 번째 정지` / `Second stop`.
-  - `not_run_text_in(Language, NotRunReason) -> String`: `stopped`는 `정지` / `Stop`이다. 이 판이 모르는 이유 철자(기록의 이유 표가 넓어질 수 있다, FX-STOP 요청 2)는 `이 버전이 모르는 값 <철자>`다.
+  - `not_run_text_in(Language, NotRunReason) -> String`: `stopped`는 `정지` / `Stop`이다. 이 판이 모르는 이유 철자(기록의 이유 표가 넓어질 수 있다, FX-STOP 요청 2)는 `이 버전이 모르는 값 <철자>`다. FX-ENG4가 더한 이유의 낱말은 FX-UI2e가 더했다(아래 「FX-UI2e」 절).
   - `aborted_by_stop_in(Language, StopKind)`: `중단(정지)`, `중단(두 번째 정지)`. 영어는 ux 3절 판정 축의 빈칸이 있는 `Aborted (Stop)`다.
   - `not_run_verdict_in(Language, NotRunReason)`: `미평가(정지)` / `Not evaluated (Stop)`.
 - **기록 줄이 아닌 줄의 이유.** `StoreError::Line`의 이유는 `<n>행 · 기록 줄이 아님(<코덱의 철자>)` / `Line <n> · Not a record line (<spelling>)`이다. 철자는 `hbs_wire::WireError`의 `Debug`(`NotObject`, `Missing { field: "step" }`)다. 그 `Display`는 영어뿐이라 한국어 글에 넣지 않는다(한 언어 장치의 셋째 규칙, FX-UI1b 요청 3).
@@ -157,6 +157,34 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
   - `read_record(folder)`는 그 폴더의 기록을 `open_record`처럼 이 스레드에서 읽는다.
   - `stopped(folder, results)`는 사람이 정지했고 그 기록으로 끝난 실행의 스냅샷이다(`EndCause::Stopped`, 종료 코드는 접은 결과의 것).
 - 시험: `tests/results/input_reads.rs`(`load`의 단위 시험)의 `a_line_that_is_no_record_line_is_said_in_both_languages`. 손 기록은 `hbs_view_results`와 `hbs_view_run`의 FX-UI2d 시험이 연다.
+
+#### FX-UI2e · 화면 낱말의 표 하나와 기록의 `let` (판정 96; FX-RES 요청 2, FX-ENG4 요청 3, FX-UI2d 요청 1·2, FX-DOC1 6e)
+
+- **낱말 표 하나(FX-RES 요청 2).** 기록의 사실을 말하는 화면 낱말은 이 크레이트의 `words` 모듈 하나에 있다. 결과 보기와 실행 패널(계약 58)이 같은 함수를 부르고 사본을 두지 않는다(결과 보기의 `words.rs`에 있던 판정·이유 표는 지웠다). 낱말은 `hbs run`의 결과 줄(`hbs_cli.md` 7.2, 7.5, 7.6)과 ux 3절의 것이다. 명령줄(`hbs_cli`)은 자기 표를 그대로 둔다. 이 판이 낱말을 모르는 값은 `이 버전이 모르는 값 <철자>`다(지우지 않는다). 공개 경로는 그대로다(`hbs_runs::verdict_text_in` 등).
+
+  ```rust
+  pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String;
+  pub fn stop_text_in(lang: Language, kind: StopKind) -> &'static str;
+  pub fn not_run_text_in(lang: Language, reason: NotRunReason) -> String;
+  pub fn aborted_by_stop_in(lang: Language, kind: StopKind) -> String;
+  pub fn not_run_verdict_in(lang: Language, reason: NotRunReason) -> String;
+  pub fn let_source_text_in(lang: Language, source: &LetSource) -> String;     // 새것
+  pub fn preflight_refusal_text_in(lang: Language, kind: &str) -> String;      // 새것
+  pub struct RecordedLet { pub number: u64, pub source: Source, pub event: hbs_record::LetEvent }
+  impl RunResults { pub fn lets(&self) -> &[RecordedLet]; pub fn let_line(&self, number: u64) -> Option<&RecordedLet>; }
+  ```
+
+  - `verdict_text_in`: 사람의 정지가 끊은 판정 줄(`NotEvaluated(Stopped)`, FX-ENG2)은 정지의 낱말이다: `미평가(정지)` / `Not evaluated (Stop)`. 전에는 `미평가(이 버전이 모르는 값 stopped)`였다(FX-UI2d 요청 1).
+  - `not_run_text_in`: `hbs_cli.md` 7.6절 표의 열 줄이다: `stopped` 정지 / Stop, `safety_requested` 안전 상태로 / Make safe, `control_lost` 제어 상실 / Control lost, `port_lost` 포트 상실 / Port lost, `idle_expired` 유휴 한계 만료 / Idle limit expired, `pause_expired` 일시 정지 한계 만료 / Pause limit expired, `safe_plan_unstored` 안전 계획 저장 안 됨 / Safe plan not stored, `suspended` 절전 / Suspend, `identity_mismatch` 신원 불일치 / Identity mismatch, `run_error` 실행 오류 / Run error. 이유 라벨이고 상태 낱말이 아니다. `not_run_verdict_in`은 `미평가(<끝>)` / `Not evaluated (<end>)`다.
+  - `let_source_text_in`: `let`이 값을 얻은 곳이다. 읽기는 `읽기 <역할>.<읽기>` / `Reading <role>.<reading>`, 코드 명령의 출력은 `코드 명령 <id> · 출력 <출력>` / `Code command <id> · Output <output>`, 이름 복사는 `이름 복사 $<이름>` / `Name copy $<name>`이다. 이름과 id는 기록에 쓴 그대로다. 이 판이 모르는 원천(`LetSource`는 `#[non_exhaustive]`)은 그 `Debug` 글과 `이 버전이 모르는 값`이다.
+  - `preflight_refusal_text_in`: 사전 점검 거부의 철자(`PreflightRefusal::kind`)를 ux 3절의 고정 어휘와 철자로 짓는다(FX-DOC1 6e): `cannot-simulate`는 `시뮬레이션할 수 없음 · cannot-simulate` / `Cannot simulate · cannot-simulate`, `dut-model-missing`은 `DUT 모델 없음 · dut-model-missing`, `driver-not-enabled`(이 PC에서 허용되지 않은 팩의 드라이버)는 `허용 안 됨 · driver-not-enabled`다. 고정 어휘에 대응이 없는 철자(`image-missing`, `role-not-wired` 같은 것)는 `이 버전이 모르는 값 <철자>`다. 낱말을 짓지 않는다.
+- **기록의 `let`(FR-FNA-25, FX-ENG4 요청 3).** `RunResults::lets()`는 기록 차례의 `let` 줄이다: 원래 줄의 번호와 원천, 그리고 `LetEvent` 그대로(이름, 원천 `LetSource`, 값, 출처, 증거 구간과 시계). 출처가 없는 복사(반복 변수의 값)는 `origin`이 없고, 모델은 출처를 짓지 않는다. `let_line(number)`는 그 번호의 줄이다(번호 차례라 이분 탐색, 기록 걷기가 쓴다). 판정을 짓지 않는다. 기록을 읽을 때(`open_record`, 끝난 실행의 읽기) 다른 사건과 같은 한 번의 접기에서 모은다. 읽지 않고 지은 `RunResults::new`에는 없다.
+- **손 기록(`fixtures`).** 모두 기록 판 2의 손 기록이고, 시험이 실행 폴더에 두고 디스크에서 연다.
+  - `ENDS_RECORD`(실행 `00000004`): 한 엔진이 쓰는 기록이 아니다(한 실행에는 끝이 하나다). 두 화면이 모든 끝과 `let`의 원천을 한 번에 보이도록 둔 기록이고 접기가 받는다. 테스트 1(`Power on`, `tests/two.hbt`의 10행)에 `let` 넷(11행 읽기 `v = main.voltage`, 12행 코드 명령 `demo.spin_sample@1`의 출력 `speed`, 13행 출처가 있는 복사 `w = $s`, 14행 출처가 없는 복사 `l = $level`), 통과 줄(15행), 사람의 정지(16행)와 그것이 끊은 줄 `not_evaluated(stopped)`(17행)가 있다. 그 뒤 제어 상실, 포트 상실, 7.6절 표의 차례로 이유마다 `not_run` 하나(`Test 2`의 `stopped`부터 `Test 11`의 `run_error`까지, 20~29행).
+  - `PORT_LOST_RECORD`(실행 `00000001`): FX-ENG4의 포트 상실 실행(`fixtures/s7/stop/two.hbt`, `board_a`, `main.on`에서 포트를 잃음)의 기록이다. 그 내보내기가 FX-ENG4의 손 기준 `fixtures/s7/ends/port-lost.csv`·`.xml`과 바이트로 같다.
+  - `PREFLIGHT_REFUSED_RECORD`(실행 `00000005`): 사전 점검이 거부한 시뮬레이션 실행이다. 머리에 모델이 없고(`sim_model: null`), 거부는 `dut-model-missing`, `cannot-simulate`, `image-missing`이다.
+- 시험: `src/words.rs`의 단위 시험(`tests/results/words.rs`: 끝의 낱말, 판정과 이유, `let`의 원천, 사전 점검 거부), `tests/results/fx_ui2e.rs`(`let` 줄과 출처, 실행 패널의 셈이 모든 끝을 말함, 포트 상실 기록의 내보내기가 손 기준). 두 화면에 사본 표가 없는 것은 `hbstudio`의 `fx_ui2e::the_results_view_and_the_run_panel_keep_no_copy_of_the_verdict_words`가 본다.
+- **아직 없는 것.** FX-MRG2 요청 1의 읽는 쪽(기록 머리 입력의 뿌리 표시)은 쓰는 쪽(FX-CLI5, 기록 판 3)이 아직 병합되지 않아 하지 않았다. `RunResults::input_path`는 지금 규칙(FX-MRG2 절) 그대로다.
 
 시험: `src/reviewed_input.rs`의 단위 시험, `tests/reviewed_input`(세션을 넘는 기록, 읽지 못한 기록, 쓰지 못한 기록), `tests/results`(거부된 호출, 빈 이력과 머리), `tests/runs/second_stop.rs`(정지 응답 대기).
 

@@ -3,8 +3,8 @@ use crate::{
     words,
 };
 use hbs_record::{IterInfo, LineResult, ScopeResult};
-use hbs_runs::{RecordedVerdict, RunResults};
-use hbs_schema::{Digest, StepRef, Verdict};
+use hbs_runs::{RecordedLet, RecordedVerdict, RunResults};
+use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_text::{LineLink, compare_lines};
 use hbs_ui::{
     icons::Icon,
@@ -162,6 +162,14 @@ impl TreeSource for Items {
             None => Some(index),
         }
     }
+}
+/// The test a recorded step stands in, by its 1-based number in its file; `None` in a file's
+/// setup or teardown.
+fn test_of(step: &StepRef) -> Option<u32> {
+    step.path.iter().find_map(|seg| match seg {
+        ScopeSeg::Test(k) => Some(*k),
+        _ => None,
+    })
 }
 /// The file name of the recorded input `digest`, when the record settles its path.
 pub(crate) fn file_name(results: &RunResults, digest: &Digest) -> Option<Arc<str>> {
@@ -422,14 +430,12 @@ pub(crate) fn read(
                 .kept(),
             );
         }
+        // A refusal of preflight in ux 3's fixed words with its spelling (FX-DOC1 6e).
         for p in &r.preflight {
-            builder.items.push(
-                Item::new(
-                    format!("{stage} · {} · {}", p.kind, p.subject),
-                    Icon::Warning,
-                )
-                .kept(),
-            );
+            let word = hbs_runs::preflight_refusal_text_in(crate::model_language(lang), &p.kind);
+            builder
+                .items
+                .push(Item::new(format!("{stage} · {word} · {}", p.subject), Icon::Warning).kept());
         }
     }
     // A cause row goes to its line as a result row does (FR-GAP-7).
@@ -498,6 +504,25 @@ pub(crate) fn read(
             .kept(),
         );
     }
+    // The `let` lines (FX-UI2e) go under the test they stand in, or after their file's teardown
+    // when they stand in its setup or teardown; any left (none in a record the fold takes) come
+    // last. None is dropped.
+    let mut lets = HashMap::<(&Digest, Option<u32>), Vec<&RecordedLet>>::new();
+    for line in r.lets() {
+        lets.entry((&line.event.step.input, test_of(&line.event.step)))
+            .or_default()
+            .push(line);
+    }
+    let add_lets = |builder: &mut Builder<'_>, lines: Option<Vec<&RecordedLet>>| {
+        for line in lines.into_iter().flatten() {
+            let mut item = Item::new(words::binding(lang, line), Icon::Info);
+            let step = &line.event.step;
+            item.detail = Some(
+                words::line_place(lang, file_name(r, &step.input).as_deref(), step.line).into(),
+            );
+            builder.items.push(item);
+        }
+    };
     // Use the recorded test-file order so the next file's setup cannot precede the
     // previous file's tests and teardown. Older records may omit header inputs.
     let folded = r.result();
@@ -549,6 +574,10 @@ pub(crate) fn read(
             for l in &test.lines {
                 builder.line(l, rounds.get(&l.step).map(AsRef::as_ref).unwrap_or(&[]));
             }
+            add_lets(
+                &mut builder,
+                lets.remove(&(&test.step.input, test_of(&test.step))),
+            );
             for (flag, word) in [
                 (
                     test.setup_failed,
@@ -597,6 +626,7 @@ pub(crate) fn read(
             if let Some(end) = &f.teardown {
                 builder.scope(end, &mut Vec::new(), true);
             }
+            add_lets(&mut builder, lets.remove(&(input, None)));
             for (flag, word) in [
                 (
                     f.setup_failed,
@@ -620,6 +650,9 @@ pub(crate) fn read(
             }
         }
     }
+    let mut left: Vec<&RecordedLet> = lets.into_values().flatten().collect();
+    left.sort_by_key(|line| line.number);
+    add_lets(&mut builder, Some(left));
     let mut channels = Vec::new();
     for state in r.end_states() {
         let c = &state.channel;

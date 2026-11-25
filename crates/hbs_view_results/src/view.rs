@@ -45,7 +45,6 @@ pub struct ResultsView {
     removals: Option<(gpui::SharedString, Vec<hbs_runs::SelectedRemoval>)>,
     selecting_removal: bool,
     next_prompt: u64,
-    position_label: Option<gpui::SharedString>,
     /// A button's focus for each action, in [`RecordAction::ALL`]'s order.
     actions: [FocusHandle; RecordAction::ALL.len()],
     /// Only the failures of the record are shown (FX-RES).
@@ -145,7 +144,6 @@ pub fn create_results(
             base: None,
             cursor: None,
             moving: false,
-            position_label: None,
             removal: None,
             removals: None,
             selecting_removal: false,
@@ -167,6 +165,7 @@ pub fn create_results(
             message_icon: Icon::Info,
             frame: ResultsFrame {
                 position: None,
+                position_words: None,
                 history_rows: Arc::from([]),
                 visible_rows: Arc::from([]),
                 history: None,
@@ -243,6 +242,13 @@ impl ResultsView {
     }
     /// A current run without a record replaces the previous result, leaving history navigable.
     pub fn show_unavailable(&mut self, reason: gpui::SharedString, cx: &mut Context<Self>) {
+        self.clear_record(cx);
+        self.message_icon = Icon::Warning;
+        self.frame.message = Some(reason);
+    }
+    /// Closes the record this view shows (its rows, its walk, its line requests); the history
+    /// stays.
+    pub(super) fn clear_record(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         self.comparison += 1;
         self.pending = None;
@@ -250,8 +256,6 @@ impl ResultsView {
         self.cleared = true;
         self.aliases = Arc::default();
         self.replace_record(None, cx);
-        self.message_icon = Icon::Warning;
-        self.frame.message = Some(reason);
         self.set_rows(Items::default(), cx);
     }
     fn replace_record(&mut self, record: Option<Arc<RunResults>>, cx: &mut Context<Self>) {
@@ -263,8 +267,9 @@ impl ResultsView {
             &mut self.cursor,
             record.as_deref().and_then(RunResults::recorded_walk),
         );
-        self.update_position();
         let previous = std::mem::replace(&mut self.record, record);
+        // After the record: the position line reads its `let` lines (FX-UI2e).
+        self.update_position();
         let base = self.base.take();
         cx.background_spawn(async move { drop((previous, base, old_cursor)) })
             .detach();

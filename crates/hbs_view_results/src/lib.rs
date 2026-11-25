@@ -111,6 +111,9 @@ pub struct ShownRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultsFrame {
     pub position: Option<hbs_runs::debug::RecordedPoint>,
+    /// What the record walk's position line says of `position` (the record line, its time and
+    /// frames, and at a `let` line what the value came from, FX-UI2e); `None` without a walk.
+    pub position_words: Option<SharedString>,
     pub history_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub visible_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub history: Option<HistoryState>,

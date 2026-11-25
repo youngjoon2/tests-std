@@ -180,6 +180,15 @@ impl RecordedProblem {
         }
     }
 }
+/// A `let` line of the record (FR-FNA-25, FX-UI2e): the value a `let` got and what it took it
+/// from (`LetEvent::source`: a reading, a code command's output, a copied name), with the record
+/// line's number and source as written. It gives no verdict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordedLet {
+    pub number: u64,
+    pub source: Source,
+    pub event: hbs_record::LetEvent,
+}
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct RecordedDetails {
     pub refusal: Option<Arc<Refused>>,
@@ -204,6 +213,8 @@ pub struct RunResults {
     pub(crate) torn: Option<TornRecordLine>,
     /// See [`RunResults::project_root`].
     pub(crate) project: Option<Arc<Path>>,
+    /// See [`RunResults::lets`].
+    pub(crate) lets: Arc<[RecordedLet]>,
 }
 impl RunResults {
     pub fn new(
@@ -234,7 +245,21 @@ impl RunResults {
             walk: None,
             torn: None,
             project: None,
+            lets: Arc::from([]),
         }
+    }
+    /// The record's `let` lines in record order (FX-UI2e): what each `let` took its value from.
+    /// A record built here without a read has none.
+    pub fn lets(&self) -> &[RecordedLet] {
+        &self.lets
+    }
+    /// The `let` line numbered `number`, when there is one: a search, never a scan.
+    pub fn let_line(&self, number: u64) -> Option<&RecordedLet> {
+        let at = self
+            .lets
+            .binary_search_by_key(&number, |line| line.number)
+            .ok()?;
+        self.lets.get(at)
     }
     /// The project the record's header paths are written from (FX-MRG2, GEN-R-18): the folder
     /// P when the record was read from `P\.hbstudio\runs\<run>`, the run folder place of the
@@ -314,53 +339,6 @@ impl RunResults {
             .map(|&index| self.inputs[index].text.clone())
             .transpose()
     }
-}
-
-/// The word of a person's stop the engine accepted (record version 2, judgment D-1), as `hbs
-/// run`'s result lines write it (`hbs_cli.md` 7.5): the name of the stop's own line and the
-/// reason of a test it aborted. A label, not a state word: the person's action of design 7.
-pub fn stop_text_in(
-    lang: hbs_schema::language::Language,
-    kind: hbs_record::StopKind,
-) -> &'static str {
-    match kind {
-        hbs_record::StopKind::Stop => lang.label("Stop", "정지"),
-        hbs_record::StopKind::SecondStop => lang.label("Second stop", "두 번째 정지"),
-    }
-}
-/// Why a selected test did not run (judgment D-1: 「정지」/「Stop」), as `hbs run` writes it. A
-/// reason this version has no words for keeps its record spelling, marked unknown: the reasons
-/// may grow with the record's table (FX-STOP's request 2), and a new one is shown, not dropped.
-pub fn not_run_text_in(
-    lang: hbs_schema::language::Language,
-    reason: hbs_record::NotRunReason,
-) -> String {
-    match reason.as_str() {
-        "stopped" => lang.label("Stop", "정지").to_owned(),
-        other => format!(
-            "{} {other}",
-            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.text(lang)
-        ),
-    }
-}
-/// The verdict words of a test a person's stop aborted (judgment D-1): `중단(정지)`,
-/// `중단(두 번째 정지)`; in English `Aborted (Stop)` with the space of ux 3's verdict axis.
-pub fn aborted_by_stop_in(
-    lang: hbs_schema::language::Language,
-    kind: hbs_record::StopKind,
-) -> String {
-    let word = hbs_schema::language::StatusWord::Aborted.text(lang);
-    let reason = stop_text_in(lang, kind);
-    hbs_schema::human_format!(lang, "{word} ({reason})", "{word}({reason})")
-}
-/// The verdict words of a selected test a stop left unrun (judgment D-1): `미평가(정지)`,
-/// `Not evaluated (Stop)`.
-pub fn not_run_verdict_in(
-    lang: hbs_schema::language::Language,
-    reason: hbs_record::NotRunReason,
-) -> String {
-    let reason = not_run_text_in(lang, reason);
-    hbs_schema::human_format!(lang, "Not evaluated ({reason})", "미평가({reason})")
 }
 
 /// The names of `written` when it has the form of a header path from the project root: one or

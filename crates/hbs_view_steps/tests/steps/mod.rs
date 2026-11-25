@@ -1,5 +1,6 @@
 mod fx_lane;
 mod fx_ui1b;
+mod fx_ui2e;
 mod moves;
 mod selection;
 
