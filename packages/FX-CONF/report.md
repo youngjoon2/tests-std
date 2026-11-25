@@ -1,9 +1,12 @@
 # FX-CONF 보고 (수정 회차 1)
 - rev: 16 | package: FX-CONF | status: done
-- branch: pkg/FX-CONF | commit: 7c70cfefc151d7843ac11ce18bbbc9ffb874d792 | gate: PASS
+- branch: pkg/FX-CONF | commit: 434f5d49f5e35f4cd60f9a053d25bacbfce4a8df | gate: PASS
 
 (하위 에이전트가 조율 폴더에 쓰지 못해 주도 세션이 에이전트의 마지막 메시지에 든 보고 본문을 옮겼다.)
-- 보고한 커밋 90ae4ce7c9d41eb4a767ca79af75ca45be7d9c91 위에 커밋 하나를 더했다. 보고한 커밋은 다시 쓰지 않았다. 첫 회차 보고는 리드가 `report-r1.md`로 옮겼다.
+- 보고한 커밋 90ae4ce7c9d41eb4a767ca79af75ca45be7d9c91 위에 커밋을 더했다. 보고한 커밋은 다시 쓰지 않았다.
+  - 7c70cfefc151d7843ac11ce18bbbc9ffb874d792: F1~F3, 요청 3
+  - 434f5d49f5e35f4cd60f9a053d25bacbfce4a8df: F4. main `1c676ae7908142962e0edc43da9bee45065571cb`(FX-MEAS)를 `git merge`로 합친 커밋
+- 첫 회차 보고는 리드가 `report-r1.md`로 옮겼다.
 
 ## 변경 요약
 
@@ -27,11 +30,11 @@
   - 쌍둥이 하나
   - 지키는 드라이버 둘: `tcp-another`, `tcp-exception`
   - 어기는 드라이버 셋: `tcp-another-kept`, `tcp-exception-unknown`, `tcp-exception-lost`
-  - 대화록의 요청 줄은 손으로 쓴 문서다. 일지와 견주지 않는다(시험 대상 코드의 출력을 기준으로 삼지 않으려는 것이다). 시험은 상대가 드라이버에 넣은 바이트(`driver.reads`)를 손 값과 견준다.
+  - 요청 줄은 손으로 쓴 문서이고 일지와 견주지 않는다. 시험은 상대가 드라이버에 넣은 바이트(`driver.reads`)를 손 값과 견준다.
 - `hbs_cli` `fx_conf::the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver`가 이제 두 팩 모두에서 두 노트(한국어)를 본다. 제품 드라이버로 두 사례가 돌았다는 증거다.
 - 변이 확인(모두 되돌렸다)
   - 검토의 (가) `faults.extend([...])`를 지움: `fx_conf` 통과 시험이 첫 노트를 찾지 못해 실패했다.
-  - 검토의 (나) `another_transaction` 뒤 "쓰기 전 거부" 검사를 늘 통과하게 함: `the_answer_to_another_transaction_must_lose_the_association`이 실패했다(`unwrap_err` on `Ok`).
+  - 검토의 (나) `another_transaction` 뒤 "쓰기 전 거부" 검사를 늘 통과하게 함: `the_answer_to_another_transaction_must_lose_the_association`이 실패했다.
   - 검토의 (나) `exception`의 `Rejected` 검사를 늘 통과하게 함: `an_exception_reply_must_be_the_devices_refusal_and_keep_the_association`이 실패했다.
 
 **F2 [경미] `hbs_plan.md` 19.3.1의 자리: 고침.** 19.3의 맺는 문단("S3-N9d의 시험은 위 표와…")을 19.3의 사례 표 바로 뒤로 돌려놓았다. 19.3.1은 그 다음이다.
@@ -40,12 +43,11 @@
 
 **R3(요청 3) 새 템플릿을 `templates.digests`와 `conformance_data`에 넣음: 고침.**
 - `fixtures/s4/transport/templates.digests`를 판 2에서 3으로 올렸다.
-  - `templates/modbus_tcp_supply/pack.toml`, `supply.driver.toml`의 `file` 줄 둘과 `pack|example.modbus_tcp_supply` 줄을 정렬된 자리에 넣었다.
+  - `templates/modbus_tcp_supply`의 `file` 줄 둘과 `pack|example.modbus_tcp_supply` 줄을 정렬된 자리에 넣었다.
   - 이로써 파일 27, 팩 8이다.
 - `crates/hbs_cli/tests/conformance_data/mod.rs`
-  - `TEMPLATES`에 여덟째로 `modbus_tcp_supply`를 더했다. 기존 일곱의 색인은 그대로다.
+  - `TEMPLATES`에 여덟째 `modbus_tcp_supply`를 더했다. 기존 일곱의 색인은 그대로다.
   - 판 3, 파일 27, 팩 8을 본다.
-  - 미검증 표시, 타입 검사, 벡터 멤버, 다이제스트를 다른 일곱과 같은 시험이 본다.
 - 같은 사실을 두 번 적지 않도록 따로 둔 것을 지웠다(`git rm`).
   - `fixtures/s9/conformance/template.digests`
   - `fx_conf::the_modbus_tcp_template_is_unverified_typed_and_its_digests_are_the_hand_ones`
@@ -56,33 +58,43 @@
   - 팩: b79c05b0…3314
 - 문서: `hbs_cli.md` 22.6.1이 `templates.digests` 판 3과 두 노트를 가리킨다. `hbs_link.md` 「적합성 상대의 Modbus TCP와 레지스터」에 노트, 실패 글, 대화록 시험을 적었다.
 
+**F4 [주요] main의 FX-MEAS와 `crates/hbs_cli/tests/hbs_cli.rs`의 충돌: 고침.**
+- 같은 worktree와 가지에서 `git merge --no-ff 1c676ae7908142962e0edc43da9bee45065571cb`로 합쳤다(합침 커밋 434f5d49).
+- 충돌은 그 파일의 한 자리뿐이었다. 두 쪽의 `mod` 줄 `mod fx_conf;`, `mod fx_meas;`를 rustfmt의 차례로 모두 남겼다. `cargo fmt --all -- --check`가 통과한다.
+- 다른 파일은 손대지 않았다. `docs/interfaces/hbs_bench.md`, `hbs_cli.md`, `hbs_plan.md`는 git이 충돌 없이 합쳤다.
+- 합친 트리에서 핵심 gate가 통과했다(아래). 범위 파일의 base는 리드가 바꾼 `1c676ae7`이다.
+
 ## 수용 기준별 근거
 - F1: 두 사례가 제품 드라이버와 돌았다는 것은 노트로 본다. 각 규칙을 어기는 드라이버가 원인 글과 함께 실패하는 것은 재생 드라이버 시험 둘이 본다. 둘 다 핵심 gate에서 돈다. 변이는 위와 같다.
 - F2: 19.3의 기존 본문이 19.3 아래에 있고 19.3.1이 뒤에 온다.
 - F3: 주석이 실제 절 22.6.1을 가리킨다.
-- R3: 새 템플릿이 실리는 모음의 다이제스트 판 3과 `conformance_data` 목록에 있고, 따로 둔 다이제스트는 없다.
-- 첫 회차의 수용 기준 시험은 모두 그대로 통과한다(아래 gate). 사람, 장비, 스크린샷, sleep이 필요한 확인은 없다. 실장비, COM, HID, 벤더 DLL, 바깥 네트워크는 열지 않았다. 새 시험은 메모리 터널과 재생 피어 프로세스뿐이다.
+- R3: 새 템플릿이 다이제스트 판 3과 `conformance_data` 목록에 있고, 따로 둔 다이제스트는 없다.
+- F4: 충돌 없이 합쳐졌고, 합친 트리에서 핵심 gate가 PASS다. 거기에는 FX-MEAS의 시험과 이 꾸러미의 시험이 모두 든다.
+- 첫 회차의 수용 기준 시험은 모두 그대로 통과한다. 사람, 장비, 스크린샷, sleep이 필요한 확인은 없다. 실장비, COM, HID, 벤더 DLL, 바깥 네트워크는 열지 않았다. 새 시험은 메모리 터널과 재생 피어 프로세스뿐이다.
 
 ## 설계 결정과 이유
 - `fault()`로 나눈 것은 오류 사례 하나를 열린 장비 하나에 대고 부르기 위해서다. 벡터 전체를 재생하지 않고 각 규칙의 판정만 본다. `failure_cases`의 차례와 닫기·다시 열기는 그대로다.
-- "두 사례가 돌았다"는 증거를 노트로 남겼다. 기존 노트처럼 고른 언어 하나다. 통과 시험이 노트를 보므로, 사례를 지우는 변이는 제품 드라이버의 통과 실행에서 바로 드러난다.
-- 재생 대화록의 요청 줄을 일지와 견주지 않았다. 견주면 요청 JSON의 키 차례 같은 형식을 시험 대상 코드의 출력에 맞춰야 하기 때문이다. 대신 상대가 넣은 바이트를 손 값과 견준다.
+- "두 사례가 돌았다"는 증거를 노트로 남겼다. 기존 노트처럼 고른 언어 하나다. 통과 시험이 노트를 보므로, 사례를 지우는 변이는 제품 드라이버의 통과 실행에서 드러난다.
+- 재생 대화록의 요청 줄을 일지와 견주지 않았다. 견주면 요청 JSON의 형식(키 차례)을 시험 대상 코드의 출력에 맞춰야 하기 때문이다. 대신 상대가 넣은 바이트를 손 값과 견준다.
 - 어기는 드라이버의 실패 원문은 시험 글에 전송 필드 이름을 쓰지 않고 본다. 대화록의 마지막 답 줄을 실패 글이 담는지로 본다(gate의 wire 스캔).
+- F4: 지시대로 `git merge`만 썼다(셸 문자열 조립, fetch, pull 없음). 충돌 해결은 편집 도구로 했다.
 
 ## gate 출력
 
+합친 트리(434f5d49)에서 돌렸다.
+
 ```
 [gate] Selection: owners of changed files [hbs_bench, hbs_cli, hbs_driver_std, hbs_link, hbs_plan]; crate entries [hbs_cli]; readers of changed files [hbs_bench (fixtures/s9/register/formats.cases), hbs_cli (fixtures/s4/transport/templates.digests, templates/modbus_tcp_supply/pack.toml, templates/modbus_tcp_supply/supply.driver.toml), hbs_driver_std (fixtures/s4/transport/templates.digests, fixtures/s9/register/integers.cases, fixtures/s9/register/pack.digest, fixtures/s9/register/pack/supply.driver.toml), hbs_link (fixtures/s9/conformance/peer.cases, fixtures/s9/conformance/tcp-another-kept.transcript, fixtures/s9/conformance/tcp-another.transcript, fixtures/s9/conformance/tcp-exception-lost.transcript, fixtures/s9/conformance/tcp-exception-unknown.transcript, fixtures/s9/conformance/tcp-exception.transcript, fixtures/s9/conformance/tcp-twin.transcript, fixtures/s9/register/integers.cases)]; unresolved readers [hbs_bench]
-[gate] Note: unresolved readers [hbs_bench] selected: 20 changed file(s) are not .rs files, and one of them may be a file that their source does not name
+[gate] Note: unresolved readers [hbs_bench] selected: 19 changed file(s) are not .rs files, and one of them may be a file that their source does not name
 [gate] START clippy
 [gate] Clippy pass: non-test targets, unwrap family forbidden
 [gate] Clippy pass: all targets
-[gate] Compiled sources: 1764 file(s) from 33 dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; 575 compile-time read(s) of files outside their crate, each named in its source (not checked for the unresolved readers [hbs_bench])
+[gate] Compiled sources: 1771 file(s) from 33 dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; 576 compile-time read(s) of files outside their crate, each named in its source (not checked for the unresolved readers [hbs_bench])
 [gate] START tests
 [gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 ```
 
-(콘솔이 접은 줄을 이어 붙였다. 이 회차의 앞 두 gate 실행은 새 시험의 글 때문에 실패했고, 고친 뒤 세 번째가 통과했다. 첫째는 scans: 시험 문자열 안의 전송 필드 이름 `outcome`과 폴더 이름 `refusal`이었다. 둘째는 clippy: `Iterator::last`였다. 커밋은 통과한 그 트리 그대로다.)
+(콘솔이 접은 줄을 이어 붙였다. 7c70cfef 전에 gate가 두 번 실패했고 고친 뒤 통과했다. 첫째는 scans: 시험 문자열 안의 전송 필드 이름이었다. 둘째는 clippy: `Iterator::last`였다.)
 
 ## 계약과 다른 점, 남은 것
 - `fixtures/README.md`는 고치지 않았다(공통 규칙 3절). 문서 2차가 옮길 항목이다. 첫 회차의 여섯 항목 가운데 `s9/conformance/template.digests`는 이 회차에 없어졌다. 대신 다음이 바뀌거나 생겼다.
@@ -91,7 +103,7 @@
   |---|---|---|---|
   | `s4/transport/templates.digests` | `hbs-conformance-digests 3` | 판 3에서 `templates/modbus_tcp_supply`의 두 파일과 팩을 더했다(파일 27, 팩 8) | `hbs_cli` `tests/conformance_data`, `hbs_driver_std` `tests/runtime` |
   | `s9/conformance/tcp-twin.transcript` | `hbs-transcript 1` | 재생 쌍둥이: 열기와 상태 읽기 하나(open) | `hbs_link` `tests/conformance_process/mod.rs` |
-  | `s9/conformance/tcp-another.transcript`, `tcp-exception.transcript` | `hbs-transcript 1` | Modbus TCP 규칙을 지키는 재생 드라이버: 다른 트랜잭션의 답 뒤 쓰기 전 거부, 예외는 `rejected`이고 다음 읽기가 자기 답 | 같은 시험 |
+  | `s9/conformance/tcp-another.transcript`, `tcp-exception.transcript` | `hbs-transcript 1` | Modbus TCP 규칙을 지키는 재생 드라이버 | 같은 시험 |
   | `s9/conformance/tcp-another-kept.transcript`, `tcp-exception-unknown.transcript`, `tcp-exception-lost.transcript` | `hbs-transcript 1` | 어기는 재생 드라이버: 대응을 지킴, 예외를 `outcome_unknown`으로 냄, 예외 뒤 대응을 잃음 | 같은 시험 |
 
   모두 손으로 썼다. 요청 줄은 문서이고 일지와 견주지 않는다. UTF-8, LF, 마지막 LF다.
@@ -110,4 +122,4 @@
 
 없음. 문서 2차 몫은 위 「계약과 다른 점, 남은 것」에 적었다.
 
-REPORT FX-CONF 7c70cfefc151d7843ac11ce18bbbc9ffb874d792 gate=PASS
+REPORT FX-CONF 434f5d49f5e35f4cd60f9a053d25bacbfce4a8df gate=PASS
