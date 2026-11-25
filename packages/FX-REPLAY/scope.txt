@@ -1,5 +1,5 @@
 # FX-REPLAY: the plan replay screen (FR judgment 96, wave 3: FR-GAP-4, FR-UXB-2, FR-ALL-09)
-base PENDING
+base d16be6dbf64a7963c770078c6ee2d20bec9d3886
 path crates/hbs_debug/src/**
 path crates/hbs_debug/tests/**
 path crates/hbs_runs/src/**
