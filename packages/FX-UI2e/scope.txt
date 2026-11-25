@@ -1,0 +1,18 @@
+# FX-UI2e: the rest of the run and results screens (FR judgment 96)
+base PENDING
+path crates/hbs_runs/**
+path crates/hbs_view_results/**
+path crates/hbs_view_run/src/**
+path crates/hbs_view_run/tests/**
+path crates/hbs_view_steps/**
+path crates/hbstudio/src/assembly_tabs.rs
+path crates/hbstudio/tests/hbstudio.rs
+path crates/hbstudio/tests/fx_ui2e/**
+path crates/hbstudio/tests/run/**
+path crates/hbstudio/tests/surface/**
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_view_results.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_view_steps.md
+path docs/interfaces/hbstudio.md
+crate hbstudio
