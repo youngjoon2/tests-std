@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gpui::{App, Entity, Window};
 use hbs_text::{ByteRange, Patch, Revision, TextDocument};
 use hbs_ui::editor::{EditRequest, EditorHost, EditorSource, HistoryReply, HistoryStep};
-use hbs_workspace::{DocumentId, DocumentSnapshot, Documents, EditMerge};
+use hbs_workspace::{DocumentId, DocumentSnapshot, Documents, EditFailure, EditMerge};
 
 use crate::source::DocumentText;
 
@@ -40,19 +40,45 @@ impl Held {
 /// is one the widget already shows or went past (3.3 item 2).
 pub(crate) type HeldCell = Rc<RefCell<Option<Held>>>;
 
+/// The service's refusal of the widget's last request, shared by the host and the view: the
+/// widget only learns that the host refused (`EditorError::Refused`), and the view takes the
+/// reason from here when it reports that (FR-UXA-2, FR-UXA-33).
+pub(crate) type RefusalCell = Rc<RefCell<Option<EditFailure>>>;
+
 /// The widget's host: the documents service, the document and the shared cell.
 pub(crate) struct DocumentHost {
     documents: Entity<Documents>,
     id: DocumentId,
     held: HeldCell,
+    refusal: RefusalCell,
 }
 
 impl DocumentHost {
-    pub(crate) fn new(documents: Entity<Documents>, id: DocumentId, held: HeldCell) -> Self {
+    pub(crate) fn new(
+        documents: Entity<Documents>,
+        id: DocumentId,
+        held: HeldCell,
+        refusal: RefusalCell,
+    ) -> Self {
         DocumentHost {
             documents,
             id,
             held,
+            refusal,
+        }
+    }
+
+    /// The service's answer as the widget's: a refusal is kept for the view and is `None`.
+    fn answered(
+        &self,
+        answer: Result<std::sync::Arc<DocumentSnapshot>, EditFailure>,
+    ) -> Option<std::sync::Arc<DocumentSnapshot>> {
+        match answer {
+            Ok(snapshot) => Some(snapshot),
+            Err(failure) => {
+                *self.refusal.borrow_mut() = Some(failure);
+                None
+            }
         }
     }
 
@@ -77,12 +103,9 @@ impl EditorHost for DocumentHost {
         let base = self.held.borrow().as_ref()?.revision;
         if let Some(line_move) = &request.line_move {
             // A refusal of the service is a refusal of the widget, as for an edit.
-            let snapshot = self
-                .documents
-                .update(cx, |documents, cx| {
-                    documents.move_lines(self.id, base, line_move.rows.clone(), line_move.by, cx)
-                })
-                .ok()?;
+            let snapshot = self.answered(self.documents.update(cx, |documents, cx| {
+                documents.move_lines(self.id, base, line_move.rows.clone(), line_move.by, cx)
+            }))?;
             return Some(self.take(&snapshot));
         }
         let patches: Vec<Patch> = request
@@ -102,27 +125,21 @@ impl EditorHost for DocumentHost {
             EditMerge::NewStep
         };
         // Whatever the service refuses, the widget is refused (`None`): it keeps its source
-        // and selection and reports `Rejected(Refused)`. The kind of the refusal is not passed
-        // on (3.2 item 1).
-        let snapshot = self
-            .documents
-            .update(cx, |documents, cx| {
-                documents.edit(self.id, base, &patches, merge, cx)
-            })
-            .ok()?;
+        // and selection and reports `Rejected(Refused)`. The kind of the refusal is kept for
+        // the view (`RefusalCell`), not passed to the widget (3.2 item 1).
+        let snapshot = self.answered(self.documents.update(cx, |documents, cx| {
+            documents.edit(self.id, base, &patches, merge, cx)
+        }))?;
         Some(self.take(&snapshot))
     }
 
     /// `Documents::undo` or `redo`; the changed range is the new range of the step's change
     /// (3.2 item 2). Nothing to step to, and every other failure, is `None`.
     fn history(&self, step: HistoryStep, _: &mut Window, cx: &mut App) -> Option<HistoryReply> {
-        let snapshot = self
-            .documents
-            .update(cx, |documents, cx| match step {
-                HistoryStep::Undo => documents.undo(self.id, cx),
-                HistoryStep::Redo => documents.redo(self.id, cx),
-            })
-            .ok()?;
+        let snapshot = self.answered(self.documents.update(cx, |documents, cx| match step {
+            HistoryStep::Undo => documents.undo(self.id, cx),
+            HistoryStep::Redo => documents.redo(self.id, cx),
+        }))?;
         // The service records the change of every step (`hbs_workspace.md` 3.5 item 1). A step
         // without one is not answered here: the widget keeps its source, and the step's
         // `Changed` reaches it as a change made elsewhere (3.3).

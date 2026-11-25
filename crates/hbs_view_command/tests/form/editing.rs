@@ -222,10 +222,19 @@ fn invalid_tokens_keep_the_draft_with_one_notice_and_no_history(cx: &mut TestApp
     }
 }
 
-/// E6: catches range clamping and diagnostics silently replaced with a generic state.
+/// E6 (judgment 96 D-14, FR-UXA-11): catches a value above the DUT limit that the form writes
+/// (the old OD-22), a clamp, and a refusal that drops the input. The limit of `voltage` is
+/// `rail.vbat`, 16 V: `17 V` is refused with the structural editor's words, the text, revision
+/// and history stay, and the input keeps `17 V`; `16 V` (the maximum) and `5 V` (below the
+/// minimum 6 V, which the planner allows) are previewed.
 #[gpui::test]
-fn out_of_range_token_is_written_then_the_supplied_diagnostic_is_visible(cx: &mut TestAppContext) {
-    let mut harness = open(cx, b"test Example\n  main.set voltage=12V limit=2A\n");
+fn a_value_above_the_dut_limit_is_refused_and_nothing_is_written(cx: &mut TestAppContext) {
+    let mut harness = open(
+        cx,
+        b"test Example
+  main.set voltage=12V limit=2A
+",
+    );
     let before = harness.snapshot();
     publish(
         &mut harness,
@@ -242,15 +251,51 @@ fn out_of_range_token_is_written_then_the_supplied_diagnostic_is_visible(cx: &mu
             .is_ok()
     );
     harness.draw();
+    let field = harness.frame(|view, cx| view.frame(cx).fields[0].clone());
+    assert_eq!(
+        field.state,
+        FieldState::Refused(Arc::from("값이 DUT 한계를 넘음"))
+    );
+    assert_eq!(field.text.as_ref(), "17 V");
+    assert_eq!(field.preview, None);
     assert!(
         harness
             .update(|view, window, cx| view.apply_field(0, window, cx))
-            .is_ok()
+            .is_err()
     );
     harness.draw();
+    assert_eq!(harness.snapshot(), before);
     assert_eq!(
-        harness.snapshot().text.as_str(),
-        "test Example\n  main.set voltage=17 V limit=2A\n"
+        harness.frame(|view, cx| view.input(0).map(|input| input.read(cx).value().to_owned())),
+        Some("17 V".to_owned())
+    );
+    for (value, preview) in [("16 V", "16 V"), ("5 V", "5 V")] {
+        assert!(
+            harness
+                .update(|view, window, cx| view.set_field(0, value, window, cx))
+                .is_ok()
+        );
+        harness.draw();
+        assert_eq!(
+            harness
+                .frame(|view, cx| view.frame(cx).fields[0].preview.clone())
+                .as_deref(),
+            Some(preview),
+            "{value}"
+        );
+    }
+    harness.finish();
+}
+
+/// E6: catches diagnostics of a value written in the source silently replaced with a generic
+/// state.
+#[gpui::test]
+fn the_supplied_diagnostic_of_a_written_value_is_visible(cx: &mut TestAppContext) {
+    let mut harness = open(
+        cx,
+        b"test Example
+  main.set voltage=17 V limit=2A
+",
     );
     let after = harness.snapshot();
     let mut checked = (*analysis(&mut harness)).clone();
@@ -326,5 +371,144 @@ fn keyboard_form_edit_keeps_a_draft_until_the_apply_button_is_activated(cx: &mut
     let id = h.id;
     documents.update(&mut h.cx, |d, cx| d.undo(id, cx)).unwrap();
     assert_eq!(h.snapshot().text.as_bytes(), before.text.as_bytes());
+    h.finish();
+}
+
+/// FR-UXA-9: catches a form that makes its field inputs again when the analysis of an applied
+/// value comes, so focus stays on a dropped input and Tab goes nowhere. After `13 V` is applied
+/// with Enter and the new form of the same line arrives, the voltage field is the same input
+/// with focus, and Tab, Tab reaches the limit field.
+#[gpui::test]
+fn after_an_applied_value_the_inputs_stay_and_tab_goes_on(cx: &mut TestAppContext) {
+    use gpui::Focusable;
+    let mut h = open(cx, b"test Keys\n  main.set voltage=12V limit=2A\n");
+    let before = h.snapshot();
+    publish(
+        &mut h,
+        form_at(
+            given::form_suite_set(),
+            &before.text,
+            before.text.lines()[1].id,
+            &[("voltage", "12V"), ("limit", "2A")],
+        ),
+    );
+    h.update(|v, w, cx| w.focus(&v.focus_handle(cx), cx));
+    h.cx.simulate_keystrokes("tab");
+    let first = h.frame(|v, _| v.input(0).unwrap());
+    let handle = h.frame(|_, cx| first.focus_handle(cx));
+    assert!(h.cx.update(|w, _| handle.is_focused(w)));
+    h.cx.simulate_keystrokes("ctrl-a");
+    h.cx.simulate_input("13 V");
+    h.draw();
+    h.cx.simulate_keystrokes("enter");
+    h.draw();
+    let after = h.snapshot();
+    assert_eq!(
+        after.text.as_bytes(),
+        b"test Keys\n  main.set voltage=13 V limit=2A\n"
+    );
+    publish(
+        &mut h,
+        form_at(
+            given::form_suite_set(),
+            &after.text,
+            after.text.lines()[1].id,
+            &[("voltage", "13 V"), ("limit", "2A")],
+        ),
+    );
+    h.draw();
+    assert_eq!(h.frame(|v, _| v.input(0)), Some(first.clone()));
+    assert!(h.cx.update(|w, _| handle.is_focused(w)));
+    assert_eq!(
+        h.frame(|v, cx| v.input(0).unwrap().read(cx).value().to_owned()),
+        "13 V"
+    );
+    h.cx.simulate_keystrokes("tab tab");
+    let limit = h.frame(|v, cx| v.input(1).unwrap().focus_handle(cx));
+    assert!(h.cx.update(|w, _| limit.is_focused(w)));
+    h.finish();
+}
+
+/// FR-UXA-10: catches a finding row and a refusal that keep one language. The finding of the
+/// written voltage shows its sentence in the window's language, and a refused limit value gets
+/// its reason again in the language the window changes to.
+#[gpui::test]
+fn findings_and_refusals_follow_the_window_language(cx: &mut TestAppContext) {
+    let mut h = open(cx, b"test Example\n  main.set voltage=17 V limit=2A\n");
+    let text = h.snapshot();
+    let line = text.text.lines()[1].id;
+    let mut checked = (*analysis(&mut h)).clone();
+    checked.findings = Arc::from([hbs_workspace::Finding {
+        diagnostic: hbs_schema::Diagnostic {
+            severity: hbs_schema::Severity::Error,
+            layer: hbs_schema::Layer::Binding,
+            kind: hbs_schema::DiagnosticKind("limit-exceeded"),
+            range: span(&text.text, "17 V"),
+            message: "한계를 넘는 값".into(),
+            translation: Some((
+                hbs_schema::language::Language::English,
+                "value above the limit".into(),
+            )),
+            data: hbs_schema::DiagnosticData::None,
+        },
+        layer: hbs_workspace::CheckLayer::Bench,
+        fix: hbs_workspace::FixState::NoFixFunction,
+    }]);
+    let form = form_at(
+        given::form_suite_set(),
+        &text.text,
+        line,
+        &[("voltage", "17 V"), ("limit", "2A")],
+    );
+    let key = checked.key;
+    publish_reply(
+        &mut h,
+        Arc::new(checked),
+        given::form_reply(given::form_request(2), key, line, form),
+    );
+    h.draw();
+    let rows = |h: &mut Harness<CommandView>| -> Vec<String> {
+        h.frame(|v, cx| {
+            v.frame(cx)
+                .rows
+                .iter()
+                .map(|row| row.label.to_string())
+                .collect()
+        })
+    };
+    let shown = rows(&mut h);
+    assert!(
+        shown
+            .iter()
+            .any(|row| row.starts_with("limit-exceeded · ") && row.ends_with(" · 한계를 넘는 값")),
+        "{shown:?}"
+    );
+    h.set_language(hbs_ui::UiLanguage::English);
+    let shown = rows(&mut h);
+    assert!(
+        shown
+            .iter()
+            .any(|row| row.starts_with("limit-exceeded · ")
+                && row.ends_with(" · value above the limit")),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.iter().any(|row| row.contains("한계를 넘는 값")),
+        "{shown:?}"
+    );
+    assert!(
+        h.update(|view, window, cx| view.set_field(1, "5", window, cx))
+            .is_ok()
+    );
+    h.draw();
+    assert_eq!(
+        h.frame(|view, cx| view.frame(cx).fields[1].state.clone()),
+        FieldState::Refused(Arc::from("Quantity has no unit"))
+    );
+    h.set_language(hbs_ui::UiLanguage::Korean);
+    assert_eq!(
+        h.frame(|view, cx| view.frame(cx).fields[1].state.clone()),
+        FieldState::Refused(Arc::from("단위가 없는 양"))
+    );
     h.finish();
 }

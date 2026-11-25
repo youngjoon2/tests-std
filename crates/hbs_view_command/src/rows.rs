@@ -302,7 +302,7 @@ pub(crate) fn build(
                     "{} · {} · {}",
                     finding.diagnostic.kind.0,
                     crate::display::severity(lang, finding.diagnostic.severity),
-                    finding.diagnostic.message
+                    finding.diagnostic.message_in(crate::model_language(lang))
                 )
                 .into(),
             ));

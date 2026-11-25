@@ -848,12 +848,22 @@ impl Shell {
             }
         }
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
-        // An active document tab shows its view, also after a rejected layout state: the
-        // restore message takes the place of the registered panels (contract 4).
+        // An active document tab shows its view, also after a rejected layout state. Without
+        // one, the restore message stands above the active registered panel, which stays
+        // usable for the whole run (judgment 96 D-15, FR-UXA-15).
         let document = if region == Region::Center {
             self.active_document()
         } else {
             None
+        };
+        let panel = |body: Div| {
+            if let Some(index) = self.active[i] {
+                body.child(self.panels[i][index].view.clone())
+            } else {
+                body.child(hbs_ui::painted_text(
+                    style.language.label("No panels", "패널 없음"),
+                ))
+            }
         };
         let body = if let Some(tab) = document {
             match &tab.body {
@@ -866,14 +876,21 @@ impl Shell {
             .then(|| self.restore_message(style.language))
             .flatten()
         {
-            body.child(Icon::Error.draw(style.theme, Token::Error, style.metrics))
-                .child(hbs_ui::painted_text(message))
-        } else if let Some(index) = self.active[i] {
-            body.child(self.panels[i][index].view.clone())
+            body.flex()
+                .flex_col()
+                .child(
+                    div()
+                        .debug_selector(|| "shell-restore-message".into())
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap(px(style.metrics.space()))
+                        .child(Icon::Error.draw(style.theme, Token::Error, style.metrics))
+                        .child(hbs_ui::painted_text(message)),
+                )
+                .child(panel(div().flex_1().min_h_0().min_w_0().overflow_hidden()))
         } else {
-            body.child(hbs_ui::painted_text(
-                style.language.label("No panels", "패널 없음"),
-            ))
+            panel(body)
         };
         content = content.child(body);
         for index in 0..4 {

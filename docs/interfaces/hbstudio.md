@@ -183,7 +183,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
    1. `Documents::writes_running()`이 0이 되고 설정 쓰기가 `Writing`이 아니게 될 때까지 그 결과 사건으로 기다린다. `저장 안 함` 뒤에도 그렇다: 앞서 시작한 저장을 끊지 않는다.
    2. 그사이 탭이 저장 안 됨이 되었으면 멈춘다: 창이 남는다.
    3. `UiStateStore::save(UiState { 배치 글, layout_rejected, 최근 폴더, 세션 })`와 그 답을 기다린다.
-   4. `Saved`나 `SaveRefused`(시작에서 이미 보였다): 문서를 닫고, 설정 창과 주 창을 닫고, `AssemblyEvent::Quit`을 낸 뒤 `App::quit`. `SaveFailed`: 창이 남고 알림 `ui_state_save_failed_text`. 그다음 확정된 닫기는 다시 쓰지 않고 끝낸다(알림이 상태를 저장하지 못했다고 이미 말했다).
+   4. `Saved`나 `SaveRefused`(시작에서 이미 보였다): 2의 검사를 한 번 더 한다. 쓰는 동안 탭이 저장 안 됨이 되었으면 멈춘다: 창과 편집이 남고, 다음 닫기가 그 편집을 묻는다(FR-ALL-03). 쓰는 동안 시작된 저장이 있으면 1로 돌아가 그 끝을 기다린 뒤 상태를 다시 쓴다. 아니면 문서를 닫고, 설정 창과 주 창을 닫고, `AssemblyEvent::Quit`을 낸 뒤 `App::quit`. `SaveFailed`: 창이 남고 알림 `ui_state_save_failed_text`. 그다음 확정된 닫기는 다시 쓰지 않고 끝낸다(알림이 상태를 저장하지 못했다고 이미 말했다).
 3. 기다림은 쓰기 자신의 사건으로 끝난다. 타이머도 sleep도 없다.
 4. 설정 창은 주 창과 함께 닫힌다. 설정 창만 닫는 것(`SettingsViewEvent::CloseRequested`, 창의 닫기 단추)은 창 하나를 닫을 뿐이고 앱을 끝내지 않는다.
 
@@ -765,3 +765,16 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 조립의 글은 그리는 창의 언어로 짓는다. 한국어를 고르던 언어 없는 함수(`document_status`, `settings_status`, `more_text`, `NoticeLog::line`, `changed_on_disk_message`, `open_failed_text` 같은 49.14의 문구 함수 모두)와 `StartError`의 한국어 `Display`(그래서 `std::error::Error`도)를 지웠다. 공개 표면은 `_in(UiLanguage, …)` 짝이고(작업공간에서 다시 내보내는 `io_text_in`, `unknown_text_in`, `open_error_text_in`, `save_cause_text_in`은 `hbs_workspace::Language`를 받는다), 49.14의 표는 그 한국어 판이다.
 
 컴파일러가 찾은, 한국어를 고르던 기본을 부르던 화면 경로는 이제 창의 언어를 준다: 벤치 닫기 검토의 두 언어 근거(`|_, ko| ko`를 쓰던 자리), 승인 대화상자와 연결 검토를 열지 못한 알림(셸과 모달 오류), 고르기 물음을 열지 못한 알림. 시험의 기대값은 한국어 판을 `tests/support`의 `korean` 모듈로 이름 붙여 읽는다.
+
+## 작성 화면의 고침 (꾸러미 FX-UI1, 판정 96)
+
+전체 검토 FR의 작성 화면 지적을 고친 조립의 몫이다. 시험은 `tests/fx_ui1`이다(모듈의 머리글이 지적마다의 시험을 적는다).
+
+1. **전용 키**(FR-UXA-1). 키트의 입력 보호는 `hbs_ui::install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)`로 설치한다. 한글을 조합하는 동안에도 Ctrl+Shift+F12가 안전 상태로를 돌리고(`ux.md` 2.2), Ctrl+S가 원문 보기의 조합을 확정하고 저장한다(49.5).
+2. **안전 항목 잠금**(FR-UXA-2). 조립은 `StationEvent::Changed`마다 `Documents::set_safety_locked(!bench.safety_editable())`를 맞춘다(설정 항목 보기들이 따르는 같은 규칙). 그래서 무장한 동안(또는 벤치 상태를 모르는 동안) 원문 보기의 편집, 되돌리기, Ctrl+S, 다른 모든 호출이 DUT 프로필과 벤치 파일을 바꾸거나 쓰지 못한다. 원문 보기는 거절을 `편집: 쓸 수 없음(안전 항목 읽기 전용)`으로, 저장은 `저장하지 못함: 안전 항목 읽기 전용`으로 알린다.
+3. **다른 폴더의 선택**(FR-UXA-3). `open_folder`가 열린 폴더와 다른 뿌리를 열면, 새 뿌리 밖의 DUT 프로필과 벤치 파일 선택을 풀고 대상도 함께 푼다. 대상은 뿌리 안에 남은 파일 선택 곁에서만 남는다(파일 없이 고른 대상도 푼다). 바뀐 것이 없으면 문맥을 다시 정하지 않는다(세대가 그대로). 같은 폴더를 다시 열면 아무것도 풀지 않는다.
+4. **보이는 문서와 공유 선택**(FR-UXA-4). 문서 탭이 활성이 될 때마다(처음 열 때 포함) 그 원문 보기의 `share_selection`을 부른다: 공유 선택이 다른 문서를 가리키거나 없으면 캐럿의 줄이 공유 선택이 된다. 그래서 개요와 명령 패널이 화면의 문서를 따른다.
+5. **CSV 탭의 다시 읽기**(FR-UXA-13). 읽기 전용인 CSV 테스트의 탭이 다시 활성이 되면(처음 연 활성은 빼고, 이미 활성인 탭을 다시 열 때 포함) `Documents::reload`로 파일을 다시 읽는다. 편집이 없으므로 잃을 것이 없다. 열린 CSV를 가져오기의 원천으로 고르면 그 문서도 다시 읽어, 미리 보기가 가져오기가 읽는 바이트를 본다. 다시 읽기를 거절하면 `다시 읽지 못함: {경로}: {원인}`이다.
+6. **세션의 경로**(FR-UXA-37). UI 상태의 세션은 저장한 적 없는 만든 문서(`Documents::saved_text`가 `None`)의 경로를 싣지 않는다: 그 파일은 없다.
+7. **예제 만들기**(FR-UXA-38). 폴더를 고른 뒤 쓰기 전에 벤치 연결과 실행을 다시 본다: 그사이 시작되었으면 아무것도 쓰지 않고 `쓸 수 없음(벤치 연결 또는 실행 중)`을 알린다. 쓰는 동안 시작되었으면 예제는 남고 열지 않으며, `예제 프로젝트를 {경로}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)`(`Example project created at {path} and not opened: …`)을 알린다. 만들기 자체의 원자성은 `hbs_workspace.md`의 FX-UI1 절이다.
+8. **창 닫기**(FR-ALL-03)는 49.6의 2.4다.

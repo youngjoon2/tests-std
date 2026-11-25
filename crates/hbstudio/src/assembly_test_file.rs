@@ -159,6 +159,17 @@ impl Assembly {
             }
             PathPurpose::ImportDestination(path, root) => {
                 if self.project_folder(cx) == root {
+                    // An open CSV tab of the file shows what the import reads (FR-UXA-13).
+                    let open = self.models.documents.read(cx).ids().into_iter().find(|id| {
+                        self.models
+                            .documents
+                            .read(cx)
+                            .snapshot(*id)
+                            .is_some_and(|snapshot| *snapshot.path == *path)
+                    });
+                    if let Some(id) = open {
+                        self.reload_csv(id, cx);
+                    }
                     self.destination(Input::External(path), Format::Hbt, cx)
                 }
             }

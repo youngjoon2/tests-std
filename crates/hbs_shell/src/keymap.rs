@@ -83,6 +83,10 @@ pub const KEYMAP: [(&str, ShellAction); 18] = [
     ("ctrl-shift-f12", ShellAction::MakeSafe),
     ("ctrl-shift-r", ShellAction::OpenReview),
 ];
+/// The keys of [`KEYMAP`] that no text field swallows, also while it composes (`ux.md` 2.2 and
+/// 7.1: "안전 상태로" is a dedicated key; Ctrl+S saves, committing the source view's composition
+/// first). The caller passes them to `hbs_ui::install_text_input_keymap_passing`.
+pub const DEDICATED_KEYS: [&str; 2] = ["ctrl-s", "ctrl-shift-f12"];
 /// The unmodified keys the shell keeps for the debugger: a key here is the whole key, so
 /// `shift-f5` and `ctrl-shift-f5` are not reserved (contract 55, `hbs_shell.md` 55.3).
 pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];

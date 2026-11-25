@@ -171,6 +171,18 @@ pub fn create_command(
                     view.language = language;
                     view.refresh_state();
                     if view.answer.is_some() {
+                        // A refused value's reason is made again in the new language (FR-UXA-10).
+                        let refused: Vec<_> = view
+                            .frame
+                            .fields
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, field)| matches!(field.state, FieldState::Refused(_)))
+                            .map(|(index, field)| {
+                                crate::interaction::Change::Field(index, field.text.clone())
+                            })
+                            .collect();
+                        view.pending.extend(refused);
                         view.pending.push_back(crate::interaction::Change::Findings);
                         view.start_change(cx);
                     }
@@ -265,7 +277,8 @@ impl CommandView {
                 cx,
             );
         }
-        self.invalidate(cx);
+        let same = self.targets(key.document, line);
+        self.invalidate_keeping(same, cx);
         self.frame.target = CommandTarget::Pending {
             document: key.document,
             line,
@@ -300,7 +313,8 @@ impl CommandView {
         {
             return Ok(());
         }
-        self.invalidate(cx);
+        let same = self.targets(answer.key.document, answer.line);
+        self.invalidate_keeping(same, cx);
         self.now = Some(now);
         self.frame.state = DerivedState::Searching;
         self.frame.message = Some(lang.label("Searching", "찾는 중").into());
@@ -463,15 +477,38 @@ impl CommandView {
         });
     }
     pub(crate) fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.invalidate_keeping(false, cx);
+    }
+    /// Whether the panel shows or waits for the form of `line` of `document`.
+    fn targets(&self, document: DocumentId, line: LineId) -> bool {
+        matches!(
+            self.frame.target,
+            CommandTarget::Pending { document: d, line: l }
+            | CommandTarget::Command { document: d, line: l, .. }
+                if d == document && l == line
+        )
+    }
+    /// Drops the form and its requests. With `keep_inputs` (a new form of the same line, as
+    /// after an applied value) the field inputs, their focus and the rows on screen stay until
+    /// the new rows replace them, so Tab goes on from the field it left (FR-UXA-9); a value a
+    /// field holds that the new form does not is kept as a draft.
+    pub(crate) fn invalidate_keeping(&mut self, keep_inputs: bool, cx: &mut Context<Self>) {
         self.generation += 1;
         self.busy = false;
         self.pending.clear();
         self.patches.clear();
-        self.mounted.clear();
+        if !keep_inputs {
+            self.mounted.clear();
+        }
         self.frame.vendor_specific = false;
+        let rows = if keep_inputs {
+            self.rows.clone()
+        } else {
+            Arc::from([])
+        };
         let old = (
             std::mem::replace(&mut self.frame.fields, Arc::from([])),
-            std::mem::replace(&mut self.rows, Arc::from([])),
+            std::mem::replace(&mut self.rows, rows),
             self.answer.take(),
             self.frame.help.take(),
         );
@@ -479,10 +516,12 @@ impl CommandView {
             drop(old);
         })
         .detach();
-        self.list.update(cx, |list, cx| {
-            list.clear_selection(cx);
-            list.set_count(0, cx);
-        });
+        if !keep_inputs {
+            self.list.update(cx, |list, cx| {
+                list.clear_selection(cx);
+                list.set_count(0, cx);
+            });
+        }
     }
     pub(crate) fn replace_fields(
         &mut self,

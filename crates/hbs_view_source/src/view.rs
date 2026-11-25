@@ -32,8 +32,8 @@ use hbs_ui::theme::Token;
 use hbs_ui::{InputError, StatusLabel, UiAppearance};
 use hbs_workspace::{
     Analysis, AnalysisError, AnalysisEvent, AnalysisKey, ChangeCause, CompletionList,
-    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents, FixState, Freshness,
-    NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
+    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents, EditFailure,
+    FixState, Freshness, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
 };
 
 use crate::find::matches;
@@ -147,6 +147,8 @@ pub struct SourceView {
     editor: Entity<DocumentEditor>,
     /// The revision and text the widget holds, shared with its host (3.2 item 4).
     held: HeldCell,
+    /// The service's refusal of the widget's last request, shared with its host.
+    refusal: crate::host::RefusalCell,
     /// The view's own tag in the shared selection (9.8 item 2).
     tag: ViewTag,
     followed_line: Option<LineId>,
@@ -288,8 +290,13 @@ impl SourceView {
         let reported = snapshot
             .as_deref()
             .and_then(|snapshot| line_at(&snapshot.text, first_offset(&snapshot.text)));
-        let host: Rc<dyn EditorHost> =
-            Rc::new(DocumentHost::new(documents.clone(), id, Rc::clone(&held)));
+        let refusal: crate::host::RefusalCell = Rc::new(RefCell::new(None));
+        let host: Rc<dyn EditorHost> = Rc::new(DocumentHost::new(
+            documents.clone(),
+            id,
+            Rc::clone(&held),
+            Rc::clone(&refusal),
+        ));
         let editor = cx.new(|cx| {
             DocumentEditor::new(
                 appearance.clone(),
@@ -385,6 +392,7 @@ impl SourceView {
             appearance,
             editor,
             held,
+            refusal,
             tag,
             followed_line: None,
             reported,
@@ -607,8 +615,19 @@ impl SourceView {
             .is_some()
     }
 
-    /// Emits `notice` for the assembly to show; the view draws none (3.5 item 4).
+    /// Emits `notice` for the assembly to show; the view draws none (3.5 item 4). A refusal of
+    /// the host whose reason the user can act on (a DUT profile or bench file that is read-only
+    /// while the bench is armed) is `EditRefused` with that reason, not the kit's
+    /// `Rejected(Refused)` (FR-UXA-2).
     fn notice(&mut self, notice: SourceNotice, cx: &mut Context<Self>) {
+        let refusal = self.refusal.borrow_mut().take();
+        let notice = match (notice, refusal) {
+            (
+                SourceNotice::Rejected(EditorError::Refused),
+                Some(failure @ EditFailure::SafetyLocked),
+            ) => SourceNotice::EditRefused(failure),
+            (notice, _) => notice,
+        };
         cx.emit(SourceViewEvent::Notice(notice));
     }
 
@@ -803,6 +822,22 @@ impl SourceView {
             }
             Err(error) => self.notice(SourceNotice::Rejected(error), cx),
         }
+    }
+
+    /// Makes the caret's line the shared selection when the shared selection names another
+    /// document or none (FR-UXA-4): the assembly calls it when the view's tab becomes the
+    /// visible one, so the panels that follow the shared selection follow the document on
+    /// screen. A selection already in this document stays as it is: it may be a line another
+    /// view of the same document chose. Nothing happens for a view without text or with the
+    /// caret on the end row of a text that ends with a line break.
+    pub fn share_selection(&mut self, cx: &mut Context<Self>) {
+        let shared = self.services.navigator().read(cx).selection();
+        if shared.is_some_and(|shared| shared.document == self.document) {
+            return;
+        }
+        let selection = self.editor.read(cx).selection();
+        self.reported = None;
+        self.report_caret(selection, cx);
     }
 
     /// Reports the caret's line to the shared selection when it moved to another line (9.8

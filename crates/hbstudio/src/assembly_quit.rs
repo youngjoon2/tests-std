@@ -10,7 +10,7 @@ use gpui::Context;
 use hbs_shell::{WindowEvent, layout_to_text};
 use hbs_text::Revision;
 use hbs_workspace::{
-    DocumentId, SESSION_TABS_MAX, SessionState, Stored, UiState, UiStateSaveFailure,
+    DocumentId, Documents, SESSION_TABS_MAX, SessionState, Stored, UiState, UiStateSaveFailure,
 };
 
 use super::{Assembly, AssemblyEvent, folder_root};
@@ -24,8 +24,9 @@ pub(super) enum QuitStep {
     /// A close was confirmed: waiting for the running writes. The revisions of the open
     /// documents at the confirmation tell an edit made meanwhile.
     Waiting(HashMap<DocumentId, Revision>),
-    /// The UI state is being written; its answer goes on.
-    Writing,
+    /// The UI state is being written; its answer goes on unless an edit came meanwhile. The
+    /// revisions are those of `Waiting`.
+    Writing(HashMap<DocumentId, Revision>),
     /// The quit ran.
     Done,
 }
@@ -87,12 +88,7 @@ impl Assembly {
         {
             return;
         }
-        let edited = documents.ids().into_iter().any(|id| {
-            documents
-                .snapshot(id)
-                .is_some_and(|snapshot| snapshot.dirty && seen.get(&id) != Some(&snapshot.revision))
-        });
-        if edited {
+        if edited_since(documents, seen) {
             // The window stays; the edit shows as `저장 안 됨`.
             self.quit = QuitStep::Idle;
             return;
@@ -101,21 +97,38 @@ impl Assembly {
             self.finish_quit(cx);
             return;
         }
+        let seen = seen.clone();
         let state = self.ui_state_value(cx);
-        self.quit = QuitStep::Writing;
+        self.quit = QuitStep::Writing(seen);
         self.models
             .ui_state
             .update(cx, |store, cx| store.save(state, cx));
     }
 
-    /// `Saved` or `SaveRefused` (refused: already shown at the start): the quit goes on.
+    /// `Saved` or `SaveRefused` (refused: already shown at the start): the quit goes on. An
+    /// edit made while the UI state was written stops it as one made before the write does
+    /// (49.6 item 2.2, FR-ALL-03); a save started meanwhile is waited for, and the UI state is
+    /// written again after it.
     pub(super) fn ui_state_written(&mut self, cx: &mut Context<Self>) {
-        if self.models.ui_state.read(cx).idle() {
-            match self.quit {
-                QuitStep::Writing => self.finish_quit(cx),
-                QuitStep::Waiting(_) => self.check_quit(cx),
-                QuitStep::Idle | QuitStep::Done => {}
+        if !self.models.ui_state.read(cx).idle() {
+            return;
+        }
+        match std::mem::replace(&mut self.quit, QuitStep::Idle) {
+            QuitStep::Writing(seen) => {
+                let documents = self.models.documents.read(cx);
+                if edited_since(documents, &seen) {
+                    // The window stays; the edit shows as `저장 안 됨`.
+                } else if documents.writes_running() > 0 {
+                    self.quit = QuitStep::Waiting(seen);
+                } else {
+                    self.finish_quit(cx);
+                }
             }
+            waiting @ QuitStep::Waiting(_) => {
+                self.quit = waiting;
+                self.check_quit(cx);
+            }
+            other @ (QuitStep::Idle | QuitStep::Done) => self.quit = other,
         }
     }
 
@@ -130,7 +143,7 @@ impl Assembly {
         let text =
             ui_state_save_failed_notice_in(self.parts.look().language, failure, write.as_ref());
         self.notice(NoticeLevel::Error, text, cx);
-        if matches!(self.quit, QuitStep::Writing) {
+        if matches!(self.quit, QuitStep::Writing(_)) {
             self.quit = QuitStep::Idle;
             self.ui_state_failed = true;
         } else {
@@ -157,7 +170,8 @@ impl Assembly {
 
     /// The UI state to keep (49.6 item 2.3, 49.10): the shell's layout text, the refused one,
     /// the recent folders and the session (the open folder, the document tabs' paths in strip
-    /// order and the active one's). Never unsaved text.
+    /// order and the active one's). Never unsaved text, and never the path of a created
+    /// document no save wrote: its file does not exist (FR-UXA-37).
     fn ui_state_value(&self, cx: &mut Context<Self>) -> UiState {
         let shell = self.shell.as_ref().map(|shell| shell.read(cx));
         let layout = shell.map(|shell| layout_to_text(&shell.state()));
@@ -166,6 +180,7 @@ impl Assembly {
         let documents = self.models.documents.read(cx);
         let path_of = |tab| {
             self.document_of(tab)
+                .filter(|id| documents.saved_text(*id).is_some())
                 .and_then(|id| documents.snapshot(id))
                 .map(|snapshot| Arc::clone(&snapshot.path))
         };
@@ -188,4 +203,14 @@ impl Assembly {
             session,
         }
     }
+}
+
+/// Whether a document has an edit it did not have when the close was confirmed: dirty at a
+/// revision other than the one `seen` holds for it (49.6 item 2.2).
+fn edited_since(documents: &Documents, seen: &HashMap<DocumentId, Revision>) -> bool {
+    documents.ids().into_iter().any(|id| {
+        documents
+            .snapshot(id)
+            .is_some_and(|snapshot| snapshot.dirty && seen.get(&id) != Some(&snapshot.revision))
+    })
 }

@@ -203,6 +203,9 @@ pub struct Picker {
     active: Option<usize>,
     scroll: UniformListScrollHandle,
     frame: Rc<RefCell<PickerFrame>>,
+    /// `tab` and `shift-tab` go on to the focus order around the picker instead of being
+    /// taken (`set_tab_passes`).
+    tab_passes: bool,
 }
 
 impl EventEmitter<PickerEvent> for Picker {}
@@ -269,6 +272,7 @@ impl Picker {
                 bounds: None,
                 viewport: None,
             })),
+            tab_passes: false,
         }
     }
 
@@ -448,6 +452,15 @@ impl Picker {
         }
     }
 
+    /// Lets `tab` and `shift-tab` go on to the focus order the picker stands in (the region
+    /// or scope around it), for a picker that is one stop of a dialog's Tab order (FR-UXA-6).
+    /// By default the picker takes them and does nothing (the palette and the finder, `ux.md`
+    /// 2.1.2). Either way, while the field composes or waits for a focus handover, `tab` only
+    /// commits the composition and focus stays.
+    pub fn set_tab_passes(&mut self, passes: bool) {
+        self.tab_passes = passes;
+    }
+
     /// The picker's keys, before the field sees them (capture phase). While the field is
     /// disabled the picker takes nothing, as the kit's combo box. While it composes, or
     /// waits for a focus handover, only `tab` is taken: it goes to the kit's handover path
@@ -465,6 +478,8 @@ impl Picker {
         if key == "tab" {
             if composing {
                 after_composition(window, cx, |_, _| {});
+            } else if self.tab_passes {
+                return;
             }
             cx.stop_propagation();
             return;

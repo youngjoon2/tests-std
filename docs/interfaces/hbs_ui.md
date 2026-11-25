@@ -252,7 +252,8 @@ Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서
 
 | 표면 | 계약 |
 |---|---|
-| `install_text_input_keymap(cx) -> Result<(), String>` | 앱 바인딩 등록을 끝낸 뒤 한 번 호출. 등록 실패는 초기화 오류 |
+| `install_text_input_keymap(cx) -> Result<(), String>` | 앱 바인딩 등록을 끝낸 뒤 한 번 호출. 등록 실패는 초기화 오류. `install_text_input_keymap_passing(cx, &[])`과 같다 |
+| `install_text_input_keymap_passing(cx, passing: &[&'static str]) -> Result<(), String>` | 같은 설치에서 `passing`의 온전한 키(한 키, gpui의 철자)는 조합 문맥에서도 보호하지 않는다: 그 키의 앱 바인딩이 조합 중에도 돈다. 어떤 칸도 삼키지 못하는 앱의 전용 키(`ux.md` 2.2의 "안전 상태로")를 위한 것이다. 바인딩이 없는 키, 한 키가 아닌 키는 오류이고 아무것도 설치하지 않는다(FR-UXA-1) |
 | `TEXT_INPUT_CONTEXT`, `TEXT_INPUT_COMPOSING_CONTEXT` | `HbsTextInput`, `HbsTextInput && composing`. 키트가 input의 현재 상태에 맞춰 설정 |
 | `TextInput::new(appearance, role, tab_index, window, cx)` | 빈 입력 entity. `InputTextStyle::{Ui, Content}`로 글자 역할 지정. 부모가 유한한 폭을 제공 |
 | `value()`, `composition()`, `selection_utf16()` | 확정 값의 `&str`, 조합 부분의 `Option<&str>`, 선택의 UTF-16 범위 |
@@ -777,7 +778,9 @@ keydown은 보내기/취소 사건을 반복하지 않는다. 빈 값의 보내�
 
 T058의 모든 앱 바인딩에 문맥을 두고 키트 보호를 마지막에 설치하는 의무,
 문맥 없는 등록의 원자적 거절, 재호출의 불변성은 그대로다. 비조합 상태에서는
-셸 키가 기존 action으로 잡히고, 조합 중에는 막힌다. 보호 이후 추가 바인딩이나
+셸 키가 기존 action으로 잡히고, 조합 중에는 막힌다. 예외는 설치가 받은 통과 키
+(`install_text_input_keymap_passing`)뿐이다: 그 키는 조합 중에도 앱의 action이 돌고, 조합은
+그 action이 확정하거나 그대로 둔다(FR-UXA-1). 보호 이후 추가 바인딩이나
 부모의 원시 keydown 우회까지 막아 주는 계약은 아니다.
 
 ### 높이·감기·스크롤과 관측
@@ -1617,6 +1620,7 @@ impl Picker {
         tab_index: isize, window: &mut Window, cx: &mut Context<Self>) -> Self;
     pub fn input(&self) -> Entity<TextInput>;
     pub fn active_index(&self) -> Option<usize>;
+    pub fn set_tab_passes(&mut self, passes: bool);
     pub fn frame(&self) -> PickerFrame;
     pub fn set_items(&mut self, query: &str, items: Vec<PickerItem>, cx: &mut Context<Self>) -> Result<bool, PickerError>;
 }
@@ -1672,7 +1676,9 @@ pub fn match_label(query: &str, label: &str) -> Option<LabelMatch>;
   묶음이 도는지는 확인하지 못했다(참고서 §10.6). 그래서 우리가 정한 줄이다.
 - `home`과 `end`는 칸의 캐럿 키다.
 - `tab`과 `shift-tab`은 소비되고 아무 일도 하지 않는다 [출발점]. 고르기 목록은 겹침 층에 뜨고
-  포커스는 칸에 머문다. Zed에서 검색 칸의 `tab`은 `picker::ConfirmCompletion`이고 팔레트에서 그것이
+  포커스는 칸에 머문다. `set_tab_passes(true)`인 고르기 목록은 두 키를 받지 않고 둘러싼 포커스
+  차례(영역이나 범위)로 보낸다: 대화 상자의 Tab 차례의 한 자리인 목록이다(구조 편집, FR-UXA-6).
+  조합 중의 `tab`은 어느 쪽이든 아래 줄대로 확정만 한다. Zed에서 검색 칸의 `tab`은 `picker::ConfirmCompletion`이고 팔레트에서 그것이
   하는 일은 확인하지 못했다.
 - 조합 중에는 고르기 목록의 키가 하나도 동작하지 않는다. 조합 중의 `tab`은 키트의 포커스 이전
   경로에 "더 하는 일 없음"과 함께 넘기고 소비한다: 조합이 확정되고 포커스는 그대로다(편집기와 같다,

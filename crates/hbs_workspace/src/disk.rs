@@ -87,7 +87,7 @@ fn too_large(bytes: u64) -> OpenError {
 /// as the open error that names it (27.18 item 2). A line of exactly the limit is opened.
 /// The numerical budget is the shared text row. Here the editor owns line boundaries:
 /// LF and CRLF end a line, while a lone CR remains part of its content.
-fn long_line(document: &TextDocument) -> Option<OpenError> {
+pub(crate) fn long_line(document: &TextDocument) -> Option<OpenError> {
     document.lines().iter().find_map(|line| {
         let bytes = (line.content.end - line.content.start) as u64;
         (bytes > LINE_MAX_BYTES).then_some(OpenError::LineTooLong {

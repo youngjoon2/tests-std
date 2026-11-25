@@ -79,6 +79,27 @@ pub fn save_cause_text_in(lang: crate::Language, error: &SaveError) -> String {
         SaveError::ReadOnlyCsv => lang
             .label("CSV source is read-only", "CSV 원문은 읽기 전용")
             .into(),
+        SaveError::SafetyLocked => lang
+            .label(
+                "Safety fields are read-only",
+                crate::display_words::SAFETY_READ_ONLY,
+            )
+            .into(),
+        SaveError::TooLarge { bytes, limit } => open_error_text_in(
+            lang,
+            &OpenError::TooLarge {
+                bytes: *bytes,
+                limit: *limit,
+            },
+        ),
+        SaveError::LineTooLong { line, bytes, limit } => open_error_text_in(
+            lang,
+            &OpenError::LineTooLong {
+                line: *line,
+                bytes: *bytes,
+                limit: *limit,
+            },
+        ),
         SaveError::UnknownDocument => lang.label("Document is not open", NOT_OPEN).to_owned(),
         SaveError::InProgress => lang
             .label("A save is already running", SAVE_RUNNING)

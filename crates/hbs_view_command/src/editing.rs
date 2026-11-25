@@ -1,8 +1,10 @@
 //! Token grammar belongs to catalog/script; previews are the structural editor's patches.
-use crate::{FieldKind, FieldRecord, FieldState};
-use hbs_schema::{Name, TreeKind, UnitTable, ValueType};
+use crate::{FieldKind, FieldRecord, FieldState, RangeNote};
+use hbs_plan::FieldLimit;
+use hbs_schema::{Name, TreeKind, UnitTable, Value, ValueType};
 use hbs_script::{EditOp, NodeKind, ValueExpr};
 use hbs_text::{LineId, Patch, TextDocument};
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 pub(crate) fn preview(
@@ -52,29 +54,36 @@ fn prepare(
             ValueType::Role(_) if matches!(expression, ValueExpr::Word(_)) => {}
             ValueType::Unit if units.lookup(text).is_some() => {}
             _ => {
-                hbs_catalog::read_typed_value(&TreeKind::Text(text.to_owned()), value_type, units)
-                    .map_err(|kind| match kind {
-                        hbs_catalog::CatalogKind::UnitMissing => lang
-                            .label("Quantity has no unit", "단위가 없는 양")
-                            .to_owned(),
-                        hbs_catalog::CatalogKind::UnitUnknown => lang
-                            .label(
-                                "Spelling missing from the unit table",
-                                "단위 표에 없는 철자",
-                            )
-                            .to_owned(),
-                        hbs_catalog::CatalogKind::ValueType => lang
-                            .label(
-                                "Value does not match the declared type",
-                                "선언된 타입의 값이 아님",
-                            )
-                            .to_owned(),
-                        other => hbs_ui::ui_format!(
-                            lang,
-                            "Value unknown to this version {other:?}",
-                            "이 버전이 모르는 값 {other:?}"
-                        ),
-                    })?;
+                let value = hbs_catalog::read_typed_value(
+                    &TreeKind::Text(text.to_owned()),
+                    value_type,
+                    units,
+                )
+                .map_err(|kind| match kind {
+                    hbs_catalog::CatalogKind::UnitMissing => lang
+                        .label("Quantity has no unit", "단위가 없는 양")
+                        .to_owned(),
+                    hbs_catalog::CatalogKind::UnitUnknown => lang
+                        .label(
+                            "Spelling missing from the unit table",
+                            "단위 표에 없는 철자",
+                        )
+                        .to_owned(),
+                    hbs_catalog::CatalogKind::ValueType => lang
+                        .label(
+                            "Value does not match the declared type",
+                            "선언된 타입의 값이 아님",
+                        )
+                        .to_owned(),
+                    other => hbs_ui::ui_format!(
+                        lang,
+                        "Value unknown to this version {other:?}",
+                        "이 버전이 모르는 값 {other:?}"
+                    ),
+                })?;
+                if let Some(reason) = out_of_range(&value, field.range.as_ref()) {
+                    return Err(reason.text(lang).to_owned());
+                }
             }
         }
     }
@@ -142,5 +151,49 @@ fn expression(text: &str) -> Result<ValueExpr, ()> {
     match expression {
         Some(value) if script.diagnostics.is_empty() => Ok(value.value.clone()),
         _ => Err(()),
+    }
+}
+
+/// Why a typed value is outside what the form allows (judgment 96 D-14, `ux.md` 5): the
+/// declared range narrowed by the DUT limit the field is bound to. The words are those the
+/// structural editor refuses the same value with (`AuthorIssue`): above the limit's maximum,
+/// outside the declared range, and a quantity below zero against a limit (the planner's
+/// `limit-negative`). A value below the limit's minimum is allowed, as the planner allows it.
+/// Two values that cannot be compared are left to the analysis.
+fn out_of_range(value: &Value, range: Option<&RangeNote>) -> Option<hbs_ui::UiPhrase> {
+    let range = range?;
+    if let Some((low, high)) = &range.declared
+        && (order(value, low) == Some(Ordering::Less)
+            || order(value, high) == Some(Ordering::Greater))
+    {
+        return Some(hbs_ui::UiPhrase::new(
+            "Value outside the declared range",
+            "값이 선언 범위를 벗어남",
+        ));
+    }
+    if let (Some(FieldLimit::Bound(limit)), Value::Quantity(got)) = (&range.limit, value) {
+        if got.compare(&limit.max) == Ok(Ordering::Greater) {
+            return Some(hbs_ui::UiPhrase::new(
+                "Value exceeds the DUT limit",
+                "값이 DUT 한계를 넘음",
+            ));
+        }
+        if got.value.mantissa() < 0 {
+            return Some(hbs_ui::UiPhrase::new(
+                "Invalid declaration or argument",
+                "선언 또는 인자가 올바르지 않음",
+            ));
+        }
+    }
+    None
+}
+
+/// The order of two values of one kind; `None` for values that do not compare.
+fn order(a: &Value, b: &Value) -> Option<Ordering> {
+    match (a, b) {
+        (Value::Quantity(a), Value::Quantity(b)) => a.compare(b).ok(),
+        (Value::Int(a), Value::Int(b)) => Some(a.cmp(b)),
+        (Value::Address(a), Value::Address(b)) => Some(a.cmp(b)),
+        _ => None,
     }
 }
