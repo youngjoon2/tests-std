@@ -3,8 +3,9 @@ base PENDING
 path crates/hbs_workspace/**
 path crates/hbs_plan/src/assemble.rs
 path crates/hbs_plan/src/assemble/**
-path crates/hbs_plan/src/completion.rs
-path crates/hbs_plan/src/completion/**
+path crates/hbs_plan/src/complete.rs
+path crates/hbs_plan/src/input.rs
+path crates/hbs_plan/src/build.rs
 path crates/hbs_plan/src/form.rs
 path crates/hbs_plan/src/form/**
 path crates/hbs_plan/src/lib.rs
