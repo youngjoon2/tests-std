@@ -15,3 +15,8 @@ F2 [경미] `docs/interfaces/hbs_plan.md`의 새 19.3.1이 19.3의 표와 닫는
 F3 [경미] `crates/hbs_cli/tests/fx_conf/mod.rs`의 모듈 주석이 `hbs_cli.md` 22.9.1을 부른다. 이 꾸러미가 더한 절은 22.6.1이다.
 
 R3 (요청 3) 새 템플릿 `modbus_tcp_supply`를 `fixtures/s4/transport/templates.digests`(판을 올린다)와 `hbs_cli`의 `conformance_data` 템플릿 목록에 넣는다. 따로 둔 `fixtures/s9/conformance/template.digests`가 같은 사실을 두 번 적게 되면 하나로 모은다. 다이제스트는 손으로 센다.
+
+## 수정 회차 1의 덧붙임 (2026-11-26, 주도 세션)
+
+F4 [주요] 커밋 7c70cfef 뒤 main에 FX-MEAS(1c676ae7)가 들어와 `crates/hbs_cli/tests/hbs_cli.rs`에서 충돌한다.
+   실패 방식: `git merge-tree --write-tree 1c676ae7908142962e0edc43da9bee45065571cb 7c70cfef…`가 그 파일에서 `CONFLICT (content)`를 낸다. 기대: 충돌 없이 합쳐진다. 이 회차에 한해 main 커밋 `1c676ae7908142962e0edc43da9bee45065571cb`을 `git merge`로 합쳐 두 쪽의 `mod` 줄을 모두 남긴다(rustfmt의 차례). 범위 파일의 `base`를 그 커밋으로 바꿨다. 합친 트리에서 핵심 gate를 다시 통과시킨다. 다른 것은 바꾸지 않는다.
