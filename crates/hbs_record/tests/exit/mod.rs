@@ -20,6 +20,7 @@ fn test(verdict: Verdict) -> TestResult {
         engine_released: false,
         file_setup_failed: false,
         stopped: None,
+        cut_by: None,
     }
 }
 
@@ -48,6 +49,7 @@ fn run(tests: Vec<TestResult>) -> RunResult {
         attachments: Vec::new(),
         stops: Vec::new(),
         not_run: Vec::new(),
+        ends: Vec::new(),
         node_errors: Vec::new(),
     }
 }

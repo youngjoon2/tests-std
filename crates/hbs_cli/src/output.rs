@@ -5,7 +5,7 @@ use std::path::Path;
 
 use hbs_record::{
     EndState, FileResult, Header, InputKind, InputRef, NodeErrorEvent, NotRunEvent, NotRunReason,
-    RunResult, StopEvent, StopKind, TestResult,
+    RunEndEvent, RunResult, StopEvent, StopKind, TestResult,
 };
 use hbs_schema::language::{Language, StatusWord};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
@@ -136,24 +136,38 @@ fn not_run_word(reason: NotRunReason) -> String {
 
 /// The word of an end state that is not confirmed.
 pub(super) fn end_state(state: EndState) -> Option<&'static str> {
+    end_state_in(crate::presentation::language(), state)
+}
+
+/// The word of an end state that is not confirmed, in `lang`: ux 3's fixed words of the
+/// channel's end state (FX-END, FX-DOC1 6c: `Commanded (unverifiable)`, not another English).
+pub(crate) fn end_state_in(lang: Language, state: EndState) -> Option<&'static str> {
     match state {
         EndState::Confirmed => None,
-        EndState::Commanded => Some(crate::presentation::label(
-            "Commanded (unconfirmed)",
-            "지령됨(확인 불가)",
-        )),
-        EndState::Failed => Some(crate::presentation::label("Failed", "실패")),
-        EndState::Unknown => Some(crate::presentation::label("Unknown", "알 수 없음")),
+        EndState::Commanded => Some(lang.label("Commanded (unverifiable)", "지령됨(확인 불가)")),
+        EndState::Failed => Some(lang.label("Failed", "실패")),
+        EndState::Unknown => Some(lang.label("Unknown", "알 수 없음")),
+    }
+}
+
+/// The reason of a test an end of the run aborted, in the process's language: the stop's word
+/// for a person's stop (정지, 두 번째 정지), the end's word for an end without a line of its own
+/// (안전 상태로, 절전, …; FX-END). `None` when no end that the record names cut the test.
+fn aborted_by(test: &TestResult) -> Option<String> {
+    match (test.cut_by, test.stopped) {
+        (Some(NotRunReason::Stopped) | None, Some(kind)) => Some(stop_word(kind).to_owned()),
+        (Some(end), _) => Some(not_run_word(end)),
+        (None, None) => None,
     }
 }
 
 /// The line of one test: the stage label, the verdict word and the words of a failed file
 /// setup, a failed setup and a failed cleanup, in that order, and the title as written.
 fn test_line(label: &str, test: &TestResult) -> String {
-    let mut words = match (test.verdict, test.stopped) {
-        // A test a person's stop aborted carries the stop as its reason: 중단(정지).
-        (Verdict::Aborted, Some(kind)) => {
-            crate::console_format!("Aborted ({})", "중단({})", stop_word(kind))
+    let mut words = match (test.verdict, aborted_by(test)) {
+        // A test an end aborted carries the end as its reason: 중단(정지), 중단(안전 상태로).
+        (Verdict::Aborted, Some(end)) => {
+            crate::console_format!("Aborted ({})", "중단({})", end)
         }
         (verdict_of, _) => verdict(verdict_of),
     };
@@ -227,6 +241,17 @@ fn stop_line(label: &str, stop: &StopEvent, inputs: &[InputRef]) -> String {
     format!("[{label}] {}: {at}", stop_word(stop.kind))
 }
 
+/// The run's end that has no line of its own (record version 3, FX-END), and where it found the
+/// run: the end's word, as the reason of a test it cut or left unrun says it, and the place, or
+/// 위치 없음. The same shape as the line of a person's stop.
+fn end_line(label: &str, end: &RunEndEvent, inputs: &[InputRef]) -> String {
+    let at = end.step.as_ref().map_or_else(
+        || crate::presentation::label("No position", "위치 없음").to_owned(),
+        |step| position(step, inputs),
+    );
+    format!("[{label}] {}: {at}", not_run_word(end.reason))
+}
+
 /// The error of a node without a verdict line (FR-GAP-7): where, the phase and the cause as the
 /// record spells it, and its text when it has one.
 fn node_error_line(label: &str, error: &NodeErrorEvent, inputs: &[InputRef]) -> String {
@@ -263,8 +288,9 @@ pub(crate) fn lines(result: &RunResult, header: &Header, folder: &Path) -> Vec<S
 /// The result lines of a folded record after the profile's, without their line ends:
 /// `DUT 모델 없음` when the run had no model, a line per test, per selected test the run's end
 /// left unrun, per file scope whose setup or cleanup went wrong (`inputs` is the header's, which
-/// names the test files), per failed cleanup, per node error, per stop and per end state that is
-/// not confirmed, each in the fold's order, and last the run folder.
+/// names the test files), per failed cleanup, per node error, per stop, per end without a line of
+/// its own (`run_end`, FX-END) and per end state that is not confirmed, each in the fold's order,
+/// and last the run folder.
 pub(crate) fn result_lines(
     result: &RunResult,
     model: bool,
@@ -348,6 +374,7 @@ pub(crate) fn result_lines(
             .iter()
             .map(|stop| stop_line(label, stop, inputs)),
     );
+    lines.extend(result.ends.iter().map(|end| end_line(label, end, inputs)));
     lines.extend(result.end_states.iter().filter_map(|end| {
         end_state(end.state).map(|word| {
             crate::console_format!(
@@ -434,6 +461,7 @@ mod tests {
             engine_released: false,
             file_setup_failed: false,
             stopped: None,
+            cut_by: None,
         }
     }
 
@@ -460,6 +488,7 @@ mod tests {
             attachments: vec![],
             stops: Vec::new(),
             not_run: Vec::new(),
+            ends: Vec::new(),
             node_errors: Vec::new(),
         }
     }
@@ -886,6 +915,105 @@ mod tests {
                 "[시뮬레이션 실행] 미평가(안전 상태로): Second",
                 "기록: f",
             ]
+        );
+    }
+
+    /// FX-END (FX-DOC1 6c): the word of each end state that is not confirmed is ux 3's fixed
+    /// word in both languages; a confirmed one has none. Slips: the English
+    /// `Commanded (unconfirmed)` (the origin axis's word, not the end state's), a word in one
+    /// language only, a line for a confirmed channel.
+    #[test]
+    fn every_end_state_has_its_fixed_word_in_both_languages() {
+        use hbs_schema::language::Language;
+        let words = [
+            (EndState::Confirmed, None),
+            (
+                EndState::Commanded,
+                Some(("Commanded (unverifiable)", "지령됨(확인 불가)")),
+            ),
+            (EndState::Failed, Some(("Failed", "실패"))),
+            (EndState::Unknown, Some(("Unknown", "알 수 없음"))),
+        ];
+        for (state, word) in words {
+            assert_eq!(
+                super::end_state_in(Language::English, state),
+                word.map(|(english, _)| english)
+            );
+            assert_eq!(
+                super::end_state_in(Language::Korean, state),
+                word.map(|(_, korean)| korean)
+            );
+        }
+    }
+
+    /// FX-END (FR judgment 96 on the FX-ENG4 request 1): an end without a line of its own that
+    /// cut the last test. The test is 중단 with the end's word, and the end has its line with
+    /// where it found the run (or 위치 없음), after the stops and before the end states; there is
+    /// no unrun test. For every such end. Slips: the cut test without its reason (a bare 중단, or
+    /// 판정 없음 as before FX-END), the end's line missing (the run reads as one that ended by
+    /// itself), another word, the place left out.
+    #[test]
+    fn an_end_that_cut_the_last_test_is_its_reason_and_has_its_line() {
+        use hbs_record::{NotRunReason as End, RunEndEvent};
+        use hbs_schema::{ClockName, Nanos};
+        crate::presentation::korean_transcript();
+        let inputs = [InputRef {
+            kind: InputKind::Test,
+            path: "tests/two.hbt".to_owned(),
+            input: fake('a'),
+        }];
+        let words = [
+            (End::SafetyRequested, "안전 상태로"),
+            (End::IdleExpired, "유휴 한계 만료"),
+            (End::PauseExpired, "일시 정지 한계 만료"),
+            (End::SafePlanUnstored, "안전 계획 저장 안 됨"),
+            (End::Suspended, "절전"),
+            (End::IdentityMismatch, "신원 불일치"),
+            (End::RunError, "실행 오류"),
+        ];
+        for (reason, word) in words {
+            let mut cut = test(Verdict::Aborted, false, false);
+            cut.cut_by = Some(reason);
+            let mut run = result(Source::Simulated, vec![cut], vec![EndState::Unknown]);
+            for step in [
+                Some(StepRef {
+                    input: fake('a'),
+                    line: 5,
+                    path: vec![ScopeSeg::File, ScopeSeg::Test(1)],
+                }),
+                None,
+            ] {
+                run.ends.push(RunEndEvent {
+                    reason,
+                    step,
+                    at: Nanos(0),
+                    clock: ClockName::Virtual,
+                });
+            }
+            assert_eq!(
+                result_lines(&run, true, &inputs, Path::new("f")),
+                [
+                    format!("[시뮬레이션 실행] 중단({word}): 전원 켜기"),
+                    format!("[시뮬레이션 실행] {word}: tests/two.hbt:5 [file/test:1]"),
+                    format!("[시뮬레이션 실행] {word}: 위치 없음"),
+                    "[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음".to_owned(),
+                    "기록: f".to_owned(),
+                ],
+                "{reason:?}"
+            );
+        }
+        // A person's stop keeps its own word, the stop's kind, whichever field says it.
+        let mut stopped = test(Verdict::Aborted, false, false);
+        stopped.cut_by = Some(End::Stopped);
+        stopped.stopped = Some(hbs_record::StopKind::SecondStop);
+        assert_eq!(
+            result_lines(
+                &result(Source::Simulated, vec![stopped], vec![]),
+                true,
+                &[],
+                Path::new("f")
+            )[0],
+            "[시뮬레이션 실행] 중단(두 번째 정지): 전원 켜기"
         );
     }
 }

@@ -241,6 +241,14 @@ pub(super) fn body(
             out.string("title", &value.title);
             out.string("reason", value.reason.as_str());
         }
+        // Record version 3 (FX-END): the run's end that has no line of its own.
+        EventBody::RunEnd(value) => {
+            out.string("reason", value.reason.as_str());
+            if let Some(position) = &value.step {
+                step(out, position)?;
+            }
+            timestamp(out, value.at, value.clock);
+        }
         _ => return Err(unencodable("a line kind this version does not know")),
     }
     Ok(())

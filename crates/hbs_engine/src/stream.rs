@@ -528,9 +528,19 @@ impl EventLine {
             return None;
         }
         // E3: the reported earlier bound on the run clock, else the barrier's end. A bound
-        // that is not known, or after the instant the item was handed over, is no bound.
+        // that is not known, or after the instant the item was handed over, is no bound. Where
+        // the reported times are no evidence (a bench without the common counter, section
+        // 16.4's named exception), an item a line of a window without a delay received after
+        // its action was sent is evidence from the send instant (FX-END, the FX-BENCH judgment
+        // 3): the window's `js` once it is open, the instant the engine sent the action before.
+        // An item received before the send keeps the barrier's end.
         let earliest = match (run_clock, item.t.earliest) {
             (Some(clock), Some(earliest)) if item.clock == clock && earliest <= at => earliest,
+            (None, _) if self.from_send => match (self.span, self.known_start) {
+                (Some(span), _) if span.start <= at => span.start,
+                (None, Some(sent)) if sent <= at => sent,
+                _ => end,
+            },
             _ => end,
         };
         let evidence = TimeInterval {

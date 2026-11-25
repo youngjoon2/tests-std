@@ -77,6 +77,7 @@ fn run(
         attachments,
         stops: Vec::new(),
         not_run: Vec::new(),
+        ends: Vec::new(),
         node_errors: Vec::new(),
     }
 }

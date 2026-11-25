@@ -304,11 +304,40 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `tests/layers.hbt` | UTF-8, LF | `call dut.boot`, `call dut.settle` |
 | `layers.run.jsonl` | 기록 판 3 | 고정 제품 자리(std 0.3.0, `product_unverified`)로 `leaf`를 도는 `hbs run --simulated`의 기록. 머리의 가릴 필드는 `*`. 머리의 `procedure` 입력 셋(잎, 부모, 부모가 import한 파일)과 실행 입력 다이제스트(그 셋을 `procedure` 줄로)를 손으로 해시했다 |
 
-### s7/ends (FX-ENG4, 기록 판 2)
+### s8/multi_profile (FX-GEN, 판정 99)
 
-정지 밖의 끝이 남긴 돌지 않은 테스트의 손 기준이다. 모두 손으로 썼다.
+범용성 검토(GEN-V, GEN-X)의 시험 프로젝트를 회귀 fixture로 둔 것이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_gen/`이 실제 `hbs.exe`와 실제 시뮬레이터로 테스트 파일 × DUT 프로필의 표를 돌리고(`fmt --check`, `check`, `plan`, `run --simulated`, `export`) 칸마다 손으로 쓴 기대와 견준다. `hbs_workspace`의 `tests/derived/multi_profile.rs`도 읽는다.
+
+| 파일 | 무엇 |
+|---|---|
+| `hbstudio.toml` | 프로젝트. 팩 `lab`을 `=0.1.0`으로 고정한다 |
+| `duts/nova_base.dut.toml`, `nova_a.dut.toml`, `nova_b.dut.toml`, `orion.dut.toml` | 프로필 사슬(`nova_a`·`nova_b` → `nova_base`)과 다른 보드 `orion`. 층마다 `procedures`, `[var]` 상속 |
+| `duts/nova.sim.toml`, `orion.sim.toml` | 두 보드의 시뮬레이션 모델 |
+| `duts/*.proc.hbt`, `duts/family.hbt`, `commands/common.hbt` | 절차 파일과 그 import |
+| `tests/*.hbt` | 표의 테스트 파일(목록 프로필, 보드마다의 한계, 0 아래의 값 `signed.hbt`, 모든 보드에서 일부러 실패하는 `negatives.hbt`, 코드 명령 `code.hbt`, 풀리지 않는 줄의 `broken.hbt` 등) |
+| `.hbstudio/packs/lab/` | 프로젝트 팩 `lab`: 타입 넷, 드라이버 기술 파일 하나, 명령 파일 셋(`commands/`), `host_only` 코드 명령 `lab.sample@1`(`sample.py`). 이 PC의 저장소가 `lab`을 허용하지 않으면 그 실행은 `code-host-unavailable`로 거부된다(기계 의존, S3-CS와 같은 종류) |
+
+### s9/sim_command (FX-SIMCMD, 판정 96의 D-8)
+
+시뮬레이션 실행이 `host_only` 코드 명령을 띄우는 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_simcmd/`가 읽는다.
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
+| `hbstudio.toml`, `duts/adc_board.dut.toml` | UTF-8, LF | 프로젝트와 std `supply` 역할 `main` 하나의 프로필(모델 없음) |
+| `.hbstudio/packs/acme/pack.toml` | UTF-8, LF | 프로젝트 팩 `acme`: 설계 14장 꼴의 `acme.adc_read@1`(`int` 채널, V 측정 출력, 역할 하나, `sim = "host_only"`). 프로그램 `adc.exe`는 시험이 재생 상대를 복사해 둔다 |
+| `tests/adc.hbt` | UTF-8, LF | 테스트 둘: 명령의 출력을 그 자리에서 판정, 출력에 이름을 붙이고(`let s = call …`) 옮겨(`let t = $s`) 판정 |
+| `transcripts/adc_read.transcript` | `hbs-transcript 1` | 명령 프로세스의 손 대화록: 팩 다이제스트(`@HASH@`)로 인사, `command.run` 둘이 한 연결에서, 각각 `host.invoke`(쌍둥이 값)와 `host.wait` |
+| `transcripts/adc_stall.transcript` | 같다 | `command.run`을 받고 답하지 않는다(`! stall`): 실제 시간 한도 |
+
+### s7/ends (FX-ENG4, 기록 판 2. FX-END, 기록 판 3)
+
+정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4)와 끝 자체를 적는 줄 `run_end`(FX-END)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `make-safe.run.jsonl` | 기록 판 3, LF | 1단계 `s1/project/tests/no_verdict.hbt`(테스트 하나)를 `board_a`로 도는 시뮬레이션 실행에서 `wait`(7행) 중 "안전 상태로"가 온 기록: `run_end`(`safety_requested`, 7행), 테스트를 `stopped_on_error`로 떠남, 끝 안전화, 확인됨. 경로는 프로젝트 상대(타입 파일은 `*`). `hbs_wire`의 `tests/run_end_lines/`가 줄마다 왕복하고 접고 내보낸다 |
+| `make-safe.csv`, `make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 0), `[run]`의 `safety_requested` |
+| `ecu_a.dut.toml` | UTF-8, LF | `s2/example/duts/ecu_a.dut.toml`에서 `[identify]`의 기대값만 `0xEC0A0002`로 바꾼 것(모델은 `0xEC0A0001`을 둔다). `hbs_cli`의 `tests/fx_end/`가 예제 복사본의 프로필을 이것으로 바꿔 실제 시뮬레이터로 신원 불일치를 낸다 |
+| `identity-mismatch.csv`, `identity-mismatch.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행(`s2_flash.hbt`)의 내보내기: `Flash and run` `aborted`·`identity_mismatch`(검사 0), `[run]`의 `identity_mismatch`. 경로는 프로젝트 상대, `dut_digest`는 이 `ecu_a.dut.toml`의 것 |
 | `port-lost.script` | `hbs-transcript 1 bundle B` | `s7/stop/two.hbt`를 `board_a`로 도는 `hbs run`의 재생 상대: `s3/control/stop_safe_sim.script`의 첫 요청들(초기화, 열기, 안전 계획, `set`, `setpoint`, `on`) 뒤에 `on`에 답하지 않고 `! exit 1`로 끝난다(포트 상실) |
 | `port-lost.csv`, `port-lost.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행의 내보내기: 첫 테스트 `error`(이유 없음), 둘째 `not_evaluated`·`port_lost`, `[run]`의 `port_lost; main/1=unknown`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |

@@ -338,6 +338,7 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
         attachments: Vec::new(),
         stops: Vec::new(),
         not_run: Vec::new(),
+        ends: Vec::new(),
         node_errors: Vec::new(),
     })
 }

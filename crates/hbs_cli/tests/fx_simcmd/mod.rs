@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use hbs_catalog::PackPlace;
 use hbs_cli::{HostLimits, Install};
 use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustRecord};
-use hbs_record::{EventBody, ExitCode, LineValue, NodePhase, ReadCause};
+use hbs_record::{EventBody, ExitCode, LetSource, LineValue, NodePhase, ReadCause};
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_schema::{ClockName, Origin, Value, Verdict};
 use hbs_wire::{Known, control as c, device::Body, device::PeerInfo};
@@ -260,7 +260,8 @@ fn assert_both_ran(lines: &[EventBody]) {
 /// greets the process with the pack digest, gives it `command.run` with the command's virtual
 /// deadline, answers the `psu.voltage` callback with the twin's reading and the 2 ms wait with
 /// the virtual clock's arrival, and judges and records its output. The second test names the
-/// output (`let s = call …`) and copies the name (`let t = $s`), which its check reads. Exit 0.
+/// output (`let s = call …`) and copies the name (`let t = $s`), which its check reads, and the
+/// record holds both `let` lines with their sources (FX-END, [`assert_named_and_copied`]). Exit 0.
 /// Catches the old answer: preflight's `code-host-unavailable: acme.adc_read@1` (exit 2, no
 /// process started); and a host that greets with another digest, answers a callback with
 /// something else than the twin's value, or opens a second process for the second invocation
@@ -288,7 +289,57 @@ fn a_host_only_code_command_runs_to_its_verdict_and_record() {
     );
     let (received, expected) = case.journal(READ);
     assert_eq!(received, expected, "{err}");
-    assert_both_ran(&record(&folder));
+    let lines = record(&folder);
+    assert_both_ran(&lines);
+    assert_named_and_copied(&lines);
+}
+
+/// FX-END (FR judgment 96 on the FX-ENG4 request 2, FX-SIMCMD's remaining item): the second
+/// test's two `let` lines through the real host. `let s = call …` (line 18) names the command's
+/// output: the source `command` (the command's id as its `command_value` line spells it, the
+/// output `value`), the output's value (12 V) and origin (measured), the command's interval on the
+/// virtual clock. `let t = $s` (line 19) copies it: the source `from` (`s`), the same value and
+/// origin, no interval of its own. Catches a host or an engine that leaves the named output or the
+/// copy out of the record (their values were in no line before FX-ENG4), another source, another
+/// value or origin.
+fn assert_named_and_copied(lines: &[EventBody]) {
+    let lets: Vec<_> = lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::Let(binding) => Some(binding),
+            _ => None,
+        })
+        .collect();
+    let [named, copied] = lets.as_slice() else {
+        panic!("two let lines: {lines:#?}");
+    };
+    assert_eq!(
+        (named.name.as_str(), named.step.line, &named.source),
+        (
+            "s",
+            18,
+            &LetSource::Command {
+                command: "acme.adc_read@1".to_owned(),
+                output: hbs_schema::Name::new("value").unwrap(),
+            }
+        )
+    );
+    assert!(twelve_volts(&named.value), "{named:?}");
+    assert_eq!(named.origin, Some(Origin::Measured));
+    assert_eq!(named.clock, Some(ClockName::Virtual));
+    assert!(named.evidence.is_some(), "{named:?}");
+    assert_eq!(
+        (copied.name.as_str(), copied.step.line, &copied.source),
+        (
+            "t",
+            19,
+            &LetSource::From(hbs_schema::Name::new("s").unwrap())
+        )
+    );
+    assert_eq!(
+        (&copied.value, copied.origin, copied.evidence, copied.clock),
+        (&named.value, named.origin, None, None)
+    );
 }
 
 /// Acceptance 2: the same command without `host_only`, run by the real `hbs.exe`, is

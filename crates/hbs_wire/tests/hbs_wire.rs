@@ -16,7 +16,8 @@
 //! every record and session that cites it. Last, the host's reading of a `device.event` with
 //! each item's text as received (package S2-RF-N). And the record lines of version 2: a
 //! person's stop and the tests it left unrun (FX-STOP), the tests any other end left unrun, and the
-//! `let` of a code command's output and of a copied name (FX-ENG4).
+//! `let` of a code command's output and of a copied name (FX-ENG4). And the line of version 3 that
+//! says the run's end without a line of its own, with the hand record of a "make safe" (FX-END).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -39,6 +40,7 @@ mod received_events;
 mod record_answers;
 mod records;
 mod reissues;
+mod run_end_lines;
 mod shapes;
 mod stage_three_lines;
 mod stage_three_record;

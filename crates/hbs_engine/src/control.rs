@@ -5,7 +5,7 @@ use crate::session::{after, duration_deadline, reason};
 use crate::{Effect, EngineError, SafetyEffect, SessionControl};
 use hbs_record::{
     ArmEvent, ArmState, EventBody, Flow, NotRunReason, PauseAction, PauseEvent, RevocationReason,
-    StopEvent, StopKind,
+    RunEndEvent, StopEvent, StopKind,
 };
 use hbs_schema::Nanos;
 
@@ -22,14 +22,54 @@ pub(crate) struct Control {
     /// version 2, FX-ENG4): each selected test the walk does not enter is a `not_run` line with
     /// it. `None` while the run goes on to the end of its plan.
     pub(crate) unrun: Option<NotRunReason>,
+    /// When the engine accepted that end, on its clock (FX-END): the time of its `run_end` line.
+    pub(crate) ended_at: Option<Nanos>,
+    /// The `run_end` line of that end was written (FX-END): it is written once.
+    pub(crate) end_said: bool,
 }
 
 impl Control {
-    /// The run ends for `reason` unless an earlier end came first: the tests it leaves unrun are
-    /// said unrun because of that one.
-    pub(crate) fn end(&mut self, reason: NotRunReason) {
-        self.unrun.get_or_insert(reason);
+    /// The run ends for `reason`, accepted at `now`, unless an earlier end came first: the tests
+    /// it leaves unrun are said unrun because of that one, and only that one has its `run_end`
+    /// line ([`say_end`]).
+    pub(crate) fn end(&mut self, reason: NotRunReason, now: Nanos) {
+        if self.unrun.is_none() {
+            self.unrun = Some(reason);
+            self.ended_at = Some(now);
+        }
     }
+}
+
+/// The `run_end` line of the run's end (record version 3, FX-END, FR judgment 96 on the FX-ENG4
+/// request 1), once, for an end without a line of its own (a person's stop, a lost control side
+/// and a lost port have theirs): its reason, where the walk stands (the place a person's stop
+/// is said at, [`crate::walk::stop_step`]; none outside the walk), the time the engine accepted
+/// it, and the record's clock. It is written before the walk leaves the scopes the end cut, so
+/// the fold finds the test it cut open.
+pub(crate) fn say_end(
+    control: &mut Control,
+    walk: Option<&crate::walk::Walk>,
+    cx: &Context,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let (Some(reason), Some(at)) = (control.unrun, control.ended_at) else {
+        return Ok(());
+    };
+    if control.end_said || reason.has_own_line() {
+        return Ok(());
+    }
+    let step = match walk {
+        Some(walk) => crate::walk::stop_step(walk, cx)?,
+        None => None,
+    };
+    control.end_said = true;
+    out.push(Effect::Record(EventBody::RunEnd(RunEndEvent {
+        reason,
+        step,
+        at,
+        clock: cx.clock(),
+    })));
+    Ok(())
 }
 
 /// The end of a run whose session limit expired: the pause limit or the idle limit.
@@ -86,14 +126,14 @@ impl Run {
                         clock: cx.clock(),
                     })));
                     self.control.person = Some(kind);
-                    self.control.end(NotRunReason::Stopped);
+                    self.control.end(NotRunReason::Stopped, self.now);
                 }
                 if matches!(self.pending, Pending::Wait { .. }) {
                     self.pending = Pending::Nothing;
                 }
             }
             SessionControl::Safety => {
-                self.control.end(NotRunReason::SafetyRequested);
+                self.control.end(NotRunReason::SafetyRequested, self.now);
                 self.emergency = Some(reason("safety_requested", "explicit safety request"))
             }
             SessionControl::Pause => {
@@ -217,7 +257,7 @@ impl Run {
         };
         if let Some(why) = why {
             session.revoke(cx, self.now, why, out);
-            self.control.end(expired(why));
+            self.control.end(expired(why), self.now);
             self.emergency = Some(reason(
                 why.as_str(),
                 "session duration expired before the next action",
@@ -273,12 +313,14 @@ impl Run {
     /// `not_run` line with the end that came first. Before the walk began (while the simulator
     /// stores the first safe plans) that is every selected test. After the walk, nothing.
     pub(crate) fn cut_walk(
-        &self,
+        &mut self,
         cx: &Context,
         flow: Flow,
         now: Nanos,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
+        // The end's own line first, where the walk stands, before the scopes it cut are left.
+        self.say_end(cx, out)?;
         let before;
         let unentered = match &self.stage {
             Stage::Walking(walk) => {
@@ -295,6 +337,21 @@ impl Run {
             Some(reason) => crate::walk::unrun(unentered, cx, now, reason, out),
             None => Ok(()),
         }
+    }
+
+    /// The `run_end` line of the run's end, if it has none yet ([`say_end`]): where the walk
+    /// stands. Not before the run started (it has no record yet) and not after it finished.
+    pub(crate) fn say_end(
+        &mut self,
+        cx: &Context,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let walk = match &self.stage {
+            Stage::Walking(walk) => Some(walk),
+            Stage::SafePlans { .. } | Stage::Safing(_) => None,
+            Stage::Unstarted | Stage::Finished => return Ok(()),
+        };
+        say_end(&mut self.control, walk, cx, out)
     }
 
     pub(crate) fn simulator_safety(

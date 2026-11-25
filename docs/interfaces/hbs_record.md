@@ -138,7 +138,8 @@ pub struct ResourceEvent { pub step: Option<StepRef>, pub op: ResourceOp, pub ha
 #[non_exhaustive] pub enum EventBody { Header(Header), Refused(Refused), Fault(FaultEvent), SafePlan(SafePlanEvent),
     Enter(Enter), Leave(Leave), Action(ActionEvent), Read(ReadEvent), Wait(WaitEvent), Verdict(VerdictEvent),
     Safe(SafeEvent), EndState(EndStateEvent), Tail,
-    Subscribe(SubscribeEvent), Mark(MarkEvent), Stream(StreamEvent), Let(LetEvent), Resource(ResourceEvent) }   // 29c: 뒤의 다섯
+    Subscribe(SubscribeEvent), Mark(MarkEvent), Stream(StreamEvent), Let(LetEvent), Resource(ResourceEvent),   // 29c: 뒤의 다섯
+    /* 3단계와 FX-STOP의 갈래는 각 절 */ RunEnd(RunEndEvent) }                                  // FX-END(기록 판 3)
 pub struct Event { pub n: u64, pub source: Source, pub body: EventBody }
 // 필드 없는 라벨마다: as_str(&self) -> &'static str, parse(text: &str) -> Option<Self> (닫힌 표, 4.3절)
 // 29c(S2-C3): 줄의 값(4.5절). `From`과 `known`은 진짜다
@@ -162,13 +163,17 @@ pub struct ScopeResult { pub step: StepRef, pub scope: ScopeKind, pub title: Opt
 pub struct TestResult { pub step: StepRef, pub title: String, pub verdict: Verdict, pub checks: u32, pub setup_failed: bool,
     pub cleanup_failed: bool, pub lines: Vec<LineResult>,
     pub scopes: Vec<ScopeResult>, pub engine_released: bool, pub file_setup_failed: bool,      // 29c: 뒤의 셋
-    pub stopped: Option<StopKind> }                                                            // FX-STOP
+    pub stopped: Option<StopKind>,                                                             // FX-STOP
+    pub cut_by: Option<NotRunReason> }                                                         // FX-END: 끊은 끝의 이유
 pub struct FileResult { pub input: Digest, pub setup_failed: bool, pub cleanup_failed: bool, pub engine_released: bool }   // 29c
 pub struct EndStateResult { pub role: Name, pub channel: String, pub state: EndState }
 pub struct RunResult { pub complete: bool, pub refused: bool, pub faults: Vec<FaultKind>, pub source: Source,
     pub tests: Vec<TestResult>, pub end_states: Vec<EndStateResult>,
     pub files: Vec<FileResult>, pub attachments: Vec<String>,                                  // 29c: 뒤의 둘
-    pub stops: Vec<StopEvent>, pub not_run: Vec<NotRunEvent>, pub node_errors: Vec<NodeErrorEvent> }   // FX-STOP
+    pub stops: Vec<StopEvent>, pub not_run: Vec<NotRunEvent>, pub node_errors: Vec<NodeErrorEvent>,   // FX-STOP
+    pub ends: Vec<RunEndEvent> }                                                               // FX-END
+pub struct RunEndEvent { pub reason: NotRunReason, pub step: Option<StepRef>, pub at: Nanos, pub clock: ClockName }   // FX-END
+impl NotRunReason { pub fn has_own_line(&self) -> bool; }                                      // FX-END: stopped, control_lost, port_lost
 pub enum ExitCode { Clean = 0, Failed = 1, Errored = 2, NothingRan = 3, Unconfirmed = 4 }       // + Copy
 pub enum FoldError { NoHeader, UnknownRecordVersion { record: u32 }, OutOfOrder { n: u64 }, AfterTail { n: u64 },
     MixedSource { n: u64 }, Misplaced { n: u64 },
@@ -471,7 +476,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 순서 | 코드 | 언제 |
 |---|---|---|
 | 1 | 4 `Unconfirmed` | 기록이 미완이다(`complete`가 거짓), 또는 벤치나 연습 세션의 채널 끝 상태가 하나라도 `confirmed` 이외다(판정 64 K1) |
-| 2 | 2 `Errored` | 거부, 고장, 위치와 관계없는 제어 상실, 사람의 정지(기록 판 2, FX-STOP), 실행의 끝이 남긴 돌지 않은 선택 테스트(`not_run`, FX-ENG4: 실행이 끊겼다), 시뮬레이션의 미확인 끝 상태, 또는 테스트 판정 `Error`·`Aborted` |
+| 2 | 2 `Errored` | 거부, 고장, 위치와 관계없는 제어 상실, 사람의 정지(기록 판 2, FX-STOP), 실행의 끝이 남긴 돌지 않은 선택 테스트(`not_run`, FX-ENG4: 실행이 끊겼다), 줄이 따로 없는 실행의 끝(`run_end`, 기록 판 3, FX-END: 끊은 테스트가 없어도), 시뮬레이션의 미확인 끝 상태, 또는 테스트 판정 `Error`·`Aborted` |
 | 3 | 1 `Failed` | 판정이 `Fail`이나 `Inconclusive`인 테스트가 있다 |
 | 4 | 3 `NothingRan` | 돈 테스트가 없다: 들어간 테스트가 없거나, 모든 테스트의 판정이 `Skipped`다(6.5절의 규칙 6) |
 | 5 | 0 `Clean` | 그 밖. `NoVerdict` 테스트도 여기다. 이 코드가 그 테스트를 통과라 부르지 않는다 |
@@ -1236,7 +1241,9 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 | `identity_mismatch` | 파괴적 호출 앞의 신원 불일치 | 없다(거부된 동작 줄과 `fault`) |
 | `run_error` | 그 밖에 엔진이 만나 안전 순서로 실행을 끝낸 오류(통전 기록부 쓰기 실패, 끝나지 않은 코드 명령이나 수동 호출, 바뀐 접속, 무장 기한 등). 원인은 앞의 줄에 있다 | 없다 |
 
-**접기(규칙 5를 넓힘).** `not_run` 줄은 판 2에서, 열린 범위 밖에서, 테스트의 단계(`[file, test:<k>]`)를 지닐 때 선다. 그 끝을 적은 줄이 모든 기록에 있는 이유는 그 줄 뒤에만 선다: `stopped`는 `stop` 뒤, `control_lost`는 `control_lost` 뒤, `port_lost`는 `fault` `port_lost` 뒤. 나머지 이유는 줄이 따로 없는 끝이라 `not_run` 줄이 그 끝의 기록이다. 그 밖은 `Misplaced`다. 결과는 `RunResult::not_run`이다.
+위 표의 "없다"는 FX-ENG4 때의 사실이다. 기록 판 3부터 그 끝들은 `run_end` 줄이 적는다(아래 「끝 자체를 적는 줄」, FX-END). 셋째 열이 `stop`, `control_lost`, `fault` `port_lost`인 셋이 `NotRunReason::has_own_line`이다.
+
+**접기(규칙 5를 넓힘).** `not_run` 줄은 판 2에서, 열린 범위 밖에서, 테스트의 단계(`[file, test:<k>]`)를 지닐 때 선다. 그 끝을 적은 줄이 모든 기록에 있는 이유는 그 줄 뒤에만 선다: `stopped`는 `stop` 뒤, `control_lost`는 `control_lost` 뒤, `port_lost`는 `fault` `port_lost` 뒤. 나머지 이유는 줄이 따로 없는 끝이라 `not_run` 줄이 그 끝의 기록이다(FX-END 뒤의 엔진은 그 앞에 `run_end` 줄을 쓰지만, 그 전에 쓴 기록에는 없으므로 `not_run`은 `run_end` 없이도 선다). 그 밖은 `Misplaced`다. 결과는 `RunResult::not_run`이다.
 
 **종료 코드(7절 2행).** `not_run` 줄이 하나라도 있으면 2다: 실행이 끊겼다(설계 7장의 `중단`). 미완이나 미확인 끝 상태의 4가 먼저다. 그래서 시뮬레이터의 "안전 상태로"가 남은 테스트를 두고 끝난 실행은 0이 아니다(FX-ENG4 전에는 0이었다).
 
@@ -1260,7 +1267,7 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 
 판단 D-22의 기록 몫이다. 계획은 실행 프로필의 사슬에서 `procedures`를 쓴 층마다의 절차 파일과 그것이 import한 파일의 줄을 돌린다(`hbs_plan.md` 4.10의 20). 판 2의 머리는 절차 파일을 하나(가장 가까운 층의 것)만 적어서, `hbs run`은 다른 절차 파일의 줄을 돌리는 실행을 멈췄다(기록에 없는 입력으로 돌지 않으려고).
 
-**판.** `RECORD_VERSION`은 3이다. 쓰는 쪽(`hbs_cli`)은 판 3을 쓴다. 접기는 판 1, 2, 3을 모두 받는다(`RECORD_VERSIONS_READ`). 판 2에만 있는 줄과 철자는 판 3에도 선다(판 2의 규칙은 `record < 2`로만 막는다). 새 줄과 새 멤버는 없다. 판을 올린 것은 머리의 `procedure` 입력의 뜻이 바뀌었기 때문이다: 판 1·2의 머리에서 그것은 가장 가까운 층의 절차 파일 하나이고, 판 3의 머리에서는 실행에 쓰인 절차 파일 모두다. 판 2를 읽는 쪽이 판 3의 첫 `procedure`를 프로필의 하나뿐인 절차 파일로 읽지 않게 한다.
+**판.** `RECORD_VERSION`은 3이다. 쓰는 쪽(`hbs_cli`)은 판 3을 쓴다. 접기는 판 1, 2, 3을 모두 받는다(`RECORD_VERSIONS_READ`). 판 2에만 있는 줄과 철자는 판 3에도 선다(판 2의 규칙은 `record < 2`로만 막는다). FX-GEN2 때 새 줄과 새 멤버는 없었다(FX-END가 판 3에 `run_end` 줄을 더했다: 아래 하위 절). 판을 올린 것은 머리의 `procedure` 입력의 뜻이 바뀌었기 때문이다: 판 1·2의 머리에서 그것은 가장 가까운 층의 절차 파일 하나이고, 판 3의 머리에서는 실행에 쓰인 절차 파일 모두다. 판 2를 읽는 쪽이 판 3의 첫 `procedure`를 프로필의 하나뿐인 절차 파일로 읽지 않게 한다.
 
 **머리의 `procedure` 입력**(`InputKind::Procedure`, `hbs_cli.md` 20.8절). 실행 프로필의 사슬에서 `procedures`를 쓴 층마다, 가까운 층부터, 그 절차 파일 하나, 각각 뒤에 그 import의 닫힘의 파일들(닫힘의 차례)이다. 항목마다 경로와 다이제스트가 있고, 실행 입력 다이제스트에 같은 차례의 `procedure` 줄로 든다(`hbs_files.md` 29.3절). 같은 파일이 두 층의 닫힘에 들면 든 자리마다 항목이다(`hbs_cli.md` 20.8절의 "같은 파일이 두 목록에 들 때").
 
@@ -1272,12 +1279,45 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 
 **시험.** `tests/fold/mod.rs`의 `the_record_version_is_3_and_versions_1_and_2_are_still_read`, `only_a_header_of_version_3_names_more_than_one_procedure_file`, `a_header_of_another_record_version_is_refused`. `hbs_cli`의 `tests/fx_gen/fx_gen2.rs`의 `procedures`, `the_reference_record_of_version_3`.
 
+### 끝 자체를 적는 줄 (FX-END, FR 판정 96의 FX-ENG4 요청 1)
+
+판 3의 철자 표에 줄 종류 하나를 더하는 작은 계약 변경이다. `RECORD_VERSION`은 3 그대로다(판 3은 아직 내보낸 적이 없는 판이다). 판 1·2 기록에는 이 줄이 설 자리가 없다(`Misplaced`).
+
+**고친 틈.** FX-ENG4 뒤에도 자기 줄이 없는 끝("안전 상태로", 절전, 유휴·일시 정지 한계 만료, 저장되지 않은 안전 계획, 신원 불일치, 실행 오류)이 마지막 테스트를 끊으면 남은 선택 테스트가 없어 `not_run` 줄도 없었다. 기록 어디에도 그 끝이 없었다: 끊긴 테스트는 `stopped_on_error`로 떠날 뿐이라 그 전까지의 판정 줄대로 통과나 판정 없음으로 접혔고 종료는 0일 수 있었다. 설계 7장은 「중단」을 2로 본다.
+
+**새 줄.** 멤버의 차례와 바이트는 `hbs_wire.md` 8.3절이다.
+
+| `k` | 멤버 | 타입과 뜻 |
+|---|---|---|
+| `run_end` | `reason`, `step`?, `at`, `clock` | `RunEndEvent`. 자기 줄이 없는 실행의 끝을 엔진이 받아들였다. 꼴은 `stop` 줄과 같다. `reason`은 `NotRunReason`의 철자이고 자기 줄이 없는 끝의 것만 선다(`NotRunReason::has_own_line`이 거짓: `safety_requested`, `idle_expired`, `pause_expired`, `safe_plan_unstored`, `suspended`, `identity_mismatch`, `run_error`). `step`은 받아들인 때의 위치다: 정지 줄과 같은 규칙(준비·본문·정리에서 걷던 노드, 또는 watch를 무장하던 테스트. 테스트 사이, watch를 닫는 중, 해제 중, 걷기 밖에는 없다). `at`은 엔진이 그 끝을 받아들인 시각, `clock`은 기록의 시계다 |
+
+엔진은 실행의 첫 끝(`not_run`의 이유가 되는 끝)에만 이 줄을 쓴다: 한 실행에 많아야 하나다. 그 끝이 자기 줄이 있는 끝(사람의 정지, 제어 상실, 포트 상실)이면 쓰지 않는다. 그 뒤의 끝은 실행의 끝을 바꾸지 않는다(`hbs_engine.md` 17.12.2절).
+
+**접기.**
+
+1. `run_end` 줄은 판 3에서 머리와 꼬리 사이 어디든 선다. 자기 줄이 있는 이유(`stopped`, `control_lost`, `port_lost`)의 `run_end`는 `Misplaced`다: 그 끝은 자기 줄이 적는다.
+2. `step`이 있으면 정지 줄의 자리 규칙(기록 판 2 절의 규칙 1)대로 열린 테스트나 파일 범위 안에 선다. 자리가 없으면 `Misplaced`다.
+3. 준비나 본문의 끝은 그 테스트를 끊는다: 그 자리의 범위와 테스트에 `Aborted` 후보를 준다. 아무것도 실패하지 않았으므로 준비 실패를 세우지 않고 검사 수를 늘리지 않는다. 파일 준비의 끝은 그 루트에 `Aborted`를 준다.
+4. **끊은 끝의 이유(`TestResult::cut_by`, 판단의 "`TestResult::stopped`를 끝의 이유로 넓힘").** 테스트의 준비나 본문을 끊은 첫 끝의 이유다: 사람의 정지는 `stopped`(정지의 종류는 지금처럼 `TestResult::stopped`), `run_end`의 끝은 그 이유. 테스트는 `중단(그 끝의 이유)`다. 다른 크레이트가 `stopped`의 꼴을 쓰므로 그 필드는 바꾸지 않고 넓은 필드를 더했다. 제어 상실과 포트 상실은 지금처럼 자기 줄과 흐름이 접는다(이 필드는 없다).
+5. 정리의 끝은 남은 정리를 건너뛴 것이다(설계 7장: 그런 끝은 정리 없이 안전 순서로 간다): 정리 실패이고 `cleanup_failures`에 그 끝의 철자로 남는다. 본문 판정은 그대로다.
+6. `step`이 없는 끝은 테스트를 바꾸지 않는다.
+7. `RunResult::ends`가 `run_end` 줄을 기록 순서로 지닌다. 종료 코드(7절 2행): `run_end` 줄이 하나라도 있으면 2다(끊은 테스트가 없어도). 미완이나 미확인 끝 상태의 4가 먼저다.
+8. `not_run` 줄의 규칙(위 FX-ENG4 하위 절)은 그대로다. `run_end` 없이 쓴 판 3 기록(FX-END 전)도 지금처럼 접힌다.
+
+**판정 줄의 미평가 이유.** 늘리지 않았다. 자기 줄이 없는 끝이 걷기를 끊으면 엔진은 열린 범위를 `stopped_on_error`로 떠날 뿐이고 남은 판정 줄을 쓰지 않는다(정지와 달리). 그래서 그 줄들의 이유가 설 자리가 없다(`hbs_engine.md` 17.12.2절).
+
+**내보내기(판 2 그대로, 아래 절).** 그 끝이 끊은 테스트의 `reason`과 JUnit `error`의 `message`는 그 끝의 철자다. `[run]`의 이유에는 `run_end`의 철자를 한 번 더한다(fault 종류 다음, 같은 철자는 한 번).
+
+**손 기준.** `fixtures/s7/ends/make-safe.run.jsonl`(손으로 씀): 1단계 `no_verdict.hbt`의 하나뿐인 테스트의 `wait`에서 "안전 상태로"가 온 시뮬레이션 실행. 그 보고는 `make-safe.csv`, `make-safe.xml`이다. 같은 기록에서 `run_end` 줄만 빼면(FX-END 전의 기록) 판정 없음과 종료 0으로 접힌다. `fixtures/s7/ends/identity-mismatch.csv`·`.xml`은 실제 `hbs.exe`와 `hbs-sim.exe`의 신원 불일치 실행의 보고다(`hbs_cli.md` 7.7절).
+
+**시험.** `tests/run_end/`(끝마다 본문을 끊음, 준비와 step, 정리의 끝, 자리 없는 끝, 첫 끝이 이유, 판 1·2와 자기 줄이 있는 이유의 자리 없음), `hbs_wire`의 `tests/run_end_lines/`(손 바이트, 없는 꼴의 거부, 손 기준 기록의 왕복·접기·보고), `hbs_engine`의 `tests/stage_three/fx_end.rs`(끝마다 마지막 테스트를 끊는 시뮬레이션·연습 실행: 줄, 접기, 종료 코드, JUnit·CSV), `tests/stage_two/guard.rs`의 `a_mismatched_identity_stops_the_run`, `hbs_cli`의 `tests/fx_end/`.
+
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 
 `EXPORT_VERSION`은 2다. 판 1(아래 절)의 규칙은 그대로이고 아래를 더한다. 언어 옵션은 여전히 바이트에 영향을 주지 않는다.
 
-- **실행한 DUT 프로필(GEN-X-08).** 기록 머리의 `dut`(이름과 다이제스트)를 싣는다. JUnit은 `clock` 다음 속성 `dut`(이름)와 `dut_digest`(다이제스트 글)이다. CSV는 `verification` 다음 열 `dut`, `dut_digest`이고 모든 행에 같은 값이다. 그래서 같은 테스트를 다른 보드로 돌린 결과는 바이트가 다르다.
-- **DUT 모델(FR-VER-13).** 시뮬레이션 실행에만 있다. 머리의 `sim_model`이 없으면(DUT 모델 없음) 글 `none`, 있으면 그 모델의 다이제스트 글이다. JUnit은 `dut_digest` 다음 속성 `dut_model`, CSV는 `dut_digest` 다음 열 `dut_model`이다. 벤치 실행에는 그 속성이 없고 열은 비어 있다.
+- **실행한 DUT 프로필(GEN-X-08).** 기록 머리의 `dut`(이름과 다이제스트)를 싣는다. JUnit은 `<properties>` 안의 `clock` 다음 `<property>` 요소 둘이다: 이름 `dut`(값은 프로필 이름)와 `dut_digest`(다이제스트 글). `testsuite`의 속성이 아니다. CSV는 `verification` 다음 열 `dut`, `dut_digest`이고 모든 행에 같은 값이다. 그래서 같은 테스트를 다른 보드로 돌린 결과는 바이트가 다르다.
+- **DUT 모델(FR-VER-13).** 시뮬레이션 실행에만 있다. 머리의 `sim_model`이 없으면(DUT 모델 없음) 글 `none`, 있으면 그 모델의 다이제스트 글이다. JUnit은 `dut_digest` 다음 `<property>` 요소 `dut_model`, CSV는 `dut_digest` 다음 열 `dut_model`이다. 벤치 실행에는 그 요소가 없고 열은 비어 있다.
 - **실패의 근거(FR-VER-13).** 판정이 실패, 판정 불가, 오류인 테스트는 결정한 줄을 싣는다: 그 테스트의 판정 줄 가운데 판정이 테스트의 판정과 같은 첫 줄(기록 순서)이다. 그런 줄이 없으면(동작의 오류, 제어 상실 같은 것) 근거가 없다. 근거는 기록에 있는 사실뿐이다.
   - `evidence_line`: 그 줄의 물리 줄 번호(기록의 단계).
   - `expected`: 실행 폴더의 입력 사본에서 그 줄의 내용을 앞뒤 공백 없이 쓴 그대로. 사본은 다이제스트를 확인하고 읽으며, 없거나 다르면 판 1처럼 내보내기가 원인과 함께 실패한다.
@@ -1287,7 +1327,7 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 - **테스트 파일의 신원(GEN-R-18).** `id`가 없는 테스트의 classname과 `file`(CSV의 `file` 열, JUnit의 `file` 속성)은 머리 `inputs[].path`를 쓴 꼴에 기대지 않게 고친 글이다: 가름표는 `/`, `.` 마디는 없고, `..`는 앞 마디를 되돌린다(`tests\boot.hbt`, `./tests/boot.hbt`, `tests/x/../boot.hbt`는 모두 `tests/boot.hbt`). 절대 경로(`/`나 `\`로 시작하거나 첫 마디에 `:`가 있는 경로, 드라이브와 UNC 포함)는 그 PC의 폴더(사용자 이름이 들 수 있다)라 싣지 않고, 그 파일은 입력 다이제스트로 이름 붙인다. 고친 글이 같은 다이제스트에 둘 이상이면 판 1처럼 다이제스트다. 기록은 받은 경로 글을 그대로 지닌다(4.2절): 프로젝트 상대 경로를 기록에 쓰는 것은 기록을 쓰는 쪽(`hbs_cli`)의 몫이다.
 - **접기 결과.** 근거를 위해 `LineResult::evidence`가 실패, 판정 불가, 오류인 판정 줄의 `value`와 `origin`을 기록 그대로 지닌다(둘 다 없으면 `None`). 다른 판정의 줄은 `None`이다. fold는 값을 읽어 판정하지 않으므로 판정과 종료 코드는 바뀌지 않는다(6.4절).
 - CSV 머리: `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin`.
-- **사람의 정지(FX-STOP, 기록 판 2).** 판 2에 열을 더하지 않고 싣는다. 정지가 끊은 테스트(`Aborted`, `TestResult::stopped`)의 이유는 그 정지의 종류다: `reason` 열과 JUnit `error`의 `message`가 `stop`이나 `second_stop`. 선택했으나 정지 때문에 돌지 않은 테스트(`RunResult::not_run`)는 들어간 테스트들 뒤에 기록 순서로 한 행씩 온다: `verdict` `not_evaluated`, `reason` `stopped`, `checks` 0, JUnit은 `skipped`. 실행 단위 `[run]`의 이유에 정지의 종류를 기록 순서로 더한다(`control_lost` 다음). FX-ENG4: 다른 끝이 남긴 돌지 않은 테스트도 같은 행으로 오고(`reason`은 그 끝의 철자), `[run]`의 이유에는 줄이 따로 없는 끝의 철자(`stopped`, `control_lost`, `port_lost` 밖의 것)를 fault 종류 다음에 한 번씩 더한다. 그래서 테스트가 하나도 들어가지 않고 끝났어도 `[run]`은 `no_tests`가 아니라 그 끝의 오류다. 손 기준은 `fixtures/s7/stop/`의 `first-stop`, `second-stop`(재생 상대, `hbs run`), `debug-stop`(실제 시뮬레이터, 디버그 Stop)의 csv와 xml이다.
+- **사람의 정지(FX-STOP, 기록 판 2).** 판 2에 열을 더하지 않고 싣는다. 정지가 끊은 테스트(`Aborted`, `TestResult::stopped`)의 이유는 그 정지의 종류다: `reason` 열과 JUnit `error`의 `message`가 `stop`이나 `second_stop`. 선택했으나 정지 때문에 돌지 않은 테스트(`RunResult::not_run`)는 들어간 테스트들 뒤에 기록 순서로 한 행씩 온다: `verdict` `not_evaluated`, `reason` `stopped`, `checks` 0, JUnit은 `skipped`. 실행 단위 `[run]`의 이유에 정지의 종류를 기록 순서로 더한다(`control_lost` 다음). FX-ENG4: 다른 끝이 남긴 돌지 않은 테스트도 같은 행으로 오고(`reason`은 그 끝의 철자), `[run]`의 이유에는 줄이 따로 없는 끝의 철자(`stopped`, `control_lost`, `port_lost` 밖의 것)를 fault 종류 다음에 한 번씩 더한다. 그래서 테스트가 하나도 들어가지 않고 끝났어도 `[run]`은 `no_tests`가 아니라 그 끝의 오류다. 손 기준은 `fixtures/s7/stop/`의 `first-stop`, `second-stop`(재생 상대, `hbs run`), `debug-stop`(실제 시뮬레이터, 디버그 Stop)의 csv와 xml이다. FX-END(기록 판 3의 `run_end`): 자기 줄이 없는 끝이 끊은 테스트(`Aborted`, `TestResult::cut_by`)의 이유는 그 끝의 철자이고(사람의 정지는 지금처럼 정지의 종류), `[run]`의 이유는 그 끝을 `run_end` 줄에서도 읽는다(같은 철자는 한 번). 그래서 남은 테스트가 없어도 `[run]`이 그 끝의 오류다. 손 기준은 `fixtures/s7/ends/`의 `make-safe`, `identity-mismatch`의 csv와 xml이다.
 - 손 기준 `fixtures/s7/export/`의 xml과 csv 아홉 파일(찢긴 기록의 `torn-tail.csv` 포함, FX-CLI와 FX-MRG)을 판 2로 손으로 고쳤다. `outcomes.tsv`(판정 대응표)는 바뀌지 않았다. 시험: `hbs_record`의 `tests/export/`(근거, DUT 프로필, 모델 없음, 경로의 신원), `hbs_cli`의 `tests/export/`(같은 손 기준).
 
 ## 내보내기 판 1 (S7-CX, 기존 계약 19)

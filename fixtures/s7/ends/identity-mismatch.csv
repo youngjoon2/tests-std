@@ -1,0 +1,3 @@
+export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin
+2,test,simulated,false,tests/s2_flash.hbt,4,,Flash and run,aborted,identity_mismatch,0,,ecu_a,sha256:f883a951175bc22e7a09c6ce03ed68dc6952ed416a936cc10e1739a33725e8da,sha256:26dd6dc39341bae4f97e129c6359737ee8d4af7d1bc9b4c0295fc55a6041e345,,,,
+2,run,simulated,false,,,,,error,identity_mismatch,,,ecu_a,sha256:f883a951175bc22e7a09c6ce03ed68dc6952ed416a936cc10e1739a33725e8da,sha256:26dd6dc39341bae4f97e129c6359737ee8d4af7d1bc9b4c0295fc55a6041e345,,,,

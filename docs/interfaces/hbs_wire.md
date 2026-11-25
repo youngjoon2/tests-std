@@ -275,6 +275,23 @@ pub mod record {
 
 `tools/policy/wire-keys.txt`에 `command` 원천의 멤버 `output`을 더했다(`command`, `id`, `from`은 이미 있다). 이유의 철자는 값이다. 시험: `tests/end_lines/`(손 바이트의 읽기와 쓰기, 원천 없음·둘·출처 없음의 거부), `tests/generated/`(세 원천의 생성 값 왕복).
 
+### 8.3 FX-END: 끝 자체를 적는 줄 (판정 96의 FX-ENG4 요청 1)
+
+기록 판 3에 줄 종류 `run_end`를 더한다(`hbs_record.md` 기록 판 2 절의 「끝 자체를 적는 줄」 하위 절). 다른 줄의 바이트는 그대로다. 읽기는 줄마다 읽으므로 판을 보지 않는다: 판 1·2 기록에 이 줄이 서거나 자기 줄이 있는 이유(`stopped`, `control_lost`, `port_lost`)를 지니면 접기가 `Misplaced`로 거부한다.
+
+| `k` | `n`과 `source` 사이의 멤버, 이 차례 | 규칙 |
+|---|---|---|
+| `run_end` | `reason`, `step`?, `at`, `clock` | `reason`은 `NotRunReason`의 철자다(8.2절의 표). 다른 철자는 `WrongType { field: "reason" }`, 없으면 `Missing`. `step`은 위치가 없으면 없다. `at`(ns)과 `clock`은 언제나 있고, 없으면 `Missing` |
+
+손 바이트(실제 기준, `tests/run_end_lines/`):
+
+```text
+{"k":"run_end","n":6,"reason":"safety_requested","step":{"in":"sha256:7777…","line":7,"path":["file","test:1"]},"at":5,"clock":"virtual","source":"simulated"}
+{"k":"run_end","n":2,"reason":"idle_expired","at":9,"clock":"engine","source":"bench"}
+```
+
+`tools/policy/wire-fields.txt`에 줄 종류 `run_end`를 더했다. 멤버 이름(`reason`, `step`, `at`, `clock`)은 이미 `wire-keys.txt`의 일반 이름이다. 손 기준 기록 `fixtures/s7/ends/make-safe.run.jsonl`은 줄마다 읽고 같은 바이트로 다시 쓴다. 시험: `tests/run_end_lines/`(손 바이트의 읽기와 쓰기, 이유·시각·시계가 없거나 모르는 이유의 거부, 손 기준 기록의 왕복과 접기와 보고).
+
 ## 9. 기준 대화록 (주인: 계약 18)
 
 `fixtures/s1/transcripts/`. `.gitattributes`의 `* -text` 아래에서 바이트 그대로다. 모두 ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 손으로 썼고 제품 코드가 만든 것을 옮기지 않았다(15절).

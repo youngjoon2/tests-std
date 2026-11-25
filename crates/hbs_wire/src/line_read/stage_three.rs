@@ -5,8 +5,8 @@ use hbs_record::{
     ArmEvent, ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification,
     ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
     IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
-    NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason, PauseAction, PauseEvent, StopEvent,
-    StopKind, VerificationLevel,
+    NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason, PauseAction, PauseEvent, RunEndEvent,
+    StopEvent, StopKind, VerificationLevel,
 };
 
 pub(super) fn optional<'n, 'a, T>(
@@ -269,6 +269,19 @@ pub(super) fn body(
                 step,
                 title,
                 reason: fields.parsed("reason", NotRunReason::parse)?,
+            })
+        }
+        // Record version 3 (FX-END): the run's end that has no line of its own, in the shape of
+        // the stop line. Which reasons stand in it is the fold's (`hbs_record.md`).
+        "run_end" => {
+            let reason = fields.parsed("reason", NotRunReason::parse)?;
+            let step = optional(fields, "step", step_members)?;
+            let (at, clock) = timestamp(fields)?;
+            EventBody::RunEnd(RunEndEvent {
+                reason,
+                step,
+                at,
+                clock,
             })
         }
         _ => return Err(WireError::WrongType { field: "k" }),

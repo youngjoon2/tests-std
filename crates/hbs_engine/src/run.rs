@@ -770,6 +770,9 @@ impl Run {
     ) -> Result<(), EngineError> {
         loop {
             self.expire_session(cx, out);
+            // An end accepted since the last turn has its `run_end` line now, where the walk
+            // stands, before the safety sequence or the walk goes on (FX-END).
+            self.say_end(cx, out)?;
             if self.safety.is_none()
                 && self.emergency.is_none()
                 && self
@@ -806,7 +809,8 @@ impl Run {
                         "safe_plan_unstored",
                         device.description.name.as_str(),
                     ));
-                    self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
+                    self.control
+                        .end(hbs_record::NotRunReason::SafePlanUnstored, self.now);
                     continue;
                 }
                 if session.devices.iter().any(|d| d.storing) {
@@ -1072,7 +1076,8 @@ impl Run {
                             ),
                         );
                     }
-                    self.control.end(hbs_record::NotRunReason::SafePlanUnstored);
+                    self.control
+                        .end(hbs_record::NotRunReason::SafePlanUnstored, self.now);
                     self.emergency = Some(detail.unwrap_or_else(|| {
                         crate::session::reason("safe_plan_unstored", role.as_str())
                     }));
@@ -1363,7 +1368,11 @@ impl Run {
     /// (section 16.3). Its `event` line is written as it came; its `seq` is held against the
     /// last one (B12) and a watermark on the run clock is counted on a simulated run (B16 (a));
     /// a watermark on another clock, and one the host did not hand on as such, are recorded and
-    /// not used. The exchange outstanding stays outstanding.
+    /// not used. The exchange outstanding stays outstanding. A message that comes while no
+    /// exchange is outstanding (a call waiting for its energize journal or its safe plans, a code
+    /// command at work) is taken the same way: a bench sends its messages at any time, and the
+    /// message is written and judged by the rules of its lines, not an error of the run (FX-END,
+    /// the FX-BENCH fix round's judgment).
     fn streamed(
         &mut self,
         cx: &Context,
@@ -1381,10 +1390,6 @@ impl Run {
                 "a message names a stream the run did not subscribe, or whose subscription did not end done",
             ));
         };
-        if matches!(self.pending, Pending::Nothing) && !self.control.paused && self.safety.is_none()
-        {
-            return Err(lost_place());
-        }
         if at < self.now {
             return Err(unexpected(
                 "a message carries an instant before the engine clock",
@@ -1852,7 +1857,8 @@ impl Run {
             Stage::Walking(walk) if walk::in_cleanup(walk) => hbs_record::Flow::StoppedOnError,
             _ => hbs_record::Flow::PortLost,
         };
-        self.control.end(hbs_record::NotRunReason::PortLost);
+        self.control
+            .end(hbs_record::NotRunReason::PortLost, self.now);
         self.cut_walk(cx, flow, now, out)?;
         // 4. The end states not written yet, in open order. A confirm read that was lost is a
         // read that cannot be used; every other channel is unknown. A role whose safe state

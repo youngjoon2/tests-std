@@ -13,7 +13,8 @@
 //! record forms of row j0 (identity, regions, groups, refused reads, the refusals of
 //! preflight, a safe plan that sends nothing); the lines of a person's stop of record version
 //! 2 and their fold (FX-STOP); the `not_run` line of every other end of a run and the `let`
-//! lines of a code command's output and of a copied name (FX-ENG4).
+//! lines of a code command's output and of a copied name (FX-ENG4); the line of version 3 that says
+//! the run's end without a line of its own and its fold (FX-END).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -46,6 +47,8 @@ mod properties;
 mod record_answers;
 #[cfg(feature = "fixtures")]
 mod results;
+#[cfg(feature = "fixtures")]
+mod run_end;
 #[cfg(feature = "fixtures")]
 mod spelling;
 #[cfg(feature = "fixtures")]

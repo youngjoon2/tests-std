@@ -159,9 +159,12 @@ impl Run {
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
         // An error that ends the run with its safety sequence; the ends that have a reason of
-        // their own said it before they came here (FX-ENG4).
+        // their own said it before they came here (FX-ENG4). Its `run_end` line, when it is the
+        // run's end, before anything of the sequence (FX-END).
         if detail.is_some() {
-            self.control.end(hbs_record::NotRunReason::RunError);
+            self.control
+                .end(hbs_record::NotRunReason::RunError, self.now);
+            self.say_end(cx, out)?;
         }
         if let Some(safety) = &mut self.safety {
             if let (Some(connection), Some(cause)) = (affected, &detail)
@@ -1449,7 +1452,8 @@ impl Run {
         // cannot replace the original interruption or rewrite an earlier body verdict.
         let interrupted_walk = self.safety.is_none()
             && matches!(&self.stage, Stage::Walking(walk) if !crate::walk::in_cleanup(walk));
-        self.control.end(hbs_record::NotRunReason::PortLost);
+        self.control
+            .end(hbs_record::NotRunReason::PortLost, self.now);
         self.begin_safety(cx, Some(detail.clone()), out)?;
         let mut safety = self
             .safety
