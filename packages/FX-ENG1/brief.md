@@ -31,7 +31,8 @@
 | FR-FNA-27 | 경미 | 장비 사이에 낀 `safe_order`가 적힌 차례대로 돌지 않는다(판단 D-9) |
 | FR-FNA-28의 엔진 몫 | 경미 | `crates/hbs_engine/src/safe_order.rs`, `arming.rs`의 한국어 전용 글 |
 | FR-VER-13 | 경미 | 내보낸 JUnit·CSV에 실패의 근거(기대, 관측값)와 "DUT 모델 없음"이 없다. 내보내기 판을 올리는 계약 변경이다 |
-| GEN-X-08 | 주요 | 내보낸 JUnit·CSV에 실행한 DUT 프로필이 없어, 같은 테스트를 다른 보드로 돌린 결과가 바이트까지 같다. 기록 머리의 프로필(이름과 다이제스트)이 두 형식에 실린다. FR-VER-13과 같은 판 올림에 넣는다. 지적 원문은 `D:\hbstudio-wt\coord\packages\GEN-X\review.md`(2026-11-25 추가, 판정 98) |
+| GEN-X-08 | 주요 | 내보낸 JUnit·CSV에 실행한 DUT 프로필이 없어, 같은 테스트를 다른 보드로 돌린 결과가 바이트까지 같다. 기록 머리의 프로필(이름과 다이제스트)이 두 형식에 실린다. FR-VER-13과 같은 판 올림에 넣는다. `hbs run`의 결과 줄(`crates/hbs_cli/src/output.rs`)도 실행 프로필을 보인다. 지적 원문은 `D:\hbstudio-wt\coord\packages\GEN-X\review.md`(2026-11-25 추가, 판정 98·99) |
+| GEN-R-18 | 경미 | 내보낸 테스트의 신원(`id`가 없을 때의 classname 따위)이 부른 경로 글에 기대어 호출마다 달라지고, 앱에서 돈 기록은 그 PC의 절대 경로(사용자 이름이 들 수 있다)를 JUnit·CSV에 싣는다. 프로젝트 상대 경로처럼 PC와 호출에 기대지 않는 신원을 쓴다. 같은 판 올림에 넣는다. 원문은 `D:\hbstudio-wt\coord\packages\GEN-C\review-GEN-R.md`의 GEN-R-18(2026-11-25 추가, 판정 99) |
 
 ## 계약과 접점
 
