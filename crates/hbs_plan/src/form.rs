@@ -5,6 +5,7 @@
 //!
 //! Package FX-AUTH adds the form of a keyword line (`keyword`, 18.3.1): the values a `within`,
 //! `wait`, `expect`, `repeat`, `test` line and the like write, as fields of the same form.
+//! Package FX-ASK2 adds the text of the person lines `ask` and `operator`.
 
 mod keyword;
 
@@ -78,7 +79,8 @@ pub enum FormCommand {
     /// `repeat`, `test`, `step`. No declaration: the fields are the grammar's. A duration
     /// field is the engine's (`Quantity(Duration)`, whole nanoseconds and not below zero, as
     /// the planner reads it); the field of `test` and `step` is the title written to the end of
-    /// the line, not a value token.
+    /// the line, not a value token. Package FX-ASK2 adds `ask` and `operator`: one text field
+    /// (`question`, `instruction`), the line's value token as written.
     Keyword { keyword: hbs_script::Keyword },
 }
 

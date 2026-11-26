@@ -80,6 +80,8 @@ fn design_word(keyword: Keyword) -> &'static str {
         Keyword::Repeat => "repeat",
         Keyword::For => "for",
         Keyword::In => "in",
+        Keyword::Ask => "ask",
+        Keyword::Operator => "operator",
     }
 }
 
@@ -88,7 +90,7 @@ fn the_keywords_are_the_head_keywords_of_the_design_in_its_order() {
     // Design 6.2, the list of the keywords that start a line, word for word.
     let design = "hbt uses import group param test about id tags duts needs on watch setup \
                   teardown step within expect always never wait let call start stop attach \
-                  repeat for in";
+                  repeat for in ask operator";
     let declared = [
         Keyword::Hbt,
         Keyword::Uses,
@@ -119,13 +121,16 @@ fn the_keywords_are_the_head_keywords_of_the_design_in_its_order() {
         Keyword::Repeat,
         Keyword::For,
         Keyword::In,
+        // FX-ASK2: the two of the person lines, at the end of the list.
+        Keyword::Ask,
+        Keyword::Operator,
     ];
     let words: Vec<&str> = declared
         .iter()
         .map(|keyword| design_word(*keyword))
         .collect();
     assert_eq!(words, design.split_whitespace().collect::<Vec<_>>());
-    assert_eq!(declared.len(), 29);
+    assert_eq!(declared.len(), 31);
 }
 
 #[test]

@@ -14,6 +14,8 @@ fn length(value: Length) -> Value {
             LengthUnknown::Action => json!({"unknown":"action"}),
             LengthUnknown::Until => json!({"unknown":"until"}),
             LengthUnknown::Slot(slot) => json!({"unknown":"slot","slot":slot.0}),
+            // FX-ASK2: a person line ends when the person answers.
+            LengthUnknown::Person => json!({"unknown":"person"}),
         },
     }
 }
@@ -43,6 +45,8 @@ fn parts(nodes: &[Projected]) -> Vec<Value> {
  ProjectedKind::WaitUntil{length:l,timeout}=>json!({"kind":"wait_until","length":length(*l),"timeout":length(*timeout)}),
  ProjectedKind::Action(a)=>json!({"kind":"action","role":a.role.as_str(),"verb":a.verb.as_str(),"vendor":a.vendor.as_ref().map(|n|n.as_str()),"length":length(a.length),"windows":windows(&a.windows)}),
  ProjectedKind::Check=>json!({"kind":"check"}),ProjectedKind::Let{slot}=>json!({"kind":"let","slot":slot.0}),
+ ProjectedKind::Ask{length:l}=>json!({"kind":"ask","length":length(*l)}),
+ ProjectedKind::Operator{length:l}=>json!({"kind":"operator","length":length(*l)}),
  ProjectedKind::Start(s)=>json!({"kind":"start","role":s.role.as_str(),"stream":s.stream.as_str(),"slot":s.slot.0,"windows":windows(&s.windows)}),
  ProjectedKind::Stop{slot}=>json!({"kind":"stop","slot":slot.0}),ProjectedKind::Attach{slot}=>json!({"kind":"attach","slot":slot.0}),
  ProjectedKind::Window(w)=>json!({"kind":"window","window":window(w)}),

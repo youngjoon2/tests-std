@@ -90,6 +90,16 @@ RunRequest의 대상은 시뮬레이션이거나 엔진이 발급한 벤치 세�
 - 들여다보기는 멈춤 관찰 `RunView::debug`(`DebugChanged::inspection`)에 그대로 실린다. 모델은 그것을 해석하거나 고치지 않는다. 화면이 쓰도록 다시 내보낸다: `Inspection`, `HeldEntry`, `HeldKind`, `HeldBy`, `TargetEntry`, `ObserverEntry`, `ObserverMode`, `ManualCompletion`.
 - **같은 멈춤의 들여다보기 다시(수정 회차 1의 F2).** `ClientEvent::Inspection`(`run.debug_inspection`)은 활성 실행의 엔진 실행 id가 같고 지금의 `RunView::debug`의 토큰이 같을 때만 그 관찰의 `inspection`을 받은 것으로 바꾼다. 멈춤의 나머지(토큰, 상태, 틀, 줄, 순간, 기한)와 받은 때(`debug_received`)는 그 관찰의 것 그대로다: 새 위치가 아니고, 같은 토큰의 디버그 조작은 그대로 간다. 다른 토큰의 것은 버린다(클라이언트가 이미 프로토콜 끝으로 다룬다). 시작이나 정지의 답을 기다리는 동안은 다른 사건처럼 줄에 둔다. 시험: `tests/runs/live.rs`(손 대화록 `fixtures/s9/live/manual.transcript`의 재생 상대: 멈춤의 보유 `cooler`, 수동 정지 뒤 보유 없음과 같은 토큰·상태·줄·순간·받은 때, 수동 읽기 뒤 타깃의 상태, 그 토큰의 계속이 가고 실행이 끝남, 보낸 줄이 대화록의 줄과 같음).
 
+#### FX-ASK2 · 사람의 물음과 답 (ADR 0043, GEN-R-21)
+
+- **물음.** `ClientEvent::Person`(활성 실행의 엔진 실행 id가 같은 것)이 `RunView::person: Option<Arc<PersonWait>>`를 세운다. `PersonWait`는 엔진의 물음(`asked`), 모델에 닿은 때(`received`)와 기다림의 끝(`deadline = received + (until - at)`)을 모델의 시계(전경 실행기의 `now()`: 창 없는 시험에서는 손으로 돌리는 시계)로, 보낸 답이 답을 기다리는 동안 그 답(`answering`)을 지닌다. `answers()`는 사람이 할 수 있는 답이다: `ask`에 `예`·`아니오`, `operator`에 `확인`, 이 판이 모르는 줄에는 없음(답을 짐작하지 않는다). `left(now)`는 남은 실제 시간이다.
+- **한계.** 모델이 엔진이 보낸 한계를 실제 시간으로 잰다: 물음마다 그 길이의 타이머 하나(`BackgroundExecutor::timer`)가 서고, 끝에 물음이 그대로 열려 있고 답이 걸려 있지 않으면 `timeout`을 보낸다. 시뮬레이션은 사람이 답하는 동안 가상 시간이 흐르지 않으므로 이 길이가 그 기다림의 길이다. 벤치에서는 엔진도 같은 끝에 그 줄을 끝낸다(엔진의 시계가 실제다). 걸린 답이 거부되었는데 그새 한계가 지났으면 그때 `timeout`을 보낸다.
+- **답.** `Runs::answer_person(id, token, answer)`: 뷰가 그린 물음의 토큰과 그 줄이 받는 답만(`answers()`), 한 번에 하나. 사람이 누른 답만 이 길로 간다. AI 대화나 자동화는 부르지 않는다(ADR 0043). 모델 스스로는 한계의 `timeout`만 보낸다. 거부되면 물음은 그대로이고 다시 답할 수 있으며, 그 까닭이 `RunsEvent::ControlError`다.
+- **끝.** `ClientEvent::PersonEnded`(그 물음의 토큰)가 물음과 타이머를 거둔다. 실행의 끝(`run.finished`, 엔진 끝)도 거둔다: 답하지 않은 줄이 무엇이 되었는지는 엔진의 규칙이고 기록이 말한다. 정지와 일시 정지는 엔진이 기다림을 거두고 그 끝을 보낸다. 시작이나 정지의 답을 기다리는 동안은 다른 사건처럼 줄에 둔다.
+- **기록의 답.** `RecordedVerdict::answer`: 모드 `ask`의 판정 줄은 바로 앞 같은 step의 `ask` 줄의 답을 지닌다(그 밖의 줄은 `None`). 판정 줄에는 값도 출처도 없으므로 화면이 이것으로 값과 출처 `사람의 답`을 보인다.
+- **낱말.** `verdict_text_in`이 판정 불가·미평가의 이유 `NoOperator`·`OperatorTimeout`을 ux 3절의 고정 문구(`운영자 없음`, `운영자 응답 시간 넘김`)로 쓴다. `person_answer_text_in`은 답의 낱말이다: `예`/`Yes`, `아니오`/`No`, `확인`/`Confirm`(누른 단추의 이름, 상태 낱말이 아님), `none`과 `timeout`은 위의 고정 문구.
+- **시험.** `tests/runs/person.rs`(손 대화록 `fixtures/s9/operator/person.transcript`의 재생 상대: 물음마다 한계 60 s 전부가 남음, 그 줄이 받지 않는 답과 다른 토큰의 답과 두 번째 답의 거부, 답 뒤 끝에서 물음이 감, 마지막 물음은 손 시계로 한계 1 ms 전에는 그대로이고 한계에서 `timeout`, 실행의 끝에 물음 없음, 보낸 줄이 대화록의 줄과 같음), `tests/results/words.rs`.
+
 #### FX-REPLAY · 계획 재생의 다시 내보내기 (판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09)
 
 ```rust

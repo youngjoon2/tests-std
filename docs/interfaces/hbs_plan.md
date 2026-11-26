@@ -541,7 +541,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 - `always-needs-window`와 `empty-window`는 이 크레이트의 종류가 아니다. 1단계의 결합이 둘을 `binding`으로 냈고(계획 W-2 (a)) S2-N9a가 없앴다(꾸러미 S2-C 결정 9절 행 b의 9, 16절): 창 밖의 `always`는 스크립트의 진단 하나가 대신하고 노드가 없으며, 줄이 깨졌거나 묶이지 않은 판정 줄만 있는 창은 그 줄들의 진단이 대신하고 관측자 없이 남는다(`tests/cases/`의 `always_needs_window`, `empty_window`). 그래서 두 철자는 `structure` 층에만 선다.
 - `step-in-step`(`binding`)은 그룹을 펼쳐야 아는 경우, 곧 `step`이 든 그룹을 `step` 안에서 부른 `call` 줄이다. 글로 겹친 `step`은 스크립트의 것이다.
 - 사람의 줄(꾸러미 FX-ASK1): `within` 창 안의 `ask`, `operator`는 글만 보면 되므로 스크립트의 `ask-in-window`, `operator-in-window`다(`hbs_script.md` 19.1절). `watch`가 무장된 동안은 그룹을 펼쳐야 알므로 이 크레이트의 `ask-while-watching`, `operator-while-watching`이다.
-- 사람의 줄의 글은 글 인자와 같은 규칙으로 묶는다: `ValueType::Text`로 `"..."`, `'...'`, 글을 주는 `$dut.` 값(`PlanValue::Dut`), 실행이 채우는 `$이름`(`PlanValue::Slot`)을 받고, 그 밖은 `value-type`이나 `ref-type`이다. 계획의 글 꼴은 `ask <값>`, `operator <값>`이다(5절의 값 꼴). 계획 투영은 `ProjectedKind::Ask`, `ProjectedKind::Operator`이고 길이가 없다: 사람이 답하는 시간은 계획이 알지 못하고, `LengthUnknown`에 그 낱말이 없다(그 열거를 빠짐없이 가르는 크레이트가 이 꾸러미 밖이다).
+- 사람의 줄의 글은 글 인자와 같은 규칙으로 묶는다: `ValueType::Text`로 `"..."`, `'...'`, 글을 주는 `$dut.` 값(`PlanValue::Dut`), 실행이 채우는 `$이름`(`PlanValue::Slot`)을 받고, 그 밖은 `value-type`이나 `ref-type`이다. 계획의 글 꼴은 `ask <값>`, `operator <값>`이다(5절의 값 꼴). 계획 투영은 `ProjectedKind::Ask { length }`, `ProjectedKind::Operator { length }`이고 길이는 늘 `Length::Unknown(LengthUnknown::Person)`이다(꾸러미 FX-ASK2): 사람이 답하는 시간은 계획이 알지 못한다. 0이나 장비 동작, 조건 대기의 모름으로 쓰지 않는다. 화면의 낱말은 `모름(사람의 답)` / `Unknown (person's answer)`(`hbs_workspace::plan_length_text_in`)이고 지식 계산의 철자는 `{"unknown":"person"}`이다(`hbs_wire.md` 지식 절).
 - `safe-word-unknown`은 `hbs_catalog`도 쓴다(`hbs_catalog.md` 16.11절, 타입 파일의 `safe.default`가 위치가 아님, 범위는 타입 파일의 바이트). 이 크레이트의 것은 시험 파일의 `uses` 줄에 서고 DUT 프로필의 역할이 쓴 낱말을 말한다. 둘은 진단이 든 문서와 그것을 낸 크레이트로 가린다(꾸러미 S2-C 결정 24절 7).
 
 ### 4.13 정적 검사
@@ -899,12 +899,12 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, sel
 - 자리는 캐럿 줄의 캐럿 앞 글로 읽는다. 그 밖의 자리(`call` 뒤의 그룹, `uses` 뒤의 타입, `start` 뒤의 스트림, 그룹 안의 역할 매개변수)와 차례는 15절의 62~65다.
 - **줄 머리의 키워드**(계약 27 행 b, 꾸러미 S2-CGb3. 꾸러미 S2-C 결정 29절의 7, 35절의 4). 줄 머리(캐럿 앞에 낱말 하나, 점 없음)에서는 먼저 키워드, 그다음 역할이다(설계 6.10절: "그 깊이에 쓸 수 있는 키워드와 역할").
   - 자리: 캐럿 줄이 들여쓰기로 놓일 부모다(`hbs_script.md` 4.2절의 사슬). 캐럿 줄보다 앞의 줄들로 사슬을 짓고, 캐럿 줄의 들여쓰기 칸 수를 파일의 단위(`Script::indent_unit`. 없으면 이 줄이 정할 단위)로 나눈 깊이의 바로 위 줄이 부모다. 들여쓰기에 탭이 있거나, 단위의 배수가 아니거나, 그 깊이의 부모가 없으면 아무 후보도 없다. 캐럿 줄이 빈 줄(노드가 없다)이어도 같다.
-  - 키워드: 부모가 받는 줄(`hbs_script.md` 19.1절의 표) 가운데, 그 자리만으로 19.3절이 거절하는 것을 뺀 키워드다: 창(`within`) 밖의 `always`와 `never`(`always-needs-window`, `never-needs-window`), `step`이 품은 자리의 `step`(`step-in-step`). 구획 순서(19.2절)와 그 줄의 나머지(`expect … for`의 창)는 보지 않는다. 차례는 설계 6.2절의 키워드 차례이고, 후보마다 도움말은 `hbs_catalog::keyword_entry`의 글이다(`hbs_catalog.md` 25절).
+  - 키워드: 부모가 받는 줄(`hbs_script.md` 19.1절의 표) 가운데, 그 자리만으로 19.3절이 거절하는 것을 뺀 키워드다: 창(`within`) 밖의 `always`와 `never`(`always-needs-window`, `never-needs-window`), `step`이 품은 자리의 `step`(`step-in-step`). 구획 순서(19.2절)와 그 줄의 나머지(`expect … for`의 창)는 보지 않는다. 차례는 설계 6.2절의 키워드 차례이고, 후보마다 도움말은 `hbs_catalog::keyword_entry`의 글이다(`hbs_catalog.md` 25절). 사람의 줄 `ask`, `operator`는 항목 줄이라(19.1절) 본문, `step`, 반복, 그룹, 파일과 테스트의 `setup`·`teardown`에서 낸다(차례의 끝, 꾸러미 FX-ASK2). 창 안에서는 내지 않는다: 창은 항목 줄을 받지 않는다(19.3절의 `ask-in-window`, `operator-in-window`).
   - 역할: 부모가 명령 줄(항목 줄)을 받을 때만이다: 그룹, 테스트, `step`, `repeat`, `for each`, 파일과 테스트의 `setup`과 `teardown`. 파일 깊이, `param`, 명령 줄 아래(인자 줄과 `within`), 창 안, 깨진 줄 아래에서는 역할을 내지 않는다(그 자리의 명령 줄은 `child-not-allowed`다). 역할의 규칙은 15절의 62 그대로다.
 - **`$name`**(계약 27 행 b). 값 자리에서 친 글이 `$`로 시작하면 `$dut.` 값 뒤에 캐럿 줄이 읽을 수 있는 `$name` 가운데 타입이 맞는 것을 선언한 줄의 차례로 낸다(`CandidateKind::Reference`, 도움말 없음). 이름의 범위는 4.10절의 15다: 그룹 안이면 그 그룹의 값 매개변수(타입은 `hbs_catalog::group_command`가 정의한 것. 역할 매개변수는 값이 아니다), 캐럿 줄을 품은 `for each`의 변수, 그 그룹 안에서 캐럿 줄 위의 `let`. 테스트 안이면 파일 `setup`의 `let`, 그다음 캐럿 줄을 품은 `for each`의 변수와 테스트 안에서 캐럿 줄 위의 `let`. 파일 `setup`이면 그 안의 앞선 `let`, 파일 `teardown`이면 파일 `setup`의 `let`과 그 안의 앞선 `let`. `repeat`나 `for each` 안에서 선언한 이름은 그 안에서만 보인다(결합이 그 몸을 나가며 이름을 버린다).
   - 타입: `let`은 원천 읽기의 필드(쓴 필드, 아니면 기본 필드, 아니면 하나뿐인 필드)나 앞선 `$name`의 타입, 반복 변수는 나열한 값들의 타입을 결합처럼 합친 것(`value::listed`와 `unify`), 매개변수는 선언 타입이다. 맞음은 결합의 `ref-type`과 같은 규칙(`value::fits`)이다. 타입을 여기서 알 수 없는 이름(`call`의 출력을 읽는 `let`, 글로 쓴 값이 아닌 것을 나열한 반복)은 내지 않는다: 결합에서도 어느 타입에도 맞지 않는다(`ref-type`). 조건의 왼쪽의 `$name`은 이 판이 내지 않는다(15절의 100).
 - `call` 뒤의 그룹에서 파일의 그룹과 절차의 `help`는 없다(`None`). 그룹의 `about`을 그 후보의 도움말로 볼지는 정해지지 않았다: 레지스트리의 그룹 명령은 `hbs_catalog::group_command`가 `about`을 `help`로 옮기지만 파일의 그룹에는 그런 선언이 없다. 표의 경우는 `about` 없는 그룹이다(주도 세션에 요청).
-- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). 꾸러미 FX-MEAS가 `dut_values_of_the_type`과 `references_in_a_group`(그룹의 값 자리)의 기대에 `ecu_a`의 `main`이 대는 레일의 전압 셋(`$dut.role.main.rail.nominal`, `.min`, `.max`)을 프로필의 다른 값 뒤, `$name` 앞에 더했다(3.3절의 역할이 대는 레일). 그래서 그룹의 값 자리는 `$dut.` 값 여섯과 값 매개변수다. G 차선은 이 표를 다시 쓰지 않는다.
+- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). 꾸러미 FX-MEAS가 `dut_values_of_the_type`과 `references_in_a_group`(그룹의 값 자리)의 기대에 `ecu_a`의 `main`이 대는 레일의 전압 셋(`$dut.role.main.rail.nominal`, `.min`, `.max`)을 프로필의 다른 값 뒤, `$name` 앞에 더했다(3.3절의 역할이 대는 레일). 그래서 그룹의 값 자리는 `$dut.` 값 여섯과 값 매개변수다. 꾸러미 FX-ASK2가 테스트의 빈 줄의 키워드에 `ask`, `operator`를 끝에 더하고(키워드 스물둘), 하나를 더했다: 테스트의 `setup` 안의 빈 줄(`keywords_and_roles_in_a_setup`: 반복과 `step`이 없는 항목 줄 키워드 열, 끝의 둘이 `ask`, `operator`, 그다음 역할). 창 안의 빈 줄은 그대로 키워드 넷이다. G 차선은 이 표를 다시 쓰지 않는다.
 - **먼 층의 `dut.` 후보**(꾸러미 FX-GEN-W2, FX-GEN-W 요청 3, 판단 D-22). `CompletionInput::layers`는 `dut`의 프로필의 먼 층 절차 파일이다(`ProcedureLayers::run`, 가까운 층부터. `listed`는 읽지 않는다: 후보는 `dut`이 이름 짓는 한 프로필의 것이다). `call` 뒤의 `dut.<이름>` 후보는 결합이 찾는 그룹이다(4.10의 20): 층마다(`DutInput::procedures`, 그다음 `layers.run`) 그 절차 파일의 그룹과 그 `import`가 들여온 그룹, 이름마다 한 번(가까운 층의 같은 이름이 먼 층의 것을 대신한다). 그 앞에는 가장 가까운 층의 절차 파일 자기 그룹만 냈다. 기본값(먼 층 없음)은 그 앞의 입력이다. 작업공간은 이 입력을 `assemble`(4.10.1)의 `Assembly::with_input`으로 짓는다. 시험: `tests/scenarios/binding/fx_gen_w2`의 `the_dut_candidates_are_those_of_every_layer_nearest_first`.
 
 ## 9. 보장
@@ -1247,7 +1247,9 @@ pub struct TestProjection { pub test: usize, pub step: StepRef, pub source: Sour
     pub setup: Vec<Projected>, pub body: Vec<Projected>, pub teardown: Vec<Projected> }
 pub struct Projected { pub step: StepRef, pub source: SourceMap, pub kind: ProjectedKind }
 #[non_exhaustive] pub enum ProjectedKind { Action(ProjectedAction), Wait { length: Length },
-    WaitUntil { length: Length, timeout: Length }, Check, Let { slot: SlotId }, Start(ProjectedStart),
+    WaitUntil { length: Length, timeout: Length }, Check,
+    Ask { length: Length }, Operator { length: Length },   // 사람의 줄(FX-ASK1, 길이는 FX-ASK2)
+    Let { slot: SlotId }, Start(ProjectedStart),
     Stop { slot: SlotId }, Attach { slot: SlotId }, Window(ProjectedWindow),
     Step { title: Option<String>, parts: Vec<Projected> }, Call(ProjectedCall),
     Repeat { count: Count, parts: Vec<Projected> }, ForEach { slot: SlotId, values: Vec<PlanValue>, parts: Vec<Projected> } }
@@ -1260,7 +1262,7 @@ pub struct ProjectedWindow { pub step: StepRef, pub source: SourceMap, pub ancho
 pub struct ProjectedMark { pub step: StepRef, pub source: SourceMap, pub mode: MarkMode }
 pub enum MarkMode { Expect { hold: Option<Length> }, Always, Never, Let { slot: SlotId } }
 pub enum Length { Known(Nanos), Unknown(LengthUnknown) }
-pub enum LengthUnknown { Action, Until, Slot(SlotId) }
+pub enum LengthUnknown { Action, Until, Slot(SlotId), Person }   // Person: 꾸러미 FX-ASK2
 pub enum Count { Known(u32), Slot(SlotId) }
 pub enum ProjectionError { FileUnknown { file: u32 }, InvalidValue { source: SourceMap } }
 
@@ -1351,7 +1353,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 
 #### 18.3.1 키워드 줄의 폼 (꾸러미 FX-AUTH, 판정 97, FR-UXA-54)
 
-명령 패널이 키워드 줄의 값을 치지 않고 고치게 하는 폼이다. 같은 `form`이 답하고(공개 표면은 넓히기만 했다), 답은 `Resolved(Form { command: FormCommand::Keyword { keyword }, .. })`다. `keyword`는 `hbs_script::Keyword`이고(`wait until`은 `Wait`, `watch always`·`watch never`는 `Watch`), `vendor_specific`은 거짓, `vendor_sources`는 비었다. 선언이 없으므로 도움말이 없다(작업공간의 `FormAnswer::help`와 `help_error`는 `None`).
+명령 패널이 키워드 줄의 값을 치지 않고 고치게 하는 폼이다. 같은 `form`이 답하고(공개 표면은 넓히기만 했다), 답은 `Resolved(Form { command: FormCommand::Keyword { keyword }, .. })`다. `keyword`는 `hbs_script::Keyword`이고(`wait until`은 `Wait`, `watch always`·`watch never`는 `Watch`, 사람의 줄은 `Ask`·`Operator`: 꾸러미 FX-ASK2), `vendor_specific`은 거짓, `vendor_sources`는 비었다. 선언이 없으므로 도움말이 없다(작업공간의 `FormAnswer::help`와 `help_error`는 `None`).
 
 1. **칸.** 칸 하나는 줄이 쓴 값 하나다. 칸의 `written`은 그 값의 범위와 원문이고(`name`은 `None`: 키워드 줄에는 이름 토큰이 없다), 폼 편집은 그 범위만 바꾼다(`ReplaceToken`, 18.3의 규칙 6과 같다). 줄이 쓰지 않은 값은 칸이 없다: 키워드 줄에는 더할 인자가 없다. 모든 칸은 `required` 참, `primary` 거짓, `default`·`limit` 없음이다.
 2. **줄마다의 칸.** 이름은 폼의 것이다(화면의 이름은 뷰의 표, `hbs_view_command.md` 4.1).
@@ -1365,6 +1367,7 @@ pub enum SettingsError { NameTwice { name: Name } }
    | `watch always`·`watch never C` | C의 비교 값 | 규칙 3 |
    | `repeat N` | `count` | `Int`, 범위 `0 ..= MAX_REPEAT`(4.10의 3, `repeat-limit`의 상한) |
    | `test TITLE`, `step TITLE` | `title` | `Text`. 줄 끝까지 쓴 제목 그대로(`#`도 제목이다). 제목이 없는 `step`은 칸이 없다 |
+   | `ask TEXT`, `operator TEXT` | `question`(`ask`), `instruction`(`operator`) | `Text`. 줄의 값 토큰 하나 그대로(따옴표 글이면 따옴표까지, `$` 이름이면 그 이름), 범위 없음. 꾸러미 FX-ASK2 |
 
    엔진의 시간은 `Quantity(Duration)`이고 `units`는 레지스트리의 시간 단위다. 계획이 그 값을 읽는 규칙(`Quantity::to_nanos`: ns의 정수배이고 0 아래가 아니다)은 뷰가 같은 함수로 본다.
 3. **비교 값.** `OP value`는 `value`, `in low .. high`는 `low`와 `high`, `contains`는 `value`, `matches`는 `pattern`이다. 원천이 `ROLE.READING[.FIELD]`이고 역할의 타입이 그 읽기와 칸(쓴 칸, 없으면 기본 칸, 없으면 하나뿐인 칸)을 선언하면 `OP`와 `in`의 값은 그 칸의 타입으로 짓는다(양이면 `units`도). 그 밖에는 타입을 짓지 않고 `extra`에 원문 그대로 남는다: `call`·`$` 원천, 선언에 없는 읽기나 칸, 파생 읽기, 허용 오차를 쓴 값(`5 V +- 0.1 V`), `contains`와 `matches`의 값. 그때 `WrittenArgument::name`은 폼의 이름이고 그 범위는 값의 범위다(줄에 이름 토큰이 없다).
@@ -1395,7 +1398,7 @@ pub enum SettingsError { NameTwice { name: Name } }
    | `Repeat { count }` | `Repeat`: 회차, 몸의 부분 한 번 |
    | `ForEach { slot, values }` | `ForEach`: 변수, 값들(쓴 차례, 계획의 값 그대로), 몸의 부분 한 번 |
 
-4. **길이와 회차.** 시간 값(`PlanValue::Literal`이나 `Dut`의 양)은 `Known(ns)`(`Quantity::to_nanos`. `build`가 ns의 정수배인지 본다, 4.6절)이고, 슬롯이면 `Unknown(Slot)`이다: 실행이 준다. 동작의 길이는 계획이 모른다(장비가 걸리는 시간): 언제나 `Unknown(Action)`이고 0이 아니다(FB-5). 타입이 선언한 `timing`과 `typical`(`hbs_catalog.md` 16.4절)은 선언이지 계획의 길이가 아니라서 길이로 바꾸지 않고 투영에 싣지도 않는다(18.10절의 2). `wait until`은 조건이 서면 끝나므로 자기 길이가 `Unknown(Until)`이고 `timeout`이 그 위 끝이다. `repeat`의 회차는 정수 값이면 `Known`(0 ~ `MAX_REPEAT`, 4.10절의 3), 슬롯이면 `Slot`이다. 상자(`step`, `call`, `repeat`, `for each`)와 테스트에는 합친 길이가 없다: 안에 길이를 모르는 동작이 있으면 합이 그것을 숨긴다.
+4. **길이와 회차.** 시간 값(`PlanValue::Literal`이나 `Dut`의 양)은 `Known(ns)`(`Quantity::to_nanos`. `build`가 ns의 정수배인지 본다, 4.6절)이고, 슬롯이면 `Unknown(Slot)`이다: 실행이 준다. 동작의 길이는 계획이 모른다(장비가 걸리는 시간): 언제나 `Unknown(Action)`이고 0이 아니다(FB-5). 타입이 선언한 `timing`과 `typical`(`hbs_catalog.md` 16.4절)은 선언이지 계획의 길이가 아니라서 길이로 바꾸지 않고 투영에 싣지도 않는다(18.10절의 2). `wait until`은 조건이 서면 끝나므로 자기 길이가 `Unknown(Until)`이고 `timeout`이 그 위 끝이다. 사람의 줄(`ask`, `operator`)은 사람이 답하면 끝나므로 길이가 `Unknown(Person)`이다(꾸러미 FX-ASK2): 엔진의 답 시간 한계는 실행의 것이라 투영에 싣지 않는다. `repeat`의 회차는 정수 값이면 `Known`(0 ~ `MAX_REPEAT`, 4.10절의 3), 슬롯이면 `Slot`이다. 상자(`step`, `call`, `repeat`, `for each`)와 테스트에는 합친 길이가 없다: 안에 길이를 모르는 동작이 있으면 합이 그것을 숨긴다.
 5. **창과 표식.** `PlanWindow`마다 `ProjectedWindow` 하나: 닻, 지연(`D .. T`의 D), 길이(T), `full`은 계획의 것이다. 표식은 창의 줄 차례다: `expect`는 `Expect { hold }`(`for D`의 D), `always`는 `Always`, `never`는 `Never`, 창 안의 `let`은 `Let { slot }`. 판정 구간을 셈하지 않는다(엔진이 한다, 4.10절의 5).
 6. **레인.** `start … as h`의 레인은 그 범위의 차례(4.13절의 차례가 있는 검사의 차례: 파일 범위는 파일 `setup` 다음 파일 `teardown`, 테스트는 그 `setup`, 본문, `teardown`)에서 그 `start` 뒤에 `h`를 닫는 첫 `stop h` 줄에서 끝난다(`Stopped(그 줄의 원천)`). 그런 줄이 없으면 `Held`: 범위 끝까지이고 엔진이 놓는다(`엔진이 해제`). 실패 뒤의 갈래는 보지 않는다. 반복의 몸은 한 번 지난다.
 7. **펼치지 않음.** 반복은 노드 하나이고 몸이 한 번이다. 답의 크기는 계획의 노드 수(`MAX_PLAN_NODES` 아래)에 비례하고 회차에 비례하지 않는다(RS-9). 반복 값과 회차의 실행 중 위치(`37/1000`)는 실행의 것이다(진행 사건, 계약 33c).

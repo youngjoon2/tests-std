@@ -106,6 +106,9 @@ fn every_keyword_is_spelled_as_design_6_2_writes_it() {
         (Keyword::Repeat, "repeat"),
         (Keyword::For, "for"),
         (Keyword::In, "in"),
+        // FX-ASK2: the person lines' keywords are head keywords as the others are.
+        (Keyword::Ask, "ask"),
+        (Keyword::Operator, "operator"),
     ];
     for (keyword, word) in spelled {
         assert_eq!(keyword.as_str(), word, "{keyword:?}");

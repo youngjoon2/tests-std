@@ -39,7 +39,7 @@ test 전원을 넣으면 부팅한다
 - 줄 머리의 탭은 파일당 진단 하나와 일괄 수정으로 처리한다.
 - 토큰은 ASCII 공백으로만 나눈다. 토큰 사이의 탭, 줄바꿈 없는 공백(U+00A0), 전각 공백(U+3000), 둥근 따옴표는 진단과 수정이 붙는다. 따옴표 안과 제목 안은 예외다.
 - 줄의 첫 토큰은 키워드이거나 `역할.명령`이다. 사용자가 지은 이름이 줄 머리에 오지 않는다. 그래서 키워드 오타는 카탈로그 없이도 오타로 잡힌다. 예외는 명령 줄 아래의 인자 줄(`이름=값`)뿐이다.
-- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in`. 사람의 줄의 머리 키워드 둘도 줄 머리 키워드다: `ask operator`([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
+- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
 - 이름은 `[A-Za-z_][A-Za-z0-9_]*`이고 대소문자를 가린다(`KL30` 가능). 역할, 그룹, 인자, 핸들, 태그, 기능 표지, DUT 프로필, 레일, 변수의 이름이 모두 이 규칙을 따른다. 팩의 것은 점으로 한정한다(`acme.adc_read`).
 - `test`, `step`, `about` 뒤는 줄 끝까지 그대로 제목이나 설명이다. 어느 언어로 써도 된다. 이 줄에서는 `#`도 글자다. `about`은 여러 줄로 반복해 쓸 수 있다.
 - 그 밖의 줄에서 `#`은 줄 머리 또는 공백 뒤에서 주석을 시작한다(따옴표 밖).
@@ -183,7 +183,7 @@ values  = value { "," value }
 
 문맥이 결과의 종류를 정한다. 본문에서는 실패다. `setup` 안에서는 무엇이든 오류(준비 실패)다. `teardown` 안에서는 "정리 실패"라는 별도 결과이고, 계속 진행하며, 판정을 고쳐 쓰지 않는다. 빈 `within`과 빈 `step`, `always … for`, 창 밖에서 사건을 기대하는 줄은 오류다.
 
-**사람의 줄.** `ask`와 `operator`의 질문과 지시는 따옴표 글 하나다. `$` 참조를 쓰면 그 자리의 값으로 풀어 보인다(글 인자의 규칙과 같다). `within` 창 안과 `watch`가 무장된 동안(`watch`가 있는 테스트의 본문과 거기서 부른 그룹)에는 쓰지 않는다. 정적 검사의 오류이고 이유가 보인다(`ask-in-window`, `operator-in-window`, `ask-while-watching`, `operator-while-watching`). 사람에게 물을 통로가 없는 실행(명령줄 `hbs run`, 무인 허가 실행, 앱이 통로를 열기 전의 엔진)에서는 위 표의 "물을 사람이 없으면"이 된다. 기다림의 한계와 시간은 [7장](07-engine.md)과 [8장](08-debugging.md)이다. 물음, 지시, 답(예, 아니오, 확인, 없음, 시간 넘김)과 그 시각(엔진 시계)이 기록에 남고, 답한 사람의 신원은 적지 않는다. 코드 명령이 사람에게 묻는 호스트 콜백은 없다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)).
+**사람의 줄.** `ask`와 `operator`의 질문과 지시는 따옴표 글 하나다. `$` 참조를 쓰면 그 자리의 값으로 풀어 보인다(글 인자의 규칙과 같다). `within` 창 안과 `watch`가 무장된 동안(`watch`가 있는 테스트의 본문과 거기서 부른 그룹)에는 쓰지 않는다. 정적 검사의 오류이고 이유가 보인다(`ask-in-window`, `operator-in-window`, `ask-while-watching`, `operator-while-watching`). 사람에게 물을 통로가 없는 실행(명령줄 `hbs run`, 무인 허가 실행)에서는 위 표의 "물을 사람이 없으면"이 된다. 앱의 실행에서는 엔진이 앱에 묻고, 앱이 질문과 남은 시간을 보이고 사람의 답을 엔진에 준다. 한계는 앱이 실제 시간으로 재고, 지나면 시간 넘김이다(FX-ASK2). 기다림의 한계와 시간은 [7장](07-engine.md)과 [8장](08-debugging.md)이다. 물음, 지시, 답(예, 아니오, 확인, 없음, 시간 넘김)과 그 시각(엔진 시계)이 기록에 남고, 답한 사람의 신원은 적지 않는다. 코드 명령이 사람에게 묻는 호스트 콜백은 없다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)).
 
 ## 6.7 판정과 실패 처리
 

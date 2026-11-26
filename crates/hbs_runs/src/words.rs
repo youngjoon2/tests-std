@@ -57,11 +57,17 @@ pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
             I::ObservationGap => lang.label("Observation gap", "관측 공백").to_owned(),
             I::TooFewSamples => lang.label("Insufficient samples", "표본 부족").to_owned(),
             I::WeakOrigin => lang.label("Weak evidence", "약한 근거").to_owned(),
+            // A person line without an answer (FX-ASK1, FX-ASK2; ux 3's fixed words).
+            I::NoOperator => W::NoOperator.text(lang).to_owned(),
+            I::OperatorTimeout => W::OperatorDidNotAnswerInTime.text(lang).to_owned(),
             other => unknown(lang, other.as_str()),
         },
         Verdict::NotEvaluated(reason) => match reason {
             N::EarlierFailure => lang.label("Previous failure", "앞의 실패").to_owned(),
             N::EarlierError => lang.label("Previous error", "앞의 오류").to_owned(),
+            // The lines an `operator` without an answer cut (FX-ASK1): the end word is its reason.
+            N::NoOperator => W::NoOperator.text(lang).to_owned(),
+            N::OperatorTimeout => W::OperatorDidNotAnswerInTime.text(lang).to_owned(),
             // The end that cut the line, by the one table of the ends' words.
             other => match NotRunReason::of_cut_line(other) {
                 Some(end) => not_run_text_in(lang, end),
@@ -77,6 +83,21 @@ pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
         },
     };
     with_reason(lang, verdict_word_in(lang, verdict.kind()), &reason)
+}
+
+/// The answer of a person line (FX-ASK2, record version 4) as a value the screens show: what the
+/// person answered (`예`, `아니오`, `확인`), or why no answer came, in ux 3's fixed words
+/// (`운영자 없음`, `운영자 응답 시간 넘김`). The answers are labels (the names of the buttons the
+/// person pressed), not state words.
+pub fn person_answer_text_in(lang: Language, answer: hbs_record::OperatorAnswer) -> &'static str {
+    use hbs_record::OperatorAnswer as A;
+    match answer {
+        A::Yes => lang.label("Yes", "예"),
+        A::No => lang.label("No", "아니오"),
+        A::Confirmed => lang.label("Confirm", "확인"),
+        A::NoOperator => W::NoOperator.text(lang),
+        A::Timeout => W::OperatorDidNotAnswerInTime.text(lang),
+    }
 }
 
 /// The word of a person's stop the engine accepted (record version 2, judgment D-1), as `hbs

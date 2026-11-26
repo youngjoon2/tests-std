@@ -2,6 +2,7 @@
 #[cfg(feature = "fixtures")]
 mod fx_start;
 mod live;
+mod person;
 mod refusal_words;
 mod replay;
 mod second_stop;

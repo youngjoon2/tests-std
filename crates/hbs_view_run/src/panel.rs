@@ -51,6 +51,11 @@ pub struct RunPanel {
     /// panel shows of it, made in `show`.
     pub(super) replaying: Option<crate::replay::Replaying>,
     pub(super) replay_frame: Option<crate::ReplayFrame>,
+    /// The person line the run's engine asks now (FX-ASK2), made in `show`, its answers'
+    /// focus and the refresh of its time left.
+    pub(super) person: Option<crate::person::PersonFrame>,
+    pub(super) person_focus: [FocusHandle; 2],
+    pub(super) person_tick: Option<gpui::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_panel(
@@ -153,6 +158,9 @@ pub fn create_run_panel(
             breakpoints,
             replaying: None,
             replay_frame: None,
+            person: None,
+            person_focus: std::array::from_fn(|i| focus_handle(tab_index + 11 + i as isize, cx)),
+            person_tick: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -418,6 +426,9 @@ impl RunPanel {
         // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
         self.inspection =
             current.map_or_else(|| Arc::from([]), |r| crate::inspection::lines(lang, r, &st));
+        // The person line asked now (FX-ASK2), its time left on the model's clock.
+        let person =
+            current.and_then(|r| crate::person::frame(lang, r, cx.background_executor().now()));
         let clock = current
             .and_then(|r| {
                 debug
@@ -445,6 +456,12 @@ impl RunPanel {
                 .map(|s| s.text(crate::model_language(lang)).to_owned().into()),
         };
         self.snapshot = snapshot;
+        let asked = person.as_ref().map(|p| p.token);
+        let shown = self.person.as_ref().map(|p| p.token);
+        self.person = person;
+        if asked != shown {
+            self.refresh_person(cx);
+        }
         if self.clock != clock {
             self.clock = clock;
             self.refresh_clock(std::time::Instant::now(), cx);
@@ -711,6 +728,9 @@ impl Render for RunPanel {
             .min_h_0()
             .flex()
             .flex_col()
+            // The person line the run asks now and its answers (FX-ASK2): first, as the run
+            // waits for nothing else.
+            .children(self.person_area(cx))
             .child(crate::label(
                 lang,
                 self.frame.stage.clone(),

@@ -227,6 +227,8 @@ impl EngineControl {
                         state.monitored = asked.monitored;
                         state.inspected = asked.inspected;
                         state.halt_clocked = None;
+                        state.person_last = 0;
+                        state.person_open = None;
                         Ok(StartOutcome::Started(started))
                     }
                     c::StartReply::NotStarted(value) if value.target == target => {
@@ -274,6 +276,29 @@ impl EngineControl {
             }
         }
         self.simple(c::Method::DebugControl, &control, Lane::Normal)
+    }
+
+    /// FX-ASK2: the caller's person's answer to the asking open of the active run (`yes` or `no`
+    /// to an `ask`, `confirmed` to an `operator`), or `timeout` once the caller measured the
+    /// asking's limit in real time. Only the asking open now: an answer of an older or another
+    /// asking is not sent. The reply is the engine's acceptance; the asking's end comes as
+    /// [`crate::ClientEvent::PersonEnded`].
+    pub fn answer_person(&mut self, answer: c::PersonAnswer) -> Reply<StopRequested> {
+        {
+            let state = self.session.lock();
+            if let Err(e) = state.available() {
+                return done(Err(e));
+            }
+            if state.person_open != Some(answer.token)
+                || state
+                    .active
+                    .as_ref()
+                    .is_none_or(|run| run.run != answer.run)
+            {
+                return done(Err(ClientError::NotReady));
+            }
+        }
+        self.simple(c::Method::PersonAnswer, &answer, Lane::Normal)
     }
 
     /// Urgent acceptance only. The Finished event, not this reply, ends the run.

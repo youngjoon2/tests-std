@@ -9,8 +9,9 @@ use hbs_script::Keyword;
 const DOCUMENT: &str = include_str!("../../../../docs/interfaces/hbs_catalog.md");
 const DESIGN: &str = include_str!("../../../../docs/design/06-script-format.md");
 
-/// The 29 keywords in the order of design 6.2, written here by hand.
-const ORDER: [Keyword; 29] = [
+/// The 31 keywords in the order of design 6.2, written here by hand: the 29 and the two of the
+/// person lines (FX-ASK2).
+const ORDER: [Keyword; 31] = [
     Keyword::Hbt,
     Keyword::Uses,
     Keyword::Import,
@@ -40,6 +41,8 @@ const ORDER: [Keyword; 29] = [
     Keyword::Repeat,
     Keyword::For,
     Keyword::In,
+    Keyword::Ask,
+    Keyword::Operator,
 ];
 
 /// The rows of the keyword table of section 25: (spelling, title, help), in document order.

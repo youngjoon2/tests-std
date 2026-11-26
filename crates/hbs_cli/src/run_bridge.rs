@@ -25,6 +25,8 @@ pub(crate) enum Signal {
     Lost(ControlLoss),
     Console(ConsoleSignal),
     Debug,
+    /// The client's answer to the asking open (FX-ASK2), taken by [`RunBridge::request_person`].
+    Person,
 }
 
 impl Signal {
@@ -40,6 +42,12 @@ impl Signal {
                     detail: "no debug run".into(),
                 })?;
                 return bridge.apply_debug(now, engine);
+            }
+            Self::Person => {
+                let bridge = bridge.ok_or_else(|| hbs_engine::EngineError::UnexpectedInput {
+                    detail: "no run that asks a person".into(),
+                })?;
+                return bridge.apply_person(now, engine);
             }
             Self::Stop => Input::Safety(Box::new(SafetyInput::Control {
                 now,
@@ -70,6 +78,12 @@ pub(crate) enum Update {
     DebugReply(hbs_rpc::Id, DebugReply),
     /// A batch of the run's monitor (`run.monitor`, FX-SIMMON).
     Monitor(Box<control::MonitorUpdate>),
+    /// The engine asks a person (`run.person_asked`, FX-ASK2).
+    Person(Box<control::PersonAsked>),
+    /// The engine no longer asks (`run.person_ended`).
+    PersonEnded(control::PersonEnded),
+    /// The reply to the client's answer (`run.person_answer`).
+    PersonReply(hbs_rpc::Id, DebugReply),
 }
 
 /// The most bytes of one console line of the simulator's connection held for the run's monitor
@@ -101,6 +115,8 @@ struct State {
     has_first: bool,
     finished: Option<control::Finished>,
     debug: debug::State,
+    /// The askings of a person line (FX-ASK2).
+    person: person::State,
     monitor: Option<RunMonitor>,
     signals: VecDeque<Signal>,
     overflow: bool,
@@ -122,6 +138,10 @@ pub(crate) struct RunBridge {
     /// The start asked for real speed (FX-START, FR-GAP-14): the session paces the virtual time
     /// of the simulation against the wall clock (`session::Pacer`).
     real_time: bool,
+    /// The run is a run of the engine mode, whose client is the channel to a person (FX-ASK2):
+    /// its person lines are asked of the client. A run of the command line has a bridge for its
+    /// console's signals and no such channel: its person lines are answered `none`.
+    person_channel: bool,
     state: Mutex<State>,
     to_owner: AtomicWaker,
     to_run: AtomicWaker,
@@ -183,6 +203,9 @@ impl RunBridge {
     pub(crate) fn finished(&self, finished: control::Finished) {
         let mut state = self.state();
         state.debug.close();
+        // No asking outlives its run: its end goes before `run.finished` (FX-ASK2).
+        let run = state.identity.as_ref().map(|started| started.run.clone());
+        state.person.ended(run.as_deref());
         // The simulator's last line that no line feed ended is still a line it wrote.
         if let Some(monitor) = &mut state.monitor
             && let Some((now, clock)) = monitor.partial_at.take()
@@ -218,6 +241,18 @@ impl RunBridge {
     /// Whether the run's virtual time keeps behind the wall clock (FX-START).
     pub(crate) fn real_time(&self) -> bool {
         self.real_time
+    }
+
+    /// The bridge of a run of the engine mode, whose client the person lines are asked of
+    /// (FX-ASK2).
+    pub(crate) fn with_person_channel(mut self) -> Self {
+        self.person_channel = true;
+        self
+    }
+
+    /// Whether a person is asked through this bridge (FX-ASK2): only a run of the engine mode.
+    pub(crate) fn person_channel(&self) -> bool {
+        self.person_channel
     }
 
     /// The bridge of a simulated start that asked for its run's monitor (FX-SIMMON).
@@ -366,6 +401,11 @@ impl RunBridge {
         if let Some(debug) = state.debug.next() {
             return Poll::Ready(debug);
         }
+        // The askings of a person line and the replies to the answers, in the run's order
+        // (FX-ASK2): each before `run.finished`.
+        if let Some(person) = state.person.next() {
+            return Poll::Ready(person);
+        }
         // The run's monitor (FX-SIMMON): one batch unconfirmed while it runs; once it ended,
         // what the queue kept goes out before `run.finished` without waiting for credits.
         let ended = state.finished.is_some();
@@ -452,3 +492,4 @@ impl io::Write for Diagnostics {
 }
 
 mod debug;
+mod person;

@@ -5,6 +5,7 @@
 mod bench;
 mod credit;
 mod live;
+mod person;
 mod protocol;
 mod real;
 mod replay;

@@ -14,6 +14,10 @@
 //! Package S2-N9c added the levels of an `always` in a window: an event there is always
 //! refused (`always-on-event`), so completion does not offer one (section 8).
 //!
+//! Package FX-ASK2 added the person lines `ask` and `operator` to the keywords of a body and
+//! of a section (they are item lines, `hbs_script.md` 19.1) and the case of a `setup`; a
+//! window still offers its four lines only.
+//!
 //! Every case's text is a whole test file with the caret at its end. The registry is
 //! `hbs_catalog::fixtures::std_registry()` or `registry_demo()` ([`CaseRegistry`]); the
 //! profile, when the case has one, is `hbs_bench::fixtures::dut_ecu_a()`. Nothing here calls
@@ -184,12 +188,33 @@ const KEYWORDS_TYPED: &str = "uses supply main\ntest Keywords\n  s";
 /// not stand at the file's depth).
 const KEYWORDS_OF_THE_FILE: &str = "uses supply main\nte";
 
-/// An empty line in a window: the four lines a window takes, and no role.
+/// An empty line in a window: the four lines a window takes, and no role. No `ask` and no
+/// `operator`: a window does not wait for a person (`ask-in-window`, `operator-in-window`).
 const KEYWORDS_IN_A_WINDOW: &str =
     "uses supply main\ntest Window\n  main.on\n    within 1 s\n      ";
 
-/// The keywords of [`KEYWORDS_IN_A_TEST`], in the order of design 6.2.
-const TEST_KEYWORDS: [Keyword; 20] = [
+/// An empty line of a test's `setup` (package FX-ASK2): the item lines a section takes
+/// (`hbs_script.md` 19.1: no loop, no `step`, no `always` and `never` outside a window), the
+/// person lines among them, in the order of design 6.2, then the roles of the `uses` lines.
+const KEYWORDS_IN_A_SETUP: &str = "uses supply main\ntest Setup\n  setup\n    ";
+
+/// The keywords of [`KEYWORDS_IN_A_SETUP`], in the order of design 6.2.
+const SETUP_KEYWORDS: [Keyword; 10] = [
+    Keyword::Within,
+    Keyword::Expect,
+    Keyword::Wait,
+    Keyword::Let,
+    Keyword::Call,
+    Keyword::Start,
+    Keyword::Stop,
+    Keyword::Attach,
+    Keyword::Ask,
+    Keyword::Operator,
+];
+
+/// The keywords of [`KEYWORDS_IN_A_TEST`], in the order of design 6.2. The person lines `ask`
+/// and `operator` are body lines (package FX-ASK2) and come last.
+const TEST_KEYWORDS: [Keyword; 22] = [
     Keyword::About,
     Keyword::Id,
     Keyword::Tags,
@@ -210,6 +235,8 @@ const TEST_KEYWORDS: [Keyword; 20] = [
     Keyword::Attach,
     Keyword::Repeat,
     Keyword::For,
+    Keyword::Ask,
+    Keyword::Operator,
 ];
 
 /// A value place in a group: the `$dut.` values of the profile whose type fits, then the
@@ -451,6 +478,20 @@ pub fn completion_cases() -> Vec<CompletionCase> {
                     Keyword::Let,
                 ],
             ),
+        ),
+        case(
+            "keywords_and_roles_in_a_setup",
+            KEYWORDS_IN_A_SETUP,
+            CaseProfile::None,
+            keywords(KEYWORDS_IN_A_SETUP.len(), 0, &SETUP_KEYWORDS)
+                .into_iter()
+                .chain(replacing(
+                    CandidateKind::Role,
+                    KEYWORDS_IN_A_SETUP.len(),
+                    0,
+                    &["main"],
+                ))
+                .collect(),
         ),
         case(
             "references_in_a_group",

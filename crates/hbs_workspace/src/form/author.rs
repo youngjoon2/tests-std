@@ -899,6 +899,9 @@ impl Declared<'_> {
                     vec![field("Name", " ", NameField), list("Type", " ", choices)]
                 }
                 Stop | Attach => vec![field("Handle", " ", NameField)],
+                // The person lines (FX-ASK2): a quoted question or instruction (design 6.6).
+                Ask => vec![field("Question", " ", Typed(ValueType::Text))],
+                Operator => vec![field("Instruction", " ", Typed(ValueType::Text))],
                 Expect | Always | Never | Watch | Let | Start | Call => {
                     if !self.rows.iter().any(|r| r.syntax == Some(k)) {
                         let mut row = recipe(root, Some(k), vec![]);

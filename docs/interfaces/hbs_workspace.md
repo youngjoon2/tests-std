@@ -1874,7 +1874,7 @@ S3-GW1의 사례: P1/P2 순수 함수와 발행 값 일치, 모든 층과 NoDutP
 
 판정 60의 공통 손 기준은 `fixtures/s3/digests/run-import.txt` 판 2다. 명령줄과 작업공간은 같은 테스트 원문에서 `import 'commands.hbt'`를 해석해 파일을 찾고 다섯 구성 줄과 전체 다이제스트를 대조한다.
 
-단계 카드와 다이어그램은 계획 시계의 기준점과 길이를 같은 말로 표시한다. 동작 지령·앞 줄 끝·call 끝·조건 성립·창 시작이 기준점이며, 알 수 없는 길이는 모름과 계획이 준 이유를 보인다.
+단계 카드와 다이어그램은 계획 시계의 기준점과 길이를 같은 말로 표시한다. 동작 지령·앞 줄 끝·call 끝·조건 성립·창 시작이 기준점이며, 알 수 없는 길이는 모름과 계획이 준 이유를 보인다. `plan_length_text_in`의 이유 낱말은 `모름(장비 동작)` / `Unknown (device action)`, `모름(조건 대기)` / `Unknown (condition wait)`, `모름(슬롯 n)` / `Unknown (slot n)`, 그리고 사람의 줄(`LengthUnknown::Person`, 꾸러미 FX-ASK2)의 `모름(사람의 답)` / `Unknown (person's answer)`이다. 시험: `tests/derived/fx_ask2.rs`의 `a_person_line_s_length_is_the_unknown_of_the_person_s_answer`.
 
 파생 보기는 `DerivedState::label_in`과 공용 서식 선택, `value_text_in`, 계획의 위치·시계 낱말(`PLAN_POSITION`, `PLAN_CLOCK`)을 함께 쓴다. 문서 열기·저장 오류 원인의 공용 표기는 `document_words`에 있다. 시스템 원문과 남은 임시 파일의 경로·이유를 보존한다.
 
@@ -1947,6 +1947,8 @@ ST-6의 기존 읽기·저장 경로가 뿌리 키 `language`를 처리한다. �
 ## 시나리오 작성 (계약 27 확장)
 
 작성 후보와 미리보기는 활성 문서 식별자·판과 정적 분석의 레지스트리·프로젝트 입력·DUT 문맥을 기준으로 한다. 선언한 타입·역할·명령·인자의 정보와 팩의 상태를 함께 사용한다. 쓸 수 없는 선언에는 이유를 보존한다. 블록의 앞·뒤·안은 원문 줄 식별자로 찾는다. 적용 직전 같은 입력인지 확인해 `Documents::edit`와 `EditMerge::NewStep`으로 반영한다. 쓰기·저장·실행은 작성 동작에 없다.
+
+**사람의 줄(꾸러미 FX-ASK2).** 작성 목록의 키워드 행(`hbs_catalog::KEYWORD_ENTRIES`의 차례)에 `ask`와 `operator`가 있다. 칸은 하나이고 따옴표 글이다(`AuthorValue::Typed(ValueType::Text)`): `ask`는 `Question`, `operator`는 `Instruction`이며 뷰가 화면 언어로 이름을 쓴다(`질문`, `지시`). 쓴 줄은 `ask "<글>"`, `operator "<글>"`이고 글 안의 따옴표와 역빗금은 이스케이프한다. 자리는 다른 항목 줄처럼 삽입 규칙(`hbs_script::insertion_rules`)이 정한다(파일의 깊이에는 없다). 넣기 전의 검사는 다른 줄과 같다(창 안, `watch`가 무장된 동안의 사람의 줄은 그 오류로 거절된다). 시험: `tests/derived/fx_ask2.rs`.
 
 UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존 파일은 빈 선택으로 읽는다. claude·codex·copilot의 model·mode에는 사용자가 선택하고 상대가 확인한 선택지 id와 원래 값의 쌍을 둔다. 대화 원문과 인증값은 이 파일에 쓰지 않는다.
 

@@ -59,6 +59,17 @@ RunPanelError::Unavailable와 RunPanelEvent::Notice는 원인을 LocalizedText�
 - **같은 멈춤의 들여다보기 다시(수정 회차 1의 F2).** 모델이 같은 토큰의 관찰에 받은 들여다보기를 바꿔 실으면(`hbs_runs.md`의 FX-LIVE 절) 패널은 다음 `show`에서 그것으로 행을 다시 짓는다. 토큰이나 받은 때로 행을 붙잡아 두지 않는다: 엔진이 더 쥐지 않은 보유를 지금의 것으로 보이지 않는다.
 - **시험.** `tests/run/fx_live.rs`(손 값, 두 언어: 보유 셋, 타깃 셋(읽지 않음, 실패, 읽음), 관측자 둘과 센 수, 모니터 값과 나이, 빈 멈춤의 네 줄, 벤치의 원천, 멈춤이 아닌 상태와 끝난 실행에는 없음, 상한; 같은 벤치 멈춤에서 바뀐 들여다보기의 행: 쌍이 빠지고 타깃의 상태가 벤치 드라이버의 것), 조립 `hbstudio`의 `tests/fx_live`(실제 엔진).
 
+### FX-ASK2 · 사람의 물음 (ADR 0043, GEN-R-21)
+
+실행의 엔진이 사람의 줄을 물으면(`RunView::person`, `hbs_runs.md`의 FX-ASK2 절) 패널의 맨 위에 물음이 선다. 실행은 그것밖에 기다리지 않는다.
+
+- **표면.** `RunPanel::person() -> Option<PersonFrame>`: 패널이 그린 물음의 실행과 토큰, 머리 `사람의 답을 기다림 · 질문`(`ask`) / `사람의 답을 기다림 · 지시`(`operator`), 실행이 보인 글, `<파일> · 줄 <n>`, 남은 시간, 답 단추들(낱말과 켜짐). `RunPanel::answer_person(answer)`는 단추와 같은 길이다. 단추의 id는 `person-yes`, `person-no`, `person-confirm`이다.
+- **답.** `ask`는 [예]·[아니오], `operator`는 [확인]이다(`PersonWait::answers`). 누르면 그린 토큰의 답이 모델로 간다(`Runs::answer_person`). 답이 엔진의 답을 기다리는 동안 단추는 `쓸 수 없음(엔진 응답 대기)`이다. 모르는 줄 종류에는 단추가 없다(`이 버전이 모르는 값 <철자>`).
+- **남은 시간.** 모델의 시계(`BackgroundExecutor::now`)로 잰 실제 시간이다: `남은 시간 약 <n>초 · 실제 시간`(올림). 1초마다, 물음이 바뀔 때 다시 짓는다. 시뮬레이션의 가상 시계는 묻는 동안 서므로 쓰지 않는다. 한계에 닿으면 모델이 `timeout`을 주고, 엔진이 물음을 끝내면 패널에서 사라진다.
+- **정지와 일시 정지.** 단추를 바꾸지 않는다: [정지]와 디버그 조작은 지금처럼 쓸 수 있고, 엔진이 기다림을 거두면 물음이 끝난다.
+- **새 화면 라벨(두 언어).** `Awaiting operator answer · {}`/`사람의 답을 기다림 · {}`, `Question`/`질문`, `Instruction`/`지시`, `About {} s left · Real time`/`남은 시간 약 {}초 · 실제 시간`, `Yes`/`예`, `No`/`아니오`, `Confirm`/`확인`, `No question awaits an answer`/`답을 기다리는 물음 없음`, `The line does not take this answer`/`이 줄이 받지 않는 답`. 새 상태 낱말은 없다(`엔진 응답 대기`, `이 버전이 모르는 값`은 ux 3절의 것). 끝난 실행의 개수 줄은 `verdict_text_in`의 새 이유를 쓴다: `판정 불가(운영자 응답 시간 넘김)`.
+- **시험.** `tests/run/fx_ask2.rs`(손 스냅숏, 두 언어: `ask`와 `operator`의 머리·글·자리·남은 시간·단추, 손 시계 30 s 뒤의 남은 시간, 답을 기다리는 동안 꺼진 단추와 거부, 물음이 끝난 뒤 없음; 손 기록 `answered.run.jsonl`의 개수 줄), `src/person.rs`의 남은 시간 올림, 조립 `hbstudio`의 `tests/fx_ask2`(실제 엔진, 클릭).
+
 ### FX-BRK · 중단점 목록 (판정 96, FR-GAP-23, FR-UXB-30)
 
 패널의 맨 아래에 중단점 목록이 있다(`ux.md` 7.1절의 「중단점 목록」). Zed 디버거 패널의 Breakpoints가 본보기다.

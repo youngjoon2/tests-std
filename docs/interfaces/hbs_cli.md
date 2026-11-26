@@ -495,7 +495,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 ### 7.9 FR 수정 FX-ASK1: 사람의 줄 (ADR 0043, GEN-R-21)
 
-명령줄에는 사람에게 물을 통로가 없다. `hbs run`(시뮬레이션과 벤치, 무인 허가 실행 포함)의 호스트는 엔진의 `Effect::Person`마다 그 자리에서 `Input::Person { answer: none }`으로 답한다(`hbs_engine.md` 17.8.1절). 시뮬레이션에서 가상 시간은 흐르지 않는다. 엔진 모드의 통로는 꾸러미 FX-ASK2가 연다. 그 전까지 엔진 모드도 같다.
+명령줄에는 사람에게 물을 통로가 없다. `hbs run`(시뮬레이션과 벤치, 무인 허가 실행 포함)의 호스트는 엔진의 `Effect::Person`마다 그 자리에서 `Input::Person { answer: none }`으로 답한다(`hbs_engine.md` 17.8.1절). 시뮬레이션에서 가상 시간은 흐르지 않는다. 엔진 모드는 클라이언트의 사람에게 묻는다(FX-ASK2, 아래 「엔진 제어의 사람의 줄」).
 
 - `ask`는 `판정 불가(운영자 없음)` / `Indeterminate (No operator)`다. 본문에서는 아무것도 멈추지 않는다. 테스트 준비의 `ask`는 `operator`처럼 그 테스트를 끊고, 준비 실패가 아니다(주도 세션 판정 C1).
 - `operator`는 그 테스트를 끊는다. 테스트는 `판정 불가(운영자 없음)`이고, 그 뒤의 판정 줄은 `미평가(운영자 없음)` / `Not evaluated (No operator)`, 정리는 돈다, 다음 테스트가 돈다.
@@ -2173,6 +2173,17 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
   - 토큰은 그대로라 그 토큰으로 보낸 계속·정지·단계는 다시 보냄 뒤에도 받아들여진다.
   - 역할 읽기는 그 실행의 모니터 배치가 준다. 벤치 실행은 실제 시간이라 멈춘 동안에도 `watch`가 표본을 읽어 배치가 이어진다. 시뮬레이션 실행의 멈춤에서는 가상 시계가 서므로(`hbs_engine.md` 17.8.2절, FX-HALTCLK) 새 표본도 배치도 없고, 패널의 값은 멈춘 순간까지의 것이다. 들여다보기의 관측자 `from_ns`는 그대로 판정 구간의 시작이다.
 - **시험.** `tests/fx_live`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 프로젝트 `fixtures/s9/live/project`): 청한 시작의 실패 멈춤 관찰이 손 대화록 `fixtures/s9/live/inspection.transcript`의 바이트(가림과 테스트 파일 다이제스트의 자리 표시 뒤), 그 밖의 관찰에는 없음, 정지의 답이 대화록의 것, 청하지 않은 시작의 같은 멈춤은 들여다보기 없이 앞의 꼴, 두 실행의 기록이 같음. `tests/bench_run/interactive/live.rs`(수정 회차 1의 F1, F2, F5, 벤치 대화형 시험의 틀: 실제 `hbs.exe engine` 소유자, 팬은 표준 드라이버와 루프백 재생 상대, 타깃은 팩 `fixtures/s5/debugger/native-rsp`의 드라이버로 둔 재생 상대 `fixtures/s9/live/probe.peer`): 유휴에서 읽은 타깃 상태는 실패 멈춤에서 읽지 않음이고, 그 멈춤의 수동 `cooler.stop` 뒤 같은 토큰의 `run.debug_inspection`에 쌍이 없고, 수동 `probe.state` 읽기 뒤 타깃 상태가 원천 `bench`이고, 멈춤의 토큰으로 보낸 계속이 받아들여지고, 다시 보냄은 그 둘뿐이고, 타깃 드라이버가 받은 읽기는 유휴·멈춤·두 안전화의 넷뿐이다.
+
+### 엔진 제어의 사람의 줄 (FX-ASK2, ADR 0043)
+
+엔진 모드의 실행(시뮬레이션과 벤치, 디버그 실행 포함)은 엔진의 `Effect::Person`마다 클라이언트의 사람에게 묻는다(꼴은 `hbs_wire.md` 25.1.2절). 명령줄 `hbs run`과 무인 허가 실행은 그대로 `none`이다(7.9절).
+
+- **통로가 있는 다리.** 엔진 모드가 시작마다 짓는 다리만 사람에게 묻는다(`RunBridge::with_person_channel`, `person_channel`). 명령줄 `hbs run`도 콘솔 신호를 받는 다리를 가지지만 통로가 아니라서 그 실행의 사람의 줄은 7.9절대로 `none`이다(`tests/fx_ask1`이 본다).
+- **실행 다리.** `RunBridge::ask`가 물음을 연다(토큰은 실행마다 1부터). 열린 물음은 하나이고, 새 물음은 앞의 것을 끝낸다. 보내기 전에 끝난 물음은 물음도 끝도 보내지 않는다. 클라이언트의 답은 제어 소유자가 받아(`request_person`: 열린 물음의 토큰, 그 줄에 맞는 답, 한 번에 하나) 신호 `Signal::Person`으로 실행 일꾼에게 넘긴다(디버그 조작과 같은 길). 일꾼은 그 신호에서 답이 아직 열린 물음의 것일 때만 엔진에 `Input::Person`으로 준다(`apply_person`). 그새 끝난 물음(정지나 일시 정지가 먼저 왔다)의 답은 `no_person_asking`이다. 엔진이 받지 않은 답(`UnexpectedInput`)은 엔진을 그대로 두고(입력은 사본에서 받는다) `person_answer_refused`로 거부하며 실행은 계속된다. 그 밖의 엔진 오류는 그 실행의 엔진 오류다. 실행이 끝나면(`RunBridge::finished`) 열린 물음이 끝나고 걸린 답은 `person_run_ended`다. 제어 소유자는 디버그 답, 관찰, 다시 보냄, 그다음 사람의 줄의 답·물음·끝의 차례로 내고, 모두 `run.finished` 앞이다.
+- **시뮬레이션 세션.** `session.rs`는 `Effect::Person`에서 다리에 묻고 교환 없이 기다린다(`Drive::next_effect`가 디버그 멈춤처럼 제어 통로, 시뮬레이터의 메시지와 끝, 코드 명령을 섬긴다). 가상 시간은 흐르지 않고 답의 `now`는 엔진의 지금이다. 한계는 클라이언트가 실제 시간으로 잰다(`timeout`). 엔진이 더는 묻지 않으면 다리에 끝을 알린다(`Drive::perform`): 다른 교환을 주었다(엔진은 한 번에 교환 하나라 묻는 동안에는 주지 않는다), 디버거가 멈췄다, 끝났다.
+- **벤치 구동.** `bench/drive.rs`는 `Effect::Person`에서 다리에 묻고(시계 `engine`), 그 기다림의 `until`을 지닌다. 엔진의 기다림은 지금처럼 `waiting_until`이 주고 한계에서 `TimeReached`가 그 줄을 `timeout`으로 끝낸다. 장비는 그대로이고 워치독 유지와 [안전 상태로]는 지금처럼 돈다. 엔진의 기다림이 그 `until`이 아니게 되면(답, 한계, 정지, 일시 정지, 포트 상실, 안전화), 디버거가 멈추면, 끝나면 다리에 끝을 알린다(`person_watch`). 답의 신호는 작업을 무효로 하지 않는다(디버그 조작과 같다).
+- **기록.** 기록은 엔진의 것 그대로다(판 4, `hbs_record.md` 「기록 판 4: 사람의 줄」): 답, 시각, 끊음.
+- **시험.** `src/run_bridge/person.rs`의 단위 시험(물음과 끝의 차례, 보내기 전에 끝난 물음, 실행의 끝, 열린 물음과 그 줄에만 받는 답, 엔진이 받은 답과 받지 않은 답). `tests/fx_ask2`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 테스트 `fixtures/s9/operator/project/tests/answered.hbt`와 s1의 `board_a` 프로필): 물음 넷과 끝과 `run.finished`가 손 대화록 `fixtures/s9/operator/person.transcript`의 바이트(가림과 테스트 파일 다이제스트의 자리 표시 뒤), 답의 접수가 대화록의 것, 첫 물음에서 다음 토큰·`confirmed`·`none`의 거부와 끝난 뒤 그 토큰의 거부, 기록의 머리 뒤 줄이 손 기록 `fixtures/s9/operator/answered.run.jsonl`과 바이트로 같음, 묻는 동안의 정지가 물음을 끝내고 실행을 끝냄. `tests/bench_run/interactive/person.rs`(벤치 대화형 시험의 틀: 실제 `hbs.exe engine` 소유자, 팬은 표준 드라이버와 루프백 재생 상대, 프로필의 `pause_limit` 2 s): `operator`가 엔진 시계로 묻히고 `yes`를 `answer_unfit`으로 거부하고 `confirmed`를 받아 다음 줄(팬 시작)이 돌며, `ask`는 한계 전 클라이언트의 `timeout`을 `person_answer_refused`로 거부하고(물음은 열린 채, 실행은 계속) 한계에서 엔진이 스스로 `timeout`으로 끝내고 그 끝을 알리며, 기록의 `ask` 줄이 한계 이상의 `t`와 `timeout`, 판정이 `inconclusive(operator_timeout)`.
 
 ### 엔진 제어의 시작: 여러 파일, 이미지 대체, 실제 속도 (FX-START, 판정 96 물결 3)
 

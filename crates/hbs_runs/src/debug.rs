@@ -253,6 +253,7 @@ mod live_tests {
             frames: Arc::from([]),
             folder: None,
             outcome: None,
+            person: None,
         };
         assert_eq!(view.debug_action(Stop), Ok(DebugOperation::Stop));
         assert_eq!(

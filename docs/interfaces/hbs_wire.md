@@ -1112,6 +1112,25 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 - 손 기준: `fixtures/s9/start/start.lines`(`hbs-lines 1 control`, 시작 다섯 줄: 두 파일의 `test_inputs`와 태그, 이미지 둘, 모니터와 실제 속도, 벤치 세션과 이미지, 두 파일의 `input_sha256`과 `real_time:false`)와 `fixtures/s9/start/start.transcript`(`hbs-transcript 1 control`: initialize, 두 파일·`test_inputs`·이미지·실제 속도의 `run.start`, started, finished, shutdown). 앞 대화록의 바이트는 그대로다. 시험은 `tests/control/start.rs`다.
 - 전송 필드 정책에 `test_inputs`, `real_time`을 등록했다(`tools/policy/wire-fields.txt`). `images`, `name`, `path`는 흔한 키다.
 
+#### 25.1.2 FX-ASK2 · 사람의 물음과 답 (ADR 0043, GEN-R-21, 묶음 C의 더하기)
+
+엔진 모드의 실행이 사람의 줄(`ask`, `operator`, `hbs_engine.md` 17.8.1절)에 닿으면 엔진이 클라이언트의 사람에게 묻고, 그 사람의 답을 받는다. 메서드 셋을 더한다. 앞의 메서드의 멤버, 토큰 규칙(`run.debug_changed`의 토큰을 포함해)과 앞 대화록의 바이트는 그대로다. 시작에 멤버를 더하지 않는다: 엔진 모드의 클라이언트는 사람에게 물을 통로이고, 명령줄 `hbs run`과 무인 허가 실행만 통로가 없다(`hbs_cli.md` 7.9).
+
+| 메서드 | 방향·종류·칸 | params 멤버 차례 | 답 |
+|---|---|---|---|
+| `run.person_asked` | E→C 알림 Normal | `run, token, line, step, text, limit_ms, at_ns, clock, until_ns` | 없음 |
+| `run.person_answer` | C→E 요청 Normal | `run, token, answer` | `StopRequested {status:"requested"}`(접수), 또는 오류 답 |
+| `run.person_ended` | E→C 알림 Normal | `run, token` | 없음 |
+
+- **물음(`run.person_asked`).** `token`은 그 실행의 물음마다 1부터 하나씩 는다(디버그 토큰과 따로 센다). `line`은 `ask`나 `operator`이고 모르는 철자는 원문으로 지닌다(그 줄에는 답할 수 없다). `step`은 기록의 `StepRef` 꼴, `text`는 풀린 질문·지시(비지 않는다), `limit_ms`는 한계의 길이(엔진 상수 `PAUSE_LIMIT_MS`, DUT 프로필이 줄이기만 한다), `at_ns`·`clock`은 물은 순간의 엔진 시각과 그 시계, `until_ns`는 그 시계로 기다림이 끝나는 순간(`at_ns`보다 앞서지 않는다)이다. 남은 길이는 `until_ns - at_ns`이고 클라이언트가 그 길이를 실제 시간으로 잰다. 시뮬레이션에서는 사람이 답하는 동안 가상 시간이 흐르지 않으므로 `until_ns`에 가상 시계로 닿지 않는다. 일시 정지 뒤 다시 물으면 같은 줄이 새 토큰으로 오고, `until_ns`는 처음 물은 것의 그대로다.
+- **답(`run.person_answer`).** `answer`는 기록의 철자(`yes`, `no`, `confirmed`, `timeout`, `none`)다. 엔진은 지금 열린 물음의 토큰이고 그 줄에 맞는 답만 받는다: `ask`는 `yes`·`no`, `operator`는 `confirmed`, 둘 다 `timeout`(클라이언트가 한계를 잰 끝). `none`은 통로가 없을 때 엔진 스스로의 답이라 클라이언트의 답이 아니다. 접수 답은 실행 일꾼이 그 답을 엔진에 준 뒤에 온다. 거부는 오류 답이고 `data.detail`이 까닭이다: 열린 물음이 아님(이미 끝났거나 다른 토큰) `invalid_request`/`no_person_asking`, 줄에 맞지 않는 답 `invalid_request`/`answer_unfit`, 엔진이 받지 않은 답(시계가 실제인 실행의 한계 전 `timeout` 같은 것, 엔진은 그대로이고 실행은 계속된다) `invalid_request`/`person_answer_refused`, 앞 답이 아직 걸림 `busy`/`person_answer_pending`, 모르는 철자 `unsupported`(원문), 실행이 끝남 `invalid_request`/`person_run_ended`. 엔진 오류는 `outcome_unknown`/`engine_error`이고 그 실행은 엔진 오류로 끝난다.
+- **끝(`run.person_ended`).** 엔진이 그 물음을 더는 묻지 않는다: 답을 받았다, 시계가 실제인 실행(벤치)에서 기다림이 한계에 닿았다, 정지·일시 정지·포트 상실·안전화가 거두었다, 실행이 끝났다. 무엇이었는지는 기록이 말한다. 물음마다 하나이고 다음 물음 전, `run.finished` 전에 온다. 보내기 전에 끝난 물음은 보내지 않는다(물음도 끝도). 받는 쪽은 열린 물음이 있는데 온 물음, 열린 물음이 아닌 끝, 지난 토큰보다 크지 않은 토큰, 열린 물음이 남은 `run.finished`를 원문을 가진 프로토콜 끝으로 다룬다(`hbs_engine_client.md`).
+- **가림.** 세 메서드의 `run`을 가린다(25.4절의 "run"). 질문 글과 다이제스트는 가리지 않는다.
+- **Rust.** `control::{PersonAsked, PersonAnswer, PersonEnded, PersonLine, PersonReply(= hbs_record::OperatorAnswer)}`, `Method::{PersonAsked, PersonAnswer, PersonEnded}`. 몸의 읽기와 쓰기는 빈 글과 `until_ns < at_ns`를 거부하고, 아는 철자를 모르는 것으로 지닌 값은 쓰지 않는다.
+- **손 기준.** [`fixtures/s9/operator/person.transcript`](../../fixtures/s9/operator/person.transcript)(`hbs-transcript 1 control`): `fixtures/s9/operator/project/tests/answered.hbt`의 시뮬레이션 실행(initialize, start, started), 물음 넷과 답(`yes`, `confirmed`, `no`, 클라이언트의 `timeout`)과 접수 답과 끝, finished, shutdown. 테스트 파일·프로필·실행 입력의 다이제스트는 자리 표시다(엔진 쪽 시험이 실제 다이제스트를 자리 표시로 바꿔 견준다).
+- **정책.** `tools/policy/wire-fields.txt`에 `run.person_asked`, `run.person_answer`, `run.person_ended`, `limit_ms`를 더했다. `at_ns`, `until_ns`는 이미 있고 `answer`는 `wire-keys.txt`에 있다(8.6절). `run`, `token`, `line`, `step`, `text`, `clock`은 흔한 키다.
+- **시험.** `tests/control/person.rs`(손 바이트의 읽기와 쓰기, 방향·종류·칸과 가림, 거부하는 꼴과 모르는 철자). 엔진 쪽 `hbs_cli` `tests/fx_ask2`(실제 `hbs.exe engine`과 `hbs-sim.exe`), 클라이언트 쪽 `hbs_engine_client` `tests/person`, 모델 쪽 `hbs_runs` `tests/runs/person.rs`, 앱 쪽 `hbstudio` `tests/fx_ask2`가 같은 대화록을 쓴다.
+
 ### 25.2 시작의 경계와 오류
 
 | StartReply | result 멤버 순서 | 뜻 |
@@ -1531,6 +1550,15 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - 선언한 그룹이 없는 타입에는 멤버를 쓰지 않는다. 그래서 그런 원소의 바이트와 손 기준(`fixtures/s6/knowledge/*-v2.json`)은 그대로다. 멤버가 없는 원소는 선언 없음으로 읽는다(이 멤버 전에 쓴 판 2 스냅샷도 읽힌다). 스냅샷 판(`snapshot_version` 2)은 그대로다: 선택 멤버 하나를 더한 넓힘이고, 스냅샷은 대화마다 같은 빌드가 쓰고 읽는다. 모르는 멤버는 지금처럼 거부한다.
 - 시험: `tests/knowledge`의 `the_static_input_carries_what_a_group_protects`(손으로 쓴 멤버 글과의 대조, 복원한 supply의 선언, 선언 없는 레지스트리에는 멤버가 없음). 정책 `tools/policy/wire-keys.txt`에 `protections`, `protects`를 더했다(JSON 키로는 이 크레이트에만).
 - `hbs_knowledge_mcp.md`의 「지식 판 2의 멤버」 표의 `devices` 행과 그 아래 「판 2의 넓힘」 문단이 이 멤버를 적는다(수정 회차 1, 주도 세션의 판정: 판 2의 넓힘).
+
+#### 지식 계산의 사람의 줄 (FX-ASK2 회차 1)
+
+`calculation`(`plan` 도구의 `timeline`)이 사람의 줄을 쓴다. 그 앞에는 `ask`, `operator`의 투영이 모르는 갈래로 떨어져 `{"kind":"unknown"}`이었다.
+
+- 꼴: `ask` 줄의 item은 `{"kind":"ask","length":<길이>}`, `operator` 줄의 item은 `{"kind":"operator","length":<길이>}`다. 글(질문, 지시)은 싣지 않는다: 다른 item처럼 투영이 가진 것만 쓰고, 글은 같은 응답의 `plan` 문자열에 있다.
+- `<길이>`는 늘 `{"unknown":"person"}`이다(`hbs_plan::LengthUnknown::Person`): 사람이 답하면 끝나므로 계획이 길이를 모른다. 0이나 `"action"`, `"until"`로 쓰지 않는다.
+- 기존 철자(`{"nanoseconds":n}`, `{"unknown":"action"}`, `{"unknown":"until"}`, `{"unknown":"slot","slot":n}`)와 다른 item의 바이트는 그대로다. 스냅샷 판(`snapshot_version` 2)도 그대로다: 응답의 넓힘이고 스냅샷의 멤버는 바뀌지 않는다. 새 JSON 키는 없다(`kind`, `length`, `unknown`은 있던 키다).
+- 시험: `hbs_knowledge_mcp`의 `queries::calculation::the_timeline_gives_a_person_line_the_length_of_the_person_s_answer`.
 
 ## FR 수정 FX-CLI (판정 96, 묶음 C의 더하기)
 

@@ -58,7 +58,8 @@ pub(crate) fn fields(answer: &FormAnswer) -> (CommandTarget, Arc<[FieldRecord]>,
     }
 }
 /// The kind of a field of the form: on a keyword line (FX-AUTH, 4.1) the title of `test` and
-/// `step` and the engine's durations have their own kinds; every other field is typed.
+/// `step` and the engine's durations have their own kinds; every other field is typed (the
+/// text of `ask` and `operator`, FX-ASK2, is a typed text value token).
 fn kind_of(keyword: Option<hbs_script::Keyword>, field: &hbs_plan::FormField) -> FieldKind {
     use hbs_script::Keyword;
     match (keyword, &field.value_type) {
@@ -89,6 +90,9 @@ pub(crate) fn keyword_field_label(lang: hbs_ui::UiLanguage, name: &str) -> &str 
         "pattern" => lang.label("Pattern", "패턴"),
         "count" => lang.label("Count", "횟수"),
         "title" => lang.label("Title", "제목"),
+        // FX-ASK2: the text of a person line, the words of the author form's fields.
+        "question" => lang.label("Question", "질문"),
+        "instruction" => lang.label("Instruction", "지시"),
         other => other,
     }
 }

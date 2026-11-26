@@ -149,6 +149,12 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **그 뒤에 한 것(FX-CLEAN, 판정 「FX-UI3의 요청에 대한 판정」 1).** 끝이 끊은 판정 줄의 행은 `<단계> · 미평가(<끝>) · 줄 <n>`이다. 낱말은 `hbs_runs::verdict_text_in`의 끝 낱말(`hbs_cli.md` 7.8)이다: `미평가(안전 상태로)` / `Not evaluated (Make safe)`. 사람의 정지가 먼저 끊은 줄은 뒤에 "안전 상태로"가 와도 `미평가(정지)`이고, 두 끝 모두 끝의 줄이 있다. 행에 `이 버전이 모르는 값`이 남지 않는다. 시험: `tests/results/fx_clean.rs`(FX-ENG5의 손 기준 `fixtures/s7/ends/cut-lines.run.jsonl`, `stop-then-make-safe.run.jsonl`을 실행 폴더에서 연다. 두 언어).
 - 시험: `tests/results/fx_ui3.rs`(FX-END의 손 기준 `fixtures/s7/ends/make-safe.run.jsonl`과 손 기록 `LATER_END_RECORD`를 실행 폴더에서 연다. 두 언어. 기록 판 3과 판 2의 경로. 실패 단추의 두 언어), `src/record.rs`의 단위 시험 `the_evidence_position_is_the_fixed_word_measurement`, 바꾼 `tests/results/fx_ui2e.rs`의 `a_preflight_refusal_shows_the_fixed_words_and_the_spelling`.
 
+#### FX-ASK2 · 사람의 답과 그 출처 (ADR 0043, GEN-R-21)
+
+- **판정의 낱말.** 사람의 줄에 답이 없는 판정은 ux 3절의 고정 문구다(`hbs_runs::verdict_text_in`): `판정 불가(운영자 없음)` / `Indeterminate (No operator)`, `판정 불가(운영자 응답 시간 넘김)` / `Indeterminate (Operator did not answer in time)`, `미평가(운영자 없음)`, `미평가(운영자 응답 시간 넘김)`. 전에는 `이 버전이 모르는 값 no_operator`였다.
+- **출처.** 모드 `ask`의 판정 줄은 값과 출처가 없다(기록 판 4). 그 증거 행은 바로 앞 `ask` 줄의 답(`RecordedVerdict::answer`)을 값으로, 출처를 `사람의 답` / `Operator answer`로 보인다: `사건 7 · 시뮬레이션 · 값 예 · 출처 사람의 답`. 답의 낱말은 `hbs_runs::person_answer_text_in`이다(`예`, `아니오`, `확인`, `운영자 없음`, `운영자 응답 시간 넘김`). 장비의 출처를 짓지 않는다.
+- 시험: `tests/results/fx_ask2.rs`(손 기록 `fixtures/s9/operator/answered.run.jsonl`을 실행 폴더에서 연다. 가린 머리 멤버는 실행이 쓰는 꼴로 쓴다. 두 언어).
+
 ### FX-UI2b · 이유의 낱말, 행의 파일, 시각, 원인 행에서 줄로 (판정 96)
 
 - **판정 이유(FR-UXB-11).** 판정 불가·미평가·건너뜀의 이유는 화면 언어의 낱말이다. `hbs run`의 결과 줄과 같은 글이다(`hbs_cli.md` 7.2): 예를 들어 `판정 불가(창 안에서 일시 정지)`, `미평가(앞의 실패)`, `건너뜀(해당 없음)`. 영어 꼴은 괄호 앞에 빈칸이 있다(`Indeterminate (Paused within window)`, ux 3절의 판정 축). 이 판이 낱말을 모르는 이유는 `이 버전이 모르는 값 <철자>`다. 기록과 내보내기의 철자는 그대로다(설계 7장). FX-UI2e부터 그 낱말은 `hbs_runs::verdict_text_in`의 것이다(위 FX-UI2e 절).

@@ -55,6 +55,12 @@ pub enum ClientEvent {
     /// held (a manual call or read at it): its inspection now, at the same token (FX-LIVE fix
     /// round 1). The halt's other members are its observation's.
     Inspection(std::sync::Arc<crate::DebugInspection>),
+    /// The engine of the active run asks the caller's person a person line (FX-ASK2): the
+    /// answer goes with [`crate::EngineControl::answer_person`] while it is asked.
+    Person(std::sync::Arc<crate::PersonAsked>),
+    /// The engine no longer asks that asking: it took an answer, its wait reached its limit on a
+    /// real clock, or a stop, a pause or the run's end withdrew it.
+    PersonEnded(crate::PersonEnded),
     Bench(std::sync::Arc<hbs_wire::control::BenchObservation>),
     Progress(Progress),
     Finished(Finished),

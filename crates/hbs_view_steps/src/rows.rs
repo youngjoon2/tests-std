@@ -514,6 +514,11 @@ impl Builder<'_> {
             ProjectedKind::Wait { length: wait } => {
                 (interval(PlanAnchor::PreviousLine, *wait), false, false)
             }
+            // FX-ASK2: a person line waits for the person's answer from the end of the line
+            // before it; its length is the plan's unknown, never zero.
+            ProjectedKind::Ask { length: wait } | ProjectedKind::Operator { length: wait } => {
+                (interval(PlanAnchor::PreviousLine, *wait), false, false)
+            }
             ProjectedKind::WaitUntil {
                 length: wait,
                 timeout,
@@ -832,6 +837,10 @@ mod tests {
         assert_eq!(
             length(Length::Unknown(LengthUnknown::Until)),
             "모름(조건 대기)"
+        );
+        assert_eq!(
+            length(Length::Unknown(LengthUnknown::Person)),
+            "모름(사람의 답)"
         );
         assert_eq!(length(Length::Known(hbs_schema::Nanos(0))), "0 ms");
         for (anchor, expected) in [

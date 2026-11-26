@@ -248,6 +248,75 @@ fn a_toleranced_contains_and_matches_value_is_kept_as_written() {
     }
 }
 
+/// Package FX-ASK2: an `ask` line's form is its question and an `operator` line's its
+/// instruction, one text field over the value token as written (quotes included, a `$` name
+/// as written), required and with no range, default or limit; the structure edit replaces that
+/// token and nothing else of the line.
+#[test]
+fn a_person_line_has_the_form_of_its_text() {
+    let text = "uses supply main\ntest T\n  ask \"LED on?\"  # look\n  operator \"Press reset\"\n  for each said in \"Hello\", \"Bye\"\n    ask $said\n";
+    for (line, keyword, name, written) in [
+        (3, Keyword::Ask, "question", "\"LED on?\""),
+        (4, Keyword::Operator, "instruction", "\"Press reset\""),
+        (6, Keyword::Ask, "question", "$said"),
+    ] {
+        let form = keyword_form(text, line);
+        assert_eq!(
+            form.command,
+            FormCommand::Keyword { keyword },
+            "line {line}"
+        );
+        assert_eq!(
+            shape(&form),
+            (
+                owned(&[(name, written, ValueType::Text)]),
+                Vec::<ExtraShape>::new()
+            ),
+            "line {line}"
+        );
+        let field = &form.fields[0];
+        assert!(field.required && !field.primary, "line {line}");
+        assert_eq!(
+            (&field.default, &field.range, &field.limit),
+            (&None, &None, &None),
+            "line {line}"
+        );
+        assert!(field.units.is_empty(), "line {line}");
+    }
+    // Replacing the question changes its token only: the keyword, the spaces and the comment
+    // stay, and the line reads the new question in the same field.
+    let document = TextDocument::parse(text.as_bytes()).expect("text");
+    let script = hbs_script::parse(&document);
+    assert!(script.diagnostics.is_empty(), "{:?}", script.diagnostics);
+    let range = keyword_form(text, 3).fields[0]
+        .written
+        .as_ref()
+        .expect("written")
+        .value
+        .range;
+    let plan = hbs_script::edit(
+        &document,
+        &script,
+        &EditOp::ReplaceToken {
+            range,
+            text: "\"Fan spinning?\"".to_owned(),
+        },
+    )
+    .expect("the token of a person line is replaced");
+    assert_eq!(plan.patches.len(), 1);
+    assert_eq!(plan.patches[0].range, range);
+    let mut edited = text.to_owned();
+    edited.replace_range(range.start..range.end, "\"Fan spinning?\"");
+    assert!(
+        edited.contains("  ask \"Fan spinning?\"  # look\n"),
+        "{edited}"
+    );
+    assert_eq!(
+        shape(&keyword_form(&edited, 3)).0,
+        owned(&[("question", "\"Fan spinning?\"", ValueType::Text)])
+    );
+}
+
 /// The text of one generated keyword line, the bytes of its value, and a replacement.
 #[derive(Clone, Debug)]
 struct Case {
@@ -312,6 +381,19 @@ fn case() -> impl Strategy<Value = Case> {
             line: 4,
             replacement: format!("{new} V"),
         }),
+        // Package FX-ASK2: the text of a person line is one quoted value token.
+        (
+            prop_oneof![Just("ask"), Just("operator")],
+            title(),
+            spaces(),
+            comment(),
+            title()
+        )
+            .prop_map(move |(keyword, old, gap, note, new)| Case {
+                text: format!("{header}test T\n  {keyword}{gap}\"{old}\"{note}\n"),
+                line: 3,
+                replacement: format!("\"{new}\""),
+            }),
     ]
 }
 

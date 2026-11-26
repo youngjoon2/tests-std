@@ -11,8 +11,8 @@ use hbs_text::ByteRange;
 use crate::condition::{self, TEST_WORDS, UNTIL_WORDS};
 use crate::kind::PlainKind;
 use crate::node::{
-    Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, PersonKeyword,
-    Start, Uses, ValueExpr, WatchMode, Within,
+    Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, Start, Uses,
+    ValueExpr, WatchMode, Within,
 };
 use crate::scan::{Pieces, dotted_names};
 use crate::value::{self, Fault, Place};
@@ -20,10 +20,8 @@ use crate::value::{self, Fault, Place};
 /// What starts a line (section 18.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Head {
-    /// One of the 29 head keywords.
+    /// One of the 31 head keywords (`ask` and `operator` among them: the person lines).
     Keyword(Keyword),
-    /// `ask` or `operator`: the person lines.
-    Person(PersonKeyword),
     /// `ROLE.VERB` or `ROLE.VENDOR.VERB`.
     Action,
     /// `NAME = value ..` under an action, `call` or `start` line.
@@ -73,8 +71,9 @@ impl Typed {
 /// The one finding of a line that is not typed: its kind and its range.
 pub(crate) type Broken = (PlainKind, ByteRange);
 
-/// The 29 head keywords, in the order of design 6.2.
-const KEYWORDS: [Keyword; 29] = [
+/// The 31 head keywords, in the order of design 6.2: the 29 and the two of the person lines
+/// (FX-ASK1, FX-ASK2).
+const KEYWORDS: [Keyword; 31] = [
     Keyword::Hbt,
     Keyword::Uses,
     Keyword::Import,
@@ -104,10 +103,9 @@ const KEYWORDS: [Keyword; 29] = [
     Keyword::Repeat,
     Keyword::For,
     Keyword::In,
+    Keyword::Ask,
+    Keyword::Operator,
 ];
-
-/// The two head keywords of the person lines, after the 29 (design 6.2, package FX-ASK1).
-const PERSON_KEYWORDS: [PersonKeyword; 2] = [PersonKeyword::Ask, PersonKeyword::Operator];
 
 /// The head of a line that is not a title line (section 18.1), after the conflict markers
 /// and the letters: an argument line where the parent takes one, a head keyword, two or three
@@ -122,12 +120,6 @@ pub(crate) fn head(pieces: &Pieces, first: ByteRange, takes_arguments: bool) -> 
         .find(|keyword| keyword.as_str() == word)
     {
         return Some(Head::Keyword(keyword));
-    }
-    if let Some(person) = PERSON_KEYWORDS
-        .into_iter()
-        .find(|person| person.as_str() == word)
-    {
-        return Some(Head::Person(person));
     }
     match dotted_names(word, first)?.len() {
         2 | 3 => Some(Head::Action),
@@ -196,7 +188,6 @@ impl LineForm<'_> {
         let read = match head {
             Head::Action => self.action(),
             Head::ArgumentLine => self.argument_line(),
-            Head::Person(person) => self.person(person),
             Head::Keyword(keyword) => match keyword {
                 Keyword::Hbt => self.version(),
                 Keyword::Uses => self.uses(),
@@ -224,6 +215,8 @@ impl LineForm<'_> {
                 Keyword::Repeat => self.repeat(),
                 Keyword::For => self.for_each(),
                 Keyword::In => self.in_line(),
+                Keyword::Ask => self.person(NodeKind::Ask),
+                Keyword::Operator => self.person(NodeKind::Operator),
                 // A line whose first token is one of these is a title line (`title_line`).
                 Keyword::Test | Keyword::About | Keyword::Step => Err(Fault::Form),
             },
@@ -483,13 +476,10 @@ impl LineForm<'_> {
 
     /// `ask VALUE` or `operator VALUE`: one value and nothing else. Which value is a text is
     /// the plan's question (design 6.6).
-    fn person(&self, person: PersonKeyword) -> Read<NodeKind> {
+    fn person(&self, kind: fn(Spanned<ValueExpr>) -> NodeKind) -> Read<NodeKind> {
         let (value, next) = self.value(1, Place::PLAIN)?;
         self.end(next)?;
-        Ok(match person {
-            PersonKeyword::Ask => NodeKind::Ask(value),
-            PersonKeyword::Operator => NodeKind::Operator(value),
-        })
+        Ok(kind(value))
     }
 
     /// `let NAME = SOURCE`: a source without a test.

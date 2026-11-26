@@ -175,12 +175,16 @@ impl Index {
                     &[],
                     std::slice::from_ref(window),
                 ),
+                // A person line (FX-ASK2, design 6.6) is a line of its own: a place to stop at
+                // and to step over, as a `wait` is. No window, no children.
                 PlanNodeKind::Wait { .. }
                 | PlanNodeKind::Check(_)
                 | PlanNodeKind::WaitUntil { .. }
                 | PlanNodeKind::Let { .. }
                 | PlanNodeKind::Stop { .. }
-                | PlanNodeKind::Attach { .. } => (Kind::Place { scope: false }, &[], &[]),
+                | PlanNodeKind::Attach { .. }
+                | PlanNodeKind::Ask { .. }
+                | PlanNodeKind::Operator { .. } => (Kind::Place { scope: false }, &[], &[]),
                 _ => {
                     return Err(DebugError::UnknownNode {
                         node: node.step.clone(),
@@ -559,6 +563,58 @@ pub(crate) mod tests {
         index.entries[2].kind = Kind::Repeat(PlanValue::Literal(Value::Int(0)));
         assert_eq!(index.advance(&cursor, Arrival::Inside, &[]), Ok(None));
         assert!(!index.placed(&index.step(3, &[(2, 1)])));
+    }
+
+    /// FX-ASK2 (design 6.6): an `ask` and an `operator` are places of their own, between the
+    /// lines around them, and a step walks onto each and past it; a breakpoint on their line
+    /// resolves to them. The slip: the person lines unknown to the index (before the package the
+    /// index refused the plan, `UnknownNode`, and no replay or live position opened on a test
+    /// that held one), or taken as a block the step passes over.
+    #[test]
+    fn a_person_line_is_a_place_the_walk_stands_on() {
+        let first = hand_node(4);
+        let mut ask = hand_node(5);
+        ask.kind = PlanNodeKind::Ask {
+            text: PlanValue::Literal(Value::Text("Is the LED green?".into())),
+        };
+        let mut operator = hand_node(6);
+        operator.kind = PlanNodeKind::Operator {
+            text: PlanValue::Literal(Value::Text("Press the reset button".into())),
+        };
+        let last = hand_node(7);
+        let mut index = Index::default();
+        let frame = index.frame(first.step.clone(), first.source, true);
+        index
+            .nodes(
+                &[first, ask.clone(), operator.clone(), last],
+                frame,
+                &[],
+                true,
+            )
+            .expect("known nodes");
+        index.entries[frame].end = index.entries.len();
+        let mut cursor = index
+            .first_cursor()
+            .expect("known counts")
+            .expect("first place");
+        let mut lines = vec![index.step(cursor.at, &cursor.rounds).line];
+        while let Some(next) = index
+            .advance(&cursor, Arrival::PastLine, &[])
+            .expect("known counts")
+        {
+            cursor = next;
+            lines.push(index.step(cursor.at, &cursor.rounds).line);
+        }
+        assert_eq!(lines, [4, 5, 6, 7]);
+        for node in [&ask, &operator] {
+            assert!(index.placed(&node.step));
+            assert_eq!(
+                index.resolve(node.source.file, node.source.line, None),
+                Resolution::At {
+                    nodes: vec![node.step.clone()]
+                }
+            );
+        }
     }
 
     #[test]

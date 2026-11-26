@@ -130,28 +130,8 @@ pub enum NodeKind {
     Operator(Spanned<ValueExpr>),
 }
 
-/// The head keywords of the person lines `ask` and `operator` (design 6.2, package FX-ASK1).
-///
-/// They stand apart from [`Keyword`]: other crates match the 29 words of [`Keyword`]
-/// exhaustively (the keyword entries of `hbs_catalog`, the author forms of `hbs_workspace`),
-/// and a word added there would stop them compiling. `hbs_script.md` 18.1 lists both sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PersonKeyword {
-    Ask,
-    Operator,
-}
-
-impl PersonKeyword {
-    /// The word as design 6.2 writes it.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            PersonKeyword::Ask => "ask",
-            PersonKeyword::Operator => "operator",
-        }
-    }
-}
-
-/// The keywords that can start a line (design 6.2).
+/// The keywords that can start a line (design 6.2), in its order: the 29 of the first stages and
+/// the two of the person lines (FX-ASK2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keyword {
     Hbt,
@@ -183,6 +163,10 @@ pub enum Keyword {
     Repeat,
     For,
     In,
+    /// `ask "<question>"`: a judging line a person answers yes or no (design 6.6).
+    Ask,
+    /// `operator "<instruction>"`: a person's step, confirmed before the next line runs.
+    Operator,
 }
 
 impl Keyword {
@@ -218,6 +202,8 @@ impl Keyword {
             Keyword::Repeat => "repeat",
             Keyword::For => "for",
             Keyword::In => "in",
+            Keyword::Ask => "ask",
+            Keyword::Operator => "operator",
         }
     }
 }

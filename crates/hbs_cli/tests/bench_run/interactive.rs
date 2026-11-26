@@ -11,6 +11,7 @@ mod live;
 mod manual;
 mod opening;
 mod packs;
+mod person;
 mod protection;
 mod protection_faults;
 mod recovery;
@@ -49,6 +50,9 @@ struct Client {
     debug: Vec<c::DebugChanged>,
     /// A halt's inspection again at its token (`run.debug_inspection`, FX-LIVE fix round 1).
     inspections: Vec<c::DebugInspection>,
+    /// The person lines the engine asked and the ends of the askings (FX-ASK2).
+    persons: Vec<c::PersonAsked>,
+    person_ends: Vec<c::PersonEnded>,
     sequence: u32,
     next_heartbeat: std::time::Instant,
     credit_monitor: bool,
@@ -71,6 +75,8 @@ impl Client {
             finished: Vec::new(),
             debug: Vec::new(),
             inspections: Vec::new(),
+            persons: Vec::new(),
+            person_ends: Vec::new(),
             sequence: 0,
             next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
         }
@@ -138,6 +144,16 @@ impl Client {
                     ),
                     c::Method::DebugInspection => self.inspections.push(
                         c::DebugInspection::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value,
+                    ),
+                    c::Method::PersonAsked => self.persons.push(
+                        c::PersonAsked::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value,
+                    ),
+                    c::Method::PersonEnded => self.person_ends.push(
+                        c::PersonEnded::decode(message.field("params").unwrap())
                             .unwrap()
                             .value,
                     ),
