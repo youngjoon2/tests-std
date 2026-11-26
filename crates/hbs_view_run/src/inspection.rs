@@ -287,8 +287,10 @@ fn observer_text(
             hbs_runs::time_text::nanos_text(from.0),
             crate::debug_controls::clock_text(lang, clock)
         ),
+        // Not near the fixed phrase `창 이전` (ux 3절, an event before its barrier): the line's
+        // judging interval has not begun (the lead's judgment 2 of the fix round).
         _ => lang
-            .label("window not yet open", "창이 열리기 전")
+            .label("window not yet open", "판정 구간 시작 전")
             .to_owned(),
     };
     format!(

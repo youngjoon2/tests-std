@@ -1,13 +1,22 @@
 use super::*;
-use control::{DebugChanged, DebugOperation as Op, DebugState as D};
+use control::{DebugChanged, DebugInspection, DebugOperation as Op, DebugState as D};
 use hbs_engine::{DebugAction, DebugPhase, Effect, Engine, EngineError};
 use hbs_rpc::Id;
 use hbs_schema::StepRef;
+
+// F4 of the FX-LIVE review: the engine bounds each list of an inspection by the bound the wire
+// refuses past; the two may not part.
+const _: () = assert!(hbs_engine::INSPECTION_ENTRIES_MAX == control::INSPECTION_ENTRIES_MAX);
 
 #[derive(Default)]
 pub(super) struct State {
     latest: Option<Box<DebugChanged>>,
     token: Option<u64>,
+    /// The inspection the client was last given for the halt at `token` (FX-LIVE fix round 1):
+    /// `None` when the token is not a halt or the start did not ask for it.
+    shown: Option<control::Inspection>,
+    /// The halt's inspection again, not yet sent: what the engine holds changed at the halt.
+    again: Option<Box<DebugInspection>>,
     pending: Option<(Id, u64, DebugAction)>,
     reply: Option<(Id, super::DebugReply)>,
 }
@@ -16,7 +25,10 @@ impl State {
         if let Some((id, result)) = self.reply.take() {
             return Some(Update::DebugReply(id, result));
         }
-        self.latest.take().map(Update::Debug)
+        if let Some(latest) = self.latest.take() {
+            return Some(Update::Debug(latest));
+        }
+        self.again.take().map(Update::Inspection)
     }
     pub(super) fn close(&mut self) {
         if let Some((id, _, _)) = self.pending.take() {
@@ -127,7 +139,10 @@ impl RunBridge {
     }
     /// The engine's debug position, sent once per token. A start that asked for it
     /// (`"inspect":true`, FX-LIVE) gets with each halt what the engine holds there
-    /// ([`Engine::inspection`]); the engine reads nothing for it.
+    /// ([`Engine::inspection`]); the engine reads nothing for it. While the run is held at that
+    /// token, what the engine holds can change (a person's manual call or read at the halt): the
+    /// changed inspection goes again at the same token (`run.debug_inspection`, fix round 1), or
+    /// replaces the halt's own when its observation is not sent yet.
     pub(crate) fn observed(&self, engine: &Engine) -> Result<(), EngineError> {
         let Some(p) = engine.debug_position() else {
             return Ok(());
@@ -137,6 +152,30 @@ impl RunBridge {
             return Ok(());
         };
         if s.debug.token == Some(p.token) {
+            if s.debug.shown.is_none() {
+                return Ok(());
+            }
+            let Some(now) = engine.inspection()?.map(inspected) else {
+                return Ok(());
+            };
+            if s.debug.shown.as_ref() == Some(&now) {
+                return Ok(());
+            }
+            s.debug.shown = Some(now.clone());
+            if let Some(latest) = &mut s.debug.latest {
+                latest.inspection = Some(now);
+                return Ok(());
+            }
+            let Some(run) = s.identity.as_ref().map(|started| started.run.clone()) else {
+                return Ok(());
+            };
+            s.debug.again = Some(Box::new(DebugInspection {
+                run,
+                token: p.token,
+                inspection: now,
+            }));
+            drop(s);
+            self.to_owner.wake();
             return Ok(());
         }
         let phase = match p.state {
@@ -164,6 +203,10 @@ impl RunBridge {
             inspection,
         };
         s.debug.token = Some(changed.token);
+        // A new position: what was shown of the halt before it, and its inspection not yet sent
+        // again, are of a token that is no longer the run's.
+        s.debug.shown.clone_from(&changed.inspection);
+        s.debug.again = None;
         s.debug.latest = Some(Box::new(changed));
         drop(s);
         self.to_owner.wake();

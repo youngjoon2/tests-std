@@ -88,6 +88,7 @@ impl MonitorSnapshot { pub fn last_readings(&self) -> Vec<&MonitorReading> }
 - `monitor_of`는 시뮬레이션 실행의 모니터를 엔진 세션과 실행 id로(둘 다 같아야 한다), 벤치 실행의 것을 연결 세대로(`BenchSnapshot::monitor`의 세션이 `Bench(n)`일 때) 준다. 없으면 `None`이다.
 - `last_readings`는 보관한 배치(128개까지)의 필드마다 마지막 값을 역할·읽기·필드의 차례로 준다. 보관 한도 밖으로 밀려난 배치의 값은 없다.
 - 시험: `tests/monitor/runs.rs`의 `a_runs_monitor_and_its_last_values_are_found_by_their_session`(엔진 세션·id가 다르면 없음, 새 값이 옛 값을 바꿈, 필드가 따로 남음, 다른 연결 세대는 없음).
+- 같은 멈춤의 들여다보기 다시(`ClientEvent::Inspection`, `hbs_engine_client.md`의 FX-LIVE 절, 수정 회차 1)는 다른 제어 사건처럼 `StationEvent::Control`로 그대로 간다. 같은 멈춤이므로 벤치 모니터의 멈춘 자리(`halted_position`, 수동 조작의 `ManualAt::Halted` 토큰)를 바꾸지 않는다.
 
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
 

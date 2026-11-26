@@ -7,6 +7,7 @@ mod declared_groups;
 mod dll_fault;
 mod exchange_faults;
 mod fx_bench;
+mod live;
 mod manual;
 mod opening;
 mod packs;
@@ -46,6 +47,8 @@ struct Client {
     monitor: Vec<c::MonitorUpdate>,
     finished: Vec<c::Finished>,
     debug: Vec<c::DebugChanged>,
+    /// A halt's inspection again at its token (`run.debug_inspection`, FX-LIVE fix round 1).
+    inspections: Vec<c::DebugInspection>,
     sequence: u32,
     next_heartbeat: std::time::Instant,
     credit_monitor: bool,
@@ -67,6 +70,7 @@ impl Client {
             credit_monitor: true,
             finished: Vec::new(),
             debug: Vec::new(),
+            inspections: Vec::new(),
             sequence: 0,
             next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
         }
@@ -129,6 +133,11 @@ impl Client {
                     }
                     c::Method::DebugChanged => self.debug.push(
                         c::DebugChanged::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value,
+                    ),
+                    c::Method::DebugInspection => self.inspections.push(
+                        c::DebugInspection::decode(message.field("params").unwrap())
                             .unwrap()
                             .value,
                     ),

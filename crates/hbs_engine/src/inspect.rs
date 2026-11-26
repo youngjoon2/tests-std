@@ -117,13 +117,16 @@ fn is_target(kind: &DeviceType) -> bool {
     kind.id.name.as_str() == TARGET_TYPE.0 && kind.id.major == TARGET_TYPE.1
 }
 
-/// The last `state` read of each target role the engine has seen, kept by the engine across the
-/// inputs of a run (the effects of [`crate::Engine::handle`]).
+/// The last `state` read of each target role in this run's record, kept by the engine across the
+/// inputs of the run (the effects of [`crate::Engine::handle`], the review's F1): the run's own
+/// reads and a person's manual reads at its halts. The run's start forgets what was noted before
+/// it (the idle bench's manual reads, a finished run's reads).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TargetReads(Vec<(Name, TargetRead)>);
 
 impl TargetReads {
-    /// Takes the `state` reads of target roles among `effects`' record lines.
+    /// Takes the `state` reads of target roles among `effects`' record lines, whatever their
+    /// cause (the run's line or a manual read).
     pub(crate) fn note(&mut self, cx: &Context, effects: &[crate::Effect]) {
         for effect in effects {
             let crate::Effect::Record(EventBody::Read(read)) = effect else {

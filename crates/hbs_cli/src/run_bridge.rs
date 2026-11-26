@@ -65,6 +65,8 @@ pub(crate) enum Update {
     Diagnostic(Vec<u8>),
     DiagnosticFailed,
     Debug(Box<control::DebugChanged>),
+    /// The halt's inspection again, at its token (`run.debug_inspection`, FX-LIVE fix round 1).
+    Inspection(Box<control::DebugInspection>),
     DebugReply(hbs_rpc::Id, DebugReply),
     /// A batch of the run's monitor (`run.monitor`, FX-SIMMON).
     Monitor(Box<control::MonitorUpdate>),

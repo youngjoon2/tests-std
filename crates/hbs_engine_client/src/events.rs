@@ -228,7 +228,28 @@ impl ControlEvents {
                     return Err(codec::unexpected(message));
                 }
                 state.debug_token = Some(debug.token);
+                state.halt_clocked = matches!(debug.state, crate::Known::Known(s) if s.is_halt())
+                    .then_some(debug.at.is_some());
                 Ok(ClientEvent::Debug(std::sync::Arc::new(debug)))
+            }
+            // FX-LIVE fix round 1: the halt's inspection again, at the halt's own token, for a
+            // start that asked for it. Any other token (an older one, a newer one the client has
+            // not seen), a token that is not a halt, an observer's interval without the halt's
+            // clock: the protocol's end with the line.
+            Some(c::Method::DebugInspection) => {
+                let again: c::DebugInspection = codec::body(message, "params")?;
+                let clocked = state.halt_clocked;
+                if !state.debug
+                    || !state.inspected
+                    || again.run != active.run
+                    || state.debug_token != Some(again.token)
+                    || clocked.is_none()
+                    || (clocked == Some(false)
+                        && again.inspection.observers.iter().any(|o| o.from.is_some()))
+                {
+                    return Err(codec::unexpected(message));
+                }
+                Ok(ClientEvent::Inspection(std::sync::Arc::new(again)))
             }
             Some(c::Method::Progress) => {
                 let progress: Progress = codec::body(message, "params")?;
@@ -250,6 +271,7 @@ impl ControlEvents {
                 state.debug_token = None;
                 state.monitored = false;
                 state.inspected = false;
+                state.halt_clocked = None;
                 Ok(ClientEvent::Finished(finished))
             }
             _ => Err(codec::unexpected(message)),

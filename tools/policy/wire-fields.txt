@@ -129,6 +129,8 @@ held_omitted
 targets_omitted
 observers_omitted
 from_ns
+# FX-LIVE fix round 1 (the review's F2): the method of a halt's inspection again at its token.
+run.debug_inspection
 
 # Stage 6 (contracts 41 and 42, S3-C decision 86.3, report-6 "requests to the lead"): ACP members,
 # methods and session update kinds, and the knowledge MCP and snapshot v2 members that are distinctive.

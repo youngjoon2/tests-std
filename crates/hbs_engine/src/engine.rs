@@ -559,8 +559,6 @@ impl Engine {
         self.context.plan = None;
         self.context.fitted.identify.clear();
         self.bench_ends = Some(Vec::new());
-        // The targets' reads were the finished run's; the next run reads its own (FX-LIVE).
-        self.target_reads = Default::default();
         Ok(effects)
     }
 
@@ -620,11 +618,19 @@ impl Engine {
                 }
             }
         }
-        // The engine saw these reads whether or not the record takes them (FX-LIVE).
-        self.target_reads.note(&self.context, &effects);
+        // The targets' last reads are this run's (FX-LIVE, the review's F1): the run's start
+        // forgets those noted before it (the idle bench's manual reads, a finished run's), and a
+        // read counts once the record takes its line (a manual read at the run's halt is in the
+        // run's record and counts).
+        if matches!(self.run.stage, crate::run::Stage::Unstarted)
+            && !matches!(next.stage, crate::run::Stage::Unstarted)
+        {
+            self.target_reads = Default::default();
+        }
         if next.record_failed {
             effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
         }
+        self.target_reads.note(&self.context, &effects);
         self.run = next;
         Ok(effects)
     }

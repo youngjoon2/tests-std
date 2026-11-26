@@ -226,6 +226,7 @@ impl EngineControl {
                         state.debug_token = None;
                         state.monitored = asked.monitored;
                         state.inspected = asked.inspected;
+                        state.halt_clocked = None;
                         Ok(StartOutcome::Started(started))
                     }
                     c::StartReply::NotStarted(value) if value.target == target => {

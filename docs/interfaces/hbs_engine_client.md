@@ -137,8 +137,14 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 ### FX-LIVE · 멈춤의 들여다보기 (FR-GAP-5, FR-UXB-1)
 
 - **요청.** `DebugStart::inspect`(`Some(true)`)가 멈출 때마다의 들여다보기를 청한다(`hbs_wire.md`의 「FX-LIVE · 멈춤의 들여다보기」). 클라이언트는 이 멤버를 해석하지 않고 wire가 부호화한다. `None`이면 시작의 바이트는 앞과 같다.
-- **사건.** 들여다보기는 `ClientEvent::Debug(Arc<DebugChanged>)`의 `DebugChanged::inspection`으로 그대로 간다. 청한 시작의 실행에서만 받는다: 청하지 않은 시작의 관찰에 들여다보기가 있으면 원문을 가진 프로토콜 끝이다(`Unexpected`). 멈춤이 아닌 관찰의 들여다보기는 wire가 읽기에서 거절한다. 다시 내보내는 wire 타입: `Inspection`, `HeldEntry`, `HeldKind`, `HeldBy`, `TargetEntry`, `ObserverEntry`, `ObserverMode`, `INSPECTION_ENTRIES_MAX`.
-- **시험.** `tests/live`: 손 대화록 `fixtures/s9/live/inspection.transcript`의 재생 상대로 청한 시작의 실패 멈춤이 보유 둘(줄 8·9), watch 하나, 타깃 없음과 함께 호출자에게 가고 정지가 그 토큰으로 가며 보낸 줄이 대화록의 줄과 같음, `inspect`를 뺀 시작의 같은 관찰은 원문을 가진 프로토콜 끝.
+- **사건.** 들여다보기는 `ClientEvent::Debug(Arc<DebugChanged>)`의 `DebugChanged::inspection`으로 그대로 간다. 청한 시작의 실행에서만 받는다: 청하지 않은 시작의 관찰에 들여다보기가 있으면 원문을 가진 프로토콜 끝이다(`Unexpected`). 멈춤이 아닌 관찰의 들여다보기는 wire가 읽기에서 거절한다. 다시 내보내는 wire 타입: `Inspection`, `HeldEntry`, `HeldKind`, `HeldBy`, `TargetEntry`, `ObserverEntry`, `ObserverMode`, `INSPECTION_ENTRIES_MAX`, `DebugInspection`.
+- **같은 멈춤의 들여다보기 다시(수정 회차 1의 F2).** `run.debug_inspection`은 새 사건 `ClientEvent::Inspection(Arc<DebugInspection>)`(`run`, `token`, `inspection`)으로 간다. 받는 것은 다음이 모두 맞을 때뿐이다:
+  - 디버그 시작이 `inspect`를 청했고, 그 실행이 활성 실행이다(`run`이 같다).
+  - 토큰이 클라이언트가 지금 쥔 디버그 토큰(마지막 `run.debug_changed`의 것)과 같고, 그 관찰이 멈춤이었다(`DebugState::is_halt`).
+  - 관측자에 구간 시작이 있으면 그 멈춤의 관찰에 시계가 있었다.
+
+  그 밖(청하지 않은 시작, 더 작거나 아직 보지 못한 토큰, 멈춤이 아닌 토큰)은 원문을 가진 프로토콜 끝이다(`Unexpected`). 클라이언트의 디버그 토큰은 바뀌지 않는다: 같은 토큰의 `run.debug_control`은 그대로 보낼 수 있고, `run.debug_changed`의 토큰 규칙(같거나 작은 토큰은 프로토콜 끝)도 그대로다. 멈춤의 상태는 `run.finished`와 새 시작이 지운다.
+- **시험.** `tests/live`: 손 대화록 `fixtures/s9/live/inspection.transcript`의 재생 상대로 청한 시작의 실패 멈춤이 보유 둘(줄 8·9), watch 하나, 타깃 없음과 함께 호출자에게 가고 정지가 그 토큰으로 가며 보낸 줄이 대화록의 줄과 같음, `inspect`를 뺀 시작의 같은 관찰은 원문을 가진 프로토콜 끝. 손 대화록 `fixtures/s9/live/manual.transcript`(벤치)로 멈춤의 수동 호출 뒤 같은 토큰의 들여다보기 둘(쌍이 빠짐, 타깃의 상태와 원천 `bench`)이 호출자에게 가고 그 토큰의 계속이 받아들여지며 보낸 줄이 대화록의 줄과 같음. 앞 토큰·아직 보지 못한 토큰·청하지 않은 시작·멈춤이 아닌 토큰의 다시 보냄은 원문을 가진 프로토콜 끝.
 
 ### FX-START · 시작의 새 멤버 (판정 96 물결 3)
 

@@ -67,6 +67,13 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("pack.manage", Down, Request, MessageClass::Normal),
             ("run.monitor", Up, Notification, MessageClass::Normal),
             ("run.monitor_credit", Down, Notification, MessageClass::Flow),
+            // FX-LIVE fix round 1: a halt's inspection again, at the same token.
+            (
+                "run.debug_inspection",
+                Up,
+                Notification,
+                MessageClass::Normal
+            ),
         ]
     );
     for method in Method::ALL {

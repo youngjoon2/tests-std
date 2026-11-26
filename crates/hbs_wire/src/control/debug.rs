@@ -50,6 +50,19 @@ pub struct DebugChanged {
     pub inspection: Option<Inspection>,
 }
 
+/// FX-LIVE fix round 1 (`run.debug_inspection`): the halt of `token` holds something else now (a
+/// person's manual call or read at it changed what the engine holds), and this is its inspection
+/// now. It goes only to a start that asked for the inspection, only while the run is held at that
+/// token; the halt's other members (its state, frames, line, instant and deadline) are those of
+/// its `run.debug_changed`, whose clock an observer's `from` is on. The token is the halt's: it is
+/// not a new position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebugInspection {
+    pub run: String,
+    pub token: u64,
+    pub inspection: Inspection,
+}
+
 /// FX-LIVE: the most entries of each list of an inspection, as the engine bounds them
 /// (`hbs_engine::INSPECTION_ENTRIES_MAX`); the entries past it are counted in `*_omitted`.
 pub const INSPECTION_ENTRIES_MAX: usize = 64;

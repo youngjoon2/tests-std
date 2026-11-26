@@ -234,7 +234,7 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
             info(
                 "준비된 관측자 · watch never · uart.line · example.hbt · 줄 5 · 판정 구간 시작 0 ns · 가상 시계"
             ),
-            info("준비된 관측자 · expect · uart.line · example.hbt · 줄 9 · 창이 열리기 전"),
+            info("준비된 관측자 · expect · uart.line · example.hbt · 줄 9 · 판정 구간 시작 전"),
             info("준비된 관측자 · 그 밖에 2개"),
             info("역할 읽기 · uart.line.text · READY · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
         ]
@@ -318,6 +318,86 @@ fn what_a_halt_lacks_is_said_and_a_bench_value_names_its_driver(cx: &mut TestApp
         Some(
             "역할 읽기 · uart.line.text · READY · 측정 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계"
         )
+    );
+}
+
+/// Fix round 1 (the review's F2), the panel's share: a bench halt holds the fan's pair and an
+/// unread target; at the same halt (its token, its receipt time) the run's inspection is the one
+/// the engine sent again after the manual stop and read, and the panel's rows are the new ones:
+/// no pair, the target's state from the bench driver. The slip: rows kept for the halt's token
+/// (the pair the engine no longer holds shown as held).
+#[gpui::test]
+fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
+    let before = Inspection {
+        held: vec![HeldEntry {
+            kind: Known::Known(HeldKind::Pair),
+            role: "cooler".into(),
+            pair: Some("running".into()),
+            stream: None,
+            handle: None,
+            release: Some("stop".into()),
+            by: Known::Known(HeldBy::Test),
+            step: Some(line(4)),
+        }],
+        held_omitted: 0,
+        targets: vec![TargetEntry {
+            role: "probe".into(),
+            outcome: None,
+            state: None,
+        }],
+        targets_omitted: 0,
+        observers: vec![],
+        observers_omitted: 0,
+    };
+    let after = Inspection {
+        held: vec![],
+        targets: vec![TargetEntry {
+            role: "probe".into(),
+            outcome: Some(Known::Known(ManualCompletion::Done)),
+            state: Some(reading("probe", "state", "state", "halted", Source::Bench)),
+        }],
+        ..before.clone()
+    };
+    let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
+        a.update(c, |a, c| a.set_language(Korean, c));
+        create_run_panel(s, a, 0, w, c)
+    });
+    let halt = halted(true, DebugState::AtFailure, Some(before));
+    let mut again = halt.clone();
+    {
+        let run = Arc::make_mut(again.current.as_mut().unwrap());
+        Arc::make_mut(run.debug.as_mut().unwrap()).inspection = Some(after);
+    }
+    let rows = |v: &mut gpui::VisualTestContext| -> Vec<String> {
+        draw(v);
+        v.update(|_, cx| panel.read(cx).inspection())
+            .iter()
+            .map(|(text, _)| text.to_string())
+            .filter(|text| !text.starts_with("역할 읽기"))
+            .collect()
+    };
+    v.update(|_, cx| {
+        s.station().update(cx, |st, cx| {
+            hbs_station::fixtures::publish(st, station(Source::Bench), cx)
+        });
+        s.runs().update(cx, |r, cx| fixtures::publish(r, halt, cx));
+    });
+    assert_eq!(
+        rows(&mut v),
+        [
+            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · 테스트 · example.hbt · 줄 4",
+            "타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음",
+            "준비된 관측자 없음",
+        ]
+    );
+    v.update(|_, cx| s.runs().update(cx, |r, cx| fixtures::publish(r, again, cx)));
+    assert_eq!(
+        rows(&mut v),
+        [
+            "잡고 있는 자원 없음",
+            "타깃 상태 · probe · halted · 측정 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계",
+            "준비된 관측자 없음",
+        ]
     );
 }
 

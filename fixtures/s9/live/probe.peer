@@ -1,0 +1,23 @@
+hbs-transcript 1 device · the debugger target of the FX-LIVE bench test (fix round 1, F1 and F5): a driver of the pack example.rsp that reads its target halted at idle, at the run's halt and after each safing; PACK_DIGEST is the pack's digest
+> initialize
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST","eof_deadline_ms":5000,"latency_bound_ms":100}}
+> device.open
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"d1","identity":null,"endpoints":[{"id":"debug","type":"debugger@1","groups":[],"channels":["debug"],"ratings":{}}],"sent":[]}}
+> device.safe_plan
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"stored":1}}
+> read state: the manual read at idle
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured","t":[0,0],"clock":"adapter"}}}}
+> read state: the manual read at the run's halt
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured","t":[0,0],"clock":"adapter"}}}}
+> safe: the run's end
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"channels":[{"endpoint":"debug","channel":"debug","commanded":true}]}}
+> read state
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured","t":[0,0],"clock":"adapter"}}}}
+> safe: the bench's close
+< {"id":"rpc:8","jsonrpc":"2.0","result":{"channels":[{"endpoint":"debug","channel":"debug","commanded":true}]}}
+> read state
+< {"id":"rpc:9","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured","t":[0,0],"clock":"adapter"}}}}
+> close
+< {"id":"rpc:10","jsonrpc":"2.0","result":{}}
+> shutdown
+< {"id":"rpc:11","jsonrpc":"2.0","result":{}}

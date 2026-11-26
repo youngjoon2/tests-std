@@ -469,6 +469,7 @@ impl Runs {
             event,
             ClientEvent::Progress(_)
                 | ClientEvent::Debug(_)
+                | ClientEvent::Inspection(_)
                 | ClientEvent::Finished(_)
                 | ClientEvent::Ended(_)
         ) {
@@ -506,6 +507,26 @@ impl Runs {
                         }
                         r.debug = Some(report.clone());
                         r.debug_received = Some(std::time::Instant::now());
+                    },
+                    cx,
+                );
+            }
+            // FX-LIVE fix round 1: the halt's inspection now. The halt and its receipt time are
+            // the observation's; only what it shows of the run is replaced, so no row of the
+            // panel shows what the engine no longer holds.
+            ClientEvent::Inspection(again)
+                if active.engine_run.as_ref() == Some(&again.run)
+                    && self.snapshot.current.as_ref().is_some_and(|r| {
+                        r.debug.as_ref().is_some_and(|d| d.token == again.token)
+                    }) =>
+            {
+                self.update_current(
+                    |r| {
+                        if let Some(halt) = &r.debug {
+                            let mut now = DebugChanged::clone(halt);
+                            now.inspection = Some(again.inspection.clone());
+                            r.debug = Some(Arc::new(now));
+                        }
                     },
                     cx,
                 );

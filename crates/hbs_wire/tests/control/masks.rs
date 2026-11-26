@@ -48,6 +48,10 @@ fn only_the_listed_control_fields_change_and_all_other_bytes_stay() {
             r#"{"method":"run.debug_changed","params":{"run":"*","token":7}}"#,
         ),
         (
+            r#"{"method":"run.debug_inspection","params":{"run":"one","token":7}}"#,
+            r#"{"method":"run.debug_inspection","params":{"run":"*","token":7}}"#,
+        ),
+        (
             r#"{"method":"bench.manual","params":{"halted":{"run":"a"},"idle":{"output_parent":"b"}}}"#,
             r#"{"method":"bench.manual","params":{"halted":{"run":"*"},"idle":{"output_parent":"*"}}}"#,
         ),

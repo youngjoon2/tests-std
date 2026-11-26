@@ -1,7 +1,12 @@
 use super::*;
 use hbs_schema::{ClockName, Nanos, StepRef};
 use std::collections::HashSet;
-bodies!(c::DebugStart, c::DebugControl, c::DebugChanged);
+bodies!(
+    c::DebugStart,
+    c::DebugControl,
+    c::DebugChanged,
+    c::DebugInspection
+);
 
 fn check_steps(values: &[StepRef]) -> Result<(), WireError> {
     if values.len() > c::BREAKPOINTS_MAX {
@@ -206,6 +211,24 @@ impl Shape for c::DebugChanged {
             at: clock.zip(ns),
             until,
             inspection,
+        })
+    }
+}
+
+/// FX-LIVE fix round 1: the halt's inspection again. Whether the token is a halt, and whether that
+/// halt had a clock for an observer's interval, is the receiver's to judge from the halt's
+/// `run.debug_changed`; the body has no state of its own.
+impl Shape for c::DebugInspection {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("run", &self.run);
+        out.number("token", self.token);
+        out.object("inspection", |o| self.inspection.write(o))
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            run: f.string("run")?,
+            token: f.u64("token")?,
+            inspection: f.object("inspection", c::Inspection::read)?,
         })
     }
 }

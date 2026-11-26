@@ -1278,6 +1278,9 @@ fn serve(
             Ready::Run(Update::Debug(changed)) => {
                 Some(notify(&server, c::Method::DebugChanged, &*changed))
             }
+            Ready::Run(Update::Inspection(again)) => {
+                Some(notify(&server, c::Method::DebugInspection, &*again))
+            }
             Ready::Run(Update::Monitor(batch)) => {
                 Some(notify(&server, c::Method::RunMonitorChanged, &*batch))
             }
