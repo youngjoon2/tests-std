@@ -1,0 +1,10 @@
+# FX-SAFE2: the status bar's Make safe without a connection (FX-DOC2 finding, FX-SAFE goal 2)
+base PENDING
+path crates/hbs_shell/src/**
+path crates/hbs_shell/tests/**
+path crates/hbstudio/src/assembly_bench.rs
+path crates/hbstudio/src/assembly.rs
+path crates/hbstudio/tests/fx_safe/**
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbstudio.md
+crate hbstudio
