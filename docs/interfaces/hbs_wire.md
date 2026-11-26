@@ -1079,6 +1079,21 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 - `complete`는 기록이 온전하다는 값이고 통과가 아니다. `exit_code`는 엔진 종료 코드, directory는 시작 때 만든 같은 폴더다. 시작·진행·끝남의 target은 생략되지 않아 시뮬레이션 라벨이 유지된다. 실행 결과는 끝난 뒤 기록에서 읽는다.
 - Stop의 requested는 접수이고 끝남이 아니다. Stop은 현재 run을 명시한다. 다른 run이나 없는 run의 요청은 오류이며 다른 실행을 멈추지 않는다. Shutdown은 한가할 때만 받는다. 실행 중이면 busy이고 정지나 kill의 대신이 아니다. 벤치의 안전·무장·세션 요청은 29절을 따른다.
 
+#### 25.1.1 FX-START: 파일마다의 실행 다이제스트, 이미지 대체, 실제 속도 (판정 96 물결 3, FR-GAP-10 (2), FR-GAP-14, FR-FNB-27)
+
+`Start`(디버그 시작의 안쪽 `start`도)가 세 멤버를 더 가진다. 앞 판의 시작 줄은 바이트 그대로 같은 값으로 읽히고, 새 멤버를 쓰지 않는 시작은 앞 판과 같은 바이트를 쓴다. 멤버 차례는 `tests`, `profile_chain`, `input_sha256` 또는 `test_inputs`, `target`, `bench_session?`, `selection`, `output_parent`, `monitor?`, `images?`, `real_time?`이다.
+
+| 멤버 | 꼴 | 뜻 |
+|---|---|---|
+| `input_sha256` 또는 `test_inputs` | 접두 없는 소문자 hex 64자, 또는 그 글자의 배열 | 둘 중 하나만 있다. `input_sha256`은 실행 전체의 실행 입력 다이제스트(앞 판 그대로)다. `test_inputs`는 테스트 파일이 둘 이상일 때만 쓰며 `tests`와 같은 차례로 파일마다 하나, 그 파일 하나를 같은 프로필 사슬로 실행했을 때의 실행 입력 다이제스트(설계 A12)다. 둘 다 없으면 앞 판처럼 `input_sha256`이 빠진 것(`Missing`)이고, 둘 다 있거나 개수가 `tests`와 다르거나 빈 배열이면 형식 오류다 |
+| `images?` | `[{name, path}...]`, 비지 않는다 | CLI `--image <name>=<path>`와 같은 뜻: 프로필이 선언한 이미지 `name`을 이 파일로 대신한다. 엔진이 시작 때 파일을 해시해 기록 머리 `images`에 둔다. 프로필의 `sha256` 고정이 다르면 사전 점검 거절 `image-digest-mismatch`이다. 이름의 꼴과 빈 경로는 엔진이 `usage`로 거부한다. 파일 내용은 싣지 않는다 |
+| `real_time?` | bool | 시뮬레이션 시작에만 있다(`monitor`와 같다). `true`면 가상 시간이 벽시계보다 앞서지 않는다(FR-GAP-14). 일시 정지 동안 따라잡지 않는다. 기록의 바이트는 같다: 머리에 적지 않고 줄을 더하지 않는다. 벤치 시작에 있으면 형식 오류다. 벤치 실행은 실제 시간이다 |
+
+- 엔진은 `test_inputs`의 파일마다 그 파일의 실행 입력 다이제스트를 계산해 대어 보고, 처음 다른 파일에서 `digest_mismatch`(`path` 없음, 기대와 실제)로 실행 폴더 전에 거부한다. 기록 머리의 `input_digest`는 앞 판처럼 실행 전체의 것이다. 실행 입력 다이제스트의 규칙은 바뀌지 않는다.
+- 가림은 25.4절에 `images[].path`(디버그 시작 안쪽은 `start.images[].path`)를 더한다. 이름과 다이제스트는 가리지 않는다.
+- 손 기준: `fixtures/s9/start/start.lines`(`hbs-lines 1 control`, 시작 다섯 줄: 두 파일의 `test_inputs`와 태그, 이미지 둘, 모니터와 실제 속도, 벤치 세션과 이미지, 두 파일의 `input_sha256`과 `real_time:false`)와 `fixtures/s9/start/start.transcript`(`hbs-transcript 1 control`: initialize, 두 파일·`test_inputs`·이미지·실제 속도의 `run.start`, started, finished, shutdown). 앞 대화록의 바이트는 그대로다. 시험은 `tests/control/start.rs`다.
+- 전송 필드 정책에 `test_inputs`, `real_time`을 등록했다(`tools/policy/wire-fields.txt`). `images`, `name`, `path`는 흔한 키다.
+
 ### 25.2 시작의 경계와 오류
 
 | StartReply | result 멤버 순서 | 뜻 |
@@ -1111,7 +1126,7 @@ NotStarted의 `RefusalKind`와 타입 있는 `RefusalData`:
 
 ### 25.4 가림과 손 기준의 꼴
 
-`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 기본 상대 경로는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `data.path`, `data.run`, `bench.path`다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
+`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 기본 상대 경로는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `images[].path`(FX-START, 25.1.1절), `data.path`, `data.run`, `bench.path`다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
 
 악수 요청의 client.version, 악수 결과의 engine.version, 시작 요청의 파일 경로와 output_parent, started 답의 run·directory·started_utc, stop·credit·progress의 run, finished의 run·directory만 가린다. not_started의 data.path는 digest_mismatch와 load에만, data.run은 busy에만 가린다. 사전 점검과 연결 요청에서는 `bench.path`와 `profile_chain[].path`만 가린다. 디버그 시작의 안쪽 start에도 같은 가림을 적용한다. 디버그 제어와 관찰의 run, 수동 조작의 idle.output_parent·halted.run과 결과 directory, 팩 관리 요청의 folder·project·interpreter·revoke.interpreter와 결과 folder·grant.interpreter도 가린다. 팩 명령 인자·문서 안의 상대 경로는 그대로 대조한다. 모르는 메시지나 모르는 status/kind의 필드를 재귀로 가리지 않는다. 중복 키나 객체가 아닌 줄은 기존 JSON 오류로 거부한다. 모르는 멤버의 이름이 path나 run이어도 가림 대상이 아니다.
 

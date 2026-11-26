@@ -163,9 +163,12 @@ impl Assembly {
             |this, _, _: &RunSettingsEvent, window, cx| this.close_run_settings(window, cx),
         );
         // The file of an image override is chosen in the system path window (FX-START).
-        cx.subscribe(&view, |this, view, wanted: &hbs_view_run::ImageFileWanted, cx| {
-            this.choose_image_file(view, wanted.name.clone(), cx)
-        })
+        cx.subscribe(
+            &view,
+            |this, view, wanted: &hbs_view_run::ImageFileWanted, cx| {
+                this.choose_image_file(view, wanted.name.clone(), cx)
+            },
+        )
         .detach();
         let dialog_id = self.fixed.run_dialog.clone();
         match shell.update(cx, |shell, cx| {
@@ -213,12 +216,21 @@ impl Assembly {
             prompt: None,
         });
         cx.spawn(async move |this, cx| {
+            // The window's failure is said in the window's language: the platform's own text of
+            // it is in one language and is not shown (FX-START report).
             let chosen = match answer.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
                 Ok(Ok(None)) => None,
-                Ok(Err(error)) => Some(Err(error.to_string())),
-                Err(canceled) => Some(Err(canceled.to_string())),
+                Ok(Err(_)) => Some(Err((
+                    "the system path window failed",
+                    "시스템 경로 창이 실패함",
+                ))),
+                Err(_) => Some(Err((
+                    "the system path window gave no answer",
+                    "시스템 경로 창이 답하지 않음",
+                ))),
             };
+            // `Err` only when the assembly is gone: nothing is left to take the file.
             let _ = this.update(cx, |this, cx| match chosen {
                 Some(Ok(path)) => {
                     let set = view.update(cx, |v, cx| v.set_image(name, Arc::from(path), cx));
@@ -226,9 +238,10 @@ impl Assembly {
                         this.error_notice(NoticeLevel::Warning, &error, cx);
                     }
                 }
-                Some(Err(detail)) => this.translated_notice(
+                Some(Err((english, korean))) => this.translated_notice(
                     NoticeLevel::Warning,
                     |lang| {
+                        let detail = lang.label(english, korean);
                         hbs_ui::ui_format!(
                             lang,
                             "Image file · Unavailable ({detail})",

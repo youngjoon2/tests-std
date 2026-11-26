@@ -19,7 +19,8 @@ use std::{
     sync::Arc,
 };
 
-const SECOND: &str = "test Second\n  tags smoke\n  wait 1 ms\n\ntest Third\n  tags slow\n  wait 1 ms\n";
+const SECOND: &str =
+    "test Second\n  tags smoke\n  wait 1 ms\n\ntest Third\n  tags slow\n  wait 1 ms\n";
 const BOARD: &str = "schema = 1\nname = \"board\"\n\n[image]\napp = \"app.bin\"\nboot = { path = \"boot.bin\", format = \"binary\", base = 0x08000000 }\n";
 const OTHER: &str = "schema = 1\nname = \"other\"\n";
 
@@ -85,13 +86,21 @@ fn a_test_file_is_chosen_in_the_settings_whatever_the_tab(cx: &mut TestAppContex
     let frame = c.v.update(|_, cx| c.view.read(cx).frame());
     let files = frame.files.clone().unwrap();
     assert_eq!(
-        files.iter().map(|f| f.file_name().unwrap().to_owned()).collect::<Vec<_>>(),
+        files
+            .iter()
+            .map(|f| f.file_name().unwrap().to_owned())
+            .collect::<Vec<_>>(),
         ["second.hbt", "selected.hbt"]
     );
     // No test tab: nothing is chosen, and every scope says so (not "Not a test file").
     assert!(frame.chosen_files.is_empty());
-    assert!(frame.choices.unwrap().iter().all(|c| c.availability
-        == ActionState::Unavailable("고른 테스트 파일 없음".into())));
+    assert!(
+        frame
+            .choices
+            .unwrap()
+            .iter()
+            .all(|c| c.availability == ActionState::Unavailable("고른 테스트 파일 없음".into()))
+    );
     let second = path(&c.root, "second.hbt");
     c.v.update(|_, cx| {
         c.view
@@ -100,7 +109,7 @@ fn a_test_file_is_chosen_in_the_settings_whatever_the_tab(cx: &mut TestAppContex
     .unwrap();
     draw(&mut c.v);
     let frame = c.v.update(|_, cx| c.view.read(cx).frame());
-    assert_eq!(&*frame.chosen_files, [second.clone()]);
+    assert_eq!(&*frame.chosen_files, std::slice::from_ref(&second));
     let scopes = frame.choices.unwrap();
     let enabled = |scope: &RunScope| {
         scopes
@@ -114,16 +123,23 @@ fn a_test_file_is_chosen_in_the_settings_whatever_the_tab(cx: &mut TestAppContex
     assert!(enabled(&RunScope::Tag(Name::new("slow").unwrap())));
     assert!(!scopes.iter().any(|c| c.title.contains("First")));
     // A file outside the project's test files is refused with its path.
-    let error = c
-        .v
-        .update(|_, cx| {
+    let error =
+        c.v.update(|_, cx| {
             c.view.update(cx, |v, cx| {
                 v.select_files(vec![path(&c.root, "board.dut.toml")], cx)
             })
         })
         .unwrap_err();
-    assert!(error.text(hbs_ui::UiLanguage::English).contains("Not a test file of the project"));
-    assert!(error.text(hbs_ui::UiLanguage::Korean).contains("프로젝트의 테스트 파일이 아님"));
+    assert!(
+        error
+            .text(hbs_ui::UiLanguage::English)
+            .contains("Not a test file of the project")
+    );
+    assert!(
+        error
+            .text(hbs_ui::UiLanguage::Korean)
+            .contains("프로젝트의 테스트 파일이 아님")
+    );
 }
 
 /// FR-GAP-10 (2): several test files are one run. The file scope names them all, each test of
@@ -138,7 +154,10 @@ fn two_files_are_one_run_and_a_tag_is_across_them(cx: &mut TestAppContext) {
     fs::write(&*second, format!("{SECOND}\ntest First\n  wait 1 ms\n")).unwrap();
     c.v.update(|_, cx| {
         c.view.update(cx, |v, cx| {
-            v.services().project().update(cx, |p, cx| p.rescan(cx)).unwrap();
+            v.services()
+                .project()
+                .update(cx, |p, cx| p.rescan(cx))
+                .unwrap();
         })
     });
     draw(&mut c.v);
@@ -163,7 +182,10 @@ fn two_files_are_one_run_and_a_tag_is_across_them(cx: &mut TestAppContext) {
         Some(RunScope::Test("Second".into()))
     );
     // `First` is a test of both files: its name would run both.
-    for title in ["테스트 · First · selected.hbt", "테스트 · First · second.hbt"] {
+    for title in [
+        "테스트 · First · selected.hbt",
+        "테스트 · First · second.hbt",
+    ] {
         let refused = row(title).unwrap();
         assert_eq!(refused.scope, None);
         assert_eq!(
@@ -171,20 +193,25 @@ fn two_files_are_one_run_and_a_tag_is_across_them(cx: &mut TestAppContext) {
             ActionState::Unavailable("다른 테스트도 고르는 이름 · First".into())
         );
     }
-    assert!(scopes
-        .iter()
-        .any(|c| c.scope == Some(RunScope::Tag(Name::new("smoke").unwrap()))));
+    assert!(
+        scopes
+            .iter()
+            .any(|c| c.scope == Some(RunScope::Tag(Name::new("smoke").unwrap())))
+    );
     let tag = RunScope::Tag(Name::new("slow").unwrap());
     c.v.update(|_, cx| c.view.update(cx, |v, cx| v.select_scope(tag.clone(), cx)))
         .unwrap();
     assert_eq!(c.v.update(|_, cx| c.view.read(cx).frame().scope), Some(tag));
     // Toggling a chosen file takes it out of the run.
-    c.v.update(|_, cx| c.view.update(cx, |v, cx| v.toggle_file(selected.clone(), cx)))
-        .unwrap();
+    c.v.update(|_, cx| {
+        c.view
+            .update(cx, |v, cx| v.toggle_file(selected.clone(), cx))
+    })
+    .unwrap();
     draw(&mut c.v);
     assert_eq!(
         &*c.v.update(|_, cx| c.view.read(cx).frame().chosen_files),
-        [second.clone()]
+        std::slice::from_ref(&second)
     );
 }
 
@@ -233,7 +260,10 @@ fn the_panel_names_each_profiles_run_and_the_worst_stands_first(cx: &mut TestApp
                 korean: "정지 완료".into(),
             }),
         );
-        v.update(|_, cx| s.runs().update(cx, |r, cx| fixtures::publish(r, snapshot, cx)));
+        v.update(|_, cx| {
+            s.runs()
+                .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+        });
         draw(&mut v);
         let lines: Vec<(String, Icon)> = v.update(|_, cx| {
             panel
@@ -268,9 +298,12 @@ fn the_panel_names_each_profiles_run_and_the_worst_stands_first(cx: &mut TestApp
 #[gpui::test]
 fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) {
     let mut c = open(cx, false);
-    let (board, other) = (path(&c.root, "board.dut.toml"), path(&c.root, "other.dut.toml"));
+    let (board, other) = (
+        path(&c.root, "board.dut.toml"),
+        path(&c.root, "other.dut.toml"),
+    );
     let frame = c.v.update(|_, cx| c.view.read(cx).frame());
-    assert_eq!(&*frame.chosen_profiles, [board.clone()]);
+    assert_eq!(&*frame.chosen_profiles, std::slice::from_ref(&board));
     let names: Vec<String> = match frame.images.clone().unwrap() {
         Ok(names) => names.iter().map(|n| n.as_str().to_owned()).collect(),
         Err(why) => panic!("the board's images: {why}"),
@@ -283,7 +316,14 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     assert_eq!(&*frame.chosen_profiles, [board.clone(), other.clone()]);
     // The workspace's profile stays the first one's.
     let dut = c.v.update(|_, cx| {
-        c.view.read(cx).services().context().read(cx).snapshot().dut.clone()
+        c.view
+            .read(cx)
+            .services()
+            .context()
+            .read(cx)
+            .snapshot()
+            .dut
+            .clone()
     });
     assert_eq!(dut, Some(board.clone()));
     // A profile that is the only one stays.
@@ -294,7 +334,7 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     draw(&mut c.v);
     assert_eq!(
         &*c.v.update(|_, cx| c.view.read(cx).frame().chosen_profiles),
-        [board.clone()]
+        std::slice::from_ref(&board)
     );
     // The image rows: activating the first asks the host for its file.
     let wanted = Rc::new(RefCell::new(Vec::new()));
@@ -306,7 +346,8 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     });
     let frame = c.v.update(|_, cx| c.view.read(cx).frame());
     let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
-    let focus = c.v.update(|_, cx| gpui::Focusable::focus_handle(c.view.read(cx), cx));
+    let focus =
+        c.v.update(|_, cx| gpui::Focusable::focus_handle(c.view.read(cx), cx));
     c.v.update(|w, cx| focus.focus(w, cx));
     c.v.simulate_keystrokes("home");
     for _ in 0..downs {
@@ -346,26 +387,36 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
         .unwrap();
     assert!(c.v.update(|_, cx| c.view.read(cx).frame().real_time));
     c.v.update(|_, cx| {
-        c.view.read(cx).services().context().update(cx, |context, cx| {
-            let now = context.snapshot();
-            context.set(now.dut.clone(), now.bench.clone(), Some(Target::Bench), cx)
-        })
+        c.view
+            .read(cx)
+            .services()
+            .context()
+            .update(cx, |context, cx| {
+                let now = context.snapshot();
+                context.set(now.dut.clone(), now.bench.clone(), Some(Target::Bench), cx)
+            })
     });
     draw(&mut c.v);
-    let refused = c
-        .v
-        .update(|_, cx| c.view.update(cx, |v, cx| v.set_real_time(true, cx)))
-        .unwrap_err();
-    assert!(refused.text(hbs_ui::UiLanguage::English).contains("A bench run is in real time"));
-    let refused = c
-        .v
-        .update(|_, cx| {
+    let refused =
+        c.v.update(|_, cx| c.view.update(cx, |v, cx| v.set_real_time(true, cx)))
+            .unwrap_err();
+    assert!(
+        refused
+            .text(hbs_ui::UiLanguage::English)
+            .contains("A bench run is in real time")
+    );
+    let refused =
+        c.v.update(|_, cx| {
             c.view.update(cx, |v, cx| {
                 v.select_duts(vec![board.clone(), other.clone()], cx)
             })
         })
         .unwrap_err();
-    assert!(refused.text(hbs_ui::UiLanguage::Korean).contains("벤치 실행은 DUT 프로필 하나로 돈다"));
+    assert!(
+        refused
+            .text(hbs_ui::UiLanguage::Korean)
+            .contains("벤치 실행은 DUT 프로필 하나로 돈다")
+    );
     assert!(matches!(
         c.v.update(|_, cx| c.view.read(cx).frame().confirm),
         Some(ConfirmState::Unavailable(_))

@@ -154,7 +154,10 @@ mod tests {
         // A wait shorter than a step is one step to its end.
         assert_eq!(
             pacer.step(virtual_ms(3), Nanos(3_000_500)),
-            (Nanos(3_000_500), Some(start + Duration::from_nanos(3_000_500)))
+            (
+                Nanos(3_000_500),
+                Some(start + Duration::from_nanos(3_000_500))
+            )
         );
     }
 

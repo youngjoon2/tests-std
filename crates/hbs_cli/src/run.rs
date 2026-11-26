@@ -1180,7 +1180,10 @@ mod tests {
         // input digest A12 makes (the bundle above is a hand value, so its form is checked
         // against the loader's digest of the same inputs).
         let whole = crate::run_inputs::input_digest(inputs);
-        assert_eq!(crate::run_inputs::test_digests(inputs), [whole.clone()]);
+        assert_eq!(
+            crate::run_inputs::test_digests(inputs),
+            std::slice::from_ref(&whole)
+        );
         let mut each = request.clone();
         each.expected.as_mut().unwrap().input_digest =
             crate::ExpectedRunDigest::PerTest(vec![whole.clone()]);

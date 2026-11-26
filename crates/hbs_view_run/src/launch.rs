@@ -496,8 +496,9 @@ impl Launch {
             .collect();
         if let Some(first) = documents.first() {
             let selection = debug_selection(&opening.scope);
-            self.documents
-                .update(cx, |docs, cx| docs.select_debug_scope(*first, selection, cx));
+            self.documents.update(cx, |docs, cx| {
+                docs.select_debug_scope(*first, selection, cx)
+            });
         }
         self.pending = Some(Pending {
             mode: opening.mode,
@@ -820,7 +821,7 @@ impl Launch {
                         self.owns_session = true;
                         self.generation = Some(self.station.read(cx).snapshot().generation);
                         if let Some(p) = &mut self.pending {
-                            let keys = readies.iter().map(|ready| ready.key.clone()).collect();
+                            let keys = readies.iter().map(|ready| ready.key).collect();
                             p.request = Some((keys, request, choices));
                         }
                         self.set_work(WorkStep::Session, cx);
@@ -958,7 +959,10 @@ impl Launch {
         cx: &mut Context<Self>,
     ) {
         if let AnalysisEvent::Updated { id, .. } | AnalysisEvent::UnsavedInputs { id, .. } = event
-            && self.pending.as_ref().is_some_and(|p| p.documents.contains(id))
+            && self
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.documents.contains(id))
         {
             let _ = self.advance(true, cx);
         }

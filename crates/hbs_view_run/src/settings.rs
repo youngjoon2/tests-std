@@ -103,7 +103,11 @@ impl Choices {
     }
     /// A project file's name in its row: its path from the project folder with `/`.
     fn file_name(&self, path: &Path) -> String {
-        match self.root.as_deref().and_then(|root| path.strip_prefix(root).ok()) {
+        match self
+            .root
+            .as_deref()
+            .and_then(|root| path.strip_prefix(root).ok())
+        {
             Some(rest) => rest
                 .components()
                 .map(|c| c.as_os_str().to_string_lossy())
@@ -133,9 +137,7 @@ impl TreeSource for Choices {
                         hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
                             .into(),
                     ),
-                    ActionState::Enabled
-                        if self.selected.is_some() && c.scope == self.selected =>
-                    {
+                    ActionState::Enabled if self.selected.is_some() && c.scope == self.selected => {
                         Some(lang.label("Selected", "선택됨").into())
                     }
                     _ => None,
@@ -169,12 +171,10 @@ impl TreeSource for Choices {
                 lang.label("Image", "이미지").to_owned(),
                 Some(match &self.images {
                     None => lang.label("Searching", "찾는 중").into(),
-                    Some(Err(reason)) => hbs_ui::ui_format!(
-                        lang,
-                        "Unavailable ({reason})",
-                        "쓸 수 없음({reason})"
-                    )
-                    .into(),
+                    Some(Err(reason)) => {
+                        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+                            .into()
+                    }
                     Some(Ok(_)) => lang
                         .label(
                             "Unavailable (the DUT profile declares no image)",
@@ -329,14 +329,39 @@ fn image_names(lang: hbs_ui::UiLanguage, profile: Option<&Path>) -> ImageNames {
             .label("No DUT profile selected", "DUT 프로필을 고르지 않음")
             .into());
     };
-    let bytes = std::fs::read(path).map_err(|e| Arc::from(format!("{} · {e}", path.display())))?;
+    let bytes = std::fs::read(path).map_err(|failure| {
+        // The system's cause in the window's language: its code, or the kind's spelling when
+        // it gave none (the forms of `hbs_workspace::io_text_in`).
+        let shown = path.display();
+        Arc::from(match failure.raw_os_error() {
+            Some(code) => hbs_ui::ui_format!(
+                lang,
+                "{shown} · not read · system error {code}",
+                "{shown} · 읽지 못함 · 시스템 오류 {code}"
+            ),
+            None => {
+                let kind = format!("{:?}", failure.kind());
+                hbs_ui::ui_format!(
+                    lang,
+                    "{shown} · not read · {kind}",
+                    "{shown} · 읽지 못함 · {kind}"
+                )
+            }
+        })
+    })?;
     let language = match lang {
         hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
         hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
     };
     hbs_workspace::DutDocumentReader::default()
         .resolve(path, &bytes, &hbs_schema::UnitTable::product(), language)
-        .map(|(_, profile)| profile.images.iter().map(|image| image.name.clone()).collect())
+        .map(|(_, profile)| {
+            profile
+                .images
+                .iter()
+                .map(|image| image.name.clone())
+                .collect()
+        })
         .map_err(Arc::from)
 }
 fn choices(
@@ -494,10 +519,7 @@ fn scopes(
                 return unavailable(lang.label("Not a test file", "테스트 파일이 아님"));
             }
             None => {
-                return unavailable(lang.label(
-                    "File not in the project",
-                    "프로젝트에 없는 파일",
-                ));
+                return unavailable(lang.label("File not in the project", "프로젝트에 없는 파일"));
             }
         }
     }
@@ -935,9 +957,10 @@ impl RunSettingsView {
         } else if self.frame.scope.is_some() {
             let context = self.services.context.read(cx).snapshot();
             match launch::authorized_target(self.services.station.read(cx), &context) {
-                Ok(_) if self.frame.debug
-                    && (self.frame.chosen_files.len() > 1
-                        || self.frame.chosen_profiles.len() > 1) =>
+                Ok(_)
+                    if self.frame.debug
+                        && (self.frame.chosen_files.len() > 1
+                            || self.frame.chosen_profiles.len() > 1) =>
                 {
                     ConfirmState::Unavailable(
                         lang.label(
@@ -947,9 +970,7 @@ impl RunSettingsView {
                         .into(),
                     )
                 }
-                Ok(hbs_runs::RunTarget::Bench { .. })
-                    if self.frame.chosen_profiles.len() > 1 =>
-                {
+                Ok(hbs_runs::RunTarget::Bench { .. }) if self.frame.chosen_profiles.len() > 1 => {
                     ConfirmState::Unavailable(
                         lang.label(
                             "A bench run takes one DUT profile",
@@ -1271,7 +1292,11 @@ impl RunSettingsView {
         Ok(())
     }
     /// The run takes the DUT profile's own file of the image `name` again.
-    pub fn clear_image(&mut self, name: &Name, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+    pub fn clear_image(
+        &mut self,
+        name: &Name,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
         self.choosable(cx)?;
         self.frame.image_overrides = self
             .frame

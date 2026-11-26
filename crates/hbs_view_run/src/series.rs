@@ -84,12 +84,7 @@ pub(crate) fn lines(
         .into(),
         Icon::Info,
     )];
-    lines.extend(
-        series
-            .worst_first()
-            .iter()
-            .map(|run| ended_line(lang, run)),
-    );
+    lines.extend(series.worst_first().iter().map(|run| ended_line(lang, run)));
     // The run under way is the series' next profile's.
     let running = current.filter(|run| {
         run.phase != Phase::Ended

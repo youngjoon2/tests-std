@@ -122,7 +122,14 @@ impl Runs {
         request: RunRequest,
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
-        self.start_with(generation, control, request, RunChoices::default(), None, cx)
+        self.start_with(
+            generation,
+            control,
+            request,
+            RunChoices::default(),
+            None,
+            cx,
+        )
     }
     pub fn start_debug(
         &mut self,
@@ -729,8 +736,7 @@ mod tests {
     /// lost, real speed on a bench start or on a start that did not ask for it.
     #[test]
     fn a_run_of_two_files_an_image_and_real_speed_is_the_hand_transcripts_start() {
-        const TRANSCRIPT: &str =
-            include_str!("../../../fixtures/s9/start/start.transcript");
+        const TRANSCRIPT: &str = include_str!("../../../fixtures/s9/start/start.transcript");
         let digest = |fill: char| {
             Digest::new(&format!("sha256:{}", fill.to_string().repeat(64)))
                 .unwrap_or_else(|| panic!("hand digest"))
@@ -759,23 +765,30 @@ mod tests {
             }]),
             real_time: true,
         };
-        let start = message(&request, &choices, false)
-            .unwrap_or_else(|error| panic!("request: {error:?}"));
+        let start =
+            message(&request, &choices, false).unwrap_or_else(|error| panic!("request: {error:?}"));
         use hbs_wire::device::Body;
+        let method = hbs_engine_client::ControlMethod::Start.as_str();
+        let expected = TRANSCRIPT
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("> ")
+                    .filter(|line| line.contains(&format!("\"{method}\"")))
+            })
+            .unwrap_or_else(|| panic!("the transcript starts a run"));
+        // The request's envelope is the transcript's (its id, its method), up to its params:
+        // the second object of the line.
+        let params = 1 + expected[1..]
+            .find('{')
+            .unwrap_or_else(|| panic!("the start line has its params"));
         let line = format!(
-            r#"{{"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{}}}"#,
+            "{}{}}}",
+            &expected[..params],
             start
                 .encode()
                 .unwrap_or_else(|error| panic!("{error:?}"))
                 .get()
         );
-        let expected = TRANSCRIPT
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("> ")
-                    .filter(|line| line.contains("\"run.start\""))
-            })
-            .unwrap_or_else(|| panic!("the transcript starts a run"));
         assert_eq!(
             hbs_engine_client::mask_transcript_line(&line)
                 .unwrap_or_else(|error| panic!("{error:?}")),

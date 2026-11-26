@@ -69,10 +69,7 @@ impl Engine {
             .map(|line| Message::parse(line.as_bytes()).unwrap())
             .next()
             .unwrap();
-        let answer = engine.call(
-            c::Method::Initialize,
-            initialize.field("params").unwrap(),
-        );
+        let answer = engine.call(c::Method::Initialize, initialize.field("params").unwrap());
         assert!(answer.field("result").is_some(), "{}", answer.raw());
         engine
     }
@@ -100,7 +97,11 @@ impl Engine {
     fn next(&mut self) -> Message {
         let until = Instant::now() + LIMIT;
         loop {
-            assert!(Instant::now() < until, "no event within the limit: {}", self.said());
+            assert!(
+                Instant::now() < until,
+                "no event within the limit: {}",
+                self.said()
+            );
             match wait_until(&mut self.events.next(), Duration::from_millis(500)) {
                 Ok(Some(Event::Message(message))) => return message,
                 Ok(Some(Event::Stderr(bytes))) => self.stderr.extend(bytes),
@@ -143,9 +144,12 @@ impl Engine {
     }
 
     fn credit(&self, run: &str) {
-        self.notify(c::Method::Credit, &c::Credit {
-            run: run.to_owned(),
-        });
+        self.notify(
+            c::Method::Credit,
+            &c::Credit {
+                run: run.to_owned(),
+            },
+        );
     }
 
     fn close(self) {
@@ -264,7 +268,16 @@ fn two_files_and_a_tag_are_the_command_lines_run() {
     let cli = command_line(
         &exe,
         &project,
-        &["run", a, b, "--dut", NOVA_A[0], "--simulated", "--tag", "smoke"],
+        &[
+            "run",
+            a,
+            b,
+            "--dut",
+            NOVA_A[0],
+            "--simulated",
+            "--tag",
+            "smoke",
+        ],
         &folder.join("cli"),
     );
     let mut engine = Engine::launch(&exe, &project);
@@ -321,14 +334,16 @@ fn an_image_override_is_the_command_lines_and_a_pin_refuses_another_file() {
     let own = hbs_files::digest(&fs::read(project.join("build/ecu_a/app.elf")).unwrap());
     let other = hbs_files::digest(&fs::read(project.join("build/ecu_b/app.elf")).unwrap());
     assert_ne!(own, other);
-    let pinned = profile.replacen("name = \"ecu_a\"", "name = \"ecu_pin\"", 1).replacen(
-        "app = \"../build/ecu_a/app.elf\"",
-        &format!(
-            "app = {{ path = \"../build/ecu_a/app.elf\", sha256 = \"{}\" }}",
-            own.as_str()
-        ),
-        1,
-    );
+    let pinned = profile
+        .replacen("name = \"ecu_a\"", "name = \"ecu_pin\"", 1)
+        .replacen(
+            "app = \"../build/ecu_a/app.elf\"",
+            &format!(
+                "app = {{ path = \"../build/ecu_a/app.elf\", sha256 = \"{}\" }}",
+                own.as_str()
+            ),
+            1,
+        );
     assert!(pinned.contains("ecu_pin") && pinned.contains(own.as_str()));
     fs::write(project.join("duts/ecu_pin.dut.toml"), pinned).unwrap();
     let test = "tests/s2_flash.hbt";
@@ -337,14 +352,32 @@ fn an_image_override_is_the_command_lines_and_a_pin_refuses_another_file() {
     let mut engine = Engine::launch(&exe, &project);
     let mut records = Vec::new();
     for dut in ["duts/ecu_a.dut.toml", "duts/ecu_pin.dut.toml"] {
-        let out = Path::new(dut).file_stem().unwrap().to_str().unwrap().to_owned();
+        let out = Path::new(dut)
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
         let cli = command_line(
             &exe,
             &project,
-            &["run", test, "--dut", dut, "--simulated", "--image", &override_arg],
+            &[
+                "run",
+                test,
+                "--dut",
+                dut,
+                "--simulated",
+                "--image",
+                &override_arg,
+            ],
             &folder.join(format!("cli-{out}")),
         );
-        let mut start = start_of(&project, &[test], &[dut], &folder.join(format!("engine-{out}")));
+        let mut start = start_of(
+            &project,
+            &[test],
+            &[dut],
+            &folder.join(format!("engine-{out}")),
+        );
         start.images = vec![c::ImageInput {
             name: "app".to_owned(),
             path: image.to_str().unwrap().to_owned(),
@@ -401,7 +434,15 @@ fn real_speed_changes_no_byte_of_the_record_and_keeps_behind_the_wall_clock() {
     let cli = command_line(
         &exe,
         &project,
-        &["run", test, "--dut", NOVA_A[0], "--simulated", "--tag", "smoke"],
+        &[
+            "run",
+            test,
+            "--dut",
+            NOVA_A[0],
+            "--simulated",
+            "--tag",
+            "smoke",
+        ],
         &folder.join("cli"),
     );
     let mut engine = Engine::launch(&exe, &project);
@@ -475,7 +516,11 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
     let mut token = None;
     loop {
         let message = engine.next();
-        assert!(!is(&message, c::Method::Finished), "the run ended: {}", message.raw());
+        assert!(
+            !is(&message, c::Method::Finished),
+            "the run ended: {}",
+            message.raw()
+        );
         if let Some(report) = changed(&message) {
             token = Some(report.token);
         }
@@ -530,7 +575,10 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
         panic!("a pause without its instant: {paused:?}");
     };
     assert_eq!(clock, Known::Known(ClockName::Virtual));
-    assert!(at < Nanos(30_000_000_000), "paused at {at:?}, after the wait's end");
+    assert!(
+        at < Nanos(30_000_000_000),
+        "paused at {at:?}, after the wait's end"
+    );
     let answer = engine.call(
         c::Method::DebugControl,
         &control(paused.token, c::DebugOperation::Stop)
@@ -548,6 +596,10 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
             _ => None,
         })
         .collect();
-    assert_eq!(pauses.first(), Some(&(at, ClockName::Virtual)), "{pauses:?}");
+    assert_eq!(
+        pauses.first(),
+        Some(&(at, ClockName::Virtual)),
+        "{pauses:?}"
+    );
     engine.close();
 }

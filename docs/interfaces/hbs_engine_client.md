@@ -41,7 +41,7 @@ pub enum ClientError {
 }
 ```
 
-이 크레이트는 wire의 순수 데이터 타입을 다시 내보낸다: PeerInfo, Known, Initialized, InputFile, Selection, `Start as StartRequest`, Started, NotStarted, RefusalData, StopRequested, Progress, Finished, Frame, FrameKind, Target. 동일 메시지의 DTO를 복제하지 않는다. JSON 문자열의 키/부호화는 wire 안에 있다. StartRequest의 프로필 사슬은 선택 leaf부터 부모 차례다. 대상은 Simulated 하나이고 이미지 대체·벤치·디버그·“안전 상태로” 명령은 없다.
+이 크레이트는 wire의 순수 데이터 타입을 다시 내보낸다: PeerInfo, Known, Initialized, InputFile, Selection, `Start as StartRequest`, Started, NotStarted, RefusalData, StopRequested, Progress, Finished, Frame, FrameKind, Target. 동일 메시지의 DTO를 복제하지 않는다. JSON 문자열의 키/부호화는 wire 안에 있다. StartRequest의 프로필 사슬은 선택 leaf부터 부모 차례다. 대상은 Simulated 하나이고 이미지 대체·벤치·디버그·“안전 상태로” 명령은 없다(3단계의 글. 뒤 단계가 넓혔다: 벤치는 「계약 37 벤치 제어」, 디버그는 「5단계 연결과 사건」, 이미지 대체는 「FX-START · 시작의 새 멤버」).
 
 ## 2. 띄우기와 소유
 
@@ -133,6 +133,12 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 - **사건.** 실행의 배치도 `ClientEvent::Monitor(Arc<MonitorUpdate>)`이고, 누구의 것인지는 `MonitorUpdate::session`(`MonitorSession::Bench(n)` 또는 `Run(id)`, 다시 내보낸다)이 말한다. `run.monitor`는 구독한 시작의 실행 중에, 그 실행의 id와 양의 순번일 때만 받는다. 그 밖(구독하지 않은 시작, 다른 실행, 끝난 뒤, 순번 0)은 원문을 가진 프로토콜 끝이다. `bench.monitor`는 앞과 같이 벤치 대상을 받아들인 연결에서 양의 연결 세대(`Bench(n)`, n > 0)여야 한다.
 - **확인.** `next_event`가 배치를 넘길 때 그 배치의 세션으로 확인 하나를 돌려준다: 벤치는 `bench.monitor_credit`(`session`), 실행은 `run.monitor_credit`(`run`). 호출자가 따로 보내는 표면은 없다.
 - **시험.** `tests/run_monitor`: 손 대화록 `fixtures/s9/sim_monitor/run-monitor.transcript`의 재생 상대로 배치 다섯이 차례로 호출자에게 가고 보낸 줄(확인 포함)이 대화록의 줄과 같음, 구독하지 않은 시작의 배치는 원문을 가진 프로토콜 끝이고 확인을 보내지 않음.
+
+### FX-START · 시작의 새 멤버 (판정 96 물결 3)
+
+`StartRequest`(wire `Start`)의 새 멤버 `test_inputs`(파일마다의 실행 다이제스트), `images`(이미지 대체, 다시 내보내는 `ImageInput {name, path}`), `real_time`(실제 속도)은 `hbs_wire.md` 25.1.1절 그대로이고, `input_sha256`은 `Option`이 되었다(둘 중 하나). 클라이언트는 이 멤버를 해석하지 않고 wire가 부호화한다: 맞지 않는 조합(두 다이제스트, 개수가 다른 `test_inputs`, 벤치의 `real_time`)은 쓰기 전 부호화 거절이다. 사건과 credit은 그대로다.
+
+- 관찰(고치지 않음, FX-START 보고): `next_event`가 진행이나 모니터 배치를 넘기며 돌려주는 credit의 쓰기가, 엔진이 끝(`run.finished`와 EOF)을 이미 써서 RPC가 전송 끝을 관측한 뒤면 `Closed`(`send`, `transport ended`)로 거절된다. 그러면 이 함수가 `Ended(Transport(Fault(..)))`를 내고 뒤에 온 `run.finished`는 호출자에게 가지 않는다. 엔진이 마지막 배치를 확인 없이 보내고 곧 끝나는 제어 상실의 끝에서 생긴다(`hbstudio`의 `run::stage_five` 제어 상실 시험).
 
 ## FR 수정 FX-CLI (판정 96)
 

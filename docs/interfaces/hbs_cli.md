@@ -2140,6 +2140,15 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 - **기록과 무관.** 모니터는 기록을 읽거나 쓰지 않는다. 같은 실행을 구독하든 않든 기록 줄(머리의 실행 id·시작 시각·입력 경로를 가린 것), 끝, 종료 코드가 같다.
 - **시험.** `src/monitor.rs`의 단위 시험(실행의 원천·시계·콘솔, 대기열의 확인·유실·끝의 보냄), `src/session.rs`의 `monitor_lines`(링크가 말한 한 줄이 배치 하나, 여러 쓰기와 호출에 나뉜 줄, 쓰기 사이에 나뉜 CR LF, 끝의 남은 줄과 긴 줄의 조각), `tests/fx_simmon`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 프로젝트 `fixtures/s9/sim_monitor/project`: 배치와 `run.finished`가 손 대화록의 바이트, 구독한 실행과 하지 않은 실행의 기록이 같음, 구독하지 않으면 배치 없음). 벤치의 시험(`tests/bench_run`의 모니터 스트림, `tests/fx_cli2`의 두 언어 소스 검사는 `monitor.rs`를 읽는다)은 그대로다.
 
+### 엔진 제어의 시작: 여러 파일, 이미지 대체, 실제 속도 (FX-START, 판정 96 물결 3)
+
+`run.start`와 `run.debug_start`의 새 멤버(`hbs_wire.md` 25.1.1절)를 엔진은 `hbs run`과 같은 길로 푼다. 화면의 입력은 제어 `Start`로만 온다.
+
+- **요청.** `engine_control::request`가 `Start`를 `RunRequest`로 옮긴다. `input_sha256`은 `RunExpectations.input_digest = ExpectedRunDigest::Whole`, `test_inputs`는 `ExpectedRunDigest::PerTest`(파일 차례)다. `images`는 `RunRequest.images`의 `ImageOverride`로, CLI `--image`와 같다. 이름이 이름의 꼴이 아니면 `invalid image name: <이름>`/`이미지 이름이 올바르지 않다: <이름>`, 경로가 비면 `the path of image <이름> is empty`/`이미지 <이름>의 경로가 비었다`로 시작을 거부한다(`usage`). `real_time:true`는 실행 다리의 `RunBridge::with_real_time`이다. `hbs run`에는 실제 속도가 없다.
+- **파일마다의 실행 다이제스트.** `run_inputs::test_digests`가 테스트 파일마다 그 파일 하나의 실행이 읽을 입력(그 파일과 가져온 파일, 프로필 사슬, 시뮬레이션 모델, 프로필의 절차 파일, 그 파일의 `duts`가 부르는 프로필, 레지스트리)으로 실행 입력 다이제스트(A12)를 계산한다. 적재기는 테스트마다 부르는 프로필의 차례(`Inputs.listed_of_tests`)를 지닌다. `run::verify_expected`가 실행 폴더 전에 파일 차례대로 대어 보고, 처음 다른 파일에서 `CliError::InputDigest`(제어의 `digest_mismatch`, `path` 없음)다. 개수가 다르면 `CliError::ExpectedChain`이다. 기록 머리의 `input_digest`는 실행 전체의 것 그대로다.
+- **실제 속도.** `src/pace.rs`의 `Pacer`가 벽시계(`Wall`, 제품은 `SystemWall`)에 가상 시간을 묶는다: 기준 벽시각과 기준 가상시각에서 가상 `t`의 걸음은 벽시계가 `기준 + (t - 기준 가상)`에 닿은 뒤에 간다. 걸음은 `PACE_STEP`(10 ms, 코드 상수)이다. 시뮬레이션 세션(`session.rs::paced`)은 엔진의 `WaitUntil`을 걸음마다의 `sim.advance`로 보낸다. 걸음이 스트림 메시지를 받거나 목표에 닿으면 그것이 기다림의 답이다: 시뮬레이터는 걸음 없이도 같은 순간에 멈추므로 엔진이 받는 입력과 기록 줄이 같다. 걸음 동안 제어 신호는 미루고, 걸음 사이에 걸음이 닿은 순간(시뮬레이터가 있는 순간)에 적용한다. 그래서 사람의 일시 정지가 긴 기다림 안에서 그 순간에 서고, 정지는 거기서 멈춘다. 일시 정지 동안 `Pacer::hold`, 풀리면 `release`가 기준을 옮겨 멈춘 시간을 따라잡지 않는다. 가상 시간은 벽시계보다 앞서지 않는다(뒤처질 수는 있다: 하한만 보장한다).
+- **시험.** `src/pace.rs`의 손 시계 시험 셋(걸음의 벽시각, 멈춘 동안 따라잡지 않음, 목표의 마지막 걸음), `src/engine_control.rs`의 요청 옮김(파일마다의 다이제스트, 이미지, 잘못된 이름과 빈 경로), `src/loader_cases.rs`(테스트마다 부르는 프로필과 파일마다의 다이제스트), `src/run.rs`의 `verify_expected`, `tests/fx_start`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 두 파일과 태그의 기록이 `hbs run`의 것이고 바꾼 다이제스트는 폴더 전에 거부, 이미지 대체의 기록이 `hbs run --image`의 것이고 고정과 다른 파일은 `image-digest-mismatch`, 실제 속도의 기록이 같고 벽시계의 하한을 지킴, 실제 속도의 일시 정지가 30 s 기다림 안에 섬).
+
 ## 5단계 계약 39 · 코드 명령
 
 사용자가 현재 바이트를 허용한 팩마다 코드 명령 연결 하나를 둔다. 인터프리터는 팩 신뢰 기록에 있는 절대 경로만 쓴다. 팩이 낸 장비 주소나 프로그램 경로를 호스트 콜백으로 해석하지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)

@@ -684,17 +684,14 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
         .unwrap_or_else(|| panic!("no run folder; the model received {received:?}"));
     let record = std::fs::read_to_string(folder.join("run.jsonl"))
         .unwrap_or_else(|error| panic!("{error}; the model received {received:?}"));
-    let lost: Vec<&str> = record
+    // `heartbeat_expired` is a spelling of a control loss's reason only (`hbs_wire.md` 26).
+    let expired: Vec<&str> = record
         .lines()
-        .filter(|line| line.starts_with("{\"k\":\"control_lost\","))
+        .filter(|line| line.contains("\"heartbeat_expired\""))
         .collect();
     assert!(
-        matches!(lost.as_slice(), [line] if line.contains("\"reason\":\"heartbeat_expired\"")),
-        "the record's control losses {lost:?}; the model received {received:?}"
-    );
-    assert!(
-        !record.lines().any(|line| line.starts_with("{\"k\":\"stop\",")),
-        "a stop in the record; the model received {received:?}"
+        matches!(expired.as_slice(), [line] if line.contains("\"control_lost\"")),
+        "the record's heartbeat losses {expired:?}; the model received {received:?}"
     );
     let results = outcome
         .results
@@ -703,6 +700,10 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
     assert!(
         results.result().control_lost,
         "the record read back without its loss; the model received {received:?}"
+    );
+    assert!(
+        results.result().stops.is_empty(),
+        "a stop in the record; the model received {received:?}"
     );
     assert!(
         matches!(received, EndCause::ControlLost(reason) if reason.as_str() == "heartbeat_expired")

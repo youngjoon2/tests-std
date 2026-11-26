@@ -104,7 +104,10 @@ fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, opened: &str) -> AppHar
         1,
     );
     assert!(pinned.contains("ecu_pin") && pinned.contains("sha256:aaaa"));
-    scratch.write(&scratch.project_path("duts/ecu_pin.dut.toml"), pinned.as_bytes());
+    scratch.write(
+        &scratch.project_path("duts/ecu_pin.dut.toml"),
+        pinned.as_bytes(),
+    );
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs)
         .unwrap_or_else(|error| panic!("starting assembly: {error:?}"));
@@ -221,7 +224,11 @@ fn command_line(scratch: &ScratchApp, args: &[&str], out: &str) -> PathBuf {
             OsString::from(arg)
         }
     }));
-    all.extend(["--simulated".into(), "--out".into(), out.clone().into_os_string()]);
+    all.extend([
+        "--simulated".into(),
+        "--out".into(),
+        out.clone().into_os_string(),
+    ]);
     let ran = hbs_testkit::run_bounded(
         &scratch.root().join("install").join("hbs.exe"),
         &all,
@@ -253,7 +260,10 @@ fn command_line(scratch: &ScratchApp, args: &[&str], out: &str) -> PathBuf {
 /// masked fields excepted (`hbs_wire.md` 8: the tool's version, the run id, the start time, the
 /// inputs' paths): the same header otherwise and the same lines after it, byte for byte.
 fn same_record(run: &RunView, cli: &Path) {
-    let app = run.folder.as_deref().unwrap_or_else(|| panic!("no folder: {run:?}"));
+    let app = run
+        .folder
+        .as_deref()
+        .unwrap_or_else(|| panic!("no folder: {run:?}"));
     let read = |folder: &Path| {
         hbs_runs::fixtures::read_record(folder)
             .unwrap_or_else(|error| panic!("{}: {error:?}", folder.display()))
@@ -272,7 +282,10 @@ fn same_record(run: &RunView, cli: &Path) {
     assert_eq!(mask(app), mask(cli));
     let lines = |folder: &Path| {
         let text = fs::read_to_string(folder.join("run.jsonl")).unwrap();
-        text.split('\n').skip(1).map(str::to_owned).collect::<Vec<_>>()
+        text.split('\n')
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
     };
     assert_eq!(lines(app), lines(cli));
 }
@@ -370,15 +383,29 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
     let ended = ended(&mut h, &runs, &session, 2).await;
     assert_ne!(ended[0].folder, ended[1].folder);
     for (run, (profile, out)) in ended.iter().zip([(ECU_A, "cli-a"), (ECU_B, "cli-b")]) {
-        assert_eq!(*run.request.profile_chain[0].path, *scratch.project_path(profile));
+        assert_eq!(
+            *run.request.profile_chain[0].path,
+            *scratch.project_path(profile)
+        );
         assert_eq!(
             run.outcome.as_ref().map(|outcome| &outcome.cause),
             Some(&EndCause::Finished)
         );
-        same_record(run, &command_line(&scratch, &[PAIR_A, "--dut", profile], out));
+        same_record(
+            run,
+            &command_line(&scratch, &[PAIR_A, "--dut", profile], out),
+        );
     }
     let series = h
-        .read(|a, cx| a.models().runs().unwrap().read(cx).snapshot().series.clone())
+        .read(|a, cx| {
+            a.models()
+                .runs()
+                .unwrap()
+                .read(cx)
+                .snapshot()
+                .series
+                .clone()
+        })
         .unwrap_or_else(|| panic!("no series"));
     let worst: Vec<_> = series.worst_first().iter().map(|run| run.id).collect();
     assert_eq!(worst, [ended[1].id, ended[0].id]);
@@ -391,7 +418,10 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
             .map(|(text, _)| text.to_string())
             .collect()
     });
-    assert_eq!(lines.first().map(String::as_str), Some("DUT 프로필별 실행 · 2 / 2"));
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some("DUT 프로필별 실행 · 2 / 2")
+    );
     assert!(lines[1].starts_with("ecu_b.dut.toml · "), "{lines:?}");
     assert!(lines[2].starts_with("ecu_a.dut.toml · "), "{lines:?}");
     drop(h);
@@ -423,14 +453,19 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
     for (profile, out) in [(ECU_A, "cli-a"), ("duts/ecu_pin.dut.toml", "cli-pin")] {
         editor::focus_view(&mut h, doc);
         let view = settings(&mut h);
-        update(&mut h, &view, |v, cx| v.select_duts(vec![listed(&scratch, profile)], cx))
-            .unwrap();
+        update(&mut h, &view, |v, cx| {
+            v.select_duts(vec![listed(&scratch, profile)], cx)
+        })
+        .unwrap();
         update(&mut h, &view, |v, cx| v.select_scope(RunScope::File, cx)).unwrap();
         let frame = h.cx.read(|cx| view.read(cx).frame());
         let Some(Ok(names)) = frame.images.clone() else {
             panic!("the profile's images: {:?}", frame.images);
         };
-        assert_eq!(names.iter().map(|n| n.as_str()).collect::<Vec<_>>(), ["app"]);
+        assert_eq!(
+            names.iter().map(|n| n.as_str()).collect::<Vec<_>>(),
+            ["app"]
+        );
         // The image row comes after the scopes and the files; Enter asks for its file.
         let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
         editor::press(&mut h, "home");
@@ -455,11 +490,24 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
         let run = ended(&mut h, &runs, &session, 1).await.remove(0);
         let cli = command_line(
             &scratch,
-            &[test, "--dut", profile, "--image", &format!("app={}", image.display())],
+            &[
+                test,
+                "--dut",
+                profile,
+                "--image",
+                &format!("app={}", image.display()),
+            ],
             out,
         );
         same_record(&run, &cli);
-        let results = run.outcome.as_ref().unwrap().results.as_ref().unwrap().clone();
+        let results = run
+            .outcome
+            .as_ref()
+            .unwrap()
+            .results
+            .as_ref()
+            .unwrap()
+            .clone();
         let images: Vec<String> = results
             .header()
             .images

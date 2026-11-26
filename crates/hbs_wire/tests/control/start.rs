@@ -151,8 +151,14 @@ fn a_start_whose_run_digests_or_new_members_do_not_fit_is_refused() {
             field: "test_inputs"
         }
     );
-    let no_images = line(4).replace(",\"images\":[{\"name\":\"app\",\"path\":\"images/app.elf\"}]", ",\"images\":[]");
-    assert_eq!(refused(&no_images), WireError::WrongType { field: "images" });
+    let no_images = line(4).replace(
+        ",\"images\":[{\"name\":\"app\",\"path\":\"images/app.elf\"}]",
+        ",\"images\":[]",
+    );
+    assert_eq!(
+        refused(&no_images),
+        WireError::WrongType { field: "images" }
+    );
     let bench_real_time = format!("{},\"real_time\":true}}", line(4).trim_end_matches('}'));
     assert_eq!(
         refused(&bench_real_time),
@@ -212,7 +218,10 @@ fn hbs_rpc_free_parse(json: &str) -> serde_json::Value {
 
 /// The bytes of the `params` member of a JSON-RPC line, as written.
 fn serde_json_params(json: &str) -> String {
-    let at = json.find("\"params\":").expect("params") + "\"params\":".len();
+    let at = json
+        .find("\"params\":")
+        .unwrap_or_else(|| panic!("no params: {json}"))
+        + "\"params\":".len();
     // The params object is the last member of a request line: up to the closing brace.
     json[at..json.len() - 1].to_owned()
 }

@@ -23,10 +23,18 @@ fn the_worst_run_of_a_series_stands_first() {
         ],
         None,
     );
-    let codes: Vec<Option<u8>> = snapshot.series.as_ref().unwrap().ended.iter().map(|run| {
-        run.outcome.as_ref().unwrap().exit_code()
-    }).collect();
-    assert_eq!(codes, [Some(0), Some(3), Some(1), Some(2), Some(4), None, Some(1)]);
+    let codes: Vec<Option<u8>> = snapshot
+        .series
+        .as_ref()
+        .unwrap()
+        .ended
+        .iter()
+        .map(|run| run.outcome.as_ref().unwrap().exit_code())
+        .collect();
+    assert_eq!(
+        codes,
+        [Some(0), Some(3), Some(1), Some(2), Some(4), None, Some(1)]
+    );
     let series = snapshot.series.as_ref().unwrap();
     let order: Vec<String> = series
         .worst_first()
