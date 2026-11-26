@@ -312,7 +312,7 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 - **자리.** FX-RES의 표 `COMMANDS_WAVE3`는 `assembly_commands.rs`의 비공개 모듈이라 다른 조립 파일에서 닿지 않는다. 그래서 이 명령은 5단계 명령의 목록(`assembly_stage5.rs`의 `commands()`)의 맨 앞에 있고, 그 파일이 가용성(`availability`)과 수행(`stage5_command`)을 맡는다. 등록 차례는 `command_titles`에서 FX-RES의 일곱 바로 다음이다.
 - 가용성과 하는 일은 FX-RES의 내보내기와 같다: 결과 보기의 `action_reason`(결과 보기가 없으면 `고른 기록 없음`)과 `perform`이다. 거절은 `결과: 선택한 기록을 줄 단위 CSV로 내보내기: 쓸 수 없음(<이유>)` 경고 알림이다.
 - 쓰는 바이트는 같은 기록의 `hbs export --format csv-lines`와 같다(`hbs_runs::RunResults::export`, `hbs_record::export_report`).
-- 시험: `tests/fx_meas/mod.rs`(기록 없이 꺼진 이유, 판 3 `rails` 기록을 연 뒤 켜짐, 경로 창의 폴더, 고른 파일의 바이트가 손 기준 `LINES_RAILS`, 영어 제목과 이유). 등록한 명령의 수를 세는 `scenario::commands`의 `+ 7`은 이 명령으로 하나 늘어야 한다(범위 밖, FX-MEAS2 보고의 요청).
+- 시험: `tests/fx_meas/mod.rs`(기록 없이 꺼진 이유, 판 3 `rails` 기록을 연 뒤 켜짐, 경로 창의 폴더, 고른 파일의 바이트가 손 기준 `LINES_RAILS`, 영어 제목과 이유). 등록한 명령의 수는 `scenario::commands`가 센다(FX-RES의 `+ 7` 다음의 `+ 1`).
 
 ### 49.11.2 `파일: 새 테스트` (꾸러미 FX-AUTH, 판정 97, FR-UXA-58)
 
