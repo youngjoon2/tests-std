@@ -1549,6 +1549,15 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - 시험: `tests/knowledge`의 `the_static_input_carries_what_a_group_protects`(손으로 쓴 멤버 글과의 대조, 복원한 supply의 선언, 선언 없는 레지스트리에는 멤버가 없음). 정책 `tools/policy/wire-keys.txt`에 `protections`, `protects`를 더했다(JSON 키로는 이 크레이트에만).
 - `hbs_knowledge_mcp.md`의 「지식 판 2의 멤버」 표의 `devices` 행과 그 아래 「판 2의 넓힘」 문단이 이 멤버를 적는다(수정 회차 1, 주도 세션의 판정: 판 2의 넓힘).
 
+#### 지식 계산의 사람의 줄 (FX-ASK2 회차 1)
+
+`calculation`(`plan` 도구의 `timeline`)이 사람의 줄을 쓴다. 그 앞에는 `ask`, `operator`의 투영이 모르는 갈래로 떨어져 `{"kind":"unknown"}`이었다.
+
+- 꼴: `ask` 줄의 item은 `{"kind":"ask","length":<길이>}`, `operator` 줄의 item은 `{"kind":"operator","length":<길이>}`다. 글(질문, 지시)은 싣지 않는다: 다른 item처럼 투영이 가진 것만 쓰고, 글은 같은 응답의 `plan` 문자열에 있다.
+- `<길이>`는 늘 `{"unknown":"person"}`이다(`hbs_plan::LengthUnknown::Person`): 사람이 답하면 끝나므로 계획이 길이를 모른다. 0이나 `"action"`, `"until"`로 쓰지 않는다.
+- 기존 철자(`{"nanoseconds":n}`, `{"unknown":"action"}`, `{"unknown":"until"}`, `{"unknown":"slot","slot":n}`)와 다른 item의 바이트는 그대로다. 스냅샷 판(`snapshot_version` 2)도 그대로다: 응답의 넓힘이고 스냅샷의 멤버는 바뀌지 않는다. 새 JSON 키는 없다(`kind`, `length`, `unknown`은 있던 키다).
+- 시험: `hbs_knowledge_mcp`의 `queries::calculation::the_timeline_gives_a_person_line_the_length_of_the_person_s_answer`.
+
 ## FR 수정 FX-CLI (판정 96, 묶음 C의 더하기)
 
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.

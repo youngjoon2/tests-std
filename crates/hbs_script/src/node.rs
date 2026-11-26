@@ -130,32 +130,6 @@ pub enum NodeKind {
     Operator(Spanned<ValueExpr>),
 }
 
-/// The two head keywords of the person lines, `ask` and `operator` (design 6.2, package
-/// FX-ASK1): [`Keyword::Ask`] and [`Keyword::Operator`] by another name. Since FX-ASK2 the two
-/// are among [`Keyword`] (the completion's and the catalogue's keyword entries, the author
-/// forms); this pair stays for the planner's matches on the person lines (`hbs_plan`), and
-/// names the same words ([`PersonKeyword::keyword`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PersonKeyword {
-    Ask,
-    Operator,
-}
-
-impl PersonKeyword {
-    /// The word as design 6.2 writes it.
-    pub fn as_str(&self) -> &'static str {
-        self.keyword().as_str()
-    }
-
-    /// The head keyword of this person line.
-    pub fn keyword(self) -> Keyword {
-        match self {
-            PersonKeyword::Ask => Keyword::Ask,
-            PersonKeyword::Operator => Keyword::Operator,
-        }
-    }
-}
-
 /// The keywords that can start a line (design 6.2), in its order: the 29 of the first stages and
 /// the two of the person lines (FX-ASK2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,15 +204,6 @@ impl Keyword {
             Keyword::In => "in",
             Keyword::Ask => "ask",
             Keyword::Operator => "operator",
-        }
-    }
-
-    /// The person line this keyword heads, for `ask` and `operator`.
-    pub fn person(self) -> Option<PersonKeyword> {
-        match self {
-            Keyword::Ask => Some(PersonKeyword::Ask),
-            Keyword::Operator => Some(PersonKeyword::Operator),
-            _ => None,
         }
     }
 }

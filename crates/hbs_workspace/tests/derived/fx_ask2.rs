@@ -78,3 +78,30 @@ fn the_authoring_list_offers_the_person_lines_with_their_text(cx: &mut TestAppCo
     }
     scratch.finish();
 }
+
+/// Fix round 1, item 3: the length of a person line has its own words, in the form of the other
+/// unknown lengths, in both languages. The slips: the length written as `0 ms`, as the device's
+/// action or a condition's wait, or in one language only.
+#[test]
+fn a_person_line_s_length_is_the_unknown_of_the_person_s_answer() {
+    use hbs_plan::{Length, LengthUnknown};
+    use hbs_workspace::{Language, PlanAnchor, plan_interval_text_in, plan_length_text_in};
+    let person = Length::Unknown(LengthUnknown::Person);
+    assert_eq!(
+        plan_length_text_in(person, Language::Korean),
+        "모름(사람의 답)"
+    );
+    assert_eq!(
+        plan_length_text_in(person, Language::English),
+        "Unknown (person's answer)"
+    );
+    assert_eq!(
+        plan_interval_text_in(PlanAnchor::PreviousLine, person, Language::Korean),
+        "계획 · 상대 · 기준 앞 줄 끝 · 길이 모름(사람의 답)"
+    );
+    let english = plan_interval_text_in(PlanAnchor::PreviousLine, person, Language::English);
+    assert!(
+        english.ends_with(" · Length Unknown (person's answer)"),
+        "{english}"
+    );
+}

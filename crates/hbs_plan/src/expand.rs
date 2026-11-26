@@ -9,7 +9,7 @@ use hbs_catalog::{
 };
 use hbs_catalog::{GroupCommandError, group_command};
 use hbs_schema::{Diagnostic, DiagnosticData, Name, ScopeSeg, Severity, TypeName, ValueType};
-use hbs_script::{Call, Node, NodeKind, PersonKeyword, ValueExpr};
+use hbs_script::{Call, Keyword, Node, NodeKind, ValueExpr};
 use hbs_text::ByteRange;
 
 use crate::action::written_arguments;
@@ -82,10 +82,10 @@ fn holds_step(node: &Node) -> bool {
 
 /// The first person line (`ask`, `operator`) of the node's subtree, in line order (package
 /// FX-ASK1). The groups its `call` lines name are looked at when they are expanded.
-fn first_person(node: &Node) -> Option<PersonKeyword> {
+fn first_person(node: &Node) -> Option<Keyword> {
     node.children.iter().find_map(|child| match &child.kind {
-        NodeKind::Ask(_) => Some(PersonKeyword::Ask),
-        NodeKind::Operator(_) => Some(PersonKeyword::Operator),
+        NodeKind::Ask(_) => Some(Keyword::Ask),
+        NodeKind::Operator(_) => Some(Keyword::Operator),
         _ => first_person(child),
     })
 }
@@ -575,8 +575,11 @@ impl<'a> Binder<'a> {
         }
         // Package FX-ASK1: a group with a person line, called while a watch is armed, is
         // refused on the call line as the line itself would be in the body.
-        if let Some(person) = first_person(target.group.node).filter(|_| ctx.watched) {
-            self.report(ctx, crate::bind::while_watching(person), node.range);
+        if let Some(finding) = first_person(target.group.node)
+            .filter(|_| ctx.watched)
+            .and_then(crate::bind::while_watching)
+        {
+            self.report(ctx, finding, node.range);
             return None;
         }
         let Some(def) = self.definition(&target) else {

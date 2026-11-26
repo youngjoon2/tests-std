@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use hbs_bench::DutProfile;
 use hbs_catalog::{CommandId, DeviceType, Registry};
 use hbs_schema::{Diagnostic, DiagnosticData, Name, Nanos, ScopeSeg, Spanned, StepRef, ValueType};
-use hbs_script::{Judge, Node, NodeKind, Operand, PersonKeyword, ValueExpr};
+use hbs_script::{Judge, Keyword, Node, NodeKind, Operand, ValueExpr};
 use hbs_text::{ByteRange, LineId};
 
 use crate::expand::Space;
@@ -116,12 +116,14 @@ pub(crate) enum Roles {
 /// A group being expanded: its file and its `group` line.
 pub(crate) type GroupKey = (usize, LineId);
 
-/// The finding of a person line, or of a call of a group whose first person line it is, while
-/// a watch of the test is armed (package FX-ASK1).
-pub(crate) fn while_watching(person: PersonKeyword) -> PlanKind {
+/// The finding of a person line (its head `ask` or `operator`), or of a call of a group whose
+/// first person line it is, while a watch of the test is armed (package FX-ASK1). `None` for a
+/// keyword that heads no person line.
+pub(crate) fn while_watching(person: Keyword) -> Option<PlanKind> {
     match person {
-        PersonKeyword::Ask => PlanKind::AskWhileWatching,
-        PersonKeyword::Operator => PlanKind::OperatorWhileWatching,
+        Keyword::Ask => Some(PlanKind::AskWhileWatching),
+        Keyword::Operator => Some(PlanKind::OperatorWhileWatching),
+        _ => None,
     }
 }
 
@@ -641,8 +643,12 @@ impl<'a> Binder<'a> {
             NodeKind::Repeat(count) => self.repeat(ctx, node, count),
             NodeKind::ForEach { variable, values } => self.for_each(ctx, node, variable, values),
             NodeKind::Step(title) => self.step_block(ctx, node, title.as_ref()),
-            NodeKind::Ask(text) => self.person(ctx, node, PersonKeyword::Ask, text),
-            NodeKind::Operator(text) => self.person(ctx, node, PersonKeyword::Operator, text),
+            NodeKind::Ask(text) => self.person(ctx, node, Keyword::Ask, text, |text| {
+                PlanNodeKind::Ask { text }
+            }),
+            NodeKind::Operator(text) => self.person(ctx, node, Keyword::Operator, text, |text| {
+                PlanNodeKind::Operator { text }
+            }),
             // `always`, `never` and a held `expect` outside a window carry the script's
             // finding; broken lines carry theirs; head and file lines are not items.
             _ => None,
@@ -657,19 +663,18 @@ impl<'a> Binder<'a> {
         &mut self,
         ctx: &Ctx,
         node: &'a Node,
-        person: PersonKeyword,
+        person: Keyword,
         text: &'a Spanned<ValueExpr>,
+        kind: impl FnOnce(PlanValue) -> PlanNodeKind,
     ) -> Option<PlanNode> {
-        if ctx.watched {
-            self.report(ctx, while_watching(person), node.range);
+        if ctx.watched
+            && let Some(finding) = while_watching(person)
+        {
+            self.report(ctx, finding, node.range);
             return None;
         }
         let bound = self.value(ctx, text, &ValueType::Text)?;
-        let kind = match person {
-            PersonKeyword::Ask => PlanNodeKind::Ask { text: bound.value },
-            PersonKeyword::Operator => PlanNodeKind::Operator { text: bound.value },
-        };
-        self.node(ctx, node, kind)
+        self.node(ctx, node, kind(bound.value))
     }
 
     /// `step [TITLE]`: its own step reference has the path of the step (section 3.2).

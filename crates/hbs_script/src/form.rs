@@ -11,8 +11,8 @@ use hbs_text::ByteRange;
 use crate::condition::{self, TEST_WORDS, UNTIL_WORDS};
 use crate::kind::PlainKind;
 use crate::node::{
-    Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, PersonKeyword,
-    Start, Uses, ValueExpr, WatchMode, Within,
+    Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, Start, Uses,
+    ValueExpr, WatchMode, Within,
 };
 use crate::scan::{Pieces, dotted_names};
 use crate::value::{self, Fault, Place};
@@ -215,8 +215,8 @@ impl LineForm<'_> {
                 Keyword::Repeat => self.repeat(),
                 Keyword::For => self.for_each(),
                 Keyword::In => self.in_line(),
-                Keyword::Ask => self.person(PersonKeyword::Ask),
-                Keyword::Operator => self.person(PersonKeyword::Operator),
+                Keyword::Ask => self.person(NodeKind::Ask),
+                Keyword::Operator => self.person(NodeKind::Operator),
                 // A line whose first token is one of these is a title line (`title_line`).
                 Keyword::Test | Keyword::About | Keyword::Step => Err(Fault::Form),
             },
@@ -476,13 +476,10 @@ impl LineForm<'_> {
 
     /// `ask VALUE` or `operator VALUE`: one value and nothing else. Which value is a text is
     /// the plan's question (design 6.6).
-    fn person(&self, person: PersonKeyword) -> Read<NodeKind> {
+    fn person(&self, kind: fn(Spanned<ValueExpr>) -> NodeKind) -> Read<NodeKind> {
         let (value, next) = self.value(1, Place::PLAIN)?;
         self.end(next)?;
-        Ok(match person {
-            PersonKeyword::Ask => NodeKind::Ask(value),
-            PersonKeyword::Operator => NodeKind::Operator(value),
-        })
+        Ok(kind(value))
     }
 
     /// `let NAME = SOURCE`: a source without a test.

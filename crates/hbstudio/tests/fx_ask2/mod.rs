@@ -7,6 +7,10 @@
 //! the test the app answers `timeout` at the engine's limit and not a millisecond before. The
 //! record is the hand record of version 4 with those answers. Before the run, the plan replay of
 //! the same file stands on the person lines.
+//!
+//! [`value_form`]: the command panel's keyword value form of the person lines (fix round 1).
+mod value_form;
+
 use crate::{
     scenario as editor,
     support::{AppHarness, ScratchApp},

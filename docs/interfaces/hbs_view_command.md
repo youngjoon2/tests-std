@@ -104,14 +104,14 @@ S3-G1은 F10의 참인 손 칸으로 그리기만 시험하고 실제 선언이 
 
 캐럿이 값을 쓴 키워드 줄에 있으면 패널은 그 줄의 키워드 폼(`hbs_plan.md` 18.3.1)을 보인다. 전에는 `명령 줄 아님`이었다. 대상은 `CommandTarget::Command { resolved: true }`이고 선택, 요청, 신선도, 미리보기, 적용, 되돌리기 한 걸음은 4절 그대로다.
 
-1. **행.** 도움말 대신 `Keyword line · {키워드}` / `키워드 줄 · {키워드}` 한 줄과 `Value form` / `값 폼` 머리, 그 아래 칸들이다. 칸의 이름은 폼의 이름을 화면의 말로 바꾼 것이다: `delay` 시작 지연(Start delay), `length`·`duration` 시간(Duration), `timeout` 시간 한계(Timeout), `hold` 유지 시간(Hold), `value` 값(Value), `low` 아래 끝(Low end), `high` 위 끝(High end), `pattern` 패턴(Pattern), `count` 횟수(Count), `title` 제목(Title). 키워드 줄의 값에는 선언이 없으므로 `필수 · 기본값` 줄이 없고, 범위 줄은 문법이 정한 범위(`repeat`의 횟수)만 있다.
-2. **칸의 종류.** 엔진의 시간(`within`, `wait`, `timeout`, `for D`)은 `FieldKind::Duration { units }`이고 `타입: 시간 · 단위: …`(`Type: duration · Unit: …`)로 보인다. `test`와 `step`의 제목은 `FieldKind::Title`이다. 그 밖(횟수, 타입이 있는 비교 값)은 `Typed`, 타입이 없는 비교 값은 `Raw`다.
+1. **행.** 도움말 대신 `Keyword line · {키워드}` / `키워드 줄 · {키워드}` 한 줄과 `Value form` / `값 폼` 머리, 그 아래 칸들이다. 칸의 이름은 폼의 이름을 화면의 말로 바꾼 것이다: `delay` 시작 지연(Start delay), `length`·`duration` 시간(Duration), `timeout` 시간 한계(Timeout), `hold` 유지 시간(Hold), `value` 값(Value), `low` 아래 끝(Low end), `high` 위 끝(High end), `pattern` 패턴(Pattern), `count` 횟수(Count), `title` 제목(Title), 사람의 줄(꾸러미 FX-ASK2)의 `question` 질문(Question)과 `instruction` 지시(Instruction): 작성 폼의 칸과 같은 말이다. 키워드 줄의 값에는 선언이 없으므로 `필수 · 기본값` 줄이 없고, 범위 줄은 문법이 정한 범위(`repeat`의 횟수)만 있다.
+2. **칸의 종류.** 엔진의 시간(`within`, `wait`, `timeout`, `for D`)은 `FieldKind::Duration { units }`이고 `타입: 시간 · 단위: …`(`Type: duration · Unit: …`)로 보인다. `test`와 `step`의 제목은 `FieldKind::Title`이다. 그 밖(횟수, 타입이 있는 비교 값, `ask`의 질문과 `operator`의 지시)은 `Typed`, 타입이 없는 비교 값은 `Raw`다. 사람의 줄의 글은 `Typed { Text }`라서 따옴표 글이어야 한다: 따옴표 없는 낱말은 `선언된 타입의 값이 아님`(`Value does not match the declared type`)이고, `$` 이름은 분석에 맡긴다(4절의 5).
 3. **검사.** 해석기·계획기와 같은 규칙이고 맞지 않는 값은 이유와 함께 `Refused`로 칸에 남는다. 깎거나 바꿔 넣지 않는다.
    - 시간: 원문의 값 하나(4절의 5), 시간 차원의 양(`단위가 없는 양`, `단위 표에 없는 철자`, `선언된 타입의 값이 아님`), 그리고 계획기와 같은 `Quantity::to_nanos`: ns의 정수배가 아니면 `시간이 ns의 정수배가 아님`(`Duration is not a whole number of nanoseconds`), 0 아래면 `선언된 타입의 값이 아님`이다.
    - 횟수: 정수이고 `0 ..= MAX_REPEAT` 안이다. 밖이면 `값이 선언 범위를 벗어남`이다.
    - 제목: 원문의 값이 아니라 줄 끝까지의 글이다. `test {글}`을 해석기가 진단 없이 그 글 그대로의 제목으로 읽어야 한다. 아니면(빈 글, 앞뒤 빈칸이 사라지는 글) `줄이 다른 제목으로 읽힘`(`The line would read another title`)이다.
    - 그 뒤 4절의 7대로 구조 편집(`ReplaceToken`)이 그 값의 범위 하나만 바꾸고 새 진단을 만들지 않는지 본다. 그래서 같은 줄의 다른 바이트와 주석은 그대로다.
-4. 시험은 `hbstudio`의 `fx_auth::value_form`(두 언어)과 `hbs_plan`의 `keyword_form`(속성 시험: 값 밖의 바이트가 그대로)이다.
+4. 시험은 `hbstudio`의 `fx_auth::value_form`(두 언어)과 `hbs_plan`의 `keyword_form`(속성 시험: 값 밖의 바이트가 그대로)이다. 사람의 줄은 `hbstudio`의 `fx_ask2::value_form`(두 언어)과 `hbs_plan`의 `keyword_form::a_person_line_has_the_form_of_its_text`다.
 
 ## 5. 신선도·비용·알림
 

@@ -68,11 +68,11 @@ pub enum ProjectedKind {
     /// `expect C` outside a window: one reading at that point.
     Check,
     /// `ask TEXT` (package FX-ASK1): a person's answer at that point. How long it takes is a
-    /// person's, not the plan's, and no word of [`LengthUnknown`] names it, so the part carries
-    /// no length.
-    Ask,
-    /// `operator TEXT` (package FX-ASK1): a person's step, as `Ask`.
-    Operator,
+    /// person's, not the plan's: its length is always `Length::Unknown(LengthUnknown::Person)`
+    /// (package FX-ASK2), never zero.
+    Ask { length: Length },
+    /// `operator TEXT` (package FX-ASK1): a person's step, with the length of `Ask`.
+    Operator { length: Length },
     /// `let` outside a window.
     Let { slot: SlotId },
     /// `start`: it opens a resource lane.
@@ -199,6 +199,9 @@ pub enum LengthUnknown {
     Until,
     /// The value is a slot (a loop variable, a `let`): the run gives it.
     Slot(SlotId),
+    /// A person line (`ask`, `operator`; package FX-ASK2): it ends when the person answers, or
+    /// at the engine's limit. The plan knows neither.
+    Person,
 }
 
 /// The count of a `repeat`.
@@ -313,8 +316,12 @@ fn parts(
                     timeout: length(timeout, source)?,
                 },
                 PlanNodeKind::Check(_) => ProjectedKind::Check,
-                PlanNodeKind::Ask { .. } => ProjectedKind::Ask,
-                PlanNodeKind::Operator { .. } => ProjectedKind::Operator,
+                PlanNodeKind::Ask { .. } => ProjectedKind::Ask {
+                    length: Length::Unknown(LengthUnknown::Person),
+                },
+                PlanNodeKind::Operator { .. } => ProjectedKind::Operator {
+                    length: Length::Unknown(LengthUnknown::Person),
+                },
                 PlanNodeKind::Let { slot, .. } => ProjectedKind::Let { slot: *slot },
                 PlanNodeKind::Start(start) => ProjectedKind::Start(ProjectedStart {
                     role: start.role.clone(),

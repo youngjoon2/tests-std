@@ -394,6 +394,7 @@ fn the_keywords_of_a_line_head_come_first_in_their_order_with_their_help() {
         "keywords_with_a_prefix",
         "keywords_of_the_file_depth",
         "keywords_in_a_window",
+        "keywords_and_roles_in_a_setup",
     ] {
         let case = case_named(name);
         let candidates = &case.expected.candidates;
@@ -470,6 +471,41 @@ fn each_place_offers_the_keywords_its_lines_may_be() {
         ]
         .map(|keyword| keyword.as_str().to_owned())
     );
+}
+
+/// Package FX-ASK2: the person lines `ask` and `operator` are item lines (`hbs_script.md`
+/// 19.1), so a test's body and a section offer them, after the other keywords in the order of
+/// design 6.2; a window takes none (19.3: `ask-in-window`, `operator-in-window`).
+#[test]
+fn the_person_lines_are_offered_where_an_item_line_stands_and_not_in_a_window() {
+    let person = [Keyword::Ask, Keyword::Operator].map(|keyword| keyword.as_str().to_owned());
+    let offered = |name: &str| -> Vec<String> {
+        labels(name)
+            .into_iter()
+            .filter(|label| keyword_place(label).is_some())
+            .collect()
+    };
+    for name in [
+        "keywords_and_roles_at_a_line_head",
+        "keywords_and_roles_in_a_setup",
+    ] {
+        let keywords = offered(name);
+        assert!(keywords.ends_with(&person), "{name}: {keywords:?}");
+    }
+    assert!(
+        offered("keywords_in_a_window")
+            .iter()
+            .all(|label| !person.contains(label))
+    );
+    // A section takes the item lines without the loops (design 6.6) and without `step`, and
+    // its command lines.
+    let setup = labels("keywords_and_roles_in_a_setup");
+    for absent in ["repeat", "for", "step", "always", "never", "about", "setup"] {
+        assert!(!setup.iter().any(|label| label == absent), "{absent}");
+    }
+    assert_eq!(setup.last().map(String::as_str), Some("main"));
+    let case = case_named("keywords_and_roles_in_a_setup");
+    assert!(case.text.ends_with("\n  setup\n    "), "{}", case.text);
 }
 
 /// Contract 27 row b: after the `$dut.` values come the `$name`s in scope whose type fits, in

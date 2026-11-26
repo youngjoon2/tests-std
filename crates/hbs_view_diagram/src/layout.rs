@@ -350,6 +350,17 @@ impl Layout {
                         self.timed(i, mark, LaneStart::At(0), length.0);
                     }
                 }
+                // FX-ASK2: a person line is a wait for the person's answer from the end of the
+                // line before it, of a length the plan does not know (never on the axis).
+                ProjectedKind::Ask { length } | ProjectedKind::Operator { length } => {
+                    self.mark(
+                        i,
+                        p.source,
+                        MarkKind::WaitGap,
+                        Some((PlanAnchor::PreviousLine, *length)),
+                        None,
+                    );
+                }
                 ProjectedKind::WaitUntil { length, timeout } => {
                     self.mark(
                         i,

@@ -685,7 +685,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 
 키워드와 이름은 대소문자를 가린다. 키워드는 줄 머리에서만 키워드다(`on.set`, `for.on`은 명령이다). 머리가 정해지면 자리(19절)를 보고, 그다음에 줄의 나머지를 읽는다.
 
-**사람의 줄의 머리(꾸러미 FX-ASK1, FX-ASK2).** 설계 6.2절의 줄 머리 키워드는 31개이고 공개 표면의 `Keyword`도 31개다: 끝의 둘이 `Keyword::Ask`, `Keyword::Operator`(FX-ASK2가 합쳤다). 키워드 항목(`hbs_catalog`), 작성 목록(`hbs_workspace`), 삽입 규칙(`InsertionRules::accepts`, 19.1절의 항목 줄)이 두 낱말을 안다. `PersonKeyword { Ask, Operator }`는 같은 두 낱말의 다른 이름으로 남는다(`PersonKeyword::keyword`, `Keyword::person`): 계획(`hbs_plan`)이 사람의 줄을 그것으로 가른다. 줄 읽기의 머리는 하나(`Head::Keyword`)이고 FX-ASK1의 꼴과 자리 규칙(창 안의 거절 `ask-in-window`, `operator-in-window`)은 그대로다.
+**사람의 줄의 머리(꾸러미 FX-ASK1, FX-ASK2).** 설계 6.2절의 줄 머리 키워드는 31개이고 공개 표면의 `Keyword`도 31개다: 끝의 둘이 `Keyword::Ask`, `Keyword::Operator`(FX-ASK2가 합쳤다). 키워드 항목(`hbs_catalog`), 작성 목록(`hbs_workspace`), 삽입 규칙(`InsertionRules::accepts`, 19.1절의 항목 줄), 완성과 키워드 값 폼(`hbs_plan`)이 두 낱말을 안다. 같은 두 낱말의 다른 이름은 없다: FX-ASK1의 `PersonKeyword`는 FX-ASK2 회차 1에서 지웠고, 계획(`hbs_plan`)도 사람의 줄을 `Keyword::Ask`, `Keyword::Operator`로 가른다. 줄 읽기의 머리는 하나(`Head::Keyword`)이고 FX-ASK1의 꼴과 자리 규칙(창 안의 거절 `ask-in-window`, `operator-in-window`)은 그대로다.
 
 ### 18.2 꼴과 결과
 

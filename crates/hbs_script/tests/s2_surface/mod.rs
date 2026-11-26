@@ -113,16 +113,6 @@ fn every_keyword_is_spelled_as_design_6_2_writes_it() {
     for (keyword, word) in spelled {
         assert_eq!(keyword.as_str(), word, "{keyword:?}");
     }
-    // The planner's pair names the same two words.
-    for (person, keyword) in [
-        (hbs_script::PersonKeyword::Ask, Keyword::Ask),
-        (hbs_script::PersonKeyword::Operator, Keyword::Operator),
-    ] {
-        assert_eq!(person.keyword(), keyword);
-        assert_eq!(keyword.person(), Some(person));
-        assert_eq!(person.as_str(), keyword.as_str());
-    }
-    assert_eq!(Keyword::In.person(), None);
 }
 
 /// The spelling of each operator, written by hand from design 6.4.

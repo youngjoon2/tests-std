@@ -43,6 +43,10 @@ pub fn plan_length_text_in(value: Length, lang: hbs_schema::language::Language) 
         Length::Unknown(LengthUnknown::Slot(slot)) => {
             hbs_schema::human_format!(lang, "Unknown (slot {})", "모름(슬롯 {})", slot.0)
         }
+        // FX-ASK2: a person line ends when the person answers; the plan does not know when.
+        Length::Unknown(LengthUnknown::Person) => lang
+            .label("Unknown (person's answer)", "모름(사람의 답)")
+            .into(),
     }
 }
 /// The position word of every plan interval: the declared pair of `계획` (`ux.md` 3, decisions 51).

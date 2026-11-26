@@ -917,8 +917,9 @@ struct Place<'n> {
 }
 
 /// The item lines that are keywords (`hbs_script.md` 19.1), without `always` and `never`,
-/// which need a window (19.3).
-const ITEMS: [Keyword; 10] = [
+/// which need a window (19.3). The person lines `ask` and `operator` are items: a window does
+/// not take them (19.3: `ask-in-window`, `operator-in-window`), and a window takes no item.
+const ITEMS: [Keyword; 12] = [
     Keyword::Call,
     Keyword::Start,
     Keyword::Within,
@@ -929,6 +930,8 @@ const ITEMS: [Keyword; 10] = [
     Keyword::Attach,
     Keyword::Repeat,
     Keyword::For,
+    Keyword::Ask,
+    Keyword::Operator,
 ];
 
 /// The header lines of a test (`hbs_script.md` 19.1).

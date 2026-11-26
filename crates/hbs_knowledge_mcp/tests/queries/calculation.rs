@@ -62,6 +62,31 @@ fn typed_snapshot_binds_pack_units_and_dut_limits_after_roundtrip() {
     assert_ne!(valid[names::SOURCE_DIGEST], invalid[names::SOURCE_DIGEST]);
     assert_eq!(valid[names::REGISTRY_DIGEST], registry.content.as_str());
 }
+/// Package FX-ASK2 (fix round 1, item 3): the timeline of `plan` names the person lines by
+/// their kind and gives their length as the unknown of the person's answer (`hbs_wire.md`, the
+/// knowledge section). Catches a person line written as a kind this version does not know, and
+/// its length as zero, as the device's action or as a condition's wait.
+#[test]
+fn the_timeline_gives_a_person_line_the_length_of_the_person_s_answer() {
+    let registry = hbs_catalog::fixtures::demo_snapshot();
+    let dut = hbs_bench::fixtures::dut_rig_a();
+    let snapshot = project(&registry, Some(&dut), &BTreeMap::new());
+    let snapshot = Snapshot::decode(&snapshot.encode().unwrap()).unwrap();
+    let text =
+        "uses demo.fan cooler\n\ntest Fan\n  ask \"Is the fan on?\"\n  operator \"Press reset\"\n";
+    let body = payload(&conversation(snapshot, "plan", text));
+    assert_eq!(body[names::DIAGNOSTICS], json!([]), "{body}");
+    let rows = &body[names::TIMELINE][names::TESTS][0][names::BODY];
+    for (index, line, kind) in [(0, 4, "ask"), (1, 5, "operator")] {
+        let row = &rows[index];
+        assert_eq!(row[names::LINE], line, "{body}");
+        assert_eq!(row[names::ITEM][names::KIND], kind, "{body}");
+        let length = &row[names::ITEM][names::LENGTH];
+        assert_eq!(length[names::UNKNOWN], "person", "{body}");
+        assert_eq!(length.as_object().map(|o| o.len()), Some(1), "{body}");
+    }
+}
+
 #[test]
 fn line_budget_is_bytes_without_bom_or_crlf_and_missing_declarations_are_named() {
     let old = Snapshot::decode(include_bytes!(

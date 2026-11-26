@@ -1,13 +1,15 @@
 //! The form of a keyword line (package FX-AUTH, FR-UXA-54; `hbs_plan.md` 18.3.1): the values a
 //! `within`, `wait`, `wait until`, `expect`, `always`, `never`, `watch`, `repeat`, `test` or
-//! `step` line writes, so that the command panel edits them without typing the line. A field is
+//! `step` line writes, and the text of an `ask` or `operator` line (package FX-ASK2), so that
+//! the command panel edits them without typing the line. A field is
 //! one written value and its range is that value's bytes: the form edits nothing else of the
 //! line. A value the line does not write has no field (a keyword line takes no argument to
 //! add).
 //!
 //! The field types are the grammar's and the planner's (design 6.4 to 6.7): a duration of the
 //! engine (`within`, `wait`, `timeout`, the hold `for D`) is a quantity of time; the `repeat`
-//! count an integer from 0 to `MAX_REPEAT`; a title the text to the end of the line. A compared
+//! count an integer from 0 to `MAX_REPEAT`; a title the text to the end of the line; the
+//! question of `ask` and the instruction of `operator` a text value token. A compared
 //! value has the type of the reading field it is compared with, when the role's type declares
 //! that field; otherwise (a `call` or `$` source, an undeclared reading, a toleranced value,
 //! `contains`, `matches`) it is an argument as written, without a type ([`Form::extra`]).
@@ -95,6 +97,14 @@ pub(super) fn keyword_form<'a>(
         NodeKind::Step(Some(title)) => {
             form.title(title)?;
             Keyword::Step
+        }
+        NodeKind::Ask(question) => {
+            form.text("question", question)?;
+            Keyword::Ask
+        }
+        NodeKind::Operator(instruction) => {
+            form.text("instruction", instruction)?;
+            Keyword::Operator
         }
         _ => return Ok(FormAnswer::NotACommand),
     };
@@ -205,6 +215,12 @@ impl Fields<'_, '_> {
     /// A title, written to the end of the line: text, not a value token.
     fn title(&mut self, title: &Spanned<String>) -> Result<(), FormError> {
         self.typed("title", ValueType::Text, None, title.range)
+    }
+
+    /// The text of a person line (package FX-ASK2): one value token of type text, as the
+    /// planner binds it (a quoted text or a `$` name), quotes included as written.
+    fn text(&mut self, name: &str, value: &Spanned<ValueExpr>) -> Result<(), FormError> {
+        self.typed(name, ValueType::Text, None, value.range)
     }
 
     /// The values a condition compares the source with: typed by the reading field when
