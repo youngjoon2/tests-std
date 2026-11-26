@@ -1312,9 +1312,16 @@ pub(crate) fn step(
         return Ok(Stepped::On);
     }
     if run.control.paused {
-        let found = candidates(&walk.watches, None);
-        if !found.is_empty() {
-            wait_for(run, &found, None, out)?;
+        // A halt (a pause, a breakpoint, the end of a step, a failure held) of a run whose clock
+        // is real lets the watches go on sampling: the engine waits for their next instant
+        // (design 8). A simulated run's halt stops its virtual clock (FX-HALTCLK): no instant
+        // comes, so the engine asks for no wait and the run rests until a person continues or
+        // stops it. The watches then sample on from the instant it halted at.
+        if !cx.simulated() {
+            let found = candidates(&walk.watches, None);
+            if !found.is_empty() {
+                wait_for(run, &found, None, out)?;
+            }
         }
         return Ok(Stepped::On);
     }
@@ -2642,7 +2649,8 @@ fn serve(
     }
     let armed: &[Watcher] = if watching { watches } else { &[] };
     // A pause holds the lines of the current node (design 8: no line goes on while paused);
-    // only the watches keep sampling (FR-FNA-24).
+    // only the watches keep sampling (FR-FNA-24). On a simulated run's halt that is only what
+    // came due at the instant it halted at: its virtual clock stands (FX-HALTCLK, [`step`]).
     let current = if run.control.paused {
         None
     } else {

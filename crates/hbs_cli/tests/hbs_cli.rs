@@ -54,6 +54,7 @@ mod fx_bench;
 
 mod fx_end;
 mod fx_eng4;
+mod fx_pause;
 mod fx_stop;
 mod gate;
 mod headers;

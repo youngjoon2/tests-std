@@ -701,17 +701,21 @@ impl Assembly {
 
     /// The bench's state label style and the safety button's reason, in the status bar and the
     /// settings window (FR-UXA-24, FX-UI2 request 4): what the bench's words say, with an icon,
-    /// and why a press of `안전 상태로` would send nothing now.
+    /// and why a press of `안전 상태로` would send nothing now. The status bar draws the button
+    /// without a connection while the station's last ledger read holds channels (FX-SAFE2): a
+    /// press makes them safe through the engine, and its reason is the same judgment's.
     pub(super) fn sync_bench_chrome(&mut self, cx: &mut App) {
         let bench = &self.models.station.read(cx).snapshot().bench;
         let labels = crate::text::model_language(self.parts.look().language).labels();
         let (icon, tone) = bench_style(bench);
         let safety: Option<SharedString> =
             bench.safety_request_unavailable_in(labels).map(Into::into);
-        self.in_main_window(cx, |shell, _, cx| {
+        let offered = !bench.ledger_channels().is_empty();
+        self.in_main_window(cx, |shell, w, cx| {
             shell.update(cx, |s, cx| {
                 s.set_bench_status_style(hbs_shell::BenchStatusStyle { icon, tone }, cx);
                 s.set_safety_unavailable(safety.clone(), cx);
+                s.set_safety_offered(offered, w, cx);
             })
         });
         if let Some(view) = &self.settings_view {

@@ -332,6 +332,9 @@ pub struct Shell {
     /// Why the safety button cannot send now, in the window's language; `None` while it can
     /// (FX-UI2 request 4, FR-UXB-5).
     safety_reason: Option<SharedString>,
+    /// Whether the safety button is drawn while no bench session is connected: the host has
+    /// something a press makes safe without a connection (`set_safety_offered`, FX-SAFE2).
+    safety_offered: bool,
     choice_labels: Option<([SharedString; 3], bool)>,
     /// Which choices the status bar says were restored (FX-AUTH).
     choice_restored: [bool; 3],
@@ -492,6 +495,7 @@ impl Shell {
             bench_status: None,
             bench_style: BenchStatusStyle::default(),
             safety_reason: None,
+            safety_offered: false,
             choice_labels: None,
             choice_restored: [false; 3],
             choice_focus: std::array::from_fn(|i| focus_handle(CHOICE_TAB_INDEX + i as isize, cx)),
@@ -1121,7 +1125,7 @@ impl Shell {
             );
         }
         let mut content = div().flex().size_full();
-        if self.connected_bench.is_some() {
+        if self.safety_drawn() {
             content = content.child(
                 div()
                     .debug_selector(|| "shell-safe-first".into())
