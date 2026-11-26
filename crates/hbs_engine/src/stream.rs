@@ -381,6 +381,12 @@ impl EventLine {
         self.decided
     }
 
+    /// The start `js` of the line's judging interval once its window is open; `None` while it
+    /// is armed before its window (FX-LIVE).
+    pub(crate) fn from(&self) -> Option<Nanos> {
+        self.span.map(|span| span.start)
+    }
+
     pub(crate) fn pause(&mut self, now: Nanos) -> Option<Judgement> {
         (!self.decided).then(|| {
             self.judged(

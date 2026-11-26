@@ -292,6 +292,7 @@ fn debug_start(engine: &mut Engine, project: &Path, out: &Path) -> c::Started {
         },
         breakpoints: Vec::new(),
         pause_on_failure: false,
+        inspect: None,
     };
     let reply = |message: Message| {
         c::StartReply::decode(message.field("result").unwrap())

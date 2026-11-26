@@ -36,6 +36,12 @@ pub use hbs_wire::control::{
 };
 pub use hbs_wire::control::{ClockName, Nanos};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
+/// FX-LIVE: the inspection of a debug halt (`hbs_wire.md`, `run.debug_changed`), and the halt's
+/// inspection again at its token (`run.debug_inspection`, fix round 1).
+pub use hbs_wire::control::{
+    DebugInspection, HeldBy, HeldEntry, HeldKind, INSPECTION_ENTRIES_MAX, Inspection,
+    ObserverEntry, ObserverMode, TargetEntry,
+};
 pub use hbs_wire::control::{
     DigestExclusion, ManualCompletion, PackAction, PackArgv, PackConflict, PackGrant,
     PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,

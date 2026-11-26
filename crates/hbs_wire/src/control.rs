@@ -41,7 +41,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 28, {
+spelling_table!(Method, 29, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -74,6 +74,9 @@ spelling_table!(Method, 28, {
     // its credit. The bench connection's pair above is unchanged.
     RunMonitorChanged => "run.monitor",
     RunMonitorCredit => "run.monitor_credit",
+    // FX-LIVE (fix round 1, F2): a halt's new inspection, at the same token, when what the engine
+    // holds changed while it is held (a manual call or read).
+    DebugInspection => "run.debug_inspection",
 });
 
 impl Method {
@@ -83,6 +86,7 @@ impl Method {
             | Self::Finished
             | Self::BenchChanged
             | Self::DebugChanged
+            | Self::DebugInspection
             | Self::MonitorChanged
             | Self::RunMonitorChanged => Direction::EngineToClient,
             _ => Direction::ClientToEngine,
@@ -99,6 +103,7 @@ impl Method {
             | Self::Finished
             | Self::BenchChanged
             | Self::DebugChanged
+            | Self::DebugInspection
             | Self::MonitorChanged
             | Self::RunMonitorChanged => MessageKind::Notification,
             _ => MessageKind::Request,

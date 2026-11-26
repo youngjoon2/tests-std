@@ -27,6 +27,23 @@ impl MonitorSnapshot {
             ..Self::default()
         }
     }
+    /// The last value of each field of each role reading the batches hold, in role, reading
+    /// and field order (FX-LIVE: the role readings a debug halt shows). A batch evicted by the
+    /// history bound is not among them.
+    pub fn last_readings(&self) -> Vec<&MonitorReading> {
+        let mut last = std::collections::BTreeMap::new();
+        for reading in self.batches.iter().flat_map(|batch| &batch.readings) {
+            last.insert(
+                (
+                    reading.role.as_str(),
+                    reading.reading.as_str(),
+                    reading.field.as_str(),
+                ),
+                reading,
+            );
+        }
+        last.into_values().collect()
+    }
     fn push(&mut self, next: Arc<MonitorUpdate>) -> bool {
         let current = self.batches.back().map_or(0, |b| b.sequence);
         if self.session.as_ref() != Some(&next.session) || next.sequence <= current {
@@ -66,6 +83,15 @@ pub enum MonitorShown {
     Run,
 }
 
+/// Whose monitor [`StationSnapshot::monitor_of`] gives (FX-LIVE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorOf<'a> {
+    /// A simulation run: its engine session and its id as the engine names it.
+    Run { generation: u64, run: &'a str },
+    /// A bench run: the generation of its connection.
+    Bench(u64),
+}
+
 /// The values the monitor shows: the current bench connection's, or a simulation run's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShownMonitor<'a> {
@@ -88,6 +114,20 @@ impl StationSnapshot {
         match (&self.monitor_shown, &self.run_monitor) {
             (MonitorShown::Run, Some(run)) => ShownMonitor::Run(run),
             _ => ShownMonitor::Bench(&self.bench.monitor),
+        }
+    }
+    /// The monitor of one run, whichever the monitor panel shows (FX-LIVE): a simulation run's
+    /// by its engine session and id, a bench run's by its connection's generation. `None` when
+    /// the station holds no batch of that session.
+    pub fn monitor_of(&self, of: &MonitorOf<'_>) -> Option<&Arc<MonitorSnapshot>> {
+        match of {
+            MonitorOf::Run { generation, run } => self
+                .run_monitor
+                .as_ref()
+                .filter(|m| m.generation == *generation && *m.run == **run)
+                .map(|m| &m.monitor),
+            MonitorOf::Bench(session) => Some(&self.bench.monitor)
+                .filter(|m| m.session == Some(MonitorSession::Bench(*session))),
         }
     }
     /// A control event of the engine session `generation` for the monitor and the manual

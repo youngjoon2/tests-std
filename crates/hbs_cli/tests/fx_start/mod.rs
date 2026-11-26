@@ -507,6 +507,7 @@ fn debug_at_real_speed(
         start,
         breakpoints: Vec::new(),
         pause_on_failure: false,
+        inspect: None,
     };
     engine.started(c::Method::DebugStart, &debug.encode().unwrap())
 }

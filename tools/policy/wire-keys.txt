@@ -342,6 +342,15 @@ output
 protections
 protects
 
+# FR fix FX-LIVE (FR-GAP-5, FR-UXB-1): run.debug_start's request of the inspection of each halt
+# (`inspect`) and the generic members of run.debug_changed's `inspection` (`inspection`, `pair`,
+# `handle`, `release`, `stream`, `targets`, `kind`, `role`, `outcome`, `state`, `mode`,
+# `reading` and `step` are listed above).
+inspect
+held
+observers
+by
+
 # Record version 4 (FX-ASK1, hbs_wire.md 8.6): the answer member of the `ask` and `operator`
 # lines (`step`, `text`, `t` and `clock` are listed above). The bare word stays free, so
 # hbs_assist's "answer" (a kind of agent message piece, no JSON key) is not refused.

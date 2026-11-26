@@ -1,0 +1,14 @@
+uses supply main
+uses console uart
+
+test Live inspection
+  watch never uart.line contains "PANIC"
+  setup
+    main.set voltage=12V limit=2A
+    main.on
+  start uart.capture as log
+  wait 500 ms
+  expect main.current in 0.5 A .. 1 A
+  teardown
+    stop log
+    main.off

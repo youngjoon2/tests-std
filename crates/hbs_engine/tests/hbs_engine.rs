@@ -31,6 +31,8 @@ mod inputs;
 #[cfg(feature = "fixtures")]
 mod lines;
 #[cfg(feature = "fixtures")]
+mod live;
+#[cfg(feature = "fixtures")]
 mod lost;
 #[cfg(feature = "fixtures")]
 mod properties;

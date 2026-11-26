@@ -502,6 +502,11 @@ impl Line {
         self.decided
     }
 
+    /// The start `js` of the line's judging interval: a watch's arming instant (FX-LIVE).
+    pub(crate) fn start(&self) -> Nanos {
+        self.span.start
+    }
+
     pub(crate) fn pause(&mut self) -> Option<Judgement> {
         (!self.decided).then(|| {
             self.judged(

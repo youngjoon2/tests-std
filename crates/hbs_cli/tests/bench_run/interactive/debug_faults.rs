@@ -94,6 +94,7 @@ fn exercise(scenario: &str) {
             vec![step.clone()]
         },
         pause_on_failure: failed,
+        inspect: None,
     };
     let reply: c::StartReply = client.ok(c::Method::DebugStart, &debug);
     let c::StartReply::Started(run) = reply else {

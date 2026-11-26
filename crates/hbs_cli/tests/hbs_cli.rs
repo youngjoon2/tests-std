@@ -43,6 +43,8 @@ mod fx_twin;
 mod fx_simmon;
 mod fx_start;
 
+mod fx_live;
+
 mod export;
 mod fmt;
 mod fx_cli;

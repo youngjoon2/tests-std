@@ -103,6 +103,63 @@ fn the_values_stay_until_another_sessions_first_batch_and_sessions_never_join() 
     assert_eq!(lines(&shown.monitor), ["run two again"]);
 }
 
+fn reading(role: &str, field: &str, text: &str) -> MonitorReading {
+    MonitorReading {
+        role: role.into(),
+        reading: "line".into(),
+        field: field.into(),
+        value: Some(hbs_engine_client::EvidenceValue::Text(text.into())),
+        origin: Known::Known(hbs_schema::Origin::Measured),
+        source: Known::Known(hbs_schema::Source::Simulated),
+        clock: Known::Known(ClockName::Virtual),
+        interval: None,
+    }
+}
+
+/// FX-LIVE: the monitor of one run, whichever the monitor shows, and the last value of each
+/// field its batches hold. A run of another engine session or id, and a bench connection of
+/// another generation, have none. The slips: the shown monitor given for another run's, a run
+/// found by its id alone, an older value kept over a newer one, a field lost to another's.
+#[test]
+fn a_runs_monitor_and_its_last_values_are_found_by_their_session() {
+    let mut s = station();
+    let mut first = batch(run("00000001"), 1, "first");
+    let mut second = batch(run("00000001"), 2, "second");
+    if let (ClientEvent::Monitor(a), ClientEvent::Monitor(b)) = (&mut first, &mut second) {
+        Arc::make_mut(a).readings =
+            vec![reading("uart", "text", "BOOT"), reading("bus", "id", "1")];
+        Arc::make_mut(b).readings = vec![reading("uart", "text", "READY")];
+    }
+    assert!(s.observe_monitor(1, &first));
+    assert!(s.observe_monitor(1, &second));
+    let of = |generation, run| MonitorOf::Run { generation, run };
+    let monitor = s.monitor_of(&of(1, "00000001")).unwrap();
+    let last: Vec<_> = monitor
+        .last_readings()
+        .into_iter()
+        .map(|r| (r.role.as_str(), r.value.clone()))
+        .collect();
+    assert_eq!(
+        last,
+        [
+            (
+                "bus",
+                Some(hbs_engine_client::EvidenceValue::Text("1".into()))
+            ),
+            (
+                "uart",
+                Some(hbs_engine_client::EvidenceValue::Text("READY".into()))
+            ),
+        ]
+    );
+    assert!(s.monitor_of(&of(2, "00000001")).is_none());
+    assert!(s.monitor_of(&of(1, "00000002")).is_none());
+    s.bench.connection = Some(5);
+    s.bench.monitor = Arc::new(MonitorSnapshot::for_session(MonitorSession::Bench(5)));
+    assert!(s.monitor_of(&MonitorOf::Bench(5)).is_some());
+    assert!(s.monitor_of(&MonitorOf::Bench(4)).is_none());
+}
+
 /// A bench batch keeps the bench rule: only the current connection's is taken, into the bench
 /// monitor, and it never opens a run monitor. The slip: a bench batch of an old connection
 /// shown because the run monitor's rule took it.

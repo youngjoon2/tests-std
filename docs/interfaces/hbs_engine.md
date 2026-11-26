@@ -1569,6 +1569,17 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 | 실행 중 콜백 | 활성 부모 한 개에 콜백 한 개만 걸린다. 끝난 부모에는 장비 호출이 없고 워치독 기한과 제어 상실은 대기 중에도 효력이 있다. 신원 불일치는 원인과 거부를 기록하고 끝 안전으로 간다. |
 | 측정 | 장비 콜백이 얻은 출처·원천의 값을 확인한다. 팩의 주석은 측정 근거가 되지 않고 출력은 선언과 실제 콜백 근거를 넘을 수 없다. |
 
+#### FX-LIVE: 멈춤의 들여다보기 (FR-GAP-5, FR-UXB-1, 설계 8장 "실시간 들여다보기")
+
+`Engine::inspection() -> Result<Option<Inspection>, EngineError>`는 디버그로 멈춘 실행이 쥔 것을 준다. 엔진이 이미 가진 상태이고, 이것을 위해 호출을 만들지 않는다(효과가 없다). 멈춤(디버그 상태가 `AtBreakpoint`, `Paused`, `AtFailure`이고 실행이 일시 정지)이 아니면 `None`이다: 진행 중인 실행의 값은 읽는 순간 낡을 수 있다. 시작 전, 끝난 뒤에도 `None`이다.
+
+- **잡고 있는 자원**(`Inspection::held`, `Bounded<HeldEntry>`). 범위가 쥔 보유(16.10의 H1)를 오래된 것부터: `HeldWhat::Pair { role, pair, release }`(상태 쌍과 그것을 놓는 안전 동작), `HeldWhat::Release { role, release }`(쌍에 들지 않는 energize 동작의 `released_by`), `HeldWhat::Handle { handle, role, stream }`(`start … as h`). `HeldBy`는 `Test`, `File`, `Manual`이고 `step`은 그것을 잡은 줄(회차가 든 단계, 수동 조작의 보유는 `None`)이다. 보유가 잡힐 때 그 줄과 핸들의 스트림을 함께 둔다.
+- **타깃 상태**(`targets`, `Bounded<TargetEntry>`). 실행이 연 역할 가운데 타입 id가 설계 3장의 `debugger@1`인 것, 연 차례로. 타입 id로만 알아본다(역할 이름이나 동작에서 읽지 않는다. 점 없는 id는 std 팩의 것뿐이다). 비면 타깃이 없다. `TargetEntry::last`는 이 실행이 그 역할의 읽기 `state`를 마지막으로 읽은 것(`TargetRead { reading, outcome, state }`: 기록의 결과 `ActionOutcome`과, `done`이고 답에 필드 `state`가 있으면 그 `ReadValue`)이고, 읽지 않았으면 `None`(모른다)이다. 세는 것은 이 실행의 기록에 든 `read` 줄뿐이다(수정 회차 1의 F1). 엔진은 `handle`이 낸 기록 줄 가운데 기록이 받는 `read`(기록이 실패한 뒤 버린 줄은 아니다)를 원인과 상관없이 적어 둔다: 실행의 줄의 읽기와, 이 실행의 멈춤에서 사람이 한 수동 읽기(`cause: manual`, 실행의 기록에 든다)가 센다. 실행의 시작(실행이 시작 전 단계를 떠나는 입력)이 그 앞에 적어 둔 것을 지운다: 벤치 세션의 유휴에서 한 수동 읽기(유휴 출력 뿌리의 기록에 든다)와 앞 실행의 읽기는 세지 않는다. 보낸 동작(`connect`, `go`)에서 상태를 짐작하지 않는다.
+- **준비된 관측자**(`observers`, `Bounded<ObserverEntry>`). 무장했고 판정하지 않은 줄: 테스트의 `watch`(무장 중인 것 포함), 그다음 현재 부분의 틀마다 바깥부터 창 전에 무장한 사건 줄, 열린 창의 줄, `wait until`. `ObserverEntry { step, mode, role, reading, from }`이고 `from`은 판정 구간의 시작 `js`(`watch`는 무장한 순간, 엔진 시계)이며 창이 열리기 전의 사건 줄은 `None`이다. 일시 정지는 열린 창의 줄을 판정 불가로 닫으므로 멈춤에는 남지 않는다.
+- **상한.** 세 목록은 `INSPECTION_ENTRIES_MAX`(64, [출발점], 코드 상수)개까지이고 넘친 수를 `Bounded::omitted`가 센다. 제어 통로의 같은 상한(`hbs_wire`의 `control::INSPECTION_ENTRIES_MAX`)과 같다는 것은 `hbs_cli`가 컴파일 때 단언한다(이 크레이트는 순수 계층이라 wire를 모른다). `Inspection::source`는 실행의 원천(`RunTarget::source`)이다.
+- **멈춘 동안 바뀜.** 같은 멈춤 안에서도 `inspection()`은 엔진이 지금 쥔 것이다: 그 멈춤의 수동 호출이 안전 동작으로 보유를 끝내거나(16.10의 H1) 수동 보유를 잡으면, 수동 읽기가 타깃의 `state`를 읽으면 다음 부름이 그것을 준다. 디버그 토큰은 국면이 바뀔 때만 바뀌므로 그대로다. 호스트가 바뀐 것을 같은 토큰으로 다시 보낸다(`hbs_cli.md`의 FX-LIVE 절).
+- **시험.** `tests/live`: 실패 멈춤의 파일 범위 쌍(줄 6)과 테스트의 핸들(줄 13), 0 ns에 무장한 사건 `watch`, 타깃 없음, 원천 시뮬레이션, 계속한 뒤 `None`. `wait until` 중의 일시 정지에 남은 그 줄(구간 0 ns부터). `debugger@1` 역할의 중단점에서 읽지 않음, 실패 멈춤에서 `done`과 낱말 `halted`. 읽기가 실패한 타깃의 결과와 상태 없음. `src/inspect.rs`의 단위 시험: 상한을 넘은 목록의 앞 64개와 센 수. 벤치 꼴(유휴 읽기를 세지 않음, 멈춤의 수동 호출과 읽기 뒤의 들여다보기, 원천 `bench`)은 `hbs_cli` `tests/bench_run/interactive/live.rs`가 실제 엔진으로 본다.
+
 ## FX-ENG1: 정지·제어 상실·끝 안전화 (FR 판정 96)
 
 전체 검토 FR의 엔진 지적을 고친 계약 변경이다. 위 17.2, 17.3, 17.9절의 행도 함께 고쳤다.

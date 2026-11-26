@@ -15,6 +15,14 @@ pub(crate) fn done<T: Send + 'static>(result: Result<T, ClientError>) -> Reply<T
     Box::pin(async move { result })
 }
 
+/// What a start asks for besides its run: the run's monitor (FX-SIMMON) and the inspection of
+/// each halt of a debug run (FX-LIVE).
+#[derive(Clone, Copy)]
+struct Asked {
+    monitored: bool,
+    inspected: bool,
+}
+
 fn owner(weak: Weak<Session>) -> Result<Arc<Session>, ClientError> {
     weak.upgrade()
         .ok_or(ClientError::Ended(EngineEnd::Transport(
@@ -146,27 +154,33 @@ impl EngineControl {
 
     /// Queue once; losing a valid start reply after admission never permits retransmission.
     pub fn start(&mut self, start: StartRequest) -> Reply<StartOutcome> {
-        let monitored = start.monitor == Some(true);
-        self.start_with(start.target.clone(), c::Method::Start, monitored, &start)
+        let asked = Asked {
+            monitored: start.monitor == Some(true),
+            inspected: false,
+        };
+        self.start_with(start.target.clone(), c::Method::Start, asked, &start)
     }
 
     pub fn start_debug(&mut self, start: c::DebugStart) -> Reply<StartOutcome> {
-        let monitored = start.start.monitor == Some(true);
+        let asked = Asked {
+            monitored: start.start.monitor == Some(true),
+            inspected: start.inspect == Some(true),
+        };
         self.start_with(
             start.start.target.clone(),
             c::Method::DebugStart,
-            monitored,
+            asked,
             &start,
         )
     }
 
-    /// `monitored`: the start subscribes the run's monitor (FX-SIMMON); its `run.monitor`
-    /// batches are taken from its `Started` until its `run.finished`.
+    /// `asked`: what the start subscribes besides its run, taken from its `Started` until its
+    /// `run.finished`.
     fn start_with(
         &mut self,
         target: Known<c::Target>,
         method: c::Method,
-        monitored: bool,
+        asked: Asked,
         body: &impl Body,
     ) -> Reply<StartOutcome> {
         {
@@ -210,7 +224,9 @@ impl EngineControl {
                         state.active = Some(started.clone());
                         state.debug = method == c::Method::DebugStart;
                         state.debug_token = None;
-                        state.monitored = monitored;
+                        state.monitored = asked.monitored;
+                        state.inspected = asked.inspected;
+                        state.halt_clocked = None;
                         Ok(StartOutcome::Started(started))
                     }
                     c::StartReply::NotStarted(value) if value.target == target => {

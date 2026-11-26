@@ -65,6 +65,8 @@ pub(crate) enum Update {
     Diagnostic(Vec<u8>),
     DiagnosticFailed,
     Debug(Box<control::DebugChanged>),
+    /// The halt's inspection again, at its token (`run.debug_inspection`, FX-LIVE fix round 1).
+    Inspection(Box<control::DebugInspection>),
     DebugReply(hbs_rpc::Id, DebugReply),
     /// A batch of the run's monitor (`run.monitor`, FX-SIMMON).
     Monitor(Box<control::MonitorUpdate>),
@@ -115,6 +117,8 @@ struct State {
 #[derive(Default)]
 pub(crate) struct RunBridge {
     debug_config: Option<(Vec<hbs_schema::StepRef>, bool)>,
+    /// The debug start asked for the inspection of each halt (`"inspect":true`, FX-LIVE).
+    inspect: bool,
     /// The start asked for real speed (FX-START, FR-GAP-14): the session paces the virtual time
     /// of the simulation against the wall clock (`session::Pacer`).
     real_time: bool,

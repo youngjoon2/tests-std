@@ -166,12 +166,11 @@ impl Drive<'_, '_, '_> {
             Output::Live(live) => live.running.as_ref().map(|r| r.bridge.clone()),
         }
     }
-    fn send_debug_position(&self) {
-        if let Some(p) = self.engine.debug_position()
-            && let Some(bridge) = self.run_bridge()
-        {
-            bridge.observed(Some(p));
+    fn send_debug_position(&self) -> Result<(), CliError> {
+        if let Some(bridge) = self.run_bridge() {
+            bridge.observed(&self.engine).map_err(CliError::Engine)?;
         }
+        Ok(())
     }
     fn route(&self, role: &Name) -> Result<&Route, CliError> {
         self.bound
@@ -190,7 +189,7 @@ impl Drive<'_, '_, '_> {
         loop {
             if let Some(effect) = self.effects.pop_front() {
                 if matches!(effect, Effect::Finished(_)) {
-                    self.send_debug_position();
+                    self.send_debug_position()?;
                     if self.finish_round()? {
                         break;
                     }
@@ -199,7 +198,7 @@ impl Drive<'_, '_, '_> {
                 self.effect(effect)?;
                 continue;
             }
-            self.send_debug_position();
+            self.send_debug_position()?;
             if let Output::Live(live) = &mut self.host
                 && self.record_error.is_none()
                 && !self.emergency

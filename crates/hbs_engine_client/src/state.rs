@@ -35,6 +35,13 @@ pub(crate) struct State {
     /// The active run's start asked for its monitor (FX-SIMMON): its `run.monitor` batches are
     /// expected until its `run.finished`.
     pub(crate) monitored: bool,
+    /// The active debug run's start asked for the inspection of each halt (FX-LIVE): only then
+    /// may an observation carry one.
+    pub(crate) inspected: bool,
+    /// The run is held at `debug_token` (its observation was a halt), and whether that
+    /// observation had a clock: a halt's inspection again (`run.debug_inspection`, FX-LIVE fix
+    /// round 1) comes only at it, and an observer's interval needs that clock.
+    pub(crate) halt_clocked: Option<bool>,
     pub(crate) transition: Option<Transition>,
     pub(crate) end: Option<EngineEnd>,
     /// The first end is the transport's, observed outside the event stream (FX-CREDIT): a write
@@ -64,6 +71,8 @@ impl Session {
                 debug: false,
                 debug_token: None,
                 monitored: false,
+                inspected: false,
+                halt_clocked: None,
                 transition: None,
                 end: None,
                 drain: false,

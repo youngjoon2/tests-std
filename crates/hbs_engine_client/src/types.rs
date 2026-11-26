@@ -51,6 +51,10 @@ pub enum ClientError {
 pub enum ClientEvent {
     Monitor(std::sync::Arc<crate::MonitorUpdate>),
     Debug(std::sync::Arc<crate::DebugChanged>),
+    /// What the engine holds at the halt of the last [`ClientEvent::Debug`] changed while it is
+    /// held (a manual call or read at it): its inspection now, at the same token (FX-LIVE fix
+    /// round 1). The halt's other members are its observation's.
+    Inspection(std::sync::Arc<crate::DebugInspection>),
     Bench(std::sync::Arc<hbs_wire::control::BenchObservation>),
     Progress(Progress),
     Finished(Finished),

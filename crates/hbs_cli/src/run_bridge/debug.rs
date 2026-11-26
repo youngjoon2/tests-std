@@ -1,13 +1,22 @@
 use super::*;
-use control::{DebugChanged, DebugOperation as Op, DebugState as D};
-use hbs_engine::{DebugAction, DebugPhase, DebugPosition, Effect, Engine, EngineError};
+use control::{DebugChanged, DebugInspection, DebugOperation as Op, DebugState as D};
+use hbs_engine::{DebugAction, DebugPhase, Effect, Engine, EngineError};
 use hbs_rpc::Id;
 use hbs_schema::StepRef;
+
+// F4 of the FX-LIVE review: the engine bounds each list of an inspection by the bound the wire
+// refuses past; the two may not part.
+const _: () = assert!(hbs_engine::INSPECTION_ENTRIES_MAX == control::INSPECTION_ENTRIES_MAX);
 
 #[derive(Default)]
 pub(super) struct State {
     latest: Option<Box<DebugChanged>>,
     token: Option<u64>,
+    /// The inspection the client was last given for the halt at `token` (FX-LIVE fix round 1):
+    /// `None` when the token is not a halt or the start did not ask for it.
+    shown: Option<control::Inspection>,
+    /// The halt's inspection again, not yet sent: what the engine holds changed at the halt.
+    again: Option<Box<DebugInspection>>,
     pending: Option<(Id, u64, DebugAction)>,
     reply: Option<(Id, super::DebugReply)>,
 }
@@ -16,7 +25,10 @@ impl State {
         if let Some((id, result)) = self.reply.take() {
             return Some(Update::DebugReply(id, result));
         }
-        self.latest.take().map(Update::Debug)
+        if let Some(latest) = self.latest.take() {
+            return Some(Update::Debug(latest));
+        }
+        self.again.take().map(Update::Inspection)
     }
     pub(super) fn close(&mut self) {
         if let Some((id, _, _)) = self.pending.take() {
@@ -125,14 +137,46 @@ impl RunBridge {
         self.to_owner.wake();
         effects
     }
-    pub(crate) fn observed(&self, position: Option<DebugPosition>) {
-        let Some(p) = position else { return };
+    /// The engine's debug position, sent once per token. A start that asked for it
+    /// (`"inspect":true`, FX-LIVE) gets with each halt what the engine holds there
+    /// ([`Engine::inspection`]); the engine reads nothing for it. While the run is held at that
+    /// token, what the engine holds can change (a person's manual call or read at the halt): the
+    /// changed inspection goes again at the same token (`run.debug_inspection`, fix round 1), or
+    /// replaces the halt's own when its observation is not sent yet.
+    pub(crate) fn observed(&self, engine: &Engine) -> Result<(), EngineError> {
+        let Some(p) = engine.debug_position() else {
+            return Ok(());
+        };
         let mut s = self.state();
         let Some(identity) = s.identity.as_ref() else {
-            return;
+            return Ok(());
         };
         if s.debug.token == Some(p.token) {
-            return;
+            if s.debug.shown.is_none() {
+                return Ok(());
+            }
+            let Some(now) = engine.inspection()?.map(inspected) else {
+                return Ok(());
+            };
+            if s.debug.shown.as_ref() == Some(&now) {
+                return Ok(());
+            }
+            s.debug.shown = Some(now.clone());
+            if let Some(latest) = &mut s.debug.latest {
+                latest.inspection = Some(now);
+                return Ok(());
+            }
+            let Some(run) = s.identity.as_ref().map(|started| started.run.clone()) else {
+                return Ok(());
+            };
+            s.debug.again = Some(Box::new(DebugInspection {
+                run,
+                token: p.token,
+                inspection: now,
+            }));
+            drop(s);
+            self.to_owner.wake();
+            return Ok(());
         }
         let phase = match p.state {
             DebugPhase::Running => D::Running,
@@ -141,6 +185,11 @@ impl RunBridge {
             DebugPhase::AtFailure => D::AtFailure,
             DebugPhase::StopRequested => D::StopRequested,
             DebugPhase::Ended => D::Ended,
+        };
+        let inspection = if self.inspect && phase.is_halt() {
+            engine.inspection()?.map(inspected)
+        } else {
+            None
         };
         let changed = DebugChanged {
             run: identity.run.clone(),
@@ -151,10 +200,105 @@ impl RunBridge {
             step: p.step,
             at: Some((Known::Known(p.clock), p.at)),
             until: p.until,
+            inspection,
         };
         s.debug.token = Some(changed.token);
+        // A new position: what was shown of the halt before it, and its inspection not yet sent
+        // again, are of a token that is no longer the run's.
+        s.debug.shown.clone_from(&changed.inspection);
+        s.debug.again = None;
         s.debug.latest = Some(Box::new(changed));
         drop(s);
         self.to_owner.wake();
+        Ok(())
+    }
+
+    /// The bridge of a debug start that asked for the inspection of each halt (FX-LIVE).
+    pub(crate) fn with_inspection(mut self) -> Self {
+        self.inspect = true;
+        self
+    }
+}
+
+/// The engine's inspection as the control channel carries it (`hbs_wire.md`, FX-LIVE): each
+/// holding's kind and members, the target's last `state` read as a monitor reading of the run's
+/// source, the observers' modes; the counts past the bound as they are.
+fn inspected(i: hbs_engine::Inspection) -> control::Inspection {
+    use hbs_engine::{HeldBy, HeldWhat};
+    let text = |name: &hbs_schema::Name| name.as_str().to_owned();
+    let held = i
+        .held
+        .entries
+        .iter()
+        .map(|entry| {
+            use control::HeldKind as K;
+            let (kind, role, pair, stream, handle, release) = match &entry.what {
+                HeldWhat::Pair {
+                    role,
+                    pair,
+                    release,
+                } => (K::Pair, role, Some(pair), None, None, Some(release)),
+                HeldWhat::Release { role, release } => {
+                    (K::Release, role, None, None, None, Some(release))
+                }
+                HeldWhat::Handle {
+                    handle,
+                    role,
+                    stream,
+                } => (K::Handle, role, None, Some(stream), Some(handle), None),
+            };
+            control::HeldEntry {
+                kind: Known::Known(kind),
+                role: text(role),
+                pair: pair.map(text),
+                stream: stream.map(text),
+                handle: handle.map(text),
+                release: release.map(text),
+                by: Known::Known(match entry.by {
+                    HeldBy::Test => control::HeldBy::Test,
+                    HeldBy::File => control::HeldBy::File,
+                    HeldBy::Manual => control::HeldBy::Manual,
+                }),
+                step: entry.step.clone(),
+            }
+        })
+        .collect();
+    let targets = i
+        .targets
+        .entries
+        .iter()
+        .map(|target| control::TargetEntry {
+            role: text(&target.role),
+            outcome: target.last.as_ref().map(|last| {
+                let word = last.outcome.as_str();
+                control::ManualCompletion::parse(word)
+                    .map_or_else(|| Known::Unrecognized(word.to_owned()), Known::Known)
+            }),
+            state: target.last.as_ref().and_then(|last| {
+                last.state.as_ref().map(|value| {
+                    crate::monitor::observed(&target.role, &last.reading, value, i.source)
+                })
+            }),
+        })
+        .collect();
+    let observers = i
+        .observers
+        .entries
+        .iter()
+        .map(|o| control::ObserverEntry {
+            mode: Known::Known(o.mode),
+            role: text(&o.role),
+            reading: text(&o.reading),
+            step: o.step.clone(),
+            from: o.from,
+        })
+        .collect();
+    control::Inspection {
+        held,
+        held_omitted: i.held.omitted,
+        targets,
+        targets_omitted: i.targets.omitted,
+        observers,
+        observers_omitted: i.observers.omitted,
     }
 }

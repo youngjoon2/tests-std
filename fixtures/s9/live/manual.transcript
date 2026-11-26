@@ -1,0 +1,18 @@
+hbs-transcript 1 control · a bench debug halt's inspection again (FX-LIVE fix round 1, F2): held at its failure with the fan's state pair and the target unread, a manual stop of the fan at the halt and the halt's inspection without the pair, a manual read of the target's state and the inspection with it, both at the halt's token, then continued with that token
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.debug_start","params":{"start":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"bench","bench_session":7,"selection":{"tests":[],"tags":[]},"output_parent":"*"},"breakpoints":[],"pause_on_failure":true,"inspect":true}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"bench","run":"00000001","directory":"*","started_utc":"20260101T000000Z"}}
+< {"jsonrpc":"2.0","method":"run.debug_changed","params":{"run":"00000001","target":"bench","token":2,"state":"at-failure","frames":[],"step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":6,"path":["file","test:1"]},"at_ns":2000,"clock":"engine","until_ns":9000,"inspection":{"held":[{"kind":"pair","role":"cooler","pair":"running","release":"stop","by":"test","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":5,"path":["file","test:1"]}}],"held_omitted":0,"targets":[{"role":"probe"}],"targets_omitted":0,"observers":[],"observers_omitted":0}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"bench.manual","params":{"session":7,"revision":4,"halted":{"run":"*","token":2},"role":"cooler","kind":"invoke","member":"stop","args":{}}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"session":7,"directory":"*","number":1,"outcome":"done"}}
+< {"jsonrpc":"2.0","method":"run.debug_inspection","params":{"run":"00000001","token":2,"inspection":{"held":[],"held_omitted":0,"targets":[{"role":"probe"}],"targets_omitted":0,"observers":[],"observers_omitted":0}}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"bench.manual","params":{"session":7,"revision":4,"halted":{"run":"*","token":2},"role":"probe","kind":"read","member":"state","args":{}}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"session":7,"directory":"*","number":2,"outcome":"done"}}
+< {"jsonrpc":"2.0","method":"run.debug_inspection","params":{"run":"00000001","token":2,"inspection":{"held":[],"held_omitted":0,"targets":[{"role":"probe","outcome":"done","state":{"role":"probe","reading":"state","field":"state","value":{"type":"text","value":"halted"},"origin":"measured","source":"bench","clock":"engine","t":[2100,2200]}}],"targets_omitted":0,"observers":[],"observers_omitted":0}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"run.debug_control","params":{"run":"*","token":2,"operation":"continue"}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"status":"requested"}}
+< {"jsonrpc":"2.0","method":"run.debug_changed","params":{"run":"00000001","target":"bench","token":3,"state":"running","frames":[],"at_ns":2300,"clock":"engine"}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"bench","run":"00000001","exit_code":1,"complete":true,"directory":"*"}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{}}

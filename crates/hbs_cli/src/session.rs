@@ -1345,7 +1345,7 @@ impl Drive<'_, '_, '_> {
             return self.perform(effects);
         }
         if let Some(bridge) = &self.host.bridge {
-            bridge.observed(self.engine.debug_position());
+            bridge.observed(self.engine).map_err(Failure::engine)?;
         }
         Ok(terminal)
     }

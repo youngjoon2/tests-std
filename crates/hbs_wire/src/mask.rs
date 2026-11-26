@@ -73,6 +73,7 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                 | Method::Credit
                 | Method::DebugControl
                 | Method::DebugChanged
+                | Method::DebugInspection
                 | Method::RunMonitorChanged
                 | Method::RunMonitorCredit,
             ) => targets.extend(member(params, "run")),

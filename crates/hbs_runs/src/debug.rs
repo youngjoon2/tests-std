@@ -268,6 +268,7 @@ mod live_tests {
             step: None,
             at: None,
             until: None,
+            inspection: None,
         }));
         assert_eq!(view.debug_action(StepIn), Ok(DebugOperation::StepIn));
         assert_eq!(

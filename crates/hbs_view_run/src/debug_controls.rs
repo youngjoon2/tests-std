@@ -70,6 +70,24 @@ impl DebugFrame {
         ))
     }
 }
+/// The name of a clock (ux.md 3: every time names its clock), for the debug toolbar's
+/// observation time and the inspection's times (FX-LIVE).
+pub(crate) fn clock_text(lang: hbs_ui::UiLanguage, clock: &Known<ClockName>) -> String {
+    match clock {
+        Known::Known(c) => match c {
+            ClockName::Virtual => lang.label("Virtual", "가상").to_owned(),
+            ClockName::Engine => hbs_schema::language::StatusWord::Engine
+                .label_with(lang.labels())
+                .into(),
+            ClockName::Adapter => lang.label("Adapter", "어댑터").into(),
+            ClockName::Device => lang.label("Device", "장비").into(),
+        },
+        Known::Unrecognized(v) => format!(
+            "{} {v}",
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
+        ),
+    }
+}
 /// The words of a debug operation's reason, for a run and for the plan replay alike.
 pub(crate) fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
     use DebugUnavailable::*;
@@ -141,21 +159,7 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
     };
     let timestamp = match &d.at {
         Some((clock, n)) => {
-            let clock = match clock {
-                Known::Known(c) => match c {
-                    ClockName::Virtual => lang.label("Virtual", "가상").to_owned(),
-                    ClockName::Engine => hbs_schema::language::StatusWord::Engine
-                        .label_with(lang.labels())
-                        .into(),
-                    ClockName::Adapter => lang.label("Adapter", "어댑터").into(),
-                    ClockName::Device => lang.label("Device", "장비").into(),
-                },
-                Known::Unrecognized(v) => format!(
-                    "{} {v}",
-                    hbs_schema::language::StatusWord::ValueUnknownToThisVersion
-                        .label_with(lang.labels())
-                ),
-            };
+            let clock = clock_text(lang, clock);
             // In its largest unit, exactly, with its clock (FR-UXB-26).
             hbs_ui::ui_format!(
                 lang,

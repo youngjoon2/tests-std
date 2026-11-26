@@ -519,6 +519,7 @@ pub fn paused_debug(bench: bool) -> RunsSnapshot {
             hbs_schema::Nanos(130),
         )),
         until: bench.then_some(hbs_schema::Nanos(2_000_000_130)),
+        inspection: None,
     }));
     from_view(v)
 }
