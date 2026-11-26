@@ -82,7 +82,8 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
             "Usage: hbs fmt <file.hbt>... [--check]",
             "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>",
             "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
-            "Usage: hbs export <run-folder> --format junit|csv",
+            // FX-MEAS2: the line report of FX-MEAS too.
+            "Usage: hbs export <run-folder> --format junit|csv|csv-lines",
             "Usage: hbs engine",
             "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]",
             "Usage: hbs probe --bench <file> [--redacted]",
@@ -96,7 +97,7 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
             "사용법: hbs fmt <file.hbt>... [--check]",
             "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>",
             "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...",
-            "사용법: hbs export <실행 폴더> --format junit|csv",
+            "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines",
             "사용법: hbs engine",
             "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]",
             "사용법: hbs probe --bench <파일> [--redacted]",

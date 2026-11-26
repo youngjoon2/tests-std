@@ -40,6 +40,11 @@ pub(crate) struct State {
     pub(crate) inspected: bool,
     pub(crate) transition: Option<Transition>,
     pub(crate) end: Option<EngineEnd>,
+    /// The first end is the transport's, observed outside the event stream (FX-CREDIT): a write
+    /// of this client that could not be made because the write side had ended, or a reply lost
+    /// with the transport. Every line the RPC already received still goes to the event consumer,
+    /// and then the one `Ended` with that first end.
+    pub(crate) drain: bool,
     end_sender: Option<oneshot::Sender<EngineEnd>>,
 }
 
@@ -65,6 +70,7 @@ impl Session {
                 inspected: false,
                 transition: None,
                 end: None,
+                drain: false,
                 end_sender: Some(sender),
             }),
             ended: async move {
@@ -89,6 +95,8 @@ impl Session {
                     path: None,
                     excerpt: Vec::new(),
                 })));
+                // Nothing more is read from a state a panic left behind.
+                state.drain = false;
                 self.state.clear_poison();
                 state
             }
@@ -97,6 +105,11 @@ impl Session {
 
     pub(crate) fn end(&self, reason: EngineEnd) -> EngineEnd {
         self.lock().end(reason)
+    }
+
+    /// The transport's end observed outside the event stream ([`State::drain`]).
+    pub(crate) fn transport_ended(&self, reason: EngineEnd) -> EngineEnd {
+        self.lock().transport_ended(reason)
     }
 
     pub(crate) fn close(&self) {
@@ -127,5 +140,21 @@ impl State {
             let _ = sender.send(reason.clone());
         }
         reason
+    }
+
+    /// The first end, as [`State::end`], when it is the transport's observed outside the event
+    /// stream: the lines the RPC already received are still delivered ([`State::drain`]). An end
+    /// recorded before keeps its own way.
+    pub(crate) fn transport_ended(&mut self, reason: EngineEnd) -> EngineEnd {
+        if self.end.is_none() {
+            self.drain = true;
+        }
+        self.end(reason)
+    }
+
+    /// The end that stops the event consumer at once: one recorded that is not the transport's
+    /// observed outside the event stream.
+    pub(crate) fn stopping(&self) -> Option<EngineEnd> {
+        self.end.clone().filter(|_| !self.drain)
     }
 }

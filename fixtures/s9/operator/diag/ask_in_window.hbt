@@ -1,0 +1,7 @@
+uses supply main
+
+test Asked inside a window
+  main.on
+    within 1 s
+      ask "Is the LED green?"
+  ask "Is the LED green?"

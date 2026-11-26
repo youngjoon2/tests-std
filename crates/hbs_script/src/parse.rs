@@ -13,7 +13,7 @@ use hbs_text::{ByteRange, Line, LineId, TextDocument};
 
 use crate::form::{self, Broken, Head, LineForm, TitleWord, Typed};
 use crate::kind::{PlainKind, ScriptKind, diagnostic, window_not_attached};
-use crate::node::{Keyword, MAX_DEPTH, Node, NodeKind, Script};
+use crate::node::{Keyword, MAX_DEPTH, Node, NodeKind, PersonKeyword, Script};
 use crate::scan::{Pieces, Scan};
 
 /// Reads a document. It has no failure: a line that cannot be read is a node with a
@@ -418,7 +418,18 @@ impl<'d> Reader<'d> {
             return Err((PlainKind::UnknownKeyword, first));
         };
         if !accepts(parent_kind, head) {
-            return Err((PlainKind::ChildNotAllowed, range));
+            // Section 19.1: a window does not take a person line, and says why (design 6.6,
+            // package FX-ASK1).
+            let kind = match (parent_kind, head) {
+                (Some(NodeKind::Within(_)), Head::Person(PersonKeyword::Ask)) => {
+                    PlainKind::AskInWindow
+                }
+                (Some(NodeKind::Within(_)), Head::Person(PersonKeyword::Operator)) => {
+                    PlainKind::OperatorInWindow
+                }
+                _ => PlainKind::ChildNotAllowed,
+            };
+            return Err((kind, range));
         }
         // Section 17.3: `,` is a piece of its own after the `in` of a `for each` line and on
         // an `in` line.
@@ -660,6 +671,7 @@ fn is_item(head: Head) -> bool {
     matches!(
         head,
         Head::Action
+            | Head::Person(_)
             | Head::Keyword(
                 Keyword::Call
                     | Keyword::Start
@@ -737,6 +749,8 @@ pub(crate) fn typed_head(kind: &NodeKind) -> Option<Head> {
         Broken | Uninterpreted => return None,
         Action(_) => return Some(Head::Action),
         ArgumentLine(_) => return Some(Head::ArgumentLine),
+        Ask(_) => return Some(Head::Person(PersonKeyword::Ask)),
+        Operator(_) => return Some(Head::Person(PersonKeyword::Operator)),
         Version(_) => Keyword::Hbt,
         Uses(_) => Keyword::Uses,
         Test(_) => Keyword::Test,

@@ -346,8 +346,8 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|
 | `Pass` | `통과` |
 | `Fail` | `실패` |
-| `Inconclusive(r)` | `판정 불가(<이유>)`: `PausedInWindow` 창 안에서 일시 정지, `NoSample` 표본 없음, `EdgeStraddle` 가장자리에 걸침, `ObservationGap` 관측 공백, `TooFewSamples` 표본 부족, `WeakOrigin` 약한 근거 |
-| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류, `Stopped` 정지(사람의 정지가 끊은 줄, 기록 판 2, 7.6절), 그 밖의 끝이 끊은 줄은 그 끝의 낱말(기록 판 3, 7.6절의 표, 7.8절). 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
+| `Inconclusive(r)` | `판정 불가(<이유>)`: `PausedInWindow` 창 안에서 일시 정지, `NoSample` 표본 없음, `EdgeStraddle` 가장자리에 걸침, `ObservationGap` 관측 공백, `TooFewSamples` 표본 부족, `WeakOrigin` 약한 근거, `NoOperator` 운영자 없음, `OperatorTimeout` 운영자 응답 시간 넘김(기록 판 4, 7.9절) |
+| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류, `Stopped` 정지(사람의 정지가 끊은 줄, 기록 판 2, 7.6절), 그 밖의 끝이 끊은 줄은 그 끝의 낱말(기록 판 3, 7.6절의 표, 7.8절), `operator`가 끊은 줄은 `NoOperator` 운영자 없음, `OperatorTimeout` 운영자 응답 시간 넘김(기록 판 4, 7.9절). 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
 | `Error` | `오류` |
 | `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
 | `Aborted` | `중단`. 사람의 정지가 끊은 테스트는 `중단(정지)`, `중단(두 번째 정지)`(`TestResult::stopped`, FX-STOP). 줄이 따로 없는 끝이 끊은 테스트는 `중단(<끝>)`(`TestResult::cut_by`, 7.6절의 낱말, FX-END) |
@@ -491,7 +491,19 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 포트 상실이 끊은 판정 줄도 기록에 `not_evaluated(port_lost)`로 있다(`hbs_engine.md` 17.12.4절). 낱말은 7.8절 그대로다(`미평가(포트 상실)` / `Not evaluated (Port lost)`). 결과 줄, 종료 코드, 내보내기는 바뀌지 않는다: 끊은 테스트는 지금처럼 `오류`이고 끊은 줄은 검사가 아니며 막은 줄이 없다(10절의 `sim_lost` 줄 그대로).
 
-**기준과 견줌.** 포트를 잃는 실행의 기록은 판 3의 손 기준과 견준다(`hbs_record.md` 「포트 상실이 끊은 판정 줄」): `scenarios::peer::sim_lost`는 `fixtures/s7/ports/a_sim_lost.run.jsonl`, 멈춤 시험은 `hbs_record::fixtures::events_sim_lost_cut`, `streams::stream_faults_with_the_replay_peer`와 `streams::watermark`는 `fixtures/s7/ports/stream_faults.run.jsonl`과 견준다. 그 기준의 머리는 이미 판 3이라 `support::reissued_header`가 `record`를 바꾸지 않고 입력마다 가린 `path_kind`만 더한다(판 1 기준은 지금처럼 둘 다). 머리 시험(`tests/headers`)은 지금처럼 판 1 기준(`fixtures/s2/runs/a_sim_lost`, `stream_faults`)의 머리와 견준다.
+**기준과 견줌.** 포트를 잃는 실행의 기록은 판 3의 손 기준과 견준다(`hbs_record.md` 「포트 상실이 끊은 판정 줄」): `scenarios::peer::sim_lost`는 `fixtures/s7/ports/a_sim_lost.run.jsonl`, 멈춤 시험은 `hbs_record::fixtures::events_sim_lost_cut`, `streams::stream_faults_with_the_replay_peer`와 `streams::watermark`는 `fixtures/s7/ports/stream_faults.run.jsonl`과 견준다. 그 기준의 머리는 이미 판 3이라 `support::reissued_header`가 `record`를 바꾸지 않고 입력마다 가린 `path_kind`만 더한다(판 1 기준은 지금처럼 둘 다). 머리 시험(`tests/headers`)은 지금처럼 판 1 기준(`fixtures/s2/runs/a_sim_lost`, `stream_faults`)의 머리와 견준다. FX-ASK1이 판을 4로 올린 뒤로는 `reissued_header`가 판 3의 `record`도 4로 바꾼다(7.9절).
+
+### 7.9 FR 수정 FX-ASK1: 사람의 줄 (ADR 0043, GEN-R-21)
+
+명령줄에는 사람에게 물을 통로가 없다. `hbs run`(시뮬레이션과 벤치, 무인 허가 실행 포함)의 호스트는 엔진의 `Effect::Person`마다 그 자리에서 `Input::Person { answer: none }`으로 답한다(`hbs_engine.md` 17.8.1절). 시뮬레이션에서 가상 시간은 흐르지 않는다. 엔진 모드의 통로는 꾸러미 FX-ASK2가 연다. 그 전까지 엔진 모드도 같다.
+
+- `ask`는 `판정 불가(운영자 없음)` / `Indeterminate (No operator)`다. 본문에서는 아무것도 멈추지 않는다. 테스트 준비의 `ask`는 `operator`처럼 그 테스트를 끊고, 준비 실패가 아니다(주도 세션 판정 C1).
+- `operator`는 그 테스트를 끊는다. 테스트는 `판정 불가(운영자 없음)`이고, 그 뒤의 판정 줄은 `미평가(운영자 없음)` / `Not evaluated (No operator)`, 정리는 돈다, 다음 테스트가 돈다.
+- 시간 넘김의 낱말은 `운영자 응답 시간 넘김` / `Operator did not answer in time`이다(엔진이 실제 시계로 한계를 넘긴 줄). 두 낱말은 `ux.md` 3절의 고정 문구이고 `StatusWord::NoOperator`, `StatusWord::OperatorDidNotAnswerInTime`이 준다.
+- 종료 코드는 판정 불가의 1이다(다른 규칙이 먼저 아니면).
+- 내보내기 셋은 판 4 기록을 읽는다(`hbs_record.md` 「기록 판 4: 사람의 줄」): 테스트를 정한 `ask`의 답이 관측값, `operator_answer`가 출처다. `operator`가 끊은 테스트는 그 앞에 같은 판정의 줄이 없으면 끊은 `operator` 줄이 근거 줄이고 그 답이 관측값이다(판정 C2).
+
+**시험.** `tests/fx_ask1/`: 실제 `hbs.exe`(얼린 제품)와 `hbs-sim.exe`로 `fixtures/s9/operator/operator.hbt`를 돌린다. 기록이 손 기준 `operator.run.jsonl`(판 4)과 가린 머리 밖에서 바이트로 같고, 결과 줄이 `[시뮬레이션 실행] 판정 불가(운영자 없음): …`이고, 종료 1이며, JUnit·CSV·줄 단위 CSV가 손 기준과 같다. 수정 회차 1: `cut.hbt`(본문의 `operator`만, 준비의 `ask`, 준비의 `operator`가 끊은 테스트 셋)도 같게 돌려 `cut.run.jsonl`과 바이트로 견주고, 셋 모두 판정 불가이고 준비 실패가 없으며, JUnit(`cut.xml`)과 CSV가 손 기준과 같다. `tests/fx_gen/fx_gen2.rs`는 판 3 기준(`layers`)을 `support::reversioned`로 이 판의 머리와 견준다.
 
 ## 8. 메시지 표
 
@@ -2166,6 +2178,7 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 - **파일마다의 실행 다이제스트.** `run_inputs::test_digests`가 테스트 파일마다 그 파일 하나의 실행이 읽을 입력(그 파일과 가져온 파일, 프로필 사슬, 시뮬레이션 모델, 프로필의 절차 파일, 그 파일의 `duts`가 부르는 프로필, 레지스트리)으로 실행 입력 다이제스트(A12)를 계산한다. 적재기는 테스트마다 부르는 프로필의 차례(`Inputs.listed_of_tests`)를 지닌다. `run::verify_expected`가 실행 폴더 전에 파일 차례대로 대어 보고, 처음 다른 파일에서 `CliError::InputDigest`(제어의 `digest_mismatch`, `path` 없음)다. 개수가 다르면 `CliError::ExpectedChain`이다. 기록 머리의 `input_digest`는 실행 전체의 것 그대로다.
 - **실제 속도.** 가상 시간은 엔진의 기다림에서만 간다. 시뮬레이션 세션(`session.rs::paced`)은 엔진의 `WaitUntil { to }`(지금 `from`)을 벽시계가 그 기다림의 시작부터 `to - from`을 간 뒤에 가상 시계와 같은 `sim.advance { to }` 하나로 보낸다(`session.rs::advance`). 그래서 시뮬레이터, 엔진, 기록이 받는 교환이 가상 시계의 것과 같고(시뮬레이터의 걸음 한도 `MAX_ADVANCE_STEPS`도 같은 `sim.advance` 하나에 걸린다), 어떤 가상 순간도 벽시계가 그만큼 가기 전에 닿지 않는다. 기다리는 동안 제어 신호는 기다림의 시작(엔진과 시뮬레이터가 있는 순간)에 적용한다: 사람의 일시 정지는 긴 기다림 안에서 곧바로 그 순간에 서고, 정지는 거기서 멈춘다. 벽시간은 기다림마다 자기 시작에서 센다: 디버거가 멈춘 시간, 기다림 밖의 일시 정지, 느린 호스트는 따라잡지 않는다(다시 가면 그 기다림을 처음부터 다 기다린다. 가상 시계가 기다림의 시작에 있으므로 맞다). 스트림 메시지가 기다림을 `to` 전 `x`에 끝내면 실행은 `to - x`만큼 벽시계보다 뒤에 있고, 그만큼을 다음 기다림들에서 다시 기다리지 않는다(`src/pace.rs`의 `Pacer::length`, `Pacer::reached`): 실행 전체로 벽시계와 가상 시계가 같이 가고 가상 시간이 앞서지 않는다. 그런 기다림의 스트림 항목은 기다림의 끝에 엔진에 닿는다(가상 시각은 항목의 것). 벽시간 상수는 없다.
 - **같게 할 수 없는 실행은 시작하지 않는다.** 시뮬레이션에서 도는 코드 명령(`host_only`)을 부르는 계획은 실제 속도로 실행 폴더 전에 거부한다(`run::real_speed_fits`, `CliError::RealTime`, 제어의 `usage`): 그 프로세스의 한도(`PROCESS_LIMIT`, 실제 시간 5000 ms)가 실제 시간이라, 콜백이 청한 기다림이 벽시계로 그만큼 걸려 가상 시계에서는 끝나는 호출이 한도로 끝날 수 있다. 글은 `hbs: Real speed: Unavailable (the run calls the code command <명령>, whose process has a limit of real time)`/`hbs: 실제 속도: 쓸 수 없음(실행이 코드 명령 <명령>을 부르고, 그 프로세스의 한도는 실제 시간이다)`이다. 실제 속도가 없는 같은 시작은 돈다.
+- **관찰(고치지 않음, FX-CREDIT 목표 4).** 시뮬레이션 세션은 기다림의 `sim.advance`가 걸린 동안에도 제어 신호를 적용한다(`session.rs`의 `Drive::wait`. 답을 받은 뒤 남은 신호도 답보다 먼저 적용한다). 그때 사람의 일시 정지가 적용되면 엔진은 그 기다림을 효과 없이 거둔다(`hbs_engine.md` 4.1 「거둔 대기」). 세션은 그 뒤의 답을 그대로 `TimeReached`로 엔진에 주고(`Drive::advance`), 엔진은 `no wait is outstanding`으로 거부한다. 벤치 호스트와 실제 속도의 `pace_until`은 `Engine::waiting_until`을 보지만, 실제 속도에서도 `pace_until` 뒤 `sim.advance`를 보낸 동안은 같은 길이다. 실행은 `hbs: internal error: engine refused host input: no wait is outstanding`으로 끝나고 기록은 꼬리 없이 미완이다(`run.finished`의 종료 4, `complete:false`). 기다림만 이어지는 구간(`repeat` 안의 `wait`)에서는 엔진이 내는 것이 모두 교환이라 신호가 그 기다림 안에서만 적용되므로, 그 구간의 일시 정지는 늘 이 길로 간다. 실제 `hbs.exe engine`과 `hbs-sim.exe`로 재현했다(FX-CREDIT 보고). 고칠 곳(`session.rs`)이 FX-CREDIT의 범위 밖이라 고치지 않았다.
 - **시험.** `src/pace.rs`의 셈 시험 둘(기다림이 가상 길이만큼 걸림, 일찍 끝난 기다림의 뒤처짐을 한 번만 덞), `src/engine_control.rs`의 요청 옮김(파일마다의 다이제스트, 이미지, 잘못된 이름과 빈 경로), `src/loader_cases.rs`(테스트마다 부르는 프로필과 파일마다의 다이제스트), `src/run.rs`의 `verify_expected`, `tests/fx_start`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 두 파일과 태그의 기록이 `hbs run`의 것이고 바꾼 다이제스트는 폴더 전에 거부, 이미지 대체의 기록이 `hbs run --image`의 것이고 고정과 다른 파일은 `image-digest-mismatch`, 실제 속도의 기록이 같고 벽시계의 하한을 지킴, 걸음 한도를 넘는 모델이 실제 속도에서도 같은 거절과 같은 기록, 실제 속도의 일시 정지가 30 s 기다림 안에 섬, 멈춘 기다림을 다시 가면 그 길이를 다 기다림), `tests/fx_simcmd`의 `the_engine_mode_refuses_real_speed_for_a_code_command`(코드 명령을 부르는 실행의 실제 속도 거부, 폴더도 명령 프로세스도 없음).
 
 ## 5단계 계약 39 · 코드 명령
@@ -2253,9 +2266,20 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 - `hbs export <실행 폴더> --format csv-lines`는 그 기록의 판정 줄과 측정 줄(`let`)을 한 행씩 싣는 줄 단위 CSV(`hbs_record.md` 「줄 단위 내보내기 판 1」)를 stdout에 쓴다. 읽기, 사본의 확인, 찢긴 마지막 줄(판단 D-11), 원인 글과 종료 코드는 `junit`, `csv`와 같다. 바이트는 언어 선택에 독립이다.
 - 기록은 줄마다 접으며(`fold_run_to_torn`의 `observe`) 그 줄을 `hbs_record::RecordLines`에도 넘긴다. 기록 전체를 쥐지 않는다.
 - `--format`의 값은 `junit`, `csv`, `csv-lines`의 셋이고 그 밖은 지금처럼 `InvalidValue { option: "--format" }`(종료 2)다. 대소문자가 다른 철자도 그 밖이다.
-- **표면.** `Command::Export { folder, format }`의 `format`은 `export::ExportKind`다: `Report(ExportFormat)`(판 2의 `junit`, `csv`) 또는 `Lines`. `export_record(folder, format: impl Into<ExportKind>, out)`는 `ExportFormat`도 받는다(`From<ExportFormat>`). `lib.rs`가 범위 밖이라 `ExportKind`를 다시 내보내지 않는다: 크레이트 밖에서는 `parse_args`가 지은 값이나 `ExportFormat`으로만 닿는다(보고의 요청).
-- **사용법 줄.** `Usage: hbs export <run-folder> --format junit|csv`(와 도움말의 그 줄)는 바꾸지 않았다: 그 글을 박아 둔 `tests/fx_cli`가 범위 밖이다(보고의 요청).
+- **표면.** `Command::Export { folder, format }`의 `format`은 `ExportKind`다: `Report(ExportFormat)`(판 2의 `junit`, `csv`) 또는 `Lines`. `export_record(folder, format: impl Into<ExportKind>, out)`는 `ExportFormat`도 받는다(`From<ExportFormat>`). FX-MEAS2가 아래처럼 바꿨다.
+- **사용법 줄.** FX-MEAS2가 아래처럼 바꿨다.
 - 시험: `tests/fx_meas/`(판 1·3 손 기록의 손 기준, 두 언어, 판 2의 형식과 모르는 형식, `rails.hbt`의 실제 실행, 회귀 fixture 다섯 보드).
+
+#### FX-MEAS2 · 한 짓기, 사용법 줄, 판 2의 팩 파일 근거 (FX-MEAS 요청 2·3·6)
+
+```rust
+pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind는 hbs_record::ExportKind를 다시 내보낸 것
+```
+
+- **한 짓기.** `ExportKind`는 `hbs_record`로 옮겼고(`hbs_record.md` FX-MEAS2 하위 절) `export.rs`와 `lib.rs`가 다시 내보낸다. 그래서 크레이트 밖에서도 `hbs_cli::ExportKind`(또는 `hbs_record::ExportKind`)로 닿는다. `export_record`는 기록을 줄마다 접으며 `Lines`일 때만 줄을 모으고 `hbs_record::export_report`로 바이트를 짓는다. 결과 화면(`hbs_runs::RunResults::export`)도 그 함수로 지으므로 같은 기록의 두 진입점은 같은 바이트다.
+- **사용법 줄(8.1, 19.1).** `Usage: hbs export <run-folder> --format junit|csv|csv-lines` / `사용법: hbs export <실행 폴더> --format junit|csv|csv-lines`다. `hbs help`와 `hbs --help`의 그 줄도 같다. 전에는 `junit|csv`였다.
+- **판 2의 팩 파일 근거(요청 6).** 실패·판정 불가·오류인 테스트의 결정한 줄이 머리의 입력에 없는 파일(팩의 그룹 파일)에 있으면 그 줄의 `expected`가 비고 `hbs export --format junit|csv`는 0으로 끝난다(`hbs_record.md` 「실패의 근거」). 전에는 `hbs export · <폴더> · Input <그 파일의 다이제스트>: <inputs의 경로>: could not read: …`로 종료 2였다.
+- 시험: `tests/fx_cli`의 도움말 시험(새 사용법 줄, 두 언어), `tests/fx_meas/`의 모르는 형식 시험(사용법 줄, 두 언어), `tests/fx_meas/group_file.rs`(손 기록 `group_fail`의 판 2가 손 기준과 같다, 세 언어 선택. 회귀 fixture `nova_base`로 `group_fail.hbt`를 실제로 돈 실행의 판 2도 같다).
 
 전역 언어 옵션은 실행 파일 이름 바로 뒤, 하위 명령 앞에서 한 번만 받는다. command_language가 고른 언어와 남은 argv를 나눈다. 뒤쪽의 --lang과 반복된 --lang은 사용법 오류다. engine의 사람용 stderr에도 적용한다. 공개 presentation의 select는 처음 고른 언어를 고정한다. 같은 값은 Ok이고 다른 값은 처음 값을 담은 Err다. language, label, is_english는 선택을 읽는다. console_format!, console_write!, console_writeln!은 양 언어 형식 문자열을 받아 해당 인자를 넣는다. error_message_in은 명시한 언어로 CliError의 내용을 보여 준다. Command::Export와 export_record는 실행 기록 폴더, 내보내기의 종류(`ExportKind`: 판 2의 `ExportFormat`이나 줄 단위, FX-MEAS)와 출력 writer를 사용한다. 기록 내보내기와 제어 응답의 기계 철자는 언어 선택에 독립이다.
 

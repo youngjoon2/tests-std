@@ -274,6 +274,7 @@ fn observer_text(
             ObserverMode::WatchNever => "watch never",
             ObserverMode::Let => "let",
             ObserverMode::WaitUntil => "wait until",
+            ObserverMode::Ask => "ask",
         }
         .to_owned(),
         Known::Unrecognized(raw) => unknown_word(lang, raw),

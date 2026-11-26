@@ -21,7 +21,8 @@
 //! the member of version 3 that says what an input's path is (FX-CLI5); the judging lines an end
 //! cut and the line of a later end, with their hand records (FX-ENG5); the judging lines a lost port
 //! cut, with the hand records of version 3 of `sim_lost`, `a_sim_lost` and `stream_faults`
-//! (FX-PORT).
+//! (FX-PORT). And the person lines of version 4, with the hand record of a run without an
+//! operator (FX-ASK1).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -40,6 +41,7 @@ mod line_values;
 mod lines;
 mod masks;
 mod path_kinds;
+mod person_lines;
 mod pin;
 mod port_lines;
 mod reading;

@@ -1,12 +1,13 @@
 //! A record's export from the results screen to a file the person chose (FX-RES, judgment 97;
 //! FR-UXB-34, FR-GAP-10 (1); OD-7.1 widened). The bytes are those `hbs export` writes for the
-//! record's folder: `hbs_record::export` over the record's header and fold and the run's input
-//! copies, which the read of the record already verified. The file is written by the store
+//! record's folder: `hbs_record::export_report` over the record's header and fold, the judging
+//! and measurement lines gathered as it was read (the line report, FX-MEAS2), and the run's
+//! input copies, which the read of the record already verified. The file is written by the store
 //! (`hbs_run_store::write_export`) on the background executor.
 use super::*;
 use gpui::{AppContext, Task};
-pub use hbs_record::ExportFormat;
 use hbs_record::{ExportError, ExportSource};
+pub use hbs_record::{ExportFormat, ExportKind};
 pub use hbs_run_store::{ExportStep, ExportVersion};
 
 /// Why a record was not exported, with what the person needs to see.
@@ -29,6 +30,9 @@ pub enum ExportFailure {
     },
     /// The export function refused the record (`hbs_record.md`, "내보내기 판 1").
     Bytes(ExportError),
+    /// The line report of a record whose lines were not gathered: one built without a read
+    /// ([`RunResults::record_lines`] is `None`, FX-MEAS2). Nothing is made of what is not there.
+    LinesNotRead,
     /// The file could not be written at `step`; `detail` is the system's text and `leftover` a
     /// temporary file left beside it.
     Write {
@@ -76,6 +80,12 @@ impl ExportFailure {
                 "내보내기 실패 · {}",
                 export_reason_in(lang, error)
             ),
+            Self::LinesNotRead => lang
+                .label(
+                    "Export failed · the record's lines were not read",
+                    "내보내기 실패 · 기록의 줄을 읽지 않음",
+                )
+                .to_owned(),
             Self::Write {
                 path,
                 step,
@@ -149,28 +159,41 @@ fn export_reason_in(lang: hbs_schema::language::Language, error: &ExportError) -
 }
 
 impl RunResults {
-    /// The export of this record in `format`: the bytes `hbs export <its folder>` writes, made by
-    /// `hbs_record::export` from the header, the fold and the run's input copies the read kept
-    /// (their digests were verified when they were read). A copy the record does not have is
-    /// [`ExportFailure::Input`].
-    pub fn export(&self, format: ExportFormat) -> Result<String, ExportFailure> {
+    /// The export of this record as `kind` (a report of export version 2 in a format, or the line
+    /// report, FX-MEAS2): the bytes `hbs export <its folder> --format <kind>` writes, made by
+    /// `hbs_record::export_report` from the header, the fold, the lines the read gathered and the
+    /// run's input copies the read kept (their digests were verified when they were read). A copy
+    /// the record does not have is [`ExportFailure::Input`]; the line report of a record built
+    /// without a read is [`ExportFailure::LinesNotRead`].
+    pub fn export(&self, kind: impl Into<ExportKind>) -> Result<String, ExportFailure> {
+        let kind = kind.into();
+        let none = hbs_record::RecordLines::new();
+        let lines = match (kind, self.record_lines()) {
+            (_, Some(lines)) => lines,
+            (ExportKind::Lines, None) => return Err(ExportFailure::LinesNotRead),
+            // A report of version 2 reads no gathered line.
+            (ExportKind::Report(_), None) => &none,
+        };
         let mut missing = None;
-        let exported =
-            hbs_record::export(self.header(), self.result(), format, |digest| {
-                match self.input_text(digest) {
-                    Ok(Some(document)) => Ok(ExportSource {
+        let exported = hbs_record::export_report(
+            self.header(),
+            self.result(),
+            lines,
+            kind,
+            |digest| match self.input_text(digest) {
+                Ok(Some(document)) => Ok(ExportSource {
+                    digest: digest.clone(),
+                    document: (*document).clone(),
+                }),
+                other => {
+                    missing.get_or_insert((digest.clone(), other.err()));
+                    Err(ExportError::InputUnavailable {
                         digest: digest.clone(),
-                        document: (*document).clone(),
-                    }),
-                    other => {
-                        missing.get_or_insert((digest.clone(), other.err()));
-                        Err(ExportError::InputUnavailable {
-                            digest: digest.clone(),
-                            detail: String::new(),
-                        })
-                    }
+                        detail: String::new(),
+                    })
                 }
-            });
+            },
+        );
         exported.map_err(|error| match (error, missing) {
             (ExportError::InputUnavailable { .. }, Some((digest, cause))) => {
                 ExportFailure::Input { digest, cause }
@@ -181,7 +204,8 @@ impl RunResults {
 }
 
 impl Runs {
-    /// Writes the export of `results`, the record of the run folder `folder`, to `path` on the
+    /// Writes the export `format` of `results` (a report of export version 2 or the line report,
+    /// [`RunResults::export`]), the record of the run folder `folder`, to `path` on the
     /// background executor. Without `replace` a file at `path` is left as it is and the answer
     /// is [`ExportFailure::Exists`]; with the version that answer gave, exactly that file is
     /// replaced. A path inside `folder` is refused before anything is made.
@@ -189,11 +213,12 @@ impl Runs {
         &self,
         folder: Arc<Path>,
         results: Arc<RunResults>,
-        format: ExportFormat,
+        format: impl Into<ExportKind>,
         path: Arc<Path>,
         replace: Option<ExportVersion>,
         cx: &Context<Self>,
     ) -> Task<Result<(), ExportFailure>> {
+        let format = format.into();
         cx.background_spawn(async move {
             if path.starts_with(&folder) {
                 return Err(ExportFailure::InsideRecord { path, folder });

@@ -114,11 +114,11 @@ pub struct SelectedRemovals { pub chosen: Vec<SelectedRemoval>, pub excluded: Ve
 impl Runs {
     pub fn select_removals(&self, folders: &[Arc<Path>], cx: &Context<Self>) -> Task<SelectedRemovals>;
     pub fn confirm_removals(&mut self, chosen: Vec<SelectedRemoval>, cx: &mut Context<Self>) -> Result<(), RunError>;
-    pub fn export_record(&self, folder: Arc<Path>, results: Arc<RunResults>, format: ExportFormat,
+    pub fn export_record(&self, folder: Arc<Path>, results: Arc<RunResults>, format: impl Into<ExportKind>,   // FX-MEAS2: ExportKind
         path: Arc<Path>, replace: Option<ExportVersion>, cx: &Context<Self>) -> Task<Result<(), ExportFailure>>;
 }
 // RunsEvent::RemovalsFinished { results: Arc<[(Arc<Path>, Result<(), RunError>)]> }
-impl RunResults { pub fn export(&self, format: ExportFormat) -> Result<String, ExportFailure>; }
+impl RunResults { pub fn export(&self, kind: impl Into<ExportKind>) -> Result<String, ExportFailure>; }   // FX-MEAS2: ExportKind
 pub enum ExportFailure { Exists { path, version: ExportVersion }, InsideRecord { path, folder },
     Input { digest: Digest, cause: Option<ResultsError> }, Bytes(hbs_record::ExportError),
     Write { path, step: ExportStep, detail: String, leftover: Option<(PathBuf, String)> } }   // message_in(Language)
@@ -134,6 +134,21 @@ pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String;
 - **판정 요약(판정 97 1, FR-UXB-33).** `verdict_counts_in`은 들어간 테스트마다 판정과 이유(정지가 끊은 테스트는 `aborted_by_stop_in`), 정지로 돌지 않은 선택 테스트마다 `not_run_verdict_in`의 낱말을 센다. 차례는 ux 3절 판정 축이고 같은 판정의 이유들은 처음 나온 차례다. 테스트가 없으면 빈 목록이다(0을 짓지 않는다). `verdict_text_in`은 판정과 이유의 화면 낱말이다(`hbs run`의 결과 줄, 결과 보기의 행과 같은 글). 이 판이 낱말을 모르는 이유는 `이 버전이 모르는 값 <철자>`다.
 - **기록 걷기의 뒤로(판정 97 5, FR-UXB-35).** `step_back`은 기록 처음부터 Step In이 서는 자리들 가운데 지금 자리 바로 앞으로 간다(Step In은 경계가 아니고 다른 줄인 첫 자리나 끝에 선다). 그래서 Step In 뒤의 한 걸음 뒤로는 떠난 자리이고 그 자리의 값(프레임, 시각, 시계)은 기록에서 읽은 그대로다. 한 줄의 자리들 가운데서는 그 줄이 시작한 자리로 간다. `to_start`는 첫 자리다. 처음에서는 둘 다 `RecordedLimit::Start`다. 기록을 읽을 뿐 엔진이나 장비에 아무것도 보내지 않는다. `index()`는 지금 자리의 번호다.
 - **손 기록(`fixtures`).** `FIRST_STOP_RECORD`(판 2)는 FX-STOP의 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`로 내보내지는 기록이다: 첫 정지가 `fixtures/s7/stop/two.hbt`의 3행 테스트를 판정 줄 전에 끊었고 14행 테스트는 돌지 않았다. 입력 경로가 절대 경로라 내보내기는 다이제스트로 부른다. `FIRST_STOP_INPUT`과 `FIRST_STOP_INPUT_NAME`은 그 입력과 사본의 이름이다. `finished(folder, results)`는 스스로 끝난 실행의 스냅샷이다.
+- **줄 단위 내보내기(FX-MEAS2, 판정 99의 GEN-R-17 화면 몫).** 아래 하위 절.
+
+##### FX-MEAS2 · 결과 화면의 줄 단위 내보내기와 판 2의 팩 파일 근거
+
+```rust
+impl RunResults { pub fn record_lines(&self) -> Option<&hbs_record::RecordLines>; }
+pub use hbs_record::{ExportFormat, ExportKind};
+// ExportFailure에 갈래 하나: LinesNotRead
+```
+
+- **줄을 모은다.** 기록을 여는 읽기(`open_record`, 끝난 실행의 기록, `fixtures::read_record`)는 줄마다 접으며(`fold_run_to_torn`의 `observe`) 그 줄을 `hbs_record::RecordLines`에도 넘긴다. `hbs export`가 모으는 것과 같다. 모은 줄은 `Arc`로 결과에 남는다(`record_lines`). `RunResults::new`로 읽지 않고 지은 결과에는 없다(`None`).
+- **한 짓기(판단 1).** `RunResults::export(kind)`는 `hbs_record::export_report`를 그 기록의 머리, 접기, 모은 줄, 읽을 때 확인한 입력 사본으로 부른다. `ExportFormat`을 주면 지금처럼 판 2이고(`From<ExportFormat>`), `ExportKind::Lines`면 줄 단위 CSV(`hbs_record.md` 「줄 단위 내보내기 판 1」)다. 그래서 `hbs export <그 폴더> --format junit|csv|csv-lines`와 같은 바이트다. 이 크레이트에 따로 짓는 코드는 없다. 모은 줄이 없는 결과의 줄 단위 내보내기는 `ExportFailure::LinesNotRead`(`Export failed · the record's lines were not read` / `내보내기 실패 · 기록의 줄을 읽지 않음`)다: 머리 행만 있는 보고를 짓지 않는다. 판 2는 모은 줄을 읽지 않으므로 그 결과에도 지금처럼 짓는다. `export_record(…, format: impl Into<ExportKind>, …)`는 같은 바이트를 같은 규칙으로 쓴다.
+- **판 2의 팩 파일 근거(FX-MEAS 요청 6).** 결정한 줄이 머리의 입력에 없는 파일(팩의 그룹 파일)에 있는 실패한 테스트는 그 줄의 `expected`가 비고 내보내기가 이어 간다(`hbs_record.md` 「실패의 근거」). 전에는 화면에서도 `내보내기 실패 · 입력 <그 파일의 다이제스트> · 기록의 입력에 없음`이었다.
+- **손 기록(`fixtures`).** `RAILS_RECORD`, `RAILS_INPUT`, `RAILS_INPUT_NAME`은 FX-MEAS의 손 기록 `fixtures/s9/measurements/rails.run.jsonl`과 그 테스트 파일, 사본의 이름이고 `RAILS_LINES`는 그 손 기준 줄 단위 보고(`hbs_record::fixtures::LINES_RAILS`)다. 화면 시험이 쓴다.
+- 시험: `tests/results/fx_meas2.rs`(읽은 기록의 줄 단위 보고가 `hbs export`의 손 기준과 같다: 판 1 `suite`, 판 3 `rails`. 판 2는 그대로. `group_fail`의 판 2가 손 기준과 같다. 읽지 않은 결과의 거절과 두 언어. 고른 파일에 쓴 바이트).
 - 시험: `tests/results/fx_res.rs`.
 
 ## 6단계의 다음 실행 확인 (계약 36)

@@ -12,7 +12,9 @@ use hbs_assist::{
     step_attachment::{StepAttachment, StepRange},
     unopened::UnopenedFile,
 };
-use hbs_view_conversation::{AttachmentChoice, ConversationAction, ConversationPanel, StepLabel};
+use hbs_view_conversation::{
+    AttachmentChoice, CarriedCopy, ConversationAction, ConversationPanel, StepLabel,
+};
 use hbs_view_review::ReviewPanel;
 use hbs_workspace::{
     DocumentId, DocumentSnapshot, Documents, FileKind, PathUse, ProjectState, ReviewContext,
@@ -100,7 +102,12 @@ impl Target {
             _ => Ok(None),
         }
     }
-    fn choice(&self, revision: Option<SharedString>, stale: bool) -> AttachmentChoice {
+    fn choice(
+        &self,
+        revision: Option<SharedString>,
+        stale: bool,
+        carried: Option<CarriedCopy>,
+    ) -> AttachmentChoice {
         AttachmentChoice {
             id: self.id,
             name: self.name.clone(),
@@ -122,6 +129,7 @@ impl Target {
                 Source::Open(_) => None,
             },
             stale,
+            carried,
         }
     }
     /// The same attachment as `other`: one document (or unopened file), one device, one picked
@@ -158,6 +166,9 @@ struct Base {
     path: Arc<Path>,
     text: Arc<hbs_text::TextDocument>,
     revision: hbs_text::Revision,
+    /// The base as the chip and the conversation name it: the document's revision, or the
+    /// digest of an unopened file's bytes.
+    label: SharedString,
 }
 impl Base {
     fn open(d: &DocumentSnapshot) -> Self {
@@ -166,7 +177,18 @@ impl Base {
             path: d.path.clone(),
             text: d.text.clone(),
             revision: d.revision,
+            label: d.revision.to_string().into(),
         }
+    }
+    /// The same base as `other` (FX-AI2): the same revision of the same open document, or the
+    /// same bytes of a file no tab has open (a revision of a buffer read from disk means
+    /// nothing outside that buffer).
+    fn same(&self, other: &Base) -> bool {
+        self.doc == other.doc
+            && match self.doc {
+                Some(_) => self.revision == other.revision,
+                None => self.text.as_bytes() == other.text.as_bytes(),
+            }
     }
 }
 #[derive(Clone)]
@@ -176,6 +198,26 @@ struct Attached {
     projection: Option<RedactedAttachment>,
     /// The step range's copy, which the collected copy is put back through (FR-GAP-18).
     step: Option<StepAttachment>,
+    /// The bytes the agent's copy was given when the request was sent, as the copy holds them:
+    /// the redacted copy, the step under its first line, or the document (FX-AI2).
+    sent: Arc<hbs_text::TextDocument>,
+    /// The turn whose copy this one carried on with, when that copy held changes the review
+    /// still proposed; `None` for a copy made from the document (FX-AI2).
+    carried: Option<u64>,
+}
+/// How a request makes the copy of one attachment (FX-AI2).
+enum Plan {
+    /// From the document: the first request with it, or an earlier copy that holds nothing the
+    /// review still proposes.
+    Fresh,
+    /// On the copy the earlier turn `turn` left, with what the review still proposes of it.
+    Carry {
+        remaining: hbs_assist::Remaining,
+        turn: u64,
+    },
+    /// From the document again, discarding the earlier copy: the document changed under it
+    /// and the person sent the request a second time.
+    Remake,
 }
 #[derive(Default)]
 pub(super) struct Runtime {
@@ -193,8 +235,15 @@ pub(super) struct Runtime {
     editing: bool,
     rebasing: Vec<(DocumentId, hbs_text::Revision)>,
     /// The review and the request text the person was told a new request discards; sending
-    /// that text again over that review sends it (FR-UXB-6).
+    /// that text again over that review sends it (FR-UXB-6, FX-AI2).
     discard_warned: Option<(Arc<hbs_assist::ReviewSnapshot>, SharedString)>,
+    /// The turn whose review is shown, counted from 1 in its conversation: the copies that hold
+    /// what it still proposes are that turn's (FX-AI2). 0 before the first review.
+    reviewed_turn: u64,
+    /// The review the request in flight began over, and the attachments whose copies it
+    /// carried: what of that review stands again if the request fails before its own review
+    /// (FX-AI2).
+    before_turn: Option<(Arc<hbs_assist::ReviewSnapshot>, Vec<AttachmentId>)>,
 }
 impl Runtime {
     fn choices_for(&mut self, agent: hbs_assist::Agent) -> &mut hbs_workspace::AgentChoices {
@@ -286,6 +335,16 @@ impl Assembly {
                     }
                 }),
             ];
+        // Whether a chip carries an earlier turn's copy follows the review: a turn's review, an
+        // accepted or a rejected fragment (FX-AI2).
+        subs.push(cx.subscribe(
+            &self.models.assist,
+            |s, _, event: &hbs_assist::AssistEvent, cx| {
+                if matches!(event, hbs_assist::AssistEvent::ReviewChanged) {
+                    s.refresh_chips(cx);
+                }
+            },
+        ));
         self.update_agent_paths(cx);
         subs.push(cx.subscribe(
             &self.models.settings,
@@ -589,9 +648,13 @@ impl Assembly {
                 }
             }
         }
+        // A new conversation makes its copies from the documents (FX-AI2).
         self.assist.targets.clear();
         self.assist.selected.clear();
         self.assist.context = None;
+        self.assist.discard_warned = None;
+        self.assist.reviewed_turn = 0;
+        self.assist.before_turn = None;
         self.refresh_chips(cx);
         let t = t.clone();
         let work = cx.background_spawn(async move {
@@ -1025,7 +1088,20 @@ impl Assembly {
                 read.is_some() && open_at(docs, path).is_some(),
             ),
         };
-        t.choice(revision, stale)
+        // The earlier turn's copy the next request carries on with, and whether the document
+        // changed under it (FX-AI2).
+        let carried = captured
+            .then(|| self.assist.selected.iter().find(|a| a.target.id == t.id))
+            .flatten()
+            .and_then(|a| {
+                let remaining = self.models.assist.read(cx).review().remaining(t.id)?;
+                let now = sent_base(t, docs).ok();
+                Some(CarriedCopy {
+                    turn: self.assist.reviewed_turn,
+                    stale: remaining.stale || now.is_none_or(|b| !a.base.same(&b)),
+                })
+            });
+        t.choice(revision, stale, carried)
     }
     fn refresh_chips(&self, cx: &mut App) {
         if let Some(panel) = self.conversation_panel() {
@@ -1069,6 +1145,7 @@ impl Assembly {
             {
                 a.base.doc = Some(id);
                 a.base.revision = snapshot.revision;
+                a.base.label = snapshot.revision.to_string().into();
                 a.target.source = Source::Open(id);
                 bound.push(a.target.id);
             }
@@ -1093,42 +1170,27 @@ impl Assembly {
         self.refresh_review_revisions(cx);
         self.refresh_chips(cx);
     }
+    /// Sends a request with the chosen attachments (FX-AI2). Where the earlier turn of the
+    /// conversation left changes in a copy that the review still proposes, the agent works on
+    /// that copy: the review's base with those changes, so a rejected change is not in it and an
+    /// accepted one is in the document. Other copies are made from the documents. Proposals the
+    /// request would drop are told first and nothing is sent: those of a copy whose document
+    /// changed since its base (the copy is `낡음`), and those of a file no longer attached. The
+    /// same request sent again over the same review drops them and makes those copies from the
+    /// documents (FR-UXB-6).
     fn submit_chat(
         &mut self,
         text: SharedString,
         cx: &mut Context<Self>,
     ) -> Result<(), HostMessage> {
-        // A new request starts the agent's copies from the documents again and replaces the
-        // review: proposals not yet accepted would go without a word. The first send says so
-        // and sends nothing; the same request sent again over the same review goes (FR-UXB-6).
-        let review = self.models.assist.read(cx).review();
-        let unreviewed = review.rows.iter().filter(|r| r.unit.is_some()).count();
-        if unreviewed > 0
-            && !self
-                .assist
-                .discard_warned
-                .as_ref()
-                .is_some_and(|(basis, said)| Arc::ptr_eq(basis, &review) && *said == text)
-        {
-            self.assist.discard_warned = Some((review, text));
-            self.models.assist.update(cx, |m, cx| {
-                m.host_note(
-                    Caption::new("Unreviewed proposals remain", "검토하지 않은 제안이 남음"),
-                    HostMessage::render(|lang| {
-                        hbs_schema::human_format!(
-                            lang,
-                            "{unreviewed} proposed parts are not accepted yet. A new request discards them and starts from the documents. Review them first, or send the same request again to discard them.",
-                            "아직 수락하지 않은 제안 조각 {unreviewed}개가 있습니다. 새 요청은 이 제안을 버리고 문서에서 다시 시작합니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요."
-                        )
-                    }),
-                    cx,
-                )
-            });
-            return Ok(());
+        // An accepted change is going into its document: the copies' bases are moving.
+        if self.assist.editing {
+            return Err(HostMessage::new(Caption::new(
+                "The review is being applied",
+                "검토를 반영하는 중",
+            )));
         }
-        self.assist.discard_warned = None;
-        let context = self.review_context(cx)?;
-        let model = self.models.assist.clone();
+        let review = self.models.assist.read(cx).review();
         let docs = self.models.documents.read(cx);
         let chosen = self
             .assist
@@ -1137,62 +1199,84 @@ impl Assembly {
             .filter(|t| t.chosen)
             .map(|t| sent_base(t, docs).map(|base| (t.clone(), base)))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut plans = Vec::with_capacity(chosen.len());
+        let mut carried = Vec::new();
+        let mut stale = Vec::new();
+        for (t, base) in chosen {
+            let earlier = self.assist.selected.iter().find(|a| a.target.id == t.id);
+            let plan = match (earlier, review.remaining(t.id)) {
+                (Some(a), Some(remaining)) if !remaining.stale && a.base.same(&base) => {
+                    carried.push(t.id);
+                    Plan::Carry {
+                        remaining,
+                        turn: self.assist.reviewed_turn,
+                    }
+                }
+                (Some(a), Some(remaining)) => {
+                    stale.push(StaleCopy {
+                        name: t.name.clone(),
+                        was: a.base.label.clone(),
+                        now: base.label.clone(),
+                        parts: remaining.units.len(),
+                    });
+                    Plan::Remake
+                }
+                _ => Plan::Fresh,
+            };
+            plans.push((t, base, plan));
+        }
+        let dropped = review
+            .rows
+            .iter()
+            .filter(|r| {
+                r.unit.is_some()
+                    && !review
+                        .files
+                        .get(r.file)
+                        .is_some_and(|f| carried.contains(&f.id))
+            })
+            .count();
+        let remade: usize = stale.iter().map(|s| s.parts).sum();
+        let detached = dropped.saturating_sub(remade);
+        let warned = self
+            .assist
+            .discard_warned
+            .as_ref()
+            .is_some_and(|(basis, said)| Arc::ptr_eq(basis, &review) && *said == text);
+        if (!stale.is_empty() || detached > 0) && !warned {
+            self.assist.discard_warned = Some((review, text));
+            self.models.assist.update(cx, |m, cx| {
+                if !stale.is_empty() {
+                    m.host_note(
+                        Caption::new("Copy · Stale", "사본 · 낡음"),
+                        stale_message(&stale, remade),
+                        cx,
+                    );
+                }
+                if detached > 0 {
+                    m.host_note(
+                        Caption::new("Unreviewed proposals remain", "검토하지 않은 제안이 남음"),
+                        HostMessage::render(|lang| {
+                            hbs_schema::human_format!(
+                                lang,
+                                "{detached} proposed parts are not accepted yet. Their files are not attached to this request, so a new request discards them. Review them first, or send the same request again to discard them.",
+                                "아직 수락하지 않은 제안 조각 {detached}개가 있습니다. 그 파일이 이번 요청에 붙지 않아 새 요청이 이 제안을 버립니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요."
+                            )
+                        }),
+                        cx,
+                    );
+                }
+            });
+            return Ok(());
+        }
+        self.assist.discard_warned = None;
+        let context = self.review_context(cx)?;
+        let model = self.models.assist.clone();
         let Some(turn) = model.update(cx, |m, cx| m.begin_prompt(text.clone(), cx)) else {
             return Ok(());
         };
-        let work = cx.background_spawn(async move {
-            let mut files = Vec::new();
-            let mut selected = Vec::new();
-            let mut names = CopyNames::default();
-            for (t, base) in chosen {
-                let projection = t
-                    .project(&base.text)
-                    .map_err(|e| hbs_assist::refusal_message(&e).with_source(&t.name))?;
-                let name = base
-                    .path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .ok_or_else(|| {
-                        HostMessage::detail(
-                            Caption::new("Invalid attachment name", "잘못된 첨부 이름"),
-                            &base.path.display().to_string(),
-                        )
-                    })?;
-                // A step range's copy is its step under one first line (FR-GAP-18).
-                let step = t
-                    .step
-                    .as_ref()
-                    .map(|p| StepAttachment::new(base.text.clone(), p.range.clone(), name))
-                    .transpose()
-                    .map_err(|e| hbs_assist::refusal_message(&e).with_source(&t.name))?;
-                let document = match (&projection, &step) {
-                    (Some(p), _) => p.copy().clone(),
-                    (None, Some(step)) => step.copy.clone(),
-                    (None, None) => base.text.clone(),
-                };
-                let name = match &step {
-                    _ if t.device.is_some() => format!("device-{}.bench.toml", t.id.0),
-                    Some(step) => names.unique(
-                        &hbs_assist::step_attachment::copy_name(name, &step.range),
-                        &base.path,
-                    ),
-                    None => names.unique(name, &base.path),
-                };
-                files.push(CopyAttachment {
-                    id: t.id,
-                    name,
-                    revision: base.revision,
-                    document,
-                });
-                selected.push(Attached {
-                    target: t,
-                    base,
-                    projection,
-                    step,
-                });
-            }
-            Ok::<_, HostMessage>((selected, files))
-        });
+        self.assist.before_turn = Some((review.clone(), carried));
+        let work = cx.background_spawn(async move { prepare_copies(plans, &review) });
         cx.spawn(async move |this, cx| {
             let prepared = work.await;
             let _ = this.update(cx, |s, cx| {
@@ -1204,9 +1288,10 @@ impl Assembly {
                     m.update(cx, |m, cx| {
                         m.finish_turn(&turn, &hbs_assist::acp::StopReason::Cancelled, cx)
                     });
+                    s.restore_review(cx);
                     return;
                 }
-                let result = prepared.and_then(|(selected, files)| {
+                let result = prepared.and_then(|(selected, files, told)| {
                     s.send_chat(PeerCommand::Submit {
                         turn: turn.clone(),
                         text: text.to_string(),
@@ -1215,10 +1300,25 @@ impl Assembly {
                     s.assist.selected = selected;
                     s.refresh_chips(cx);
                     s.assist.context = Some(context);
-                    Ok(())
+                    Ok(told)
                 });
                 match result {
-                    Ok(()) => {
+                    Ok(told) => {
+                        // Which copies the agent works on, below the request (FX-AI2).
+                        if !told.is_empty() {
+                            m.update(cx, |m, cx| {
+                                m.host_note(
+                                    Caption::new("Copies sent", "보낸 사본"),
+                                    HostMessage::render(|lang| {
+                                        told.iter()
+                                            .map(|line| line.text(lang))
+                                            .collect::<Vec<_>>()
+                                            .join("\n")
+                                    }),
+                                    cx,
+                                )
+                            });
+                        }
                         if let Some(p) = s.conversation_panel() {
                             s.in_main_window(cx, |_, w, cx| {
                                 p.update(cx, |p, cx| p.sent(&text, w, cx))
@@ -1227,12 +1327,33 @@ impl Assembly {
                     }
                     Err(e) => {
                         m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx));
+                        s.restore_review(cx);
                     }
                 }
             });
         })
         .detach();
         Ok(())
+    }
+    /// A request ended without its review (it failed or was cancelled before it went): what
+    /// the review it began over proposed for the copies it carried stands again, as those copies
+    /// still hold it (FX-AI2). Nothing the agent did in that turn is reviewed.
+    fn restore_review(&mut self, cx: &mut Context<Self>) {
+        let Some((before, kept)) = self.assist.before_turn.take() else {
+            return;
+        };
+        let current = self.models.assist.read(cx).review();
+        if !current.files.is_empty() || kept.is_empty() {
+            return;
+        }
+        let restored = before.keeping(&kept);
+        if restored.rows.is_empty() {
+            return;
+        }
+        self.models
+            .assist
+            .update(cx, |m, cx| m.publish_review(&current, restored, cx));
+        self.refresh_review_revisions(cx);
     }
     fn restore_chat_option(&mut self, choice: Option<(String, String)>, cx: &mut Context<Self>) {
         if let Some((id, value)) = choice
@@ -1283,7 +1404,11 @@ impl Assembly {
                 }
             }),
             PeerEvent::TurnFailed(turn, e) => {
-                m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx))
+                let current = m.read(cx).has_turn(&turn);
+                m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx));
+                if current {
+                    self.restore_review(cx);
+                }
             }
             PeerEvent::Notice(e) => {
                 self.assist.pending_option = None;
@@ -1399,6 +1524,7 @@ fn sent_base(t: &Target, docs: &Documents) -> Result<Base, HostMessage> {
                 path: path.clone(),
                 text: file.text.clone(),
                 revision: file.revision,
+                label: short_digest(&file.digest),
             })
         }
         Source::Disk { read: None, .. } => Err(HostMessage::new(Caption::new(
@@ -1407,6 +1533,142 @@ fn sent_base(t: &Target, docs: &Documents) -> Result<Base, HostMessage> {
         ))
         .with_source(&t.name)),
     }
+}
+
+/// A copy the document changed under since its base (FX-AI2): the attachment's name, its base
+/// and the document's revision now, and the proposed parts of it the next request drops.
+struct StaleCopy {
+    name: SharedString,
+    was: SharedString,
+    now: SharedString,
+    parts: usize,
+}
+/// What the conversation says before a request that would make stale copies again from the
+/// documents (FX-AI2): the copies, then what the request does with them.
+fn stale_message(stale: &[StaleCopy], parts: usize) -> HostMessage {
+    HostMessage::render(|lang| {
+        let names = stale
+            .iter()
+            .map(|s| {
+                let (name, was, now) = (&s.name, &s.was, &s.now);
+                hbs_schema::human_format!(
+                    lang,
+                    "{name} (base revision {was}, now {now})",
+                    "{name}(기준 판 {was}, 지금 판 {now})"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        hbs_schema::human_format!(
+            lang,
+            "{names} · The document changed between turns. A new request makes the copy again from the document and discards {parts} proposed parts not yet reviewed. To send it so, send the same request again.",
+            "{names} · 턴 사이에 문서가 바뀌었습니다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 {parts}개를 버립니다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요."
+        )
+    })
+}
+/// One line of `보낸 사본` (FX-AI2): the attachment, the turn whose copy it carries on with
+/// (`None`: made again from the document) and the base.
+fn told_line(name: &str, turn: Option<u64>, base: &str) -> HostMessage {
+    HostMessage::render(|lang| match turn {
+        Some(turn) => hbs_schema::human_format!(
+            lang,
+            "{name} · Copy of turn {turn} · Base revision {base}",
+            "{name} · {turn}턴의 사본 · 기준 판 {base}"
+        ),
+        None => hbs_schema::human_format!(
+            lang,
+            "{name} · Copy made again from the document · Base revision {base}",
+            "{name} · 지금 문서에서 다시 만든 사본 · 기준 판 {base}"
+        ),
+    })
+}
+type Prepared = (Vec<Attached>, Vec<CopyAttachment>, Vec<HostMessage>);
+/// The copies of one request, off the foreground: for each attachment what the agent's copy
+/// holds and what the assembly keeps of it, and the lines that say which copies carry on with
+/// an earlier turn's or were made again from the document (FX-AI2). A carried copy is the
+/// review's base with what the review still proposes (`ReviewSnapshot::copy_of`); a step
+/// range's is cut from it under the step's first line (`StepAttachment::continued`).
+fn prepare_copies(
+    plans: Vec<(Target, Base, Plan)>,
+    review: &hbs_assist::ReviewSnapshot,
+) -> Result<Prepared, HostMessage> {
+    let mut files = Vec::new();
+    let mut selected = Vec::new();
+    let mut told = Vec::new();
+    let mut names = CopyNames::default();
+    for (t, base, plan) in plans {
+        let refused = |e: &hbs_assist::proposal::ReviewRefusal| {
+            hbs_assist::refusal_message(e).with_source(&t.name)
+        };
+        let projection = t.project(&base.text).map_err(|e| refused(&e))?;
+        let name = base
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| {
+                HostMessage::detail(
+                    Caption::new("Invalid attachment name", "잘못된 첨부 이름"),
+                    &base.path.display().to_string(),
+                )
+            })?;
+        // A step range's copy is its step under one first line (FR-GAP-18).
+        let step = t
+            .step
+            .as_ref()
+            .map(|p| StepAttachment::new(base.text.clone(), p.range.clone(), name))
+            .transpose()
+            .map_err(|e| refused(&e))?;
+        let fresh = match (&projection, &step) {
+            (Some(p), _) => p.copy().clone(),
+            (None, Some(step)) => step.copy.clone(),
+            (None, None) => base.text.clone(),
+        };
+        let (document, step, carried) = match &plan {
+            Plan::Carry { remaining, turn } => {
+                let held = review.copy_of(remaining).map_err(|e| refused(&e))?;
+                let (document, step) = match step {
+                    Some(step) => {
+                        let step = step.continued(&held).map_err(|e| refused(&e))?;
+                        (step.copy.clone(), Some(step))
+                    }
+                    None => (held, None),
+                };
+                let carried = (document.as_bytes() != fresh.as_bytes()).then_some(*turn);
+                (document, step, carried)
+            }
+            Plan::Fresh | Plan::Remake => (fresh, step, None),
+        };
+        let copy = match &step {
+            _ if t.device.is_some() => format!("device-{}.bench.toml", t.id.0),
+            Some(step) => names.unique(
+                &hbs_assist::step_attachment::copy_name(name, &step.range),
+                &base.path,
+            ),
+            None => names.unique(name, &base.path),
+        };
+        match (&plan, carried) {
+            (Plan::Carry { .. }, Some(turn)) => {
+                told.push(told_line(&t.name, Some(turn), &base.label))
+            }
+            (Plan::Remake, _) => told.push(told_line(&t.name, None, &base.label)),
+            _ => {}
+        }
+        files.push(CopyAttachment {
+            id: t.id,
+            name: copy,
+            revision: base.revision,
+            document: document.clone(),
+        });
+        selected.push(Attached {
+            target: t,
+            base,
+            projection,
+            step,
+            sent: document,
+            carried,
+        });
+    }
+    Ok((selected, files, told))
 }
 
 /// The names of one turn's copies. The copy folder is flat and its names are compared without

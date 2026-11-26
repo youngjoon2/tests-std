@@ -135,6 +135,7 @@ fn evidence_of(verdict: &hbs_record::VerdictEvent) -> Option<Box<hbs_record::Lin
         Box::new(hbs_record::LineEvidence {
             value: verdict.value.clone(),
             origin: verdict.origin,
+            answer: None,
         })
     })
 }

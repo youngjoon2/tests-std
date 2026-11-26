@@ -643,6 +643,9 @@ impl Engine {
     pub fn waiting_until(&self) -> Option<hbs_schema::Nanos> {
         match self.run.pending {
             crate::run::Pending::Wait { at, .. } => Some(at),
+            // A person line's wait ends at its `until` on a run whose clock is real (FX-ASK1);
+            // on a simulated run virtual time does not run while a person answers.
+            crate::run::Pending::Person { until } if !self.context.simulated() => Some(until),
             _ => None,
         }
     }

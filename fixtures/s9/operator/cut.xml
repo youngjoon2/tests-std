@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="hbs [simulated]" tests="3" failures="0" errors="3" skipped="0">
+  <properties>
+    <property name="export_version" value="2"/>
+    <property name="run" value="00000001"/>
+    <property name="clock" value="virtual"/>
+    <property name="dut" value="board_a"/>
+    <property name="dut_digest" value="sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"/>
+    <property name="dut_model" value="sha256:1446f334f5d7cd2dcb114e1ac3f5becc9f222967b345d1b337f2b92b2b0cf7a8"/>
+  </properties>
+  <testcase classname="hbs.id" name="told" file="tests/cut.hbt" title="Told without an operator" line="3" checks="0">
+    <error type="inconclusive" message="no_operator" evidence_line="5" expected="operator &quot;Press the reset button&quot;" observed="none" origin="operator_answer"/>
+  </testcase>
+  <testcase classname="hbs.id" name="asked" file="tests/cut.hbt" title="Asked before the body" line="8" checks="0">
+    <error type="inconclusive" message="no_operator" evidence_line="11" expected="ask &quot;Is the board seated?&quot;" observed="none" origin="operator_answer"/>
+  </testcase>
+  <testcase classname="hbs.id" name="prepared" file="tests/cut.hbt" title="Told before the body" line="15" checks="0">
+    <error type="inconclusive" message="no_operator" evidence_line="18" expected="operator &quot;Plug the cable&quot;" observed="none" origin="operator_answer"/>
+  </testcase>
+</testsuite>

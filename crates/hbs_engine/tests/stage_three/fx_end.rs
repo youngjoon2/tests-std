@@ -434,13 +434,21 @@ fn a_make_safe_in_the_cleanup_fails_the_cleanup_and_keeps_the_verdict() {
 /// A window of `main.on` whose `expect` waits for a CAN frame.
 const FRAME: &str = "uses supply main\nuses can bus\n\ntest Frame\n  main.set voltage=12V limit=2A\n  main.on\n    within 1 s\n      expect bus.frame id=0x123\n";
 
-/// A rehearsal of [`FRAME`] in a session of the std supply `main` (`arming::description`) and a
+/// A rehearsal of [`FRAME`] ([`bus_drive`]); `put` gives the stream messages at each effect.
+fn bus_run(put: impl FnMut(&Effect, Nanos) -> Vec<Input> + 'static) -> Driven {
+    let (mut drive, started) = bus_drive(FRAME);
+    let mut put = put;
+    drive.before = Box::new(move |effect, now, _| put(effect, now));
+    drive.run(started)
+}
+
+/// A rehearsal of `text` in a session of the std supply `main` (`arming::description`) and a
 /// CAN device with the role `bus` on the same connection, whose common counter is not verified
 /// (a bench's: the times the adapter reports are no evidence, `hbs_engine.md` 16.4's named
 /// exception), armed; the precondition read before `main.on` takes 5 ms, so that the action is
-/// sent after its barrier. `put` gives the stream messages at each effect.
-fn bus_run(put: impl FnMut(&Effect, Nanos) -> Vec<Input> + 'static) -> Driven {
-    let mut engine = engine_for(FRAME);
+/// sent after its barrier. The drive and its first input.
+pub(super) fn bus_drive(text: &str) -> (Drive, Input) {
+    let mut engine = engine_for(text);
     let mut session = description();
     session.connections[0].common_counter = false;
     let mut bus = session.devices[0].clone();
@@ -492,17 +500,17 @@ fn bus_run(put: impl FnMut(&Effect, Nanos) -> Vec<Input> + 'static) -> Driven {
             }
         },
     );
-    let mut drive = Drive::with(engine, port);
-    let mut put = put;
-    drive.before = Box::new(move |effect, now, _| put(effect, now));
-    drive.run(Input::Started {
-        now: Nanos(0),
-        opened,
-    })
+    (
+        Drive::with(engine, port),
+        Input::Started {
+            now: Nanos(0),
+            opened,
+        },
+    )
 }
 
 /// A frame `id=0x123` as the bench hands it over at `at`: no earlier bound, the adapter's clock.
-fn frame(seq: u64, at: Nanos) -> Input {
+pub(super) fn frame(seq: u64, at: Nanos) -> Input {
     Input::Stream {
         stream: StreamRef(1),
         at,

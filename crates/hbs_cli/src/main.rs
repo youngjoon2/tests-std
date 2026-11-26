@@ -27,7 +27,8 @@ const USAGE: &str = "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)...
 /// The English usage line of `run`.
 const USAGE_EN: &str = "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]";
 
-const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더> --format junit|csv";
+/// The usage line of `export` (FX-MEAS2: with the line report `csv-lines` of FX-MEAS).
+const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines";
 
 /// The help of `hbs help` and `hbs --help` (FR-VER-11): the language option and every
 /// command's usage line, each line of its usage error.
@@ -132,7 +133,7 @@ fn usage(error: &UsageError) -> String {
 fn usage_line(args: &[OsString]) -> &'static str {
     match args.first().and_then(|command| command.to_str()) {
         Some("export") => hbs_cli::presentation::label(
-            "Usage: hbs export <run-folder> --format junit|csv",
+            "Usage: hbs export <run-folder> --format junit|csv|csv-lines",
             EXPORT_USAGE,
         ),
         Some("fmt") => {

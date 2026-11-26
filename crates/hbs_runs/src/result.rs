@@ -215,6 +215,8 @@ pub struct RunResults {
     pub(crate) project: Option<Arc<Path>>,
     /// See [`RunResults::lets`].
     pub(crate) lets: Arc<[RecordedLet]>,
+    /// See [`RunResults::record_lines`].
+    pub(crate) lines: Option<Arc<hbs_record::RecordLines>>,
 }
 impl RunResults {
     pub fn new(
@@ -246,7 +248,14 @@ impl RunResults {
             torn: None,
             project: None,
             lets: Arc::from([]),
+            lines: None,
         }
+    }
+    /// The record's judging and measurement lines with the test or file scope each stands in,
+    /// gathered as the record was read (FX-MEAS2): what its line report reads
+    /// (`hbs_record::export_lines`). `None` for a record built here without a read.
+    pub fn record_lines(&self) -> Option<&hbs_record::RecordLines> {
+        self.lines.as_deref()
     }
     /// The record's `let` lines in record order (FX-UI2e): what each `let` took its value from.
     /// A record built here without a read has none.

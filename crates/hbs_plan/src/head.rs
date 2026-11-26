@@ -66,7 +66,10 @@ fn dut_values<'n>(node: &'n Node, found: &mut Vec<(&'n [Name], ByteRange)>) {
         NodeKind::ArgumentLine(arguments) => {
             arguments.iter().for_each(|argument| value(&argument.value));
         }
-        NodeKind::Wait(written) | NodeKind::Repeat(written) => value(written),
+        NodeKind::Wait(written)
+        | NodeKind::Repeat(written)
+        | NodeKind::Ask(written)
+        | NodeKind::Operator(written) => value(written),
         NodeKind::WaitUntil { condition, timeout } => {
             condition_values(condition, found);
             dut_value(timeout, found);
@@ -470,6 +473,7 @@ impl<'a> Binder<'a> {
             roles: Roles::File,
             check: check.to_vec(),
             in_step: false,
+            watched: false,
             loops: 0,
             calls: Vec::new(),
             floor: 0,
@@ -538,6 +542,7 @@ impl<'a> Binder<'a> {
             roles: Roles::File,
             check,
             in_step: false,
+            watched: false,
             loops: 0,
             calls: Vec::new(),
             floor: 0,
@@ -583,6 +588,16 @@ impl<'a> Binder<'a> {
             }
             self.watch_polls = polled(watches.iter().map(|watch| &watch.observation.source));
             self.line_polls = Vec::new();
+            // A watch is armed from after the setup to before the teardown (design 6.6): the
+            // body's lines, and the groups they call, run while it is (package FX-ASK1).
+            let watched = node
+                .children
+                .iter()
+                .any(|child| matches!(child.kind, NodeKind::Watch { .. }));
+            let body_ctx = Ctx {
+                watched,
+                ..ctx.clone()
+            };
             for child in &node.children {
                 match &child.kind {
                     NodeKind::Watch { .. } => {}
@@ -600,7 +615,7 @@ impl<'a> Binder<'a> {
                     | NodeKind::Duts(_)
                     | NodeKind::Needs(_)
                     | NodeKind::OnFail(_) => {}
-                    _ => lines.extend(self.line(&ctx, child)),
+                    _ => lines.extend(self.line(&body_ctx, child)),
                 }
             }
             // A `watch` is open beside whichever line runs: its own role's watches and the most

@@ -415,3 +415,74 @@ fn the_change_summary_counts_files_and_compared_lines_and_keeps_the_uncompared_a
     );
     assert_eq!(ReviewSnapshot::default().summary(), None);
 }
+
+/// Package FX-AI2: what a review still proposes for an attachment is the copy the next request
+/// works on. A rejected fragment is not in it, every change rejected leaves nothing to carry,
+/// a refused file carries nothing, and a row gone `낡음` says so. The review a failed request
+/// leaves keeps only the rows of the copies it carried. Catches a carried copy that keeps a
+/// rejected change, one made of the agent's whole copy, a refused file's bytes carried, a stale
+/// row taken as current, and rows of a dropped attachment restored.
+#[gpui::test]
+fn what_a_review_still_proposes_is_the_next_copy_without_the_rejected_changes(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::{Assist, ReviewFile, ReviewSnapshot};
+    use gpui::AppContext;
+    let (_, p) = input(
+        b"test T\n  step A\n    wait 1 ms\n  step B\n    wait 2 ms\n",
+        b"test T\n  step A\n    wait 5 ms\n  step B\n    wait 2 ms\n    wait 3 ms\n",
+    );
+    let id = p.id;
+    let doc = ReviewedDocument::prepare(p, ReviewKind::Script, checked).unwrap();
+    let review = ReviewSnapshot::prepare(vec![
+        ReviewFile {
+            id,
+            name: "a.hbt".into(),
+            comparison: Ok(doc),
+        },
+        ReviewFile {
+            id: AttachmentId(13),
+            name: "b.hbt".into(),
+            comparison: Err(ReviewRefusal::RedactedProfile),
+        },
+    ]);
+    let whole = review.remaining(id).unwrap();
+    assert_eq!(
+        (whole.file, &whole.units[..], whole.stale),
+        (0, &[0, 1][..], false)
+    );
+    assert_eq!(
+        review.copy_of(&whole).unwrap().as_bytes(),
+        b"test T\n  step A\n    wait 5 ms\n  step B\n    wait 2 ms\n    wait 3 ms\n"
+    );
+    assert_eq!(review.remaining(AttachmentId(13)), None);
+    assert_eq!(review.remaining(AttachmentId(99)), None);
+    let kept = review.keeping(&[id]);
+    assert_eq!(kept.rows.len(), 2);
+    assert!(kept.rows.iter().all(|r| r.file == 0) && kept.bulk_available);
+    assert_eq!(review.keeping(&[]).rows.len(), 0);
+    assert!(!review.keeping(&[]).bulk_available);
+
+    let assist = cx.new(Assist::new);
+    assist.update(cx, |m, cx| {
+        let shown = m.review();
+        assert!(m.publish_review(&shown, review.clone(), cx));
+        // Step A's fragment rejected: only step B's change is carried.
+        let shown = m.review();
+        assert!(m.reject_review(&shown, Some(0), cx));
+        let rest = m.review().remaining(id).unwrap();
+        assert_eq!(rest.units, [1]);
+        assert_eq!(
+            m.review().copy_of(&rest).unwrap().as_bytes(),
+            b"test T\n  step A\n    wait 1 ms\n  step B\n    wait 2 ms\n    wait 3 ms\n"
+        );
+        // A row gone stale is told.
+        let mut stale = (*m.review()).clone();
+        assert!(stale.invalidate_revisions(|_| None));
+        assert!(stale.remaining(id).unwrap().stale);
+        // Every change rejected: nothing is carried.
+        let shown = m.review();
+        assert!(m.reject_review(&shown, Some(0), cx));
+        assert_eq!(m.review().remaining(id), None);
+    });
+}

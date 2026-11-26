@@ -1,0 +1,7 @@
+uses supply main
+
+test Told inside a window
+  main.on
+    within 1 s
+      operator "Press the button"
+  operator "Press the button"

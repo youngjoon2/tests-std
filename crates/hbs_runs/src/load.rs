@@ -224,10 +224,14 @@ fn read_record(
     let mut manual = Vec::new();
     let mut lets = Vec::new();
     let mut recorder = crate::debug::Recorder::default();
+    // The judging and measurement lines the line report reads (FX-MEAS2), as `hbs export`
+    // gathers them.
+    let mut lines = hbs_record::RecordLines::new();
     // A last line cut without its LF ends the fold instead of failing it (judgment D-11): the
     // whole lines before it are the result, which has no tail and so is incomplete.
     let folded = hbs_run_store::fold_run_to_torn(folder, |event| {
         recorder.observe(event);
+        lines.push(event);
         match &event.body {
             EventBody::ControlLost(loss) => {
                 control_loss.get_or_insert(loss.reason);
@@ -350,6 +354,7 @@ fn read_record(
     results.manual_intervention |= manual_intervention;
     results.manual = manual.into();
     results.lets = lets.into();
+    results.lines = Some(Arc::new(lines));
     results.walk = Some(walk);
     results.torn = torn;
     results.project = record_project(folder);

@@ -58,7 +58,7 @@ launch는 받은 실행 파일 경로 그대로 argv의 한 항목 `engine`을 �
 3. Started는 실행 폴더가 생겼다는 뜻이다. 사전 점검 거부도 Started 뒤 종료 2의 Finished가 온다. NotStarted는 기록/입력 사본을 쓰지 않았으며 reason(종류와 자료)와 엔진의 한국어 message를 함께 받는다. `usage`와 `load`에는 같은 글의 영어와 한국어 `words`(전송 `reason {en, ko}`, FX-CLI3)도 있다. message와 words를 분석하여 논리를 정하지 않는다.
 4. 쓰기 대기에 들어간 start의 유효한 답을 받기 전에 연결/프로토콜을 잃으면 OutcomeUnknown이다. 쓰기 전 거절만 ClientError로 준다. 모르는 시작 답을 성공이나 NotStarted로 대신하지 않는다. 결과 불명 뒤에는 **다시 보내지 않는다**. 엔진 자동 재기동도 없다.
 5. stop은 urgent 요청이다. StopRequested는 요청을 받았다는 답이고 멈춤 완료/안전 상태가 아니다. 실행의 끝은 credit 밖 Finished 하나다. 실행 id와 target을 확인하며 잘못된 실행의 답/알림은 원문을 가진 ProtocolFault다.
-6. 진행은 지금 틀의 더미이며 들어감/나감 사건 전부가 아니다. 엔진이 credit 1 아래에서 최신 위치로 합친다. ControlEvents::next_event가 Progress를 호출자에게 넘길 때 그 실행에 credit 하나를 돌려준다. 호출자가 따로 credit을 보내는 표면은 없다. 읽지 않는 소비자는 진행을 무한히 쌓지 못한다. credit을 쓰지 못한 원인은 숨기지 않고 제어의 끝으로 드러낸다.
+6. 진행은 지금 틀의 더미이며 들어감/나감 사건 전부가 아니다. 엔진이 credit 1 아래에서 최신 위치로 합친다. ControlEvents::next_event가 Progress를 호출자에게 넘길 때 그 실행에 credit 하나를 돌려준다. 호출자가 따로 credit을 보내는 표면은 없다. 읽지 않는 소비자는 진행을 무한히 쌓지 못한다. credit을 쓰지 못한 원인은 숨기지 않고 제어의 끝으로 드러낸다. 쓰는 쪽이 끝나 쓰지 못한 credit은 이미 받은 줄을 모두 넘긴 뒤의 끝이다(아래 「FX-CREDIT」).
 7. heartbeat는 호출할 때마다 flow 알림 한 줄을 쓰며 답을 기다리지 않는다(Reply는 쓰기 영수증이다). 모델의 포그라운드 실행기가 500 ms 주기로 부른다. 엔진 한도 3,000 ms와 값의 근거는 wire 25절 한 곳이다. 자체 타이머로 UI 정지를 감추지 않는다.
 8. 엔진의 끝을 이유와 함께 Ended **하나**로 주고 그 뒤 next_event는 None이다. 종료 이유가 빈 성공으로 사라지지 않는다. Stderr와 손실량은 RPC가 준 바이트/관측 그대로이며 invalid UTF-8을 다른 글자로 바꾸지 않는다. 진단은 프로토콜 본문이나 판정이 아니다.
 
@@ -78,7 +78,7 @@ S3-N4c가 모든 입구의 본문을 채우고 단계 오류 갈래를 지웠다
 
 악수 전, 같은 악수의 재요청, 동시 두 시작, 알지 못하는 실행의 stop, 명시적으로 닫은 뒤 요청은 쓰기 전 NotReady다. 악수의 모르는 대상과 받은 몸의 미지 멤버는 원문을 둔 프로토콜 끝이다. 시작 뒤의 모르는 status·target·추가 멤버도 결과 불명이다. 유효한 제어 오류 답은 Remote 그대로이며, 모르는 not_started의 거부 kind·data도 원문 그대로다. 이들은 오류 글을 분석해 다른 시작 결과로 바뀌지 않는다. 로컬 부호화 거부는 아직 JSON이 없으므로 Body 오류의 raw가 빈 문자열이며, 받은 몸 오류의 raw는 받은 봉투 전체다.
 
-활성 실행은 Started의 run·target·directory로 확인한다. Finished의 폴더도 시작과 같아야 하고 Finished를 받은 뒤 같은 실행의 추가 알림은 거부한다. credit의 쓰기 거부·실패는 Ended의 전송 원인이다. 진단 바이트와 손실량은 RPC 값을 그대로 전달한다. 상태 잠금의 poison은 원인을 가진 전송 끝으로 드러내며 정상 상태로 재사용하지 않는다.
+활성 실행은 Started의 run·target·directory로 확인한다. Finished의 폴더도 시작과 같아야 하고 Finished를 받은 뒤 같은 실행의 추가 알림은 거부한다. credit의 쓰기 거부·실패는 Ended의 전송 원인이다. 쓰는 쪽이 끝나 거부·실패한 것이면 그 Ended는 이미 받은 줄 뒤에 온다(「FX-CREDIT」). 진단 바이트와 손실량은 RPC 값을 그대로 전달한다. 상태 잠금의 poison은 원인을 가진 전송 끝으로 드러내며 정상 상태로 재사용하지 않는다.
 
 시험은 통합 대상 하나 아래 있다. 프로세스 시험은 testkit 감독기 안에서만 돈다. `replay::every_hand_transcript_matches_the_actual_client_journal`은 손 대화록 다섯의 송신 줄을 가린 뒤 전부 비교한다. 대화록은 마지막 shutdown 답 뒤 EOF를 기대하므로 시험 재생 배치에는 끝 지시 `! exit 0`을 붙인다. 원래 손 대화록 바이트는 바꾸지 않는다.
 
@@ -144,7 +144,27 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 `StartRequest`(wire `Start`)의 새 멤버 `test_inputs`(파일마다의 실행 다이제스트), `images`(이미지 대체, 다시 내보내는 `ImageInput {name, path}`), `real_time`(실제 속도)은 `hbs_wire.md` 25.1.1절 그대로이고, `input_sha256`은 `Option`이 되었다(둘 중 하나). 클라이언트는 이 멤버를 해석하지 않고 wire가 부호화한다: 맞지 않는 조합(두 다이제스트, 개수가 다른 `test_inputs`, 벤치의 `real_time`)은 쓰기 전 부호화 거절이다. 사건과 credit은 그대로다.
 
-- 관찰(고치지 않음, FX-START 보고): `next_event`가 진행이나 모니터 배치를 넘기며 돌려주는 credit의 쓰기가, 엔진이 끝(`run.finished`와 EOF)을 이미 써서 RPC가 전송 끝을 관측한 뒤면 `Closed`(`send`, `transport ended`)로 거절된다. 그러면 이 함수가 `Ended(Transport(Fault(..)))`를 내고 뒤에 온 `run.finished`는 호출자에게 가지 않는다. 엔진이 마지막 배치를 확인 없이 보내고 곧 끝나는 제어 상실의 끝에서 생긴다(`hbstudio`의 `run::stage_five` 제어 상실 시험).
+- FX-START 보고가 본 것(전송 끝 뒤에 거절된 credit이 세션을 먼저 끝내 뒤에 온 `run.finished`가 호출자에게 가지 않음)은 아래 「FX-CREDIT」이 고쳤다.
+
+### FX-CREDIT · 전송 끝 뒤의 쓰기와 이미 받은 줄 (FX-START 보고 요청 1)
+
+엔진이 실행을 스스로 끝내면(제어 상실) 남은 배치를 확인 없이 보내고 `run.finished`를 쓴 뒤 곧 끝난다(`hbs_cli.md` FX-SIMMON). 클라이언트가 그 배치를 넘기며 쓰는 credit은 쓰는 쪽이 이미 끝나 거부된다. 앞 판은 그 거부로 세션을 곧 끝내, RPC가 받아 둔 `run.finished`가 호출자에게 가지 않았고 모델의 끝 원인이 기록과 달랐다(`hbstudio`의 `run::stage_five` 제어 상실 시험이 흔들린 원인).
+
+- **사건 통로 밖에서 본 전송의 끝.** 다음은 사건을 곧 끝내지 않는다.
+  - credit 쓰기가 쓰는 쪽이 끝나 거부되거나 실패함: `Closed`(전송이 끝났거나 이 클라이언트가 입력을 닫음), `Write`(쓰기 실패).
+  - 알림의 쓰기 영수증 실패(credit, 심장박동). 영수증은 쓰는 쪽의 끝으로만 실패한다.
+  - 요청의 답을 전송과 함께 잃음(`NoResponse`).
+  - 사건 통로의 `Fault`가 `Write`임(이 클라이언트의 쓰기 실패를 RPC가 사건으로도 알린 것).
+- **받은 줄은 모두 간다.** 그런 끝 뒤에도 RPC가 이미 받은 줄(진행, 배치, 디버그 관찰, `run.finished`, 진단 바이트)은 받은 차례로 `next_event`가 호출자에게 준다. 그동안 걸려 있던 요청은 제 답이나 그 답의 잃음을 받는다. 사건 통로가 끝나면 `Ended` **하나**가 오고 그 뒤는 `None`이다.
+- **끝 원인.** `Ended`의 원인은 처음 본 끝이다. 거부된 credit이 처음이면 그 거부(`Transport(Fault(Closed …))` 등)가 남는다. 그것이 실행의 끝 원인을 덮지 않을 뿐이다: 실행의 끝은 엔진이 보낸 `run.finished`다. 끝 사건을 받지 못했으면(엔진이 `run.finished` 전에 사라짐) 호출자가 받는 것은 그 전송의 끝이고, 실행의 끝을 지어내지 않는다.
+- **다시 보내지 않는다.** 거부된 credit을 다시 쓰지 않는다. 끝을 본 뒤 넘기는 배치에는 credit을 쓰지 않는다. 끝을 본 뒤의 새 요청은 쓰기 전 `Ended`다(앞과 같다).
+- **그대로 곧 끝나는 것.** 전송이 살아 있는데 칸이 차 거부된 credit(`QueueFull`), 프로토콜 끝, 원격 끝(`outcome_unknown`), 상태 잠금 poison, 그 밖의 사건 통로 `Fault`는 앞과 같이 곧 끝이다.
+- **시험.** `tests/credit`(재생 상대, 사건으로 촉발):
+  - `the_lines_an_ended_engine_wrote_reach_the_caller_though_their_credit_is_refused`(수용 기준 1): 손 대화록 `fixtures/s9/credit/end_after_batches.transcript`(진행, 배치 둘, `run.finished` 뒤 끝). 전송 끝(`control_end`)을 본 뒤에 사건을 꺼낸다. 넷이 모두 오고 `Ended`는 거부된 credit(`Closed`)이며 일지에 credit이 없다.
+  - `the_lines_after_the_clients_own_close_reach_the_caller`: 같은 줄을 클라이언트가 입력을 닫은 뒤에 꺼낸다.
+  - `a_reply_lost_with_the_transport_leaves_the_run_end_to_the_caller`: 정지의 답 없이 `run.finished`만 쓰고 끝나는 엔진. 정지는 전송 끝을 받고 `run.finished`는 호출자에게 간다.
+  - `an_engine_gone_before_its_run_end_is_the_transports_end`(목표 2): `c_engine_lost.script`. 진행이 오고 끝은 전송의 끝이다.
+  - 쓰기 실패(`Write`)의 두 길(영수증, 사건 통로의 `Fault`)은 상대가 끝난 순간과 RPC가 출력 끝을 읽는 순간의 차례를 사건으로 정할 수 없어 시험하지 않는다. 같은 규칙의 `Closed` 길이 위 시험이다.
 
 ## FR 수정 FX-CLI (판정 96)
 

@@ -26,6 +26,7 @@
 compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-features");
 
 mod fx_ai;
+mod fx_ai2;
 
 mod finder;
 mod fixture;
@@ -56,6 +57,7 @@ mod fx_newprj;
 mod fx_auth;
 mod fx_brk;
 mod fx_lane;
+mod fx_meas;
 mod fx_simmon;
 
 mod fx_replay;

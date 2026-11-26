@@ -18,20 +18,20 @@ use crate::support::record::{
 use crate::support::scenarios;
 
 /// FX-STOP raised the record version to 2, FX-GEN2 to 3 (judgment D-22: the header names every
-/// procedure file the run used), and the fold reads versions 1 and 2 as before. The slips it
-/// catches: a writer of an old version, a fold that no longer reads the records of version 1
-/// or 2, and a fold that reads a version it does not know.
+/// procedure file the run used), FX-ASK1 to 4 (the person lines), and the fold reads versions 1
+/// to 3 as before. The slips it catches: a writer of an old version, a fold that no longer reads
+/// the records of version 1, 2 or 3, and a fold that reads a version it does not know.
 #[test]
-fn the_record_version_is_3_and_versions_1_and_2_are_still_read() {
-    assert_eq!(RECORD_VERSION, 3);
-    assert_eq!(RECORD_VERSIONS_READ, [1, 2, 3]);
+fn the_record_version_is_4_and_versions_1_to_3_are_still_read() {
+    assert_eq!(RECORD_VERSION, 4);
+    assert_eq!(RECORD_VERSIONS_READ, [1, 2, 3, 4]);
     for version in RECORD_VERSIONS_READ {
         let folded = fold(&numbered(vec![header_version(version), EventBody::Tail])).unwrap();
         assert!(folded.complete && folded.tests.is_empty());
     }
     assert_eq!(
-        fold(&numbered(vec![header_version(4), EventBody::Tail])),
-        Err(FoldError::UnknownRecordVersion { record: 4 })
+        fold(&numbered(vec![header_version(5), EventBody::Tail])),
+        Err(FoldError::UnknownRecordVersion { record: 5 })
     );
 }
 
@@ -215,18 +215,18 @@ fn no_line_or_a_first_line_that_is_no_header_is_no_header() {
 
 #[test]
 fn a_header_of_another_record_version_is_refused() {
-    for version in [0, 4, u32::MAX] {
+    for version in [0, 5, u32::MAX] {
         assert_eq!(
             fold(&numbered(vec![header_version(version), EventBody::Tail])),
             Err(FoldError::UnknownRecordVersion { record: version })
         );
     }
     // Nothing else of such a record is read: not its numbers.
-    let mut events = numbered(vec![header_version(4), EventBody::Tail]);
+    let mut events = numbered(vec![header_version(5), EventBody::Tail]);
     events[0].n = 9;
     assert_eq!(
         fold(&events),
-        Err(FoldError::UnknownRecordVersion { record: 4 })
+        Err(FoldError::UnknownRecordVersion { record: 5 })
     );
 }
 

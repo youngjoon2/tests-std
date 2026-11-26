@@ -38,6 +38,12 @@
 - `ConversationPanel::attached()`는 입력란 위의 칩, 곧 조립이 마지막에 준 목록이다.
 - 시험: `src/tests.rs`의 `a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so`. 조립이 칩을 짓고 사본을 보내는 것은 `hbstudio`의 `tests/fx_ai`가 본다.
 
+#### FX-AI2 · 앞 턴의 사본을 이어 쓰는 칩 (소유자의 답 2026-11-26)
+
+- **칩의 값.** `AttachmentChoice::carried`(`CarriedCopy`: `turn`, `stale`)는 다음 요청이 이어 쓸 앞 턴의 사본이다. 검토가 그 첨부의 바뀜을 아직 제안할 때만 있고, 다음 요청이 사본을 문서에서 만들면 `None`이다. `turn`은 그 사본을 남긴 턴(대화에서 1부터)이다. `stale`은 그 사본의 기준 판 뒤에 문서가 바뀌었다는 것이다.
+- **칩의 글.** 담는 것 다음, 기준 판 앞에 `<k>턴의 사본` / `Copy of turn <k>`(`carried_text`)가 온다. 기준 판은 그 사본의 기준 판이다. `stale`이면 FX-AI의 낡음과 같은 Refresh 아이콘과 `낡음` / `Stale`이 붙는다(`shows_stale`, 둘 다 낡아도 한 번). 새 상태 낱말은 없다. 고르기 목록의 행은 그대로다.
+- 시험: `src/tests.rs`의 `a_chip_names_the_earlier_turns_copy_it_carries_and_says_when_it_is_stale`. 조립이 그 값을 짓는 것은 `hbstudio`의 `tests/fx_ai2`가 본다.
+
 ## FX-UI2c · 기록 안의 권한 카드, 변경 요약 막대 (판정 96)
 
 - **권한 카드의 자리(ux 8.1, FR-UXB-16의 둘째 몫).** 대기 중인 권한 카드는 대화 기록 안, 그 도구의 자리에 그린다: 그 도구 호출을 알리는 마지막 행(계약 42의 `ConversationRow::tool_call`, 보통 그 권한 요청의 행) 바로 뒤다. 그 도구의 행이 기록 한도로 빠졌으면 기록 끝이다. 카드의 줄(제목, 종류, 대상, 도구 호출)과 선택지마다 기록의 한 행이고, 선택지는 그 행의 단추다(꺼진 선택지는 곁에 이유). 그래서 기록의 모든 행은 단추가 드는 키트의 행 높이(`row_height`)이고 가상화한다. 카드는 결정되면 기록에서 빠지고 요청 행은 기록으로 남는다. 카드 줄은 `text:` 선택자로, 기록 영역은 `HISTORY_SELECTOR`로 찾는다. 키(Shift+Alt+A, Shift+Alt+X)와 카드 단추의 포커스는 그대로다.

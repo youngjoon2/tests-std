@@ -131,7 +131,8 @@ fn the_reference_record_of_a_make_safe_that_cut_the_last_test() {
     let EventBody::Header(header) = &events[0].body else {
         panic!("no header");
     };
-    assert_eq!(header.record, hbs_record::RECORD_VERSION);
+    // The hand record of FX-END is of version 3, which every later version still reads.
+    assert_eq!(header.record, 3);
     let (units, _) = unit_table(header);
     for (event, line) in events.iter().zip(MAKE_SAFE.lines()) {
         assert_eq!(encode_line(event, &units).unwrap(), line);

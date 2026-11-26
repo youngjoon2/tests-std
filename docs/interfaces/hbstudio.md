@@ -303,6 +303,17 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 - **[결과 보기].** 실행 패널의 `ShowResults` 사건(계약 58)에 조립은 결과 패널을 포커스와 함께 앞으로 낸다(`assembly_run.rs`). 끝난 실행의 기록은 지금처럼 끝남 사건에 결과 보기에 실려 있다.
 - 시험: `tests/fx_res/mod.rs`(명령 일곱의 이유, 다음 실패, 실패만 보기, CSV 내보내기의 바이트, 영어 제목, [결과 보기]). 등록한 명령의 수는 `scenario::commands`가 센다(`+ 7`). 한 언어 장치의 `SYSTEM_TEXT`에 결과 보기의 경로 창 오류(gpui의 글) 셋을 더했다.
 
+#### 49.11.1.2 꾸러미 FX-MEAS2: 줄 단위 CSV로 내보내기 (판정 99의 GEN-R-17 화면 몫, 판정 97의 진입점)
+
+| id | 제목 | 하는 일 |
+|---|---|---|
+| `hbstudio.results.export_lines` | `결과: 선택한 기록을 줄 단위 CSV로 내보내기` / `Results: Export selected record as line CSV` | 결과 보기의 [줄 단위 CSV로 내보내기](`RecordAction::ExportLines`, 계약 58의 FX-MEAS2 절) |
+
+- **자리.** FX-RES의 표 `COMMANDS_WAVE3`는 `assembly_commands.rs`의 비공개 모듈이라 다른 조립 파일에서 닿지 않는다. 그래서 이 명령은 5단계 명령의 목록(`assembly_stage5.rs`의 `commands()`)의 맨 앞에 있고, 그 파일이 가용성(`availability`)과 수행(`stage5_command`)을 맡는다. 등록 차례는 `command_titles`에서 FX-RES의 일곱 바로 다음이다.
+- 가용성과 하는 일은 FX-RES의 내보내기와 같다: 결과 보기의 `action_reason`(결과 보기가 없으면 `고른 기록 없음`)과 `perform`이다. 거절은 `결과: 선택한 기록을 줄 단위 CSV로 내보내기: 쓸 수 없음(<이유>)` 경고 알림이다.
+- 쓰는 바이트는 같은 기록의 `hbs export --format csv-lines`와 같다(`hbs_runs::RunResults::export`, `hbs_record::export_report`).
+- 시험: `tests/fx_meas/mod.rs`(기록 없이 꺼진 이유, 판 3 `rails` 기록을 연 뒤 켜짐, 경로 창의 폴더, 고른 파일의 바이트가 손 기준 `LINES_RAILS`, 영어 제목과 이유). 등록한 명령의 수는 `scenario::commands`가 센다(FX-RES의 `+ 7` 다음의 `+ 1`).
+
 ### 49.11.2 `파일: 새 테스트` (꾸러미 FX-AUTH, 판정 97, FR-UXA-58)
 
 - `COMMANDS_WAVE2`에 `hbstudio.file.new_test`(`File: New test` / `파일: 새 테스트`)를 `편집기: 문서 정리` 뒤에 더했다. 늘 쓸 수 있다. `파일: 새 문서`와 같은 경로 창(이름 `new.hbt`, 확장자 없는 이름에 `.hbt`)을 열고, 테스트 파일이면 `Documents::create_with(경로, new_test_skeleton(창의 언어))`로 만든다(`hbs_workspace.md` 27.3.1). 다른 확장자의 이름은 빈 문서다.
@@ -944,7 +955,7 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 
 ### 대화의 남은 제안, 사본 이름, 첨부 후보의 가린 필드 (꾸러미 FX-UI2, FX-UI2b, 판정 96; FX-UI2 요청 2, FX-UI2b 요청 3)
 
-- **남은 제안(FR-UXB-6).** 새 요청은 에이전트의 사본을 문서에서 다시 시작하고 검토를 바꾼다. 아직 수락하지 않은 제안 조각이 검토에 있으면 첫 보냄은 아무것도 보내지 않고 대화에 호스트 줄 `검토하지 않은 제안이 남음` / `Unreviewed proposals remain`(본문 `아직 수락하지 않은 제안 조각 <n>개가 있습니다. 새 요청은 이 제안을 버리고 문서에서 다시 시작합니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요.`)을 남긴다. 같은 검토 위에서 같은 글을 한 번 더 보내면 간다.
+- **남은 제안(FR-UXB-6).** 꾸러미 FX-AI2부터 새 요청은 앞 턴의 사본 위에서 일한다(아래 「앞 턴의 사본 위에서 일하는 다음 요청」). 새 요청이 이어 쓰지 않는 파일(이번 요청에 붙지 않은 파일)의 수락하지 않은 제안 조각이 검토에 있으면 첫 보냄은 아무것도 보내지 않고 대화에 호스트 줄 `검토하지 않은 제안이 남음` / `Unreviewed proposals remain`(본문 `아직 수락하지 않은 제안 조각 <n>개가 있습니다. 그 파일이 이번 요청에 붙지 않아 새 요청이 이 제안을 버립니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요.` / `<n> proposed parts are not accepted yet. Their files are not attached to this request, so a new request discards them. Review them first, or send the same request again to discard them.`)을 남긴다. 같은 검토 위에서 같은 글을 한 번 더 보내면 간다.
 - **사본 이름(FR-FNB-19).** 한 턴의 사본 폴더는 평평하고 이름을 대소문자 없이 견준다. 파일 이름이 같은 두 문서(두 팩의 `pack.toml`, 두 폴더의 `smoke.hbt`)는 다른 이름을 받는다: 뒤의 것은 부모 폴더 이름을 앞에 붙인다(`beta__PACK.toml`), 그것도 겹치면 번호를 더한다(`beta__3__pack.toml`, 부모가 없으면 `<n>__<이름>`). 호스트는 사본을 이름이 아니라 첨부로 되찾는다. 폴더 구조와 상대 import는 에이전트에게 보이지 않는다.
 - **첨부 후보의 가린 필드(FR-UXB-32).** 첨부 후보를 지을 때(배경 작업) 조립은 가린 사본이 싣지 않는 키를 원본에서 읽는다: DUT 프로필은 `hbs_assist::profile_attachment::hidden_fields`, 벤치 파일은 장비마다 `bench_attachment::hidden_fields`. 대화 패널의 칩과 고르기 목록이 `가린 사본 · 가린 필드 · <키>, …`로 보인다(`hbs_view_conversation.md`). 읽지 못하면 그 후보의 가린 필드는 `None`이고 칩은 `가린 필드 · 알 수 없음`이다(`없음`으로 보이지 않는다).
 - 시험: `tests/fx_ui2`의 `a_new_request_over_unreviewed_proposals_is_told_first_and_goes_when_sent_again`, `src/assembly_assist.rs`의 `documents_with_one_file_name_get_distinct_copy_names`, `tests/stage6`의 `a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation`(조립이 내놓은 DUT 칩의 가린 필드).
@@ -976,6 +987,26 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 - **옛 자리 규칙은 그대로다.** 검토는 `formerly_in(Region::Right)`과 `formerly_in(Region::Auxiliary)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"의 FX-UI3). FX-AI 앞의 판이나 FX-AI 판이 저장한 배치가 검토를 그 영역의 활성 패널로 가리키면 그 영역에 연다. 대화의 옛 자리(오른쪽)도 그대로다.
 - **대화 기록의 높이(요청 2).** 대화 패널의 기록은 보조 영역의 남은 높이를 채운다(`hbs_view_conversation.md`의 FX-UI3). 보조 영역의 기본 높이(12rem)는 그대로다.
 - 시험: `tests/fx_ui3/review.rs`의 `the_conversation_and_the_review_are_seen_together_on_a_first_start`(`대화: 열기`, `검토: 변경 열기` 뒤 가운데에 검토, 보조 영역에 대화, 오른쪽에 명령 패널이 함께 그려짐), `a_layout_saved_with_the_review_in_a_former_place_opens_it_there`(보조 영역과 오른쪽 영역). 바꾼 `tests/fx_ai/place.rs`의 두 시험(검토는 가운데).
+
+### 앞 턴의 사본 위에서 일하는 다음 요청 (꾸러미 FX-AI2, 소유자의 답 2026-11-26; FR-UXB-6의 남은 몫)
+
+설계 9장의 「턴 사이의 사본」을 조립이 한다. 사본에 드는 파일과 가리는 규칙은 그대로다. 결정 기록은 ADR 0043이다.
+
+- **사본의 계획**(`assembly_assist.rs`의 `submit_chat`). 보낼 때 고른 첨부마다 정한다.
+  - 이어 씀: 앞 턴에 보낸 같은 첨부가 있고, 검토가 그 첨부의 바뀜을 아직 제안하고(`ReviewSnapshot::remaining`), 그 행이 `낡음`이 아니고, 기준이 같다(열린 문서는 같은 문서의 같은 판, 열지 않은 파일은 같은 바이트). 사본은 검토의 기준에 남은 조각의 바뀜을 더한 것이다(`ReviewSnapshot::copy_of`, 배경 작업). 그래서 수락한 바뀜은 문서에 있고 거절한 바뀜은 없다. 가린 사본은 가린 사본의 꼴 그대로이고, step 범위는 그 문서에서 같은 첫 줄 아래로 자른다(`StepAttachment::continued`).
+  - 다시 만듦: 검토가 바뀜을 아직 제안하지만 기준이 바뀌었다(사람이 턴 사이에 문서를 고침). 사본은 지금 문서에서 만든다.
+  - 문서에서: 그 밖(처음 보내는 첨부, 제안이 남지 않은 사본). 지금처럼 문서에서 만든다.
+- **먼저 알림.** 다시 만들 사본이 있거나, 이어 쓰지 않는 파일의 조각이 남았으면 첫 보냄은 아무것도 보내지 않는다. 같은 검토 위에서 같은 글을 한 번 더 보내면 간다(FX-UI2와 같은 꼴).
+  - 다시 만들 사본: 호스트 줄 `사본 · 낡음` / `Copy · Stale`. 본문은 `<이름>(기준 판 <a>, 지금 판 <b>), … · 턴 사이에 문서가 바뀌었습니다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 <n>개를 버립니다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요.` / `<name> (base revision <a>, now <b>), … · The document changed between turns. A new request makes the copy again from the document and discards <n> proposed parts not yet reviewed. To send it so, send the same request again.`이다. 열지 않은 파일의 판은 다이제스트(`sha256:<16진 12자>…`)다. `낡음`은 ux 3절의 신선도 낱말이다.
+  - 이어 쓰지 않는 파일의 조각: 위 FX-UI2 절의 `검토하지 않은 제안이 남음`. 둘이 함께면 두 줄이다.
+  - 수락한 편집과 검토의 다시 짓기가 도는 동안에는 보내지 않는다: `검토를 반영하는 중` / `The review is being applied`.
+  - 칩의 낡음(step 범위의 판, 다른 글로 연 파일, 위 FX-AI 절)은 지금처럼 이것보다 먼저 거부한다.
+- **대화와 칩.** 보낸 뒤 이어 쓴 사본이나 다시 만든 사본이 있으면 요청 줄 아래 호스트 줄 `보낸 사본` / `Copies sent`가 첨부마다 한 줄씩 적는다: `<이름> · <k>턴의 사본 · 기준 판 <판>` / `<name> · Copy of turn <k> · Base revision <rev>`, `<이름> · 지금 문서에서 다시 만든 사본 · 기준 판 <판>` / `<name> · Copy made again from the document · Base revision <rev>`. 문서에서 처음 만든 사본은 적지 않는다. 칩은 보내기 전에 `<k>턴의 사본`과, 그 사본이 낡았으면 `낡음`을 보인다(`hbs_view_conversation.md`의 FX-AI2, 검토가 바뀔 때마다 다시 짓는다). `<k>`는 지금 검토를 낸 턴이다(`ConversationSnapshot::turns`).
+- **회수와 검토**(`assembly_assist_review.rs`의 `prepare`). 턴이 끝나면 회수한 사본을 그 첨부의 검토 기준(문서, 또는 가린 사본)과 견준다: 에이전트의 제안(`Proposal`, 기준은 보낸 사본)의 기준을 바꾸고, step 범위는 지금처럼 `whole`로 문서에 되돌린다. 에이전트가 이어 쓴 사본을 그대로 두었으면(`Unchanged`) 보낸 사본이 그대로 제안이다. 그래서 여러 턴의 바뀜이 한 검토에 모인다. 조각별 수락과 거절은 지금처럼이다. 수락은 문서에 편집 하나로 들어가고 검토를 다시 짓는다. 그 판이 다음 사본의 기준 판이다.
+- **제 검토 없이 끝난 요청.** 에이전트가 요청을 거부하거나, 사본 준비가 실패하거나, 보내기 전에 취소되면, 그 요청이 이어 쓴 사본의 행을 그 요청 앞의 검토에서 되살린다(`ReviewSnapshot::keeping`). 그 사본이 여전히 그 바뀜을 담기 때문이다. 그 턴에 에이전트가 사본에 한 일은 검토하지 않고, 다음 요청이 사본을 다시 쓴다.
+- **새 대화.** 대화를 열 때 첨부, 보낸 사본, 알린 보냄, 검토한 턴을 비운다. 새 대화의 사본은 문서에서 만든다.
+- **남은 것.** step 범위는 FX-AI대로 고른 판에 묶인다. 그 조각을 수락해 문서가 바뀌면 칩이 `낡음`이고 다시 첨부해야 한다. 다시 고른 범위는 새 첨부라서, 남은 조각은 `검토하지 않은 제안이 남음`으로 알린 뒤 버린다.
+- 시험: `tests/fx_ai2/mod.rs`의 `the_next_request_works_on_the_copy_the_earlier_turn_left`(대역 에이전트 `fixtures/s9/ai_turns/turns.script`와 `fixtures/s6/scenario/review.script`: 다섯 요청과 둘째 대화), `a_step_range_carries_on_with_the_step_the_earlier_turn_left`. `tests/fx_ui2`의 `a_new_request_over_unreviewed_proposals_is_told_first_and_goes_when_sent_again`은 그대로 통과한다: 그 행은 어느 첨부의 것도 아니다.
 
 ## 7단계 · 두 언어의 화면 글 (S7-LANG2)
 

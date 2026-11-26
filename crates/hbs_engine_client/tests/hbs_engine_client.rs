@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 mod bench;
+mod credit;
 mod live;
 mod protocol;
 mod real;

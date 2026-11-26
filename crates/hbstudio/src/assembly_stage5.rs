@@ -14,6 +14,17 @@ use std::sync::Arc;
 pub(super) const PACKS: &str = "hbstudio.panel.packs";
 pub(super) const MONITOR: &str = "hbstudio.panel.monitor";
 
+/// The palette command of package FX-MEAS2: the results panel's [줄 단위 CSV로 내보내기], the line
+/// report of the selected record (`hbs export --format csv-lines`). It is listed right after
+/// FX-RES's two exports (`commands_wave3.rs`), whose table the commands module keeps to itself;
+/// so this file lists it and runs it, as it does its own.
+pub(super) const RESULTS_EXPORT_LINES: &str = "hbstudio.results.export_lines";
+/// Its title.
+const RESULTS_EXPORT_LINES_TITLE: UiPhrase = UiPhrase::new(
+    "Results: Export selected record as line CSV",
+    "결과: 선택한 기록을 줄 단위 CSV로 내보내기",
+);
+
 /// The roles of a run's plan with the type each binds (FX-SIMMON), for its monitor's strips.
 pub(super) type RunRoles = Arc<[(hbs_schema::Name, hbs_schema::TypeId)]>;
 /// The roles found for one run: its engine session and id, and the roles (`None`: no plan of
@@ -37,10 +48,11 @@ fn run_state(
         },
     )
 }
-/// The commands of stage 5 as `(id, title in both languages)`: the two panels and the
-/// debugger's six (`hbs_shell::DEBUG_COMMANDS`).
+/// The commands of stage 5 as `(id, title in both languages)`: FX-MEAS2's line export of the
+/// results panel, the two panels and the debugger's six (`hbs_shell::DEBUG_COMMANDS`).
 pub(super) fn commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
     [
+        (RESULTS_EXPORT_LINES, RESULTS_EXPORT_LINES_TITLE),
         (
             PACKS,
             UiPhrase::new("Packs: Open manager", "팩: 관리자 열기"),
@@ -218,6 +230,18 @@ pub(super) fn availability(
     if id == MONITOR {
         return Some(Availability::Available);
     }
+    // The reason the results panel's off button gives, as for FX-RES's exports (FR-GAP-17).
+    if id == RESULTS_EXPORT_LINES {
+        let why = match parts.results.borrow().as_ref() {
+            Some(view) => view
+                .read(cx)
+                .action_reason(hbs_view_results::RecordAction::ExportLines),
+            None => Some(UiPhrase::new("No record selected", "고른 기록 없음")),
+        };
+        return Some(why.map_or(Availability::Available, |why| {
+            unavailable(why.english, why.korean)
+        }));
+    }
     if id == hbs_shell::DEBUG_COMMANDS[2].1 {
         return Some(
             if context
@@ -311,6 +335,28 @@ impl Assembly {
                 && let Err(e) = shell.update(cx, |s, cx| s.activate_panel(id, true, w, cx))
             {
                 self.error_notice(NoticeLevel::Warning, &e, cx);
+            }
+            return true;
+        }
+        if id == RESULTS_EXPORT_LINES {
+            // What the results panel's button does; a refusal is the button's notice, under the
+            // command's title as FX-RES's exports give it.
+            let done = self.results_view().map(|view| {
+                view.update(cx, |v, cx| {
+                    v.perform(hbs_view_results::RecordAction::ExportLines, cx)
+                })
+            });
+            if let Some(Err(error)) = done {
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        crate::text::command_failed_text(
+                            RESULTS_EXPORT_LINES_TITLE.text(lang),
+                            &error.text_in(lang),
+                        )
+                    },
+                    cx,
+                );
             }
             return true;
         }

@@ -81,6 +81,19 @@ pub const CUT_LINES_RECORD: &str = include_str!("../../../../fixtures/s7/ends/cu
 pub const STOP_THEN_MAKE_SAFE_RECORD: &str =
     include_str!("../../../../fixtures/s7/ends/stop-then-make-safe.run.jsonl");
 
+/// FX-MEAS's hand record of version 3, `fixtures/s9/measurements/rails.run.jsonl`, for the
+/// screens' line export (FX-MEAS2): `rails.hbt` on `board_a`, a judging line of the file's
+/// setup, a measurement, bounds through the rail a role feeds, a failed range and the line it
+/// left unrun. Its line report is [`RAILS_LINES`]. The run is `00000001`.
+pub const RAILS_RECORD: &str = include_str!("../../../../fixtures/s9/measurements/rails.run.jsonl");
+/// The test file of [`RAILS_RECORD`], and the name of its copy in the record folder's `inputs`.
+pub const RAILS_INPUT: &[u8] = include_bytes!("../../../../fixtures/s9/measurements/rails.hbt");
+pub const RAILS_INPUT_NAME: &str =
+    "e2f088cbd2776c5e3929951ea3876f1b7d37fe6f42d5a4b60690e20ec0d1bb26";
+/// The line report of [`RAILS_RECORD`] by hand (`hbs_record::fixtures::LINES_RAILS`), the bytes
+/// of `hbs export --format csv-lines` for it.
+pub const RAILS_LINES: &str = r::LINES_RAILS;
+
 /// The record in `folder` read as `Runs::open_record` reads it, on this thread.
 pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
     crate::load::record(folder)

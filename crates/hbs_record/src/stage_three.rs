@@ -439,9 +439,11 @@ pub enum NodePhase {
     Repeat,
     ForEach,
     Teardown,
+    /// An `operator` line whose text the run could not show (record version 4, FX-ASK1).
+    Operator,
 }
 
-spellings!(NodePhase { Command => "command", Wait => "wait", Repeat => "repeat", ForEach => "for_each", Teardown => "teardown" });
+spellings!(NodePhase { Command => "command", Wait => "wait", Repeat => "repeat", ForEach => "for_each", Teardown => "teardown", Operator => "operator" });
 
 /// An error of a node without a verdict line. The step is the failing node itself.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -421,7 +421,7 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 |---|---|---|---|
 | 단계 | 저장됨 / 정적 검사 / 사전 점검 / 시뮬레이션 실행 / 벤치 실행 | Saved / Static check / Preflight / Simulation run / Bench run | 설계 1장, 10장 |
 | 위치 | 계획 / 실행 중 / 측정 / 기록 | Plan / Running / Measurement / Record | 설계 1장, 8장 |
-| 출처 | 지령 / 응답 확인 / 지령(미확인) / 설정값 되읽기 / 측정 / 알 수 없음 | Commanded / Acknowledged / Commanded (unconfirmed) / Setpoint readback / Measurement / Unknown | 설계 1장 |
+| 출처 | 지령 / 응답 확인 / 지령(미확인) / 설정값 되읽기 / 측정 / 알 수 없음 / 사람의 답 | Commanded / Acknowledged / Commanded (unconfirmed) / Setpoint readback / Measurement / Unknown / Operator answer | 설계 1장. `사람의 답`은 `ask` 줄의 출처다. 장비가 주는 출처(기록의 `origin`)가 아니고, 화면과 내보내기가 기록의 `ask` 줄 종류에서 쓴다(설계 6.6절, ADR 0043) |
 | 원천 | 시뮬레이션 / 벤치 드라이버(검증 수준과 함께) | Simulation / Bench driver | 설계 1장 |
 | 장비 | 연결 안 됨 / 연결 중 / 연결됨 / 신원 불일치 / 신원 확인 불가 / 응답 없음 / 상태 알 수 없음 | Disconnected / Connecting / Connected / Identity mismatch / Identity unverifiable / No response / State unknown | 설계 10장 |
 | 장비 신원 | 일치 / 선언 없음 / 확인할 수 없음 / 불일치 | Match / No declaration / Cannot verify / Mismatch | 설계 4장 |
@@ -485,6 +485,7 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 | 에이전트 오류 | Agent error | 에이전트가 보고한 알림의 심각도 |
 | 명시 허용 | Explicitly permitted | 팩의 현재 해시에 대한 허용 상태 |
 | 변환할 수 없음 | Cannot convert | 해당 줄의 뜻을 다른 테스트 형식에 그대로 옮길 수 없는 이유와 함께 표시 |
+| 운영자 없음 / 운영자 응답 시간 넘김 | No operator / Operator did not answer in time | 판정 불가와 미평가의 이유이고 `operator`가 끊은 줄의 끝 낱말이다(기록 철자 `no_operator`, `operator_timeout`). 사람에게 물을 통로가 없는 실행의 `ask`, `operator` / 기다림의 한계가 지난 `ask`, `operator`(설계 6.6절, 7장, ADR 0043) |
 
 규칙 [요구]
 

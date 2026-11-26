@@ -38,17 +38,27 @@ pub(crate) fn failed(session: &Session, error: ClientError) -> ClientError {
 }
 
 async fn response(session: &Session, pending: PendingResponse) -> Result<Message, ClientError> {
-    match select(pending, session.ended.clone()).await {
-        Either::Left((Ok(message), _)) => {
-            if let Some(end) = &session.lock().end {
-                return Err(ClientError::Ended(end.clone()));
+    let answer = match select(pending, session.ended.clone()).await {
+        Either::Left((answer, _)) => answer,
+        // The transport's end observed outside the event stream leaves this request its own
+        // answer or its loss with the transport (FX-CREDIT); any other end is the answer now.
+        Either::Right((end, pending)) => {
+            if !session.lock().drain {
+                return Err(ClientError::Ended(end));
+            }
+            pending.await
+        }
+    };
+    match answer {
+        Ok(message) => {
+            if let Some(end) = session.lock().stopping() {
+                return Err(ClientError::Ended(end));
             }
             Ok(message)
         }
-        Either::Left((Err(RequestError::NoResponse(reason)), _)) => Err(ClientError::Ended(
-            session.end(EngineEnd::Transport(reason)),
+        Err(RequestError::NoResponse(reason)) => Err(ClientError::Ended(
+            session.transport_ended(EngineEnd::Transport(reason)),
         )),
-        Either::Right((end, _)) => Err(ClientError::Ended(end)),
     }
 }
 
@@ -343,7 +353,9 @@ pub(crate) fn notify(session: &Arc<Session>, method: c::Method, body: &impl Body
     let session = session.clone();
     Box::pin(async move {
         receipt.await.map_err(|error| {
-            session.end(EngineEnd::Transport(EndReason::Fault(error.clone())));
+            // A queued frame that could not be written: the write side ended (a failed or a
+            // discarded write). The lines already received still go to the caller (FX-CREDIT).
+            session.transport_ended(EngineEnd::Transport(EndReason::Fault(error.clone())));
             ClientError::Transport(error)
         })
     })

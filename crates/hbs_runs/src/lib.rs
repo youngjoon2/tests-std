@@ -7,7 +7,7 @@ mod removal;
 pub mod reviewed_input;
 mod summary;
 pub mod time_text;
-pub use export::{ExportFailure, ExportFormat, ExportStep, ExportVersion};
+pub use export::{ExportFailure, ExportFormat, ExportKind, ExportStep, ExportVersion};
 pub use removal::{SelectedRemoval, SelectedRemovals};
 pub use summary::{VerdictCount, verdict_counts_in};
 mod result;

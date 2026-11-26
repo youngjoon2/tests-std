@@ -69,8 +69,10 @@ impl Run {
             }
             SafetyInput::Arm { now, request } => {
                 self.session_time(now)?;
-                if !matches!(self.pending, Pending::Nothing | Pending::Wait { .. })
-                    || self.authorization.is_some()
+                if !matches!(
+                    self.pending,
+                    Pending::Nothing | Pending::Wait { .. } | Pending::Person { .. }
+                ) || self.authorization.is_some()
                     || self.safety.is_some()
                 {
                     return Err(unexpected("arming cannot overlap another device exchange"));

@@ -40,6 +40,8 @@ mod files;
 #[cfg(feature = "fixtures")]
 mod fold;
 #[cfg(feature = "fixtures")]
+mod group_evidence;
+#[cfg(feature = "fixtures")]
 mod incremental;
 #[cfg(feature = "fixtures")]
 mod line_values;

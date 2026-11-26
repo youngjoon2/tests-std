@@ -670,13 +670,13 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
     // without issuing any stop or debugger command in this test.
     let end = phase(&run, Phase::Ended).await;
     let outcome = end.outcome.as_ref().unwrap();
-    // What the test holds is the engine's own report as the run's record keeps it: one
-    // `control_lost` line, `heartbeat_expired`, and the run read back as control lost. The
-    // model's end cause is not held (FX-START report): it is `ControlLost(heartbeat_expired)`
-    // only when `run.finished` reaches the model before the engine's end; when the client's
-    // credit of a message before it is refused because the transport has already ended, the
-    // client ends the session first and the cause is that end (`EngineEnded(Transport(..))`).
-    // Every failure message names the cause the model received.
+    // What the test holds is the engine's own report: one `control_lost` line with
+    // `heartbeat_expired` in the run's record, the run read back as control lost, and the
+    // model's end cause `ControlLost(heartbeat_expired)` from them. The engine writes its last
+    // batches unconfirmed, its `run.finished` and ends; a credit the client then cannot write
+    // no longer ends the session before `run.finished` reaches the model (FX-CREDIT), so the
+    // cause is the engine's however busy the PC is. Every failure message names the cause the
+    // model received.
     let received = &outcome.cause;
     let folder = end
         .folder
@@ -706,11 +706,7 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
         "a stop in the record; the model received {received:?}"
     );
     assert!(
-        matches!(received, EndCause::ControlLost(reason) if reason.as_str() == "heartbeat_expired")
-            || matches!(
-                received,
-                EndCause::EngineEnded(hbs_station::EngineEnd::Transport(_))
-            ),
+        matches!(received, EndCause::ControlLost(reason) if reason.as_str() == "heartbeat_expired"),
         "the model received {received:?}"
     );
     os_exit(&session).await;
