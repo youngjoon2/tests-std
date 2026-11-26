@@ -137,6 +137,14 @@ impl Drive {
         }
     }
 
+    /// The run is debugged (FX-HALTCLK): it halts at these breakpoints and, when `on_failure`,
+    /// at a failure before its cleanup. Before the run starts.
+    pub(super) fn debug(&mut self, breaks: Vec<hbs_schema::StepRef>, on_failure: bool) {
+        if let Err(error) = self.engine.configure_debug(breaks, on_failure) {
+            panic!("debug configuration: {error:?}");
+        }
+    }
+
     fn handle(engine: &mut Engine, input: Input, lines: &[EventBody]) -> Vec<Effect> {
         match engine.handle(input) {
             Ok(out) => out,
@@ -442,12 +450,15 @@ fn a_control_loss_during_a_teardown_precondition_read_refuses_the_action_and_goe
 /// FR-FNA-24: a pause during a `wait until` while a watch keeps sampling. The old walk served
 /// the `wait until` from the watch's waits, so the paused line read the device (and could time
 /// out and end the pause). While paused, only the watch reads; the line goes on after Resume.
+/// The run is a rehearsal session: its clock is real, so its watch samples through the pause. A
+/// simulated run's pause stops its virtual clock and nothing reads (FX-HALTCLK, `fx_haltclk`);
+/// this test ran on the simulator before that.
 #[test]
 fn a_paused_wait_until_does_not_read_while_the_watch_does() {
     let text = "uses supply main\n\ntest Wait\n  watch always main.voltage in 0V .. 20V\n  main.set voltage=12V limit=2A\n  wait until main.voltage == 12V +- 0.1V timeout 10s\n";
     // Line 6 is the `wait until`, line 4 the watch.
     let until_line = 6;
-    let (mut drive, started) = Drive::simulated(text, |_| {});
+    let (mut drive, started) = Drive::rehearsal(text);
     let resumed = std::rc::Rc::new(std::cell::Cell::new(false));
     let answer_resumed = resumed.clone();
     drive.answer = Box::new(move |call, now| {
