@@ -16,3 +16,6 @@ path docs/interfaces/hbs_view_settings.md
 path docs/interfaces/hbs_station.md
 path docs/interfaces/hbstudio.md
 crate hbstudio
+path crates/hbs_view_bench/src/**
+path crates/hbs_view_bench/tests/**
+path docs/interfaces/hbs_view_bench.md
