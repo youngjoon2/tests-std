@@ -243,6 +243,8 @@ mod live_tests {
             generation: 1,
             engine_run: Some("example-run".into()),
             request,
+            choices: Arc::default(),
+            in_series: false,
             phase: Phase::Running,
             stops: crate::AcceptedStops::None,
             stop_pending: false,

@@ -5,6 +5,7 @@ mod debug;
 mod masks;
 mod monitor;
 mod recover;
+mod start;
 
 use crate::support::raw;
 use hbs_wire::control::*;
@@ -348,7 +349,7 @@ fn the_words_of_a_refused_start_are_both_languages_or_nothing() {
     );
 }
 
-fn check<T: Body + PartialEq + std::fmt::Debug>(body: T, text: &str) {
+pub(super) fn check<T: Body + PartialEq + std::fmt::Debug>(body: T, text: &str) {
     let written = match body.encode() {
         Ok(value) => value,
         Err(error) => panic!("encode: {error:?}"),
@@ -409,7 +410,8 @@ fn all_control_bodies_match_independent_hand_bytes() {
                 path: "dut/example.toml".into(),
                 sha256: "1".repeat(64),
             }],
-            input_sha256: "2".repeat(64),
+            input_sha256: Some("2".repeat(64)),
+            test_inputs: vec![],
             target: simulated(),
             selection: Selection {
                 tests: vec![],
@@ -417,6 +419,8 @@ fn all_control_bodies_match_independent_hand_bytes() {
             },
             output_parent: "runs".into(),
             monitor: None,
+            images: vec![],
+            real_time: None,
         },
         r#"{"tests":[{"path":"tests/example.hbt","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],"profile_chain":[{"path":"dut/example.toml","sha256":"1111111111111111111111111111111111111111111111111111111111111111"}],"input_sha256":"2222222222222222222222222222222222222222222222222222222222222222","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}"#,
     );

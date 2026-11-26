@@ -159,7 +159,19 @@ impl Shape for c::Start {
                     .try_for_each(|file| items.object(|out| file.write(out)))
             })?;
         }
-        write_digest(out, "input_sha256", &self.input_sha256)?;
+        check_run_digests(self.tests.len(), &self.input_sha256, &self.test_inputs)
+            .map_err(|field| bad(&format!("{field}: not the run digests of these tests")))?;
+        if let Some(digest) = &self.input_sha256 {
+            write_digest(out, "input_sha256", digest)?;
+        }
+        if !self.test_inputs.is_empty() {
+            for digest in &self.test_inputs {
+                if !is_digest(digest) {
+                    return Err(bad("test_inputs: expected 64 lowercase hex digits"));
+                }
+            }
+            out.strings("test_inputs", &self.test_inputs);
+        }
         target(out, &self.target)?;
         check_bench_session(&self.target, self.bench_session)?;
         if let Some(session) = self.bench_session {
@@ -170,6 +182,21 @@ impl Shape for c::Start {
         check_monitor(&self.target, self.monitor)?;
         if let Some(monitor) = self.monitor {
             out.bool("monitor", monitor);
+        }
+        if !self.images.is_empty() {
+            out.array("images", |items| {
+                self.images.iter().try_for_each(|image| {
+                    items.object(|out| {
+                        out.string("name", &image.name);
+                        out.string("path", &image.path);
+                        Ok(())
+                    })
+                })
+            })?;
+        }
+        check_simulated(&self.target, self.real_time, "real_time")?;
+        if let Some(real_time) = self.real_time {
+            out.bool("real_time", real_time);
         }
         Ok(())
     }
@@ -184,6 +211,30 @@ impl Shape for c::Start {
                 field: "profile_chain",
             });
         }
+        let input_sha256 = match fields.opt("input_sha256") {
+            Some(_) => Some(read_digest(fields, "input_sha256")?),
+            None => None,
+        };
+        let test_inputs = match fields.opt("test_inputs") {
+            Some(_) => {
+                let digests = fields.strings("test_inputs")?;
+                if digests.is_empty() || !digests.iter().all(|digest| is_digest(digest)) {
+                    return Err(WireError::WrongType {
+                        field: "test_inputs",
+                    });
+                }
+                digests
+            }
+            None => Vec::new(),
+        };
+        check_run_digests(tests.len(), &input_sha256, &test_inputs).map_err(|field| {
+            // A start without either is missing the run input digest, as before FX-START.
+            if input_sha256.is_none() && test_inputs.is_empty() {
+                WireError::Missing { field }
+            } else {
+                WireError::WrongType { field }
+            }
+        })?;
         let target = known(fields, "target", c::Target::parse)?;
         let bench_session = fields
             .opt("bench_session")
@@ -195,24 +246,71 @@ impl Shape for c::Start {
             .map(|v| v.bool("monitor"))
             .transpose()?;
         check_monitor(&target, monitor)?;
+        let images = match fields.opt("images") {
+            Some(_) => {
+                let images = fields.objects("images", |fields| {
+                    Ok(c::ImageInput {
+                        name: fields.string("name")?,
+                        path: fields.string("path")?,
+                    })
+                })?;
+                if images.is_empty() {
+                    return Err(WireError::WrongType { field: "images" });
+                }
+                images
+            }
+            None => Vec::new(),
+        };
+        let real_time = fields
+            .opt("real_time")
+            .map(|v| v.bool("real_time"))
+            .transpose()?;
+        check_simulated(&target, real_time, "real_time")?;
         Ok(Self {
             bench_session,
             tests,
             profile_chain,
-            input_sha256: read_digest(fields, "input_sha256")?,
+            input_sha256,
+            test_inputs,
             target,
             selection: fields.object("selection", c::Selection::read)?,
             output_parent: fields.string("output_parent")?,
             monitor,
+            images,
+            real_time,
         })
     }
 }
 /// The run monitor's subscription belongs to a simulated start (FX-SIMMON): a bench run's
 /// evidence is its connection's monitor, which `bench.observe` subscribes.
 fn check_monitor(target: &Known<c::Target>, monitor: Option<bool>) -> Result<(), WireError> {
-    match (target, monitor) {
-        (Known::Known(c::Target::Bench), Some(_)) => Err(WireError::WrongType { field: "monitor" }),
+    check_simulated(target, monitor, "monitor")
+}
+/// A member only a simulated start carries (the run monitor of FX-SIMMON, the real speed of
+/// FX-START): a bench start with it is the wrong shape.
+fn check_simulated(
+    target: &Known<c::Target>,
+    value: Option<bool>,
+    field: &'static str,
+) -> Result<(), WireError> {
+    match (target, value) {
+        (Known::Known(c::Target::Bench), Some(_)) => Err(WireError::WrongType { field }),
         _ => Ok(()),
+    }
+}
+/// The run digests of a start (FX-START): the run input digest of the whole run, or one run
+/// input digest per test file when there are two or more, never both and never neither. `Err`
+/// names the member that does not fit.
+fn check_run_digests(
+    tests: usize,
+    whole: &Option<String>,
+    each: &[String],
+) -> Result<(), &'static str> {
+    match (whole, each.is_empty()) {
+        (Some(_), true) => Ok(()),
+        (None, false) if tests >= 2 && each.len() == tests => Ok(()),
+        (None, true) => Err("input_sha256"),
+        (_, false) => Err("test_inputs"),
     }
 }
 

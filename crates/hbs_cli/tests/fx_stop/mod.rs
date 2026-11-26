@@ -330,7 +330,7 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
         .to_str()
         .unwrap()
         .to_owned();
-    debug.start.input_sha256 = SUITE_INPUT.to_owned();
+    debug.start.input_sha256 = Some(SUITE_INPUT.to_owned());
     debug.start.output_parent = folder.join("out").to_str().unwrap().to_owned();
     debug.breakpoints = vec![StepRef {
         input: Digest::new(&format!("sha256:{SUITE}")).unwrap(),

@@ -656,7 +656,11 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
     h.settle();
     let (run, session) = events(&mut h);
     start_debug(&mut h);
-    let first = paused(&run, DebugState::AtBreakpoint, 0).await;
+    // FX-START: the foreground's heartbeats are pulsed on every run update until the
+    // breakpoint (as `paused_real` does for the other real-engine debug runs here), so the
+    // engine's own heartbeat limit cannot run out before the test withholds them, however busy
+    // the PC is; only the withholding below ends the control.
+    let first = paused_real(&mut h, &run, DebugState::AtBreakpoint, 0).await;
     assert_eq!(first.step.as_ref().unwrap().line, 3);
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     station.update(&mut h.cx, |s, _| {
@@ -666,10 +670,49 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
     // without issuing any stop or debugger command in this test.
     let end = phase(&run, Phase::Ended).await;
     let outcome = end.outcome.as_ref().unwrap();
+    // What the test holds is the engine's own report as the run's record keeps it: one
+    // `control_lost` line, `heartbeat_expired`, and the run read back as control lost. The
+    // model's end cause is not held (FX-START report): it is `ControlLost(heartbeat_expired)`
+    // only when `run.finished` reaches the model before the engine's end; when the client's
+    // credit of a message before it is refused because the transport has already ended, the
+    // client ends the session first and the cause is that end (`EngineEnded(Transport(..))`).
+    // Every failure message names the cause the model received.
+    let received = &outcome.cause;
+    let folder = end
+        .folder
+        .as_ref()
+        .unwrap_or_else(|| panic!("no run folder; the model received {received:?}"));
+    let record = std::fs::read_to_string(folder.join("run.jsonl"))
+        .unwrap_or_else(|error| panic!("{error}; the model received {received:?}"));
+    // `heartbeat_expired` is a spelling of a control loss's reason only (`hbs_wire.md` 26).
+    let expired: Vec<&str> = record
+        .lines()
+        .filter(|line| line.contains("\"heartbeat_expired\""))
+        .collect();
     assert!(
-        matches!(outcome.cause, EndCause::ControlLost(reason) if reason.as_str()=="heartbeat_expired")
+        matches!(expired.as_slice(), [line] if line.contains("\"control_lost\"")),
+        "the record's heartbeat losses {expired:?}; the model received {received:?}"
     );
-    assert!(outcome.results.as_ref().unwrap().result().control_lost);
+    let results = outcome
+        .results
+        .as_ref()
+        .unwrap_or_else(|error| panic!("{error:?}; the model received {received:?}"));
+    assert!(
+        results.result().control_lost,
+        "the record read back without its loss; the model received {received:?}"
+    );
+    assert!(
+        results.result().stops.is_empty(),
+        "a stop in the record; the model received {received:?}"
+    );
+    assert!(
+        matches!(received, EndCause::ControlLost(reason) if reason.as_str() == "heartbeat_expired")
+            || matches!(
+                received,
+                EndCause::EngineEnded(hbs_station::EngineEnd::Transport(_))
+            ),
+        "the model received {received:?}"
+    );
     os_exit(&session).await;
     drop(h);
     scratch.finish();

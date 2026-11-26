@@ -1,0 +1,8 @@
+hbs-transcript 1 control · the run settings' remaining inputs (FX-START): two test files with their run digests, a tag, an image override and real speed
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"1111111111111111111111111111111111111111111111111111111111111111"},{"path":"*","sha256":"2222222222222222222222222222222222222222222222222222222222222222"}],"profile_chain":[{"path":"*","sha256":"3333333333333333333333333333333333333333333333333333333333333333"}],"test_inputs":["4444444444444444444444444444444444444444444444444444444444444444","5555555555555555555555555555555555555555555555555555555555555555"],"target":"simulated","selection":{"tests":[],"tags":["smoke"]},"output_parent":"*","images":[{"name":"app","path":"*"}],"real_time":true}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":0,"complete":true,"directory":"*"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{}}

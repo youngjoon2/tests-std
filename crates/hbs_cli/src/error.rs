@@ -50,6 +50,11 @@ pub enum CliError {
         option: &'static str,
         detail: String,
     },
+    /// A start at real speed of a run whose record would not be the one at virtual speed
+    /// (FX-START, `hbs_cli.md` "엔진 제어의 시작"): why, in both languages. No run folder.
+    RealTime {
+        detail: hbs_schema::language::LocalizedText,
+    },
     /// The request holds no test file (`hbs_cli.md` 20.4 A0): `count` is 0. A request of the
     /// command line always holds one or more.
     TestCount {
@@ -170,6 +175,7 @@ impl CliError {
             | CliError::ExpectedChain { .. }
             | CliError::InputDigest { .. }
             | CliError::RunOption { .. }
+            | CliError::RealTime { .. }
             | CliError::TestCount { .. }
             | CliError::NotUnicode { .. }
             | CliError::OutPath { .. }

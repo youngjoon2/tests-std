@@ -39,6 +39,7 @@ mod fx_std7;
 mod fx_twin;
 
 mod fx_simmon;
+mod fx_start;
 
 mod export;
 mod fmt;

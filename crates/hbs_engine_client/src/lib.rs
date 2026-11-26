@@ -19,6 +19,8 @@ use std::sync::Arc;
 /// The typed transport reason preserved in EngineEnd::Transport.
 pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
+/// FX-START (`hbs_wire.md` 25.1.1): an image override of a start.
+pub use hbs_wire::control::ImageInput;
 pub use hbs_wire::control::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,

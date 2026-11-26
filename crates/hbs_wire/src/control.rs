@@ -299,7 +299,7 @@ impl ErrorKind {
 }
 
 /// Exact mask paths, relative to the message body. Only the listed message shapes apply.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 21] = [
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 23] = [
     "client.version",
     "engine.version",
     "run",
@@ -314,6 +314,9 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 21] = [
     "start.tests[].path",
     "start.profile_chain[].path",
     "start.output_parent",
+    // FX-START: the image overrides of a start.
+    "images[].path",
+    "start.images[].path",
     "idle.output_parent",
     "halted.run",
     "folder",

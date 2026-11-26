@@ -224,7 +224,10 @@ async fn only_a_ready_foreground_advances_the_replay_heartbeat(cx: &mut TestAppC
             path: scratch.join("dut.toml").display().to_string(),
             sha256: "6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7".into(),
         }],
-        input_sha256: "1bfc09da25479a04bdbdb88da72502417e5bca36bdcf94a59e5f64a983005e6d".into(),
+        input_sha256: Some(
+            "1bfc09da25479a04bdbdb88da72502417e5bca36bdcf94a59e5f64a983005e6d".into(),
+        ),
+        test_inputs: vec![],
         target: Known::Known(Target::Simulated),
         selection: Selection {
             tests: vec![],
@@ -232,6 +235,8 @@ async fn only_a_ready_foreground_advances_the_replay_heartbeat(cx: &mut TestAppC
         },
         output_parent: scratch.display().to_string(),
         monitor: None,
+        images: vec![],
+        real_time: None,
     });
     let StartOutcome::Started(started) = start.await.unwrap_or_else(|error| panic!("{error:?}"))
     else {

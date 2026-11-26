@@ -319,6 +319,12 @@ fn run_target(
         CliError::Input(error) => say(err, &crate::text::input(error)),
         _ => (),
     })?;
+    real_speed_fits(bridge.as_deref(), &plan, &inputs.snapshot.registry).inspect_err(|error| {
+        say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), error),
+        );
+    })?;
 
     // 7: the run folder, the inputs in the order of the header, the units input, the header.
     let source = request.target.source();
@@ -646,6 +652,38 @@ fn run_folder_fits(parent: &std::path::Path) -> Result<(), CliError> {
     })
 }
 
+/// Real speed (FX-START, `hbs_cli.md` "엔진 제어의 시작"): a run whose plan calls a code
+/// command that runs in a simulation is refused it before its folder is made, naming the
+/// command. Such a command's process is bounded in real time (`PROCESS_LIMIT`, from the start
+/// of its invocation), so a wait its callbacks ask for would take that much of the wall clock at
+/// real speed and could end the command where the virtual clock would not: the record would not
+/// be the one of the same run at virtual speed. A plan its checks refuse calls nothing.
+fn real_speed_fits(
+    bridge: Option<&crate::run_bridge::RunBridge>,
+    plan: &Plan,
+    registry: &hbs_catalog::Registry,
+) -> Result<(), CliError> {
+    if !bridge.is_some_and(crate::run_bridge::RunBridge::real_time) {
+        return Ok(());
+    }
+    let Ok(runnable) = plan.clone().into_runnable() else {
+        return Ok(());
+    };
+    let called = hbs_plan::required_commands(&runnable)
+        .into_iter()
+        .find(|id| crate::packs::command::host::runs_in_simulation(registry, id));
+    match called {
+        None => Ok(()),
+        Some(id) => Err(CliError::RealTime {
+            detail: hbs_schema::human_text!(
+                "the run calls the code command {}, whose process has a limit of real time",
+                "실행이 코드 명령 {}을 부르고, 그 프로세스의 한도는 실제 시간이다",
+                id.as_text()
+            ),
+        }),
+    }
+}
+
 fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {
     for (index, image) in request.images.iter().enumerate() {
         if request.images[..index]
@@ -732,13 +770,36 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
             }));
         }
     }
-    if expected.input_digest != *digest {
-        return Err(CliError::InputDigest {
-            expected: expected.input_digest.clone(),
+    match &expected.input_digest {
+        crate::ExpectedRunDigest::Whole(whole) if whole != digest => Err(CliError::InputDigest {
+            expected: whole.clone(),
             actual: digest.clone(),
-        });
+        }),
+        crate::ExpectedRunDigest::Whole(_) => Ok(()),
+        // FX-START: the run digest of each test file alone, as the app's workspace makes it
+        // for each file it analyses. A count that is not the tests' is the first file's
+        // mismatch with nothing; the first file that differs is named by its digests.
+        crate::ExpectedRunDigest::PerTest(each) => {
+            let actual = run_inputs::test_digests(inputs);
+            if each.len() != actual.len() {
+                return Err(CliError::ExpectedChain {
+                    detail: hbs_schema::human_text!(
+                        "expected the run digests of {} test files, read {}",
+                        "테스트 파일 {}개의 실행 다이제스트를 기대, 읽은 파일 {}개",
+                        each.len(),
+                        actual.len()
+                    ),
+                });
+            }
+            match each.iter().zip(&actual).find(|(e, a)| e != a) {
+                Some((expected, actual)) => Err(CliError::InputDigest {
+                    expected: expected.clone(),
+                    actual: actual.clone(),
+                }),
+                None => Ok(()),
+            }
+        }
     }
-    Ok(())
 }
 
 /// What the header is made of (`hbs_cli.md` 6.3, 20.8).
@@ -1149,10 +1210,37 @@ mod tests {
                         digest: hbs_files::digest(DUT_TEXT.as_bytes()),
                     },
                 ],
-                input_digest: digest.clone(),
+                input_digest: crate::ExpectedRunDigest::Whole(digest.clone()),
             }),
         };
         assert_eq!(super::verify_expected(&request, inputs, &digest), Ok(()));
+        // FX-START: the run digest of each test file alone. With one test file it is the run
+        // input digest A12 makes (the bundle above is a hand value, so its form is checked
+        // against the loader's digest of the same inputs).
+        let whole = crate::run_inputs::input_digest(inputs);
+        assert_eq!(
+            crate::run_inputs::test_digests(inputs),
+            std::slice::from_ref(&whole)
+        );
+        let mut each = request.clone();
+        each.expected.as_mut().unwrap().input_digest =
+            crate::ExpectedRunDigest::PerTest(vec![whole.clone()]);
+        assert_eq!(super::verify_expected(&each, inputs, &digest), Ok(()));
+        each.expected.as_mut().unwrap().input_digest =
+            crate::ExpectedRunDigest::PerTest(vec![digest.clone()]);
+        assert_eq!(
+            super::verify_expected(&each, inputs, &digest),
+            Err(CliError::InputDigest {
+                expected: digest.clone(),
+                actual: whole.clone(),
+            })
+        );
+        each.expected.as_mut().unwrap().input_digest =
+            crate::ExpectedRunDigest::PerTest(vec![whole.clone(), whole]);
+        assert!(matches!(
+            super::verify_expected(&each, inputs, &digest),
+            Err(CliError::ExpectedChain { .. })
+        ));
         for mutation in 0..5 {
             let mut changed = request.clone();
             let expected = changed.expected.as_mut().unwrap();
@@ -1164,7 +1252,11 @@ mod tests {
                 2 => {
                     expected.profile_chain[1].digest = hbs_files::digest(b"EXAMPLE_CHANGED_PARENT")
                 }
-                3 => expected.input_digest = hbs_files::digest(b"EXAMPLE_CHANGED_BUNDLE"),
+                3 => {
+                    expected.input_digest = crate::ExpectedRunDigest::Whole(hbs_files::digest(
+                        b"EXAMPLE_CHANGED_BUNDLE",
+                    ))
+                }
                 _ => changed.tests[0].expected = None,
             }
             let error = super::verify_expected(&changed, inputs, &digest).unwrap_err();

@@ -834,6 +834,13 @@ impl Models {
 - **`LoopRounds`(FR-GAP-20의 (3)).** 조립은 실행 패널에 `RunPanel::set_loop_rounds`로 반복 회차의 전체를 답하는 함수를 준다. 패널은 계획을 갖지 않는다. 함수는 실행한 테스트 파일의 열린 문서의 분석 계획에서 그 줄을 둘러싼 반복의 횟수를 바깥부터 준다(`repeat`이 적은 수, `for each`의 값 수, 실행이 정하는 횟수는 `None`). 그 계획의 첫 파일 다이제스트가 요청의 테스트 파일 다이제스트일 때만 답한다(다른 바이트의 계획으로 짓지 않는다). 그 밖에는 답이 없고 패널은 `모름(이 실행의 계획 없음)`이다(`hbs_view_run.md`의 FX-UI2b 절).
 - 시험: `tests/fx_ui2`의 `lines_accepted_before_a_restart_are_reviewed_before_the_first_run_after_it`, `the_run_panel_comes_forward_when_it_shows_a_rerun_confirmation`, `tests/fx_ui2b`의 `a_running_round_shows_its_loop_total_from_the_plan_of_the_run_s_bytes`.
 
+### 49.33.2 실행 설정의 이미지 파일 (꾸러미 FX-START, 판정 96 물결 3, FR-FNB-27)
+
+- **경로 창.** 실행 설정이 이미지 행에서 `hbs_view_run::ImageFileWanted {name}`을 내면 조립(`assembly_run.rs`)이 시스템의 경로 창(`prompt_for_paths`, 파일 하나, 폴더 아님)을 열고 고른 경로를 `RunSettingsView::set_image(name, path)`로 준다. 취소하면 아무것도 바꾸지 않는다. 창이 실패하면 경고 알림 `Image file · Unavailable (the system path window failed)`/`이미지 파일 · 쓸 수 없음(시스템 경로 창이 실패함)`, 답 없이 끝나면 `… (the system path window gave no answer)`/`…(시스템 경로 창이 답하지 않음)`이다. 플랫폼이 준 실패의 글은 한 언어라 보이지 않는다. 설정이 거부하면(실행을 준비하는 중, 선언하지 않은 이름) 그 거부의 글이 경고 알림이다. 파일을 읽거나 해시하지 않는다(엔진이 시작 때 해시한다, `hbs_wire.md` 25.1.1절).
+- **벤치가 연결된 동안(`fix.md` R2).** 경로 창은 조립의 다른 경로 창처럼 경고 `hbstudio.system-path`(「시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없습니다」, [취소]/[경로 창 열기], `assembly_bench.rs`의 `PathPurpose::Image`) 뒤에 연다(49.13). 주 창의 덮개는 하나라 실행 설정이 경고에 자리를 비키고(대화 상자를 닫고 그 뷰를 지닌다), 경고에 답하면 같은 실행 설정이 돌아온다(`Assembly::run_settings_back`): [경로 창 열기]면 그 위에 경로 창이 열리고, [취소]면 아무것도 바꾸지 않는다. 경고를 열지 못하면 그 까닭의 알림 뒤 설정이 돌아온다.
+- **실행.** 여러 파일·여러 프로필·이미지·실제 속도의 실행은 실행 설정과 실행 모델이 제어 `Start`로 엔진에 보내고 엔진이 `hbs run`과 같이 푼다(`hbs_view_run.md`, `hbs_runs.md`의 FX-START 절). 조립이 더하는 것은 위의 경로 창뿐이다.
+- **시험.** `tests/fx_start`(한도 있는 감독기 아래 실제 `hbs.exe`와 `hbs-sim.exe`, 예제 프로젝트): 고치고 저장하지 않은 `pair_a.hbt`에 다른 철자의 경로로 탭에 열린 `pair_b.hbt`와 태그 `pair`를 고르면 `저장하고 실행`, 한 실행이고 그 기록이 같은 파일의 `hbs run … --tag pair`의 것(머리의 가린 자리 밖), `ecu_a`와 `ecu_b`가 두 실행이고 각 기록이 그 프로필의 `hbs run`의 것이며 패널의 차례가 실패한 `ecu_b`를 앞에 두고 그 뒤 프로필 하나의 실행에는 차례가 없음, 이미지 행의 경로 창(파일 하나)으로 고른 파일의 기록이 `hbs run --image`의 것이고 고정이 다른 프로필은 `image-digest-mismatch`. 프로세스 없이: 다른 탭의 저장 안 된 글의 태그와 테스트가 범위 행에 있음(`the_scopes_of_a_file_open_in_another_tab_are_those_of_its_open_text`), 벤치가 연결된 동안 경고 뒤에 경로 창이 열리고 같은 설정이 그 파일을 받음(`while_a_bench_is_connected_the_image_window_opens_after_the_warning`).
+
 탭 저장 요청(49.5)은 원문 보기에서 진행 중인 조합을 한 번 확정한 뒤 그 판을 저장한다. 창 닫기(49.6)는 앞서 요청한 화면 상태 쓰기의 응답을 받은 뒤 마지막 세션 상태를 쓴다. 저장소가 유휴 상태가 되고 마지막 응답을 받은 뒤 창을 닫는다.
 
 ## 4단계 창 조립 계약 (49.13 확장)

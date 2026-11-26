@@ -1,6 +1,9 @@
 use crate::{ConfirmState, RunPanelError, RunServices, WorkStep};
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
-use hbs_runs::{Phase, RunInputFile, RunRequest, RunScope, Runs, RunsEvent};
+use hbs_runs::{
+    EndCause, Phase, RunChoices, RunImage, RunInputFile, RunMoreFile, RunRequest, RunScope, Runs,
+    RunsEvent,
+};
 use hbs_station::{SessionEnd, SessionState, Station, StationEvent};
 use hbs_text::Revision;
 use hbs_workspace::{
@@ -137,15 +140,60 @@ pub(super) enum LaunchEvent {
     Failed(hbs_schema::language::LocalizedText),
     Idle,
 }
+/// What the run settings start (FX-START; FR-UXB-25, FR-GAP-10 (2), FR-GAP-14, FR-FNB-27,
+/// judgment D-28): the test files of one run, the scope over them, the DUT profiles (one run
+/// each, in this order), the image overrides, real speed and the debug mode.
+#[derive(Clone, Debug)]
+pub(super) struct LaunchChoice {
+    pub files: Vec<Arc<Path>>,
+    pub scope: RunScope,
+    pub profiles: Vec<Arc<Path>>,
+    pub images: Arc<[RunImage]>,
+    pub real_time: bool,
+    pub mode: Option<bool>,
+}
+/// The image overrides and real speed of a launch, the same for each of its runs.
+#[derive(Clone, Debug, Default)]
+struct Extras {
+    images: Arc<[RunImage]>,
+    real_time: bool,
+}
 struct Pending {
     mode: Option<bool>,
     resolving: Option<Arc<()>>,
     resolved: Option<Arc<hbs_workspace::RunBreakpoints>>,
-    document: DocumentId,
+    /// The test files of the run, in the order chosen (one in a debug run).
+    documents: Vec<DocumentId>,
     scope: RunScope,
     saving: HashMap<DocumentId, Revision>,
     saved: bool,
-    request: Option<(AnalysisKey, RunRequest)>,
+    extras: Extras,
+    /// The analysis key of each document's inputs, the request and its choices, while the
+    /// session opens.
+    request: Option<(Vec<AnalysisKey>, RunRequest, RunChoices)>,
+}
+/// The test files of a launch being opened as documents (a file the person chose that no tab
+/// holds, or the files of a rerun).
+struct Opening {
+    files: Vec<Arc<Path>>,
+    /// Each open request with the chosen file it opens: the document it answers is that file's,
+    /// whatever spelling of the path its tab has (`fix.md` F7).
+    waiting: Vec<(OpenRequest, Arc<Path>)>,
+    opened: Vec<(Arc<Path>, DocumentId)>,
+    scope: RunScope,
+    mode: Option<bool>,
+    extras: Extras,
+}
+/// A launch of several DUT profiles (judgment D-28): one run per profile, in order, each its own
+/// record. The workspace's DUT profile is each run's in turn (its analysis is the run's inputs)
+/// and is the first again at the end.
+struct Series {
+    profiles: Vec<Arc<Path>>,
+    next: usize,
+    files: Vec<Arc<Path>>,
+    scope: RunScope,
+    mode: Option<bool>,
+    extras: Extras,
 }
 struct LiveMarks {
     run: hbs_runs::RunId,
@@ -167,7 +215,10 @@ pub(super) struct Launch {
     project: Entity<hbs_workspace::Project>,
     pub work: Option<WorkStep>,
     pending: Option<Pending>,
-    opening: Option<(OpenRequest, RunScope)>,
+    opening: Option<Opening>,
+    series: Option<Series>,
+    /// The run this launch started and has not seen end.
+    running: Option<hbs_runs::RunId>,
     generation: Option<u64>,
     owns_session: bool,
     _subscriptions: Vec<Subscription>,
@@ -196,6 +247,8 @@ impl Launch {
             work: None,
             pending: None,
             opening: None,
+            series: None,
+            running: None,
             generation: None,
             owns_session: false,
             _subscriptions: subscriptions,
@@ -241,6 +294,12 @@ impl Launch {
         self.opening = None;
         self.review = None;
         self.runs.update(cx, |runs, _| runs.cancel_review());
+        // A series of DUT profiles stops: the profiles after this one do not run (FX-START).
+        if let Some(series) = self.series.take() {
+            let why = detail.clone();
+            self.runs.update(cx, |runs, cx| runs.stop_series(why, cx));
+            self.choose_profile(series.profiles.first().cloned(), cx);
+        }
         let owned = std::mem::take(&mut self.owns_session);
         if self.generation.take().is_some()
             && owned
@@ -256,6 +315,7 @@ impl Launch {
     fn available(&self, cx: &Context<Self>) -> Result<(), RunPanelError> {
         if self.pending.is_some()
             || self.opening.is_some()
+            || self.series.is_some()
             || self.generation.is_some()
             || self
                 .runs
@@ -271,33 +331,218 @@ impl Launch {
         }
         Ok(())
     }
+    /// Starts what the run settings chose (FX-START). A choice of several DUT profiles is one
+    /// run per profile in their order (judgment D-28), each its own record, and is a
+    /// simulation's only: a bench run takes the profile of its board. A debug run takes one test
+    /// file and one profile: its breakpoints are resolved against that file's plan.
     pub fn confirm(
         &mut self,
-        doc: DocumentId,
-        scope: RunScope,
-        mode: Option<bool>,
+        choice: LaunchChoice,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
+        let refuse = |english: &'static str, korean: &'static str| {
+            Err(error(crate::words(|lang| lang.label(english, korean))))
+        };
+        if choice.files.is_empty() {
+            return refuse("No test file chosen", "고른 테스트 파일 없음");
+        }
+        if choice.profiles.is_empty() {
+            return refuse("No DUT profile selected", "DUT 프로필을 고르지 않음");
+        }
+        if choice.mode.is_some() && (choice.files.len() > 1 || choice.profiles.len() > 1) {
+            return refuse(
+                "A debug run takes one test file and one DUT profile",
+                "디버그 실행은 테스트 파일 하나와 DUT 프로필 하나로 돈다",
+            );
+        }
+        let context = self.context.read(cx).snapshot();
+        if choice.profiles.len() > 1 && context.target == Some(Target::Bench) {
+            return refuse(
+                "A bench run takes one DUT profile",
+                "벤치 실행은 DUT 프로필 하나로 돈다",
+            );
+        }
         self.review_for_rerun = false;
-        self.documents.update(cx, |docs, cx| {
-            docs.select_debug_scope(doc, debug_selection(&scope), cx)
+        let extras = Extras {
+            images: choice.images.clone(),
+            real_time: choice.real_time,
+        };
+        if choice.profiles.len() > 1 {
+            let profiles: Arc<[Arc<Path>]> = choice.profiles.iter().cloned().collect();
+            self.runs
+                .update(cx, |runs, cx| runs.begin_series(profiles, cx));
+            self.series = Some(Series {
+                profiles: choice.profiles,
+                next: 0,
+                files: choice.files,
+                scope: choice.scope,
+                mode: choice.mode,
+                extras,
+            });
+            return self.series_run(cx);
+        }
+        if context.dut.as_ref() != choice.profiles.first() {
+            return refuse(
+                "The chosen DUT profile is not the workspace's",
+                "고른 DUT 프로필이 작업공간의 것이 아님",
+            );
+        }
+        self.prepare(choice.files, choice.scope, choice.mode, extras, false, cx)
+    }
+    /// The next run of the series: the workspace's DUT profile becomes that run's, and the run
+    /// waits for the analysis of its files with it.
+    fn series_run(&mut self, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        let Some(series) = &self.series else {
+            return Ok(());
+        };
+        let Some(profile) = series.profiles.get(series.next).cloned() else {
+            return Ok(());
+        };
+        let (files, scope, mode, extras) = (
+            series.files.clone(),
+            series.scope.clone(),
+            series.mode,
+            series.extras.clone(),
+        );
+        self.choose_profile(Some(profile), cx);
+        self.prepare(files, scope, mode, extras, true, cx)
+    }
+    /// The workspace's DUT profile is `profile` for a simulation, when it is not already.
+    fn choose_profile(&mut self, profile: Option<Arc<Path>>, cx: &mut Context<Self>) {
+        let context = self.context.read(cx).snapshot();
+        if profile.is_none() || context.dut == profile {
+            return;
+        }
+        self.context.update(cx, |c, cx| {
+            c.set(
+                profile,
+                context.bench.clone(),
+                context.target.or(Some(Target::Simulation)),
+                cx,
+            )
         });
-        self.pending = Some(Pending {
+    }
+    /// The run of `files`: each one's document, opened when no tab holds it, then its inputs.
+    fn prepare(
+        &mut self,
+        files: Vec<Arc<Path>>,
+        scope: RunScope,
+        mode: Option<bool>,
+        extras: Extras,
+        wait_stale: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        let mut opened = Vec::new();
+        let mut waiting = Vec::new();
+        for path in &files {
+            if let Some(id) = self.id(path, cx) {
+                opened.push((path.clone(), id));
+                continue;
+            }
+            let opening = self
+                .documents
+                .update(cx, |d, cx| d.open(path, cx))
+                .map_err(|e| {
+                    error(crate::words(|lang| {
+                        format!(
+                            "{} · {}",
+                            path.display(),
+                            hbs_workspace::document_words::open_error_text_in(
+                                crate::model_language(lang),
+                                &e
+                            )
+                        )
+                    }))
+                })
+                .inspect_err(|e| {
+                    let detail = match e {
+                        RunPanelError::Unavailable(text) => text.clone(),
+                    };
+                    self.fail(detail, cx);
+                })?;
+            waiting.push((opening, path.clone()));
+        }
+        let opening = Opening {
+            files,
+            waiting,
+            opened,
+            scope,
             mode,
+            extras,
+        };
+        if !opening.waiting.is_empty() {
+            self.opening = Some(opening);
+            self.set_work(WorkStep::Analysis, cx);
+            return Ok(());
+        }
+        self.pend(opening, wait_stale, cx)
+    }
+    /// Every document of `opening` is open: its inputs are prepared.
+    fn pend(
+        &mut self,
+        opening: Opening,
+        wait_stale: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        // Every chosen file is a document of the run, each a document of its own (`fix.md` F7):
+        // a file left without one, or two chosen paths that are one document (one file spelled
+        // twice), is said and the run does not start.
+        let mut documents: Vec<DocumentId> = Vec::new();
+        for path in &opening.files {
+            let shown = path.display().to_string();
+            let Some(id) = opening
+                .opened
+                .iter()
+                .find(|(opened, _)| opened == path)
+                .map(|(_, id)| *id)
+            else {
+                let detail = crate::words(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "The chosen test file was not opened · {shown}",
+                        "고른 테스트 파일이 열리지 않음 · {shown}"
+                    )
+                });
+                self.fail(detail.clone(), cx);
+                return Err(error(detail));
+            };
+            if documents.contains(&id) {
+                let detail = crate::words(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "The same test file is chosen twice · {shown}",
+                        "같은 테스트 파일을 두 번 고름 · {shown}"
+                    )
+                });
+                self.fail(detail.clone(), cx);
+                return Err(error(detail));
+            }
+            documents.push(id);
+        }
+        if let Some(first) = documents.first() {
+            let selection = debug_selection(&opening.scope);
+            self.documents.update(cx, |docs, cx| {
+                docs.select_debug_scope(*first, selection, cx)
+            });
+        }
+        self.pending = Some(Pending {
+            mode: opening.mode,
             resolving: None,
             resolved: None,
-            document: doc,
-            scope,
+            documents,
+            scope: opening.scope,
             saving: HashMap::new(),
             saved: false,
+            extras: opening.extras,
             request: None,
         });
-        self.advance(false, cx)
+        self.advance(wait_stale, cx)
     }
     pub fn rerun(
         &mut self,
         request: &RunRequest,
+        choices: &RunChoices,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
@@ -328,37 +573,21 @@ impl Launch {
                 rerun_differs(lang, request, &context).unwrap_or_default()
             })));
         }
-        if let Some(id) = self.id(&request.file.path, cx) {
-            self.pending = Some(Pending {
-                mode: self.last_mode,
-                resolving: None,
-                resolved: None,
-                document: id,
-                scope: request.scope.clone(),
-                saving: HashMap::new(),
-                saved: false,
-                request: None,
-            });
-            return self.advance(true, cx);
-        }
-        let opening = self
-            .documents
-            .update(cx, |d, cx| d.open(&request.file.path, cx))
-            .map_err(|e| {
-                error(crate::words(|lang| {
-                    format!(
-                        "{} · {}",
-                        request.file.path.display(),
-                        hbs_workspace::document_words::open_error_text_in(
-                            crate::model_language(lang),
-                            &e
-                        )
-                    )
-                }))
-            })?;
-        self.opening = Some((opening, request.scope.clone()));
-        self.set_work(WorkStep::Analysis, cx);
-        Ok(())
+        // The last run's files, images and speed again (FX-START).
+        let mut files = vec![request.file.path.clone()];
+        files.extend(choices.more.iter().map(|more| more.file.path.clone()));
+        let extras = Extras {
+            images: choices.images.clone(),
+            real_time: choices.real_time,
+        };
+        self.prepare(
+            files,
+            request.scope.clone(),
+            self.last_mode,
+            extras,
+            true,
+            cx,
+        )
     }
     fn id(&self, path: &Path, cx: &Context<Self>) -> Option<DocumentId> {
         let docs = self.documents.read(cx);
@@ -377,17 +606,45 @@ impl Launch {
         {
             return Ok(());
         }
-        let id = p.document;
+        let documents = p.documents.clone();
         let saved = p.saved;
         let scope = p.scope.clone();
-        match self.analysis.read(cx).run_inputs(id) {
-            RunInputsState::Unavailable(RunInputsReason::Stale) if wait_stale || saved => {
-                self.set_work(WorkStep::Analysis, cx);
-                Ok(())
+        let extras = p.extras.clone();
+        // Every file of the run (FX-START): its inputs, the unsaved ones saved first (EXE-8).
+        let mut readies: Vec<Arc<RunInputs>> = Vec::new();
+        let mut unsaved: Vec<Arc<Path>> = Vec::new();
+        for &doc in &documents {
+            match self.analysis.read(cx).run_inputs(doc) {
+                RunInputsState::Unavailable(RunInputsReason::Stale) if wait_stale || saved => {
+                    self.set_work(WorkStep::Analysis, cx);
+                    return Ok(());
+                }
+                RunInputsState::Unavailable(RunInputsReason::Unsaved(paths)) if !saved => {
+                    for path in paths.iter() {
+                        if !unsaved.contains(path) {
+                            unsaved.push(path.clone());
+                        }
+                    }
+                }
+                RunInputsState::Unavailable(r) => {
+                    let r = error(crate::words(|lang| reason(lang, &r)));
+                    self.fail(crate::words(|lang| r.text(lang)), cx);
+                    return Err(r);
+                }
+                RunInputsState::Ready(ready) => {
+                    // Project and context changes can precede Analysis's delivery of their events.
+                    if !self.current_inputs(doc, &ready, cx) {
+                        self.set_work(WorkStep::Analysis, cx);
+                        return Ok(());
+                    }
+                    readies.push(ready);
+                }
             }
-            RunInputsState::Unavailable(RunInputsReason::Unsaved(paths)) if !saved => {
+        }
+        match unsaved.is_empty() {
+            false => {
                 let mut saving = HashMap::new();
-                for path in paths.iter() {
+                for path in unsaved.iter() {
                     let Some(id) = self.id(path, cx) else {
                         let r = error(crate::words(|lang| {
                             hbs_ui::ui_format!(
@@ -437,17 +694,17 @@ impl Launch {
                 self.set_work(WorkStep::Saving, cx);
                 Ok(())
             }
-            RunInputsState::Unavailable(r) => {
-                let r = error(crate::words(|lang| reason(lang, &r)));
-                self.fail(crate::words(|lang| r.text(lang)), cx);
-                Err(r)
-            }
-            RunInputsState::Ready(ready) => {
-                // Project and context changes can precede Analysis's delivery of their events.
-                if !self.current_inputs(id, &ready, cx) {
-                    self.set_work(WorkStep::Analysis, cx);
+            true => {
+                let (Some(&id), Some(ready)) = (documents.first(), readies.first().cloned()) else {
+                    let r = error(crate::words(|lang| {
+                        lang.label("No test file chosen", "고른 테스트 파일 없음")
+                    }));
+                    self.fail(crate::words(|lang| r.text(lang)), cx);
+                    return Err(r);
+                };
+                let Some(p) = &self.pending else {
                     return Ok(());
-                }
+                };
                 let mode = p.mode;
                 let resolved = p.resolved.clone();
                 if mode.is_some() {
@@ -531,7 +788,13 @@ impl Launch {
                         return Err(e);
                     }
                 };
-                let mut request = make_request(&ready, scope);
+                let (mut request, choices) = match make_request(&readies, scope, &extras) {
+                    Ok(made) => made,
+                    Err(e) => {
+                        self.fail(crate::words(|lang| e.text(lang)), cx);
+                        return Err(e);
+                    }
+                };
                 request.target = target;
                 if let Some(review) = self
                     .runs
@@ -550,17 +813,20 @@ impl Launch {
                         self.fail(crate::words(|lang| e.text(lang)), cx);
                         return Err(e);
                     };
-                    self.owns_session = !bench_run;
+                    // The session of the series' first run stays the session of its next ones.
+                    self.owns_session |= !bench_run;
                     self.generation = Some(generation);
                     self.pending = None;
-                    let result = self.runs.update(cx, |s, cx| match (mode, &resolved) {
-                        (Some(pause), Some(r)) => {
-                            s.start_debug(generation, control, request, r.steps.to_vec(), pause, cx)
-                        }
-                        _ => s.start(generation, control, request, cx),
+                    let debug = match (mode, &resolved) {
+                        (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
+                        _ => None,
+                    };
+                    let result = self.runs.update(cx, |s, cx| {
+                        s.start_with(generation, control, request, choices, debug, cx)
                     });
                     match result {
                         Ok(id) => {
+                            self.running = Some(id);
                             self.begin_live(id, resolved, cx);
                             self.last_mode = mode;
                             self.work = None;
@@ -581,7 +847,8 @@ impl Launch {
                         self.owns_session = true;
                         self.generation = Some(self.station.read(cx).snapshot().generation);
                         if let Some(p) = &mut self.pending {
-                            p.request = Some((ready.key, request));
+                            let keys = readies.iter().map(|ready| ready.key).collect();
+                            p.request = Some((keys, request, choices));
                         }
                         self.set_work(WorkStep::Session, cx);
                         Ok(())
@@ -609,39 +876,50 @@ impl Launch {
     fn doc_event(&mut self, _: Entity<Documents>, event: &DocumentEvent, cx: &mut Context<Self>) {
         match event {
             DocumentEvent::Opened { request, id }
-                if self.opening.as_ref().is_some_and(|(r, _)| r == request) =>
+                if self
+                    .opening
+                    .as_ref()
+                    .is_some_and(|o| o.waiting.iter().any(|(r, _)| r == request)) =>
             {
-                if let Some((_, scope)) = self.opening.take() {
-                    self.pending = Some(Pending {
-                        mode: self.last_mode,
-                        resolving: None,
-                        resolved: None,
-                        document: *id,
-                        scope,
-                        saving: HashMap::new(),
-                        saved: false,
-                        request: None,
-                    });
-                    let _ = self.advance(true, cx);
+                let Some(opening) = &mut self.opening else {
+                    return;
+                };
+                // The document answers the chosen file its request opened, whatever spelling of
+                // the path its tab has (`Documents::open` answers an open tab of the file).
+                if let Some(at) = opening.waiting.iter().position(|(r, _)| r == request) {
+                    let (_, chosen) = opening.waiting.remove(at);
+                    opening.opened.push((chosen, *id));
+                }
+                if opening.waiting.is_empty()
+                    && let Some(opening) = self.opening.take()
+                {
+                    // A refusal of `pend` was said by it (`fail`).
+                    let _refused = self.pend(opening, true, cx);
                 }
             }
             DocumentEvent::OpenFailed {
                 request,
                 path,
                 error,
-            } if self.opening.as_ref().is_some_and(|(r, _)| r == request) => self.fail(
-                crate::words(|lang| {
-                    format!(
-                        "{} · {}",
-                        path.display(),
-                        hbs_workspace::document_words::open_error_text_in(
-                            crate::model_language(lang),
-                            error
+            } if self
+                .opening
+                .as_ref()
+                .is_some_and(|o| o.waiting.iter().any(|(r, _)| r == request)) =>
+            {
+                self.fail(
+                    crate::words(|lang| {
+                        format!(
+                            "{} · {}",
+                            path.display(),
+                            hbs_workspace::document_words::open_error_text_in(
+                                crate::model_language(lang),
+                                error
+                            )
                         )
-                    )
-                }),
-                cx,
-            ),
+                    }),
+                    cx,
+                )
+            }
             DocumentEvent::Saved { id, revision }
                 if self
                     .pending
@@ -681,7 +959,7 @@ impl Launch {
                 if self
                     .pending
                     .as_ref()
-                    .is_some_and(|p| p.document == *id || p.saving.contains_key(id)) =>
+                    .is_some_and(|p| p.documents.contains(id) || p.saving.contains_key(id)) =>
             {
                 self.fail(
                     crate::words(|lang| lang.label("Input document closed", "입력 문서가 닫힘")),
@@ -698,7 +976,10 @@ impl Launch {
         cx: &mut Context<Self>,
     ) {
         if let AnalysisEvent::Updated { id, .. } | AnalysisEvent::UnsavedInputs { id, .. } = event
-            && self.pending.as_ref().is_some_and(|p| p.document == *id)
+            && self
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.documents.contains(id))
         {
             let _ = self.advance(true, cx);
         }
@@ -712,7 +993,7 @@ impl Launch {
                 let Some(p) = self.pending.take() else {
                     return;
                 };
-                let Some((key, request)) = p.request else {
+                let Some((keys, request, choices)) = p.request else {
                     self.fail(
                         crate::words(|lang| {
                             lang.label("No prepared run inputs", "준비한 실행 입력 없음")
@@ -721,8 +1002,16 @@ impl Launch {
                     );
                     return;
                 };
-                if !matches!(self.analysis.read(cx).run_inputs(p.document),RunInputsState::Ready(now) if now.key==key && now.digest==request.input_digest && self.current_inputs(p.document, &now, cx))
-                {
+                // Each file's inputs are still those the request names (FX-START).
+                let digests = std::iter::once(&request.input_digest)
+                    .chain(choices.more.iter().map(|more| &more.input_digest));
+                let unchanged = p.documents.len() == keys.len()
+                    && p.documents.iter().zip(&keys).zip(digests).all(|((doc, key), digest)| {
+                        matches!(self.analysis.read(cx).run_inputs(*doc), RunInputsState::Ready(now)
+                            if now.key == *key && now.digest == *digest
+                                && self.current_inputs(*doc, &now, cx))
+                    });
+                if !unchanged {
                     self.fail(
                         crate::words(|lang| lang.label("Run inputs changed", "실행 입력이 바뀜")),
                         cx,
@@ -730,7 +1019,7 @@ impl Launch {
                     return;
                 }
                 let still_same = p.resolved.as_ref().map_or(p.mode.is_none(), |r| {
-                    r.basis.saved.key == key && r.current(self.documents.read(cx))
+                    keys.first() == Some(&r.basis.saved.key) && r.current(self.documents.read(cx))
                 });
                 if !still_same
                     || authorized_target(self.station.read(cx), &self.context.read(cx).snapshot())
@@ -747,18 +1036,15 @@ impl Launch {
                     );
                     return;
                 }
-                match self.runs.update(cx, |s, cx| match (p.mode, &p.resolved) {
-                    (Some(pause), Some(r)) => s.start_debug(
-                        *generation,
-                        control.clone(),
-                        request,
-                        r.steps.to_vec(),
-                        pause,
-                        cx,
-                    ),
-                    _ => s.start(*generation, control.clone(), request, cx),
+                let debug = match (p.mode, &p.resolved) {
+                    (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
+                    _ => None,
+                };
+                match self.runs.update(cx, |s, cx| {
+                    s.start_with(*generation, control.clone(), request, choices, debug, cx)
                 }) {
                     Ok(id) => {
+                        self.running = Some(id);
                         self.begin_live(id, p.resolved, cx);
                         self.last_mode = p.mode;
                         self.work = None;
@@ -997,8 +1283,55 @@ impl Launch {
             self.documents
                 .update(cx, |docs, cx| docs.set_live_step(step, cx));
         }
+        if let RunsEvent::Changed(s) = e
+            && let Some(ended) = s
+                .current
+                .as_ref()
+                .filter(|r| Some(r.id) == self.running && r.phase == Phase::Ended)
+        {
+            self.running = None;
+            // A series of DUT profiles goes on with its next profile in the same session,
+            // unless the person stopped this run: then the others do not run (FX-START, the
+            // command line's rule for a person's signal, `hbs_cli.md` 20.7.1 item 7).
+            let stopped = ended
+                .outcome
+                .as_ref()
+                .is_some_and(|o| o.cause == EndCause::Stopped);
+            let more = self.series.as_mut().map(|series| {
+                series.next += 1;
+                (
+                    series.next < series.profiles.len(),
+                    series.profiles.first().cloned(),
+                )
+            });
+            match more {
+                Some((true, _)) if !stopped => {
+                    let _ = self.series_run(cx);
+                    return;
+                }
+                Some((_, first)) => {
+                    self.series = None;
+                    if stopped {
+                        self.runs.update(cx, |runs, cx| {
+                            runs.stop_series(
+                                crate::words(|lang| {
+                                    hbs_schema::language::StatusWord::Stopped
+                                        .label_with(lang.labels())
+                                }),
+                                cx,
+                            )
+                        });
+                    }
+                    self.choose_profile(first, cx);
+                }
+                None => {}
+            }
+        }
         if self.generation.is_some()
             && self.pending.is_none()
+            && self.opening.is_none()
+            && self.series.is_none()
+            && self.running.is_none()
             && let RunsEvent::Changed(s) = e
             && s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended)
         {
@@ -1024,16 +1357,61 @@ fn file(input: &AnalysisInput) -> RunInputFile {
         digest: input.digest.clone(),
     }
 }
-fn make_request(i: &RunInputs, scope: RunScope) -> RunRequest {
-    RunRequest {
-        target: hbs_runs::RunTarget::Simulated,
-        file: file(&i.test),
-        scope,
-        profile_chain: i.profile_chain.iter().map(file).collect(),
-        inputs: i.files.iter().map(file).collect(),
-        input_digest: i.digest.clone(),
-        out: i.out.clone(),
+/// The request of a run of the files whose inputs are `readies`, in order (FX-START): the first
+/// is the request's file and its run input digest the request's; each other file goes with its
+/// own (the engine checks each, `test_inputs`). The inputs are every file's, each once. The
+/// files of one run share their DUT profile chain and record folder, which the workspace gives
+/// each from the same choice; files that do not are no run.
+fn make_request(
+    readies: &[Arc<RunInputs>],
+    scope: RunScope,
+    extras: &Extras,
+) -> Result<(RunRequest, RunChoices), RunPanelError> {
+    let Some(first) = readies.first() else {
+        return Err(error(crate::words(|lang| {
+            lang.label("No test file chosen", "고른 테스트 파일 없음")
+        })));
+    };
+    if readies
+        .iter()
+        .any(|other| other.profile_chain != first.profile_chain || other.out != first.out)
+    {
+        return Err(error(crate::words(|lang| {
+            lang.label(
+                "The chosen files have different run inputs of the DUT profile",
+                "고른 파일들의 DUT 프로필 실행 입력이 다름",
+            )
+        })));
     }
+    let mut inputs: Vec<RunInputFile> = Vec::new();
+    for ready in readies {
+        for input in ready.files.iter().map(file) {
+            if !inputs.contains(&input) {
+                inputs.push(input);
+            }
+        }
+    }
+    let request = RunRequest {
+        target: hbs_runs::RunTarget::Simulated,
+        file: file(&first.test),
+        scope,
+        profile_chain: first.profile_chain.iter().map(file).collect(),
+        inputs: inputs.into(),
+        input_digest: first.digest.clone(),
+        out: first.out.clone(),
+    };
+    let choices = RunChoices {
+        more: readies[1..]
+            .iter()
+            .map(|ready| RunMoreFile {
+                file: file(&ready.test),
+                input_digest: ready.digest.clone(),
+            })
+            .collect(),
+        images: extras.images.clone(),
+        real_time: extras.real_time,
+    };
+    Ok((request, choices))
 }
 pub(super) fn confirm_state(lang: hbs_ui::UiLanguage, state: RunInputsState) -> ConfirmState {
     match state {

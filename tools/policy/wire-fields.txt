@@ -52,6 +52,11 @@ profile_chain
 input_sha256
 output_parent
 exit_code
+# FX-START (FR judgment 96 wave 3; hbs_wire.md 25.1.1): the run digest of each test file of a
+# start, and real speed. The image overrides use the keys `images`, `name` and `path` of
+# wire-keys.txt.
+test_inputs
+real_time
 # Stage 3 record members (contract 53, decisions 39, 40, 44).
 verification
 unknown_fields

@@ -353,6 +353,7 @@ pub(crate) fn bench_error_in(
         E::OutPath { path, detail } => out_path_in(lang, path, detail),
         E::AbsolutePath { path, detail } => crate::load_text::absolute_path_in(lang, path, detail),
         E::RunOption { option, detail } => format!("{option}: {detail}"),
+        E::RealTime { detail } => detail.text(lang).to_owned(),
         E::Pack { path, detail } => format!("{}: {}", path.display(), detail.text(lang)),
         E::InputDigest { expected, actual } => hbs_schema::human_format!(
             lang,

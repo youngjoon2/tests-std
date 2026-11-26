@@ -110,6 +110,11 @@ pub(crate) struct Inputs {
     /// The files of each listed profile that was read, in the order of A8: its chain, leaf
     /// first, then its procedure files with the files their imports reach (judgment D-19).
     pub(crate) listed: Vec<Vec<InputFile>>,
+    /// For each test file, in the order received, the places in `listed` of the listed profiles
+    /// that were read and that file names, in the order it names them (A10's `listed` of its
+    /// plan input): the listed profiles of a run of that file alone (FX-START,
+    /// `run_inputs::test_digests`).
+    pub(crate) listed_of_tests: Vec<Vec<usize>>,
     /// The packs the project file pins (`[pack]`), in its order (GEN-V-13: `hbs check` counts
     /// their registry problems).
     pub(crate) pinned_packs: Vec<TypeName>,
@@ -970,6 +975,8 @@ pub(crate) fn load_at(
     }
     let mut listed: Vec<ListedProfile> = Vec::new();
     let mut listed_files: Vec<Vec<InputFile>> = Vec::new();
+    // The place in `listed_files` of each name that was read (FX-START).
+    let mut read_at: Vec<(Name, usize)> = Vec::new();
     for name in names {
         let leaf = profile_beside(&request.dut.path, &name);
         if let Ok(false) = leaf.try_exists() {
@@ -990,6 +997,7 @@ pub(crate) fn load_at(
                         .flat_map(|procedure| procedure.files.iter())
                         .map(|file| file.file.clone()),
                 );
+                read_at.push((name.clone(), listed_files.len()));
                 listed_files.push(files);
                 ListedState::Loaded {
                     profile: Box::new(found),
@@ -1000,6 +1008,21 @@ pub(crate) fn load_at(
         };
         listed.push(ListedProfile { name, state });
     }
+    let listed_of_tests: Vec<Vec<usize>> = tests
+        .iter()
+        .map(|test| {
+            listed_profiles(&test.script)
+                .into_iter()
+                .filter(|name| *name != profile.name)
+                .filter_map(|name| {
+                    read_at
+                        .iter()
+                        .find(|(read, _)| *read == name)
+                        .map(|(_, at)| *at)
+                })
+                .collect()
+        })
+        .collect();
 
     // A9: the images.
     let images: Vec<ImageFact> = profile
@@ -1174,6 +1197,7 @@ pub(crate) fn load_at(
             .map(|file| file.file.clone())
             .collect(),
         listed: listed_files,
+        listed_of_tests,
         pinned_packs: project
             .as_ref()
             .map(|(_, project)| project.packs.iter().map(|pin| pin.id.clone()).collect())

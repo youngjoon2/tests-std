@@ -183,6 +183,8 @@ fn view(
         // A run with a folder started: the engine named it (the hand folders end in `example`).
         engine_run: folder.map(|_| Arc::from("example")),
         request: Arc::new(request()),
+        choices: Arc::default(),
+        in_series: false,
         phase,
         stops: AcceptedStops::None,
         stop_pending: false,
@@ -195,9 +197,70 @@ fn view(
 fn from_view(view: RunView) -> RunsSnapshot {
     RunsSnapshot {
         last: Some(view.request.clone()),
+        last_choices: view.choices.clone(),
         current: Some(Arc::new(view)),
+        series: None,
         history: HistoryState::NotRead,
     }
+}
+
+/// FX-START: a series of DUT profiles of the hand runs `ended` (each with its profile as the
+/// leaf of its request's chain), of which the ones in `ended` ended, with `stopped` as its
+/// stop, as the run panel shows it after the series' last run.
+pub fn series(
+    profiles: &[&str],
+    ended: Vec<RunView>,
+    stopped: Option<hbs_schema::language::LocalizedText>,
+) -> RunsSnapshot {
+    let ended: Vec<Arc<RunView>> = ended.into_iter().map(Arc::new).collect();
+    let mut snapshot = match ended.last() {
+        Some(last) => from_view((**last).clone()),
+        None => starting(),
+    };
+    snapshot.series = Some(Arc::new(crate::RunSeries {
+        profiles: profiles.iter().map(|p| Arc::from(Path::new(p))).collect(),
+        ended: ended.into(),
+        stopped,
+    }));
+    snapshot
+}
+
+/// FX-START: an ended run of the profile `profile` with the exit code `code` (design 7: 0 to 4),
+/// as a series holds it (no record read: the outcome's results are `NoRecord`). A run without a
+/// code ended with its outcome unknown.
+pub fn ended_run(profile: &str, code: Option<u8>) -> RunView {
+    let exit = code.map(|code| match code {
+        0 => ExitCode::Clean,
+        1 => ExitCode::Failed,
+        2 => ExitCode::Errored,
+        3 => ExitCode::NothingRan,
+        _ => ExitCode::Unconfirmed,
+    });
+    let cause = match exit {
+        Some(_) => EndCause::Finished,
+        None => EndCause::OutcomeUnknown(hbs_engine_client::EngineEnd::Unknown),
+    };
+    let mut view = view(Phase::Ended, vec![], None, None);
+    let request = Arc::make_mut(&mut view.request);
+    let mut chain = request.profile_chain.to_vec();
+    if let Some(leaf) = chain.first_mut() {
+        leaf.path = Arc::from(Path::new(profile));
+    }
+    request.profile_chain = chain.into();
+    view.in_series = true;
+    view.outcome = Some(Arc::new(RunOutcome {
+        cause,
+        exit,
+        results: Err(ResultsError::NoRecord),
+    }));
+    view
+}
+
+/// FX-START: a run under way of no series, as one started after a series ended or stopped.
+pub fn run_of_no_series() -> RunView {
+    let mut view = running_view();
+    view.id = RunId(99);
+    view
 }
 
 pub fn starting() -> RunsSnapshot {
