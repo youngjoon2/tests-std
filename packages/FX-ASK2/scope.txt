@@ -46,3 +46,9 @@ protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 crate hbstudio
 crate hbs_simhost
+path crates/hbs_plan/**
+path crates/hbs_view_steps/**
+path crates/hbs_view_diagram/**
+path docs/interfaces/hbs_plan.md
+path docs/interfaces/hbs_view_steps.md
+path docs/interfaces/hbs_view_diagram.md
