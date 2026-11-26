@@ -1,5 +1,5 @@
 # FX-CREDIT: a credit write before the end changes the run's end cause (FX-START request 1)
-base PENDING
+base b5062299de6d62c36decf7805d4a84219572c372
 path crates/hbs_engine_client/**
 path crates/hbs_cli/src/engine_control.rs
 path crates/hbs_cli/src/run_bridge.rs
