@@ -379,9 +379,10 @@ fn a_simulated_halt_asks_no_wait_and_the_watch_samples_on_from_the_halted_instan
 /// time passes), and then the run rests with no wait. After the continue the record's times are
 /// those of the run without a halt.
 ///
-/// Catches: a halt that drops a sample of the instant it halted at (the second watch would have
-/// a gap and the record would differ from the unhalted run), and one that reads past that
-/// instant (a wait outstanding, reads of 200 ms in the halt).
+/// Catches: a halt that leaves the sample of its own instant unread until the continue (that
+/// read then stands after the resume), one that drops it (the record would differ from the
+/// unhalted run), and one that reads past that instant (a wait outstanding, reads of 200 ms in
+/// the halt).
 #[test]
 fn a_sample_of_the_halted_instant_is_read_and_nothing_after_it() {
     let text = HALT.replace("  main.set", "  watch always main.current < 3A\n  main.set");
