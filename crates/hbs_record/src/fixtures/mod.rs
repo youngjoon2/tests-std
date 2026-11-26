@@ -43,9 +43,13 @@
 //! the codec's tests compare them. A helper that is given something it cannot build stops
 //! with a `panic!` that names the fixture.
 
-/// The record version of every reference record of the repository (`fixtures/s1`, `s2`, `s3`,
-/// `s5`, `s7`): they are of version 1, and the fold still reads them as they are. The writers
-/// now write [`RECORD_VERSION`](crate::RECORD_VERSION) (FX-STOP).
+/// The record version of the reference records of the stages (`fixtures/s1`, `s2`, `s3`, and
+/// `s7/export/bench-end.run.jsonl`) and of the typed fixtures built here from them: they are of
+/// version 1, and the fold still reads them as they are. The writers now write
+/// [`RECORD_VERSION`](crate::RECORD_VERSION) (FX-STOP). Later contract changes wrote hand
+/// references of later versions beside them, which carry their own version: 3
+/// (`fixtures/s7/ends`, `s7/paths`, `s7/ports`, `s8/procedure_layers`, `s9/measurements`) and 4
+/// (`fixtures/s9/operator`).
 pub const REFERENCE_RECORD: u32 = 1;
 
 mod arming;

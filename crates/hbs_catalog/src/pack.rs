@@ -29,8 +29,11 @@ impl PackPlace {
 /// the caller names another state (`hbs_catalog.md` 23.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PackState {
-    /// A product pack the install list verified. Needs no admission. No stage-2 loader gives
-    /// it: the install list does not exist yet (plan OD-46 (a)).
+    /// A product pack the build's table verified. Needs no admission. No stage-2 loader gave
+    /// it (plan OD-46 (a)); since the contract change S3-CS the loader gives it to a pack of the
+    /// product place whose id, version and pack digest are an entry of the table `hbs.exe` is
+    /// built with (`hbs_files::PRODUCT_PACK_TABLE`, `hbs_files::product_state`): the shipped std
+    /// 0.7.0.
     Product,
     /// A pack in the product place that nothing verified. Not the state that needs no
     /// admission.

@@ -27,7 +27,7 @@
 | `safe_order`는 `Option`이고 선언한 빈 배열은 거부, `flash_regions`와 정격은 `hbs_schema`의 `AddressRange`, `Rating`, `[var]`의 글은 글이고 양은 드러내어 쓴다 | 계획 4절 계약 23 "Changed against annex B D-2", 3.1절, 2절의 20, OD-68 (b) |
 | 매니페스트의 `[[unit]]`은 2단계에 받지 않는다(팩 단위는 타입 파일에) | 계획 2절의 22, OD-41 (a) |
 | 결정: OD-10(`[role.<r>.limits]`), OD-11(`procedures`), OD-12(`hbstudio.toml`), OD-13(버전), OD-14(`[image]`), OD-15(`extends`), OD-16(키, 배선, 정격, 지문), OD-17(매니페스트와 id 규칙), OD-68(`[var]`) | 꾸러미 S2-C 결정 1절(권고대로) |
-| 예제 프로젝트의 파일, `ecu_a`·`ecu_b`의 `[var]`, 예제 벤치의 `bus` | 설계 14장. S2-C 결정 7절(벤치의 `bus`), 9절 행 b의 5(`dut-value-missing`) |
+| 예제 프로젝트의 파일, `ecu_a`·`ecu_b`의 `[var]`, 예제 벤치의 `bus` | 설계 14장. S2-C 결정 7절(벤치의 `bus`), 9절 행 b의 5(그때의 `dut-value-missing`. 판단 D-27 뒤로 `ecu_b`가 `alive_id`를 물려받아 그 진단은 없다, 17절) |
 | 크레이트의 몫: DUT 프로필, 벤치 파일, 매니페스트의 모델. 역할 해석, 한계, 배선, 정격 교집합, 안전 지문 | 설계 11장 |
 | 계약 24: 모델의 효과 `emit`, `put`, 읽기 인자가 있는 모델 조건, 예제 모델의 규칙 | 꾸러미 S2-C 계획 4절 계약 24, 1.2절, 1.3절, 부록 B D-3.6. 설계 14장의 모델 |
 | 계약 변경 S3-CB: 주소의 꼴과 정규형, 장비 신원 상태, `min_from`, `[image]`의 형식 선언 | 31.1절의 표 |
@@ -317,7 +317,7 @@ emit = { role = "uart", line = "version 1.0" }
 - 응답 규칙의 효과는 `emit`과 `put`이다. 둘 다 없으면 `effect-missing`(그 규칙 표)이다. `draw`는 받지 않는다: `on`과 `draw` 가운데 뒤에 쓴 키가 `key-conflict`다. 응답은 한 순간의 일이고, `draw`는 규칙이 살아 있는 동안 입력을 몰지만 응답 규칙은 살아 있음이 되지 않는다.
 - `when`과 `after`는 다른 규칙처럼 필수이고 꼴이 같다. `after = "0 s"`도 받는다(호출의 순간에 답한다).
 - **모델.** `RuleEffect::On { role, verb, args }`가 그 키의 자리(효과의 파일 순서)에 든다. `args`는 `(인자, 글)`의 목록이고, 글은 5.1절의 글처럼 쓴 그대로 범위와 함께 남는다. 복호기는 역할의 타입을 모른다: 동작과 인자가 있는지, 그 동작에 쌍둥이 항목이 있는지, 글이 인자의 타입으로 읽히는지는 `hbs_sim`의 `World::new`가 본다(`hbs_sim.md` 6.5절).
-- **효과 목록 안의 자리.** `On`은 효과가 아니다. 그래도 `Rule`의 멤버가 아니라 `RuleEffect`(`#[non_exhaustive]`)의 갈래다: `Rule`과 `SimModel`은 다른 크레이트의 시험(`hbs_plan`, `hbs_engine`)이 구조체 글자로 짓고, 멤버를 더하면 그 크레이트가 깨진다(W-3). 그래서 효과를 차례로 보는 계획의 모델 점검(`hbs_plan.md` 6.2.2절의 `model-name-unknown`, `model-role-unknown`)은 이 갈래를 보지 않는다. `on`의 역할, 동작, 인자를 처음 보는 것은 시뮬레이터의 세계다(`UnknownRole`, `UnknownName`, `Mismatch`). 계획이 같은 이름을 먼저 보게 하는 일은 이 꾸러미의 범위 밖이라 주도 세션에 요청했다(꾸러미 FX-TWIN의 보고).
+- **효과 목록 안의 자리.** `On`은 효과가 아니다. 그래도 `Rule`의 멤버가 아니라 `RuleEffect`(`#[non_exhaustive]`)의 갈래다: `Rule`과 `SimModel`은 다른 크레이트의 시험(`hbs_plan`, `hbs_engine`)이 구조체 글자로 짓고, 멤버를 더하면 그 크레이트가 깨진다(W-3). FX-TWIN 때는 효과를 차례로 보는 계획의 모델 점검(`hbs_plan.md` 6.2.2절의 `model-name-unknown`, `model-role-unknown`)이 이 갈래를 보지 않아, `on`의 역할, 동작, 인자를 처음 보는 것이 시뮬레이터의 세계였다. FX-STD7부터 계획이 같은 이름을 같은 뜻으로 먼저 본다(`hbs_plan.md` 6.2.2.1절: 역할, 동작과 그 쌍둥이 항목, 인자. 철자는 같은 둘이다). 인자의 글이 그 타입으로 읽히는지, 같은 인자를 두 번 쓴 것, 둘째 `on`과 `draw`는 지금도 세계가 본다(`UnknownRole`, `UnknownName`, `Mismatch`).
 - **판.** 모델 파일의 `schema`는 1 그대로다. `on`은 이 절 앞에 `key-unknown`이어서 그런 파일은 값을 내지 않았다. `on`이 없는 파일은 이 절 앞과 같은 값으로 복호된다. 지금 파일은 그대로 읽히므로 판을 올리지 않는다(5.1절의 `emit`, `put`과 같다).
 - **시험.** `hbs_bench/tests/model_answers`: 역할, 동작, 인자 글과 범위, 효과 목록 안의 자리(앞의 `emit` 뒤, 뒤의 `emit` 앞), 빈 인자 표. 위의 지적마다 종류와 층과 범위. `draw`와의 충돌(뒤에 쓴 키)과 `effect-missing`. `tests/properties`의 키 목록에 `on`이 들어 임의의 나무에서도 복호기의 성질이 지켜진다.
 
@@ -710,7 +710,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 - `features`(판단 D-27, 꾸러미 FX-GEN): 통째로 바뀌는 것은 그대로다. 층이 쓴 `features`가 그 층이 바꾸는 층(그 키를 쓴 다음 먼 층)의 기능을 빠뜨리면, 빠진 기능과 그것을 쓴 층의 이름을 든 힌트 `features-dropped`(심각도 hint, 층 binding) 하나가 선다. 자리는 잎이 그 `features`를 썼으면 그 값, 조상이 썼으면 잎의 `extends` 값이다. 프로필은 그대로 풀린다.
 - `rail`, `limit`, `role`에서 바꾸는 단위는 이름 붙은 항목이다. `[rail.vbat]`를 쓴 층은 물려받은 레일 `vbat` 전체를 바꾸고(네 키가 다시 필수다) 다른 레일은 물려받는다. `[role.<r>]`를 쓴 층은 그 역할을 `limits`, `target`과 함께 바꾼다.
 - `image`, `identify`는 쓰면 통째로 바뀐다("적은 표는 통째로 바뀐다(합치지 않는다)", 설계 14).
-- `var`(판단 D-27, 꾸러미 FX-GEN2): 키 단위로 합친다. `[var]`의 키 하나가 바꾸는 단위다(`rail`, `limit`, `role`의 이름 붙은 항목과 같다): 가까운 층의 같은 키가 이기고 제자리에 남으며, 먼 층의 다른 키는 남고, 가까운 층의 새 키는 그 층의 차례로 뒤에 온다. 그래서 `ecu_b`(`[var]`에 `boot_banner`만)는 `ecu_a`의 `alive_id`를 물려받는다(`fixtures::dut_ecu_b`). 그 앞에는 `[var]`을 쓴 층이 물려받은 `[var]` 전체를 바꿨다. 이 규칙이 바꾼 기대: 설계 6.9 오류 말뭉치의 `cycle.hbt`에 `dut-value-missing`이 없다(`fixtures/s2/errors/cycle.diag`, `boot.messages`, `fixtures/s7/diagnostics/boot.en.messages`에서 그 줄을 뺐다). 설계 6.9의 `ecu_b` 예시와 14장 207행은 문서 꾸러미가 고친다.
+- `var`(판단 D-27, 꾸러미 FX-GEN2): 키 단위로 합친다. `[var]`의 키 하나가 바꾸는 단위다(`rail`, `limit`, `role`의 이름 붙은 항목과 같다): 가까운 층의 같은 키가 이기고 제자리에 남으며, 먼 층의 다른 키는 남고, 가까운 층의 새 키는 그 층의 차례로 뒤에 온다. 그래서 `ecu_b`(`[var]`에 `boot_banner`만)는 `ecu_a`의 `alive_id`를 물려받는다(`fixtures::dut_ecu_b`). 그 앞에는 `[var]`을 쓴 층이 물려받은 `[var]` 전체를 바꿨다. 이 규칙이 바꾼 기대: 설계 6.9 오류 말뭉치의 `cycle.hbt`에 `dut-value-missing`이 없다(`fixtures/s2/errors/cycle.diag`, `boot.messages`, `fixtures/s7/diagnostics/boot.en.messages`에서 그 줄을 뺐다). 설계 6.9의 `ecu_b` 예시와 14장 207행은 문서 2차(FX-DOC2)가 고쳤다.
 - `name`과 `extends`는 잎의 것이다.
 - `inherited`: 잎이 쓰지 않아 조상에서 온 뿌리 키(`features`, `sim`, `procedures`, `safe_order`, `pause_limit`, `idle_limit`, `allow_unguarded`, `identify`, `image`)와 이름 붙은 항목(`rail.<r>`, `limit.<n>`, `role.<r>`, 그리고 FX-GEN2부터 `var.<키>`)마다 하나, 그것을 쓴 조상의 이름과 함께다. 차례는 가까운 조상부터, 한 조상 안에서는 그 파일에 쓴 차례다. 빈 배열을 쓴 키(`allow_unguarded = []`)도 쓴 것이다.
 - 풀린 프로필의 값의 범위는 그 값을 쓴 층의 파일 안이다. `inherited`가 그 항목의 조상을 말한다. `source_of(path)`는 `inherited`에서 그 경로의 조상을 답하고, 잎이 쓴 항목과 없는 항목에는 `None`이다(진짜 본문).
@@ -924,8 +924,8 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 파일 | 바이트 | 줄 | 계약 행이 설계의 블록에 더한 것 |
 |---|---|---|---|
 | `hbstudio.toml` | 106 | 11 | 설계에 없던 파일이다. `schema = 1`, `[pack]`의 `"acme.relay8" = "=0.1.0"`, `[type]`의 `supply`, `relay`, `debugger`, `console`, `can` = 1 |
-| `duts/ecu_a.dut.toml` | 1205 | 51 | `[var]` 끝에 `alive_id = 0x123`(정수). `fixtures/s2/errors/cycle.hbt`의 `dut-value-missing`의 전제다(`hbs_script.md` 27.4, S2-C 결정 9절 행 b의 5) |
-| `duts/ecu_b.dut.toml` | 190 | 15 | 끝에 빈 줄과 `[var]`, `boot_banner = "BOOT OK"`. `ecu_b`는 `alive_id` 없는 자기 `[var]`를 쓴다 |
+| `duts/ecu_a.dut.toml` | 1205 | 51 | `[var]` 끝에 `alive_id = 0x123`(정수). 그때 `fixtures/s2/errors/cycle.hbt`의 `dut-value-missing`의 전제였다(`hbs_script.md` 27.4, S2-C 결정 9절 행 b의 5). 판단 D-27 뒤로 `ecu_b`가 이것을 물려받아 그 진단은 없다(17절) |
+| `duts/ecu_b.dut.toml` | 190 | 15 | 끝에 빈 줄과 `[var]`, `boot_banner = "BOOT OK"`. `ecu_b`의 파일은 `alive_id` 없는 자기 `[var]`를 쓰고, 풀린 프로필은 `ecu_a`의 `alive_id`를 물려받는다(D-27, 17절) |
 | `benches/desk3.bench.toml` | 924 | 38 | `[device.con1]` 뒤에 빈 줄과 `[device.can1]`(`driver  = "std.can"`, `address = "serial:usb=FFFF:0003:EXAMPLE0003"`), `[wiring]`에 `bus = "can1"`. 이유는 29절의 10 |
 | `.hbstudio/packs/acme.relay8/pack.toml` | 261 | 13 | 없다(첫 줄 `# pack.toml`까지 설계의 블록 그대로) |
 | `.hbstudio/packs/acme.relay8/relay8.driver.toml` | 958 | 23 | 없다. 내용은 계약 35의 것이고 여기서는 다이제스트가 있는 바이트다 |
@@ -965,7 +965,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 ### 27.3 계약 행의 시험
 
-- `tests/example`: 파일마다 설계 14의 자기 블록과 바이트로 같다(단계 끝 문서 손질 전에는 27.1절의 줄만 더한 것). 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`에 없다.
+- `tests/example`: 파일마다 설계 14의 자기 블록과 바이트로 같다(단계 끝 문서 손질 전에는 27.1절의 줄만 더한 것). 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`는 그것을 물려받는다(판단 D-27 뒤의 `alive_id_is_in_ecu_a_and_inherited_by_ecu_b`. 그 앞에는 `ecu_b`에 없었다).
 - `tests/versions`: 23절의 읽기와 맞춤의 표. `tests/dut_values`: 18절과 3절(넓힌 `limit`). `tests/wire_lists`: 20절의 `wires_for`.
 - `tests/skeleton`: 계약 행에서는 15.1절의 골격 답과 1단계 답이었다. S2-N7 뒤에는 골격이던 함수들의 동작과 16.7절의 `extends-needs-chain`이다.
 - `tests/surface`, `tests/kind`, `tests/builders`: 새 타입의 파생 trait과 공개 필드, 종류의 철자(계약 행에서 39개, S2-N7 뒤 37개), 빌더가 새 멤버를 "선언 없음"으로 채운다.

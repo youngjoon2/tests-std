@@ -146,6 +146,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **[이전 실패]·[다음 실패]의 영어(FX-UI2e 요청 3).** 단추의 영어는 `Previous failure row` / `Next failure row`다(한국어는 그대로). 판정 이유 `앞의 실패`의 영어 `Previous failure`(`hbs_cli.md` 7.2)와 다른 글이다. 팔레트 제목은 `hbstudio.md`의 FX-RES 표다.
 - **아는 철자(FX-CLI5 요청 4).** 이 판이 쓰는 사전 점검 거부의 철자에 고정 어휘가 없으면 행은 철자만이다: `사전 점검 · image-missing · app`. `이 버전이 모르는 값 <철자>`는 이 판이 모르는 철자뿐이다.
 - **하지 않은 것.** 끝이 끊은 판정 줄의 `미평가(<끝>)`는 그 철자를 더하는 FX-ENG5가 이 꾸러미의 기점에 없어 하지 않았다. 끝의 줄은 그 뒤의 끝도 보인다(뒤의 끝은 기점의 접기가 받는 손 기록으로 시험한다).
+- **그 뒤에 한 것(FX-CLEAN, 판정 「FX-UI3의 요청에 대한 판정」 1).** 끝이 끊은 판정 줄의 행은 `<단계> · 미평가(<끝>) · 줄 <n>`이다. 낱말은 `hbs_runs::verdict_text_in`의 끝 낱말(`hbs_cli.md` 7.8)이다: `미평가(안전 상태로)` / `Not evaluated (Make safe)`. 사람의 정지가 먼저 끊은 줄은 뒤에 "안전 상태로"가 와도 `미평가(정지)`이고, 두 끝 모두 끝의 줄이 있다. 행에 `이 버전이 모르는 값`이 남지 않는다. 시험: `tests/results/fx_clean.rs`(FX-ENG5의 손 기준 `fixtures/s7/ends/cut-lines.run.jsonl`, `stop-then-make-safe.run.jsonl`을 실행 폴더에서 연다. 두 언어).
 - 시험: `tests/results/fx_ui3.rs`(FX-END의 손 기준 `fixtures/s7/ends/make-safe.run.jsonl`과 손 기록 `LATER_END_RECORD`를 실행 폴더에서 연다. 두 언어. 기록 판 3과 판 2의 경로. 실패 단추의 두 언어), `src/record.rs`의 단위 시험 `the_evidence_position_is_the_fixed_word_measurement`, 바꾼 `tests/results/fx_ui2e.rs`의 `a_preflight_refusal_shows_the_fixed_words_and_the_spelling`.
 
 ### FX-UI2b · 이유의 낱말, 행의 파일, 시각, 원인 행에서 줄로 (판정 96)

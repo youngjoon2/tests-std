@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 승인. 구현은 꾸러미 FX-ENG3가 하고 있다 | 2026-11-25 | 주도 세션 | 판단 D-8: `D:\hbstudio-wt\coord\packages\FR\judgment.md` 4절(판정 96). 지적 FR-FNA-16(`packages/FR-C/review-FNA.md`), GEN-X-09(`packages/GEN-X/review.md`). 지시 `packages/FX-ENG3/brief.md`의 "판단" 1. 앞선 판정 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 76절의 1 |
+| 승인. 구현은 꾸러미 FX-ENG3(엔진과 사전 점검)와 FX-SIMCMD(호스트)가 했다 | 2026-11-25 | 주도 세션 | 판단 D-8: `D:\hbstudio-wt\coord\packages\FR\judgment.md` 4절(판정 96). 지적 FR-FNA-16(`packages/FR-C/review-FNA.md`), GEN-X-09(`packages/GEN-X/review.md`). 지시 `packages/FX-ENG3/brief.md`의 "판단" 1. 앞선 판정 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 76절의 1 |
 
 ## 맥락
 
@@ -34,8 +34,10 @@
 ## 결과
 
 - 꾸러미 FX-ENG3가 구현한다: 계획의 사전 점검, 엔진, 시험(설계 14장의 `acme.adc_read` 꼴이 `hbs run --simulated`에서 판정과 기록을 내고, `host_only`를 빼면 「시뮬레이션할 수 없음」). 그 꾸러미가 병합되기 전까지 사용자 설명서는 이 동작을 적지 않는다.
+  - 그 뒤: FX-ENG3(엔진과 사전 점검)와 FX-SIMCMD(호스트)가 병합되었고, 설명서가 이 동작을 적는다(문서 1차·2차).
 - 설계 16장 5.8의 S5-OD-3은 닫힌다. 5.9의 위험 "HB-23과 SIM-5가 부딪힌다"도 이것으로 닫힌다.
 - `quality-rules.md`의 HB-23 글을 결정 4의 읽기로 고친다. 설계 7장의 같은 문장은 다음 설계 손질에서 고친다.
+  - 그 뒤: HB-23 글은 고쳐졌다. 설계 7장은 문서 2차 1부(FX-DOC2)가, 4장의 같은 문장은 2부(FX-DOC3)가 결정 4의 읽기로 고쳤다.
 - 팩의 코드를 띄우는 허용 규칙(허용된 팩만 코드를 띄운다, `ux.md` 3절)은 이 결정이 바꾸지 않는다.
 
 ## 대체하는 기록

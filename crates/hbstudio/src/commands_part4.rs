@@ -32,7 +32,7 @@ pub const COMMAND_PICK_TARGET: &str = "hbstudio.workspace.pick_target";
 /// `편집기: 문서 정리`: the standard form of `hbs fmt` as one undo step (FR-GAP-11).
 pub const COMMAND_FORMAT_DOCUMENT: &str = "hbstudio.editor.format_document";
 /// `파일: 새 테스트`: a new test file that starts with the skeleton of one test (package
-/// FX-AUTH, FR-UXA-58; `hbstudio.md` 49.11.1).
+/// FX-AUTH, FR-UXA-58; `hbstudio.md` 49.11.2).
 pub const COMMAND_NEW_TEST: &str = "hbstudio.file.new_test";
 /// The bench panel's buttons (FR-GAP-17), in the panel's order.
 pub const COMMAND_BENCH_SETUP: &str = "hbstudio.bench.setup";

@@ -298,13 +298,15 @@ fn every_corpus_file_binds_to_its_diag() {
     }
 }
 
-/// The words of the ten lines of design 6.9 are the messages of the corpus's findings, as
-/// `boot.messages` holds them (S2-C decisions 31 item 3 and 42): the seven of the binding, and
+/// The words of the nine lines of design 6.9 are the messages of the corpus's findings, as
+/// `boot.messages` holds them (S2-C decisions 31 item 3 and 42): the six of the binding, and
 /// the three of the script (`tab-in-line`, `orphan-indent`, and `window-not-attached`, which
-/// names the line above the window, `ign.close`).
+/// names the line above the window, `ign.close`). Before judgment D-27 there were ten: the
+/// seventh of the binding was `cycle.hbt`'s `dut-value-missing` for `ecu_b`, which has no
+/// finding now that `ecu_b` inherits `alive_id`.
 /// Catches: a sentence of another form, a name or value of the line left out or wrong (the
 /// type and argument, the unit and its name, the hold of two effective periods, the escape,
-/// the profiles that hold a value and the `duts` line, the line above the window).
+/// the line above the window).
 #[test]
 fn the_corpus_findings_say_the_words_of_boot_messages() {
     let registry = std_registry();
@@ -647,9 +649,9 @@ fn design_listing() -> Vec<DesignLine> {
 }
 
 /// The kinds of the corpus's lines of design 6.9, in the order of the corpus files: the nine of
-/// `boot.hbt`. The tenth line of the design, `cycle.hbt`'s `dut-value-missing` for `ecu_b`, is
-/// no finding since judgment D-27 (`ecu_b` keeps `ecu_a`'s `alive_id`); the document package
-/// changes the design's example (FX-GEN2).
+/// `boot.hbt`. The tenth line the design had, `cycle.hbt`'s `dut-value-missing` for `ecu_b`, is
+/// no finding since judgment D-27 (`ecu_b` keeps `ecu_a`'s `alive_id`, FX-GEN2), and the
+/// document package FX-DOC2 took it out of the design's listing.
 const MESSAGED: [&str; 9] = [
     "unresolved",
     "unit-missing",
@@ -662,16 +664,18 @@ const MESSAGED: [&str; 9] = [
     "path-needs-raw",
 ];
 
-/// The design's line that judgment D-27 left without a finding: while design 6.9 still prints
-/// it, it is no line of the corpus.
+/// The design's line that judgment D-27 left without a finding, which is no line of the corpus.
+/// Design 6.9 printed it until FX-DOC2 took it out; the listing has no such line now, so this
+/// filter finds nothing and the nine lines below are the listing whole.
 fn d27_line(entry: &DesignLine) -> bool {
     entry.file == "cycle.hbt" && entry.head == "error[dut-value-missing]"
 }
 
 /// Each line of `boot.messages` is the `hbs check` line of one finding of the corpus
 /// (`hbs_cli.md` 7.3, the file name for the path) with the words of design 6.9. Positions are
-/// the corpus files' (S2-C OD-25 (a)); the line of the `duts` line that the
-/// `dut-value-missing` message names is one of them (6), and the design listing writes it so.
+/// the corpus files' (S2-C OD-25 (a)); the `duts` line of `cycle.hbt` is its line 6, which the
+/// `dut-value-missing` message of before judgment D-27 named and the design's paragraph on
+/// `cycle.hbt` names. The test's name keeps the ten lines of before D-27; they are nine now.
 #[test]
 fn boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus() {
     let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 1\n") else {
