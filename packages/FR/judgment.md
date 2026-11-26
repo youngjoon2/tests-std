@@ -824,3 +824,4 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | FX-LIVE 수정 회차 1(1b7cbb58) | 주도 세션이 다리(`run_bridge/debug.rs`)와 엔진의 차이를 읽음. F1 실행의 시작이 적어 둔 읽기를 지움, F2 새 알림 `run.debug_inspection {run, token, inspection}`(바뀌었을 때만, 아직 안 나간 관찰은 그것을 고침, 토큰 규칙 그대로, 클라이언트는 그 멈춤의 토큰일 때만 받음), F3 읽기 쪽 거절 시험, F4 cli의 컴파일 때 단언, F5 벤치 대화형 시험(원천 bench). 받는다. 재검토 없음(ADR 0026) | - |
 | 시험의 다이제스트 다시 시작(`digest_mismatch` 답의 다이제스트로) | 시험 도우미에 한정된 것이라 받는다. 제품 코드의 재시도가 아니다 | - |
 | 소유자 확인: 실장비 벤치의 멈춤 들여다보기와 수동 호출 뒤 다시 보냄 | 실장비 확인 목록 | BOARD |
+| FX-LIVE 병합 뒤 전체 시험 실패(push 전) | FX-PAUSE의 새 시험이 `DebugStart`를 `inspect` 없이 지어 `hbs_cli` 시험 대상이 지어지지 않음(꾸러미 사이의 의미 충돌). 주도 세션이 push하지 않은 병합 커밋을 되돌려 main을 ba225d82로 둠. 수정 회차 2(F6, main 병합) | FX-LIVE |
