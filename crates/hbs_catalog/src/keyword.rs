@@ -1,7 +1,7 @@
 //! The engine keywords as catalogue entries (contract 27 row b, package S2-CGb3; S2-C plan
 //! annex B OD-D-39 (a), S2-C decisions 23 item 14 and 37): one Korean title and one line of
-//! help for each of the 29 line-head keywords of `hbs_script` (design 6.2), keyed by the
-//! keyword.
+//! help for each of the 31 line-head keywords of `hbs_script` (design 6.2; the two of the person
+//! lines since FX-ASK2), keyed by the keyword.
 //!
 //! The words are written from what design 6.2, 6.4, 6.6, 6.7 and 6.8 say each keyword does;
 //! no meaning is made up. The table is written again in `hbs_catalog.md` 25, and a test
@@ -124,13 +124,21 @@ impl KeywordEntry {
             Keyword::Repeat => ("Repeat", "Repeat the body a specified number of times."),
             Keyword::For => ("For each", "Repeat the body for each listed value."),
             Keyword::In => ("Values", "Continue the value list of a for each loop."),
+            Keyword::Ask => (
+                "Ask a person",
+                "Ask a person and wait for the answer. Yes passes, no fails.",
+            ),
+            Keyword::Operator => (
+                "Person's step",
+                "Show a person the instruction and wait for the confirmation before the next line.",
+            ),
         }
     }
 }
 
-/// The 29 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
-/// each once.
-pub const KEYWORD_ENTRIES: [KeywordEntry; 29] = [
+/// The 31 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
+/// each once: the 29 and the two of the person lines (FX-ASK2).
+pub const KEYWORD_ENTRIES: [KeywordEntry; 31] = [
     entry(
         Keyword::Hbt,
         "형식 판",
@@ -256,6 +264,16 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 29] = [
         "for each로 나열한 값마다 본문을 반복한다",
     ),
     entry(Keyword::In, "값 줄", "for each의 값을 나눠 쓰는 줄이다"),
+    entry(
+        Keyword::Ask,
+        "사람에게 묻기",
+        "사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다",
+    ),
+    entry(
+        Keyword::Operator,
+        "사람의 단계",
+        "사람에게 지시를 보이고 확인할 때까지 기다린 뒤 다음 줄로 간다",
+    ),
 ];
 
 const fn entry(keyword: Keyword, title: &'static str, help: &'static str) -> KeywordEntry {
@@ -304,6 +322,8 @@ const fn index(keyword: Keyword) -> usize {
         Keyword::Repeat => 26,
         Keyword::For => 27,
         Keyword::In => 28,
+        Keyword::Ask => 29,
+        Keyword::Operator => 30,
     }
 }
 

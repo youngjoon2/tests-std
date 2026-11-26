@@ -1587,11 +1587,11 @@ S2-N6이 닫았다. 시험의 자리: 두 손 조각 fixture의 `build`는 `test
 ```rust
 #[non_exhaustive] pub enum CommandKind { Member { .. }, Group, Keyword(hbs_script::Keyword) }   // Keyword를 더했다
 pub struct KeywordEntry { pub keyword: Keyword, pub title: &'static str, pub help: &'static str }   // + Copy
-pub const KEYWORD_ENTRIES: [KeywordEntry; 29];                                     // 진짜. 아래 표
+pub const KEYWORD_ENTRIES: [KeywordEntry; 31];                                     // 진짜. 아래 표
 pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                   // 진짜
 ```
 
-- `KEYWORD_ENTRIES`는 줄 머리 키워드 29개마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`).
+- `KEYWORD_ENTRIES`는 줄 머리 키워드 31개마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었다. 그 둘은 이제 `Keyword::Ask`, `Keyword::Operator`의 다른 이름이다). 영어 글(`words_in`)도 같은 차례로 있다.
 - 제목과 도움말은 아래 표의 글 그대로다. 글은 설계의 문장에서 옮겼고 새 뜻을 짓지 않았다. 도움말에 든 다른 키워드의 철자(`call`, `for each`, `on fail stop` 같은 것)는 그 키워드 그대로다(O7).
 - 키워드는 레지스트리의 내용이 아니다(OD-D-39 (a)): `Registry::commands()`, `command`, `search`에 키워드는 없고, `build`와 `new`는 `CommandKind::Keyword`인 명령을 짓지 않는다. 2단계에 이 갈래로 짓는 `CommandDef`는 없다: 키워드에는 인자 표가 없고(문법은 계약 22) 효과와 출처를 설계가 적지 않았다. 표를 쓰는 곳은 완성의 키워드 후보다(`hbs_plan.md` 8절: 후보의 도움말).
 - 줄 안의 정해진 자리에 오는 낱말(`until`, `timeout`, `each`, `as`, `full`, `fail` 같은 것, 설계 6.2절)은 줄 머리 키워드가 아니고 이 표에 없다.
@@ -1627,6 +1627,8 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 | `repeat` | 반복 | 본문을 정한 횟수만큼 반복한다 | 6.6, 6.8 |
 | `for` | 값마다 반복 | for each로 나열한 값마다 본문을 반복한다 | 6.6, 6.8 |
 | `in` | 값 줄 | for each의 값을 나눠 쓰는 줄이다 | 6.8 |
+| `ask` | 사람에게 묻기 | 사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다 | 6.6, 6.7 |
+| `operator` | 사람의 단계 | 사람에게 지시를 보이고 확인할 때까지 기다린 뒤 다음 줄로 간다 | 6.6 |
 
 **시험**(`tests/keywords`). 근거 시험: 위 표의 줄을 이 문서에서 `include_str!`로 읽어 상수와 줄마다 견주고(철자, 제목, 도움말, 차례), 키워드의 철자와 차례를 설계 6.2절의 "줄 머리 키워드" 줄과 견준다. 사본 시험: 시험에 손으로 쓴 키워드의 차례와 `keyword_entry`가 그 키워드의 줄을 주는 것. 글의 꼴: 제목과 도움말이 비지 않고 한 줄이며 표의 칸 구분자(`|`)가 없고, 제목이 겹치지 않는다. `CommandKind::Keyword`의 같음. 크레이트 안의 단위 시험은 상수의 자리와 `match`가 맞는지 본다.
 

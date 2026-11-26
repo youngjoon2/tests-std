@@ -262,10 +262,26 @@ fn the_engine_asks_the_clients_person_each_line_as_the_hand_transcript() {
     let asks = lines_of("< ", c::Method::PersonAsked);
     let ends = lines_of("< ", c::Method::PersonEnded);
     let answers = lines_of("> ", c::Method::PersonAnswer);
-    let replies: Vec<&str> = SCRIPT
-        .lines()
-        .filter_map(|line| line.strip_prefix("< "))
-        .filter(|line| line.contains("\"result\":{\"status\":\"requested\"}"))
+    // The engine's reply to each answer: the response with the answer's id.
+    let id_of = |line: &str| match Message::parse(line.as_bytes()).unwrap().kind {
+        MessageKind::Request { id, .. } | MessageKind::Response { id, .. } => Some(id),
+        _ => None,
+    };
+    let replies: Vec<&str> = answers
+        .iter()
+        .map(|answer| {
+            let id = id_of(answer);
+            SCRIPT
+                .lines()
+                .filter_map(|line| line.strip_prefix("< "))
+                .find(|line| {
+                    matches!(
+                        Message::parse(line.as_bytes()).unwrap().kind,
+                        MessageKind::Response { .. }
+                    ) && id_of(line) == id
+                })
+                .unwrap_or_else(|| panic!("no reply to {answer}"))
+        })
         .collect();
     assert_eq!(
         (asks.len(), ends.len(), answers.len(), replies.len()),
@@ -394,7 +410,14 @@ fn a_stop_while_a_person_is_asked_ends_the_asking_and_the_run() {
         "{}",
         finished.raw()
     );
-    let record = support::record_lines(Path::new(&started.directory)).join("\n");
-    assert!(!record.contains("\"k\":\"ask\""), "{record}");
+    let record = hbs_run_store::read_run(Path::new(&started.directory)).unwrap();
+    assert!(
+        !record
+            .events
+            .iter()
+            .any(|e| matches!(e.body, hbs_record::EventBody::Ask(_))),
+        "{:?}",
+        record.events
+    );
     engine.shutdown();
 }

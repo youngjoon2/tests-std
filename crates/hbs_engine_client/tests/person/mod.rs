@@ -27,6 +27,16 @@ fn answers() -> Vec<PersonAnswer> {
         .collect()
 }
 
+/// Whether the transcript line `line` is the engine's notification `method`.
+fn sent_by_engine(line: &str, method: c::Method) -> bool {
+    line.strip_prefix("< ").is_some_and(|line| {
+        matches!(
+            hbs_rpc::Message::parse(line.as_bytes()).unwrap().kind,
+            hbs_rpc::MessageKind::Notification { method: name } if name == method.as_str()
+        )
+    })
+}
+
 fn start(control: &mut EngineControl, script: &str) -> Started {
     match block_on(control.start(request(script, c::Method::Start))).unwrap() {
         StartOutcome::Started(started) => started,
@@ -137,13 +147,13 @@ fn an_asking_out_of_its_order_is_a_protocol_fault() {
     let lines: Vec<&str> = SCRIPT.lines().collect();
     let first_end = lines
         .iter()
-        .position(|line| line.contains("\"method\":\"run.person_ended\""))
+        .position(|line| sent_by_engine(line, c::Method::PersonEnded))
         .unwrap();
     let asked_at = |n: usize| {
         lines
             .iter()
             .enumerate()
-            .filter(|(_, line)| line.contains("\"method\":\"run.person_asked\""))
+            .filter(|(_, line)| sent_by_engine(line, c::Method::PersonAsked))
             .nth(n)
             .unwrap()
             .0
@@ -162,7 +172,7 @@ fn an_asking_out_of_its_order_is_a_protocol_fault() {
     let renumbered = lines[second].replace("\"token\":2", "\"token\":1");
     let finished = lines
         .iter()
-        .find(|line| line.contains("\"method\":\"run.finished\""))
+        .find(|line| sent_by_engine(line, c::Method::Finished))
         .unwrap();
     let after_end = {
         // The first asking answered and ended, then an asking that reuses its token.

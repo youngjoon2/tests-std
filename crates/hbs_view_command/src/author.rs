@@ -865,6 +865,9 @@ fn field_name(raw: &str, lang: UiLanguage) -> String {
         "Timeout" => lang.label("Timeout", "시간 한계"),
         "Handle" => lang.label("Handle", "핸들"),
         "Path" => lang.label("Path", "경로"),
+        // The person lines (FX-ASK2).
+        "Question" => lang.label("Question", "질문"),
+        "Instruction" => lang.label("Instruction", "지시"),
         other => other,
     }
     .to_owned()
