@@ -294,10 +294,12 @@ fn same_record(run: &RunView, cli: &Path) {
 /// changed and not saved, the person chooses `pair_b.hbt` too and the tag `pair` (in both
 /// files). The confirmation says `저장하고 실행`; it saves the file and starts one run of both
 /// files; the record is the one of `hbs run pair_a.hbt pair_b.hbt --tag pair` of the saved files
-/// (header masked), its tests `Supply on` and `Ignition still open`, not `Console open`. The
-/// slips: the second file dropped, the tag of the first file only, the change not saved before
-/// the run (the engine would refuse the digest), two runs for two files, a run digest the
-/// engine refuses.
+/// (header masked), its tests `Supply on` and `Ignition still open`, not `Console open`.
+/// `pair_b.hbt` is open in a tab under another spelling of its path (`TESTS\pair_b.hbt`), so the
+/// workspace answers the run's open of the chosen path with that tab (`fix.md` F7). The slips:
+/// the second file dropped (before F7, in silence, when its tab's path was spelled otherwise),
+/// the tag of the first file only, the change not saved before the run (the engine would refuse
+/// the digest), two runs for two files, a run digest the engine refuses.
 #[gpui::test]
 async fn two_files_and_a_tag_are_one_run_and_the_command_lines_record(cx: &mut TestAppContext) {
     if supervised("fx_start::two_files_and_a_tag_are_one_run_and_the_command_lines_record") {
@@ -306,6 +308,11 @@ async fn two_files_and_a_tag_are_one_run_and_the_command_lines_record(cx: &mut T
     let scratch = ScratchApp::new("fx-start-files");
     scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch, PAIR_A);
+    let other_spelling = scratch.project_path("TESTS/pair_b.hbt");
+    h.update(|a, cx| a.open_document(&other_spelling, NavTarget::Start, cx));
+    h.settle();
+    editor::document_at(&h, &other_spelling);
+    editor::open(&mut h, &scratch, PAIR_A, NavTarget::Start);
     let doc = editor::document_at(&h, &scratch.project_path(PAIR_A));
     let end = editor::text(&h, doc).as_str().len();
     editor::focus_view(&mut h, doc);
@@ -424,6 +431,34 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
     );
     assert!(lines[1].starts_with("ecu_b.dut.toml · "), "{lines:?}");
     assert!(lines[2].starts_with("ecu_a.dut.toml · "), "{lines:?}");
+    // `fix.md` F2: a run of one profile after the series is no run of it; the series' lines
+    // and the series go (no `DUT 프로필별 실행 · 2 / 2` under it, no line without a profile).
+    let doc = editor::document_at(&h, &scratch.project_path(PAIR_A));
+    editor::focus_view(&mut h, doc);
+    let view = settings(&mut h);
+    update(&mut h, &view, |v, cx| {
+        v.select_duts(vec![listed(&scratch, ECU_A)], cx)
+    })
+    .unwrap();
+    update(&mut h, &view, |v, cx| v.select_scope(RunScope::File, cx)).unwrap();
+    let (runs, session) = watch(&mut h);
+    confirm(&mut h, &view);
+    let alone = self::ended(&mut h, &runs, &session, 1).await.remove(0);
+    assert!(!alone.in_series);
+    let (series, lines) = h.read(|a, cx| {
+        (
+            a.models()
+                .runs()
+                .unwrap()
+                .read(cx)
+                .snapshot()
+                .series
+                .clone(),
+            a.run_panel().unwrap().read(cx).series_lines(),
+        )
+    });
+    assert!(series.is_none(), "{series:?}");
+    assert!(lines.is_empty(), "{lines:?}");
     drop(h);
     scratch.finish();
 }
@@ -527,6 +562,130 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
     assert_eq!(images.len(), 1);
     assert!(refusals.is_empty(), "{refusals:?}");
     assert_eq!(pinned_refusals, &["image-digest-mismatch"]);
+    drop(h);
+    scratch.finish();
+}
+
+/// The titles of the settings' scope rows.
+fn scope_titles(h: &AppHarness, view: &Entity<RunSettingsView>) -> Vec<String> {
+    h.cx.read(|cx| {
+        view.read(cx)
+            .frame()
+            .choices
+            .map(|choices| choices.iter().map(|c| c.title.to_string()).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// `fix.md` F6 (FR-GAP-10 (2), EXE-8): a chosen file open in another tab with edits not saved
+/// gives the scopes of its open text, the text the run saves and runs. `pair_b.hbt` gets a test
+/// `Night only` with the tag `nightly` in its tab, unsaved; the settings of `pair_a.hbt` with both
+/// files chosen offer `태그 · nightly` and `테스트 · Night only · pair_b.hbt`, and the confirmation
+/// is `저장하고 실행`. No run starts. The slips: the scopes of the saved bytes for that file (the
+/// project's index: no `nightly`, no `Night only`), a tag of an edit offered while its analysis
+/// is not of the open text.
+#[gpui::test]
+fn the_scopes_of_a_file_open_in_another_tab_are_those_of_its_open_text(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-start-open-scopes");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let mut h = launch(cx, &scratch, PAIR_B);
+    let b = editor::document_at(&h, &scratch.project_path(PAIR_B));
+    let end = editor::text(&h, b).as_str().len();
+    editor::focus_view(&mut h, b);
+    editor::caret_at(&mut h, b, end);
+    editor::set_clipboard(
+        &h,
+        "\ntest Night only\n  tags nightly\n  expect ign.state == open\n",
+    );
+    editor::press(&mut h, "ctrl-v");
+    h.settle();
+    assert!(editor::snapshot(&h, b).dirty);
+    let a = editor::open(&mut h, &scratch, PAIR_A, NavTarget::Start);
+    editor::focus_view(&mut h, a);
+    let view = settings(&mut h);
+    update(&mut h, &view, |v, cx| {
+        v.select_files(vec![listed(&scratch, PAIR_A), listed(&scratch, PAIR_B)], cx)
+    })
+    .unwrap();
+    let titles = scope_titles(&h, &view);
+    for row in [
+        "태그 · nightly",
+        "테스트 · Night only · pair_b.hbt",
+        "태그 · pair",
+    ] {
+        assert!(titles.iter().any(|t| t == row), "{row}: {titles:#?}");
+    }
+    assert_eq!(
+        h.cx.read(|cx| view.read(cx).frame().confirm),
+        Some(ConfirmState::SaveAndRun)
+    );
+    drop(h);
+    scratch.finish();
+}
+
+/// `fix.md` R2 (judgment 4: the inputs serve a bench run too; 49.13): while a bench is connected,
+/// the image row's file is taken through the system path window after the assembly's warning,
+/// as every path window then. The station holds a connected bench (hand state, no process);
+/// Enter on the image row of `s2_flash.hbt`'s settings opens the warning `hbstudio.system-path`
+/// (the settings step aside: the window has one overlay) and no window yet; [경로 창 열기] brings
+/// the settings back and opens the window (files only, one), and the file chosen is the override
+/// of the same settings. The slips: no way to choose an image file while a bench is connected
+/// (before R2, a notice that refused it), the window opened without the warning (the make-safe
+/// key unheard unawares), the settings lost or made anew after the warning (the choice gone).
+#[gpui::test]
+fn while_a_bench_is_connected_the_image_window_opens_after_the_warning(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-start-bench-image");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let mut h = launch(cx, &scratch, "tests/s2_flash.hbt");
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station.update(&mut h.cx, |s, cx| {
+        let mut snapshot = (*s.snapshot()).clone();
+        snapshot.bench.connection = Some(7);
+        hbs_station::fixtures::publish(s, snapshot, cx);
+    });
+    h.settle();
+    let view = settings(&mut h);
+    let frame = h.cx.read(|cx| view.read(cx).frame());
+    assert!(matches!(&frame.images, Some(Ok(names)) if names.iter().any(|n| n.as_str() == "app")));
+    let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
+    editor::press(&mut h, "home");
+    for _ in 0..downs {
+        editor::press(&mut h, "down");
+    }
+    editor::press(&mut h, "enter");
+    h.settle();
+    assert!(
+        !h.cx.did_prompt_for_paths(),
+        "the window opened before the warning"
+    );
+    let prompt = h.read(|a, cx| match a.shell().unwrap().read(cx).overlay() {
+        Some(hbs_shell::ShellOverlay::Prompt { id }) => Some(id.as_str().to_owned()),
+        _ => None,
+    });
+    assert_eq!(prompt.as_deref(), Some("hbstudio.system-path"));
+    editor::press(&mut h, "right");
+    editor::press(&mut h, "enter");
+    h.settle();
+    // The run settings, which stepped aside for the warning, are back under the window.
+    let back = h.read(|a, cx| {
+        matches!(
+            a.shell().unwrap().read(cx).overlay(),
+            Some(hbs_shell::ShellOverlay::Dialog { .. })
+        )
+    });
+    assert!(back, "the run settings did not come back");
+    assert!(h.cx.did_prompt_for_paths());
+    let image = scratch.project_path("build/ecu_b/app.elf");
+    let chosen = image.clone();
+    h.cx.simulate_path_prompt_response(move |options| {
+        assert!(options.files && !options.directories && !options.multiple);
+        Some(vec![chosen])
+    });
+    h.main_window().draw();
+    h.settle();
+    let overrides = h.cx.read(|cx| view.read(cx).frame().image_overrides);
+    assert_eq!(overrides.len(), 1);
+    assert_eq!(*overrides[0].path, *image);
     drop(h);
     scratch.finish();
 }

@@ -671,3 +671,108 @@ fn the_engine_mode_runs_the_command_too() {
     );
     assert_both_ran(&record(Path::new(&started.directory)));
 }
+
+/// FX-START (`fix.md` F1 (가)): real speed is refused for a run that calls a code command. Its
+/// process is bounded in real time (5000 ms from its invocation), so at real speed a wait its
+/// callbacks ask for (here 2 ms; a longer one past the bound) would take that much of the wall
+/// clock and could end the command where the virtual clock does not: the record would not be the
+/// same run's. The app's engine mode, as in [`the_engine_mode_runs_the_command_too`]: the start of
+/// the same file with `real_time` is not started (`usage`, the command named, no run folder) and
+/// the command's process does not start; the same start without `real_time` then runs. The slips:
+/// a run at real speed that calls the command (its process starts, its journal exists), a
+/// refusal after a folder was made, a refusal that does not name the command.
+#[test]
+fn the_engine_mode_refuses_real_speed_for_a_code_command() {
+    if supervised("fx_simcmd::the_engine_mode_refuses_real_speed_for_a_code_command") {
+        return;
+    }
+    let folder = case_folder();
+    let case = Case::new(&folder, READ, true);
+    let mut client = Client {
+        child: hbs_testkit::start_bounded(
+            &std::env::current_exe().unwrap(),
+            &[
+                "--exact",
+                "fx_simcmd::engine_owner",
+                "--nocapture",
+                "--quiet",
+                "--skip",
+                OWNER_MARK,
+            ]
+            .map(OsString::from),
+            &folder,
+            b"",
+            PROGRAM,
+        ),
+        next_id: 0,
+        next_heartbeat: Instant::now() + Duration::from_millis(500),
+        finished: None,
+    };
+    let hello = client.call(
+        c::Method::Initialize,
+        &c::Initialize {
+            protocol: c::CONTROL_PROTOCOL,
+            client: PeerInfo {
+                name: "hbstudio".into(),
+                version: "example".into(),
+            },
+            bench_control: None,
+        },
+    );
+    assert!(hello.field("result").is_some(), "{}", hello.raw());
+    let pin = |path: &Path| c::InputFile {
+        path: path.to_str().unwrap().to_owned(),
+        sha256: hbs_files::digest(&fs::read(path).unwrap()).hex().to_owned(),
+    };
+    let out = folder.join("runs");
+    let mut start = c::Start {
+        bench_session: None,
+        tests: vec![pin(&case.test_file())],
+        profile_chain: vec![pin(&case.profile())],
+        input_sha256: Some("0".repeat(64)),
+        test_inputs: Vec::new(),
+        target: Known::Known(c::Target::Simulated),
+        selection: c::Selection {
+            tests: Vec::new(),
+            tags: Vec::new(),
+        },
+        output_parent: out.to_str().unwrap().to_owned(),
+        monitor: None,
+        images: Vec::new(),
+        real_time: Some(true),
+    };
+    let c::StartReply::NotStarted(refused) = client.start(&start) else {
+        panic!("a start with a run input digest of zeros started");
+    };
+    let c::RefusalData::DigestMismatch {
+        path: None, actual, ..
+    } = refused.reason
+    else {
+        panic!("{:?}", refused.reason);
+    };
+    start.input_sha256 = Some(actual);
+    let c::StartReply::NotStarted(refused) = client.start(&start) else {
+        panic!("the start at real speed of a run that calls a code command started");
+    };
+    let c::RefusalData::Usage { detail } = &refused.reason else {
+        panic!("{:?}", refused.reason);
+    };
+    assert!(detail.contains("acme.adc_read@1"), "{detail}");
+    assert!(!out.exists(), "a run folder was made");
+    assert!(
+        !hbs_testkit::peer::journal_path(&case.adc).exists(),
+        "the command's process started"
+    );
+    // Without real speed the same start runs.
+    start.real_time = None;
+    let c::StartReply::Started(started) = client.start(&start) else {
+        panic!("the start at virtual speed did not start");
+    };
+    while client.finished.is_none() {
+        client.read();
+    }
+    let finished = client.finished.take().unwrap();
+    assert_eq!(finished.run, started.run);
+    assert_eq!((finished.exit_code, finished.complete), (0, true));
+    client.child.finish();
+}

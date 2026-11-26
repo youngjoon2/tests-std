@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// (its id and whether it ended) and the language.
 type SeriesBasis = (
     Arc<hbs_runs::RunSeries>,
-    Option<(hbs_runs::RunId, bool)>,
+    Option<(hbs_runs::RunId, Phase)>,
     hbs_ui::UiLanguage,
 );
 
@@ -283,7 +283,7 @@ impl RunPanel {
         };
         // Made again only when the series, the run under way or the language changes.
         let basis = snapshot.series.clone().map(|series| {
-            let running = current.map(|r| (r.id, r.phase == Phase::Ended));
+            let running = current.map(|r| (r.id, r.phase));
             (series, running, lang)
         });
         let same = match (&self.series_basis, &basis) {

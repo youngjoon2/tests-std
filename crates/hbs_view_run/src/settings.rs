@@ -320,41 +320,52 @@ fn index_of<'p>(project: &'p ProjectState, path: &Path) -> Option<&'p FileIndex>
             .flatten()
     })
 }
-/// The images the DUT profile `profile` declares, from its saved bytes and its saved
-/// ancestors (`DutDocumentReader`, the engine's chain rules): the names to choose an override
-/// for (FR-FNB-27, design 7 "가드와 한계"). Blocking: on the background executor.
+/// The name of the leaf [`image_names`] gives the workspace's reader: no file has it, and a
+/// profile of the project named so meets the reader's cycle check, which says so.
+const IMAGE_PROBE: &str = "run_settings_image_names";
+
+/// The images the DUT profile `profile` declares (FR-FNB-27, design 7 "가드와 한계"): the names
+/// to choose an override for, from its saved file and its saved ancestors as the engine reads
+/// them. The view reads no file (AGENTS 5, `fix.md` F5): the workspace's reader
+/// (`DutDocumentReader`, the model's bounded reads of the chain, `hbs_files::read_profile_chain`)
+/// is given a leaf of its own that only extends `profile`, so the chain it reads is `profile`'s
+/// and the leaf declares nothing. Blocking: on the background executor.
 fn image_names(lang: hbs_ui::UiLanguage, profile: Option<&Path>) -> ImageNames {
     let Some(path) = profile else {
         return Err(lang
             .label("No DUT profile selected", "DUT 프로필을 고르지 않음")
             .into());
     };
-    let bytes = std::fs::read(path).map_err(|failure| {
-        // The system's cause in the window's language: its code, or the kind's spelling when
-        // it gave none (the forms of `hbs_workspace::io_text_in`).
-        let shown = path.display();
-        Arc::from(match failure.raw_os_error() {
-            Some(code) => hbs_ui::ui_format!(
-                lang,
-                "{shown} · not read · system error {code}",
-                "{shown} · 읽지 못함 · 시스템 오류 {code}"
-            ),
-            None => {
-                let kind = format!("{:?}", failure.kind());
-                hbs_ui::ui_format!(
-                    lang,
-                    "{shown} · not read · {kind}",
-                    "{shown} · 읽지 못함 · {kind}"
-                )
-            }
-        })
-    })?;
+    let Some(name) = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_suffix(".dut.toml"))
+        .and_then(Name::new)
+    else {
+        let shown = path.display().to_string();
+        return Err(hbs_ui::ui_format!(
+            lang,
+            "Not the file name of a DUT profile · {shown}",
+            "DUT 프로필의 파일 이름이 아님 · {shown}"
+        )
+        .into());
+    };
+    let leaf = path.with_file_name(format!("{IMAGE_PROBE}.dut.toml"));
+    let bytes = format!(
+        "schema = 1\nname = \"{IMAGE_PROBE}\"\nextends = \"{}\"\n",
+        name.as_str()
+    );
     let language = match lang {
         hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
         hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
     };
     hbs_workspace::DutDocumentReader::default()
-        .resolve(path, &bytes, &hbs_schema::UnitTable::product(), language)
+        .resolve(
+            &leaf,
+            bytes.as_bytes(),
+            &hbs_schema::UnitTable::product(),
+            language,
+        )
         .map(|(_, profile)| {
             profile
                 .images
@@ -364,14 +375,23 @@ fn image_names(lang: hbs_ui::UiLanguage, profile: Option<&Path>) -> ImageNames {
         })
         .map_err(Arc::from)
 }
+/// The chosen test files other than the active one that are open, with their analyses.
+type OpenChosen = Vec<(Arc<DocumentSnapshot>, Option<Arc<DocumentAnalysis>>)>;
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the snapshots the settings' list is made of, taken on the foreground and read on the background executor"
+)]
 fn choices(
     lang: hbs_ui::UiLanguage,
     project: &ProjectState,
     doc: Option<&DocumentSnapshot>,
     analysis: Option<&DocumentAnalysis>,
+    others: &OpenChosen,
     selection: Option<&SelectionSnapshot>,
     chosen: &[Arc<Path>],
     profile: Option<&Path>,
+    images: Option<ImageNames>,
 ) -> Computed {
     let mut profiles = Vec::new();
     let mut files: Vec<Arc<Path>> = Vec::new();
@@ -398,23 +418,26 @@ fn choices(
         files.push(d.path.clone());
     }
     Computed {
-        scopes: scopes(lang, project, doc, analysis, selection, chosen),
+        scopes: scopes(lang, project, doc, analysis, others, selection, chosen),
         files: files.into(),
         root,
         profiles: profiles.into(),
-        images: image_names(lang, profile),
+        images: images.unwrap_or_else(|| image_names(lang, profile)),
     }
 }
 /// The scopes over the chosen test files (FX-START, FR-UXB-25, FR-GAP-10 (2)): all of them, one
-/// test of any of them, a tag across them all, the test at the cursor of the active one. The
-/// active file's tests are its current analysis's (its open text); the others' are the
-/// project's test index of their saved bytes. A name selects across every file of the run, so a
-/// test's name is offered only when no other test of the chosen files has it (judgment D-16).
+/// test of any of them, a tag across them all, the test at the cursor of the active one. A file
+/// open in a tab gives the tests of its current analysis (its open text, which the run saves and
+/// runs, `fix.md` F6); while that analysis is not of its current text, the scopes are not known
+/// yet. A file no tab holds gives the project's test index of its saved bytes. A name selects
+/// across every file of the run, so a test's name is offered only when no other test of the
+/// chosen files has it (judgment D-16).
 fn scopes(
     lang: hbs_ui::UiLanguage,
     project: &ProjectState,
     doc: Option<&DocumentSnapshot>,
     analysis: Option<&DocumentAnalysis>,
+    others: &OpenChosen,
     selection: Option<&SelectionSnapshot>,
     chosen: &[Arc<Path>],
 ) -> Arc<[ScopeChoice]> {
@@ -450,14 +473,36 @@ fn scopes(
     };
     for path in chosen {
         let file = name_of(path);
-        if let Some(d) = doc.filter(|d| d.path == *path) {
+        let active = doc.filter(|d| d.path == *path);
+        let open = match active {
+            Some(d) => Some((d, analysis)),
+            None => others
+                .iter()
+                .find(|(d, _)| d.path == *path)
+                .map(|(d, a)| (d.as_ref(), a.as_deref())),
+        };
+        if let Some((d, analysis)) = open {
+            // The cause names the file when it is not the active one.
+            let named = |reason: &str| -> String {
+                if active.is_some() {
+                    reason.to_owned()
+                } else {
+                    format!("{file} · {reason}")
+                }
+            };
             let a = match analysis {
                 Some(a) if a.kind != FileKind::Test => {
-                    return unavailable(lang.label("Not a test file", "테스트 파일이 아님"));
+                    return unavailable(&named(
+                        lang.label("Not a test file", "테스트 파일이 아님"),
+                    ));
                 }
                 Some(a) if a.key.revision == d.revision => a,
-                Some(_) => return unavailable(lang.label("Stale analysis", "분석이 낡음")),
-                None => return unavailable(lang.label("No current analysis", "현재 분석이 없음")),
+                Some(_) => return unavailable(&named(lang.label("Stale analysis", "분석이 낡음"))),
+                None => {
+                    return unavailable(&named(
+                        lang.label("No current analysis", "현재 분석이 없음"),
+                    ));
+                }
             };
             tests.extend(
                 a.outline
@@ -488,7 +533,9 @@ fn scopes(
             } else {
                 unknown = true;
             }
-            cursor_of = Some((d, a));
+            if active.is_some() {
+                cursor_of = Some((d, a));
+            }
             continue;
         }
         match index_of(project, path) {
@@ -649,6 +696,9 @@ pub struct RunSettingsView {
     frame: RunSettingsFrame,
     choices: Rc<Choices>,
     generation: u64,
+    /// The declared images of the first chosen profile as last read, with that profile and the
+    /// project's state they were read in (`fix.md` F5).
+    images: Option<(Arc<Path>, Arc<ProjectState>, ImageNames)>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_settings(
@@ -784,6 +834,7 @@ pub fn create_run_settings(
             },
             choices: Rc::default(),
             generation: 0,
+            images: None,
             _subscriptions: subs,
         };
         view.refresh(cx);
@@ -841,18 +892,50 @@ impl RunSettingsView {
         }
         self.set_confirm(cx);
         let chosen = self.frame.chosen_files.clone();
+        // The chosen files open in a tab besides the active one: their scopes are their open
+        // texts' (`fix.md` F6).
+        let others: OpenChosen = {
+            let docs = self.services.documents.read(cx);
+            let analyses = self.services.analysis.read(cx);
+            chosen
+                .iter()
+                .filter_map(|path| {
+                    let id = docs.ids().into_iter().find(|id| {
+                        docs.snapshot(*id)
+                            .is_some_and(|d| d.path.as_ref() == path.as_ref())
+                    })?;
+                    (Some(id) != self.document)
+                        .then(|| docs.snapshot(id))?
+                        .map(|d| (d, analyses.snapshot(id)))
+                })
+                .collect()
+        };
         let first = self.frame.chosen_profiles.first().cloned();
+        // The declared images are read again only for another profile or another scan of the
+        // project (its files may have changed), not at every analysis.
+        let cached = match (&self.images, &first) {
+            (Some((path, project, names)), Some(first))
+                if path == first && Arc::ptr_eq(project, &p) =>
+            {
+                Some(names.clone())
+            }
+            _ => None,
+        };
+        let project = p.clone();
         let task = cx.background_spawn(async move {
             choices(
                 lang,
                 &p,
                 doc.as_deref(),
                 analysis.as_deref(),
+                &others,
                 selection.as_deref(),
                 &chosen,
                 first.as_deref(),
+                cached,
             )
         });
+        let first = self.frame.chosen_profiles.first().cloned();
         cx.spawn(async move |this, cx| {
             let computed = task.await;
             this.update(cx, |this, cx| {
@@ -872,6 +955,9 @@ impl RunSettingsView {
                 {
                     this.frame.scope = scopes.iter().find_map(|c| c.scope.clone());
                 }
+                this.images = first
+                    .clone()
+                    .map(|first| (first, project.clone(), images.clone()));
                 // An override of an image the profile does not declare is not the run's.
                 if let Ok(names) = &images {
                     this.frame.image_overrides = this

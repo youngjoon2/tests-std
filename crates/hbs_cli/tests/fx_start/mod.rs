@@ -179,15 +179,15 @@ fn pin(project: &Path, relative: &str) -> c::InputFile {
     }
 }
 
-/// The run folder of `hbs run <words> --out <out>` in `project` (a code of a run that ran: 0 to
-/// 3).
+/// The run folder of `hbs run <words> --out <out>` in `project` (a code of a run that wrote its
+/// record: 0 to 4).
 fn command_line(exe: &Path, project: &Path, words: &[&str], out: &Path) -> PathBuf {
     let mut all: Vec<OsString> = words.iter().map(OsString::from).collect();
     all.push(OsString::from("--out"));
     all.push(out.as_os_str().to_owned());
     let ran = support::run_hbs(exe, &all, project);
     assert!(
-        matches!(ran.exit_code, Some(0..=3)),
+        matches!(ran.exit_code, Some(0..=4)),
         "{:?}: {}",
         ran.exit_code,
         String::from_utf8_lossy(&ran.stderr)
@@ -467,36 +467,40 @@ fn real_speed_changes_no_byte_of_the_record_and_keeps_behind_the_wall_clock() {
     engine.close();
 }
 
-/// FR-GAP-14: at real speed a person's pause lands inside a long wait and holds the run there. A
-/// debug start of a test that waits 30 s of virtual time in a step (written here,
-/// `tests/long_wait.hbt`); a pause sent once the run reports that step: the run reports it is
-/// paused in that step, at an instant of the virtual clock before the wait's end, and the record
-/// keeps the pause at that instant; a stop then ends it. Without real speed the wait passes at
-/// once and the pause lands after it (at 30 s or later, or not at all). The slips: the pause
-/// taken only after the wait (the simulation ahead of the wall clock), the paused instant not
-/// the simulator's, the run going on while paused.
-#[test]
-fn a_pause_at_real_speed_lands_inside_a_long_wait() {
-    if support::supervised("fx_start::a_pause_at_real_speed_lands_inside_a_long_wait") {
-        return;
-    }
-    let (exe, project, folder) = layout("fixtures/s8/multi_profile");
+/// The test of `tests/long_wait.hbt` (written by the tests that use it): `main.off`, then a
+/// wait of `seconds` of virtual time in the step `Hold` (line 6), then a check.
+fn long_wait(project: &Path, seconds: u32) -> &'static str {
     let test = "tests/long_wait.hbt";
     fs::write(
         project.join(test),
-        "uses supply main\n\ntest Long wait\n  id long_wait\n  main.off\n  step Hold\n    wait \
-         30 s\n  expect main.output == off\n",
+        format!(
+            "uses supply main\n\ntest Long wait\n  id long_wait\n  main.off\n  step Hold\n    \
+             wait {seconds} s\n  expect main.output == off\n"
+        ),
     )
     .unwrap();
-    const HOLD_LINE: u32 = 6;
+    test
+}
+
+/// The line of the step `Hold` of [`long_wait`].
+const HOLD_LINE: u32 = 6;
+
+/// A debug start of `test` on `nova_a` at real speed, the run digest the one of `hbs run`'s
+/// record of the same test.
+fn debug_at_real_speed(
+    engine: &mut Engine,
+    exe: &Path,
+    project: &Path,
+    folder: &Path,
+    test: &str,
+) -> c::Started {
     let cli = command_line(
-        &exe,
-        &project,
+        exe,
+        project,
         &["run", test, "--dut", NOVA_A[0], "--simulated"],
         &folder.join("cli"),
     );
-    let mut engine = Engine::launch(&exe, &project);
-    let mut start = start_of(&project, &[test], &NOVA_A, &folder.join("engine"));
+    let mut start = start_of(project, &[test], &NOVA_A, &folder.join("engine"));
     start.input_sha256 = Some(header(&cli).input_digest.hex().to_owned());
     start.real_time = Some(true);
     let debug = c::DebugStart {
@@ -504,14 +508,29 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
         breakpoints: Vec::new(),
         pause_on_failure: false,
     };
-    let started = engine.started(c::Method::DebugStart, &debug.encode().unwrap());
-    let changed = |message: &Message| {
-        is(message, c::Method::DebugChanged).then(|| {
-            c::DebugChanged::decode(message.field("params").unwrap())
-                .unwrap()
-                .value
-        })
-    };
+    engine.started(c::Method::DebugStart, &debug.encode().unwrap())
+}
+
+fn changed(message: &Message) -> Option<c::DebugChanged> {
+    is(message, c::Method::DebugChanged).then(|| {
+        c::DebugChanged::decode(message.field("params").unwrap())
+            .unwrap()
+            .value
+    })
+}
+
+fn control(run: &str, token: u64, operation: c::DebugOperation) -> c::DebugControl {
+    c::DebugControl {
+        run: run.to_owned(),
+        token,
+        operation: Known::Known(operation),
+        breakpoints: None,
+    }
+}
+
+/// A pause sent once the run reports the step `Hold`: the report that the run is paused, which
+/// names the step and the instant of the virtual clock it holds at.
+fn pause_in_hold(engine: &mut Engine, run: &str) -> c::DebugChanged {
     // The run's reports until it says it is in the step `Hold`; the latest debug token kept.
     let mut token = None;
     loop {
@@ -525,7 +544,7 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
             token = Some(report.token);
         }
         if is(&message, c::Method::Progress) {
-            engine.credit(&started.run);
+            engine.credit(run);
             let progress = c::Progress::decode(message.field("params").unwrap())
                 .unwrap()
                 .value;
@@ -534,15 +553,9 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
             }
         }
     }
-    let control = |token: u64, operation: c::DebugOperation| c::DebugControl {
-        run: started.run.clone(),
-        token,
-        operation: Known::Known(operation),
-        breakpoints: None,
-    };
     let answer = engine.call(
         c::Method::DebugControl,
-        &control(token.unwrap(), c::DebugOperation::Pause)
+        &control(run, token.unwrap(), c::DebugOperation::Pause)
             .encode()
             .unwrap(),
     );
@@ -555,7 +568,7 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
             message.raw()
         );
         if is(&message, c::Method::Progress) {
-            engine.credit(&started.run);
+            engine.credit(run);
         }
         if let Some(report) = changed(&message)
             && report.state == Known::Known(c::DebugState::Paused)
@@ -571,6 +584,40 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
         Some(("Hold", HOLD_LINE)),
         "{paused:?}"
     );
+    paused
+}
+
+/// The pause lines of the record of `finished`, with their instants and clocks.
+fn pauses(finished: &c::Finished) -> Vec<(Nanos, ClockName)> {
+    hbs_run_store::read_run(Path::new(&finished.directory))
+        .unwrap()
+        .events
+        .iter()
+        .filter_map(|event| match &event.body {
+            EventBody::Pause(pause) => Some((pause.at, pause.clock)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// FR-GAP-14: at real speed a person's pause lands inside a long wait and holds the run there. A
+/// debug start of a test that waits 30 s of virtual time in a step ([`long_wait`]); a pause sent
+/// once the run reports that step: the run reports it is paused in that step, at the wait's start
+/// on the virtual clock (no virtual instant of the wait is reached before the wall clock went as
+/// far), and the record keeps the pause at that instant; a stop then ends it. Without real speed
+/// the wait passes at once and the run ends before the pause (`debug_run_ended`). The slips: the
+/// pause taken only after the wait (the simulation ahead of the wall clock), the paused instant
+/// not the simulator's, the run going on while paused.
+#[test]
+fn a_pause_at_real_speed_lands_inside_a_long_wait() {
+    if support::supervised("fx_start::a_pause_at_real_speed_lands_inside_a_long_wait") {
+        return;
+    }
+    let (exe, project, folder) = layout("fixtures/s8/multi_profile");
+    let test = long_wait(&project, 30);
+    let mut engine = Engine::launch(&exe, &project);
+    let started = debug_at_real_speed(&mut engine, &exe, &project, &folder, test);
+    let paused = pause_in_hold(&mut engine, &started.run);
     let Some((clock, at)) = paused.at else {
         panic!("a pause without its instant: {paused:?}");
     };
@@ -581,25 +628,122 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
     );
     let answer = engine.call(
         c::Method::DebugControl,
-        &control(paused.token, c::DebugOperation::Stop)
+        &control(&started.run, paused.token, c::DebugOperation::Stop)
             .encode()
             .unwrap(),
     );
     assert!(answer.field("result").is_some(), "{}", answer.raw());
     let finished = engine.finished(&started.run);
-    let record = hbs_run_store::read_run(Path::new(&finished.directory)).unwrap();
-    let pauses: Vec<(Nanos, ClockName)> = record
-        .events
-        .iter()
-        .filter_map(|event| match &event.body {
-            EventBody::Pause(pause) => Some((pause.at, pause.clock)),
-            _ => None,
-        })
-        .collect();
+    let pauses = pauses(&finished);
     assert_eq!(
         pauses.first(),
         Some(&(at, ClockName::Virtual)),
         "{pauses:?}"
     );
+    engine.close();
+}
+
+/// FR-GAP-14, `fix.md` F4 (judgment: the time paused is not caught up): a wait paused at real
+/// speed is waited whole after the run goes on. The debug start of [`long_wait`] with 2 s, paused
+/// in the step `Hold` at the wait's start, then [Continue]: from the continue to the run's end the
+/// wall clock goes at least the wait's 2 s, since no virtual instant of the wait was reached
+/// before the pause; and the run ends complete, its record holding the pause and the resume. A
+/// lower bound only, so no load of the PC makes it fail. The slips: the wait's wall time counted
+/// from the run's start or from before the pause (the run racing through the wait after the
+/// continue), the continued wait lost (the run ending with the wait not done), the resume not
+/// recorded.
+#[test]
+fn a_wait_paused_at_real_speed_is_waited_whole_after_it() {
+    if support::supervised("fx_start::a_wait_paused_at_real_speed_is_waited_whole_after_it") {
+        return;
+    }
+    let (exe, project, folder) = layout("fixtures/s8/multi_profile");
+    let test = long_wait(&project, 2);
+    let mut engine = Engine::launch(&exe, &project);
+    let started = debug_at_real_speed(&mut engine, &exe, &project, &folder, test);
+    let paused = pause_in_hold(&mut engine, &started.run);
+    let continued = Instant::now();
+    let answer = engine.call(
+        c::Method::DebugControl,
+        &control(&started.run, paused.token, c::DebugOperation::Continue)
+            .encode()
+            .unwrap(),
+    );
+    assert!(answer.field("result").is_some(), "{}", answer.raw());
+    let finished = engine.finished(&started.run);
+    let took = continued.elapsed();
+    assert!(took >= Duration::from_secs(2), "{took:?}");
+    assert!(finished.complete);
+    assert_eq!(finished.exit_code, 0, "{}", engine.said());
+    let pauses = pauses(&finished);
+    let Some((_, at)) = paused.at else {
+        panic!("a pause without its instant: {paused:?}");
+    };
+    assert_eq!(
+        pauses.first(),
+        Some(&(at, ClockName::Virtual)),
+        "{pauses:?}"
+    );
+    assert!(pauses.len() >= 2, "the pause and its resume: {pauses:?}");
+    engine.close();
+}
+
+/// `fix.md` F1 (나): a model whose rule re-arms itself every nanosecond passes more change
+/// instants in the wait of 1 ms than one `sim.advance` may (`hbs_simhost`'s bound, 10 000). At
+/// virtual speed the simulator refuses that advance; at real speed the wait is sent as the same
+/// one advance once the wall clock went 1 ms, so the simulator refuses it the same way and the
+/// record is the one of `hbs run` (header masked), the refusal's words in it. The profile, the
+/// model and the test are written here (`duts/busy.dut.toml`, `duts/busy.sim.toml`,
+/// `tests/busy.hbt`). The slips: a wait at real speed split into advances each under the bound
+/// (the run passes where it fails at virtual speed), another refusal, a record that differs.
+#[test]
+fn a_model_past_the_step_bound_is_refused_alike_at_real_speed() {
+    if support::supervised("fx_start::a_model_past_the_step_bound_is_refused_alike_at_real_speed") {
+        return;
+    }
+    let (exe, project, folder) = layout("fixtures/s8/multi_profile");
+    fs::write(
+        project.join("duts/busy.dut.toml"),
+        "schema = 1\nname = \"busy\"\nsim = \"busy.sim.toml\"\n\n[rail.vbat]\nnominal = \"12 V\"\n\
+         min = \"9 V\"\nmax = \"16 V\"\nmax_current = \"1 A\"\n\n[role.main]\ntype = \"supply\"\n\
+         feeds = \"vbat\"\n",
+    )
+    .unwrap();
+    // The rule of `hbs_sim`'s activation tests: its draw ends its own condition, so it waits
+    // again from the instant it ran and runs again 1 ns later.
+    fs::write(
+        project.join("duts/busy.sim.toml"),
+        "schema = 1\n\n[[rule]]\nwhen = [\"main.current < 100 mA\"]\nafter = \"1 ns\"\ndraw = { \
+         role = \"main\", current = \"250 mA\" }\n",
+    )
+    .unwrap();
+    let test = "tests/busy.hbt";
+    fs::write(
+        project.join(test),
+        "uses supply main\n\ntest Busy model\n  id busy\n  main.set voltage=12V limit=500mA\n  \
+         main.on\n  wait 1 ms\n  expect main.output == on\n",
+    )
+    .unwrap();
+    let dut = ["duts/busy.dut.toml"];
+    let cli = command_line(
+        &exe,
+        &project,
+        &["run", test, "--dut", dut[0], "--simulated"],
+        &folder.join("cli"),
+    );
+    let record = masked(&cli);
+    assert!(
+        record
+            .iter()
+            .any(|line| line.contains("more than 10000 change instants")),
+        "the virtual clock's run met the bound: {record:#?}"
+    );
+    let mut engine = Engine::launch(&exe, &project);
+    let mut start = start_of(&project, &[test], &dut, &folder.join("engine"));
+    start.input_sha256 = Some(header(&cli).input_digest.hex().to_owned());
+    start.real_time = Some(true);
+    let started = engine.started(c::Method::Start, &start.encode().unwrap());
+    let finished = engine.finished(&started.run);
+    assert_eq!(masked(Path::new(&finished.directory)), record);
     engine.close();
 }

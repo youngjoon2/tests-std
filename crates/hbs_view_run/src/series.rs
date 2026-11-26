@@ -75,6 +75,17 @@ pub(crate) fn lines(
     let model = crate::model_language(lang);
     let total = series.profiles.len();
     let ended = series.ended.len();
+    // The series' lines go with its runs only (`RunView::in_series`): beside a current run of
+    // no series (one started after the series ended or stopped) there are none.
+    if current.is_some_and(|run| !run.in_series) {
+        return Arc::from([]);
+    }
+    // The run under way is the series' next one; it is named by its own profile.
+    let running = current.and_then(|run| {
+        let profile = run.request.profile_chain.first()?;
+        (run.phase != Phase::Ended && !series.ended.iter().any(|done| done.id == run.id))
+            .then(|| (run, name(&profile.path)))
+    });
     let mut lines = vec![(
         hbs_ui::ui_format!(
             lang,
@@ -85,17 +96,7 @@ pub(crate) fn lines(
         Icon::Info,
     )];
     lines.extend(series.worst_first().iter().map(|run| ended_line(lang, run)));
-    // The run under way is the series' next profile's.
-    let running = current.filter(|run| {
-        run.phase != Phase::Ended
-            && series.stopped.is_none()
-            && !series.ended.iter().any(|done| done.id == run.id)
-    });
-    if let Some(run) = running {
-        let profile = series
-            .profiles
-            .get(ended)
-            .map_or_else(String::new, |p| name(p));
+    if let Some((run, profile)) = &running {
         lines.push((
             format!("{profile} · {}", run.state_words(model)).into(),
             Icon::Info,

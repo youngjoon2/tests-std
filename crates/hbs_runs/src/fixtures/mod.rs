@@ -184,6 +184,7 @@ fn view(
         engine_run: folder.map(|_| Arc::from("example")),
         request: Arc::new(request()),
         choices: Arc::default(),
+        in_series: false,
         phase,
         stops: AcceptedStops::None,
         stop_pending: false,
@@ -246,11 +247,19 @@ pub fn ended_run(profile: &str, code: Option<u8>) -> RunView {
         leaf.path = Arc::from(Path::new(profile));
     }
     request.profile_chain = chain.into();
+    view.in_series = true;
     view.outcome = Some(Arc::new(RunOutcome {
         cause,
         exit,
         results: Err(ResultsError::NoRecord),
     }));
+    view
+}
+
+/// FX-START: a run under way of no series, as one started after a series ended or stopped.
+pub fn run_of_no_series() -> RunView {
+    let mut view = running_view();
+    view.id = RunId(99);
     view
 }
 

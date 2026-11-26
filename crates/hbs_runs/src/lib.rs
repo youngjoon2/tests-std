@@ -231,6 +231,9 @@ pub struct RunView {
     pub request: Arc<RunRequest>,
     /// The run's other test files, image overrides and real speed (FX-START).
     pub choices: Arc<RunChoices>,
+    /// The run is one of [`RunsSnapshot::series`]' runs: it started while that series of DUT
+    /// profiles went on (FX-START).
+    pub in_series: bool,
     pub phase: Phase,
     pub stops: AcceptedStops,
     /// A stop of the person's was sent and its reply has not come: nothing more is sent until

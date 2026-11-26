@@ -289,6 +289,51 @@ fn the_panel_names_each_profiles_run_and_the_worst_stands_first(cx: &mut TestApp
     }
 }
 
+/// `fix.md` F2: the lines of a series go with its runs only. The stopped series of the test above
+/// and, as the current run, a run under way of no series (one started after it): the panel shows
+/// no line of the series, neither its ended runs nor its profiles not run, nor a line without a
+/// profile name for the current run. The slips: the old series' lines under a later run, its
+/// `돌지 않은 DUT 프로필 …` beside every run after it, the later run named ` · 실행 중`.
+#[gpui::test]
+fn the_lines_of_a_series_do_not_go_with_a_later_run(cx: &mut TestAppContext) {
+    use hbs_runs::fixtures;
+    let run = |name: &str, code: Option<u8>| {
+        fixtures::ended_run(&format!("C:/EXAMPLE/duts/{name}.dut.toml"), code)
+    };
+    let (mut v, panel, s) =
+        crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    let mut snapshot = fixtures::series(
+        &["C:/EXAMPLE/duts/a.dut.toml", "C:/EXAMPLE/duts/b.dut.toml"],
+        vec![run("a", Some(0))],
+        Some(hbs_schema::language::LocalizedText {
+            english: "Stopped".into(),
+            korean: "정지 완료".into(),
+        }),
+    );
+    // While the series' last run is current, its lines are there.
+    v.update(|_, cx| {
+        s.runs()
+            .update(cx, |r, cx| fixtures::publish(r, snapshot.clone(), cx))
+    });
+    draw(&mut v);
+    assert_eq!(v.update(|_, cx| panel.read(cx).series_lines().len()), 3);
+    snapshot.current = Some(std::sync::Arc::new(fixtures::run_of_no_series()));
+    v.update(|_, cx| {
+        s.runs()
+            .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+    });
+    draw(&mut v);
+    let lines: Vec<String> = v.update(|_, cx| {
+        panel
+            .read(cx)
+            .series_lines()
+            .iter()
+            .map(|(text, _)| text.to_string())
+            .collect()
+    });
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
 /// Judgment D-28's screen share and FR-GAP-14, FR-FNB-27: the DUT profiles of a simulation are
 /// chosen one or several, the first the workspace's; a bench run takes one. The image rows are
 /// the names the first profile declares, and activating one asks the host for its file; real

@@ -319,6 +319,12 @@ fn run_target(
         CliError::Input(error) => say(err, &crate::text::input(error)),
         _ => (),
     })?;
+    real_speed_fits(bridge.as_deref(), &plan, &inputs.snapshot.registry).inspect_err(|error| {
+        say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), error),
+        );
+    })?;
 
     // 7: the run folder, the inputs in the order of the header, the units input, the header.
     let source = request.target.source();
@@ -644,6 +650,38 @@ fn run_folder_fits(parent: &std::path::Path) -> Result<(), CliError> {
             "실행 폴더가 {units}자가 된다. 시뮬레이터는 {RUN_FOLDER_UNITS_MAX}자보다 긴 폴더에서 시작하지 못한다"
         ),
     })
+}
+
+/// Real speed (FX-START, `hbs_cli.md` "엔진 제어의 시작"): a run whose plan calls a code
+/// command that runs in a simulation is refused it before its folder is made, naming the
+/// command. Such a command's process is bounded in real time (`PROCESS_LIMIT`, from the start
+/// of its invocation), so a wait its callbacks ask for would take that much of the wall clock at
+/// real speed and could end the command where the virtual clock would not: the record would not
+/// be the one of the same run at virtual speed. A plan its checks refuse calls nothing.
+fn real_speed_fits(
+    bridge: Option<&crate::run_bridge::RunBridge>,
+    plan: &Plan,
+    registry: &hbs_catalog::Registry,
+) -> Result<(), CliError> {
+    if !bridge.is_some_and(crate::run_bridge::RunBridge::real_time) {
+        return Ok(());
+    }
+    let Ok(runnable) = plan.clone().into_runnable() else {
+        return Ok(());
+    };
+    let called = hbs_plan::required_commands(&runnable)
+        .into_iter()
+        .find(|id| crate::packs::command::host::runs_in_simulation(registry, id));
+    match called {
+        None => Ok(()),
+        Some(id) => Err(CliError::RealTime {
+            detail: hbs_schema::human_text!(
+                "the run calls the code command {}, whose process has a limit of real time",
+                "실행이 코드 명령 {}을 부르고, 그 프로세스의 한도는 실제 시간이다",
+                id.as_text()
+            ),
+        }),
+    }
 }
 
 fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {

@@ -12,6 +12,9 @@ use std::{path::Path, sync::Arc};
 #[derive(Default)]
 pub(super) struct Runtime {
     pub dialog: Option<(Entity<RunSettingsView>, Subscription)>,
+    /// The run settings stepped aside for the system path window's warning while a bench is
+    /// connected (FX-START, `fix.md` R2): they come back when the warning is answered.
+    aside: Option<(Entity<RunSettingsView>, Subscription)>,
     history_scan: Option<(u64, Arc<Path>)>,
     last_phase: Option<(RunId, Phase)>,
     reveal_after_close: bool,
@@ -179,36 +182,79 @@ impl Assembly {
         }
     }
     /// The system path window for the file of the image override `name` (FX-START, FR-FNB-27);
-    /// the file chosen goes to the run settings. While a bench is connected the window is not
-    /// opened: the make-safe key does nothing while it is open, and the warning the assembly
-    /// gives before its other path windows has no place for this one (`assembly_bench.rs`).
+    /// the file chosen goes to the run settings. While a bench is connected the window opens
+    /// only after the warning the assembly gives before every path window then
+    /// (`assembly_bench.rs`, `PathPurpose::Image`): the make-safe key does nothing while it is
+    /// open (49.13, `fix.md` R2). The warning is a question of the main window's one overlay,
+    /// which the run settings hold: they step aside for it and come back when it is answered
+    /// ([`Assembly::run_settings_back`]).
     fn choose_image_file(
         &mut self,
         view: Entity<RunSettingsView>,
         name: hbs_schema::Name,
         cx: &mut Context<Self>,
     ) {
-        if self
+        let connected = self
             .models
             .station
             .read(cx)
             .snapshot()
             .bench
             .connection
-            .is_some()
-        {
-            self.translated_notice(
-                NoticeLevel::Warning,
-                |lang| {
-                    lang.label(
-                        "Image file · Unavailable (no system path window while a bench is connected: the make-safe shortcut would not work)",
-                        "이미지 파일 · 쓸 수 없음(벤치가 연결된 동안 시스템 경로 창을 열지 않음: 안전 상태로 키가 듣지 않는다)",
-                    )
-                },
-                cx,
-            );
+            .is_some();
+        if !connected {
+            self.image_file(view, name, cx);
             return;
         }
+        let id = self.fixed.run_dialog.clone();
+        match self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.close_dialog(&id, w, cx))
+        }) {
+            Some(Ok(())) => self.runtime.aside = self.runtime.dialog.take(),
+            Some(Err(error)) => {
+                self.error_notice(NoticeLevel::Warning, &error, cx);
+                return;
+            }
+            None => {
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| lang.label("Unavailable (no main window)", "쓸 수 없음(주 창 없음)"),
+                    cx,
+                );
+                return;
+            }
+        }
+        if !self.before_path(super::bench::PathPurpose::Image(view, name), cx) {
+            // The bench went between the two looks: no warning, the settings come back.
+            self.run_settings_back(cx);
+        }
+    }
+    /// The run settings that stepped aside for a warning come back (`fix.md` R2).
+    pub(super) fn run_settings_back(&mut self, cx: &mut Context<Self>) {
+        let Some((view, subscription)) = self.runtime.aside.take() else {
+            return;
+        };
+        let id = self.fixed.run_dialog.clone();
+        let shown = view.clone();
+        match self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.open_dialog(id, shown, w, cx))
+        }) {
+            Some(Ok(())) => self.runtime.dialog = Some((view, subscription)),
+            Some(Err(error)) => self.error_notice(NoticeLevel::Warning, &error, cx),
+            None => self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| lang.label("Unavailable (no main window)", "쓸 수 없음(주 창 없음)"),
+                cx,
+            ),
+        }
+    }
+    /// The system path window of [`Assembly::choose_image_file`], with no warning before it.
+    pub(super) fn image_file(
+        &mut self,
+        view: Entity<RunSettingsView>,
+        name: hbs_schema::Name,
+        cx: &mut Context<Self>,
+    ) {
         let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,

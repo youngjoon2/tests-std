@@ -176,7 +176,9 @@ struct Pending {
 /// holds, or the files of a rerun).
 struct Opening {
     files: Vec<Arc<Path>>,
-    waiting: Vec<OpenRequest>,
+    /// Each open request with the chosen file it opens: the document it answers is that file's,
+    /// whatever spelling of the path its tab has (`fix.md` F7).
+    waiting: Vec<(OpenRequest, Arc<Path>)>,
     opened: Vec<(Arc<Path>, DocumentId)>,
     scope: RunScope,
     mode: Option<bool>,
@@ -459,7 +461,7 @@ impl Launch {
                     };
                     self.fail(detail, cx);
                 })?;
-            waiting.push(opening);
+            waiting.push((opening, path.clone()));
         }
         let opening = Opening {
             files,
@@ -483,17 +485,41 @@ impl Launch {
         wait_stale: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
-        let documents: Vec<DocumentId> = opening
-            .files
-            .iter()
-            .filter_map(|path| {
-                opening
-                    .opened
-                    .iter()
-                    .find(|(opened, _)| opened == path)
-                    .map(|(_, id)| *id)
-            })
-            .collect();
+        // Every chosen file is a document of the run, each a document of its own (`fix.md` F7):
+        // a file left without one, or two chosen paths that are one document (one file spelled
+        // twice), is said and the run does not start.
+        let mut documents: Vec<DocumentId> = Vec::new();
+        for path in &opening.files {
+            let shown = path.display().to_string();
+            let Some(id) = opening
+                .opened
+                .iter()
+                .find(|(opened, _)| opened == path)
+                .map(|(_, id)| *id)
+            else {
+                let detail = crate::words(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "The chosen test file was not opened · {shown}",
+                        "고른 테스트 파일이 열리지 않음 · {shown}"
+                    )
+                });
+                self.fail(detail.clone(), cx);
+                return Err(error(detail));
+            };
+            if documents.contains(&id) {
+                let detail = crate::words(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "The same test file is chosen twice · {shown}",
+                        "같은 테스트 파일을 두 번 고름 · {shown}"
+                    )
+                });
+                self.fail(detail.clone(), cx);
+                return Err(error(detail));
+            }
+            documents.push(id);
+        }
         if let Some(first) = documents.first() {
             let selection = debug_selection(&opening.scope);
             self.documents.update(cx, |docs, cx| {
@@ -853,31 +879,22 @@ impl Launch {
                 if self
                     .opening
                     .as_ref()
-                    .is_some_and(|o| o.waiting.contains(request)) =>
+                    .is_some_and(|o| o.waiting.iter().any(|(r, _)| r == request)) =>
             {
-                let path = self
-                    .documents
-                    .read(cx)
-                    .snapshot(*id)
-                    .map(|snapshot| snapshot.path.clone());
                 let Some(opening) = &mut self.opening else {
                     return;
                 };
-                opening.waiting.retain(|waiting| waiting != request);
-                if let Some(path) = path {
-                    // The tab's path is the one the person chose (Documents::open).
-                    let chosen = opening
-                        .files
-                        .iter()
-                        .find(|file| **file == path || file.as_ref() == path.as_ref())
-                        .cloned()
-                        .unwrap_or(path);
+                // The document answers the chosen file its request opened, whatever spelling of
+                // the path its tab has (`Documents::open` answers an open tab of the file).
+                if let Some(at) = opening.waiting.iter().position(|(r, _)| r == request) {
+                    let (_, chosen) = opening.waiting.remove(at);
                     opening.opened.push((chosen, *id));
                 }
                 if opening.waiting.is_empty()
                     && let Some(opening) = self.opening.take()
                 {
-                    let _ = self.pend(opening, true, cx);
+                    // A refusal of `pend` was said by it (`fail`).
+                    let _refused = self.pend(opening, true, cx);
                 }
             }
             DocumentEvent::OpenFailed {
@@ -887,7 +904,7 @@ impl Launch {
             } if self
                 .opening
                 .as_ref()
-                .is_some_and(|o| o.waiting.contains(request)) =>
+                .is_some_and(|o| o.waiting.iter().any(|(r, _)| r == request)) =>
             {
                 self.fail(
                     crate::words(|lang| {

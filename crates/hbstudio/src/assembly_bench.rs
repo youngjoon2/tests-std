@@ -25,6 +25,11 @@ pub(super) enum PathPurpose {
         hbs_workspace::DocumentId,
         hbs_workspace::scenario_file::Format,
     ),
+    /// The file of an image override of the run settings (FX-START, FR-FNB-27).
+    Image(
+        gpui::Entity<hbs_view_run::RunSettingsView>,
+        hbs_schema::Name,
+    ),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InspectStep {
@@ -1073,21 +1078,37 @@ impl Assembly {
     ["System path dialog".into(),"시스템 경로 창".into()],
     ["The make-safe shortcut (Ctrl+Shift+F12) is unavailable while the system path dialog is open.".into(),"시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없습니다.".into()],None,
     vec![["Cancel".into(),"취소".into()],["Open path dialog".into(),"경로 창 열기".into()]],0,0,);
-        match spec {
+        let opened = match spec {
             Ok(spec) => match self.in_main_window(cx, |shell, w, cx| {
                 shell.update(cx, |s, cx| {
                     s.open_prompt("hbstudio.system-path", spec, w, cx)
                 })
             }) {
-                Some(Ok(())) => self.bench.path = Some(purpose),
-                Some(Err(e)) => self.error_notice(NoticeLevel::Warning, &e, cx),
-                None => self.translated_notice(
-                    NoticeLevel::Warning,
-                    |lang| lang.label("Unavailable (no main window)", "쓸 수 없음(주 창 없음)"),
-                    cx,
-                ),
+                Some(Ok(())) => {
+                    self.bench.path = Some(purpose);
+                    true
+                }
+                Some(Err(e)) => {
+                    self.error_notice(NoticeLevel::Warning, &e, cx);
+                    false
+                }
+                None => {
+                    self.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| lang.label("Unavailable (no main window)", "쓸 수 없음(주 창 없음)"),
+                        cx,
+                    );
+                    false
+                }
             },
-            Err(e) => self.error_notice(NoticeLevel::Error, &e, cx),
+            Err(e) => {
+                self.error_notice(NoticeLevel::Error, &e, cx);
+                false
+            }
+        };
+        // The run settings that stepped aside for the warning come back without it (FX-START).
+        if !opened {
+            self.run_settings_back(cx);
         }
     }
     pub(super) fn bench_answer(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
@@ -1105,16 +1126,25 @@ impl Assembly {
             return true;
         }
         if id == "hbstudio.system-path" {
-            if let Some(kind) = self.bench.path.take()
-                && choice == 1
-            {
-                match kind {
+            match self.bench.path.take() {
+                // The run settings come back whatever the answer, then the window opens over
+                // them when it was asked for (FX-START).
+                Some(PathPurpose::Image(view, name)) => {
+                    self.run_settings_back(cx);
+                    if choice == 1 {
+                        self.image_file(view, name, cx);
+                    }
+                }
+                Some(kind) if choice == 1 => match kind {
                     PathPurpose::Import
                     | PathPurpose::ImportDestination(..)
                     | PathPurpose::Export(..) => self.file_path(kind, cx),
                     PathPurpose::Folder => self.system_folder(cx),
                     PathPurpose::Document => self.system_new_document(cx),
-                }
+                    // Taken by the arm above.
+                    PathPurpose::Image(..) => {}
+                },
+                Some(_) | None => {}
             }
             return true;
         }

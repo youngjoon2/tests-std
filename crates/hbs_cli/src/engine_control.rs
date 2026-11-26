@@ -361,6 +361,11 @@ fn refusal(error: &CliError) -> c::RefusalData {
             path: None,
             detail: detail.english.clone(),
         },
+        // A start the engine can take, but not at real speed (FX-START): a usage of the
+        // request, its cause in English; the words say it in each language.
+        CliError::RealTime { detail } => c::RefusalData::Usage {
+            detail: detail.english.clone(),
+        },
         _ => c::RefusalData::Load {
             path: None,
             detail: format!("{error:?}"),
@@ -390,6 +395,14 @@ pub fn error_message_in(lang: hbs_schema::language::Language, error: &CliError) 
             "hbs: Engine control: Unavailable ({detail})",
             "hbs: 엔진 제어: 쓸 수 없음({detail})"
         ),
+        CliError::RealTime { detail } => {
+            let detail = detail.text(lang);
+            hbs_schema::human_format!(
+                lang,
+                "hbs: Real speed: Unavailable ({detail})",
+                "hbs: 실제 속도: 쓸 수 없음({detail})"
+            )
+        }
         _ => crate::text::bench_error_in(lang, error),
     }
 }

@@ -194,9 +194,14 @@ impl Runs {
         }
         let snapshot = Arc::make_mut(&mut self.snapshot);
         // A run started while a series of DUT profiles goes on is one of its runs (FX-START).
+        // Any other run ends what the panel showed of the series before: its lines belong to
+        // that series' runs, not to this one.
         let in_series = snapshot.series.as_ref().is_some_and(|series| {
             series.stopped.is_none() && series.ended.len() < series.profiles.len()
         });
+        if !in_series {
+            snapshot.series = None;
+        }
         self.active = Some(Active {
             id,
             generation,
@@ -219,6 +224,7 @@ impl Runs {
             engine_run: None,
             request,
             choices,
+            in_series,
             phase: Phase::Starting,
             stops: AcceptedStops::None,
             stop_pending: false,
