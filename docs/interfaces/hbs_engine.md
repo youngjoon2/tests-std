@@ -1302,7 +1302,7 @@ JSON을 읽는 것은 호스트/드라이버이고 엔진은 `ReportedIdentity`�
 - **줄.** 답이 오면(또는 시간이 넘으면) `ask`나 `operator` 줄을 쓴다: 단계, 보인 글, 답, `t = [물은 순간, 끝난 순간]`, 실행의 시계. `ask`는 바로 뒤에 모드 `ask`의 판정 줄을 쓴다. 판정은 `yes` 통과, `no` 실패, `none` `inconclusive(no_operator)`, `timeout` `inconclusive(operator_timeout)`이고 그 줄은 판정 밖에 아무것도 담지 않는다(`samples` 0, 창·증거·값·출처 없음). 그 판정은 창 밖의 판정 줄처럼 멈춤을 정한다(본문의 실패는 `on fail`대로, 준비에서는 통과가 아니면 준비 실패, 정리는 계속). 다만 테스트 준비의 `ask`에 답이 없으면(`none`, `timeout`) 준비 실패가 아니다: 판정 줄 뒤에 `operator`처럼 그 준비를 끊는다(아래, 주도 세션 판정 C1). 준비의 `no`는 준비 실패 그대로이고, 파일 준비의 `ask`는 통과가 아니면 파일 준비 실패 그대로다.
 - **사람의 줄의 끊음.** `operator`의 답이 `none`이나 `timeout`이면, 준비나 본문에서는 멈춤 `Unanswered(<이유>)`가 그 부분을 끊는다. 테스트 준비의 `ask`가 `none`이나 `timeout`이면 같은 멈춤이 그 준비를 끊는다. 돌지 않은 판정 줄은 `not_evaluated(no_operator)`나 `not_evaluated(operator_timeout)`이고(FX-ENG5의 `cut_part`와 같은 규칙, 막은 줄 없음), 열린 범위는 `stopped_on_error`로 나간다. 준비를 끊으면 테스트의 watch와 본문 줄도 그 이유로 미평가다. 테스트는 정리와 해제를 거쳐 `stopped_on_error`로 나가고 다음 테스트가 돈다. 실행의 끝(`Control::end`)은 아니다. 파일 준비를 끊으면 오류의 멈춤처럼 그 파일의 테스트는 `file_setup_failed`다. 정리 안에서는 아무것도 끊지 않고 다음 줄로 간다. 디버그의 "실패에서 멈추기"는 이 멈춤에서 멈추지 않는다.
 - **제어.** 정지, 일시 정지, 재개, 시뮬레이터의 안전화는 `Pending::Person`을 기다림처럼 거둔다. 정지는 사람의 답을 기다리지 않고, 묻던 `ask`의 판정 줄은 정지의 미평가다. 일시 정지 뒤 재개하면 같은 줄이 다시 묻는다(처음 물은 순간과 한계는 그대로). 엔진 시계로 그대로라는 뜻이다(FX-ASK3 C1): 시뮬레이션에서는 묻는 동안과 멈춘 동안 가상 시계가 서 있으므로 다시 묻는 순간도 처음 물은 순간이고, 남은 길이가 다시 한계 전체다. 엔진은 실제 시간을 모르므로, 한계를 실제 시간으로 재는 클라이언트는 재개할 때마다 처음부터 잰다(`hbs_cli.md`의 「엔진 제어의 사람의 줄」). 시계가 실제인 실행에서는 남은 길이만 남는다. 포트 상실 때 묻던 줄에는 줄이 없다.
-- **명령줄 호스트.** `hbs_cli`의 시뮬레이터 호스트와 벤치 호스트는 사람에게 물을 통로가 없다: 요청마다 그 자리에서 `none`으로 답한다(`hbs_cli.md` 7.9). 앱의 통로는 꾸러미 FX-ASK2가 연다.
+- **명령줄 호스트.** `hbs_cli`의 시뮬레이터 호스트와 벤치 호스트는 사람에게 물을 통로가 없다: 요청마다 그 자리에서 `none`으로 답한다(`hbs_cli.md` 7.9). 엔진 모드는 제어 통로로 클라이언트의 사람에게 묻는다: `run.person_asked`, `run.person_answer`, `run.person_ended`(꾸러미 FX-ASK2, [`hbs_wire.md`](hbs_wire.md) 25.1.2절, `hbs_cli.md`의 「엔진 제어의 사람의 줄」).
 - **시험.** `tests/stage_three/fx_ask1.rs`: 답마다의 판정, `operator`의 끊음과 정리·다음 테스트, 정리와 파일 준비의 `operator`, 테스트 준비의 `operator`와 `ask`(답 없음은 끊음, `no`는 준비 실패), 글의 `$dut.` 풀이, 가상 시간과 프로필이 줄인 한계, 실제 시계의 `timeout`, 한계 뒤의 답과 스트림이 옮긴 시계 뒤의 답, 다른 줄의 답의 거부.
 
 #### 17.8.2 FX-HALTCLK: 시뮬레이션 실행의 멈춤과 가상 시계 (설계 8장, FX-LIVE 요청 2)
@@ -1550,7 +1550,7 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 
 ### 시뮬레이션 세션의 `host_only` 코드 명령 (FX-ENG3, FR 판정 96의 D-8, FR-FNA-16)
 
-설계 5장대로 `sim = "host_only"`인 코드 명령은 시뮬레이션 세션에서 돈다. 설계 16장 5.8의 S5-OD-3을 판단 D-8이 닫는다(ADR은 문서 꾸러미가 쓴다).
+설계 5장대로 `sim = "host_only"`인 코드 명령은 시뮬레이션 세션에서 돈다. 설계 16장 5.8의 S5-OD-3을 판단 D-8이 닫는다(결정 기록 [ADR 0041](../adr/0041-host-only-code-commands-in-simulation.md)).
 
 - **엔진.** `RunTarget::Simulated`의 실행이 `host_only`를 선언한 코드 명령을 시작한다(`Effect::Command(Launch)`). 그 밖의 코드 명령은 시뮬레이션 대상에서 시작하지 않는다: 엔진 오류(`UnexpectedInput`)이고, 사전 점검이 그 계획을 먼저 `cannot-simulate`로 거부한다(`hbs_plan.md` 6.2.1절). 벤치는 전과 같다.
 - **콜백.** 시뮬레이션 세션에서도 콜백은 벤치와 같은 길이다. `host.invoke`는 가드를 지나 `CheckedCall`이 되고(`cause` `line`, 단계는 명령의 줄) 호스트가 그것을 쌍둥이에 보낸다. `host.wait`는 가상 시계의 대기다. 출력은 선언과 콜백 근거를 넘지 못한다(위 표의 "측정").

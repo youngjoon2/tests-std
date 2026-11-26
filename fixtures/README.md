@@ -352,7 +352,8 @@ PC 저장소(`hbs_machine_store`)의 파일마다 판 1 견본이다(`store_revi
 | `interactive.request`, `heartbeat.notification`, `serial.candidates`, `mixed-serial.candidates`, `inventory.peer` | 시험 클라이언트가 짓는 요청의 꼴, 심장박동 알림, 주입한 직렬 포트 후보(지어낸 주소), 열지 않는 재고 조사 상대 | `hbs_cli`의 `tests/bench_run/interactive.rs`(`interactive.request`와 `heartbeat.notification`은 `tests/fx_simcmd`도) |
 | `late-body.peer`, `safety-fault.peer`, `opening-fault.peer`, `bus-open-recovery.peer`, `unconfirmed-close.peer` | 장치 쪽 상대 각본: 취소 뒤에 늦게 온 몸, 안전 동작의 고장, 열기의 고장, 버스 열기 복구의 독립 되읽기, 확인 그룹이 없는 닫기 | `hbs_cli`의 `tests/bench_run/interactive/` 아래 `callback_faults.rs`, `debug_faults.rs`, `exchange_faults.rs`, `manual.rs`, `opening.rs`, `protection_faults.rs`, `transcript.rs` |
 | `resident-start.transcript`, `approval-dialog.peer`, `lost-close.peer`, `reopen-commanded.peer`, `reopen-confirmed.peer` | 앱이 띄운 엔진과의 재생 상대: 상주 시작, 승인 대화 상자, 권한을 잃은 닫기, 엔진 세대를 넘는 창 닫기(지령됨과 확인됨) | `hbstudio`의 `tests/run/resident.rs` |
-| `protection.peer` | 보호와 워치독 무장의 장치 쪽 각본 | 지금 이 파일을 경로로 읽는 시험을 찾지 못했다(`hbs_cli`의 `tests/bench_run/interactive/protection.rs`는 시험 안에서 바이트를 짓는다) |
+
+보호와 워치독 무장의 장치 쪽 각본 `protection.peer`는 읽는 곳이 없어 FX-DOC4가 지웠다. 그 시험(`hbs_cli`의 `tests/bench_run/interactive/protection.rs`)은 각본의 바이트를 시험 안에서 짓는다.
 
 ### s4/frozen-product
 
@@ -663,9 +664,9 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
 
-### s9/operator (FX-ASK1, GEN-R-21, ADR 0043, 기록 판 4)
+### s9/operator (FX-ASK1, FX-ASK2, GEN-R-21, ADR 0043, 기록 판 4)
 
-사람의 줄 `ask`(판정 줄)와 `operator`(사람의 단계)의 손 기준이다(`hbs_record.md` 「기록 판 4: 사람의 줄」, `hbs_cli.md` 7.9). 모두 손으로 썼다. 기록의 머리는 2단계 `a_pass`의 꼴로 가렸고, 입력 다이제스트는 `hbs_files.md` 29.3절의 줄로 손으로 셌다. CSV와 줄 단위 CSV의 손 기준은 CRLF라 `hbs_cli`의 `tests/fx_ask1/mod.rs` 상수(`CUT_CSV` 같은 것)로 썼다.
+사람의 줄 `ask`(판정 줄)와 `operator`(사람의 단계)의 손 기준이다(`hbs_record.md` 「기록 판 4: 사람의 줄」, `hbs_cli.md` 7.9). FX-ASK2가 앱에서 사람이 답하는 제어 통로(`run.person_asked`, `run.person_answer`, `run.person_ended`, `hbs_wire.md` 25.1.2)의 손 기준 넷(표의 끝 넷)을 더했고, 기존 파일은 바꾸지 않았다. 모두 손으로 썼다. 기록의 머리는 2단계 `a_pass`의 꼴로 가렸고, 입력 다이제스트는 `hbs_files.md` 29.3절의 줄로 손으로 셌다. CSV와 줄 단위 CSV의 손 기준은 CRLF라 `hbs_cli`의 `tests/fx_ask1/mod.rs` 상수(`CUT_CSV` 같은 것)로 썼다.
 
 | 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
 |---|---|---|---|
@@ -675,6 +676,10 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `cut.hbt`, `cut.run.jsonl`, `cut.xml` | UTF-8 LF, 기록 판 4, 내보내기 판 2 | 수정 회차 1: 본문의 `operator`만 끊은 테스트, 준비의 `ask`가 끊은 테스트, 준비의 `operator`가 끊은 테스트. 셋 모두 판정 불가이고 준비 실패가 없다. JUnit의 근거는 끊은 사람의 줄이다 | `hbs_cli`의 `tests/fx_ask1`, `hbs_wire`의 `tests/person_lines`(`cut.run.jsonl`) |
 | `record-version.cases` | `hbs-record-version 2` | 판 1·3 기준 기록의 머리(`record` 멤버의 앞부분)를 판 4로 견줄 때 바꾸는 글 셋 | `hbs_cli`의 `tests/support`(`reissued_header`) |
 | `diag/ask_in_window.hbt`, `.diag`, `diag/operator_in_window.hbt`, `.diag` | UTF-8 LF, `hbs-diag 1` | `within` 창 아래의 사람의 줄: `ask-in-window`, `operator-in-window`(층 structure, 오류)의 진단 말뭉치 | `hbs_script`의 `src/fixtures/stage2.rs`(`S2_DIAG_CASES`)와 `tests/s2_diag` |
+| `person.transcript` | `hbs-transcript 1 control` | FX-ASK2: `project/tests/answered.hbt`의 시뮬레이션 실행에서 엔진이 클라이언트의 사람에게 사람의 줄마다 묻는 손 대화록. 악수, 시작, 물음 넷(`run.person_asked`: `yes`, `confirmed`, `no`, 그리고 클라이언트가 실제 시간으로 잰 한계의 `timeout`), 답마다 접수 `{"status":"requested"}`와 그 물음의 끝(`run.person_ended`), 끝(`exit_code 1`), 끝내기. 다이제스트는 자리 표시(`a…`, `b…`, `c…`)이고 가린 칸은 `*`다 | `hbs_wire`의 `tests/control/person.rs`, `hbs_cli`의 `tests/fx_ask2`(실제 엔진), `hbs_engine_client`의 `tests/person`(재생 상대), `hbs_runs`의 `tests/runs/person.rs` |
+| `project/tests/answered.hbt` | UTF-8, LF | FX-ASK2: 테스트 셋. 준비에서 공급기를 켜고 `ask`와 `operator`를 묻는 테스트, `wait 100 ms` 뒤의 `ask`, `ask` 하나만 있는 테스트. 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 돈다 | `hbs_cli`의 `tests/fx_ask2`, `hbstudio`의 `tests/fx_ask2`(앱의 실행과 계획 재생) |
+| `answered.run.jsonl` | 기록 판 4 | FX-ASK2: 그 실행에 사람이 `yes`, `confirmed`, `no`로 답하고 넷째에 답하지 않은 기록. 첫 테스트 통과, 둘째 실패, 셋째 판정 불가(`operator_timeout`)다. 머리는 가렸고(`tool.version`, `run`, `started_utc`, 입력의 `path`와 `path_kind`가 `*`), 레지스트리·실행 입력·테스트 파일 다이제스트는 지금 제품 std 0.7.0으로 `hbs_files.md` 29.2·29.3절의 줄을 손으로 셌다 | `hbs_cli`·`hbstudio`의 `tests/fx_ask2`(실제 실행의 머리 뒤 줄이 바이트로 같고 머리는 가린 칸 밖에서 같음), `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs` |
+| `readable.cases` | `hbs-readable-header 1`, 탭으로 나눈 줄 | FX-ASK2: 손 기록의 가린 머리 멤버 셋(`run`, `started_utc`, `path_kind`)을 실행이 쓰는 꼴로 바꾸는 표. 전송 키 정책 때문에 Rust 글자가 아니라 데이터 파일이다 | `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs`, `hbstudio`의 `tests/fx_ask2` |
 
 ### s9/register (FX-FMT, 판정 99의 GEN-R-13)
 
