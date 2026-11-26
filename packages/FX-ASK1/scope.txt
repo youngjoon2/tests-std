@@ -4,8 +4,12 @@ path crates/hbs_script/**
 path crates/hbs_plan/**
 path crates/hbs_engine/**
 path crates/hbs_record/**
-path crates/hbs_wire/src/record/**
 path crates/hbs_wire/src/record.rs
+path crates/hbs_wire/src/line_write.rs
+path crates/hbs_wire/src/line_read.rs
+path crates/hbs_wire/src/line_write/**
+path crates/hbs_wire/src/line_read/**
+path crates/hbs_schema/**
 path crates/hbs_wire/tests/**
 path crates/hbs_cli/src/**
 path crates/hbs_cli/tests/**
