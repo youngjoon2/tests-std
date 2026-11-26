@@ -10,47 +10,75 @@ use hbs_wire::control as c;
 
 impl ControlEvents {
     /// The caller drives both the RPC event stream and any already received start answer.
+    ///
+    /// The transport's end observed outside the event stream (a write that could not be made,
+    /// a reply lost with the transport) does not end the events at once: every line the RPC
+    /// already received, `run.finished` among them, goes to the caller first, and then the one
+    /// `Ended` with that first end (FX-CREDIT). Any other end ends them at once.
     pub fn next_event(&mut self) -> BoxFuture<'_, Result<Option<ClientEvent>, ClientError>> {
         Box::pin(async move {
-            if self.ended {
-                return Ok(None);
-            }
-            if let Some(end) = self.session.lock().end.clone() {
-                self.ended = true;
-                return Ok(Some(ClientEvent::Ended(end)));
-            }
-            let event = match select(self.events.next(), self.session.ended.clone()).await {
-                Either::Left((event, _)) => event,
-                Either::Right((end, _)) => return self.end(end),
-            };
-            match event {
-                Some(Event::Stderr(bytes)) => Ok(Some(ClientEvent::Stderr(bytes))),
-                Some(Event::StderrDropped(loss)) => Ok(Some(ClientEvent::StderrDropped(loss))),
-                Some(Event::Message(message)) => self.message(message).await,
-                Some(Event::Fault(error)) => {
-                    self.end(EngineEnd::Transport(EndReason::Fault(error)))
+            loop {
+                if self.ended {
+                    return Ok(None);
                 }
-                Some(Event::Ended(reason)) => {
-                    // RPC puts earlier replies in their futures before it publishes EOF.
-                    let transition = self.session.lock().transition.clone();
-                    if let Some(transition) = transition {
-                        transition.finish().await;
+                let (stopping, draining) = {
+                    let state = self.session.lock();
+                    (state.stopping(), state.end.is_some())
+                };
+                if let Some(end) = stopping {
+                    self.ended = true;
+                    return Ok(Some(ClientEvent::Ended(end)));
+                }
+                let event = if draining {
+                    self.events.next().await
+                } else {
+                    match select(self.events.next(), self.session.ended.clone()).await {
+                        Either::Left((event, _)) => event,
+                        Either::Right((end, next)) => {
+                            if !self.session.lock().drain {
+                                return self.end(end);
+                            }
+                            next.await
+                        }
                     }
-                    self.end(EngineEnd::Transport(reason))
-                }
-                Some(Event::Dropped(count)) => {
-                    self.end(EngineEnd::Transport(EndReason::Fault(hbs_rpc::Error {
-                        kind: hbs_rpc::ErrorKind::QueueFull,
-                        operation: "engine events".into(),
-                        detail: format!("unexpected dropped control events: {count:?}"),
-                        path: None,
-                        excerpt: Vec::new(),
-                    })))
-                }
-                None => {
-                    let reason = self.session.lock().connection.end_reason();
-                    self.end(EngineEnd::transport_end(reason))
-                }
+                };
+                return match event {
+                    Some(Event::Stderr(bytes)) => Ok(Some(ClientEvent::Stderr(bytes))),
+                    Some(Event::StderrDropped(loss)) => Ok(Some(ClientEvent::StderrDropped(loss))),
+                    Some(Event::Message(message)) => self.message(message).await,
+                    // A write of this client failed: the write side ended, and what the engine
+                    // wrote before its end is still read (FX-CREDIT). The write's own receipt
+                    // says the same failure to its writer.
+                    Some(Event::Fault(error)) if error.kind == hbs_rpc::ErrorKind::Write => {
+                        self.session
+                            .transport_ended(EngineEnd::Transport(EndReason::Fault(error)));
+                        continue;
+                    }
+                    Some(Event::Fault(error)) => {
+                        self.end(EngineEnd::Transport(EndReason::Fault(error)))
+                    }
+                    Some(Event::Ended(reason)) => {
+                        // RPC puts earlier replies in their futures before it publishes EOF.
+                        let transition = self.session.lock().transition.clone();
+                        if let Some(transition) = transition {
+                            transition.finish().await;
+                        }
+                        self.end(EngineEnd::Transport(reason))
+                    }
+                    Some(Event::Dropped(count)) => {
+                        self.end(EngineEnd::Transport(EndReason::Fault(hbs_rpc::Error {
+                            kind: hbs_rpc::ErrorKind::QueueFull,
+                            operation: "engine events".into(),
+                            detail: format!("unexpected dropped control events: {count:?}"),
+                            path: None,
+                            excerpt: Vec::new(),
+                        })))
+                    }
+                    None => {
+                        let reason = self.session.lock().connection.end_reason();
+                        self.end(EngineEnd::transport_end(reason))
+                    }
+                };
             }
         })
     }
@@ -72,6 +100,11 @@ impl ControlEvents {
             Ok(event) => event,
             Err(error) => return self.protocol(error),
         };
+        // Once the transport's end was observed nothing more is written: the batch, received
+        // before that end, goes to the caller without its credit (FX-CREDIT).
+        if self.session.lock().end.is_some() {
+            return Ok(Some(event));
+        }
         let credit = match &event {
             ClientEvent::Progress(progress) => requests::notify(
                 &self.session,
@@ -98,6 +131,22 @@ impl ControlEvents {
         };
         match credit.await {
             Ok(()) => Ok(Some(event)),
+            // The credit could not be written because the write side had ended (`Closed`: the
+            // transport ended or its input was closed; `Write`: the write failed). That refusal
+            // is the session's end, after the lines already received: the batch goes to the
+            // caller now and `run.finished`, if it came, after it. No credit is sent again
+            // (FX-CREDIT, FX-START report request 1).
+            Err(ClientError::Transport(error))
+                if matches!(
+                    error.kind,
+                    hbs_rpc::ErrorKind::Closed | hbs_rpc::ErrorKind::Write
+                ) =>
+            {
+                self.session
+                    .transport_ended(EngineEnd::Transport(EndReason::Fault(error)));
+                Ok(Some(event))
+            }
+            // A credit the live transport refused (its lane full) ends the control at once.
             Err(ClientError::Transport(error)) => {
                 self.end(EngineEnd::Transport(EndReason::Fault(error)))
             }
@@ -118,8 +167,8 @@ impl ControlEvents {
             return Err(codec::unexpected(message));
         };
         let mut state = self.session.lock();
-        if let Some(end) = &state.end {
-            return Err(ClientError::Ended(end.clone()));
+        if let Some(end) = state.stopping() {
+            return Err(ClientError::Ended(end));
         }
         if c::Method::parse(method) == Some(c::Method::MonitorChanged) {
             if !state.ready

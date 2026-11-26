@@ -170,19 +170,15 @@ fn lost_start_is_unknown_and_lost_engine_is_one_event_without_retry() {
     ));
     check_journal(&executable, UNKNOWN);
 
-    // The lost fixture ends immediately and may race the credit receipt; both observations
-    // are legitimate transport loss, never evidence of a safe or successful run.
+    // The lost fixture ends immediately and may race the credit of its progress. The progress
+    // was received, so it reaches the caller whichever comes first (FX-CREDIT); the end is the
+    // transport's, never evidence of a safe or successful run.
     let executable = install("lost", LOST);
     let (mut control, mut events) = launched(&executable);
     handshake(&mut control);
     started(&mut control);
-    let first = event(&mut events);
-    if matches!(first, ClientEvent::Progress(_)) {
-        ended(&mut events);
-    } else {
-        assert!(matches!(first, ClientEvent::Ended(_)));
-        assert_eq!(block_on(events.next_event()), Ok(None));
-    }
+    assert!(matches!(event(&mut events), ClientEvent::Progress(_)));
+    assert!(matches!(ended(&mut events), EngineEnd::Transport(_)));
     let raw = journal(&executable);
     assert_eq!(
         raw.lines()
