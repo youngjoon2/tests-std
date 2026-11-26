@@ -664,9 +664,9 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
 
-### s9/operator (FX-ASK1, FX-ASK2, GEN-R-21, ADR 0043, 기록 판 4)
+### s9/operator (FX-ASK1, FX-ASK2, FX-ASK3, GEN-R-21, ADR 0043, 기록 판 4)
 
-사람의 줄 `ask`(판정 줄)와 `operator`(사람의 단계)의 손 기준이다(`hbs_record.md` 「기록 판 4: 사람의 줄」, `hbs_cli.md` 7.9). FX-ASK2가 앱에서 사람이 답하는 제어 통로(`run.person_asked`, `run.person_answer`, `run.person_ended`, `hbs_wire.md` 25.1.2)의 손 기준 넷(표의 끝 넷)을 더했고, 기존 파일은 바꾸지 않았다. 모두 손으로 썼다. 기록의 머리는 2단계 `a_pass`의 꼴로 가렸고, 입력 다이제스트는 `hbs_files.md` 29.3절의 줄로 손으로 셌다. CSV와 줄 단위 CSV의 손 기준은 CRLF라 `hbs_cli`의 `tests/fx_ask1/mod.rs` 상수(`CUT_CSV` 같은 것)로 썼다.
+사람의 줄 `ask`(판정 줄)와 `operator`(사람의 단계)의 손 기준이다(`hbs_record.md` 「기록 판 4: 사람의 줄」, `hbs_cli.md` 7.9). FX-ASK2가 앱에서 사람이 답하는 제어 통로(`run.person_asked`, `run.person_answer`, `run.person_ended`, `hbs_wire.md` 25.1.2)의 손 기준 넷(`person.transcript`부터 `readable.cases`까지)을 더했고, FX-ASK3이 벤치의 손 대화록 하나(표의 끝, `hbs_wire.md` 25.1.2.1)를 더했다. 둘 다 기존 파일은 바꾸지 않았다. 모두 손으로 썼다. 기록의 머리는 2단계 `a_pass`의 꼴로 가렸고, 입력 다이제스트는 `hbs_files.md` 29.3절의 줄로 손으로 셌다. CSV와 줄 단위 CSV의 손 기준은 CRLF라 `hbs_cli`의 `tests/fx_ask1/mod.rs` 상수(`CUT_CSV` 같은 것)로 썼다.
 
 | 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
 |---|---|---|---|
@@ -680,6 +680,7 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `project/tests/answered.hbt` | UTF-8, LF | FX-ASK2: 테스트 셋. 준비에서 공급기를 켜고 `ask`와 `operator`를 묻는 테스트, `wait 100 ms` 뒤의 `ask`, `ask` 하나만 있는 테스트. 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 돈다 | `hbs_cli`의 `tests/fx_ask2`, `hbstudio`의 `tests/fx_ask2`(앱의 실행과 계획 재생) |
 | `answered.run.jsonl` | 기록 판 4 | FX-ASK2: 그 실행에 사람이 `yes`, `confirmed`, `no`로 답하고 넷째에 답하지 않은 기록. 첫 테스트 통과, 둘째 실패, 셋째 판정 불가(`operator_timeout`)다. 머리는 가렸고(`tool.version`, `run`, `started_utc`, 입력의 `path`와 `path_kind`가 `*`), 레지스트리·실행 입력·테스트 파일 다이제스트는 지금 제품 std 0.7.0으로 `hbs_files.md` 29.2·29.3절의 줄을 손으로 셌다 | `hbs_cli`·`hbstudio`의 `tests/fx_ask2`(실제 실행의 머리 뒤 줄이 바이트로 같고 머리는 가린 칸 밖에서 같음), `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs` |
 | `readable.cases` | `hbs-readable-header 1`, 탭으로 나눈 줄 | FX-ASK2: 손 기록의 가린 머리 멤버 셋(`run`, `started_utc`, `path_kind`)을 실행이 쓰는 꼴로 바꾸는 표. 전송 키 정책 때문에 Rust 글자가 아니라 데이터 파일이다 | `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs`, `hbstudio`의 `tests/fx_ask2` |
+| `bench-person.transcript` | `hbs-transcript 1 control` | FX-ASK3: 벤치 실행(`bench_control`이 있는 악수, `bench_session` 7의 시작)에서 엔진이 엔진 시계(`engine`, 한계 2 s)로 묻는 물음 둘의 손 대화록. 첫 물음(`ask`)은 엔진이 한계에서 스스로 끝내고 그 끝(`run.person_ended`)이 `answer` `timeout`을 싣는다. 그 뒤에 온 클라이언트의 `timeout`은 `no_person_asking`으로 거부된다. 둘째 물음(`operator`)에 한계 뒤에 온 `confirmed`는 `person_answer_late`로 거부되고 그 끝의 `answer`가 `timeout`이다. 그다음 끝(`exit_code 1`), 끝내기. 다이제스트는 자리 표시(`a…`, `b…`, `c…`)이고 가린 칸은 `*`다. `person.transcript`의 바이트는 그대로다. 같은 물음과 답의 손 대본은 `hbs_view_run`의 `tests/run/bench-person.peer`(시험 폴더 안)다: 심장박동을 `! aside`로 비켜 두고, 실행의 끝이 세션의 끝(`engine.shutdown`)에 온다 | `hbs_wire`의 `tests/control/person.rs`, `hbs_engine_client`의 `tests/person`(재생 상대), `hbs_runs`의 `tests/runs/fx_ask3.rs` |
 
 ### s9/register (FX-FMT, 판정 99의 GEN-R-13)
 
