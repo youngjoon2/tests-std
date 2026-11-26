@@ -29,6 +29,18 @@ UC-6.2 흐름 1의 「열린 `.hbt` 파일이나 step 범위」와 연 폴더 �
 - **판 바꾸기.** `ReviewedDocument::measured_in(판)`은 같은 기준 바이트의 같은 검토를 다른 버퍼의 판으로 잰 것이다. 열지 않은 파일의 검토를, 같은 바이트로 그 파일을 연 탭의 문서에 묶을 때 쓴다. 바이트가 같은지는 부르는 쪽이 본다.
 - 시험: `src/step_attachment/tests.rs`의 `the_step_of_a_selected_line_is_its_innermost_step_with_its_test_lines_and_bytes`, `the_copy_is_one_first_line_and_the_step_bytes_and_the_edit_goes_back_in_place`, `a_crlf_step_keeps_its_line_endings`, `the_copy_name_holds_the_lines`. 읽기와 한도, 대역 에이전트에 가는 사본은 `hbstudio`의 `tests/fx_ai`가 본다.
 
+### FX-AI2 · 앞 턴의 사본 위에서 일하는 다음 요청 (소유자의 답 2026-11-26, FR-UXB-6의 남은 몫)
+
+설계 9장의 「턴 사이의 사본」이다. 검토가 사본의 기준이다: 다음 요청의 사본은 검토가 아직 제안하는 것만 담는다. 이 크레이트는 그 사본을 검토에서 읽는 표면을 더한다. 공개 표면을 넓힐 뿐이다.
+
+- **남은 제안.** `ReviewSnapshot::remaining(첨부) -> Option<Remaining>`은 그 첨부의 비교된 파일(`file`)과, 그 파일의 행이 가진 조각 번호(`units`)와, 그 행 가운데 `낡음`이 있는지(`stale`)다. 수락한 조각은 문서에 들어가 검토가 다시 지어졌고, 거절한 조각은 행이 없다. 행이 없거나 파일이 비교되지 않았으면(거부된 파일) `None`이다. 거부된 파일의 바이트는 검토가 보이지 못하므로 다음 사본에 싣지 않는다.
+- **이어 쓰는 사본.** `ReviewSnapshot::copy_of(&Remaining)`은 검토의 기준(문서, 또는 가린 사본)에 그 조각들의 바뀜을 더한 문서다(`ReviewedDocument::target_for`). 거절한 바뀜은 그 안에 없다. 문서 크기에 비례하므로 부르는 쪽은 배경에서 부른다.
+- **step 범위.** `StepAttachment::continued(문서 전체)`는 같은 step의 사본이다: 같은 첫 줄 아래, 그 문서에서 원본의 step 앞 바이트와 뒤 바이트 사이의 바이트다. 그 사본의 `merge`는 그 문서다. step 밖이 바뀐 문서는 거부한다: `step 범위 밖이 바뀐 사본` / `Copy changed outside the step range`.
+- **실패한 요청.** `ReviewSnapshot::keeping(첨부들)`은 그 첨부들의 파일의 행만 남긴 검토다. 요청이 제 검토 없이 끝나면(거부, 보내기 전 취소) 조립이 그 요청이 이어 쓴 사본의 행을 되살린다. 그 사본이 여전히 그 바뀜을 담기 때문이다.
+- **턴 번호.** `ConversationSnapshot::turns()`는 이 대화에서 시작한 요청의 수다. 요청이 시작되면 그 요청의 번호(1부터)이고 새 대화는 0부터 다시 센다.
+- `begin_prompt`는 지금처럼 검토를 비운다. 그 요청이 이어 쓴 바뀜은 턴이 끝나면 새 검토에 다시 나온다(조립이 회수한 사본을 문서와 견준다, `hbstudio.md`의 FX-AI2 절).
+- 시험: `src/proposal/tests.rs`의 `what_a_review_still_proposes_is_the_next_copy_without_the_rejected_changes`, `src/step_attachment/tests.rs`의 `a_step_copy_continues_from_the_document_an_earlier_turn_left`. 대역 에이전트에 가는 바이트는 `hbstudio`의 `tests/fx_ai2`가 본다.
+
 ## 강제 종료 뒤 남는 대화 사본
 
 정상 종료에서는 상대 프로세스 회수를 확인한 뒤 그 대화의 작업 사본과 지식 스냅샷을 지운다. 앱의 강제 종료 또는 프로세스 회수 미확인 시 Local AppData 아래 hbstudio/conversations/session-*에 붙인 파일과 스냅샷이 남을 수 있다. 다음 시작에서 이 폴더를 자동 정리하지 않는다. 에이전트 로그인의 전용 홈은 대화 폴더와 수명이 다르다.

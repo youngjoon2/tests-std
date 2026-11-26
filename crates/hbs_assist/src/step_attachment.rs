@@ -196,6 +196,40 @@ impl StepAttachment {
             .map_err(|_| ReviewRefusal::InvalidRange)
     }
 
+    /// The copy of the same step that holds `whole`, a document of the original with changes
+    /// only in the step's place (the copy an earlier turn left, as the review keeps it, package
+    /// FX-AI2): the same first line, then the bytes of `whole` between the original's bytes
+    /// before the step and those after it. [`merge`](Self::merge) of that copy is `whole`
+    /// again. A document that changed outside the step is refused
+    /// (`step 범위 밖이 바뀐 사본`), as is one whose ends overlap.
+    pub fn continued(&self, whole: &TextDocument) -> Result<Self, ReviewRefusal> {
+        let base = self.original.as_bytes();
+        let range = self.range.range;
+        let (before, after) = (&base[..range.start], &base[range.end..]);
+        let bytes = whole.as_bytes();
+        if bytes.len() < before.len() + after.len()
+            || !bytes.starts_with(before)
+            || !bytes.ends_with(after)
+        {
+            return Err(ReviewRefusal::Explained(
+                crate::Caption::new(
+                    "Copy changed outside the step range",
+                    "step 범위 밖이 바뀐 사본",
+                ),
+                String::new(),
+            ));
+        }
+        let mut copy = self.header.as_bytes().to_vec();
+        copy.extend_from_slice(&bytes[before.len()..bytes.len() - after.len()]);
+        let copy = TextDocument::parse(&copy).map_err(|_| ReviewRefusal::InvalidRange)?;
+        Ok(Self {
+            original: self.original.clone(),
+            copy: Arc::new(copy),
+            range: self.range.clone(),
+            header: self.header.clone(),
+        })
+    }
+
     /// `proposal`, a proposal of the copy, as a proposal of the whole document: the original as
     /// its base and [`merge`](Self::merge) of its target. A proposal of other bytes than this
     /// copy is `Stale`.

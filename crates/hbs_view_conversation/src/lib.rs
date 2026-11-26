@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 mod chips;
 mod config;
-pub use chips::{AttachmentChoice, StepLabel};
+pub use chips::{AttachmentChoice, CarriedCopy, StepLabel};
 pub const CONTEXT: &str = "HbsConversation";
 actions!(hbs_conversation, [AllowOnce, RejectOnce]);
 pub fn install_keymap(cx: &mut App) {
@@ -1045,14 +1045,20 @@ impl Render for ConversationPanel {
                                     if let Some(unopened) = c.unopened_text(language) {
                                         row = row.child(hbs_ui::painted_text(unopened));
                                     }
+                                    // The earlier turn's copy the next request works on
+                                    // (FX-AI2).
+                                    if let Some(carried) = c.carried_text(language) {
+                                        row = row.child(hbs_ui::painted_text(carried));
+                                    }
                                     if let Some(rev) = &c.revision {
                                         row = row.child(hbs_ui::painted_text(format!(
                                             "{} {rev}",
                                             language.label("Base revision", "기준 판")
                                         )));
                                     }
-                                    // The source changed since it was taken (FR-GAP-18).
-                                    if c.stale {
+                                    // The source changed since it was taken (FR-GAP-18), or
+                                    // the document since the carried copy's base (FX-AI2).
+                                    if c.shows_stale() {
                                         row = row.child(state_line(
                                             &painted,
                                             word(language, hbs_assist::StatusWord::Stale),

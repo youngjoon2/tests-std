@@ -3,7 +3,8 @@ mod display;
 mod review;
 mod review_state;
 pub use review_state::{
-    DiffLine, DiffSide, ReviewFile, ReviewRow, ReviewSummary, RowChanges, refusal_message,
+    DiffLine, DiffSide, Remaining, ReviewFile, ReviewRow, ReviewSummary, RowChanges,
+    refusal_message,
 };
 pub mod bench_attachment;
 pub mod profile_attachment;
@@ -91,6 +92,14 @@ pub struct ConversationSnapshot {
     retained_bytes: usize,
     message_turn: u64,
     pub usage: Option<SharedString>,
+}
+impl ConversationSnapshot {
+    /// The number of requests begun in this conversation: after a request begins, its own
+    /// number, counted from 1 (package FX-AI2: the turn whose copy the next request carries).
+    /// A new conversation starts again from 0.
+    pub fn turns(&self) -> u64 {
+        self.message_turn
+    }
 }
 #[derive(Clone, Debug, Default)]
 pub struct ReviewSnapshot {

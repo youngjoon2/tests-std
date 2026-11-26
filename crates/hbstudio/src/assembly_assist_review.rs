@@ -181,30 +181,46 @@ fn prepare(
     let check = Check::new(context);
     let mut files = Vec::new();
     for item in collection.documents {
-        let comparison = match peer::collected_proposal(item.result) {
+        let a = selected
+            .iter()
+            .find(|a| a.target.id == item.id)
+            .ok_or_else(|| {
+                HostMessage::detail(
+                    Caption::new("Unknown attachment", "알 수 없는 첨부"),
+                    &item.id.0.to_string(),
+                )
+            })?;
+        let proposal = match peer::collected_proposal(item.result) {
+            Ok(Some(p)) => Ok(p),
+            // The agent left a carried copy as it was sent: what it carries is still proposed
+            // (FX-AI2).
+            Ok(None) if a.carried.is_some() => Ok(Proposal {
+                id: item.id,
+                base_revision: item.base_revision,
+                base: a.sent.clone(),
+                target: a.sent.clone(),
+            }),
             Ok(None) => continue,
-            Ok(Some(p)) => {
-                let a = selected
-                    .iter()
-                    .find(|a| a.target.id == p.id)
-                    .ok_or_else(|| {
-                        HostMessage::detail(
-                            Caption::new("Unknown attachment", "알 수 없는 첨부"),
-                            &p.id.0.to_string(),
-                        )
-                    })?;
-                check.as_ref().map_err(Clone::clone).and_then(|check| {
-                    // A step range's copy goes back in the step's place: the review is of the
-                    // whole document (FR-GAP-18).
-                    let p = match &a.step {
-                        Some(step) => step.whole(p)?,
-                        None => p,
-                    };
-                    check.document(a, p)
-                })
-            }
             Err(reason) => Err(reason),
         };
+        let comparison = proposal.and_then(|p| {
+            check.as_ref().map_err(Clone::clone).and_then(|check| {
+                // The review is of the document and the copy, whatever turns changed the copy
+                // (FX-AI2). A step range's copy goes back in the step's place: the review is of
+                // the whole document (FR-GAP-18).
+                let p = match &a.step {
+                    Some(step) => step.whole(p)?,
+                    None => Proposal {
+                        base: a
+                            .projection
+                            .as_ref()
+                            .map_or_else(|| a.base.text.clone(), |r| r.copy().clone()),
+                        ..p
+                    },
+                };
+                check.document(a, p)
+            })
+        });
         files.push(ReviewFile {
             id: item.id,
             name: item.name.into(),
@@ -434,8 +450,9 @@ impl Assembly {
                 let m = s.models.assist.clone();
                 match result {
                     Ok((reason, review, notes)) => {
-                        m.update(cx, |m, cx| {
-                            if m.finish_reviewed_turn(&turn, &reason, review, cx) {
+                        let shown = m.update(cx, |m, cx| {
+                            let shown = m.finish_reviewed_turn(&turn, &reason, review, cx);
+                            if shown {
                                 for text in notes {
                                     m.host_note(
                                         Caption::new("Copy collection", "사본 회수"),
@@ -444,9 +461,22 @@ impl Assembly {
                                     );
                                 }
                             }
+                            shown.then(|| m.conversation().turns())
                         });
+                        // The copies that hold what this review proposes are this turn's
+                        // (FX-AI2).
+                        if let Some(number) = shown {
+                            s.assist.reviewed_turn = number;
+                            s.assist.before_turn = None;
+                        }
                     }
-                    Err(e) => m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx)),
+                    Err(e) => {
+                        let current = m.read(cx).has_turn(&turn);
+                        m.update(cx, |m, cx| m.failed_host_turn(&turn, e, cx));
+                        if current {
+                            s.restore_review(cx);
+                        }
+                    }
                 }
                 s.refresh_review_revisions(cx);
             });

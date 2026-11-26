@@ -638,6 +638,7 @@ fn a_redacted_chip_names_its_hidden_fields() {
         step: None,
         unopened: None,
         stale: false,
+        carried: None,
     };
     let keys: Arc<[SharedString]> = Arc::from(["role".into(), "identify".into()]);
     assert_eq!(
@@ -687,6 +688,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
         }),
         unopened: None,
         stale: false,
+        carried: None,
     };
     let unopened = AttachmentChoice {
         id: hbs_assist::AttachmentId(2),
@@ -782,6 +784,65 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
             Some("열지 않은 파일 · tests".to_owned()),
         ]
     );
+}
+
+/// Package FX-AI2: a chip whose next request carries on with an earlier turn's copy says which
+/// turn's copy it is beside its base revision, and `낡음` with its icon once the document
+/// changed under that copy. Catches a carried copy drawn as a fresh one (no turn), the turn's
+/// words in one language, and a stale carried copy drawn as current.
+#[test]
+fn a_chip_names_the_earlier_turns_copy_it_carries_and_says_when_it_is_stale() {
+    let (_app, _model, panel, mut cx) = ready_panel();
+    let whole = AttachmentChoice {
+        id: hbs_assist::AttachmentId(1),
+        name: "example.hbt".into(),
+        redacted: false,
+        selected: true,
+        revision: Some("4".into()),
+        hidden: Some(Arc::from([])),
+        step: None,
+        unopened: None,
+        stale: false,
+        carried: Some(CarriedCopy {
+            turn: 2,
+            stale: false,
+        }),
+    };
+    assert_eq!(
+        whole.carried_text(hbs_ui::UiLanguage::Korean).as_deref(),
+        Some("2턴의 사본")
+    );
+    assert_eq!(
+        whole.carried_text(hbs_ui::UiLanguage::English).as_deref(),
+        Some("Copy of turn 2")
+    );
+    let fresh = AttachmentChoice {
+        carried: None,
+        ..whole.clone()
+    };
+    assert_eq!(fresh.carried_text(hbs_ui::UiLanguage::Korean), None);
+    cx.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(vec![whole.clone()], cx)));
+    assert!(drawn(&mut cx, "2턴의 사본"));
+    assert!(drawn(&mut cx, "기준 판 4"));
+    assert!(
+        cx.debug_bounds(status_selector(hbs_ui::icons::Icon::Refresh, "낡음"))
+            .is_none()
+    );
+    let stale = AttachmentChoice {
+        carried: Some(CarriedCopy {
+            turn: 2,
+            stale: true,
+        }),
+        ..whole
+    };
+    cx.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(vec![stale], cx)));
+    assert!(drawn(&mut cx, "2턴의 사본"));
+    assert!(
+        cx.debug_bounds(status_selector(hbs_ui::icons::Icon::Refresh, "낡음"))
+            .is_some()
+    );
+    cx.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(vec![fresh], cx)));
+    assert!(!drawn(&mut cx, "2턴의 사본"));
 }
 
 /// The kit's status selector of a state line with `icon` and `words`.

@@ -21,6 +21,19 @@ pub struct AttachmentChoice {
     /// has another revision, or a tab opened the unopened file with other bytes. A stale
     /// attachment is not sent.
     pub stale: bool,
+    /// The agent's copy the next request carries on with, when an earlier turn left changes in
+    /// it that the review still proposes (package FX-AI2); `None` when the next request makes
+    /// the copy from the document.
+    pub carried: Option<CarriedCopy>,
+}
+/// The copy an earlier turn left, which the next request works on (package FX-AI2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CarriedCopy {
+    /// The turn of the conversation whose copy it is, counted from 1.
+    pub turn: u64,
+    /// The document changed since the copy's base revision (`낡음`): the next request says so
+    /// before it goes, and sent again it makes the copy again from the document.
+    pub stale: bool,
 }
 /// Where a step range is (FR-GAP-18): its test, its step and its lines, as the chip names them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +66,20 @@ impl AttachmentChoice {
             "Step range · test {test} · {step} · {lines}",
             "step 범위 · test {test} · {step} · {lines}"
         ))
+    }
+    /// Which turn's copy the next request carries on with (package FX-AI2): `<k>턴의 사본` /
+    /// `Copy of turn <k>`. `None` when the copy is made from the document.
+    pub fn carried_text(&self, lang: hbs_ui::UiLanguage) -> Option<String> {
+        let turn = self.carried?.turn;
+        Some(hbs_ui::ui_format!(
+            lang,
+            "Copy of turn {turn}",
+            "{turn}턴의 사본"
+        ))
+    }
+    /// Whether the chip shows `낡음`: its source changed, or the copy it carries is stale.
+    pub fn shows_stale(&self) -> bool {
+        self.stale || self.carried.is_some_and(|c| c.stale)
     }
     /// That the file is read from disk, not from a tab (FR-GAP-18): `열지 않은 파일`, and its
     /// folder after ` · ` when it is not the open folder's root. `None` for an open document.
