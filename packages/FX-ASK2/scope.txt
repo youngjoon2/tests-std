@@ -1,5 +1,5 @@
 # FX-ASK2: operator lines in the app (control channel, screens, authoring, views); owner answer 2026-11-26, GEN-R-21
-base 2e8d116ec7211b0138a9018149025e9a328896d8
+base 7414fa580a646c7bba7bacac1a7568ab533d7443
 path crates/hbs_wire/src/**
 path crates/hbs_wire/tests/**
 path crates/hbs_cli/src/**
