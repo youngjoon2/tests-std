@@ -440,17 +440,24 @@ pub fn export(
             continue;
         };
         let step = deciding.step();
-        if !documents.contains_key(&step.input) {
-            let document = checked(&step.input, &mut load)?;
-            documents.insert(&step.input, document);
-        }
-        let expected = documents
-            .get(&step.input)
-            .and_then(|document| line_text(document, step.line))
-            .ok_or_else(|| ExportError::MissingTest {
-                digest: step.input.clone(),
-                line: step.line,
-            })?;
+        // FX-MEAS2: a file the header does not list as an input (a pack's group file: the header
+        // names the pack, not its files) has no copy in the run, so its line has no text here and
+        // nothing is loaded for it. A listed file's copy is read, and missing it fails as before.
+        let expected = if files.contains_key(&step.input) {
+            if !documents.contains_key(&step.input) {
+                let document = checked(&step.input, &mut load)?;
+                documents.insert(&step.input, document);
+            }
+            documents
+                .get(&step.input)
+                .and_then(|document| line_text(document, step.line))
+                .ok_or_else(|| ExportError::MissingTest {
+                    digest: step.input.clone(),
+                    line: step.line,
+                })?
+        } else {
+            String::new()
+        };
         // A person line (record version 4): what was observed is the answer its line holds,
         // and the source is the person's answer, from the line's kind (FX-ASK1): an `ask`'s, and
         // the `operator` that cut the test (judgment C2).

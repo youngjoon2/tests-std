@@ -71,6 +71,9 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         // The results flow's seven of FX-RES (the assembly's own table, `src/commands_wave3.rs`,
         // which `lib.rs` does not export).
         + 7
+        // The results panel's line export of FX-MEAS2 (`assembly_stage5.rs`'s list, not exported
+        // either).
+        + 1
         // The breakpoint list's four of FX-BRK (`src/commands_brk.rs`, not exported either).
         + 4
         // The project check of FX-PRJ (`src/commands_prj.rs`, not exported either).

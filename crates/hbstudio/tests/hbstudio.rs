@@ -57,6 +57,7 @@ mod fx_newprj;
 mod fx_auth;
 mod fx_brk;
 mod fx_lane;
+mod fx_meas;
 mod fx_simmon;
 
 mod fx_replay;

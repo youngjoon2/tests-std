@@ -14,7 +14,7 @@ pub use export::{
     EXPORT_VERSION, ExportError, ExportFormat, ExportSource, OPERATOR_ANSWER, export,
 };
 mod lines;
-pub use lines::{LINE_EXPORT_VERSION, RecordLines, export_lines};
+pub use lines::{ExportKind, LINE_EXPORT_VERSION, RecordLines, export_lines, export_report};
 mod event;
 mod fold;
 mod person;

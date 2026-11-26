@@ -4,16 +4,17 @@
 //! window; a file already there is replaced only after the person says so, and then only the
 //! file the person was asked about. While a bench is connected the view says first that the
 //! make-safe key does nothing while that window is open, as the host does before its own.
+//! FX-MEAS2: the line report (line CSV, `hbs export --format csv-lines`) is exported the same way.
 use super::*;
 use crate::RemovalPrompt;
-use hbs_runs::{ExportFailure, ExportFormat, ExportVersion};
+use hbs_runs::{ExportFailure, ExportFormat, ExportKind, ExportVersion};
 
 /// An export under way: the record and its folder as they were when it was asked for, so that
 /// choosing another record meanwhile does not change what is exported.
 pub(super) struct Export {
     folder: Arc<Path>,
     record: Arc<RunResults>,
-    format: ExportFormat,
+    format: ExportKind,
     step: Step,
 }
 
@@ -32,11 +33,23 @@ enum Step {
     },
 }
 
-/// The name of a format in the view's words (the same in both languages).
-fn format_name(format: ExportFormat) -> &'static str {
+/// The name of a format in the view's words: JUnit XML and CSV are the same in both languages,
+/// the line report is `line CSV` / `줄 단위 CSV` (FX-MEAS2).
+fn format_name(lang: hbs_ui::UiLanguage, format: ExportKind) -> &'static str {
     match format {
-        ExportFormat::Junit => "JUnit XML",
-        ExportFormat::Csv => "CSV",
+        ExportKind::Report(ExportFormat::Junit) => "JUnit XML",
+        ExportKind::Report(ExportFormat::Csv) => "CSV",
+        ExportKind::Lines => lang.label("line CSV", "줄 단위 CSV"),
+    }
+}
+
+/// The end of the file name the system path window offers after the run folder's name.
+fn offered_end(format: ExportKind) -> &'static str {
+    match format {
+        ExportKind::Report(ExportFormat::Junit) => ".xml",
+        ExportKind::Report(ExportFormat::Csv) => ".csv",
+        // Beside the CSV of the same record, not in its place.
+        ExportKind::Lines => "-lines.csv",
     }
 }
 
@@ -52,14 +65,15 @@ impl ResultsView {
         self.next_prompt = next;
         Some(format!("{prefix}.{next}").into())
     }
-    /// Starts the export of the selected record in `format`: the warning when a bench is
-    /// connected, then the system path window offering `<run folder name>.xml` or `.csv` in the
-    /// record's project (or beside the run folders).
+    /// Starts the export of the selected record as `format`: the warning when a bench is
+    /// connected, then the system path window offering `<run folder name>.xml`, `.csv` or
+    /// `-lines.csv` in the record's project (or beside the run folders).
     pub(super) fn ask_export(
         &mut self,
-        format: ExportFormat,
+        format: impl Into<ExportKind>,
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
+        let format = format.into();
         let lang = self.language;
         let (Some(folder), Some(record)) = (self.wanted.clone(), self.record.clone()) else {
             return Err(ResultsViewError::Unavailable(
@@ -137,13 +151,10 @@ impl ResultsView {
             .or_else(|| export.folder.parent())
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        let extension = match export.format {
-            ExportFormat::Junit => "xml",
-            ExportFormat::Csv => "csv",
-        };
+        let end = offered_end(export.format);
         let name = export.folder.file_name().map_or_else(
-            || format!("record.{extension}"),
-            |name| format!("{}.{extension}", name.to_string_lossy()),
+            || format!("record{end}"),
+            |name| format!("{}{end}", name.to_string_lossy()),
         );
         let answer = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn(async move |this, cx| {
@@ -227,7 +238,7 @@ impl ResultsView {
                         lang,
                         "Exported · {} · {}",
                         "내보냄 · {} · {}",
-                        format_name(format),
+                        format_name(lang, format),
                         path.display()
                     )
                     .into(),
@@ -298,5 +309,29 @@ impl ResultsView {
         }
         cx.notify();
         true
+    }
+}
+
+#[cfg(test)]
+mod offered {
+    //! The name the system path window offers (FX-MEAS2), which the windowless platform does not
+    //! show a test, and the format's words.
+    use super::{ExportFormat, ExportKind, format_name, offered_end};
+    use hbs_ui::UiLanguage::{English, Korean};
+
+    /// The line report is offered as `<run folder>-lines.csv`, beside the record's `.csv` and
+    /// `.xml`, and named `line CSV` / `줄 단위 CSV`. Catches: the line report offered under the
+    /// CSV's name (choosing it would replace the other report), a format named in one language.
+    #[test]
+    fn the_line_report_is_offered_beside_the_records_csv_and_named_in_both_languages() {
+        assert_eq!(offered_end(ExportKind::Lines), "-lines.csv");
+        assert_eq!(offered_end(ExportFormat::Csv.into()), ".csv");
+        assert_eq!(offered_end(ExportFormat::Junit.into()), ".xml");
+        assert_eq!(format_name(English, ExportKind::Lines), "line CSV");
+        assert_eq!(format_name(Korean, ExportKind::Lines), "줄 단위 CSV");
+        for lang in [English, Korean] {
+            assert_eq!(format_name(lang, ExportFormat::Csv.into()), "CSV");
+            assert_eq!(format_name(lang, ExportFormat::Junit.into()), "JUnit XML");
+        }
     }
 }

@@ -89,4 +89,4 @@ pub use stage_three::{
 };
 mod export;
 pub mod presentation;
-pub use export::{export_record, torn_note};
+pub use export::{ExportKind, export_record, torn_note};

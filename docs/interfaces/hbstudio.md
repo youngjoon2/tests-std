@@ -303,6 +303,17 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 - **[결과 보기].** 실행 패널의 `ShowResults` 사건(계약 58)에 조립은 결과 패널을 포커스와 함께 앞으로 낸다(`assembly_run.rs`). 끝난 실행의 기록은 지금처럼 끝남 사건에 결과 보기에 실려 있다.
 - 시험: `tests/fx_res/mod.rs`(명령 일곱의 이유, 다음 실패, 실패만 보기, CSV 내보내기의 바이트, 영어 제목, [결과 보기]). 등록한 명령의 수는 `scenario::commands`가 센다(`+ 7`). 한 언어 장치의 `SYSTEM_TEXT`에 결과 보기의 경로 창 오류(gpui의 글) 셋을 더했다.
 
+#### 49.11.1.2 꾸러미 FX-MEAS2: 줄 단위 CSV로 내보내기 (판정 99의 GEN-R-17 화면 몫, 판정 97의 진입점)
+
+| id | 제목 | 하는 일 |
+|---|---|---|
+| `hbstudio.results.export_lines` | `결과: 선택한 기록을 줄 단위 CSV로 내보내기` / `Results: Export selected record as line CSV` | 결과 보기의 [줄 단위 CSV로 내보내기](`RecordAction::ExportLines`, 계약 58의 FX-MEAS2 절) |
+
+- **자리.** FX-RES의 표 `COMMANDS_WAVE3`는 `assembly_commands.rs`의 비공개 모듈이라 다른 조립 파일에서 닿지 않는다. 그래서 이 명령은 5단계 명령의 목록(`assembly_stage5.rs`의 `commands()`)의 맨 앞에 있고, 그 파일이 가용성(`availability`)과 수행(`stage5_command`)을 맡는다. 등록 차례는 `command_titles`에서 FX-RES의 일곱 바로 다음이다.
+- 가용성과 하는 일은 FX-RES의 내보내기와 같다: 결과 보기의 `action_reason`(결과 보기가 없으면 `고른 기록 없음`)과 `perform`이다. 거절은 `결과: 선택한 기록을 줄 단위 CSV로 내보내기: 쓸 수 없음(<이유>)` 경고 알림이다.
+- 쓰는 바이트는 같은 기록의 `hbs export --format csv-lines`와 같다(`hbs_runs::RunResults::export`, `hbs_record::export_report`).
+- 시험: `tests/fx_meas/mod.rs`(기록 없이 꺼진 이유, 판 3 `rails` 기록을 연 뒤 켜짐, 경로 창의 폴더, 고른 파일의 바이트가 손 기준 `LINES_RAILS`, 영어 제목과 이유). 등록한 명령의 수는 `scenario::commands`가 센다(FX-RES의 `+ 7` 다음의 `+ 1`).
+
 ### 49.11.2 `파일: 새 테스트` (꾸러미 FX-AUTH, 판정 97, FR-UXA-58)
 
 - `COMMANDS_WAVE2`에 `hbstudio.file.new_test`(`File: New test` / `파일: 새 테스트`)를 `편집기: 문서 정리` 뒤에 더했다. 늘 쓸 수 있다. `파일: 새 문서`와 같은 경로 창(이름 `new.hbt`, 확장자 없는 이름에 `.hbt`)을 열고, 테스트 파일이면 `Documents::create_with(경로, new_test_skeleton(창의 언어))`로 만든다(`hbs_workspace.md` 27.3.1). 다른 확장자의 이름은 빈 문서다.

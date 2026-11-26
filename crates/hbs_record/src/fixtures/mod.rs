@@ -34,6 +34,9 @@
 //! - FX-MEAS: the line report (`export_lines`) of `suite`, `sim_lost` of version 3 and
 //!   `fixtures/s9/measurements/rails.run.jsonl`, written by hand ([`LINES_SUITE`],
 //!   [`LINES_SIM_LOST_CUT`], [`LINES_RAILS`], and [`LINES_NONE`], the header row alone).
+//! - FX-MEAS2: the report of export version 2 of a test whose deciding line is in a pack's group
+//!   file (`fixtures/s9/measurements/group_fail.run.jsonl`, [`TEXT_RUN_GROUP_FAIL`]), written by
+//!   hand ([`GROUP_FAIL_CSV`], [`GROUP_FAIL_JUNIT`]).
 //!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
@@ -50,6 +53,7 @@ mod build;
 mod build_b;
 mod builders;
 mod files;
+mod group_evidence;
 mod guard;
 mod lines;
 mod ports;
@@ -76,6 +80,10 @@ pub use files::{
     run_input_digest_foreign_setpoint, run_input_digest_limit_static, run_input_digest_no_verdict,
     run_input_digest_nothing, run_input_digest_pass, run_input_digest_peer_faults,
     run_input_digest_sim_lost,
+};
+pub use group_evidence::{
+    GROUP_FAIL_CSV, GROUP_FAIL_JUNIT, GROUP_FAIL_TEST_HEX, TEXT_GROUP_FAIL_TEST,
+    TEXT_RUN_GROUP_FAIL,
 };
 pub use guard::{TEXT_GUARD_REFUSALS, guard_refusals};
 pub use lines::{LINES_NONE, LINES_RAILS, LINES_SIM_LOST_CUT, LINES_SUITE};

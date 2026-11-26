@@ -59,8 +59,8 @@ impl ResultsView {
     }
     /// The row of buttons over the record (FX-RES): the deletion of the selected or the marked
     /// records, then for a shown record only failures, the previous and the next failure, the
-    /// export as JUnit XML or CSV, and the record walk's buttons; one row that wraps, so that the
-    /// rows keep their place.
+    /// export as JUnit XML, CSV or line CSV (FX-MEAS2), and the record walk's buttons; one row
+    /// that wraps, so that the rows keep their place.
     pub(super) fn action_row(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let lang = self.language;
         let remove = self.remove_button(cx);
@@ -102,6 +102,13 @@ impl ResultsView {
                     crate::RecordAction::ExportCsv,
                     "record-export-csv",
                     lang.label("Export CSV", "CSV로 내보내기"),
+                    cx,
+                ))
+                // FX-MEAS2: the line report of `hbs export --format csv-lines`.
+                .child(self.action_button(
+                    crate::RecordAction::ExportLines,
+                    "record-export-lines",
+                    lang.label("Export line CSV", "줄 단위 CSV로 내보내기"),
                     cx,
                 ))
                 .children(self.walk_buttons(cx));

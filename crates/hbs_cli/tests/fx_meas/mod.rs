@@ -11,6 +11,8 @@ use hbs_testkit::{Bounded, run_bounded};
 
 use crate::support::{self, PROGRAM, Simulator, case_folder, supervised};
 
+mod group_file;
+
 /// `hbs.exe` with `args`, in `cwd`, after the check of this PC's user pack place.
 fn hbs(exe: &Path, args: &[OsString], cwd: &Path) -> Bounded {
     support::assert_user_place_holds_nothing();
@@ -214,6 +216,44 @@ fn the_other_formats_stay_and_an_unknown_one_is_a_usage_error() {
             "{unknown}: {}",
             text(&refused.stderr)
         );
+    }
+}
+
+/// FX-MEAS2 (FX-MEAS request 2): a usage error of `export` ends with the usage line that names
+/// the three formats, in the chosen language, as `hbs help` does (`tests/fx_cli`). Catches: the
+/// usage line `junit|csv` that left the line report out, a usage line in the other language.
+#[test]
+fn a_usage_error_of_export_names_the_three_formats_in_the_chosen_language() {
+    if supervised("fx_meas::a_usage_error_of_export_names_the_three_formats_in_the_chosen_language")
+    {
+        return;
+    }
+    let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
+    let root = case_folder();
+    let english = "Usage: hbs export <run-folder> --format junit|csv|csv-lines";
+    for (language, usage) in [
+        (None, english),
+        (Some("en"), english),
+        (
+            Some("ko"),
+            "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines",
+        ),
+    ] {
+        let mut args = Vec::new();
+        if let Some(code) = language {
+            args.extend([word("--lang"), word(code)]);
+        }
+        args.extend([
+            word("export"),
+            root.clone().into_os_string(),
+            word("--format"),
+            word("lines"),
+        ]);
+        let refused = hbs(exe, &args, &root);
+        assert_eq!(refused.exit_code, Some(2), "{language:?}");
+        assert!(refused.stdout.is_empty(), "{language:?}");
+        let stderr = text(&refused.stderr);
+        assert_eq!(stderr.lines().last(), Some(usage), "{language:?}: {stderr}");
     }
 }
 

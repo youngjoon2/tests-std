@@ -1452,6 +1452,7 @@ pub const OPERATOR_ANSWER: &str = "operator_answer";                            
   - `observed`: 그 판정 줄이 기록한 `value`의 글. 양은 수와 기호(`0.25 A`), 낱말과 글은 쓴 그대로, 바이트는 소문자 16진, 주소는 십진이다. 값이 없으면 없다.
   - `origin`: 그 판정 줄이 기록한 출처의 철자. 없으면 없다.
   - JUnit은 `failure`나 `error` 요소의 속성 `evidence_line`, `expected`, `observed`, `origin`이다(`message` 다음, 없는 것은 쓰지 않는다). CSV는 `dut_model` 다음 열 `evidence_line`, `expected`, `observed`, `origin`이고 근거가 없으면 비어 있다.
+  - **머리의 입력에 없는 파일의 줄(FX-MEAS2, FX-MEAS 요청 6).** 결정한 줄이 머리의 입력에 없는 파일(팩의 그룹 파일: 머리는 팩을 적고 그 파일을 적지 않는다. 예: `call lab.check_voltage`의 `expect`)에 있으면 실행에 그 파일의 사본이 없다. 그 사본은 읽지 않고(`load`를 부르지 않는다) `expected`가 빈 글이다: CSV는 빈 칸, JUnit은 `expected=""`. `evidence_line`(그 파일의 물리 줄), `observed`, `origin`은 위와 같이(판 4의 사람의 줄이면 그 답과 `operator_answer`) 싣고 내보내기는 이어 간다. 결정한 줄이 테스트를 끊은 `operator` 줄(FX-ASK1)이어도 같다. 전에는 그 사본을 찾다 내보내기 전체가 `InputUnavailable`로 실패했다. 머리가 적은 입력(들여온 파일 포함)의 사본이 없거나 다르거나 그 줄이 없으면 지금처럼 원인과 함께 실패한다. 줄 단위 내보내기의 `text`와 같은 규칙이다(아래 「사본」). 판 2의 바이트가 바뀐 것은 전에 실패하던 이 경우뿐이고 `EXPORT_VERSION`은 2 그대로다.
 - **테스트 파일의 신원(GEN-R-18).** `id`가 없는 테스트의 classname과 `file`(CSV의 `file` 열, JUnit의 `file` 속성)은 머리 `inputs[].path`를 쓴 꼴에 기대지 않게 고친 글이다: 가름표는 `/`, `.` 마디는 없고, `..`는 앞 마디를 되돌린다(`tests\boot.hbt`, `./tests/boot.hbt`, `tests/x/../boot.hbt`는 모두 `tests/boot.hbt`). 절대 경로(`/`나 `\`로 시작하거나 첫 마디에 `:`가 있는 경로, 드라이브와 UNC 포함)는 그 PC의 폴더(사용자 이름이 들 수 있다)라 싣지 않고, 그 파일은 입력 다이제스트로 이름 붙인다. 고친 글이 같은 다이제스트에 둘 이상이면 판 1처럼 다이제스트다. 기록은 받은 경로 글을 그대로 지닌다(4.2절): 프로젝트 상대 경로를 기록에 쓰는 것은 기록을 쓰는 쪽(`hbs_cli`)의 몫이다.
 - **접기 결과.** 근거를 위해 `LineResult::evidence`가 실패, 판정 불가, 오류인 판정 줄의 `value`와 `origin`을 기록 그대로 지닌다(둘 다 없으면 `None`). 다른 판정의 줄은 `None`이다. fold는 값을 읽어 판정하지 않으므로 판정과 종료 코드는 바뀌지 않는다(6.4절).
 - CSV 머리: `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin`.
@@ -1501,9 +1502,23 @@ pub fn export_lines(header: &Header, run: &RunResult, lines: &RecordLines,
   - 끝이 참조면 값은 기록에 없으므로 비어 있고 `min_from`(`max_from`)이 그 출처다: `$dut.<경로>`는 프로필 경로(`rail.vbat.max`, `role.main.rail.min`. 한계 항목의 `limit`과 같은 꼴), `$이름`은 `$이름`(필드가 있으면 `$이름.필드`). 쓴 수의 끝은 출처가 비어 있다.
 - **사본.** 사본을 읽고 확인하는 규칙은 판 2와 같다: 테스트의 `id`를 읽으려고 그 테스트 파일의 사본을, 줄의 글과 경계를 읽으려고 그 줄 파일의 사본을 다이제스트로 확인하고 한 번씩 읽는다. 없거나 다르면, 사본에 그 테스트 줄이나 그 줄이 없으면, 한 테스트에 `id`가 둘이면, 접기의 원천이 머리와 다르면 내보내기가 원인과 함께 실패한다(`ExportError`의 같은 갈래). 다만 머리의 입력에 없는 파일(팩의 그룹 파일: 머리는 팩을 적고 그 파일을 적지 않는다)은 실행에 사본이 없으므로 읽지 않는다: 그 줄의 `line_file`은 다이제스트이고 `text`와 경계가 비어 있다.
 - **기록 판.** 판 1~4의 기록을 모두 내보낸다. 줄의 멤버를 기록 그대로 옮길 뿐이므로 판마다 다른 규칙이 없다. 판 4의 판정한 `ask`는 그 `ask` 줄의 답과 시간을 싣는다(「기록 판 4: 사람의 줄」).
-- **진입점(판정 97).** 명령줄은 `hbs export <폴더> --format csv-lines`다(`hbs_cli.md`의 FX-MEAS 절). 결과 화면의 내보내기 메뉴는 이 꾸러미에 없다: 화면의 바이트는 `hbs_runs::RunResults::export`가 `export`로 짓는데, 그 모델은 이 형식이 읽는 줄을 쥐지 않는다(범위 밖, 보고의 요청).
+- **진입점(판정 97).** 명령줄은 `hbs export <폴더> --format csv-lines`다(`hbs_cli.md`의 FX-MEAS 절). 결과 화면의 [줄 단위 CSV로 내보내기]는 FX-MEAS2가 더했다(아래 하위 절).
 - **손 기준(손으로 씀).** `hbs_record::fixtures`의 `LINES_SUITE`(`fixtures/s2/runs/suite.run.jsonl`, 기록 판 1: `let` 둘, 창, `for`, `never`, `always`, `$idle` 끝, 반복, `wait until`, `watch never`, 앞의 실패가 남긴 미평가), `LINES_SIM_LOST_CUT`(`fixtures/s7/ports/sim_lost.run.jsonl`, 판 3: 포트 상실이 끊은 줄 셋, 값·출처·시각 없음), `LINES_RAILS`(`fixtures/s9/measurements/rails.run.jsonl`과 `rails.hbt`, 판 3: 파일 준비의 판정 줄, 측정 하나, `$dut.role.main.rail.min .. $dut.role.main.rail.max`, 쓴 상한, 허용 오차, `$floor` 끝, 실패한 범위와 그것이 남긴 미평가), `LINES_NONE`(머리 행만). CRLF를 탈출 `\r\n`으로 쓴 Rust 글이다. `rails.run.jsonl`도 손으로 썼다(`input_digest`는 가짜 `sha256:000…`). 실제 `hbs.exe`와 시뮬레이터가 `rails.hbt`를 `board_a`로 돈 실행의 줄 단위 내보내기가 `LINES_RAILS`와 같다(시험).
 - **시험.** `hbs_record`의 `tests/lines/`(손 기준 셋, 조건의 꼴마다의 끝, 값의 꼴과 빈 칸, 측정 줄, 들여온 파일과 팩 파일의 줄, 돌지 않은 줄, 범위의 주인, 사본의 실패, 판 2의 바이트), `hbs_cli`의 `tests/fx_meas/`(실제 `hbs.exe`: 판 1·3 손 기록의 손 기준, 두 언어, 판 2의 형식과 모르는 형식, `rails.hbt`의 실제 실행, 회귀 fixture 다섯 보드의 실행과 그 줄 단위 내보내기).
+
+#### FX-MEAS2 · 한 짓기와 결과 화면 (판정 99의 GEN-R-17 화면 몫, FX-MEAS 요청 1·3·6)
+
+```rust
+pub enum ExportKind { Report(ExportFormat), Lines }                     // Clone, Copy, Debug, PartialEq, Eq
+impl From<ExportFormat> for ExportKind;                                 // Report(format)
+pub fn export_report(header: &Header, run: &RunResult, lines: &RecordLines, kind: ExportKind,
+    load: impl FnMut(&Digest) -> Result<ExportSource, ExportError>) -> Result<String, ExportError>;
+```
+
+- **한 짓기(판단 1).** `export_report`는 `kind`가 `Report(format)`이면 `export(header, run, format, load)`, `Lines`이면 `export_lines(header, run, lines, load)`다. 바이트와 실패는 그 함수의 것 그대로다. `Report`는 `lines`를 읽지 않는다. 명령줄(`hbs export`, `hbs_cli.md` FX-MEAS2 절)과 결과 화면(`hbs_runs::RunResults::export`, `hbs_runs.md` FX-MEAS2 절)이 둘 다 이 함수로 짓는다. 화면 쪽에 따로 짓는 코드는 없다.
+- **`ExportKind`.** FX-MEAS가 `hbs_cli`에 둔 같은 이름의 종류를 이 크레이트로 옮겼다. `hbs_cli::ExportKind`와 `hbs_runs::ExportKind`는 이 타입을 다시 내보낸 것이다. `--format`의 `junit`, `csv`, `csv-lines`가 `Report(Junit)`, `Report(Csv)`, `Lines`다.
+- **판 2의 근거(요청 6).** 위 「실패의 근거」의 머리의 입력에 없는 파일의 줄. 손 기준(손으로 씀): `fixtures/s9/measurements/group_fail.run.jsonl`(기록 판 3, 회귀 fixture `fixtures/s8/multi_profile`의 `nova_base`로 `group_fail.hbt`를 돈 실행. `lab.check_voltage`의 창, 팩의 `commands/check.hbt` 10행이 3.3 V로 실패한다. `tool.version`, `started_utc`, 설치 자리의 절대 경로를 `*`로, `input_digest`를 가짜 `sha256:000…`으로 가렸다)과 `hbs_record::fixtures`의 `GROUP_FAIL_CSV`(CRLF를 탈출 `\r\n`으로 쓴 Rust 글), `GROUP_FAIL_JUNIT`. `TEXT_RUN_GROUP_FAIL`, `TEXT_GROUP_FAIL_TEST`, `GROUP_FAIL_TEST_HEX`는 그 기록과 테스트 파일, 사본의 이름이다. 실제 `hbs.exe`와 시뮬레이터가 그 테스트를 돈 실행의 판 2 내보내기도 이 손 기준과 같다(시험). 지금 손 기준(`fixtures/s7/`)의 바이트는 그대로다.
+- **시험.** `hbs_record`의 `tests/group_evidence/`(머리에 없는 파일의 근거: 빈 `expected`, 그 사본을 묻지 않음, 다른 바이트는 그대로. 머리가 적은 파일은 사본이 없거나 다르거나 줄이 없으면 실패. 종류마다 그 함수의 보고), `hbs_cli`의 `tests/fx_meas/group_file.rs`(실제 `hbs.exe`: 손 기록의 손 기준, 두 언어, 실제 실행의 같은 바이트).
 
 ## 내보내기 판 1 (S7-CX, 기존 계약 19)
 
