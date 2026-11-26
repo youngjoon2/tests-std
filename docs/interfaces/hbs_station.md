@@ -75,6 +75,20 @@ impl ShownMonitor<'_> { pub fn snapshot(self) -> &Arc<MonitorSnapshot> }
 - **끝.** station은 실행의 끝을 낱말로 짓지 않는다(정지를 받아들였는지는 `hbs_runs`가 안다). 머리의 끝 낱말은 조립이 `hbs_runs`에서 가져와 모니터에 준다(`hbs_view_monitor.md`).
 - **시험.** `tests/monitor/runs.rs`(`src/monitor.rs`의 시험 모듈): 실행의 첫 배치가 모니터를 열고 보임, 같은 배치는 한 번, 새 엔진 세션 뒤에도 남음, 벤치 연결의 첫 배치가 연결을 보이고 앞 실행의 늦은 배치가 되돌리지 않음, 다른 실행과 다른 세션의 같은 id는 새 모니터, 벤치 배치는 벤치 규칙(현재 연결만, 실행 모니터를 열지 않음).
 
+#### FX-LIVE · 한 실행의 모니터와 마지막 값 (FR-GAP-5, FR-UXB-1)
+
+실행 패널의 멈춤 들여다보기(`hbs_view_run.md`의 FX-LIVE 절)가 그 실행의 역할 읽기를 찾는 길이다. 모니터 패널이 무엇을 보이든 상관없다.
+
+```rust
+pub enum MonitorOf<'a> { Run { generation: u64, run: &'a str }, Bench(u64) }
+impl StationSnapshot { pub fn monitor_of(&self, of: &MonitorOf<'_>) -> Option<&Arc<MonitorSnapshot>> }
+impl MonitorSnapshot { pub fn last_readings(&self) -> Vec<&MonitorReading> }
+```
+
+- `monitor_of`는 시뮬레이션 실행의 모니터를 엔진 세션과 실행 id로(둘 다 같아야 한다), 벤치 실행의 것을 연결 세대로(`BenchSnapshot::monitor`의 세션이 `Bench(n)`일 때) 준다. 없으면 `None`이다.
+- `last_readings`는 보관한 배치(128개까지)의 필드마다 마지막 값을 역할·읽기·필드의 차례로 준다. 보관 한도 밖으로 밀려난 배치의 값은 없다.
+- 시험: `tests/monitor/runs.rs`의 `a_runs_monitor_and_its_last_values_are_found_by_their_session`(엔진 세션·id가 다르면 없음, 새 값이 옛 값을 바꿈, 필드가 따로 남음, 다른 연결 세대는 없음).
+
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
 
 ## 화면 언어 (S7-LANG3, ACC-7.5)

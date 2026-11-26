@@ -2149,6 +2149,15 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 - **기록과 무관.** 모니터는 기록을 읽거나 쓰지 않는다. 같은 실행을 구독하든 않든 기록 줄(머리의 실행 id·시작 시각·입력 경로를 가린 것), 끝, 종료 코드가 같다.
 - **시험.** `src/monitor.rs`의 단위 시험(실행의 원천·시계·콘솔, 대기열의 확인·유실·끝의 보냄), `src/session.rs`의 `monitor_lines`(링크가 말한 한 줄이 배치 하나, 여러 쓰기와 호출에 나뉜 줄, 쓰기 사이에 나뉜 CR LF, 끝의 남은 줄과 긴 줄의 조각), `tests/fx_simmon`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 프로젝트 `fixtures/s9/sim_monitor/project`: 배치와 `run.finished`가 손 대화록의 바이트, 구독한 실행과 하지 않은 실행의 기록이 같음, 구독하지 않으면 배치 없음). 벤치의 시험(`tests/bench_run`의 모니터 스트림, `tests/fx_cli2`의 두 언어 소스 검사는 `monitor.rs`를 읽는다)은 그대로다.
 
+### 엔진 제어의 멈춤 들여다보기 (FX-LIVE, FR-GAP-5, FR-UXB-1)
+
+`"inspect":true`로 청한 디버그 시작(`run.debug_start`, 시뮬레이션과 벤치)의 멈춤 관찰에 엔진의 들여다보기를 싣는다(꼴은 `hbs_wire.md`의 「FX-LIVE · 멈춤의 들여다보기」, 엔진 쪽은 `hbs_engine.md`의 같은 이름의 절).
+
+- **실행 다리.** 청한 시작의 다리(`RunBridge::with_inspection`)가 관찰을 보낼 때(`RunBridge::observed`, 토큰마다 한 번) 상태가 멈춤이면 `Engine::inspection()`을 제어의 `Inspection`으로 옮겨 싣는다. 보유는 종류와 멤버, 타깃의 마지막 `state` 읽기는 모니터 읽기 꼴(`monitor::observed`: 실행의 원천, 그 값의 시계와 구간), 관측자는 모드와 구간 시작, 상한을 넘은 수는 그대로다. 멈춤이 아닌 관찰과 청하지 않은 시작의 관찰에는 싣지 않는다. 엔진 오류는 그 실행의 엔진 오류로 끝난다(시뮬레이션 세션은 `Failure::engine`, 벤치 구동은 `CliError::Engine`).
+- **읽지 않는다.** 들여다보기는 일정에 읽기를 넣지 않는다. 같은 실행을 청하든 않든 기록 줄(머리의 실행 id·시작 시각·입력 경로를 가린 것)과 끝이 같다.
+- **멈춤의 토큰.** 관찰은 토큰이 바뀔 때 한 번이다. 멈춘 동안 사람의 수동 조작이 보유를 바꾸면 들여다보기는 그 멈춤의 처음 것으로 남는다(토큰이 바뀌는 다음 관찰까지). 역할 읽기는 모니터의 배치가 멈춘 동안에도 이어 준다.
+- **시험.** `tests/fx_live`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 프로젝트 `fixtures/s9/live/project`): 청한 시작의 실패 멈춤 관찰이 손 대화록 `fixtures/s9/live/inspection.transcript`의 바이트(가림과 테스트 파일 다이제스트의 자리 표시 뒤), 그 밖의 관찰에는 없음, 정지의 답이 대화록의 것, 청하지 않은 시작의 같은 멈춤은 들여다보기 없이 앞의 꼴, 두 실행의 기록이 같음.
+
 ### 엔진 제어의 시작: 여러 파일, 이미지 대체, 실제 속도 (FX-START, 판정 96 물결 3)
 
 `run.start`와 `run.debug_start`의 새 멤버(`hbs_wire.md` 25.1.1절)를 엔진은 `hbs run`과 같은 길로 푼다. 화면의 입력은 제어 `Start`로만 온다.

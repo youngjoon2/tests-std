@@ -24,6 +24,11 @@ pub use debug::{DebugAction, DebugPhase, DebugPosition};
 mod engine;
 mod fit;
 mod guard;
+mod inspect;
+pub use inspect::{
+    Bounded, HeldBy, HeldEntry, HeldWhat, INSPECTION_ENTRIES_MAX, Inspection, ObserverEntry,
+    TargetEntry, TargetRead,
+};
 mod journal;
 mod judge;
 mod ladder;

@@ -87,6 +87,9 @@ pub struct Engine {
     /// The accounted final channel states of an interactive bench. One-shot runs keep no
     /// second account; the session needs this evidence before it can retain any authority.
     bench_ends: Option<Vec<hbs_record::EndStateEvent>>,
+    /// The last `state` read of each debugger target this run made (FX-LIVE): what
+    /// [`Engine::inspection`] says of the targets.
+    target_reads: crate::inspect::TargetReads,
 }
 
 impl Engine {
@@ -158,6 +161,27 @@ impl Engine {
             until: self.run.session.as_ref().and_then(|s| s.pause_at),
         })
     }
+    /// What a debug halt shows of the run (FX-LIVE, design 8 "실시간 들여다보기"): what the
+    /// scopes hold and the lines that took it, the debugger targets (the roles of `debugger@1`
+    /// the run opened) with the last read of their `state` this run made, and the observers armed
+    /// and not judged. `None` unless the run is halted (at a breakpoint, paused, or held at a
+    /// failure): a value of a run that goes on could be stale the moment it is read. It is what
+    /// the engine holds; it reads nothing and makes no call.
+    pub fn inspection(&self) -> Result<Option<crate::Inspection>, EngineError> {
+        let halted = self.run.control.paused
+            && self.run.debug.as_ref().is_some_and(|d| {
+                matches!(
+                    d.phase,
+                    crate::DebugPhase::AtBreakpoint
+                        | crate::DebugPhase::Paused
+                        | crate::DebugPhase::AtFailure
+                )
+            });
+        if !halted || matches!(self.run.stage, crate::run::Stage::Unstarted) {
+            return Ok(None);
+        }
+        crate::inspect::inspect(&self.context, &self.run, &self.target_reads).map(Some)
+    }
     /// Last actual end-state observation for each channel, including safety after a
     /// recording error. A host can report this evidence even when the disk is unavailable.
     pub fn bench_channel_ends(&self) -> &[hbs_record::EndStateEvent] {
@@ -198,6 +222,7 @@ impl Engine {
             run: Run::new(slots),
             verified_bundle: None,
             bench_ends: None,
+            target_reads: Default::default(),
         })
     }
 
@@ -224,6 +249,7 @@ impl Engine {
             run: Run::new(0),
             verified_bundle: None,
             bench_ends: Some(Vec::new()),
+            target_reads: Default::default(),
         })
     }
 
@@ -533,6 +559,8 @@ impl Engine {
         self.context.plan = None;
         self.context.fitted.identify.clear();
         self.bench_ends = Some(Vec::new());
+        // The targets' reads were the finished run's; the next run reads its own (FX-LIVE).
+        self.target_reads = Default::default();
         Ok(effects)
     }
 
@@ -592,6 +620,8 @@ impl Engine {
                 }
             }
         }
+        // The engine saw these reads whether or not the record takes them (FX-LIVE).
+        self.target_reads.note(&self.context, &effects);
         if next.record_failed {
             effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
         }

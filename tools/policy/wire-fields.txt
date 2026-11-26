@@ -123,6 +123,12 @@ until_ns
 at_ns
 digest_exclusions
 needs_interpreter
+# FX-LIVE (FR-GAP-5, FR-UXB-1; hbs_wire.md, the inspection of a debug halt): the distinctive
+# members of run.debug_changed's `inspection`. The generic ones are in wire-keys.txt.
+held_omitted
+targets_omitted
+observers_omitted
+from_ns
 
 # Stage 6 (contracts 41 and 42, S3-C decision 86.3, report-6 "requests to the lead"): ACP members,
 # methods and session update kinds, and the knowledge MCP and snapshot v2 members that are distinctive.

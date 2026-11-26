@@ -298,25 +298,49 @@ impl Readings<'_> {
             self.batch.lost = self.batch.lost.saturating_add(1);
             return;
         }
-        let value = value.map(|v| match v {
-            LineValue::Known(value) => crate::bench::domain_value(value)
-                .unwrap_or_else(|e| c::EvidenceValue::Text(crate::text::bench_error(&e))),
-            LineValue::UnknownUnit(q) => c::EvidenceValue::Quantity {
-                value: q.value,
-                unit: q.symbol.clone(),
-            },
-            LineValue::UnknownUnitValue { symbol } => c::EvidenceValue::Text(symbol.clone()),
-        });
         self.batch.readings.push(c::MonitorReading {
             role: self.role.as_str().into(),
             reading: self.reading.as_str().into(),
             field: field.into(),
-            value,
+            value: value.map(evidence),
             origin: Known::Known(origin),
             source: Known::Known(self.source),
             clock: Known::Known(clock),
             interval,
         });
+    }
+}
+
+/// A recorded value as the monitor carries it.
+fn evidence(value: &LineValue) -> c::EvidenceValue {
+    match value {
+        LineValue::Known(value) => crate::bench::domain_value(value)
+            .unwrap_or_else(|e| c::EvidenceValue::Text(crate::text::bench_error(&e))),
+        LineValue::UnknownUnit(q) => c::EvidenceValue::Quantity {
+            value: q.value,
+            unit: q.symbol.clone(),
+        },
+        LineValue::UnknownUnitValue { symbol } => c::EvidenceValue::Text(symbol.clone()),
+    }
+}
+
+/// One field of a read of `role.reading` as the monitor carries it, with the source the host
+/// knows it runs (FX-LIVE: a debugger target's last `state` at a halt).
+pub(crate) fn observed(
+    role: &Name,
+    reading: &Name,
+    field: &hbs_record::ReadValue,
+    source: Source,
+) -> c::MonitorReading {
+    c::MonitorReading {
+        role: role.as_str().into(),
+        reading: reading.as_str().into(),
+        field: field.field.as_str().into(),
+        value: Some(evidence(&field.value)),
+        origin: Known::Known(field.origin),
+        source: Known::Known(source),
+        clock: Known::Known(field.clock),
+        interval: Some(field.t),
     }
 }
 

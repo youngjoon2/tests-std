@@ -134,6 +134,12 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 - **확인.** `next_event`가 배치를 넘길 때 그 배치의 세션으로 확인 하나를 돌려준다: 벤치는 `bench.monitor_credit`(`session`), 실행은 `run.monitor_credit`(`run`). 호출자가 따로 보내는 표면은 없다.
 - **시험.** `tests/run_monitor`: 손 대화록 `fixtures/s9/sim_monitor/run-monitor.transcript`의 재생 상대로 배치 다섯이 차례로 호출자에게 가고 보낸 줄(확인 포함)이 대화록의 줄과 같음, 구독하지 않은 시작의 배치는 원문을 가진 프로토콜 끝이고 확인을 보내지 않음.
 
+### FX-LIVE · 멈춤의 들여다보기 (FR-GAP-5, FR-UXB-1)
+
+- **요청.** `DebugStart::inspect`(`Some(true)`)가 멈출 때마다의 들여다보기를 청한다(`hbs_wire.md`의 「FX-LIVE · 멈춤의 들여다보기」). 클라이언트는 이 멤버를 해석하지 않고 wire가 부호화한다. `None`이면 시작의 바이트는 앞과 같다.
+- **사건.** 들여다보기는 `ClientEvent::Debug(Arc<DebugChanged>)`의 `DebugChanged::inspection`으로 그대로 간다. 청한 시작의 실행에서만 받는다: 청하지 않은 시작의 관찰에 들여다보기가 있으면 원문을 가진 프로토콜 끝이다(`Unexpected`). 멈춤이 아닌 관찰의 들여다보기는 wire가 읽기에서 거절한다. 다시 내보내는 wire 타입: `Inspection`, `HeldEntry`, `HeldKind`, `HeldBy`, `TargetEntry`, `ObserverEntry`, `ObserverMode`, `INSPECTION_ENTRIES_MAX`.
+- **시험.** `tests/live`: 손 대화록 `fixtures/s9/live/inspection.transcript`의 재생 상대로 청한 시작의 실패 멈춤이 보유 둘(줄 8·9), watch 하나, 타깃 없음과 함께 호출자에게 가고 정지가 그 토큰으로 가며 보낸 줄이 대화록의 줄과 같음, `inspect`를 뺀 시작의 같은 관찰은 원문을 가진 프로토콜 끝.
+
 ### FX-START · 시작의 새 멤버 (판정 96 물결 3)
 
 `StartRequest`(wire `Start`)의 새 멤버 `test_inputs`(파일마다의 실행 다이제스트), `images`(이미지 대체, 다시 내보내는 `ImageInput {name, path}`), `real_time`(실제 속도)은 `hbs_wire.md` 25.1.1절 그대로이고, `input_sha256`은 `Option`이 되었다(둘 중 하나). 클라이언트는 이 멤버를 해석하지 않고 wire가 부호화한다: 맞지 않는 조합(두 다이제스트, 개수가 다른 `test_inputs`, 벤치의 `real_time`)은 쓰기 전 부호화 거절이다. 사건과 credit은 그대로다.

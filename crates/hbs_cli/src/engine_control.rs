@@ -887,10 +887,14 @@ fn serve(
                             } else {
                                 let start = if method == c::Method::DebugStart {
                                     body_in::<c::DebugStart>(&message).map(|d| {
-                                        (d.start, Some((d.breakpoints, d.pause_on_failure)))
+                                        (
+                                            d.start,
+                                            Some((d.breakpoints, d.pause_on_failure)),
+                                            d.inspect == Some(true),
+                                        )
                                     })
                                 } else {
-                                    body_in::<c::Start>(&message).map(|s| (s, None))
+                                    body_in::<c::Start>(&message).map(|s| (s, None, false))
                                 };
                                 match start {
                                     // The spelling of a bench method's body fault, and the
@@ -902,11 +906,18 @@ fn serve(
                                         Some("invalid_body".to_owned()),
                                         Some(control_words(&why)),
                                     )),
-                                    Ok((start, debug)) => {
+                                    Ok((start, debug, inspect)) => {
+                                        // The inspection of each halt (FX-LIVE), for a debug
+                                        // start that asked for it, simulated or bench.
+                                        let bridge = RunBridge::configured(debug);
+                                        let bridge = if inspect {
+                                            bridge.with_inspection()
+                                        } else {
+                                            bridge
+                                        };
                                         // The client's subscription to the run's monitor
                                         // (FX-SIMMON); the wire takes it only on a simulated
                                         // start.
-                                        let bridge = RunBridge::configured(debug);
                                         let bridge = if start.monitor == Some(true) {
                                             bridge.with_monitor()
                                         } else {

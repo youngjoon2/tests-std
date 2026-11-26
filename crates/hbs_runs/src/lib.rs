@@ -28,6 +28,11 @@ use hbs_text::TextDocument;
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
 pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
+/// FX-LIVE: what a debug halt shows of its run, as [`DebugChanged::inspection`] carries it.
+pub use hbs_engine_client::{
+    HeldBy, HeldEntry, HeldKind, Inspection, ManualCompletion, ObserverEntry, ObserverMode,
+    TargetEntry,
+};
 
 /// Within a saved test file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -499,6 +504,8 @@ pub struct Runs {
     reviewed: reviewed_input::ReviewLedger,
     /// Simulated runs subscribe their monitor ([`Runs::subscribe_run_monitors`], FX-SIMMON).
     monitor_runs: bool,
+    /// Debug starts ask for the inspection of each halt ([`Runs::inspect_debug_halts`], FX-LIVE).
+    inspect_halts: bool,
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
@@ -515,6 +522,7 @@ impl Runs {
         Self {
             reviewed: Default::default(),
             monitor_runs: false,
+            inspect_halts: false,
             active: None,
             next_id: 0,
             history_generation: 0,
@@ -539,6 +547,13 @@ impl Runs {
     /// once. Without it a start's bytes are those of before.
     pub fn subscribe_run_monitors(&mut self) {
         self.monitor_runs = true;
+    }
+    /// From the next debug start on, every debug start asks for the inspection of each halt
+    /// (`run.debug_start` member `inspect`, FX-LIVE): what the run holds, its targets and its
+    /// armed observers come with each halt's [`DebugChanged`]. The composition that shows a run
+    /// panel calls it once. Without it a start's bytes are those of before.
+    pub fn inspect_debug_halts(&mut self) {
+        self.inspect_halts = true;
     }
     /// Pure lookup in the immutable result. A recorded input that failed to load keeps its error.
     pub fn input_text(

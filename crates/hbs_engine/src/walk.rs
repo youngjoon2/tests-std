@@ -60,6 +60,11 @@ pub(crate) enum Owner {
 pub(crate) struct Held {
     owner: Owner,
     what: Holding,
+    /// The line that took it: the action or the `start`, its rounds written in. `None` for a
+    /// manual call's holding (FX-LIVE: the inspection of a halt names it).
+    step: Option<StepRef>,
+    /// The role and stream a handle's `start` started (FX-LIVE).
+    stream: Option<(Name, Name)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +100,43 @@ impl Held {
             Holding::ReleasedBy { role, verb } => Some((role, verb)),
             Holding::Handle(_) => None,
         }
+    }
+
+    /// What the inspection of a halt says of this holding (FX-LIVE, design 8): what is held, by
+    /// whom, and the line that took it. A handle's name is its slot's.
+    pub(crate) fn inspected(&self, cx: &Context) -> Result<crate::HeldEntry, EngineError> {
+        let what = match &self.what {
+            Holding::Pair {
+                role,
+                pair,
+                release,
+            } => crate::HeldWhat::Pair {
+                role: role.clone(),
+                pair: pair.clone(),
+                release: release.clone(),
+            },
+            Holding::ReleasedBy { role, verb } => crate::HeldWhat::Release {
+                role: role.clone(),
+                release: verb.clone(),
+            },
+            Holding::Handle(slot) => {
+                let (role, stream) = self.stream.clone().ok_or_else(lost_place)?;
+                crate::HeldWhat::Handle {
+                    handle: slot_name(cx, *slot)?,
+                    role,
+                    stream,
+                }
+            }
+        };
+        Ok(crate::HeldEntry {
+            what,
+            by: match self.owner {
+                Owner::Test(_) => crate::HeldBy::Test,
+                Owner::File(_) => crate::HeldBy::File,
+                Owner::Manual => crate::HeldBy::Manual,
+            },
+            step: self.step.clone(),
+        })
     }
 }
 
@@ -682,6 +724,97 @@ impl Walk {
             handles: Vec::new(),
             unrun_said: false,
         }
+    }
+
+    /// The observers armed where the walk stands, not yet judged (FX-LIVE, design 8): the
+    /// test's `watch` lines (and those being armed), then frame by frame from the outermost the
+    /// lines of its node's open windows, its `wait until` and the event lines armed before their
+    /// window opens. Each with the start of its judging interval once its window is open.
+    pub(crate) fn observers(&self) -> Vec<crate::ObserverEntry> {
+        let mut out = Vec::new();
+        for line in &self.watches {
+            watcher_entry(line, &mut out);
+        }
+        if let FileAt::Tests(Tests {
+            test: Some(test), ..
+        }) = &self.at
+            && let TestAt::Arming(arming) = &test.at
+        {
+            for line in &arming.lines {
+                event_entry(line, &mut out);
+            }
+        }
+        if let Some(section) = self.section() {
+            section_observers(section, &mut out);
+        }
+        out
+    }
+
+    /// The part the walk stands in, read only ([`section_of`]).
+    fn section(&self) -> Option<&Section> {
+        match &self.at {
+            FileAt::Setup(section) | FileAt::Teardown(section) => Some(section),
+            FileAt::Tests(Tests {
+                test: Some(test), ..
+            }) => match &test.at {
+                TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section) => {
+                    Some(section)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// The observers of a part's frames, from the outermost ([`Walk::observers`]).
+fn section_observers(section: &Section, out: &mut Vec<crate::ObserverEntry>) {
+    for frame in &section.frames {
+        if let Some(arming) = &frame.armed {
+            for line in &arming.lines {
+                event_entry(line, out);
+            }
+        }
+        match &frame.work {
+            Work::Windows(windows) => {
+                for line in windows.iter().flat_map(|window| &window.lines) {
+                    watcher_entry(line, out);
+                }
+            }
+            Work::Until(polled) => polled_entry(polled, out),
+            _ => {}
+        }
+    }
+}
+
+fn watcher_entry(line: &Watcher, out: &mut Vec<crate::ObserverEntry>) {
+    match line {
+        Watcher::Polled(polled) => polled_entry(polled, out),
+        Watcher::Event(line) => event_entry(line, out),
+    }
+}
+
+fn polled_entry(polled: &Polled, out: &mut Vec<crate::ObserverEntry>) {
+    if !polled.line.decided() {
+        out.push(crate::ObserverEntry {
+            step: polled.step.clone(),
+            mode: polled.mode,
+            role: polled.role.clone(),
+            reading: polled.reading.clone(),
+            from: Some(polled.line.start()),
+        });
+    }
+}
+
+fn event_entry(line: &EventLine, out: &mut Vec<crate::ObserverEntry>) {
+    if !line.decided() {
+        out.push(crate::ObserverEntry {
+            step: line.step.clone(),
+            mode: line.mode,
+            role: line.role.clone(),
+            reading: line.reading.clone(),
+            from: line.from(),
+        });
     }
 }
 
@@ -4482,6 +4615,8 @@ fn started(
         run.held.push(Held {
             owner: ctx.owner,
             what: Holding::Handle(start.slot),
+            step: Some(rewrite(&node.step, iters)),
+            stream: Some((start.role.clone(), start.stream.clone())),
         });
         if start.windows.is_empty() {
             done(section);
@@ -4901,7 +5036,12 @@ fn take_holding(
         return Ok(());
     };
     run.held.retain(|held| held.what != what);
-    run.held.push(Held { owner, what });
+    run.held.push(Held {
+        owner,
+        what,
+        step: line.step(),
+        stream: None,
+    });
     Ok(())
 }
 

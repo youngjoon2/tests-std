@@ -1,0 +1,365 @@
+//! FX-LIVE (FR-GAP-5, FR-UXB-1; design 8 "실시간 들여다보기"): the run panel's inspection of a
+//! debug halt, from the halt's observation and the run's monitor in the station. Hand values
+//! of every kind the inspection carries, in both languages; nothing while the run goes on.
+use super::*;
+use hbs_runs::{
+    DebugState, HeldBy, HeldEntry, HeldKind, Inspection, Known, ManualCompletion, ObserverEntry,
+    ObserverMode, RunsSnapshot, TargetEntry,
+};
+use hbs_schema::{ClockName, Nanos, Origin, ScopeSeg, Source, StepRef, TimeInterval};
+use hbs_station::{
+    EngineUnavailable, EvidenceValue, StationSnapshot,
+    monitor::{
+        MonitorReading, MonitorSession, MonitorShown, MonitorSnapshot, MonitorUpdate, RunMonitor,
+    },
+};
+use hbs_ui::{
+    UiLanguage::{English, Korean},
+    icons::Icon,
+};
+
+/// A line of the hand run's test file (`example.hbt`, the digest of `hbs_runs::fixtures`).
+fn line(line: u32) -> StepRef {
+    StepRef {
+        input: hbs_schema::fixtures::digest('a'),
+        line,
+        path: vec![ScopeSeg::File, ScopeSeg::Test(1)],
+    }
+}
+
+fn reading(role: &str, name: &str, field: &str, text: &str, source: Source) -> MonitorReading {
+    MonitorReading {
+        role: role.into(),
+        reading: name.into(),
+        field: field.into(),
+        value: Some(EvidenceValue::Text(text.into())),
+        origin: Known::Known(Origin::Measured),
+        source: Known::Known(source),
+        clock: Known::Known(if source == Source::Bench {
+            ClockName::Engine
+        } else {
+            ClockName::Virtual
+        }),
+        interval: Some(TimeInterval {
+            earliest: Some(Nanos(100)),
+            latest: Nanos(100),
+        }),
+    }
+}
+
+fn held(kind: HeldKind, role: &str, by: HeldBy, step: Option<u32>) -> HeldEntry {
+    let some = |text: &str| Some(text.to_owned());
+    let (pair, stream, handle, release) = match kind {
+        HeldKind::Pair if role == "ign" => (some("contact"), None, None, some("open")),
+        HeldKind::Pair => (some("output"), None, None, some("off")),
+        HeldKind::Release => (None, None, None, some("power_off")),
+        HeldKind::Handle => (None, some("capture"), some("log"), None),
+    };
+    HeldEntry {
+        kind: Known::Known(kind),
+        role: role.into(),
+        pair,
+        stream,
+        handle,
+        release,
+        by: Known::Known(by),
+        step: step.map(line),
+    }
+}
+
+/// What the hand halt holds: a pair the test took, a handle the file scope took and a manual
+/// holding; three targets (never read, unanswered, read); a watch and an event line armed before
+/// its window, and two observers the engine counted past its bound.
+fn inspection(source: Source) -> Inspection {
+    Inspection {
+        held: vec![
+            held(HeldKind::Pair, "main", HeldBy::Test, Some(8)),
+            held(HeldKind::Handle, "uart", HeldBy::File, Some(3)),
+            held(HeldKind::Pair, "ign", HeldBy::Manual, None),
+        ],
+        held_omitted: 0,
+        targets: vec![
+            TargetEntry {
+                role: "probe".into(),
+                outcome: None,
+                state: None,
+            },
+            TargetEntry {
+                role: "jtag".into(),
+                outcome: Some(Known::Known(ManualCompletion::Failed)),
+                state: None,
+            },
+            TargetEntry {
+                role: "swd".into(),
+                outcome: Some(Known::Known(ManualCompletion::Done)),
+                state: Some(reading("swd", "state", "state", "halted", source)),
+            },
+        ],
+        targets_omitted: 0,
+        observers: vec![
+            ObserverEntry {
+                mode: Known::Known(ObserverMode::WatchNever),
+                role: "uart".into(),
+                reading: "line".into(),
+                step: line(5),
+                from: Some(Nanos(0)),
+            },
+            ObserverEntry {
+                mode: Known::Known(ObserverMode::Expect),
+                role: "uart".into(),
+                reading: "line".into(),
+                step: line(9),
+                from: None,
+            },
+        ],
+        observers_omitted: 2,
+    }
+}
+
+/// The hand halt of `hbs_runs::fixtures::paused_debug` with `inspection` and `state`.
+fn halted(bench: bool, state: DebugState, inspection: Option<Inspection>) -> RunsSnapshot {
+    let mut snapshot = fixtures::paused_debug(bench);
+    let run = Arc::make_mut(snapshot.current.as_mut().unwrap());
+    let debug = Arc::make_mut(run.debug.as_mut().unwrap());
+    debug.state = Known::Known(state);
+    debug.inspection = inspection;
+    snapshot
+}
+
+/// The station holding the run's monitor: a simulation run's by its engine session (1) and id
+/// (`example`), or the bench connection 7's, with one batch at 120 ns.
+fn station(source: Source) -> StationSnapshot {
+    let session = if source == Source::Bench {
+        MonitorSession::Bench(7)
+    } else {
+        MonitorSession::Run("example".into())
+    };
+    let monitor = Arc::new(MonitorSnapshot {
+        session: Some(session.clone()),
+        batches: [Arc::new(MonitorUpdate {
+            session,
+            sequence: 1,
+            at: Nanos(120),
+            clock: Known::Known(if source == Source::Bench {
+                ClockName::Engine
+            } else {
+                ClockName::Virtual
+            }),
+            readings: vec![reading("uart", "line", "text", "READY", source)],
+            device: None,
+            console: vec![],
+            issues: vec![],
+            lost: 0,
+        })]
+        .into(),
+        ..MonitorSnapshot::default()
+    });
+    let mut bench = hbs_station::BenchSnapshot::default();
+    let run_monitor = if source == Source::Bench {
+        bench.monitor = monitor;
+        None
+    } else {
+        Some(Arc::new(RunMonitor {
+            generation: 1,
+            run: "example".into(),
+            monitor,
+        }))
+    };
+    StationSnapshot {
+        engine: Err(EngineUnavailable::NoPlace),
+        session: SessionState::Ready,
+        bench,
+        generation: 1,
+        run_monitor,
+        monitor_shown: MonitorShown::Run,
+    }
+}
+
+fn shown(
+    cx: &mut TestAppContext,
+    lang: hbs_ui::UiLanguage,
+    station_state: StationSnapshot,
+    runs: RunsSnapshot,
+) -> Vec<(String, Icon)> {
+    let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
+        a.update(c, |a, c| a.set_language(lang, c));
+        create_run_panel(s, a, 0, w, c)
+    });
+    v.update(|_, cx| {
+        s.station().update(cx, |st, cx| {
+            hbs_station::fixtures::publish(st, station_state, cx)
+        });
+        s.runs().update(cx, |r, cx| fixtures::publish(r, runs, cx));
+    });
+    draw(&mut v);
+    v.update(|_, cx| panel.read(cx).inspection())
+        .iter()
+        .map(|(text, icon)| (text.to_string(), *icon))
+        .collect()
+}
+
+/// Acceptance 1 and 3, the panel's share: at a simulation run's breakpoint the panel lists what
+/// is held with its owner and line, each target's state or why it is not known, each armed
+/// observer with the start of its interval or that its window is not open, the count the engine
+/// left out, and the monitor's last value with its origin, the source `시뮬레이션` and its age at
+/// the halt (130 ns, the value at 100 ns). In English the same rows. The slips: a held resource
+/// without its line or its owner, a target never read shown as a state, an unanswered read shown
+/// as no read, an observer's interval without its clock, a count past the bound dropped, a value
+/// without its source or age, a word outside the fixed vocabulary for a state.
+#[gpui::test]
+fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut TestAppContext) {
+    let korean = shown(
+        cx,
+        Korean,
+        station(Source::Simulated),
+        halted(
+            false,
+            DebugState::AtBreakpoint,
+            Some(inspection(Source::Simulated)),
+        ),
+    );
+    let info = |text: &str| (text.to_owned(), Icon::Info);
+    let warning = |text: &str| (text.to_owned(), Icon::Warning);
+    assert_eq!(
+        korean,
+        [
+            info(
+                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · example.hbt · 줄 8"
+            ),
+            info("잡고 있는 자원 · 핸들 log · uart.capture · 파일 범위 · example.hbt · 줄 3"),
+            info("잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 수동 조작"),
+            warning("타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음"),
+            warning("타깃 상태 · jtag · 알 수 없음 · 마지막 읽기 실패"),
+            info("타깃 상태 · swd · halted · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
+            info(
+                "준비된 관측자 · watch never · uart.line · example.hbt · 줄 5 · 판정 구간 시작 0 ns · 가상 시계"
+            ),
+            info("준비된 관측자 · expect · uart.line · example.hbt · 줄 9 · 창이 열리기 전"),
+            info("준비된 관측자 · 그 밖에 2개"),
+            info("역할 읽기 · uart.line.text · READY · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
+        ]
+    );
+    let english = shown(
+        cx,
+        English,
+        station(Source::Simulated),
+        halted(
+            false,
+            DebugState::AtFailure,
+            Some(inspection(Source::Simulated)),
+        ),
+    );
+    assert_eq!(
+        english
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Held resource · main · state pair output · released by off · test · example.hbt · Line 8",
+            "Held resource · handle log · uart.capture · file scope · example.hbt · Line 3",
+            "Held resource · ign · state pair contact · released by open · manual operation",
+            "Target state · probe · Unknown · not read in this run",
+            "Target state · jtag · Unknown · last read Failed",
+            "Target state · swd · halted · Measurement · Simulation · Age 30 ns · Virtual clock",
+            "Armed observer · watch never · uart.line · example.hbt · Line 5 · judged from 0 ns · Virtual clock",
+            "Armed observer · expect · uart.line · example.hbt · Line 9 · window not yet open",
+            "Armed observer · 2 more",
+            "Role reading · uart.line.text · READY · Measurement · Simulation · Age 30 ns · Virtual clock",
+        ]
+    );
+}
+
+/// A halt without anything held, no target and no monitor value says each, the target and the
+/// values with `쓸 수 없음(이유)`; a bench run's value names its bench driver and that the panel
+/// does not know its verification level. The slips: an empty list drawn as nothing (absent
+/// shown as clean), a run without a debugger shown with a made-up target, a bench value without
+/// its source's level.
+#[gpui::test]
+fn what_a_halt_lacks_is_said_and_a_bench_value_names_its_driver(cx: &mut TestAppContext) {
+    let empty = Inspection {
+        held: vec![],
+        held_omitted: 0,
+        targets: vec![],
+        targets_omitted: 0,
+        observers: vec![],
+        observers_omitted: 0,
+    };
+    let mut nothing = station(Source::Simulated);
+    nothing.run_monitor = None;
+    let rows = shown(
+        cx,
+        Korean,
+        nothing,
+        halted(false, DebugState::Paused, Some(empty.clone())),
+    );
+    assert_eq!(
+        rows,
+        [
+            ("잡고 있는 자원 없음".to_owned(), Icon::Info),
+            (
+                "타깃 상태 · 쓸 수 없음(이 실행에 디버거 역할 없음)".to_owned(),
+                Icon::Warning
+            ),
+            ("준비된 관측자 없음".to_owned(), Icon::Info),
+            (
+                "역할 읽기 · 쓸 수 없음(이 실행의 모니터 값 없음)".to_owned(),
+                Icon::Warning
+            ),
+        ]
+    );
+    let bench = shown(
+        cx,
+        Korean,
+        station(Source::Bench),
+        halted(true, DebugState::Paused, Some(empty)),
+    );
+    assert_eq!(
+        bench.last().map(|(text, _)| text.as_str()),
+        Some(
+            "역할 읽기 · uart.line.text · READY · 측정 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계"
+        )
+    );
+}
+
+/// Only a halt is inspected: a run that goes on, one whose stop was asked, and one that ended
+/// show nothing, though their last observation carries an inspection (design 8: a value of a
+/// running run could be stale). Past the panel's bound the rows are counted with the engine's.
+/// The slips: a running run's inspection drawn, a halt's kept after the run went on, a long list
+/// drawn whole or cut without a count.
+#[gpui::test]
+fn only_a_halt_is_inspected_and_a_long_list_is_counted(cx: &mut TestAppContext) {
+    for state in [DebugState::Running, DebugState::StopRequested] {
+        let rows = shown(
+            cx,
+            Korean,
+            station(Source::Simulated),
+            halted(false, state, Some(inspection(Source::Simulated))),
+        );
+        assert!(rows.is_empty(), "{state:?}: {rows:#?}");
+    }
+    let mut ended = halted(
+        false,
+        DebugState::AtFailure,
+        Some(inspection(Source::Simulated)),
+    );
+    Arc::make_mut(ended.current.as_mut().unwrap()).phase = Phase::Ended;
+    assert!(shown(cx, Korean, station(Source::Simulated), ended).is_empty());
+    let mut many = inspection(Source::Simulated);
+    many.held = (1..=hbs_view_run::INSPECTION_ROWS_MAX as u32 + 2)
+        .map(|n| held(HeldKind::Pair, "main", HeldBy::Test, Some(n)))
+        .collect();
+    many.held_omitted = 5;
+    let rows = shown(
+        cx,
+        Korean,
+        station(Source::Simulated),
+        halted(false, DebugState::Paused, Some(many)),
+    );
+    let held_rows: Vec<_> = rows
+        .iter()
+        .filter(|(text, _)| text.starts_with("잡고 있는 자원"))
+        .map(|(text, _)| text.as_str())
+        .collect();
+    assert_eq!(held_rows.len(), hbs_view_run::INSPECTION_ROWS_MAX + 1);
+    assert_eq!(held_rows.last(), Some(&"잡고 있는 자원 · 그 밖에 7개"));
+}

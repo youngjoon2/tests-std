@@ -185,6 +185,7 @@ impl Runs {
                         start: message,
                         breakpoints,
                         pause_on_failure,
+                        inspect: self.inspect_halts.then_some(true),
                     })
             }
             None => control.borrow_mut().start(message),

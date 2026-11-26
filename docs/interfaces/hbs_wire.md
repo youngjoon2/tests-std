@@ -1407,6 +1407,22 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 가상 시각을 유지하는 시뮬레이션은 실제 만료 시각을 만들지 않는다. 기록의 `pause`에서 `source=simulated`, `clock=virtual`, `action=paused`일 때만 정지 시작의 `until`을 생략할 수 있다. 벤치 원천, 가상 시계가 아닌 정지, 정지 유지는 기한을 요구한다. 손 기준은 `fixtures/s5/control/virtual-pause.lines`다.
 
+#### FX-LIVE · 멈춤의 들여다보기 (FR-GAP-5, FR-UXB-1, 묶음 D의 더하기)
+
+설계 8장 "실시간 들여다보기"(DEB-5, UC-5.4 흐름 2)의 엔진 몫이다. 디버그로 멈춘 동안 엔진이 이미 쥔 것을 멈춤 관찰에 싣는다: 잡고 있는 자원, 디버거 타깃의 상태, 준비된 관측자. 엔진은 이것을 위해 장비를 읽지 않는다. 역할 읽기의 값은 그 실행의 모니터(`run.monitor`, `bench.monitor`)의 몫이다. 묶음 D의 기존 요청·통지의 바이트(`fixtures/s5/control/`)는 그대로다: 두 멤버는 선택이고, 청하지 않은 시작의 관찰에는 없다.
+
+- **요청.** `run.debug_start`에 선택 멤버 `inspect`(불, `pause_on_failure` 뒤)를 더한다. `"inspect":true`가 그 실행의 멈출 때마다의 들여다보기를 청한다. 없으면 시작의 바이트는 앞과 같다. 시뮬레이션과 벤치 대상이 같다. `DebugStart::inspect: Option<bool>`.
+- **관찰.** `run.debug_changed`에 선택 멤버 `inspection`(객체, `until_ns` 뒤, 마지막)을 더한다. 청한 시작의 관찰 가운데 상태가 멈춤(`at-breakpoint`, `paused`, `at-failure`)인 것에만 온다. 엔진은 그 밖의 관찰(`running`, `stop-requested`, `ended`)에 싣지 않고, 읽기와 쓰기는 멈춤이 아닌 상태(모르는 상태 철자 포함)의 `inspection`을 거절한다: 진행 중인 실행의 값은 읽는 순간 낡을 수 있다. 관측자의 구간 시작이 있으면 관찰의 `at_ns`·`clock`이 있어야 한다(그 시계의 시각이다).
+- **`inspection`의 멤버 순서.** `held, held_omitted, targets, targets_omitted, observers, observers_omitted`. 세 목록은 각각 `INSPECTION_ENTRIES_MAX`(64, 엔진의 코드 상수 `hbs_engine::INSPECTION_ENTRIES_MAX`)개까지이고, 넘친 수는 늘 쓰는 `*_omitted`가 센다(0이면 넘치지 않았다). 넘친 목록은 읽기와 쓰기가 거절한다.
+- **`held`의 원소.** `kind, role, pair?, stream?, handle?, release?, by, step?`. 범위가 쥔 것(`hbs_engine.md` 16.10의 H1)을 오래된 것부터 싣는다.
+  - `kind`는 `pair`(상태 쌍의 보유: `pair`와 그것을 놓는 역할의 안전 동작 `release`), `release`(쌍에 들지 않는 `energize` 동작이 잡은 것: 그 `released_by` 동작 `release`), `handle`(`start … as h`의 핸들: 시작한 스트림 `stream`과 이름 `handle`)이다. 알려진 종류는 자기 멤버만 지니고, 그 밖은 거절한다. 모르는 철자는 원문 그대로 지닌다.
+  - `by`는 쥔 범위다: `test`, `file`, `manual`(멈춤이나 유휴의 수동 조작). `step`은 그것을 잡은 줄(회차가 든 단계)이고 `test`·`file`에는 있어야 하며 `manual`에는 없다.
+- **`targets`의 원소.** `role, outcome?, state?`. 실행이 연 역할 가운데 타입이 설계 3장의 `debugger@1`(점 없는 id는 std 팩의 것뿐이다, `hbs_catalog.md` 23.4의 6)인 것을 연 차례로 싣는다. 비면 그 실행에는 타깃이 없다. `outcome`이 없으면 이 실행이 그 역할의 `state`를 읽지 않았다(엔진이 모른다). 있으면 마지막 `state` 읽기의 결과이고 낱말은 수동 결과(`bench.manual`)의 철자다(기록의 결과와 같은 뜻: `done`, `refused`, `device_rejected`, `adapter_rejected`, `failed`, `unknown`, `not_sent`). `state`는 그 읽기가 `done`이고 답에 필드 `state`가 있을 때만 오는 모니터 읽기(`bench.monitor`의 읽기 꼴: 역할, 읽기 `state`, 필드, 값, 출처, 실행의 원천, 시계, 구간)다. `done`이 아닌 결과의 `state`는 거절한다.
+- **`observers`의 원소.** `mode, role, reading, step, from_ns?`. 무장했고 아직 판정하지 않은 관측자를 싣는다: 테스트의 `watch`(무장 중인 것 포함), 그다음 바깥 틀부터 현재 노드의 열린 창의 줄, `wait until`, 창이 열리기 전에 무장한 사건 줄. `mode`는 기록의 판정 줄 모드 철자(`watch_always`, `watch_never`, `expect`, `always`, `never`, `let`, `wait_until`)다. `from_ns`는 판정 구간의 시작(`watch`는 무장한 순간)이고 창이 열리기 전의 사건 줄에는 없다. 일시 정지는 열린 창의 줄을 판정 불가("창 안에서 일시 정지")로 닫으므로(설계 8장) 멈춤에 창의 줄은 남지 않고, 남는 것은 `watch`, `wait until`, 창 전의 사건 줄이다.
+- **Rust.** `control::{Inspection, HeldEntry, HeldKind, HeldBy, TargetEntry, ObserverEntry, ObserverMode(= hbs_record::Mode), INSPECTION_ENTRIES_MAX}`, `DebugChanged::inspection: Option<Inspection>`, `DebugState::is_halt`.
+- **손 기준.** [`fixtures/s9/live/inspection.transcript`](../../fixtures/s9/live/inspection.transcript): 같은 폴더의 손 프로젝트(`project/`)를 청한 디버그 시작(앱의 악수), 실패에서 멈춘 관찰(테스트가 준비에서 잡은 공급기의 `output` 쌍(줄 8), 핸들 `log`(`uart.capture`, 줄 9), 0 ns에 무장한 `watch never`, 타깃 없음), 그 토큰의 정지와 답. 다이제스트는 자리 표시이고 엔진 쪽 시험이 실제 다이제스트를 자리 표시로 바꿔 견준다. [`fixtures/s9/live/inspection.lines`](../../fixtures/s9/live/inspection.lines): 대화록에 없는 꼴(놓는 동작의 보유와 수동 보유, 읽은·읽지 않은·답 없는 타깃, 창 전의 사건 줄, 넘친 수)의 관찰 몸. 정책: `tools/policy/wire-fields.txt`에 `held_omitted`, `targets_omitted`, `observers_omitted`, `from_ns`, `wire-keys.txt`에 `inspect`, `held`, `observers`, `by`.
+- **시험.** `tests/control/live.rs`(손 바이트의 읽기와 쓰기, 청하지 않으면 멤버 없음, 거절하는 꼴). 엔진 쪽 `hbs_cli` `tests/fx_live`, 클라이언트 쪽 `hbs_engine_client` `tests/live`가 손 대화록과 견준다. 이 판에서 실장비의 벤치 멈춤은 확인하지 못했다(소유자 확인 필요).
+
 ### 수동 호출과 모니터
 
 묶음 C에 bench.manual 요청·답과 bench.monitor 통지를 더한다. 수동 요청은 연결 세대와 사람이 본 벤치 관찰의 판, 역할 또는 세션 한계를 직접 입력한 장비·끝점·채널, 읽기 또는 동사와 이름·인자를 싣는다. 유휴 조작은 저장할 출력 뿌리를, 일시 정지에서의 조작은 사람이 본 실행과 디버그 토큰을 싣는다. 엔진은 현재 위치와 가드를 확인한다. 답에는 실제 기록 폴더·사건 번호·결과가 있다. 전송이 끊기면 재전송하지 않는다.

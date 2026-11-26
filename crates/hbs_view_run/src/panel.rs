@@ -43,6 +43,8 @@ pub struct RunPanel {
     series_basis: Option<SeriesBasis>,
     /// The focus of [결과 보기] (FX-RES).
     results_focus: FocusHandle,
+    /// The inspection of the run's halt (FX-LIVE), made in `show`; empty unless halted.
+    inspection: Arc<[(SharedString, Icon)]>,
     /// The breakpoint list (FX-BRK).
     breakpoints: Entity<crate::BreakpointList>,
     /// The plan replay the debug keys walk while there is no run (FX-REPLAY), and what the
@@ -147,6 +149,7 @@ pub fn create_run_panel(
             series_lines: Arc::from([]),
             series_basis: None,
             results_focus: focus_handle(tab_index + 9, cx),
+            inspection: Arc::from([]),
             breakpoints,
             replaying: None,
             replay_frame: None,
@@ -207,6 +210,16 @@ impl RunPanel {
     /// run under way, then the profiles still to run or that did not. Empty without a series.
     pub fn series_lines(&self) -> Arc<[(SharedString, Icon)]> {
         self.series_lines.clone()
+    }
+    /// The live inspection of the run's debug halt, with its icons (FX-LIVE, FR-GAP-5, FR-UXB-1;
+    /// design 8 "실시간 들여다보기"): each held resource with its line
+    /// (`잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · <파일> · 줄 8`), each debugger
+    /// target's last `state` read or why it is not known (`타깃 상태 · 쓸 수 없음(이 실행에 디버거
+    /// 역할 없음)`), each armed observer with the start of its interval, and the last value of each
+    /// role reading of the run's monitor with its origin, source and age (`역할 읽기 · <역할>.<읽기>.
+    /// <필드> · <값> · <출처> · <원천> · 나이 <n> · <시계> 시계`). Empty while the run is not halted.
+    pub fn inspection(&self) -> Arc<[(SharedString, Icon)]> {
+        self.inspection.clone()
     }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
@@ -402,6 +415,9 @@ impl RunPanel {
                     |d| Arc::from(d.observation.frames.as_slice()),
                 )
         });
+        // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
+        self.inspection =
+            current.map_or_else(|| Arc::from([]), |r| crate::inspection::lines(lang, r, &st));
         let clock = current
             .and_then(|r| {
                 debug
@@ -745,6 +761,11 @@ impl Render for RunPanel {
                     .iter()
                     .cloned()
                     .map(|text| crate::label(lang, text, Icon::Info, &self.appearance)),
+            )
+            .children(
+                self.inspection
+                    .iter()
+                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             )
             .children(
                 self.frame

@@ -180,6 +180,7 @@ fn a_message_during_a_pause_answers_no_withdrawn_wait() {
         start: super::safety::run_request(&case, &req, armed.session),
         breakpoints: Vec::new(),
         pause_on_failure: false,
+        inspect: None,
     };
     let reply: c::StartReply = client.ok(c::Method::DebugStart, &debug);
     let c::StartReply::Started(run) = reply else {

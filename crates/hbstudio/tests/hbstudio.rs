@@ -65,4 +65,6 @@ mod fx_ui1b;
 mod fx_safe;
 mod fx_start;
 mod stage6;
+
+mod fx_live;
 mod test_formats;

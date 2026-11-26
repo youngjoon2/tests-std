@@ -44,6 +44,11 @@ pub use hbs_wire::control::{
 /// The engine's error reply that `ClientError::Remote` carries, so that a model can name its
 /// kind and its words.
 pub use hbs_wire::control::{ErrorData, ErrorKind as ControlErrorKind, ErrorObject};
+/// FX-LIVE: the inspection of a debug halt (`hbs_wire.md`, `run.debug_changed`).
+pub use hbs_wire::control::{
+    HeldBy, HeldEntry, HeldKind, INSPECTION_ENTRIES_MAX, Inspection, ObserverEntry, ObserverMode,
+    TargetEntry,
+};
 pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };

@@ -101,6 +101,7 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
                         step: None,
                         at: None,
                         until: None,
+                        inspection: None,
                     };
                     receiving
                         .update(&mut app, |s, cx| {

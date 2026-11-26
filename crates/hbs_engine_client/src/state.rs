@@ -35,6 +35,9 @@ pub(crate) struct State {
     /// The active run's start asked for its monitor (FX-SIMMON): its `run.monitor` batches are
     /// expected until its `run.finished`.
     pub(crate) monitored: bool,
+    /// The active debug run's start asked for the inspection of each halt (FX-LIVE): only then
+    /// may an observation carry one.
+    pub(crate) inspected: bool,
     pub(crate) transition: Option<Transition>,
     pub(crate) end: Option<EngineEnd>,
     end_sender: Option<oneshot::Sender<EngineEnd>>,
@@ -59,6 +62,7 @@ impl Session {
                 debug: false,
                 debug_token: None,
                 monitored: false,
+                inspected: false,
                 transition: None,
                 end: None,
                 end_sender: Some(sender),

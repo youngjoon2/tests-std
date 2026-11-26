@@ -1,6 +1,8 @@
 #![cfg(test)]
 mod fx_brk;
 mod fx_clean;
+#[cfg(feature = "fixtures")]
+mod fx_live;
 mod fx_res;
 mod fx_start;
 mod fx_ui2;

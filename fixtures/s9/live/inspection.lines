@@ -1,0 +1,11 @@
+# FX-LIVE: the params of run.debug_changed with an inspection, by hand, one per line after its
+# comment. They hold every member of hbs_wire.md's inspection table that inspection.transcript
+# does not: a release and a manual holding, targets read, unread and unanswered, an event line
+# armed before its window, and counts past the bound.
+# A bench run paused by a person with its pause deadline: a test's holding of probe's power_on
+# (released by power_off) and a manual holding of ign's contact; probe's state read done; an
+# expect armed before its window opens; three holdings and two observers past the bound.
+{"run":"*","target":"bench","token":9,"state":"paused","frames":[],"at_ns":2000,"clock":"engine","until_ns":9000,"inspection":{"held":[{"kind":"release","role":"probe","release":"power_off","by":"test","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":6,"path":["file","test:1"]}},{"kind":"pair","role":"ign","pair":"contact","release":"open","by":"manual"}],"held_omitted":3,"targets":[{"role":"probe","outcome":"done","state":{"role":"probe","reading":"state","field":"state","value":{"type":"text","value":"halted"},"origin":"measured","source":"bench","clock":"engine","t":[1500,1600]}}],"targets_omitted":0,"observers":[{"mode":"expect","role":"uart","reading":"line","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":7,"path":["file","test:1"]}}],"observers_omitted":2}}
+# A simulation run at a breakpoint that holds nothing: one target never read and one whose state
+# read failed (its driver did not answer it), no observer.
+{"run":"*","target":"simulated","token":3,"state":"at-breakpoint","frames":[],"at_ns":0,"clock":"virtual","inspection":{"held":[],"held_omitted":0,"targets":[{"role":"probe"},{"role":"jtag","outcome":"failed"}],"targets_omitted":0,"observers":[],"observers_omitted":0}}

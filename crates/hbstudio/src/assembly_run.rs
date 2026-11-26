@@ -50,6 +50,13 @@ impl Assembly {
         let mut subs = vec![cx.subscribe(&self.models.runs, |this, _, event, cx| {
             this.runs_event(event, cx)
         })];
+        // FX-LIVE: the app shows a run panel, so its debug starts ask for the inspection of each
+        // halt, which the panel shows (what the run holds, its targets and observers).
+        if self.run_panel().is_some() {
+            self.models
+                .runs
+                .update(cx, |runs, _| runs.inspect_debug_halts());
+        }
         // The confirmation of Ctrl+Shift+F5 is drawn in the run panel: bring it forward
         // (FR-UXB-4), as a new run does.
         if let Some(panel) = self.run_panel() {

@@ -2,6 +2,7 @@
 
 mod bench;
 mod debug;
+mod live;
 mod masks;
 mod monitor;
 mod recover;

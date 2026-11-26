@@ -84,6 +84,11 @@ RunRequest의 대상은 시뮬레이션이거나 엔진이 발급한 벤치 세�
 
 디버그 시작은 실행 입력에 해석된 중단점과 실패 시 멈춤 선택을 덧붙인다. 조작은 사람이 본 실행 ID·상태 토큰을 그대로 싣는다. 진행 프레임과 디버그 정지는 독립적인 사건이다. 전송 수락으로 위치를 옮기지 않는다. 끝 기록은 접기에 성공한 줄로 걷고, 같은 프레임의 점은 배열을 공유한다. 상태별 여섯 조작의 가용성은 계약 54의 실행 중 표와 같다.
 
+#### FX-LIVE · 멈춤의 들여다보기 요청 (FR-GAP-5, FR-UXB-1)
+
+- `Runs::inspect_debug_halts()`: 그 뒤의 디버그 시작은 멈출 때마다의 들여다보기를 청한다(`DebugStart::inspect = Some(true)`, `hbs_wire.md`의 「FX-LIVE · 멈춤의 들여다보기」). 시뮬레이션과 벤치가 같다. 실행 패널을 보이는 조립이 한 번 부른다. 부르지 않으면 시작의 바이트는 앞과 같다(이 크레이트와 `hbs_view_run`의 재생 상대 시험이 그대로다).
+- 들여다보기는 멈춤 관찰 `RunView::debug`(`DebugChanged::inspection`)에 그대로 실린다. 모델은 그것을 해석하거나 고치지 않는다. 화면이 쓰도록 다시 내보낸다: `Inspection`, `HeldEntry`, `HeldKind`, `HeldBy`, `TargetEntry`, `ObserverEntry`, `ObserverMode`, `ManualCompletion`.
+
 #### FX-REPLAY · 계획 재생의 다시 내보내기 (판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09)
 
 ```rust

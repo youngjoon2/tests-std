@@ -169,10 +169,12 @@ impl ControlEvents {
         match c::Method::parse(method) {
             Some(c::Method::DebugChanged) => {
                 let debug: c::DebugChanged = codec::body(message, "params")?;
+                // FX-LIVE: an inspection comes only to a start that asked for it.
                 if !state.debug
                     || debug.run != active.run
                     || debug.target != active.target
                     || state.debug_token.is_some_and(|n| n >= debug.token)
+                    || (debug.inspection.is_some() && !state.inspected)
                 {
                     return Err(codec::unexpected(message));
                 }
@@ -198,6 +200,7 @@ impl ControlEvents {
                 state.debug = false;
                 state.debug_token = None;
                 state.monitored = false;
+                state.inspected = false;
                 Ok(ClientEvent::Finished(finished))
             }
             _ => Err(codec::unexpected(message)),
