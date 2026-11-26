@@ -10,11 +10,15 @@
 //! reference is a name from `hbs_schema`, so a record is read and folded without a plan.
 
 mod export;
-pub use export::{EXPORT_VERSION, ExportError, ExportFormat, ExportSource, export};
+pub use export::{
+    EXPORT_VERSION, ExportError, ExportFormat, ExportSource, OPERATOR_ANSWER, export,
+};
 mod lines;
 pub use lines::{ExportKind, LINE_EXPORT_VERSION, RecordLines, export_lines, export_report};
 mod event;
 mod fold;
+mod person;
+pub use person::{OperatorAnswer, PersonCut, PersonEvent};
 mod spelling;
 mod stage_three;
 mod streaming;

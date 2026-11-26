@@ -289,7 +289,7 @@ fn a_cut_line_has_no_place_without_its_end_before_it() {
 /// (their records would fold otherwise than before) and one that cuts nothing in version 3.
 #[test]
 fn a_lost_port_cuts_the_setup_from_version_3_only() {
-    for version in [1, 2, RECORD_VERSION] {
+    for version in [1, 2, 3, RECORD_VERSION] {
         for reason in [
             NotEvaluatedReason::EarlierFailure,
             NotEvaluatedReason::EarlierError,

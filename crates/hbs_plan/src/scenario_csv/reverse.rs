@@ -367,6 +367,10 @@ impl Writer<'_> {
                 };
                 self.member_row(kind, &role.value, &reading.value, args, None, expected)
             }
+            // Package FX-ASK1 (ADR 0038 decision 4): a person's answer has no CSV form.
+            (NodeKind::Ask(_) | NodeKind::Operator(_), _) => {
+                Err((Reason::Structure, cause::person()))
+            }
             _ => Err(bad()),
         }
     }
@@ -529,6 +533,12 @@ mod cause {
         human_text!(
             "this kind of line has no CSV form",
             "이 종류의 줄에는 CSV 꼴이 없음"
+        )
+    }
+    pub(super) fn person() -> LocalizedText {
+        human_text!(
+            "a line a person answers (ask, operator) has no CSV form",
+            "사람이 답하는 줄(ask, operator)에는 CSV 꼴이 없음"
         )
     }
     pub(super) fn expect_source() -> LocalizedText {

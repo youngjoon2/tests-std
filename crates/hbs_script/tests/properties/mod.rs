@@ -130,9 +130,11 @@ const WORDS: &[&str] = &[
     "1.0000000000000000000000000000001",
 ];
 
-/// First words of a line: the 29 head keywords, actions, vendor actions, argument lines and
-/// broken heads.
+/// First words of a line: the 29 head keywords, the two person keywords, actions, vendor
+/// actions, argument lines and broken heads.
 const HEADS: &[&str] = &[
+    "ask",
+    "operator",
     "hbt",
     "uses",
     "import",
@@ -331,7 +333,9 @@ fn layer_and_severity(kind: &str) -> (Layer, Severity) {
         | "empty-block"
         | "step-in-step"
         | "id-duplicate"
-        | "depth-limit" => (Layer::Structure, Severity::Error),
+        | "depth-limit"
+        | "ask-in-window"
+        | "operator-in-window" => (Layer::Structure, Severity::Error),
         _ => (Layer::Syntax, Severity::Error),
     }
 }
@@ -670,7 +674,10 @@ fn parts(document: &TextDocument, node: &Node) -> Result<Vec<ByteRange>, TestCas
                 parts.push(full);
             }
         }
-        NodeKind::Wait(duration) | NodeKind::Repeat(duration) => value(duration, &mut parts)?,
+        NodeKind::Wait(duration)
+        | NodeKind::Repeat(duration)
+        | NodeKind::Ask(duration)
+        | NodeKind::Operator(duration) => value(duration, &mut parts)?,
         NodeKind::WaitUntil { condition, timeout } => {
             parts.extend(condition_parts(document, condition)?);
             value(timeout, &mut parts)?;

@@ -172,6 +172,12 @@ pub enum PlanKind {
     /// (`{}` exactly once, `hbs_catalog::extract`), or is not known when the plan is made (a
     /// `$name`). The engine takes values out of the reading's items by that pattern (FX-ENG3).
     PatternInvalid,
+    /// Package FX-ASK1: an `ask` line in the body of a test with a `watch` line, or a `call` of
+    /// a group whose first person line is an `ask` there. A watch is armed through the body
+    /// (design 6.6) and a person's answer may take until the pause limit.
+    AskWhileWatching,
+    /// The same for an `operator` line.
+    OperatorWhileWatching,
 }
 
 impl PlanKind {
@@ -251,6 +257,8 @@ impl PlanKind {
             PlanKind::RecordLinesExceeded => "record-lines-exceeded",
             PlanKind::SourceNotSampled => "source-not-sampled",
             PlanKind::PatternInvalid => "pattern-invalid",
+            PlanKind::AskWhileWatching => "ask-while-watching",
+            PlanKind::OperatorWhileWatching => "operator-while-watching",
         }
     }
 
@@ -331,7 +339,9 @@ impl PlanKind {
             | PlanKind::TestNameAmbiguous
             | PlanKind::WindowReversed
             | PlanKind::SourceNotSampled
-            | PlanKind::PatternInvalid => Severity::Error,
+            | PlanKind::PatternInvalid
+            | PlanKind::AskWhileWatching
+            | PlanKind::OperatorWhileWatching => Severity::Error,
         }
     }
 
@@ -618,6 +628,14 @@ impl PlanKind {
             PlanKind::PatternInvalid => Phrase::new(
                 "The pattern is a text with one {} where the number stands, and it is known when the plan is made.",
                 "패턴은 수가 설 자리에 `{}`를 하나 둔 글이고, 계획을 지을 때 알려진 값이다",
+            ),
+            PlanKind::AskWhileWatching => Phrase::new(
+                "An ask cannot run while a watch of the test is armed (the body of a test with a watch line): a watch does not wait for a person. Write it in the setup or the teardown.",
+                "`watch`가 무장된 동안(`watch` 줄이 있는 테스트의 본문)에는 `ask`를 쓰지 않는다. 감시는 사람을 기다리지 않는다. 준비나 정리에 써라",
+            ),
+            PlanKind::OperatorWhileWatching => Phrase::new(
+                "An operator step cannot run while a watch of the test is armed (the body of a test with a watch line): a watch does not wait for a person. Write it in the setup or the teardown.",
+                "`watch`가 무장된 동안(`watch` 줄이 있는 테스트의 본문)에는 `operator`를 쓰지 않는다. 감시는 사람을 기다리지 않는다. 준비나 정리에 써라",
             ),
         }
     }

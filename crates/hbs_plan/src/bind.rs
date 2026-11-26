@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use hbs_bench::DutProfile;
 use hbs_catalog::{CommandId, DeviceType, Registry};
 use hbs_schema::{Diagnostic, DiagnosticData, Name, Nanos, ScopeSeg, Spanned, StepRef, ValueType};
-use hbs_script::{Judge, Node, NodeKind, Operand, ValueExpr};
+use hbs_script::{Judge, Node, NodeKind, Operand, PersonKeyword, ValueExpr};
 use hbs_text::{ByteRange, LineId};
 
 use crate::expand::Space;
@@ -116,6 +116,15 @@ pub(crate) enum Roles {
 /// A group being expanded: its file and its `group` line.
 pub(crate) type GroupKey = (usize, LineId);
 
+/// The finding of a person line, or of a call of a group whose first person line it is, while
+/// a watch of the test is armed (package FX-ASK1).
+pub(crate) fn while_watching(person: PersonKeyword) -> PlanKind {
+    match person {
+        PersonKeyword::Ask => PlanKind::AskWhileWatching,
+        PersonKeyword::Operator => PlanKind::OperatorWhileWatching,
+    }
+}
+
 /// Where the lines being bound stand.
 #[derive(Clone, Debug)]
 pub(crate) struct Ctx {
@@ -129,6 +138,10 @@ pub(crate) struct Ctx {
     pub(crate) check: Vec<usize>,
     /// The lines are inside a `step`.
     pub(crate) in_step: bool,
+    /// The lines run while a `watch` of their test is armed: the body of a test with a `watch`
+    /// line, and the groups it calls (design 6.6). A person line there is refused (package
+    /// FX-ASK1).
+    pub(crate) watched: bool,
     /// How many `repeat` and `for each` hold the lines, across calls.
     pub(crate) loops: usize,
     /// The groups being expanded, outermost first.
@@ -628,10 +641,35 @@ impl<'a> Binder<'a> {
             NodeKind::Repeat(count) => self.repeat(ctx, node, count),
             NodeKind::ForEach { variable, values } => self.for_each(ctx, node, variable, values),
             NodeKind::Step(title) => self.step_block(ctx, node, title.as_ref()),
+            NodeKind::Ask(text) => self.person(ctx, node, PersonKeyword::Ask, text),
+            NodeKind::Operator(text) => self.person(ctx, node, PersonKeyword::Operator, text),
             // `always`, `never` and a held `expect` outside a window carry the script's
             // finding; broken lines carry theirs; head and file lines are not items.
             _ => None,
         }
+    }
+
+    /// `ask TEXT` or `operator TEXT` (package FX-ASK1): the text is a value of type text, as a
+    /// text argument is (a `"..."` text, a `$dut.` value, a `$name` the run fills in). While a
+    /// watch of the test is armed the line is refused (`ask-while-watching`,
+    /// `operator-while-watching`, design 6.6), and the line has no node.
+    fn person(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        person: PersonKeyword,
+        text: &'a Spanned<ValueExpr>,
+    ) -> Option<PlanNode> {
+        if ctx.watched {
+            self.report(ctx, while_watching(person), node.range);
+            return None;
+        }
+        let bound = self.value(ctx, text, &ValueType::Text)?;
+        let kind = match person {
+            PersonKeyword::Ask => PlanNodeKind::Ask { text: bound.value },
+            PersonKeyword::Operator => PlanNodeKind::Operator { text: bound.value },
+        };
+        self.node(ctx, node, kind)
     }
 
     /// `step [TITLE]`: its own step reference has the path of the step (section 3.2).

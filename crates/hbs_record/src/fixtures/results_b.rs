@@ -97,6 +97,7 @@ fn evidenced(line: LineResult, value: Option<Value>, origin: Origin) -> LineResu
         evidence: Some(Box::new(LineEvidence {
             value: value.map(LineValue::Known),
             origin: Some(origin),
+            answer: None,
         })),
         ..line
     }

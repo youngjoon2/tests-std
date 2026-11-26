@@ -200,6 +200,14 @@ impl Writer<'_> {
                 let text = format!("check {}{at}", self.observation(observation));
                 self.line(depth, &text);
             }
+            PlanNodeKind::Ask { text } => {
+                let text = format!("ask {}{at}", self.value(text));
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Operator { text } => {
+                let text = format!("operator {}{at}", self.value(text));
+                self.line(depth, &text);
+            }
             PlanNodeKind::Step(step) => {
                 let text = match &step.title {
                     Some(title) => format!("step {}{at}", quoted(title)),

@@ -29,6 +29,7 @@ fn failed(test: &Digest, at: u32, path: &[ScopeSeg], value: Value, origin: Origi
         evidence: Some(Box::new(LineEvidence {
             value: Some(LineValue::Known(value)),
             origin: Some(origin),
+            answer: None,
         })),
         ..line(test, at, path, Verdict::Fail)
     }
@@ -86,6 +87,7 @@ fn test(
         file_setup_failed: false,
         stopped: None,
         cut_by: None,
+        operator_cut: None,
     }
 }
 

@@ -48,8 +48,8 @@ pub use engine::{Engine, EngineError, UnsupportedCause, roles_to_open};
 pub use guard::CheckedCall;
 pub use guard::{RecoveryConfirmation, RecoverySession};
 pub use port::{
-    CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding, RunEnd,
-    SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
+    CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding,
+    PersonLine, PersonRequest, RunEnd, SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
 };
 pub use safe_order::{SafeOrderBinding, validate_safe_order, validate_session_order};
 pub use safety::*;

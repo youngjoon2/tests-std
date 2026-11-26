@@ -348,6 +348,7 @@ fn declaration<'a>(
                 roles: Roles::File,
                 check: Vec::new(),
                 in_step: false,
+                watched: false,
                 loops: 0,
                 calls: Vec::new(),
                 floor: 0,

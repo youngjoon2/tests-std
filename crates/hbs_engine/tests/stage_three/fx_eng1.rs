@@ -28,6 +28,9 @@ pub(super) type SafeAnswer = Box<dyn FnMut(&hbs_schema::Name, Nanos) -> Option<I
 /// effect, whether those inputs came, and the engine (FX-BENCH: its outstanding wait, and an
 /// input a stale host would give, which the engine refuses without changing).
 pub(super) type Peek = Box<dyn FnMut(&Effect, bool, &mut Engine)>;
+/// The host's answer to a person line's request (FX-ASK1); by default a host without a channel
+/// to a person: `none` at once.
+pub(super) type Person = Box<dyn FnMut(&PersonRequest, Nanos) -> Input>;
 
 /// The run of a session: every effect answered by the twins (calls, stored plans, safe
 /// requests, waits) or by the session facts of a rehearsal host (`Safed` with the commanded
@@ -43,6 +46,7 @@ pub(super) struct Drive {
     /// The host's result of an energize journal write (FX-ENG4); written by default.
     pub(super) journal: Journal,
     pub(super) peek: Peek,
+    pub(super) person: Person,
 }
 
 pub(super) type Journal = Box<dyn FnMut(Nanos) -> Result<(), hbs_schema::Detail>>;
@@ -126,6 +130,10 @@ impl Drive {
             safe: Box::new(|_, _| None),
             journal: Box::new(|_| Ok(())),
             peek: Box::new(|_, _, _| {}),
+            person: Box::new(|_, now| Input::Person {
+                now,
+                answer: hbs_record::OperatorAnswer::NoOperator,
+            }),
         }
     }
 
@@ -217,6 +225,10 @@ impl Drive {
                 Effect::WaitUntil { .. } if interrupted => continue,
                 Effect::WaitUntil { at } => self.port.wait(at, now),
                 Effect::Subscribe { stream, .. } => self.port.subscribe(stream, now),
+                // A person line asks (FX-ASK1): the test's host answers, unless an injected
+                // input withdrew the request (a stop, a pause).
+                Effect::Person(_) if interrupted => continue,
+                Effect::Person(request) => (self.person)(&request, now),
                 Effect::Mark { stream } => {
                     let last = last_seq.get(&stream.0).copied().unwrap_or(0);
                     self.port.mark(stream, last, now)

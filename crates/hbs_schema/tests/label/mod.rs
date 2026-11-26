@@ -149,6 +149,8 @@ fn reasons_have_their_spellings() {
         (InconclusiveReason::ObservationGap, "observation_gap"),
         (InconclusiveReason::TooFewSamples, "too_few_samples"),
         (InconclusiveReason::WeakOrigin, "weak_origin"),
+        (InconclusiveReason::NoOperator, "no_operator"),
+        (InconclusiveReason::OperatorTimeout, "operator_timeout"),
     ];
     for (label, spelling) in inconclusive {
         assert_eq!(label.as_str(), spelling);
@@ -167,6 +169,8 @@ fn reasons_have_their_spellings() {
         (NotEvaluatedReason::Suspended, "suspended"),
         (NotEvaluatedReason::IdentityMismatch, "identity_mismatch"),
         (NotEvaluatedReason::RunError, "run_error"),
+        (NotEvaluatedReason::NoOperator, "no_operator"),
+        (NotEvaluatedReason::OperatorTimeout, "operator_timeout"),
     ];
     for (label, spelling) in not_evaluated {
         assert_eq!(label.as_str(), spelling);
@@ -193,7 +197,7 @@ fn reasons_have_their_spellings() {
 }
 
 /// Every verdict with its word and the spelling of its reason.
-fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 25] {
+fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 29] {
     [
         (Verdict::Pass, VerdictKind::Pass, None),
         (Verdict::Fail, VerdictKind::Fail, None),
@@ -226,6 +230,16 @@ fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 25] {
             Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
             VerdictKind::Inconclusive,
             Some("weak_origin"),
+        ),
+        (
+            Verdict::Inconclusive(InconclusiveReason::NoOperator),
+            VerdictKind::Inconclusive,
+            Some("no_operator"),
+        ),
+        (
+            Verdict::Inconclusive(InconclusiveReason::OperatorTimeout),
+            VerdictKind::Inconclusive,
+            Some("operator_timeout"),
         ),
         (
             Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
@@ -286,6 +300,16 @@ fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 25] {
             Verdict::NotEvaluated(NotEvaluatedReason::RunError),
             VerdictKind::NotEvaluated,
             Some("run_error"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::NoOperator),
+            VerdictKind::NotEvaluated,
+            Some("no_operator"),
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::OperatorTimeout),
+            VerdictKind::NotEvaluated,
+            Some("operator_timeout"),
         ),
         (Verdict::Error, VerdictKind::Error, None),
         (
@@ -365,13 +389,14 @@ fn a_word_that_carries_no_reason_is_no_verdict_with_one() {
 
 #[test]
 fn a_verdict_is_a_key_with_its_reason_and_a_copy_is_the_same_verdict() {
-    // Twenty-five verdicts, twenty-five keys: two reasons of one word are two keys, so a hash or
-    // an equality that looked at the word alone would merge them.
+    // Twenty-nine verdicts, twenty-nine keys: two reasons of one word are two keys, so a hash or
+    // an equality that looked at the word alone would merge them (`no_operator` of 판정 불가 and
+    // of 미평가 among them).
     let keys: HashSet<Verdict> = verdicts()
         .into_iter()
         .map(|(verdict, _, _)| verdict)
         .collect();
-    assert_eq!(keys.len(), 25);
+    assert_eq!(keys.len(), 29);
     for (verdict, _, _) in verdicts() {
         let copy = verdict;
         assert_eq!(copy, verdict);
