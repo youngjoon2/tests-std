@@ -1,5 +1,5 @@
 # FX-DOC3: documents, pass 2 part 2 (FX-DOC2's part-2 list, FX-DOC3 judgment rows, manual, ux, requirements, fixture guide)
-base PENDING
+base ae7a2dd5d2b838e3f0744f44e82ae0c98b688c65
 path docs/manual/**
 path docs/spec/ux.md
 path docs/spec/requirements.md
