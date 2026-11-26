@@ -1,0 +1,13 @@
+# FX-DOC4: documents after FX-ASK2 (manual, ux, fixture guide, interface docs; FX-DOC3 requests 2-5)
+base PENDING
+path docs/manual/**
+path docs/spec/ux.md
+path docs/spec/requirements.md
+path docs/spec/glossary.md
+path docs/interfaces/**
+path fixtures/README.md
+path fixtures/s4/control/protection.peer
+protected docs/design/README.md
+protected docs/design/06-script-format.md
+protected docs/design/08-debugging.md
+crate hbstudio
