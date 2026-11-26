@@ -1,5 +1,5 @@
 # FX-LIVE: live inspection at a halt (wave 3: FR-GAP-5, FR-UXB-1)
-base b5062299de6d62c36decf7805d4a84219572c372
+base b29ffa506bf89acb8d33c8ab10d9a95b2121c6b0
 path crates/hbs_wire/**
 path crates/hbs_engine/**
 path crates/hbs_cli/src/**
