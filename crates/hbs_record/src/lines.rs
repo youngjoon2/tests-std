@@ -423,3 +423,35 @@ pub fn export_lines(
     }
     Ok(out)
 }
+
+/// What a report of a record is (FX-MEAS2): a report of export version 2 in `format`
+/// ([`crate::export`]), or the line report ([`export_lines`]). The command line's `--format`
+/// (`junit`, `csv`, `csv-lines`) and the results screen's export name one each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    Report(crate::ExportFormat),
+    Lines,
+}
+
+impl From<crate::ExportFormat> for ExportKind {
+    fn from(format: crate::ExportFormat) -> ExportKind {
+        ExportKind::Report(format)
+    }
+}
+
+/// The report `kind` of a record (FX-MEAS2): [`crate::export`] over its header and fold, or
+/// [`export_lines`] over the lines gathered from it as well, with the run's copies from `load`.
+/// The command line (`hbs export`) and the results screen both make their bytes here, so a record
+/// exported from either is the same bytes.
+pub fn export_report(
+    header: &Header,
+    run: &RunResult,
+    lines: &RecordLines,
+    kind: ExportKind,
+    load: impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
+) -> Result<String, ExportError> {
+    match kind {
+        ExportKind::Report(format) => crate::export(header, run, format, load),
+        ExportKind::Lines => export_lines(header, run, lines, load),
+    }
+}

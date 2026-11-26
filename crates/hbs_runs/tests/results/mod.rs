@@ -7,6 +7,8 @@ use hbs_runs::{EntryState, HistoryState, Runs, RunsEvent};
 use std::fs;
 use std::{path::Path, sync::Arc};
 #[cfg(feature = "fixtures")]
+mod fx_meas2;
+#[cfg(feature = "fixtures")]
 mod fx_res;
 #[cfg(feature = "fixtures")]
 mod fx_ui2e;

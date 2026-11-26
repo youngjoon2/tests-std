@@ -395,17 +395,24 @@ pub fn export(
             evidence.push(None);
             continue;
         };
-        if !documents.contains_key(&line.step.input) {
-            let document = checked(&line.step.input, &mut load)?;
-            documents.insert(&line.step.input, document);
-        }
-        let expected = documents
-            .get(&line.step.input)
-            .and_then(|document| line_text(document, line.step.line))
-            .ok_or_else(|| ExportError::MissingTest {
-                digest: line.step.input.clone(),
-                line: line.step.line,
-            })?;
+        // FX-MEAS2: a file the header does not list as an input (a pack's group file: the header
+        // names the pack, not its files) has no copy in the run, so its line has no text here and
+        // nothing is loaded for it. A listed file's copy is read, and missing it fails as before.
+        let expected = if files.contains_key(&line.step.input) {
+            if !documents.contains_key(&line.step.input) {
+                let document = checked(&line.step.input, &mut load)?;
+                documents.insert(&line.step.input, document);
+            }
+            documents
+                .get(&line.step.input)
+                .and_then(|document| line_text(document, line.step.line))
+                .ok_or_else(|| ExportError::MissingTest {
+                    digest: line.step.input.clone(),
+                    line: line.step.line,
+                })?
+        } else {
+            String::new()
+        };
         evidence.push(Some(Evidence {
             line: line.step.line,
             expected,

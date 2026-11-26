@@ -65,7 +65,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 // ResultsFrame: failures_only: bool, marked: Arc<[Arc<Path>]>, marks: Option<SharedString>
 ```
 
-- **단추 줄.** 단추는 한 줄에 감겨 놓인다: 삭제, 실패만 보기, 이전·다음 실패, 내보내기 둘, 기록 걷기의 여덟(처음으로, 한 걸음 뒤로, 계속, Step Over, Step In, Step Out, 기록 끝으로, 원본 줄). 그 아래에 기록 걷기의 위치 줄, 표시한 기록의 줄, 실패만 보기의 줄이 온다.
+- **단추 줄.** 단추는 한 줄에 감겨 놓인다: 삭제, 실패만 보기, 이전·다음 실패, 내보내기 둘(FX-MEAS2부터 셋: 아래 하위 절), 기록 걷기의 여덟(처음으로, 한 걸음 뒤로, 계속, Step Over, Step In, Step Out, 기록 끝으로, 원본 줄). 그 아래에 기록 걷기의 위치 줄, 표시한 기록의 줄, 실패만 보기의 줄이 온다.
 - **실패만 보기.** 실패는 판정이 `실패`, `판정 불가`, `오류`, `중단`인 결과 행(실행을 깨끗하지 않게 하는 판정, 설계 7장의 종료 코드 1과 2)과 원인 행(노드 오류, 가드 거부)이다. 켜면 기록 머리 행, 실패, 실패한 결과의 증거 행, 실행이 잘못된 사정의 행(거부와 그 진단·사전 점검, 정지, 무장 거부, `기록 미완`, 찢긴 마지막 줄)만 보인다. `실패만 보기 · 전체 <n>행 중 <k>행` / `Failures only · <k> of <n> rows`(Info)가 그 사실을 말한다. 행은 한 번 지은 그대로이고 보이는 행의 목록만 다르다: 행을 다시 짓지 않고, 식별이 같아서 고른 행은 보이면 고른 채 남는다. `ResultsFrame::failures_only`.
 - **이전·다음 실패.** 기록 행의 고른 행 다음(이전)의 실패를 고르고 보이게 한다. 고른 행이 없으면 첫(마지막) 실패다. 돌아서 처음으로 가지 않는다. Enter는 결과 행처럼 그 행의 줄로 간다. 없으면 `쓸 수 없음(다음 실패 없음)`, `쓸 수 없음(이전 실패 없음)`, 실패가 없는 기록은 `쓸 수 없음(기록에 실패 없음)`이다. 기록의 행을 짓는 동안은 `쓸 수 없음(찾는 중)`이다.
 - **기록 걷기의 처음으로와 한 걸음 뒤로(판정 97 5, 참고서 20.3절의 `StepBack`).** 기록을 읽는 것이라 엔진과 장비에 아무것도 보내지 않는다. 한 걸음 뒤로는 기록 처음부터 Step In이 서는 자리들 가운데 지금 위치 바로 앞의 자리다(`RecordedWalk::step_back`, 계약 36의 FX-RES 절). 그래서 Step In 뒤의 한 걸음 뒤로는 같은 자리이고 위치의 글(프레임, 시각, 시계)도 같다. 처음으로는 첫 자리다. 처음에 서 있으면 둘은 `쓸 수 없음(기록 처음)` / `Unavailable (Start of record)`이다. 기록 끝에서도 둘은 켜져 있다. 단추 이름은 `처음으로` / `Go to start`, `한 걸음 뒤로` / `Step Back`이다.
@@ -85,6 +85,17 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
   - 답(`RunsEvent::RemovalsFinished`): 모두 지웠으면 `기록 <n>개 삭제함`(Info), 하나라도 못 지웠으면 `기록 <n>개 삭제함 · <m>개 삭제하지 못함: <폴더>: <이유>; …` 알림이다. 결과 보기가 연 기록을 지웠으면 그 기록을 닫고(한 기록 삭제와 같다) ` · 결과 보기가 연 기록을 닫음` / ` · The record open in the results view was closed`가 `삭제함` 뒤에 붙는다. 지우는 것은 실행 폴더뿐이다(저장소의 정리).
 - **물음.** `RemovalPrompt`는 이 보기의 물음이다: 기록 하나와 여럿의 삭제 확인, 내보내기의 경로 창 경고와 바꾸기. 식별은 `hbstudio.remove-record.<n>`, `hbstudio.remove-records.<n>`, `hbstudio.export-record.path.<n>`, `hbstudio.export-record.replace.<n>`이고, 답은 모두 `removal_answer(id, choice)`가 받는다. 조립의 길은 그대로다.
 - 시험: `tests/results/fx_res.rs`. 기록은 판 1(`fixtures/s1/runs`의 `fail_current`, `pass`, `no_verdict`, `fixtures/s2/runs/s3_cycle`)과 판 2(`hbs_runs::fixtures`의 `STOPPED_RECORD`, `SECOND_STOP_RECORD`, `FIRST_STOP_RECORD`)의 손 기록을 실행 폴더에 두고 연다. 내보낸 바이트의 기대는 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`과 `fixtures/s7/export/no-verdict.csv`·`.xml`이다. 단추가 늘어 시험 창을 1000×720으로 키웠다(800×600에서는 FX-UI2d 시험이 읽는 아래 행이 단추 줄에 밀렸다).
+
+##### FX-MEAS2 · 줄 단위 CSV로 내보내기 (판정 99의 GEN-R-17 화면 몫, 판정 97의 진입점)
+
+`RecordAction`에 `ExportLines`([줄 단위 CSV로 내보내기] / [Export line CSV])를 더했다. `RecordAction::ALL`은 `ExportCsv` 뒤에 이것이다(열다섯).
+
+- **단추.** 단추 줄의 [CSV로 내보내기] 바로 뒤다. 이유와 수행은 다른 두 내보내기와 같다: 기록을 고르지 않았으면 `쓸 수 없음(고른 기록 없음)`, 내보내는 동안 세 내보내기 모두 `쓸 수 없음(기록을 내보내는 중)`이다.
+- **바이트(판단 1).** 고른 기록의 `RunResults::export(ExportKind::Lines)`다: `hbs_record::export_report`가 그 기록을 읽을 때 모은 판정 줄·측정 줄과 확인한 입력 사본으로 짓는다(계약 36의 FX-MEAS2 절). 같은 기록의 `hbs export --format csv-lines`와 같은 바이트이고 화면 언어와 상관없다.
+- **파일.** 위 내보내기의 규칙 그대로다: 시스템 경로 창(기록의 프로젝트, 없으면 실행 폴더들의 폴더), 벤치 연결 중의 경고, 있는 파일은 `파일 바꾸기` 물음 뒤에만 바꾸고, 실행 기록 폴더 안은 거절한다. 창이 제안하는 이름은 `<실행 폴더 이름>-lines.csv`다: 같은 기록의 `.csv` 곁이고 그 자리를 덮지 않는다.
+- **글.** 끝나면 `내보냄 · 줄 단위 CSV · <경로>` / `Exported · line CSV · <경로>`(Info)다. 형식 이름 `줄 단위 CSV` / `line CSV`만 언어를 따른다(`JUnit XML`, `CSV`는 두 언어에서 같다). 실패의 글은 다른 내보내기와 같고, 읽지 않고 지은 기록이면 `내보내기 실패 · 기록의 줄을 읽지 않음`이다.
+- **판 2의 팩 파일 근거(FX-MEAS 요청 6).** 결정한 줄이 팩의 그룹 파일에 있는 실패한 테스트의 기록도 [JUnit XML로 내보내기]·[CSV로 내보내기]가 쓴다. 그 행의 `expected`가 비어 있다(`hbs_record.md` 「실패의 근거」).
+- 시험: `tests/results/fx_meas2.rs`(판 3 `rails`의 줄 단위 CSV가 손 기준 `LINES_RAILS`와 같다, 두 언어의 창, 단추와 그 이유, 고른 자리, 알림의 글. `group_fail`의 CSV가 손 기준 `GROUP_FAIL_CSV`와 같다). 제안 이름과 형식 이름은 `src/view/export.rs`의 단위 시험이다: 창 없는 플랫폼은 시험에 제안 이름을 보이지 않는다.
 
 ### 화면 언어 (S7-LANG3)
 

@@ -70,7 +70,7 @@ impl ResultsView {
                     _ => None,
                 };
             }
-            RecordAction::ExportJunit | RecordAction::ExportCsv => {
+            RecordAction::ExportJunit | RecordAction::ExportCsv | RecordAction::ExportLines => {
                 if self.record.is_none() || self.wanted.is_none() {
                     return Some(NO_RECORD);
                 }
@@ -136,6 +136,7 @@ impl ResultsView {
             RecordAction::PreviousFailure => self.go_to_failure(false, cx),
             RecordAction::ExportJunit => self.ask_export(hbs_runs::ExportFormat::Junit, cx),
             RecordAction::ExportCsv => self.ask_export(hbs_runs::ExportFormat::Csv, cx),
+            RecordAction::ExportLines => self.ask_export(hbs_runs::ExportKind::Lines, cx),
             _ => self.ask_removal(cx),
         }
     }

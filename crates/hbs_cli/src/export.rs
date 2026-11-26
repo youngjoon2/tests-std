@@ -1,5 +1,5 @@
 //! Read a stored record and the exact content-addressed inputs required to locate test IDs.
-use hbs_record::{ExportError, ExportFormat, ExportSource, RecordLines};
+use hbs_record::{ExportError, ExportSource, RecordLines};
 use hbs_run_store::{StoreError, TornLine, fold_run_to_torn, read_input};
 use std::{
     io::{self, Write},
@@ -8,17 +8,8 @@ use std::{
 
 /// What `hbs export` writes (`--format`): a report of export version 2 (`junit`, `csv`), or the
 /// line report of the record's judging and measurement lines (`csv-lines`, FX-MEAS, GEN-R-17).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExportKind {
-    Report(ExportFormat),
-    Lines,
-}
-
-impl From<ExportFormat> for ExportKind {
-    fn from(format: ExportFormat) -> ExportKind {
-        ExportKind::Report(format)
-    }
-}
+/// The record crate's kind (FX-MEAS2): the results screen exports the same kinds.
+pub use hbs_record::ExportKind;
 
 fn explain(error: ExportError) -> String {
     if crate::presentation::is_english() {
@@ -55,8 +46,8 @@ fn cause(error: &StoreError, record: &Path) -> String {
 }
 
 /// Writes the export of the record in `folder` to `out`: a report of export version 2, or the
-/// line report (`hbs_record::export_lines`, the lines gathered as the record is folded line by
-/// line). The paths in a cause are spelled as the caller gave `folder`; the inputs are read from
+/// line report (the lines gathered as the record is folded line by line), both made by
+/// `hbs_record::export_report`, as the results screen's are (FX-MEAS2). The paths in a cause are spelled as the caller gave `folder`; the inputs are read from
 /// the parent of its absolute form. A record whose last line was cut without its LF (judgment
 /// D-11) is exported up to its whole lines as an incomplete run, and the answer names that torn
 /// line for the caller to show.
@@ -109,11 +100,8 @@ pub fn export_record(
             document,
         })
     };
-    let contents = match kind {
-        ExportKind::Report(format) => hbs_record::export(&run.header, &run.result, format, load),
-        ExportKind::Lines => hbs_record::export_lines(&run.header, &run.result, &lines, load),
-    }
-    .map_err(|error| io::Error::other(explain(error)))?;
+    let contents = hbs_record::export_report(&run.header, &run.result, &lines, kind, load)
+        .map_err(|error| io::Error::other(explain(error)))?;
     out.write_all(contents.as_bytes())?;
     out.flush()?;
     Ok(run.torn)

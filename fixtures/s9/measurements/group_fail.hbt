@@ -1,0 +1,10 @@
+uses supply main
+uses lab.dmm meter
+
+test Test point in a pack group
+  id group_fail
+  main.set voltage=12V limit=500mA
+  main.on
+  wait 100 ms
+  call lab.check_voltage meter=meter lo=4V hi=5V
+  expect main.output == on

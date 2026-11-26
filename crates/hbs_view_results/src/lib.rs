@@ -166,7 +166,8 @@ pub type PathGuard = std::rc::Rc<dyn Fn(&gpui::App) -> bool>;
 /// FX-RES (judgment 97) adds the walk's [처음으로] (`Start`) and [한 걸음 뒤로] (`StepBack`),
 /// [실패만 보기] (`FailuresOnly`, on and off), [이전 실패] and [다음 실패], and the export of the
 /// selected record as JUnit XML or CSV. `Remove` deletes the marked history records when rows
-/// are marked, else the selected record.
+/// are marked, else the selected record. FX-MEAS2 adds the export of the selected record's line
+/// report, the line CSV of `hbs export --format csv-lines` (`ExportLines`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordAction {
     Remove,
@@ -183,9 +184,10 @@ pub enum RecordAction {
     NextFailure,
     ExportJunit,
     ExportCsv,
+    ExportLines,
 }
 impl RecordAction {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Remove,
         Self::Continue,
         Self::StepOver,
@@ -200,6 +202,7 @@ impl RecordAction {
         Self::NextFailure,
         Self::ExportJunit,
         Self::ExportCsv,
+        Self::ExportLines,
     ];
 }
 /// A question the view asks in the host's overlay, answered with
